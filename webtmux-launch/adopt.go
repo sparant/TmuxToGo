@@ -33,6 +33,7 @@ type instance struct {
 	Path          string // --url-path value, the secret path
 	Credential    string
 	NoAuth        bool
+	LauncherAuth  bool // started by a webtmux-launch; see adoptable
 	Session       string
 	Containerized bool
 	Container     string // best-effort container id/name from the cgroup line
@@ -71,6 +72,8 @@ func (i *instance) parse(selfPIDNS string) {
 			i.Credential = val()
 		case "--no-auth":
 			i.NoAuth = true
+		case "--launcher-auth":
+			i.LauncherAuth = true
 		}
 	}
 	// The environment is the other half: a user-set GOTTY_CREDENTIAL, and the

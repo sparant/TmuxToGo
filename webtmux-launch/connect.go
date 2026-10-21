@@ -145,3 +145,21 @@ func versionToken(line string) string {
 	}
 	return ""
 }
+
+// adoptable drops instances started by another webtmux-launch (--launcher-auth).
+// Such a webtmux is disposable: it dies with the launcher that started it, and
+// only that launcher's saved key can sign a browser in to it, so riding it
+// would break the moment that launcher exits. This launcher starts its own.
+func adoptable(insts []instance, verbose bool) []instance {
+	var out []instance
+	for _, in := range insts {
+		if in.LauncherAuth {
+			if verbose {
+				fmt.Printf("not adopting pid %d: it belongs to another webtmux-launch and stops with it\n", in.PID)
+			}
+			continue
+		}
+		out = append(out, in)
+	}
+	return out
+}

@@ -227,7 +227,10 @@ func (r *sshRunner) RunWithStdin(ctx context.Context, remote string, stdin io.Re
 // then goes the way it does over SSH, when the liveness pipe closes. Adopt
 // mode's bare forward becomes a placeholder that just waits, so the supervisor
 // and its health check work unchanged.
-func (r *sshRunner) TunnelCommand(ctx context.Context, localPort, remotePort int, remote string) *exec.Cmd {
+//
+// forwardTo is the far end of the forward: "127.0.0.1:<port>", or the path of
+// webtmux's Unix socket on the target (OpenSSH's stream-local forwarding).
+func (r *sshRunner) TunnelCommand(ctx context.Context, localPort int, forwardTo string, remote string) *exec.Cmd {
 	if r.local {
 		if remote == "" {
 			remote = "exec sleep 2147483647"
@@ -244,7 +247,7 @@ func (r *sshRunner) TunnelCommand(ctx context.Context, localPort, remotePort int
 		return cmd
 	}
 	args := append(tunnelArgs(),
-		"-L", fmt.Sprintf("127.0.0.1:%d:127.0.0.1:%d", localPort, remotePort),
+		"-L", fmt.Sprintf("127.0.0.1:%d:%s", localPort, forwardTo),
 	)
 	if remote == "" {
 		args = append(args, "-N", r.target)

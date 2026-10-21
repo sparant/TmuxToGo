@@ -13,7 +13,8 @@ import (
 func TestRemoteCommandShape(t *testing.T) {
 	p := &probe{Home: "/home/dev", Platform: "linux-amd64", TmuxPath: "/usr/bin/tmux"}
 	dep := planDeploy(p, strings.Repeat("a", 64))
-	cfg := &targetConfig{LocalPort: 1234, RemotePort: 9999, Secret: "s3cr3t"}
+	cfg := &targetConfig{LocalPort: 1234, RemotePort: 9999, host: targetHost("dev@Box"), AuthKey: testKeyHex}
+	cfg.setSession("main")
 	cmd := remoteCommand(dep, cfg, "main", "/usr/local/bin/tmux", &options{})
 
 	// WEBTMUX_SESSION is not optional: detectTmuxSession() parses -s/-t out of
@@ -39,7 +40,8 @@ func TestRemoteCommandShape(t *testing.T) {
 			t.Errorf("remote command is not tied to the connection (%q missing): %s", want, cmd)
 		}
 	}
-	for _, want := range []string{"'" + dep.BinaryPath + "'", "-a 127.0.0.1", "-p 9999", "--url-path '/s3cr3t/'", "--no-auth", "--reconnect", "-w"} {
+	for _, want := range []string{"'" + dep.BinaryPath + "'", "'--launcher-auth'", "'--unix-socket' '/home/dev/.cache/webtmux/run/webtmux-9999.sock'",
+		"--url-path' '/tmux/main@box/'", "'--reconnect'", "'-w'"} {
 		if !strings.Contains(cmd, want) {
 			t.Errorf("command lacks %q: %s", want, cmd)
 		}
@@ -57,33 +59,97 @@ func TestRemoteCommandShape(t *testing.T) {
 	}
 }
 
-// With --auth the credential goes through the environment, NEVER -c user:pass,
-// which is visible in ps to every user on that machine.
-func TestAuthModeUsesEnvNotArgv(t *testing.T) {
-	p := &probe{Home: "/home/dev"}
-	dep := planDeploy(p, strings.Repeat("b", 64))
-	cfg := &targetConfig{LocalPort: 1, RemotePort: 2, Secret: "urlsecret", Password: "pw"}
-	cmd := remoteCommand(dep, cfg, "main", "/usr/bin/tmux", &options{auth: true})
-	if strings.Contains(cmd, "-c ") || strings.Contains(cmd, "--credential") {
-		t.Errorf("credential must not appear in argv: %s", cmd)
+const testKeyHex = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
+
+// The sign-in key must never be in the command string: sshd runs it as
+// `sh -c <string>`, so ANYTHING in it — an environment assignment included —
+// is in ps for every user on the target. It arrives as stdin's first line.
+func TestSignInKeyIsNeverInTheCommand(t *testing.T) {
+	dep := planDeploy(&probe{Home: "/home/dev"}, strings.Repeat("b", 64))
+	cfg := &targetConfig{LocalPort: 1, RemotePort: 2, host: "box", AuthKey: testKeyHex}
+	for _, o := range []*options{{}, {auth: true}} {
+		cmd := remoteCommand(dep, cfg, "main", "/usr/bin/tmux", o)
+		if strings.Contains(cmd, testKeyHex) {
+			t.Errorf("key in the command string: %s", cmd)
+		}
+		if !strings.HasPrefix(cmd, "IFS= read -r wtk || exit 1; ") || !strings.Contains(cmd, `WEBTMUX_LAUNCH_KEY="$wtk" `) {
+			t.Errorf("key should be read from stdin into webtmux's environment: %s", cmd)
+		}
+		// The key read must come before stdin is handed to the watcher.
+		if strings.Index(cmd, "read -r wtk") > strings.Index(cmd, "exec 3<&0") {
+			t.Errorf("stdin saved before the key was read: %s", cmd)
+		}
+		for _, bad := range []string{"--no-auth", "GOTTY_CREDENTIAL", "--credential"} {
+			if strings.Contains(cmd, bad) {
+				t.Errorf("command still carries %s: %s", bad, cmd)
+			}
+		}
 	}
-	if !strings.Contains(cmd, "GOTTY_CREDENTIAL='webtmux:pw'") {
-		t.Errorf("credential should ride the environment: %s", cmd)
+}
+
+// Local mode has no tunnel: the browser connects to webtmux's own TCP port.
+// A target that refused the socket forward, or whose socket path would not
+// fit in a sockaddr, gets TCP on the target's loopback too.
+func TestListenerChoice(t *testing.T) {
+	dep := planDeploy(&probe{Home: "/home/dev"}, strings.Repeat("b", 64))
+	for _, tc := range []struct {
+		name string
+		cfg  *targetConfig
+		dep  *deployment
+		want string
+	}{
+		{"remote", &targetConfig{RemotePort: 4242}, dep, "/home/dev/.cache/webtmux/run/webtmux-4242.sock"},
+		{"local", &targetConfig{RemotePort: 4242, local: true}, dep, "127.0.0.1:4242"},
+		{"refused", &targetConfig{RemotePort: 4242, RemoteTCP: true}, dep, "127.0.0.1:4242"},
+		{"long home", &targetConfig{RemotePort: 4242}, planDeploy(&probe{Home: "/" + strings.Repeat("h", 90)}, ""), "127.0.0.1:4242"},
+	} {
+		if got := tc.cfg.forwardTo(tc.dep); got != tc.want {
+			t.Errorf("%s: forward to %s, want %s", tc.name, got, tc.want)
+		}
+		cmd := remoteCommand(tc.dep, tc.cfg, "main", "/usr/bin/tmux", &options{})
+		if strings.HasPrefix(tc.want, "/") != strings.Contains(cmd, "--unix-socket") {
+			t.Errorf("%s: listener flags disagree with the forward: %s", tc.name, cmd)
+		}
+		if strings.HasPrefix(tc.want, "/") && !strings.Contains(cmd, "chmod 700 '/home/dev/.cache/webtmux/run'") {
+			t.Errorf("%s: socket directory must be private: %s", tc.name, cmd)
+		}
 	}
-	// The password must not BE the secret path: whoever learns the URL would
-	// then already have the password, and basic auth would add nothing on the
-	// shared box it exists for.
-	if strings.Contains(cmd, "webtmux:urlsecret") {
-		t.Errorf("password reuses the secret path: %s", cmd)
+}
+
+// The URL says what it carries: the tmux session, and the machine it is on.
+func TestURLPathNamesSessionAndHost(t *testing.T) {
+	for target, want := range map[string]string{
+		"linuxbox":                      "linuxbox",
+		"dev@LinuxBox":                  "linuxbox",
+		"you@203.0.113.10":              "203.0.113.10",
+		"ssh://you@203.0.113.10:38242":  "203.0.113.10",
+		"ssh://you@[2001:db8::5]:38242": "2001-db8--5",
+	} {
+		c := &targetConfig{host: targetHost(target)}
+		c.setSession("main")
+		if got := c.urlPath(); got != "/tmux/main@"+want+"/" {
+			t.Errorf("%s: %s", target, got)
+		}
 	}
-	if strings.Contains(cmd, "--no-auth") {
-		t.Errorf("--auth must not also pass --no-auth: %s", cmd)
+	// WSL mode names the distro; it is local, so webtmux listens on TCP.
+	w := &targetConfig{host: wslLabel("Ubuntu-24.04"), local: true, RemotePort: 4242}
+	w.setSession("main")
+	if got := w.urlPath(); got != "/tmux/main@wsl-ubuntu-24.04/" {
+		t.Errorf("WSL: %s", got)
+	}
+	if got := w.forwardTo(planDeploy(&probe{Home: "/home/dev"}, "")); got != "127.0.0.1:4242" {
+		t.Errorf("WSL must listen on TCP, got %s", got)
+	}
+	c := &targetConfig{host: "box"}
+	c.setSession("My Work/2")
+	if got := c.urlPath(); got != "/tmux/My-Work-2@box/" {
+		t.Errorf("session not reduced to a path segment: %s", got)
 	}
 }
 
 func TestTrailingArgsReachTheAttachScript(t *testing.T) {
 	dep := planDeploy(&probe{Home: "/h"}, strings.Repeat("c", 64))
-	cfg := &targetConfig{Secret: "x"}
+	cfg := &targetConfig{host: "x"}
 	cmd := remoteCommand(dep, cfg, "main", "/usr/bin/tmux", &options{tmuxArgs: []string{"htop", "-d", "5"}})
 	if !strings.Contains(cmd, "'htop' '-d' '5' >") {
 		t.Errorf("trailing args lost: %s", cmd)
@@ -222,8 +288,8 @@ func TestTargetConfigReusesStoredValues(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := *c
-	if len(c.Secret) != 32 {
-		t.Errorf("secret length %d", len(c.Secret))
+	if len(c.AuthKey) != 64 {
+		t.Errorf("auth key length %d", len(c.AuthKey))
 	}
 	if err := c.save(); err != nil {
 		t.Fatal(err)
@@ -233,16 +299,16 @@ func TestTargetConfigReusesStoredValues(t *testing.T) {
 		t.Fatal(err)
 	}
 	if st.Mode().Perm() != 0o600 {
-		t.Errorf("config mode %v — the secret is shell-equivalent", st.Mode().Perm())
+		t.Errorf("config mode %v — the key is shell-equivalent", st.Mode().Perm())
 	}
-	// A second run must reuse the URL, so an already-open browser tab revives
-	// through its own --reconnect loop.
+	// A second run must reuse the URL and the key, so an already-open browser
+	// tab revives through its own --reconnect loop with its cookie still valid.
 	c2 := loadTargetConfigFrom(c.path)
 	if _, err := c2.ensure(0); err != nil {
 		t.Fatal(err)
 	}
-	if c2.Secret != first.Secret || c2.RemotePort != first.RemotePort {
-		t.Errorf("ports/secret not stable across runs: %+v vs %+v", c2, first)
+	if c2.AuthKey != first.AuthKey || c2.RemotePort != first.RemotePort {
+		t.Errorf("ports/key not stable across runs: %+v vs %+v", c2, first)
 	}
 }
 
@@ -297,7 +363,7 @@ func TestSkipBinaryStillNeedsTheAttachScript(t *testing.T) {
 	if dep.AttachPath == "" || !strings.HasSuffix(dep.AttachPath, ".sh") {
 		t.Errorf("attach script path lost when reusing a binary: %q", dep.AttachPath)
 	}
-	cmd := remoteCommand(dep, &targetConfig{Secret: "s"}, "main", "/usr/bin/tmux", &options{})
+	cmd := remoteCommand(dep, &targetConfig{host: "s"}, "main", "/usr/bin/tmux", &options{})
 	if !strings.Contains(cmd, "'/usr/local/bin/webtmux'") {
 		t.Errorf("should exec the reused binary: %s", cmd)
 	}
@@ -312,9 +378,14 @@ func TestSkipBinaryStillNeedsTheAttachScript(t *testing.T) {
 // port-collision check reads.
 func TestRemoteOutputGoesToALogWhoseTailSurfacesOnFailure(t *testing.T) {
 	dep := planDeploy(&probe{Home: "/h"}, strings.Repeat("d", 64))
-	cfg := &targetConfig{Secret: "x", RemotePort: 4242}
+	cfg := &targetConfig{host: "x", RemotePort: 4242}
 	cmd := remoteCommand(dep, cfg, "main", "/usr/bin/tmux", &options{})
 	log := "'/h/.cache/webtmux/logs/webtmux-4242.log'"
+	// Private before webtmux writes a line: the redirect alone would create it
+	// world-readable under the default umask.
+	if !strings.Contains(cmd, "chmod 600 "+log+"; ") || strings.Index(cmd, "chmod 600") > strings.Index(cmd, "2>&1 &") {
+		t.Errorf("log must be made 0600 before webtmux starts: %s", cmd)
+	}
 	if !strings.Contains(cmd, "> "+log+" 2>&1 &") && !strings.Contains(cmd, ">"+log+" 2>&1 &") {
 		t.Errorf("webtmux output must go to %s: %s", log, cmd)
 	}
@@ -327,15 +398,16 @@ func TestRemoteOutputGoesToALogWhoseTailSurfacesOnFailure(t *testing.T) {
 // say how the tunnel is kept up.
 func TestConsoleSaysWhatRunsAndHowItIsKeptUp(t *testing.T) {
 	dep := planDeploy(&probe{Home: "/h"}, strings.Repeat("e", 64))
-	cfg := &targetConfig{Secret: "s3", RemotePort: 4242, Password: "hunter2"}
-	got := displayCommand(dep, cfg, &options{auth: true})
-	if !strings.HasPrefix(got, dep.BinaryPath+" -w -a 127.0.0.1 -p 4242 --url-path /s3/") || !strings.HasSuffix(got, dep.AttachPath) {
+	cfg := &targetConfig{host: "s3", RemotePort: 4242, AuthKey: testKeyHex}
+	cfg.setSession("work")
+	got := displayCommand(dep, cfg, &options{})
+	if !strings.HasPrefix(got, dep.BinaryPath+" -w --launcher-auth --unix-socket /h/.cache/webtmux/run/webtmux-4242.sock --url-path /tmux/work@s3/") || !strings.HasSuffix(got, dep.AttachPath) {
 		t.Errorf("run line: %s", got)
 	}
-	if strings.Contains(got, "hunter2") || strings.Contains(got, "--no-auth") {
-		t.Errorf("run line must not carry the credential, nor --no-auth under --auth: %s", got)
+	if strings.Contains(got, testKeyHex) || strings.Contains(got, "--no-auth") {
+		t.Errorf("run line must not carry the key, nor --no-auth: %s", got)
 	}
-	tl := tunnelLine(1111, 4242, "reconnects")
+	tl := tunnelLine(1111, "127.0.0.1:4242", "reconnects")
 	for _, want := range []string{"127.0.0.1:1111 on this machine", "127.0.0.1:4242 on the target", "its own SSH connection", "every 5s"} {
 		if !strings.Contains(tl, want) {
 			t.Errorf("tunnel line lacks %q: %s", want, tl)

@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"net/http"
 	"os"
 	"time"
 
@@ -21,9 +22,11 @@ import (
 )
 
 func main() {
-	url := flag.String("url", "", "ws://host:port/<secret>/ws")
+	url := flag.String("url", "", "ws://host:port/<path>/ws")
 	session := flag.String("session", "", "region session name (empty = primary/shared)")
 	token := flag.String("token", "", "AuthToken (webtmux's credential; empty with --no-auth)")
+	cookie := flag.String("cookie", "", "Cookie header (the launcher sign-in's session cookie, name=value)")
+	origin := flag.String("origin", "", "Origin header, as a browser page would send (empty: none, like a non-browser client)")
 	input := flag.String("input", "", "keystrokes to send once connected")
 	dwell := flag.Duration("dwell", 3*time.Second, "how long to stay connected")
 	flag.Parse()
@@ -33,8 +36,19 @@ func main() {
 		os.Exit(2)
 	}
 	dialer := websocket.Dialer{Subprotocols: []string{"webtty"}, HandshakeTimeout: 10 * time.Second}
-	conn, _, err := dialer.Dial(*url, nil)
+	hdr := http.Header{}
+	if *cookie != "" {
+		hdr.Set("Cookie", *cookie)
+	}
+	if *origin != "" {
+		hdr.Set("Origin", *origin)
+	}
+	conn, resp, err := dialer.Dial(*url, hdr)
 	if err != nil {
+		if resp != nil {
+			fmt.Fprintf(os.Stderr, "wsclient: dial: %v (HTTP %d)\n", err, resp.StatusCode)
+			os.Exit(1)
+		}
 		fmt.Fprintf(os.Stderr, "wsclient: dial: %v\n", err)
 		os.Exit(1)
 	}

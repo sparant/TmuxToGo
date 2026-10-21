@@ -1,9 +1,11 @@
 package server
 
 import (
+	"crypto/subtle"
 	"encoding/base64"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -181,7 +183,21 @@ func (rl *rateLimiter) recordSuccess(ip string) {
 // Global rate limiter instance
 var authRateLimiter = newRateLimiter()
 
-func (server *Server) wrapLogger(handler http.Handler) http.Handler {
+// clientIP is the rate limiter's key: the peer address, never a client-sent
+// header. Trusting X-Forwarded-For let any client pick a fresh "IP" per guess
+// and walk straight past the per-IP lockout. (Behind a reverse proxy every
+// client shares the proxy's address, so the lockout is coarser, not weaker.)
+func clientIP(r *http.Request) string {
+	if h, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		return h
+	}
+	return r.RemoteAddr
+}
+
+// wrapLogger logs each request. A non-root URL path is a secret for anyone
+// still using --url-path/--random-url as their protection, so it is logged as
+// "/<url-path>/…" rather than written into a log file other users may read.
+func (server *Server) wrapLogger(handler http.Handler, pathPrefix string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rw := &logResponseWriter{w, 200}
 		handler.ServeHTTP(rw, r)
@@ -190,7 +206,7 @@ func (server *Server) wrapLogger(handler http.Handler) http.Handler {
 		if r.Header.Get("X-Webtmux-Probe") != "" {
 			return
 		}
-		log.Printf("%s %d %s %s", r.RemoteAddr, rw.status, r.Method, r.URL.Path)
+		log.Printf("%s %d %s %s", r.RemoteAddr, rw.status, r.Method, redactPath(r.URL.Path, pathPrefix))
 	})
 }
 
@@ -213,12 +229,7 @@ func noStore(handler http.Handler) http.Handler {
 
 func (server *Server) wrapBasicAuth(handler http.Handler, credential string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Extract IP (handle proxies)
-		ip := r.RemoteAddr
-		if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
-			ip = strings.Split(forwarded, ",")[0]
-		}
-		ip = strings.TrimSpace(strings.Split(ip, ":")[0])
+		ip := clientIP(r)
 
 		// Check if locked out
 		if locked, remaining, lockType := authRateLimiter.checkLocked(ip); locked {
@@ -247,7 +258,7 @@ func (server *Server) wrapBasicAuth(handler http.Handler, credential string) htt
 			return
 		}
 
-		if credential != string(payload) {
+		if subtle.ConstantTimeCompare([]byte(credential), payload) != 1 {
 			authRateLimiter.recordFailure(ip)
 			w.Header().Set("WWW-Authenticate", `Basic realm="WebTmux"`)
 			http.Error(w, "Authorization failed", http.StatusUnauthorized)
@@ -259,4 +270,11 @@ func (server *Server) wrapBasicAuth(handler http.Handler, credential string) htt
 		log.Printf("Basic Authentication Succeeded: %s", r.RemoteAddr)
 		handler.ServeHTTP(w, r)
 	})
+}
+
+func redactPath(p, pathPrefix string) string {
+	if pathPrefix == "/" || !strings.HasPrefix(p, pathPrefix) {
+		return p
+	}
+	return "/<url-path>/" + strings.TrimPrefix(p, pathPrefix)
 }

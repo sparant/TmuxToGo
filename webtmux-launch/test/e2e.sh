@@ -63,6 +63,25 @@ url_from() { grep -oE 'http://127\.0\.0\.1:[0-9]+/[^ ]+' "$1" | head -1; }
 
 kill_launcher() { kill "$1" 2>/dev/null; wait "$1" 2>/dev/null; }
 
+# The launcher's own webtmux answers 401 until a browser signs in. With
+# --no-browser it prints the one-time login page it wrote; signin <log> <jar>
+# redeems it the way the page's auto-submitting form does in a browser, keeping
+# the session cookie in a curl jar. Prints the HTTP status.
+login_page() { local p; p=$(grep -oE 'file://[^ ]+\.html' "$1" | tail -1); echo "${p#file://}"; }
+signin() {
+  local page action tok
+  page=$(login_page "$1")
+  [ -f "$page" ] || { echo "no-login-page"; return 1; }
+  action=$(sed -nE 's/.*action="([^"]+)".*/\1/p' "$page")
+  tok=$(sed -nE 's/.*name="token" value="([^"]+)".*/\1/p' "$page")
+  curl -s -o /dev/null -w '%{http_code}' -c "$2" -H 'Origin: null' --data-urlencode "token=$tok" "$action"
+}
+# jar_cookie <jar> → name=value for a Cookie header. curl writes HttpOnly
+# cookies with a "#HttpOnly_" prefix, so they are not comments.
+jar_cookie() { awk 'NF>=7 && ($1 !~ /^#/ || $1 ~ /^#HttpOnly_/) {print $6"="$7; exit}' "$1"; }
+# wait_signin <log> [seconds] — ready, and the login page printed.
+wait_signin() { wait_for "$1" 'login: open file://' "${2:-60}"; }
+
 reset_target() {
   rsh "tmux kill-server 2>/dev/null; pkill '^webtmux' 2>/dev/null; rm -rf ~/.cache/webtmux; true" >/dev/null 2>&1
   sleep 1
@@ -84,10 +103,14 @@ reset_target
 step "3.14 end-to-end: probe → deploy → tunnel → readiness"
 # ---------------------------------------------------------------------------
 pid=$(launch_bg /tmp/run1.log)
-if wait_for /tmp/run1.log 'ready: http' 60; then
+if wait_signin /tmp/run1.log 60; then
   U=$(url_from /tmp/run1.log)
-  code=$(curl -s -o /tmp/body1.html -w '%{http_code}' "$U")
-  [ "$code" = 200 ] && ok "curl $U → 200" || no "curl $U → $code"
+  code=$(curl -s -o /dev/null -w '%{http_code}' "$U")
+  [ "$code" = 401 ] && ok "curl $U without a sign-in → 401" || no "unauthenticated curl $U → $code (want 401)"
+  code=$(signin /tmp/run1.log /tmp/jar1)
+  [ "$code" = 200 ] && ok "the one-time login page signs in" || no "sign-in → $code"
+  code=$(curl -s -o /tmp/body1.html -b /tmp/jar1 -w '%{http_code}' "$U")
+  [ "$code" = 200 ] && ok "curl $U with the session cookie → 200" || no "curl $U with the session → $code"
   grep -q 'source: local ' /tmp/run1.log && ok "source line names the local build" || no "no source line"
   grep -q 'deployed: .*/\.cache/webtmux/webtmux-' /tmp/run1.log \
     && ok "content-addressed install path" || no "install path not content-addressed"
@@ -117,7 +140,10 @@ fi
 step "3.15 idempotence: second run copies nothing"
 # ---------------------------------------------------------------------------
 pid=$(launch_bg /tmp/run2.log)
-if wait_for /tmp/run2.log 'ready: http' 60; then
+if wait_signin /tmp/run2.log 60; then
+  # The key is stable per target, so the session from run 1 is still valid.
+  code=$(curl -s -o /dev/null -b /tmp/jar1 -w '%{http_code}' "$(url_from /tmp/run2.log)")
+  [ "$code" = 200 ] && ok "the session cookie outlives a launcher restart" || no "old session refused after a restart: $code"
   if grep -q 'already present:' /tmp/run2.log && ! grep -q '^deployed:' /tmp/run2.log; then
     ok "second run skipped the copy (content-addressed hit)"
   else
@@ -134,9 +160,18 @@ step "3.15c split-view: two regions, two grouped sessions"
 # ---------------------------------------------------------------------------
 U=$(url_from /tmp/run2.log)
 WS="ws://${U#http://}"; WS="${WS%/}/ws"
-( cd "$REPO" && go run ./webtmux-launch/test/wsclient -url "$WS" -session web-alpha -dwell 6s >/tmp/ws1.out 2>/tmp/ws1.err ) &
+CK=$(jar_cookie /tmp/jar1)
+( cd "$REPO" && go build -o /tmp/wsclient ./webtmux-launch/test/wsclient ) || no "wsclient did not build"
+# Refusals first: no session, and a cross-site page holding a valid session.
+/tmp/wsclient -url "$WS" -dwell 1s >/dev/null 2>/tmp/ws0.err
+grep -q 'HTTP 401' /tmp/ws0.err && ok "WebSocket without a session → 401" || no "WebSocket without a session: $(cat /tmp/ws0.err)"
+/tmp/wsclient -url "$WS" -cookie "$CK" -origin https://evil.example -dwell 1s >/dev/null 2>/tmp/ws0.err
+grep -q 'HTTP 403' /tmp/ws0.err && ok "cross-origin WebSocket → 403 even with a session" || no "cross-origin WebSocket: $(cat /tmp/ws0.err)"
+/tmp/wsclient -url "$WS" -cookie "$CK" -origin "http://${U#http://}" -dwell 1s >/dev/null 2>/tmp/ws0.err \
+  && ok "same-origin WebSocket with a session connects" || no "same-origin WebSocket: $(cat /tmp/ws0.err)"
+/tmp/wsclient -url "$WS" -cookie "$CK" -session web-alpha -dwell 6s >/tmp/ws1.out 2>/tmp/ws1.err &
 w1=$!
-( cd "$REPO" && go run ./webtmux-launch/test/wsclient -url "$WS" -session web-beta  -dwell 6s >/tmp/ws2.out 2>/tmp/ws2.err ) &
+/tmp/wsclient -url "$WS" -cookie "$CK" -session web-beta  -dwell 6s >/tmp/ws2.out 2>/tmp/ws2.err &
 w2=$!
 sleep 4
 SESS=$(rsh "tmux list-sessions -F '#{session_name}' 2>/dev/null" | sort | tr '\n' ' ')
@@ -203,7 +238,7 @@ else
 fi
 if wait_for /tmp/run4.log 'ready: http' 60 || curl -s -o /dev/null -w '' "$U4"; then
   for _ in $(seq 60); do
-    code=$(curl -s -o /dev/null -w '%{http_code}' "$U4"); [ "$code" = 200 ] && break; sleep 0.5
+    code=$(curl -s -o /dev/null -b /tmp/jar1 -w '%{http_code}' "$U4"); [ "$code" = 200 ] && break; sleep 0.5
   done
   t1=$(date +%s%N)
   if [ "$code" = 200 ]; then
@@ -238,15 +273,16 @@ step "3.16c network change: reconnect at once, not on the backoff timer"
 if ip link set eth0 down 2>/dev/null && ip link set eth0 up 2>/dev/null; then
   sleep 2
   pid=$(launch_bg /tmp/run5.log)
-  if wait_for /tmp/run5.log 'ready: http' 60; then
+  if wait_signin /tmp/run5.log 60; then
     U5=$(url_from /tmp/run5.log)
+    signin /tmp/run5.log /tmp/jar5 >/dev/null
     ip link set eth0 down
     if wait_for /tmp/run5.log 'next in (8|16|30)s' 120; then
       backoff=$(grep -oE 'next in [0-9]+s' /tmp/run5.log | tail -1)
       ip link set eth0 up
       t0=$(date +%s%N); code=""
       for _ in $(seq 120); do
-        code=$(curl -s -m 2 -o /dev/null -w '%{http_code}' "$U5"); [ "$code" = 200 ] && break; sleep 0.25
+        code=$(curl -s -m 2 -o /dev/null -b /tmp/jar5 -w '%{http_code}' "$U5"); [ "$code" = 200 ] && break; sleep 0.25
       done
       ms=$(( ($(date +%s%N)-t0)/1000000 ))
       if [ "$code" = 200 ] && [ "$ms" -lt 6000 ]; then
@@ -399,30 +435,86 @@ fi
 kill_launcher "$pid"
 
 # ---------------------------------------------------------------------------
-step "auth mode (--auth) — the shared-box path"
+step "sign-in: no secret in argv, logs or the network; SSH is the way in"
 # ---------------------------------------------------------------------------
 reset_target
 pid=$(launch_bg /tmp/auth.log --auth)
-if wait_for /tmp/auth.log 'ready: http' 60; then
-  UAU=$(url_from /tmp/auth.log)
-  PW=$(sed -nE 's/.*login: user (webtmux), password ([A-Za-z0-9]+).*/\1:\2/p' /tmp/auth.log | head -1)
-  [ -n "$PW" ] && ok "prints the user and password to type at the browser's prompt" \
-                || no "no credential printed — the user could not get in"
-  code=$(curl -s -o /dev/null -w '%{http_code}' "$UAU")
-  [ "$code" = 401 ] && ok "unauthenticated request is refused (401)" || no "expected 401, got $code"
-  code=$(curl -s -o /dev/null -u "$PW" -w '%{http_code}' "$UAU")
-  [ "$code" = 200 ] && ok "the printed credential works" || no "credential rejected: $code"
-  # Risk 7: a credential passed as -c user:pass is visible in ps to every user
-  # on that box. It must ride the environment instead.
-  if rsh "tr '\0' ' ' < /proc/\$(pgrep '^webtmux' | head -1)/cmdline" | grep -q "${PW#webtmux:}"; then
-    no "the password is visible in the remote process's argv"
+if wait_signin /tmp/auth.log 60; then
+  grep -q 'auth is no longer needed' /tmp/auth.log && ok "--auth is accepted and explained" || no "--auth not explained"
+  US=$(url_from /tmp/auth.log)
+  case "$US" in */tmux/main@wtl-target/) ok "URL path names the session and host: $US" ;; *) no "unexpected URL path: $US" ;; esac
+  KEY=$(sed -nE 's/.*"auth_key": *"([0-9a-f]+)".*/\1/p' ~/.config/webtmux-launch/*.json | head -1)
+  [ ${#KEY} = 64 ] && ok "a 256-bit key is saved for the target" || no "no key in the config"
+  # Every process on the target, every user — the key must be in none of them.
+  if rsh "ps -eo args" | grep -q "$KEY"; then
+    no "the key is visible in a remote process's argv"
   else
-    ok "the password is not in argv (it rides GOTTY_CREDENTIAL)"
+    ok "the key is in no process's argv on the target (it arrives on stdin)"
   fi
+  LOG=$(rsh 'ls ~/.cache/webtmux/logs/webtmux-*.log | head -1')
+  rsh "grep -q '$KEY' $LOG" && no "the key is in webtmux's log" || ok "the key is not in webtmux's log"
+  [ "$(rsh "stat -c %a $LOG")" = 600 ] && ok "webtmux's log is 0600" || no "log mode $(rsh "stat -c %a $LOG")"
+  SOCK=$(rsh 'ls ~/.cache/webtmux/run/*.sock 2>/dev/null | head -1')
+  if [ -n "$SOCK" ]; then
+    [ "$(rsh "stat -c %a $SOCK")" = 600 ] && ok "webtmux listens on a 0600 Unix socket" || no "socket mode $(rsh "stat -c %a $SOCK")"
+    [ "$(rsh 'stat -c %a ~/.cache/webtmux/run')" = 700 ] && ok "socket directory is 0700" || no "socket dir not private"
+    RP=$(sed -nE 's/.*"remote_port": *([0-9]+).*/\1/p' ~/.config/webtmux-launch/*.json | head -1)
+    HEXP=$(printf ':%04X ' "$RP")
+    rsh "cat /proc/net/tcp /proc/net/tcp6 2>/dev/null" | awk '$4=="0A"{print $2}' | grep -q "$HEXP" \
+      && no "webtmux still listens on TCP port $RP on the target" || ok "no TCP listener on the target — other local users cannot reach it"
+  else
+    no "no Unix socket on the target: $(grep -E '^tunnel|falling back' /tmp/auth.log)"
+  fi
+  code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: evil.example' "$US")
+  [ "$code" = 421 ] && ok "a DNS-rebinding Host is refused (421)" || no "foreign Host → $code"
+  PAGE=$(login_page /tmp/auth.log)
+  code=$(signin /tmp/auth.log /tmp/jar-auth)
+  [ "$code" = 200 ] && ok "sign-in" || no "sign-in → $code"
+  code=$(signin /tmp/auth.log /tmp/jar-replay)
+  [ "$code" = 401 ] && ok "the login token is spent after one use" || no "replayed login → $code"
+  [ "$(stat -c %a "$(dirname "$PAGE")")" = 700 ] && [ "$(stat -c %a "$PAGE")" = 600 ] \
+    && ok "the login page is 0600 in a 0700 directory" || no "login page permissions $(stat -c %a "$PAGE")"
+  "$LAUNCH" --login --no-browser "$TARGET" >/tmp/relogin.log 2>&1
+  code=$(signin /tmp/relogin.log /tmp/jar-relogin)
+  [ "$code" = 200 ] && ok "--login signs a new browser in without SSH" || no "--login → $code: $(cat /tmp/relogin.log)"
 else
-  no "--auth run never became ready"; tail -5 /tmp/auth.log
+  no "sign-in run never became ready"; tail -5 /tmp/auth.log
 fi
 kill_launcher "$pid"
+
+# ---------------------------------------------------------------------------
+step "sign-in: a target that refuses Unix-socket forwarding falls back to TCP"
+# ---------------------------------------------------------------------------
+if [ -n "${NOSOCK_TARGET:-}" ]; then
+  ssh "${SSHOPTS[@]}" "$NOSOCK_TARGET" 'tmux kill-server 2>/dev/null; rm -rf ~/.cache/webtmux; true' >/dev/null 2>&1
+  "$LAUNCH" --no-browser --verbose "$NOSOCK_TARGET" >/tmp/nosock.log 2>&1 &
+  pid=$!
+  if wait_signin /tmp/nosock.log 90; then
+    grep -q 'falling back to 127.0.0.1:' /tmp/nosock.log && ok "the refusal is reported, with the fallback" || no "fallback not reported"
+    UN=$(url_from /tmp/nosock.log)
+    code=$(signin /tmp/nosock.log /tmp/jar-nosock)
+    [ "$code" = 200 ] && ok "sign-in through the TCP fallback" || no "sign-in → $code"
+    code=$(curl -s -o /dev/null -b /tmp/jar-nosock -w '%{http_code}' "$UN")
+    [ "$code" = 200 ] && ok "serving through the TCP fallback" || no "fallback URL → $code"
+    grep -q '"remote_tcp": true' ~/.config/webtmux-launch/*target-nosock.json \
+      && ok "the fallback is remembered for the target" || no "fallback not saved"
+  else
+    no "never became ready on a target without socket forwarding"; tail -8 /tmp/nosock.log
+  fi
+  kill_launcher "$pid"
+  # Remembered: the next launch goes straight to TCP, no readiness timeout.
+  t0=$(date +%s)
+  "$LAUNCH" --no-browser "$NOSOCK_TARGET" >/tmp/nosock2.log 2>&1 &
+  pid=$!
+  if wait_signin /tmp/nosock2.log 25; then
+    ok "second launch went straight to TCP ($(( $(date +%s)-t0 ))s)"
+  else
+    no "second launch was not immediate"; tail -5 /tmp/nosock2.log
+  fi
+  kill_launcher "$pid"
+else
+  skip "no NOSOCK_TARGET (run.sh starts one)"
+fi
 
 # ---------------------------------------------------------------------------
 step "connection priority order"
@@ -604,10 +696,11 @@ step "3.16b idle survival"
 if [ "${WTL_LONG:-0}" = 1 ]; then
   reset_target
   pid=$(launch_bg /tmp/idle.log)
-  if wait_for /tmp/idle.log 'ready: http' 60; then
+  if wait_signin /tmp/idle.log 60; then
     UI=$(url_from /tmp/idle.log)
+    signin /tmp/idle.log /tmp/jar-idle >/dev/null
     sleep "${WTL_IDLE_SECONDS:-1800}"
-    code=$(curl -s -o /dev/null -w '%{http_code}' "$UI")
+    code=$(curl -s -o /dev/null -b /tmp/jar-idle -w '%{http_code}' "$UI")
     if [ "$code" = 200 ] && ! grep -q reconnecting /tmp/idle.log; then
       ok "connection idled for ${WTL_IDLE_SECONDS:-1800}s without a single drop"
     else

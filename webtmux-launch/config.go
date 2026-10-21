@@ -1,12 +1,17 @@
 package main
 
-// Per-target port and secret persistence.
+// Per-target port and key persistence.
 //
-// Ports and the secret path are generated ONCE per target and reused, so the
-// URL never changes — not just across reconnects within one run, but across
-// launcher restarts. Quit the launcher, relaunch tomorrow, and an already-open
-// browser tab revives through its own --reconnect loop because the URL it is
-// retrying is still the right one.
+// Ports and the sign-in key are generated ONCE per target and reused, so the
+// URL never changes and a session cookie stays valid — not just across
+// reconnects within one run, but across launcher restarts. Quit the launcher,
+// relaunch tomorrow, and an already-open browser tab revives through its own
+// --reconnect loop because the URL it is retrying is still the right one and
+// the cookie it carries still verifies.
+//
+// The URL path says what the page carries — /tmux/<session>@<host>/ — and
+// nothing about it is secret, which is why it can sit in browser history. The credential is the
+// session cookie; see pkg/launchauth.
 
 import (
 	"crypto/rand"
@@ -15,8 +20,11 @@ import (
 	"math/big"
 	"net"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
+
+	"webtmux/pkg/launchauth"
 )
 
 type targetConfig struct {
@@ -32,14 +40,22 @@ type targetConfig struct {
 	// --remote-port while launching, which is kept whatever its value.
 	// Unmarked values outside the launcher's own range are treated as the
 	// leftover of that old bug and replaced (see ensure).
-	RemotePortChosen bool   `json:"remote_port_chosen,omitempty"`
-	Secret           string `json:"secret"`
-	// Password is only used by --auth. It is deliberately NOT the secret path:
-	// reusing that would mean anyone who learned the URL already had the
-	// password, so basic auth would add nothing on the shared box it exists for.
-	Password string `json:"password,omitempty"`
+	RemotePortChosen bool `json:"remote_port_chosen,omitempty"`
+	// AuthKey (hex) signs login tokens and session cookies. Whoever holds it
+	// can sign in to this target's webtmux — hence the 0600 file.
+	AuthKey string `json:"auth_key"`
+	// RemoteTCP is set once a target has refused to forward to a Unix socket
+	// (sshd's AllowStreamLocalForwarding=no, or a non-OpenSSH server). webtmux
+	// then listens on 127.0.0.1:RemotePort on the target instead: reachable by
+	// that box's other local users, who still need the session cookie.
+	RemoteTCP bool `json:"remote_tcp,omitempty"`
+	// URLPath is the path of the last launch's URL, saved so --login (which
+	// does not probe, so does not know the session) opens the same page.
+	URLPath string `json:"url_path,omitempty"`
 
-	path string // where this was loaded from; not serialised
+	path  string // where this was loaded from; not serialised
+	host  string // the machine's name for the URL; not serialised
+	local bool   // webtmux runs on this machine: no tunnel, so TCP
 }
 
 func configDir() string { return filepath.Join(homeDir(), ".config", "webtmux-launch") }
@@ -84,8 +100,8 @@ func (c *targetConfig) save() error {
 	if err != nil {
 		return err
 	}
-	// 0600: the secret path in here is shell-equivalent for anyone who can
-	// reach the tunnel.
+	// 0600: the key in here is shell-equivalent for anyone who can reach the
+	// tunnel.
 	return os.WriteFile(c.path, append(b, '\n'), 0o600)
 }
 
@@ -124,19 +140,12 @@ func (c *targetConfig) ensure(localOverride int) (note string, err error) {
 			note += fmt.Sprintf(" with %d", p)
 		}
 	}
-	if c.Secret == "" {
-		s, err := randomSecret(32)
+	if _, err := launchauth.ParseKey(c.AuthKey); err != nil {
+		k, err := launchauth.NewKey()
 		if err != nil {
 			return "", err
 		}
-		c.Secret = s
-	}
-	if c.Password == "" {
-		pw, err := randomSecret(20)
-		if err != nil {
-			return "", err
-		}
-		c.Password = pw
+		c.AuthKey = k.Hex()
 	}
 	return note, nil
 }
@@ -190,24 +199,90 @@ func randomHighPort() (int, error) {
 
 func inRandomRange(p int) bool { return p >= randomPortLow && p < randomPortLow+randomPortSpan }
 
-const secretAlphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
-
-func randomSecret(n int) (string, error) {
-	b := make([]byte, n)
-	max := big.NewInt(int64(len(secretAlphabet)))
-	for i := range b {
-		v, err := rand.Int(rand.Reader, max)
-		if err != nil {
-			return "", err
-		}
-		b[i] = secretAlphabet[v.Int64()]
-	}
-	return string(b), nil
+func (c *targetConfig) key() launchauth.Key {
+	k, _ := launchauth.ParseKey(c.AuthKey) // ensure made it valid
+	return k
 }
 
-// urlPath is what webtmux's --url-path wants and what the browser opens: a leading
-// and trailing slash around the secret.
-func (c *targetConfig) urlPath() string { return "/" + c.Secret + "/" }
+// urlPath is what webtmux's --url-path wants and what the browser opens.
+func (c *targetConfig) urlPath() string {
+	if c.URLPath == "" {
+		return "/tmux/"
+	}
+	return c.URLPath
+}
+
+// setSession fixes the URL path for the session this launch serves:
+// /tmux/<session>@<host>/ — what the connection carries, and from where.
+func (c *targetConfig) setSession(session string) {
+	c.URLPath = "/tmux/" + pathSegment(session, false) + "@" + pathSegment(c.host, true) + "/"
+}
+
+// targetHost is the machine part of an ssh target: no user, scheme or port.
+// "dev@linuxbox" → "linuxbox", "ssh://you@[2001:db8::5]:38242" → "2001:db8::5".
+func targetHost(target string) string {
+	h := strings.TrimPrefix(target, "ssh://")
+	if i := strings.LastIndexByte(h, '@'); i >= 0 {
+		h = h[i+1:]
+	}
+	if strings.HasPrefix(h, "[") {
+		if i := strings.IndexByte(h, ']'); i > 0 {
+			return h[1:i]
+		}
+	}
+	if strings.Count(h, ":") == 1 { // host:port; more colons is a bare IPv6
+		h, _, _ = strings.Cut(h, ":")
+	}
+	return h
+}
+
+// pathSegment reduces a name to characters a URL path segment needs no
+// escaping for; anything else becomes "-".
+func pathSegment(name string, lower bool) string {
+	if lower {
+		name = strings.ToLower(name)
+	}
+	b := []byte(name)
+	for i, ch := range b {
+		switch {
+		case ch >= 'a' && ch <= 'z', ch >= 'A' && ch <= 'Z', ch >= '0' && ch <= '9', ch == '.', ch == '_':
+		default:
+			b[i] = '-'
+		}
+	}
+	if l := strings.Trim(string(b), "-."); l != "" {
+		return l
+	}
+	return "unnamed"
+}
+
+// maxSocketPath stays under the smallest sun_path (104 bytes on macOS and the
+// BSDs; Linux has 108) with room for the terminating NUL.
+const maxSocketPath = 100
+
+// socketPath is where the launcher's own webtmux listens on a remote target,
+// or "" for TCP: always in local mode (the browser connects to it directly),
+// and remotely when the target refused a socket forward or the path would not
+// fit in a sockaddr. Named by RemotePort so the port-collision handling, which
+// moves RemotePort, moves the socket too.
+func (c *targetConfig) socketPath(dep *deployment) string {
+	if c.local || c.RemoteTCP {
+		return ""
+	}
+	p := path.Join(dep.CacheDir, "run", fmt.Sprintf("webtmux-%d.sock", c.RemotePort))
+	if len(p) > maxSocketPath {
+		return ""
+	}
+	return p
+}
+
+// forwardTo is the right-hand side of ssh -L: the socket, or the TCP port.
+func (c *targetConfig) forwardTo(dep *deployment) string {
+	if s := c.socketPath(dep); s != "" {
+		return s
+	}
+	return fmt.Sprintf("127.0.0.1:%d", c.RemotePort)
+}
 
 func (c *targetConfig) url() string {
 	return fmt.Sprintf("http://127.0.0.1:%d%s", c.LocalPort, c.urlPath())
