@@ -61,6 +61,11 @@ type supervisor struct {
 	// Zero values mean the defaults below; tests shorten them.
 	healthEvery time.Duration
 	healthFails int
+
+	// netReady fires when the network changed and the SSH server is reachable
+	// again (see netwatch.go). run starts the watcher itself unless a test set
+	// this; local mode has no network between it and webtmux, so none.
+	netReady <-chan struct{}
 }
 
 // backoff bounds: start at 1s so a transient blip recovers almost instantly,
@@ -108,6 +113,9 @@ func (s *supervisor) run(ctx context.Context) error {
 		defer pr.Close()
 		defer pw.Close() // held open until run returns — that IS the liveness signal
 	}
+	if s.netReady == nil && !s.ssh.local {
+		s.netReady = watchNetwork(ctx, s.ssh.target)
+	}
 	for {
 		started := time.Now()
 		remote := ""
@@ -149,12 +157,47 @@ func (s *supervisor) run(ctx context.Context) error {
 		// supervisor that only waits on the process waits that long too.
 		attemptCtx, endAttempt := context.WithCancel(ctx)
 		bounced := make(chan struct{}, 1)
-		go s.watch(attemptCtx, attempt > 0, func() {
+		up := new(atomic.Bool) // this attempt has answered at least once
+		go s.watch(attemptCtx, attempt > 0, up, func() {
 			bounced <- struct{}{}
 			_ = cmd.Process.Kill()
 		})
 
-		err := cmd.Wait()
+		// While the attempt lives, a network change gets an immediate check
+		// rather than waiting for keepalives or the health check to give up
+		// (~15s each): after a switch the old TCP connection is usually dead,
+		// and a tunnel that still answers — a VPN coming up, a second
+		// interface — is left alone.
+		//
+		// Only once the attempt has answered, though. A Wi-Fi join reports its
+		// addresses one at a time over several seconds (IPv4, then each IPv6),
+		// and every one is a network change. A tunnel started on the first is
+		// still connecting when the next arrives: it cannot answer YET, and
+		// killing it for that restarted the tunnel once per address — the
+		// browser saw a gear flickering red and blue until the addresses
+		// stopped. A tunnel that has not come up is the readiness poll's
+		// business, as it is for watch.
+		netBounced := make(chan struct{}, 1)
+		waited := make(chan error, 1)
+		go func() { waited <- cmd.Wait() }()
+		var err error
+	attemptLoop:
+		for {
+			select {
+			case err = <-waited:
+				break attemptLoop
+			case <-s.netReady:
+				if !up.Load() {
+					continue
+				}
+				go func() {
+					if !answers(&http.Client{Timeout: 3 * time.Second}, s.url) && attemptCtx.Err() == nil {
+						netBounced <- struct{}{}
+						_ = cmd.Process.Kill()
+					}
+				}()
+			}
+		}
 		endAttempt()
 		if ctx.Err() != nil {
 			return nil // Ctrl-C: the child is already going away with the context
@@ -192,6 +235,15 @@ func (s *supervisor) run(ctx context.Context) error {
 		}
 		attempt++
 		select {
+		case <-netBounced:
+			// Straight back in: the network that killed this attempt has been
+			// replaced by one the server is reachable on.
+			fmt.Fprintf(s.out, "\rnetwork changed and the tunnel stopped answering; reconnecting now\n")
+			delay = backoffMin
+			continue
+		default:
+		}
+		select {
 		case <-bounced:
 			if s.ssh.local {
 				fmt.Fprintf(s.out, "\rwebtmux stopped answering; restarting\n")
@@ -212,6 +264,11 @@ func (s *supervisor) run(ctx context.Context) error {
 			fmt.Fprintln(s.out)
 			return nil
 		case <-time.After(delay):
+		case <-s.netReady:
+			// A new network the server is reachable on: try it now, and start
+			// the backoff over — this is a fresh network, not a flapping one.
+			fmt.Fprintf(s.out, "\rnetwork changed; reconnecting now%s\n", strings.Repeat(" ", 24))
+			delay = backoffMin / 2 // doubled below, back to backoffMin
 		}
 		fmt.Fprintf(s.out, "\r%s\r", strings.Repeat(" ", 48))
 		if delay < backoffMax {
@@ -228,7 +285,7 @@ func (s *supervisor) run(ctx context.Context) error {
 // attempt, calling dead once the forward has failed healthFails checks in a
 // row. Failures before the first answer never count: a slow start is the
 // readiness timeout's business, not a reason to kill a connection mid-setup.
-func (s *supervisor) watch(ctx context.Context, reconnect bool, dead func()) {
+func (s *supervisor) watch(ctx context.Context, reconnect bool, up *atomic.Bool, dead func()) {
 	client := &http.Client{Timeout: 3 * time.Second}
 	if !s.awaitAnswer(ctx, client) {
 		if ctx.Err() == nil && s.onNoAnswer != nil && s.onNoAnswer() {
@@ -240,6 +297,7 @@ func (s *supervisor) watch(ctx context.Context, reconnect bool, dead func()) {
 		}
 		return
 	}
+	up.Store(true)
 	if s.opened.CompareAndSwap(false, true) {
 		fmt.Fprintf(s.out, "ready: %s\n", s.url)
 		switch {
@@ -350,6 +408,13 @@ func openBrowser(url string, defaultBrowser bool) error {
 	case "windows":
 		return exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start()
 	default:
+		if insideWSL() {
+			for _, argv := range wslBrowserCommands(url) {
+				if exec.Command(argv[0], argv[1:]...).Start() == nil {
+					return nil
+				}
+			}
+		}
 		return exec.Command("xdg-open", url).Start()
 	}
 }

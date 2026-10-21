@@ -13,12 +13,16 @@ set -euo pipefail
 
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 HERE="$REPO/webtmux-launch/test"
-NET=wtl-net
-TARGET_C=wtl-target
+# WTL_RIG prefixes the network and container names, so two checkouts can run
+# the suite at once: with the same names, each run's cleanup removes the other's
+# containers mid-run.
+RIG="${WTL_RIG:-wtl}"
+NET=$RIG-net
+TARGET_C=$RIG-target
+CLIENT_C=$RIG-client
 # A second target whose sshd refuses Unix-socket forwarding, for the launcher's
 # fallback to loopback TCP.
-NOSOCK_C=wtl-target-nosock
-CLIENT_C=wtl-client
+NOSOCK_C=$RIG-target-nosock
 KEEP=0
 MODE=run
 
@@ -83,7 +87,8 @@ docker run --rm -v "$REPO":/src -v wtl-gomod:/go/pkg/mod -w /src wtl-client:test
   sh -c 'git config --global --add safe.directory /src
          make cross-compile && make -C webtmux-launch dev' >/dev/null
 
-RUNARGS=(--rm --name "$CLIENT_C" --network "$NET"
+# NET_ADMIN lets 3.16c take the client's network down and up again.
+RUNARGS=(--rm --name "$CLIENT_C" --network "$NET" --cap-add NET_ADMIN
          -v "$REPO":/src -v "$WORK":/keys -v wtl-gomod:/go/pkg/mod
          -e TARGET=dev@"$TARGET_C" -e NOSOCK_TARGET=dev@"$NOSOCK_C" -e SSH_KEY=/keys/id_ed25519 -e REPO=/src
          -e WEBTMUX_LAUNCH_SOURCE=/src/builds

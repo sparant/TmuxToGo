@@ -265,6 +265,46 @@ fi
 kill_launcher "$pid"
 
 # ---------------------------------------------------------------------------
+step "3.16c network change: reconnect at once, not on the backoff timer"
+# ---------------------------------------------------------------------------
+# The laptop case: the link dies, the backoff grows while there is no network,
+# and when a network comes back the launcher must go straight back in rather
+# than finish a 16s sleep.
+if ip link set eth0 down 2>/dev/null && ip link set eth0 up 2>/dev/null; then
+  sleep 2
+  pid=$(launch_bg /tmp/run5.log)
+  if wait_for /tmp/run5.log 'ready: http' 60; then
+    U5=$(url_from /tmp/run5.log)
+    ip link set eth0 down
+    if wait_for /tmp/run5.log 'next in (8|16|30)s' 120; then
+      backoff=$(grep -oE 'next in [0-9]+s' /tmp/run5.log | tail -1)
+      ip link set eth0 up
+      t0=$(date +%s%N); code=""
+      for _ in $(seq 120); do
+        code=$(curl -s -m 2 -o /dev/null -w '%{http_code}' "$U5"); [ "$code" = 200 ] && break; sleep 0.25
+      done
+      ms=$(( ($(date +%s%N)-t0)/1000000 ))
+      if [ "$code" = 200 ] && [ "$ms" -lt 6000 ]; then
+        ok "serving ${ms}ms after the network came back (backoff stood at '$backoff')"
+      else
+        no "took ${ms}ms (http $code) after the network came back; backoff stood at '$backoff'"
+      fi
+      grep -q 'network changed; reconnecting now' /tmp/run5.log \
+        && ok "the console says the network change triggered it" \
+        || no "no 'network changed' line — the reconnect came from the timer"
+    else
+      ip link set eth0 up
+      no "backoff never grew while the network was down"
+    fi
+  else
+    no "launcher never became ready"
+  fi
+  kill_launcher "$pid"
+else
+  skip "3.16c needs NET_ADMIN (run.sh passes --cap-add NET_ADMIN)"
+fi
+
+# ---------------------------------------------------------------------------
 step "3.17 ETXTBSY non-regression"
 # ---------------------------------------------------------------------------
 reset_target
@@ -313,7 +353,9 @@ pid=$(launch_bg /tmp/adopt1.log)
 if wait_for /tmp/adopt1.log 'ready: http' 45; then
   grep -q 'adopting webtmux pid' /tmp/adopt1.log && ok "adopts rather than starting a second instance" || no "did not adopt"
   grep -q 'port 8123' /tmp/adopt1.log && ok "reports the adopted port" || no "port not reported"
-  grep -q 'build: matches' /tmp/adopt1.log && ok "reports a matching build" || skip "build match line: $(grep '  build:' /tmp/adopt1.log)"
+  # The hand-started binary IS the one the launcher deployed: nothing to say.
+  grep -q 'this launcher wanted' /tmp/adopt1.log && no "flagged its own build as different: $(grep -A1 'this launcher wanted' /tmp/adopt1.log)" \
+                                                 || ok "says nothing about a running build that matches"
   grep -q '^deployed:' /tmp/adopt1.log && no "adopt mode deployed a binary" || ok "adopt mode deployed nothing"
   grep -qE 'creating session|attaching to existing' /tmp/adopt1.log && no "adopt mode touched sessions" || ok "adopt mode created no session"
   # The adopted instance's port is used for the run, never saved as the
@@ -335,6 +377,18 @@ wt_running && ok "adopted webtmux survived launcher SIGINT" || no "SIGINT killed
 pid=$(launch_bg /tmp/adopt2.log); wait_for /tmp/adopt2.log 'ready: http' 45
 kill -KILL "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; sleep 1
 wt_running && ok "adopted webtmux survived launcher SIGKILL" || no "SIGKILL killed the adopted process"
+# A launcher that wanted some other build still connects, and names both — the
+# running one with a date the probe read from the running file itself.
+pid=$(launch_bg /tmp/adopt3.log --adopt-only --webtmux-binary /bin/sh)
+if wait_for /tmp/adopt3.log 'ready: http' 45; then
+  line=$(grep 'this launcher wanted the webtmux at /bin/sh' /tmp/adopt3.log)
+  echo "$line" | grep -qE 'but .*, (built|file dated) [0-9]{4}-[0-9]{2}-[0-9]{2} is running on' \
+    && ok "a different running build is named, with its date, and connected to anyway" \
+    || no "mismatch note missing or undated: ${line:-$(grep -A1 'adopting' /tmp/adopt3.log)}"
+else
+  no "adopting a different build never became ready"; cat /tmp/adopt3.log
+fi
+kill_launcher "$pid"
 
 # 3.14c edge cases
 out=$(timeout 25 "$LAUNCH" --no-browser --fresh --adopt-only "$TARGET" 2>&1); echo "$out" | grep -q contradict \
@@ -441,7 +495,7 @@ if [ -n "${NOSOCK_TARGET:-}" ]; then
     [ "$code" = 200 ] && ok "sign-in through the TCP fallback" || no "sign-in → $code"
     code=$(curl -s -o /dev/null -b /tmp/jar-nosock -w '%{http_code}' "$UN")
     [ "$code" = 200 ] && ok "serving through the TCP fallback" || no "fallback URL → $code"
-    grep -q '"remote_tcp": true' ~/.config/webtmux-launch/dev_wtl-target-nosock.json \
+    grep -q '"remote_tcp": true' ~/.config/webtmux-launch/*target-nosock.json \
       && ok "the fallback is remembered for the target" || no "fallback not saved"
   else
     no "never became ready on a target without socket forwarding"; tail -8 /tmp/nosock.log

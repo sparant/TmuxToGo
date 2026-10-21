@@ -15,7 +15,9 @@ import (
 	"html/template"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -94,6 +96,13 @@ func signIn(cfg *targetConfig, noBrowser, defaultBrowser bool, out io.Writer) er
 		fmt.Fprintf(out, "login: open file://%s in a browser on this machine (one use, within %v)\n", page, ttl)
 		return nil
 	}
+	if insideWSL() {
+		// The browser is Windows', which cannot open a Linux path; WSL's
+		// \\wsl.localhost\<distro>\… form of it, it can.
+		if out, err := exec.Command("wslpath", "-w", page).Output(); err == nil {
+			page = strings.TrimSpace(string(out))
+		}
+	}
 	if err := openBrowser(page, defaultBrowser); err != nil {
 		return fmt.Errorf("could not open a browser: %v (open file://%s within %v)", err, page, ttl)
 	}
@@ -104,8 +113,13 @@ func signIn(cfg *targetConfig, noBrowser, defaultBrowser bool, out io.Writer) er
 // started for target, using the key saved for it. No SSH and no probe — the
 // key, the local port and the saved URL path are all it needs.
 func loginCommand(o *options) error {
+	// The same config run() chose for this target (see its runner selection).
 	key, what := o.target, fmt.Sprintf("%q", o.target)
-	if !o.forceSSH && isLocalTarget(o.target) {
+	distro, isWSL := parseWSLTarget(runtime.GOOS, o.target)
+	switch {
+	case !o.forceSSH && (isWSL || runtime.GOOS == "windows" && isLocalTarget(o.target)):
+		key, what = "@"+wslLabel(distro), "WSL"
+	case !o.forceSSH && isLocalTarget(o.target):
 		key, what = localConfigKey, "this machine"
 	}
 	cfg := loadTargetConfig(key)
