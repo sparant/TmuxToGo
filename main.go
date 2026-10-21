@@ -17,6 +17,7 @@ import (
 	cli "github.com/urfave/cli/v3"
 
 	"webtmux/backend/localcommand"
+	"webtmux/pkg/launchauth"
 	"webtmux/server"
 	"webtmux/utils"
 )
@@ -107,7 +108,21 @@ func main() {
 		}
 
 		// Handle authentication
-		if appOptions.NoAuth {
+		if appOptions.LauncherAuth {
+			// webtmux-launch's mode: the key comes from the environment the
+			// launcher's remote command set from its stdin. It is unset here so
+			// nothing this process spawns — the attach script, tmux, the panes'
+			// shells — inherits it.
+			if v := os.Getenv(launchauth.EnvVar); v != "" {
+				k, err := launchauth.ParseKey(v)
+				if err != nil {
+					exit(err, 6)
+				}
+				appOptions.LaunchKey = &k
+			}
+			os.Unsetenv(launchauth.EnvVar)
+			appOptions.EnableBasicAuth = false
+		} else if appOptions.NoAuth {
 			appOptions.EnableBasicAuth = false
 			log.Printf("WARNING: Authentication disabled. Terminal is publicly accessible!")
 		} else if cmd.IsSet("credential") {

@@ -2,16 +2,24 @@ package server
 
 import (
 	"errors"
+
+	"webtmux/pkg/launchauth"
 )
 
 type Options struct {
-	Address             string `hcl:"address" flagName:"address" flagSName:"a" flagDescribe:"IP address to listen" default:"0.0.0.0"`
-	Port                string `hcl:"port" flagName:"port" flagSName:"p" flagDescribe:"Port number to liten" default:"8080"`
-	Path                string `hcl:"url_path" flagName:"url-path" flagDescribe:"URL path every page is served under, e.g. /s3cret/" default:"/"`
-	PermitWrite         bool   `hcl:"permit_write" flagName:"permit-write" flagSName:"w" flagDescribe:"Permit clients to write to the TTY (BE CAREFUL)" default:"false"`
-	EnableBasicAuth     bool   `hcl:"enable_basic_auth" default:"true"`
-	Credential          string `hcl:"credential" flagName:"credential" flagSName:"c" flagDescribe:"Credential for Basic Authentication (ex: user:pass)" default:""`
-	NoAuth              bool   `hcl:"no_auth" flagName:"no-auth" flagDescribe:"Disable authentication (NOT RECOMMENDED)" default:"false"`
+	Address         string `hcl:"address" flagName:"address" flagSName:"a" flagDescribe:"IP address to listen" default:"0.0.0.0"`
+	Port            string `hcl:"port" flagName:"port" flagSName:"p" flagDescribe:"Port number to liten" default:"8080"`
+	Path            string `hcl:"url_path" flagName:"url-path" flagDescribe:"URL path every page is served under, e.g. /s3cret/" default:"/"`
+	PermitWrite     bool   `hcl:"permit_write" flagName:"permit-write" flagSName:"w" flagDescribe:"Permit clients to write to the TTY (BE CAREFUL)" default:"false"`
+	EnableBasicAuth bool   `hcl:"enable_basic_auth" default:"true"`
+	Credential      string `hcl:"credential" flagName:"credential" flagSName:"c" flagDescribe:"Credential for Basic Authentication (ex: user:pass)" default:""`
+	NoAuth          bool   `hcl:"no_auth" flagName:"no-auth" flagDescribe:"Disable authentication (NOT RECOMMENDED)" default:"false"`
+	// LauncherAuth is how webtmux-launch starts webtmux: browsers sign in with a
+	// one-time token the launcher mints, exchanged for a session cookie. The
+	// key arrives in the environment (launchauth.EnvVar), never in argv.
+	LauncherAuth        bool   `hcl:"launcher_auth" flagName:"launcher-auth" flagDescribe:"Sign browsers in with one-time tokens from webtmux-launch (key read from $WEBTMUX_LAUNCH_KEY)" default:"false"`
+	UnixSocket          string `hcl:"unix_socket" flagName:"unix-socket" flagDescribe:"Listen on this Unix socket (created 0600) instead of a TCP address and port" default:""`
+	AllowedHosts        string `hcl:"allowed_hosts" flagName:"allowed-hosts" flagDescribe:"Comma-separated Host header names to accept (default: loopback names when bound to loopback or a Unix socket, anything otherwise)" default:""`
 	EnableRandomUrl     bool   `hcl:"enable_random_url" flagName:"random-url" flagSName:"r" flagDescribe:"Add a random string to the URL" default:"false"`
 	RandomUrlLength     int    `hcl:"random_url_length" flagName:"random-url-length" flagDescribe:"Random URL length" default:"8"`
 	EnableTLS           bool   `hcl:"enable_tls" flagName:"tls" flagSName:"t" flagDescribe:"Enable TLS/SSL" default:"false"`
@@ -43,11 +51,16 @@ type Options struct {
 	Quiet       bool `hcl:"quiet" flagName:"quiet" flagDescribe:"Don't log" default:"false"`
 
 	TitleVariables map[string]interface{}
+	// LaunchKey is filled from the environment when LauncherAuth is set.
+	LaunchKey *launchauth.Key
 }
 
 func (options *Options) Validate() error {
 	if options.EnableTLSClientAuth && !options.EnableTLS {
 		return errors.New("TLS client authentication is enabled, but TLS is not enabled")
+	}
+	if options.LauncherAuth && options.LaunchKey == nil {
+		return errors.New("--launcher-auth needs the launch key in $" + launchauth.EnvVar)
 	}
 	return nil
 }

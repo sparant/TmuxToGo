@@ -14,6 +14,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"syscall"
 	noesctmpl "text/template"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 
 	"webtmux/bindata"
 	"webtmux/pkg/homedir"
+	"webtmux/pkg/launchauth"
 	"webtmux/pkg/randomstring"
 	"webtmux/pkg/tmux"
 	"webtmux/webtty"
@@ -93,10 +95,10 @@ func New(factory Factory, options *Options) (*Server, error) {
 			return matcher.MatchString(r.Header.Get("Origin"))
 		}
 	} else {
-		// Default: allow all origins (auth provides protection)
-		originChekcer = func(r *http.Request) bool {
-			return true
-		}
+		// Default: same origin only. This used to accept every origin on the
+		// theory that auth protects the socket — but under --no-auth nothing
+		// did, and any page the user visited could open a shell here.
+		originChekcer = sameOrigin
 	}
 
 	server := &Server{
@@ -219,10 +221,12 @@ func (server *Server) Run(ctx context.Context, options ...RunOption) error {
 	if server.options.Port == "0" {
 		log.Printf("Port number configured to `0`, choosing a random port")
 	}
-	hostPort := net.JoinHostPort(server.options.Address, server.options.Port)
-	listener, err := net.Listen("tcp", hostPort)
+	listener, err := server.listen()
 	if err != nil {
-		return fmt.Errorf("failed to listen at `%s`: %w", hostPort, err)
+		return err
+	}
+	if server.options.UnixSocket != "" {
+		defer os.Remove(server.options.UnixSocket)
 	}
 
 	scheme := "http"
@@ -230,8 +234,15 @@ func (server *Server) Run(ctx context.Context, options ...RunOption) error {
 		scheme = "https"
 	}
 	host, port, _ := net.SplitHostPort(listener.Addr().String())
-	log.Printf("HTTP server is listening at: %s", scheme+"://"+net.JoinHostPort(host, port)+path)
-	if server.options.Address == "0.0.0.0" {
+	if server.options.UnixSocket != "" {
+		log.Printf("HTTP server is listening on Unix socket %s", server.options.UnixSocket)
+	} else if path == "/" || server.options.LauncherAuth {
+		log.Printf("HTTP server is listening at: %s", scheme+"://"+net.JoinHostPort(host, port)+path)
+	} else {
+		// The full URL would put the secret path in the log; see wrapLogger.
+		log.Printf("HTTP server is listening at: %s", scheme+"://"+net.JoinHostPort(host, port)+"/<url-path>/")
+	}
+	if server.options.UnixSocket == "" && server.options.Address == "0.0.0.0" {
 		for _, address := range listAddresses() {
 			log.Printf("Alternative URL: %s", scheme+"://"+net.JoinHostPort(address, port)+path)
 		}
@@ -316,20 +327,35 @@ func (server *Server) setupHandlers(ctx context.Context, cancel context.CancelFu
 
 	siteHandler := http.Handler(siteMux)
 
-	if server.options.EnableBasicAuth {
+	wsHandler := http.Handler(server.generateHandleWS(ctx, cancel, counter))
+
+	switch {
+	case server.options.LauncherAuth:
+		log.Printf("Using launcher sign-in (one-time token, then a session cookie)")
+		siteHandler = server.wrapSessionAuth(siteHandler)
+		// The WebSocket mux below bypasses siteHandler, so it needs the same
+		// guard of its own — before the upgrade, so a refused client gets a
+		// plain 401 rather than a socket.
+		wsHandler = server.wrapSessionAuth(wsHandler)
+		// The one route that must work without a session.
+		withLogin := http.NewServeMux()
+		withLogin.Handle("/", siteHandler)
+		withLogin.HandleFunc(pathPrefix+loginPath, server.handleLogin(pathPrefix, launchauth.NewRedeemer(*server.options.LaunchKey)))
+		siteHandler = withLogin
+	case server.options.EnableBasicAuth:
 		log.Printf("Using Basic Authentication")
 		siteHandler = server.wrapBasicAuth(siteHandler, server.options.Credential)
 	}
 
 	withGz := gzipHandler(server.wrapHeaders(siteHandler))
-	siteHandler = server.wrapLogger(withGz)
+	siteHandler = server.wrapLogger(withGz, pathPrefix)
 
 	wsMux := http.NewServeMux()
 	wsMux.Handle("/", siteHandler)
-	wsMux.HandleFunc(pathPrefix+"ws", server.generateHandleWS(ctx, cancel, counter))
-	siteHandler = http.Handler(wsMux)
+	wsMux.Handle(pathPrefix+"ws", wsHandler)
 
-	return siteHandler
+	// Outermost, so it covers the WebSocket and the login too.
+	return server.wrapHostCheck(wsMux)
 }
 
 func (server *Server) setupHTTPServer(handler http.Handler) (*http.Server, error) {
@@ -363,4 +389,45 @@ func (server *Server) tlsConfig() (*tls.Config, error) {
 		ClientAuth: tls.RequireAndVerifyClientCert,
 	}
 	return tlsConfig, nil
+}
+
+// listen opens the TCP address and port, or the Unix socket.
+//
+// The socket is how webtmux-launch runs it on a remote target: the SSH tunnel
+// forwards to the socket file, so only its owner — through SSH — can reach it,
+// where a loopback TCP port would be open to every local user on the box. It is
+// created 0600 (under umask 077), and a stale file left by a killed webtmux is
+// replaced only when nothing answers on it: a live one yields "address already
+// in use", the error the launcher's port-collision handling recognises.
+func (server *Server) listen() (net.Listener, error) {
+	sock := server.options.UnixSocket
+	if sock == "" {
+		hostPort := net.JoinHostPort(server.options.Address, server.options.Port)
+		l, err := net.Listen("tcp", hostPort)
+		if err != nil {
+			return nil, fmt.Errorf("failed to listen at `%s`: %w", hostPort, err)
+		}
+		return l, nil
+	}
+	if fi, err := os.Lstat(sock); err == nil {
+		if fi.Mode()&os.ModeSocket == 0 {
+			return nil, fmt.Errorf("failed to listen on `%s`: it exists and is not a socket", sock)
+		}
+		if c, err := net.DialTimeout("unix", sock, time.Second); err == nil {
+			c.Close()
+			return nil, fmt.Errorf("failed to listen on `%s`: address already in use", sock)
+		}
+		os.Remove(sock)
+	}
+	old := syscall.Umask(0o077)
+	l, err := net.Listen("unix", sock)
+	syscall.Umask(old)
+	if err != nil {
+		return nil, fmt.Errorf("failed to listen on `%s`: %w", sock, err)
+	}
+	if err := os.Chmod(sock, 0o600); err != nil {
+		l.Close()
+		return nil, fmt.Errorf("failed to restrict `%s`: %w", sock, err)
+	}
+	return l, nil
 }

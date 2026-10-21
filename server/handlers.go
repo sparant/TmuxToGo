@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -134,7 +135,7 @@ func (server *Server) processWSConn(ctx context.Context, conn *websocket.Conn, h
 	if err != nil {
 		return fmt.Errorf("failed to authenticate websocket connection: %w", err)
 	}
-	if init.AuthToken != server.options.Credential {
+	if subtle.ConstantTimeCompare([]byte(init.AuthToken), []byte(server.options.Credential)) != 1 {
 		return errors.New("failed to authenticate websocket connection")
 	}
 
