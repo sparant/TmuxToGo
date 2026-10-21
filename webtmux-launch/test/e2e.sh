@@ -273,15 +273,16 @@ step "3.16c network change: reconnect at once, not on the backoff timer"
 if ip link set eth0 down 2>/dev/null && ip link set eth0 up 2>/dev/null; then
   sleep 2
   pid=$(launch_bg /tmp/run5.log)
-  if wait_for /tmp/run5.log 'ready: http' 60; then
+  if wait_signin /tmp/run5.log 60; then
     U5=$(url_from /tmp/run5.log)
+    signin /tmp/run5.log /tmp/jar5 >/dev/null
     ip link set eth0 down
     if wait_for /tmp/run5.log 'next in (8|16|30)s' 120; then
       backoff=$(grep -oE 'next in [0-9]+s' /tmp/run5.log | tail -1)
       ip link set eth0 up
       t0=$(date +%s%N); code=""
       for _ in $(seq 120); do
-        code=$(curl -s -m 2 -o /dev/null -w '%{http_code}' "$U5"); [ "$code" = 200 ] && break; sleep 0.25
+        code=$(curl -s -m 2 -o /dev/null -b /tmp/jar5 -w '%{http_code}' "$U5"); [ "$code" = 200 ] && break; sleep 0.25
       done
       ms=$(( ($(date +%s%N)-t0)/1000000 ))
       if [ "$code" = 200 ] && [ "$ms" -lt 6000 ]; then
