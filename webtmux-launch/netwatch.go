@@ -11,6 +11,11 @@ package main
 // reachable again it reconnects at once.
 //
 // Sources, all feeding one signal:
+//   - waking from sleep (watchSleep): a laptop that slept on one Wi-Fi often
+//     wakes on the same one, with the same addresses, so no address ever
+//     changes — yet every TCP connection it had is dead, and the backoff has
+//     grown while the machine napped. A wake counts as a change whatever the
+//     addresses say;
 //   - the OS's own notifications — a netlink socket on Linux, a routing
 //     socket on macOS (netwatch_linux.go / netwatch_darwin.go); pure Go, no
 //     cgo, so the launcher stays a static binary;
@@ -50,12 +55,19 @@ const (
 	netRetryFor   = 45 * time.Second
 	// The address poll's interval: the backstop's worst-case latency.
 	netPollEvery = 3 * time.Second
+	// The sleep watch ticks this often; a tick whose wall-clock gap exceeds
+	// the interval by sleepJump means the machine was asleep (or the process
+	// stopped) in between.
+	sleepTickEvery = 2 * time.Second
+	sleepJump      = 8 * time.Second
 )
 
 // watchNetwork returns a channel that receives each time the network changed
 // and the SSH server is reachable afterwards. It never blocks its sources: an
 // event that arrives while one is still unread is folded into it.
-func watchNetwork(ctx context.Context, target string) <-chan struct{} {
+// A wake from sleep counts as a change (see watchSleep); woke, when not nil,
+// hears of each wake first, so the user learns why the launcher is acting.
+func watchNetwork(ctx context.Context, target string, woke func()) <-chan struct{} {
 	raw := make(chan struct{}, 1)
 	notify := func() {
 		select {
@@ -66,11 +78,21 @@ func watchNetwork(ctx context.Context, target string) <-chan struct{} {
 	// No OS source is not an error worth reporting: the poll still runs.
 	go func() { _ = osNetEvents(ctx, notify) }()
 	go pollAddrs(ctx, netPollEvery, notify)
+	wake := make(chan struct{}, 1)
+	go watchSleep(ctx, sleepTickEvery, sleepJump, time.Now, func() {
+		if woke != nil {
+			woke()
+		}
+		select {
+		case wake <- struct{}{}:
+		default:
+		}
+	})
 
 	out := make(chan struct{}, 1)
 	w := &netWatcher{reachable: sshReachability(target), fingerprint: addrFingerprint,
 		settle: netSettle, retryEvery: netRetryEvery, retryFor: netRetryFor}
-	go w.run(ctx, raw, out)
+	go w.run(ctx, raw, wake, out)
 	return out
 }
 
@@ -82,13 +104,16 @@ type netWatcher struct {
 	retryFor    time.Duration
 }
 
-func (w *netWatcher) run(ctx context.Context, raw <-chan struct{}, out chan<- struct{}) {
+func (w *netWatcher) run(ctx context.Context, raw, wake <-chan struct{}, out chan<- struct{}) {
 	last := w.fingerprint()
 	for {
+		woke := false
 		select {
 		case <-ctx.Done():
 			return
 		case <-raw:
+		case <-wake:
+			woke = true
 		}
 		// Settle: wait for the burst to go quiet.
 		for quiet := false; !quiet; {
@@ -96,12 +121,14 @@ func (w *netWatcher) run(ctx context.Context, raw <-chan struct{}, out chan<- st
 			case <-ctx.Done():
 				return
 			case <-raw:
+			case <-wake:
+				woke = true
 			case <-time.After(w.settle):
 				quiet = true
 			}
 		}
 		fp := w.fingerprint()
-		if fp == last {
+		if fp == last && !woke {
 			continue // churn, not a change
 		}
 		last = fp
@@ -127,6 +154,8 @@ func (w *netWatcher) run(ctx context.Context, raw <-chan struct{}, out chan<- st
 					last = fp
 					deadline = time.Now().Add(w.retryFor)
 				}
+			case <-wake:
+				deadline = time.Now().Add(w.retryFor)
 			case <-time.After(w.retryEvery):
 			}
 		}
@@ -193,6 +222,32 @@ func routeOut(context.Context) bool {
 		}
 	}
 	return false
+}
+
+// watchSleep calls notify after each sleep. It needs nothing from the OS: it
+// ticks, and compares the wall clock across each tick. Go's timers run on the
+// monotonic clock, which on macOS and Linux stops while the machine sleeps, so
+// a 2s tick that spans an hour's nap fires 2s of monotonic time later — but an
+// hour of wall time later. (Where the monotonic clock keeps running through
+// sleep, the tick itself is overdue on wake, and the wall gap shows that too.)
+// Round(0) strips the monotonic reading so Sub compares wall clocks.
+//
+// A wall clock stepped forward by NTP looks the same. That costs a needless
+// check of a working tunnel, nothing more.
+func watchSleep(ctx context.Context, every, jump time.Duration, now func() time.Time, notify func()) {
+	last := now().Round(0)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(every):
+		}
+		t := now().Round(0)
+		if t.Sub(last) > every+jump {
+			notify()
+		}
+		last = t
+	}
 }
 
 // pollAddrs notifies whenever the set of routable interface addresses

@@ -17,15 +17,20 @@ func (f *fakeNet) set(fp string) { f.mu.Lock(); f.fp = fp; f.mu.Unlock() }
 func (f *fakeNet) get() string   { f.mu.Lock(); defer f.mu.Unlock(); return f.fp }
 
 func startWatcher(t *testing.T, n *fakeNet, reachable func(context.Context) bool) (chan struct{}, <-chan struct{}) {
+	raw, _, out := startWatcherWake(t, n, reachable)
+	return raw, out
+}
+
+func startWatcherWake(t *testing.T, n *fakeNet, reachable func(context.Context) bool) (chan struct{}, chan struct{}, <-chan struct{}) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	raw, out := make(chan struct{}, 1), make(chan struct{}, 1)
+	raw, wake, out := make(chan struct{}, 1), make(chan struct{}, 1), make(chan struct{}, 1)
 	w := &netWatcher{reachable: reachable, fingerprint: n.get,
 		settle: 20 * time.Millisecond, retryEvery: 20 * time.Millisecond, retryFor: 2 * time.Second}
-	go w.run(ctx, raw, out)
+	go w.run(ctx, raw, wake, out)
 	time.Sleep(10 * time.Millisecond) // let it take its baseline fingerprint
-	return raw, out
+	return raw, wake, out
 }
 
 func expect(t *testing.T, out <-chan struct{}, want bool, what string) {
@@ -77,6 +82,45 @@ func TestNetWatcherOfflineThenBack(t *testing.T) {
 	n.set("en0=192.168.1.5/24")
 	raw <- struct{}{}
 	expect(t, out, true, "back on the same address")
+}
+
+// A laptop that wakes on the Wi-Fi it slept on has the same addresses, but
+// its connections are dead: the wake is the change.
+func TestNetWatcherFiresOnWakeWithSameAddresses(t *testing.T) {
+	n := &fakeNet{fp: "en0=192.168.1.5/24"}
+	var up atomic.Bool
+	_, wake, out := startWatcherWake(t, n, func(context.Context) bool { return up.Load() })
+	wake <- struct{}{}
+	expect(t, out, false, "wake before the server is reachable")
+	up.Store(true)
+	expect(t, out, true, "wake on the same addresses")
+}
+
+// The sleep watch fires on a wall-clock gap far beyond its tick, and not on
+// ordinary ticks.
+func TestWatchSleepSeesTheWallClockJump(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	var mu sync.Mutex
+	clock := time.Date(2026, 10, 21, 9, 0, 0, 0, time.UTC)
+	now := func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		clock = clock.Add(time.Second) // each tick: one ordinary second
+		return clock
+	}
+	jump := func(d time.Duration) { mu.Lock(); clock = clock.Add(d); mu.Unlock() }
+	var fired atomic.Int32
+	go watchSleep(ctx, 10*time.Millisecond, 5*time.Second, now, func() { fired.Add(1) })
+	time.Sleep(100 * time.Millisecond)
+	if got := fired.Load(); got != 0 {
+		t.Fatalf("fired %d times with no sleep", got)
+	}
+	jump(time.Hour) // the lid closed for an hour
+	time.Sleep(100 * time.Millisecond)
+	if got := fired.Load(); got != 1 {
+		t.Fatalf("fired %d times for one sleep, want 1", got)
+	}
 }
 
 func TestParseSSHConfigDump(t *testing.T) {

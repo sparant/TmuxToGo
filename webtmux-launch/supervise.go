@@ -62,8 +62,8 @@ type supervisor struct {
 	healthEvery time.Duration
 	healthFails int
 
-	// netReady fires when the network changed and the SSH server is reachable
-	// again (see netwatch.go). run starts the watcher itself unless a test set
+	// netReady fires when the network changed, or the machine woke from sleep,
+	// and the SSH server is reachable again (see netwatch.go). run starts the watcher itself unless a test set
 	// this; local mode has no network between it and webtmux, so none.
 	netReady <-chan struct{}
 }
@@ -114,7 +114,9 @@ func (s *supervisor) run(ctx context.Context) error {
 		defer pw.Close() // held open until run returns — that IS the liveness signal
 	}
 	if s.netReady == nil && !s.ssh.local {
-		s.netReady = watchNetwork(ctx, s.ssh.target)
+		s.netReady = watchNetwork(ctx, s.ssh.target, func() {
+			fmt.Fprintf(s.out, "\rwoke from sleep; checking the connection%s\n", strings.Repeat(" ", 16))
+		})
 	}
 	for {
 		started := time.Now()
