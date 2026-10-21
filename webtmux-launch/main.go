@@ -25,6 +25,8 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+
+	"webtmux/pkg/launchauth"
 )
 
 // Baked at build time with -ldflags -X, so the launcher is self-describing and
@@ -49,7 +51,8 @@ type options struct {
 	session    string
 	noBrowser  bool
 	defBrowser bool
-	auth       bool
+	auth       bool // deprecated no-op; see parseArgs
+	login      bool
 	forceCopy  bool
 	arch       string
 	tmuxPath   string
@@ -102,9 +105,10 @@ func parseArgs(argv []string) (*options, error) {
 	fs.IntVar(&o.localPort, "local-port", 0, "local port for the forward (default: a stable per-target port)")
 	fs.IntVar(&o.remotePort, "remote-port", 0, "remote port webtmux listens on (also selects which instance to adopt)")
 	fs.StringVar(&o.session, "session", "", "tmux session to attach (default: the only existing session, else \"main\")")
-	fs.BoolVar(&o.noBrowser, "no-browser", false, "do not open a browser; just print the URL")
+	fs.BoolVar(&o.noBrowser, "no-browser", false, "do not open a browser; print where the one-time login page is instead")
 	fs.BoolVar(&o.defBrowser, "default-browser", false, "open the system default browser instead of preferring Google Chrome")
-	fs.BoolVar(&o.auth, "auth", false, "keep webtmux's basic auth on (for shared multi-user boxes)")
+	fs.BoolVar(&o.auth, "auth", false, "no longer needed: the browser is always signed in with a one-time login")
+	fs.BoolVar(&o.login, "login", false, "sign a browser in to the webtmux a running launcher started for <ssh-target>, and exit")
 	fs.BoolVar(&o.forceCopy, "force-copy", false, "push the binary even if the target already has this build")
 	fs.StringVar(&o.arch, "arch", "", "override the probed architecture (uname -m form, e.g. aarch64)")
 	fs.StringVar(&o.tmuxPath, "tmux-path", "", "absolute path to tmux on the target (skips the probe's search)")
@@ -157,6 +161,16 @@ func main() {
 		fmt.Printf("webtmux-launch %s (webtmux %s)\n", Version, DefaultWebtmuxVersion)
 		return
 	}
+	if o.auth {
+		fmt.Println("note: --auth is no longer needed — every launch signs the browser in with a one-time login; ignoring it")
+	}
+	if o.login {
+		if err := loginCommand(o); err != nil {
+			fmt.Fprintln(os.Stderr, "webtmux-launch: "+err.Error())
+			os.Exit(1)
+		}
+		return
+	}
 	// Ctrl-C tears down the child and the mux socket. In launch mode webtmux
 	// dies with the connection, which is the point; in adopt mode only our own
 	// tunnel goes away.
@@ -190,10 +204,12 @@ func run(ctx context.Context, o *options) error {
 			o.target = "localhost"
 		}
 		cfg = loadTargetConfig(localConfigKey)
+		cfg.name, cfg.local = localName(), true
 		fmt.Printf("target: this machine (%s) — no SSH; webtmux runs here directly\n", o.target)
 	} else {
 		ssh = newSSHRunner(o.target, o.verbose)
 		cfg = loadTargetConfig(o.target)
+		cfg.name = o.target
 	}
 	// Close the setup mux on exit rather than leaving it to ControlPersist.
 	defer ssh.Shutdown(context.Background())
@@ -234,7 +250,7 @@ func run(ctx context.Context, o *options) error {
 	// by detecting a durability problem, which is orthogonal and only changes
 	// what gets reported.
 	if !o.fresh {
-		adopted, err := pickInstance(p.Instances, o.remotePort, ask)
+		adopted, err := pickInstance(adoptable(p.Instances, o.verbose), o.remotePort, ask)
 		if err != nil {
 			return err
 		}
@@ -381,12 +397,33 @@ func launch(ctx context.Context, o *options, ssh *sshRunner, p *probe, cfg *targ
 		ssh:            ssh,
 		local:          cfg.LocalPort,
 		remote:         cfg.RemotePort,
+		forwardTo:      func() string { return cfg.forwardTo(dep) },
 		url:            cfg.url(),
 		out:            os.Stdout,
 		noBrowser:      o.noBrowser,
 		defaultBrowser: o.defBrowser,
 		remoteCmd: func() string {
 			return remoteCommand(dep, cfg, session, p.TmuxPath, o)
+		},
+		stdinLine: cfg.AuthKey,
+		signIn: func() error {
+			return signIn(cfg, o.noBrowser, o.defBrowser, os.Stdout)
+		},
+		onNoAnswer: func() bool {
+			// ssh accepted the -L to a socket but every connection through it
+			// fails: the server refuses stream-local forwarding (sshd's
+			// AllowStreamLocalForwarding, or a server without it). ssh logs that
+			// refusal at INFO, below the LogLevel=ERROR the tunnel runs at, so
+			// silence for the whole readiness window is the signal.
+			if cfg.socketPath(dep) == "" {
+				return false
+			}
+			cfg.RemoteTCP = true
+			_ = cfg.save()
+			fmt.Printf("\nthe target did not forward to webtmux's Unix socket (sshd AllowStreamLocalForwarding?);\n"+
+				"falling back to 127.0.0.1:%d on the target — its other local users can reach that port, but still\n"+
+				"need this browser's sign-in. Saved in %s (delete remote_tcp there to retry the socket).\n", cfg.RemotePort, cfg.path)
+			return true
 		},
 		onPortCollision: func() int {
 			if ssh.local {
@@ -420,14 +457,12 @@ func launch(ctx context.Context, o *options, ssh *sshRunner, p *probe, cfg *targ
 	} else {
 		fmt.Printf("     started by this launcher over SSH and stopped when it exits — tmux and its sessions keep running\n")
 		fmt.Printf("     webtmux's log on the target: %s\n", logPath)
-		fmt.Println(tunnelLine(cfg.LocalPort, cfg.RemotePort, "if it drops, the launcher reconnects and starts webtmux again"))
+		fmt.Println(tunnelLine(cfg.LocalPort, cfg.forwardTo(dep), "if it drops, the launcher reconnects and starts webtmux again"))
 	}
 	fmt.Printf("url: %s\n", cfg.url())
-	if o.auth {
-		// Chrome dropped http://user:pass@host URLs, so the credential cannot
-		// ride in the link — it has to be printed for the user to paste.
-		fmt.Printf("login: %s\n", loginLine("webtmux:"+cfg.Password))
-	}
+	fmt.Printf("sign-in: a one-time login (valid %v) opens with the browser; the session then lasts %d days.\n"+
+		"         Another browser, or later: webtmux-launch --login %s\n",
+		launchauth.LoginTTL, int(launchauth.SessionTTL.Hours()/24), loginTargetArg(o))
 	return sup.run(ctx)
 }
 
@@ -447,6 +482,12 @@ func launch(ctx context.Context, o *options, ssh *sshRunner, p *probe, cfg *targ
 // itself (server/handlers.go), creating the header map when absent, so the
 // split-view channel works without it; the flag gates only client-supplied
 // request headers.
+//
+// The sign-in key is the first line of the command's stdin (the supervisor
+// writes it; see stdinLine), read by the shell builtin into a variable and
+// handed to webtmux in its environment. It is never in this string: sshd runs
+// the string as `sh -c <string>`, so anything in it — an environment
+// assignment included — is in `ps` for every user on the target.
 func remoteCommand(dep *deployment, cfg *targetConfig, session string, tmuxPath string, o *options) string {
 	var b strings.Builder
 	// Put tmux's directory on PATH rather than threading its absolute path
@@ -457,41 +498,55 @@ func remoteCommand(dep *deployment, cfg *targetConfig, session string, tmuxPath 
 	if dir := path.Dir(tmuxPath); tmuxPath != "" && dir != "." && dir != "/" {
 		fmt.Fprintf(&b, "PATH=%s:$PATH ", shellQuote(dir))
 	}
-	fmt.Fprintf(&b, "WEBTMUX_SESSION=%s ", shellQuote(session))
-	if o.auth {
-		// When a credential is passed it goes through the environment, never
-		// -c user:pass, which is visible in ps to every user on that machine.
-		fmt.Fprintf(&b, "GOTTY_CREDENTIAL=%s ", shellQuote("webtmux:"+cfg.Password))
+	fmt.Fprintf(&b, "WEBTMUX_SESSION=%s %s=\"$wtk\" ", shellQuote(session), launchauth.EnvVar)
+	b.WriteString(strings.Join(quoteAll(webtmuxArgs(dep, cfg, o)), " "))
+	prelude := "IFS= read -r wtk || exit 1; "
+	if sock := cfg.socketPath(dep); sock != "" {
+		dir := shellQuote(path.Dir(sock))
+		prelude += "mkdir -p " + dir + " && chmod 700 " + dir + " || exit 1; "
 	}
-	fmt.Fprintf(&b, "%s -w -a 127.0.0.1 -p %d --url-path %s --reconnect ",
-		shellQuote(dep.BinaryPath), cfg.RemotePort, shellQuote(cfg.urlPath()))
-	if !o.auth {
-		b.WriteString("--no-auth ")
+	return prelude + tieToConnection(b.String(), dep.logPath(cfg.RemotePort))
+}
+
+// webtmuxArgs is the webtmux invocation: the binary, its flags, the attach
+// script and the user's trailing tmux arguments.
+func webtmuxArgs(dep *deployment, cfg *targetConfig, o *options) []string {
+	parts := []string{dep.BinaryPath, "-w", "--launcher-auth"}
+	if sock := cfg.socketPath(dep); sock != "" {
+		parts = append(parts, "--unix-socket", sock)
+	} else {
+		parts = append(parts, "-a", "127.0.0.1", "-p", fmt.Sprint(cfg.RemotePort))
 	}
-	b.WriteString(shellQuote(dep.AttachPath))
-	for _, a := range o.tmuxArgs {
-		b.WriteString(" " + shellQuote(a))
+	parts = append(parts, "--url-path", cfg.urlPath(), "--reconnect", dep.AttachPath)
+	return append(parts, o.tmuxArgs...)
+}
+
+func quoteAll(args []string) []string {
+	out := make([]string, len(args))
+	for i, a := range args {
+		out[i] = shellQuote(a)
 	}
-	return tieToConnection(b.String(), dep.logPath(cfg.RemotePort))
+	return out
 }
 
 // displayCommand is the webtmux invocation as the user should read it: the
 // binary and its arguments, without the environment plumbing and the
-// connection-tying wrapper around it — and never a credential.
+// connection-tying wrapper around it. There is no credential in it to hide.
 func displayCommand(dep *deployment, cfg *targetConfig, o *options) string {
-	parts := []string{dep.BinaryPath, "-w", "-a", "127.0.0.1", "-p", fmt.Sprint(cfg.RemotePort),
-		"--url-path", cfg.urlPath(), "--reconnect"}
-	if !o.auth {
-		parts = append(parts, "--no-auth")
+	return strings.Join(webtmuxArgs(dep, cfg, o), " ")
+}
+
+// loginTargetArg is how to name this target to --login.
+func loginTargetArg(o *options) string {
+	if o.target == "localhost" && !o.forceSSH {
+		return "(no target)"
 	}
-	parts = append(parts, dep.AttachPath)
-	parts = append(parts, o.tmuxArgs...)
-	return strings.Join(parts, " ")
+	return shellQuote(o.target)
 }
 
 // tunnelLine says how the browser reaches webtmux and what keeps that working.
-func tunnelLine(local, remote int, onDrop string) string {
-	return fmt.Sprintf("tunnel: 127.0.0.1:%d on this machine -> 127.0.0.1:%d on the target, over its own SSH connection;\n"+
+func tunnelLine(local int, remote string, onDrop string) string {
+	return fmt.Sprintf("tunnel: 127.0.0.1:%d on this machine -> %s on the target, over its own SSH connection;\n"+
 		"        checked every %ds — %s", local, remote, int(defaultHealthEvery.Seconds()), onDrop)
 }
 
@@ -530,9 +585,15 @@ func directLine(port int, onDrop string) string {
 // the console. When it exits non-zero the log's tail is replayed on stderr, so a
 // startup failure still reaches the user — and the supervisor's port-collision
 // check, which reads that stderr, still sees "address already in use".
+//
+// The log is made private (0600, in a 0700 directory) before webtmux writes
+// to it: the shell's redirect would otherwise create it under the default
+// umask, world-readable, and a log is where request paths and addresses go.
 func tieToConnection(cmd, logPath string) string {
 	log := shellQuote(logPath)
-	return "mkdir -p " + shellQuote(path.Dir(logPath)) + "; exec 3<&0; { " + cmd + " >" + log + " 2>&1 & } ; p=$!; " +
+	dir := shellQuote(path.Dir(logPath))
+	return "mkdir -p " + dir + "; chmod 700 " + dir + "; : >>" + log + "; chmod 600 " + log + "; " +
+		"exec 3<&0; { " + cmd + " >" + log + " 2>&1 & } ; p=$!; " +
 		"{ cat <&3 >/dev/null; kill -TERM $p 2>/dev/null; } & r=$!; " +
 		"wait $p; ec=$?; kill $r 2>/dev/null; " +
 		"[ $ec -eq 0 ] || [ $ec -eq 143 ] || tail -n 20 " + log + " >&2; exit $ec"
@@ -589,7 +650,7 @@ func adopt(ctx context.Context, o *options, ssh *sshRunner, p *probe, cfg *targe
 	if ssh.local {
 		fmt.Println(directLine(localPort, "if it stops answering, the launcher says so and keeps checking"))
 	} else {
-		fmt.Println(tunnelLine(cfg.LocalPort, remotePort, "if it drops, the launcher reconnects"))
+		fmt.Println(tunnelLine(cfg.LocalPort, fmt.Sprintf("127.0.0.1:%d", remotePort), "if it drops, the launcher reconnects"))
 	}
 	fmt.Printf("url: %s\n", url)
 

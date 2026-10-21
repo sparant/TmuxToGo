@@ -65,7 +65,7 @@ func TestLocalRunnerRunsWithoutSSH(t *testing.T) {
 	if _, err := r.RunWithStdin(context.Background(), `read x; [ "$x" = hi ]`, strings.NewReader("hi\n")); err != nil {
 		t.Errorf("stdin not delivered: %v", err)
 	}
-	cmd := r.TunnelCommand(context.Background(), 1, 2, "true")
+	cmd := r.TunnelCommand(context.Background(), 1, "127.0.0.1:2", "true")
 	if strings.Contains(strings.Join(cmd.Args, " "), "ssh") || strings.Contains(strings.Join(cmd.Args, " "), "-L") {
 		t.Errorf("local tunnel command must not ssh or forward: %v", cmd.Args)
 	}

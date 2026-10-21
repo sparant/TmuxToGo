@@ -27,8 +27,21 @@ type supervisor struct {
 	local     int
 	remote    int
 	remoteCmd func() string // nil / returns "" for adopt mode's bare forward
+	// forwardTo is the far end of the -L; nil means 127.0.0.1:<remote>.
+	forwardTo func() string
 	url       string
 	out       io.Writer
+
+	// stdinLine is written to the remote command's stdin, one line, before
+	// each attempt: how the sign-in key reaches webtmux without being in its
+	// command line. Empty for adopt mode.
+	stdinLine string
+	// signIn, when set, replaces opening url: it opens a one-time login.
+	signIn func() error
+	// onNoAnswer is asked, when an attempt's ssh stays up but never answers
+	// within the readiness window, whether a changed setup is worth a retry;
+	// true bounces the attempt.
+	onNoAnswer func() bool
 
 	noBrowser bool
 	// defaultBrowser skips the Chrome preference and opens the system default.
@@ -85,13 +98,13 @@ func (s *supervisor) run(ctx context.Context) error {
 	// One pipe for the whole supervisor, not one per attempt: os/exec passes an
 	// *os.File straight through without closing it, so reusing it costs nothing
 	// and avoids leaking a descriptor pair per reconnect.
-	var livePipe *os.File
+	var livePipe, livePipeW *os.File
 	if s.remoteCmd != nil {
 		pr, pw, err := os.Pipe()
 		if err != nil {
 			return fmt.Errorf("creating the liveness pipe: %v", err)
 		}
-		livePipe = pr
+		livePipe, livePipeW = pr, pw
 		defer pr.Close()
 		defer pw.Close() // held open until run returns — that IS the liveness signal
 	}
@@ -101,9 +114,22 @@ func (s *supervisor) run(ctx context.Context) error {
 		if s.remoteCmd != nil {
 			remote = s.remoteCmd()
 		}
-		cmd := s.ssh.TunnelCommand(ctx, s.local, s.remote, remote)
+		dest := fmt.Sprintf("127.0.0.1:%d", s.remote)
+		if s.forwardTo != nil {
+			dest = s.forwardTo()
+		}
+		cmd := s.ssh.TunnelCommand(ctx, s.local, dest, remote)
 		if livePipe != nil {
 			cmd.Stdin = livePipe
+			if s.stdinLine != "" {
+				// One line per attempt. Should an attempt die before its ssh
+				// read the line, the next one finds two identical lines; the
+				// remote shell reads the first and the stdin watcher swallows
+				// the rest.
+				if _, err := io.WriteString(livePipeW, s.stdinLine+"\n"); err != nil {
+					return fmt.Errorf("writing to the remote command: %v", err)
+				}
+			}
 		}
 		// Surface ssh's own stderr rather than swallowing it — its messages are
 		// better than anything we would invent — but keep a copy so a port
@@ -198,6 +224,10 @@ func (s *supervisor) run(ctx context.Context) error {
 func (s *supervisor) watch(ctx context.Context, reconnect bool, dead func()) {
 	client := &http.Client{Timeout: 3 * time.Second}
 	if !s.awaitAnswer(ctx, client) {
+		if ctx.Err() == nil && s.onNoAnswer != nil && s.onNoAnswer() {
+			dead()
+			return
+		}
 		if ctx.Err() == nil && !s.opened.Load() {
 			fmt.Fprintf(s.out, "warning: %s did not answer within 30s\n", s.url)
 		}
@@ -205,7 +235,12 @@ func (s *supervisor) watch(ctx context.Context, reconnect bool, dead func()) {
 	}
 	if s.opened.CompareAndSwap(false, true) {
 		fmt.Fprintf(s.out, "ready: %s\n", s.url)
-		if !s.noBrowser {
+		switch {
+		case s.signIn != nil:
+			if err := s.signIn(); err != nil {
+				fmt.Fprintf(s.out, "(%v)\n", err)
+			}
+		case !s.noBrowser:
 			if err := openBrowser(s.url, s.defaultBrowser); err != nil {
 				fmt.Fprintf(s.out, "(could not open a browser: %v)\n", err)
 			}
@@ -265,8 +300,8 @@ func watchHealth(ctx context.Context, client *http.Client, url string, every tim
 }
 
 // answers reports whether webtmux is reachable through the forward. 401 counts:
-// it is up and asking for basic auth — an adopted instance whose credentials
-// we could not recover.
+// it is up and asking for a sign-in — the launcher's own webtmux, whose pages
+// need the browser's session cookie, or an adopted instance's basic auth.
 //
 // The request carries probeHeader, which webtmux leaves out of its request log:
 // a check every 5s would otherwise be most of that log.
