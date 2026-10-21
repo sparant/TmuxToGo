@@ -369,6 +369,17 @@ rsh "pkill '^webtmux'; true" >/dev/null 2>&1
 # ---------------------------------------------------------------------------
 step "3.15a attach vs create with an explicit --session"
 # ---------------------------------------------------------------------------
+reset_target
+rsh 'tmux new-session -d -s handmade' >/dev/null 2>&1
+pid=$(launch_bg /tmp/named.log --session handmade)
+if wait_for /tmp/named.log 'ready: http' 60; then
+  grep -q 'attaching to existing session "handmade"' /tmp/named.log \
+    && ok "--session attaches to the named session" || no "--session ignored"
+  N=$(rsh "tmux list-sessions | wc -l"); [ "$N" = 1 ] && ok "no second session created" || no "$N sessions exist"
+fi
+kill_launcher "$pid"
+
+# ---------------------------------------------------------------------------
 step "sign-in: no secret in argv, logs or the network; SSH is the way in"
 # ---------------------------------------------------------------------------
 reset_target
@@ -417,28 +428,38 @@ fi
 kill_launcher "$pid"
 
 # ---------------------------------------------------------------------------
-reset_target
-pid=$(launch_bg /tmp/auth.log --auth)
-if wait_for /tmp/auth.log 'ready: http' 60; then
-  UAU=$(url_from /tmp/auth.log)
-  PW=$(sed -nE 's/.*login: user (webtmux), password ([A-Za-z0-9]+).*/\1:\2/p' /tmp/auth.log | head -1)
-  [ -n "$PW" ] && ok "prints the user and password to type at the browser's prompt" \
-                || no "no credential printed — the user could not get in"
-  code=$(curl -s -o /dev/null -w '%{http_code}' "$UAU")
-  [ "$code" = 401 ] && ok "unauthenticated request is refused (401)" || no "expected 401, got $code"
-  code=$(curl -s -o /dev/null -u "$PW" -w '%{http_code}' "$UAU")
-  [ "$code" = 200 ] && ok "the printed credential works" || no "credential rejected: $code"
-  # Risk 7: a credential passed as -c user:pass is visible in ps to every user
-  # on that box. It must ride the environment instead.
-  if rsh "tr '\0' ' ' < /proc/\$(pgrep '^webtmux' | head -1)/cmdline" | grep -q "${PW#webtmux:}"; then
-    no "the password is visible in the remote process's argv"
+step "sign-in: a target that refuses Unix-socket forwarding falls back to TCP"
+# ---------------------------------------------------------------------------
+if [ -n "${NOSOCK_TARGET:-}" ]; then
+  ssh "${SSHOPTS[@]}" "$NOSOCK_TARGET" 'tmux kill-server 2>/dev/null; rm -rf ~/.cache/webtmux; true' >/dev/null 2>&1
+  "$LAUNCH" --no-browser --verbose "$NOSOCK_TARGET" >/tmp/nosock.log 2>&1 &
+  pid=$!
+  if wait_signin /tmp/nosock.log 90; then
+    grep -q 'falling back to 127.0.0.1:' /tmp/nosock.log && ok "the refusal is reported, with the fallback" || no "fallback not reported"
+    UN=$(url_from /tmp/nosock.log)
+    code=$(signin /tmp/nosock.log /tmp/jar-nosock)
+    [ "$code" = 200 ] && ok "sign-in through the TCP fallback" || no "sign-in → $code"
+    code=$(curl -s -o /dev/null -b /tmp/jar-nosock -w '%{http_code}' "$UN")
+    [ "$code" = 200 ] && ok "serving through the TCP fallback" || no "fallback URL → $code"
+    grep -q '"remote_tcp": true' ~/.config/webtmux-launch/dev_wtl-target-nosock.json \
+      && ok "the fallback is remembered for the target" || no "fallback not saved"
   else
-    ok "the password is not in argv (it rides GOTTY_CREDENTIAL)"
+    no "never became ready on a target without socket forwarding"; tail -8 /tmp/nosock.log
   fi
+  kill_launcher "$pid"
+  # Remembered: the next launch goes straight to TCP, no readiness timeout.
+  t0=$(date +%s)
+  "$LAUNCH" --no-browser "$NOSOCK_TARGET" >/tmp/nosock2.log 2>&1 &
+  pid=$!
+  if wait_signin /tmp/nosock2.log 25; then
+    ok "second launch went straight to TCP ($(( $(date +%s)-t0 ))s)"
+  else
+    no "second launch was not immediate"; tail -5 /tmp/nosock2.log
+  fi
+  kill_launcher "$pid"
 else
-  no "--auth run never became ready"; tail -5 /tmp/auth.log
+  skip "no NOSOCK_TARGET (run.sh starts one)"
 fi
-kill_launcher "$pid"
 
 # ---------------------------------------------------------------------------
 step "connection priority order"

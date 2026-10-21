@@ -15,6 +15,9 @@ REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 HERE="$REPO/webtmux-launch/test"
 NET=wtl-net
 TARGET_C=wtl-target
+# A second target whose sshd refuses Unix-socket forwarding, for the launcher's
+# fallback to loopback TCP.
+NOSOCK_C=wtl-target-nosock
 CLIENT_C=wtl-client
 KEEP=0
 MODE=run
@@ -29,7 +32,7 @@ done
 
 cleanup() {
   [ "$KEEP" = 1 ] && return
-  docker rm -f "$TARGET_C" "$CLIENT_C" >/dev/null 2>&1 || true
+  docker rm -f "$TARGET_C" "$NOSOCK_C" "$CLIENT_C" >/dev/null 2>&1 || true
   docker network rm "$NET" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
@@ -57,13 +60,17 @@ RUN apt-get update \
 DOCKERFILE
 
 docker network create "$NET" >/dev/null 2>&1 || true
-docker rm -f "$TARGET_C" "$CLIENT_C" >/dev/null 2>&1 || true
+docker rm -f "$TARGET_C" "$NOSOCK_C" "$CLIENT_C" >/dev/null 2>&1 || true
 
-echo "== starting the target"
+echo "== starting the targets"
 docker run -d --name "$TARGET_C" --network "$NET" wtl-target:test >/dev/null
-for _ in $(seq 40); do
-  docker exec "$TARGET_C" sh -c 'pgrep -x sshd >/dev/null' 2>/dev/null && break
-  sleep 0.25
+docker run -d --name "$NOSOCK_C" --network "$NET" wtl-target:test \
+  sh -c 'echo "AllowStreamLocalForwarding no" >> /etc/ssh/sshd_config && exec /usr/sbin/sshd -D -e' >/dev/null
+for c in "$TARGET_C" "$NOSOCK_C"; do
+  for _ in $(seq 40); do
+    docker exec "$c" sh -c 'pgrep -x sshd >/dev/null' 2>/dev/null && break
+    sleep 0.25
+  done
 done
 
 echo "== cross-compiling webtmux into builds/ and building the launcher"
@@ -78,7 +85,7 @@ docker run --rm -v "$REPO":/src -v wtl-gomod:/go/pkg/mod -w /src wtl-client:test
 
 RUNARGS=(--rm --name "$CLIENT_C" --network "$NET"
          -v "$REPO":/src -v "$WORK":/keys -v wtl-gomod:/go/pkg/mod
-         -e TARGET=dev@"$TARGET_C" -e SSH_KEY=/keys/id_ed25519 -e REPO=/src
+         -e TARGET=dev@"$TARGET_C" -e NOSOCK_TARGET=dev@"$NOSOCK_C" -e SSH_KEY=/keys/id_ed25519 -e REPO=/src
          -e WEBTMUX_LAUNCH_SOURCE=/src/builds
          # 3.16b is opt-in because it is ~30 minutes of waiting.
          -e WTL_LONG -e WTL_IDLE_SECONDS

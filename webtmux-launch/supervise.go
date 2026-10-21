@@ -161,6 +161,13 @@ func (s *supervisor) run(ctx context.Context) error {
 		}
 		alive := time.Since(started)
 
+		// A webtmux from before launcher sign-in rejects the flag, and would
+		// fail identically on every retry.
+		if t := errTail.String(); strings.Contains(t, "flag provided but not defined") && strings.Contains(t, "launcher-auth") {
+			return fmt.Errorf("the webtmux on %s predates launcher sign-in (it has no --launcher-auth);\n"+
+				"this launcher needs a webtmux from its own release — use --webtmux-version, --webtmux-source or --force-copy", s.ssh.where())
+		}
+
 		if s.onPortCollision != nil && isPortCollision(errTail.String()) && alive < 10*time.Second {
 			if p := s.onPortCollision(); p > 0 {
 				if s.ssh.local {

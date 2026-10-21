@@ -348,7 +348,13 @@ func (server *Server) setupHandlers(ctx context.Context, cancel context.CancelFu
 	}
 
 	withGz := gzipHandler(server.wrapHeaders(siteHandler))
-	siteHandler = server.wrapLogger(withGz, pathPrefix)
+	// Under --launcher-auth the path is the target's name, not a secret, and
+	// is worth seeing in the log.
+	logPrefix := pathPrefix
+	if server.options.LauncherAuth {
+		logPrefix = "/"
+	}
+	siteHandler = server.wrapLogger(withGz, logPrefix)
 
 	wsMux := http.NewServeMux()
 	wsMux.Handle("/", siteHandler)

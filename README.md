@@ -91,7 +91,7 @@ which binary it installs, and its security model.
 An alternative to the launcher — you don't need `webtmux-launch` at all. Put
 webtmux directly on the machine whose tmux you want and run it there. The
 trade-off: connecting to it is up to you. The launcher's tunnel, reconnects and
-secret URL are not involved, so reaching it from another machine means setting up
+SSH-based sign-in are not involved, so reaching it from another machine means setting up
 your own access (for example `ssh -L 8080:localhost:8080 <host>`, then browse to
 <http://localhost:8080> on your laptop).
 
@@ -753,7 +753,10 @@ webtmux -w --no-auth tmux new-session -A -s main
 | `-a, --address ADDR`         | Address to bind to (default: 0.0.0.0)                      |
 | `-c, --credential USER:PASS` | Set custom credentials for HTTP Basic Auth                 |
 | `--no-auth`                  | Disable authentication (NOT RECOMMENDED)                   |
-| `--ws-origin REGEX`          | Regex for allowed WebSocket origins                        |
+| `--ws-origin REGEX`          | Regex for allowed WebSocket origins (default: same origin) |
+| `--allowed-hosts NAMES`      | Host headers to accept (default on loopback: loopback only) |
+| `--unix-socket PATH`         | Listen on a 0600 Unix socket instead of TCP                |
+| `--launcher-auth`            | Sign in with `webtmux-launch` tokens (set by the launcher) |
 | `-t, --tls`                  | Enable TLS/SSL                                             |
 | `--tls-crt FILE`             | TLS certificate file                                       |
 | `--tls-key FILE`             | TLS key file                                               |
@@ -762,6 +765,14 @@ webtmux -w --no-auth tmux new-session -A -s main
 | `--once`                     | Accept only one client, then exit                          |
 
 Run `webtmux --help` for all available options.
+
+Two defaults guard a browser-reachable terminal whatever the auth mode. A
+WebSocket is accepted only from a page webtmux served itself (`--ws-origin`
+widens that), so no other website you visit can open your shell. And when
+webtmux is bound to loopback (or a Unix socket), it refuses requests whose
+`Host` is anything but `127.0.0.1`/`localhost`/`::1`, which defeats DNS
+rebinding; behind a reverse proxy on the same box, name the proxy's host with
+`--allowed-hosts`.
 
 There is **no config file**: every option is a flag, and every flag has a
 `GOTTY_*` environment variable (shown in `--help`). The inherited gotty
@@ -839,9 +850,10 @@ nothing for this machine; see
 | Flag                               | Effect                                                                      |
 | ---------------------------------- | --------------------------------------------------------------------------- |
 | `--session <name>`                 | which tmux session to attach (default: the box's only session, else `main`) |
-| `--no-browser`                     | print the URL instead of opening it                                         |
+| `--no-browser`                     | print where the one-time login page is instead of opening it                |
 | `--default-browser`                | open the system default browser (default: Google Chrome when installed)     |
-| `--auth`                           | keep basic auth on, for a shared multi-user box                             |
+| `--login`                          | sign a(nother) browser in to the running launcher's webtmux, then exit      |
+| `--auth`                           | no longer needed (every launch signs in over SSH); accepted and ignored     |
 | `--fresh` / `--adopt-only`         | ignore a running instance / refuse to start one                             |
 | `--webtmux-version vX.Y.Z\|latest` | which release to install                                                    |
 | `--verbose`                        | echo the ssh command lines and say which binary source won                  |
@@ -860,8 +872,9 @@ nothing for this machine; see
    instance dies with the SSH connection, but the tmux session survives, so a
    dropped link costs one SSH handshake and your panes are where you left them.
 
-The URL is generated once per target and reused, so an open browser tab
-reconnects by itself.
+The URL is `http://127.0.0.1:<port>/<target>/` — a stable port and the
+target's name — and the sign-in key is kept per target, so an open browser tab
+reconnects by itself, across reconnects and launcher restarts.
 
 **Which webtmux gets installed.** The launcher carries no webtmux binary, so a
 webtmux fix reaches existing launchers without updating them. It looks, in order:
@@ -884,12 +897,41 @@ upgrades your remote mid-session; `--webtmux-version` overrides. Binaries are
 cached by hash under `~/.cache/webtmux/webtmux-<sha>`, so repeat launches transfer
 nothing and versions coexist.
 
-**Security model.** Both ends listen only on loopback, and the URL carries a
-32-character secret path, so reaching the terminal takes the SSH tunnel or a
-local account on either machine. Plainly: _any local user on either machine who
-learns the secret path gets a shell._ The secret shows in `ps` on both machines
-(a `--url-path` argument) and is stored in `~/.config/webtmux-launch/<target>.json`.
-On a shared box, use `--auth`.
+**Security model: SSH is the way in.** Nothing about the URL is secret — it can
+sit in browser history, bookmarks or a synced profile. What lets a browser in is
+a session cookie, and the only way to get one starts with an SSH login:
+
+1. The launcher keeps a 256-bit key per target in
+   `~/.config/webtmux-launch/<target>.json` (0600). It sends it to webtmux as the
+   first line of the SSH session's stdin; webtmux reads it from its environment
+   (readable only by your uid) and drops it. It is never in a command line, so
+   never in `ps`, and never in a log.
+2. On a remote target webtmux listens on a **Unix socket** (0600, in a 0700
+   directory) and the tunnel forwards to it, so the target's other users cannot
+   connect at all. If the target's sshd refuses socket forwarding
+   (`AllowStreamLocalForwarding no`), the launcher falls back to
+   `127.0.0.1:<port>` there, says so, and remembers it for that target.
+3. The launcher opens the browser on a small **login page file** (0600, in a
+   0700 directory) that POSTs a **one-time token** to webtmux: an HMAC under the
+   key, valid for 60 seconds and redeemable once. Only the file's path is on a
+   command line. webtmux exchanges the token for an **HttpOnly,
+   SameSite=Strict session cookie** that lasts 30 days.
+4. Every page, asset, transfer and WebSocket needs that cookie. On top of it, a
+   WebSocket must come from webtmux's own origin (no other site can drive your
+   terminal), and a loopback-bound webtmux refuses any Host but
+   `127.0.0.1`/`localhost` (no DNS rebinding).
+
+Another browser, or a lost cookie: `webtmux-launch --login <target>` mints a
+fresh login from the saved key — no SSH needed. To revoke every session for a
+target, delete its `auth_key` from the config file; the next launch makes a new
+one.
+
+What this does not defend against: someone who can already act as your user
+on this machine (they can read the key file — the same trust as `~/.ssh`), or
+root on either machine. One residual, low-risk gap: browsers scope cookies to a
+host, not a port, so the cookie is also sent to *other* services on
+`127.0.0.1` if your browser is made to visit one from a 127.0.0.1 page — a
+concern only if another local user runs a listener on this machine.
 
 ### Developing against a local build
 

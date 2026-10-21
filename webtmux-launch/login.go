@@ -104,14 +104,14 @@ func signIn(cfg *targetConfig, noBrowser, defaultBrowser bool, out io.Writer) er
 // started for target, using the key saved for it. No SSH and no probe — the
 // key and the local port are all it needs.
 func loginCommand(o *options) error {
-	key, name := o.target, o.target
+	key, name, what := o.target, o.target, fmt.Sprintf("%q", o.target)
 	if !o.forceSSH && isLocalTarget(o.target) {
-		key, name = localConfigKey, localName()
+		key, name, what = localConfigKey, localName(), "this machine"
 	}
 	cfg := loadTargetConfig(key)
 	cfg.name = name
 	if _, err := launchauth.ParseKey(cfg.AuthKey); err != nil || cfg.LocalPort == 0 {
-		return fmt.Errorf("no saved sign-in key for %q in %s — start it with webtmux-launch first", o.target, cfg.path)
+		return fmt.Errorf("no saved sign-in key for %s in %s — start it with webtmux-launch first", what, cfg.path)
 	}
 	fmt.Printf("url: http://127.0.0.1:%d%s\n", cfg.LocalPort, cfg.urlPath())
 	return signIn(cfg, o.noBrowser, o.defBrowser, os.Stdout)
