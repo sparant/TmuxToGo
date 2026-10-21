@@ -9,8 +9,8 @@ package main
 // --reconnect loop because the URL it is retrying is still the right one and
 // the cookie it carries still verifies.
 //
-// The URL path is only a label (the target's name): nothing about it is
-// secret, which is why it can sit in browser history. The credential is the
+// The URL path says what the page carries — /tmux/<session>@<host>/ — and
+// nothing about it is secret, which is why it can sit in browser history. The credential is the
 // session cookie; see pkg/launchauth.
 
 import (
@@ -49,9 +49,12 @@ type targetConfig struct {
 	// then listens on 127.0.0.1:RemotePort on the target instead: reachable by
 	// that box's other local users, who still need the session cookie.
 	RemoteTCP bool `json:"remote_tcp,omitempty"`
+	// URLPath is the path of the last launch's URL, saved so --login (which
+	// does not probe, so does not know the session) opens the same page.
+	URLPath string `json:"url_path,omitempty"`
 
 	path  string // where this was loaded from; not serialised
-	name  string // the URL path label; not serialised
+	host  string // the machine's name for the URL; not serialised
 	local bool   // webtmux runs on this machine: no tunnel, so TCP
 }
 
@@ -201,17 +204,48 @@ func (c *targetConfig) key() launchauth.Key {
 	return k
 }
 
-// urlPath is what webtmux's --url-path wants and what the browser opens: the
-// target's name between slashes, e.g. /linuxbox/. A label, not a secret.
-func (c *targetConfig) urlPath() string { return "/" + pathLabel(c.name) + "/" }
+// urlPath is what webtmux's --url-path wants and what the browser opens.
+func (c *targetConfig) urlPath() string {
+	if c.URLPath == "" {
+		return "/tmux/"
+	}
+	return c.URLPath
+}
 
-// pathLabel reduces an ssh target (user@host:port, an alias, an address) to
-// characters a URL path segment needs no escaping for.
-func pathLabel(name string) string {
-	b := []byte(strings.ToLower(name))
+// setSession fixes the URL path for the session this launch serves:
+// /tmux/<session>@<host>/ — what the connection carries, and from where.
+func (c *targetConfig) setSession(session string) {
+	c.URLPath = "/tmux/" + pathSegment(session, false) + "@" + pathSegment(c.host, true) + "/"
+}
+
+// targetHost is the machine part of an ssh target: no user, scheme or port.
+// "dev@linuxbox" → "linuxbox", "ssh://you@[2001:db8::5]:38242" → "2001:db8::5".
+func targetHost(target string) string {
+	h := strings.TrimPrefix(target, "ssh://")
+	if i := strings.LastIndexByte(h, '@'); i >= 0 {
+		h = h[i+1:]
+	}
+	if strings.HasPrefix(h, "[") {
+		if i := strings.IndexByte(h, ']'); i > 0 {
+			return h[1:i]
+		}
+	}
+	if strings.Count(h, ":") == 1 { // host:port; more colons is a bare IPv6
+		h, _, _ = strings.Cut(h, ":")
+	}
+	return h
+}
+
+// pathSegment reduces a name to characters a URL path segment needs no
+// escaping for; anything else becomes "-".
+func pathSegment(name string, lower bool) string {
+	if lower {
+		name = strings.ToLower(name)
+	}
+	b := []byte(name)
 	for i, ch := range b {
 		switch {
-		case ch >= 'a' && ch <= 'z', ch >= '0' && ch <= '9', ch == '.', ch == '_':
+		case ch >= 'a' && ch <= 'z', ch >= 'A' && ch <= 'Z', ch >= '0' && ch <= '9', ch == '.', ch == '_':
 		default:
 			b[i] = '-'
 		}
@@ -219,7 +253,7 @@ func pathLabel(name string) string {
 	if l := strings.Trim(string(b), "-."); l != "" {
 		return l
 	}
-	return "webtmux"
+	return "unnamed"
 }
 
 // maxSocketPath stays under the smallest sun_path (104 bytes on macOS and the

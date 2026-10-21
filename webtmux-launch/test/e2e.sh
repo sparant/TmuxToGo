@@ -387,7 +387,7 @@ pid=$(launch_bg /tmp/auth.log --auth)
 if wait_signin /tmp/auth.log 60; then
   grep -q 'auth is no longer needed' /tmp/auth.log && ok "--auth is accepted and explained" || no "--auth not explained"
   US=$(url_from /tmp/auth.log)
-  case "$US" in */wtl-target/|*/dev-wtl-target/) ok "URL path is the target's name: $US" ;; *) no "unexpected URL path: $US" ;; esac
+  case "$US" in */tmux/main@wtl-target/) ok "URL path names the session and host: $US" ;; *) no "unexpected URL path: $US" ;; esac
   KEY=$(sed -nE 's/.*"auth_key": *"([0-9a-f]+)".*/\1/p' ~/.config/webtmux-launch/*.json | head -1)
   [ ${#KEY} = 64 ] && ok "a 256-bit key is saved for the target" || no "no key in the config"
   # Every process on the target, every user — the key must be in none of them.

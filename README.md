@@ -872,8 +872,8 @@ nothing for this machine; see
    instance dies with the SSH connection, but the tmux session survives, so a
    dropped link costs one SSH handshake and your panes are where you left them.
 
-The URL is `http://127.0.0.1:<port>/<target>/` — a stable port and the
-target's name — and the sign-in key is kept per target, so an open browser tab
+The URL is `http://127.0.0.1:<port>/tmux/<session>@<host>/` — a stable
+port, and a path that says what the page carries — and the sign-in key is kept per target, so an open browser tab
 reconnects by itself, across reconnects and launcher restarts.
 
 **Which webtmux gets installed.** The launcher carries no webtmux binary, so a

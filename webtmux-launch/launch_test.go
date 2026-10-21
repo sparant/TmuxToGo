@@ -11,7 +11,8 @@ import (
 func TestRemoteCommandShape(t *testing.T) {
 	p := &probe{Home: "/home/dev", Platform: "linux-amd64", TmuxPath: "/usr/bin/tmux"}
 	dep := planDeploy(p, strings.Repeat("a", 64))
-	cfg := &targetConfig{LocalPort: 1234, RemotePort: 9999, name: "dev@Box", AuthKey: testKeyHex}
+	cfg := &targetConfig{LocalPort: 1234, RemotePort: 9999, host: targetHost("dev@Box"), AuthKey: testKeyHex}
+	cfg.setSession("main")
 	cmd := remoteCommand(dep, cfg, "main", "/usr/local/bin/tmux", &options{})
 
 	// WEBTMUX_SESSION is not optional: detectTmuxSession() parses -s/-t out of
@@ -38,7 +39,7 @@ func TestRemoteCommandShape(t *testing.T) {
 		}
 	}
 	for _, want := range []string{"'" + dep.BinaryPath + "'", "'--launcher-auth'", "'--unix-socket' '/home/dev/.cache/webtmux/run/webtmux-9999.sock'",
-		"--url-path' '/dev-box/'", "'--reconnect'", "'-w'"} {
+		"--url-path' '/tmux/main@box/'", "'--reconnect'", "'-w'"} {
 		if !strings.Contains(cmd, want) {
 			t.Errorf("command lacks %q: %s", want, cmd)
 		}
@@ -63,7 +64,7 @@ const testKeyHex = "00112233445566778899aabbccddeeff00112233445566778899aabbccdd
 // is in ps for every user on the target. It arrives as stdin's first line.
 func TestSignInKeyIsNeverInTheCommand(t *testing.T) {
 	dep := planDeploy(&probe{Home: "/home/dev"}, strings.Repeat("b", 64))
-	cfg := &targetConfig{LocalPort: 1, RemotePort: 2, name: "box", AuthKey: testKeyHex}
+	cfg := &targetConfig{LocalPort: 1, RemotePort: 2, host: "box", AuthKey: testKeyHex}
 	for _, o := range []*options{{}, {auth: true}} {
 		cmd := remoteCommand(dep, cfg, "main", "/usr/bin/tmux", o)
 		if strings.Contains(cmd, testKeyHex) {
@@ -113,23 +114,31 @@ func TestListenerChoice(t *testing.T) {
 	}
 }
 
-func TestPathLabel(t *testing.T) {
-	for in, want := range map[string]string{
+// The URL says what it carries: the tmux session, and the machine it is on.
+func TestURLPathNamesSessionAndHost(t *testing.T) {
+	for target, want := range map[string]string{
 		"linuxbox":                      "linuxbox",
-		"you@203.0.113.10":              "you-203.0.113.10",
-		"ssh://you@[2001:db8::5]:38242": "ssh---you--2001-db8--5--38242",
-		"":                              "webtmux",
-		"@@":                            "webtmux",
+		"dev@LinuxBox":                  "linuxbox",
+		"you@203.0.113.10":              "203.0.113.10",
+		"ssh://you@203.0.113.10:38242":  "203.0.113.10",
+		"ssh://you@[2001:db8::5]:38242": "2001-db8--5",
 	} {
-		if got := pathLabel(in); got != want {
-			t.Errorf("pathLabel(%q) = %q, want %q", in, got, want)
+		c := &targetConfig{host: targetHost(target)}
+		c.setSession("main")
+		if got := c.urlPath(); got != "/tmux/main@"+want+"/" {
+			t.Errorf("%s: %s", target, got)
 		}
+	}
+	c := &targetConfig{host: "box"}
+	c.setSession("My Work/2")
+	if got := c.urlPath(); got != "/tmux/My-Work-2@box/" {
+		t.Errorf("session not reduced to a path segment: %s", got)
 	}
 }
 
 func TestTrailingArgsReachTheAttachScript(t *testing.T) {
 	dep := planDeploy(&probe{Home: "/h"}, strings.Repeat("c", 64))
-	cfg := &targetConfig{name: "x"}
+	cfg := &targetConfig{host: "x"}
 	cmd := remoteCommand(dep, cfg, "main", "/usr/bin/tmux", &options{tmuxArgs: []string{"htop", "-d", "5"}})
 	if !strings.Contains(cmd, "'htop' '-d' '5' >") {
 		t.Errorf("trailing args lost: %s", cmd)
@@ -343,7 +352,7 @@ func TestSkipBinaryStillNeedsTheAttachScript(t *testing.T) {
 	if dep.AttachPath == "" || !strings.HasSuffix(dep.AttachPath, ".sh") {
 		t.Errorf("attach script path lost when reusing a binary: %q", dep.AttachPath)
 	}
-	cmd := remoteCommand(dep, &targetConfig{name: "s"}, "main", "/usr/bin/tmux", &options{})
+	cmd := remoteCommand(dep, &targetConfig{host: "s"}, "main", "/usr/bin/tmux", &options{})
 	if !strings.Contains(cmd, "'/usr/local/bin/webtmux'") {
 		t.Errorf("should exec the reused binary: %s", cmd)
 	}
@@ -358,7 +367,7 @@ func TestSkipBinaryStillNeedsTheAttachScript(t *testing.T) {
 // port-collision check reads.
 func TestRemoteOutputGoesToALogWhoseTailSurfacesOnFailure(t *testing.T) {
 	dep := planDeploy(&probe{Home: "/h"}, strings.Repeat("d", 64))
-	cfg := &targetConfig{name: "x", RemotePort: 4242}
+	cfg := &targetConfig{host: "x", RemotePort: 4242}
 	cmd := remoteCommand(dep, cfg, "main", "/usr/bin/tmux", &options{})
 	log := "'/h/.cache/webtmux/logs/webtmux-4242.log'"
 	// Private before webtmux writes a line: the redirect alone would create it
@@ -378,9 +387,10 @@ func TestRemoteOutputGoesToALogWhoseTailSurfacesOnFailure(t *testing.T) {
 // say how the tunnel is kept up.
 func TestConsoleSaysWhatRunsAndHowItIsKeptUp(t *testing.T) {
 	dep := planDeploy(&probe{Home: "/h"}, strings.Repeat("e", 64))
-	cfg := &targetConfig{name: "s3", RemotePort: 4242, AuthKey: testKeyHex}
+	cfg := &targetConfig{host: "s3", RemotePort: 4242, AuthKey: testKeyHex}
+	cfg.setSession("work")
 	got := displayCommand(dep, cfg, &options{})
-	if !strings.HasPrefix(got, dep.BinaryPath+" -w --launcher-auth --unix-socket /h/.cache/webtmux/run/webtmux-4242.sock --url-path /s3/") || !strings.HasSuffix(got, dep.AttachPath) {
+	if !strings.HasPrefix(got, dep.BinaryPath+" -w --launcher-auth --unix-socket /h/.cache/webtmux/run/webtmux-4242.sock --url-path /tmux/work@s3/") || !strings.HasSuffix(got, dep.AttachPath) {
 		t.Errorf("run line: %s", got)
 	}
 	if strings.Contains(got, testKeyHex) || strings.Contains(got, "--no-auth") {

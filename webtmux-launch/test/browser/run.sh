@@ -17,13 +17,14 @@ if [ "${1:-}" != --inside ]; then
 fi
 pip install -q playwright==1.47.0 >/dev/null 2>&1
 # Start webtmux the way the launcher does in local mode (key in the
-# environment, loopback, the host name as the path), and save the launcher
+# environment, loopback, /tmux/<session>@<host>/ as the path), and save the launcher
 # config --login reads.
 export HOME=/tmp/h; mkdir -p $HOME/.config/webtmux-launch
 KEY=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
 NAME=$(hostname | cut -d. -f1 | tr 'A-Z' 'a-z')
-printf '{"local_port": 8800, "remote_port": 8800, "auth_key": "%s"}\n' "$KEY" > $HOME/.config/webtmux-launch/_local.json
+URLPATH=/tmux/main@$NAME/
+printf '{"local_port": 8800, "remote_port": 8800, "auth_key": "%s", "url_path": "%s"}\n' "$KEY" "$URLPATH" > $HOME/.config/webtmux-launch/_local.json
 WEBTMUX_LAUNCH_KEY=$KEY /src/builds/webtmux-linux-amd64 -w --launcher-auth -a 127.0.0.1 -p 8800 \
-  --url-path /$NAME/ --reconnect sh >/tmp/wt.log 2>&1 &
+  --url-path "$URLPATH" --reconnect sh >/tmp/wt.log 2>&1 &
 sleep 1
-python3 /src/webtmux-launch/test/browser/check.py /src/builds/webtmux-launch-linux-amd64 "http://127.0.0.1:8800/$NAME/"
+python3 /src/webtmux-launch/test/browser/check.py /src/builds/webtmux-launch-linux-amd64 "http://127.0.0.1:8800$URLPATH"

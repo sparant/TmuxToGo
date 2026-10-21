@@ -20,14 +20,15 @@ import (
 // /login, and is private: 0600 in a 0700 directory.
 func TestLoginPageIsPrivateAndPostsTheToken(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	cfg := &targetConfig{LocalPort: 4321, name: "box", AuthKey: testKeyHex}
+	cfg := &targetConfig{LocalPort: 4321, host: "box", AuthKey: testKeyHex}
+	cfg.setSession("main")
 	page, err := writeLoginPage(cfg, launchauth.LoginTTL, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
 	b, _ := os.ReadFile(page)
 	body := string(b)
-	if !strings.Contains(body, `method="post" action="http://127.0.0.1:4321/box/login"`) {
+	if !strings.Contains(body, `method="post" action="http://127.0.0.1:4321/tmux/main@box/login"`) {
 		t.Errorf("page does not POST to the target's login: %s", body)
 	}
 	tok := regexp.MustCompile(`name="token" value="([^"]+)"`).FindStringSubmatch(body)
@@ -58,7 +59,7 @@ func TestLoginPageRedeemsAgainstServer(t *testing.T) {
 	}))
 	defer srv.Close()
 	u, _ := url.Parse(srv.URL)
-	cfg := &targetConfig{name: "box", AuthKey: testKeyHex}
+	cfg := &targetConfig{host: "box", AuthKey: testKeyHex}
 	cfg.LocalPort, _ = strconv.Atoi(u.Port())
 	page, err := writeLoginPage(cfg, launchauth.LoginTTL, time.Now())
 	if err != nil {
@@ -121,7 +122,7 @@ func TestKeyReachesWebtmuxThroughStdin(t *testing.T) {
 	os.WriteFile(fake, []byte("#!/bin/sh\necho \"$WEBTMUX_LAUNCH_KEY|$*\" > "+out+"\nexec sleep 30\n"), 0o755)
 	dep := planDeploy(&probe{Home: home}, strings.Repeat("a", 64))
 	dep.BinaryPath = fake
-	cfg := &targetConfig{RemotePort: 4242, name: "box", AuthKey: testKeyHex}
+	cfg := &targetConfig{RemotePort: 4242, host: "box", AuthKey: testKeyHex}
 	cmd := exec.Command("/bin/sh", "-c", remoteCommand(dep, cfg, "main", "", &options{}))
 	stdin, _ := cmd.StdinPipe()
 	if err := cmd.Start(); err != nil {

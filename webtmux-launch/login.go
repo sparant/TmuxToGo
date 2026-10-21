@@ -102,15 +102,14 @@ func signIn(cfg *targetConfig, noBrowser, defaultBrowser bool, out io.Writer) er
 
 // loginCommand is --login: sign a browser in to the webtmux a running launcher
 // started for target, using the key saved for it. No SSH and no probe — the
-// key and the local port are all it needs.
+// key, the local port and the saved URL path are all it needs.
 func loginCommand(o *options) error {
-	key, name, what := o.target, o.target, fmt.Sprintf("%q", o.target)
+	key, what := o.target, fmt.Sprintf("%q", o.target)
 	if !o.forceSSH && isLocalTarget(o.target) {
-		key, name, what = localConfigKey, localName(), "this machine"
+		key, what = localConfigKey, "this machine"
 	}
 	cfg := loadTargetConfig(key)
-	cfg.name = name
-	if _, err := launchauth.ParseKey(cfg.AuthKey); err != nil || cfg.LocalPort == 0 {
+	if _, err := launchauth.ParseKey(cfg.AuthKey); err != nil || cfg.LocalPort == 0 || cfg.URLPath == "" {
 		return fmt.Errorf("no saved sign-in key for %s in %s — start it with webtmux-launch first", what, cfg.path)
 	}
 	fmt.Printf("url: http://127.0.0.1:%d%s\n", cfg.LocalPort, cfg.urlPath())

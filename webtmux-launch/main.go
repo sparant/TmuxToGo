@@ -204,12 +204,12 @@ func run(ctx context.Context, o *options) error {
 			o.target = "localhost"
 		}
 		cfg = loadTargetConfig(localConfigKey)
-		cfg.name, cfg.local = localName(), true
+		cfg.host, cfg.local = localName(), true
 		fmt.Printf("target: this machine (%s) — no SSH; webtmux runs here directly\n", o.target)
 	} else {
 		ssh = newSSHRunner(o.target, o.verbose)
 		cfg = loadTargetConfig(o.target)
-		cfg.name = o.target
+		cfg.host = targetHost(o.target)
 	}
 	// Close the setup mux on exit rather than leaving it to ControlPersist.
 	defer ssh.Shutdown(context.Background())
@@ -284,6 +284,7 @@ func run(ctx context.Context, o *options) error {
 	case portNote != "":
 		fmt.Println(portNote)
 	}
+	cfg.setSession(session)
 	return launch(ctx, o, ssh, p, cfg, session)
 }
 
