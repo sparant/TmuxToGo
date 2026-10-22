@@ -257,6 +257,16 @@ async function main() {
     JSON.stringify([...near.buttons].sort()) === JSON.stringify(['close', 'move left', 'move up']), JSON.stringify(near.buttons));
   check('…and names its window', near.label.includes('window'), JSON.stringify(near.label));
   check('…with its stoplight to the left of the name', !!near.light?.left, JSON.stringify(near.light));
+  // Hovering the name shows it whole — a narrow view cuts it off with an ellipsis.
+  const lbl = await mgr((m) => {
+    const h = m.units[2].head;
+    const r = h.shadowRoot.querySelector('.label').getBoundingClientRect();
+    return { x: r.x + Math.min(20, r.width / 2), y: r.y + r.height / 2, text: h.label };
+  });
+  await page.mouse.move(lbl.x, lbl.y);
+  await sleep(1100);
+  const tipText = await mgr((m) => m.units[2].head.shadowRoot.querySelector('.wt-tip')?.textContent || '');
+  check('hovering a view\'s name shows the whole name', !!lbl.text && tipText.includes(lbl.text), JSON.stringify([lbl.text, tipText]));
   const hA = await head(0);
   check('the left view offers → and ✕ only', JSON.stringify([...hA.buttons].sort()) === JSON.stringify(['close', 'move right']), JSON.stringify(hA.buttons));
 

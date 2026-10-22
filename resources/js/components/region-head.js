@@ -117,7 +117,11 @@ class WebtmuxRegionHead extends LitElement {
         @mouseenter=${(e) => this._tip.enter(e, workBadgeTip(w.since, w.activity))}
         @mouseleave=${() => this._tip.leave()}
       >${badge}</span>` : ''}</span>` : ''}
-      <span class="label">${this.label}</span>
+      <span
+        class="label"
+        @mouseenter=${(e) => this.label && this._tip.enter(e, this.label)}
+        @mouseleave=${() => this._tip.leave()}
+      >${this.label}</span>
       <span class="tools">
         ${MOVES.filter(([dir]) => m[dir]).map(([dir, glyph, words]) => html`
           <button
