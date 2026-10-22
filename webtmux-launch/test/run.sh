@@ -59,7 +59,7 @@ echo "== building the client image (go + ssh + curl)"
 docker build -q -t wtl-client:test - >/dev/null <<'DOCKERFILE'
 FROM golang:1.23
 RUN apt-get update \
- && apt-get install -y --no-install-recommends openssh-client curl iproute2 \
+ && apt-get install -y --no-install-recommends openssh-client curl iproute2 procps \
  && rm -rf /var/lib/apt/lists/*
 DOCKERFILE
 

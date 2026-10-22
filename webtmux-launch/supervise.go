@@ -66,6 +66,16 @@ type supervisor struct {
 	// and the SSH server is reachable again (see netwatch.go). run starts the watcher itself unless a test set
 	// this; local mode has no network between it and webtmux, so none.
 	netReady <-chan struct{}
+
+	// Over SSH the launcher owns the browser's port and pipes it to the ssh
+	// forward on inner, a private port picked per attempt (see front.go);
+	// each browser connection lands on kick. Local mode has neither: inner
+	// stays 0 and kick nil.
+	inner atomic.Int32
+	kick  chan struct{}
+	// tunnelCmd builds each attempt's process; nil means s.ssh.TunnelCommand.
+	// Tests replace it.
+	tunnelCmd func(ctx context.Context, localPort int, forwardTo, remote string) *exec.Cmd
 }
 
 // backoff bounds: start at 1s so a transient blip recovers almost instantly,
@@ -113,6 +123,18 @@ func (s *supervisor) run(ctx context.Context) error {
 		defer pr.Close()
 		defer pw.Close() // held open until run returns — that IS the liveness signal
 	}
+	if !s.ssh.local {
+		l, err := listenFront(s.local)
+		if err != nil {
+			return err
+		}
+		defer l.Close()
+		s.kick = make(chan struct{}, 1)
+		go s.serveFront(ctx, l)
+	}
+	if s.tunnelCmd == nil {
+		s.tunnelCmd = s.ssh.TunnelCommand
+	}
 	if s.netReady == nil && !s.ssh.local {
 		s.netReady = watchNetwork(ctx, s.ssh.target, func() {
 			fmt.Fprintf(s.out, "\rwoke from sleep; checking the connection%s\n", strings.Repeat(" ", 16))
@@ -128,7 +150,16 @@ func (s *supervisor) run(ctx context.Context) error {
 		if s.forwardTo != nil {
 			dest = s.forwardTo()
 		}
-		cmd := s.ssh.TunnelCommand(ctx, s.local, dest, remote)
+		fwd := s.local
+		if s.kick != nil {
+			p, err := freeLocalPort()
+			if err != nil {
+				return err
+			}
+			fwd = p
+			s.inner.Store(int32(p))
+		}
+		cmd := s.tunnelCmd(ctx, fwd, dest, remote)
 		if livePipe != nil {
 			cmd.Stdin = livePipe
 			if s.stdinLine != "" {
@@ -179,7 +210,13 @@ func (s *supervisor) run(ctx context.Context) error {
 		// browser saw a gear flickering red and blue until the addresses
 		// stopped. A tunnel that has not come up is the readiness poll's
 		// business, as it is for watch.
+		//
+		// The browser knocking (s.kick) gets the same immediate check, with the
+		// same proviso, one check at a time: a page load opens several
+		// connections at once.
 		netBounced := make(chan struct{}, 1)
+		kickBounced := make(chan struct{}, 1)
+		var checking atomic.Bool
 		waited := make(chan error, 1)
 		go func() { waited <- cmd.Wait() }()
 		var err error
@@ -193,14 +230,26 @@ func (s *supervisor) run(ctx context.Context) error {
 					continue
 				}
 				go func() {
-					if !answers(&http.Client{Timeout: 3 * time.Second}, s.url) && attemptCtx.Err() == nil {
+					if !answers(&http.Client{Timeout: 3 * time.Second}, s.probeURL()) && attemptCtx.Err() == nil {
 						netBounced <- struct{}{}
+						_ = cmd.Process.Kill()
+					}
+				}()
+			case <-s.kick:
+				if !up.Load() || !checking.CompareAndSwap(false, true) {
+					continue
+				}
+				go func() {
+					defer checking.Store(false)
+					if !answers(&http.Client{Timeout: 3 * time.Second}, s.probeURL()) && attemptCtx.Err() == nil {
+						kickBounced <- struct{}{}
 						_ = cmd.Process.Kill()
 					}
 				}()
 			}
 		}
 		endAttempt()
+		s.inner.Store(0)
 		if ctx.Err() != nil {
 			return nil // Ctrl-C: the child is already going away with the context
 		}
@@ -211,6 +260,13 @@ func (s *supervisor) run(ctx context.Context) error {
 		if t := errTail.String(); strings.Contains(t, "flag provided but not defined") && strings.Contains(t, "launcher-auth") {
 			return fmt.Errorf("the webtmux on %s predates launcher sign-in (it has no --launcher-auth);\n"+
 				"this launcher needs a webtmux from its own release — use --webtmux-version, --webtmux-source or --force-copy", s.ssh.where())
+		}
+
+		// The private forward port was taken between picking and binding it:
+		// pick another, nothing to report. ssh names the port it could not
+		// bind ("bind [127.0.0.1]:51234: Address already in use").
+		if s.kick != nil && isPortCollision(errTail.String()) && strings.Contains(errTail.String(), fmt.Sprintf("]:%d:", fwd)) && alive < 10*time.Second {
+			continue
 		}
 
 		if s.onPortCollision != nil && isPortCollision(errTail.String()) && alive < 10*time.Second {
@@ -243,6 +299,10 @@ func (s *supervisor) run(ctx context.Context) error {
 			fmt.Fprintf(s.out, "\rnetwork changed and the tunnel stopped answering; reconnecting now\n")
 			delay = backoffMin
 			continue
+		case <-kickBounced:
+			fmt.Fprintf(s.out, "\rthe browser reconnected and the tunnel was not answering; reconnecting now\n")
+			delay = backoffMin
+			continue
 		default:
 		}
 		select {
@@ -261,16 +321,47 @@ func (s *supervisor) run(ctx context.Context) error {
 		// already showing a frozen terminal, and the launcher's job is to say
 		// whether it is working on it.
 		fmt.Fprintf(s.out, "\rreconnecting… attempt %d, next in %ds        ", attempt, int(delay.Seconds()))
-		select {
-		case <-ctx.Done():
-			fmt.Fprintln(s.out)
-			return nil
-		case <-time.After(delay):
-		case <-s.netReady:
-			// A new network the server is reachable on: try it now, and start
-			// the backoff over — this is a fresh network, not a flapping one.
-			fmt.Fprintf(s.out, "\rnetwork changed; reconnecting now%s\n", strings.Repeat(" ", 24))
-			delay = backoffMin / 2 // doubled below, back to backoffMin
+		wait, deadline := time.NewTimer(delay), time.Now().Add(delay)
+		knocked := false
+		browserWaits := func() {
+			fmt.Fprintf(s.out, "\rthe browser is waiting; reconnecting now%s\n", strings.Repeat(" ", 17))
+		}
+	backoff:
+		for {
+			select {
+			case <-ctx.Done():
+				wait.Stop()
+				fmt.Fprintln(s.out)
+				return nil
+			case <-wait.C:
+				if knocked {
+					browserWaits()
+				}
+				break backoff
+			case <-s.netReady:
+				// A new network the server is reachable on: try it now, and start
+				// the backoff over — this is a fresh network, not a flapping one.
+				wait.Stop()
+				fmt.Fprintf(s.out, "\rnetwork changed; reconnecting now%s\n", strings.Repeat(" ", 24))
+				delay = backoffMin / 2 // doubled below, back to backoffMin
+				break backoff
+			case <-s.kick:
+				// The browser is trying to connect: someone is looking at the
+				// page, so try now — no sooner than kickGap after the last
+				// attempt began. The backoff itself keeps growing: the server
+				// may well still be unreachable.
+				if soonest := started.Add(kickGap); time.Now().Before(soonest) {
+					if soonest.Before(deadline) {
+						wait.Reset(time.Until(soonest))
+						deadline = soonest
+						knocked = true
+					}
+					continue
+				}
+				wait.Stop()
+				browserWaits()
+				break backoff
+			}
 		}
 		fmt.Fprintf(s.out, "\r%s\r", strings.Repeat(" ", 48))
 		if delay < backoffMax {
@@ -289,7 +380,8 @@ func (s *supervisor) run(ctx context.Context) error {
 // readiness timeout's business, not a reason to kill a connection mid-setup.
 func (s *supervisor) watch(ctx context.Context, reconnect bool, up *atomic.Bool, dead func()) {
 	client := &http.Client{Timeout: 3 * time.Second}
-	if !s.awaitAnswer(ctx, client) {
+	probe := s.probeURL() // fixed for this attempt
+	if !s.awaitAnswer(ctx, client, probe) {
 		if ctx.Err() == nil && s.onNoAnswer != nil && s.onNoAnswer() {
 			dead()
 			return
@@ -322,13 +414,13 @@ func (s *supervisor) watch(ctx context.Context, reconnect bool, up *atomic.Bool,
 	if limit == 0 {
 		limit = defaultHealthFails
 	}
-	if watchHealth(ctx, client, s.url, every, limit) {
+	if watchHealth(ctx, client, probe, every, limit) {
 		dead()
 	}
 }
 
-// awaitAnswer polls until the URL answers or 30s pass.
-func (s *supervisor) awaitAnswer(ctx context.Context, client *http.Client) bool {
+// awaitAnswer polls until url answers or 30s pass.
+func (s *supervisor) awaitAnswer(ctx context.Context, client *http.Client, url string) bool {
 	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		select {
@@ -336,7 +428,7 @@ func (s *supervisor) awaitAnswer(ctx context.Context, client *http.Client) bool 
 			return false
 		case <-time.After(150 * time.Millisecond):
 		}
-		if answers(client, s.url) {
+		if answers(client, url) {
 			return true
 		}
 	}

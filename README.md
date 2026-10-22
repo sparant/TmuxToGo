@@ -932,8 +932,18 @@ of the launcher never check.
 the laptop joins a network on which the SSH server is reachable, it reconnects
 at once instead of finishing the backoff. If the link looks alive across a
 change, it is checked straight away, not after the ~15s keepalives take to give
-up. The browser tab does the same on its `online` event: it retries
-immediately, then in a short burst, instead of every 10s.
+up. Waking from sleep counts as a change even when the laptop wakes on the same
+network. The browser tab does the same on its `online` event, on regaining
+focus and on becoming visible: it retries immediately, then in a short burst,
+instead of every 10s.
+
+**The browser's port is the launcher's.** Over SSH, the launcher listens on the
+browser's port itself and passes each connection through to the SSH forward
+unchanged, so it hears the page's retries. Mid-backoff, a page trying to
+connect cuts the wait short. With the tunnel up, the page connecting gets the
+tunnel checked at once, and one that stopped answering is reconnected within a
+few seconds. Local mode needs none of this: webtmux listens on the browser's
+port directly. webtmux run without the launcher is unaffected.
 
 **Which webtmux gets installed.** The launcher carries no webtmux binary, so a
 webtmux fix reaches existing launchers without updating them. It looks, in order:

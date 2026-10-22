@@ -281,6 +281,10 @@ if ip link set eth0 down 2>/dev/null && ip link set eth0 up 2>/dev/null; then
       backoff=$(grep -oE 'next in [0-9]+s' /tmp/run5.log | tail -1)
       ip link set eth0 up
       t0=$(date +%s%N); code=""
+      # Wait for the network watcher before polling: a request on the browser's
+      # port would itself cut the backoff (3.16d), and this check is about the
+      # network signal alone.
+      wait_for /tmp/run5.log 'network changed; reconnecting now' 6
       for _ in $(seq 120); do
         code=$(curl -s -m 2 -o /dev/null -b /tmp/jar5 -w '%{http_code}' "$U5"); [ "$code" = 200 ] && break; sleep 0.25
       done
@@ -304,6 +308,42 @@ if ip link set eth0 down 2>/dev/null && ip link set eth0 up 2>/dev/null; then
 else
   skip "3.16c needs NET_ADMIN (run.sh passes --cap-add NET_ADMIN)"
 fi
+
+# ---------------------------------------------------------------------------
+step "3.16d browser knock: a stalled tunnel is found when the page connects"
+# ---------------------------------------------------------------------------
+# The case no network signal covers: the tunnel's ssh is still there, holding a
+# connection that carries nothing (a laptop back from a lock screen, a NAT that
+# dropped the mapping). Freezing the tunnel's ssh reproduces it exactly: its
+# listening socket still accepts, nothing answers. The health check alone takes
+# ~15s to give up; the page connecting must get it bounced within a few.
+pid=$(launch_bg /tmp/run6.log)
+if wait_signin /tmp/run6.log 60; then
+  U6=$(url_from /tmp/run6.log)
+  signin /tmp/run6.log /tmp/jar6 >/dev/null
+  tp=$(pgrep -n -f 'ExitOnForwardFailure=yes')
+  if [ -n "$tp" ] && kill -STOP "$tp"; then
+    t0=$(date +%s%N); code=""
+    for _ in $(seq 40); do
+      code=$(curl -s -m 3 -o /dev/null -b /tmp/jar6 -w '%{http_code}' "$U6"); [ "$code" = 200 ] && break; sleep 0.25
+    done
+    ms=$(( ($(date +%s%N)-t0)/1000000 ))
+    if [ "$code" = 200 ] && [ "$ms" -lt 10000 ]; then
+      ok "serving ${ms}ms after the page knocked on a stalled tunnel"
+    else
+      no "took ${ms}ms (http $code) to recover a stalled tunnel the page was knocking on"
+    fi
+    grep -q 'the browser reconnected and the tunnel was not answering' /tmp/run6.log \
+      && ok "the console says the browser found it" \
+      || no "no 'the browser reconnected' line — the health check found it, not the knock"
+    kill -CONT "$tp" 2>/dev/null
+  else
+    no "could not find the tunnel's ssh to stall it"
+  fi
+else
+  no "launcher never became ready"
+fi
+kill_launcher "$pid"
 
 # ---------------------------------------------------------------------------
 step "3.17 ETXTBSY non-regression"
