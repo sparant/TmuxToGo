@@ -176,15 +176,23 @@ func main() {
 		fmt.Printf("webtmux-launch %s (webtmux %s)\n", Version, DefaultWebtmuxVersion)
 		return
 	}
+	// Usage, --help and --version above stay unstamped: they are read, not logged.
+	flush := stampOutput()
+	code := runMain(o)
+	flush()
+	os.Exit(code)
+}
+
+func runMain(o *options) int {
 	if o.auth {
 		fmt.Println("note: --auth is no longer needed — every launch signs the browser in with a one-time login; ignoring it")
 	}
 	if o.login {
 		if err := loginCommand(o); err != nil {
 			fmt.Fprintln(os.Stderr, "webtmux-launch: "+err.Error())
-			os.Exit(1)
+			return 1
 		}
-		return
+		return 0
 	}
 	// Ctrl-C tears down the child and the mux socket. In launch mode webtmux
 	// dies with the connection, which is the point; in adopt mode only our own
@@ -194,8 +202,9 @@ func main() {
 
 	if err := run(ctx, o); err != nil {
 		fmt.Fprintln(os.Stderr, "webtmux-launch: "+err.Error())
-		os.Exit(1)
+		return 1
 	}
+	return 0
 }
 
 func run(ctx context.Context, o *options) error {

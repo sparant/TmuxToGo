@@ -42,6 +42,9 @@ wt_count() { wt_pids | wc -w; }
 wt_running() { [ "$(wt_count)" -gt 0 ]; }
 
 # launch <logfile> <extra args…> — start the launcher in the background.
+# Every launcher line starts with a local timestamp (stamp.go); anchor on it.
+STAMP='^[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2} '
+
 launch_bg() {
   local log="$1"; shift
   "$LAUNCH" --no-browser --verbose "$@" "$TARGET" >"$log" 2>&1 &
@@ -144,7 +147,7 @@ if wait_signin /tmp/run2.log 60; then
   # The key is stable per target, so the session from run 1 is still valid.
   code=$(curl -s -o /dev/null -b /tmp/jar1 -w '%{http_code}' "$(url_from /tmp/run2.log)")
   [ "$code" = 200 ] && ok "the session cookie outlives a launcher restart" || no "old session refused after a restart: $code"
-  if grep -q 'already present:' /tmp/run2.log && ! grep -q '^deployed:' /tmp/run2.log; then
+  if grep -q 'already present:' /tmp/run2.log && ! grep -qE "$STAMP"'deployed:' /tmp/run2.log; then
     ok "second run skipped the copy (content-addressed hit)"
   else
     no "second run re-copied the binary"; grep -E 'deployed|already present' /tmp/run2.log
@@ -397,7 +400,7 @@ if wait_for /tmp/adopt1.log 'ready: http' 45; then
   # The hand-started binary IS the one the launcher deployed: nothing to say.
   grep -q 'this launcher wanted' /tmp/adopt1.log && no "flagged its own build as different: $(grep -A1 'this launcher wanted' /tmp/adopt1.log)" \
                                                  || ok "says nothing about a running build that matches"
-  grep -q '^deployed:' /tmp/adopt1.log && no "adopt mode deployed a binary" || ok "adopt mode deployed nothing"
+  grep -qE "$STAMP"'deployed:' /tmp/adopt1.log && no "adopt mode deployed a binary" || ok "adopt mode deployed nothing"
   grep -qE 'creating session|attaching to existing' /tmp/adopt1.log && no "adopt mode touched sessions" || ok "adopt mode created no session"
   # The adopted instance's port is used for the run, never saved as the
   # launcher's own — or the next launch would start its webtmux on 8123.
@@ -503,7 +506,7 @@ if wait_signin /tmp/auth.log 60; then
     rsh "cat /proc/net/tcp /proc/net/tcp6 2>/dev/null" | awk '$4=="0A"{print $2}' | grep -q "$HEXP" \
       && no "webtmux still listens on TCP port $RP on the target" || ok "no TCP listener on the target — other local users cannot reach it"
   else
-    no "no Unix socket on the target: $(grep -E '^tunnel|falling back' /tmp/auth.log)"
+    no "no Unix socket on the target: $(grep -E "$STAMP"'tunnel|falling back' /tmp/auth.log)"
   fi
   code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: evil.example' "$US")
   [ "$code" = 421 ] && ok "a DNS-rebinding Host is refused (421)" || no "foreign Host → $code"
@@ -670,7 +673,7 @@ kill_launcher "$pid"
 pid=$(launch_bg /tmp/src2.log); wait_for /tmp/src2.log 'ready: http' 60
 SHA2=$(grep -oE '\.cache/webtmux/webtmux-[0-9a-f]{12}' /tmp/src2.log | head -1 | xargs basename)
 kill_launcher "$pid"
-if [ -n "$SHA1" ] && [ -n "$SHA2" ] && [ "$SHA1" != "$SHA2" ] && grep -q '^deployed:' /tmp/src2.log; then
+if [ -n "$SHA1" ] && [ -n "$SHA2" ] && [ "$SHA1" != "$SHA2" ] && grep -qE "$STAMP"'deployed:' /tmp/src2.log; then
   ok "a rebuild changes the sha and redeploys ($SHA1 → $SHA2)"
 else
   no "rebuild did not redeploy ($SHA1 / $SHA2)"
@@ -776,12 +779,12 @@ else
   # Cold cache → downloads, verifies the sha, pushes, installs.
   reset_target; rm -rf ~/.cache/webtmux-launch
   out=$(rel)
-  echo "$out" | grep -q '^deployed:' && ok "cold cache: downloaded, verified and installed" \
+  echo "$out" | grep -qE "$STAMP"'deployed:' && ok "cold cache: downloaded, verified and installed" \
                                      || no "cold cache: $out"
   # Warm Mac cache, empty target → no download, pushes from cache.
   reset_target
   out=$( (unset HTTPS_PROXY; HTTPS_PROXY=http://127.0.0.1:1 HTTP_PROXY=http://127.0.0.1:1 rel) )
-  echo "$out" | grep -q '^deployed:' && ok "warm cache: installed with HTTP egress broken" \
+  echo "$out" | grep -qE "$STAMP"'deployed:' && ok "warm cache: installed with HTTP egress broken" \
                                      || no "warm cache did not work offline: $out"
   # --webtmux-version latest resolves via the redirect, with no API call.
   out=$(rel --webtmux-version latest)

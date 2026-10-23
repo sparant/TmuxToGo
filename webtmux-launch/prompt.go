@@ -83,6 +83,7 @@ func (c *chooser) choose(title string, labels []string, noTTYHint string) (int, 
 	for attempt := 0; attempt < 3; attempt++ {
 		fmt.Fprintf(c.out, "choose 1-%d: ", len(labels))
 		line, err := r.ReadString('\n')
+		answeredPrompt()
 		if err != nil && strings.TrimSpace(line) == "" {
 			return -1, fmt.Errorf("no choice made (%v)\n(%s)", err, noTTYHint)
 		}
@@ -104,6 +105,7 @@ func (c *chooser) confirm(question, noTTYHint string) (bool, error) {
 	}
 	fmt.Fprintf(c.out, "%s [y/N] ", question)
 	line, _ := bufio.NewReader(c.in).ReadString('\n')
+	answeredPrompt()
 	switch strings.ToLower(strings.TrimSpace(line)) {
 	case "y", "yes":
 		return true, nil
