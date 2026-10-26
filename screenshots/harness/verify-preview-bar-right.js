@@ -5,7 +5,8 @@
 //
 //   1. Windows sidebar mounted: it is flush with the right edge, the bar's right edge
 //      meets its left edge, and the terminal area ends where the bar begins.
-//   2. Copy-buffer sidebar mounted as well: the bar sits inside both panels.
+//   2. Copy-buffer sidebar mounted as well: right to left, windows sidebar, copy
+//      panel, bar.
 //   3. Windows sidebar floating: the bar is back at the screen edge (the panel floats
 //      over it, as before) and the terminal still ends where the bar begins.
 //   4. Sidebar closed: the bar is at the screen edge.
@@ -92,9 +93,9 @@ async function main() {
 
   // 2. copy sidebar mounted too
   m = await pose({ ...base, copyOverlay: false, copyCollapsed: false });
-  const inner = Math.min(m.side.l, m.copy.l);
-  check('both mounted panels hold the right edge', near(Math.max(m.side.r, m.copy.r), VW), JSON.stringify(m));
-  check('…the bar sits inside both', m.bar && near(m.bar.r, inner), JSON.stringify(m));
+  check('the windows sidebar is outermost', near(m.side.r, VW), JSON.stringify(m));
+  check('…the copy panel just inside it', near(m.copy.r, m.side.l), JSON.stringify(m));
+  check('…the bar just inside that', m.bar && near(m.bar.r, m.copy.l), JSON.stringify(m));
   check('…and the terminal ends where the bar begins', m.bar && near(m.split.r, m.bar.l), JSON.stringify(m));
 
   // 3. windows sidebar floating
