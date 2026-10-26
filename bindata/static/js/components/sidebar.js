@@ -824,9 +824,15 @@ class WebtmuxSidebar extends LitElement {
   // Picture-in-Picture box can treat an OPEN sidebar (side-by-side column or
   // popped-out overlay) as its right boundary — it offsets its right-corner
   // positions by this so it never overlaps the sidebar. 0 when collapsed/hidden.
+  // Mounted, the same width also goes out as --wt-sidebar-dock-w: a right-docked
+  // preview bar sits just inside it (see index.html).
   _publishSidebarWidth() {
     const w = this.collapsed ? 0 : Math.round(this.getBoundingClientRect().width);
-    try { document.documentElement.style.setProperty('--wt-sidebar-w', w + 'px'); } catch (e) {}
+    try {
+      const s = document.documentElement.style;
+      s.setProperty('--wt-sidebar-w', w + 'px');
+      s.setProperty('--wt-sidebar-dock-w', (this.overlay ? 0 : w) + 'px');
+    } catch (e) {}
   }
 
   toggleCollapsed() {

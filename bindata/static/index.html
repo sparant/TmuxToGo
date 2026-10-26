@@ -20,6 +20,10 @@
          panel offsets by the windows one so the two stack, and the PiP box clears
          them both. */
       --wt-toolbar-h: 44px; --wt-sidebar-w: 0px; --wt-copy-sidebar-w: 0px;
+      /* The part of those widths taken by a MOUNTED panel (0 while it floats or is
+         closed). A right-docked preview bar sits just inside these, so the mounted
+         panels keep the screen edge and the bar goes between them and the terminal. */
+      --wt-sidebar-dock-w: 0px; --wt-copy-sidebar-dock-w: 0px;
       /* Space reserved by a docked preview BAR on each edge (0 unless the multi-
          window preview bar is docked there). #app pads by these so its regions
          shrink and the bar sits beside the terminal rather than over it. */
@@ -59,8 +63,10 @@
       display: flex;
       width: 100%;
       box-sizing: border-box;
-      /* Shrink the region area by any docked preview bar's reserved edge space. */
-      padding: var(--wt-preview-top) var(--wt-preview-right) var(--wt-preview-bottom) var(--wt-preview-left);
+      /* Shrink the region area by any docked preview bar's reserved edge space. The
+         right edge's is a margin on .split-root instead, so a mounted sidebar stays
+         outermost and the bar's gap opens between it and the terminal. */
+      padding: var(--wt-preview-top) 0 var(--wt-preview-bottom) var(--wt-preview-left);
     }
     /* The split view (SplitManager._renderLayout): .split-root holds a tree of
        .split-node boxes — a flex ROW for a left | right split, a COLUMN for top /
@@ -71,6 +77,7 @@
       min-width: 0;
       min-height: 0;
       display: flex;
+      margin-right: var(--wt-preview-right);
     }
     .split-node {
       display: flex;
