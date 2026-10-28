@@ -108,13 +108,14 @@ export class SplitManager {
 
     // The COPY BUFFER panel — the same furniture on the same edge, listing the
     // copy buffers instead of the windows (components/copy-sidebar.js). Inserted
-    // AFTER the windows sidebar so that, mounted, it is the outermost column, and
-    // floating, it stacks outside-in from the right edge. Its ring is a module
+    // BEFORE the windows sidebar so that, mounted, the windows sidebar stays the
+    // outermost column — the same order the floating panels stack in (this one
+    // offsets by the windows sidebar's width). Its ring is a module
     // singleton (the machine has one clipboard), so unlike the windows sidebar it
     // is not re-pointed at the focused unit; only the mode it displays is.
     this.copySidebar = document.createElement('webtmux-copy-sidebar');
     this.copySidebar.manager = this;
-    this.container.appendChild(this.copySidebar);
+    this.container.insertBefore(this.copySidebar, this.sidebar);
 
     // The Exposé overlay (hidden until opened via Ctrl+Alt+F or the sidebar).
     this.expose = document.createElement('webtmux-expose');

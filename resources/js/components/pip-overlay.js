@@ -116,8 +116,10 @@ class WebtmuxPip extends LitElement {
       left: 0; top: var(--wt-toolbar-h, 44px); bottom: 0; width: var(--bar-thick, 200px);
       border-width: 0 1px 0 0; flex-direction: column;
     }
+    /* Inside any MOUNTED sidebars, which keep the screen edge (index.html leaves the
+       bar's gap between them and the terminal); a floating one still covers it. */
     .bar[edge='right'] {
-      right: 0; top: var(--wt-toolbar-h, 44px); bottom: 0; width: var(--bar-thick, 200px);
+      right: calc(var(--wt-sidebar-dock-w, 0px) + var(--wt-copy-sidebar-dock-w, 0px)); top: var(--wt-toolbar-h, 44px); bottom: 0; width: var(--bar-thick, 200px);
       border-width: 0 0 0 1px; flex-direction: column;
     }
 
