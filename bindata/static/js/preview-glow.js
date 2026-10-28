@@ -39,6 +39,23 @@ export function glows({ id, session = '', previewId, previewSession = '', source
   return !session || !previewSession || session === previewSession;
 }
 
+// Put every glow on one beat. A CSS animation starts when its element picks up the
+// class, so the region frame, a tab and a sidebar row that began glowing a few frames
+// apart pulse out of step — and a row Lit re-creates restarts on its own. Pinning every
+// one of them to the start of the document timeline puts them all at the same point of
+// the same cycle, which is what makes them read as one window lit up in several places.
+// `roots` is the document plus the shadow root of every component that can glow:
+// document.getAnimations() covers pseudo-elements (the frame's ::before) but not
+// what is inside a shadow tree, so each one is asked for its own.
+const GLOW_ANIMATIONS = new Set(['holds-hovered-throb', 'wt-preview-throb', 'wt-preview-throb-ring']);
+export function syncGlows(roots) {
+  for (const root of roots) {
+    for (const a of root?.getAnimations?.() || []) {
+      if (GLOW_ANIMATIONS.has(a.animationName) && a.startTime !== 0) a.startTime = 0;
+    }
+  }
+}
+
 export const GLOW_CSS = css`
   .wt-preview-glow {
     outline: 2px solid #4fd6ff;
@@ -57,13 +74,16 @@ export const GLOW_CSS = css`
     pointer-events: none;
     animation: wt-preview-throb-ring 0.9s ease-in-out infinite alternate;
   }
+  /* The same curve as the region frame's holds-hovered-throb in index.html (full to
+     0.15, 0.9s each way): the fades have to MATCH as well as be in phase, or the
+     controls and the frame still read as separate blinks. */
   @keyframes wt-preview-throb {
-    from { outline-color: #4fd6ff; }
-    to { outline-color: rgba(79, 214, 255, 0.2); }
+    from { outline-color: #4fd6ff; box-shadow: inset 0 0 10px rgba(79, 214, 255, 0.35); }
+    to { outline-color: rgba(79, 214, 255, 0.15); box-shadow: inset 0 0 10px rgba(79, 214, 255, 0.05); }
   }
   @keyframes wt-preview-throb-ring {
     from { opacity: 1; }
-    to { opacity: 0.2; }
+    to { opacity: 0.15; }
   }
   @media (prefers-reduced-motion: reduce) {
     .wt-preview-glow { animation: none; outline-style: dashed; }

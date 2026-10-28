@@ -11,6 +11,8 @@
 //   3. Pointing at a tile: the tile does not glow; the tab and the row do.
 //   4. The ⌃⌥L switcher bar: the tab, the row and the tile all glow.
 //   5. Ending the preview takes every glow and the frame away.
+//   6. Every glow on screen is on the same beat: same cycle, same point in it — also
+//      after a second has passed, and after the sidebar re-renders.
 //
 // Run exactly like run.sh does, with DRIVER=verify-preview-glow.js.
 const { chromium } = require('playwright');
@@ -67,6 +69,24 @@ async function pointAt(host, sel) {
 async function pointAway() {
   await page.mouse.move(700, 600, { steps: 4 });
   await sleep(1200);
+}
+
+// Each running glow animation's position in its cycle, and where it is drawn.
+const beats = () => page.evaluate(() => [document, ...['webtmux-toolbar', 'webtmux-sidebar', 'webtmux-pip']
+  .map((t) => document.querySelector(t).shadowRoot)].flatMap((r) => r.getAnimations())
+  .filter((a) => ['holds-hovered-throb', 'wt-preview-throb', 'wt-preview-throb-ring'].includes(a.animationName))
+  .map((a) => ({
+    name: a.animationName,
+    on: (a.effect?.target?.tagName || '').toLowerCase() + (a.effect?.pseudoElement || ''),
+    t: Math.round(a.currentTime % 1800),
+    dur: a.effect.getComputedTiming().duration,
+  })));
+async function checkBeat(label, min) {
+  const b = await beats();
+  const ts = b.map((x) => x.t);
+  const spread = ts.length ? Math.max(...ts) - Math.min(...ts) : 0;
+  check(`${label}: ${b.length} glows on screen`, b.length >= min, JSON.stringify(b));
+  check(`…all on the same beat`, spread <= 20 && b.every((x) => x.dur === 900), `spread ${spread}ms ${JSON.stringify(b)}`);
 }
 
 async function main() {
@@ -126,6 +146,9 @@ async function main() {
   check('…with no green dashed outline', s.outline !== 'dashed', s.outline);
   check('…the tab pointed at is the cursor, not glowing', s.tab.cursor && !s.tab.glow, JSON.stringify(s.tab));
   check('…the sidebar row glows', s.row.glow && !s.row.cursor, JSON.stringify(s.row));
+  await checkBeat('recents tab', 2);
+  await sleep(1300);
+  await checkBeat('a second later', 2);
   await page.screenshot({ path: `${OUT}/preview-glow-from-tab.png` });
   await pointAway();
 
@@ -139,6 +162,9 @@ async function main() {
   await pointAt('webtmux-sidebar', `.window-tab[data-win="${B}"]`);
   s = await state(B);
   check('sidebar row for a window in the bar: its tile glows', s.preview === B && s.tile.glow && !s.row.glow, JSON.stringify(s));
+  await sleep(700);
+  await checkBeat('sidebar row → tile ring', 2);
+  check('…the tile ring is one of them', (await beats()).some((x) => x.name === 'wt-preview-throb-ring'), JSON.stringify(await beats()));
   await pointAway();
 
   // 3. tile
@@ -166,6 +192,8 @@ async function main() {
   const sel = await mgr((m) => m.hover.windowId);
   s = await state(sel);
   check('switcher: previewing from the switcher', s.source === 'switcher' && s.held, JSON.stringify(s));
+  await sleep(2200);   // across a layout-poll re-render of the sidebar and the strip
+  await checkBeat('switcher', 3);
   check('…every control for it on screen glows', s.row?.glow && (s.tab ? s.tab.glow : true) && (s.tile ? s.tile.glow : true) && (s.tab || s.tile), JSON.stringify(s));
   await page.screenshot({ path: `${OUT}/preview-glow-from-switcher.png` });
   await page.keyboard.press('Escape');
