@@ -128,6 +128,12 @@ export class SplitManager {
     this.shortcuts = document.createElement('webtmux-shortcuts');
     this.container.appendChild(this.shortcuts);
 
+    // The ⌃⌥L switcher bar (components/mru-switcher.js): the recent windows as a row
+    // of name boxes, opened by a second tap of L within one hold. See navigateMru.
+    this.mruSwitcher = document.createElement('webtmux-mru-switcher');
+    this.mruSwitcher.addEventListener('mru-pick', (e) => this._commitMruSwitcher(e.detail.index));
+    this.container.appendChild(this.mruSwitcher);
+
     // The help overlay (components/help-overlay.js): hold the chord's modifiers with
     // no key and it points at every part of the UI. It only ever listens — every
     // event still reaches the handlers below — and it reads the live UI through this
@@ -2300,7 +2306,9 @@ export class SplitManager {
   }
 
   // Ctrl+Alt+L recent-window cycle — the "hold the chord and tap L" MRU walker,
-  // like alt-tab. Distinct from navigateRecents (the ≤5 stable strip on P/N): this
+  // like alt-tab. ONE tap flips straight to the last window (committed on release,
+  // below); a SECOND tap in the same hold opens the switcher bar instead, which only
+  // previews and ends on Enter / Escape (_stepMruSwitcher). Distinct from navigateRecents (the ≤5 stable strip on P/N): this
   // walks the FULL access history newest→oldest. The order is SNAPSHOTTED when a
   // cycle starts and reused until the chord is released (_endMruCycle): each hop
   // really switches tmux — which re-ranks recency — so re-reading the order mid-walk
@@ -2335,9 +2343,16 @@ export class SplitManager {
       // or this really is the only window. Either way, do nothing rather than
       // "cycling" back into the window we are already in.
       if (order.length < 2) return;
-      this._mruCycle = { order, pos: 0, unit: focused, last: null };
+      this._mruCycle = {
+        order, pos: 0, unit: focused, last: null, taps: 0, ui: false,
+        origin: { id: focused.layout?.activeWindowId, session: this.logicalSession(focused) },
+      };
     }
     const c = this._mruCycle;
+    c.taps++;
+    // A SECOND tap within the same hold is a search, not a flip: open the switcher
+    // bar, which previews instead of switching and waits for Enter / Escape.
+    if (c.ui || c.taps >= 2) { this._stepMruSwitcher(dir); return; }
     c.pos = (c.pos + dir + c.order.length) % c.order.length;
     const t = c.order[c.pos];
     if (t) {
@@ -2369,18 +2384,15 @@ export class SplitManager {
   // walk (so tapping again toggles back to where you came from).
   _endMruCycle() {
     const c = this._mruCycle;
+    // The switcher bar outlives the chord: it ends on Enter / Escape, not on release.
+    if (c?.ui) return;
     this._mruCycle = null;
     if (!c || !c.last) return;
     // The view the walk ended in: the start view, or the one whose window it landed on.
     const unit = [c.landed, c.unit, this.focusedUnit].find((u) => u && this.units.includes(u));
     if (!unit) return;
     const t = c.last;
-    // Drop the walk's per-hop suppressions: rapid taps are coalesced by the 500ms
-    // layout poll, so skipped intermediate hops never land and their entries would
-    // otherwise sit in the set forever — silently swallowing the access note the
-    // next time one of those windows is genuinely visited. The landed window is
-    // covered by _accessSeenId below, not by its (now removed) suppress entry.
-    if (c.unit?._suppressAccessIds) for (const e of c.order) c.unit._suppressAccessIds.delete(e.id);
+    this._releaseMruSuppress(c, t.id);
     unit._accessSeenId = t.id;   // it's the shown window now; keep the layout path from re-noting
     const cap = this.captureCache.get(t.id);
     // Label the new strip entry from the pane's live window list, then the capture,
@@ -2399,6 +2411,116 @@ export class SplitManager {
       name: live?.name || cap?.name || dir?.name || 'bash',
       session: t.session || this.logicalSession(unit) || '',
     });
+  }
+
+  // Drop the walk's per-hop access suppressions. Rapid taps are coalesced by the 500ms
+  // layout poll, so a skipped hop never lands and its entry would otherwise sit in the
+  // set forever — silently swallowing the access note the next time that window is
+  // genuinely visited. But a hop whose layout push is still in flight WILL land, and
+  // unsuppressing it now would record it as the newest visit, ranking it above the
+  // window the walk ended on. So only `keepId` (the landing, which is about to be
+  // recorded) is released at once; the rest go after the in-flight pushes have had
+  // time to arrive.
+  _releaseMruSuppress(c, keepId) {
+    const set = c.unit?._suppressAccessIds;
+    if (!set) return;
+    if (keepId) set.delete(keepId);
+    const ids = c.order.map((e) => e.id).filter((id) => id !== keepId);
+    setTimeout(() => { for (const id of ids) set.delete(id); }, 1500);
+  }
+
+  // The switcher bar's step: open it on the walk's second tap, then move the
+  // selection and preview the selected window in the view the walk started in.
+  _stepMruSwitcher(dir) {
+    const c = this._mruCycle;
+    if (!c) return;
+    if (!c.ui) {
+      c.ui = true;
+      // The first tap really switched (that is what makes a single tap instant). Take
+      // it back, quietly, so the view shows where the walk started again and every
+      // stop from here on is only a preview — Escape then has nothing to undo.
+      if (!this.units.includes(c.unit)) c.unit = this.focusedUnit;
+      if (c.unit !== this.focusedUnit) this.focus(c.unit, { quiet: true });
+      if (c.last && this._shownWindowId(c.unit) !== c.origin.id && c.origin.id) {
+        c.unit._suppressAccessIds.add(c.origin.id);
+        this.goToWindowIn(c.unit, c.origin.id, c.origin.session);
+      }
+      c.last = null;
+      this.mruSwitcher.items = c.order.map((e) => this._mruItem(e));
+      this.mruSwitcher.open = true;
+      window.addEventListener('pointerdown', this._onMruPointerDown, true);
+    }
+    c.pos = (c.pos + dir + c.order.length) % c.order.length;
+    this.mruSwitcher.pos = c.pos;
+    const t = c.order[c.pos];
+    // Back on the start: nothing to preview, the view already shows it.
+    if (c.pos === 0 || !t) this.hover.cancel();
+    else this.hover.enter(t.id, t.session, c.unit);
+  }
+
+  // A box's label: the window's name from the pane's own list, the window directory,
+  // or a capture, in that order (the same sources _endMruCycle labels a strip tab from).
+  _mruItem(e) {
+    const live = (this.focusedUnit?.layout?.windows || []).find((w) => w.id === e.id);
+    const dir = (this._placements || []).find((p) => p.id === e.id && (!e.session || p.session === e.session))
+      || (this._placements || []).find((p) => p.id === e.id);
+    const cap = this.captureCache.get(e.id);
+    const index = live?.index ?? dir?.index ?? cap?.index;
+    const name = live?.name || dir?.name || cap?.name || 'bash';
+    return { id: e.id, session: e.session, name, title: windowTitle(e.session, index, name) };
+  }
+
+  // Enter, or a click on a box: switch to the selected window (or the clicked one) for
+  // real. Goes through the ordinary navigation path, so the access is recorded and the
+  // window moves to the front of the order — the next single tap flips straight back
+  // to where the walk started.
+  _commitMruSwitcher(index = null) {
+    const c = this._mruCycle;
+    if (!c?.ui) return;
+    if (index != null) c.pos = index;
+    const t = c.order[c.pos];
+    this._closeMruSwitcher();
+    if (!t || c.pos === 0) { this.hover.cancel(); this._releaseMruSuppress(c, null); return; }
+    this._releaseMruSuppress(c, t.id);
+    // Shown in another view: focus that view, as a single tap onto it would.
+    const holder = this.units.includes(c.unit) ? this._unitShowing(t.id, c.unit) : null;
+    if (holder) { this.hover.cancel(); this.focus(holder); return; }
+    if (this.units.includes(c.unit) && c.unit !== this.focusedUnit) this.focus(c.unit, { quiet: true });
+    this.hover.commit(t.id, t.session);
+  }
+
+  // Escape, a click outside the bar, or the page losing focus: put the view back.
+  _abortMruSwitcher() {
+    const c = this._mruCycle;
+    if (!c?.ui) return;
+    this._closeMruSwitcher();
+    this.hover.cancel();
+    this._releaseMruSuppress(c, null);
+  }
+
+  _closeMruSwitcher() {
+    this._mruCycle = null;
+    this.mruSwitcher.open = false;
+    window.removeEventListener('pointerdown', this._onMruPointerDown, true);
+  }
+
+  _onMruPointerDown = (ev) => {
+    if (!ev.composedPath().includes(this.mruSwitcher)) this._abortMruSwitcher();
+  };
+
+  // While the bar is open it owns the keyboard: ←/→ (or Tab / ⇧Tab, or the chord's
+  // own L / ⇧L) move, Enter commits, Escape discards. Everything else is swallowed,
+  // so nothing typed meanwhile reaches the terminal behind it. Bare modifier presses
+  // pass — they are how the chord gets pressed again.
+  _onMruSwitcherKey(ev) {
+    if (['Control', 'Alt', 'Shift', 'Meta'].includes(ev.key)) return;
+    if (ev.key === 'Escape') this._abortMruSwitcher();
+    else if (ev.key === 'Enter') this._commitMruSwitcher();
+    else if (ev.key === 'ArrowRight' || (ev.key === 'Tab' && !ev.shiftKey)) this._stepMruSwitcher(+1);
+    else if (ev.key === 'ArrowLeft' || (ev.key === 'Tab' && ev.shiftKey)) this._stepMruSwitcher(-1);
+    else if (ev.code === 'KeyL' && ev.ctrlKey && ev.altKey && !ev.repeat) this._stepMruSwitcher(ev.shiftKey ? -1 : +1);
+    ev.preventDefault();
+    ev.stopPropagation();
   }
 
   // Toolbar recent-tab click -> COMMIT the preview you were already looking at (so
@@ -2855,6 +2977,7 @@ export class SplitManager {
       // a chord (KeyX closes a region, KeyC opens a window) and never reach the
       // terminal. AltGraph is never part of our chords.
       if (ev.getModifierState && ev.getModifierState('AltGraph')) return;
+      if (this._mruCycle?.ui) { this._onMruSwitcherKey(ev); return; }
       // An open modal layer owns the keyboard. Its own capture listener can't
       // shield us — stopPropagation doesn't reach other listeners on the same
       // target, and this one was registered first — so the refusal lives here:
@@ -3004,7 +3127,10 @@ export class SplitManager {
     window.addEventListener('keyup', (ev) => {
       if (this._mruCycle && (ev.key === 'Control' || ev.key === 'Alt')) this._endMruCycle();
     }, true);
-    window.addEventListener('blur', () => this._endMruCycle());
+    window.addEventListener('blur', () => {
+      if (this._mruCycle?.ui) this._abortMruSwitcher();
+      else this._endMruCycle();
+    });
 
     // Mac trackpad 2-finger PINCH → Exposé. Browsers report a trackpad pinch as a
     // `wheel` event with ctrlKey set (the same signal used for pinch-zoom): deltaY

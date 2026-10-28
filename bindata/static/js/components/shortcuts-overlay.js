@@ -41,7 +41,7 @@ const GROUPS = [
       { keys: [...M, 'N'], desc: 'Recents — next tab (right) — tmux ⌃b n' },
       { keys: [...M, '⇧', 'P'], desc: 'This session’s window list — previous window, in tmux index order (also ⌘⌥⇧P on a Mac)' },
       { keys: [...M, '⇧', 'N'], desc: 'This session’s window list — next window, in tmux index order (also ⌘⌥⇧N on a Mac)' },
-      { keys: [...M, 'L'], desc: 'Cycle most-recently-used windows — hold the chord and tap L to walk back through history (⇧L reverses); releasing the chord commits where you landed, like alt-tab' },
+      { keys: [...M, 'L'], desc: 'Last window — one tap flips to the window you were in before (again: back). Tap L again while still holding the chord for the switcher bar: every recent window as a box, the selected one previewed in the view. L / ⇧L or ← / → move, ⏎ (or a click) switches to it, Esc puts the view back — like alt-tab' },
       { keys: [...M, ','], desc: 'Rename the current window (caret at the end, ready to add to the name) — tmux ⌃b ,' },
       { keys: [...M, 'B'], desc: 'Show / hide the build-id chip (top-left)' },
       { keys: [...M, 'K'], desc: 'Show this shortcuts list (k = keys)' },
