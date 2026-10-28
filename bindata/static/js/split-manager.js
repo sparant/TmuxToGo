@@ -68,7 +68,7 @@ import { stateStore } from './state-store.js';
 import { clientStore } from './client-store.js';
 import { READ_ONLY_NOTICE } from './write-guard.js';
 import { copyBuffers } from './copy-buffer-store.js';
-import { SOURCE } from './preview-glow.js';
+import { SOURCE, syncGlows } from './preview-glow.js';
 
 export class SplitManager {
   constructor(container) {
@@ -2656,6 +2656,19 @@ export class SplitManager {
     }
     // Every other control for the previewed window glows (preview-glow.js).
     this.pip?.setPreviewGlow?.(this.hover.windowId, this.hover.source);
+    this._syncGlowsSoon();
+  }
+
+  // Line every glow up on one beat (syncGlows) once the surfaces have rendered the
+  // change — Lit updates on a microtask, so the next frame has them all. While a
+  // preview is up it is re-done every second: the sidebar and the strip re-render on
+  // the layout poll, and an element they rebuild starts its animation from scratch.
+  _syncGlowsSoon() {
+    const sync = () => syncGlows([document, ...[this.toolbar, this.sidebar, this.pip].map((el) => el?.shadowRoot)]);
+    requestAnimationFrame(sync);
+    const on = !!this.hover.windowId || this.units.some((u) => u.region.classList.contains('holds-hovered'));
+    if (on && !this._glowSyncTimer) this._glowSyncTimer = setInterval(sync, 1000);
+    else if (!on && this._glowSyncTimer) { clearInterval(this._glowSyncTimer); this._glowSyncTimer = null; }
   }
 
   _pushLayout(unit) {
