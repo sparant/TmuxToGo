@@ -110,6 +110,9 @@ export class HoverPreview {
   // read it to highlight the row/tab the preview belongs to.
   get windowId() { return this._target?.windowId || ''; }
   get session() { return this._target?.session || ''; }
+  // Which surface the preview came from (preview-glow.js SOURCE), so every OTHER
+  // control for the same window can glow while this one doesn't.
+  get source() { return this._target?.source || ''; }
 
   // The region currently lent out to a preview (null when nothing is drawn — the
   // target may still be set, e.g. when it's already visible elsewhere, or when we've
@@ -128,11 +131,15 @@ export class HoverPreview {
 
   // Point at a window. The first call pauses briefly; while a preview is already
   // engaged, later calls switch instantly. `session` is the logical session the
-  // target belongs to (a linked window can be reached through several).
-  enter(windowId, session = '', unit = null) {
+  // target belongs to (a linked window can be reached through several). `source`
+  // names the surface pointing (preview-glow.js SOURCE).
+  enter(windowId, session = '', unit = null, source = '') {
     if (!windowId) return;
     if (this._leaveTimer) { clearTimeout(this._leaveTimer); this._leaveTimer = null; }
-    this._target = { windowId, session, unit: unit || null };
+    const was = this._target;
+    this._target = { windowId, session, unit: unit || null, source };
+    // The same window pointed at from a different surface changes which controls glow.
+    if (was && was.windowId === windowId && was.source !== source) this._notify();
     // Same window, same region: nothing changed. A NAMED region that differs from the
     // one we're drawing in has to re-host, though — returning early there would leave
     // the preview stuck in the first region it was drawn in.

@@ -14,6 +14,7 @@ import { clientStore } from '../client-store.js';
 import { workClass, workLabel, workTip, workBadge, workBadgeTip, workBadgeModes, nextBadgeMode } from '../stoplight.js';
 import { STOPLIGHT_CSS } from '../stoplight-dot.js';
 import { ALERT_CSS, alertClass, alertTip } from '../alert-flash.js';
+import { GLOW_CSS, SOURCE } from '../preview-glow.js';
 import { alertOf } from '../work-alerts.js';
 import { Tip, TIP_CSS } from '../tooltip.js';
 import { ConfirmPopup, CONFIRM_CSS } from '../confirm-popup.js';
@@ -89,6 +90,10 @@ class WebtmuxSidebar extends LitElement {
     // a linked window has a row under every session it lives in; without this, both
     // rows would light up for a preview that is only ever of one of them.
     previewSession: { type: String },
+    // …and the surface the preview came from (preview-glow.js SOURCE). Browsing HERE
+    // marks the row dashed (it is the cursor); a preview from anywhere else — a
+    // recents tab, a tile, the ⌃⌥L bar — makes the row glow instead.
+    previewSource: { type: String },
     // Attention flashes, as a WorkAlerts.snapshot() (see work-alerts.js): the windows
     // whose stoplight dropped out of green while you were looking elsewhere. Rows
     // flash for exactly the windows the recents tabs and the preview tiles flash for
@@ -390,7 +395,7 @@ class WebtmuxSidebar extends LitElement {
        the whole point of the browse is that nothing has happened yet. */
     .window-tab.previewing {
       border-style: dashed;
-      border-color: #37d17a;
+      border-color: #4fd6ff;
       color: #fff;
     }
 
@@ -658,7 +663,7 @@ class WebtmuxSidebar extends LitElement {
       cursor: pointer;
     }
     .fc-clear:hover { background: #e94560; color: #fff; }
-  `, STOPLIGHT_CSS, ALERT_CSS, TIP_CSS, CONFIRM_CSS];
+  `, STOPLIGHT_CSS, ALERT_CSS, GLOW_CSS, TIP_CSS, CONFIRM_CSS];
 
   constructor() {
     super();
@@ -726,6 +731,7 @@ class WebtmuxSidebar extends LitElement {
     this.elsewhereWindows = [];
     this.previewWindow = '';
     this.previewSession = '';
+    this.previewSource = '';
     this.alerts = null;      // WorkAlerts.snapshot(), pushed by the SplitManager
     this.readOnly = false;   // set from the connect handshake (see write-guard.js)
     this._revealRow = '';    // pending revealWindow() scroll target
@@ -1325,7 +1331,7 @@ class WebtmuxSidebar extends LitElement {
           data-widx=${i}
           data-win=${win.id}
           data-sess=${win.session || ''}
-          class="window-tab has-kill ${this._isActiveRow(win) ? 'active' : ''} ${elsewhere ? 'elsewhere' : ''} ${this._isDraggingRow(win) ? 'dragging' : ''} ${this._dropLine(node, i) ? 'drop-before' : ''} ${!this._isActiveRow(win) && this._isPreviewRow(win) ? 'previewing' : ''} ${alertClass(this._alert(win))}"
+          class="window-tab has-kill ${this._isActiveRow(win) ? 'active' : ''} ${elsewhere ? 'elsewhere' : ''} ${this._isDraggingRow(win) ? 'dragging' : ''} ${this._dropLine(node, i) ? 'drop-before' : ''} ${!this._isActiveRow(win) && this._isPreviewRow(win) ? (this.previewSource === SOURCE.SIDEBAR ? 'previewing' : 'wt-preview-glow') : ''} ${alertClass(this._alert(win))}"
           draggable="true"
           @mouseenter=${() => this.previewWindowRow(win.id, win.session)}
           @mouseleave=${() => this.endPreview()}
@@ -2120,7 +2126,7 @@ class WebtmuxSidebar extends LitElement {
     // …but a row folded away is not on screen either: unfold its session so the
     // scroll below has something to land on.
     if (this.treeView && this._isCollapsed(target)) this.toggleSessionCollapsed(target);
-    this.unit?.manager?.hover.enter(windowId, target);
+    this.unit?.manager?.hover.enter(windowId, target, null, SOURCE.SIDEBAR);
     // The row may not exist yet (a session hop lands a layout or two later), so the
     // scroll is a standing request the next render fulfils.
     this._revealRow = windowId;
@@ -2189,7 +2195,7 @@ class WebtmuxSidebar extends LitElement {
   // draws nothing, which keeps the browse "engaged" so moving on to the next row is
   // still instant instead of re-pausing.
   previewWindowRow(windowId, session = '') {
-    this.unit?.manager?.hover.enter(windowId, session || this._ownSession());
+    this.unit?.manager?.hover.enter(windowId, session || this._ownSession(), null, SOURCE.SIDEBAR);
   }
 
   // Stop pointing at a row. The preview controller applies its own grace, so

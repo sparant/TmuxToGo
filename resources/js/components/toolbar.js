@@ -27,6 +27,7 @@ import { chord, IS_MAC } from '../os.js';
 import { stateStore } from '../state-store.js';
 import { workClass, workLabel, workTip, workBadgeTip, workBadge, workBadgeModes, nextBadgeMode } from '../stoplight.js';
 import { ALERT_CSS, alertClass, alertTip } from '../alert-flash.js';
+import { GLOW_CSS, SOURCE, glows } from '../preview-glow.js';
 import { STOPLIGHT_CSS } from '../stoplight-dot.js';
 import { Tip, TIP_CSS } from '../tooltip.js';
 import { saveHint } from '../save-target.js';
@@ -333,9 +334,13 @@ class WebtmuxToolbar extends LitElement {
     // transfer, and a sticky tick is how a folder upload silently overwrites work
     // somebody else did on that machine in between.
     uploadOverwrite: { type: Boolean },
-    // The window the shared HoverPreview is currently showing ('' = none). Marks
-    // which tab the preview on screen belongs to. Set by the SplitManager.
+    // The window the shared HoverPreview is currently showing ('' = none), the
+    // session it was reached through, and the surface it came from (preview-glow.js
+    // SOURCE). The tab you are pointing at is marked dashed; a tab for a window
+    // previewed from ANYWHERE ELSE glows. Set by the SplitManager.
     previewWindow: { type: String },
+    previewSession: { type: String },
+    previewSource: { type: String },
     // Scrollback-buffer dropdown: whether it's open, the server's last report
     // (a tmux.HistoryReport plus an action outcome — see webtty/history.go), the
     // transient banner under it, and the pending "this rebuilds panes" question.
@@ -602,7 +607,7 @@ class WebtmuxToolbar extends LitElement {
     /* The tab whose window the shared hover preview is currently showing. Dashed,
        not filled: the preview is transient and nothing has been committed yet, so it
        must not look like the selected tab. */
-    .tab.previewing { border-style: dashed; border-color: #37d17a; color: #fff; }
+    .tab.previewing { border-style: dashed; border-color: #4fd6ff; color: #fff; }
     .tab .wname { overflow: hidden; text-overflow: ellipsis; }
     /* Per-tab remove-from-recents affordance: hidden until the tab is hovered. */
     .tab .close {
@@ -1422,7 +1427,7 @@ class WebtmuxToolbar extends LitElement {
        land. Amber, the same "waiting on you" colour the stoplight uses. */
     .link-menu .rwin .rwpend { flex: 0 0 auto; color: #ffb454; font-size: 15px; line-height: 1; }
     .link-menu .merr { color: #ff8fa3; font-size: 11px; line-height: 1.35; padding: 0 2px; }
-  `, STOPLIGHT_CSS, ALERT_CSS, TIP_CSS, CONFIRM_CSS];
+  `, STOPLIGHT_CSS, ALERT_CSS, GLOW_CSS, TIP_CSS, CONFIRM_CSS];
 
   constructor() {
     super();
@@ -1492,6 +1497,8 @@ class WebtmuxToolbar extends LitElement {
     this.readOnly = false;   // set from the connect handshake (see write-guard.js)
     this.notice = '';        // transient explanation line
     this.previewWindow = ''; // window the shared hover preview is showing
+    this.previewSession = '';
+    this.previewSource = '';
     // Which recents tab the pointer is on, as this component last told the hover
     // controller — '' for none. Not derivable from `previewWindow` (that is what the
     // preview is SHOWING, which lags the pointer by the enter delay and stays empty
@@ -2250,13 +2257,24 @@ class WebtmuxToolbar extends LitElement {
   // swapped. Everything below funnels through _tabEnter/_tabLeave so the event path
   // and the re-render path can't develop different ideas of what is hovered.
 
+  // The preview marking for one tab: dashed for the tab the preview came from, the
+  // glow for a tab standing for a window previewed from somewhere else.
+  _previewClass(w) {
+    if (w.active || this.previewWindow !== w.id) return '';
+    if (this.previewSource === SOURCE.RECENTS) return 'previewing';
+    return glows({
+      id: w.id, session: w.session, previewId: this.previewWindow,
+      previewSession: this.previewSession, source: this.previewSource, own: SOURCE.RECENTS,
+    }) ? 'wt-preview-glow' : '';
+  }
+
   // Point at a tab: hint it, and start the shared preview. Idempotent — the entry
   // path and the post-render sync can both call it for the same tab.
   _tabEnter(el, w) {
     if (!el || !w) return;
     this._hoverKey = this._key(w);
     this._tipEnter({ currentTarget: el }, this._tabTip(w));
-    this.manager?.hover?.enter(w.id, w.session);
+    this.manager?.hover?.enter(w.id, w.session, null, SOURCE.RECENTS);
   }
 
   // Stop pointing at a tab. The preview controller applies its own leave grace, so
@@ -2629,7 +2647,7 @@ class WebtmuxToolbar extends LitElement {
             @mouseenter=${(e) => { e.stopPropagation(); this._tipEnter(e, workBadgeTip(w.workingSince, w.activity, undefined, badgeMode)); }}
             @mouseleave=${(e) => { e.stopPropagation(); this._tipEnter({ currentTarget: e.currentTarget.closest('.rtab') }, tip); }}
           >${badge}</span>` : ''}<button
-            class="tab ${w.active ? 'active' : ''} ${w.elsewhere ? 'elsewhere' : ''} ${!w.active && this.previewWindow === w.id ? 'previewing' : ''} ${alertClass(w.alert)}"
+            class="tab ${w.active ? 'active' : ''} ${w.elsewhere ? 'elsewhere' : ''} ${this._previewClass(w)} ${alertClass(w.alert)}"
             aria-label=${full}
             @click=${() => { this._tipLeave(); this.manager?.pickRecentWindow(w); }}
           ><span class="sess">${w.index}</span><span class="wname">${this._tabLabel(w)}</span><span

@@ -87,10 +87,10 @@ async function visitFresh() {
   await sleep(900);
   return landed;
 }
-// Hold ⌃⌥ and tap L `n` times, then release — ONE alt-tab run, returning the landing
-// after each tap. It has to be one held run: the release commits the landing window's
-// recency (_endMruCycle), so tap-release-tap-release only ping-pongs between the two
-// most recent windows and never gets down the list.
+// Hold ⌃⌥ and tap L `n` times — ONE held run — returning the window each tap stops
+// on. The first tap really switches; from the second on the run is the switcher bar,
+// which only PREVIEWS its selection, so those stops are read off the bar's walk. The
+// bar outlives the chord, so the run ends with Escape, which also puts the view back.
 async function walkMru(n) {
   const stops = [];
   await page.keyboard.down('Control');
@@ -98,10 +98,14 @@ async function walkMru(n) {
   for (let i = 0; i < n; i++) {
     await page.keyboard.press('KeyL');
     await sleep(500);
-    stops.push(await current());
+    stops.push(i === 0 ? await current() : await mgr((m) => {
+      const c = m._mruCycle;
+      return c ? c.order[c.pos]?.id : '';
+    }));
   }
   await page.keyboard.up('Alt');
   await page.keyboard.up('Control');
+  await page.keyboard.press('Escape');
   await sleep(700);
   return stops;
 }
