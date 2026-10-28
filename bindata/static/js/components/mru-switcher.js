@@ -10,6 +10,22 @@
 // window, Escape (or a click anywhere else) puts the view back as it was.
 import { LitElement, html, css } from 'lit';
 
+// How many boxes are on screen at once. The walk can be every window on the server,
+// and the ones you are after are nearly always the first few; the row slides along
+// as the selection walks past either end, and a "+N" at that end says how many more
+// are out of sight.
+export const VISIBLE = 5;
+
+// The first box shown, given the selection and where the row was: it only moves
+// when the selection steps past an edge, so walking within the row leaves it still.
+export function windowStart(pos, start, count, visible = VISIBLE) {
+  if (count <= visible) return 0;
+  let s = Math.min(Math.max(0, start), count - visible);
+  if (pos < s) s = pos;
+  else if (pos >= s + visible) s = pos - visible + 1;
+  return s;
+}
+
 class WebtmuxMruSwitcher extends LitElement {
   static properties = {
     open: { type: Boolean, reflect: true },
@@ -40,9 +56,14 @@ class WebtmuxMruSwitcher extends LitElement {
     }
     .row {
       display: flex;
-      flex-wrap: wrap;
-      justify-content: center;
+      align-items: center;
       gap: 8px;
+    }
+    .more {
+      padding: 0 6px;
+      color: #6f84a8;
+      font-size: 12px;
+      white-space: nowrap;
     }
     .box {
       min-width: 90px;
@@ -76,12 +97,13 @@ class WebtmuxMruSwitcher extends LitElement {
     this.open = false;
     this.items = [];
     this.pos = 0;
+    this._start = 0;
   }
 
-  updated(changed) {
-    if (changed.has('pos') || changed.has('items')) {
-      this.renderRoot.querySelector('.box.sel')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-    }
+  willUpdate(changed) {
+    // A fresh walk starts with the row at the front.
+    if (changed.has('items')) this._start = 0;
+    this._start = windowStart(this.pos, this._start, this.items.length);
   }
 
   // Swallow the press so focus never leaves the terminal (the view would take a
@@ -94,8 +116,12 @@ class WebtmuxMruSwitcher extends LitElement {
 
   render() {
     if (!this.open) return html``;
+    const start = this._start;
+    const shown = this.items.slice(start, start + VISIBLE);
+    const after = this.items.length - start - shown.length;
     return html`<div class="row" role="listbox" aria-label="Recently used windows">
-      ${this.items.map((it, i) => html`<div
+      ${start > 0 ? html`<span class="more">‹ +${start}</span>` : ''}
+      ${shown.map((it, j) => [it, start + j]).map(([it, i]) => html`<div
           class="box ${i === this.pos ? 'sel' : ''}"
           role="option"
           aria-selected=${i === this.pos ? 'true' : 'false'}
@@ -103,6 +129,7 @@ class WebtmuxMruSwitcher extends LitElement {
           @mousedown=${(ev) => { ev.preventDefault(); ev.stopPropagation(); }}
           @click=${(ev) => this._pick(i, ev)}
         >${it.name}</div>`)}
+      ${after > 0 ? html`<span class="more">› +${after}</span>` : ''}
     </div>`;
   }
 }
