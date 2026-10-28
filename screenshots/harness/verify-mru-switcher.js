@@ -3,7 +3,8 @@
 //   1. One tap flips to the last window, a second (separate) tap flips back — no bar.
 //   2. Two taps in one hold open the bar: a box per recent window, the third one
 //      selected, previewed in the view, while the view really stays where it was.
-//   3. Releasing the chord leaves the bar up; ←/→ move the selection.
+//   3. Releasing the chord leaves the bar up; ←/→ move the selection. Only five boxes
+//      show at once, and the row slides when the selection walks past an end.
 //   4. Enter switches to the selected window, and it goes to the front of the order:
 //      the next single tap flips back to where the walk started, and the one after
 //      that returns to the chosen window.
@@ -42,8 +43,9 @@ const bar = () => mgr((m) => {
     open: !!el.open,
     names: boxes.map((b) => b.textContent.trim()),
     sel: boxes.findIndex((b) => b.classList.contains('sel')),
+    more: [...el.shadowRoot.querySelectorAll('.more')].map((x) => x.textContent.trim()),
     previewing: m.hover.windowId
-      ? ((m.focusedUnit.layout?.windows || []).find((w) => w.id === m.hover.windowId)?.name || m.hover.windowId)
+      ? ((m._placements || []).find((w) => w.id === m.hover.windowId)?.name || m.hover.windowId)
       : '',
   };
 });
@@ -97,7 +99,8 @@ async function main() {
   await page.keyboard.press('KeyL'); await sleep(1500);
   let b = await bar();
   check('two taps in one hold open the bar', b.open, JSON.stringify(b));
-  check('…a box per recent window, newest first', b.names.slice(0, 4).join(',') === 'tests,server,build,editor', b.names.join(','));
+  check('…the five most recent windows as boxes, newest first', b.names.join(',') === 'tests,server,build,editor,htop', b.names.join(','));
+  check('…and a count of the rest past the right end', b.more.join(' ') === '› +4', b.more.join(' '));
   check('…the third selected', b.sel === 2, `sel=${b.sel}`);
   check('…and previewed', b.previewing === 'build', b.previewing);
   check('…while the view really stays on the start', (await active()) === 'tests', await active());
@@ -115,6 +118,17 @@ async function main() {
   await page.keyboard.press('ArrowLeft'); await sleep(800);
   b = await bar();
   check('← moves it back', b.sel === 2 && b.previewing === 'build', JSON.stringify(b));
+  for (let i = 0; i < 3; i++) { await page.keyboard.press('ArrowRight'); await sleep(300); }
+  await sleep(600);
+  b = await bar();
+  check('walking past the right end slides the row by one', b.names[0] === 'server' && b.names[4] === 'logs' && b.sel === 4, JSON.stringify(b));
+  check('…with a count at each end', b.more.join(' ') === '‹ +1 › +3', b.more.join(' '));
+  check('…previewing the sixth window', b.previewing === 'logs', b.previewing);
+  await page.screenshot({ path: `${OUT}/mru-switcher-slid.png` });
+  for (let i = 0; i < 3; i++) { await page.keyboard.press('ArrowLeft'); await sleep(300); }
+  await sleep(600);
+  b = await bar();
+  check('walking back keeps the row until the left end', b.names[0] === 'server' && b.sel === 1 && b.previewing === 'build', JSON.stringify(b));
 
   // 8. typing is swallowed
   const before = execSync("tmux -S /tmp/wt.sock capture-pane -p -t dev:3 | tail -3").toString();
