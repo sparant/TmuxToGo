@@ -335,7 +335,7 @@ The file you want is usually on the tmux machine — a build artifact, a log, a 
   | `F` | Exposé: find a window | `f` |
   | `P` / `N` | previous / next recents tab | `p` / `n` |
   | `⇧P` / `⇧N` | previous / next window in index order | `p` / `n` |
-  | `L` | cycle recently used windows, alt-tab style | `l` |
+  | `L` | last window; tap again while holding for the alt-tab switcher bar (⏎ switch, Esc back) | `l` |
   | `%` (or `⏎`) / `"` | split the focused view left \| right / top / bottom | `%` / `"` |
   | `O` / `;` | next view / the view you were in before | `o` / `;` |
   | `X` | close the focused view | `x` |
