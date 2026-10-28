@@ -268,12 +268,14 @@ const EXPOSE_TIP = 'Exposé — a thumbnail of every window across all sessions.
 // verbatim with the menu (see _linkDetail) — only this tail belongs to the hint.
 const LINK_MENU_HINT = '\n\nClick for the connection in full, and for tmux\'s own settings.';
 
-// The per-tab × hint. A constant rather than an inline string because _syncTabHover
+// The per-tab × hint. A function rather than an inline string because _syncTabHover
 // has to be able to say it too: after a × click the pointer is left sitting on the
 // NEXT tab's ×, and re-hinting it with the tab's own text would describe a control
-// the pointer isn't on.
-const CLOSE_TAB_TIP =
-  'Remove this tab from Recent.\n\nThe window keeps running — this does not close or kill it.';
+// the pointer isn't on. Only the CURRENT window's tab names the shortcut: ⌃⌥D
+// removes the window you are on, so on any other tab it would promise the wrong one.
+const closeTabTip = (active) =>
+  'Remove this tab from Recent.\n\nThe window keeps running — this does not close or kill it.'
+  + (active ? `\n\nShortcut: ${chord('D')}` : '');
 
 class WebtmuxToolbar extends LitElement {
   static properties = {
@@ -2333,7 +2335,7 @@ class WebtmuxToolbar extends LitElement {
     // After a × click that is the new tab's ×, sitting in the same place the old
     // one was.
     const inner = els[i].querySelector('.close');
-    if (inner?.matches(':hover')) this._tipEnter({ currentTarget: inner }, CLOSE_TAB_TIP);
+    if (inner?.matches(':hover')) this._tipEnter({ currentTarget: inner }, closeTabTip(w.active));
     const dot = els[i].querySelector('.work');
     if (dot?.matches(':hover')) this._tipEnter({ currentTarget: dot }, workTip(w.working, w.workingSince, w.activity));
     const age = els[i].querySelector('.work-age');
@@ -2653,7 +2655,7 @@ class WebtmuxToolbar extends LitElement {
           ><span class="sess">${w.index}</span><span class="wname">${this._tabLabel(w)}</span><span
               class="close"
               aria-label="Remove from Recent (does not close the window)"
-              @mouseenter=${(e) => { e.stopPropagation(); this._tipEnter(e, CLOSE_TAB_TIP); }}
+              @mouseenter=${(e) => { e.stopPropagation(); this._tipEnter(e, closeTabTip(w.active)); }}
               @mouseleave=${(e) => { e.stopPropagation(); this._tipEnter({ currentTarget: e.currentTarget.closest('.tab') }, tip); }}
               @click=${(e) => { e.stopPropagation(); this._tipLeave(); this.manager?.removeRecent(w); }}
             >×</span></button></span>
