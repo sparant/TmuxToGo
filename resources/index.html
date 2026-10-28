@@ -149,14 +149,29 @@
       #app.split-active .region.holds-hovered::before { animation: none; opacity: 0.6; border-style: dashed; }
     }
     /* A region on loan to a hover preview: it is showing some OTHER window's last
-       captured screen, and its own window comes back the moment you move away. The
-       dashed green frame says "this is a look, not a switch" — without it a preview
-       is indistinguishable from having actually navigated, which is exactly the
-       confusion the preview model exists to avoid. Shown even in single-view (unlike
-       the focus outline) because that's where the swap is most surprising. */
-    .region.previewing {
-      outline: 2px dashed #37d17a;
-      outline-offset: -2px;
+       captured screen, and its own window comes back the moment you move away. It
+       throbs the same cyan frame as a view that already holds the hovered window (and
+       the same glow every other control for the window wears — preview-glow.js), so a
+       preview reads as one thing wherever it is: "this is a look, not a switch".
+       Without it a preview is indistinguishable from having actually navigated, which
+       is exactly the confusion the preview model exists to avoid. Shown even in
+       single view (unlike the focus outline) because that's where the swap is most
+       surprising. The split-active selector is there to outrank the focus frame. */
+    #app .region.previewing::before,
+    #app.split-active .region.previewing::before {
+      content: '';
+      position: absolute;
+      inset: 1px;
+      z-index: 15;
+      border: 2px solid #4fd6ff;
+      border-radius: 6px;
+      box-shadow: 0 0 0 3px rgba(79, 214, 255, 0.22), inset 0 0 14px rgba(79, 214, 255, 0.16);
+      pointer-events: none;
+      animation: holds-hovered-throb 0.9s ease-in-out infinite alternate;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #app .region.previewing::before,
+      #app.split-active .region.previewing::before { animation: none; opacity: 0.6; border-style: dashed; }
     }
     .region.previewing::after {
       content: 'preview — click to switch';
@@ -167,8 +182,8 @@
       padding: 2px 8px;
       border-radius: 4px;
       background: rgba(9, 13, 28, 0.88);
-      border: 1px solid #37d17a;
-      color: #9fe3bd;
+      border: 1px solid #4fd6ff;
+      color: #bdeeff;
       font: 11px Menlo, Monaco, "Courier New", monospace;
       pointer-events: none;
     }

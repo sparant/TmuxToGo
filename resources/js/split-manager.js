@@ -68,6 +68,7 @@ import { stateStore } from './state-store.js';
 import { clientStore } from './client-store.js';
 import { READ_ONLY_NOTICE } from './write-guard.js';
 import { copyBuffers } from './copy-buffer-store.js';
+import { SOURCE } from './preview-glow.js';
 
 export class SplitManager {
   constructor(container) {
@@ -2455,7 +2456,7 @@ export class SplitManager {
     const t = c.order[c.pos];
     // Back on the start: nothing to preview, the view already shows it.
     if (c.pos === 0 || !t) this.hover.cancel();
-    else this.hover.enter(t.id, t.session, c.unit);
+    else this.hover.enter(t.id, t.session, c.unit, SOURCE.SWITCHER);
   }
 
   // A box's label: the window's name from the pane's own list, the window directory,
@@ -2641,13 +2642,20 @@ export class SplitManager {
     const id = this.hover.windowId;
     const holder = id && this.units.length > 1 ? this._unitShowing(id, this.focusedUnit) : null;
     for (const u of this.units) u.region.classList.toggle('holds-hovered', u === holder);
-    if (this.toolbar) this.toolbar.previewWindow = this.hover.windowId;
+    if (this.toolbar) {
+      this.toolbar.previewWindow = this.hover.windowId;
+      this.toolbar.previewSession = this.hover.session || '';
+      this.toolbar.previewSource = this.hover.source;
+    }
     if (this.sidebar) {
       this.sidebar.previewWindow = this.hover.windowId;
       // …and WHICH placement: the sidebar's tree view lists a linked window once per
       // session, and only the row the preview belongs to should light up.
       this.sidebar.previewSession = this.hover.session || '';
+      this.sidebar.previewSource = this.hover.source;
     }
+    // Every other control for the previewed window glows (preview-glow.js).
+    this.pip?.setPreviewGlow?.(this.hover.windowId, this.hover.source);
   }
 
   _pushLayout(unit) {
@@ -2657,6 +2665,7 @@ export class SplitManager {
     sb.activeWindow = unit.layout?.activeWindowId || '';
     sb.previewWindow = this.hover?.windowId || '';
     sb.previewSession = this.hover?.session || '';
+    sb.previewSource = this.hover?.source || '';
     this._pushElsewhere();
   }
 

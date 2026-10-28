@@ -42,6 +42,7 @@ import {
 } from '../stoplight.js';
 import { STOPLIGHT_CSS } from '../stoplight-dot.js';
 import { ALERT_CSS, alertClass, alertTip } from '../alert-flash.js';
+import { GLOW_CSS, SOURCE, glows } from '../preview-glow.js';
 import { alertOf } from '../work-alerts.js';
 import { Tip, TIP_CSS } from '../tooltip.js';
 import {
@@ -419,7 +420,7 @@ class WebtmuxPip extends LitElement {
        that must not fill with the alert colour — that would hide the very screen the
        flash is telling you to go and look at. Inset so the tile's own overflow can't
        clip it and its size never changes mid-pulse. */
-  `, STOPLIGHT_CSS, ALERT_CSS, TIP_CSS];
+  `, STOPLIGHT_CSS, ALERT_CSS, GLOW_CSS, TIP_CSS];
 
   constructor() {
     super();
@@ -935,7 +936,7 @@ class WebtmuxPip extends LitElement {
     const w = this._win(id);
     if (!w) return;
     this._tip.enter({ currentTarget: tile }, this._tileTip(w), tileSide(w.slot, this.edge));
-    this.manager?.hover?.enter(id, w.session || '');
+    this.manager?.hover?.enter(id, w.session || '', null, SOURCE.TILE);
   }
 
   // The preview controller applies its own leave grace, so sweeping from one tile to
@@ -1386,6 +1387,23 @@ class WebtmuxPip extends LitElement {
     for (const c of ['wt-alert-ring', 'wt-alert-off', 'wt-alert-wait']) {
       el.classList.toggle(c, want.includes(c));
     }
+    this._paintGlow(id, el);
+  }
+
+  // The window being previewed somewhere else (a recents tab, a sidebar row, the ⌃⌥L
+  // bar): its tile glows — see preview-glow.js. Set by the SplitManager. A tile shows
+  // the window's screen whichever session it was added from, so it glows by id alone.
+  setPreviewGlow(windowId, source) {
+    this._glow = { windowId: windowId || '', source: source || '' };
+    for (const w of this._wins) this._paintGlow(w.windowId);
+  }
+
+  _paintGlow(id, tile) {
+    const el = tile || this._tileEl(id);
+    if (!el) return;
+    const g = this._glow || {};
+    el.classList.toggle('wt-preview-glow-ring',
+      glows({ id, previewId: g.windowId, source: g.source, own: SOURCE.TILE }));
   }
 
   _ensurePolling() {
