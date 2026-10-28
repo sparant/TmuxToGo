@@ -523,7 +523,11 @@ class WebtmuxCopySidebar extends LitElement {
 
   _publishWidth() {
     const w = (this.collapsed || this._peeking) ? 0 : Math.round(this.getBoundingClientRect().width);
-    try { document.documentElement.style.setProperty('--wt-copy-sidebar-w', w + 'px'); } catch (e) {}
+    try {
+      const s = document.documentElement.style;
+      s.setProperty('--wt-copy-sidebar-w', w + 'px');
+      s.setProperty('--wt-copy-sidebar-dock-w', (this.overlay ? 0 : w) + 'px');
+    } catch (e) {}
   }
 
   // ⌃⌥= and the toolbar pill. During a peek this is reaching FOR the panel — the
