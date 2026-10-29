@@ -66,6 +66,7 @@ import {
   transferUrl, probeBanner, uploadBanner, uploadProgressText,
 } from './file-transfer.js';
 import { IS_MAC } from './os.js';
+import { FONT_SIZE_DEFAULT, clampFontSize, loadFontSize, saveFontSize } from './font-size.js';
 import { stateStore } from './state-store.js';
 import { clientStore } from './client-store.js';
 import { READ_ONLY_NOTICE } from './write-guard.js';
@@ -1582,6 +1583,25 @@ export class SplitManager {
   closeFind() {
     this.toolbar?.closeFind();
     this.focusedUnit?.terminal?.focus();
+  }
+
+  // Text size for every region at once (font-size.js for why it is per-browser).
+  // One size, not one per region: a split whose halves drew different sizes would
+  // line up nothing, and "make the text bigger" means all of it. `null` forgets
+  // this browser's pick and goes back to the default.
+  setFontSize(px) {
+    const v = px == null ? (saveFontSize(null), FONT_SIZE_DEFAULT) : saveFontSize(px);
+    for (const u of this.units) u.setFontSize?.(v);
+    if (this.toolbar) {
+      this.toolbar.fontSize = v;
+      this.toolbar.fontSizeChosen = loadFontSize() != null;
+    }
+    return v;
+  }
+
+  stepFontSize(delta) {
+    const cur = this.focusedUnit?.fontSize ?? loadFontSize() ?? FONT_SIZE_DEFAULT;
+    return this.setFontSize(clampFontSize(cur + delta));
   }
 
   // Toolbar copy-mode pill: toggle copy mode on the FOCUSED region's active pane.
@@ -3221,6 +3241,20 @@ export class SplitManager {
       }
       if (ev.shiftKey && ev.code === 'Digit7') {
         this.killFocusedWindow();
+        ev.preventDefault(); ev.stopPropagation();
+        return;
+      }
+      // Text size: + is ⇧= on the shift row, so it is matched before the switch,
+      // where an unshifted = is the copy-buffer panel. − takes either, so the key
+      // works with or without Shift held from the + before it. Key-repeat allowed:
+      // holding the chord keeps stepping.
+      if ((ev.shiftKey && ev.code === 'Equal') || ev.code === 'NumpadAdd') {
+        this.stepFontSize(+1);
+        ev.preventDefault(); ev.stopPropagation();
+        return;
+      }
+      if (ev.code === 'Minus' || ev.code === 'NumpadSubtract') {
+        this.stepFontSize(-1);
         ev.preventDefault(); ev.stopPropagation();
         return;
       }

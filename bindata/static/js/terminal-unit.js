@@ -22,6 +22,7 @@ import { Osc52Stream } from './osc52.js';
 import { stateStore } from './state-store.js';
 import { arrowSequence } from './arrow-keys.js';
 import { IS_MAC } from './os.js';
+import { FONT_SIZE_DEFAULT, loadFontSize } from './font-size.js';
 import { renameSessionPayload, sessionCmdsPayload, newWindowPayload } from './tmux-payloads.js';
 import { planReconnectLanding } from './restore-view.js';
 import {
@@ -345,7 +346,9 @@ export class TerminalUnit {
     // Create terminal
     this.terminal = new Terminal({
       cursorBlink: true,
-      fontSize: 14,
+      // This browser's pick (font-size.js), else the default; the server's
+      // preference may still arrive in SetPreferences below.
+      fontSize: loadFontSize() ?? FONT_SIZE_DEFAULT,
       // The WebGL renderer rasterizes each glyph through the browser's canvas,
       // which falls back per-character across THIS list (and then system fonts).
       // The old stack was Mac-only (Menlo/Monaco/Courier New); on a Linux client
@@ -1593,7 +1596,8 @@ export class TerminalUnit {
 
       case MSG.SetPreferences:
         const prefs = JSON.parse(payload);
-        if (prefs.fontSize) {
+        // The server's size is a default; a size picked in THIS browser outranks it.
+        if (prefs.fontSize && loadFontSize() == null) {
           this.terminal.options.fontSize = prefs.fontSize;
           this.fitAddon.fit();
         }
@@ -1946,6 +1950,19 @@ export class TerminalUnit {
 
   fit() {
     this.fitAddon?.fit();
+  }
+
+  // New text size. The container has not changed, so the ResizeObserver stays
+  // quiet — refit and tell tmux the new cols/rows ourselves.
+  setFontSize(px) {
+    if (!this.terminal || this.terminal.options.fontSize === px) return;
+    this.terminal.options.fontSize = px;
+    this.fitAddon?.fit();
+    this.sendResize();
+  }
+
+  get fontSize() {
+    return this.terminal?.options.fontSize ?? FONT_SIZE_DEFAULT;
   }
 
   // Tear the unit down: stop reconnecting, close the socket, dispose xterm and
