@@ -58,6 +58,7 @@ import { copyText } from '../clipboard.js';
 import { copyBuffers } from '../copy-buffer-store.js';
 import { SCROLL_MODES as SCROLL_ORDER, normalizeScrollMode as normalizeScroll } from '../terminal-unit.js';
 import { MOUSE_MODES as MOUSE_ORDER, normalizeMouseMode as normalizeMouse } from '../mouse-mode.js';
+import { FONT_SIZE_DEFAULT, FONT_SIZE_MIN, FONT_SIZE_MAX, loadFontSize } from '../font-size.js';
 import {
   clampRecentsMax, fitTabCount, RECENTS_MIN, RECENTS_MAX,
   RECENT_DRAG_TYPE, recentDragPayload, parseRecentDrag,
@@ -103,7 +104,7 @@ const modeName = (metaMap, cur) => (metaMap[cur] || metaMap['adaptive-probe']).n
 // each — and that a click offers the alternatives. Every mode's description lives
 // in the dropdown, where it sits beside the choice it describes; repeating all
 // eight here made a wall of text to read past the two lines that mattered.
-const mouseCaptureTooltip = (mouseCur, scrollCur) => {
+const mouseCaptureTooltip = (mouseCur, scrollCur, fontPx) => {
   const m = MOUSE_META[mouseCur] || MOUSE_META['adaptive-probe'];
   const w = SCROLL_META[scrollCur] || SCROLL_META['adaptive-probe'];
   return [
@@ -113,7 +114,9 @@ const mouseCaptureTooltip = (mouseCur, scrollCur) => {
     '',
     `scroll wheel: ${w.name} — ${w.hint}`,
     '',
-    'Click to change either (▾).',
+    `text size: ${fontPx}px — ${chord('+')} / ${chord('−')}`,
+    '',
+    'Click to change any of them (▾).',
   ].join('\n');
 };
 
@@ -363,6 +366,10 @@ class WebtmuxToolbar extends LitElement {
     historyConfirm: { type: Object },
     // Whether the mouse-capture dropdown is open (the two gesture modes live in it).
     mouseMenuOpen: { type: Boolean },
+    // Terminal text size in px, and whether this browser picked it (font-size.js);
+    // set by the SplitManager whenever it changes.
+    fontSize: { type: Number },
+    fontSizeChosen: { type: Boolean },
     // Recent-tab label shape (see LABEL_DEFAULTS) + whether its little menu is open.
     showSession: { type: Boolean },
     trimName: { type: Boolean },
@@ -1501,6 +1508,14 @@ class WebtmuxToolbar extends LitElement {
     .mouse-wrap { position: relative; flex: 0 0 auto; display: inline-flex; }
     .mouse-menu { left: auto; right: 0; min-width: 330px; }
     .mouse-menu .mitem { align-items: flex-start; }
+    /* The text-size hint is a sentence, not a one-line preview — let it wrap. */
+    .mouse-menu .mprev { white-space: normal; line-height: 1.35; }
+    .mouse-menu .mreset {
+      margin-left: 4px; padding: 0 6px; background: none; color: #9fc4ff;
+      border: 1px solid #0f3460; border-radius: 4px;
+      font-family: inherit; font-size: 11px; cursor: pointer;
+    }
+    .mouse-menu .mreset:hover { border-color: #4a9eff; color: #fff; }
     .mouse-menu .mitem .mark { margin-top: 2px; }
     .mouse-menu .mtext { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
     .mouse-menu .mtext b { font-weight: 600; color: #e8eefc; }
@@ -1652,6 +1667,8 @@ class WebtmuxToolbar extends LitElement {
     });
     this._tip = new Tip(this);  // shared hover hint — see tooltip.js
     this.mouseMenuOpen = false;  // mouse-capture dropdown open?
+    this.fontSize = loadFontSize() ?? FONT_SIZE_DEFAULT;
+    this.fontSizeChosen = loadFontSize() != null;
     this.saveOpen = false;   // save dropdown open?
     this.saveStatus = null;  // transient save result banner (see properties)
     this.saveInfo = null;    // server's "where would this land?" answer
@@ -1849,6 +1866,42 @@ class WebtmuxToolbar extends LitElement {
       <div class="label-menu mouse-menu" @click=${(e) => e.stopPropagation()}>
         ${group('mouse', 'click+drag:', MOUSE_ORDER, MOUSE_META, (m) => this.setMouseMode(m))}
         ${group('scroll', 'copymode on scroll:', SCROLL_ORDER, SCROLL_META, (m) => this.setScrollMode(m))}
+        ${this._fontSizeRows()}
+      </div>
+    `;
+  }
+
+  // Text size lives in this menu, not on a button of its own: like the two gesture
+  // modes it is about how THIS browser's terminal behaves, where the link menu's
+  // rows change the tmux server for everyone. Changing it changes the cols/rows
+  // tmux is told, so the hint says so — it is why the text reflows.
+  _fontSizeRows() {
+    const px = this.fontSize;
+    const step = (d) => this.manager?.stepFontSize?.(d);
+    return html`
+      <div class="mtitle">text size:</div>
+      <div class="msize">
+        <span class="mlabel">Terminal text${this.fontSizeChosen ? '' : ' (default)'}</span>
+        <button
+          class="mstep"
+          aria-label="Smaller text"
+          title=${chord('−')}
+          ?disabled=${px <= FONT_SIZE_MIN}
+          @click=${() => step(-1)}
+        >−</button>
+        <span class="mnum">${px}</span>
+        <button
+          class="mstep"
+          aria-label="Bigger text"
+          title=${chord('+')}
+          ?disabled=${px >= FONT_SIZE_MAX}
+          @click=${() => step(+1)}
+        >+</button>
+      </div>
+      <div class="mprev">
+        Every view, this browser only. Smaller text fits more columns, so tmux
+        widens its windows to match.${this.fontSizeChosen ? html`
+        <button class="mreset" @click=${() => this.manager?.setFontSize?.(null)}>reset to ${FONT_SIZE_DEFAULT}px</button>` : ''}
       </div>
     `;
   }
@@ -3721,7 +3774,7 @@ class WebtmuxToolbar extends LitElement {
           class="tbtn text ${this.mouseMenuOpen ? 'on' : ''}"
           aria-label="Mouse capture — click+drag and scroll-wheel modes"
           @mouseenter=${(e) => this._tipEnter(e, mouseCaptureTooltip(
-            normalizeMouse(this.mouseMode), normalizeScroll(this.scrollMode)))}
+            normalizeMouse(this.mouseMode), normalizeScroll(this.scrollMode), this.fontSize))}
           @mouseleave=${() => this._tipLeave()}
           @click=${() => { this._tipLeave(); this.mouseMenuOpen = !this.mouseMenuOpen; }}
         >🖱 ${modeName(MOUSE_META, normalizeMouse(this.mouseMode))}/${modeName(SCROLL_META, normalizeScroll(this.scrollMode))} ▾</button>

@@ -44,6 +44,8 @@ const GROUPS = [
       { keys: [...M, '⇧', 'N'], desc: 'This session’s window list — next window, in tmux index order (also ⌘⌥⇧N on a Mac)' },
       { keys: [...M, 'L'], desc: 'Last window — one tap flips to the window you were in before (again: back). Tap L again while still holding the chord for the switcher bar: every recent window as a box, the selected one previewed in the view. L / ⇧L or ← / → move, ⏎ (or a click) switches to it, Esc puts the view back — like alt-tab' },
       { keys: [...M, ','], desc: 'Rename the current window (caret at the end, ready to add to the name) — tmux ⌃b ,' },
+      { keys: [...M, '+'], desc: 'Bigger text in every view — fewer columns and rows, so tmux resizes its windows to match. Remembered by this browser only (also in the 🖱 menu)' },
+      { keys: [...M, '−'], desc: 'Smaller text in every view — more columns and rows (the 🖱 menu sets it back to the default)' },
       { keys: [...M, 'B'], desc: 'Show / hide the build-id chip (top-left)' },
       { keys: [...M, 'K'], desc: 'Show this shortcuts list (k = keys)' },
       { keys: [...M, '?'], desc: 'The help overlay, staying up without holding — arrows and notes on every part of the screen (tap the two keys, Enter or Esc to close it) — tmux ⌃b ?' },
