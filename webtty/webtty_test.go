@@ -235,11 +235,6 @@ func newMockMaster() *mockMaster {
 	return rv
 }
 
-func (mm *mockMaster) close() {
-	mm.masterToGottyWriter.Close()
-	mm.gottyToMasterReader.Close()
-}
-
 func (mm *mockMaster) Read(buf []byte) (int, error) {
 	return mm.masterToGottyReader.Read(buf)
 }
@@ -253,11 +248,6 @@ func newMockSlave() *mockSlave {
 	rv.gottyToSlaveReader, rv.gottyToSlaveWriter = io.Pipe()
 	rv.slaveToGottyReader, rv.slaveToGottyWriter = io.Pipe()
 	return rv
-}
-
-func (ms *mockSlave) close() {
-	ms.slaveToGottyWriter.Close()
-	ms.gottyToSlaveReader.Close()
 }
 
 func (ms *mockSlave) Read(buf []byte) (int, error) {
