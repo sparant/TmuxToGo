@@ -24,7 +24,6 @@ type WebTTY struct {
 	columns     int
 	rows        int
 	reconnect   int // in seconds
-	masterPrefs []byte
 	decoder     Decoder
 
 	bufferSize int
@@ -185,14 +184,14 @@ func (wt *WebTTY) sendInitializeMessage() error {
 		}
 	}
 
-	// Preferences are ALWAYS sent now, even when the operator configured none:
-	// they carry `permitWrite`, and the browser has to learn this connection's
-	// authority to grey out the controls it may not use. A read-only viewer that
-	// is not told is a viewer clicking things that silently do nothing.
-	for _, prefs := range wt.preferencesFrames() {
-		if err := wt.masterWrite(append([]byte{SetPreferences}, prefs...)); err != nil {
-			return fmt.Errorf("failed to set preferences: %w", err)
-		}
+	// The preferences frame carries this connection's `permitWrite`: the browser
+	// has to learn its authority to grey out the controls it may not use. A
+	// read-only viewer that is not told is a viewer clicking things that silently
+	// do nothing.
+	permit, _ := json.Marshal(wt.permitWrite)
+	prefs := []byte(`{"permitWrite":` + string(permit) + `}`)
+	if err := wt.masterWrite(append([]byte{SetPreferences}, prefs...)); err != nil {
+		return fmt.Errorf("failed to set preferences: %w", err)
 	}
 
 	// Send initial tmux layout if available
@@ -213,35 +212,6 @@ func (wt *WebTTY) connCtx() context.Context {
 	wt.ctxMu.RLock()
 	defer wt.ctxMu.RUnlock()
 	return wt.runCtx
-}
-
-// preferencesFrames are the SetPreferences payloads to send at init: whatever the
-// operator configured (WithMasterPreferences), plus this connection's
-// `permitWrite`.
-//
-// Normally that is ONE frame — the flag merged into the configured object — so
-// the browser applies the whole preference set at once. If the configured value
-// is not a JSON object (nothing in this repo sets one, but the option takes
-// `any`) it is passed through verbatim and the authority flag rides in a second
-// frame: a strange preferences value must never cost the browser the one field
-// it needs to know what it may do.
-func (wt *WebTTY) preferencesFrames() [][]byte {
-	permit, _ := json.Marshal(wt.permitWrite)
-	own := []byte(`{"permitWrite":` + string(permit) + `}`)
-
-	if len(wt.masterPrefs) == 0 {
-		return [][]byte{own}
-	}
-	merged := map[string]json.RawMessage{}
-	if err := json.Unmarshal(wt.masterPrefs, &merged); err != nil {
-		return [][]byte{wt.masterPrefs, own}
-	}
-	merged["permitWrite"] = permit
-	data, err := json.Marshal(merged)
-	if err != nil {
-		return [][]byte{wt.masterPrefs, own}
-	}
-	return [][]byte{data}
 }
 
 func (wt *WebTTY) handleSlaveReadEvent(data []byte) error {

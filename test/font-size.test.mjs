@@ -28,7 +28,7 @@ test('clamp keeps sizes whole and in range', () => {
   assert.equal(clampFontSize('abc'), FONT_SIZE_DEFAULT);
 });
 
-test('an unset browser has no pick, so the server preference can apply', () => {
+test('an unset browser has no pick, so the default applies', () => {
   assert.equal(loadFontSize(memStorage()), null);
   assert.equal(loadFontSize(memStorage({ [FONT_SIZE_KEY]: '' })), null);
   assert.equal(loadFontSize(memStorage({ [FONT_SIZE_KEY]: 'junk' })), null);

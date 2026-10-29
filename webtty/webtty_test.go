@@ -25,19 +25,6 @@ func TestInitialization(t *testing.T) {
 	checkNextMsgType(t, mMaster.gottyToMasterReader, SetPreferences)
 }
 
-func TestInitializationWithPreferences(t *testing.T) {
-	var wg sync.WaitGroup
-	defer wg.Wait()
-
-	mMaster, _, _, cancel := prepareSUT(t, &wg, WithMasterPreferences(map[string]string{"foo": "bar"}))
-	defer cancel()
-
-	// Check that the initialization happens as expected
-	checkNextMsgType(t, mMaster.gottyToMasterReader, SetWindowTitle)
-	checkNextMsgType(t, mMaster.gottyToMasterReader, SetBufferSize)
-	checkNextMsgType(t, mMaster.gottyToMasterReader, SetPreferences)
-}
-
 func TestInitializationWithReconnect(t *testing.T) {
 	var wg sync.WaitGroup
 	defer wg.Wait()

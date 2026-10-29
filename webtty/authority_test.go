@@ -221,8 +221,7 @@ func TestGateLetsAReadOnlyClientWatch(t *testing.T) {
 }
 
 // The browser cannot grey out controls it does not know are forbidden, so the
-// authority is part of the handshake — sent even when the operator configured no
-// preferences at all (previously the frame was skipped entirely).
+// authority is part of the handshake, on every connection.
 func TestInitMessageCarriesTheWriteAuthority(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -231,9 +230,6 @@ func TestInitMessageCarriesTheWriteAuthority(t *testing.T) {
 	}{
 		{"read-only", nil, false},
 		{"with -w", []Option{WithPermitWrite()}, true},
-		{"merged with operator preferences", []Option{
-			WithPermitWrite(), WithMasterPreferences(map[string]any{"fontSize": 14}),
-		}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := &recordMaster{}
@@ -266,35 +262,5 @@ func TestInitMessageCarriesTheWriteAuthority(t *testing.T) {
 				t.Errorf("permitWrite = %v, want %v", *got, tc.want)
 			}
 		})
-	}
-}
-
-// The operator's own preferences must survive the merge — the flag rides along
-// with them, it does not replace them.
-func TestInitMessageKeepsConfiguredPreferences(t *testing.T) {
-	m := &recordMaster{}
-	wt, err := New(m, nil, WithMasterPreferences(map[string]any{"fontSize": 14}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := wt.sendInitializeMessage(); err != nil {
-		t.Fatal(err)
-	}
-	var prefs struct {
-		FontSize    int  `json:"fontSize"`
-		PermitWrite bool `json:"permitWrite"`
-	}
-	for _, f := range m.sent() {
-		if f[0] == SetPreferences {
-			if err := json.Unmarshal(f[1:], &prefs); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	if prefs.FontSize != 14 {
-		t.Errorf("the configured fontSize was lost in the merge: %+v", prefs)
-	}
-	if prefs.PermitWrite {
-		t.Errorf("permitWrite should be false without -w: %+v", prefs)
 	}
 }
