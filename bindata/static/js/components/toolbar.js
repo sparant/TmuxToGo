@@ -1519,6 +1519,11 @@ class WebtmuxToolbar extends LitElement {
       /* Text size + the unfolded font list made it taller than a laptop screen. */
       max-height: calc(100vh - var(--wt-toolbar-h, 44px) - 16px); overflow-y: auto;
     }
+    /* …so the MENU scrolls and nothing in it shrinks. A flex column under a
+       max-height squeezes its children instead of overflowing, and the font list
+       (overflow: auto, so its min-height is 0) was squeezed to nothing: the
+       arrow unfolded and no list appeared. */
+    .mouse-menu > * { flex-shrink: 0; }
     .mouse-menu .mitem { align-items: flex-start; }
     /* The text-size hint is a sentence, not a one-line preview — let it wrap. */
     .mouse-menu .mprev { white-space: normal; line-height: 1.35; }
@@ -1943,7 +1948,13 @@ class WebtmuxToolbar extends LitElement {
   // are kept for the life of the page, so the second unfold is instant.
   _toggleFontList() {
     this.fontListOpen = !this.fontListOpen;
-    if (this.fontListOpen) this._probeFonts();
+    if (!this.fontListOpen) return;
+    this._probeFonts();
+    // The list unfolds at the bottom of a tall menu — often below its fold on a
+    // laptop. Scroll it into view so the click visibly did something.
+    this.updateComplete.then(() => {
+      this.renderRoot?.querySelector('.mouse-menu .font-list')?.scrollIntoView({ block: 'nearest' });
+    });
   }
 
   _probeFonts(extra) {
