@@ -3175,6 +3175,8 @@ class WebtmuxToolbar extends LitElement {
   updated() {
     this._observeStrip();
     this._fitStrip();
+    // The field showing or hiding decides whether the find in progress is drawn.
+    this.manager?.syncActiveFind?.();
     if (this.findMenuOpen) this.renderRoot?.querySelector('.find-row.cur')?.scrollIntoView({ block: 'nearest' });
     // After the strip is drawn, not before: the answer to "which window is the
     // pointer on" is read off the tabs this render just produced.

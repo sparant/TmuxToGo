@@ -392,10 +392,15 @@ export class TerminalUnit {
     const container = this.terminalEl;
     this.terminal.open(container);
 
-    // Pinned finds, drawn over this region's screen in their own colours. The
-    // pin set is the SplitManager's (one set, every region); until it hands
-    // one over there is nothing to draw.
-    this.highlights = new HighlightLayer(this.terminal, () => this.pinSet?.matchers() || []);
+    // Pinned finds, drawn over this region's screen in their own colours, and
+    // the find in progress when this region is the one being searched. Both
+    // come from the SplitManager (one pin set, one find); until it hands them
+    // over there is nothing to draw.
+    this.highlights = new HighlightLayer(this.terminal, () => {
+      const pins = this.pinSet?.matchers() || [];
+      const active = this.activeFindMatchers?.() || [];
+      return active.length ? pins.concat(active) : pins;
+    });
 
     // Renderer choice — the crux of the glyph-rendering bug. xterm's WebGL renderer
     // rasterizes glyphs into its own texture atlas and does NOT fall back to the

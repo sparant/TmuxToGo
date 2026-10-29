@@ -26,6 +26,33 @@ export const PIN_COLORS = [
 ];
 export const MAX_PINS = PIN_COLORS.length;
 
+// The find in progress (the query in the field), drawn while the field is up.
+// tmux highlights it too, but tmux CLEARS its search marks on every copy-mode
+// scroll (measured: one wheel notch takes #{search_present} from 1 to 0), and
+// the only command that puts them back, search-again, also moves the cursor
+// and scrolls — it would fight the wheel. So this overlay carries the find
+// through a scroll. An outline with only a faint fill, because right after a
+// jump it sits on top of tmux's own match colours and must not muddy them.
+// Spans in this style carry color -1.
+export const ACTIVE_STYLE = {
+  name: 'find', fill: 'rgba(240, 167, 66, 0.16)', edge: '#f0a742', outline: true,
+};
+export const ACTIVE_COLOR = -1;
+
+// The colour entry a span's color index names (ACTIVE_COLOR included).
+export function styleOf(color) {
+  return color === ACTIVE_COLOR ? ACTIVE_STYLE : (PIN_COLORS[color] || PIN_COLORS[0]);
+}
+
+// [{ pin, re }] for the find in progress, in the shape PinSet.matchers()
+// returns, or [] when there is nothing to draw: no query, a pattern that does
+// not compile, or a find that is already pinned (its pin draws it).
+export function activeMatchers(find, pins) {
+  if (!find?.query || pins?.find(find)) return [];
+  const re = pinRegExp(find);
+  return re ? [{ pin: { id: 0, color: ACTIVE_COLOR }, re }] : [];
+}
+
 const RE_SPECIAL = /[.*+?^${}()|[\]\\]/g;
 
 // A pin's RegExp, or null when its pattern does not compile (a pin is only

@@ -11,7 +11,7 @@
 // only those are re-read and re-matched, once per animation frame however much
 // output arrived in it, and a row whose spans came out the same is not touched
 // in the DOM. A layer with no pins to draw does no work at all.
-import { PIN_COLORS, rowText, matchRow, spansKey } from './find-highlights.js';
+import { styleOf, rowText, matchRow, spansKey } from './find-highlights.js';
 
 export class HighlightLayer {
   // getMatchers() -> [{ pin, re }] (PinSet.matchers), asked on every repaint.
@@ -124,10 +124,10 @@ export class HighlightLayer {
       const el = rec?.el || document.createElement('div');
       el.style.cssText = `position:absolute;left:0;right:0;top:${y * ch}px;height:${ch}px;`;
       el.replaceChildren(...spans.map((s) => {
-        const c = PIN_COLORS[s.color] || PIN_COLORS[0];
+        const c = styleOf(s.color);
         const box = document.createElement('div');
         box.style.cssText = `position:absolute;top:0;height:100%;left:${s.x * cw}px;width:${s.w * cw}px;`
-          + `background:${c.fill};box-shadow:inset 0 -2px 0 ${c.edge};border-radius:2px;`;
+          + `background:${c.fill};box-shadow:inset 0 ${c.outline ? '0 0 1px' : '-2px 0'} ${c.edge};border-radius:2px;`;
         return box;
       }));
       if (!rec) root.appendChild(el);
