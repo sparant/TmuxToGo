@@ -118,3 +118,19 @@ test('the row key changes exactly when the drawing would', () => {
   assert.notEqual(a, spansKey([{ x: 1, w: 2, color: 1 }]));
   assert.equal(PIN_COLORS.length, MAX_PINS);
 });
+
+test('the find in progress is drawn in its own style, unless it is pinned', async () => {
+  const { activeMatchers, styleOf, ACTIVE_COLOR, ACTIVE_STYLE } = await import('../resources/js/find-highlights.js');
+  const set = new PinSet();
+  const find = { query: 'err', caseSensitive: false, regex: false };
+  const [m] = activeMatchers(find, set);
+  assert.equal(m.pin.color, ACTIVE_COLOR);
+  assert.deepEqual(matchRow(row('an err'), [m]).map(({ x, w, color }) => [x, w, color]), [[3, 3, ACTIVE_COLOR]]);
+  assert.equal(styleOf(ACTIVE_COLOR), ACTIVE_STYLE);
+  assert.equal(styleOf(1), PIN_COLORS[1]);
+  set.add(find);
+  assert.deepEqual(activeMatchers(find, set), [], 'a pinned find is drawn by its pin');
+  assert.deepEqual(activeMatchers({ query: 'err', caseSensitive: true }, set).length, 1, 'other options: a different find');
+  assert.deepEqual(activeMatchers({ query: '' }, set), []);
+  assert.deepEqual(activeMatchers({ query: '(', regex: true }, set), []);
+});

@@ -17,6 +17,9 @@
 //   6. The ▾ list holds every match; clicking a row scrolls there.
 //   7. Esc gives the keyboard back to the terminal and leaves the pane in copy
 //      mode where the find put it; the field stays while in copy mode.
+//   7b. Scrolling clears tmux's own match colours (it does that to its search
+//      marks on every copy-mode scroll), but every visible match keeps the
+//      find's outline from webtmux's overlay; closing the field removes it.
 //   8. × hides the field; entering copy mode again (⌃⌥[) brings it back WITHOUT
 //      taking the keyboard from the terminal.
 //
@@ -80,6 +83,30 @@ async function landedOn(win, text) {
     const c = tmuxCursor(win);
     return c.mode === '1' && c.line.includes(text) ? c : null;
   }, `cursor on ${text}`);
+}
+
+// The find-in-progress outlines (amber edge) the overlay drew in the focused
+// view, against the visible matches of `src` in xterm's own text — and how
+// many of those cells tmux itself still colours.
+async function outlines(src) {
+  return page.evaluate((src) => {
+    const t = window.splitManager.focusedUnit.terminal;
+    const screen = t.element.querySelector('.xterm-screen');
+    const root = screen.querySelector('.wt-find-hl');
+    const drawn = root ? [...root.querySelectorAll(':scope > div > div')]
+      .filter((b) => b.style.boxShadow.includes('rgb(240, 167, 66)')).length : 0;
+    const re = new RegExp(src, 'gi');
+    const buf = t.buffer.active;
+    let want = 0, tmuxColoured = 0;
+    for (let y = 0; y < t.rows; y++) {
+      const line = buf.getLine(buf.viewportY + y);
+      for (const m of line.translateToString(true).matchAll(re)) {
+        want++;
+        if (!line.getCell(m.index).isBgDefault()) tmuxColoured++;
+      }
+    }
+    return { drawn, want, tmuxColoured };
+  }, src);
 }
 
 async function main() {
@@ -178,10 +205,28 @@ async function main() {
     JSON.stringify(tmuxCursor(win)));
   check('…and the field still shown while in copy mode', st.shown);
 
+  // ---- 7b --------------------------------------------------------------------
+  await toolbar((n, rr) => rr.querySelector('.find-b[aria-label="Regular expression"]').click());
+  await typeQuery('find-marker-2');
+  await landedOn(win, 'find-marker-2');
+  await page.keyboard.press('Escape');
+  await page.mouse.move(400, 400);
+  for (let i = 0; i < 4; i++) { await page.mouse.wheel(0, -100); await sleep(80); }
+  let o;
+  const kept = await waitFor(async () => {
+    o = await outlines('find-marker-2');
+    return o.want > 0 && o.drawn === o.want ? o : null;
+  });
+  check('after scrolling, every visible match keeps the find\'s outline', !!kept, JSON.stringify(o));
+  check('(…where tmux\'s own colours are gone — the reason the outline exists)', o.tmuxColoured === 0, JSON.stringify(o));
+  await page.screenshot({ path: '/src/.scratch/find-5-scrolled.png' });
+
   // ---- 8 ---------------------------------------------------------------------
   await toolbar((n, rr) => rr.querySelector('.find-b[aria-label="Close find"]').click());
   await sleep(300);
   check('× hides the field', !(await findState()).shown);
+  o = await waitFor(async () => { const v = await outlines('find-marker-2'); return v.drawn === 0 ? v : null; }, 'gone', 3000);
+  check('…and takes the outlines with it', !!o, JSON.stringify(await outlines('find-marker-2')));
   tmux('copy-mode', '-q', '-t', win);
   await waitFor(async () => !(await toolbar((n) => n.copyMode)), 'normal mode', 4000);
   await page.click('.xterm-screen');

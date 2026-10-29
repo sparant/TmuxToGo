@@ -58,7 +58,7 @@ import { resolveRestoreView, planRestoreLanding } from './restore-view.js';
 import { saveResultBanner } from './save-target.js';
 import { DEFAULT_SAVE_SCOPE, normalizeScope, isScrollback, fetchingText } from './save-scope.js';
 import { FindSession, findMatches } from './scrollback-find.js';
-import { PinSet, pinRegExp, MAX_PINS } from './find-highlights.js';
+import { PinSet, pinRegExp, MAX_PINS, activeMatchers } from './find-highlights.js';
 import {
   ACTION_DEFAULT, ACTION_PERSIST, ACTION_RESIZE, ACTION_CLEAR, actionBanner, formatBytes,
 } from './scrollback.js';
@@ -368,6 +368,8 @@ export class SplitManager {
     unit.onFindData = (payload) => this.onFindData(payload);
     // Pinned finds are drawn over every region; this one draws them too.
     unit.pinSet = this.pins;
+    // …and the find in progress, when this is the region it is searching.
+    unit.activeFindMatchers = () => (unit === this.focusedUnit ? this._activeFind : []);
     unit.highlights?.refresh();
     // Scrollback SIZES (as opposed to contents) -> the ⛁ dropdown.
     unit.onHistoryInfo = (res) => this.onHistoryInfo(res);
@@ -1431,6 +1433,7 @@ export class SplitManager {
     // ground truth so they can never disagree about which mode the pane is in.
     if (this.copySidebar) this.copySidebar.copyMode = inMode;
     this._syncFindTarget();
+    this.syncActiveFind();
   }
 
   // ---- find in scrollback ---------------------------------------------------
@@ -1461,9 +1464,11 @@ export class SplitManager {
           if (this.copySidebar) this.copySidebar.copyMode = true;
         }
       },
-      onChange: () => this.toolbar?.requestUpdate(),
+      onChange: () => { this.syncActiveFind(); this.toolbar?.requestUpdate(); },
     });
     this._findKey = '';
+    this._activeFind = [];
+    this._activeFindKey = '';
 
     // Pinned finds: several patterns highlighted at once, each in its own
     // colour, in every region (see find-highlights.js / highlight-layer.js).
@@ -1473,12 +1478,33 @@ export class SplitManager {
     this.pins = new PinSet({
       onChange: () => {
         clientStore.patch({ findPins: this.pins.toJSON() });
+        this.syncActiveFind();
         for (const u of this.units) u.highlights?.refresh();
         this.toolbar?.requestUpdate();
       },
     });
     this.pins.load(clientStore.get('findPins', []));
     this._pinCounts = { at: -1, counts: new Map() };
+  }
+
+  // Recompute what the find in progress draws over the focused region, and
+  // repaint only when that changed. Called on every find change, every toolbar
+  // render (the field showing or hiding is a toolbar state) and every layout
+  // push, so it is a key comparison first and work only on a change.
+  //
+  // Drawn while the field is up: the field is what says "a find is going on".
+  // Closed (×, or Esc back to a normal-mode prompt), the marks go with it.
+  syncActiveFind() {
+    const f = this.find;
+    const visible = !!this.toolbar?.findVisible;
+    const u = this.focusedUnit;
+    const pinned = f?.query ? !!this.pins?.find(f) : false;
+    const key = visible && f?.query && !pinned
+      ? `${this.units.indexOf(u)}|${f.caseSensitive ? 1 : 0}${f.regex ? 1 : 0}|${f.query}` : '';
+    if (key === this._activeFindKey) return;
+    this._activeFindKey = key;
+    this._activeFind = key ? activeMatchers(f, this.pins) : [];
+    for (const unit of this.units) unit.highlights?.refresh();
   }
 
   // Pin the find in the field, or unpin it when it already is.
