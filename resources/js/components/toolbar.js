@@ -117,7 +117,7 @@ const mouseCaptureTooltip = (mouseCur, scrollCur, fontPx, fontFace) => {
     '',
     `scroll wheel: ${w.name} — ${w.hint}`,
     '',
-    `text: ${fontPx}px${fontFace ? ', ' + fontFace : ''} — size with ${chord('+')} / ${chord('−')}`,
+    `text: ${fontPx}px${fontFace ? ', ' + fontFace : ''} — size with ${chord('=')} / ${chord('−')}`,
     '',
     'Click to change any of them (▾).',
   ].join('\n');
@@ -1923,7 +1923,7 @@ class WebtmuxToolbar extends LitElement {
         <button
           class="mstep"
           aria-label="Bigger text"
-          title=${chord('+')}
+          title=${chord('=')}
           ?disabled=${px >= FONT_SIZE_MAX}
           @click=${() => step(+1)}
         >+</button>
@@ -3926,7 +3926,7 @@ class WebtmuxToolbar extends LitElement {
         @mouseenter=${(e) => this._tipEnter(e, `Copy — the focused pane is in ${this.copyMode ? 'COPY (scrollback)' : 'NORMAL (input)'} mode.\n\n`
           + `${this.bufferCount > 1 ? `${this.bufferCount} buffers held — click a row in the panel to choose which one ⌘V pastes.\n\n` : ''}`
           + `To flip the mode without opening anything: ${chord('[')} (tmux ⌃b [).\n\n`
-          + `Click to open the copy-buffer panel (${chord('=')}, tmux ⌃b =): the buffers you have copied, one of them on the clipboard, and the button that flips this mode.`)}
+          + `Click to open the copy-buffer panel (${chord('⇧=')}, tmux ⌃b =): the buffers you have copied, one of them on the clipboard, and the button that flips this mode.`)}
         @mouseleave=${() => this._tipLeave()}
         @click=${() => { this._tipLeave(); this.manager?.copySidebar?.toggleCollapsed(); }}
       ><span class="mdot"></span>${this.copyMode ? 'COPY' : 'NORMAL'}${

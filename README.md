@@ -244,7 +244,7 @@ Copy several things, then paste them one at a time — instead of each copy sile
 
 **A copy shows where it landed.** With the panel shut, copying floats it in for a couple of seconds, without resizing the terminal or taking the keyboard; any keystroke, click or scroll dismisses it. Point at it to hold it open, or click in to keep it. A panel you opened yourself is never auto-closed.
 
-- Toggle with Ctrl+Alt+= (tmux's `Prefix+=`), or click the toolbar's NORMAL/COPY pill, which shows a count once you hold more than one buffer. The panel also holds the copy/normal mode toggle; Ctrl+Alt+[ flips it directly.
+- Toggle with Ctrl+Alt+Shift+= (tmux's `Prefix+=`), or click the toolbar's NORMAL/COPY pill, which shows a count once you hold more than one buffer. The panel also holds the copy/normal mode toggle; Ctrl+Alt+[ flips it directly.
 - Same panel controls as the sidebar: float or mount, pin or auto-hide, ↑/↓ to walk rows.
 - Rows show enough text to identify them, with line and character counts for longer ones; hover for more.
 - "+" adds an empty buffer, hover × removes one, and **Clear** keeps the focused buffer, so it never changes what Cmd/Ctrl+V pastes.
@@ -270,7 +270,7 @@ A program on the tmux machine — a CLI printing a login URL or a token — can 
 - Smart copy-mode typing: in a scrolled-up pane, copy-mode motions work but ordinary typing returns to the prompt — no swallowed keystrokes.
 - Cmd/Ctrl+C copies and stays in copy mode (each copy is kept, see [copy buffers](#copy-buffers)); Cmd/Ctrl+V leaves copy mode first so the paste lands at the prompt. Dragging to the pane edge auto-scrolls; the highlight clears after copying.
 - Clipboard copy works over plain-HTTP LAN access, and large pastes don't drop the connection.
-- Scroll modes include an "auto+" default and adaptive wheel modes; Ctrl+Alt+[ toggles copy mode, Ctrl+Alt+= opens the [copy buffers](#copy-buffers).
+- Scroll modes include an "auto+" default and adaptive wheel modes; Ctrl+Alt+[ toggles copy mode, Ctrl+Alt+Shift+= opens the [copy buffers](#copy-buffers).
 - **Click-and-drag selects text even over programs holding the mouse** (Claude Code, vim, htop). The toolbar's mouse-capture dropdown sets who gets a press (`click+drag:`), in the same four steps as the wheel: `app` (the program) / `buf` (the buffer) / `auto` (the program, if it asked for the mouse) / `auto+` (default: clicks to the program, drags select). Shift-drag (⌥-drag on a Mac) always forces a selection.
 - Starting a selection enters copy mode for you; in `auto+`, clicking away leaves it again.
 - **Shift-click moves the far end of the selection you have**, so an overshoot is one click to fix. Shift-drag keeps moving that end, and works over mouse-grabbing programs too. With nothing selected, shift-drag forces a new selection.
