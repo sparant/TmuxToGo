@@ -296,11 +296,11 @@ class WebtmuxToolbar extends LitElement {
   static properties = {
     recent: { type: Array },
     collapsed: { type: Boolean },
-    // Current scroll-wheel mode (mirror of the focused unit's setting). Cycled by
-    // the toolbar's scroll button; one of SCROLL_ORDER.
+    // Current scroll-wheel mode (mirror of the focused unit's setting). Set from
+    // the 🖱 menu; one of SCROLL_ORDER.
     scrollMode: { type: String },
     // Current mouse click/drag mode (mirror of the focused unit's setting).
-    // Cycled by the toolbar's selection button; one of MOUSE_ORDER.
+    // Set from the 🖱 menu; one of MOUSE_ORDER.
     mouseMode: { type: String },
     // True when the focused split region's active pane is in tmux copy/view mode.
     // Reflected to the `copymode` attribute so :host() can recolor the whole bar.
@@ -1817,35 +1817,9 @@ class WebtmuxToolbar extends LitElement {
     });
   }
 
-  // Cycle the scroll-wheel mode (app -> buffer -> auto -> auto+) and apply it live
-  // to the focused unit's terminal (which also persists it). This control used to
-  // live in the sidebar; the manager wires `this.manager`.
-  cycleScroll() {
-    const i = SCROLL_ORDER.indexOf(normalizeScroll(this.scrollMode));
-    const next = SCROLL_ORDER[(i + 1) % SCROLL_ORDER.length];
-    this.scrollMode = next;
-    const u = this.manager?.focusedUnit;
-    if (u?.setScrollMode) u.setScrollMode(next);
-    else stateStore.patchSection('renderer', { scrollMode: next });
-  }
-
-  // Cycle the mouse click/drag mode (app -> buf -> auto -> auto+). Same shape as
-  // cycleScroll: applied to the focused unit (which persists it into the shared
-  // 'renderer' pref, so every region and every other browser follows).
-  cycleMouse() {
-    const i = MOUSE_ORDER.indexOf(normalizeMouse(this.mouseMode));
-    const next = MOUSE_ORDER[(i + 1) % MOUSE_ORDER.length];
-    this.mouseMode = next;
-    const u = this.manager?.focusedUnit;
-    if (u?.setMouseMode) u.setMouseMode(next);
-    else stateStore.patchSection('renderer', { mouseMode: next });
-  }
-
-  // Set a mode outright (the dropdown rows), rather than stepping to it. Same apply
-  // path as the cyclers above — the focused unit owns the setting and persists it into
-  // the shared 'renderer' pref — so a click in the menu and a cycle land identically.
-  // Kept separate from the cyclers because the menu shows all four states at once:
-  // "step until the label says what I want" is exactly the interaction it removes.
+  // Set a mode outright (the dropdown rows). The focused unit owns the setting and
+  // persists it into the shared 'renderer' pref, so every region and every other
+  // browser follows.
   setScrollMode(mode) {
     if (!SCROLL_ORDER.includes(mode)) return;
     this.scrollMode = mode;
