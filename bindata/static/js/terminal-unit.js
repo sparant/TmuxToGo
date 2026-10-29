@@ -31,6 +31,7 @@ import {
 } from './mouse-mode.js';
 import { writeAuthority, READ_ONLY_NOTICE } from './write-guard.js';
 import { LinkHealth, LIVE, LOST } from './link-health.js';
+import { HighlightLayer } from './highlight-layer.js';
 
 // Protocol message types (must match Go constants)
 export const MSG = {
@@ -67,6 +68,10 @@ export const MSG = {
   TmuxSettingsRequest: 'V',
   TmuxSettingsAction: 'W',
   TmuxSetSessionCmds: 'X',
+  // Find in scrollback: read the pane's whole buffer to search it (view-only),
+  // and scroll copy mode to one match (a write). See scrollback-find.js.
+  TmuxFindRequest: 'Y',
+  TmuxFindReveal: 'Z',
 
   // Output (server -> client)
   Output: '1',
@@ -98,6 +103,10 @@ export const MSG = {
   // tmux draws its own status line. Answers both the question and the toggle, so
   // the checkbox can never be drawn from a state older than the last change.
   TmuxSettings: 'G',
+  // One pane's whole buffer for the find bar, answering a TmuxFindRequest. The
+  // same text as TmuxScrollbackData plus the pane it came from, because a find's
+  // line numbers are that pane's and the reveal must name it.
+  TmuxFindData: 'H',
 };
 
 // Scroll-wheel behavior. Cycled by the sidebar button through all four:
@@ -126,6 +135,7 @@ const TMUX_MSG_TYPES = new Set([
   MSG.TmuxHistoryInfoRequest, MSG.TmuxHistoryAction,
   MSG.TmuxSettingsRequest, MSG.TmuxSettingsAction,
   MSG.TmuxSetState, MSG.TmuxRefresh, MSG.TmuxSetSessionCmds,
+  MSG.TmuxFindRequest, MSG.TmuxFindReveal,
 ]);
 
 // --- liveness heartbeat -------------------------------------------------------
@@ -381,6 +391,11 @@ export class TerminalUnit {
     // Open terminal
     const container = this.terminalEl;
     this.terminal.open(container);
+
+    // Pinned finds, drawn over this region's screen in their own colours. The
+    // pin set is the SplitManager's (one set, every region); until it hands
+    // one over there is nothing to draw.
+    this.highlights = new HighlightLayer(this.terminal, () => this.pinSet?.matchers() || []);
 
     // Renderer choice — the crux of the glyph-rendering bug. xterm's WebGL renderer
     // rasterizes glyphs into its own texture atlas and does NOT fall back to the
@@ -1662,6 +1677,16 @@ export class TerminalUnit {
         }
         break;
 
+      case MSG.TmuxFindData:
+        // A whole pane buffer for the find bar. Like TmuxScrollbackData it goes
+        // straight to the SplitManager and is never cached.
+        try {
+          this.onFindData?.(JSON.parse(payload));
+        } catch (e) {
+          console.warn('Bad find data:', e);
+        }
+        break;
+
       case MSG.TmuxHistoryInfo:
         // Scrollback sizes/usage, and the outcome of whatever action asked for
         // them. Routed to the toolbar's scrollback dropdown.
@@ -1932,6 +1957,7 @@ export class TerminalUnit {
     this._selGuardPress = null;
     if (this.resizeObserver) { try { this.resizeObserver.disconnect(); } catch (e) {} }
     if (this.ws) { try { this.ws.onclose = null; this.ws.close(); } catch (e) {} }
+    try { this.highlights?.dispose(); } catch (e) {}
     if (this.terminal) { try { this.terminal.dispose(); } catch (e) {} }
   }
 
@@ -2205,6 +2231,26 @@ export class TerminalUnit {
   sendScrollbackRequest(windowId, token) {
     if (!this.isConnected()) return false;
     return this.sendMessage(MSG.TmuxScrollbackRequest, JSON.stringify({ windowId, token }));
+  }
+
+  // Ask for a window's whole pane buffer to SEARCH it. Read-only, like the
+  // download above; the reply is a TmuxFindData -> onFindData, carrying the
+  // same token and the pane the text came from.
+  sendFindRequest(windowId, token) {
+    if (!this.isConnected()) return false;
+    return this.sendMessage(MSG.TmuxFindRequest, JSON.stringify({ windowId, token }));
+  }
+
+  // Scroll copy mode to one find match and have tmux highlight it: line/col as
+  // the TmuxFindData text numbers them, and the tmux search that lands on it
+  // (scrollback-find.js tmuxSearchFor). Enters copy mode if the pane is not in
+  // it, so the flag is set here the way the wheel sets it; the server answers
+  // with the real mode either way.
+  sendFindReveal(paneId, line, col, search) {
+    if (!this.isConnected()) return false;
+    const sent = this.sendMessage(MSG.TmuxFindReveal, JSON.stringify({ paneId, line, col, search }));
+    if (sent && !this.inCopyMode) this.inCopyMode = true;
+    return sent;
   }
 
   // Ask where a save for this window WOULD land — which directory a relative path

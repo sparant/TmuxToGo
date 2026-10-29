@@ -340,11 +340,33 @@ func (s *CaptureStore) captureOne(w WindowInfo) (CaptureEntry, error) {
 // "entire buffer" and "visible screen" as two views of ONE thing, and they stop
 // being that the moment the two paths can pick different panes of a split window.
 func (s *CaptureStore) CaptureScrollback(windowID string) (string, error) {
-	target := windowID
+	_, text, err := s.captureBuffer(windowID)
+	return text, err
+}
+
+// CaptureFindBuffer is CaptureScrollback for "find in scrollback": the same
+// text, plus the pane it was read from. Find needs the pane because the line
+// numbers it hands back are only meaningful in THAT pane's grid — the reveal
+// that scrolls to a match (Controller.RevealLine) must target the pane the
+// text came from, not whichever pane is active by the time the user clicks.
+//
+// The line numbers survive because nothing here re-flows the text: no -J, so
+// each line is exactly one row of tmux's grid, oldest history row first — the
+// same numbering `goto-line` scrolls by. Trimming the blank rows off the END
+// shifts nothing above them.
+func (s *CaptureStore) CaptureFindBuffer(windowID string) (paneID, text string, err error) {
+	return s.captureBuffer(windowID)
+}
+
+// captureBuffer is the shared body of CaptureScrollback and CaptureFindBuffer.
+// paneID is "" when the window's active pane could not be resolved and the
+// capture fell back to the window target.
+func (s *CaptureStore) captureBuffer(windowID string) (string, string, error) {
+	target, paneID := windowID, ""
 	if placements, err := s.EnumerateWindows(); err == nil {
 		for _, p := range placements {
 			if p.WindowID == windowID && p.PaneID != "" {
-				target = p.PaneID
+				target, paneID = p.PaneID, p.PaneID
 				break
 			}
 		}
@@ -355,16 +377,16 @@ func (s *CaptureStore) CaptureScrollback(windowID string) (string, error) {
 	// disturbs a client, so this is safe against any window at any time.
 	out, err := s.run("capture-pane", "-p", "-S", "-", "-t", target)
 	if err != nil {
-		return "", err
+		return paneID, "", err
 	}
 	// A pane's screen is always full height, so the capture ends in one blank line
 	// per unused row below the prompt. Harmless on a thumbnail; in a file they are
 	// a screenful of nothing at the end. Trim, then end on exactly one newline.
 	out = strings.TrimRight(out, "\n")
 	if out == "" {
-		return "", nil
+		return paneID, "", nil
 	}
-	return out + "\n", nil
+	return paneID, out + "\n", nil
 }
 
 // PaneCurrentPath returns the working directory of the given window's ACTIVE

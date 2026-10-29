@@ -56,6 +56,7 @@ func TestReadOnlyAllowsExactlyTheViewingMessages(t *testing.T) {
 		// The whole-buffer read behind "Download to browser" — the one save a
 		// read-only server can still offer, since it writes nothing anywhere.
 		{"scrollback request", TmuxScrollbackRequest},
+		{"find-bar buffer read", TmuxFindRequest},
 		// How big the buffer is / how full — a `list-panes -F` + `show-options -v`
 		// read. The action that CHANGES it is in the write list below.
 		{"scrollback size probe", TmuxHistoryInfoRequest},
@@ -85,6 +86,8 @@ func TestReadOnlyAllowsExactlyTheViewingMessages(t *testing.T) {
 		{"raw tmux command", TmuxSendCommand},
 		{"scroll up", TmuxScrollUp},
 		{"scroll down", TmuxScrollDown},
+		// Scrolls a shared pane's copy mode, exactly as the wheel does.
+		{"reveal a find match", TmuxFindReveal},
 		{"new window", TmuxNewWindow},
 		{"switch session", TmuxSwitchSession},
 		{"rename window", TmuxRenameWindow},

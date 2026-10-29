@@ -57,6 +57,8 @@ import { SplitPersistence } from './split-state.js';
 import { resolveRestoreView, planRestoreLanding } from './restore-view.js';
 import { saveResultBanner } from './save-target.js';
 import { DEFAULT_SAVE_SCOPE, normalizeScope, isScrollback, fetchingText } from './save-scope.js';
+import { FindSession, findMatches } from './scrollback-find.js';
+import { PinSet, pinRegExp, MAX_PINS } from './find-highlights.js';
 import {
   ACTION_DEFAULT, ACTION_PERSIST, ACTION_RESIZE, ACTION_CLEAR, actionBanner, formatBytes,
 } from './scrollback.js';
@@ -217,6 +219,9 @@ export class SplitManager {
     this.toolbar = document.createElement('webtmux-toolbar');
     this.toolbar.manager = this;
     this.container.parentNode.insertBefore(this.toolbar, this.container);
+    // Find in scrollback: one session, over whichever pane is focused. The
+    // toolbar draws it; see _setupFind.
+    this._setupFind();
     // Keep the toolbar's toggle icon in sync with the sidebar's collapsed state.
     window.addEventListener('webtmux-sidebar-collapsed', (e) => {
       this.toolbar.collapsed = !!e.detail?.collapsed;
@@ -359,6 +364,11 @@ export class SplitManager {
     // into the capture cache: it is a one-shot object bigger than everything
     // else in the page, and the download is the only thing that ever wants it.
     unit.onScrollbackData = (payload) => this.onScrollbackData(payload);
+    // The same kind of read for the find bar — never cached either.
+    unit.onFindData = (payload) => this.onFindData(payload);
+    // Pinned finds are drawn over every region; this one draws them too.
+    unit.pinSet = this.pins;
+    unit.highlights?.refresh();
     // Scrollback SIZES (as opposed to contents) -> the ⛁ dropdown.
     unit.onHistoryInfo = (res) => this.onHistoryInfo(res);
     // tmux's OWN settings (currently: is it drawing a status line?) -> the link
@@ -1420,6 +1430,132 @@ export class SplitManager {
     // The copy panel's mode button is the same pill; both are driven from the one
     // ground truth so they can never disagree about which mode the pane is in.
     if (this.copySidebar) this.copySidebar.copyMode = inMode;
+    this._syncFindTarget();
+  }
+
+  // ---- find in scrollback ---------------------------------------------------
+  //
+  // The matching lives in scrollback-find.js (FindSession); this is the wiring.
+  // A find always means the FOCUSED region's current window: the buffer is read
+  // from it, and reveals scroll it. When that changes — another region focused,
+  // another window shown — the buffer held is someone else's, so it is dropped
+  // and, if the bar is up with a query in it, re-read.
+  _setupFind() {
+    this.find = new FindSession({
+      requestBuffer: (token) => {
+        const u = this.focusedUnit;
+        const id = u?.layout?.activeWindowId;
+        if (!u || !id || !u.sendFindRequest(id, token)) return false;
+        // Same patience as the download: a deep history is a big fork and a big
+        // frame, but a read that never answers must end in a sentence.
+        setTimeout(() => {
+          this.find.ingest({ token, error: 'Timed out reading the buffer — ▾ to try again.' });
+        }, SCROLLBACK_TIMEOUT_MS);
+        return true;
+      },
+      reveal: (paneId, match, search) => {
+        // A reveal from normal mode ENTERS copy mode; recolor the toolbar now,
+        // as toggleCopyMode does, rather than half a second later on the poll.
+        if (this.focusedUnit?.sendFindReveal(paneId, match.line, match.col, search) && this.toolbar) {
+          this.toolbar.copyMode = true;
+          if (this.copySidebar) this.copySidebar.copyMode = true;
+        }
+      },
+      onChange: () => this.toolbar?.requestUpdate(),
+    });
+    this._findKey = '';
+
+    // Pinned finds: several patterns highlighted at once, each in its own
+    // colour, in every region (see find-highlights.js / highlight-layer.js).
+    // Kept per browser TAB, in the clientStore: they survive a reload, but they
+    // are this viewer's marks, not something to impose on every other client
+    // attached to the same tmux.
+    this.pins = new PinSet({
+      onChange: () => {
+        clientStore.patch({ findPins: this.pins.toJSON() });
+        for (const u of this.units) u.highlights?.refresh();
+        this.toolbar?.requestUpdate();
+      },
+    });
+    this.pins.load(clientStore.get('findPins', []));
+    this._pinCounts = { at: -1, counts: new Map() };
+  }
+
+  // Pin the find in the field, or unpin it when it already is.
+  togglePinCurrent() {
+    const f = this.find;
+    if (!f?.query) return;
+    const have = this.pins.find(f);
+    if (have) this.pins.remove(have.id);
+    else if (!this.pins.add(f)) {
+      this.showNotice(f.error ? 'That pattern does not compile, so it cannot be highlighted.'
+        : `At most ${MAX_PINS} finds can be highlighted at once — remove one first (▾).`);
+    }
+  }
+
+  // Put a pinned find back in the field, so ↑ ↓ (and tmux's highlight) walk it.
+  loadPin(id) {
+    const p = this.pins.pins.find((x) => x.id === id);
+    if (!p || !this.find) return;
+    this.find.load(p);
+  }
+
+  // How often a pin matches in the focused pane's WHOLE buffer — the one the
+  // find bar last read. null until there is a buffer. Cached per buffer read:
+  // the dropdown asks on every render.
+  pinCount(pin) {
+    const buf = this.find?.buffer;
+    if (!buf) return null;
+    if (this._pinCounts.at !== buf.at) this._pinCounts = { at: buf.at, counts: new Map() };
+    const key = `${pin.regex ? 1 : 0}${pin.caseSensitive ? 1 : 0}${pin.query}`;
+    let n = this._pinCounts.counts.get(key);
+    if (n === undefined) {
+      const re = pinRegExp(pin);
+      n = re ? findMatches(buf.lines, re) : { matches: [], truncated: false };
+      n = { n: n.matches.length, more: n.truncated };
+      this._pinCounts.counts.set(key, n);
+    }
+    return n;
+  }
+
+  _syncFindTarget() {
+    if (!this.find) return;
+    const u = this.focusedUnit;
+    const key = u ? `${this.units.indexOf(u)}|${u.layout?.activeWindowId || ''}` : '';
+    if (key === this._findKey) return;
+    const had = this._findKey;
+    this._findKey = key;
+    if (!had) return;  // first sighting: nothing held yet to be wrong about
+    this.find.invalidate();
+    if (this.find.query && this.toolbar?.findVisible) this.find.refresh();
+  }
+
+  // A TmuxFindData frame. Decoded here (the same byte path as the download) and
+  // handed to the session, which drops it unless it answers the read in flight.
+  onFindData(payload) {
+    if (!payload || !this.find) return;
+    this.find.ingest({
+      token: payload.token,
+      paneId: payload.paneId,
+      error: payload.error,
+      text: payload.error ? '' : decodeScrollback(payload.data),
+    });
+  }
+
+  // ⌃⌥S: open the find bar and put the keyboard in it. Pressed again while the
+  // field already has the keyboard, it closes — the same toggle every other
+  // chord here is.
+  toggleFind() {
+    if (!this.toolbar) return;
+    if (this.toolbar.findFocused()) this.closeFind();
+    else this.toolbar.openFind();
+  }
+
+  // Put the keyboard back in the terminal. The pane stays where the find left
+  // it — in copy mode, on the match — which is the point of having looked.
+  closeFind() {
+    this.toolbar?.closeFind();
+    this.focusedUnit?.terminal?.focus();
   }
 
   // Toolbar copy-mode pill: toggle copy mode on the FOCUSED region's active pane.
@@ -3135,6 +3271,9 @@ export class SplitManager {
           break;
         case 'KeyB':                                   // show/hide the build-id chip
           this.toolbar?.toggleBuild();
+          break;
+        case 'KeyS':                                   // find in the scrollback (s = search)
+          this.toggleFind();
           break;
         default:
           return;                                      // not ours — let it through

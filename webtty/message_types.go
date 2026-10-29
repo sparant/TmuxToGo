@@ -72,6 +72,14 @@ const (
 	// the state it left behind are one answer, and splitting them lets a menu
 	// report "turned on" beside a checkbox still drawn unticked.
 	TmuxSettings = 'G'
+	// Answer to a TmuxFindRequest: one window's ENTIRE pane buffer for the find
+	// bar (JSON: {"windowId":"@N","token":N,"paneId":"%N","data":"<base64
+	// text>","error":"…"}). The same text as a TmuxScrollbackData, plus the pane
+	// it was read from: the find bar's line numbers are that pane's, and the
+	// TmuxFindReveal that scrolls to a match has to name it. Its own frame
+	// rather than a field on TmuxScrollbackData because the two have different
+	// consumers — one starts a download, the other must never.
+	TmuxFindData = 'H'
 )
 
 // Tmux input message types (client -> server)
@@ -188,4 +196,17 @@ const (
 	// pipeline contains '|', a loop contains ';' — so no single-byte delimiter is
 	// safe. See pkg/tmux/newcmds.go, including why '$' is written \u0024.
 	TmuxSetSessionCmds = 'X'
+	// Ask for a window's ENTIRE pane buffer to search it (payload JSON:
+	// {"windowId":"@N","token":N}). Read-only, exactly like TmuxScrollbackRequest
+	// (same `capture-pane -S -`, same one-at-a-time limit); the reply is a
+	// TmuxFindData, which also names the pane. The browser does the matching —
+	// see pkg/tmux/find.go for why it is not tmux's search.
+	TmuxFindRequest = 'Y'
+	// Scroll copy mode to one find match and let tmux highlight it (payload
+	// JSON: {"paneId":"%N","line":N,"col":N,"search":{"regex":bool,"text":"…"}}).
+	// line/col are the match's position in the TmuxFindData text: line 0 is the
+	// oldest history row, col counts characters. The search is what tmux runs
+	// from just before the match to land on it — see Controller.RevealLine.
+	// Enters copy mode if needed; the reply is a TmuxModeUpdate.
+	TmuxFindReveal = 'Z'
 )

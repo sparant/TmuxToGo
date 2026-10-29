@@ -35,6 +35,7 @@ const GROUPS = [
       { keys: [...M, 'X'], desc: 'Close the focused view; the next view takes the focus (⌫ works too) — tmux ⌃b x' },
       { keys: [...M, '&'], desc: 'Kill the focused window, after asking (a window linked into other sessions is only unlinked from this one) — tmux ⌃b &' },
       { keys: [...M, '['], desc: 'Toggle copy / normal (scrollback) mode — tmux ⌃b [' },
+      { keys: [...M, 'S'], desc: 'Find in the scrollback — the whole history, not just the screen. Type, then ⏎ / ↑ for older matches, ⇧⏎ / ↓ for newer; the pane scrolls there and tmux highlights it. Aa = match case, .* = regex, ▾ = every match. ✎ keeps a find highlighted in its own colour — up to six at once, in every view, in normal mode too. Esc = back to the terminal (again: close)' },
       { keys: [...M, ']'], desc: 'Paste the focused copy buffer into the pane — tmux ⌃b ]' },
       { keys: [...M, '='], desc: 'Toggle the copy-buffer panel — the things you have copied, and which one the clipboard holds — tmux ⌃b =' },
       { keys: [...M, 'P'], desc: 'Recents — previous tab (left) — tmux ⌃b p' },
