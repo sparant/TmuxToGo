@@ -175,6 +175,26 @@ async function main() {
   const heights = await toolbar((n, rr) => [...rr.querySelectorAll('.find-row')].map((x) => x.getBoundingClientRect().height));
   check('a long match list scrolls instead of squeezing its rows',
     heights.length > 20 && Math.min(...heights) >= 14, `${heights.length} rows, min height ${Math.min(...heights)}`);
+  // …and stays where it was scrolled. The toolbar re-renders all the time;
+  // each render used to scroll the current row back into view.
+  const kept = await toolbar(async (n, rr) => {
+    const list = rr.querySelector('.find-list');
+    list.scrollTop = 0;
+    await new Promise((r) => setTimeout(r, 200));
+    for (let i = 0; i < 5; i++) { n.requestUpdate(); await n.updateComplete; }
+    await new Promise((r) => setTimeout(r, 1500));
+    return { top: list.scrollTop, max: list.scrollHeight - list.clientHeight };
+  });
+  check('the list keeps its scroll position through re-renders', kept.max > 0 && kept.top === 0, JSON.stringify(kept));
+  await toolbar((n, rr) => rr.querySelector('.find-list').scrollTop = 0);
+  await clickIn('.find-b[aria-label^="Previous"]');
+  await sleep(500);
+  const shown = await toolbar((n, rr) => {
+    const l = rr.querySelector('.find-list').getBoundingClientRect();
+    const c = rr.querySelector('.find-row.cur').getBoundingClientRect();
+    return c.top >= l.top - 1 && c.bottom <= l.bottom + 1;
+  });
+  check('stepping to another match still brings its row into view', shown);
 
   // ---- 6 ---------------------------------------------------------------------
   await clickIn('.pin-row .find-b[aria-label="Hide highlight"]');
@@ -202,6 +222,28 @@ async function main() {
   await sleep(500);
   y = await drawnVsScreen('error', 'gi', YELLOW);
   check('× removes a pin and its boxes', y.drawn === 0 && (await mgr((m) => m.pins.pins.length)) === 1, JSON.stringify(y));
+
+  // ---- 8 ---------------------------------------------------------------------
+  // Hundreds of matches: the list scrolls over ALL of them, end to end, while
+  // only the rows in view exist.
+  await mgr((m) => m.find.setQuery('line'));
+  await waitFor(async () => (await mgr((m) => m.find.matches.length)) > 250);
+  await toolbar((n) => { n.findMenuOpen = true; });
+  const ends = await toolbar(async (n, rr) => {
+    const total = n.manager.find.matches.length;
+    const list = rr.querySelector('.find-list');
+    const seen = async (to) => {
+      list.scrollTop = to;
+      await new Promise((r) => setTimeout(r, 300));
+      const is = [...rr.querySelectorAll('.find-row')].map((r) => +r.dataset.i);
+      return { lo: Math.min(...is), hi: Math.max(...is), drawn: is.length };
+    };
+    return { total, top: await seen(0), bottom: await seen(list.scrollHeight) };
+  });
+  check('a long list scrolls from the first match to the last, drawing only what is in view',
+    ends.top.lo === 0 && ends.bottom.hi === ends.total - 1 && ends.top.drawn < 60 && ends.bottom.drawn < 60,
+    JSON.stringify(ends));
+  await page.screenshot({ path: '/src/.scratch/hl-5-long-list.png' });
 
   check('no page errors', pageErrors.length === 0, pageErrors.join(' | '));
   await browser.close();

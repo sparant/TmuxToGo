@@ -47,6 +47,13 @@ import {
 import { READ_ONLY_NOTICE } from '../write-guard.js';
 import { countLabel, distanceLabel } from '../scrollback-find.js';
 import { PIN_COLORS, MAX_PINS } from '../find-highlights.js';
+
+// The match list's rows: one fixed height, so a row's offset is arithmetic.
+// FIND_LIST_MAX_H is the most the list can show (the menu's 560px cap), so the
+// rows drawn always cover the view without measuring it.
+const FIND_ROW_H = 22;
+const FIND_LIST_MAX_H = 560;
+const FIND_OVERSCAN = 8;
 import { copyText } from '../clipboard.js';
 import { copyBuffers } from '../copy-buffer-store.js';
 import { SCROLL_MODES as SCROLL_ORDER, normalizeScrollMode as normalizeScroll } from '../terminal-unit.js';
@@ -782,16 +789,19 @@ class WebtmuxToolbar extends LitElement {
       /* Room for a few rows even under a long highlight list above it. */
       min-height: 96px;
       flex: 1 1 auto;
-      display: flex;
-      flex-direction: column;
       border-top: 1px solid #0f3460;
-      padding-top: 4px;
     }
-    /* flex: none — the list is a flex column, and rows that may shrink (they
-       hide their overflow, so their minimum is 0) were squeezed to slivers the
-       moment there were more of them than fit, instead of the list scrolling. */
+    /* Virtualised: .find-rows is as tall as every match together, and only the
+       rows in view are drawn, each placed at its own offset. So rows have ONE
+       fixed height (FIND_ROW_H) — the offsets are computed, not measured. */
+    .find-rows { position: relative; }
     .find-row {
-      flex: none;
+      position: absolute;
+      left: 0;
+      right: 0;
+      height: 22px;
+      box-sizing: border-box;
+      line-height: 16px;
       display: flex;
       gap: 8px;
       align-items: baseline;
@@ -806,7 +816,6 @@ class WebtmuxToolbar extends LitElement {
     .find-row .where { flex: 0 0 7.5em; text-align: right; color: #6f7fa8; font-size: 11px; }
     .find-row .text { overflow: hidden; text-overflow: ellipsis; color: #cfd8f0; }
     .find-row mark { background: #f0a742; color: #16213e; border-radius: 2px; }
-    .find-more { flex: none; color: #6f7fa8; font-size: 11px; padding: 4px 6px; }
     /* Pinned finds. In the field: one dot per pin, in its colour — click to put
        that find back in the field. Outside it (field hidden): the same dots as a
        chip, so marks still on screen are never unexplained. */
@@ -2531,14 +2540,16 @@ class WebtmuxToolbar extends LitElement {
     `;
   }
 
-  // The dropdown. The list is drawn as a WINDOW of rows around the current
-  // match: a find for "e" over a 100k-line buffer is ten thousand matches, and
-  // ten thousand rows is a page that stops scrolling.
+  // The dropdown. The list is virtualised: a find for "e" over a 100k-line
+  // buffer is ten thousand matches, and ten thousand rows is a page that stops
+  // scrolling. The list scrolls over all of them, but only the rows in view
+  // (and a few either side) exist.
   _findMenu(f) {
     const n = f.matches.length;
-    const WINDOW = 300;
-    const lo = Math.max(0, Math.min(n - WINDOW, f.index - WINDOW / 2));
-    const rows = f.matches.slice(Math.max(0, lo), Math.max(0, lo) + WINDOW);
+    const top = this._listTop || 0;
+    const lo = Math.max(0, Math.floor(top / FIND_ROW_H) - FIND_OVERSCAN);
+    const hi = Math.min(n, Math.ceil((top + FIND_LIST_MAX_H) / FIND_ROW_H) + FIND_OVERSCAN);
+    const rows = f.matches.slice(lo, hi);
     const total = f.totalLines;
     const ago = f.buffer ? Math.max(0, Math.round((Date.now() - f.buffer.at) / 1000)) : 0;
     return html`
@@ -2560,14 +2571,41 @@ class WebtmuxToolbar extends LitElement {
         ${f.error ? html`<div class="find-err">${f.error}</div>` : ''}
         ${this._pinsSection(f)}
         ${n ? html`
-          <div class="find-list">
-            ${lo > 0 ? html`<div class="find-more">${lo.toLocaleString('en-US')} older matches above — ↑ to reach them</div>` : ''}
-            ${rows.map((m, k) => this._findRow(f, m, lo + k, total))}
-            ${lo + rows.length < n ? html`<div class="find-more">${(n - lo - rows.length).toLocaleString('en-US')} newer matches below — ↓ to reach them</div>` : ''}
+          <div class="find-list" @scroll=${(e) => this._onListScroll(e)}>
+            <div class="find-rows" style="height:${n * FIND_ROW_H}px">
+              ${rows.map((m, k) => this._findRow(f, m, lo + k, total))}
+            </div>
           </div>
         ` : ''}
       </div>
     `;
+  }
+
+  // Bring the current match's row into view — but only when the menu opens or
+  // the current match changes (a step, a click, a new query or read). The
+  // toolbar re-renders constantly (tab activity, the "read Ns ago" tick), and
+  // scrolling on every render yanked the list back while it was being scrolled.
+  _revealCurrentRow() {
+    const f = this.manager?.find;
+    const want = this.findMenuOpen && f ? f.index : -1;
+    if (want === this._revealedIndex && f?.matches === this._revealedMatches) return;
+    this._revealedIndex = want;
+    this._revealedMatches = f?.matches;
+    const list = this.renderRoot?.querySelector('.find-list');
+    if (want < 0 || !list) return;
+    // The row may not be drawn yet, so this is arithmetic, not scrollIntoView.
+    const y = want * FIND_ROW_H;
+    if (y < list.scrollTop) list.scrollTop = y;
+    else if (y + FIND_ROW_H > list.scrollTop + list.clientHeight) list.scrollTop = y + FIND_ROW_H - list.clientHeight;
+    // A list just opened starts at 0 whatever the last one was scrolled to.
+    if (list.scrollTop !== (this._listTop || 0)) { this._listTop = list.scrollTop; this.requestUpdate(); }
+  }
+
+  // At most one re-render per frame, however fast the wheel turns.
+  _onListScroll(e) {
+    this._listTop = e.target.scrollTop;
+    if (this._listFrame) return;
+    this._listFrame = requestAnimationFrame(() => { this._listFrame = 0; this.requestUpdate(); });
   }
 
   _toggleFindMenu() {
@@ -2664,7 +2702,8 @@ class WebtmuxToolbar extends LitElement {
     const from = Math.max(0, m.index - 40);
     const to = Math.min(line.length, m.index + m.text.length + 80);
     return html`
-      <div class="find-row ${i === f.index ? 'cur' : ''}" @click=${() => f.goTo(i)}>
+      <div class="find-row ${i === f.index ? 'cur' : ''}" data-i=${i} style="top:${i * FIND_ROW_H}px"
+        @click=${() => f.goTo(i)}>
         <span class="where">${distanceLabel(m.line, total)}</span>
         <span class="text">${from > 0 ? '…' : ''}${line.slice(from, m.index)}<mark>${m.text}</mark>${line.slice(m.index + m.text.length, to)}${to < line.length ? '…' : ''}</span>
       </div>
@@ -3177,7 +3216,7 @@ class WebtmuxToolbar extends LitElement {
     this._fitStrip();
     // The field showing or hiding decides whether the find in progress is drawn.
     this.manager?.syncActiveFind?.();
-    if (this.findMenuOpen) this.renderRoot?.querySelector('.find-row.cur')?.scrollIntoView({ block: 'nearest' });
+    this._revealCurrentRow();
     // After the strip is drawn, not before: the answer to "which window is the
     // pointer on" is read off the tabs this render just produced.
     this._syncTabHover();
