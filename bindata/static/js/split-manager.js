@@ -67,6 +67,7 @@ import {
 } from './file-transfer.js';
 import { IS_MAC } from './os.js';
 import { FONT_SIZE_DEFAULT, clampFontSize, loadFontSize, saveFontSize } from './font-size.js';
+import { fontStack, saveFontFamily } from './font-family.js';
 import { stateStore } from './state-store.js';
 import { clientStore } from './client-store.js';
 import { READ_ONLY_NOTICE } from './write-guard.js';
@@ -1597,6 +1598,16 @@ export class SplitManager {
       this.toolbar.fontSizeChosen = loadFontSize() != null;
     }
     return v;
+  }
+
+  // Terminal face for every region at once ('' = default, 'system', or a face
+  // name; font-family.js). Same one-for-all rule as the size above.
+  setFontFamily(choice) {
+    const c = saveFontFamily(choice);
+    const stack = fontStack(c);
+    for (const u of this.units) u.setFontFamily?.(stack);
+    if (this.toolbar) this.toolbar.fontFamily = c;
+    return c;
   }
 
   stepFontSize(delta) {
