@@ -23,6 +23,7 @@ import { stateStore } from './state-store.js';
 import { arrowSequence } from './arrow-keys.js';
 import { IS_MAC } from './os.js';
 import { FONT_SIZE_DEFAULT, loadFontSize } from './font-size.js';
+import { fontStack, loadFontFamily } from './font-family.js';
 import { renameSessionPayload, sessionCmdsPayload, newWindowPayload } from './tmux-payloads.js';
 import { planReconnectLanding } from './restore-view.js';
 import {
@@ -354,10 +355,10 @@ export class TerminalUnit {
       // The old stack was Mac-only (Menlo/Monaco/Courier New); on a Linux client
       // none resolve, so symbol/box-drawing glyphs Claude emits (●, ⎿, ✓, tree
       // rules) landed on a fallback that lacks them and rendered as broken boxes.
-      // Lead with DejaVu Sans Mono (ubiquitous on Linux, full box-drawing + geometric
-      // shapes) and keep the Mac fonts + a Noto symbol fallback so coverage is broad
-      // on every client.
-      fontFamily: '"DejaVu Sans Mono", Menlo, Monaco, "Cascadia Mono", "Noto Sans Mono", "Liberation Mono", "Courier New", "Symbols Nerd Font", monospace',
+      // The stack (font-family.js DEFAULT_STACK) leads with DejaVu Sans Mono and
+      // keeps the Mac fonts + a Noto symbol fallback so coverage is broad on every
+      // client; a face picked in the 🖱 menu goes in FRONT of it, never instead.
+      fontFamily: fontStack(loadFontFamily()),
       // Correct wcwidth for modern Unicode (default tables are v6, which mis-measure
       // some of those same symbols → a width-2 glyph clipped into one cell reads as
       // garbage). Activated after loadAddon below.
@@ -440,13 +441,16 @@ export class TerminalUnit {
       : rendererPrefs.webgl === true;
     if (wantsWebgl) {
       import('@xterm/addon-webgl')
-        .then(({ WebglAddon }) => this.terminal.loadAddon(new WebglAddon()))
+        .then(({ WebglAddon }) => { this._webgl = new WebglAddon(); this.terminal.loadAddon(this._webgl); })
         .catch((e) => console.warn('WebGL addon not supported:', e));
     }
 
     // Fit terminal and focus
     this.fitAddon.fit();
     this.terminal.focus();
+    // A picked face may not be loaded at the instant xterm measured its cell; refit
+    // once it is. Nothing to wait for on the default stack.
+    if (loadFontFamily()) this._refitWhenFontLoads();
 
     // Setup resize observer
     this.resizeObserver = new ResizeObserver(() => {
@@ -1959,6 +1963,31 @@ export class TerminalUnit {
     this.terminal.options.fontSize = px;
     this.fitAddon?.fit();
     this.sendResize();
+  }
+
+  // New face (a CSS font-family stack, font-family.js fontStack). Changes the
+  // cell width, so it is a resize for tmux, same as the size.
+  setFontFamily(stack) {
+    if (!this.terminal || this.terminal.options.fontFamily === stack) return;
+    this.terminal.options.fontFamily = stack;
+    // The WebGL renderer caches rasterized glyphs; they are the old face's.
+    try { this._webgl?.clearTextureAtlas?.(); } catch (e) {}
+    this.fitAddon?.fit();
+    this.sendResize();
+    this._refitWhenFontLoads();
+  }
+
+  _refitWhenFontLoads() {
+    const fonts = typeof document !== 'undefined' && document.fonts;
+    if (!fonts?.load) return;
+    const o = this.terminal.options;
+    fonts.load(`${o.fontSize}px ${o.fontFamily}`).then(() => {
+      if (this.destroyed || !this.terminal) return;
+      const { cols, rows } = this.terminal;
+      this.fitAddon?.fit();
+      if ((cols !== this.terminal.cols || rows !== this.terminal.rows)
+          && this.ws?.readyState === WebSocket.OPEN) this.sendResize();
+    }).catch(() => {});
   }
 
   get fontSize() {

@@ -60,6 +60,9 @@ import { SCROLL_MODES as SCROLL_ORDER, normalizeScrollMode as normalizeScroll } 
 import { MOUSE_MODES as MOUSE_ORDER, normalizeMouseMode as normalizeMouse } from '../mouse-mode.js';
 import { FONT_SIZE_DEFAULT, FONT_SIZE_MIN, FONT_SIZE_MAX, loadFontSize } from '../font-size.js';
 import {
+  DEFAULT_FACES, SYSTEM_FACES, CANDIDATE_FACES, loadFontFamily, probeFace, coverageSummary, canvasMeasure,
+} from '../font-family.js';
+import {
   clampRecentsMax, fitTabCount, RECENTS_MIN, RECENTS_MAX,
   RECENT_DRAG_TYPE, recentDragPayload, parseRecentDrag,
 } from '../recents-strip.js';
@@ -104,7 +107,7 @@ const modeName = (metaMap, cur) => (metaMap[cur] || metaMap['adaptive-probe']).n
 // each — and that a click offers the alternatives. Every mode's description lives
 // in the dropdown, where it sits beside the choice it describes; repeating all
 // eight here made a wall of text to read past the two lines that mattered.
-const mouseCaptureTooltip = (mouseCur, scrollCur, fontPx) => {
+const mouseCaptureTooltip = (mouseCur, scrollCur, fontPx, fontFace) => {
   const m = MOUSE_META[mouseCur] || MOUSE_META['adaptive-probe'];
   const w = SCROLL_META[scrollCur] || SCROLL_META['adaptive-probe'];
   return [
@@ -114,7 +117,7 @@ const mouseCaptureTooltip = (mouseCur, scrollCur, fontPx) => {
     '',
     `scroll wheel: ${w.name} — ${w.hint}`,
     '',
-    `text size: ${fontPx}px — ${chord('+')} / ${chord('−')}`,
+    `text: ${fontPx}px${fontFace ? ', ' + fontFace : ''} — size with ${chord('+')} / ${chord('−')}`,
     '',
     'Click to change any of them (▾).',
   ].join('\n');
@@ -370,6 +373,11 @@ class WebtmuxToolbar extends LitElement {
     // set by the SplitManager whenever it changes.
     fontSize: { type: Number },
     fontSizeChosen: { type: Boolean },
+    // Terminal face ('' default, 'system', or a name — font-family.js), whether the
+    // face list is unfolded, and what probing has found so far ({ face: result }).
+    fontFamily: { type: String },
+    fontListOpen: { type: Boolean },
+    fontProbe: { type: Object },
     // Recent-tab label shape (see LABEL_DEFAULTS) + whether its little menu is open.
     showSession: { type: Boolean },
     trimName: { type: Boolean },
@@ -1506,7 +1514,11 @@ class WebtmuxToolbar extends LitElement {
        left-aligning would push it off screen), it is wider because every row carries a
        sentence, and its rows stack name-over-hint instead of being one line. */
     .mouse-wrap { position: relative; flex: 0 0 auto; display: inline-flex; }
-    .mouse-menu { left: auto; right: 0; min-width: 330px; }
+    .mouse-menu {
+      left: auto; right: 0; min-width: 330px;
+      /* Text size + the unfolded font list made it taller than a laptop screen. */
+      max-height: calc(100vh - var(--wt-toolbar-h, 44px) - 16px); overflow-y: auto;
+    }
     .mouse-menu .mitem { align-items: flex-start; }
     /* The text-size hint is a sentence, not a one-line preview — let it wrap. */
     .mouse-menu .mprev { white-space: normal; line-height: 1.35; }
@@ -1516,6 +1528,19 @@ class WebtmuxToolbar extends LitElement {
       font-family: inherit; font-size: 11px; cursor: pointer;
     }
     .mouse-menu .mreset:hover { border-color: #4a9eff; color: #fff; }
+    /* The face list can be long on a machine with many fonts; it scrolls inside
+       the menu rather than pushing the menu off the bottom of the screen. */
+    .mouse-menu .font-list {
+      display: flex; flex-direction: column; gap: 4px;
+      max-height: 260px; overflow-y: auto; padding-left: 12px;
+    }
+    .mouse-menu .font-other input {
+      width: 100%; box-sizing: border-box; padding: 4px 8px;
+      background: #0b1020; color: #e8eefc; border: 1px solid #0f3460; border-radius: 4px;
+      font-family: inherit; font-size: 12px;
+    }
+    .mouse-menu .font-other input:focus { outline: none; border-color: #4a9eff; }
+    .mouse-menu .merr { color: #ff8fa3; font-size: 11px; line-height: 1.35; padding: 0 2px; }
     .mouse-menu .mitem .mark { margin-top: 2px; }
     .mouse-menu .mtext { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
     .mouse-menu .mtext b { font-weight: 600; color: #e8eefc; }
@@ -1669,6 +1694,10 @@ class WebtmuxToolbar extends LitElement {
     this.mouseMenuOpen = false;  // mouse-capture dropdown open?
     this.fontSize = loadFontSize() ?? FONT_SIZE_DEFAULT;
     this.fontSizeChosen = loadFontSize() != null;
+    this.fontFamily = loadFontFamily();
+    this.fontListOpen = false;
+    this.fontProbe = {};
+    this._fontProbing = false;
     this.saveOpen = false;   // save dropdown open?
     this.saveStatus = null;  // transient save result banner (see properties)
     this.saveInfo = null;    // server's "where would this land?" answer
@@ -1867,6 +1896,7 @@ class WebtmuxToolbar extends LitElement {
         ${group('mouse', 'click+drag:', MOUSE_ORDER, MOUSE_META, (m) => this.setMouseMode(m))}
         ${group('scroll', 'copymode on scroll:', SCROLL_ORDER, SCROLL_META, (m) => this.setScrollMode(m))}
         ${this._fontSizeRows()}
+        ${this._fontFamilyRows()}
       </div>
     `;
   }
@@ -1902,6 +1932,116 @@ class WebtmuxToolbar extends LitElement {
         Every view, this browser only. Smaller text fits more columns, so tmux
         widens its windows to match.${this.fontSizeChosen ? html`
         <button class="mreset" @click=${() => this.manager?.setFontSize?.(null)}>reset to ${FONT_SIZE_DEFAULT}px</button>` : ''}
+      </div>
+    `;
+  }
+
+  // ---- terminal face ------------------------------------------------------------
+  // Folded to one row until asked: the list is only useful once probed, and the
+  // probe is the one part of this that costs anything, so unfolding is what starts
+  // it. One face per timer tick keeps the menu responsive while it runs; results
+  // are kept for the life of the page, so the second unfold is instant.
+  _toggleFontList() {
+    this.fontListOpen = !this.fontListOpen;
+    if (this.fontListOpen) this._probeFonts();
+  }
+
+  _probeFonts(extra) {
+    const want = [...new Set([...DEFAULT_FACES, ...SYSTEM_FACES, ...CANDIDATE_FACES,
+      ...(extra ? [extra] : []),
+      ...(this.fontFamily && this.fontFamily !== 'system' ? [this.fontFamily] : [])])]
+      .filter((f) => !(f in this.fontProbe));
+    if (!want.length || this._fontProbing) return;
+    this._fontProbing = true;
+    const next = () => {
+      const face = want.shift();
+      if (face === undefined) { this._fontProbing = false; this._probeFonts(); return; }
+      let r;
+      try { r = probeFace(canvasMeasure, face); } catch (e) { r = { face, installed: false }; }
+      this.fontProbe = { ...this.fontProbe, [face]: r };
+      setTimeout(next, 0);
+    };
+    setTimeout(next, 0);
+  }
+
+  // The face a stack actually draws in here: its first installed, monospaced name.
+  _resolvedFace(faces) {
+    for (const f of faces) {
+      const p = this.fontProbe[f];
+      if (!p) return null;               // still checking
+      if (p.installed && p.mono) return f;
+    }
+    return null;
+  }
+
+  _fontLabel(c) {
+    if (!c) return 'Default';
+    if (c === 'system') return 'System terminal font';
+    return c;
+  }
+
+  _setFont(c) {
+    this.manager?.setFontFamily?.(c);
+  }
+
+  _addCustomFont(input) {
+    const name = input.value.trim();
+    if (!name) return;
+    this._probeFonts(name);
+    this._customFont = name;
+    input.value = '';
+    this.requestUpdate();
+  }
+
+  _fontRow(choice, title, hint) {
+    const on = (this.fontFamily || '') === choice;
+    return html`
+      <button class="mitem" @click=${() => this._setFont(choice)}>
+        <span class="mark">${on ? '✓' : ''}</span>
+        <span class="mtext"><b>${title}</b><span class="mhint">${hint}</span></span>
+      </button>
+    `;
+  }
+
+  _fontFamilyRows() {
+    const cur = this.fontFamily || '';
+    const head = html`
+      <div class="mtitle">font:</div>
+      <button class="mitem" aria-expanded=${this.fontListOpen ? 'true' : 'false'} @click=${() => this._toggleFontList()}>
+        <span class="mark">${this.fontListOpen ? '▾' : '▸'}</span>
+        <span class="mtext"><b>${this._fontLabel(cur)}</b><span class="mhint">${this.fontListOpen
+          ? 'Your pick goes in front of the default list, so any glyph it lacks still comes from there.'
+          : 'Choose the terminal font — only fonts installed on this machine are listed.'}</span></span>
+      </button>
+    `;
+    if (!this.fontListOpen) return head;
+    const P = this.fontProbe;
+    const resolvedHint = (faces) => {
+      const f = this._resolvedFace(faces);
+      const name = f === 'ui-monospace' ? 'SF Mono' : f;
+      return f ? `${name} here — ${coverageSummary(P[f])}` : 'checking…';
+    };
+    const custom = this._customFont;
+    const shown = [...new Set([...CANDIDATE_FACES, ...(cur && cur !== 'system' ? [cur] : []), ...(custom ? [custom] : [])])]
+      .filter((f) => P[f]?.installed && P[f]?.mono);
+    const pending = [...new Set([...DEFAULT_FACES, ...SYSTEM_FACES, ...CANDIDATE_FACES])].filter((f) => !P[f]).length;
+    const customBad = custom && P[custom] && !(P[custom].installed && P[custom].mono)
+      ? `"${custom}": ${coverageSummary(P[custom])}` : '';
+    return html`
+      ${head}
+      <div class="font-list">
+        ${this._fontRow('', 'Default', resolvedHint(DEFAULT_FACES))}
+        ${this._fontRow('system', 'System terminal font', resolvedHint(SYSTEM_FACES))}
+        ${shown.map((f) => this._fontRow(f, f, coverageSummary(P[f])))}
+        ${pending ? html`<div class="mprev">checking ${pending} more font${pending === 1 ? '' : 's'}…</div>` : ''}
+        <div class="font-other">
+          <input
+            type="text" spellcheck="false" autocomplete="off"
+            placeholder="another installed font…"
+            @keydown=${(e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); this._addCustomFont(e.target); } }}
+          >
+        </div>
+        ${customBad ? html`<div class="merr">${customBad}</div>` : ''}
       </div>
     `;
   }
@@ -3774,7 +3914,7 @@ class WebtmuxToolbar extends LitElement {
           class="tbtn text ${this.mouseMenuOpen ? 'on' : ''}"
           aria-label="Mouse capture — click+drag and scroll-wheel modes"
           @mouseenter=${(e) => this._tipEnter(e, mouseCaptureTooltip(
-            normalizeMouse(this.mouseMode), normalizeScroll(this.scrollMode), this.fontSize))}
+            normalizeMouse(this.mouseMode), normalizeScroll(this.scrollMode), this.fontSize, this._fontLabel(this.fontFamily)))}
           @mouseleave=${() => this._tipLeave()}
           @click=${() => { this._tipLeave(); this.mouseMenuOpen = !this.mouseMenuOpen; }}
         >🖱 ${modeName(MOUSE_META, normalizeMouse(this.mouseMode))}/${modeName(SCROLL_META, normalizeScroll(this.scrollMode))} ▾</button>
