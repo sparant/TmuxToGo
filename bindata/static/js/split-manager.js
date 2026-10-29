@@ -3255,11 +3255,17 @@ export class SplitManager {
         ev.preventDefault(); ev.stopPropagation();
         return;
       }
-      // Text size: + is ⇧= on the shift row, so it is matched before the switch,
-      // where an unshifted = is the copy-buffer panel. − takes either, so the key
-      // works with or without Shift held from the + before it. Key-repeat allowed:
-      // holding the chord keeps stepping.
-      if ((ev.shiftKey && ev.code === 'Equal') || ev.code === 'NumpadAdd') {
+      // Text size: the plain =/+ key is bigger and − smaller, the zoom keys every
+      // browser and editor uses, with no Shift on either. That took = from the
+      // copy-buffer panel, which moved to the same key shifted (⇧=, still tmux's
+      // `=`), matched just below. Key-repeat allowed: holding the chord keeps
+      // stepping.
+      if (ev.code === 'Equal' && ev.shiftKey) {
+        this.copySidebar?.toggleCollapsed();
+        ev.preventDefault(); ev.stopPropagation();
+        return;
+      }
+      if (ev.code === 'Equal' || ev.code === 'NumpadAdd') {
         this.stepFontSize(+1);
         ev.preventDefault(); ev.stopPropagation();
         return;
@@ -3336,9 +3342,6 @@ export class SplitManager {
           break;
         case 'BracketLeft':                            // tmux '[' (copy-mode): toggle copy/normal
           this.toggleCopyMode();
-          break;
-        case 'Equal':                                  // tmux '=' (choose-buffer): copy-buffer panel
-          this.copySidebar?.toggleCollapsed();
           break;
         case 'KeyB':                                   // show/hide the build-id chip
           this.toolbar?.toggleBuild();

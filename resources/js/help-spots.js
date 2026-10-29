@@ -87,7 +87,7 @@ const TOOLBAR = [
       { id: 'tools.history', title: 'Scrollback', text: 'How full this window’s history is; resize it, set the default, clear it.', find: tb('.tbtn[aria-label="Scrollback buffer"]') },
       { id: 'tools.mouse', title: 'Mouse capture', text: 'Who gets a click+drag (the program, or a selection) and the scroll wheel.', find: tb('.mouse-wrap .tbtn') },
       { id: 'tools.find', title: 'Find in scrollback', text: 'Shown in copy mode. Searches the whole history; ↑ ↓ step through matches, ▾ lists them all. ✎ keeps a find highlighted in its own colour, several at once.', keys: [C('S', 'open / close')], find: tb('.find') },
-      { id: 'tools.copy', title: 'Copy', text: 'NORMAL / COPY mode of the focused pane. Click opens the copy buffers.', keys: [C('[', 'flip mode'), C('=', 'buffers panel'), C(']', 'paste buffer')], find: tb('.mode') },
+      { id: 'tools.copy', title: 'Copy', text: 'NORMAL / COPY mode of the focused pane. Click opens the copy buffers.', keys: [C('[', 'flip mode'), C(['⇧', '='], 'buffers panel'), C(']', 'paste buffer')], find: tb('.mode') },
       { id: 'tools.pip', title: 'Preview', text: 'Keep an eye on the focused window in the preview bar, or a floating corner.', keys: [C('I', 'add / remove'), C(['⇧', 'I'], 'pin to a corner')], find: tb('.pip-toggle[aria-label^="Add focused"]') },
       { id: 'tools.piphide', title: 'Show / hide preview', text: 'Hides the preview but keeps its windows.', keys: [C('H', 'hide / show')], find: tb('.pip-toggle[aria-label="Show or hide the preview"]') },
       { id: 'tools.sidebar', title: 'Sidebar', text: 'Windows & sessions list.', keys: [C('W', 'toggle')], find: tb('.sidebar-toggle') },
@@ -127,7 +127,7 @@ const COPY = {
   id: 'copy',
   title: 'Copy buffers',
   text: 'Everything you copied; one of them is on the clipboard. Point here for each part.',
-  keys: [C('=', 'toggle'), R(['↑', '↓'], 'pick a buffer'), R('⌫', 'remove'), C(']', 'paste'), R([CMD, 'V'], 'paste')],
+  keys: [C(['⇧', '='], 'toggle'), R(['↑', '↓'], 'pick a buffer'), R('⌫', 'remove'), C(']', 'paste'), R([CMD, 'V'], 'paste')],
   find: (m) => (shown(m.copySidebar) ? m.copySidebar : null),
   details: [
     { id: 'cp.mode', title: 'NORMAL / COPY', text: 'Copy mode: wheel and arrows walk history, dragging selects.', keys: [C('[', 'flip')], find: cs('.mode-toggle') },

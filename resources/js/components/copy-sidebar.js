@@ -2,7 +2,7 @@
 //
 // It is deliberately the same object as the windows & sessions sidebar, wearing a
 // different list: it floats or mounts, it pins or auto-hides, it has a chord of
-// its own (⌃⌥= — tmux's own `⌃b =`, choose-buffer), its rows focus with a click or
+// its own (⌃⌥⇧= — tmux's own `⌃b =`, choose-buffer), its rows focus with a click or
 // ↑/↓, and its "+" and hover-× sit exactly where the window list's do. Someone who
 // has learned one panel has learned this one; the only thing to learn is what the
 // list holds.
@@ -530,7 +530,7 @@ class WebtmuxCopySidebar extends LitElement {
     } catch (e) {}
   }
 
-  // ⌃⌥= and the toolbar pill. During a peek this is reaching FOR the panel — the
+  // ⌃⌥⇧= and the toolbar pill. During a peek this is reaching FOR the panel — the
   // same as clicking into it — so the peek is promoted to a real open panel. It
   // used to close instead, and that only ever held for the keyboard: a mouse press
   // on the pill dismisses the peek on mousedown, so the click that followed opened
@@ -698,7 +698,7 @@ class WebtmuxCopySidebar extends LitElement {
             class="mode-btn"
             @mouseenter=${(e) => this._tip.enter(e, 'What closes the panel.\n'
               + `▸ ${this.pinned ? 'pinned' : 'auto hide'} — ${this.pinned
-                ? `it stays open when you click into the terminal; only ${chord('=')} or Escape close it`
+                ? `it stays open when you click into the terminal; only ${chord('⇧=')} or Escape close it`
                 : 'it closes when you click into the terminal, or press Enter/Escape'}\n`
               + `Click to ${this.pinned ? 'let it auto hide' : 'pin it open'}.`)}
             @mouseleave=${() => this._tip.leave()}
