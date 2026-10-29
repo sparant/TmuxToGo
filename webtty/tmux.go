@@ -74,6 +74,9 @@ type TmuxController interface {
 	RefreshClient() error
 	ScrollUp(lines int) error
 	ScrollDown(lines int) error
+	// RevealLine scrolls a pane's copy mode to one find match and runs the tmux
+	// search that lands on and highlights it. See pkg/tmux/find.go.
+	RevealLine(paneID string, line, col int, search tmux.FindSearch) error
 	// NewWindow takes the session to create the window in ("" = the pane's own):
 	// the sidebar's tree view gives every session its own "+".
 	NewWindow(session string, menu int) error
@@ -96,6 +99,9 @@ type CaptureProvider interface {
 	// CaptureScrollback is the WHOLE pane buffer (tmux history + screen) as plain
 	// text, for a save. Uncached and unbounded; asked for only on a user gesture.
 	CaptureScrollback(windowID string) (string, error)
+	// CaptureFindBuffer is the same text for the find bar, plus the id of the
+	// pane it was read from (the line numbers are that pane's).
+	CaptureFindBuffer(windowID string) (paneID, text string, err error)
 	// HistoryReport is one window's scrollback ACCOUNTING — how big each pane's
 	// buffer is and how much of it holds anything. Read-only, so it belongs here
 	// with the other reads rather than on the write-side controller.
@@ -207,6 +213,10 @@ func (wt *WebTTY) handleTmuxMessage(msgType byte, payload []byte) error {
 	if msgType == TmuxScrollbackRequest {
 		return wt.handleScrollbackRequest(payload)
 	}
+	// The find bar's read of the same buffer, likewise.
+	if msgType == TmuxFindRequest {
+		return wt.handleFindRequest(payload)
+	}
 	// "How big is this scrollback and how full is it?" is a read of the same
 	// server-global store, so it too answers before the tmuxCtrl guard.
 	if msgType == TmuxHistoryInfoRequest {
@@ -270,6 +280,9 @@ func (wt *WebTTY) handleTmuxMessage(msgType byte, payload []byte) error {
 			log.Printf("tmux scroll down failed (ignored, pane kept): %v", err)
 		}
 		return nil
+
+	case TmuxFindReveal:
+		return wt.handleFindReveal(payload)
 
 	case TmuxNewWindow:
 		// payload = "<menu index> <session>" — which of the session's new-window
@@ -894,7 +907,7 @@ func isTmuxMessage(msgType byte) bool {
 		TmuxUnlinkWindow, TmuxCaptureRequest, TmuxSavePaneFile, TmuxSaveInfoRequest,
 		TmuxScrollbackRequest, TmuxHistoryInfoRequest, TmuxHistoryAction,
 		TmuxSetState, TmuxRefresh, TmuxSettingsRequest, TmuxSettingsAction,
-		TmuxSetSessionCmds:
+		TmuxSetSessionCmds, TmuxFindRequest, TmuxFindReveal:
 		return true
 	default:
 		return false

@@ -45,6 +45,8 @@ import {
   defaultTransferDir, transferPlaceholder,
 } from '../file-transfer.js';
 import { READ_ONLY_NOTICE } from '../write-guard.js';
+import { countLabel, distanceLabel } from '../scrollback-find.js';
+import { PIN_COLORS, MAX_PINS } from '../find-highlights.js';
 import { copyText } from '../clipboard.js';
 import { copyBuffers } from '../copy-buffer-store.js';
 import { SCROLL_MODES as SCROLL_ORDER, normalizeScrollMode as normalizeScroll } from '../terminal-unit.js';
@@ -409,6 +411,14 @@ class WebtmuxToolbar extends LitElement {
     // Flashing windows with no tab of their own — see the overflow arrow below.
     // [{id, session, index, name, alert}], most recently raised first.
     overflowAlerts: { type: Array },
+    // Find in scrollback (see scrollback-find.js; the session itself is
+    // manager.find). The field shows whenever the focused pane is in copy mode —
+    // that is when there is a scrollback on screen to search — and also when
+    // findOpen says the user asked for it (⌃⌥S, or clicking into the field)
+    // from normal mode. × dismisses it until copy mode is next entered.
+    findOpen: { type: Boolean },
+    findMenuOpen: { type: Boolean },
+    _findDismissed: { state: true },
   };
 
   // TIP_CSS is appended so the hover hint is byte-identical to the sidebar's.
@@ -678,6 +688,156 @@ class WebtmuxToolbar extends LitElement {
       font-family: Menlo, Monaco, "Courier New", monospace;
     }
     /* A thin divider separating the action group from the recent-tabs strip. */
+    /* FIND IN SCROLLBACK. One compact row that sits between the recents strip
+       and the action buttons. Its width comes out of the strip — the strip is
+       fitted to what is left (see _fitStrip), so tabs that no longer fit queue
+       behind the last one exactly as they do on a narrow window — rather than
+       out of the buttons, which keep their places so a wheel notch that enters
+       copy mode never moves a button out from under the pointer. */
+    .find {
+      position: relative;
+      flex: 0 1 auto;
+      min-width: 0;
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      height: 32px;
+      box-sizing: border-box;
+      padding: 0 3px 0 8px;
+      background: #0b1020;
+      border: 1px solid #0f3460;
+      border-radius: 6px;
+      font-family: Menlo, Monaco, "Courier New", monospace;
+    }
+    .find:focus-within { border-color: #4a9eff; }
+    :host([copymode]) .find { border-color: #f0a742; }
+    .find-q {
+      width: 150px;
+      min-width: 60px;
+      flex: 0 1 auto;
+      background: transparent;
+      color: #e8eefc;
+      border: none;
+      outline: none;
+      font: inherit;
+      font-size: 12px;
+      padding: 0 4px;
+    }
+    .find-q.bad { color: #ff8a80; }
+    .find-q::placeholder { color: #6f7fa8; }
+    .find-b {
+      flex: 0 0 auto;
+      height: 24px;
+      min-width: 24px;
+      padding: 0 5px;
+      box-sizing: border-box;
+      background: none;
+      color: #9fc4ff;
+      border: 1px solid transparent;
+      border-radius: 4px;
+      font: inherit;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .find-b:hover { border-color: #4a9eff; color: #fff; }
+    .find-b.on { background: #0f3460; border-color: #4a9eff; color: #fff; }
+    .find-b:disabled { opacity: 0.35; cursor: default; border-color: transparent; }
+    .find-n {
+      flex: 0 0 auto;
+      color: #9fc4ff;
+      font-size: 11px;
+      padding: 0 4px;
+      white-space: nowrap;
+    }
+    .find-n.none { color: #ff8a80; }
+    /* The dropdown: options in words, where the buffer came from, and every
+       match. Left-aligned under the field (the field sits mid-toolbar, so
+       there is room both ways and the list reads from where you typed). */
+    .find-menu {
+      position: absolute;
+      top: calc(100% + 6px);
+      left: 0;
+      z-index: 95;
+      width: min(560px, 94vw);
+      max-height: min(70vh, 560px);
+      box-sizing: border-box;
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      background: #0b1020;
+      border: 1px solid #4a9eff;
+      border-radius: 8px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+      font-size: 12px;
+      color: #e8eefc;
+    }
+    .find-opts { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+    .find-opts label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: #cfd8f0; }
+    .find-info { display: flex; align-items: center; gap: 8px; color: #8fa3c8; font-size: 11px; }
+    .find-info .grow { flex: 1 1 auto; }
+    .find-err { color: #ff8a80; font-size: 11px; white-space: pre-wrap; }
+    .find-list {
+      overflow-y: auto;
+      /* Room for a few rows even under a long highlight list above it. */
+      min-height: 96px;
+      flex: 1 1 auto;
+      display: flex;
+      flex-direction: column;
+      border-top: 1px solid #0f3460;
+      padding-top: 4px;
+    }
+    /* flex: none — the list is a flex column, and rows that may shrink (they
+       hide their overflow, so their minimum is 0) were squeezed to slivers the
+       moment there were more of them than fit, instead of the list scrolling. */
+    .find-row {
+      flex: none;
+      display: flex;
+      gap: 8px;
+      align-items: baseline;
+      padding: 3px 6px;
+      border-radius: 4px;
+      cursor: pointer;
+      white-space: pre;
+      overflow: hidden;
+    }
+    .find-row:hover { background: #16213e; }
+    .find-row.cur { background: #0f3460; outline: 1px solid #4a9eff; }
+    .find-row .where { flex: 0 0 7.5em; text-align: right; color: #6f7fa8; font-size: 11px; }
+    .find-row .text { overflow: hidden; text-overflow: ellipsis; color: #cfd8f0; }
+    .find-row mark { background: #f0a742; color: #16213e; border-radius: 2px; }
+    .find-more { flex: none; color: #6f7fa8; font-size: 11px; padding: 4px 6px; }
+    /* Pinned finds. In the field: one dot per pin, in its colour — click to put
+       that find back in the field. Outside it (field hidden): the same dots as a
+       chip, so marks still on screen are never unexplained. */
+    .pin-dots { display: inline-flex; align-items: center; gap: 3px; padding: 0 3px; flex: 0 0 auto; }
+    .pin-dot {
+      width: 11px; height: 11px; padding: 0; border-radius: 50%;
+      border: 1px solid rgba(0, 0, 0, 0.5); cursor: pointer;
+    }
+    .pin-dot.hidden { opacity: 0.3; }
+    .pin-dot.cur { outline: 2px solid #fff; outline-offset: 1px; }
+    .pin-chip {
+      flex: 0 0 auto; display: inline-flex; align-items: center; gap: 3px;
+      height: 32px; box-sizing: border-box; padding: 0 8px;
+      background: #0b1020; border: 1px solid #0f3460; border-radius: 6px; cursor: pointer;
+    }
+    .pin-chip:hover { border-color: #4a9eff; }
+    .find-pins { display: flex; flex-direction: column; gap: 4px; border-top: 1px solid #0f3460; padding-top: 6px; }
+    .find-pins .head { display: flex; align-items: center; color: #9fc4ff; font-size: 11px; }
+    .find-pins .head .grow { flex: 1 1 auto; }
+    .pin-row { flex: none; display: flex; align-items: center; gap: 8px; padding: 2px 4px; border-radius: 4px; }
+    .pin-row:hover { background: #16213e; }
+    .pin-row.cur { background: #0f3460; }
+    .pin-row .q { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: pre; cursor: pointer; }
+    .pin-row .q.hidden { opacity: 0.45; text-decoration: line-through; }
+    .pin-row .tag { color: #6f7fa8; font-size: 10px; }
+    .pin-row .cnt { color: #8fa3c8; font-size: 11px; white-space: nowrap; }
+    .pin-swatch {
+      width: 14px; height: 14px; padding: 0; border-radius: 3px; cursor: pointer;
+      border: 1px solid rgba(0, 0, 0, 0.5); flex: 0 0 auto;
+    }
+
     .tsep {
       flex: 0 0 auto;
       width: 1px;
@@ -1493,6 +1653,9 @@ class WebtmuxToolbar extends LitElement {
     this._xferDest = null;       // typed upload destination; null = use the prefill
     this._xferSrc = null;        // typed download source; null = untouched
     this.historyOpen = false;    // scrollback-buffer dropdown open?
+    this.findOpen = false;
+    this.findMenuOpen = false;
+    this._findDismissed = false;
     this.historyInfo = null;     // last report from the server
     this.historyStatus = null;   // transient result banner
     this.historyConfirm = null;  // pending "this rebuilds panes" question
@@ -2233,6 +2396,281 @@ class WebtmuxToolbar extends LitElement {
   // because the ~30 call sites in render() read better as _tipEnter/_tipLeave than
   // as reaching through a field, and because the sidebar shows the same hint for
   // the same stoplight — the delay and the look have to come from one place.
+  // ---- find in scrollback ------------------------------------------------------
+
+  get findVisible() {
+    return this.findOpen || (this.copyMode && !this._findDismissed);
+  }
+
+  willUpdate(changed) {
+    // Dismissing the field lasts until copy mode is LEFT: the next time the
+    // pane is scrolled up, there is a scrollback on screen again and the field
+    // comes back with it.
+    if (changed.has('copyMode') && !this.copyMode) this._findDismissed = false;
+  }
+
+  _findInput() {
+    return this.renderRoot?.querySelector('.find-q');
+  }
+
+  findFocused() {
+    return !!this._findInput() && this.renderRoot.activeElement === this._findInput();
+  }
+
+  // Show the field and put the keyboard in it, with what was typed last time
+  // selected so a new word replaces it. The buffer is re-read: whatever was
+  // read for the last find is older than the output since.
+  async openFind() {
+    this.findOpen = true;
+    this._findDismissed = false;
+    await this.updateComplete;
+    const q = this._findInput();
+    q?.focus();
+    q?.select();
+    if (this.manager?.find?.query) this.manager.find.refresh();
+  }
+
+  // Leave the field. It stays drawn while the pane is in copy mode (the
+  // arrows still step through the matches); in normal mode it goes.
+  closeFind() {
+    this.findOpen = false;
+    this.findMenuOpen = false;
+    this._findInput()?.blur();
+  }
+
+  _dismissFind() {
+    this._findDismissed = true;
+    this.manager?.closeFind();
+  }
+
+  _onFindKey(e) {
+    const f = this.manager?.find;
+    // ⌃⌥ chords are the SplitManager's (its window listener has already run);
+    // everything else typed here belongs to the field and nothing behind it.
+    e.stopPropagation();
+    if (!f) return;
+    if (e.key === 'Enter' || e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      // Enter walks UP, toward older output, because a find starts at the
+      // newest match and the rest of them are above it. Shift reverses.
+      const older = e.key === 'ArrowUp' || (e.key === 'Enter' && !e.shiftKey);
+      f.step(older ? -1 : +1);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      if (this.findMenuOpen) this.findMenuOpen = false;
+      else this.manager?.closeFind();
+    }
+  }
+
+  _findBar() {
+    if (!this.findVisible) return '';
+    const f = this.manager?.find;
+    if (!f) return '';
+    const n = f.matches.length;
+    const label = countLabel(f);
+    return html`
+      <div class="find">
+        <input
+          class="find-q ${f.error ? 'bad' : ''}"
+          type="text"
+          spellcheck="false"
+          autocomplete="off"
+          placeholder="Find in scrollback"
+          aria-label="Find in the focused pane's scrollback"
+          .value=${f.query}
+          @focus=${() => { this.findOpen = true; }}
+          @input=${(e) => f.setQuery(e.target.value)}
+          @keydown=${(e) => this._onFindKey(e)}
+          @mouseenter=${(e) => this._tipEnter(e, `Find in the focused pane's scrollback — all of it, not just the screen.\n\n`
+            + `Type to find; the pane scrolls to the newest match and tmux highlights it.\n`
+            + `Enter / ↑ — the match above (older).  ⇧Enter / ↓ — the match below.\n`
+            + `Esc — back to the terminal, left where the find put it.\n\n`
+            + `▾ lists every match.\n\nShortcut: ${chord('S')}`)}
+          @mouseleave=${() => this._tipLeave()}
+        >
+        <button
+          class="find-b ${f.caseSensitive ? 'on' : ''}"
+          aria-label="Match case"
+          aria-pressed=${f.caseSensitive ? 'true' : 'false'}
+          @mouseenter=${(e) => this._tipEnter(e, f.caseSensitive
+            ? 'Match case: ON — "foo" does not find "Foo".'
+            : 'Match case: off — "foo" finds "Foo" and "FOO" too.')}
+          @mouseleave=${() => this._tipLeave()}
+          @click=${() => f.setOptions({ caseSensitive: !f.caseSensitive })}
+        >Aa</button>
+        <button
+          class="find-b ${f.regex ? 'on' : ''}"
+          aria-label="Regular expression"
+          aria-pressed=${f.regex ? 'true' : 'false'}
+          @mouseenter=${(e) => this._tipEnter(e, f.regex
+            ? 'Regular expression: ON — the query is a JavaScript regex (\\d, \\b, [a-z]+, a|b …). A match never spans two screen rows.'
+            : 'Regular expression: off — the query is found as typed; . * ( mean themselves.')}
+          @mouseleave=${() => this._tipLeave()}
+          @click=${() => f.setOptions({ regex: !f.regex })}
+        >.*</button>
+        ${label ? html`<span class="find-n ${n || !f.query || f.status === 'reading' ? '' : 'none'}"
+          title=${f.error || ''}>${label}</span>` : ''}
+        ${this._pinButton(f)}
+        ${this._pinDots(f)}
+        <button class="find-b" aria-label="Previous match (older)" ?disabled=${!n}
+          @click=${() => f.step(-1)}>↑</button>
+        <button class="find-b" aria-label="Next match (newer)" ?disabled=${!n}
+          @click=${() => f.step(+1)}>↓</button>
+        <button class="find-b ${this.findMenuOpen ? 'on' : ''}" aria-label="Every match, and the find options"
+          aria-expanded=${this.findMenuOpen ? 'true' : 'false'}
+          @click=${() => { this._tipLeave(); this._toggleFindMenu(); }}>▾</button>
+        <button class="find-b" aria-label="Close find"
+          @mouseenter=${(e) => this._tipEnter(e, 'Close the find field. It comes back the next time the pane enters copy mode, or with ' + chord('S') + '.')}
+          @mouseleave=${() => this._tipLeave()}
+          @click=${() => { this._tipLeave(); this._dismissFind(); }}>×</button>
+        ${this.findMenuOpen ? html`
+          <div class="save-backdrop" @click=${() => { this.findMenuOpen = false; }}></div>
+          ${this._findMenu(f)}
+        ` : ''}
+      </div>
+    `;
+  }
+
+  // The dropdown. The list is drawn as a WINDOW of rows around the current
+  // match: a find for "e" over a 100k-line buffer is ten thousand matches, and
+  // ten thousand rows is a page that stops scrolling.
+  _findMenu(f) {
+    const n = f.matches.length;
+    const WINDOW = 300;
+    const lo = Math.max(0, Math.min(n - WINDOW, f.index - WINDOW / 2));
+    const rows = f.matches.slice(Math.max(0, lo), Math.max(0, lo) + WINDOW);
+    const total = f.totalLines;
+    const ago = f.buffer ? Math.max(0, Math.round((Date.now() - f.buffer.at) / 1000)) : 0;
+    return html`
+      <div class="find-menu" @click=${(e) => e.stopPropagation()} @keydown=${(e) => this._onFindKey(e)}>
+        <div class="find-opts">
+          <label><input type="checkbox" .checked=${f.caseSensitive}
+            @change=${(e) => f.setOptions({ caseSensitive: e.target.checked })}> Match case</label>
+          <label><input type="checkbox" .checked=${f.regex}
+            @change=${(e) => f.setOptions({ regex: e.target.checked })}> Regular expression</label>
+        </div>
+        <div class="find-info">
+          <span class="grow">${f.status === 'reading' ? 'Reading the buffer…'
+            : f.buffer ? `${total.toLocaleString('en-US')} lines searched · read ${ago}s ago`
+            : 'Nothing read yet — type to search.'}${f.truncated ? ` · first ${n.toLocaleString('en-US')} matches only` : ''}</span>
+          <button class="find-b" @click=${() => f.refresh()}
+            @mouseenter=${(e) => this._tipEnter(e, 'Read the buffer again — for output that arrived since the last read. A changed query re-reads it by itself once it is a few seconds old.')}
+            @mouseleave=${() => this._tipLeave()}>⟳ Re-read</button>
+        </div>
+        ${f.error ? html`<div class="find-err">${f.error}</div>` : ''}
+        ${this._pinsSection(f)}
+        ${n ? html`
+          <div class="find-list">
+            ${lo > 0 ? html`<div class="find-more">${lo.toLocaleString('en-US')} older matches above — ↑ to reach them</div>` : ''}
+            ${rows.map((m, k) => this._findRow(f, m, lo + k, total))}
+            ${lo + rows.length < n ? html`<div class="find-more">${(n - lo - rows.length).toLocaleString('en-US')} newer matches below — ↓ to reach them</div>` : ''}
+          </div>
+        ` : ''}
+      </div>
+    `;
+  }
+
+  _toggleFindMenu() {
+    this.findMenuOpen = !this.findMenuOpen;
+    // The pin counts are over the whole buffer, so opening the list is reason
+    // enough to read one when there is none yet.
+    const f = this.manager?.find;
+    if (this.findMenuOpen && f && !f.buffer && f.status !== 'reading'
+        && this.manager.pins?.pins.length) f.refresh();
+  }
+
+  _pinButton(f) {
+    const pins = this.manager?.pins;
+    if (!pins) return '';
+    const pinned = f.query ? pins.find(f) : null;
+    const full = !pinned && pins.pins.length >= MAX_PINS;
+    const c = pinned ? PIN_COLORS[pinned.color] : null;
+    return html`<button
+      class="find-b ${pinned ? 'on' : ''}"
+      aria-label=${pinned ? 'Stop highlighting this find' : 'Highlight this find in its own colour'}
+      aria-pressed=${pinned ? 'true' : 'false'}
+      ?disabled=${!f.query || !!f.error || full}
+      style=${c ? `color:${c.edge};border-color:${c.edge}` : ''}
+      @mouseenter=${(e) => this._tipEnter(e, pinned
+        ? `Highlighted in ${c.name}. Click to stop.`
+        : full ? `${MAX_PINS} finds are highlighted already — remove one in ▾ first.`
+        : 'Highlight this find in its own colour, in every view, and keep it highlighted while you search for something else — several at once, each in a different colour.\n\nUnlike tmux\'s own match colours these show in normal mode too, and stay while you scroll.')}
+      @mouseleave=${() => this._tipLeave()}
+      @click=${() => this.manager?.togglePinCurrent()}
+    >✎</button>`;
+  }
+
+  _pinDots(f) {
+    const pins = this.manager?.pins?.pins || [];
+    if (!pins.length) return '';
+    const cur = f?.query ? this.manager.pins.find(f) : null;
+    return html`<span class="pin-dots">${pins.map((p) => html`<button
+      class="pin-dot ${p.hidden ? 'hidden' : ''} ${cur === p ? 'cur' : ''}"
+      style="background:${PIN_COLORS[p.color].edge}"
+      aria-label="Find ${p.query}"
+      @mouseenter=${(e) => this._tipEnter(e, `${PIN_COLORS[p.color].name}: ${p.query}${p.caseSensitive ? '  (Aa)' : ''}${p.regex ? '  (.*)' : ''}${p.hidden ? '  — hidden' : ''}\n\nClick to put it in the find field and step through its matches.`)}
+      @mouseleave=${() => this._tipLeave()}
+      @click=${() => { this._tipLeave(); this.manager?.loadPin(p.id); }}
+    ></button>`)}</span>`;
+  }
+
+  // The field is hidden but marks are still on screen: say whose they are.
+  _pinChip() {
+    const pins = this.manager?.pins?.pins || [];
+    if (this.findVisible || !pins.length) return '';
+    return html`<button class="pin-chip" aria-label="Highlighted finds"
+      @mouseenter=${(e) => this._tipEnter(e, `${pins.length} highlighted find${pins.length === 1 ? '' : 's'}:\n`
+        + pins.map((p) => `  ${PIN_COLORS[p.color].name}: ${p.query}${p.hidden ? ' (hidden)' : ''}`).join('\n')
+        + `\n\nClick to manage them.`)}
+      @mouseleave=${() => this._tipLeave()}
+      @click=${async () => { this._tipLeave(); await this.openFind(); this._toggleFindMenu(); }}
+    >${pins.map((p) => html`<span class="pin-dot ${p.hidden ? 'hidden' : ''}"
+        style="background:${PIN_COLORS[p.color].edge}"></span>`)}</button>`;
+  }
+
+  _pinsSection(f) {
+    const set = this.manager?.pins;
+    if (!set?.pins.length) return '';
+    const cur = f.query ? set.find(f) : null;
+    return html`
+      <div class="find-pins">
+        <div class="head"><span class="grow">Highlighted — in every view, ${set.pins.length} of ${MAX_PINS}</span>
+          <button class="find-b" @click=${() => set.clear()}>Clear all</button></div>
+        ${set.pins.map((p) => {
+          const c = PIN_COLORS[p.color];
+          const cnt = this.manager.pinCount(p);
+          return html`
+            <div class="pin-row ${cur === p ? 'cur' : ''}">
+              <button class="pin-swatch" style="background:${c.edge}" aria-label="Change colour (${c.name})"
+                title="${c.name} — click for the next free colour" @click=${() => set.cycleColor(p.id)}></button>
+              <span class="q ${p.hidden ? 'hidden' : ''}" title="Put it in the find field"
+                @click=${() => this.manager.loadPin(p.id)}>${p.query}</span>
+              ${p.caseSensitive ? html`<span class="tag">Aa</span>` : ''}
+              ${p.regex ? html`<span class="tag">.*</span>` : ''}
+              <span class="cnt">${cnt ? `${cnt.n.toLocaleString('en-US')}${cnt.more ? '+' : ''} in buffer` : ''}</span>
+              <button class="find-b" aria-label=${p.hidden ? 'Show highlight' : 'Hide highlight'}
+                title=${p.hidden ? 'Show it again' : 'Hide it, keeping the pin'}
+                @click=${() => set.toggleHidden(p.id)}>${p.hidden ? '◌' : '◉'}</button>
+              <button class="find-b" aria-label="Remove highlight" title="Remove"
+                @click=${() => set.remove(p.id)}>×</button>
+            </div>`;
+        })}
+      </div>
+    `;
+  }
+
+  _findRow(f, m, i, total) {
+    const line = f.buffer?.lines[m.line] || '';
+    const from = Math.max(0, m.index - 40);
+    const to = Math.min(line.length, m.index + m.text.length + 80);
+    return html`
+      <div class="find-row ${i === f.index ? 'cur' : ''}" @click=${() => f.goTo(i)}>
+        <span class="where">${distanceLabel(m.line, total)}</span>
+        <span class="text">${from > 0 ? '…' : ''}${line.slice(from, m.index)}<mark>${m.text}</mark>${line.slice(m.index + m.text.length, to)}${to < line.length ? '…' : ''}</span>
+      </div>
+    `;
+  }
+
   _tipEnter(ev, text) {
     this._tip.enter(ev, text);
   }
@@ -2737,6 +3175,7 @@ class WebtmuxToolbar extends LitElement {
   updated() {
     this._observeStrip();
     this._fitStrip();
+    if (this.findMenuOpen) this.renderRoot?.querySelector('.find-row.cur')?.scrollIntoView({ block: 'nearest' });
     // After the strip is drawn, not before: the answer to "which window is the
     // pointer on" is read off the tabs this render just produced.
     this._syncTabHover();
@@ -3154,6 +3593,8 @@ class WebtmuxToolbar extends LitElement {
       ${this._overflowArrow()}
       <div class="wt-tip"></div>
       <div class="wt-confirm"></div>
+      ${this._findBar()}
+      ${this._pinChip()}
       <span class="tsep"></span>
       <span class="split-wrap">
         <button

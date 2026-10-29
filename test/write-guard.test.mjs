@@ -22,6 +22,7 @@ import {
   writeAuthority, requiresWrite, VIEW_ONLY, READ_ONLY_NOTICE,
   MSG_INPUT, MSG_PING, MSG_RESIZE, MSG_SET_ENCODING,
   MSG_CAPTURE_REQUEST, MSG_SAVE_INFO_REQUEST, MSG_HISTORY_INFO_REQUEST, MSG_REFRESH,
+  MSG_FIND_REQUEST,
 } from '../resources/js/write-guard.js';
 import { StateStore } from '../resources/js/state-store.js';
 
@@ -52,6 +53,8 @@ const MUTATING = {
   // Changing a scrollback buffer: a resize REBUILDS panes (killing what runs in
   // them) and a clear discards history nobody can get back.
   historyAction: 'U',
+  // Scrolls a shared pane's copy mode to a find match, as the wheel would.
+  findReveal: 'Z',
 };
 
 const VIEWING = {
@@ -64,6 +67,8 @@ const VIEWING = {
   // read. The action that CHANGES it sits in MUTATING above.
   historyInfoRequest: MSG_HISTORY_INFO_REQUEST,
   refresh: MSG_REFRESH,
+  // The find bar reads the buffer; the matching happens in this browser.
+  findRequest: MSG_FIND_REQUEST,
 };
 
 test('every mutating message type requires -w', () => {

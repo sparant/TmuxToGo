@@ -28,6 +28,7 @@ export const MSG_CAPTURE_REQUEST = 'G';
 export const MSG_SAVE_INFO_REQUEST = 'R';
 export const MSG_HISTORY_INFO_REQUEST = 'T';
 export const MSG_REFRESH = 'Q';
+export const MSG_FIND_REQUEST = 'Y';
 
 // Everything a read-only connection may send: it changes nothing another client
 // can observe. Note what is NOT here — selecting a window moves the window every
@@ -42,6 +43,11 @@ export const VIEW_ONLY = new Set([
   // deliberately absent: a resize rebuilds panes and kills what is running in them.
   MSG_HISTORY_INFO_REQUEST,
   MSG_REFRESH,
+  // The find bar's read of a pane's buffer: searching it happens in this browser
+  // and moves nothing. SHOWING a match (MSG 'Z') scrolls a pane every attached
+  // client watches, so it is a write and is not here — a read-only find counts
+  // and lists matches but cannot scroll to them.
+  MSG_FIND_REQUEST,
 ]);
 
 // Does this message type need `-w`? Unknown types fail CLOSED, matching the

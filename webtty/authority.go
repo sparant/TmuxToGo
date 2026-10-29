@@ -41,7 +41,7 @@ const (
 // authorityOf classifies one client->server message type.
 //
 // Both message-type spaces are covered: the base protocol ('1'..'4') and the
-// tmux extension ('5'..'W'). They are disjoint by construction, so one switch
+// tmux extension ('5'..'Z'). They are disjoint by construction, so one switch
 // can speak for both.
 func authorityOf(msgType byte) msgAuthority {
 	switch msgType {
@@ -67,6 +67,11 @@ func authorityOf(msgType byte) msgAuthority {
 		// keep it deliberately: "Download to browser" is the save path that asks
 		// nothing of the filesystem, and it is the only one they have.
 		return authView
+	case TmuxFindRequest:
+		// The find bar's read of one window's buffer: the same `capture-pane -S -`
+		// as TmuxScrollbackRequest, so the same ruling. A viewer can read the
+		// buffer; searching it in their own browser moves nothing.
+		return authView
 	case TmuxHistoryInfoRequest:
 		// Reads one window's scrollback accounting (`list-panes -F` +
 		// `show-options -v`). Nothing is written, and a viewer who can see the
@@ -89,7 +94,7 @@ func authorityOf(msgType byte) msgAuthority {
 		return authWrite
 	case TmuxSelectPane, TmuxSelectWindow, TmuxSplitPane, TmuxClosePane:
 		return authWrite
-	case TmuxCopyMode, TmuxScrollUp, TmuxScrollDown:
+	case TmuxCopyMode, TmuxScrollUp, TmuxScrollDown, TmuxFindReveal:
 		// Copy mode and scrolling drive tmux MODES on a shared pane: another client
 		// attached to the same session watches the scrollback move.
 		return authWrite

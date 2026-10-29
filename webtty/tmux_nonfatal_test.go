@@ -83,6 +83,10 @@ func (c *failCtrl) ScrollUp(int) error                   { return c.note("scroll
 func (c *failCtrl) ScrollDown(int) error                 { return c.note("scroll-down") }
 func (c *failCtrl) NewWindow(string, int) error          { return c.note("new-window") }
 
+func (c *failCtrl) RevealLine(string, int, int, tmux.FindSearch) error {
+	return c.note("find-reveal")
+}
+
 // The scrollback-buffer trio. All three mutate — a resize rebuilds panes, a clear
 // throws history away, and the default-setter rewrites a server-global option —
 // so all three go through note() and are counted by the write-authority tests.
@@ -211,6 +215,14 @@ func (c *countingCapture) CaptureScrollback(windowID string) (string, error) {
 	return text, nil
 }
 
+// CaptureFindBuffer is CaptureScrollback plus a fixed pane id — the find bar's
+// read goes through the same scrollback fields, so the same holds and failures
+// drive it.
+func (c *countingCapture) CaptureFindBuffer(windowID string) (string, string, error) {
+	text, err := c.CaptureScrollback(windowID)
+	return "%7", text, err
+}
+
 // scrollbackCalls is the window ids CaptureScrollback has been asked for.
 func (c *countingCapture) scrollbackCalls() []string {
 	c.mu.Lock()
@@ -308,6 +320,7 @@ func TestTmuxCommandFailureNeverEndsTheConnection(t *testing.T) {
 		{"exit copy mode", TmuxCopyMode, "0"},
 		{"scroll up", TmuxScrollUp, "3"},
 		{"scroll down", TmuxScrollDown, "3"},
+		{"reveal a find match", TmuxFindReveal, `{"paneId":"%1","line":40,"col":3,"search":{"text":"foo"}}`},
 		{"new window", TmuxNewWindow, ""},
 		{"new window in another session", TmuxNewWindow, "editors"},
 		{"switch session", TmuxSwitchSession, "services"},
