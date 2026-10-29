@@ -45,7 +45,6 @@ export const MSG = {
   TmuxSelectPane: '5',
   TmuxSelectWindow: '6',
   TmuxSplitPane: '7',
-  TmuxClosePane: '8',
   TmuxCopyMode: '9',
   TmuxScrollUp: 'B',
   TmuxScrollDown: 'C',
@@ -128,7 +127,7 @@ export const SCROLL_MODES = ['app', 'buffer', 'adaptive-mode', 'adaptive-probe']
 // these — it's a "webtmux is driving tmux right now" light. Input/Ping/resize are
 // deliberately absent: they're pty traffic and would keep it spinning while you type.
 const TMUX_MSG_TYPES = new Set([
-  MSG.TmuxSelectPane, MSG.TmuxSelectWindow, MSG.TmuxSplitPane, MSG.TmuxClosePane,
+  MSG.TmuxSelectPane, MSG.TmuxSelectWindow, MSG.TmuxSplitPane,
   MSG.TmuxCopyMode, MSG.TmuxScrollUp, MSG.TmuxScrollDown, MSG.TmuxNewWindow,
   MSG.TmuxSwitchSession, MSG.TmuxRenameWindow, MSG.TmuxCaptureRequest,
   MSG.TmuxMoveWindow, MSG.TmuxNewSession, MSG.TmuxRenameSession, MSG.TmuxKillWindow,

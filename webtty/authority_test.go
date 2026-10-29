@@ -81,9 +81,7 @@ func TestReadOnlyAllowsExactlyTheViewingMessages(t *testing.T) {
 		// attached to that session is looking at.
 		{"select window", TmuxSelectWindow},
 		{"split pane", TmuxSplitPane},
-		{"close pane", TmuxClosePane},
 		{"copy mode", TmuxCopyMode},
-		{"raw tmux command", TmuxSendCommand},
 		{"scroll up", TmuxScrollUp},
 		{"scroll down", TmuxScrollDown},
 		// Scrolls a shared pane's copy mode, exactly as the wheel does.
@@ -133,7 +131,6 @@ func TestGateBlocksMutationsWithoutPermitWrite(t *testing.T) {
 		{TmuxSelectPane, '%', '1'},
 		{TmuxSelectWindow, '@', '3'},
 		{TmuxSplitPane, 'h'},
-		{TmuxClosePane, '%', '1'},
 		{TmuxCopyMode, '1'},
 		{TmuxScrollUp, '3'},
 		{TmuxScrollDown, '3'},

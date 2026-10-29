@@ -75,7 +75,6 @@ func (c *failCtrl) KillSession(string) error             { return c.note("kill-s
 func (c *failCtrl) LinkWindow(string, string) error      { return c.note("link-window") }
 func (c *failCtrl) UnlinkWindow(string, string) error    { return c.note("unlink-window") }
 func (c *failCtrl) SplitPane(bool) error                 { return c.note("split-window") }
-func (c *failCtrl) ClosePane(string) error               { return c.note("kill-pane") }
 func (c *failCtrl) SetGlobalOption(string, string) error { return c.note("set-option") }
 func (c *failCtrl) EnterCopyMode() error                 { return c.note("copy-mode") }
 func (c *failCtrl) ExitCopyMode() error                  { return c.note("copy-mode -q") }
@@ -312,7 +311,6 @@ func TestTmuxCommandFailureNeverEndsTheConnection(t *testing.T) {
 		{"select pane", TmuxSelectPane, "%1"},
 		{"select window", TmuxSelectWindow, "@3"},
 		{"split pane", TmuxSplitPane, "h"},
-		{"close pane", TmuxClosePane, "%1"},
 		{"enter copy mode", TmuxCopyMode, "1"},
 		// The one that bit hardest: the browser asks to leave copy mode before
 		// every paste, and asks whenever its 500ms-old flag says it is in copy
