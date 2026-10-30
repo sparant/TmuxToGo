@@ -9,10 +9,6 @@
 // different sizes, and a shared value would resize the other one's tmux windows
 // every time either was adjusted. So: plain localStorage, this browser only.
 //
-// It also outranks the server's -font-size preference (MSG.SetPreferences): that
-// is the operator's default for every browser, this is the person at this one
-// having picked something else.
-//
 // Dependency-free on purpose, so it is unit-tested under node
 // (test/font-size.test.mjs).
 
@@ -29,8 +25,8 @@ export function clampFontSize(n) {
   return Math.min(FONT_SIZE_MAX, Math.max(FONT_SIZE_MIN, v));
 }
 
-// The size this browser picked, or null when it never picked one (so the server's
-// preference, then the default, gets a say). `storage` is injectable for tests.
+// The size this browser picked, or null when it never picked one (so the default
+// applies). `storage` is injectable for tests.
 export function loadFontSize(storage = globalThis.localStorage) {
   try {
     const raw = storage?.getItem(FONT_SIZE_KEY);
@@ -43,7 +39,7 @@ export function loadFontSize(storage = globalThis.localStorage) {
 }
 
 // Remember a size, or forget it (null) so the next page load goes back to the
-// server's / the default. Returns what was stored.
+// default. Returns what was stored.
 export function saveFontSize(n, storage = globalThis.localStorage) {
   try {
     if (n == null) { storage?.removeItem(FONT_SIZE_KEY); return null; }

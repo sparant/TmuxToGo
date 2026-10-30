@@ -45,7 +45,6 @@ export const MSG = {
   TmuxSelectPane: '5',
   TmuxSelectWindow: '6',
   TmuxSplitPane: '7',
-  TmuxClosePane: '8',
   TmuxCopyMode: '9',
   TmuxScrollUp: 'B',
   TmuxScrollDown: 'C',
@@ -128,7 +127,7 @@ export const SCROLL_MODES = ['app', 'buffer', 'adaptive-mode', 'adaptive-probe']
 // these — it's a "webtmux is driving tmux right now" light. Input/Ping/resize are
 // deliberately absent: they're pty traffic and would keep it spinning while you type.
 const TMUX_MSG_TYPES = new Set([
-  MSG.TmuxSelectPane, MSG.TmuxSelectWindow, MSG.TmuxSplitPane, MSG.TmuxClosePane,
+  MSG.TmuxSelectPane, MSG.TmuxSelectWindow, MSG.TmuxSplitPane,
   MSG.TmuxCopyMode, MSG.TmuxScrollUp, MSG.TmuxScrollDown, MSG.TmuxNewWindow,
   MSG.TmuxSwitchSession, MSG.TmuxRenameWindow, MSG.TmuxCaptureRequest,
   MSG.TmuxMoveWindow, MSG.TmuxNewSession, MSG.TmuxRenameSession, MSG.TmuxKillWindow,
@@ -347,8 +346,7 @@ export class TerminalUnit {
     // Create terminal
     this.terminal = new Terminal({
       cursorBlink: true,
-      // This browser's pick (font-size.js), else the default; the server's
-      // preference may still arrive in SetPreferences below.
+      // This browser's pick (font-size.js), else the default.
       fontSize: loadFontSize() ?? FONT_SIZE_DEFAULT,
       // The WebGL renderer rasterizes each glyph through the browser's canvas,
       // which falls back per-character across THIS list (and then system fonts).
@@ -1600,11 +1598,6 @@ export class TerminalUnit {
 
       case MSG.SetPreferences:
         const prefs = JSON.parse(payload);
-        // The server's size is a default; a size picked in THIS browser outranks it.
-        if (prefs.fontSize && loadFontSize() == null) {
-          this.terminal.options.fontSize = prefs.fontSize;
-          this.fitAddon.fit();
-        }
         // This connection's write authority (webtty/authority.go). Absent only
         // from a server older than the gate, where everything was permitted — so
         // an omitted field must NOT be read as read-only, or a new bundle against

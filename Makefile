@@ -130,13 +130,12 @@ check-toolchain:
 # is committed; resources/ is where the same files are edited. `make build`
 # copies resources -> bindata first, but a plain `go build` does not — so if the
 # two ever diverge in a commit, the binary you get depends on which command you
-# ran. Assert they agree instead. gotty.js and its sidecars live only in bindata
-# (vendored bundle, no resources/ source), hence the exclusion.
+# ran. Assert they agree instead.
 verify-assets:
-	@if ! diff -r --exclude='gotty.*' resources/js bindata/static/js >/dev/null 2>&1 \
+	@if ! diff -r resources/js bindata/static/js >/dev/null 2>&1 \
 	   || ! cmp -s resources/index.html bindata/static/index.html; then \
 		echo "bindata/static is out of sync with resources/:"; \
-		diff -r --exclude='gotty.*' resources/js bindata/static/js | sed 's/^/  /' | head -20; \
+		diff -r resources/js bindata/static/js | sed 's/^/  /' | head -20; \
 		cmp -s resources/index.html bindata/static/index.html || echo "  index.html differs"; \
 		echo "Run 'make sync-assets' and commit the result — a commit must build the"; \
 		echo "same binary whether it is built with 'make build' or a bare 'go build'."; \

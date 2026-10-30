@@ -25,19 +25,6 @@ func TestInitialization(t *testing.T) {
 	checkNextMsgType(t, mMaster.gottyToMasterReader, SetPreferences)
 }
 
-func TestInitializationWithPreferences(t *testing.T) {
-	var wg sync.WaitGroup
-	defer wg.Wait()
-
-	mMaster, _, _, cancel := prepareSUT(t, &wg, WithMasterPreferences(map[string]string{"foo": "bar"}))
-	defer cancel()
-
-	// Check that the initialization happens as expected
-	checkNextMsgType(t, mMaster.gottyToMasterReader, SetWindowTitle)
-	checkNextMsgType(t, mMaster.gottyToMasterReader, SetBufferSize)
-	checkNextMsgType(t, mMaster.gottyToMasterReader, SetPreferences)
-}
-
 func TestInitializationWithReconnect(t *testing.T) {
 	var wg sync.WaitGroup
 	defer wg.Wait()
@@ -248,11 +235,6 @@ func newMockMaster() *mockMaster {
 	return rv
 }
 
-func (mm *mockMaster) close() {
-	mm.masterToGottyWriter.Close()
-	mm.gottyToMasterReader.Close()
-}
-
 func (mm *mockMaster) Read(buf []byte) (int, error) {
 	return mm.masterToGottyReader.Read(buf)
 }
@@ -266,11 +248,6 @@ func newMockSlave() *mockSlave {
 	rv.gottyToSlaveReader, rv.gottyToSlaveWriter = io.Pipe()
 	rv.slaveToGottyReader, rv.slaveToGottyWriter = io.Pipe()
 	return rv
-}
-
-func (ms *mockSlave) close() {
-	ms.slaveToGottyWriter.Close()
-	ms.gottyToSlaveReader.Close()
 }
 
 func (ms *mockSlave) Read(buf []byte) (int, error) {

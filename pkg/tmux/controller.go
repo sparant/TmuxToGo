@@ -1087,16 +1087,6 @@ func (c *Controller) SplitPane(horizontal bool) error {
 	return nil
 }
 
-// ClosePane closes the specified pane
-func (c *Controller) ClosePane(paneID string) error {
-	_, err := c.runTmux("kill-pane", "-t", paneID)
-	if err != nil {
-		return err
-	}
-	c.RefreshLayout()
-	return nil
-}
-
 // EnterCopyMode enters copy mode on the active pane. Idempotent: tmux accepts
 // `copy-mode` on a pane that is already in it (exit 0, no-op).
 func (c *Controller) EnterCopyMode() error {

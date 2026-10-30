@@ -38,7 +38,6 @@ type TmuxController interface {
 	LinkWindow(windowID, targetSession string) error
 	UnlinkWindow(windowID string, session string) error
 	SplitPane(horizontal bool) error
-	ClosePane(paneID string) error
 	SetGlobalOption(key, val string) error
 	// Scrollback buffer management. SetDefaultHistoryLimit changes what NEW
 	// windows are born with; ResizeWindowHistory rebuilds an existing window's
@@ -236,9 +235,6 @@ func (wt *WebTTY) handleTmuxMessage(msgType byte, payload []byte) error {
 
 	case TmuxSplitPane:
 		return wt.afterCmd("split pane", wt.tmuxCtrl.SplitPane(string(payload) == "h"))
-
-	case TmuxClosePane:
-		return wt.afterCmd("close pane", wt.tmuxCtrl.ClosePane(string(payload)))
 
 	case TmuxCopyMode:
 		enter := string(payload) == "1"
@@ -900,8 +896,8 @@ func (wt *WebTTY) sendSaveResult(res saveOutcome) error {
 // isTmuxMessage returns true if the message type is a tmux-specific message
 func isTmuxMessage(msgType byte) bool {
 	switch msgType {
-	case TmuxSelectPane, TmuxSelectWindow, TmuxSplitPane, TmuxClosePane,
-		TmuxCopyMode, TmuxSendCommand, TmuxScrollUp, TmuxScrollDown, TmuxNewWindow,
+	case TmuxSelectPane, TmuxSelectWindow, TmuxSplitPane,
+		TmuxCopyMode, TmuxScrollUp, TmuxScrollDown, TmuxNewWindow,
 		TmuxSwitchSession, TmuxRenameWindow, TmuxMoveWindow, TmuxNewSession,
 		TmuxRenameSession, TmuxKillWindow, TmuxKillSession, TmuxLinkWindow,
 		TmuxUnlinkWindow, TmuxCaptureRequest, TmuxSavePaneFile, TmuxSaveInfoRequest,

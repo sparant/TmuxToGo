@@ -92,7 +92,7 @@ func authorityOf(msgType byte) msgAuthority {
 		// The original meaning of the flag, kept here so the matrix is complete and
 		// the table test speaks about it too.
 		return authWrite
-	case TmuxSelectPane, TmuxSelectWindow, TmuxSplitPane, TmuxClosePane:
+	case TmuxSelectPane, TmuxSelectWindow, TmuxSplitPane:
 		return authWrite
 	case TmuxCopyMode, TmuxScrollUp, TmuxScrollDown, TmuxFindReveal:
 		// Copy mode and scrolling drive tmux MODES on a shared pane: another client
@@ -107,11 +107,6 @@ func authorityOf(msgType byte) msgAuthority {
 		// Writes a tmux option on a session every client shares, and that option
 		// decides what a later "+" TYPES INTO A SHELL. A read-only server must not
 		// be able to arm that.
-		return authWrite
-	case TmuxSendCommand:
-		// Never implemented (handleTmuxMessage has no case for it), but it is in
-		// isTmuxMessage and its NAME is "run an arbitrary tmux command" — the last
-		// thing that should default open if someone wires it up.
 		return authWrite
 	case TmuxSavePaneFile:
 		// Writes a file on the machine tmux runs on.

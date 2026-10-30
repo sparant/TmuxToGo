@@ -35,8 +35,7 @@ const (
 
 	// Tmux layout update (JSON payload)
 	TmuxLayoutUpdate = '7'
-	// Tmux pane-specific output
-	TmuxPaneOutput = '8'
+	// '8' was TmuxPaneOutput, never sent.
 	// Tmux mode update (copy mode state)
 	TmuxModeUpdate = '9'
 	// Tmux window capture data (JSON payload; see TmuxCaptureRequest). Reuses the
@@ -90,12 +89,11 @@ const (
 	TmuxSelectWindow = '6'
 	// Split current pane (payload: "h" or "v")
 	TmuxSplitPane = '7'
-	// Close a pane by ID
-	TmuxClosePane = '8'
+	// '8' was TmuxClosePane, which no client sent. '8' and 'A' stay unused so
+	// such a frame is unclassified (and refused), never misread.
 	// Enter/exit copy mode (payload: "1" or "0")
 	TmuxCopyMode = '9'
-	// Raw tmux command
-	TmuxSendCommand = 'A'
+	// 'A' was TmuxSendCommand, "run a raw tmux command", never implemented.
 	// Scroll in copy mode (payload: lines as string)
 	TmuxScrollUp   = 'B'
 	TmuxScrollDown = 'C'

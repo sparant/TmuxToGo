@@ -185,27 +185,6 @@ func (i *instance) report(local bool) []string {
 	return lines
 }
 
-// chooseInstance picks which running webtmux to adopt. More than one is not
-// guessed at: they are listed and --remote-port is demanded.
-func chooseInstance(insts []instance, wantPort int) (*instance, error) {
-	if len(insts) == 0 {
-		return nil, nil
-	}
-	if wantPort > 0 {
-		for n := range insts {
-			if insts[n].Port == wantPort {
-				return &insts[n], nil
-			}
-		}
-		return nil, fmt.Errorf("no running webtmux on port %d (found: %s)", wantPort, describeInstances(insts))
-	}
-	if len(insts) == 1 {
-		return &insts[0], nil
-	}
-	return nil, fmt.Errorf("%d webtmux instances are running: %s\n(pick one with --remote-port <port>, or --fresh to start another)",
-		len(insts), describeInstances(insts))
-}
-
 func describeInstances(insts []instance) string {
 	var parts []string
 	for _, i := range insts {

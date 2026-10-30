@@ -283,7 +283,6 @@ func TestNoCommandTargetsASessionByBareName(t *testing.T) {
 	c.RenameSession("dev", "dev3")
 	c.KillSession("dev-2")
 	c.SplitPane(false)
-	c.ClosePane("%0")
 	c.EnterCopyMode()
 	c.ExitCopyMode()
 	c.ScrollUp(2)

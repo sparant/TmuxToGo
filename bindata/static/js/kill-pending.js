@@ -107,13 +107,3 @@ export function prunePending(pending, sessions, windows, ownSession) {
   for (const p of gone) pending.delete(p.key);
   return gone;
 }
-
-// The notice text for a kill the server actually REFUSED (a target it could not
-// identify), if the server ever reports refusals for kills — it does not today:
-// webtty's afterCmd sends TmuxError only for the controller's ErrRefused, and a
-// kill whose target vanished is an ordinary failure, logged and repaired by the
-// layout push, never reported. Kept next to the state it would dress so the
-// wiring is one change, not a memory exercise.
-export function failedKillNotice(label) {
-  return `Did not kill ${label} — it is still there (tmux refused or it was already gone).`;
-}

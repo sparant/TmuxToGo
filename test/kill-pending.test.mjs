@@ -8,13 +8,12 @@
 //
 // What's worth testing: the bar lands on the RIGHT row (a linked window's two
 // placements are separate rows), the layout push that removes a row — and only
-// that one — settles its bar, and a kill the server refused comes back as a
-// notice instead of a bar that silently vanishes.
+// that one — settles its bar, and a kill that did not land keeps its bar.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   sessionKey, windowKey, makePending,
-  pendingWindow, pendingSession, prunePending, failedKillNotice,
+  pendingWindow, pendingSession, prunePending,
 } from '../resources/js/kill-pending.js';
 import { rowKey } from '../resources/js/window-tree.js';
 
@@ -110,19 +109,15 @@ test('prunePending: the fallback directory (old servers) keys rows under ownSess
   assert.equal(m.size, 0);
 });
 
-test('prunePending: a kill that did not land leaves the bar, and the notice exists', () => {
+test('prunePending: a kill that did not land leaves the bar', () => {
   const m = new Map();
   m.set(windowKey('services', '@1'), makePending('window', windowKey('services', '@1'), 'window 0: a'));
   // The row is STILL in the list — the kill did not land (it raced, or the
   // server refused it). Nothing settles: the bar keeps spinning on the row that
-  // is still there, and says nothing yet — refusals are not reported to the
-  // client today, but if they ever are, failedKillNotice is the line to show.
+  // is still there, and says nothing yet.
   const gone = prunePending(m, [{ name: 'services' }], [win('@1', 'services', 0)]);
   assert.deepEqual(gone, []);
   assert.equal(m.size, 1);
-  const note = failedKillNotice('window 0: a');
-  assert.match(note, /Did not kill window 0: a/);
-  assert.match(note, /still there/);
 });
 
 test('prunePending: empty state is a no-op, never an allocation of notes', () => {
