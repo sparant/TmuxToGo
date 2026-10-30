@@ -101,6 +101,11 @@ type CaptureProvider interface {
 	// CaptureFindBuffer is the same text for the find bar, plus the id of the
 	// pane it was read from (the line numbers are that pane's).
 	CaptureFindBuffer(windowID string) (paneID, text string, err error)
+	// ReaderSnapshot / ReaderStatus are the scrollback reader's reads: the whole
+	// buffer with colours, the pane's counters and an anchor naming the end of
+	// its history; or the counters and what has arrived since that anchor.
+	ReaderSnapshot(windowID, paneID string) (info tmux.ReaderInfo, text, anchor string, err error)
+	ReaderStatus(windowID, paneID, anchor string) (tmux.ReaderInfo, tmux.ReaderNews, error)
 	// HistoryReport is one window's scrollback ACCOUNTING — how big each pane's
 	// buffer is and how much of it holds anything. Read-only, so it belongs here
 	// with the other reads rather than on the write-side controller.
@@ -215,6 +220,10 @@ func (wt *WebTTY) handleTmuxMessage(msgType byte, payload []byte) error {
 	// The find bar's read of the same buffer, likewise.
 	if msgType == TmuxFindRequest {
 		return wt.handleFindRequest(payload)
+	}
+	// The scrollback reader's reads, likewise.
+	if msgType == TmuxReaderRequest {
+		return wt.handleReaderRequest(payload)
 	}
 	// "How big is this scrollback and how full is it?" is a read of the same
 	// server-global store, so it too answers before the tmuxCtrl guard.
@@ -903,7 +912,7 @@ func isTmuxMessage(msgType byte) bool {
 		TmuxUnlinkWindow, TmuxCaptureRequest, TmuxSavePaneFile, TmuxSaveInfoRequest,
 		TmuxScrollbackRequest, TmuxHistoryInfoRequest, TmuxHistoryAction,
 		TmuxSetState, TmuxRefresh, TmuxSettingsRequest, TmuxSettingsAction,
-		TmuxSetSessionCmds, TmuxFindRequest, TmuxFindReveal:
+		TmuxSetSessionCmds, TmuxFindRequest, TmuxFindReveal, TmuxReaderRequest:
 		return true
 	default:
 		return false

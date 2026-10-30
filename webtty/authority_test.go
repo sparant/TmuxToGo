@@ -57,6 +57,7 @@ func TestReadOnlyAllowsExactlyTheViewingMessages(t *testing.T) {
 		// read-only server can still offer, since it writes nothing anywhere.
 		{"scrollback request", TmuxScrollbackRequest},
 		{"find-bar buffer read", TmuxFindRequest},
+		{"scrollback reader read", TmuxReaderRequest},
 		// How big the buffer is / how full — a `list-panes -F` + `show-options -v`
 		// read. The action that CHANGES it is in the write list below.
 		{"scrollback size probe", TmuxHistoryInfoRequest},

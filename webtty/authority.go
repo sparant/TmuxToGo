@@ -72,6 +72,11 @@ func authorityOf(msgType byte) msgAuthority {
 		// as TmuxScrollbackRequest, so the same ruling. A viewer can read the
 		// buffer; searching it in their own browser moves nothing.
 		return authView
+	case TmuxReaderRequest:
+		// The scrollback reader: the same whole-buffer read again, or just the
+		// pane's counters. It draws the text in the viewer's own browser and
+		// never puts the pane into copy mode, so a viewer may use it.
+		return authView
 	case TmuxHistoryInfoRequest:
 		// Reads one window's scrollback accounting (`list-panes -F` +
 		// `show-options -v`). Nothing is written, and a viewer who can see the

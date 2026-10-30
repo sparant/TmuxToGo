@@ -222,6 +222,16 @@ func (c *countingCapture) CaptureFindBuffer(windowID string) (string, string, er
 	return "%7", text, err
 }
 
+// ReaderSnapshot reads through the same scrollback fields, for the same reason.
+func (c *countingCapture) ReaderSnapshot(windowID, paneID string) (tmux.ReaderInfo, string, string, error) {
+	text, err := c.CaptureScrollback(windowID)
+	return tmux.ReaderInfo{PaneID: "%7", Width: 80, Height: 24}, text, "3:abc", err
+}
+
+func (c *countingCapture) ReaderStatus(windowID, paneID, anchor string) (tmux.ReaderInfo, tmux.ReaderNews, error) {
+	return tmux.ReaderInfo{PaneID: "%7", Width: 80, Height: 24}, tmux.ReaderNews{Found: true}, nil
+}
+
 // scrollbackCalls is the window ids CaptureScrollback has been asked for.
 func (c *countingCapture) scrollbackCalls() []string {
 	c.mu.Lock()

@@ -1,0 +1,181 @@
+package tmux
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestParseReaderInfo(t *testing.T) {
+	got, err := parseReaderInfo("%12 80 24 1500 2000 0\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := ReaderInfo{PaneID: "%12", Width: 80, Height: 24, HistSize: 1500, HistLimit: 2000}
+	if got != want {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+	for _, bad := range []string{"", "%1 80 24", "@1 80 24 0 2000 0", "%1 x 24 0 2000 0"} {
+		if _, err := parseReaderInfo(bad); err == nil {
+			t.Errorf("%q: expected an error", bad)
+		}
+	}
+}
+
+func TestTrimReaderTextDropsBlankScreenRows(t *testing.T) {
+	in := "a\n\x1b[31mb\x1b[39m\n\x1b[0m   \n\n\n"
+	if got, want := trimReaderText(in), "a\n\x1b[31mb\x1b[39m\n"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	if got := trimReaderText("\n \n"); got != "" {
+		t.Fatalf("all-blank: got %q", got)
+	}
+}
+
+func TestTrimTrailingBlanksKeepsColours(t *testing.T) {
+	cases := map[string]string{
+		"line 998     ":                  "line 998",
+		"\x1b[32mline 1\x1b[39m        ": "\x1b[32mline 1\x1b[39m",
+		"a   \x1b[0m   \x1b[1;31m  ":     "a\x1b[0m\x1b[1;31m",
+		"no trailing":                    "no trailing",
+		"ends in m":                      "ends in m",
+		"   ":                            "",
+	}
+	for in, want := range cases {
+		if got := trimTrailingBlanks(in); got != want {
+			t.Errorf("%q: got %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestReaderTargetRefusesNonPaneIDs(t *testing.T) {
+	s := newCaptureStoreWithRunner(func(args ...string) (string, error) {
+		t.Fatalf("tmux must not run for a refused target: %v", args)
+		return "", nil
+	}, time.Now)
+	if _, _, err := s.ReaderStatus("", "=evil", ""); err == nil {
+		t.Fatal("expected a refusal")
+	}
+	if _, _, _, err := s.ReaderSnapshot("", ""); err == nil {
+		t.Fatal("expected a refusal with neither pane nor window")
+	}
+}
+
+func TestAnchorCountsLinesAfterIt(t *testing.T) {
+	snap := []string{"cut-off", "a", "b", "c", "d", "partial"}
+	anchor := readerAnchor(snap) // b, c, d
+	if anchor == "" {
+		t.Fatal("no anchor")
+	}
+	cases := []struct {
+		name string
+		tail []string
+		want ReaderNews
+	}{
+		{"nothing new", []string{"x", "a", "b", "c", "d", "partial"}, ReaderNews{0, true}},
+		{"the partial line completed, nothing else", []string{"b", "c", "d", "partial-now-complete"}, ReaderNews{0, true}},
+		{"two new", []string{"b", "c", "d", "partial", "n1", "n2"}, ReaderNews{2, true}},
+		// The anchor's lines repeated in older output: the LAST occurrence counts.
+		{"repeat", []string{"b", "c", "d", "partial", "b", "c", "d", "p", "n1"}, ReaderNews{1, true}},
+		{"gone", []string{"n1", "n2"}, ReaderNews{}},
+	}
+	for _, tc := range cases {
+		if got := countAfterAnchor(tc.tail, anchor); got != tc.want {
+			t.Errorf("%s: got %+v, want %+v", tc.name, got, tc.want)
+		}
+	}
+	// Too little history to anchor on: every line counts.
+	if readerAnchor([]string{"a", "b"}) != "" {
+		t.Fatal("expected no anchor")
+	}
+	if got := countAfterAnchor([]string{"a", "b", "c"}, ""); got != (ReaderNews{3, true}) {
+		t.Fatalf("no anchor: %+v", got)
+	}
+	// Trailing spaces do not matter (a re-wrap can change them).
+	if historyTail("a  \nb\n", 5)[0] != "a" || historyTail("x\n", 0) != nil {
+		t.Fatal("historyTail")
+	}
+}
+
+// Against a real tmux: the snapshot joins wrapped rows, keeps colour, and a poll
+// counts new lines through the two things that defeat counting rows — a full
+// history trimming, and the pane being resized — happening together.
+func TestLiveReaderSnapshotAndNews(t *testing.T) {
+	run, _ := liveTmux(t)
+	if _, err := run("set-option", "-g", "history-limit", "200"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run("new-window", "-d", "-t", "live", "-n", "rd"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run("resize-window", "-t", "live:rd", "-x", "40", "-y", "5"); err != nil {
+		t.Fatal(err)
+	}
+	pane := liveField(t, run, "live:rd", "#{pane_id}")
+	long := strings.Repeat("x", 60)
+	if _, err := run("send-keys", "-t", pane,
+		"clear; for i in $(seq 1 150); do printf '\\033[31mL%s\\033[0m-"+long+"\\n' $i; done", "Enter"); err != nil {
+		t.Fatal(err)
+	}
+	s := newCaptureStoreWithRunner(run, time.Now)
+	var info ReaderInfo
+	var text, anchor string
+	waitFor(t, run, func() bool {
+		var err error
+		info, text, anchor, err = s.ReaderSnapshot("", pane)
+		return err == nil && strings.Contains(stripSGR(text), "L150-")
+	})
+	if info.Width != 40 || info.Height != 5 || info.HistLimit != 200 {
+		t.Fatalf("geometry: %+v", info)
+	}
+	plain := stripSGR(text)
+	if !strings.Contains(plain, "L140-"+long+"\n") {
+		t.Fatalf("wrapped rows were not joined:\n%s", plain)
+	}
+	if !strings.Contains(text, "\x1b[31m") {
+		t.Fatalf("colour lost:\n%q", text)
+	}
+	if strings.HasSuffix(text, "\n\n") {
+		t.Fatalf("blank screen rows not trimmed: %q", text[len(text)-20:])
+	}
+	if strings.Contains(plain, " \n") {
+		t.Fatalf("trailing blanks kept:\n%q", plain)
+	}
+	if anchor == "" {
+		t.Fatal("no anchor")
+	}
+
+	_, news, err := s.ReaderStatus("", pane, anchor)
+	if err != nil || !news.Found || news.Lines > 1 {
+		t.Fatalf("idle poll: %+v %v", news, err)
+	}
+
+	// 40 more lines (80 rows: past the 200-row limit, so tmux trims) and a resize.
+	if _, err := run("send-keys", "-t", pane, "for i in $(seq 1 40); do echo M$i-"+long+"; done", "Enter"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, run, func() bool {
+		out, _ := run("capture-pane", "-p", "-J", "-t", pane)
+		return strings.Contains(out, "M40-")
+	})
+	if _, err := run("resize-window", "-t", "live:rd", "-x", "100"); err != nil {
+		t.Fatal(err)
+	}
+	st, news, err := s.ReaderStatus("", pane, anchor)
+	if err != nil || st.Width != 100 {
+		t.Fatalf("status: %+v %v", st, err)
+	}
+	// The command line itself, then M1..M40 — less whatever is still on the
+	// 5-row screen rather than in the history.
+	if !news.Found || news.Lines < 36 || news.Lines > 42 {
+		t.Fatalf("after trim + resize: %+v", news)
+	}
+
+	// clear-history loses the anchor, and the poll says so.
+	if _, err := run("clear-history", "-t", pane); err != nil {
+		t.Fatal(err)
+	}
+	if _, news, _ = s.ReaderStatus("", pane, anchor); news.Found {
+		t.Fatalf("after clear-history: %+v", news)
+	}
+}
