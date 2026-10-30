@@ -273,6 +273,14 @@ function spinIcon() {
 // all my windows" is already pointing — the shortcuts overlay only helps people
 // who already knew to open it. Mac-only, matching the gesture's own gating in
 // SplitManager (a ctrl+wheel on other platforms is still page zoom).
+// The scrollback reader button (reader-view.js).
+const READER_TIP = 'Scrollback reader — a second, read-only view of the focused pane\'s whole history, '
+  + 'opened beside it. Scroll and read there while you keep typing in the live pane; '
+  + 'the live pane never goes into copy mode.\n\n'
+  + 'It is a snapshot: new output shows as a count in its header — click the count to '
+  + 'read again at the end, or ↻ to read again where you are. Open more than one to '
+  + 'read two places at once. Esc hands the keyboard back.';
+
 const EXPOSE_TIP = 'Exposé — a thumbnail of every window across all sessions.'
   + (IS_MAC ? '\n\nTrackpad: spread two fingers to open it, spread again for 9 smaller tiles;'
             + '\npinch back to 4, and pinch once more to close.' : '')
@@ -2655,6 +2663,9 @@ class WebtmuxToolbar extends LitElement {
     if (!f) return '';
     const n = f.matches.length;
     const label = countLabel(f);
+    // A scrollback reader the find is searching (SplitManager.findReader):
+    // its own copy of the buffer, scrolled in the reader — the live pane stays put.
+    const inReader = !!this.manager?.findReader;
     return html`
       <div class="find">
         <input
@@ -2662,14 +2673,17 @@ class WebtmuxToolbar extends LitElement {
           type="text"
           spellcheck="false"
           autocomplete="off"
-          placeholder="Find in scrollback"
-          aria-label="Find in the focused pane's scrollback"
+          placeholder=${inReader ? 'Find in the reader' : 'Find in scrollback'}
+          aria-label=${inReader ? 'Find in the scrollback reader' : "Find in the focused pane's scrollback"}
           .value=${f.query}
           @focus=${() => { this.findOpen = true; }}
           @input=${(e) => f.setQuery(e.target.value)}
           @keydown=${(e) => this._onFindKey(e)}
-          @mouseenter=${(e) => this._tipEnter(e, `Find in the focused pane's scrollback — all of it, not just the screen.\n\n`
-            + `Type to find; the pane scrolls to the newest match and tmux highlights it.\n`
+          @mouseenter=${(e) => this._tipEnter(e, (inReader
+            ? `Find in the scrollback reader you last clicked (its header is underlined) — its whole copy of the buffer.\n\n`
+              + `Type to find; the reader scrolls to the newest match. The live pane is not moved.\n`
+            : `Find in the focused pane's scrollback — all of it, not just the screen.\n\n`
+              + `Type to find; the pane scrolls to the newest match and tmux highlights it.\n`)
             + `Enter / ↑ — the match above (older).  ⇧Enter / ↓ — the match below.\n`
             + `Esc — back to the terminal, left where the find put it.\n\n`
             + `▾ lists every match.\n\nShortcut: ${chord('S')}`)}
@@ -3832,6 +3846,13 @@ class WebtmuxToolbar extends LitElement {
         @mouseleave=${() => this._tipLeave()}
         @click=${() => { this._tipLeave(); this.manager?.expose?.toggle(); }}
       >${exposeIcon()}</button>
+      <button
+        class="tbtn"
+        aria-label="Scrollback reader — read the focused pane's history beside it"
+        @mouseenter=${(e) => this._tipEnter(e, READER_TIP)}
+        @mouseleave=${() => this._tipLeave()}
+        @click=${() => { this._tipLeave(); this.manager?.openReader?.(); }}
+      >≣</button>
       <div class="save-wrap">
         <button
           class="tbtn ${this.saveOpen ? 'on' : ''}"

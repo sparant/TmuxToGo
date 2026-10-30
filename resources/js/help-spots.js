@@ -223,7 +223,8 @@ const EXPOSE = [
 // ---- terminal regions ---------------------------------------------------------
 
 function regionSpots(m) {
-  const regions = [...document.querySelectorAll('#app .region')];
+  // Scrollback readers are regions too, but not views: they explain themselves.
+  const regions = [...document.querySelectorAll('#app .region:not(.reader-region)')];
   const multi = regions.length > 1;
   const focused = regions.find((r) => r.classList.contains('focused')) || regions[0];
   const spots = regions.map((r) => (r === focused ? {

@@ -58,6 +58,7 @@ import { resolveRestoreView, planRestoreLanding } from './restore-view.js';
 import { saveResultBanner } from './save-target.js';
 import { DEFAULT_SAVE_SCOPE, normalizeScope, isScrollback, fetchingText } from './save-scope.js';
 import { FindSession, findMatches } from './scrollback-find.js';
+import { ReaderView } from './reader-view.js';
 import { PinSet, pinRegExp, MAX_PINS, activeMatchers } from './find-highlights.js';
 import {
   ACTION_DEFAULT, ACTION_PERSIST, ACTION_RESIZE, ACTION_CLEAR, actionBanner, formatBytes,
@@ -78,6 +79,15 @@ export class SplitManager {
   constructor(container) {
     this.container = container;   // #app — holds .region elements, .divider bars, and the shared sidebar
     this.units = [];
+    // Scrollback readers (reader-view.js): regions of the split tree that are NOT
+    // units — no tmux client, no session, not focusable as a view, never saved in
+    // the shared split. Their reads are matched back to them by token.
+    this.readers = [];
+    // The reader the find bar searches: the one last clicked or typed into,
+    // until a live region is focused again. null = the focused live region.
+    this.findReader = null;
+    this._readerToken = 0;
+    this._readerByToken = new Map();
     this.focusedUnit = null;
     // The split's shape (split-tree.js), keyed by each unit's REGION element: regions
     // exist (and are in the DOM) before their unit does, because xterm measures its
@@ -368,10 +378,12 @@ export class SplitManager {
     unit.onScrollbackData = (payload) => this.onScrollbackData(payload);
     // The same kind of read for the find bar — never cached either.
     unit.onFindData = (payload) => this.onFindData(payload);
+    // …and for the scrollback readers.
+    unit.onReaderData = (payload) => this.onReaderData(payload);
     // Pinned finds are drawn over every region; this one draws them too.
     unit.pinSet = this.pins;
     // …and the find in progress, when this is the region it is searching.
-    unit.activeFindMatchers = () => (unit === this.focusedUnit ? this._activeFind : []);
+    unit.activeFindMatchers = () => (unit === this.focusedUnit && !this.findReader ? this._activeFind : []);
     unit.highlights?.refresh();
     // Scrollback SIZES (as opposed to contents) -> the ⛁ dropdown.
     unit.onHistoryInfo = (res) => this.onHistoryInfo(res);
@@ -522,7 +534,7 @@ export class SplitManager {
       regions: this.units.slice(1).map((u) => this._viewOf(u)),
       primaryWindowId: primary.windowId,
       primarySession: primary.session,
-      tree: toShape(this.tree, (r) => this._unitIndexOf(r)),
+      tree: toShape(this._unitTree(), (r) => this._unitIndexOf(r)),
     };
   }
 
@@ -577,7 +589,9 @@ export class SplitManager {
   // reload restores your own view sizes without sharing them across browsers — a
   // phone and a wide monitor want different ones.
   _persistSizes() {
-    if (this._restoringSplit) return;
+    // With a reader open the shape on screen is not one any other load will
+    // have (readers are never restored), so there is nothing worth keeping.
+    if (this._restoringSplit || this.readers.length) return;
     clientStore.patch({
       splitSizes: {
         shape: shapeSignature(this.tree, (r) => this._unitIndexOf(r)),
@@ -639,6 +653,8 @@ export class SplitManager {
     this._restoringSplit = true;
     try {
       if (!boot) {
+        // Readers are not part of a saved view; the tree is rebuilt without them.
+        for (const r of this.readers.slice()) this.closeReader(r);
         for (const u of this.units.slice(1)) this.removeUnit(u);
       }
       if (view && view.primaryWindowId && this.units[0]) {
@@ -687,7 +703,9 @@ export class SplitManager {
   removeUnit(unit) {
     if (!unit || this.units.length < 2 || !this.units.includes(unit)) return;
     const nextRegion = focusAfterClose(this.tree, unit.region);
-    const next = this.units.find((u) => u.region === nextRegion) || null;
+    // The neighbour may be a scrollback reader, which cannot take a unit's place.
+    const next = this.units.find((u) => u.region === nextRegion)
+      || this.units.find((u) => u !== unit) || null;
     if (!next) return;
 
     if (unit.primary) {
@@ -722,6 +740,99 @@ export class SplitManager {
     unit.region.remove();
     const idx = this.units.indexOf(unit);
     if (idx >= 0) this.units.splice(idx, 1);
+  }
+
+  // ---- scrollback readers ---------------------------------------------------
+  //
+  // A read-only second view of the focused pane's buffer, opened to its right, so
+  // old output can be read while the prompt is in use (reader-view.js). It reads
+  // the pane that was active when it opened and stays on that pane.
+
+  openReader() {
+    const unit = this.focusedUnit;
+    const id = unit?.layout?.activeWindowId;
+    const win = (unit?.layout?.windows || []).find((w) => w.id === id);
+    if (!unit || !id) {
+      this.showNotice('No window to read yet.');
+      return null;
+    }
+    const title = win ? windowTitle(this.logicalSession(unit), win.index, win.name) : id;
+    const reader = new ReaderView({
+      windowId: id,
+      title,
+      send: (req) => this._readerSend(reader, req),
+      onClose: (r) => this.closeReader(r),
+      onEscape: () => this.focus(this.focusedUnit),
+      onFocus: (r) => this._setFindReader(r),
+      onLoaded: (r) => this._readerLoaded(r),
+    });
+    reader.pinSet = this.pins;
+    reader.activeFindMatchers = () => (reader === this.findReader ? this._activeFind : []);
+    this.tree = splitLeaf(this.tree, unit.region, reader.region, ROW);
+    this.readers.push(reader);
+    this._renderLayout();
+    reader.init();
+    reader.focus();
+    return reader;
+  }
+
+  closeReader(reader) {
+    const i = this.readers.indexOf(reader);
+    if (i < 0) return;
+    this.readers.splice(i, 1);
+    for (const [tok, r] of this._readerByToken) if (r === reader) this._readerByToken.delete(tok);
+    if (this.findReader === reader) this._setFindReader(null);
+    this.tree = removeLeaf(this.tree, reader.region);
+    reader.destroy();
+    reader.region.remove();
+    this._renderLayout();
+    this.focus(this.focusedUnit);
+  }
+
+  // Readers' reads are server-global, so any connected unit can carry them.
+  _readerSend(reader, req) {
+    const unit = (this.focusedUnit?.isConnected() && this.focusedUnit)
+      || this.units.find((u) => u.isConnected());
+    if (!unit) return false;
+    const token = ++this._readerToken;
+    this._readerByToken.set(token, reader);
+    if (unit.sendReaderRequest({ ...req, token })) return true;
+    this._readerByToken.delete(token);
+    return false;
+  }
+
+  // Point the find bar at a reader (or, with null, back at the focused live
+  // region). The reader wears .find-target so it is clear what ⌃⌥S searches.
+  _setFindReader(reader) {
+    if (this.findReader === reader) return;
+    this.findReader?.region.classList.remove('find-target');
+    this.findReader = reader;
+    reader?.region.classList.add('find-target');
+    this._syncFindTarget();
+    this.syncActiveFind();
+    this.toolbar?.requestUpdate();
+  }
+
+  // A reader re-read its buffer: if the find was searching it, what the find
+  // holds is the old copy, with old row numbers. Read the new one.
+  _readerLoaded(reader) {
+    if (reader !== this.findReader || !this.find?.buffer) return;
+    this.find.invalidate();
+    if (this.find.query && this.toolbar?.findVisible) this.find.refresh();
+  }
+
+  onReaderData(msg) {
+    const reader = this._readerByToken.get(msg?.token);
+    if (!reader) return;
+    this._readerByToken.delete(msg.token);
+    reader.receive(msg);
+  }
+
+  // The tree without its reader leaves: the shape a saved split describes.
+  _unitTree() {
+    let t = this.tree;
+    for (const r of this.readers) t = t && removeLeaf(t, r.region);
+    return t;
   }
 
   // Move a view one step left / right / up / down, keeping every view's size: the
@@ -763,6 +874,8 @@ export class SplitManager {
     }
     if (this.focusedUnit && this.focusedUnit !== unit) this._lastFocusedUnit = this.focusedUnit;
     this.focusedUnit = unit;
+    // A live region focused: the find bar is back on it, not on a reader.
+    if (this.findReader) this._setFindReader(null);
     // Compat shim: mobile-controls + any global shortcut target the focused unit.
     window.webtmux = unit;
     for (const u of this.units) {
@@ -1448,6 +1561,13 @@ export class SplitManager {
   _setupFind() {
     this.find = new FindSession({
       requestBuffer: (token) => {
+        // A reader's buffer is already in this page: answer at once (but not
+        // synchronously — the session marks the read in flight after this returns).
+        const r = this.findReader;
+        if (r) {
+          setTimeout(() => this.find.ingest({ token, paneId: `reader:${r.id}`, text: r.bufferText() }), 0);
+          return true;
+        }
         const u = this.focusedUnit;
         const id = u?.layout?.activeWindowId;
         if (!u || !id || !u.sendFindRequest(id, token)) return false;
@@ -1459,6 +1579,11 @@ export class SplitManager {
         return true;
       },
       reveal: (paneId, match, search) => {
+        // A reader's match is shown by scrolling the reader; tmux is not told.
+        if (paneId.startsWith('reader:')) {
+          this.readers.find((r) => `reader:${r.id}` === paneId)?.reveal(match);
+          return;
+        }
         // A reveal from normal mode ENTERS copy mode; recolor the toolbar now,
         // as toggleCopyMode does, rather than half a second later on the poll.
         if (this.focusedUnit?.sendFindReveal(paneId, match.line, match.col, search) && this.toolbar) {
@@ -1482,6 +1607,7 @@ export class SplitManager {
         clientStore.patch({ findPins: this.pins.toJSON() });
         this.syncActiveFind();
         for (const u of this.units) u.highlights?.refresh();
+        for (const r of this.readers) r.highlights?.refresh();
         this.toolbar?.requestUpdate();
       },
     });
@@ -1501,12 +1627,14 @@ export class SplitManager {
     const visible = !!this.toolbar?.findVisible;
     const u = this.focusedUnit;
     const pinned = f?.query ? !!this.pins?.find(f) : false;
+    const target = this.findReader ? `r${this.findReader.id}` : this.units.indexOf(u);
     const key = visible && f?.query && !pinned
-      ? `${this.units.indexOf(u)}|${f.caseSensitive ? 1 : 0}${f.regex ? 1 : 0}|${f.query}` : '';
+      ? `${target}|${f.caseSensitive ? 1 : 0}${f.regex ? 1 : 0}|${f.query}` : '';
     if (key === this._activeFindKey) return;
     this._activeFindKey = key;
     this._activeFind = key ? activeMatchers(f, this.pins) : [];
     for (const unit of this.units) unit.highlights?.refresh();
+    for (const r of this.readers) r.highlights?.refresh();
   }
 
   // Pin the find in the field, or unpin it when it already is.
@@ -1549,7 +1677,8 @@ export class SplitManager {
   _syncFindTarget() {
     if (!this.find) return;
     const u = this.focusedUnit;
-    const key = u ? `${this.units.indexOf(u)}|${u.layout?.activeWindowId || ''}` : '';
+    const key = this.findReader ? `reader:${this.findReader.id}`
+      : u ? `${this.units.indexOf(u)}|${u.layout?.activeWindowId || ''}` : '';
     if (key === this._findKey) return;
     const had = this._findKey;
     this._findKey = key;
@@ -1583,7 +1712,8 @@ export class SplitManager {
   // it — in copy mode, on the match — which is the point of having looked.
   closeFind() {
     this.toolbar?.closeFind();
-    this.focusedUnit?.terminal?.focus();
+    if (this.findReader) this.findReader.focus();
+    else this.focusedUnit?.terminal?.focus();
   }
 
   // Text size for every region at once (font-size.js for why it is per-browser).
@@ -1593,6 +1723,7 @@ export class SplitManager {
   setFontSize(px) {
     const v = px == null ? (saveFontSize(null), FONT_SIZE_DEFAULT) : saveFontSize(px);
     for (const u of this.units) u.setFontSize?.(v);
+    for (const r of this.readers) r.setFontSize(v);
     if (this.toolbar) {
       this.toolbar.fontSize = v;
       this.toolbar.fontSizeChosen = loadFontSize() != null;
@@ -1606,6 +1737,7 @@ export class SplitManager {
     const c = saveFontFamily(choice);
     const stack = fontStack(c);
     for (const u of this.units) u.setFontFamily?.(stack);
+    for (const r of this.readers) r.setFontFamily(stack);
     if (this.toolbar) this.toolbar.fontFamily = c;
     return c;
   }
@@ -3098,7 +3230,10 @@ export class SplitManager {
   }
 
   _refitSoon() {
-    setTimeout(() => { for (const u of this.units) { try { u.fit(); } catch (e) {} } }, 60);
+    setTimeout(() => {
+      for (const u of this.units) { try { u.fit(); } catch (e) {} }
+      for (const r of this.readers) { try { r.fit(); } catch (e) {} }
+    }, 60);
   }
 
   // Divider drag-to-resize. A divider sits between two children of one split node —

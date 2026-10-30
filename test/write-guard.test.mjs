@@ -19,7 +19,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  writeAuthority, requiresWrite, VIEW_ONLY, READ_ONLY_NOTICE,
+  writeAuthority, requiresWrite, VIEW_ONLY, READ_ONLY_NOTICE, MSG_READER_REQUEST,
   MSG_INPUT, MSG_PING, MSG_RESIZE, MSG_SET_ENCODING,
   MSG_CAPTURE_REQUEST, MSG_SAVE_INFO_REQUEST, MSG_HISTORY_INFO_REQUEST, MSG_REFRESH,
   MSG_FIND_REQUEST,
@@ -69,6 +69,8 @@ const VIEWING = {
   refresh: MSG_REFRESH,
   // The find bar reads the buffer; the matching happens in this browser.
   findRequest: MSG_FIND_REQUEST,
+  // The scrollback reader reads the buffer and draws it in this browser.
+  readerRequest: MSG_READER_REQUEST,
 };
 
 test('every mutating message type requires -w', () => {

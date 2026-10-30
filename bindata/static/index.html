@@ -100,6 +100,62 @@
       min-width: 0;
       min-height: 0;
     }
+    /* A scrollback reader (reader-view.js): a header, then a read-only terminal as
+       wide as the PANE it reads. A narrower region scrolls sideways (the terminal is
+       never re-wrapped to fit); the terminal scrolls its own history up and down. */
+    .reader-region { background: #000; border-left: 1px solid #0f3460; }
+    .reader-head {
+      flex: 0 0 auto;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 2px 8px;
+      min-height: 22px;
+      background: #16213e;
+      color: #cfd8f0;
+      font: 12px Menlo, Monaco, "Courier New", monospace;
+      white-space: nowrap;
+      overflow: hidden;
+    }
+    /* The reader the find bar searches (SplitManager.findReader). */
+    .reader-region.find-target .reader-head { box-shadow: inset 0 -2px 0 #4fd6ff; }
+    .reader-icon { color: #f0a742; }
+    .reader-title { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+    .reader-status { color: #8fa3c8; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; }
+    .reader-new {
+      flex: 0 0 auto;
+      font: inherit;
+      color: #16213e;
+      background: #f0a742;
+      border: 0;
+      border-radius: 9px;
+      padding: 1px 8px;
+      cursor: pointer;
+    }
+    .reader-new:hover { background: #ffc66b; }
+    .reader-btn {
+      flex: 0 0 auto;
+      font: inherit;
+      color: #cfd8f0;
+      background: transparent;
+      border: 1px solid #2c5a94;
+      border-radius: 4px;
+      padding: 0 6px;
+      cursor: pointer;
+    }
+    .reader-btn:hover { border-color: #4a9eff; color: #fff; }
+    .reader-close:hover { border-color: #ff6b6b; color: #ff8a80; }
+    .reader-body {
+      flex: 1;
+      min-width: 0;
+      min-height: 0;
+      overflow-x: auto;
+      overflow-y: hidden;
+    }
+    .reader-term { height: 100%; }
+    .reader-term .xterm .xterm-viewport { scrollbar-width: thin; }
+    .reader-term .xterm .xterm-viewport::-webkit-scrollbar { display: block; width: 10px; }
+    .reader-term .xterm .xterm-viewport::-webkit-scrollbar-thumb { background: #2c5a94; border-radius: 5px; }
     /* The header strip (components/region-head.js) only exists while split: a lone
        view looks exactly as it always did. */
     webtmux-region-head { display: none; }

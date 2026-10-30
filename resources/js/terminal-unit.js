@@ -73,6 +73,9 @@ export const MSG = {
   // and scroll copy mode to one match (a write). See scrollback-find.js.
   TmuxFindRequest: 'Y',
   TmuxFindReveal: 'Z',
+  // The scrollback reader: a snapshot of one pane's buffer, or its counters
+  // (view-only). See scrollback-reader.js.
+  TmuxReaderRequest: 'a',
 
   // Output (server -> client)
   Output: '1',
@@ -108,6 +111,8 @@ export const MSG = {
   // same text as TmuxScrollbackData plus the pane it came from, because a find's
   // line numbers are that pane's and the reveal must name it.
   TmuxFindData: 'H',
+  // The answer to a TmuxReaderRequest, routed to the reader that asked.
+  TmuxReaderData: 'I',
 };
 
 // Scroll-wheel behavior. Cycled by the sidebar button through all four:
@@ -1693,6 +1698,16 @@ export class TerminalUnit {
         }
         break;
 
+      case MSG.TmuxReaderData:
+        // A scrollback reader's snapshot or poll — to the SplitManager, which
+        // hands it to the reader holding the token. Never cached.
+        try {
+          this.onReaderData?.(JSON.parse(payload));
+        } catch (e) {
+          console.warn('Bad reader data:', e);
+        }
+        break;
+
       case MSG.TmuxHistoryInfo:
         // Scrollback sizes/usage, and the outcome of whatever action asked for
         // them. Routed to the toolbar's scrollback dropdown.
@@ -2283,6 +2298,15 @@ export class TerminalUnit {
   sendFindRequest(windowId, token) {
     if (!this.isConnected()) return false;
     return this.sendMessage(MSG.TmuxFindRequest, JSON.stringify({ windowId, token }));
+  }
+
+  // A scrollback reader's read: text=true for a snapshot of the whole buffer,
+  // false for a poll (the counters, and the lines since the snapshot's anchor). Deliberately not a TMUX_MSG_TYPES member: the
+  // poll runs every few seconds on the reader's own behalf, and must neither
+  // spin the activity indicator nor count as the user waiting on the link.
+  sendReaderRequest({ windowId = '', paneId = '', token = 0, text = false, anchor = '' } = {}) {
+    if (!this.isConnected()) return false;
+    return this.sendMessage(MSG.TmuxReaderRequest, JSON.stringify({ windowId, paneId, token, text, anchor }));
   }
 
   // Scroll copy mode to one find match and have tmux highlight it: line/col as

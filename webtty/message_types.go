@@ -79,6 +79,13 @@ const (
 	// rather than a field on TmuxScrollbackData because the two have different
 	// consumers — one starts a download, the other must never.
 	TmuxFindData = 'H'
+	// Answer to a TmuxReaderRequest (JSON: {"token":N,"info":{…},"text":bool,
+	// "data":"<base64>","anchor":"…","news":{"lines":N,"found":bool},
+	// "error":"…"}): one pane's geometry and history counters, plus — for a
+	// snapshot — its whole buffer with colours, wrapped rows joined, and the
+	// anchor a poll counts new lines from; for a poll, that count.
+	// See pkg/tmux/reader.go.
+	TmuxReaderData = 'I'
 )
 
 // Tmux input message types (client -> server)
@@ -207,4 +214,12 @@ const (
 	// from just before the match to land on it — see Controller.RevealLine.
 	// Enters copy mode if needed; the reply is a TmuxModeUpdate.
 	TmuxFindReveal = 'Z'
+	// Read a pane for the scrollback READER, the read-only second view beside a
+	// live pane (payload JSON: {"windowId":"@N","paneId":"%N","token":N,
+	// "text":bool,"anchor":"…"}). paneId wins when given; otherwise the window's
+	// active pane. text=true is a snapshot (`capture-pane -e -J -S -`, under the
+	// same one-at-a-time limit as every whole-buffer read); text=false is the
+	// cheap poll, counting new lines after the snapshot's anchor. Read-only
+	// either way; the reply is a TmuxReaderData.
+	TmuxReaderRequest = 'a'
 )

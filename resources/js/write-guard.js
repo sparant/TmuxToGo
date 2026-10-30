@@ -29,6 +29,7 @@ export const MSG_SAVE_INFO_REQUEST = 'R';
 export const MSG_HISTORY_INFO_REQUEST = 'T';
 export const MSG_REFRESH = 'Q';
 export const MSG_FIND_REQUEST = 'Y';
+export const MSG_READER_REQUEST = 'a';
 
 // Everything a read-only connection may send: it changes nothing another client
 // can observe. Note what is NOT here — selecting a window moves the window every
@@ -48,6 +49,9 @@ export const VIEW_ONLY = new Set([
   // client watches, so it is a write and is not here — a read-only find counts
   // and lists matches but cannot scroll to them.
   MSG_FIND_REQUEST,
+  // The scrollback reader's reads (a snapshot, or the pane's counters). It draws
+  // the buffer in this browser and never touches the pane's mode.
+  MSG_READER_REQUEST,
 ]);
 
 // Does this message type need `-w`? Unknown types fail CLOSED, matching the
