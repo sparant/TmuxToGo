@@ -122,7 +122,7 @@ async function main() {
   await page.screenshot({ path: `${OUT}/stoplight-surfaces-strip.png`, clip: { x: 0, y: 0, width: 1600, height: 40 } });
 
   // Exposé: same dot for each state.
-  await page.keyboard.press('Control+Alt+e');
+  await page.keyboard.press('Control+Alt+f');
   await sleep(2500);
   const ex = await page.evaluate(([look, ids]) => {
     const L = eval(look);

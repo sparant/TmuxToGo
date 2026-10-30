@@ -98,7 +98,7 @@ function emitOsc52Split(payload) {
 
 async function openPanel() {
   const open = await copyPanel((n) => n.collapsed === false);
-  if (!open) { await page.keyboard.press('Control+Alt+Equal'); await sleep(500); }
+  if (!open) { await page.keyboard.press('Control+Alt+Shift+Equal'); await sleep(500); }
 }
 
 async function main() {

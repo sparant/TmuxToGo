@@ -3,7 +3,7 @@
 // WIRING — that those rules are reachable from the controls a person touches, in
 // a real browser, against a real tmux:
 //
-//   1. ⌃⌥= opens/closes the panel, and it starts closed with one empty buffer.
+//   1. ⌃⌥⇧= opens/closes the panel, and it starts closed with one empty buffer.
 //   2. A real ⌘C over a real xterm selection fills that buffer AND the system
 //      clipboard (the two halves of "the focused buffer is the clipboard").
 //   3. Copying again BEFORE pasting keeps both — the list grows, newest focused.
@@ -86,7 +86,7 @@ async function copyMarker(mark) {
 
 async function openPanel() {
   const open = await copyPanel((n) => !n.collapsed);
-  if (!open) { await page.keyboard.press('Control+Alt+Equal'); await sleep(500); }
+  if (!open) { await page.keyboard.press('Control+Alt+Shift+Equal'); await sleep(500); }
 }
 
 async function main() {
@@ -106,10 +106,10 @@ async function main() {
   check('the copy panel exists and starts closed', born?.exists === true && born.collapsed === true,
     JSON.stringify(born));
 
-  await page.keyboard.press('Control+Alt+Equal');
+  await page.keyboard.press('Control+Alt+Shift+Equal');
   await sleep(600);
   const opened = await copyPanel((n) => !n.collapsed);
-  check('⌃⌥= opens it', opened === true);
+  check('⌃⌥⇧= opens it', opened === true);
 
   const start = await rows();
   check('it rests at exactly one empty buffer',
@@ -135,9 +135,9 @@ async function main() {
       && /Clear/.test(controls.actions[1]) && controls.clearDisabled === true,
     JSON.stringify(controls));
 
-  await page.keyboard.press('Control+Alt+Equal');
+  await page.keyboard.press('Control+Alt+Shift+Equal');
   await sleep(500);
-  check('⌃⌥= closes it again', (await copyPanel((n) => n.collapsed)) === true);
+  check('⌃⌥⇧= closes it again', (await copyPanel((n) => n.collapsed)) === true);
 
   // ---- 2. a real copy fills the buffer AND the clipboard ----------------------
   const one = await copyMarker('CB-ONE');
@@ -226,7 +226,7 @@ async function main() {
     JSON.stringify(r.map((x) => x.text)));
 
   // ---- 7. the toolbar pill ----------------------------------------------------
-  await page.keyboard.press('Control+Alt+Equal');   // close, so the pill has to open it
+  await page.keyboard.press('Control+Alt+Shift+Equal');   // close, so the pill has to open it
   await sleep(400);
   // Gather a second buffer (no paste in between) so the count badge has something
   // to report — it stays hidden while there is only one, which is the point of it.

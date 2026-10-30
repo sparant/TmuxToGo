@@ -190,7 +190,7 @@ async function main() {
   await sleep(400);
 
   // ---- 5. an already-open panel is left alone --------------------------------
-  await page.keyboard.press('Control+Alt+Equal');
+  await page.keyboard.press('Control+Alt+Shift+Equal');
   await sleep(500);
   check('setup: the panel is open for real', (await state()).collapsed === false);
   const three = await copyMarker('PK-THREE');
@@ -202,7 +202,7 @@ async function main() {
   s = await state();
   check('…and it is still open after the peek delay — nothing auto-collapses it',
     s.collapsed === false, JSON.stringify(s));
-  await page.keyboard.press('Control+Alt+Equal');
+  await page.keyboard.press('Control+Alt+Shift+Equal');
   await sleep(400);
 
   // ---- 6. anything else you do ends it early ---------------------------------
@@ -256,7 +256,7 @@ async function main() {
   await sleep(AFTER_PEEK);
   check('…so it is still there after the countdown would have closed it',
     (await state()).collapsed === false);
-  await page.keyboard.press('Control+Alt+Equal');
+  await page.keyboard.press('Control+Alt+Shift+Equal');
   await sleep(400);
 
   // ---- 8. a second copy re-arms rather than stacking -------------------------
@@ -275,11 +275,11 @@ async function main() {
   check('which then closes as usual', (await state()).collapsed === true);
 
   // ---- 9. reaching for it with the keyboard or the pill keeps it open ---------
-  // ⌃⌥= and the toolbar pill during a peek are reaching FOR the panel, like a click
+  // ⌃⌥⇧= and the toolbar pill during a peek are reaching FOR the panel, like a click
   // into it. A mouse press on the pill always ended up there (its mousedown ends the
   // peek, its click then opens); the keyboard used to close it instead.
   for (const [how, marker, act] of [
-    ['⌃⌥=', 'PK-KEY', () => page.keyboard.press('Control+Alt+Equal')],
+    ['⌃⌥⇧=', 'PK-KEY', () => page.keyboard.press('Control+Alt+Shift+Equal')],
     ['the toolbar pill', 'PK-PILL', () => page.evaluate(() =>
       document.querySelector('webtmux-toolbar').shadowRoot.querySelector('.mode').click())],
   ]) {
@@ -294,7 +294,7 @@ async function main() {
       s.collapsed === false && s.peeking === false && s.hasTimer === false, JSON.stringify(s));
     await sleep(AFTER_PEEK);
     check(`…and it is still open after the countdown (${how})`, (await state()).collapsed === false);
-    await page.keyboard.press('Control+Alt+Equal');
+    await page.keyboard.press('Control+Alt+Shift+Equal');
     await sleep(400);
   }
 

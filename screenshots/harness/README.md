@@ -83,7 +83,7 @@ Pieces:
   `verify-state-sync.js` (TWO browser contexts against one tmux server: a cold-cache
   client must not erase the other's split/preview, must converge on it, and a killed
   window must not be resurrected by the next push),
-  `verify-copybuffers.js` (the copy-buffer panel: ⌃⌥= opens it at one empty buffer, a
+  `verify-copybuffers.js` (the copy-buffer panel: ⌃⌥⇧= opens it at one empty buffer, a
   real ⌘C over a real xterm selection fills it AND the system clipboard, copying again
   before pasting keeps both while copying after a paste reuses the slot, clicking a row
   decides what ⌘V types into the pane, "+"/×/Clear, the toolbar pill opening the panel
@@ -128,8 +128,7 @@ Pieces:
   the region comes back, a hover with NOTHING selected paints nothing (the ghost
   rectangle a resize used to repaint from a selection long gone), a resize with no
   selection paints nothing either, and pointing at the window the region already shows
-  leaves its highlight alone. `diag-resize-ghost.js` is the same claim stripped to the
-  xterm behaviour underneath it, with no preview involved),
+  leaves its highlight alone),
   `verify-link-health.js` (the connection spinner's three states: a healthy link is
   never coloured by typing or by coming back to the tab, an INTERACTION with a mute
   link goes amber in ~2s and red at the stall deadline, amber is a state it climbs back
@@ -222,7 +221,47 @@ Pieces:
   survives an empty strip so the menu is still reachable, and that the menu's own clear
   row does the same thing. The queue is what the feature is about: × on a tab frees a
   slot and the next window in line takes it, which is why clicking × down the strip never
-  emptied it).
+  emptied it),
+  `verify-close-tab-tip.js` (a recents tab's × names ⌃⌥D only on the current window's
+  tab, since the chord removes the window you are on, and ⌃⌥D really takes it off),
+  `verify-mru-switcher.js` (the ⌃⌥L switcher: one tap flips to the last window, two taps
+  in one hold open the bar, ←/→ walk it and Enter switches, putting the chosen window
+  at the front of the order),
+  `verify-session-wrap.js` (hovering a session tab at the sidebar's wrap boundary does
+  not flicker it between two lines: the kill × keeps its space reserved),
+  `verify-newcmd.js` (the per-session new-window menu, `@wt_newcmds`: one "+" per entry,
+  each starting the right command, and editing in place without the sidebar's
+  type-ahead filter eating the keystrokes),
+  `verify-rename-hook.js` (the link menu's `after-rename-window` row: inert and saying
+  so with no hook installed, the command shown verbatim when there is one, and the
+  windows that opted in listed under it),
+  `verify-help-overlay.js` (the hold-⌃⌥ help overlay: shown unasked on a tab's first
+  connection, dismissed for good by a tap, revealed by a 0.75 s hold and cancelled by a
+  hotkey, and explaining whatever the pointer is near while hotkeys and clicks still
+  work),
+  `verify-preview-glow.js` (whatever starts a preview, the region showing it throbs
+  cyan and every other control for that window glows, except the one it came from),
+  `verify-preview-bar-resize.js` (the preview bar's grip: a live drag resize that the
+  tiles scale with, a remembered size per axis, and a clamp at 75% of the viewport),
+  `verify-preview-bar-right.js` (a right-docked preview bar sits inside a mounted
+  sidebar, terminal | bar | sidebar, and goes back to the screen edge when the sidebar
+  floats),
+  `verify-stoplight-surfaces.js` (each stoplight state draws the same dot, by computed
+  style, in the recents strip, the preview tiles and Exposé, and the tiles carry the
+  tab's time-in-state badge),
+  `verify-find-highlights.js` (pinned find highlights land on the right text of a real
+  xterm, each in its own colour, and follow it through a copy-mode scroll, back into
+  normal mode and as new output arrives),
+  `verify-scrollback-find.js` (find in scrollback end to end: every claim about where the
+  pane went is asked of tmux, `#{copy_cursor_line}` and `#{search_match}`, not read off
+  the UI),
+  `verify-parse.js` (a window called `a, b | c` in a session called `ops | staging`
+  is still named, lit and navigated to correctly: the tmux format parse against a real
+  server),
+  `verify-guards.js` (write authority and save confinement against the real stack, in
+  two boots: `DRIVER=verify-guards.js WT_MODE=rw`, and `WT_PERMIT_WRITE=0` with
+  `WT_MODE=ro` to prove a server without `-w` still works as a viewer and refuses
+  everything else).
 - `diag-osc52.js` — a DIAGNOSTIC rather than a gate, for when a copy from a pane does
   not arrive. It emits all three channels a real program uses (raw OSC 52, the
   `ESC Ptmux;` DCS passthrough, and `tmux load-buffer -w -`) under several `set-clipboard`
@@ -230,6 +269,15 @@ Pieces:
   the system clipboard. This is what established that stock tmux drops the raw sequence
   (`set-clipboard external`) and that tmux ≥3.3 drops the DCS one too
   (`allow-passthrough off`), leaving nothing for the browser to hear.
+- `check-spinner-ink.sh` — asserts the toolbar spinner's colour on the PIXELS of the two
+  crops `verify-ux5.js` writes, because twice the page's computed style said one thing
+  and the screen showed another (a colour-emoji glyph, then an `<svg>` lit drew empty).
+- `fake-tui.sh` — a stand-in for Claude Code / vim / htop that the mouse-mode drivers
+  run: a chosen mouse-tracking mode (1000/1002/1003) and repaint style (in place, a
+  scrolling sub-region, or the whole screen scrolling).
+- `run-transfer.sh` — the container entry for `verify-transfer-ui.js`: boots webtmux
+  with a declared shared directory (`WEBTMUX_SAVE_DIR`) instead of the staged sessions.
+  Run it as the command in place of `run.sh`.
 - `annotate.js` — the magenta ring / arrow / label call-outs that point at the toolbar
   control a README screenshot is about (`annotate`, `clearAnnotations`, `rectOf`).
 - `driver-features.js` — stills for the sections added after the first tour (the
