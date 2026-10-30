@@ -179,8 +179,10 @@ async function main() {
     titles: [...rr.querySelectorAll('.mouse-menu .mtitle')].map((t) => t.textContent.trim()),
     mouse: rr.querySelectorAll('.mouse-menu .mitem[data-kind="mouse"]').length,
     scroll: rr.querySelectorAll('.mouse-menu .mitem[data-kind="scroll"]').length,
-    hints: rr.querySelectorAll('.mouse-menu .mhint').length,
-    marks: [...rr.querySelectorAll('.mouse-menu .mark')].filter((m) => m.textContent.trim()).length,
+    // Scoped to the two mode groups: the menu's text-size and font rows carry
+    // hints and marks of their own.
+    hints: rr.querySelectorAll('.mouse-menu .mitem[data-kind] .mhint').length,
+    marks: [...rr.querySelectorAll('.mouse-menu .mitem[data-kind] .mark')].filter((m) => m.textContent.trim()).length,
   }));
   check('it holds both gesture groups, titled', menu.titles.includes('click+drag:')
     && menu.titles.includes('copymode on scroll:'), menu.titles.join(' / '));

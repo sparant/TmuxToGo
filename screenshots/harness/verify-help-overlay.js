@@ -218,10 +218,10 @@ setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 48
   await page.keyboard.press('i'); await sleep(1500);
   h = await help();
   check('preview bar explained', ids(h).includes('bar'), ids(h).join(','));
-  await page.keyboard.press('Equal'); await sleep(900);
+  await page.keyboard.press('Shift+Equal'); await sleep(900);
   h = await help();
   check('copy panel explained', ids(h).includes('copy'), ids(h).join(','));
-  await page.keyboard.press('Equal'); await sleep(600);
+  await page.keyboard.press('Shift+Equal'); await sleep(600);
   await page.keyboard.press('Enter'); await sleep(2500);
   h = await help();
   check('split view: regions and divider explained', ids(h).includes('term') && ids(h).some((x) => x.startsWith('divider.')) && ids(h).some((x) => /^term\.\d/.test(x)), ids(h).join(','));
