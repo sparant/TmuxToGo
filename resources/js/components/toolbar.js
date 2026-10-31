@@ -489,11 +489,16 @@ class WebtmuxToolbar extends LitElement {
     /* The width probe: the next window in line, rendered for its WIDTH alone. Taken out
        of the flow (absolute) so it costs no space, hidden so it is never seen, and inert
        so it can't be hovered, dragged or clicked — but still laid out, which is the
-       whole point: _fitStrip measures a real tab instead of guessing at one. */
+       whole point: _fitStrip measures a real tab instead of guessing at one.
+       Anchored to the RIGHT edge so that, in a strip narrower than the probe, it hangs
+       off the left: absolutely positioned boxes still count toward their scroll
+       container's scrollable overflow, but overflow past the start edge never does.
+       max-content pins its width to the natural one either way. */
     .rtab.spare {
       position: absolute;
-      left: 0;
+      right: 0;
       top: 0;
+      width: max-content;
       visibility: hidden;
       pointer-events: none;
     }
@@ -550,6 +555,17 @@ class WebtmuxToolbar extends LitElement {
       gap: 5px;
     }
     .rtab[draggable] { cursor: grab; user-select: none; }
+    /* A strip of one is the one case _fitStrip can't fix by dropping tabs: the floor
+       is one (fitTabCount, "one tab that overflows beats no strip at all"), so when the
+       toolbar leaves less room than a single tab needs, that tab used to hang past the
+       strip's edge. Instead it gives way: the dot and duration badge keep their size and
+       the name ellipsizes first, then the tab itself is clipped. Only a LONE tab may
+       shrink — the fit measures drawn tabs, and tabs that shrank to fit would never be
+       dropped. Clipping the .rtab also clips its drop line, which is harmless: a strip
+       of one has nothing to reorder against. */
+    .tabs.solo .rtab:not(.spare) { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+    .tabs.solo .rtab:not(.spare) .tab { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+    .tabs.solo .rtab:not(.spare) .wname { min-width: 0; }
     .rtab.dragging { opacity: 0.4; cursor: grabbing; }
     /* Insertion line for the reorder drop, drawn in the gap before this entry (or
        after the last one). Same vocabulary as the sidebar's window-list reorder. */
@@ -3815,7 +3831,7 @@ class WebtmuxToolbar extends LitElement {
         ${this.labelMenuOpen ? this._labelMenu() : ''}
       </span>
       <div
-        class="tabs"
+        class="tabs ${this.recent.length === 1 ? 'solo' : ''}"
         @dragover=${(e) => this._onStripDragOver(e)}
         @dragleave=${(e) => this._onStripDragLeave(e)}
         @drop=${(e) => this._onStripDrop(e)}

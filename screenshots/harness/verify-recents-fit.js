@@ -55,8 +55,9 @@ const strip = () => mgr((m) => ({
 
 // The strip's box, measured in the DOM. `over` is the number of pixels of tab that
 // have nowhere to go — the scrollbar's reason to exist, and what must always be 0.
-// The spare (the invisible width probe) is excluded: it is absolutely positioned, so
-// it contributes nothing to scrollWidth, and it must not be counted as a drawn tab.
+// The spare (the invisible width probe) must not be counted as a drawn tab. It is
+// absolutely positioned and anchored to the strip's right edge, so when it is wider
+// than the strip it overflows the start edge, which scrollWidth never counts.
 const stripBox = () => toolbar((el, rr) => {
   const tabs = rr.querySelector('.tabs');
   const drawn = [...rr.querySelectorAll('.rtab:not(.spare)')];
