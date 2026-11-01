@@ -835,6 +835,7 @@ nothing for this machine; see
 | `--verbose`                        | echo the ssh command lines and say which binary source won                  |
 | `--ssh`                            | go over SSH even when the target is this machine                            |
 | `--no-update-check`                | do not ask GitHub whether a newer release exists                            |
+| `--traffic-every <dur>`            | over SSH, print the browser's traffic each `<dur>` it moved; `0` is off     |
 
 ## How webtmux-launch works
 
@@ -944,6 +945,20 @@ connect cuts the wait short. With the tunnel up, the page connecting gets the
 tunnel checked at once, and one that stopped answering is reconnected within a
 few seconds. Local mode needs none of this: webtmux listens on the browser's
 port directly. webtmux run without the launcher is unaffected.
+
+**What the browser's port carries.** Because every byte between the browser and
+webtmux passes through that port, the launcher counts it. Each minute that had
+traffic, the console gets a line like
+
+```
+traffic: 1.2 MB down, 34.0 KB up in the last minute (20.9 KB/s); 45.3 MB down, 2.1 MB up in all
+```
+
+and a quiet minute prints nothing. The total is printed once more on exit. The
+count is the page's own traffic: the launcher's health checks are not in it, and
+neither is what SSH adds on the wire (encryption, keepalives). `--traffic-every`
+changes the interval, and `0` turns it off. Local mode has no such port, so it
+has no count.
 
 **Which webtmux gets installed.** The launcher carries no webtmux binary, so a
 webtmux fix reaches existing launchers without updating them. It looks, in order:

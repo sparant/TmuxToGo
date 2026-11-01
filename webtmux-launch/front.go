@@ -32,6 +32,7 @@ import (
 	"net/url"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -103,9 +104,9 @@ func (s *supervisor) pipeFront(ctx context.Context, c net.Conn) {
 	defer up.Close()
 	var wg sync.WaitGroup
 	wg.Add(2)
-	half := func(dst, src net.Conn) {
+	half := func(dst, src net.Conn, n *atomic.Int64) {
 		defer wg.Done()
-		if _, err := io.Copy(dst, src); err != nil {
+		if _, err := io.Copy(countingWriter{dst, n}, src); err != nil {
 			// A reset, not an end: nothing more will cross either way.
 			c.Close()
 			up.Close()
@@ -119,8 +120,8 @@ func (s *supervisor) pipeFront(ctx context.Context, c net.Conn) {
 			dst.Close()
 		}
 	}
-	go half(up, c)
-	go half(c, up)
+	go half(up, c, &s.traffic.up)
+	go half(c, up, &s.traffic.down)
 	wg.Wait()
 }
 

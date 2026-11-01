@@ -73,6 +73,10 @@ type supervisor struct {
 	// stays 0 and kick nil.
 	inner atomic.Int32
 	kick  chan struct{}
+	// traffic counts what the front carries (see traffic.go), reported every
+	// trafficEvery; zero means defaultTrafficEvery, negative never.
+	traffic      traffic
+	trafficEvery time.Duration
 	// tunnelCmd builds each attempt's process; nil means s.ssh.TunnelCommand.
 	// Tests replace it.
 	tunnelCmd func(ctx context.Context, localPort int, forwardTo, remote string) *exec.Cmd
@@ -131,6 +135,19 @@ func (s *supervisor) run(ctx context.Context) error {
 		defer l.Close()
 		s.kick = make(chan struct{}, 1)
 		go s.serveFront(ctx, l)
+		if every := s.trafficEvery; every >= 0 {
+			if every == 0 {
+				every = defaultTrafficEvery
+			}
+			// Waited for on the way out, so the total is printed before exit.
+			reportCtx, stopReport := context.WithCancel(ctx)
+			reported := make(chan struct{})
+			go func() {
+				defer close(reported)
+				reportTraffic(reportCtx, s.out, &s.traffic, every)
+			}()
+			defer func() { stopReport(); <-reported }()
+		}
 	}
 	if s.tunnelCmd == nil {
 		s.tunnelCmd = s.ssh.TunnelCommand
