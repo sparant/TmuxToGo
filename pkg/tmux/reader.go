@@ -99,26 +99,43 @@ func (s *CaptureStore) readerTarget(windowID, paneID string) (string, error) {
 // (tmux re-wraps every row). Both happen in ordinary use, often together: a
 // reader opening beside a pane narrows it.
 //
-// So the snapshot carries an ANCHOR — a hash of the last few complete logical
+// So the snapshot carries an ANCHOR — a hash of the last complete logical
 // lines of its history — and a poll looks for that anchor in the pane's recent
 // history (-J, so re-wrapping cannot change a line) and counts what follows it.
 // Trims and resizes leave the anchor's lines alone; a clear-history, or more
 // output than the poll looks back through, loses it, and the poll says so
 // rather than guessing.
+//
+// A lost anchor is also how the reader learns that its copy of the history is
+// WRONG, not merely behind: a program that clears its history and prints it
+// again (a TUI redrawing for a new width) leaves different lines where the
+// anchor was. So the anchor is long — readerAnchorLines lines, not a few. A
+// short one is found again by coincidence: three blank lines are anywhere, and
+// a redraw that reprints most lines unchanged would hide the one that moved.
+// Found, the anchor means the snapshot's last readerAnchorLines lines are still
+// the pane's, exactly.
 const (
 	// History rows a poll looks back through for the anchor.
 	readerPollRows = 1000
 	// History rows a snapshot takes its anchor from, and the lines it hashes.
-	readerAnchorRows  = 50
-	readerAnchorLines = 3
+	readerAnchorRows  = 120
+	readerAnchorLines = 40
 )
 
 // ReaderNews is what has scrolled into the history since a snapshot: Lines
 // logical lines, when Found; when not, the anchor is gone (cleared, or more
 // than readerPollRows rows of output) and the count is unknown.
+//
+// Screen is a hash of what the pane shows right now. The reader uses it to
+// wait for a pane to SETTLE before it reads one: the pane is resized when the
+// reader's split takes its room, and a full-screen program (a TUI) redraws
+// itself for the new size some time after that — often clearing and
+// reprinting — so a snapshot taken before the screen stops changing is of a
+// layout that is about to go away.
 type ReaderNews struct {
-	Lines int  `json:"lines"`
-	Found bool `json:"found"`
+	Lines  int    `json:"lines"`
+	Found  bool   `json:"found"`
+	Screen string `json:"screen,omitempty"`
 }
 
 // historyTail splits a joined capture of history rows into lines. tmux clamps a
@@ -182,61 +199,100 @@ func countAfterAnchor(tail []string, anchor string) ReaderNews {
 	return ReaderNews{}
 }
 
-// ReaderStatus reads the pane's counters and, against a snapshot's anchor, how
-// many lines have arrived since it. One tmux command list.
+// ReaderStatus reads the pane's counters, how many lines have arrived since a
+// snapshot's anchor, and a hash of the screen. One tmux command list; a marker
+// line separates the history's capture from the screen's.
 func (s *CaptureStore) ReaderStatus(windowID, paneID, anchor string) (ReaderInfo, ReaderNews, error) {
 	target, err := s.readerTarget(windowID, paneID)
 	if err != nil {
 		return ReaderInfo{}, ReaderNews{}, err
 	}
-	out, err := s.run(
-		"display-message", "-p", "-t", target, readerFormat, ";",
-		"capture-pane", "-p", "-J", "-S", "-"+strconv.Itoa(readerPollRows), "-E", "-1", "-t", target)
+	mark, err := readerMarker()
 	if err != nil {
 		return ReaderInfo{}, ReaderNews{}, err
 	}
-	head, text, _ := strings.Cut(out, "\n")
-	info, err := parseReaderInfo(head)
-	if err != nil {
-		return ReaderInfo{}, ReaderNews{}, err
-	}
-	return info, countAfterAnchor(historyTail(text, info.HistSize), anchor), nil
-}
-
-// ReaderSnapshot reads the counters, the anchor and the whole buffer in ONE tmux
-// command list, so all three describe the same moment (tmux runs a `;` list
-// without reading pane output in between). The buffer is -e (colours), -J
-// (logical lines; see above), -S - (from the oldest history row), with the
-// screen's unused rows trimmed off the end. A marker line, unique to the call,
-// separates the anchor's capture from the buffer's.
-func (s *CaptureStore) ReaderSnapshot(windowID, paneID string) (ReaderInfo, string, string, error) {
-	target, err := s.readerTarget(windowID, paneID)
-	if err != nil {
-		return ReaderInfo{}, "", "", err
-	}
-	var nonce [8]byte
-	if _, err := rand.Read(nonce[:]); err != nil {
-		return ReaderInfo{}, "", "", err
-	}
-	mark := "webtmux-reader-" + hex.EncodeToString(nonce[:])
 	out, err := s.run(
 		"display-message", "-p", "-t", target, readerFormat, ";",
-		"capture-pane", "-p", "-J", "-S", "-"+strconv.Itoa(readerAnchorRows), "-E", "-1", "-t", target, ";",
+		"capture-pane", "-p", "-J", "-S", "-"+strconv.Itoa(readerPollRows), "-E", "-1", "-t", target, ";",
 		"display-message", "-p", mark, ";",
-		"capture-pane", "-p", "-e", "-J", "-S", "-", "-t", target)
+		"capture-pane", "-p", "-t", target)
 	if err != nil {
-		return ReaderInfo{}, "", "", err
+		return ReaderInfo{}, ReaderNews{}, err
 	}
 	head, rest, _ := strings.Cut(out, "\n")
 	info, err := parseReaderInfo(head)
 	if err != nil {
-		return ReaderInfo{}, "", "", err
+		return ReaderInfo{}, ReaderNews{}, err
 	}
-	tail, text, ok := strings.Cut(rest, mark+"\n")
+	text, screen, ok := strings.Cut(rest, mark+"\n")
 	if !ok {
-		return ReaderInfo{}, "", "", fmt.Errorf("reader: capture marker missing")
+		return ReaderInfo{}, ReaderNews{}, fmt.Errorf("reader: status marker missing")
 	}
-	return info, trimReaderText(text), readerAnchor(historyTail(tail, info.HistSize)), nil
+	news := countAfterAnchor(historyTail(text, info.HistSize), anchor)
+	news.Screen = hashLines([]string{screen})
+	return info, news, nil
+}
+
+// readerMarker is a line no pane prints, to split one command list's output.
+func readerMarker() (string, error) {
+	var nonce [8]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return "", err
+	}
+	return "webtmux-reader-" + hex.EncodeToString(nonce[:]), nil
+}
+
+// ReaderShot is one snapshot: the pane's counters, its whole buffer, the
+// anchor that names the end of its history, and the hash of its screen (the
+// same hash a status poll reports as ReaderNews.Screen, so the reader can tell
+// when what the pane shows is no longer what it read).
+type ReaderShot struct {
+	Info   ReaderInfo
+	Text   string
+	Anchor string
+	Screen string
+}
+
+// ReaderSnapshot reads the counters, the anchor, the screen and the whole
+// buffer in ONE tmux command list, so all of them describe the same moment
+// (tmux runs a `;` list without reading pane output in between). The buffer is
+// -e (colours), -J (logical lines; see above), -S - (from the oldest history
+// row), with the screen's unused rows trimmed off the end. A marker line, unique
+// to the call, separates the captures.
+func (s *CaptureStore) ReaderSnapshot(windowID, paneID string) (ReaderShot, error) {
+	target, err := s.readerTarget(windowID, paneID)
+	if err != nil {
+		return ReaderShot{}, err
+	}
+	mark, err := readerMarker()
+	if err != nil {
+		return ReaderShot{}, err
+	}
+	out, err := s.run(
+		"display-message", "-p", "-t", target, readerFormat, ";",
+		"capture-pane", "-p", "-J", "-S", "-"+strconv.Itoa(readerAnchorRows), "-E", "-1", "-t", target, ";",
+		"display-message", "-p", mark, ";",
+		"capture-pane", "-p", "-t", target, ";",
+		"display-message", "-p", mark, ";",
+		"capture-pane", "-p", "-e", "-J", "-S", "-", "-t", target)
+	if err != nil {
+		return ReaderShot{}, err
+	}
+	head, rest, _ := strings.Cut(out, "\n")
+	info, err := parseReaderInfo(head)
+	if err != nil {
+		return ReaderShot{}, err
+	}
+	parts := strings.SplitN(rest, mark+"\n", 3)
+	if len(parts) != 3 {
+		return ReaderShot{}, fmt.Errorf("reader: capture marker missing")
+	}
+	return ReaderShot{
+		Info:   info,
+		Text:   trimReaderText(parts[2]),
+		Anchor: readerAnchor(historyTail(parts[0], info.HistSize)),
+		Screen: hashLines([]string{parts[1]}),
+	}, nil
 }
 
 // trimReaderText drops the blank rows below the last line of output, and the

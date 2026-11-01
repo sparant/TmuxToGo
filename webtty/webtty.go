@@ -59,6 +59,12 @@ type WebTTY struct {
 	// across every connection (set alongside tmuxCtrl). Kept off the per-connection
 	// TmuxController so "one capture per window across all connections" is intrinsic.
 	captureProvider CaptureProvider
+
+	// ptySize is the size this connection last gave its pty (0×0 = never), for
+	// the scrollback reader to wait until tmux has taken it in (reader.go).
+	ptySizeMu sync.Mutex
+	ptyCols   int
+	ptyRows   int
 }
 
 // DefaultBufferSize bounds a SINGLE client->server message (wsWrapper.Read
@@ -311,6 +317,9 @@ func (wt *WebTTY) handleMasterReadEvent(data []byte) error {
 		}
 
 		wt.slave.ResizeTerminal(columns, rows)
+		wt.ptySizeMu.Lock()
+		wt.ptyCols, wt.ptyRows = columns, rows
+		wt.ptySizeMu.Unlock()
 
 	default:
 		// Check if it's a tmux message

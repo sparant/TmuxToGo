@@ -1,6 +1,7 @@
 package tmux
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 )
@@ -79,4 +80,36 @@ func countTTY(rows []clientRow, tty string) int {
 		}
 	}
 	return n
+}
+
+// ClientSize is the size tmux holds for OUR client (the pane's pty): the size
+// the pty last told it. Comparing it with the size the server last gave the pty
+// says whether tmux has taken a resize in yet — tmux hears of one only when
+// its client process gets SIGWINCH and passes it on, some time after the pty
+// was resized. The scrollback reader waits on it (webtty/reader.go).
+func (c *Controller) ClientSize() (width, height int, err error) {
+	out, err := c.runTmux("list-clients", "-F", "#{client_pid}|#{client_width}|#{client_height}|#{client_tty}")
+	if err != nil {
+		return 0, 0, err
+	}
+	var rows []clientRow
+	sizes := map[clientRow][2]int{}
+	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+		f := strings.SplitN(line, clientsSep, 4)
+		if len(f) < 4 {
+			continue
+		}
+		pid, _ := strconv.Atoi(f[0])
+		w, _ := strconv.Atoi(f[1])
+		h, _ := strconv.Atoi(f[2])
+		r := clientRow{pid: pid, tty: f[3]}
+		rows = append(rows, r)
+		sizes[r] = [2]int{w, h}
+	}
+	id := c.ident()
+	r, ok := findClient(rows, id.clientPID, id.clientTTY)
+	if !ok {
+		return 0, 0, fmt.Errorf("our tmux client is not attached")
+	}
+	return sizes[r][0], sizes[r][1], nil
 }

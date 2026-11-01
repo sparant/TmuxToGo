@@ -104,7 +104,7 @@ type CaptureProvider interface {
 	// ReaderSnapshot / ReaderStatus are the scrollback reader's reads: the whole
 	// buffer with colours, the pane's counters and an anchor naming the end of
 	// its history; or the counters and what has arrived since that anchor.
-	ReaderSnapshot(windowID, paneID string) (info tmux.ReaderInfo, text, anchor string, err error)
+	ReaderSnapshot(windowID, paneID string) (tmux.ReaderShot, error)
 	ReaderStatus(windowID, paneID, anchor string) (tmux.ReaderInfo, tmux.ReaderNews, error)
 	// HistoryReport is one window's scrollback ACCOUNTING — how big each pane's
 	// buffer is and how much of it holds anything. Read-only, so it belongs here

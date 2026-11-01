@@ -771,6 +771,12 @@ export class SplitManager {
     this.tree = splitLeaf(this.tree, unit.region, reader.region, ROW);
     this.readers.push(reader);
     this._renderLayout();
+    // The split narrowed the live region. Tell tmux NOW, before the reader's
+    // first read goes out on the same connection: its ResizeObserver would send
+    // the same size, but only after layout, behind the read. The server then
+    // holds the read until tmux has taken the size in (webtty/reader.go).
+    unit.fit();
+    unit.sendResize();
     reader.init();
     reader.focus();
     return reader;

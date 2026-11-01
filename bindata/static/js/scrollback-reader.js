@@ -31,13 +31,41 @@ export function terminalText(text) {
 // output than the poll looks back through) the count is unknown, and the badge
 // says there is new output without making a number up. '' when there is
 // nothing to say.
-export function newsLabel(news) {
+//
+// With no new lines, the screen can still have changed — a program redrawing
+// in place (a status line, a spinner, a full-screen program laying itself out
+// again for a new width). The snapshot's last screenful is then not what the
+// pane shows, which the badge says too when it is given the snapshot's screen
+// hash to compare with the poll's.
+export function newsLabel(news, snapScreen = '') {
   if (!news) return '';
   if (!news.found) return '↓ new output';
   const n = Number(news.lines) || 0;
-  if (!n) return '';
-  return `↓ ${n.toLocaleString()} new line${n === 1 ? '' : 's'}`;
+  if (n) return `↓ ${n.toLocaleString()} new line${n === 1 ? '' : 's'}`;
+  if (snapScreen && news.screen && news.screen !== snapScreen) return '↓ updated';
+  return '';
 }
+
+// Whether a poll says the reader's copy is out of date in a way the reader
+// should put right by itself — re-read in place, without being asked — rather
+// than leave to the badge. Not "something new arrived" (that is the badge's,
+// and the reader stays put for it), but evidence that what it holds is wrong:
+//
+//   'width'  the pane is not the width the snapshot was taken at. A program in
+//            the pane lays its output out for its width, so a copy re-wrapped
+//            by the browser is a guess at what it will draw;
+//   'anchor' the history lines the snapshot was anchored on are gone. That is
+//            a program clearing its history to draw it all again (as a TUI
+//            redrawing for a new size does), or clear-history: either way the
+//            history the reader holds is no longer the pane's.
+//
+// '' when neither. No timing is involved: each is a fact about the pane now.
+export function staleReason({ snapWidth, info, news }) {
+  if (info?.width && snapWidth && info.width !== snapWidth) return 'width';
+  if (news && !news.found) return 'anchor';
+  return '';
+}
+
 
 // Where a re-read should put the view to keep your place: the same distance
 // from the end as before, plus the rows that arrived in between, then nudged to
@@ -54,3 +82,4 @@ export function keepPlace({ oldLength, oldTop, topText, added, newLength, rowTex
   }
   return guess;
 }
+

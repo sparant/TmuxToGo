@@ -12,8 +12,19 @@
 // wrap where tmux wrapped them and the reader looks like the pane. A region
 // narrower than that scrolls sideways rather than re-wrapping, which would pull
 // apart anything drawn for that width (tables, boxes, progress bars). When the
-// pane is resized the terminal is resized with it and re-wraps its copy the way
-// tmux re-wraps the pane's history — no re-read, and the reading position holds.
+// pane is resized the terminal is resized with it at once, and re-wraps its copy
+// the way tmux re-wraps the pane's history — and then reads the buffer again in
+// place, because a program in the pane lays itself out for its width and only a
+// re-read shows what it drew (staleReason in scrollback-reader.js).
+//
+// Resizes and the first read: opening a reader splits the view, so the live
+// pane is resized at the same moment the reader first reads it. The browser
+// sends that resize before the reader's request, and the server takes the
+// snapshot only once tmux has the new size (webtty/reader.go awaitClientSize).
+// What the program in the pane then does about the new size — when it redraws,
+// whether it clears its history first — nothing outside it can know, so the
+// reader does not try to wait for it: it re-reads when a poll shows its copy is
+// wrong, and the badge says when the screen has changed under it.
 //
 // Find: the find bar searches a reader when the reader was the last thing
 // clicked or typed into (SplitManager.findReader). The buffer searched is this
@@ -26,7 +37,7 @@ import { copyBuffers } from './copy-buffer-store.js';
 import { HighlightLayer } from './highlight-layer.js';
 import { FONT_SIZE_DEFAULT, loadFontSize } from './font-size.js';
 import { fontStack, loadFontFamily } from './font-family.js';
-import { READER_POLL_MS, terminalText, newsLabel, keepPlace } from './scrollback-reader.js';
+import { READER_POLL_MS, terminalText, newsLabel, keepPlace, staleReason } from './scrollback-reader.js';
 
 // Room left beside the columns: the .xterm padding (8px a side, index.html) and
 // the vertical scrollbar, which the reader shows — unlike a live region, it has
@@ -62,6 +73,9 @@ export class ReaderView {
     this._closed = false;
     this._gone = false;        // the pane no longer exists
     this._afterLoad = 'bottom';
+    this._loaded = false;      // a snapshot has been drawn
+    this.snapWidth = 0;        // the pane's width when the snapshot was taken
+    this.snapScreen = '';      // the hash of its screen then (pkg/tmux ReaderShot)
 
     const region = document.createElement('div');
     region.className = 'region reader-region';
@@ -159,9 +173,11 @@ export class ReaderView {
   // Ask for a snapshot. 'bottom' lands on the newest line; 'keep' stays on the
   // line you were reading (keepPlace).
   reload(after = 'bottom') {
-    if (this._closed || this._loading) return;
+    if (this._closed || this._loading || this._writing) return;
     this._afterLoad = after;
     const buf = this.terminal?.buffer.active;
+    // At the end, "keep your place" means stay at the end.
+    this._atEnd = !!buf && buf.viewportY >= buf.baseY;
     this._keep = buf && {
       oldLength: buf.length,
       oldTop: buf.viewportY,
@@ -206,10 +222,20 @@ export class ReaderView {
       this._applySnapshot(msg, info, atob(msg.data || ''));
       return;
     }
+    // A poll about another copy than the one on screen: sent before the read
+    // that replaced it, or answered while that read is still on its way.
+    if (this._loading || this._writing || (msg.anchor || '') !== this.anchor) return;
     this.info = info;
     if (info.dead) this._setStatus('pane exited');
-    // The pane was resized: re-wrap the copy the way tmux re-wrapped the pane.
+    // The pane was resized: re-wrap the copy now, the way tmux re-wrapped the
+    // pane, so the reader is the right width while the re-read is on its way.
     if (info.width && info.width !== this.terminal.cols) this._resizeCols(info.width);
+    // The copy is wrong (a different width, or a history the pane has since
+    // cleared and redrawn): read it again where you are.
+    if (this._loaded && staleReason({ snapWidth: this.snapWidth, info, news: msg.news })) {
+      this.reload('keep');
+      return;
+    }
     this.news = msg.news || null;
     this._paintNew();
   }
@@ -221,6 +247,9 @@ export class ReaderView {
     this.anchor = msg.anchor || '';
     this.news = null;
     this._gone = false;
+    this._loaded = true;
+    this.snapWidth = info.width || 0;
+    this.snapScreen = msg.screen || '';
     // atob gives one char per byte; the buffer is UTF-8.
     const text = new TextDecoder().decode(Uint8Array.from(binary, (c) => c.charCodeAt(0)));
     const lines = (text.match(/\n/g) || []).length;
@@ -228,9 +257,11 @@ export class ReaderView {
     t.options.scrollback = Math.max(1000, lines * 2 + 100);
     this._resizeCols(info.width || t.cols);
     // Hide the cursor: there is no prompt here to put it at.
+    this._writing = true;
     t.write('\x1b[?25l' + terminalText(text), () => {
+      this._writing = false;
       const buf = t.buffer.active;
-      if (this._afterLoad === 'keep' && this._keep) {
+      if (this._afterLoad === 'keep' && this._keep && !this._atEnd) {
         t.scrollToLine(keepPlace({
           ...this._keep,
           newLength: buf.length,
@@ -297,12 +328,14 @@ export class ReaderView {
   }
 
   _paintNew() {
-    const label = newsLabel(this.news);
+    const label = newsLabel(this.news, this.snapScreen);
     this._newEl.hidden = !label;
     this._newEl.textContent = label;
     this._newEl.title = this.news && !this.news.found
       ? 'More output than can be counted arrived since this snapshot, or the pane was cleared. Click to read it again.'
-      : 'Output that arrived since this snapshot. Click to read the buffer again and jump to the end.';
+      : this.news?.lines
+        ? 'Output that arrived since this snapshot. Click to read the buffer again and jump to the end.'
+        : 'What the pane shows has changed since this snapshot — redrawn in place, with nothing new scrolled into its history. Click to read it again.';
   }
 
   _setStatus(text) {

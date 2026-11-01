@@ -1,23 +1,26 @@
 package webtty
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"log"
+	"time"
 
 	"webtmux/pkg/tmux"
 )
 
 // readerOutcome is one TmuxReaderData frame. Text says whether it answers a
 // snapshot (Data is the buffer, Anchor names the end of its history) or a poll
-// (News is what has arrived since the anchor the poll carried).
+// (News is what has arrived since Anchor, the anchor the poll carried).
 type readerOutcome struct {
 	Token  int              `json:"token"`
 	Text   bool             `json:"text"`
 	Info   tmux.ReaderInfo  `json:"info"`
 	Data   string           `json:"data,omitempty"`
 	Anchor string           `json:"anchor,omitempty"`
+	Screen string           `json:"screen,omitempty"`
 	News   *tmux.ReaderNews `json:"news,omitempty"`
 	Error  string           `json:"error,omitempty"`
 }
@@ -26,7 +29,8 @@ type readerOutcome struct {
 //
 // A snapshot is the same unbounded `capture-pane -S -` as a save or a find, so
 // it takes the same one-at-a-time slot and is refused, with a reason, while
-// another is in flight. A status poll is one tmux command list — a
+// another is in flight. It is taken only once tmux has caught up with this
+// connection's last resize (awaitClientSize). A status poll is one tmux command list — a
 // display-message and a capture of the last rows of history; it runs on its
 // own goroutine too, so a slow tmux never stalls this connection's reads.
 func (wt *WebTTY) handleReaderRequest(payload []byte) error {
@@ -54,15 +58,20 @@ func (wt *WebTTY) handleReaderRequest(payload []byte) error {
 		var err error
 		if req.Text {
 			defer wt.scrollbacks.end()
-			var text string
-			out.Info, text, out.Anchor, err = wt.captureProvider.ReaderSnapshot(req.WindowID, req.PaneID)
+			wt.awaitClientSize(ctx)
+			var shot tmux.ReaderShot
+			shot, err = wt.captureProvider.ReaderSnapshot(req.WindowID, req.PaneID)
 			if err == nil {
-				out.Data = base64.StdEncoding.EncodeToString([]byte(text))
+				out.Info, out.Anchor, out.Screen = shot.Info, shot.Anchor, shot.Screen
+				out.Data = base64.StdEncoding.EncodeToString([]byte(shot.Text))
 			}
 		} else {
 			var news tmux.ReaderNews
 			out.Info, news, err = wt.captureProvider.ReaderStatus(req.WindowID, req.PaneID, req.Anchor)
 			out.News = &news
+			// Which snapshot this answers: a reply can land after the reader has
+			// read again, and the news in it is about the copy it no longer holds.
+			out.Anchor = req.Anchor
 		}
 		if ctx != nil && ctx.Err() != nil {
 			return
@@ -76,6 +85,58 @@ func (wt *WebTTY) handleReaderRequest(payload []byte) error {
 		}
 	}()
 	return nil
+}
+
+// readerResizeWait bounds awaitClientSize. Not a guess at how long a resize
+// takes: the wait ends the moment tmux reports the size. It is only the point
+// at which a client that will never report it (detached, or a tmux that
+// refused the size) stops holding the read up.
+const readerResizeWait = 2 * time.Second
+
+// awaitClientSize waits until tmux holds this connection's client at the size
+// the pty was last given. Opening a reader splits the view, and the browser
+// sends the live region's new size before it asks for the snapshot, on this
+// same connection — so the resize has reached the pty by now. tmux, though,
+// learns of it only when its client process gets SIGWINCH and passes it on;
+// a snapshot taken before that reads the pane at its old size. Once tmux has
+// the client's size it has resized the window and pane with it, in the same
+// step.
+func (wt *WebTTY) awaitClientSize(ctx context.Context) {
+	sizer, ok := wt.tmuxCtrl.(interface{ ClientSize() (int, int, error) })
+	if !ok {
+		return
+	}
+	wt.ptySizeMu.Lock()
+	cols, rows := wt.ptyCols, wt.ptyRows
+	wt.ptySizeMu.Unlock()
+	if cols == 0 || rows == 0 {
+		return
+	}
+	deadline := time.Now().Add(readerResizeWait)
+	for {
+		w, h, err := sizer.ClientSize()
+		if err != nil || (w == cols && h == rows) {
+			return
+		}
+		if time.Now().After(deadline) {
+			log.Printf("scrollback reader: tmux still has the client at %dx%d, not %dx%d; reading anyway", w, h, cols, rows)
+			return
+		}
+		select {
+		case <-time.After(20 * time.Millisecond):
+		case <-ctxDone(ctx):
+			return
+		}
+	}
+}
+
+// ctxDone is ctx.Done(), or a channel that never closes for a nil ctx (a
+// handler driven directly by a test).
+func ctxDone(ctx context.Context) <-chan struct{} {
+	if ctx == nil {
+		return nil
+	}
+	return ctx.Done()
 }
 
 func (wt *WebTTY) sendReader(out readerOutcome) error {
