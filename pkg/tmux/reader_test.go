@@ -56,14 +56,14 @@ func TestReaderTargetRefusesNonPaneIDs(t *testing.T) {
 	if _, _, err := s.ReaderStatus("", "=evil", ""); err == nil {
 		t.Fatal("expected a refusal")
 	}
-	if _, _, _, err := s.ReaderSnapshot("", ""); err == nil {
+	if _, err := s.ReaderSnapshot("", ""); err == nil {
 		t.Fatal("expected a refusal with neither pane nor window")
 	}
 }
 
 func TestAnchorCountsLinesAfterIt(t *testing.T) {
 	snap := []string{"cut-off", "a", "b", "c", "d", "partial"}
-	anchor := readerAnchor(snap) // b, c, d
+	anchor := readerAnchor(snap) // a, b, c, d: every complete line, when fewer than readerAnchorLines
 	if anchor == "" {
 		t.Fatal("no anchor")
 	}
@@ -72,12 +72,14 @@ func TestAnchorCountsLinesAfterIt(t *testing.T) {
 		tail []string
 		want ReaderNews
 	}{
-		{"nothing new", []string{"x", "a", "b", "c", "d", "partial"}, ReaderNews{0, true}},
-		{"the partial line completed, nothing else", []string{"b", "c", "d", "partial-now-complete"}, ReaderNews{0, true}},
-		{"two new", []string{"b", "c", "d", "partial", "n1", "n2"}, ReaderNews{2, true}},
+		{"nothing new", []string{"x", "a", "b", "c", "d", "partial"}, ReaderNews{Lines: 0, Found: true}},
+		{"the partial line completed, nothing else", []string{"a", "b", "c", "d", "partial-now-complete"}, ReaderNews{Lines: 0, Found: true}},
+		{"two new", []string{"a", "b", "c", "d", "partial", "n1", "n2"}, ReaderNews{Lines: 2, Found: true}},
 		// The anchor's lines repeated in older output: the LAST occurrence counts.
-		{"repeat", []string{"b", "c", "d", "partial", "b", "c", "d", "p", "n1"}, ReaderNews{1, true}},
+		{"repeat", []string{"a", "b", "c", "d", "partial", "a", "b", "c", "d", "p", "n1"}, ReaderNews{Lines: 1, Found: true}},
 		{"gone", []string{"n1", "n2"}, ReaderNews{}},
+		// Reprinted with one line changed (a redraw for a new width): not the same history.
+		{"rewritten", []string{"a", "b", "C", "d", "partial"}, ReaderNews{}},
 	}
 	for _, tc := range cases {
 		if got := countAfterAnchor(tc.tail, anchor); got != tc.want {
@@ -88,7 +90,7 @@ func TestAnchorCountsLinesAfterIt(t *testing.T) {
 	if readerAnchor([]string{"a", "b"}) != "" {
 		t.Fatal("expected no anchor")
 	}
-	if got := countAfterAnchor([]string{"a", "b", "c"}, ""); got != (ReaderNews{3, true}) {
+	if got := countAfterAnchor([]string{"a", "b", "c"}, ""); got != (ReaderNews{Lines: 3, Found: true}) {
 		t.Fatalf("no anchor: %+v", got)
 	}
 	// Trailing spaces do not matter (a re-wrap can change them).
@@ -118,13 +120,13 @@ func TestLiveReaderSnapshotAndNews(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := newCaptureStoreWithRunner(run, time.Now)
-	var info ReaderInfo
-	var text, anchor string
+	var shot ReaderShot
 	waitFor(t, run, func() bool {
 		var err error
-		info, text, anchor, err = s.ReaderSnapshot("", pane)
-		return err == nil && strings.Contains(stripSGR(text), "L150-")
+		shot, err = s.ReaderSnapshot("", pane)
+		return err == nil && strings.Contains(stripSGR(shot.Text), "L150-")
 	})
+	info, text, anchor := shot.Info, shot.Text, shot.Anchor
 	if info.Width != 40 || info.Height != 5 || info.HistLimit != 200 {
 		t.Fatalf("geometry: %+v", info)
 	}
@@ -146,8 +148,12 @@ func TestLiveReaderSnapshotAndNews(t *testing.T) {
 	}
 
 	_, news, err := s.ReaderStatus("", pane, anchor)
-	if err != nil || !news.Found || news.Lines > 1 {
+	if err != nil || !news.Found || news.Lines > 1 || news.Screen == "" {
 		t.Fatalf("idle poll: %+v %v", news, err)
+	}
+	// The screen hash is the snapshot's while the screen holds still.
+	if news.Screen != shot.Screen {
+		t.Fatalf("idle pane: status screen %q, snapshot screen %q", news.Screen, shot.Screen)
 	}
 
 	// 40 more lines (80 rows: past the 200-row limit, so tmux trims) and a resize.
@@ -161,8 +167,9 @@ func TestLiveReaderSnapshotAndNews(t *testing.T) {
 	if _, err := run("resize-window", "-t", "live:rd", "-x", "100"); err != nil {
 		t.Fatal(err)
 	}
+	idleScreen := news.Screen
 	st, news, err := s.ReaderStatus("", pane, anchor)
-	if err != nil || st.Width != 100 {
+	if err != nil || st.Width != 100 || news.Screen == idleScreen {
 		t.Fatalf("status: %+v %v", st, err)
 	}
 	// The command line itself, then M1..M40 — less whatever is still on the

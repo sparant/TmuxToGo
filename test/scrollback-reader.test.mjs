@@ -40,3 +40,24 @@ test('keepPlace stays the same distance from the end, plus what arrived', () => 
   // Never above the top.
   assert.equal(keepPlace({ oldLength: 150, oldTop: 0, topText: '', added: 500, newLength: 200, rowText: () => '' }), 0);
 });
+
+
+test('the badge says "updated" when only the screen changed', async () => {
+  const { newsLabel } = await import('../resources/js/scrollback-reader.js');
+  assert.equal(newsLabel({ lines: 0, found: true, screen: 'a' }, 'a'), '');
+  assert.equal(newsLabel({ lines: 0, found: true, screen: 'b' }, 'a'), '↓ updated');
+  // New lines say how many, whatever the screen did.
+  assert.equal(newsLabel({ lines: 2, found: true, screen: 'b' }, 'a'), '↓ 2 new lines');
+  // No snapshot screen to compare with (an older server): no claim.
+  assert.equal(newsLabel({ lines: 0, found: true, screen: 'b' }), '');
+});
+
+test('the reader corrects itself only on evidence its copy is wrong', async () => {
+  const { staleReason } = await import('../resources/js/scrollback-reader.js');
+  const found = { lines: 0, found: true, screen: 'x' };
+  assert.equal(staleReason({ snapWidth: 80, info: { width: 80 }, news: found }), '');
+  assert.equal(staleReason({ snapWidth: 80, info: { width: 60 }, news: found }), 'width');
+  assert.equal(staleReason({ snapWidth: 80, info: { width: 80 }, news: { found: false } }), 'anchor');
+  // Output arriving, or the screen changing, is the badge's business.
+  assert.equal(staleReason({ snapWidth: 80, info: { width: 80 }, news: { lines: 40, found: true, screen: 'y' } }), '');
+});

@@ -223,9 +223,9 @@ func (c *countingCapture) CaptureFindBuffer(windowID string) (string, string, er
 }
 
 // ReaderSnapshot reads through the same scrollback fields, for the same reason.
-func (c *countingCapture) ReaderSnapshot(windowID, paneID string) (tmux.ReaderInfo, string, string, error) {
+func (c *countingCapture) ReaderSnapshot(windowID, paneID string) (tmux.ReaderShot, error) {
 	text, err := c.CaptureScrollback(windowID)
-	return tmux.ReaderInfo{PaneID: "%7", Width: 80, Height: 24}, text, "3:abc", err
+	return tmux.ReaderShot{Info: tmux.ReaderInfo{PaneID: "%7", Width: 80, Height: 24}, Text: text, Anchor: "3:abc"}, err
 }
 
 func (c *countingCapture) ReaderStatus(windowID, paneID, anchor string) (tmux.ReaderInfo, tmux.ReaderNews, error) {
