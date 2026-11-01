@@ -58,11 +58,20 @@ export function newsLabel(news, snapScreen = '') {
 //            a program clearing its history to draw it all again (as a TUI
 //            redrawing for a new size does), or clear-history: either way the
 //            history the reader holds is no longer the pane's.
+//   'unanchored'  the snapshot had too little history to anchor on (anchor ''),
+//            and anything has changed since — lines added or the screen
+//            redrawn. Without an anchor nothing tells new output from a
+//            rewrite, so every change is treated as one. This is how a read
+//            that landed between a program clearing its history and drawing
+//            it again (a blank copy) puts itself right; and a copy with
+//            no history has no place in it to lose.
 //
-// '' when neither. No timing is involved: each is a fact about the pane now.
-export function staleReason({ snapWidth, info, news }) {
+// '' when none. No timing is involved: each is a fact about the pane now.
+export function staleReason({ snapWidth, info, news, anchor = null, snapScreen = '' }) {
   if (info?.width && snapWidth && info.width !== snapWidth) return 'width';
   if (news && !news.found) return 'anchor';
+  if (anchor === '' && news && ((Number(news.lines) || 0) > 0
+    || (news.screen && news.screen !== snapScreen))) return 'unanchored';
   return '';
 }
 

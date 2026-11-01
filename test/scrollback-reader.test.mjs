@@ -61,3 +61,17 @@ test('the reader corrects itself only on evidence its copy is wrong', async () =
   // Output arriving, or the screen changing, is the badge's business.
   assert.equal(staleReason({ snapWidth: 80, info: { width: 80 }, news: { lines: 40, found: true, screen: 'y' } }), '');
 });
+
+test('a snapshot with no history to anchor on re-reads on any change', async () => {
+  const { staleReason } = await import('../resources/js/scrollback-reader.js');
+  const info = { width: 80 };
+  const base = { snapWidth: 80, info, anchor: '', snapScreen: 's' };
+  // Taken between a clear and the redraw: the redraw scrolls lines into history…
+  assert.equal(staleReason({ ...base, news: { lines: 32, found: true, screen: 's' } }), 'unanchored');
+  // …or only repaints the screen.
+  assert.equal(staleReason({ ...base, news: { lines: 0, found: true, screen: 't' } }), 'unanchored');
+  // Nothing changed: leave it.
+  assert.equal(staleReason({ ...base, news: { lines: 0, found: true, screen: 's' } }), '');
+  // With an anchor, the same news is the badge's.
+  assert.equal(staleReason({ ...base, anchor: '40:abc', news: { lines: 32, found: true, screen: 't' } }), '');
+});

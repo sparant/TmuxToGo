@@ -234,7 +234,9 @@ export class ReaderView {
     if (info.width && info.width !== this.terminal.cols) this._resizeCols(info.width);
     // The copy is wrong (a different width, or a history the pane has since
     // cleared and redrawn): read it again where you are.
-    if (this._loaded && staleReason({ snapWidth: this.snapWidth, info, news: msg.news })) {
+    if (this._loaded && staleReason({
+      snapWidth: this.snapWidth, info, news: msg.news, anchor: this.anchor, snapScreen: this.snapScreen,
+    })) {
       this.reload('keep');
       return;
     }
