@@ -26,8 +26,14 @@
 // reader does not try to wait for it: it re-reads when a poll shows its copy is
 // wrong, and the badge says when the screen has changed under it.
 //
-// Find: the find bar searches a reader when the reader was the last thing
-// clicked or typed into (SplitManager.findReader). The buffer searched is this
+// Views: a reader is a view of the split like any other. The SplitManager builds
+// its region and header strip, places, focuses, moves and closes it with the same
+// code as a live view (SplitManager "views"); this class only draws the buffer.
+// Focusing it does not change which live view the toolbar and sidebar act on
+// (SplitManager.focusedUnit); it is SplitManager.findReader.
+//
+// Find: the find bar searches a reader while it is the focused view
+// (SplitManager.findReader). The buffer searched is this
 // terminal's own rows (bufferText), so a match is shown by scrolling here
 // (reveal), never by sending anything to tmux — the live pane is left alone.
 // Pinned finds are drawn over it by the same HighlightLayer a live region uses.
@@ -48,19 +54,17 @@ const SCROLLBAR_PX = 12;
 let nextId = 0;
 
 export class ReaderView {
-  // send({paneId, windowId, text, anchor}) issues a read and returns false when no
-  // connection could take it; onClose asks the manager to take the region out.
-  // onFocus(reader) says the reader was clicked or given the keyboard;
-  // onLoaded(reader) that a snapshot has been written into it.
-  constructor({ windowId, title, send, onClose, onEscape, onFocus, onLoaded }) {
+  // region and head are the region and header strip the SplitManager builds for
+  // every view (_newRegion); the reader fills in the rest. send({paneId, windowId,
+  // text, anchor}) issues a read and returns false when no connection could take
+  // it; onLoaded(reader) says a snapshot has been written into it.
+  constructor({ region, head, windowId, title, send, onEscape, onLoaded }) {
     this.id = ++nextId;
     this.windowId = windowId;
     this.paneId = '';
     this.title = title;
     this._send = send;
-    this._onClose = onClose;
     this._onEscape = onEscape;
-    this._onFocus = onFocus;
     this._onLoaded = onLoaded;
     // Set by the SplitManager, as for a TerminalUnit: the pinned finds, and the
     // find in progress while this reader is the one being searched.
@@ -77,37 +81,35 @@ export class ReaderView {
     this.snapWidth = 0;        // the pane's width when the snapshot was taken
     this.snapScreen = '';      // the hash of its screen then (pkg/tmux ReaderShot)
 
-    const region = document.createElement('div');
-    region.className = 'region reader-region';
-    const head = document.createElement('div');
-    head.className = 'reader-head';
+    // The strip (components/region-head.js) already has the label, move and close
+    // every view has. The reader adds re-read to its controls, and shows its icon,
+    // its status and the new-output badge beside the label.
+    head.classList.add('reader-head');
     head.innerHTML = `
-      <span class="reader-icon" aria-hidden="true">≣</span>
-      <span class="reader-title"></span>
+      <span slot="lead" class="reader-icon" aria-hidden="true">≣</span>
       <span class="reader-status"></span>
-      <button class="reader-new" hidden></button>
-      <button class="reader-btn reader-refresh" aria-label="Re-read the buffer here"
-        title="Re-read the buffer, keeping your place">↻</button>
-      <button class="reader-btn reader-close" aria-label="Close the scrollback reader"
-        title="Close the reader">×</button>`;
+      <button class="reader-new" hidden></button>`;
+    head.label = title;
+    head.actions = [{
+      key: 'refresh',
+      glyph: '↻',
+      label: 'Re-read the buffer here',
+      tip: 'Re-read the buffer, keeping your place.',
+      run: () => this.reload('keep'),
+    }];
     const body = document.createElement('div');
     body.className = 'reader-body';
     const term = document.createElement('div');
     term.className = 'reader-term';
     body.appendChild(term);
-    region.append(head, body);
+    region.appendChild(body);
     this.region = region;
+    this.head = head;
     this._body = body;
     this._termEl = term;
-    this._titleEl = head.querySelector('.reader-title');
     this._statusEl = head.querySelector('.reader-status');
     this._newEl = head.querySelector('.reader-new');
-    this._titleEl.textContent = title;
     this._newEl.addEventListener('click', () => this.reload('bottom'));
-    head.querySelector('.reader-refresh').addEventListener('click', () => this.reload('keep'));
-    head.querySelector('.reader-close').addEventListener('click', () => this._onClose?.(this));
-    region.addEventListener('mousedown', () => this._onFocus?.(this), true);
-    region.addEventListener('focusin', () => this._onFocus?.(this));
   }
 
   // Open the terminal. The region must be in the DOM (xterm measures it).
@@ -232,7 +234,9 @@ export class ReaderView {
     if (info.width && info.width !== this.terminal.cols) this._resizeCols(info.width);
     // The copy is wrong (a different width, or a history the pane has since
     // cleared and redrawn): read it again where you are.
-    if (this._loaded && staleReason({ snapWidth: this.snapWidth, info, news: msg.news })) {
+    if (this._loaded && staleReason({
+      snapWidth: this.snapWidth, info, news: msg.news, anchor: this.anchor, snapScreen: this.snapScreen,
+    })) {
       this.reload('keep');
       return;
     }

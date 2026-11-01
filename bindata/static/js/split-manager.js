@@ -47,7 +47,7 @@ import {
 } from './recents-strip.js';
 import { planRegionMove } from './region-move.js';
 import {
-  ROW, COL, leaf, splitLeaf, splitAll, removeLeaf, replaceKey, moveBranch, focusAfterClose,
+  ROW, COL, leaf, leaves, splitLeaf, splitAll, removeLeaf, replaceKey, moveBranch, focusAfterClose,
   toShape, fromShape, shapeSignature, sizesOf, withSizes, setSizesAt, mapKeys,
 } from './split-tree.js';
 import { windowTitle } from './window-label.js';
@@ -79,15 +79,17 @@ export class SplitManager {
   constructor(container) {
     this.container = container;   // #app — holds .region elements, .divider bars, and the shared sidebar
     this.units = [];
-    // Scrollback readers (reader-view.js): regions of the split tree that are NOT
-    // units — no tmux client, no session, not focusable as a view, never saved in
-    // the shared split. Their reads are matched back to them by token.
+    // Scrollback readers (reader-view.js): views of the split tree that are NOT
+    // units — no tmux client, no session, never saved in the shared split. Their
+    // reads are matched back to them by token.
     this.readers = [];
-    // The reader the find bar searches: the one last clicked or typed into,
-    // until a live region is focused again. null = the focused live region.
-    this.findReader = null;
     this._readerToken = 0;
     this._readerByToken = new Map();
+    // The focused view, of either kind (focus). focusedUnit is the live view the
+    // toolbar, sidebar and window commands act on: the focused view, or while a
+    // reader has the focus, the live view focused last — a reader has no window
+    // of its own for them to act on.
+    this.focusedView = null;
     this.focusedUnit = null;
     // The split's shape (split-tree.js), keyed by each unit's REGION element: regions
     // exist (and are in the DOM) before their unit does, because xterm measures its
@@ -315,30 +317,19 @@ export class SplitManager {
   addUnit({ sessionName = null, primary = false, from = null, dir = ROW, span = false } = {}) {
     if (sessionName === null) sessionName = this.genSessionName();
 
-    // Region DOM = the view's header strip (shown only while split — see
-    // components/region-head.js) above the terminal area. The sidebar is shared, not
-    // per-region.
-    const region = document.createElement('div');
-    region.className = 'region';
+    // The region, with the terminal area below its strip. The sidebar is shared,
+    // not per-region.
+    const { region, head } = this._newRegion();
     region.dataset.session = sessionName || 'primary';
-    const head = document.createElement('webtmux-region-head');
-    region.appendChild(head);
     const term = document.createElement('div');
     term.className = 'region-term';
     region.appendChild(term);
     // Into the tree, and so into the DOM, BEFORE the unit opens its terminal on it.
-    const split = (from || this.focusedUnit)?.region;
-    if (!this.tree) this.tree = leaf(region);
-    else if (span) this.tree = splitAll(this.tree, region, dir);
-    else this.tree = split ? splitLeaf(this.tree, split, region, dir) : splitAll(this.tree, region, dir);
-    this._renderLayout();
+    this._placeRegion(region, { from, dir, span });
 
     const unit = new TerminalUnit({ sessionName, terminalEl: term, primary });
     unit.region = region;
     unit.head = head;
-    head.manager = this;
-    head.unit = unit;
-    this._watchHeadProximity(region, head);
     // Back-reference so components bound to a unit (the shared sidebar) can reach
     // app-wide services — chiefly the one HoverPreview every switcher goes through.
     unit.manager = this;
@@ -396,8 +387,7 @@ export class SplitManager {
         if (sb && !sb.collapsed && !sb.pinned) sb.collapsed = true;
       }
     };
-    // Clicking anywhere in the region (even outside the terminal) focuses it.
-    region.addEventListener('mousedown', () => this.focus(unit), true);
+    this._adoptView(unit);
     this._acceptRecentDrops(region, unit);
 
     this.units.push(unit);
@@ -409,6 +399,120 @@ export class SplitManager {
       this._persistSplitState();           // region count changed → shared 'split'
     }
     return unit;
+  }
+
+  // ---- views ---------------------------------------------------------------------
+  //
+  // A view is a TerminalUnit (a live tmux window) or a ReaderView (a scrollback
+  // reader). Both are built, placed, focused, moved and closed by the same code
+  // below; what differs is only what each one draws in its region and what has to
+  // happen when it goes.
+
+  // A view's region: its header strip (components/region-head.js — shown only while
+  // split) above whatever the view draws in it.
+  _newRegion(className = 'region') {
+    const region = document.createElement('div');
+    region.className = className;
+    const head = document.createElement('webtmux-region-head');
+    head.manager = this;
+    region.appendChild(head);
+    this._watchHeadProximity(region, head);
+    return { region, head };
+  }
+
+  // A new view takes its place: its strip acts on it, and clicking anywhere in its
+  // region (even outside the terminal) focuses it.
+  _adoptView(view) {
+    view.head.unit = view;
+    view.region.addEventListener('mousedown', () => this.focus(view), true);
+  }
+
+  // Put a new region into the tree beside `from` (the focused view by default), or
+  // across the whole split with `span`, and draw it.
+  _placeRegion(region, { from = null, dir = ROW, span = false } = {}) {
+    const split = (from || this.focusedView)?.region;
+    if (!this.tree) this.tree = leaf(region);
+    else if (span) this.tree = splitAll(this.tree, region, dir);
+    else this.tree = split ? splitLeaf(this.tree, split, region, dir) : splitAll(this.tree, region, dir);
+    this._renderLayout();
+  }
+
+  // Every view, unit or reader.
+  _allViews() {
+    return [...this.units, ...this.readers];
+  }
+
+  // The view (unit or reader) whose region this is.
+  _viewAt(region) {
+    return this._allViews().find((v) => v.region === region) || null;
+  }
+
+  // Every view in reading order — the order "next view" means.
+  _views() {
+    return leaves(this.tree).map((r) => this._viewAt(r)).filter(Boolean);
+  }
+
+  // The focused view when it is a reader: what the find bar searches instead of
+  // the focused live view's pane.
+  get findReader() {
+    return this.readers.includes(this.focusedView) ? this.focusedView : null;
+  }
+
+  // Close a view — the header's ✕, ⌃⌥X. Its space goes to the view next to it, and
+  // if it had the focus, the NEXT view takes it (the previous one when it was last) —
+  // the same rule closing a recents tab follows.
+  //
+  // The last live view can't be closed. ANY live view can, the primary's included,
+  // but the primary UNIT can't go: it is the one attached to the shared base session
+  // (in sync with the ssh console, and the one StateStore writes through). So closing
+  // the primary's view closes the next live view's UNIT instead and moves the primary
+  // into that slot, showing that view's window — on screen, exactly what closing the
+  // primary's view should look like.
+  closeView(view) {
+    const isReader = this.readers.includes(view);
+    if (!isReader && (this.units.length < 2 || !this.units.includes(view))) return;
+    const had = view === this.focusedView;
+    const liveBefore = this.focusedUnit;
+    let next = this._viewAt(focusAfterClose(this.tree, view.region));
+    let moveTo = null;            // the window the primary takes over, when it moves
+    if (isReader) {
+      this.readers.splice(this.readers.indexOf(view), 1);
+      for (const [tok, r] of this._readerByToken) if (r === view) this._readerByToken.delete(tok);
+      this.tree = removeLeaf(this.tree, view.region);
+      view.destroy();
+      view.region.remove();
+    } else if (view.primary) {
+      // The neighbour may be a reader, which can't take a unit's place.
+      const donor = this.units.includes(next) ? next : this.units.find((u) => u !== view);
+      moveTo = this._viewOf(donor);
+      this.tree = replaceKey(removeLeaf(this.tree, view.region), donor.region, view.region);
+      this._dropUnit(donor);
+      if (next === donor) next = view;
+      if (this.focusedUnit === donor) this.focusedUnit = view;
+    } else {
+      this.tree = removeLeaf(this.tree, view.region);
+      this._dropUnit(view);
+      if (this.focusedUnit === view) this.focusedUnit = this.units.includes(next) ? next : this.units[0];
+    }
+    this._renderLayout();
+    // Where the focus ends up: the next view if this one had it, else where it was.
+    let keep = had ? next : this.focusedView;
+    if (!this._allViews().includes(keep)) keep = this.focusedUnit;   // it was the primary swap's donor
+    // The live view the toolbar and sidebar were on went: point them at the one
+    // that replaced it first (that view may not be the one taking the focus).
+    if (this.focusedUnit !== liveBefore) this.focus(this.focusedUnit, { quiet: true });
+    this.focus(keep);
+    if (moveTo?.windowId) this._placeWindowIn(view, moveTo.windowId, moveTo.session || '');
+    this._syncSplitClass();
+    this._refitSoon();
+    if (isReader) return;
+
+    // A closed region takes its (possibly dead) socket with it — the warning must go
+    // with it, or closing the broken region leaves the toolbar claiming tmux is gone.
+    this._refreshConnection();
+    this._touchSplit();              // closing a region is this client's own arrangement
+    this._persistSplitState();       // region count changed → shared 'split'
+    this._persistSizes();
   }
 
   // ---- a recents tab dropped on a region ---------------------------------------
@@ -654,8 +758,7 @@ export class SplitManager {
     try {
       if (!boot) {
         // Readers are not part of a saved view; the tree is rebuilt without them.
-        for (const r of this.readers.slice()) this.closeReader(r);
-        for (const u of this.units.slice(1)) this.removeUnit(u);
+        for (const v of [...this.readers, ...this.units.slice(1)]) this.closeView(v);
       }
       if (view && view.primaryWindowId && this.units[0]) {
         this.units[0]._restoreWindowId = view.primaryWindowId;
@@ -691,47 +794,6 @@ export class SplitManager {
     this._refitSoon();
   }
 
-  // Close a view. Its space goes to the view next to it and the NEXT view takes the
-  // focus (the previous one when it was last) — the same rule closing a recents tab
-  // follows. The last view can't be closed.
-  //
-  // ANY view can be closed, the primary's included, but the primary UNIT can't go: it
-  // is the one attached to the shared base session (in sync with the ssh console, and
-  // the one StateStore writes through). So closing the primary's view closes the next
-  // view's UNIT instead and moves the primary into that slot, showing that view's
-  // window — on screen, exactly what closing the primary's view should look like.
-  removeUnit(unit) {
-    if (!unit || this.units.length < 2 || !this.units.includes(unit)) return;
-    const nextRegion = focusAfterClose(this.tree, unit.region);
-    // The neighbour may be a scrollback reader, which cannot take a unit's place.
-    const next = this.units.find((u) => u.region === nextRegion)
-      || this.units.find((u) => u !== unit) || null;
-    if (!next) return;
-
-    if (unit.primary) {
-      const view = this._viewOf(next);
-      this.tree = replaceKey(removeLeaf(this.tree, unit.region), next.region, unit.region);
-      this._dropUnit(next);
-      this._renderLayout();
-      this.focus(unit);
-      if (view.windowId) this._placeWindowIn(unit, view.windowId, view.session || '');
-    } else {
-      this.tree = removeLeaf(this.tree, unit.region);
-      this._dropUnit(unit);
-      this._renderLayout();
-      this.focus(next);
-    }
-
-    // A closed region takes its (possibly dead) socket with it — the warning must go
-    // with it, or closing the broken region leaves the toolbar claiming tmux is gone.
-    this._refreshConnection();
-    this._syncSplitClass();
-    this._refitSoon();
-    this._touchSplit();              // closing a region is this client's own arrangement
-    this._persistSplitState();       // region count changed → shared 'split'
-    this._persistSizes();
-  }
-
   // Tear one unit down and take its region out of the DOM. The tree is the caller's.
   _dropUnit(unit) {
     // Release it if it happens to be hosting a hover preview right now, BEFORE it dies.
@@ -757,20 +819,21 @@ export class SplitManager {
       return null;
     }
     const title = win ? windowTitle(this.logicalSession(unit), win.index, win.name) : id;
+    const { region, head } = this._newRegion('region reader-region');
     const reader = new ReaderView({
+      region,
+      head,
       windowId: id,
       title,
       send: (req) => this._readerSend(reader, req),
-      onClose: (r) => this.closeReader(r),
       onEscape: () => this.focus(this.focusedUnit),
-      onFocus: (r) => this._setFindReader(r),
       onLoaded: (r) => this._readerLoaded(r),
     });
     reader.pinSet = this.pins;
     reader.activeFindMatchers = () => (reader === this.findReader ? this._activeFind : []);
-    this.tree = splitLeaf(this.tree, unit.region, reader.region, ROW);
+    this._adoptView(reader);
     this.readers.push(reader);
-    this._renderLayout();
+    this._placeRegion(region, { from: unit, dir: ROW });
     // The split narrowed the live region. Tell tmux NOW, before the reader's
     // first read goes out on the same connection: its ResizeObserver would send
     // the same size, but only after layout, behind the read. The server then
@@ -778,21 +841,8 @@ export class SplitManager {
     unit.fit();
     unit.sendResize();
     reader.init();
-    reader.focus();
+    this.focus(reader);
     return reader;
-  }
-
-  closeReader(reader) {
-    const i = this.readers.indexOf(reader);
-    if (i < 0) return;
-    this.readers.splice(i, 1);
-    for (const [tok, r] of this._readerByToken) if (r === reader) this._readerByToken.delete(tok);
-    if (this.findReader === reader) this._setFindReader(null);
-    this.tree = removeLeaf(this.tree, reader.region);
-    reader.destroy();
-    reader.region.remove();
-    this._renderLayout();
-    this.focus(this.focusedUnit);
   }
 
   // Readers' reads are server-global, so any connected unit can carry them.
@@ -805,18 +855,6 @@ export class SplitManager {
     if (unit.sendReaderRequest({ ...req, token })) return true;
     this._readerByToken.delete(token);
     return false;
-  }
-
-  // Point the find bar at a reader (or, with null, back at the focused live
-  // region). The reader wears .find-target so it is clear what ⌃⌥S searches.
-  _setFindReader(reader) {
-    if (this.findReader === reader) return;
-    this.findReader?.region.classList.remove('find-target');
-    this.findReader = reader;
-    reader?.region.classList.add('find-target');
-    this._syncFindTarget();
-    this.syncActiveFind();
-    this.toolbar?.requestUpdate();
   }
 
   // A reader re-read its buffer: if the find was searching it, what the find
@@ -846,7 +884,7 @@ export class SplitManager {
   // with its neighbour at the first split along that axis (split-tree.js moveBranch).
   // Windows and focus stay with their views.
   moveRegion(unit, dir) {
-    const u = unit || this.focusedUnit;
+    const u = unit || this.focusedView;
     if (!u) return;
     const next = moveBranch(this.tree, u.region, dir);
     if (!next) return;
@@ -866,6 +904,10 @@ export class SplitManager {
     return out;
   }
 
+  // Focus a view of either kind. A reader takes the keyboard and the focus frame,
+  // and the find bar searches it; the live view focused before it stays the one
+  // the toolbar and sidebar act on (focusedUnit).
+  //
   // quiet: move the focus without recording an access — the MRU walk's mid-walk
   // hops, whose landing is committed once on release (_endMruCycle).
   focus(unit, { quiet = false } = {}) {
@@ -878,16 +920,21 @@ export class SplitManager {
       if (this.hover.activeUnit === unit) this.hover.commit();
       else this.hover.cancel();
     }
-    if (this.focusedUnit && this.focusedUnit !== unit) this._lastFocusedUnit = this.focusedUnit;
+    const was = this.focusedView;
+    if (was && was !== unit) this._lastFocused = was;
+    this.focusedView = unit;
+    this._paintFocus();
+    // The find bar searches the focused view; re-aim it when a reader is involved.
+    const reaim = was !== unit && (this.readers.includes(was) || this.readers.includes(unit));
+    if (this.readers.includes(unit)) {
+      if (reaim) this._findFollowsFocus();
+      unit.focus();
+      return;
+    }
     this.focusedUnit = unit;
-    // A live region focused: the find bar is back on it, not on a reader.
-    if (this.findReader) this._setFindReader(null);
+    if (reaim) this._findFollowsFocus();
     // Compat shim: mobile-controls + any global shortcut target the focused unit.
     window.webtmux = unit;
-    for (const u of this.units) {
-      u.region.classList.toggle('focused', u === unit);
-      if (u.head) u.head.focused = u === unit;
-    }
     // Re-point the single shared sidebar at the focused region and paint its state.
     this.sidebar.unit = unit;
     this._pushLayout(unit);
@@ -906,6 +953,22 @@ export class SplitManager {
     // write would clobber it with 0 (ClientStore writes synchronously).
     if (this._splitRestored && !this._restoringSplit) {
       clientStore.patch({ focusedIndex: this.units.indexOf(unit) });
+    }
+  }
+
+  // The find bar follows the focus between a reader and a live view.
+  _findFollowsFocus() {
+    this._syncFindTarget();
+    this.syncActiveFind();
+    this.toolbar?.requestUpdate();
+  }
+
+  // The focus frame (and the header's lit label) on the focused view, of either kind.
+  _paintFocus() {
+    const f = this.focusedView;
+    for (const v of this._allViews()) {
+      v.region.classList.toggle('focused', v === f);
+      if (v.head) v.head.focused = v === f;
     }
   }
 
@@ -1612,8 +1675,7 @@ export class SplitManager {
       onChange: () => {
         clientStore.patch({ findPins: this.pins.toJSON() });
         this.syncActiveFind();
-        for (const u of this.units) u.highlights?.refresh();
-        for (const r of this.readers) r.highlights?.refresh();
+        for (const v of this._allViews()) v.highlights?.refresh();
         this.toolbar?.requestUpdate();
       },
     });
@@ -1639,8 +1701,7 @@ export class SplitManager {
     if (key === this._activeFindKey) return;
     this._activeFindKey = key;
     this._activeFind = key ? activeMatchers(f, this.pins) : [];
-    for (const unit of this.units) unit.highlights?.refresh();
-    for (const r of this.readers) r.highlights?.refresh();
+    for (const v of this._allViews()) v.highlights?.refresh();
   }
 
   // Pin the find in the field, or unpin it when it already is.
@@ -1728,8 +1789,7 @@ export class SplitManager {
   // this browser's pick and goes back to the default.
   setFontSize(px) {
     const v = px == null ? (saveFontSize(null), FONT_SIZE_DEFAULT) : saveFontSize(px);
-    for (const u of this.units) u.setFontSize?.(v);
-    for (const r of this.readers) r.setFontSize(v);
+    for (const view of this._allViews()) view.setFontSize?.(v);
     if (this.toolbar) {
       this.toolbar.fontSize = v;
       this.toolbar.fontSizeChosen = loadFontSize() != null;
@@ -1742,8 +1802,7 @@ export class SplitManager {
   setFontFamily(choice) {
     const c = saveFontFamily(choice);
     const stack = fontStack(c);
-    for (const u of this.units) u.setFontFamily?.(stack);
-    for (const r of this.readers) r.setFontFamily(stack);
+    for (const v of this._allViews()) v.setFontFamily?.(stack);
     if (this.toolbar) this.toolbar.fontFamily = c;
     return c;
   }
@@ -2279,7 +2338,7 @@ export class SplitManager {
     }
     // The views' header strips draw the same light (see _paintHead).
     this._work = { workingById, workingSinceById, activityById };
-    for (const u of this.units) this._paintHead(u);
+    for (const v of this._allViews()) this._paintHead(v);
     // Raise/clear the attention flashes across the WHOLE server before anything is
     // rendered, so every surface below reads one settled answer.
     this._placements = this._markWorkAlerts(workingById);
@@ -3027,13 +3086,13 @@ export class SplitManager {
   // arrives it auto-selects the most-recently-used window not already shown by another
   // view, so it opens on something useful rather than the default first window.
   splitAdd(dir = ROW, { span = false } = {}) {
-    const unit = this.addUnit({ from: this.focusedUnit, dir: dir === COL ? COL : ROW, span });
+    const unit = this.addUnit({ from: this.focusedView, dir: dir === COL ? COL : ROW, span });
     unit._autoPickPending = true;
     return unit;
   }
 
   closeFocused() {
-    if (this.focusedUnit) this.removeUnit(this.focusedUnit);
+    if (this.focusedView) this.closeView(this.focusedView);
   }
 
   // Is the keyboard somewhere that owns Escape/Enter itself — the sidebar or the
@@ -3051,20 +3110,22 @@ export class SplitManager {
     return el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable;
   }
 
-  // Ctrl+Alt+O (tmux `o`): focus the next region, wrapping. dir = -1 walks back.
+  // Ctrl+Alt+O (tmux `o`): focus the next view in reading order, wrapping — a
+  // reader as much as a live view. dir = -1 walks back.
   focusNextRegion(dir = +1) {
-    const n = this.units.length;
+    const views = this._views();
+    const n = views.length;
     if (n < 2) return;
-    const i = this.units.indexOf(this.focusedUnit);
-    this.focus(this.units[((i + dir) % n + n) % n]);
+    const i = views.indexOf(this.focusedView);
+    this.focus(views[((i + dir) % n + n) % n]);
   }
 
   // Ctrl+Alt+; (tmux `;`, last-pane): back to the region focused before this one, so
   // pressing it again flips between the two. Falls back to the next region when that
   // one has been closed.
   focusLastRegion() {
-    const last = this._lastFocusedUnit;
-    if (last && last !== this.focusedUnit && this.units.includes(last)) this.focus(last);
+    const last = this._lastFocused;
+    if (last && last !== this.focusedView && this._views().includes(last)) this.focus(last);
     else this.focusNextRegion(+1);
   }
 
@@ -3157,10 +3218,10 @@ export class SplitManager {
     this.pip?.toggleHidden();
   }
 
-  // #app gets .split-active only with >1 region, so single-view keeps its exact
-  // old look (no focus outline, no divider).
+  // #app gets .split-active only with >1 view (a reader counts), so single-view
+  // keeps its exact old look (no focus outline, no divider, no header).
   _syncSplitClass() {
-    this.container.classList.toggle('split-active', this.units.length > 1);
+    this.container.classList.toggle('split-active', this.units.length + this.readers.length > 1);
   }
 
   // Draw the tree: one .split-node per split (a flex row or column), the .region
@@ -3189,23 +3250,30 @@ export class SplitManager {
     const top = this.tree ? build(this.tree, []) : null;
     if (top) top.style.flex = '1 1 0';
     // Moving a region out of the document blurs its terminal; give the keyboard back.
-    const hadFocus = this.focusedUnit?.region?.contains(document.activeElement);
+    const f = this.focusedView;
+    const hadFocus = f?.region?.contains(document.activeElement);
     this.splitRoot.replaceChildren(...(top ? [top] : []));
-    if (hadFocus) this.focusedUnit.terminal?.focus();
+    if (hadFocus) f.terminal?.focus();
     this._syncSplitClass();
     this._refitSoon();
     // Which way each view can move depends on where everything now is.
-    requestAnimationFrame(() => { for (const u of this.units) this._paintHead(u); });
+    requestAnimationFrame(() => { for (const v of this._allViews()) this._paintHead(v); });
   }
 
   // Refresh a view's header: the window it shows, and the directions it can move.
   // Only drawn while split (CSS hides it otherwise), so skip the work in single view.
   _paintHead(unit) {
     const head = unit?.head;
-    if (!head || this.units.length < 2) return;
-    const id = unit.layout?.activeWindowId;
-    const win = (unit.layout?.windows || []).find((w) => w.id === id);
-    head.label = win ? windowTitle(this.logicalSession(unit), win.index, win.name) : '';
+    if (!head || this.units.length + this.readers.length < 2) return;
+    // A reader's strip: its own title, the stoplight of the window it reads.
+    const reader = this.readers.includes(unit);
+    const id = reader ? unit.windowId : unit.layout?.activeWindowId;
+    const win = reader
+      ? this.units.flatMap((u) => u.layout?.windows || []).find((w) => w.id === id)
+      : (unit.layout?.windows || []).find((w) => w.id === id);
+    if (!reader) head.label = win ? windowTitle(this.logicalSession(unit), win.index, win.name) : '';
+    // The last live view can't close (closeView), so its strip doesn't offer to.
+    head.closable = reader || this.units.length > 1;
     // The window's stoplight and time-in-state, from the same server-wide maps the
     // recents tabs read (falling back to this view's own session copy).
     const w = this._work;
@@ -3237,8 +3305,7 @@ export class SplitManager {
 
   _refitSoon() {
     setTimeout(() => {
-      for (const u of this.units) { try { u.fit(); } catch (e) {} }
-      for (const r of this.readers) { try { r.fit(); } catch (e) {} }
+      for (const v of this._allViews()) { try { v.fit(); } catch (e) {} }
     }, 60);
   }
 
@@ -3290,7 +3357,7 @@ export class SplitManager {
       this.tree = setSizesAt(this.tree, path, px);
       this._refitSoon();
       this._persistSizes();   // final sizes → per-client ClientStore
-      for (const u of this.units) this._paintHead(u);
+      for (const v of this._allViews()) this._paintHead(v);
     };
     // userSelect/cursor overrides keep the drag from selecting page text or
     // flipping to the default cursor when the pointer briefly leaves the 4px bar.

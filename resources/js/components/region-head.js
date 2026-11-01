@@ -14,6 +14,12 @@
 // The buttons are the preview tiles' hover controls (pip-overlay.js .tbtn) at strip
 // size: same rounded frame, same fade-in, close in the destructive colour. Like the
 // tiles, a direction with no view on that side is not drawn rather than drawn dead.
+//
+// A scrollback reader (reader-view.js) wears the same strip: it is a view like any
+// other, moved and closed the same way. Controls only one kind of view has are
+// handed in as `actions` and drawn as these same buttons; what it shows that isn't a
+// control (a reader's icon, status, "new output" badge) it puts in as children —
+// slot "lead" before the label, the default slot after it.
 import { LitElement, html, css } from 'lit';
 import { Tip, TIP_CSS } from '../tooltip.js';
 import { chord } from '../os.js';
@@ -39,6 +45,10 @@ class WebtmuxRegionHead extends LitElement {
     // The pointer is near the top of the view: show the controls.
     near: { type: Boolean, reflect: true },
     focused: { type: Boolean, reflect: true },
+    // False for the one live view left beside readers: the last live view can't close.
+    closable: { type: Boolean },
+    // This view's own controls, drawn before the moves: [{ key, glyph, label, tip, run }].
+    actions: { type: Array },
   };
 
   static styles = [css`
@@ -59,6 +69,7 @@ class WebtmuxRegionHead extends LitElement {
     }
     :host([focused]) { color: #b8f1ff; }
     .work { display: flex; align-items: center; gap: 5px; flex: 0 0 auto; }
+    ::slotted(*) { flex: 0 0 auto; }
     .label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .tools { flex: 0 0 auto; display: flex; align-items: center; gap: 4px; }
     .gap { width: 6px; }
@@ -86,8 +97,10 @@ class WebtmuxRegionHead extends LitElement {
     this.moves = {};
     this.near = false;
     this.focused = false;
+    this.closable = true;
+    this.actions = [];
     this.manager = null;   // SplitManager, set directly
-    this.unit = null;      // the TerminalUnit this strip belongs to
+    this.unit = null;      // the view this strip belongs to: a TerminalUnit or a ReaderView
     this._tip = new Tip(this);
   }
 
@@ -117,12 +130,24 @@ class WebtmuxRegionHead extends LitElement {
         @mouseenter=${(e) => this._tip.enter(e, workBadgeTip(w.since, w.activity))}
         @mouseleave=${() => this._tip.leave()}
       >${badge}</span>` : ''}</span>` : ''}
+      <slot name="lead"></slot>
       <span
         class="label"
         @mouseenter=${(e) => this.label && this._tip.enter(e, this.label)}
         @mouseleave=${() => this._tip.leave()}
       >${this.label}</span>
+      <slot></slot>
       <span class="tools">
+        ${(this.actions || []).map((a) => html`
+          <button
+            class="tbtn ${a.key}"
+            aria-label=${a.label}
+            @mouseenter=${(e) => this._tip.enter(e, a.tip)}
+            @mouseleave=${() => this._tip.leave()}
+            @click=${() => this._act(a.run)}
+          >${a.glyph}</button>
+        `)}
+        ${this.actions?.length ? html`<span class="gap"></span>` : ''}
         ${MOVES.filter(([dir]) => m[dir]).map(([dir, glyph, words]) => html`
           <button
             class="tbtn move ${dir}"
@@ -132,14 +157,14 @@ class WebtmuxRegionHead extends LitElement {
             @click=${() => this._act(() => this.manager?.moveRegion(this.unit, dir))}
           >${glyph}</button>
         `)}
-        <span class="gap"></span>
+        ${this.closable ? html`<span class="gap"></span>
         <button
           class="tbtn close"
           aria-label="Close this view"
           @mouseenter=${(e) => this._tip.enter(e, `Close this view.\n\nThe window keeps running — only the view goes, and the next view takes the focus.\n\nShortcut: ${chord('X')} closes the focused view.`)}
           @mouseleave=${() => this._tip.leave()}
-          @click=${() => this._act(() => this.manager?.removeUnit(this.unit))}
-        >✕</button>
+          @click=${() => this._act(() => this.manager?.closeView(this.unit))}
+        >✕</button>` : ''}
       </span>
       <div class="wt-tip"></div>
     `;
