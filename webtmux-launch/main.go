@@ -70,6 +70,7 @@ type options struct {
 	adoptOnly     bool
 	forceSSH      bool
 	noUpdateCheck bool
+	trafficEvery  time.Duration
 
 	webtmuxVersion string
 	webtmuxSource  string
@@ -132,6 +133,7 @@ func parseArgs(argv []string) (*options, error) {
 	fs.BoolVar(&o.adoptOnly, "adopt-only", false, "fail rather than starting a webtmux")
 	fs.BoolVar(&o.forceSSH, "ssh", false, "connect over SSH even when the target is this machine")
 	fs.BoolVar(&o.noUpdateCheck, "no-update-check", false, "do not ask GitHub whether a newer release exists (also $"+noUpdateCheckEnv+")")
+	fs.DurationVar(&o.trafficEvery, "traffic-every", defaultTrafficEvery, "over SSH, how often to print the browser's traffic through the tunnel (0: never)")
 	fs.StringVar(&o.webtmuxVersion, "webtmux-version", DefaultWebtmuxVersion, "release version to install, or \"latest\"")
 	fs.StringVar(&o.webtmuxSource, "webtmux-source", "", "directory of webtmux-<os>-<arch> builds to deploy from")
 	fs.StringVar(&o.webtmuxBinary, "webtmux-binary", "", "deploy this exact binary, whatever it is named")
@@ -456,6 +458,7 @@ func launch(ctx context.Context, o *options, ssh *sshRunner, p *probe, cfg *targ
 		out:            os.Stdout,
 		noBrowser:      o.noBrowser,
 		defaultBrowser: o.defBrowser,
+		trafficEvery:   trafficSetting(o.trafficEvery),
 		remoteCmd: func() string {
 			return remoteCommand(dep, cfg, session, p.TmuxPath, o)
 		},
@@ -727,6 +730,7 @@ func adopt(ctx context.Context, o *options, ssh *sshRunner, p *probe, cfg *targe
 		out:            os.Stdout,
 		noBrowser:      o.noBrowser || (inst.needsCredential() && !inst.credentialRecoverable()),
 		defaultBrowser: o.defBrowser,
+		trafficEvery:   trafficSetting(o.trafficEvery),
 		// nil remoteCmd => a bare `ssh -N -L …` forward on the tunnel's own
 		// connection. The adopted webtmux is the user's long-lived process and
 		// must outlive us, so nothing runs on the remote side at all.
