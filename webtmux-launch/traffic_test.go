@@ -55,39 +55,96 @@ func (s *syncBuffer) String() string {
 	return s.b.String()
 }
 
-// A quiet interval prints nothing; a busy one prints what moved in it and in
-// all; the end prints the total.
+// fakeClock is a settable clock for traffic.now.
+type fakeClock struct{ t time.Time }
+
+func (c *fakeClock) now() time.Time                  { return c.t }
+func (c *fakeClock) step(d time.Duration) *fakeClock { c.t = c.t.Add(d); return c }
+
+// A request's wait for its answer is active time; the idle time between
+// exchanges is not.
+func TestTrafficActiveTime(t *testing.T) {
+	c := &fakeClock{t: time.Unix(1000, 0)}
+	tr := &traffic{now: c.now}
+
+	tr.add(500, true)   // request
+	c.step(time.Second) // the server thinks for 1s
+	tr.add(4000, false) // answer, in three reads
+	c.step(50 * time.Millisecond)
+	tr.add(4000, false)
+	c.step(50 * time.Millisecond)
+	tr.add(4000, false)
+	if s := tr.snap(); s.active != 1100*time.Millisecond || s.requests != 1 {
+		t.Fatalf("open period: active %v, %d requests", s.active, s.requests)
+	}
+
+	c.step(10 * time.Second) // idle: must not count
+	tr.add(100, false)       // a push nobody asked for
+	s := tr.snap()
+	if want := 1100*time.Millisecond + readQuantum; s.active != want {
+		t.Errorf("active %v after an idle gap, want %v", s.active, want)
+	}
+	if s.requests != 1 || s.down != 12100 || s.up != 500 {
+		t.Errorf("got %+v", s)
+	}
+}
+
+// A request with no answer keeps its period open only for responseWait.
+func TestTrafficUnansweredRequest(t *testing.T) {
+	c := &fakeClock{t: time.Unix(1000, 0)}
+	tr := &traffic{now: c.now}
+	tr.add(10, true)
+	if q := tr.quiet(c.step(responseWait).t); q != 0 {
+		t.Errorf("quiet %v while still awaiting the answer", q)
+	}
+	if q := tr.quiet(c.step(time.Second).t); q != responseWait+time.Second {
+		t.Errorf("quiet %v once the wait ran out", q)
+	}
+	tr.add(10, false) // a late answer starts a new period, and still counts
+	if s := tr.snap(); s.active != readQuantum || s.requests != 1 {
+		t.Errorf("got %+v", s)
+	}
+}
+
+// The first load gets its line once it settles; then a line per busy
+// interval; quiet intervals print nothing; the end prints the totals.
 func TestReportTraffic(t *testing.T) {
 	var out syncBuffer
-	var tr traffic
+	tr := &traffic{}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { defer close(done); reportTraffic(ctx, &out, &tr, 20*time.Millisecond) }()
+	go func() { defer close(done); reportTraffic(ctx, &out, tr, 100*time.Millisecond, 30*time.Millisecond) }()
 
-	time.Sleep(70 * time.Millisecond)
+	time.Sleep(150 * time.Millisecond)
 	if s := out.String(); s != "" {
-		t.Fatalf("quiet intervals printed %q", s)
+		t.Fatalf("nothing moved, yet printed %q", s)
 	}
-	tr.down.Add(3 << 20)
-	tr.up.Add(2048)
-	waitFor(t, func() bool { return strings.Contains(out.String(), "traffic:") })
-	time.Sleep(70 * time.Millisecond) // more quiet ticks: still one line
-	tr.down.Add(1 << 20)
-	waitFor(t, func() bool { return strings.Count(out.String(), "traffic:") == 2 })
+	tr.add(2048, true)
+	tr.add(3<<20, false)
+	waitFor(t, func() bool { return strings.Contains(out.String(), "first load") })
+	time.Sleep(250 * time.Millisecond) // quiet intervals: nothing more
+	if n := strings.Count(out.String(), "traffic"); n != 1 {
+		t.Fatalf("quiet intervals printed: %q", out.String())
+	}
+	tr.add(1<<20, false)
+	waitFor(t, func() bool { return strings.Contains(out.String(), "last 100ms") })
 	cancel()
 	<-done
 
 	lines := strings.Split(strings.TrimSpace(strings.ReplaceAll(out.String(), "\r", "")), "\n")
 	if len(lines) != 3 {
-		t.Fatalf("want 2 reports and a total, got %q", lines)
+		t.Fatalf("want first load, one interval and a total, got %q", lines)
 	}
-	if !strings.Contains(lines[0], "3.0 MB down, 2.0 KB up in the last 20ms") || !strings.Contains(lines[0], "3.0 MB down, 2.0 KB up in all") {
-		t.Errorf("first report: %q", lines[0])
+	if !strings.HasPrefix(lines[0], "traffic, first load: 1 request, 3.0 MB down, 2.0 KB up; active ") {
+		t.Errorf("first load: %q", lines[0])
 	}
-	if !strings.Contains(lines[1], "1.0 MB down, 0 B up in the last") || !strings.Contains(lines[1], "4.0 MB down, 2.0 KB up in all") {
-		t.Errorf("second report: %q", lines[1])
+	if !strings.HasPrefix(lines[1], "traffic, last 100ms: 0 requests, 1.0 MB down, 0 B up; active ") ||
+		!strings.Contains(lines[1], "100ms average ") ||
+		!strings.Contains(lines[1], "in all 1 request, 4.0 MB down, 2.0 KB up") {
+		t.Errorf("interval: %q", lines[1])
 	}
-	if !strings.HasPrefix(lines[2], "traffic total: 4.0 MB down, 2.0 KB up") {
+	if !strings.HasPrefix(lines[2], "traffic total: 1 request, 4.0 MB down, 2.0 KB up; active ") ||
+		!strings.Contains(lines[2], ", average ") {
 		t.Errorf("total: %q", lines[2])
 	}
 }
@@ -96,7 +153,7 @@ func TestReportTrafficNothingMovedNoTotal(t *testing.T) {
 	var out syncBuffer
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	reportTraffic(ctx, &out, &traffic{}, time.Hour)
+	reportTraffic(ctx, &out, &traffic{}, time.Hour, time.Second)
 	if s := out.String(); s != "" {
 		t.Errorf("printed %q with no traffic", s)
 	}
@@ -146,7 +203,7 @@ func TestPipeFrontCounts(t *testing.T) {
 	if err != nil || len(got) != 5000 {
 		t.Fatalf("read %d bytes, err %v", len(got), err)
 	}
-	waitFor(t, func() bool { return s.traffic.down.Load() == 5000 && s.traffic.up.Load() == 100 })
+	waitFor(t, func() bool { n := s.traffic.snap(); return n.down == 5000 && n.up == 100 && n.requests == 1 })
 }
 
 func waitFor(t *testing.T, cond func() bool) {

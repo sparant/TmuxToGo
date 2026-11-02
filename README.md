@@ -835,7 +835,7 @@ nothing for this machine; see
 | `--verbose`                        | echo the ssh command lines and say which binary source won                  |
 | `--ssh`                            | go over SSH even when the target is this machine                            |
 | `--no-update-check`                | do not ask GitHub whether a newer release exists                            |
-| `--traffic-every <dur>`            | over SSH, print the browser's traffic each `<dur>` it moved; `0` is off     |
+| `--traffic-every <dur>`            | over SSH, print the browser's traffic every `<dur>` it moved; `0` is off    |
 
 ## How webtmux-launch works
 
@@ -947,18 +947,29 @@ few seconds. Local mode needs none of this: webtmux listens on the browser's
 port directly. webtmux run without the launcher is unaffected.
 
 **What the browser's port carries.** Because every byte between the browser and
-webtmux passes through that port, the launcher counts it. Each minute that had
-traffic, the console gets a line like
+webtmux passes through that port, the launcher counts it. Once the page's first
+load settles, and then each minute that had traffic, the console gets a line:
 
 ```
-traffic: 1.2 MB down, 34.0 KB up in the last minute (20.9 KB/s); 45.3 MB down, 2.1 MB up in all
+traffic, first load: 14 requests, 1.9 MB down, 6.2 KB up; active 2.4 MB/s (0.8s busy)
+traffic, last minute: 212 requests, 310.4 KB down, 18.0 KB up; active 96.1 KB/s (3.4s busy), minute average 5.5 KB/s; in all 226 requests, 2.2 MB down, 24.2 KB up
 ```
 
-and a quiet minute prints nothing. The total is printed once more on exit. The
-count is the page's own traffic: the launcher's health checks are not in it, and
-neither is what SSH adds on the wire (encryption, keepalives). `--traffic-every`
-changes the interval, and `0` turns it off. Local mode has no such port, so it
-has no count.
+A quiet minute prints nothing, and the totals are printed once more on exit.
+
+- **active** is the link's speed while it is in use: bytes over the time something
+  was moving. A busy period starts with the first byte, includes the wait for the
+  answer to anything the browser sent, and ends at the last byte. Idle time
+  between exchanges is left out, so a mostly idle minute does not drag it down.
+- **minute average** is bytes over the whole minute, idle time included.
+- **requests** are exchanges: the browser sends something and webtmux answers.
+  The launcher sees bytes, not HTTP, so a page fetch is one, and so is each
+  keystroke whose echo comes back. Output a program prints on its own is not.
+
+The count is the page's own traffic. The launcher's health checks are not in
+it, and neither is what SSH adds on the wire (encryption, keepalives).
+`--traffic-every` changes the interval, and `0` turns it off. Local mode has no
+such port, so it has no count.
 
 **Which webtmux gets installed.** The launcher carries no webtmux binary, so a
 webtmux fix reaches existing launchers without updating them. It looks, in order:
