@@ -119,6 +119,12 @@
       cursor: pointer;
     }
     .reader-new:hover { background: #ffc66b; }
+    /* A marked line (scrollback-marks.js): a band across it, an edge on its left. */
+    .reader-term .wt-mark {
+      background: rgba(240, 167, 66, 0.14);
+      box-shadow: inset 3px 0 0 #f0a742;
+      pointer-events: none;
+    }
     .reader-body {
       flex: 1;
       min-width: 0;

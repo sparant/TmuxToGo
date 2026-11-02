@@ -13,10 +13,14 @@ import (
 
 // readerOutcome is one TmuxReaderData frame. Text says whether it answers a
 // snapshot (Data is the buffer, Anchor names the end of its history) or a poll
-// (News is what has arrived since Anchor, the anchor the poll carried).
+// (News is what has arrived since Anchor, the anchor the poll carried). Mark
+// answers a mark set on the live pane: Lines is the cursor's line, last, and
+// the lines above it.
 type readerOutcome struct {
 	Token  int              `json:"token"`
 	Text   bool             `json:"text"`
+	Mark   bool             `json:"mark,omitempty"`
+	Lines  []string         `json:"lines,omitempty"`
 	Info   tmux.ReaderInfo  `json:"info"`
 	Data   string           `json:"data,omitempty"`
 	Anchor string           `json:"anchor,omitempty"`
@@ -40,23 +44,26 @@ func (wt *WebTTY) handleReaderRequest(payload []byte) error {
 		Token    int    `json:"token"`
 		Text     bool   `json:"text"`
 		Anchor   string `json:"anchor"`
+		Mark     bool   `json:"mark"`
 	}
 	if err := json.Unmarshal(payload, &req); err != nil {
 		return wt.sendReader(readerOutcome{Error: "invalid reader request"})
 	}
-	out := readerOutcome{Token: req.Token, Text: req.Text}
+	out := readerOutcome{Token: req.Token, Text: req.Text && !req.Mark, Mark: req.Mark}
 	if wt.captureProvider == nil {
 		out.Error = "the scrollback reader is unavailable (not a tmux session)"
 		return wt.sendReader(out)
 	}
-	if req.Text && !wt.scrollbacks.begin() {
+	if out.Text && !wt.scrollbacks.begin() {
 		out.Error = "already reading a buffer — try again in a moment"
 		return wt.sendReader(out)
 	}
 	ctx := wt.connCtx()
 	go func() {
 		var err error
-		if req.Text {
+		if req.Mark {
+			out.Info, out.Lines, err = wt.captureProvider.ReaderMark(req.WindowID, req.PaneID)
+		} else if out.Text {
 			defer wt.scrollbacks.end()
 			wt.awaitClientSize(ctx)
 			var shot tmux.ReaderShot

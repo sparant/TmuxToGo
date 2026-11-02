@@ -1,0 +1,182 @@
+// Scrollback MARKS: lines of a pane's history you have marked, to jump back to.
+//
+// tmux has one mark per pane (copy mode's set-mark), and only while copy mode
+// lasts; so these are webtmux's own. A mark belongs to the WINDOW (and pane) it
+// was set in, not to a reader: it is kept in the shared StateStore, so it
+// survives closing the reader, reloading the page, and shows in every browser —
+// until its line has left the pane's buffer.
+//
+// A line has no stable number. tmux drops the oldest rows as the history fills,
+// a program can clear it, and a re-read rebuilds the reader's copy. So a mark
+// names its line by CONTENT: a hash of the line, and hashes of the
+// MARK_CONTEXT lines above it, which tell one "$ " prompt from another. Lines
+// are LOGICAL lines (tmux's -J, a reader's wrapped rows joined), so a resize
+// that re-wraps them cannot move a mark. Finding it again is resolveMarks;
+// a mark not found in a buffer that is really there is gone, and is dropped.
+//
+// A mark set on the LIVE pane is set on the cursor's line — usually the prompt,
+// which goes on to collect what you type after it. That line is matched as a
+// PREFIX: "$ " still finds "$ make test".
+
+// The lines above a marked line that it keeps (pkg/tmux ReaderMarkContext).
+export const MARK_CONTEXT = 8;
+// The most marks kept across all windows; the oldest go first.
+export const MAX_MARKS = 100;
+// The most of a line kept for showing in the list (and for a prefix match).
+const TEXT_MAX = 300;
+
+// FNV-1a, 32 bits, as 8 hex digits: short, and plenty to tell lines apart once
+// the context lines are compared too.
+export function lineHash(s) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, '0');
+}
+
+const trimEnd = (s) => String(s ?? '').replace(/\s+$/, '');
+
+function newId() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+
+// A mark on the last of `lines` (oldest first; the ones before it are its
+// context). prefix: the line may grow after it (a live pane's cursor line). An
+// empty cursor line names nothing, so the mark goes on the last line above it
+// with anything on it, matched whole.
+export function newMark({ windowId, paneId = '', title = '', lines, prefix = false, now = Date.now() }) {
+  const ls = (lines || []).map(trimEnd);
+  if (prefix) {
+    while (ls.length > 1 && !ls[ls.length - 1]) { ls.pop(); prefix = false; }
+  }
+  const text = ls.length ? ls[ls.length - 1] : '';
+  return {
+    id: newId(),
+    windowId: String(windowId || ''),
+    paneId: String(paneId || ''),
+    title: String(title || ''),
+    text: text.slice(0, TEXT_MAX),
+    h: lineHash(text),
+    ctx: ls.slice(Math.max(0, ls.length - 1 - MARK_CONTEXT), -1).map(lineHash),
+    prefix: !!prefix,
+    at: now,
+  };
+}
+
+// Same line, same place: setting a mark twice is one mark.
+export function sameMark(a, b) {
+  return a.windowId === b.windowId && a.paneId === b.paneId && a.h === b.h
+    && a.prefix === b.prefix && a.ctx.join() === b.ctx.join();
+}
+
+// Where each mark's line is in `lines` (a buffer's logical lines, oldest first):
+// Map id -> index, for the marks found. A line matches when its text does and so
+// does every context line above it that the buffer still holds (the top of the
+// history may have taken the oldest of them). When several do — the same lines
+// printed twice — the newest wins.
+export function resolveMarks(marks, lines) {
+  const out = new Map();
+  if (!marks.length || !lines.length) return out;
+  lines = lines.map(trimEnd);
+  const hashes = lines.map(lineHash);
+  for (const m of marks) {
+    for (let i = lines.length - 1; i >= 0; i--) {
+      const hit = m.prefix ? lines[i].startsWith(m.text) : hashes[i] === m.h;
+      if (!hit) continue;
+      let ok = true;
+      for (let k = 0; k < m.ctx.length; k++) {
+        const j = i - 1 - k;
+        if (j < 0) break;
+        if (hashes[j] !== m.ctx[m.ctx.length - 1 - k]) { ok = false; break; }
+      }
+      if (ok) { out.set(m.id, i); break; }
+    }
+  }
+  return out;
+}
+
+// A terminal buffer's rows joined into logical lines: rowCount rows, row(i)
+// giving { text, wrapped } (wrapped: the row continues the one above). Returns
+// the lines and, for each, the row it starts on. A row that runs on into the
+// next keeps its trailing blanks (they are part of the line); a line's end is
+// trimmed as tmux's capture is.
+export function logicalLines(rowCount, row) {
+  const lines = [];
+  const starts = [];
+  for (let i = 0; i < rowCount; i++) {
+    const r = row(i);
+    if (r.wrapped && lines.length) lines[lines.length - 1] += r.text;
+    else { lines.push(r.text); starts.push(i); }
+  }
+  return { lines: lines.map(trimEnd), starts };
+}
+
+// The marks, kept in the shared StateStore (section 'marks'). onChange runs on
+// every local change — the SplitManager writes it through and repaints.
+export class MarkStore {
+  constructor({ onChange } = {}) {
+    this.marks = [];
+    this._onChange = onChange;
+  }
+
+  // Add a mark (or return the one already on that line).
+  add(mark) {
+    const have = this.marks.find((m) => sameMark(m, mark));
+    if (have) return have;
+    this.marks.push(mark);
+    while (this.marks.length > MAX_MARKS) this.marks.shift();
+    this._changed();
+    return mark;
+  }
+
+  get(id) {
+    return this.marks.find((m) => m.id === id) || null;
+  }
+
+  remove(ids) {
+    const drop = new Set([].concat(ids));
+    const n = this.marks.length;
+    this.marks = this.marks.filter((m) => !drop.has(m.id));
+    if (this.marks.length !== n) this._changed();
+  }
+
+  // Drop the marks of windows that no longer exist.
+  keepWindows(live) {
+    this.remove(this.marks.filter((m) => !live.has(m.windowId)).map((m) => m.id));
+  }
+
+  clear() {
+    if (!this.marks.length) return;
+    this.marks = [];
+    this._changed();
+  }
+
+  // A pane's marks; '' as a mark's pane matches any pane of its window.
+  forPane(windowId, paneId) {
+    return this.marks.filter((m) => m.windowId === windowId && (!m.paneId || !paneId || m.paneId === paneId));
+  }
+
+  toJSON() {
+    return this.marks.map((m) => ({ ...m }));
+  }
+
+  // Restore from storage, dropping anything malformed.
+  load(list) {
+    const hex = /^[0-9a-f]{8}$/;
+    this.marks = (Array.isArray(list) ? list : []).filter((m) => m && typeof m.id === 'string'
+      && typeof m.windowId === 'string' && m.windowId && typeof m.text === 'string'
+      && hex.test(m.h) && Array.isArray(m.ctx) && m.ctx.every((c) => hex.test(c)))
+      .slice(-MAX_MARKS)
+      .map((m) => ({
+        id: m.id, windowId: m.windowId, paneId: String(m.paneId || ''), title: String(m.title || ''),
+        text: m.text.slice(0, TEXT_MAX), h: m.h, ctx: m.ctx.slice(-MARK_CONTEXT),
+        prefix: !!m.prefix, at: Number(m.at) || 0,
+      }));
+  }
+
+  _changed() {
+    this._onChange?.(this);
+  }
+}

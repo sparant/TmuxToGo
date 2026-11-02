@@ -2304,9 +2304,9 @@ export class TerminalUnit {
   // false for a poll (the counters, and the lines since the snapshot's anchor). Deliberately not a TMUX_MSG_TYPES member: the
   // poll runs every few seconds on the reader's own behalf, and must neither
   // spin the activity indicator nor count as the user waiting on the link.
-  sendReaderRequest({ windowId = '', paneId = '', token = 0, text = false, anchor = '' } = {}) {
+  sendReaderRequest({ windowId = '', paneId = '', token = 0, text = false, anchor = '', mark = false } = {}) {
     if (!this.isConnected()) return false;
-    return this.sendMessage(MSG.TmuxReaderRequest, JSON.stringify({ windowId, paneId, token, text, anchor }));
+    return this.sendMessage(MSG.TmuxReaderRequest, JSON.stringify({ windowId, paneId, token, text, anchor, mark }));
   }
 
   // Scroll copy mode to one find match and have tmux highlight it: line/col as
