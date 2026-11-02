@@ -281,6 +281,8 @@ const READER_TIP = 'Scrollback reader — a second, read-only view of the focuse
   + 'read again at the end, or ↻ to read again where you are. Open more than one to '
   + 'read two places at once. It is a view like any other: move it, close it, or '
   + 'reach it with the same keys.\n\n'
+  + `Closing it keeps the capture: the Marks list in the copy panel (${chord('G')}) shows it again, `
+  + 'or deletes it.\n\n'
   + 'Keys there: ↑ ↓ PgUp PgDn Home End to move; m marks (or unmarks) the line you clicked, '
   + `[ and ] step between marks; the Marks list in the copy panel (${chord('G')}) reaches all of them.\n\n`
   + `Like any view, it has the keyboard while it is focused; click another view (or ${chord('O')}) to type there.`;

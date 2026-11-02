@@ -84,6 +84,10 @@ export class SplitManager {
     // units — no tmux client, no session, never saved in the shared split. Their
     // reads are matched back to them by token.
     this.readers = [];
+    // Every reader's capture, on screen or not: closing a reader's view parks it
+    // (ReaderView.park), and the copy panel lists them all, which is where one is
+    // shown again or deleted.
+    this.captures = [];
     this._readerToken = 0;
     this._readerByToken = new Map();
     // The focused view, of either kind (focus). focusedUnit is the live view the
@@ -468,7 +472,10 @@ export class SplitManager {
   // primary's view should look like.
   // quiet: put the focus back without recording an access (a mark preview's
   // reader going away is not a visit to the window under it).
-  closeView(view, { quiet = false } = {}) {
+  //
+  // A reader's view closes and its capture stays, listed in the copy panel;
+  // discard deletes the capture too (deleteCapture).
+  closeView(view, { quiet = false, discard = false } = {}) {
     const isReader = this.readers.includes(view);
     if (!isReader && (this.units.length < 2 || !this.units.includes(view))) return;
     const had = view === this.focusedView;
@@ -478,10 +485,11 @@ export class SplitManager {
     if (isReader) {
       if (this._markPreview?.reader === view) { this._markPreview = null; this._paintMarkPreview(); }
       this.readers.splice(this.readers.indexOf(view), 1);
-      for (const [tok, r] of this._readerByToken) if (r === view) this._readerByToken.delete(tok);
       this.tree = removeLeaf(this.tree, view.region);
-      view.destroy();
       view.region.remove();
+      if (discard) this._dropCapture(view);
+      else view.park();
+      this._capturesChanged();
     } else if (view.primary) {
       // The neighbour may be a reader, which can't take a unit's place.
       const donor = this.units.includes(next) ? next : this.units.find((u) => u !== view);
@@ -814,7 +822,8 @@ export class SplitManager {
   // target: { windowId, paneId, title } to read a window other than the focused
   // view's — a jump to a mark. The reader opens beside the view showing that
   // window, else beside the focused one. focus: false leaves the focus where it
-  // is (a mark preview).
+  // is (a mark preview). Opened by hand (no target), the copy panel shows for a
+  // moment where the capture is listed, as it does for a copy.
   openReader(target = null, { focus = true } = {}) {
     let unit = this.focusedUnit;
     let id = target?.windowId || unit?.layout?.activeWindowId;
@@ -833,7 +842,7 @@ export class SplitManager {
       paneId: target?.paneId || '',
       title,
       send: (req) => this._readerSend(reader, req),
-      onLoaded: (r) => this._readerLoaded(r),
+      onLoaded: (r) => { this._readerLoaded(r); this._capturesChanged(); },
       marks: this.marks,
       onMarkMissing: (markId) => this._markMissing(markId),
     });
@@ -851,9 +860,63 @@ export class SplitManager {
     unit.fit();
     unit.sendResize();
     reader.init();
+    this.captures.push(reader);
+    this._capturesChanged();
+    if (focus) this.focus(reader);
+    else this._paintFocus();
+    if (!target) this.copySidebar?.peek('buffer captured');
+    return reader;
+  }
+
+  // Show a capture: focus its view, or put a parked one back on screen beside
+  // the view showing its window (else the focused one).
+  _showCapture(reader, { focus = true } = {}) {
+    if (!this.readers.includes(reader)) {
+      const unit = this.units.find((u) => u.layout?.activeWindowId === reader.windowId) || this.focusedUnit;
+      this.readers.push(reader);
+      this._placeRegion(reader.region, { from: unit, dir: ROW });
+      unit?.fit();
+      unit?.sendResize();
+      reader.unpark();
+      this._capturesChanged();
+    }
     if (focus) this.focus(reader);
     else this._paintFocus();
     return reader;
+  }
+
+  // Delete a capture: its view closes, and its buffer goes.
+  deleteCapture(key) {
+    const reader = this._captureByKey(key);
+    if (!reader) return;
+    if (this._markPreview?.reader === reader) { this._markPreview = null; this._paintMarkPreview(); }
+    if (this.readers.includes(reader)) { this.closeView(reader, { discard: true }); return; }
+    this._dropCapture(reader);
+    this._capturesChanged();
+  }
+
+  _dropCapture(reader) {
+    for (const [tok, r] of this._readerByToken) if (r === reader) this._readerByToken.delete(tok);
+    reader.destroy();
+    this.captures = this.captures.filter((r) => r !== reader);
+  }
+
+  // The panel names a capture 'cap:<reader id>', beside the marks' ids.
+  _captureByKey(key) {
+    return this.captures.find((r) => `cap:${r.id}` === key) || null;
+  }
+
+  // The captures changed (one opened, closed, re-read or went): relist them.
+  _capturesChanged() {
+    if (!this.copySidebar) return;
+    this.copySidebar.captures = this.captures.map((r) => ({
+      id: `cap:${r.id}`,
+      windowId: r.windowId,
+      title: r.title,
+      at: r.capturedAt,
+      open: this.readers.includes(r),
+      rows: r.rowCount,
+    }));
   }
 
   // A click into a view puts either panel out of the way (unless pinned).
@@ -926,14 +989,26 @@ export class SplitManager {
     if (local) stateStore.patchSection('marks', { list: this.marks.toJSON() });
     for (const r of this.readers) r.paintMarks();
     if (this.copySidebar) this.copySidebar.marks = this.marks.marks.slice();
+    // A mark set here shows the copy panel for a moment, as a copy does: that
+    // is where marks are kept.
+    const ids = new Set(this.marks.marks.map((m) => m.id));
+    if (local && this._markIds && [...ids].some((id) => !this._markIds.has(id))) this.copySidebar?.peek('marked');
+    this._markIds = ids;
   }
 
   // Drop the marks of windows that are gone — only on the server-wide directory's
   // word, never on one session's window list (see _pruneDeletedRecents).
+  // A parked capture of a window that is gone goes with it.
   _pruneMarks() {
-    if (!this.marks?.marks.length) return;
+    const parked = this.captures.filter((r) => !this.readers.includes(r));
+    if (!this.marks?.marks.length && !parked.length) return;
     if (!this.units.some((u) => u.isConnected?.() && u.layout?.allWindows?.length)) return;
-    this.marks.keepWindows(this._liveWindowIds());
+    const live = this._liveWindowIds();
+    this.marks.keepWindows(live);
+    const gone = parked.filter((r) => !live.has(r.windowId));
+    if (!gone.length) return;
+    for (const r of gone) this._dropCapture(r);
+    this._capturesChanged();
   }
 
   // ⌃⌥M: mark the current line of the focused view.
@@ -964,37 +1039,47 @@ export class SplitManager {
     this.showNotice(`Marked: ${m.text.trim() || '(a blank line)'} — ${chord('G')} lists your marks.`);
   }
 
+  // The reader a mark is shown in: one of its pane on screen, else the newest
+  // parked capture of it, else none (one is opened).
+  _readerFor(m) {
+    const fits = (r) => r.windowId === m.windowId && (!m.paneId || r.paneId === m.paneId);
+    return this.readers.find(fits)
+      || [...this.captures].reverse().find((r) => fits(r) && !this.readers.includes(r))
+      || null;
+  }
+
   // Show a mark: in a reader of its pane (focused, unless focus is false),
-  // opening one when none is open.
+  // opening one when there is none.
   jumpToMark(id, { focus = true } = {}) {
     const m = this.marks.get(id);
     if (!m) return;
-    let reader = this.readers.find((r) => r.windowId === m.windowId && (!m.paneId || r.paneId === m.paneId));
-    if (reader) { if (focus) this.focus(reader); }
+    let reader = this._readerFor(m);
+    if (reader) this._showCapture(reader, { focus });
     else reader = this.openReader({ windowId: m.windowId, paneId: m.paneId, title: m.title }, { focus });
     if (reader && !reader.revealMark(id)) this._markMissing(id);
   }
 
-  // ---- previewing a mark from the copy panel's list --------------------------
+  // ---- previewing from the copy panel's list --------------------------------
   //
-  // As the windows list previews a window: pointing at a mark (or ↑ ↓ onto it)
-  // shows it, in its pane's reader — one opened for the purpose when none is,
-  // without taking the focus; leaving puts things back (that reader closes, an
-  // existing one scrolls back to where it was). Choosing it (click, ⏎) keeps it
-  // and focuses the reader. Same dwell and grace as the window preview
-  // (hover-preview.js), so sweeping across the list does not open a reader for
-  // every row passed over.
+  // As the windows list previews a window: pointing at a row (or ↑ ↓ onto it)
+  // shows it without taking the focus, and leaving puts things back. A mark is
+  // shown in its pane's reader — an open one scrolls to it, a parked capture is
+  // put on screen for the while, and failing both a reader is opened for the
+  // purpose and deleted again. A capture ('cap:<id>') is put on screen if it is
+  // parked. Choosing the row (click, ⏎) keeps what the preview shows, and ⏎
+  // focuses it. Same dwell and grace as the window preview (hover-preview.js),
+  // so sweeping across the list does not open a reader for every row passed.
 
-  // Point at a mark: preview it once the pointer has rested on it.
-  hoverMark(id, { now = false } = {}) {
+  // Point at a row: preview it once the pointer has rested on it.
+  hoverMark(key, { now = false } = {}) {
     clearTimeout(this._markLeaveTimer);
     clearTimeout(this._markEnterTimer);
-    if (this._markPreview?.id === id) return;
-    if (now) { this.previewMark(id); return; }
-    this._markEnterTimer = setTimeout(() => this.previewMark(id), MARK_ENTER_MS);
+    if (this._markPreview?.id === key) return;
+    if (now) { this.previewMark(key); return; }
+    this._markEnterTimer = setTimeout(() => this.previewMark(key), MARK_ENTER_MS);
   }
 
-  // Stop pointing at a mark: end the preview after a grace, so moving to the
+  // Stop pointing at a row: end the preview after a grace, so moving to the
   // next row does not close the reader only to open it again.
   leaveMark() {
     clearTimeout(this._markEnterTimer);
@@ -1002,31 +1087,37 @@ export class SplitManager {
     this._markLeaveTimer = setTimeout(() => this.endMarkPreview(), MARK_LEAVE_MS);
   }
 
-  // Show a mark without choosing it.
-  previewMark(id) {
-    const m = this.marks.get(id);
-    if (!m) return;
+  // Show a row's mark or capture without choosing it.
+  previewMark(key) {
+    const cap = this._captureByKey(key);
+    const m = cap ? null : this.marks.get(key);
+    if (!cap && !m) return;
+    const fits = cap
+      ? (r) => r === cap
+      : (r) => r.windowId === m.windowId && (!m.paneId || r.paneId === m.paneId);
+    // A preview in another reader is put back first; one in this one keeps the
+    // place it will be put back to.
     const p = this._markPreview;
-    const fits = (r) => r.windowId === m.windowId && (!m.paneId || r.paneId === m.paneId);
-    // A preview in another pane's reader is put back first; one in this pane's
-    // reader keeps the place it will be put back to.
-    if (p && !(this.readers.includes(p.reader) && fits(p.reader))) this.endMarkPreview();
-    let reader = this._markPreview?.reader || this.readers.find(fits);
+    if (p && !fits(p.reader)) this.endMarkPreview();
     if (!this._markPreview) {
+      const reader = cap || this._readerFor(m);
       if (reader) {
-        this._markPreview = { id, reader, opened: false, top: reader.terminal?.buffer.active.viewportY ?? null };
+        const top = reader.terminal?.buffer.active.viewportY ?? null;
+        const opened = !this.readers.includes(reader);
+        if (opened) this._showCapture(reader, { focus: false });
+        this._markPreview = { id: key, reader, opened, discard: false, top };
       } else {
-        reader = this.openReader({ windowId: m.windowId, paneId: m.paneId, title: m.title }, { focus: false });
-        if (!reader) return;
-        this._markPreview = { id, reader, opened: true, top: null };
+        const fresh = this.openReader({ windowId: m.windowId, paneId: m.paneId, title: m.title }, { focus: false });
+        if (!fresh) return;
+        this._markPreview = { id: key, reader: fresh, opened: true, discard: true, top: null };
       }
     }
-    this._markPreview.id = id;
+    this._markPreview.id = key;
     this._paintMarkPreview();
-    if (!reader.revealMark(id)) this._markMissing(id);
+    if (m && !this._markPreview.reader.revealMark(key)) this._markMissing(key);
   }
 
-  // The copy panel's list shows which mark is being previewed.
+  // The copy panel's list shows which row is being previewed.
   _paintMarkPreview() {
     if (this.copySidebar) this.copySidebar.previewMarkId = this._markPreview?.id || '';
   }
@@ -1038,30 +1129,30 @@ export class SplitManager {
     const p = this._markPreview;
     this._markPreview = null;
     this._paintMarkPreview();
-    if (!p || !this.readers.includes(p.reader)) return;
-    if (p.opened) {
-      this.closeView(p.reader, { quiet: true });
-    } else {
-      p.reader._pendingMark = null;
-      p.reader.terminal?.clearSelection();
-      if (p.top != null) p.reader.terminal?.scrollToLine(p.top);
-    }
+    if (!p || !this.captures.includes(p.reader)) return;
+    const r = p.reader;
+    r._pendingMark = null;
+    r.terminal?.clearSelection();
+    if (p.top != null) r.terminal?.scrollToLine(p.top);
+    if (p.opened && this.readers.includes(r)) this.closeView(r, { quiet: true, discard: p.discard });
   }
 
-  // Choose a mark: keep it on screen, in a reader that stays. focus: give that
-  // reader the keyboard (⏎); a click leaves it with the list.
-  chooseMark(id, { focus = true } = {}) {
+  // Choose a row: keep its mark or capture on screen. focus: give that reader
+  // the keyboard (⏎); a click leaves it with the list.
+  chooseMark(key, { focus = true } = {}) {
     clearTimeout(this._markEnterTimer);
     clearTimeout(this._markLeaveTimer);
     const p = this._markPreview;
-    if (p && p.id === id && this.readers.includes(p.reader)) {
+    if (p && p.id === key && this.readers.includes(p.reader)) {
       this._markPreview = null;
       this._paintMarkPreview();
       if (focus) this.focus(p.reader);
       return;
     }
     this.endMarkPreview();
-    this.jumpToMark(id, { focus });
+    const cap = this._captureByKey(key);
+    if (cap) this._showCapture(cap, { focus });
+    else this.jumpToMark(key, { focus });
   }
 
   // A mark asked for is not in its pane's buffer (any more): say so, and forget it.

@@ -84,6 +84,8 @@ export class ReaderView {
     this.info = null;          // the pane's counters as of the last read
     this._loading = false;
     this._closed = false;
+    this.parked = false;       // closed as a view, kept as a capture (park)
+    this.capturedAt = 0;       // when the copy on screen was read
     this._gone = false;        // the pane no longer exists
     this._afterLoad = 'bottom';
     this._loaded = false;      // a snapshot has been drawn
@@ -220,7 +222,7 @@ export class ReaderView {
   }
 
   _tick() {
-    if (this._closed || this._loading || this._gone || !this.paneId) return;
+    if (this._closed || this.parked || this._loading || this._gone || !this.paneId) return;
     if (document.visibilityState !== 'visible') return;
     this._send({ windowId: this.windowId, paneId: this.paneId, text: false, anchor: this.anchor });
   }
@@ -277,6 +279,7 @@ export class ReaderView {
     this.news = null;
     this._gone = false;
     this._loaded = true;
+    this.capturedAt = Date.now();
     this.snapWidth = info.width || 0;
     this.snapScreen = msg.screen || '';
     // atob gives one char per byte; the buffer is UTF-8.
@@ -331,7 +334,8 @@ export class ReaderView {
 
   fit() {
     const t = this.terminal;
-    if (!t || this._closed) return;
+    // Parked, the region is out of the page and measures nothing: keep the size.
+    if (!t || this._closed || this.parked || !this.region.isConnected) return;
     const cell = t._core?._renderService?.dimensions?.css?.cell;
     if (!cell || !cell.width || !cell.height) return;
     this._termEl.style.width = `${Math.ceil(t.cols * cell.width) + PAD_PX + SCROLLBAR_PX}px`;
@@ -539,6 +543,27 @@ export class ReaderView {
     t.selectLines(row, row);
     this._pointRow = row;
     this._setStatus('');
+  }
+
+  // Closed as a view, the capture is kept (the copy panel lists it): the buffer
+  // and the place you were reading stay, and the polling stops until it is shown.
+  park() {
+    this.parked = true;
+    this._pendingMark = null;
+  }
+
+  // Shown again: catch up with the pane, and draw the marks set meanwhile.
+  unpark() {
+    if (!this.parked) return;
+    this.parked = false;
+    this.fit();
+    this.paintMarks();
+    this._tick();
+  }
+
+  // How many rows the capture holds.
+  get rowCount() {
+    return this.terminal?.buffer.active.length || 0;
   }
 
   destroy() {

@@ -15,9 +15,12 @@
 // says, on the row itself, what the next copy is about to do.
 //
 // MARKS have a section of their own below the buffers: the lines of scrollback
-// you marked (scrollback-marks.js), by window. They browse as the windows list
-// does — point at one (or ↑ ↓ onto it) and it is previewed in a reader of its
-// pane, click or ⏎ keeps it there — and ⌃⌥G brings the keyboard straight to them.
+// you marked (scrollback-marks.js), by window, and with them each window's
+// CAPTURES — the buffers its scrollback readers read. Closing a reader's view
+// keeps its capture; this is where it is shown again, or deleted. Rows browse as
+// the windows list's do — point at one (or ↑ ↓ onto it) and it is previewed,
+// click or ⏎ keeps it — and ⌃⌥G brings the keyboard straight to them. Setting a
+// mark or opening a reader peeks the panel, as a copy does.
 //
 // The mode toggle lives here too. Copy/normal mode and the copy buffers are one
 // subject — you enter copy mode TO fill these rows — so the toolbar's mode pill
@@ -64,6 +67,9 @@ class WebtmuxCopySidebar extends LitElement {
     // The scrollback marks (SplitManager.marks), pushed by the SplitManager; the
     // one being previewed; and the keyboard's place in the list.
     marks: { type: Array },
+    // The readers' captures (SplitManager._capturesChanged): {id, windowId,
+    // title, at, open, rows}.
+    captures: { type: Array },
     previewMarkId: { type: String },
     markCursor: { type: String },
   };
@@ -329,6 +335,11 @@ class WebtmuxCopySidebar extends LitElement {
       text-overflow: ellipsis;
     }
     .mark-row { border-left: 3px solid #f0a742; }
+    /* A capture is not a line: the reader's blue, with its ≣. */
+    .mark-row.cap-row { border-left-color: #4a9eff; }
+    .marks:focus .mark-row.cap-row.cursor { border-left-color: #4a9eff; }
+    .cap-icon { color: #4a9eff; }
+    .mark-row.cap-row:not(.open) .btext { opacity: 0.75; }
     /* The row the keyboard is on, while the list has the keyboard. */
     .marks:focus .mark-row.cursor { border-color: #4a9eff; border-left-color: #f0a742; color: #fff; }
     /* Previewed, not chosen: dashed, as the windows list marks a previewed row. */
@@ -364,7 +375,9 @@ class WebtmuxCopySidebar extends LitElement {
     this.readOnly = false;
     this.rev = 0;
     this.marks = [];
+    this.captures = [];
     this.previewMarkId = '';
+    this._peekTag = '';
     this.markCursor = '';
     this.manager = null;   // set by the SplitManager
     // --- auto-peek state (see peek() below) -----------------------------------
@@ -479,8 +492,11 @@ class WebtmuxCopySidebar extends LitElement {
   //   ANYTHING ELSE YOU DO ENDS IT EARLY. A keystroke, a click, a scroll, a
   //   touch — anywhere but in the panel — and it goes immediately, rather than
   //   sitting there for the rest of its countdown over work you have moved on to.
-  peek() {
+  // tag: what just happened, shown on the heading of the section it happened
+  // in — a copy by default; 'marked' and 'buffer captured' on the marks.
+  peek(tag = 'a copy just landed') {
     if (!this.collapsed && !this._peeking) return;   // already on screen for real
+    this._peekTag = tag;
     if (this._peeking) { this._armPeekTimer(); return; }   // a second copy re-arms it
     this._peeking = true;
     this._overlayOverride = { overlay: this.overlay };
@@ -654,17 +670,22 @@ class WebtmuxCopySidebar extends LitElement {
 
   // The marks in the order the list shows them: by window, the window marked
   // most recently first, each window's marks in the order they were set.
+  // Each window's captures come first, oldest first.
   _markGroups() {
     const groups = new Map();
-    for (const m of [...this.marks].sort((a, b) => b.at - a.at)) {
-      if (!groups.has(m.windowId)) groups.set(m.windowId, { title: m.title || m.windowId, list: [] });
-      groups.get(m.windowId).list.unshift(m);
-    }
-    return [...groups.values()];
+    const group = (x) => {
+      if (!groups.has(x.windowId)) groups.set(x.windowId, { title: x.title || x.windowId, caps: [], list: [], at: 0 });
+      const g = groups.get(x.windowId);
+      g.at = Math.max(g.at, x.at || Date.now());
+      return g;
+    };
+    for (const c of this.captures) group(c).caps.push(c);
+    for (const m of [...this.marks].sort((a, b) => a.at - b.at)) group(m).list.push(m);
+    return [...groups.values()].sort((a, b) => b.at - a.at);
   }
 
   _markOrder() {
-    return this._markGroups().flatMap((g) => g.list.map((m) => m.id));
+    return this._markGroups().flatMap((g) => [...g.caps.map((c) => c.id), ...g.list.map((m) => m.id)]);
   }
 
   // ⌃⌥G: open the panel with the keyboard in the marks — or, when it is already
@@ -712,7 +733,7 @@ class WebtmuxCopySidebar extends LitElement {
     } else if (e.key === 'Delete' || e.key === 'Backspace') {
       if (i < 0) return;
       this.markCursor = order[i + 1] || order[i - 1] || '';
-      this.manager?.removeMark(order[i]);
+      this._forget(order[i]);
       this.focusMarks();
     } else if (e.key === 'Escape') {
       this.manager?.endMarkPreview();
@@ -736,6 +757,12 @@ class WebtmuxCopySidebar extends LitElement {
     }
     this.manager?.chooseMark(id, { focus: false });
     this.focusMarks();
+  }
+
+  // A row's × (and ⌫): a capture is deleted, a mark forgotten.
+  _forget(key) {
+    if (key.startsWith('cap:')) this.manager?.deleteCapture(key);
+    else this.manager?.removeMark(key);
   }
 
   clearMarks(anchor) {
@@ -788,7 +815,7 @@ class WebtmuxCopySidebar extends LitElement {
         @mouseleave=${() => this._peekHover(false)}
       >
         ${this.modeRow()}
-        <h3>Copy buffers${this._peeking ? html`<span class="peek-tag">a copy just landed</span>` : ''}</h3>
+        <h3>Copy buffers${this._peeking && this._peekTag === 'a copy just landed' ? html`<span class="peek-tag">${this._peekTag}</span>` : ''}</h3>
         <div class="buffers">
           ${entries.map((e) => this.renderBuffer(e))}
         </div>
@@ -942,23 +969,25 @@ class WebtmuxCopySidebar extends LitElement {
     };
     const k = (key) => html`<kbd>${MOD_KEYS[0]}</kbd>+<kbd>${MOD_KEYS[1]}</kbd>+<kbd>${key}</kbd>`;
     return html`
-      <h3 class="marks-h">Marks${this.marks.length ? html`<span class="mcount">${this.marks.length}</span>` : ''}</h3>
+      <h3 class="marks-h">Marks${this.marks.length ? html`<span class="mcount">${this.marks.length}</span>` : ''}${
+        this._peeking && this._peekTag !== 'a copy just landed' ? html`<span class="peek-tag">${this._peekTag}</span>` : ''}</h3>
       ${groups.length ? html`
         <div class="mkeys">${k('M')} marks a line · ${k('G')} comes here</div>
         <div class="marks" tabindex="0" @keydown=${this._marksKey}>
           ${groups.map((g) => html`
             <div class="mgroup">${g.title}</div>
+            ${g.caps.map((c) => this.renderCapture(c))}
             ${g.list.map((m) => this.renderMark(m, ago))}
           `)}
         </div>
-        <div class="actions">
+        ${this.marks.length ? html`<div class="actions">
           <button
             class="mode-btn clear-btn"
             @mouseenter=${(ev) => this._tip.enter(ev, 'Forget every mark, in every window.\nThe lines stay in the buffer; only the marks go.')}
             @mouseleave=${() => this._tip.leave()}
             @click=${(ev) => { this._tip.leave(); this.clearMarks(ev.currentTarget); }}
           >Clear all marks</button>
-        </div>
+        </div>` : ''}
       ` : html`
         <div class="mempty">No marks yet. ${k('M')} marks the line the cursor is on — or, in a
           scrollback reader (≣), the line you clicked (<kbd>m</kbd> there too).</div>
@@ -988,6 +1017,44 @@ class WebtmuxCopySidebar extends LitElement {
         >×</span>
       </button>
     `;
+  }
+
+  // A reader's capture: when it was read, and whether its view is on screen.
+  renderCapture(c) {
+    const cursor = c.id === this.markCursor;
+    const previewing = c.id === this.previewMarkId;
+    const when = c.at ? new Date(c.at) : null;
+    const today = when && when.toDateString() === new Date().toDateString();
+    const stamp = !when ? 'reading…'
+      : (today ? '' : when.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ')
+        + when.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    return html`
+      <button
+        class="buf mark-row cap-row ${cursor ? 'cursor' : ''} ${previewing ? 'previewing' : ''} ${c.open ? 'open' : ''}"
+        tabindex="-1"
+        data-mark=${c.id}
+        @mouseenter=${(e) => { this._tip.enter(e, this._captureHint(c)); this.manager?.hoverMark(c.id); }}
+        @mouseleave=${() => { this._tip.leave(); this.manager?.leaveMark(); }}
+        @click=${() => { this._tip.leave(); this._chooseMark(c.id); }}
+      >
+        <span class="btext"><span class="cap-icon">≣</span> captured ${stamp}</span>
+        <span class="bmeta">${c.open ? 'on screen' : 'closed'}${c.rows ? ` · ${c.rows} rows` : ''}</span>
+        <span
+          class="kill"
+          aria-label="Delete this capture"
+          title="Delete this capture"
+          @click=${(e) => { e.stopPropagation(); this._tip.leave(); this.manager?.deleteCapture(c.id); this.focusMarks(); }}
+        >×</span>
+      </button>
+    `;
+  }
+
+  _captureHint(c) {
+    return `${c.title || c.windowId}\nA scrollback reader's copy of the buffer.\n\n`
+      + (c.open
+        ? 'Its view is on screen. Closing the view keeps the capture here.\n'
+        : 'Its view is closed. Point to look at it · click to show it again.\n')
+      + '× deletes it, and the view with it.';
   }
 
   _markHint(m) {
