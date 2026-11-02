@@ -45,7 +45,7 @@ class WebtmuxRegionHead extends LitElement {
     // The pointer is near the top of the view: show the controls.
     near: { type: Boolean, reflect: true },
     focused: { type: Boolean, reflect: true },
-    // False for the one live view left beside readers: the last live view can't close.
+    // False for the one live view left beside reader panes: the last live view can't close.
     closable: { type: Boolean },
     // This view's own controls, drawn before the moves: [{ key, glyph, label, tip, run }].
     actions: { type: Array },
@@ -162,7 +162,7 @@ class WebtmuxRegionHead extends LitElement {
           class="tbtn close"
           aria-label="Close this view"
           @mouseenter=${(e) => this._tip.enter(e, `Close this view.\n\n${this.unit?.capturedAt !== undefined
-            ? 'Only the view goes, and the next view takes the focus. The capture is kept: the Marks list in the copy panel shows it again, or deletes it.'
+            ? 'Its pane closes, and the next view takes the focus (in the only pane left with a live view, the reader steps aside instead). The capture is kept: the Marks list in the copy panel shows it again, or deletes it.'
             : 'The window keeps running — only the view goes, and the next view takes the focus.'}\n\nShortcut: ${chord('X')} closes the focused view.`)}
           @mouseleave=${() => this._tip.leave()}
           @click=${() => this._act(() => this.manager?.closeView(this.unit))}

@@ -275,14 +275,15 @@ function spinIcon() {
 // SplitManager (a ctrl+wheel on other platforms is still page zoom).
 // The scrollback reader button (reader-view.js).
 const READER_TIP = 'Scrollback reader — a second, read-only view of the focused pane\'s whole history, '
-  + 'opened beside it. Scroll and read there while you keep typing in the live pane; '
-  + 'the live pane never goes into copy mode.\n\n'
+  + 'opened beside it: in the pane to its right if that one shows a reader, else in a new pane. '
+  + 'Scroll and read there while you keep typing in the live pane; the live pane never goes into '
+  + 'copy mode.\n\n'
   + 'It is a snapshot: new output shows as a count in its header — click the count to '
-  + 'read again at the end, or ↻ to read again where you are. Open more than one to '
-  + 'read two places at once. It is a view like any other: move it, close it, or '
-  + 'reach it with the same keys.\n\n'
-  + `Closing it keeps the capture: the Marks list in the copy panel (${chord('G')}) shows it again, `
-  + 'or deletes it.\n\n'
+  + 'read again at the end, or ↻ to read again where you are.\n\n'
+  + 'A reader is what a pane shows, as a window is: pick a window while it is focused and the window '
+  + 'takes its place; pick a capture in the Marks list of the copy panel '
+  + `(${chord('G')}) and it takes the focused pane's place. What a pane showed before is kept — `
+  + 'a window in the sidebar and recents, a reader in that list, which shows it again or deletes it.\n\n'
   + 'Keys there: ↑ ↓ PgUp PgDn Home End to move; m marks (or unmarks) the line you clicked, '
   + `[ and ] step between marks; the Marks list in the copy panel (${chord('G')}) reaches all of them.\n\n`
   + `Like any view, it has the keyboard while it is focused; click another view (or ${chord('O')}) to type there.`;

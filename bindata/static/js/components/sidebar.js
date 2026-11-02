@@ -1033,7 +1033,7 @@ class WebtmuxSidebar extends LitElement {
           <button
             class="session-tab has-kill ${sess.active ? 'active' : ''} ${sess.name === this.dragOverSession ? 'link-target' : ''} ${sess.name === this.draggingSession ? 'sdragging' : ''} ${sess.name === this.sessionDropTarget ? (this.sessionDropAfter ? 'sdrop-after' : 'sdrop-before') : ''}"
             draggable="true"
-            @click=${() => this.switchSession(sess.name)}
+            @click=${() => this.pickSession(sess.name)}
             @dblclick=${() => this.startSessionRename(sess.name)}
             @dragstart=${(e) => this.onSessionDragStart(e, sess.name)}
             @dragend=${() => this.onSessionDragEnd()}
@@ -1248,7 +1248,7 @@ class WebtmuxSidebar extends LitElement {
           <button
             class="session-tab srow-tab has-kill ${node.active ? 'active' : ''} ${node.name === this.dragOverSession ? 'link-target' : ''} ${node.name === this.draggingSession ? 'sdragging' : ''} ${node.name === this.sessionDropTarget ? (this.sessionDropAfter ? 'tdrop-after' : 'tdrop-before') : ''}"
             draggable="true"
-            @click=${() => this.switchSession(node.name)}
+            @click=${() => this.pickSession(node.name)}
             @dblclick=${() => this.startSessionRename(node.name)}
             @dragstart=${(e) => this.onSessionDragStart(e, node.name)}
             @dragend=${() => this.onSessionDragEnd()}
@@ -2283,6 +2283,13 @@ class WebtmuxSidebar extends LitElement {
     this.editingWindow = '';
     const name = e.target.value.trim();
     if (name) this.unit?.renameWindow(windowId, name);
+  }
+
+  // A session tab clicked: the pane shows that session, as a clicked window row
+  // shows its window — a reader shown in the pane gives way to it.
+  pickSession(sessionName) {
+    this.unit?.manager?.showLiveView(this.unit);
+    this.switchSession(sessionName);
   }
 
   switchSession(sessionName) {
