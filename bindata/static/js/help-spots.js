@@ -255,7 +255,7 @@ function regionSpots(m) {
     }));
   }
   document.querySelectorAll('#app .divider').forEach((d, i) => spots.push({
-    id: `divider.${i}`, title: 'Divider', text: 'Drag to resize the views.', find: () => d,
+    id: `divider.${i}`, title: 'Divider', text: 'Drag to resize the views; double-click to share the space evenly.', find: () => d,
   }));
   return spots;
 }
