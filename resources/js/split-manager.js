@@ -106,10 +106,10 @@ export class SplitManager {
     // ONE client-side capture cache for the whole app. Requests go out over any
     // connected unit's ws (capture is server-global, so the connection is
     // irrelevant); every unit routes the TmuxCaptureData reply back here.
-    this.captureCache = new CaptureCache((windows, force) => {
+    this.captureCache = new CaptureCache((windows, force, have) => {
       const unit = (this.focusedUnit && this.focusedUnit.isConnected() && this.focusedUnit)
         || this.units.find((u) => u.isConnected());
-      if (unit) unit.sendCaptureRequest(windows, force);
+      if (unit) unit.sendCaptureRequest(windows, force, have);
     });
 
     // The ONE transient-preview controller. Every switcher (toolbar recents, sidebar

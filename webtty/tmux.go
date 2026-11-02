@@ -580,6 +580,9 @@ func (wt *WebTTY) handleCaptureRequest(payload []byte) error {
 	var req struct {
 		Windows json.RawMessage `json:"windows"`
 		Force   bool            `json:"force"`
+		// Have is the screen hash the browser holds per window id; a screen
+		// still matching goes back as Same, without its data.
+		Have map[string]string `json:"have"`
 	}
 	if len(payload) > 0 {
 		if err := json.Unmarshal(payload, &req); err != nil {
@@ -623,12 +626,17 @@ func (wt *WebTTY) handleCaptureRequest(payload []byte) error {
 		}
 		wires := make([]tmux.CaptureWire, 0, len(entries))
 		for _, e := range entries {
-			wires = append(wires, e.Wire())
+			wires = append(wires, e.WireUnless(req.Have[e.WindowID]))
+		}
+		epoch := ""
+		if ep, ok := wt.captureProvider.(interface{ Epoch() string }); ok {
+			epoch = ep.Epoch()
 		}
 		data, err := json.Marshal(struct {
 			Captures []tmux.CaptureWire `json:"captures"`
 			Full     bool               `json:"full"`
-		}{Captures: wires, Full: full})
+			Epoch    string             `json:"epoch,omitempty"` // names the gens' sequence
+		}{Captures: wires, Full: full, Epoch: epoch})
 		if err != nil {
 			log.Printf("failed to marshal capture data: %v", err)
 			return
