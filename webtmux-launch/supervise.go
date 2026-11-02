@@ -495,10 +495,14 @@ func answers(client *http.Client, url string) bool {
 	return resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusUnauthorized
 }
 
-// openBrowser opens url in Google Chrome when it is installed, and in the
-// system default browser otherwise, or always when defaultBrowser is set.
+// openBrowser opens url in the Chrome app installed for it, else in Google
+// Chrome when it is installed, and in the system default browser otherwise, or
+// always when defaultBrowser is set.
 func openBrowser(url string, defaultBrowser bool) error {
 	if !defaultBrowser {
+		if openChromeApp(url) {
+			return nil
+		}
 		for _, argv := range chromeCommands(runtime.GOOS, url, exec.LookPath, fileExists) {
 			if argv[0] == "open" {
 				// `open -a` fails fast when the app is missing, so Run it and
