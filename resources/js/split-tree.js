@@ -233,6 +233,23 @@ export function setSizesAt(node, path, sizes) {
   return { ...node, kids: node.kids.map((k, j) => (j === head ? setSizesAt(k, rest, sizes) : k)) };
 }
 
+// Share the space of the two children either side of divider `i` (between kids
+// i-1 and i) of the split at `path` evenly — a double-click on that divider. The
+// other children keep their sizes.
+export function evenAt(node, path, i) {
+  if (!isSplit(node)) return node;
+  if (!path.length) {
+    if (!(i >= 1 && i < node.kids.length)) return node;
+    const sizes = [...node.sizes];
+    const half = (sizes[i - 1] + sizes[i]) / 2;
+    sizes[i - 1] = half;
+    sizes[i] = half;
+    return { ...node, sizes };
+  }
+  const [head, ...rest] = path;
+  return { ...node, kids: node.kids.map((k, j) => (j === head ? evenAt(k, rest, i) : k)) };
+}
+
 // Move the view `key` one step in direction `dir` ('left' | 'right' | 'up' | 'down')
 // WITHOUT resizing anything. Walk up from the view to the first split that runs along
 // that axis (a left | right split for ← →, a top / bottom one for ↑ ↓) in which the

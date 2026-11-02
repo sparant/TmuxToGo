@@ -10,7 +10,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ROW, COL, leaf, leaves, rowOf, splitLeaf, removeLeaf, replaceKey, focusAfterClose,
-  toShape, fromShape, shapeSignature, sizesOf, withSizes, setSizesAt, moveBranch, mapKeys, splitAll,
+  toShape, fromShape, shapeSignature, sizesOf, withSizes, setSizesAt, evenAt, moveBranch, mapKeys, splitAll,
 } from '../resources/js/split-tree.js';
 
 const id = (k) => k;
@@ -160,4 +160,19 @@ test('a full-span view along the split\'s own direction joins it with an average
   assert.deepEqual(leaves(t), ['a', 'b', 'c']);
   assert.deepEqual(t.sizes, [3, 1, 2]);
   assert.deepEqual(splitAll(leaf('a'), 'b', ROW), { dir: ROW, kids: [leaf('a'), leaf('b')], sizes: [1, 1] });
+});
+
+test('evenAt shares the space either side of a divider evenly, leaving the rest', () => {
+  const t = setSizesAt(splitAll(splitAll(leaf('a'), 'b', ROW), 'c', ROW), [], [1, 3, 2]);
+  assert.deepEqual(evenAt(t, [], 1).sizes, [2, 2, 2]);
+  assert.deepEqual(evenAt(t, [], 2).sizes, [1, 2.5, 2.5]);
+});
+
+test('evenAt reaches a nested split by its path, and ignores a divider that is not there', () => {
+  const t = setSizesAt(setSizesAt(splitLeaf(splitAll(leaf('a'), 'b', ROW), 'b', 'c', COL), [], [3, 1]), [1], [1, 3]);
+  const even = evenAt(t, [1], 1);
+  assert.deepEqual(even.sizes, [3, 1]);
+  assert.deepEqual(even.kids[1].sizes, [2, 2]);
+  assert.deepEqual(evenAt(t, [], 0).sizes, [3, 1]);
+  assert.deepEqual(evenAt(t, [], 5).sizes, [3, 1]);
 });

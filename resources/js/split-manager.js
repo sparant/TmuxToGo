@@ -49,7 +49,7 @@ import {
 import { planRegionMove } from './region-move.js';
 import { pickPlan } from './window-pick.js';
 import {
-  ROW, COL, leaf, leaves, splitLeaf, splitAll, removeLeaf, replaceKey, moveBranch, focusAfterClose,
+  ROW, COL, leaf, leaves, splitLeaf, splitAll, removeLeaf, replaceKey, moveBranch, focusAfterClose, evenAt,
   toShape, fromShape, shapeSignature, sizesOf, withSizes, setSizesAt, mapKeys,
 } from './split-tree.js';
 import { windowTitle } from './window-label.js';
@@ -3884,6 +3884,8 @@ export class SplitManager {
           const divider = document.createElement('div');
           divider.className = `divider ${node.dir}`;
           divider.addEventListener('mousedown', (e) => this._startDividerDrag(divider, path, e));
+          divider.addEventListener('dblclick', () => this._evenDivider(path, i));
+          divider.title = 'Drag to resize; double-click to share the space evenly';
           el.appendChild(divider);
         }
         const child = build(k, [...path, i]);
@@ -4011,6 +4013,14 @@ export class SplitManager {
     document.body.style.cursor = across ? 'col-resize' : 'row-resize';
     window.addEventListener('mousemove', onMove, true);
     window.addEventListener('mouseup', onUp, true);
+  }
+
+  // Double-click on a divider: the two views either side of it share their space
+  // 50/50 (split-tree.js evenAt).
+  _evenDivider(path, i) {
+    this.tree = evenAt(this.tree, path, i);
+    this._renderLayout();
+    this._persistSizes();
   }
 
   _installControls() {
