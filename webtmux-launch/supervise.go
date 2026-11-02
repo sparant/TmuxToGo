@@ -411,14 +411,20 @@ func (s *supervisor) watch(ctx context.Context, reconnect bool, up *atomic.Bool,
 	up.Store(true)
 	if s.opened.CompareAndSwap(false, true) {
 		fmt.Fprintf(s.out, "ready: %s\n", s.url)
+		var err error
 		switch {
 		case s.signIn != nil:
-			if err := s.signIn(); err != nil {
+			if err = s.signIn(); err != nil {
 				fmt.Fprintf(s.out, "(%v)\n", err)
 			}
 		case !s.noBrowser:
-			if err := openBrowser(s.url, s.defaultBrowser); err != nil {
+			if err = openBrowser(s.url, s.defaultBrowser); err != nil {
 				fmt.Fprintf(s.out, "(could not open a browser: %v)\n", err)
+			}
+		}
+		if err == nil && !s.noBrowser && !s.defaultBrowser {
+			if hint := chromeAppHint(s.url); hint != "" {
+				fmt.Fprintln(s.out, hint)
 			}
 		}
 	} else if reconnect {

@@ -44,12 +44,42 @@ func openChromeApp(url string) bool {
 	if runtime.GOOS != "darwin" {
 		return false
 	}
+	shim := chromeAppShim(url)
+	return shim != "" && exec.Command("open", shim).Run() == nil
+}
+
+// chromeAppShim is the shim of the Chrome app installed for url, or "".
+func chromeAppShim(url string) string {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return false
+		return ""
 	}
-	shim := findChromeApp(url, filepath.Join(home, "Applications", "Chrome Apps.localized"), shimURL)
-	return shim != "" && exec.Command("open", shim).Run() == nil
+	return findChromeApp(url, filepath.Join(home, "Applications", "Chrome Apps.localized"), shimURL)
+}
+
+// chromeAppHint is the tip printed after url opened in a tab where Chrome
+// could have opened it as an app: on macOS, with Chrome installed but no app
+// for url. Chrome has no way for another program to install one — only the
+// page's own menu — so the tip says where that is.
+func chromeAppHint(url string) string {
+	if runtime.GOOS != "darwin" || !chromeInstalled() || chromeAppShim(url) != "" {
+		return ""
+	}
+	return appHintText
+}
+
+const appHintText = "tip: install this page as a Chrome app and the launcher opens it as its own window,\n" +
+	"     or brings that window forward, instead of a new tab: in the tab, Chrome's ⋮ menu →\n" +
+	"     Cast, save, and share → Install page as app…"
+
+func chromeInstalled() bool {
+	home, _ := os.UserHomeDir()
+	for _, dir := range []string{"/Applications", filepath.Join(home, "Applications")} {
+		if fileExists(filepath.Join(dir, "Google Chrome.app")) {
+			return true
+		}
+	}
+	return false
 }
 
 // findChromeApp returns the shim in dir whose app opens url, or "". shimURL is
