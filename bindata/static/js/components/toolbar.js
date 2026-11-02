@@ -320,6 +320,8 @@ class WebtmuxToolbar extends LitElement {
     // True when the focused split region's active pane is in tmux copy/view mode.
     // Reflected to the `copymode` attribute so :host() can recolor the whole bar.
     copyMode: { type: Boolean, reflect: true, attribute: 'copymode' },
+    // The focused view is a scrollback reader: the find bar is always up for it.
+    readerFocused: { type: Boolean },
     // How many copy buffers actually hold something. Shown on the mode pill (which
     // now opens the copy-buffer panel) so a list you have been filling up says so
     // from the toolbar, without the panel having to be open.
@@ -1699,6 +1701,7 @@ class WebtmuxToolbar extends LitElement {
     this.scrollMode = normalizeScroll(stateStore.section('renderer').scrollMode || '');
     this.mouseMode = normalizeMouse(stateStore.section('renderer').mouseMode || '');
     this.copyMode = false; // focused pane in tmux copy/view mode (SplitManager sets)
+    this.readerFocused = false;
     // Read straight from the ring singleton rather than being pushed by the
     // SplitManager: the clipboard is global, so the count is the same number for
     // every region and there is nothing for the manager to decide.
@@ -2616,8 +2619,11 @@ class WebtmuxToolbar extends LitElement {
   // the same stoplight — the delay and the look have to come from one place.
   // ---- find in scrollback ------------------------------------------------------
 
+  // Up while asked for, while the focused pane is in copy mode (a scrollback on
+  // screen), and always while a reader is focused — a reader IS a scrollback,
+  // and has no copy mode of its own to bring the field up with.
   get findVisible() {
-    return this.findOpen || (this.copyMode && !this._findDismissed);
+    return this.findOpen || this.readerFocused || (this.copyMode && !this._findDismissed);
   }
 
   willUpdate(changed) {
