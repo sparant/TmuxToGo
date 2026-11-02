@@ -145,6 +145,18 @@
       cursor: pointer;
     }
     .reader-new:hover { background: #ffc66b; }
+    /* Beside it, taking back the last re-read you asked for (ReaderView.undoReload). */
+    .reader-undo {
+      font: inherit;
+      color: #cfe0ff;
+      background: transparent;
+      border: 1px solid #2c5a94;
+      border-radius: 9px;
+      padding: 0 8px;
+      margin-left: 4px;
+      cursor: pointer;
+    }
+    .reader-undo:hover { background: #2c5a94; }
     /* A marked line (scrollback-marks.js): a band across it, an edge on its left. */
     .reader-term .wt-mark {
       background: rgba(240, 167, 66, 0.14);

@@ -15,11 +15,12 @@
 //      (A tab dropped onto a view names that view outright; moveWindowTo is that
 //      path.)
 //   2. A window is VISIBLE in at most one view. Picking a window another view is
-//      showing does not mirror it: the two views TRADE windows (see region-move.js),
-//      so the focused view gets what you asked for and the other one gets what the
-//      focused view had. occupiedWindowIds() is still the one source of "on screen
-//      elsewhere" — the keyboard walkers skip those windows rather than trade on
-//      every step, and a new split's auto-pick avoids them.
+//      showing does not mirror it: the focus moves to that view, and nothing moves
+//      (hovering it makes that view throb, the focused one stays as it is). Only a
+//      tab DROPPED on a view names that view, and then the two views TRADE windows
+//      (see region-move.js). occupiedWindowIds() is the one source of "on screen
+//      elsewhere" — the keyboard walkers skip those windows, and a new split's
+//      auto-pick avoids them.
 //   3. A pane's LOGICAL session is layout.sessionBase (the server resolves a
 //      split's ephemeral web-* grouped session to the group's base). All display
 //      and comparison uses it; the web-* shadow names never surface.
@@ -46,6 +47,7 @@ import {
   RECENT_DRAG_TYPE, parseRecentDrag, carriesRecentDrag, nextRecentAfter,
 } from './recents-strip.js';
 import { planRegionMove } from './region-move.js';
+import { pickPlan } from './window-pick.js';
 import {
   ROW, COL, leaf, leaves, splitLeaf, splitAll, removeLeaf, replaceKey, moveBranch, focusAfterClose,
   toShape, fromShape, shapeSignature, sizesOf, withSizes, setSizesAt, mapKeys,
@@ -412,8 +414,8 @@ export class SplitManager {
   // and putting a window or a reader into a pane is one rule: whatever the pane
   // showed is replaced, and kept — a reader as a capture the copy panel lists, a
   // window in the sidebar and recents. Every pick goes into the focused pane; one
-  // another pane is showing trades places with it. Only ⌃⌥R adds a pane for a
-  // reader (openReader).
+  // another pane is showing takes the focus there instead, and nothing moves. Only
+  // ⌃⌥R adds a pane for a reader (openReader).
   //
   // Two kinds of pane, for one reason: a live view is a tmux client, and a client
   // attaching resizes the window it lands on. So a pane ⌃⌥R adds for a reader is
@@ -609,7 +611,8 @@ export class SplitManager {
 
   // Two panes trade places — and so trade what they show, with nothing re-read
   // or re-sent to tmux. How a pick trades with the pane that already shows it
-  // when a reader is involved: the exchange region-move.js makes for windows.
+  // when a reader is involved and the window was dropped on a pane: the exchange
+  // region-move.js makes for windows.
   _swapPanes(a, b) {
     if (!a || !b || a === b) return;
     const tmp = {};
@@ -765,7 +768,7 @@ export class SplitManager {
       e.stopPropagation();
       this.noteRecentDrag(false);
       // A reader pane has no live view to name: the window goes into the pane.
-      if (this._isReaderPane(unit)) this._windowIntoReaderPane(unit, drag.id, drag.session);
+      if (this._isReaderPane(unit)) this._windowIntoReaderPane(unit, drag.id, drag.session, { named: true });
       else this.moveWindowTo(this._paneOf(unit), drag.id, drag.session);
     });
   }
@@ -1111,13 +1114,11 @@ export class SplitManager {
   }
 
   // Show a capture in the focused pane, as a picked window is shown. One another
-  // pane is showing trades places with the focused pane, as a window does.
+  // pane is showing takes the focus there, as a window does.
   _showCapture(reader, { focus = true } = {}) {
     const pane = this._focusedPane();
     if (!pane) return reader;
     if (this.readers.includes(reader)) {
-      const at = this._paneOf(reader);
-      if (at !== pane) this._swapPanes(pane, at);
       this.focus(reader);
       return reader;
     }
@@ -1312,7 +1313,7 @@ export class SplitManager {
   // there; a mark in a reader of its pane — a parked capture of it, failing that
   // one read for the purpose and deleted again. A reader another pane is showing
   // stays there, throbbing as a pane holding a hovered window does (and scrolled
-  // to the mark); choosing it trades the panes. The preview is drawn over the
+  // to the mark); choosing it moves the focus there. The preview is drawn over the
   // pane, so the window under it keeps its size. Choosing the row (click, ⏎)
   // keeps what the preview shows, and ⏎ focuses it. Same dwell and grace as the
   // window preview (hover-preview.js), so sweeping across the list does not open
@@ -3197,15 +3198,13 @@ export class SplitManager {
     // the switchers that navigate outright — Exposé, ⌃⌥P/N, the MRU walk — which
     // must not leave a region stuck holding someone else's screen.
     this.hover.cancel();
-    // Already on screen in ANOTHER view: bring it HERE, and hand that view the window
-    // this one is leaving — the trade in region-move.js. It used to jump the focus to
-    // the view that had it instead, which made the split sticky: every window dragged
-    // you back to wherever it was last shown rather than landing in the view you were
-    // in. Keyed on the window ALONE, not the (session, window) placement: a linked
-    // window's two tiles are the same screen, so honouring the session half would put
-    // identical content in two views.
+    // Already on screen in ANOTHER view: the focus goes there, and nothing moves — the
+    // view that throbbed while it was hovered (onHoverPreviewChange). Keyed on the
+    // window ALONE, not the (session, window) placement: a linked window's two tiles
+    // are the same screen, so honouring the session half would put identical content
+    // in two views.
     const holder = this._unitShowing(id, u);
-    if (holder) { this.moveWindowTo(u, id, session); return; }
+    if (pickPlan({ holder: !!holder }) === 'focus') { this.focus(holder); holder.terminal?.focus(); return; }
     // A pane showing a reader shows the window instead (the reader stays listed).
     this._showIn(u, null);
     if (u !== this.focusedUnit) this.focus(u);
@@ -3213,16 +3212,18 @@ export class SplitManager {
     u.terminal?.focus();
   }
 
-  // A window picked into a reader pane: the pane showing it trades places with
-  // this one, as with any pane (moveWindowTo); otherwise the pane gets a live view
-  // of it, and the reader is kept.
-  _windowIntoReaderPane(pane, id, session = '') {
+  // A window picked into a reader pane: when another pane shows it the focus goes
+  // there, as from any pane (goToWindowIn), unless the window was dropped on this
+  // pane (named) — then the two trade places, as dropped windows do. Otherwise the
+  // pane gets a live view of it, and the reader is kept.
+  _windowIntoReaderPane(pane, id, session = '', { named = false } = {}) {
     this.hover.cancel();
     const holder = this._unitShowing(id, null);
-    if (!holder) { this._liveIn(pane, id, session); return; }
-    this._swapPanes(pane, holder);
+    const plan = pickPlan({ holder: !!holder, named });
+    if (plan === 'place') { this._liveIn(pane, id, session); return; }
+    if (plan === 'trade') this._swapPanes(pane, holder);
     this.focus(holder);
-    this._placeWindowIn(holder, id, session);
+    if (plan === 'trade') this._placeWindowIn(holder, id, session);
     holder.terminal?.focus();
   }
 
@@ -3668,9 +3669,9 @@ export class SplitManager {
   // A hover preview appeared/moved/ended: repaint the switchers' "being previewed"
   // highlight. Cheap — both are Lit components that diff.
   onHoverPreviewChange() {
-    // The window being pointed at may already be on screen in ANOTHER view. The preview
-    // still opens in the focused view (that is the offer: bring it here), and the view
-    // that already has it throbs the focus frame — "or look, it's over here".
+    // The window being pointed at may already be on screen in ANOTHER view. Then that
+    // view throbs the focus frame — "it's over here", where a click takes the focus —
+    // and the focused view is left as it is (HoverPreview draws nothing).
     const id = this.hover.windowId;
     const pane = this._focusedPane();
     const holder = id && this.units.length + this.readers.length > 1
