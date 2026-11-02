@@ -10,7 +10,8 @@
 import { stateStore } from './state-store.js';
 
 export class CaptureCache extends EventTarget {
-  // sendFn(windows, force) transmits a capture request over some connected unit.
+  // sendFn(windows, force, have) transmits a capture request over some connected
+  // unit; have maps window id -> the screen hash held, see request().
   constructor(sendFn) {
     super();
     this._send = sendFn;
@@ -24,6 +25,9 @@ export class CaptureCache extends EventTarget {
     this.byPlacement = new Map();
     this._lastReqAt = 0;
     this.debounceMs = 200;
+    // The server's name for its run of `gen`s (capture.go): gens compare only
+    // within one, and a restarted server starts a new one.
+    this._epoch = '';
     // Access order for the Exposé "Last accessed" sort: windowId -> seq (higher
     // = more recent). Bumped whenever a window is selected/viewed. PERSISTED
     // across reloads (keyed by tmux window_id, stable while the host tmux lives).
@@ -113,8 +117,17 @@ export class CaptureCache extends EventTarget {
     const now = Date.now();
     if (!force && now - this._lastReqAt < this.debounceMs) return;
     this._lastReqAt = now;
+    // Name the screens already held, so an unchanged one comes back as `same`
+    // (a few bytes) rather than again in full. The server keeps no record of
+    // what we hold: this IS the record, restated on every request.
+    const have = {};
+    const ids = windows === 'all' ? [...this.byWindow.keys()] : windows;
+    for (const id of ids) {
+      const c = this.byWindow.get(id);
+      if (c && c.hash && c.data) have[id] = c.hash;
+    }
     try {
-      this._send(windows, force);
+      this._send(windows, force, have);
     } catch (e) {
       /* no connected unit yet — ignore; the next trigger retries */
     }
@@ -130,15 +143,35 @@ export class CaptureCache extends EventTarget {
   // ghost tile without a reload. byWindow deliberately keeps its per-window
   // representative even when pruned from byPlacement, so the PiP/Preview can still
   // read the last screen to detect (and tag) a window that has closed.
+  //
+  // A `same` capture carries no data: it says the screen is still the one whose
+  // hash it names. It is taken only while we still hold that very screen; if
+  // ours moved on meanwhile (another reply landed first), it is dropped, and the
+  // next request names our hash and gets the screen in full. A capture whose
+  // gen is older than the one held (a reply overtaken by a later one, over
+  // another socket) is dropped too, so a screen never goes back in time.
   ingest(payload) {
-    const caps = (payload && payload.captures) || [];
-    for (const c of caps) {
-      this.byWindow.set(c.windowId, c);
-      this.byPlacement.set(placementKey(c.sessionName, c.windowId), c);
+    const raw = (payload && payload.captures) || [];
+    const epoch = (payload && payload.epoch) || '';
+    if (epoch !== this._epoch) this._epoch = epoch;
+    const caps = [];
+    for (const c of raw) {
+      const held = this.byWindow.get(c.windowId);
+      const sameRun = held && epoch && held.epoch === epoch;
+      if (sameRun && typeof c.gen === 'number' && c.gen < held.gen) continue;
+      let cap = { ...c, epoch };
+      if (c.same) {
+        if (!held || !held.data || held.hash !== c.hash) continue;
+        cap = { ...cap, data: held.data, same: false, unchanged: true };
+      }
+      this.byWindow.set(c.windowId, cap);
+      this.byPlacement.set(placementKey(c.sessionName, c.windowId), cap);
+      caps.push(cap);
     }
     let pruned = false;
     if (payload && payload.full) {
-      const live = new Set(caps.map((c) => placementKey(c.sessionName, c.windowId)));
+      // Live means listed, whether or not this reply's entry was taken.
+      const live = new Set(raw.map((c) => placementKey(c.sessionName, c.windowId)));
       for (const key of this.byPlacement.keys()) {
         if (!live.has(key)) { this.byPlacement.delete(key); pruned = true; }
       }

@@ -19,6 +19,15 @@ type fakeTmux struct {
 	captureOut  string
 	listCalls   int
 	captureArgs [][]string
+
+	// Per window id: what list-windows reports for #{window_activity},
+	// #{pane_pid} and #{pane_in_mode}. Absent is empty, as an old tmux gives.
+	activity map[string]string
+	pid      map[string]string
+	inMode   map[string]string
+	// Run after list-windows answers / after capture-pane answers: how a test
+	// makes the pane print in the middle of a CaptureWindows call.
+	afterList, afterCapture func()
 }
 
 // sessionIDs assigns "$0", "$1", … to the distinct session names in listOut, in
@@ -42,9 +51,15 @@ func (f *fakeTmux) run(args ...string) (string, error) {
 		ids, _ := f.sessionIDs()
 		var lines []string
 		for _, r := range f.listOut {
-			row := append([]string(nil), r...)
+			// Fixture rows are id, session, index, pane, cols, rows, name; the
+			// three columns between rows and name are filled in from the maps.
+			row := append([]string(nil), r[:6]...)
 			row[1] = ids[r[1]]
+			row = append(row, f.activity[r[0]], f.pid[r[0]], f.inMode[r[0]], r[6])
 			lines = append(lines, strings.Join(row, enumSep))
+		}
+		if f.afterList != nil {
+			defer f.afterList()
 		}
 		return strings.Join(lines, "\n"), nil
 	case "list-sessions":
@@ -60,6 +75,9 @@ func (f *fakeTmux) run(args ...string) (string, error) {
 		return strings.Join(lines, "\n"), nil
 	case "capture-pane":
 		f.captureArgs = append(f.captureArgs, args)
+		if f.afterCapture != nil {
+			defer f.afterCapture()
+		}
 		return f.captureOut, nil
 	}
 	return "", nil

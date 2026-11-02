@@ -2253,10 +2253,11 @@ export class TerminalUnit {
 
   // Request server-global capture buffers over THIS unit's ws. The reply (a
   // TmuxCaptureData frame) returns on the same ws and is routed to the shared
-  // CaptureCache via onCaptureData. windows: 'all' or an array of window ids.
-  sendCaptureRequest(windows = 'all', force = false) {
+  // CaptureCache via onCaptureData. windows: 'all' or an array of window ids;
+  // have: window id -> the screen hash already held (CaptureCache.request).
+  sendCaptureRequest(windows = 'all', force = false, have = undefined) {
     if (!this.isConnected()) return false;
-    this.sendMessage(MSG.TmuxCaptureRequest, JSON.stringify({ windows, force }));
+    this.sendMessage(MSG.TmuxCaptureRequest, JSON.stringify({ windows, force, have }));
     return true;
   }
 

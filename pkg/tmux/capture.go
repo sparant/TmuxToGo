@@ -1,7 +1,10 @@
 package tmux
 
 import (
+	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"strconv"
 	"strings"
 	"sync"
@@ -13,6 +16,50 @@ import (
 // connections / overlapping UI triggers (Exposé + sidebar poll) therefore do not
 // stampede the socket. `force=true` bypasses it.
 const CaptureFreshnessTTL = 500 * time.Millisecond
+
+// MaxCleanReuse bounds how long a screen may be carried forward on tmux's word
+// that the window printed nothing (see clean) before it is captured for real
+// again. The activity check is exact for output; this is the net under the few
+// ways a screen changes without any (`send-keys -R` resetting a terminal, a
+// wall clock stepped back onto the very second of the last output).
+const MaxCleanReuse = 10 * time.Second
+
+// Skipping work for windows that have not changed
+//
+// Two separate savings, each correct on its own terms.
+//
+// 1. tmux need not capture a window that printed nothing. tmux stamps
+// window_activity (gettimeofday) and applies the bytes to the pane's screen in
+// one function, input_parse_buffer, and runs single-threaded: list-windows and
+// capture-pane see both or neither. Each cached screen carries knownAt, an
+// instant by which it reflected every output, and holds this invariant:
+//
+//	every output not on the cached screen happened at or after knownAt.
+//
+// knownAt is read from the clock BEFORE tmux is asked anything (`asked`), so
+// both ways of setting it keep the invariant: a capture taken after asked
+// shows everything before asked; and a window found clean (below) printed
+// nothing between the old knownAt and this listing, so asked is still covered.
+// Then any output the cached screen misses has activity >= floor(knownAt), and
+// clean demands activity < floor(knownAt): it cannot pass. Whole seconds are
+// why the comparison is strict — a capture at 10.2s does not vouch for output
+// at 10.7s, both "10". The activity must also equal what it was at the capture,
+// which catches output stamped by a clock that was stepped backwards.
+// MaxCleanReuse is the net under both.
+//
+// 2. A screen the browser already holds need not be sent again. The browser
+// names the hashes it holds in each request, and a screen with that hash goes
+// back as Same, without its data. The server keeps no record of what any
+// browser has, so nothing can drift: every request restates it, and a browser
+// whose cache moved on meanwhile ignores the Same (its hash no longer matches)
+// and gets the full screen on its next request.
+//
+// Gen orders the calls: each takes the next one together with `asked`, under
+// one lock, so gen order is the real order of the asked instants, whatever the
+// wall clock does. The store never replaces a screen with one from an earlier
+// call, and a browser drops a reply carrying an older gen than it holds —
+// replies to requests sent over different sockets can arrive out of order.
+// Gens restart with the process, which Epoch names.
 
 // CaptureEntry is a color-preserving snapshot of ONE window's active pane AS SEEN
 // FROM one session (a "placement"). A window linked into several real sessions
@@ -26,8 +73,29 @@ type CaptureEntry struct {
 	Name        string
 	Cols        int
 	Rows        int
-	CapturedAt  time.Time
-	ANSI        []byte // raw SGR-annotated screen, lines joined by \r\n
+	// CapturedAt is knownAt: the screen reflects every output before it (see
+	// above). A capture, or a check that found the window unchanged, moves it.
+	CapturedAt time.Time
+	ANSI       []byte // raw SGR-annotated screen, lines joined by \r\n
+	Gen        uint64 // the call that captured or checked it; see above
+
+	// What the screen was captured from, for clean: the pane and its process,
+	// its size and mode, the window's activity just before the capture, and
+	// when the capture itself (not a check) ran.
+	pane       paneIdentity
+	activity   int64
+	capturedAt time.Time
+}
+
+// paneIdentity is what makes a cached screen a candidate for the window's
+// screen at all: a different active pane, a respawned process, a resize or a
+// mode change is a different screen, whatever the activity says.
+type paneIdentity struct {
+	id     string
+	pid    string
+	cols   int
+	rows   int
+	inMode string
 }
 
 // CaptureWire is the JSON-marshalable shape sent to the client (ANSI as base64).
@@ -39,7 +107,10 @@ type CaptureWire struct {
 	Cols        int    `json:"cols"`
 	Rows        int    `json:"rows"`
 	CapturedAt  int64  `json:"capturedAt"` // unix seconds
-	Data        string `json:"data"`       // base64 of ANSI
+	Data        string `json:"data"`       // base64 of ANSI; empty when Same
+	Hash        string `json:"hash"`       // see ScreenHash
+	Same        bool   `json:"same,omitempty"`
+	Gen         uint64 `json:"gen"`
 }
 
 // Wire converts an entry to its client-facing form.
@@ -53,7 +124,28 @@ func (e CaptureEntry) Wire() CaptureWire {
 		Rows:        e.Rows,
 		CapturedAt:  e.CapturedAt.Unix(),
 		Data:        base64.StdEncoding.EncodeToString(e.ANSI),
+		Hash:        e.ScreenHash(),
+		Gen:         e.Gen,
 	}
+}
+
+// WireUnless is Wire without the screen when have, the hash the browser holds
+// for this window, is already this screen's.
+func (e CaptureEntry) WireUnless(have string) CaptureWire {
+	w := e.Wire()
+	if have != "" && have == w.Hash {
+		w.Data, w.Same = "", true
+	}
+	return w
+}
+
+// ScreenHash fingerprints what a browser draws from an entry: its size and its
+// screen. 128 bits of SHA-256, so two different screens never share one.
+func (e CaptureEntry) ScreenHash() string {
+	h := sha256.New()
+	h.Write([]byte(strconv.Itoa(e.Cols) + "x" + strconv.Itoa(e.Rows) + "\x00"))
+	h.Write(e.ANSI)
+	return hex.EncodeToString(h.Sum(nil)[:16])
 }
 
 // WindowInfo is one (session, window) placement from EnumerateWindows: everything
@@ -67,6 +159,15 @@ type WindowInfo struct {
 	PaneID      string // active pane of the window (%N) — the capture target
 	Cols        int
 	Rows        int
+	// Activity is #{window_activity}: unix seconds of the window's last output,
+	// stamped whether or not monitor-activity is on. 0 when tmux gave none.
+	Activity int64
+	PanePID  string // #{pane_pid}: a respawned pane has a new one
+	InMode   string // #{pane_in_mode}
+}
+
+func (w WindowInfo) identity() paneIdentity {
+	return paneIdentity{id: w.PaneID, pid: w.PanePID, cols: w.Cols, rows: w.Rows, inMode: w.InMode}
 }
 
 // tmuxRunner runs a tmux subcommand and returns stdout. Injectable so tests can
@@ -91,7 +192,12 @@ type CaptureStore struct {
 	// CaptureWindows. The SessionName/Index on a cached entry are just whichever
 	// placement captured it and are overridden per placement on the way out.
 	byWindow map[string]CaptureEntry
+	gen      uint64 // the last Gen handed out, with its asked, under mu
+	epoch    string // names this process's run of Gen
 }
+
+// Epoch names this store's Gen sequence; a browser compares gens only within one.
+func (s *CaptureStore) Epoch() string { return s.epoch }
 
 // NewCaptureStore builds a store that talks to the given `tmux -S <socket>`
 // (empty => tmux default socket), mirroring Controller.runTmux.
@@ -104,10 +210,13 @@ func NewCaptureStore(socket string) *CaptureStore {
 
 // newCaptureStoreWithRunner is the test seam.
 func newCaptureStoreWithRunner(run tmuxRunner, now func() time.Time) *CaptureStore {
+	var b [8]byte
+	_, _ = rand.Read(b[:])
 	return &CaptureStore{
 		run:      run,
 		now:      now,
 		byWindow: make(map[string]CaptureEntry),
+		epoch:    hex.EncodeToString(b[:]),
 	}
 }
 
@@ -121,7 +230,7 @@ func newCaptureStoreWithRunner(run tmuxRunner, now func() time.Time) *CaptureSto
 // one that has a machine-safe id form gives the slot up. The remaining fields
 // are @/%-ids and integers.
 const enumSep = "|"
-const enumFields = 7
+const enumFields = 10
 
 // EnumerateWindows lists every window across every session on the server
 // (`list-windows -a`) and returns one WindowInfo per (session, window) PLACEMENT:
@@ -137,10 +246,12 @@ const enumFields = 7
 // This is the "every window across all sessions, one tile per placement" source of
 // truth for both Exposé and "all"-window capture requests.
 func (s *CaptureStore) EnumerateWindows() ([]WindowInfo, error) {
-	// Field order: id | session_id | index | pane_id | cols | rows | name(LAST).
+	// Field order: id | session_id | index | pane_id | cols | rows | activity |
+	// pane_pid | pane_in_mode | name(LAST).
 	format := strings.Join([]string{
 		"#{window_id}", "#{session_id}", "#{window_index}",
-		"#{pane_id}", "#{pane_width}", "#{pane_height}", "#{window_name}",
+		"#{pane_id}", "#{pane_width}", "#{pane_height}", "#{window_activity}",
+		"#{pane_pid}", "#{pane_in_mode}", "#{window_name}",
 	}, enumSep)
 
 	out, err := s.run("list-windows", "-a", "-F", format)
@@ -181,14 +292,18 @@ func (s *CaptureStore) EnumerateWindows() ([]WindowInfo, error) {
 		idx, _ := strconv.Atoi(f[2])
 		cols, _ := strconv.Atoi(f[4])
 		rowsN, _ := strconv.Atoi(f[5])
+		activity, _ := strconv.ParseInt(f[6], 10, 64)
 		info := WindowInfo{
 			WindowID:    f[0],
 			SessionName: sessionName,
 			Index:       idx,
-			Name:        f[6],
+			Name:        f[9],
 			PaneID:      f[3],
 			Cols:        cols,
 			Rows:        rowsN,
+			Activity:    activity,
+			PanePID:     f[7],
+			InMode:      f[8],
 		}
 		isWeb := isWebShadowName(sessionName)
 		if !isWeb {
@@ -230,7 +345,17 @@ func (s *CaptureStore) EnumerateWindows() ([]WindowInfo, error) {
 // A window's SCREEN is captured at most once per call even when it has several
 // placements (they share the same panes); each placement then carries that shared
 // screen with its OWN session name + window index.
+//
+// Forced or not, a window tmux says printed nothing since its cached screen was
+// known current is not captured again (see clean and the notes above): the
+// cached screen is re-dated and served.
 func (s *CaptureStore) CaptureWindows(windowIDs []string, force bool) ([]CaptureEntry, error) {
+	// Before tmux is asked anything: everything printed before this instant is on
+	// any screen captured, or checked unchanged, from the listing below.
+	s.mu.Lock()
+	s.gen++
+	gen, asked := s.gen, s.now()
+	s.mu.Unlock()
 	placements, err := s.EnumerateWindows()
 	if err != nil {
 		return nil, err
@@ -255,27 +380,25 @@ func (s *CaptureStore) CaptureWindows(windowIDs []string, force bool) ([]Capture
 		// placement of the same window).
 		content, ok := captured[p.WindowID]
 		if !ok {
-			// Coalesce: reuse a still-fresh cached screen unless forced.
-			if !force {
-				s.mu.Lock()
-				cached, hit := s.byWindow[p.WindowID]
-				s.mu.Unlock()
-				if hit && now.Sub(cached.CapturedAt) < CaptureFreshnessTTL {
-					content = cached
-					ok = true
-				}
-			}
-			if !ok {
+			s.mu.Lock()
+			cached, hit := s.byWindow[p.WindowID]
+			s.mu.Unlock()
+			switch {
+			case hit && !force && now.Sub(cached.CapturedAt) < CaptureFreshnessTTL:
+				// Coalesce: a still-fresh cached screen, served as it is.
+				content = cached
+			case hit && clean(cached, p, now):
+				cached.CapturedAt, cached.Gen = asked, gen
+				content = s.store(p.WindowID, cached)
+			default:
 				entry, err := s.captureOne(p)
 				if err != nil {
 					// Skip an unreadable window (e.g. it vanished mid-enumeration)
 					// but still serve the rest — a partial mosaic beats a failure.
 					continue
 				}
-				s.mu.Lock()
-				s.byWindow[p.WindowID] = entry
-				s.mu.Unlock()
-				content = entry
+				entry.CapturedAt, entry.capturedAt, entry.Gen = asked, asked, gen
+				content = s.store(p.WindowID, entry)
 			}
 			captured[p.WindowID] = content
 		}
@@ -290,9 +413,39 @@ func (s *CaptureStore) CaptureWindows(windowIDs []string, force bool) ([]Capture
 			Rows:        content.Rows,
 			CapturedAt:  content.CapturedAt,
 			ANSI:        content.ANSI,
+			Gen:         content.Gen,
 		})
 	}
 	return out, nil
+}
+
+// store records e as windowID's screen, unless a call that began later (a
+// higher Gen) has stored one already: then that one is kept, and returned.
+// Every stored entry is a true claim on its own ("this was the screen at
+// CapturedAt"), so this only keeps the store from moving backwards. Gen, not
+// CapturedAt, decides: a wall clock stepped back must not make the newest
+// screen look like the oldest.
+func (s *CaptureStore) store(windowID string, e CaptureEntry) CaptureEntry {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if cur, ok := s.byWindow[windowID]; ok && cur.Gen > e.Gen {
+		return cur
+	}
+	s.byWindow[windowID] = e
+	return e
+}
+
+// clean reports whether cached is still w's screen without capturing it: the
+// same pane identity, no output since cached was known current, and a real
+// capture within MaxCleanReuse. window_activity is whole seconds, so output
+// in the second cached became current counts as after it (strict <). A tmux
+// that gave no activity is never clean.
+func clean(cached CaptureEntry, w WindowInfo, now time.Time) bool {
+	return w.Activity > 0 &&
+		cached.pane.id != "" && cached.pane == w.identity() &&
+		w.Activity == cached.activity &&
+		w.Activity < cached.CapturedAt.Unix() &&
+		now.Sub(cached.capturedAt) < MaxCleanReuse
 }
 
 // captureOne snapshots a single window's active pane, colors preserved.
@@ -318,6 +471,8 @@ func (s *CaptureStore) captureOne(w WindowInfo) (CaptureEntry, error) {
 		Rows:        w.Rows,
 		CapturedAt:  s.now(),
 		ANSI:        []byte(ansi),
+		pane:        w.identity(),
+		activity:    w.Activity,
 	}, nil
 }
 
