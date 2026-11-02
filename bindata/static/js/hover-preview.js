@@ -21,11 +21,12 @@
 // focused pane showing a reader previews the same way: over the reader (on its live
 // view, or for a reader pane on a host the reader keeps — ReaderView.previewHost).
 //
-// A window ANOTHER region is showing still previews here. Committing it trades the two
-// regions' windows (SplitManager.moveWindowTo), so this is exactly what you will get,
-// and the drawing is a blit of a capture — showing the same screen in two places for
-// the length of a hover costs nothing and disturbs nobody. Only a region that is
-// already showing the window itself has nothing to preview.
+// A window ANOTHER region is showing is not drawn here: it is on screen already, and
+// that region throbs instead (SplitManager.onHoverPreviewChange) — committing it moves
+// the focus there (SplitManager.goToWindowIn), so that is what the hover points at.
+// The focused region stays as it is. Only a region NAMED for the window (a tab
+// dragged onto it) previews it, because dropping it there trades the two regions'
+// windows.
 //
 // The screen itself is the shared CaptureCache frame (the same snapshot Exposé and
 // the Preview read) blitted into the region's xterm — tmux is never asked to
@@ -46,6 +47,7 @@
 // unmarked — until the frame lands. Nothing is ever painted that we can't date.
 import { CaptureCache, placementKey } from './capture-cache.js';
 import { terminalContentBox, cropBox, CropTracker } from './content-bounds.js';
+import { hoverPlan } from './window-pick.js';
 
 // How long the pointer must rest before the FIRST preview appears. Once one is up,
 // moving to another target switches instantly (see _engaged) — the pause is there
@@ -262,7 +264,12 @@ export class HoverPreview {
     // (A region showing a reader over its window shows nothing of it: preview it.)
     const realId = unit.cover ? null
       : unit._targetWindowId || unit._restoreWindowId || unit.layout?.activeWindowId || null;
-    if (realId === windowId) { this._engaged = true; this._dropActive(true); this._notify(); return; }
+    // …and nor does one when another region shows it: that region throbs instead
+    // (window-pick.js).
+    const holder = !!mgr._unitShowing?.(windowId, unit.previewOf ? null : unit);
+    if (!hoverPlan({ shownHere: realId === windowId, holder, named: !!named }).draw) {
+      this._engaged = true; this._dropActive(true); this._notify(); return;
+    }
 
     // Re-host onto a different region: put the old one back first.
     if (this._active && this._active.unit !== unit) this._dropActive(true);
