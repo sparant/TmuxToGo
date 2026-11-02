@@ -37,6 +37,8 @@ const GROUPS = [
       { keys: [...M, '['], desc: 'Toggle copy / normal (scrollback) mode — tmux ⌃b [' },
       { keys: [...M, 'S'], desc: 'Find in the scrollback — the whole history, not just the screen. Type, then ⏎ / ↑ for older matches, ⇧⏎ / ↓ for newer; the pane scrolls there and tmux highlights it. Aa = match case, .* = regex, ▾ = every match. ✎ keeps a find highlighted in its own colour — up to six at once, in every view, in normal mode too. Esc = back to the terminal (again: close)' },
       { keys: [...M, ']'], desc: 'Paste the focused copy buffer into the pane — tmux ⌃b ]' },
+      { keys: [...M, 'M'], desc: 'Mark a line of the scrollback: the cursor’s line in a live view, the line you clicked in a reader (m there too; [ / ] step between its marks). A mark stays with its window until its line leaves the buffer' },
+      { keys: [...M, 'G'], desc: 'The marks list — ↑ ↓ to pick, ⏎ shows the mark in a reader of its window (opening one if needed), ⌫ forgets it, Esc closes' },
       { keys: [...M, '⇧', '='], desc: 'Toggle the copy-buffer panel — the things you have copied, and which one the clipboard holds — tmux ⌃b =' },
       { keys: [...M, 'P'], desc: 'Recents — previous tab (left) — tmux ⌃b p' },
       { keys: [...M, 'N'], desc: 'Recents — next tab (right) — tmux ⌃b n' },

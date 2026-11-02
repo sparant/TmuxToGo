@@ -232,6 +232,10 @@ func (c *countingCapture) ReaderStatus(windowID, paneID, anchor string) (tmux.Re
 	return tmux.ReaderInfo{PaneID: "%7", Width: 80, Height: 24}, tmux.ReaderNews{Found: true}, nil
 }
 
+func (c *countingCapture) ReaderMark(windowID, paneID string) (tmux.ReaderInfo, []string, error) {
+	return tmux.ReaderInfo{PaneID: "%7", Width: 80, Height: 24}, []string{"$ "}, nil
+}
+
 // scrollbackCalls is the window ids CaptureScrollback has been asked for.
 func (c *countingCapture) scrollbackCalls() []string {
 	c.mu.Lock()

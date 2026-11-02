@@ -106,6 +106,9 @@ type CaptureProvider interface {
 	// its history; or the counters and what has arrived since that anchor.
 	ReaderSnapshot(windowID, paneID string) (tmux.ReaderShot, error)
 	ReaderStatus(windowID, paneID, anchor string) (tmux.ReaderInfo, tmux.ReaderNews, error)
+	// ReaderMark is the line a mark set on the live pane names: the cursor's
+	// logical line and the lines above it.
+	ReaderMark(windowID, paneID string) (tmux.ReaderInfo, []string, error)
 	// HistoryReport is one window's scrollback ACCOUNTING — how big each pane's
 	// buffer is and how much of it holds anything. Read-only, so it belongs here
 	// with the other reads rather than on the write-side controller.

@@ -44,6 +44,7 @@ import { HighlightLayer } from './highlight-layer.js';
 import { FONT_SIZE_DEFAULT, loadFontSize } from './font-size.js';
 import { fontStack, loadFontFamily } from './font-family.js';
 import { READER_POLL_MS, terminalText, newsLabel, keepPlace, staleReason } from './scrollback-reader.js';
+import { MARK_CONTEXT, newMark, resolveMarks, logicalLines } from './scrollback-marks.js';
 
 // Room left beside the columns: the .xterm padding (8px a side, index.html) and
 // the vertical scrollbar, which the reader shows — unlike a live region, it has
@@ -57,15 +58,24 @@ export class ReaderView {
   // region and head are the region and header strip the SplitManager builds for
   // every view (_newRegion); the reader fills in the rest. send({paneId, windowId,
   // text, anchor}) issues a read and returns false when no connection could take
-  // it; onLoaded(reader) says a snapshot has been written into it.
-  constructor({ region, head, windowId, title, send, onEscape, onLoaded }) {
+  // it; onLoaded(reader) says a snapshot has been written into it. marks is the
+  // SplitManager's MarkStore (scrollback-marks.js); onMarkMissing(id) says a mark
+  // this reader was asked to show is not in the pane's buffer.
+  constructor({ region, head, windowId, title, send, onEscape, onLoaded, marks, onMarkMissing, paneId = '' }) {
     this.id = ++nextId;
     this.windowId = windowId;
-    this.paneId = '';
+    this.paneId = paneId;
     this.title = title;
     this._send = send;
     this._onEscape = onEscape;
     this._onLoaded = onLoaded;
+    this.marks = marks || null;
+    this._onMarkMissing = onMarkMissing;
+    this._marks = [];          // the markers and decorations drawn for the marks
+    this._markRows = new Map(); // mark id -> the buffer row its line starts on
+    this._lines = null;        // the buffer's logical lines, while they hold
+    this._pointRow = null;     // the row last clicked: the line ⌃⌥M / m marks
+    this._pendingMark = null;  // a mark to show once the snapshot is drawn
     // Set by the SplitManager, as for a TerminalUnit: the pinned finds, and the
     // find in progress while this reader is the one being searched.
     this.pinSet = null;
@@ -96,6 +106,15 @@ export class ReaderView {
       label: 'Re-read the buffer here',
       tip: 'Re-read the buffer, keeping your place.',
       run: () => this.reload('keep'),
+    }, {
+      key: 'mark',
+      glyph: '⚑',
+      label: 'Mark this line',
+      tip: 'Mark the line you clicked (or the top line in view), or unmark it.\n\n'
+        + 'A mark stays with the window until its line leaves the buffer, reader open or not. '
+        + '[ and ] step between marks here; the ⚑ list in the toolbar jumps to any of them.\n\n'
+        + 'Keys: m here; ⌃⌥M in any view.',
+      run: () => this.markHere(),
     }];
     const body = document.createElement('div');
     body.className = 'reader-body';
@@ -128,12 +147,15 @@ export class ReaderView {
         selection: 'rgba(255, 255, 255, 0.3)',
       },
       scrollback: 1000,
+      // Marks show as ticks beside the scrollbar (paintMarks).
+      overviewRulerWidth: 8,
     });
     try {
       this.terminal.loadAddon(new Unicode11Addon());
       this.terminal.unicode.activeVersion = '11';
     } catch (e) { /* default widths */ }
     this.terminal.open(this._termEl);
+    this._termEl.addEventListener('mousedown', (e) => this._notePoint(e));
     this.highlights = new HighlightLayer(this.terminal, () => {
       const pins = this.pinSet?.matchers() || [];
       const active = this.activeFindMatchers?.() || [];
@@ -160,6 +182,9 @@ export class ReaderView {
         case 'Home': case 'g': t.scrollToTop(); break;
         case 'End': case 'G': t.scrollToBottom(); break;
         case 'Escape': this._onEscape?.(); break;
+        case 'm': this.markHere(); break;
+        case '[': this.stepMark(-1); break;
+        case ']': this.stepMark(+1); break;
         default: return false;
       }
       ev.preventDefault();
@@ -264,6 +289,12 @@ export class ReaderView {
     this._writing = true;
     t.write('\x1b[?25l' + terminalText(text), () => {
       this._writing = false;
+      // xterm sizes its scrollbar's track for the new buffer on its next frame.
+      // Until then the browser holds the track at the old, short size, clamps
+      // any scroll to it — and xterm takes that clamped position back as the
+      // view's (measured: a jump to row 1793 ended at row 0). Size it now, so
+      // the scrolls below land where they are sent.
+      t._core?.viewport?.syncScrollArea?.(true);
       const buf = t.buffer.active;
       if (this._afterLoad === 'keep' && this._keep && !this._atEnd) {
         t.scrollToLine(keepPlace({
@@ -273,6 +304,13 @@ export class ReaderView {
         }));
       } else {
         t.scrollToBottom();
+      }
+      this._lines = null;
+      this.paintMarks(true);
+      if (this._pendingMark) {
+        const id = this._pendingMark;
+        this._pendingMark = null;
+        if (!this.revealMark(id, { reread: false })) this._onMarkMissing?.(id);
       }
       this._onLoaded?.(this);
     });
@@ -284,7 +322,10 @@ export class ReaderView {
   // many columns, and the region scrolls sideways when it is narrower.
   _resizeCols(cols) {
     const t = this.terminal;
+    const changed = cols !== t.cols;
     t.resize(Math.max(2, cols), t.rows);
+    // Re-wrapped: rows moved, so the marks are drawn again where their lines are now.
+    if (changed && this._loaded && !this._writing) { this._lines = null; this.paintMarks(); }
     this.fit();
   }
 
@@ -342,6 +383,16 @@ export class ReaderView {
         : 'What the pane shows has changed since this snapshot — redrawn in place, with nothing new scrolled into its history. Click to read it again.';
   }
 
+  // A word about what a key just did, gone again shortly — unlike the status, it
+  // reports an act rather than a state.
+  _say(text) {
+    this._setStatus(text);
+    clearTimeout(this._sayTimer);
+    this._sayTimer = setTimeout(() => {
+      if (this._statusEl.textContent === text) this._setStatus('');
+    }, 2500);
+  }
+
   _setStatus(text) {
     this._statusEl.textContent = text || '';
   }
@@ -350,11 +401,153 @@ export class ReaderView {
     this.terminal?.focus();
   }
 
+  // ---- marks (scrollback-marks.js) ---------------------------------------------
+
+  // The buffer's logical lines and the row each starts on, kept until the buffer
+  // is rewritten or re-wrapped.
+  _logical() {
+    if (this._lines) return this._lines;
+    const buf = this.terminal.buffer.active;
+    this._lines = logicalLines(buf.length, (i) => {
+      const line = buf.getLine(i);
+      // A row that runs on into the next keeps its trailing blanks.
+      return { text: line?.translateToString(!buf.getLine(i + 1)?.isWrapped) || '', wrapped: !!line?.isWrapped };
+    });
+    return this._lines;
+  }
+
+  // Draw this pane's marks: a band over each marked line and a tick beside the
+  // scrollbar. prune (after a snapshot): a mark of this pane whose line is not in
+  // the buffer has left it — scrolled off the top, or cleared — and is dropped.
+  // Not when the snapshot had no history to anchor on: that can be a read taken
+  // between a program clearing its history and printing it again.
+  paintMarks(prune = false) {
+    const t = this.terminal;
+    if (!t || this._closed || !this._loaded || this._writing) return;
+    for (const d of this._marks) d.dispose();
+    this._marks = [];
+    this._markRows = new Map();
+    const marks = this.marks?.forPane(this.windowId, this.paneId) || [];
+    if (!marks.length) return;
+    const { lines, starts } = this._logical();
+    const found = resolveMarks(marks, lines);
+    const buf = t.buffer.active;
+    const cursor = buf.baseY + buf.cursorY;
+    for (const [id, i] of found) {
+      const row = starts[i];
+      const marker = t.registerMarker(row - cursor);
+      if (!marker) continue;
+      this._marks.push(marker);
+      this._markRows.set(id, row);
+      const deco = t.registerDecoration({
+        marker,
+        width: t.cols,
+        layer: 'top',
+        overviewRulerOptions: { color: '#f0a742', position: 'full' },
+      });
+      if (!deco) continue;
+      deco.onRender((el) => el.classList.add('wt-mark'));
+      this._marks.push(deco);
+    }
+    if (prune && this.anchor) {
+      const gone = marks.filter((m) => m.paneId === this.paneId && !found.has(m.id)).map((m) => m.id);
+      if (gone.length) this.marks.remove(gone);
+    }
+  }
+
+  // The line a mark goes on: the one selected, else the one last clicked while it
+  // is still in view, else the top line in view.
+  _currentRow() {
+    const t = this.terminal;
+    const buf = t.buffer.active;
+    const sel = t.getSelectionPosition?.();
+    if (sel) return sel.start.y;
+    const p = this._pointRow;
+    if (p != null && p >= buf.viewportY && p < buf.viewportY + t.rows) return p;
+    return buf.viewportY;
+  }
+
+  // Remember which row a click landed on.
+  _notePoint(ev) {
+    const t = this.terminal;
+    const cell = t?._core?._renderService?.dimensions?.css?.cell;
+    const screen = this._termEl.querySelector('.xterm-screen');
+    if (!cell?.height || !screen) return;
+    const y = Math.floor((ev.clientY - screen.getBoundingClientRect().top) / cell.height);
+    if (y >= 0 && y < t.rows) this._pointRow = t.buffer.active.viewportY + y;
+  }
+
+  // Mark the current line — or unmark it, when it is marked.
+  markHere() {
+    if (!this.terminal || !this._loaded || !this.marks) return;
+    const row = this._currentRow();
+    const { lines, starts } = this._logical();
+    let i = starts.length - 1;
+    while (i > 0 && starts[i] > row) i--;
+    if (i < 0) return;
+    const start = starts[i];
+    const here = [...this._markRows].filter(([, r]) => r === start).map(([id]) => id);
+    if (here.length) {
+      this.marks.remove(here);
+      this._say('mark removed');
+      return;
+    }
+    this.marks.add(newMark({
+      windowId: this.windowId,
+      paneId: this.paneId,
+      title: this.title,
+      lines: lines.slice(Math.max(0, i - MARK_CONTEXT), i + 1),
+    }));
+    this._pointRow = start;
+    this._say('marked');
+  }
+
+  // The next mark below the current line (dir +1), or above it (-1).
+  stepMark(dir) {
+    const rows = [...new Set(this._markRows.values())].sort((a, b) => a - b);
+    if (!rows.length) { this._say('no marks here — m marks a line'); return; }
+    const from = this._currentRow();
+    const to = dir > 0 ? rows.find((r) => r > from) : rows.filter((r) => r < from).pop();
+    if (to == null) { this._say(dir > 0 ? 'no mark below' : 'no mark above'); return; }
+    this._showRow(to);
+  }
+
+  // Show a mark, now or once the snapshot on its way is drawn. A mark this copy
+  // does not hold may have been set after it was read, so the buffer is read
+  // again first (reread); false when even a fresh copy does not hold its line.
+  revealMark(id, { reread = true } = {}) {
+    if (!this._loaded || this._loading || this._writing) {
+      this._pendingMark = id;
+      return true;
+    }
+    const row = this._markRows.get(id);
+    if (row == null) {
+      if (!reread) return false;
+      this._pendingMark = id;
+      this.reload('keep');
+      return true;
+    }
+    this._showRow(row);
+    return true;
+  }
+
+  // Scroll a row a third of the way down the view and select it, so it is plain
+  // which line it is (and m unmarks it).
+  _showRow(row) {
+    const t = this.terminal;
+    t.scrollToLine(Math.max(0, row - Math.floor(t.rows / 3)));
+    t.selectLines(row, row);
+    this._pointRow = row;
+    this._setStatus('');
+  }
+
   destroy() {
     this._closed = true;
     clearInterval(this._poll);
+    clearTimeout(this._sayTimer);
     this._resizeObs?.disconnect();
     this.highlights?.dispose();
+    for (const d of this._marks) d.dispose();
     this.terminal?.dispose();
   }
 }

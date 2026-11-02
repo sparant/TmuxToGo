@@ -59,6 +59,7 @@ import { saveResultBanner } from './save-target.js';
 import { DEFAULT_SAVE_SCOPE, normalizeScope, isScrollback, fetchingText } from './save-scope.js';
 import { FindSession, findMatches } from './scrollback-find.js';
 import { ReaderView } from './reader-view.js';
+import { MarkStore, newMark } from './scrollback-marks.js';
 import { PinSet, pinRegExp, MAX_PINS, activeMatchers } from './find-highlights.js';
 import {
   ACTION_DEFAULT, ACTION_PERSIST, ACTION_RESIZE, ACTION_CLEAR, actionBanner, formatBytes,
@@ -66,7 +67,7 @@ import {
 import {
   transferUrl, probeBanner, uploadBanner, uploadProgressText,
 } from './file-transfer.js';
-import { IS_MAC } from './os.js';
+import { IS_MAC, chord } from './os.js';
 import { FONT_SIZE_DEFAULT, clampFontSize, loadFontSize, saveFontSize } from './font-size.js';
 import { fontStack, saveFontFamily } from './font-family.js';
 import { stateStore } from './state-store.js';
@@ -236,6 +237,7 @@ export class SplitManager {
     // Find in scrollback: one session, over whichever pane is focused. The
     // toolbar draws it; see _setupFind.
     this._setupFind();
+    this._setupMarks();
     // Keep the toolbar's toggle icon in sync with the sidebar's collapsed state.
     window.addEventListener('webtmux-sidebar-collapsed', (e) => {
       this.toolbar.collapsed = !!e.detail?.collapsed;
@@ -810,24 +812,31 @@ export class SplitManager {
   // old output can be read while the prompt is in use (reader-view.js). It reads
   // the pane that was active when it opened and stays on that pane.
 
-  openReader() {
-    const unit = this.focusedUnit;
-    const id = unit?.layout?.activeWindowId;
-    const win = (unit?.layout?.windows || []).find((w) => w.id === id);
+  // target: { windowId, paneId, title } to read a window other than the focused
+  // view's — a jump to a mark. The reader opens beside the view showing that
+  // window, else beside the focused one.
+  openReader(target = null) {
+    let unit = this.focusedUnit;
+    let id = target?.windowId || unit?.layout?.activeWindowId;
+    if (target) unit = this.units.find((u) => u.layout?.activeWindowId === id) || unit;
     if (!unit || !id) {
       this.showNotice('No window to read yet.');
       return null;
     }
-    const title = win ? windowTitle(this.logicalSession(unit), win.index, win.name) : id;
+    const win = (unit.layout?.windows || []).find((w) => w.id === id);
+    const title = win ? windowTitle(this.logicalSession(unit), win.index, win.name) : (target?.title || id);
     const { region, head } = this._newRegion('region reader-region');
     const reader = new ReaderView({
       region,
       head,
       windowId: id,
+      paneId: target?.paneId || '',
       title,
       send: (req) => this._readerSend(reader, req),
       onEscape: () => this.focus(this.focusedUnit),
       onLoaded: (r) => this._readerLoaded(r),
+      marks: this.marks,
+      onMarkMissing: (markId) => this._markMissing(markId),
     });
     reader.pinSet = this.pins;
     reader.activeFindMatchers = () => (reader === this.findReader ? this._activeFind : []);
@@ -866,10 +875,106 @@ export class SplitManager {
   }
 
   onReaderData(msg) {
+    const mark = this._markByToken.get(msg?.token);
+    if (mark) {
+      this._markByToken.delete(msg.token);
+      this._liveMarkRead(mark, msg);
+      return;
+    }
     const reader = this._readerByToken.get(msg?.token);
     if (!reader) return;
     this._readerByToken.delete(msg.token);
     reader.receive(msg);
+  }
+
+  // ---- scrollback marks (scrollback-marks.js) -----------------------------------
+  //
+  // Marked lines of a pane's history, kept with the window in the shared
+  // StateStore until their lines leave the buffer. Set with ⌃⌥M (in a reader, on
+  // the line you clicked; in a live view, on the cursor's line) or m in a reader;
+  // listed, and jumped to, from the toolbar's ⚑ list (⌃⌥G). A jump shows the mark
+  // in a reader of its pane, opening one when none is open.
+
+  _setupMarks() {
+    this._markByToken = new Map();
+    this.marks = new MarkStore({ onChange: () => this._marksChanged(true) });
+    this.marks.load(stateStore.section('marks').list);
+    stateStore.subscribe((_state, fromRemote) => {
+      if (!fromRemote) return;
+      this.marks.load(stateStore.section('marks').list);
+      this._marksChanged(false);
+    });
+    this._marksChanged(false);
+  }
+
+  // The marks changed: save them (when the change is ours), redraw them in every
+  // reader, and refresh the list.
+  _marksChanged(local) {
+    if (local) stateStore.patchSection('marks', { list: this.marks.toJSON() });
+    for (const r of this.readers) r.paintMarks();
+    if (this.toolbar) this.toolbar.marks = this.marks.marks.slice();
+  }
+
+  // Drop the marks of windows that are gone — only on the server-wide directory's
+  // word, never on one session's window list (see _pruneDeletedRecents).
+  _pruneMarks() {
+    if (!this.marks?.marks.length) return;
+    if (!this.units.some((u) => u.isConnected?.() && u.layout?.allWindows?.length)) return;
+    this.marks.keepWindows(this._liveWindowIds());
+  }
+
+  // ⌃⌥M: mark the current line of the focused view.
+  markHere() {
+    if (this.findReader) { this.findReader.markHere(); return; }
+    const unit = this.focusedUnit;
+    const id = unit?.layout?.activeWindowId;
+    if (!unit || !id) return;
+    const win = (unit.layout?.windows || []).find((w) => w.id === id);
+    const title = win ? windowTitle(this.logicalSession(unit), win.index, win.name) : id;
+    const token = ++this._readerToken;
+    this._markByToken.set(token, { windowId: id, title });
+    if (!unit.sendReaderRequest({ windowId: id, token, mark: true })) {
+      this._markByToken.delete(token);
+      this.showNotice('Not connected — the line could not be marked.');
+    }
+  }
+
+  // The live pane's cursor line came back: mark it.
+  _liveMarkRead({ windowId, title }, msg) {
+    if (msg.error || !Array.isArray(msg.lines)) {
+      this.showNotice(msg.error || 'The line could not be marked.');
+      return;
+    }
+    const m = this.marks.add(newMark({
+      windowId, paneId: msg.info?.paneId || '', title, lines: msg.lines, prefix: true,
+    }));
+    this.showNotice(`Marked: ${m.text.trim() || '(a blank line)'} — ${chord('G')} lists your marks.`);
+  }
+
+  // Show a mark: in a reader of its pane (focused), opening one when none is open.
+  jumpToMark(id) {
+    const m = this.marks.get(id);
+    if (!m) return;
+    let reader = this.readers.find((r) => r.windowId === m.windowId && (!m.paneId || r.paneId === m.paneId));
+    if (reader) this.focus(reader);
+    else reader = this.openReader({ windowId: m.windowId, paneId: m.paneId, title: m.title });
+    if (reader && !reader.revealMark(id)) this._markMissing(id);
+  }
+
+  // A mark asked for is not in its pane's buffer (any more): say so, and forget it.
+  _markMissing(id) {
+    const m = this.marks.get(id);
+    if (!m) return;
+    this.marks.remove(id);
+    this.showNotice(`That mark has left the buffer: ${m.text.trim() || '(a blank line)'}`);
+  }
+
+  removeMark(id) {
+    this.marks.remove(id);
+  }
+
+  clearMarks() {
+    this.marks.clear();
   }
 
   // The tree without its reader leaves: the shape a saved split describes.
@@ -2294,6 +2399,7 @@ export class SplitManager {
     if (!this.toolbar) return;
     this._refreshPanes();
     this._pruneDeletedRecents();
+    this._pruneMarks();
     const focused = this.focusedUnit;
     const activeId = focused?.layout?.activeWindowId;
     const focusedSession = focused ? this.logicalSession(focused) : '';
@@ -3553,6 +3659,12 @@ export class SplitManager {
           break;
         case 'KeyB':                                   // show/hide the build-id chip
           this.toolbar?.toggleBuild();
+          break;
+        case 'KeyM':                                   // mark the current line (tmux 'm' marks too)
+          this.markHere();
+          break;
+        case 'KeyG':                                   // the marks list: go to a mark
+          this.toolbar?.toggleMarks?.(true);
           break;
         case 'KeyS':                                   // find in the scrollback (s = search)
           this.toggleFind();

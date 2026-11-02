@@ -273,6 +273,13 @@ function spinIcon() {
 // all my windows" is already pointing — the shortcuts overlay only helps people
 // who already knew to open it. Mac-only, matching the gesture's own gating in
 // SplitManager (a ctrl+wheel on other platforms is still page zoom).
+// The marks button (scrollback-marks.js).
+const MARKS_TIP = 'Marks — lines of the scrollback you marked, to come back to.\n\n'
+  + `${chord('M')} marks the line the cursor is on (in a reader: the line you clicked). `
+  + 'A mark stays with its window until its line has left the buffer — the reader '
+  + 'can be closed, the page reloaded, and it shows in every browser.\n\n'
+  + `Click a mark (or ${chord('G')}, ↑ ↓ ⏎) to show it in a reader of its window; one opens if none is.`;
+
 // The scrollback reader button (reader-view.js).
 const READER_TIP = 'Scrollback reader — a second, read-only view of the focused pane\'s whole history, '
   + 'opened beside it. Scroll and read there while you keep typing in the live pane; '
@@ -280,7 +287,9 @@ const READER_TIP = 'Scrollback reader — a second, read-only view of the focuse
   + 'It is a snapshot: new output shows as a count in its header — click the count to '
   + 'read again at the end, or ↻ to read again where you are. Open more than one to '
   + 'read two places at once. It is a view like any other: move it, close it, or '
-  + 'reach it with the same keys. Esc hands the keyboard back.';
+  + 'reach it with the same keys.\n\n'
+  + 'Keys there: ↑ ↓ PgUp PgDn Home End to move; m marks (or unmarks) the line you clicked, '
+  + '[ and ] step between marks. Esc hands the keyboard back.';
 
 const EXPOSE_TIP = 'Exposé — a thumbnail of every window across all sessions.'
   + (IS_MAC ? '\n\nTrackpad: spread two fingers to open it, spread again for 9 smaller tiles;'
@@ -415,6 +424,10 @@ class WebtmuxToolbar extends LitElement {
     recentTotal: { type: Number },
     // The split button's ▾ menu (left | right, or top / bottom).
     splitMenuOpen: { type: Boolean },
+    // The scrollback marks (SplitManager.marks, scrollback-marks.js), and their
+    // ⚑ list being open.
+    marks: { type: Array },
+    marksOpen: { type: Boolean },
     // Recents drag-reorder: the tab being dragged, and the insertion GAP the drop
     // would land in (0..n, -1 = not over the strip).
     dragKey: { type: String },
@@ -1505,6 +1518,24 @@ class WebtmuxToolbar extends LitElement {
     .label-menu .mitem .mark { width: 12px; flex: 0 0 auto; color: #37d17a; }
     .split-menu .mitem .mark { color: #9fc4ff; }
     .split-menu .mkey { margin-left: auto; padding-left: 12px; color: #6b7690; font-size: 11px; }
+    /* The marks list: anchored at its button's right edge (it sits right of
+       centre), one row per mark with its own forget button. */
+    .marks-menu { left: auto; right: 0; width: 420px; max-height: 70vh; overflow-y: auto; }
+    .marks-menu .mtitle { display: flex; }
+    .marks-menu .mkey { margin-left: auto; padding-left: 12px; color: #6b7690; font-size: 11px; }
+    .marks-menu .mgroup { color: #cfd8f0; font-size: 11.5px; margin-top: 4px; }
+    .marks-menu .mrow { display: flex; gap: 4px; }
+    .marks-menu .mark-item { flex: 1 1 auto; min-width: 0; }
+    .marks-menu .mark-item:focus { outline: none; border-color: #4fd6ff; }
+    .marks-menu .mark-item .mark { color: #f0a742; }
+    .marks-menu .mtext { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+    .marks-menu .mdrop {
+      flex: 0 0 auto; width: 28px; padding: 0; cursor: pointer;
+      background: #1a1a2e; color: #d99aa8; border: 1px solid #0f3460; border-radius: 6px;
+    }
+    .marks-menu .mdrop:hover { border-color: #e94560; color: #fff; }
+    .marks-menu .mempty { white-space: normal; }
+    .marks-wrap .mcount { font-size: 10px; margin-left: 3px; color: #f0a742; }
     .label-menu .mprev {
       color: #6b7690; font-size: 11px; padding: 2px 2px 0;
       overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -1681,6 +1712,8 @@ class WebtmuxToolbar extends LitElement {
     // sidebar asks kill questions with, anchored at whatever was clicked.
     this._confirm = new ConfirmPopup(this);
     this.splitMenuOpen = false;
+    this.marks = [];
+    this.marksOpen = false;
     this.collapsed = false;
     // Per-window override of which "how long" reading the duration badge shows
     // (see stoplight.js workBadgeModes()) — a plain Map, not a reactive property,
@@ -3150,6 +3183,84 @@ class WebtmuxToolbar extends LitElement {
     `;
   }
 
+  // ⌃⌥G and the ⚑ button. withKeys: open with the keyboard in the list, so
+  // ↑ ↓ ⏎ work at once (and Esc puts it back in the terminal).
+  toggleMarks(withKeys = false) {
+    this.marksOpen = !this.marksOpen;
+    this._tipLeave();
+    if (this.marksOpen && withKeys) {
+      this.updateComplete.then(() => this.renderRoot.querySelector('.marks-menu .mark-item')?.focus());
+    }
+    if (!this.marksOpen) this.manager?.focusedView?.terminal?.focus();
+  }
+
+  _closeMarks() {
+    if (this.marksOpen) this.toggleMarks();
+  }
+
+  // ↑ ↓ between marks, ⏎ jumps (the button's own click), ⌫ / Del forgets one.
+  _marksKey(e) {
+    const items = [...this.renderRoot.querySelectorAll('.marks-menu .mark-item')];
+    const i = items.indexOf(this.renderRoot.activeElement);
+    if (e.key === 'Escape') { e.preventDefault(); this._closeMarks(); return; }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const n = items.length;
+      if (n) items[((i + (e.key === 'ArrowDown' ? 1 : -1)) % n + n) % n].focus();
+      return;
+    }
+    if ((e.key === 'Delete' || e.key === 'Backspace') && i >= 0) {
+      e.preventDefault();
+      this.manager?.removeMark(items[i].dataset.id);
+      this.updateComplete.then(() => {
+        const left = [...this.renderRoot.querySelectorAll('.marks-menu .mark-item')];
+        left[Math.min(i, left.length - 1)]?.focus();
+      });
+    }
+  }
+
+  // The marks, by window (the window marked most recently first), each window's
+  // in the order they were set.
+  _marksMenu() {
+    const groups = new Map();
+    for (const m of [...this.marks].sort((a, b) => b.at - a.at)) {
+      if (!groups.has(m.windowId)) groups.set(m.windowId, { title: m.title || m.windowId, list: [] });
+      groups.get(m.windowId).list.unshift(m);
+    }
+    const ago = (t) => {
+      const s = Math.max(0, Math.round((Date.now() - t) / 1000));
+      if (s < 60) return 'now';
+      if (s < 3600) return `${Math.floor(s / 60)}m`;
+      if (s < 86400) return `${Math.floor(s / 3600)}h`;
+      return `${Math.floor(s / 86400)}d`;
+    };
+    const jump = (id) => { this.marksOpen = false; this.manager?.jumpToMark(id); };
+    return html`
+      <div class="label-backdrop" @click=${() => this._closeMarks()}></div>
+      <div class="label-menu marks-menu" @click=${(e) => e.stopPropagation()} @keydown=${(e) => this._marksKey(e)}>
+        <div class="mtitle">Marks <span class="mkey">${chord('M')} marks a line · ${chord('G')} this list</span></div>
+        ${groups.size ? '' : html`<div class="mprev mempty">No marks yet. ${chord('M')} marks the line the cursor is on —
+          or, in a scrollback reader (≣), the line you clicked (m there too).</div>`}
+        ${[...groups.values()].map((g) => html`
+          <div class="mgroup">${g.title}</div>
+          ${g.list.map((m) => html`
+            <div class="mrow">
+              <button class="mitem mark-item" data-id=${m.id} title="Show it in a reader of this window"
+                @click=${() => jump(m.id)}>
+                <span class="mark">⚑</span>
+                <span class="mtext">${m.text.trim() || '(a blank line)'}</span>
+                <span class="mkey">${ago(m.at)}</span>
+              </button>
+              <button class="mdrop" aria-label="Forget this mark" title="Forget this mark"
+                @click=${() => this.manager?.removeMark(m.id)}>✕</button>
+            </div>
+          `)}
+        `)}
+        ${groups.size ? html`<button class="mitem danger" @click=${() => this.manager?.clearMarks()}>Forget every mark</button>` : ''}
+      </div>
+    `;
+  }
+
   _labelMenu() {
     const sample = this.recent[0] || { session: 'services', name: 'ssh web-01', index: 3 };
     const shape = (showSession, trimName) => windowLabel(sample, { showSession, trimName });
@@ -3870,6 +3981,16 @@ class WebtmuxToolbar extends LitElement {
         @mouseleave=${() => this._tipLeave()}
         @click=${() => { this._tipLeave(); this.manager?.openReader?.(); }}
       >≣</button>
+      <span class="split-wrap marks-wrap">
+        <button
+          class="tbtn ${this.marksOpen ? 'on' : ''}"
+          aria-label="Marks — lines you marked in the scrollback"
+          @mouseenter=${(e) => this._tipEnter(e, MARKS_TIP)}
+          @mouseleave=${() => this._tipLeave()}
+          @click=${() => this.toggleMarks()}
+        >⚑${this.marks.length ? html`<span class="mcount">${this.marks.length}</span>` : ''}</button>
+        ${this.marksOpen ? this._marksMenu() : ''}
+      </span>
       <div class="save-wrap">
         <button
           class="tbtn ${this.saveOpen ? 'on' : ''}"

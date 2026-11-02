@@ -1,6 +1,7 @@
 package tmux
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -184,5 +185,42 @@ func TestLiveReaderSnapshotAndNews(t *testing.T) {
 	}
 	if _, news, _ = s.ReaderStatus("", pane, anchor); news.Found {
 		t.Fatalf("after clear-history: %+v", news)
+	}
+}
+
+func TestMarkLinesKeepsTheCursorLineAndItsContext(t *testing.T) {
+	var in []string
+	for i := 0; i < 20; i++ {
+		in = append(in, fmt.Sprintf("l%d  ", i))
+	}
+	got := markLines(strings.Join(in, "\n")+"\n", 100)
+	if len(got) != ReaderMarkContext+1 || got[len(got)-1] != "l19" || got[0] != "l11" {
+		t.Fatalf("got %q", got)
+	}
+	// A short history: everything, the first line included.
+	got = markLines("a\nb\n$ \n", 0)
+	if strings.Join(got, "|") != "a|b|$" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestLiveReaderMarkReadsTheCursorLine(t *testing.T) {
+	run, _ := liveTmux(t)
+	if _, err := run("new-window", "-d", "-t", "live", "-n", "mk"); err != nil {
+		t.Fatal(err)
+	}
+	pane := liveField(t, run, "live:mk", "#{pane_id}")
+	if _, err := run("send-keys", "-t", pane, "clear; for i in $(seq 1 30); do echo mk-$i; done; printf 'TAIL'", "Enter"); err != nil {
+		t.Fatal(err)
+	}
+	s := newCaptureStoreWithRunner(run, time.Now)
+	var lines []string
+	waitFor(t, run, func() bool {
+		var err error
+		_, lines, err = s.ReaderMark("", pane)
+		return err == nil && len(lines) > 0 && strings.HasPrefix(lines[len(lines)-1], "TAIL")
+	})
+	if len(lines) != ReaderMarkContext+1 || lines[len(lines)-2] != "mk-30" || lines[0] != "mk-23" {
+		t.Fatalf("lines %q", lines)
 	}
 }
