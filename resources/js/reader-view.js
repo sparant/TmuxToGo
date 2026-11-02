@@ -61,13 +61,12 @@ export class ReaderView {
   // it; onLoaded(reader) says a snapshot has been written into it. marks is the
   // SplitManager's MarkStore (scrollback-marks.js); onMarkMissing(id) says a mark
   // this reader was asked to show is not in the pane's buffer.
-  constructor({ region, head, windowId, title, send, onEscape, onLoaded, marks, onMarkMissing, paneId = '' }) {
+  constructor({ region, head, windowId, title, send, onLoaded, marks, onMarkMissing, paneId = '' }) {
     this.id = ++nextId;
     this.windowId = windowId;
     this.paneId = paneId;
     this.title = title;
     this._send = send;
-    this._onEscape = onEscape;
     this._onLoaded = onLoaded;
     this.marks = marks || null;
     this._onMarkMissing = onMarkMissing;
@@ -112,7 +111,7 @@ export class ReaderView {
       label: 'Mark this line',
       tip: 'Mark the line you clicked (or the top line in view), or unmark it.\n\n'
         + 'A mark stays with the window until its line leaves the buffer, reader open or not. '
-        + '[ and ] step between marks here; the ⚑ list in the toolbar jumps to any of them.\n\n'
+        + '[ and ] step between marks here; the Marks list in the copy panel (⌃⌥G) previews and jumps to any of them.\n\n'
         + 'Keys: m here; ⌃⌥M in any view.',
       run: () => this.markHere(),
     }];
@@ -162,8 +161,9 @@ export class ReaderView {
       return active.length ? pins.concat(active) : pins;
     });
 
-    // Keys: the reader takes none as input; these move the view, copy, or hand
-    // the keyboard back to the live pane. Everything else is left alone so the
+    // Keys: the reader takes none as input; these move the view, copy, and mark.
+    // It keeps the keyboard, as any view does, until another view is focused
+    // (a click, ⌃⌥O). Everything else is left alone so the
     // SplitManager's global chords still work from here.
     this.terminal.attachCustomKeyEventHandler((ev) => {
       if (ev.type !== 'keydown') return false;
@@ -181,7 +181,7 @@ export class ReaderView {
         case 'ArrowDown': case 'j': t.scrollLines(1); break;
         case 'Home': case 'g': t.scrollToTop(); break;
         case 'End': case 'G': t.scrollToBottom(); break;
-        case 'Escape': this._onEscape?.(); break;
+        case 'Escape': t.clearSelection(); break;
         case 'm': this.markHere(); break;
         case '[': this.stepMark(-1); break;
         case ']': this.stepMark(+1); break;
