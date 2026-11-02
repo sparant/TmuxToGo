@@ -111,7 +111,8 @@ export class ReaderView {
     head.innerHTML = `
       <span slot="lead" class="reader-icon" aria-hidden="true">≣</span>
       <span class="reader-status"></span>
-      <button class="reader-new" hidden></button>`;
+      <button class="reader-new" hidden></button>
+      <button class="reader-undo" hidden title="Put back the copy you had before this re-read, where you were reading it.">↶ undo</button>`;
     head.label = title;
     head.actions = [{
       key: 'refresh',
@@ -143,6 +144,9 @@ export class ReaderView {
     this._newEl = head.querySelector('.reader-new');
     // A copy gone stale reads again where you are; new output, at the end.
     this._newEl.addEventListener('click', () => this.reload(this._stale ? 'keep' : 'bottom'));
+    // …and a re-read you asked for can be taken back (the last one only).
+    this._undoEl = head.querySelector('.reader-undo');
+    this._undoEl.addEventListener('click', () => this.undoReload());
   }
 
   // Open the terminal. The region must be in the DOM (xterm measures it).
@@ -222,6 +226,9 @@ export class ReaderView {
   reload(after = 'bottom', { auto = false } = {}) {
     if (this._closed || this._loading || this._writing) return;
     if (!auto) this._autoFixes = 1;
+    // What a re-read you asked for replaces, should you want it back (undoReload).
+    // A correction of that read is part of it, and keeps what it replaced.
+    if (!auto) this._undoNext = this._shot && this._copyState();
     this._readAuto = auto;
     this._afterLoad = after;
     const buf = this.terminal?.buffer.active;
@@ -299,6 +306,13 @@ export class ReaderView {
 
   _applySnapshot(msg, info, binary) {
     const t = this.terminal;
+    this._shot = { msg, info, binary };
+    // A re-read you asked for landed: what it replaced can be put back.
+    if (!this._readAuto && !this._undoing) {
+      this._undo = this._undoNext || null;
+      this._undoNext = null;
+      this._undoEl.hidden = !this._undo;
+    }
     this.paneId = info.paneId || this.paneId;
     this.info = info;
     this.anchor = msg.anchor || '';
@@ -327,7 +341,12 @@ export class ReaderView {
       // the scrolls below land where they are sent.
       t._core?.viewport?.syncScrollArea?.(true);
       const buf = t.buffer.active;
-      if (this._afterLoad === 'keep' && this._keep && !this._atEnd) {
+      if (this._afterLoad === 'line') {
+        // Again once the scroll area has its new size, which can still clamp it.
+        const top = this._restoreTop;
+        t.scrollToLine(top);
+        requestAnimationFrame(() => { if (t.buffer.active.viewportY !== top) t.scrollToLine(top); });
+      } else if (this._afterLoad === 'keep' && this._keep && !this._atEnd) {
         t.scrollToLine(keepPlace({
           ...this._keep,
           newLength: buf.length,
@@ -347,6 +366,42 @@ export class ReaderView {
     });
     this._setStatus(info.dead ? 'pane exited' : '');
     this._paintNew();
+  }
+
+  // The copy on screen as it is now: the snapshot, where it is read, and what it
+  // knows about the pane since — what undoReload puts back.
+  _copyState() {
+    const buf = this.terminal?.buffer.active;
+    return {
+      shot: this._shot,
+      top: buf ? buf.viewportY : 0,
+      atEnd: !!buf && buf.viewportY >= buf.baseY,
+      stale: this._stale,
+      news: this.news,
+      capturedAt: this.capturedAt,
+    };
+  }
+
+  // Take back the last re-read you asked for: the copy before it comes back,
+  // where you were reading it, with its badge (so it can be read again).
+  undoReload() {
+    const u = this._undo;
+    if (!u || this._closed || this._loading || this._writing) return;
+    this._undo = null;
+    this._undoNext = null;
+    this._undoEl.hidden = true;
+    this._undoing = true;
+    this._readAuto = true;        // no settling: this copy is put back as it was
+    this._autoFixes = 0;
+    this._afterLoad = u.atEnd ? 'bottom' : 'line';
+    this._restoreTop = u.top;
+    this._applySnapshot(u.shot.msg, u.shot.info, u.shot.binary);
+    this._undoing = false;
+    this.capturedAt = u.capturedAt;
+    this._stale = u.stale;
+    this.news = u.news;
+    this._paintNew();
+    this._say('re-read undone');
   }
 
   // The terminal's width is the pane's; its element is sized to fit exactly that
