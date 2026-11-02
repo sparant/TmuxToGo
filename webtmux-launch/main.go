@@ -475,6 +475,9 @@ func launch(ctx context.Context, o *options, ssh *sshRunner, p *probe, cfg *targ
 		},
 		stdinLine: cfg.AuthKey,
 		signIn: func() error {
+			if !o.noBrowser && !o.defBrowser && openSignedInApp(cfg, os.Stdout) {
+				return nil
+			}
 			return signIn(cfg, o.noBrowser, o.defBrowser, os.Stdout)
 		},
 		onNoAnswer: func() bool {

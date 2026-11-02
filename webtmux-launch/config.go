@@ -52,6 +52,10 @@ type targetConfig struct {
 	// URLPath is the path of the last launch's URL, saved so --login (which
 	// does not probe, so does not know the session) opens the same page.
 	URLPath string `json:"url_path,omitempty"`
+	// SignedIn (unix seconds) is when the launcher last opened a login with
+	// AuthKey. While the cookie it bought lasts, an installed Chrome app is
+	// opened without a new login (see chromeapp.go).
+	SignedIn int64 `json:"signed_in,omitempty"`
 
 	path  string // where this was loaded from; not serialised
 	host  string // the machine's name for the URL; not serialised
@@ -146,6 +150,7 @@ func (c *targetConfig) ensure(localOverride int) (note string, err error) {
 			return "", err
 		}
 		c.AuthKey = k.Hex()
+		c.SignedIn = 0 // no cookie is signed with the new key
 	}
 	return note, nil
 }

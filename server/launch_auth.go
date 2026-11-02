@@ -45,8 +45,8 @@ const signedOutPage = `<!doctype html><meta charset="utf-8"><title>webtmux — n
 <body style="font:16px system-ui;margin:3em;max-width:40em">
 <h1>Not signed in</h1>
 <p>This webtmux was started by <code>webtmux-launch</code>, which signs the browser in with a
-one-time login when it opens it. Press <b>Enter</b> in the terminal running
-<code>webtmux-launch</code> to open a new login.</p>`
+one-time login when it opens it. Run <code>webtmux-launch --login</code> with the same
+target to open a new login.</p>`
 
 // loginRedirect continues to the terminal from a page on our own origin. A 303
 // would not do: the login POST comes from the launcher's file:// page, so the

@@ -106,7 +106,19 @@ func signIn(cfg *targetConfig, noBrowser, defaultBrowser bool, out io.Writer) er
 	if err := openBrowser(page, defaultBrowser); err != nil {
 		return fmt.Errorf("could not open a browser: %v (open file://%s within %v)", err, page, ttl)
 	}
+	cfg.SignedIn = time.Now().Unix()
+	_ = cfg.save()
 	return nil
+}
+
+// openSignedInApp opens cfg's installed Chrome app instead of a login, while
+// the last login's cookie still holds (see chromeapp.go).
+func openSignedInApp(cfg *targetConfig, out io.Writer) bool {
+	if !signedInFor(cfg.SignedIn, time.Now()) || !openChromeApp(cfg.url()) {
+		return false
+	}
+	fmt.Fprintf(out, "opened the installed Chrome app (if it says it is not signed in: webtmux-launch --login)\n")
+	return true
 }
 
 // loginCommand is --login: sign a browser in to the webtmux a running launcher
