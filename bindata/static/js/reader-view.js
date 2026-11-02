@@ -46,6 +46,12 @@ import { fontStack, loadFontFamily } from './font-family.js';
 import { READER_POLL_MS, terminalText, newsLabel, keepPlace, staleReason } from './scrollback-reader.js';
 import { MARK_CONTEXT, newMark, resolveMarks, logicalLines } from './scrollback-marks.js';
 
+// How long after a read you asked for the reader may still correct it by itself
+// (receive). Opening a reader narrows the live pane, and a TUI there redraws for
+// the new width a moment later — after a read that may have caught the old
+// layout. Past this, the copy is yours: a stale one only says so on its badge.
+const READER_SETTLE_MS = 6000;
+
 // Room left beside the columns: the .xterm padding (8px a side, index.html) and
 // the vertical scrollbar, which the reader shows — unlike a live region, it has
 // browser-side scrollback for the bar to move through.
@@ -84,6 +90,10 @@ export class ReaderView {
     this.info = null;          // the pane's counters as of the last read
     this._loading = false;
     this._closed = false;
+    this._autoFixes = 1;       // self-corrections left for this read (reload)
+    this._readAuto = false;    // the read in flight is a self-correction
+    this._settleUntil = 0;     // until when it may still correct itself
+    this._stale = '';          // why the copy is out of date, when it is (staleReason)
     this.parked = false;       // closed as a view, kept as a capture (park)
     this.capturedAt = 0;       // when the copy on screen was read
     this._gone = false;        // the pane no longer exists
@@ -129,7 +139,8 @@ export class ReaderView {
     this._termEl = term;
     this._statusEl = head.querySelector('.reader-status');
     this._newEl = head.querySelector('.reader-new');
-    this._newEl.addEventListener('click', () => this.reload('bottom'));
+    // A copy gone stale reads again where you are; new output, at the end.
+    this._newEl.addEventListener('click', () => this.reload(this._stale ? 'keep' : 'bottom'));
   }
 
   // Open the terminal. The region must be in the DOM (xterm measures it).
@@ -201,8 +212,15 @@ export class ReaderView {
 
   // Ask for a snapshot. 'bottom' lands on the newest line; 'keep' stays on the
   // line you were reading (keepPlace).
-  reload(after = 'bottom') {
+  //
+  // auto: the reader correcting itself (receive), not a read you asked for.
+  // Each read you ask for allows one such correction, so a read that landed
+  // mid-redraw puts itself right; after that the copy stays as it is, and a
+  // stale one only says so on the badge.
+  reload(after = 'bottom', { auto = false } = {}) {
     if (this._closed || this._loading || this._writing) return;
+    if (!auto) this._autoFixes = 1;
+    this._readAuto = auto;
     this._afterLoad = after;
     const buf = this.terminal?.buffer.active;
     // At the end, "keep your place" means stay at the end.
@@ -237,7 +255,7 @@ export class ReaderView {
       const busy = /already reading/.test(msg.error);
       if (busy && msg.text && !this._retried) {
         this._retried = true;
-        setTimeout(() => this.reload(this._afterLoad), 800);
+        setTimeout(() => this.reload(this._afterLoad, { auto: this._readAuto }), 800);
         return;
       }
       this._retried = false;
@@ -256,17 +274,23 @@ export class ReaderView {
     if (this._loading || this._writing || (msg.anchor || '') !== this.anchor) return;
     this.info = info;
     if (info.dead) this._setStatus('pane exited');
-    // The pane was resized: re-wrap the copy now, the way tmux re-wrapped the
-    // pane, so the reader is the right width while the re-read is on its way.
-    if (info.width && info.width !== this.terminal.cols) this._resizeCols(info.width);
     // The copy is wrong (a different width, or a history the pane has since
-    // cleared and redrawn): read it again where you are.
-    if (this._loaded && staleReason({
+    // cleared and redrawn). Once, and only while a read you asked for is
+    // settling (READER_SETTLE_MS), it reads again where you are — re-wrapped
+    // first, the way tmux re-wrapped the pane, while the read is on its way.
+    // Otherwise it stays, and the badge says it is stale: a TUI that redraws
+    // itself (a spinner, a transcript toggle) would have the copy re-read
+    // under you every poll.
+    const stale = this._loaded ? staleReason({
       snapWidth: this.snapWidth, info, news: msg.news, anchor: this.anchor, snapScreen: this.snapScreen,
-    })) {
-      this.reload('keep');
+    }) : '';
+    if (stale && this._autoFixes > 0 && Date.now() < this._settleUntil) {
+      this._autoFixes--;
+      if (info.width && info.width !== this.terminal.cols) this._resizeCols(info.width);
+      this.reload('keep', { auto: true });
       return;
     }
+    this._stale = stale;
     this.news = msg.news || null;
     this._paintNew();
   }
@@ -277,9 +301,11 @@ export class ReaderView {
     this.info = info;
     this.anchor = msg.anchor || '';
     this.news = null;
+    this._stale = '';
     this._gone = false;
     this._loaded = true;
     this.capturedAt = Date.now();
+    if (!this._readAuto) this._settleUntil = this.capturedAt + READER_SETTLE_MS;
     this.snapWidth = info.width || 0;
     this.snapScreen = msg.screen || '';
     // atob gives one char per byte; the buffer is UTF-8.
@@ -377,10 +403,16 @@ export class ReaderView {
   }
 
   _paintNew() {
-    const label = newsLabel(this.news, this.snapScreen);
+    const label = this._stale === 'width' ? '↻ pane resized'
+      : this._stale ? '↻ pane redrawn'
+        : newsLabel(this.news, this.snapScreen);
     this._newEl.hidden = !label;
     this._newEl.textContent = label;
-    this._newEl.title = this.news && !this.news.found
+    this._newEl.title = this._stale === 'width'
+      ? 'The pane is a different width than when this copy was read, so the program in it lays its output out differently now. Click to read it again where you are.'
+      : this._stale
+        ? 'The program in the pane has redrawn what this copy holds (cleared its history and drawn it again, as a full-screen program does). This copy stays as it was until you click to read it again, where you are.'
+        : this.news && !this.news.found
       ? 'More output than can be counted arrived since this snapshot, or the pane was cleared. Click to read it again.'
       : this.news?.lines
         ? 'Output that arrived since this snapshot. Click to read the buffer again and jump to the end.'
