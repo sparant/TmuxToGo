@@ -144,7 +144,7 @@ func (s *supervisor) run(ctx context.Context) error {
 			reported := make(chan struct{})
 			go func() {
 				defer close(reported)
-				reportTraffic(reportCtx, s.out, &s.traffic, every)
+				reportTraffic(reportCtx, s.out, &s.traffic, every, firstLoadSettle)
 			}()
 			defer func() { stopReport(); <-reported }()
 		}

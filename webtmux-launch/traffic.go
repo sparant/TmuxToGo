@@ -1,6 +1,6 @@
 package main
 
-// How much the browser's port carries.
+// How much the browser's port carries, and how fast.
 //
 // Over SSH every byte between the browser and webtmux passes through
 // pipeFront (front.go), so the launcher can count it there for free. The
@@ -9,27 +9,151 @@ package main
 // browser and webtmux see it — what ssh adds on the wire (encryption, framing,
 // keepalives, compression) is not in it.
 //
-// Once a minute that had traffic, a line says what moved in that minute and
-// since the launcher started; a quiet minute prints nothing, so a launcher left
-// for days does not fill its console with zeros. The total is printed once
-// more when the launcher exits. Local mode has no front — webtmux binds the
-// browser's port itself — so there is nothing to count there.
+// A terminal's link is idle nearly all the time, so bytes over a minute says
+// little about the link: a 2 MB redraw that took one second reads as 33 KB/s.
+// Two rates are printed:
+//   - active: bytes over the time something was moving. A busy period opens
+//     with the first byte either way, stays open while bytes keep coming
+//     (gaps under burstGap) or while the browser has sent something and is
+//     still waiting for the answer (up to responseWait), and closes at its
+//     last byte. So a request's wait for its response counts; the idle time
+//     between requests does not.
+//   - average (e.g. "minute average"): bytes over the whole interval, idle
+//     time included.
+//
+// Each line also counts requests. The front sees bytes, not HTTP, so a
+// request is an exchange: the browser sends something and webtmux answers.
+// A page fetch is one; so is a keystroke whose echo comes back over the
+// WebSocket. Output webtmux pushes unasked (a program printing) is not.
+//
+// The first line comes once the page's first load settles — its first burst
+// of traffic, then firstLoadSettle of quiet — so a fresh launch says what the
+// page cost straight away. After that, a line each interval that had
+// traffic; a quiet interval prints nothing, so a launcher left for days does
+// not fill its console with zeros. The totals are printed once more when the
+// launcher exits. Local mode has no front — webtmux binds the browser's port
+// itself — so there is nothing to count there.
 
 import (
 	"context"
 	"fmt"
 	"io"
-	"sync/atomic"
+	"sync"
 	"time"
 )
 
-// defaultTrafficEvery is how often a traffic line may be printed.
-const defaultTrafficEvery = time.Minute
+const (
+	// defaultTrafficEvery is how often a traffic line may be printed.
+	defaultTrafficEvery = time.Minute
+	// burstGap is the longest pause inside one busy period.
+	burstGap = 200 * time.Millisecond
+	// responseWait is how long a busy period stays open for the answer to
+	// something the browser sent.
+	responseWait = 2 * time.Second
+	// readQuantum is the time a busy period is charged beyond its first and
+	// last byte: a period that arrived in one read has no measurable length,
+	// and without it would count as infinitely fast.
+	readQuantum = 10 * time.Millisecond
+	// firstLoadSettle is the quiet that ends the page's first load.
+	firstLoadSettle = time.Second
+)
 
-// traffic counts bytes through the front, in each direction.
+// traffic counts bytes through the front, in each direction, and the time
+// they were moving.
 type traffic struct {
-	down atomic.Int64 // webtmux to the browser
-	up   atomic.Int64 // the browser to webtmux
+	now func() time.Time // nil means time.Now; tests replace it
+
+	mu         sync.Mutex
+	down, up   int64         // webtmux to the browser; the browser to webtmux
+	requests   int64         // exchanges: the browser sent, webtmux answered
+	active     time.Duration // closed busy periods, each with its readQuantum
+	open       bool          // a busy period is open: start..last
+	start      time.Time
+	last       time.Time
+	awaiting   bool // the browser sent something and has had no answer yet
+	awaitSince time.Time
+}
+
+func (t *traffic) clock() time.Time {
+	if t.now != nil {
+		return t.now()
+	}
+	return time.Now()
+}
+
+// add records n bytes moving, upward (browser to webtmux) or down.
+func (t *traffic) add(n int, upward bool) {
+	if n <= 0 {
+		return
+	}
+	now := t.clock()
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.open && now.Sub(t.last) > burstGap && !(t.awaiting && now.Sub(t.awaitSince) <= responseWait) {
+		t.active += t.last.Sub(t.start) + readQuantum
+		t.open = false
+	}
+	if !t.open {
+		t.open, t.start = true, now
+	}
+	t.last = now
+	if upward {
+		t.up += int64(n)
+		if !t.awaiting {
+			t.awaiting, t.awaitSince = true, now
+		}
+	} else {
+		t.down += int64(n)
+		if t.awaiting {
+			t.requests++
+			t.awaiting = false
+		}
+	}
+}
+
+// trafficSnap is the running totals at one moment.
+type trafficSnap struct {
+	down, up, requests int64
+	active             time.Duration
+}
+
+func (s trafficSnap) sub(o trafficSnap) trafficSnap {
+	return trafficSnap{s.down - o.down, s.up - o.up, s.requests - o.requests, s.active - o.active}
+}
+
+func (s trafficSnap) bytes() int64 { return s.down + s.up }
+
+func (t *traffic) snap() trafficSnap {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	s := trafficSnap{t.down, t.up, t.requests, t.active}
+	if t.open {
+		s.active += t.last.Sub(t.start)
+	}
+	return s
+}
+
+// quiet is how long nothing has moved or been awaited; zero before any byte.
+func (t *traffic) quiet(now time.Time) time.Duration {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !t.open || (t.awaiting && now.Sub(t.awaitSince) <= responseWait) {
+		return 0
+	}
+	return now.Sub(t.last)
+}
+
+// trafficWriter counts what it writes into t, in one direction.
+type trafficWriter struct {
+	w      io.Writer
+	t      *traffic
+	upward bool
+}
+
+func (c trafficWriter) Write(p []byte) (int, error) {
+	n, err := c.w.Write(p)
+	c.t.add(n, c.upward)
+	return n, err
 }
 
 // trafficSetting turns --traffic-every into supervisor.trafficEvery, where
@@ -41,47 +165,81 @@ func trafficSetting(flag time.Duration) time.Duration {
 	return flag
 }
 
-// countingWriter adds what it writes to n.
-type countingWriter struct {
-	w io.Writer
-	n *atomic.Int64
-}
-
-func (c countingWriter) Write(p []byte) (int, error) {
-	n, err := c.w.Write(p)
-	c.n.Add(int64(n))
-	return n, err
-}
-
-// reportTraffic prints a traffic line every `every` that had traffic, and the
-// totals once ctx ends, if anything moved at all.
-func reportTraffic(ctx context.Context, out io.Writer, t *traffic, every time.Duration) {
-	tick := time.NewTicker(every)
+// reportTraffic prints the first load once it settles, then a line every
+// `every` that had traffic, and the totals once ctx ends if anything moved.
+func reportTraffic(ctx context.Context, out io.Writer, t *traffic, every, settle time.Duration) {
+	poll := min(every, settle) / 4
+	if poll < 5*time.Millisecond {
+		poll = 5 * time.Millisecond
+	}
+	tick := time.NewTicker(poll)
 	defer tick.Stop()
 	per := every.String()
 	if every == time.Minute {
 		per = "minute"
 	}
-	var lastDown, lastUp int64
+	began := t.clock()
+	lastAt, last := began, trafficSnap{}
+	firstDone := false
 	for {
 		select {
 		case <-ctx.Done():
-			if d, u := t.down.Load(), t.up.Load(); d+u > 0 {
-				fmt.Fprintf(out, "\rtraffic total: %s down, %s up%s\n", humanBytes(d), humanBytes(u), pad)
+			if s := t.snap(); s.bytes() > 0 {
+				fmt.Fprintf(out, "\rtraffic total: %s, %s down, %s up; %s, average %s over %s%s\n",
+					requests(s.requests), humanBytes(s.down), humanBytes(s.up), activeRate(s),
+					rate(s.bytes(), t.clock().Sub(began)), roundDuration(t.clock().Sub(began)), pad)
 			}
 			return
 		case <-tick.C:
 		}
-		d, u := t.down.Load(), t.up.Load()
-		if d == lastDown && u == lastUp {
+		now := t.clock()
+		if !firstDone && t.quiet(now) >= settle {
+			s := t.snap()
+			fmt.Fprintf(out, "\rtraffic, first load: %s, %s down, %s up; %s%s\n",
+				requests(s.requests), humanBytes(s.down), humanBytes(s.up), activeRate(s), pad)
+			firstDone, lastAt, last = true, now, s
 			continue
 		}
-		fmt.Fprintf(out, "\rtraffic: %s down, %s up in the last %s (%s/s); %s down, %s up in all%s\n",
-			humanBytes(d-lastDown), humanBytes(u-lastUp), per,
-			humanBytes(int64(float64(d-lastDown+u-lastUp)/every.Seconds())),
-			humanBytes(d), humanBytes(u), pad)
-		lastDown, lastUp = d, u
+		if now.Sub(lastAt) < every {
+			continue
+		}
+		s := t.snap()
+		if d := s.sub(last); d.bytes() > 0 {
+			fmt.Fprintf(out, "\rtraffic, last %s: %s, %s down, %s up; %s, %s average %s; in all %s, %s down, %s up%s\n",
+				per, requests(d.requests), humanBytes(d.down), humanBytes(d.up), activeRate(d),
+				per, rate(d.bytes(), now.Sub(lastAt)), requests(s.requests), humanBytes(s.down), humanBytes(s.up), pad)
+			firstDone = true // a load that never settles has had its line
+		}
+		lastAt, last = now, s
 	}
+}
+
+// requests is "1 request" or "<n> requests".
+func requests(n int64) string {
+	if n == 1 {
+		return "1 request"
+	}
+	return fmt.Sprintf("%d requests", n)
+}
+
+// activeRate is "active <rate> (<busy> busy)".
+func activeRate(s trafficSnap) string {
+	return fmt.Sprintf("active %s (%s busy)", rate(s.bytes(), s.active), roundDuration(s.active))
+}
+
+func rate(n int64, over time.Duration) string {
+	if over <= 0 {
+		return "-"
+	}
+	return humanBytes(int64(float64(n)/over.Seconds())) + "/s"
+}
+
+// roundDuration keeps a tenth of a second under a minute, whole seconds above.
+func roundDuration(d time.Duration) string {
+	if d < time.Minute {
+		return fmt.Sprintf("%.1fs", d.Seconds())
+	}
+	return d.Round(time.Second).String()
 }
 
 // pad blanks out the rest of a "reconnecting…" line the report may overwrite.
