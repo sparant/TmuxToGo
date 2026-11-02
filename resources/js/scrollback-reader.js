@@ -66,7 +66,10 @@ export function newsLabel(news, snapScreen = '') {
 //            it again (a blank copy) puts itself right; and a copy with
 //            no history has no place in it to lose.
 //
-// '' when none. No timing is involved: each is a fact about the pane now.
+// '' when none. No timing is involved: each is a fact about the pane now. The
+// reader acts on one only once, while a read it was asked for settles
+// (ReaderView, READER_SETTLE_MS); otherwise a stale copy stays, and its badge
+// says so.
 export function staleReason({ snapWidth, info, news, anchor = null, snapScreen = '' }) {
   if (info?.width && snapWidth && info.width !== snapWidth) return 'width';
   if (news && !news.found) return 'anchor';
