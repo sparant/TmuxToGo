@@ -1548,10 +1548,10 @@ export class SplitManager {
     }
   }
 
-  // The find bar follows the focus between a reader and a live view.
+  // The find bar follows the focus between a reader and a live view — and is
+  // always up while a reader is focused.
   _findFollowsFocus() {
-    this._syncFindTarget();
-    this.syncActiveFind();
+    this._refreshPanes();
     this.toolbar?.requestUpdate();
   }
 
@@ -2225,8 +2225,11 @@ export class SplitManager {
   // focused is the view's own frame now, not a row of dots up here.)
   _refreshPanes() {
     if (!this.toolbar) return;
-    const inMode = !!this.focusedUnit?.layout?.activePaneInMode;
+    // A focused reader has no copy mode; the live view behind it is not the one
+    // you are looking at.
+    const inMode = !this.findReader && !!this.focusedUnit?.layout?.activePaneInMode;
     this.toolbar.copyMode = inMode;
+    this.toolbar.readerFocused = !!this.findReader;
     // The copy panel's mode button is the same pill; both are driven from the one
     // ground truth so they can never disagree about which mode the pane is in.
     if (this.copySidebar) this.copySidebar.copyMode = inMode;
@@ -2429,9 +2432,10 @@ export class SplitManager {
   // Toolbar copy-mode pill: toggle copy mode on the FOCUSED region's active pane.
   // Uses the layout's ground-truth mode to decide direction, and updates the
   // pill optimistically for snappy feedback (the 500ms poll then confirms it).
+  // A focused reader has no copy mode: nothing happens (its find bar is always up).
   toggleCopyMode() {
     const u = this.focusedUnit;
-    if (!u) return;
+    if (!u || this.findReader) return;
     const inMode = !!u.layout?.activePaneInMode;
     if (inMode) u.exitCopyMode();
     else u.enterCopyMode();
