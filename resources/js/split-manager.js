@@ -80,20 +80,20 @@ export class SplitManager {
   constructor(container) {
     this.container = container;   // #app — holds .region elements, .divider bars, and the shared sidebar
     this.units = [];
-    // Scrollback readers (reader-view.js): views of the split tree that are NOT
-    // units — no tmux client, no session, never saved in the shared split. Their
-    // reads are matched back to them by token.
+    // Scrollback readers (reader-view.js) on screen: each is what a pane shows, in
+    // a pane of its own or over a pane's live view (see "views" below) — no tmux
+    // client, no session, never saved in the shared split. Their reads are
+    // matched back to them by token.
     this.readers = [];
-    // Every reader's capture, on screen or not: closing a reader's view parks it
-    // (ReaderView.park), and the copy panel lists them all, which is where one is
-    // shown again or deleted.
+    // Every reader's capture, on screen or not: a reader taken off screen is
+    // parked (ReaderView.park), and the copy panel lists them all, which is where
+    // one is shown again or deleted.
     this.captures = [];
     this._readerToken = 0;
     this._readerByToken = new Map();
     // The focused view, of either kind (focus). focusedUnit is the live view the
-    // toolbar, sidebar and window commands act on: the focused view, or while a
-    // reader has the focus, the live view focused last — a reader has no window
-    // of its own for them to act on.
+    // toolbar, sidebar and window commands act on: the focused pane's own, also
+    // while a reader is shown over it — picking a window puts it in that pane.
     this.focusedView = null;
     this.focusedUnit = null;
     // The split's shape (split-tree.js), keyed by each unit's REGION element: regions
@@ -319,8 +319,9 @@ export class SplitManager {
   // Add a region. `from` is the unit whose view is split to make room and `dir` which
   // way (ROW = the new view goes to its right, COL = below it); without `from` the
   // focused view is the one split. `span` instead adds the new view across the WHOLE
-  // split — full height on the right, or full width along the bottom.
-  addUnit({ sessionName = null, primary = false, from = null, dir = ROW, span = false } = {}) {
+  // split — full height on the right, or full width along the bottom. `replace`
+  // puts it in place of the pane whose region that is (a reader pane — _liveIn).
+  addUnit({ sessionName = null, primary = false, from = null, dir = ROW, span = false, replace = null } = {}) {
     if (sessionName === null) sessionName = this.genSessionName();
 
     // The region, with the terminal area below its strip. The sidebar is shared,
@@ -331,7 +332,7 @@ export class SplitManager {
     term.className = 'region-term';
     region.appendChild(term);
     // Into the tree, and so into the DOM, BEFORE the unit opens its terminal on it.
-    this._placeRegion(region, { from, dir, span });
+    this._placeRegion(region, { from, dir, span, replace });
 
     const unit = new TerminalUnit({ sessionName, terminalEl: term, primary });
     unit.region = region;
@@ -405,10 +406,22 @@ export class SplitManager {
 
   // ---- views ---------------------------------------------------------------------
   //
-  // A view is a TerminalUnit (a live tmux window) or a ReaderView (a scrollback
-  // reader). Both are built, placed, focused, moved and closed by the same code
-  // below; what differs is only what each one draws in its region and what has to
-  // happen when it goes.
+  // A PANE is a leaf of the split tree, and what it shows is either a tmux window
+  // or a reader (a ReaderView: a read-only view of a pane's scrollback). Panes are
+  // placed, moved, sized, focused and closed by the same code whatever they show,
+  // and putting a window or a reader into a pane is one rule: whatever the pane
+  // showed is replaced, and kept — a reader as a capture the copy panel lists, a
+  // window in the sidebar and recents. Every pick goes into the focused pane; one
+  // another pane is showing trades places with it. Only ⌃⌥R adds a pane for a
+  // reader (openReader).
+  //
+  // Two kinds of pane, for one reason: a live view is a tmux client, and a client
+  // attaching resizes the window it lands on. So a pane ⌃⌥R adds for a reader is
+  // the reader alone (a "reader pane", its region a leaf of the tree), and gets a
+  // live view (a TerminalUnit) only when a window is picked into it (_liveIn). A
+  // pane with a live view shows a reader put into it OVER that view (_showIn): the
+  // view stays connected underneath, on its window, and comes back when a window
+  // is picked there again.
 
   // A view's region: its header strip (components/region-head.js — shown only while
   // split) above whatever the view draws in it.
@@ -430,28 +443,53 @@ export class SplitManager {
   }
 
   // Put a new region into the tree beside `from` (the focused view by default), or
-  // across the whole split with `span`, and draw it.
-  _placeRegion(region, { from = null, dir = ROW, span = false } = {}) {
-    const split = (from || this.focusedView)?.region;
+  // across the whole split with `span`, or in place of the pane whose region is
+  // `replace`, and draw it.
+  _placeRegion(region, { from = null, dir = ROW, span = false, replace = null } = {}) {
+    const split = this._paneOf(from || this.focusedView)?.region;
     if (!this.tree) this.tree = leaf(region);
+    else if (replace) this.tree = replaceKey(this.tree, replace, region);
     else if (span) this.tree = splitAll(this.tree, region, dir);
     else this.tree = split ? splitLeaf(this.tree, split, region, dir) : splitAll(this.tree, region, dir);
     this._renderLayout();
   }
 
-  // Every view, unit or reader.
+  // Every view on screen, unit or reader.
   _allViews() {
     return [...this.units, ...this.readers];
   }
 
-  // The view (unit or reader) whose region this is.
+  // A reader on screen in a pane of its own, with no live view under it.
+  _isReaderPane(view) {
+    return !!view && !view.host && this.readers.includes(view);
+  }
+
+  // The pane a view is in: a unit, or a reader pane. A reader shown over a live
+  // view is in that view's pane.
+  _paneOf(view) {
+    return view?.host || view || null;
+  }
+
+  // The pane whose region this is.
+  _paneAt(region) {
+    return this.units.find((u) => u.region === region)
+      || this.readers.find((r) => !r.host && r.region === region) || null;
+  }
+
+  // What the pane whose region this is shows.
   _viewAt(region) {
-    return this._allViews().find((v) => v.region === region) || null;
+    const pane = this._paneAt(region);
+    return pane?.cover || pane;
   }
 
   // Every view in reading order — the order "next view" means.
   _views() {
     return leaves(this.tree).map((r) => this._viewAt(r)).filter(Boolean);
+  }
+
+  // The pane every pick goes into: the focused one.
+  _focusedPane() {
+    return this._isReaderPane(this.focusedView) ? this.focusedView : this.focusedUnit;
   }
 
   // The focused view when it is a reader: what the find bar searches instead of
@@ -460,53 +498,206 @@ export class SplitManager {
     return this.readers.includes(this.focusedView) ? this.focusedView : null;
   }
 
-  // Close a view — the header's ✕, ⌃⌥X. Its space goes to the view next to it, and
-  // if it had the focus, the NEXT view takes it (the previous one when it was last) —
-  // the same rule closing a recents tab follows.
-  //
-  // The last live view can't be closed. ANY live view can, the primary's included,
-  // but the primary UNIT can't go: it is the one attached to the shared base session
-  // (in sync with the ssh console, and the one StateStore writes through). So closing
-  // the primary's view closes the next live view's UNIT instead and moves the primary
-  // into that slot, showing that view's window — on screen, exactly what closing the
-  // primary's view should look like.
-  // quiet: put the focus back without recording an access (a mark preview's
-  // reader going away is not a visit to the window under it).
-  //
-  // A reader's view closes and its capture stays, listed in the copy panel;
-  // discard deletes the capture too (deleteCapture).
-  closeView(view, { quiet = false, discard = false } = {}) {
-    const isReader = this.readers.includes(view);
-    if (!isReader && (this.units.length < 2 || !this.units.includes(view))) return;
-    const had = view === this.focusedView;
-    const liveBefore = this.focusedUnit;
-    let next = this._viewAt(focusAfterClose(this.tree, view.region));
-    let moveTo = null;            // the window the primary takes over, when it moves
-    if (isReader) {
-      if (this._markPreview?.reader === view) { this._markPreview = null; this._paintMarkPreview(); }
-      this.readers.splice(this.readers.indexOf(view), 1);
-      this.tree = removeLeaf(this.tree, view.region);
-      view.region.remove();
-      if (discard) this._dropCapture(view);
-      else view.park();
+  // ---- what a pane shows ----------------------------------------------------------
+
+  // Show `reader` in `pane` — a live view's pane (over the view) or a reader
+  // pane (in place of its reader) — or, in a live view's pane, null to show the
+  // view again. What the pane showed before is parked and stays listed. The
+  // reader must be off screen: one on screen trades places instead (_swapPanes).
+  // preview: only for a look — the focus stays where it is (_focusShown takes it
+  // over if the look is kept). Returns the pane as it now is.
+  _showIn(pane, reader, { preview = false } = {}) {
+    if (!pane) return null;
+    if (this._isReaderPane(pane)) {
+      if (!reader || reader === pane) return pane;
+      const keys = pane.region.contains(document.activeElement);
+      this.tree = replaceKey(this.tree, pane.region, reader.region);
+      this._detach(pane);
+      pane.park();
+      this._renderLayout();
+      this._attach(reader);
+      if (!preview) this._focusShown(reader, pane, keys);
       this._capturesChanged();
-    } else if (view.primary) {
-      // The neighbour may be a reader, which can't take a unit's place.
+      return reader;
+    }
+    const unit = pane;
+    if (unit.cover === reader) return unit;
+    const old = unit.cover;
+    const keys = unit.region.contains(document.activeElement);
+    if (old) {
+      this._detach(old);
+      old.park();
+    }
+    if (reader) {
+      reader.region.classList.add('covering');
+      unit.region.appendChild(reader.region);
+      unit.cover = reader;
+      reader.host = unit;
+      this._attach(reader);
+    }
+    if (!preview) this._focusShown(unit, old, keys);
+    this._paintHead(unit);
+    this._capturesChanged();
+    return unit;
+  }
+
+  // A reader goes on screen (its region already placed).
+  _attach(reader) {
+    this.readers.push(reader);
+    if (reader.parked) reader.unpark();
+    else reader.fit();
+    this._paintHead(reader);
+  }
+
+  // The focus stays with the pane, on whatever it shows now: it was on `old`,
+  // what the pane showed before, or on the pane's live view. keys: the keyboard
+  // was in the pane, and goes to what it shows.
+  _focusShown(pane, old, keys = false) {
+    const shown = pane.cover || pane;
+    const f = this.focusedView;
+    if (f === shown || !(f === pane || (old && f === old))) return;
+    this.focusedView = shown;
+    this._paintFocus();
+    this._findFollowsFocus();
+    if (keys) shown.focus?.();
+  }
+
+  // Take a reader off screen, as it is: the caller parks it, or shows it again.
+  // A reader pane's place in the tree is the caller's.
+  _detach(reader) {
+    const unit = reader.host;
+    if (unit) unit.cover = null;
+    reader.host = null;
+    reader.region.classList.remove('covering', 'focused');
+    if (reader.head) reader.head.focused = false;
+    reader.region.remove();
+    const i = this.readers.indexOf(reader);
+    if (i >= 0) this.readers.splice(i, 1);
+  }
+
+  // A live view's pane shows its window again on its own (a reader closed in the
+  // last pane, a capture deleted). Under the reader it may have been sitting on a
+  // window another pane has since taken — a window is on screen once, so it picks
+  // one of its own, as a new pane does.
+  _reveal(unit) {
+    this._showIn(unit, null);
+    const id = unit?.layout?.activeWindowId;
+    if (id && this._unitShowing(id, unit)) this._autoPick(unit);
+  }
+
+  // A pane shows its own live view again, as a switcher acting on it asks.
+  showLiveView(unit) {
+    if (this.units.includes(unit)) this._showIn(unit, null);
+  }
+
+  // A reader pane gets a live view: a new one in its place, the reader parked.
+  // id/session: the window it opens on; without one it picks, as a new pane does.
+  _liveIn(pane, id = '', session = '') {
+    const unit = this.addUnit({ replace: pane.region });
+    this._detach(pane);
+    pane.park();
+    this._capturesChanged();
+    if (id) {
+      // Claimed now, so no other pane picks it while this one connects; selected
+      // when its first layout arrives (_onUnitLayout).
+      unit._targetWindowId = id;
+      unit._targetSession = session || null;
+      unit._pickOnLayout = { id, session };
+    } else unit._autoPickPending = true;
+    return unit;
+  }
+
+  // Two panes trade places — and so trade what they show, with nothing re-read
+  // or re-sent to tmux. How a pick trades with the pane that already shows it
+  // when a reader is involved: the exchange region-move.js makes for windows.
+  _swapPanes(a, b) {
+    if (!a || !b || a === b) return;
+    const tmp = {};
+    this.tree = replaceKey(replaceKey(replaceKey(this.tree, a.region, tmp), b.region, a.region), tmp, b.region);
+    this._renderLayout();
+    this._touchSplit();
+    this._persistSplitState();
+    this._persistSizes();
+  }
+
+  // The pane right of `pane` in its row, when there is one directly beside it.
+  _rightOf(pane) {
+    const find = (node) => {
+      if (!node?.kids) return null;
+      const i = node.kids.findIndex((k) => !k.kids && k.key === pane.region);
+      if (i >= 0) {
+        const k = node.dir === ROW ? node.kids[i + 1] : null;
+        return k && !k.kids ? k.key : null;
+      }
+      for (const k of node.kids) {
+        const r = find(k);
+        if (r !== null) return r;
+      }
+      return null;
+    };
+    const region = find(this.tree);
+    return region ? this._paneAt(region) : null;
+  }
+
+  // Close a view's pane — the header's ✕, ⌃⌥X. Its space goes to the pane next to
+  // it, and if it had the focus, the NEXT pane takes it (the previous one when it
+  // was last) — the same rule closing a recents tab follows. A reader's ✕ closes
+  // its pane exactly as a live view's does; the reader is kept as a capture
+  // (discard deletes it too). A reader over the only live view can't take that
+  // view with it: it only steps aside.
+  //
+  // The last live view can't be closed. ANY other can, the primary's included,
+  // but the primary UNIT can't go: it is the one attached to the shared base
+  // session (in sync with the ssh console, and the one StateStore writes
+  // through). So closing the primary's pane closes the next live view's UNIT
+  // instead and moves the primary into that slot, showing that pane's window (and
+  // reader) — on screen, exactly what closing the primary's pane should look like.
+  // quiet: put the focus back without recording an access.
+  closeView(view, { quiet = false, discard = false } = {}) {
+    const reader = this.readers.includes(view) ? view : null;
+    if (reader) {
+      if (this._markPreview?.reader === reader) { this._markPreview = null; this._paintMarkPreview(); }
+      if (!reader.host) { this._closeReaderPane(reader, { quiet, discard }); return; }
+      view = reader.host;
+      if (this.units.length < 2) {
+        const had = this.focusedView === reader;
+        this._reveal(view);
+        if (discard) this._dropCapture(reader);
+        this._capturesChanged();
+        if (had) this.focus(view, { quiet });
+        return;
+      }
+    }
+    if (this.units.length < 2 || !this.units.includes(view)) return;
+    const had = view === this.focusedView || (!!view.cover && view.cover === this.focusedView);
+    const liveBefore = this.focusedUnit;
+    let next = this._paneAt(focusAfterClose(this.tree, view.region));
+    let moveTo = null;            // the window the primary takes over, when it moves
+    this._showIn(view, null);     // its reader is kept, as a capture
+    if (view.primary) {
+      // The next pane may be a reader pane, which has no live view to give up.
       const donor = this.units.includes(next) ? next : this.units.find((u) => u !== view);
+      const shown = donor.cover;  // the donor pane's reader moves over with it
+      if (shown) this._detach(shown);
       moveTo = this._viewOf(donor);
       this.tree = replaceKey(removeLeaf(this.tree, view.region), donor.region, view.region);
       this._dropUnit(donor);
       if (next === donor) next = view;
       if (this.focusedUnit === donor) this.focusedUnit = view;
+      if (shown) this._showIn(view, shown);
     } else {
       this.tree = removeLeaf(this.tree, view.region);
       this._dropUnit(view);
-      if (this.focusedUnit === view) this.focusedUnit = this.units.includes(next) ? next : this.units[0];
+      if (this.focusedUnit === view) {
+        this.focusedUnit = this.units.includes(next) ? next : this.units[0];
+      }
     }
+    if (reader && discard) this._dropCapture(reader);
+    this._capturesChanged();
     this._renderLayout();
-    // Where the focus ends up: the next view if this one had it, else where it was.
+    // Where the focus ends up: the next pane if this one had it, else where it was.
     let keep = had ? next : this.focusedView;
-    if (!this._allViews().includes(keep)) keep = this.focusedUnit;   // it was the primary swap's donor
+    if (!keep || !this._allViews().includes(keep.cover || keep)) keep = this.focusedUnit;   // the primary swap's donor
     // The live view the toolbar and sidebar were on went: point them at the one
     // that replaced it first (that view may not be the one taking the focus).
     if (this.focusedUnit !== liveBefore) this.focus(this.focusedUnit, { quiet: true });
@@ -514,7 +705,6 @@ export class SplitManager {
     if (moveTo?.windowId) this._placeWindowIn(view, moveTo.windowId, moveTo.session || '');
     this._syncSplitClass();
     this._refitSoon();
-    if (isReader) return;
 
     // A closed region takes its (possibly dead) socket with it — the warning must go
     // with it, or closing the broken region leaves the toolbar claiming tmux is gone.
@@ -522,6 +712,22 @@ export class SplitManager {
     this._touchSplit();              // closing a region is this client's own arrangement
     this._persistSplitState();       // region count changed → shared 'split'
     this._persistSizes();
+  }
+
+  // Close a reader pane: its space goes to the pane next to it, and the focus too
+  // if it had it. The reader is kept as a capture, or (discard) deleted.
+  _closeReaderPane(reader, { quiet = false, discard = false } = {}) {
+    const had = reader === this.focusedView;
+    const next = this._paneAt(focusAfterClose(this.tree, reader.region));
+    this.tree = removeLeaf(this.tree, reader.region);
+    this._detach(reader);
+    if (discard) this._dropCapture(reader);
+    else reader.park();
+    this._capturesChanged();
+    this._renderLayout();
+    if (had) this.focus(next || this.focusedUnit, { quiet });
+    this._syncSplitClass();
+    this._refitSoon();
   }
 
   // ---- a recents tab dropped on a region ---------------------------------------
@@ -558,7 +764,9 @@ export class SplitManager {
       e.preventDefault();
       e.stopPropagation();
       this.noteRecentDrag(false);
-      this.moveWindowTo(unit, drag.id, drag.session);
+      // A reader pane has no live view to name: the window goes into the pane.
+      if (this._isReaderPane(unit)) this._windowIntoReaderPane(unit, drag.id, drag.session);
+      else this.moveWindowTo(this._paneOf(unit), drag.id, drag.session);
     });
   }
 
@@ -587,6 +795,21 @@ export class SplitManager {
     if (!u || !id) return;
     const target = this.units.indexOf(u);
     if (target < 0) return;
+    // This pane shows a reader: it has no window to hand over, so the two panes
+    // trade places instead — the window comes here, the reader goes there.
+    if (u.cover) {
+      const holder = this._unitShowing(id, u);
+      if (!holder) {
+        this._showIn(u, null);
+      } else {
+        this.hover.cancel();
+        this._swapPanes(u, holder);
+        this.focus(holder);
+        this._placeWindowIn(holder, id, session);
+        holder.terminal?.focus();
+        return;
+      }
+    }
     const plan = planRegionMove({
       views: this.units.map((x) => this._viewOf(x)),
       target,
@@ -702,9 +925,9 @@ export class SplitManager {
   // reload restores your own view sizes without sharing them across browsers — a
   // phone and a wide monitor want different ones.
   _persistSizes() {
-    // With a reader open the shape on screen is not one any other load will
+    // With a reader pane open the shape on screen is not one any other load will
     // have (readers are never restored), so there is nothing worth keeping.
-    if (this._restoringSplit || this.readers.length) return;
+    if (this._restoringSplit || this.readers.some((r) => !r.host)) return;
     clientStore.patch({
       splitSizes: {
         shape: shapeSignature(this.tree, (r) => this._unitIndexOf(r)),
@@ -766,8 +989,11 @@ export class SplitManager {
     this._restoringSplit = true;
     try {
       if (!boot) {
-        // Readers are not part of a saved view; the tree is rebuilt without them.
-        for (const v of [...this.readers, ...this.units.slice(1)]) this.closeView(v);
+        // Readers are not part of a saved view: their panes close, or show their
+        // live views.
+        for (const r of this.readers.filter((x) => !x.host)) this._closeReaderPane(r, { quiet: true });
+        for (const u of this.units) this._showIn(u, null);
+        for (const v of this.units.slice(1)) this.closeView(v);
       }
       if (view && view.primaryWindowId && this.units[0]) {
         this.units[0]._restoreWindowId = view.primaryWindowId;
@@ -815,31 +1041,42 @@ export class SplitManager {
 
   // ---- scrollback readers ---------------------------------------------------
   //
-  // A read-only second view of the focused pane's buffer, opened to its right, so
-  // old output can be read while the prompt is in use (reader-view.js). It reads
-  // the pane that was active when it opened and stays on that pane.
+  // A read-only view of a pane's buffer, so old output can be read while the
+  // prompt is in use (reader-view.js). It reads the pane that was active when it
+  // opened and stays on that pane.
 
-  // target: { windowId, paneId, title } to read a window other than the focused
-  // view's — a jump to a mark. The reader opens beside the view showing that
-  // window, else beside the focused one. focus: false leaves the focus where it
-  // is (a mark preview). Opened by hand (no target), the copy panel shows for a
-  // moment where the capture is listed, as it does for a copy.
-  openReader(target = null, { focus = true } = {}) {
-    let unit = this.focusedUnit;
-    let id = target?.windowId || unit?.layout?.activeWindowId;
-    if (target) unit = this.units.find((u) => u.layout?.activeWindowId === id) || unit;
-    if (!unit || !id) {
+  // Open a reader. By hand (⌃⌥R, no target) from a live view it reads that view's
+  // pane and goes BESIDE it: into the pane to its right when that pane shows a
+  // reader, else into a new reader pane split off to the right — the one time a
+  // reader adds a pane. From a reader, it reads the same pane again, in place.
+  // target: { windowId, paneId, title } — a mark's pane, read for a jump: shown
+  // in the focused pane, as a picked window would be. pane: the pane to show it
+  // in, outright (a preview, with preview set). focus: false leaves the focus
+  // where it is. Opened by hand, the copy panel shows for a moment where the
+  // capture is listed, as it does for a copy.
+  openReader(target = null, { focus = true, pane = null, preview = false } = {}) {
+    const from = !target && this.readers.includes(this.focusedView) ? this.focusedView : null;
+    const unit = this.focusedUnit;
+    const id = target?.windowId || from?.windowId || (from ? '' : unit?.layout?.activeWindowId);
+    if (!id) {
       this.showNotice('No window to read yet.');
       return null;
     }
-    const win = (unit.layout?.windows || []).find((w) => w.id === id);
-    const title = win ? windowTitle(this.logicalSession(unit), win.index, win.name) : (target?.title || id);
+    const owner = this.units.find((u) => (u.layout?.windows || []).some((w) => w.id === id)) || unit;
+    const win = (owner?.layout?.windows || []).find((w) => w.id === id);
+    const title = from?.title
+      || (win ? windowTitle(this.logicalSession(owner), win.index, win.name) : (target?.title || id));
+    let host = pane || (target || from ? this._focusedPane() : null);
+    if (!host) {
+      const right = this._rightOf(unit);
+      if (right && (right.cover || this._isReaderPane(right))) host = right;
+    }
     const { region, head } = this._newRegion('region reader-region');
     const reader = new ReaderView({
       region,
       head,
       windowId: id,
-      paneId: target?.paneId || '',
+      paneId: target?.paneId || from?.paneId || '',
       title,
       send: (req) => this._readerSend(reader, req),
       onLoaded: (r) => { this._readerLoaded(r); this._capturesChanged(); },
@@ -851,46 +1088,54 @@ export class SplitManager {
     region.querySelector('.reader-body')?.addEventListener('mousedown', () => this._panelsAside());
     reader.activeFindMatchers = () => (reader === this.findReader ? this._activeFind : []);
     this._adoptView(reader);
-    this.readers.push(reader);
-    this._placeRegion(region, { from: unit, dir: ROW });
-    // The split narrowed the live region. Tell tmux NOW, before the reader's
-    // first read goes out on the same connection: its ResizeObserver would send
-    // the same size, but only after layout, behind the read. The server then
-    // holds the read until tmux has taken the size in (webtty/reader.go).
-    unit.fit();
-    unit.sendResize();
-    reader.init();
+    this._acceptRecentDrops(region, reader);
     this.captures.push(reader);
-    this._capturesChanged();
-    if (focus) this.focus(reader);
-    else this._paintFocus();
-    if (!target) this.copySidebar?.peek('buffer captured');
-    return reader;
-  }
-
-  // Show a capture: focus its view, or put a parked one back on screen beside
-  // the view showing its window (else the focused one).
-  _showCapture(reader, { focus = true } = {}) {
-    if (!this.readers.includes(reader)) {
-      const unit = this.units.find((u) => u.layout?.activeWindowId === reader.windowId) || this.focusedUnit;
-      this.readers.push(reader);
-      this._placeRegion(reader.region, { from: unit, dir: ROW });
-      unit?.fit();
-      unit?.sendResize();
-      reader.unpark();
-      this._capturesChanged();
+    if (host) this._showIn(host, reader, { preview });
+    else {
+      this._placeRegion(region, { from: unit, dir: ROW });
+      this._attach(reader);
+      // The split narrowed the live pane. Tell tmux NOW, before the reader's
+      // first read goes out on the same connection: its ResizeObserver would
+      // send the same size, but only after layout, behind the read. The server
+      // then holds the read until tmux has taken the size in (webtty/reader.go).
+      unit.fit();
+      unit.sendResize();
     }
+    reader.init();
+    this._capturesChanged();
+    this._syncSplitClass();
+    if (focus) this.focus(reader);
+    else this._paintFocus();
+    if (!target && !pane) this.copySidebar?.peek('buffer captured');
+    return reader;
+  }
+
+  // Show a capture in the focused pane, as a picked window is shown. One another
+  // pane is showing trades places with the focused pane, as a window does.
+  _showCapture(reader, { focus = true } = {}) {
+    const pane = this._focusedPane();
+    if (!pane) return reader;
+    if (this.readers.includes(reader)) {
+      const at = this._paneOf(reader);
+      if (at !== pane) this._swapPanes(pane, at);
+      this.focus(reader);
+      return reader;
+    }
+    this._showIn(pane, reader);
     if (focus) this.focus(reader);
     else this._paintFocus();
     return reader;
   }
 
-  // Delete a capture: its view closes, and its buffer goes.
+  // Delete a capture: its buffer goes. A pane showing it over its live view
+  // shows the view again, as a pane whose window is killed shows another one; a
+  // reader pane, with nothing else to show, closes.
   deleteCapture(key) {
     const reader = this._captureByKey(key);
     if (!reader) return;
-    if (this._markPreview?.reader === reader) { this._markPreview = null; this._paintMarkPreview(); }
-    if (this.readers.includes(reader)) { this.closeView(reader, { discard: true }); return; }
+    if (this._markPreview?.reader === reader) this.endMarkPreview();
+    if (reader.host) this._reveal(reader.host);
+    else if (this.readers.includes(reader)) { this._closeReaderPane(reader, { discard: true }); return; }
     this._dropCapture(reader);
     this._capturesChanged();
   }
@@ -1062,13 +1307,16 @@ export class SplitManager {
   // ---- previewing from the copy panel's list --------------------------------
   //
   // As the windows list previews a window: pointing at a row (or ↑ ↓ onto it)
-  // shows it without taking the focus, and leaving puts things back. A mark is
-  // shown in its pane's reader — an open one scrolls to it, a parked capture is
-  // put on screen for the while, and failing both a reader is opened for the
-  // purpose and deleted again. A capture ('cap:<id>') is put on screen if it is
-  // parked. Choosing the row (click, ⏎) keeps what the preview shows, and ⏎
-  // focuses it. Same dwell and grace as the window preview (hover-preview.js),
-  // so sweeping across the list does not open a reader for every row passed.
+  // shows it in the focused pane — where choosing it puts it — without taking the
+  // focus, marked as a preview, and leaving puts the pane back. A capture is shown
+  // there; a mark in a reader of its pane — a parked capture of it, failing that
+  // one read for the purpose and deleted again. A reader another pane is showing
+  // stays there, throbbing as a pane holding a hovered window does (and scrolled
+  // to the mark); choosing it trades the panes. The preview is drawn over the
+  // pane, so the window under it keeps its size. Choosing the row (click, ⏎)
+  // keeps what the preview shows, and ⏎ focuses it. Same dwell and grace as the
+  // window preview (hover-preview.js), so sweeping across the list does not open
+  // a reader for every row passed.
 
   // Point at a row: preview it once the pointer has rested on it.
   hoverMark(key, { now = false } = {}) {
@@ -1100,16 +1348,24 @@ export class SplitManager {
     const p = this._markPreview;
     if (p && !fits(p.reader)) this.endMarkPreview();
     if (!this._markPreview) {
+      const pane = this._focusedPane();
+      if (!pane) return;
       const reader = cap || this._readerFor(m);
-      if (reader) {
-        const top = reader.terminal?.buffer.active.viewportY ?? null;
-        const opened = !this.readers.includes(reader);
-        if (opened) this._showCapture(reader, { focus: false });
-        this._markPreview = { id: key, reader, opened, discard: false, top };
+      const top = reader?.terminal?.buffer.active.viewportY ?? null;
+      if (reader && this.readers.includes(reader)) {
+        // On screen already: in the focused pane it is simply scrolled; in another
+        // pane it stays there, and that pane says so.
+        this._markPreview = { id: key, reader, placed: false, prev: null, discard: false, top };
+        if (this._paneOf(reader) !== pane) reader.region.classList.add('holds-hovered');
       } else {
-        const fresh = this.openReader({ windowId: m.windowId, paneId: m.paneId, title: m.title }, { focus: false });
-        if (!fresh) return;
-        this._markPreview = { id: key, reader: fresh, opened: true, discard: true, top: null };
+        // What the pane showed: its reader, if it shows one.
+        const prev = this._isReaderPane(pane) ? pane : pane.cover;
+        let shown = reader;
+        if (shown) this._showIn(pane, shown, { preview: true });
+        else shown = this.openReader({ windowId: m.windowId, paneId: m.paneId, title: m.title }, { focus: false, pane, preview: true });
+        if (!shown) return;
+        shown.region.classList.add('previewing');
+        this._markPreview = { id: key, reader: shown, placed: true, prev, discard: !reader, top: reader ? top : null };
       }
     }
     this._markPreview.id = key;
@@ -1129,24 +1385,37 @@ export class SplitManager {
     const p = this._markPreview;
     this._markPreview = null;
     this._paintMarkPreview();
-    if (!p || !this.captures.includes(p.reader)) return;
+    if (!p) return;
     const r = p.reader;
+    r.region.classList.remove('previewing', 'holds-hovered');
+    if (!this.captures.includes(r)) return;
     r._pendingMark = null;
     r.terminal?.clearSelection();
     if (p.top != null) r.terminal?.scrollToLine(p.top);
-    if (p.opened && this.readers.includes(r)) this.closeView(r, { quiet: true, discard: p.discard });
+    if (p.placed && this.readers.includes(r)) {
+      const prev = p.prev && this.captures.includes(p.prev) ? p.prev : null;
+      // A reader pane can't be left empty: with what it showed gone, it closes.
+      if (this._isReaderPane(r) && !prev) this._closeReaderPane(r, { quiet: true });
+      else this._showIn(this._paneOf(r), prev, { preview: true });
+    }
+    if (p.discard) {
+      this._dropCapture(r);
+      this._capturesChanged();
+    }
   }
 
-  // Choose a row: keep its mark or capture on screen. focus: give that reader
-  // the keyboard (⏎); a click leaves it with the list.
+  // Choose a row: keep its mark or capture on screen, in the focused pane.
+  // focus: give that reader the keyboard (⏎); a click leaves it with the list.
   chooseMark(key, { focus = true } = {}) {
     clearTimeout(this._markEnterTimer);
     clearTimeout(this._markLeaveTimer);
     const p = this._markPreview;
-    if (p && p.id === key && this.readers.includes(p.reader)) {
+    if (p && p.id === key && p.placed && this.readers.includes(p.reader)) {
       this._markPreview = null;
       this._paintMarkPreview();
+      p.reader.region.classList.remove('previewing');
       if (focus) this.focus(p.reader);
+      else this._focusShown(this._paneOf(p.reader), p.prev);
       return;
     }
     this.endMarkPreview();
@@ -1173,10 +1442,10 @@ export class SplitManager {
     this.marks.clear();
   }
 
-  // The tree without its reader leaves: the shape a saved split describes.
+  // The tree without its reader panes: the shape a saved split describes.
   _unitTree() {
     let t = this.tree;
-    for (const r of this.readers) t = t && removeLeaf(t, r.region);
+    for (const r of this.readers) if (!r.host) t = t && removeLeaf(t, r.region);
     return t;
   }
 
@@ -1185,7 +1454,7 @@ export class SplitManager {
   // with its neighbour at the first split along that axis (split-tree.js moveBranch).
   // Windows and focus stay with their views.
   moveRegion(unit, dir) {
-    const u = unit || this.focusedView;
+    const u = this._paneOf(unit || this.focusedView);
     if (!u) return;
     const next = moveBranch(this.tree, u.region, dir);
     if (!next) return;
@@ -1201,13 +1470,15 @@ export class SplitManager {
   // Which directions a view could move in — what its header offers.
   _movesFor(unit) {
     const out = {};
-    for (const d of ['left', 'right', 'up', 'down']) out[d] = !!moveBranch(this.tree, unit.region, d);
+    const pane = this._paneOf(unit);
+    for (const d of ['left', 'right', 'up', 'down']) out[d] = !!(pane && moveBranch(this.tree, pane.region, d));
     return out;
   }
 
-  // Focus a view of either kind. A reader takes the keyboard and the focus frame,
-  // and the find bar searches it; the live view focused before it stays the one
-  // the toolbar and sidebar act on (focusedUnit).
+  // Focus a view of either kind. A pane showing a reader is focused on the
+  // reader: it takes the keyboard and the focus frame, and the find bar searches
+  // it, while the pane's live view is the one the toolbar and sidebar act on
+  // (focusedUnit) — so a window picked now replaces the reader.
   //
   // quiet: move the focus without recording an access — the MRU walk's mid-walk
   // hops, whose landing is committed once on release (_endMruCycle).
@@ -1217,10 +1488,15 @@ export class SplitManager {
     // clicking INTO the region that is showing one is "yes, this window" (commit);
     // clicking anywhere else abandons the browse (restore). Same rule the sidebar's
     // keyboard browse always had — click-away accepted what you were looking at.
+    // (A window previewed in a reader pane is drawn by a host of the reader's own.)
     if (this.hover.windowId) {
-      if (this.hover.activeUnit === unit) this.hover.commit();
-      else this.hover.cancel();
+      const held = this.hover.activeUnit;
+      if (held && (held === unit || held.previewOf === unit)) {
+        this.hover.commit();
+        if (!this._allViews().includes(unit)) return;   // the reader pane got a live view
+      } else this.hover.cancel();
     }
+    if (unit.cover) unit = unit.cover;
     const was = this.focusedView;
     if (was && was !== unit) this._lastFocused = was;
     this.focusedView = unit;
@@ -1228,6 +1504,16 @@ export class SplitManager {
     // The find bar searches the focused view; re-aim it when a reader is involved.
     const reaim = was !== unit && (this.readers.includes(was) || this.readers.includes(unit));
     if (this.readers.includes(unit)) {
+      const pane = unit.host;
+      if (pane && pane !== this.focusedUnit) {
+        // The pane is the navigation target; its hidden window is no visit.
+        this.focusedUnit = pane;
+        window.webtmux = pane;
+        this.sidebar.unit = pane;
+        this._pushLayout(pane);
+        this._refreshToolbar();
+        this._saveFocusedIndex(pane);
+      }
       if (reaim) this._findFollowsFocus();
       unit.focus();
       return;
@@ -1252,6 +1538,10 @@ export class SplitManager {
     // _splitRestored like _persistSplitState: the constructor's addUnit() focuses
     // the primary before _restoreSplitState has read the saved index, and that
     // write would clobber it with 0 (ClientStore writes synchronously).
+    this._saveFocusedIndex(unit);
+  }
+
+  _saveFocusedIndex(unit) {
     if (this._splitRestored && !this._restoringSplit) {
       clientStore.patch({ focusedIndex: this.units.indexOf(unit) });
     }
@@ -1302,32 +1592,14 @@ export class SplitManager {
     else this._pushElsewhere();   // another view moved -> refresh what's on screen elsewhere
     this._paintHead(unit);
 
-    if (unit._autoPickPending && unit.layout) {
-      const activeId = unit.layout.activeWindowId;
-      // Windows another pane already shows (incl. in-flight switches) are off-limits.
-      const used = this.occupiedWindowIds(unit);
-      const recencyOf = (id) => this.captureCache.accessed.get(id) ?? 0;
-      // Land the split on the MOST-RECENTLY-USED window that isn't already shown in
-      // another pane — the recency store (captureCache.accessed) IS the "last used"
-      // list. Windows you've never visited have recency 0 and sort last, so the
-      // first/default window (the spawn's window 0) is chosen ONLY when nothing you
-      // actually used is free; it no longer wins just by being first in the list.
-      const target = (unit.layout.windows || [])
-        .map((w) => w.id)
-        .filter((id) => !used.has(id))
-        .sort((a, b) => recencyOf(b) - recencyOf(a))[0];
-      if (target && target !== activeId) {
-        // Claim the target now (so a rapid second split can't grab the same window),
-        // and mark the spawn window as already-seen so the access-note below skips
-        // it: the split only PASSED THROUGH window 0 while relocating, it was never
-        // really viewed, so it must not pollute the recents strip. The landing
-        // window is recorded for real when its own layout arrives.
-        unit._targetWindowId = target;
-        unit._targetSession = this.logicalSession(unit);   // same session — no hop
-        unit._accessSeenId = activeId;
-        unit.selectWindow(target);
-      }
-      unit._autoPickPending = false;
+    if (unit._autoPickPending && unit.layout) this._autoPick(unit);
+    // A pane that got its live view for a picked window (_liveIn): go there now.
+    // The window it attached on was passed through, not visited.
+    if (unit._pickOnLayout && unit.layout) {
+      const { id, session } = unit._pickOnLayout;
+      unit._pickOnLayout = null;
+      if (unit.layout.activeWindowId !== id) unit._accessSeenId = unit.layout.activeWindowId;
+      this._placeWindowIn(unit, id, session);
     }
 
     this._applyRestoreTarget(unit);
@@ -1369,7 +1641,8 @@ export class SplitManager {
         suppressed = true;
       }
       if (unit._navSuppress && landSession !== unit._navSuppress.session) unit._navSuppress = null;
-      if (!suppressed) this.noteAccess(newId, this._metaFor(unit, newId));
+      // A pane showing a reader is not showing its window: no visit either.
+      if (!suppressed && !unit.cover) this.noteAccess(newId, this._metaFor(unit, newId));
       // Any region landing on a new window changes the saved layout — including the
       // primary, whose view is now restored too (primaryWindowId + primarySession).
       this._persistSplitState();
@@ -1550,6 +1823,37 @@ export class SplitManager {
     unit.selectWindow(plan.nav.id);
   }
 
+  // Land a new pane (or one whose window was taken) on the most recently used
+  // window no other pane shows.
+  _autoPick(unit) {
+    unit._autoPickPending = false;
+    if (!unit.layout) { unit._autoPickPending = true; return; }
+    const activeId = unit.layout.activeWindowId;
+    // Windows another pane already shows (incl. in-flight switches) are off-limits.
+    const used = this.occupiedWindowIds(unit);
+    const recencyOf = (id) => this.captureCache.accessed.get(id) ?? 0;
+    // Land the split on the MOST-RECENTLY-USED window that isn't already shown in
+    // another pane — the recency store (captureCache.accessed) IS the "last used"
+    // list. Windows you've never visited have recency 0 and sort last, so the
+    // first/default window (the spawn's window 0) is chosen ONLY when nothing you
+    // actually used is free; it no longer wins just by being first in the list.
+    const target = (unit.layout.windows || [])
+      .map((w) => w.id)
+      .filter((id) => !used.has(id))
+      .sort((a, b) => recencyOf(b) - recencyOf(a))[0];
+    if (target && target !== activeId) {
+      // Claim the target now (so a rapid second split can't grab the same window),
+      // and mark the spawn window as already-seen so the access-note below skips
+      // it (_onUnitLayout): the split only PASSED THROUGH window 0 while relocating,
+      // it was never really viewed, so it must not pollute the recents strip. The landing
+      // window is recorded for real when its own layout arrives.
+      unit._targetWindowId = target;
+      unit._targetSession = this.logicalSession(unit);   // same session — no hop
+      unit._accessSeenId = activeId;
+      unit.selectWindow(target);
+    }
+  }
+
   // Every (session, window) placement on the tmux server, from the directory that
   // rides every layout push (layout.allWindows — see pkg/tmux/types.go). Empty when a
   // server sends no directory; the caller owns what to do then (resolveRestoreView
@@ -1572,11 +1876,12 @@ export class SplitManager {
   // Window ids already claimed by panes OTHER than `exclude` — the single source
   // for "disabled" in every switcher (toolbar recents + sidebar tabs/arrows).
   // A pane claims its current window AND an in-flight _targetWindowId (a switch
-  // that hasn't landed), so fast clicks can't put two panes on one window.
+  // that hasn't landed), so fast clicks can't put two panes on one window. A pane
+  // showing a reader claims nothing: its window is not on screen.
   occupiedWindowIds(exclude) {
     return new Set(
       this.units
-        .filter(u => u !== exclude)
+        .filter(u => u !== exclude && !u.cover)
         .map(u => this._shownWindowId(u))
         .filter(Boolean)
     );
@@ -1596,7 +1901,7 @@ export class SplitManager {
 
   // The region OTHER than `exclude` that is showing (or claiming) `id`, if any.
   _unitShowing(id, exclude) {
-    return this.units.find(u => u !== exclude && this._shownWindowId(u) === id) || null;
+    return this.units.find(u => u !== exclude && !u.cover && this._shownWindowId(u) === id) || null;
   }
 
   // Snapshot a window's display metadata (index/name/session) from the accessing
@@ -2881,7 +3186,11 @@ export class SplitManager {
   // through goToWindow and lands on the focused region exactly as before.
   goToWindowIn(unit, id, session = '') {
     if (!id) return;
-    const u = unit || this.focusedUnit;
+    // A pick aimed at the focused live view goes into the focused pane, which may
+    // be a reader pane; a preview drawn in a reader pane names that pane.
+    const pane = unit?.previewOf || (!unit || unit === this.focusedUnit ? this._focusedPane() : unit);
+    if (this._isReaderPane(pane)) { this._windowIntoReaderPane(pane, id, session); return; }
+    const u = pane;
     if (!u) return;
     // Any real navigation ends an in-progress browse. Reached from commit() this is
     // already a no-op (commit clears the preview before calling us); it matters for
@@ -2897,9 +3206,24 @@ export class SplitManager {
     // identical content in two views.
     const holder = this._unitShowing(id, u);
     if (holder) { this.moveWindowTo(u, id, session); return; }
+    // A pane showing a reader shows the window instead (the reader stays listed).
+    this._showIn(u, null);
     if (u !== this.focusedUnit) this.focus(u);
     this._placeWindowIn(u, id, session);
     u.terminal?.focus();
+  }
+
+  // A window picked into a reader pane: the pane showing it trades places with
+  // this one, as with any pane (moveWindowTo); otherwise the pane gets a live view
+  // of it, and the reader is kept.
+  _windowIntoReaderPane(pane, id, session = '') {
+    this.hover.cancel();
+    const holder = this._unitShowing(id, null);
+    if (!holder) { this._liveIn(pane, id, session); return; }
+    this._swapPanes(pane, holder);
+    this.focus(holder);
+    this._placeWindowIn(holder, id, session);
+    holder.terminal?.focus();
   }
 
   // Put a window on screen in ONE region: the hop-if-needed, claim, select sequence,
@@ -3074,6 +3398,8 @@ export class SplitManager {
       if (c.unit !== this.focusedUnit) this.focus(c.unit, { quiet: true });
       c.unit._suppressAccessIds.add(t.id);
       this.goToWindowIn(c.unit, t.id, t.session);
+      // A focused reader pane got a live view for the window: the walk goes on there.
+      if (this.focusedUnit !== c.unit) c.unit = c.landed = this.focusedUnit;
     }
   }
 
@@ -3332,6 +3658,13 @@ export class SplitManager {
     window.addEventListener('offline', () => { for (const u of this.units) u.noteOnline?.(false); });
   }
 
+  // Where a window preview is drawn when no region is named: the focused pane —
+  // in a reader pane, on a host the reader keeps for it (ReaderView.previewHost).
+  previewTarget() {
+    const f = this.focusedView;
+    return this._isReaderPane(f) ? f.previewHost() : this.focusedUnit;
+  }
+
   // A hover preview appeared/moved/ended: repaint the switchers' "being previewed"
   // highlight. Cheap — both are Lit components that diff.
   onHoverPreviewChange() {
@@ -3339,7 +3672,9 @@ export class SplitManager {
     // still opens in the focused view (that is the offer: bring it here), and the view
     // that already has it throbs the focus frame — "or look, it's over here".
     const id = this.hover.windowId;
-    const holder = id && this.units.length > 1 ? this._unitShowing(id, this.focusedUnit) : null;
+    const pane = this._focusedPane();
+    const holder = id && this.units.length + this.readers.length > 1
+      ? this._unitShowing(id, this._isReaderPane(pane) ? null : pane) : null;
     for (const u of this.units) u.region.classList.toggle('holds-hovered', u === holder);
     if (this.toolbar) {
       this.toolbar.previewWindow = this.hover.windowId;
@@ -3527,10 +3862,10 @@ export class SplitManager {
     this.pip?.toggleHidden();
   }
 
-  // #app gets .split-active only with >1 view (a reader counts), so single-view
-  // keeps its exact old look (no focus outline, no divider, no header).
+  // #app gets .split-active only with >1 pane, so single-view keeps its exact old
+  // look (no focus outline, no divider, no header — a reader keeps its own).
   _syncSplitClass() {
-    this.container.classList.toggle('split-active', this.units.length + this.readers.length > 1);
+    this.container.classList.toggle('split-active', leaves(this.tree).length > 1);
   }
 
   // Draw the tree: one .split-node per split (a flex row or column), the .region
@@ -3573,15 +3908,16 @@ export class SplitManager {
   // Only drawn while split (CSS hides it otherwise), so skip the work in single view.
   _paintHead(unit) {
     const head = unit?.head;
-    if (!head || this.units.length + this.readers.length < 2) return;
-    // A reader's strip: its own title, the stoplight of the window it reads.
     const reader = this.readers.includes(unit);
+    if (!head || (!reader && leaves(this.tree).length < 2)) return;
+    // A reader's strip: its own title, the stoplight of the window it reads.
     const id = reader ? unit.windowId : unit.layout?.activeWindowId;
     const win = reader
       ? this.units.flatMap((u) => u.layout?.windows || []).find((w) => w.id === id)
       : (unit.layout?.windows || []).find((w) => w.id === id);
     if (!reader) head.label = win ? windowTitle(this.logicalSession(unit), win.index, win.name) : '';
-    // The last live view can't close (closeView), so its strip doesn't offer to.
+    // The last pane can't close (closeView), so a live view's strip doesn't offer
+    // to; a reader's always can — in the last pane, that shows the window again.
     head.closable = reader || this.units.length > 1;
     // The window's stoplight and time-in-state, from the same server-wide maps the
     // recents tabs read (falling back to this view's own session copy).

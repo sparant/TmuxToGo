@@ -2,7 +2,7 @@
 // holds a snapshot of one pane's whole buffer. The arithmetic (and why a reader
 // is a snapshot rather than tmux's copy mode) is in scrollback-reader.js.
 //
-// It is a region of the split tree but NOT a TerminalUnit: it has no tmux
+// It is what a pane shows, as a window is, but NOT a TerminalUnit: it has no tmux
 // client, no session and no socket of its own. Its reads go out over whichever
 // unit is connected (SplitManager._readerSend) — they are server-global, like
 // captures — and come back to it by token.
@@ -26,11 +26,12 @@
 // reader does not try to wait for it: it re-reads when a poll shows its copy is
 // wrong, and the badge says when the screen has changed under it.
 //
-// Views: a reader is a view of the split like any other. The SplitManager builds
-// its region and header strip, places, focuses, moves and closes it with the same
-// code as a live view (SplitManager "views"); this class only draws the buffer.
-// Focusing it does not change which live view the toolbar and sidebar act on
-// (SplitManager.focusedUnit); it is SplitManager.findReader.
+// Views: a reader is shown in a pane, as a window is — in a pane of its own (a
+// reader pane: its region is a leaf of the split tree) or over a pane's live view.
+// The SplitManager builds its region and header strip, places, focuses, moves and
+// closes it with the same code as a live view (SplitManager "views"); this class
+// only draws the buffer. Focused, it is SplitManager.findReader; over a live view,
+// that view is the one the toolbar and sidebar act on (SplitManager.focusedUnit).
 //
 // Find: the find bar searches a reader while it is the focused view
 // (SplitManager.findReader). The buffer searched is this
@@ -39,6 +40,7 @@
 // Pinned finds are drawn over it by the same HighlightLayer a live region uses.
 import { Terminal } from '@xterm/xterm';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
+import { FitAddon } from '@xterm/addon-fit';
 import { copyBuffers } from './copy-buffer-store.js';
 import { HighlightLayer } from './highlight-layer.js';
 import { FONT_SIZE_DEFAULT, loadFontSize } from './font-size.js';
@@ -598,7 +600,56 @@ export class ReaderView {
     return this.terminal?.buffer.active.length || 0;
   }
 
+  // A window previewed in this reader's pane while the pane has no live view
+  // under it (a reader pane — SplitManager): HoverPreview draws it in a terminal
+  // of its own over the reader, made the first time it is needed. It has what
+  // HoverPreview borrows of a live view, and previewOf names the pane, so a
+  // commit puts the window there.
+  previewHost() {
+    if (this._preview) return this._preview;
+    const overlay = document.createElement('div');
+    overlay.className = 'reader-preview';
+    const termEl = document.createElement('div');
+    termEl.className = 'reader-preview-term';
+    overlay.appendChild(termEl);
+    this.region.appendChild(overlay);
+    const terminal = new Terminal({
+      disableStdin: true,
+      cursorBlink: false,
+      cursorInactiveStyle: 'none',
+      fontSize: loadFontSize() ?? FONT_SIZE_DEFAULT,
+      fontFamily: fontStack(loadFontFamily()),
+      theme: { background: '#000000', foreground: '#eaeaea', cursor: '#000000' },
+      scrollback: 0,
+    });
+    const fitAddon = new FitAddon();
+    terminal.loadAddon(fitAddon);
+    terminal.open(termEl);
+    const reader = this;
+    this._preview = {
+      previewOf: this,
+      region: this.region,
+      terminal,
+      terminalEl: termEl,
+      fitAddon,
+      layout: null,
+      // Below the reader's strip, which stays.
+      beginPreviewHold() {
+        overlay.style.top = `${reader.head?.offsetHeight || 0}px`;
+        overlay.classList.add('on');
+        try { fitAddon.fit(); } catch (e) { /* not laid out yet */ }
+      },
+      endPreviewHold() {
+        overlay.classList.remove('on');
+        try { terminal.reset(); } catch (e) { /* disposed */ }
+      },
+      paintOptimistic() { return false; },
+    };
+    return this._preview;
+  }
+
   destroy() {
+    this._preview?.terminal.dispose();
     this._closed = true;
     clearInterval(this._poll);
     clearTimeout(this._sayTimer);

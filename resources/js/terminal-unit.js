@@ -1481,9 +1481,10 @@ export class TerminalUnit {
       this.sendMessage(MSG.SetEncoding, 'base64');
 
       // Send initial size and focus terminal
+      // (Not while a reader is shown over this view — the reader has the keyboard.)
       setTimeout(() => {
         this.sendResize();
-        this.terminal.focus();
+        if (!this.cover) this.terminal.focus();
       }, 100);
       // (Window restore after a reconnect happens when the first layout arrives —
       // see _rememberOrRestore, gated by this.restorePending.)

@@ -107,6 +107,32 @@
        a reader shows sits in the strip as its children; its re-read button is one of
        the strip's own controls. */
     .reader-region { background: #000; }
+    /* A reader is shown IN a pane, over the pane's live view (SplitManager "what a
+       pane shows"): it covers the whole region, header and all, with its own. Its
+       strip shows even in single view — the reader's controls live there. A
+       window previewed in that pane is drawn on the live view, so the reader steps
+       aside (keeping its size) while the region is on loan. */
+    .reader-region.covering {
+      position: absolute;
+      inset: 0;
+      z-index: 5;
+    }
+    .reader-region.covering webtmux-region-head { display: flex; }
+    .region.previewing > .reader-region.covering { visibility: hidden; }
+    /* …and a reader pane, with no live view under it, draws the preview on a
+       terminal of its own (ReaderView.previewHost), below its strip. */
+    .reader-preview {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 6;
+      display: flex;
+      background: #000;
+      visibility: hidden;
+    }
+    .reader-preview.on { visibility: visible; }
+    .reader-preview-term { flex: 1; min-width: 0; min-height: 0; }
     .reader-icon { color: #f0a742; }
     .reader-status { color: #8fa3c8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .reader-new {

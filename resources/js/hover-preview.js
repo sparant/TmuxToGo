@@ -17,7 +17,9 @@
 // otherwise the FOCUSED region — because that is where committing it will put the
 // window (SplitManager rule 1). Nothing else. A window used to reappear in whichever
 // region last displayed it, which made the split sticky: every window you pointed at
-// pulled you back to its old view instead of showing in the one you were in.
+// pulled you back to its old view instead of showing in the one you were in. A
+// focused pane showing a reader previews the same way: over the reader (on its live
+// view, or for a reader pane on a host the reader keeps — ReaderView.previewHost).
 //
 // A window ANOTHER region is showing still previews here. Committing it trades the two
 // regions' windows (SplitManager.moveWindowTo), so this is exactly what you will get,
@@ -252,12 +254,14 @@ export class HoverPreview {
   // Draw `windowId` in the named region, else the focused one (see the top).
   _show(windowId, session, named = null) {
     const mgr = this.manager;
-    const unit = named || mgr.focusedUnit;
+    const unit = named || mgr.previewTarget?.() || mgr.focusedUnit;
     if (!unit || !unit.terminal) return;
     // That region is already showing it → nothing to draw. Stay "engaged" so moving on
     // to the NEXT tab still previews instantly (the pointer never left the strip), and
     // restore the region if we were holding it for a previous target.
-    const realId = unit._targetWindowId || unit._restoreWindowId || unit.layout?.activeWindowId || null;
+    // (A region showing a reader over its window shows nothing of it: preview it.)
+    const realId = unit.cover ? null
+      : unit._targetWindowId || unit._restoreWindowId || unit.layout?.activeWindowId || null;
     if (realId === windowId) { this._engaged = true; this._dropActive(true); this._notify(); return; }
 
     // Re-host onto a different region: put the old one back first.
