@@ -14,6 +14,11 @@
 // copy-buffers.js, which is where they can be tested; this file renders them and
 // says, on the row itself, what the next copy is about to do.
 //
+// MARKS have a section of their own below the buffers: the lines of scrollback
+// you marked (scrollback-marks.js), by window. They browse as the windows list
+// does — point at one (or ↑ ↓ onto it) and it is previewed in a reader of its
+// pane, click or ⏎ keeps it there — and ⌃⌥G brings the keyboard straight to them.
+//
 // The mode toggle lives here too. Copy/normal mode and the copy buffers are one
 // subject — you enter copy mode TO fill these rows — so the toolbar's mode pill
 // now opens this panel, and the button that actually flips the mode is the first
@@ -56,6 +61,11 @@ class WebtmuxCopySidebar extends LitElement {
     // toggle goes inert. The buffer list itself is entirely client-side and keeps
     // working — copying from a pane you may only watch is still copying.
     readOnly: { type: Boolean, reflect: true, attribute: 'readonly' },
+    // The scrollback marks (SplitManager.marks), pushed by the SplitManager; the
+    // one being previewed; and the keyboard's place in the list.
+    marks: { type: Array },
+    previewMarkId: { type: String },
+    markCursor: { type: String },
   };
 
   static styles = [css`
@@ -303,6 +313,33 @@ class WebtmuxCopySidebar extends LitElement {
       pointer-events: none;
     }
 
+    /* The marks section: its own list, under its own heading, with the keyboard
+       browse the buffers have. Rows are the buffer rows' shape; the amber edge is
+       the band a mark wears in a reader. */
+    h3.marks-h { margin-top: 18px; }
+    .mcount { color: #f0a742; font-size: 12px; letter-spacing: 0; }
+    .marks { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; border-radius: 4px; }
+    .marks:focus, .marks:focus-visible { outline: none; }
+    .mgroup {
+      color: #cfd8f0;
+      font-size: 11.5px;
+      margin: 6px 0 0 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .mark-row { border-left: 3px solid #f0a742; }
+    /* The row the keyboard is on, while the list has the keyboard. */
+    .marks:focus .mark-row.cursor { border-color: #4a9eff; border-left-color: #f0a742; color: #fff; }
+    /* Previewed, not chosen: dashed, as the windows list marks a previewed row. */
+    .mark-row.previewing { border-style: dashed; border-left-style: solid; color: #fff; }
+    .mempty { color: #666; font-size: 12px; line-height: 1.5; margin-bottom: 12px; }
+    .mempty kbd, .mkeys kbd {
+      background: #1a1a2e; border: 1px solid #0f3460; border-radius: 4px;
+      padding: 0 5px; color: #4a9eff; font-family: monospace; font-size: 11px;
+    }
+    .mkeys { color: #666; font-size: 11px; margin: -4px 0 8px 2px; }
+
     .note {
       color: #666;
       font-size: 12px;
@@ -326,6 +363,9 @@ class WebtmuxCopySidebar extends LitElement {
     this.copyMode = false;
     this.readOnly = false;
     this.rev = 0;
+    this.marks = [];
+    this.previewMarkId = '';
+    this.markCursor = '';
     this.manager = null;   // set by the SplitManager
     // --- auto-peek state (see peek() below) -----------------------------------
     this._peeking = false;      // on screen only because a copy just happened
@@ -368,6 +408,8 @@ class WebtmuxCopySidebar extends LitElement {
         // An unanswered Clear question lives INSIDE this panel; hiding it mid-
         // question would leave it holding the keyboard somewhere off screen.
         this._confirm.close();
+        // A mark preview is put back with the list it came from.
+        this.manager?.endMarkPreview?.();
         // A peek is over the moment the panel is shut, HOWEVER that happened —
         // the countdown, an outside click, the chord, or the SplitManager's
         // click-into-the-terminal rule, which sets `collapsed` directly and knows
@@ -381,9 +423,12 @@ class WebtmuxCopySidebar extends LitElement {
       } else if (!this._peeking) {
         // A peek deliberately does NOT take the keyboard: you are mid-copy in a
         // pane, and a panel that grabs focus to tell you the copy worked has
-        // interrupted the very thing it was reporting on.
-        this.focusPanel();
+        // interrupted the very thing it was reporting on. Opened by ⌃⌥G, the
+        // keyboard goes to the marks.
+        if (this._openToMarks) this.focusMarks();
+        else this.focusPanel();
       }
+      this._openToMarks = false;
       // …and it does not persist "open" either. The panel was never opened; a
       // reload that restored it would turn a two-second glance into a panel you
       // now have to close.
@@ -605,6 +650,104 @@ class WebtmuxCopySidebar extends LitElement {
     this.focusPanel();
   }
 
+  // ---- marks -----------------------------------------------------------------
+
+  // The marks in the order the list shows them: by window, the window marked
+  // most recently first, each window's marks in the order they were set.
+  _markGroups() {
+    const groups = new Map();
+    for (const m of [...this.marks].sort((a, b) => b.at - a.at)) {
+      if (!groups.has(m.windowId)) groups.set(m.windowId, { title: m.title || m.windowId, list: [] });
+      groups.get(m.windowId).list.unshift(m);
+    }
+    return [...groups.values()];
+  }
+
+  _markOrder() {
+    return this._markGroups().flatMap((g) => g.list.map((m) => m.id));
+  }
+
+  // ⌃⌥G: open the panel with the keyboard in the marks — or, when it is already
+  // there, close the panel again.
+  toggleMarks() {
+    if (!this.collapsed && !this._peeking && this.renderRoot.activeElement?.classList.contains('marks')) {
+      this.dismiss();
+      return;
+    }
+    if (this._peeking) this._promotePeek();
+    if (this.collapsed) {
+      this._openToMarks = true;
+      this.collapsed = false;
+    } else {
+      this.focusMarks();
+    }
+  }
+
+  focusMarks() {
+    this.updateComplete.then(() => {
+      const order = this._markOrder();
+      if (!order.includes(this.markCursor)) this.markCursor = order[0] || '';
+      const el = this.renderRoot.querySelector('.marks') || this.renderRoot.querySelector('.panel');
+      el?.focus({ preventScroll: true });
+      this.renderRoot.querySelector('.mark-row.cursor')?.scrollIntoView({ block: 'nearest' });
+    });
+  }
+
+  // The marks list's keys, as the windows list's: ↑ ↓ preview, ⏎ keeps the mark
+  // (and, unless pinned, closes the panel with the reader focused), ⌫ / Del
+  // forgets it, Esc puts the preview back and closes.
+  _marksKey(e) {
+    const order = this._markOrder();
+    const i = order.indexOf(this.markCursor);
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      if (!order.length) return;
+      const n = order.length;
+      const next = i < 0 ? 0 : ((i + (e.key === 'ArrowDown' ? 1 : -1)) % n + n) % n;
+      this.markCursor = order[next];
+      this.manager?.hoverMark(this.markCursor);
+      this.focusMarks();
+    } else if (e.key === 'Enter') {
+      if (i < 0) return;
+      this._chooseMark(this.markCursor, { keys: true });
+    } else if (e.key === 'Delete' || e.key === 'Backspace') {
+      if (i < 0) return;
+      this.markCursor = order[i + 1] || order[i - 1] || '';
+      this.manager?.removeMark(order[i]);
+      this.focusMarks();
+    } else if (e.key === 'Escape') {
+      this.manager?.endMarkPreview();
+      this.dismiss();
+    } else {
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+  }
+
+  // Keep a mark on screen. From the keyboard (⏎) it is where you are going: the
+  // reader takes the keyboard and the panel closes, unless pinned. A click keeps
+  // going here, as a click on a window row does.
+  _chooseMark(id, { keys = false } = {}) {
+    this.markCursor = id;
+    if (keys && !this.pinned) {
+      this.collapsed = true;
+      this.manager?.chooseMark(id, { focus: true });
+      return;
+    }
+    this.manager?.chooseMark(id, { focus: false });
+    this.focusMarks();
+  }
+
+  clearMarks(anchor) {
+    const n = this.marks.length;
+    if (!n) return;
+    this._confirm.ask(anchor, {
+      message: `Forget ${n === 1 ? 'the mark' : `all ${n} marks`}?\nThe lines stay in the buffer; only the marks go.`,
+      yes: 'Forget',
+      onConfirm: () => { this.manager?.clearMarks(); this.focusMarks(); },
+    });
+  }
+
   addBuffer() {
     copyBuffers.add();
     this.focusPanel();
@@ -664,6 +807,7 @@ class WebtmuxCopySidebar extends LitElement {
             @click=${(ev) => { this._tip.leave(); this.clearBuffers(ev.currentTarget); }}
           >Clear</button>
         </div>
+        ${this.marksSection()}
         ${this.note()}
       </div>
       <div class="wt-tip"></div>
@@ -785,6 +929,71 @@ class WebtmuxCopySidebar extends LitElement {
       ? entry.text.slice(0, HINT_CHARS) + '\n…'
       : entry.text;
     return `${head}\n${meta.lines} line${meta.lines === 1 ? '' : 's'} · ${meta.chars} chars\n\n${body}`;
+  }
+
+  marksSection() {
+    const groups = this._markGroups();
+    const ago = (t) => {
+      const s = Math.max(0, Math.round((Date.now() - t) / 1000));
+      if (s < 60) return 'just now';
+      if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+      if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+      return `${Math.floor(s / 86400)}d ago`;
+    };
+    const k = (key) => html`<kbd>${MOD_KEYS[0]}</kbd>+<kbd>${MOD_KEYS[1]}</kbd>+<kbd>${key}</kbd>`;
+    return html`
+      <h3 class="marks-h">Marks${this.marks.length ? html`<span class="mcount">${this.marks.length}</span>` : ''}</h3>
+      ${groups.length ? html`
+        <div class="mkeys">${k('M')} marks a line · ${k('G')} comes here</div>
+        <div class="marks" tabindex="0" @keydown=${this._marksKey}>
+          ${groups.map((g) => html`
+            <div class="mgroup">${g.title}</div>
+            ${g.list.map((m) => this.renderMark(m, ago))}
+          `)}
+        </div>
+        <div class="actions">
+          <button
+            class="mode-btn clear-btn"
+            @mouseenter=${(ev) => this._tip.enter(ev, 'Forget every mark, in every window.\nThe lines stay in the buffer; only the marks go.')}
+            @mouseleave=${() => this._tip.leave()}
+            @click=${(ev) => { this._tip.leave(); this.clearMarks(ev.currentTarget); }}
+          >Clear all marks</button>
+        </div>
+      ` : html`
+        <div class="mempty">No marks yet. ${k('M')} marks the line the cursor is on — or, in a
+          scrollback reader (≣), the line you clicked (<kbd>m</kbd> there too).</div>
+      `}
+    `;
+  }
+
+  renderMark(m, ago) {
+    const cursor = m.id === this.markCursor;
+    const previewing = m.id === this.previewMarkId;
+    return html`
+      <button
+        class="buf mark-row ${cursor ? 'cursor' : ''} ${previewing ? 'previewing' : ''}"
+        tabindex="-1"
+        data-mark=${m.id}
+        @mouseenter=${(e) => { this._tip.enter(e, this._markHint(m)); this.manager?.hoverMark(m.id); }}
+        @mouseleave=${() => { this._tip.leave(); this.manager?.leaveMark(); }}
+        @click=${() => { this._tip.leave(); this._chooseMark(m.id); }}
+      >
+        <span class="btext ${m.text.trim() ? '' : 'bempty'}">${m.text.trim() || '(a blank line)'}</span>
+        <span class="bmeta">${ago(m.at)}${m.prefix ? ' · set at the prompt' : ''}</span>
+        <span
+          class="kill"
+          aria-label="Forget this mark"
+          title="Forget this mark"
+          @click=${(e) => { e.stopPropagation(); this._tip.leave(); this.manager?.removeMark(m.id); this.focusMarks(); }}
+        >×</span>
+      </button>
+    `;
+  }
+
+  _markHint(m) {
+    return `${m.title || m.windowId}\n${m.text.trim() || '(a blank line)'}\n\n`
+      + 'Point to preview it in a reader of its window · click to keep it there · × forgets it.\n'
+      + 'The mark stays until its line has left the buffer.';
   }
 
   note() {
