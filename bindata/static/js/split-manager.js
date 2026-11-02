@@ -1661,7 +1661,14 @@ export class SplitManager {
   // pick. No-op if the current window
   // isn't in the strip (nothing to remove). Prefer the tab for the pane's own
   // session; fall back to any tab for this window id.
+  //
+  // With a reader focused, ⌃⌥D closes the reader: the key acts on the view you
+  // are in, never on a live view the focus has left.
   removeFocusedFromRecents() {
+    if (this.readers.includes(this.focusedView)) {
+      this.closeView(this.focusedView);
+      return;
+    }
     const u = this.focusedUnit;
     const id = u?.layout?.activeWindowId;
     if (!id) return;
