@@ -113,7 +113,10 @@ func TestReportTraffic(t *testing.T) {
 	tr := &traffic{}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { defer close(done); reportTraffic(ctx, &out, tr, 100*time.Millisecond, 30*time.Millisecond) }()
+	go func() {
+		defer close(done)
+		reportTraffic(ctx, &out, tr, 100*time.Millisecond, 30*time.Millisecond, time.Hour)
+	}()
 
 	time.Sleep(150 * time.Millisecond)
 	if s := out.String(); s != "" {
@@ -149,11 +152,35 @@ func TestReportTraffic(t *testing.T) {
 	}
 }
 
+// A page that never goes quiet still gets its first line, loadMax in.
+func TestReportTrafficFirstLoadCapped(t *testing.T) {
+	var out syncBuffer
+	tr := &traffic{}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go reportTraffic(ctx, &out, tr, time.Hour, time.Hour, 80*time.Millisecond)
+	stop := time.After(2 * time.Second)
+	go func() {
+		for {
+			select {
+			case <-stop:
+				return
+			case <-ctx.Done():
+				return
+			case <-time.After(10 * time.Millisecond):
+				tr.add(100, true)
+				tr.add(100, false)
+			}
+		}
+	}()
+	waitFor(t, func() bool { return strings.Contains(out.String(), "traffic, first 0.1s: ") })
+}
+
 func TestReportTrafficNothingMovedNoTotal(t *testing.T) {
 	var out syncBuffer
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	reportTraffic(ctx, &out, &traffic{}, time.Hour, time.Second)
+	reportTraffic(ctx, &out, &traffic{}, time.Hour, time.Second, time.Hour)
 	if s := out.String(); s != "" {
 		t.Errorf("printed %q with no traffic", s)
 	}

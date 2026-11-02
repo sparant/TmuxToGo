@@ -955,7 +955,10 @@ traffic, first load: 14 requests, 1.9 MB down, 6.2 KB up; active 2.4 MB/s (0.8s 
 traffic, last minute: 212 requests, 310.4 KB down, 18.0 KB up; active 96.1 KB/s (3.4s busy), minute average 5.5 KB/s; in all 226 requests, 2.2 MB down, 24.2 KB up
 ```
 
-A quiet minute prints nothing, and the totals are printed once more on exit.
+A live page may never go a whole second quiet (link-health pings, tmux redrawing
+a clock), so the first line comes at most 5 seconds after the page connects,
+reading `traffic, first 5.0s:`. A quiet minute prints nothing, and the totals are
+printed once more on exit.
 
 - **active** is the link's speed while it is in use: bytes over the time something
   was moving. A busy period starts with the first byte, includes the wait for the

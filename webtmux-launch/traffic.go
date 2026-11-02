@@ -28,7 +28,9 @@ package main
 //
 // The first line comes once the page's first load settles — its first burst
 // of traffic, then firstLoadSettle of quiet — so a fresh launch says what the
-// page cost straight away. After that, a line each interval that had
+// page cost straight away. A live page may never go that quiet (link-health
+// pings, tmux redrawing a clock, previews refreshing), so the line comes
+// firstLoadMax after the first byte regardless, as "first 5.0s". After that, a line each interval that had
 // traffic; a quiet interval prints nothing, so a launcher left for days does
 // not fill its console with zeros. The totals are printed once more when the
 // launcher exits. Local mode has no front — webtmux binds the browser's port
@@ -56,6 +58,8 @@ const (
 	readQuantum = 10 * time.Millisecond
 	// firstLoadSettle is the quiet that ends the page's first load.
 	firstLoadSettle = time.Second
+	// firstLoadMax is the longest the first line waits for that quiet.
+	firstLoadMax = 5 * time.Second
 )
 
 // traffic counts bytes through the front, in each direction, and the time
@@ -68,6 +72,7 @@ type traffic struct {
 	requests   int64         // exchanges: the browser sent, webtmux answered
 	active     time.Duration // closed busy periods, each with its readQuantum
 	open       bool          // a busy period is open: start..last
+	first      time.Time     // the first byte ever; zero before it
 	start      time.Time
 	last       time.Time
 	awaiting   bool // the browser sent something and has had no answer yet
@@ -95,6 +100,9 @@ func (t *traffic) add(n int, upward bool) {
 	}
 	if !t.open {
 		t.open, t.start = true, now
+	}
+	if t.first.IsZero() {
+		t.first = now
 	}
 	t.last = now
 	if upward {
@@ -143,6 +151,16 @@ func (t *traffic) quiet(now time.Time) time.Duration {
 	return now.Sub(t.last)
 }
 
+// sinceFirst is how long ago the first byte moved; zero before it.
+func (t *traffic) sinceFirst(now time.Time) time.Duration {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.first.IsZero() {
+		return 0
+	}
+	return now.Sub(t.first)
+}
+
 // trafficWriter counts what it writes into t, in one direction.
 type trafficWriter struct {
 	w      io.Writer
@@ -165,10 +183,11 @@ func trafficSetting(flag time.Duration) time.Duration {
 	return flag
 }
 
-// reportTraffic prints the first load once it settles, then a line every
-// `every` that had traffic, and the totals once ctx ends if anything moved.
-func reportTraffic(ctx context.Context, out io.Writer, t *traffic, every, settle time.Duration) {
-	poll := min(every, settle) / 4
+// reportTraffic prints the first load once it settles, or loadMax after its
+// first byte, then a line every `every` that had traffic, and the totals once
+// ctx ends if anything moved.
+func reportTraffic(ctx context.Context, out io.Writer, t *traffic, every, settle, loadMax time.Duration) {
+	poll := min(every, settle, loadMax) / 4
 	if poll < 5*time.Millisecond {
 		poll = 5 * time.Millisecond
 	}
@@ -193,10 +212,14 @@ func reportTraffic(ctx context.Context, out io.Writer, t *traffic, every, settle
 		case <-tick.C:
 		}
 		now := t.clock()
-		if !firstDone && t.quiet(now) >= settle {
+		if settled, capped := t.quiet(now) >= settle, t.sinceFirst(now) >= loadMax; !firstDone && (settled || capped) {
 			s := t.snap()
-			fmt.Fprintf(out, "\rtraffic, first load: %s, %s down, %s up; %s%s\n",
-				requests(s.requests), humanBytes(s.down), humanBytes(s.up), activeRate(s), pad)
+			what := "first load"
+			if !settled {
+				what = "first " + roundDuration(loadMax)
+			}
+			fmt.Fprintf(out, "\rtraffic, %s: %s, %s down, %s up; %s%s\n",
+				what, requests(s.requests), humanBytes(s.down), humanBytes(s.up), activeRate(s), pad)
 			firstDone, lastAt, last = true, now, s
 			continue
 		}
