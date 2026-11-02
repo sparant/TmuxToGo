@@ -175,14 +175,25 @@ func main() {
 		os.Exit(2)
 	}
 	if o.showVer {
-		fmt.Printf("webtmux-launch %s (webtmux %s)\n", Version, DefaultWebtmuxVersion)
+		fmt.Println(versionLine())
 		return
 	}
 	// Usage, --help and --version above stay unstamped: they are read, not logged.
 	flush := stampOutput()
+	// First, so a pasted console says which launcher wrote it, and from where.
+	if exe, err := os.Executable(); err == nil {
+		fmt.Printf("%s — %s\n", versionLine(), exe)
+	} else {
+		fmt.Println(versionLine())
+	}
 	code := runMain(o)
 	flush()
 	os.Exit(code)
+}
+
+// versionLine names this launcher's build and the webtmux it installs.
+func versionLine() string {
+	return fmt.Sprintf("webtmux-launch %s (webtmux %s)", Version, DefaultWebtmuxVersion)
 }
 
 func runMain(o *options) int {
