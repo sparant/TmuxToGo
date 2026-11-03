@@ -415,12 +415,13 @@ export class SplitManager {
   // and putting a window or a reader into a pane is one rule: whatever the pane
   // showed is replaced, and kept — a reader as a capture the copy panel lists, a
   // window in the sidebar and recents. Every pick goes into the focused pane; one
-  // another pane is showing takes the focus there instead, and nothing moves. Only
-  // ⌃⌥R adds a pane for a reader (openReader).
+  // another pane is showing takes the focus there instead, and nothing moves. A
+  // reader opened by hand (⌃⌥R, openReader) is no exception: it takes the focused
+  // pane, and a split made from it then opens on the window it was read from.
   //
   // Two kinds of pane, for one reason: a live view is a tmux client, and a client
-  // attaching resizes the window it lands on. So a pane ⌃⌥R adds for a reader is
-  // the reader alone (a "reader pane", its region a leaf of the tree), and gets a
+  // attaching resizes the window it lands on. So a pane that shows only a reader
+  // is the reader alone (a "reader pane", its region a leaf of the tree), and gets a
   // live view (a TerminalUnit) only when a window is picked into it (_liveIn). A
   // pane with a live view shows a reader put into it OVER that view (_showIn): the
   // view stays connected underneath, on its window, and comes back when a window
@@ -663,25 +664,6 @@ export class SplitManager {
     this._touchSplit();
     this._persistSplitState();
     this._persistSizes();
-  }
-
-  // The pane right of `pane` in its row, when there is one directly beside it.
-  _rightOf(pane) {
-    const find = (node) => {
-      if (!node?.kids) return null;
-      const i = node.kids.findIndex((k) => !k.kids && k.key === pane.region);
-      if (i >= 0) {
-        const k = node.dir === ROW ? node.kids[i + 1] : null;
-        return k && !k.kids ? k.key : null;
-      }
-      for (const k of node.kids) {
-        const r = find(k);
-        if (r !== null) return r;
-      }
-      return null;
-    };
-    const region = find(this.tree);
-    return region ? this._paneAt(region) : null;
   }
 
   // Close a view's pane — the header's ✕, ⌃⌥X. Its space goes to the pane next to
@@ -1092,9 +1074,10 @@ export class SplitManager {
   // opened and stays on that pane.
 
   // Open a reader. By hand (⌃⌥R, no target) from a live view it reads that view's
-  // pane and goes BESIDE it: into the pane to its right when that pane shows a
-  // reader, else into a new reader pane split off to the right — the one time a
-  // reader adds a pane. From a reader, it reads the same pane again, in place.
+  // pane and takes its place, at the same size: shown over the view, which stays
+  // connected underneath. Nothing is split — to see both, split: the window under
+  // the reader is the most recently used one no pane shows, so the new pane opens
+  // on it (splitAdd). From a reader, it reads the same pane again, in place.
   // target: { windowId, paneId, title } — a mark's pane, read for a jump: shown
   // in the focused pane, as a picked window would be. pane: the pane to show it
   // in, outright (a preview, with preview set). focus: false leaves the focus
@@ -1114,11 +1097,8 @@ export class SplitManager {
     const win = (owner?.layout?.windows || []).find((w) => w.id === id);
     const title = from?.title
       || (win ? windowTitle(this.logicalSession(owner), win.index, win.name) : (target?.title || id));
-    let host = shelf ? null : (pane || (target || from ? this._focusedPane() : null));
-    if (!host && !shelf) {
-      const right = this._rightOf(unit);
-      if (right && (right.cover || this._isReaderPane(right))) host = right;
-    }
+    const host = shelf ? null : (pane || this._focusedPane());
+    if (!host && !shelf) return null;
     const { region, head } = this._newRegion('region reader-region');
     const reader = new ReaderView({
       region,
@@ -1147,20 +1127,9 @@ export class SplitManager {
       this._capturesChanged();
       return reader;
     }
-    if (host) this._showIn(host, reader, { preview });
-    else {
-      this._placeRegion(region, { from: unit, dir: ROW });
-      this._attach(reader);
-      // The split narrowed the live pane. Tell tmux NOW, before the reader's
-      // first read goes out on the same connection: its ResizeObserver would
-      // send the same size, but only after layout, behind the read. The server
-      // then holds the read until tmux has taken the size in (webtty/reader.go).
-      unit.fit();
-      unit.sendResize();
-    }
+    this._showIn(host, reader, { preview });
     reader.init();
     this._capturesChanged();
-    this._syncSplitClass();
     if (focus) this.focus(reader);
     else this._paintFocus();
     if (!target && !pane) this.copySidebar?.peek('buffer captured');
