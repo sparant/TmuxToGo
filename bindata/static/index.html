@@ -261,6 +261,53 @@
       font: 11px Menlo, Monaco, "Courier New", monospace;
       pointer-events: none;
     }
+    /* A copy buffer pointed at in the copy panel (SplitManager "previewing a copy
+       buffer"): the whole text over the focused pane, below its strip, framed as
+       every preview is. A click on it puts the buffer on the clipboard. */
+    .buffer-preview {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 16;
+      display: flex;
+      background: #000;
+      border: 2px solid #4fd6ff;
+      border-radius: 6px;
+      box-shadow: 0 0 0 3px rgba(79, 214, 255, 0.22), inset 0 0 14px rgba(79, 214, 255, 0.16);
+      animation: buffer-preview-throb 0.9s ease-in-out infinite alternate;
+      cursor: copy;
+    }
+    @keyframes buffer-preview-throb {
+      from { border-color: #4fd6ff; }
+      to { border-color: rgba(79, 214, 255, 0.25); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .buffer-preview { animation: none; border-style: dashed; }
+    }
+    .buffer-preview pre {
+      flex: 1;
+      min-width: 0;
+      margin: 0;
+      padding: 8px 10px;
+      overflow: auto;
+      color: #eaeaea;
+      white-space: pre;
+      line-height: 1.2;
+    }
+    /* Bottom LEFT: a floating panel can sit over the pane's right edge. */
+    .buffer-preview .bp-label {
+      position: absolute;
+      left: 8px;
+      bottom: 6px;
+      padding: 2px 8px;
+      border-radius: 4px;
+      background: rgba(9, 13, 28, 0.88);
+      border: 1px solid #4fd6ff;
+      color: #bdeeff;
+      font: 11px Menlo, Monaco, "Courier New", monospace;
+      pointer-events: none;
+    }
     /* A recents tab is in flight. Every region shows a faint edge from the moment the
        tab lifts — a drop target the pointer has to FIND first is one nobody discovers,
        and the region under the pointer can only speak for itself (dragover). */

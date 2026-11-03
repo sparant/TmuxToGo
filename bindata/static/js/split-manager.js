@@ -71,7 +71,7 @@ import {
 } from './file-transfer.js';
 import { IS_MAC, chord } from './os.js';
 import { FONT_SIZE_DEFAULT, clampFontSize, loadFontSize, saveFontSize } from './font-size.js';
-import { fontStack, saveFontFamily } from './font-family.js';
+import { fontStack, loadFontFamily, saveFontFamily } from './font-family.js';
 import { stateStore } from './state-store.js';
 import { clientStore } from './client-store.js';
 import { READ_ONLY_NOTICE } from './write-guard.js';
@@ -1423,6 +1423,70 @@ export class SplitManager {
     const cap = this._captureByKey(key);
     if (cap) this._showCapture(cap, { focus });
     else this.jumpToMark(key, { focus });
+  }
+
+  // ---- previewing a copy buffer ---------------------------------------------
+  //
+  // Pointing at a row of the copy panel's buffers shows the whole buffer over the
+  // focused pane, framed as a preview — the same dwell and grace as the rows
+  // above. The pointer can cross onto it without it going; clicking it (or the
+  // row) puts that buffer on the clipboard and the preview goes. The pane under
+  // it is not touched: the buffer is drawn over it, not into it.
+
+  hoverBuffer(id) {
+    clearTimeout(this._bufLeaveTimer);
+    clearTimeout(this._bufEnterTimer);
+    if (this._bufPreview?.id === id) return;
+    const show = () => this._showBuffer(id);
+    if (this._bufPreview) show();   // already up: move straight on
+    else this._bufEnterTimer = setTimeout(show, MARK_ENTER_MS);
+  }
+
+  leaveBuffer() {
+    clearTimeout(this._bufEnterTimer);
+    clearTimeout(this._bufLeaveTimer);
+    this._bufLeaveTimer = setTimeout(() => this.endBufferPreview(), MARK_LEAVE_MS);
+  }
+
+  endBufferPreview() {
+    clearTimeout(this._bufEnterTimer);
+    clearTimeout(this._bufLeaveTimer);
+    this._bufPreview?.el.remove();
+    this._bufPreview = null;
+  }
+
+  _showBuffer(id) {
+    const entry = copyBuffers.entries.find((e) => e.id === id);
+    const pane = this._focusedPane();
+    if (!entry || !entry.text || !pane) { this.endBufferPreview(); return; }
+    let p = this._bufPreview;
+    if (!p) {
+      const el = document.createElement('div');
+      el.className = 'buffer-preview';
+      const pre = document.createElement('pre');
+      const label = document.createElement('span');
+      label.className = 'bp-label';
+      label.textContent = 'copy buffer — click to put it on the clipboard';
+      el.append(pre, label);
+      el.addEventListener('mouseenter', () => clearTimeout(this._bufLeaveTimer));
+      el.addEventListener('mouseleave', () => this.leaveBuffer());
+      el.addEventListener('click', () => {
+        const chosen = this._bufPreview?.id;
+        this.endBufferPreview();
+        if (chosen) this.copySidebar?.selectBuffer(chosen);
+      });
+      p = this._bufPreview = { id, el, pre };
+    }
+    p.id = id;
+    // Over whatever the pane shows (a reader too), below its strip.
+    const region = pane.region;
+    if (p.el.parentElement !== region) region.appendChild(p.el);
+    const head = (pane.cover || pane).head;
+    p.el.style.top = `${head?.offsetHeight || 0}px`;
+    p.pre.style.fontFamily = fontStack(loadFontFamily());
+    p.pre.style.fontSize = `${loadFontSize() ?? FONT_SIZE_DEFAULT}px`;
+    p.pre.textContent = entry.text;
+    p.pre.scrollTop = 0;
   }
 
   // A mark asked for is not in its pane's buffer (any more): say so, and forget it.

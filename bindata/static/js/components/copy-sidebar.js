@@ -913,9 +913,9 @@ class WebtmuxCopySidebar extends LitElement {
         <button
           class="buf ${focused ? 'focused' : ''}"
           data-buf=${entry.id}
-          @mouseenter=${(e) => this._tip.enter(e, this._hint(entry, focused))}
-          @mouseleave=${() => this._tip.leave()}
-          @click=${() => { this._tip.leave(); this.selectBuffer(entry.id); }}
+          @mouseenter=${(e) => { this._tip.enter(e, this._hint(entry, focused)); if (!empty) this.manager?.hoverBuffer(entry.id); }}
+          @mouseleave=${() => { this._tip.leave(); this.manager?.leaveBuffer(); }}
+          @click=${() => { this._tip.leave(); this.manager?.endBufferPreview(); this.selectBuffer(entry.id); }}
         >
           <span class="btext ${empty ? 'bempty' : ''}">${empty ? 'empty — the next copy lands here' : previewText(entry.text, PREVIEW_CHARS)}</span>
           <span class="bmeta">${this._metaLine(entry, focused, meta)}</span>
