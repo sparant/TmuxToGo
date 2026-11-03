@@ -54,7 +54,7 @@ import {
 } from './split-tree.js';
 import { windowTitle } from './window-label.js';
 import { workBadge } from './stoplight.js';
-import { buildMruOrder, pickSplitWindow } from './mru-order.js';
+import { buildMruOrder, pickSplitWindow, pickSessionWindow } from './mru-order.js';
 import { SplitPersistence } from './split-state.js';
 import { resolveRestoreView, planRestoreLanding } from './restore-view.js';
 import { saveResultBanner } from './save-target.js';
@@ -3388,6 +3388,48 @@ export class SplitManager {
     if (u !== this.focusedUnit) this.focus(u);
     this._placeWindowIn(u, id, session);
     u.terminal?.focus();
+  }
+
+  // The window a picked session opens on in `unit`'s pane: { free, any } from
+  // mru-order.js pickSessionWindow, over the windows the OTHER views show.
+  sessionWindow(session, unit = this.focusedUnit) {
+    const pane = !unit || unit === this.focusedUnit ? this._focusedPane() : unit;
+    return pickSessionWindow({
+      session,
+      placements: this._placements || [],
+      captures: this.captureCache.all('recent'),
+      recents: this.recentWindows,
+      accessed: this.captureCache.accessed,
+      occupied: this.occupiedWindowIds(this._isReaderPane(pane) ? null : pane),
+    });
+  }
+
+  // A session picked (a session tab in the windows panel): the pane goes to one of
+  // its windows BY NAME, as any window pick does — never "the session, on whatever
+  // window tmux has current there", which could be the window another view already
+  // shows and put it in two views at once. Every window of the session on screen
+  // elsewhere: that is a pick of a window another view shows, and the focus goes
+  // there (goToWindowIn). Returns false when nothing is known of the session's
+  // windows yet; the caller then switches session bare.
+  goToSession(unit, session) {
+    const { free, any } = this.sessionWindow(session, unit);
+    const pick = free || any;
+    if (!pick) return false;
+    this.goToWindowIn(unit, pick.id, session);
+    return true;
+  }
+
+  // ←/→ through sessions in the windows panel: the same window a click would open,
+  // but a browse — not a visit until the pane takes focus (see _onUnitLayout's
+  // _suppressAccessIds). 'busy' when every window of the session is on screen
+  // elsewhere (the browse steps past it); 'unknown' when nothing is known of it.
+  browseSession(unit, session) {
+    if (!unit || this._isReaderPane(this._focusedPane()) || unit.cover) return 'unknown';
+    const { free, any } = this.sessionWindow(session, unit);
+    if (!free) return any ? 'busy' : 'unknown';
+    unit._suppressAccessIds.add(free.id);
+    this._placeWindowIn(unit, free.id, session);
+    return 'moved';
   }
 
   // A window picked into a reader pane: when another pane shows it the focus goes

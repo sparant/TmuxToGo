@@ -2068,16 +2068,24 @@ class WebtmuxSidebar extends LitElement {
     let idx = sessions.findIndex(s => s.active);
     if (idx === -1) idx = sessions.findIndex(s => s.name === base);
     if (idx === -1) idx = 0;
-    const next = (idx + delta + sessions.length) % sessions.length;
-    const target = sessions[next];
-    if (target && !target.active) {
-      // Arrow-key session browsing only PREVIEWS in the pane — like ↑/↓ window nav,
-      // it must not populate the recents strip. The landing window id isn't known
-      // until the new session's layout arrives, so flag the NEXT access to be
-      // skipped; it commits to recents only when the pane itself takes focus.
-      if (this.unit) this.unit._suppressAccessNext = true;
-      this.switchSession(target.name);
+    // The pane goes to a window of the session no other view shows (SplitManager.
+    // browseSession); a session whose every window is on screen elsewhere is stepped
+    // past, as it has nothing to show here.
+    for (let k = 1; k < sessions.length; k++) {
+      const target = sessions[(idx + delta * k + sessions.length * k) % sessions.length];
+      if (!target || target.active) return;
+      const how = this.unit?.manager?.browseSession(this.unit, target.name) || 'unknown';
+      if (how === 'busy') continue;
+      if (how === 'unknown') {
+        // Arrow-key session browsing only PREVIEWS in the pane — like ↑/↓ window
+        // nav, it must not populate the recents strip. The landing window id isn't
+        // known until the new session's layout arrives, so flag the NEXT access to
+        // be skipped; it commits to recents only when the pane itself takes focus.
+        if (this.unit) this.unit._suppressAccessNext = true;
+        this.switchSession(target.name);
+      }
       this.focusPanel();
+      return;
     }
   }
 
@@ -2299,8 +2307,14 @@ class WebtmuxSidebar extends LitElement {
 
   // A session tab clicked: the pane shows that session, as a clicked window row
   // shows its window — a reader shown in the pane gives way to it.
+  //
+  // It names one of the session's windows (SplitManager.goToSession), so the pane
+  // never lands on a window another view already shows.
   pickSession(sessionName) {
-    this.unit?.manager?.showLiveView(this.unit);
+    const cur = this.layout?.sessionBase || this.layout?.sessionName;
+    const mgr = this.unit?.manager;
+    if (sessionName !== cur && mgr?.goToSession(this.unit, sessionName)) return;
+    mgr?.showLiveView(this.unit);
     this.switchSession(sessionName);
   }
 
