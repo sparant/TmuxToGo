@@ -39,6 +39,10 @@ type WebTTY struct {
 	// Tmux controller for tmux-specific operations
 	tmuxCtrl TmuxController
 
+	// layoutSent is the layout this client holds, so the poller can send only
+	// what changed. See layout_delta.go.
+	layoutSent layoutSent
+
 	// captures bounds this connection's capture fan-out: one in-flight
 	// CaptureWindows call and a rate limit on the TTL bypass. See tmux.go.
 	captures captureLimiter
