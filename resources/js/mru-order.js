@@ -144,3 +144,38 @@ export function pickSplitWindow({
   const order = buildMruOrder({ placements, captures, recents, accessed, occupied: busy });
   return order.find((e) => !busy.has(e.id)) || null;
 }
+
+// The window a pane opens on when a SESSION is picked (a session tab, ←/→ in the
+// windows panel): that session's most recently used window that no other view
+// shows — never-visited windows after, in index order. Naming the window, rather
+// than letting tmux land on the session's current one, is what keeps a session
+// pick from putting a window in two views at once. `occupied` is the windows the
+// OTHER views show.
+//
+// { free, any }: `free` is the pick, null when every window of the session is on
+// screen elsewhere; `any` is the session's most recent window regardless, which
+// the caller treats as a pick of a window another view shows (the focus goes
+// there). Both null when nothing is known of the session's windows yet.
+export function pickSessionWindow({
+  session = '',
+  placements = [],
+  captures = [],
+  recents = [],
+  accessed = null,
+  occupied = null,
+} = {}) {
+  const busy = occupied instanceof Set ? occupied : new Set(occupied || []);
+  const seen = new Map();   // window id -> its (lowest) index in the session
+  for (const list of [placements, captures, recents]) {
+    if (!Array.isArray(list)) continue;
+    for (const raw of list) {
+      const e = normalize(raw);
+      if (!e || !session || e.session !== session) continue;
+      if (!seen.has(e.id) || e.index < seen.get(e.id)) seen.set(e.id, e.index);
+    }
+  }
+  const order = [...seen.entries()].sort(([a, ai], [b, bi]) =>
+    (seqOf(accessed, b) - seqOf(accessed, a)) || (ai - bi) || a.localeCompare(b),
+  ).map(([id]) => ({ id, session }));
+  return { free: order.find((e) => !busy.has(e.id)) || null, any: order[0] || null };
+}

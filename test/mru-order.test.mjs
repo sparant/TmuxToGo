@@ -12,7 +12,7 @@
 // implicit in the old four-liner and would otherwise be free to regress silently.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildMruOrder, pickSplitWindow } from '../resources/js/mru-order.js';
+import { buildMruOrder, pickSplitWindow, pickSessionWindow } from '../resources/js/mru-order.js';
 
 // A window directory entry, shaped like SplitManager._placements (layout.allWindows).
 const win = (id, session = 'services', index = 1) => ({ id, session, index, name: id });
@@ -188,4 +188,47 @@ test('…and, every visited window on screen, a never-visited one before none at
 test('every window on screen: nothing to pick (the caller opens a new window)', () => {
   assert.equal(pickSplitWindow({ placements: dir, occupied: ['@1', '@2', '@3', '@9'] }), null);
   assert.equal(pickSplitWindow({}), null);
+});
+
+// ---- pickSessionWindow: the window a picked session opens on --------------------
+
+test('a picked session opens on its most recently used window no other view shows', () => {
+  const accessed = new Map([['@1', 5], ['@2', 9], ['@9', 11]]);
+  const r = pickSessionWindow({ session: 'main', placements: dir, accessed, occupied: ['@2'] });
+  assert.deepEqual(r.free, { id: '@1', session: 'main' });
+  assert.deepEqual(r.any, { id: '@2', session: 'main' });
+});
+
+test('…never-visited windows after the visited ones, in index order', () => {
+  const accessed = new Map([['@1', 5]]);
+  const r = pickSessionWindow({ session: 'main', placements: dir, accessed, occupied: ['@1'] });
+  assert.deepEqual(r.free, { id: '@2', session: 'main' });
+});
+
+test('…a window linked into the session counts there, wherever else it lives', () => {
+  const linked = [...dir, { id: '@9', session: 'main', index: 7 }];
+  const accessed = new Map([['@9', 20]]);
+  const r = pickSessionWindow({ session: 'main', placements: linked, accessed });
+  assert.deepEqual(r.free, { id: '@9', session: 'main' });
+});
+
+test('…captures and recents count as the session\'s windows too', () => {
+  const r = pickSessionWindow({
+    session: 'new',
+    captures: [{ windowId: '@5', sessionName: 'new', index: 1 }],
+    recents: [{ id: '@6', session: 'new', index: 0 }],
+  });
+  assert.deepEqual(r.free, { id: '@6', session: 'new' });
+});
+
+test('every window of the session on screen elsewhere: no free pick, the most recent is named', () => {
+  const accessed = new Map([['@3', 4]]);
+  const r = pickSessionWindow({ session: 'main', placements: dir, accessed, occupied: ['@1', '@2', '@3'] });
+  assert.equal(r.free, null);
+  assert.deepEqual(r.any, { id: '@3', session: 'main' });
+});
+
+test('a session nothing is known of yet: nothing named', () => {
+  assert.deepEqual(pickSessionWindow({ session: 'ghost', placements: dir }), { free: null, any: null });
+  assert.deepEqual(pickSessionWindow({}), { free: null, any: null });
 });
