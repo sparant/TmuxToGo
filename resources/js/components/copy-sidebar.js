@@ -34,6 +34,7 @@ import { stateStore } from '../state-store.js';
 import { clientStore } from '../client-store.js';
 import { Tip, TIP_CSS } from '../tooltip.js';
 import { ConfirmPopup, CONFIRM_CSS } from '../confirm-popup.js';
+import { GLOW_CSS } from '../preview-glow.js';
 
 // How much of a buffer the hover hint shows. Far more than the row's one-line
 // preview — the hint is where you go when the preview wasn't enough to tell two
@@ -71,6 +72,8 @@ class WebtmuxCopySidebar extends LitElement {
     // title, at, open, rows}.
     captures: { type: Array },
     previewMarkId: { type: String },
+    // The capture shown in the split view under the pointer: its row glows.
+    paneCapture: { type: String },
     markCursor: { type: String },
   };
 
@@ -360,7 +363,7 @@ class WebtmuxCopySidebar extends LitElement {
       padding-top: 12px;
       border-top: 1px solid #0f3460;
     }
-  `, TIP_CSS, CONFIRM_CSS];
+  `, TIP_CSS, CONFIRM_CSS, GLOW_CSS];
 
   constructor() {
     super();
@@ -378,6 +381,7 @@ class WebtmuxCopySidebar extends LitElement {
     this.marks = [];
     this.captures = [];
     this.previewMarkId = '';
+    this.paneCapture = '';
     this._peekTag = '';
     this.markCursor = '';
     this.manager = null;   // set by the SplitManager
@@ -1042,7 +1046,7 @@ class WebtmuxCopySidebar extends LitElement {
         + when.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
     return html`
       <button
-        class="buf mark-row cap-row ${cursor ? 'cursor' : ''} ${previewing ? 'previewing' : ''} ${c.open ? 'open' : ''}"
+        class="buf mark-row cap-row ${cursor ? 'cursor' : ''} ${previewing ? 'previewing' : ''} ${c.open ? 'open' : ''} ${c.id === this.paneCapture ? 'wt-preview-glow' : ''}"
         tabindex="-1"
         data-mark=${c.id}
         @mouseenter=${(e) => { this._tip.enter(e, this._captureHint(c)); this.manager?.hoverMark(c.id); }}

@@ -94,6 +94,9 @@ class WebtmuxSidebar extends LitElement {
     // marks the row dashed (it is the cursor); a preview from anywhere else — a
     // recents tab, a tile, the ⌃⌥L bar — makes the row glow instead.
     previewSource: { type: String },
+    // The window (and session) of the split view under the pointer: its row glows.
+    paneWindow: { type: String },
+    paneSession: { type: String },
     // Attention flashes, as a WorkAlerts.snapshot() (see work-alerts.js): the windows
     // whose stoplight dropped out of green while you were looking elsewhere. Rows
     // flash for exactly the windows the recents tabs and the preview tiles flash for
@@ -732,6 +735,8 @@ class WebtmuxSidebar extends LitElement {
     this.previewWindow = '';
     this.previewSession = '';
     this.previewSource = '';
+    this.paneWindow = '';
+    this.paneSession = '';
     this.alerts = null;      // WorkAlerts.snapshot(), pushed by the SplitManager
     this.readOnly = false;   // set from the connect handshake (see write-guard.js)
     this._revealRow = '';    // pending revealWindow() scroll target
@@ -1331,7 +1336,7 @@ class WebtmuxSidebar extends LitElement {
           data-widx=${i}
           data-win=${win.id}
           data-sess=${win.session || ''}
-          class="window-tab has-kill ${this._isActiveRow(win) ? 'active' : ''} ${elsewhere ? 'elsewhere' : ''} ${this._isDraggingRow(win) ? 'dragging' : ''} ${this._dropLine(node, i) ? 'drop-before' : ''} ${!this._isActiveRow(win) && this._isPreviewRow(win) ? (this.previewSource === SOURCE.SIDEBAR ? 'previewing' : 'wt-preview-glow') : ''} ${alertClass(this._alert(win))}"
+          class="window-tab has-kill ${this._isActiveRow(win) ? 'active' : ''} ${elsewhere ? 'elsewhere' : ''} ${this._isDraggingRow(win) ? 'dragging' : ''} ${this._dropLine(node, i) ? 'drop-before' : ''} ${this._isPaneRow(win) ? 'wt-preview-glow' : (!this._isActiveRow(win) && this._isPreviewRow(win) ? (this.previewSource === SOURCE.SIDEBAR ? 'previewing' : 'wt-preview-glow') : '')} ${alertClass(this._alert(win))}"
           draggable="true"
           @mouseenter=${() => this.previewWindowRow(win.id, win.session)}
           @mouseleave=${() => this.endPreview()}
@@ -1415,6 +1420,13 @@ class WebtmuxSidebar extends LitElement {
   _isPreviewRow(win) {
     if (!this.previewWindow || win.id !== this.previewWindow) return false;
     if (this.treeView && this.previewSession) return (win.session || '') === this.previewSession;
+    return true;
+  }
+
+  // Does the split view under the pointer show this row's window? Same placement rule.
+  _isPaneRow(win) {
+    if (!this.paneWindow || win.id !== this.paneWindow) return false;
+    if (this.treeView && this.paneSession) return (win.session || '') === this.paneSession;
     return true;
   }
 
