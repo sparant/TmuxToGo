@@ -1471,9 +1471,10 @@ export class SplitManager {
   //
   // Pointing at a row of the copy panel's buffers shows the whole buffer over the
   // focused pane, framed as a preview — the same dwell and grace as the rows
-  // above. The pointer can cross onto it without it going; clicking it (or the
-  // row) puts that buffer on the clipboard and the preview goes. The pane under
-  // it is not touched: the buffer is drawn over it, not into it.
+  // above. Leaving the row ends it; the preview itself takes no pointer, so the
+  // pane under it is as it was the moment it goes. Clicking the row puts that
+  // buffer on the clipboard and the preview goes. The pane under it is not
+  // touched: the buffer is drawn over it, not into it.
 
   hoverBuffer(id) {
     clearTimeout(this._bufLeaveTimer);
@@ -1508,15 +1509,8 @@ export class SplitManager {
       const pre = document.createElement('pre');
       const label = document.createElement('span');
       label.className = 'bp-label';
-      label.textContent = 'copy buffer — click to put it on the clipboard';
+      label.textContent = 'copy buffer — click its row to put it on the clipboard';
       el.append(pre, label);
-      el.addEventListener('mouseenter', () => clearTimeout(this._bufLeaveTimer));
-      el.addEventListener('mouseleave', () => this.leaveBuffer());
-      el.addEventListener('click', () => {
-        const chosen = this._bufPreview?.id;
-        this.endBufferPreview();
-        if (chosen) this.copySidebar?.selectBuffer(chosen);
-      });
       p = this._bufPreview = { id, el, pre };
     }
     p.id = id;
