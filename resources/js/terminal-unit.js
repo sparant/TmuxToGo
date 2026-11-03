@@ -128,8 +128,9 @@ export const MSG = {
 //                    own the screen get the wheel; a plain shell scrolls history
 //   adaptive-probe — like adaptive, but for the ambiguous no-mouse case it PROBES:
 //                    let the wheel hit the app, then compare the viewport a moment
-//                    later; if neither the screen nor the rows under the pointer
-//                    changed, the app ignored it, so switch to history scroll.
+//                    later; if it neither scrolled, repainted, nor rewrote the
+//                    rows under the pointer (edits in place — spinners, counters —
+//                    don't count), the app ignored it, so switch to history scroll.
 //                    Decision is cached per (window, command), and per band of
 //                    rows when only part of the screen reacted (wheel-probe.js).
 export const SCROLL_MODES = ['app', 'buffer', 'adaptive-mode', 'adaptive-probe'];
@@ -793,8 +794,7 @@ export class TerminalUnit {
       this._probeBefore = null;
       return;
     }
-    const v = probeVerdict(this._probeBefore, this._snapshotViewport(),
-      this.terminal.cols || 80, this._probeRow);
+    const v = probeVerdict(this._probeBefore, this._snapshotViewport(), this._probeRow);
     const decision = v.reacted ? 'app' : 'buffer';
     this._scrollDecisions.set(this._probeWin, {
       cmd: this._probeCmd, decision, band: v.band, inside: v.inside, ts: Date.now(),
