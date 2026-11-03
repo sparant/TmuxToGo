@@ -29,3 +29,19 @@ export function pickPlan({ holder = false, named = false } = {}) {
   if (!holder) return 'place';
   return named ? 'trade' : 'focus';
 }
+
+// A view hopping to another session, to window `hop.id` in session `hop.to`
+// (hop = { id, to, at }: what it set out for, and when). On the way it shows
+// other screens — the window still in the session it is leaving, then the new
+// session's current window before the window is selected in it — and none of
+// them is a visit. Given what a layout now shows (`id` in `session`, at `now`):
+//   count  whether that is a visit (only the landing is)
+//   keep   whether the hop is still on its way (the guard stays)
+// A hop that never lands stops guarding after `ttl` ms, so it cannot keep the
+// view's later, real visits from counting.
+export function hopStep(hop, { id, session, now = Date.now(), ttl = 5000 } = {}) {
+  if (!hop) return { count: true, keep: false };
+  const landed = id === hop.id && session === hop.to;
+  if (landed || now - hop.at >= ttl) return { count: true, keep: false };
+  return { count: false, keep: true };
+}

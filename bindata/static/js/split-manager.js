@@ -47,7 +47,7 @@ import {
   RECENT_DRAG_TYPE, parseRecentDrag, carriesRecentDrag, nextRecentAfter,
 } from './recents-strip.js';
 import { planRegionMove } from './region-move.js';
-import { pickPlan } from './window-pick.js';
+import { pickPlan, hopStep } from './window-pick.js';
 import {
   ROW, COL, leaf, leaves, splitLeaf, splitAll, removeLeaf, replaceKey, moveBranch, focusAfterClose, evenAt,
   toShape, fromShape, shapeSignature, sizesOf, withSizes, setSizesAt, mapKeys,
@@ -1739,16 +1739,17 @@ export class SplitManager {
       const landSession = this.logicalSession(unit);
       let suppressed = unit._suppressAccessIds.delete(newId) || unit._suppressAccessNext;
       unit._suppressAccessNext = false;
-      // Cross-session-hop transient guard: an intermediate layout that still shows
-      // the hopped window in the OLD session must not be recorded — otherwise
-      // cycling recents (Ctrl+Alt+N) onto a linked window resurrects the very tab
-      // you removed. Skip ONLY that exact (id, old-session) pair; the real landing
-      // (same id, NEW session) records normally and clears the guard.
-      if (unit._navSuppress && unit._navSuppress.id === newId &&
-          unit._navSuppress.session === landSession) {
-        suppressed = true;
-      }
-      if (unit._navSuppress && landSession !== unit._navSuppress.session) unit._navSuppress = null;
+      // Cross-session-hop guard: while a view hops to (window, session), only that
+      // window in that session is a visit. On the way the view passes through
+      // other screens — the hopped window still in the OLD session (cycling recents
+      // onto a linked window would resurrect the very tab you removed), and the NEW
+      // session's current window, shown for a moment before the window is
+      // selected in it (which used to land in the recents strip as a window you
+      // never went to). The landing records normally and ends the guard; a hop
+      // that never lands stops guarding after HOP_GUARD_MS (window-pick.js hopStep).
+      const step = hopStep(unit._navSuppress, { id: newId, session: landSession, ttl: HOP_GUARD_MS });
+      if (!step.count) suppressed = true;
+      if (!step.keep) unit._navSuppress = null;
       // A pane showing a reader is not showing its window: no visit either.
       if (!suppressed && !unit.cover) this.noteAccess(newId, this._metaFor(unit, newId));
       // Any region landing on a new window changes the saved layout — including the
@@ -1925,7 +1926,7 @@ export class SplitManager {
     unit._targetSession = plan.nav.session;
     if (plan.nav.hop) {
       // Same transient guard the live switcher uses (see _onUnitLayout's _navSuppress).
-      unit._navSuppress = { id: plan.nav.id, session: cur };
+      unit._navSuppress = hopGuard(plan.nav.id, plan.nav.session);
       unit.switchSession(plan.nav.session);
     }
     unit.selectWindow(plan.nav.id);
@@ -3378,13 +3379,14 @@ export class SplitManager {
     if (u.layout?.activeWindowId === id && !needHop) return false;   // already showing it here
     const inList = (u.layout?.windows || []).some(w => w.id === id);
     if (needHop) {
-      // Guard the hop's intermediate layout: it may flash this window in the session
-      // we're LEAVING before the switch completes, which would (re)note an access in
-      // the old session — see _onUnitLayout's _navSuppress handling.
-      u._navSuppress = { id, session: curSession };
+      // Guard the hop's intermediate layouts: on the way it shows this window in the
+      // session we're LEAVING, then the new session's current window, and neither
+      // is a visit — see _onUnitLayout's _navSuppress handling.
+      u._navSuppress = hopGuard(id, session);
       u.switchSession(session);
     } else if (!inList) {
       if (!session || !u.layout || session === curSession) return false; // unreachable
+      u._navSuppress = hopGuard(id, session);
       u.switchSession(session);
     }
     // A deliberate navigation: from here the shared blob stops re-applying itself
@@ -4442,6 +4444,16 @@ export class SplitManager {
 
 // A mark preview's dwell and grace: the window preview's (hover-preview.js).
 const MARK_ENTER_MS = 220;
+
+// How long a cross-session hop guards its view's intermediate layouts
+// (_onUnitLayout): ample for a hop to land, short enough that one that never
+// does cannot keep the view's real visits from counting.
+const HOP_GUARD_MS = 5000;
+
+// The guard for a view hopping to window `id` in `session`.
+function hopGuard(id, session) {
+  return { id, to: session, at: Date.now() };
+}
 const MARK_LEAVE_MS = 260;
 
 // --- pane-buffer save helpers ------------------------------------------------
