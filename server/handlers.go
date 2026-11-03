@@ -343,27 +343,16 @@ func (server *Server) handleTmuxEvents(ctx context.Context, tty *webtty.WebTTY, 
 	ticker := time.NewTicker(500 * time.Millisecond)
 	defer ticker.Stop()
 
-	var lastLayout string
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			// Refresh and check if layout changed
 			ctrl.RefreshLayout()
-			layout := ctrl.GetLayout()
-			if layout == nil {
-				continue
-			}
-
-			// Simple change detection using JSON
-			data, _ := json.Marshal(layout)
-			currentLayout := string(data)
-			if currentLayout != lastLayout {
-				lastLayout = currentLayout
-				if err := tty.SendTmuxLayout(); err != nil {
-					log.Printf("Failed to send tmux layout: %v", err)
-				}
+			// Sends only what changed since this client's last layout: the whole
+			// layout, just the activity clocks that moved, or nothing.
+			if err := tty.SendTmuxLayoutChanges(); err != nil {
+				log.Printf("Failed to send tmux layout: %v", err)
 			}
 		}
 	}

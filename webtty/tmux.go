@@ -121,25 +121,6 @@ func (wt *WebTTY) SetCaptureProvider(cp CaptureProvider) {
 	wt.captureProvider = cp
 }
 
-// SendTmuxLayout sends the current tmux layout to the client
-func (wt *WebTTY) SendTmuxLayout() error {
-	if wt.tmuxCtrl == nil {
-		return nil
-	}
-
-	layout := wt.tmuxCtrl.GetLayout()
-	if layout == nil {
-		return nil
-	}
-
-	data, err := json.Marshal(layout)
-	if err != nil {
-		return fmt.Errorf("failed to marshal tmux layout: %w", err)
-	}
-
-	return wt.masterWrite(append([]byte{TmuxLayoutUpdate}, data...))
-}
-
 // SendTmuxModeUpdate sends the copy mode state to the client
 func (wt *WebTTY) SendTmuxModeUpdate(inCopyMode bool) error {
 	state := tmux.ModeState{

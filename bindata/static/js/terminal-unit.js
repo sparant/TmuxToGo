@@ -34,6 +34,7 @@ import {
 import { writeAuthority, READ_ONLY_NOTICE } from './write-guard.js';
 import { LinkHealth, LIVE, LOST } from './link-health.js';
 import { HighlightLayer } from './highlight-layer.js';
+import { applyActivity } from './layout-activity.js';
 
 // Protocol message types (must match Go constants)
 export const MSG = {
@@ -113,6 +114,9 @@ export const MSG = {
   TmuxFindData: 'H',
   // The answer to a TmuxReaderRequest, routed to the reader that asked.
   TmuxReaderData: 'I',
+  // Activity clocks that moved, sent instead of a layout when nothing else in it
+  // changed. See layout-activity.js.
+  TmuxActivityUpdate: 'J',
 };
 
 // Scroll-wheel behavior. Cycled by the sidebar button through all four:
@@ -1640,6 +1644,14 @@ export class TerminalUnit {
         if (this._noteShownWindow()) this._dropSelection();
         this._syncCopyModeFromLayout();
         this._rememberOrRestore();
+        this.dispatchLayoutUpdate();
+        break;
+
+      case MSG.TmuxActivityUpdate:
+        // Only clocks moved: the window on screen, copy mode and the view to
+        // remember are as the last full layout left them.
+        if (!this.layout) break;
+        this.layout = applyActivity(this.layout, JSON.parse(payload));
         this.dispatchLayoutUpdate();
         break;
 

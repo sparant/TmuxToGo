@@ -86,6 +86,11 @@ const (
 	// anchor a poll counts new lines from; for a poll, that count.
 	// See pkg/tmux/reader.go.
 	TmuxReaderData = 'I'
+	// Activity clocks that moved since the last layout this client was sent
+	// (JSON: {"<window id>":"<#{window_activity}>",...}), sent INSTEAD of a
+	// TmuxLayoutUpdate when nothing else in the layout changed. The browser
+	// writes them into the layout it holds. See layout_delta.go.
+	TmuxActivityUpdate = 'J'
 )
 
 // Tmux input message types (client -> server)
