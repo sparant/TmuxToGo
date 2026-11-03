@@ -469,7 +469,7 @@ export class SplitManager {
     const pane = this._pointed && leaves(this.tree).length > 1 && this._pointed !== this._focusedPane()
       ? this._pointed : null;
     const shown = pane ? (pane.cover || pane) : null;
-    // The pane itself takes the blue hover border a pointed-at recents tab or sidebar
+    // The pane itself takes the dashed hover border a pointed-at recents tab or sidebar
     // row wears (index.html .region.pointed), so the pane reads as hovered too.
     const region = pane?.region || null;
     if (this._pointedRegion !== region) {
