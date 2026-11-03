@@ -201,6 +201,19 @@
       box-shadow: 0 0 0 3px rgba(79, 214, 255, 0.22), inset 0 0 14px rgba(79, 214, 255, 0.16);
       pointer-events: none;
     }
+    /* The view under the pointer, while split: the solid blue border a hovered recents
+       tab or sidebar row wears, so pointing at a view reads like pointing at any other
+       control. Never the focused view (it keeps its focus frame); a throbbing frame and
+       a preview outrank it. */
+    #app.split-active .region.pointed:not(.holds-hovered, .previewing)::before {
+      content: '';
+      position: absolute;
+      inset: 1px;
+      z-index: 15;
+      border: 2px solid #4a9eff;
+      border-radius: 6px;
+      pointer-events: none;
+    }
     /* The view that already shows the window being hovered on the recents strip or the
        preview bar: the focus frame again, throbbing, so the offer to bring the window
        into the focused view comes with "it's already over here". */
