@@ -261,6 +261,18 @@
       font: 11px Menlo, Monaco, "Courier New", monospace;
       pointer-events: none;
     }
+    /* Where a capture taken for a mark reads without being shown
+       (SplitManager._captureShelf): in the page, out of sight. */
+    .capture-shelf {
+      position: fixed;
+      left: -10000px;
+      top: 0;
+      width: 900px;
+      height: 600px;
+      visibility: hidden;
+      pointer-events: none;
+    }
+    .capture-shelf > .region { width: 100%; height: 100%; }
     /* A copy buffer pointed at in the copy panel (SplitManager "previewing a copy
        buffer"): the whole text over the focused pane, below its strip, framed as
        every preview is. A click on it puts the buffer on the clipboard. */

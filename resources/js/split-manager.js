@@ -1057,7 +1057,9 @@ export class SplitManager {
   // in, outright (a preview, with preview set). focus: false leaves the focus
   // where it is. Opened by hand, the copy panel shows for a moment where the
   // capture is listed, as it does for a copy.
-  openReader(target = null, { focus = true, pane = null, preview = false } = {}) {
+  // shelf: read it without showing it — a capture taken for a mark (_liveMarkRead),
+  // listed closed in the copy panel.
+  openReader(target = null, { focus = true, pane = null, preview = false, shelf = false } = {}) {
     const from = !target && this.readers.includes(this.focusedView) ? this.focusedView : null;
     const unit = this.focusedUnit;
     const id = target?.windowId || from?.windowId || (from ? '' : unit?.layout?.activeWindowId);
@@ -1069,8 +1071,8 @@ export class SplitManager {
     const win = (owner?.layout?.windows || []).find((w) => w.id === id);
     const title = from?.title
       || (win ? windowTitle(this.logicalSession(owner), win.index, win.name) : (target?.title || id));
-    let host = pane || (target || from ? this._focusedPane() : null);
-    if (!host) {
+    let host = shelf ? null : (pane || (target || from ? this._focusedPane() : null));
+    if (!host && !shelf) {
       const right = this._rightOf(unit);
       if (right && (right.cover || this._isReaderPane(right))) host = right;
     }
@@ -1093,6 +1095,15 @@ export class SplitManager {
     this._adoptView(reader);
     this._acceptRecentDrops(region, reader);
     this.captures.push(reader);
+    if (shelf) {
+      // Off screen, but in the page: xterm measures its element when it opens.
+      this._captureShelf().appendChild(region);
+      reader.init();
+      reader.holdStill();
+      reader.park();
+      this._capturesChanged();
+      return reader;
+    }
     if (host) this._showIn(host, reader, { preview });
     else {
       this._placeRegion(region, { from: unit, dir: ROW });
@@ -1111,6 +1122,18 @@ export class SplitManager {
     else this._paintFocus();
     if (!target && !pane) this.copySidebar?.peek('buffer captured');
     return reader;
+  }
+
+  // Where a capture read without being shown is drawn while it reads: out of
+  // sight, at a size it can measure.
+  _captureShelf() {
+    if (!this._shelf) {
+      this._shelf = document.createElement('div');
+      this._shelf.className = 'capture-shelf';
+      this._shelf.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(this._shelf);
+    }
+    return this._shelf;
   }
 
   // Show a capture in the focused pane, as a picked window is shown. One another
@@ -1135,6 +1158,8 @@ export class SplitManager {
     const reader = this._captureByKey(key);
     if (!reader) return;
     if (this._markPreview?.reader === reader) this.endMarkPreview();
+    // Its marks were found in it, and go with it.
+    this.marks.remove(this.marks.ofCapture(reader.capKey).map((m) => m.id));
     if (reader.host) this._reveal(reader.host);
     else if (this.readers.includes(reader)) { this._closeReaderPane(reader, { discard: true }); return; }
     this._dropCapture(reader);
@@ -1162,6 +1187,7 @@ export class SplitManager {
       at: r.capturedAt,
       open: this.readers.includes(r),
       rows: r.rowCount,
+      key: r.capKey,
     }));
   }
 
@@ -1187,6 +1213,13 @@ export class SplitManager {
   // A reader re-read its buffer: if the find was searching it, what the find
   // holds is the old copy, with old row numbers. Read the new one.
   _readerLoaded(reader) {
+    // A capture taken for a mark: should the pane have moved on between the two
+    // reads, it does not hold the line after all, and the mark is an ordinary
+    // mark of its pane.
+    if (reader._heldMark) {
+      if (!reader.holdsMark(reader._heldMark)) this.marks.release(reader._heldMark);
+      reader._heldMark = null;
+    }
     if (reader !== this.findReader || !this.find?.buffer) return;
     this.find.invalidate();
     if (this.find.query && this.toolbar?.findVisible) this.find.refresh();
@@ -1279,15 +1312,24 @@ export class SplitManager {
       this.showNotice(msg.error || 'The line could not be marked.');
       return;
     }
+    const paneId = msg.info?.paneId || '';
+    // A capture of the pane, taken now, holds the line, and the mark is found in
+    // it — whatever the pane does next (a full-screen program redrawing itself
+    // takes the line away). It is listed, closed, with the mark under it.
+    const cap = this.openReader({ windowId, paneId, title }, { focus: false, shelf: true });
     const m = this.marks.add(newMark({
-      windowId, paneId: msg.info?.paneId || '', title, lines: msg.lines, prefix: true,
+      windowId, paneId, title, lines: msg.lines, prefix: true, cap: cap?.capKey || '',
     }));
+    if (cap) cap._heldMark = m.id;
     this.showNotice(`Marked: ${m.text.trim() || '(a blank line)'} — ${chord('G')} lists your marks.`);
   }
 
-  // The reader a mark is shown in: one of its pane on screen, else the newest
-  // parked capture of it, else none (one is opened).
+  // The reader a mark is shown in: its capture, when it has one in this page;
+  // else one of its pane on screen, else the newest parked capture of it, else
+  // none (one is opened).
   _readerFor(m) {
+    const own = m.cap && this.captures.find((r) => r.capKey === m.cap);
+    if (own) return own;
     const fits = (r) => r.windowId === m.windowId && (!m.paneId || r.paneId === m.paneId);
     return this.readers.find(fits)
       || [...this.captures].reverse().find((r) => fits(r) && !this.readers.includes(r))
@@ -1493,6 +1535,11 @@ export class SplitManager {
   _markMissing(id) {
     const m = this.marks.get(id);
     if (!m) return;
+    // A mark of a capture goes with the capture, not with what a read finds.
+    if (m.cap && this.captures.some((r) => r.capKey === m.cap)) {
+      this.showNotice(`That mark's line is not in its capture any more (re-read since?): ${m.text.trim() || '(a blank line)'}`);
+      return;
+    }
     this.marks.remove(id);
     this.showNotice(`That mark has left the buffer: ${m.text.trim() || '(a blank line)'}`);
   }

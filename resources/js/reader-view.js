@@ -46,7 +46,7 @@ import { HighlightLayer } from './highlight-layer.js';
 import { FONT_SIZE_DEFAULT, loadFontSize } from './font-size.js';
 import { fontStack, loadFontFamily } from './font-family.js';
 import { READER_POLL_MS, terminalText, newsLabel, keepPlace, staleReason } from './scrollback-reader.js';
-import { MARK_CONTEXT, newMark, resolveMarks, logicalLines } from './scrollback-marks.js';
+import { MARK_CONTEXT, newMark, resolveMarks, logicalLines, capKey, seesMark, inPageCapture } from './scrollback-marks.js';
 
 // How long after a read you asked for the reader may still correct it by itself
 // (receive). Opening a reader narrows the live pane, and a TUI there redraws for
@@ -252,6 +252,13 @@ export class ReaderView {
     if (this._closed || this.parked || this._loading || this._gone || !this.paneId) return;
     if (document.visibilityState !== 'visible') return;
     this._send({ windowId: this.windowId, paneId: this.paneId, text: false, anchor: this.anchor });
+  }
+
+  // The read on its way may not correct itself (receive): a capture taken for a
+  // mark holds the line as it was when the mark was set, and is not shown until
+  // later — when a "correction" would only read the line away again.
+  holdStill() {
+    this._autoFixes = 0;
   }
 
   // A TmuxReaderData for this reader.
@@ -509,18 +516,30 @@ export class ReaderView {
     return this._lines;
   }
 
+  // The key the marks of this reader's copy carry (scrollback-marks.js capKey).
+  get capKey() {
+    return capKey(this.id);
+  }
+
+  // The marks this reader shows: its pane's, less those of this page's other
+  // captures (seesMark).
+  _paneMarks() {
+    return (this.marks?.forPane(this.windowId, this.paneId) || []).filter((m) => seesMark(m, this.capKey));
+  }
+
   // Draw this pane's marks: a band over each marked line and a tick beside the
   // scrollbar. prune (after a snapshot): a mark of this pane whose line is not in
   // the buffer has left it — scrolled off the top, or cleared — and is dropped.
   // Not when the snapshot had no history to anchor on: that can be a read taken
-  // between a program clearing its history and printing it again.
+  // between a program clearing its history and printing it again. Nor a mark of
+  // a capture in this page: it goes with its capture, not with what a read finds.
   paintMarks(prune = false) {
     const t = this.terminal;
     if (!t || this._closed || !this._loaded || this._writing) return;
     for (const d of this._marks) d.dispose();
     this._marks = [];
     this._markRows = new Map();
-    const marks = this.marks?.forPane(this.windowId, this.paneId) || [];
+    const marks = this._paneMarks();
     if (!marks.length) return;
     const { lines, starts } = this._logical();
     const found = resolveMarks(marks, lines);
@@ -543,9 +562,14 @@ export class ReaderView {
       this._marks.push(deco);
     }
     if (prune && this.anchor) {
-      const gone = marks.filter((m) => m.paneId === this.paneId && !found.has(m.id)).map((m) => m.id);
+      const gone = marks.filter((m) => m.paneId === this.paneId && !inPageCapture(m) && !found.has(m.id)).map((m) => m.id);
       if (gone.length) this.marks.remove(gone);
     }
+  }
+
+  // Does this copy hold mark `id`'s line?
+  holdsMark(id) {
+    return this._markRows?.has(id) || false;
   }
 
   // The line a mark goes on: the one selected, else the one last clicked while it
@@ -590,6 +614,7 @@ export class ReaderView {
       paneId: this.paneId,
       title: this.title,
       lines: lines.slice(Math.max(0, i - MARK_CONTEXT), i + 1),
+      cap: this.capKey,
     }));
     this._pointRow = start;
     this._say('marked');
@@ -615,7 +640,9 @@ export class ReaderView {
     }
     const row = this._markRows.get(id);
     if (row == null) {
-      if (!reread) return false;
+      // A mark of this copy is in this copy, or nowhere: reading again would
+      // only replace the copy it belongs to.
+      if (!reread || this.marks?.get(id)?.cap === this.capKey) return false;
       this._pendingMark = id;
       this.reload('keep');
       return true;
