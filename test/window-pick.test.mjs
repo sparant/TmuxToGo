@@ -8,7 +8,7 @@
 // without moving anything. Only a tab dropped on a pane trades.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { hoverPlan, pickPlan } from '../resources/js/window-pick.js';
+import { hoverPlan, pickPlan, hopStep } from '../resources/js/window-pick.js';
 
 test('a window no pane shows previews in the focused pane', () => {
   assert.deepEqual(hoverPlan({}), { draw: true, throb: false });
@@ -37,4 +37,28 @@ test('picking a window another pane shows moves the focus there: nothing moves',
 
 test('dropping a window another pane shows on a pane trades the two', () => {
   assert.equal(pickPlan({ holder: true, named: true }), 'trade');
+});
+
+// ---- a view hopping to another session --------------------------------------
+
+const hop = { id: '@4', to: 'oth', at: 1000 };
+
+test('a hop\'s landing is a visit, and ends the guard', () => {
+  assert.deepEqual(hopStep(hop, { id: '@4', session: 'oth', now: 1500 }), { count: true, keep: false });
+});
+
+test('the new session\'s current window, passed through on the way, is not a visit', () => {
+  assert.deepEqual(hopStep(hop, { id: '@3', session: 'oth', now: 1200 }), { count: false, keep: true });
+});
+
+test('the hopped window still in the session being left is not a visit', () => {
+  assert.deepEqual(hopStep(hop, { id: '@4', session: 'rd', now: 1100 }), { count: false, keep: true });
+});
+
+test('a hop that never lands stops guarding', () => {
+  assert.deepEqual(hopStep(hop, { id: '@3', session: 'oth', now: 1000 + 5000 }), { count: true, keep: false });
+});
+
+test('no hop: every window shown is a visit', () => {
+  assert.deepEqual(hopStep(null, { id: '@1', session: 'rd' }), { count: true, keep: false });
 });

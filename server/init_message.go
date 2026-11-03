@@ -10,4 +10,13 @@ type InitMessage struct {
 	// this connection's per-connection tmux layout controller. Empty => the
 	// default shared base session (single-view / primary region, unchanged).
 	Session string `json:"Session,omitempty"`
+	// Window is the window a NEW split region starts on: a window id ("@5"), or
+	// "new" for a fresh window. WindowSession is the session it is shown
+	// through, which the region's grouped session is grouped with. Both go to
+	// attach-web.sh, which selects the window in the same tmux command that
+	// creates the grouped session, so no other window is ever that session's
+	// current one (and nothing else can be counted as a visit). Empty => the
+	// group's current window, as before.
+	Window        string `json:"Window,omitempty"`
+	WindowSession string `json:"WindowSession,omitempty"`
 }

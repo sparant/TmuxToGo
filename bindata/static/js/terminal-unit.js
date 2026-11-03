@@ -205,8 +205,12 @@ export class TerminalUnit {
   //   onTitle:     optional callback(title) when the server sets the window title.
   // The sidebar is NOT per-unit: SplitManager owns one shared sidebar and binds it
   // to the focused unit. This unit signals via onFocus/onLayout/onTerminalMousedown.
-  constructor({ sessionName = '', terminalEl, primary = false, onTitle = null } = {}) {
+  // startWindow: { id, session } — the window a new split region opens on (an id,
+  // or 'new' for a new window), sent with the first connect only; the server has
+  // attach-web.sh select it as the grouped session is made (server/init_message.go).
+  constructor({ sessionName = '', terminalEl, primary = false, onTitle = null, startWindow = null } = {}) {
     this.sessionName = sessionName;
+    this._startWindow = startWindow;
     this.terminalEl = terminalEl;
     this.primary = primary;
     this.onTitle = onTitle;
@@ -1475,7 +1479,14 @@ export class TerminalUnit {
       // or '' for the shared base). The server threads Session into the pty env
       // and its per-connection layout controller.
       const authToken = window.gotty_auth_token || '';
-      this.ws.send(JSON.stringify({ AuthToken: authToken, Arguments: '', Session: this.sessionName || '' }));
+      // A new split's start window goes with the first connect only: a reconnect
+      // makes a new grouped session for a view that has since moved on.
+      const start = this._startWindow;
+      this._startWindow = null;
+      this.ws.send(JSON.stringify({
+        AuthToken: authToken, Arguments: '', Session: this.sessionName || '',
+        ...(start ? { Window: start.id, WindowSession: start.session || '' } : {}),
+      }));
 
       // Tell server to expect base64 encoded input
       this.sendMessage(MSG.SetEncoding, 'base64');

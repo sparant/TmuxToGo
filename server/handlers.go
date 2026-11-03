@@ -10,6 +10,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -19,6 +20,35 @@ import (
 	"webtmux/pkg/tmux"
 	"webtmux/webtty"
 )
+
+// windowIDPattern is a tmux window id, the only window a client may name.
+var windowIDPattern = regexp.MustCompile(`^@[0-9]{1,9}$`)
+
+// sanitizeStartWindow keeps a split region's start window only when it is a
+// window id or "new" (InitMessage.Window).
+func sanitizeStartWindow(w string) string {
+	if w == "new" || windowIDPattern.MatchString(w) {
+		return w
+	}
+	return ""
+}
+
+// sanitizeGroupSession keeps an existing session's name as the client sent it,
+// less what no tmux session name holds (':' and '.' — tmux replaces them) and
+// control characters. It only ever reaches tmux as one quoted argument.
+func sanitizeGroupSession(s string) string {
+	if len(s) > 64 {
+		s = s[:64]
+	}
+	var b strings.Builder
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f || r == ':' || r == '.' {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
 
 // sanitizeSessionName restricts a client-supplied tmux session name to a safe
 // charset ([A-Za-z0-9_-], capped length). The name flows into tmux target
@@ -156,6 +186,7 @@ func (server *Server) processWSConn(ctx context.Context, conn *websocket.Conn, h
 	// Empty / absent => the detected base session (services) — single-view path,
 	// unchanged. sessionName is "" when tmux mode is off.
 	sessionName := ""
+	groupSession := "" // the session a new split region is grouped with (InitMessage)
 	if server.tmuxSession != "" {
 		sessionName = sanitizeSessionName(init.Session)
 		if sessionName == "" {
@@ -171,6 +202,14 @@ func (server *Server) processWSConn(ctx context.Context, conn *websocket.Conn, h
 				headers = map[string][]string{}
 			}
 			headers["Webtmux-Session"] = []string{sessionName}
+			// …and, for a new split, the window it starts on (attach-web.sh).
+			if w := sanitizeStartWindow(init.Window); w != "" {
+				headers["Webtmux-Window"] = []string{w}
+				if g := sanitizeGroupSession(init.WindowSession); g != "" {
+					headers["Webtmux-Window-Session"] = []string{g}
+					groupSession = g
+				}
+			}
 		}
 	}
 
@@ -231,6 +270,11 @@ func (server *Server) processWSConn(ctx context.Context, conn *websocket.Conn, h
 		groupBase := ""
 		if split {
 			groupBase = server.tmuxSession
+			// A split started on a window of another session is grouped with
+			// that session (attach-web.sh), and views it.
+			if groupSession != "" {
+				groupBase = groupSession
+			}
 		}
 		ctrl, err := tmux.NewController(sessionName, server.tmuxSocket, split, groupBase)
 		if err != nil {

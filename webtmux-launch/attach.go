@@ -35,7 +35,8 @@ const attachScript = `#!/usr/bin/env bash
 #      HTTP_WEBTMUX_SESSION=<name> for every non-primary region; we join a
 #      GROUPED session of that name (new-session -t <base> -s <name>): it shares
 #      the base's window LIST but keeps an independent current window and size,
-#      and is reaped on disconnect (destroy-unattached on).
+#      and is reaped on disconnect (destroy-unattached on). A new split names
+#      the window it starts on (HTTP_WEBTMUX_WINDOW), selected as it is created.
 #   2. Shared base (default / primary region). No injected name => attach the
 #      SHARED base session (new-session -A), so the sidebar's controller drives
 #      this client's view and the browser stays in sync with the ssh console.
@@ -73,8 +74,35 @@ ensure_base() {
 #    primary/shared path, handled below.
 if [ -n "$NAME" ] && [ "$NAME" != "$BASE" ]; then
   ensure_base
-  exec tmux -u ${SOCKARGS[@]+"${SOCKARGS[@]}"} new-session -t "$BASE" -s "$NAME" \; \
-    set-option destroy-unattached on
+  # The window a new split starts on (HTTP_WEBTMUX_WINDOW: a window id, or "new"),
+  # through the session it was picked in (HTTP_WEBTMUX_WINDOW_SESSION, which the
+  # group then shares). A window or session that is gone falls back to the
+  # group's current window.
+  #
+  # The session is made detached and put on its window BEFORE the client
+  # attaches, so no other window is ever its current one (the browser would count
+  # one shown for a moment as a visit). Separate tmux calls, not one command
+  # list: tmux resolves a list's targets before running it, so nothing after
+  # new-session in the same list can name the session it creates — not even
+  # set-option, which then arms destroy-unattached on no session at all and the
+  # grouped session outlives its connection. So destroy-unattached is armed by
+  # name once the client is attached (armed before, the new session would be
+  # reaped at once); set-option takes no "=name" form.
+  WIN="${HTTP_WEBTMUX_WINDOW:-}"
+  GROUP="${HTTP_WEBTMUX_WINDOW_SESSION:-}"
+  if [ -z "$GROUP" ] || ! tmux ${SOCKARGS[@]+"${SOCKARGS[@]}"} has-session -t "=$GROUP" 2>/dev/null; then GROUP="$BASE"; fi
+  # (display-message exits 0 for a window that is not there: compare the id.)
+  case "$WIN" in
+    new) ;;
+    @*) [ "$(tmux ${SOCKARGS[@]+"${SOCKARGS[@]}"} display-message -p -t "=$GROUP:$WIN" '#{window_id}' 2>/dev/null)" = "$WIN" ] || WIN= ;;
+    *) WIN= ;;
+  esac
+  tmux ${SOCKARGS[@]+"${SOCKARGS[@]}"} new-session -d -t "$GROUP" -s "$NAME"
+  # Neither may stop the attach: a session left unattached is never reaped.
+  if [ "$WIN" = new ]; then tmux ${SOCKARGS[@]+"${SOCKARGS[@]}"} new-window -t "=$NAME:" || true
+  elif [ -n "$WIN" ]; then tmux ${SOCKARGS[@]+"${SOCKARGS[@]}"} select-window -t "=$NAME:$WIN" || true; fi
+  exec tmux -u ${SOCKARGS[@]+"${SOCKARGS[@]}"} attach-session -t "=$NAME" \; \
+    set-option -t "$NAME" destroy-unattached on
 fi
 
 # 2. Shared (default): attach-or-create the base session. -A is atomic

@@ -126,3 +126,21 @@ export function buildMruOrder({
   else if (pos > 0) order.unshift(order.splice(pos, 1)[0]);
   return order;
 }
+
+// The window a NEW split view opens on: the first window of the ⌃⌥L walk's order
+// (most recently used first, never-visited windows after) that no view shows —
+// `occupied` is every window on screen. A window is on screen in at most one
+// view, so null means every window already is; the caller then opens a new one,
+// as tmux's own split-window starts a new shell. { id, session }: the session is
+// the one the walk would visit it through.
+export function pickSplitWindow({
+  placements = [],
+  captures = [],
+  recents = [],
+  accessed = null,
+  occupied = null,
+} = {}) {
+  const busy = occupied instanceof Set ? occupied : new Set(occupied || []);
+  const order = buildMruOrder({ placements, captures, recents, accessed, occupied: busy });
+  return order.find((e) => !busy.has(e.id)) || null;
+}

@@ -47,14 +47,14 @@ import {
   RECENT_DRAG_TYPE, parseRecentDrag, carriesRecentDrag, nextRecentAfter,
 } from './recents-strip.js';
 import { planRegionMove } from './region-move.js';
-import { pickPlan } from './window-pick.js';
+import { pickPlan, hopStep } from './window-pick.js';
 import {
   ROW, COL, leaf, leaves, splitLeaf, splitAll, removeLeaf, replaceKey, moveBranch, focusAfterClose, evenAt,
   toShape, fromShape, shapeSignature, sizesOf, withSizes, setSizesAt, mapKeys,
 } from './split-tree.js';
 import { windowTitle } from './window-label.js';
 import { workBadge } from './stoplight.js';
-import { buildMruOrder } from './mru-order.js';
+import { buildMruOrder, pickSplitWindow } from './mru-order.js';
 import { SplitPersistence } from './split-state.js';
 import { resolveRestoreView, planRestoreLanding } from './restore-view.js';
 import { saveResultBanner } from './save-target.js';
@@ -323,7 +323,8 @@ export class SplitManager {
   // focused view is the one split. `span` instead adds the new view across the WHOLE
   // split — full height on the right, or full width along the bottom. `replace`
   // puts it in place of the pane whose region that is (a reader pane — _liveIn).
-  addUnit({ sessionName = null, primary = false, from = null, dir = ROW, span = false, replace = null } = {}) {
+  // startWindow: the window it opens on (TerminalUnit; a new split — splitAdd).
+  addUnit({ sessionName = null, primary = false, from = null, dir = ROW, span = false, replace = null, startWindow = null } = {}) {
     if (sessionName === null) sessionName = this.genSessionName();
 
     // The region, with the terminal area below its strip. The sidebar is shared,
@@ -336,7 +337,7 @@ export class SplitManager {
     // Into the tree, and so into the DOM, BEFORE the unit opens its terminal on it.
     this._placeRegion(region, { from, dir, span, replace });
 
-    const unit = new TerminalUnit({ sessionName, terminalEl: term, primary });
+    const unit = new TerminalUnit({ sessionName, terminalEl: term, primary, startWindow });
     unit.region = region;
     unit.head = head;
     // Back-reference so components bound to a unit (the shared sidebar) can reach
@@ -1699,6 +1700,7 @@ export class SplitManager {
     this._paintHead(unit);
 
     if (unit._autoPickPending && unit.layout) this._autoPick(unit);
+    if (unit._splitStart && unit.layout) this._landSplit(unit);
     // A pane that got its live view for a picked window (_liveIn): go there now.
     // The window it attached on was passed through, not visited.
     if (unit._pickOnLayout && unit.layout) {
@@ -1737,16 +1739,17 @@ export class SplitManager {
       const landSession = this.logicalSession(unit);
       let suppressed = unit._suppressAccessIds.delete(newId) || unit._suppressAccessNext;
       unit._suppressAccessNext = false;
-      // Cross-session-hop transient guard: an intermediate layout that still shows
-      // the hopped window in the OLD session must not be recorded — otherwise
-      // cycling recents (Ctrl+Alt+N) onto a linked window resurrects the very tab
-      // you removed. Skip ONLY that exact (id, old-session) pair; the real landing
-      // (same id, NEW session) records normally and clears the guard.
-      if (unit._navSuppress && unit._navSuppress.id === newId &&
-          unit._navSuppress.session === landSession) {
-        suppressed = true;
-      }
-      if (unit._navSuppress && landSession !== unit._navSuppress.session) unit._navSuppress = null;
+      // Cross-session-hop guard: while a view hops to (window, session), only that
+      // window in that session is a visit. On the way the view passes through
+      // other screens — the hopped window still in the OLD session (cycling recents
+      // onto a linked window would resurrect the very tab you removed), and the NEW
+      // session's current window, shown for a moment before the window is
+      // selected in it (which used to land in the recents strip as a window you
+      // never went to). The landing records normally and ends the guard; a hop
+      // that never lands stops guarding after HOP_GUARD_MS (window-pick.js hopStep).
+      const step = hopStep(unit._navSuppress, { id: newId, session: landSession, ttl: HOP_GUARD_MS });
+      if (!step.count) suppressed = true;
+      if (!step.keep) unit._navSuppress = null;
       // A pane showing a reader is not showing its window: no visit either.
       if (!suppressed && !unit.cover) this.noteAccess(newId, this._metaFor(unit, newId));
       // Any region landing on a new window changes the saved layout — including the
@@ -1923,10 +1926,31 @@ export class SplitManager {
     unit._targetSession = plan.nav.session;
     if (plan.nav.hop) {
       // Same transient guard the live switcher uses (see _onUnitLayout's _navSuppress).
-      unit._navSuppress = { id: plan.nav.id, session: cur };
+      unit._navSuppress = hopGuard(plan.nav.id, plan.nav.session);
       unit.switchSession(plan.nav.session);
     }
     unit.selectWindow(plan.nav.id);
+  }
+
+  // A new split's first layout (splitAdd). It shows the window picked, as a rule:
+  // a visit, recorded as usual. Showing another (an attach-web.sh that does not
+  // know the start window), that one was never visited: it is marked seen, and
+  // the view moved to the window picked — or, picked a new window, it gets one
+  // when the one it shows is on screen elsewhere.
+  _landSplit(unit) {
+    const start = unit._splitStart;
+    unit._splitStart = null;
+    const shown = unit.layout.activeWindowId;
+    if (start.id === 'new') {
+      if (shown && this._unitShowing(shown, unit)) {
+        unit._accessSeenId = shown;
+        unit.newWindow(this.logicalSession(unit));
+      }
+      return;
+    }
+    if (shown === start.id) return;
+    unit._accessSeenId = shown;
+    this._placeWindowIn(unit, start.id, start.session || '');
   }
 
   // Land a new pane (or one whose window was taken) on the most recently used
@@ -3355,13 +3379,14 @@ export class SplitManager {
     if (u.layout?.activeWindowId === id && !needHop) return false;   // already showing it here
     const inList = (u.layout?.windows || []).some(w => w.id === id);
     if (needHop) {
-      // Guard the hop's intermediate layout: it may flash this window in the session
-      // we're LEAVING before the switch completes, which would (re)note an access in
-      // the old session — see _onUnitLayout's _navSuppress handling.
-      u._navSuppress = { id, session: curSession };
+      // Guard the hop's intermediate layouts: on the way it shows this window in the
+      // session we're LEAVING, then the new session's current window, and neither
+      // is a visit — see _onUnitLayout's _navSuppress handling.
+      u._navSuppress = hopGuard(id, session);
       u.switchSession(session);
     } else if (!inList) {
       if (!session || !u.layout || session === curSession) return false; // unreachable
+      u._navSuppress = hopGuard(id, session);
       u.switchSession(session);
     }
     // A deliberate navigation: from here the shared blob stops re-applying itself
@@ -3836,12 +3861,33 @@ export class SplitManager {
 
   // Split the FOCUSED view in two — `dir` ROW puts the new view to its right, COL
   // below it — or, with `span`, add a view across the whole screen: full height on
-  // the right (ROW) or full width along the bottom (COL). Once the new view's layout
-  // arrives it auto-selects the most-recently-used window not already shown by another
-  // view, so it opens on something useful rather than the default first window.
+  // the right (ROW) or full width along the bottom (COL). The new view opens on the
+  // first window of the ⌃⌥L walk (most recently used first) that no view shows
+  // (mru-order.js pickSplitWindow), or on a new window when every one is on screen.
+  //
+  // It opens THERE, not on the group's current window and then switched: the
+  // window goes to the server with the connect, and attach-web.sh puts the
+  // grouped session on it before the client attaches — so no other window is
+  // ever shown in it, and nothing is counted as a visit that was not one. Should
+  // the first layout show another window all the same (an older attach-web.sh
+  // that does not know the start window), that one is not counted either, and
+  // the view is moved to the one picked (_onUnitLayout).
   splitAdd(dir = ROW, { span = false } = {}) {
-    const unit = this.addUnit({ from: this.focusedView, dir: dir === COL ? COL : ROW, span });
-    unit._autoPickPending = true;
+    const pick = pickSplitWindow({
+      placements: this._placements || [],
+      captures: this.captureCache.all('recent'),
+      recents: this.recentWindows,
+      accessed: this.captureCache.accessed,
+      occupied: this.occupiedWindowIds(null),
+    });
+    const startWindow = pick || { id: 'new', session: this.logicalSession(this.focusedUnit) || '' };
+    const unit = this.addUnit({ from: this.focusedView, dir: dir === COL ? COL : ROW, span, startWindow });
+    unit._splitStart = startWindow;
+    if (pick) {
+      // Claimed now, so a second split right after this one picks another window.
+      unit._targetWindowId = pick.id;
+      unit._targetSession = pick.session || null;
+    }
     return unit;
   }
 
@@ -4398,6 +4444,16 @@ export class SplitManager {
 
 // A mark preview's dwell and grace: the window preview's (hover-preview.js).
 const MARK_ENTER_MS = 220;
+
+// How long a cross-session hop guards its view's intermediate layouts
+// (_onUnitLayout): ample for a hop to land, short enough that one that never
+// does cannot keep the view's real visits from counting.
+const HOP_GUARD_MS = 5000;
+
+// The guard for a view hopping to window `id` in `session`.
+function hopGuard(id, session) {
+  return { id, to: session, at: Date.now() };
+}
 const MARK_LEAVE_MS = 260;
 
 // --- pane-buffer save helpers ------------------------------------------------
