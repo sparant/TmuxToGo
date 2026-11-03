@@ -17,8 +17,11 @@
 //   recentsSignature is the cheap equality test that gates the write down to
 //   actual edits.
 //
-// Kept import-free (like work-alerts.js) so `node --test` can load it directly;
-// split-manager.js pulls in lit and could never run under the test harness.
+// Kept free of DOM and lit imports (it imports only the import-free view-item.js) so
+// `node --test` can load it directly; split-manager.js pulls in lit and could never run
+// under the test harness.
+
+import { sanitizeItem, storedItem, placeKey, kindOf, remembers } from './view-item.js';
 
 // Tab slots the strip DRAWS, by default. The strip is a glance-able switcher, not a
 // history: past ~5 the tabs stop being distinguishable at a glance and the Exposé is
@@ -153,34 +156,57 @@ export function sanitizeRecents(raw, max = RECENTS_HISTORY_MAX) {
   const out = [];
   const seen = new Set();
   for (const e of raw) {
-    if (!e || typeof e !== 'object') continue;
-    if (typeof e.id !== 'string' || !e.id) continue;
+    // An entry is a view item (view-item.js): a window, or a capture or mark. Kinds
+    // are repaired, or dropped, there.
+    const item = sanitizeItem(e);
+    if (!item) continue;
     // Entries are keyed by (session, id): the SAME window reached through two
     // sessions is two legitimate tabs, but a duplicated (session, id) is corruption
     // — it would render two identical tabs that both claim to be active.
-    const session = typeof e.session === 'string' ? e.session : '';
-    const key = session + '\x00' + e.id;
+    const key = placeKey(item);
     if (seen.has(key)) continue;
     seen.add(key);
-    out.push({
-      id: e.id,
-      index: typeof e.index === 'number' ? e.index : undefined,
-      name: typeof e.name === 'string' && e.name ? e.name : 'bash',
-      session,
-    });
+    out.push(item);
     if (out.length >= max) break;
   }
   return out;
 }
 
-// Stable content signature for change detection. Only the four durable fields are
+// Stable content signature for change detection. Only the durable fields are
 // included — the derived per-render flags (active/disabled/working) change on
 // nearly every push and would defeat the guard entirely if they leaked in.
 export function recentsSignature(list) {
   if (!Array.isArray(list)) return '[]';
   return JSON.stringify(
-    list.map((e) => [e.id, e.index, e.name, e.session]),
+    list.map((e) => [e.id, e.index, e.name, e.session, kindOf(e)]),
   );
+}
+
+// The entries the shared blob holds: the kinds that persist (view-item.js). A
+// capture lives in one page, so it never leaves it.
+export function persistableRecents(list) {
+  return (Array.isArray(list) ? list : []).filter((e) => remembers(e, 'persist'));
+}
+
+// Another client's strip, with this page's own entries (the kinds that do not
+// persist) put back where they were. The shared list never holds them, so adopting
+// it as it stands would drop this page's captures off the strip whenever any other
+// browser wrote. Each goes back after the persisted entry it followed, or at its
+// old position when nothing before it survived.
+export function mergePageLocal(shared, local) {
+  const out = Array.isArray(shared) ? [...shared] : [];
+  const prev = Array.isArray(local) ? local : [];
+  prev.forEach((e, i) => {
+    if (!e || remembers(e, 'persist') || out.some((x) => placeKey(x) === placeKey(e))) return;
+    let at = -1;
+    for (let k = i - 1; k >= 0 && at < 0; k--) {
+      const j = out.findIndex((x) => placeKey(x) === placeKey(prev[k]));
+      if (j >= 0) at = j + 1;
+    }
+    if (at < 0) at = Math.min(i, out.length);
+    out.splice(at, 0, e);
+  });
+  return out;
 }
 
 // ---- preview suppression ------------------------------------------------------
@@ -217,9 +243,7 @@ function suppressedSet(previewed) {
 
 // An entry's identity: (session, window). A window linked into two sessions is two
 // tabs, so the id alone would collapse them (see sanitizeRecents).
-function keyOf(e) {
-  return (e && typeof e.session === 'string' ? e.session : '') + '\x00' + (e?.id || '');
-}
+const keyOf = placeKey;
 
 // The POSITIONS in the durable list of the entries that draw a tab — the first `max`
 // that the preview isn't already showing. This is the one place the two rules that
@@ -374,7 +398,7 @@ export function reorderVisibleRecents(list, { previewed, entry, toIndex, max = M
 //
 // That rule exists because violating it silently destroys the user's data, and
 // the SplitManager constructor violates it by default. addUnit() -> focus() ->
-// _refreshToolbar() runs while recentWindows is still [], BEFORE _restoreRecents()
+// _refreshToolbar() runs while recentItems is still [], BEFORE _restoreRecents()
 // gets to look at the store. An unguarded persist there writes an empty strip;
 // StateStore.patchSection mutates the in-memory blob (and the localStorage cache)
 // synchronously, so the restore that follows reads back the empty array it just
@@ -425,14 +449,13 @@ export class RecentsPersistence {
   persist(list) {
     if (!this._restored) return false;        // the invariant above
     if (!this.store.loadedOnce) return false; // …and the shared one
-    const sig = recentsSignature(list);
+    // Only the kinds that persist, and only their durable fields (storedItem);
+    // active/disabled/working are per-render. A page-local entry changing is no
+    // change to the blob.
+    const kept = persistableRecents(list);
+    const sig = recentsSignature(kept);
     if (sig === this._sig) return false;    // unchanged: do not bump the blob's rev
-    // Only the durable identity fields; active/disabled/working are per-render.
-    const ok = this.store.patchSection(this.sectionName, {
-      windows: (list || []).map((e) => ({
-        id: e.id, index: e.index, name: e.name, session: e.session,
-      })),
-    });
+    const ok = this.store.patchSection(this.sectionName, { windows: kept.map(storedItem) });
     if (ok) this._sig = sig;
     return ok;
   }

@@ -179,3 +179,37 @@ export function pickSessionWindow({
   ).map(([id]) => ({ id, session }));
   return { free: order.find((e) => !busy.has(e.id)) || null, any: order[0] || null };
 }
+
+// The last-viewed walk over every KIND of view item, not just windows: readers and
+// marks you looked at are stops on ⌃⌥L too (view-item.js). `order` is buildMruOrder's
+// window walk; `items` are the other items that may be stops ({id, …}, ids carrying
+// their kind's prefix); `recency(id)` is the one recency scale both share
+// (CaptureCache.recencyOf). An item never visited is no stop — unlike a window, it
+// was never "somewhere you were". The windows keep their relative order (their
+// tie-breaks are buildMruOrder's), and each item goes in ahead of the first window
+// it is more recent than.
+//
+// `current` is what the focused view shows when that is an item (a reader): it is
+// pinned to slot 0, as the current window otherwise is, and the window order is then
+// built without a current window (the caller passes no currentId).
+export function mergeViewItems(order, items, recency, current = null) {
+  const seq = (id) => {
+    const n = Number(recency ? recency(id) : 0);
+    return Number.isFinite(n) ? n : 0;
+  };
+  const wins = Array.isArray(order) ? [...order] : [];
+  const pinned = current ? null : (wins.length ? wins.shift() : null);
+  const extra = (Array.isArray(items) ? items : [])
+    .filter((e) => e && e.id && (current ? e.id !== current.id : true) && seq(e.id) > 0)
+    .sort((a, b) => seq(b.id) - seq(a.id));
+  const out = [];
+  let i = 0;
+  let j = 0;
+  while (i < wins.length || j < extra.length) {
+    if (j < extra.length && (i >= wins.length || seq(extra[j].id) > seq(wins[i].id))) out.push(extra[j++]);
+    else out.push(wins[i++]);
+  }
+  if (current) out.unshift(current);
+  else if (pinned) out.unshift(pinned);
+  return out;
+}

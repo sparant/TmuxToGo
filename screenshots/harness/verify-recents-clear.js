@@ -46,7 +46,7 @@ const mgr = (fn, arg) => page.evaluate(([f, a]) => eval(f)(window.splitManager, 
 // difference between the four, so every assertion below reads all of them.
 const strip = () => mgr((m) => ({
   tabs: (m.toolbar.recent || []).map((e) => e.id),
-  entries: m.recentWindows.map((e) => e.id),
+  entries: m.recentItems.map((e) => e.id),
   queued: m.offStripRecents().map((e) => e.id),
   held: m.toolbar.recentHeld,
   total: m.toolbar.recentTotal,
@@ -59,7 +59,7 @@ async function visitFresh(n) {
   const ids = [];
   for (let i = 0; i < n; i++) {
     const landed = await mgr(async (m) => {
-      const held = new Set(m.recentWindows.map((e) => e.id));
+      const held = new Set(m.recentItems.map((e) => e.id));
       held.add(m.focusedUnit?.layout?.activeWindowId);
       const fresh = (m._placements || []).find((p) => !held.has(p.id));
       if (!fresh) return null;
@@ -114,7 +114,7 @@ async function main() {
   await mgr((m) => {
     for (const id of [...m.pip.windowIds()]) m.pip.removeWindow(id);
     m.pip.setHidden(false);
-    for (const e of [...m.recentWindows]) m.removeRecent(e);
+    for (const e of [...m.recentItems]) m.removeRecent(e);
     m.setRecentsMax(5);
   });
   await sleep(800);
@@ -170,7 +170,7 @@ async function main() {
   // entry a "clear what I can see" would miss — and it would come back on its own.
   const previewed = full.tabs[0];
   await mgr((m, id) => {
-    const e = m.recentWindows.find((x) => x.id === id);
+    const e = m.recentItems.find((x) => x.id === id);
     m.pip.addWindow(id, { index: e?.index, name: e?.name, session: e?.session });
   }, previewed);
   await sleep(900);
@@ -230,7 +230,7 @@ async function main() {
   // ---- 7. the empty strip is shared state, not a local illusion ---------------
   await page.reload({ waitUntil: 'domcontentloaded' });
   await sleep(4500);
-  const reloaded = await mgr((m) => m.recentWindows.map((e) => e.id));
+  const reloaded = await mgr((m) => m.recentItems.map((e) => e.id));
   // The reload focuses a region, and focusing a window IS an access — so one tab is
   // legitimately back. What must not come back is the other six.
   check('a reload does not resurrect the cleared strip from @wt_state',

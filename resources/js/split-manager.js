@@ -44,7 +44,7 @@ import { WorkAlerts, AlertsPersistence, hiddenAlerts, alertOf } from './work-ale
 import {
   clampRecentsMax, RECENTS_MIN, RECENTS_MAX, RecentsPersistence,
   visibleRecents, offStripRecents, admitRecent, trimRecentsHistory, reorderVisibleRecents,
-  RECENT_DRAG_TYPE, parseRecentDrag, carriesRecentDrag, nextRecentAfter,
+  RECENT_DRAG_TYPE, parseRecentDrag, carriesRecentDrag, nextRecentAfter, mergePageLocal,
 } from './recents-strip.js';
 import { planRegionMove } from './region-move.js';
 import { pickPlan, hopStep } from './window-pick.js';
@@ -54,10 +54,14 @@ import {
 } from './split-tree.js';
 import { windowTitle } from './window-label.js';
 import { workBadge } from './stoplight.js';
-import { buildMruOrder, pickSplitWindow, pickSessionWindow } from './mru-order.js';
+import { buildMruOrder, pickSplitWindow, pickSessionWindow, mergeViewItems } from './mru-order.js';
 import { SplitPersistence } from './split-state.js';
 import { resolveRestoreView, planRestoreLanding } from './restore-view.js';
 import { saveResultBanner } from './save-target.js';
+import {
+  KIND, kindOf, kindOfId, kindTraits, remembers, windowItem, captureItem, markItem, clipItem, markIdOf, clipIdOf,
+  sameItem, recencyKey, itemTitle,
+} from './view-item.js';
 import { DEFAULT_SAVE_SCOPE, normalizeScope, isScrollback, fetchingText } from './save-scope.js';
 import { FindSession, findMatches } from './scrollback-find.js';
 import { ReaderView } from './reader-view.js';
@@ -192,7 +196,8 @@ export class SplitManager {
     // It is LONGER than the strip: the first recentsMax entries draw tabs and the rest
     // are the off-strip queue, waiting for a slot (see recents-strip.js). Only the user
     // (× on a tab) and a window dying take an entry out of it.
-    this.recentWindows = [];         // {id,index,name,session}, stable order
+    // View items (view-item.js) — windows, readers' captures, marks — stable order.
+    this.recentItems = [];
     // How many tabs the strip may draw. A shared pref (toolbar.recentMax) rather than
     // a constant — see recents-strip.js. Read BEFORE addUnit(): that path can already
     // reach noteAccess, which places entries against this cap.
@@ -809,6 +814,12 @@ export class SplitManager {
       e.preventDefault();
       e.stopPropagation();
       this.noteRecentDrag(false);
+      // A reader's or a mark's tab names the view as a window's does: it is shown there.
+      if (kindOfId(drag.id) !== KIND.WINDOW) {
+        const item = this.recentItems.find((x) => x.id === drag.id);
+        if (item) { this.focus(this._paneOf(unit), { quiet: true }); this.pickItem(item); }
+        return;
+      }
       // A reader pane has no live view to name: the window goes into the pane.
       if (this._isReaderPane(unit)) this._windowIntoReaderPane(unit, drag.id, drag.session, { named: true });
       else this.moveWindowTo(this._paneOf(unit), drag.id, drag.session);
@@ -1102,7 +1113,8 @@ export class SplitManager {
   // capture is listed, as it does for a copy.
   // shelf: read it without showing it — a capture taken for a mark (_liveMarkRead),
   // listed closed in the copy panel.
-  openReader(target = null, { focus = true, pane = null, preview = false, shelf = false } = {}) {
+  // markId: the reader is opened to show that mark (jumpToMark), and is that mark's view.
+  openReader(target = null, { focus = true, pane = null, preview = false, shelf = false, markId = '' } = {}) {
     const from = !target && this.readers.includes(this.focusedView) ? this.focusedView : null;
     const unit = this.focusedUnit;
     const id = target?.windowId || from?.windowId || (from ? '' : unit?.layout?.activeWindowId);
@@ -1132,6 +1144,7 @@ export class SplitManager {
       onMarkMissing: (markId) => this._markMissing(markId),
     });
     reader.pinSet = this.pins;
+    reader.shownMark = markId || null;
     // A click into the reader puts the panels aside, as one into a live view does.
     region.querySelector('.reader-body')?.addEventListener('mousedown', () => this._panelsAside());
     reader.activeFindMatchers = () => (reader === this.findReader ? this._activeFind : []);
@@ -1181,15 +1194,16 @@ export class SplitManager {
 
   // Show a capture in the focused pane, as a picked window is shown. One another
   // pane is showing takes the focus there, as a window does.
-  _showCapture(reader, { focus = true } = {}) {
+  // quiet: focus it without recording a visit (the last-viewed walk's hops).
+  _showCapture(reader, { focus = true, quiet = false } = {}) {
     const pane = this._focusedPane();
     if (!pane) return reader;
     if (this.readers.includes(reader)) {
-      this.focus(reader);
+      this.focus(reader, { quiet });
       return reader;
     }
     this._showIn(pane, reader);
-    if (focus) this.focus(reader);
+    if (focus) this.focus(reader, { quiet });
     else this._paintFocus();
     return reader;
   }
@@ -1207,6 +1221,7 @@ export class SplitManager {
     else if (this.readers.includes(reader)) { this._closeReaderPane(reader, { discard: true }); return; }
     this._dropCapture(reader);
     this._capturesChanged();
+    this._refreshToolbar();   // its recents tab goes with it (_pruneDeletedItems)
   }
 
   _dropCapture(reader) {
@@ -1317,6 +1332,8 @@ export class SplitManager {
     const ids = new Set(this.marks.marks.map((m) => m.id));
     if (local && this._markIds && [...ids].some((id) => !this._markIds.has(id))) this.copySidebar?.peek('marked');
     this._markIds = ids;
+    // A mark forgotten takes its recents tab with it (_pruneDeletedItems).
+    if (this.units?.length) this._refreshToolbar();
   }
 
   // Drop the marks of windows that are gone — only on the server-wide directory's
@@ -1382,12 +1399,19 @@ export class SplitManager {
 
   // Show a mark: in a reader of its pane (focused, unless focus is false),
   // opening one when there is none.
-  jumpToMark(id, { focus = true } = {}) {
+  // The reader then shows the mark (shownMark): it is what the view holds, and its
+  // visit is the mark's, not the capture's (_itemOf).
+  jumpToMark(id, { focus = true, quiet = false } = {}) {
     const m = this.marks.get(id);
     if (!m) return;
     let reader = this._readerFor(m);
-    if (reader) this._showCapture(reader, { focus });
-    else reader = this.openReader({ windowId: m.windowId, paneId: m.paneId, title: m.title }, { focus });
+    if (reader) {
+      reader.shownMark = id;
+      this._showCapture(reader, { focus, quiet });
+    } else {
+      reader = this.openReader({ windowId: m.windowId, paneId: m.paneId, title: m.title }, { focus: false, markId: id });
+      if (reader && focus) this.focus(reader, { quiet });
+    }
     if (reader && !reader.revealMark(id)) this._markMissing(id);
   }
 
@@ -1460,9 +1484,11 @@ export class SplitManager {
     if (m && !this._markPreview.reader.revealMark(key)) this._markMissing(key);
   }
 
-  // The copy panel's list shows which row is being previewed.
+  // The copy panel's list and the recents strip show which row is being previewed.
   _paintMarkPreview() {
-    if (this.copySidebar) this.copySidebar.previewMarkId = this._markPreview?.id || '';
+    const key = this._markPreview?.id || '';
+    if (this.copySidebar) this.copySidebar.previewMarkId = key;
+    if (this.toolbar) this.toolbar.previewItemId = !key ? '' : (this._captureByKey(key) ? key : markItem(key).id);
   }
 
   // Put back what a preview changed.
@@ -1493,22 +1519,32 @@ export class SplitManager {
 
   // Choose a row: keep its mark or capture on screen, in the focused pane.
   // focus: give that reader the keyboard (⏎); a click leaves it with the list.
+  // Either way it is a visit of the row's item (a capture, or a mark), with the
+  // focus or without, as a window picked from the windows list is.
   chooseMark(key, { focus = true } = {}) {
     clearTimeout(this._markEnterTimer);
     clearTimeout(this._markLeaveTimer);
+    const cap = this._captureByKey(key);
     const p = this._markPreview;
     if (p && p.id === key && p.placed && this.readers.includes(p.reader)) {
       this._markPreview = null;
       this._paintMarkPreview();
       p.reader.region.classList.remove('previewing');
+      p.reader.shownMark = cap ? null : key;
       if (focus) this.focus(p.reader);
-      else this._focusShown(this._paneOf(p.reader), p.prev);
+      else { this._focusShown(this._paneOf(p.reader), p.prev); this.noteItemAccess(this._itemOf(p.reader)); }
       return;
     }
     this.endMarkPreview();
-    const cap = this._captureByKey(key);
-    if (cap) this._showCapture(cap, { focus });
-    else this.jumpToMark(key, { focus });
+    if (cap) {
+      cap.shownMark = null;
+      this._showCapture(cap, { focus });
+      if (!focus) this.noteItemAccess(this._itemOf(cap));
+    } else {
+      this.jumpToMark(key, { focus });
+      const m = this.marks.get(key);
+      if (!focus && m) this.noteItemAccess(markItem(m.id, { windowId: m.windowId, title: m.title, text: m.text }));
+    }
   }
 
   // ---- previewing a copy buffer ---------------------------------------------
@@ -1567,6 +1603,87 @@ export class SplitManager {
     p.pre.style.fontSize = `${loadFontSize() ?? FONT_SIZE_DEFAULT}px`;
     p.pre.textContent = entry.text;
     p.pre.scrollTop = 0;
+  }
+
+  // ---- one preview, one pick, for every kind of item ---------------------------
+  //
+  // Every surface that lists view items (view-item.js) — the recents strip, the ⌃⌥L
+  // switcher, the Exposé, the copy panel — points at and picks them through these,
+  // never through a kind's own machinery. Each kind still previews its own way (a
+  // window: HoverPreview blits its capture into the focused view; a capture or a
+  // mark: a reader shown over it, previewMark; a copy buffer: its text drawn over it,
+  // _showBuffer), with the same dwell and grace, and a pick is a visit either way.
+  // Pointing at an item of another kind ends the preview of the last one at once,
+  // so two previews are never up together.
+
+  previewItem(item, { source = '', unit = null } = {}) {
+    if (!item?.id) return;
+    const kind = kindOf(item);
+    const was = this._itemPreview;
+    if (was && kindOf(was) !== kind) this.endItemPreview();
+    this._itemPreview = item;
+    if (kind === KIND.WINDOW) this.hover.enter(item.id, item.session || '', unit, source);
+    else if (kind === KIND.CAPTURE) this.hoverMark(item.id);
+    else if (kind === KIND.MARK) this.hoverMark(markIdOf(item));
+    else if (kind === KIND.CLIP) this.hoverBuffer(clipIdOf(item));
+  }
+
+  // Stop pointing: the preview goes after its kind's grace.
+  leaveItem() {
+    const p = this._itemPreview;
+    if (!p) return;
+    const kind = kindOf(p);
+    if (kind === KIND.WINDOW) this.hover.leave();
+    else if (kind === KIND.CLIP) this.leaveBuffer();
+    else this.leaveMark();
+  }
+
+  // End whatever item preview is up, now.
+  endItemPreview() {
+    const p = this._itemPreview;
+    this._itemPreview = null;
+    if (!p) return;
+    const kind = kindOf(p);
+    if (kind === KIND.WINDOW) this.hover.cancel();
+    else if (kind === KIND.CLIP) this.endBufferPreview();
+    else this.endMarkPreview();
+  }
+
+  // Is `item` the one being previewed?
+  previewingItem(item) {
+    const kind = kindOf(item);
+    if (kind === KIND.WINDOW) return this.hover.windowId === item.id;
+    if (kind === KIND.CLIP) return !!this._bufPreview && `${this._bufPreview.id}` === clipIdOf(item);
+    const key = kind === KIND.MARK ? markIdOf(item) : item.id;
+    return !!key && this._markPreview?.id === key;
+  }
+
+  // Pick an item: show it in the focused view (or `unit`, for a window dropped on
+  // one) and count it as a visit. A preview of it up already is what is kept.
+  pickItem(item, { focus = true, unit = null } = {}) {
+    if (!item?.id) return;
+    const kind = kindOf(item);
+    if (this._itemPreview && kindOf(this._itemPreview) !== kind) this.endItemPreview();
+    this._itemPreview = null;
+    if (kind === KIND.WINDOW) this.hover.commit(item.id, item.session || '', unit);
+    else if (kind === KIND.CAPTURE) this.chooseMark(item.id, { focus });
+    else if (kind === KIND.MARK) this.chooseMark(markIdOf(item), { focus });
+    else if (kind === KIND.CLIP) {
+      this.endBufferPreview();
+      this.copySidebar?.selectBuffer(clipIdOf(item));
+    }
+  }
+
+  // Show an item in the focused view without counting a visit — the last-viewed
+  // walk's hops, whose landing is recorded once, on release (_endMruCycle).
+  _showItemQuiet(item) {
+    const kind = kindOf(item);
+    if (kind === KIND.CAPTURE) {
+      const r = this._captureByKey(item.id);
+      if (r) { r.shownMark = null; this._showCapture(r, { quiet: true }); }
+    } else if (kind === KIND.MARK) {
+      this.jumpToMark(markIdOf(item), { quiet: true });
+    }
   }
 
   // A mark asked for is not in its pane's buffer (any more): say so, and forget it.
@@ -1666,6 +1783,10 @@ export class SplitManager {
       }
       if (reaim) this._findFollowsFocus();
       unit.focus();
+      // A reader is visited as a window is: what it shows (its capture, or the mark
+      // it was shown for) is remembered on the same surfaces.
+      if (!quiet) this.noteItemAccess(this._itemOf(unit));
+      else this._refreshToolbar();
       return;
     }
     this.focusedUnit = unit;
@@ -1850,7 +1971,7 @@ export class SplitManager {
     const previewed = this.previewedWindowIds();
     // The strip as it was while it still held the closed window — the prune that drops
     // it may already have run off another view's layout.
-    const strip = this._stripBeforeClose?.get(gone.id) || this.recentWindows;
+    const strip = this._stripBeforeClose?.get(gone.id) || this._recentWindows();
     const free = (id) => id !== gone.id && live.has(id) && !occupied.has(id);
     const next = nextRecentAfter(strip, gone, (e) => !free(e.id) || previewed.has(e.id));
     if (next) return { id: next.id, session: next.session || '' };
@@ -1953,7 +2074,7 @@ export class SplitManager {
       windows: (unit.layout.windows || []).map((w) => w.id),
       placements: this._windowPlacements(unit),
       occupied: this.occupiedWindowIds(unit),
-      recents: this.recentWindows,
+      recents: this._recentWindows(),
       recency: (id) => this.captureCache.accessed.get(id) ?? 0,
     });
 
@@ -2104,22 +2225,117 @@ export class SplitManager {
   // the access happened in.
   noteAccess(id, meta = {}) {
     if (!id) return;
-    // Bump recency in the ONE shared store (also drives the Exposé sort + persists).
-    this.captureCache.markAccessed(id);
-    const session = meta.session || '';
-    const existing = this.recentWindows.find(e => e.id === id && e.session === session);
+    this.noteItemAccess({ ...windowItem(id, meta.session, meta), name: meta.name });
+  }
+
+  // Record an access of any view item (view-item.js): a window, a reader's capture, a
+  // mark. One path for every kind, so whatever a view can show is remembered the same
+  // way — recency on the one scale (captureCache), and a recents tab when its kind
+  // takes one. A kind that does not persist keeps its recency in this page only.
+  noteItemAccess(item) {
+    if (!item?.id) return;
+    // Bump recency in the ONE store (also drives the Exposé sort + persists).
+    this.captureCache.markAccessed(recencyKey(item), { local: !remembers(item, 'persist') });
+    if (!remembers(item, 'recents')) { this._refreshToolbar(); return; }
+    const existing = this.recentItems.find(e => sameItem(e, item));
     if (existing) {
-      if (meta.name) existing.name = meta.name;
-      if (meta.index != null) existing.index = meta.index;
+      if (item.name) existing.name = item.name;
+      if (item.index != null) existing.index = item.index;
+      if (item.title) existing.title = item.title;
     }
     // Recency is bumped ABOVE, so the entry just accessed can never be the one demoted.
     // admitRecent returns the list unchanged when it is already a tab, so the common
     // case (flipping between windows you can see) costs a scan and no allocation.
-    const entry = existing || { id, index: meta.index, name: meta.name || 'bash', session };
-    this.recentWindows = trimRecentsHistory(
-      admitRecent(this.recentWindows, entry, this._recentsCapOpts()),
+    const entry = existing
+      || { ...item, name: item.name || (kindOf(item) === KIND.WINDOW ? 'bash' : kindTraits(kindOf(item)).noun) };
+    if (kindOf(entry) === KIND.WINDOW) delete entry.kind;   // stored as it always was
+    this.recentItems = trimRecentsHistory(
+      admitRecent(this.recentItems, entry, this._recentsCapOpts()),
     );
     this._refreshToolbar();
+  }
+
+  // What a view shows, as a view item: a live view's window, or a reader's capture —
+  // or the mark it was shown for (reader.shownMark), which is then what the view is.
+  _itemOf(view) {
+    if (!view) return null;
+    if (this.captures.includes(view)) {
+      const m = view.shownMark ? this.marks.get(view.shownMark) : null;
+      if (m) return markItem(m.id, { windowId: m.windowId, title: m.title || view.title, text: m.text });
+      return captureItem(view.id, { windowId: view.windowId, title: view.title });
+    }
+    const id = view.layout?.activeWindowId;
+    return id ? windowItem(id, this.logicalSession(view), this._metaFor(view, id)) : null;
+  }
+
+  // The item the focused view shows.
+  focusedItem() {
+    return this._itemOf(this.focusedView);
+  }
+
+  // Is the thing `item` names still there? A window is the directory's to say
+  // (_pruneDeletedRecents); a capture lives while this page holds it; a mark while
+  // the MarkStore does.
+  _itemLive(item) {
+    switch (kindOf(item)) {
+      case KIND.CAPTURE: return !!this._captureByKey(item.id);
+      case KIND.MARK: return !!this.marks?.get(markIdOf(item));
+      case KIND.CLIP: return copyBuffers.entries.some((e) => `${e.id}` === clipIdOf(item));
+      default: return true;
+    }
+  }
+
+  // The views on screen showing `item`, other than `exclude`.
+  _viewsShowing(item, exclude = null) {
+    if (kindOf(item) === KIND.WINDOW) {
+      const u = this._unitShowing(item.id, exclude);
+      return u ? [u] : [];
+    }
+    return this.readers.filter((r) => r !== exclude && sameItem(this._itemOf(r), item));
+  }
+
+  // The Exposé's tiles for the items that are not windows: each drawn from a
+  // reader's copy — a capture's rows in view, or the rows around a mark in a reader
+  // that holds it; a mark no reader in this page holds shows its line alone.
+  exposeItems() {
+    return this._otherItems().filter((e) => remembers(e, 'expose')).map((item) => {
+      const kind = kindOf(item);
+      let shot = null;
+      if (kind === KIND.CAPTURE) shot = this._captureByKey(item.id)?.thumbLines() || null;
+      else {
+        const id = markIdOf(item);
+        const m = this.marks.get(id);
+        const r = m ? this._readerFor(m) : null;
+        if (r?.holdsMark(id)) shot = r.thumbLines(id);
+      }
+      return {
+        item,
+        windowId: item.id,
+        sessionName: '',
+        index: item.index,
+        name: item.name,
+        title: item.title || '',
+        cols: shot?.cols || 80,
+        rows: shot?.rows || 24,
+        lines: shot?.lines || ['', `  ${item.title || ''}`, '', `  ${item.index} ${item.name}`],
+        recency: this.captureCache.recencyOf(item.id),
+      };
+    });
+  }
+
+  // Every capture and mark there is, as view items: the candidates the last-viewed
+  // walk and the Exposé add to the windows.
+  _otherItems() {
+    const out = this.captures.filter((r) => r.capturedAt || r.rowCount)
+      .map((r) => captureItem(r.id, { windowId: r.windowId, title: r.title }));
+    for (const m of this.marks?.marks || []) out.push(markItem(m.id, { windowId: m.windowId, title: m.title, text: m.text }));
+    return out;
+  }
+
+  // The strip's window entries alone — for the rules that only windows have (a
+  // closed window's successor, the restore landing, a new split's pick).
+  _recentWindows() {
+    return this.recentItems.filter((e) => kindOf(e) === KIND.WINDOW);
   }
 
   // The windows the preview (corner PiP or docked bar) is SHOWING right now — the
@@ -2134,15 +2350,15 @@ export class SplitManager {
   // The strip as the user sees it. Everything that talks about "the tabs" — the
   // toolbar render, ⌃⌥P/N — goes through here; everything that talks about the
   // durable list (persistence, the MRU walk's extra candidates, removeRecent) keeps
-  // using this.recentWindows, which is longer.
+  // using this.recentItems, which is longer.
   visibleRecents() {
-    return visibleRecents(this.recentWindows, this.previewedWindowIds(), this.recentsCap());
+    return visibleRecents(this.recentItems, this.previewedWindowIds(), this.recentsCap());
   }
 
   // The entries queued behind the tabs, nearest first. Only the toolbar's explanatory
   // text needs these; nothing renders them.
   offStripRecents() {
-    return offStripRecents(this.recentWindows, this.previewedWindowIds(), this.recentsCap());
+    return offStripRecents(this.recentItems, this.previewedWindowIds(), this.recentsCap());
   }
 
   // How many tabs the strip actually draws: the user's cap, or what fits, whichever
@@ -2197,7 +2413,8 @@ export class SplitManager {
   // (we only prune sessions we can actually observe — never false-positive a
   // window in a session no region is on).
   _pruneDeletedRecents() {
-    if (!this.recentWindows.length) return;
+    this._pruneDeletedItems();
+    if (!this.recentItems.length) return;
     const live = new Set();
     const covered = new Set();
     for (const u of this.units) {
@@ -2213,21 +2430,37 @@ export class SplitManager {
     // a session that died with its last window, which no view's own list can cover.
     const directory = this.units.some((u) => u.isConnected?.() && u.layout?.allWindows?.length)
       ? this._liveWindowIds() : null;
-    const kept = this.recentWindows.filter(e => (directory
+    const kept = this.recentItems.filter(e => kindOf(e) !== KIND.WINDOW || (directory
       ? directory.has(e.id)
       : live.has(e.id) || !covered.has(e.session)));
-    if (kept.length !== this.recentWindows.length) {
+    if (kept.length !== this.recentItems.length) {
       // Remember where each dropped window stood: a view that was showing one picks its
       // successor from the strip as it was (see _replacementFor), and its own layout
       // may land after this prune.
       this._stripBeforeClose = this._stripBeforeClose || new Map();
-      for (const e of this.recentWindows) {
-        if (!kept.includes(e)) this._stripBeforeClose.set(e.id, this.recentWindows);
+      for (const e of this.recentItems) {
+        if (!kept.includes(e)) this._stripBeforeClose.set(e.id, this._recentWindows());
       }
       while (this._stripBeforeClose.size > 20) {
         this._stripBeforeClose.delete(this._stripBeforeClose.keys().next().value);
       }
-      this.recentWindows = kept;
+      this.recentItems = kept;
+    }
+  }
+
+  // The other kinds of item go when what they name does: a capture deleted, a mark
+  // forgotten or gone from its buffer. Their recency goes with them. Marks are only
+  // judged once the shared blob has answered — before that the MarkStore holds this
+  // browser's cached copy, which may simply be behind.
+  _pruneDeletedItems() {
+    if (!stateStore.loadedOnce) return;
+    const dead = (e) => kindOf(e) !== KIND.WINDOW && !this._itemLive(e);
+    if (this.recentItems.some(dead)) this.recentItems = this.recentItems.filter((e) => !dead(e));
+    for (const map of [this.captureCache.accessed, this.captureCache.localAccessed]) {
+      for (const id of [...map.keys()]) {
+        const kind = kindOfId(id);
+        if (kind !== KIND.WINDOW && !this._itemLive({ id, kind })) this.captureCache.forgetAccessed(id);
+      }
     }
   }
 
@@ -2250,7 +2483,7 @@ export class SplitManager {
   // until restore() has run precisely because of that: writing there would clobber
   // the saved strip with [] and make the restore read back its own empty write.
   _persistRecents() {
-    this._recents.persist(this.recentWindows);
+    this._recents.persist(this.recentItems);
   }
 
   // Seed the strip from the shared blob at boot, and adopt it when ANOTHER client
@@ -2260,7 +2493,7 @@ export class SplitManager {
   // client was away are NOT filtered here — no layout has arrived yet, so there is
   // nothing to compare against; _pruneDeletedRecents drops them on the first push.
   _restoreRecents() {
-    this.recentWindows = this._recents.restore();
+    this.recentItems = this._recents.restore();
 
     // A remote write (another browser) replaces the strip wholesale — same
     // last-writer-wins rule the rest of the blob follows. The refresh below runs
@@ -2274,7 +2507,8 @@ export class SplitManager {
       if (!fromRemote) return;
       const next = this._recents.adopt();
       if (!next) return;                // echo of our own write, or another section
-      this.recentWindows = next;
+      // The blob holds no captures (they live in this page): keep ours in place.
+      this.recentItems = mergePageLocal(next, this.recentItems);
       // OUT of the apply, deliberately. This subscriber runs inside StateStore's
       // _applying guard, which swallows every write — and the refresh is not just a
       // render: it PRUNES tabs whose window has died (_pruneDeletedRecents) and has
@@ -2285,7 +2519,7 @@ export class SplitManager {
       queueMicrotask(() => this._refreshToolbar());
     });
 
-    if (this.recentWindows.length) this._refreshToolbar();
+    if (this.recentItems.length) this._refreshToolbar();
   }
 
   // Remove a window from the recent strip WITHOUT killing the tmux window — the
@@ -2312,7 +2546,17 @@ export class SplitManager {
     // The tab being removed may be the one under the pointer, with its preview up —
     // and it's about to stop existing. Drop the preview first so it can't outlive
     // the tab that owns it (nothing would ever fire the matching leave).
+    if (this._itemPreview?.id === id) this.endItemPreview();
     if (this.hover.windowId === id) this.hover.cancel();
+    // A reader or a mark is only forgotten by the strip: it stays in the copy panel,
+    // and a view showing it goes on showing it.
+    if (kindOfId(id) !== KIND.WINDOW) {
+      const before = this.recentItems.length;
+      this.recentItems = this.recentItems.filter((e) => e.id !== id);
+      this.captureCache?.forgetAccessed(id);
+      if (this.recentItems.length !== before) this._refreshToolbar();
+      return;
+    }
     // Any view currently SHOWING this exact (window, session) would be stranded on a
     // window that's no longer in the strip, so it moves on to the next tab first —
     // what Ctrl+Option+N does for the focused one. A view is never CLOSED for this:
@@ -2323,12 +2567,12 @@ export class SplitManager {
       const next = this._replacementFor(u, { id, session: session ?? this.logicalSession(u) });
       if (next) this._placeWindowIn(u, next.id, next.session);
     }
-    const before = this.recentWindows.length;
-    this.recentWindows = this.recentWindows.filter(e => !matches(e));
+    const before = this.recentItems.length;
+    this.recentItems = this.recentItems.filter(e => !matches(e));
     // Only forget the shared access recency once NO remaining tab references this
     // window id (a linked window may still have another session's tab in the strip).
-    if (!this.recentWindows.some(e => e.id === id)) this.captureCache?.forgetAccessed(id);
-    if (this.recentWindows.length !== before) this._refreshToolbar();
+    if (!this.recentItems.some(e => e.id === id)) this.captureCache?.forgetAccessed(id);
+    if (this.recentItems.length !== before) this._refreshToolbar();
   }
 
   // Remove the FOCUSED pane's CURRENT window from the recents strip — the keyboard
@@ -2349,8 +2593,8 @@ export class SplitManager {
     const id = u?.layout?.activeWindowId;
     if (!id) return;
     const session = this.logicalSession(u);
-    const entry = this.recentWindows.find(e => e.id === id && e.session === session)
-      || this.recentWindows.find(e => e.id === id);
+    const entry = this.recentItems.find(e => e.id === id && e.session === session)
+      || this.recentItems.find(e => e.id === id);
     if (entry) this.removeRecent(entry);
   }
 
@@ -2379,15 +2623,16 @@ export class SplitManager {
   // difference between clearing a history and turning the feature off (the cap, which
   // never goes below one tab, is the control for the latter).
   clearRecents() {
-    if (!this.recentWindows.length) return;
+    if (!this.recentItems.length) return;
     // A tab's hover preview must not outlive the tab that owns it — nothing would ever
     // fire the matching leave (same reason removeRecent cancels it).
     if (this.hover?.windowId) this.hover.cancel();
+    if (this._itemPreview) this.endItemPreview();
     // Forget the shared access recency as well, so the Exposé's "Last accessed" sort
     // stops ranking these as recent. Same pairing as removeRecent, which is the
     // single-entry version of this.
-    for (const e of this.recentWindows) this.captureCache?.forgetAccessed(e.id);
-    this.recentWindows = [];
+    for (const e of this.recentItems) this.captureCache?.forgetAccessed(e.id);
+    this.recentItems = [];
     // Persisted by _persistRecents inside the refresh. The empty list is a real change,
     // so the signature guard lets it through to @wt_state — and every other browser on
     // this tmux server clears with us, which is what a shared strip has to mean.
@@ -3148,7 +3393,7 @@ export class SplitManager {
     // persisting it).
     const previewed = this.previewedWindowIds();
     let held = 0;
-    for (const e of this.recentWindows) {
+    for (const e of this.recentItems) {
       const live = liveByKey.get(e.session + '\x00' + e.id) || liveById.get(e.id);
       // Keep the access-time snapshot fresh from the live layout so the name/index
       // stay correct even after the window later leaves every region's window list
@@ -3161,10 +3406,34 @@ export class SplitManager {
     }
     // The tabs themselves: the first `recentsCap()` entries the preview isn't showing.
     // Everything past that is the off-strip queue — no tab, but a kept place in line.
+    // A reader focused over a live view hides its window: that window's tab is not
+    // the active one, the reader's is.
+    const readerFocused = this.readers.includes(this.focusedView);
+    const focusedItem = this.focusedItem();
+    // A tab for an item that is not a window: a reader's capture, or a mark. It has
+    // no work status of its own (it is a copy, not a running program) — its kind's
+    // glyph stands where a window's index would.
+    const itemView = (e) => {
+      const kind = kindOf(e);
+      return {
+        kind,
+        id: e.id,
+        index: e.index ?? kindTraits(kind).glyph,
+        name: e.name || kindTraits(kind).noun,
+        title: e.title || '',
+        windowId: e.windowId || '',
+        session: '',
+        active: sameItem(focusedItem, e),
+        elsewhere: this._viewsShowing(e, this.focusedView).length > 0,
+        working: '', workingSince: '', activity: '', badge: '', alert: null,
+      };
+    };
     const tabView = (e) => {
+      if (kindOf(e) !== KIND.WINDOW) return itemView(e);
       const live = liveByKey.get(e.session + '\x00' + e.id) || liveById.get(e.id);
       const c = cache?.get(e.id);
       return {
+        kind: KIND.WINDOW,
         id: e.id,
         index: live?.index ?? c?.index ?? e.index ?? '?',
         name: live?.name || c?.name || e.name || 'bash',
@@ -3172,7 +3441,7 @@ export class SplitManager {
         // cache's single label, or the two linked-window tabs would collapse to one.
         session: e.session || c?.sessionName || '',
         // Active only when the focused pane shows this window IN THIS entry's session.
-        active: e.id === activeId && e.session === focusedSession,
+        active: !readerFocused && e.id === activeId && e.session === focusedSession,
         elsewhere: occupied.has(e.id),
         // Self-reported work status from @wt_working: "1" working (green), "0" stopped
         // (red), "" unset (unfilled dot). Prefer the global map (correct across sessions)
@@ -3212,7 +3481,7 @@ export class SplitManager {
     // tabs + queue + the ones the preview is holding. Pushed as its own count rather
     // than left to the toolbar to add the three up, so the two can never disagree about
     // how much "clear" is about to forget.
-    this.toolbar.recentTotal = this.recentWindows.length;
+    this.toolbar.recentTotal = this.recentItems.length;
     // The width probe. The toolbar can measure the tabs it drew, but not the width of
     // one it hasn't — and guessing is what makes a fitted strip flap between N and N+1
     // forever. So the next entry in line is handed over and rendered as an invisible
@@ -3398,7 +3667,7 @@ export class SplitManager {
       session,
       placements: this._placements || [],
       captures: this.captureCache.all('recent'),
-      recents: this.recentWindows,
+      recents: this._recentWindows(),
       accessed: this.captureCache.accessed,
       occupied: this.occupiedWindowIds(this._isReaderPane(pane) ? null : pane),
     });
@@ -3489,7 +3758,7 @@ export class SplitManager {
   }
 
   // Keyboard nav across the recents strip: move to the VISUALLY adjacent entry
-  // in the bar's stable left→right order (this.recentWindows) — NOT the recency
+  // in the bar's stable left→right order (this.recentItems) — NOT the recency
   // ranking that decides which windows the bar holds. Anchors on the focused
   // pane's current window, skips entries another pane already shows (same rule as
   // the greyed toolbar tabs / goToWindow's guard), and wraps at both ends since
@@ -3505,19 +3774,21 @@ export class SplitManager {
     const list = this.visibleRecents();
     if (!list || !list.length) return;
     const focused = this.focusedUnit;
-    const activeId = focused?.layout?.activeWindowId;
-    const activeSession = focused ? this.logicalSession(focused) : '';
     const occupied = this.occupiedWindowIds(focused);
-    const selectable = list.filter(e => !occupied.has(e.id));
+    const selectable = list.filter(e => kindOf(e) !== KIND.WINDOW || !occupied.has(e.id));
     if (!selectable.length) return;
-    // Anchor on the entry for the exact (window, session) the focused pane shows, so
-    // stepping walks past a linked window's OTHER-session tab rather than sticking.
-    const isActive = (e) => e.id === activeId && e.session === activeSession;
+    // Anchor on the entry for exactly what the focused view shows — the (window,
+    // session), so stepping walks past a linked window's OTHER-session tab rather than
+    // sticking; or the reader or mark it shows.
+    const shown = this.focusedItem();
+    const isActive = (e) => sameItem(e, shown);
     const idx = selectable.findIndex(isActive);
     const next = idx === -1
       ? selectable[dir > 0 ? 0 : selectable.length - 1]
       : selectable[(idx + dir + selectable.length) % selectable.length];
-    if (next && !isActive(next)) this.goToWindow(next.id, next.session);
+    if (!next || isActive(next)) return;
+    if (kindOf(next) === KIND.WINDOW) this.goToWindow(next.id, next.session);
+    else this.pickItem(next);
   }
 
   // Keyboard nav across the focused pane's OWN tmux window list (⌃⌥⇧N / ⌃⌥⇧P, and
@@ -3577,21 +3848,29 @@ export class SplitManager {
     const focused = this.focusedUnit;
     if (!focused) return;
     if (!this._mruCycle) {
-      const order = buildMruOrder({
+      // Readers and marks you have looked at are stops too (view-item.js), on the
+      // same recency scale. With a reader focused, IT is where the walk starts.
+      const shown = this.focusedItem();
+      const onItem = shown && kindOf(shown) !== KIND.WINDOW ? shown : null;
+      const windows = buildMruOrder({
         placements: this._placements || [],
         captures: this.captureCache.all('recent'),
-        recents: this.recentWindows,
+        recents: this._recentWindows(),
         accessed: this.captureCache.accessed,
-        currentId: focused.layout?.activeWindowId,
+        currentId: onItem ? '' : focused.layout?.activeWindowId,
         currentSession: this.logicalSession(focused),
       });
+      const order = mergeViewItems(
+        windows, this._otherItems().filter((e) => remembers(e, 'mru')),
+        (id) => this.captureCache.recencyOf(id), onItem,
+      );
       // Fewer than two stops means there is nowhere to go — no layout has landed yet,
       // or this really is the only window. Either way, do nothing rather than
       // "cycling" back into the window we are already in.
       if (order.length < 2) return;
       this._mruCycle = {
         order, pos: 0, unit: focused, last: null, taps: 0, ui: false,
-        origin: { id: focused.layout?.activeWindowId, session: this.logicalSession(focused) },
+        origin: onItem || { id: focused.layout?.activeWindowId, session: this.logicalSession(focused) },
       };
     }
     const c = this._mruCycle;
@@ -3601,6 +3880,15 @@ export class SplitManager {
     if (c.ui || c.taps >= 2) { this._stepMruSwitcher(dir); return; }
     c.pos = (c.pos + dir + c.order.length) % c.order.length;
     const t = c.order[c.pos];
+    if (t && kindOf(t) !== KIND.WINDOW) {
+      // A reader or a mark: shown in the view the walk started in (or focused where
+      // another view shows it), quietly, as a window hop is.
+      c.last = t;
+      if (this.units.includes(c.unit) && c.unit !== this.focusedUnit) this.focus(c.unit, { quiet: true });
+      this.hover.cancel();
+      this._showItemQuiet(t);
+      return;
+    }
     if (t) {
       c.last = t;
       // DEFER the recency commit until the chord is released: each hop only PREVIEWS
@@ -3636,6 +3924,13 @@ export class SplitManager {
     if (c?.ui) return;
     this._mruCycle = null;
     if (!c || !c.last) return;
+    // A reader or a mark: what the focused view shows now is the visit.
+    if (kindOf(c.last) !== KIND.WINDOW) {
+      this._releaseMruSuppress(c, null);
+      const shown = this.focusedItem();
+      this.noteItemAccess(sameItem(shown, c.last) ? shown : c.last);
+      return;
+    }
     // The view the walk ended in: the start view, or the one whose window it landed on.
     const unit = [c.landed, c.unit, this.focusedUnit].find((u) => u && this.units.includes(u));
     if (!unit) return;
@@ -3689,10 +3984,7 @@ export class SplitManager {
       // stop from here on is only a preview — Escape then has nothing to undo.
       if (!this.units.includes(c.unit)) c.unit = this.focusedUnit;
       if (c.unit !== this.focusedUnit) this.focus(c.unit, { quiet: true });
-      if (c.last && this._shownWindowId(c.unit) !== c.origin.id && c.origin.id) {
-        c.unit._suppressAccessIds.add(c.origin.id);
-        this.goToWindowIn(c.unit, c.origin.id, c.origin.session);
-      }
+      if (c.last) this._restoreMruOrigin(c);
       c.last = null;
       this.mruSwitcher.items = c.order.map((e) => this._mruItem(e));
       this.mruSwitcher.open = true;
@@ -3702,13 +3994,27 @@ export class SplitManager {
     this.mruSwitcher.pos = c.pos;
     const t = c.order[c.pos];
     // Back on the start: nothing to preview, the view already shows it.
-    if (c.pos === 0 || !t) this.hover.cancel();
-    else this.hover.enter(t.id, t.session, c.unit, SOURCE.SWITCHER);
+    if (c.pos === 0 || !t) { this.endItemPreview(); this.hover.cancel(); }
+    else this.previewItem(t, { source: SOURCE.SWITCHER, unit: kindOf(t) === KIND.WINDOW ? c.unit : null });
+  }
+
+  // Put back what the walk's first tap showed: the window, reader or mark it started on.
+  _restoreMruOrigin(c) {
+    const o = c.origin;
+    if (!o?.id) return;
+    if (kindOf(o) !== KIND.WINDOW) { this._showItemQuiet(o); return; }
+    // A reader the first tap put over the view goes (goToWindowIn shows the window).
+    if (this._shownWindowId(c.unit) === o.id && !c.unit.cover) return;
+    c.unit._suppressAccessIds.add(o.id);
+    this.goToWindowIn(c.unit, o.id, o.session);
   }
 
   // A box's label: the window's name from the pane's own list, the window directory,
   // or a capture, in that order (the same sources _endMruCycle labels a strip tab from).
   _mruItem(e) {
+    if (kindOf(e) !== KIND.WINDOW) {
+      return { id: e.id, session: '', kind: kindOf(e), glyph: kindTraits(kindOf(e)).glyph, name: e.name, title: itemTitle(e) };
+    }
     const live = (this.focusedUnit?.layout?.windows || []).find((w) => w.id === e.id);
     const dir = (this._placements || []).find((p) => p.id === e.id && (!e.session || p.session === e.session))
       || (this._placements || []).find((p) => p.id === e.id);
@@ -3728,8 +4034,9 @@ export class SplitManager {
     if (index != null) c.pos = index;
     const t = c.order[c.pos];
     this._closeMruSwitcher();
-    if (!t || c.pos === 0) { this.hover.cancel(); this._releaseMruSuppress(c, null); return; }
+    if (!t || c.pos === 0) { this.endItemPreview(); this.hover.cancel(); this._releaseMruSuppress(c, null); return; }
     this._releaseMruSuppress(c, t.id);
+    if (kindOf(t) !== KIND.WINDOW) { this.pickItem(t); return; }
     // Shown in another view: focus that view, as a single tap onto it would.
     const holder = this.units.includes(c.unit) ? this._unitShowing(t.id, c.unit) : null;
     if (holder) { this.hover.cancel(); this.focus(holder); return; }
@@ -3742,6 +4049,7 @@ export class SplitManager {
     const c = this._mruCycle;
     if (!c?.ui) return;
     this._closeMruSwitcher();
+    this.endItemPreview();
     this.hover.cancel();
     this._releaseMruSuppress(c, null);
   }
@@ -3774,8 +4082,11 @@ export class SplitManager {
   // Toolbar recent-tab click -> COMMIT the preview you were already looking at (so
   // it lands in the region that showed it), falling back to a plain navigation when
   // nothing was previewed (a click with no hover — touch, or a very fast click).
+  // Any kind of tab: a reader's or a mark's is picked as its kind is (pickItem).
   pickRecentWindow(entry) {
     const id = typeof entry === 'string' ? entry : entry?.id;
+    if (!id) return;
+    if (typeof entry === 'object' && kindOf(entry) !== KIND.WINDOW) { this.pickItem(entry); return; }
     const session = (typeof entry === 'object' && entry.session) || '';
     this.hover.commit(id, session);
   }
@@ -3791,11 +4102,11 @@ export class SplitManager {
   // A drag rearranges tabs among themselves and never touches the queue behind them:
   // dropping a tab in a new place must not promote or demote anything.
   reorderRecent(entry, toIndex) {
-    const next = reorderVisibleRecents(this.recentWindows, {
+    const next = reorderVisibleRecents(this.recentItems, {
       previewed: this.previewedWindowIds(), entry, toIndex, max: this.recentsMax,
     });
     if (!next) return;
-    this.recentWindows = next;
+    this.recentItems = next;
     this._refreshToolbar();
   }
 
@@ -3963,7 +4274,7 @@ export class SplitManager {
     const pick = pickSplitWindow({
       placements: this._placements || [],
       captures: this.captureCache.all('recent'),
-      recents: this.recentWindows,
+      recents: this._recentWindows(),
       accessed: this.captureCache.accessed,
       occupied: this.occupiedWindowIds(null),
     });

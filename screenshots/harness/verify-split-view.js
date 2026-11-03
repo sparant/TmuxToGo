@@ -106,7 +106,7 @@ async function hoverTab(id) {
 // Visit a window none of the views shows, in the focused view, and return its id.
 async function visitFresh() {
   return mgr(async (m) => {
-    const held = new Set(m.recentWindows.map((e) => e.id));
+    const held = new Set(m.recentItems.map((e) => e.id));
     for (const u of m.units) held.add(u.layout?.activeWindowId);
     const fresh = (m._placements || []).find((p) => !held.has(p.id));
     if (!fresh) return null;
@@ -158,7 +158,7 @@ async function main() {
     for (const id of [...m.pip.windowIds()]) m.pip.removeWindow(id);
     m.pip.setHidden(false);
     for (const u of m.units.slice(1)) m.removeUnit(u);
-    for (const e of [...m.recentWindows]) m.removeRecent(e);
+    for (const e of [...m.recentItems]) m.removeRecent(e);
     m.setRecentsMax(5);
   });
   await sleep(1200);

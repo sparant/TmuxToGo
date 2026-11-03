@@ -51,6 +51,8 @@ import { PIN_COLORS, MAX_PINS } from '../find-highlights.js';
 // The match list's rows: one fixed height, so a row's offset is arithmetic.
 // FIND_LIST_MAX_H is the most the list can show (the menu's 560px cap), so the
 // rows drawn always cover the view without measuring it.
+// The most of a reader's title or a mark's line a recents tab shows.
+const ITEM_LABEL_MAX = 28;
 const FIND_ROW_H = 22;
 const FIND_LIST_MAX_H = 560;
 const FIND_OVERSCAN = 8;
@@ -67,6 +69,7 @@ import {
   RECENT_DRAG_TYPE, recentDragPayload, parseRecentDrag,
 } from '../recents-strip.js';
 import { labelPrefs, windowLabel, windowTitle } from '../window-label.js';
+import { KIND, kindOf, kindTraits, itemTitle } from '../view-item.js';
 import { ConfirmPopup, CONFIRM_CSS } from '../confirm-popup.js';
 
 // Recent-tab label shape (LABEL_DEFAULTS, trimWindowName, windowLabel) lives in
@@ -375,6 +378,9 @@ class WebtmuxToolbar extends LitElement {
     previewWindow: { type: String },
     previewSession: { type: String },
     previewSource: { type: String },
+    // The reader or mark (a view item's id, view-item.js) the copy panel's or the
+    // strip's preview is showing: its tab is marked as a window's is.
+    previewItemId: { type: String },
     // The window (and session) of the split view under the pointer: its tab glows.
     paneWindow: { type: String },
     paneSession: { type: String },
@@ -579,6 +585,10 @@ class WebtmuxToolbar extends LitElement {
     .tabs.solo .rtab:not(.spare) .tab { flex: 0 1 auto; min-width: 0; overflow: hidden; }
     .tabs.solo .rtab:not(.spare) .wname { min-width: 0; }
     .rtab.dragging { opacity: 0.4; cursor: grabbing; }
+    /* A reader's or a mark's tab (view-item.js): its kind's glyph stands where a
+       window's index is, in the mark colour the readers draw marks in. */
+    .tab.item .sess { color: #f0a742; }
+    .tab.item .wname { font-style: italic; }
     /* Insertion line for the reorder drop, drawn in the gap before this entry (or
        after the last one). Same vocabulary as the sidebar's window-list reorder. */
     .rtab.drop-before::before,
@@ -1815,6 +1825,11 @@ class WebtmuxToolbar extends LitElement {
 
   // The visible text of a recent tab under the current label prefs.
   _tabLabel(w) {
+    // A reader's or a mark's tab: its title, or its line, cut to a tab's length.
+    if (kindOf(w) !== KIND.WINDOW) {
+      const n = String(w.name || '');
+      return n.length > ITEM_LABEL_MAX ? `${n.slice(0, ITEM_LABEL_MAX - 1)}…` : n;
+    }
     return windowLabel(w, { showSession: this.showSession, trimName: this.trimName });
   }
 
@@ -2965,6 +2980,11 @@ class WebtmuxToolbar extends LitElement {
   // The preview marking for one tab: dashed for the tab the preview came from, the
   // glow for a tab standing for a window previewed from somewhere else.
   _previewClass(w) {
+    // A reader or a mark: its preview has one source at a time (previewItem).
+    if (kindOf(w) !== KIND.WINDOW) {
+      if (w.active || this.previewItemId !== w.id) return '';
+      return this._hoverKey === this._key(w) ? 'previewing' : 'wt-preview-glow';
+    }
     // The split view under the pointer shows this tab's window (SplitManager
     // _paintPointed) — the active tab's too, since it is that view's.
     if (this.paneWindow === w.id && (!this.paneSession || !w.session || w.session === this.paneSession)) {
@@ -2984,7 +3004,8 @@ class WebtmuxToolbar extends LitElement {
     if (!el || !w) return;
     this._hoverKey = this._key(w);
     this._tipEnter({ currentTarget: el }, this._tabTip(w));
-    this.manager?.hover?.enter(w.id, w.session, null, SOURCE.RECENTS);
+    // Every kind of tab previews through the one entry point (view-item.js).
+    this.manager?.previewItem?.(w, { source: SOURCE.RECENTS });
   }
 
   // Stop pointing at a tab. The preview controller applies its own leave grace, so
@@ -2992,7 +3013,7 @@ class WebtmuxToolbar extends LitElement {
   _tabLeave() {
     this._hoverKey = '';
     this._tipLeave();
-    this.manager?.hover?.leave();
+    this.manager?.leaveItem?.();
   }
 
   // What a tab says when you point at it. Recomputed (rather than captured in the
@@ -3002,6 +3023,13 @@ class WebtmuxToolbar extends LitElement {
   // pick it — the two views trade windows — so the hint says that rather than
   // pretending it is out of reach.
   _tabTip(w) {
+    if (kindOf(w) !== KIND.WINDOW) {
+      const noun = kindTraits(kindOf(w)).noun;
+      return `${itemTitle(w)}\n\n`
+        + (w.elsewhere
+          ? `A ${noun}, on screen in another view — click to go there · drag to reorder`
+          : `A ${noun} — hover to preview it in the focused view · click to show it there · drag to reorder`);
+    }
     const full = windowTitle(w.session, w.index, w.name);
     // One-line name, blank line, what it does — the toolbar's tooltip layout. The
     // alert line (it starts with its own newline) gets a blank line of its own too.
@@ -3064,7 +3092,7 @@ class WebtmuxToolbar extends LitElement {
   _onTabDragStart(e, w) {
     this.dragKey = this._key(w);
     this._tipLeave();
-    this.manager?.hover?.cancel();     // a drag is a rearrangement, not a browse
+    this.manager?.endItemPreview?.();  // a drag is a rearrangement, not a browse
     // We just told the controller "nothing is hovered", so say so here too — else the
     // post-drop sync would compare against a tab it thinks is still previewing and
     // leave the dropped tab, now under the pointer, without one.
@@ -3324,7 +3352,8 @@ class WebtmuxToolbar extends LitElement {
   // is `visibility: hidden; pointer-events: none`, so none of them can fire.
   _recentTab(w, i, spare = false) {
     const key = this._key(w);
-    const full = windowTitle(w.session, w.index, w.name);
+    const isWindow = kindOf(w) === KIND.WINDOW;
+    const full = isWindow ? windowTitle(w.session, w.index, w.name) : itemTitle(w);
     const tip = this._tabTip(w);
     const last = !spare && i === this.recent.length - 1;
     // An explicit override (from clicking the badge) wins; otherwise fall back to
@@ -3344,26 +3373,26 @@ class WebtmuxToolbar extends LitElement {
             @dragend=${() => this._onTabDragEnd()}
             @mouseenter=${(e) => this._tabEnter(e.currentTarget, w)}
             @mouseleave=${() => this._tabLeave()}
-          ><span
+          >${isWindow ? html`<span
             class="work stoplight ${workClass(w.working)}"
             role="img"
             aria-label=${workLabel(w.working)}
             @mouseenter=${(e) => { e.stopPropagation(); this._tipEnter(e, workTip(w.working, w.workingSince, w.activity)); }}
             @mouseleave=${(e) => { e.stopPropagation(); this._tipEnter({ currentTarget: e.currentTarget.closest('.rtab') }, tip); }}
-          ></span>${badge ? html`<span
+          ></span>` : ''}${badge ? html`<span
             class="work-age ${cyclable ? 'cyclable' : ''}"
             aria-label=${badge}
             @click=${(e) => { e.stopPropagation(); if (cyclable) this._cycleBadgeMode(w); }}
             @mouseenter=${(e) => { e.stopPropagation(); this._tipEnter(e, workBadgeTip(w.workingSince, w.activity, undefined, badgeMode)); }}
             @mouseleave=${(e) => { e.stopPropagation(); this._tipEnter({ currentTarget: e.currentTarget.closest('.rtab') }, tip); }}
           >${badge}</span>` : ''}<button
-            class="tab ${w.active ? 'active' : ''} ${w.elsewhere ? 'elsewhere' : ''} ${this._previewClass(w)} ${alertClass(w.alert)}"
+            class="tab ${isWindow ? '' : `item ${kindOf(w)}`} ${w.active ? 'active' : ''} ${w.elsewhere ? 'elsewhere' : ''} ${this._previewClass(w)} ${alertClass(w.alert)}"
             aria-label=${full}
             @click=${() => { this._tipLeave(); this.manager?.pickRecentWindow(w); }}
           ><span class="sess">${w.index}</span><span class="wname">${this._tabLabel(w)}</span><span
               class="close"
-              aria-label="Remove from Recent (does not close the window)"
-              @mouseenter=${(e) => { e.stopPropagation(); this._tipEnter(e, closeTabTip(w.active)); }}
+              aria-label=${isWindow ? 'Remove from Recent (does not close the window)' : 'Remove from Recent (it stays in the copy panel)'}
+              @mouseenter=${(e) => { e.stopPropagation(); this._tipEnter(e, isWindow ? closeTabTip(w.active) : `Remove from Recent — the ${kindTraits(kindOf(w)).noun} stays in the copy panel (${chord('G')}).`); }}
               @mouseleave=${(e) => { e.stopPropagation(); this._tipEnter({ currentTarget: e.currentTarget.closest('.tab') }, tip); }}
               @click=${(e) => { e.stopPropagation(); this._tipLeave(); this.manager?.removeRecent(w); }}
             >×</span></button></span>

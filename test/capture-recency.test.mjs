@@ -112,3 +112,15 @@ test('pruneRecency does not mutate what it is given', () => {
   assert.equal(accessed.size, 1);
   assert.equal(gone.size, 0, 'the caller decides whether to adopt the result');
 });
+
+test('a view item that is not a window is never tombstoned against the directory', () => {
+  // Marks keep their recency in the same map (view-item.js); they are not in
+  // layout.allWindows and are forgotten by their owner, not by this prune.
+  const res = pruneRecency({
+    accessed: new Map([['@1', 1], ['mark:abc', 2]]), gone: new Map(),
+    liveIds: new Set(['@1']), now: 0,
+  });
+  assert.equal(res.changed, false);
+  assert.equal(res.accessed.get('mark:abc'), 2);
+  assert.equal(res.gone.has('mark:abc'), false);
+});

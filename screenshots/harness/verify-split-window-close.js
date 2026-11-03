@@ -32,7 +32,7 @@ function check(name, ok, detail = '') {
 const mgr = (fn, arg) => page.evaluate(([f, a]) => eval(f)(window.splitManager, a), [fn.toString(), arg]);
 const panes = () => mgr((m) => m.units.map((u) => u._targetWindowId || u.layout?.activeWindowId));
 const count = () => mgr((m) => m.units.length);
-const strip = () => mgr((m) => m.recentWindows.map((e) => e.id));
+const strip = () => mgr((m) => m.recentItems.map((e) => e.id));
 
 // What the app should pick when `gone` closes under view `i`: the next strip entry to
 // the right, wrapping, that is not `gone` and not shown in another view.
@@ -58,7 +58,7 @@ async function settle(i, ms = 6000) {
 
 async function visitFresh(session) {
   return mgr(async (m, s) => {
-    const held = new Set(m.recentWindows.map((e) => e.id));
+    const held = new Set(m.recentItems.map((e) => e.id));
     for (const u of m.units) held.add(u.layout?.activeWindowId);
     const fresh = (m._placements || []).find((p) => !held.has(p.id) && (!s || p.session === s));
     if (!fresh) return null;
@@ -89,7 +89,7 @@ async function main() {
     m.sidebar.collapsed = true;
     for (const id of [...m.pip.windowIds()]) m.pip.removeWindow(id);
     for (const u of m.units.slice(1)) m.removeUnit(u);
-    for (const e of [...m.recentWindows]) m.removeRecent(e);
+    for (const e of [...m.recentItems]) m.removeRecent(e);
     m.setRecentsMax(8);
   });
   await sleep(1200);
@@ -148,7 +148,7 @@ async function main() {
   order = await strip();
   p = await panes();
   want = expectedNext(order, p[1], [p[0]]);
-  await mgr((m, id) => m.removeRecent(m.recentWindows.find((e) => e.id === id)), p[1]);
+  await mgr((m, id) => m.removeRecent(m.recentItems.find((e) => e.id === id)), p[1]);
   await sleep(2500);
   q = await panes();
   check('× on the tab of the other view\'s window keeps that view', (await count()) === 2);

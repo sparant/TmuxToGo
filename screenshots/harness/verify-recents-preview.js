@@ -47,7 +47,7 @@ const mgr = (fn, arg) => page.evaluate(([f, a]) => eval(f)(window.splitManager, 
 // between the two, so every assertion below reads both.
 const strip = () => mgr((m) => ({
   tabs: (m.toolbar.recent || []).map((e) => e.id),          // drawn
-  entries: m.recentWindows.map((e) => e.id),                // durable
+  entries: m.recentItems.map((e) => e.id),                // durable
   held: m.toolbar.recentHeld,
   previewed: m.pip.windowIds(),
 }));
@@ -74,7 +74,7 @@ async function walk(steps) {
 // filling the strip and useless for asserting that the strip GREW.
 async function visitFresh() {
   const landed = await mgr(async (m) => {
-    const held = new Set(m.recentWindows.map((e) => e.id));
+    const held = new Set(m.recentItems.map((e) => e.id));
     const fresh = (m._placements || []).find((p) => !held.has(p.id));
     if (!fresh) return null;
     m.goToWindow(fresh.id, fresh.session);
@@ -126,7 +126,7 @@ async function main() {
   await mgr((m) => {
     for (const id of [...m.pip.windowIds()]) m.pip.removeWindow(id);
     m.pip.setHidden(false);
-    for (const e of [...m.recentWindows]) m.removeRecent(e);
+    for (const e of [...m.recentItems]) m.removeRecent(e);
   });
   await sleep(600);
 
@@ -206,7 +206,7 @@ async function main() {
   // ---- 3. releasing the window puts the tab back where it was ----------------
   const beforeRelease = (await strip()).entries.indexOf(pinned);
   await mgr(async (m, id) => {
-    const e = m.recentWindows.find((x) => x.id === id);
+    const e = m.recentItems.find((x) => x.id === id);
     m.goToWindow(id, e ? e.session : '');
     for (let i = 0; i < 30; i++) {
       await new Promise((r) => setTimeout(r, 200));
@@ -228,7 +228,7 @@ async function main() {
   // The "Recent ▾" button only renders when the strip has something in it, and it is
   // the only way to the tab-count control — so an all-previewed strip must keep it.
   const all = await mgr(async (m) => {
-    for (const e of [...m.recentWindows]) {
+    for (const e of [...m.recentItems]) {
       if (m.pip.hasWindow(e.id)) continue;
       m.goToWindow(e.id, e.session);
       for (let i = 0; i < 30; i++) {
@@ -238,7 +238,7 @@ async function main() {
       m.toggleFocusedInPreview();
       await new Promise((r) => setTimeout(r, 300));
     }
-    return { previewed: m.pip.windowIds().length, entries: m.recentWindows.length };
+    return { previewed: m.pip.windowIds().length, entries: m.recentItems.length };
   });
   await sleep(1200);
   const empty = await strip();
