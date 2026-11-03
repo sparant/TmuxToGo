@@ -275,9 +275,9 @@ function spinIcon() {
 // SplitManager (a ctrl+wheel on other platforms is still page zoom).
 // The scrollback reader button (reader-view.js).
 const READER_TIP = 'Scrollback reader — a second, read-only view of the focused pane\'s whole history, '
-  + 'opened beside it: in the pane to its right if that one shows a reader, else in a new pane. '
-  + 'Scroll and read there while you keep typing in the live pane; the live pane never goes into '
-  + 'copy mode.\n\n'
+  + 'shown in its place, at the same size. To see both, split (⌃⌥Enter):the new pane '
+  + 'opens on the window the reader was read from, so you can read there while you keep typing '
+  + 'in the live pane; the live pane never goes into copy mode.\n\n'
   + 'It is a snapshot: new output shows as a count in its header — click the count to '
   + 'read again at the end, or ↻ to read again where you are.\n\n'
   + 'A reader is what a pane shows, as a window is: pick a window while it is focused and the window '
@@ -3887,7 +3887,7 @@ class WebtmuxToolbar extends LitElement {
       >${exposeIcon()}</button>
       <button
         class="tbtn"
-        aria-label="Scrollback reader — read the focused pane's history beside it"
+        aria-label="Scrollback reader — read the focused pane's history in its place"
         @mouseenter=${(e) => this._tipEnter(e, READER_TIP)}
         @mouseleave=${() => this._tipLeave()}
         @click=${() => { this._tipLeave(); this.manager?.openReader?.(); }}
