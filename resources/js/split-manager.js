@@ -443,6 +443,37 @@ export class SplitManager {
   _adoptView(view) {
     view.head.unit = view;
     view.region.addEventListener('mousedown', () => this.focus(view), true);
+    view.region.addEventListener('mouseenter', () => this._pointPane(this._paneOf(view)));
+    view.region.addEventListener('mouseleave', (e) => {
+      // Into a reader shown over this pane is still this pane.
+      if (!view.region.contains(e.relatedTarget)) this._pointPane(null);
+    });
+  }
+
+  // ---- the pane under the pointer ----------------------------------------------
+  //
+  // The other way round from a hovered recents tab throbbing the pane that shows its
+  // window (onHoverPreviewChange): pointing at a pane makes everything that stands
+  // for what it shows glow — its window's recents tab and windows-sidebar row, or,
+  // a reader, its capture's row in the copy panel. The same glow (preview-glow.js),
+  // so "this is that" reads the same both ways. Only while split: with one pane
+  // there is nothing to tell apart, and the current tab would light at every move.
+
+  _pointPane(pane) {
+    this._pointed = pane || null;
+    this._paintPointed();
+  }
+
+  _paintPointed() {
+    const pane = this._pointed && leaves(this.tree).length > 1 ? this._pointed : null;
+    const shown = pane ? (pane.cover || pane) : null;
+    const reader = shown && this.readers.includes(shown) ? shown : null;
+    const win = shown && !reader ? (shown.layout?.activeWindowId || '') : '';
+    const session = win ? this.logicalSession(shown) || '' : '';
+    if (this.toolbar) { this.toolbar.paneWindow = win; this.toolbar.paneSession = session; }
+    if (this.sidebar) { this.sidebar.paneWindow = win; this.sidebar.paneSession = session; }
+    if (this.copySidebar) this.copySidebar.paneCapture = reader ? `cap:${reader.id}` : '';
+    if (win || reader) this._syncGlowsSoon();
   }
 
   // Put a new region into the tree beside `from` (the focused view by default), or
@@ -1037,6 +1068,7 @@ export class SplitManager {
   _dropUnit(unit) {
     // Release it if it happens to be hosting a hover preview right now, BEFORE it dies.
     this.hover.forgetUnit(unit);
+    if (this._pointed === unit) this._pointPane(null);
     unit.destroy();   // closes its ws -> the grouped session self-reaps (destroy-unattached)
     unit.region.remove();
     const idx = this.units.indexOf(unit);
@@ -1180,6 +1212,7 @@ export class SplitManager {
 
   // The captures changed (one opened, closed, re-read or went): relist them.
   _capturesChanged() {
+    if (this._pointed) this._paintPointed();
     if (!this.copySidebar) return;
     this.copySidebar.captures = this.captures.map((r) => ({
       id: `cap:${r.id}`,
@@ -1697,6 +1730,7 @@ export class SplitManager {
 
     if (unit === this.focusedUnit) this._pushLayout(unit);
     else this._pushElsewhere();   // another view moved -> refresh what's on screen elsewhere
+    if (this._pointed === unit) this._paintPointed();
     this._paintHead(unit);
 
     if (unit._autoPickPending && unit.layout) this._autoPick(unit);
@@ -3833,7 +3867,7 @@ export class SplitManager {
   // preview is up it is re-done every second: the sidebar and the strip re-render on
   // the layout poll, and an element they rebuild starts its animation from scratch.
   _syncGlowsSoon() {
-    const sync = () => syncGlows([document, ...[this.toolbar, this.sidebar, this.pip].map((el) => el?.shadowRoot)]);
+    const sync = () => syncGlows([document, ...[this.toolbar, this.sidebar, this.pip, this.copySidebar].map((el) => el?.shadowRoot)]);
     requestAnimationFrame(sync);
     const on = !!this.hover.windowId || this.units.some((u) => u.region.classList.contains('holds-hovered'));
     if (on && !this._glowSyncTimer) this._glowSyncTimer = setInterval(sync, 1000);

@@ -375,6 +375,9 @@ class WebtmuxToolbar extends LitElement {
     previewWindow: { type: String },
     previewSession: { type: String },
     previewSource: { type: String },
+    // The window (and session) of the split view under the pointer: its tab glows.
+    paneWindow: { type: String },
+    paneSession: { type: String },
     // Scrollback-buffer dropdown: whether it's open, the server's last report
     // (a tmux.HistoryReport plus an action outcome — see webtty/history.go), the
     // transient banner under it, and the pending "this rebuilds panes" question.
@@ -1758,6 +1761,8 @@ class WebtmuxToolbar extends LitElement {
     this.previewWindow = ''; // window the shared hover preview is showing
     this.previewSession = '';
     this.previewSource = '';
+    this.paneWindow = '';
+    this.paneSession = '';
     // Which recents tab the pointer is on, as this component last told the hover
     // controller — '' for none. Not derivable from `previewWindow` (that is what the
     // preview is SHOWING, which lags the pointer by the enter delay and stays empty
@@ -2960,6 +2965,11 @@ class WebtmuxToolbar extends LitElement {
   // The preview marking for one tab: dashed for the tab the preview came from, the
   // glow for a tab standing for a window previewed from somewhere else.
   _previewClass(w) {
+    // The split view under the pointer shows this tab's window (SplitManager
+    // _paintPointed) — the active tab's too, since it is that view's.
+    if (this.paneWindow === w.id && (!this.paneSession || !w.session || w.session === this.paneSession)) {
+      return 'wt-preview-glow';
+    }
     if (w.active || this.previewWindow !== w.id) return '';
     if (this.previewSource === SOURCE.RECENTS) return 'previewing';
     return glows({
