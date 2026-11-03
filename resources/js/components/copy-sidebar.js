@@ -703,11 +703,13 @@ class WebtmuxCopySidebar extends LitElement {
     ]);
   }
 
-  // ⌃⌥G: open the panel with the keyboard in the marks — or, when it is already
-  // there, close the panel again.
+  // ⌃⌥G: open the panel with the keyboard in the marks — or, open, close it,
+  // pinned or not: the chord asks for exactly that, unlike a click elsewhere,
+  // which a pin is there to ignore. The keyboard goes back to the focused view.
   toggleMarks() {
-    if (!this.collapsed && !this._peeking && this.renderRoot.activeElement?.classList.contains('marks')) {
-      this.dismiss();
+    if (!this.collapsed && !this._peeking) {
+      this.collapsed = true;
+      try { this.manager?.focusedView?.focus?.(); } catch (e) { /* nothing focusable */ }
       return;
     }
     if (this._peeking) this._promotePeek();
@@ -860,7 +862,7 @@ class WebtmuxCopySidebar extends LitElement {
   modeRow() {
     return html`
       <div class="mode-row">
-        <div class="shortcut-hint">Toggle panel: <kbd>${MOD_KEYS[0]}</kbd>+<kbd>${MOD_KEYS[1]}</kbd>+<kbd>=</kbd></div>
+        <div class="shortcut-hint">Toggle panel: <kbd>${MOD_KEYS[0]}</kbd>+<kbd>${MOD_KEYS[1]}</kbd>+<kbd>G</kbd></div>
         <button
           class="mode-btn mode-toggle ${this.copyMode ? 'on' : ''}"
           @mouseenter=${(e) => this._tip.enter(e, `The focused pane is in ${this.copyMode ? 'COPY (scrollback)' : 'NORMAL (input)'} mode.\n`
