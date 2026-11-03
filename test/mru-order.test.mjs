@@ -12,7 +12,7 @@
 // implicit in the old four-liner and would otherwise be free to regress silently.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildMruOrder } from '../resources/js/mru-order.js';
+import { buildMruOrder, pickSplitWindow } from '../resources/js/mru-order.js';
 
 // A window directory entry, shaped like SplitManager._placements (layout.allWindows).
 const win = (id, session = 'services', index = 1) => ({ id, session, index, name: id });
@@ -157,4 +157,35 @@ test('a single window means nowhere to go (the caller does nothing)', () => {
     currentId: '@1',
   });
   assert.equal(order.length, 1);
+});
+
+// ---- pickSplitWindow: the window a new split view opens on ----------------------
+
+const dir = [
+  { id: '@1', session: 'main', index: 0 },
+  { id: '@2', session: 'main', index: 1 },
+  { id: '@3', session: 'main', index: 2 },
+  { id: '@9', session: 'other', index: 0 },
+];
+
+test('a new split opens on the most recently used window no view shows', () => {
+  const accessed = new Map([['@1', 5], ['@2', 9], ['@9', 7]]);
+  const pick = pickSplitWindow({ placements: dir, accessed, occupied: new Set(['@2']) });
+  assert.deepEqual(pick, { id: '@9', session: 'other' });
+});
+
+test('…in any session, through the session the walk visits it in', () => {
+  const accessed = new Map([['@9', 9]]);
+  assert.deepEqual(pickSplitWindow({ placements: dir, accessed, occupied: ['@1'] }), { id: '@9', session: 'other' });
+});
+
+test('…and, every visited window on screen, a never-visited one before none at all', () => {
+  const accessed = new Map([['@1', 5], ['@2', 9]]);
+  const pick = pickSplitWindow({ placements: dir, accessed, occupied: ['@1', '@2'] });
+  assert.equal(pick.id, '@3');
+});
+
+test('every window on screen: nothing to pick (the caller opens a new window)', () => {
+  assert.equal(pickSplitWindow({ placements: dir, occupied: ['@1', '@2', '@3', '@9'] }), null);
+  assert.equal(pickSplitWindow({}), null);
 });

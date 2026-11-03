@@ -212,11 +212,11 @@ func TestAttachScriptKeepsSplitViewAndUTF8(t *testing.T) {
 	if !strings.Contains(attachScript, "HTTP_WEBTMUX_SESSION") {
 		t.Error("attach script no longer reads the injected session header")
 	}
-	if !strings.Contains(attachScript, `new-session -t "$BASE" -s "$NAME"`) {
+	if !strings.Contains(attachScript, `new-session -d -t "$GROUP" -s "$NAME"`) {
 		t.Error("grouped-session attach (mode 1) is missing — split-view would silently mirror regions")
 	}
-	if !strings.Contains(attachScript, "destroy-unattached on") {
-		t.Error("grouped regions must be disposable")
+	if !strings.Contains(attachScript, `set-option -t "$NAME" destroy-unattached on`) {
+		t.Error("grouped regions must be disposable, armed by name")
 	}
 	if !strings.Contains(attachScript, "new-session -A -s") {
 		t.Error("mode 2 must be atomic attach-or-create")
@@ -528,4 +528,98 @@ func TestWrapperReapsOnlyItsOwnRunsLeftover(t *testing.T) {
 	keep2.Close()
 	keep3.Close()
 	_ = third
+}
+
+// A new split starts on the window the browser chose — in the session it was
+// picked through, or a new window — and its grouped session is reaped with the
+// connection in every case, the fallback included. Run against a real tmux: one
+// server holds the sessions, a second gives each attach a terminal.
+func TestAttachScriptStartsASplitOnItsWindow(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("needs tmux")
+	}
+	dir := t.TempDir()
+	sock := filepath.Join(dir, "t.sock")
+	outer := filepath.Join(dir, "o.sock")
+	script := filepath.Join(dir, "attach.sh")
+	if err := os.WriteFile(script, []byte(attachScript), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	run := func(s string, args ...string) string {
+		out, err := exec.Command("tmux", append([]string{"-S", s}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("tmux %v: %v %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	t.Cleanup(func() {
+		exec.Command("tmux", "-S", sock, "kill-server").Run()
+		exec.Command("tmux", "-S", outer, "kill-server").Run()
+	})
+	run(sock, "new-session", "-d", "-s", "main", "-x", "80", "-y", "24")
+	run(sock, "new-window", "-d", "-t", "main:1")
+	run(sock, "new-window", "-d", "-t", "main:2")
+	run(sock, "new-session", "-d", "-s", "other")
+	run(sock, "new-window", "-d", "-t", "other:1")
+	run(sock, "select-window", "-t", "main:0")
+	w2 := run(sock, "display-message", "-p", "-t", "main:2", "#{window_id}")
+	wo := run(sock, "display-message", "-p", "-t", "other:1", "#{window_id}")
+	w0 := run(sock, "display-message", "-p", "-t", "main:0", "#{window_id}")
+	windows := func() int { return len(strings.Split(run(sock, "list-windows", "-t", "=main"), "\n")) }
+
+	attach := func(name, win, sess string) {
+		env := fmt.Sprintf("env WEBTMUX_SOCKET=%s WEBTMUX_SESSION=main HTTP_WEBTMUX_SESSION=%s HTTP_WEBTMUX_WINDOW=%s HTTP_WEBTMUX_WINDOW_SESSION=%s bash %s",
+			sock, name, win, sess, script)
+		if _, err := exec.Command("tmux", "-S", outer, "new-session", "-d", "-x", "100", "-y", "30", env).CombinedOutput(); err != nil {
+			t.Fatal(err)
+		}
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			if exec.Command("tmux", "-S", sock, "has-session", "-t", "="+name).Run() == nil &&
+				run(sock, "display-message", "-p", "-t", "="+name+":", "#{session_attached}") != "0" {
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		t.Fatalf("%s never attached", name)
+	}
+	active := func(name string) string {
+		for _, l := range strings.Split(run(sock, "list-windows", "-t", "="+name, "-F", "#{window_active} #{window_id}"), "\n") {
+			if strings.HasPrefix(l, "1 ") {
+				return strings.TrimPrefix(l, "1 ")
+			}
+		}
+		return ""
+	}
+	check := func(name, want, group string) {
+		t.Helper()
+		if got := active(name); want != "" && got != want {
+			t.Errorf("%s starts on %s, want %s", name, got, want)
+		}
+		if g := run(sock, "display-message", "-p", "-t", "="+name+":", "#{session_group}"); g != group {
+			t.Errorf("%s grouped with %q, want %q", name, g, group)
+		}
+		if d := run(sock, "show-options", "-v", "-t", name, "destroy-unattached"); d != "on" {
+			t.Errorf("%s: destroy-unattached %q — it would outlive its connection", name, d)
+		}
+	}
+
+	attach("web-a", w2, "main")
+	check("web-a", w2, "main")
+	attach("web-b", wo, "other")
+	check("web-b", wo, "other")
+	before := windows()
+	attach("web-c", "new", "main")
+	if windows() != before+1 {
+		t.Errorf("a new split with nothing to show should get a new window")
+	}
+	check("web-c", "", "main")
+	if a := active("web-c"); a == w0 || a == w2 {
+		t.Errorf("web-c starts on an existing window %s", a)
+	}
+	attach("web-d", "@999", "main")
+	check("web-d", w0, "main")
+	if a := active("main"); a != w0 {
+		t.Errorf("the base session's window moved to %s", a)
+	}
 }
