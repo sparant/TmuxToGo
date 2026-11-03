@@ -35,6 +35,7 @@ import { writeAuthority, READ_ONLY_NOTICE } from './write-guard.js';
 import { LinkHealth, LIVE, LOST } from './link-health.js';
 import { HighlightLayer } from './highlight-layer.js';
 import { applyActivity } from './layout-activity.js';
+import { probeVerdict, decisionApplies } from './wheel-probe.js';
 
 // Protocol message types (must match Go constants)
 export const MSG = {
@@ -127,8 +128,10 @@ export const MSG = {
 //                    own the screen get the wheel; a plain shell scrolls history
 //   adaptive-probe — like adaptive, but for the ambiguous no-mouse case it PROBES:
 //                    let the wheel hit the app, then compare the viewport a moment
-//                    later; if it barely changed the app ignored it, so switch to
-//                    history scroll. Decision is cached per (window, command).
+//                    later; if neither the screen nor the rows under the pointer
+//                    changed, the app ignored it, so switch to history scroll.
+//                    Decision is cached per (window, command), and per band of
+//                    rows when only part of the screen reacted (wheel-probe.js).
 export const SCROLL_MODES = ['app', 'buffer', 'adaptive-mode', 'adaptive-probe'];
 
 // Client messages that make webtmux TALK TO TMUX (as opposed to writing bytes to
@@ -264,14 +267,14 @@ export class TerminalUnit {
       this.mouseMode = normalizeMouseMode(stateStore.section('renderer').mouseMode);
     });
     // adaptive-probe state: per-window cached decision + in-flight probe.
-    this._scrollDecisions = new Map();   // windowId -> {cmd, decision:'app'|'buffer', ts}
+    // A decision may be about a band of rows only (see wheel-probe.js).
+    this._scrollDecisions = new Map();   // windowId -> {cmd, decision:'app'|'buffer', band, inside, ts}
     this._probing = false;
     this._probeBefore = null;
     this._probeLines = 0;
+    this._probeRow = -1;
     this.PROBE_DELAY_MS = 130;           // wait this long for the app to react
     this.PROBE_COOLDOWN_MS = 15000;      // reuse a decision this long (refreshed while scrolling)
-    this.PROBE_CELL_FRAC = 0.15;         // >=15% of cells changed => the app reacted
-    this.PROBE_LINE_FRAC = 0.30;         // >=30% of lines changed => the app reacted
     this.layout = null;
     // View we're on (logical session + window), remembered so we can restore it
     // after a reconnect (tty loss) — the fresh attach otherwise resets us to the
@@ -672,7 +675,8 @@ export class TerminalUnit {
       case 'adaptive-mode': return this._modeDecision();
       case 'adaptive-probe': {
         if (this._mouseTracking()) return 'app';
-        const cached = this._probeDecision(this.layout?.activeWindowId || '', this._activeCommand());
+        // No pointer row here, so a verdict about one band of rows doesn't apply.
+        const cached = this._probeDecision(this.layout?.activeWindowId || '', this._activeCommand(), -1);
         return cached || this._modeDecision();   // no probe result yet -> best guess
       }
       default: return 'buffer';
@@ -692,13 +696,14 @@ export class TerminalUnit {
         if (this._mouseTracking()) return 'app';     // app definitively owns the wheel
         const winId = this.layout?.activeWindowId || '';
         const cmd = this._activeCommand();
-        const cached = this._probeDecision(winId, cmd);
+        const row = this._rowAtY(event.clientY);
+        const cached = this._probeDecision(winId, cmd, row);
         if (cached) return cached;
-        // No fresh decision. Only wheel-UP (entering history) is worth probing;
-        // let wheel-down pass through until we have a verdict.
+        // No fresh decision for this spot. Only wheel-UP (entering history) is
+        // worth probing; let wheel-down pass through until we have a verdict.
         if (event.deltaY < 0) {
           if (this._probing) this._probeLines += lines;
-          else this._beginProbe(winId, cmd, lines);
+          else this._beginProbe(winId, cmd, lines, row);
         }
         return 'app';   // pass through while probing
       }
@@ -758,21 +763,25 @@ export class TerminalUnit {
     return p ? (p.command || '') : '';
   }
 
-  // Cached probe verdict for (winId, cmd), or null if absent/stale/for another
-  // command. A hit refreshes the timestamp so continuous scrolling never re-probes.
-  _probeDecision(winId, cmd) {
+  // Cached probe verdict for (winId, cmd) at viewport row `row`, or null if
+  // absent/stale/for another command, or about a band of rows the pointer isn't
+  // in (or is, for a verdict about everywhere else). A hit refreshes the timestamp
+  // so continuous scrolling never re-probes.
+  _probeDecision(winId, cmd, row) {
     const e = this._scrollDecisions.get(winId);
     if (!e || e.cmd !== cmd) return null;
     if (Date.now() - e.ts > this.PROBE_COOLDOWN_MS) return null;
+    if (!decisionApplies(e, row)) return null;
     e.ts = Date.now();
     return e.decision;
   }
 
-  _beginProbe(winId, cmd, lines) {
+  _beginProbe(winId, cmd, lines, row) {
     this._probing = true;
     this._probeWin = winId;
     this._probeCmd = cmd;
     this._probeLines = lines;
+    this._probeRow = row;
     this._probeBefore = this._snapshotViewport();
     setTimeout(() => this._finishProbe(), this.PROBE_DELAY_MS);
   }
@@ -784,9 +793,12 @@ export class TerminalUnit {
       this._probeBefore = null;
       return;
     }
-    const reacted = this._viewportReacted(this._probeBefore, this._snapshotViewport());
-    const decision = reacted ? 'app' : 'buffer';
-    this._scrollDecisions.set(this._probeWin, { cmd: this._probeCmd, decision, ts: Date.now() });
+    const v = probeVerdict(this._probeBefore, this._snapshotViewport(),
+      this.terminal.cols || 80, this._probeRow);
+    const decision = v.reacted ? 'app' : 'buffer';
+    this._scrollDecisions.set(this._probeWin, {
+      cmd: this._probeCmd, decision, band: v.band, inside: v.inside, ts: Date.now(),
+    });
     // The app ignored the wheel -> replay the ticks we swallowed into tmux history.
     if (decision === 'buffer' && this._probeLines > 0) {
       if (!this.inCopyMode) {
@@ -811,28 +823,6 @@ export class TerminalUnit {
       out.push(ln ? ln.translateToString(true) : '');
     }
     return out;
-  }
-
-  // "Did the screen change substantially?" — count differing lines and, position
-  // by position, differing cells; a real scroll shifts most of both, while a
-  // spinner/clock/cursor touches only a sliver. Either fraction crossing its
-  // threshold counts as a reaction.
-  _viewportReacted(before, after) {
-    if (!before || !after) return false;
-    const rows = Math.min(before.length, after.length);
-    if (!rows) return false;
-    let changedLines = 0, changedCells = 0;
-    for (let i = 0; i < rows; i++) {
-      const a = before[i], b = after[i];
-      if (a === b) continue;
-      changedLines++;
-      const n = Math.max(a.length, b.length);
-      for (let j = 0; j < n; j++) { if (a[j] !== b[j]) changedCells++; }
-    }
-    const cols = this.terminal.cols || 80;
-    const cellFrac = changedCells / (rows * cols);
-    const lineFrac = changedLines / rows;
-    return cellFrac >= this.PROBE_CELL_FRAC || lineFrac >= this.PROBE_LINE_FRAC;
   }
 
   // Click-to-focus, click-and-drag to select, and edge auto-scroll.
