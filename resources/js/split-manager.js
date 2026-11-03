@@ -456,8 +456,8 @@ export class SplitManager {
   // window (onHoverPreviewChange): pointing at a pane makes everything that stands
   // for what it shows glow — its window's recents tab and windows-sidebar row, or,
   // a reader, its capture's row in the copy panel. The same glow (preview-glow.js),
-  // so "this is that" reads the same both ways. Only while split: with one pane
-  // there is nothing to tell apart, and the current tab would light at every move.
+  // so "this is that" reads the same both ways. Only while split, and only for a pane
+  // other than the focused one, whose tab and row are already lit as current.
 
   _pointPane(pane) {
     this._pointed = pane || null;
@@ -465,8 +465,18 @@ export class SplitManager {
   }
 
   _paintPointed() {
-    const pane = this._pointed && leaves(this.tree).length > 1 ? this._pointed : null;
+    // Not the focused pane: its tab and row already wear the focus red.
+    const pane = this._pointed && leaves(this.tree).length > 1 && this._pointed !== this._focusedPane()
+      ? this._pointed : null;
     const shown = pane ? (pane.cover || pane) : null;
+    // The pane itself takes the blue hover border a pointed-at recents tab or sidebar
+    // row wears (index.html .region.pointed), so the pane reads as hovered too.
+    const region = pane?.region || null;
+    if (this._pointedRegion !== region) {
+      this._pointedRegion?.classList.remove('pointed');
+      region?.classList.add('pointed');
+      this._pointedRegion = region;
+    }
     const reader = shown && this.readers.includes(shown) ? shown : null;
     const win = shown && !reader ? (shown.layout?.activeWindowId || '') : '';
     const session = win ? this.logicalSession(shown) || '' : '';
@@ -1701,6 +1711,7 @@ export class SplitManager {
       v.region.classList.toggle('focused', v === f);
       if (v.head) v.head.focused = v === f;
     }
+    if (this._pointed) this._paintPointed();
   }
 
   // Forward a unit's layout to the shared sidebar ONLY when it is the focused
