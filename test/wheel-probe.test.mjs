@@ -133,6 +133,49 @@ test('a shell recalling a line already on screen is not mistaken for a scroll', 
   assert.equal(probeVerdict(before, after, 10).reacted, false);
 });
 
+// Claude Code's inline mode anchors the prompt box to the bottom, so a taller
+// history entry grows the box upward and pushes everything above it up a row.
+function tallScreen(promptLines) {
+  const grow = promptLines.length - 1;
+  const s = blank(24);
+  for (let i = 0; i < 20; i++) s[i] = `output line ${i + grow} with some ordinary text in it`;
+  const top = 21 - promptLines.length - 1;
+  s[top] = '╭' + '─'.repeat(70) + '╮';
+  promptLines.forEach((t, j) => { s[top + 1 + j] = '│ > ' + t; });
+  s[21] = '╰' + '─'.repeat(70) + '╯';
+  s[22] = '  ? for shortcuts';
+  return s;
+}
+
+test('a taller history entry: the output scrolled, but the prompt is what the pointer hit', () => {
+  const before = tallScreen(['']);
+  const after = tallScreen(['fix the flaky reconnect test', 'and then run the whole suite']);
+  assert.ok(scrollShift(before, after).rows >= 3, 'the output really did move');
+  const v = probeVerdict(before, after, 20);
+  assert.equal(v.reacted, true);
+  assert.equal(v.inside, true);
+  assert.ok(v.band, 'a verdict about the prompt rows, not the whole window');
+  assert.equal(decisionApplies(v, 20), true);
+  assert.equal(decisionApplies(v, 19), true);
+  assert.equal(decisionApplies(v, 5), false, 'over the output: probe again, do not feed the prompt');
+  // On the box's bottom border, still the prompt.
+  assert.deepEqual(probeVerdict(before, after, 21).band, v.band);
+});
+
+test('a taller history entry with the pointer over the output: the output moved under it', () => {
+  // The rows under the pointer visibly scrolled, so passing through is what the
+  // screen showed — left alone deliberately.
+  const v = probeVerdict(tallScreen(['']), tallScreen(['fix the flaky reconnect test', 'and more']), 5);
+  assert.deepEqual(v, { reacted: true, band: null, inside: true });
+});
+
+test('a pager scroll with the pointer on its status line still reacts everywhere', () => {
+  // The status line is edited in place, not rewritten, so it never claims the
+  // pointer for a local verdict.
+  assert.deepEqual(probeVerdict(pagerScreen(10), pagerScreen(7), 23),
+    { reacted: true, band: null, inside: true });
+});
+
 test('missing snapshots are no reaction', () => {
   assert.equal(probeVerdict(null, [], 0).reacted, false);
   assert.equal(probeVerdict([], [], 0).reacted, false);

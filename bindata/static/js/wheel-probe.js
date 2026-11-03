@@ -19,7 +19,10 @@
 //
 // The verdict carries the band of rows it is about, so scrolling over the prompt
 // and scrolling over the output above it can get different answers in the same
-// window.
+// window. Both kinds can happen at once — a recalled history entry taller than
+// the last one grows the prompt box and pushes the output up a row — so the rows
+// a scroll offset explains are told apart from the rows it doesn't, and the row
+// under the pointer decides which reaction the wheel caused.
 //
 // Dependency-free so it loads under node for the unit tests.
 
@@ -108,19 +111,17 @@ export function probeVerdict(before, after, pointerRow) {
   const rows = Math.min(before.length, after.length);
   if (!rows) return none;
 
+  const whole = { reacted: true, band: null, inside: true };
   const shift = scrollShift(before, after);
-  if (shift.rows >= SHIFT_MIN_ROWS && shift.rows >= SHIFT_ROW_FRAC * shift.changed) {
-    return { reacted: true, band: null, inside: true };
-  }
+  const scrolled = shift.rows >= SHIFT_MIN_ROWS && shift.rows >= SHIFT_ROW_FRAC * shift.changed;
+  // A row the scroll moved into place is not rewritten, whatever its text did.
+  const moved = (i) => scrolled && after[i] !== before[i] && after[i] === before[i + shift.k];
 
   const rewritten = [];
   for (let i = 0; i < rows; i++) {
-    if (rowRewritten(before[i], after[i])) rewritten.push(i);
+    if (!moved(i) && rowRewritten(before[i], after[i])) rewritten.push(i);
   }
-  if (!rewritten.length) return none;
-  if (rewritten.length / rows >= REPAINT_ROW_FRAC) {
-    return { reacted: true, band: null, inside: true };
-  }
+  if (rewritten.length / rows >= REPAINT_ROW_FRAC) return whole;
 
   const near = POINTER_NEAR_ROWS;
   const pad = (lo, hi) => [Math.max(0, lo - near), Math.min(rows - 1, hi + near)];
@@ -136,6 +137,10 @@ export function probeVerdict(before, after, pointerRow) {
       return { reacted: true, band: pad(lo, hi), inside: true };
     }
   }
+  // The pointer is on scrolled rows (or on rows nothing touched, beside a scroll):
+  // the program moved its view, and that holds wherever the wheel is.
+  if (scrolled) return whole;
+  if (!rewritten.length) return none;
   // Something was rewritten, just not where the pointer is: scrolling HERE goes to
   // the buffer, but this answer says nothing about the rows that did react.
   return {
