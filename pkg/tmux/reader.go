@@ -367,39 +367,54 @@ const ReaderMarkContext = 8
 // ReaderMark reads what a mark set on the LIVE pane needs: the logical line the
 // pane's cursor is on and the ReaderMarkContext lines above it, oldest first —
 // the same -J lines a snapshot holds, so the browser finds the mark again in
-// any reader of this pane (scrollback-marks.js). The cursor's row is only known
-// after one tmux call, so this is two; a line arriving in between moves the
-// mark by that line at most.
+// any reader of this pane (scrollback-marks.js). In copy mode the cursor is
+// copy mode's own, wherever it is in the history (a drag-select puts it there).
+// The cursor's row is only known after one tmux call, so this is two; a line
+// arriving in between moves the mark by that line at most.
 func (s *CaptureStore) ReaderMark(windowID, paneID string) (ReaderInfo, []string, error) {
 	target, err := s.readerTarget(windowID, paneID)
 	if err != nil {
 		return ReaderInfo{}, nil, err
 	}
-	out, err := s.run("display-message", "-p", "-t", target, readerFormat+" #{cursor_y}")
+	out, err := s.run("display-message", "-p", "-t", target, readerFormat+
+		" #{cursor_y} #{?pane_in_mode,#{copy_cursor_y},-} #{?pane_in_mode,#{scroll_position},-}")
 	if err != nil {
 		return ReaderInfo{}, nil, err
 	}
-	head := strings.TrimSpace(out)
-	cut := strings.LastIndexByte(head, ' ')
-	if cut < 0 {
-		return ReaderInfo{}, nil, fmt.Errorf("reader: unexpected pane info %q", head)
+	f := strings.Fields(strings.TrimSpace(out))
+	if len(f) < 4 {
+		return ReaderInfo{}, nil, fmt.Errorf("reader: unexpected pane info %q", out)
 	}
-	info, err := parseReaderInfo(head[:cut])
+	info, err := parseReaderInfo(strings.Join(f[:len(f)-3], " "))
 	if err != nil {
 		return ReaderInfo{}, nil, err
 	}
-	cy, err := strconv.Atoi(head[cut+1:])
-	if err != nil || cy < 0 {
-		return ReaderInfo{}, nil, fmt.Errorf("reader: unexpected cursor row %q", head[cut+1:])
+	row, ok := markRow(f[len(f)-3], f[len(f)-2], f[len(f)-1])
+	if !ok {
+		return ReaderInfo{}, nil, fmt.Errorf("reader: unexpected cursor row %q", strings.Join(f[len(f)-3:], " "))
 	}
 	// Plenty of rows back, so wrapped lines cannot leave the context short; the
 	// first line may be cut by the range, so it is dropped when not needed.
 	text, err := s.run("capture-pane", "-p", "-J",
-		"-S", "-"+strconv.Itoa(4*(ReaderMarkContext+1)), "-E", strconv.Itoa(cy), "-t", target)
+		"-S", strconv.Itoa(row-4*(ReaderMarkContext+1)), "-E", strconv.Itoa(row), "-t", target)
 	if err != nil {
 		return ReaderInfo{}, nil, err
 	}
 	return info, markLines(text, info.HistSize), nil
+}
+
+// markRow is the capture-pane line (0 = the top of the screen, negative = the
+// history) a mark goes on: copy mode's cursor when the pane is in copy mode —
+// its screen row, scrolled scrollPos lines up into the history — else the
+// pane's cursor row. copyY and scrollPos are "-" outside copy mode.
+func markRow(cursorY, copyY, scrollPos string) (int, bool) {
+	if cy, err := strconv.Atoi(copyY); err == nil && cy >= 0 {
+		if sp, err := strconv.Atoi(scrollPos); err == nil && sp >= 0 {
+			return cy - sp, true
+		}
+	}
+	cy, err := strconv.Atoi(cursorY)
+	return cy, err == nil && cy >= 0
 }
 
 // markLines is the last ReaderMarkContext+1 lines of a mark's capture, with the

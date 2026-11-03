@@ -337,6 +337,7 @@ class WebtmuxCopySidebar extends LitElement {
     .mark-row { border-left: 3px solid #f0a742; }
     /* A capture is not a line: the reader's blue, with its ≣. */
     .mark-row.cap-row { border-left-color: #4a9eff; }
+    .mark-row.in-cap { margin-left: 14px; width: calc(100% - 14px); }
     .marks:focus .mark-row.cap-row.cursor { border-left-color: #4a9eff; }
     .cap-icon { color: #4a9eff; }
     .mark-row.cap-row:not(.open) .btext { opacity: 0.75; }
@@ -679,13 +680,23 @@ class WebtmuxCopySidebar extends LitElement {
       g.at = Math.max(g.at, x.at || Date.now());
       return g;
     };
-    for (const c of this.captures) group(c).caps.push(c);
-    for (const m of [...this.marks].sort((a, b) => a.at - b.at)) group(m).list.push(m);
+    // A capture's own marks are listed under it (scrollback-marks.js).
+    const caps = this.captures.map((c) => ({ ...c, marks: [] }));
+    const byKey = new Map(caps.map((c) => [c.key, c]));
+    for (const c of caps) group(c).caps.push(c);
+    for (const m of [...this.marks].sort((a, b) => a.at - b.at)) {
+      const own = m.cap && byKey.get(m.cap);
+      if (own) own.marks.push(m);
+      else group(m).list.push(m);
+    }
     return [...groups.values()].sort((a, b) => b.at - a.at);
   }
 
   _markOrder() {
-    return this._markGroups().flatMap((g) => [...g.caps.map((c) => c.id), ...g.list.map((m) => m.id)]);
+    return this._markGroups().flatMap((g) => [
+      ...g.caps.flatMap((c) => [c.id, ...c.marks.map((m) => m.id)]),
+      ...g.list.map((m) => m.id),
+    ]);
   }
 
   // ⌃⌥G: open the panel with the keyboard in the marks — or, when it is already
@@ -913,9 +924,9 @@ class WebtmuxCopySidebar extends LitElement {
         <button
           class="buf ${focused ? 'focused' : ''}"
           data-buf=${entry.id}
-          @mouseenter=${(e) => this._tip.enter(e, this._hint(entry, focused))}
-          @mouseleave=${() => this._tip.leave()}
-          @click=${() => { this._tip.leave(); this.selectBuffer(entry.id); }}
+          @mouseenter=${(e) => { this._tip.enter(e, this._hint(entry, focused)); if (!empty) this.manager?.hoverBuffer(entry.id); }}
+          @mouseleave=${() => { this._tip.leave(); this.manager?.leaveBuffer(); }}
+          @click=${() => { this._tip.leave(); this.manager?.endBufferPreview(); this.selectBuffer(entry.id); }}
         >
           <span class="btext ${empty ? 'bempty' : ''}">${empty ? 'empty — the next copy lands here' : previewText(entry.text, PREVIEW_CHARS)}</span>
           <span class="bmeta">${this._metaLine(entry, focused, meta)}</span>
@@ -976,7 +987,7 @@ class WebtmuxCopySidebar extends LitElement {
         <div class="marks" tabindex="0" @keydown=${this._marksKey}>
           ${groups.map((g) => html`
             <div class="mgroup">${g.title}</div>
-            ${g.caps.map((c) => this.renderCapture(c))}
+            ${g.caps.map((c) => html`${this.renderCapture(c)}${c.marks.map((m) => this.renderMark(m, ago, true))}`)}
             ${g.list.map((m) => this.renderMark(m, ago))}
           `)}
         </div>
@@ -995,15 +1006,16 @@ class WebtmuxCopySidebar extends LitElement {
     `;
   }
 
-  renderMark(m, ago) {
+  // inCap: listed under the capture it belongs to.
+  renderMark(m, ago, inCap = false) {
     const cursor = m.id === this.markCursor;
     const previewing = m.id === this.previewMarkId;
     return html`
       <button
-        class="buf mark-row ${cursor ? 'cursor' : ''} ${previewing ? 'previewing' : ''}"
+        class="buf mark-row ${inCap ? 'in-cap' : ''} ${cursor ? 'cursor' : ''} ${previewing ? 'previewing' : ''}"
         tabindex="-1"
         data-mark=${m.id}
-        @mouseenter=${(e) => { this._tip.enter(e, this._markHint(m)); this.manager?.hoverMark(m.id); }}
+        @mouseenter=${(e) => { this._tip.enter(e, this._markHint(m, inCap)); this.manager?.hoverMark(m.id); }}
         @mouseleave=${() => { this._tip.leave(); this.manager?.leaveMark(); }}
         @click=${() => { this._tip.leave(); this._chooseMark(m.id); }}
       >
@@ -1057,10 +1069,14 @@ class WebtmuxCopySidebar extends LitElement {
       + '× deletes it, and the view with it.';
   }
 
-  _markHint(m) {
+  _markHint(m, inCap = false) {
     return `${m.title || m.windowId}\n${m.text.trim() || '(a blank line)'}\n\n`
-      + 'Point to preview it in a reader of its window · click to keep it there · × forgets it.\n'
-      + 'The mark stays until its line has left the buffer.';
+      + (inCap
+        ? 'Point to preview it in its capture · click to keep it there · × forgets it.\n'
+          + 'It is a mark of the capture above it: found there however the pane has changed since, '
+          + 'and deleted with it.'
+        : 'Point to preview it in a reader of its window · click to keep it there · × forgets it.\n'
+          + 'The mark stays until its line has left the buffer.');
   }
 
   note() {

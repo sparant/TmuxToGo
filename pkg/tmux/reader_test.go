@@ -224,3 +224,57 @@ func TestLiveReaderMarkReadsTheCursorLine(t *testing.T) {
 		t.Fatalf("lines %q", lines)
 	}
 }
+
+func TestMarkRowIsCopyModesCursorInCopyMode(t *testing.T) {
+	for _, c := range []struct {
+		cur, copyY, scroll string
+		want               int
+		ok                 bool
+	}{
+		{"12", "-", "-", 12, true},   // normal mode: the pane's cursor
+		{"12", "5", "0", 5, true},    // copy mode at the bottom: its cursor row
+		{"12", "5", "40", -35, true}, // scrolled 40 up: 35 lines into the history
+		{"x", "-", "-", 0, false},
+	} {
+		got, ok := markRow(c.cur, c.copyY, c.scroll)
+		if ok != c.ok || (ok && got != c.want) {
+			t.Errorf("markRow(%q, %q, %q) = %d, %v; want %d, %v", c.cur, c.copyY, c.scroll, got, ok, c.want, c.ok)
+		}
+	}
+}
+
+func TestLiveReaderMarkInCopyModeReadsCopyModesLine(t *testing.T) {
+	run, _ := liveTmux(t)
+	if _, err := run("new-window", "-d", "-t", "live", "-n", "mkc"); err != nil {
+		t.Fatal(err)
+	}
+	pane := liveField(t, run, "live:mkc", "#{pane_id}")
+	if _, err := run("send-keys", "-t", pane, "clear; for i in $(seq 1 200); do echo cm-$i; done", "Enter"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, run, func() bool {
+		out, _ := run("capture-pane", "-p", "-t", pane)
+		return strings.Contains(out, "cm-200")
+	})
+	// Copy mode, scrolled up, the cursor on the top line of the screen.
+	if _, err := run("copy-mode", "-t", pane); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run("send-keys", "-t", pane, "-X", "scroll-up"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run("send-keys", "-t", pane, "-X", "top-line"); err != nil {
+		t.Fatal(err)
+	}
+	top := liveField(t, run, pane, "#{scroll_position} #{copy_cursor_y}")
+	s := newCaptureStoreWithRunner(run, time.Now)
+	_, lines, err := s.ReaderMark("", pane)
+	if err != nil {
+		t.Fatal(err)
+	}
+	screen, _ := run("capture-pane", "-p", "-t", pane, "-S", "-1000")
+	last := lines[len(lines)-1]
+	if !strings.HasPrefix(last, "cm-") || strings.Contains(last, "cm-200") {
+		t.Fatalf("copy mode at %q: marked %q (lines %q)\n%s", top, last, lines, screen[len(screen)-200:])
+	}
+}

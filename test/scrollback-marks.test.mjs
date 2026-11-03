@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   lineHash, newMark, resolveMarks, logicalLines, MarkStore, MARK_CONTEXT, MAX_MARKS,
+  capKey, seesMark, inPageCapture,
 } from '../resources/js/scrollback-marks.js';
 
 const buf = (n, f = (i) => `line ${i}`) => Array.from({ length: n }, (_, i) => f(i));
@@ -75,4 +76,43 @@ test('the store dedupes, caps, prunes by window and survives a round trip', () =
   for (let i = 0; i < MAX_MARKS + 5; i++) s.add(newMark({ windowId: '@1', lines: [`l${i}`] }));
   assert.equal(s.marks.length, MAX_MARKS);
   assert.equal(lineHash('').length, 8);
+});
+
+test('a mark of a capture is seen by that capture, not by this page\'s other ones', () => {
+  const mine = capKey(1, 'tabA');
+  const m = newMark({ windowId: '@1', lines: ['x'], cap: mine });
+  assert.equal(seesMark(m, mine, 'tabA'), true);
+  assert.equal(seesMark(m, capKey(2, 'tabA'), 'tabA'), false);
+});
+
+test('a mark of no capture, or of another page\'s capture, is an ordinary mark everywhere', () => {
+  const plain = newMark({ windowId: '@1', lines: ['x'] });
+  const foreign = newMark({ windowId: '@1', lines: ['x'], cap: capKey(1, 'tabB') });
+  assert.equal(seesMark(plain, capKey(2, 'tabA'), 'tabA'), true);
+  assert.equal(seesMark(foreign, capKey(2, 'tabA'), 'tabA'), true);
+});
+
+test('the same line marked in two captures is two marks; a capture\'s marks go with it', () => {
+  const store = new MarkStore();
+  const a = store.add(newMark({ windowId: '@1', lines: ['ctx', 'x'], cap: 'tabA:1' }));
+  const b = store.add(newMark({ windowId: '@1', lines: ['ctx', 'x'], cap: 'tabA:2' }));
+  assert.notEqual(a.id, b.id);
+  assert.deepEqual(store.ofCapture('tabA:1').map((m) => m.id), [a.id]);
+  store.release(a.id);
+  assert.equal(store.get(a.id).cap, '');
+  assert.deepEqual(store.ofCapture('tabA:1'), []);
+});
+
+test('a mark\'s capture survives the store\'s round trip', () => {
+  const store = new MarkStore();
+  store.add(newMark({ windowId: '@1', lines: ['x'], cap: 'tabA:3' }));
+  const again = new MarkStore();
+  again.load(JSON.parse(JSON.stringify(store.toJSON())));
+  assert.equal(again.marks[0].cap, 'tabA:3');
+});
+
+test('only a mark of this page\'s capture goes with its capture', () => {
+  assert.equal(inPageCapture(newMark({ windowId: '@1', lines: ['x'], cap: 'tabA:1' }), 'tabA'), true);
+  assert.equal(inPageCapture(newMark({ windowId: '@1', lines: ['x'], cap: 'tabB:1' }), 'tabA'), false);
+  assert.equal(inPageCapture(newMark({ windowId: '@1', lines: ['x'] }), 'tabA'), false);
 });

@@ -17,6 +17,15 @@
 // A mark set on the LIVE pane is set on the cursor's line — usually the prompt,
 // which goes on to collect what you type after it. That line is matched as a
 // PREFIX: "$ " still finds "$ make test".
+//
+// A mark can belong to a CAPTURE (a reader's copy of the buffer): one set in a
+// reader belongs to that reader's copy, and one set on a live pane takes a
+// capture of the pane first and belongs to that. It is found in its capture,
+// which keeps it however the pane goes on (a full-screen program redrawing
+// itself would otherwise take the line away), and goes with the capture. Captures
+// live in one page, so a mark names its capture with this page's TAB_ID: in any
+// other page (another browser, after a reload) it is an ordinary mark of its
+// pane again (seesMark).
 
 // The lines above a marked line that it keeps (pkg/tmux ReaderMarkContext).
 export const MARK_CONTEXT = 8;
@@ -46,7 +55,7 @@ function newId() {
 // context). prefix: the line may grow after it (a live pane's cursor line). An
 // empty cursor line names nothing, so the mark goes on the last line above it
 // with anything on it, matched whole.
-export function newMark({ windowId, paneId = '', title = '', lines, prefix = false, now = Date.now() }) {
+export function newMark({ windowId, paneId = '', title = '', lines, prefix = false, cap = '', now = Date.now() }) {
   const ls = (lines || []).map(trimEnd);
   if (prefix) {
     while (ls.length > 1 && !ls[ls.length - 1]) { ls.pop(); prefix = false; }
@@ -61,14 +70,36 @@ export function newMark({ windowId, paneId = '', title = '', lines, prefix = fal
     h: lineHash(text),
     ctx: ls.slice(Math.max(0, ls.length - 1 - MARK_CONTEXT), -1).map(lineHash),
     prefix: !!prefix,
+    cap: String(cap || ''),
     at: now,
   };
+}
+
+// This page, for naming its captures (see the top).
+export const TAB_ID = Math.random().toString(36).slice(2, 10);
+
+// The capture key of reader `id` in this page — what a mark of it carries.
+export function capKey(id, tab = TAB_ID) {
+  return `${tab}:${id}`;
+}
+
+// Is `m` a mark of one of this page's captures? Only then does it go with its
+// capture rather than with what a read of its pane finds.
+export function inPageCapture(m, tab = TAB_ID) {
+  return !!m.cap && m.cap.startsWith(`${tab}:`);
+}
+
+// Does the reader whose capture key is `key` look for mark `m`? Its own marks,
+// and marks of no capture — or of a capture in another page, which are ordinary
+// marks here. Not the marks of this page's other captures.
+export function seesMark(m, key, tab = TAB_ID) {
+  return m.cap === key || !inPageCapture(m, tab);
 }
 
 // Same line, same place: setting a mark twice is one mark.
 export function sameMark(a, b) {
   return a.windowId === b.windowId && a.paneId === b.paneId && a.h === b.h
-    && a.prefix === b.prefix && a.ctx.join() === b.ctx.join();
+    && a.prefix === b.prefix && (a.cap || '') === (b.cap || '') && a.ctx.join() === b.ctx.join();
 }
 
 // Where each mark's line is in `lines` (a buffer's logical lines, oldest first):
@@ -135,6 +166,19 @@ export class MarkStore {
     return this.marks.find((m) => m.id === id) || null;
   }
 
+  // The marks of capture `key`.
+  ofCapture(key) {
+    return this.marks.filter((m) => m.cap === key);
+  }
+
+  // A mark no longer of its capture: an ordinary mark of its pane.
+  release(id) {
+    const m = this.get(id);
+    if (!m || !m.cap) return;
+    m.cap = '';
+    this._changed();
+  }
+
   remove(ids) {
     const drop = new Set([].concat(ids));
     const n = this.marks.length;
@@ -172,7 +216,7 @@ export class MarkStore {
       .map((m) => ({
         id: m.id, windowId: m.windowId, paneId: String(m.paneId || ''), title: String(m.title || ''),
         text: m.text.slice(0, TEXT_MAX), h: m.h, ctx: m.ctx.slice(-MARK_CONTEXT),
-        prefix: !!m.prefix, at: Number(m.at) || 0,
+        prefix: !!m.prefix, cap: typeof m.cap === 'string' ? m.cap : '', at: Number(m.at) || 0,
       }));
   }
 
