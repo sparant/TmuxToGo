@@ -3997,10 +3997,10 @@ class WebtmuxToolbar extends LitElement {
       <button
         class="mode ${this.copyMode ? 'copy' : ''}"
         aria-label="Copy mode — click to flip"
-        @mouseenter=${(e) => this._tipEnter(e, `The focused pane is in ${this.copyMode ? 'COPY (scrollback)' : 'NORMAL (input)'} mode.\n`
-          + `Click to ${this.copyMode ? 'leave' : 'enter'} copy mode — where the wheel and the arrows walk the pane’s history and a drag selects text to copy.\n\n`
-          + `${this.bufferCount > 1 ? `${this.bufferCount} buffers held — ` : ''}The clipboard is at the bottom of the sidebar (${chord('⇧=')}, tmux ⌃b =): the buffers you have copied, and which one ⌘V pastes.\n\n`
-          + `Shortcut: ${chord('[')} (tmux ⌃b [).`)}
+        @mouseenter=${(e) => this._tipEnter(e, `Copy mode — the focused pane is in ${this.copyMode ? 'COPY (scrollback)' : 'NORMAL (input)'} mode.\n\n`
+          + 'In copy mode the wheel and the arrows walk the pane’s history, and a drag selects text to copy.\n\n'
+          + `${this.bufferCount > 1 ? `${this.bufferCount} buffers held. ` : ''}What you copy is in the clipboard at the bottom of the sidebar (${chord('⇧=')}).\n\n`
+          + `Click to ${this.copyMode ? 'leave' : 'enter'} copy mode · ${chord('[')} (tmux ⌃b [)`)}
         @mouseleave=${() => this._tipLeave()}
         @click=${() => { this._tipLeave(); this.manager?.toggleCopyMode(); }}
       ><span class="mdot"></span>${this.copyMode ? 'COPY' : 'NORMAL'}${

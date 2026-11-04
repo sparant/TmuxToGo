@@ -190,6 +190,9 @@ class WebtmuxHelp extends LitElement {
       line-height: 1.4;
     }
     .note.detail { width: 210px; }
+    /* The note of the control under the pointer carries that control's whole hint:
+       as wide as the hot note is meant to be, a detail's or not. */
+    .note.detail.hot { width: 320px; }
     /* max-content, not auto: an auto width shrinks to the room left of the screen
        edge, so a note's size would depend on where it was placed, and placing it
        depends on its size — a loop. */
@@ -388,7 +391,10 @@ class WebtmuxHelp extends LitElement {
     }
     this._hoverExtras(items, m);
     this._openGroup = open
-      ? { ids: items.filter((it) => it.kind === 'detail').map((it) => it.id), side: facing(open.rect, { width: window.innerWidth, height: window.innerHeight }) }
+      // The hot note is not one of the group: it is placed first, after the intro
+      // card (rank), and the group's notes work around it — the note being read
+      // gets the room.
+      ? { ids: items.filter((it) => it.kind === 'detail' && !it.hot).map((it) => it.id), side: facing(open.rect, { width: window.innerWidth, height: window.innerHeight }) }
       : null;
     // The open section's own note goes right after its details so it is placed
     // near them; inside notes (the terminal) take whatever room is left.
@@ -397,7 +403,9 @@ class WebtmuxHelp extends LitElement {
     // set of notes is up; a different set gets a fresh try at full size.
     const setKey = items.map((it) => `${it.id}:${it.kind}:${it.compact ? 1 : 0}`).join(',');
     if (setKey !== this._setKey) { this._setKey = setKey; this._squeezed = new Set(); }
-    for (const it of items) if (this._squeezed.has(it.id)) it.compact = true;
+    // …except the note of the control under the pointer: it is drawn above the
+    // others, and it is the one carrying that control's hint.
+    for (const it of items) if (this._squeezed.has(it.id) && !it.hot) it.compact = true;
     this._items = items;
     this._layout();
   }
@@ -463,9 +471,10 @@ class WebtmuxHelp extends LitElement {
       + JSON.stringify(this._hot?.rect || null)
       + JSON.stringify(this._items.map((it) => [it.id, it.kind, it.compact, it.hot, it.tip, Math.round(it.rect.left), Math.round(it.rect.top), Math.round(it.rect.right), Math.round(it.rect.bottom)]));
     // Nowhere free for a note: shrink it rather than let it cover another (it
-    // is re-measured on the next render, and placed again).
+    // is re-measured on the next render, and placed again). Not the hot note: a
+    // one-line note has no room for the hint it exists to show.
     for (const it of this._items) {
-      if (placed.get(it.id)?.clean === false && !it.compact) {
+      if (placed.get(it.id)?.clean === false && !it.compact && !it.hot) {
         it.compact = true;
         this._squeezed.add(it.id);
       }
