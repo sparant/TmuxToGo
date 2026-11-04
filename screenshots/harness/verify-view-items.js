@@ -161,7 +161,7 @@ async function main() {
     const r = m.focusedView;
     // The windows ON SCREEN in the other views (one showing a reader shows none).
     const other = [...m.occupiedWindowIds(r.host)];
-    const next = m._replacementFor(r.host, { id: `cap:${r.id}`, session: '' });
+    const next = m._pickWindowFor(r.host, { id: `cap:${r.id}`, session: '' });
     return { reader: `cap:${r.id}`, host: m.units.indexOf(r.host), other, expect: next?.id };
   });
   check('setup: a reader in one of two views', st.host >= 0 && nViews >= 2, JSON.stringify(st));
@@ -183,7 +183,7 @@ async function main() {
   const w = await mgr((m, s) => {
     const u = m.units[s.host];
     const e = m.recentItems.find((x) => x.id === m._shownWindowId(u) && x.session === m.logicalSession(u));
-    return e ? { id: e.id, session: e.session, expect: m._replacementFor(u, e)?.id, other: m._shownWindowId(m.units.find((x) => x !== u)) } : null;
+    return e ? { id: e.id, session: e.session, expect: m._pickWindowFor(u, e)?.id, other: m._shownWindowId(m.units.find((x) => x !== u)) } : null;
   }, st);
   if (w) {
     await mgr((m, e) => m.removeRecent(m.recentItems.find((x) => x.id === e.id && x.session === e.session)), w); await sleep(2000);
