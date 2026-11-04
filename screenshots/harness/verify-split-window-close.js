@@ -1,15 +1,15 @@
 // Verification driver: closing a tmux WINDOW never closes the split VIEW showing it.
-// The view takes the next window instead, picked the way closing a recents tab picks —
-// the next tab to the right, skipping windows another view is showing — and only the
-// view's own ✕ removes a view.
+// The view takes the most recently used window no other view shows instead — the one
+// rule every view that loses its window follows (SplitManager._pickWindowFor) — and
+// only the view's own ✕ removes a view.
 //
 //   1. A window killed under a view (its session survives): the view stays and shows the
-//      next tab along — not whatever tmux fell back to, and never a window the other view
-//      already has.
+//      most recently used free window — not whatever tmux fell back to, and never a
+//      window the other view already has.
 //   2. The same for the first (primary) view.
 //   3. The LAST window of a session killed under a view: the session dies and takes the
 //      view's tmux client with it. The view re-attaches straight away and lands on the
-//      next tab.
+//      most recently used free window.
 //   4. × on the recents tab of a window a view is showing: the view stays and moves on.
 //   5. Ctrl+Alt+D (drop the focused window's tab): the same.
 //
@@ -32,18 +32,17 @@ function check(name, ok, detail = '') {
 const mgr = (fn, arg) => page.evaluate(([f, a]) => eval(f)(window.splitManager, a), [fn.toString(), arg]);
 const panes = () => mgr((m) => m.units.map((u) => u._targetWindowId || u.layout?.activeWindowId));
 const count = () => mgr((m) => m.units.length);
-const strip = () => mgr((m) => m.recentItems.map((e) => e.id));
 
-// What the app should pick when `gone` closes under view `i`: the next strip entry to
-// the right, wrapping, that is not `gone` and not shown in another view.
-function expectedNext(order, gone, others) {
-  const at = order.indexOf(gone);
-  for (let k = 1; k < order.length; k++) {
-    const id = order[(at + k) % order.length];
-    if (id !== gone && !others.includes(id)) return id;
-  }
-  return null;
-}
+// What the app should pick when `gone` closes under a view: the most recently accessed
+// window still on the server that is not `gone` and not shown in another view. Read
+// before the close; worked out here, not by asking the app's own chooser.
+const expectedNext = (gone, others) => mgr((m, a) => {
+  const seq = (id) => m.captureCache.accessed.get(id) ?? 0;
+  const ids = [...new Set((m._placements || []).map((p) => p.id))]
+    .filter((id) => id !== a.gone && !a.others.includes(id));
+  ids.sort((x, y) => seq(y) - seq(x));
+  return ids[0] || null;
+}, { gone, others });
 
 async function settle(i, ms = 6000) {
   for (let t = 0; t < ms; t += 300) {
@@ -100,27 +99,25 @@ async function main() {
   check('setup: two views', (await count()) === 2, (await panes()).join(' '));
 
   // ---- 1. kill the second view's window ---------------------------------------------
-  let order = await strip();
   let p = await panes();
-  let want = expectedNext(order, p[1], [p[0]]);
+  let want = await expectedNext(p[1], [p[0]]);
   tmux(`kill-window -t ${p[1]}`);
   await sleep(2500);
   await settle(1);
   let q = await panes();
   check('a window killed under a view leaves the view in place', (await count()) === 2);
-  check('…which shows the next tab along', q[1] === want, `strip ${order.join(' ')}, killed ${p[1]}, want ${want}, got ${q[1]}`);
+  check('…which shows the most recently used free window', q[1] === want, `killed ${p[1]}, want ${want}, got ${q[1]}`);
   check('…and not the other view\'s window', q[1] !== q[0], q.join(' '));
 
   // ---- 2. the same for the primary ----------------------------------------------------
-  order = await strip();
   p = await panes();
-  want = expectedNext(order, p[0], [p[1]]);
+  want = await expectedNext(p[0], [p[1]]);
   tmux(`kill-window -t ${p[0]}`);
   await sleep(2500);
   await settle(0);
   q = await panes();
   check('the first view keeps its place too', (await count()) === 2);
-  check('…showing the next tab along', q[0] === want, `strip ${order.join(' ')}, killed ${p[0]}, want ${want}, got ${q[0]}`);
+  check('…showing the most recently used free window', q[0] === want, `killed ${p[0]}, want ${want}, got ${q[0]}`);
 
   // ---- 3. the last window of its session --------------------------------------------
   tmux(`new-session -d -s solo -n lonely 'sleep 99999'`);
@@ -129,9 +126,8 @@ async function main() {
   await mgr((m, w) => { m.focus(m.units[1]); m.goToWindow(w.id, 'solo'); }, solo);
   await sleep(2500);
   check('setup: the second view is on a one-window session', (await panes())[1] === solo.id, (await panes()).join(' '));
-  order = await strip();
   p = await panes();
-  want = expectedNext(order, p[1], [p[0]]);
+  want = await expectedNext(p[1], [p[0]]);
   tmux(`kill-window -t ${solo.id}`);
   await sleep(1500);
   await settle(1, 8000);
@@ -139,20 +135,19 @@ async function main() {
   const conn = await mgr((m) => m.units[1]?.isConnected());
   check('killing a session\'s last window keeps the view', (await count()) === 2);
   check('…which re-attaches by itself', conn === true);
-  check('…and shows the next tab along', q[1] === want, `strip ${order.join(' ')}, killed ${p[1]}, want ${want}, got ${q[1]}`);
+  check('…and shows the most recently used free window', q[1] === want, `killed ${p[1]}, want ${want}, got ${q[1]}`);
   check('…not the other view\'s window', q[1] !== q[0], q.join(' '));
 
   // ---- 4. × on the tab of a window a view is showing ------------------------------------
   await mgr((m) => m.focus(m.units[0]));
   await sleep(400);
-  order = await strip();
   p = await panes();
-  want = expectedNext(order, p[1], [p[0]]);
+  want = await expectedNext(p[1], [p[0]]);
   await mgr((m, id) => m.removeRecent(m.recentItems.find((e) => e.id === id)), p[1]);
   await sleep(2500);
   q = await panes();
   check('× on the tab of the other view\'s window keeps that view', (await count()) === 2);
-  check('…which moves on to the next tab', q[1] === want, `strip ${order.join(' ')}, dropped ${p[1]}, want ${want}, got ${q[1]}`);
+  check('…which moves on to the most recently used free window', q[1] === want, `dropped ${p[1]}, want ${want}, got ${q[1]}`);
   check('…and the focused view is untouched', q[0] === p[0], `${p[0]} -> ${q[0]}`);
 
   // ---- 5. Ctrl+Alt+D on the focused view -----------------------------------------------

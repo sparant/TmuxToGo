@@ -40,11 +40,13 @@ class WebtmuxMruSwitcher extends LitElement {
     :host([open]) {
       display: flex;
       position: fixed;
-      /* Just under the toolbar, so the preview in the view below stays readable. */
-      top: calc(var(--wt-toolbar-h, 44px) + 18px);
-      left: 50%;
-      transform: translateX(-50%);
-      max-width: calc(100vw - 32px);
+      /* Centred on the view the walk previews in. SplitManager sets the --mru-*
+         variables from that view's box when it opens the bar; without them it
+         centres on the page. */
+      top: var(--mru-cy, 50%);
+      left: var(--mru-cx, 50%);
+      transform: translate(-50%, -50%);
+      max-width: var(--mru-max-w, calc(100vw - 32px));
       z-index: 70;
       box-sizing: border-box;
       padding: 10px;
