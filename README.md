@@ -280,7 +280,7 @@ A program on the tmux machine — a CLI printing a login URL or a token — can 
 - Cmd/Ctrl+C copies and stays in copy mode (each copy is kept, see [copy buffers](#copy-buffers)); Cmd/Ctrl+V leaves copy mode first so the paste lands at the prompt. Dragging to the pane edge auto-scrolls; the highlight clears after copying.
 - Clipboard copy works over plain-HTTP LAN access, and large pastes don't drop the connection.
 - Scroll modes include an "auto+" default and adaptive wheel modes; Ctrl+Alt+[ toggles copy mode, Ctrl+Alt+Shift+= goes to the [copy buffers](#copy-buffers) in the sidebar.
-- **Click-and-drag selects text even over programs holding the mouse** (Claude Code, vim, htop). The toolbar's mouse-capture dropdown sets who gets a press (`click+drag:`), in the same four steps as the wheel: `app` (the program) / `buf` (the buffer) / `auto` (the program, if it asked for the mouse) / `auto+` (default: clicks to the program, drags select). Shift-drag (⌥-drag on a Mac) always forces a selection.
+- **Click-and-drag selects text even over programs holding the mouse** (Claude Code, vim, htop). The 🖱 mouse-capture menu (one of the toolbar's ⋯ tools) sets who gets a press (`click+drag:`), in the same four steps as the wheel: `app` (the program) / `buf` (the buffer) / `auto` (the program, if it asked for the mouse) / `auto+` (default: clicks to the program, drags select). Shift-drag (⌥-drag on a Mac) always forces a selection.
 - Starting a selection enters copy mode for you; in `auto+`, clicking away leaves it again.
 - **Shift-click moves the far end of the selection you have**, so an overshoot is one click to fix. Shift-drag keeps moving that end, and works over mouse-grabbing programs too. With nothing selected, shift-drag forces a new selection.
 
@@ -290,7 +290,7 @@ tmux keeps a window's history; the browser only ever has its screen. These read 
 
 ![The scrollback reader: a read-only view of a pane's whole history in the pane's place, the find bar matching in it with pinned highlights, and the sidebar listing the window's capture and marks beneath its row](screenshots/scrollback-reader.jpg)
 
-- **Reader** (`Ctrl+Option+R`, or ≣ on the toolbar): a read-only copy of the focused pane's whole history, shown in the pane's place at the same size. Split (`Ctrl+Option+Enter`) to read there while you keep typing in the live pane.
+- **Reader** (`Ctrl+Option+R`, or ≣ among the toolbar's ⋯ tools): a read-only copy of the focused pane's whole history, shown in the pane's place at the same size. Split (`Ctrl+Option+Enter`) to read there while you keep typing in the live pane.
   - It is a snapshot: new output shows as a count in its header. Click the count to read again at the end, or ↻ to read again where you are; **↶ undo** puts back the copy a re-read replaced.
   - ↑ ↓ PgUp PgDn Home End move. `Ctrl+Option+D`, or the view's ✕, closes it; the capture is kept in the sidebar, beneath its window, to show again or delete.
   - A reader is what a view shows, as a window is: it has a recents tab, a stop in the ⌃⌥L switcher and a tile in Exposé.
@@ -301,14 +301,14 @@ tmux keeps a window's history; the browser only ever has its screen. These read 
 
 ### Text size and font
 
-- `Ctrl+Option+=` and `Ctrl+Option+−` make the text bigger and smaller in every view (the 🖱 menu has the same, and a reset). Bigger text means fewer columns, so tmux resizes its windows to match. The size belongs to this browser: a laptop and a big monitor on one tmux server keep their own.
+- `Ctrl+Option+=` and `Ctrl+Option+−` make the text bigger and smaller in every view (the 🖱 menu, among the ⋯ tools, has the same, and a reset). Bigger text means fewer columns, so tmux resizes its windows to match. The size belongs to this browser: a laptop and a big monitor on one tmux server keep their own.
 - The 🖱 menu's **font** list offers the default, the system's terminal font, and every monospaced face installed on this machine from a list of about twenty (Nerd Fonts included), or any face you name. Each is checked in the browser first, and its row says which of the glyphs terminals use (box drawing, blocks, braille spinners, powerline) it draws at one cell wide.
 
 ### Save pane buffer to a file
 
 ![Save replayed: the ⤓ dropdown explains where a save lands up front, and Save confirms the exact path the file was written to](screenshots/save-file.gif)
 
-- Toolbar ⤓ saves the focused pane's buffer — the **entire scrollback** (the default) or just the visible screen: download to the browser, or write a file on the machine webtmux runs on — container-aware, with the save location explained up front and configurable via `WEBTMUX_SAVE_DIR` / `WEBTMUX_PATH_MAP` / `WEBTMUX_HOME` / `WEBTMUX_IN_CONTAINER` (details in the save section below).
+- ⤓ (one of the toolbar's ⋯ tools) saves the focused pane's buffer — the **entire scrollback** (the default) or just the visible screen: download to the browser, or write a file on the machine webtmux runs on — container-aware, with the save location explained up front and configurable via `WEBTMUX_SAVE_DIR` / `WEBTMUX_PATH_MAP` / `WEBTMUX_HOME` / `WEBTMUX_IN_CONTAINER` (details in the save section below).
 
 ### Upload and download files
 
@@ -325,7 +325,7 @@ The file you want is usually on the tmux machine — a build artifact, a log, a 
 
 <img src="screenshots/scrollback-menu.jpg" alt="The ⛁ button (ringed) and its menu: how many lines this window's buffer holds and has used, Resize this window, a New windows default with &quot;Also save it for future tmux servers&quot;, and Clear this window's scrollback" width="23%">
 
-- Toolbar ⛁ shows how many lines the focused window's panes can hold and are holding, with a gauge that turns amber once tmux starts dropping the oldest lines.
+- ⛁ (one of the toolbar's ⋯ tools) shows how many lines the focused window's panes can hold and are holding, with a gauge that turns amber once tmux starts dropping the oldest lines.
 - **New windows** sets `history-limit` for windows created from now on (`set-option -g`), leaving existing ones alone. That lasts only as long as the tmux server, so **Also save it for future tmux servers** writes it into the config tmux actually loaded (`~/.config/tmux/tmux.conf` or `~/.tmux.conf`) and names the file. The write happens on the tmux machine, so it works when webtmux runs in a container.
 - **Resize this window** changes an existing window's buffer, which tmux has no command for. webtmux rebuilds the panes in place — same window, name, index and layout — **keeping the scrollback**, colours included. A running program can't be carried over: if tmux launched the window with a command (`#{pane_start_command}`), the new pane offers to restart it (ticked by default, naming the command); a program you typed at a prompt is killed, and the confirmation says so. To keep one, move it to a new pane with `reptyr` first.
 - **Clear** empties every pane's history in the window, leaving the screen and running programs alone.
@@ -790,7 +790,7 @@ There is **no config file**: every option is a flag, and every flag has a
 
 ### Saving a pane buffer to a file (and running in a container)
 
-The toolbar's ⤓ button downloads the focused pane's buffer to your browser, or
+The toolbar's ⤓ button (behind ⋯) downloads the focused pane's buffer to your browser, or
 writes it to a file **on the machine webtmux runs on** — which may not share a
 filesystem with tmux.
 
