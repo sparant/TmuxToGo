@@ -7,6 +7,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unsafe"
 
 	"github.com/creack/pty"
 )
@@ -143,6 +144,31 @@ func (lcmd *LocalCommand) ResizeTerminal(width int, height int) error {
 	} else {
 		return nil
 	}
+}
+
+// ReassertSize tells the pty's foreground process its size again without
+// changing it. Setting the size the pty already has raises no SIGWINCH, so this
+// sends the one the kernel would have sent for a real change, to the foreground
+// process group (the tmux client, whatever wrapper script started it).
+func (lcmd *LocalCommand) ReassertSize() error {
+	pgrp, err := foregroundPgrp(lcmd.pty)
+	if err != nil {
+		return err
+	}
+	return syscall.Kill(-pgrp, syscall.SIGWINCH)
+}
+
+// foregroundPgrp is tcgetpgrp(3) on the pty master.
+func foregroundPgrp(master *os.File) (int, error) {
+	var pgrp int32
+	_, _, errno := syscall.Syscall(syscall.SYS_IOCTL, master.Fd(), syscall.TIOCGPGRP, uintptr(unsafe.Pointer(&pgrp)))
+	if errno != 0 {
+		return 0, fmt.Errorf("TIOCGPGRP: %w", errno)
+	}
+	if pgrp <= 0 {
+		return 0, fmt.Errorf("pty has no foreground process group")
+	}
+	return int(pgrp), nil
 }
 
 func (lcmd *LocalCommand) closeTimeoutC() <-chan time.Time {

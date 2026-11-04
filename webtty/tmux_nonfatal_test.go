@@ -462,3 +462,61 @@ type refuseCtrl struct{ failCtrl }
 func (c *refuseCtrl) SelectWindow(id string) error {
 	return fmt.Errorf("%w: %s is not in this pane's window list", tmux.ErrRefused, id)
 }
+
+// okSwitchCtrl lets the commands that change what the pane shows succeed.
+type okSwitchCtrl struct{ failCtrl }
+
+func (c *okSwitchCtrl) SelectWindow(string) error   { return nil }
+func (c *okSwitchCtrl) SwitchSession(string) error  { return nil }
+func (c *okSwitchCtrl) NewWindow(string, int) error { return nil }
+
+// winchSlave is a Slave that counts size re-announcements.
+type winchSlave struct{ reasserted int }
+
+func (s *winchSlave) Read([]byte) (int, error)                     { return 0, nil }
+func (s *winchSlave) Write(p []byte) (int, error)                  { return len(p), nil }
+func (s *winchSlave) WindowTitleVariables() map[string]interface{} { return nil }
+func (s *winchSlave) ResizeTerminal(int, int) error                { return nil }
+func (s *winchSlave) ReassertSize() error                          { s.reasserted++; return nil }
+
+// A switch made by the controller is no activity of this pane's tmux client, so
+// under `window-size latest` the window it lands on keeps another client's size
+// until the user types or moves the mouse here. Every successful switch must
+// therefore re-announce the pty's size; a failed one changed nothing and must not.
+func TestASwitchReannouncesThePaneSize(t *testing.T) {
+	cases := []struct {
+		name    string
+		msgType byte
+		payload string
+	}{
+		{"select window", TmuxSelectWindow, "@3"},
+		{"switch session", TmuxSwitchSession, "other"},
+		{"new window", TmuxNewWindow, "0"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, ok := range []bool{true, false} {
+				slave := &winchSlave{}
+				wt, err := New(&recordMaster{}, slave, WithPermitWrite())
+				if err != nil {
+					t.Fatal(err)
+				}
+				if ok {
+					wt.SetTmuxController(&okSwitchCtrl{failCtrl{layout: &tmux.Layout{}}})
+				} else {
+					wt.SetTmuxController(&failCtrl{layout: &tmux.Layout{}})
+				}
+				if err := wt.handleTmuxMessage(tc.msgType, []byte(tc.payload)); err != nil {
+					t.Fatalf("handleTmuxMessage: %v", err)
+				}
+				want := 0
+				if ok {
+					want = 1
+				}
+				if slave.reasserted != want {
+					t.Errorf("succeeded=%v: re-announced %d times, want %d", ok, slave.reasserted, want)
+				}
+			}
+		})
+	}
+}

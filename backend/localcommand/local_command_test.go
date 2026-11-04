@@ -5,6 +5,8 @@ import (
 	"reflect"
 	"testing"
 	"time"
+
+	"webtmux/webtty"
 )
 
 func TestNewFactory(t *testing.T) {
@@ -85,4 +87,63 @@ func TestFactoryNew(t *testing.T) {
 		return
 	}
 
+}
+
+// The server type-asserts its slave to webtty.SizeReasserter; a renamed or
+// re-signatured method would silently turn the window-switch resize off.
+var _ webtty.SizeReasserter = (*LocalCommand)(nil)
+
+// ReassertSize must reach the pty's foreground process even though the size it
+// sets is the one the pty already has (which on its own raises no SIGWINCH).
+func TestReassertSizeSignalsTheForegroundProcess(t *testing.T) {
+	lcmd, err := New("/bin/sh", []string{"-c",
+		`trap 'echo GOT-WINCH' WINCH; echo READY; while :; do sleep 0.05; done`}, nil)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	defer lcmd.Close()
+
+	chunks := make(chan []byte, 64)
+	go func() {
+		for {
+			buf := make([]byte, 256)
+			n, err := lcmd.Read(buf)
+			if n > 0 {
+				chunks <- buf[:n]
+			}
+			if err != nil {
+				close(chunks)
+				return
+			}
+		}
+	}()
+	var out bytes.Buffer
+	waitFor := func(marker string) bool {
+		timeout := time.After(5 * time.Second)
+		for !bytes.Contains(out.Bytes(), []byte(marker)) {
+			select {
+			case c, ok := <-chunks:
+				if !ok {
+					return false
+				}
+				out.Write(c)
+			case <-timeout:
+				return false
+			}
+		}
+		return true
+	}
+	if !waitFor("READY\r\n") {
+		t.Fatalf("shell never got ready: %q", out.String())
+	}
+	if err := lcmd.ResizeTerminal(80, 24); err != nil {
+		t.Fatalf("ResizeTerminal: %v", err)
+	}
+	out.Reset()
+	if err := lcmd.ReassertSize(); err != nil {
+		t.Fatalf("ReassertSize: %v", err)
+	}
+	if !waitFor("GOT-WINCH") {
+		t.Fatalf("no SIGWINCH reached the shell: %q", out.String())
+	}
 }

@@ -169,6 +169,23 @@ func (wt *WebTTY) afterCmd(what string, err error) error {
 	return wt.SendTmuxLayout()
 }
 
+// claimSize follows a command that changed what this connection's client shows.
+// On success it re-announces the pty's size so the window now on screen is sized
+// to THIS view rather than to whichever client touched it last (see
+// SizeReasserter). It passes the command's error through untouched; a failed
+// re-announce is only logged, as the next keystroke here resizes anyway.
+func (wt *WebTTY) claimSize(err error) error {
+	if err != nil {
+		return err
+	}
+	if r, ok := wt.slave.(SizeReasserter); ok {
+		if rerr := r.ReassertSize(); rerr != nil {
+			log.Printf("re-announcing the terminal size failed (ignored): %v", rerr)
+		}
+	}
+	return nil
+}
+
 // sendTmuxError tells the browser why an action did nothing. Best-effort: the
 // message is an explanation, never the thing that costs the user their pane.
 func (wt *WebTTY) sendTmuxError(err error) {
@@ -224,7 +241,7 @@ func (wt *WebTTY) handleTmuxMessage(msgType byte, payload []byte) error {
 		return wt.afterCmd("select pane", wt.tmuxCtrl.SelectPane(string(payload)))
 
 	case TmuxSelectWindow:
-		return wt.afterCmd("select window", wt.tmuxCtrl.SelectWindow(string(payload)))
+		return wt.afterCmd("select window", wt.claimSize(wt.tmuxCtrl.SelectWindow(string(payload))))
 
 	case TmuxSplitPane:
 		return wt.afterCmd("split pane", wt.tmuxCtrl.SplitPane(string(payload) == "h"))
@@ -287,10 +304,10 @@ func (wt *WebTTY) handleTmuxMessage(msgType byte, payload []byte) error {
 			// Index with no session: the pane's own session.
 			menu, session = n, ""
 		}
-		return wt.afterCmd("new window", wt.tmuxCtrl.NewWindow(session, menu))
+		return wt.afterCmd("new window", wt.claimSize(wt.tmuxCtrl.NewWindow(session, menu)))
 
 	case TmuxSwitchSession:
-		return wt.afterCmd("switch session", wt.tmuxCtrl.SwitchSession(string(payload)))
+		return wt.afterCmd("switch session", wt.claimSize(wt.tmuxCtrl.SwitchSession(string(payload))))
 
 	case TmuxRenameWindow:
 		// payload = "<windowID> <new name>"; windowIDs are "@N" (no spaces), so
