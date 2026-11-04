@@ -77,10 +77,12 @@ const TOOLBAR = [
   {
     id: 'tools',
     title: 'Tools',
-    text: 'Split, Exposé, save & transfer, scrollback, mouse modes, copy, preview, sidebar. Point here for each button.',
+    text: 'Copy mode, preview, sidebar — and ⋯ for the rest: split, Exposé, reader, save & transfer, scrollback, mouse. Point here for each button.',
     find: tb('.sidebar-toggle'),
     details: [
-      { id: 'tools.split', title: 'Split view', text: 'Split the focused view; ▾ picks the direction.', keys: [C('%', 'left | right'), C('"', 'top / bottom'), C('X', 'close focused'), C('O', 'next view')], find: tb('.split-wrap .tbtn') },
+      { id: 'tools.fold', title: '⋯ More tools', text: 'Shows or folds away split, Exposé, reader, save & transfer, scrollback, mouse and preview-add. Folded, the recents strip has their room.', keys: [C('V', 'split chooser')], find: tb('.tbtn.fold') },
+      { id: 'tools.split', title: 'Split view', text: 'Split the focused view; ▾ picks the direction.', keys: [C('V', 'choose'), C('%', 'left | right'), C('"', 'top / bottom'), C('X', 'close focused')], find: tb('.split-wrap .tbtn') },
+      { id: 'tools.reader', title: 'Scrollback reader', text: 'The focused pane’s whole history, read-only, in its place.', keys: [C('R', 'open')], find: tb('.tbtn[aria-label^="Scrollback reader"]') },
       { id: 'tools.expose', title: 'Exposé', text: 'Every window of every session as live tiles; type to filter.', keys: [C('F', 'open / close')].concat(IS_MAC ? [R('spread', 'trackpad: open')] : []), find: tb('.tbtn[aria-label^="Exposé"]') },
       { id: 'tools.save', title: 'Save & transfer', text: 'Download the pane’s scrollback or screen, write it to a file there, or copy files/folders between the two machines.', find: tb('.tbtn[aria-label^="Save pane"]') },
       { id: 'tools.history', title: 'Scrollback', text: 'How full this window’s history is; resize it, set the default, clear it.', find: tb('.tbtn[aria-label="Scrollback buffer"]') },

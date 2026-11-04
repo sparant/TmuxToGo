@@ -138,7 +138,7 @@ const SPLIT_TIP = [
   '',
   'Point near the top of a view for its controls: move it left / right / up / down, or close it. Drag a divider to resize.',
   '',
-  `Click for the directions (▾). Shortcuts: ${chord('%')} left | right, ${chord('"')} top / bottom, ${chord('X')} closes the focused view.`,
+  `Click for the directions (▾). Shortcuts: ${chord('V')} chooses a direction, ${chord('%')} left | right, ${chord('"')} top / bottom, ${chord('X')} closes the focused view.`,
 ].join('\n');
 
 // The Exposé button's icon. It used to be ▦ — a grid glyph that, next to the
@@ -432,6 +432,10 @@ class WebtmuxToolbar extends LitElement {
     recentTotal: { type: Number },
     // The split button's ▾ menu (left | right, or top / bottom).
     splitMenuOpen: { type: Boolean },
+    // The folded tools (split, Exposé, reader, save & transfer, scrollback, mouse,
+    // preview add) are on the toolbar. Folded away by default, every time the page
+    // loads: on a laptop the room is the recents strip's.
+    toolsOpen: { type: Boolean },
     // Recents drag-reorder: the tab being dragged, and the insertion GAP the drop
     // would land in (0..n, -1 = not over the strip).
     dragKey: { type: String },
@@ -743,6 +747,10 @@ class WebtmuxToolbar extends LitElement {
       white-space: nowrap;
     }
     .tbtn:hover { border-color: #4a9eff; color: #fff; }
+    /* The folded tools, laid out as if they were the toolbar's own children. */
+    .tools { display: contents; }
+    .tbtn.fold { padding: 0 8px; font-size: 15px; letter-spacing: 1px; }
+    .tbtn.fold.on { border-color: #4a9eff; color: #fff; background: #1d3157; }
     /* Drawn (SVG) icon rather than a glyph: strokes inherit the button's colour,
        so hover/pressed states keep working without per-icon rules. */
     .tbtn.icon { padding: 0 8px; }
@@ -1702,6 +1710,7 @@ class WebtmuxToolbar extends LitElement {
     // sidebar asks kill questions with, anchored at whatever was clicked.
     this._confirm = new ConfirmPopup(this);
     this.splitMenuOpen = false;
+    this.toolsOpen = false;
     this.collapsed = false;
     // Per-window override of which "how long" reading the duration badge shows
     // (see stoplight.js workBadgeModes()) — a plain Map, not a reactive property,
@@ -3174,6 +3183,18 @@ class WebtmuxToolbar extends LitElement {
   // across the WHOLE screen (full height on the right, full width along the bottom) —
   // without the second, a left | right split could only ever be subdivided further,
   // never given a strip that runs the full width under both halves.
+  // Show or fold away the tools. Folding closes any menu a tool had open — its
+  // button is about to go.
+  _toggleTools() {
+    this.toolsOpen = !this.toolsOpen;
+    if (!this.toolsOpen) {
+      this.splitMenuOpen = false;
+      this.mouseMenuOpen = false;
+      if (this.saveOpen) { this.saveOpen = false; this.saveStatus = null; }
+      if (this.historyOpen) this.historyOpen = false;
+    }
+  }
+
   _splitMenu() {
     const pick = (dir, span = false) => { this.splitMenuOpen = false; this.manager?.splitAdd(dir, { span }); };
     const split = (this.manager?.units?.length || 0) > 1;
@@ -3897,103 +3918,122 @@ class WebtmuxToolbar extends LitElement {
       ${this._findBar()}
       ${this._pinChip()}
       <span class="tsep"></span>
-      <span class="split-wrap">
-        <button
-          class="tbtn ${this.splitMenuOpen ? 'on' : ''}"
-          aria-label="Split view — split the focused view"
-          @mouseenter=${(e) => this._tipEnter(e, SPLIT_TIP)}
-          @mouseleave=${() => this._tipLeave()}
-          @click=${() => { this._tipLeave(); this.splitMenuOpen = !this.splitMenuOpen; }}
-        >⊞<span class="caret">▾</span></button>
-        ${this.splitMenuOpen ? this._splitMenu() : ''}
-      </span>
       <button
-        class="tbtn icon"
-        aria-label="Exposé — all windows"
-        @mouseenter=${(e) => this._tipEnter(e, EXPOSE_TIP)}
+        class="tbtn fold ${this.toolsOpen ? 'on' : ''}"
+        aria-label=${this.toolsOpen ? 'Fold the tools away' : 'More tools'}
+        aria-expanded=${this.toolsOpen ? 'true' : 'false'}
+        @mouseenter=${(e) => this._tipEnter(e, `${this.toolsOpen ? 'Fold the tools away' : 'More tools'} — split, Exposé, the scrollback reader, save & transfer, scrollback size, mouse & text, and adding the focused window to the preview.\n\n`
+          + 'Folded, the recents strip has their room.\n\n'
+          + `Click to ${this.toolsOpen ? 'fold them away' : 'show them'} · split from the keyboard: ${chord('V')}`)}
         @mouseleave=${() => this._tipLeave()}
-        @click=${() => { this._tipLeave(); this.manager?.expose?.toggle(); }}
-      >${exposeIcon()}</button>
-      <button
-        class="tbtn"
-        aria-label="Scrollback reader — read the focused pane's history in its place"
-        @mouseenter=${(e) => this._tipEnter(e, READER_TIP)}
-        @mouseleave=${() => this._tipLeave()}
-        @click=${() => { this._tipLeave(); this.manager?.openReader?.(); }}
-      >≣</button>
-      <div class="save-wrap">
+        @click=${() => { this._tipLeave(); this._toggleTools(); }}
+      >${this.toolsOpen ? '›' : '⋯'}</button>
+      ${this.toolsOpen ? html`<span class="tools">
+        <span class="split-wrap">
+          <button
+            class="tbtn ${this.splitMenuOpen ? 'on' : ''}"
+            aria-label="Split view — split the focused view"
+            @mouseenter=${(e) => this._tipEnter(e, SPLIT_TIP)}
+            @mouseleave=${() => this._tipLeave()}
+            @click=${() => { this._tipLeave(); this.splitMenuOpen = !this.splitMenuOpen; }}
+          >⊞<span class="caret">▾</span></button>
+          ${this.splitMenuOpen ? this._splitMenu() : ''}
+        </span>
         <button
-          class="tbtn ${this.saveOpen ? 'on' : ''}"
-          aria-label="Save pane buffer and transfer files"
-          @mouseenter=${(e) => this._tipEnter(e, `Save & transfer — the focused pane's buffer, and whole files.\n\n`
-            + `Save the whole scrollback (default) or just the visible screen: download it to your browser, or write it to a file on the machine tmux runs on.\n\n`
-            + `Transfer whole files and folders between this browser's machine and the machine tmux runs on — the thing you would otherwise open a second terminal and type scp for.\n\n`
-            + `Click for both (▾).`)}
+          class="tbtn icon"
+          aria-label="Exposé — all windows"
+          @mouseenter=${(e) => this._tipEnter(e, EXPOSE_TIP)}
           @mouseleave=${() => this._tipLeave()}
-          @click=${() => { this._tipLeave(); this._toggleSaveMenu(); }}
-        >⤓</button>
-        ${this.saveOpen ? html`
-          <div class="save-backdrop" @click=${() => { this.saveOpen = false; this.saveStatus = null; }}></div>
-          <div class="save-menu ${this.readOnly ? '' : 'wide'}" @click=${(e) => e.stopPropagation()}>
-            ${this._saveScopeRow()}
-            <div class="save-sep"></div>
-            <button class="save-item" @click=${() => this._saveToBrowser()}>⤓&nbsp; ${downloadLabel(this.saveScope)}</button>
-            <div class="save-sep"></div>
-            <div class="save-label">Save on the machine tmux runs on</div>
-            ${this.readOnly ? html`
-              <div class="save-ro">Not available — this server is read-only (started without -w),
-                so it will not write files. The download above needs nothing written anywhere
-                and still works — including for the whole scrollback.</div>
-            ` : html`
-              ${this._saveDirRow()}
-              <div class="save-row">
-                <input
-                  class="save-path"
-                  type="text"
-                  spellcheck="false"
-                  autocomplete="off"
-                  ?disabled=${this._askingForDir()}
-                  placeholder=${this._askingForDir() ? 'name a directory first' : '~/out.txt or ./out.txt'}
-                  @keydown=${(e) => { if (e.key === 'Enter') { e.preventDefault(); this._saveToPath(); } e.stopPropagation(); }}
-                >
-                <button class="save-go" ?disabled=${this._askingForDir()} @click=${() => this._saveToPath()}>${saveButtonLabel(this.saveScope)}</button>
-              </div>
-              ${this._saveHint()}
-            `}
-            ${this._transferSections()}
-            ${this.saveStatus ? html`
-              <div class="save-status ${this.saveStatus.state}">${this.saveStatus.text}</div>
-              ${this.saveStatus.state === 'confirm' ? html`
-                <div class="save-confirm">
-                  <button @click=${() => this._confirmOverwrite()}>Overwrite</button>
-                  <button class="cancel" @click=${() => { this.saveStatus = null; }}>Cancel</button>
+          @click=${() => { this._tipLeave(); this.manager?.expose?.toggle(); }}
+        >${exposeIcon()}</button>
+        <button
+          class="tbtn"
+          aria-label="Scrollback reader — read the focused pane's history in its place"
+          @mouseenter=${(e) => this._tipEnter(e, READER_TIP)}
+          @mouseleave=${() => this._tipLeave()}
+          @click=${() => { this._tipLeave(); this.manager?.openReader?.(); }}
+        >≣</button>
+        <div class="save-wrap">
+          <button
+            class="tbtn ${this.saveOpen ? 'on' : ''}"
+            aria-label="Save pane buffer and transfer files"
+            @mouseenter=${(e) => this._tipEnter(e, `Save & transfer — the focused pane's buffer, and whole files.\n\n`
+              + `Save the whole scrollback (default) or just the visible screen: download it to your browser, or write it to a file on the machine tmux runs on.\n\n`
+              + `Transfer whole files and folders between this browser's machine and the machine tmux runs on — the thing you would otherwise open a second terminal and type scp for.\n\n`
+              + `Click for both (▾).`)}
+            @mouseleave=${() => this._tipLeave()}
+            @click=${() => { this._tipLeave(); this._toggleSaveMenu(); }}
+          >⤓</button>
+          ${this.saveOpen ? html`
+            <div class="save-backdrop" @click=${() => { this.saveOpen = false; this.saveStatus = null; }}></div>
+            <div class="save-menu ${this.readOnly ? '' : 'wide'}" @click=${(e) => e.stopPropagation()}>
+              ${this._saveScopeRow()}
+              <div class="save-sep"></div>
+              <button class="save-item" @click=${() => this._saveToBrowser()}>⤓&nbsp; ${downloadLabel(this.saveScope)}</button>
+              <div class="save-sep"></div>
+              <div class="save-label">Save on the machine tmux runs on</div>
+              ${this.readOnly ? html`
+                <div class="save-ro">Not available — this server is read-only (started without -w),
+                  so it will not write files. The download above needs nothing written anywhere
+                  and still works — including for the whole scrollback.</div>
+              ` : html`
+                ${this._saveDirRow()}
+                <div class="save-row">
+                  <input
+                    class="save-path"
+                    type="text"
+                    spellcheck="false"
+                    autocomplete="off"
+                    ?disabled=${this._askingForDir()}
+                    placeholder=${this._askingForDir() ? 'name a directory first' : '~/out.txt or ./out.txt'}
+                    @keydown=${(e) => { if (e.key === 'Enter') { e.preventDefault(); this._saveToPath(); } e.stopPropagation(); }}
+                  >
+                  <button class="save-go" ?disabled=${this._askingForDir()} @click=${() => this._saveToPath()}>${saveButtonLabel(this.saveScope)}</button>
                 </div>
+                ${this._saveHint()}
+              `}
+              ${this._transferSections()}
+              ${this.saveStatus ? html`
+                <div class="save-status ${this.saveStatus.state}">${this.saveStatus.text}</div>
+                ${this.saveStatus.state === 'confirm' ? html`
+                  <div class="save-confirm">
+                    <button @click=${() => this._confirmOverwrite()}>Overwrite</button>
+                    <button class="cancel" @click=${() => { this.saveStatus = null; }}>Cancel</button>
+                  </div>
+                ` : ''}
               ` : ''}
-            ` : ''}
-          </div>
-        ` : ''}
-      </div>
-      <div class="save-wrap">
+            </div>
+          ` : ''}
+        </div>
+        <div class="save-wrap">
+          <button
+            class="tbtn icon ${this.historyOpen ? 'on' : ''}"
+            aria-label="Scrollback buffer"
+            @mouseenter=${(e) => this._tipEnter(e, SCROLLBACK_TIP)}
+            @mouseleave=${() => this._tipLeave()}
+            @click=${() => { this._tipLeave(); this._toggleHistoryMenu(); }}
+          >${bufferIcon()}</button>
+          ${this.historyOpen ? this._historyMenu() : ''}
+        </div>
+        <div class="mouse-wrap">
+          <button
+            class="tbtn text ${this.mouseMenuOpen ? 'on' : ''}"
+            aria-label="Mouse capture — click+drag and scroll-wheel modes"
+            @mouseenter=${(e) => this._tipEnter(e, mouseCaptureTooltip(
+              normalizeMouse(this.mouseMode), normalizeScroll(this.scrollMode), this.fontSize, this._fontLabel(this.fontFamily)))}
+            @mouseleave=${() => this._tipLeave()}
+            @click=${() => { this._tipLeave(); this.mouseMenuOpen = !this.mouseMenuOpen; }}
+          >🖱 ${modeName(MOUSE_META, normalizeMouse(this.mouseMode))}/${modeName(SCROLL_META, normalizeScroll(this.scrollMode))} ▾</button>
+          ${this.mouseMenuOpen ? this._mouseMenu() : ''}
+        </div>
         <button
-          class="tbtn icon ${this.historyOpen ? 'on' : ''}"
-          aria-label="Scrollback buffer"
-          @mouseenter=${(e) => this._tipEnter(e, SCROLLBACK_TIP)}
+          class="pip-toggle ${this.previewHasFocused ? 'on' : ''}"
+          aria-label="Add focused window to preview"
+          @mouseenter=${(e) => this._tipEnter(e, `${this.previewHasFocused ? 'Remove the focused window from' : 'Add the focused window to'} the live preview.\n\nIt joins the docked edge bar, which reserves its own space rather than covering the terminal.\n\nHover a preview tile to pin it to a screen corner as a floating box instead — one window per corner, four at once — or ${chord('Shift+I')} to pin the focused one straight away.${this.previewCount ? `\n\n${this.previewCount} window${this.previewCount === 1 ? '' : 's'} in preview.` : ''}\n\nShortcut: ${chord('I')}`)}
           @mouseleave=${() => this._tipLeave()}
-          @click=${() => { this._tipLeave(); this._toggleHistoryMenu(); }}
-        >${bufferIcon()}</button>
-        ${this.historyOpen ? this._historyMenu() : ''}
-      </div>
-      <div class="mouse-wrap">
-        <button
-          class="tbtn text ${this.mouseMenuOpen ? 'on' : ''}"
-          aria-label="Mouse capture — click+drag and scroll-wheel modes"
-          @mouseenter=${(e) => this._tipEnter(e, mouseCaptureTooltip(
-            normalizeMouse(this.mouseMode), normalizeScroll(this.scrollMode), this.fontSize, this._fontLabel(this.fontFamily)))}
-          @mouseleave=${() => this._tipLeave()}
-          @click=${() => { this._tipLeave(); this.mouseMenuOpen = !this.mouseMenuOpen; }}
-        >🖱 ${modeName(MOUSE_META, normalizeMouse(this.mouseMode))}/${modeName(SCROLL_META, normalizeScroll(this.scrollMode))} ▾</button>
-        ${this.mouseMenuOpen ? this._mouseMenu() : ''}
-      </div>
+          @click=${() => { this._tipLeave(); this.manager?.toggleFocusedInPreview(); }}
+        >◳</button>
+      </span>` : ''}
       <button
         class="mode ${this.copyMode ? 'copy' : ''}"
         aria-label="Copy mode — click to flip"
@@ -4005,13 +4045,6 @@ class WebtmuxToolbar extends LitElement {
         @click=${() => { this._tipLeave(); this.manager?.toggleCopyMode(); }}
       ><span class="mdot"></span>${this.copyMode ? 'COPY' : 'NORMAL'}${
         this.bufferCount > 1 ? html`<span class="bufn">${this.bufferCount}</span>` : ''}</button>
-      <button
-        class="pip-toggle ${this.previewHasFocused ? 'on' : ''}"
-        aria-label="Add focused window to preview"
-        @mouseenter=${(e) => this._tipEnter(e, `${this.previewHasFocused ? 'Remove the focused window from' : 'Add the focused window to'} the live preview.\n\nIt joins the docked edge bar, which reserves its own space rather than covering the terminal.\n\nHover a preview tile to pin it to a screen corner as a floating box instead — one window per corner, four at once — or ${chord('Shift+I')} to pin the focused one straight away.${this.previewCount ? `\n\n${this.previewCount} window${this.previewCount === 1 ? '' : 's'} in preview.` : ''}\n\nShortcut: ${chord('I')}`)}
-        @mouseleave=${() => this._tipLeave()}
-        @click=${() => { this._tipLeave(); this.manager?.toggleFocusedInPreview(); }}
-      >◳</button>
       ${this.previewCount ? html`
         <button
           class="pip-toggle ${this.previewHidden ? '' : 'on'}"
