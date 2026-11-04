@@ -170,7 +170,12 @@ type Pane struct {
 	Top     int    `json:"top"`
 	Left    int    `json:"left"`
 	Command string `json:"command"`
-	Title   string `json:"title"`
+	// Title is #{pane_title}, which any program sets at will — and Claude Code,
+	// like many TUIs, animates a spinner in it about once a second. It is not
+	// sent to the browser, which never read it: in the layout JSON it made the
+	// layout differ every second while an agent ran, so every connection got the
+	// whole layout (~13 KB) once a second instead of an activity delta.
+	Title string `json:"-"`
 }
 
 // ModeState represents the current mode of a pane (normal, copy, etc.)

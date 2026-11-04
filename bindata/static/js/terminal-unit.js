@@ -24,6 +24,7 @@ import { arrowSequence } from './arrow-keys.js';
 import { IS_MAC } from './os.js';
 import { FONT_SIZE_DEFAULT, loadFontSize } from './font-size.js';
 import { fontStack, loadFontFamily } from './font-family.js';
+import { ResizeSettle } from './resize-settle.js';
 import { renameSessionPayload, sessionCmdsPayload, newWindowPayload } from './tmux-payloads.js';
 import { planReconnectLanding } from './restore-view.js';
 import {
@@ -467,10 +468,12 @@ export class TerminalUnit {
     // once it is. Nothing to wait for on the default stack.
     if (loadFontFamily()) this._refitWhenFontLoads();
 
-    // Setup resize observer
+    // Setup resize observer. xterm refits every frame; tmux hears once the size
+    // settles (resize-settle.js).
+    this._resizeSettle = new ResizeSettle(() => this._dims(), () => this.sendResize());
     this.resizeObserver = new ResizeObserver(() => {
       this.fitAddon.fit();
-      this.sendResize();
+      this._resizeSettle.changed();
     });
     this.resizeObserver.observe(container);
 
@@ -1487,6 +1490,7 @@ export class TerminalUnit {
 
       // Send initial size and focus terminal
       // (Not while a reader is shown over this view — the reader has the keyboard.)
+      this._resizeSettle?.reset();
       setTimeout(() => {
         this.sendResize();
         if (!this.cover) this.terminal.focus();
@@ -1752,6 +1756,8 @@ export class TerminalUnit {
   // StateStore cannot: a persisted change handed to a closed socket is simply gone,
   // and the store has to know to keep holding it rather than mark it written.
   sendMessage(type, payload = '') {
+    // A size still settling goes first, so tmux has it before what follows.
+    if (type !== MSG.ResizeTerminal) this._resizeSettle?.flush();
     // A server without `-w` drops mutating messages at its own gate
     // (webtty/authority.go). Refusing here too is not belt-and-braces for
     // security — the server is the boundary — it is what makes the refusal
@@ -1878,8 +1884,12 @@ export class TerminalUnit {
   }
 
   sendResize() {
-    const dims = { columns: this.terminal.cols, rows: this.terminal.rows };
-    this.sendMessage(MSG.ResizeTerminal, JSON.stringify(dims));
+    const dims = this._dims();
+    if (this.sendMessage(MSG.ResizeTerminal, JSON.stringify(dims))) this._resizeSettle?.sent(dims);
+  }
+
+  _dims() {
+    return { columns: this.terminal.cols, rows: this.terminal.rows };
   }
 
   // Push the layout to THIS unit's bound sidebar (scoped — not a global event).
@@ -2029,6 +2039,7 @@ export class TerminalUnit {
     if (this._selGuard) { clearTimeout(this._selGuard); this._selGuard = null; }
     this._selGuardPress = null;
     if (this.resizeObserver) { try { this.resizeObserver.disconnect(); } catch (e) {} }
+    this._resizeSettle?.reset();
     if (this.ws) { try { this.ws.onclose = null; this.ws.close(); } catch (e) {} }
     try { this.highlights?.dispose(); } catch (e) {}
     if (this.terminal) { try { this.terminal.dispose(); } catch (e) {} }

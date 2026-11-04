@@ -2,6 +2,7 @@ package webtty
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"webtmux/pkg/tmux"
@@ -140,5 +141,30 @@ func TestFullLayoutSendResetsTheBaseline(t *testing.T) {
 	}
 	if got := m.sent(); len(got) != 2 {
 		t.Fatalf("the poller re-sent what a full send already delivered: %q", got[2:])
+	}
+}
+
+// A pane title changing — a TUI's spinner, about once a second — is not a
+// layout change: titles are not sent, so nothing goes out.
+func TestLayoutChangesIgnorePaneTitles(t *testing.T) {
+	titled := func(title string) *tmux.Layout {
+		l := deltaLayout("100", "50")
+		l.Windows[0].Panes[0].Title = title
+		return l
+	}
+	wt, m, ctrl := newFailingWebTTY(t, titled("◑ spinner-title"))
+	if err := wt.SendTmuxLayoutChanges(); err != nil {
+		t.Fatal(err)
+	}
+	ctrl.layout = titled("◐ spinner-title")
+	if err := wt.SendTmuxLayoutChanges(); err != nil {
+		t.Fatal(err)
+	}
+	got := m.sent()
+	if len(got) != 1 {
+		t.Fatalf("a title change sent %d more frames", len(got)-1)
+	}
+	if strings.Contains(string(got[0]), "spinner-title") {
+		t.Errorf("the layout carries the pane title: %s", got[0])
 	}
 }
