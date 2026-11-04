@@ -12,6 +12,7 @@ import './components/pip-overlay.js';
 import './components/toolbar.js';
 import './components/shortcuts-overlay.js';
 import './components/mru-switcher.js';
+import './components/split-chooser.js';
 import './components/help-overlay.js';
 import './components/region-head.js';
 
