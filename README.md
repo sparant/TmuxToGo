@@ -8,6 +8,7 @@ A web-based terminal with tmux-specific features. Access your tmux sessions from
   - Perfect for working with AI coding agents - know exactly when they are done/need input
   - **setup required for feature to work**
 - **Your tmux muscle memory carries straight over.** Shortcuts use the same key as tmux, with `Ctrl+Option` in place of the `Ctrl+B` prefix — `Ctrl+Option+W` ⇄ `Ctrl+B, w`. [Full list](#keyboard-navigation--discoverability).
+- [Read, search and mark a window's whole scrollback](#scrollback-reader-find-and-marks) - a read-only reader beside the live pane, find over tmux's history with pinned highlights, and marks that stay with their lines.
 - [Copy several things and paste them one at a time](#copy-buffers) - a list of copy buffers at the bottom of the sidebar, one of which is the clipboard, that only grows when you are actually gathering.
 - [A program's "press c to copy" reaches YOUR clipboard](#a-programs-press-c-to-copy-reaches-your-clipboard) - the login URL a CLI offers on the tmux machine lands on the clipboard of the machine you are sitting at, which stock tmux silently drops.
 - Take advantage of modern UI - Use Drag and Drop, [Previews on hover](#hover-previews) etc to manage your tmux state.
@@ -109,6 +110,7 @@ A UI replacement for tmux Prefix+W: create, delete, reorder and move windows and
 <img src="screenshots/sidebar-newcmds.jpg" alt="A session with three kinds of new window — + shell, + secure and + claude — the hovered one showing its × and the +… row for adding another" width="21%">
 
 - Session and window order persists.
+- **Below the windows** the sidebar lists every scrollback reader's capture and every mark, grouped by window and whatever session you are looking at; in the all-windows view each window's go beneath its row instead. The [clipboard](#copy-buffers) is always the last section. See [Scrollback reader, find and marks](#scrollback-reader-find-and-marks).
 
 ### Toolbar and Recent Tabs
 
@@ -121,7 +123,8 @@ A tab flashes amber when its window has stopped working, and an arrow flashes wh
 ![The strip in motion: a tab flashes amber when its window prompts, the attention arrow flashes for a red window with no tab, and viewing the window stops its flash](screenshots/toolbar-alerts.gif)
 
 - Up to 5 (configurable) most-recently-used window tabs.
-  - `Ctrl+Option+N`/`P` step through them; `Ctrl+Option+L` cycles every window, including previewed ones.
+  - `Ctrl+Option+N`/`P` step through them. `Ctrl+Option+L` flips to the last window; tap `L` again while holding for an alt-tab **switcher bar** of every recent window, reader and mark, centred on the view it previews in (⏎ switches, Esc puts the view back).
+  - Readers and marks you visit get tabs too, marked ≣ and ⚑.
   - In split view, `Ctrl+Option+L` counts focusing a view as a visit. A window another view already shows is reached by moving the focus to that view, so the chord flips between two views just as it flips between two windows.
   - Windows beyond the tab count, or that don't fit a narrow browser, wait in line. The strip never scrolls sideways, and the next window slides in when a slot frees up.
   - Only the hover-revealed × removes a window for good. To clear the whole strip and its queue, hover **Recent ▾** for a ✕ or use its menu. It asks first and only clears the list; windows keep running and split views keep their windows.
@@ -130,10 +133,11 @@ A tab flashes amber when its window has stopped working, and an arrow flashes wh
   - A window in the [preview](#preview-and-picture-in-picture) gives up its tab while it's on screen and gets it back when the preview closes or hides.
   - Recents persist across reloads.
 - Attention arrow (→) at the end of the strip counts and flashes for windows that need you but are visible nowhere; clicking it opens the most recent one for preview.
-- App wide toggles:
-  - Copy-mode indicator/toggle
-  - a single **mouse capture** dropdown holding both gesture questions — `click+drag:` (who gets a mouse press, the program or a text selection) and `copymode on scroll:` (who gets the wheel).
-  - save (⤓) button to download your buffer locally or remotely — whole scrollback by default, or just the visible screen
+- Tools on the right:
+  - the **find** field (`Ctrl+Option+S`), up whenever the focused pane is in copy mode or a reader is focused, and the ≣ **reader** button — see [Scrollback reader, find and marks](#scrollback-reader-find-and-marks);
+  - the **NORMAL/COPY** pill: shows the focused pane's mode and flips it with a click (`Ctrl+Option+[`), with a count once the [clipboard](#copy-buffers) holds more than one buffer;
+  - the 🖱 **mouse** menu: `click+drag:` (who gets a mouse press, the program or a text selection), `copymode on scroll:` (who gets the wheel), and the terminal's [text size and font](#text-size-and-font);
+  - ⤓ save and transfer, ⛁ scrollback size, ⊞ split, Exposé and the preview toggles;
   - a hidden build-id chip (Ctrl+Alt+B, copies the build id when revealed).
 
 ### Windows Mosaic
@@ -147,6 +151,7 @@ A Mac-style Exposé of every window, 9 (or 4) at a time. Filter by name, scroll 
 - Live thumbnails; click, or arrows + Enter, to switch to a window.
 - Type to filter by name, optionally searching captured window content too.
 - Linked windows appear once; sort by session or recency.
+- Scrollback readers and marks you have visited get tiles too, after the windows.
 
 ### Preview and Picture-in-Picture
 
@@ -168,11 +173,12 @@ Keep an eye on specific windows while you work in others, and jump to them quick
 
 ### Hover Previews
 
-- Pointing at any window — recents tab, sidebar row, preview tile — previews it full-size in the focused view, instantly.
+- Pointing at any window — recents tab, sidebar row, preview tile, a box in the ⌃⌥L switcher — previews it full-size in the focused view, instantly. Readers, marks and copy buffers preview the same way.
 
 ![Hover preview replayed: pointing at a recents tab paints that window full-size in the real terminal, marked as temporary; moving away restores the original view](screenshots/hover-preview.gif)
 
 - It's temporary: move away or press Escape to go back; click or Enter commits.
+- The previewed view wears a throbbing cyan frame, and every other control for the same window — its tab, its sidebar row, its preview tile — glows on the same beat. A window another view already shows is not previewed over the focused view: that view throbs instead, and picking the window moves the focus there.
 - Previews wait for a fresh capture at the right pane geometry, so you never see a stale or mis-sized screen.
 
 ### Stoplights and Work Alerts
@@ -211,10 +217,12 @@ The keys mirror tmux's (`%`, `"`, `O`, `;`, `X`), but with Ctrl+Alt they act on 
 - **Split** the focused view left | right (Ctrl+Alt+% or Ctrl+Alt+Enter) or top / bottom (Ctrl+Alt+"), or use the toolbar's **⊞ ▾** menu. Splits nest. Once split, the menu can also add a view at full height on the right or full width along the bottom.
 - **The focused view** wears a cyan frame, and every switcher (recents tabs, sidebar, Exposé, Ctrl+Alt+0–9, the keyboard walks) changes the window in it. Ctrl+Alt+O / Ctrl+Alt+; move the focus, and Ctrl+Alt+L counts focusing a view as a visit.
 - **One window, one view.** Picking a window another view shows makes the two views trade windows. While you hover it on a recents tab, preview tile or sidebar row, the view that has it throbs its frame.
-- **A header strip** on each view shows the window's name, stoplight and time-in-state. Point near the top for its controls: **← ↑ ↓ →** move the view (every view keeps its size, and a group running the other way moves together), and **✕** closes it.
+- **A header strip** on each view shows the window's name (hover for all of it), stoplight and time-in-state. Point near the top for its controls: **← ↑ ↓ →** move the view (every view keeps its size, and a group running the other way moves together), and **✕** closes it.
+- **Pointing at a view** gives it a dashed cyan border, and its window's recents tab and sidebar row glow.
 - **Closing a view never kills a window, and closing a window never closes a view.** The view moves on to the most recently used window no other view shows instead, and re-attaches by itself if the window was its session's last.
-- **Resize** by dragging a divider. Sizes are remembered per browser; the arrangement is shared like the rest of the UI.
+- **Resize** by dragging a divider; double-click one to share the space either side 50/50. Sizes are remembered per browser; the arrangement is shared like the rest of the UI.
 - A new view opens on the most recently used window that isn't on screen. Drag a recents tab onto a view to put its window there.
+- A view can show a [scrollback reader](#scrollback-reader-find-and-marks) instead of a live window.
 
 ![Three views: left | right, with the right one split top / bottom, the pointer near the top of the bottom-right view showing its move and close controls](screenshots/split-views.jpg)
 
@@ -224,6 +232,7 @@ The keys mirror tmux's (`%`, `"`, `O`, `;`, `X`), but with Ctrl+Alt they act on 
 
 - The server keeps one deduplicated capture buffer per tmux window, shared across all connections, with freshness coalescing so overlapping UI polls never storm tmux.
 - Clients mirror it in a capture cache powering Exposé tiles, preview tiles, hover previews, and optimistic paint — switching windows paints the cached screen instantly while the live feed catches up. Captures of closed windows are pruned.
+- An idle page costs next to nothing on the wire: a window that printed nothing is served from the cache and not re-sent, and when only windows' activity clocks moved, only those clocks are sent, not the whole layout.
 
 ### State persistence
 
@@ -246,7 +255,7 @@ Copy several things, then paste them one at a time — instead of each copy sile
 
 - Ctrl+Alt+Shift+= (tmux's `Prefix+=`) opens the sidebar with the keyboard in the clipboard, and closes it from there; ↑/↓ walk the rows. Ctrl+Alt+G does the same for the marks.
 - The toolbar's NORMAL/COPY pill flips the focused pane's copy mode (as Ctrl+Alt+[ does), and shows a count once you hold more than one buffer.
-- Rows show enough text to identify them, with line and character counts for longer ones; hover for more.
+- Rows show enough text to identify them, with line and character counts for longer ones. Point at a row and the whole buffer is drawn over the focused pane, framed as a preview.
 - "+" adds an empty buffer, hover × removes one, and **Clear** keeps the focused buffer, so it never changes what Cmd/Ctrl+V pastes.
 - Every copy feeds it: Cmd/Ctrl+C over a selection, tmux's own copy (copy-mode drag or `y`), and [programs that offer to copy](#a-programs-press-c-to-copy-reaches-your-clipboard). Text copied in another app is adopted on paste.
 - An amber dot means the browser refused the clipboard write (browsers may, for copies you didn't click to start). Nothing is lost; clicking the row hands it over.
@@ -261,7 +270,7 @@ A program on the tmux machine — a CLI printing a login URL or a token — can 
 - It's a **default, not a policy**: switch it in the toolbar's link menu (the spinner) and webtmux stops applying it, so reloads and new views won't undo your choice. Switching it off restores tmux's previous value, and the row says whether that's `external` (tmux's own yanks still pass) or `off` (nothing passes).
 - Large copies (a URL runs to hundreds of bytes, a scrollback to megabytes) that arrive split across frames are rejoined, not lost.
 - These copies land in the [copy buffers](#copy-buffers) too, so the next copy doesn't destroy the URL.
-- It's one-way: OSC 52 *queries* ("what's on the clipboard?") are never answered. With this on, any pane can *replace* your clipboard — but never quietly: each copy floats the buffers panel in, with the previous contents still a row above.
+- It's one-way: OSC 52 *queries* ("what's on the clipboard?") are never answered. With this on, any pane can *replace* your clipboard — but never quietly: each copy floats the sidebar in at its clipboard, with the previous contents still a row above.
 
 ### Copy, scroll & clipboard
 
@@ -274,6 +283,26 @@ A program on the tmux machine — a CLI printing a login URL or a token — can 
 - **Click-and-drag selects text even over programs holding the mouse** (Claude Code, vim, htop). The toolbar's mouse-capture dropdown sets who gets a press (`click+drag:`), in the same four steps as the wheel: `app` (the program) / `buf` (the buffer) / `auto` (the program, if it asked for the mouse) / `auto+` (default: clicks to the program, drags select). Shift-drag (⌥-drag on a Mac) always forces a selection.
 - Starting a selection enters copy mode for you; in `auto+`, clicking away leaves it again.
 - **Shift-click moves the far end of the selection you have**, so an overshoot is one click to fix. Shift-drag keeps moving that end, and works over mouse-grabbing programs too. With nothing selected, shift-drag forces a new selection.
+
+### Scrollback reader, find and marks
+
+tmux keeps a window's history; the browser only ever has its screen. These read the whole history and work with it, without putting the live pane into copy mode.
+
+![The scrollback reader: a read-only view of a pane's whole history in the pane's place, the find bar matching in it with pinned highlights, and the sidebar listing the window's capture and marks beneath its row](screenshots/scrollback-reader.jpg)
+
+- **Reader** (`Ctrl+Option+R`, or ≣ on the toolbar): a read-only copy of the focused pane's whole history, shown in the pane's place at the same size. Split (`Ctrl+Option+Enter`) to read there while you keep typing in the live pane.
+  - It is a snapshot: new output shows as a count in its header. Click the count to read again at the end, or ↻ to read again where you are; **↶ undo** puts back the copy a re-read replaced.
+  - ↑ ↓ PgUp PgDn Home End move. `Ctrl+Option+D`, or the view's ✕, closes it; the capture is kept in the sidebar, beneath its window, to show again or delete.
+  - A reader is what a view shows, as a window is: it has a recents tab, a stop in the ⌃⌥L switcher and a tile in Exposé.
+- **Find** (`Ctrl+Option+S`): searches the focused pane's whole buffer, not just the screen. ⏎ / ↑ for older matches, ⇧⏎ / ↓ for newer; the pane scrolls there and tmux highlights the match. **Aa** matches case, **.\*** takes a regex, **▾** lists every match, and **✎** pins a find in its own colour — up to six at once, in every view, in normal mode too. In a reader the find bar is always up.
+- **Marks** (`Ctrl+Option+M`): mark the line the cursor is on, or in a reader the line you click (`m`; `[` / `]` step between them). A mark stays with its window until its line leaves the buffer, and a mark set on a live pane belongs to the capture taken then, so it is found however the pane has changed since.
+  - The sidebar lists every mark by window (`Ctrl+Option+G` puts the keyboard there): ↑ ↓ preview one in the focused view, ⏎ keeps it, ⌫ forgets it.
+  - Setting a mark, or reading a pane, floats the sidebar in for a moment with the new row lit, without taking the keyboard.
+
+### Text size and font
+
+- `Ctrl+Option+=` and `Ctrl+Option+−` make the text bigger and smaller in every view (the 🖱 menu has the same, and a reset). Bigger text means fewer columns, so tmux resizes its windows to match. The size belongs to this browser: a laptop and a big monitor on one tmux server keep their own.
+- The 🖱 menu's **font** list offers the default, the system's terminal font, and every monospaced face installed on this machine from a list of about twenty (Nerd Fonts included), or any face you name. Each is checked in the browser first, and its row says which of the glyphs terminals use (box drawing, blocks, braille spinners, powerline) it draws at one cell wide.
 
 ### Save pane buffer to a file
 
@@ -341,11 +370,16 @@ The file you want is usually on the tmux machine — a build artifact, a log, a 
   | `X` | close the focused view | `x` |
   | `[` | copy mode | `[` |
   | `]` | paste the focused copy buffer | `]` |
-  | `=` | the sidebar's clipboard (copy buffers) | `=` |
+  | `⇧=` | the sidebar's clipboard (copy buffers) | `=` |
+  | `S` | find in the scrollback | — |
+  | `R` | scrollback reader of the focused view | — |
+  | `M` / `G` | mark a line / the sidebar's marks | — |
+  | `=` / `−` | bigger / smaller text | — |
   | `?` (Shift optional) | the help overlay, up without holding | `?` |
   | `K` | this shortcuts list | — |
   | `I` / `⇧I` / `H` | preview: add to the bar / pin to a corner / hide | — |
-  | `D` | drop the window from recents | — |
+  | `D` | drop the window from recents; in a reader, close it | — |
+  | `B` | show / hide the build-id chip | — |
 - Consistent custom tooltips everywhere; confirmations appear as a small popup next to the control you clicked, and only an explicit "Yes" acts.
 
 ### Terminal rendering & session plumbing
@@ -751,8 +785,7 @@ rebinding; behind a reverse proxy on the same box, name the proxy's host with
 `--allowed-hosts`.
 
 There is **no config file**: every option is a flag, and every flag has a
-`GOTTY_*` environment variable (shown in `--help`). The inherited gotty
-`--config` flag and `~/.gotty` file were removed.
+`GOTTY_*` environment variable (shown in `--help`).
 
 ### Saving a pane buffer to a file (and running in a container)
 
@@ -829,7 +862,7 @@ nothing for this machine; see
 | `--no-browser`                     | print where the one-time login page is instead of opening it                |
 | `--default-browser`                | open the system default browser (default: Google Chrome when installed)     |
 | `--login`                          | sign a(nother) browser in to the running launcher's webtmux, then exit      |
-| `--auth`                           | no longer needed (every launch signs in over SSH); accepted and ignored     |
+| `--auth`                           | accepted and ignored: every launch signs in over SSH                        |
 | `--fresh` / `--adopt-only`         | ignore a running instance / refuse to start one                             |
 | `--webtmux-version vX.Y.Z\|latest` | which release to install                                                    |
 | `--verbose`                        | echo the ssh command lines and say which binary source won                  |
@@ -927,6 +960,8 @@ update available: webtmux v0.5.0 (released 2026-12-02) — this launcher is v0.4
 
 `--no-update-check` or `WEBTMUX_LAUNCH_NO_UPDATE_CHECK=1` turns it off. Dev builds
 of the launcher never check.
+
+**The Chrome app.** On macOS, if you installed webtmux's page as a Chrome app (Chrome's *Install page as app…*), the launcher opens that app instead of a new tab, bringing an open one forward, while the sign-in from its last login still holds; otherwise the login runs in a tab as usual. With Chrome and no app installed, it prints where to find *Install page as app…*.
 
 **Changing networks.** A dropped link is retried with backoff (1s doubling to
 30s). The launcher also listens for the OS's network-change notifications. When
@@ -1082,30 +1117,34 @@ WebTmux extends the gotty protocol with tmux-specific message types:
 
 **Client -> Server:**
 
-- `5` TmuxSelectPane - Switch to pane by ID
-- `6` TmuxSelectWindow - Switch to window by ID
-- `7` TmuxSplitPane - Split current pane (h/v)
-- `8` TmuxClosePane - Close pane by ID
-- `9` TmuxCopyMode - Enter/exit copy mode
-- `B` TmuxScrollUp - Scroll up in copy mode
-- `C` TmuxScrollDown - Scroll down in copy mode
-- `D` TmuxNewWindow - Create new window
-- `S` TmuxScrollbackRequest - Read a window's entire pane buffer (its CONTENTS)
-- `T` TmuxHistoryInfoRequest - Read a window's scrollback SIZE and usage
-- `U` TmuxHistoryAction - Set the default (for this tmux server, or persisted to
-  tmux.conf) / resize / clear a scrollback buffer
-- `V` TmuxSettingsRequest - Read the tmux settings the link menu shows
-- `W` TmuxSettingsAction - Change one of them (draw or hide tmux's own status
-  line; forward an application's OSC 52 to the browser; switch the
-  `after-rename-window` hook, or one window's opt-in to it)
+- `5` / `6` TmuxSelectPane / TmuxSelectWindow — switch pane or window by id
+- `7` TmuxSplitPane — split the current pane (h/v)
+- `9` TmuxCopyMode — enter/exit copy mode; `B` / `C` scroll up / down in it
+- `D` / `I` TmuxNewWindow / TmuxNewSession
+- `E` TmuxSwitchSession; `H` TmuxMoveWindow (reorder)
+- `F` / `J` TmuxRenameWindow / TmuxRenameSession
+- `K` / `L` TmuxKillWindow / TmuxKillSession
+- `M` / `N` TmuxLinkWindow / TmuxUnlinkWindow
+- `G` TmuxCaptureRequest — a window's screen, for previews and Exposé
+- `O` TmuxSavePaneFile; `R` TmuxSaveInfoRequest — save a buffer, and where a save would land
+- `P` TmuxSetState — the shared UI state (`@wt_state`); `Q` TmuxRefresh
+- `S` TmuxScrollbackRequest — a window's entire pane buffer, for a download
+- `T` / `U` TmuxHistoryInfoRequest / TmuxHistoryAction — scrollback size; set the default, resize, clear
+- `V` / `W` TmuxSettingsRequest / TmuxSettingsAction — the tmux settings the link menu shows
+- `X` TmuxSetSessionCmds — a session's new-window menu (`@wt_newcmds`)
+- `Y` / `Z` TmuxFindRequest / TmuxFindReveal — read a buffer to search it; scroll to and highlight a match
+- `a` TmuxReaderRequest — read a buffer for a scrollback reader (or a mark)
 
 **Server -> Client:**
 
-- `7` TmuxLayoutUpdate - Full layout JSON
-- `9` TmuxModeUpdate - Copy mode state
-- `E` TmuxScrollbackData - A window's entire pane buffer, base64
-- `F` TmuxHistoryInfo - Scrollback sizes/usage + the outcome of an action
-- `G` TmuxSettings - The tmux settings, answering both of the two above
+- `7` TmuxLayoutUpdate — the full layout JSON; `J` TmuxActivityUpdate — only the activity clocks that moved
+- `9` TmuxModeUpdate — copy mode state
+- `A` TmuxCaptureData — a window's screen; `B` TmuxError
+- `C` / `D` TmuxSaveResult / TmuxSaveInfo
+- `E` TmuxScrollbackData — a window's entire pane buffer, base64
+- `F` TmuxHistoryInfo — scrollback sizes/usage + the outcome of an action
+- `G` TmuxSettings — the tmux settings
+- `H` TmuxFindData / `I` TmuxReaderData — a buffer read for find / for a reader
 
 ## Development
 
@@ -1144,7 +1183,7 @@ make docker-cross-compile
 # Cross-compile + builds/SHA256SUMS, then print the gh publish command
 make release-binaries
 
-# Create release archives (tarballs — predates GitHub Releases)
+# Create release archives (tarballs)
 make release
 
 # Check bindata/static still matches resources/ (also run by `make test`)
