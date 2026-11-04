@@ -1587,74 +1587,110 @@ export class SplitManager {
   // Pointing at an item of another kind ends the preview of the last one at once,
   // so two previews are never up together.
 
+  // What each kind does, in one place: the only per-kind code the surfaces reach. A
+  // new kind is a row in VIEW_KINDS (view-item.js) and an entry here; every switcher,
+  // the strip, the walk and the Exposé then handle it, and none of them can drift.
+  //
+  //   preview(item, {source, unit})  point at it      leave()  stop pointing (grace)
+  //   end()                          end the preview, now
+  //   previewing(item)               is it the one being previewed?
+  //   pick(item, {focus, unit})      show it, and count a visit
+  //   showQuiet(item, unit)          show it without counting one (the ⌃⌥L walk)
+  //   live(item)                     does what it names still exist?
+  _kindOps(item) {
+    if (!this._ops) {
+      const reader = {
+        leave: () => this.leaveMark(),
+        end: () => this.endMarkPreview(),
+      };
+      this._ops = {
+        [KIND.WINDOW]: {
+          preview: (it, { source, unit }) => this.hover.enter(it.id, it.session || '', unit, source),
+          leave: () => this.hover.leave(),
+          end: () => this.hover.cancel(),
+          previewing: (it) => this.hover.windowId === it.id,
+          pick: (it, { unit }) => this.hover.commit(it.id, it.session || '', unit),
+          showQuiet: (it, unit) => {
+            unit?._suppressAccessIds?.add(it.id);
+            this.goToWindowIn(unit, it.id, it.session);
+          },
+          live: () => true,   // the window directory's to say (_pruneDeletedRecents)
+        },
+        [KIND.CAPTURE]: {
+          ...reader,
+          preview: (it) => this.hoverMark(it.id),
+          previewing: (it) => this._markPreview?.id === it.id,
+          pick: (it, { focus }) => this.chooseMark(it.id, { focus }),
+          showQuiet: (it) => {
+            const r = this._captureByKey(it.id);
+            if (r) { r.shownMark = null; this._showCapture(r, { quiet: true }); }
+          },
+          live: (it) => !!this._captureByKey(it.id),
+        },
+        [KIND.MARK]: {
+          ...reader,
+          preview: (it) => this.hoverMark(markIdOf(it)),
+          previewing: (it) => !!markIdOf(it) && this._markPreview?.id === markIdOf(it),
+          pick: (it, { focus }) => this.chooseMark(markIdOf(it), { focus }),
+          showQuiet: (it) => this.jumpToMark(markIdOf(it), { quiet: true }),
+          live: (it) => !!this.marks?.get(markIdOf(it)),
+        },
+        [KIND.CLIP]: {
+          preview: (it) => this.hoverBuffer(clipIdOf(it)),
+          leave: () => this.leaveBuffer(),
+          end: () => this.endBufferPreview(),
+          previewing: (it) => !!this._bufPreview && `${this._bufPreview.id}` === clipIdOf(it),
+          pick: (it) => { this.endBufferPreview(); this.copySidebar?.selectBuffer(clipIdOf(it)); },
+          showQuiet: () => {},   // preview only: never a stop on the walk
+          live: (it) => copyBuffers.entries.some((e) => `${e.id}` === clipIdOf(it)),
+        },
+      };
+    }
+    return this._ops[kindOf(item)] || null;
+  }
+
   previewItem(item, { source = '', unit = null } = {}) {
-    if (!item?.id) return;
-    const kind = kindOf(item);
+    const ops = item?.id && this._kindOps(item);
+    if (!ops) return;
     const was = this._itemPreview;
-    if (was && kindOf(was) !== kind) this.endItemPreview();
+    if (was && kindOf(was) !== kindOf(item)) this.endItemPreview();
     this._itemPreview = item;
-    if (kind === KIND.WINDOW) this.hover.enter(item.id, item.session || '', unit, source);
-    else if (kind === KIND.CAPTURE) this.hoverMark(item.id);
-    else if (kind === KIND.MARK) this.hoverMark(markIdOf(item));
-    else if (kind === KIND.CLIP) this.hoverBuffer(clipIdOf(item));
+    ops.preview(item, { source, unit });
   }
 
   // Stop pointing: the preview goes after its kind's grace.
   leaveItem() {
     const p = this._itemPreview;
-    if (!p) return;
-    const kind = kindOf(p);
-    if (kind === KIND.WINDOW) this.hover.leave();
-    else if (kind === KIND.CLIP) this.leaveBuffer();
-    else this.leaveMark();
+    if (p) this._kindOps(p)?.leave();
   }
 
   // End whatever item preview is up, now.
   endItemPreview() {
     const p = this._itemPreview;
     this._itemPreview = null;
-    if (!p) return;
-    const kind = kindOf(p);
-    if (kind === KIND.WINDOW) this.hover.cancel();
-    else if (kind === KIND.CLIP) this.endBufferPreview();
-    else this.endMarkPreview();
+    if (p) this._kindOps(p)?.end();
   }
 
   // Is `item` the one being previewed?
   previewingItem(item) {
-    const kind = kindOf(item);
-    if (kind === KIND.WINDOW) return this.hover.windowId === item.id;
-    if (kind === KIND.CLIP) return !!this._bufPreview && `${this._bufPreview.id}` === clipIdOf(item);
-    const key = kind === KIND.MARK ? markIdOf(item) : item.id;
-    return !!key && this._markPreview?.id === key;
+    return !!this._kindOps(item)?.previewing(item);
   }
 
   // Pick an item: show it in the focused view (or `unit`, for a window dropped on
   // one) and count it as a visit. A preview of it up already is what is kept.
   pickItem(item, { focus = true, unit = null } = {}) {
-    if (!item?.id) return;
-    const kind = kindOf(item);
-    if (this._itemPreview && kindOf(this._itemPreview) !== kind) this.endItemPreview();
+    const ops = item?.id && this._kindOps(item);
+    if (!ops) return;
+    if (this._itemPreview && kindOf(this._itemPreview) !== kindOf(item)) this.endItemPreview();
     this._itemPreview = null;
-    if (kind === KIND.WINDOW) this.hover.commit(item.id, item.session || '', unit);
-    else if (kind === KIND.CAPTURE) this.chooseMark(item.id, { focus });
-    else if (kind === KIND.MARK) this.chooseMark(markIdOf(item), { focus });
-    else if (kind === KIND.CLIP) {
-      this.endBufferPreview();
-      this.copySidebar?.selectBuffer(clipIdOf(item));
-    }
+    ops.pick(item, { focus, unit });
   }
 
-  // Show an item in the focused view without counting a visit — the last-viewed
-  // walk's hops, whose landing is recorded once, on release (_endMruCycle).
-  _showItemQuiet(item) {
-    const kind = kindOf(item);
-    if (kind === KIND.CAPTURE) {
-      const r = this._captureByKey(item.id);
-      if (r) { r.shownMark = null; this._showCapture(r, { quiet: true }); }
-    } else if (kind === KIND.MARK) {
-      this.jumpToMark(markIdOf(item), { quiet: true });
-    }
+  // Show an item in `unit`'s view (the focused one for a reader or a mark) without
+  // counting a visit — the last-viewed walk's hops, whose landing is recorded once,
+  // on release (_endMruCycle).
+  _showItemQuiet(item, unit = this.focusedUnit) {
+    this._kindOps(item)?.showQuiet(item, unit);
   }
 
   // A mark asked for is not in its pane's buffer (any more): say so, and forget it.
@@ -1942,9 +1978,12 @@ export class SplitManager {
     const previewed = this.previewedWindowIds();
     // The strip as it was while it still held the closed window — the prune that drops
     // it may already have run off another view's layout.
-    const strip = this._stripBeforeClose?.get(gone.id) || this._recentWindows();
+    // The whole strip, so a reader's or a mark's tab has a place in it too; only a
+    // window can be the replacement — a view always comes back to a tmux window.
+    const strip = this._stripBeforeClose?.get(gone.id) || this.recentItems;
     const free = (id) => id !== gone.id && live.has(id) && !occupied.has(id);
-    const next = nextRecentAfter(strip, gone, (e) => !free(e.id) || previewed.has(e.id));
+    const next = nextRecentAfter(strip, gone,
+      (e) => kindOf(e) !== KIND.WINDOW || !free(e.id) || previewed.has(e.id));
     if (next) return { id: next.id, session: next.session || '' };
     const recency = (id) => this.captureCache.accessed.get(id) ?? 0;
     const mru = (this._placements || [])
@@ -2248,21 +2287,30 @@ export class SplitManager {
   // (_pruneDeletedRecents); a capture lives while this page holds it; a mark while
   // the MarkStore does.
   _itemLive(item) {
-    switch (kindOf(item)) {
-      case KIND.CAPTURE: return !!this._captureByKey(item.id);
-      case KIND.MARK: return !!this.marks?.get(markIdOf(item));
-      case KIND.CLIP: return copyBuffers.entries.some((e) => `${e.id}` === clipIdOf(item));
-      default: return true;
-    }
+    return !!this._kindOps(item)?.live(item);
   }
 
   // The views on screen showing `item`, other than `exclude`.
+  // `item.session == null` matches a window in any session (a bare window id).
   _viewsShowing(item, exclude = null) {
-    if (kindOf(item) === KIND.WINDOW) {
+    if (!item?.id) return [];
+    if (kindOf(item) === KIND.WINDOW && item.session != null) {
       const u = this._unitShowing(item.id, exclude);
+      if (u && this.logicalSession(u) !== item.session) return [];
       return u ? [u] : [];
     }
-    return this.readers.filter((r) => r !== exclude && sameItem(this._itemOf(r), item));
+    return this._allViews().filter((v) => v !== exclude && !v.cover
+      && this._itemsOf(v).some((x) => x.id === item.id));
+  }
+
+  // Everything a view's content answers to: the item it shows, and — for a reader
+  // shown for a mark — the capture it is a reader of, too. So a capture's tab
+  // stands for its reader whatever line it shows.
+  _itemsOf(view) {
+    const it = this._itemOf(view);
+    if (!it) return [];
+    if (kindOf(it) !== KIND.MARK) return [it];
+    return [it, captureItem(view.id, { windowId: view.windowId, title: view.title })];
   }
 
   // The Exposé's tiles for the items that are not windows: each drawn from a
@@ -2410,7 +2458,7 @@ export class SplitManager {
       // may land after this prune.
       this._stripBeforeClose = this._stripBeforeClose || new Map();
       for (const e of this.recentItems) {
-        if (!kept.includes(e)) this._stripBeforeClose.set(e.id, this._recentWindows());
+        if (!kept.includes(e)) this._stripBeforeClose.set(e.id, this.recentItems);
       }
       while (this._stripBeforeClose.size > 20) {
         this._stripBeforeClose.delete(this._stripBeforeClose.keys().next().value);
@@ -2512,31 +2560,25 @@ export class SplitManager {
     // tolerate a bare id string for older callers.
     const id = typeof entry === 'string' ? entry : entry?.id;
     if (!id) return;
-    const session = (entry && typeof entry === 'object') ? (entry.session ?? null) : null;
+    // Only a window's tab is per session; a reader's or a mark's id is the whole key.
+    const session = (entry && typeof entry === 'object' && kindOfId(id) === KIND.WINDOW)
+      ? (entry.session ?? null) : null;
     const matches = (e) => e.id === id && (session == null || e.session === session);
     // The tab being removed may be the one under the pointer, with its preview up —
     // and it's about to stop existing. Drop the preview first so it can't outlive
     // the tab that owns it (nothing would ever fire the matching leave).
     if (this._itemPreview?.id === id) this.endItemPreview();
     if (this.hover.windowId === id) this.hover.cancel();
-    // A reader or a mark is only forgotten by the strip: it stays in the copy panel,
-    // and a view showing it goes on showing it.
-    if (kindOfId(id) !== KIND.WINDOW) {
-      const before = this.recentItems.length;
-      this.recentItems = this.recentItems.filter((e) => e.id !== id);
-      this.captureCache?.forgetAccessed(id);
-      if (this.recentItems.length !== before) this._refreshToolbar();
-      return;
-    }
-    // Any view currently SHOWING this exact (window, session) would be stranded on a
-    // window that's no longer in the strip, so it moves on to the next tab first —
-    // what Ctrl+Option+N does for the focused one. A view is never CLOSED for this:
-    // only its ✕ does that. (No change if there's nothing else to step to.)
-    for (const u of this.units) {
-      if (u.layout?.activeWindowId !== id) continue;
-      if (session != null && this.logicalSession(u) !== session) continue;
-      const next = this._replacementFor(u, { id, session: session ?? this.logicalSession(u) });
-      if (next) this._placeWindowIn(u, next.id, next.session);
+    // Any view currently SHOWING what the tab stands for — this exact (window,
+    // session), or this reader or mark — would be stranded on something no longer in
+    // the strip, so it moves on to the next window tab first (_replacementFor), what
+    // Ctrl+Option+N does for the focused one. One rule for every kind of tab. A view is
+    // never CLOSED for this: only its ✕ does that. (No change if there's nothing else
+    // to step to.) A reader taken off its view is kept — the copy panel lists it.
+    for (const v of this._viewsShowing({ id, session })) {
+      const pane = this._paneOf(v);
+      const next = this._replacementFor(pane, { id, session: session ?? (this._itemOf(v)?.session || '') });
+      if (next) this._putWindowIn(pane, next.id, next.session);
     }
     const before = this.recentItems.length;
     this.recentItems = this.recentItems.filter(e => !matches(e));
@@ -3623,13 +3665,23 @@ export class SplitManager {
     // in two views.
     const holder = this._unitShowing(id, u);
     if (pickPlan({ holder: !!holder }) === 'focus') { this.focus(holder); holder.terminal?.focus(); return; }
-    // A pane showing a reader shows the window instead (the reader stays listed).
-    // The window under the reader is only passed through on the way to `id`.
-    this._passingThrough = u.cover && this._shownWindowId(u) !== id ? u : null;
-    try { this._showIn(u, null); } finally { this._passingThrough = null; }
-    if (u !== this.focusedUnit) this.focus(u);
-    this._placeWindowIn(u, id, session);
+    this._putWindowIn(u, id, session, { focus: true });
     u.terminal?.focus();
+  }
+
+  // Put a window into a view's pane, whatever the pane shows now: a reader over a
+  // live view gives way to it (the reader stays listed), a reader pane gets a live
+  // view of it (_liveIn). focus: the pane takes the focus before it switches, as a
+  // pick does; without it, the focus is left where it is (a tab's × moving a view on).
+  _putWindowIn(pane, id, session = '', { focus = false } = {}) {
+    if (!pane || !id) return null;
+    if (this._isReaderPane(pane)) return this._liveIn(pane, id, session);
+    // The window under a reader is only passed through on the way to `id`.
+    this._passingThrough = pane.cover && this._shownWindowId(pane) !== id ? pane : null;
+    try { this._showIn(pane, null); } finally { this._passingThrough = null; }
+    if (focus && pane !== this.focusedUnit) this.focus(pane);
+    this._placeWindowIn(pane, id, session);
+    return pane;
   }
 
   // The window a picked session opens on in `unit`'s pane: { free, any } from
@@ -3682,7 +3734,7 @@ export class SplitManager {
     this.hover.cancel();
     const holder = this._unitShowing(id, null);
     const plan = pickPlan({ holder: !!holder, named });
-    if (plan === 'place') { this._liveIn(pane, id, session); return; }
+    if (plan === 'place') { this._putWindowIn(pane, id, session); return; }
     if (plan === 'trade') this._swapPanes(pane, holder);
     this.focus(holder);
     if (plan === 'trade') this._placeWindowIn(holder, id, session);
@@ -3975,11 +4027,9 @@ export class SplitManager {
   _restoreMruOrigin(c) {
     const o = c.origin;
     if (!o?.id) return;
-    if (kindOf(o) !== KIND.WINDOW) { this._showItemQuiet(o); return; }
     // A reader the first tap put over the view goes (goToWindowIn shows the window).
-    if (this._shownWindowId(c.unit) === o.id && !c.unit.cover) return;
-    c.unit._suppressAccessIds.add(o.id);
-    this.goToWindowIn(c.unit, o.id, o.session);
+    if (kindOf(o) === KIND.WINDOW && this._shownWindowId(c.unit) === o.id && !c.unit.cover) return;
+    this._showItemQuiet(o, c.unit);
   }
 
   // A box's label: the window's name from the pane's own list, the window directory,
@@ -4059,9 +4109,7 @@ export class SplitManager {
   pickRecentWindow(entry) {
     const id = typeof entry === 'string' ? entry : entry?.id;
     if (!id) return;
-    if (typeof entry === 'object' && kindOf(entry) !== KIND.WINDOW) { this.pickItem(entry); return; }
-    const session = (typeof entry === 'object' && entry.session) || '';
-    this.hover.commit(id, session);
+    this.pickItem(typeof entry === 'object' ? entry : { id, session: '' });
   }
 
   // Move a recents tab to a new slot (drag-and-drop reorder). The strip's order is
