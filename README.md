@@ -199,7 +199,7 @@ Keep an eye on specific windows while you work in others, and jump to them quick
 
 ### Split Views (Not tmux Panes)
 
-![Split view replayed: the Ctrl+Alt+V chooser splits left | right, Ctrl+Alt+" splits top / bottom, the chooser adds a full-width view; hovering a recents tab whose window another view shows previews it in the focused view while that view throbs its frame; a divider drags to resize; each view's ✕ closes it](screenshots/split-view.gif)
+![Split view replayed: the Ctrl+Alt+V chooser splits left | right, Ctrl+Alt+" splits top / bottom, the chooser adds a full-width view; hovering a recents tab whose window another view shows throbs that view's frame; a divider drags to resize; each view's ✕ closes it](screenshots/split-view.gif)
 
 **tmux panes subdivide a window, so they travel with it. Split views divide the browser, and each view is independent.** Every view shows any window from any session, and changing one never moves the others. Panes still work as usual: a window with panes shows them all inside whichever view displays it.
 
@@ -216,7 +216,7 @@ The keys mirror tmux's (`%`, `"`, `O`, `;`, `X`), but with Ctrl+Alt they act on 
 
 - **Split** with `Ctrl+Alt+V`: a chooser in the middle of the screen draws each way to split, the new view lit — Tab, the arrows or a digit pick one, Enter splits, Esc cancels. Directly: left | right (Ctrl+Alt+% or Ctrl+Alt+Enter), top / bottom (Ctrl+Alt+"), or the **⊞ ▾** menu among the toolbar's ⋯ tools. Splits nest. Once split, the chooser and the menu can also add a view at full height on the right or full width along the bottom.
 - **The focused view** wears a cyan frame, and every switcher (recents tabs, sidebar, Exposé, Ctrl+Alt+0–9, the keyboard walks) changes the window in it. Ctrl+Alt+O / Ctrl+Alt+; move the focus, and Ctrl+Alt+L counts focusing a view as a visit.
-- **One window, one view.** Picking a window another view shows makes the two views trade windows. While you hover it on a recents tab, preview tile or sidebar row, the view that has it throbs its frame.
+- **One window, one view.** Picking a window another view shows moves the focus to that view, and nothing moves. While you hover it on a recents tab, preview tile or sidebar row, the view that has it throbs its frame.
 - **A header strip** on each view shows the window's name (hover for all of it), stoplight and time-in-state. Point near the top for its controls: **← ↑ ↓ →** move the view (every view keeps its size, and a group running the other way moves together), and **✕** closes it.
 - **Pointing at a view** gives it a dashed cyan border, and its window's recents tab and sidebar row glow.
 - **Closing a view never kills a window, and closing a window never closes a view.** The view moves on to the most recently used window no other view shows instead, and re-attaches by itself if the window was its session's last.
@@ -939,7 +939,7 @@ reconnects by itself, across reconnects and launcher restarts.
 would have installed, the launcher still connects and prints a note naming both:
 
 ```text
-note: this launcher wanted webtmux v0.4.0, but build c4a9ae0, built 2026-10-21 is running on linuxbox
+note: this launcher wanted webtmux v0.5.0, but build c4a9ae0, built 2026-10-21 is running on linuxbox
       connecting to it as is — it runs inside a container, so it changes when that container's image does
       (--fresh starts the launcher's own build alongside it instead)
 ```
@@ -956,7 +956,7 @@ than 3 seconds. If there is a newer release, it says so and recommends
 downloading it:
 
 ```text
-update available: webtmux v0.5.0 (released 2026-12-02) — this launcher is v0.4.0
+update available: webtmux v0.6.0 (released 2026-12-15) — this launcher is v0.5.0
   recommended: download webtmux-launch-darwin-arm64 from https://github.com/sparant/webtmux/releases/latest
 ```
 
@@ -1046,7 +1046,7 @@ webtmux fix reaches existing launchers without updating them. It looks, in order
    connection, so **a target never strictly needs internet.**
 
 The version is **pinned** at build time — each launcher installs the release it
-shipped in (`v0.4.0` for this one; `webtmux-launch --version` says) — so a launcher never
+shipped in (`v0.5.0` for this one; `webtmux-launch --version` says) — so a launcher never
 upgrades your remote mid-session; `--webtmux-version` overrides. Binaries are
 cached by hash under `~/.cache/webtmux/webtmux-<sha>`, so repeat launches transfer
 nothing and versions coexist.
