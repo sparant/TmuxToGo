@@ -278,7 +278,7 @@ function spinIcon() {
 // SplitManager (a ctrl+wheel on other platforms is still page zoom).
 // The scrollback reader button (reader-view.js).
 const READER_TIP = `Scrollback reader (${chord('R')}) — a second, read-only view of the focused pane's whole history, `
-  + 'shown in its place, at the same size. To see both, split (⌃⌥Enter):the new pane '
+  + 'shown in its place, at the same size. To see both, split (⌃⌥Enter): the new pane '
   + 'opens on the window the reader was read from, so you can read there while you keep typing '
   + 'in the live pane; the live pane never goes into copy mode.\n\n'
   + 'It is a snapshot: new output shows as a count in its header — click the count to '
