@@ -37,7 +37,7 @@ const GROUPS = [
       { keys: [...M, '['], desc: 'Toggle copy / normal (scrollback) mode — tmux ⌃b [' },
       { keys: [...M, 'S'], desc: 'Find in the scrollback — the whole history, not just the screen. Type, then ⏎ / ↑ for older matches, ⇧⏎ / ↓ for newer; the pane scrolls there and tmux highlights it. Aa = match case, .* = regex, ▾ = every match. ✎ keeps a find highlighted in its own colour — up to six at once, in every view, in normal mode too. Esc = back to the terminal (again: close)' },
       { keys: [...M, ']'], desc: 'Paste the focused copy buffer into the pane — tmux ⌃b ]' },
-      { keys: [...M, 'R'], desc: 'Scrollback reader — a read-only copy of the focused pane’s whole history, in a pane beside it, to read while you keep typing in the live one. In a reader: read its pane again, in place' },
+      { keys: [...M, 'R'], desc: 'Scrollback reader — a read-only copy of the focused pane’s whole history, shown in the pane’s place (split to see the live pane beside it). In a reader: a fresh copy of the same pane in its place; the old one stays in the copy panel’s list' },
       { keys: [...M, 'M'], desc: 'Mark a line of the scrollback: the cursor’s line in a live view, the line you clicked in a reader (m there too; [ / ] step between its marks). A mark stays with its window until its line leaves the buffer' },
       { keys: [...M, 'G'], desc: 'Marks and captures, in the copy panel — ↑ ↓ preview one in the focused pane (a mark in a reader of its window, read if needed), ⏎ keeps it there, ⌫ forgets it, Esc puts the preview back and closes' },
       { keys: [...M, '⇧', '='], desc: 'Toggle the copy-buffer panel — the things you have copied, and which one the clipboard holds — tmux ⌃b =' },
