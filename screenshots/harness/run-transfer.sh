@@ -5,6 +5,13 @@
 set -u
 export DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8
 
+# The playwright npm package (the browsers are in the image), as run.sh installs it.
+if [ ! -d /pw/node_modules/playwright ]; then
+  mkdir -p /pw && (cd /pw && npm init -y >/dev/null 2>&1 \
+    && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm i playwright@1.48.0 >/dev/null 2>&1)
+fi
+command -v tmux >/dev/null || { apt-get update -qq && apt-get install -y -qq tmux curl >/dev/null; }
+
 FAR=/tmp/far
 rm -rf "$FAR"; mkdir -p "$FAR/incoming" "$FAR/project/nested"
 echo "the build log" > "$FAR/build.log"
