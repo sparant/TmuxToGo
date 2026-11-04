@@ -7,7 +7,8 @@
 //   4. The Exposé has a tile for each, and clicking one shows it.
 //   5. Pointing at a reader's tab previews it; clicking it shows it in the focused view.
 //   6. ⌃⌥P/N walk over the item tabs too.
-//   7. × on an item tab forgets it from the strip only — the capture stays listed.
+//   7. × on an item tab forgets it from the strip — the capture stays listed — and, in
+//      split view, the view showing it goes back to the last window no view shows.
 //   8. After a reload the mark's tab is still there (it persists); the capture's is
 //      not (a capture lives in its page).
 //
@@ -149,6 +150,46 @@ async function main() {
   // Visit it again so it has a tab for the reload check.
   await mgr((m, id) => m.pickItem({ kind: 'capture', id }), capId); await sleep(1200);
   check('picking it again brings its tab back', (await recents()).includes(capId));
+
+  // 7b. × on a reader's tab in split view: the view showing it goes back to the most
+  // recently used window no other view shows; the split stays; the capture is kept.
+  await mgr((m) => m.splitAdd()); await sleep(3000);
+  const nViews = await mgr((m) => m.units.length);
+  await page.keyboard.press('Escape');
+  await chord('KeyR'); await sleep(2500);
+  const st = await mgr((m) => {
+    const r = m.focusedView;
+    // The windows ON SCREEN in the other views (one showing a reader shows none).
+    const other = [...m.occupiedWindowIds(r.host)];
+    const next = m._replacementFor(r.host, { id: `cap:${r.id}`, session: '' });
+    return { reader: `cap:${r.id}`, host: m.units.indexOf(r.host), other, expect: next?.id };
+  });
+  check('setup: a reader in one of two views', st.host >= 0 && nViews >= 2, JSON.stringify(st));
+  await mgr((m, id) => m.removeRecent(m.recentItems.find((e) => e.id === id)), st.reader); await sleep(2000);
+  const after7 = await mgr((m, s) => ({
+    onScreen: m.readers.some((r) => `cap:${r.id}` === s.reader),
+    kept: !!m._captureByKey(s.reader),
+    views: m.units.length,
+    shows: m._shownWindowId(m.units[s.host]),
+    cover: !!m.units[s.host].cover,
+    tab: m.recentItems.some((e) => e.id === s.reader),
+  }), st);
+  check('× on the reader tab takes the reader off its view', !after7.onScreen && !after7.cover && !after7.tab, JSON.stringify(after7));
+  check('…the split stays', after7.views === nViews, JSON.stringify(after7));
+  check('…the view moves on by the same rule a window tab uses, to a window no other view shows', after7.shows === st.expect && !st.other.includes(after7.shows), `${after7.shows} / expected ${st.expect}`);
+  check('…and the capture is kept in the copy panel', after7.kept);
+  await page.screenshot({ path: `${OUT}/view-items-tab-close-split.png` });
+  // Parity: × on the tab of the window that view now shows does the same thing.
+  const w = await mgr((m, s) => {
+    const u = m.units[s.host];
+    const e = m.recentItems.find((x) => x.id === m._shownWindowId(u) && x.session === m.logicalSession(u));
+    return e ? { id: e.id, session: e.session, expect: m._replacementFor(u, e)?.id, other: m._shownWindowId(m.units.find((x) => x !== u)) } : null;
+  }, st);
+  if (w) {
+    await mgr((m, e) => m.removeRecent(m.recentItems.find((x) => x.id === e.id && x.session === e.session)), w); await sleep(2000);
+    const shows = await mgr((m, s) => m._shownWindowId(m.units[s.host]), st);
+    check('× on a window tab in split view moves its view on the same way', shows === w.expect && shows !== w.other && nViews === (await mgr((m) => m.units.length)), `${shows} / expected ${w.expect}`);
+  } else check('setup: the view\'s window has a tab', false);
 
   // 8. reload
   await sleep(1500);   // let the debounced @wt_state flush land
