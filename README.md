@@ -8,7 +8,7 @@ A web-based terminal with tmux-specific features. Access your tmux sessions from
   - Perfect for working with AI coding agents - know exactly when they are done/need input
   - **setup required for feature to work**
 - **Your tmux muscle memory carries straight over.** Shortcuts use the same key as tmux, with `Ctrl+Option` in place of the `Ctrl+B` prefix — `Ctrl+Option+W` ⇄ `Ctrl+B, w`. [Full list](#keyboard-navigation--discoverability).
-- [Copy several things and paste them one at a time](#copy-buffers) - a list of copy buffers, one of which is the clipboard, that only grows when you are actually gathering.
+- [Copy several things and paste them one at a time](#copy-buffers) - a list of copy buffers at the bottom of the sidebar, one of which is the clipboard, that only grows when you are actually gathering.
 - [A program's "press c to copy" reaches YOUR clipboard](#a-programs-press-c-to-copy-reaches-your-clipboard) - the login URL a CLI offers on the tmux machine lands on the clipboard of the machine you are sitting at, which stock tmux silently drops.
 - Take advantage of modern UI - Use Drag and Drop, [Previews on hover](#hover-previews) etc to manage your tmux state.
 - [Quickly access your most recent windows](#toolbar-and-recent-tabs). [Monitor any window](#preview-and-picture-in-picture), keeping it always in your view.
@@ -236,16 +236,16 @@ The keys mirror tmux's (`%`, `"`, `O`, `;`, `X`), but with Ctrl+Alt they act on 
 
 Copy several things, then paste them one at a time — instead of each copy silently destroying the last.
 
-![Copy buffers replayed: two selections copied without a paste in between become two buffers, the panel floats itself in on each copy, then picking a row decides which one Ctrl+V types into the pane](screenshots/copy-buffers.gif)
+![Copy buffers replayed: two selections copied without a paste in between become two buffers, the sidebar floats itself in on each copy, then picking a row decides which one Ctrl+V types into the pane](screenshots/copy-buffers.gif)
 
 **The focused buffer is the clipboard.** Focusing a row writes it to the system clipboard, so Cmd/Ctrl+V keeps working everywhere, including other apps.
 
 **The list only grows when you're gathering.** Copy again *before* pasting and the text gets its own buffer; copy *after* pasting and it replaces the one you used — so ordinary copy-paste never grows the list. The focused row shows which will happen next.
 
-**A copy shows where it landed.** With the panel shut, copying floats it in for a couple of seconds, without resizing the terminal or taking the keyboard; any keystroke, click or scroll dismisses it. Point at it to hold it open, or click in to keep it. A panel you opened yourself is never auto-closed.
+**A copy shows where it landed.** The buffers are the sidebar's **Clipboard**, always its last section. With the sidebar shut, copying floats it in for a couple of seconds with the row lit, without resizing the terminal or taking the keyboard; any keystroke, click or scroll dismisses it. Point at it to hold it open, or click in to keep it. A sidebar you opened yourself is never auto-closed. Setting a mark or reading a pane's scrollback does the same for the marks and captures, which the sidebar lists by window: below the windows, or in the all-windows tree beneath each window's row.
 
-- Toggle with Ctrl+Alt+Shift+= (tmux's `Prefix+=`), or click the toolbar's NORMAL/COPY pill, which shows a count once you hold more than one buffer. The panel also holds the copy/normal mode toggle; Ctrl+Alt+[ flips it directly.
-- Same panel controls as the sidebar: float or mount, pin or auto-hide, ↑/↓ to walk rows.
+- Ctrl+Alt+Shift+= (tmux's `Prefix+=`) opens the sidebar with the keyboard in the clipboard, and closes it from there; ↑/↓ walk the rows. Ctrl+Alt+G does the same for the marks.
+- The toolbar's NORMAL/COPY pill flips the focused pane's copy mode (as Ctrl+Alt+[ does), and shows a count once you hold more than one buffer.
 - Rows show enough text to identify them, with line and character counts for longer ones; hover for more.
 - "+" adds an empty buffer, hover × removes one, and **Clear** keeps the focused buffer, so it never changes what Cmd/Ctrl+V pastes.
 - Every copy feeds it: Cmd/Ctrl+C over a selection, tmux's own copy (copy-mode drag or `y`), and [programs that offer to copy](#a-programs-press-c-to-copy-reaches-your-clipboard). Text copied in another app is adopted on paste.
@@ -270,7 +270,7 @@ A program on the tmux machine — a CLI printing a login URL or a token — can 
 - Smart copy-mode typing: in a scrolled-up pane, copy-mode motions work but ordinary typing returns to the prompt — no swallowed keystrokes.
 - Cmd/Ctrl+C copies and stays in copy mode (each copy is kept, see [copy buffers](#copy-buffers)); Cmd/Ctrl+V leaves copy mode first so the paste lands at the prompt. Dragging to the pane edge auto-scrolls; the highlight clears after copying.
 - Clipboard copy works over plain-HTTP LAN access, and large pastes don't drop the connection.
-- Scroll modes include an "auto+" default and adaptive wheel modes; Ctrl+Alt+[ toggles copy mode, Ctrl+Alt+Shift+= opens the [copy buffers](#copy-buffers).
+- Scroll modes include an "auto+" default and adaptive wheel modes; Ctrl+Alt+[ toggles copy mode, Ctrl+Alt+Shift+= goes to the [copy buffers](#copy-buffers) in the sidebar.
 - **Click-and-drag selects text even over programs holding the mouse** (Claude Code, vim, htop). The toolbar's mouse-capture dropdown sets who gets a press (`click+drag:`), in the same four steps as the wheel: `app` (the program) / `buf` (the buffer) / `auto` (the program, if it asked for the mouse) / `auto+` (default: clicks to the program, drags select). Shift-drag (⌥-drag on a Mac) always forces a selection.
 - Starting a selection enters copy mode for you; in `auto+`, clicking away leaves it again.
 - **Shift-click moves the far end of the selection you have**, so an overshoot is one click to fix. Shift-drag keeps moving that end, and works over mouse-grabbing programs too. With nothing selected, shift-drag forces a new selection.
@@ -341,7 +341,7 @@ The file you want is usually on the tmux machine — a build artifact, a log, a 
   | `X` | close the focused view | `x` |
   | `[` | copy mode | `[` |
   | `]` | paste the focused copy buffer | `]` |
-  | `=` | copy buffers panel | `=` |
+  | `=` | the sidebar's clipboard (copy buffers) | `=` |
   | `?` (Shift optional) | the help overlay, up without holding | `?` |
   | `K` | this shortcuts list | — |
   | `I` / `⇧I` / `H` | preview: add to the bar / pin to a corner / hide | — |

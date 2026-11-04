@@ -92,7 +92,7 @@ export class SplitManager {
     // matched back to them by token.
     this.readers = [];
     // Every reader's capture, on screen or not: a reader taken off screen is
-    // parked (ReaderView.park), and the copy panel lists them all, which is where
+    // parked (ReaderView.park), and the sidebar lists them all, which is where
     // one is shown again or deleted.
     this.captures = [];
     this._readerToken = 0;
@@ -133,17 +133,6 @@ export class SplitManager {
     // side-by-side mode). Regions are inserted BEFORE it.
     this.sidebar = document.createElement('webtmux-sidebar');
     this.container.appendChild(this.sidebar);
-
-    // The COPY BUFFER panel — the same furniture on the same edge, listing the
-    // copy buffers instead of the windows (components/copy-sidebar.js). Inserted
-    // BEFORE the windows sidebar so that, mounted, the windows sidebar stays the
-    // outermost column — the same order the floating panels stack in (this one
-    // offsets by the windows sidebar's width). Its ring is a module
-    // singleton (the machine has one clipboard), so unlike the windows sidebar it
-    // is not re-pointed at the focused unit; only the mode it displays is.
-    this.copySidebar = document.createElement('webtmux-copy-sidebar');
-    this.copySidebar.manager = this;
-    this.container.insertBefore(this.copySidebar, this.sidebar);
 
     // The Exposé overlay (hidden until opened via Ctrl+Alt+F or the sidebar).
     this.expose = document.createElement('webtmux-expose');
@@ -289,14 +278,11 @@ export class SplitManager {
     const ro = permit === false;
     if (this._readOnly === ro) return;
     this._readOnly = ro;
-    for (const el of [this.toolbar, this.sidebar, this.copySidebar, this.expose, this.pip]) {
+    for (const el of [this.toolbar, this.sidebar, this.expose, this.pip]) {
       el?.toggleAttribute?.('readonly', ro);
     }
     if (this.toolbar) this.toolbar.readOnly = ro;
     if (this.sidebar) this.sidebar.readOnly = ro;
-    // Only the copy panel's MODE toggle is a tmux write; the buffer list is
-    // entirely client-side and keeps working on a read-only server.
-    if (this.copySidebar) this.copySidebar.readOnly = ro;
     stateStore.setReadOnly(ro);
     if (ro) this.showNotice(READ_ONLY_NOTICE);
   }
@@ -420,7 +406,7 @@ export class SplitManager {
   // or a reader (a ReaderView: a read-only view of a pane's scrollback). Panes are
   // placed, moved, sized, focused and closed by the same code whatever they show,
   // and putting a window or a reader into a pane is one rule: whatever the pane
-  // showed is replaced, and kept — a reader as a capture the copy panel lists, a
+  // showed is replaced, and kept — a reader as a capture the sidebar lists, a
   // window in the sidebar and recents. Every pick goes into the focused pane; one
   // another pane is showing takes the focus there instead, and nothing moves. A
   // reader opened by hand (⌃⌥R, openReader) is no exception: it takes the focused
@@ -463,7 +449,7 @@ export class SplitManager {
   // The other way round from a hovered recents tab throbbing the pane that shows its
   // window (onHoverPreviewChange): pointing at a pane makes everything that stands
   // for what it shows glow — its window's recents tab and windows-sidebar row, or,
-  // a reader, its capture's row in the copy panel. The same glow (preview-glow.js),
+  // a reader, its capture's row in the sidebar. The same glow (preview-glow.js),
   // so "this is that" reads the same both ways. Only while split, and only for a pane
   // other than the focused one, whose tab and row are already lit as current.
 
@@ -490,7 +476,7 @@ export class SplitManager {
     const session = win ? this.logicalSession(shown) || '' : '';
     if (this.toolbar) { this.toolbar.paneWindow = win; this.toolbar.paneSession = session; }
     if (this.sidebar) { this.sidebar.paneWindow = win; this.sidebar.paneSession = session; }
-    if (this.copySidebar) this.copySidebar.paneCapture = reader ? `cap:${reader.id}` : '';
+    if (this.sidebar) this.sidebar.paneCapture = reader ? `cap:${reader.id}` : '';
     if (win || reader) this._syncGlowsSoon();
   }
 
@@ -1094,10 +1080,10 @@ export class SplitManager {
   // target: { windowId, paneId, title } — a mark's pane, read for a jump: shown
   // in the focused pane, as a picked window would be. pane: the pane to show it
   // in, outright (a preview, with preview set). focus: false leaves the focus
-  // where it is. Opened by hand, the copy panel shows for a moment where the
+  // where it is. Opened by hand, the sidebar shows for a moment where the
   // capture is listed, as it does for a copy.
   // shelf: read it without showing it — a capture taken for a mark (_liveMarkRead),
-  // listed closed in the copy panel.
+  // listed closed in the sidebar.
   // markId: the reader is opened to show that mark (jumpToMark), and is that mark's view.
   openReader(target = null, { focus = true, pane = null, preview = false, shelf = false, markId = '' } = {}) {
     const from = !target && this.readers.includes(this.focusedView) ? this.focusedView : null;
@@ -1147,7 +1133,7 @@ export class SplitManager {
     this._capturesChanged();
     if (focus) this.focus(reader);
     else this._paintFocus();
-    if (!target && !pane) this.copySidebar?.peek('buffer captured');
+    if (!target && !pane) this.sidebar?.peek({ tag: 'buffer captured', key: `cap:${reader.id}` });
     return reader;
   }
 
@@ -1209,8 +1195,8 @@ export class SplitManager {
   // The captures changed (one opened, closed, re-read or went): relist them.
   _capturesChanged() {
     if (this._pointed) this._paintPointed();
-    if (!this.copySidebar) return;
-    this.copySidebar.captures = this.captures.map((r) => ({
+    if (!this.sidebar) return;
+    this.sidebar.captures = this.captures.map((r) => ({
       id: `cap:${r.id}`,
       windowId: r.windowId,
       title: r.title,
@@ -1221,11 +1207,10 @@ export class SplitManager {
     }));
   }
 
-  // A click into a view puts either panel out of the way (unless pinned).
+  // A click into a view puts the panel out of the way (unless pinned).
   _panelsAside() {
-    for (const sb of [this.sidebar, this.copySidebar]) {
-      if (sb && !sb.collapsed && !sb.pinned) sb.collapsed = true;
-    }
+    const sb = this.sidebar;
+    if (sb && !sb.collapsed && !sb.pinned) sb.collapsed = true;
   }
 
   // Readers' reads are server-global, so any connected unit can carry them.
@@ -1273,7 +1258,7 @@ export class SplitManager {
   // Marked lines of a pane's history, kept with the window in the shared
   // StateStore until their lines leave the buffer. Set with ⌃⌥M (in a reader, on
   // the line you clicked; in a live view, on the cursor's line) or m in a reader;
-  // listed in the copy panel's Marks section (⌃⌥G), which previews them and jumps
+  // listed in the sidebar's marks (⌃⌥G), which previews them and jumps
   // to them. A jump shows the mark in a reader of its pane, opening one when none
   // is open.
 
@@ -1297,11 +1282,12 @@ export class SplitManager {
   _marksChanged(local) {
     if (local) stateStore.patchSection('marks', { list: this.marks.toJSON() });
     for (const r of this.readers) r.paintMarks();
-    if (this.copySidebar) this.copySidebar.marks = this.marks.marks.slice();
-    // A mark set here shows the copy panel for a moment, as a copy does: that
-    // is where marks are kept.
+    if (this.sidebar) this.sidebar.marks = this.marks.marks.slice();
+    // A mark set here shows the sidebar for a moment, as a copy does: that is
+    // where marks are kept.
     const ids = new Set(this.marks.marks.map((m) => m.id));
-    if (local && this._markIds && [...ids].some((id) => !this._markIds.has(id))) this.copySidebar?.peek('marked');
+    const added = local && this._markIds ? [...ids].find((id) => !this._markIds.has(id)) : null;
+    if (added) this.sidebar?.peek({ tag: 'marked', key: added });
     this._markIds = ids;
     // A mark forgotten takes its recents tab with it (_pruneDeletedItems).
     if (this.units?.length) this._refreshToolbar();
@@ -1386,7 +1372,7 @@ export class SplitManager {
     if (reader && !reader.revealMark(id)) this._markMissing(id);
   }
 
-  // ---- previewing from the copy panel's list --------------------------------
+  // ---- previewing from the sidebar's marks -----------------------------------
   //
   // As the windows list previews a window: pointing at a row (or ↑ ↓ onto it)
   // shows it in the focused pane — where choosing it puts it — without taking the
@@ -1455,10 +1441,10 @@ export class SplitManager {
     if (m && !this._markPreview.reader.revealMark(key)) this._markMissing(key);
   }
 
-  // The copy panel's list and the recents strip show which row is being previewed.
+  // The sidebar's list and the recents strip show which row is being previewed.
   _paintMarkPreview() {
     const key = this._markPreview?.id || '';
-    if (this.copySidebar) this.copySidebar.previewMarkId = key;
+    if (this.sidebar) this.sidebar.previewMarkId = key;
     if (this.toolbar) this.toolbar.previewItemId = !key ? '' : (this._captureByKey(key) ? key : markItem(key).id);
   }
 
@@ -1520,7 +1506,7 @@ export class SplitManager {
 
   // ---- previewing a copy buffer ---------------------------------------------
   //
-  // Pointing at a row of the copy panel's buffers shows the whole buffer over the
+  // Pointing at a row of the sidebar's clipboard shows the whole buffer over the
   // focused pane, framed as a preview — the same dwell and grace as the rows
   // above. Leaving the row ends it; the preview itself takes no pointer, so the
   // pane under it is as it was the moment it goes. Clicking the row puts that
@@ -1579,7 +1565,7 @@ export class SplitManager {
   // ---- one preview, one pick, for every kind of item ---------------------------
   //
   // Every surface that lists view items (view-item.js) — the recents strip, the ⌃⌥L
-  // switcher, the Exposé, the copy panel — points at and picks them through these,
+  // switcher, the Exposé, the sidebar — points at and picks them through these,
   // never through a kind's own machinery. Each kind still previews its own way (a
   // window: HoverPreview blits its capture into the focused view; a capture or a
   // mark: a reader shown over it, previewMark; a copy buffer: its text drawn over it,
@@ -1640,7 +1626,7 @@ export class SplitManager {
           leave: () => this.leaveBuffer(),
           end: () => this.endBufferPreview(),
           previewing: (it) => !!this._bufPreview && `${this._bufPreview.id}` === clipIdOf(it),
-          pick: (it) => { this.endBufferPreview(); this.copySidebar?.selectBuffer(clipIdOf(it)); },
+          pick: (it) => { this.endBufferPreview(); this.sidebar?.selectBuffer(clipIdOf(it)); },
           showQuiet: () => {},   // preview only: never a stop on the walk
           live: (it) => copyBuffers.entries.some((e) => `${e.id}` === clipIdOf(it)),
         },
@@ -2546,7 +2532,7 @@ export class SplitManager {
     // the strip, so it moves on to the most recently used window no other view shows
     // (_pickWindowFor) — as when its window closes. One rule for every kind of tab. A
     // view is never CLOSED for this: only its ✕ does that. (No change if there's
-    // nothing else to go to.) A reader taken off its view is kept — the copy panel
+    // nothing else to go to.) A reader taken off its view is kept — the sidebar
     // lists it.
     for (const v of this._viewsShowing({ id, session })) {
       const pane = this._paneOf(v);
@@ -2634,9 +2620,6 @@ export class SplitManager {
     const inMode = !this.findReader && !!this.focusedUnit?.layout?.activePaneInMode;
     this.toolbar.copyMode = inMode;
     this.toolbar.readerFocused = !!this.findReader;
-    // The copy panel's mode button is the same pill; both are driven from the one
-    // ground truth so they can never disagree about which mode the pane is in.
-    if (this.copySidebar) this.copySidebar.copyMode = inMode;
     this._syncFindTarget();
     this.syncActiveFind();
   }
@@ -2678,7 +2661,6 @@ export class SplitManager {
         // as toggleCopyMode does, rather than half a second later on the poll.
         if (this.focusedUnit?.sendFindReveal(paneId, match.line, match.col, search) && this.toolbar) {
           this.toolbar.copyMode = true;
-          if (this.copySidebar) this.copySidebar.copyMode = true;
         }
       },
       onChange: () => { this.syncActiveFind(); this.toolbar?.requestUpdate(); },
@@ -2844,8 +2826,6 @@ export class SplitManager {
     if (inMode) u.exitCopyMode();
     else u.enterCopyMode();
     if (this.toolbar) this.toolbar.copyMode = !inMode;
-    // The copy panel shows the same pill and owns the button that flipped it.
-    if (this.copySidebar) this.copySidebar.copyMode = !inMode;
   }
 
   // Download the FOCUSED pane's buffer to the browser as a .txt.
@@ -4236,7 +4216,7 @@ export class SplitManager {
   // preview is up it is re-done every second: the sidebar and the strip re-render on
   // the layout poll, and an element they rebuild starts its animation from scratch.
   _syncGlowsSoon() {
-    const sync = () => syncGlows([document, ...[this.toolbar, this.sidebar, this.pip, this.copySidebar].map((el) => el?.shadowRoot)]);
+    const sync = () => syncGlows([document, ...[this.toolbar, this.sidebar, this.pip].map((el) => el?.shadowRoot)]);
     requestAnimationFrame(sync);
     const on = !!this.hover.windowId || this.units.some((u) => u.region.classList.contains('holds-hovered'));
     if (on && !this._glowSyncTimer) this._glowSyncTimer = setInterval(sync, 1000);
@@ -4292,8 +4272,8 @@ export class SplitManager {
     if (this.focusedView) this.closeView(this.focusedView);
   }
 
-  // Is the keyboard somewhere that owns Escape/Enter itself — the sidebar or the
-  // copy-buffer panel (each runs its own keyboard browse), or a text field? A toolbar
+  // Is the keyboard somewhere that owns Escape/Enter itself — the sidebar (it runs
+  // its own keyboard browse), or a text field? A toolbar
   // or preview-tile BUTTON that merely kept focus after a click does not count, or a
   // click on ⛁ earlier would quietly disable the preview's keys. Focus inside a shadow
   // root reads as its host, so walk down to the real element.
@@ -4585,7 +4565,7 @@ export class SplitManager {
     //   P  previous-window / N  next-window   -> step the SESSION's window list
     //   x  kill-pane                          -> close the focused region
     //   [  copy-mode                          -> toggle copy/normal on the focused pane
-    //   =  choose-buffer                      -> toggle the copy-buffer panel
+    //   =  choose-buffer                      -> the sidebar's clipboard
     //   ?  list-keys                          -> the help overlay, up without holding
     //                                            (physical '/', Shift or not); the
     //                                            plain shortcut list moved to K (keys)
@@ -4614,7 +4594,7 @@ export class SplitManager {
       // target, and this one was registered first — so the refusal lives here:
       // while a confirm question, the shortcuts overlay, or Exposé is up, the only
       // chord that still acts is the one that toggles that layer itself.
-      if (this.sidebar?._confirm?.open || this.copySidebar?._confirm?.open) return;
+      if (this.sidebar?._confirm?.open) return;
       if (this.shortcuts?.open && ev.code !== 'KeyK') return;
       if (this.expose?.open && ev.code !== 'KeyF') return;
       // A hover preview on screen answers Escape (put the region back) and Enter (switch
@@ -4673,11 +4653,11 @@ export class SplitManager {
       }
       // Text size: the plain =/+ key is bigger and − smaller, the zoom keys every
       // browser and editor uses, with no Shift on either. That took = from the
-      // copy-buffer panel, which moved to the same key shifted (⇧=, still tmux's
-      // `=`), matched just below. Key-repeat allowed: holding the chord keeps
-      // stepping.
+      // copy buffers, which moved to the same key shifted (⇧=, still tmux's `=`,
+      // choose-buffer): the sidebar with the keyboard in its clipboard, matched just
+      // below. Key-repeat allowed: holding the chord keeps stepping.
       if (ev.code === 'Equal' && ev.shiftKey) {
-        this.copySidebar?.toggleCollapsed();
+        if (!ev.repeat) this.sidebar?.toggleZone('clip');
         ev.preventDefault(); ev.stopPropagation();
         return;
       }
@@ -4765,8 +4745,8 @@ export class SplitManager {
         case 'KeyM':                                   // mark the current line (tmux 'm' marks too)
           this.markHere();
           break;
-        case 'KeyG':                                   // the marks list: go to a mark
-          this.copySidebar?.toggleMarks();
+        case 'KeyG':                                   // the sidebar's marks: go to a mark
+          this.sidebar?.toggleZone('marks');
           break;
         case 'KeyS':                                   // find in the scrollback (s = search)
           this.toggleFind();

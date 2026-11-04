@@ -19,11 +19,11 @@
          and the copy-buffer sidebar. Each publishes its own; the floating copy
          panel offsets by the windows one so the two stack, and the PiP box clears
          them both. */
-      --wt-toolbar-h: 44px; --wt-sidebar-w: 0px; --wt-copy-sidebar-w: 0px;
+      --wt-toolbar-h: 44px; --wt-sidebar-w: 0px;
       /* The part of those widths taken by a MOUNTED panel (0 while it floats or is
          closed). A right-docked preview bar sits just inside these, so the mounted
          panels keep the screen edge and the bar goes between them and the terminal. */
-      --wt-sidebar-dock-w: 0px; --wt-copy-sidebar-dock-w: 0px;
+      --wt-sidebar-dock-w: 0px;
       /* Space reserved by a docked preview BAR on each edge (0 unless the multi-
          window preview bar is docked there). #app pads by these so its regions
          shrink and the bar sits beside the terminal rather than over it. */
@@ -286,7 +286,7 @@
       pointer-events: none;
     }
     .capture-shelf > .region { width: 100%; height: 100%; }
-    /* A copy buffer pointed at in the copy panel (SplitManager "previewing a copy
+    /* A copy buffer pointed at in the sidebar's clipboard (SplitManager "previewing a copy
        buffer"): the whole text over the focused pane, below its strip, framed as
        every preview is. It takes no pointer: it is a look, gone when the row is left. */
     .buffer-preview {

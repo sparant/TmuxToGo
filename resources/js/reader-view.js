@@ -126,7 +126,7 @@ export class ReaderView {
       label: 'Mark this line',
       tip: 'Mark the line you clicked (or the top line in view), or unmark it.\n\n'
         + 'A mark stays with the window until its line leaves the buffer, reader open or not. '
-        + '[ and ] step between marks here; the Marks list in the copy panel (⌃⌥G) previews and jumps to any of them.\n\n'
+        + '[ and ] step between marks here; the marks in the sidebar (⌃⌥G) preview and jump to any of them.\n\n'
         + 'Keys: m here; ⌃⌥M in any view.',
       run: () => this.markHere(),
     }];
@@ -678,7 +678,7 @@ export class ReaderView {
     this._setStatus('');
   }
 
-  // Closed as a view, the capture is kept (the copy panel lists it): the buffer
+  // Closed as a view, the capture is kept (the sidebar lists it): the buffer
   // and the place you were reading stay, and the polling stops until it is shown.
   park() {
     this.parked = true;

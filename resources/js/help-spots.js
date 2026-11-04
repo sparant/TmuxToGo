@@ -31,7 +31,6 @@ const q = (el, sel) => root(el)?.querySelector(sel) || null;
 const qa = (el, sel) => [...(root(el)?.querySelectorAll(sel) || [])];
 const tb = (sel) => (m) => q(m.toolbar, sel);
 const sb = (sel) => (m) => q(m.sidebar, sel);
-const cs = (sel) => (m) => q(m.copySidebar, sel);
 const ex = (sel) => (m) => q(m.expose, sel);
 const shown = (el) => el && !el.classList.contains('collapsed');
 
@@ -87,7 +86,7 @@ const TOOLBAR = [
       { id: 'tools.history', title: 'Scrollback', text: 'How full this window’s history is; resize it, set the default, clear it.', find: tb('.tbtn[aria-label="Scrollback buffer"]') },
       { id: 'tools.mouse', title: 'Mouse capture', text: 'Who gets a click+drag (the program, or a selection) and the scroll wheel.', find: tb('.mouse-wrap .tbtn') },
       { id: 'tools.find', title: 'Find in scrollback', text: 'Shown in copy mode. Searches the whole history; ↑ ↓ step through matches, ▾ lists them all. ✎ keeps a find highlighted in its own colour, several at once.', keys: [C('S', 'open / close')], find: tb('.find') },
-      { id: 'tools.copy', title: 'Copy', text: 'NORMAL / COPY mode of the focused pane. Click opens the copy buffers.', keys: [C('[', 'flip mode'), C(['⇧', '='], 'buffers panel'), C(']', 'paste buffer')], find: tb('.mode') },
+      { id: 'tools.copy', title: 'Copy', text: 'NORMAL / COPY mode of the focused pane; click flips it. The count is how many copy buffers the clipboard holds.', keys: [C('[', 'flip mode'), C(['⇧', '='], 'clipboard'), C(']', 'paste buffer')], find: tb('.mode') },
       { id: 'tools.pip', title: 'Preview', text: 'Keep an eye on the focused window in the preview bar, or a floating corner.', keys: [C('I', 'add / remove'), C(['⇧', 'I'], 'pin to a corner')], find: tb('.pip-toggle[aria-label^="Add focused"]') },
       { id: 'tools.piphide', title: 'Show / hide preview', text: 'Hides the preview but keeps its windows.', keys: [C('H', 'hide / show')], find: tb('.pip-toggle[aria-label="Show or hide the preview"]') },
       { id: 'tools.sidebar', title: 'Sidebar', text: 'Windows & sessions list.', keys: [C('W', 'toggle')], find: tb('.sidebar-toggle') },
@@ -118,26 +117,13 @@ const SIDEBAR = {
     { id: 'sb.plusadd', title: '+…', text: 'Another “+” with its own command.', find: sb('.plus-add') },
     { id: 'sb.filter', title: 'Filter', text: 'Typed text filters the list; ✕ or Esc clears.', find: sb('.filter-chip') },
     { id: 'sb.info', title: 'Footer', text: 'Session name and window count.', find: sb('.session-info') },
-  ],
-};
-
-// ---- copy buffers -----------------------------------------------------------
-
-const COPY = {
-  id: 'copy',
-  title: 'Copy buffers',
-  text: 'Everything you copied; one of them is on the clipboard. Point here for each part.',
-  keys: [C(['⇧', '='], 'toggle'), R(['↑', '↓'], 'pick a buffer'), R('⌫', 'remove'), C(']', 'paste'), R([CMD, 'V'], 'paste')],
-  find: (m) => (shown(m.copySidebar) ? m.copySidebar : null),
-  details: [
-    { id: 'cp.mode', title: 'NORMAL / COPY', text: 'Copy mode: wheel and arrows walk history, dragging selects.', keys: [C('[', 'flip')], find: cs('.mode-toggle') },
-    { id: 'cp.float', title: 'Float / mount', text: 'Over the terminal, or beside it.', find: cs('.mode-pair .mode-btn:nth-child(1)') },
-    { id: 'cp.pin', title: 'Pinned / auto hide', text: 'Whether it closes by itself.', find: cs('.mode-pair .mode-btn:nth-child(2)') },
-    { id: 'cp.buf', title: 'A buffer', text: 'Click puts it on the clipboard; hover shows its text.', find: cs('.buf') },
-    { id: 'cp.clip', title: 'Clipboard dot', text: 'Filled = this one is on the clipboard (or the browser refused — click to retry).', find: cs('.brow .clip') },
-    { id: 'cp.kill', title: '× (hover)', text: 'Removes the buffer.', keys: [R('⌫', 'same')], find: cs('.buf .kill'), alt: cs('.buf') },
-    { id: 'cp.add', title: '+ buffer', text: 'An empty buffer; the next copy lands there.', find: cs('.actions .mode-btn:not(.clear-btn)') },
-    { id: 'cp.clear', title: 'Clear', text: 'Keeps only the focused buffer.', find: cs('.clear-btn') },
+    { id: 'sb.cap', title: 'A capture', text: 'A scrollback reader’s copy of a window: hover previews it, click shows it, × deletes it. Beneath its window in the tree.', keys: [C('G', 'marks'), R(['↑', '↓'], 'preview'), R('⏎', 'keep')], find: sb('.cap-row') },
+    { id: 'sb.mark', title: 'A mark', text: 'A marked line: hover previews it in a reader, click keeps it there, × forgets it. Beneath its capture or window.', keys: [C('M', 'mark a line'), R('⌫', 'forget')], find: sb('.mark-row:not(.cap-row)'), alt: sb('.marks-h') },
+    { id: 'sb.buf', title: 'A copy buffer', text: 'Click puts it on the clipboard; hover shows its text. Always at the bottom.', keys: [C(['⇧', '='], 'clipboard'), R(['↑', '↓'], 'pick'), C(']', 'paste'), R([CMD, 'V'], 'paste')], find: sb('.clipboard .buf') },
+    { id: 'sb.clip', title: 'Clipboard dot', text: 'Filled = this one is on the clipboard (or the browser refused — click to retry).', find: sb('.brow .clip') },
+    { id: 'sb.bkill', title: '× on a buffer (hover)', text: 'Removes the buffer.', keys: [R('⌫', 'same')], find: sb('.clipboard .buf .kill'), alt: sb('.clipboard .buf') },
+    { id: 'sb.badd', title: '+ buffer', text: 'An empty buffer; the next copy lands there.', find: sb('.clipboard .actions .mode-btn:not(.clear-btn)') },
+    { id: 'sb.bclear', title: 'Clear', text: 'Keeps only the focused buffer.', find: sb('.clipboard .clear-btn') },
   ],
 };
 
@@ -278,7 +264,6 @@ export function helpSections(m) {
   return [
     ...TOOLBAR,
     SIDEBAR,
-    COPY,
     PREVIEW_BAR,
     ...cornerSpots(m),
     ...regionSpots(m),

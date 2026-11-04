@@ -34,7 +34,7 @@
 // Import-free on purpose (like mru-order.js / work-alerts.js): the ring is where
 // every rule that can be got subtly wrong lives, so it has to load under
 // `node --test` without a DOM. The clipboard, persistence and the panel are all
-// somebody else's file — see copy-buffer-store.js and components/copy-sidebar.js.
+// somebody else's file — see copy-buffer-store.js and components/sidebar-copy.js.
 
 // How much of an entry's text a row shows before it is cut with an ellipsis. Wide
 // enough to tell two shell commands apart, short enough that a row stays one line.

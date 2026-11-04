@@ -23,12 +23,21 @@ import {
   menuFor, displayName, describe as describeEntry,
   withCmdAt, withoutIndex, withAppended, isDefaultMenu,
 } from '../newcmd-menu.js';
+import { copyBuffers } from '../copy-buffer-store.js';
+import { placeGroups, rowKeyOf } from '../mark-groups.js';
+import { SidebarCopy, SIDEBAR_COPY_CSS, COPY_PEEK_TAG } from './sidebar-copy.js';
 
 // How many renders revealWindow's "scroll this row into view" waits for its row to
 // appear. A cross-session reveal needs the new session's window list to arrive, which
 // is a layout push or two (~500ms each) — this is generous enough to cover a slow one
 // and short enough that a target which never arrives is forgotten, not remembered.
 const REVEAL_TRIES = 20;
+
+// How long the panel stays up after a copy, a mark or a capture has floated it in
+// (see peek()). Long enough to read where it landed; short enough that ignoring it
+// costs nothing. The countdown pauses while the pointer is on the panel, so this is
+// a floor on how long you get, not a ceiling.
+const PEEK_MS = 3200;
 
 class WebtmuxSidebar extends LitElement {
   static properties = {
@@ -110,6 +119,18 @@ class WebtmuxSidebar extends LitElement {
     // — a list. Reflected to a `readonly` attribute for the CSS below; set by the
     // SplitManager from the connect handshake (see write-guard.js).
     readOnly: { type: Boolean, reflect: true, attribute: 'readonly' },
+    // Below the windows (sidebar-copy.js): the scrollback marks (SplitManager.marks)
+    // and the readers' captures ({id, windowId, title, at, open, rows, key}), pushed
+    // by the SplitManager; the one being previewed; the capture shown in the split
+    // view under the pointer (its row glows).
+    marks: { type: Array },
+    captures: { type: Array },
+    previewMarkId: { type: String },
+    paneCapture: { type: String },
+    // Bumped by the copy-buffer ring's subscription to force a re-render. The ring
+    // is a plain object outside lit's reactivity, and it MUTATES its entries in place
+    // (a copy into a spent slot changes text without changing identity).
+    copyRev: { type: Number },
   };
 
   // TIP_CSS is appended so the stoplight hint here is the same hint, after the
@@ -135,7 +156,8 @@ class WebtmuxSidebar extends LitElement {
        point of a read-only viewer. */
     :host([readonly]) .session-tab,
     :host([readonly]) .window-tab,
-    :host([readonly]) .kill { opacity: 0.45; pointer-events: none; }
+    :host([readonly]) .window-tab .kill,
+    :host([readonly]) .session-tab .kill { opacity: 0.45; pointer-events: none; }
     .ro-note {
       display: block;
       margin-top: 6px;
@@ -666,7 +688,7 @@ class WebtmuxSidebar extends LitElement {
       cursor: pointer;
     }
     .fc-clear:hover { background: #e94560; color: #fff; }
-  `, STOPLIGHT_CSS, ALERT_CSS, GLOW_CSS, TIP_CSS, CONFIRM_CSS];
+  `, STOPLIGHT_CSS, ALERT_CSS, GLOW_CSS, TIP_CSS, CONFIRM_CSS, SIDEBAR_COPY_CSS];
 
   constructor() {
     super();
@@ -742,6 +764,28 @@ class WebtmuxSidebar extends LitElement {
     this._revealRow = '';    // pending revealWindow() scroll target
     this._revealSess = '';   // …and the session whose row it is (tree view)
     this._revealTries = 0;   // renders left to find it in before giving up
+    // The captures, marks and clipboard below the windows (sidebar-copy.js).
+    this.marks = [];
+    this.captures = [];
+    this.previewMarkId = '';
+    this.paneCapture = '';
+    this.copyRev = 0;
+    this._copy = new SidebarCopy(this);
+    this._openTo = '';       // a list to put the keyboard in as the panel opens
+    // --- auto-peek state (see peek()) -------------------------------------------
+    this._peeking = false;      // on screen only because something just landed
+    this._peekTag = '';         // what landed, shown on its section's heading
+    this._peekKey = '';         // the row it landed in, lit for a moment
+    this._peekTimer = null;     // the countdown to closing it again
+    this._peekGlowTimer = null; // …to unlighting the row
+    this._onOutside = null;     // the "anything else you do ends it" listener
+    this._overlayOverride = null;  // the float/mount pref a peek is standing on
+    this._unsubscribeCopy = copyBuffers.subscribe((reason) => {
+      this.copyRev++;
+      // A copy is the one change that happens somewhere else — in a pane, with this
+      // panel shut — so it is the one worth showing you.
+      if (reason === 'copy') this.peek({ tag: COPY_PEEK_TAG, key: copyBuffers.focusId });
+    });
 
     // The TerminalUnit that owns this sidebar sets `this.unit = <unit>` when it
     // binds, and pushes layout/activePane/activeWindow onto us directly (scoped —
@@ -781,6 +825,17 @@ class WebtmuxSidebar extends LitElement {
       if (this.collapsed) {
         this.classList.add('collapsed');
         this._stopCapturePoll();
+        // A mark preview is put back with the list it came from.
+        this.unit?.manager?.endMarkPreview?.();
+        // A peek is over the moment the panel is shut, HOWEVER that happened — the
+        // countdown, an outside click, the chord, or the SplitManager's
+        // click-into-the-terminal rule, which sets `collapsed` directly and knows
+        // nothing about peeks. Tearing down here is what stops a stale countdown or a
+        // borrowed float pref outliving the panel that borrowed them.
+        this._peeking = false;
+        this._clearPeekTimer();
+        this._unwatchOutside();
+        this._restoreOverlay();
         // The panel is going away; any browse it was driving goes with it. A no-op
         // when the collapse came from dismissAccept/dismissDiscard (already settled).
         this.unit?.manager?.hover.cancel();
@@ -794,23 +849,21 @@ class WebtmuxSidebar extends LitElement {
         this._resetSearch();
       } else {
         this.classList.remove('collapsed');
-        // Remember the view we're on BEFORE any browsing, so Escape can restore it.
-        // (Enter / click-away keep whatever is previewed instead.)
-        this._baseline = {
-          windowId: this.activeWindow,
-          session: this.layout?.sessionBase || this.layout?.sessionName || '',
-        };
-        // Opening the panel grabs keyboard focus so ↑/↓ navigate windows.
-        this.focusPanel();
-        // …and starts warming capture buffers so window switches paint instantly.
-        this._startCapturePoll();
+        // A peek deliberately does NOT take the keyboard: you are mid-copy in a pane,
+        // and a panel that grabs focus to tell you the copy worked has interrupted
+        // the very thing it was reporting on. It is opened for real if you reach for
+        // it (_promotePeek).
+        if (!this._peeking) this._opened();
       }
+      this._openTo = '';
       // Persist collapse per-client (ephemeral, per-tab) so a reload restores it
-      // without leaking to other browsers or thrashing the shared tmux blob.
-      clientStore.patchSection('sidebar', { collapsed: this.collapsed });
+      // without leaking to other browsers or thrashing the shared tmux blob. A peek
+      // persists nothing: the panel was never opened, and a reload that restored it
+      // would turn a two-second glance into a panel you now have to close.
+      if (!this._peeking) clientStore.patchSection('sidebar', { collapsed: this.collapsed });
       // Keep the toolbar's toggle icon in sync with our collapsed state.
       this.dispatchEvent(new CustomEvent('webtmux-sidebar-collapsed', {
-        bubbles: true, composed: true, detail: { collapsed: this.collapsed },
+        bubbles: true, composed: true, detail: { collapsed: this.collapsed, peek: this._peeking },
       }));
     }
     if (changedProperties.has('overlay')) {
@@ -827,6 +880,22 @@ class WebtmuxSidebar extends LitElement {
     }
   }
 
+  // The panel is open for real: by a toggle, or a peek you reached for.
+  _opened() {
+    // Remember the view we're on BEFORE any browsing, so Escape can restore it.
+    // (Enter / click-away keep whatever is previewed instead.)
+    this._baseline = {
+      windowId: this.activeWindow,
+      session: this.layout?.sessionBase || this.layout?.sessionName || '',
+    };
+    // Opening the panel grabs keyboard focus so ↑/↓ navigate windows — or the
+    // marks (⌃⌥G) or the clipboard (⌃⌥⇧=), when that is what opened it.
+    if (this._openTo) this._copy.focusZone(this._openTo);
+    else this.focusPanel();
+    // …and starts warming capture buffers so window switches paint instantly.
+    this._startCapturePoll();
+  }
+
   firstUpdated() {
     this._publishSidebarWidth();
   }
@@ -838,7 +907,10 @@ class WebtmuxSidebar extends LitElement {
   // Mounted, the same width also goes out as --wt-sidebar-dock-w: a right-docked
   // preview bar sits just inside it (see index.html).
   _publishSidebarWidth() {
-    const w = this.collapsed ? 0 : Math.round(this.getBoundingClientRect().width);
+    // A PEEK publishes nothing: it is a transient notice, like a tooltip, and having
+    // the preview box scoot sideways and back on every copy is worse than letting a
+    // two-second overlay pass in front of it.
+    const w = (this.collapsed || this._peeking) ? 0 : Math.round(this.getBoundingClientRect().width);
     try {
       const s = document.documentElement.style;
       s.setProperty('--wt-sidebar-w', w + 'px');
@@ -846,12 +918,167 @@ class WebtmuxSidebar extends LitElement {
     } catch (e) {}
   }
 
+  // ⌃⌥W and the toolbar's ☰. During a peek this is reaching FOR the panel — the
+  // same as clicking into it — so the peek becomes a real open panel.
   toggleCollapsed() {
+    if (this._peeking) { this._promotePeek(); return; }
     this.collapsed = !this.collapsed;
+  }
+
+  // ⌃⌥G ('marks') and ⌃⌥⇧= ('clip'): the panel with the keyboard in that list — or,
+  // with the keyboard already there, the panel closed, pinned or not: the chord asks
+  // for exactly that, unlike a click elsewhere, which a pin is there to ignore.
+  toggleZone(zone) {
+    if (this._peeking) this._promotePeek();
+    if (this.collapsed) {
+      this._openTo = zone;
+      this.collapsed = false;
+      return;
+    }
+    if (this._copy.hasFocus(zone)) {
+      this.collapsed = true;
+      try { this.unit?.manager?.focusedView?.focus?.(); } catch (e) { /* nothing focusable */ }
+      return;
+    }
+    this._copy.focusZone(zone);
+  }
+
+  // Close and hand the keyboard back to the view, with no browse to accept or undo
+  // — the marks' and the clipboard's Escape. Pinned, the panel stays.
+  dismissQuiet() {
+    if (this.pinned) { this.focusPanel(); return; }
+    this.collapsed = true;
+    try { this.unit?.manager?.focusedView?.focus?.(); } catch (e) { /* nothing focusable */ }
+  }
+
+  // The clipboard's row for a copy buffer (SplitManager's pick of a clip item).
+  selectBuffer(id) {
+    this._copy.selectBuffer(id);
+  }
+
+  // ---- auto-peek ---------------------------------------------------------------
+  //
+  // A copy, a mark or a capture happens in a VIEW, and the list it lands in is
+  // here. So it shows you the list for a moment, with the row it landed in lit.
+  //
+  // Four things make it a notice rather than an interruption:
+  //
+  //   IT ONLY EVER APPEARS WHEN IT WASN'T THERE. Already open — because you opened
+  //   it, or pinned it — the panel only brings the row into view. It is never
+  //   auto-collapsed, because it was never auto-shown.
+  //
+  //   IT ALWAYS FLOATS. Never mounted, whatever the pref says: mounting shrinks every
+  //   terminal and reflows the tmux windows underneath, which is a real disturbance
+  //   to charge for a glance. The pref is restored on the way out.
+  //
+  //   IT NEVER TAKES THE KEYBOARD. You are typing in a view; keep typing.
+  //
+  //   ANYTHING ELSE YOU DO ENDS IT EARLY. A keystroke, a click, a scroll, a touch —
+  //   anywhere but in the panel — and it goes immediately.
+  //
+  // tag: what just happened, shown on the heading of its section ('a copy just
+  // landed', 'marked', 'buffer captured'). key: the row it landed in.
+  peek({ tag = '', key = '' } = {}) {
+    this._peekTag = tag;
+    this._lightRow(key);
+    if (!this.collapsed && !this._peeking) return;   // already on screen for real
+    if (this._peeking) { this._armPeekTimer(); return; }   // a second one re-arms it
+    this._peeking = true;
+    this._overlayOverride = { overlay: this.overlay };
+    this.overlay = true;
+    this.collapsed = false;
+    this._armPeekTimer();
+    this._watchOutside();
+  }
+
+  // Light the row something landed in, and bring it into view.
+  _lightRow(key) {
+    this._peekKey = key || '';
+    clearTimeout(this._peekGlowTimer);
+    this._peekGlowTimer = setTimeout(() => { this._peekKey = ''; this.requestUpdate(); }, PEEK_MS);
+    this.requestUpdate();
+    if (!key) return;
+    this.updateComplete.then(() => {
+      const k = CSS.escape(key);
+      this.renderRoot.querySelector(`[data-mark="${k}"], [data-buf="${k}"]`)?.scrollIntoView({ block: 'nearest' });
+    });
+  }
+
+  // Engagement: you reached for the panel while it was peeking, so it stops being a
+  // notice and becomes an open panel — countdown cancelled, persisted as open. The
+  // float override stays until it closes: snapping back into the flow under a
+  // pointer already moving toward a row would move the row out from under it.
+  _promotePeek() {
+    if (!this._peeking) return;
+    this._peeking = false;
+    this._clearPeekTimer();
+    this._unwatchOutside();
+    clientStore.patchSection('sidebar', { collapsed: false });
+    this._opened();
+    this._publishSidebarWidth();
+    this.requestUpdate();   // drop the peek tag — this is a real panel now
+  }
+
+  // Close a peek. The teardown lives in updated()'s collapse branch, which every
+  // other way of shutting the panel also goes through.
+  _endPeek() {
+    if (this._peeking) this.collapsed = true;
+  }
+
+  // Put the float/mount pref back. Also called when a PROMOTED peek is closed
+  // normally, which is why it does not live inside _endPeek.
+  _restoreOverlay() {
+    if (!this._overlayOverride) return;
+    const { overlay } = this._overlayOverride;
+    this._overlayOverride = null;
+    this.overlay = overlay;
+  }
+
+  _armPeekTimer() {
+    this._clearPeekTimer();
+    this._peekTimer = setTimeout(() => { this._peekTimer = null; this._endPeek(); }, PEEK_MS);
+  }
+
+  _clearPeekTimer() {
+    if (this._peekTimer) { clearTimeout(this._peekTimer); this._peekTimer = null; }
+  }
+
+  // Capture-phase and PASSIVE: this only ever watches. A peek must not swallow the
+  // keystroke or the click that dismissed it.
+  _watchOutside() {
+    if (this._onOutside) return;
+    this._onOutside = (e) => {
+      const inside = typeof e.composedPath === 'function' && e.composedPath().includes(this);
+      if (inside) this._promotePeek();
+      else this._endPeek();
+    };
+    for (const type of ['keydown', 'mousedown', 'wheel', 'touchstart']) {
+      window.addEventListener(type, this._onOutside, { capture: true, passive: true });
+    }
+  }
+
+  _unwatchOutside() {
+    if (!this._onOutside) return;
+    for (const type of ['keydown', 'mousedown', 'wheel', 'touchstart']) {
+      window.removeEventListener(type, this._onOutside, { capture: true });
+    }
+    this._onOutside = null;
+  }
+
+  // Pointing at a peeking panel holds it open — you are reading it. Leaving
+  // restarts the countdown.
+  _peekHover(over) {
+    if (!this._peeking) return;
+    if (over) this._clearPeekTimer();
+    else this._armPeekTimer();
   }
 
   disconnectedCallback() {
     super.disconnectedCallback();
+    this._unsubscribeCopy?.();
+    this._clearPeekTimer();
+    clearTimeout(this._peekGlowTimer);
+    this._unwatchOutside();
     this._stopCapturePoll();
     this._tip.dispose();
     this._confirm.dispose();
@@ -890,7 +1117,10 @@ class WebtmuxSidebar extends LitElement {
   // change (another client wrote, or the first tmux blob arrived).
   _applySharedState() {
     const sb = stateStore.section('sidebar');
-    this.overlay = sb.overlay !== false;
+    // A peek is standing ON the float/mount pref rather than changing it, so a remote
+    // blob arriving mid-peek must not yank the panel into the flow and resize every
+    // terminal underneath it. The pref is put back when the peek ends.
+    if (!this._overlayOverride) this.overlay = sb.overlay !== false;
     this.pinned = sb.pinned === true;
     this.treeView = sb.tree === true;
     this.treeCollapsed = readCollapsed(sb);
@@ -995,9 +1225,16 @@ class WebtmuxSidebar extends LitElement {
     }
 
     return html`
-      <div class="sidebar-content" tabindex="0" @keydown=${this.onKeyDown}>
+      <div
+        class="sidebar-content"
+        tabindex="0"
+        @keydown=${this.onKeyDown}
+        @mouseenter=${() => this._peekHover(true)}
+        @mouseleave=${() => this._peekHover(false)}
+      >
       ${this.modeRow()}
       ${this.treeView ? this.renderTree() : this.renderSessionView()}
+      ${this._copy.renderClipboard()}
       </div>
       <!-- The shared hover hint. position:fixed, so it can sit last and still land
            anywhere on screen; it escapes the panel's own overflow-y clip. -->
@@ -1020,6 +1257,7 @@ class WebtmuxSidebar extends LitElement {
     // tree uses — same rows, same drag semantics, same ×. Its windows are the
     // FILTERED ones: typing narrows this list exactly as it narrows the tree.
     const node = { name: own, windows: this._rows() };
+    this._placed = null;   // the tree's: captures and marks beneath their windows
 
     return html`
       <h3>Sessions</h3>
@@ -1068,6 +1306,8 @@ class WebtmuxSidebar extends LitElement {
         ${this.layout.windows?.length || 0} windows
         ${this._roNote()}
       </div>
+
+      ${this._copy.renderMarksSection(this._copy.groups())}
     `;
   }
 
@@ -1207,6 +1447,11 @@ class WebtmuxSidebar extends LitElement {
   renderTree() {
     const tree = this._tree();
     const total = tree.reduce((n, s) => n + s.windows.length, 0);
+    // Each window's captures and marks go beneath its row (the first, for a window
+    // linked into two sessions); those whose window has no row on screen — folded
+    // away, filtered out, or closed — are listed below the tree.
+    const { placed, rest } = placeGroups(this._copy.groups(), flattenTree(tree, this.treeCollapsed));
+    this._placed = placed;
     return html`
       <h3>All windows</h3>
       ${this._filterChip()}
@@ -1222,6 +1467,8 @@ class WebtmuxSidebar extends LitElement {
           this._searchWords.length ? ' matching' : ''}
         ${this._roNote()}
       </div>
+
+      ${this._copy.renderMarksSection(rest, { placed: placed.size })}
     `;
   }
 
@@ -1368,7 +1615,14 @@ class WebtmuxSidebar extends LitElement {
           <span class="killbar-label">${killing.label} — killing…</span>
         </span>` : ''}
       </div>
+      ${this._placedGroup(win, node)}
     `;
+  }
+
+  // In the tree: the window's captures and marks, beneath its row.
+  _placedGroup(win, node) {
+    const g = this._placed?.get(rowKeyOf(win.id, win.session || node.name));
+    return g ? this._copy.renderTreeGroup(g) : '';
   }
 
   // What the user has typed, shown for as long as it is narrowing the list — in
@@ -1657,6 +1911,11 @@ class WebtmuxSidebar extends LitElement {
   // flip through both with the arrow keys while the pane is open. Any other key
   // falls through to normal handling.
   onKeyDown(e) {
+    // A capture or mark row, or the clipboard, has its own keys (sidebar-copy.js);
+    // nothing typed there filters the windows.
+    const zone = this._copy.zoneOf(e);
+    if (zone === 'marks') { this._copy.marksKey(e); return; }
+    if (zone === 'clip') { this._copy.clipKey(e); return; }
     // Don't hijack arrows while renaming a window/session inline (caret movement).
     if (this.editingWindow || this.editingSession) return;
     const tag = e.target?.tagName;

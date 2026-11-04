@@ -284,11 +284,11 @@ const READER_TIP = `Scrollback reader (${chord('R')}) — a second, read-only vi
   + 'It is a snapshot: new output shows as a count in its header — click the count to '
   + 'read again at the end, or ↻ to read again where you are.\n\n'
   + 'A reader is what a pane shows, as a window is: pick a window while it is focused and the window '
-  + 'takes its place; pick a capture in the Marks list of the copy panel '
+  + 'takes its place; pick a capture in the sidebar, beneath its window, '
   + `(${chord('G')}) and it takes the focused pane's place. What a pane showed before is kept — `
   + 'a window in the sidebar and recents, a reader in that list, which shows it again or deletes it.\n\n'
   + 'Keys there: ↑ ↓ PgUp PgDn Home End to move; m marks (or unmarks) the line you clicked, '
-  + `[ and ] step between marks; the Marks list in the copy panel (${chord('G')}) reaches all of them.\n\n`
+  + `[ and ] step between marks; the sidebar's marks (${chord('G')}) reach all of them.\n\n`
   + `Like any view, it has the keyboard while it is focused; click another view (or ${chord('O')}) to type there.`;
 
 const EXPOSE_TIP = 'Exposé — a thumbnail of every window across all sessions.'
@@ -325,9 +325,9 @@ class WebtmuxToolbar extends LitElement {
     copyMode: { type: Boolean, reflect: true, attribute: 'copymode' },
     // The focused view is a scrollback reader: the find bar is always up for it.
     readerFocused: { type: Boolean },
-    // How many copy buffers actually hold something. Shown on the mode pill (which
-    // now opens the copy-buffer panel) so a list you have been filling up says so
-    // from the toolbar, without the panel having to be open.
+    // How many copy buffers actually hold something. Shown on the mode pill so a
+    // clipboard you have been filling up says so from the toolbar, without the
+    // sidebar having to be open.
     bufferCount: { type: Number },
     // Preview state (SplitManager sets): how many windows are in the preview,
     // whether it's hidden, and whether the focused pane's window is one of them.
@@ -3391,8 +3391,8 @@ class WebtmuxToolbar extends LitElement {
             @click=${() => { this._tipLeave(); this.manager?.pickRecentWindow(w); }}
           ><span class="sess">${w.index}</span><span class="wname">${this._tabLabel(w)}</span><span
               class="close"
-              aria-label=${isWindow ? 'Remove from Recent (does not close the window)' : 'Remove from Recent (it stays in the copy panel)'}
-              @mouseenter=${(e) => { e.stopPropagation(); this._tipEnter(e, isWindow ? closeTabTip(w.active) : `Remove from Recent — the ${kindTraits(kindOf(w)).noun} stays in the copy panel (${chord('G')}).`); }}
+              aria-label=${isWindow ? 'Remove from Recent (does not close the window)' : 'Remove from Recent (it stays in the sidebar)'}
+              @mouseenter=${(e) => { e.stopPropagation(); this._tipEnter(e, isWindow ? closeTabTip(w.active) : `Remove from Recent — the ${kindTraits(kindOf(w)).noun} stays in the sidebar (${chord('G')}).`); }}
               @mouseleave=${(e) => { e.stopPropagation(); this._tipEnter({ currentTarget: e.currentTarget.closest('.tab') }, tip); }}
               @click=${(e) => { e.stopPropagation(); this._tipLeave(); this.manager?.removeRecent(w); }}
             >×</span></button></span>
@@ -3996,13 +3996,13 @@ class WebtmuxToolbar extends LitElement {
       </div>
       <button
         class="mode ${this.copyMode ? 'copy' : ''}"
-        aria-label="Copy buffers and copy mode"
-        @mouseenter=${(e) => this._tipEnter(e, `Copy — the focused pane is in ${this.copyMode ? 'COPY (scrollback)' : 'NORMAL (input)'} mode.\n\n`
-          + `${this.bufferCount > 1 ? `${this.bufferCount} buffers held — click a row in the panel to choose which one ⌘V pastes.\n\n` : ''}`
-          + `To flip the mode without opening anything: ${chord('[')} (tmux ⌃b [).\n\n`
-          + `Click to open the copy-buffer panel (${chord('⇧=')}, tmux ⌃b =): the buffers you have copied, one of them on the clipboard, and the button that flips this mode.`)}
+        aria-label="Copy mode — click to flip"
+        @mouseenter=${(e) => this._tipEnter(e, `The focused pane is in ${this.copyMode ? 'COPY (scrollback)' : 'NORMAL (input)'} mode.\n`
+          + `Click to ${this.copyMode ? 'leave' : 'enter'} copy mode — where the wheel and the arrows walk the pane’s history and a drag selects text to copy.\n\n`
+          + `${this.bufferCount > 1 ? `${this.bufferCount} buffers held — ` : ''}The clipboard is at the bottom of the sidebar (${chord('⇧=')}, tmux ⌃b =): the buffers you have copied, and which one ⌘V pastes.\n\n`
+          + `Shortcut: ${chord('[')} (tmux ⌃b [).`)}
         @mouseleave=${() => this._tipLeave()}
-        @click=${() => { this._tipLeave(); this.manager?.copySidebar?.toggleCollapsed(); }}
+        @click=${() => { this._tipLeave(); this.manager?.toggleCopyMode(); }}
       ><span class="mdot"></span>${this.copyMode ? 'COPY' : 'NORMAL'}${
         this.bufferCount > 1 ? html`<span class="bufn">${this.bufferCount}</span>` : ''}</button>
       <button

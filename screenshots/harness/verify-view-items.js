@@ -56,7 +56,7 @@ async function main() {
   page.on('dialog', (d) => { console.log('DIALOG:', d.message()); d.dismiss(); });
   await page.goto(URL, { waitUntil: 'domcontentloaded' });
   await sleep(4000);
-  await mgr((m) => { m.sidebar.collapsed = true; m.copySidebar && (m.copySidebar.collapsed = true); });
+  await mgr((m) => { m.sidebar.collapsed = true; });
   // Visit two windows so the strip and the walk have windows in them.
   const wins = await mgr((m) => (m.focusedUnit.layout?.windows || []).map((w) => w.id));
   await mgr((m, id) => m.goToWindow(id), wins[1]); await sleep(1200);

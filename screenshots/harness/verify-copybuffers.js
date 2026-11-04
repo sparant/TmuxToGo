@@ -1,9 +1,11 @@
-// Verification driver for the COPY BUFFER panel. The node tests
+// Verification driver for the CLIPBOARD — the copy buffers at the bottom of the
+// windows sidebar (components/sidebar-copy.js). The node tests
 // (test/copy-buffers.test.mjs) pin the ring's rules; everything here is the
 // WIRING — that those rules are reachable from the controls a person touches, in
 // a real browser, against a real tmux:
 //
-//   1. ⌃⌥⇧= opens/closes the panel, and it starts closed with one empty buffer.
+//   1. ⌃⌥⇧= opens the sidebar with the keyboard in the clipboard (and, there,
+//      closes it); it rests at one empty buffer, below everything else.
 //   2. A real ⌘C over a real xterm selection fills that buffer AND the system
 //      clipboard (the two halves of "the focused buffer is the clipboard").
 //   3. Copying again BEFORE pasting keeps both — the list grows, newest focused.
@@ -12,9 +14,10 @@
 //      never grows the list.
 //   6. "+" adds an empty focused buffer; Clear asks, then keeps only the focused
 //      one; a row's × removes just that row.
-//   7. The toolbar's mode pill opens the panel (and counts the buffers); the
-//      panel's own button is what flips copy/normal mode.
-//   8. Both right-edge panels can be open at once without covering each other.
+//   7. The toolbar's mode pill counts the buffers, and clicking it flips
+//      copy/normal mode — there is no panel for it to open any more.
+//   8. There is one panel on the right edge: the clipboard is the sidebar's last
+//      section, below the windows and the marks.
 //   9. The buffers survive a reload (per-tab store), and the restored ring still
 //      treats its focused buffer as unpasted.
 //
@@ -40,8 +43,8 @@ const el = (tag) => (fn, arg) => page.evaluate(([t, f, a]) => {
   return eval(f)(node, node.shadowRoot, a);
 }, [tag, fn.toString(), arg]);
 
-const copyPanel = el('webtmux-copy-sidebar');
 const winPanel = el('webtmux-sidebar');
+const copyPanel = winPanel;
 const toolbar = el('webtmux-toolbar');
 const mgr = (fn, arg) => page.evaluate(([f, a]) => eval(f)(window.splitManager, a), [fn.toString(), arg]);
 
@@ -49,7 +52,7 @@ const tmux = (...args) => execFileSync('tmux', ['-S', SOCK, ...args], { encoding
 
 // The panel's rows, as the user sees them: preview text, which one is focused,
 // and the dim meta line that says what the next copy will do.
-const rows = () => copyPanel((n, rr) => [...rr.querySelectorAll('.brow')].map((row) => ({
+const rows = () => copyPanel((n, rr) => [...rr.querySelectorAll('.clipboard .brow')].map((row) => ({
   text: row.querySelector('.btext')?.textContent.trim() || '',
   meta: row.querySelector('.bmeta')?.textContent.trim() || '',
   focused: row.querySelector('.buf')?.classList.contains('focused') || false,
@@ -85,9 +88,12 @@ async function copyMarker(mark) {
 }
 
 async function openPanel() {
-  const open = await copyPanel((n) => !n.collapsed);
+  const open = await copyPanel((n) => !n.collapsed && !n._peeking);
   if (!open) { await page.keyboard.press('Control+Alt+Shift+Equal'); await sleep(500); }
 }
+
+// Is the keyboard in the clipboard?
+const keysInClipboard = () => copyPanel((n, rr) => !!rr.activeElement?.closest?.('.clipboard'));
 
 async function main() {
   const browser = await chromium.launch();
@@ -101,15 +107,16 @@ async function main() {
   await page.goto(URL, { waitUntil: 'domcontentloaded' });
   await sleep(4500);
 
-  // ---- 1. the panel, its chord, and its resting state -------------------------
-  const born = await copyPanel((n) => ({ exists: true, collapsed: n.collapsed }));
-  check('the copy panel exists and starts closed', born?.exists === true && born.collapsed === true,
-    JSON.stringify(born));
+  // ---- 1. the clipboard, its chord, and its resting state ----------------------
+  const gone = await page.evaluate(() => !!document.querySelector('webtmux-copy-sidebar'));
+  check('there is no copy panel of its own any more', gone === false);
+  await winPanel((n) => { n.collapsed = true; });
+  await sleep(400);
 
   await page.keyboard.press('Control+Alt+Shift+Equal');
   await sleep(600);
-  const opened = await copyPanel((n) => !n.collapsed);
-  check('⌃⌥⇧= opens it', opened === true);
+  check('⌃⌥⇧= opens the sidebar with the keyboard in the clipboard',
+    (await copyPanel((n) => !n.collapsed)) === true && (await keysInClipboard()) === true);
 
   const start = await rows();
   check('it rests at exactly one empty buffer',
@@ -117,19 +124,11 @@ async function main() {
     JSON.stringify(start));
 
   const controls = await copyPanel((n, rr) => ({
-    mode: rr.querySelector('.mode-toggle')?.textContent.trim() || '',
-    pair: [...rr.querySelectorAll('.mode-pair .mode-btn')].map((b) => b.textContent.trim()),
-    pairTops: [...rr.querySelectorAll('.mode-pair .mode-btn')].map((b) => b.offsetTop),
-    actions: [...rr.querySelectorAll('.actions .mode-btn')].map((b) => b.textContent.trim()),
-    clearDisabled: rr.querySelector('.clear-btn')?.disabled,
+    toggle: !!rr.querySelector('.mode-toggle'),
+    actions: [...rr.querySelectorAll('.clipboard .actions .mode-btn')].map((b) => b.textContent.trim()),
+    clearDisabled: rr.querySelector('.clipboard .clear-btn')?.disabled,
   }));
-  check('it has the same float/pin pair as the windows panel, on one line',
-    controls.pair.length === 2 && /float|mount/.test(controls.pair[0])
-      && /pinned|auto hide/.test(controls.pair[1])
-      && Math.abs(controls.pairTops[0] - controls.pairTops[1]) < 2,
-    JSON.stringify(controls.pair));
-  check('the copy/normal mode button lives INSIDE the panel',
-    /NORMAL mode|COPY mode/.test(controls.mode), controls.mode);
+  check('no copy/normal button in the sidebar — the toolbar pill is that button', controls.toggle === false);
   check('"+" and "Clear" are both there, Clear inert with nothing to clear',
     controls.actions.length === 2 && /buffer/.test(controls.actions[0])
       && /Clear/.test(controls.actions[1]) && controls.clearDisabled === true,
@@ -137,7 +136,7 @@ async function main() {
 
   await page.keyboard.press('Control+Alt+Shift+Equal');
   await sleep(500);
-  check('⌃⌥⇧= closes it again', (await copyPanel((n) => n.collapsed)) === true);
+  check('⌃⌥⇧= in the clipboard closes the sidebar again', (await copyPanel((n) => n.collapsed)) === true);
 
   // ---- 2. a real copy fills the buffer AND the clipboard ----------------------
   const one = await copyMarker('CB-ONE');
@@ -161,7 +160,7 @@ async function main() {
   check('the clipboard follows the newest', (await clipboard()) === 'CB-TWO');
 
   // ---- 4. clicking a row chooses what ⌘V pastes ------------------------------
-  await copyPanel((n, rr) => { rr.querySelectorAll('.buf')[0].click(); });
+  await copyPanel((n, rr) => { rr.querySelectorAll('.clipboard .buf')[0].click(); });
   await sleep(400);
   r = await rows();
   check('clicking the first row focuses it', r[0].focused && !r[1].focused);
@@ -193,7 +192,7 @@ async function main() {
   // ---- 6. "+", ×, and Clear ---------------------------------------------------
   // The list is CB-THREE (focused), CB-TWO. A new entry lands NEXT TO the focused
   // one, exactly as a gathered copy does — the ordering rule is one rule, not two.
-  await copyPanel((n, rr) => { rr.querySelectorAll('.actions .mode-btn')[0].click(); });
+  await copyPanel((n, rr) => { rr.querySelectorAll('.clipboard .actions .mode-btn')[0].click(); });
   await sleep(400);
   r = await rows();
   check('"+" adds an empty buffer beside the focused one, and focuses it',
@@ -201,7 +200,7 @@ async function main() {
       && r[2].text === 'CB-TWO',
     JSON.stringify(r.map((x) => x.text + (x.focused ? '*' : ''))));
 
-  await copyPanel((n, rr) => { rr.querySelectorAll('.buf .kill')[1].click(); });
+  await copyPanel((n, rr) => { rr.querySelectorAll('.clipboard .buf .kill')[1].click(); });
   await sleep(400);
   r = await rows();
   check('a row\'s × removes just that row',
@@ -209,10 +208,10 @@ async function main() {
     JSON.stringify(r.map((x) => x.text)));
 
   // Focus CB-TWO, then clear: the survivor must be the one the clipboard holds.
-  await copyPanel((n, rr) => { rr.querySelectorAll('.buf')[1].click(); });
+  await copyPanel((n, rr) => { rr.querySelectorAll('.clipboard .buf')[1].click(); });
   await sleep(300);
   check('setup: the clipboard follows the row that was clicked', (await clipboard()) === 'CB-TWO');
-  await copyPanel((n, rr) => { rr.querySelector('.clear-btn').click(); });
+  await copyPanel((n, rr) => { rr.querySelector('.clipboard .clear-btn').click(); });
   await sleep(400);
   const asked = await copyPanel((n, rr) => rr.querySelector('.wt-confirm')?.textContent.trim() || '');
   check('Clear asks before destroying anything', /Clear 1 buffer/.test(asked), asked);
@@ -226,42 +225,41 @@ async function main() {
     JSON.stringify(r.map((x) => x.text)));
 
   // ---- 7. the toolbar pill ----------------------------------------------------
-  await page.keyboard.press('Control+Alt+Shift+Equal');   // close, so the pill has to open it
+  await winPanel((n) => { n.collapsed = true; });
   await sleep(400);
   // Gather a second buffer (no paste in between) so the count badge has something
   // to report — it stays hidden while there is only one, which is the point of it.
   const four = await copyMarker('CB-FOUR');
   check('setup: a fourth selection gathered onto CB-TWO', four.copied, JSON.stringify(four));
+  await sleep(3800);   // let the copy's peek go
   const pill = await toolbar((n, rr) => {
     const b = rr.querySelector('.mode');
     return { text: b?.textContent.trim() || '', badge: b?.querySelector('.bufn')?.textContent || '' };
   });
   check('the toolbar pill shows the mode and the buffer count',
     /NORMAL|COPY/.test(pill.text) && pill.badge === '2', JSON.stringify(pill));
-  await toolbar((n, rr) => { rr.querySelector('.mode').click(); });
-  await sleep(500);
-  check('clicking the pill opens the copy panel', (await copyPanel((n) => !n.collapsed)) === true);
-
   const modeBefore = await mgr((m) => !!m.focusedUnit?.layout?.activePaneInMode);
-  await copyPanel((n, rr) => { rr.querySelector('.mode-toggle').click(); });
+  await toolbar((n, rr) => { rr.querySelector('.mode').click(); });
   await sleep(1500);
   const modeAfter = await mgr((m) => !!m.focusedUnit?.layout?.activePaneInMode);
-  check('the panel\'s mode button really flips the pane\'s tmux mode',
+  check('clicking the pill really flips the pane\'s tmux mode',
     modeAfter !== modeBefore, `${modeBefore} -> ${modeAfter}`);
-  await copyPanel((n, rr) => { rr.querySelector('.mode-toggle').click(); });
+  check('…and opens nothing', (await copyPanel((n) => n.collapsed)) === true);
+  const pillNow = await toolbar((n, rr) => rr.querySelector('.mode')?.textContent.trim() || '');
+  check('…and the pill says the new mode', modeAfter ? /COPY/.test(pillNow) : /NORMAL/.test(pillNow), pillNow);
+  await toolbar((n, rr) => { rr.querySelector('.mode').click(); });
   await sleep(1200);
 
-  // ---- 8. the two panels share the right edge --------------------------------
-  await winPanel((n) => { n.collapsed = false; n.pinned = true; });
-  await copyPanel((n) => { n.pinned = true; });
-  await sleep(700);
-  const geom = await page.evaluate(() => {
-    const a = document.querySelector('webtmux-sidebar').getBoundingClientRect();
-    const b = document.querySelector('webtmux-copy-sidebar').getBoundingClientRect();
-    return { winL: Math.round(a.left), winR: Math.round(a.right), copyL: Math.round(b.left), copyR: Math.round(b.right) };
+  // ---- 8. the clipboard is the sidebar's last section -------------------------
+  await openPanel();
+  const order = await copyPanel((n, rr) => {
+    const top = (sel) => Math.round(rr.querySelector(sel)?.getBoundingClientRect().top ?? -1);
+    return { windows: top('.window-tabs'), marks: top('.marks-h'), clip: top('.clip-h'),
+      last: rr.querySelector('.sidebar-content')?.lastElementChild?.className || '' };
   });
-  check('both panels open at once without covering each other',
-    geom.copyR <= geom.winL + 2 && geom.copyL < geom.copyR, JSON.stringify(geom));
+  check('the clipboard is below the windows and the marks, at the bottom',
+    order.windows >= 0 && order.marks > order.windows && order.clip > order.marks && /note/.test(order.last),
+    JSON.stringify(order));
 
   // ---- 9. the buffers survive a reload ---------------------------------------
   const beforeReload = (await rows()).map((x) => x.text);

@@ -21,15 +21,15 @@ const tmux = (...a) => execFileSync('tmux', ['-S', SOCK, ...a], { encoding: 'utf
 
 let page;
 
-// The ring is a module singleton, not a global — read it through the panel that
-// draws it, exactly as verify-copybuffers.js does.
+// The ring is a module singleton, not a global — read it through the sidebar's
+// clipboard that draws it, exactly as verify-copybuffers.js does.
 const panel = (fn) => page.evaluate((f) => {
-  const node = document.querySelector('webtmux-copy-sidebar');
+  const node = document.querySelector('webtmux-sidebar');
   if (!node) return null;
   return eval(f)(node, node.shadowRoot);
 }, fn.toString());
 
-const ring = () => panel((n, rr) => [...rr.querySelectorAll('.btext')].map((e) => e.textContent.trim()));
+const ring = () => panel((n, rr) => [...rr.querySelectorAll('.clipboard .btext')].map((e) => e.textContent.trim()));
 
 // previewText() collapses whitespace and cuts at 72 chars with an ellipsis, so a
 // long payload is compared on its visible head rather than in full.
@@ -70,8 +70,8 @@ const emitBuf = (p) => tmux('send-keys', '-t', 'dev', `printf %s ${JSON.stringif
   page.on('pageerror', (e) => console.log('PAGE ERROR:', e.message));
   await page.goto(URL, { waitUntil: 'domcontentloaded' });
   await sleep(4500);
-  // The panel has to be OPEN for its rows to exist in the shadow root.
-  await page.keyboard.press('Control+Alt+Equal');
+  // The sidebar has to be OPEN for its rows to exist in the shadow root.
+  await page.keyboard.press('Control+Alt+Shift+Equal');
   await sleep(600);
 
   console.log('tmux            :', tmux('-V'));

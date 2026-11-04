@@ -162,7 +162,7 @@ class WebtmuxRegionHead extends LitElement {
           class="tbtn close"
           aria-label="Close this view"
           @mouseenter=${(e) => this._tip.enter(e, `Close this view.\n\n${this.unit?.capturedAt !== undefined
-            ? 'Its pane closes, and the next view takes the focus (in the only pane left with a live view, the reader steps aside instead). The capture is kept: the Marks list in the copy panel shows it again, or deletes it.'
+            ? 'Its pane closes, and the next view takes the focus (in the only pane left with a live view, the reader steps aside instead). The capture is kept: the sidebar lists it beneath its window, to show it again or delete it.'
             : 'The window keeps running — only the view goes, and the next view takes the focus.'}\n\nShortcut: ${chord('X')} closes the focused view.`)}
           @mouseleave=${() => this._tip.leave()}
           @click=${() => this._act(() => this.manager?.closeView(this.unit))}
