@@ -378,7 +378,7 @@ class WebtmuxToolbar extends LitElement {
     previewWindow: { type: String },
     previewSession: { type: String },
     previewSource: { type: String },
-    // The reader or mark (a view item's id, view-item.js) the copy panel's or the
+    // The reader or mark (a view item's id, view-item.js) the sidebar's or the
     // strip's preview is showing: its tab is marked as a window's is.
     previewItemId: { type: String },
     // The window (and session) of the split view under the pointer: its tab glows.
@@ -3715,8 +3715,8 @@ class WebtmuxToolbar extends LitElement {
       return `${what} tmux is forwarding those (\`set-clipboard on\`), so "press c to`
         + ` copy" in a pane reaches you here. Any program in any pane can then replace`
         + ` your clipboard — but not read it, and not quietly: every arriving copy`
-        + ` floats the copy buffers panel in showing what it was, and the one it`
-        + ` replaced is still a row above it. ${scope}`;
+        + ` floats the sidebar in at its clipboard, where the copy it replaced is`
+        + ` still a row above it. ${scope}`;
     }
     // The two "no" values are not the same and the difference is worth a sentence:
     // one still lets tmux's OWN copies out, the other lets nothing out at all.
