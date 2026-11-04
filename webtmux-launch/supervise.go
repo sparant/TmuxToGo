@@ -77,6 +77,10 @@ type supervisor struct {
 	// trafficEvery; zero means defaultTrafficEvery, negative never.
 	traffic      traffic
 	trafficEvery time.Duration
+	// trafficLogTo, if set, writes the traffic log (see traffic_log.go), which
+	// is at trafficLogWhere; setTrafficLog sets both. Tests replace it.
+	trafficLogTo    func(ctx context.Context, content []byte) error
+	trafficLogWhere string
 	// tunnelCmd builds each attempt's process; nil means s.ssh.TunnelCommand.
 	// Tests replace it.
 	tunnelCmd func(ctx context.Context, localPort int, forwardTo, remote string) *exec.Cmd
@@ -141,10 +145,17 @@ func (s *supervisor) run(ctx context.Context) error {
 			}
 			// Waited for on the way out, so the total is printed before exit.
 			reportCtx, stopReport := context.WithCancel(ctx)
+			var debug *trafficLog
+			if s.trafficLogTo != nil {
+				s.traffic.keep = true
+				debug = newTrafficLog(s.trafficLogTo)
+				go debug.run(reportCtx, s.out, s.trafficLogWhere)
+				fmt.Fprintf(s.out, "traffic log: each traffic line's requests, one a line, go to %s\n", s.trafficLogWhere)
+			}
 			reported := make(chan struct{})
 			go func() {
 				defer close(reported)
-				reportTraffic(reportCtx, s.out, &s.traffic, every, firstLoadSettle, firstLoadMax)
+				reportTraffic(reportCtx, s.out, &s.traffic, every, firstLoadSettle, firstLoadMax, debug)
 			}()
 			defer func() { stopReport(); <-reported }()
 		}

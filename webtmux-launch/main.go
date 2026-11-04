@@ -71,6 +71,7 @@ type options struct {
 	forceSSH      bool
 	noUpdateCheck bool
 	trafficEvery  time.Duration
+	trafficLog    bool
 
 	webtmuxVersion string
 	webtmuxSource  string
@@ -134,6 +135,7 @@ func parseArgs(argv []string) (*options, error) {
 	fs.BoolVar(&o.forceSSH, "ssh", false, "connect over SSH even when the target is this machine")
 	fs.BoolVar(&o.noUpdateCheck, "no-update-check", false, "do not ask GitHub whether a newer release exists (also $"+noUpdateCheckEnv+")")
 	fs.DurationVar(&o.trafficEvery, "traffic-every", defaultTrafficEvery, "over SSH, how often to print the browser's traffic through the tunnel (0: never)")
+	fs.BoolVar(&o.trafficLog, "traffic-log", false, "with each traffic line, rewrite ~/.cache/webtmux/logs/traffic-<port>.log on the target: the line's requests, one a line, with what each was for")
 	fs.StringVar(&o.webtmuxVersion, "webtmux-version", DefaultWebtmuxVersion, "release version to install, or \"latest\"")
 	fs.StringVar(&o.webtmuxSource, "webtmux-source", "", "directory of webtmux-<os>-<arch> builds to deploy from")
 	fs.StringVar(&o.webtmuxBinary, "webtmux-binary", "", "deploy this exact binary, whatever it is named")
@@ -534,6 +536,7 @@ func launch(ctx context.Context, o *options, ssh *sshRunner, p *probe, cfg *targ
 	fmt.Printf("sign-in: a one-time login (valid %v) opens with the browser; the session then lasts %d days.\n"+
 		"         Another browser, or later: webtmux-launch --login %s\n",
 		launchauth.LoginTTL, int(launchauth.SessionTTL.Hours()/24), loginTargetArg(o))
+	sup.setTrafficLog(o.trafficLog)
 	return sup.run(ctx)
 }
 
@@ -753,6 +756,7 @@ func adopt(ctx context.Context, o *options, ssh *sshRunner, p *probe, cfg *targe
 	if sup.noBrowser && inst.needsCredential() && !inst.credentialRecoverable() {
 		fmt.Println("not opening a browser: that instance wants a password we cannot recover, and the URL would just 401")
 	}
+	sup.setTrafficLog(o.trafficLog)
 	return sup.run(ctx)
 }
 

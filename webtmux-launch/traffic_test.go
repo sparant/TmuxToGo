@@ -115,7 +115,7 @@ func TestReportTraffic(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		reportTraffic(ctx, &out, tr, 100*time.Millisecond, 30*time.Millisecond, time.Hour)
+		reportTraffic(ctx, &out, tr, 100*time.Millisecond, 30*time.Millisecond, time.Hour, nil)
 	}()
 
 	time.Sleep(150 * time.Millisecond)
@@ -158,7 +158,7 @@ func TestReportTrafficFirstLoadCapped(t *testing.T) {
 	tr := &traffic{}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go reportTraffic(ctx, &out, tr, time.Hour, time.Hour, 80*time.Millisecond)
+	go reportTraffic(ctx, &out, tr, time.Hour, time.Hour, 80*time.Millisecond, nil)
 	stop := time.After(2 * time.Second)
 	go func() {
 		for {
@@ -180,7 +180,7 @@ func TestReportTrafficNothingMovedNoTotal(t *testing.T) {
 	var out syncBuffer
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	reportTraffic(ctx, &out, &traffic{}, time.Hour, time.Second, time.Hour)
+	reportTraffic(ctx, &out, &traffic{}, time.Hour, time.Second, time.Hour, nil)
 	if s := out.String(); s != "" {
 		t.Errorf("printed %q with no traffic", s)
 	}
