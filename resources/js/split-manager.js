@@ -3960,6 +3960,7 @@ export class SplitManager {
       if (c.last) this._restoreMruOrigin(c);
       c.last = null;
       this.mruSwitcher.items = c.order.map((e) => this._mruItem(e));
+      this._placeMruSwitcher(c.unit);
       this.mruSwitcher.open = true;
       window.addEventListener('pointerdown', this._onMruPointerDown, true);
     }
@@ -3969,6 +3970,17 @@ export class SplitManager {
     // Back on the start: nothing to preview, the view already shows it.
     if (c.pos === 0 || !t) { this.endItemPreview(); this.hover.cancel(); }
     else this.previewItem(t, { source: SOURCE.SWITCHER, unit: kindOf(t) === KIND.WINDOW ? c.unit : null });
+  }
+
+  // Centre the bar on the view it previews in, not on the page: with the sidebar
+  // open, or the view one of several splits, the page's middle is off to one side.
+  _placeMruSwitcher(unit) {
+    const r = unit?.region?.getBoundingClientRect();
+    const st = this.mruSwitcher.style;
+    if (!r || !r.width) { ['--mru-cx', '--mru-cy', '--mru-max-w'].forEach((v) => st.removeProperty(v)); return; }
+    st.setProperty('--mru-cx', `${r.left + r.width / 2}px`);
+    st.setProperty('--mru-cy', `${r.top + r.height / 2}px`);
+    st.setProperty('--mru-max-w', `${Math.max(120, r.width - 32)}px`);
   }
 
   // Put back what the walk's first tap showed: the window, reader or mark it started on.
