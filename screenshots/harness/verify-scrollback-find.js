@@ -115,6 +115,7 @@ async function main() {
     viewport: { width: 1600, height: 900 },
     httpCredentials: { username: 'wt', password: 'wt' },
   });
+  await ctx.addInitScript(require('./unfold-tools.js'));   // the ⋯ tools are out
   page = await ctx.newPage();
   const pageErrors = [];
   page.on('pageerror', (e) => { pageErrors.push(e.message); console.log('PAGE ERROR:', e.message); });

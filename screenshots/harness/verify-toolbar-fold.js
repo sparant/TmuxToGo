@@ -10,6 +10,9 @@
 //      the terminal while it is up; Enter splits the way chosen.
 //   5. Split, it offers four, and a digit picks one (3 = full height, right).
 //   6. ⌃⌥V while it is open closes it.
+//   7. ⋯ is in the same place, at the same size, folded and out, beside NORMAL.
+//   8. The find field is one of the tools: in copy mode it shows only with them
+//      out; ⌃⌥S puts them out; folding them closes it.
 //
 // Run exactly like run.sh does, with DRIVER=verify-toolbar-fold.js.
 const { chromium } = require('playwright');
@@ -82,6 +85,36 @@ async function main() {
   check('the tools start folded behind ⋯', edge.open === false && !edge.split && edge.fold, JSON.stringify(edge));
   check('right edge: sidebar toggle, then preview show/hide, then NORMAL/COPY',
     edge.side > edge.hide && edge.hide > edge.mode && edge.mode > edge.fx && edge.hide > 0, JSON.stringify(edge));
+
+  // ---- 7. ⋯ does not move --------------------------------------------------------
+  const foldBox = () => tb((n, rr) => {
+    const r = rr.querySelector('.tbtn.fold').getBoundingClientRect();
+    const m = rr.querySelector('.mode').getBoundingClientRect();
+    return { x: Math.round(r.left), w: Math.round(r.width), h: Math.round(r.height), gap: Math.round(m.left - r.right) };
+  });
+  const fb1 = await foldBox();
+  await tb((n, rr) => rr.querySelector('.tbtn.fold').click()); await sleep(600);
+  const fb2 = await foldBox();
+  await tb((n, rr) => rr.querySelector('.tbtn.fold').click()); await sleep(600);
+  check('⋯ is in the same place and size folded and out, next to NORMAL',
+    JSON.stringify(fb1) === JSON.stringify(fb2) && fb1.gap < 12, `${JSON.stringify(fb1)} / ${JSON.stringify(fb2)}`);
+
+  // ---- 8. find is one of the tools -------------------------------------------------
+  await mgr((m) => m.focusedUnit.terminal.focus());
+  await chord('BracketLeft'); await sleep(1500);   // copy mode
+  const f1 = await tb((n, rr) => ({ copy: n.copyMode, find: !!rr.querySelector('.find') }));
+  check('in copy mode, folded: no find field', f1.copy === true && f1.find === false, JSON.stringify(f1));
+  await tb((n, rr) => rr.querySelector('.tbtn.fold').click()); await sleep(600);
+  check('…out: the find field is there', await tb((n, rr) => !!rr.querySelector('.find')));
+  await tb((n, rr) => rr.querySelector('.tbtn.fold').click()); await sleep(600);
+  check('…folded again: gone', await tb((n, rr) => !rr.querySelector('.find')));
+  await chord('BracketLeft'); await sleep(1200);   // normal mode
+  await chord('KeyS'); await sleep(800);
+  const f2 = await tb((n, rr) => ({ open: n.toolsOpen, find: !!rr.querySelector('.find'), focused: n.findFocused() }));
+  check('⌃⌥S puts the tools out with the find field focused', f2.open && f2.find && f2.focused, JSON.stringify(f2));
+  await tb((n, rr) => rr.querySelector('.tbtn.fold').click()); await sleep(600);
+  const f3 = await tb((n, rr) => ({ open: n.toolsOpen, find: !!rr.querySelector('.find'), findOpen: n.findOpen }));
+  check('folding them closes the find', !f3.open && !f3.find && !f3.findOpen, JSON.stringify(f3));
 
   // ---- 2. more recents room folded ----------------------------------------------
   const fitFolded = await mgr((m) => m.recentsFit);

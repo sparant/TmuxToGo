@@ -204,6 +204,7 @@ const setSidebar = (collapsed, overlay) => page.evaluate(([c, o]) => {
     await chord('Enter'); await sleep(3000);   // the live window beside it
     await page.evaluate(() => { const m = window.splitManager; m.focus(m.readers[0]); });
     await sleep(800);
+    await setTools(true); await sleep(500);   // the find field is one of the ⋯ tools
     const findQ = async (q) => {
       await page.evaluate(() => document.querySelector('webtmux-toolbar').shadowRoot.querySelector('.find-q').focus());
       await page.keyboard.press('Control+a');
@@ -243,6 +244,7 @@ const setSidebar = (collapsed, overlay) => page.evaluate(([c, o]) => {
       sb.collapsed = true;
       m.clearMarks?.();
     });
+    await setTools(false);
     await chord('x'); await sleep(1500);
   });
 
