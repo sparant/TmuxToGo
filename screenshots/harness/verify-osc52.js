@@ -40,10 +40,10 @@ const el = (tag) => (fn, arg) => page.evaluate(([t, f, a]) => {
   return eval(f)(node, node.shadowRoot, a);
 }, [tag, fn.toString(), arg]);
 
-const copyPanel = el('webtmux-copy-sidebar');
+const copyPanel = el('webtmux-sidebar');   // its clipboard, at the bottom
 const toolbar = el('webtmux-toolbar');
 
-const rows = () => copyPanel((n, rr) => [...rr.querySelectorAll('.btext')].map((e) => e.textContent.trim()));
+const rows = () => copyPanel((n, rr) => [...rr.querySelectorAll('.clipboard .btext')].map((e) => e.textContent.trim()));
 const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
 const setClipboardOption = () => tmux('show-options', '-g', '-q', '-v', 'set-clipboard');
 
@@ -97,7 +97,7 @@ function emitOsc52Split(payload) {
 }
 
 async function openPanel() {
-  const open = await copyPanel((n) => n.collapsed === false);
+  const open = await copyPanel((n) => n.collapsed === false && !n._peeking);
   if (!open) { await page.keyboard.press('Control+Alt+Shift+Equal'); await sleep(500); }
 }
 

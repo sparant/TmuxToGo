@@ -213,14 +213,14 @@ setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 48
     await page.screenshot({ path: '/src/screenshots/help-sidebar.png' });
   }
 
-  // More states, all while still holding: preview bar, copy panel, split view.
+  // More states, all while still holding: preview bar, the clipboard, split view.
   await page.mouse.move(400, 500, { steps: 3 });
   await page.keyboard.press('i'); await sleep(1500);
   h = await help();
   check('preview bar explained', ids(h).includes('bar'), ids(h).join(','));
   await page.keyboard.press('Shift+Equal'); await sleep(900);
   h = await help();
-  check('copy panel explained', ids(h).includes('copy'), ids(h).join(','));
+  check('the clipboard: the sidebar explained', ids(h).includes('sidebar'), ids(h).join(','));
   await page.keyboard.press('Shift+Equal'); await sleep(600);
   await page.keyboard.press('Enter'); await sleep(2500);
   h = await help();

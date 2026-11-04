@@ -120,7 +120,7 @@ class WebtmuxPip extends LitElement {
     /* Inside any MOUNTED sidebars, which keep the screen edge (index.html leaves the
        bar's gap between them and the terminal); a floating one still covers it. */
     .bar[edge='right'] {
-      right: calc(var(--wt-sidebar-dock-w, 0px) + var(--wt-copy-sidebar-dock-w, 0px)); top: var(--wt-toolbar-h, 44px); bottom: 0; width: var(--bar-thick, 200px);
+      right: var(--wt-sidebar-dock-w, 0px); top: var(--wt-toolbar-h, 44px); bottom: 0; width: var(--bar-thick, 200px);
       border-width: 0 0 0 1px; flex-direction: column;
     }
 
@@ -163,7 +163,7 @@ class WebtmuxPip extends LitElement {
     }
     .pipbox[corner='tr'] {
       top: calc(var(--wt-toolbar-h, 44px) + var(--wt-preview-top, 0px) + 12px);
-      right: calc(var(--wt-sidebar-w, 0px) + var(--wt-copy-sidebar-w, 0px) + var(--wt-preview-right, 0px) + 16px);
+      right: calc(var(--wt-sidebar-w, 0px) + var(--wt-preview-right, 0px) + 16px);
     }
     .pipbox[corner='bl'] {
       bottom: calc(var(--wt-preview-bottom, 0px) + 16px);
@@ -171,7 +171,7 @@ class WebtmuxPip extends LitElement {
     }
     .pipbox[corner='br'] {
       bottom: calc(var(--wt-preview-bottom, 0px) + 16px);
-      right: calc(var(--wt-sidebar-w, 0px) + var(--wt-copy-sidebar-w, 0px) + var(--wt-preview-right, 0px) + 16px);
+      right: calc(var(--wt-sidebar-w, 0px) + var(--wt-preview-right, 0px) + 16px);
     }
 
     /* Self-preview HINT: a corner box holding the very window the FOCUSED pane is

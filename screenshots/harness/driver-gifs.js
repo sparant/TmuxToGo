@@ -435,13 +435,13 @@ const clearLights = () => {
     await page.keyboard.press('Control+c');     // a SECOND buffer — the first is kept
     await sleep(1800);
 
-    const rows = page.locator('webtmux-copy-sidebar .buf');
-    // Hold the peek open by pointing at the HEADING. Resting on a row instead
-    // pops that row's hover hint, which is a panel-wide box that covers the list
-    // — exactly the two rows this beat exists to show.
-    await page.locator('webtmux-copy-sidebar h3').hover();
+    const rows = page.locator('webtmux-sidebar .clipboard .buf');
+    // Hold the peek open by pointing at the clipboard's HEADING. Resting on a row
+    // instead pops that row's hover hint, which is a panel-wide box that covers
+    // the list — exactly the two rows this beat exists to show.
+    await page.locator('webtmux-sidebar h3.clip-h').hover();
     await sleep(1600);
-    await page.locator('webtmux-copy-sidebar .mode-pair .mode-btn').nth(1).click();  // pin
+    await page.locator('webtmux-sidebar .mode-pair .mode-btn').nth(1).click();  // pin
     await sleep(1200);
 
     await rows.nth(0).click();                  // buffer 1 -> the clipboard
@@ -462,7 +462,7 @@ const clearLights = () => {
   }, async () => {
     try { tmux(`send-keys -t scratch:shell C-u`); } catch {}
     await page.evaluate(() => {
-      const cs = document.querySelector('webtmux-copy-sidebar');
+      const cs = document.querySelector('webtmux-sidebar');
       if (cs.pinned) cs.togglePin();            // pinned is SHARED state — don't leak it
       cs.collapsed = true;
     });

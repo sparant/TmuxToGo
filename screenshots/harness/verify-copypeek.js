@@ -1,5 +1,7 @@
-// Verification driver for the copy-buffer panel's AUTO-PEEK: a copy floats the
-// panel in for a couple of seconds so you can see where it landed.
+// Verification driver for the windows sidebar's AUTO-PEEK: a copy (or a mark)
+// floats the sidebar in for a couple of seconds, with the row it landed in lit, so
+// you can see where it landed. (The copy buffers were a panel of their own; they
+// are the sidebar's clipboard now, and the peek came with them.)
 //
 // This is all timing, focus and listener-ordering, none of which a unit test can
 // reach, and each claim here is one that failed silently in an earlier design:
@@ -17,6 +19,8 @@
 //   6. Typing / Escape / a click / a scroll ANYWHERE ELSE ends it early.
 //   7. Reaching for the panel instead promotes it: it stays past the countdown.
 //   8. A second copy re-arms the countdown rather than stacking.
+//   9. ⌃⌥⇧= or ⌃⌥W during a peek promotes it.
+//  10. A mark set with the sidebar shut peeks it too, the mark's row lit.
 //
 // Run exactly like run.sh does, with DRIVER=verify-copypeek.js.
 const { chromium } = require('playwright');
@@ -26,7 +30,7 @@ const URL = 'http://localhost:8090/';
 const SOCK = '/tmp/wt.sock';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// copy-sidebar.js's PEEK_MS, plus room for the timer to actually fire.
+// sidebar.js's PEEK_MS, plus room for the timer to actually fire.
 const PEEK_MS = 3200;
 const AFTER_PEEK = PEEK_MS + 1300;
 
@@ -43,7 +47,7 @@ const el = (tag) => (fn, arg) => page.evaluate(([t, f, a]) => {
   return eval(f)(node, node.shadowRoot, a);
 }, [tag, fn.toString(), arg]);
 
-const copyPanel = el('webtmux-copy-sidebar');
+const copyPanel = el('webtmux-sidebar');
 const tmux = (...args) => execFileSync('tmux', ['-S', SOCK, ...args], { encoding: 'utf8' });
 
 // The panel's live state, as the peek machinery sees it.
@@ -59,7 +63,7 @@ const state = () => copyPanel((n) => ({
 // Where the keyboard actually is, piercing shadow roots — "took focus" is only
 // answerable this way, because the panel's focusable div is inside one.
 const focusInfo = () => page.evaluate(() => {
-  const panel = document.querySelector('webtmux-copy-sidebar');
+  const panel = document.querySelector('webtmux-sidebar');
   let a = document.activeElement;
   let inPanel = false;
   while (a) {
@@ -123,11 +127,10 @@ async function main() {
   await page.goto(URL, { waitUntil: 'domcontentloaded' });
   await sleep(4500);
 
-  // The windows sidebar starts open and overlaying; get it out of the way so it
-  // cannot be mistaken for the panel under test.
+  // The sidebar starts open; shut it, as the peek is about a shut panel.
   await page.evaluate(() => { document.querySelector('webtmux-sidebar').collapsed = true; });
   await sleep(500);
-  check('setup: the copy panel starts shut', (await state()).collapsed === true);
+  check('setup: the sidebar is shut', (await state()).collapsed === true);
 
   // ---- 1 & 2. a copy shows it, and it takes no focus --------------------------
   const widthBefore = await termWidth();
@@ -138,6 +141,8 @@ async function main() {
   check('…and the keystroke that copied does not instantly dismiss it', s.watching === true && s.hasTimer === true,
     JSON.stringify(s));
   check('…and it says why it appeared', s.tag === true);
+  const lit = await copyPanel((n, rr) => rr.querySelector('.clipboard .buf.focused')?.classList.contains('peeked'));
+  check('…and lights the row the copy landed in', lit === true);
 
   const f = await focusInfo();
   check('the peek takes NO keyboard focus — the pane keeps it',
@@ -157,7 +162,7 @@ async function main() {
   const persisted = await page.evaluate(() => {
     const id = sessionStorage.getItem('webtmux-client-id');
     const blob = JSON.parse(sessionStorage.getItem('webtmux-client:' + id) || '{}');
-    return blob.copySidebar || {};
+    return blob.sidebar || {};
   });
   check('a peek is not persisted as "open"', persisted.collapsed !== false, JSON.stringify(persisted));
 
@@ -202,7 +207,7 @@ async function main() {
   s = await state();
   check('…and it is still open after the peek delay — nothing auto-collapses it',
     s.collapsed === false, JSON.stringify(s));
-  await page.keyboard.press('Control+Alt+Shift+Equal');
+  await copyPanel((n) => { n.collapsed = true; });
   await sleep(400);
 
   // ---- 6. anything else you do ends it early ---------------------------------
@@ -246,7 +251,7 @@ async function main() {
   await reset();
   const four = await copyMarker('PK-FOUR');
   check('setup: peeking before reaching for it', four.copied && (await state()).peeking, JSON.stringify(four));
-  await copyPanel((n, rr) => { rr.querySelector('.buf').dispatchEvent(
+  await copyPanel((n, rr) => { rr.querySelector('.clipboard .buf').dispatchEvent(
     new MouseEvent('mousedown', { bubbles: true, composed: true })); });
   await sleep(400);
   s = await state();
@@ -256,7 +261,7 @@ async function main() {
   await sleep(AFTER_PEEK);
   check('…so it is still there after the countdown would have closed it',
     (await state()).collapsed === false);
-  await page.keyboard.press('Control+Alt+Shift+Equal');
+  await copyPanel((n) => { n.collapsed = true; });
   await sleep(400);
 
   // ---- 8. a second copy re-arms rather than stacking -------------------------
@@ -269,19 +274,16 @@ async function main() {
   s = await state();
   check('a second copy re-arms the countdown instead of letting the first close it',
     s.collapsed === false && s.peeking === true, JSON.stringify(s));
-  const panels = await page.evaluate(() => document.querySelectorAll('webtmux-copy-sidebar').length);
+  const panels = await page.evaluate(() => document.querySelectorAll('webtmux-sidebar, webtmux-copy-sidebar').length);
   check('and there is still exactly one panel', panels === 1, `${panels} found`);
   await sleep(AFTER_PEEK);
   check('which then closes as usual', (await state()).collapsed === true);
 
-  // ---- 9. reaching for it with the keyboard or the pill keeps it open ---------
-  // ⌃⌥⇧= and the toolbar pill during a peek are reaching FOR the panel, like a click
-  // into it. A mouse press on the pill always ended up there (its mousedown ends the
-  // peek, its click then opens); the keyboard used to close it instead.
+  // ---- 9. reaching for it with the keyboard keeps it open ----------------------
+  // ⌃⌥⇧= and ⌃⌥W during a peek are reaching FOR the panel, like a click into it.
   for (const [how, marker, act] of [
     ['⌃⌥⇧=', 'PK-KEY', () => page.keyboard.press('Control+Alt+Shift+Equal')],
-    ['the toolbar pill', 'PK-PILL', () => page.evaluate(() =>
-      document.querySelector('webtmux-toolbar').shadowRoot.querySelector('.mode').click())],
+    ['⌃⌥W', 'PK-W', () => page.keyboard.press('Control+Alt+KeyW')],
   ]) {
     await reset();
     await copyMarker(marker);
@@ -294,9 +296,29 @@ async function main() {
       s.collapsed === false && s.peeking === false && s.hasTimer === false, JSON.stringify(s));
     await sleep(AFTER_PEEK);
     check(`…and it is still open after the countdown (${how})`, (await state()).collapsed === false);
-    await page.keyboard.press('Control+Alt+Shift+Equal');
+    await copyPanel((n) => { n.collapsed = true; });
     await sleep(400);
   }
+
+  // ---- 10. a mark peeks the sidebar, its row lit -------------------------------
+  await reset();
+  await focusPane();
+  await page.keyboard.press('Control+Alt+KeyM');
+  await sleep(700);
+  s = await state();
+  const marked = await copyPanel((n, rr) => ({
+    tag: rr.querySelector('.marks-h .peek-tag')?.textContent || '',
+    lit: [...rr.querySelectorAll('.mark-row.peeked')].map((b) => b.dataset.mark),
+    marks: n.marks.map((m) => m.id),
+  }));
+  check('a mark set with the sidebar shut peeks it, saying so on the marks',
+    s.peeking === true && /marked/.test(marked.tag), JSON.stringify({ s, marked }));
+  check('…with the new mark\'s row lit', marked.lit.length === 1 && marked.marks.includes(marked.lit[0]),
+    JSON.stringify(marked));
+  const fm = await focusInfo();
+  check('…and the keyboard stays in the pane', fm.inPanel === false, JSON.stringify(fm));
+  await sleep(AFTER_PEEK);
+  check('…and it goes again on its own', (await state()).collapsed === true);
 
   await browser.close();
   const bad = results.filter((r) => !r.ok);

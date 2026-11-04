@@ -414,7 +414,7 @@ class WebtmuxHelp extends LitElement {
     const r = el.getBoundingClientRect();
     const hov = { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
     let tip = '';
-    for (const host of [m.toolbar, m.sidebar, m.copySidebar, m.expose, m.pip]) {
+    for (const host of [m.toolbar, m.sidebar, m.expose, m.pip]) {
       const t = (host?.renderRoot || host?.shadowRoot)?.querySelector('.wt-tip.show');
       if (t && t.textContent.trim()) { tip = t.textContent.trim(); break; }
     }

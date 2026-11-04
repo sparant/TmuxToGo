@@ -5,8 +5,6 @@
 //
 //   1. Windows sidebar mounted: it is flush with the right edge, the bar's right edge
 //      meets its left edge, and the terminal area ends where the bar begins.
-//   2. Copy-buffer sidebar mounted as well: right to left, windows sidebar, copy
-//      panel, bar.
 //   3. Windows sidebar floating: the bar is back at the screen edge (the panel floats
 //      over it, as before) and the terminal still ends where the bar begins.
 //   4. Sidebar closed: the bar is at the screen edge.
@@ -40,7 +38,6 @@ const measure = () => page.evaluate(() => {
   return {
     bar: r(pip.shadowRoot.querySelector('.bar.on')),
     side: r(document.querySelector('webtmux-sidebar')),
-    copy: r(document.querySelector('webtmux-copy-sidebar')),
     split: r(document.querySelector('.split-root')),
     term: r(document.querySelector('.region-term')),
   };
@@ -52,8 +49,6 @@ async function pose(opts) {
     // the next @wt_state sync, which still holds the persisted mode.
     if (m.sidebar.overlay !== o.sideOverlay) m.sidebar.toggleOverlay();
     m.sidebar.collapsed = o.sideCollapsed;
-    if (m.copySidebar.overlay !== o.copyOverlay) m.copySidebar.toggleOverlay();
-    m.copySidebar.collapsed = o.copyCollapsed;
     m.pip.setEdge(o.edge);
   }, opts);
   await sleep(900);   // past the panels' 240ms width re-publish and xterm's re-fit
@@ -81,7 +76,7 @@ async function main() {
   await page.keyboard.press('Control+Alt+i');
   await sleep(1500);
 
-  const base = { sideOverlay: false, sideCollapsed: false, copyOverlay: true, copyCollapsed: true, edge: 'right' };
+  const base = { sideOverlay: false, sideCollapsed: false, edge: 'right' };
 
   // 1. windows sidebar mounted
   let m = await pose(base);
@@ -90,13 +85,6 @@ async function main() {
   check('…the bar sits just left of it', m.bar && near(m.bar.r, m.side.l), JSON.stringify({ bar: m.bar, side: m.side }));
   check('…and the terminal ends where the bar begins', m.bar && near(m.split.r, m.bar.l), JSON.stringify({ split: m.split, bar: m.bar }));
   await page.screenshot({ path: '/src/screenshots/verify/preview-bar-right-mounted.png' });
-
-  // 2. copy sidebar mounted too
-  m = await pose({ ...base, copyOverlay: false, copyCollapsed: false });
-  check('the windows sidebar is outermost', near(m.side.r, VW), JSON.stringify(m));
-  check('…the copy panel just inside it', near(m.copy.r, m.side.l), JSON.stringify(m));
-  check('…the bar just inside that', m.bar && near(m.bar.r, m.copy.l), JSON.stringify(m));
-  check('…and the terminal ends where the bar begins', m.bar && near(m.split.r, m.bar.l), JSON.stringify(m));
 
   // 3. windows sidebar floating
   m = await pose({ ...base, sideOverlay: true });

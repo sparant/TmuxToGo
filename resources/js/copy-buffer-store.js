@@ -74,7 +74,7 @@ class CopyBufferStore {
   }
 
   // Re-try the write for the focused entry from inside a real user gesture (the
-  // copy panel's "put it on the clipboard" affordance). This is the recovery for
+  // sidebar clipboard's "put it on the clipboard" affordance). This is the recovery for
   // every browser that refuses an unsolicited write: the text was never lost, it
   // just needs a click to cross the last inch. Returns the promise so the caller
   // can report the outcome.
