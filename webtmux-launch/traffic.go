@@ -21,10 +21,12 @@ package main
 //   - average (e.g. "minute average"): bytes over the whole interval, idle
 //     time included.
 //
-// Each line also counts requests. The front sees bytes, not HTTP, so a
-// request is an exchange: the browser sends something and webtmux answers.
-// A page fetch is one; so is a keystroke whose echo comes back over the
-// WebSocket. Output webtmux pushes unasked (a program printing) is not.
+// Each line also counts requests. The front passes bytes, not HTTP, so a
+// request is an exchange on one connection: the browser sends something and
+// webtmux answers. A page fetch is one; so is a keystroke whose echo comes
+// back over the WebSocket. Output webtmux pushes unasked (a program printing)
+// is not. With --traffic-log, each line's exchanges and pushes are also
+// written out one by one, with what each was for (see traffic_log.go).
 //
 // The first line comes once the page's first load settles — its first burst
 // of traffic, then firstLoadSettle of quiet — so a fresh launch says what the
@@ -66,6 +68,9 @@ const (
 // they were moving.
 type traffic struct {
 	now func() time.Time // nil means time.Now; tests replace it
+	// keep records each exchange and push for the traffic log, to be taken
+	// with cut. Set before the first byte; off, nothing is kept.
+	keep bool
 
 	mu         sync.Mutex
 	down, up   int64         // webtmux to the browser; the browser to webtmux
@@ -77,6 +82,31 @@ type traffic struct {
 	last       time.Time
 	awaiting   bool // the browser sent something and has had no answer yet
 	awaitSince time.Time
+
+	conns   int64           // connections seen, for their ids
+	anon    *trafficConn    // the connection add counts on
+	touched []*trafficEntry // entries that moved since the last cut, if keep
+}
+
+// trafficConn is one browser connection through the front.
+type trafficConn struct {
+	id       int64
+	cur      *trafficEntry // the exchange or push its bytes now go to
+	awaiting bool          // it sent something and has had no answer yet
+	// The parsers say what the bytes are for; each is fed by one direction's
+	// copy only, so they need no lock. ws is set once the connection has
+	// asked for a WebSocket, and read under the traffic's lock.
+	upParse   upParser
+	downParse downParser
+	ws        bool
+}
+
+// newConn is a connection for addOn.
+func (t *traffic) newConn() *trafficConn {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.conns++
+	return &trafficConn{id: t.conns}
 }
 
 func (t *traffic) clock() time.Time {
@@ -86,8 +116,22 @@ func (t *traffic) clock() time.Time {
 	return time.Now()
 }
 
-// add records n bytes moving, upward (browser to webtmux) or down.
+// add records n bytes moving, upward (browser to webtmux) or down, on one
+// connection whose bytes are not looked at.
 func (t *traffic) add(n int, upward bool) {
+	t.mu.Lock()
+	if t.anon == nil {
+		t.conns++
+		t.anon = &trafficConn{id: t.conns}
+	}
+	c := t.anon
+	t.mu.Unlock()
+	t.addOn(c, n, upward, nil)
+}
+
+// addOn records n bytes moving on c, upward or down; what names what they
+// were for, nil when not known (see traffic_log.go).
+func (t *traffic) addOn(c *trafficConn, n int, upward bool, what []reqReason) {
 	if n <= 0 {
 		return
 	}
@@ -105,18 +149,61 @@ func (t *traffic) add(n int, upward bool) {
 		t.first = now
 	}
 	t.last = now
+	e := t.entryFor(c, now, upward, what)
 	if upward {
 		t.up += int64(n)
+		e.up += int64(n)
 		if !t.awaiting {
 			t.awaiting, t.awaitSince = true, now
 		}
 	} else {
 		t.down += int64(n)
-		if t.awaiting {
+		e.down += int64(n)
+		if c.awaiting {
 			t.requests++
-			t.awaiting = false
+			e.requests++
+			e.answeredIn = now.Sub(e.began)
+			c.awaiting = false
 		}
+		t.awaiting = false
 	}
+	e.lastByte = now
+	if !t.keep {
+		return
+	}
+	if !e.touched {
+		e.touched, e.first = true, now
+		t.touched = append(t.touched, e)
+	}
+	e.last = now
+}
+
+// entryFor is the exchange or push these bytes on c belong to. Bytes up open
+// an exchange unless c is still waiting for the answer to one; they then join
+// it. Bytes down answer the exchange, or continue its answer: always on plain
+// HTTP, where a response runs to its end; on a WebSocket only while they
+// follow on within burstGap, after which they are a push.
+func (t *traffic) entryFor(c *trafficConn, now time.Time, upward bool, what []reqReason) *trafficEntry {
+	e := c.cur
+	switch {
+	case upward && (e == nil || !c.awaiting):
+		e = &trafficEntry{conn: c.id, began: now}
+		c.awaiting = true
+	case !upward && !c.awaiting && (e == nil || c.ws && now.Sub(e.lastByte) > burstGap):
+		e = &trafficEntry{conn: c.id, began: now, push: true}
+	}
+	c.cur = e
+	if !t.keep {
+		return e
+	}
+	if upward || e.push {
+		for _, r := range what {
+			e.addReason(r)
+		}
+	} else if e.answer == "" && len(what) > 0 {
+		e.answer = what[0]
+	}
+	return e
 }
 
 // trafficSnap is the running totals at one moment.
@@ -134,11 +221,31 @@ func (s trafficSnap) bytes() int64 { return s.down + s.up }
 func (t *traffic) snap() trafficSnap {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	return t.snapLocked()
+}
+
+func (t *traffic) snapLocked() trafficSnap {
 	s := trafficSnap{t.down, t.up, t.requests, t.active}
 	if t.open {
 		s.active += t.last.Sub(t.start)
 	}
 	return s
+}
+
+// cut is snap, plus — if keep — what each exchange and push carried since the
+// last cut, taken at the same instant: the records' bytes and requests add up
+// to exactly the difference between this snap and the last.
+func (t *traffic) cut() (trafficSnap, []trafficRecord) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	var recs []trafficRecord
+	for _, e := range t.touched {
+		recs = append(recs, e.record())
+		e.down, e.up, e.requests, e.touched, e.answeredIn = 0, 0, 0, false, 0
+		e.continued = true
+	}
+	t.touched = nil
+	return t.snapLocked(), recs
 }
 
 // quiet is how long nothing has moved or been awaited; zero before any byte.
@@ -161,16 +268,40 @@ func (t *traffic) sinceFirst(now time.Time) time.Duration {
 	return now.Sub(t.first)
 }
 
-// trafficWriter counts what it writes into t, in one direction.
+// trafficWriter counts what it writes into t, in one direction of c.
 type trafficWriter struct {
 	w      io.Writer
 	t      *traffic
+	c      *trafficConn
 	upward bool
 }
 
+// Write counts the browser's bytes before passing them on, so a request is on
+// record before its answer can be; webtmux's once the browser has them.
 func (c trafficWriter) Write(p []byte) (int, error) {
+	var what []reqReason
+	if c.t.keep {
+		if c.upward {
+			var ws bool
+			what, ws = c.c.upParse.feed(p)
+			if ws {
+				c.t.mu.Lock()
+				c.c.ws = true
+				c.t.mu.Unlock()
+			}
+		} else {
+			c.t.mu.Lock()
+			ws := c.c.ws
+			c.t.mu.Unlock()
+			what = c.c.downParse.feed(p, ws)
+		}
+	}
+	if c.upward {
+		c.t.addOn(c.c, len(p), true, what)
+		return c.w.Write(p)
+	}
 	n, err := c.w.Write(p)
-	c.t.add(n, c.upward)
+	c.t.addOn(c.c, n, false, what)
 	return n, err
 }
 
@@ -185,8 +316,9 @@ func trafficSetting(flag time.Duration) time.Duration {
 
 // reportTraffic prints the first load once it settles, or loadMax after its
 // first byte, then a line every `every` that had traffic, and the totals once
-// ctx ends if anything moved.
-func reportTraffic(ctx context.Context, out io.Writer, t *traffic, every, settle, loadMax time.Duration) {
+// ctx ends if anything moved. Each line but the total also goes to debug, if
+// any, with the exchanges and pushes behind it.
+func reportTraffic(ctx context.Context, out io.Writer, t *traffic, every, settle, loadMax time.Duration, debug *trafficLog) {
 	poll := min(every, settle, loadMax) / 4
 	if poll < 5*time.Millisecond {
 		poll = 5 * time.Millisecond
@@ -196,6 +328,12 @@ func reportTraffic(ctx context.Context, out io.Writer, t *traffic, every, settle
 	per := every.String()
 	if every == time.Minute {
 		per = "minute"
+	}
+	print := func(at time.Time, line string, recs []trafficRecord) {
+		fmt.Fprintf(out, "\r%s%s\n", line, pad)
+		if debug != nil {
+			debug.record(at, line, recs)
+		}
 	}
 	began := t.clock()
 	lastAt, last := began, trafficSnap{}
@@ -213,24 +351,24 @@ func reportTraffic(ctx context.Context, out io.Writer, t *traffic, every, settle
 		}
 		now := t.clock()
 		if settled, capped := t.quiet(now) >= settle, t.sinceFirst(now) >= loadMax; !firstDone && (settled || capped) {
-			s := t.snap()
+			s, recs := t.cut()
 			what := "first load"
 			if !settled {
 				what = "first " + roundDuration(loadMax)
 			}
-			fmt.Fprintf(out, "\rtraffic, %s: %s, %s down, %s up; %s%s\n",
-				what, requests(s.requests), humanBytes(s.down), humanBytes(s.up), activeRate(s), pad)
+			print(now, fmt.Sprintf("traffic, %s: %s, %s down, %s up; %s",
+				what, requests(s.requests), humanBytes(s.down), humanBytes(s.up), activeRate(s)), recs)
 			firstDone, lastAt, last = true, now, s
 			continue
 		}
 		if now.Sub(lastAt) < every {
 			continue
 		}
-		s := t.snap()
+		s, recs := t.cut()
 		if d := s.sub(last); d.bytes() > 0 {
-			fmt.Fprintf(out, "\rtraffic, last %s: %s, %s down, %s up; %s, %s average %s; in all %s, %s down, %s up%s\n",
+			print(now, fmt.Sprintf("traffic, last %s: %s, %s down, %s up; %s, %s average %s; in all %s, %s down, %s up",
 				per, requests(d.requests), humanBytes(d.down), humanBytes(d.up), activeRate(d),
-				per, rate(d.bytes(), now.Sub(lastAt)), requests(s.requests), humanBytes(s.down), humanBytes(s.up), pad)
+				per, rate(d.bytes(), now.Sub(lastAt)), requests(s.requests), humanBytes(s.down), humanBytes(s.up)), recs)
 			firstDone = true // a load that never settles has had its line
 		}
 		lastAt, last = now, s

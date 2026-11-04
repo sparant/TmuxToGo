@@ -101,11 +101,12 @@ func (s *supervisor) pipeFront(ctx context.Context, c net.Conn) {
 		}
 	}
 	defer up.Close()
+	counted := s.traffic.newConn()
 	var wg sync.WaitGroup
 	wg.Add(2)
 	half := func(dst, src net.Conn, upward bool) {
 		defer wg.Done()
-		if _, err := io.Copy(trafficWriter{dst, &s.traffic, upward}, src); err != nil {
+		if _, err := io.Copy(trafficWriter{dst, &s.traffic, counted, upward}, src); err != nil {
 			// A reset, not an end: nothing more will cross either way.
 			c.Close()
 			up.Close()

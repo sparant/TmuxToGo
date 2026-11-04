@@ -869,6 +869,7 @@ nothing for this machine; see
 | `--ssh`                            | go over SSH even when the target is this machine                            |
 | `--no-update-check`                | do not ask GitHub whether a newer release exists                            |
 | `--traffic-every <dur>`            | over SSH, print the browser's traffic every `<dur>` it moved; `0` is off    |
+| `--traffic-log`                    | with each traffic line, rewrite a log on the target of that line's requests |
 
 ## How webtmux-launch works
 
@@ -1000,14 +1001,33 @@ printed once more on exit.
   answer to anything the browser sent, and ends at the last byte. Idle time
   between exchanges is left out, so a mostly idle minute does not drag it down.
 - **minute average** is bytes over the whole minute, idle time included.
-- **requests** are exchanges: the browser sends something and webtmux answers.
-  The launcher sees bytes, not HTTP, so a page fetch is one, and so is each
-  keystroke whose echo comes back. Output a program prints on its own is not.
+- **requests** are exchanges on one connection: the browser sends something and
+  webtmux answers. A page fetch is one, and so is each keystroke whose echo
+  comes back. Output a program prints on its own is not.
 
 The count is the page's own traffic. The launcher's health checks are not in
 it, and neither is what SSH adds on the wire (encryption, keepalives).
 `--traffic-every` changes the interval, and `0` turns it off. Local mode has no
 such port, so it has no count.
+
+`--traffic-log` breaks each line down. Every time a traffic line is printed, the
+launcher rewrites `~/.cache/webtmux/logs/traffic-<port>.log` on the target with
+one line per exchange or push that the traffic line counted. Each line gives
+what it was for (`http:page`, `http:static`, `ws:input`, `ws:capture-request`,
+`push:output`, `push:layout`, …), when it started, and then the same fields as
+the console: requests, bytes each way, and active rate. The records are taken at
+the same instant as the console line, so their requests and bytes add up to that
+line exactly. An exchange still running at that instant is split there, and the
+rest is marked `continued` in the next log. The file is overwritten each time,
+never appended to.
+
+```
+# 11-03 21:42:03.456 traffic, last minute: 100 requests, 3.3 MB down, 6.5 KB up; …
+# 104 lines: 100 requests, 3.3 MB down (3460311 B), 6.5 KB up (6656 B)
+ws:input                     11-03 21:41:05.200 conn 2: 1 request, 180 B down, 24 B up; active 4.9 KB/s (0.0s busy); answered in 31ms by output
+ws:capture-request           11-03 21:41:10.231 conn 2: 1 request, 59.6 KB down, 310 B up; active 399.2 KB/s (0.1s busy); answered in 140ms by capture-data
+push:layout                  11-03 21:41:19.371 conn 2: 0 requests, 2.1 KB down, 0 B up; active 205.1 KB/s (0.0s busy)
+```
 
 **Which webtmux gets installed.** The launcher carries no webtmux binary, so a
 webtmux fix reaches existing launchers without updating them. It looks, in order:
