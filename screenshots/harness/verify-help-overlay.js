@@ -147,7 +147,10 @@ setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 48
   check('recents arrows never cross', !arrowsOk(h), arrowsOk(h));
   await page.screenshot({ path: '/src/screenshots/help-recents.png' });
   // The README's picture of the overlay in action (kept: screenshots/help-overlay.jpg).
+  // …with the toolbar as a page loads: the tools folded behind ⋯.
+  await page.evaluate(() => { document.querySelector('webtmux-toolbar').toolsOpen = false; }); await sleep(900);
   await page.screenshot({ path: '/src/screenshots/help-overlay.jpg', type: 'jpeg', quality: 90 });
+  await page.evaluate(() => { document.querySelector('webtmux-toolbar').toolsOpen = true; }); await sleep(900);
 
   // Near the right-hand tools.
   const toolBox = await page.evaluate(() => {
