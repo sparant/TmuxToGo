@@ -169,11 +169,23 @@ export class CaptureCache extends EventTarget {
   // next request names our hash and gets the screen in full. A capture whose
   // gen is older than the one held (a reply overtaken by a later one, over
   // another socket) is dropped too, so a screen never goes back in time.
+  //
+  // A "v":2 reply (webtty/capture_delta.go) says the same more briefly:
+  //   - payload.same lists windows unchanged since the hash we named, by id,
+  //     with the capture time and gen that keep them live, and the hash's start;
+  //   - a capture with a `delta` carries only the rows that differ from the
+  //     screen whose hash is delta.base, which must be the one we hold.
+  // Either one not matching what we hold is dropped, as above. Captures that
+  // are only re-dated are passed on with `unchanged: true`, so a consumer can
+  // skip redrawing them; their hash covers the window's labels too, so an
+  // unchanged capture also has the labels it had.
   ingest(payload) {
     const raw = (payload && payload.captures) || [];
+    const same = (payload && payload.same) || [];
     const epoch = (payload && payload.epoch) || '';
     if (epoch !== this._epoch) this._epoch = epoch;
     const caps = [];
+    const rebuilt = new Map(); // windowId -> data from its delta, built once per window
     for (const c of raw) {
       const held = this.byWindow.get(c.windowId);
       const sameRun = held && epoch && held.epoch === epoch;
@@ -182,17 +194,45 @@ export class CaptureCache extends EventTarget {
       if (c.same) {
         if (!held || !held.data || held.hash !== c.hash) continue;
         cap = { ...cap, data: held.data, same: false, unchanged: true };
+      } else if (c.delta) {
+        if (!rebuilt.has(c.windowId)) {
+          rebuilt.set(c.windowId, held && held.data !== undefined && held.hash === c.delta.base
+            ? applyRowDelta(held.data, c.delta) : null);
+        }
+        const data = rebuilt.get(c.windowId);
+        if (data === null) continue;
+        delete cap.delta;
+        cap.data = data;
       }
       this.byWindow.set(c.windowId, cap);
       this.byPlacement.set(placementKey(c.sessionName, c.windowId), cap);
       caps.push(cap);
     }
+    for (const s of same) {
+      const held = this.byWindow.get(s.w);
+      if (!held || !held.data || !held.hash || !s.h || !held.hash.startsWith(s.h)) continue;
+      if (epoch && held.epoch === epoch && typeof s.g === 'number' && s.g < held.gen) continue;
+      const redate = (c) => ({ ...c, capturedAt: s.t, gen: s.g, epoch, unchanged: true });
+      let any = false;
+      for (const [key, c] of this.byPlacement) {
+        if (c.windowId !== s.w) continue;
+        const cap = redate(c);
+        this.byPlacement.set(key, cap);
+        caps.push(cap);
+        any = true;
+      }
+      const rep = redate(held);
+      this.byWindow.set(s.w, rep);
+      if (!any) caps.push(rep);
+    }
     let pruned = false;
     if (payload && payload.full) {
-      // Live means listed, whether or not this reply's entry was taken.
+      // Live means listed, whether or not this reply's entry was taken; a window
+      // listed as unchanged keeps the placements it has.
       const live = new Set(raw.map((c) => placementKey(c.sessionName, c.windowId)));
-      for (const key of this.byPlacement.keys()) {
-        if (!live.has(key)) { this.byPlacement.delete(key); pruned = true; }
+      const sameIds = new Set(same.map((s) => s.w));
+      for (const [key, c] of this.byPlacement) {
+        if (!live.has(key) && !sameIds.has(c.windowId)) { this.byPlacement.delete(key); pruned = true; }
       }
     }
     if (caps.length || pruned) {
@@ -246,6 +286,21 @@ export class CaptureCache extends EventTarget {
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
     return bytes;
   }
+}
+
+// The screen a row delta makes of `data` (base64 ANSI, rows joined by \r\n):
+// delta.n rows, those named in delta.rows (index -> base64 row) replaced. Rows
+// are split on the binary string, where UTF-8 never puts a \r or a \n inside a
+// character.
+export function applyRowDelta(data, delta) {
+  const rows = data ? atob(data).split('\r\n') : [];
+  rows.length = delta.n;
+  for (let i = 0; i < rows.length; i++) if (rows[i] === undefined) rows[i] = '';
+  for (const [i, row] of Object.entries(delta.rows || {})) {
+    const k = Number(i);
+    if (k >= 0 && k < rows.length) rows[k] = atob(row);
+  }
+  return btoa(rows.join('\r\n'));
 }
 
 // Composite key for a (session, window) placement in byPlacement. The space can't

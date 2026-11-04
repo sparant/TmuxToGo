@@ -488,11 +488,14 @@ class WebtmuxPip extends LitElement {
     // in the bar has to say so on the tile itself — otherwise the preview is the one
     // surface showing you the window and staying silent about it.
     this._alerts = null;
-    // Repaint only the tiles whose captures actually arrived.
+    // Repaint only the tiles whose captures actually arrived. One that only says
+    // the window is unchanged (screen and labels) redraws nothing: it is alive.
     this._onCacheUpdate = (e) => {
       const caps = (e && e.detail && e.detail.captures) || [];
       for (const c of caps) {
-        if (this._has(c.windowId)) this._paint(c.windowId);
+        if (!this._has(c.windowId)) continue;
+        if (c.unchanged && this._terms.has(c.windowId)) this._touch(c.windowId);
+        else this._paint(c.windowId);
       }
     };
     // The hover-to-enlarge CSS resizes a corner box; re-letterbox the xterm inside it
@@ -1163,6 +1166,13 @@ class WebtmuxPip extends LitElement {
       if (!win.session && entry.sessionName) win.session = entry.sessionName;
       this._paintLabel(win, tile);
     }
+    this._touch(id, tile);
+  }
+
+  // What every arriving capture refreshes, changed or not: which tile is
+  // current, its work light, and that it is alive.
+  _touch(id, tile = this._tileEl(id)) {
+    if (!this._on || !tile) return;
     // Mark active (matches the focused pane's current window).
     const activeId = this.manager?.focusedUnit?.layout?.activeWindowId;
     tile.classList.toggle('current', id === activeId);
