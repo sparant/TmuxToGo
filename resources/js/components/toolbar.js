@@ -278,7 +278,7 @@ function spinIcon() {
 // SplitManager (a ctrl+wheel on other platforms is still page zoom).
 // The scrollback reader button (reader-view.js).
 const READER_TIP = `Scrollback reader (${chord('R')}) — a second, read-only view of the focused pane's whole history, `
-  + 'shown in its place, at the same size. To see both, split (⌃⌥Enter):the new pane '
+  + 'shown in its place, at the same size. To see both, split (⌃⌥Enter): the new pane '
   + 'opens on the window the reader was read from, so you can read there while you keep typing '
   + 'in the live pane; the live pane never goes into copy mode.\n\n'
   + 'It is a snapshot: new output shows as a count in its header — click the count to '
@@ -378,7 +378,7 @@ class WebtmuxToolbar extends LitElement {
     previewWindow: { type: String },
     previewSession: { type: String },
     previewSource: { type: String },
-    // The reader or mark (a view item's id, view-item.js) the copy panel's or the
+    // The reader or mark (a view item's id, view-item.js) the sidebar's or the
     // strip's preview is showing: its tab is marked as a window's is.
     previewItemId: { type: String },
     // The window (and session) of the split view under the pointer: its tab glows.
@@ -3715,8 +3715,8 @@ class WebtmuxToolbar extends LitElement {
       return `${what} tmux is forwarding those (\`set-clipboard on\`), so "press c to`
         + ` copy" in a pane reaches you here. Any program in any pane can then replace`
         + ` your clipboard — but not read it, and not quietly: every arriving copy`
-        + ` floats the copy buffers panel in showing what it was, and the one it`
-        + ` replaced is still a row above it. ${scope}`;
+        + ` floats the sidebar in at its clipboard, where the copy it replaced is`
+        + ` still a row above it. ${scope}`;
     }
     // The two "no" values are not the same and the difference is worth a sentence:
     // one still lets tmux's OWN copies out, the other lets nothing out at all.
@@ -3997,10 +3997,10 @@ class WebtmuxToolbar extends LitElement {
       <button
         class="mode ${this.copyMode ? 'copy' : ''}"
         aria-label="Copy mode — click to flip"
-        @mouseenter=${(e) => this._tipEnter(e, `The focused pane is in ${this.copyMode ? 'COPY (scrollback)' : 'NORMAL (input)'} mode.\n`
-          + `Click to ${this.copyMode ? 'leave' : 'enter'} copy mode — where the wheel and the arrows walk the pane’s history and a drag selects text to copy.\n\n`
-          + `${this.bufferCount > 1 ? `${this.bufferCount} buffers held — ` : ''}The clipboard is at the bottom of the sidebar (${chord('⇧=')}, tmux ⌃b =): the buffers you have copied, and which one ⌘V pastes.\n\n`
-          + `Shortcut: ${chord('[')} (tmux ⌃b [).`)}
+        @mouseenter=${(e) => this._tipEnter(e, `Copy mode — the focused pane is in ${this.copyMode ? 'COPY (scrollback)' : 'NORMAL (input)'} mode.\n\n`
+          + 'In copy mode the wheel and the arrows walk the pane’s history, and a drag selects text to copy.\n\n'
+          + `${this.bufferCount > 1 ? `${this.bufferCount} buffers held. ` : ''}What you copy is in the clipboard at the bottom of the sidebar (${chord('⇧=')}).\n\n`
+          + `Click to ${this.copyMode ? 'leave' : 'enter'} copy mode · ${chord('[')} (tmux ⌃b [)`)}
         @mouseleave=${() => this._tipLeave()}
         @click=${() => { this._tipLeave(); this.manager?.toggleCopyMode(); }}
       ><span class="mdot"></span>${this.copyMode ? 'COPY' : 'NORMAL'}${

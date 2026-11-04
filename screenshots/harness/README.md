@@ -83,17 +83,23 @@ Pieces:
   `verify-state-sync.js` (TWO browser contexts against one tmux server: a cold-cache
   client must not erase the other's split/preview, must converge on it, and a killed
   window must not be resurrected by the next push),
-  `verify-copybuffers.js` (the copy-buffer panel: ⌃⌥⇧= opens it at one empty buffer, a
-  real ⌘C over a real xterm selection fills it AND the system clipboard, copying again
-  before pasting keeps both while copying after a paste reuses the slot, clicking a row
-  decides what ⌘V types into the pane, "+"/×/Clear, the toolbar pill opening the panel
-  with its count, both right-edge panels open without overlapping, and the buffers
-  surviving a reload — needs `permissions: ['clipboard-read','clipboard-write']`),
-  `verify-copypeek.js` (the auto-peek: a copy floats the panel in without taking focus
-  or resizing the terminal even when the pref says mount, it closes itself and is not
-  persisted as open, an already-open panel is left alone, typing/Escape/click/scroll
-  elsewhere dismisses it early WITHOUT swallowing the keystroke, reaching for it
-  promotes it, and a second copy re-arms rather than stacking),
+  `verify-copybuffers.js` (the sidebar's clipboard: ⌃⌥⇧= opens the sidebar with the
+  keyboard there at one empty buffer and closes it from there, a real ⌘C over a real
+  xterm selection fills it AND the system clipboard, copying again before pasting keeps
+  both while copying after a paste reuses the slot, clicking a row decides what ⌘V
+  types into the pane, "+"/×/Clear, the toolbar pill flipping copy mode with its count,
+  the clipboard as the sidebar's last section, and the buffers surviving a reload —
+  needs `permissions: ['clipboard-read','clipboard-write']`),
+  `verify-copypeek.js` (the sidebar's auto-peek: a copy floats it in with the row lit,
+  without taking focus or resizing the terminal even when the pref says mount, it
+  closes itself and is not persisted as open, an already-open sidebar is left alone,
+  typing/Escape/click/scroll elsewhere dismisses it early WITHOUT swallowing the
+  keystroke, reaching for it (a click, ⌃⌥⇧=, ⌃⌥W) promotes it, a second copy re-arms
+  rather than stacking, and a mark peeks it the same way),
+  `verify-sidebar-marks.js` (captures and marks in the windows sidebar: below the
+  windows by window in the default view, whatever the session; beneath each window's
+  row in the tree, and below the tree when its session is folded; ⌃⌥G and ↑/↓ over the
+  rows as drawn; the clipboard last in both views),
   `verify-scrollback-save.js` (the ⤓ dropdown saves the WHOLE buffer, asserted against
   the downloaded file),
   `verify-scrollback-buffer.js` (the ⛁ dropdown: reported sizes match `tmux display -p`,
@@ -281,8 +287,9 @@ Pieces:
 - `annotate.js` — the magenta ring / arrow / label call-outs that point at the toolbar
   control a README screenshot is about (`annotate`, `clearAnnotations`, `rectOf`).
 - `driver-features.js` — stills for the sections added after the first tour (the
-  sidebar's all-windows view and new-window menu, stoplight durations, the split region
-  picker, file transfer, the ⛁ and link menus). Run it with `DRIVER=driver-features.js`.
+  sidebar's all-windows view and new-window menu, stoplight durations, split views,
+  file transfer, the ⛁ and link menus, and the scrollback reader with a pinned find and
+  marks). Run it with `DRIVER=driver-features.js`; `SHOTS=a,b` re-takes just those.
 - `driver-gifs.js` — records one video per animated feature, each scene
   replaying its README section's bullets in order (split → drag divider →
   close; hover → preview → restore; lights change → tabs flash until viewed;

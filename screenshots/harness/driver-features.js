@@ -1,6 +1,7 @@
 // Stills for the README sections added after the first tour: the sidebar's
 // all-windows tree and new-window menu, the stoplight duration badge, split
-// views, file transfer, and the scrollback and link menus.
+// views, file transfer, the scrollback and link menus, and the scrollback reader
+// with a pinned find and marks.
 // Run with DRIVER=driver-features.js (see run.sh); writes into SHOT_DIR.
 const { chromium } = require('playwright');
 const { execSync } = require('child_process');
@@ -183,6 +184,60 @@ const setSidebar = (collapsed, overlay) => page.evaluate(([c, o]) => {
     await page.screenshot(jpg('split-views'));
     await page.mouse.move(800, 600); await sleep(800);
     await chord('x'); await sleep(1500);
+    await chord('x'); await sleep(1500);
+  });
+
+  // A reader of the editor in the left pane, the live window beside it, a find
+  // pinned in its colour and a second one live, two marks, and the sidebar's
+  // all-windows tree listing the capture and the marks beneath the window.
+  await shot('scrollback-reader', async () => {
+    await goTo('editor');
+    await page.evaluate(() => { window.splitManager.sidebar.collapsed = true; });
+    await chord('r'); await sleep(2500);
+    const reading = await page.evaluate(() => window.splitManager.readers.length);
+    if (!reading) throw new Error('no reader opened');
+    await chord('Enter'); await sleep(3000);   // the live window beside it
+    await page.evaluate(() => { const m = window.splitManager; m.focus(m.readers[0]); });
+    await sleep(800);
+    const findQ = async (q) => {
+      await page.evaluate(() => document.querySelector('webtmux-toolbar').shadowRoot.querySelector('.find-q').focus());
+      await page.keyboard.press('Control+a');
+      await page.keyboard.type(q, { delay: 30 }); await sleep(900);
+    };
+    await findQ('capture');
+    await page.evaluate(() => document.querySelector('webtmux-toolbar').shadowRoot
+      .querySelector('.find-b[aria-label="Highlight this find in its own colour"]').click());
+    await sleep(700);
+    await findQ('window');
+    await page.keyboard.press('Enter'); await sleep(900);
+    // Two marks, on lines clicked in the reader.
+    const box = await page.evaluate(() => {
+      const r = window.splitManager.readers[0].region.getBoundingClientRect();
+      return { x: r.left + 80, y: r.top + 60, h: r.height };
+    });
+    for (const dy of [0.25, 0.55]) {
+      await page.mouse.click(box.x, box.y + box.h * dy); await sleep(300);
+      await page.keyboard.press('m'); await sleep(700);
+    }
+    await sleep(3800);   // the marks' peek goes
+    await page.evaluate(() => {
+      const sb = window.splitManager.sidebar;
+      if (!sb.treeView) sb.toggleTree();
+      sb.collapsed = false;
+    });
+    await sleep(1500);
+    await page.evaluate(() => {
+      const sb = window.splitManager.sidebar;
+      sb.renderRoot.querySelector('.mtree')?.scrollIntoView({ block: 'center' });
+    });
+    await page.mouse.move(700, 600); await sleep(1200);
+    await page.screenshot(jpg('scrollback-reader'));
+    await page.evaluate(() => {
+      const m = window.splitManager; const sb = m.sidebar;
+      if (sb.treeView) sb.toggleTree();
+      sb.collapsed = true;
+      m.clearMarks?.();
+    });
     await chord('x'); await sleep(1500);
   });
 

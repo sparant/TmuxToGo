@@ -11,6 +11,8 @@ rm -f "$SOCK"
 # --- helper content scripts ---------------------------------------------------
 cat > /tmp/build-loop.sh <<'EOF'
 #!/bin/bash
+# Reads no input: keys sent at it (a wheel's arrows) must not echo as ^[[A.
+stty -echo 2>/dev/null
 files=(server/server.go server/handlers.go pkg/tmux/controller.go pkg/tmux/capture.go webtty/webtty.go webtty/message.go backend/localcommand/local_command.go main.go server/asset_cache.go pkg/tmux/layout.go)
 i=0; total=214
 printf '\e[1mgo build ./...\e[0m\n'
@@ -28,6 +30,8 @@ EOF
 
 cat > /tmp/server-log.sh <<'EOF'
 #!/bin/bash
+# Reads no input: keys sent at it (a wheel's arrows) must not echo as ^[[A.
+stty -echo 2>/dev/null
 paths=(/api/layout /ws /api/capture /auth/token /api/state /api/save /api/windows)
 while true; do
   ts=$(date '+%H:%M:%S')
@@ -58,6 +62,8 @@ EOF
 
 cat > /tmp/tail-logs.sh <<'EOF'
 #!/bin/bash
+# Reads no input: keys sent at it (a wheel's arrows) must not echo as ^[[A.
+stty -echo 2>/dev/null
 units=(webtmux.service docker.service tmux-hooks.timer)
 printf '\e[1m$ journalctl -fu webtmux\e[0m\n'
 while true; do

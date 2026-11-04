@@ -60,6 +60,19 @@ async function goTo(name) {
 
 const tabOf = (n) => page.locator('webtmux-toolbar').getByText(n, { exact: true }).first();
 
+// Switch to a window by its recents tab — or, when the strip has no room for it
+// (it fits only three or four at this width, and which ones depends on what the
+// scenes before visited), through Exposé, so a scene never stalls on a tab.
+async function clickTab(n, { hover = 0 } = {}) {
+  const t = tabOf(n);
+  if (await t.isVisible().catch(() => false)) {
+    if (hover) { await t.hover(); await sleep(hover); }
+    await t.click();
+  } else {
+    await goTo(n);
+  }
+}
+
 // Where one text CELL is on screen. A drag that is meant to grab particular
 // words has to be aimed at them; guessed pixels select whatever happens to be
 // under them, which makes a gif that demonstrates nothing in particular.
@@ -123,6 +136,11 @@ async function offCamera(browser, fn) {
 async function scene(browser, name, fn, cleanup) {
   if (ONLY.length && !ONLY.includes(name)) { console.log(`--- ${name} (skipped)`); return; }
   console.log(`--- ${name}`);
+  // No pane left in copy mode by an earlier scene: the find field the toolbar shows
+  // for it takes the room of a recents tab, and a scene aiming at a tab misses.
+  for (const pane of tmux("list-panes -a -F '#{pane_id}'").split('\n').filter(Boolean)) {
+    try { tmux(`copy-mode -q -t ${pane}`); } catch {}
+  }
   const ctx = await browser.newContext({
     viewport: { width: W, height: H },
     httpCredentials: { username: 'wt', password: 'wt' },
@@ -522,9 +540,7 @@ const clearLights = () => {
     await sleep(2600);
     tmux('set -w -t dev:tests @wt_working 0');   // tests drops to red -> attention arrow
     await sleep(3200);
-    const htopTab = tabOf('htop');
-    await htopTab.hover(); await sleep(900);
-    await htopTab.click();                        // viewing htop stops its flash
+    await clickTab('htop', { hover: 900 });       // viewing htop stops its flash
     await sleep(3000);
   }, async () => {
     await page.evaluate(() => {
@@ -537,21 +553,24 @@ const clearLights = () => {
 
   // ---- preview-pip.gif: ⌃⌥I docks a window in the bar; ⌃⌥⇧I pins one to a corner;
   // ---- a second corner too (they don't fight); hide/show keeps both placements
+  if (!ONLY.length || ONLY.includes('preview-pip')) {
+    await offCamera(browser, async () => { await goTo('logs'); await goTo('server'); await goTo('editor'); });
+  }
   await scene(browser, 'preview-pip', async () => {
     await goTo('htop');
     await chord('i');              // htop joins the DOCKED BAR — the default placement
     await sleep(1000);
-    await tabOf('editor').click(); // away, so the bar tile paints htop live
+    await clickTab('editor'); // away, so the bar tile paints htop live
     await sleep(3000);
-    await tabOf('server').click();
+    await clickTab('server');
     await sleep(1500);             // let the switch land before toggling
     await chord('Shift+I');        // server floats as a corner PiP box instead
     await sleep(800);
-    await tabOf('logs').click();
+    await clickTab('logs');
     await sleep(1500);
     await chord('Shift+I');        // …and logs takes a second corner, alongside it
     await sleep(800);
-    await tabOf('editor').click();
+    await clickTab('editor');
     await sleep(3200);
     await chord('h');              // hide the preview…
     await sleep(1600);
