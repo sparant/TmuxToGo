@@ -288,11 +288,12 @@ async function main() {
   check('clicking a view focuses it', (await focusedIdx()) === 0);
   const p5 = await panes();
   const inB = p5[1];
-  // Hover the tab of the window view B is showing: it previews in the FOCUSED view A.
+  // Hover the tab of the window view B is showing: the window is where it is, so
+  // B throbs and the focused view A is left as it is (window-pick.js hoverPlan).
   const box = await hoverTab(inB);
   await sleep(900);
   check('no pane picker grows off a hovered tab', await toolbar((el, rr) => !rr.querySelector('.rpick')));
-  check('hovering a window another view shows previews it in the focused view', (await previewing()) === 0, `previewing ${await previewing()}`);
+  check('hovering a window another view shows draws nothing over the focused view', (await previewing()) === -1, `previewing ${await previewing()}`);
   const throb = await mgr((m) => m.units.map((u) => u.region.classList.contains('holds-hovered')
     && getComputedStyle(u.region, '::before').animationName));
   if (process.env.SHOT) await page.screenshot({ path: `/src/screenshots/harness/${process.env.SHOT}` });
@@ -300,17 +301,16 @@ async function main() {
     throb[1] === 'holds-hovered-throb' && !throb[0] && !throb[2], JSON.stringify(throb));
   await page.mouse.click(box.x, box.y);
   await sleep(2800);
+  // Picking it moves the focus to the view that shows it; nothing moves (pickPlan).
   const p5b = await panes();
-  check('clicking it brings it into the focused view', p5b[0] === inB, `${p5.join(' ')} -> ${p5b.join(' ')}`);
-  check('…the other view takes the focused view\'s old window (a trade)', p5b[1] === p5[0], `${p5.join(' ')} -> ${p5b.join(' ')}`);
-  check('…and no other view changed', p5b[2] === p5[2], await mgr((m) => JSON.stringify(m.units.map((u) => [u.layout?.sessionName, m.logicalSession(u), u.layout?.activeWindowId, u._targetWindowId]))));
-  check('…and the focus did not jump', (await focusedIdx()) === 0);
+  check('clicking it moves the focus to the view that shows it', (await focusedIdx()) === 1, `focused ${await focusedIdx()}`);
+  check('…and no view changed its window', JSON.stringify(p5b) === JSON.stringify(p5), `${p5.join(' ')} -> ${p5b.join(' ')}`);
+  await clickView(0);
   check('…and nothing throbs once it is picked', await mgr((m) => !document.querySelector('#app .region.holds-hovered')));
   // The windows sidebar previews through the same hover, so it throbs the holder too.
-  await mgr((m) => { m.sidebar.collapsed = false; });
+  // The all-windows view, so every other view's window has a row, whatever session.
+  await mgr((m) => { m.sidebar.collapsed = false; if (!m.sidebar.treeView) m.sidebar.toggleTree(); });
   await sleep(800);
-  // The default sidebar lists the focused view's session, so aim at whichever other
-  // view's window has a row there.
   const row = await mgr((m) => {
     for (const [n, u] of m.units.entries()) {
       if (u === m.focusedUnit) continue;
@@ -331,7 +331,7 @@ async function main() {
   await page.mouse.move(400, 500);
   await sleep(1200);
   check('…and stops when the pointer leaves the row', await mgr((m) => !document.querySelector('#app .region.holds-hovered')));
-  await mgr((m) => { m.hover.cancel(); m.sidebar.collapsed = true; });
+  await mgr((m) => { m.hover.cancel(); if (m.sidebar.treeView) m.sidebar.toggleTree(); m.sidebar.collapsed = true; });
   await sleep(800);
   // A window that USED to be in view C, picked from A, lands in A — no stickiness.
   const wasInC = p5b[2];

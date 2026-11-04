@@ -134,10 +134,10 @@ A tab flashes amber when its window has stopped working, and an arrow flashes wh
   - Recents persist across reloads.
 - Attention arrow (→) at the end of the strip counts and flashes for windows that need you but are visible nowhere; clicking it opens the most recent one for preview.
 - The right edge keeps three controls, from the edge in: ☰ the **sidebar**, 👁 **show / hide the preview** (while it holds windows), and the **NORMAL/COPY** pill — the focused pane's mode, flipped with a click (`Ctrl+Option+[`), with a count once the [clipboard](#copy-buffers) holds more than one buffer.
-- **⋯ More tools** folds the rest away, and the page always starts with them folded, so on a laptop the recents strip has the room. One click shows them, another folds them:
+- **⋯ More tools**, just left of NORMAL/COPY, folds the rest away, and the page always starts with them folded, so on a laptop the recents strip has the room. One click shows them and another folds them — the button stays where it is, so it toggles under a still pointer. The tools open to its left:
+  - the **find** field (`Ctrl+Option+S`, which also puts the tools out), there whenever the focused pane is in copy mode or a reader is focused — see [Scrollback reader, find and marks](#scrollback-reader-find-and-marks);
   - ⊞ split (or `Ctrl+Option+V` for the [split chooser](#split-views-not-tmux-panes)), Exposé, the ≣ **reader**, ⤓ save and transfer, ⛁ scrollback size, ◳ add the focused window to the preview;
   - the 🖱 **mouse** menu: `click+drag:` (who gets a mouse press, the program or a text selection), `copymode on scroll:` (who gets the wheel), and the terminal's [text size and font](#text-size-and-font).
-- The **find** field (`Ctrl+Option+S`) appears whenever the focused pane is in copy mode or a reader is focused — see [Scrollback reader, find and marks](#scrollback-reader-find-and-marks).
 - A hidden build-id chip (Ctrl+Alt+B, copies the build id when revealed).
 
 ### Windows Mosaic
@@ -294,7 +294,7 @@ tmux keeps a window's history; the browser only ever has its screen. These read 
   - It is a snapshot: new output shows as a count in its header. Click the count to read again at the end, or ↻ to read again where you are; **↶ undo** puts back the copy a re-read replaced.
   - ↑ ↓ PgUp PgDn Home End move. `Ctrl+Option+D`, or the view's ✕, closes it; the capture is kept in the sidebar, beneath its window, to show again or delete.
   - A reader is what a view shows, as a window is: it has a recents tab, a stop in the ⌃⌥L switcher and a tile in Exposé.
-- **Find** (`Ctrl+Option+S`): searches the focused pane's whole buffer, not just the screen. ⏎ / ↑ for older matches, ⇧⏎ / ↓ for newer; the pane scrolls there and tmux highlights the match. **Aa** matches case, **.\*** takes a regex, **▾** lists every match, and **✎** pins a find in its own colour — up to six at once, in every view, in normal mode too. In a reader the find bar is always up.
+- **Find** (`Ctrl+Option+S`): searches the focused pane's whole buffer, not just the screen. ⏎ / ↑ for older matches, ⇧⏎ / ↓ for newer; the pane scrolls there and tmux highlights the match. **Aa** matches case, **.\*** takes a regex, **▾** lists every match, and **✎** pins a find in its own colour — up to six at once, in every view, in normal mode too. The field is one of the toolbar's ⋯ tools (⌃⌥S puts them out); with them out, it is always there in a reader.
 - **Marks** (`Ctrl+Option+M`): mark the line the cursor is on, or in a reader the line you click (`m`; `[` / `]` step between them). A mark stays with its window until its line leaves the buffer, and a mark set on a live pane belongs to the capture taken then, so it is found however the pane has changed since.
   - The sidebar lists every mark by window (`Ctrl+Option+G` puts the keyboard there): ↑ ↓ preview one in the focused view, ⏎ keeps it, ⌫ forgets it.
   - Setting a mark, or reading a pane, floats the sidebar in for a moment with the new row lit, without taking the keyboard.

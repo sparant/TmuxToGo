@@ -749,7 +749,9 @@ class WebtmuxToolbar extends LitElement {
     .tbtn:hover { border-color: #4a9eff; color: #fff; }
     /* The folded tools, laid out as if they were the toolbar's own children. */
     .tools { display: contents; }
-    .tbtn.fold { padding: 0 8px; font-size: 15px; letter-spacing: 1px; }
+    /* One size folded or out, in one place (next to NORMAL), so it toggles under a
+       still pointer: the tools open to its left. */
+    .tbtn.fold { width: 34px; padding: 0; font-size: 15px; }
     .tbtn.fold.on { border-color: #4a9eff; color: #fff; background: #1d3157; }
     /* Drawn (SVG) icon rather than a glyph: strokes inherit the button's colour,
        so hover/pressed states keep working without per-icon rules. */
@@ -2648,10 +2650,12 @@ class WebtmuxToolbar extends LitElement {
   // the same stoplight — the delay and the look have to come from one place.
   // ---- find in scrollback ------------------------------------------------------
 
-  // Up while asked for, while the focused pane is in copy mode (a scrollback on
-  // screen), and always while a reader is focused — a reader IS a scrollback,
-  // and has no copy mode of its own to bring the field up with.
+  // One of the ⋯ tools, so only while they are out. Then: up while asked for,
+  // while the focused pane is in copy mode (a scrollback on screen), and always
+  // while a reader is focused — a reader IS a scrollback, and has no copy mode of
+  // its own to bring the field up with.
   get findVisible() {
+    if (!this.toolsOpen) return false;
     return this.findOpen || this.readerFocused || (this.copyMode && !this._findDismissed);
   }
 
@@ -2673,7 +2677,9 @@ class WebtmuxToolbar extends LitElement {
   // Show the field and put the keyboard in it, with what was typed last time
   // selected so a new word replaces it. The buffer is re-read: whatever was
   // read for the last find is older than the output since.
+  // ⌃⌥S puts the ⋯ tools out: the field is one of them.
   async openFind() {
+    this.toolsOpen = true;
     this.findOpen = true;
     this._findDismissed = false;
     await this.updateComplete;
@@ -3188,6 +3194,9 @@ class WebtmuxToolbar extends LitElement {
   _toggleTools() {
     this.toolsOpen = !this.toolsOpen;
     if (!this.toolsOpen) {
+      if (this.findFocused()) this.manager?.closeFind();
+      this.findOpen = false;
+      this.findMenuOpen = false;
       this.splitMenuOpen = false;
       this.mouseMenuOpen = false;
       if (this.saveOpen) { this.saveOpen = false; this.saveStatus = null; }
@@ -3915,20 +3924,10 @@ class WebtmuxToolbar extends LitElement {
       ${this._overflowArrow()}
       <div class="wt-tip"></div>
       <div class="wt-confirm"></div>
-      ${this._findBar()}
-      ${this._pinChip()}
       <span class="tsep"></span>
-      <button
-        class="tbtn fold ${this.toolsOpen ? 'on' : ''}"
-        aria-label=${this.toolsOpen ? 'Fold the tools away' : 'More tools'}
-        aria-expanded=${this.toolsOpen ? 'true' : 'false'}
-        @mouseenter=${(e) => this._tipEnter(e, `${this.toolsOpen ? 'Fold the tools away' : 'More tools'} — split, Exposé, the scrollback reader, save & transfer, scrollback size, mouse & text, and adding the focused window to the preview.\n\n`
-          + 'Folded, the recents strip has their room.\n\n'
-          + `Click to ${this.toolsOpen ? 'fold them away' : 'show them'} · split from the keyboard: ${chord('V')}`)}
-        @mouseleave=${() => this._tipLeave()}
-        @click=${() => { this._tipLeave(); this._toggleTools(); }}
-      >${this.toolsOpen ? '›' : '⋯'}</button>
       ${this.toolsOpen ? html`<span class="tools">
+        ${this._findBar()}
+        ${this._pinChip()}
         <span class="split-wrap">
           <button
             class="tbtn ${this.splitMenuOpen ? 'on' : ''}"
@@ -4034,6 +4033,16 @@ class WebtmuxToolbar extends LitElement {
           @click=${() => { this._tipLeave(); this.manager?.toggleFocusedInPreview(); }}
         >◳</button>
       </span>` : ''}
+      <button
+        class="tbtn fold ${this.toolsOpen ? 'on' : ''}"
+        aria-label=${this.toolsOpen ? 'Fold the tools away' : 'More tools'}
+        aria-expanded=${this.toolsOpen ? 'true' : 'false'}
+        @mouseenter=${(e) => this._tipEnter(e, `${this.toolsOpen ? 'Fold the tools away' : 'More tools'} — find in the scrollback, split, Exposé, the scrollback reader, save & transfer, scrollback size, mouse & text, and adding the focused window to the preview.\n\n`
+          + 'Folded, the recents strip has their room.\n\n'
+          + `Click to ${this.toolsOpen ? 'fold them away' : 'show them'} · split from the keyboard: ${chord('V')} · find: ${chord('S')}`)}
+        @mouseleave=${() => this._tipLeave()}
+        @click=${() => { this._tipLeave(); this._toggleTools(); }}
+      >${this.toolsOpen ? '›' : '⋯'}</button>
       <button
         class="mode ${this.copyMode ? 'copy' : ''}"
         aria-label="Copy mode — click to flip"
