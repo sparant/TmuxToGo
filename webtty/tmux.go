@@ -581,6 +581,9 @@ func (wt *WebTTY) handleCaptureRequest(payload []byte) error {
 		// Have is the screen hash the browser holds per window id; a screen
 		// still matching goes back as Same, without its data.
 		Have map[string]string `json:"have"`
+		// V 2 asks for the reply that carries only what changed, and makes
+		// Have name view hashes (capture_delta.go).
+		V int `json:"v"`
 	}
 	if len(payload) > 0 {
 		if err := json.Unmarshal(payload, &req); err != nil {
@@ -622,19 +625,25 @@ func (wt *WebTTY) handleCaptureRequest(payload []byte) error {
 		if ctx != nil && ctx.Err() != nil {
 			return
 		}
-		wires := make([]tmux.CaptureWire, 0, len(entries))
-		for _, e := range entries {
-			wires = append(wires, e.WireUnless(req.Have[e.WindowID]))
-		}
 		epoch := ""
 		if ep, ok := wt.captureProvider.(interface{ Epoch() string }); ok {
 			epoch = ep.Epoch()
 		}
-		data, err := json.Marshal(struct {
-			Captures []tmux.CaptureWire `json:"captures"`
-			Full     bool               `json:"full"`
-			Epoch    string             `json:"epoch,omitempty"` // names the gens' sequence
-		}{Captures: wires, Full: full, Epoch: epoch})
+		var reply any
+		if req.V >= captureV2 {
+			reply = wt.buildCaptureReply(entries, req.Have, full, epoch)
+		} else {
+			wires := make([]tmux.CaptureWire, 0, len(entries))
+			for _, e := range entries {
+				wires = append(wires, e.WireUnless(req.Have[e.WindowID]))
+			}
+			reply = struct {
+				Captures []tmux.CaptureWire `json:"captures"`
+				Full     bool               `json:"full"`
+				Epoch    string             `json:"epoch,omitempty"` // names the gens' sequence
+			}{Captures: wires, Full: full, Epoch: epoch}
+		}
+		data, err := json.Marshal(reply)
 		if err != nil {
 			log.Printf("failed to marshal capture data: %v", err)
 			return

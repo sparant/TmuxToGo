@@ -2280,9 +2280,10 @@ export class TerminalUnit {
   // TmuxCaptureData frame) returns on the same ws and is routed to the shared
   // CaptureCache via onCaptureData. windows: 'all' or an array of window ids;
   // have: window id -> the screen hash already held (CaptureCache.request).
+  // v 2: the reply carries only what changed (CaptureCache.ingest).
   sendCaptureRequest(windows = 'all', force = false, have = undefined) {
     if (!this.isConnected()) return false;
-    this.sendMessage(MSG.TmuxCaptureRequest, JSON.stringify({ windows, force, have }));
+    this.sendMessage(MSG.TmuxCaptureRequest, JSON.stringify({ windows, force, have, v: 2 }));
     return true;
   }
 

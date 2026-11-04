@@ -46,6 +46,9 @@ type WebTTY struct {
 	// captures bounds this connection's capture fan-out: one in-flight
 	// CaptureWindows call and a rate limit on the TTL bypass. See tmux.go.
 	captures captureLimiter
+	// captureSent is what this connection last sent of each window's screen,
+	// for capture replies that carry only changed rows (capture_delta.go).
+	captureSent sentScreens
 
 	// scrollbacks bounds the OTHER capture path: one in-flight full-buffer read
 	// per connection. Separate from `captures` on purpose — a scrollback is

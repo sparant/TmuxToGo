@@ -805,6 +805,9 @@ class WebtmuxExpose extends LitElement {
 
   // Repaint an existing tile with a fresh capture — no teardown.
   _updateTileContent(rec, entry) {
+    // The hash covers the screen and the labels: the same one is already drawn.
+    if (entry.hash && rec.drawnHash === entry.hash) return;
+    rec.drawnHash = entry.hash;
     if (rec.term) {
       if (entry.cols && entry.rows && (entry.cols !== rec.cols || entry.rows !== rec.rows)) {
         try {
