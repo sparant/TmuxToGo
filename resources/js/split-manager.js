@@ -44,7 +44,7 @@ import { WorkAlerts, AlertsPersistence, hiddenAlerts, alertOf } from './work-ale
 import {
   clampRecentsMax, RECENTS_MIN, RECENTS_MAX, RecentsPersistence,
   visibleRecents, offStripRecents, admitRecent, trimRecentsHistory, reorderVisibleRecents,
-  RECENT_DRAG_TYPE, parseRecentDrag, carriesRecentDrag, nextRecentAfter, mergePageLocal,
+  RECENT_DRAG_TYPE, parseRecentDrag, carriesRecentDrag, mergePageLocal,
 } from './recents-strip.js';
 import { planRegionMove } from './region-move.js';
 import { pickPlan, hopStep } from './window-pick.js';
@@ -1911,9 +1911,8 @@ export class SplitManager {
   // ---- a view whose window closed ----------------------------------------------
   //
   // Closing a tmux window must never close the VIEW showing it — only ✕ does that.
-  // The view takes the next window instead, chosen the way closing a recents tab
-  // chooses: the next tab along (see nextRecentAfter), else the most recently used
-  // window that is on screen nowhere else. Two ways a window can close under a view:
+  // The view takes the most recently used window no other view shows instead
+  // (_pickWindowFor). Two ways a window can close under a view:
   //
   //   • its session survives. tmux has already moved the view somewhere — its own
   //     choice, which knows nothing of the strip and may well be a window another
@@ -1935,22 +1934,29 @@ export class SplitManager {
     return live;
   }
 
-  // What takes over from `gone` ({id, session}) in `unit`, or null if nothing can.
-  _replacementFor(unit, gone) {
+  // THE window a view comes to show when it loses what it showed, or has nothing to
+  // show yet: the first window of the ⌃⌥L walk — most recently used first, never-
+  // visited after — that no other view shows or previews (mru-order.js
+  // pickSplitWindow). Every such path asks this, and only this: a window closing under
+  // a view (_replaceClosedWindow, _reviveClosedViews), its tab's × (removeRecent), a
+  // pane auto-picking (_autoPick — a reader closed over a taken window, a vacated
+  // region, a restore with nothing saved, a reader pane given a live view) and a new
+  // split (splitAdd). `gone`: the window being left, never the answer. Null when every
+  // live window is on screen.
+  _pickWindowFor(unit, gone = null) {
     const live = this._liveWindowIds();
-    const occupied = this.occupiedWindowIds(unit);
-    const previewed = this.previewedWindowIds();
-    // The strip as it was while it still held the closed window — the prune that drops
-    // it may already have run off another view's layout.
-    const strip = this._stripBeforeClose?.get(gone.id) || this._recentWindows();
-    const free = (id) => id !== gone.id && live.has(id) && !occupied.has(id);
-    const next = nextRecentAfter(strip, gone, (e) => !free(e.id) || previewed.has(e.id));
-    if (next) return { id: next.id, session: next.session || '' };
-    const recency = (id) => this.captureCache.accessed.get(id) ?? 0;
-    const mru = (this._placements || [])
-      .filter((p) => free(p.id))
-      .sort((a, b) => recency(b.id) - recency(a.id))[0];
-    return mru ? { id: mru.id, session: mru.session || '' } : null;
+    const busy = new Set([...this.occupiedWindowIds(unit), ...this.previewedWindowIds()]);
+    if (gone?.id) busy.add(gone.id);
+    // The captures and the strip may still name windows that have died.
+    const alive = (list) => (list || []).filter((e) => !live.size || live.has(e.id || e.windowId));
+    const pick = pickSplitWindow({
+      placements: alive(this._placements),
+      captures: alive(this.captureCache.all('recent')),
+      recents: alive(this._recentWindows()),
+      accessed: this.captureCache.accessed,
+      occupied: busy,
+    });
+    return pick ? { id: pick.id, session: pick.session || '' } : null;
   }
 
   // Case one: the view is still attached and tmux moved it off a window that has left
@@ -1966,7 +1972,7 @@ export class SplitManager {
     if (!prev?.id || !cur || cur === prev.id || prev.session !== session) return;
     if (unit._targetWindowId && unit._targetWindowId === cur) return;
     if ((lay.windows || []).some((w) => w.id === prev.id)) return;
-    const next = this._replacementFor(unit, prev);
+    const next = this._pickWindowFor(unit, prev);
     // Where tmux parked the view is not somewhere the user went.
     unit._accessSeenId = cur;
     if (next && next.id !== cur) this._placeWindowIn(unit, next.id, next.session);
@@ -1986,7 +1992,7 @@ export class SplitManager {
       live = live || this._liveWindowIds();
       if (!live.size || live.has(gone.id)) continue;
       u._revivedFrom = gone.id;
-      const next = this._replacementFor(u, gone);
+      const next = this._pickWindowFor(u, gone);
       // The reconnect's own restore would chase the dead window; aim it nowhere and
       // let the restore target below do the landing.
       u.desiredWindowId = null;
@@ -2091,33 +2097,19 @@ export class SplitManager {
   }
 
   // Land a new pane (or one whose window was taken) on the most recently used
-  // window no other pane shows.
+  // window no other pane shows (_pickWindowFor) — in any session: a hop if need be.
   _autoPick(unit) {
     unit._autoPickPending = false;
     if (!unit.layout) { unit._autoPickPending = true; return; }
     const activeId = unit.layout.activeWindowId;
-    // Windows another pane already shows (incl. in-flight switches) are off-limits.
-    const used = this.occupiedWindowIds(unit);
-    const recencyOf = (id) => this.captureCache.accessed.get(id) ?? 0;
-    // Land the split on the MOST-RECENTLY-USED window that isn't already shown in
-    // another pane — the recency store (captureCache.accessed) IS the "last used"
-    // list. Windows you've never visited have recency 0 and sort last, so the
-    // first/default window (the spawn's window 0) is chosen ONLY when nothing you
-    // actually used is free; it no longer wins just by being first in the list.
-    const target = (unit.layout.windows || [])
-      .map((w) => w.id)
-      .filter((id) => !used.has(id))
-      .sort((a, b) => recencyOf(b) - recencyOf(a))[0];
-    if (target && target !== activeId) {
-      // Claim the target now (so a rapid second split can't grab the same window),
-      // and mark the spawn window as already-seen so the access-note below skips
-      // it (_onUnitLayout): the split only PASSED THROUGH window 0 while relocating,
-      // it was never really viewed, so it must not pollute the recents strip. The landing
-      // window is recorded for real when its own layout arrives.
-      unit._targetWindowId = target;
-      unit._targetSession = this.logicalSession(unit);   // same session — no hop
+    const target = this._pickWindowFor(unit);
+    if (target && target.id !== activeId) {
+      // The window the pane spawned (or was left) on was only PASSED THROUGH while it
+      // relocates, never really viewed: marked seen so it stays out of the recents
+      // strip (_onUnitLayout). _placeWindowIn claims the target at once, so a rapid
+      // second split can't grab it; the landing is recorded when its layout arrives.
       unit._accessSeenId = activeId;
-      unit.selectWindow(target);
+      this._placeWindowIn(unit, target.id, target.session);
     }
   }
 
@@ -2404,19 +2396,7 @@ export class SplitManager {
     const kept = this.recentItems.filter(e => kindOf(e) !== KIND.WINDOW || (directory
       ? directory.has(e.id)
       : live.has(e.id) || !covered.has(e.session)));
-    if (kept.length !== this.recentItems.length) {
-      // Remember where each dropped window stood: a view that was showing one picks its
-      // successor from the strip as it was (see _replacementFor), and its own layout
-      // may land after this prune.
-      this._stripBeforeClose = this._stripBeforeClose || new Map();
-      for (const e of this.recentItems) {
-        if (!kept.includes(e)) this._stripBeforeClose.set(e.id, this._recentWindows());
-      }
-      while (this._stripBeforeClose.size > 20) {
-        this._stripBeforeClose.delete(this._stripBeforeClose.keys().next().value);
-      }
-      this.recentItems = kept;
-    }
+    if (kept.length !== this.recentItems.length) this.recentItems = kept;
   }
 
   // The other kinds of item go when what they name does: a capture deleted, a mark
@@ -2529,13 +2509,14 @@ export class SplitManager {
       return;
     }
     // Any view currently SHOWING this exact (window, session) would be stranded on a
-    // window that's no longer in the strip, so it moves on to the next tab first —
-    // what Ctrl+Option+N does for the focused one. A view is never CLOSED for this:
-    // only its ✕ does that. (No change if there's nothing else to step to.)
+    // window that's no longer in the strip, so it moves on first, to the most recently
+    // used window no other view shows (_pickWindowFor) — as when its window closes. A
+    // view is never CLOSED for this: only its ✕ does that. (No change if there's
+    // nothing else to go to.)
     for (const u of this.units) {
       if (u.layout?.activeWindowId !== id) continue;
       if (session != null && this.logicalSession(u) !== session) continue;
-      const next = this._replacementFor(u, { id, session: session ?? this.logicalSession(u) });
+      const next = this._pickWindowFor(u, { id, session: session ?? this.logicalSession(u) });
       if (next) this._placeWindowIn(u, next.id, next.session);
     }
     const before = this.recentItems.length;
@@ -2548,9 +2529,8 @@ export class SplitManager {
 
   // Remove the FOCUSED pane's CURRENT window from the recents strip — the keyboard
   // equivalent of clicking × on the recent tab you're looking at (Ctrl+Alt+D). It
-  // reuses removeRecent, so it inherits the same "step the view to the next recent"
-  // pick. No-op if the current window
-  // isn't in the strip (nothing to remove). Prefer the tab for the pane's own
+  // reuses removeRecent, so the view moves on as it does there (_pickWindowFor).
+  // No-op if the current window isn't in the strip (nothing to remove). Prefer the tab for the pane's own
   // session; fall back to any tab for this window id.
   //
   // With a reader focused, ⌃⌥D closes the reader: the key acts on the view you
@@ -4234,7 +4214,7 @@ export class SplitManager {
   // below it — or, with `span`, add a view across the whole screen: full height on
   // the right (ROW) or full width along the bottom (COL). The new view opens on the
   // first window of the ⌃⌥L walk (most recently used first) that no view shows
-  // (mru-order.js pickSplitWindow), or on a new window when every one is on screen.
+  // (_pickWindowFor), or on a new window when every one is on screen.
   //
   // It opens THERE, not on the group's current window and then switched: the
   // window goes to the server with the connect, and attach-web.sh puts the
@@ -4244,13 +4224,7 @@ export class SplitManager {
   // that does not know the start window), that one is not counted either, and
   // the view is moved to the one picked (_onUnitLayout).
   splitAdd(dir = ROW, { span = false } = {}) {
-    const pick = pickSplitWindow({
-      placements: this._placements || [],
-      captures: this.captureCache.all('recent'),
-      recents: this._recentWindows(),
-      accessed: this.captureCache.accessed,
-      occupied: this.occupiedWindowIds(null),
-    });
+    const pick = this._pickWindowFor(null);
     const startWindow = pick || { id: 'new', session: this.logicalSession(this.focusedUnit) || '' };
     const unit = this.addUnit({ from: this.focusedView, dir: dir === COL ? COL : ROW, span, startWindow });
     unit._splitStart = startWindow;

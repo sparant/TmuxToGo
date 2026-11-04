@@ -212,7 +212,7 @@ The keys mirror tmux's (`%`, `"`, `O`, `;`, `X`), but with Ctrl+Alt they act on 
 - **The focused view** wears a cyan frame, and every switcher (recents tabs, sidebar, Exposé, Ctrl+Alt+0–9, the keyboard walks) changes the window in it. Ctrl+Alt+O / Ctrl+Alt+; move the focus, and Ctrl+Alt+L counts focusing a view as a visit.
 - **One window, one view.** Picking a window another view shows makes the two views trade windows. While you hover it on a recents tab, preview tile or sidebar row, the view that has it throbs its frame.
 - **A header strip** on each view shows the window's name, stoplight and time-in-state. Point near the top for its controls: **← ↑ ↓ →** move the view (every view keeps its size, and a group running the other way moves together), and **✕** closes it.
-- **Closing a view never kills a window, and closing a window never closes a view.** The view moves on to the next recents tab instead, and re-attaches by itself if the window was its session's last.
+- **Closing a view never kills a window, and closing a window never closes a view.** The view moves on to the most recently used window no other view shows instead, and re-attaches by itself if the window was its session's last.
 - **Resize** by dragging a divider. Sizes are remembered per browser; the arrangement is shared like the rest of the UI.
 - A new view opens on the most recently used window that isn't on screen. Drag a recents tab onto a view to put its window there.
 
