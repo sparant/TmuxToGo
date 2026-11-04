@@ -145,6 +145,7 @@ async function main() {
     viewport: { width: 1600, height: 900 },
     httpCredentials: { username: 'wt', password: 'wt' },
   });
+  await ctx.addInitScript(require('./unfold-tools.js'));   // the ⋯ tools are out
   page = await ctx.newPage();
   page.on('pageerror', (e) => console.log('PAGE ERROR:', e.message));
   await page.goto(URL, { waitUntil: 'domcontentloaded' });
@@ -157,7 +158,7 @@ async function main() {
     m.sidebar.collapsed = true;
     for (const id of [...m.pip.windowIds()]) m.pip.removeWindow(id);
     m.pip.setHidden(false);
-    for (const u of m.units.slice(1)) m.removeUnit(u);
+    for (const u of m.units.slice(1)) m.closeView(u);
     for (const e of [...m.recentItems]) m.removeRecent(e);
     m.setRecentsMax(5);
   });
@@ -235,7 +236,7 @@ async function main() {
   await mgr((m) => m.moveRegion(m.units[3], 'down'));
   await sleep(800);
   check('↓ puts it back', JSON.stringify(await shape()) === JSON.stringify(sh3), JSON.stringify(await shape()));
-  await mgr((m) => m.removeUnit(m.units[3]));
+  await mgr((m) => m.closeView(m.units[3]));
   await sleep(1500);
   check('closing it restores the shape it was added to',
     JSON.stringify(await shape()) === JSON.stringify({ dir: 'row', kids: [0, { dir: 'col', kids: [1, 2] }] }), JSON.stringify(await shape()));

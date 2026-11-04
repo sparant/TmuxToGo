@@ -80,6 +80,7 @@ setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 48
 (async () => {
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ viewport: { width: 1400, height: 860 } });
+  await ctx.addInitScript(require('./unfold-tools.js'));   // the ⋯ tools are out
   page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));

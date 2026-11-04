@@ -41,6 +41,7 @@ const inToolbar = (page, fn, arg) => page.evaluate(({ src, a }) => {
     httpCredentials: { username: 'wt', password: 'wt' },
     acceptDownloads: true,
   });
+  await ctx.addInitScript(require('./unfold-tools.js'));   // the ⋯ tools are out
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));

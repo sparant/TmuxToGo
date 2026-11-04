@@ -87,7 +87,7 @@ async function main() {
   await mgr((m) => {
     m.sidebar.collapsed = true;
     for (const id of [...m.pip.windowIds()]) m.pip.removeWindow(id);
-    for (const u of m.units.slice(1)) m.removeUnit(u);
+    for (const u of m.units.slice(1)) m.closeView(u);
     for (const e of [...m.recentItems]) m.removeRecent(e);
     m.setRecentsMax(8);
   });

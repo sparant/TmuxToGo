@@ -221,9 +221,9 @@ const clearLights = () => {
     await sleep(2400);
   }, async () => { await goTo('editor'); });
 
-  // ---- split-view.gif: split left | right from the ⊞ ▾ menu -> split top / bottom
+  // ---- split-view.gif: split left | right from the ⌃⌥V chooser -> split top / bottom
   // ---- (Ctrl+Alt+") -> the header's controls fade in near the top of a view -> ↑
-  // ---- trades two views -> a full-width view along the bottom (⊞ ▾ again) -> a
+  // ---- trades two views -> a full-width view along the bottom (⌃⌥V again) -> a
   // ---- recents tab lands in the FOCUSED view -> drag a divider -> ✕ closes views
   // ---- until one is left
   if (!ONLY.length || ONLY.includes('split-view')) {
@@ -234,7 +234,7 @@ const clearLights = () => {
     await offCamera(browser, async () => {
       await page.evaluate(async () => {
         const m = window.splitManager;
-        for (const u of m.units.slice(1)) m.removeUnit(u);
+        for (const u of m.units.slice(1)) m.closeView(u);
         for (const name of ['server', 'panes', 'shell', 'tests', 'editor']) {
           const w = (m._placements || []).find((p) => p.name === name);
           if (!w) continue;
@@ -247,10 +247,6 @@ const clearLights = () => {
   }
   await scene(browser, 'split-view', async () => {
     const glide = async (pt, steps = 20) => { await page.mouse.move(pt.x, pt.y, { steps }); };
-    const tbBox = (sel) => page.evaluate((s) => {
-      const r = document.querySelector('webtmux-toolbar').shadowRoot.querySelector(s).getBoundingClientRect();
-      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-    }, sel);
     // The centre of a header control of view n, or of view n's top strip.
     const headBox = (n, sel) => page.evaluate(([i, s]) => {
       const h = window.splitManager.units[i].head;
@@ -259,15 +255,12 @@ const clearLights = () => {
       return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
     }, [n, sel]);
 
-    // 1. Split left | right from the menu.
-    await glide(await tbBox('.split-wrap .tbtn'));
-    await sleep(300);
-    await page.mouse.click((await tbBox('.split-wrap .tbtn')).x, (await tbBox('.split-wrap .tbtn')).y);
-    await sleep(600);
-    const item = await tbBox('.split-menu .mitem');
-    await glide(item, 8);
-    await sleep(300);
-    await page.mouse.click(item.x, item.y);
+    // 1. ⌃⌥V: the split chooser. Tab looks at top / bottom, back to left | right, ⏎.
+    await chord('v');
+    await sleep(1200);
+    await page.keyboard.press('Tab'); await sleep(700);
+    await page.keyboard.press('Shift+Tab'); await sleep(700);
+    await page.keyboard.press('Enter');
     await sleep(1500);
 
     // 2. Split the new (right) view top / bottom from the keyboard.
@@ -288,20 +281,12 @@ const clearLights = () => {
     await page.mouse.click(up.x, up.y);
     await sleep(1000);
 
-    // 3b. Now that the screen is split the menu also adds a view across the WHOLE
-    // screen: full width, along the bottom, under both halves.
-    const btn = await tbBox('.split-wrap .tbtn');
-    await glide(btn, 14);
-    await sleep(300);
-    await page.mouse.click(btn.x, btn.y);
-    await sleep(700);
-    const wide = await page.evaluate(() => {
-      const r = document.querySelector('webtmux-toolbar').shadowRoot.querySelectorAll('.split-menu .mitem')[3].getBoundingClientRect();
-      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-    });
-    await glide(wide, 10);
-    await sleep(500);
-    await page.mouse.click(wide.x, wide.y);
+    // 3b. Now that the screen is split the chooser also adds a view across the WHOLE
+    // screen: full width, along the bottom, under both halves (4).
+    await chord('v');
+    await sleep(1000);
+    await page.keyboard.press('4'); await sleep(800);
+    await page.keyboard.press('Enter');
     await sleep(1600);
 
     // 4. Focus the left view and pick a recents tab: it lands THERE.
@@ -491,6 +476,10 @@ const clearLights = () => {
   // ---- save-file.gif: open the save dropdown -> filename -> Save ------------
   await scene(browser, 'save-file', async () => {
     await goTo('server');
+    // ⤓ is one of the tools folded behind ⋯.
+    const fold = page.locator('webtmux-toolbar').locator('.tbtn.fold');
+    await fold.hover(); await sleep(500);
+    await fold.click(); await sleep(900);
     const btn = page.locator('webtmux-toolbar').getByText('⤓').first();
     await btn.hover(); await sleep(800);
     await btn.click();

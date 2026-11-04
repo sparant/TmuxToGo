@@ -281,6 +281,12 @@ Pieces:
 - `fake-tui.sh` — a stand-in for Claude Code / vim / htop that the mouse-mode drivers
   run: a chosen mouse-tracking mode (1000/1002/1003) and repaint style (in place, a
   scrolling sub-region, or the whole screen scrolling).
+- `verify-toolbar-fold.js` — the toolbar's tools fold behind ⋯ (folded on every load,
+  the right edge is ☰ / 👁 / NORMAL, folded the strip fits more tabs) and the ⌃⌥V split
+  chooser (centred, Tab / arrows / digits, Esc and a click outside cancel, keys never
+  reach the terminal, Enter splits the way chosen).
+- `unfold-tools.js` — an init script for a driver's browser context that puts the ⋯
+  tools out on every load: `await ctx.addInitScript(require('./unfold-tools.js'))`.
 - `run-transfer.sh` — the container entry for `verify-transfer-ui.js`: boots webtmux
   with a declared shared directory (`WEBTMUX_SAVE_DIR`) instead of the staged sessions.
   Run it as the command in place of `run.sh`.
