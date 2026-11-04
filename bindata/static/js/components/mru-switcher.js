@@ -29,8 +29,8 @@ export function windowStart(pos, start, count, visible = VISIBLE) {
 class WebtmuxMruSwitcher extends LitElement {
   static properties = {
     open: { type: Boolean, reflect: true },
-    // [{ id, session, name, title }] in walk order, newest first; [0] is where the
-    // walk started.
+    // [{ id, session, name, title, glyph? }] in walk order, newest first; [0] is where
+    // the walk started. Any kind of view item: a reader or a mark carries its glyph.
     items: { type: Array },
     pos: { type: Number },   // index of the selected box
   };
@@ -82,6 +82,8 @@ class WebtmuxMruSwitcher extends LitElement {
       user-select: none;
     }
     .box:hover { border-color: #2c5a94; }
+    /* A reader or a mark (view-item.js): its kind's glyph, in the mark colour. */
+    .glyph { color: #f0a742; margin-right: 6px; }
     /* The selected box wears the focused view's cyan, since that is where it is
        being previewed and where Enter will put it. */
     .box.sel {
@@ -119,7 +121,7 @@ class WebtmuxMruSwitcher extends LitElement {
     const start = this._start;
     const shown = this.items.slice(start, start + VISIBLE);
     const after = this.items.length - start - shown.length;
-    return html`<div class="row" role="listbox" aria-label="Recently used windows">
+    return html`<div class="row" role="listbox" aria-label="Recently viewed">
       ${start > 0 ? html`<span class="more">‹ +${start}</span>` : ''}
       ${shown.map((it, j) => [it, start + j]).map(([it, i]) => html`<div
           class="box ${i === this.pos ? 'sel' : ''}"
@@ -128,7 +130,7 @@ class WebtmuxMruSwitcher extends LitElement {
           title=${it.title}
           @mousedown=${(ev) => { ev.preventDefault(); ev.stopPropagation(); }}
           @click=${(ev) => this._pick(i, ev)}
-        >${it.name}</div>`)}
+        >${it.glyph ? html`<span class="glyph">${it.glyph}</span>` : ''}${it.name}</div>`)}
       ${after > 0 ? html`<span class="more">› +${after}</span>` : ''}
     </div>`;
   }

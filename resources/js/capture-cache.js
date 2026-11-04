@@ -7,6 +7,7 @@
 // Coalescing is two-layer: a short client-side debounce here stops overlapping
 // UI triggers (Exposé poll + sidebar poll) from emitting a 'G' storm, and the
 // server's freshness TTL stops any that slip through from re-forking tmux.
+import { isWindowId } from './view-item.js';
 import { stateStore } from './state-store.js';
 
 export class CaptureCache extends EventTarget {
@@ -39,6 +40,8 @@ export class CaptureCache extends EventTarget {
     // from one push for reasons that are not death (a directory that arrived empty,
     // a server mid-restart), and forgetting a recency is not recoverable.
     this.gone = persisted.gone;
+    // This page's own recency, for the view items that do not persist (markAccessed).
+    this.localAccessed = new Map();
     // Accesses recorded before the first layout push. They are real — the user did
     // click something — but they must not be WRITTEN yet, because everything else we
     // hold at that moment came out of this browser's cache and the blob would carry
@@ -67,8 +70,17 @@ export class CaptureCache extends EventTarget {
   // Record that a window was just accessed (selected, or became active in any
   // region incl. the console-followed primary) — drives the "Last accessed"
   // Exposé sort, and persist so the order survives a page reload.
-  markAccessed(windowId) {
+  //
+  // Not only windows: every view item (view-item.js) keeps its recency here, under
+  // its id, so a reader or a mark ranks against windows on one scale. A kind that
+  // does not persist (a capture: it lives in this page) is kept beside the shared
+  // map, in `localAccessed`, and never written to the blob.
+  markAccessed(windowId, { local = false } = {}) {
     if (!windowId) return;
+    if (local) {
+      this.localAccessed.set(windowId, ++this._accessSeq);
+      return;
+    }
     this.accessed.set(windowId, ++this._accessSeq);
     this.gone.delete(windowId);        // it is plainly alive
     if (!stateStore.loadedOnce) { this._preload.add(windowId); return; }
@@ -92,6 +104,12 @@ export class CaptureCache extends EventTarget {
     this.dispatchEvent(new CustomEvent('update', { detail: { captures: [] } }));
   }
 
+  // How recently an item (a window id, or a view item's id) was accessed: its
+  // sequence number, 0 for never. One scale for the shared and the local map.
+  recencyOf(id) {
+    return this.accessed.get(id) ?? this.localAccessed.get(id) ?? 0;
+  }
+
   _save() {
     saveAccess(this._accessSeq, this.accessed, this.gone);
   }
@@ -102,6 +120,7 @@ export class CaptureCache extends EventTarget {
   // next open.
   forgetAccessed(windowId) {
     if (!windowId) return;
+    this.localAccessed.delete(windowId);
     this._preload.delete(windowId);
     if (this.accessed.delete(windowId)) {
       this.gone.delete(windowId);
@@ -270,6 +289,9 @@ export function pruneRecency({
   if (!live.size) return { accessed: map, gone: tombs, changed };
 
   for (const id of [...map.keys()]) {
+    // A view item that is not a window (a mark) is not in the window directory; it
+    // is forgotten by its owner when it goes (SplitManager._pruneDeletedRecents).
+    if (!isWindowId(id)) continue;
     if (live.has(id)) {
       if (tombs.delete(id)) changed = true;      // it came back (or never left)
       continue;

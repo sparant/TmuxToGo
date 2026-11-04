@@ -35,6 +35,7 @@ import { clientStore } from '../client-store.js';
 import { Tip, TIP_CSS } from '../tooltip.js';
 import { ConfirmPopup, CONFIRM_CSS } from '../confirm-popup.js';
 import { GLOW_CSS } from '../preview-glow.js';
+import { KIND, clipItem, markItem } from '../view-item.js';
 
 // How much of a buffer the hover hint shows. Far more than the row's one-line
 // preview — the hint is where you go when the preview wasn't enough to tell two
@@ -742,7 +743,7 @@ class WebtmuxCopySidebar extends LitElement {
       const n = order.length;
       const next = i < 0 ? 0 : ((i + (e.key === 'ArrowDown' ? 1 : -1)) % n + n) % n;
       this.markCursor = order[next];
-      this.manager?.hoverMark(this.markCursor);
+      this.manager?.previewItem(this._rowItem(this.markCursor));
       this.focusMarks();
     } else if (e.key === 'Enter') {
       if (i < 0) return;
@@ -930,8 +931,8 @@ class WebtmuxCopySidebar extends LitElement {
         <button
           class="buf ${focused ? 'focused' : ''}"
           data-buf=${entry.id}
-          @mouseenter=${(e) => { this._tip.enter(e, this._hint(entry, focused)); if (!empty) this.manager?.hoverBuffer(entry.id); }}
-          @mouseleave=${() => { this._tip.leave(); this.manager?.leaveBuffer(); }}
+          @mouseenter=${(e) => { this._tip.enter(e, this._hint(entry, focused)); if (!empty) this.manager?.previewItem(clipItem(entry.id, { text: entry.text })); }}
+          @mouseleave=${() => { this._tip.leave(); this.manager?.leaveItem(); }}
           @click=${() => { this._tip.leave(); this.manager?.endBufferPreview(); this.selectBuffer(entry.id); }}
         >
           <span class="btext ${empty ? 'bempty' : ''}">${empty ? 'empty — the next copy lands here' : previewText(entry.text, PREVIEW_CHARS)}</span>
@@ -1021,8 +1022,8 @@ class WebtmuxCopySidebar extends LitElement {
         class="buf mark-row ${inCap ? 'in-cap' : ''} ${cursor ? 'cursor' : ''} ${previewing ? 'previewing' : ''}"
         tabindex="-1"
         data-mark=${m.id}
-        @mouseenter=${(e) => { this._tip.enter(e, this._markHint(m, inCap)); this.manager?.hoverMark(m.id); }}
-        @mouseleave=${() => { this._tip.leave(); this.manager?.leaveMark(); }}
+        @mouseenter=${(e) => { this._tip.enter(e, this._markHint(m, inCap)); this.manager?.previewItem(this._rowItem(m.id)); }}
+        @mouseleave=${() => { this._tip.leave(); this.manager?.leaveItem(); }}
         @click=${() => { this._tip.leave(); this._chooseMark(m.id); }}
       >
         <span class="btext ${m.text.trim() ? '' : 'bempty'}">${m.text.trim() || '(a blank line)'}</span>
@@ -1051,8 +1052,8 @@ class WebtmuxCopySidebar extends LitElement {
         class="buf mark-row cap-row ${cursor ? 'cursor' : ''} ${previewing ? 'previewing' : ''} ${c.open ? 'open' : ''} ${c.id === this.paneCapture ? 'wt-preview-glow' : ''}"
         tabindex="-1"
         data-mark=${c.id}
-        @mouseenter=${(e) => { this._tip.enter(e, this._captureHint(c)); this.manager?.hoverMark(c.id); }}
-        @mouseleave=${() => { this._tip.leave(); this.manager?.leaveMark(); }}
+        @mouseenter=${(e) => { this._tip.enter(e, this._captureHint(c)); this.manager?.previewItem(this._rowItem(c.id)); }}
+        @mouseleave=${() => { this._tip.leave(); this.manager?.leaveItem(); }}
         @click=${() => { this._tip.leave(); this._chooseMark(c.id); }}
       >
         <span class="btext"><span class="cap-icon">≣</span> captured ${stamp}</span>
@@ -1065,6 +1066,15 @@ class WebtmuxCopySidebar extends LitElement {
         >×</span>
       </button>
     `;
+  }
+
+  // The view item (view-item.js) a row of the marks list stands for: a capture
+  // ('cap:N', the key the list already uses) or a mark. Pointing at it previews it
+  // through the one path every list of items uses (SplitManager.previewItem).
+  _rowItem(key) {
+    if (this.captures.some((c) => c.id === key)) return { kind: KIND.CAPTURE, id: key, session: '' };
+    const m = this.marks.find((x) => x.id === key);
+    return markItem(key, { windowId: m?.windowId, title: m?.title, text: m?.text });
   }
 
   _captureHint(c) {

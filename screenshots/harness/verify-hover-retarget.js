@@ -85,7 +85,7 @@ async function visitFresh(n) {
   const ids = [];
   for (let i = 0; i < n; i++) {
     const landed = await mgr(async (m) => {
-      const held = new Set(m.recentWindows.map((e) => e.id));
+      const held = new Set(m.recentItems.map((e) => e.id));
       held.add(m.focusedUnit?.layout?.activeWindowId);
       const fresh = (m._placements || []).find((p) => !held.has(p.id));
       if (!fresh) return null;
@@ -141,7 +141,7 @@ async function main() {
   await mgr((m) => {
     for (const id of [...m.pip.windowIds()]) m.pip.removeWindow(id);
     m.pip.setHidden(false);
-    for (const e of [...m.recentWindows]) m.removeRecent(e);
+    for (const e of [...m.recentItems]) m.removeRecent(e);
     m.setRecentsMax(5);
   });
   await sleep(800);
@@ -195,7 +195,7 @@ async function main() {
   const before3 = await state();
   const victim = await mgr((m, i) => {
     const gone = (m.toolbar.recent || [])[0];
-    const e = gone && i > 0 ? m.recentWindows.find((r) => r.id === gone.id) : null;
+    const e = gone && i > 0 ? m.recentItems.find((r) => r.id === gone.id) : null;
     if (!e) return null;
     m.removeRecent(e);
     return e.id;

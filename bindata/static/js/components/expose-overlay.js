@@ -1,6 +1,8 @@
 // <webtmux-expose> — a full-screen mosaic of every deduped window across every
 // (grouped) session, each tile a faithful colored thumbnail of that window's
-// active-pane capture. Click (or arrow-nav + Enter) switches the FOCUSED region
+// active-pane capture — and of every other view item that has a tile (view-item.js):
+// the scrollback readers' captures and the marks, drawn from the readers' copies
+// (SplitManager.exposeItems) and picked as the recents strip picks them. Click (or arrow-nav + Enter) switches the FOCUSED region
 // to that window; Esc / backdrop click dismisses.
 //
 // The overlay is a browser/window NAVIGATOR, not a new tmux client: a tile click
@@ -26,6 +28,7 @@ import {
 import { STOPLIGHT_CSS } from '../stoplight-dot.js';
 import { Tip, TIP_CSS } from '../tooltip.js';
 import { READ_ONLY_NOTICE } from '../write-guard.js';
+import { KIND, kindOfId } from '../view-item.js';
 import {
   terminalContentBox, cropBox, fitTransform, CropTracker, sameBox, trimBlankMargins,
 } from '../content-bounds.js';
@@ -301,6 +304,10 @@ class WebtmuxExpose extends LitElement {
     .tile.current .tile-label .idx {
       color: #37d17a;
     }
+    /* A reader's or a mark's tile (view-item.js): its glyph in the mark colour. */
+    .tile.item .tile-label .idx {
+      color: #f0a742;
+    }
     .empty {
       color: #7f8bb5;
       font: 14px Menlo, Monaco, monospace;
@@ -362,7 +369,7 @@ class WebtmuxExpose extends LitElement {
   // Keep xterm out of Lit's control: render the static chrome only; the grid is
   // filled imperatively so a reactive re-render never orphans a tile terminal.
   render() {
-    const n = this.cache ? this.cache.placementCount : 0;
+    const n = (this.cache ? this.cache.placementCount : 0) + this._items().length;
     const status = normalizeStatusFilter(this._statusFilter);
     // Two independent narrowings, and the header must not conflate them. `typing` owns
     // the query readout and the Escape hint, because Escape clears the TYPE-AHEAD and
@@ -377,7 +384,7 @@ class WebtmuxExpose extends LitElement {
       <div class="backdrop" @click=${this._onBackdrop}>
         <div class="head" @click=${(e) => e.stopPropagation()}>
           <span class="title">Windows</span>
-          <span>${hiding ? `${shown} of ${n}` : n} window${(hiding ? shown : n) === 1 ? '' : 's'}</span>
+          <span>${hiding ? `${shown} of ${n}` : n} view${(hiding ? shown : n) === 1 ? '' : 's'}</span>
           ${typing
             ? html`<span class="filter">filter: <b>${this._query}</b><span class="cur">▏</span></span>`
             : html`<span class="typehint">type to filter</span>`}
@@ -539,16 +546,42 @@ class WebtmuxExpose extends LitElement {
   // Split out from _visibleEntries so the header can say "8 of 40" against the count
   // the filter left standing rather than against the whole server — "3 of 40" when the
   // status filter is doing most of the hiding reads as a broken type-ahead.
+  //
+  // The other view items (readers, marks) have no work status — they are copies,
+  // not running programs — so they are tiles only while the filter shows everything.
+  // Sorted by session they follow the windows; by last access they take their place
+  // among them on the one recency scale.
   _statusEntries() {
     const all = this.cache ? this.cache.all(this._sort) : [];
-    if (this._statusFilter === 'all') return all;
-    return all.filter((e) => matchesStatus(this._working.get(e.windowId) || '', this._statusFilter));
+    if (this._statusFilter !== 'all') {
+      return all.filter((e) => matchesStatus(this._working.get(e.windowId) || '', this._statusFilter));
+    }
+    const items = this._items();
+    if (!items.length) return all;
+    if (this._sort !== 'recent') return [...all, ...items];
+    const seq = (e) => this.cache?.accessed?.get(e.windowId) || 0;
+    const rest = [...items].sort((a, b) => b.recency - a.recency);
+    const out = [];
+    for (const w of all) {
+      while (rest.length && rest[0].recency > seq(w)) out.push(rest.shift());
+      out.push(w);
+    }
+    return [...out, ...rest];
+  }
+
+  // The tiles for view items that are not windows: { item, windowId: item id,
+  // sessionName: '', index: glyph, name, cols, rows, lines, recency }.
+  _items() {
+    return this.manager?.exposeItems?.() || [];
   }
 
   // The placement key of the focused pane's current window IN its own session —
   // used to mark the "current" tile and seed the cursor. Matches the key the
   // capture cache / tiles use, so the right one of a linked window's tiles lights up.
   _focusedPlacementKey() {
+    // A focused reader shows a capture or a mark: its tile is the current one.
+    const shown = this.manager?.focusedItem?.();
+    if (shown && kindOfId(shown.id) !== KIND.WINDOW) return placementKey('', shown.id);
     const u = this.manager?.focusedUnit;
     const id = u?.layout?.activeWindowId;
     if (!id) return null;
@@ -673,6 +706,8 @@ class WebtmuxExpose extends LitElement {
     work.addEventListener('mouseenter', (e) => this._tip.enter(e, work._tipText || ''));
     work.addEventListener('mouseleave', () => this._tip.leave());
     frame.appendChild(work);
+    // A copy has no work status of its own.
+    if (entry.item) work.hidden = true;
 
     const rec = {
       windowId: entry.windowId,
@@ -700,7 +735,7 @@ class WebtmuxExpose extends LitElement {
       rec.screen = screen;
       rec.term = this._makeTerm(entry);
       rec.term.open(screen);
-      rec.term.write(CaptureCache.decodeAnsi(entry), () => this._recrop(rec));
+      rec.term.write(tileData(entry), () => this._recrop(rec));
       this._rescale(rec);
     } else {
       // Overflow: cheap plain-text preview (SGR stripped) — no renderer cost. Its
@@ -708,7 +743,7 @@ class WebtmuxExpose extends LitElement {
       // rows would simply push the content out of a tile that clips at its edges.
       const pre = document.createElement('pre');
       pre.className = 'tile-pre';
-      pre.textContent = trimBlankMargins(stripSgr(decodeUtf8(entry.data)));
+      pre.textContent = trimBlankMargins(tileText(entry));
       frame.appendChild(pre);
       rec.pre = pre;
     }
@@ -720,7 +755,8 @@ class WebtmuxExpose extends LitElement {
     rec.labelLeft = left;
     const right = document.createElement('span');
     right.className = 'sess';
-    right.textContent = entry.sessionName;
+    right.textContent = entry.item ? (entry.title || '') : entry.sessionName;
+    if (entry.item) tile.classList.add('item');
     label.append(left, right);
     tile.appendChild(label);
 
@@ -780,10 +816,10 @@ class WebtmuxExpose extends LitElement {
       rec.term.write('\x1b[H\x1b[2J');
       // The crop is measured from the WRITE CALLBACK: xterm parses off a queue, so
       // the buffer is only this capture's screen once the write has been applied.
-      rec.term.write(CaptureCache.decodeAnsi(entry), () => this._recrop(rec));
+      rec.term.write(tileData(entry), () => this._recrop(rec));
       this._rescale(rec);
     } else if (rec.pre) {
-      rec.pre.textContent = trimBlankMargins(stripSgr(decodeUtf8(entry.data)));
+      rec.pre.textContent = trimBlankMargins(tileText(entry));
     }
     if (rec.labelLeft) rec.labelLeft.innerHTML = labelHtml(entry); // name/index may change
   }
@@ -869,6 +905,14 @@ class WebtmuxExpose extends LitElement {
   // ---- interaction ------------------------------------------------------------
 
   _selectWindow(windowId, session = '') {
+    // A reader's or a mark's tile: shown as the recents strip shows it. Reading a
+    // copy moves nothing, so a read-only server allows it too.
+    if (kindOfId(windowId) !== KIND.WINDOW) {
+      const it = this._items().find((e) => e.windowId === windowId);
+      if (it) this.manager?.pickItem?.(it.item);
+      this.closeOverlay();
+      return;
+    }
     // A read-only server refuses select-window (it moves the shared console), so
     // the tiles are a gallery, not a switcher. Explain rather than navigate to a
     // region that then fails to change. The tiles are greyed for this too — this
@@ -984,6 +1028,17 @@ function decodeUtf8(b64) {
   }
 }
 
+// A tile's screen: a window's capture, or a view item's lines of plain text.
+function tileData(entry) {
+  if (entry.item) return (entry.lines || []).join('\r\n');
+  return CaptureCache.decodeAnsi(entry);
+}
+
+function tileText(entry) {
+  if (entry.item) return (entry.lines || []).join('\n');
+  return stripSgr(decodeUtf8(entry.data));
+}
+
 function labelHtml(entry) {
   return `<span class="idx">${entry.index}:</span> ${escapeHtml(entry.name)}`;
 }
@@ -1004,6 +1059,7 @@ function readStatusFilter() {
 // keyed by capture time so re-filtering on each keystroke never re-decodes a
 // buffer that hasn't changed.
 function entrySearchText(e) {
+  if (e.item) return (e.lines || []).join('\n').toLowerCase();
   if (e.__searchText !== undefined && e.__searchTextAt === e.capturedAt) return e.__searchText;
   const text = stripSgr(decodeUtf8(e.data)).toLowerCase();
   e.__searchText = text;

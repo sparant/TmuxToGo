@@ -444,6 +444,23 @@ export class ReaderView {
     return rows.join('\n');
   }
 
+  // A screenful of this copy as plain text, for a thumbnail (the Exposé's tile):
+  // the rows in view, or — given a mark it holds — the rows around that mark,
+  // placed as revealMark would place them. { lines, cols, rows }, or null before
+  // the copy is read.
+  thumbLines(markId = '') {
+    const t = this.terminal;
+    const buf = t?.buffer.active;
+    if (!buf || !this._loaded) return null;
+    const row = markId ? this._markRows?.get(markId) : null;
+    const top = row != null ? Math.max(0, row - Math.floor(t.rows / 3)) : buf.viewportY;
+    const lines = [];
+    for (let i = top; i < Math.min(buf.length, top + t.rows); i++) {
+      lines.push(buf.getLine(i)?.translateToString(true) || '');
+    }
+    return { lines, cols: t.cols, rows: t.rows };
+  }
+
   // Show a find match ({line, col, text}): its row a third of the way down the
   // view, the match itself selected — the find's own highlight marks every
   // match, the selection says which one is current.

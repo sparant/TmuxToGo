@@ -45,7 +45,7 @@ const view = () => primary((u) => ({
   session: u.layout?.sessionBase || u.layout?.sessionName || '',
 }));
 const recents = () => page.evaluate(() =>
-  (window.splitManager?.recentWindows || []).map((e) => `${e.session}:${e.id}`));
+  (window.splitManager?.recentItems || []).map((e) => `${e.session}:${e.id}`));
 
 // Every (session, window) the server knows, from the directory the layout carries.
 const directory = () => primary((u) => (u.layout?.allWindows || [])

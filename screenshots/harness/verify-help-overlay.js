@@ -114,7 +114,7 @@ setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 48
   for (let i = 0; i < 3; i++) {
     await page.evaluate(async () => {
       const m = window.splitManager;
-      const held = new Set(m.recentWindows.map((e) => e.id));
+      const held = new Set(m.recentItems.map((e) => e.id));
       held.add(m.focusedUnit?.layout?.activeWindowId);
       const fresh = (m._placements || []).find((p) => !held.has(p.id));
       if (fresh) m.goToWindow(fresh.id, fresh.session);

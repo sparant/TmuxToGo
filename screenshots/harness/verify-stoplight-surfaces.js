@@ -56,7 +56,7 @@ async function main() {
   // Earn recents tabs for the four windows by visiting each, then a fifth so none of
   // them is the one on screen (as verify-recents-target.js does).
   await mgr(async (m, names) => {
-    for (const e of [...m.recentWindows]) m.removeRecent(e);
+    for (const e of [...m.recentItems]) m.removeRecent(e);
     m.setRecentsMax(8);
     const ps = (m._placements || []).filter((p) => names.includes(p.name));
     for (const p of ps) {

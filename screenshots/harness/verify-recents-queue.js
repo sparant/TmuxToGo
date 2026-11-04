@@ -48,7 +48,7 @@ const mgr = (fn, arg) => page.evaluate(([f, a]) => eval(f)(window.splitManager, 
 // difference between the three, so every assertion below reads all of them.
 const strip = () => mgr((m) => ({
   tabs: (m.toolbar.recent || []).map((e) => e.id),      // drawn
-  entries: m.recentWindows.map((e) => e.id),            // remembered
+  entries: m.recentItems.map((e) => e.id),            // remembered
   queued: m.offStripRecents().map((e) => e.id),         // waiting for a slot
   max: m.recentsMax,
 }));
@@ -63,7 +63,7 @@ async function visitFresh(n) {
   const ids = [];
   for (let i = 0; i < n; i++) {
     const landed = await mgr(async (m) => {
-      const held = new Set(m.recentWindows.map((e) => e.id));
+      const held = new Set(m.recentItems.map((e) => e.id));
       // Also skip the window the pane is already showing: switching to where you
       // already are is not an access, so the strip would never grow and this loop
       // would hand back the same id `n` times.
@@ -113,7 +113,7 @@ async function main() {
   await mgr((m) => {
     for (const id of [...m.pip.windowIds()]) m.pip.removeWindow(id);
     m.pip.setHidden(false);
-    for (const e of [...m.recentWindows]) m.removeRecent(e);
+    for (const e of [...m.recentItems]) m.removeRecent(e);
     m.setRecentsMax(5);
   });
   await sleep(800);
@@ -164,7 +164,7 @@ async function main() {
   const queuedNow = (await strip()).queued;
   const target = queuedNow[queuedNow.length - 1];   // the stalest one, deepest in line
   await mgr(async (m, id) => {
-    const e = m.recentWindows.find((x) => x.id === id);
+    const e = m.recentItems.find((x) => x.id === id);
     m.goToWindow(id, e ? e.session : '');
     for (let i = 0; i < 30; i++) {
       await new Promise((r) => setTimeout(r, 200));

@@ -82,7 +82,7 @@ async function openBrowserTab(browser) {
 }
 
 const regionCount = (page) => mgr(page, (m) => m.units.length);
-const recentIds = (page) => mgr(page, (m) => m.recentWindows.map((e) => e.id));
+const recentIds = (page) => mgr(page, (m) => m.recentItems.map((e) => e.id));
 
 async function main() {
   const browser = await chromium.launch({ args: ['--no-sandbox'] });
