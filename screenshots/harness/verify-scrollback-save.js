@@ -110,6 +110,7 @@ async function main() {
     httpCredentials: { username: 'wt', password: 'wt' },
     acceptDownloads: true,
   });
+  await ctx.addInitScript(require('./unfold-tools.js'));   // the ⋯ tools are out
   page = await ctx.newPage();
   page.on('pageerror', (e) => console.log('PAGE ERROR:', e.message));
   await page.goto(URL, { waitUntil: 'domcontentloaded' });

@@ -151,6 +151,16 @@ export class SplitManager {
     this.mruSwitcher.addEventListener('mru-pick', (e) => this._commitMruSwitcher(e.detail.index));
     this.container.appendChild(this.mruSwitcher);
 
+    // The split chooser (components/split-chooser.js, ⌃⌥V): the ways to split the
+    // view, as boxes in the middle of the screen. See openSplitChooser.
+    this.splitChooser = document.createElement('webtmux-split-chooser');
+    this.splitChooser.addEventListener('split-pick', (e) => {
+      const unit = this.splitAdd(e.detail.dir, { span: e.detail.span });
+      unit?.terminal?.focus();
+    });
+    this.splitChooser.addEventListener('split-cancel', () => this.focusedView?.focus?.());
+    this.container.appendChild(this.splitChooser);
+
     // The help overlay (components/help-overlay.js): hold the chord's modifiers with
     // no key and it points at every part of the UI. It only ever listens — every
     // event still reaches the handlers below — and it reads the live UI through this
@@ -4268,6 +4278,15 @@ export class SplitManager {
     return unit;
   }
 
+  // ⌃⌥V: the split chooser in the middle of the screen — the toolbar's ⊞ menu,
+  // reached from the keyboard now that ⊞ sits in the folded tools. A preview up is
+  // put back first: the split is of the view as it is.
+  openSplitChooser() {
+    if (this._mruCycle?.ui) return;
+    this.hover?.cancel?.();
+    this.splitChooser?.show((this.units?.length || 0) > 1);
+  }
+
   closeFocused() {
     if (this.focusedView) this.closeView(this.focusedView);
   }
@@ -4589,6 +4608,15 @@ export class SplitManager {
       // terminal. AltGraph is never part of our chords.
       if (ev.getModifierState && ev.getModifierState('AltGraph')) return;
       if (this._mruCycle?.ui) { this._onMruSwitcherKey(ev); return; }
+      // The split chooser is up: every key is its (Tab, the arrows, a digit, ⏎,
+      // Esc), and nothing reaches the terminal. ⌃⌥V again closes it.
+      if (this.splitChooser?.open) {
+        if (['Control', 'Alt', 'Shift', 'Meta'].includes(ev.key)) return;
+        if (ev.ctrlKey && ev.altKey && ev.code === 'KeyV') this.splitChooser._cancel();
+        else this.splitChooser.onKey(ev);
+        ev.preventDefault(); ev.stopPropagation();
+        return;
+      }
       // An open modal layer owns the keyboard. Its own capture listener can't
       // shield us — stopPropagation doesn't reach other listeners on the same
       // target, and this one was registered first — so the refusal lives here:
@@ -4680,6 +4708,9 @@ export class SplitManager {
         return;
       }
       switch (ev.code) {
+        case 'KeyV':                                   // the split chooser: how to split the view
+          if (!ev.repeat) this.openSplitChooser();
+          break;
         case 'KeyW':                                   // tmux 'w' (choose-tree): toggle sidebar
           this.sidebar?.toggleCollapsed();
           break;

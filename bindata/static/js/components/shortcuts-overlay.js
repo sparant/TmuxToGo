@@ -29,6 +29,7 @@ const GROUPS = [
       { keys: [...M, 'D'], desc: 'Recents — remove the current window from the strip & view (same as its tab ×); in a reader, close its pane (the capture is kept)' },
       { keys: [...M, 'C'], desc: 'New window in the focused pane’s session (also ⌘⌥C on a Mac)' },
       { keys: [...M, '%'], desc: 'Split view — split the focused view left | right (⏎ works too) — tmux ⌃b %' },
+      { keys: [...M, 'V'], desc: 'Split chooser — the ways to split the view, as boxes in the middle of the screen: Tab / arrows / 1–4 choose, ⏎ splits, Esc cancels (the same as the ⊞ menu in the toolbar’s ⋯ tools)' },
       { keys: [...M, '"'], desc: 'Split view — split the focused view top / bottom — tmux ⌃b "' },
       { keys: [...M, 'O'], desc: 'Focus the next view — tmux ⌃b o' },
       { keys: [...M, ';'], desc: 'Focus the view you were in before (again: back) — tmux ⌃b ;' },

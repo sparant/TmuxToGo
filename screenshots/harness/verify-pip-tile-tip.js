@@ -65,6 +65,7 @@ async function main() {
     viewport: { width: 1600, height: 900 },
     httpCredentials: { username: 'wt', password: 'wt' },
   });
+  await ctx.addInitScript(require('./unfold-tools.js'));   // the ⋯ tools are out
   page = await ctx.newPage();
   page.on('pageerror', (e) => console.log('PAGE ERROR:', e.message));
   await page.goto(URL, { waitUntil: 'domcontentloaded' });
@@ -74,7 +75,7 @@ async function main() {
   await mgr((m) => {
     for (const id of [...m.pip.windowIds()]) m.pip.removeWindow(id);
     m.pip.setHidden(false);
-    for (const u of m.units.slice(1)) m.removeUnit(u);
+    for (const u of m.units.slice(1)) m.closeView(u);
     m.pip.setEdge('bottom');
   });
   await sleep(1000);

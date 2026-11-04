@@ -109,7 +109,7 @@ async function main() {
   check('⌃⌥; goes back to the region focused before', (await focusedIdx()) === f1, `${f2} → ${await focusedIdx()}`);
   await press(';', 700);
   check('…and again flips back', (await focusedIdx()) === f2);
-  await mgr((m) => { for (const u of m.units.slice(1)) m.removeUnit(u); m.focus(m.units[0]); });
+  await mgr((m) => { for (const u of m.units.slice(1)) m.closeView(u); m.focus(m.units[0]); });
   await sleep(1500);
 
   // ---- ⌃⌥& --------------------------------------------------------------------------

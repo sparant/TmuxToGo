@@ -271,12 +271,16 @@ const unionRect = (sel) => page.evaluate((s) => {
 
   await shot('save-file', async () => {
     await closeExpose();
+    // ⤓ is one of the tools folded behind ⋯.
+    await page.evaluate(() => { document.querySelector('webtmux-toolbar').toolsOpen = true; });
+    await sleep(400);
     const btn = page.locator('webtmux-toolbar').getByText('⤓').first();
     await btn.click();
     await sleep(1200);
     await page.screenshot(jpg('save-file'));
     await page.mouse.click(700, 700); // click outside the dropdown to close it
     await sleep(600);
+    await page.evaluate(() => { document.querySelector('webtmux-toolbar').toolsOpen = false; });
   });
 
   await shot('keyboard-shortcuts', async () => {

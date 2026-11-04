@@ -76,6 +76,7 @@ async function menuShot(name, buttonSel, menuSel) {
   await clearAnnotations(page);
 }
 
+const setTools = (open) => page.evaluate((o) => { document.querySelector('webtmux-toolbar').toolsOpen = o; }, open);
 const setSidebar = (collapsed, overlay) => page.evaluate(([c, o]) => {
   const sb = document.querySelector('webtmux-sidebar'); sb.collapsed = c; sb.overlay = o;
 }, [collapsed, overlay]);
@@ -147,18 +148,22 @@ const setSidebar = (collapsed, overlay) => page.evaluate(([c, o]) => {
 
   await shot('scrollback-menu', async () => {
     await goTo('server'); // a rolling log, so the gauge has something to show
+    await setTools(true); await sleep(400);   // ⛁ is one of the tools folded behind ⋯
     await page.locator('webtmux-toolbar').getByLabel('Scrollback buffer').click();
     await sleep(1800);
     await menuShot('scrollback-menu', 'button[aria-label="Scrollback buffer"]', '.save-menu');
     await page.keyboard.press('Escape'); await page.mouse.click(300, 600); await sleep(600);
+    await setTools(false);
     await goTo('editor');
   });
 
   await shot('file-transfer', async () => {
+    await setTools(true); await sleep(400);
     await page.locator('webtmux-toolbar').getByText('⤓').first().click();
     await sleep(1800);
     await menuShot('file-transfer', 'button[aria-label="Save pane buffer and transfer files"]', '.save-menu');
     await page.keyboard.press('Escape'); await page.mouse.click(300, 600); await sleep(600);
+    await setTools(false);
   });
 
   await shot('link-menu', async () => {

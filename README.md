@@ -133,12 +133,12 @@ A tab flashes amber when its window has stopped working, and an arrow flashes wh
   - A window in the [preview](#preview-and-picture-in-picture) gives up its tab while it's on screen and gets it back when the preview closes or hides.
   - Recents persist across reloads.
 - Attention arrow (→) at the end of the strip counts and flashes for windows that need you but are visible nowhere; clicking it opens the most recent one for preview.
-- Tools on the right:
-  - the **find** field (`Ctrl+Option+S`), up whenever the focused pane is in copy mode or a reader is focused, and the ≣ **reader** button — see [Scrollback reader, find and marks](#scrollback-reader-find-and-marks);
-  - the **NORMAL/COPY** pill: shows the focused pane's mode and flips it with a click (`Ctrl+Option+[`), with a count once the [clipboard](#copy-buffers) holds more than one buffer;
-  - the 🖱 **mouse** menu: `click+drag:` (who gets a mouse press, the program or a text selection), `copymode on scroll:` (who gets the wheel), and the terminal's [text size and font](#text-size-and-font);
-  - ⤓ save and transfer, ⛁ scrollback size, ⊞ split, Exposé and the preview toggles;
-  - a hidden build-id chip (Ctrl+Alt+B, copies the build id when revealed).
+- The right edge keeps three controls, from the edge in: ☰ the **sidebar**, 👁 **show / hide the preview** (while it holds windows), and the **NORMAL/COPY** pill — the focused pane's mode, flipped with a click (`Ctrl+Option+[`), with a count once the [clipboard](#copy-buffers) holds more than one buffer.
+- **⋯ More tools** folds the rest away, and the page always starts with them folded, so on a laptop the recents strip has the room. One click shows them, another folds them:
+  - ⊞ split (or `Ctrl+Option+V` for the [split chooser](#split-views-not-tmux-panes)), Exposé, the ≣ **reader**, ⤓ save and transfer, ⛁ scrollback size, ◳ add the focused window to the preview;
+  - the 🖱 **mouse** menu: `click+drag:` (who gets a mouse press, the program or a text selection), `copymode on scroll:` (who gets the wheel), and the terminal's [text size and font](#text-size-and-font).
+- The **find** field (`Ctrl+Option+S`) appears whenever the focused pane is in copy mode or a reader is focused — see [Scrollback reader, find and marks](#scrollback-reader-find-and-marks).
+- A hidden build-id chip (Ctrl+Alt+B, copies the build id when revealed).
 
 ### Windows Mosaic
 
@@ -199,7 +199,7 @@ Keep an eye on specific windows while you work in others, and jump to them quick
 
 ### Split Views (Not tmux Panes)
 
-![Split view replayed: the ⊞ ▾ menu splits left | right, then top / bottom, then adds a full-width view; hovering a recents tab whose window another view shows previews it in the focused view while that view throbs its frame; a divider drags to resize; each view's ✕ closes it](screenshots/split-view.gif)
+![Split view replayed: the Ctrl+Alt+V chooser splits left | right, Ctrl+Alt+" splits top / bottom, the chooser adds a full-width view; hovering a recents tab whose window another view shows previews it in the focused view while that view throbs its frame; a divider drags to resize; each view's ✕ closes it](screenshots/split-view.gif)
 
 **tmux panes subdivide a window, so they travel with it. Split views divide the browser, and each view is independent.** Every view shows any window from any session, and changing one never moves the others. Panes still work as usual: a window with panes shows them all inside whichever view displays it.
 
@@ -214,7 +214,7 @@ Keep an eye on specific windows while you work in others, and jump to them quick
 
 The keys mirror tmux's (`%`, `"`, `O`, `;`, `X`), but with Ctrl+Alt they act on views. Your tmux prefix keys still split panes.
 
-- **Split** the focused view left | right (Ctrl+Alt+% or Ctrl+Alt+Enter) or top / bottom (Ctrl+Alt+"), or use the toolbar's **⊞ ▾** menu. Splits nest. Once split, the menu can also add a view at full height on the right or full width along the bottom.
+- **Split** with `Ctrl+Alt+V`: a chooser in the middle of the screen draws each way to split, the new view lit — Tab, the arrows or a digit pick one, Enter splits, Esc cancels. Directly: left | right (Ctrl+Alt+% or Ctrl+Alt+Enter), top / bottom (Ctrl+Alt+"), or the **⊞ ▾** menu among the toolbar's ⋯ tools. Splits nest. Once split, the chooser and the menu can also add a view at full height on the right or full width along the bottom.
 - **The focused view** wears a cyan frame, and every switcher (recents tabs, sidebar, Exposé, Ctrl+Alt+0–9, the keyboard walks) changes the window in it. Ctrl+Alt+O / Ctrl+Alt+; move the focus, and Ctrl+Alt+L counts focusing a view as a visit.
 - **One window, one view.** Picking a window another view shows makes the two views trade windows. While you hover it on a recents tab, preview tile or sidebar row, the view that has it throbs its frame.
 - **A header strip** on each view shows the window's name (hover for all of it), stoplight and time-in-state. Point near the top for its controls: **← ↑ ↓ →** move the view (every view keeps its size, and a group running the other way moves together), and **✕** closes it.
@@ -365,6 +365,7 @@ The file you want is usually on the tmux machine — a build artifact, a log, a 
   | `P` / `N` | previous / next recents tab | `p` / `n` |
   | `⇧P` / `⇧N` | previous / next window in index order | `p` / `n` |
   | `L` | last window; tap again while holding for the alt-tab switcher bar (⏎ switch, Esc back) | `l` |
+  | `V` | the split chooser: how to split the view | — |
   | `%` (or `⏎`) / `"` | split the focused view left \| right / top / bottom | `%` / `"` |
   | `O` / `;` | next view / the view you were in before | `o` / `;` |
   | `X` | close the focused view | `x` |
