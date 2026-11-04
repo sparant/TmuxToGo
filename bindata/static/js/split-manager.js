@@ -4772,6 +4772,9 @@ export class SplitManager {
         case 'KeyS':                                   // find in the scrollback (s = search)
           this.toggleFind();
           break;
+        case 'KeyR':                                   // a scrollback reader of the focused view (r = read)
+          if (!ev.repeat) this.openReader();           // from a reader: read its pane again, in place
+          break;
         default:
           return;                                      // not ours — let it through
       }

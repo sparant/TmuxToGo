@@ -1,7 +1,7 @@
 // Verification driver for view items (view-item.js): a scrollback reader's capture
 // and a mark are remembered on the same surfaces a window is.
 //
-//   1. Opening a reader (the toolbar's ≣ button) gives its capture a recents tab, drawn with its glyph.
+//   1. Opening a reader (⌃⌥R) gives its capture a recents tab, drawn with its glyph.
 //   2. Choosing a mark from the copy panel gives the mark a tab of its own.
 //   3. The ⌃⌥L switcher lists the reader and the mark among the windows.
 //   4. The Exposé has a tile for each, and clicking one shows it.
@@ -62,10 +62,11 @@ async function main() {
   await mgr((m, id) => m.goToWindow(id), wins[0]); await sleep(1200);
 
   // 1. a reader
-  await mgr((m) => m.openReader());   // the toolbar's reader button
+  await page.mouse.click(400, 400);
+  await chord('KeyR');
   await sleep(2500);
   const f1 = await focused();
-  check('opening a reader focuses it, whose item is a capture', f1?.kind === 'capture', JSON.stringify(f1));
+  check('⌃⌥R opens a reader and focuses it, whose item is a capture', f1?.kind === 'capture', JSON.stringify(f1));
   let r = await recents();
   check('the capture has a recents entry', r.some((id) => id.startsWith('cap:')), JSON.stringify(r));
   let t = await tabs();

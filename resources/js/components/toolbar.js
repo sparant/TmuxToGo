@@ -277,7 +277,7 @@ function spinIcon() {
 // who already knew to open it. Mac-only, matching the gesture's own gating in
 // SplitManager (a ctrl+wheel on other platforms is still page zoom).
 // The scrollback reader button (reader-view.js).
-const READER_TIP = 'Scrollback reader — a second, read-only view of the focused pane\'s whole history, '
+const READER_TIP = `Scrollback reader (${chord('R')}) — a second, read-only view of the focused pane's whole history, `
   + 'opened beside it: in the pane to its right if that one shows a reader, else in a new pane. '
   + 'Scroll and read there while you keep typing in the live pane; the live pane never goes into '
   + 'copy mode.\n\n'
