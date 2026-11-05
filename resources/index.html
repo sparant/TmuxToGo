@@ -388,8 +388,10 @@
        terminal + sidebar. Single-view = one region (looks/behaves as before). -->
   <div id="app"></div>
 
-  <!-- Mobile controls (shown on small screens) -->
-  <webtmux-mobile-controls class="lg:hidden"></webtmux-mobile-controls>
+  <!-- The bottom bar: an alternative view of the windows sidebar, shown only when
+       picked (its side | bottom toggle) — see js/bottom-bar.js. Hidden until the
+       component reads that choice. -->
+  <webtmux-mobile-controls hidden></webtmux-mobile-controls>
 
   <script src="./auth_token.js"></script>
   <script src="./config.js"></script>
