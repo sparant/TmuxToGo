@@ -108,6 +108,7 @@ const SIDEBAR = {
     { id: 'sb.view', title: 'View', text: 'This session only, or a tree of all windows (like tmux ⌃b w).', find: sb('.mode-toggles .mode-btn:nth-child(1)') },
     { id: 'sb.float', title: 'Float / mount', text: 'Over the terminal, or beside it (the terminal shrinks).', find: sb('.mode-toggles .mode-btn:nth-child(2)') },
     { id: 'sb.pin', title: 'Pinned / auto hide', text: `Auto hide closes on a terminal click or ⏎; pinned stays until ${chord('W')}.`, find: sb('.mode-toggles .mode-btn:nth-child(3)') },
+    { id: 'sb.where', title: 'Side / bottom', text: 'This panel, or a bar along the foot of the page (for phones).', find: sb('.view-row .mode-btn') },
     { id: 'sb.sessions', title: 'Sessions', text: 'Click switches, double-click renames, drag reorders; drop a window on one to link it there.', keys: [R(['←', '→'], 'prev / next session')], find: sb('.session-tab.has-kill'), alt: sb('.twisty') },
     { id: 'sb.newsess', title: 'New session', find: (m) => q(m.sidebar, '.session-tabs > .session-tab:last-child') || q(m.sidebar, '.tree-new'), text: 'Creates a session.' },
     { id: 'sb.skill', title: '× on a session (hover)', text: 'Kills the session and its windows — asks first.', find: sb('.session-tab.has-kill .kill'), alt: sb('.session-tab.has-kill') },

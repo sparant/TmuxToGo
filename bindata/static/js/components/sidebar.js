@@ -26,6 +26,7 @@ import {
 import { copyBuffers } from '../copy-buffer-store.js';
 import { placeGroups, rowKeyOf } from '../mark-groups.js';
 import { SidebarCopy, SIDEBAR_COPY_CSS, COPY_PEEK_TAG } from './sidebar-copy.js';
+import { BOTTOM_BAR_EVENT, loadBottomBar, setBottomBar } from '../bottom-bar.js';
 
 // How many renders revealWindow's "scroll this row into view" waits for its row to
 // appear. A cross-session reveal needs the new session's window list to arrive, which
@@ -244,6 +245,10 @@ class WebtmuxSidebar extends LitElement {
       color: #fff;
       background: #0f3460;
       font-weight: 600;
+    }
+
+    .view-row {
+      margin-top: 16px;
     }
 
     .mode-toggles .mode-btn.seg:hover > span:not(.on) {
@@ -735,6 +740,14 @@ class WebtmuxSidebar extends LitElement {
     // Which view: sessions-then-windows (default) or the flat all-windows tree.
     this.treeView = sb.tree === true;
     this.treeCollapsed = readCollapsed(sb);
+    // Which view of the window list this browser uses: this panel, or the bottom bar
+    // (bottom-bar.js). Picking the bar closes the panel; picking side opens it.
+    this.bottomBar = loadBottomBar();
+    window.addEventListener(BOTTOM_BAR_EVENT, (e) => {
+      this.bottomBar = !!e.detail?.on;
+      this.collapsed = this.bottomBar;
+      this.requestUpdate();
+    });
     // Per-window override of which "how long" reading the duration badge shows
     // (see stoplight.js workBadgeModes()) — a plain Map, not a reactive property,
     // read-modify-render entirely inside _cycleBadgeMode(), which calls
@@ -1242,6 +1255,29 @@ class WebtmuxSidebar extends LitElement {
     `;
   }
 
+  // The foot of the panel: side | bottom, which view of the window list this browser
+  // uses. Same segmented look as the toggles at the top. Picking bottom closes this
+  // panel and shows the bar; the bar's own "Side" button comes back.
+  viewRow() {
+    return html`
+      <div class="mode-toggles view-row">
+        <button
+          class="mode-btn seg"
+          aria-pressed=${this.bottomBar ? 'true' : 'false'}
+          @mouseenter=${(e) => this._tip.enter(e, 'Where the window list lives, in this browser.\n'
+            + `▸ ${this.bottomBar ? 'bottom' : 'side'} — ${this.bottomBar
+              ? 'a bar along the foot of the page: window tabs plus touch-sized ^B, split and new-window keys'
+              : 'this panel'}\n`
+            + `Click for ${this.bottomBar ? 'this panel' : 'the bottom bar (its Side button comes back here)'}.`)}
+          @mouseleave=${() => this._tip.leave()}
+          @click=${() => { this._tip.leave(); setBottomBar(!this.bottomBar); }}
+        >
+          <span class=${this.bottomBar ? '' : 'on'}>side</span><span class=${this.bottomBar ? 'on' : ''}>bottom</span>
+        </button>
+      </div>
+    `;
+  }
+
   render() {
     if (!this.layout) {
       return html`
@@ -1264,6 +1300,7 @@ class WebtmuxSidebar extends LitElement {
       ${this.modeRow()}
       ${this.treeView ? this.renderTree() : this.renderSessionView()}
       ${this._copy.renderClipboard()}
+      ${this.viewRow()}
       </div>
       <!-- The shared hover hint. position:fixed, so it can sit last and still land
            anywhere on screen; it escapes the panel's own overflow-y clip. -->

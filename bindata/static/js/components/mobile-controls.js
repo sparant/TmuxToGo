@@ -1,5 +1,8 @@
-// Mobile controls component
+// The bottom bar — window tabs and touch-sized tmux keys along the foot of the
+// page. An alternative view of the windows sidebar, shown only when picked; see
+// bottom-bar.js.
 import { LitElement, html, css } from 'lit';
+import { BOTTOM_BAR_EVENT, loadBottomBar, setBottomBar } from '../bottom-bar.js';
 
 class WebtmuxMobileControls extends LitElement {
   static properties = {
@@ -9,17 +12,22 @@ class WebtmuxMobileControls extends LitElement {
   };
 
   static styles = css`
+    /* A row of the page's own column (body is a flex column: toolbar, #app, this),
+       not fixed over it — so #app gives up the bar's height and the terminal's
+       ResizeObserver re-fits it, rather than the bar covering its last lines. */
     :host {
       display: block;
-      position: fixed;
-      bottom: 0;
-      left: 0;
-      right: 0;
+      position: relative;
+      flex: 0 0 auto;
       background: #16213e;
       border-top: 1px solid #0f3460;
       padding: 6px;
       padding-bottom: calc(6px + env(safe-area-inset-bottom));
       z-index: 1000;
+    }
+
+    :host([hidden]) {
+      display: none;
     }
 
     .controls {
@@ -258,6 +266,12 @@ class WebtmuxMobileControls extends LitElement {
     window.addEventListener('tmux-layout-update', (e) => {
       this.layout = e.detail;
     });
+
+    this.hidden = !loadBottomBar();
+    window.addEventListener(BOTTOM_BAR_EVENT, (e) => {
+      this.hidden = !e.detail?.on;
+      if (this.hidden) this.showPaneSelector = this.showSessionSelector = false;
+    });
   }
 
   render() {
@@ -311,6 +325,14 @@ class WebtmuxMobileControls extends LitElement {
       ` : ''}
 
       <div class="controls">
+        <button class="control-btn" title="Back to the windows sidebar" @click=${this.showSidebar}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="3" width="18" height="18" rx="2"/>
+            <line x1="15" y1="3" x2="15" y2="21"/>
+          </svg>
+          Side
+        </button>
+
         ${showSessionBtn ? html`
           <button class="control-btn session-btn" @click=${this.toggleSessionSelector}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -366,6 +388,11 @@ class WebtmuxMobileControls extends LitElement {
         </button>
       </div>
     `;
+  }
+
+  // Switch back to the sidebar view: the bar hides and the sidebar opens.
+  showSidebar() {
+    setBottomBar(false);
   }
 
   sendPrefix() {
