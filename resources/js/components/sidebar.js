@@ -207,21 +207,47 @@ class WebtmuxSidebar extends LitElement {
       font-size: 12px;
     }
 
-    /* The two panel toggles, side by side and equal width. They wrap back to one per
-       line if the panel is ever narrow enough that the labels would clip — abbreviating
-       is worth a row, truncating is not. */
-    .mode-pair {
+    /* The three panel toggles share one row. Each is a two-option segmented
+       button: both options are always written out, the current one lit and the other
+       dimmed, so the label reads as "which of these is on" rather than as a command.
+       A click anywhere on the button flips it. Labels are one short word each so all
+       three fit the 330px panel; they wrap to a second row rather than clip. */
+    .mode-toggles {
       display: flex;
       flex-wrap: wrap;
-      gap: 8px;
+      gap: 6px;
     }
 
-    .mode-pair .mode-btn {
-      flex: 1 1 120px;
+    .mode-toggles .mode-btn.seg {
+      flex: 1 1 auto;
       width: auto;
-      padding-left: 4px;
-      padding-right: 4px;
+      display: flex;
+      padding: 0;
+      overflow: hidden;
+      font-size: 12px;
       white-space: nowrap;
+    }
+
+    .seg > span {
+      flex: 1 1 50%;
+      padding: 6px 6px;
+      color: #4a5a78;
+      background: #11172b;
+      transition: background 0.2s, color 0.2s;
+    }
+
+    .seg > span + span {
+      border-left: 1px solid #0f3460;
+    }
+
+    .seg > span.on {
+      color: #fff;
+      background: #0f3460;
+      font-weight: 600;
+    }
+
+    .mode-toggles .mode-btn.seg:hover > span:not(.on) {
+      color: #8aa4cc;
     }
 
     .mode-btn {
@@ -1161,31 +1187,33 @@ class WebtmuxSidebar extends LitElement {
   // Picture-in-Picture, scroll mode, keyboard shortcuts — live on the toolbar, and
   // closing a view is the ✕ on that view's own header strip (region-head.js).
   modeRow() {
-    // The two panel toggles share one line. They were full-width stacked buttons whose
+    // The three panel toggles share one row. They were full-width stacked buttons whose
     // labels spelled out the whole state ("▣ Hover over terminal", "📌 Pinned (stays
-    // open)"), which cost two rows at the top of a panel whose actual job is the window
-    // list — and the prose was in the label, where it is read every time, rather than in
-    // the hover, where it is read once. Abbreviated to the word that differs, with the
-    // full explanation moved to the shared hint (the same ~600ms tooltip the stoplight
-    // dots use, so a hover here doesn't answer more slowly than a hover there).
+    // open)"), which cost rows at the top of a panel whose actual job is the window
+    // list. Each is now a segmented two-option button that names BOTH states and lights
+    // the current one, so it reads as a state rather than as a command; the full
+    // explanation lives in the shared hint (the same ~600ms tooltip the stoplight dots
+    // use, so a hover here doesn't answer more slowly than a hover there).
     return html`
       <div class="mode-row">
         <div class="shortcut-hint">Toggle panel: <kbd>${MOD_KEYS[0]}</kbd>+<kbd>${MOD_KEYS[1]}</kbd>+<kbd>W</kbd></div>
-        <button
-          class="mode-btn"
-          @mouseenter=${(e) => this._tip.enter(e, 'What the panel lists.\n'
-            + `▸ ${this.treeView ? 'all windows' : 'this session'} — ${this.treeView
-              ? 'every session on the server, its windows beneath it (tmux\u2019s prefix+w tree)'
-              : "the session list, with the current session\u2019s windows below it"}\n`
-            + `Click for ${this.treeView ? 'this session' : 'all windows'}. Drag, rename, kill and type-ahead work the same in both.`)}
-          @mouseleave=${() => this._tip.leave()}
-          @click=${this.toggleTree}
-        >
-          ${this.treeView ? '🌳 all windows' : '▤ this session'}
-        </button>
-        <div class="mode-pair">
+        <div class="mode-toggles">
           <button
-            class="mode-btn"
+            class="mode-btn seg"
+            aria-pressed=${this.treeView ? 'true' : 'false'}
+            @mouseenter=${(e) => this._tip.enter(e, 'What the panel lists.\n'
+              + `▸ ${this.treeView ? 'all windows' : 'this session'} — ${this.treeView
+                ? 'every session on the server, its windows beneath it (tmux’s prefix+w tree)'
+                : "the session list, with the current session’s windows below it"}\n`
+              + `Click for ${this.treeView ? 'this session' : 'all windows'}. Drag, rename, kill and type-ahead work the same in both.`)}
+            @mouseleave=${() => this._tip.leave()}
+            @click=${this.toggleTree}
+          >
+            <span class=${this.treeView ? '' : 'on'}>session</span><span class=${this.treeView ? 'on' : ''}>all</span>
+          </button>
+          <button
+            class="mode-btn seg"
+            aria-pressed=${this.overlay ? 'true' : 'false'}
             @mouseenter=${(e) => this._tip.enter(e, 'How the panel shares space with the terminal.\n'
               + `▸ ${this.overlay ? 'float' : 'mount'} — ${this.overlay
                 ? 'floating OVER the terminal; the terminal keeps its full width'
@@ -1194,10 +1222,11 @@ class WebtmuxSidebar extends LitElement {
             @mouseleave=${() => this._tip.leave()}
             @click=${this.toggleOverlay}
           >
-            ${this.overlay ? '▣ float' : '⇔ mount'}
+            <span class=${this.overlay ? 'on' : ''}>float</span><span class=${this.overlay ? '' : 'on'}>mount</span>
           </button>
           <button
-            class="mode-btn"
+            class="mode-btn seg"
+            aria-pressed=${this.pinned ? 'true' : 'false'}
             @mouseenter=${(e) => this._tip.enter(e, 'What closes the panel.\n'
               + `▸ ${this.pinned ? 'pinned' : 'auto hide'} — ${this.pinned
                 ? `it stays open when you click into the terminal or accept a window; only ✕ / ${chord('W')} / Escape close it`
@@ -1206,7 +1235,7 @@ class WebtmuxSidebar extends LitElement {
             @mouseleave=${() => this._tip.leave()}
             @click=${this.togglePin}
           >
-            ${this.pinned ? '📌 pinned' : '📌 auto hide'}
+            <span class=${this.pinned ? 'on' : ''}>pin</span><span class=${this.pinned ? '' : 'on'}>auto</span>
           </button>
         </div>
       </div>

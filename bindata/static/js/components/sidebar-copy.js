@@ -587,12 +587,9 @@ export class SidebarCopy {
         </div>
       </div>
       <div class="note">
-        The focused buffer is the clipboard. Copy again before pasting and the new
-        text becomes a buffer of its own; copy after pasting and it replaces the one
-        you just used — so gathering grows the list and ordinary copy-paste doesn’t.
-        Copying, marking or reading while this panel is shut floats it here for a
-        moment so you can see where it landed; it takes no focus, and anything else
-        you do sends it away again. ${kbd('⇧=')} brings the keyboard here.
+        The focused buffer is the clipboard. Copy again before pasting to make a new
+        buffer. Copy after pasting replaces the buffer just used.
+        ${kbd('⇧=')} brings the keyboard here.
         ${this.host.readOnly ? html`<span class="ro-note">Read-only server (started without -w) — copying still works, but
           the copy-mode toggle and pasting into a pane do not.</span>` : ''}
       </div>
