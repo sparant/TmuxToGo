@@ -37,6 +37,7 @@ import { LinkHealth, LIVE, LOST } from './link-health.js';
 import { HighlightLayer } from './highlight-layer.js';
 import { applyActivity } from './layout-activity.js';
 import { probeVerdict, decisionApplies } from './wheel-probe.js';
+import { ownsKeyboard } from './keyboard-owner.js';
 
 // Protocol message types (must match Go constants)
 export const MSG = {
@@ -461,9 +462,9 @@ export class TerminalUnit {
         .catch((e) => console.warn('WebGL addon not supported:', e));
     }
 
-    // Fit terminal and focus
+    // Fit terminal and focus (only the focused view — see _takeKeyboard)
     this.fitAddon.fit();
-    this.terminal.focus();
+    this._takeKeyboard();
     // A picked face may not be loaded at the instant xterm measured its cell; refit
     // once it is. Nothing to wait for on the default stack.
     if (loadFontFamily()) this._refitWhenFontLoads();
@@ -1488,12 +1489,12 @@ export class TerminalUnit {
       // Tell server to expect base64 encoded input
       this.sendMessage(MSG.SetEncoding, 'base64');
 
-      // Send initial size and focus terminal
-      // (Not while a reader is shown over this view — the reader has the keyboard.)
+      // Send initial size and focus terminal — if this is the focused view. Every
+      // view reconnects after a drop; the others must not take the keyboard from it.
       this._resizeSettle?.reset();
       setTimeout(() => {
         this.sendResize();
-        if (!this.cover) this.terminal.focus();
+        this._takeKeyboard();
       }, 100);
       // (Window restore after a reconnect happens when the first layout arrives —
       // see _rememberOrRestore, gated by this.restorePending.)
@@ -1975,6 +1976,15 @@ export class TerminalUnit {
     // Access recency is recorded centrally by SplitManager (focus + layout
     // transition, with arrow-browse suppression) — the single write path shared
     // by the toolbar strip and the Exposé sort. Nothing to mark here.
+  }
+
+  // Focus this view's terminal when it opens or reconnects, but only if it is the
+  // view the split has focused (keyboard-owner.js). Without the check, the last view
+  // to reconnect took the keyboard while the highlight stayed on another.
+  _takeKeyboard() {
+    if (ownsKeyboard({ self: this, focused: this.manager?.focusedView, covered: !!this.cover })) {
+      this.terminal?.focus();
+    }
   }
 
   // Give this unit keyboard focus. In the split, SplitManager overrides/augments
