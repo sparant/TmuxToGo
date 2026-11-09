@@ -92,7 +92,8 @@ A UI replacement for tmux Prefix+W: create, delete, reorder and move windows and
 ![Sidebar browse replayed: Ctrl+Alt+W opens the panel, hovering rows previews windows live in the real terminal, Esc puts everything back, click commits](screenshots/sidebar.gif)
 
 - Toggle with Ctrl+Alt+W from anywhere. Hover to bring it up, or pin it open.
-- **Two views.** The top button flips between **▤ this session** (session tabs, with the current session's windows below) and **🌳 all windows** (every session with its windows, like tmux's `prefix + w` tree) for when you've forgotten which session a window is in. Arrow keys cross sessions, ←/→ fold one away, and the choice is remembered.
+- **One row of toggles** at the top, each naming both choices and lighting the current one: **session | all**, **float | mount** (over the terminal, or beside it with the terminal narrowed), and **pin | auto** (stays open, or closes when you go back to the terminal).
+- **Two views.** **session** shows session tabs, with the current session's windows below; **all** shows every session with its windows, like tmux's `prefix + w` tree, for when you've forgotten which session a window is in. Arrow keys cross sessions, ←/→ fold one away, and the choice is remembered.
 
 <img src="screenshots/sidebar-tree.jpg" alt="The sidebar's all-windows view: every session with its windows beneath it, each row carrying its stoplight and how long it has been that way, and each session's own &quot;+&quot; new-window buttons" width="21%">
 
@@ -110,6 +111,7 @@ A UI replacement for tmux Prefix+W: create, delete, reorder and move windows and
 <img src="screenshots/sidebar-newcmds.jpg" alt="A session with three kinds of new window — + shell, + secure and + claude — the hovered one showing its × and the +… row for adding another" width="21%">
 
 - Session and window order persists.
+- **side | bottom**, at the foot of the sidebar, swaps it for a bar along the bottom of the page: window tabs plus touch-sized tmux keys (^B, split, new window), on a row of its own rather than over the terminal. Its **Side** button comes back. The choice is kept per browser.
 - **Below the windows** the sidebar lists every scrollback reader's capture and every mark, grouped by window and whatever session you are looking at; in the all-windows view each window's go beneath its row instead. The [clipboard](#copy-buffers) is always the last section. See [Scrollback reader, find and marks](#scrollback-reader-find-and-marks).
 
 ### Toolbar and Recent Tabs
