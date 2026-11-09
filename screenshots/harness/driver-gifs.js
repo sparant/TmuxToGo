@@ -444,7 +444,7 @@ const clearLights = () => {
     // the list — exactly the two rows this beat exists to show.
     await page.locator('webtmux-sidebar h3.clip-h').hover();
     await sleep(1600);
-    await page.locator('webtmux-sidebar .mode-pair .mode-btn').nth(1).click();  // pin
+    await page.locator('webtmux-sidebar .mode-row .mode-btn.seg', { hasText: 'pin' }).click();
     await sleep(1200);
 
     await rows.nth(0).click();                  // buffer 1 -> the clipboard
