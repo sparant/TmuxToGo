@@ -50,7 +50,7 @@ Pieces:
   exit non-zero on a failure: `verify-ux5.js` (recents cap, pin, arrow nav, lost-socket
   spinner), `verify-mousemode.js` (who gets a click/drag over a mouse-grabbing program),
   `verify-ux6.js` (MRU chord with an empty capture cache, Exposé's status filter, the
-  mouse-capture dropdown, the paired sidebar toggles, paste-trim on rename),
+  mouse-capture dropdown, the sidebar's row of segmented toggles, paste-trim on rename),
   `verify-tmux-chords.js` (the tmux-shaped chords, each asked of tmux over its socket:
   ⌃⌥0–9 selects window N, ⌃⌥% and ⌃⌥" split the focused view, ⌃⌥O / ⌃⌥; move focus between
   regions, ⌃⌥& asks and then kills, ⌃⌥] types the focused copy buffer into the pane — and

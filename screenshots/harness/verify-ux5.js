@@ -145,18 +145,18 @@ async function main() {
   await sleep(700);
 
   let pin = await sidebar((el, rr) => {
-    const b = [...rr.querySelectorAll('.mode-btn')].find((x) => x.textContent.includes('📌'));
-    return { text: b.textContent.trim(), pinned: el.pinned };
+    const b = [...rr.querySelectorAll('.mode-row .mode-btn.seg')].find((x) => x.textContent.includes('pin'));
+    return { text: b.querySelector('span.on').textContent.trim(), pinned: el.pinned };
   });
   if (pin.pinned) {   // start from auto-hide whatever the blob remembered
-    await sidebar((el, rr) => [...rr.querySelectorAll('.mode-btn')].find((x) => x.textContent.includes('📌')).click());
+    await sidebar((el, rr) => [...rr.querySelectorAll('.mode-row .mode-btn.seg')].find((x) => x.textContent.includes('pin')).click());
     await sleep(300);
     pin = await sidebar((el, rr) => {
-      const b = [...rr.querySelectorAll('.mode-btn')].find((x) => x.textContent.includes('📌'));
-      return { text: b.textContent.trim(), pinned: el.pinned };
+      const b = [...rr.querySelectorAll('.mode-row .mode-btn.seg')].find((x) => x.textContent.includes('pin'));
+      return { text: b.querySelector('span.on').textContent.trim(), pinned: el.pinned };
     });
   }
-  check('unpinned reads "auto hide"', pin.text === '📌 auto hide', pin.text);
+  check('unpinned lights "auto"', pin.text === 'auto', pin.text);
 
   // Auto-hide: Enter still dismisses (the old behavior must not regress).
   await page.keyboard.press('ArrowDown');
@@ -169,11 +169,11 @@ async function main() {
   // Now pin it.
   await page.keyboard.press('Control+Alt+w');
   await sleep(600);
-  await sidebar((el, rr) => [...rr.querySelectorAll('.mode-btn')].find((x) => x.textContent.includes('📌')).click());
+  await sidebar((el, rr) => [...rr.querySelectorAll('.mode-row .mode-btn.seg')].find((x) => x.textContent.includes('pin')).click());
   await sleep(400);
   const pinnedText = await sidebar((el, rr) =>
-    [...rr.querySelectorAll('.mode-btn')].find((x) => x.textContent.includes('📌')).textContent.trim());
-  check('pinned reads "pinned"', pinnedText === '📌 pinned', pinnedText);
+    [...rr.querySelectorAll('.mode-row .mode-btn.seg')].find((x) => x.textContent.includes('pin')).querySelector('span.on').textContent.trim());
+  check('pinned lights "pin"', pinnedText === 'pin', pinnedText);
 
   await page.keyboard.press('ArrowDown');
   await sleep(700);

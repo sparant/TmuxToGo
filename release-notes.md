@@ -56,6 +56,13 @@ to.
   a mark or a capture floats the sidebar in for a moment with its row lit.
 - **The NORMAL/COPY pill flips the focused pane's copy mode.** It no longer opens
   a panel.
+- **The sidebar's toggles share one row**: session | all, float | mount and
+  pin | auto, each naming both choices and lighting the current one.
+- **The bottom bar is picked, not imposed.** The bar of window tabs and
+  touch-sized tmux keys used to cover the foot of the terminal in any window
+  under 1024px wide. Now it shows only when you pick side | bottom at the foot of
+  the sidebar, it takes a row of its own, and its Side button comes back. The
+  choice is kept per browser.
 - **The mounted windows sidebar is the outermost column**, and a right-docked
   preview bar sits just inside it.
 
@@ -91,6 +98,8 @@ to.
   previewed window glows on the same beat.
 - A window switched into a view takes that view's size at once, instead of on
   the next keystroke.
+- After a dropped connection, the keyboard goes back to the highlighted view,
+  not to whichever view reconnected last.
 
 ## The launcher
 
@@ -178,6 +187,8 @@ Reproducible from the tag: `make release-from-commit REF=v0.5.0`, and
   lists are in the windows sidebar. The NORMAL/COPY pill flips copy mode instead
   of opening the panel.
 - **Most toolbar tools are behind ⋯**, folded on every page load.
+- **A narrow window no longer gets the bottom bar by itself.** Pick side |
+  bottom at the foot of the windows sidebar to bring it back.
 - **Use a v0.5.0 launcher with a v0.5.0 webtmux.** The launcher signs in with
   `--launcher-auth`. A webtmux too old for it fails with a clear message, and a
   launcher installs its own release anyway. `--auth` is now a no-op. Bookmarks to
