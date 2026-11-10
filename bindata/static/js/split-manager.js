@@ -1133,7 +1133,6 @@ export class SplitManager {
       // Off screen, but in the page: xterm measures its element when it opens.
       this._captureShelf().appendChild(region);
       reader.init();
-      reader.holdStill();
       reader.park();
       this._capturesChanged();
       return reader;
