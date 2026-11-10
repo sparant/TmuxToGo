@@ -46,10 +46,9 @@ export function newsLabel(news, snapScreen = '') {
   return '';
 }
 
-// Whether a poll says the reader's copy is out of date in a way the reader
-// should put right by itself — re-read in place, without being asked — rather
-// than leave to the badge. Not "something new arrived" (that is the badge's,
-// and the reader stays put for it), but evidence that what it holds is wrong:
+// Whether a poll says the reader's copy is out of date — not "something new
+// arrived" (newsLabel's), but evidence that what it holds is no longer the
+// pane's. The reader never acts on it by itself; its badge says which:
 //
 //   'width'  the pane is not the width the snapshot was taken at. A program in
 //            the pane lays its output out for its width, so a copy re-wrapped
@@ -63,13 +62,10 @@ export function newsLabel(news, snapScreen = '') {
 //            redrawn. Without an anchor nothing tells new output from a
 //            rewrite, so every change is treated as one. This is how a read
 //            that landed between a program clearing its history and drawing
-//            it again (a blank copy) puts itself right; and a copy with
-//            no history has no place in it to lose.
+//            it again (a blank copy) shows as stale; and a copy with no
+//            history has no place in it to lose.
 //
-// '' when none. No timing is involved: each is a fact about the pane now. The
-// reader acts on one only once, while a read it was asked for settles
-// (ReaderView, READER_SETTLE_MS); otherwise a stale copy stays, and its badge
-// says so.
+// '' when none. No timing is involved: each is a fact about the pane now.
 export function staleReason({ snapWidth, info, news, anchor = null, snapScreen = '' }) {
   if (info?.width && snapWidth && info.width !== snapWidth) return 'width';
   if (news && !news.found) return 'anchor';

@@ -17,14 +17,13 @@
 // place, because a program in the pane lays itself out for its width and only a
 // re-read shows what it drew (staleReason in scrollback-reader.js).
 //
-// Resizes and the first read: opening a reader splits the view, so the live
-// pane is resized at the same moment the reader first reads it. The browser
-// sends that resize before the reader's request, and the server takes the
-// snapshot only once tmux has the new size (webtty/reader.go awaitClientSize).
-// What the program in the pane then does about the new size — when it redraws,
-// whether it clears its history first — nothing outside it can know, so the
-// reader does not try to wait for it: it re-reads when a poll shows its copy is
-// wrong, and the badge says when the screen has changed under it.
+// Every read is one you asked for (opening the reader, ↻, the badge, a mark it
+// must find), and the copy it draws stays exactly as read until you ask again —
+// whatever the pane does after: new output, a resize, a TUI (Claude Code, say)
+// clearing and redrawing its history. The reader never re-reads by itself; a
+// poll only paints the badge, which says how the copy differs from the pane.
+// (Opening a reader resizes nothing: it is drawn over the pane's live view,
+// whose client stays attached — SplitManager "Two kinds of pane".)
 //
 // Views: a reader is shown in a pane, as a window is — in a pane of its own (a
 // reader pane: its region is a leaf of the split tree) or over a pane's live view.
@@ -47,12 +46,6 @@ import { FONT_SIZE_DEFAULT, loadFontSize } from './font-size.js';
 import { fontStack, loadFontFamily } from './font-family.js';
 import { READER_POLL_MS, terminalText, newsLabel, keepPlace, staleReason } from './scrollback-reader.js';
 import { MARK_CONTEXT, newMark, resolveMarks, logicalLines, capKey, seesMark, inPageCapture } from './scrollback-marks.js';
-
-// How long after a read you asked for the reader may still correct it by itself
-// (receive). Opening a reader narrows the live pane, and a TUI there redraws for
-// the new width a moment later — after a read that may have caught the old
-// layout. Past this, the copy is yours: a stale one only says so on its badge.
-const READER_SETTLE_MS = 6000;
 
 // Room left beside the columns: the .xterm padding (8px a side, index.html) and
 // the vertical scrollbar, which the reader shows — unlike a live region, it has
@@ -92,9 +85,6 @@ export class ReaderView {
     this.info = null;          // the pane's counters as of the last read
     this._loading = false;
     this._closed = false;
-    this._autoFixes = 1;       // self-corrections left for this read (reload)
-    this._readAuto = false;    // the read in flight is a self-correction
-    this._settleUntil = 0;     // until when it may still correct itself
     this._stale = '';          // why the copy is out of date, when it is (staleReason)
     this.parked = false;       // closed as a view, kept as a capture (park)
     this.capturedAt = 0;       // when the copy on screen was read
@@ -218,18 +208,10 @@ export class ReaderView {
 
   // Ask for a snapshot. 'bottom' lands on the newest line; 'keep' stays on the
   // line you were reading (keepPlace).
-  //
-  // auto: the reader correcting itself (receive), not a read you asked for.
-  // Each read you ask for allows one such correction, so a read that landed
-  // mid-redraw puts itself right; after that the copy stays as it is, and a
-  // stale one only says so on the badge.
-  reload(after = 'bottom', { auto = false } = {}) {
+  reload(after = 'bottom') {
     if (this._closed || this._loading || this._writing) return;
-    if (!auto) this._autoFixes = 1;
-    // What a re-read you asked for replaces, should you want it back (undoReload).
-    // A correction of that read is part of it, and keeps what it replaced.
-    if (!auto) this._undoNext = this._shot && this._copyState();
-    this._readAuto = auto;
+    // What the re-read replaces, should you want it back (undoReload).
+    this._undoNext = this._shot && this._copyState();
     this._afterLoad = after;
     const buf = this.terminal?.buffer.active;
     // At the end, "keep your place" means stay at the end.
@@ -254,13 +236,6 @@ export class ReaderView {
     this._send({ windowId: this.windowId, paneId: this.paneId, text: false, anchor: this.anchor });
   }
 
-  // The read on its way may not correct itself (receive): a capture taken for a
-  // mark holds the line as it was when the mark was set, and is not shown until
-  // later — when a "correction" would only read the line away again.
-  holdStill() {
-    this._autoFixes = 0;
-  }
-
   // A TmuxReaderData for this reader.
   receive(msg) {
     if (this._closed) return;
@@ -271,7 +246,7 @@ export class ReaderView {
       const busy = /already reading/.test(msg.error);
       if (busy && msg.text && !this._retried) {
         this._retried = true;
-        setTimeout(() => this.reload(this._afterLoad, { auto: this._readAuto }), 800);
+        setTimeout(() => this.reload(this._afterLoad), 800);
         return;
       }
       this._retried = false;
@@ -290,22 +265,12 @@ export class ReaderView {
     if (this._loading || this._writing || (msg.anchor || '') !== this.anchor) return;
     this.info = info;
     if (info.dead) this._setStatus('pane exited');
-    // The copy is wrong (a different width, or a history the pane has since
-    // cleared and redrawn). Once, and only while a read you asked for is
-    // settling (READER_SETTLE_MS), it reads again where you are — re-wrapped
-    // first, the way tmux re-wrapped the pane, while the read is on its way.
-    // Otherwise it stays, and the badge says it is stale: a TUI that redraws
-    // itself (a spinner, a transcript toggle) would have the copy re-read
-    // under you every poll.
+    // The copy may no longer be the pane's (a different width, or a history
+    // the pane has since cleared and redrawn). It stays as read all the same;
+    // the badge says so, and a click reads again where you are.
     const stale = this._loaded ? staleReason({
       snapWidth: this.snapWidth, info, news: msg.news, anchor: this.anchor, snapScreen: this.snapScreen,
     }) : '';
-    if (stale && this._autoFixes > 0 && Date.now() < this._settleUntil) {
-      this._autoFixes--;
-      if (info.width && info.width !== this.terminal.cols) this._resizeCols(info.width);
-      this.reload('keep', { auto: true });
-      return;
-    }
     this._stale = stale;
     this.news = msg.news || null;
     this._paintNew();
@@ -314,8 +279,8 @@ export class ReaderView {
   _applySnapshot(msg, info, binary) {
     const t = this.terminal;
     this._shot = { msg, info, binary };
-    // A re-read you asked for landed: what it replaced can be put back.
-    if (!this._readAuto && !this._undoing) {
+    // A re-read landed: what it replaced can be put back.
+    if (!this._undoing) {
       this._undo = this._undoNext || null;
       this._undoNext = null;
       this._undoEl.hidden = !this._undo;
@@ -328,7 +293,6 @@ export class ReaderView {
     this._gone = false;
     this._loaded = true;
     this.capturedAt = Date.now();
-    if (!this._readAuto) this._settleUntil = this.capturedAt + READER_SETTLE_MS;
     this.snapWidth = info.width || 0;
     this.snapScreen = msg.screen || '';
     // atob gives one char per byte; the buffer is UTF-8.
@@ -398,8 +362,6 @@ export class ReaderView {
     this._undoNext = null;
     this._undoEl.hidden = true;
     this._undoing = true;
-    this._readAuto = true;        // no settling: this copy is put back as it was
-    this._autoFixes = 0;
     this._afterLoad = u.atEnd ? 'bottom' : 'line';
     this._restoreTop = u.top;
     this._applySnapshot(u.shot.msg, u.shot.info, u.shot.binary);
