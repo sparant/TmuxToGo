@@ -344,6 +344,14 @@ class WebtmuxMobileControls extends LitElement {
           </button>
         ` : ''}
 
+        <button class="control-btn paste-btn" title="Paste the clipboard into the focused pane" @click=${this.paste}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="6" y="4" width="12" height="17" rx="2"/>
+            <rect x="9" y="2" width="6" height="4" rx="1"/>
+          </svg>
+          Paste
+        </button>
+
         <button class="control-btn prefix" @click=${this.sendPrefix}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <rect x="3" y="3" width="18" height="18" rx="2"/>
@@ -393,6 +401,12 @@ class WebtmuxMobileControls extends LitElement {
   // Switch back to the sidebar view: the bar hides and the sidebar opens.
   showSidebar() {
     setBottomBar(false);
+  }
+
+  // The phone's paste: the system clipboard into the focused pane (split-manager
+  // pasteFromClipboard — a direct read on https/localhost, a paste box elsewhere).
+  paste() {
+    window.splitManager?.pasteFromClipboard();
   }
 
   sendPrefix() {

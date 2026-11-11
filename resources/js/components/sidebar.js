@@ -26,6 +26,7 @@ import {
 import { copyBuffers } from '../copy-buffer-store.js';
 import { placeGroups, rowKeyOf } from '../mark-groups.js';
 import { SidebarCopy, SIDEBAR_COPY_CSS, COPY_PEEK_TAG } from './sidebar-copy.js';
+import { isCoarsePointer } from '../touch-bubble.js';
 import { BOTTOM_BAR_EVENT, loadBottomBar, setBottomBar } from '../bottom-bar.js';
 
 // How many renders revealWindow's "scroll this row into view" waits for its row to
@@ -823,7 +824,9 @@ class WebtmuxSidebar extends LitElement {
       this.copyRev++;
       // A copy is the one change that happens somewhere else — in a pane, with this
       // panel shut — so it is the one worth showing you.
-      if (reason === 'copy') this.peek({ tag: COPY_PEEK_TAG, key: copyBuffers.focusId });
+      // Not on a touch screen: there the panel covers the whole terminal, and the
+      // copy was confirmed where it was made (the bubble says "Copied").
+      if (reason === 'copy' && !isCoarsePointer()) this.peek({ tag: COPY_PEEK_TAG, key: copyBuffers.focusId });
     });
 
     // The TerminalUnit that owns this sidebar sets `this.unit = <unit>` when it

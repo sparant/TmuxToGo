@@ -129,9 +129,10 @@ async function main() {
     clearDisabled: rr.querySelector('.clipboard .clear-btn')?.disabled,
   }));
   check('no copy/normal button in the sidebar — the toolbar pill is that button', controls.toggle === false);
-  check('"+" and "Clear" are both there, Clear inert with nothing to clear',
-    controls.actions.length === 2 && /buffer/.test(controls.actions[0])
-      && /Clear/.test(controls.actions[1]) && controls.clearDisabled === true,
+  check('"+", "Clear" and "Paste clipboard" are there, Clear inert with nothing to clear',
+    controls.actions.length === 3 && /buffer/.test(controls.actions[0])
+      && /Clear/.test(controls.actions[1]) && /Paste clipboard/.test(controls.actions[2])
+      && controls.clearDisabled === true,
     JSON.stringify(controls));
 
   await page.keyboard.press('Control+Alt+Shift+Equal');

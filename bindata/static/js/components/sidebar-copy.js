@@ -70,6 +70,14 @@ export const SIDEBAR_COPY_CSS = css`
       gap: 6px;
     }
     .brow > .buf { flex: 1 1 auto; min-width: 0; }
+    /* Paste this entry into the focused pane — always visible, because a phone has
+       no hover and no ⌘V. */
+    .brow > .bpaste {
+      flex: 0 0 auto; align-self: stretch;
+      background: #1a1a2e; color: #9ab; border: 1px solid #0f3460; border-radius: 4px;
+      padding: 0 9px; font-size: 12px; cursor: pointer;
+    }
+    .brow > .bpaste:hover, .brow > .bpaste:active { border-color: #4a9eff; color: #fff; }
 
     /* On the clipboard right now. Hollow on every other row, so the list has one
        obvious answer to "what will ⌘V paste?". */
@@ -585,6 +593,14 @@ export class SidebarCopy {
             @click=${(ev) => { this.tip.leave(); this.clearBuffers(ev.currentTarget); }}
           >Clear</button>
         </div>
+        ${this.host.readOnly ? '' : html`<div class="actions">
+          <button
+            class="mode-btn paste-clip-btn"
+            @mouseenter=${(ev) => this.tip.enter(ev, 'Paste the system clipboard (what another app copied) into the focused pane.')}
+            @mouseleave=${() => this.tip.leave()}
+            @click=${() => { this.tip.leave(); this.mgr?.pasteFromClipboard(); this.mgr?._panelsAside(); }}
+          >Paste clipboard</button>
+        </div>`}
       </div>
       <div class="note">
         The focused buffer is the clipboard. Copy again before pasting to make a new
@@ -642,6 +658,14 @@ export class SidebarCopy {
             @click=${(e) => { e.stopPropagation(); this.tip.leave(); this.removeBuffer(entry.id); }}
           >×</span>
         </button>
+        ${empty || this.host.readOnly ? '' : html`<button
+          class="bpaste"
+          data-paste=${entry.id}
+          aria-label="Paste this buffer into the focused pane"
+          @mouseenter=${(e) => this.tip.enter(e, 'Paste this buffer into the focused pane.')}
+          @mouseleave=${() => this.tip.leave()}
+          @click=${(e) => { e.stopPropagation(); this.tip.leave(); this.mgr?.pasteBuffer(entry.id); }}
+        >Paste</button>`}
       </div>
     `;
   }

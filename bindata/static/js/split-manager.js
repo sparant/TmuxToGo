@@ -80,6 +80,8 @@ import { stateStore } from './state-store.js';
 import { clientStore } from './client-store.js';
 import { READ_ONLY_NOTICE } from './write-guard.js';
 import { copyBuffers } from './copy-buffer-store.js';
+import { touchBubble, isCoarsePointer } from './touch-bubble.js';
+import { openPasteBox } from './paste-box.js';
 import { SOURCE, syncGlows } from './preview-glow.js';
 
 export class SplitManager {
@@ -220,6 +222,7 @@ export class SplitManager {
     // focusedIndex write in focus(), which is not part of the shared section.
     this._split = new SplitPersistence(stateStore, 'split');
     this._splitRestored = false;
+    this._watchRefusedCopies();
     // Which WINDOWS — every window on the server, not just the five in the strip —
     // are flashing for attention because their stoplight dropped out of green while
     // you were looking elsewhere (see work-alerts.js). Every surface that can show a
@@ -311,6 +314,68 @@ export class SplitManager {
     this._noticeTimer = setTimeout(() => {
       if (this.toolbar) this.toolbar.notice = '';
     }, 6000);
+  }
+
+  // ---- paste without a keyboard ----------------------------------------------
+  //
+  // ⌘V is the desktop's paste. A phone has none, so these are what its Paste
+  // buttons call (the long-press bubble, the bottom bar, the sidebar clipboard).
+
+  // Type `text` into a pane (the focused one by default) as a paste. Out of copy
+  // mode first, or tmux would read the bytes as copy-mode keys.
+  pasteText(text, unit = this.focusedUnit) {
+    const s = String(text ?? '');
+    if (!s || !unit) return false;
+    if (this.readOnly) { this.showNotice('Read-only server — pasting into a pane is off.'); return false; }
+    if (unit.inCopyMode) unit.exitCopyMode();
+    unit.sendInput(s);
+    return true;
+  }
+
+  // Paste the SYSTEM clipboard (what another app copied). Reading it is allowed
+  // in a secure context (https, or localhost — the usual tunnel) from inside a
+  // tap; iOS then shows its own small "Paste" confirmation. Where it is missing or
+  // refused, the paste box takes the system's own Paste instead.
+  pasteFromClipboard(unit = this.focusedUnit) {
+    const box = () => openPasteBox((text) => {
+      if (this.pasteText(text, unit)) copyBuffers.pasted(text);
+    });
+    const read = globalThis.navigator?.clipboard?.readText;
+    if (!read) { box(); return; }
+    globalThis.navigator.clipboard.readText().then((text) => {
+      if (!text) { this.showNotice('The clipboard is empty.'); return; }
+      if (this.pasteText(text, unit)) copyBuffers.pasted(text);
+    }).catch(() => box());
+  }
+
+  // A clipboard-list entry's Paste: that entry, typed into the focused pane. It
+  // goes on the system clipboard too (focus does that, inside this tap), so the
+  // list keeps meaning "the focused entry is the clipboard". On a narrow screen
+  // the sidebar is in the way of the pane it just pasted into; put it aside.
+  pasteBuffer(id) {
+    const entry = copyBuffers.entries.find((e) => e.id === id);
+    if (!entry?.text) return;
+    copyBuffers.focus(id);
+    if (this.pasteText(entry.text)) copyBuffers.pasted(entry.text);
+    this._panelsAside();
+  }
+
+  // A copy made INSIDE the terminal (tmux's own yank, a program's "c to copy")
+  // arrives with no tap behind it, and Safari refuses to put it on the
+  // clipboard. On a desktop the sidebar's amber dot and auto-peek cover that; on
+  // a phone, say so where it can be fixed in one tap.
+  _watchRefusedCopies() {
+    copyBuffers.subscribe((reason) => {
+      if (reason !== 'copy' || copyBuffers.clipboardOk !== false || !isCoarsePointer()) return;
+      touchBubble.show({
+        x: globalThis.innerWidth / 2, y: 70, ttl: 8000,
+        label: 'Copied in the terminal, not yet on the clipboard',
+        items: [{ label: 'Tap to copy to clipboard', action: 'retry', onTap: () => {
+          copyBuffers.retryClipboard();
+          return 'Copied';
+        } }],
+      });
+    });
   }
 
   // Short, sanitized, unique-ish grouped session name (server also sanitizes).

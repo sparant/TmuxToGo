@@ -34,6 +34,8 @@ import {
 } from './mouse-mode.js';
 import { writeAuthority, READ_ONLY_NOTICE } from './write-guard.js';
 import { TouchScroll, TwoFingerPan } from './touch-scroll.js';
+import { HOLD_MS, movedPastSlop, wordAt, touchFlushBand } from './touch-select.js';
+import { touchBubble } from './touch-bubble.js';
 import { LinkHealth, LIVE, LOST } from './link-health.js';
 import { HighlightLayer } from './highlight-layer.js';
 import { applyActivity } from './layout-activity.js';
@@ -632,34 +634,145 @@ export class TerminalUnit {
     const pan = new TwoFingerPan();
     const pts = (e) => Array.from(e.touches, (t) => ({ x: t.clientX, y: t.clientY }));
     container.style.touchAction = 'none';
+    // No iOS text-selection magnifier or callout over the terminal: a long-press
+    // here is ours (below), not the browser's.
+    container.style.webkitUserSelect = 'none';
+    container.style.webkitTouchCallout = 'none';
+
+    // Long-press to select (touch-select.js). Hold still HOLD_MS, then drag; the
+    // finger lifting shows a [Copy] [Paste] bubble, because only a tap may write
+    // the clipboard in Safari. A hold that never moves selects the word under it.
+    const hold = { timer: null, x0: 0, y0: 0, active: false, moved: false,
+                   lastX: 0, lastY: 0, edgeTimer: null, edgeDir: 0, anchor: null };
+    const cancelHold = () => { clearTimeout(hold.timer); hold.timer = null; };
+    const stopEdge = () => { clearInterval(hold.edgeTimer); hold.edgeTimer = null; hold.edgeDir = 0; };
+
     container.addEventListener('touchstart', (e) => {
       const t = e.touches[0];
       swipe.start(t.clientY, e.touches.length);
       if (e.touches.length === 2) pan.start(pts(e)); else pan.end();
+      cancelHold();
+      if (e.touches.length !== 1) return;
+      touchBubble.hide();
+      hold.x0 = hold.lastX = t.clientX; hold.y0 = hold.lastY = t.clientY;
+      hold.active = false; hold.moved = false;
+      hold.timer = setTimeout(() => {
+        hold.timer = null;
+        if (this._touchSelectStart(hold.x0, hold.y0)) {
+          hold.active = true;
+          this._touchHolding = true;
+          swipe.end();                       // this finger selects now, it does not scroll
+        }
+      }, HOLD_MS);
     }, { passive: true });
 
-    container.addEventListener('touchmove', (e) => {
+    const onMove = (e) => {
       if (e.touches.length === 2) {
         if (e.cancelable) e.preventDefault();   // no pinch-zoom of the page either
+        cancelHold();
         swipe.end();
         const d = pan.move(pts(e));
         if (d) this._panPage(d.dx, d.dy);
         return;
       }
-      if (!swipe.active) return;
       const t = e.touches[0];
+      if (hold.active) {
+        if (e.cancelable) e.preventDefault();
+        hold.lastX = t.clientX; hold.lastY = t.clientY;
+        if (!hold.moved) {
+          hold.moved = true;
+          // Now it is a real drag: freeze the pane in copy mode, so output arriving
+          // meanwhile does not slide the text out from under the selection.
+          if (!this.inCopyMode) this.enterCopyMode();
+        }
+        this._touchSelectTo(t.clientX, t.clientY);
+        // Past the top or bottom edge: scroll for more, taking the selection along.
+        // The same rule as a mouse drag (edgeScrollDir) — never on the first or
+        // last row itself, or a drag along the top line scrolls it away — with a
+        // deeper strip where the pane is flush with the screen edge, for a finger.
+        const rect = container.getBoundingClientRect();
+        const rowH = rect.height / Math.max(1, this.terminal?.rows || 1);
+        const dir = edgeScrollDir(t.clientY, { top: rect.top, bottom: rect.bottom,
+          viewportHeight: window.innerHeight, flushBand: touchFlushBand(rowH) });
+        if (dir !== hold.edgeDir) {
+          stopEdge();
+          hold.edgeDir = dir;
+          if (dir) hold.edgeTimer = setInterval(() => {
+            this._scrollBuffer(dir < 0, 1);
+            this._touchSelectTo(hold.lastX, hold.lastY);
+          }, 150);
+        }
+        return;
+      }
+      if (hold.timer && movedPastSlop(hold.x0, hold.y0, t.clientX, t.clientY)) cancelHold();
+      if (!swipe.active) return;
       const lines = swipe.move(t.clientY, e.touches.length);
       if (!swipe.active) return;
       if (e.cancelable) e.preventDefault();
       if (lines) this._touchWheel(lines, t.clientX, t.clientY);
-    }, { passive: false });
+    };
 
     const done = (e) => {
       swipe.end();
+      cancelHold();
+      stopEdge();
       if (!e || e.touches.length < 2) pan.end();
+      if (hold.active) {
+        hold.active = false;
+        this._touchHolding = false;
+        // The lift must not turn into an emulated click: that would hand the press
+        // to the program or start a new selection, clearing this one.
+        if (e?.cancelable) e.preventDefault();
+        // …and browsers send one anyway around a long press (Chromium does, as a
+        // mousedown/mouseup pair), which reaches xterm and clears the selection.
+        // Emulated mouse events are swallowed during the hold and a moment after.
+        this._suppressMouseUntil = performance.now() + 700;
+        this._touchSelectEnd(hold.lastX, hold.lastY);
+      }
     };
-    container.addEventListener('touchend', done, { passive: true });
-    container.addEventListener('touchcancel', done, { passive: true });
+    // A touch keeps its ORIGINAL target for the whole gesture, and xterm's DOM
+    // renderer replaces a row's nodes when it redraws it — a selection does. Once
+    // the node under the finger is detached, its events no longer reach the
+    // container at all: the drag and the lift were simply lost. So the gesture is
+    // also followed on the touched node itself (listeners on a detached node still
+    // run), each event handled once whichever listener sees it first.
+    const seen = new WeakSet();
+    const once = (fn) => (e) => { if (seen.has(e)) return; seen.add(e); fn(e); };
+    const moveOnce = once(onMove);
+    const doneOnce = once((e) => { untrack(); done(e); });
+    let tracked = null;
+    const untrack = () => {
+      if (!tracked) return;
+      tracked.removeEventListener('touchmove', moveOnce);
+      tracked.removeEventListener('touchend', doneOnce);
+      tracked.removeEventListener('touchcancel', doneOnce);
+      tracked = null;
+    };
+    container.addEventListener('touchstart', (e) => {
+      untrack();
+      if (e.target === container || !e.target?.addEventListener) return;
+      tracked = e.target;
+      tracked.addEventListener('touchmove', moveOnce, { passive: false });
+      tracked.addEventListener('touchend', doneOnce, { passive: false });
+      tracked.addEventListener('touchcancel', doneOnce, { passive: false });
+    }, { passive: true });
+    container.addEventListener('touchmove', moveOnce, { passive: false });
+    container.addEventListener('touchend', doneOnce, { passive: false });
+    container.addEventListener('touchcancel', doneOnce, { passive: false });
+    // The swallow itself: capture phase on the container, ahead of xterm and of
+    // the mouse-selection handler (registered later, so this one runs first).
+    const swallow = (e) => {
+      // Chromium sends it while the finger is still down, as soon as it
+      // recognises the long press — so for the whole hold, and a moment after.
+      if (!this._touchHolding && performance.now() >= (this._suppressMouseUntil || 0)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      // Chromium also never sends the touchend for a long press it turned into
+      // mouse events — the emulated release IS the lift there. (iOS sends a real
+      // touchend first, which has already ended the hold by now.)
+      if (hold.active && (e.type === 'mouseup' || e.type === 'click')) done(null);
+    };
+    for (const t of ['mousedown', 'mouseup', 'click', 'contextmenu']) container.addEventListener(t, swallow, true);
 
     // Mouse wheel for desktop scroll -> copy mode. The effective behavior ('app'
     // = let xterm forward the wheel to the program; 'buffer' = scroll tmux
@@ -682,6 +795,82 @@ export class TerminalUnit {
       }
       return true; // not in copy mode + wheel-down => nothing to do, pass through
     });
+  }
+
+  // ---- long-press selection (touch) -------------------------------------------
+  //
+  // Written straight into xterm with terminal.select(), the way shift-click
+  // extension is (_extendSelectionTo), so it works the same over a program that
+  // grabs the mouse and never goes near the mouse-mode arbitration.
+
+  // The hold fired at (x, y): select the word there. Returns false if there is no
+  // terminal to select in.
+  _touchSelectStart(x, y) {
+    const t = this.terminal;
+    const cell = this._cellAtPoint(x, y);
+    if (!t || !cell) return false;
+    const row = cell.y - (t.buffer?.active?.viewportY || 0);
+    // _cellAtPoint rounds to a column BOUNDARY; the character under the finger is
+    // the one the finger is on, so floor it instead.
+    const box = this._xtermScreen().getBoundingClientRect();
+    const col = Math.max(0, Math.min(t.cols - 1, Math.floor(((x - box.left) / box.width) * t.cols)));
+    const w = wordAt(this._lineText(row), col);
+    this._dropSelection();
+    this._restoringSelection = true;
+    try { t.select(w.start, cell.y, w.end - w.start); } finally { this._restoringSelection = false; }
+    // No remembered anchor: the first drag pivots on the word's far end
+    // (extendAnchor's fallback), so dragging either way grows away from it.
+    this._selAnchor = null;
+    this._touchAnchor = null;
+    return true;
+  }
+
+  // The finger is at (x, y) mid-drag.
+  _touchSelectTo(x, y) {
+    const t = this.terminal;
+    if (!t) return;
+    if (!t.hasSelection?.() && this._touchAnchor) {
+      // Entering copy mode can wipe the selection (a mouse-protocol change — see
+      // _guardSelection); rebuild it from the anchor.
+      this._restoringSelection = true;
+      try { t.select(this._touchAnchor.x, this._touchAnchor.y, 1); } finally { this._restoringSelection = false; }
+      this._selAnchor = { ...this._touchAnchor };
+    }
+    if (this._extendSelectionTo(x, y) && this._selAnchor) this._touchAnchor = { ...this._selAnchor };
+  }
+
+  // The finger lifted. Offer to copy what is selected (and to paste).
+  _touchSelectEnd(x, y) {
+    const offer = () => {
+      const t = this.terminal;
+      if (t && !t.hasSelection?.() && this._touchAnchor) this._touchSelectTo(x, y);
+      const has = !!t?.getSelection?.();
+      const items = [];
+      if (has) items.push({ label: 'Copy', action: 'copy', onTap: () => this._touchCopy() });
+      items.push({ label: 'Paste', action: 'paste', onTap: () => {
+        this._touchDismissSelection();
+        globalThis.splitManager?.pasteFromClipboard?.(this);
+      } });
+      touchBubble.show({ x, y, items });
+    };
+    // A copy-mode entry made during the drag can wipe the selection a few tens of
+    // ms after it; let that land and repair it before offering.
+    setTimeout(offer, 120);
+  }
+
+  // [Copy]: inside the tap, so the clipboard write is allowed.
+  _touchCopy() {
+    const text = this.terminal?.getSelection?.() || '';
+    if (!text) return '';
+    copyBuffers.copy(text);
+    this._touchDismissSelection();
+    return 'Copied';
+  }
+
+  _touchDismissSelection() {
+    this._dropSelection();
+    this._touchAnchor = null;
+    if (this.inCopyMode) this.exitCopyMode();
   }
 
   // Move the page itself by (dx, dy) — a two-finger drag over the terminal. The
