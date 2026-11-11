@@ -44,3 +44,28 @@ test('end() forgets the gesture', () => {
   assert.equal(s.active, false);
   assert.equal(s.move(500), 0);
 });
+
+// ---- two-finger page pan -------------------------------------------------------
+import { TwoFingerPan } from '../resources/js/touch-scroll.js';
+
+test('two fingers moving up scroll the page down (content follows the fingers)', () => {
+  const p = new TwoFingerPan();
+  p.start([{ x: 100, y: 400 }, { x: 200, y: 400 }]);
+  assert.deepEqual(p.move([{ x: 100, y: 350 }, { x: 200, y: 350 }]), { dx: 0, dy: 50 });
+  assert.deepEqual(p.move([{ x: 110, y: 380 }, { x: 210, y: 380 }]), { dx: -10, dy: -30 });
+});
+
+test('the pan follows the midpoint, so a pinch alone does not move the page', () => {
+  const p = new TwoFingerPan();
+  p.start([{ x: 100, y: 300 }, { x: 200, y: 500 }]);
+  assert.deepEqual(p.move([{ x: 50, y: 250 }, { x: 250, y: 550 }]), { dx: 0, dy: 0 });
+});
+
+test('one finger is not a pan; a pan that loses a finger stops', () => {
+  const p = new TwoFingerPan();
+  p.start([{ x: 1, y: 1 }]);
+  assert.equal(p.active, false);
+  p.start([{ x: 0, y: 0 }, { x: 10, y: 10 }]);
+  assert.equal(p.move([{ x: 0, y: 0 }]), null);
+  assert.equal(p.active, false);
+});

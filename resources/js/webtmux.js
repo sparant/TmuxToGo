@@ -16,30 +16,20 @@ import './components/split-chooser.js';
 import './components/help-overlay.js';
 import './components/region-head.js';
 
-// The page is always exactly the VISIBLE area, so it never has anything to scroll.
-// Every terminal is fitted to its box and tmux is sized to match, so normally that
-// is automatic — except on a phone, where the on-screen keyboard shrinks the
-// visual viewport and not the layout one: the bottom of the page (the prompt) slid
-// under the keyboard and could only be reached by dragging the page, which a swipe
-// over the terminal no longer does (it scrolls tmux). Sizing <html> to the visual
-// viewport makes the terminals re-fit above the keyboard via their ResizeObserver.
-// Skipped while pinch-zoomed (scale > 1), where the smaller viewport is a zoom,
-// not a keyboard.
-function fitPageToVisibleArea() {
+// The phone's keyboard covers the bottom of the page without resizing it, and a
+// two-finger drag can scroll the page to see under it (terminal-unit.js
+// _panPage). When the keyboard goes away the page fits the screen again, so put
+// it back at the top rather than leave it shifted with nothing to scroll.
+function resetPanWhenKeyboardCloses() {
   const vv = window.visualViewport;
   if (!vv) return;
-  const fit = () => {
-    if (vv.scale > 1.01) return;
-    document.documentElement.style.height = `${Math.round(vv.height)}px`;
-    if (window.scrollX || window.scrollY) window.scrollTo(0, 0);
-  };
-  vv.addEventListener('resize', fit);
-  vv.addEventListener('scroll', fit);
-  fit();
+  vv.addEventListener('resize', () => {
+    if (vv.height >= window.innerHeight - 1 && (window.scrollX || window.scrollY)) window.scrollTo(0, 0);
+  });
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-  fitPageToVisibleArea();
+  resetPanWhenKeyboardCloses();
   const app = document.getElementById('app');
   // Exposed for debugging / the mobile-controls compat path.
   window.splitManager = new SplitManager(app);

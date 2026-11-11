@@ -31,6 +31,11 @@ const pageScroll = () => page.evaluate(() => ({
   app: document.getElementById('app')?.scrollTop || 0,
 }));
 
+async function normalModeIfAny() {
+  await unit((u) => { if (u.inCopyMode) u.exitCopyMode(); });
+  await sleep(600);
+}
+
 async function swipe(x, y0, y1, steps = 12) {
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: y0 }] });
   for (let i = 1; i <= steps; i++) {
@@ -103,8 +108,36 @@ async function main() {
   const focused = await page.evaluate(() => document.activeElement?.className || '');
   check(`[mouse ${mouse}] a tap still focuses the terminal`, /xterm-helper-textarea/.test(focused), focused);
 
-  const h = await page.evaluate(() => [document.documentElement.getBoundingClientRect().height, window.visualViewport.height]);
-  check(`[mouse ${mouse}] the page is the visible height`, Math.abs(h[0] - h[1]) <= 1, JSON.stringify(h));
+  // Two fingers pan the page. Chromium has no on-screen keyboard, so stand in for
+  // it: make the page taller than the screen, as the keyboard effectively does on
+  // iOS (the page keeps its size, the visible part shrinks).
+  await page.evaluate(() => { document.documentElement.style.height = '160%'; window.scrollTo(0, 0); });
+  await sleep(300);
+  const rowBefore = await lineAt(0);
+  await swipe(x, box.y + box.height * 0.6, box.y + box.height * 0.3);   // ONE finger, up
+  check(`[mouse ${mouse}] one finger never moves the page`, (await pageScroll()).y === 0,
+    JSON.stringify(await pageScroll()));
+  const two = async (y0, y1, steps = 10) => {
+    const at = (y) => [{ x: x - 40, y, id: 1 }, { x: x + 40, y, id: 2 }];
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(y0) });
+    for (let i = 1; i <= steps; i++) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(y0 + (y1 - y0) * i / steps) });
+      await sleep(25);
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await sleep(500);
+  };
+  await normalModeIfAny();
+  const rowMid = await lineAt(0);
+  await two(box.y + box.height * 0.7, box.y + box.height * 0.3);        // TWO fingers, up 40%
+  const sc = await pageScroll();
+  check(`[mouse ${mouse}] two fingers moving up scroll the page down`, sc.y > 100, JSON.stringify(sc));
+  check(`[mouse ${mouse}] …and leave the terminal where it was`, (await lineAt(0)) === rowMid,
+    `${JSON.stringify(rowMid)} -> ${JSON.stringify(await lineAt(0))}`);
+  await two(box.y + box.height * 0.2, box.y + box.height * 0.8);        // and back down
+  check(`[mouse ${mouse}] two fingers moving down bring it back`, (await pageScroll()).y === 0,
+    JSON.stringify(await pageScroll()));
+  void rowBefore;
 
   await browser.close();
   const bad = results.filter((r) => !r.ok);
