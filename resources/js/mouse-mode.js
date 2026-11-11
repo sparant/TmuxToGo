@@ -53,6 +53,28 @@ export function movedEnough(dx, dy, slop = DRAG_SLOP_PX) {
   return Math.abs(dx) + Math.abs(dy) >= slop;
 }
 
+// Which way a drag-select should auto-scroll the history, given where the pointer
+// is: -1 = older (up), 1 = newer (down), 0 = not at all.
+//
+// It scrolls only once the pointer is PAST the pane's edge, the way a native
+// terminal does. This used to be a 28px band INSIDE the pane, which is the first
+// line or two of text: any drag that started up there began scrolling the moment
+// it passed the drag slop, so the text slid away under the pointer (the selection
+// visibly marching down the pane) and the top lines could never be selected.
+//
+// When the pane sits flush against the page edge there is no "past" to drag into
+// — mousemove stops at the window — so a thin strip inside the edge (`flushBand`,
+// a few px, much less than a line) stands in for it.
+export const EDGE_FLUSH_BAND_PX = 3;
+export function edgeScrollDir(clientY, { top, bottom, viewportHeight = Infinity,
+                                        flushBand = EDGE_FLUSH_BAND_PX } = {}) {
+  const topLine = top <= flushBand ? top + flushBand : top;
+  const bottomLine = bottom >= viewportHeight - flushBand ? bottom - flushBand : bottom;
+  if (clientY < topLine) return -1;
+  if (clientY > bottomLine) return 1;
+  return 0;
+}
+
 // Who gets this button press: the program ('app'), a local text selection
 // ('buffer'), or "can't tell yet, watch what the gesture becomes" ('defer').
 //
