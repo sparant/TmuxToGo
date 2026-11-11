@@ -39,3 +39,34 @@ export class TouchScroll {
 
   end() { this.lastY = null; this.acc = 0; }
 }
+
+// Two fingers move the PAGE, not the terminal. The page normally fits the screen
+// and has nowhere to go; the case this is for is the phone's on-screen keyboard,
+// which covers the bottom of the page without resizing it (resizing it made every
+// terminal refit, and iOS did not always size it back). With the keyboard up the
+// page can be scrolled by exactly the part the keyboard hides, so a two-finger
+// drag brings that part into view. Content follows the fingers: moving them UP
+// scrolls the page DOWN. Returns the scrollBy() delta for each move.
+export class TwoFingerPan {
+  constructor() { this.last = null; }
+
+  static mid(points) {
+    if (!points || points.length !== 2) return null;
+    return { x: (points[0].x + points[1].x) / 2, y: (points[0].y + points[1].y) / 2 };
+  }
+
+  start(points) { this.last = TwoFingerPan.mid(points); }
+
+  get active() { return this.last !== null; }
+
+  move(points) {
+    const m = TwoFingerPan.mid(points);
+    if (!m) { this.last = null; return null; }
+    if (!this.last) { this.last = m; return null; }
+    const d = { dx: this.last.x - m.x, dy: this.last.y - m.y };
+    this.last = m;
+    return d;
+  }
+
+  end() { this.last = null; }
+}

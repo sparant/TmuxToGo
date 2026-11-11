@@ -33,7 +33,7 @@ import {
   isExtendPress, extendAnchor, selectionSpan, cellOffset, viewLeftItsWindow, edgeScrollDir,
 } from './mouse-mode.js';
 import { writeAuthority, READ_ONLY_NOTICE } from './write-guard.js';
-import { TouchScroll } from './touch-scroll.js';
+import { TouchScroll, TwoFingerPan } from './touch-scroll.js';
 import { LinkHealth, LIVE, LOST } from './link-health.js';
 import { HighlightLayer } from './highlight-layer.js';
 import { applyActivity } from './layout-activity.js';
@@ -625,22 +625,39 @@ export class TerminalUnit {
     // whatever a wheel would: tmux history, the program, or the auto+ probe.
     // touch-action stops the browser claiming the gesture for a pan or zoom; a
     // tap still focuses and raises the keyboard (only touchmove is cancelled).
+    // Two fingers pan the PAGE instead (TwoFingerPan): the on-screen keyboard
+    // covers the bottom of the page without resizing it, and this is how the part
+    // it hides is reached. Done by hand with scrollBy because touch-action: none
+    // also stops the browser's own two-finger pan.
+    const pan = new TwoFingerPan();
+    const pts = (e) => Array.from(e.touches, (t) => ({ x: t.clientX, y: t.clientY }));
     container.style.touchAction = 'none';
     container.addEventListener('touchstart', (e) => {
       const t = e.touches[0];
       swipe.start(t.clientY, e.touches.length);
+      if (e.touches.length === 2) pan.start(pts(e)); else pan.end();
     }, { passive: true });
 
     container.addEventListener('touchmove', (e) => {
+      if (e.touches.length === 2) {
+        if (e.cancelable) e.preventDefault();   // no pinch-zoom of the page either
+        swipe.end();
+        const d = pan.move(pts(e));
+        if (d) this._panPage(d.dx, d.dy);
+        return;
+      }
       if (!swipe.active) return;
       const t = e.touches[0];
       const lines = swipe.move(t.clientY, e.touches.length);
-      if (!swipe.active) return;           // a second finger joined: not ours
+      if (!swipe.active) return;
       if (e.cancelable) e.preventDefault();
       if (lines) this._touchWheel(lines, t.clientX, t.clientY);
     }, { passive: false });
 
-    const done = () => swipe.end();
+    const done = (e) => {
+      swipe.end();
+      if (!e || e.touches.length < 2) pan.end();
+    };
     container.addEventListener('touchend', done, { passive: true });
     container.addEventListener('touchcancel', done, { passive: true });
 
@@ -665,6 +682,12 @@ export class TerminalUnit {
       }
       return true; // not in copy mode + wheel-down => nothing to do, pass through
     });
+  }
+
+  // Move the page itself by (dx, dy) — a two-finger drag over the terminal. The
+  // page only has room to move while the phone's keyboard covers part of it.
+  _panPage(dx, dy) {
+    window.scrollBy(dx, dy);
   }
 
   // Scroll by `lines` (negative = older) as if a mouse wheel had turned at
