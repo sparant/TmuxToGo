@@ -12,6 +12,7 @@ import {
   MOUSE_MODES, normalizeMouseMode, resolvePress, deferredVerdict, movedEnough,
   needsForcedSelection, forceSelectionModifier, leaveCopyModeFirst, PressArbiter,
   DRAG_SLOP_PX, isExtendPress, cellOffset, extendAnchor, selectionSpan, viewLeftItsWindow,
+  edgeScrollDir, EDGE_FLUSH_BAND_PX,
 } from '../resources/js/mouse-mode.js';
 
 // ---- mode normalisation ------------------------------------------------------
@@ -289,4 +290,33 @@ test('a view we cannot name is never treated as a change', () => {
   assert.equal(viewLeftItsWindow({ shown: null, next: '@4' }), false);
   assert.equal(viewLeftItsWindow({ shown: '@3', next: null }), false);
   assert.equal(viewLeftItsWindow({}), false);
+});
+
+// ---- edge auto-scroll --------------------------------------------------------
+
+test('a drag inside the pane never edge-scrolls, even on the top or bottom line', () => {
+  // The regression: a 28px in-pane band meant a drag starting on line 1 began
+  // scrolling history immediately and the top lines could not be selected.
+  const pane = { top: 100, bottom: 600, viewportHeight: 800 };
+  for (const y of [100, 101, 110, 127, 300, 573, 590, 600]) {
+    assert.equal(edgeScrollDir(y, pane), 0, `y=${y}`);
+  }
+});
+
+test('a drag past the pane edge scrolls toward it', () => {
+  const pane = { top: 100, bottom: 600, viewportHeight: 800 };
+  assert.equal(edgeScrollDir(99, pane), -1);
+  assert.equal(edgeScrollDir(0, pane), -1);
+  assert.equal(edgeScrollDir(601, pane), 1);
+  assert.equal(edgeScrollDir(799, pane), 1);
+});
+
+test('a pane flush with the page edge scrolls from a thin strip, far under a line', () => {
+  const pane = { top: 0, bottom: 800, viewportHeight: 800 };
+  assert.equal(edgeScrollDir(0, pane), -1);
+  assert.equal(edgeScrollDir(EDGE_FLUSH_BAND_PX - 1, pane), -1);
+  assert.equal(edgeScrollDir(EDGE_FLUSH_BAND_PX, pane), 0);
+  assert.equal(edgeScrollDir(800 - EDGE_FLUSH_BAND_PX, pane), 0);
+  assert.equal(edgeScrollDir(800 - EDGE_FLUSH_BAND_PX + 1, pane), 1);
+  assert.ok(EDGE_FLUSH_BAND_PX < 10);
 });

@@ -30,7 +30,7 @@ import { planReconnectLanding } from './restore-view.js';
 import {
   normalizeMouseMode, resolvePress, needsForcedSelection, forceSelectionModifier,
   movedEnough, leaveCopyModeFirst, PressArbiter,
-  isExtendPress, extendAnchor, selectionSpan, cellOffset, viewLeftItsWindow,
+  isExtendPress, extendAnchor, selectionSpan, cellOffset, viewLeftItsWindow, edgeScrollDir,
 } from './mouse-mode.js';
 import { writeAuthority, READ_ONLY_NOTICE } from './write-guard.js';
 import { LinkHealth, LIVE, LOST } from './link-health.js';
@@ -1010,16 +1010,14 @@ export class TerminalUnit {
       else arbiter.start(e.clientX, e.clientY);
     }, true);
 
-    // Auto-scroll only when dragging near/past the top or bottom edge. Measured
+    // Auto-scroll only when dragging PAST the top or bottom edge (see
+    // edgeScrollDir — an in-pane band made the top lines unselectable). Measured
     // at the document, so it keeps scrolling once the pointer leaves the pane —
     // which is exactly where a drag-to-select-more ends up.
     const trackEdge = (clientY) => {
       const rect = container.getBoundingClientRect();
-      const edge = 28;
-      let dir = 0;
-      if (clientY < rect.top + edge) dir = -1;          // older history
-      else if (clientY > rect.bottom - edge) dir = 1;   // newer
-      setEdge(dir);
+      setEdge(edgeScrollDir(clientY, { top: rect.top, bottom: rect.bottom,
+                                       viewportHeight: window.innerHeight }));
     };
 
     const onDocMove = (e) => {
