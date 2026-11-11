@@ -33,6 +33,7 @@ import {
   isExtendPress, extendAnchor, selectionSpan, cellOffset, viewLeftItsWindow, edgeScrollDir,
 } from './mouse-mode.js';
 import { writeAuthority, READ_ONLY_NOTICE } from './write-guard.js';
+import { TouchScroll } from './touch-scroll.js';
 import { LinkHealth, LIVE, LOST } from './link-health.js';
 import { HighlightLayer } from './highlight-layer.js';
 import { applyActivity } from './layout-activity.js';
@@ -611,38 +612,37 @@ export class TerminalUnit {
 
   setupTouchHandling() {
     const container = this.terminalEl;
-    let touchStartY = 0;
+    const swipe = new TouchScroll();
 
-    // Touch handling for mobile scroll -> copy mode
+    // Touch: a one-finger swipe over the terminal scrolls IT, never the page.
+    //
+    // It used to be a passive listener that scrolled tmux itself — and only in
+    // 'buffer' mode. Passive meant it could not stop the browser, so iOS Safari
+    // scrolled (or rubber-banded) the page under the finger instead; and 'app'
+    // mode returned early, which is every pane once tmux has `mouse on` (xterm
+    // then sees mouse tracking everywhere), so a swipe did nothing at all. Now the
+    // swipe becomes wheel steps through the wheel's own path below, so touch gets
+    // whatever a wheel would: tmux history, the program, or the auto+ probe.
+    // touch-action stops the browser claiming the gesture for a pan or zoom; a
+    // tap still focuses and raises the keyboard (only touchmove is cancelled).
+    container.style.touchAction = 'none';
     container.addEventListener('touchstart', (e) => {
-      touchStartY = e.touches[0].clientY;
+      const t = e.touches[0];
+      swipe.start(t.clientY, e.touches.length);
     }, { passive: true });
 
     container.addEventListener('touchmove', (e) => {
-      // App-effective mode: leave touch scrolling to the app (mirror the wheel).
-      if (this._resolveScroll() === 'app') return;
-      const deltaY = touchStartY - e.touches[0].clientY;
-      const threshold = 30;
+      if (!swipe.active) return;
+      const t = e.touches[0];
+      const lines = swipe.move(t.clientY, e.touches.length);
+      if (!swipe.active) return;           // a second finger joined: not ours
+      if (e.cancelable) e.preventDefault();
+      if (lines) this._touchWheel(lines, t.clientX, t.clientY);
+    }, { passive: false });
 
-      if (Math.abs(deltaY) > threshold) {
-        if (!this.inCopyMode) {
-          this.sendMessage(MSG.TmuxCopyMode, '1');
-          this.inCopyMode = true;
-        }
-
-        const lines = Math.floor(Math.abs(deltaY) / 20);
-        if (lines > 0) {
-          // Swipe up (deltaY > 0) = scroll DOWN in history (show newer)
-          // Swipe down (deltaY < 0) = scroll UP in history (show older)
-          if (deltaY > 0) {
-            this._scrollBuffer(false, lines);
-          } else {
-            this._scrollBuffer(true, lines);
-          }
-          touchStartY = e.touches[0].clientY;
-        }
-      }
-    }, { passive: true });
+    const done = () => swipe.end();
+    container.addEventListener('touchend', done, { passive: true });
+    container.addEventListener('touchcancel', done, { passive: true });
 
     // Mouse wheel for desktop scroll -> copy mode. The effective behavior ('app'
     // = let xterm forward the wheel to the program; 'buffer' = scroll tmux
@@ -665,6 +665,22 @@ export class TerminalUnit {
       }
       return true; // not in copy mode + wheel-down => nothing to do, pass through
     });
+  }
+
+  // Scroll by `lines` (negative = older) as if a mouse wheel had turned at
+  // (x, y): one synthetic wheel event per line, dispatched on xterm's screen so it
+  // meets the custom wheel handler and, when that hands it on, xterm's own
+  // mouse-report forwarding. 50px is what the handler counts as one line.
+  _touchWheel(lines, x, y) {
+    const target = this._xtermScreen();
+    if (!target) return;
+    const n = Math.min(Math.abs(lines), 20);
+    for (let i = 0; i < n; i++) {
+      target.dispatchEvent(new WheelEvent('wheel', {
+        deltaY: Math.sign(lines) * 50, deltaMode: 0, clientX: x, clientY: y,
+        bubbles: true, cancelable: true,
+      }));
+    }
   }
 
   // ----- Scroll-mode resolution -------------------------------------------------

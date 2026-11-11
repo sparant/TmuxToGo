@@ -41,6 +41,9 @@
          match — which is where the white bar down the side of the terminal came from:
          a light scrollbar track, drawn by Chrome, on a black terminal. */
       color-scheme: dark;
+      /* No rubber-band of the whole page on iOS: a swipe that the terminal does not
+         claim (toolbar, sidebar edge) must not drag the app around. */
+      overscroll-behavior: none;
     }
     /* …and the terminal's scrollbar is hidden outright, because it can never scroll.
        xterm's stylesheet sets `overflow-y: scroll` on the viewport, so the track is
