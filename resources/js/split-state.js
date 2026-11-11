@@ -164,4 +164,20 @@ export class SplitPersistence {
     this._sig = sig;
     return view;
   }
+
+  // Live mirroring: another browser changed the shared split while this one was
+  // open. Unlike adopt(), a split the user arranged here by hand does NOT opt out —
+  // the split is one shared arrangement, and the latest change to it, from any
+  // browser, is what every browser shows. Our own writes echo back with the
+  // signature we already hold, so they are no-ops; a local change still in the
+  // store's debounce is replayed over the remote blob before anyone reads it, so it
+  // is not reverted either. Returns the view to apply, or null if nothing changed.
+  mirror() {
+    if (!this._restored) return null;
+    const view = readSplitState(this.store.section(this.sectionName));
+    const sig = splitSignature(view);
+    if (sig === this._sig) return null;
+    this._sig = sig;
+    return view;
+  }
 }

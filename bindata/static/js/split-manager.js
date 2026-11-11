@@ -926,9 +926,11 @@ export class SplitManager {
   }
 
   // The user has arranged THIS client's split by hand — navigated a region, added
-  // one, closed one. From here the shared blob no longer re-applies itself over the
-  // top (see _adoptSplitState); adopting after a deliberate act would yank the view
-  // out from under them. Restore-driven changes are not touches, hence the guard.
+  // one, closed one. That only matters before the first load: the server's copy is
+  // then not adopted over the top (see _adoptSplitState), since that would yank the
+  // view out from under someone who acted. After it, changes from other browsers
+  // are mirrored regardless (_mirrorSplitState) — the split is one shared
+  // arrangement. Restore-driven changes are not touches, hence the guard.
   _touchSplit() {
     if (!this._restoringSplit) this._split.markTouched();
   }
@@ -1007,7 +1009,76 @@ export class SplitManager {
     // wrong. The tmux server's copy is the shared truth, and it lands one layout push
     // later — so re-apply from it, unless the user has already arranged this client's
     // split by hand in the meantime.
-    stateStore.onFirstLoad(() => this._adoptSplitState());
+    stateStore.onFirstLoad(() => {
+      this._adoptSplitState();
+      // From here every browser's split changes are mirrored live (see
+      // _mirrorSplitState). Not before: until the server's copy has been adopted,
+      // the store's "remote" blob is the one that first load is about to apply.
+      this._mirrorLive = true;
+    });
+    stateStore.subscribe((_state, fromRemote) => {
+      if (!fromRemote || !this._mirrorLive || this._mirrorQueued) return;
+      // Out of the subscriber: it runs under the store's _applying guard, which
+      // would swallow every write the mirror's navigation goes on to make.
+      this._mirrorQueued = true;
+      setTimeout(() => { this._mirrorQueued = false; this._mirrorSplitState(); }, 0);
+    });
+  }
+
+  // LIVE MIRROR. Another browser changed the shared split (added or closed a view,
+  // rearranged them, or moved one to another window): show the same here, within a
+  // layout push. Incremental, unlike the boot apply — views that already exist keep
+  // their sockets and just navigate, so a window switch on one browser is a window
+  // switch on the others, not a teardown. Sizes and focus stay this browser's own
+  // (a phone and a wide monitor want different ones); they come back only if the
+  // shape is one they were saved for. Readers are this browser's own and are left.
+  _mirrorSplitState() {
+    const view = this._split.mirror();
+    if (!view) return;
+    const list = view.regions || [];
+    const want = list.length + 1;
+    let reshaped = false;
+    this._restoringSplit = true;
+    try {
+      while (this.units.length > want) {
+        this.closeView(this.units[this.units.length - 1], { quiet: true });
+        reshaped = true;
+      }
+      while (this.units.length < want) {
+        const unit = this.addUnit({ from: this.units[this.units.length - 1] });
+        const v = list[this.units.length - 2];
+        if (v?.windowId) { unit._restoreWindowId = v.windowId; unit._restoreSession = v.session; }
+        else unit._autoPickPending = true;
+        reshaped = true;
+      }
+      // Where each existing view should be. A view still connecting has its target
+      // set as a restore, which its first layout applies.
+      const targets = [{ windowId: view.primaryWindowId, session: view.primarySession }, ...list];
+      this.units.forEach((u, i) => {
+        const t = targets[i];
+        if (!t?.windowId) return;
+        if (!u.layout) { u._restoreWindowId = t.windowId; u._restoreSession = t.session; return; }
+        // Mirrored, not visited: the browser that moved there recorded the visit.
+        u._suppressAccessIds.add(t.windowId);
+        if (!this._placeWindowIn(u, t.windowId, t.session || '')) u._suppressAccessIds.delete(t.windowId);
+      });
+      // The arrangement, only if it differs — rebuilding it resets the sizes.
+      const regions = this.units.map((u) => u.region);
+      const tree = mapKeys(fromShape(view.tree ?? null, regions.length), (i) => regions[i]);
+      const idx = (r) => this._unitIndexOf(r);
+      if (reshaped || shapeSignature(tree, idx) !== shapeSignature(this._unitTree(), idx)) {
+        // A reader pane of ours has no place in the shared shape: close it (it is
+        // kept as a capture) rather than let the new tree drop its region.
+        for (const r of this.readers.filter((x) => !x.host)) this._closeReaderPane(r, { quiet: true });
+        this.tree = tree;
+        this._renderLayout();
+        this._restoreSizes();
+        this._syncSplitClass();
+        this._refitSoon();
+      }
+    } finally {
+      this._restoringSplit = false;
+    }
   }
 
   // Put a saved view on screen. At boot the extra regions don't exist yet, so this
@@ -3731,8 +3802,7 @@ export class SplitManager {
       u._navSuppress = hopGuard(id, session);
       u.switchSession(session);
     }
-    // A deliberate navigation: from here the shared blob stops re-applying itself
-    // over this client's view (see _adoptSplitState).
+    // A deliberate navigation: the first-load adopt must not undo it (see _touchSplit).
     this._touchSplit();
     // Claim BOTH halves of the view we're switching to: the window (so no other pane
     // grabs it mid-flight) and the session (so a save mid-hop records where we're

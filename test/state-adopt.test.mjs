@@ -162,3 +162,54 @@ test('a persist that the store swallows does not advance the change signature', 
   await delay(500);
   assert.equal(tmux.state.split.regions.length, 1);
 });
+
+// ---- live mirroring ------------------------------------------------------------
+
+test('mirror(): a split change from another browser reaches a browser that has acted', async () => {
+  const tmux = fakeTmux();
+  const a = new StateStore(); tmux.wire(a); a.load(undefined, 'srv-1');
+  const b = new StateStore(); tmux.wire(b); b.load(undefined, 'srv-1');
+  const as = new SplitPersistence(a); as.restore();
+  const bs = new SplitPersistence(b); bs.restore();
+  bs.markTouched();                          // B has arranged its own split by hand
+
+  assert.equal(as.persist(view([{ windowId: '@5', session: 's' }], '@1', 's')), true);
+  await delay(500);
+  tmux.push(b);
+  assert.equal(bs.adopt(), null, 'the first-load adopt still respects a touched browser…');
+  const got = bs.mirror();
+  assert.ok(got, '…but the live mirror does not');
+  assert.deepEqual(got.regions.map((r) => r.windowId), ['@5']);
+  assert.equal(bs.mirror(), null, 'the same blob again is nothing to do');
+});
+
+test("mirror(): our own write's echo is not applied back", async () => {
+  const tmux = fakeTmux();
+  const a = new StateStore(); tmux.wire(a); a.load(undefined, 'srv-1');
+  const as = new SplitPersistence(a); as.restore();
+  assert.equal(as.persist(view([{ windowId: '@9', session: 's' }], '@1', 's')), true);
+  await delay(500);
+  tmux.push(a);
+  assert.equal(as.mirror(), null);
+});
+
+test('mirror(): a local change still in the debounce is not reverted by a remote blob', async () => {
+  const tmux = fakeTmux();
+  const a = new StateStore(); tmux.wire(a); a.load(undefined, 'srv-1');
+  const b = new StateStore(); tmux.wire(b); b.load(undefined, 'srv-1');
+  const as = new SplitPersistence(a); as.restore();
+  const bs = new SplitPersistence(b); bs.restore();
+  // A writes something unrelated to the split; B splits, and the push carrying A's
+  // blob lands while B's write is still in its 400ms debounce.
+  a.patchSection('toolbar', { recentMax: 7 });
+  await delay(500);
+  assert.equal(bs.persist(view([{ windowId: '@3', session: 's' }], '@1', 's')), true);
+  tmux.push(b);
+  assert.equal(bs.mirror(), null, "B keeps its own pending split, it is not 'changed' back");
+  assert.deepEqual(b.section('split').regions.map((r) => r.windowId), ['@3']);
+});
+
+test('mirror() is inert before restore()', () => {
+  const s = new SplitPersistence(new StateStore());
+  assert.equal(s.mirror(), null);
+});
