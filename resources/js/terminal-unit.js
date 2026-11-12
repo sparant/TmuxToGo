@@ -642,7 +642,9 @@ export class TerminalUnit {
     // Long-press to select (touch-select.js). Hold still HOLD_MS, then drag; the
     // finger lifting shows a [Copy] [Paste] bubble, because only a tap may write
     // the clipboard in Safari. A hold that never moves selects the word under it.
-    const hold = { timer: null, x0: 0, y0: 0, active: false, moved: false,
+    // `tap`: this touch is still a tap — one finger that has not moved past the
+    // slop and has not become a hold.
+    const hold = { timer: null, x0: 0, y0: 0, active: false, moved: false, tap: false,
                    lastX: 0, lastY: 0, edgeTimer: null, edgeDir: 0, anchor: null };
     const cancelHold = () => { clearTimeout(hold.timer); hold.timer = null; };
     const stopEdge = () => { clearInterval(hold.edgeTimer); hold.edgeTimer = null; hold.edgeDir = 0; };
@@ -655,11 +657,12 @@ export class TerminalUnit {
       if (e.touches.length !== 1) return;
       touchBubble.hide();
       hold.x0 = hold.lastX = t.clientX; hold.y0 = hold.lastY = t.clientY;
-      hold.active = false; hold.moved = false;
+      hold.active = false; hold.moved = false; hold.tap = true;
       hold.timer = setTimeout(() => {
         hold.timer = null;
         if (this._touchSelectStart(hold.x0, hold.y0)) {
           hold.active = true;
+          hold.tap = false;
           this._touchHolding = true;
           swipe.end();                       // this finger selects now, it does not scroll
         }
@@ -669,6 +672,7 @@ export class TerminalUnit {
     const onMove = (e) => {
       if (e.touches.length === 2) {
         if (e.cancelable) e.preventDefault();   // no pinch-zoom of the page either
+        hold.tap = false;
         cancelHold();
         swipe.end();
         const d = pan.move(pts(e));
@@ -704,15 +708,30 @@ export class TerminalUnit {
         }
         return;
       }
-      if (hold.timer && movedPastSlop(hold.x0, hold.y0, t.clientX, t.clientY)) cancelHold();
+      if (hold.tap && movedPastSlop(hold.x0, hold.y0, t.clientX, t.clientY)) {
+        hold.tap = false;
+        cancelHold();
+      }
       if (!swipe.active) return;
       const lines = swipe.move(t.clientY, e.touches.length);
       if (!swipe.active) return;
-      if (e.cancelable) e.preventDefault();
+      // Not while it is still a tap: a cancelled touchmove makes the browser drop
+      // the click it would have made of the tap, and a finger always jitters a
+      // little. touch-action: none already keeps the page from moving.
+      if (e.cancelable && !hold.tap) e.preventDefault();
       if (lines) this._touchWheel(lines, t.clientX, t.clientY);
     };
 
     const done = (e) => {
+      // A tap focuses the view it landed on. Done here, not left to the click the
+      // browser emulates from the tap: that click is unreliable (a jitter, a hold
+      // timer, a DOM change under the finger can all lose it), and a tap that only
+      // sometimes moves the focus between split views is worse than none.
+      if (hold.tap && hold.timer && e && e.type === 'touchend' && e.touches.length === 0) {
+        hold.tap = false;
+        this.focus();
+        if (this.onTerminalMousedown) this.onTerminalMousedown();
+      }
       swipe.end();
       cancelHold();
       stopEdge();
