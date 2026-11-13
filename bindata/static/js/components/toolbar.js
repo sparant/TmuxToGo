@@ -989,6 +989,11 @@ class WebtmuxToolbar extends LitElement {
       text-align: left;
     }
     .save-item:hover { border-color: #4a9eff; color: #fff; }
+    /* Download and copy are two destinations for the SAME buffer, so they sit
+       side by side. They wrap onto two rows when the menu is narrow (the
+       read-only menu has no .wide), rather than squeezing the labels. */
+    .save-pair { display: flex; flex-wrap: wrap; gap: 8px; }
+    .save-pair .save-item { flex: 1 1 200px; justify-content: center; }
     .save-sep { height: 1px; background: #0f3460; }
     /* The scope chooser sits ABOVE both destinations, because it qualifies both:
        whichever button you press next, this is which buffer it means. */
@@ -3977,8 +3982,10 @@ class WebtmuxToolbar extends LitElement {
             <div class="save-menu ${this.readOnly ? '' : 'wide'}" @click=${(e) => e.stopPropagation()}>
               ${this._saveScopeRow()}
               <div class="save-sep"></div>
-              <button class="save-item" @click=${() => this._saveToBrowser()}>⤓&nbsp; ${downloadLabel(this.saveScope)}</button>
-              <button class="save-item save-copy" @click=${() => this._copyToClipboard()}>⧉&nbsp; ${copyLabel(this.saveScope)}</button>
+              <div class="save-pair">
+                <button class="save-item" @click=${() => this._saveToBrowser()}>⤓&nbsp; ${downloadLabel(this.saveScope)}</button>
+                <button class="save-item save-copy" @click=${() => this._copyToClipboard()}>⧉&nbsp; ${copyLabel(this.saveScope)}</button>
+              </div>
               <div class="save-sep"></div>
               <div class="save-label">Save on the machine tmux runs on</div>
               ${this.readOnly ? html`
