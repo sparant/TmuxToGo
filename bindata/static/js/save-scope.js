@@ -59,6 +59,12 @@ export function downloadLabel(scope) {
   return isScrollback(scope) ? 'Download entire buffer' : 'Download visible screen';
 }
 
+// Label for the copy button: the same buffer as the download, put on the system
+// clipboard instead of in a file.
+export function copyLabel(scope) {
+  return isScrollback(scope) ? 'Copy entire buffer to clipboard' : 'Copy visible screen to clipboard';
+}
+
 // Label for the button that writes a file on the machine tmux runs on. Short:
 // it sits beside a path input that already says what it does.
 export function saveButtonLabel(scope) {

@@ -33,7 +33,7 @@ import { Tip, TIP_CSS } from '../tooltip.js';
 import { saveHint } from '../save-target.js';
 import {
   DEFAULT_SAVE_SCOPE, SCOPE_OPTIONS, normalizeScope,
-  downloadLabel, saveButtonLabel,
+  downloadLabel, copyLabel, saveButtonLabel,
 } from '../save-scope.js';
 import {
   HISTORY_PRESETS, parseLimit, formatLines, formatBytes, windowUsage, resizePlan,
@@ -2141,6 +2141,15 @@ class WebtmuxToolbar extends LitElement {
     this.manager?.savePaneBuffer(this.saveScope);
   }
 
+  // "Copy … to clipboard" — the same buffer as the download, onto the system
+  // clipboard. Stays open for the same reason: the banner reports how much was
+  // copied, or why the browser refused.
+  _copyToClipboard() {
+    this._tipLeave();
+    this.saveStatus = null;
+    this.manager?.copyPaneBuffer?.(this.saveScope);
+  }
+
   // The scope chooser: which buffer BOTH destinations below mean.
   _saveScopeRow() {
     const current = normalizeScope(this.saveScope);
@@ -3957,7 +3966,7 @@ class WebtmuxToolbar extends LitElement {
             class="tbtn ${this.saveOpen ? 'on' : ''}"
             aria-label="Save pane buffer and transfer files"
             @mouseenter=${(e) => this._tipEnter(e, `Save & transfer — the focused pane's buffer, and whole files.\n\n`
-              + `Save the whole scrollback (default) or just the visible screen: download it to your browser, or write it to a file on the machine tmux runs on.\n\n`
+              + `Save the whole scrollback (default) or just the visible screen: download it to your browser, copy it to the clipboard, or write it to a file on the machine tmux runs on.\n\n`
               + `Transfer whole files and folders between this browser's machine and the machine tmux runs on — the thing you would otherwise open a second terminal and type scp for.\n\n`
               + `Click for both (▾).`)}
             @mouseleave=${() => this._tipLeave()}
@@ -3969,6 +3978,7 @@ class WebtmuxToolbar extends LitElement {
               ${this._saveScopeRow()}
               <div class="save-sep"></div>
               <button class="save-item" @click=${() => this._saveToBrowser()}>⤓&nbsp; ${downloadLabel(this.saveScope)}</button>
+              <button class="save-item save-copy" @click=${() => this._copyToClipboard()}>⧉&nbsp; ${copyLabel(this.saveScope)}</button>
               <div class="save-sep"></div>
               <div class="save-label">Save on the machine tmux runs on</div>
               ${this.readOnly ? html`

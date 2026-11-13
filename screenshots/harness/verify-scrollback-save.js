@@ -20,6 +20,9 @@
 //      file on disk too, not just to the browser download.
 //   6. The confirmation states how much came out (the thing that made the old
 //      truncation invisible).
+//   7. "Copy … to clipboard" puts the same buffer on the system clipboard: the
+//      whole history by default, only the screen when that scope is picked —
+//      asserted against navigator.clipboard.readText(), not against a banner.
 //
 // Run exactly like run.sh does, with DRIVER=verify-scrollback-save.js.
 const { chromium } = require('playwright');
@@ -92,6 +95,18 @@ async function pickScope(match) {
   await sleep(250);
 }
 
+// Click the copy button and return what actually landed on the clipboard.
+async function copyBuffer() {
+  await page.evaluate(() => navigator.clipboard.writeText('clipboard-sentinel'));
+  await toolbar((n, rr) => { rr.querySelector('.save-copy').click(); });
+  for (let i = 0; i < 60; i++) {
+    await sleep(250);
+    const t = await page.evaluate(() => navigator.clipboard.readText());
+    if (t !== 'clipboard-sentinel') return t;
+  }
+  return 'clipboard-sentinel';
+}
+
 // Click Download and return the text of the file the browser actually received.
 async function downloadBuffer() {
   const wait = page.waitForEvent('download', { timeout: 45000 });
@@ -109,6 +124,7 @@ async function main() {
     viewport: { width: 1600, height: 900 },
     httpCredentials: { username: 'wt', password: 'wt' },
     acceptDownloads: true,
+    permissions: ['clipboard-read', 'clipboard-write'],
   });
   await ctx.addInitScript(require('./unfold-tools.js'));   // the ⋯ tools are out
   page = await ctx.newPage();
@@ -167,6 +183,26 @@ async function main() {
     screenOnly.text.includes(NEWEST), `${screenLines} lines`);
   check('…and is much smaller than the whole buffer',
     screenLines < wholeLines / 4, `${screenLines} vs ${wholeLines} lines`);
+
+  // ---- 7. copy to clipboard, both scopes -------------------------------------
+  const screenCopyLabel = await toolbar((n, rr) => rr.querySelector('.save-copy')?.textContent.trim() || '');
+  check('the copy button follows the scope', /copy visible screen to clipboard/i.test(screenCopyLabel),
+    `label=${JSON.stringify(screenCopyLabel)}`);
+  const screenClip = await copyBuffer();
+  check('copying the visible screen leaves the scrolled-off history out',
+    screenClip.includes(NEWEST) && !screenClip.includes(OLDEST + '\n'),
+    `${screenClip.split('\n').length} lines`);
+  await pickScope('entire scrollback');
+  const copyLbl = await toolbar((n, rr) => rr.querySelector('.save-copy')?.textContent.trim() || '');
+  check('the copy button names the entire buffer', /copy entire buffer to clipboard/i.test(copyLbl),
+    `label=${JSON.stringify(copyLbl)}`);
+  const wholeClip = await copyBuffer();
+  check('copying the entire buffer puts the scrolled-off history on the clipboard',
+    wholeClip.includes(OLDEST + '\n') && wholeClip.includes(NEWEST) && wholeClip.split('\n').length > 300,
+    `${wholeClip.split('\n').length} lines`);
+  await sleep(300);
+  const copyBanner = await toolbar((n, rr) => rr.querySelector('.save-status')?.textContent.trim() || '');
+  check('the copy is confirmed with its size', /Copied .* lines/.test(copyBanner), JSON.stringify(copyBanner));
 
   // ---- 4. the scope resets on reopen -----------------------------------------
   await closeSaveMenu();
