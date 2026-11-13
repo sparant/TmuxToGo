@@ -42,3 +42,36 @@ export async function copyText(text, { nav = globalThis.navigator, doc = globalT
     return false;
   }
 }
+
+// Copy text that is NOT here yet — `textPromise` resolves to it (or rejects).
+//
+// Safari and Firefox let a page write the clipboard only during the user
+// gesture that asked for it, so "await the text, then copyText()" is refused
+// whenever the text needs a round trip (a whole tmux scrollback). The
+// ClipboardItem API takes a PROMISE of the content: the write is begun inside
+// the gesture and the browser waits for the data. Where that API is missing or
+// refuses, fall back to copyText once the text arrives — which still works in
+// Chrome and in any secure context with clipboard permission.
+//
+// Call it synchronously from the click handler. Returns Promise<boolean>.
+export function copyTextLater(textPromise, {
+  nav = globalThis.navigator,
+  doc = globalThis.document,
+  ClipboardItemCtor = globalThis.ClipboardItem,
+} = {}) {
+  const p = Promise.resolve(textPromise);
+  const fallback = () => p.then((t) => copyText(t, { nav, doc }), () => false);
+  if (!nav?.clipboard?.write || typeof ClipboardItemCtor !== 'function') return fallback();
+  try {
+    const blob = p.then((t) => {
+      const s = String(t ?? '');
+      if (!s) throw new Error('empty');
+      return new Blob([s], { type: 'text/plain' });
+    });
+    blob.catch(() => {});  // its rejection is reported through write(), below
+    const item = new ClipboardItemCtor({ 'text/plain': blob });
+    return nav.clipboard.write([item]).then(() => true, fallback);
+  } catch (_) {
+    return fallback();
+  }
+}

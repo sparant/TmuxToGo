@@ -80,6 +80,7 @@ import { stateStore } from './state-store.js';
 import { clientStore } from './client-store.js';
 import { READ_ONLY_NOTICE } from './write-guard.js';
 import { copyBuffers } from './copy-buffer-store.js';
+import { copyTextLater } from './clipboard.js';
 import { touchBubble, isCoarsePointer } from './touch-bubble.js';
 import { openPasteBox } from './paste-box.js';
 import { SOURCE, syncGlows } from './preview-glow.js';
@@ -2985,42 +2986,89 @@ export class SplitManager {
   //     in the cache that a 500ms poll walks would make the biggest object in
   //     the page the one held longest.
   savePaneBuffer(scope = DEFAULT_SAVE_SCOPE) {
-    return isScrollback(scope) ? this._downloadScrollback() : this._downloadScreen();
+    const fname = this.suggestedSaveName();
+    this._readPaneText(scope, {
+      ok: (text) => this._deliverDownload(fname, text),
+      fail: () => {},
+    });
+  }
+
+  // Copy the FOCUSED pane's buffer — same two scopes, same two sources as the
+  // download — to the system clipboard.
+  //
+  // The clipboard write is STARTED here, synchronously inside the click, with
+  // the text still on its way (copyTextLater hands the browser a promise). A
+  // whole-buffer read is a server round trip, and Safari/Firefox only let a page
+  // write the clipboard during the user gesture that asked for it: writing once
+  // the frame lands would be refused on exactly the scope this button exists for.
+  copyPaneBuffer(scope = DEFAULT_SAVE_SCOPE) {
+    let ok, fail;
+    const textP = new Promise((res, rej) => { ok = res; fail = rej; });
+    let readFailed = false;
+    this._readPaneText(scope, { ok, fail: (e) => { readFailed = true; fail(e); } });
+    copyTextLater(textP).then((copied) => {
+      // A failed READ has already said why in the banner; don't bury that under
+      // a clipboard error that is only its echo.
+      if (readFailed) return;
+      textP.then((text) => {
+        if (copied) {
+          const lines = text ? text.split('\n').length : 0;
+          this._setSaveStatus({ state: 'ok', text: `Copied ${lines.toLocaleString()} lines, ${formatBytes(text.length)} to the clipboard` });
+        } else {
+          this._setSaveStatus({ state: 'err', text: text
+            ? 'Could not reach the clipboard (the browser refused it). Use Download instead.'
+            : 'Nothing to copy — the buffer is empty.' });
+        }
+      }, () => {});
+    });
+  }
+
+  // Read the chosen buffer's text and hand it to `handlers.ok(text)`. Every way
+  // it can fail posts its own sentence to the banner and then calls
+  // `handlers.fail()`, so a caller never waits on a read that ended.
+  _readPaneText(scope, handlers) {
+    return isScrollback(scope) ? this._readScrollback(handlers) : this._readScreen(handlers);
   }
 
   // The whole buffer: ask the server, wait for the frame carrying OUR token.
-  _downloadScrollback() {
+  _readScrollback(handlers) {
     const u = this.focusedUnit;
     const id = u?.layout?.activeWindowId;
-    if (!id || !u) return;
+    if (!id || !u) { handlers.fail(); return; }
+    const failWith = (text) => { this._setSaveStatus({ state: 'err', text }); handlers.fail(text); };
+    // A newer request supersedes one still in flight: settle the old one so
+    // nothing is left waiting on a reply that will now be ignored.
+    if (this._pendingScrollback) {
+      clearTimeout(this._pendingScrollback.timer);
+      this._pendingScrollback.handlers.fail();
+      this._pendingScrollback = null;
+    }
     const token = (this._scrollbackToken = (this._scrollbackToken || 0) + 1);
-    const fname = this.suggestedSaveName();
     this._setSaveStatus({ state: 'saving', text: fetchingText(DEFAULT_SAVE_SCOPE) });
     if (!u.sendScrollbackRequest(id, token)) {
-      this._setSaveStatus({ state: 'err', text: 'Not connected to webtmux — nothing to read.' });
+      failWith('Not connected to webtmux — nothing to read.');
       return;
     }
     // A deep history takes a tmux fork and a big frame; a request that never
     // comes back must end in a sentence, not in a banner that says "reading…"
     // forever. The token is what makes giving up safe: a late reply to THIS
-    // request is ignored rather than downloaded under a later request's name.
+    // request is ignored rather than delivered under a later request's name.
     const timer = setTimeout(() => {
       if (this._pendingScrollback?.token !== token) return;
       this._pendingScrollback = null;
-      this._setSaveStatus({ state: 'err', text: 'Timed out reading the buffer. Try again, or save the visible screen.' });
+      failWith('Timed out reading the buffer. Try again, or use the visible screen.');
     }, SCROLLBACK_TIMEOUT_MS);
-    this._pendingScrollback = { token, windowId: id, fname, timer };
+    this._pendingScrollback = { token, windowId: id, timer, handlers, failWith };
   }
 
   // The visible screen: force a fresh capture of this one window, then — as soon
-  // as its frame lands (or a short grace period elapses) — decode it, strip SGR
-  // colour codes, and hand the browser a .txt named for the session + window.
-  _downloadScreen() {
+  // as its frame lands (or a short grace period elapses) — decode it and strip
+  // SGR colour codes.
+  _readScreen(handlers) {
     const u = this.focusedUnit;
     const id = u?.layout?.activeWindowId;
-    if (!id) return;
+    if (!id) { handlers.fail(); return; }
     const cache = this.captureCache;
-    const fname = this.suggestedSaveName();
     this._setSaveStatus({ state: 'saving', text: fetchingText('screen') });
 
     let done = false;
@@ -3030,38 +3078,40 @@ export class SplitManager {
       cache.removeEventListener('update', onUpdate);
       const entry = cache.get(id);
       if (!entry) {
-        this._setSaveStatus({ state: 'err', text: 'Nothing captured for this window yet.' });
+        const text = 'Nothing captured for this window yet.';
+        this._setSaveStatus({ state: 'err', text });
+        handlers.fail(text);
         return;
       }
-      this._deliverDownload(fname, paneBufferText(entry));
+      handlers.ok(paneBufferText(entry));
     };
-    // Only OUR window's frame finishes the save: 'update' also fires for every
+    // Only OUR window's frame finishes the read: 'update' also fires for every
     // other surface's poll (PiP 1.5s, sidebar 5s) and for the empty recency-only
-    // events, any of which would download whatever stale snapshot the cache held
+    // events, any of which would deliver whatever stale snapshot the cache held
     // while the forced capture was still in flight.
     const onUpdate = (e) => {
       if ((e.detail?.captures || []).some((c) => c.windowId === id)) finish();
     };
-    // Write on the next capture frame (our forced one), with a grace-period fallback
-    // so a slow/missing reply still saves the best snapshot already cached.
+    // Finish on the next capture frame (our forced one), with a grace-period
+    // fallback so a slow/missing reply still uses the best snapshot cached.
     cache.addEventListener('update', onUpdate);
     cache.request([id], true);
     setTimeout(finish, 1200);
   }
 
   // A TmuxScrollbackData frame arrived. Only the request currently being waited
-  // on is honored — an answer to a request already given up on is dropped, not
-  // downloaded, because by now it is a different window's or a stale buffer.
+  // on is honored — an answer to a request already given up on is dropped,
+  // because by now it is a different window's or a stale buffer.
   onScrollbackData(payload) {
     const pending = this._pendingScrollback;
     if (!pending || !payload || payload.token !== pending.token) return;
     clearTimeout(pending.timer);
     this._pendingScrollback = null;
     if (payload.error) {
-      this._setSaveStatus({ state: 'err', text: payload.error });
+      pending.failWith(payload.error);
       return;
     }
-    this._deliverDownload(pending.fname, decodeScrollback(payload.data));
+    pending.handlers.ok(decodeScrollback(payload.data));
   }
 
   // Hand the browser the file and SAY how much came out.

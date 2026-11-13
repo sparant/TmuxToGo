@@ -14,7 +14,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   SCOPE_SCREEN, SCOPE_SCROLLBACK, DEFAULT_SAVE_SCOPE, SCOPE_OPTIONS,
-  normalizeScope, isScrollback, downloadLabel, saveButtonLabel, fetchingText,
+  normalizeScope, isScrollback, downloadLabel, copyLabel, saveButtonLabel, fetchingText,
 } from '../resources/js/save-scope.js';
 
 test('the default is the entire buffer', () => {
@@ -62,4 +62,10 @@ test('every button label names the scope it will act on', () => {
   assert.equal(downloadLabel(undefined), downloadLabel(SCOPE_SCROLLBACK));
   assert.match(downloadLabel(SCOPE_SCROLLBACK), /buffer/i);
   assert.match(downloadLabel(SCOPE_SCREEN), /screen/i);
+});
+
+test('the copy button names the scope it will act on, like the download', () => {
+  assert.equal(copyLabel(SCOPE_SCROLLBACK), 'Copy entire buffer to clipboard');
+  assert.equal(copyLabel(SCOPE_SCREEN), 'Copy visible screen to clipboard');
+  assert.equal(copyLabel(undefined), copyLabel(SCOPE_SCROLLBACK), 'unknown scope copies the whole buffer');
 });
