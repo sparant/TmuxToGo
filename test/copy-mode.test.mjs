@@ -178,3 +178,35 @@ test('an assumption older than the trust window loses to the layout', () => {
 test('the trust window covers the 500ms layout poll with margin', () => {
   assert.ok(COPY_TRUST_MS > 500, 'a snapshot from the previous poll must not win');
 });
+
+test('Tab leaves copy mode at once and reaches the prompt (completion)', () => {
+  const [a, log] = arb();
+  assert.equal(a.handle('\t'), true, 'the arbiter takes it, so it is not sent as a copy-mode key');
+  assert.equal(log.exits, 1);
+  assert.equal(log.stream(), '\t');
+  assert.equal(log.pausePending(), false, 'no hold: Tab is never a motion');
+  // The typing verdict is latched: a second Tab goes straight through.
+  assert.equal(a.handle('\t'), false);
+});
+
+test('Shift+Tab (ESC [ Z) leaves copy mode and is delivered, unlike other escape sequences', () => {
+  const [a, log] = arb();
+  assert.equal(a.handle('\x1b[Z'), true);
+  assert.equal(log.exits, 1);
+  assert.equal(log.stream(), '\x1b[Z');
+});
+
+test('a motion held when Tab arrives was the start of input: both land in order', () => {
+  const [a, log] = arb();
+  type(a, 'g');
+  assert.equal(a.handle('\t'), true);
+  assert.equal(log.exits, 1);
+  assert.equal(log.stream(), 'g\t');
+});
+
+test('other control keys and arrow keys still stay in copy mode', () => {
+  const [a, log] = arb();
+  assert.equal(a.handle('\x03'), false, 'Ctrl-C is a copy-mode command');
+  assert.equal(a.handle('\x1b[A'), false, 'Up arrow is navigation');
+  assert.equal(log.exits, 0);
+});
