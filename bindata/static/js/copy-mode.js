@@ -16,13 +16,23 @@
 //     them is browsing; one mixed with anything else is a word being typed. Kept
 //     deliberately narrow (no e/w/b/f/t): the fewer letters in here, the sooner a
 //     real word gives itself away. "hello" breaks out on its second key.
-//   everything else printable — typing.
+//   everything else printable — typing. So are Tab and Shift+Tab (COPY_TYPING),
+//     despite being a control byte and an escape sequence.
 //
 // Cursor keys, PageUp/Down and the wheel never reach here (they're escape sequences
 // / separate messages), so vertical scrolling — overwhelmingly the common way people
 // move around copy mode — is untouched by any of this.
 export const COPY_DECISIVE = new Set(['q', ' ', 'v', 'V', 'y', '/', '?', '\r', '\n', '\x1b']);
 export const COPY_MOTION = new Set(['h', 'j', 'k', 'l', 'g', 'G', 'n', 'N', 'H', 'M', 'L', '0', '$', '^', '{', '}']);
+
+// TYPING keys that would otherwise LOOK like copy-mode commands — Tab is a control
+// byte and Shift+Tab is an escape sequence, so the rules above would keep both in
+// copy mode. But neither is bound in tmux's default copy-mode tables, so there
+// they do nothing at all, while at a prompt they are the keys people reach for
+// first (completion; Claude Code's Shift+Tab mode switch). Pressing Tab at a pane
+// left scrolled up used to be silently eaten; now it leaves copy mode and is
+// delivered, with no hold — it can never be the start of a motion.
+export const COPY_TYPING = new Set(['\t', '\x1b[Z']);
 
 export const COPY_LOOK_KEYS = 3;   // a run this long is deliberate navigation
 export const COPY_LOOK_MS = 300;   // …or a lone motion, once the pause says so
@@ -91,6 +101,11 @@ export class CopyModeArbiter {
     // A paste, or any multi-byte chunk that isn't an escape sequence, is content —
     // nobody drives copy mode by pasting. Leave copy mode and let it through.
     if (data.length > 1 && data.charCodeAt(0) !== 0x1b) {
+      this.flush('typing', data);
+      return true;
+    }
+    // Tab / Shift+Tab: prompt keys, not copy-mode commands (see COPY_TYPING).
+    if (COPY_TYPING.has(data)) {
       this.flush('typing', data);
       return true;
     }
