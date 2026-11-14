@@ -63,12 +63,10 @@ type targetConfig struct {
 	local bool   // webtmux runs on this machine: no tunnel, so TCP
 }
 
-func configDir() string { return filepath.Join(homeDir(), ".config", "webtmux-launch") }
-
-// configPath sanitises the ssh target into a filename. A target is passed
+// configPath sanitises the ssh target into a filename in dir. A target is passed
 // verbatim to ssh (so aliases and user@host:port forms work), which means it
 // can contain characters a path cannot.
-func configPath(target string) string {
+func configPath(dir, target string) string {
 	safe := strings.Map(func(r rune) rune {
 		switch {
 		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
@@ -79,11 +77,11 @@ func configPath(target string) string {
 			return '_'
 		}
 	}, target)
-	return filepath.Join(configDir(), safe+".json")
+	return filepath.Join(dir, safe+".json")
 }
 
-func loadTargetConfig(target string) *targetConfig {
-	return loadTargetConfigFrom(configPath(target))
+func loadTargetConfig(dir, target string) *targetConfig {
+	return loadTargetConfigFrom(configPath(dir, target))
 }
 
 func loadTargetConfigFrom(p string) *targetConfig {

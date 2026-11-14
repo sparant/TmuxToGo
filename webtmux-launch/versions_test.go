@@ -227,7 +227,7 @@ func TestCompareRunningBuild(t *testing.T) {
 	withGlobals(t, "v0.3.0", "v0.3.0", "e0e21e3")
 	fakeGitHub(t, "v0.3.0", map[string]string{"v0.2.0": "2026-09-30T12:00:00Z"})
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	env := Env{CacheDir: filepath.Join(home, ".cache", "webtmux-launch"), Getenv: os.Getenv}
 	t.Setenv(sourceEnv, "")
 	// The release's sums, as cached by an earlier launch: no network needed.
 	sums := filepath.Join(home, ".cache", "webtmux-launch", "v0.3.0")
@@ -261,7 +261,7 @@ func TestCompareRunningBuild(t *testing.T) {
 			"but a build whose version could not be read, file dated 2026-10-01 is running"},
 	}
 	for _, c := range cases {
-		got := strings.Join(compareRunningBuild(o, p, &c.inst, "box"), "\n")
+		got := strings.Join(compareRunningBuild(o, env, p, &c.inst, "box"), "\n")
 		switch {
 		case c.want == "" && got != "":
 			t.Errorf("%s: want no message, got:\n%s", c.name, got)
@@ -276,12 +276,12 @@ func TestCompareRunningBuild(t *testing.T) {
 		t.Fatal(err)
 	}
 	local := &options{webtmuxSource: dir, platformHint: "linux-amd64"}
-	got := strings.Join(compareRunningBuild(local, p, &instance{Build: buildID{Version: "v0.3.0"}}, "box"), "\n")
+	got := strings.Join(compareRunningBuild(local, env, p, &instance{Build: buildID{Version: "v0.3.0"}}, "box"), "\n")
 	if !strings.Contains(got, "wanted the webtmux at "+filepath.Join(dir, "webtmux-linux-amd64")+" (sha ") {
 		t.Errorf("local source note:\n%s", got)
 	}
 	same, _ := sha256File(filepath.Join(dir, "webtmux-linux-amd64"))
-	if got := compareRunningBuild(local, p, &instance{ExeSHA: same}, "box"); got != nil {
+	if got := compareRunningBuild(local, env, p, &instance{ExeSHA: same}, "box"); got != nil {
 		t.Errorf("the deployed local build itself should say nothing, got %q", got)
 	}
 }

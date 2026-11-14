@@ -62,9 +62,11 @@ type supervisor struct {
 	healthFails int
 
 	// netReady fires when the network changed, or the machine woke from sleep,
-	// and the SSH server is reachable again (see netwatch.go). run starts the watcher itself unless a test set
-	// this; local mode has no network between it and webtmux, so none.
+	// and the SSH server is reachable again. run starts it with netWatch
+	// (Env.NetReady) unless a test set it; local mode has no network between
+	// it and webtmux, so none, and neither has a front-end without a watcher.
 	netReady <-chan struct{}
+	netWatch func(ctx context.Context, target string, woke func()) <-chan struct{}
 
 	// Over SSH the launcher owns the browser's port and pipes it to the
 	// current attempt's forward (see front.go); each browser connection lands
@@ -163,8 +165,8 @@ func (s *supervisor) run(ctx context.Context) error {
 	if s.start == nil {
 		s.start = s.ssh.Start
 	}
-	if s.netReady == nil && !s.ssh.Local() {
-		s.netReady = watchNetwork(ctx, s.ssh.Target(), func() {
+	if s.netReady == nil && !s.ssh.Local() && s.netWatch != nil {
+		s.netReady = s.netWatch(ctx, s.ssh.Target(), func() {
 			fmt.Fprintf(s.out, "\rwoke from sleep; checking the connection%s\n", strings.Repeat(" ", 16))
 		})
 	}

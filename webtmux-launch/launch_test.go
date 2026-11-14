@@ -293,7 +293,7 @@ func TestBinaryPlatformSniffing(t *testing.T) {
 }
 
 func TestConfigPathSanitisesTarget(t *testing.T) {
-	got := filepath.Base(configPath("dev@box.example.com"))
+	got := filepath.Base(configPath(t.TempDir(), "dev@box.example.com"))
 	if strings.ContainsAny(got, "@/") {
 		t.Errorf("unsafe filename: %s", got)
 	}

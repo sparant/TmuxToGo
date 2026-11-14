@@ -30,6 +30,17 @@ const noBrowserLoginTTL = 10 * time.Minute
 
 func loginDir() string { return filepath.Join(configDir(), "login") }
 
+// configDir and launcherCacheRoot are the launcher's own directories, under
+// $HOME (see Env).
+func configDir() string { return filepath.Join(homeDir(), ".config", "webtmux-launch") }
+
+func launcherCacheRoot() string { return filepath.Join(homeDir(), ".cache", "webtmux-launch") }
+
+// consoleEnv is the Env of the command-line launcher.
+func consoleEnv() Env {
+	return Env{ConfigDir: configDir(), CacheDir: launcherCacheRoot(), Getenv: os.Getenv, NetReady: watchNetwork}
+}
+
 var loginPage = template.Must(template.New("login").Parse(`<!doctype html>
 <meta charset="utf-8"><title>webtmux sign-in</title>
 <form method="post" action="{{.Action}}"><input type="hidden" name="token" value="{{.Token}}">
@@ -122,7 +133,7 @@ func loginCommand(o *options) error {
 	case !o.forceSSH && isLocalTarget(o.target):
 		key, what = localConfigKey, "this machine"
 	}
-	return login(o, key, what, consoleUI{defaultBrowser: o.defBrowser})
+	return login(o, key, what, consoleUI{defaultBrowser: o.defBrowser}, consoleEnv())
 }
 
 // localName labels this machine's URL: its short host name.

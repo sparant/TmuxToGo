@@ -180,8 +180,8 @@ type Attempt interface {
 - [x] **P0** **L2.4** The UI seam: every console write in the flow goes to `UI.Out()`/`Err()`;
   `Chooser` interface; sign-in and browser opening behind `UI`; the token is minted in the flow and
   the file page stays CLI. Green. ~45m Done 2026-11-13 (`ui.go`, CLI `consoleui.go`, `browser.go`). Deviations: the text menu (`chooser`) is library code behind `NewTextChooser` (only the terminal check stays in `prompt.go`), so the instance-choice tests move with `pickInstance`; `SignInRequest` also carries `NoBrowser` and `Explicit` (`--login`: no app, no hint), and the Chrome-app tip is printed by the CLI's `SignIn`/`Open`; `deployment.run` takes the writer for its fallback warnings; the login-page tests mint with their own key, and the new `TestSignInRequestNamesTheLoginPage` keeps the login-URL assertion on the library side. Console compared against `58c3444` (dry runs, plus a live local launch, adopt and `--login` against a stand-in webtmux): identical.
-- [ ] **P0** **L2.5** The Env seam: config and cache dirs, `Getenv` and `NetReady` injected; no
-  `homeDir()` in library-bound files. Tests that set `HOME` pass an `Env` on a temp dir. Green. ~40m
+- [x] **P0** **L2.5** The Env seam: config and cache dirs, `Getenv` and `NetReady` injected; no
+  `homeDir()` in library-bound files. Tests that set `HOME` pass an `Env` on a temp dir. Green. ~40m Done 2026-11-13 (`env.go`; the CLI's `consoleEnv` in `login.go`). `NetReady` has `watchNetwork`'s signature; nil means backoff only. Only `TestCompareRunningBuild` set `HOME` for library code; it passes an `Env` now (the login-page tests set it for the CLI's own `loginDir`). Console identical.
 - [ ] **P0** **L2.6** Separate the flow from the process: `run`/`launch`/`adopt`/`resolveBinary` and
   their helpers move out of `main.go` into `flow.go` behind `Run`/`Login` taking `Deps`; split the
   SPLIT files (`supervise.go`, `login.go`, `prereq.go`, `config.go`, `update.go`) so every file is
