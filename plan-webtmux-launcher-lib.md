@@ -75,36 +75,124 @@ then talks to `Dial` and no longer knows about inner ports.
 
 ## Phase L1: survey
 
-- [ ] **P0** **L1.1** Map what ties the code to the CLI: package globals (`main.go:38`, `launchRun`
-  at `main.go:608`), `os.Exit`, writes to `os.Stdout`/`Stderr`, `exec.Command` uses (in chromeapp,
-  deploy, login, main, netwatch, probe, ssh, supervise, traffic_log and wsl), config/cache paths, and
-  the `ssh -G` reachability check. For each one, decide whether it goes to the library or stays in the
-  CLI, and through which seam. Write the table into this plan under L1. ~45m
-- [ ] **P0** **L1.2** Check the overlap with `plan-webtmux-multimachine-launcher.md` decisions 2–5
-  (one runner per target, port allocation, auth policy, teardown asymmetry). Make sure the seams don't
-  block them: no singleton state, per-target `Transport`, and adopt's nil `remoteCmd` kept. ~25m
+- [x] **P0** **L1.1** Survey done 2026-11-13 (read-only pass over every non-test file). Findings
+  that shape the work:
+  - **Where each file goes.** LIB (`pkg/launch`): adopt, attach, config, connect, deploy, front,
+    platform, probe, source, staleness, traffic, traffic_log, update, versions, and the flow now in
+    `main.go` (`run`, `launch`, `adopt`, `resolveBinary`, `remoteCommand`, `tieToConnection`),
+    the supervisor loop (`supervise.go` minus `openBrowser`/`chromeCommands`), the token mint in
+    `login.go`, `tmuxInstallHint`, `shellQuote`. CLI (`webtmux-launch`): `ssh.go`, `ssh_*`,
+    `proc_*`, `local.go`, `wsl.go`, `netwatch*`, `chromeapp.go`, `prompt.go`, `stamp.go`,
+    `openBrowser`/`chromeCommands`, the login file page, `requireSSH` and the other hints, `main()`.
+  - **The supervisor is tied to `*exec.Cmd`** in one place: `tunnelCmd` returns a command, and the
+    supervisor sets its stdin (a pipe shared across attempts; the open pipe is the liveness signal
+    and carries the sign-in key line), tees its stderr into an 8 KiB tail, waits on it and kills it.
+    The tail is classified three ways: launcher-auth flag missing (fatal), inner-port collision
+    (exec-ssh only, matched on `]:<inner>:`), remote-port collision. The front and every health
+    check reach webtmux through `127.0.0.1:<inner>`.
+  - **`sshRunner` callers** use `Run` (probe, remote fetch, setup), `RunWithStdin` (push, traffic
+    log), `TunnelCommand` (supervisor), `Shutdown` (main), `where()`, and read `.local` (15 places)
+    and `.target` (5 places) directly.
+  - **Console:** no helper; ~45 bare `fmt.Print*` in `main.go`, `deploy.go:100,102` and
+    `connect.go:158` write to the process's stdout/stderr, which `stamp.go` swaps. The supervisor
+    already writes to `s.out`.
+  - **Paths** all hang off `homeDir()`: `~/.config/webtmux-launch`, `~/.cache/webtmux-launch`,
+    `~/.ssh/cm-webtmux-*` (CLI only). Tests set `HOME`.
+  - **Build vars** (`Version`, `RepoOwner`, `RepoName`, `DefaultWebtmuxVersion`,
+    `DefaultWebtmuxCommit`, `DefaultSource`) are set with `-X main.*` in the Makefile, and
+    `makefile_test.go` asserts on `main.DefaultSource`. Tests mutate them.
+  - **A release still needs its checksum from the launcher's side** (`Digest` reads `SHA256SUMS`
+    over HTTP or from the launcher's cache) even when the target downloads the binary itself.
+    No binary bytes pass through the launcher in that case.
+  - **Tests:** 117, none run real `ssh`. They build `supervisor{...}` and `sshRunner{...}` literals
+    and use the function-typed hooks (`tunnelCmd`, `netReady`, `trafficLogTo`, `signIn`, …).
+  - Corrections to the first draft of this plan: there is no `update` subcommand (update.go is a
+    "newer release?" notice) and no `ClearStaleMaster` (`Shutdown` does that).
+- [x] **P0** **L1.2** Hub overlap (`plan-webtmux-multimachine-launcher.md` decisions 2–5): one
+  `Transport` per target and no singleton in the flow keep N targets possible. Left as they are,
+  and noted for that plan: `launchRun` is one value per process, each supervisor starts its own
+  network watcher (the hub should pass one shared `NetReady`), and the build vars are package-level.
+  Adopt keeps its nil `remoteCmd`.
 
-## Phase L2: seams (behaviour-preserving, one commit each)
+### Design (settled in L1)
 
-- [ ] **P0** **L2.1** Create `pkg/launch` and move the leaf files first (versions, stamp, staleness,
-  source, config) with their tests. `main` imports them. Green. ~40m
-- [ ] **P0** **L2.2** The Transport and Attempt interfaces. Move `sshRunner` behind them as
-  `webtmux-launch/execssh.go`. The supervisor's `tunnelCmd func(...) *exec.Cmd` hook becomes an
-  `Attempt` factory, and test fakes implement `Attempt`. Green. ~45m
-- [ ] **P0** **L2.3** `front.go` dials through `Attempt.Dial` instead of `127.0.0.1:<inner>`. The
-  exec-ssh `Attempt` owns the inner port. Traffic accounting is unchanged. Green. ~40m
-- [ ] **P0** **L2.4** The UI seam: output, prompts and sign-in (`supervisor.signIn`, `openBrowser`,
-  the `login.go` file page, `chromeapp.go`) go behind `UI`, and the console implementation stays in
-  the CLI. The library gets the minted token, never a file path. Green. ~45m
-- [ ] **P0** **L2.5** The Env seam: config/cache dirs injected (the iOS app's sandbox is
-  `Application Support`). `NetReady` comes from the caller (the CLI wires `netwatch`, the phone wires
-  `NWPathMonitor`). Reachability goes through `Env.Reachable` (the CLI keeps `ssh -G` + TCP connect). Green. ~40m
-- [ ] **P0** **L2.6** Move probe, connect, adopt, deploy, supervise, front, traffic and update into
-  `pkg/launch`. Remove `os.Exit` and globals from the library (errors are returned, exit codes are
-  mapped in `main`). Check that a deploy needing no local binary (target cache hit or `fetchRemotely`)
-  works without a `Source` holding bytes. Green. ~45m
-- [ ] **P0** **L2.7** `launch.Session` API (`New`/`Run`/`Stop`, plus a state callback for the UI) and
-  package doc. `main.go` is now flags + wiring. Green. ~40m
+**Order of work: seams first, in place; move last.** The 117 tests reach unexported names all
+over the package, so files cannot move one at a time without exporting half of it. Instead every
+seam is introduced while the code is still one `package main` (tests green at each commit). When
+each file is wholly library or wholly CLI, the library files move in one `git mv` commit.
+
+```go
+// Transport reaches one target. The CLI's is the system ssh (also: this machine, WSL).
+type Transport interface {
+    Run(ctx context.Context, remote string) (stdout, stderr string, err error)
+    RunWithStdin(ctx context.Context, remote string, stdin io.Reader) (stderr string, err error)
+    Start(ctx context.Context, spec AttemptSpec) (Attempt, error)
+    Local() bool      // webtmux runs on this machine: no forward and no front
+    Where() string    // "the target", "this machine", "WSL": for messages
+    Target() string
+    Shutdown(ctx context.Context)
+}
+type AttemptSpec struct {
+    Remote    string    // command to run on the target; "" = forward only (adopt)
+    ForwardTo string    // far end of the forward, e.g. 127.0.0.1:8090
+    Stdin     io.Reader // stays open for the supervisor's lifetime; first line is the sign-in key
+    Stdout, Stderr io.Writer
+}
+type Attempt interface {
+    Dial(ctx context.Context) (net.Conn, error) // a connection to ForwardTo
+    Wait() error                                // blocks until the attempt has ended
+    Kill()                                      // safe from any goroutine, any number of times
+}
+```
+
+- The exec-ssh `Attempt` owns the inner port (`-L 127.0.0.1:<inner>:<forwardTo>`), and `Dial`
+  connects to it. It also implements the optional `ForwardCollision(stderrTail string) bool`, so
+  the supervisor keeps its immediate retry without knowing about inner ports. The front and the
+  health checks use `Dial` (the health client gets a `DialContext`), which replaces `s.inner` and
+  `probeURL`.
+- **UI:** `Out()`/`Err()` writers; a `Chooser` interface for the instance menu and the
+  republished-binary confirmation; `SignIn(req)` where `req` carries the login URL, a `Mint(ttl)`
+  function, the last sign-in time and a `MarkSignedIn()` callback; `Open(url)` when no sign-in is
+  needed. The CLI's implementation is today's `prompt.go`, login file page, `chromeapp.go` and
+  `openBrowser`.
+- **Env:** `ConfigDir`, `CacheDir`, `Getenv`, `NetReady func(ctx, target string, woke func()) <-chan struct{}`
+  (nil = backoff only). The CLI fills them from `homeDir()` and `watchNetwork`.
+- **Build vars** stay `-X main.*` (the Makefile and its test do not change); `main()` copies them
+  into exported `launch` package variables before anything runs.
+- **Options:** `launch.ParseArgs(args) (*Options, error)` moves with the flow, so the flag set stays
+  defined once. Other front-ends build an `Options` through it for now; exported fields can follow
+  when a front-end needs them.
+- **Entry points:** `launch.Run(ctx, opts, Deps{Transport, UI, Env, ConfigKey, …})` for a launch
+  or adopt, `launch.Login(...)` for `--login`. `main()` keeps: flag errors and exit codes,
+  `stampOutput`, signal handling, choosing the transport (ssh / local / WSL) and its config key.
+
+## Phase L2: seams in place, then the move (behaviour-preserving, one commit each)
+
+- [ ] **P0** **L2.1** `Transport`/`Attempt` in `webtmux-launch` (still `package main`): `sshRunner`
+  implements them (`Start` wraps today's `TunnelCommand` and the stdin/stderr wiring; local and WSL
+  attempts have no `Dial`). The supervisor holds a `Transport`, its `tunnelCmd` hook becomes an
+  attempt factory, and no `*exec.Cmd` is left in `supervise.go`. Tests adapted, green. ~45m
+- [ ] **P0** **L2.2** The front and the health checks go through `Attempt.Dial`; `s.inner` and
+  `probeURL` are gone; inner-port collision handled by `ForwardCollision`. Traffic accounting
+  unchanged. Green. ~45m
+- [ ] **P0** **L2.3** Callers stop reading `sshRunner` fields: `probe`, `deploy`, `traffic_log` and
+  the flow take a `Transport` (`Local()`, `Where()`, `Target()`). Green. ~30m
+- [ ] **P0** **L2.4** The UI seam: every console write in the flow goes to `UI.Out()`/`Err()`;
+  `Chooser` interface; sign-in and browser opening behind `UI`; the token is minted in the flow and
+  the file page stays CLI. Green. ~45m
+- [ ] **P0** **L2.5** The Env seam: config and cache dirs, `Getenv` and `NetReady` injected; no
+  `homeDir()` in library-bound files. Tests that set `HOME` pass an `Env` on a temp dir. Green. ~40m
+- [ ] **P0** **L2.6** Separate the flow from the process: `run`/`launch`/`adopt`/`resolveBinary` and
+  their helpers move out of `main.go` into `flow.go` behind `Run`/`Login` taking `Deps`; split the
+  SPLIT files (`supervise.go`, `login.go`, `prereq.go`, `config.go`, `update.go`) so every file is
+  wholly library or wholly CLI. No `os.Exit` and no bare `os.Stdout` in library-bound files. Green. ~45m
+- [ ] **P0** **L2.7** The move: `git mv` the library files and their tests to `pkg/launch`
+  (`package launch`), export the API (`Run`, `Login`, `ParseArgs`, `Options`, `Deps`, `Transport`,
+  `Attempt`, `AttemptSpec`, `UI`, `Chooser`, `SignInRequest`, `Env`, the build vars), wire `main()`.
+  Makefile and `makefile_test.go` paths checked. Green in both packages. ~45m
+- [ ] **P0** **L2.8** A state callback for front-ends without a console (probing, deploying,
+  starting, ready, reconnecting, ended), emitted where the progress lines are printed today, and
+  the package doc. Green. ~40m
 
 ## Phase L3: verification
 
