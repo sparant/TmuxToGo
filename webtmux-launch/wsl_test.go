@@ -68,13 +68,8 @@ func TestNoMuxOmitsControlMaster(t *testing.T) {
 	}
 }
 
+// (The tmux half of the install hints is the library's: pkg/launch.)
 func TestInstallHints(t *testing.T) {
-	if h := tmuxInstallHint("Darwin", ""); !strings.Contains(h, "brew install tmux") || !strings.Contains(h, "brew.sh") {
-		t.Errorf("macOS tmux hint: %s", h)
-	}
-	if h := tmuxInstallHint("FreeBSD", ""); !strings.Contains(h, "pkg install tmux") {
-		t.Errorf("FreeBSD tmux hint: %s", h)
-	}
 	if h := sshInstallHint("windows"); !strings.Contains(h, "OpenSSH.Client") || !strings.Contains(h, "Optional features") {
 		t.Errorf("windows ssh hint: %s", h)
 	}

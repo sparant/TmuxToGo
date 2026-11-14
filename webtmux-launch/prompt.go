@@ -11,11 +11,15 @@ package main
 // impossible and guessing is still wrong, so the launcher fails and names the
 // flag that would have decided it.
 
-import "os"
+import (
+	"os"
+
+	"webtmux/pkg/launch"
+)
 
 // newChooser asks on the terminal.
-func newChooser() Chooser {
-	return NewTextChooser(os.Stdin, os.Stderr, stdinIsTerminal(), answeredPrompt)
+func newChooser() launch.Chooser {
+	return launch.NewTextChooser(os.Stdin, os.Stderr, stdinIsTerminal(), answeredPrompt)
 }
 
 // stdinIsTerminal avoids a dependency on x/term for one bit of information.

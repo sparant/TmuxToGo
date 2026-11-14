@@ -3,7 +3,7 @@
 #   make          # host-platform dev build, deploying from ../builds
 #   make release  # darwin/arm64, darwin/amd64, linux/amd64, windows/amd64, windows/arm64
 #                 # — no baked-in source
-#   make test     # unit tests
+#   make test     # unit tests (here and in ../pkg/launch)
 #   make e2e      # the full end-to-end suite against a throwaway sshd container
 #
 # The launcher carries NO webtmux payload: it resolves the target's platform over
@@ -115,9 +115,10 @@ check-toolchain:
 		echo "  ALLOW_TOOLCHAIN_DRIFT set — continuing with $$have"; \
 	fi
 
+# ../pkg/launch is the launcher's own library (probe, deploy, supervise).
 test:
-	go test ./...
-	go vet ./...
+	go test ./... ../pkg/launch/...
+	go vet ./... ../pkg/launch/...
 
 # Stands up a throwaway sshd+tmux container and drives the real launcher against
 # it — probe, deploy, tunnel, adopt, split-view, durability, reconnect — entirely

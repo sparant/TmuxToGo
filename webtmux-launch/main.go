@@ -22,17 +22,35 @@ import (
 	"os/signal"
 	"runtime"
 	"syscall"
+
+	"webtmux/pkg/launch"
+)
+
+// Baked at build time with -ldflags -X main.…, so the launcher is
+// self-describing and needs no config file to work. main hands them to the
+// launch package before anything else; see pkg/launch for what each means.
+// A released launcher MUST leave DefaultSource empty.
+var (
+	Version               = "dev"
+	RepoOwner             = ""
+	RepoName              = "webtmux"
+	DefaultWebtmuxVersion = "v0.1.0"
+	DefaultWebtmuxCommit  = ""
+	DefaultSource         = ""
 )
 
 func main() {
-	o, err := parseArgs(os.Args[1:])
+	launch.Version, launch.RepoOwner, launch.RepoName = Version, RepoOwner, RepoName
+	launch.DefaultWebtmuxVersion, launch.DefaultWebtmuxCommit, launch.DefaultSource =
+		DefaultWebtmuxVersion, DefaultWebtmuxCommit, DefaultSource
+	o, err := launch.ParseArgs(os.Args[1:], os.Stderr)
 	if err != nil {
 		if err != flag.ErrHelp {
 			fmt.Fprintln(os.Stderr, "webtmux-launch: "+err.Error())
 		}
 		os.Exit(2)
 	}
-	if o.showVer {
+	if o.ShowVersion() {
 		fmt.Println(versionLine())
 		return
 	}
@@ -54,11 +72,11 @@ func versionLine() string {
 	return fmt.Sprintf("webtmux-launch %s (webtmux %s)", Version, DefaultWebtmuxVersion)
 }
 
-func runMain(o *options) int {
-	if o.auth {
+func runMain(o *launch.Options) int {
+	if o.AuthGiven() {
 		fmt.Println("note: --auth is no longer needed — every launch signs the browser in with a one-time login; ignoring it")
 	}
-	if o.login {
+	if o.LoginOnly() {
 		if err := loginCommand(o); err != nil {
 			fmt.Fprintln(os.Stderr, "webtmux-launch: "+err.Error())
 			return 1
@@ -78,52 +96,52 @@ func runMain(o *options) int {
 	return 0
 }
 
-func run(ctx context.Context, o *options) error {
-	return Run(ctx, o, Deps{
-		UI:      consoleUI{defaultBrowser: o.defBrowser},
+func run(ctx context.Context, o *launch.Options) error {
+	return launch.Run(ctx, o, launch.Deps{
+		UI:      consoleUI{defaultBrowser: o.DefaultBrowser()},
 		Env:     consoleEnv(),
-		Connect: func(d *Deps) error { return chooseTransport(o, d) },
+		Connect: func(d *launch.Deps) error { return chooseTransport(o, d) },
 	})
 }
 
 // chooseTransport decides how to reach o's target: the system ssh, or with no
 // SSH at all this machine or (on Windows) WSL.
-func chooseTransport(o *options, d *Deps) error {
+func chooseTransport(o *launch.Options, d *launch.Deps) error {
 	// On Windows "this machine" cannot be Windows itself (see wsl.go): no
 	// target, localhost, or an explicit `wsl[:<distro>]` all mean WSL.
-	distro, isWSL := parseWSLTarget(runtime.GOOS, o.target)
-	if runtime.GOOS == "windows" && !o.forceSSH && !isWSL && isLocalTarget(o.target) {
+	distro, isWSL := parseWSLTarget(runtime.GOOS, o.Target())
+	if runtime.GOOS == "windows" && !o.ForceSSH() && !isWSL && isLocalTarget(o.Target()) {
 		isWSL = true
 	}
 	if isWSL {
 		if _, err := wslExe(); err != nil {
 			return nativeWindowsError()
 		}
-		if o.localPort > 0 && o.remotePort > 0 && o.localPort != o.remotePort {
+		if o.LocalPort() > 0 && o.RemotePort() > 0 && o.LocalPort() != o.RemotePort() {
 			return fmt.Errorf("WSL forwards webtmux's own port to Windows, so --local-port %d and --remote-port %d cannot differ",
-				o.localPort, o.remotePort)
+				o.LocalPort(), o.RemotePort())
 		}
-		ssh := newWSLRunner(distro, o.verbose)
-		o.target = ssh.target
+		ssh := newWSLRunner(distro, o.Verbose())
+		o.SetTarget(ssh.target)
 		// No tunnel: webtmux listens on TCP, which WSL forwards.
 		d.Transport, d.ConfigKey, d.Host = ssh, "@"+ssh.target, ssh.target
-		fmt.Printf("target: WSL on this PC (%s) — no SSH; webtmux runs in the distro, its port forwarded to Windows by WSL\n", o.target)
-	} else if !o.forceSSH && isLocalTarget(o.target) {
-		if o.localPort > 0 && o.remotePort > 0 && o.localPort != o.remotePort {
+		fmt.Printf("target: WSL on this PC (%s) — no SSH; webtmux runs in the distro, its port forwarded to Windows by WSL\n", o.Target())
+	} else if !o.ForceSSH() && isLocalTarget(o.Target()) {
+		if o.LocalPort() > 0 && o.RemotePort() > 0 && o.LocalPort() != o.RemotePort() {
 			return fmt.Errorf("on this machine webtmux listens on the browser's port itself, so --local-port %d and --remote-port %d cannot differ",
-				o.localPort, o.remotePort)
+				o.LocalPort(), o.RemotePort())
 		}
-		ssh := newLocalRunner(o.verbose)
-		if o.target == "" {
-			o.target = "localhost"
+		ssh := newLocalRunner(o.Verbose())
+		if o.Target() == "" {
+			o.SetTarget("localhost")
 		}
 		d.Transport, d.ConfigKey, d.Host = ssh, localConfigKey, localName()
-		fmt.Printf("target: this machine (%s) — no SSH; webtmux runs here directly\n", o.target)
+		fmt.Printf("target: this machine (%s) — no SSH; webtmux runs here directly\n", o.Target())
 	} else {
 		if err := requireSSH(); err != nil {
 			return err
 		}
-		d.Transport = newSSHRunner(o.target, o.verbose)
+		d.Transport = newSSHRunner(o.Target(), o.Verbose())
 	}
 	return nil
 }

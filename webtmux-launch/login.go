@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"webtmux/pkg/launch"
 	"webtmux/pkg/launchauth"
 )
 
@@ -31,14 +32,14 @@ const noBrowserLoginTTL = 10 * time.Minute
 func loginDir() string { return filepath.Join(configDir(), "login") }
 
 // configDir and launcherCacheRoot are the launcher's own directories, under
-// $HOME (see Env).
+// $HOME (see launch.Env).
 func configDir() string { return filepath.Join(homeDir(), ".config", "webtmux-launch") }
 
 func launcherCacheRoot() string { return filepath.Join(homeDir(), ".cache", "webtmux-launch") }
 
-// consoleEnv is the Env of the command-line launcher.
-func consoleEnv() Env {
-	return Env{ConfigDir: configDir(), CacheDir: launcherCacheRoot(), Getenv: os.Getenv, NetReady: watchNetwork}
+// consoleEnv is the launch.Env of the command-line launcher.
+func consoleEnv() launch.Env {
+	return launch.Env{ConfigDir: configDir(), CacheDir: launcherCacheRoot(), Getenv: os.Getenv, NetReady: watchNetwork}
 }
 
 var loginPage = template.Must(template.New("login").Parse(`<!doctype html>
@@ -50,7 +51,7 @@ var loginPage = template.Must(template.New("login").Parse(`<!doctype html>
 
 // writeLoginPage mints a token for req's webtmux and writes the page that
 // redeems it, returning the page's path.
-func writeLoginPage(req SignInRequest, ttl time.Duration, now time.Time) (string, error) {
+func writeLoginPage(req launch.SignInRequest, ttl time.Duration, now time.Time) (string, error) {
 	tok, err := req.Mint(ttl)
 	if err != nil {
 		return "", err
@@ -92,7 +93,7 @@ func sweepLoginPages(dir string, now time.Time) {
 // signIn opens a fresh login in the browser, or with req.NoBrowser prints
 // where it is. The page is removed once its token has expired, if this process
 // is still running then; otherwise the next sweep takes it.
-func signIn(req SignInRequest, defaultBrowser bool, out io.Writer) error {
+func signIn(req launch.SignInRequest, defaultBrowser bool, out io.Writer) error {
 	ttl := launchauth.LoginTTL
 	if req.NoBrowser {
 		ttl = noBrowserLoginTTL
@@ -123,17 +124,17 @@ func signIn(req SignInRequest, defaultBrowser bool, out io.Writer) error {
 // loginCommand is --login: sign a browser in to the webtmux a running launcher
 // started for target, using the key saved for it. No SSH and no probe — the
 // key, the local port and the saved URL path are all it needs.
-func loginCommand(o *options) error {
+func loginCommand(o *launch.Options) error {
 	// The same config run() chose for this target (see its runner selection).
-	key, what := o.target, fmt.Sprintf("%q", o.target)
-	distro, isWSL := parseWSLTarget(runtime.GOOS, o.target)
+	key, what := o.Target(), fmt.Sprintf("%q", o.Target())
+	distro, isWSL := parseWSLTarget(runtime.GOOS, o.Target())
 	switch {
-	case !o.forceSSH && (isWSL || runtime.GOOS == "windows" && isLocalTarget(o.target)):
+	case !o.ForceSSH() && (isWSL || runtime.GOOS == "windows" && isLocalTarget(o.Target())):
 		key, what = "@"+wslLabel(distro), "WSL"
-	case !o.forceSSH && isLocalTarget(o.target):
+	case !o.ForceSSH() && isLocalTarget(o.Target()):
 		key, what = localConfigKey, "this machine"
 	}
-	return Login(o, Deps{ConfigKey: key, UI: consoleUI{defaultBrowser: o.defBrowser}, Env: consoleEnv()}, what)
+	return launch.Login(o, launch.Deps{ConfigKey: key, UI: consoleUI{defaultBrowser: o.DefaultBrowser()}, Env: consoleEnv()}, what)
 }
 
 // localName labels this machine's URL: its short host name.

@@ -32,24 +32,6 @@ func TestIsLocalTarget(t *testing.T) {
 	}
 }
 
-func TestParseArgsWithoutTarget(t *testing.T) {
-	o, err := parseArgs([]string{"--no-browser"})
-	if err != nil || o.target != "" || len(o.tmuxArgs) != 0 {
-		t.Fatalf("no target should mean this machine: %+v %v", o, err)
-	}
-	o, err = parseArgs([]string{"--", "htop"})
-	if err != nil || o.target != "" || strings.Join(o.tmuxArgs, " ") != "htop" {
-		t.Fatalf("`-- cmd` with no target: %+v %v", o, err)
-	}
-	o, err = parseArgs([]string{"box", "--", "htop"})
-	if err != nil || o.target != "box" || strings.Join(o.tmuxArgs, " ") != "htop" {
-		t.Fatalf("target then args: %+v %v", o, err)
-	}
-	if _, err := parseArgs([]string{"--ssh"}); err == nil {
-		t.Fatal("--ssh with no target must be refused")
-	}
-}
-
 // The local runner runs commands with sh, starts them in $HOME and strips the
 // TMUX the launcher may have inherited (the attach script would refuse to nest).
 func TestLocalRunnerRunsWithoutSSH(t *testing.T) {
@@ -68,14 +50,5 @@ func TestLocalRunnerRunsWithoutSSH(t *testing.T) {
 	cmd := r.TunnelCommand(context.Background(), 1, "127.0.0.1:2", "true")
 	if strings.Contains(strings.Join(cmd.Args, " "), "ssh") || strings.Contains(strings.Join(cmd.Args, " "), "-L") {
 		t.Errorf("local tunnel command must not ssh or forward: %v", cmd.Args)
-	}
-}
-
-func TestDirectLineSaysThereIsNoTunnel(t *testing.T) {
-	l := directLine(4242, "restarts")
-	for _, want := range []string{"tunnel: none", "127.0.0.1:4242 on this machine", "every 5s", "restarts"} {
-		if !strings.Contains(l, want) {
-			t.Errorf("direct line lacks %q: %s", want, l)
-		}
 	}
 }

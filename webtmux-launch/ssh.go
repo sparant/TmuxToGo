@@ -19,6 +19,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"webtmux/pkg/launch"
 )
 
 type sshRunner struct {
@@ -74,7 +76,7 @@ func (r *sshRunner) command(ctx context.Context, args []string, remote string) *
 	}
 	if r.local {
 		if r.verbose {
-			fmt.Fprintf(r.stderr, "+ sh -c %s\n", shellQuote(remote))
+			fmt.Fprintf(r.stderr, "+ sh -c %s\n", launch.ShellQuote(remote))
 		}
 		cmd := exec.CommandContext(ctx, "/bin/sh", "-c", remote)
 		cmd.Dir = homeDir()
@@ -265,7 +267,7 @@ func (r *sshRunner) TunnelCommand(ctx context.Context, localPort int, forwardTo 
 // test's stand-in.
 type tunnelBuilder func(ctx context.Context, localPort int, forwardTo, remote string) *exec.Cmd
 
-// execAttempt is an Attempt that is one process: ssh with its -L forward, or
+// execAttempt is a launch.Attempt that is one process: ssh with its -L forward, or
 // in local mode the command itself.
 type execAttempt struct {
 	cmd *exec.Cmd
@@ -278,8 +280,8 @@ type execAttempt struct {
 // made by build. With forward, each attempt gets a private local port for its
 // -L; the launcher's own front (front.go) owns the browser's port and reaches
 // the forward through Dial.
-func execStart(build tunnelBuilder, forward bool) func(context.Context, AttemptSpec) (Attempt, error) {
-	return func(ctx context.Context, spec AttemptSpec) (Attempt, error) {
+func execStart(build tunnelBuilder, forward bool) func(context.Context, launch.AttemptSpec) (launch.Attempt, error) {
+	return func(ctx context.Context, spec launch.AttemptSpec) (launch.Attempt, error) {
 		a := &execAttempt{}
 		if forward {
 			p, err := freeLocalPort()
@@ -304,7 +306,7 @@ func execStart(build tunnelBuilder, forward bool) func(context.Context, AttemptS
 
 func (a *execAttempt) Dial(ctx context.Context) (net.Conn, error) {
 	if a.inner == 0 {
-		return nil, errNoForward
+		return nil, launch.ErrNoForward
 	}
 	var d net.Dialer
 	return d.DialContext(ctx, "tcp", fmt.Sprintf("127.0.0.1:%d", a.inner))
@@ -318,11 +320,11 @@ func (a *execAttempt) Kill() { _ = a.cmd.Process.Kill() }
 // binding it. ssh names the port it could not bind
 // ("bind [127.0.0.1]:51234: Address already in use").
 func (a *execAttempt) ForwardCollision(stderrTail string) bool {
-	return a.inner != 0 && isPortCollision(stderrTail) && strings.Contains(stderrTail, fmt.Sprintf("]:%d:", a.inner))
+	return a.inner != 0 && launch.IsPortCollision(stderrTail) && strings.Contains(stderrTail, fmt.Sprintf("]:%d:", a.inner))
 }
 
 // Start begins one attempt: ssh carrying the forward and the remote command.
-func (r *sshRunner) Start(ctx context.Context, spec AttemptSpec) (Attempt, error) {
+func (r *sshRunner) Start(ctx context.Context, spec launch.AttemptSpec) (launch.Attempt, error) {
 	return execStart(r.TunnelCommand, !r.local)(ctx, spec)
 }
 
@@ -347,4 +349,14 @@ func (r *sshRunner) Shutdown(ctx context.Context) {
 	args := append(r.baseArgs(), "-O", "exit", r.target)
 	_ = exec.CommandContext(ctx, "ssh", args...).Run()
 	_ = os.Remove(r.controlPath)
+}
+
+// freeLocalPort asks the kernel for one: bind 127.0.0.1:0, read the port, close.
+func freeLocalPort() (int, error) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return 0, fmt.Errorf("cannot allocate a local port: %v", err)
+	}
+	defer l.Close()
+	return l.Addr().(*net.TCPAddr).Port, nil
 }

@@ -8,6 +8,8 @@ import (
 	"io"
 	"os"
 	"time"
+
+	"webtmux/pkg/launch"
 )
 
 type consoleUI struct {
@@ -30,7 +32,7 @@ func (consoleUI) Confirm(question, noTTYHint string) (bool, error) {
 
 // SignIn opens the installed Chrome app while the last login's cookie still
 // holds, and otherwise a fresh login in the browser (see login.go).
-func (u consoleUI) SignIn(req SignInRequest) error {
+func (u consoleUI) SignIn(req launch.SignInRequest) error {
 	out := u.Out()
 	if !req.Explicit && !req.NoBrowser && !u.defaultBrowser && openSignedInApp(req, out) {
 		u.appHint(req.URL)
@@ -66,7 +68,7 @@ func (u consoleUI) appHint(url string) {
 
 // openSignedInApp opens the installed Chrome app for req's page instead of a
 // login, while the last login's cookie still holds (see chromeapp.go).
-func openSignedInApp(req SignInRequest, out io.Writer) bool {
+func openSignedInApp(req launch.SignInRequest, out io.Writer) bool {
 	if !signedInFor(req.SignedIn, time.Now()) || !openChromeApp(req.URL) {
 		return false
 	}
