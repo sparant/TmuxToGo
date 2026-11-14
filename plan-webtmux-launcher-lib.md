@@ -199,9 +199,9 @@ type Attempt interface {
 - [x] **P0** **L3.1** A fake-Transport test suite in `pkg/launch` covering launch, adopt,
   port-collision reallocation, health-check bounce and network-change reconnect. It runs with no ssh
   and no network. ~45m Done 2026-11-13: `pkg/launch/fake_transport_test.go`, five tests, ~2 s: launch through `Run` (probe, deploy from a build directory, session, key on stdin, a browser request through the front and `Dial`, sign-in token redeems, states in order), adopt, a taken remote port moving socket/command/config, a `NetReady`-triggered reconnect (through `Run`), and a health-check bounce (supervisor with short `healthEvery`). Checked that unwiring `Env.NetReady` fails the reconnect test; `go test -race ./pkg/launch/` clean.
-- [ ] **P0** **L3.2** Full regression: `go vet ./...`, `go test ./...`, `make test`, `make launcher`
+- [x] **P0** **L3.2** Full regression: `go vet ./...`, `go test ./...`, `make test`, `make launcher`
   (static for all targets; `CGO_ENABLED=0` still builds). Compare `--help` output and a `--verbose`
-  dry run against the baseline. ~30m
+  dry run against the baseline. ~30m Done 2026-11-13 (golang:1.23.12 image, plus tmux and node where needed): `go vet ./...` clean; `go test ./...` green (one earlier run saw a `pkg/tmux` failure, a package this branch does not touch; it passed on every rerun and at `58c3444` in the same image); `make test` (JS, hooks, assets, Go) exit 0; `make -C webtmux-launch release` builds all five platforms with `CGO_ENABLED=0`, static, and `-X main.DefaultWebtmuxVersion`/`main.DefaultSource` reach the library (flag default, source error); `webtmux-launch/test/run.sh` e2e 90 passed, 0 failed, 4 skipped (the usual: no unshare, `WTL_LONG`, release fetch deferred). Console vs `58c3444`: `--help`, `--version`, flag errors, `--verbose` and failing runs, plus a live local launch, relaunch, adopt and `--login` against a stand-in webtmux, timestamps/ports normalised: identical.
 - [x] **P0** **L3.3** Self-containment check, kept as a test: `go list -deps ./pkg/launch` lists
   only the standard library and `webtmux/pkg/...`. The package builds with `GOOS=ios` set aside
   (no `exec.Command` of `ssh`, no netlink/routing sockets in the library; those stay in the CLI). ~25m Done 2026-11-13: `pkg/launch/selfcontained_test.go`. `go list -deps` (non-standard) is `webtmux/pkg/launch` + `webtmux/pkg/launchauth`; the package itself imports no `os/exec`, `os/signal`, `syscall`, `plugin` or `unsafe` and no file has a build constraint (checked that a planted file fails it); `CGO_ENABLED=0 GOOS=ios GOARCH=arm64 go build ./pkg/launch/` compiles (kept as a test). `go vet` with `GOOS=ios` refuses without cgo ("requires external (cgo) linking"), so the ios check is `go build`, which for a non-main package compiles fully with no link; `go vet` passes for darwin/arm64, windows/amd64 and android/arm64.
@@ -218,4 +218,4 @@ type Attempt interface {
 
 ## Next steps
 
-Start at L0.1.
+L3.4 (the user, on the Air), then L4.1 (merge).
