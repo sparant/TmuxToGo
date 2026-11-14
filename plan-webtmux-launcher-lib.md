@@ -202,9 +202,9 @@ type Attempt interface {
 - [ ] **P0** **L3.2** Full regression: `go vet ./...`, `go test ./...`, `make test`, `make launcher`
   (static for all targets; `CGO_ENABLED=0` still builds). Compare `--help` output and a `--verbose`
   dry run against the baseline. ~30m
-- [ ] **P0** **L3.3** Self-containment check, kept as a test: `go list -deps ./pkg/launch` lists
+- [x] **P0** **L3.3** Self-containment check, kept as a test: `go list -deps ./pkg/launch` lists
   only the standard library and `webtmux/pkg/...`. The package builds with `GOOS=ios` set aside
-  (no `exec.Command` of `ssh`, no netlink/routing sockets in the library; those stay in the CLI). ~25m
+  (no `exec.Command` of `ssh`, no netlink/routing sockets in the library; those stay in the CLI). ~25m Done 2026-11-13: `pkg/launch/selfcontained_test.go`. `go list -deps` (non-standard) is `webtmux/pkg/launch` + `webtmux/pkg/launchauth`; the package itself imports no `os/exec`, `os/signal`, `syscall`, `plugin` or `unsafe` and no file has a build constraint (checked that a planted file fails it); `CGO_ENABLED=0 GOOS=ios GOARCH=arm64 go build ./pkg/launch/` compiles (kept as a test). `go vet` with `GOOS=ios` refuses without cgo ("requires external (cgo) linking"), so the ios check is `go build`, which for a non-main package compiles fully with no link; `go vet` passes for darwin/arm64, windows/amd64 and android/arm64.
 - [ ] **P1** **L3.4** The user runs the rebuilt launcher from the Air once (`scripts/webtmux-publish.sh feat/launcher-lib`,
   then `bash ~/scripts/webtmux-copy-to-mac.sh`): it connects, survives a Wi-Fi toggle, and signs in. ~15m + user time
 
