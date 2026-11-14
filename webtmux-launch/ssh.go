@@ -348,8 +348,3 @@ func (r *sshRunner) Shutdown(ctx context.Context) {
 	_ = exec.CommandContext(ctx, "ssh", args...).Run()
 	_ = os.Remove(r.controlPath)
 }
-
-// shellQuote wraps a string for safe interpolation into a remote sh command.
-func shellQuote(s string) string {
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
-}

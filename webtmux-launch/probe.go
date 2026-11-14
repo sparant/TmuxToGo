@@ -378,3 +378,32 @@ func (p *probe) durabilityWarning() string {
 		"        3. accept it — for a laptop-driven workflow this may be perfectly fine",
 	}, "\n")
 }
+
+// tmuxInstallHint says how to install tmux on the target, from its `uname -s`
+// and /etc/os-release ID.
+func tmuxInstallHint(targetOS, distro string) string {
+	switch {
+	case targetOS == "Darwin":
+		// macOS has no tmux and no package manager of its own; Homebrew is the
+		// common answer, MacPorts the other.
+		return "brew install tmux   (no Homebrew? see https://brew.sh — or with MacPorts: sudo port install tmux)"
+	case targetOS == "FreeBSD":
+		return "sudo pkg install tmux"
+	}
+	switch distro {
+	case "debian", "ubuntu", "raspbian", "linuxmint", "pop":
+		return "sudo apt install tmux"
+	case "fedora", "rhel", "centos", "rocky", "almalinux":
+		return "sudo dnf install tmux"
+	case "arch", "manjaro":
+		return "sudo pacman -S tmux"
+	case "alpine":
+		return "sudo apk add tmux"
+	case "opensuse", "opensuse-leap", "opensuse-tumbleweed", "sles":
+		return "sudo zypper install tmux"
+	case "":
+		return "your package manager's tmux package"
+	default:
+		return "your package manager's tmux package (" + distro + ")"
+	}
+}

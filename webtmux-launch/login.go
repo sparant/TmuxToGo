@@ -133,7 +133,7 @@ func loginCommand(o *options) error {
 	case !o.forceSSH && isLocalTarget(o.target):
 		key, what = localConfigKey, "this machine"
 	}
-	return login(o, key, what, consoleUI{defaultBrowser: o.defBrowser}, consoleEnv())
+	return Login(o, Deps{ConfigKey: key, UI: consoleUI{defaultBrowser: o.defBrowser}, Env: consoleEnv()}, what)
 }
 
 // localName labels this machine's URL: its short host name.

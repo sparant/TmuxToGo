@@ -1,9 +1,10 @@
 package main
 
 // Prerequisites the launcher cannot supply itself — an ssh client here, tmux
-// on the target — and how to get them on each OS. Checked before the first
-// step that needs them, so the user is told what to install instead of seeing
-// `exec: "ssh": executable file not found` or a probe that cannot find tmux.
+// on the target (tmuxInstallHint, in probe.go) — and how to get them on each
+// OS. Checked before the first step that needs them, so the user is told what
+// to install instead of seeing `exec: "ssh": executable file not found` or a
+// probe that cannot find tmux.
 
 import (
 	"fmt"
@@ -36,35 +37,6 @@ func sshInstallHint(goos string) string {
 	default:
 		return "install your distro's OpenSSH client, e.g. sudo apt install openssh-client " +
 			"(dnf/zypper: openssh-clients, pacman: openssh, apk: openssh-client)"
-	}
-}
-
-// tmuxInstallHint says how to install tmux on the target, from its `uname -s`
-// and /etc/os-release ID.
-func tmuxInstallHint(targetOS, distro string) string {
-	switch {
-	case targetOS == "Darwin":
-		// macOS has no tmux and no package manager of its own; Homebrew is the
-		// common answer, MacPorts the other.
-		return "brew install tmux   (no Homebrew? see https://brew.sh — or with MacPorts: sudo port install tmux)"
-	case targetOS == "FreeBSD":
-		return "sudo pkg install tmux"
-	}
-	switch distro {
-	case "debian", "ubuntu", "raspbian", "linuxmint", "pop":
-		return "sudo apt install tmux"
-	case "fedora", "rhel", "centos", "rocky", "almalinux":
-		return "sudo dnf install tmux"
-	case "arch", "manjaro":
-		return "sudo pacman -S tmux"
-	case "alpine":
-		return "sudo apk add tmux"
-	case "opensuse", "opensuse-leap", "opensuse-tumbleweed", "sles":
-		return "sudo zypper install tmux"
-	case "":
-		return "your package manager's tmux package"
-	default:
-		return "your package manager's tmux package (" + distro + ")"
 	}
 }
 
