@@ -245,6 +245,10 @@ Pieces:
   connection, dismissed for good by a tap, revealed by a 0.75 s hold and cancelled by a
   hotkey, and explaining whatever the pointer is near while hotkeys and clicks still
   work),
+  `verify-phone-width.js` (the first look at 402px with touch: sidebar closed, no help
+  unasked, the help brought up says tap anywhere and a tap or a passed-through Enter
+  dismisses it, a sidebar opened on purpose survives a reload; a fingers-only 820px
+  tablet gets the touch card unasked; 1400px desktop unchanged),
   `verify-preview-glow.js` (whatever starts a preview, the region showing it throbs
   cyan and every other control for that window glows, except the one it came from),
   `verify-preview-bar-resize.js` (the preview bar's grip: a live drag resize that the

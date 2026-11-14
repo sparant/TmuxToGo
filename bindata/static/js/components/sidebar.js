@@ -28,6 +28,7 @@ import { placeGroups, rowKeyOf } from '../mark-groups.js';
 import { SidebarCopy, SIDEBAR_COPY_CSS, COPY_PEEK_TAG } from './sidebar-copy.js';
 import { isCoarsePointer } from '../touch-bubble.js';
 import { BOTTOM_BAR_EVENT, loadBottomBar, setBottomBar } from '../bottom-bar.js';
+import { initialSidebarCollapsed } from '../phone-width.js';
 
 // How many renders revealWindow's "scroll this row into view" waits for its row to
 // appear. A cross-session reveal needs the new session's window list to arrive, which
@@ -730,8 +731,10 @@ class WebtmuxSidebar extends LitElement {
     this._tip = new Tip(this);  // shared hover hint — see tooltip.js
     this._confirm = new ConfirmPopup(this);  // kill confirmations — see confirm-popup.js
     // Collapsed is per-client viewport state (a reload restores YOUR collapse, it
-    // must not leak to other browsers) → ClientStore, not the shared blob.
-    this.collapsed = !!clientStore.section('sidebar').collapsed;
+    // must not leak to other browsers) → ClientStore, not the shared blob. With no
+    // collapse of yours stored, a phone-width screen starts with the panel closed:
+    // open, it would cover most of the terminal (phone-width.js).
+    this.collapsed = initialSidebarCollapsed(clientStore.section('sidebar').collapsed);
     // overlay (hover vs side-by-side) and pinned are shared sidebar prefs → the
     // shared StateStore. Read synchronously from its offline cache; a later remote
     // blob re-applies via the subscription below.
@@ -901,8 +904,11 @@ class WebtmuxSidebar extends LitElement {
       // Persist collapse per-client (ephemeral, per-tab) so a reload restores it
       // without leaking to other browsers or thrashing the shared tmux blob. A peek
       // persists nothing: the panel was never opened, and a reload that restored it
-      // would turn a two-second glance into a panel you now have to close.
-      if (!this._peeking) clientStore.patchSection('sidebar', { collapsed: this.collapsed });
+      // would turn a two-second glance into a panel you now have to close. Nor does
+      // the first render: that is the default, not a choice, and storing it would
+      // pin a tab opened wide to an open panel after it is narrowed and reloaded.
+      const first = changedProperties.get('collapsed') === undefined;
+      if (!this._peeking && !first) clientStore.patchSection('sidebar', { collapsed: this.collapsed });
       // Keep the toolbar's toggle icon in sync with our collapsed state.
       this.dispatchEvent(new CustomEvent('webtmux-sidebar-collapsed', {
         bubbles: true, composed: true, detail: { collapsed: this.collapsed, peek: this._peeking },

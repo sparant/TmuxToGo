@@ -83,7 +83,7 @@ Hold `Ctrl+Option` (`Ctrl+Alt` off a Mac) for a second, with no other key, and w
 - **Nothing is hidden.** Every control is either explained up front or belongs to an outlined section. Move the mouse toward a section (the recents strip, the toolbar's tools, the sidebar, the preview bar, Exposé's header) and it opens into a note per control, while everything else steps back out of the way. A dense group, like the toolbar buttons or the sidebar's rows, becomes a numbered legend instead of a tangle of arrows.
 - **Point at anything for the full story.** The control under the mouse is outlined boldly, and its note grows that control's own tooltip text.
 - **It never gets in the way.** Keys and clicks keep working while it is up, and the notes follow what is on screen: press `Ctrl+Option+F` with it showing and it switches to explaining Exposé. Let go of the keys and it is gone.
-- **It introduces itself.** Every new browser tab shows it once on connecting, until you tap `Ctrl+Option`, press Enter or Esc, or click *Got it*. `Ctrl+Option+?` brings it back the same way without holding.
+- **It introduces itself.** Every new browser tab shows it once on connecting, until you tap `Ctrl+Option`, press Enter or Esc, or click *Got it*. `Ctrl+Option+?` brings it back the same way without holding. On a phone-width screen (under 660px) it does not show unasked; on a touch-only device it says *Tap anywhere to dismiss*, a tap anywhere does, and an Enter or Esc that closes it still reaches the terminal.
 
 ### Windows View in Sidebar
 
@@ -353,7 +353,7 @@ The file you want is usually on the tmux machine — a build artifact, a log, a 
 ![The shortcuts overlay (Ctrl+Alt+K): every global chord with modifier labels matching your OS](screenshots/keyboard-shortcuts.jpg)
 
 - A shortcuts overlay (Ctrl+Alt+K) lists every hotkey with modifier labels matching your OS (⌃⌥ on Mac).
-- **Hold Ctrl+Alt (⌃⌥) for a moment with no other key** and a help overlay dims the terminal and points at every part of the screen with a note and its keys. Each area starts as one outline; move the pointer toward it and it opens into a note per control (a recents tab's stoplight, age, ×, drag…). It follows whatever is on screen — Exposé, the sidebar, the preview bar, split views — keys and clicks keep working while it is up, and letting go hides it. Ctrl+Alt+? brings it up without holding (tap Ctrl+Alt to dismiss), and each new tab's first connection shows it that way unasked.
+- **Hold Ctrl+Alt (⌃⌥) for a moment with no other key** and a help overlay dims the terminal and points at every part of the screen with a note and its keys. Each area starts as one outline; move the pointer toward it and it opens into a note per control (a recents tab's stoplight, age, ×, drag…). It follows whatever is on screen — Exposé, the sidebar, the preview bar, split views — keys and clicks keep working while it is up, and letting go hides it. Ctrl+Alt+? brings it up without holding (tap Ctrl+Alt to dismiss), and each new tab's first connection shows it that way unasked (not on a phone-width screen, under 660px, where the sidebar also starts closed; a touch-only device gets a tap-anywhere-to-dismiss card).
 - Global Ctrl+Alt chords use the same key tmux uses after its `Ctrl+b` prefix, wherever tmux has one:
 
   | Keys (after Ctrl+Alt) | Does | tmux |

@@ -19,11 +19,17 @@
 // Rendering is two passes: the notes are drawn, measured, and only then placed
 // (help-layout.js placeCallouts) — their size depends on their text, and placing
 // without measuring is how notes end up on top of each other.
+//
+// On a touch-only device or a phone-width screen (phone-width.js) it speaks
+// touch: a tap anywhere dismisses the unasked overlay, the card says so instead
+// of naming keys and a pointer the device may not have, and an Enter or Escape
+// that closes it still reaches the terminal. Phone width never shows it unasked.
 import { LitElement, html, svg, css } from 'lit';
 import { HelpHold } from '../help-hold.js';
 import { placeBestOrder, nearestSection, union, facing } from '../help-layout.js';
 import { helpSections } from '../help-spots.js';
 import { MOD_CHIPS, MOD_LABEL } from '../os.js';
+import { helpSpeaksTouch, helpShowsFirstRun } from '../phone-width.js';
 
 const SEEN_KEY = 'webtmux-help-seen';
 const REFRESH_MS = 250;          // re-read the UI this often while up (it changes under us)
@@ -238,29 +244,43 @@ class WebtmuxHelp extends LitElement {
     this._sig = '';
     this._setKey = '';
     this._squeezed = new Set();
+    this._touch = false;       // speaking touch (phone-width.js helpSpeaksTouch)
     this.hold = new HelpHold((mode) => this._setMode(mode));
     this._onKeyDown = (e) => {
       // The unasked (first-run / ⌃⌥?) overlay also goes on a plain Enter or Escape —
       // the keys anyone tries first to close something. That key is spent closing
       // it: it never reaches the terminal (this listener runs before every other).
+      // Speaking touch, the card never asked for a key, so the key goes on to the
+      // terminal it was typed for.
       if (this.mode === 'sticky' && (e.key === 'Enter' || e.key === 'Escape')
           && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
-        e.preventDefault();
-        e.stopImmediatePropagation();
+        if (!this._touch) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+        }
         this._dismiss();
         return;
       }
       this.hold.keydown(e);
     };
     this._onKeyUp = (e) => this.hold.keyup(e);
-    this._onPointerDown = (e) => this.hold.pointerdown(e);
+    this._onPointerDown = (e) => {
+      this.hold.pointerdown(e);
+      // A finger has no chord to tap: touching anywhere is the dismissal. The touch
+      // itself still goes through to whatever is under it, like every other event.
+      if (this.mode === 'sticky' && (e.pointerType === 'touch' || this._touch)) this._dismiss();
+    };
     this._onPointerMove = (e) => {
       this.hold.pointermove(e);
       this._pointer = { x: e.clientX, y: e.clientY };
       if (this.mode) this._schedule();
     };
     this._onBlur = () => this.hold.blur();
-    this._onResize = () => { if (this.mode) this._schedule(); };
+    this._onResize = () => {
+      if (!this.mode) return;
+      this._touch = helpSpeaksTouch();
+      this._schedule();
+    };
   }
 
   connectedCallback() {
@@ -290,6 +310,8 @@ class WebtmuxHelp extends LitElement {
     // A browser under automation (the screenshot/gif harness) would get it on
     // every fresh context and photobomb each still; '#wt-help' asks for it anyway.
     if (navigator.webdriver && !location.hash.includes('wt-help')) return;
+    // Not at phone width (phone-width.js): ⌃⌥? still shows it there.
+    if (!helpShowsFirstRun()) return;
     this.hold.showSticky();
   }
 
@@ -306,6 +328,7 @@ class WebtmuxHelp extends LitElement {
     clearInterval(this._tick);
     this._tick = null;
     if (mode) {
+      this._touch = helpSpeaksTouch();
       this._tick = setInterval(() => this._refresh(), REFRESH_MS);
       this._refresh();
     } else {
@@ -485,7 +508,7 @@ class WebtmuxHelp extends LitElement {
     this.requestUpdate();
   }
 
-  _sizeKey(it) { return `${it.id}|${it.kind}|${it.compact ? 1 : 0}|${this.mode}|${it.hot ? 1 : 0}|${(it.tip || '').length}`; }
+  _sizeKey(it) { return `${it.id}|${it.kind}|${it.compact ? 1 : 0}|${this.mode}${this._touch ? '-touch' : ''}|${it.hot ? 1 : 0}|${(it.tip || '').length}`; }
 
   // A size change re-places on the next frame, never synchronously: lit chains
   // updates as microtasks, so a layout that kept changing sizes would otherwise
@@ -532,21 +555,23 @@ class WebtmuxHelp extends LitElement {
     }
     const s = it.spot;
     if (it.compact) {
-      const tail = s.brief || (s.details?.length || s.inside ? 'point here' : '');
+      // Speaking touch there is no pointer to point with, and a tap dismisses.
+      const tail = s.brief || (!this._touch && (s.details?.length || s.inside) ? 'point here' : '');
       return html`<div class=${cls} data-key=${key} style=${pos}>${num}<span class="title">${s.title}</span>${tail ? html`<span class="more"> · ${tail}</span>` : ''}</div>`;
     }
     return html`<div class=${cls} data-key=${key} style=${pos}>
       <div class="title">${num}${s.title}</div>
-      ${s.text ? html`<div class="text">${s.text}</div>` : ''}
+      ${s.text ? html`<div class="text">${this._touch ? untilPoint(s.text) : s.text}</div>` : ''}
       ${it.kind === 'section' && s.details?.length && !it.hot ? '' : this._keys(s.keys)}
       ${tip}
-      ${s.details?.length && it.kind !== 'open' ? html`<div class="more">Move the pointer here for each part.</div>` : ''}
+      ${s.details?.length && it.kind !== 'open' && !this._touch ? html`<div class="more">Move the pointer here for each part.</div>` : ''}
     </div>`;
   }
 
   _intro(cls, key, pos, compact) {
     const mods = html`${MOD_CHIPS.map((c) => html`<kbd>${c}</kbd>`)}`;
     const sticky = this.mode === 'sticky';
+    if (this._touch) return this._touchIntro(cls, key, pos, compact, sticky, mods);
     if (compact) {
       return html`<div class=${cls} data-key=${key} style=${pos}><span class="title">webtmux help</span>
         <span class="more"> · ${sticky ? html`tap ${mods} to dismiss` : html`let go of ${mods} to hide`} · all keys ${mods}<kbd>K</kbd></span></div>`;
@@ -559,6 +584,23 @@ class WebtmuxHelp extends LitElement {
       <p>Keys and clicks still work while this is up — try ${MOD_CHIPS.map((c) => html`<kbd>${c}</kbd>`)}<kbd>F</kbd>.</p>
       <p>Every shortcut, listed: ${MOD_CHIPS.map((c) => html`<kbd>${c}</kbd>`)}<kbd>K</kbd> · this help without holding: ${MOD_CHIPS.map((c) => html`<kbd>${c}</kbd>`)}<kbd>?</kbd></p>
       ${sticky ? html`<div class="dismiss">Tap ${mods} to dismiss <button @click=${() => this._dismiss()} aria-label="Dismiss help (or tap ${MOD_LABEL})">Got it</button></div>` : ''}
+    </div>`;
+  }
+
+  // The card on a touch-only or phone-width screen: what the outlines are and how
+  // to close it, with the keys mentioned only as what a keyboard, if attached, adds.
+  _touchIntro(cls, key, pos, compact, sticky, mods) {
+    const close = sticky ? 'Tap anywhere to dismiss' : html`Let go of ${mods} to hide`;
+    if (compact) {
+      return html`<div class=${cls} data-key=${key} style=${pos}><span class="title">webtmux help</span>
+        <span class="more"> · ${close}</span></div>`;
+    }
+    return html`<div class=${cls} data-key=${key} style=${pos}>
+      <h2>webtmux help</h2>
+      <p>The outlined parts of the screen are explained in the notes beside them.</p>
+      <p>With a keyboard attached, hold ${mods} to bring this back; ${mods}<kbd>K</kbd> lists every shortcut.</p>
+      ${sticky ? html`<div class="dismiss">${close} <button @click=${() => this._dismiss()} aria-label="Dismiss help">Got it</button></div>`
+        : html`<div class="dismiss">${close}</div>`}
     </div>`;
   }
 
@@ -602,6 +644,12 @@ class WebtmuxHelp extends LitElement {
 function rank(it) {
   if (it.hot && it.kind !== 'intro') return 0.5;
   return { intro: 0, detail: 1, open: 2, section: 3, inside: 4 }[it.kind] ?? 5;
+}
+
+// A section's text without its closing "Point here for …" — said to a finger,
+// which has nothing to point with and dismisses the overlay with a tap.
+function untilPoint(text) {
+  return text.replace(/\s*Point here[^.]*\.\s*$/, '');
 }
 
 // A gentle bow in the arrow so a fan of them reads as separate strokes.
