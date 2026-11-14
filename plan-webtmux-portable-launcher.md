@@ -3,6 +3,13 @@
 `plan-webtmux-portable-launcher.md` — subplan of `plan-webtmux-portable.md`, created
 2026-07-25.
 
+**Status note (2026-11-13):** 36/38. The two open tasks, 3.15e and 3.21, are verification-only
+and were waived by the user for `plan-webtmux-launcher-lib.md`, which moves this code into
+`pkg/launch` without changing the CLI's behaviour. When 3.15e is written, write it against
+`pkg/launch`. The fetch path it covers is also what the iPhone app (`/workspace/webtmux-ios`)
+relies on to install webtmux on a server that has none, so a published release (Stages 0 and 2)
+is required before that app is submitted to the App Store.
+
 ## Goal
 
 One command on a Mac that: works out which webtmux the target machine needs, gets it from

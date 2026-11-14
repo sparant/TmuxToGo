@@ -25,15 +25,30 @@ waiver here, so two plans aren't editing `webtmux-launch/` with different intent
 grep -c '^\s*- \[ \]' /workspace/webtmux/plan-webtmux-portable-launcher.md   # expect 0, or waive below
 ```
 
-Waiver (fill in if proceeding with 2 open): _________________________
+Waiver (fill in if proceeding with 2 open): the user waived both items on 2026-11-13 for the
+launcher split (`plan-webtmux-launcher-lib.md`), which this stage builds on. The same waiver
+applies here.
+
+**Second prerequisite (added 2026-11-13):** the extraction of decision 1 is done by
+`plan-webtmux-launcher-lib.md`, which also serves the iPhone app. Wait for it:
+
+```bash
+git -C /workspace/webtmux cat-file -e local-main:pkg/launch/session.go   # the library has landed
+```
 
 ## Design decisions (settled)
 
 1. **Extract, don't rewrite.** `webtmux-launch/` is `package main` with target-scoped structs
    (`sshRunner`, `probe`, `deployment`, `supervisor`, `targetConfig`) that are already the right
    shape — they just each assume one target. Extract them to an importable package
-   (`webtmux-launch/internal/target` or `pkg/launch`) and keep `main.go` as a thin CLI over it.
-   The hub imports the same package. One implementation, two front-ends.
+   (`pkg/launch`) and keep `main.go` as a thin CLI over it.
+   The hub imports the same package. One implementation, three front-ends: the CLI, the hub, and
+   the iPhone app. **Done by `plan-webtmux-launcher-lib.md`** (2026-11-13), which fixes three
+   seams the hub must use, not bypass: `Transport` (how commands and the forward reach the target;
+   the CLI's is the system `ssh`), `UI` (output, prompts, sign-in) and `Env` (config and cache
+   dirs, network-change signal). `pkg/launch` imports only the standard library and
+   `webtmux/pkg/*`, with no new module dependencies, because the iPhone app copies it into its own
+   repo. Hub-only code (the connection manager, the address book) belongs in `server/`, not there.
 2. **One `sshRunner` per target, N in one process.** Each already owns its own hashed
    `ControlPath` (`ssh.go:37-47`), so multiplexing per target is already isolated. The mux-master
    keepalive subtlety (`ssh.go:56-77`) applies unchanged per target.
@@ -80,12 +95,12 @@ Waiver (fill in if proceeding with 2 open): _________________________
 ### Phase 1 — extraction (P0)
 
 - [ ] **P0** 1.1 Create worktree; confirm gate and the prerequisite above. ~15m, Sonnet.
-- [ ] **P0** 1.2 Extract `sshRunner`, `probe`, `deployment`, `supervisor`, `targetConfig`,
-  `attachScript` and `resolveSource` into an importable package with exported surface; `main.go`
-  becomes a CLI over it. **Behaviour-preserving only** — the existing
-  `webtmux-launch/*_test.go` suite must pass untouched. ~45m, Opus.
-- [ ] **P0** 1.3 Introduce a `Connection` type owning one target's runner + config + supervisor +
-  lifecycle, with `Connect(ctx)`, `State()`, `Disconnect()`. This is the unit the hub holds N
+- [ ] **P0** 1.2 ~~Extract `sshRunner`, `probe`, `deployment`, `supervisor`, `targetConfig`,
+  `attachScript` and `resolveSource` into an importable package~~ **Delivered by
+  `plan-webtmux-launcher-lib.md`** as `pkg/launch`. Here: confirm it has landed (the second
+  prerequisite above) and read its package doc; tick this when that plan's L4.1 is done. ~10m, Sonnet.
+- [ ] **P0** 1.3 Introduce a `Connection` type (built on `launch.Session`, one exec-ssh
+  `Transport` per target) owning one target's runner + config + supervisor + lifecycle, with `Connect(ctx)`, `State()`, `Disconnect()`. This is the unit the hub holds N
   of. Table-tested with a fake runner. ~45m, Opus.
 - [ ] **P0** 1.4 Hub-side port allocator (decision 3): stable per target, collision-free across
   targets, persisted. ~45m, Opus.
@@ -101,7 +116,8 @@ Waiver (fill in if proceeding with 2 open): _________________________
   `DELETE <path>machines/<id>` disconnects (decision 6). Auth-wrapped. ~45m, Opus.
 - [ ] **P0** 2.3 Progress reporting: probe → deploy → session → tunnel → ready, streamed or
   polled, so a 12 MB first-time deploy shows progress rather than looking hung. The launcher
-  already prints these milestones; route them structurally instead of to stdout. ~45m, Opus.
+  already prints these milestones; route them structurally through `pkg/launch`'s `UI` seam and
+  its state callback instead of to stdout. ~45m, Opus.
 - [ ] **P0** 2.4 `needs-auth` state per decision 4, carrying ssh's own stderr (which
   `ssh.go:88-97` deliberately preserves — *"its messages are better than anything we would
   invent"*). ~45m, Opus.
@@ -118,7 +134,9 @@ Waiver (fill in if proceeding with 2 open): _________________________
   and a reorder. Auth-wrapped like the rest of `siteMux`. Deleting an entry whose machine is
   currently connected must be refused with a reason (disconnect first) — decision 6's
   distinction, enforced. ~45m, Opus.
-- [ ] **P0** 2.9 **Close the ssh port gap** (decision 10): add `Port` to the extracted runner
+- [ ] **P0** 2.9 **Close the ssh port gap** (decision 10): add `Port` to the CLI's exec-ssh
+  `Transport` (`webtmux-launch/execssh.go` after the split; the iPhone app's own transport already
+  takes a port)
   and emit `-p <port>` in `baseArgs()` when set. Assert with a golden-argv test that an unset
   port produces today's argv **byte-for-byte** across all six call sites — this function is on
   every ssh invocation and a stray flag breaks mux reuse. Add `identityFile` → `-i` the same

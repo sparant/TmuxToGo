@@ -87,8 +87,10 @@ savepath confinement, capture fan-out cap) and `-parse.md` (controller identity 
 limits) overlap this plan's surface only at the edges; Stage H carries explicit tasks to honour
 whichever of them has landed. `plan-webtmux-portable-{vendor,release,fork}.md` touch asset
 loading / build / remotes only — no overlap. `plan-webtmux-portable-launcher.md` is 36/38 with
-both remainders verification-only (3.15e deferred, 3.21 user-executed); Stage L extends
-`webtmux-launch/` and should be sequenced after those two are retired or explicitly waived.
+both remainders verification-only (3.15e deferred, 3.21 user-executed); the user waived both on
+2026-11-13. **Stage L's extraction is now its own plan, `plan-webtmux-launcher-lib.md`**
+(`pkg/launch`, shared with the standalone iPhone app in `/workspace/webtmux-ios`); Stage L gates
+on it landing and builds the hub's connection manager on top.
 
 ## Subplans — execute in this order
 
