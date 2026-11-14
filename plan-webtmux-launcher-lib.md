@@ -196,9 +196,9 @@ type Attempt interface {
 
 ## Phase L3: verification
 
-- [ ] **P0** **L3.1** A fake-Transport test suite in `pkg/launch` covering launch, adopt,
+- [x] **P0** **L3.1** A fake-Transport test suite in `pkg/launch` covering launch, adopt,
   port-collision reallocation, health-check bounce and network-change reconnect. It runs with no ssh
-  and no network. ~45m
+  and no network. ~45m Done 2026-11-13: `pkg/launch/fake_transport_test.go`, five tests, ~2 s: launch through `Run` (probe, deploy from a build directory, session, key on stdin, a browser request through the front and `Dial`, sign-in token redeems, states in order), adopt, a taken remote port moving socket/command/config, a `NetReady`-triggered reconnect (through `Run`), and a health-check bounce (supervisor with short `healthEvery`). Checked that unwiring `Env.NetReady` fails the reconnect test; `go test -race ./pkg/launch/` clean.
 - [ ] **P0** **L3.2** Full regression: `go vet ./...`, `go test ./...`, `make test`, `make launcher`
   (static for all targets; `CGO_ENABLED=0` still builds). Compare `--help` output and a `--verbose`
   dry run against the baseline. ~30m
