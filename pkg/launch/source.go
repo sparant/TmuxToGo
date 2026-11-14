@@ -216,6 +216,8 @@ type releaseSource struct {
 	cacheDir             string // ~/.cache/webtmux-launch/<version>
 	client               *http.Client
 	sums                 map[string]string // parsed SHA256SUMS, cached in memory
+	// advise words the advice after a failed fetch (Deps.Advise).
+	advise advisor
 	// urlBase is github.com unless Env.ReleaseURL (or a test) points it
 	// elsewhere. The release backend is the one path that cannot be run end
 	// to end until a release exists, so it gets a seam rather than being left
@@ -265,11 +267,11 @@ func (r *releaseSource) get(ctx context.Context, name string) (io.ReadCloser, er
 		if ctx.Err() != nil {
 			return nil, fetchCancelled(u, ctx)
 		}
-		return nil, fmt.Errorf("cannot reach %s: %v\n(no network? a warm ~/.cache/webtmux-launch works offline)", u, err)
+		return nil, errors.New(withAdvice(fmt.Sprintf("cannot reach %s: %v", u, err), "\n(", r.advise.say(AdviceOffline, ""), ")"))
 	}
 	if resp.StatusCode == http.StatusNotFound {
 		resp.Body.Close()
-		return nil, fmt.Errorf("404 at %s\n(no such release asset — check --webtmux-version)", u)
+		return nil, errors.New(withAdvice("404 at "+u+"\n(no such release asset", " — ", r.advise.say(AdviceNoSuchRelease, ""), "") + ")")
 	}
 	if resp.StatusCode != http.StatusOK {
 		resp.Body.Close()
@@ -576,11 +578,12 @@ func resolveSource(o *Options, getenv func(string) string, cacheRoot string) (So
 }
 
 // resolveSourceIn is resolveSource for a launch: the release source, when
-// that is what it picks, fetches from env's release URL.
-func resolveSourceIn(o *Options, env Env) (Source, string, error) {
+// that is what it picks, fetches from env's release URL and words its advice
+// with adv.
+func resolveSourceIn(o *Options, env Env, adv advisor) (Source, string, error) {
 	src, why, err := resolveSource(o, env.getenv, env.CacheDir)
 	if rs, ok := src.(*releaseSource); ok {
-		rs.urlBase = env.ReleaseURL
+		rs.urlBase, rs.advise = env.ReleaseURL, adv
 	}
 	return src, why, err
 }

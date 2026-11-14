@@ -40,6 +40,11 @@ type Deps struct {
 	// a short detail (see the package doc). It is called from several
 	// goroutines and must not block.
 	State func(kind, detail string)
+	// Advise words the advice that follows some messages — how to sign in
+	// again, pick another session, start the launcher's own webtmux — in the
+	// front-end's own terms; "" leaves it out (see Advice). nil is
+	// CommandLineAdvice, which names webtmux-launch and its flags.
+	Advise func(a Advice, arg string) string
 }
 
 // Run launches webtmux on the target, or connects to one already running
@@ -52,7 +57,7 @@ func Run(ctx context.Context, o *Options, d Deps) error {
 	if err := d.check(); err != nil {
 		return err
 	}
-	ui, env, state := d.UI, d.Env, stateFunc(d.State)
+	ui, env, state, adv := d.UI, d.Env, stateFunc(d.State), advisor(d.Advise)
 	// Validate an explicitly configured source BEFORE any SSH. Full resolution
 	// has to wait for the probe (the "beside the launcher" fallback needs the
 	// target's platform), but a typo'd directory should fail in milliseconds
@@ -99,7 +104,7 @@ func Run(ctx context.Context, o *Options, d Deps) error {
 	}
 
 	state.emit(StateProbing, ssh.Target())
-	p, err := runProbe(ctx, ssh, o.arch, o.tmuxPath)
+	p, err := runProbe(ctx, ssh, o.arch, o.tmuxPath, adv)
 	if err != nil {
 		return err
 	}
@@ -126,12 +131,12 @@ func Run(ctx context.Context, o *Options, d Deps) error {
 	// by detecting a durability problem, which is orthogonal and only changes
 	// what gets reported.
 	if !o.fresh {
-		adopted, err := pickInstance(adoptable(p.Instances, o.verbose, out), o.remotePort, ui)
+		adopted, err := pickInstance(adoptable(p.Instances, o.verbose, out), o.remotePort, ui, adv)
 		if err != nil {
 			return err
 		}
 		if adopted != nil {
-			return adopt(ctx, o, ssh, ui, env, state, p, cfg, adopted)
+			return adopt(ctx, o, ssh, ui, env, state, adv, p, cfg, adopted)
 		}
 	}
 	if o.adoptOnly {
@@ -139,7 +144,7 @@ func Run(ctx context.Context, o *Options, d Deps) error {
 	}
 
 	// --- step 3: nothing running, so decide which tmux session to attach to.
-	session, existed, why := pickSession(o.session, p)
+	session, existed, why := pickSession(o.session, p, adv)
 	if existed {
 		if why != "" {
 			fmt.Fprintf(out, "attaching to existing session %q — %s\n", session, why)
@@ -161,7 +166,7 @@ func Run(ctx context.Context, o *Options, d Deps) error {
 		fmt.Fprintln(out, portNote)
 	}
 	cfg.setSession(session)
-	return launch(ctx, o, ssh, ui, env, state, p, cfg, session)
+	return launch(ctx, o, ssh, ui, env, state, adv, p, cfg, session)
 }
 
 // check reports what Run and Login cannot do without.
@@ -182,7 +187,7 @@ func (d *Deps) check() error {
 // user is most likely to have arranged deliberately by installing webtmux there.
 // It is gated on the version matching what this launcher expects — an unknown
 // build is not a saving, it is a debugging session six months from now.
-func resolveBinary(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, state stateFunc, p *probe) (*deployment, error) {
+func resolveBinary(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, state stateFunc, adv advisor, p *probe) (*deployment, error) {
 	out := ui.Out()
 	if !o.forceCopy && p.WebtmuxPath != "" && webtmuxVersionMatches(p.WebtmuxVer, o.webtmuxVersion) {
 		dep := planDeploy(p, "")
@@ -196,7 +201,7 @@ func resolveBinary(ctx context.Context, o *Options, ssh Transport, ui UI, env En
 			p.WebtmuxPath, versionToken(p.WebtmuxVer), o.webtmuxVersion)
 	}
 
-	src, why, err := resolveSourceIn(o, env)
+	src, why, err := resolveSourceIn(o, env, adv)
 	if err != nil {
 		return nil, err
 	}
@@ -229,12 +234,12 @@ func resolveBinary(ctx context.Context, o *Options, ssh Transport, ui UI, env En
 		dir := rep.src.cacheDir
 		ok, askErr := ui.Confirm(
 			fmt.Sprintf("Trust the release as GitHub serves it now, and replace the cached copy in %s?", dir),
-			fmt.Sprintf("not trusted (no terminal to ask). To accept the release as it is now:\n  rm -rf %s\nand re-run.", dir))
+			withAdvice("not trusted (no terminal to ask).", " ", adv.say(AdviceRepublishedNoTerminal, dir), ""))
 		if askErr != nil {
 			return nil, askErr
 		}
 		if !ok {
-			return nil, fmt.Errorf("not trusted; nothing was installed. To accept it later: rm -rf %s and re-run", dir)
+			return nil, errors.New(withAdvice("not trusted; nothing was installed.", " ", adv.say(AdviceRepublishedRefused, dir), ""))
 		}
 		if err := rep.trust(); err != nil {
 			return nil, fmt.Errorf("updating %s: %v", dir, err)
@@ -267,9 +272,9 @@ func resolveBinary(ctx context.Context, o *Options, ssh Transport, ui UI, env En
 
 // launch is the primary path: the launcher works on a machine that has never
 // seen webtmux — no config, no pre-deployed binary, no systemd unit.
-func launch(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, state stateFunc, p *probe, cfg *targetConfig, session string) error {
+func launch(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, state stateFunc, adv advisor, p *probe, cfg *targetConfig, session string) error {
 	out := ui.Out()
-	dep, err := resolveBinary(ctx, o, ssh, ui, env, state, p)
+	dep, err := resolveBinary(ctx, o, ssh, ui, env, state, adv, p)
 	if err != nil {
 		return err
 	}
@@ -338,6 +343,7 @@ func launch(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, stat
 			return p
 		},
 		urlFor: cfg.url,
+		advise: adv,
 	}
 	if err := cfg.save(); err != nil {
 		fmt.Fprintf(ui.Err(), "warning: could not persist ports for %s: %v\n", o.target, err)
@@ -354,9 +360,9 @@ func launch(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, stat
 		fmt.Fprintln(out, tunnelLine(cfg.LocalPort, cfg.forwardTo(dep), "if it drops, the launcher reconnects and starts webtmux again"))
 	}
 	fmt.Fprintf(out, "url: %s\n", cfg.url())
-	fmt.Fprintf(out, "sign-in: a one-time login (valid %v) opens with the browser; the session then lasts %d days.\n"+
-		"         Another browser, or later: webtmux-launch --login %s\n",
-		launchauth.LoginTTL, int(launchauth.SessionTTL.Hours()/24), loginTargetArg(o))
+	fmt.Fprint(out, withAdvice(fmt.Sprintf("sign-in: a one-time login (valid %v) opens with the browser; the session then lasts %d days.\n",
+		launchauth.LoginTTL, int(launchauth.SessionTTL.Hours()/24)),
+		"         ", adv.say(AdviceSignInAgain, loginTargetArg(o)), "\n"))
 	sup.setTrafficLog(o.trafficLog)
 	state.emit(StateStarting, sup.url)
 	return sup.run(ctx)
@@ -444,7 +450,8 @@ func displayCommand(dep *deployment, cfg *targetConfig, o *Options) string {
 	return strings.Join(webtmuxArgs(dep, cfg, o), " ")
 }
 
-// loginTargetArg is how to name this target to --login.
+// loginTargetArg is how to name this target to --login (AdviceSignInAgain's
+// arg).
 func loginTargetArg(o *Options) string {
 	if o.target == "localhost" && !o.forceSSH {
 		return "(no target)"
@@ -529,17 +536,18 @@ func tieToConnection(cmd, logPath, run string) string {
 // session creation and launch entirely — the launcher's whole job becomes the
 // tunnel plus the browser, and teardown removes only our own tunnel. Getting
 // that backwards would destroy the very persistence the user set up.
-func adopt(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, state stateFunc, p *probe, cfg *targetConfig, inst *instance) error {
+func adopt(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, state stateFunc, adv advisor, p *probe, cfg *targetConfig, inst *instance) error {
 	out := ui.Out()
-	for _, line := range inst.report(ssh.Local()) {
+	for _, line := range inst.report(ssh.Local(), adv) {
 		fmt.Fprintln(out, line)
 	}
-	for _, line := range compareRunningBuild(ctx, o, env, p, inst, ssh.Where()) {
+	for _, line := range compareRunningBuild(ctx, o, env, adv, p, inst, ssh.Where()) {
 		fmt.Fprintln(out, line)
 	}
 
 	if inst.Port == 0 {
-		return fmt.Errorf("could not read the running webtmux's port from /proc/%d/cmdline\n(use --fresh to start our own)", inst.PID)
+		return errors.New(withAdvice(fmt.Sprintf("could not read the running webtmux's port from /proc/%d/cmdline", inst.PID),
+			"\n(", adv.say(AdviceUnreadablePort, ""), ")"))
 	}
 	// The tunnel aims at the ADOPTED instance's port, for this run only. It is
 	// not written to cfg: RemotePort is the port the launcher's own webtmux
@@ -572,6 +580,7 @@ func adopt(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, state
 		open:         ui.Open,
 		netWatch:     env.NetReady,
 		state:        state,
+		advise:       adv,
 		trafficEvery: trafficSetting(o.trafficEvery),
 		// nil remoteCmd => a bare `ssh -N -L …` forward on the tunnel's own
 		// connection. The adopted webtmux is the user's long-lived process and
@@ -595,8 +604,8 @@ func adopt(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, state
 // The same binary (by sha, against the configured source) is a match outright;
 // that is the only test a local build directory allows. For a release, the
 // version stamps decide (sameBuild), which needs no network at all.
-func compareRunningBuild(ctx context.Context, o *Options, env Env, p *probe, inst *instance, where string) []string {
-	src, _, srcErr := resolveSourceIn(o, env)
+func compareRunningBuild(ctx context.Context, o *Options, env Env, adv advisor, p *probe, inst *instance, where string) []string {
+	src, _, srcErr := resolveSourceIn(o, env, adv)
 	digest := ""
 	if srcErr == nil {
 		digest, _ = src.Digest(ctx, p.Platform)
@@ -629,12 +638,12 @@ func compareRunningBuild(ctx context.Context, o *Options, env Env, p *probe, ins
 	if inst.Build.Built.IsZero() && isTag(inst.Build.Version) {
 		released = releaseDate(ctx, env, inst.Build.Version)
 	}
-	return versionMismatchNote(wanted, runningLine(inst.Build, sameTag, released, inst.ExeMTime), inst, where)
+	return versionMismatchNote(wanted, runningLine(inst.Build, sameTag, released, inst.ExeMTime), inst, where, adv)
 }
 
 // Login signs a browser in to the webtmux a running launcher started, with the
 // key saved under d.ConfigKey; what names the target in messages. It needs
-// only d.UI and d.Env: no transport, no probe.
+// only d.UI, d.Env and d.Advise: no transport, no probe.
 func Login(o *Options, d Deps, what string) error {
 	if err := d.check(); err != nil {
 		return err
@@ -642,7 +651,8 @@ func Login(o *Options, d Deps, what string) error {
 	ui := d.UI
 	cfg := loadTargetConfig(d.Env.ConfigDir, d.ConfigKey)
 	if _, err := launchauth.ParseKey(cfg.AuthKey); err != nil || cfg.LocalPort == 0 || cfg.URLPath == "" {
-		return fmt.Errorf("no saved sign-in key for %s in %s — start it with webtmux-launch first", what, cfg.path)
+		return errors.New(withAdvice(fmt.Sprintf("no saved sign-in key for %s in %s", what, cfg.path),
+			" — ", advisor(d.Advise).say(AdviceStartFirst, ""), ""))
 	}
 	fmt.Fprintf(ui.Out(), "url: http://127.0.0.1:%d%s\n", cfg.LocalPort, cfg.urlPath())
 	return ui.SignIn(cfg.signInRequest(o.noBrowser, true))

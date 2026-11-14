@@ -134,7 +134,7 @@ func (i *instance) credentialRecoverable() bool {
 }
 
 // report describes what is about to be adopted, plus any warnings.
-func (i *instance) report(local bool) []string {
+func (i *instance) report(local bool, adv advisor) []string {
 	lines := []string{}
 	desc := fmt.Sprintf("adopting webtmux pid %d on port %d", i.PID, i.Port)
 	if i.Session != "" {
@@ -179,7 +179,7 @@ func (i *instance) report(local bool) []string {
 			lines = append(lines, "  login: "+loginLine(i.Credential))
 		} else {
 			lines = append(lines, "  login: the browser will ask for a password this launcher cannot read —")
-			lines = append(lines, "         it was printed by the terminal that started that webtmux (or use --fresh)")
+			lines = append(lines, withAdvice("         it was printed by the terminal that started that webtmux", " (", adv.say(AdviceUnreadablePassword, ""), ")"))
 		}
 	}
 	return lines

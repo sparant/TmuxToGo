@@ -32,8 +32,9 @@ type UI interface {
 }
 
 // Chooser asks a person to decide, when the launcher genuinely cannot know.
-// noTTYHint is what to say when nobody can be asked: it must name the flag
-// that decides it, and is returned as the error.
+// noTTYHint is what to say when nobody can be asked, and is returned as the
+// error: the front-end's own advice (Deps.Advise) on deciding it otherwise —
+// for the command line, the flag that decides it. It may be empty.
 type Chooser interface {
 	// Choose presents labels and returns the index picked.
 	Choose(title string, labels []string, noTTYHint string) (int, error)

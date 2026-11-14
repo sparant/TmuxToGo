@@ -152,7 +152,7 @@ func runningLine(b buildID, withCommit bool, released, fileTime time.Time) strin
 // launcher wanted. The connection goes ahead regardless: the running webtmux is
 // someone's deliberate setup, and the tmux state behind it is the same either
 // way.
-func versionMismatchNote(wanted, running string, inst *instance, where string) []string {
+func versionMismatchNote(wanted, running string, inst *instance, where string, adv advisor) []string {
 	lines := []string{fmt.Sprintf("note: this launcher wanted %s, but %s is running on %s", wanted, running, where)}
 	// Nothing here assumes how the container got its build: it may be built
 	// locally or pulled, so the note names the image, not a rebuild.
@@ -161,5 +161,8 @@ func versionMismatchNote(wanted, running string, inst *instance, where string) [
 	} else {
 		lines = append(lines, "      connecting to it as is")
 	}
-	return append(lines, "      (--fresh starts the launcher's own build alongside it instead)")
+	if a := adv.say(AdviceOtherBuildRunning, ""); a != "" {
+		lines = append(lines, "      ("+a+")")
+	}
+	return lines
 }

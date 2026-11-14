@@ -11,6 +11,7 @@ package launch
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -69,6 +70,9 @@ type supervisor struct {
 	netWatch func(ctx context.Context, target string, woke func()) <-chan struct{}
 	// state hears the supervisor's progress (Deps.State); nil for none.
 	state stateFunc
+	// advise words the advice in its errors (Deps.Advise); nil for the
+	// command line's.
+	advise advisor
 
 	// Over SSH the launcher owns the browser's port and pipes it to the
 	// current attempt's forward (see front.go); each browser connection lands
@@ -292,8 +296,8 @@ func (s *supervisor) run(ctx context.Context) error {
 		// A webtmux from before launcher sign-in rejects the flag, and would
 		// fail identically on every retry.
 		if t := errTail.String(); strings.Contains(t, "flag provided but not defined") && strings.Contains(t, "launcher-auth") {
-			return fmt.Errorf("the webtmux on %s predates launcher sign-in (it has no --launcher-auth);\n"+
-				"this launcher needs a webtmux from its own release — use --webtmux-version, --webtmux-source or --force-copy", s.ssh.Where())
+			return errors.New(withAdvice(fmt.Sprintf("the webtmux on %s predates launcher sign-in (it has no --launcher-auth);\n"+
+				"this launcher needs a webtmux from its own release", s.ssh.Where()), " — ", s.advise.say(AdviceOldWebtmux, ""), ""))
 		}
 
 		// The transport's own forward port was taken between picking and

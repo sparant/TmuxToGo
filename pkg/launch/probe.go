@@ -137,7 +137,7 @@ done
 `
 
 // runProbe executes the probe and parses it.
-func runProbe(ctx context.Context, r Transport, archOverride, tmuxOverride string) (*probe, error) {
+func runProbe(ctx context.Context, r Transport, archOverride, tmuxOverride string, adv advisor) (*probe, error) {
 	out, errOut, err := r.Run(ctx, probeScript)
 	if err != nil {
 		return nil, fmt.Errorf("probe failed: %v\n%s", err, strings.TrimSpace(errOut))
@@ -164,8 +164,8 @@ func runProbe(ctx context.Context, r Transport, archOverride, tmuxOverride strin
 		// maddening.
 		return nil, fmt.Errorf("no tmux found on the target\n"+
 			"(searched $PATH for a non-interactive shell, the usual prefixes, and a login shell)\n"+
-			"if it is installed somewhere unusual: --tmux-path /path/to/tmux\n"+
-			"if it really is missing: %s", tmuxInstallHint(p.OS, p.DistroID))
+			"%s"+
+			"if it really is missing: %s", withAdvice("", "", adv.say(AdviceNoTmux, ""), "\n"), tmuxInstallHint(p.OS, p.DistroID))
 	}
 	if p.Home == "" {
 		return nil, fmt.Errorf("probe could not determine $HOME on the target")

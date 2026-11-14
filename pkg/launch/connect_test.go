@@ -14,7 +14,7 @@ func testChooser(input string, interactive bool) (*chooser, *bytes.Buffer) {
 // Step 1: exactly one running webtmux is taken without a word.
 func TestOneInstanceIsAdoptedSilently(t *testing.T) {
 	c, out := testChooser("", true)
-	got, err := pickInstance([]instance{{PID: 1, Port: 8080}}, 0, c)
+	got, err := pickInstance([]instance{{PID: 1, Port: 8080}}, 0, c, nil)
 	if err != nil || got == nil || got.Port != 8080 {
 		t.Fatalf("got %+v, err %v", got, err)
 	}
@@ -32,7 +32,7 @@ func TestSeveralInstancesAsk(t *testing.T) {
 		{PID: 30, Port: 9000, Containerized: true},
 	}
 	c, out := testChooser("2\n", true)
-	got, err := pickInstance(insts, 0, c)
+	got, err := pickInstance(insts, 0, c, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestSeveralInstancesAsk(t *testing.T) {
 func TestInstanceChoiceRetriesThenGivesUp(t *testing.T) {
 	insts := []instance{{PID: 1, Port: 1}, {PID: 2, Port: 2}}
 	c, out := testChooser("banana\n9\n0\n", true)
-	if _, err := pickInstance(insts, 0, c); err == nil {
+	if _, err := pickInstance(insts, 0, c, nil); err == nil {
 		t.Fatal("expected failure after three bad answers")
 	}
 	if strings.Count(out.String(), "not a choice") != 3 {
@@ -64,7 +64,7 @@ func TestInstanceChoiceRetriesThenGivesUp(t *testing.T) {
 func TestNoTTYNamesTheFlag(t *testing.T) {
 	insts := []instance{{PID: 1, Port: 8080}, {PID: 2, Port: 8090}}
 	c, _ := testChooser("", false)
-	_, err := pickInstance(insts, 0, c)
+	_, err := pickInstance(insts, 0, c, nil)
 	if err == nil {
 		t.Fatal("expected an error with no terminal")
 	}
@@ -78,7 +78,7 @@ func TestNoTTYNamesTheFlag(t *testing.T) {
 func TestRemotePortSkipsTheQuestion(t *testing.T) {
 	insts := []instance{{PID: 1, Port: 8080}, {PID: 2, Port: 8090}}
 	c, out := testChooser("", false) // no tty: proves nothing was asked
-	got, err := pickInstance(insts, 8090, c)
+	got, err := pickInstance(insts, 8090, c, nil)
 	if err != nil || got.PID != 2 {
 		t.Fatalf("got %+v err %v", got, err)
 	}
@@ -89,19 +89,19 @@ func TestRemotePortSkipsTheQuestion(t *testing.T) {
 
 // Step 3: attach to what exists; create only when there is nothing to attach to.
 func TestSessionSelection(t *testing.T) {
-	name, existed, _ := pickSession("", &probe{})
+	name, existed, _ := pickSession("", &probe{}, nil)
 	if name != "main" || existed {
 		t.Errorf("no sessions should create main: %q existed=%v", name, existed)
 	}
 
 	one := &probe{Sessions: []string{"services"}}
-	name, existed, why := pickSession("", one)
+	name, existed, why := pickSession("", one, nil)
 	if name != "services" || !existed || why != "" {
 		t.Errorf("a single session should be used, silently: %q existed=%v why=%q", name, existed, why)
 	}
 
 	// An explicit --session wins even when it does not exist yet.
-	name, existed, _ = pickSession("brand-new", one)
+	name, existed, _ = pickSession("brand-new", one, nil)
 	if name != "brand-new" || existed {
 		t.Errorf("--session ignored: %q existed=%v", name, existed)
 	}
@@ -115,7 +115,7 @@ func TestSeveralSessionsPickLikeTmuxAttach(t *testing.T) {
 		SessionActivity: map[string]int64{"services": 300, "claude-editors": 200, "scratch": 100},
 		SessionAttached: map[string]bool{"services": true},
 	}
-	name, existed, why := pickSession("", p)
+	name, existed, why := pickSession("", p, nil)
 	if name != "claude-editors" || !existed {
 		t.Errorf("an unattached session beats a more recent attached one: got %q", name)
 	}
@@ -124,13 +124,13 @@ func TestSeveralSessionsPickLikeTmuxAttach(t *testing.T) {
 	}
 
 	p.SessionAttached = map[string]bool{"services": true, "claude-editors": true, "scratch": true}
-	if name, _, why := pickSession("", p); name != "services" || !strings.Contains(why, "all attached") {
+	if name, _, why := pickSession("", p, nil); name != "services" || !strings.Contains(why, "all attached") {
 		t.Errorf("all attached: the most recent wins and says so: %q (%q)", name, why)
 	}
 
 	p.SessionAttached = nil
 	p.SessionActivity = map[string]int64{"services": 1, "claude-editors": 5, "scratch": 5}
-	if name, _, _ := pickSession("", p); name != "claude-editors" {
+	if name, _, _ := pickSession("", p, nil); name != "claude-editors" {
 		t.Errorf("a tie keeps list order: got %q", name)
 	}
 }

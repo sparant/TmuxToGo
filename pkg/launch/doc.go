@@ -35,6 +35,18 @@
 // where the console prints the matching line: StateProbing, StateDeploying,
 // StateStarting, StateReady, StateEnded, StateReconnecting, StateStopped.
 //
+// Deps.Advise words the advice that follows some messages, because only the
+// front-end knows what its person can do: how to sign a browser in again
+// later, pick another tmux session, start the launcher's own webtmux instead
+// of a running one, ask for another release. The library keeps the facts in
+// its lines, errors and questions and asks for each piece of advice by its
+// Advice (AdviceSignInAgain, AdviceOtherSession, …); an empty answer leaves
+// it out, with the punctuation that would have introduced it. nil means
+// CommandLineAdvice, the command-line launcher's wording, which names
+// webtmux-launch and its flags; webtmux-launch passes it explicitly. A
+// front-end whose person cannot type those flags supplies its own: its own
+// buttons and settings where it has them, "" where it has none.
+//
 // The package imports only the standard library and other webtmux/pkg
 // packages, runs no programs and writes nothing outside Env's directories
 // (and, on the target, through the Transport).
@@ -54,6 +66,13 @@
 //			CacheDir:  filepath.Join(appDir, "cache"),
 //		},
 //		State: func(kind, detail string) { /* update the screen */ },
+//		Advise: func(a launch.Advice, arg string) string {
+//			switch a {
+//			case launch.AdviceStartFirst:
+//				return "connect to it first"
+//			}
+//			return "" // no flags to point at
+//		},
 //	})
 //
 // Over golang.org/x/crypto/ssh, a Transport's Run and RunWithStdin are one

@@ -134,7 +134,7 @@ func loginCommand(o *launch.Options) error {
 	case !o.ForceSSH() && isLocalTarget(o.Target()):
 		key, what = localConfigKey, "this machine"
 	}
-	return launch.Login(o, launch.Deps{ConfigKey: key, UI: consoleUI{defaultBrowser: o.DefaultBrowser()}, Env: consoleEnv()}, what)
+	return launch.Login(o, launch.Deps{ConfigKey: key, UI: consoleUI{defaultBrowser: o.DefaultBrowser()}, Env: consoleEnv(), Advise: launch.CommandLineAdvice}, what)
 }
 
 // localName labels this machine's URL: its short host name.

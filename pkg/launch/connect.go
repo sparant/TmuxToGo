@@ -24,7 +24,7 @@ import (
 )
 
 // pickInstance implements steps 1 and 2.
-func pickInstance(insts []instance, wantPort int, c Chooser) (*instance, error) {
+func pickInstance(insts []instance, wantPort int, c Chooser, adv advisor) (*instance, error) {
 	if len(insts) == 0 {
 		return nil, nil
 	}
@@ -55,7 +55,7 @@ func pickInstance(insts []instance, wantPort int, c Chooser) (*instance, error) 
 		labels[i] = l + ")"
 	}
 	idx, err := c.Choose(fmt.Sprintf("%d webtmux instances are running on this machine", len(insts)),
-		labels, "pick one non-interactively with --remote-port <port>, or --fresh to start another")
+		labels, adv.say(AdviceChooseInstance, ""))
 	if err != nil {
 		return nil, err
 	}
@@ -77,7 +77,7 @@ func pickInstance(insts []instance, wantPort int, c Chooser) (*instance, error) 
 // "attaching to" versus "creating", and the distinction is worth showing
 // because creating one on a box you thought had sessions means something is
 // wrong — and, when it chose among several, why.
-func pickSession(want string, p *probe) (name string, existed bool, why string) {
+func pickSession(want string, p *probe, adv advisor) (name string, existed bool, why string) {
 	if want != "" {
 		return want, contains(p.Sessions, want), ""
 	}
@@ -93,11 +93,11 @@ func pickSession(want string, p *probe) (name string, existed bool, why string) 
 			best = s
 		}
 	}
-	why = fmt.Sprintf("the most recently used of %d sessions, as `tmux attach` would pick; --session <name> for another", len(p.Sessions))
+	why = fmt.Sprintf("the most recently used of %d sessions, as `tmux attach` would pick", len(p.Sessions))
 	if p.SessionAttached[best] {
-		why = fmt.Sprintf("the most recently used of %d sessions (all attached elsewhere), as `tmux attach` would pick; --session <name> for another", len(p.Sessions))
+		why = fmt.Sprintf("the most recently used of %d sessions (all attached elsewhere), as `tmux attach` would pick", len(p.Sessions))
 	}
-	return best, true, why
+	return best, true, withAdvice(why, "; ", adv.say(AdviceOtherSession, ""), "")
 }
 
 // sessionBetter is tmux's own ordering for an untargeted attach-session
