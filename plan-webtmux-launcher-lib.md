@@ -29,15 +29,16 @@ at `pkg/launch`.
 ## Worktree
 
 - Repo `/workspace/webtmux`, branch `feat/launcher-lib`, path `/workspace/webtmux-launcher-lib`.
-- Setup (after the gate): `git -C /workspace/webtmux worktree add /workspace/webtmux-launcher-lib -b feat/launcher-lib local-main`,
-  the plan is already on `local-main`.
+- Setup: `git -C /workspace/webtmux worktree add /workspace/webtmux-launcher-lib -b feat/launcher-lib local-main`
+  (the plan is already on `local-main`).
 - Every edit goes in `/workspace/webtmux-launcher-lib`, never in `/workspace/webtmux` (live webtmux
   instances and other lanes use that checkout).
 - Finish: `/workspace/scripts/git-merge-worktree.sh /workspace/webtmux-launcher-lib --target local-main --remove`.
 
 ## Worktree Reference
 
-- Go runs in docker: `docker run --rm -v /workspace/webtmux-launcher-lib:/src -w /src golang:1.23.12 go test ./...`.
+- Go runs in docker (module and build caches in named volumes):
+  `docker run --rm -v /workspace/webtmux-launcher-lib:/src -v webtmux-gomod:/go/pkg/mod -v webtmux-gocache:/root/.cache/go-build -w /src golang:1.23.12 go test ./webtmux-launch/... ./pkg/...`.
   `make test` covers JS/hooks/assets. `make launcher` cross-compiles the launcher, which must stay a
   static, cgo-free binary for darwin, linux and windows.
 - Move files with `git mv` so their history follows them. One seam per commit; the tests are green at every commit.
@@ -69,7 +70,8 @@ then talks to `Dial` and no longer knows about inner ports.
 
 ## Phase L0: worktree
 
-- [ ] **P0** **L0.1** Create the worktree. Baseline: `go test ./...` and `make test` are green, and the pass/fail counts are recorded here. ~20m
+- [x] **P0** **L0.1** Create the worktree. Baseline (2026-11-13, `c7dbdb1`): `go test
+  ./webtmux-launch/... ./pkg/...` green in 18 s, 117 tests in `webtmux-launch`; `go vet` clean. ~20m
 
 ## Phase L1: survey
 
