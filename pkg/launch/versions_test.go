@@ -1,6 +1,7 @@
 package launch
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -163,20 +164,20 @@ func TestUpdateCheckRecommendsANewerRelease(t *testing.T) {
 	cache := t.TempDir()
 	env := func(string) string { return "" }
 
-	got := strings.Join(startUpdateCheck(&Options{}, env, cache)(), "\n")
+	got := strings.Join(startUpdateCheck(context.Background(), &Options{}, Env{Getenv: env, CacheDir: cache})(), "\n")
 	if !strings.Contains(got, "update available: webtmux v0.4.0 (released 2026-11-02) — this launcher is v0.3.0") ||
 		!strings.Contains(got, launcherAsset()) || !strings.Contains(got, "https://github.com/you/webtmux/releases/latest") {
 		t.Fatalf("update notice:\n%s", got)
 	}
 	// Cached: a second launch asks GitHub nothing.
-	startUpdateCheck(&Options{}, env, cache)()
+	startUpdateCheck(context.Background(), &Options{}, Env{Getenv: env, CacheDir: cache})()
 	if n := calls.Load(); n != 1 {
 		t.Errorf("GitHub was asked %d times, want 1 (the answer is cached)", n)
 	}
 
 	// Up to date: nothing to say.
 	Version = "v0.4.0"
-	if got := startUpdateCheck(&Options{}, env, cache)(); got != nil {
+	if got := startUpdateCheck(context.Background(), &Options{}, Env{Getenv: env, CacheDir: cache})(); got != nil {
 		t.Errorf("an up-to-date launcher said %q", got)
 	}
 }
@@ -191,11 +192,11 @@ func TestUpdateCheckIsSkippable(t *testing.T) {
 		}
 		return ""
 	}
-	startUpdateCheck(&Options{noUpdateCheck: true}, none, t.TempDir())()
-	startUpdateCheck(&Options{}, set, t.TempDir())()
+	startUpdateCheck(context.Background(), &Options{noUpdateCheck: true}, Env{Getenv: none, CacheDir: t.TempDir()})()
+	startUpdateCheck(context.Background(), &Options{}, Env{Getenv: set, CacheDir: t.TempDir()})()
 	// A dev launcher has no release to be behind.
 	Version = "v0.3.0-16-gc4a9ae0"
-	startUpdateCheck(&Options{}, none, t.TempDir())()
+	startUpdateCheck(context.Background(), &Options{}, Env{Getenv: none, CacheDir: t.TempDir()})()
 	if n := calls.Load(); n != 0 {
 		t.Errorf("GitHub was asked %d times by checks that should not run", n)
 	}
@@ -209,14 +210,14 @@ func TestUpdateCheckOfflineUsesStaleCache(t *testing.T) {
 	t.Cleanup(func() { githubAPI = saved })
 	cache := t.TempDir()
 	env := func(string) string { return "" }
-	if got := startUpdateCheck(&Options{}, env, cache)(); got != nil {
+	if got := startUpdateCheck(context.Background(), &Options{}, Env{Getenv: env, CacheDir: cache})(); got != nil {
 		t.Errorf("offline with no cache said %q", got)
 	}
 	stale := `{"tag":"v0.4.0","published":"2026-11-02T10:00:00Z","checked":"2026-01-01T00:00:00Z"}`
 	if err := os.WriteFile(filepath.Join(cache, "release-latest.json"), []byte(stale), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got := startUpdateCheck(&Options{}, env, cache)(); len(got) == 0 || !strings.Contains(got[0], "v0.4.0") {
+	if got := startUpdateCheck(context.Background(), &Options{}, Env{Getenv: env, CacheDir: cache})(); len(got) == 0 || !strings.Contains(got[0], "v0.4.0") {
 		t.Errorf("offline with a stale cache said %q", got)
 	}
 }
@@ -261,7 +262,7 @@ func TestCompareRunningBuild(t *testing.T) {
 			"but a build whose version could not be read, file dated 2026-10-01 is running"},
 	}
 	for _, c := range cases {
-		got := strings.Join(compareRunningBuild(o, env, p, &c.inst, "box"), "\n")
+		got := strings.Join(compareRunningBuild(context.Background(), o, env, p, &c.inst, "box"), "\n")
 		switch {
 		case c.want == "" && got != "":
 			t.Errorf("%s: want no message, got:\n%s", c.name, got)
@@ -276,12 +277,12 @@ func TestCompareRunningBuild(t *testing.T) {
 		t.Fatal(err)
 	}
 	local := &Options{webtmuxSource: dir, platformHint: "linux-amd64"}
-	got := strings.Join(compareRunningBuild(local, env, p, &instance{Build: buildID{Version: "v0.3.0"}}, "box"), "\n")
+	got := strings.Join(compareRunningBuild(context.Background(), local, env, p, &instance{Build: buildID{Version: "v0.3.0"}}, "box"), "\n")
 	if !strings.Contains(got, "wanted the webtmux at "+filepath.Join(dir, "webtmux-linux-amd64")+" (sha ") {
 		t.Errorf("local source note:\n%s", got)
 	}
 	same, _ := sha256File(filepath.Join(dir, "webtmux-linux-amd64"))
-	if got := compareRunningBuild(local, env, p, &instance{ExeSHA: same}, "box"); got != nil {
+	if got := compareRunningBuild(context.Background(), local, env, p, &instance{ExeSHA: same}, "box"); got != nil {
 		t.Errorf("the deployed local build itself should say nothing, got %q", got)
 	}
 }

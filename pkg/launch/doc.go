@@ -24,7 +24,12 @@
 //   - Env is the machine the launcher runs on: where it keeps each target's
 //     saved ports and key (ConfigDir) and downloaded releases (CacheDir), its
 //     environment (Getenv) and, optionally, a network watcher (NetReady) that
-//     cuts a reconnect's backoff short.
+//     cuts a reconnect's backoff short, and where releases are fetched from
+//     (ReleaseURL, ReleaseAPI: GitHub when empty).
+//
+// Every network fetch Run makes — the release's SHA256SUMS, a binary
+// downloaded here to push to the target, the questions asked of GitHub's API,
+// the health checks through the connection — ends with Run's context.
 //
 // Deps.State, if set, hears progress as a kind and a short detail, emitted
 // where the console prints the matching line: StateProbing, StateDeploying,

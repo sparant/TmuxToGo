@@ -22,6 +22,13 @@ type Env struct {
 	// and target is reachable again, and woke hears of each wake first. nil
 	// means reconnecting on the backoff alone.
 	NetReady func(ctx context.Context, target string, woke func()) <-chan struct{}
+	// ReleaseURL, if set, replaces https://github.com in every release
+	// download (SHA256SUMS and the binaries), and ReleaseAPI replaces
+	// https://api.github.com for the release questions (the update check, a
+	// release's date): a mirror, or a test's server. Empty means GitHub. The
+	// URLs a target downloads from itself follow ReleaseURL too.
+	ReleaseURL string
+	ReleaseAPI string
 }
 
 // getenv is e.Getenv, reading empty when there is none.

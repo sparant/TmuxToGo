@@ -71,11 +71,11 @@ func TestAnswersCountsUnauthorizedAsUp(t *testing.T) {
 		w.WriteHeader(http.StatusUnauthorized)
 	}))
 	defer srv.Close()
-	if !answers(&http.Client{Timeout: time.Second}, srv.URL) {
+	if !answers(context.Background(), &http.Client{Timeout: time.Second}, srv.URL) {
 		t.Fatal("401 must count as up")
 	}
 	srv.Close()
-	if answers(&http.Client{Timeout: time.Second}, srv.URL) {
+	if answers(context.Background(), &http.Client{Timeout: time.Second}, srv.URL) {
 		t.Fatal("a closed port must not count as up")
 	}
 }

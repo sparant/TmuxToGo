@@ -43,7 +43,11 @@ type Deps struct {
 }
 
 // Run launches webtmux on the target, or connects to one already running
-// there, and keeps it reachable until ctx ends. It returns nil when ctx ends.
+// there, and keeps it reachable until ctx ends. It returns nil when ctx ends
+// once the supervisor runs. Ending ctx earlier interrupts the step in progress
+// — a command on the target, or a download, which is abandoned at once and
+// leaves nothing partial in Env.CacheDir — and Run returns that step's error
+// (for a download, one wrapping ctx's error).
 func Run(ctx context.Context, o *Options, d Deps) error {
 	if err := d.check(); err != nil {
 		return err
@@ -58,7 +62,7 @@ func Run(ctx context.Context, o *Options, d Deps) error {
 	}
 	// Asked now, answered after the probe: the two overlap, so the check
 	// normally costs a launch no time at all.
-	updates := startUpdateCheck(o, env.getenv, env.CacheDir)
+	updates := startUpdateCheck(ctx, o, env)
 
 	if d.Connect != nil {
 		if err := d.Connect(&d); err != nil {
@@ -192,14 +196,14 @@ func resolveBinary(ctx context.Context, o *Options, ssh Transport, ui UI, env En
 			p.WebtmuxPath, versionToken(p.WebtmuxVer), o.webtmuxVersion)
 	}
 
-	src, why, err := resolveSource(o, env.getenv, env.CacheDir)
+	src, why, err := resolveSourceIn(o, env)
 	if err != nil {
 		return nil, err
 	}
 	if o.verbose {
 		fmt.Fprintf(out, "binary source: %s selected by %s\n", src.Kind(), why)
 	}
-	digest, err := src.Digest(p.Platform)
+	digest, err := src.Digest(ctx, p.Platform)
 	if err != nil {
 		return nil, err
 	}
@@ -235,7 +239,7 @@ func resolveBinary(ctx context.Context, o *Options, ssh Transport, ui UI, env En
 		if err := rep.trust(); err != nil {
 			return nil, fmt.Errorf("updating %s: %v", dir, err)
 		}
-		if digest, err = src.Digest(p.Platform); err != nil {
+		if digest, err = src.Digest(ctx, p.Platform); err != nil {
 			return nil, err
 		}
 		fmt.Fprintf(out, "updated %s; now installing %s\n", dir, short12(digest))
@@ -530,7 +534,7 @@ func adopt(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, state
 	for _, line := range inst.report(ssh.Local()) {
 		fmt.Fprintln(out, line)
 	}
-	for _, line := range compareRunningBuild(o, env, p, inst, ssh.Where()) {
+	for _, line := range compareRunningBuild(ctx, o, env, p, inst, ssh.Where()) {
 		fmt.Fprintln(out, line)
 	}
 
@@ -591,11 +595,11 @@ func adopt(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, state
 // The same binary (by sha, against the configured source) is a match outright;
 // that is the only test a local build directory allows. For a release, the
 // version stamps decide (sameBuild), which needs no network at all.
-func compareRunningBuild(o *Options, env Env, p *probe, inst *instance, where string) []string {
-	src, _, srcErr := resolveSource(o, env.getenv, env.CacheDir)
+func compareRunningBuild(ctx context.Context, o *Options, env Env, p *probe, inst *instance, where string) []string {
+	src, _, srcErr := resolveSourceIn(o, env)
 	digest := ""
 	if srcErr == nil {
-		digest, _ = src.Digest(p.Platform)
+		digest, _ = src.Digest(ctx, p.Platform)
 	}
 	if digest != "" && inst.ExeSHA == digest {
 		return nil
@@ -623,7 +627,7 @@ func compareRunningBuild(o *Options, env Env, p *probe, inst *instance, where st
 	}
 	var released time.Time
 	if inst.Build.Built.IsZero() && isTag(inst.Build.Version) {
-		released = releaseDate(env.CacheDir, inst.Build.Version)
+		released = releaseDate(ctx, env, inst.Build.Version)
 	}
 	return versionMismatchNote(wanted, runningLine(inst.Build, sameTag, released, inst.ExeMTime), inst, where)
 }

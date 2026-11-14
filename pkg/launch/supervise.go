@@ -262,7 +262,7 @@ func (s *supervisor) run(ctx context.Context) error {
 					continue
 				}
 				go func() {
-					if !answers(client, s.url) && attemptCtx.Err() == nil {
+					if !answers(attemptCtx, client, s.url) && attemptCtx.Err() == nil {
 						netBounced <- struct{}{}
 						att.Kill()
 					}
@@ -273,7 +273,7 @@ func (s *supervisor) run(ctx context.Context) error {
 				}
 				go func() {
 					defer checking.Store(false)
-					if !answers(client, s.url) && attemptCtx.Err() == nil {
+					if !answers(attemptCtx, client, s.url) && attemptCtx.Err() == nil {
 						kickBounced <- struct{}{}
 						att.Kill()
 					}
@@ -473,7 +473,7 @@ func (s *supervisor) awaitAnswer(ctx context.Context, client *http.Client, url s
 			return false
 		case <-time.After(150 * time.Millisecond):
 		}
-		if answers(client, url) {
+		if answers(ctx, client, url) {
 			return true
 		}
 	}
@@ -490,7 +490,7 @@ func watchHealth(ctx context.Context, client *http.Client, url string, every tim
 			return false
 		case <-time.After(every):
 		}
-		if answers(client, url) {
+		if answers(ctx, client, url) {
 			fails = 0
 			continue
 		}
@@ -508,9 +508,10 @@ func watchHealth(ctx context.Context, client *http.Client, url string, every tim
 // need the browser's session cookie, or an adopted instance's basic auth.
 //
 // The request carries probeHeader, which webtmux leaves out of its request log:
-// a check every 5s would otherwise be most of that log.
-func answers(client *http.Client, url string) bool {
-	req, err := http.NewRequest(http.MethodGet, url, nil)
+// a check every 5s would otherwise be most of that log. Ending ctx abandons
+// the check.
+func answers(ctx context.Context, client *http.Client, url string) bool {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return false
 	}

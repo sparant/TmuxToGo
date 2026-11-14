@@ -93,7 +93,7 @@ func (d *deployment) run(ctx context.Context, r Transport, p *probe, src Source,
 				// The target downloaded the asset fine and it hashed to something
 				// else. Pushing it over SSH instead cannot help: this machine would
 				// download the same bytes and check them against the same digest.
-				if diag := rs.diagnoseMismatch(p.Platform, got); diag != nil {
+				if diag := rs.diagnoseMismatch(ctx, p.Platform, got); diag != nil {
 					return diag
 				}
 				return fmt.Errorf("the target's download of %s did not match its checksum (%v)", rs.Location(p.Platform), err)
@@ -107,7 +107,7 @@ func (d *deployment) run(ctx context.Context, r Transport, p *probe, src Source,
 		}
 	}
 	if needBinary && !d.FetchedRemotely {
-		rc, err := src.Open(p.Platform)
+		rc, err := src.Open(ctx, p.Platform)
 		if err != nil {
 			return err
 		}
@@ -126,7 +126,7 @@ func (d *deployment) run(ctx context.Context, r Transport, p *probe, src Source,
 		got := sha256.Sum256(blob)
 		if gotHex := hex.EncodeToString(got[:]); gotHex != d.Digest {
 			if rs, ok := src.(*releaseSource); ok {
-				if diag := rs.diagnoseMismatch(p.Platform, gotHex); diag != nil {
+				if diag := rs.diagnoseMismatch(ctx, p.Platform, gotHex); diag != nil {
 					return diag
 				}
 				return fmt.Errorf("%s did not match its checksum: expected %s, got %s",

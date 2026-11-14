@@ -15,6 +15,8 @@ package launch
 // not another is a bug in the abstraction, not a feature.
 
 import (
+	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -35,11 +37,12 @@ type Source interface {
 	// Location is the path or URL the bytes for this platform would come from.
 	Location(platform string) string
 	// Digest returns the sha256 of the asset for a platform without
-	// transferring it.
-	Digest(platform string) (string, error)
+	// transferring it. Ending ctx abandons any fetch it makes.
+	Digest(ctx context.Context, platform string) (string, error)
 	// Open returns the bytes. Only called once Digest has decided a transfer
-	// is needed.
-	Open(platform string) (io.ReadCloser, error)
+	// is needed. Ending ctx abandons any download it makes, leaving nothing
+	// partial behind.
+	Open(ctx context.Context, platform string) (io.ReadCloser, error)
 	// BuiltAt reports the asset's mtime, for the "built 6m ago" stamp. Local
 	// sources only; ok is false when the notion does not apply.
 	BuiltAt(platform string) (t time.Time, ok bool)
@@ -114,7 +117,7 @@ func (d *dirSource) path(platform string) string {
 	return filepath.Join(d.dir, assetName(platform))
 }
 
-func (d *dirSource) Digest(platform string) (string, error) {
+func (d *dirSource) Digest(_ context.Context, platform string) (string, error) {
 	sum, err := sha256File(d.path(platform))
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -125,7 +128,7 @@ func (d *dirSource) Digest(platform string) (string, error) {
 	return sum, nil
 }
 
-func (d *dirSource) Open(platform string) (io.ReadCloser, error) {
+func (d *dirSource) Open(_ context.Context, platform string) (io.ReadCloser, error) {
 	f, err := os.Open(d.path(platform))
 	if err != nil && os.IsNotExist(err) {
 		return nil, d.missing(platform)
@@ -187,10 +190,10 @@ func newFileSource(path string) (*fileSource, error) {
 	return &fileSource{file: abs}, nil
 }
 
-func (f *fileSource) Kind() string                  { return "file" }
-func (f *fileSource) Location(string) string        { return f.file }
-func (f *fileSource) Digest(string) (string, error) { return sha256File(f.file) }
-func (f *fileSource) Open(string) (io.ReadCloser, error) {
+func (f *fileSource) Kind() string                                   { return "file" }
+func (f *fileSource) Location(string) string                         { return f.file }
+func (f *fileSource) Digest(context.Context, string) (string, error) { return sha256File(f.file) }
+func (f *fileSource) Open(context.Context, string) (io.ReadCloser, error) {
 	return os.Open(f.file)
 }
 func (f *fileSource) BuiltAt(string) (time.Time, bool) {
@@ -213,9 +216,10 @@ type releaseSource struct {
 	cacheDir             string // ~/.cache/webtmux-launch/<version>
 	client               *http.Client
 	sums                 map[string]string // parsed SHA256SUMS, cached in memory
-	// urlBase is github.com unless a test points it elsewhere. The release
-	// backend is the one path that cannot be run end to end until a release
-	// exists, so it gets a seam rather than being left untested.
+	// urlBase is github.com unless Env.ReleaseURL (or a test) points it
+	// elsewhere. The release backend is the one path that cannot be run end
+	// to end until a release exists, so it gets a seam rather than being left
+	// untested.
 	urlBase string
 }
 
@@ -248,11 +252,19 @@ func (r *releaseSource) BuiltAt(string) (time.Time, bool) { return time.Time{}, 
 
 // get performs one HTTPS GET, distinguishing "no network" from "404 — that
 // version or asset does not exist". They need different fixes, and both name
-// the URL attempted.
-func (r *releaseSource) get(name string) (io.ReadCloser, error) {
+// the URL attempted. Ending ctx abandons the request, body included: the
+// caller's read then fails at once and the connection is closed.
+func (r *releaseSource) get(ctx context.Context, name string) (io.ReadCloser, error) {
 	u := r.url(name)
-	resp, err := r.client.Get(u)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
+		return nil, err
+	}
+	resp, err := r.client.Do(req)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, fetchCancelled(u, ctx)
+		}
 		return nil, fmt.Errorf("cannot reach %s: %v\n(no network? a warm ~/.cache/webtmux-launch works offline)", u, err)
 	}
 	if resp.StatusCode == http.StatusNotFound {
@@ -268,9 +280,9 @@ func (r *releaseSource) get(name string) (io.ReadCloser, error) {
 
 // Digest reads the release's SHA256SUMS asset — a few hundred bytes, cached on
 // the Mac — rather than the 12 MB binary.
-func (r *releaseSource) Digest(platform string) (string, error) {
+func (r *releaseSource) Digest(ctx context.Context, platform string) (string, error) {
 	if r.sums == nil {
-		sums, err := r.loadSums()
+		sums, err := r.loadSums(ctx)
 		if err != nil {
 			return "", err
 		}
@@ -289,7 +301,7 @@ func (r *releaseSource) Digest(platform string) (string, error) {
 	return sum, nil
 }
 
-func (r *releaseSource) loadSums() (map[string]string, error) {
+func (r *releaseSource) loadSums(ctx context.Context) (map[string]string, error) {
 	cached := filepath.Join(r.cacheDir, "SHA256SUMS")
 	// A pinned version's sums are immutable, so a cached copy is always valid.
 	// "latest" is not pinned, so never trust a cached copy of it.
@@ -298,18 +310,21 @@ func (r *releaseSource) loadSums() (map[string]string, error) {
 			return parseSums(string(b)), nil
 		}
 	}
-	rc, err := r.get("SHA256SUMS")
+	rc, err := r.get(ctx, "SHA256SUMS")
 	if err != nil {
 		return nil, err
 	}
 	defer rc.Close()
 	b, err := io.ReadAll(io.LimitReader(rc, 1<<20))
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil, fetchCancelled(r.url("SHA256SUMS"), ctx)
+		}
 		return nil, err
 	}
 	if r.version != "latest" {
 		if err := os.MkdirAll(r.cacheDir, 0o755); err == nil {
-			_ = os.WriteFile(cached, b, 0o644)
+			_ = writeFileAtomic(cached, b, 0o644)
 		}
 	}
 	return parseSums(string(b)), nil
@@ -332,13 +347,20 @@ func parseSums(s string) map[string]string {
 // Open returns the asset, downloading it into the Mac-side cache first if
 // needed. A second target on the same platform then needs no second download,
 // and a warm cache works offline entirely.
-func (r *releaseSource) Open(platform string) (io.ReadCloser, error) {
+//
+// The download goes to a temporary name in the cache directory and takes the
+// asset's name only once it is complete and — when Digest has read the
+// release's checksums — matches them. A download that is cancelled or fails
+// leaves nothing behind; one that arrives with the wrong checksum is handed
+// to the caller (whose own check diagnoses it) but never cached, so the next
+// run downloads it afresh rather than reusing bad bytes.
+func (r *releaseSource) Open(ctx context.Context, platform string) (io.ReadCloser, error) {
 	name := assetName(platform)
 	cached := filepath.Join(r.cacheDir, name)
 	if f, err := os.Open(cached); err == nil {
 		return f, nil
 	}
-	rc, err := r.get(name)
+	rc, err := r.get(ctx, name)
 	if err != nil {
 		return nil, err
 	}
@@ -351,12 +373,23 @@ func (r *releaseSource) Open(platform string) (io.ReadCloser, error) {
 		return nil, err
 	}
 	defer os.Remove(tmp.Name())
-	if _, err := io.Copy(tmp, rc); err != nil {
+	h := sha256.New()
+	if _, err := io.Copy(io.MultiWriter(tmp, h), rc); err != nil {
 		tmp.Close()
-		return nil, fmt.Errorf("download of %s failed: %v", r.url(name), err)
+		if ctx.Err() != nil {
+			return nil, fetchCancelled(r.url(name), ctx)
+		}
+		return nil, fmt.Errorf("download of %s failed: %w", r.url(name), err)
 	}
 	if err := tmp.Close(); err != nil {
 		return nil, err
+	}
+	if want, ok := r.sums[name]; ok && hex.EncodeToString(h.Sum(nil)) != want {
+		b, err := os.ReadFile(tmp.Name())
+		if err != nil {
+			return nil, err
+		}
+		return io.NopCloser(bytes.NewReader(b)), nil
 	}
 	if err := os.Rename(tmp.Name(), cached); err != nil {
 		return nil, err
@@ -402,7 +435,7 @@ func (e *republishedError) trust() error {
 	if err := os.MkdirAll(r.cacheDir, 0o755); err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(r.cacheDir, "SHA256SUMS"), e.fresh, 0o644); err != nil {
+	if err := writeFileAtomic(filepath.Join(r.cacheDir, "SHA256SUMS"), e.fresh, 0o644); err != nil {
 		return err
 	}
 	r.sums = parseSums(string(e.fresh))
@@ -423,13 +456,13 @@ func (e *republishedError) trust() error {
 // nil means it could not tell (no network, a "latest" source whose sums are
 // never cached, an asset missing from the fresh sums): the caller keeps its own
 // error.
-func (r *releaseSource) diagnoseMismatch(platform, got string) error {
+func (r *releaseSource) diagnoseMismatch(ctx context.Context, platform, got string) error {
 	if r.version == "latest" || r.sums == nil {
 		return nil
 	}
 	asset := assetName(platform)
 	cached := r.sums[asset]
-	rc, err := r.get("SHA256SUMS")
+	rc, err := r.get(ctx, "SHA256SUMS")
 	if err != nil {
 		return nil
 	}
@@ -455,6 +488,33 @@ func (r *releaseSource) diagnoseMismatch(platform, got string) error {
 			asset, short12(served), short12(got))
 	}
 	return nil
+}
+
+// fetchCancelled is the error of a fetch abandoned because ctx ended: it wraps
+// ctx's error, so errors.Is(err, context.Canceled) holds, and names the URL.
+func fetchCancelled(u string, ctx context.Context) error {
+	return fmt.Errorf("fetching %s: %w", u, ctx.Err())
+}
+
+// writeFileAtomic writes b to a temporary name beside path and renames it into
+// place, so path is either absent, as it was, or complete.
+func writeFileAtomic(path string, b []byte, mode os.FileMode) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(b); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmp.Name(), mode); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
 }
 
 // ---------------------------------------------------------------------------
@@ -513,6 +573,16 @@ func resolveSource(o *Options, getenv func(string) string, cacheRoot string) (So
 		}
 		return newReleaseSource(RepoOwner, RepoName, o.webtmuxVersion, cacheRoot), "GitHub release (default)", nil
 	}
+}
+
+// resolveSourceIn is resolveSource for a launch: the release source, when
+// that is what it picks, fetches from env's release URL.
+func resolveSourceIn(o *Options, env Env) (Source, string, error) {
+	src, why, err := resolveSource(o, env.getenv, env.CacheDir)
+	if rs, ok := src.(*releaseSource); ok {
+		rs.urlBase = env.ReleaseURL
+	}
+	return src, why, err
 }
 
 // validateSourceConfig checks an EXPLICITLY configured source before any SSH

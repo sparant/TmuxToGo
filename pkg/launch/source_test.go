@@ -1,6 +1,7 @@
 package launch
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -32,14 +33,14 @@ func TestDirSourceDigestAndOpen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.Digest("linux-amd64")
+	got, err := s.Digest(context.Background(), "linux-amd64")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got != want {
 		t.Fatalf("digest = %s, want %s", got, want)
 	}
-	rc, err := s.Open("linux-amd64")
+	rc, err := s.Open(context.Background(), "linux-amd64")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +65,7 @@ func TestDirSourceIgnoresStaleSHA256SUMS(t *testing.T) {
 		t.Fatal(err)
 	}
 	s, _ := newDirSource(dir, "--webtmux-source")
-	got, err := s.Digest("linux-amd64")
+	got, err := s.Digest(context.Background(), "linux-amd64")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +81,7 @@ func TestDirSourceMissingPlatformNamesWhatItHas(t *testing.T) {
 	writeAsset(t, dir, "webtmux-launch-darwin-arm64", "launcher, not a candidate")
 
 	s, _ := newDirSource(dir, "--webtmux-source")
-	_, err := s.Digest("linux-arm64")
+	_, err := s.Digest(context.Background(), "linux-arm64")
 	if err == nil {
 		t.Fatal("expected an error for a missing platform")
 	}
@@ -232,14 +233,14 @@ func TestReleaseDigestAndOpenAgainstStubServer(t *testing.T) {
 	// a source whose owner/repo produce the stub's paths.
 	r.urlBase = srv.URL
 
-	got, err := r.Digest("linux-amd64")
+	got, err := r.Digest(context.Background(), "linux-amd64")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got != hex.EncodeToString(sum[:]) {
 		t.Fatalf("digest = %s", got)
 	}
-	rc, err := r.Open("linux-amd64")
+	rc, err := r.Open(context.Background(), "linux-amd64")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +252,7 @@ func TestReleaseDigestAndOpenAgainstStubServer(t *testing.T) {
 	// Second Open must come from the Mac-side cache, so a second target on the
 	// same platform needs no second download.
 	srv.Close()
-	rc2, err := r.Open("linux-amd64")
+	rc2, err := r.Open(context.Background(), "linux-amd64")
 	if err != nil {
 		t.Fatalf("warm cache did not serve offline: %v", err)
 	}
@@ -354,11 +355,11 @@ func TestRepublishedReleaseIsDiagnosedAndCanBeTrusted(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "webtmux-linux-amd64"), []byte("old release bytes"), 0o755)
 	r := &releaseSource{owner: "o", repo: "webtmux", version: "v1", cacheDir: dir, client: srv.Client(), urlBase: srv.URL}
 
-	if d, _ := r.Digest("linux-amd64"); d != oldSum {
+	if d, _ := r.Digest(context.Background(), "linux-amd64"); d != oldSum {
 		t.Fatalf("precondition: the cached sum should be pinned, got %s", d)
 	}
 	var rep *republishedError
-	if err := r.diagnoseMismatch("linux-amd64", newSum); !errors.As(err, &rep) {
+	if err := r.diagnoseMismatch(context.Background(), "linux-amd64", newSum); !errors.As(err, &rep) {
 		t.Fatalf("want a republished diagnosis, got %v", err)
 	}
 	msg := rep.Error()
@@ -370,7 +371,7 @@ func TestRepublishedReleaseIsDiagnosedAndCanBeTrusted(t *testing.T) {
 	if err := rep.trust(); err != nil {
 		t.Fatal(err)
 	}
-	if d, _ := r.Digest("linux-amd64"); d != newSum {
+	if d, _ := r.Digest(context.Background(), "linux-amd64"); d != newSum {
 		t.Errorf("after trust the digest should be the served one, got %s", d)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "webtmux-linux-amd64")); !os.IsNotExist(err) {
@@ -391,9 +392,9 @@ func TestMismatchAgainstUnchangedReleaseIsRefused(t *testing.T) {
 	os.MkdirAll(dir, 0o755)
 	os.WriteFile(filepath.Join(dir, "SHA256SUMS"), []byte(pinned+"  webtmux-linux-amd64\n"), 0o644)
 	r := &releaseSource{owner: "o", repo: "webtmux", version: "v1", cacheDir: dir, client: srv.Client(), urlBase: srv.URL}
-	r.Digest("linux-amd64")
+	r.Digest(context.Background(), "linux-amd64")
 
-	err := r.diagnoseMismatch("linux-amd64", sumOf("something else"))
+	err := r.diagnoseMismatch(context.Background(), "linux-amd64", sumOf("something else"))
 	var rep *republishedError
 	if err == nil || errors.As(err, &rep) || !strings.Contains(err.Error(), "does not match the release's own checksum") {
 		t.Fatalf("want a hard refusal, got %v", err)

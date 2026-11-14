@@ -36,16 +36,21 @@ type releaseInfo struct {
 	Checked   time.Time `json:"checked"`
 }
 
-// githubAPI is api.github.com unless a test points it elsewhere.
+// githubAPI is api.github.com unless Env.ReleaseAPI (or a test) points it
+// elsewhere.
 var githubAPI = "https://api.github.com"
 
-// fetchRelease asks GitHub's API for one release: "latest" or a tag. No auth:
-// the repo is public, and 60 unauthenticated requests an hour is far more than
-// a 12-hourly check needs.
-func fetchRelease(ctx context.Context, owner, repo, which string) (releaseInfo, error) {
-	u := fmt.Sprintf("%s/repos/%s/%s/releases/latest", githubAPI, owner, repo)
+// fetchRelease asks GitHub's API (at api, "" for githubAPI) for one release:
+// "latest" or a tag. No auth: the repo is public, and 60 unauthenticated
+// requests an hour is far more than a 12-hourly check needs. Ending ctx
+// abandons the request.
+func fetchRelease(ctx context.Context, api, owner, repo, which string) (releaseInfo, error) {
+	if api == "" {
+		api = githubAPI
+	}
+	u := fmt.Sprintf("%s/repos/%s/%s/releases/latest", api, owner, repo)
 	if which != "latest" {
-		u = fmt.Sprintf("%s/repos/%s/%s/releases/tags/%s", githubAPI, owner, repo, which)
+		u = fmt.Sprintf("%s/repos/%s/%s/releases/tags/%s", api, owner, repo, which)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
@@ -76,7 +81,7 @@ func fetchRelease(ctx context.Context, owner, repo, which string) (releaseInfo, 
 // cachedRelease returns the cached answer for which ("latest" or a tag) when it
 // is younger than maxAge, else asks GitHub and caches that. A failed request
 // falls back to a stale cached answer: an old "v0.4.0 is out" is still true.
-func cachedRelease(ctx context.Context, cacheRoot, owner, repo, which string, maxAge time.Duration) (releaseInfo, error) {
+func cachedRelease(ctx context.Context, api, cacheRoot, owner, repo, which string, maxAge time.Duration) (releaseInfo, error) {
 	file := filepath.Join(cacheRoot, "release-"+which+".json")
 	var cached releaseInfo
 	if b, err := os.ReadFile(file); err == nil && json.Unmarshal(b, &cached) == nil && cached.Tag != "" {
@@ -84,7 +89,7 @@ func cachedRelease(ctx context.Context, cacheRoot, owner, repo, which string, ma
 			return cached, nil
 		}
 	}
-	got, err := fetchRelease(ctx, owner, repo, which)
+	got, err := fetchRelease(ctx, api, owner, repo, which)
 	if err != nil {
 		if cached.Tag != "" {
 			return cached, nil
@@ -93,7 +98,7 @@ func cachedRelease(ctx context.Context, cacheRoot, owner, repo, which string, ma
 	}
 	if b, err := json.Marshal(got); err == nil {
 		if os.MkdirAll(cacheRoot, 0o755) == nil {
-			_ = os.WriteFile(file, b, 0o644)
+			_ = writeFileAtomic(file, b, 0o644)
 		}
 	}
 	return got, nil
@@ -101,14 +106,15 @@ func cachedRelease(ctx context.Context, cacheRoot, owner, repo, which string, ma
 
 // releaseDate is when a tag was published, for naming an older running build
 // that carries no build stamp of its own. A tag's release never changes date,
-// so a cached answer never expires. Zero when it cannot be found out quickly.
-func releaseDate(cacheRoot, tag string) time.Time {
+// so a cached answer never expires. Zero when it cannot be found out quickly,
+// or ctx ends first.
+func releaseDate(ctx context.Context, env Env, tag string) time.Time {
 	if !isTag(tag) || RepoOwner == "" || RepoName == "" {
 		return time.Time{}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), updateWait)
+	ctx, cancel := context.WithTimeout(ctx, updateWait)
 	defer cancel()
-	r, err := cachedRelease(ctx, cacheRoot, RepoOwner, RepoName, tag, 100*365*24*time.Hour)
+	r, err := cachedRelease(ctx, env.ReleaseAPI, env.CacheDir, RepoOwner, RepoName, tag, 100*365*24*time.Hour)
 	if err != nil {
 		return time.Time{}
 	}
@@ -181,17 +187,18 @@ func updateNotice(current string, latest releaseInfo) []string {
 
 // startUpdateCheck begins the check in the background and returns a function
 // that yields its notice: it waits for the answer only until updateWait has
-// passed since the start, then gives up silently for this launch.
-func startUpdateCheck(o *Options, getenv func(string) string, cacheRoot string) func() []string {
-	if o.noUpdateCheck || getenv(noUpdateCheckEnv) != "" || !isTag(Version) || RepoOwner == "" || RepoName == "" {
+// passed since the start, then gives up silently for this launch. Its request
+// ends with ctx (the launch's) or at that deadline, whichever comes first.
+func startUpdateCheck(ctx context.Context, o *Options, env Env) func() []string {
+	if o.noUpdateCheck || env.getenv(noUpdateCheckEnv) != "" || !isTag(Version) || RepoOwner == "" || RepoName == "" {
 		return func() []string { return nil }
 	}
 	deadline := time.Now().Add(updateWait)
-	ctx, cancel := context.WithDeadline(context.Background(), deadline)
+	ctx, cancel := context.WithDeadline(ctx, deadline)
 	done := make(chan []string, 1)
 	go func() {
 		defer cancel()
-		latest, err := cachedRelease(ctx, cacheRoot, RepoOwner, RepoName, "latest", updateCheckEvery)
+		latest, err := cachedRelease(ctx, env.ReleaseAPI, env.CacheDir, RepoOwner, RepoName, "latest", updateCheckEvery)
 		if err != nil {
 			done <- nil
 			return
