@@ -67,6 +67,8 @@ type supervisor struct {
 	// it and webtmux, so none, and neither has a front-end without a watcher.
 	netReady <-chan struct{}
 	netWatch func(ctx context.Context, target string, woke func()) <-chan struct{}
+	// state hears the supervisor's progress (Deps.State); nil for none.
+	state stateFunc
 
 	// Over SSH the launcher owns the browser's port and pipes it to the
 	// current attempt's forward (see front.go); each browser connection lands
@@ -282,6 +284,7 @@ func (s *supervisor) run(ctx context.Context) error {
 		s.cur.Store(nil)
 		client.CloseIdleConnections()
 		if ctx.Err() != nil {
+			s.state.emit(StateStopped, "")
 			return nil // Ctrl-C: the child is already going away with the context
 		}
 		alive := time.Since(started)
@@ -301,6 +304,7 @@ func (s *supervisor) run(ctx context.Context) error {
 
 		if s.onPortCollision != nil && IsPortCollision(errTail.String()) && alive < 10*time.Second {
 			if p := s.onPortCollision(); p > 0 {
+				s.state.emit(StateReconnecting, fmt.Sprintf("port %d was taken; retrying on %d", s.remote, p))
 				if s.ssh.Local() {
 					fmt.Fprintf(s.out, "port %d was taken; retrying on %d\n", s.remote, p)
 					s.local = p
@@ -327,10 +331,12 @@ func (s *supervisor) run(ctx context.Context) error {
 			// Straight back in: the network that killed this attempt has been
 			// replaced by one the server is reachable on.
 			fmt.Fprintf(s.out, "\rnetwork changed and the tunnel stopped answering; reconnecting now\n")
+			s.state.emit(StateReconnecting, "network changed")
 			delay = backoffMin
 			continue
 		case <-kickBounced:
 			fmt.Fprintf(s.out, "\rthe browser reconnected and the tunnel was not answering; reconnecting now\n")
+			s.state.emit(StateReconnecting, "the browser is waiting")
 			delay = backoffMin
 			continue
 		default:
@@ -342,19 +348,23 @@ func (s *supervisor) run(ctx context.Context) error {
 			} else {
 				fmt.Fprintf(s.out, "\rtunnel stopped answering; reconnecting\n")
 			}
+			s.state.emit(StateEnded, "stopped answering")
 		default:
 			if err != nil && attempt == 1 {
 				fmt.Fprintf(s.out, "\rconnection ended: %v\n", err)
+				s.state.emit(StateEnded, err.Error())
 			}
 		}
 		// A single updating line, not a scrolling log: the user's browser is
 		// already showing a frozen terminal, and the launcher's job is to say
 		// whether it is working on it.
 		fmt.Fprintf(s.out, "\rreconnecting… attempt %d, next in %ds        ", attempt, int(delay.Seconds()))
+		s.state.emit(StateReconnecting, fmt.Sprintf("attempt %d, next in %ds", attempt, int(delay.Seconds())))
 		wait, deadline := time.NewTimer(delay), time.Now().Add(delay)
 		knocked := false
 		browserWaits := func() {
 			fmt.Fprintf(s.out, "\rthe browser is waiting; reconnecting now%s\n", strings.Repeat(" ", 17))
+			s.state.emit(StateReconnecting, "the browser is waiting")
 		}
 	backoff:
 		for {
@@ -362,6 +372,7 @@ func (s *supervisor) run(ctx context.Context) error {
 			case <-ctx.Done():
 				wait.Stop()
 				fmt.Fprintln(s.out)
+				s.state.emit(StateStopped, "")
 				return nil
 			case <-wait.C:
 				if knocked {
@@ -373,6 +384,7 @@ func (s *supervisor) run(ctx context.Context) error {
 				// the backoff over — this is a fresh network, not a flapping one.
 				wait.Stop()
 				fmt.Fprintf(s.out, "\rnetwork changed; reconnecting now%s\n", strings.Repeat(" ", 24))
+				s.state.emit(StateReconnecting, "network changed")
 				delay = backoffMin / 2 // doubled below, back to backoffMin
 				break backoff
 			case <-s.kick:
@@ -423,6 +435,7 @@ func (s *supervisor) watch(ctx context.Context, client *http.Client, reconnect b
 	up.Store(true)
 	if s.opened.CompareAndSwap(false, true) {
 		fmt.Fprintf(s.out, "ready: %s\n", s.url)
+		s.state.emit(StateReady, s.url)
 		switch {
 		case s.signIn != nil:
 			if err := s.signIn(); err != nil {
@@ -433,8 +446,11 @@ func (s *supervisor) watch(ctx context.Context, client *http.Client, reconnect b
 				fmt.Fprintf(s.out, "(could not open a browser: %v)\n", err)
 			}
 		}
-	} else if reconnect {
-		fmt.Fprintf(s.out, "\rreconnected: %s        \n", s.url)
+	} else {
+		if reconnect {
+			fmt.Fprintf(s.out, "\rreconnected: %s        \n", s.url)
+		}
+		s.state.emit(StateReady, s.url)
 	}
 	every, limit := s.healthEvery, s.healthFails
 	if every == 0 {

@@ -190,9 +190,9 @@ type Attempt interface {
   (`package launch`), export the API (`Run`, `Login`, `ParseArgs`, `Options`, `Deps`, `Transport`,
   `Attempt`, `AttemptSpec`, `UI`, `Chooser`, `SignInRequest`, `Env`, the build vars), wire `main()`.
   Makefile and `makefile_test.go` paths checked. Green in both packages. ~45m Done 2026-11-13. 20 files and 9 test files moved with `git mv`; the mixed test files were split by function (`flow_test.go`, `options_test.go`, `config_test.go` in the library; `ssh_test.go`, `browser_test.go` in the CLI); `TestInstallHints` now exists in both packages (tmux half / ssh half). All 117 baseline test names exist: 24 in `webtmux-launch`, 95 in `pkg/launch` (with `TestSignInRequestNamesTheLoginPage` and the second `TestInstallHints`). Deviations: also exported `NewTextChooser`, `ShellQuote`, `IsPortCollision`, `ErrNoForward` (the CLI's exec attempt needs the last three) and read-only `Options` accessors plus `SetTarget`; `ParseArgs(argv, output)` takes the usage writer (the CLI passes `os.Stderr`, as before); `freeLocalPort` is copied into the CLI's `ssh.go`; the supervisor tests use process-backed test doubles in `pkg/launch/exec_test.go` instead of `sshRunner`/`newLocalRunner`; `webtmux-launch/Makefile`'s `test` also runs `../pkg/launch/...` (else `make -C webtmux-launch test` would silently skip the moved tests); `.dockerignore` gains `pkg/launch/` beside `webtmux-launch/`. Makefile `-X main.*` and `makefile_test.go` unchanged: `main()` copies its vars into `launch` first. Console identical.
-- [ ] **P0** **L2.8** A state callback for front-ends without a console (probing, deploying,
+- [x] **P0** **L2.8** A state callback for front-ends without a console (probing, deploying,
   starting, ready, reconnecting, ended), emitted where the progress lines are printed today, and
-  the package doc. Green. ~40m
+  the package doc. Green. ~40m Done 2026-11-13: `Deps.State func(kind, detail string)`, kinds as `State*` constants in `state.go` (probing, deploying, starting, ready, ended, reconnecting, stopped), documented in `doc.go` with the three seams and a sketch of an x/crypto/ssh front-end. `ready` also fires when an attempt answers again after a silent retry (no console line there). Console identical.
 
 ## Phase L3: verification
 

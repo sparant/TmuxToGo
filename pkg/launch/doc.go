@@ -1,0 +1,71 @@
+// Package launch runs webtmux on a machine reached over SSH and keeps it
+// reachable from this one: probe the target, connect to a webtmux already
+// running there or install and start one, then supervise the connection —
+// reconnecting after a network change, a sleep or a dead link — until the
+// context ends.
+//
+// The command-line launcher, webtmux-launch, is one front-end. It reaches
+// targets with the system ssh, talks to a console and opens the system
+// browser. Other front-ends (an iPhone app with its own SSH client, a hub that
+// drives several targets) run the same code through three seams, gathered in
+// Deps:
+//
+//   - Transport reaches one target: run a shell command there (Run,
+//     RunWithStdin) and start an Attempt — the supervised remote command plus a
+//     way to open connections to webtmux's port (Attempt.Dial). Run listens on
+//     127.0.0.1 on this machine for the browser and pipes each connection
+//     through Dial, so a transport never needs a local port of its own. Local
+//     reports a target that is this machine, where the browser connects to
+//     webtmux directly.
+//   - UI is who is watching: progress on Out, warnings on Err, the rare
+//     question (Chooser), and handing a browser its page — SignIn with a
+//     one-time login (SignInRequest carries a Mint function, never the key),
+//     or Open for an adopted webtmux that needs none.
+//   - Env is the machine the launcher runs on: where it keeps each target's
+//     saved ports and key (ConfigDir) and downloaded releases (CacheDir), its
+//     environment (Getenv) and, optionally, a network watcher (NetReady) that
+//     cuts a reconnect's backoff short.
+//
+// Deps.State, if set, hears progress as a kind and a short detail, emitted
+// where the console prints the matching line: StateProbing, StateDeploying,
+// StateStarting, StateReady, StateEnded, StateReconnecting, StateStopped.
+//
+// The package imports only the standard library and other webtmux/pkg
+// packages, runs no programs and writes nothing outside Env's directories
+// (and, on the target, through the Transport).
+//
+// # A front-end with its own SSH client
+//
+// Options come from the launcher's own flag set, so every flag means the same
+// everywhere:
+//
+//	o, err := launch.ParseArgs([]string{"you@box"}, io.Discard)
+//	if err != nil { … }
+//	err = launch.Run(ctx, o, launch.Deps{
+//		Transport: t,  // your Transport for you@box
+//		UI:        ui, // your UI
+//		Env: launch.Env{
+//			ConfigDir: filepath.Join(appDir, "config"),
+//			CacheDir:  filepath.Join(appDir, "cache"),
+//		},
+//		State: func(kind, detail string) { /* update the screen */ },
+//	})
+//
+// Over golang.org/x/crypto/ssh, a Transport's Run and RunWithStdin are one
+// session each. Start opens a session, sets spec.Stdin, spec.Stdout and
+// spec.Stderr on it and starts spec.Remote ("" means start nothing: an adopted
+// webtmux must outlive the connection). Its Attempt's Dial is client.Dial to
+// spec.ForwardTo — "unix" when that is a path, "tcp" otherwise — Wait waits
+// for the session (or, with no command, for the client), and Kill closes it.
+// spec.Stdin stays open for as long as the supervisor runs. Before each
+// attempt the supervisor writes the sign-in key to it as one line, which the
+// remote command reads, so the key is never on a command line; and its
+// closing is how the remote side learns the launcher has gone.
+//
+// Login signs a browser in again with a target's saved key, without reaching
+// the target at all (Deps.UI, Deps.Env and Deps.ConfigKey are all it uses).
+//
+// The build stamps (Version, RepoOwner, RepoName, DefaultWebtmuxVersion,
+// DefaultWebtmuxCommit, DefaultSource) are package variables, set by the
+// front-end before ParseArgs.
+package launch

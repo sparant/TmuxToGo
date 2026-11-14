@@ -36,6 +36,10 @@ type Deps struct {
 	Connect func(d *Deps) error
 	UI      UI
 	Env     Env
+	// State, if set, hears where the launch is: one of the State* kinds and
+	// a short detail (see the package doc). It is called from several
+	// goroutines and must not block.
+	State func(kind, detail string)
 }
 
 // Run launches webtmux on the target, or connects to one already running
@@ -44,7 +48,7 @@ func Run(ctx context.Context, o *Options, d Deps) error {
 	if err := d.check(); err != nil {
 		return err
 	}
-	ui, env := d.UI, d.Env
+	ui, env, state := d.UI, d.Env, stateFunc(d.State)
 	// Validate an explicitly configured source BEFORE any SSH. Full resolution
 	// has to wait for the probe (the "beside the launcher" fallback needs the
 	// target's platform), but a typo'd directory should fail in milliseconds
@@ -90,6 +94,7 @@ func Run(ctx context.Context, o *Options, d Deps) error {
 		ssh.Shutdown(ctx)
 	}
 
+	state.emit(StateProbing, ssh.Target())
 	p, err := runProbe(ctx, ssh, o.arch, o.tmuxPath)
 	if err != nil {
 		return err
@@ -122,7 +127,7 @@ func Run(ctx context.Context, o *Options, d Deps) error {
 			return err
 		}
 		if adopted != nil {
-			return adopt(ctx, o, ssh, ui, env, p, cfg, adopted)
+			return adopt(ctx, o, ssh, ui, env, state, p, cfg, adopted)
 		}
 	}
 	if o.adoptOnly {
@@ -152,7 +157,7 @@ func Run(ctx context.Context, o *Options, d Deps) error {
 		fmt.Fprintln(out, portNote)
 	}
 	cfg.setSession(session)
-	return launch(ctx, o, ssh, ui, env, p, cfg, session)
+	return launch(ctx, o, ssh, ui, env, state, p, cfg, session)
 }
 
 // check reports what Run and Login cannot do without.
@@ -173,7 +178,7 @@ func (d *Deps) check() error {
 // user is most likely to have arranged deliberately by installing webtmux there.
 // It is gated on the version matching what this launcher expects — an unknown
 // build is not a saving, it is a debugging session six months from now.
-func resolveBinary(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, p *probe) (*deployment, error) {
+func resolveBinary(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, state stateFunc, p *probe) (*deployment, error) {
 	out := ui.Out()
 	if !o.forceCopy && p.WebtmuxPath != "" && webtmuxVersionMatches(p.WebtmuxVer, o.webtmuxVersion) {
 		dep := planDeploy(p, "")
@@ -212,6 +217,7 @@ func resolveBinary(ctx context.Context, o *Options, ssh Transport, ui UI, env En
 	}
 
 	dep := planDeploy(p, digest)
+	state.emit(StateDeploying, src.Location(p.Platform))
 	err = dep.run(ctx, ssh, p, src, o.forceCopy, ui.Err())
 	var rep *republishedError
 	if errors.As(err, &rep) {
@@ -234,6 +240,7 @@ func resolveBinary(ctx context.Context, o *Options, ssh Transport, ui UI, env En
 		}
 		fmt.Fprintf(out, "updated %s; now installing %s\n", dir, short12(digest))
 		dep = planDeploy(p, digest)
+		state.emit(StateDeploying, src.Location(p.Platform))
 		err = dep.run(ctx, ssh, p, src, o.forceCopy, ui.Err())
 	}
 	if err != nil {
@@ -256,9 +263,9 @@ func resolveBinary(ctx context.Context, o *Options, ssh Transport, ui UI, env En
 
 // launch is the primary path: the launcher works on a machine that has never
 // seen webtmux — no config, no pre-deployed binary, no systemd unit.
-func launch(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, p *probe, cfg *targetConfig, session string) error {
+func launch(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, state stateFunc, p *probe, cfg *targetConfig, session string) error {
 	out := ui.Out()
-	dep, err := resolveBinary(ctx, o, ssh, ui, env, p)
+	dep, err := resolveBinary(ctx, o, ssh, ui, env, state, p)
 	if err != nil {
 		return err
 	}
@@ -283,6 +290,7 @@ func launch(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, p *p
 		out:          out,
 		noBrowser:    o.noBrowser,
 		netWatch:     env.NetReady,
+		state:        state,
 		trafficEvery: trafficSetting(o.trafficEvery),
 		remoteCmd: func() string {
 			return remoteCommand(dep, cfg, session, p.TmuxPath, o)
@@ -346,6 +354,7 @@ func launch(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, p *p
 		"         Another browser, or later: webtmux-launch --login %s\n",
 		launchauth.LoginTTL, int(launchauth.SessionTTL.Hours()/24), loginTargetArg(o))
 	sup.setTrafficLog(o.trafficLog)
+	state.emit(StateStarting, sup.url)
 	return sup.run(ctx)
 }
 
@@ -516,7 +525,7 @@ func tieToConnection(cmd, logPath, run string) string {
 // session creation and launch entirely — the launcher's whole job becomes the
 // tunnel plus the browser, and teardown removes only our own tunnel. Getting
 // that backwards would destroy the very persistence the user set up.
-func adopt(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, p *probe, cfg *targetConfig, inst *instance) error {
+func adopt(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, state stateFunc, p *probe, cfg *targetConfig, inst *instance) error {
 	out := ui.Out()
 	for _, line := range inst.report(ssh.Local()) {
 		fmt.Fprintln(out, line)
@@ -558,6 +567,7 @@ func adopt(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, p *pr
 		noBrowser:    o.noBrowser || (inst.needsCredential() && !inst.credentialRecoverable()),
 		open:         ui.Open,
 		netWatch:     env.NetReady,
+		state:        state,
 		trafficEvery: trafficSetting(o.trafficEvery),
 		// nil remoteCmd => a bare `ssh -N -L …` forward on the tunnel's own
 		// connection. The adopted webtmux is the user's long-lived process and
@@ -568,6 +578,7 @@ func adopt(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, p *pr
 		fmt.Fprintln(out, "not opening a browser: that instance wants a password we cannot recover, and the URL would just 401")
 	}
 	sup.setTrafficLog(o.trafficLog)
+	state.emit(StateStarting, sup.url)
 	return sup.run(ctx)
 }
 
