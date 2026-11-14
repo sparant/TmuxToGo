@@ -137,7 +137,7 @@ done
 `
 
 // runProbe executes the probe and parses it.
-func runProbe(ctx context.Context, r *sshRunner, archOverride, tmuxOverride string) (*probe, error) {
+func runProbe(ctx context.Context, r Transport, archOverride, tmuxOverride string) (*probe, error) {
 	out, errOut, err := r.Run(ctx, probeScript)
 	if err != nil {
 		return nil, fmt.Errorf("probe failed: %v\n%s", err, strings.TrimSpace(errOut))

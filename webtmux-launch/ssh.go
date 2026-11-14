@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -259,6 +260,80 @@ func (r *sshRunner) TunnelCommand(ctx context.Context, localPort int, forwardTo 
 	tieToParent(cmd)
 	return cmd
 }
+
+// tunnelBuilder builds the process for one attempt: TunnelCommand, or a
+// test's stand-in.
+type tunnelBuilder func(ctx context.Context, localPort int, forwardTo, remote string) *exec.Cmd
+
+// execAttempt is an Attempt that is one process: ssh with its -L forward, or
+// in local mode the command itself.
+type execAttempt struct {
+	cmd *exec.Cmd
+	// inner is the private local port the forward listens on; 0 when there is
+	// no forward (local mode).
+	inner int
+}
+
+// execStart returns the Start of a transport whose attempts are processes
+// made by build. With forward, each attempt gets a private local port for its
+// -L; the launcher's own front (front.go) owns the browser's port and reaches
+// the forward through Dial.
+func execStart(build tunnelBuilder, forward bool) func(context.Context, AttemptSpec) (Attempt, error) {
+	return func(ctx context.Context, spec AttemptSpec) (Attempt, error) {
+		a := &execAttempt{}
+		if forward {
+			p, err := freeLocalPort()
+			if err != nil {
+				return nil, err
+			}
+			a.inner = p
+		}
+		a.cmd = build(ctx, a.inner, spec.ForwardTo, spec.Remote)
+		if spec.Stdin != nil {
+			// An *os.File is passed straight through by os/exec, without a
+			// copying goroutine and without being closed.
+			a.cmd.Stdin = spec.Stdin
+		}
+		a.cmd.Stdout, a.cmd.Stderr = spec.Stdout, spec.Stderr
+		if err := a.cmd.Start(); err != nil {
+			return nil, fmt.Errorf("starting ssh: %v", err)
+		}
+		return a, nil
+	}
+}
+
+func (a *execAttempt) Dial(ctx context.Context) (net.Conn, error) {
+	if a.inner == 0 {
+		return nil, errNoForward
+	}
+	var d net.Dialer
+	return d.DialContext(ctx, "tcp", fmt.Sprintf("127.0.0.1:%d", a.inner))
+}
+
+func (a *execAttempt) Wait() error { return a.cmd.Wait() }
+
+func (a *execAttempt) Kill() { _ = a.cmd.Process.Kill() }
+
+// ForwardCollision: the private forward port was taken between picking and
+// binding it. ssh names the port it could not bind
+// ("bind [127.0.0.1]:51234: Address already in use").
+func (a *execAttempt) ForwardCollision(stderrTail string) bool {
+	return a.inner != 0 && isPortCollision(stderrTail) && strings.Contains(stderrTail, fmt.Sprintf("]:%d:", a.inner))
+}
+
+// Start begins one attempt: ssh carrying the forward and the remote command.
+func (r *sshRunner) Start(ctx context.Context, spec AttemptSpec) (Attempt, error) {
+	return execStart(r.TunnelCommand, !r.local)(ctx, spec)
+}
+
+// Local reports that webtmux runs on this machine (or in its WSL).
+func (r *sshRunner) Local() bool { return r.local }
+
+// Where names the machine webtmux runs on, for the console.
+func (r *sshRunner) Where() string { return r.where() }
+
+// Target is the target as the user named it.
+func (r *sshRunner) Target() string { return r.target }
 
 // Shutdown tears the setup mux master down on exit, rather than leaving it to
 // ControlPersist. The tunnel no longer rides it, but a master left by an OLDER

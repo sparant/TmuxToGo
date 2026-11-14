@@ -364,7 +364,7 @@ func TestPipeFrontNamesRequests(t *testing.T) {
 	}()
 	s := &supervisor{}
 	s.traffic.keep = true
-	s.inner.Store(int32(fwd.Addr().(*net.TCPAddr).Port))
+	s.cur.Store(&liveAttempt{dialTo(fwd.Addr().(*net.TCPAddr).Port)})
 	front, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

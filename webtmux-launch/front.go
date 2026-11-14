@@ -29,8 +29,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"net/url"
-	"strconv"
 	"sync"
 	"time"
 )
@@ -85,8 +83,11 @@ func (s *supervisor) pipeFront(ctx context.Context, c net.Conn) {
 	defer c.Close()
 	var up net.Conn
 	for deadline := time.Now().Add(frontHold); up == nil; {
-		if p := s.inner.Load(); p != 0 {
-			if u, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", p), time.Second); err == nil {
+		if a := s.cur.Load(); a != nil {
+			dctx, cancel := context.WithTimeout(ctx, time.Second)
+			u, err := a.Dial(dctx)
+			cancel()
+			if err == nil {
 				up = u
 				break
 			}
@@ -114,8 +115,8 @@ func (s *supervisor) pipeFront(ctx context.Context, c net.Conn) {
 		}
 		// Pass the end on as a half-close, so a request body's end reaches
 		// the far side while its response is still coming back.
-		if tc, ok := dst.(*net.TCPConn); ok {
-			_ = tc.CloseWrite()
+		if hc, ok := dst.(interface{ CloseWrite() error }); ok {
+			_ = hc.CloseWrite()
 		} else {
 			dst.Close()
 		}
@@ -123,19 +124,4 @@ func (s *supervisor) pipeFront(ctx context.Context, c net.Conn) {
 	go half(up, c, true)
 	go half(c, up, false)
 	wg.Wait()
-}
-
-// probeURL is where the launcher's own checks go: straight to the ssh forward,
-// so they test the tunnel and never count as the browser knocking.
-func (s *supervisor) probeURL() string {
-	p := s.inner.Load()
-	if p == 0 {
-		return s.url
-	}
-	u, err := url.Parse(s.url)
-	if err != nil {
-		return s.url
-	}
-	u.Host = net.JoinHostPort(u.Hostname(), strconv.Itoa(int(p)))
-	return u.String()
 }

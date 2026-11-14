@@ -71,7 +71,7 @@ func startFrontSupervisor(t *testing.T, f *fakeTunnel) (*supervisor, *syncBuf) {
 		out:       out,
 		noBrowser: true,
 		netReady:  make(chan struct{}), // never: these tests are about the browser
-		tunnelCmd: f.cmd,
+		start:     execStart(f.cmd, true),
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -184,3 +184,13 @@ func TestFrontListensOnLoopbackOnly(t *testing.T) {
 		t.Fatalf("front port bound to %v, want loopback", ip)
 	}
 }
+
+// dialTo is an attempt whose forward is a port that is already listening.
+type dialTo int
+
+func (p dialTo) Dial(ctx context.Context) (net.Conn, error) {
+	var d net.Dialer
+	return d.DialContext(ctx, "tcp", fmt.Sprintf("127.0.0.1:%d", int(p)))
+}
+func (dialTo) Wait() error { select {} }
+func (dialTo) Kill()       {}

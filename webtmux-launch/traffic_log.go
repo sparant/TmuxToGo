@@ -555,7 +555,7 @@ func trafficLogPath(port int) string {
 // writeTrafficLog writes content to dest on the target over the existing
 // ssh connection, through a temporary file renamed into place, so a reader
 // never sees half of one.
-func writeTrafficLog(r *sshRunner, dest string) func(ctx context.Context, content []byte) error {
+func writeTrafficLog(r Transport, dest string) func(ctx context.Context, content []byte) error {
 	return func(ctx context.Context, content []byte) error {
 		tmp := shellQuote(path.Join(path.Dir(dest), ".tmp-"+path.Base(dest)+".")) + "$$"
 		cmd := fmt.Sprintf("set -e; mkdir -p %s; cat > %s; mv -f %s %s",
@@ -568,7 +568,7 @@ func writeTrafficLog(r *sshRunner, dest string) func(ctx context.Context, conten
 // setTrafficLog has s keep the traffic log on the target, if on. Local mode
 // has no front, so no traffic and no log.
 func (s *supervisor) setTrafficLog(on bool) {
-	if !on || s.ssh.local {
+	if !on || s.ssh.Local() {
 		return
 	}
 	port := s.remote
@@ -576,6 +576,6 @@ func (s *supervisor) setTrafficLog(on bool) {
 		port = s.local
 	}
 	dest := trafficLogPath(port)
-	s.trafficLogWhere = s.ssh.target + ":~/" + dest
+	s.trafficLogWhere = s.ssh.Target() + ":~/" + dest
 	s.trafficLogTo = writeTrafficLog(s.ssh, dest)
 }

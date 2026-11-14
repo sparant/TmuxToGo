@@ -302,7 +302,7 @@ func run(ctx context.Context, o *options) error {
 			strings.TrimPrefix(p.TmuxVer, "tmux "), p.Home)
 	}
 	localOverride := o.localPort
-	if ssh.local && localOverride == 0 {
+	if ssh.Local() && localOverride == 0 {
 		localOverride = o.remotePort
 	}
 	portNote, err := cfg.ensure(localOverride)
@@ -344,7 +344,7 @@ func run(ctx context.Context, o *options) error {
 
 	// --- step 4: and only now does a binary matter.
 	switch {
-	case ssh.local:
+	case ssh.Local():
 		// One port: the one webtmux listens on IS the browser's.
 		cfg.useRemotePort(cfg.LocalPort)
 	case o.remotePort > 0:
@@ -363,12 +363,12 @@ func run(ctx context.Context, o *options) error {
 // user is most likely to have arranged deliberately by installing webtmux there.
 // It is gated on the version matching what this launcher expects — an unknown
 // build is not a saving, it is a debugging session six months from now.
-func resolveBinary(ctx context.Context, o *options, ssh *sshRunner, p *probe) (*deployment, error) {
+func resolveBinary(ctx context.Context, o *options, ssh Transport, p *probe) (*deployment, error) {
 	if !o.forceCopy && p.WebtmuxPath != "" && webtmuxVersionMatches(p.WebtmuxVer, o.webtmuxVersion) {
 		dep := planDeploy(p, "")
 		dep.SkipBinary = true
 		dep.BinaryPath = p.WebtmuxPath
-		fmt.Printf("using the webtmux already on %s: %s (%s)\n", ssh.where(), p.WebtmuxPath, versionToken(p.WebtmuxVer))
+		fmt.Printf("using the webtmux already on %s: %s (%s)\n", ssh.Where(), p.WebtmuxPath, versionToken(p.WebtmuxVer))
 		return dep, nil
 	}
 	if p.WebtmuxPath != "" && o.verbose {
@@ -429,23 +429,23 @@ func resolveBinary(ctx context.Context, o *options, ssh *sshRunner, p *probe) (*
 		return nil, err
 	}
 	switch {
-	case dep.FetchedRemotely && ssh.local:
+	case dep.FetchedRemotely && ssh.Local():
 		fmt.Printf("downloaded: %s\n", dep.BinaryPath)
 	case dep.FetchedRemotely:
 		fmt.Printf("target downloaded it: %s\n", dep.BinaryPath)
-	case dep.Copied && ssh.local:
+	case dep.Copied && ssh.Local():
 		fmt.Printf("deployed: %s (installed from the source above)\n", dep.BinaryPath)
 	case dep.Copied:
 		fmt.Printf("deployed: %s (pushed over SSH from this machine)\n", dep.BinaryPath)
 	default:
-		fmt.Printf("already present: %s (on %s from an earlier run; no transfer)\n", dep.BinaryPath, ssh.where())
+		fmt.Printf("already present: %s (on %s from an earlier run; no transfer)\n", dep.BinaryPath, ssh.Where())
 	}
 	return dep, nil
 }
 
 // launch is the primary path: the launcher works on a machine that has never
 // seen webtmux — no config, no pre-deployed binary, no systemd unit.
-func launch(ctx context.Context, o *options, ssh *sshRunner, p *probe, cfg *targetConfig, session string) error {
+func launch(ctx context.Context, o *options, ssh Transport, p *probe, cfg *targetConfig, session string) error {
 	dep, err := resolveBinary(ctx, o, ssh, p)
 	if err != nil {
 		return err
@@ -499,7 +499,7 @@ func launch(ctx context.Context, o *options, ssh *sshRunner, p *probe, cfg *targ
 			return true
 		},
 		onPortCollision: func() int {
-			if ssh.local {
+			if ssh.Local() {
 				p, err := freeLocalPort()
 				if err != nil {
 					return 0
@@ -523,7 +523,7 @@ func launch(ctx context.Context, o *options, ssh *sshRunner, p *probe, cfg *targ
 	}
 	logPath := dep.logPath(cfg.RemotePort)
 	fmt.Printf("run: %s\n", displayCommand(dep, cfg, o))
-	if ssh.local {
+	if ssh.Local() {
 		fmt.Printf("     started by this launcher and stopped when it exits — tmux and its sessions keep running\n")
 		fmt.Printf("     webtmux's log on this machine: %s\n", logPath)
 		fmt.Println(directLine(cfg.LocalPort, "if it stops answering, the launcher starts webtmux again"))
@@ -707,11 +707,11 @@ func tieToConnection(cmd, logPath, run string) string {
 // session creation and launch entirely — the launcher's whole job becomes the
 // tunnel plus the browser, and teardown removes only our own tunnel. Getting
 // that backwards would destroy the very persistence the user set up.
-func adopt(ctx context.Context, o *options, ssh *sshRunner, p *probe, cfg *targetConfig, inst *instance) error {
-	for _, line := range inst.report(ssh.local) {
+func adopt(ctx context.Context, o *options, ssh Transport, p *probe, cfg *targetConfig, inst *instance) error {
+	for _, line := range inst.report(ssh.Local()) {
 		fmt.Println(line)
 	}
-	for _, line := range compareRunningBuild(o, p, inst, ssh.where()) {
+	for _, line := range compareRunningBuild(o, p, inst, ssh.Where()) {
 		fmt.Println(line)
 	}
 
@@ -724,7 +724,7 @@ func adopt(ctx context.Context, o *options, ssh *sshRunner, p *probe, cfg *targe
 	// say, a container's 8090.
 	remotePort := inst.Port
 	localPort := cfg.LocalPort
-	if ssh.local {
+	if ssh.Local() {
 		localPort = remotePort // no tunnel: the browser goes straight to it
 	}
 	url := fmt.Sprintf("http://127.0.0.1:%d%s", localPort, inst.secretPath())
@@ -732,7 +732,7 @@ func adopt(ctx context.Context, o *options, ssh *sshRunner, p *probe, cfg *targe
 		fmt.Fprintf(os.Stderr, "warning: could not persist ports for %s: %v\n", o.target, err)
 	}
 	fmt.Printf("run: nothing started — using the webtmux already running (pid %d), which keeps running after the launcher exits\n", inst.PID)
-	if ssh.local {
+	if ssh.Local() {
 		fmt.Println(directLine(localPort, "if it stops answering, the launcher says so and keeps checking"))
 	} else {
 		fmt.Println(tunnelLine(cfg.LocalPort, fmt.Sprintf("127.0.0.1:%d", remotePort), "if it drops, the launcher reconnects"))

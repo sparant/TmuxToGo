@@ -68,7 +68,7 @@ func planDeploy(p *probe, digest string) *deployment {
 // against the probe listing, no reads of the binary at all — when the target
 // already has this exact build, which is the common case on a repeat launch and
 // on a rebuild-free dev iteration.
-func (d *deployment) run(ctx context.Context, r *sshRunner, p *probe, src Source, force bool) error {
+func (d *deployment) run(ctx context.Context, r Transport, p *probe, src Source, force bool) error {
 	needBinary := !d.SkipBinary && (force || !p.hasCached(path.Base(d.BinaryPath)))
 	needAttach := force || !p.hasCached(path.Base(d.AttachPath))
 
@@ -96,7 +96,7 @@ func (d *deployment) run(ctx context.Context, r *sshRunner, p *probe, src Source
 				}
 				return fmt.Errorf("the target's download of %s did not match its checksum (%v)", rs.Location(p.Platform), err)
 			default:
-				if r.local {
+				if r.Local() {
 					fmt.Fprintf(os.Stderr, "could not fetch it with %s (%v)\n  falling back to the launcher's own download\n", p.Downloader, err)
 				} else {
 					fmt.Fprintf(os.Stderr, "target could not fetch it itself (%v)\n  falling back to pushing it over the SSH connection\n", err)
@@ -152,7 +152,7 @@ func (d *deployment) run(ctx context.Context, r *sshRunner, p *probe, src Source
 // the digest we already know. The sha check happens THERE, so a truncated or
 // substituted download never reaches the install path — the same guarantee the
 // push path gets by verifying before sending, just enforced at the other end.
-func (d *deployment) fetchRemotely(ctx context.Context, r *sshRunner, p *probe, rs *releaseSource) error {
+func (d *deployment) fetchRemotely(ctx context.Context, r Transport, p *probe, rs *releaseSource) error {
 	cmd := d.fetchCommandFor(rs, p)
 	if cmd == "" {
 		return fmt.Errorf("no curl or wget on the target")
@@ -224,7 +224,7 @@ mv -f %s %s`,
 // push streams bytes to a temp path in the destination directory, then chmods
 // and atomically renames. Same directory means same filesystem, so the rename
 // cannot fail across devices.
-func (d *deployment) push(ctx context.Context, r *sshRunner, dest string, blob []byte, mode string) error {
+func (d *deployment) push(ctx context.Context, r Transport, dest string, blob []byte, mode string) error {
 	// $$ (the remote shell's pid) is appended outside the quotes so it still
 	// expands while a $HOME containing spaces stays safe.
 	tmp := shellQuote(path.Join(path.Dir(dest), ".tmp-"+path.Base(dest)+".")) + "$$"

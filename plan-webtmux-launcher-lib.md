@@ -168,15 +168,15 @@ type Attempt interface {
 
 ## Phase L2: seams in place, then the move (behaviour-preserving, one commit each)
 
-- [ ] **P0** **L2.1** `Transport`/`Attempt` in `webtmux-launch` (still `package main`): `sshRunner`
+- [x] **P0** **L2.1** `Transport`/`Attempt` in `webtmux-launch` (still `package main`): `sshRunner`
   implements them (`Start` wraps today's `TunnelCommand` and the stdin/stderr wiring; local and WSL
   attempts have no `Dial`). The supervisor holds a `Transport`, its `tunnelCmd` hook becomes an
-  attempt factory, and no `*exec.Cmd` is left in `supervise.go`. Tests adapted, green. ~45m
-- [ ] **P0** **L2.2** The front and the health checks go through `Attempt.Dial`; `s.inner` and
+  attempt factory, and no `*exec.Cmd` is left in `supervise.go`. Tests adapted, green. Done 2026-11-13: `transport.go`; `execStart` in `ssh.go` adapts a command builder (tests pass their fake through it). ~45m
+- [x] **P0** **L2.2** The front and the health checks go through `Attempt.Dial`; `s.inner` and
   `probeURL` are gone; inner-port collision handled by `ForwardCollision`. Traffic accounting
-  unchanged. Green. ~45m
-- [ ] **P0** **L2.3** Callers stop reading `sshRunner` fields: `probe`, `deploy`, `traffic_log` and
-  the flow take a `Transport` (`Local()`, `Where()`, `Target()`). Green. ~30m
+  unchanged. Green. Done 2026-11-13. The health checks now send `Host: 127.0.0.1:<browser port>` instead of the inner port; webtmux compares host names only (`server/launch_auth.go:150`), so nothing changes there. The front half-closes through any `CloseWrite()`, not only `*net.TCPConn`. ~45m
+- [x] **P0** **L2.3** Callers stop reading `sshRunner` fields: `probe`, `deploy`, `traffic_log` and
+  the flow take a `Transport` (`Local()`, `Where()`, `Target()`). Green. Done 2026-11-13. `run` in `main.go` still picks a concrete `*sshRunner`; that is CLI code after L2.6. ~30m
 - [ ] **P0** **L2.4** The UI seam: every console write in the flow goes to `UI.Out()`/`Err()`;
   `Chooser` interface; sign-in and browser opening behind `UI`; the token is minted in the flow and
   the file page stays CLI. Green. ~45m

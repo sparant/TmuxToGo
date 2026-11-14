@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -23,7 +24,7 @@ import (
 )
 
 type supervisor struct {
-	ssh       *sshRunner
+	ssh       Transport
 	local     int
 	remote    int
 	remoteCmd func() string // nil / returns "" for adopt mode's bare forward
@@ -67,12 +68,11 @@ type supervisor struct {
 	// this; local mode has no network between it and webtmux, so none.
 	netReady <-chan struct{}
 
-	// Over SSH the launcher owns the browser's port and pipes it to the ssh
-	// forward on inner, a private port picked per attempt (see front.go);
-	// each browser connection lands on kick. Local mode has neither: inner
-	// stays 0 and kick nil.
-	inner atomic.Int32
-	kick  chan struct{}
+	// Over SSH the launcher owns the browser's port and pipes it to the
+	// current attempt's forward (see front.go); each browser connection lands
+	// on kick. Local mode has neither: cur stays empty and kick nil.
+	cur  atomic.Pointer[liveAttempt]
+	kick chan struct{}
 	// traffic counts what the front carries (see traffic.go), reported every
 	// trafficEvery; zero means defaultTrafficEvery, negative never.
 	traffic      traffic
@@ -81,10 +81,12 @@ type supervisor struct {
 	// is at trafficLogWhere; setTrafficLog sets both. Tests replace it.
 	trafficLogTo    func(ctx context.Context, content []byte) error
 	trafficLogWhere string
-	// tunnelCmd builds each attempt's process; nil means s.ssh.TunnelCommand.
-	// Tests replace it.
-	tunnelCmd func(ctx context.Context, localPort int, forwardTo, remote string) *exec.Cmd
+	// start begins each attempt; nil means s.ssh.Start. Tests replace it.
+	start func(ctx context.Context, spec AttemptSpec) (Attempt, error)
 }
+
+// liveAttempt is the attempt the front and the health checks go through.
+type liveAttempt struct{ Attempt }
 
 // backoff bounds: start at 1s so a transient blip recovers almost instantly,
 // cap at 30s, and reset after any connection that survived longer than
@@ -131,7 +133,7 @@ func (s *supervisor) run(ctx context.Context) error {
 		defer pr.Close()
 		defer pw.Close() // held open until run returns — that IS the liveness signal
 	}
-	if !s.ssh.local {
+	if !s.ssh.Local() {
 		l, err := listenFront(s.local)
 		if err != nil {
 			return err
@@ -160,11 +162,11 @@ func (s *supervisor) run(ctx context.Context) error {
 			defer func() { stopReport(); <-reported }()
 		}
 	}
-	if s.tunnelCmd == nil {
-		s.tunnelCmd = s.ssh.TunnelCommand
+	if s.start == nil {
+		s.start = s.ssh.Start
 	}
-	if s.netReady == nil && !s.ssh.local {
-		s.netReady = watchNetwork(ctx, s.ssh.target, func() {
+	if s.netReady == nil && !s.ssh.Local() {
+		s.netReady = watchNetwork(ctx, s.ssh.Target(), func() {
 			fmt.Fprintf(s.out, "\rwoke from sleep; checking the connection%s\n", strings.Repeat(" ", 16))
 		})
 	}
@@ -178,18 +180,9 @@ func (s *supervisor) run(ctx context.Context) error {
 		if s.forwardTo != nil {
 			dest = s.forwardTo()
 		}
-		fwd := s.local
-		if s.kick != nil {
-			p, err := freeLocalPort()
-			if err != nil {
-				return err
-			}
-			fwd = p
-			s.inner.Store(int32(p))
-		}
-		cmd := s.tunnelCmd(ctx, fwd, dest, remote)
+		spec := AttemptSpec{Remote: remote, ForwardTo: dest}
 		if livePipe != nil {
-			cmd.Stdin = livePipe
+			spec.Stdin = livePipe
 			if s.stdinLine != "" {
 				// One line per attempt. Should an attempt die before its ssh
 				// read the line, the next one finds two identical lines; the
@@ -204,11 +197,21 @@ func (s *supervisor) run(ctx context.Context) error {
 		// better than anything we would invent — but keep a copy so a port
 		// collision can be recognised.
 		var errTail tailWriter
-		cmd.Stderr = io.MultiWriter(s.out, &errTail)
-		cmd.Stdout = s.out
+		spec.Stderr = io.MultiWriter(s.out, &errTail)
+		spec.Stdout = s.out
 
-		if err := cmd.Start(); err != nil {
-			return fmt.Errorf("starting ssh: %v", err)
+		att, err := s.start(ctx, spec)
+		if err != nil {
+			return err
+		}
+		// The launcher's own checks go straight to the attempt's forward, so
+		// they test the tunnel and never count as the browser knocking.
+		client := &http.Client{Timeout: 3 * time.Second}
+		if s.kick != nil {
+			s.cur.Store(&liveAttempt{att})
+			client.Transport = &http.Transport{
+				DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return att.Dial(ctx) },
+			}
 		}
 		// The readiness poll runs against every attempt but opens the browser
 		// only on the FIRST success — otherwise every network blip spawns a tab.
@@ -219,9 +222,9 @@ func (s *supervisor) run(ctx context.Context) error {
 		attemptCtx, endAttempt := context.WithCancel(ctx)
 		bounced := make(chan struct{}, 1)
 		up := new(atomic.Bool) // this attempt has answered at least once
-		go s.watch(attemptCtx, attempt > 0, up, func() {
+		go s.watch(attemptCtx, client, attempt > 0, up, func() {
 			bounced <- struct{}{}
-			_ = cmd.Process.Kill()
+			att.Kill()
 		})
 
 		// While the attempt lives, a network change gets an immediate check
@@ -246,8 +249,7 @@ func (s *supervisor) run(ctx context.Context) error {
 		kickBounced := make(chan struct{}, 1)
 		var checking atomic.Bool
 		waited := make(chan error, 1)
-		go func() { waited <- cmd.Wait() }()
-		var err error
+		go func() { waited <- att.Wait() }()
 	attemptLoop:
 		for {
 			select {
@@ -258,9 +260,9 @@ func (s *supervisor) run(ctx context.Context) error {
 					continue
 				}
 				go func() {
-					if !answers(&http.Client{Timeout: 3 * time.Second}, s.probeURL()) && attemptCtx.Err() == nil {
+					if !answers(client, s.url) && attemptCtx.Err() == nil {
 						netBounced <- struct{}{}
-						_ = cmd.Process.Kill()
+						att.Kill()
 					}
 				}()
 			case <-s.kick:
@@ -269,15 +271,16 @@ func (s *supervisor) run(ctx context.Context) error {
 				}
 				go func() {
 					defer checking.Store(false)
-					if !answers(&http.Client{Timeout: 3 * time.Second}, s.probeURL()) && attemptCtx.Err() == nil {
+					if !answers(client, s.url) && attemptCtx.Err() == nil {
 						kickBounced <- struct{}{}
-						_ = cmd.Process.Kill()
+						att.Kill()
 					}
 				}()
 			}
 		}
 		endAttempt()
-		s.inner.Store(0)
+		s.cur.Store(nil)
+		client.CloseIdleConnections()
 		if ctx.Err() != nil {
 			return nil // Ctrl-C: the child is already going away with the context
 		}
@@ -287,19 +290,18 @@ func (s *supervisor) run(ctx context.Context) error {
 		// fail identically on every retry.
 		if t := errTail.String(); strings.Contains(t, "flag provided but not defined") && strings.Contains(t, "launcher-auth") {
 			return fmt.Errorf("the webtmux on %s predates launcher sign-in (it has no --launcher-auth);\n"+
-				"this launcher needs a webtmux from its own release — use --webtmux-version, --webtmux-source or --force-copy", s.ssh.where())
+				"this launcher needs a webtmux from its own release — use --webtmux-version, --webtmux-source or --force-copy", s.ssh.Where())
 		}
 
-		// The private forward port was taken between picking and binding it:
-		// pick another, nothing to report. ssh names the port it could not
-		// bind ("bind [127.0.0.1]:51234: Address already in use").
-		if s.kick != nil && isPortCollision(errTail.String()) && strings.Contains(errTail.String(), fmt.Sprintf("]:%d:", fwd)) && alive < 10*time.Second {
+		// The transport's own forward port was taken between picking and
+		// binding it: start over, nothing to report.
+		if fc, ok := att.(forwardCollider); ok && fc.ForwardCollision(errTail.String()) && alive < 10*time.Second {
 			continue
 		}
 
 		if s.onPortCollision != nil && isPortCollision(errTail.String()) && alive < 10*time.Second {
 			if p := s.onPortCollision(); p > 0 {
-				if s.ssh.local {
+				if s.ssh.Local() {
 					fmt.Fprintf(s.out, "port %d was taken; retrying on %d\n", s.remote, p)
 					s.local = p
 					if s.urlFor != nil {
@@ -335,7 +337,7 @@ func (s *supervisor) run(ctx context.Context) error {
 		}
 		select {
 		case <-bounced:
-			if s.ssh.local {
+			if s.ssh.Local() {
 				fmt.Fprintf(s.out, "\rwebtmux stopped answering; restarting\n")
 			} else {
 				fmt.Fprintf(s.out, "\rtunnel stopped answering; reconnecting\n")
@@ -406,9 +408,8 @@ func (s *supervisor) run(ctx context.Context) error {
 // attempt, calling dead once the forward has failed healthFails checks in a
 // row. Failures before the first answer never count: a slow start is the
 // readiness timeout's business, not a reason to kill a connection mid-setup.
-func (s *supervisor) watch(ctx context.Context, reconnect bool, up *atomic.Bool, dead func()) {
-	client := &http.Client{Timeout: 3 * time.Second}
-	probe := s.probeURL() // fixed for this attempt
+func (s *supervisor) watch(ctx context.Context, client *http.Client, reconnect bool, up *atomic.Bool, dead func()) {
+	probe := s.url
 	if !s.awaitAnswer(ctx, client, probe) {
 		if ctx.Err() == nil && s.onNoAnswer != nil && s.onNoAnswer() {
 			dead()
