@@ -23,6 +23,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"webtmux/pkg/launchauth"
 )
@@ -291,4 +292,28 @@ func (c *targetConfig) forwardTo(dep *deployment) string {
 
 func (c *targetConfig) url() string {
 	return fmt.Sprintf("http://127.0.0.1:%d%s", c.LocalPort, c.urlPath())
+}
+
+// loginURL is where a browser redeems a login token for this target.
+func (c *targetConfig) loginURL() string {
+	return fmt.Sprintf("http://127.0.0.1:%d%s%s", c.LocalPort, c.urlPath(), "login")
+}
+
+// signInRequest is a sign-in to this target's webtmux with its saved key. A
+// browser handed the login is recorded in the config (SignedIn).
+func (c *targetConfig) signInRequest(noBrowser, explicit bool) SignInRequest {
+	return SignInRequest{
+		URL:      c.url(),
+		LoginURL: c.loginURL(),
+		Mint: func(ttl time.Duration) (string, error) {
+			return c.key().MintLogin(time.Now(), ttl)
+		},
+		SignedIn: c.SignedIn,
+		MarkSignedIn: func() {
+			c.SignedIn = time.Now().Unix()
+			_ = c.save()
+		},
+		NoBrowser: noBrowser,
+		Explicit:  explicit,
+	}
 }

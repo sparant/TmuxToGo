@@ -21,7 +21,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
-	"os"
 	"path"
 	"regexp"
 	"strings"
@@ -68,7 +67,10 @@ func planDeploy(p *probe, digest string) *deployment {
 // against the probe listing, no reads of the binary at all — when the target
 // already has this exact build, which is the common case on a repeat launch and
 // on a rebuild-free dev iteration.
-func (d *deployment) run(ctx context.Context, r Transport, p *probe, src Source, force bool) error {
+//
+// warn hears when the target could not download the binary itself and the
+// push over the connection takes over.
+func (d *deployment) run(ctx context.Context, r Transport, p *probe, src Source, force bool, warn io.Writer) error {
 	needBinary := !d.SkipBinary && (force || !p.hasCached(path.Base(d.BinaryPath)))
 	needAttach := force || !p.hasCached(path.Base(d.AttachPath))
 
@@ -97,9 +99,9 @@ func (d *deployment) run(ctx context.Context, r Transport, p *probe, src Source,
 				return fmt.Errorf("the target's download of %s did not match its checksum (%v)", rs.Location(p.Platform), err)
 			default:
 				if r.Local() {
-					fmt.Fprintf(os.Stderr, "could not fetch it with %s (%v)\n  falling back to the launcher's own download\n", p.Downloader, err)
+					fmt.Fprintf(warn, "could not fetch it with %s (%v)\n  falling back to the launcher's own download\n", p.Downloader, err)
 				} else {
-					fmt.Fprintf(os.Stderr, "target could not fetch it itself (%v)\n  falling back to pushing it over the SSH connection\n", err)
+					fmt.Fprintf(warn, "target could not fetch it itself (%v)\n  falling back to pushing it over the SSH connection\n", err)
 				}
 			}
 		}

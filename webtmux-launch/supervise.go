@@ -16,8 +16,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
-	"runtime"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -39,14 +37,14 @@ type supervisor struct {
 	stdinLine string
 	// signIn, when set, replaces opening url: it opens a one-time login.
 	signIn func() error
+	// open opens url in the browser when there is no sign-in to do.
+	open func(url string) error
 	// onNoAnswer is asked, when an attempt's ssh stays up but never answers
 	// within the readiness window, whether a changed setup is worth a retry;
 	// true bounces the attempt.
 	onNoAnswer func() bool
 
 	noBrowser bool
-	// defaultBrowser skips the Chrome preference and opens the system default.
-	defaultBrowser bool
 	// onPortCollision lets the caller reallocate a remote port when webtmux
 	// could not bind. Returns the new port, or 0 to give up on reallocation.
 	onPortCollision func() int
@@ -423,20 +421,14 @@ func (s *supervisor) watch(ctx context.Context, client *http.Client, reconnect b
 	up.Store(true)
 	if s.opened.CompareAndSwap(false, true) {
 		fmt.Fprintf(s.out, "ready: %s\n", s.url)
-		var err error
 		switch {
 		case s.signIn != nil:
-			if err = s.signIn(); err != nil {
+			if err := s.signIn(); err != nil {
 				fmt.Fprintf(s.out, "(%v)\n", err)
 			}
-		case !s.noBrowser:
-			if err = openBrowser(s.url, s.defaultBrowser); err != nil {
+		case !s.noBrowser && s.open != nil:
+			if err := s.open(s.url); err != nil {
 				fmt.Fprintf(s.out, "(could not open a browser: %v)\n", err)
-			}
-		}
-		if err == nil && !s.noBrowser && !s.defaultBrowser {
-			if hint := chromeAppHint(s.url); hint != "" {
-				fmt.Fprintln(s.out, hint)
 			}
 		}
 	} else if reconnect {
@@ -511,77 +503,6 @@ func answers(client *http.Client, url string) bool {
 	}
 	resp.Body.Close()
 	return resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusUnauthorized
-}
-
-// openBrowser opens url in the Chrome app installed for it, else in Google
-// Chrome when it is installed, and in the system default browser otherwise, or
-// always when defaultBrowser is set.
-func openBrowser(url string, defaultBrowser bool) error {
-	if !defaultBrowser {
-		if openChromeApp(url) {
-			return nil
-		}
-		for _, argv := range chromeCommands(runtime.GOOS, url, exec.LookPath, fileExists) {
-			if argv[0] == "open" {
-				// `open -a` fails fast when the app is missing, so Run it and
-				// fall through rather than guessing where the app lives.
-				if exec.Command(argv[0], argv[1:]...).Run() == nil {
-					return nil
-				}
-				continue
-			}
-			if exec.Command(argv[0], argv[1:]...).Start() == nil {
-				return nil
-			}
-		}
-	}
-	switch runtime.GOOS {
-	case "darwin":
-		return exec.Command("open", url).Start()
-	case "windows":
-		return exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start()
-	default:
-		if insideWSL() {
-			for _, argv := range wslBrowserCommands(url) {
-				if exec.Command(argv[0], argv[1:]...).Start() == nil {
-					return nil
-				}
-			}
-		}
-		return exec.Command("xdg-open", url).Start()
-	}
-}
-
-// chromeCommands lists the ways to open url in Chrome on goos, most likely
-// first; empty means Chrome is not installed. lookPath and exists are
-// injected so tests need no Chrome.
-func chromeCommands(goos, url string, lookPath func(string) (string, error), exists func(string) bool) [][]string {
-	var out [][]string
-	switch goos {
-	case "darwin":
-		out = append(out, []string{"open", "-a", "Google Chrome", url})
-	case "windows":
-		for _, env := range []string{"ProgramFiles", "ProgramFiles(x86)", "LocalAppData"} {
-			if dir := os.Getenv(env); dir != "" {
-				if exe := dir + `\Google\Chrome\Application\chrome.exe`; exists(exe) {
-					out = append(out, []string{exe, url})
-				}
-			}
-		}
-	default:
-		for _, name := range []string{"google-chrome", "google-chrome-stable"} {
-			if path, err := lookPath(name); err == nil {
-				out = append(out, []string{path, url})
-				break
-			}
-		}
-	}
-	return out
-}
-
-func fileExists(path string) bool {
-	_, err := os.Stat(path)
-	return err == nil
 }
 
 // isPortCollision recognises webtmux failing to bind the remote port. webtmux

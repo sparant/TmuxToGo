@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -20,9 +21,8 @@ import (
 // /login, and is private: 0600 in a 0700 directory.
 func TestLoginPageIsPrivateAndPostsTheToken(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	cfg := &targetConfig{LocalPort: 4321, host: "box", AuthKey: testKeyHex}
-	cfg.setSession("main")
-	page, err := writeLoginPage(cfg, launchauth.LoginTTL, time.Now())
+	req, key := testSignIn("http://127.0.0.1:4321/tmux/main@box/login")
+	page, err := writeLoginPage(req, launchauth.LoginTTL, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func TestLoginPageIsPrivateAndPostsTheToken(t *testing.T) {
 	if tok == nil {
 		t.Fatalf("no token in the page: %s", body)
 	}
-	if err := launchauth.NewRedeemer(cfg.key()).Redeem(tok[1], time.Now()); err != nil {
+	if err := launchauth.NewRedeemer(key).Redeem(tok[1], time.Now()); err != nil {
 		t.Errorf("the page's token does not redeem: %v", err)
 	}
 	if fi, _ := os.Stat(page); fi.Mode().Perm() != 0o600 {
@@ -50,7 +50,7 @@ func TestLoginPageIsPrivateAndPostsTheToken(t *testing.T) {
 // webtmux handler chain — the launcher's and the server's halves agree.
 func TestLoginPageRedeemsAgainstServer(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	k, _ := launchauth.ParseKey(testKeyHex)
+	k, _ := launchauth.ParseKey(pageKeyHex)
 	r := launchauth.NewRedeemer(k)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if err := r.Redeem(req.PostFormValue("token"), time.Now()); err != nil {
@@ -59,9 +59,9 @@ func TestLoginPageRedeemsAgainstServer(t *testing.T) {
 	}))
 	defer srv.Close()
 	u, _ := url.Parse(srv.URL)
-	cfg := &targetConfig{host: "box", AuthKey: testKeyHex}
-	cfg.LocalPort, _ = strconv.Atoi(u.Port())
-	page, err := writeLoginPage(cfg, launchauth.LoginTTL, time.Now())
+	port, _ := strconv.Atoi(u.Port())
+	req, _ := testSignIn(fmt.Sprintf("http://127.0.0.1:%d/tmux/login", port))
+	page, err := writeLoginPage(req, launchauth.LoginTTL, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,6 +75,18 @@ func TestLoginPageRedeemsAgainstServer(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("login → %d", resp.StatusCode)
 	}
+}
+
+// pageKeyHex is the sign-in key the login page tests mint with.
+const pageKeyHex = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
+
+// testSignIn is a sign-in whose tokens are redeemed at loginURL.
+func testSignIn(loginURL string) (SignInRequest, launchauth.Key) {
+	k, _ := launchauth.ParseKey(pageKeyHex)
+	return SignInRequest{
+		LoginURL: loginURL,
+		Mint:     func(ttl time.Duration) (string, error) { return k.MintLogin(time.Now(), ttl) },
+	}, k
 }
 
 // Spent pages are swept; live ones are not.
@@ -102,7 +114,7 @@ func TestAdoptableSkipsOtherLaunchers(t *testing.T) {
 	b.Cmdline = strings.Fields("webtmux -w -a 127.0.0.1 -p 8090 --no-auth tmux")
 	a.parse("")
 	b.parse("")
-	got := adoptable([]instance{a, b}, false)
+	got := adoptable([]instance{a, b}, false, nil)
 	if len(got) != 1 || got[0].Port != 8090 {
 		t.Errorf("adoptable = %+v", got)
 	}

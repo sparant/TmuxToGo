@@ -177,9 +177,9 @@ type Attempt interface {
   unchanged. Green. Done 2026-11-13. The health checks now send `Host: 127.0.0.1:<browser port>` instead of the inner port; webtmux compares host names only (`server/launch_auth.go:150`), so nothing changes there. The front half-closes through any `CloseWrite()`, not only `*net.TCPConn`. ~45m
 - [x] **P0** **L2.3** Callers stop reading `sshRunner` fields: `probe`, `deploy`, `traffic_log` and
   the flow take a `Transport` (`Local()`, `Where()`, `Target()`). Green. Done 2026-11-13. `run` in `main.go` still picks a concrete `*sshRunner`; that is CLI code after L2.6. ~30m
-- [ ] **P0** **L2.4** The UI seam: every console write in the flow goes to `UI.Out()`/`Err()`;
+- [x] **P0** **L2.4** The UI seam: every console write in the flow goes to `UI.Out()`/`Err()`;
   `Chooser` interface; sign-in and browser opening behind `UI`; the token is minted in the flow and
-  the file page stays CLI. Green. ~45m
+  the file page stays CLI. Green. ~45m Done 2026-11-13 (`ui.go`, CLI `consoleui.go`, `browser.go`). Deviations: the text menu (`chooser`) is library code behind `NewTextChooser` (only the terminal check stays in `prompt.go`), so the instance-choice tests move with `pickInstance`; `SignInRequest` also carries `NoBrowser` and `Explicit` (`--login`: no app, no hint), and the Chrome-app tip is printed by the CLI's `SignIn`/`Open`; `deployment.run` takes the writer for its fallback warnings; the login-page tests mint with their own key, and the new `TestSignInRequestNamesTheLoginPage` keeps the login-URL assertion on the library side. Console compared against `58c3444` (dry runs, plus a live local launch, adopt and `--login` against a stand-in webtmux): identical.
 - [ ] **P0** **L2.5** The Env seam: config and cache dirs, `Getenv` and `NetReady` injected; no
   `homeDir()` in library-bound files. Tests that set `HOME` pass an `Env` on a temp dir. Green. ~40m
 - [ ] **P0** **L2.6** Separate the flow from the process: `run`/`launch`/`adopt`/`resolveBinary` and

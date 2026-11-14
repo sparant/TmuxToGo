@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"webtmux/pkg/launchauth"
 )
 
 func TestRemoteCommandShape(t *testing.T) {
@@ -117,6 +119,24 @@ func TestListenerChoice(t *testing.T) {
 }
 
 // The URL says what it carries: the tmux session, and the machine it is on.
+// A sign-in names the page the browser lands on and the login beside it, and
+// mints tokens with the target's own key.
+func TestSignInRequestNamesTheLoginPage(t *testing.T) {
+	cfg := &targetConfig{LocalPort: 4321, host: "box", AuthKey: testKeyHex}
+	cfg.setSession("main")
+	req := cfg.signInRequest(false, false)
+	if req.URL != "http://127.0.0.1:4321/tmux/main@box/" || req.LoginURL != "http://127.0.0.1:4321/tmux/main@box/login" {
+		t.Errorf("sign-in URLs: %s, %s", req.URL, req.LoginURL)
+	}
+	tok, err := req.Mint(time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := launchauth.NewRedeemer(cfg.key()).Redeem(tok, time.Now()); err != nil {
+		t.Errorf("the request's token does not redeem: %v", err)
+	}
+}
+
 func TestURLPathNamesSessionAndHost(t *testing.T) {
 	for target, want := range map[string]string{
 		"linuxbox":                      "linuxbox",

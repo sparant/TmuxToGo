@@ -37,10 +37,10 @@ var loginPage = template.Must(template.New("login").Parse(`<!doctype html>
 <script>document.forms[0].submit()</script>
 `))
 
-// writeLoginPage mints a token for cfg's webtmux and writes the page that
+// writeLoginPage mints a token for req's webtmux and writes the page that
 // redeems it, returning the page's path.
-func writeLoginPage(cfg *targetConfig, ttl time.Duration, now time.Time) (string, error) {
-	tok, err := cfg.key().MintLogin(now, ttl)
+func writeLoginPage(req SignInRequest, ttl time.Duration, now time.Time) (string, error) {
+	tok, err := req.Mint(ttl)
 	if err != nil {
 		return "", err
 	}
@@ -58,8 +58,7 @@ func writeLoginPage(cfg *targetConfig, ttl time.Duration, now time.Time) (string
 		return "", err
 	}
 	defer f.Close()
-	action := fmt.Sprintf("http://127.0.0.1:%d%s%s", cfg.LocalPort, cfg.urlPath(), "login")
-	if err := loginPage.Execute(f, struct{ Action, Token string }{action, tok}); err != nil {
+	if err := loginPage.Execute(f, struct{ Action, Token string }{req.LoginURL, tok}); err != nil {
 		os.Remove(f.Name())
 		return "", err
 	}
@@ -79,20 +78,20 @@ func sweepLoginPages(dir string, now time.Time) {
 	}
 }
 
-// signIn opens a fresh login in the browser, or with noBrowser prints where it
-// is. The page is removed once its token has expired, if this process is
-// still running then; otherwise the next sweep takes it.
-func signIn(cfg *targetConfig, noBrowser, defaultBrowser bool, out io.Writer) error {
+// signIn opens a fresh login in the browser, or with req.NoBrowser prints
+// where it is. The page is removed once its token has expired, if this process
+// is still running then; otherwise the next sweep takes it.
+func signIn(req SignInRequest, defaultBrowser bool, out io.Writer) error {
 	ttl := launchauth.LoginTTL
-	if noBrowser {
+	if req.NoBrowser {
 		ttl = noBrowserLoginTTL
 	}
-	page, err := writeLoginPage(cfg, ttl, time.Now())
+	page, err := writeLoginPage(req, ttl, time.Now())
 	if err != nil {
 		return fmt.Errorf("writing the login page: %v", err)
 	}
 	time.AfterFunc(ttl, func() { os.Remove(page) })
-	if noBrowser {
+	if req.NoBrowser {
 		fmt.Fprintf(out, "login: open file://%s in a browser on this machine (one use, within %v)\n", page, ttl)
 		return nil
 	}
@@ -106,19 +105,8 @@ func signIn(cfg *targetConfig, noBrowser, defaultBrowser bool, out io.Writer) er
 	if err := openBrowser(page, defaultBrowser); err != nil {
 		return fmt.Errorf("could not open a browser: %v (open file://%s within %v)", err, page, ttl)
 	}
-	cfg.SignedIn = time.Now().Unix()
-	_ = cfg.save()
+	req.MarkSignedIn()
 	return nil
-}
-
-// openSignedInApp opens cfg's installed Chrome app instead of a login, while
-// the last login's cookie still holds (see chromeapp.go).
-func openSignedInApp(cfg *targetConfig, out io.Writer) bool {
-	if !signedInFor(cfg.SignedIn, time.Now()) || !openChromeApp(cfg.url()) {
-		return false
-	}
-	fmt.Fprintf(out, "opened the installed Chrome app (if it says it is not signed in: webtmux-launch --login)\n")
-	return true
 }
 
 // loginCommand is --login: sign a browser in to the webtmux a running launcher
@@ -134,12 +122,7 @@ func loginCommand(o *options) error {
 	case !o.forceSSH && isLocalTarget(o.target):
 		key, what = localConfigKey, "this machine"
 	}
-	cfg := loadTargetConfig(key)
-	if _, err := launchauth.ParseKey(cfg.AuthKey); err != nil || cfg.LocalPort == 0 || cfg.URLPath == "" {
-		return fmt.Errorf("no saved sign-in key for %s in %s — start it with webtmux-launch first", what, cfg.path)
-	}
-	fmt.Printf("url: http://127.0.0.1:%d%s\n", cfg.LocalPort, cfg.urlPath())
-	return signIn(cfg, o.noBrowser, o.defBrowser, os.Stdout)
+	return login(o, key, what, consoleUI{defaultBrowser: o.defBrowser})
 }
 
 // localName labels this machine's URL: its short host name.

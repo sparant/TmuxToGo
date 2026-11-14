@@ -18,12 +18,13 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"strings"
 	"time"
 )
 
 // pickInstance implements steps 1 and 2.
-func pickInstance(insts []instance, wantPort int, c *chooser) (*instance, error) {
+func pickInstance(insts []instance, wantPort int, c Chooser) (*instance, error) {
 	if len(insts) == 0 {
 		return nil, nil
 	}
@@ -53,7 +54,7 @@ func pickInstance(insts []instance, wantPort int, c *chooser) (*instance, error)
 		}
 		labels[i] = l + ")"
 	}
-	idx, err := c.choose(fmt.Sprintf("%d webtmux instances are running on this machine", len(insts)),
+	idx, err := c.Choose(fmt.Sprintf("%d webtmux instances are running on this machine", len(insts)),
 		labels, "pick one non-interactively with --remote-port <port>, or --fresh to start another")
 	if err != nil {
 		return nil, err
@@ -150,12 +151,13 @@ func versionToken(line string) string {
 // Such a webtmux is disposable: it dies with the launcher that started it, and
 // only that launcher's saved key can sign a browser in to it, so riding it
 // would break the moment that launcher exits. This launcher starts its own.
-func adoptable(insts []instance, verbose bool) []instance {
+// verbose says so on w.
+func adoptable(insts []instance, verbose bool, w io.Writer) []instance {
 	var out []instance
 	for _, in := range insts {
 		if in.LauncherAuth {
 			if verbose {
-				fmt.Printf("not adopting pid %d: it belongs to another webtmux-launch and stops with it\n", in.PID)
+				fmt.Fprintf(w, "not adopting pid %d: it belongs to another webtmux-launch and stops with it\n", in.PID)
 			}
 			continue
 		}
