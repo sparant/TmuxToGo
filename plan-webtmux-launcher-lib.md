@@ -210,11 +210,11 @@ type Attempt interface {
 
 ## Phase L4: merge
 
-- [ ] **P0** **L4.1** Plan checked off. Tick task 1.2 in `plan-webtmux-multimachine-launcher.md`
-  and note the landed commit there. Merge with
-  `git-merge-worktree.sh /workspace/webtmux-launcher-lib --target local-main --remove`. Tell the
-  iPhone app plan the commit to pin (`/workspace/webtmux-ios/plan-webtmux-ios-app.md` A1.1).
-  CLAUDE.md: no change (webtmux-launch's flags and behaviour are unchanged). ~20m
+- [x] **P0** **L4.1** Verified independently 2026-11-13 (`go vet` clean; `go test -count=1` green
+  in `webtmux-launch`, `pkg/launch`, `pkg/launchauth`, `pkg/tmux`; worktree clean). Task 1.2 ticked
+  in `plan-webtmux-multimachine-launcher.md`. Merged to `local-main` with `git-merge-worktree.sh`.
+  The iPhone app pins the merge commit (`/workspace/webtmux-ios/plan-webtmux-ios-app.md` A1.1).
+  CLAUDE.md: no change (webtmux-launch's flags and behaviour are unchanged).
 
 ## Next steps
 

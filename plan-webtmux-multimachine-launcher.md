@@ -95,10 +95,11 @@ git -C /workspace/webtmux cat-file -e local-main:pkg/launch/session.go   # the l
 ### Phase 1 — extraction (P0)
 
 - [ ] **P0** 1.1 Create worktree; confirm gate and the prerequisite above. ~15m, Sonnet.
-- [ ] **P0** 1.2 ~~Extract `sshRunner`, `probe`, `deployment`, `supervisor`, `targetConfig`,
+- [x] **P0** 1.2 ~~Extract `sshRunner`, `probe`, `deployment`, `supervisor`, `targetConfig`,
   `attachScript` and `resolveSource` into an importable package~~ **Delivered by
   `plan-webtmux-launcher-lib.md`** as `pkg/launch`. Here: confirm it has landed (the second
-  prerequisite above) and read its package doc; tick this when that plan's L4.1 is done. ~10m, Sonnet.
+  prerequisite above) and read its package doc (`pkg/launch/doc.go`). Landed 2026-11-13. Note for
+  1.3: `launchRun` and the build stamps are still package-level variables in `pkg/launch`. ~10m, Sonnet.
 - [ ] **P0** 1.3 Introduce a `Connection` type (built on `launch.Session`, one exec-ssh
   `Transport` per target) owning one target's runner + config + supervisor + lifecycle, with `Connect(ctx)`, `State()`, `Disconnect()`. This is the unit the hub holds N
   of. Table-tested with a fake runner. ~45m, Opus.
