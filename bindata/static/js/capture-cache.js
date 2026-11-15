@@ -9,6 +9,7 @@
 // server's freshness TTL stops any that slip through from re-forking tmux.
 import { isWindowId } from './view-item.js';
 import { stateStore } from './state-store.js';
+import { mergeRecency } from './section-merge.js';
 
 export class CaptureCache extends EventTarget {
   // sendFn(windows, force, have) transmits a capture request over some connected
@@ -50,6 +51,9 @@ export class CaptureCache extends EventTarget {
     // Adopt recency written by ANOTHER client (fromRemote) so the "Last accessed"
     // sort converges across browsers. Skip local echoes to avoid clobbering our own
     // map mid-write. Fire 'update' so an open Exposé re-sorts immediately.
+    // Two browsers using windows at the same moment each write the whole map; merge
+    // them rather than letting the later write erase the other's accesses.
+    stateStore.registerMerge('recent', mergeRecency);
     stateStore.subscribe((_state, fromRemote) => {
       if (!fromRemote) return;
       const cur = loadAccess();
