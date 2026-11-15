@@ -50,7 +50,9 @@ subplan 03 fills in (`panelRegion`, `hinge` are accepted and stored here, not ye
 
 ## Next
 
-3.1 — README section and final suites. Waits on nothing.
+3.1 — only the landing remains: verify, then
+`/workspace/scripts/git-merge-worktree.sh /workspace/webtmux-host-bridge --target local-main --remove`,
+and mark COMPLETE. Waits on the user's review.
 
 ## Dependencies
 
@@ -143,6 +145,9 @@ Stop if creation fails. Land with
 
 - [ ] 3.1 (P0, work 50m, T+7h) Document the bridge in `README.md` (a "Host bridge" section: the
   contract and its version rule); all suites green; mark COMPLETE; land and remove the worktree.
+  Done except the landing (T+1h 35m): README "Host bridge" section (under Architecture) written;
+  node 878/878, go 456 passing with `bindata/static` in sync, harness as in 2.4. Left for the
+  user: verify, land, mark COMPLETE. CLAUDE.md: no change.
 
 ## Trade-offs and decisions
 
@@ -166,3 +171,5 @@ Stop if creation fails. Land with
   ran well under its estimates).
 - 2026-11-15: phase 2 done (T+1h 25m): profile in the toolbar, anchoring, insets, harness driver
   (115 checks) and break-the-feature check; baseline unchanged. ETA T+2h unchanged.
+- 2026-11-15: 3.1 done except the landing (T+1h 35m): README section, suites green. Landing is
+  left to the user's review.

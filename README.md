@@ -1170,6 +1170,81 @@ WebTmux extends the gotty protocol with tmux-specific message types:
 - `G` TmuxSettings — the tmux settings
 - `H` TmuxFindData / `I` TmuxReaderData — a buffer read for find / for a reader
 
+### Host bridge
+
+An app that shows the page in a web view (the iPhone app, in a `WKWebView`) can tell the
+page what layout to use, drive it with named commands and learn its state. The page owns
+all state; the app's buttons send commands and draw the state they are sent. The page
+never learns a device name: the profile describes capabilities. Code:
+`resources/js/host-bridge.js`.
+
+**Inert without the host.** The bridge starts only when
+`window.webkit.messageHandlers.webtmuxHost` exists and has a `postMessage` function, which
+only a native host can register. Otherwise nothing is installed, no global is defined and
+the page is exactly as before: no URL, storage key or server option turns it on.
+
+**Version 1.**
+
+- **App → page, before load:** a user script at document start sets
+  `window.__webtmuxHostInit = { v: 1, profile: {…} }`. Optional: without it the profile is
+  the default one.
+- **Page → app:** `window.webkit.messageHandlers.webtmuxHost.postMessage(msg)`, two shapes:
+  - `hello`, once per page load, after the page has built its toolbar and drawn it once
+    with the init profile applied (tens of ms after `DOMContentLoaded`):
+    ```json
+    { "type": "hello", "bridge": 1,
+      "commands": ["toggleSidebar", "toggleCopyMode", "toggleTools", "openStatus", "showPanel"],
+      "state": { "copyMode": false, "bufferCount": 0, "sidebarOpen": false, "toolsOpen": false,
+                 "previewCount": 0, "previewHidden": false, "link": "live", "panel": null } }
+    ```
+    A page that has not said `hello` within a few seconds of loading has no bridge (release
+    v0.5.0 and earlier): show it as it is.
+  - `state`, whenever one of the fields changes, by any route (the page's own buttons, a
+    keyboard chord, tmux, the server, or a command): at most one per animation frame (with
+    a 100 ms fallback while no frames are drawn), never one equal to the last one sent, and
+    never before `hello`. `{ "type": "state", "state": { …same fields… } }`.
+- **App → page, after load** (`evaluateJavaScript`), on the frozen global
+  `window.webtmuxHost`:
+  - `setProfile(p)` replaces the whole profile (fields left out go back to their defaults)
+    and returns `true`, or `false` without changing anything if `p` is not an object. It
+    never reloads the page.
+  - `command(name, args)` runs synchronously and returns `true` when the page acted, `false`
+    for a name it does not know, a bad argument, or before the page is up.
+  - `getState()` returns the current state object; `version` is `1`.
+
+  The global exists from the time the page's script runs, but commands answer `false` until
+  the page is up: call after `hello`.
+
+**State fields.** `copyMode` (the focused pane is in tmux copy mode), `bufferCount` (copy
+buffers holding something), `sidebarOpen`, `toolsOpen` (the ⋯ tools are out), `previewCount`
+(windows in the preview), `previewHidden`, `link` (`live`, `slow` or `lost`: the status
+gear's connection state), `panel` (what the panel region shows; always `null` in this
+version).
+
+**Profile fields.**
+
+| Field | Values | Default | Effect |
+|---|---|---|---|
+| `toolbar` | `full`, `recents` | `full` | `recents`: the toolbar row is the recents strip; the tools always open in the tray under it |
+| `hostControls` | any of `status`, `tools`, `mode`, `sidebar` | `[]` | hides those page controls (status gear, ⋯, NORMAL/COPY, sidebar toggle); one not named stays |
+| `insets` | `{ top, right, bottom, left }` in CSS px | all `0` | the page's chrome keeps inside them (`--wt-host-inset-*`) |
+| `panelRegion` | `null` or `{ x, y, width, height }` in CSS px | `null` | stored; not acted on yet |
+| `hinge` | `null` or `{ x, y, width, height }` | `null` | stored; not acted on yet |
+
+With the status gear hidden, `openStatus` opens its menu at the top right, under the
+toolbar; with ⋯ hidden or `toolbar: 'recents'`, the tools hang in the tray there.
+
+**Commands.** `toggleSidebar`, `toggleCopyMode`, `toggleTools` (each does what the page's
+own button does), `openStatus` (opens the status menu; called again, closes it),
+`showPanel(name)` with `name` one of `sidebar`, `preview`, `expose`, `none`, passed as the
+second argument (`command('showPanel', 'sidebar')`); it answers `false` in this version.
+
+**The version rule.** Versions are additive. A later version adds fields, commands and
+messages and raises `bridge`; it never renames or changes what an earlier one defined. The
+page ignores profile fields and commands it does not know (an unknown command answers
+`false`), so an app can send a newer profile to an older page, and checks `bridge` and
+`commands` in `hello` before relying on anything newer.
+
 ## Development
 
 ### Project Structure
