@@ -4,6 +4,7 @@
 // logic lives in TerminalUnit; all layout/focus/controls in SplitManager.
 import { SplitManager } from './split-manager.js';
 import { installKeyboardFollow } from './keyboard-follow.js';
+import { installHostBridge } from './host-bridge.js';
 
 // Register the custom elements (side-effect imports).
 import './components/sidebar.js';
@@ -17,10 +18,16 @@ import './components/split-chooser.js';
 import './components/help-overlay.js';
 import './components/region-head.js';
 
+// A native host's bridge (the iPhone app): null, and nothing defined, in a browser.
+// Installed now so window.webtmuxHost exists as early as possible; it starts acting
+// (and says hello) once the SplitManager is up.
+const hostBridge = installHostBridge(window);
+
 document.addEventListener('DOMContentLoaded', () => {
   // The phone's keyboard: keep the pane's bottom and the cursor above it.
   installKeyboardFollow(() => window.splitManager?.focusedUnit);
   const app = document.getElementById('app');
   // Exposed for debugging / the mobile-controls compat path.
   window.splitManager = new SplitManager(app);
+  hostBridge?.attach(window.splitManager);
 });

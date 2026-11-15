@@ -1,8 +1,8 @@
 # plan-webtmux-ios-layouts-01-page-bridge — the page takes a layout profile and commands from a host, and reports its state
 
-**Status:** IN PROGRESS — 2 of 11 tasks — 2026-11-15
+**Status:** IN PROGRESS — 6 of 11 tasks — 2026-11-15
 **Kind:** subplan of `/workspace/webtmux-ios/plan-webtmux-ios-layouts.md`
-**ETA:** T+7h (work 7h, wait 0; range T+7h–T+10h); launch: 2026-11-15 08:50
+**ETA:** T+2h (work 2h, wait 0; range T+1h 30m–T+3h); launch: 2026-11-15 08:50
 
 ## Problem
 
@@ -50,7 +50,7 @@ subplan 03 fills in (`panelRegion`, `hinge` are accepted and stored here, not ye
 
 ## Next
 
-1.1–1.4 — the bridge module and its unit tests. Waits on nothing.
+2.1–2.4 — the profile in the page, the harness driver, the re-run baseline. Waits on nothing.
 
 ## Dependencies
 
@@ -80,16 +80,36 @@ Stop if creation fails. Land with
   Baseline: node 858/858; go 456 passing (`--- PASS` lines of `go test -v ./...`), 0 failing;
   drivers phone-width 49, toolbar-fold 28, help-overlay 56, recents-fit 13 checks, all passing.
 
-### Phase 1 — the bridge (opus; stop line: node tests green; ends T+3h 10m)
+### Phase 1 — the bridge (opus; stop line: node tests green; ends T+3h 10m) — COMPLETE
 
-- [ ] 1.1 (P0, work 45m, T+1h 25m) `host-bridge.js`: init object, handler detection, `hello`, and
+- [x] 1.1 (P0, work 45m, T+1h 25m; actual T+30m) `host-bridge.js`: init object, handler detection, `hello`, and
   the `window.webtmuxHost` object with `setProfile` and `command`; inert without a handler. Unit tests.
-- [ ] 1.2 (P0, work 45m, T+2h 10m) Commands `toggleSidebar`, `toggleCopyMode`, `toggleTools`,
+  Installed from `webtmux.js` at module evaluation (before DOMContentLoaded); `attach(manager)`
+  runs after the SplitManager is built and posts `hello` once the toolbar's first render is done.
+  Without a handler with a callable `postMessage`, `installHostBridge` returns null and defines
+  nothing. `window.webtmuxHost` is frozen and non-writable. Addition to the Design (additive):
+  `window.webtmuxHost.version` (1) and `getState()`, which returns the current state object.
+  `setProfile` replaces the whole profile (missing fields go back to defaults) and returns
+  `true`, or `false` for a non-object.
+- [x] 1.2 (P0, work 45m, T+2h 10m; actual T+30m) Commands `toggleSidebar`, `toggleCopyMode`, `toggleTools`,
   `openStatus`, wired to the same manager and toolbar entry points the buttons use. Unit tests.
-- [ ] 1.3 (P0, work 45m, T+2h 55m) State gathering and coalesced `state` messages, sent on every
+  `command` is synchronous and returns `true` when it acted, `false` for an unknown name, a bad
+  argument or before the page is up. Deviation: `openStatus` toggles (a second call closes the
+  menu), because the menu's open state is not in the version-1 state and the host has one button.
+- [x] 1.3 (P0, work 45m, T+2h 55m; actual T+35m) State gathering and coalesced `state` messages, sent on every
   change whatever caused it. Unit tests with a fake manager.
-- [ ] 1.4 (P1, work 15m, T+3h 10m) `showPanel` accepted and answered `false` until subplan 03;
+  Source: the toolbar's own properties (`copyMode`, `bufferCount`, `collapsed`, `toolsOpen`,
+  `previewCount`, `previewHidden`, `linkState`), which are what the page's buttons render; the
+  link state is the toolbar's `linkState` (`live | slow | lost`, from
+  `SplitManager._refreshConnection`). The toolbar's `updated(changed)` calls one hook
+  (`onHostUpdate`, the only toolbar.js change in this phase); a frame is scheduled only when one
+  of those properties changed. Addition: a state equal to the last one sent is not sent again
+  (the activity spinner re-renders the toolbar constantly). The frame has a 100 ms timer
+  fallback so a page that draws no frames still reports.
+- [x] 1.4 (P1, work 15m, T+3h 10m; actual T+35m) `showPanel` accepted and answered `false` until subplan 03;
   `panelRegion` and `hinge` stored on the profile.
+  `showPanel` takes its name as a string (`command('showPanel', 'sidebar')`) or `{ name }`.
+  node: 858 → 878 (20 new in `test/host-bridge.test.mjs`); go 456 passing, unchanged.
 
 ### Phase 2 — the profile in the page (opus; stop line: harness driver green; ends T+6h 10m)
 
@@ -124,3 +144,5 @@ Stop if creation fails. Land with
 
 - 2026-11-15: plan written; not started.
 - 2026-11-15: phase 0 done (T+15m): gates passed, worktree up, baseline recorded. ETA unchanged.
+- 2026-11-15: phase 1 done (T+35m): bridge module and 20 unit tests. ETA T+7h → T+2h (the work
+  ran well under its estimates).

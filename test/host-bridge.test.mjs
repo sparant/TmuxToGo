@@ -1,0 +1,337 @@
+// The host bridge, version 1 (resources/js/host-bridge.js). Run with: node --test test/
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  BRIDGE_VERSION, COMMANDS, DEFAULT_PROFILE, normalizeProfile, readState, findHandler,
+  createHostBridge, installHostBridge,
+} from '../resources/js/host-bridge.js';
+
+// A handler that records what the page posts.
+const recorder = () => {
+  const msgs = [];
+  return { msgs, postMessage: (m) => msgs.push(JSON.parse(JSON.stringify(m))) };
+};
+
+// A toolbar and manager shaped like the real ones, as far as the bridge reads them.
+// `set(props)` changes toolbar properties and runs the toolbar's update hook the way
+// Lit's updated() does, with the changed keys.
+function fakePage(props = {}) {
+  const calls = [];
+  const toolbar = {
+    copyMode: false, bufferCount: 0, collapsed: true, toolsOpen: false,
+    previewCount: 0, previewHidden: false, linkState: 'live', activity: 0,
+    hostProfile: null,
+    updateComplete: Promise.resolve(true),
+    _toggleTools() { calls.push('toggleTools'); set({ toolsOpen: !this.toolsOpen }); },
+    _toggleLinkMenu() { calls.push('openStatus'); this.linkMenuOpen = !this.linkMenuOpen; },
+    ...props,
+  };
+  const set = (changes) => {
+    Object.assign(toolbar, changes);
+    toolbar.onHostUpdate?.(new Map(Object.keys(changes).map((k) => [k, undefined])));
+  };
+  const manager = {
+    toolbar,
+    sidebar: { collapsed: true, toggleCollapsed() { calls.push('toggleSidebar'); this.collapsed = !this.collapsed; set({ collapsed: this.collapsed }); } },
+    toggleCopyMode() { calls.push('toggleCopyMode'); set({ copyMode: !toolbar.copyMode }); },
+  };
+  return { toolbar, manager, calls, set };
+}
+
+// A frame scheduler the test steps by hand.
+const frames = () => {
+  const q = [];
+  return { schedule: (fn) => q.push(fn), run: () => { const fs = q.splice(0); fs.forEach((f) => f()); return fs.length; }, get size() { return q.length; } };
+};
+
+const fakeRoot = () => {
+  const vars = {};
+  return { vars, style: { setProperty: (k, v) => { vars[k] = v; } } };
+};
+
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+// ---- profile -----------------------------------------------------------------
+
+test('a missing or broken profile is the full toolbar with nothing hosted', () => {
+  for (const p of [undefined, null, 'recents', 42, []]) {
+    assert.deepEqual(normalizeProfile(p), {
+      toolbar: 'full', hostControls: [], insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null,
+    });
+  }
+  assert.equal(DEFAULT_PROFILE.toolbar, 'full');
+});
+
+test('a profile keeps known values and drops unknown ones', () => {
+  const p = normalizeProfile({
+    toolbar: 'recents',
+    hostControls: ['mode', 'bogus', 'status', 'mode', 'sidebar', 'tools'],
+    insets: { top: 10, right: -4, bottom: 'x', left: 2.5, extra: 9 },
+    panelRegion: { x: 0, y: 300, width: 669, height: 400 },
+    hinge: { x: 0, y: 'no', width: 1, height: 1 },
+    device: 'Duo',
+  });
+  assert.equal(p.toolbar, 'recents');
+  assert.deepEqual(p.hostControls, ['status', 'tools', 'mode', 'sidebar']);
+  assert.deepEqual(p.insets, { top: 10, right: 0, bottom: 0, left: 2.5 });
+  assert.deepEqual(p.panelRegion, { x: 0, y: 300, width: 669, height: 400 });
+  assert.equal(p.hinge, null);
+  assert.equal('device' in p, false);
+  assert.equal(normalizeProfile({ toolbar: 'compact' }).toolbar, 'full');
+  assert.equal(normalizeProfile({ panelRegion: { x: 0, y: 0, width: -1, height: 5 } }).panelRegion, null);
+});
+
+// ---- inert without a handler ---------------------------------------------------
+
+test('without the host handler nothing is installed', () => {
+  for (const win of [{}, { webkit: {} }, { webkit: { messageHandlers: {} } },
+    { webkit: { messageHandlers: { webtmuxHost: {} } } },
+    { webkit: { messageHandlers: { wtios: { postMessage() {} } } } },
+    { __webtmuxHostInit: { v: 1, profile: { toolbar: 'recents' } } }]) {
+    assert.equal(findHandler(win), null);
+    assert.equal(installHostBridge(win), null);
+    assert.equal('webtmuxHost' in win, false);
+  }
+});
+
+test('with the handler, window.webtmuxHost is the one global and is read-only', () => {
+  const h = recorder();
+  const win = { webkit: { messageHandlers: { webtmuxHost: h } }, document: { documentElement: fakeRoot() } };
+  const bridge = installHostBridge(win);
+  assert.ok(bridge);
+  assert.equal(win.webtmuxHost.version, 1);
+  assert.equal(typeof win.webtmuxHost.setProfile, 'function');
+  assert.equal(typeof win.webtmuxHost.command, 'function');
+  assert.throws(() => { win.webtmuxHost = null; }, TypeError);
+  assert.throws(() => { win.webtmuxHost.command = () => true; }, TypeError);
+  assert.ok(win.webtmuxHost);
+  assert.equal(h.msgs.length, 0, 'nothing is posted before the page is up');
+});
+
+// ---- hello ---------------------------------------------------------------------
+
+test('hello carries the version, every command and the state the toolbar drew', async () => {
+  const h = recorder();
+  const { manager } = fakePage({ copyMode: true, bufferCount: 3, collapsed: false, previewCount: 2, linkState: 'slow' });
+  const b = createHostBridge({ handler: h, schedule: frames().schedule });
+  b.attach(manager);
+  assert.equal(h.msgs.length, 0, 'hello waits for the toolbar\'s first render');
+  await tick();
+  assert.equal(h.msgs.length, 1);
+  assert.deepEqual(h.msgs[0], {
+    type: 'hello', bridge: 1,
+    commands: ['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel'],
+    state: { copyMode: true, bufferCount: 3, sidebarOpen: true, toolsOpen: false, previewCount: 2, previewHidden: false, link: 'slow', panel: null },
+  });
+  assert.equal(BRIDGE_VERSION, 1);
+  assert.deepEqual([...COMMANDS], h.msgs[0].commands);
+});
+
+test('the init profile is on the toolbar and the root before hello', async () => {
+  const h = recorder();
+  const root = fakeRoot();
+  const { manager, toolbar } = fakePage();
+  const b = createHostBridge({
+    handler: h, root, schedule: frames().schedule,
+    init: { v: 1, profile: { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'sidebar'], insets: { top: 4, right: 8 } } },
+  });
+  b.attach(manager);
+  assert.equal(toolbar.hostProfile.toolbar, 'recents');
+  assert.deepEqual(toolbar.hostProfile.hostControls, ['status', 'tools', 'mode', 'sidebar']);
+  assert.deepEqual(root.vars, {
+    '--wt-host-inset-top': '4px', '--wt-host-inset-right': '8px', '--wt-host-inset-bottom': '0px', '--wt-host-inset-left': '0px',
+  });
+});
+
+test('an init of a later version still applies the fields this page knows', () => {
+  const { manager, toolbar } = fakePage();
+  const b = createHostBridge({ handler: recorder(), schedule: frames().schedule, init: { v: 7, profile: { toolbar: 'recents', futureThing: 1 } } });
+  b.attach(manager);
+  assert.equal(toolbar.hostProfile.toolbar, 'recents');
+});
+
+// ---- commands ------------------------------------------------------------------
+
+test('each command reaches the entry point the page\'s own button uses', () => {
+  const { manager, calls } = fakePage();
+  const b = createHostBridge({ handler: recorder(), schedule: frames().schedule });
+  b.attach(manager);
+  assert.equal(b.command('toggleSidebar'), true);
+  assert.equal(b.command('toggleCopyMode'), true);
+  assert.equal(b.command('toggleTools'), true);
+  assert.equal(b.command('openStatus'), true);
+  assert.deepEqual(calls, ['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus']);
+  assert.equal(manager.sidebar.collapsed, false);
+  assert.equal(manager.toolbar.copyMode, true);
+  assert.equal(manager.toolbar.toolsOpen, true);
+  assert.equal(manager.toolbar.linkMenuOpen, true);
+  assert.equal(b.command('openStatus'), true);
+  assert.equal(manager.toolbar.linkMenuOpen, false, 'a second openStatus closes the menu');
+});
+
+test('an unknown command, or one sent before the page is up, returns false', () => {
+  const b = createHostBridge({ handler: recorder(), schedule: frames().schedule });
+  assert.equal(b.command('toggleSidebar'), false, 'before attach');
+  const { manager, calls } = fakePage();
+  b.attach(manager);
+  for (const n of ['nope', '', undefined, null, 'toString', 'constructor', '__proto__', 'TOGGLESIDEBAR']) {
+    assert.equal(b.command(n), false, String(n));
+  }
+  assert.deepEqual(calls, []);
+});
+
+test('showPanel is declared, checks its name, and answers false in version 1', () => {
+  const { manager } = fakePage();
+  const b = createHostBridge({ handler: recorder(), schedule: frames().schedule });
+  b.attach(manager);
+  for (const a of ['sidebar', 'preview', 'expose', 'none', { name: 'sidebar' }, 'bogus', undefined]) {
+    assert.equal(b.command('showPanel', a), false);
+  }
+  assert.ok(COMMANDS.includes('showPanel'));
+});
+
+test('panelRegion and hinge are stored on the profile', () => {
+  const { manager, toolbar } = fakePage();
+  const b = createHostBridge({ handler: recorder(), schedule: frames().schedule });
+  b.attach(manager);
+  b.setProfile({ panelRegion: { x: 0, y: 476, width: 669, height: 475 }, hinge: { x: 0, y: 466, width: 669, height: 10 } });
+  assert.deepEqual(b.profile.panelRegion, { x: 0, y: 476, width: 669, height: 475 });
+  assert.deepEqual(toolbar.hostProfile.hinge, { x: 0, y: 466, width: 669, height: 10 });
+});
+
+// ---- state -----------------------------------------------------------------------
+
+test('readState maps the toolbar to the version-1 fields', () => {
+  assert.deepEqual(readState({ toolbar: { collapsed: true, linkState: 'lost', bufferCount: 1 } }), {
+    copyMode: false, bufferCount: 1, sidebarOpen: false, toolsOpen: false, previewCount: 0, previewHidden: false, link: 'lost', panel: null,
+  });
+  assert.equal(readState({ toolbar: { linkState: 'weird' } }).link, 'live');
+  assert.equal(readState({ toolbar: {}, sidebar: { collapsed: false } }).sidebarOpen, true);
+  assert.equal(readState({ toolbar: { bufferCount: NaN } }).bufferCount, 0);
+});
+
+test('changes in one frame are one state message, and only when something changed', async () => {
+  const h = recorder();
+  const f = frames();
+  const { manager, set } = fakePage();
+  const b = createHostBridge({ handler: h, schedule: f.schedule });
+  b.attach(manager);
+  await tick();
+  assert.equal(h.msgs.length, 1);
+  // Three changes before the frame: one message with all three.
+  set({ copyMode: true });
+  set({ bufferCount: 2 });
+  set({ previewCount: 1, previewHidden: true });
+  assert.equal(f.size, 1, 'one frame scheduled for the lot');
+  f.run();
+  assert.equal(h.msgs.length, 2);
+  assert.deepEqual(h.msgs[1], {
+    type: 'state',
+    state: { copyMode: true, bufferCount: 2, sidebarOpen: false, toolsOpen: false, previewCount: 1, previewHidden: true, link: 'live', panel: null },
+  });
+  // A render that changed nothing the host sees (the activity spinner) schedules nothing.
+  set({ activity: 5 });
+  assert.equal(f.size, 0);
+  // A change and its undo inside one frame: nothing new to say.
+  set({ toolsOpen: true });
+  set({ toolsOpen: false });
+  f.run();
+  assert.equal(h.msgs.length, 2);
+});
+
+test('state follows a change whatever made it: command, page button, server', async () => {
+  const h = recorder();
+  const f = frames();
+  const { manager, set } = fakePage();
+  const b = createHostBridge({ handler: h, schedule: f.schedule });
+  b.attach(manager);
+  await tick();
+  b.command('toggleSidebar');            // the host
+  f.run();
+  assert.equal(h.msgs.at(-1).state.sidebarOpen, true);
+  manager.toggleCopyMode();              // the page's own NORMAL/COPY pill (or ⌃⌥[)
+  f.run();
+  assert.equal(h.msgs.at(-1).state.copyMode, true);
+  set({ linkState: 'lost' });            // the server went quiet
+  f.run();
+  assert.equal(h.msgs.at(-1).state.link, 'lost');
+  set({ collapsed: true });              // ⌃⌥W
+  f.run();
+  assert.equal(h.msgs.at(-1).state.sidebarOpen, false);
+  assert.deepEqual(h.msgs.map((m) => m.type), ['hello', 'state', 'state', 'state', 'state']);
+});
+
+test('no state message goes before hello', () => {
+  const h = recorder();
+  const f = frames();
+  const { manager, set } = fakePage({ updateComplete: new Promise(() => {}) });
+  const b = createHostBridge({ handler: h, schedule: f.schedule });
+  b.attach(manager);
+  set({ copyMode: true });
+  f.run();
+  assert.equal(h.msgs.length, 0);
+});
+
+test('a toolbar without updateComplete announces at once', () => {
+  const h = recorder();
+  const { manager } = fakePage({ updateComplete: undefined });
+  createHostBridge({ handler: h, schedule: frames().schedule }).attach(manager);
+  assert.equal(h.msgs[0].type, 'hello');
+});
+
+test('a host whose postMessage throws does not break the page', async () => {
+  const { manager, set } = fakePage();
+  const f = frames();
+  const b = createHostBridge({ handler: { postMessage() { throw new Error('gone'); } }, schedule: f.schedule });
+  b.attach(manager);
+  await tick();
+  set({ copyMode: true });
+  assert.doesNotThrow(() => f.run());
+  assert.equal(b.command('toggleTools'), true);
+});
+
+// ---- profile changes ---------------------------------------------------------------
+
+test('setProfile replaces the profile live and returns true', () => {
+  const root = fakeRoot();
+  const { manager, toolbar } = fakePage();
+  const b = createHostBridge({ handler: recorder(), root, schedule: frames().schedule, init: { v: 1, profile: { toolbar: 'recents', hostControls: ['mode'], insets: { right: 84 } } } });
+  b.attach(manager);
+  assert.equal(b.setProfile({ toolbar: 'full' }), true);
+  assert.deepEqual(toolbar.hostProfile.hostControls, [], 'missing fields go back to their defaults');
+  assert.equal(toolbar.hostProfile.toolbar, 'full');
+  assert.equal(root.vars['--wt-host-inset-right'], '0px');
+  assert.equal(b.setProfile({ toolbar: 'recents', hostControls: ['status', 'sidebar'] }), true);
+  assert.deepEqual(toolbar.hostProfile.hostControls, ['status', 'sidebar']);
+  assert.equal(b.setProfile('recents'), false);
+  assert.equal(b.setProfile(null), false);
+  assert.equal(toolbar.hostProfile.toolbar, 'recents', 'a rejected profile changes nothing');
+});
+
+test('setProfile before the page is up is applied when it comes up', () => {
+  const { manager, toolbar } = fakePage();
+  const b = createHostBridge({ handler: recorder(), schedule: frames().schedule });
+  assert.equal(b.setProfile({ toolbar: 'recents' }), true);
+  b.attach(manager);
+  assert.equal(toolbar.hostProfile.toolbar, 'recents');
+});
+
+test('the installed global drives the same bridge', async () => {
+  const h = recorder();
+  const win = { webkit: { messageHandlers: { webtmuxHost: h } }, document: { documentElement: fakeRoot() } };
+  const bridge = installHostBridge(win);
+  const { manager, toolbar } = fakePage();
+  bridge.attach(manager);
+  await tick();
+  assert.equal(h.msgs[0].type, 'hello');
+  assert.equal(win.webtmuxHost.command('toggleTools'), true);
+  assert.equal(toolbar.toolsOpen, true);
+  assert.equal(win.webtmuxHost.command('nope'), false);
+  assert.equal(win.webtmuxHost.setProfile({ toolbar: 'recents' }), true);
+  assert.equal(toolbar.hostProfile.toolbar, 'recents');
+  assert.equal(win.webtmuxHost.getState().toolsOpen, true);
+  // The real scheduler: the state arrives within a frame or the fallback timer.
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(h.msgs.at(-1).type, 'state');
+  assert.equal(h.msgs.at(-1).state.toolsOpen, true);
+});

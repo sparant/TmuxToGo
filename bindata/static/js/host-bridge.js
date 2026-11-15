@@ -1,0 +1,262 @@
+// The host bridge, version 1: how an app that shows this page in a web view (the
+// iPhone app's WKWebView) tells the page what layout to use, drives it with named
+// commands, and learns its state. The contract is in README.md ("Host bridge").
+//
+//   app → page, before load   window.__webtmuxHostInit = { v: 1, profile: {…} }
+//   page → app                window.webkit.messageHandlers.webtmuxHost.postMessage(msg)
+//                             { type: 'hello', bridge: 1, commands: [...], state }
+//                             { type: 'state', state }   (on change, one per frame)
+//   app → page, after load    window.webtmuxHost.setProfile(p)
+//                             window.webtmuxHost.command(name, args) → true | false
+//
+// INERT WITHOUT THE HOST'S HANDLER. installHostBridge() returns null and defines
+// nothing when window.webkit.messageHandlers.webtmuxHost is absent, so a normal
+// browser never sees a hosted layout: there is no query flag, no storage key and no
+// server option that turns this on. Only a native host can register that handler.
+//
+// The page owns all state. The bridge reads it from the toolbar — the same
+// properties the page's own buttons render — and reports it whenever the toolbar
+// re-renders with one of them changed, whatever changed it (the page's buttons, a
+// keyboard chord, the server, or a bridge command). Native buttons are remote
+// controls that render what they are sent.
+//
+// Everything outside installHostBridge() is plain data and injected objects, so it
+// runs under node (test/host-bridge.test.mjs).
+
+export const BRIDGE_VERSION = 1;
+
+export const COMMANDS = Object.freeze(['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel']);
+export const HOST_CONTROLS = Object.freeze(['status', 'tools', 'mode', 'sidebar']);
+export const PANELS = Object.freeze(['sidebar', 'preview', 'expose', 'none']);
+export const TOOLBARS = Object.freeze(['full', 'recents']);
+const SIDES = ['top', 'right', 'bottom', 'left'];
+
+// The toolbar properties the state is read from. A toolbar re-render that changed
+// none of them sends nothing (the activity spinner re-renders it constantly).
+export const STATE_SOURCES = Object.freeze([
+  'copyMode', 'bufferCount', 'collapsed', 'toolsOpen', 'previewCount', 'previewHidden', 'linkState',
+]);
+
+export const DEFAULT_PROFILE = Object.freeze({
+  toolbar: 'full',
+  hostControls: Object.freeze([]),
+  insets: Object.freeze({ top: 0, right: 0, bottom: 0, left: 0 }),
+  panelRegion: null,
+  hinge: null,
+});
+
+const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+
+function rect(r) {
+  if (!isObj(r)) return null;
+  const x = num(r.x), y = num(r.y), width = num(r.width), height = num(r.height);
+  if (x === null || y === null || width === null || height === null || width < 0 || height < 0) return null;
+  return { x, y, width, height };
+}
+
+// A profile from the host, made safe to apply: a known toolbar or 'full', only known
+// controls (each once), non-negative finite insets (0 otherwise), a rectangle or null.
+// Unknown fields are dropped — versions are additive, so a newer host's extra fields
+// must not break an older page.
+export function normalizeProfile(p) {
+  if (!isObj(p)) return { ...DEFAULT_PROFILE, hostControls: [], insets: { ...DEFAULT_PROFILE.insets } };
+  const insets = {};
+  for (const s of SIDES) {
+    const v = isObj(p.insets) ? num(p.insets[s]) : null;
+    insets[s] = v !== null && v > 0 ? v : 0;
+  }
+  return {
+    toolbar: TOOLBARS.includes(p.toolbar) ? p.toolbar : 'full',
+    hostControls: Array.isArray(p.hostControls)
+      ? HOST_CONTROLS.filter((c) => p.hostControls.includes(c))
+      : [],
+    insets,
+    panelRegion: rect(p.panelRegion),
+    hinge: rect(p.hinge),
+  };
+}
+
+// The version-1 state, read off the toolbar (what the page's own buttons show).
+export function readState(manager) {
+  const tb = manager?.toolbar || {};
+  const link = tb.linkState;
+  return {
+    copyMode: !!tb.copyMode,
+    bufferCount: Number.isFinite(tb.bufferCount) ? tb.bufferCount : 0,
+    sidebarOpen: tb.collapsed === undefined ? !manager?.sidebar?.collapsed : !tb.collapsed,
+    toolsOpen: !!tb.toolsOpen,
+    previewCount: Number.isFinite(tb.previewCount) ? tb.previewCount : 0,
+    previewHidden: !!tb.previewHidden,
+    link: link === 'slow' || link === 'lost' ? link : 'live',
+    // What the panel region shows. Always null until panel regions exist (layouts
+    // subplan 03); declared now so the field is there for the app to read.
+    panel: null,
+  };
+}
+
+// The host's message handler, or null. Anything without a callable postMessage is
+// treated as absent.
+export function findHandler(win) {
+  try {
+    const h = win?.webkit?.messageHandlers?.webtmuxHost;
+    return h && typeof h.postMessage === 'function' ? h : null;
+  } catch {
+    return null;
+  }
+}
+
+// The bridge itself. `handler` receives the messages; `init` is the host's
+// __webtmuxHostInit; `schedule` runs a callback on the next frame; `root` is the
+// element whose style takes the --wt-host-inset-* variables (document.documentElement).
+export function createHostBridge({ handler, init = null, schedule = (fn) => setTimeout(fn, 16), root = null }) {
+  let manager = null;
+  let profile = normalizeProfile(isObj(init) ? init.profile : null);
+  let lastSent = null;     // JSON of the last state the host was told
+  let pending = false;     // a state message is scheduled for the next frame
+  let announced = false;
+
+  const post = (msg) => {
+    try { handler.postMessage(msg); } catch { /* a broken host must not break the page */ }
+  };
+
+  const applyProfile = () => {
+    if (root?.style?.setProperty) {
+      for (const s of SIDES) root.style.setProperty(`--wt-host-inset-${s}`, `${profile.insets[s]}px`);
+    }
+    if (manager?.toolbar) manager.toolbar.hostProfile = profile;
+  };
+
+  const flush = () => {
+    pending = false;
+    if (!announced || !manager) return;
+    const state = readState(manager);
+    const json = JSON.stringify(state);
+    if (json === lastSent) return;
+    lastSent = json;
+    post({ type: 'state', state });
+  };
+
+  const scheduleState = () => {
+    if (pending) return;
+    pending = true;
+    schedule(flush);
+  };
+
+  const announce = () => {
+    if (announced) return;
+    announced = true;
+    const state = readState(manager);
+    lastSent = JSON.stringify(state);
+    post({ type: 'hello', bridge: BRIDGE_VERSION, commands: [...COMMANDS], state });
+  };
+
+  const bridge = {
+    version: BRIDGE_VERSION,
+
+    get profile() { return profile; },
+
+    // The page is up: start applying the profile, watching the toolbar and announcing.
+    // `hello` goes after the toolbar's first render, so it carries the state the page
+    // actually drew and the profile is already applied when the host hears from us.
+    attach(m) {
+      manager = m;
+      applyProfile();
+      const tb = m?.toolbar;
+      if (tb) {
+        tb.onHostUpdate = (changed) => {
+          if (!changed || STATE_SOURCES.some((k) => changed.has(k))) scheduleState();
+        };
+      }
+      const first = tb?.updateComplete;
+      if (first && typeof first.then === 'function') first.then(announce, announce);
+      else announce();
+    },
+
+    // Replace the profile. Missing fields go back to their defaults; unknown ones are
+    // ignored. Never reloads the page. Returns false (and changes nothing) for a
+    // non-object.
+    setProfile(p) {
+      if (!isObj(p)) return false;
+      profile = normalizeProfile(p);
+      applyProfile();
+      return true;
+    },
+
+    // Run a named command. Synchronous: true when the page knows the command and acted
+    // on it, false for an unknown name, a bad argument, or before the page is up.
+    command(name, args) {
+      if (!manager) return false;
+      const tb = manager.toolbar;
+      switch (name) {
+        case 'toggleSidebar':
+          if (!manager.sidebar?.toggleCollapsed) return false;
+          manager.sidebar.toggleCollapsed();
+          return true;
+        case 'toggleCopyMode':
+          if (typeof manager.toggleCopyMode !== 'function') return false;
+          manager.toggleCopyMode();
+          return true;
+        case 'toggleTools':
+          if (!tb?._toggleTools) return false;
+          tb._toggleTools();
+          return true;
+        case 'openStatus':
+          // The status (link) menu, as the hidden gear would open it. A second call
+          // closes it again: the host has only the one button, and the menu's open
+          // state is not part of the version-1 state.
+          if (!tb?._toggleLinkMenu) return false;
+          tb._toggleLinkMenu();
+          return true;
+        case 'showPanel': {
+          const panel = typeof args === 'string' ? args : isObj(args) ? args.name : undefined;
+          if (!PANELS.includes(panel)) return false;
+          // Accepted and answered false until panel regions exist (layouts subplan 03),
+          // so a host can probe for it.
+          return false;
+        }
+        default:
+          return false;
+      }
+    },
+
+    // The current state, on demand (the same object a state message carries).
+    getState() {
+      return manager ? readState(manager) : null;
+    },
+  };
+  return bridge;
+}
+
+// Install on the real page. Returns null, and defines no global, without the host's
+// handler.
+export function installHostBridge(win = globalThis) {
+  const handler = findHandler(win);
+  if (!handler) return null;
+  const raf = typeof win.requestAnimationFrame === 'function' ? win.requestAnimationFrame.bind(win) : null;
+  const bridge = createHostBridge({
+    handler,
+    init: win.__webtmuxHostInit,
+    // One message per frame, and still delivered when frames are not being drawn (a
+    // hidden page): whichever of the frame and the fallback timer comes first.
+    schedule: (fn) => {
+      let done = false;
+      const once = () => { if (!done) { done = true; fn(); } };
+      if (raf) raf(once);
+      setTimeout(once, 100);
+    },
+    root: win.document?.documentElement || null,
+  });
+  const api = {
+    version: BRIDGE_VERSION,
+    setProfile: (p) => bridge.setProfile(p),
+    command: (name, args) => bridge.command(name, args),
+    getState: () => bridge.getState(),
+  };
+  try {
+    Object.defineProperty(win, 'webtmuxHost', { value: Object.freeze(api), configurable: false, writable: false });
+  } catch {
+    win.webtmuxHost = api;
+  }
+  return bridge;
+}

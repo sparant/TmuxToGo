@@ -3576,7 +3576,9 @@ class WebtmuxToolbar extends LitElement {
     }
   }
 
-  updated() {
+  updated(changed) {
+    // The host bridge's state watch (host-bridge.js); unset without a host.
+    this.onHostUpdate?.(changed);
     this._observeStrip();
     this._fitTools();
     this._fitStrip();
