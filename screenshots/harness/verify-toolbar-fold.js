@@ -1,8 +1,8 @@
 // Verification driver: the toolbar's folded tools and the ⌃⌥V split chooser.
 //
 //   1. The page loads with the tools folded behind ⋯; the right edge is, from the
-//      edge in, the sidebar toggle, the preview show/hide (with a preview), then
-//      NORMAL/COPY.
+//      edge in, the sidebar toggle, then NORMAL/COPY. The preview show/hide, the
+//      shortcuts ⌨ and Recent ▾ are folded tools, not on the folded toolbar.
 //   2. Folded, the recents strip fits more tabs at a laptop width than unfolded.
 //   3. ⋯ shows the tools and folds them away again; a reload starts folded.
 //   4. ⌃⌥V opens the split chooser in the middle of the screen: two choices on one
@@ -79,12 +79,15 @@ async function main() {
     return {
       open: n.toolsOpen, split: !!rr.querySelector('.split-wrap'), fold: !!rr.querySelector('.tbtn.fold'),
       side: x('.sidebar-toggle'), hide: x('.pip-toggle[aria-label="Show or hide the preview"]'), mode: x('.mode'), fx: x('.tbtn.fold'),
+      kbd: x('.tbtn[aria-label="Keyboard shortcuts"]'), recent: x('.label-wrap'),
     };
   });
   await page.screenshot({ path: '/src/screenshots/verify/toolbar-folded.png', clip: { x: 0, y: 0, width: W, height: 60 } });
   check('the tools start folded behind ⋯', edge.open === false && !edge.split && edge.fold, JSON.stringify(edge));
-  check('right edge: sidebar toggle, then preview show/hide, then NORMAL/COPY',
-    edge.side > edge.hide && edge.hide > edge.mode && edge.mode > edge.fx && edge.hide > 0, JSON.stringify(edge));
+  check('right edge: sidebar toggle, then NORMAL/COPY, then ⋯',
+    edge.side > edge.mode && edge.mode > edge.fx && edge.fx > 0, JSON.stringify(edge));
+  check('folded: no preview show/hide, ⌨ or Recent ▾ on the toolbar',
+    edge.hide === -1 && edge.kbd === -1 && edge.recent === -1, JSON.stringify(edge));
 
   // ---- 7. ⋯ does not move --------------------------------------------------------
   const foldBox = () => tb((n, rr) => {
@@ -120,8 +123,10 @@ async function main() {
   const fitFolded = await mgr((m) => m.recentsFit);
   await tb((n, rr) => rr.querySelector('.tbtn.fold').click()); await sleep(800);
   const fitOpen = await mgr((m) => m.recentsFit);
-  const unfolded = await tb((n, rr) => ({ open: n.toolsOpen, split: !!rr.querySelector('.split-wrap'), save: !!rr.querySelector('.tbtn[aria-label^="Save pane"]') }));
+  const unfolded = await tb((n, rr) => ({ open: n.toolsOpen, split: !!rr.querySelector('.split-wrap'), save: !!rr.querySelector('.tbtn[aria-label^="Save pane"]'),
+    hide: !!rr.querySelector('.tools .pip-toggle[aria-label="Show or hide the preview"]') }));
   check('⋯ shows the tools', unfolded.open && unfolded.split && unfolded.save, JSON.stringify(unfolded));
+  check('…the preview show/hide among them', unfolded.hide, JSON.stringify(unfolded));
   check('folded, the strip fits more tabs at a laptop width', fitFolded > fitOpen, `folded ${fitFolded}, open ${fitOpen}`);
   await tb((n, rr) => rr.querySelector('.tbtn.fold').click()); await sleep(600);
   check('⋯ again folds them away', (await tb((n, rr) => !n.toolsOpen && !rr.querySelector('.split-wrap'))) === true);

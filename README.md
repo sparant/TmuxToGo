@@ -129,16 +129,17 @@ A tab flashes amber when its window has stopped working, and an arrow flashes wh
   - Readers and marks you visit get tabs too, marked ≣ and ⚑.
   - In split view, `Ctrl+Option+L` counts focusing a view as a visit. A window another view already shows is reached by moving the focus to that view, so the chord flips between two views just as it flips between two windows.
   - Windows beyond the tab count, or that don't fit a narrow browser, wait in line. The strip never scrolls sideways, and the next window slides in when a slot frees up.
-  - Only the hover-revealed × removes a window for good. To clear the whole strip and its queue, hover **Recent ▾** for a ✕ or use its menu. It asks first and only clears the list; windows keep running and split views keep their windows.
+  - Only the hover-revealed × removes a window for good. To clear the whole strip and its queue, hover **Recent ▾** (one of the ⋯ tools) for a ✕ or use its menu. It asks first and only clears the list; windows keep running and split views keep their windows.
   - From the **Recent ▾** menu you can show the session before the name, or trim a name to what follows its first space ("ssh web-01" → "web-01"). Preview tiles use the same labels.
   - In split view, a tab opens in the focused view — the one with the cyan frame — just as it does without a split. Drag a tab onto a view to put it there instead. See [Split Views](#split-views-not-tmux-panes).
   - A window in the [preview](#preview-and-picture-in-picture) gives up its tab while it's on screen and gets it back when the preview closes or hides.
   - Recents persist across reloads.
 - Attention arrow (→) at the end of the strip counts and flashes for windows that need you but are visible nowhere; clicking it opens the most recent one for preview.
-- The right edge keeps three controls, from the edge in: ☰ the **sidebar**, 👁 **show / hide the preview** (while it holds windows), and the **NORMAL/COPY** pill — the focused pane's mode, flipped with a click (`Ctrl+Option+[`), with a count once the [clipboard](#copy-buffers) holds more than one buffer.
+- Folded, the toolbar is just the status gear, the recents tabs, ⋯, and at the right edge, from the edge in: ☰ the **sidebar** and the **NORMAL/COPY** pill — the focused pane's mode, flipped with a click (`Ctrl+Option+[`), with a count once the [clipboard](#copy-buffers) holds more than one buffer.
 - **⋯ More tools**, just left of NORMAL/COPY, folds the rest away, and the page always starts with them folded, so on a laptop the recents strip has the room. One click shows them and another folds them — the button stays where it is, so it toggles under a still pointer. The tools open to its left:
+  - ⌨ the **keyboard shortcuts** list (`Ctrl+Option+K`) and **Recent ▾**, the strip's options, at the left end;
   - the **find** field (`Ctrl+Option+S`, which also puts the tools out), there whenever the focused pane is in copy mode or a reader is focused — see [Scrollback reader, find and marks](#scrollback-reader-find-and-marks);
-  - ⊞ split (or `Ctrl+Option+V` for the [split chooser](#split-views-not-tmux-panes)), Exposé, the ≣ **reader**, ⤓ save and transfer, ⛁ scrollback size, ◳ add the focused window to the preview;
+  - ⊞ split (or `Ctrl+Option+V` for the [split chooser](#split-views-not-tmux-panes)), Exposé, the ≣ **reader**, ⤓ save and transfer, ⛁ scrollback size, ◳ add the focused window to the preview, 👁 **show / hide the preview** (`Ctrl+Option+H`, while it holds windows);
   - the 🖱 **mouse** menu: `click+drag:` (who gets a mouse press, the program or a text selection), `copymode on scroll:` (who gets the wheel), and the terminal's [text size and font](#text-size-and-font).
 - A hidden build-id chip (Ctrl+Alt+B, copies the build id when revealed).
 

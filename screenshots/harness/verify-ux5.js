@@ -37,7 +37,9 @@ const sidebar = (fn, arg) => page.evaluate(([f, a]) => {
 }, [fn.toString(), arg]);
 
 async function openRecentMenu() {
-  await toolbar((el, rr) => { rr.querySelector('.label').click(); });
+  // Recent ▾ is one of the ⋯ tools, and the walk below may have folded them
+  // (opening the sidebar folds a tray of tools), so put them out first.
+  await toolbar(async (el, rr) => { el.toolsOpen = true; await el.updateComplete; rr.querySelector('.label').click(); });
   await sleep(250);
 }
 
@@ -48,6 +50,7 @@ async function main() {
     httpCredentials: { username: 'wt', password: 'wt' },
   });
   fs.mkdirSync(OUT, { recursive: true });
+  await ctx.addInitScript(require('./unfold-tools.js'));   // Recent ▾ is one of the ⋯ tools
   page = await ctx.newPage();
   page.on('pageerror', (e) => console.log('PAGE ERROR:', e.message));
   await page.goto(URL, { waitUntil: 'domcontentloaded' });

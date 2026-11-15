@@ -4,6 +4,11 @@
 // handles clicks via `manager.pickRecentWindow(id)` /
 // `manager.sidebar.toggleCollapsed()`.
 //
+// Folded (every page load), that is nearly all of it: the status gear, the strip, ⋯,
+// NORMAL/COPY and the sidebar toggle. Everything else — the shortcuts list ⌨, the
+// strip's own Recent ▾ options, find, split, Exposé, reader, save, scrollback, mouse,
+// preview add ◳ and show/hide 👁 — is a ⋯ tool, so the strip gets the room.
+//
 // `recent` is only the TABS: the first `recentMax` remembered windows that the preview
 // isn't already showing. Two kinds of entry are missing from it and neither is gone —
 // a window sitting in the PiP or the preview bar is on screen and one click away, so it
@@ -3243,6 +3248,7 @@ class WebtmuxToolbar extends LitElement {
       this.findMenuOpen = false;
       this.splitMenuOpen = false;
       this.mouseMenuOpen = false;
+      this.labelMenuOpen = false;
       if (this.saveOpen) { this.saveOpen = false; this.saveStatus = null; }
       if (this.historyOpen) this.historyOpen = false;
     }
@@ -3957,31 +3963,6 @@ class WebtmuxToolbar extends LitElement {
         >READ-ONLY</span>
       ` : ''}
       ${this.notice ? html`<div class="notice" title=${this.notice}>${this.notice}</div>` : ''}
-      <button
-        class="tbtn"
-        aria-label="Keyboard shortcuts"
-        @mouseenter=${(e) => this._tipEnter(e, `Keyboard shortcuts — every key, listed.\n\n${chord('?')} instead: the help overlay — notes and arrows on every part of the screen.\n\nShortcut: ${chord('K')}`)}
-        @mouseleave=${() => this._tipLeave()}
-        @click=${() => { this._tipLeave(); this.manager?.shortcuts?.toggle(); }}
-      >⌨</button>
-      <span class="label-wrap">
-        ${this._clearButton()}
-        <button
-          class="label"
-          aria-label="Recent tab options"
-          @mouseenter=${(e) => this._tipEnter(e, `Recent windows — the strip's options.\n\nHow many tabs to keep (now ${this.recentMax}), and their labels (show the session, trim the window name). Drag tabs to reorder them.`
-            + (this.recentHeld
-              ? `\n\n${this.recentHeld} recent ${this.recentHeld === 1 ? 'window is' : 'windows are'} in the preview right now, so ${this.recentHeld === 1 ? 'its tab is' : 'their tabs are'} hidden — already on screen there. Close the preview and ${this.recentHeld === 1 ? 'it comes' : 'they come'} back.`
-              : '')
-            + (this.recentQueued
-              ? `\n\n${this.recentQueued} more ${this.recentQueued === 1 ? 'window is' : 'windows are'} waiting behind the last tab. Close a tab (×) or keep more tabs and ${this.recentQueued === 1 ? 'it slides' : 'they slide'} back in.`
-              : '')
-            + '\n\nClick for the options (▾).')}
-          @mouseleave=${() => this._tipLeave()}
-          @click=${() => { this._tipLeave(); this.labelMenuOpen = !this.labelMenuOpen; }}
-        >Recent ▾</button>
-        ${this.labelMenuOpen ? this._labelMenu() : ''}
-      </span>
       <div
         class="tabs ${this.recent.length === 1 ? 'solo' : ''}"
         @dragover=${(e) => this._onStripDragOver(e)}
@@ -3996,6 +3977,33 @@ class WebtmuxToolbar extends LitElement {
       <div class="wt-confirm"></div>
       <span class="tsep"></span>
       ${this.toolsOpen ? html`<span class="tools ${this._toolsTray ? 'tray' : ''}">
+        <!-- The shortcuts list and the strip's options lead the ⋯ tools: neither is
+             needed often, and folded away the recents strip has their room. -->
+        <button
+          class="tbtn"
+          aria-label="Keyboard shortcuts"
+          @mouseenter=${(e) => this._tipEnter(e, `Keyboard shortcuts — every key, listed.\n\n${chord('?')} instead: the help overlay — notes and arrows on every part of the screen.\n\nShortcut: ${chord('K')}`)}
+          @mouseleave=${() => this._tipLeave()}
+          @click=${() => { this._tipLeave(); this.manager?.shortcuts?.toggle(); }}
+        >⌨</button>
+        <span class="label-wrap">
+          ${this._clearButton()}
+          <button
+            class="label"
+            aria-label="Recent tab options"
+            @mouseenter=${(e) => this._tipEnter(e, `Recent windows — the strip's options.\n\nHow many tabs to keep (now ${this.recentMax}), and their labels (show the session, trim the window name). Drag tabs to reorder them.`
+              + (this.recentHeld
+                ? `\n\n${this.recentHeld} recent ${this.recentHeld === 1 ? 'window is' : 'windows are'} in the preview right now, so ${this.recentHeld === 1 ? 'its tab is' : 'their tabs are'} hidden — already on screen there. Close the preview and ${this.recentHeld === 1 ? 'it comes' : 'they come'} back.`
+                : '')
+              + (this.recentQueued
+                ? `\n\n${this.recentQueued} more ${this.recentQueued === 1 ? 'window is' : 'windows are'} waiting behind the last tab. Close a tab (×) or keep more tabs and ${this.recentQueued === 1 ? 'it slides' : 'they slide'} back in.`
+                : '')
+              + '\n\nClick for the options (▾).')}
+            @mouseleave=${() => this._tipLeave()}
+            @click=${() => { this._tipLeave(); this.labelMenuOpen = !this.labelMenuOpen; }}
+          >Recent ▾</button>
+          ${this.labelMenuOpen ? this._labelMenu() : ''}
+        </span>
         ${this._findBar()}
         ${this._pinChip()}
         <span class="split-wrap">
@@ -4105,12 +4113,21 @@ class WebtmuxToolbar extends LitElement {
           @mouseleave=${() => this._tipLeave()}
           @click=${() => { this._tipLeave(); this.manager?.toggleFocusedInPreview(); }}
         >◳</button>
+        ${this.previewCount ? html`
+          <button
+            class="pip-toggle ${this.previewHidden ? '' : 'on'}"
+            aria-label="Show or hide the preview"
+            @mouseenter=${(e) => this._tipEnter(e, `${this.previewHidden ? 'Show' : 'Hide'} the preview.\n\nIt keeps its ${this.previewCount} window${this.previewCount === 1 ? '' : 's'}, and where each one is drawn.\n\nShortcut: ${chord('H')}`)}
+            @mouseleave=${() => this._tipLeave()}
+            @click=${() => { this._tipLeave(); this.manager?.togglePreviewHidden(); }}
+          >${this.previewHidden ? '🙈' : '👁'}</button>
+        ` : ''}
       </span>` : ''}
       <button
         class="tbtn fold ${this.toolsOpen ? 'on' : ''}"
         aria-label=${this.toolsOpen ? 'Fold the tools away' : 'More tools'}
         aria-expanded=${this.toolsOpen ? 'true' : 'false'}
-        @mouseenter=${(e) => this._tipEnter(e, `${this.toolsOpen ? 'Fold the tools away' : 'More tools'} — find in the scrollback, split, Exposé, the scrollback reader, save & transfer, scrollback size, mouse & text, and adding the focused window to the preview.\n\n`
+        @mouseenter=${(e) => this._tipEnter(e, `${this.toolsOpen ? 'Fold the tools away' : 'More tools'} — the keyboard shortcuts, the recents strip's options, find in the scrollback, split, Exposé, the scrollback reader, save & transfer, scrollback size, mouse & text, adding the focused window to the preview, and showing or hiding the preview.\n\n`
           + 'Folded, the recents strip has their room.\n\n'
           + `Click to ${this.toolsOpen ? 'fold them away' : 'show them'} · split from the keyboard: ${chord('V')} · find: ${chord('S')}`)}
         @mouseleave=${() => this._tipLeave()}
@@ -4127,15 +4144,6 @@ class WebtmuxToolbar extends LitElement {
         @click=${() => { this._tipLeave(); this.manager?.toggleCopyMode(); }}
       ><span class="mdot"></span>${this.copyMode ? 'COPY' : 'NORMAL'}${
         this.bufferCount > 1 ? html`<span class="bufn">${this.bufferCount}</span>` : ''}</button>
-      ${this.previewCount ? html`
-        <button
-          class="pip-toggle ${this.previewHidden ? '' : 'on'}"
-          aria-label="Show or hide the preview"
-          @mouseenter=${(e) => this._tipEnter(e, `${this.previewHidden ? 'Show' : 'Hide'} the preview.\n\nIt keeps its ${this.previewCount} window${this.previewCount === 1 ? '' : 's'}, and where each one is drawn.\n\nShortcut: ${chord('H')}`)}
-          @mouseleave=${() => this._tipLeave()}
-          @click=${() => { this._tipLeave(); this.manager?.togglePreviewHidden(); }}
-        >${this.previewHidden ? '🙈' : '👁'}</button>
-      ` : ''}
       <button
         class="sidebar-toggle"
         aria-label="Toggle sidebar"
