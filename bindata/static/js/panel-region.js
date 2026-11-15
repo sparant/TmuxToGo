@@ -174,3 +174,172 @@ export function panelState(active, shown) {
   if (!active) return null;
   return shown === 'sidebar' || shown === 'preview' || shown === 'expose' ? shown : 'none';
 }
+
+// ---- blocked rectangles -----------------------------------------------------------
+//
+// A host's `blocked` rectangles (profile field; host-bridge.js): parts of the web
+// view the page must not draw a control or a terminal cell under — a camera housing,
+// a lens, a cut-out. Same coordinate space as panelRegion. The rule, applied to the
+// box regionLayout left for the toolbar and the terminals (`base.terminal`, i.e.
+// inside the insets and out of the region and the hinge):
+//
+//   1. THE TOOLBAR ROW starts at the top of the box, full width, `toolbarH` tall. For
+//      each blocked rectangle it overlaps it keeps to one side of the rectangle: the
+//      side away from the box edge the rectangle touches, else the wider side (the
+//      left on a tie). If that leaves the row less than `minBarFrac` of the box's
+//      width (or the rectangle touches both edges), the row moves down to start
+//      under the rectangle at full width instead. Repeated until the row overlaps
+//      nothing (each step moves it down or narrows it).
+//   2. THE TERMINAL AREA starts under the row, full width, to the bottom of the box.
+//      Each blocked rectangle that overlaps it cuts it back on the side that leaves
+//      the most area (the panel region's rule; first wins a tie in the order: area
+//      above, below, left, right of the rectangle). Rows stay full width: the area is
+//      always one rectangle.
+//   3. THE ROW GROWS down beside a rectangle it flowed around that reaches below
+//      it, as far as the terminal area's top (or the rectangle's bottom, if higher),
+//      up to twice its height and never onto a blocked rectangle. Any other gap
+//      between the row and the terminal area stays empty.
+//
+// Rectangles are clipped to the viewport; a rectangle that misses the box (inside an
+// inset, the region or the hinge) changes nothing. With none overlapping the box
+// the result is `active: false` and the page lays out exactly as without them.
+//
+// Returns
+//   active    whether any rectangle changed the layout
+//   box       base.terminal (where toolbar and terminals go without blocked rectangles)
+//   toolbar   the toolbar row's rectangle
+//   terminal  the terminal area's rectangle (full-width rows; no blocked cell in it)
+//   blocked   each rectangle, clipped to the viewport, with
+//               toolbar:  'beside' | 'below' | null — how the row kept clear of it
+//               terminal: 'top' | 'bottom' | 'left' | 'right' | null — the side of the
+//                         terminal area it was cut back from (null: no cut needed)
+//             (rectangles wholly outside the viewport are left out)
+export const BLOCKED_MAX = 8;
+const CUT_SIDE = { above: 'bottom', below: 'top', left: 'right', right: 'left' };
+
+export function blockedLayout(viewport, base, blocked, { toolbarH = 44, minBarFrac = 0.5 } = {}) {
+  const W = Math.max(0, Number(viewport?.width) || 0);
+  const H = Math.max(0, Number(viewport?.height) || 0);
+  const box = base?.terminal || { x: 0, y: 0, width: W, height: H };
+  const T = Math.min(toolbarH, box.height);
+  const rects = (Array.isArray(blocked) ? blocked : []).slice(0, BLOCKED_MAX)
+    .map((r) => clampRect(r, W, H)).filter(Boolean);
+  const notes = rects.map((r) => ({ ...r, toolbar: null, terminal: null }));
+  // The part of each inside the box (null when it misses the box).
+  const inBox = rects.map((r) => {
+    const x0 = Math.max(r.x, box.x), y0 = Math.max(r.y, box.y);
+    const x1 = Math.min(r.x + r.width, box.x + box.width), y1 = Math.min(r.y + r.height, box.y + box.height);
+    return x1 - x0 > 0 && y1 - y0 > 0 ? { x: x0, y: y0, width: x1 - x0, height: y1 - y0 } : null;
+  });
+  const plain = {
+    active: false,
+    box,
+    toolbar: { x: box.x, y: box.y, width: box.width, height: T },
+    terminal: { x: box.x, y: box.y + T, width: box.width, height: Math.max(0, box.height - T) },
+    blocked: notes,
+  };
+  if (!inBox.some(Boolean)) return plain;
+
+  const EPS = 0.5;
+  const boxR = box.x + box.width, boxB = box.y + box.height;
+
+  // 1. The toolbar row.
+  let bar = { x: box.x, y: box.y, width: box.width, height: T };
+  for (let guard = 0; guard < 4 * BLOCKED_MAX + 4; guard++) {
+    const i = inBox.findIndex((r) => r && intersects(r, bar));
+    if (i < 0) break;
+    const r = inBox[i];
+    const left = { x: bar.x, width: r.x - bar.x };
+    const right = { x: r.x + r.width, width: bar.x + bar.width - (r.x + r.width) };
+    const atLeft = r.x <= box.x + EPS, atRight = r.x + r.width >= boxR - EPS;
+    let keep = null;
+    if (!(atLeft && atRight)) {
+      keep = atLeft ? right : atRight ? left : (right.width > left.width ? right : left);
+      if (keep.width < minBarFrac * box.width) keep = null;
+    }
+    if (keep) {
+      bar = { x: keep.x, y: bar.y, width: keep.width, height: T };
+      if (notes[i].toolbar !== 'below') notes[i].toolbar = 'beside';
+    } else {
+      bar = { x: box.x, y: r.y + r.height, width: box.width, height: Math.max(0, Math.min(T, boxB - (r.y + r.height))) };
+      notes[i].toolbar = 'below';
+      // a row that moved down starts over: earlier "beside" calls were for a row above
+      for (const n of notes) if (n.toolbar === 'beside') n.toolbar = null;
+    }
+    if (bar.height <= 0) break;
+  }
+
+  // 2. The terminal area.
+  const top = bar.y + bar.height;
+  let term = { x: box.x, y: top, width: box.width, height: Math.max(0, boxB - top) };
+  inBox.forEach((r, i) => {
+    if (!r || !intersects(term, r)) return;
+    const keep = biggestSide(term, r);
+    if (!keep) { term = { x: term.x, y: term.y, width: 0, height: 0 }; return; }
+    term = keep.rect;
+    notes[i].terminal = CUT_SIDE[keep.side];
+  });
+
+  // 3. The row grows into the gap above the terminal area.
+  // Only beside a rectangle the row flowed around that reaches below it.
+  const reach = Math.max(-Infinity, ...inBox.map((r, i) => (r && notes[i].toolbar === 'beside' && r.y < top ? r.y + r.height : -Infinity)));
+  if (term.y > top && reach > top) {
+    let h = Math.min(term.y, reach) - bar.y;
+    h = Math.min(h, 2 * T);
+    for (const r of inBox) {
+      if (!r || r.x >= bar.x + bar.width || r.x + r.width <= bar.x || r.y < top) continue;
+      h = Math.min(h, r.y - bar.y);
+    }
+    if (h > bar.height) bar = { ...bar, height: h };
+  }
+
+  return { active: true, box, toolbar: bar, terminal: term, blocked: notes };
+}
+
+// The CSS a blocked layout puts on the root element while it is active (all removed
+// otherwise; index.html applies the --wt-blk-* ones only under html[data-wt-blocked]).
+//   --wt-host-inset-*  floating chrome keeps inside the terminal area: left, right and
+//                      bottom are its distances from the viewport's edges; top is its
+//                      top less the toolbar height, because everything that hangs
+//                      under the toolbar is placed at --wt-toolbar-h + --wt-host-inset-top
+//   --wt-toolbar-h     the toolbar row's height
+//   --wt-blk-body-*    the body's padding: the row's top, the box's sides, the
+//                      terminal area's bottom
+//   --wt-blk-bar-*     the toolbar's side margins inside the box
+//   --wt-blk-app-*     #app's (and the bottom bar's) margins: the gap under the row,
+//                      the terminal area's sides inside the box
+//   --wt-blk-top/right/left  the terminal area's distances from those edges (a
+//                      full-screen overlay pads by them)
+//   --wt-blk-maxw      the terminal area's width (floating panels never wider)
+//   --wt-blk-floor     the distance from the terminal area's bottom to the viewport's
+export function blockedVars(viewport, bl) {
+  const W = Math.max(0, Number(viewport?.width) || 0);
+  const H = Math.max(0, Number(viewport?.height) || 0);
+  const px = (v) => `${Math.round(Math.max(0, v) * 100) / 100}px`;
+  const { box, toolbar: bar, terminal: t } = bl;
+  const termB = t.y + t.height;
+  return {
+    '--wt-host-inset-top': px(t.y - bar.height),
+    '--wt-host-inset-right': px(W - t.x - t.width),
+    '--wt-host-inset-bottom': px(H - termB),
+    '--wt-host-inset-left': px(t.x),
+    '--wt-toolbar-h': px(bar.height),
+    '--wt-blk-body-top': px(bar.y),
+    '--wt-blk-body-right': px(W - box.x - box.width),
+    '--wt-blk-body-bottom': px(H - termB),
+    '--wt-blk-body-left': px(box.x),
+    '--wt-blk-bar-left': px(bar.x - box.x),
+    '--wt-blk-bar-right': px(box.x + box.width - bar.x - bar.width),
+    '--wt-blk-app-top': px(t.y - bar.y - bar.height),
+    '--wt-blk-app-left': px(t.x - box.x),
+    '--wt-blk-app-right': px(box.x + box.width - t.x - t.width),
+    '--wt-blk-top': px(t.y),
+    '--wt-blk-right': px(W - t.x - t.width),
+    '--wt-blk-left': px(t.x),
+    '--wt-blk-maxw': px(t.width),
+    '--wt-blk-floor': px(H - termB),
+  };
+}
+export const BLOCKED_VARS = Object.freeze(Object.keys(blockedVars({ width: 0, height: 0 }, {
+  box: { x: 0, y: 0, width: 0, height: 0 }, toolbar: { x: 0, y: 0, width: 0, height: 0 }, terminal: { x: 0, y: 0, width: 0, height: 0 },
+})));

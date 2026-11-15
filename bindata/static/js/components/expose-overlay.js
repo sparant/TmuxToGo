@@ -78,7 +78,10 @@ class WebtmuxExpose extends LitElement {
       backdrop-filter: blur(3px);
       display: flex;
       flex-direction: column;
-      padding: 24px;
+      /* 24px, or more to keep inside a host's terminal area while it has blocked
+         rectangles (js/panel-region.js; the --wt-blk-* variables exist only then). */
+      padding: max(24px, var(--wt-blk-top, 0px)) max(24px, var(--wt-blk-right, 0px))
+        max(24px, var(--wt-blk-floor, 0px)) max(24px, var(--wt-blk-left, 0px));
       box-sizing: border-box;
     }
     /* The panel region: the region's rectangle, opaque (the terminals beside it stay

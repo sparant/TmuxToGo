@@ -1194,17 +1194,20 @@ the page is exactly as before: no URL, storage key or server option turns it on.
     ```json
     { "type": "hello", "bridge": 1,
       "commands": ["toggleSidebar", "toggleCopyMode", "toggleTools", "openStatus", "showPanel"],
-      "features": ["panelRegion", "profileEcho", "statusOpen"],
+      "features": ["panelRegion", "profileEcho", "statusOpen", "blocked"],
       "state": { "copyMode": false, "bufferCount": 0, "sidebarOpen": false, "toolsOpen": false,
                  "previewCount": 0, "previewHidden": false, "link": "live", "panel": null,
                  "statusOpen": false },
       "profile": { "toolbar": "recents", "hostControls": ["status", "tools", "mode", "sidebar"],
                    "insets": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
-                   "panelRegion": null, "hinge": null },
+                   "panelRegion": null, "hinge": null,
+                   "blocked": [{ "x": 382, "y": 0, "width": 84, "height": 82 }] },
       "layout": { "viewport": { "width": 466, "height": 562 },
-                  "toolbar": { "x": 0, "y": 0, "width": 466, "height": 44 },
-                  "terminal": { "x": 0, "y": 44, "width": 466, "height": 518 },
-                  "panel": null, "hinge": null } }
+                  "toolbar": { "x": 0, "y": 0, "width": 382, "height": 82 },
+                  "terminal": { "x": 0, "y": 82, "width": 466, "height": 480 },
+                  "panel": null, "hinge": null,
+                  "blocked": [{ "x": 382, "y": 0, "width": 84, "height": 82,
+                                "toolbar": "beside", "terminal": "top" }] } }
     ```
     A page that has not said `hello` within a few seconds of loading has no bridge (release
     v0.5.0 and earlier): show it as it is. `features` lists what the page can do beyond the
@@ -1212,9 +1215,11 @@ the page is exactly as before: no URL, storage key or server option turns it on.
     region*). A `hello` without `features` is a version-1 page from before the panel region:
     it stores those fields, `showPanel` answers `false` and `panel` stays `null`. The other
     features, added later and still `bridge: 1`: `profileEcho` (`profile` and `layout` in
-    `hello`, the `profile` message, `getProfile()`, `getLayout()`) and `statusOpen` (the state
-    field). A page without one of them in `features` lacks it: no `profile` message, no
-    `statusOpen` in the state (treat it as unknown).
+    `hello`, the `profile` message, `getProfile()`, `getLayout()`), `statusOpen` (the state
+    field) and `blocked` (the profile field acts; see *Blocked rectangles*). A page without
+    one of them in `features` lacks it: no `profile` message, no `statusOpen` in the state
+    (treat it as unknown), and `blocked` is ignored (send `insets` that clear the
+    obstacles instead).
   - `state`, whenever one of the fields changes, by any route (the page's own buttons, a
     keyboard chord, tmux, the server, or a command): at most one per animation frame (with
     a 100 ms fallback while no frames are drawn), never one equal to the last one sent, and
@@ -1256,21 +1261,28 @@ tap outside the menu; the page has no Escape key binding for it).
 | `insets` | `{ top, right, bottom, left }` in CSS px | all `0` | the page's chrome keeps inside them (`--wt-host-inset-*`) |
 | `panelRegion` | `null` or `{ x, y, width, height }` in CSS px | `null` | the terminals keep out of it and one panel fills it (see *Panel region*) |
 | `hinge` | `null` or `{ x, y, width, height }` in CSS px | `null` | with a `panelRegion`: kept empty, the terminals keep out of it too; alone, nothing |
+| `blocked` | array of `{ x, y, width, height }` in CSS px | `[]` | nothing of the page is drawn under them (see *Blocked rectangles*) |
 
 **The applied profile** (`profileEcho`: `hello.profile`, the `profile` message, `getProfile()`)
 has every field above, each sanitised: an unknown `toolbar` is `full`; `hostControls` keeps
 the known names once each, in the table's order; an inset that is not a positive finite number
-is `0`; a rectangle without four finite numbers, or with a negative size, is `null`. Unknown
-fields are dropped. Rectangles are echoed as sent, not clipped: clipping depends on the
-viewport, which can change without a new profile, so the clipped ones are in the layout.
+is `0`; a rectangle without four finite numbers, or with a negative size, is `null`;
+`blocked` keeps, in order, at most the first 8 rectangles that have four finite numbers and a
+size above 0 (others are dropped). Unknown fields are dropped. Rectangles are echoed as sent,
+not clipped: clipping depends on the viewport, which can change without a new profile, so the
+clipped ones are in the layout.
 
 **The layout** (`hello.layout`, the `profile` message, `getLayout()`) is what the page
 computed from the profile and its viewport at that moment, in the same coordinates:
 `viewport` (`{ width, height }`), `toolbar` (the toolbar row), `terminal` (the area the
 terminals get: every terminal cell is inside it; docked page panels such as a mounted sidebar
-are inside it too), `panel` and `hinge` (clipped; `null` without a usable region). It is
-recomputed on a viewport resize too, but only sent with `hello` and after `setProfile`;
-`getLayout()` reads the current one.
+are inside it too), `panel` and `hinge` (clipped; `null` without a usable region), and
+`blocked`: each blocked rectangle clipped to the viewport (ones wholly outside are left out)
+with `toolbar` (`beside`: the row keeps to one side of it; `below`: the row starts under it;
+`null`: it is not in the row's way) and `terminal` (`top`, `bottom`, `left`, `right`: the side
+of the terminal area that was cut back for it; `null`: no cut needed — it was beside the row,
+in an inset, in the region or on the hinge). It is recomputed on a viewport resize too, but
+only sent with `hello` and after `setProfile`; `getLayout()` reads the current one.
 
 With the status gear hidden, `openStatus` opens its menu at the top right, under the
 toolbar; with ⋯ hidden or `toolbar: 'recents'`, the tools hang in the tray there.
@@ -1318,6 +1330,56 @@ panel in the other, a hinge between). Code: `resources/js/panel-region.js` (geom
 - *The region going* (`panelRegion: null`) gives the terminals the space back and puts each
   panel back where it was and as it was before the region came (an open floating or mounted
   sidebar, the preview's bar edge and corner boxes, an open Exposé), with no reload.
+
+**Blocked rectangles.** For obstacles that are not a whole edge: a camera housing, a lens, a
+cut-out, when the app lets the web view draw under them. Before this the only tool was
+`insets`, which gives up a strip across the whole edge. Code: `resources/js/panel-region.js`
+(`blockedLayout`), applied by `resources/js/panel-host.js`.
+
+- *Coordinates* as `panelRegion`: CSS px of the web view, absolute, recomputed on every
+  `setProfile` and viewport resize.
+- *The guarantee.* No terminal cell and no page control is drawn under a blocked rectangle.
+  There the page shows its background colour only. Terminal rows stay full width: xterm has one
+  column count, so the terminal area is always one rectangle.
+- *The rule*, applied to the box the toolbar and terminals have without blocked rectangles
+  (inside the `insets`, out of the panel region and the hinge); rectangles are first clipped to
+  that box, and ones that miss it are already clear and change nothing:
+  1. *The toolbar row* (44 px) starts at the top of the box, full width. For each rectangle it
+     overlaps it keeps to one side of it: away from the edge of the box the rectangle touches,
+     else the wider side (left on a tie). If that would leave the row less than half the box's
+     width, or the rectangle spans the full width, the row moves down to start under the
+     rectangle instead. This repeats until the row is clear.
+  2. *The terminal area* starts under the row, full width, down to the bottom of the box. Each
+     rectangle that overlaps it cuts it back on the side that keeps the most area (the panel
+     region's rule; ties go above, below, left, right in that order). A rectangle in the
+     middle of the view is cut back like this from its best side.
+  3. *The row grows* down beside a rectangle it flowed around that reaches lower than the row,
+     down to the terminal area's top (at most twice its height, never onto a rectangle). The
+     tabs stay vertically centred in it. Any other gap is left empty.
+- *Floating chrome* (the floating sidebar, the tools tray, the status menu, the preview bar,
+  the corner boxes, and Exposé when it is not in the region) keeps inside the terminal area:
+  the page sets `--wt-host-inset-*` to the terminal area's distances from the edges while a
+  rectangle is in play.
+- *With `blocked: []`*, or with every rectangle outside the box, the page is exactly as
+  without the field: no variable or attribute is written.
+- *Examples*, in a 466×562 view, toolbar `recents`:
+  - camera 84×82 at the top right (`{ x: 382, y: 0, width: 84, height: 82 }`): the toolbar is
+    0–382 × 0–82, beside the camera, and the terminal area is the full width from y = 82.
+    With `insets.top: 82` instead the toolbar is at 82–126 and the terminal starts at 126, so
+    the rectangle gives the terminal 44 px more height (480 against 436 px, about two or three
+    more rows depending on the font) with the same columns. No layout with full-width rows can
+    start the terminal higher than the camera's bottom.
+  - the same at the top left: the toolbar is 84–466, the terminal from y = 82.
+  - a 144×82 cut-out centred on the top edge leaves 161 px on each side, less than half the
+    width: the toolbar goes under it (82–126) and the terminal starts at 126, which is the same
+    as `insets.top: 82`.
+  - a 37×37 lens on the right edge at y = 200: the toolbar keeps the top, and the terminal area
+    is 429 px wide (keeping the full height beats keeping the full width there).
+  - 37×37 in a bottom corner: the terminal area stops 37 px higher.
+- *With a region and a hinge*: rectangles on the hinge, or inside the region, change nothing
+  — the panel still fills the whole region, so the app sizes the region to what is usable (as
+  it already does for the region's insets). Rectangles on the terminal side follow the rule
+  within that side.
 
 **The version rule.** Versions are additive. A later version adds fields, commands and
 messages and raises `bridge`; it never renames or changes what an earlier one defined. The

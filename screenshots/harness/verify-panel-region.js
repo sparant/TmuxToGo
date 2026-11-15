@@ -33,6 +33,13 @@
 //     sidebar, the preview's bar tile at its edge and its corner box, with no reload;
 //   • corner boxes keep inside the host's insets.
 //
+// Part 3 — blocked rectangles meet the region (book pose): a camera at the top right of
+// the terminal half and a rectangle inside the region. Nothing is drawn under the
+// camera (hit-tested; xterm's cells), the toolbar sits beside it, the terminals stay
+// out of the region and the hinge, the panel host still fills the region exactly, the
+// sidebar shown there is whole; the layout object says so. BREAK=blocked serves
+// panel-host.js with the blocked rectangles ignored: part 3 must then fail.
+//
 // BREAK=layout serves panel-host.js with the region's insets not applied (only the
 // host's own): part 1 must then fail. BREAK=placement serves it with the panels' region
 // placement switched off: part 2 must then fail. Run exactly like run.sh does, with
@@ -49,7 +56,7 @@ function check(name, ok, detail = '') {
   results.push({ name, ok });
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? ' — ' + detail : ''}`);
 }
-setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 540000).unref();
+setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 600000).unref();
 
 const Z = { top: 0, right: 0, bottom: 0, left: 0 };
 const POSES = {
@@ -155,6 +162,14 @@ async function newPage(browser, opts, profile, errors) {
       const res = await route.fetch();
       let body = await res.text();
       body = body.replace('const place = () => {', 'const place = () => { return;');
+      await route.fulfill({ response: res, body });
+    });
+  }
+  if (process.env.BREAK === 'blocked') {
+    await ctx.route('**/js/panel-host.js', async (route) => {
+      const res = await route.fetch();
+      let body = await res.text();
+      body = body.replace('blocked = blockedLayout(viewport(), layout, profile?.blocked);', 'blocked = blockedLayout(viewport(), layout, []);');
       await route.fulfill({ response: res, body });
     });
   }
@@ -461,6 +476,75 @@ async function part2(browser, label, pose, opts, errors) {
   await ctx.close();
 }
 
+// ---- part 3: blocked rectangles with a region ----------------------------------------
+
+async function part3(browser, errors) {
+  const label = 'book+blocked';
+  const pose = POSES.book;
+  const CAM = { x: 636, y: 0, width: 84, height: 82 };
+  const IN_REGION = { x: 300, y: 900, width: 60, height: 60 };
+  const opts = { viewport: pose.vp, deviceScaleFactor: 1, isMobile: true, hasTouch: true };
+  const { ctx, page } = await newPage(browser, opts, profileOf(pose, { blocked: [CAM, IN_REGION] }), errors);
+  await page.goto(URL, { waitUntil: 'domcontentloaded' });
+  await sleep(3500);
+  const look = () => page.evaluate((CAM) => {
+    const R = (r) => ({ x: r.left, y: r.top, width: r.width, height: r.height });
+    const t = window.splitManager.focusedUnit.terminal;
+    const scr = t.element.querySelector('.xterm-screen').getBoundingClientRect();
+    const cell = t._core?._renderService?.dimensions?.css?.cell || { width: scr.width / t.cols, height: scr.height / t.rows };
+    const hits = [];
+    // Whole CSS px strictly inside (hit-testing rounds to whole px).
+    const ys = [], xs = [];
+    for (let y = Math.ceil(CAM.y); y <= CAM.y + CAM.height - 1; y += 3) ys.push(y);
+    for (let x = Math.ceil(CAM.x); x <= CAM.x + CAM.width - 1; x += 3) xs.push(x);
+    ys.push(Math.floor(CAM.y + CAM.height - 1)); xs.push(Math.floor(CAM.x + CAM.width - 1));
+    for (const y of ys) {
+      for (const x of xs) {
+        let el = document.elementFromPoint(x, y);
+        while (el?.shadowRoot) { const i = el.shadowRoot.elementFromPoint(x, y); if (!i || i === el) break; el = i; }
+        if (el && el !== document.body && el !== document.documentElement && !hits.includes(el.tagName)) hits.push(el.tagName);
+      }
+    }
+    return {
+      tb: R(document.querySelector('webtmux-toolbar').getBoundingClientRect()),
+      cells: { x: scr.left, y: scr.top, width: t.cols * cell.width, height: t.rows * cell.height },
+      hits,
+      sidebar: R(window.splitManager.sidebar.getBoundingClientRect()),
+    };
+  }, CAM);
+  const hello = (await msgs(page)).find((x) => x.m.type === 'hello')?.m;
+  check(`${label}: hello.layout — toolbar beside the camera, terminal under it and above the hinge, the region rectangle untouched`,
+    JSON.stringify(hello?.layout?.toolbar) === JSON.stringify({ x: 0, y: 0, width: 636, height: 82 })
+    && JSON.stringify(hello?.layout?.terminal) === JSON.stringify({ x: 0, y: 82, width: 720, height: 468 })
+    && JSON.stringify(hello?.layout?.panel) === JSON.stringify(pose.panelRegion)
+    && JSON.stringify(hello?.layout?.blocked?.map((b) => [b.toolbar, b.terminal])) === JSON.stringify([['beside', 'top'], [null, null]]),
+    JSON.stringify(hello?.layout));
+  let L = await look();
+  check(`${label}: nothing drawn under the camera; the toolbar is beside it; cells from its bottom`,
+    // (the cells sit 8 px inside the terminal area: the region's padding)
+    L.hits.length === 0 && L.tb.y === 0 && Math.abs(L.tb.width - 636) <= 1 && L.cells.y >= 82 && L.cells.y <= 92 && !overlaps(L.cells, CAM),
+    JSON.stringify(L));
+  await terminalsOut(page, label, pose);
+  check(`${label}: showPanel sidebar answers true and the sidebar fills the region, rectangle or not`,
+    (await cmd(page, 'showPanel', 'sidebar')) === true && await (async () => {
+      for (let i = 0; i < 25; i++) {
+        const l = await look();
+        if (Math.abs(l.sidebar.x - pose.panelRegion.x) <= 1 && Math.abs(l.sidebar.y - pose.panelRegion.y) <= 1
+          && Math.abs(l.sidebar.width - pose.panelRegion.width) <= 1 && Math.abs(l.sidebar.height - pose.panelRegion.height) <= 1) return true;
+        await sleep(120);
+      }
+      return false;
+    })(), JSON.stringify((await look()).sidebar));
+  await page.screenshot({ path: '/src/screenshots/verify/panel-book-blocked.png' });
+  // The camera going: the toolbar takes the full width again, the region stays.
+  await setProfile(page, profileOf(pose));
+  await sleep(700);
+  L = await look();
+  check(`${label}: setProfile without blocked puts the toolbar back across the top; the region stays`,
+    Math.abs(L.tb.width - 720) <= 1 && L.cells.y <= 54 && (await terms(page)).host?.y === pose.panelRegion.y, JSON.stringify(L.tb));
+  await ctx.close();
+}
+
 (async () => {
   require('fs').mkdirSync('/src/screenshots/verify', { recursive: true });
   const browser = await chromium.launch();
@@ -472,6 +556,7 @@ async function part2(browser, label, pose, opts, errors) {
     await ctx.close();
     await part2(browser, label, pose, opts, errors);
   }
+  await part3(browser, errors);
   check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
   await browser.close();
   const bad = results.filter((r) => !r.ok);

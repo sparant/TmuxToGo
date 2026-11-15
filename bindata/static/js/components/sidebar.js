@@ -181,6 +181,7 @@ class WebtmuxSidebar extends LitElement {
       top: calc(var(--wt-toolbar-h, 0px) + var(--wt-host-inset-top, 0px));
       right: var(--wt-host-inset-right, 0px);
       height: calc(100% - var(--wt-toolbar-h, 0px) - var(--wt-host-inset-top, 0px) - var(--wt-host-inset-bottom, 0px));
+      max-width: var(--wt-blk-maxw, none);   /* a host's blocked rectangles: js/panel-region.js */
       z-index: 50;
       box-shadow: -8px 0 24px rgba(0, 0, 0, 0.5);
     }

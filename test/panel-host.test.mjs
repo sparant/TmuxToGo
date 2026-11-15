@@ -187,3 +187,62 @@ test('a viewport resize recomputes the layout', () => {
   assert.equal(vars['--wt-panel-h'], '219px');
   assert.equal(vars['--wt-host-inset-bottom'], '229px');
 });
+
+// ---- blocked rectangles --------------------------------------------------------------
+
+test('blocked: [] writes nothing new — the same variables and attributes as before', () => {
+  const a = fakeWin(466, 562), b = fakeWin(466, 562);
+  const pa = createPanelHost({ win: a.win }), pb = createPanelHost({ win: b.win });
+  pa.apply({ ...NONE, insets: { top: 82, right: 0, bottom: 0, left: 0 } });
+  pb.apply({ ...NONE, insets: { top: 82, right: 0, bottom: 0, left: 0 }, blocked: [] });
+  pa.attach(fakeManager(a.win), () => {}); pb.attach(fakeManager(b.win), () => {});
+  assert.deepEqual(b.vars, a.vars);
+  assert.deepEqual(b.attrs, a.attrs);
+  assert.equal(Object.keys(b.vars).some((k) => k.startsWith('--wt-blk-') || k === '--wt-toolbar-h'), false);
+});
+
+test('blocked: the camera moves the toolbar beside it and the terminals under it; removing it puts all back', () => {
+  const { win, vars, attrs } = fakeWin(466, 562);
+  win.document.documentElement.style.removeProperty = (k) => { delete vars[k]; };
+  const ph = createPanelHost({ win });
+  ph.apply({ ...NONE, blocked: [{ x: 382, y: 0, width: 84, height: 82 }] });
+  ph.attach(fakeManager(win), () => {});
+  assert.equal(attrs['data-wt-blocked'], '');
+  assert.equal(vars['--wt-toolbar-h'], '82px');
+  assert.equal(vars['--wt-blk-bar-right'], '84px');
+  assert.equal(vars['--wt-host-inset-top'], '0px', 'hung under the 82 px toolbar: at 82');
+  assert.deepEqual(ph.echo.terminal, { x: 0, y: 82, width: 466, height: 480 });
+  assert.deepEqual(ph.echo.toolbar, { x: 0, y: 0, width: 382, height: 82 });
+  ph.apply({ ...NONE, blocked: [] });
+  assert.equal(attrs['data-wt-blocked'], undefined);
+  assert.equal(Object.keys(vars).some((k) => k.startsWith('--wt-blk-') || k === '--wt-toolbar-h'), false);
+  assert.equal(vars['--wt-host-inset-top'], '0px');
+});
+
+test('blocked: a side lens narrows the floating chrome too; the layout follows a resize', () => {
+  const listeners = {};
+  const { win, vars } = fakeWin(466, 562);
+  win.addEventListener = (t, fn) => { (listeners[t] ||= []).push(fn); };
+  const ph = createPanelHost({ win });
+  ph.apply({ ...NONE, insets: { top: 0, right: 0, bottom: 34, left: 0 }, blocked: [{ x: 429, y: 200, width: 37, height: 37 }] });
+  ph.attach(fakeManager(win), () => {});
+  assert.equal(vars['--wt-host-inset-right'], '37px');
+  assert.equal(vars['--wt-host-inset-bottom'], '34px');
+  assert.equal(vars['--wt-blk-maxw'], '429px');
+  win.innerWidth = 562; win.innerHeight = 466;    // rotated, profile not yet resent
+  for (const fn of listeners.resize) fn();
+  assert.deepEqual(ph.echo.viewport, { width: 562, height: 466 });
+  assert.equal(ph.echo.blocked[0].terminal, 'right');
+});
+
+test('blocked with a region: the region still goes to the panel; the rectangle cuts only the terminal side', () => {
+  const { win, vars } = fakeWin();
+  const ph = createPanelHost({ win });
+  ph.apply({ ...BOOK, blocked: [{ x: 585, y: 0, width: 84, height: 82 }, { x: 600, y: 900, width: 40, height: 40 }] });
+  ph.attach(fakeManager(win), () => {});
+  assert.equal(vars['--wt-panel-y'], '481px');
+  assert.equal(vars['--wt-host-inset-bottom'], '480px');
+  assert.deepEqual(ph.echo.terminal, { x: 0, y: 82, width: 669, height: 389 });
+  assert.deepEqual(ph.echo.blocked.map((b) => [b.toolbar, b.terminal]), [['beside', 'top'], [null, null]]);
+  assert.deepEqual(ph.echo.panel, BOOK.panelRegion);
+});

@@ -96,6 +96,24 @@
          outermost and the bar's gap opens between it and the terminal. */
       padding: var(--wt-preview-top) 0 var(--wt-preview-bottom) var(--wt-preview-left);
     }
+    /* A native host's blocked rectangles (js/panel-region.js blockedLayout; set by
+       js/panel-host.js only while one touches the terminal side): the toolbar row
+       flows beside them, #app — and the bottom bar under it — is cut back to the
+       terminal area, and nothing is drawn in the gaps (the page background). */
+    html[data-wt-blocked] body {
+      padding: var(--wt-blk-body-top) var(--wt-blk-body-right)
+        var(--wt-blk-body-bottom) var(--wt-blk-body-left);
+    }
+    html[data-wt-blocked] webtmux-toolbar {
+      margin: 0 var(--wt-blk-bar-right) 0 var(--wt-blk-bar-left);
+    }
+    html[data-wt-blocked] #app {
+      width: auto;
+      margin: var(--wt-blk-app-top) var(--wt-blk-app-right) 0 var(--wt-blk-app-left);
+    }
+    html[data-wt-blocked] webtmux-mobile-controls {
+      margin: 0 var(--wt-blk-app-right) 0 var(--wt-blk-app-left);
+    }
     /* The split view (SplitManager._renderLayout): .split-root holds a tree of
        .split-node boxes — a flex ROW for a left | right split, a COLUMN for top /
        bottom — whose leaves are the .region elements, with a .divider between every

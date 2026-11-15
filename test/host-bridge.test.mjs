@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   BRIDGE_VERSION, COMMANDS, DEFAULT_PROFILE, normalizeProfile, readState, findHandler,
-  createHostBridge, installHostBridge, FEATURES,
+  createHostBridge, installHostBridge, FEATURES, MAX_BLOCKED,
 } from '../resources/js/host-bridge.js';
 import { createPanelHost } from '../resources/js/panel-host.js';
 
@@ -57,7 +57,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 test('a missing or broken profile is the full toolbar with nothing hosted', () => {
   for (const p of [undefined, null, 'recents', 42, []]) {
     assert.deepEqual(normalizeProfile(p), {
-      toolbar: 'full', hostControls: [], insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null,
+      toolbar: 'full', hostControls: [], insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null, blocked: [],
     });
   }
   assert.equal(DEFAULT_PROFILE.toolbar, 'full');
@@ -124,7 +124,7 @@ test('hello carries the version, every command and the state the toolbar drew', 
     commands: ['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel'],
     features: ['profileEcho', 'statusOpen'],
     state: { copyMode: true, bufferCount: 3, sidebarOpen: true, toolsOpen: false, previewCount: 2, previewHidden: false, link: 'slow', panel: null, statusOpen: false },
-    profile: { toolbar: 'full', hostControls: [], insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null },
+    profile: { toolbar: 'full', hostControls: [], insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null, blocked: [] },
     layout: null,
   });
   assert.equal(BRIDGE_VERSION, 1);
@@ -216,7 +216,7 @@ test('with panels injected: profile, showPanel, attach and state.panel go to the
   assert.deepEqual(root.vars, {});
   assert.deepEqual(seen.applied.at(-1).panelRegion, region);
   assert.equal(h.msgs[0].type, 'hello');
-  assert.deepEqual(h.msgs[0].features, ['panelRegion', 'profileEcho', 'statusOpen'], 'hello advertises the panel region (and the later additions)');
+  assert.deepEqual(h.msgs[0].features, ['panelRegion', 'profileEcho', 'statusOpen', 'blocked'], 'hello advertises the panel region (and the later additions)');
   assert.equal(h.msgs[0].state.panel, 'none');
   assert.equal(b.command('showPanel', 'sidebar'), true);
   assert.equal(b.command('showPanel', { name: 'expose' }), true);
@@ -382,12 +382,30 @@ test('the installed global drives the same bridge', async () => {
 const MESSY = {
   toolbar: 'compact', hostControls: ['tools', 'bogus', 'tools'], insets: { top: -3, left: 'x', right: 12.5 },
   panelRegion: { x: 0, y: 0, width: -1, height: 9 }, hinge: { x: 0, y: 466, width: 669, height: 10 },
+  blocked: [{ x: 382, y: 0, width: 84, height: 82 }, { x: 1, y: 2, width: 0, height: 5 }, 'no', null, { x: 'a', y: 0, width: 1, height: 1 }],
   device: 'Fold', v: 9,
 };
 const MESSY_APPLIED = {
   toolbar: 'full', hostControls: ['tools'], insets: { top: 0, right: 12.5, bottom: 0, left: 0 },
   panelRegion: null, hinge: { x: 0, y: 466, width: 669, height: 10 },
+  blocked: [{ x: 382, y: 0, width: 84, height: 82 }],
 };
+
+test('blocked: valid rectangles with a size are kept, in order, at most MAX_BLOCKED', () => {
+  assert.deepEqual(normalizeProfile({}).blocked, []);
+  assert.deepEqual(normalizeProfile({ blocked: 'x' }).blocked, []);
+  assert.deepEqual(normalizeProfile({ blocked: { x: 0, y: 0, width: 5, height: 5 } }).blocked, [], 'not an array');
+  assert.deepEqual(normalizeProfile(MESSY).blocked, [{ x: 382, y: 0, width: 84, height: 82 }]);
+  // Kept as sent (negative origin, past the viewport): clipping is the layout's.
+  assert.deepEqual(normalizeProfile({ blocked: [{ x: -5, y: 9000, width: 10, height: 10, extra: 1 }] }).blocked,
+    [{ x: -5, y: 9000, width: 10, height: 10 }]);
+  const many = Array.from({ length: 12 }, (_, i) => ({ x: i, y: 0, width: 1, height: 1 }));
+  const kept = normalizeProfile({ blocked: [{ x: 0, y: 0, width: -1, height: 1 }, ...many] }).blocked;
+  assert.equal(MAX_BLOCKED, 8);
+  assert.equal(kept.length, 8);
+  assert.deepEqual(kept.map((r) => r.x), [0, 1, 2, 3, 4, 5, 6, 7], 'the first eight valid ones');
+  assert.deepEqual(DEFAULT_PROFILE.blocked, []);
+});
 
 test('hello carries the applied init profile; getProfile returns it as a copy', async () => {
   const h = recorder();
@@ -398,7 +416,7 @@ test('hello carries the applied init profile; getProfile returns it as a copy', 
   assert.deepEqual(h.msgs[0].profile, MESSY_APPLIED);
   assert.deepEqual(b.getProfile(), MESSY_APPLIED);
   const got = b.getProfile();
-  got.hostControls.push('mode');
+  got.blocked.push({ x: 0, y: 0, width: 1, height: 1 });
   got.insets.top = 99;
   assert.deepEqual(b.getProfile(), MESSY_APPLIED, 'changing the copy changes nothing');
   assert.ok(h.msgs[0].features.includes('profileEcho'));
@@ -418,7 +436,7 @@ test('every setProfile is echoed with what was applied, after hello and never be
   assert.equal(h.msgs.length, 2, 'the echo is posted at once');
   assert.deepEqual(h.msgs[1], { type: 'profile', profile: MESSY_APPLIED, layout: null });
   b.setProfile({});
-  assert.deepEqual(h.msgs[2].profile, { ...MESSY_APPLIED, toolbar: 'full', hostControls: [], insets: { top: 0, right: 0, bottom: 0, left: 0 }, hinge: null });
+  assert.deepEqual(h.msgs[2].profile, { ...MESSY_APPLIED, toolbar: 'full', hostControls: [], insets: { top: 0, right: 0, bottom: 0, left: 0 }, hinge: null, blocked: [] });
   assert.equal(b.setProfile('nope'), false);
   assert.equal(h.msgs.length, 3, 'a refused profile is not echoed');
   b.setProfile({});
@@ -454,15 +472,15 @@ test('with the panel host: hello and the profile message carry the layout the pa
     viewport: { width: 466, height: 562 },
     toolbar: { x: 0, y: 0, width: 466, height: 44 },
     terminal: { x: 0, y: 44, width: 466, height: 518 },
-    panel: null, hinge: null,
+    panel: null, hinge: null, blocked: [],
   });
-  b.setProfile({ toolbar: 'recents', insets: { top: 82 }, panelRegion: { x: 0, y: 400, width: 466, height: 500 } });
+  b.setProfile({ toolbar: 'recents', blocked: [{ x: 382, y: -10, width: 120, height: 92 }] });
   const m = h.msgs.at(-1);
   assert.equal(m.type, 'profile');
-  assert.deepEqual(m.profile.panelRegion, { x: 0, y: 400, width: 466, height: 500 }, 'the profile keeps what was sent');
-  assert.deepEqual(m.layout.panel, { x: 0, y: 400, width: 466, height: 162 }, 'the layout has it clipped');
-  assert.deepEqual(m.layout.toolbar, { x: 0, y: 82, width: 466, height: 44 });
-  assert.deepEqual(m.layout.terminal, { x: 0, y: 126, width: 466, height: 274 });
+  assert.deepEqual(m.profile.blocked, [{ x: 382, y: -10, width: 120, height: 92 }], 'the profile keeps what was sent');
+  assert.deepEqual(m.layout.blocked, [{ x: 382, y: 0, width: 84, height: 82, toolbar: 'beside', terminal: 'top' }], 'the layout has it clipped');
+  assert.deepEqual(m.layout.toolbar, { x: 0, y: 0, width: 382, height: 82 });
+  assert.deepEqual(m.layout.terminal, { x: 0, y: 82, width: 466, height: 480 });
   assert.deepEqual(b.getLayout(), m.layout);
   assert.deepEqual(h.msgs[0].features, [...FEATURES]);
 });

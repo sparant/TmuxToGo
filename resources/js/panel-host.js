@@ -20,19 +20,26 @@
 //     shows terminals only.
 //   • Nothing is shown at first (`panel: 'none'`); the host picks with showPanel.
 //
+// BLOCKED RECTANGLES (the profile's `blocked`; geometry in panel-region.js
+// blockedLayout) are applied here too, because they cut the same box: the toolbar
+// row flows beside them, the terminal area is cut back from them, and the floating
+// chrome's insets become the terminal area's. With none touching the terminal side
+// nothing is written.
+//
 // WHEN THE REGION GOES (panelRegion: null, or one that misses the page), every panel
 // goes back to the placement and open state it had when the region came, with no
 // reload.
-import { regionLayout, layoutVars, panelState } from './panel-region.js';
+import { regionLayout, layoutVars, panelState, blockedLayout, blockedVars, BLOCKED_VARS } from './panel-region.js';
 
 export const REGION_PANELS = Object.freeze(['sidebar', 'preview', 'expose', 'none']);
-const TOOLBAR_H = 44;   // index.html's --wt-toolbar-h
 
 export function createPanelHost({ win = globalThis } = {}) {
   const doc = win.document;
   const root = doc?.documentElement || null;
   let profile = null;
   let layout = null;
+  let blocked = null;    // blockedLayout() for the profile's `blocked` rectangles
+  let blockedOn = false; // its variables are on the root
   let manager = null;
   let shown = null;      // 'none' | 'sidebar' | 'preview' | 'expose' while active; null otherwise
   let saved = null;      // the panels' state from before the region came
@@ -58,6 +65,21 @@ export function createPanelHost({ win = globalThis } = {}) {
       ensureHostEl();
     } else {
       root.removeAttribute?.('data-wt-panel-region');
+    }
+    // Blocked rectangles: their variables override the insets above and move the
+    // toolbar and #app (index.html, under html[data-wt-blocked]). None that touch the
+    // terminal side: nothing is set at all, so the page is exactly as without them.
+    if (blocked?.active) {
+      for (const [k, v] of Object.entries(blockedVars(viewport(), blocked))) root.style.setProperty(k, v);
+      root.setAttribute?.('data-wt-blocked', '');
+      blockedOn = true;
+    } else if (blockedOn) {
+      for (const k of BLOCKED_VARS) {
+        if (k.startsWith('--wt-host-inset-')) continue;   // layoutVars set those just now
+        root.style.removeProperty?.(k);
+      }
+      root.removeAttribute?.('data-wt-blocked');
+      blockedOn = false;
     }
     paintHost();
   };
@@ -134,6 +156,7 @@ export function createPanelHost({ win = globalThis } = {}) {
 
   const relayout = () => {
     layout = regionLayout(viewport(), profile);
+    blocked = blockedLayout(viewport(), layout, profile?.blocked);
     writeVars();
     sync();
   };
@@ -164,7 +187,7 @@ export function createPanelHost({ win = globalThis } = {}) {
   };
 
   if (win.addEventListener) {
-    win.addEventListener('resize', () => { if (profile?.panelRegion) relayout(); });
+    win.addEventListener('resize', () => { if (profile?.panelRegion || profile?.blocked?.length) relayout(); });
     win.addEventListener('webtmux-sidebar-collapsed', onSidebar);
     win.addEventListener('webtmux-expose-open', onExpose);
     win.addEventListener('webtmux-preview-wanted', onPreviewWanted);
@@ -199,20 +222,18 @@ export function createPanelHost({ win = globalThis } = {}) {
     get layout() { return layout; },
 
     // The geometry the page computed for the host (the bridge's `layout` object):
-    // plain data, a fresh copy each time. The toolbar row is the top 44 px of the
-    // box regionLayout leaves (index.html's --wt-toolbar-h), the terminals the rest.
+    // plain data, a fresh copy each time.
     get echo() {
-      if (!layout) return null;
+      if (!layout || !blocked) return null;
       const r = (v) => (v ? { x: v.x, y: v.y, width: v.width, height: v.height } : null);
       const vp = viewport();
-      const box = layout.terminal;
-      const T = Math.min(TOOLBAR_H, box.height);
       return {
         viewport: { width: vp.width, height: vp.height },
-        toolbar: { x: box.x, y: box.y, width: box.width, height: T },
-        terminal: { x: box.x, y: box.y + T, width: box.width, height: Math.max(0, box.height - T) },
+        toolbar: r(blocked.toolbar),
+        terminal: r(blocked.terminal),
         panel: r(layout.panel),
         hinge: r(layout.hinge),
+        blocked: blocked.blocked.map((b) => ({ ...r(b), toolbar: b.toolbar, terminal: b.terminal })),
       };
     },
   };

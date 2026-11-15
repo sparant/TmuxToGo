@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   clampRect, intersects, regionLayout, layoutVars, tileGrid, panelState,
+  blockedLayout, blockedVars, BLOCKED_VARS, BLOCKED_MAX,
 } from '../resources/js/panel-region.js';
 
 const Z = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -130,4 +131,201 @@ test('panelState: null without a region, none for an empty one, else the name', 
   assert.equal(panelState(true, null), 'none');
   assert.equal(panelState(true, 'none'), 'none');
   for (const p of ['sidebar', 'preview', 'expose']) assert.equal(panelState(true, p), p);
+});
+
+// ---- blocked rectangles ------------------------------------------------------------
+
+// The closed foldable's cover screen with the app's buttons hidden: 466×562, the camera
+// housing in the top-right corner. (Other cut-outs of the same device below.)
+const CLOSED = { width: 466, height: 562 };
+const CAMERA = { x: 382, y: 0, width: 84, height: 82 };
+const blk = (vp, blocked, profile = {}) => blockedLayout(vp, regionLayout(vp, { insets: Z, panelRegion: null, hinge: null, ...profile }), blocked);
+// Nothing of the toolbar row or the terminal area under any blocked rectangle, and both
+// inside the box.
+const inside = (r, b) => r.x >= b.x - 1e-9 && r.y >= b.y - 1e-9 && r.x + r.width <= b.x + b.width + 1e-9 && r.y + r.height <= b.y + b.height + 1e-9;
+function assertClear(L, blocked) {
+  for (const r of blocked) {
+    assert.ok(!intersects(L.terminal, r), `terminal ${JSON.stringify(L.terminal)} misses ${JSON.stringify(r)}`);
+    assert.ok(!intersects(L.toolbar, r), `toolbar ${JSON.stringify(L.toolbar)} misses ${JSON.stringify(r)}`);
+  }
+  assert.ok(!intersects(L.toolbar, L.terminal), 'toolbar and terminal do not overlap');
+  assert.ok(inside(L.terminal, L.box) && inside(L.toolbar, L.box));
+}
+
+test('blocked: none, or none touching the box, is inactive and the plain layout', () => {
+  for (const b of [[], undefined, [{ x: 600, y: 0, width: 10, height: 10 }]]) {
+    const L = blk(CLOSED, b);
+    assert.equal(L.active, false);
+    assert.deepEqual(L.toolbar, { x: 0, y: 0, width: 466, height: 44 });
+    assert.deepEqual(L.terminal, { x: 0, y: 44, width: 466, height: 518 });
+  }
+  // Inside an inset: the insets already keep everything off it.
+  const L = blk(CLOSED, [{ x: 0, y: 0, width: 466, height: 30 }], { insets: { top: 30, right: 0, bottom: 0, left: 0 } });
+  assert.equal(L.active, false);
+  assert.deepEqual(L.blocked, [{ x: 0, y: 0, width: 466, height: 30, toolbar: null, terminal: null }]);
+});
+
+test('blocked: the camera at the top right — toolbar beside it, terminal right under it', () => {
+  const L = blk(CLOSED, [CAMERA]);
+  assert.equal(L.active, true);
+  assert.deepEqual(L.toolbar, { x: 0, y: 0, width: 382, height: 82 }, 'the row uses the 382 px left of it, grown to its height');
+  assert.deepEqual(L.terminal, { x: 0, y: 82, width: 466, height: 480 }, 'full-width rows from the camera\'s bottom');
+  assert.deepEqual(L.blocked, [{ ...CAMERA, toolbar: 'beside', terminal: 'top' }]);
+  assertClear(L, [CAMERA]);
+  // Against insets.top = 82 (the only way before): toolbar 82–126, terminal from 126.
+  const old = blk(CLOSED, [], { insets: { top: 82, right: 0, bottom: 0, left: 0 } });
+  assert.equal(old.terminal.y, 126);
+  assert.equal(old.terminal.height - L.terminal.height, -44, '44 px more terminal height');
+});
+
+test('blocked: the same at the top left', () => {
+  const r = { x: 0, y: 0, width: 84, height: 82 };
+  const L = blk(CLOSED, [r]);
+  assert.deepEqual(L.toolbar, { x: 84, y: 0, width: 382, height: 82 });
+  assert.deepEqual(L.terminal, { x: 0, y: 82, width: 466, height: 480 });
+  assertClear(L, [r]);
+});
+
+test('blocked: a short rectangle in the toolbar row only narrows the row', () => {
+  const r = { x: 426, y: 0, width: 40, height: 30 };
+  const L = blk(CLOSED, [r]);
+  assert.deepEqual(L.toolbar, { x: 0, y: 0, width: 426, height: 44 });
+  assert.deepEqual(L.terminal, { x: 0, y: 44, width: 466, height: 518 });
+  assert.deepEqual(L.blocked[0].terminal, null);
+  assertClear(L, [r]);
+});
+
+test('blocked: a cut-out in the middle of the top edge too wide to sit beside — the row goes under it', () => {
+  // The inner screen in portrait: 144×82 at the top centre of 466 px leaves 161 px a side.
+  const r = { x: 161, y: 0, width: 144, height: 82 };
+  const L = blk(CLOSED, [r]);
+  assert.deepEqual(L.toolbar, { x: 0, y: 82, width: 466, height: 44 });
+  assert.deepEqual(L.terminal, { x: 0, y: 126, width: 466, height: 436 }, 'no better than insets.top = 82, and no worse');
+  assert.deepEqual(L.blocked[0].toolbar, 'below');
+  assertClear(L, [r]);
+  // In a wider view the row keeps the wider side instead.
+  const wide = blk({ width: 800, height: 562 }, [{ x: 500, y: 0, width: 144, height: 82 }]);
+  assert.deepEqual(wide.toolbar, { x: 0, y: 0, width: 500, height: 82 });
+  assert.deepEqual(wide.terminal, { x: 0, y: 82, width: 800, height: 480 });
+});
+
+test('blocked: the inner screen\'s camera in landscape (84×124 at the top right)', () => {
+  const vp = { width: 562, height: 466 };
+  const r = { x: 478, y: 0, width: 84, height: 124 };
+  const L = blk(vp, [r]);
+  assert.deepEqual(L.toolbar, { x: 0, y: 0, width: 478, height: 44 });
+  // Cut from the right (478×422 = 201716) beats cut from the top (562×342 = 192204).
+  assert.deepEqual(L.terminal, { x: 0, y: 44, width: 478, height: 422 });
+  assert.deepEqual(L.blocked[0].terminal, 'right');
+  assertClear(L, [r]);
+});
+
+test('blocked: bottom corners and a lens on a side edge cut the terminal area only', () => {
+  const br = { x: 429, y: 525, width: 37, height: 37 };
+  let L = blk(CLOSED, [br]);
+  assert.deepEqual(L.toolbar, { x: 0, y: 0, width: 466, height: 44 });
+  assert.deepEqual(L.terminal, { x: 0, y: 44, width: 466, height: 481 });
+  assert.equal(L.blocked[0].terminal, 'bottom');
+  assertClear(L, [br]);
+  const bl = { x: 0, y: 480, width: 84, height: 82 };
+  L = blk(CLOSED, [bl]);
+  assert.deepEqual(L.terminal, { x: 0, y: 44, width: 466, height: 436 });
+  assertClear(L, [bl]);
+  const side = { x: 429, y: 200, width: 37, height: 37 };
+  L = blk(CLOSED, [side]);
+  assert.deepEqual(L.terminal, { x: 0, y: 44, width: 429, height: 518 }, 'narrower beats shorter');
+  assert.equal(L.blocked[0].terminal, 'right');
+  assertClear(L, [side]);
+  const left = { x: 0, y: 200, width: 30, height: 120 };
+  L = blk(CLOSED, [left]);
+  assert.deepEqual(L.terminal, { x: 30, y: 44, width: 436, height: 518 });
+  assert.equal(L.blocked[0].terminal, 'left');
+  assertClear(L, [left]);
+});
+
+test('blocked: a rectangle in the middle is cut back from the side that keeps the most', () => {
+  const r = { x: 200, y: 250, width: 40, height: 40 };
+  const L = blk(CLOSED, [r]);
+  // below 466×272 > right 226×518 > left 200×518 > above 466×206
+  assert.deepEqual(L.terminal, { x: 0, y: 290, width: 466, height: 272 });
+  assert.deepEqual(L.toolbar, { x: 0, y: 0, width: 466, height: 44 }, 'the row does not grow into a gap it is not beside');
+  assertClear(L, [r]);
+});
+
+test('blocked: several at once, every corner', () => {
+  const rs = [CAMERA, { x: 0, y: 0, width: 37, height: 37 }, { x: 429, y: 525, width: 37, height: 37 }, { x: 0, y: 525, width: 37, height: 37 }];
+  const L = blk(CLOSED, rs);
+  assert.deepEqual(L.toolbar, { x: 37, y: 0, width: 345, height: 82 });
+  assert.deepEqual(L.terminal, { x: 0, y: 82, width: 466, height: 443 });
+  assertClear(L, rs);
+});
+
+test('blocked: with insets, a panel region and a hinge', () => {
+  // Insets: the box starts inside them, the rectangle is clipped to it.
+  let L = blk(CLOSED, [CAMERA], { insets: { top: 10, right: 0, bottom: 20, left: 0 } });
+  assert.deepEqual(L.toolbar, { x: 0, y: 10, width: 382, height: 72 });
+  assert.deepEqual(L.terminal, { x: 0, y: 82, width: 466, height: 460 });
+  // Book pose: one rectangle in the region (nothing to do), one at the top right.
+  const BOOKP = { panelRegion: BOOK_REGION, hinge: BOOK_HINGE };
+  const inRegion = { x: 600, y: 900, width: 40, height: 40 };
+  const onHinge = { x: 300, y: 471, width: 20, height: 10 };
+  L = blk(BOOK, [inRegion, onHinge], BOOKP);
+  assert.equal(L.active, false, 'in the region or on the hinge: no extra work');
+  const cam = { x: 585, y: 0, width: 84, height: 82 };
+  L = blk(BOOK, [inRegion, cam], BOOKP);
+  assert.deepEqual(L.box, { x: 0, y: 0, width: 669, height: 471 });
+  assert.deepEqual(L.toolbar, { x: 0, y: 0, width: 585, height: 82 });
+  assert.deepEqual(L.terminal, { x: 0, y: 82, width: 669, height: 389 });
+  assertClear(L, [cam]);
+  // Laptop pose: the region on the right; a camera at the top right of the left half.
+  const cam2 = { x: 400, y: 0, width: 71, height: 60 };
+  L = blk(LAPTOP, [cam2], { panelRegion: LAPTOP_REGION, hinge: LAPTOP_HINGE });
+  assert.deepEqual(L.toolbar, { x: 0, y: 0, width: 400, height: 60 });
+  assert.deepEqual(L.terminal, { x: 0, y: 60, width: 471, height: 609 });
+  assertClear(L, [cam2]);
+});
+
+test('blocked: clipped to the viewport, at most BLOCKED_MAX', () => {
+  const L = blk(CLOSED, [{ x: 400, y: -20, width: 200, height: 102 }]);
+  assert.deepEqual(L.blocked, [{ x: 400, y: 0, width: 66, height: 82, toolbar: 'beside', terminal: 'top' }]);
+  const many = Array.from({ length: 10 }, (_, i) => ({ x: 0, y: 100 + i * 40, width: 10, height: 10 }));
+  assert.equal(blk(CLOSED, many).blocked.length, BLOCKED_MAX);
+});
+
+test('blocked: random rectangles never leave a cell or the toolbar under one', () => {
+  let seed = 7;
+  const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+  for (let n = 0; n < 2000; n++) {
+    const vp = { width: 300 + Math.floor(rnd() * 900), height: 300 + Math.floor(rnd() * 700) };
+    const rs = Array.from({ length: 1 + Math.floor(rnd() * 4) }, () => ({
+      x: Math.floor(rnd() * vp.width) - 20, y: Math.floor(rnd() * vp.height) - 20,
+      width: 5 + Math.floor(rnd() * 150), height: 5 + Math.floor(rnd() * 150),
+    }));
+    const L = blk(vp, rs);
+    if (L.terminal.width === 0 || L.terminal.height === 0) continue;
+    assertClear(L, rs.map((r) => clampRect(r, vp.width, vp.height)).filter(Boolean));
+  }
+});
+
+test('blockedVars: the terminal area as insets, the row, the body and #app', () => {
+  const v = blockedVars(CLOSED, blk(CLOSED, [CAMERA]));
+  assert.deepEqual(v, {
+    '--wt-host-inset-top': '0px', '--wt-host-inset-right': '0px', '--wt-host-inset-bottom': '0px', '--wt-host-inset-left': '0px',
+    '--wt-toolbar-h': '82px',
+    '--wt-blk-body-top': '0px', '--wt-blk-body-right': '0px', '--wt-blk-body-bottom': '0px', '--wt-blk-body-left': '0px',
+    '--wt-blk-bar-left': '0px', '--wt-blk-bar-right': '84px',
+    '--wt-blk-app-top': '0px', '--wt-blk-app-left': '0px', '--wt-blk-app-right': '0px',
+    '--wt-blk-top': '82px', '--wt-blk-right': '0px', '--wt-blk-left': '0px',
+    '--wt-blk-maxw': '466px', '--wt-blk-floor': '0px',
+  });
+  assert.deepEqual(BLOCKED_VARS, Object.keys(v));
+  // A middle cut-out: the row stays 44 px; things hung under it start at the terminal.
+  const m = blockedVars(CLOSED, blk(CLOSED, [{ x: 200, y: 250, width: 40, height: 40 }]));
+  assert.equal(m['--wt-toolbar-h'], '44px');
+  assert.equal(m['--wt-host-inset-top'], '246px', '44 + 246 = 290, the terminal\'s top');
+  assert.equal(m['--wt-blk-app-top'], '246px');
+  const s = blockedVars(CLOSED, blk(CLOSED, [{ x: 429, y: 200, width: 37, height: 37 }]));
+  assert.equal(s['--wt-host-inset-right'], '37px');
+  assert.equal(s['--wt-blk-app-right'], '37px');
+  assert.equal(s['--wt-blk-maxw'], '429px');
 });

@@ -37,8 +37,10 @@ export const PANELS = Object.freeze(['sidebar', 'preview', 'expose', 'none']);
 export const TOOLBARS = Object.freeze(['full', 'recents']);
 // What `features` in hello lists (still bridge 1): panelRegion (with a panel host),
 // profileEcho (hello.profile, the profile message, getProfile), statusOpen (the state
-// field).
-export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen']);
+// field), blocked (the profile field; with a panel host, which applies it).
+export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked']);
+// At most this many blocked rectangles are kept (the first ones that are valid).
+export const MAX_BLOCKED = 8;
 const SIDES = ['top', 'right', 'bottom', 'left'];
 
 // The toolbar properties the state is read from. A toolbar re-render that changed
@@ -54,6 +56,7 @@ export const DEFAULT_PROFILE = Object.freeze({
   insets: Object.freeze({ top: 0, right: 0, bottom: 0, left: 0 }),
   panelRegion: null,
   hinge: null,
+  blocked: Object.freeze([]),
 });
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -67,11 +70,14 @@ function rect(r) {
 }
 
 // A profile from the host, made safe to apply: a known toolbar or 'full', only known
-// controls (each once), non-negative finite insets (0 otherwise), a rectangle or null.
+// controls (each once), non-negative finite insets (0 otherwise), a rectangle or null,
+// and up to MAX_BLOCKED blocked rectangles with a size (bad and empty ones dropped).
+// Rectangles are kept as sent: clipping to the viewport is the layout's (it changes
+// with the viewport; the clipped ones are in the layout object).
 // Unknown fields are dropped — versions are additive, so a newer host's extra fields
 // must not break an older page.
 export function normalizeProfile(p) {
-  if (!isObj(p)) return { ...DEFAULT_PROFILE, hostControls: [], insets: { ...DEFAULT_PROFILE.insets } };
+  if (!isObj(p)) return { ...DEFAULT_PROFILE, hostControls: [], insets: { ...DEFAULT_PROFILE.insets }, blocked: [] };
   const insets = {};
   for (const s of SIDES) {
     const v = isObj(p.insets) ? num(p.insets[s]) : null;
@@ -85,6 +91,9 @@ export function normalizeProfile(p) {
     insets,
     panelRegion: rect(p.panelRegion),
     hinge: rect(p.hinge),
+    blocked: Array.isArray(p.blocked)
+      ? p.blocked.map(rect).filter((r) => r && r.width > 0 && r.height > 0).slice(0, MAX_BLOCKED)
+      : [],
   };
 }
 
@@ -172,10 +181,10 @@ export function createHostBridge({ handler, init = null, schedule = (fn) => setT
     const state = readState(manager, panels);
     lastSent = JSON.stringify(state);
     // `features` (added with the panel region, still bridge 1): what this page can do
-    // beyond the commands, so a host knows before it relies on it. panelRegion needs
-    // the panel host (always there on the real page).
+    // beyond the commands, so a host knows before it relies on it. panelRegion and
+    // blocked need the panel host (always there on the real page).
     const hello = { type: 'hello', bridge: BRIDGE_VERSION, commands: [...COMMANDS] };
-    hello.features = FEATURES.filter((f) => panels || f !== 'panelRegion');
+    hello.features = FEATURES.filter((f) => panels || (f !== 'panelRegion' && f !== 'blocked'));
     hello.state = state;
     // The profile as applied (profileEcho), and the geometry the page made of it.
     hello.profile = copy(profile);

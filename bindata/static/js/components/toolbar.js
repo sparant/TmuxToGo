@@ -776,7 +776,7 @@ class WebtmuxToolbar extends LitElement {
       position: fixed;
       top: calc(var(--wt-toolbar-h, 44px) + var(--wt-host-inset-top, 0px));
       right: var(--wt-host-inset-right, 0px);
-      max-width: 100vw;
+      max-width: var(--wt-blk-maxw, 100vw);   /* a host's blocked rectangles: js/panel-region.js */
       box-sizing: border-box;
       padding: 6px 8px;
       background: #16213e;
@@ -797,7 +797,7 @@ class WebtmuxToolbar extends LitElement {
       position: fixed; left: auto;
       top: calc(var(--wt-toolbar-h, 44px) + var(--wt-host-inset-top, 0px) + 6px);
       right: calc(var(--wt-host-inset-right, 0px) + 6px);
-      max-height: calc(100vh - var(--wt-toolbar-h, 44px) - var(--wt-host-inset-top, 0px) - 16px);
+      max-height: calc(100vh - var(--wt-toolbar-h, 44px) - var(--wt-host-inset-top, 0px) - var(--wt-blk-floor, 0px) - 16px);
     }
     :host([hosted-tools]) .tbtn.fold,
     :host([hosted-mode]) .mode,

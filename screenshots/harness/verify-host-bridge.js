@@ -20,9 +20,30 @@
 //   • without the handler: no global, every control shown, and neither a URL query
 //     nor an init object nor local storage can put the page in a hosted layout.
 //
+// The later additions (still bridge 1; hello.features lists them), on the closed
+// foldable's cover screen with the app's buttons hidden, 466×562 with touch:
+//
+//   • profileEcho: hello carries the applied init profile and the layout; every
+//     setProfile is answered with { type: 'profile', profile, layout }, sanitised;
+//     getProfile() / getLayout() agree;
+//   • statusOpen: openStatus, a tap outside the menu, the page's own gear — the state
+//     follows each;
+//   • blocked: the camera housing (84×82, top right): no control and no terminal cell
+//     under it (hit-tested, and xterm's cell geometry), the toolbar beside it, the
+//     terminal's first row higher than with insets.top = 82 and more rows; every tab
+//     and control in the toolbar takes a tap; the floating chrome (tools tray, status
+//     menu, floating sidebar, Exposé, the preview bar and a corner box) keeps clear;
+//     setProfile round trips with no
+//     reload. Then a top-left rectangle and a lens on the right edge; and at desktop
+//     size `blocked: []` changes nothing at all.
+//
 // BREAK=1 serves a stub host-bridge.js (no bridge): the driver must then fail.
+// BREAK=echo / BREAK=status / BREAK=blocked serve the page with that one addition cut
+// out (no profile echo; statusOpen always false; blocked rectangles ignored): the
+// checks for it must then fail.
 // Run exactly like run.sh does, with DRIVER=verify-host-bridge.js.
 const { chromium } = require('playwright');
+const { execFileSync } = require('child_process');
 
 const URL = 'http://localhost:8090/';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -31,7 +52,7 @@ function check(name, ok, detail = '') {
   results.push({ name, ok });
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? ' — ' + detail : ''}`);
 }
-setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 420000).unref();
+setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 600000).unref();
 
 const ALL = ['status', 'tools', 'mode', 'sidebar'];
 const CLOSED = { toolbar: 'recents', hostControls: ALL, insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null };
@@ -154,6 +175,28 @@ async function newPage(browser, opts, init, errors) {
     await ctx.route('**/js/host-bridge.js', (route) => route.fulfill({
       contentType: 'text/javascript', body: 'export function installHostBridge() { return null; }',
     }));
+  }
+  // One addition cut out at a time; each replacement must apply.
+  const cut = {
+    echo: ['**/js/host-bridge.js', [
+      ['hello.profile = copy(profile);', ''],
+      ['hello.layout = layoutEcho();', ''],
+      ["if (announced) post({ type: 'profile', profile: copy(profile), layout: layoutEcho() });", ''],
+      ['getProfile() { return copy(profile); },', 'getProfile() { return null; },'],
+    ]],
+    status: ['**/js/host-bridge.js', [['statusOpen: !!tb.linkMenuOpen,', 'statusOpen: false,']]],
+    blocked: ['**/js/panel-host.js', [['blocked = blockedLayout(viewport(), layout, profile?.blocked);', 'blocked = blockedLayout(viewport(), layout, []);']]],
+  }[process.env.BREAK];
+  if (cut) {
+    await ctx.route(cut[0], async (route) => {
+      const res = await route.fetch();
+      let body = await res.text();
+      for (const [a, b] of cut[1]) {
+        if (!body.includes(a)) console.log(`BREAK: replacement did not apply: ${a}`);
+        body = body.replace(a, b);
+      }
+      await route.fulfill({ response: res, body });
+    });
   }
   if (init) await ctx.addInitScript(init.fn, init.arg);
   const page = await ctx.newPage();
@@ -371,15 +414,364 @@ async function browserRun(browser, label, opts, errors) {
   await ctx.close();
 }
 
+
+// ---- the later additions: profileEcho, statusOpen, blocked --------------------------
+
+const SOCK = '/tmp/wt.sock';
+const tmux = (...args) => execFileSync('tmux', ['-u', '-S', SOCK, ...args], { encoding: 'utf8' });
+const CAMERA = { x: 382, y: 0, width: 84, height: 82 };
+const overlaps = (a, b) => !!a && !!b && a.x < b.x + b.width - 0.5 && b.x < a.x + a.width - 0.5
+  && a.y < b.y + b.height - 0.5 && b.y < a.y + a.height - 0.5;
+
+// What is drawn where: the toolbar's box, every terminal's screen and the focused
+// one's cells (xterm's own cell size × rows/columns), the first row's top, and what
+// is hit at every 3 px across each `rects` (into shadow roots): anything but the
+// page background (html, body) is a control or a cell under the rectangle.
+const geo = (page, rects = []) => page.evaluate((rects) => {
+  const R = (r) => ({ x: Math.round(r.left * 10) / 10, y: Math.round(r.top * 10) / 10, width: Math.round(r.width * 10) / 10, height: Math.round(r.height * 10) / 10 });
+  const tb = document.querySelector('webtmux-toolbar');
+  const t = window.splitManager.focusedUnit.terminal;
+  const scrEl = t.element.querySelector('.xterm-screen');
+  const scr = scrEl.getBoundingClientRect();
+  const cell = t._core?._renderService?.dimensions?.css?.cell || { width: scr.width / t.cols, height: scr.height / t.rows };
+  const screens = [...document.querySelectorAll('.xterm-screen')].map((e) => e.getBoundingClientRect())
+    .filter((r) => r.width > 0 && r.height > 0).map(R);
+  const hits = [];
+  for (const rect of rects) {
+    // Whole CSS px strictly inside the rectangle (hit-testing rounds to whole px), every
+    // 3 px and along its last row and column.
+    const ys = [], xs = [];
+    for (let y = Math.ceil(rect.y); y <= rect.y + rect.height - 1; y += 3) ys.push(y);
+    for (let x = Math.ceil(rect.x); x <= rect.x + rect.width - 1; x += 3) xs.push(x);
+    ys.push(Math.floor(rect.y + rect.height - 1)); xs.push(Math.floor(rect.x + rect.width - 1));
+    for (const y of ys) {
+      for (const x of xs) {
+        let el = document.elementFromPoint(x, y);
+        while (el?.shadowRoot) {
+          const inner = el.shadowRoot.elementFromPoint(x, y);
+          if (!inner || inner === el) break;
+          el = inner;
+        }
+        if (el && el !== document.body && el !== document.documentElement) {
+          const name = el.tagName.toLowerCase() + (el.className && typeof el.className === 'string' ? '.' + el.className.split(' ')[0] : '');
+          if (!hits.includes(name)) hits.push(name);
+        }
+      }
+    }
+  }
+  const css = getComputedStyle(document.documentElement);
+  return {
+    tb: R(tb.getBoundingClientRect()),
+    cells: { x: scr.left, y: scr.top, width: t.cols * cell.width, height: t.rows * cell.height },
+    firstRow: Math.round(scr.top * 10) / 10,
+    cellH: cell.height,
+    rows: t.rows, cols: t.cols, screens, hits,
+    blockedAttr: document.documentElement.hasAttribute('data-wt-blocked'),
+    vars: ['--wt-toolbar-h', '--wt-host-inset-top', '--wt-host-inset-right', '--wt-host-inset-bottom', '--wt-host-inset-left', '--wt-blk-body-top', '--wt-blk-maxw']
+      .map((k) => css.getPropertyValue(k).trim()),
+    inline: document.documentElement.getAttribute('style') || '',
+  };
+}, rects);
+
+// Every on-screen button or tab in the toolbar (not the hidden ones), with where it
+// is and whether a tap there lands on it.
+const toolbarControls = (page) => page.evaluate(() => {
+  const tb = document.querySelector('webtmux-toolbar');
+  const out = [];
+  for (const el of tb.shadowRoot.querySelectorAll('button, .rtab:not(.spare) button.tab, .spin, [role="button"]')) {
+    const r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0 || getComputedStyle(el).visibility === 'hidden') continue;
+    if (el.closest('.tools') && !tb.toolsOpen) continue;
+    if (el.closest('.link-menu, .label-menu')) continue;
+    // A tab's tap point: its left part (the close × is at its right end).
+    const x = el.classList.contains('tab') ? r.left + Math.min(14, r.width / 3) : r.left + r.width / 2;
+    const y = r.top + r.height / 2;
+    const hit = tb.shadowRoot.elementFromPoint(x, y);
+    out.push({
+      name: el.getAttribute('aria-label') || el.className.split(' ')[0],
+      tab: el.classList.contains('tab'), active: el.classList.contains('active'),
+      rect: { x: r.left, y: r.top, width: r.width, height: r.height },
+      x: Math.round(x), y: Math.round(y), hits: !!hit && (el === hit || el.contains(hit)),
+    });
+  }
+  return out;
+});
+
+const lastOf = async (page, type) => {
+  const all = await msgs(page);
+  for (let i = all.length - 1; i >= 0; i--) if (all[i].m.type === type) return all[i].m;
+  return null;
+};
+const fbox = (page, sel, inShadowOf = 'webtmux-toolbar') => page.evaluate(([sel, host]) => {
+  const root = host ? document.querySelector(host)?.shadowRoot : document;
+  const el = root?.querySelector(sel);
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  if (r.width <= 0 || r.height <= 0) return null;
+  return { x: r.left, y: r.top, width: r.width, height: r.height };
+}, [sel, inShadowOf]);
+
+
+// The preview: one window in its bar and one in a corner box (top right, or `corner`);
+// the boxes it draws.
+const previewOn = (page, corner = 'tr') => page.evaluate((corner) => {
+  const m = window.splitManager, l = m.focusedUnit.layout;
+  const ws = (l?.windows || []).filter((w) => w.id !== l.activeWindowId).slice(0, 2);
+  for (const w of ws) if (!m.pip.hasWindow(w.id)) m.pip.addWindow(w.id, { index: w.index, name: w.name, session: l.sessionName });
+  if (ws[0]) m.pip.setSlot(ws[0].id, 'bar');
+  if (ws[1]) m.pip.setSlot(ws[1].id, corner);
+  if (m.pip.hidden) m.pip.setHidden(false);
+  return ws.map((w) => w.id);
+}, corner);
+const previewBoxes = (page) => page.evaluate(() => {
+  const sr = window.splitManager.pip.shadowRoot;
+  const R = (r) => ({ x: r.left, y: r.top, width: r.width, height: r.height });
+  const bar = sr.querySelector('.bar');
+  const br = bar && getComputedStyle(bar).display !== 'none' ? bar.getBoundingClientRect() : null;
+  return {
+    bar: br && br.width > 0 && br.height > 0 ? R(br) : null,
+    corners: [...sr.querySelectorAll('.pipbox.on')].map((b) => R(b.getBoundingClientRect())),
+  };
+});
+const previewOff = (page, ids) => page.evaluate((ids) => { for (const id of ids) window.splitManager.pip.removeWindow(id); }, ids);
+
+const PHONE466 = { viewport: { width: 466, height: 562 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true };
+
+async function additionsRun(browser, errors) {
+  const label = 'fold-466';
+  const BLOCKED = { ...CLOSED, blocked: [CAMERA] };
+  const { ctx, page } = await newPage(browser, PHONE466, { fn: fakeHost, arg: { ...BLOCKED, junk: 1, insets: { top: -5 } } }, errors);
+  await page.goto(URL, { waitUntil: 'domcontentloaded' });
+  await sleep(3500);
+  const cdp = await ctx.newCDPSession(page);
+
+  // ---- profileEcho ----
+  const h = (await msgs(page)).find((x) => x.m.type === 'hello')?.m;
+  check(`${label}: hello lists the features profileEcho, statusOpen, blocked (and panelRegion)`,
+    ['panelRegion', 'profileEcho', 'statusOpen', 'blocked'].every((f) => h?.features?.includes(f)) && h?.bridge === 1, JSON.stringify(h?.features));
+  const want = { toolbar: 'recents', hostControls: ALL, insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null, blocked: [CAMERA] };
+  check(`${label}: hello.profile is the init profile as applied (junk dropped, bad inset 0)`, JSON.stringify(h?.profile) === JSON.stringify(want), JSON.stringify(h?.profile));
+  check(`${label}: hello.layout has the camera honoured: toolbar beside it, terminal under it`,
+    JSON.stringify(h?.layout?.toolbar) === JSON.stringify({ x: 0, y: 0, width: 382, height: 82 })
+    && JSON.stringify(h?.layout?.terminal) === JSON.stringify({ x: 0, y: 82, width: 466, height: 480 })
+    && h?.layout?.blocked?.[0]?.terminal === 'top' && h.layout.blocked[0].toolbar === 'beside', JSON.stringify(h?.layout));
+  check(`${label}: getProfile() and getLayout() agree with hello`,
+    await page.evaluate((w) => JSON.stringify(window.webtmuxHost.getProfile()) === JSON.stringify(w), want)
+    && JSON.stringify(await page.evaluate(() => window.webtmuxHost.getLayout())) === JSON.stringify(h?.layout));
+  const nBefore = (await msgs(page)).length;
+  await setProfile(page, { ...BLOCKED, blocked: [{ x: 382, y: -30, width: 200, height: 112 }, { x: 5, y: 5, width: 0, height: 9 }, 'x'], hostControls: ['tools', 'nope', 'status', 'mode', 'sidebar'] });
+  const pm = await lastOf(page, 'profile');
+  check(`${label}: setProfile is answered at once with { type: 'profile', profile, layout }, sanitised`,
+    (await msgs(page)).length > nBefore && !!pm && JSON.stringify(pm.profile.blocked) === JSON.stringify([{ x: 382, y: -30, width: 200, height: 112 }])
+    && JSON.stringify(pm.profile.hostControls) === JSON.stringify(ALL)
+    && JSON.stringify(pm.layout?.blocked?.map((b) => [b.x, b.y, b.width, b.height])) === JSON.stringify([[382, 0, 84, 82]]), JSON.stringify(pm));
+  await setProfile(page, BLOCKED);
+  await sleep(800);
+
+  // ---- blocked: the motivating case ----
+  let g = await geo(page, [CAMERA]);
+  const after = g;
+  check(`${label}, camera: nothing but the page background under it (hit-tested every 3 px)`, g.hits.length === 0, JSON.stringify(g.hits));
+  check(`${label}, camera: no terminal cell under it (xterm's cells, and every screen)`, !overlaps(g.cells, CAMERA) && g.screens.every((r) => !overlaps(r, CAMERA)),
+    JSON.stringify({ cells: g.cells, screens: g.screens }));
+  check(`${label}, camera: the toolbar sits beside it, at the top, using the width to its left`,
+    g.tb.y === 0 && g.tb.x === 0 && Math.abs(g.tb.width - 382) <= 1 && !overlaps(g.tb, CAMERA), JSON.stringify(g.tb));
+  // (xterm's screen sits 8 px inside its region: the region's padding)
+  check(`${label}, camera: the terminal's cells start right under it and keep full width`,
+    g.firstRow >= 82 && g.firstRow <= 92 && g.cells.x <= 10 && g.cells.x + g.cells.width >= 466 - 8 - g.cells.width / g.cols - 1, JSON.stringify(g.cells));
+  await page.screenshot({ path: `/src/screenshots/verify/host-${label}-blocked.png` });
+
+  // Every control beside the camera takes a tap. Visit windows first, so the strip
+  // has tabs to tap.
+  for (const w of ['dev:1', 'dev:2', 'dev:0']) { try { tmux('select-window', '-t', w); } catch { /* ignore */ } await sleep(900); }
+  let tc = await toolbarControls(page);
+  const tabs = tc.filter((c) => c.tab);
+  check(`${label}, camera: the strip has tabs, every control is on screen, clear of the camera and takes a tap where drawn`,
+    tabs.length >= 2 && tc.every((c) => c.hits && !overlaps(c.rect, CAMERA) && c.rect.x + c.rect.width <= 382.5), JSON.stringify(tc.map((c) => [c.name, c.x, c.y, c.hits])));
+  let switched = 0;
+  for (const t of tabs.filter((x) => !x.active)) {
+    const cur = (await toolbarControls(page)).find((c) => c.name === t.name);
+    if (!cur) continue;
+    await touchTap(cdp, cur);
+    await sleep(500);
+    if ((await toolbarControls(page)).find((c) => c.name === t.name)?.active) switched++;
+  }
+  check(`${label}, camera: tapping each other tab switches to it`, switched >= 1 && switched === tabs.filter((x) => !x.active).length, `${switched} of ${tabs.length - 1}`);
+  await page.screenshot({ path: `/src/screenshots/verify/host-${label}-blocked-tabs.png` });
+
+  // The full toolbar beside the camera: the page's own controls, and the gear.
+  await setProfile(page, { toolbar: 'full', hostControls: [], blocked: [CAMERA] });
+  await sleep(800);
+  g = await geo(page, [CAMERA]);
+  tc = await toolbarControls(page);
+  check(`${label}, camera, full toolbar: every control clear of it and takes a tap; nothing under it`,
+    g.hits.length === 0 && tc.length >= 4 && tc.every((c) => c.hits && !overlaps(c.rect, CAMERA)), JSON.stringify({ hits: g.hits, tc: tc.filter((c) => !c.hits || overlaps(c.rect, CAMERA)).map((c) => c.name) }));
+  await page.screenshot({ path: `/src/screenshots/verify/host-${label}-blocked-full.png` });
+  const ctl = await controls(page);
+  await tap(page, cdp, ctl.mode);
+  let s = await stateUntil(page, (x) => x.copyMode === true, 5000);
+  check(`${label}, camera, full toolbar: NORMAL takes a tap (copy mode)`, s?.copyMode === true);
+  await tap(page, cdp, (await controls(page)).mode);
+  await stateUntil(page, (x) => x.copyMode === false, 5000);
+
+  // ---- statusOpen, by every route ----
+  await sleep(400);
+  s = await lastState(page);
+  check(`${label}: state.statusOpen is false with the menu closed`, s?.statusOpen === false, JSON.stringify(s));
+  await cmd(page, 'openStatus');
+  s = await stateUntil(page, (x) => x.statusOpen === true);
+  check(`${label}: openStatus → statusOpen true`, s?.statusOpen === true && (await truth(page)).linkMenuOpen);
+  let menu = await fbox(page, '.link-menu');
+  check(`${label}, camera: the status menu keeps clear of it`, !!menu && !overlaps(menu, CAMERA), JSON.stringify(menu));
+  // A tap outside the menu: the first point over the terminal where the menu's
+  // backdrop (and not the menu, which grows as tmux's settings arrive) is hit.
+  await sleep(600);
+  const out = await page.evaluate(() => {
+    const sr = document.querySelector('webtmux-toolbar').shadowRoot;
+    for (let y = innerHeight - 20; y > 100; y -= 20) {
+      for (const x of [innerWidth - 12, 12, innerWidth / 2]) {
+        if (sr.elementFromPoint(x, y)?.classList.contains('label-backdrop')) return { x: Math.round(x), y: Math.round(y) };
+      }
+    }
+    return { x: innerWidth - 12, y: innerHeight - 20 };
+  });
+  await touchTap(cdp, out);
+  s = await stateUntil(page, (x) => x.statusOpen === false);
+  check(`${label}: a tap outside the menu closes it → statusOpen false`, s?.statusOpen === false && !(await truth(page)).linkMenuOpen, JSON.stringify(s));
+  await tap(page, cdp, (await controls(page)).status);   // the page's own gear
+  s = await stateUntil(page, (x) => x.statusOpen === true);
+  check(`${label}: the page's gear → statusOpen true`, s?.statusOpen === true, JSON.stringify(s));
+  await tap(page, cdp, (await controls(page)).status);
+  s = await stateUntil(page, (x) => x.statusOpen === false);
+  check(`${label}: the gear again → statusOpen false`, s?.statusOpen === false, JSON.stringify(s));
+  await cmd(page, 'openStatus'); await cmd(page, 'openStatus');
+  await sleep(500);
+  const sts = (await msgs(page)).filter((x) => x.m.type === 'state').map((x) => JSON.stringify(x.m.state));
+  check(`${label}: open and closed in one frame sends nothing; no state repeats`, sts.every((x, i) => i === 0 || x !== sts[i - 1])
+    && JSON.parse(sts.at(-1)).statusOpen === false, `${sts.length} state messages`);
+
+  // ---- floating chrome keeps clear of the camera ----
+  await setProfile(page, BLOCKED);
+  await sleep(600);
+  await cmd(page, 'toggleTools'); await sleep(500);
+  const trayB = await fbox(page, '.tools');
+  check(`${label}, camera: the tools tray keeps clear of it`, !!trayB && !overlaps(trayB, CAMERA) && trayB.y >= 81.5, JSON.stringify(trayB));
+  await cmd(page, 'toggleTools'); await sleep(300);
+  await cmd(page, 'openStatus'); await sleep(400);
+  menu = await fbox(page, '.link-menu');
+  check(`${label}, camera: the status menu (gear hosted) keeps clear of it`, !!menu && !overlaps(menu, CAMERA), JSON.stringify(menu));
+  await cmd(page, 'openStatus'); await sleep(300);
+  await cmd(page, 'toggleSidebar'); await sleep(700);
+  const sb = await page.evaluate(() => { const r = window.splitManager.sidebar.getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height }; });
+  g = await geo(page, [CAMERA]);
+  check(`${label}, camera: the sidebar keeps clear of it`, sb.width > 0 && !overlaps(sb, CAMERA) && g.hits.length === 0, JSON.stringify({ sb, hits: g.hits }));
+  await cmd(page, 'toggleSidebar'); await sleep(500);
+  await page.evaluate(() => window.splitManager.expose?.toggle()); await sleep(700);
+  g = await geo(page, [CAMERA]);
+  check(`${label}, camera: Exposé draws no control under it`, (await page.evaluate(() => !!window.splitManager.expose?.open)) && g.hits.every((x) => /backdrop/.test(x)), JSON.stringify(g.hits));
+  await page.evaluate(() => window.splitManager.expose?.toggle()); await sleep(500);
+
+  const pv = await previewOn(page, 'tr');
+  await sleep(1200);
+  let pb = await previewBoxes(page);
+  g = await geo(page, [CAMERA]);
+  check(`${label}, camera: the preview bar and a top-right corner box keep clear of it`,
+    pv.length === 2 && !!pb.bar && pb.corners.length === 1 && !overlaps(pb.bar, CAMERA) && pb.corners.every((c) => !overlaps(c, CAMERA)) && g.hits.length === 0,
+    JSON.stringify({ pb, hits: g.hits }));
+  await page.screenshot({ path: `/src/screenshots/verify/host-${label}-blocked-preview.png` });
+  await previewOff(page, pv);
+  await sleep(500);
+
+  // ---- against insets.top = 82, the only way before ----
+  await page.evaluate(() => { window.__noReload = 'kept'; window.__term0 = window.splitManager.focusedUnit.terminal; });
+  await setProfile(page, { ...CLOSED, insets: { top: 82, right: 0, bottom: 0, left: 0 } });
+  await sleep(900);
+  const before = await geo(page, [CAMERA]);
+  await page.screenshot({ path: `/src/screenshots/verify/host-${label}-insets82.png` });
+  console.log(`MEASURE insets.top=82: toolbar ${JSON.stringify(before.tb)} first row ${before.firstRow} rows ${before.rows} cols ${before.cols} cellH ${before.cellH}`);
+  console.log(`MEASURE blocked camera: toolbar ${JSON.stringify(after.tb)} first row ${after.firstRow} rows ${after.rows} cols ${after.cols} cellH ${after.cellH}`);
+  check(`${label}: the blocked layout starts the terminal higher than insets.top = 82, with more rows and the same columns`,
+    after.firstRow < before.firstRow - 40 && after.rows > before.rows && after.cols === before.cols,
+    `first row ${after.firstRow} vs ${before.firstRow}, rows ${after.rows} vs ${before.rows}, cols ${after.cols} vs ${before.cols}`);
+  // Round trip: blocked → none → blocked, with no reload.
+  await setProfile(page, { ...CLOSED, blocked: [] }); await sleep(700);
+  const none = await geo(page);
+  await setProfile(page, BLOCKED); await sleep(700);
+  const back = await geo(page, [CAMERA]);
+  const kept = await page.evaluate(() => ({ mark: window.__noReload, same: window.__term0 === window.splitManager.focusedUnit.terminal }));
+  const profiles = (await msgs(page)).filter((x) => x.m.type === 'profile').slice(-3).map((x) => x.m.layout.terminal.y);
+  check(`${label}: setProfile round trips (82 → none → camera) without a reload, each echoed with its layout`,
+    kept.mark === 'kept' && kept.same && none.firstRow < 55 && !none.blockedAttr && back.firstRow === after.firstRow && back.hits.length === 0
+    && JSON.stringify(profiles) === JSON.stringify([126, 44, 82]),
+    JSON.stringify({ kept, none: none.firstRow, back: back.firstRow, profiles }));
+
+  // ---- a top-left rectangle and a lens on the right edge ----
+  const TL = { x: 0, y: 0, width: 84, height: 82 };
+  await setProfile(page, { ...CLOSED, blocked: [TL] }); await sleep(800);
+  g = await geo(page, [TL]);
+  tc = await toolbarControls(page);
+  check(`${label}, top left: nothing under it, toolbar beside it (to its right), cells from its bottom`,
+    g.hits.length === 0 && Math.abs(g.tb.x - 84) <= 1 && g.tb.y === 0 && g.firstRow >= 82 && g.firstRow <= 92 && !overlaps(g.cells, TL)
+    && tc.every((c) => c.hits && !overlaps(c.rect, TL)), JSON.stringify({ hits: g.hits, tb: g.tb, first: g.firstRow }));
+  await page.screenshot({ path: `/src/screenshots/verify/host-${label}-topleft.png` });
+  const LENS = { x: 429, y: 200, width: 37, height: 37 };
+  await setProfile(page, { ...CLOSED, blocked: [LENS] }); await sleep(800);
+  g = await geo(page, [LENS]);
+  await cmd(page, 'toggleSidebar'); await sleep(700);
+  const sb2 = await page.evaluate(() => { const r = window.splitManager.sidebar.getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height }; });
+  const g2 = await geo(page, [LENS]);
+  await cmd(page, 'toggleSidebar'); await sleep(400);
+  check(`${label}, right-edge lens: nothing under it, the cells stop left of it, the toolbar keeps the top`,
+    g.hits.length === 0 && g.cells.x + g.cells.width <= 429.5 && !overlaps(g.cells, LENS) && g.tb.y === 0 && g.firstRow <= 54,
+    JSON.stringify({ hits: g.hits, cells: g.cells, tb: g.tb }));
+  check(`${label}, right-edge lens: the floating sidebar keeps clear of it too`, sb2.width > 0 && !overlaps(sb2, LENS) && g2.hits.length === 0, JSON.stringify({ sb2, hits: g2.hits }));
+  const pv2 = await previewOn(page, 'br');
+  await sleep(1200);
+  pb = await previewBoxes(page);
+  const g3 = await geo(page, [LENS]);
+  check(`${label}, right-edge lens: the preview bar and a bottom-right corner box keep clear of it`,
+    !!pb.bar && pb.corners.length === 1 && !overlaps(pb.bar, LENS) && pb.corners.every((c) => !overlaps(c, LENS)) && g3.hits.length === 0,
+    JSON.stringify({ pb, hits: g3.hits }));
+  await page.screenshot({ path: `/src/screenshots/verify/host-${label}-lens.png` });
+  await previewOff(page, pv2);
+  check(`${label}: still exactly one hello`, (await msgs(page)).filter((x) => x.m.type === 'hello').length === 1);
+  await ctx.close();
+}
+
+// At desktop size: `blocked: []` (and a rectangle wholly inside an inset) changes nothing.
+async function blockedNoneRun(browser, errors) {
+  const label = 'desktop';
+  const { ctx, page } = await newPage(browser, { viewport: { width: 1400, height: 860 } }, { fn: fakeHost, arg: { toolbar: 'full' } }, errors);
+  await page.goto(URL, { waitUntil: 'domcontentloaded' });
+  await sleep(3500);
+  const plain = await geo(page);
+  await setProfile(page, { toolbar: 'full', blocked: [] }); await sleep(700);
+  const empty = await geo(page);
+  await setProfile(page, { toolbar: 'full', insets: { top: 30, right: 0, bottom: 0, left: 0 } }); await sleep(700);
+  const inset = await geo(page);
+  await setProfile(page, { toolbar: 'full', insets: { top: 30, right: 0, bottom: 0, left: 0 }, blocked: [{ x: 1300, y: 0, width: 100, height: 30 }] }); await sleep(700);
+  const insetBlk = await geo(page);
+  const same = (a, b) => JSON.stringify({ ...a, hits: 0 }) === JSON.stringify({ ...b, hits: 0 });
+  check(`${label}: blocked: [] changes nothing (toolbar, cells, variables, inline style, no attribute)`,
+    same(plain, empty) && !empty.blockedAttr && !/--wt-blk-|--wt-toolbar-h/.test(empty.inline), JSON.stringify({ plain, empty }));
+  check(`${label}: a rectangle wholly inside an inset changes nothing either`, same(inset, insetBlk) && !insetBlk.blockedAttr, JSON.stringify({ inset, insetBlk }));
+  const hello = (await msgs(page)).find((x) => x.m.type === 'hello')?.m;
+  check(`${label}: hello.layout without blocked rectangles is the plain layout`,
+    JSON.stringify(hello?.layout?.toolbar) === JSON.stringify({ x: 0, y: 0, width: 1400, height: 44 }) && JSON.stringify(hello?.layout?.blocked) === '[]', JSON.stringify(hello?.layout));
+  await ctx.close();
+}
+
 (async () => {
   require('fs').mkdirSync('/src/screenshots/verify', { recursive: true });
   const browser = await chromium.launch();
   const errors = [];
-  if (process.env.BREAK === '1') console.log('BREAK=1: host-bridge.js is served as a stub');
+  if (process.env.BREAK) console.log(`BREAK=${process.env.BREAK}: ${process.env.BREAK === '1' ? 'host-bridge.js is served as a stub' : 'that addition is cut out'}`);
   await hostedRun(browser, 'phone', { viewport: { width: 402, height: 874 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }, true, errors);
   await hostedRun(browser, 'desktop', { viewport: { width: 1400, height: 860 } }, false, errors);
   await browserRun(browser, 'phone', { viewport: { width: 402, height: 874 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }, errors);
   await browserRun(browser, 'desktop', { viewport: { width: 1400, height: 860 } }, errors);
+  await additionsRun(browser, errors);
+  await blockedNoneRun(browser, errors);
   check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
   await browser.close();
   const bad = results.filter((r) => !r.ok);
