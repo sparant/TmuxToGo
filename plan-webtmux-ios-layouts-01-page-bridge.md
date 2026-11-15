@@ -1,8 +1,8 @@
 # plan-webtmux-ios-layouts-01-page-bridge — the page takes a layout profile and commands from a host, and reports its state
 
-**Status:** NOT STARTED — 0 of 11 tasks — 2026-11-15
+**Status:** IN PROGRESS — 2 of 11 tasks — 2026-11-15
 **Kind:** subplan of `/workspace/webtmux-ios/plan-webtmux-ios-layouts.md`
-**ETA:** T+7h (work 7h, wait 0; range T+7h–T+10h); launch: not launched
+**ETA:** T+7h (work 7h, wait 0; range T+7h–T+10h); launch: 2026-11-15 08:50
 
 ## Problem
 
@@ -50,7 +50,7 @@ subplan 03 fills in (`panelRegion`, `hinge` are accepted and stored here, not ye
 
 ## Next
 
-0.1 — after the master's M.1 gate. Execution has not been requested.
+1.1–1.4 — the bridge module and its unit tests. Waits on nothing.
 
 ## Dependencies
 
@@ -69,12 +69,16 @@ Stop if creation fails. Land with
 
 ## Phases
 
-### Phase 0 — setup and baseline (sonnet; stop line: baseline counts recorded; ends T+40m)
+### Phase 0 — setup and baseline (sonnet; stop line: baseline counts recorded; ends T+40m) — COMPLETE
 
-- [ ] 0.1 (P0, work 10m, T+10m) Gate, then create the worktree and branch; copy this plan in; stop if it fails.
-- [ ] 0.2 (P0, work 30m, T+40m) Record the baseline: `node --test test/`, `go test ./...` in docker
+- [x] 0.1 (P0, work 10m, T+10m; actual T+5m) Gate, then create the worktree and branch; copy this plan in; stop if it fails.
+  Both gates passed; worktree created from `local-main` at `e5031d4`. The plan was already on
+  the branch, so nothing was copied.
+- [x] 0.2 (P0, work 30m, T+40m; actual T+15m) Record the baseline: `node --test test/`, `go test ./...` in docker
   `golang:1.23.12`, and the harness drivers `verify-phone-width`, `verify-toolbar-fold`,
   `verify-help-overlay`, `verify-recents-fit`.
+  Baseline: node 858/858; go 456 passing (`--- PASS` lines of `go test -v ./...`), 0 failing;
+  drivers phone-width 49, toolbar-fold 28, help-overlay 56, recents-fit 13 checks, all passing.
 
 ### Phase 1 — the bridge (opus; stop line: node tests green; ends T+3h 10m)
 
@@ -119,3 +123,4 @@ Stop if creation fails. Land with
 ## Status log
 
 - 2026-11-15: plan written; not started.
+- 2026-11-15: phase 0 done (T+15m): gates passed, worktree up, baseline recorded. ETA unchanged.
