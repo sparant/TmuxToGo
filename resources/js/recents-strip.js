@@ -17,10 +17,11 @@
 //   recentsSignature is the cheap equality test that gates the write down to
 //   actual edits.
 //
-// Kept free of DOM and lit imports (it imports only the import-free view-item.js) so
-// `node --test` can load it directly; split-manager.js pulls in lit and could never run
+// Kept free of DOM and lit imports (it imports only the import-free view-item.js and
+// section-merge.js) so `node --test` can load it directly; split-manager.js pulls in lit and could never run
 // under the test harness.
 
+import { mergeRecentTabs } from './section-merge.js';
 import { sanitizeItem, storedItem, placeKey, kindOf, remembers } from './view-item.js';
 
 // Tab slots the strip DRAWS, by default. The strip is a glance-able switcher, not a
@@ -405,6 +406,9 @@ export class RecentsPersistence {
     this.max = Math.max(1, Math.floor(Number(max) || RECENTS_HISTORY_MAX));
     this._sig = null;
     this._restored = false;
+    // Two browsers visiting windows at the same moment each write the whole strip;
+    // merge them rather than letting the later write erase the other's visit.
+    store.registerMerge?.(section, mergeRecentTabs);
   }
 
   // Read the persisted strip. Until this has run, persist() is inert.

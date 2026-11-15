@@ -61,6 +61,17 @@
 //      does NOT claim the rev, so a reconnect (`resync()`) re-flushes it instead of
 //      leaving a rev burned on a write nobody ever saw.
 //
+//   5. LIST SECTIONS MERGE INSTEAD OF OVERWRITING. Last-writer-wins on a whole
+//      section is right for a preference, and wrong for a list every browser adds
+//      to at once: two browsers visiting a window in the same second each wrote
+//      their own recents strip, and the second erased the first's visit — on BOTH
+//      browsers, since the loser had already counted its write as landed. A section
+//      with a merge (registerMerge; see section-merge.js) therefore gets a three-way
+//      merge whenever our edits meet another browser's blob: when a pending edit is
+//      replayed over an adopt (rule 2), and when our write turns out to have been
+//      REPLACED (the server's blob at the rev we sent is not what we sent). The base
+//      is the section as the server last held it before our edits.
+//
 // …and one more, about WHOSE state it is: the cache is keyed per tmux server
 // (`load(blob, serverId)`), so pointing the same browser at a different socket does
 // not let a stale rev from the old server suppress the new one's blob.
@@ -71,6 +82,15 @@ const CACHE_KEY = 'webtmux-state';        // single offline-cache localStorage k
 // servers too old to report an identity — both fall back to the bare CACHE_KEY.
 const SERVER_KEY = 'webtmux-state-server';
 const WRITE_DEBOUNCE_MS = 400;
+
+function clone(o) {
+  try { return JSON.parse(JSON.stringify(o)); } catch (e) { return null; }
+}
+
+function sectionOf(state, name) {
+  const v = state && state[name];
+  return v && typeof v === 'object' ? v : {};
+}
 
 function cacheKeyFor(serverId) {
   return serverId ? CACHE_KEY + ':' + serverId : CACHE_KEY;
@@ -159,6 +179,12 @@ export class StateStore {
 
     // Rule 2/4: local patches not yet known to have reached the server, in order.
     this._pending = [];
+    // Rule 5: per-section three-way merges, and the server state our pending edits
+    // were made against (null until the first adopt — then rule 2 replays as before).
+    this._merges = new Map();
+    this._base = null;
+    this._sentHash = null;      // content identity of the flush waiting to be acked
+    this._sentPayload = null;   // …and the blob it sent (the next base, once acked)
     this._sentRev = 0;          // rev of the flush waiting to be acked (0 = none)
     this._sentCount = 0;        // how many _pending entries that flush covered
     this._dirty = false;        // local change not yet on the wire
@@ -214,6 +240,12 @@ export class StateStore {
     } else if (this._dirty || this._pending.length) {
       this._scheduleWrite();
     }
+  }
+
+  // Rule 5: give a LIST section a three-way merge, fn(base, mine, remote) → section,
+  // used instead of overwriting when our edits meet another browser's blob.
+  registerMerge(name, fn) {
+    if (name && typeof fn === 'function') this._merges.set(name, fn);
   }
 
   // Wire the transport (primary unit's ws). If a seed/local change is already
@@ -342,6 +374,9 @@ export class StateStore {
     // Server has no @wt_state yet. On the very first push, seed it from our cache /
     // migrated legacy state so the shared store is initialized from this client.
     if (!blob || typeof blob !== 'object') {
+      // The server holds nothing, which is a base too (rule 5): what we write next
+      // is all ours.
+      if (!this._base) this._base = {};
       if (firstCall && this._dirtySeed) {
         if (this._send) this._scheduleWrite();
         else this._pendingSend = true;
@@ -356,9 +391,23 @@ export class StateStore {
     // so the patches that flush covered are published and must not be replayed again
     // — otherwise a key another client later REMOVED would keep coming back.
     if (this._sentRev && rev >= this._sentRev) {
-      this._pending.splice(0, this._sentCount);
+      const covered = this._pending.slice(0, this._sentCount);
+      const rest = this._pending.slice(this._sentCount);
+      if (hash === this._sentHash) {
+        // Exactly what we sent: it landed, and is the new base for what is left.
+        this._pending = rest;
+        if (this._sentPayload) this._base = this._sentPayload;
+      } else {
+        // Something else stands at (or past) our rev: our write may have been
+        // REPLACED. Merge sections keep their covered edits so the merge below can
+        // put them back on top (a no-op when the newer blob already includes them).
+        // Every other section keeps rule 3: the server's copy wins.
+        this._pending = covered.filter((e) => e.section && this._merges.has(e.section)).concat(rest);
+      }
       this._sentCount = 0;
       this._sentRev = 0;
+      this._sentHash = null;
+      this._sentPayload = null;
     }
 
     // Once we've adopted a remote blob OR written one ourselves, ignore anything
@@ -375,6 +424,8 @@ export class StateStore {
 
     // Adopt the remote blob wholesale (another client may have removed a key, so a
     // merge would resurrect it). The server is authoritative and wins over our cache.
+    const base = this._base;
+    this._base = clone(blob);
     this.state = blob;
     this.appliedRev = rev;
     this.lastWrittenRev = Math.max(this.lastWrittenRev, rev);
@@ -382,11 +433,32 @@ export class StateStore {
     this._seededFromRemote = true;
     this._dirtySeed = false;
 
-    // Rule 2: local edits the server has not acknowledged go back on top, in order.
+    // Rule 2: local edits the server has not acknowledged go back on top, in order —
+    // merged rather than replayed for a section that has a merge (rule 5).
     if (this._pending.length) {
-      for (const e of this._pending) this._applyEntry(e);
-      this._dirty = true;
-      this._scheduleWrite();
+      const keep = [];
+      const merged = new Set();
+      for (const e of this._pending) {
+        const fn = base && e.section ? this._merges.get(e.section) : null;
+        if (!fn) { this._applyEntry(e); keep.push(e); continue; }
+        if (merged.has(e.section)) continue;
+        merged.add(e.section);
+        // Ours: the base section with every pending edit to it applied, in order.
+        let mine = sectionOf(base, e.section);
+        for (const x of this._pending) if (x.section === e.section) mine = { ...mine, ...x.partial };
+        const theirs = sectionOf(blob, e.section);
+        const out = fn(sectionOf(base, e.section), mine, theirs);
+        if (out && JSON.stringify(out) !== JSON.stringify(theirs)) {
+          const entry = { section: e.section, partial: out };
+          this._applyEntry(entry);
+          keep.push(entry);
+        }
+      }
+      this._pending = keep;
+      if (keep.length) {
+        this._dirty = true;
+        this._scheduleWrite();
+      }
     }
 
     this._writeCache();
@@ -426,6 +498,7 @@ export class StateStore {
     this._dirtySeed = false;
     // Patches recorded against the OTHER server's state are meaningless here.
     this._pending = [];
+    this._base = null;
     this._sentRev = 0;
     this._sentCount = 0;
   }
@@ -489,6 +562,8 @@ export class StateStore {
     this._appliedHash = contentHash(this.state);
     this._sentRev = rev;
     this._sentCount = this._pending.length;
+    this._sentHash = this._appliedHash;
+    this._sentPayload = clone(this.state);
     this._dirty = false;
     this._writeCache();
     return true;
