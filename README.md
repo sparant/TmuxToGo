@@ -1194,15 +1194,19 @@ the page is exactly as before: no URL, storage key or server option turns it on.
     ```json
     { "type": "hello", "bridge": 1,
       "commands": ["toggleSidebar", "toggleCopyMode", "toggleTools", "openStatus", "showPanel"],
-      "features": ["panelRegion"],
+      "features": ["panelRegion", "statusOpen"],
       "state": { "copyMode": false, "bufferCount": 0, "sidebarOpen": false, "toolsOpen": false,
-                 "previewCount": 0, "previewHidden": false, "link": "live", "panel": null } }
+                 "previewCount": 0, "previewHidden": false, "link": "live", "panel": null,
+                 "statusOpen": false } }
     ```
     A page that has not said `hello` within a few seconds of loading has no bridge (release
     v0.5.0 and earlier): show it as it is. `features` lists what the page can do beyond the
     commands; `panelRegion` means `panelRegion`, `hinge` and `showPanel` act (see *Panel
     region*). A `hello` without `features` is a version-1 page from before the panel region:
-    it stores those fields, `showPanel` answers `false` and `panel` stays `null`.
+    it stores those fields, `showPanel` answers `false` and `panel` stays `null`. The other
+    features, added later and still `bridge: 1`: `statusOpen` (the state field). A page
+    without one of them in `features` lacks it: no `statusOpen` in the state (treat it as
+    unknown).
   - `state`, whenever one of the fields changes, by any route (the page's own buttons, a
     keyboard chord, tmux, the server, or a command): at most one per animation frame (with
     a 100 ms fallback while no frames are drawn), never one equal to the last one sent, and
@@ -1223,7 +1227,10 @@ the page is exactly as before: no URL, storage key or server option turns it on.
 buffers holding something), `sidebarOpen`, `toolsOpen` (the ⋯ tools are out), `previewCount`
 (windows in the preview), `previewHidden`, `link` (`live`, `slow` or `lost`: the status
 gear's connection state), `panel` (what the panel region shows: `null` with no region in
-the profile, `none` for a region showing nothing, else `sidebar`, `preview` or `expose`).
+the profile, `none` for a region showing nothing, else `sidebar`, `preview` or `expose`),
+`statusOpen` (feature `statusOpen`: the status menu is open — whatever opened it, the
+`openStatus` command or the page's own gear; it closes by `openStatus` again, the gear, or a
+tap outside the menu; the page has no Escape key binding for it).
 
 **Profile fields.**
 

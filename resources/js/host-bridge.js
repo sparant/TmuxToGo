@@ -33,12 +33,16 @@ export const COMMANDS = Object.freeze(['toggleSidebar', 'toggleCopyMode', 'toggl
 export const HOST_CONTROLS = Object.freeze(['status', 'tools', 'mode', 'sidebar']);
 export const PANELS = Object.freeze(['sidebar', 'preview', 'expose', 'none']);
 export const TOOLBARS = Object.freeze(['full', 'recents']);
+// What `features` in hello lists (still bridge 1): panelRegion (with a panel host),
+// statusOpen (the state field).
+export const FEATURES = Object.freeze(['panelRegion', 'statusOpen']);
 const SIDES = ['top', 'right', 'bottom', 'left'];
 
 // The toolbar properties the state is read from. A toolbar re-render that changed
 // none of them sends nothing (the activity spinner re-renders it constantly).
 export const STATE_SOURCES = Object.freeze([
   'copyMode', 'bufferCount', 'collapsed', 'toolsOpen', 'previewCount', 'previewHidden', 'linkState',
+  'linkMenuOpen',
 ]);
 
 export const DEFAULT_PROFILE = Object.freeze({
@@ -97,6 +101,9 @@ export function readState(manager, panels = null) {
     // What the panel region shows: null with no region, 'none' for an empty one,
     // else 'sidebar', 'preview' or 'expose'.
     panel: panels ? panels.panel : null,
+    // The status (link) menu is open — by openStatus, the page's gear, or anything
+    // else; closed by a second openStatus, the gear, or a tap outside it.
+    statusOpen: !!tb.linkMenuOpen,
   };
 }
 
@@ -157,9 +164,10 @@ export function createHostBridge({ handler, init = null, schedule = (fn) => setT
     const state = readState(manager, panels);
     lastSent = JSON.stringify(state);
     // `features` (added with the panel region, still bridge 1): what this page can do
-    // beyond the commands, so a host knows before it relies on it.
+    // beyond the commands, so a host knows before it relies on it. panelRegion needs
+    // the panel host (always there on the real page).
     const hello = { type: 'hello', bridge: BRIDGE_VERSION, commands: [...COMMANDS] };
-    if (panels) hello.features = ['panelRegion'];
+    hello.features = FEATURES.filter((f) => panels || f !== 'panelRegion');
     hello.state = state;
     post(hello);
   };
@@ -217,8 +225,8 @@ export function createHostBridge({ handler, init = null, schedule = (fn) => setT
           return true;
         case 'openStatus':
           // The status (link) menu, as the hidden gear would open it. A second call
-          // closes it again: the host has only the one button, and the menu's open
-          // state is not part of the version-1 state.
+          // closes it again: the host has only the one button (state.statusOpen
+          // says which it is now).
           if (!tb?._toggleLinkMenu) return false;
           tb._toggleLinkMenu();
           return true;

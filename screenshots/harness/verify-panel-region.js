@@ -292,7 +292,7 @@ async function part2(browser, label, pose, opts, errors) {
 
   const hello = (await msgs(page)).find((x) => x.m.type === 'hello')?.m;
   check(`${label}: hello from a page loaded with a region says panel 'none'`, hello?.state?.panel === 'none', JSON.stringify(hello?.state));
-  check(`${label}: hello advertises the panel region`, JSON.stringify(hello?.features) === '["panelRegion"]', JSON.stringify(hello?.features));
+  check(`${label}: hello advertises the panel region`, hello?.features?.[0] === 'panelRegion', JSON.stringify(hello?.features));
   let p = await panels(page);
   check(`${label}: nothing is drawn in the region at first`, !p.sidebar && !p.bar && !p.expose && p.corners.length === 0, JSON.stringify(p));
 

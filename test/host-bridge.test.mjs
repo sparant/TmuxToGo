@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   BRIDGE_VERSION, COMMANDS, DEFAULT_PROFILE, normalizeProfile, readState, findHandler,
-  createHostBridge, installHostBridge,
+  createHostBridge, installHostBridge, FEATURES,
 } from '../resources/js/host-bridge.js';
 
 // A handler that records what the page posts.
@@ -121,7 +121,8 @@ test('hello carries the version, every command and the state the toolbar drew', 
   assert.deepEqual(h.msgs[0], {
     type: 'hello', bridge: 1,
     commands: ['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel'],
-    state: { copyMode: true, bufferCount: 3, sidebarOpen: true, toolsOpen: false, previewCount: 2, previewHidden: false, link: 'slow', panel: null },
+    features: ['statusOpen'],
+    state: { copyMode: true, bufferCount: 3, sidebarOpen: true, toolsOpen: false, previewCount: 2, previewHidden: false, link: 'slow', panel: null, statusOpen: false },
   });
   assert.equal(BRIDGE_VERSION, 1);
   assert.deepEqual([...COMMANDS], h.msgs[0].commands);
@@ -212,7 +213,8 @@ test('with panels injected: profile, showPanel, attach and state.panel go to the
   assert.deepEqual(root.vars, {});
   assert.deepEqual(seen.applied.at(-1).panelRegion, region);
   assert.equal(h.msgs[0].type, 'hello');
-  assert.deepEqual(h.msgs[0].features, ['panelRegion'], 'hello advertises the panel region');
+  assert.deepEqual(h.msgs[0].features, ['panelRegion', 'statusOpen'], 'hello advertises the panel region (and the later additions)');
+  assert.deepEqual(h.msgs[0].features, [...FEATURES]);
   assert.equal(h.msgs[0].state.panel, 'none');
   assert.equal(b.command('showPanel', 'sidebar'), true);
   assert.equal(b.command('showPanel', { name: 'expose' }), true);
@@ -240,7 +242,7 @@ test('panelRegion and hinge are stored on the profile', () => {
 
 test('readState maps the toolbar to the version-1 fields', () => {
   assert.deepEqual(readState({ toolbar: { collapsed: true, linkState: 'lost', bufferCount: 1 } }), {
-    copyMode: false, bufferCount: 1, sidebarOpen: false, toolsOpen: false, previewCount: 0, previewHidden: false, link: 'lost', panel: null,
+    copyMode: false, bufferCount: 1, sidebarOpen: false, toolsOpen: false, previewCount: 0, previewHidden: false, link: 'lost', panel: null, statusOpen: false,
   });
   assert.equal(readState({ toolbar: { linkState: 'weird' } }).link, 'live');
   assert.equal(readState({ toolbar: {}, sidebar: { collapsed: false } }).sidebarOpen, true);
@@ -264,7 +266,7 @@ test('changes in one frame are one state message, and only when something change
   assert.equal(h.msgs.length, 2);
   assert.deepEqual(h.msgs[1], {
     type: 'state',
-    state: { copyMode: true, bufferCount: 2, sidebarOpen: false, toolsOpen: false, previewCount: 1, previewHidden: true, link: 'live', panel: null },
+    state: { copyMode: true, bufferCount: 2, sidebarOpen: false, toolsOpen: false, previewCount: 1, previewHidden: true, link: 'live', panel: null, statusOpen: false },
   });
   // A render that changed nothing the host sees (the activity spinner) schedules nothing.
   set({ activity: 5 });
@@ -371,4 +373,45 @@ test('the installed global drives the same bridge', async () => {
   await new Promise((r) => setTimeout(r, 150));
   assert.equal(h.msgs.at(-1).type, 'state');
   assert.equal(h.msgs.at(-1).state.toolsOpen, true);
+});
+
+// ---- statusOpen (feature statusOpen) ---------------------------------------------
+
+test('state.statusOpen follows the status menu by every route, coalesced and never repeated', async () => {
+  const h = recorder();
+  const f = frames();
+  const { manager, toolbar, set } = fakePage({
+    // The real toolbar's _toggleLinkMenu flips the reactive linkMenuOpen; Lit then
+    // runs updated() with it in the changed set.
+    _toggleLinkMenu() { set({ linkMenuOpen: !this.linkMenuOpen }); },
+  });
+  const b = createHostBridge({ handler: h, schedule: f.schedule });
+  b.attach(manager);
+  await tick();
+  assert.equal(h.msgs[0].state.statusOpen, false);
+  const states = () => h.msgs.filter((m) => m.type === 'state').map((m) => m.state.statusOpen);
+
+  assert.equal(b.command('openStatus'), true);           // the openStatus command
+  f.run();
+  assert.deepEqual(states(), [true]);
+  assert.equal(b.getState().statusOpen, true);
+  set({ linkMenuOpen: false });                          // a tap outside it (the backdrop)
+  f.run();
+  assert.deepEqual(states(), [true, false]);
+  toolbar._toggleLinkMenu();                             // the page's own gear
+  f.run();
+  assert.deepEqual(states(), [true, false, true]);
+  toolbar._toggleLinkMenu();                             // …and the gear again
+  f.run();
+  assert.deepEqual(states(), [true, false, true, false]);
+  // Open and closed within one frame: nothing changed, nothing sent.
+  b.command('openStatus'); b.command('openStatus');
+  assert.equal(f.size, 1, 'one message scheduled for the frame');
+  f.run();
+  assert.deepEqual(states(), [true, false, true, false]);
+  // A re-render that did not touch it sends nothing.
+  set({ activity: 3 });
+  f.run();
+  assert.deepEqual(states(), [true, false, true, false]);
+  assert.ok(h.msgs[0].features.includes('statusOpen'));
 });
