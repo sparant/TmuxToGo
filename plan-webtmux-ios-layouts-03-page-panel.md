@@ -150,6 +150,15 @@ Stop if creation fails. Land with
 
 - [ ] 3.1 (P0, work 1h, T+8h) Baseline suites green; `bindata/static` in sync; README "Host
   bridge" section gains the panel region; mark COMPLETE; land and remove the worktree.
+  T+1h 5m: everything but the landing is done; the operator verifies and lands. Suites on
+  `0eff70a`: `node --test` 900/900 (was 878); `go test ./...` 456 pass, 0 fail (unchanged);
+  `make verify-assets` in sync; all 62 harness drivers, per-driver pass counts identical to the
+  pristine baseline run except the new `verify-panel-region.js` 111/111 — known failures
+  unchanged (`verify-copybuffers` 1, `verify-sidebar-marks` 2, `verify-transfer-ui` needs its
+  own `run-transfer.sh`); `verify-preview-glow` failed one beat-timing check once while two
+  harness containers ran side by side and passed 3 of 3 rerun alone. README § Host bridge
+  documents the panel region and `features`. Remaining: Status → COMPLETE,
+  `git-merge-worktree.sh … --target local-main --remove`, then the master's ledger row.
 
 ## Trade-offs and decisions
 
@@ -171,3 +180,5 @@ Stop if creation fails. Land with
 - 2026-11-15: phases 0 and 1 done (5 of 10); terminals stay out of the region in both poses.
   ETA T+8h → T+2h.
 - 2026-11-15: phase 2 done (9 of 10); all three panels in the region. ETA T+2h → T+1h.
+- 2026-11-15: 3.1 done except the landing; full suites green against the baseline. Left at
+  9 of 10 for the operator to verify and land.
