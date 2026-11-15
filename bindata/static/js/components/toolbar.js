@@ -471,6 +471,8 @@ class WebtmuxToolbar extends LitElement {
     findOpen: { type: Boolean },
     findMenuOpen: { type: Boolean },
     _findDismissed: { state: true },
+    // The unfolded tools did not fit the toolbar, so they hang below it (_fitTools).
+    _toolsTray: { state: true },
   };
 
   // TIP_CSS is appended so the hover hint is byte-identical to the sidebar's.
@@ -749,6 +751,30 @@ class WebtmuxToolbar extends LitElement {
     .tbtn:hover { border-color: #4a9eff; color: #fff; }
     /* The folded tools, laid out as if they were the toolbar's own children. */
     .tools { display: contents; }
+    /* …unless they do not fit (a phone, a narrow window): then they hang just under
+       the toolbar, wrapped onto as many rows as they need, so fold, NORMAL, the
+       preview and sidebar toggles keep their places on screen instead of being pushed
+       past its right edge (see _fitTools). Not clipped, so the menus still drop down
+       from their buttons. */
+    .tools.tray {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      align-items: center;
+      gap: 8px;
+      position: fixed;
+      top: var(--wt-toolbar-h, 44px);
+      right: 0;
+      max-width: 100vw;
+      box-sizing: border-box;
+      padding: 6px 8px;
+      background: #16213e;
+      border: 1px solid #0f3460;
+      border-top: none;
+      border-radius: 0 0 0 8px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    }
+    :host([copymode]) .tools.tray { background: #7a4a12; border-color: #f0a742; }
     /* One size folded or out, in one place (next to NORMAL), so it toggles under a
        still pointer: the tools open to its left. */
     .tbtn.fold { width: 34px; padding: 0; font-size: 15px; }
@@ -2678,6 +2704,10 @@ class WebtmuxToolbar extends LitElement {
     // pane is scrolled up, there is a scrollback on screen again and the field
     // comes back with it.
     if (changed.has('copyMode') && !this.copyMode) this._findDismissed = false;
+    // The sidebar opening while the tools hang in their tray (a narrow screen): the
+    // tray would cover the panel's top row, and the panel is what was asked for.
+    if (changed.has('collapsed') && changed.get('collapsed') === true && !this.collapsed
+        && this._toolsTray && this.toolsOpen) this._toggleTools();
   }
 
   _findInput() {
@@ -3511,12 +3541,38 @@ class WebtmuxToolbar extends LitElement {
     if (this._stripObserver || typeof ResizeObserver === 'undefined') return;
     const tabs = this.renderRoot?.querySelector('.tabs');
     if (!tabs) return;
-    this._stripObserver = new ResizeObserver(() => this._fitStrip());
+    this._stripObserver = new ResizeObserver(() => { this._fitTools(); this._fitStrip(); });
     this._stripObserver.observe(tabs);
+    // The toolbar itself too: with the tools overflowing it the strip is already at
+    // zero width, and stays there however the window is resized.
+    this._stripObserver.observe(this);
+  }
+
+  // Do the unfolded tools fit in the toolbar? Laid out in it, they cost about 520px
+  // whatever the strip gives up, and on a phone (or any window narrower than ~770px)
+  // that pushed fold, NORMAL and the toggles past the right edge, where nothing could
+  // reach them — not even the fold button that would have put the tools away. So when
+  // the toolbar overflows they go to a tray under it, and they come back once it is
+  // as wide as the width they needed (remembered, so the two layouts can't alternate
+  // at one width).
+  _fitTools() {
+    if (!this.toolsOpen) {
+      if (this._toolsTray) this._toolsTray = false;
+      return;
+    }
+    if (!this._toolsTray) {
+      if (this.scrollWidth > this.clientWidth + 1) {
+        this._trayBelow = this.scrollWidth;
+        this._toolsTray = true;
+      }
+    } else if (this.clientWidth >= this._trayBelow) {
+      this._toolsTray = false;   // the render this causes checks again
+    }
   }
 
   updated() {
     this._observeStrip();
+    this._fitTools();
     this._fitStrip();
     // The field showing or hiding decides whether the find in progress is drawn.
     this.manager?.syncActiveFind?.();
@@ -3939,7 +3995,7 @@ class WebtmuxToolbar extends LitElement {
       <div class="wt-tip"></div>
       <div class="wt-confirm"></div>
       <span class="tsep"></span>
-      ${this.toolsOpen ? html`<span class="tools">
+      ${this.toolsOpen ? html`<span class="tools ${this._toolsTray ? 'tray' : ''}">
         ${this._findBar()}
         ${this._pinChip()}
         <span class="split-wrap">

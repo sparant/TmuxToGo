@@ -67,6 +67,49 @@ const watchKey = (page, key) => page.evaluate((k) => {
   document.addEventListener('keydown', (e) => { if (e.key === k) window.__leaked++; }, { capture: true, once: true });
 }, key);
 const leaked = (page) => page.evaluate(() => window.__leaked);
+// The toolbar's own buttons, and whether each is really on screen and is what a tap
+// at its middle lands on (not merely present in the DOM).
+const TB = {
+  sidebar: '.sidebar-toggle',
+  fold: '.tbtn.fold',
+  mode: '.mode',
+  pip: 'button.pip-toggle[aria-label="Add focused window to preview"]',
+  eye: 'button.pip-toggle[aria-label="Show or hide the preview"]',
+};
+const tbtn = (page, key) => page.evaluate((sel) => {
+  const tb = document.querySelector('webtmux-toolbar');
+  const b = tb.shadowRoot.querySelector(sel);
+  if (!b) return null;
+  const r = b.getBoundingClientRect();
+  const x = Math.round(r.left + r.width / 2), y = Math.round(r.top + r.height / 2);
+  const onScreen = r.width > 0 && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight;
+  const hit = onScreen ? tb.shadowRoot.elementFromPoint(x, y) : null;
+  return { x, y, onScreen, hits: !!hit && b.contains(hit), right: Math.round(r.right) };
+}, TB[key]);
+const panel = (page) => page.evaluate(() => {
+  const m = window.splitManager, sb = m.sidebar, r = sb.getBoundingClientRect();
+  const hit = r.width ? document.elementFromPoint(r.left + r.width / 2, r.top + Math.min(80, r.height / 2)) : null;
+  const tb = document.querySelector('webtmux-toolbar');
+  const bar = document.querySelector('webtmux-pip').shadowRoot.querySelector('.bar.on');
+  const br = bar ? bar.getBoundingClientRect() : null;
+  return {
+    collapsed: sb.collapsed,
+    // Open means drawn, inside the viewport, and on top where it is drawn.
+    visible: r.width > 0 && r.height > 0 && r.left >= 0 && r.right <= innerWidth + 1 && !!hit && sb.contains(hit),
+    tools: tb.toolsOpen,
+    pageW: document.body.scrollWidth, vw: innerWidth,
+    previewCount: tb.previewCount, previewHidden: tb.previewHidden,
+    barVisible: !!br && br.width > 0 && br.height > 0 && br.left >= 0 && br.right <= innerWidth + 1 && getComputedStyle(bar).display !== 'none',
+  };
+});
+// Taps a toolbar button where it is drawn, with a finger.
+async function tapTb(cdp, page, key) {
+  const b = await tbtn(page, key);
+  if (!b) return null;
+  await touchTap(cdp, b);
+  await sleep(500);
+  return b;
+}
 const keyWording = (s) => /tap\s*(⌃|ctrl)/i.test(s) || /(⌃⌥|Ctrl\s*Alt)\s*to dismiss/i.test(s);
 
 async function context(browser, opts) {
@@ -123,6 +166,66 @@ async function open(ctx, errors) {
     check('phone: closed again, it stays closed after a reload', (await state(page)).collapsed === true);
     const tab2 = await open(ctx, errors);
     check('phone: a new tab starts closed', (await state(tab2)).collapsed === true);
+
+    // The toolbar's own toggles, tapped where they are drawn.
+    const tcdp = await ctx.newCDPSession(tab2);
+    let p;
+    await tapTb(tcdp, tab2, 'sidebar'); p = await panel(tab2);
+    check('phone: tapping ☰ opens the sidebar, on screen', p.collapsed === false && p.visible, JSON.stringify(p));
+    await sleep(1000);
+    check('phone: …and it stays open', (await panel(tab2)).visible);
+    await tapTb(tcdp, tab2, 'sidebar');
+    check('phone: tapping ✕ closes it', (await panel(tab2)).collapsed === true);
+
+    await tapTb(tcdp, tab2, 'fold'); p = await panel(tab2);
+    check('phone: ⋯ unfolds the tools', p.tools === true);
+    check('phone: …and the page does not grow past the screen', p.pageW <= p.vw, `page=${p.pageW} vw=${p.vw}`);
+    for (const k of ['fold', 'mode', 'sidebar', 'pip']) {
+      const b = await tbtn(tab2, k);
+      check(`phone, tools out: ${k} is on screen and takes the tap`, !!b && b.onScreen && b.hits, JSON.stringify(b));
+    }
+    await tab2.screenshot({ path: '/src/screenshots/phone-tools-out.png' });
+    await tapTb(tcdp, tab2, 'pip'); p = await panel(tab2);
+    check('phone, tools out: ◳ puts the window in the preview, which is drawn on screen', p.previewCount === 1 && p.barVisible, JSON.stringify(p));
+    await tab2.screenshot({ path: '/src/screenshots/phone-preview.png' });
+    await tapTb(tcdp, tab2, 'sidebar'); p = await panel(tab2);
+    check('phone, tools out: ☰ still opens the sidebar, uncovered (the tools fold away)', p.visible && p.tools === false, JSON.stringify(p));
+    await tapTb(tcdp, tab2, 'sidebar');
+    await tapTb(tcdp, tab2, 'fold');
+    const eye = await tbtn(tab2, 'eye');
+    check('phone, tools out: 👁 is on screen and takes the tap', !!eye && eye.onScreen && eye.hits, JSON.stringify(eye));
+    await tapTb(tcdp, tab2, 'eye'); p = await panel(tab2);
+    check('phone: 👁 hides the preview', p.previewHidden === true && !p.barVisible, JSON.stringify(p));
+    await tapTb(tcdp, tab2, 'eye');
+    check('phone: …and shows it again', (await panel(tab2)).barVisible);
+    await tapTb(tcdp, tab2, 'fold');
+    check('phone: › folds the tools away again', (await panel(tab2)).tools === false);
+    await tapTb(tcdp, tab2, 'fold'); await tapTb(tcdp, tab2, 'pip');   // leave the preview as it was
+    await tapTb(tcdp, tab2, 'fold');
+    check('phone: the preview is empty again', (await panel(tab2)).previewCount === 0);
+    await ctx.close();
+  }
+
+  // ---- Unfolded phone / landscape (720, touch): tools out with a preview -----
+  // The width where the tools fit with nothing in the preview but not once the
+  // preview's 👁 joins the toolbar.
+  {
+    const ctx = await context(browser, { viewport: { width: 720, height: 800 }, isMobile: true, hasTouch: true });
+    const page = await open(ctx, errors);
+    const cdp = await ctx.newCDPSession(page);
+    if ((await panel(page)).collapsed === false) await tapTb(cdp, page, 'sidebar');
+    await tapTb(cdp, page, 'fold');
+    await tapTb(cdp, page, 'pip');
+    let p = await panel(page);
+    check('720: tools out with a preview: the page does not grow past the screen', p.previewCount === 1 && p.pageW <= p.vw, JSON.stringify(p));
+    for (const k of ['fold', 'mode', 'eye', 'sidebar']) {
+      const b = await tbtn(page, k);
+      check(`720, tools out: ${k} is on screen and takes the tap`, !!b && b.onScreen && b.hits, JSON.stringify(b));
+    }
+    await tapTb(cdp, page, 'sidebar');
+    check('720: ☰ opens the sidebar on screen', (await panel(page)).visible);
+    await tapTb(cdp, page, 'sidebar');
+    await tapTb(cdp, page, 'pip');
     await ctx.close();
   }
 
@@ -163,6 +266,14 @@ async function open(ctx, errors) {
     await page.keyboard.press('Enter'); await sleep(400);
     check('desktop: Enter dismisses it', (await state(page)).mode === null);
     check('desktop: …and that Enter is spent (never reached the page)', (await leaked(page)) === 0);
+    // Unfolded on a wide screen, the tools stay in the toolbar itself (no tray).
+    await page.evaluate(() => document.querySelector('webtmux-toolbar')._toggleTools()); await sleep(500);
+    const inline = await page.evaluate(() => {
+      const tb = document.querySelector('webtmux-toolbar');
+      const t = tb.shadowRoot.querySelector('.tools');
+      return { display: t && getComputedStyle(t).display, tray: !!tb.shadowRoot.querySelector('.tools.tray'), sw: tb.scrollWidth, w: tb.clientWidth };
+    });
+    check('desktop: unfolded tools stay in the toolbar', inline.display === 'contents' && !inline.tray && inline.sw <= inline.w, JSON.stringify(inline));
     await ctx.close();
   }
 
