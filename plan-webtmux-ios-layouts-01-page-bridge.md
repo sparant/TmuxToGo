@@ -1,6 +1,6 @@
 # plan-webtmux-ios-layouts-01-page-bridge — the page takes a layout profile and commands from a host, and reports its state
 
-**Status:** IN PROGRESS — 10 of 11 tasks — 2026-11-15
+**Status:** COMPLETE — 11 of 11 tasks — 2026-11-15
 **Kind:** subplan of `/workspace/webtmux-ios/plan-webtmux-ios-layouts.md`
 **ETA:** T+2h (work 2h, wait 0; range T+1h 30m–T+3h); launch: 2026-11-15 08:50
 
@@ -50,9 +50,7 @@ subplan 03 fills in (`panelRegion`, `hinge` are accepted and stored here, not ye
 
 ## Next
 
-3.1 — only the landing remains: verify, then
-`/workspace/scripts/git-merge-worktree.sh /workspace/webtmux-host-bridge --target local-main --remove`,
-and mark COMPLETE. Waits on the user's review.
+Nothing — complete.
 
 ## Dependencies
 
@@ -143,7 +141,7 @@ Stop if creation fails. Land with
 
 ### Phase 3 — land (sonnet; ends T+7h)
 
-- [ ] 3.1 (P0, work 50m, T+7h) Document the bridge in `README.md` (a "Host bridge" section: the
+- [x] 3.1 (P0, work 50m, T+7h) Document the bridge in `README.md` (a "Host bridge" section: the
   contract and its version rule); all suites green; mark COMPLETE; land and remove the worktree.
   Done except the landing (T+1h 35m): README "Host bridge" section (under Architecture) written;
   node 878/878, go 456 passing with `bindata/static` in sync, harness as in 2.4. Left for the
@@ -173,3 +171,4 @@ Stop if creation fails. Land with
   (115 checks) and break-the-feature check; baseline unchanged. ETA T+2h unchanged.
 - 2026-11-15: 3.1 done except the landing (T+1h 35m): README section, suites green. Landing is
   left to the user's review.
+- 2026-11-15: verified independently (node 878, bridge driver 115, phone-width 49) and landed.
