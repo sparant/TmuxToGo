@@ -29,6 +29,11 @@
          shrink and the bar sits beside the terminal rather than over it. */
       --wt-preview-top: 0px; --wt-preview-bottom: 0px;
       --wt-preview-left: 0px; --wt-preview-right: 0px;
+      /* Edges a native host keeps for itself (its profile's insets; see
+         js/host-bridge.js). Set only by a host; 0 in a browser. The body pads by
+         them and the fixed panels (sidebar, preview bar, tools tray) keep inside. */
+      --wt-host-inset-top: 0px; --wt-host-inset-right: 0px;
+      --wt-host-inset-bottom: 0px; --wt-host-inset-left: 0px;
     }
     html, body {
       margin: 0;
@@ -59,6 +64,9 @@
     body {
       display: flex;
       flex-direction: column;
+      box-sizing: border-box;
+      padding: var(--wt-host-inset-top) var(--wt-host-inset-right)
+        var(--wt-host-inset-bottom) var(--wt-host-inset-left);
     }
     #app {
       flex: 1;

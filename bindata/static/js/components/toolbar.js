@@ -478,6 +478,10 @@ class WebtmuxToolbar extends LitElement {
     _findDismissed: { state: true },
     // The unfolded tools did not fit the toolbar, so they hang below it (_fitTools).
     _toolsTray: { state: true },
+    // The layout profile a native host set through the host bridge (host-bridge.js),
+    // or null — always null in a browser. Reflected to attributes the CSS below hides
+    // controls by: recents-only, hosted-status, hosted-tools, hosted-mode, hosted-sidebar.
+    hostProfile: { type: Object },
   };
 
   // TIP_CSS is appended so the hover hint is byte-identical to the sidebar's.
@@ -761,15 +765,17 @@ class WebtmuxToolbar extends LitElement {
        preview and sidebar toggles keep their places on screen instead of being pushed
        past its right edge (see _fitTools). Not clipped, so the menus still drop down
        from their buttons. */
-    .tools.tray {
+    .tools.tray,
+    :host([recents-only]) .tools,
+    :host([hosted-tools]) .tools {
       display: flex;
       flex-wrap: wrap;
       justify-content: flex-end;
       align-items: center;
       gap: 8px;
       position: fixed;
-      top: var(--wt-toolbar-h, 44px);
-      right: 0;
+      top: calc(var(--wt-toolbar-h, 44px) + var(--wt-host-inset-top, 0px));
+      right: var(--wt-host-inset-right, 0px);
       max-width: 100vw;
       box-sizing: border-box;
       padding: 6px 8px;
@@ -779,7 +785,25 @@ class WebtmuxToolbar extends LitElement {
       border-radius: 0 0 0 8px;
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
     }
-    :host([copymode]) .tools.tray { background: #7a4a12; border-color: #f0a742; }
+    :host([copymode]) .tools.tray,
+    :host([copymode][recents-only]) .tools,
+    :host([copymode][hosted-tools]) .tools { background: #7a4a12; border-color: #f0a742; }
+    /* A native host's profile (host-bridge.js). Each control the host draws itself is
+       hidden here; one it does not name stays. The status menu, its gear gone, opens
+       from the top right under the toolbar, where the tools tray hangs too. */
+    :host([hosted-status]) .spin-wrap { display: contents; }
+    :host([hosted-status]) .spin { display: none; }
+    :host([hosted-status]) .link-menu {
+      position: fixed; left: auto;
+      top: calc(var(--wt-toolbar-h, 44px) + var(--wt-host-inset-top, 0px) + 6px);
+      right: calc(var(--wt-host-inset-right, 0px) + 6px);
+      max-height: calc(100vh - var(--wt-toolbar-h, 44px) - var(--wt-host-inset-top, 0px) - 16px);
+    }
+    :host([hosted-tools]) .tbtn.fold,
+    :host([hosted-mode]) .mode,
+    :host([hosted-sidebar]) .sidebar-toggle,
+    :host([recents-only]) .build,
+    :host([recents-only]) .tsep { display: none; }
     /* One size folded or out, in one place (next to NORMAL), so it toggles under a
        still pointer: the tools open to its left. */
     .tbtn.fold { width: 34px; padding: 0; font-size: 15px; }
@@ -2712,7 +2736,20 @@ class WebtmuxToolbar extends LitElement {
     // The sidebar opening while the tools hang in their tray (a narrow screen): the
     // tray would cover the panel's top row, and the panel is what was asked for.
     if (changed.has('collapsed') && changed.get('collapsed') === true && !this.collapsed
-        && this._toolsTray && this.toolsOpen) this._toggleTools();
+        && (this._toolsTray || this._toolsTrayForced) && this.toolsOpen) this._toggleTools();
+    if (changed.has('hostProfile')) {
+      const p = this.hostProfile;
+      this.toggleAttribute('recents-only', p?.toolbar === 'recents');
+      for (const c of ['status', 'tools', 'mode', 'sidebar']) {
+        this.toggleAttribute(`hosted-${c}`, !!p?.hostControls?.includes(c));
+      }
+    }
+  }
+
+  // A host profile that shows the strip only, or that took the ⋯ button away, puts
+  // the tools in the tray under the toolbar whatever the width.
+  get _toolsTrayForced() {
+    return this.hostProfile?.toolbar === 'recents' || !!this.hostProfile?.hostControls?.includes('tools');
   }
 
   _findInput() {

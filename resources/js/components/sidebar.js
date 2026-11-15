@@ -175,9 +175,9 @@ class WebtmuxSidebar extends LitElement {
        expands to full width and its ResizeObserver re-fits xterm automatically. */
     :host(.overlay) {
       position: fixed;
-      top: var(--wt-toolbar-h, 0);
-      right: 0;
-      height: calc(100% - var(--wt-toolbar-h, 0));
+      top: calc(var(--wt-toolbar-h, 0px) + var(--wt-host-inset-top, 0px));
+      right: var(--wt-host-inset-right, 0px);
+      height: calc(100% - var(--wt-toolbar-h, 0px) - var(--wt-host-inset-top, 0px) - var(--wt-host-inset-bottom, 0px));
       z-index: 50;
       box-shadow: -8px 0 24px rgba(0, 0, 0, 0.5);
     }

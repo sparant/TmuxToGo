@@ -1,6 +1,6 @@
 # plan-webtmux-ios-layouts-01-page-bridge — the page takes a layout profile and commands from a host, and reports its state
 
-**Status:** IN PROGRESS — 6 of 11 tasks — 2026-11-15
+**Status:** IN PROGRESS — 10 of 11 tasks — 2026-11-15
 **Kind:** subplan of `/workspace/webtmux-ios/plan-webtmux-ios-layouts.md`
 **ETA:** T+2h (work 2h, wait 0; range T+1h 30m–T+3h); launch: 2026-11-15 08:50
 
@@ -50,7 +50,7 @@ subplan 03 fills in (`panelRegion`, `hinge` are accepted and stored here, not ye
 
 ## Next
 
-2.1–2.4 — the profile in the page, the harness driver, the re-run baseline. Waits on nothing.
+3.1 — README section and final suites. Waits on nothing.
 
 ## Dependencies
 
@@ -111,15 +111,33 @@ Stop if creation fails. Land with
   `showPanel` takes its name as a string (`command('showPanel', 'sidebar')`) or `{ name }`.
   node: 858 → 878 (20 new in `test/host-bridge.test.mjs`); go 456 passing, unchanged.
 
-### Phase 2 — the profile in the page (opus; stop line: harness driver green; ends T+6h 10m)
+### Phase 2 — the profile in the page (opus; stop line: harness driver green; ends T+6h 10m) — COMPLETE
 
-- [ ] 2.1 (P0, work 45m, T+3h 55m) Toolbar `recents` mode and `hostControls` hiding, driven by a
+- [x] 2.1 (P0, work 45m, T+3h 55m; actual T+40m) Toolbar `recents` mode and `hostControls` hiding, driven by a
   `hostProfile` property; desktop and bridge-less rendering untouched.
-- [ ] 2.2 (P0, work 45m, T+4h 40m) Anchoring for the status menu and the tools tray when their
+  `willUpdate` reflects the profile to host attributes (`recents-only`, `hosted-status`,
+  `hosted-tools`, `hosted-mode`, `hosted-sidebar`) and CSS hides by them, so `render()` is
+  unchanged. Reading of the Design: `recents` puts the strip alone in the toolbar row (no build
+  chip, no separator; the tools always open in the tray), while each of the four controls is
+  hidden only when `hostControls` names it, so a host that names fewer keeps the rest in the page.
+- [x] 2.2 (P0, work 45m, T+4h 40m; actual T+45m) Anchoring for the status menu and the tools tray when their
   buttons are hidden; `insets` as CSS variables.
-- [ ] 2.3 (P0, work 1h, T+5h 40m) `verify-host-bridge.js` with a fake handler, at phone and desktop
+  Status menu: `position: fixed`, right-aligned under the toolbar, inside the insets. Tools tray:
+  forced whenever ⋯ is hidden or `toolbar` is `recents`; it already hangs top right under the
+  toolbar and now keeps inside the insets. Insets: `--wt-host-inset-*` (0 in `:root`) pad the
+  body; the floating sidebar, the tools tray, the status menu and the docked preview bar keep
+  inside them. Not inset-aware: the corner PiP boxes (left for subplan 03, which owns geometry).
+- [x] 2.3 (P0, work 1h, T+5h 40m; actual T+1h 5m) `verify-host-bridge.js` with a fake handler, at phone and desktop
   sizes, including `setProfile` round trips with no reload. Break-the-feature check.
-- [ ] 2.4 (P0, work 30m, T+6h 10m) Re-run the phase 0 baseline; sync `bindata/static`; fix regressions.
+  115 checks, all passing. Break-the-feature: `BREAK=1` serves a stub `host-bridge.js`; 87 of
+  115 checks fail, exit 1.
+- [x] 2.4 (P0, work 30m, T+6h 10m; actual T+1h 25m) Re-run the phase 0 baseline; sync `bindata/static`; fix regressions.
+  node 878/878; go 456 passing with `bindata/static` in sync; phone-width 49, toolbar-fold 28,
+  help-overlay 56, recents-fit 13, unchanged. Also run, all passing: toolbar-left-tools 12,
+  link-menu 17, link-health 13, preview-bar-right 12, preview-slots 38, ux5 22, ux6 23,
+  keyboard-follow 7, touch-tap-focus 6, copypeek 43. `verify-copybuffers` (1 failure) and
+  `verify-sidebar-marks` (2) fail on the clipboard not being the sidebar's last section; they
+  fail the same way on a `local-main` build, so not from this branch. No regressions to fix.
 
 ### Phase 3 — land (sonnet; ends T+7h)
 
@@ -146,3 +164,5 @@ Stop if creation fails. Land with
 - 2026-11-15: phase 0 done (T+15m): gates passed, worktree up, baseline recorded. ETA unchanged.
 - 2026-11-15: phase 1 done (T+35m): bridge module and 20 unit tests. ETA T+7h → T+2h (the work
   ran well under its estimates).
+- 2026-11-15: phase 2 done (T+1h 25m): profile in the toolbar, anchoring, insets, harness driver
+  (115 checks) and break-the-feature check; baseline unchanged. ETA T+2h unchanged.

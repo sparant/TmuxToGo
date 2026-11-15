@@ -289,6 +289,15 @@ Pieces:
   the right edge is ☰ / 👁 / NORMAL, folded the strip fits more tabs) and the ⌃⌥V split
   chooser (centred, Tab / arrows / digits, Esc and a click outside cancel, keys never
   reach the terminal, Enter splits the way chosen).
+- `verify-host-bridge.js` — the host bridge (README "Host bridge") with a fake
+  `window.webkit.messageHandlers.webtmuxHost`, at 402×874 touch and 1400×860: one `hello`
+  soon after load, the recents profile hiding exactly the hosted controls, each command
+  changing the page (copy mode asked of tmux) and answered in a state message, the tools
+  tray and status menu opening on screen with their buttons hidden, state following the
+  page's own ⌃⌥W / ⌃⌥[ / NORMAL pill and a `q` inside tmux, `setProfile` round trips with no
+  reload, insets moving the chrome in — and without the handler, no global and no hosted
+  layout from a URL, an init object or storage. `BREAK=1` serves a stub `host-bridge.js`;
+  the driver must then fail.
 - `unfold-tools.js` — an init script for a driver's browser context that puts the ⋯
   tools out on every load: `await ctx.addInitScript(require('./unfold-tools.js'))`.
 - `run-transfer.sh` — the container entry for `verify-transfer-ui.js`: boots webtmux

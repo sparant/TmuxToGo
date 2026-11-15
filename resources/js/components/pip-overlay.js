@@ -106,21 +106,21 @@ class WebtmuxPip extends LitElement {
       font-family: Menlo, Monaco, "Courier New", monospace;
     }
     .bar[edge='top'] {
-      top: var(--wt-toolbar-h, 44px); left: 0; right: 0; height: var(--bar-thick, 200px);
+      top: calc(var(--wt-toolbar-h, 44px) + var(--wt-host-inset-top, 0px)); left: var(--wt-host-inset-left, 0px); right: var(--wt-host-inset-right, 0px); height: var(--bar-thick, 200px);
       border-width: 0 0 1px 0; flex-direction: row;
     }
     .bar[edge='bottom'] {
-      bottom: 0; left: 0; right: 0; height: var(--bar-thick, 200px);
+      bottom: var(--wt-host-inset-bottom, 0px); left: var(--wt-host-inset-left, 0px); right: var(--wt-host-inset-right, 0px); height: var(--bar-thick, 200px);
       border-width: 1px 0 0 0; flex-direction: row;
     }
     .bar[edge='left'] {
-      left: 0; top: var(--wt-toolbar-h, 44px); bottom: 0; width: var(--bar-thick, 200px);
+      left: var(--wt-host-inset-left, 0px); top: calc(var(--wt-toolbar-h, 44px) + var(--wt-host-inset-top, 0px)); bottom: var(--wt-host-inset-bottom, 0px); width: var(--bar-thick, 200px);
       border-width: 0 1px 0 0; flex-direction: column;
     }
     /* Inside any MOUNTED sidebars, which keep the screen edge (index.html leaves the
        bar's gap between them and the terminal); a floating one still covers it. */
     .bar[edge='right'] {
-      right: var(--wt-sidebar-dock-w, 0px); top: var(--wt-toolbar-h, 44px); bottom: 0; width: var(--bar-thick, 200px);
+      right: calc(var(--wt-sidebar-dock-w, 0px) + var(--wt-host-inset-right, 0px)); top: calc(var(--wt-toolbar-h, 44px) + var(--wt-host-inset-top, 0px)); bottom: var(--wt-host-inset-bottom, 0px); width: var(--bar-thick, 200px);
       border-width: 0 0 0 1px; flex-direction: column;
     }
 
