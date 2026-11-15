@@ -102,6 +102,7 @@ async function main() {
     viewport: { width: 1600, height: 900 },
     httpCredentials: { username: 'wt', password: 'wt' },
   });
+  await ctx.addInitScript(require('./unfold-tools.js'));   // Recent ▾ is one of the ⋯ tools
   page = await ctx.newPage();
   page.on('pageerror', (e) => console.log('PAGE ERROR:', e.message));
   // A native confirm() regression would hang the run rather than fail it.

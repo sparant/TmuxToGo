@@ -1,4 +1,4 @@
-// The toolbar folds its tools (split, Exposé, reader, save & transfer, scrollback,
+// The toolbar folds its tools (shortcuts ⌨, Recent ▾, split, Exposé, reader, save & transfer, scrollback,
 // mouse, preview add) away behind ⋯ on every page load. An assertion driver that
 // clicks one of them installs this on its browser context, so the tools are out on
 // every load, reloads included:
