@@ -1,8 +1,8 @@
 # plan-webtmux-ios-layouts-03-page-panel — the page keeps terminals out of a host-given panel region and shows one panel in it
 
-**Status:** IN PROGRESS — 5 of 10 tasks — 2026-11-15
+**Status:** IN PROGRESS — 9 of 10 tasks — 2026-11-15
 **Kind:** subplan of `/workspace/webtmux-ios/plan-webtmux-ios-layouts.md`
-**ETA:** T+3h (work 3h left, wait 0; range T+2h–T+5h); launched 2026-11-15 09:27, phase 1 done ahead of estimate
+**ETA:** T+1h (work 30m left, wait for the operator's verification; range T+45m–T+2h); launched 2026-11-15 09:27; only the landing remains
 
 ## Problem
 
@@ -45,7 +45,8 @@ Delivers: the page half of the open split layout (subplan 04).
 
 ## Next
 
-2.1–2.4 — the three panels in the region, then the driver's second part. Waits on nothing.
+3.1 — landing only (merge with `git-merge-worktree.sh`, remove the worktree, mark COMPLETE on
+`local-main`). Everything else in 3.1 is done; it waits on the operator's verification.
 
 ## Dependencies
 
@@ -67,12 +68,12 @@ Stop if creation fails. Land with
 ### Phase 0 — setup and survey (opus; stop line: placement points named; ends T+1h)
 
 - [x] 0.1 (P0, work 10m, T+10m) Gate, then create the worktree and branch; copy this plan in; stop if it fails.
-  actual T+2m. Gate passed (01 COMPLETE, `host-bridge.js` on `local-main`); the branch already
+  actual T+1m. Gate passed (01 COMPLETE, `host-bridge.js` on `local-main`); the branch already
   carried this plan.
 - [ ] 0.2 (P0, work 50m, T+1h) Survey how the sidebar, the preview dock and Exposé are placed
   today and where the terminal area gets its size; record the file and line of each switch under
   this task, and the baseline test counts.
-  actual T+10m. Placement points (at `f409129`):
+  actual T+4m. Placement points (at `f409129`):
   - Terminal size: `resources/index.html` body is a flex column padded by `--wt-host-inset-*`;
     `#app` (flex 1) pads by `--wt-preview-*`; each region's terminal has a ResizeObserver
     (`terminal-unit.js:478`) that fits xterm and sends the size to tmux. Shrinking the body's
@@ -97,30 +98,53 @@ Stop if creation fails. Land with
 
 - [x] 1.1 (P0, work 45m, T+1h 45m) `panel-region.js`: terminal area and panel rectangle from the
   profile, hinge excluded, as CSS variables. Unit tests.
-  actual T+15m. `regionLayout()` cuts the inset box back from the region, then the hinge, on
+  actual T+6m. `regionLayout()` cuts the inset box back from the region, then the hinge, on
   whichever side keeps most area (any side: bottom, right, top, left); `layoutVars()`;
   `tileGrid()`; `panelState()`. 14 tests in `test/panel-region.test.mjs`.
 - [x] 1.2 (P0, work 45m, T+2h 30m) The terminal container honours the terminal area; xterm refits
   on a profile change; the panel host element exists and is positioned.
-  actual T+20m. New `panel-host.js` (injected into the bridge as `panels`) writes the layout as
+  actual T+8m. New `panel-host.js` (injected into the bridge as `panels`) writes the layout as
   `--wt-host-inset-*` (the insets widened by the region and hinge) and `--wt-panel-*`, and marks
   `html[data-wt-panel-region=<side>]`; `#wt-panel-host` is styled in `index.html`. Deviation:
   no new terminal-area variable — reusing `--wt-host-inset-*` makes the body padding, and every
   fixed panel already keeping inside the insets, keep out of the region with no other change.
 - [x] 1.3 (P0, work 30m, T+3h) Harness driver, first part: no terminal cell inside the region or
   the hinge, and the normal layout returns when the region is removed.
-  actual T+30m. `screenshots/harness/verify-panel-region.js` part 1, book (720×1100, bottom
+  actual T+11m. `screenshots/harness/verify-panel-region.js` part 1, book (720×1100, bottom
   region) and laptop (1100×720, right region), touch: 27/27. `BREAK=layout` (region insets not
   written): 6 fail.
 
 ### Phase 2 — panels in the region (opus; stop line: all three panels show in the region; ends T+7h)
 
-- [ ] 2.1 (P0, work 1h 15m, T+4h 15m) Sidebar `region` placement, with no auto-collapse and no
+- [x] 2.1 (P0, work 1h 15m, T+4h 15m) Sidebar `region` placement, with no auto-collapse and no
   keyboard grab; `showPanel('sidebar')`.
-- [ ] 2.2 (P0, work 1h, T+5h 15m) Preview `region` placement; `showPanel('preview')`.
-- [ ] 2.3 (P0, work 1h, T+6h 15m) Exposé `region` placement; `showPanel('expose')`; `none`;
+  actual T+15m. `region` property, `:host(.wt-panel-region)` CSS (not `.region`: that class is
+  a split-view region's, styled by `index.html`, and matched the sidebar on the first run). In
+  the region it acts pinned (Enter, Escape, a mark's ⏎ and `_panelsAside` keep it open), does not
+  focus itself on open, never peeks, publishes no right-edge width and persists no collapse.
+  Deviation: while a region exists the sidebar is in region placement for the whole time, so the
+  page's own ☰, ⌃⌥W and `toggleSidebar` open it in the region too (replacing the panel there).
+- [x] 2.2 (P0, work 1h, T+5h 15m) Preview `region` placement; `showPanel('preview')`.
+  actual T+17m. `placement` property: `normal` | `region` (every window, corner ones too, in a
+  `tileGrid` grid in the region; no dock/hide controls, grip or drag) | `parked` (drawn nowhere,
+  slots kept, no polling). Deviation: the preview is parked whenever it is not the region's
+  panel, so the terminal side shows terminals only; a window added (or the preview shown) while
+  parked brings it into the region. `showPanel('preview')` un-hides a hidden preview. Corner
+  boxes now follow `--wt-host-inset-*` (the gap subplan 01 left) and never grow past them.
+- [x] 2.3 (P0, work 1h, T+6h 15m) Exposé `region` placement; `showPanel('expose')`; `none`;
   `state.panel`.
-- [ ] 2.4 (P0, work 45m, T+7h) Harness driver, second part, and the break-the-feature check.
+  actual T+18m. `region` attribute: the backdrop takes the region's box; a tile pick or a backdrop
+  tap does not close it; it takes keys only after a tap inside it (a window pointerdown decides),
+  and its second Escape hands them back to the terminal; the manager no longer refuses chords
+  while it is open in the region. Exposé shipped (no 2h overrun). `state.panel`: `null` / `'none'`
+  / name. Addition: `hello` gains `features: ['panelRegion']` (additive, still bridge 1).
+- [x] 2.4 (P0, work 45m, T+7h) Harness driver, second part, and the break-the-feature check.
+  actual T+25m. Driver now 111 checks (both poses): each panel fills the region and replaces
+  the last, tiles paint, the keyboard stays in the terminal, taps in a terminal close nothing, an
+  Exposé tile pick keeps Exposé, ⌃⌥W lands in the region, `none`, false answers, placement
+  restored when the region goes, corner boxes inside insets. `BREAK=placement` fails 30,
+  `BREAK=layout` fails 16. Unit tests: `test/panel-host.test.mjs` (7, 4 fail with placement
+  stubbed) and a bridge test with injected panels; `node --test` 900/900.
 
 ### Phase 3 — land (sonnet; ends T+8h)
 
@@ -145,4 +169,5 @@ Stop if creation fails. Land with
 
 - 2026-11-15: plan written; not started.
 - 2026-11-15: phases 0 and 1 done (5 of 10); terminals stay out of the region in both poses.
-  ETA T+8h → T+3h.
+  ETA T+8h → T+2h.
+- 2026-11-15: phase 2 done (9 of 10); all three panels in the region. ETA T+2h → T+1h.

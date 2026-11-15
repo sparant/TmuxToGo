@@ -1354,10 +1354,11 @@ export class SplitManager {
     }));
   }
 
-  // A click into a view puts the panel out of the way (unless pinned).
+  // A click into a view puts the panel out of the way (unless pinned, or in a native
+  // host's panel region, which is beside the views rather than over them).
   _panelsAside() {
     const sb = this.sidebar;
-    if (sb && !sb.collapsed && !sb.pinned) sb.collapsed = true;
+    if (sb && !sb.collapsed && !sb.pinned && !sb.region) sb.collapsed = true;
   }
 
   // Readers' reads are server-global, so any connected unit can carry them.
@@ -4815,7 +4816,8 @@ export class SplitManager {
       // chord that still acts is the one that toggles that layer itself.
       if (this.sidebar?._confirm?.open) return;
       if (this.shortcuts?.open && ev.code !== 'KeyK') return;
-      if (this.expose?.open && ev.code !== 'KeyF') return;
+      // (Exposé in a native host's panel region is beside the views, not over them.)
+      if (this.expose?.open && !this.expose.region && ev.code !== 'KeyF') return;
       // A hover preview on screen answers Escape (put the region back) and Enter (switch
       // to that window) wherever it came from — a recents tab, a preview tile, a region
       // chip — the way the sidebar's browse always did. Only while one is actually drawn,

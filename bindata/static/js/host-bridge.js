@@ -4,7 +4,7 @@
 //
 //   app → page, before load   window.__webtmuxHostInit = { v: 1, profile: {…} }
 //   page → app                window.webkit.messageHandlers.webtmuxHost.postMessage(msg)
-//                             { type: 'hello', bridge: 1, commands: [...], state }
+//                             { type: 'hello', bridge: 1, commands: [...], features: [...], state }
 //                             { type: 'state', state }   (on change, one per frame)
 //   app → page, after load    window.webtmuxHost.setProfile(p)
 //                             window.webtmuxHost.command(name, args) → true | false
@@ -156,7 +156,12 @@ export function createHostBridge({ handler, init = null, schedule = (fn) => setT
     announced = true;
     const state = readState(manager, panels);
     lastSent = JSON.stringify(state);
-    post({ type: 'hello', bridge: BRIDGE_VERSION, commands: [...COMMANDS], state });
+    // `features` (added with the panel region, still bridge 1): what this page can do
+    // beyond the commands, so a host knows before it relies on it.
+    const hello = { type: 'hello', bridge: BRIDGE_VERSION, commands: [...COMMANDS] };
+    if (panels) hello.features = ['panelRegion'];
+    hello.state = state;
+    post(hello);
   };
 
   const bridge = {

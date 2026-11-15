@@ -39,6 +39,10 @@ const XTERM_CSS = 'https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.min
 class WebtmuxExpose extends LitElement {
   static properties = {
     open: { type: Boolean, reflect: true },
+    // In a native host's panel region (panel-host.js): drawn in the region rather than
+    // over the whole page, and it stays open — picking a tile, or tapping a terminal,
+    // does not close it — and it takes keys only after it is tapped.
+    region: { type: Boolean, reflect: true },
     // How many tiles are visible at once, as an N×N block: 2 => 2×2 (4),
     // 3 => 3×3 (9). Reflected so the grid CSS above can key off it. Overflow
     // still scrolls — this only controls how many fit on screen at once.
@@ -77,6 +81,21 @@ class WebtmuxExpose extends LitElement {
       padding: 24px;
       box-sizing: border-box;
     }
+    /* The panel region: the region's rectangle, opaque (the terminals beside it stay
+       readable), with tighter spacing and rows that share the region's height. */
+    :host([region]) .backdrop {
+      inset: auto;
+      left: var(--wt-panel-x, 0px); top: var(--wt-panel-y, 0px);
+      width: var(--wt-panel-w, 100vw); height: var(--wt-panel-h, 100vh);
+      z-index: 42;
+      background: #10142a;
+      backdrop-filter: none;
+      padding: 10px;
+    }
+    :host([region]) .head { margin-bottom: 8px; gap: 10px; }
+    :host([region]) .grid { gap: 8px; }
+    :host([region][density='2']) .grid { grid-auto-rows: max(110px, calc((var(--wt-panel-h, 100vh) - 110px) / 2)); }
+    :host([region][density='3']) .grid { grid-auto-rows: max(90px, calc((var(--wt-panel-h, 100vh) - 110px) / 3)); }
     .head {
       color: #cfd8ff;
       font: 13px/1.4 Menlo, Monaco, monospace;
@@ -318,6 +337,11 @@ class WebtmuxExpose extends LitElement {
   constructor() {
     super();
     this.open = false;
+    this.region = false;
+    this._keys = false; // in the region: tapped, so it takes the keys (see _handleKey)
+    // In the region a tap decides who has the keys: this panel, or (anywhere else) the
+    // terminals. Elsewhere the overlay is modal and takes them all.
+    this._onPointer = (e) => { this._keys = e.composedPath().includes(this); };
     // Grid size (2×2 / 3×3) is a shared 'expose' pref, chosen in the header; 3×3 unless
     // set. Stored as `grid`, not the old `density` the open key used to cycle through.
     this.density = normalizeGrid(stateStore.section('expose').grid);
@@ -469,6 +493,9 @@ class WebtmuxExpose extends LitElement {
     this._cursorKey = this._focusedPlacementKey();
     this.cache?.addEventListener('update', this._onCacheUpdate);
     window.addEventListener('keydown', this._onKey, true);
+    window.addEventListener('pointerdown', this._onPointer, true);
+    this._keys = false;
+    this._announce();
     // Force a fresh capture of every window, then paint whatever's cached now.
     this.cache?.request('all', true);
     this.updateComplete.then(() => this._rebuild());
@@ -481,12 +508,28 @@ class WebtmuxExpose extends LitElement {
     this.open = false;
     this.cache?.removeEventListener('update', this._onCacheUpdate);
     window.removeEventListener('keydown', this._onKey, true);
+    window.removeEventListener('pointerdown', this._onPointer, true);
+    this._announce();
     if (this._pollTimer) {
       clearInterval(this._pollTimer);
       this._pollTimer = null;
     }
     this._disposeTiles();
     this._cursor = -1;
+  }
+
+  // Tell the panel region (panel-host.js) that Exposé opened or closed.
+  _announce() {
+    try {
+      window.dispatchEvent(new CustomEvent('webtmux-expose-open', { detail: { open: this.open } }));
+    } catch (e) { /* no window */ }
+  }
+
+  updated(changed) {
+    // Into or out of the region: every tile's frame changed size.
+    if (changed.has('region') && changed.get('region') !== undefined && this.open) {
+      requestAnimationFrame(() => { for (const rec of this._tiles) this._rescale(rec); });
+    }
   }
 
   // Open / close. The chord and the trackpad only ever do this — the grid size is a
@@ -913,7 +956,8 @@ class WebtmuxExpose extends LitElement {
     if (kindOfId(windowId) !== KIND.WINDOW) {
       const it = this._items().find((e) => e.windowId === windowId);
       if (it) this.manager?.pickItem?.(it.item);
-      this.closeOverlay();
+      if (!this.region) this.closeOverlay();
+      else this._keys = false;   // the pick went to a view; so do the keys
       return;
     }
     // A read-only server refuses select-window (it moves the shared console), so
@@ -930,7 +974,10 @@ class WebtmuxExpose extends LitElement {
     // session comes from the clicked PLACEMENT, so a linked window's two tiles each
     // navigate to their own session's view.
     this.manager?.goToWindow(windowId, session);
-    this.closeOverlay();
+    // In the panel region it stays, beside the window it just switched to, which now
+    // has the keys (goToWindow focused it).
+    if (!this.region) this.closeOverlay();
+    else this._keys = false;
   }
 
   _tileEls() {
@@ -948,11 +995,15 @@ class WebtmuxExpose extends LitElement {
 
   _handleKey(e) {
     if (!this.open) return;
+    // In the panel region the terminals keep the keys until Exposé is tapped.
+    if (this.region && !this._keys) return;
     const tiles = this._tileEls();
     if (e.key === 'Escape') {
       // First Escape clears an active filter; a second (empty filter) closes the
       // overlay. So typing-then-Escape backs out of the filter without closing.
+      // In the region the second one hands the keys back to the terminal instead.
       if (this._searchWords.some((w) => w !== '')) this._setSearch([]);
+      else if (this.region) { this._keys = false; this.manager?.focusedView?.focus?.(); }
       else this.closeOverlay();
     } else if (e.key === 'Enter') {
       const t = tiles[this._cursor];
@@ -1003,7 +1054,7 @@ class WebtmuxExpose extends LitElement {
   }
 
   _onBackdrop() {
-    this.closeOverlay();
+    if (!this.region) this.closeOverlay();
   }
 }
 

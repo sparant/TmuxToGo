@@ -50,6 +50,9 @@ class WebtmuxSidebar extends LitElement {
     collapsed: { type: Boolean },
     overlay: { type: Boolean },
     pinned: { type: Boolean },
+    // In a native host's panel region (panel-host.js): fills it, and stays open like
+    // a pinned panel. Set and cleared only by the panel host.
+    region: { type: Boolean },
     editingWindow: { type: String },
     // Session name currently being renamed inline ('' = none). Parity with editingWindow.
     editingSession: { type: String },
@@ -180,6 +183,23 @@ class WebtmuxSidebar extends LitElement {
       height: calc(100% - var(--wt-toolbar-h, 0px) - var(--wt-host-inset-top, 0px) - var(--wt-host-inset-bottom, 0px));
       z-index: 50;
       box-shadow: -8px 0 24px rgba(0, 0, 0, 0.5);
+    }
+
+    /* In a native host's panel region (panel-host.js): fills the region, whatever
+       the float/mount pref says. Below the overlay rules so it wins over both. (Not
+       the class .region: that is a split-view region's, styled by index.html.) */
+    :host(.wt-panel-region) {
+      position: fixed;
+      left: var(--wt-panel-x, 0px);
+      top: var(--wt-panel-y, 0px);
+      right: auto;
+      width: var(--wt-panel-w, 330px);
+      height: var(--wt-panel-h, 100%);
+      box-sizing: border-box;
+      border-left: none;
+      box-shadow: none;
+      transition: none;
+      z-index: 45;
     }
 
     /* The popup sidebar is toggled from the toolbar button (and Ctrl+Alt+W); when
@@ -741,6 +761,7 @@ class WebtmuxSidebar extends LitElement {
     const sb = stateStore.section('sidebar');
     this.overlay = sb.overlay !== false;   // default hover (float over the terminal)
     this.pinned = sb.pinned === true;      // default auto-hide
+    this.region = false;
     // Which view: sessions-then-windows (default) or the flat all-windows tree.
     this.treeView = sb.tree === true;
     this.treeCollapsed = readCollapsed(sb);
@@ -908,7 +929,8 @@ class WebtmuxSidebar extends LitElement {
       // the first render: that is the default, not a choice, and storing it would
       // pin a tab opened wide to an open panel after it is narrowed and reloaded.
       const first = changedProperties.get('collapsed') === undefined;
-      if (!this._peeking && !first) clientStore.patchSection('sidebar', { collapsed: this.collapsed });
+      // Nor does the panel region, which opens and closes it for the host.
+      if (!this._peeking && !first && !this.region) clientStore.patchSection('sidebar', { collapsed: this.collapsed });
       // Keep the toolbar's toggle icon in sync with our collapsed state.
       this.dispatchEvent(new CustomEvent('webtmux-sidebar-collapsed', {
         bubbles: true, composed: true, detail: { collapsed: this.collapsed, peek: this._peeking },
@@ -920,7 +942,8 @@ class WebtmuxSidebar extends LitElement {
       this.classList.toggle('overlay', this.overlay);
       setTimeout(() => { try { this.unit?.fit(); } catch (e) {} }, 80);
     }
-    if (changedProperties.has('collapsed') || changedProperties.has('overlay')) {
+    if (changedProperties.has('region')) this.classList.toggle('wt-panel-region', !!this.region);
+    if (changedProperties.has('collapsed') || changedProperties.has('overlay') || changedProperties.has('region')) {
       // Re-publish the occupied width for the PiP boundary — now, and again after
       // the width transition settles.
       this._publishSidebarWidth();
@@ -938,8 +961,10 @@ class WebtmuxSidebar extends LitElement {
     };
     // Opening the panel grabs keyboard focus so ↑/↓ navigate windows — or the
     // marks (⌃⌥G) or the clipboard (⌃⌥⇧=), when that is what opened it.
+    // Not in the panel region: there it opens beside the terminals, which keep the
+    // keyboard until the panel is tapped.
     if (this._openTo) this._copy.focusZone(this._openTo);
-    else this.focusPanel();
+    else if (!this.region) this.focusPanel();
     // …and starts warming capture buffers so window switches paint instantly.
     this._startCapturePoll();
   }
@@ -958,7 +983,8 @@ class WebtmuxSidebar extends LitElement {
     // A PEEK publishes nothing: it is a transient notice, like a tooltip, and having
     // the preview box scoot sideways and back on every copy is worse than letting a
     // two-second overlay pass in front of it.
-    const w = (this.collapsed || this._peeking) ? 0 : Math.round(this.getBoundingClientRect().width);
+    // Nor does the panel region: it is not on the right edge.
+    const w = (this.collapsed || this._peeking || this.region) ? 0 : Math.round(this.getBoundingClientRect().width);
     try {
       const s = document.documentElement.style;
       s.setProperty('--wt-sidebar-w', w + 'px');
@@ -994,8 +1020,8 @@ class WebtmuxSidebar extends LitElement {
   // Close and hand the keyboard back to the view, with no browse to accept or undo
   // — the marks' and the clipboard's Escape. Pinned, the panel stays.
   dismissQuiet() {
-    if (this.pinned) { this.focusPanel(); return; }
-    this.collapsed = true;
+    if (this.pinned && !this.region) { this.focusPanel(); return; }
+    if (!this.region) this.collapsed = true;   // in the panel region it stays
     try { this.unit?.manager?.focusedView?.focus?.(); } catch (e) { /* nothing focusable */ }
   }
 
@@ -1029,6 +1055,7 @@ class WebtmuxSidebar extends LitElement {
   peek({ tag = '', key = '' } = {}) {
     this._peekTag = tag;
     this._lightRow(key);
+    if (this.region) return;   // the panel region shows one panel, picked by the host
     if (!this.collapsed && !this._peeking) return;   // already on screen for real
     if (this._peeking) { this._armPeekTimer(); return; }   // a second one re-arms it
     this._peeking = true;
@@ -2183,7 +2210,7 @@ class WebtmuxSidebar extends LitElement {
     // this is the moment it becomes real (and enters the recents strip); a SESSION
     // browse already switched for real, and focusing the unit records it as before.
     const mgr = this.unit?.manager;
-    if (this.pinned) {
+    if (this.pinned || this.region) {
       this._acceptInPlace(mgr?.hover.windowId, mgr?.hover.session);
       return;
     }
@@ -2223,7 +2250,7 @@ class WebtmuxSidebar extends LitElement {
   dismissDiscard() {
     const b = this._baseline;
     this._baseline = null;
-    this.collapsed = true;
+    if (!this.region) this.collapsed = true;   // in the panel region it stays
     // Drop the window preview outright — it never touched tmux, so "undo" is just
     // restoring the region. A session browse DID switch for real, so that still has
     // to be walked back (_revertTo).

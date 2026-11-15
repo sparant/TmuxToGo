@@ -374,7 +374,7 @@ export class SidebarCopy {
   // going here, as a click on a window row does.
   chooseMark(id, { keys = false } = {}) {
     this.markCursor = id;
-    if (keys && !this.host.pinned) {
+    if (keys && !this.host.pinned && !this.host.region) {
       this.host.collapsed = true;
       this.mgr?.chooseMark(id, { focus: true });
       return;

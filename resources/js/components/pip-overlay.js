@@ -53,6 +53,7 @@ import {
   dragThick, BAR_THICK_DEFAULT,
 } from '../preview-slots.js';
 import { labelPrefs, windowLabel } from '../window-label.js';
+import { tileGrid } from '../panel-region.js';
 import {
   terminalContentBox, cropBox, fitTransform, CropTracker, sameBox,
 } from '../content-bounds.js';
@@ -72,6 +73,11 @@ class WebtmuxPip extends LitElement {
     mode: { type: String, reflect: true },
     // Which edge the docked bar is on (reflected for the harness / debugging).
     edge: { type: String, reflect: true },
+    // Where the preview is drawn: 'normal' (the bar and the corner boxes), 'region'
+    // (every previewed window as a grid in a native host's panel region) or 'parked'
+    // (nothing drawn while the region shows another panel). Set by panel-host.js;
+    // each window keeps its own slot throughout, so 'normal' puts them all back.
+    placement: { type: String, reflect: true },
     _wins: { state: true },     // [{windowId, session, label, index, name, slot}]
     _hidden: { state: true },   // true = tucked away (set kept, nothing drawn)
     _stale: { state: true },    // Set<windowId> of windows whose captures stopped
@@ -124,6 +130,28 @@ class WebtmuxPip extends LitElement {
       border-width: 0 0 0 1px; flex-direction: column;
     }
 
+    /* In a native host's panel region (placement 'region'): the region's rectangle,
+       every previewed window in a grid (--cols, --tile-h from tileGrid), no dock or
+       hide controls, no grip. */
+    .bar[edge='region'] {
+      left: var(--wt-panel-x, 0px); top: var(--wt-panel-y, 0px);
+      width: var(--wt-panel-w, 0px); height: var(--wt-panel-h, 0px);
+      border-width: 0; flex-direction: column; z-index: 40;
+    }
+    .bar[edge='region'] .tiles {
+      display: grid;
+      grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr));
+      grid-auto-rows: var(--tile-h, 200px);
+      align-content: start;
+      overflow-y: auto; overflow-x: hidden; padding: 8px;
+    }
+    .bar[edge='region'] .ptile { width: 100%; height: 100%; }
+    .bar[edge='region'] .tbtn.corner, .bar[edge='region'] .tbtn.tobar { display: none; }
+    .bar .empty {
+      margin: auto; padding: 16px; max-width: 32em; text-align: center;
+      color: #8fa3c8; font-size: 13px; line-height: 1.5;
+    }
+
     /* The resize GRIP: a thin strip along the bar's INNER edge (the one facing the
        terminal). Drag it to set the bar's thickness; double-click to reset it. It sits
        above the tiles so a tile's own drag (reorder / undock) never starts from it. */
@@ -157,22 +185,27 @@ class WebtmuxPip extends LitElement {
        publishing the width it occupies, 0 when closed) and — new, now that both can be
        on screen at once — the space the docked BAR reserved. A PiP box that floats over
        the bar would be covering the one surface that was built not to cover anything. */
+    /* …and a native host's insets (--wt-host-inset-*, which also keep them out of a
+       panel region and its hinge; see js/panel-region.js). */
     .pipbox[corner='tl'] {
-      top: calc(var(--wt-toolbar-h, 44px) + var(--wt-preview-top, 0px) + 12px);
-      left: calc(var(--wt-preview-left, 0px) + 16px);
+      top: calc(var(--wt-toolbar-h, 44px) + var(--wt-host-inset-top, 0px) + var(--wt-preview-top, 0px) + 12px);
+      left: calc(var(--wt-host-inset-left, 0px) + var(--wt-preview-left, 0px) + 16px);
     }
     .pipbox[corner='tr'] {
-      top: calc(var(--wt-toolbar-h, 44px) + var(--wt-preview-top, 0px) + 12px);
-      right: calc(var(--wt-sidebar-w, 0px) + var(--wt-preview-right, 0px) + 16px);
+      top: calc(var(--wt-toolbar-h, 44px) + var(--wt-host-inset-top, 0px) + var(--wt-preview-top, 0px) + 12px);
+      right: calc(var(--wt-host-inset-right, 0px) + var(--wt-sidebar-w, 0px) + var(--wt-preview-right, 0px) + 16px);
     }
     .pipbox[corner='bl'] {
-      bottom: calc(var(--wt-preview-bottom, 0px) + 16px);
-      left: calc(var(--wt-preview-left, 0px) + 16px);
+      bottom: calc(var(--wt-host-inset-bottom, 0px) + var(--wt-preview-bottom, 0px) + 16px);
+      left: calc(var(--wt-host-inset-left, 0px) + var(--wt-preview-left, 0px) + 16px);
     }
     .pipbox[corner='br'] {
-      bottom: calc(var(--wt-preview-bottom, 0px) + 16px);
-      right: calc(var(--wt-sidebar-w, 0px) + var(--wt-preview-right, 0px) + 16px);
+      bottom: calc(var(--wt-host-inset-bottom, 0px) + var(--wt-preview-bottom, 0px) + 16px);
+      right: calc(var(--wt-host-inset-right, 0px) + var(--wt-sidebar-w, 0px) + var(--wt-preview-right, 0px) + 16px);
     }
+    /* A box narrower than its 360px when the space between the insets is (a phone, a
+       half screen), so it never hangs past them. */
+    .pipbox.on { max-width: calc(100vw - var(--wt-host-inset-left, 0px) - var(--wt-host-inset-right, 0px) - var(--wt-sidebar-w, 0px) - 32px); }
 
     /* Self-preview HINT: a corner box holding the very window the FOCUSED pane is
        already showing is a live copy of what is right in front of you. We don't blank it
@@ -425,6 +458,7 @@ class WebtmuxPip extends LitElement {
   constructor() {
     super();
     this.mode = 'off';
+    this.placement = 'normal';
     // The bar's EDGE is a shared 'pip' pref → StateStore, as is `corner` — which is no
     // longer where "the" box lives (each pipped window names its own corner) but which
     // corner a NEW pip prefers, and how a pre-slot blob is read back. The window SET +
@@ -570,6 +604,21 @@ class WebtmuxPip extends LitElement {
     this._ensurePolling();
     this.cache?.request([id], true);   // prime a capture immediately
     this._changed();
+    if (!this._restoring) this._wanted();
+  }
+
+  // Asked for while parked (a window added, the preview shown): the panel host puts
+  // the preview in the region (panel-host.js).
+  _wanted() {
+    if (this.placement !== 'parked') return;
+    try { window.dispatchEvent(new CustomEvent('webtmux-preview-wanted')); } catch (e) {}
+  }
+
+  // The panel region changed size: re-grid and re-letterbox.
+  regionResized() {
+    if (this.placement !== 'region') return;
+    this.requestUpdate();
+    this.updateComplete.then(() => this._rescaleAll());
   }
 
   // Remove a window from the preview.
@@ -629,6 +678,7 @@ class WebtmuxPip extends LitElement {
     // otherwise they'd sit blank until the next 1.5s poll tick.
     if (!v && this._wins.length) this.cache?.request(this._wins.map((w) => w.windowId), true);
     this._changed();
+    if (!v && !this._restoring) this._wanted();
   }
   toggleHidden() { this.setHidden(!this._hidden); }
 
@@ -672,11 +722,15 @@ class WebtmuxPip extends LitElement {
   willUpdate() {
     // Is anything drawn at all? Derived BEFORE render so the reflected `mode` attribute
     // is correct this frame, and so _syncTiles knows whether to build or tear down.
-    this._on = !this._hidden && this._wins.length > 0;
+    this._on = !this._hidden && this._wins.length > 0 && this.placement !== 'parked';
     this.mode = this._on ? 'on' : 'off';
   }
 
-  updated() {
+  updated(changed) {
+    // A new surface rebuilds every tile (see _syncTiles): prime fresh captures.
+    if (changed?.has('placement') && changed.get('placement') !== undefined && this._on) {
+      this.cache?.request(this._wins.map((w) => w.windowId), true);
+    }
     // Keep the imperative xterm tiles, reserved space, and scaling in sync with the
     // current placement after every render.
     this._syncTiles();
@@ -689,21 +743,36 @@ class WebtmuxPip extends LitElement {
   // imperatively-built tiles, so a container that Lit is free to recreate is a container
   // that can lose a live terminal on an unrelated re-render; a stable one cannot.
   render() {
-    const bar = this._on ? barWins(this._wins) : [];
-    const corners = this._on ? cornerOccupancy(this._wins) : new Map();
+    // In the panel region every window is drawn in the one grid, and the region is
+    // drawn even with nothing in it (it is the panel the host asked for).
+    const region = this.placement === 'region';
+    const bar = this._on ? (region ? this._wins : barWins(this._wins)) : [];
+    const corners = this._on && !region ? cornerOccupancy(this._wins) : new Map();
+    let style = `--bar-thick: ${this._thick}px`;
+    if (region) {
+      const rs = document.documentElement.style;
+      const w = parseFloat(rs.getPropertyValue('--wt-panel-w')) || 0;
+      const h = parseFloat(rs.getPropertyValue('--wt-panel-h')) || 0;
+      const g = tileGrid(bar.length, w - 16, h - 16);
+      style += `; --cols: ${g.cols}; --tile-h: ${Math.floor(g.tileH)}px`;
+    }
+    const empty = !this._wins.length
+      ? `No windows in the preview yet. ${chord('I')} on a window, or the preview button, adds the one you are looking at.`
+      : 'The preview is hidden. Show it again from the toolbar.';
     return html`
       <link rel="stylesheet" href=${XTERM_CSS} />
       <div
-        class="bar ${bar.length ? 'on' : ''} ${this._dragId ? 'dragging' : ''}"
-        edge=${this.edge}
-        style="--bar-thick: ${this._thick}px"
+        class="bar ${bar.length || region ? 'on' : ''} ${this._dragId ? 'dragging' : ''}"
+        edge=${region ? 'region' : this.edge}
+        style=${style}
         @dragover=${this._onBarDragOver}
         @dragleave=${this._onBarDragLeave}
         @drop=${this._onBarDrop}
       >
-        ${bar.length ? this._barChrome() : ''}
+        ${bar.length && !region ? this._barChrome() : ''}
+        ${region && !bar.length ? html`<div class="empty">${empty}</div>` : ''}
         <div class="tiles" data-slot="bar"></div>
-        ${bar.length ? html`<div
+        ${bar.length && !region ? html`<div
           class="grip ${this._resize ? 'active' : ''}"
           aria-label="Resize preview bar"
           @pointerdown=${this._onGripDown}
@@ -831,10 +900,12 @@ class WebtmuxPip extends LitElement {
     // in its new container rather than re-parented: an xterm carries measurement state
     // tied to where it is laid out, and the capture cache still holds this window's last
     // screen, so a fresh tile repaints from it in the same frame it is created.
+    // In the panel region every window is drawn in the bar's grid, whatever its slot.
+    const slotOf = (w) => (this.placement === 'region' ? BAR : w.slot);
     for (const [slot, host] of hosts) {
       for (const el of [...host.children]) {
         const w = this._wins.find((x) => x.windowId === el.dataset.window);
-        if (!w || w.slot !== slot) { this._teardownTerm(el.dataset.window); el.remove(); }
+        if (!w || slotOf(w) !== slot) { this._teardownTerm(el.dataset.window); el.remove(); }
       }
     }
     // …and sweep any terminal whose tile is no longer in the tree at all (a corner box
@@ -846,7 +917,7 @@ class WebtmuxPip extends LitElement {
 
     // Add / reorder tiles to match the set order within each surface.
     for (const [slot, host] of hosts) {
-      const want = this._wins.filter((w) => w.slot === slot);
+      const want = this._wins.filter((w) => slotOf(w) === slot);
       want.forEach((w, i) => {
         let el = [...host.children].find((c) => c.dataset.window === w.windowId);
         if (!el) el = this._buildTile(w);
@@ -1054,6 +1125,8 @@ class WebtmuxPip extends LitElement {
   // be renumbered around the one that moved.
 
   _onTileDragStart(e, w) {
+    // The region's grid is not the bar: nothing to reorder or dock into there.
+    if (this.placement === 'region') { e.preventDefault(); return; }
     this._dragId = w.windowId;
     this._dropIndex = -1;
     this._tip.leave();
@@ -1455,7 +1528,7 @@ class WebtmuxPip extends LitElement {
     this.cache?.addEventListener('update', this._onCacheUpdate);
     this._pollTimer = setInterval(() => {
       const ids = this._wins.map((w) => w.windowId);
-      if (!ids.length) return;
+      if (!ids.length || this.placement === 'parked') return;
       this.cache?.request(ids, true);   // keep every preview live
       this._checkStale();
     }, POLL_MS);
@@ -1577,7 +1650,7 @@ class WebtmuxPip extends LitElement {
   // floating corner box reserves nothing — that is the difference between the two.
   _applySpace() {
     const vars = { top: '0px', bottom: '0px', left: '0px', right: '0px' };
-    if (this._on && this._wins.some((w) => w.slot === BAR)) vars[this.edge] = this._thick + 'px';
+    if (this._on && this.placement === 'normal' && this._wins.some((w) => w.slot === BAR)) vars[this.edge] = this._thick + 'px';
     try {
       const s = document.documentElement.style;
       s.setProperty('--wt-preview-top', vars.top);

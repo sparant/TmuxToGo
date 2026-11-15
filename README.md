@@ -1194,11 +1194,15 @@ the page is exactly as before: no URL, storage key or server option turns it on.
     ```json
     { "type": "hello", "bridge": 1,
       "commands": ["toggleSidebar", "toggleCopyMode", "toggleTools", "openStatus", "showPanel"],
+      "features": ["panelRegion"],
       "state": { "copyMode": false, "bufferCount": 0, "sidebarOpen": false, "toolsOpen": false,
                  "previewCount": 0, "previewHidden": false, "link": "live", "panel": null } }
     ```
     A page that has not said `hello` within a few seconds of loading has no bridge (release
-    v0.5.0 and earlier): show it as it is.
+    v0.5.0 and earlier): show it as it is. `features` lists what the page can do beyond the
+    commands; `panelRegion` means `panelRegion`, `hinge` and `showPanel` act (see *Panel
+    region*). A `hello` without `features` is a version-1 page from before the panel region:
+    it stores those fields, `showPanel` answers `false` and `panel` stays `null`.
   - `state`, whenever one of the fields changes, by any route (the page's own buttons, a
     keyboard chord, tmux, the server, or a command): at most one per animation frame (with
     a 100 ms fallback while no frames are drawn), never one equal to the last one sent, and
@@ -1218,8 +1222,8 @@ the page is exactly as before: no URL, storage key or server option turns it on.
 **State fields.** `copyMode` (the focused pane is in tmux copy mode), `bufferCount` (copy
 buffers holding something), `sidebarOpen`, `toolsOpen` (the ⋯ tools are out), `previewCount`
 (windows in the preview), `previewHidden`, `link` (`live`, `slow` or `lost`: the status
-gear's connection state), `panel` (what the panel region shows; always `null` in this
-version).
+gear's connection state), `panel` (what the panel region shows: `null` with no region in
+the profile, `none` for a region showing nothing, else `sidebar`, `preview` or `expose`).
 
 **Profile fields.**
 
@@ -1228,8 +1232,8 @@ version).
 | `toolbar` | `full`, `recents` | `full` | `recents`: the toolbar row is the recents strip; the tools always open in the tray under it |
 | `hostControls` | any of `status`, `tools`, `mode`, `sidebar` | `[]` | hides those page controls (status gear, ⋯, NORMAL/COPY, sidebar toggle); one not named stays |
 | `insets` | `{ top, right, bottom, left }` in CSS px | all `0` | the page's chrome keeps inside them (`--wt-host-inset-*`) |
-| `panelRegion` | `null` or `{ x, y, width, height }` in CSS px | `null` | stored; not acted on yet |
-| `hinge` | `null` or `{ x, y, width, height }` | `null` | stored; not acted on yet |
+| `panelRegion` | `null` or `{ x, y, width, height }` in CSS px | `null` | the terminals keep out of it and one panel fills it (see *Panel region*) |
+| `hinge` | `null` or `{ x, y, width, height }` in CSS px | `null` | with a `panelRegion`: kept empty, the terminals keep out of it too; alone, nothing |
 
 With the status gear hidden, `openStatus` opens its menu at the top right, under the
 toolbar; with ⋯ hidden or `toolbar: 'recents'`, the tools hang in the tray there.
@@ -1237,7 +1241,46 @@ toolbar; with ⋯ hidden or `toolbar: 'recents'`, the tools hang in the tray the
 **Commands.** `toggleSidebar`, `toggleCopyMode`, `toggleTools` (each does what the page's
 own button does), `openStatus` (opens the status menu; called again, closes it),
 `showPanel(name)` with `name` one of `sidebar`, `preview`, `expose`, `none`, passed as the
-second argument (`command('showPanel', 'sidebar')`); it answers `false` in this version.
+second argument (`command('showPanel', 'sidebar')`): `true` when the panel region now shows
+that panel (or nothing, for `none`), `false` for any other name, when the profile has no
+usable `panelRegion`, or before the page is up.
+
+**Panel region.** For a screen split in two (an open foldable: terminals in one half, a
+panel in the other, a hinge between). Code: `resources/js/panel-region.js` (geometry),
+`resources/js/panel-host.js`.
+
+- *Coordinates.* `panelRegion` and `hinge` are rectangles in CSS px of the page's viewport
+  (the web view), origin top left: the space of `position: fixed` and
+  `getBoundingClientRect()`. They are absolute, so the page recomputes the layout on every
+  `setProfile` and whenever its viewport changes size; on a rotation or a fold the app sends
+  the new rectangles. Parts outside the viewport are ignored; a region wholly outside it, or
+  wholly inside the hinge, counts as no region.
+- *The terminals keep out.* The page cuts its terminal area back from the region and then the
+  hinge, each on the side that leaves the most room, so the region may be below, beside,
+  above or left of the terminals (book and laptop poses alike). The terminals really shrink:
+  xterm refits and tmux is resized; nothing is drawn under the panel. The toolbar stays with
+  the terminals (with a region on the right it spans only the left part). Floating chrome —
+  the floating sidebar, the tools tray, the status menu, the preview bar and corner boxes —
+  keeps out of the region and the hinge as it keeps inside the insets.
+- *The panel* fills the region. If the region overlaps the hinge, the overlap is cut off (the
+  larger remaining piece is kept); the hinge itself is left empty. The page does not apply
+  `insets` inside the region: the app sizes the region to what is usable.
+- *One panel at a time.* A region starts empty (`panel: "none"`), including on load with a
+  region in the init profile: the app chooses with `showPanel`. While a region exists, the
+  windows sidebar and Exposé always open in it, by any route (the page's own buttons and
+  chords, `toggleSidebar`), replacing what was there; closing them leaves it empty. The
+  preview is drawn in the region only while it is the panel, as a grid of all its windows
+  (corner-pinned ones too); otherwise it is not drawn, and adding a window to it, or showing
+  it, brings it into the region. `showPanel('preview')` also un-hides a hidden preview.
+- *Beside, not over.* A panel in the region does not close on a tap in a terminal, does not
+  take the keyboard when it is shown (the terminal keeps focus, so the system keyboard stays
+  up), and takes it only when it is tapped. A pick in the sidebar or in Exposé switches the
+  window and the panel stays.
+- *`showPanel('none')`* empties the region, and the terminals still keep out of it: the app
+  may draw a native key row or let the system keyboard cover it there.
+- *The region going* (`panelRegion: null`) gives the terminals the space back and puts each
+  panel back where it was and as it was before the region came (an open floating or mounted
+  sidebar, the preview's bar edge and corner boxes, an open Exposé), with no reload.
 
 **The version rule.** Versions are additive. A later version adds fields, commands and
 messages and raises `bridge`; it never renames or changes what an earlier one defined. The

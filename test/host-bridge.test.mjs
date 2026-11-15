@@ -180,7 +180,7 @@ test('an unknown command, or one sent before the page is up, returns false', () 
   assert.deepEqual(calls, []);
 });
 
-test('showPanel is declared, checks its name, and answers false in version 1', () => {
+test('showPanel is declared, checks its name, and answers false with no panel region', () => {
   const { manager } = fakePage();
   const b = createHostBridge({ handler: recorder(), schedule: frames().schedule });
   b.attach(manager);
@@ -188,6 +188,43 @@ test('showPanel is declared, checks its name, and answers false in version 1', (
     assert.equal(b.command('showPanel', a), false);
   }
   assert.ok(COMMANDS.includes('showPanel'));
+});
+
+test('with panels injected: profile, showPanel, attach and state.panel go to them', async () => {
+  const { manager } = fakePage();
+  const h = recorder();
+  const f = frames();
+  const root = fakeRoot();
+  const seen = { applied: [], shown: [], attached: null };
+  let panel = null;
+  const panels = {
+    apply(p) { seen.applied.push(p); panel = p.panelRegion ? 'none' : null; },
+    attach(m, onChange) { seen.attached = { m, onChange }; },
+    show(name) { if (panel === null) return false; seen.shown.push(name); panel = name; seen.attached.onChange(); return true; },
+    get panel() { return panel; },
+  };
+  const region = { x: 0, y: 481, width: 669, height: 470 };
+  const b = createHostBridge({ handler: h, schedule: f.schedule, root, panels, init: { v: 1, profile: { panelRegion: region } } });
+  b.attach(manager);
+  await tick();
+  assert.equal(seen.attached.m, manager);
+  // The panels set the inset variables, not the bridge.
+  assert.deepEqual(root.vars, {});
+  assert.deepEqual(seen.applied.at(-1).panelRegion, region);
+  assert.equal(h.msgs[0].type, 'hello');
+  assert.deepEqual(h.msgs[0].features, ['panelRegion'], 'hello advertises the panel region');
+  assert.equal(h.msgs[0].state.panel, 'none');
+  assert.equal(b.command('showPanel', 'sidebar'), true);
+  assert.equal(b.command('showPanel', { name: 'expose' }), true);
+  assert.equal(b.command('showPanel', 'bogus'), false);
+  assert.deepEqual(seen.shown, ['sidebar', 'expose']);
+  f.run();
+  assert.equal(h.msgs.at(-1).type, 'state');
+  assert.equal(h.msgs.at(-1).state.panel, 'expose');
+  assert.equal(b.getState().panel, 'expose');
+  b.setProfile({ panelRegion: null });
+  assert.equal(b.command('showPanel', 'sidebar'), false);
+  assert.equal(b.getState().panel, null);
 });
 
 test('panelRegion and hinge are stored on the profile', () => {

@@ -17,8 +17,25 @@
 //     (a marker on window and the same xterm survive), and panel goes back to null;
 //     the region coming back shrinks them again.
 //
+// Part 2 — one panel at a time in the region, on a page loaded with the region in its
+// init profile:
+//   • hello says panel 'none' and nothing is drawn in the region;
+//   • showPanel('sidebar' | 'preview' | 'expose') answers true, the panel fills the
+//     region and replaces the one before, state.panel follows; the terminals stay out;
+//   • showing a panel does not take the keyboard from the terminal, and a tap in a
+//     terminal does not close it; a tap on an Exposé tile switches the window and
+//     Exposé stays; the page's own ⌃⌥W puts the sidebar in the region;
+//   • a window added to the parked preview brings the preview up; corner-pinned
+//     windows are drawn in the region's grid too;
+//   • showPanel('none') empties the region and the terminals still keep out of it;
+//     unknown names and showPanel without a region answer false;
+//   • the region going puts back what was there before it came: the open floating
+//     sidebar, the preview's bar tile at its edge and its corner box, with no reload;
+//   • corner boxes keep inside the host's insets.
+//
 // BREAK=layout serves panel-host.js with the region's insets not applied (only the
-// host's own): part 1 must then fail. Run exactly like run.sh does, with
+// host's own): part 1 must then fail. BREAK=placement serves it with the panels' region
+// placement switched off: part 2 must then fail. Run exactly like run.sh does, with
 // DRIVER=verify-panel-region.js.
 const { chromium } = require('playwright');
 const { execFileSync } = require('child_process');
@@ -133,6 +150,14 @@ async function newPage(browser, opts, profile, errors) {
       await route.fulfill({ response: res, body });
     });
   }
+  if (process.env.BREAK === 'placement') {
+    await ctx.route('**/js/panel-host.js', async (route) => {
+      const res = await route.fetch();
+      let body = await res.text();
+      body = body.replace('const place = () => {', 'const place = () => { return;');
+      await route.fulfill({ response: res, body });
+    });
+  }
   await ctx.addInitScript(fakeHost, profile);
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(String(e)));
@@ -192,6 +217,250 @@ async function part1(browser, label, pose, opts, errors) {
   return { ctx, page, full };
 }
 
+// ---- part 2: the panels in the region ----------------------------------------------
+
+// What is drawn where: each panel's rectangle (null when not on screen), the
+// preview's tiles, and who has the keyboard.
+const panels = (page) => page.evaluate(() => {
+  const R = (r) => ({ x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) });
+  const on = (el) => !!el && getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().width > 0;
+  const m = window.splitManager;
+  const sb = m.sidebar;
+  const bar = m.pip.shadowRoot.querySelector('.bar');
+  const back = m.expose.shadowRoot.querySelector('.backdrop');
+  const ae = document.activeElement;
+  return {
+    sidebar: on(sb) ? R(sb.getBoundingClientRect()) : null,
+    sidebarRegion: sb.classList.contains('wt-panel-region'),
+    bar: on(bar) && bar.classList.contains('on') ? { ...R(bar.getBoundingClientRect()), edge: bar.getAttribute('edge') } : null,
+    barTiles: [...m.pip.shadowRoot.querySelectorAll('.bar .ptile')].map((t) => R(t.getBoundingClientRect())),
+    barEmpty: !!m.pip.shadowRoot.querySelector('.bar .empty'),
+    corners: [...m.pip.shadowRoot.querySelectorAll('.pipbox.on')].map((b) => ({ corner: b.getAttribute('corner'), ...R(b.getBoundingClientRect()) })),
+    placement: m.pip.placement,
+    slots: m.pip._wins.map((w) => `${w.windowId}@${w.slot}`),
+    expose: m.expose.open && on(back) ? R(back.getBoundingClientRect()) : null,
+    exposeTiles: m.expose.open ? m.expose.shadowRoot.querySelectorAll('.tile').length : 0,
+    termHasKeys: !!ae && ae.classList.contains('xterm-helper-textarea'),
+    active: ae ? (ae.tagName + '.' + (ae.className || '')).slice(0, 60) : null,
+    win: m.focusedUnit.layout?.activeWindowId || '',
+    marker: window.__marker || null,
+  };
+});
+const same = (a, b) => !!a && !!b && Math.abs(a.x - b.x) <= 1 && Math.abs(a.y - b.y) <= 1
+  && Math.abs(a.width - b.width) <= 1 && Math.abs(a.height - b.height) <= 1;
+const inside = (a, b) => a.x >= b.x - 1 && a.y >= b.y - 1 && a.x + a.width <= b.x + b.width + 1 && a.y + a.height <= b.y + b.height + 1;
+
+async function touchTap(cdp, { x, y }) {
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+  await sleep(40);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await sleep(500);
+}
+// A tap in the middle of the focused terminal.
+async function tapTerminal(page, cdp) {
+  const at = await page.evaluate(() => {
+    const r = window.splitManager.focusedUnit.terminalEl.getBoundingClientRect();
+    return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+  });
+  await touchTap(cdp, at);
+}
+const focusTerminal = (page) => page.evaluate(() => window.splitManager.focusedUnit.terminal.focus());
+async function until(page, pred, ms = 3000) {
+  const t0 = Date.now();
+  let p = null;
+  while (Date.now() - t0 < ms) {
+    p = await panels(page);
+    if (pred(p)) return p;
+    await sleep(120);
+  }
+  return p;
+}
+// Two windows of the server to put in the preview.
+const twoWindows = (page) => page.evaluate(() => {
+  const l = window.splitManager.focusedUnit.layout;
+  const ws = (l?.windows || []).filter((w) => w.id !== l.activeWindowId).slice(0, 2);
+  return ws.map((w) => ({ id: w.id, meta: { index: w.index, name: w.name, session: l.sessionName } }));
+});
+
+async function part2(browser, label, pose, opts, errors) {
+  const { ctx, page } = await newPage(browser, opts, profileOf(pose), errors);
+  await page.goto(URL, { waitUntil: 'domcontentloaded' });
+  await sleep(3500);
+  const cdp = await ctx.newCDPSession(page);
+  await page.evaluate(() => { window.__marker = 'no-reload'; });
+  const region = pose.panelRegion;
+
+  const hello = (await msgs(page)).find((x) => x.m.type === 'hello')?.m;
+  check(`${label}: hello from a page loaded with a region says panel 'none'`, hello?.state?.panel === 'none', JSON.stringify(hello?.state));
+  check(`${label}: hello advertises the panel region`, JSON.stringify(hello?.features) === '["panelRegion"]', JSON.stringify(hello?.features));
+  let p = await panels(page);
+  check(`${label}: nothing is drawn in the region at first`, !p.sidebar && !p.bar && !p.expose && p.corners.length === 0, JSON.stringify(p));
+
+  // ---- sidebar ----
+  await focusTerminal(page);
+  check(`${label}: showPanel('sidebar') answers true`, (await cmd(page, 'showPanel', 'sidebar')) === true);
+  p = await until(page, (x) => x.sidebar);
+  let st = await stateUntil(page, (s) => s.panel === 'sidebar');
+  check(`${label}: the sidebar fills the region`, same(p.sidebar, region) && p.sidebarRegion, `sidebar=${JSON.stringify(p.sidebar)}`);
+  check(`${label}: state says panel 'sidebar', sidebarOpen`, st?.panel === 'sidebar' && st.sidebarOpen === true, JSON.stringify(st));
+  check(`${label}: showing the sidebar left the keyboard in the terminal`, p.termHasKeys, `active=${p.active}`);
+  await terminalsOut(page, `${label}, sidebar shown`, pose);
+  await tapTerminal(page, cdp);
+  p = await panels(page);
+  st = await lastState(page);
+  check(`${label}: a tap in the terminal does not close the sidebar`, same(p.sidebar, region) && st?.panel === 'sidebar', JSON.stringify({ sb: p.sidebar, panel: st?.panel }));
+  await page.screenshot({ path: `/src/screenshots/verify/panel-${label}-sidebar.png` });
+
+  // ---- preview (empty), then windows added ----
+  check(`${label}: showPanel('preview') answers true`, (await cmd(page, 'showPanel', 'preview')) === true);
+  p = await until(page, (x) => x.bar && !x.sidebar);
+  st = await stateUntil(page, (s) => s.panel === 'preview');
+  check(`${label}: the preview replaces the sidebar and fills the region`, same(p.bar, region) && p.bar.edge === 'region' && !p.sidebar,
+    JSON.stringify({ bar: p.bar, sb: p.sidebar }));
+  check(`${label}: …an empty preview says so`, p.barEmpty && p.barTiles.length === 0);
+  check(`${label}: state says panel 'preview', sidebar closed`, st?.panel === 'preview' && st.sidebarOpen === false, JSON.stringify(st));
+  const wins = await twoWindows(page);
+  await page.evaluate((w) => {
+    window.splitManager.pip.addWindow(w[0].id, w[0].meta);
+    if (w[1]) window.splitManager.pip.addWindow(w[1].id, w[1].meta, 'tr');
+  }, wins);
+  p = await until(page, (x) => x.barTiles.length === wins.length, 4000);
+  check(`${label}: bar and corner windows are drawn in the region's grid, no corner box`, wins.length === 2 && p.barTiles.length === 2
+    && p.barTiles.every((t) => inside(t, region)) && p.corners.length === 0, JSON.stringify({ tiles: p.barTiles, corners: p.corners, slots: p.slots }));
+  // Every tile paints its window's screen (from the shared capture cache).
+  const painted = async () => page.evaluate((ids) => ids.map((id) => {
+    const rec = window.splitManager.pip._terms.get(id);
+    if (!rec) return 0;
+    const b = rec.term.buffer.active;
+    let n = 0;
+    for (let i = 0; i < b.length; i++) n += (b.getLine(i)?.translateToString(true) || '').trim().length;
+    return n;
+  }), wins.map((w) => w.id));
+  let ink = await painted();
+  for (let i = 0; i < 20 && !ink.every((n) => n > 0); i++) { await sleep(250); ink = await painted(); }
+  check(`${label}: each tile in the region shows its window's screen`, ink.length === 2 && ink.every((n) => n > 0), `chars per tile: ${ink}`);
+  await terminalsOut(page, `${label}, preview shown`, pose);
+  await tapTerminal(page, cdp);
+  st = await lastState(page);
+  p = await panels(page);
+  check(`${label}: a tap in the terminal does not close the preview`, st?.panel === 'preview' && !!p.bar, JSON.stringify({ panel: st?.panel }));
+  await page.screenshot({ path: `/src/screenshots/verify/panel-${label}-preview.png` });
+
+  // ---- Exposé ----
+  await focusTerminal(page);
+  check(`${label}: showPanel('expose') answers true`, (await cmd(page, 'showPanel', 'expose')) === true);
+  p = await until(page, (x) => x.expose && x.exposeTiles > 0, 4000);
+  st = await stateUntil(page, (s) => s.panel === 'expose');
+  check(`${label}: Exposé replaces the preview and fills the region`, same(p.expose, region) && !p.bar && p.corners.length === 0 && p.placement === 'parked',
+    JSON.stringify({ ex: p.expose, bar: p.bar, placement: p.placement }));
+  check(`${label}: …with its tiles, state panel 'expose'`, p.exposeTiles > 0 && st?.panel === 'expose', `tiles=${p.exposeTiles} panel=${st?.panel}`);
+  check(`${label}: showing Exposé left the keyboard in the terminal`, p.termHasKeys, `active=${p.active}`);
+  await terminalsOut(page, `${label}, Exposé shown`, pose);
+  await tapTerminal(page, cdp);
+  p = await panels(page);
+  check(`${label}: a tap in the terminal does not close Exposé`, !!p.expose && (await lastState(page))?.panel === 'expose');
+  // Tap a tile of another window: the window switches, Exposé stays.
+  const before = p.win;
+  const tileAt = await page.evaluate((cur) => {
+    const tiles = [...window.splitManager.expose.shadowRoot.querySelectorAll('.tile')];
+    const t = tiles.find((x) => x.dataset.window && x.dataset.window !== cur && x.dataset.window.startsWith('@'));
+    if (!t) return null;
+    const r = t.getBoundingClientRect();
+    return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + Math.min(r.height / 2, 40)), id: t.dataset.window };
+  }, before);
+  if (tileAt) await touchTap(cdp, tileAt);
+  p = await until(page, (x) => x.win === tileAt?.id, 4000);
+  check(`${label}: tapping an Exposé tile switches the window and Exposé stays`, !!tileAt && p.win === tileAt.id && !!p.expose,
+    JSON.stringify({ want: tileAt?.id, got: p.win, ex: !!p.expose }));
+  // …and the keys are the terminal's again: a typed letter does not go to Exposé's filter.
+  await page.keyboard.press('q');
+  await sleep(200);
+  const q = await page.evaluate(() => window.splitManager.expose._query || '');
+  check(`${label}: after the pick, typing goes to the terminal, not Exposé's filter`, q === '', `filter=${JSON.stringify(q)}`);
+  await page.keyboard.press('Backspace');
+  await page.screenshot({ path: `/src/screenshots/verify/panel-${label}-expose.png` });
+  // The page's own chord: the sidebar into the region, in Exposé's place.
+  await focusTerminal(page);
+  await page.keyboard.press('Control+Alt+KeyW');
+  p = await until(page, (x) => x.sidebar && !x.expose);
+  st = await stateUntil(page, (s) => s.panel === 'sidebar');
+  check(`${label}: the page's ⌃⌥W puts the sidebar in the region, in Exposé's place`, same(p.sidebar, region) && !p.expose && st?.panel === 'sidebar',
+    JSON.stringify({ sb: p.sidebar, ex: !!p.expose, panel: st?.panel }));
+
+  // ---- a window added while the preview is parked brings it up ----
+  const extra = await page.evaluate(() => {
+    const m = window.splitManager, l = m.focusedUnit.layout;
+    const w = (l?.windows || []).find((x) => !m.pip.hasWindow(x.id));
+    if (!w) return null;
+    m.pip.addWindow(w.id, { index: w.index, name: w.name, session: l.sessionName });
+    return w.id;
+  });
+  st = await stateUntil(page, (s) => s.panel === 'preview');
+  p = await panels(page);
+  check(`${label}: a window added to the parked preview shows the preview`, !!extra && st?.panel === 'preview' && !!p.bar && !p.sidebar,
+    JSON.stringify({ extra, panel: st?.panel }));
+  await page.evaluate((id) => window.splitManager.pip.removeWindow(id), extra);
+
+  // ---- none ----
+  check(`${label}: showPanel('none') answers true`, (await cmd(page, 'showPanel', 'none')) === true);
+  p = await until(page, (x) => !x.sidebar && !x.bar && !x.expose);
+  st = await stateUntil(page, (s) => s.panel === 'none');
+  check(`${label}: 'none' empties the region`, !p.sidebar && !p.bar && !p.expose && p.corners.length === 0 && st?.panel === 'none', JSON.stringify(st));
+  await terminalsOut(page, `${label}, none`, pose);
+  check(`${label}: an unknown panel name answers false`, (await cmd(page, 'showPanel', 'keyboard')) === false);
+
+  // ---- the region goes: everything as it was before it came ----
+  await setProfile(page, profileOf(pose, { panelRegion: null, hinge: null }));
+  await sleep(700);
+  check(`${label}: showPanel without a region answers false`, (await cmd(page, 'showPanel', 'sidebar')) === false);
+  // The state before a region: the sidebar open (floating), one window in the bar,
+  // one in a corner.
+  await page.evaluate((w) => {
+    const m = window.splitManager;
+    if (m.sidebar.collapsed) m.sidebar.toggleCollapsed();
+    m.pip.setSlot(w[0].id, 'bar');
+    m.pip.setSlot(w[1].id, 'bl');
+  }, wins);
+  await sleep(700);
+  const pre = await panels(page);
+  check(`${label}: before the region: sidebar open, a bar tile and a corner box`, !!pre.sidebar && !!pre.bar && pre.corners.length === 1 && pre.placement === 'normal',
+    JSON.stringify({ sb: pre.sidebar, bar: pre.bar, corners: pre.corners }));
+  await setProfile(page, profileOf(pose));
+  await sleep(700);
+  p = await panels(page);
+  st = await stateUntil(page, (s) => s.panel === 'none');
+  check(`${label}: the region comes: nothing in it, the open sidebar and the preview put away`, !p.sidebar && !p.bar && p.corners.length === 0 && st?.panel === 'none',
+    JSON.stringify({ sb: p.sidebar, bar: p.bar, corners: p.corners, panel: st?.panel }));
+  await cmd(page, 'showPanel', 'preview');
+  await sleep(700);
+  await setProfile(page, profileOf(pose, { panelRegion: null, hinge: null }));
+  await sleep(900);
+  p = await panels(page);
+  st = await stateUntil(page, (s) => s.panel === null);
+  check(`${label}: the region goes: the sidebar is open again where it was`, same(p.sidebar, pre.sidebar) && !p.sidebarRegion,
+    JSON.stringify({ now: p.sidebar, before: pre.sidebar }));
+  check(`${label}: …the preview's bar tile and corner box are back in their places`, same(p.bar, pre.bar) && p.bar.edge === pre.bar.edge
+    && JSON.stringify(p.corners) === JSON.stringify(pre.corners) && JSON.stringify(p.slots) === JSON.stringify(pre.slots),
+    JSON.stringify({ bar: p.bar, corners: p.corners, slots: p.slots }));
+  check(`${label}: …panel null, no reload`, st?.panel === null && p.marker === 'no-reload');
+
+  // ---- corner boxes keep inside the host's insets ----
+  const insets = { top: 30, right: 24, bottom: 40, left: 20 };
+  await setProfile(page, profileOf(pose, { panelRegion: null, hinge: null, insets }));
+  await page.evaluate((w) => window.splitManager.pip.setSlot(w[0].id, 'tr'), wins);
+  await sleep(900);
+  p = await panels(page);
+  const vp = pose.vp;
+  const inBox = { x: insets.left, y: insets.top, width: vp.width - insets.left - insets.right, height: vp.height - insets.top - insets.bottom };
+  check(`${label}: corner boxes keep inside the host's insets`, p.corners.length === 2 && p.corners.every((c) => inside(c, inBox)),
+    JSON.stringify(p.corners));
+  // Tidy the shared preview for the next pose.
+  await page.evaluate((w) => { for (const x of w) window.splitManager.pip.removeWindow(x.id); }, wins);
+  await page.evaluate(() => { const sb = window.splitManager.sidebar; if (!sb.collapsed) sb.toggleCollapsed(); });
+  await sleep(500);
+  await ctx.close();
+}
+
 (async () => {
   require('fs').mkdirSync('/src/screenshots/verify', { recursive: true });
   const browser = await chromium.launch();
@@ -201,6 +470,7 @@ async function part1(browser, label, pose, opts, errors) {
     const opts = { viewport: pose.vp, deviceScaleFactor: 1, isMobile: true, hasTouch: true };
     const { ctx } = await part1(browser, label, pose, opts, errors);
     await ctx.close();
+    await part2(browser, label, pose, opts, errors);
   }
   check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
   await browser.close();

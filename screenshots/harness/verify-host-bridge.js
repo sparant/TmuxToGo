@@ -11,7 +11,7 @@
 //   • every command changes the page and is answered in a state message: the
 //     sidebar, copy mode (asked of tmux), the tools tray, the status menu — the
 //     last two opening on screen although their buttons are hidden;
-//     showPanel and unknown names answer false;
+//     showPanel (no panel region in this profile) and unknown names answer false;
 //   • state follows changes the host did not make: the page's ⌃⌥W and ⌃⌥[ chords,
 //     a key that leaves copy mode inside tmux, and the page's own NORMAL/COPY pill;
 //   • setProfile to 'full' and back restores and re-hides the controls with no
@@ -261,7 +261,7 @@ async function hostedRun(browser, label, opts, touch, errors) {
   check(`${label}: openStatus again closes it`, (await cmd(page, 'openStatus')) === true && !(await truth(page)).linkMenuOpen
     && !(await page.evaluate(() => !!document.querySelector('webtmux-toolbar').shadowRoot.querySelector('.link-menu'))));
 
-  check(`${label}: showPanel answers false in version 1`, (await cmd(page, 'showPanel', 'sidebar')) === false);
+  check(`${label}: showPanel answers false without a panel region`, (await cmd(page, 'showPanel', 'sidebar')) === false);
   check(`${label}: an unknown command answers false`, (await cmd(page, 'notACommand')) === false && (await cmd(page, 'toString')) === false);
 
   // ---- state follows changes the host did not make ----
