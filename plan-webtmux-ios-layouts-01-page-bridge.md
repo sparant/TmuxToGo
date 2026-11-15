@@ -1,0 +1,121 @@
+# plan-webtmux-ios-layouts-01-page-bridge — the page takes a layout profile and commands from a host, and reports its state
+
+**Status:** NOT STARTED — 0 of 11 tasks — 2026-11-15
+**Kind:** subplan of `/workspace/webtmux-ios/plan-webtmux-ios-layouts.md`
+**ETA:** T+7h (work 7h, wait 0; range T+7h–T+10h); launch: not launched
+
+## Problem
+
+See the master's `## Problem`. Specific to this subplan: the page has no host interface. The
+toolbar's buttons call `manager.toggleCopyMode()`, `manager.sidebar.toggleCollapsed()` and
+`_toggleTools()` directly (`resources/js/components/toolbar.js`), and nothing outside the page
+can call them, hide the buttons, or learn `copyMode`, `collapsed` or the link state.
+
+## Solution
+
+A new module `resources/js/host-bridge.js` implements bridge version 1 exactly as the master's
+`## Design` specifies: read `window.__webtmuxHostInit`, expose `window.webtmuxHost`, announce
+with `hello`, apply the profile, run commands, and post coalesced state. The toolbar gains a
+`recents` mode and hides the controls the host provides. With no host handler nothing changes.
+
+Delivers: everything the app needs for the closed layout (subplan 02), and the profile fields
+subplan 03 fills in (`panelRegion`, `hinge` are accepted and stored here, not yet acted on).
+
+## Design
+
+- `host-bridge.js` is DOM-light and unit-testable under node: the handler, the init object and
+  the manager are injected. It never touches `toolbar.js` internals; the toolbar reads a
+  `hostProfile` property the bridge sets.
+- State is gathered from the same sources the toolbar uses (the SplitManager's `copyMode`,
+  `bufferCount`, preview counts, the sidebar's `collapsed`, the link-health state behind the
+  status gear), so the app's buttons and the page's can never disagree.
+- `toolbar: 'recents'` renders the recents strip only. `hostControls` hides exactly the named
+  controls; a control not named stays in the page.
+- A menu or tray whose button is hidden (status menu, tools tray) anchors to the top edge at
+  the inset the profile gives, right-aligned.
+- `insets` become CSS variables (`--wt-host-inset-*`) on the root; the page pads its chrome by
+  them. Zero when absent.
+
+## Done when
+
+- `node --test test/` passes with new `test/host-bridge.test.mjs` (hello contents, every command,
+  unknown command returns false, state coalescing, profile changes, inert without a handler).
+- `screenshots/harness/verify-host-bridge.js` passes at 402×874 touch and 1400×860: with a fake
+  `webkit.messageHandlers.webtmuxHost`, the `recents` profile hides the hosted controls, each
+  command changes the page, state messages follow a change made by the page's own keyboard
+  chord, and `setProfile` back to `full` restores the toolbar with no reload.
+- Break-the-feature: the driver fails with the bridge module stubbed out.
+- Every existing harness driver that was green before is green after, and `go test ./...`
+  passes with `bindata/static` in sync.
+
+## Next
+
+0.1 — after the master's M.1 gate. Execution has not been requested.
+
+## Dependencies
+
+- Master gate M.1: `command grep -q '^## Duo findings' /workspace/webtmux-ios/DESIGN-layouts.md`.
+- `git -C /workspace/webtmux merge-base --is-ancestor 03652be local-main` (the tools tray this
+  reuses).
+- Overlaps `plan-webtmux-multimachine-ui.md` in `toolbar.js`; keep edits there small.
+- Blocks subplans 02 and 03.
+
+## Worktree
+
+Repo `/workspace/webtmux`, branch `feat/host-bridge`, path `/workspace/webtmux-host-bridge`:
+`git -C /workspace/webtmux worktree add /workspace/webtmux-host-bridge -b feat/host-bridge local-main`.
+Stop if creation fails. Land with
+`/workspace/scripts/git-merge-worktree.sh /workspace/webtmux-host-bridge --target local-main --remove`.
+
+## Phases
+
+### Phase 0 — setup and baseline (sonnet; stop line: baseline counts recorded; ends T+40m)
+
+- [ ] 0.1 (P0, work 10m, T+10m) Gate, then create the worktree and branch; copy this plan in; stop if it fails.
+- [ ] 0.2 (P0, work 30m, T+40m) Record the baseline: `node --test test/`, `go test ./...` in docker
+  `golang:1.23.12`, and the harness drivers `verify-phone-width`, `verify-toolbar-fold`,
+  `verify-help-overlay`, `verify-recents-fit`.
+
+### Phase 1 — the bridge (opus; stop line: node tests green; ends T+3h 10m)
+
+- [ ] 1.1 (P0, work 45m, T+1h 25m) `host-bridge.js`: init object, handler detection, `hello`, and
+  the `window.webtmuxHost` object with `setProfile` and `command`; inert without a handler. Unit tests.
+- [ ] 1.2 (P0, work 45m, T+2h 10m) Commands `toggleSidebar`, `toggleCopyMode`, `toggleTools`,
+  `openStatus`, wired to the same manager and toolbar entry points the buttons use. Unit tests.
+- [ ] 1.3 (P0, work 45m, T+2h 55m) State gathering and coalesced `state` messages, sent on every
+  change whatever caused it. Unit tests with a fake manager.
+- [ ] 1.4 (P1, work 15m, T+3h 10m) `showPanel` accepted and answered `false` until subplan 03;
+  `panelRegion` and `hinge` stored on the profile.
+
+### Phase 2 — the profile in the page (opus; stop line: harness driver green; ends T+6h 10m)
+
+- [ ] 2.1 (P0, work 45m, T+3h 55m) Toolbar `recents` mode and `hostControls` hiding, driven by a
+  `hostProfile` property; desktop and bridge-less rendering untouched.
+- [ ] 2.2 (P0, work 45m, T+4h 40m) Anchoring for the status menu and the tools tray when their
+  buttons are hidden; `insets` as CSS variables.
+- [ ] 2.3 (P0, work 1h, T+5h 40m) `verify-host-bridge.js` with a fake handler, at phone and desktop
+  sizes, including `setProfile` round trips with no reload. Break-the-feature check.
+- [ ] 2.4 (P0, work 30m, T+6h 10m) Re-run the phase 0 baseline; sync `bindata/static`; fix regressions.
+
+### Phase 3 — land (sonnet; ends T+7h)
+
+- [ ] 3.1 (P0, work 50m, T+7h) Document the bridge in `README.md` (a "Host bridge" section: the
+  contract and its version rule); all suites green; mark COMPLETE; land and remove the worktree.
+
+## Trade-offs and decisions
+
+- A separate module with injected dependencies, not code inside `toolbar.js`: testable under node
+  and small against a much-edited file.
+- The bridge is inert without the host's handler: no query flag, no server option, so a normal
+  browser can never be put in a hosted layout by a URL.
+- `showPanel` is declared in version 1 and answers `false` until 03 lands, so the app can probe it.
+
+## Risks and open questions
+
+- The status gear's state may not be available as one value: 1.3 names the source it used.
+- A hidden button that owned a tooltip or a menu anchor may leave a dangling reference: 2.2 covers
+  the two known cases; the driver opens both.
+
+## Status log
+
+- 2026-11-15: plan written; not started.
