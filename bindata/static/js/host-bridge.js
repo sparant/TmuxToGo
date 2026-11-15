@@ -6,8 +6,10 @@
 //   page → app                window.webkit.messageHandlers.webtmuxHost.postMessage(msg)
 //                             { type: 'hello', bridge: 1, commands: [...], features: [...], state }
 //                             { type: 'state', state }   (on change, one per frame)
+//                             { type: 'profile', profile, layout }   (after each setProfile)
 //   app → page, after load    window.webtmuxHost.setProfile(p)
 //                             window.webtmuxHost.command(name, args) → true | false
+//                             window.webtmuxHost.getProfile() / getLayout()
 //
 // INERT WITHOUT THE HOST'S HANDLER. installHostBridge() returns null and defines
 // nothing when window.webkit.messageHandlers.webtmuxHost is absent, so a normal
@@ -34,8 +36,9 @@ export const HOST_CONTROLS = Object.freeze(['status', 'tools', 'mode', 'sidebar'
 export const PANELS = Object.freeze(['sidebar', 'preview', 'expose', 'none']);
 export const TOOLBARS = Object.freeze(['full', 'recents']);
 // What `features` in hello lists (still bridge 1): panelRegion (with a panel host),
-// statusOpen (the state field).
-export const FEATURES = Object.freeze(['panelRegion', 'statusOpen']);
+// profileEcho (hello.profile, the profile message, getProfile), statusOpen (the state
+// field).
+export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen']);
 const SIDES = ['top', 'right', 'bottom', 'left'];
 
 // The toolbar properties the state is read from. A toolbar re-render that changed
@@ -85,6 +88,9 @@ export function normalizeProfile(p) {
   };
 }
 
+// A deep copy, so what the host is given can never alias what the page uses.
+const copy = (v) => (v == null ? null : JSON.parse(JSON.stringify(v)));
+
 // The version-1 state, read off the toolbar (what the page's own buttons show), and
 // the panel region's `panel` off `panels` (panel-host.js) when there is one.
 export function readState(manager, panels = null) {
@@ -130,6 +136,8 @@ export function createHostBridge({ handler, init = null, schedule = (fn) => setT
   let pending = false;     // a state message is scheduled for the next frame
   let announced = false;
 
+  const layoutEcho = () => (panels ? copy(panels.echo) : null);
+
   const post = (msg) => {
     try { handler.postMessage(msg); } catch { /* a broken host must not break the page */ }
   };
@@ -169,6 +177,9 @@ export function createHostBridge({ handler, init = null, schedule = (fn) => setT
     const hello = { type: 'hello', bridge: BRIDGE_VERSION, commands: [...COMMANDS] };
     hello.features = FEATURES.filter((f) => panels || f !== 'panelRegion');
     hello.state = state;
+    // The profile as applied (profileEcho), and the geometry the page made of it.
+    hello.profile = copy(profile);
+    hello.layout = layoutEcho();
     post(hello);
   };
 
@@ -176,6 +187,13 @@ export function createHostBridge({ handler, init = null, schedule = (fn) => setT
     version: BRIDGE_VERSION,
 
     get profile() { return profile; },
+
+    // The profile as applied: sanitised, every field present (a copy).
+    getProfile() { return copy(profile); },
+
+    // The geometry the page computed from the profile and the viewport (a copy), or
+    // null without a panel host.
+    getLayout() { return layoutEcho(); },
 
     // The page is up: start applying the profile, watching the toolbar and announcing.
     // `hello` goes after the toolbar's first render, so it carries the state the page
@@ -202,6 +220,8 @@ export function createHostBridge({ handler, init = null, schedule = (fn) => setT
       if (!isObj(p)) return false;
       profile = normalizeProfile(p);
       applyProfile();
+      // Echo what was applied (never before hello, which carries the profile itself).
+      if (announced) post({ type: 'profile', profile: copy(profile), layout: layoutEcho() });
       return true;
     },
 
@@ -274,6 +294,8 @@ export function installHostBridge(win = globalThis) {
     setProfile: (p) => bridge.setProfile(p),
     command: (name, args) => bridge.command(name, args),
     getState: () => bridge.getState(),
+    getProfile: () => bridge.getProfile(),
+    getLayout: () => bridge.getLayout(),
   };
   try {
     Object.defineProperty(win, 'webtmuxHost', { value: Object.freeze(api), configurable: false, writable: false });

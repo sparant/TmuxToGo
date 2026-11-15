@@ -26,6 +26,7 @@
 import { regionLayout, layoutVars, panelState } from './panel-region.js';
 
 export const REGION_PANELS = Object.freeze(['sidebar', 'preview', 'expose', 'none']);
+const TOOLBAR_H = 44;   // index.html's --wt-toolbar-h
 
 export function createPanelHost({ win = globalThis } = {}) {
   const doc = win.document;
@@ -196,5 +197,23 @@ export function createPanelHost({ win = globalThis } = {}) {
 
     get panel() { return panelState(active(), shown); },
     get layout() { return layout; },
+
+    // The geometry the page computed for the host (the bridge's `layout` object):
+    // plain data, a fresh copy each time. The toolbar row is the top 44 px of the
+    // box regionLayout leaves (index.html's --wt-toolbar-h), the terminals the rest.
+    get echo() {
+      if (!layout) return null;
+      const r = (v) => (v ? { x: v.x, y: v.y, width: v.width, height: v.height } : null);
+      const vp = viewport();
+      const box = layout.terminal;
+      const T = Math.min(TOOLBAR_H, box.height);
+      return {
+        viewport: { width: vp.width, height: vp.height },
+        toolbar: { x: box.x, y: box.y, width: box.width, height: T },
+        terminal: { x: box.x, y: box.y + T, width: box.width, height: Math.max(0, box.height - T) },
+        panel: r(layout.panel),
+        hinge: r(layout.hinge),
+      };
+    },
   };
 }

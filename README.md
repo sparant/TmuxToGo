@@ -1188,29 +1188,42 @@ the page is exactly as before: no URL, storage key or server option turns it on.
 - **App → page, before load:** a user script at document start sets
   `window.__webtmuxHostInit = { v: 1, profile: {…} }`. Optional: without it the profile is
   the default one.
-- **Page → app:** `window.webkit.messageHandlers.webtmuxHost.postMessage(msg)`, two shapes:
+- **Page → app:** `window.webkit.messageHandlers.webtmuxHost.postMessage(msg)`, three shapes:
   - `hello`, once per page load, after the page has built its toolbar and drawn it once
     with the init profile applied (tens of ms after `DOMContentLoaded`):
     ```json
     { "type": "hello", "bridge": 1,
       "commands": ["toggleSidebar", "toggleCopyMode", "toggleTools", "openStatus", "showPanel"],
-      "features": ["panelRegion", "statusOpen"],
+      "features": ["panelRegion", "profileEcho", "statusOpen"],
       "state": { "copyMode": false, "bufferCount": 0, "sidebarOpen": false, "toolsOpen": false,
                  "previewCount": 0, "previewHidden": false, "link": "live", "panel": null,
-                 "statusOpen": false } }
+                 "statusOpen": false },
+      "profile": { "toolbar": "recents", "hostControls": ["status", "tools", "mode", "sidebar"],
+                   "insets": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
+                   "panelRegion": null, "hinge": null },
+      "layout": { "viewport": { "width": 466, "height": 562 },
+                  "toolbar": { "x": 0, "y": 0, "width": 466, "height": 44 },
+                  "terminal": { "x": 0, "y": 44, "width": 466, "height": 518 },
+                  "panel": null, "hinge": null } }
     ```
     A page that has not said `hello` within a few seconds of loading has no bridge (release
     v0.5.0 and earlier): show it as it is. `features` lists what the page can do beyond the
     commands; `panelRegion` means `panelRegion`, `hinge` and `showPanel` act (see *Panel
     region*). A `hello` without `features` is a version-1 page from before the panel region:
     it stores those fields, `showPanel` answers `false` and `panel` stays `null`. The other
-    features, added later and still `bridge: 1`: `statusOpen` (the state field). A page
-    without one of them in `features` lacks it: no `statusOpen` in the state (treat it as
-    unknown).
+    features, added later and still `bridge: 1`: `profileEcho` (`profile` and `layout` in
+    `hello`, the `profile` message, `getProfile()`, `getLayout()`) and `statusOpen` (the state
+    field). A page without one of them in `features` lacks it: no `profile` message, no
+    `statusOpen` in the state (treat it as unknown).
   - `state`, whenever one of the fields changes, by any route (the page's own buttons, a
     keyboard chord, tmux, the server, or a command): at most one per animation frame (with
     a 100 ms fallback while no frames are drawn), never one equal to the last one sent, and
     never before `hello`. `{ "type": "state", "state": { …same fields… } }`.
+  - `profile` (feature `profileEcho`), at once after every `setProfile` that returned
+    `true` once `hello` has been sent (also when nothing changed): the profile as applied
+    and the layout the page made of it, the same shapes as in `hello`.
+    `{ "type": "profile", "profile": { … }, "layout": { … } }`. Before `hello` there is no
+    `profile` message: `hello` carries the profile.
 - **App → page, after load** (`evaluateJavaScript`), on the frozen global
   `window.webtmuxHost`:
   - `setProfile(p)` replaces the whole profile (fields left out go back to their defaults)
@@ -1219,6 +1232,8 @@ the page is exactly as before: no URL, storage key or server option turns it on.
   - `command(name, args)` runs synchronously and returns `true` when the page acted, `false`
     for a name it does not know, a bad argument, or before the page is up.
   - `getState()` returns the current state object; `version` is `1`.
+  - `getProfile()` (feature `profileEcho`) returns the profile as applied; `getLayout()`
+    the current layout object. Both are copies, so changing them changes nothing.
 
   The global exists from the time the page's script runs, but commands answer `false` until
   the page is up: call after `hello`.
@@ -1241,6 +1256,21 @@ tap outside the menu; the page has no Escape key binding for it).
 | `insets` | `{ top, right, bottom, left }` in CSS px | all `0` | the page's chrome keeps inside them (`--wt-host-inset-*`) |
 | `panelRegion` | `null` or `{ x, y, width, height }` in CSS px | `null` | the terminals keep out of it and one panel fills it (see *Panel region*) |
 | `hinge` | `null` or `{ x, y, width, height }` in CSS px | `null` | with a `panelRegion`: kept empty, the terminals keep out of it too; alone, nothing |
+
+**The applied profile** (`profileEcho`: `hello.profile`, the `profile` message, `getProfile()`)
+has every field above, each sanitised: an unknown `toolbar` is `full`; `hostControls` keeps
+the known names once each, in the table's order; an inset that is not a positive finite number
+is `0`; a rectangle without four finite numbers, or with a negative size, is `null`. Unknown
+fields are dropped. Rectangles are echoed as sent, not clipped: clipping depends on the
+viewport, which can change without a new profile, so the clipped ones are in the layout.
+
+**The layout** (`hello.layout`, the `profile` message, `getLayout()`) is what the page
+computed from the profile and its viewport at that moment, in the same coordinates:
+`viewport` (`{ width, height }`), `toolbar` (the toolbar row), `terminal` (the area the
+terminals get: every terminal cell is inside it; docked page panels such as a mounted sidebar
+are inside it too), `panel` and `hinge` (clipped; `null` without a usable region). It is
+recomputed on a viewport resize too, but only sent with `hello` and after `setProfile`;
+`getLayout()` reads the current one.
 
 With the status gear hidden, `openStatus` opens its menu at the top right, under the
 toolbar; with ⋯ hidden or `toolbar: 'recents'`, the tools hang in the tray there.

@@ -5,6 +5,7 @@ import {
   BRIDGE_VERSION, COMMANDS, DEFAULT_PROFILE, normalizeProfile, readState, findHandler,
   createHostBridge, installHostBridge, FEATURES,
 } from '../resources/js/host-bridge.js';
+import { createPanelHost } from '../resources/js/panel-host.js';
 
 // A handler that records what the page posts.
 const recorder = () => {
@@ -121,8 +122,10 @@ test('hello carries the version, every command and the state the toolbar drew', 
   assert.deepEqual(h.msgs[0], {
     type: 'hello', bridge: 1,
     commands: ['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel'],
-    features: ['statusOpen'],
+    features: ['profileEcho', 'statusOpen'],
     state: { copyMode: true, bufferCount: 3, sidebarOpen: true, toolsOpen: false, previewCount: 2, previewHidden: false, link: 'slow', panel: null, statusOpen: false },
+    profile: { toolbar: 'full', hostControls: [], insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null },
+    layout: null,
   });
   assert.equal(BRIDGE_VERSION, 1);
   assert.deepEqual([...COMMANDS], h.msgs[0].commands);
@@ -213,8 +216,7 @@ test('with panels injected: profile, showPanel, attach and state.panel go to the
   assert.deepEqual(root.vars, {});
   assert.deepEqual(seen.applied.at(-1).panelRegion, region);
   assert.equal(h.msgs[0].type, 'hello');
-  assert.deepEqual(h.msgs[0].features, ['panelRegion', 'statusOpen'], 'hello advertises the panel region (and the later additions)');
-  assert.deepEqual(h.msgs[0].features, [...FEATURES]);
+  assert.deepEqual(h.msgs[0].features, ['panelRegion', 'profileEcho', 'statusOpen'], 'hello advertises the panel region (and the later additions)');
   assert.equal(h.msgs[0].state.panel, 'none');
   assert.equal(b.command('showPanel', 'sidebar'), true);
   assert.equal(b.command('showPanel', { name: 'expose' }), true);
@@ -373,6 +375,96 @@ test('the installed global drives the same bridge', async () => {
   await new Promise((r) => setTimeout(r, 150));
   assert.equal(h.msgs.at(-1).type, 'state');
   assert.equal(h.msgs.at(-1).state.toolsOpen, true);
+});
+
+// ---- profile echo (feature profileEcho) -----------------------------------------
+
+const MESSY = {
+  toolbar: 'compact', hostControls: ['tools', 'bogus', 'tools'], insets: { top: -3, left: 'x', right: 12.5 },
+  panelRegion: { x: 0, y: 0, width: -1, height: 9 }, hinge: { x: 0, y: 466, width: 669, height: 10 },
+  device: 'Fold', v: 9,
+};
+const MESSY_APPLIED = {
+  toolbar: 'full', hostControls: ['tools'], insets: { top: 0, right: 12.5, bottom: 0, left: 0 },
+  panelRegion: null, hinge: { x: 0, y: 466, width: 669, height: 10 },
+};
+
+test('hello carries the applied init profile; getProfile returns it as a copy', async () => {
+  const h = recorder();
+  const { manager } = fakePage();
+  const b = createHostBridge({ handler: h, schedule: frames().schedule, init: { v: 1, profile: MESSY } });
+  b.attach(manager);
+  await tick();
+  assert.deepEqual(h.msgs[0].profile, MESSY_APPLIED);
+  assert.deepEqual(b.getProfile(), MESSY_APPLIED);
+  const got = b.getProfile();
+  got.hostControls.push('mode');
+  got.insets.top = 99;
+  assert.deepEqual(b.getProfile(), MESSY_APPLIED, 'changing the copy changes nothing');
+  assert.ok(h.msgs[0].features.includes('profileEcho'));
+});
+
+test('every setProfile is echoed with what was applied, after hello and never before it', async () => {
+  const h = recorder();
+  const { manager } = fakePage();
+  const b = createHostBridge({ handler: h, schedule: frames().schedule });
+  assert.equal(b.setProfile({ toolbar: 'recents' }), true);
+  assert.equal(h.msgs.length, 0, 'before the page is up: nothing (hello will carry it)');
+  b.attach(manager);
+  await tick();
+  assert.equal(h.msgs.length, 1);
+  assert.equal(h.msgs[0].profile.toolbar, 'recents');
+  assert.equal(b.setProfile(MESSY), true);
+  assert.equal(h.msgs.length, 2, 'the echo is posted at once');
+  assert.deepEqual(h.msgs[1], { type: 'profile', profile: MESSY_APPLIED, layout: null });
+  b.setProfile({});
+  assert.deepEqual(h.msgs[2].profile, { ...MESSY_APPLIED, toolbar: 'full', hostControls: [], insets: { top: 0, right: 0, bottom: 0, left: 0 }, hinge: null });
+  assert.equal(b.setProfile('nope'), false);
+  assert.equal(h.msgs.length, 3, 'a refused profile is not echoed');
+  b.setProfile({});
+  assert.equal(h.msgs.length, 4, 'echoed even when nothing changed: one per setProfile');
+});
+
+// A fake window for the real panel host (panel-host.js), sized like the closed fold.
+function hostWin(width = 466, height = 562) {
+  const vars = {};
+  const attrs = {};
+  return {
+    vars, attrs, innerWidth: width, innerHeight: height,
+    document: {
+      body: { appendChild() {} },
+      createElement: (tag) => ({ tag }),
+      documentElement: {
+        style: { setProperty: (k, v) => { vars[k] = v; }, removeProperty: (k) => { delete vars[k]; } },
+        setAttribute: (k, v) => { attrs[k] = v; }, removeAttribute: (k) => { delete attrs[k]; },
+      },
+    },
+    addEventListener() {},
+  };
+}
+
+test('with the panel host: hello and the profile message carry the layout the page computed', async () => {
+  const h = recorder();
+  const { manager } = fakePage();
+  const win = hostWin();
+  const b = createHostBridge({ handler: h, schedule: frames().schedule, panels: createPanelHost({ win }) });
+  b.attach(manager);
+  await tick();
+  assert.deepEqual(h.msgs[0].layout, {
+    viewport: { width: 466, height: 562 },
+    toolbar: { x: 0, y: 0, width: 466, height: 44 },
+    terminal: { x: 0, y: 44, width: 466, height: 518 },
+    panel: null, hinge: null,
+  });
+  b.setProfile({ toolbar: 'recents', insets: { top: 82 }, panelRegion: { x: 0, y: 400, width: 466, height: 500 } });
+  const m = h.msgs.at(-1);
+  assert.equal(m.type, 'profile');
+  assert.deepEqual(m.profile.panelRegion, { x: 0, y: 400, width: 466, height: 500 }, 'the profile keeps what was sent');
+  assert.deepEqual(m.layout.panel, { x: 0, y: 400, width: 466, height: 162 }, 'the layout has it clipped');
+  assert.deepEqual(m.layout.toolbar, { x: 0, y: 82, width: 466, height: 44 });
+  assert.deepEqual(m.layout.terminal, { x: 0, y: 126, width: 466, height: 274 });
+  assert.deepEqual(b.getLayout(), m.layout);
+  assert.deepEqual(h.msgs[0].features, [...FEATURES]);
 });
 
 // ---- statusOpen (feature statusOpen) ---------------------------------------------
