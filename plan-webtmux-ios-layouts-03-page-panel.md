@@ -1,6 +1,6 @@
 # plan-webtmux-ios-layouts-03-page-panel — the page keeps terminals out of a host-given panel region and shows one panel in it
 
-**Status:** IN PROGRESS — 9 of 10 tasks — 2026-11-15
+**Status:** COMPLETE — 10 of 10 tasks — 2026-11-15
 **Kind:** subplan of `/workspace/webtmux-ios/plan-webtmux-ios-layouts.md`
 **ETA:** T+1h (work 30m left, wait for the operator's verification; range T+45m–T+2h); launched 2026-11-15 09:27; only the landing remains
 
@@ -45,8 +45,7 @@ Delivers: the page half of the open split layout (subplan 04).
 
 ## Next
 
-3.1 — landing only (merge with `git-merge-worktree.sh`, remove the worktree, mark COMPLETE on
-`local-main`). Everything else in 3.1 is done; it waits on the operator's verification.
+Nothing — complete.
 
 ## Dependencies
 
@@ -148,7 +147,7 @@ Stop if creation fails. Land with
 
 ### Phase 3 — land (sonnet; ends T+8h)
 
-- [ ] 3.1 (P0, work 1h, T+8h) Baseline suites green; `bindata/static` in sync; README "Host
+- [x] 3.1 (P0, work 1h, T+8h) Baseline suites green; `bindata/static` in sync; README "Host
   bridge" section gains the panel region; mark COMPLETE; land and remove the worktree.
   T+1h 5m: everything but the landing is done; the operator verifies and lands. Suites on
   `0eff70a`: `node --test` 900/900 (was 878); `go test ./...` 456 pass, 0 fail (unchanged);
@@ -182,3 +181,5 @@ Stop if creation fails. Land with
 - 2026-11-15: phase 2 done (9 of 10); all three panels in the region. ETA T+2h → T+1h.
 - 2026-11-15: 3.1 done except the landing; full suites green against the baseline. Left at
   9 of 10 for the operator to verify and land.
+- 2026-11-15: verified independently (node 900, go 456, panel-region driver 111, bridge 115,
+  phone-width 49, toolbar-fold 28) and landed.
