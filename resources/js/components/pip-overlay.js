@@ -443,8 +443,23 @@ class WebtmuxPip extends LitElement {
     // session, trim the name), which live in the shared 'toolbar' section. The same
     // prefs, so a window reads the same in the strip and in the bar.
     this._labelPrefs = labelPrefs(stateStore.section('toolbar'));
-    stateStore.subscribe(() => {
+    stateStore.subscribe((_state, fromRemote) => {
       const p = stateStore.section('pip');
+      // LIVE SYNC of the preview itself — the window set, each window's placement,
+      // the bar order and the hidden flag. Another browser changed them: show the same
+      // here, within a layout push, not only after a reload. (restoreState adopts the
+      // blob once at load; without this every open browser kept its own set and the
+      // last one to write overwrote the rest.) A local edit still in the store's
+      // debounce is replayed on top of what it hands us, so it is not lost. Queued OUT
+      // of the subscriber: it runs under the store's _applying guard, which would
+      // swallow the prune a dead window's removal has to publish.
+      if (fromRemote && stateStore.loadedOnce && !this._syncQueued) {
+        this._syncQueued = true;
+        setTimeout(() => {
+          this._syncQueued = false;
+          this._applyPersisted(stateStore.section('pip'));
+        }, 0);
+      }
       if (EDGES.includes(p.previewEdge)) this.edge = p.previewEdge;
       if (CORNERS.includes(p.corner)) this._preferCorner = p.corner;
       if (!this._resize) this._thick = barThickFor(p, INSTANCE, this.edge);
@@ -467,6 +482,7 @@ class WebtmuxPip extends LitElement {
     // Has the USER changed the preview on this client? Until they have, the shared
     // blob is allowed to re-apply itself over what we restored from the cache.
     this._userTouched = false;
+    this._syncQueued = false;  // a remote 'pip' apply is queued (see the subscription)
     this._stale = new Set();
     this._focusedWinId = null; // set by SplitManager: the window the focused pane shows
     this._dragId = '';         // window id of the tile being dragged (see _onTileDragStart)
@@ -1531,7 +1547,11 @@ class WebtmuxPip extends LitElement {
     const want = winsFromState(pip);
     const wantIds = new Set(want.map((w) => w.windowId));
     const hidden = !!(pip && pip.hidden);
-    if (!want.length && !this._wins.length && this._hidden === hidden) return;
+    // Already showing exactly this (set, placements, order, hidden)? Then nothing to
+    // do — the live sync calls this on every remote push, most of them about other
+    // sections of the blob.
+    const sig = (ws) => ws.map((w) => `${w.windowId}@${w.slot}`).join(' ');
+    if (sig(want) === sig(this._wins) && this._hidden === hidden) return;
     this._restoring = true;
     try {
       for (const w of this._wins.map((x) => x.windowId)) {
@@ -1541,6 +1561,11 @@ class WebtmuxPip extends LitElement {
         this.addWindow(w.windowId, { index: w.index, name: w.name, session: w.session }, w.slot);
         this.setSlot(w.windowId, w.slot);   // already present? move it to where the blob says
       }
+      // …in the blob's ORDER: a tile dragged along the bar in another browser moves
+      // here too. The live entries are kept (they carry the labels captures filled in).
+      const order = new Map(want.map((w, i) => [w.windowId, i]));
+      const sorted = [...this._wins].sort((a, b) => order.get(a.windowId) - order.get(b.windowId));
+      if (sig(sorted) !== sig(this._wins)) { this._wins = sorted; this._changed(); }
       this.setHidden(hidden);
     } finally {
       this._restoring = false;
