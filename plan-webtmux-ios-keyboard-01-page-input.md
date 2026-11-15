@@ -34,6 +34,13 @@ Delivers: everything the app needs for the key row, sequences and full keyboard.
   contenteditable of the page has focus, `terminal` when a terminal or reader view does.
 - Encoding is checked against a table: each inventory key × normal and application cursor mode.
 
+- **Amended 2026-11-15 to the bridge as built** (`README.md` § Host bridge): this is bridge
+  version 2. Raise `hello.bridge` to `2` and add `key`, `text`, `paste` to `hello.commands`;
+  change nothing version 1 defined. Each command takes one argument (an object for `key`, a
+  string for `text` and `paste`) and returns a Bool synchronously. `hostInput` is one more
+  profile field, dropped to its default when a profile leaves it out, as every field is.
+  `inputTarget` is a ninth state field. The gate on the master's K.1 passes.
+
 ## Done when
 
 - `node --test test/` passes with new tests for the key-name mapping and the `inputTarget` rule.
@@ -108,3 +115,4 @@ Stop if creation fails. Land with
 ## Status log
 
 - 2026-11-15: plan written; not started. To be amended at the master's K.1.
+- 2026-11-15: amended to the bridge as built (version 2); still not started.
