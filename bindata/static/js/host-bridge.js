@@ -22,6 +22,10 @@
 //
 // Everything outside installHostBridge() is plain data and injected objects, so it
 // runs under node (test/host-bridge.test.mjs).
+//
+// The panel region (panelRegion, hinge, showPanel, state.panel) is panel-host.js,
+// injected as `panels`; its geometry is panel-region.js.
+import { createPanelHost } from './panel-host.js';
 
 export const BRIDGE_VERSION = 1;
 
@@ -77,8 +81,9 @@ export function normalizeProfile(p) {
   };
 }
 
-// The version-1 state, read off the toolbar (what the page's own buttons show).
-export function readState(manager) {
+// The version-1 state, read off the toolbar (what the page's own buttons show), and
+// the panel region's `panel` off `panels` (panel-host.js) when there is one.
+export function readState(manager, panels = null) {
   const tb = manager?.toolbar || {};
   const link = tb.linkState;
   return {
@@ -89,9 +94,9 @@ export function readState(manager) {
     previewCount: Number.isFinite(tb.previewCount) ? tb.previewCount : 0,
     previewHidden: !!tb.previewHidden,
     link: link === 'slow' || link === 'lost' ? link : 'live',
-    // What the panel region shows. Always null until panel regions exist (layouts
-    // subplan 03); declared now so the field is there for the app to read.
-    panel: null,
+    // What the panel region shows: null with no region, 'none' for an empty one,
+    // else 'sidebar', 'preview' or 'expose'.
+    panel: panels ? panels.panel : null,
   };
 }
 
@@ -108,8 +113,10 @@ export function findHandler(win) {
 
 // The bridge itself. `handler` receives the messages; `init` is the host's
 // __webtmuxHostInit; `schedule` runs a callback on the next frame; `root` is the
-// element whose style takes the --wt-host-inset-* variables (document.documentElement).
-export function createHostBridge({ handler, init = null, schedule = (fn) => setTimeout(fn, 16), root = null }) {
+// element whose style takes the --wt-host-inset-* variables (document.documentElement);
+// `panels` is the panel region (panel-host.js), which then sets those variables itself
+// — widened to keep out of the region — and answers showPanel.
+export function createHostBridge({ handler, init = null, schedule = (fn) => setTimeout(fn, 16), root = null, panels = null }) {
   let manager = null;
   let profile = normalizeProfile(isObj(init) ? init.profile : null);
   let lastSent = null;     // JSON of the last state the host was told
@@ -121,7 +128,8 @@ export function createHostBridge({ handler, init = null, schedule = (fn) => setT
   };
 
   const applyProfile = () => {
-    if (root?.style?.setProperty) {
+    if (panels) panels.apply(profile);
+    else if (root?.style?.setProperty) {
       for (const s of SIDES) root.style.setProperty(`--wt-host-inset-${s}`, `${profile.insets[s]}px`);
     }
     if (manager?.toolbar) manager.toolbar.hostProfile = profile;
@@ -130,7 +138,7 @@ export function createHostBridge({ handler, init = null, schedule = (fn) => setT
   const flush = () => {
     pending = false;
     if (!announced || !manager) return;
-    const state = readState(manager);
+    const state = readState(manager, panels);
     const json = JSON.stringify(state);
     if (json === lastSent) return;
     lastSent = json;
@@ -146,7 +154,7 @@ export function createHostBridge({ handler, init = null, schedule = (fn) => setT
   const announce = () => {
     if (announced) return;
     announced = true;
-    const state = readState(manager);
+    const state = readState(manager, panels);
     lastSent = JSON.stringify(state);
     post({ type: 'hello', bridge: BRIDGE_VERSION, commands: [...COMMANDS], state });
   };
@@ -161,6 +169,7 @@ export function createHostBridge({ handler, init = null, schedule = (fn) => setT
     // actually drew and the profile is already applied when the host hears from us.
     attach(m) {
       manager = m;
+      panels?.attach(m, scheduleState);
       applyProfile();
       const tb = m?.toolbar;
       if (tb) {
@@ -211,9 +220,8 @@ export function createHostBridge({ handler, init = null, schedule = (fn) => setT
         case 'showPanel': {
           const panel = typeof args === 'string' ? args : isObj(args) ? args.name : undefined;
           if (!PANELS.includes(panel)) return false;
-          // Accepted and answered false until panel regions exist (layouts subplan 03),
-          // so a host can probe for it.
-          return false;
+          // True when the region now shows it; false with no region in the profile.
+          return panels ? panels.show(panel) : false;
         }
         default:
           return false;
@@ -222,7 +230,7 @@ export function createHostBridge({ handler, init = null, schedule = (fn) => setT
 
     // The current state, on demand (the same object a state message carries).
     getState() {
-      return manager ? readState(manager) : null;
+      return manager ? readState(manager, panels) : null;
     },
   };
   return bridge;
@@ -246,6 +254,7 @@ export function installHostBridge(win = globalThis) {
       setTimeout(once, 100);
     },
     root: win.document?.documentElement || null,
+    panels: createPanelHost({ win }),
   });
   const api = {
     version: BRIDGE_VERSION,

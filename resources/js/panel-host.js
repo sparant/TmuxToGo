@@ -1,0 +1,200 @@
+// The panel region on the real page: applies panel-region.js's layout and puts one
+// panel — the windows sidebar, the preview or Exposé — in the region. Driven by the
+// host bridge (host-bridge.js): apply(profile) on every profile, show(name) for the
+// showPanel command, `panel` for the state's `panel` field. Created only when a
+// native host is there, so a browser never runs any of this.
+//
+// WHILE A REGION EXISTS
+//   • The terminals stay out of it: the layout's chrome distances go out as
+//     --wt-host-inset-*, which the body pads by (index.html), so #app — and every
+//     terminal in it — shrinks, xterm refits and tmux is resized. Fixed chrome that
+//     keeps inside those insets (floating sidebar, tools tray, status menu, preview
+//     bar, corner boxes) keeps out of the region and the hinge too.
+//   • #wt-panel-host fills the region (index.html styles it), as the backdrop the one
+//     panel is drawn on; it leaves the hinge empty.
+//   • The sidebar and Exposé are in their `region` placement for the whole time, so
+//     opening either one by ANY route (its toolbar button, a chord, a command) puts it
+//     in the region in place of whatever was there; closing it empties the region.
+//     The preview is drawn in the region only while it is the panel, and is parked
+//     (not drawn, its windows and their places kept) otherwise: the terminal side
+//     shows terminals only.
+//   • Nothing is shown at first (`panel: 'none'`); the host picks with showPanel.
+//
+// WHEN THE REGION GOES (panelRegion: null, or one that misses the page), every panel
+// goes back to the placement and open state it had when the region came, with no
+// reload.
+import { regionLayout, layoutVars, panelState } from './panel-region.js';
+
+export const REGION_PANELS = Object.freeze(['sidebar', 'preview', 'expose', 'none']);
+
+export function createPanelHost({ win = globalThis } = {}) {
+  const doc = win.document;
+  const root = doc?.documentElement || null;
+  let profile = null;
+  let layout = null;
+  let manager = null;
+  let shown = null;      // 'none' | 'sidebar' | 'preview' | 'expose' while active; null otherwise
+  let saved = null;      // the panels' state from before the region came
+  let hostEl = null;
+  let notify = () => {};
+
+  const active = () => !!layout?.active;
+  const viewport = () => ({ width: win.innerWidth || 0, height: win.innerHeight || 0 });
+
+  const ensureHostEl = () => {
+    if (hostEl || !doc?.body) return hostEl;
+    hostEl = doc.createElement('div');
+    hostEl.id = 'wt-panel-host';
+    doc.body.appendChild(hostEl);
+    return hostEl;
+  };
+
+  const writeVars = () => {
+    if (!root?.style) return;
+    for (const [k, v] of Object.entries(layoutVars(layout))) root.style.setProperty(k, v);
+    if (active()) {
+      root.setAttribute?.('data-wt-panel-region', layout.side);
+      ensureHostEl();
+    } else {
+      root.removeAttribute?.('data-wt-panel-region');
+    }
+    paintHost();
+  };
+
+  const paintHost = () => {
+    const p = panelState(active(), shown);
+    if (root) {
+      if (p) root.setAttribute?.('data-wt-panel', p);
+      else root.removeAttribute?.('data-wt-panel');
+    }
+  };
+
+  const parts = () => ({ sb: manager?.sidebar, ex: manager?.expose, pip: manager?.pip });
+
+  // Put the panels in the placements that `shown` asks for.
+  const place = () => {
+    const { sb, ex, pip } = parts();
+    if (sb && shown !== 'sidebar' && !sb.collapsed) sb.collapsed = true;
+    if (ex && shown !== 'expose' && ex.open) ex.closeOverlay();
+    if (pip) pip.placement = shown === 'preview' ? 'region' : 'parked';
+    if (shown === 'sidebar' && sb?.collapsed) sb.collapsed = false;
+    if (shown === 'expose' && ex && !ex.open) ex.openOverlay();
+    if (shown === 'preview' && pip?.hidden) pip.setHidden(false);
+  };
+
+  const setShown = (name) => {
+    if (shown === name) return;
+    shown = name;
+    paintHost();
+    notify();
+  };
+
+  const enter = () => {
+    const { sb, ex, pip } = parts();
+    saved = {
+      sidebarCollapsed: sb ? !!sb.collapsed && !sb._peeking : true,
+      exposeOpen: !!ex?.open,
+    };
+    if (sb?._peeking) sb.collapsed = true;   // a peek is a notice, not a placement
+    if (ex?.open) ex.closeOverlay();
+    if (sb) sb.region = true;
+    if (ex) ex.region = true;
+    shown = 'none';
+    place();
+    if (pip) pip.placement = 'parked';
+    paintHost();
+    notify();
+  };
+
+  const leave = () => {
+    const { sb, ex, pip } = parts();
+    const was = saved;
+    saved = null;
+    shown = null;
+    if (ex?.open) ex.closeOverlay();
+    if (ex) ex.region = false;
+    if (pip) pip.placement = 'normal';
+    if (sb) {
+      sb.region = false;
+      sb.collapsed = was ? was.sidebarCollapsed : sb.collapsed;
+    }
+    if (was?.exposeOpen) ex?.openOverlay();
+    paintHost();
+    notify();
+  };
+
+  // Follow the layout into the panels' placements (once the page is up).
+  const sync = () => {
+    if (!manager) return;
+    if (active() && !saved) enter();
+    else if (!active() && saved) leave();
+    else if (active()) parts().pip?.regionResized?.();
+  };
+
+  const relayout = () => {
+    layout = regionLayout(viewport(), profile);
+    writeVars();
+    sync();
+  };
+
+  // ---- the page changed what is open, by its own controls -----------------------
+
+  const onSidebar = (e) => {
+    if (!active() || !manager) return;
+    const collapsed = !!e?.detail?.collapsed;
+    if (e?.detail?.peek) return;
+    if (!collapsed && shown !== 'sidebar') { setShown('sidebar'); place(); }
+    else if (collapsed && shown === 'sidebar') setShown('none');
+  };
+
+  const onExpose = (e) => {
+    if (!active() || !manager) return;
+    const open = !!e?.detail?.open;
+    if (open && shown !== 'expose') { setShown('expose'); place(); }
+    else if (!open && shown === 'expose') setShown('none');
+  };
+
+  // A window added to the preview, or the preview shown, while it is parked: that
+  // is asking to see it.
+  const onPreviewWanted = () => {
+    if (!active() || !manager || shown === 'preview') return;
+    setShown('preview');
+    place();
+  };
+
+  if (win.addEventListener) {
+    win.addEventListener('resize', () => { if (profile?.panelRegion) relayout(); });
+    win.addEventListener('webtmux-sidebar-collapsed', onSidebar);
+    win.addEventListener('webtmux-expose-open', onExpose);
+    win.addEventListener('webtmux-preview-wanted', onPreviewWanted);
+  }
+
+  return {
+    // The profile changed (host-bridge.js normalizeProfile's shape).
+    apply(p) {
+      profile = p;
+      relayout();
+    },
+
+    // The page is up. `onChange` is told whenever `panel` changes.
+    attach(m, onChange) {
+      manager = m;
+      if (typeof onChange === 'function') notify = onChange;
+      relayout();
+    },
+
+    // showPanel. True when the region now shows that panel (or nothing, for 'none');
+    // false for an unknown name, with no region, or before the page is up.
+    show(name) {
+      if (!REGION_PANELS.includes(name) || !manager || !active()) return false;
+      shown = name;
+      place();
+      paintHost();
+      notify();
+      return true;
+    },
+
+    get panel() { return panelState(active(), shown); },
+    get layout() { return layout; },
+  };
+}

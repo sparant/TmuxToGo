@@ -30,10 +30,27 @@
       --wt-preview-top: 0px; --wt-preview-bottom: 0px;
       --wt-preview-left: 0px; --wt-preview-right: 0px;
       /* Edges a native host keeps for itself (its profile's insets; see
-         js/host-bridge.js). Set only by a host; 0 in a browser. The body pads by
-         them and the fixed panels (sidebar, preview bar, tools tray) keep inside. */
+         js/host-bridge.js), widened to keep out of its panel region and hinge
+         (js/panel-region.js). Set only by a host; 0 in a browser. The body pads by
+         them — so the terminals shrink out of the region — and the fixed panels
+         (sidebar, preview bar and corner boxes, tools tray) keep inside. */
       --wt-host-inset-top: 0px; --wt-host-inset-right: 0px;
       --wt-host-inset-bottom: 0px; --wt-host-inset-left: 0px;
+      /* The panel region's rectangle (js/panel-host.js): where the one panel —
+         sidebar, preview or Exposé — is drawn while a host gives the page a region. */
+      --wt-panel-x: 0px; --wt-panel-y: 0px; --wt-panel-w: 0px; --wt-panel-h: 0px;
+    }
+    /* The panel region's backdrop. Present only while a host's profile has a region
+       (html[data-wt-panel-region]); the panel shown in it draws over it, and with
+       none shown it stays empty (the host may draw its own keyboard there). */
+    #wt-panel-host { display: none; }
+    html[data-wt-panel-region] #wt-panel-host {
+      display: block;
+      position: fixed;
+      left: var(--wt-panel-x); top: var(--wt-panel-y);
+      width: var(--wt-panel-w); height: var(--wt-panel-h);
+      z-index: 20;
+      background: #10142a;
     }
     html, body {
       margin: 0;
