@@ -565,6 +565,24 @@ class WebtmuxPip extends LitElement {
     this._changed();
   }
 
+  // Drop every previewed window whose window has closed (gone(id, session) → true) —
+  // a bar tile or a corner box alike. The SplitManager calls this with the same test
+  // that prunes the recents strip. Not a user edit, so it doesn't stop the shared blob
+  // from being adopted (_userTouched), but it IS persisted: the window is gone for
+  // every browser, and a blob still naming it would only bring a dead tile back.
+  dropWindows(gone) {
+    const dead = this._wins.filter((w) => gone(w.windowId, w.session)).map((w) => w.windowId);
+    if (!dead.length) return;
+    const touched = this._userTouched;
+    for (const id of dead) {
+      this._wins = this._wins.filter((w) => w.windowId !== id);
+      this._teardownTerm(id);
+      this._stale.delete(id);
+    }
+    this._changed();
+    this._userTouched = touched;
+  }
+
   // Add if absent, remove if present — the toolbar button / Ctrl+Alt+I behavior.
   toggleWindow(id, meta = {}, slot = BAR) {
     if (this._has(id)) this.removeWindow(id);

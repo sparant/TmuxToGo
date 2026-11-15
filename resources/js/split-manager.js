@@ -77,6 +77,7 @@ import { IS_MAC, chord } from './os.js';
 import { FONT_SIZE_DEFAULT, clampFontSize, loadFontSize, saveFontSize } from './font-size.js';
 import { fontStack, loadFontFamily, saveFontFamily } from './font-family.js';
 import { stateStore } from './state-store.js';
+import { windowGoneTest } from './window-gone.js';
 import { clientStore } from './client-store.js';
 import { READ_ONLY_NOTICE } from './write-guard.js';
 import { copyBuffers } from './copy-buffer-store.js';
@@ -2555,25 +2556,30 @@ export class SplitManager {
   _pruneDeletedRecents() {
     this._pruneDeletedItems();
     if (!this.recentItems.length) return;
-    const live = new Set();
-    const covered = new Set();
-    for (const u of this.units) {
-      if (!u.layout) continue;
-      // Recents store LOGICAL session names, so coverage must too (a split's
-      // own sessionName is a web-* shadow that never matches a recent's session).
-      covered.add(this.logicalSession(u));
-      for (const w of (u.layout.windows || [])) live.add(w.id);
-    }
-    if (!live.size) return;
-    // The server-wide directory (layout.allWindows) settles it outright when a live
-    // view has one: a window in no session at all is gone — including every window of
-    // a session that died with its last window, which no view's own list can cover.
-    const directory = this.units.some((u) => u.isConnected?.() && u.layout?.allWindows?.length)
-      ? this._liveWindowIds() : null;
-    const kept = this.recentItems.filter(e => kindOf(e) !== KIND.WINDOW || (directory
-      ? directory.has(e.id)
-      : live.has(e.id) || !covered.has(e.session)));
+    const gone = this._windowGoneTest();
+    if (!gone) return;
+    const kept = this.recentItems.filter(e => kindOf(e) !== KIND.WINDOW || !gone(e.id, e.session));
     if (kept.length !== this.recentItems.length) this.recentItems = kept;
+  }
+
+  // A window in the preview (a bar tile or a corner PiP box) goes when its window
+  // does — by the same test as a recents tab, so the two never disagree about whether
+  // a window still exists.
+  _pruneDeletedPreview() {
+    if (!this.pip?.count || !stateStore.loadedOnce) return;
+    const gone = this._windowGoneTest();
+    if (gone) this.pip.dropWindows(gone);
+  }
+
+  // THE "has this window closed?" test (window-gone.js), fed from every view that has
+  // a layout. gone(id, logicalSession) → bool, or null when nothing can be judged yet.
+  _windowGoneTest() {
+    return windowGoneTest(this.units.filter((u) => u.layout).map((u) => ({
+      session: this.logicalSession(u),
+      windows: (u.layout.windows || []).map((w) => w.id),
+      allWindows: (u.layout.allWindows || []).map((w) => w.id),
+      connected: !!u.isConnected?.(),
+    })));
   }
 
   // The other kinds of item go when what they name does: a capture deleted, a mark
@@ -3491,6 +3497,7 @@ export class SplitManager {
     if (!this.toolbar) return;
     this._refreshPanes();
     this._pruneDeletedRecents();
+    this._pruneDeletedPreview();
     this._pruneMarks();
     const focused = this.focusedUnit;
     const activeId = focused?.layout?.activeWindowId;
