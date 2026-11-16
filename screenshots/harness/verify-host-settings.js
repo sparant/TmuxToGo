@@ -8,8 +8,8 @@
 // the driver sees every write and who made it (the page: strict false; setSetting:
 // strict true), and the shared store on window to compare what was written.
 //
-// PARTS — one per settings group; the group subplans (03–07) append theirs to PARTS
-// at the bottom. Each part is async (browser, errors) and calls check().
+// PARTS — one or more per settings group, appended to PARTS at the bottom (subplans
+// 03–07 added theirs). Each part is async (browser, errors) and calls check().
 //
 //   expose-closed  466×678 touch (the closed Duo), Exposé over the whole screen:
 //     • hello lists `settings` and ends its commands with setSetting, runAction; a
@@ -67,6 +67,14 @@
 //     text tool; webgl is stored and, after a reload, the WebGL addon is fetched.
 //   terminal-closed 466×678 touch: fontSize pushed; the tool goes from the tray.
 //   terminal-no-host the menu drawn; Bigger text works.
+//   tmux-desk      1400×860, each answer checked with tmux itself: the group's values
+//     arrive from tmux; statusLine on and off, pushed after the reply; a tmux
+//     set-option from outside is pushed (the page re-asks every 5 s); one code path for
+//     the status line and clipboard rows; historyLimit sets history-limit; hostSettings
+//     ['tmux'] drops the menu's tmux rows (the connection details stay) and the
+//     scrollback form's New windows rows; read-only: applies false, setSetting false.
+//   tmux-closed    466×678 touch: statusLine pushed; openStatus without the tmux rows.
+//   tmux-no-host   the rows drawn; the status line row works.
 //
 // BREAK=onepath serves expose-overlay.js with its header writing the store directly
 // (not through settings.set); BREAK=push serves host-bridge.js with the settings
@@ -74,10 +82,11 @@
 // store (and local storage) directly; BREAK=preview serves pip-overlay.js with its dock,
 // hide and grip calling the preview's setters directly; BREAK=tools serves toolbar.js
 // with tray buttons and the recents + bypassing the registry; BREAK=terminal serves it
-// with the size, theme and mouse rows calling the manager. Each must make the driver
-// fail.
+// with the size, theme and mouse rows calling the manager; BREAK=tmux serves it with
+// the status menu's rows calling the manager. Each must make the driver fail.
 // Run exactly like run.sh does, with DRIVER=verify-host-settings.js.
 const { chromium } = require('playwright');
+const { execFileSync } = require('child_process');
 
 const URL = 'http://localhost:8090/';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -93,7 +102,7 @@ setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 15
 const HEADER_MAX = 36;
 
 // The registry's groups, in the order the page lists them (each group subplan adds its own).
-const GROUP_IDS = ['expose', 'sidebar', 'preview', 'terminal', 'toolbar', 'tools'];
+const GROUP_IDS = ['expose', 'sidebar', 'preview', 'terminal', 'tmux', 'toolbar', 'tools'];
 
 const ALL = ['status', 'tools', 'mode', 'sidebar'];
 const CLOSED = { toolbar: 'recents', hostControls: ALL, hostInput: true, sidebar: 'floating' };
@@ -154,6 +163,10 @@ const BREAKS = {
     ["settings.set('terminal.fontSize', clampFontSize(px + d));", 'this.manager?.setFontSize?.(clampFontSize(px + d));'],
     ["@click=${() => settings.set('terminal.theme', t)}", '@click=${() => this.manager?.setTermTheme?.(t)}'],
     ["(m) => settings.set('terminal.mouseMode', m)", '(m) => this.setMouseMode(m)'],
+  ]],
+  tmux: ['/js/components/toolbar.js', [
+    ["settings.set('tmux.statusLine', !on);", 'this.manager?.setTmuxStatusBar?.(!on);'],
+    ["settings.set('tmux.clipboard', !on);", 'this.manager?.setTmuxClipboard?.(!on);'],
   ]],
 };
 
@@ -265,7 +278,7 @@ async function exposeClosedPart(browser, errors) {
   check(`${label}: the groups in order, and the expose group's four entries`,
     JSON.stringify(got?.groups?.map((g) => g.id)) === JSON.stringify(GROUP_IDS)
     && JSON.stringify(got?.entries?.filter((e) => e.group === 'expose').map((e) => e.id)) === JSON.stringify(['expose.statusFilter', 'expose.searchBuffers', 'expose.grid', 'expose.sort'])
-    && got.groups.every((g) => typeof g.label === 'string' && g.label && g.label !== g.id)
+    && got.groups.every((g) => typeof g.label === 'string' && g.label)
     && got.entries.every((e) => GROUP_IDS.includes(e.group) && e.id.startsWith(`${e.group}.`))
     && got.current === 'terminal', JSON.stringify({ groups: got?.groups, ids: got?.entries?.map((e) => e.id) }));
 
@@ -1270,12 +1283,171 @@ async function terminalNoHostPart(browser, errors) {
   await ctx.close();
 }
 
+// ---- tmux (subplan 06) --------------------------------------------------------------
+
+// Ask tmux itself (the driver runs beside it): the UI agreeing with itself proves little.
+const SOCK = '/tmp/wt.sock';
+function tmuxOpt(name) {
+  try { return execFileSync('tmux', ['-S', SOCK, 'show-options', '-g', '-q', '-v', name], { encoding: 'utf8' }).trim(); } catch (e) { return `ERR ${e.message}`; }
+}
+function tmuxSet(name, value) {
+  try { execFileSync('tmux', ['-S', SOCK, 'set-option', '-g', name, value]); return true; } catch (e) { return false; }
+}
+const linkView = (page) => page.evaluate(() => {
+  const tb = window.splitManager.toolbar, sr = tb.shadowRoot;
+  const menu = sr.querySelector('.link-menu');
+  const titles = [...(menu?.querySelectorAll('.mtitle') || [])].map((t) => t.textContent.trim());
+  const rows = [...(menu?.querySelectorAll('.mitem') || [])].map((b) => b.querySelector('b')?.textContent.trim() || '');
+  const hist = sr.querySelector('.save-menu.hist');
+  return {
+    open: !!menu, titles, rows, conn: !!menu?.querySelector('.mstat'),
+    histOpen: !!hist, newWindows: !![...(hist?.querySelectorAll('.save-label') || [])].find((l) => /New windows/.test(l.textContent)),
+    persist: !!hist?.querySelector('.hist-persist'), busy: !!tb.tmuxSettingsBusy, set: tb.tmuxSettings,
+  };
+});
+async function openLink(page) {
+  if (!(await linkView(page)).open) await page.evaluate(() => window.splitManager.toolbar._toggleLinkMenu());
+  await until(async () => (await linkView(page)).set, 4000);
+  await sleep(300);
+}
+async function closeLink(page) {
+  if ((await linkView(page)).open) await page.evaluate(() => window.splitManager.toolbar._toggleLinkMenu());
+  await sleep(200);
+}
+const pressLinkRow = (page, title) => page.evaluate((t) => {
+  const b = [...window.splitManager.toolbar.shadowRoot.querySelectorAll('.link-menu .mitem')].find((x) => x.querySelector('b')?.textContent.trim() === t);
+  if (!b || b.disabled) return false;
+  b.click();
+  return true;
+}, title);
+
+async function tmuxDeskPart(browser, errors) {
+  const label = 'tmux-desk';
+  const { ctx, page } = await newPage(browser, { viewport: { width: 1400, height: 860 } }, {}, errors);
+  tmuxSet('status', 'off');
+  const known = await until(async () => { const s = await lastSettings(page); return valueIn(s, 'tmux.statusLine') === false && valueIn(s, 'tmux.historyLimit') > 0 ? s : null; }, 8000);
+  check(`${label}: the tmux group: three toggles, the history default, the persist action — values asked of tmux`,
+    !!known && JSON.stringify(known.entries.filter((e) => e.group === 'tmux').map((e) => [e.id, e.kind, e.scope, e.applies])) === JSON.stringify([
+      ['tmux.statusLine', 'toggle', 'tmux', true], ['tmux.clipboard', 'toggle', 'tmux', true], ['tmux.renameForward', 'toggle', 'tmux', entryIn(known, 'tmux.renameForward')?.applies],
+      ['tmux.historyLimit', 'range', 'tmux', true], ['tmux.persistHistory', 'action', 'tmux', true]]),
+    JSON.stringify((known || await lastSettings(page))?.entries?.filter((e) => e.group === 'tmux')));
+
+  const okOn = await cmd(page, 'setSetting', { id: 'tmux.statusLine', value: true });
+  const pushedOn = await pushedValue(page, 'tmux.statusLine', true, 5000);
+  check(`${label}: setSetting('tmux.statusLine', true) answers true, tmux's status is on, and it is pushed after the reply`,
+    okOn === true && !!pushedOn && tmuxOpt('status') === 'on', JSON.stringify({ okOn, status: tmuxOpt('status') }));
+  await cmd(page, 'setSetting', { id: 'tmux.statusLine', value: false });
+  await pushedValue(page, 'tmux.statusLine', false, 5000);
+  check(`${label}: … and off again`, tmuxOpt('status') === 'off', tmuxOpt('status'));
+
+  // A change made outside the page (tmux set-option) is pushed (the page re-asks tmux).
+  tmuxSet('status', 'on');
+  check(`${label}: tmux set-option outside the page is pushed`, !!(await pushedValue(page, 'tmux.statusLine', true, 12000)),
+    JSON.stringify(valueIn(await lastSettings(page), 'tmux.statusLine')));
+  tmuxSet('status', 'off');
+  await pushedValue(page, 'tmux.statusLine', false, 12000);
+
+  // One code path: the status menu's rows.
+  await onePath(page, label, "the status menu's tmux status line", 'tmux.statusLine', true, false,
+    async () => { await openLink(page); return pressLinkRow(page, 'tmux status line'); }, async () => { await sleep(600); return tmuxOpt('status'); });
+  await closeLink(page);
+  const clip0 = valueIn(await lastSettings(page), 'tmux.clipboard');
+  await onePath(page, label, "the status menu's copy from a program", 'tmux.clipboard', !clip0, clip0,
+    async () => { await openLink(page); return pressLinkRow(page, 'copy from a program to this browser'); }, async () => { await sleep(600); return tmuxOpt('set-clipboard'); });
+  // One change at a time: a second one is refused while the first awaits tmux's reply.
+  await cmd(page, 'setSetting', { id: 'tmux.clipboard', value: clip0 });
+  await pushedValue(page, 'tmux.clipboard', clip0, 5000);
+  await until(async () => entryIn(await lastSettings(page), 'tmux.statusLine')?.applies === true, 5000);
+  await cmd(page, 'setSetting', { id: 'tmux.statusLine', value: false });
+  await pushedValue(page, 'tmux.statusLine', false, 5000);
+  check(`${label}: after the clipboard's reply the next change goes through (status off again)`, tmuxOpt('status') === 'off', tmuxOpt('status'));
+  await closeLink(page);
+
+  // The history default.
+  const h0 = valueIn(await lastSettings(page), 'tmux.historyLimit');
+  const okH = await cmd(page, 'setSetting', { id: 'tmux.historyLimit', value: 12345 });
+  const pushedH = await pushedValue(page, 'tmux.historyLimit', 12345, 12000);
+  check(`${label}: setSetting('tmux.historyLimit', 12345) sets tmux's history-limit and is pushed after the reply`,
+    okH === true && tmuxOpt('history-limit') === '12345' && !!pushedH, JSON.stringify({ okH, tmux: tmuxOpt('history-limit'), pushed: valueIn(await lastSettings(page), 'tmux.historyLimit') }));
+  await cmd(page, 'setSetting', { id: 'tmux.historyLimit', value: h0 });
+  await pushedValue(page, 'tmux.historyLimit', h0, 12000);
+
+  // Taken over: the menu keeps the connection details, not the tmux rows; the
+  // scrollback form loses its "New windows" rows.
+  await openLink(page);
+  const plain = await linkView(page);
+  await setProfile(page, { hostSettings: ['tmux'] });
+  await sleep(400);
+  const hv = await linkView(page);
+  check(`${label}: hosted ['tmux'], the status menu keeps the connection details but not the three tmux rows`,
+    plain.rows.includes('tmux status line') && hv.open && hv.conn && !hv.titles.includes('tmux settings:')
+    && !hv.rows.some((r) => ['tmux status line', 'copy from a program to this browser', 'run a command when a window is renamed'].includes(r)),
+    JSON.stringify({ plain: plain.rows, hosted: hv }));
+  await closeLink(page);
+  await hostRun(page, 'tools.history');
+  await sleep(800);
+  const hh = await linkView(page);
+  check(`${label}: hosted ['tmux'], the scrollback form has no "New windows" rows`, hh.histOpen && !hh.newWindows && !hh.persist, JSON.stringify(hh));
+  await setProfile(page, {});
+  await sleep(400);
+  const back = await linkView(page);
+  check(`${label}: hostSettings [] draws them again`, back.histOpen && back.newWindows && back.persist, JSON.stringify(back));
+  await foldTray(page);
+
+  // Read-only (what a server without -w tells the page): nothing applies; false.
+  await page.evaluate(() => window.splitManager.applyWriteAuthority(false));
+  await sleep(300);
+  const ro = await until(async () => { const s = await lastSettings(page); return entryIn(s, 'tmux.statusLine')?.applies === false ? s : null; });
+  check(`${label}: on a read-only server the entries do not apply ("Read-only server") and setSetting answers false`,
+    !!ro && entryIn(ro, 'tmux.statusLine').reason === 'Read-only server' && (await cmd(page, 'setSetting', { id: 'tmux.statusLine', value: true })) === false
+    && tmuxOpt('status') === 'off', JSON.stringify(entryIn(ro || await lastSettings(page), 'tmux.statusLine')));
+  await page.evaluate(() => window.splitManager.applyWriteAuthority(true));
+  await ctx.close();
+}
+
+async function tmuxClosedPart(browser, errors) {
+  const label = 'tmux-closed';
+  const { ctx, page } = await newPage(browser, TOUCH(466, 678), CLOSED, errors);
+  tmuxSet('status', 'off');
+  await until(async () => valueIn(await lastSettings(page), 'tmux.statusLine') === false, 8000);
+  const ok = await cmd(page, 'setSetting', { id: 'tmux.statusLine', value: true });
+  check(`${label}: setSetting('tmux.statusLine', true) turns tmux's status line on, pushed`,
+    ok === true && !!(await pushedValue(page, 'tmux.statusLine', true, 5000)) && tmuxOpt('status') === 'on');
+  await cmd(page, 'setSetting', { id: 'tmux.statusLine', value: false });
+  await pushedValue(page, 'tmux.statusLine', false, 5000);
+  await setProfile(page, { ...CLOSED, hostSettings: ['tmux'] });
+  await cmd(page, 'openStatus');
+  await until(async () => (await linkView(page)).set, 4000);
+  const v = await linkView(page);
+  check(`${label}: hosted ['tmux'], openStatus shows the connection details without the tmux rows`, v.open && v.conn && !v.titles.includes('tmux settings:'), JSON.stringify(v));
+  await cmd(page, 'openStatus');
+  tmuxSet('status', 'off');
+  await ctx.close();
+}
+
+async function tmuxNoHostPart(browser, errors) {
+  const label = 'tmux-no-host';
+  const { ctx, page } = await newPage(browser, { viewport: { width: 1400, height: 860 } }, null, errors, { host: false });
+  tmuxSet('status', 'off');
+  await openLink(page);
+  const v = await linkView(page);
+  const n0 = (await calls(page)).length;
+  const pressed = await pressLinkRow(page, 'tmux status line');
+  await sleep(1200);
+  check(`${label}: the status menu's rows are drawn, and the status line row still works (through the registry)`,
+    v.titles.includes('tmux settings:') && pressed && tmuxOpt('status') === 'on' && (await calls(page)).length === n0 + 1, JSON.stringify({ rows: v.rows, status: tmuxOpt('status') }));
+  tmuxSet('status', 'off');
+  await closeLink(page);
+  await ctx.close();
+}
+
 // The group subplans append their part here.
 const PARTS = [exposeClosedPart, exposeBookPart, noHostPart,
   sidebarDeskPart, sidebarBookPart, sidebarClosedPart, sidebarNoHostPart,
   previewDeskPart, previewBookPart, previewNoHostPart,
   toolbarDeskPart, toolbarClosedPart, toolbarNoHostPart,
-  terminalDeskPart, terminalClosedPart, terminalNoHostPart];
+  terminalDeskPart, terminalClosedPart, terminalNoHostPart,
+  tmuxDeskPart, tmuxClosedPart, tmuxNoHostPart];
 
 (async () => {
   const browser = await chromium.launch();

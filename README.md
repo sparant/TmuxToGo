@@ -1632,6 +1632,21 @@ same value are the same write and the same message.
   effect when the page reloads). Picking `custom` in `terminal.fontFamily` only keeps the face
   in use: a new one is named with `terminal.fontCustom`. With `terminal` in `hostSettings` the
   toolbar's "Mouse capture & text" tool, which holds only these, is not drawn.
+- *tmux* (group `tmux`, scope `tmux`: one answer for the whole tmux server): `tmux.statusLine`,
+  `tmux.clipboard` (a program's copy reaches this browser: `set-clipboard`),
+  `tmux.renameForward` (the `after-rename-window` hook; `applies: false` until a rename
+  command exists), `tmux.historyLimit` (range 0–1,000,000 `lines`: what new windows get,
+  `set-option -g history-limit`) and the action `tmux.persistHistory` (also writes that default
+  into the tmux config file). The page does not store these; it asks tmux. So `setSetting`
+  answers `true` when the command was **sent**, and the new value arrives in a later `settings`
+  message, when tmux replies; a change tmux refuses leaves the old value. Until tmux has
+  answered, and while a change is awaiting its reply, the entries have `value: null` (before
+  the first answer) and `applies: false` ("Waiting for tmux"); on a read-only server
+  `applies: false` ("Read-only server"). tmux tells nobody when an option changes, so while
+  the settings are read by a host the page asks tmux again every 5 seconds: a change made
+  from a terminal arrives within about that. With `tmux` in `hostSettings` the status menu
+  keeps its connection details and the per-window rename rows but not the three tmux rows,
+  and the scrollback form has no "New windows" rows.
 - *Toolbar* (group `toolbar`): `toolbar.recentMax` (how many recent tabs the strip keeps, 1–20),
   `toolbar.recentShowSession` and `toolbar.recentTrimName` (the tabs' and preview tiles' labels),
   `toolbar.showBuild` (the build chip, until now only ⌃⌥B), `toolbar.saveDir` (`text`: the

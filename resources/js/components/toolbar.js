@@ -2571,7 +2571,8 @@ class WebtmuxToolbar extends LitElement {
     const parsed = parseLimit(this._defaultValue());
     if (!parsed.ok) { this.historyStatus = { state: 'err', text: parsed.error }; return; }
     this.historyConfirm = null;
-    this.manager?.setDefaultHistoryLimit(parsed.value);
+    // Through the settings registry (settings/tmux.js tmux.historyLimit).
+    settings.set('tmux.historyLimit', parsed.value);
   }
 
   // …and make it stick across tmux restarts, by writing the config file. Reads the
@@ -2581,7 +2582,8 @@ class WebtmuxToolbar extends LitElement {
     const parsed = parseLimit(this._defaultValue());
     if (!parsed.ok) { this.historyStatus = { state: 'err', text: parsed.error }; return; }
     this.historyConfirm = null;
-    this.manager?.persistDefaultHistoryLimit(parsed.value);
+    // tmux.persistHistory, with the number typed here.
+    settings.run('tmux.persistHistory', undefined, { limit: parsed.value });
   }
 
   // Ask to rebuild. Never acts on the click: a rebuild kills what is running and
@@ -2707,7 +2709,7 @@ class WebtmuxToolbar extends LitElement {
             so this rebuilds the panes: the shells restart in place and the current
             scrollback is lost. Anything still running is killed.</div>
 
-          <div class="save-sep"></div>
+          ${this._hostsGroup('tmux') ? '' : html`<div class="save-sep"></div>
           <div class="save-label">New windows</div>
           <div class="save-row">
             <input
@@ -2735,7 +2737,7 @@ class WebtmuxToolbar extends LitElement {
           <div class="save-hint">A default set above lasts only as long as this tmux
             SERVER — a reboot or <code>tmux kill-server</code> puts it back. This writes
             <code>set -g history-limit</code> into ${configFileHint(info?.configFiles)},
-            which every tmux started afterwards reads.</div>
+            which every tmux started afterwards reads.</div>`}
 
           <div class="save-sep"></div>
           <button class="hist-clear" @click=${() => this._askClear()}>
@@ -3389,7 +3391,8 @@ class WebtmuxToolbar extends LitElement {
   // A native host draws this settings group itself (host bridge hostSettings):
   // 'toolbar' — the recents options' rows; 'tools' — the ⋯ button (its menu runs the
   // tools; command('toggleTools') still puts the tray out); 'terminal' — the "Mouse
-  // capture & text" tool, which holds nothing but the terminal's settings.
+  // capture & text" tool, which holds nothing but the terminal's settings; 'tmux' —
+  // the status menu's three tmux rows and the scrollback form's "New windows" rows.
   _hostsGroup(id) {
     return Array.isArray(this.hostSettings) && this.hostSettings.includes(id);
   }
@@ -3853,23 +3856,24 @@ class WebtmuxToolbar extends LitElement {
   // the state tmux was actually left in (see webtty/settings.go), and a toggle that
   // ticked itself before tmux agreed would show "on" against a server that had
   // refused.
+  // Through the settings registry (settings/tmux.js), as a host's setSetting.
   _toggleStatusBar() {
     const on = !!this.tmuxSettings?.on;
-    this.manager?.setTmuxStatusBar?.(!on);
+    settings.set('tmux.statusLine', !on);
   }
 
   // Flip whether a program running in a pane can put text on THIS browser's
   // clipboard. Nothing optimistic, same as above.
   _toggleClipboard() {
     const on = !!this.tmuxSettings?.clipboardOn;
-    this.manager?.setTmuxClipboard?.(!on);
+    settings.set('tmux.clipboard', !on);
   }
 
   // Flip tmux's `after-rename-window` hook as a whole, and one window's opt-in to
   // it. Nothing optimistic, same as above.
   _toggleRenameForward() {
     const on = !!this.tmuxSettings?.renameOn;
-    this.manager?.setTmuxRenameForward?.(!on, '');
+    settings.set('tmux.renameForward', !on);
   }
 
   _toggleRenameWindow(w) {
@@ -4003,7 +4007,7 @@ class WebtmuxToolbar extends LitElement {
           <span class="sdot"></span>
           <span class="mtext"><b>${st.head}</b><span class="mhint">${st.body}</span></span>
         </div>
-        <div class="mtitle">tmux settings:</div>
+        ${this._hostsGroup('tmux') ? '' : html`<div class="mtitle">tmux settings:</div>
         <button
           class="mitem"
           ?disabled=${locked || !set || this.tmuxSettingsBusy}
@@ -4053,7 +4057,7 @@ class WebtmuxToolbar extends LitElement {
             ${(set?.renameHook || []).length ? html`
               <code class="mcode">${(set.renameHook || []).join('\n')}</code>` : ''}
           </span>
-        </button>
+        </button>`}
         ${set ? this._renameWindowRows(set, locked) : ''}
         ${set?.error ? html`<div class="merr">${set.error}</div>` : ''}
       </div>
