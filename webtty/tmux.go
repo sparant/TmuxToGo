@@ -290,6 +290,12 @@ func (wt *WebTTY) handleTmuxMessage(msgType byte, payload []byte) error {
 	case TmuxFindReveal:
 		return wt.handleFindReveal(payload)
 
+	case TmuxPan:
+		return wt.handlePan(payload)
+
+	case TmuxFitWindow:
+		return wt.handleFitWindow()
+
 	case TmuxNewWindow:
 		// payload = "<menu index> <session>" — which of the session's new-window
 		// commands to run, then the session (empty = the pane's own). A payload with
@@ -930,7 +936,8 @@ func isTmuxMessage(msgType byte) bool {
 		TmuxUnlinkWindow, TmuxCaptureRequest, TmuxSavePaneFile, TmuxSaveInfoRequest,
 		TmuxScrollbackRequest, TmuxHistoryInfoRequest, TmuxHistoryAction,
 		TmuxSetState, TmuxRefresh, TmuxSettingsRequest, TmuxSettingsAction,
-		TmuxSetSessionCmds, TmuxFindRequest, TmuxFindReveal, TmuxReaderRequest:
+		TmuxSetSessionCmds, TmuxFindRequest, TmuxFindReveal, TmuxReaderRequest,
+		TmuxPan, TmuxFitWindow:
 		return true
 	default:
 		return false

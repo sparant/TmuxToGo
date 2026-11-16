@@ -354,6 +354,10 @@ func (server *Server) handleTmuxEvents(ctx context.Context, tty *webtty.WebTTY, 
 			if err := tty.SendTmuxLayoutChanges(); err != nil {
 				log.Printf("Failed to send tmux layout: %v", err)
 			}
+			// The client's view of its window rode the same refresh.
+			if err := tty.SendTmuxViewChanges(false); err != nil {
+				log.Printf("Failed to send tmux view: %v", err)
+			}
 		}
 	}
 }

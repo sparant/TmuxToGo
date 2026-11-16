@@ -91,6 +91,11 @@ func authorityOf(msgType byte) msgAuthority {
 		// `refresh-client` on this pane's OWN client: it repaints a screen that the
 		// hover preview scribbled on. No tmux state changes.
 		return authView
+	case TmuxPan:
+		// Pans THIS connection's own tmux client (`refresh-client -t <our tty>`):
+		// the crop is per client, so no other client's screen moves, and the
+		// window, its size and its panes are untouched.
+		return authView
 
 	// ---- requires -w ----------------------------------------------------------
 	case Input:
@@ -112,6 +117,10 @@ func authorityOf(msgType byte) msgAuthority {
 		// Writes a tmux option on a session every client shares, and that option
 		// decides what a later "+" TYPES INTO A SHELL. A read-only server must not
 		// be able to arm that.
+		return authWrite
+	case TmuxFitWindow:
+		// Resizes a window every client attached to it sees: the other computer's
+		// view of it shrinks to this one.
 		return authWrite
 	case TmuxSavePaneFile:
 		// Writes a file on the machine tmux runs on.

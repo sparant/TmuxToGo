@@ -22,7 +22,7 @@ import {
   writeAuthority, requiresWrite, VIEW_ONLY, READ_ONLY_NOTICE, MSG_READER_REQUEST,
   MSG_INPUT, MSG_PING, MSG_RESIZE, MSG_SET_ENCODING,
   MSG_CAPTURE_REQUEST, MSG_SAVE_INFO_REQUEST, MSG_HISTORY_INFO_REQUEST, MSG_REFRESH,
-  MSG_FIND_REQUEST,
+  MSG_FIND_REQUEST, MSG_PAN,
 } from '../resources/js/write-guard.js';
 import { StateStore } from '../resources/js/state-store.js';
 
@@ -55,6 +55,8 @@ const MUTATING = {
   historyAction: 'U',
   // Scrolls a shared pane's copy mode to a find match, as the wheel would.
   findReveal: 'Z',
+  // Fit to phone: resizes a window the other computer is looking at too.
+  fitWindow: 'c',
 };
 
 const VIEWING = {
@@ -71,6 +73,8 @@ const VIEWING = {
   findRequest: MSG_FIND_REQUEST,
   // The scrollback reader reads the buffer and draws it in this browser.
   readerRequest: MSG_READER_REQUEST,
+  // Pans this view's own tmux client; nothing anyone else sees moves.
+  pan: MSG_PAN,
 };
 
 test('every mutating message type requires -w', () => {

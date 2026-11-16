@@ -65,6 +65,9 @@ func TestReadOnlyAllowsExactlyTheViewingMessages(t *testing.T) {
 		// "Is the tmux status line drawn?" — a `show-options -g -v` read. The
 		// toggle that answers by CHANGING it is in the write list below.
 		{"tmux settings probe", TmuxSettingsRequest},
+		// Pans THIS connection's own client's crop of a bigger window
+		// (`refresh-client -t <our tty>`); nobody else's screen moves.
+		{"pan our own client", TmuxPan},
 	}
 	for _, tc := range view {
 		if requiresWrite(tc.msg) {
@@ -106,6 +109,8 @@ func TestReadOnlyAllowsExactlyTheViewingMessages(t *testing.T) {
 		// Arms what a later "+" TYPES INTO A SHELL, on a session every client
 		// shares — a read-only server must not be able to set it.
 		{"set a session's new-window menu", TmuxSetSessionCmds},
+		// Resizes a window the other computer is looking at too.
+		{"fit the window to this client", TmuxFitWindow},
 	}
 	for _, tc := range write {
 		if !requiresWrite(tc.msg) {

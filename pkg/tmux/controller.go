@@ -299,6 +299,13 @@ type Controller struct {
 	serverID string
 	layoutMu sync.RWMutex
 
+	// view is this pane's client's view (view.go), read from the same
+	// `list-clients` that session() runs on every refresh. Its own lock, not
+	// layoutMu: session() is reached with layoutMu read-held (logicalSession).
+	viewMu sync.Mutex
+	view   ClientView
+	viewOK bool
+
 	eventChan chan Event
 	closeChan chan struct{}
 }
@@ -534,7 +541,9 @@ func (c *Controller) session() string {
 		c.discoverClient()
 		id = c.ident() // discovery may have filled the tty in
 	}
-	if rows, err := c.listClients(); err == nil {
+	// The view's fields ride the same list (no extra fork per refresh).
+	if rows, err := c.listClientViews(); err == nil {
+		c.noteView(rows)
 		if r, ok := findClient(rows, id.clientPID, id.clientTTY); ok && r.session != "" {
 			return r.session
 		}

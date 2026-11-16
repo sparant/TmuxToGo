@@ -30,6 +30,7 @@ export const MSG_HISTORY_INFO_REQUEST = 'T';
 export const MSG_REFRESH = 'Q';
 export const MSG_FIND_REQUEST = 'Y';
 export const MSG_READER_REQUEST = 'a';
+export const MSG_PAN = 'b';
 
 // Everything a read-only connection may send: it changes nothing another client
 // can observe. Note what is NOT here — selecting a window moves the window every
@@ -52,6 +53,10 @@ export const VIEW_ONLY = new Set([
   // The scrollback reader's reads (a snapshot, or the pane's counters). It draws
   // the buffer in this browser and never touches the pane's mode.
   MSG_READER_REQUEST,
+  // Panning this view's own tmux client over a bigger window (terminal-pan.js):
+  // the crop is per client, nobody else's screen moves. Making the window this
+  // view's size (MSG 'c', Fit to phone) resizes it for everyone and is not here.
+  MSG_PAN,
 ]);
 
 // Does this message type need `-w`? Unknown types fail CLOSED, matching the

@@ -11,6 +11,8 @@ type clientRow struct {
 	pid     int
 	tty     string
 	session string
+	// view is filled only by parseClientViewRows (view.go).
+	view ClientView
 }
 
 const clientsSep = "|"

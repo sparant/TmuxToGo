@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"sync"
+	"sync/atomic"
 )
 
 // WebTTY bridges a PTY slave and its PTY master.
@@ -42,6 +43,9 @@ type WebTTY struct {
 	// layoutSent is the layout this client holds, so the poller can send only
 	// what changed. See layout_delta.go.
 	layoutSent layoutSent
+	// viewSent / panned: see view.go.
+	viewSent viewSent
+	panned   atomic.Bool
 
 	// captures bounds this connection's capture fan-out: one in-flight
 	// CaptureWindows call and a rate limit on the TTL bypass. See tmux.go.
@@ -284,6 +288,8 @@ func (wt *WebTTY) handleMasterReadEvent(data []byte) error {
 		if err != nil {
 			return fmt.Errorf("failed to write received data to slave: %w", err)
 		}
+		// Typing ends a pan: the view follows the cursor again (view.go).
+		wt.unpanOnInput()
 
 	case Ping:
 		err := wt.masterWrite([]byte{Pong})

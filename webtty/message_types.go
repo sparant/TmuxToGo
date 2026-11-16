@@ -91,6 +91,12 @@ const (
 	// TmuxLayoutUpdate when nothing else in the layout changed. The browser
 	// writes them into the layout it holds. See layout_delta.go.
 	TmuxActivityUpdate = 'J'
+	// This connection's tmux client's VIEW of its window (JSON: a
+	// tmux.ClientView — {"cw","ch","sl","ww","wh","ox","oy","win"}): the
+	// client's size, the window's, and where the client's crop of a bigger
+	// window is. Sent when it changes (the layout poll), and after every
+	// TmuxPan/TmuxFitWindow. See pkg/tmux/view.go.
+	TmuxViewInfo = 'K'
 )
 
 // Tmux input message types (client -> server)
@@ -227,4 +233,16 @@ const (
 	// cheap poll, counting new lines after the snapshot's anchor. Read-only
 	// either way; the reply is a TmuxReaderData.
 	TmuxReaderRequest = 'a'
+	// Pan THIS connection's own tmux client over a window bigger than it (payload
+	// JSON: {"dx":N,"dy":N} whole cells, right/down positive; or {"follow":true}
+	// to follow the cursor again; {} only asks for the view). Integers only — a
+	// payload that does not unmarshal into ints is dropped. Runs
+	// `refresh-client -t <our tty> -L/-R/-U/-D <n>` or `-c` and nothing else;
+	// the reply is a TmuxViewInfo. See pkg/tmux/view.go.
+	TmuxPan = 'b'
+	// Make the window this connection's size (no payload): re-announce the pty's
+	// size so tmux's `window-size latest` makes this client the latest one —
+	// what typing here would also do. The reply is a TmuxViewInfo once tmux has
+	// taken it in.
+	TmuxFitWindow = 'c'
 )

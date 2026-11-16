@@ -34,7 +34,9 @@ import {
   isExtendPress, extendAnchor, selectionSpan, cellOffset, viewLeftItsWindow, edgeScrollDir,
 } from './mouse-mode.js';
 import { writeAuthority, READ_ONLY_NOTICE } from './write-guard.js';
-import { TouchScroll, TwoFingerPan } from './touch-scroll.js';
+import { TouchScroll } from './touch-scroll.js';
+import { TwoFingerGesture, PINCH_STEP_PX } from './terminal-pan.js';
+import { PanView } from './pan-chip.js';
 import { HOLD_MS, movedPastSlop, wordAt, touchFlushBand } from './touch-select.js';
 import { touchBubble } from './touch-bubble.js';
 import { LinkHealth, LIVE, LOST } from './link-health.js';
@@ -85,6 +87,10 @@ export const MSG = {
   // The scrollback reader: a snapshot of one pane's buffer, or its counters
   // (view-only). See scrollback-reader.js.
   TmuxReaderRequest: 'a',
+  // Pan this view's own tmux client over a bigger window (view-only), and make
+  // the window this view's size (a write). See terminal-pan.js / pan-chip.js.
+  TmuxPan: 'b',
+  TmuxFitWindow: 'c',
 
   // Output (server -> client)
   Output: '1',
@@ -125,6 +131,9 @@ export const MSG = {
   // Activity clocks that moved, sent instead of a layout when nothing else in it
   // changed. See layout-activity.js.
   TmuxActivityUpdate: 'J',
+  // This view's tmux client and window sizes, and where its crop of a bigger
+  // window is (pan-chip.js).
+  TmuxViewInfo: 'K',
 };
 
 // Scroll-wheel behavior. Cycled by the sidebar button through all four:
@@ -410,6 +419,11 @@ export class TerminalUnit {
     // Add fit addon
     this.fitAddon = new FitAddon();
     this.terminal.loadAddon(this.fitAddon);
+    // A tmux window bigger than this view: the chip, panning, Show all. Every fit
+    // passes through it, so Show all can hold the terminal to the window's size.
+    this._pan = new PanView(this);
+    const fitOnce = this.fitAddon.fit.bind(this.fitAddon);
+    this.fitAddon.fit = () => { fitOnce(); this._pan?.capDims(); };
 
     // Open terminal
     const container = this.terminalEl;
@@ -590,6 +604,9 @@ export class TerminalUnit {
     // Resizing repaints the LAST selection rectangle even when there is no longer a
     // selection to repaint — see _clearGhostSelection for what that leaves on screen.
     this.terminal.onResize(() => this._clearGhostSelection());
+    // The chip keeps off the cursor's rows, and follows the terminal's size.
+    this.terminal.onCursorMove(() => { if (this._pan?.larger) this._pan.render(); });
+    this.terminal.onResize(() => this._pan?.render());
 
     this.terminal.onData((data) => {
       // While a hover preview borrows this terminal, the screen shows ANOTHER
@@ -629,13 +646,21 @@ export class TerminalUnit {
     // whatever a wheel would: tmux history, the program, or the auto+ probe.
     // touch-action stops the browser claiming the gesture for a pan or zoom; a
     // tap still focuses and raises the keyboard (only touchmove is cancelled).
-    // Two fingers pan the PAGE instead (TwoFingerPan): the on-screen keyboard
-    // covers the bottom of the page without resizing it, and this is how the part
-    // it hides is reached. Done by hand with scrollBy because touch-action: none
-    // also stops the browser's own two-finger pan.
-    const pan = new TwoFingerPan();
+    // Two fingers are classified once as a pan or a pinch (terminal-pan.js). A pan
+    // moves this view's crop of a tmux window bigger than it (pan-chip.js); with a
+    // window that fits, it pans the PAGE as before: the on-screen keyboard covers
+    // the bottom of the page without resizing it, and this is how the part it
+    // hides is reached (by hand with scrollBy, because touch-action: none also
+    // stops the browser's own two-finger pan). A pinch changes the text size, in
+    // steps that each need a large movement.
+    const pan = new TwoFingerGesture();
     const pts = (e) => Array.from(e.touches, (t) => ({ x: t.clientX, y: t.clientY }));
     container.style.touchAction = 'none';
+    // iOS Safari and WKWebView zoom the page on a pinch through their own gesture
+    // events, whatever touch-action says; the pinch here is ours.
+    for (const t of ['gesturestart', 'gesturechange']) {
+      container.addEventListener(t, (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+    }
     // No iOS text-selection magnifier or callout over the terminal: a long-press
     // here is ours (below), not the browser's.
     container.style.webkitUserSelect = 'none';
@@ -677,8 +702,9 @@ export class TerminalUnit {
         hold.tap = false;
         cancelHold();
         swipe.end();
-        const d = pan.move(pts(e));
-        if (d) this._panPage(d.dx, d.dy);
+        const g = pan.move(pts(e));
+        if (g?.kind === 'pan' && !this._pan?.panBy(g.dx, g.dy)) this._panPage(-g.dx, -g.dy);
+        else if (g?.kind === 'pinch' && g.step) this._pinchStep(g.step);
         return;
       }
       const t = e.touches[0];
@@ -737,7 +763,7 @@ export class TerminalUnit {
       swipe.end();
       cancelHold();
       stopEdge();
-      if (!e || e.touches.length < 2) pan.end();
+      if (!e || e.touches.length < 2) { pan.end(); this._pan?.endPan(); }
       if (hold.active) {
         hold.active = false;
         this._touchHolding = false;
@@ -898,6 +924,15 @@ export class TerminalUnit {
   // page only has room to move while the phone's keyboard covers part of it.
   _panPage(dx, dy) {
     window.scrollBy(dx, dy);
+  }
+
+  // One step of a (deliberately stiff) pinch: the text size for every view, the
+  // same as the toolbar's buttons — or, in Show all, back to the normal size.
+  _pinchStep(step) {
+    if (this._pan?.showAll) { this._pan.exitShowAll(); return; }
+    const delta = step * PINCH_STEP_PX;
+    if (this.manager?.stepFontSize) this.manager.stepFontSize(delta);
+    else this.setFontSize(Math.max(8, Math.min(32, this.fontSize + delta)));
   }
 
   // Scroll by `lines` (negative = older) as if a mouse wheel had turned at
@@ -1889,6 +1924,10 @@ export class TerminalUnit {
         this.dispatchLayoutUpdate();
         break;
 
+      case MSG.TmuxViewInfo:
+        try { this._pan?.setView(JSON.parse(payload)); } catch (e) { console.warn('bad view info', e); }
+        break;
+
       case MSG.TmuxActivityUpdate:
         // Only clocks moved: the window on screen, copy mode and the view to
         // remember are as the last full layout left them.
@@ -2248,6 +2287,8 @@ export class TerminalUnit {
   // New text size. The container has not changed, so the ResizeObserver stays
   // quiet — refit and tell tmux the new cols/rows ourselves.
   setFontSize(px) {
+    // Show all holds its own size; this is the one to come back to.
+    if (this._pan?.takesFontSize(px)) return;
     if (!this.terminal || this.terminal.options.fontSize === px) return;
     this.terminal.options.fontSize = px;
     this.fitAddon?.fit();
@@ -2330,6 +2371,7 @@ export class TerminalUnit {
     if (this.ws) { try { this.ws.onclose = null; this.ws.close(); } catch (e) {} }
     try { this.highlights?.dispose(); } catch (e) {}
     try { this._unbindHostInput?.(); } catch (e) {}
+    try { this._pan?.destroy(); } catch (e) {}
     if (this.terminal) { try { this.terminal.dispose(); } catch (e) {} }
   }
 
