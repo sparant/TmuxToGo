@@ -187,7 +187,7 @@ export function createPanelHost({ win = globalThis } = {}) {
   };
 
   if (win.addEventListener) {
-    win.addEventListener('resize', () => { if (profile?.panelRegion || profile?.blocked?.length) relayout(); });
+    win.addEventListener('resize', () => { if (profile) relayout(); });
     win.addEventListener('webtmux-sidebar-collapsed', onSidebar);
     win.addEventListener('webtmux-expose-open', onExpose);
     win.addEventListener('webtmux-preview-wanted', onPreviewWanted);

@@ -188,6 +188,26 @@ test('a viewport resize recomputes the layout', () => {
   assert.equal(vars['--wt-host-inset-bottom'], '229px');
 });
 
+test('a viewport resize recomputes the layout with insets alone (no region, no blocked)', () => {
+  const { win } = fakeWin(382, 678);
+  const ph = createPanelHost({ win });
+  ph.apply({ ...NONE, insets: { top: 0, right: 0, bottom: 34, left: 0 } });
+  const before = ph.echo.terminal.width;
+  win.innerWidth = 466;
+  win.fire('resize');
+  assert.equal(before, 382);
+  assert.equal(ph.echo.terminal.width, 466);
+  assert.equal(ph.echo.toolbar.width, 466);
+});
+
+test('without a profile a resize does nothing', () => {
+  const { win, vars } = fakeWin(382, 678);
+  createPanelHost({ win });
+  win.innerWidth = 466;
+  win.fire('resize');
+  assert.deepEqual(Object.keys(vars), []);
+});
+
 // ---- blocked rectangles --------------------------------------------------------------
 
 test('blocked: [] writes nothing new — the same variables and attributes as before', () => {

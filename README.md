@@ -1295,7 +1295,7 @@ are inside it too), `panel` and `hinge` (clipped; `null` without a usable region
 with `toolbar` (`beside`: the row keeps to one side of it; `below`: the row starts under it;
 `null`: it is not in the row's way) and `terminal` (`top`, `bottom`, `left`, `right`: the side
 of the terminal area that was cut back for it; `null`: no cut needed — it was beside the row,
-in an inset, in the region or on the hinge). It is recomputed on a viewport resize too, but
+in an inset, in the region or on the hinge). It is recomputed on every viewport resize while a profile is applied, but
 only sent with `hello` and after `setProfile`; `getLayout()` reads the current one.
 
 With the status gear hidden, `openStatus` opens its menu at the top right, under the
