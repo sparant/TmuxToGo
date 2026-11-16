@@ -142,7 +142,14 @@ async function main() {
   });
   s = await state(S);
   check('recents tab: the preview is up, from the strip', s.preview === S && s.source === 'recents' && s.held, JSON.stringify(s));
-  check('…the region throbs the cyan frame', s.frame.color === 'rgb(79, 214, 255)' && s.frame.anim === 'holds-hovered-throb', JSON.stringify(s.frame));
+  // The frame is the highlight cyan, or whatever the active theme maps it to
+  // (term-theme.js CHROME: --wt-c-4fd6ff).
+  const frameColor = await page.evaluate(() => {
+    const v = getComputedStyle(document.documentElement).getPropertyValue('--wt-c-4fd6ff').trim() || '#4fd6ff';
+    const n = parseInt(v.slice(1), 16);
+    return `rgb(${n >> 16}, ${(n >> 8) & 255}, ${n & 255})`;
+  });
+  check('…the region throbs the highlight frame', s.frame.color === frameColor && s.frame.anim === 'holds-hovered-throb', JSON.stringify({ ...s.frame, want: frameColor }));
   check('…with no green dashed outline', s.outline !== 'dashed', s.outline);
   check('…the tab pointed at is the cursor, not glowing', s.tab.cursor && !s.tab.glow, JSON.stringify(s.tab));
   check('…the sidebar row glows', s.row.glow && !s.row.cursor, JSON.stringify(s.row));

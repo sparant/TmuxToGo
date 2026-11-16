@@ -20,8 +20,8 @@ class WebtmuxMobileControls extends LitElement {
       display: block;
       position: relative;
       flex: 0 0 auto;
-      background: #16213e;
-      border-top: 1px solid #0f3460;
+      background: var(--wt-c-16213e, #16213e);
+      border-top: 1px solid var(--wt-c-0f3460, #0f3460);
       padding: 6px;
       padding-bottom: calc(6px + env(safe-area-inset-bottom));
       z-index: 1000;
@@ -40,10 +40,10 @@ class WebtmuxMobileControls extends LitElement {
     .control-btn {
       flex: 1;
       max-width: 60px;
-      background: #1a1a2e;
-      border: 1px solid #0f3460;
+      background: var(--wt-c-1a1a2e, #1a1a2e);
+      border: 1px solid var(--wt-c-0f3460, #0f3460);
       border-radius: 6px;
-      color: #888;
+      color: var(--wt-c-888888, #888);
       padding: 8px 4px;
       font-size: 9px;
       cursor: pointer;
@@ -56,9 +56,9 @@ class WebtmuxMobileControls extends LitElement {
     }
 
     .control-btn:active {
-      background: #0f3460;
-      border-color: #e94560;
-      color: #fff;
+      background: var(--wt-c-0f3460, #0f3460);
+      border-color: var(--wt-c-e94560, #e94560);
+      color: var(--wt-c-ffffff, #fff);
       transform: scale(0.95);
     }
 
@@ -68,9 +68,9 @@ class WebtmuxMobileControls extends LitElement {
     }
 
     .control-btn.prefix {
-      background: #e94560;
-      border-color: #e94560;
-      color: #fff;
+      background: var(--wt-c-e94560, #e94560);
+      border-color: var(--wt-c-e94560, #e94560);
+      color: var(--wt-c-ffffff, #fff);
     }
 
     .window-tabs {
@@ -84,10 +84,10 @@ class WebtmuxMobileControls extends LitElement {
 
     .window-tab {
       flex-shrink: 0;
-      background: #1a1a2e;
-      border: 1px solid #0f3460;
+      background: var(--wt-c-1a1a2e, #1a1a2e);
+      border: 1px solid var(--wt-c-0f3460, #0f3460);
       border-radius: 4px;
-      color: #888;
+      color: var(--wt-c-888888, #888);
       padding: 6px 12px;
       font-size: 11px;
       cursor: pointer;
@@ -95,9 +95,9 @@ class WebtmuxMobileControls extends LitElement {
     }
 
     .window-tab:active, .window-tab.active {
-      background: #e94560;
-      border-color: #e94560;
-      color: #fff;
+      background: var(--wt-c-e94560, #e94560);
+      border-color: var(--wt-c-e94560, #e94560);
+      color: var(--wt-c-ffffff, #fff);
     }
 
     .pane-selector {
@@ -105,8 +105,8 @@ class WebtmuxMobileControls extends LitElement {
       bottom: 100%;
       left: 0;
       right: 0;
-      background: #16213e;
-      border-top: 1px solid #0f3460;
+      background: var(--wt-c-16213e, #16213e);
+      border-top: 1px solid var(--wt-c-0f3460, #0f3460);
       padding: 12px;
       display: none;
     }
@@ -122,18 +122,18 @@ class WebtmuxMobileControls extends LitElement {
     }
 
     .pane-btn {
-      background: #1a1a2e;
-      border: 1px solid #0f3460;
+      background: var(--wt-c-1a1a2e, #1a1a2e);
+      border: 1px solid var(--wt-c-0f3460, #0f3460);
       border-radius: 4px;
-      color: #888;
+      color: var(--wt-c-888888, #888);
       padding: 12px;
       font-size: 12px;
       cursor: pointer;
     }
 
     .pane-btn.active {
-      border-color: #e94560;
-      color: #e94560;
+      border-color: var(--wt-c-e94560, #e94560);
+      color: var(--wt-c-e94560, #e94560);
     }
 
     .arrow-pad {
@@ -146,10 +146,10 @@ class WebtmuxMobileControls extends LitElement {
     }
 
     .arrow-btn {
-      background: #1a1a2e;
-      border: 1px solid #0f3460;
+      background: var(--wt-c-1a1a2e, #1a1a2e);
+      border: 1px solid var(--wt-c-0f3460, #0f3460);
       border-radius: 4px;
-      color: #888;
+      color: var(--wt-c-888888, #888);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -158,8 +158,8 @@ class WebtmuxMobileControls extends LitElement {
     }
 
     .arrow-btn:active {
-      background: #0f3460;
-      border-color: #e94560;
+      background: var(--wt-c-0f3460, #0f3460);
+      border-color: var(--wt-c-e94560, #e94560);
     }
 
     .arrow-btn.empty {
@@ -184,8 +184,8 @@ class WebtmuxMobileControls extends LitElement {
     }
 
     .session-modal {
-      background: #16213e;
-      border: 1px solid #0f3460;
+      background: var(--wt-c-16213e, #16213e);
+      border: 1px solid var(--wt-c-0f3460, #0f3460);
       border-radius: 12px;
       padding: 20px;
       min-width: 280px;
@@ -195,7 +195,7 @@ class WebtmuxMobileControls extends LitElement {
     }
 
     .session-modal h3 {
-      color: #4a9eff;
+      color: var(--wt-c-4a9eff, #4a9eff);
       font-size: 14px;
       margin: 0 0 16px 0;
       text-align: center;
@@ -208,11 +208,11 @@ class WebtmuxMobileControls extends LitElement {
     }
 
     .session-item {
-      background: #1a1a2e;
-      border: 1px solid #0f3460;
+      background: var(--wt-c-1a1a2e, #1a1a2e);
+      border: 1px solid var(--wt-c-0f3460, #0f3460);
       border-radius: 8px;
       padding: 12px 16px;
-      color: #888;
+      color: var(--wt-c-888888, #888);
       font-size: 14px;
       cursor: pointer;
       display: flex;
@@ -221,14 +221,14 @@ class WebtmuxMobileControls extends LitElement {
     }
 
     .session-item:active {
-      background: #0f3460;
-      border-color: #4a9eff;
+      background: var(--wt-c-0f3460, #0f3460);
+      border-color: var(--wt-c-4a9eff, #4a9eff);
     }
 
     .session-item.active {
-      border-color: #4a9eff;
-      color: #fff;
-      background: #1a3a5c;
+      border-color: var(--wt-c-4a9eff, #4a9eff);
+      color: var(--wt-c-ffffff, #fff);
+      background: var(--wt-c-1a3a5c, #1a3a5c);
     }
 
     .session-item .session-name {
@@ -246,15 +246,15 @@ class WebtmuxMobileControls extends LitElement {
       right: 20px;
       background: transparent;
       border: none;
-      color: #888;
+      color: var(--wt-c-888888, #888);
       font-size: 24px;
       cursor: pointer;
     }
 
     .session-btn {
-      background: #4a9eff;
-      border-color: #4a9eff;
-      color: #fff;
+      background: var(--wt-c-4a9eff, #4a9eff);
+      border-color: var(--wt-c-4a9eff, #4a9eff);
+      color: var(--wt-c-ffffff, #fff);
     }
   `;
 

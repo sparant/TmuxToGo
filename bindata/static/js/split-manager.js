@@ -2985,6 +2985,8 @@ export class SplitManager {
     const look = lookOptions();
     applyThemeCss(loadTheme());
     for (const v of this._allViews()) v.setLook?.(look);
+    // Everything else that draws a terminal (the preview tiles) follows this.
+    window.dispatchEvent(new CustomEvent('webtmux-look'));
     if (this.toolbar) {
       this.toolbar.termTheme = loadTheme();
       this.toolbar.fontWeight = loadWeight();

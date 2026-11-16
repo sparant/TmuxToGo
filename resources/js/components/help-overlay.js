@@ -148,37 +148,37 @@ class WebtmuxHelp extends LitElement {
       z-index: 990;
       pointer-events: none;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      --hl: #ffd479;
+      --hl: var(--wt-c-ffd479, #ffd479);
     }
     :host([mode]) { display: block; }
     svg.layer { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-    .dim { fill: rgba(4, 7, 18, 0.66); }
+    .dim { fill: rgba(var(--wt-c-040712-rgb, 4, 7, 18), 0.66); }
     .outline { fill: none; stroke: var(--hl); stroke-width: 1.5; }
     .outline.sec { stroke-dasharray: 5 4; }
     .outline.open { stroke-width: 2; stroke-dasharray: none; }
     .arrow { stroke: var(--hl); stroke-width: 1.5; fill: none; }
     .head { fill: var(--hl); }
-    .arrow.hot { stroke: #fff3d1; stroke-width: 2.5; }
-    .outline.hotline { stroke: #fff3d1; stroke-width: 3; stroke-dasharray: none; }
+    .arrow.hot { stroke: var(--wt-c-fff3d1, #fff3d1); stroke-width: 2.5; }
+    .outline.hotline { stroke: var(--wt-c-fff3d1, #fff3d1); stroke-width: 3; stroke-dasharray: none; }
     .tbadge circle { fill: var(--hl); }
-    .tbadge text { fill: #1a1a2e; font: 700 10px -apple-system, "Segoe UI", sans-serif; }
+    .tbadge text { fill: var(--wt-c-1a1a2e, #1a1a2e); font: 700 10px -apple-system, "Segoe UI", sans-serif; }
     .badge {
       display: inline-block; min-width: 16px; height: 16px; margin-right: 6px; border-radius: 8px;
-      background: var(--hl); color: #1a1a2e; font-size: 10px; font-weight: 700;
+      background: var(--hl); color: var(--wt-c-1a1a2e, #1a1a2e); font-size: 10px; font-weight: 700;
       text-align: center; line-height: 16px; vertical-align: 1px;
     }
     /* The note for the control under the pointer: heavier, brighter, wider — and
        carrying the app's own hover hint, which this layer otherwise hides. */
     .note.hot {
-      width: 320px; border: 2px solid #fff3d1; background: #111a33;
+      width: 320px; border: 2px solid var(--wt-c-fff3d1, #fff3d1); background: var(--wt-c-111a33, #111a33);
       box-shadow: 0 0 0 3px rgba(255, 212, 121, 0.25), 0 8px 24px rgba(0, 0, 0, 0.6);
       z-index: 2;
     }
-    .note.hot .title { color: #fff3d1; font-size: 13.5px; }
-    .note.hot .text { color: #dfe6f5; }
+    .note.hot .title { color: var(--wt-c-fff3d1, #fff3d1); font-size: 13.5px; }
+    .note.hot .text { color: var(--wt-c-dfe6f5, #dfe6f5); }
     .tip {
-      margin-top: 6px; padding-top: 6px; border-top: 1px solid #2c4f86;
-      color: #e8eefc; white-space: pre-line; overflow-wrap: anywhere;
+      margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--wt-c-2c4f86, #2c4f86);
+      color: var(--wt-c-e8eefc, #e8eefc); white-space: pre-line; overflow-wrap: anywhere;
       font: 11.5px/1.45 Menlo, Monaco, "Courier New", monospace;
     }
 
@@ -188,10 +188,10 @@ class WebtmuxHelp extends LitElement {
       width: 240px;
       padding: 7px 10px 8px;
       border-radius: 7px;
-      background: #0b1020;
+      background: var(--wt-c-0b1020, #0b1020);
       border: 1px solid var(--hl);
       box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
-      color: #dfe6f5;
+      color: var(--wt-c-dfe6f5, #dfe6f5);
       font-size: 12px;
       line-height: 1.4;
     }
@@ -205,18 +205,18 @@ class WebtmuxHelp extends LitElement {
     .note.compact { width: max-content; max-width: 220px; padding: 4px 9px; }
     .note.unplaced { visibility: hidden; left: 0; top: 0; }
     .title { color: var(--hl); font-weight: 600; font-size: 12.5px; }
-    .text { margin-top: 2px; color: #b9c4dc; }
-    .more { margin-top: 3px; color: #8fa0c4; font-size: 11px; font-style: italic; }
+    .text { margin-top: 2px; color: var(--wt-c-b9c4dc, #b9c4dc); }
+    .more { margin-top: 3px; color: var(--wt-c-8fa0c4, #8fa0c4); font-size: 11px; font-style: italic; }
     .keys { margin-top: 5px; display: grid; grid-template-columns: auto 1fr; gap: 3px 8px; align-items: baseline; }
     .chips { display: flex; gap: 3px; white-space: nowrap; }
-    .kd { color: #c8d3ea; font-size: 11.5px; }
+    .kd { color: var(--wt-c-c8d3ea, #c8d3ea); font-size: 11.5px; }
     kbd {
-      background: #1a1a2e;
-      border: 1px solid #2c4f86;
+      background: var(--wt-c-1a1a2e, #1a1a2e);
+      border: 1px solid var(--wt-c-2c4f86, #2c4f86);
       border-bottom-width: 2px;
       border-radius: 4px;
       padding: 0 5px;
-      color: #9fc4ff;
+      color: var(--wt-c-9fc4ff, #9fc4ff);
       font-family: Menlo, Monaco, "Courier New", monospace;
       font-size: 11px;
     }
@@ -224,11 +224,11 @@ class WebtmuxHelp extends LitElement {
     .note.intro.compact { width: max-content; max-width: 440px; padding: 4px 10px; }
     .note.intro { width: 330px; border-width: 2px; padding: 11px 14px 12px; }
     .intro h2 { margin: 0 0 6px; color: var(--hl); font-size: 15px; letter-spacing: 0.02em; }
-    .intro p { margin: 5px 0 0; color: #c7d1e8; }
-    .intro .dismiss { margin-top: 10px; display: flex; align-items: center; gap: 10px; color: #ffe7b0; }
+    .intro p { margin: 5px 0 0; color: var(--wt-c-c7d1e8, #c7d1e8); }
+    .intro .dismiss { margin-top: 10px; display: flex; align-items: center; gap: 10px; color: var(--wt-c-ffe7b0, #ffe7b0); }
     .intro button {
       pointer-events: auto;
-      background: var(--hl); color: #1a1a2e; border: 0; border-radius: 5px;
+      background: var(--hl); color: var(--wt-c-1a1a2e, #1a1a2e); border: 0; border-radius: 5px;
       padding: 3px 12px; font-weight: 600; font-size: 12px; cursor: pointer;
     }
   `;

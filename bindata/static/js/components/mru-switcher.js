@@ -50,8 +50,8 @@ class WebtmuxMruSwitcher extends LitElement {
       z-index: 70;
       box-sizing: border-box;
       padding: 10px;
-      background: rgba(14, 18, 32, 0.96);
-      border: 1px solid #0f3460;
+      background: rgba(var(--wt-c-0e1220-rgb, 14, 18, 32), 0.96);
+      border: 1px solid var(--wt-c-0f3460, #0f3460);
       border-radius: 10px;
       box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6);
       font-family: Menlo, Monaco, "Courier New", monospace;
@@ -63,7 +63,7 @@ class WebtmuxMruSwitcher extends LitElement {
     }
     .more {
       padding: 0 6px;
-      color: #6f84a8;
+      color: var(--wt-c-6f84a8, #6f84a8);
       font-size: 12px;
       white-space: nowrap;
     }
@@ -71,10 +71,10 @@ class WebtmuxMruSwitcher extends LitElement {
       min-width: 90px;
       max-width: 220px;
       padding: 10px 14px;
-      border: 2px solid #0f3460;
+      border: 2px solid var(--wt-c-0f3460, #0f3460);
       border-radius: 7px;
-      background: #16213e;
-      color: #c9d6ee;
+      background: var(--wt-c-16213e, #16213e);
+      color: var(--wt-c-c9d6ee, #c9d6ee);
       font-size: 13px;
       text-align: center;
       white-space: nowrap;
@@ -83,16 +83,16 @@ class WebtmuxMruSwitcher extends LitElement {
       cursor: pointer;
       user-select: none;
     }
-    .box:hover { border-color: #2c5a94; }
+    .box:hover { border-color: var(--wt-c-2c5a94, #2c5a94); }
     /* A reader or a mark (view-item.js): its kind's glyph, in the mark colour. */
-    .glyph { color: #f0a742; margin-right: 6px; }
+    .glyph { color: var(--wt-c-f0a742, #f0a742); margin-right: 6px; }
     /* The selected box wears the focused view's cyan, since that is where it is
        being previewed and where Enter will put it. */
     .box.sel {
-      border-color: #4fd6ff;
-      background: #1d3157;
-      color: #ffffff;
-      box-shadow: 0 0 0 3px rgba(79, 214, 255, 0.22);
+      border-color: var(--wt-c-4fd6ff, #4fd6ff);
+      background: var(--wt-c-1d3157, #1d3157);
+      color: var(--wt-c-ffffff, #ffffff);
+      box-shadow: 0 0 0 3px rgba(var(--wt-c-4fd6ff-rgb, 79, 214, 255), 0.22);
     }
   `;
 

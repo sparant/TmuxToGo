@@ -499,8 +499,8 @@ class WebtmuxToolbar extends LitElement {
       align-items: center;
       height: var(--wt-toolbar-h, 44px);
       box-sizing: border-box;
-      background: #16213e;
-      border-bottom: 1px solid #0f3460;
+      background: var(--wt-c-16213e, #16213e);
+      border-bottom: 1px solid var(--wt-c-0f3460, #0f3460);
       padding: 0 8px;
       gap: 8px;
       flex: 0 0 auto;
@@ -510,8 +510,8 @@ class WebtmuxToolbar extends LitElement {
     /* COPY MODE: recolor the entire toolbar so it's unmistakable which mode the
        focused pane is in. Amber = copy/view mode; default navy = normal input. */
     :host([copymode]) {
-      background: #7a4a12;
-      border-bottom-color: #f0a742;
+      background: var(--wt-c-7a4a12, #7a4a12);
+      border-bottom-color: var(--wt-c-f0a742, #f0a742);
     }
     /* The strip is FITTED, not scrolled: the manager draws only as many tabs as there
        is room for and queues the rest (see recents-strip.js "the width cap"). So this
@@ -544,11 +544,11 @@ class WebtmuxToolbar extends LitElement {
       pointer-events: none;
     }
     .label {
-      color: #666; font-size: 12px; margin-right: 2px; white-space: nowrap; flex: 0 0 auto;
+      color: var(--wt-c-666666, #666); font-size: 12px; margin-right: 2px; white-space: nowrap; flex: 0 0 auto;
       background: none; border: none; padding: 2px 4px; border-radius: 4px;
       font-family: inherit; cursor: pointer;
     }
-    .label:hover { color: #9fc4ff; background: #1a1a2e; }
+    .label:hover { color: var(--wt-c-9fc4ff, #9fc4ff); background: var(--wt-c-1a1a2e, #1a1a2e); }
 
     /* Clear the whole strip. Hung off the "Recent" label, revealed on hover, because
        it is a rare gesture that must not sit permanently next to the ordinary ones —
@@ -565,7 +565,7 @@ class WebtmuxToolbar extends LitElement {
       padding: 2px 3px;
       border: none;
       background: none;
-      color: #6b7ba8;
+      color: var(--wt-c-6b7ba8, #6b7ba8);
       font-size: 12px;
       line-height: 1;
       font-family: inherit;
@@ -580,7 +580,7 @@ class WebtmuxToolbar extends LitElement {
     }
     .label-wrap:hover .label-clear,
     .label-wrap:focus-within .label-clear { opacity: 1; pointer-events: auto; }
-    .label-clear:hover { color: #e94560; background: #1a1a2e; }
+    .label-clear:hover { color: var(--wt-c-e94560, #e94560); background: var(--wt-c-1a1a2e, #1a1a2e); }
     /* Nothing to clear: no ink, no target, even on hover. */
     .label-clear[disabled] { opacity: 0 !important; pointer-events: none !important; }
 
@@ -610,7 +610,7 @@ class WebtmuxToolbar extends LitElement {
     .rtab.dragging { opacity: 0.4; cursor: grabbing; }
     /* A reader's or a mark's tab (view-item.js): its kind's glyph stands where a
        window's index is, in the mark colour the readers draw marks in. */
-    .tab.item .sess { color: #f0a742; }
+    .tab.item .sess { color: var(--wt-c-f0a742, #f0a742); }
     .tab.item .wname { font-style: italic; }
     /* Insertion line for the reorder drop, drawn in the gap before this entry (or
        after the last one). Same vocabulary as the sidebar's window-list reorder. */
@@ -622,8 +622,8 @@ class WebtmuxToolbar extends LitElement {
       bottom: 2px;
       width: 2px;
       border-radius: 2px;
-      background: #4a9eff;
-      box-shadow: 0 0 6px rgba(74, 158, 255, 0.9);
+      background: var(--wt-c-4a9eff, #4a9eff);
+      box-shadow: 0 0 6px rgba(var(--wt-c-4a9eff-rgb, 74, 158, 255), 0.9);
     }
     .rtab.drop-before::before { left: -4px; }
     .rtab.drop-end::after { right: -4px; }
@@ -669,16 +669,16 @@ class WebtmuxToolbar extends LitElement {
       box-sizing: border-box;
       padding: 0 8px;
       margin-left: 2px;
-      background: #1a1a2e;
-      color: #ddd;
-      border: 1px solid #0f3460;
+      background: var(--wt-c-1a1a2e, #1a1a2e);
+      color: var(--wt-c-dddddd, #ddd);
+      border: 1px solid var(--wt-c-0f3460, #0f3460);
       border-radius: 4px;
       cursor: pointer;
       font-family: Menlo, Monaco, "Courier New", monospace;
       font-size: 12px;
       white-space: nowrap;
     }
-    .oflow:hover { border-color: #4a9eff; color: #fff; }
+    .oflow:hover { border-color: var(--wt-c-4a9eff, #4a9eff); color: var(--wt-c-ffffff, #fff); }
     .oflow svg { display: block; }
     .oflow .n { font-weight: 600; letter-spacing: 0.02em; }
 
@@ -687,9 +687,9 @@ class WebtmuxToolbar extends LitElement {
       align-items: baseline;
       gap: 6px;
       flex: 0 0 auto;
-      background: #1a1a2e;
-      color: #ddd;
-      border: 1px solid #0f3460;
+      background: var(--wt-c-1a1a2e, #1a1a2e);
+      color: var(--wt-c-dddddd, #ddd);
+      border: 1px solid var(--wt-c-0f3460, #0f3460);
       border-radius: 4px;
       padding: 6px 14px;
       font-size: 14px;
@@ -699,18 +699,18 @@ class WebtmuxToolbar extends LitElement {
       font-family: Menlo, Monaco, "Courier New", monospace;
       transition: all 0.15s;
     }
-    .tab:hover { border-color: #4a9eff; color: #fff; }
-    .tab.active { background: #e94560; border-color: #e94560; color: #fff; }
+    .tab:hover { border-color: var(--wt-c-4a9eff, #4a9eff); color: var(--wt-c-ffffff, #fff); }
+    .tab.active { background: var(--wt-c-e94560, #e94560); border-color: var(--wt-c-e94560, #e94560); color: var(--wt-c-ffffff, #fff); }
     /* On screen in another split view. Clicking brings it into the focused view (the
        two views trade windows), so it is NOT dimmed like a dead control — just a
        dotted edge, so you can see it is already showing somewhere. */
     .tab.elsewhere { border-style: dotted; }
-    .tab .sess { color: #4a9eff; font-size: 11px; opacity: 0.85; flex: 0 0 auto; }
-    .tab.active .sess { color: #ffd7de; }
+    .tab .sess { color: var(--wt-c-4a9eff, #4a9eff); font-size: 11px; opacity: 0.85; flex: 0 0 auto; }
+    .tab.active .sess { color: var(--wt-c-ffd7de, #ffd7de); }
     /* The tab whose window the shared hover preview is currently showing. Dashed,
        not filled: the preview is transient and nothing has been committed yet, so it
        must not look like the selected tab. */
-    .tab.previewing { border-style: dashed; border-color: #4fd6ff; color: #fff; }
+    .tab.previewing { border-style: dashed; border-color: var(--wt-c-4fd6ff, #4fd6ff); color: var(--wt-c-ffffff, #fff); }
     .tab .wname { overflow: hidden; text-overflow: ellipsis; }
     /* Per-tab remove-from-recents affordance: hidden until the tab is hovered. */
     .tab .close {
@@ -723,16 +723,16 @@ class WebtmuxToolbar extends LitElement {
       line-height: 16px;
       text-align: center;
       border-radius: 3px;
-      color: #aaa;
+      color: var(--wt-c-aaaaaa, #aaa);
       font-size: 15px;
     }
     .tab:hover .close { display: inline-block; }
-    .tab .close:hover { background: #e94560; color: #fff; }
+    .tab .close:hover { background: var(--wt-c-e94560, #e94560); color: var(--wt-c-ffffff, #fff); }
     .sidebar-toggle {
       flex: 0 0 auto;
-      background: #1a1a2e;
-      color: #ccc;
-      border: 1px solid #0f3460;
+      background: var(--wt-c-1a1a2e, #1a1a2e);
+      color: var(--wt-c-cccccc, #ccc);
+      border: 1px solid var(--wt-c-0f3460, #0f3460);
       border-radius: 6px;
       width: 32px;
       height: 32px;
@@ -742,7 +742,7 @@ class WebtmuxToolbar extends LitElement {
       justify-content: center;
       font-size: 16px;
     }
-    .sidebar-toggle:hover { border-color: #e94560; color: #fff; }
+    .sidebar-toggle:hover { border-color: var(--wt-c-e94560, #e94560); color: var(--wt-c-ffffff, #fff); }
 
     /* Toolbar action buttons (moved out of the sidebar): split-add, Exposé, scroll
        mode, keyboard shortcuts. Icon-only by default; the stateful scroll button
@@ -757,15 +757,15 @@ class WebtmuxToolbar extends LitElement {
       height: 32px;
       box-sizing: border-box;
       padding: 0 9px;
-      background: #1a1a2e;
-      color: #ccc;
-      border: 1px solid #0f3460;
+      background: var(--wt-c-1a1a2e, #1a1a2e);
+      color: var(--wt-c-cccccc, #ccc);
+      border: 1px solid var(--wt-c-0f3460, #0f3460);
       border-radius: 6px;
       cursor: pointer;
       font-size: 16px;
       white-space: nowrap;
     }
-    .tbtn:hover { border-color: #4a9eff; color: #fff; }
+    .tbtn:hover { border-color: var(--wt-c-4a9eff, #4a9eff); color: var(--wt-c-ffffff, #fff); }
     /* The folded tools, laid out as if they were the toolbar's own children. */
     .tools { display: contents; }
     /* …unless they do not fit (a phone, a narrow window): then they hang just under
@@ -787,15 +787,15 @@ class WebtmuxToolbar extends LitElement {
       max-width: var(--wt-blk-maxw, 100vw);   /* a host's blocked rectangles: js/panel-region.js */
       box-sizing: border-box;
       padding: 6px 8px;
-      background: #16213e;
-      border: 1px solid #0f3460;
+      background: var(--wt-c-16213e, #16213e);
+      border: 1px solid var(--wt-c-0f3460, #0f3460);
       border-top: none;
       border-radius: 0 0 0 8px;
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
     }
     :host([copymode]) .tools.tray,
     :host([copymode][recents-only]) .tools,
-    :host([copymode][hosted-tools]) .tools { background: #7a4a12; border-color: #f0a742; }
+    :host([copymode][hosted-tools]) .tools { background: var(--wt-c-7a4a12, #7a4a12); border-color: var(--wt-c-f0a742, #f0a742); }
     /* A native host's profile (host-bridge.js). Each control the host draws itself is
        hidden here; one it does not name stays. The status menu, its gear gone, opens
        from the top right under the toolbar, where the tools tray hangs too. */
@@ -815,7 +815,7 @@ class WebtmuxToolbar extends LitElement {
     /* One size folded or out, in one place (next to NORMAL), so it toggles under a
        still pointer: the tools open to its left. */
     .tbtn.fold { width: 34px; padding: 0; font-size: 15px; }
-    .tbtn.fold.on { border-color: #4a9eff; color: #fff; background: #1d3157; }
+    .tbtn.fold.on { border-color: var(--wt-c-4a9eff, #4a9eff); color: var(--wt-c-ffffff, #fff); background: var(--wt-c-1d3157, #1d3157); }
     /* Drawn (SVG) icon rather than a glyph: strokes inherit the button's colour,
        so hover/pressed states keep working without per-icon rules. */
     .tbtn.icon { padding: 0 8px; }
@@ -825,7 +825,7 @@ class WebtmuxToolbar extends LitElement {
       font-size: 12px;
       font-weight: 600;
       letter-spacing: 0.02em;
-      color: #9fc4ff;
+      color: var(--wt-c-9fc4ff, #9fc4ff);
       font-family: Menlo, Monaco, "Courier New", monospace;
     }
     /* A thin divider separating the action group from the recent-tabs strip. */
@@ -845,27 +845,27 @@ class WebtmuxToolbar extends LitElement {
       height: 32px;
       box-sizing: border-box;
       padding: 0 3px 0 8px;
-      background: #0b1020;
-      border: 1px solid #0f3460;
+      background: var(--wt-c-0b1020, #0b1020);
+      border: 1px solid var(--wt-c-0f3460, #0f3460);
       border-radius: 6px;
       font-family: Menlo, Monaco, "Courier New", monospace;
     }
-    .find:focus-within { border-color: #4a9eff; }
-    :host([copymode]) .find { border-color: #f0a742; }
+    .find:focus-within { border-color: var(--wt-c-4a9eff, #4a9eff); }
+    :host([copymode]) .find { border-color: var(--wt-c-f0a742, #f0a742); }
     .find-q {
       width: 150px;
       min-width: 60px;
       flex: 0 1 auto;
       background: transparent;
-      color: #e8eefc;
+      color: var(--wt-c-e8eefc, #e8eefc);
       border: none;
       outline: none;
       font: inherit;
       font-size: 12px;
       padding: 0 4px;
     }
-    .find-q.bad { color: #ff8a80; }
-    .find-q::placeholder { color: #6f7fa8; }
+    .find-q.bad { color: var(--wt-c-ff8a80, #ff8a80); }
+    .find-q::placeholder { color: var(--wt-c-6f7fa8, #6f7fa8); }
     .find-b {
       flex: 0 0 auto;
       height: 24px;
@@ -873,24 +873,24 @@ class WebtmuxToolbar extends LitElement {
       padding: 0 5px;
       box-sizing: border-box;
       background: none;
-      color: #9fc4ff;
+      color: var(--wt-c-9fc4ff, #9fc4ff);
       border: 1px solid transparent;
       border-radius: 4px;
       font: inherit;
       font-size: 12px;
       cursor: pointer;
     }
-    .find-b:hover { border-color: #4a9eff; color: #fff; }
-    .find-b.on { background: #0f3460; border-color: #4a9eff; color: #fff; }
+    .find-b:hover { border-color: var(--wt-c-4a9eff, #4a9eff); color: var(--wt-c-ffffff, #fff); }
+    .find-b.on { background: var(--wt-c-0f3460, #0f3460); border-color: var(--wt-c-4a9eff, #4a9eff); color: var(--wt-c-ffffff, #fff); }
     .find-b:disabled { opacity: 0.35; cursor: default; border-color: transparent; }
     .find-n {
       flex: 0 0 auto;
-      color: #9fc4ff;
+      color: var(--wt-c-9fc4ff, #9fc4ff);
       font-size: 11px;
       padding: 0 4px;
       white-space: nowrap;
     }
-    .find-n.none { color: #ff8a80; }
+    .find-n.none { color: var(--wt-c-ff8a80, #ff8a80); }
     /* The dropdown: options in words, where the buffer came from, and every
        match. Left-aligned under the field (the field sits mid-toolbar, so
        there is room both ways and the list reads from where you typed). */
@@ -906,24 +906,24 @@ class WebtmuxToolbar extends LitElement {
       display: flex;
       flex-direction: column;
       gap: 8px;
-      background: #0b1020;
-      border: 1px solid #4a9eff;
+      background: var(--wt-c-0b1020, #0b1020);
+      border: 1px solid var(--wt-c-4a9eff, #4a9eff);
       border-radius: 8px;
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
       font-size: 12px;
-      color: #e8eefc;
+      color: var(--wt-c-e8eefc, #e8eefc);
     }
     .find-opts { display: flex; flex-wrap: wrap; gap: 6px 14px; }
-    .find-opts label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: #cfd8f0; }
-    .find-info { display: flex; align-items: center; gap: 8px; color: #8fa3c8; font-size: 11px; }
+    .find-opts label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: var(--wt-c-cfd8f0, #cfd8f0); }
+    .find-info { display: flex; align-items: center; gap: 8px; color: var(--wt-c-8fa3c8, #8fa3c8); font-size: 11px; }
     .find-info .grow { flex: 1 1 auto; }
-    .find-err { color: #ff8a80; font-size: 11px; white-space: pre-wrap; }
+    .find-err { color: var(--wt-c-ff8a80, #ff8a80); font-size: 11px; white-space: pre-wrap; }
     .find-list {
       overflow-y: auto;
       /* Room for a few rows even under a long highlight list above it. */
       min-height: 96px;
       flex: 1 1 auto;
-      border-top: 1px solid #0f3460;
+      border-top: 1px solid var(--wt-c-0f3460, #0f3460);
     }
     /* Virtualised: .find-rows is as tall as every match together, and only the
        rows in view are drawn, each placed at its own offset. So rows have ONE
@@ -945,11 +945,11 @@ class WebtmuxToolbar extends LitElement {
       white-space: pre;
       overflow: hidden;
     }
-    .find-row:hover { background: #16213e; }
-    .find-row.cur { background: #0f3460; outline: 1px solid #4a9eff; }
-    .find-row .where { flex: 0 0 7.5em; text-align: right; color: #6f7fa8; font-size: 11px; }
-    .find-row .text { overflow: hidden; text-overflow: ellipsis; color: #cfd8f0; }
-    .find-row mark { background: #f0a742; color: #16213e; border-radius: 2px; }
+    .find-row:hover { background: var(--wt-c-16213e, #16213e); }
+    .find-row.cur { background: var(--wt-c-0f3460, #0f3460); outline: 1px solid var(--wt-c-4a9eff, #4a9eff); }
+    .find-row .where { flex: 0 0 7.5em; text-align: right; color: var(--wt-c-6f7fa8, #6f7fa8); font-size: 11px; }
+    .find-row .text { overflow: hidden; text-overflow: ellipsis; color: var(--wt-c-cfd8f0, #cfd8f0); }
+    .find-row mark { background: var(--wt-c-f0a742, #f0a742); color: var(--wt-c-16213e, #16213e); border-radius: 2px; }
     /* Pinned finds. In the field: one dot per pin, in its colour — click to put
        that find back in the field. Outside it (field hidden): the same dots as a
        chip, so marks still on screen are never unexplained. */
@@ -959,23 +959,23 @@ class WebtmuxToolbar extends LitElement {
       border: 1px solid rgba(0, 0, 0, 0.5); cursor: pointer;
     }
     .pin-dot.hidden { opacity: 0.3; }
-    .pin-dot.cur { outline: 2px solid #fff; outline-offset: 1px; }
+    .pin-dot.cur { outline: 2px solid var(--wt-c-ffffff, #fff); outline-offset: 1px; }
     .pin-chip {
       flex: 0 0 auto; display: inline-flex; align-items: center; gap: 3px;
       height: 32px; box-sizing: border-box; padding: 0 8px;
-      background: #0b1020; border: 1px solid #0f3460; border-radius: 6px; cursor: pointer;
+      background: var(--wt-c-0b1020, #0b1020); border: 1px solid var(--wt-c-0f3460, #0f3460); border-radius: 6px; cursor: pointer;
     }
-    .pin-chip:hover { border-color: #4a9eff; }
-    .find-pins { display: flex; flex-direction: column; gap: 4px; border-top: 1px solid #0f3460; padding-top: 6px; }
-    .find-pins .head { display: flex; align-items: center; color: #9fc4ff; font-size: 11px; }
+    .pin-chip:hover { border-color: var(--wt-c-4a9eff, #4a9eff); }
+    .find-pins { display: flex; flex-direction: column; gap: 4px; border-top: 1px solid var(--wt-c-0f3460, #0f3460); padding-top: 6px; }
+    .find-pins .head { display: flex; align-items: center; color: var(--wt-c-9fc4ff, #9fc4ff); font-size: 11px; }
     .find-pins .head .grow { flex: 1 1 auto; }
     .pin-row { flex: none; display: flex; align-items: center; gap: 8px; padding: 2px 4px; border-radius: 4px; }
-    .pin-row:hover { background: #16213e; }
-    .pin-row.cur { background: #0f3460; }
+    .pin-row:hover { background: var(--wt-c-16213e, #16213e); }
+    .pin-row.cur { background: var(--wt-c-0f3460, #0f3460); }
     .pin-row .q { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: pre; cursor: pointer; }
     .pin-row .q.hidden { opacity: 0.45; text-decoration: line-through; }
-    .pin-row .tag { color: #6f7fa8; font-size: 10px; }
-    .pin-row .cnt { color: #8fa3c8; font-size: 11px; white-space: nowrap; }
+    .pin-row .tag { color: var(--wt-c-6f7fa8, #6f7fa8); font-size: 10px; }
+    .pin-row .cnt { color: var(--wt-c-8fa3c8, #8fa3c8); font-size: 11px; white-space: nowrap; }
     .pin-swatch {
       width: 14px; height: 14px; padding: 0; border-radius: 3px; cursor: pointer;
       border: 1px solid rgba(0, 0, 0, 0.5); flex: 0 0 auto;
@@ -985,13 +985,13 @@ class WebtmuxToolbar extends LitElement {
       flex: 0 0 auto;
       width: 1px;
       height: 22px;
-      background: #0f3460;
+      background: var(--wt-c-0f3460, #0f3460);
       margin: 0 2px;
     }
 
     /* Action button in its pressed/open state (e.g. the save button while its
        dropdown is showing). */
-    .tbtn.on { border-color: #4a9eff; color: #fff; background: #0f3460; }
+    .tbtn.on { border-color: var(--wt-c-4a9eff, #4a9eff); color: var(--wt-c-ffffff, #fff); background: var(--wt-c-0f3460, #0f3460); }
 
     /* Save-buffer control: a normal .tbtn that toggles a dropdown anchored beneath
        it. The wrapper is the positioning context; a transparent full-screen
@@ -1028,8 +1028,8 @@ class WebtmuxToolbar extends LitElement {
       display: flex;
       flex-direction: column;
       gap: 8px;
-      background: #0b1020;
-      border: 1px solid #4a9eff;
+      background: var(--wt-c-0b1020, #0b1020);
+      border: 1px solid var(--wt-c-4a9eff, #4a9eff);
       border-radius: 8px;
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
       font-family: Menlo, Monaco, "Courier New", monospace;
@@ -1042,22 +1042,22 @@ class WebtmuxToolbar extends LitElement {
       display: flex;
       align-items: center;
       gap: 8px;
-      background: #1a1a2e;
-      color: #e8eefc;
-      border: 1px solid #0f3460;
+      background: var(--wt-c-1a1a2e, #1a1a2e);
+      color: var(--wt-c-e8eefc, #e8eefc);
+      border: 1px solid var(--wt-c-0f3460, #0f3460);
       border-radius: 6px;
       padding: 8px 10px;
       font-size: 13px;
       cursor: pointer;
       text-align: left;
     }
-    .save-item:hover { border-color: #4a9eff; color: #fff; }
+    .save-item:hover { border-color: var(--wt-c-4a9eff, #4a9eff); color: var(--wt-c-ffffff, #fff); }
     /* Download and copy are two destinations for the SAME buffer, so they sit
        side by side. They wrap onto two rows when the menu is narrow (the
        read-only menu has no .wide), rather than squeezing the labels. */
     .save-pair { display: flex; flex-wrap: wrap; gap: 8px; }
     .save-pair .save-item { flex: 1 1 200px; justify-content: center; }
-    .save-sep { height: 1px; background: #0f3460; }
+    .save-sep { height: 1px; background: var(--wt-c-0f3460, #0f3460); }
     /* The scope chooser sits ABOVE both destinations, because it qualifies both:
        whichever button you press next, this is which buffer it means. */
     .save-scope { display: flex; flex-direction: column; gap: 4px; }
@@ -1069,41 +1069,41 @@ class WebtmuxToolbar extends LitElement {
       border: 1px solid transparent;
       border-radius: 6px;
       cursor: pointer;
-      color: #c9d4e8;
+      color: var(--wt-c-c9d4e8, #c9d4e8);
       font-size: 12px;
       line-height: 1.35;
     }
-    .save-scope-opt:hover { background: #14233f; }
-    .save-scope-opt.on { border-color: #4a9eff; background: #14233f; color: #e8eefc; }
-    .save-scope-opt input { margin: 2px 0 0; accent-color: #4a9eff; cursor: pointer; }
-    .save-scope-note { display: block; color: #6b7690; font-size: 10.5px; margin-top: 2px; }
-    .save-label { color: #9fc4ff; font-size: 11px; letter-spacing: 0.02em; }
+    .save-scope-opt:hover { background: var(--wt-c-14233f, #14233f); }
+    .save-scope-opt.on { border-color: var(--wt-c-4a9eff, #4a9eff); background: var(--wt-c-14233f, #14233f); color: var(--wt-c-e8eefc, #e8eefc); }
+    .save-scope-opt input { margin: 2px 0 0; accent-color: var(--wt-c-4a9eff, #4a9eff); cursor: pointer; }
+    .save-scope-note { display: block; color: var(--wt-c-6b7690, #6b7690); font-size: 10.5px; margin-top: 2px; }
+    .save-label { color: var(--wt-c-9fc4ff, #9fc4ff); font-size: 11px; letter-spacing: 0.02em; }
     .save-row { display: flex; gap: 6px; }
     .save-path {
       flex: 1 1 auto;
       min-width: 0;
       box-sizing: border-box;
-      background: #05070f;
-      color: #e8eefc;
-      border: 1px solid #0f3460;
+      background: var(--wt-c-05070f, #05070f);
+      color: var(--wt-c-e8eefc, #e8eefc);
+      border: 1px solid var(--wt-c-0f3460, #0f3460);
       border-radius: 6px;
       padding: 7px 9px;
       font-size: 12px;
       font-family: Menlo, Monaco, "Courier New", monospace;
     }
-    .save-path:focus { outline: none; border-color: #4a9eff; }
+    .save-path:focus { outline: none; border-color: var(--wt-c-4a9eff, #4a9eff); }
     .save-go {
       flex: 0 0 auto;
-      background: #e94560;
-      color: #fff;
-      border: 1px solid #e94560;
+      background: var(--wt-c-e94560, #e94560);
+      color: var(--wt-c-ffffff, #fff);
+      border: 1px solid var(--wt-c-e94560, #e94560);
       border-radius: 6px;
       padding: 7px 14px;
       font-size: 12px;
       font-weight: 600;
       cursor: pointer;
     }
-    .save-go:hover { background: #ff5c78; }
+    .save-go:hover { background: var(--wt-c-ff5c78, #ff5c78); }
     /* Server-side saving has nowhere to write (see save-target.js's blocked
        case). The controls stay VISIBLE but dead: hiding them would leave the
        "Save on the machine tmux runs on" heading describing nothing, and the
@@ -1111,35 +1111,35 @@ class WebtmuxToolbar extends LitElement {
     .save-go[disabled], .save-path[disabled] {
       opacity: 0.4;
       cursor: not-allowed;
-      background: #2a2f3f;
-      border-color: #2a2f3f;
-      color: #9aa3b8;
+      background: var(--wt-c-2a2f3f, #2a2f3f);
+      border-color: var(--wt-c-2a2f3f, #2a2f3f);
+      color: var(--wt-c-9aa3b8, #9aa3b8);
     }
-    .save-go[disabled]:hover { background: #2a2f3f; }
+    .save-go[disabled]:hover { background: var(--wt-c-2a2f3f, #2a2f3f); }
     /* The settled answer to "which directory?", kept in view (and correctable)
        rather than hidden once given — it is a claim about this deployment, and a
        wrong one is exactly what makes files land where nobody looks. */
     .save-dir-note {
       display: flex; align-items: center; gap: 8px;
-      color: #9fc4ff; font-size: 11.5px;
+      color: var(--wt-c-9fc4ff, #9fc4ff); font-size: 11.5px;
     }
-    .save-dir-note b { color: #e8eefc; font-weight: 600; overflow-wrap: anywhere; }
+    .save-dir-note b { color: var(--wt-c-e8eefc, #e8eefc); font-weight: 600; overflow-wrap: anywhere; }
     .save-dir-change {
       margin-left: auto; flex: 0 0 auto;
       background: none; border: none; padding: 2px 4px;
-      color: #6b7690; font-size: 11px; font-family: inherit;
+      color: var(--wt-c-6b7690, #6b7690); font-size: 11px; font-family: inherit;
       text-decoration: underline; cursor: pointer;
     }
-    .save-dir-change:hover { color: #9fc4ff; }
-    .save-hint { color: #6b7690; font-size: 10.5px; line-height: 1.4; white-space: pre-line; overflow-wrap: anywhere; }
+    .save-dir-change:hover { color: var(--wt-c-9fc4ff, #9fc4ff); }
+    .save-hint { color: var(--wt-c-6b7690, #6b7690); font-size: 10.5px; line-height: 1.4; white-space: pre-line; overflow-wrap: anywhere; }
     /* The destination is NOT what the label above the input implies (the pane's
        directory isn't visible here, or isn't writable). It has to look different,
        not merely read differently — this is the line that stops a save from
        failing in a way that looks like the user's mistake. */
     .save-hint.warn {
-      color: #ffc9a3;
-      background: #3a2a14;
-      border: 1px solid #7a5a24;
+      color: var(--wt-c-ffc9a3, #ffc9a3);
+      background: var(--wt-c-3a2a14, #3a2a14);
+      border: 1px solid var(--wt-c-7a5a24, #7a5a24);
       border-radius: 5px;
       padding: 6px 8px;
     }
@@ -1149,12 +1149,12 @@ class WebtmuxToolbar extends LitElement {
       border-radius: 5px;
       overflow-wrap: anywhere;
     }
-    .save-status.saving { background: #14233f; color: #9fc4ff; }
-    .save-status.ok { background: #103524; color: #6ee7a8; border: 1px solid #1f6b45; }
-    .save-status.err { background: #3a1420; color: #ff9db0; border: 1px solid #7a2438; }
+    .save-status.saving { background: var(--wt-c-14233f, #14233f); color: var(--wt-c-9fc4ff, #9fc4ff); }
+    .save-status.ok { background: var(--wt-c-103524, #103524); color: var(--wt-c-6ee7a8, #6ee7a8); border: 1px solid var(--wt-c-1f6b45, #1f6b45); }
+    .save-status.err { background: var(--wt-c-3a1420, #3a1420); color: var(--wt-c-ff9db0, #ff9db0); border: 1px solid var(--wt-c-7a2438, #7a2438); }
     /* "The file is already there" is the one save error the user can answer in
        place, so it gets a button rather than just a sentence. */
-    .save-status.confirm { background: #33260f; color: #f2c774; border: 1px solid #7a5a24; }
+    .save-status.confirm { background: var(--wt-c-33260f, #33260f); color: var(--wt-c-f2c774, #f2c774); border: 1px solid var(--wt-c-7a5a24, #7a5a24); }
     /* An upload that mostly worked. Looks like 'confirm' because it is the same
        kind of news — something needs your attention, nothing is lost — but it is
        deliberately a DIFFERENT state name, because the dropdown renders the
@@ -1162,24 +1162,24 @@ class WebtmuxToolbar extends LitElement {
        overwrite. Its text runs to several lines (one per file that didn't land),
        hence the pre-line. */
     .save-status.partial {
-      background: #33260f;
-      color: #f2c774;
-      border: 1px solid #7a5a24;
+      background: var(--wt-c-33260f, #33260f);
+      color: var(--wt-c-f2c774, #f2c774);
+      border: 1px solid var(--wt-c-7a5a24, #7a5a24);
       white-space: pre-line;
       max-height: 140px;
       overflow-y: auto;
     }
     .save-confirm { display: flex; gap: 6px; margin-top: 6px; }
     .save-confirm button {
-      background: #7a2438;
-      color: #fff;
-      border: 1px solid #a33;
+      background: var(--wt-c-7a2438, #7a2438);
+      color: var(--wt-c-ffffff, #fff);
+      border: 1px solid var(--wt-c-aa3333, #a33);
       border-radius: 5px;
       padding: 4px 10px;
       font-size: 11px;
       cursor: pointer;
     }
-    .save-confirm button.cancel { background: #2a2f3f; color: #ccc; border-color: #0f3460; }
+    .save-confirm button.cancel { background: var(--wt-c-2a2f3f, #2a2f3f); color: var(--wt-c-cccccc, #ccc); border-color: var(--wt-c-0f3460, #0f3460); }
 
     /* ---- file transfer -----------------------------------------------------
        Two sections that move whole FILES between the machine this browser runs
@@ -1204,13 +1204,13 @@ class WebtmuxToolbar extends LitElement {
     .xfer-pair > .xfer { flex: 1 1 250px; min-width: 0; }
     .xfer { display: flex; flex-direction: column; gap: 6px; }
     .xfer-dir {
-      color: #9fc4ff;
+      color: var(--wt-c-9fc4ff, #9fc4ff);
       font-size: 11.5px;
       font-weight: 600;
       letter-spacing: 0.01em;
       overflow-wrap: anywhere;
     }
-    .xfer-lbl { color: #6b7690; font-size: 10.5px; }
+    .xfer-lbl { color: var(--wt-c-6b7690, #6b7690); font-size: 10.5px; }
     .xfer-pick { display: flex; gap: 6px; flex-wrap: wrap; }
     /* The file inputs themselves are hidden and driven by their labels: a bare
        <input type=file> renders as an OS-styled button that cannot be made to
@@ -1219,21 +1219,21 @@ class WebtmuxToolbar extends LitElement {
     .xfer-btn {
       flex: 1 1 auto;
       text-align: center;
-      background: #1a1a2e;
-      color: #e8eefc;
-      border: 1px solid #0f3460;
+      background: var(--wt-c-1a1a2e, #1a1a2e);
+      color: var(--wt-c-e8eefc, #e8eefc);
+      border: 1px solid var(--wt-c-0f3460, #0f3460);
       border-radius: 5px;
       padding: 5px 8px;
       font-size: 11px;
       cursor: pointer;
     }
-    .xfer-btn:hover { border-color: #4a9eff; }
+    .xfer-btn:hover { border-color: var(--wt-c-4a9eff, #4a9eff); }
     .xfer-btn input { display: none; }
     .xfer-sum {
       display: flex;
       align-items: baseline;
       gap: 6px;
-      color: #6ee7a8;
+      color: var(--wt-c-6ee7a8, #6ee7a8);
       font-size: 11px;
       overflow-wrap: anywhere;
     }
@@ -1241,11 +1241,11 @@ class WebtmuxToolbar extends LitElement {
       display: flex;
       align-items: center;
       gap: 6px;
-      color: #9fc4ff;
+      color: var(--wt-c-9fc4ff, #9fc4ff);
       font-size: 10.5px;
       cursor: pointer;
     }
-    .xfer-ow input { accent-color: #4a9eff; cursor: pointer; }
+    .xfer-ow input { accent-color: var(--wt-c-4a9eff, #4a9eff); cursor: pointer; }
     /* Full width: it is the button that acts, and it restates the destination. */
     .xfer-go { width: 100%; }
 
@@ -1258,9 +1258,9 @@ class WebtmuxToolbar extends LitElement {
        mode, sidebar toggle) stay live: read-only is about tmux, not about the UI. */
     .ro-badge {
       flex: 0 0 auto;
-      background: #33260f;
-      color: #f2c774;
-      border: 1px solid #7a5a24;
+      background: var(--wt-c-33260f, #33260f);
+      color: var(--wt-c-f2c774, #f2c774);
+      border: 1px solid var(--wt-c-7a5a24, #7a5a24);
       border-radius: 5px;
       padding: 3px 7px;
       font-size: 10.5px;
@@ -1269,7 +1269,7 @@ class WebtmuxToolbar extends LitElement {
     }
     :host([readonly]) .tabs,
     :host([readonly]) .mode { opacity: 0.45; pointer-events: none; }
-    :host([readonly]) .save-ro { color: #f2c774; font-size: 11px; line-height: 1.4; }
+    :host([readonly]) .save-ro { color: var(--wt-c-f2c774, #f2c774); font-size: 11px; line-height: 1.4; }
 
     /* Scrollback-buffer control. Reuses the save dropdown's chrome wholesale
        (.save-menu/.save-row/.save-path/.save-go/.save-status/.save-confirm) —
@@ -1282,9 +1282,9 @@ class WebtmuxToolbar extends LitElement {
       justify-content: space-between;
       gap: 8px;
       font-size: 11px;
-      color: #9fc4ff;
+      color: var(--wt-c-9fc4ff, #9fc4ff);
     }
-    .hist-num b { color: #e8eefc; font-weight: 600; }
+    .hist-num b { color: var(--wt-c-e8eefc, #e8eefc); font-weight: 600; }
     /* The gauge. Blue while there is room; amber once the buffer is full, which
        is not decoration — a full buffer is already dropping the oldest lines, and
        that is the moment worth noticing BEFORE the output you wanted is gone. */
@@ -1292,66 +1292,66 @@ class WebtmuxToolbar extends LitElement {
       position: relative;
       height: 8px;
       border-radius: 4px;
-      background: #14233f;
-      border: 1px solid #0f3460;
+      background: var(--wt-c-14233f, #14233f);
+      border: 1px solid var(--wt-c-0f3460, #0f3460);
       overflow: hidden;
     }
     .hist-fill {
       position: absolute;
       top: 0; bottom: 0; left: 0;
-      background: #4a9eff;
+      background: var(--wt-c-4a9eff, #4a9eff);
       transition: width 0.2s;
     }
-    .hist-bar.full .hist-fill { background: #f0a742; }
+    .hist-bar.full .hist-fill { background: var(--wt-c-f0a742, #f0a742); }
     .hist-panes { display: flex; flex-direction: column; gap: 2px; }
     .hist-pane {
       display: flex;
       gap: 8px;
       font-size: 10.5px;
-      color: #6b7690;
+      color: var(--wt-c-6b7690, #6b7690);
       white-space: nowrap;
     }
-    .hist-pane.on { color: #9fc4ff; }
+    .hist-pane.on { color: var(--wt-c-9fc4ff, #9fc4ff); }
     .hist-pane .cmd {
       flex: 1;
-      color: #9aa4bf;
+      color: var(--wt-c-9aa4bf, #9aa4bf);
       overflow: hidden;
       text-overflow: ellipsis;
     }
-    .hist-pane.on .cmd { color: #e8eefc; }
+    .hist-pane.on .cmd { color: var(--wt-c-e8eefc, #e8eefc); }
     .hist-presets { display: flex; gap: 4px; flex-wrap: wrap; }
     .hist-preset {
-      background: #14233f;
-      color: #9fc4ff;
-      border: 1px solid #0f3460;
+      background: var(--wt-c-14233f, #14233f);
+      color: var(--wt-c-9fc4ff, #9fc4ff);
+      border: 1px solid var(--wt-c-0f3460, #0f3460);
       border-radius: 4px;
       padding: 2px 7px;
       font-size: 10.5px;
       font-family: inherit;
       cursor: pointer;
     }
-    .hist-preset:hover { border-color: #4a9eff; color: #fff; }
+    .hist-preset:hover { border-color: var(--wt-c-4a9eff, #4a9eff); color: var(--wt-c-ffffff, #fff); }
     /* "Clear" is destructive in the quiet way — nothing looks different afterwards
        except that the history is gone — so it is styled as a warning rather than
        as another neutral row. */
     .hist-clear {
-      background: #2a1a20;
-      color: #ff9db0;
-      border: 1px solid #7a2438;
+      background: var(--wt-c-2a1a20, #2a1a20);
+      color: var(--wt-c-ff9db0, #ff9db0);
+      border: 1px solid var(--wt-c-7a2438, #7a2438);
       border-radius: 4px;
       padding: 5px 8px;
       font-size: 11px;
       font-family: inherit;
       cursor: pointer;
     }
-    .hist-clear:hover { background: #3a1420; color: #fff; }
+    .hist-clear:hover { background: var(--wt-c-3a1420, #3a1420); color: var(--wt-c-ffffff, #fff); }
     /* "Save for next time" is a normal, safe action — it writes a config file and
        changes nothing running — so it is styled as a quiet secondary button rather
        than borrowing the destructive red of Clear. */
     .hist-persist {
-      background: #14233f;
-      color: #9fc4ff;
-      border: 1px solid #0f3460;
+      background: var(--wt-c-14233f, #14233f);
+      color: var(--wt-c-9fc4ff, #9fc4ff);
+      border: 1px solid var(--wt-c-0f3460, #0f3460);
       border-radius: 4px;
       padding: 5px 8px;
       font-size: 11px;
@@ -1359,7 +1359,7 @@ class WebtmuxToolbar extends LitElement {
       cursor: pointer;
       text-align: left;
     }
-    .hist-persist:hover { border-color: #4a9eff; color: #fff; }
+    .hist-persist:hover { border-color: var(--wt-c-4a9eff, #4a9eff); color: var(--wt-c-ffffff, #fff); }
     /* The "start it again afterwards" tickbox, shown only when tmux actually knows
        the window's launch command. Same shape as the save dropdown's scope options,
        since it is the same kind of thing: a choice about what the button you are
@@ -1369,23 +1369,23 @@ class WebtmuxToolbar extends LitElement {
       gap: 6px;
       align-items: flex-start;
       padding: 6px;
-      border: 1px solid #7a5a24;
+      border: 1px solid var(--wt-c-7a5a24, #7a5a24);
       border-radius: 4px;
-      background: #241b0d;
-      color: #f2c774;
+      background: var(--wt-c-241b0d, #241b0d);
+      color: var(--wt-c-f2c774, #f2c774);
       font-size: 11px;
       line-height: 1.4;
       cursor: pointer;
     }
-    .hist-rerun input { margin: 2px 0 0; accent-color: #f0a742; cursor: pointer; }
+    .hist-rerun input { margin: 2px 0 0; accent-color: var(--wt-c-f0a742, #f0a742); cursor: pointer; }
     /* The transient explanation line (read-only refusals, controller refusals).
        Sits in the bar itself so it is visible wherever the click happened. */
     .notice {
       flex: 1 1 auto;
       min-width: 0;
-      background: #33260f;
-      color: #f2c774;
-      border: 1px solid #7a5a24;
+      background: var(--wt-c-33260f, #33260f);
+      color: var(--wt-c-f2c774, #f2c774);
+      border: 1px solid var(--wt-c-7a5a24, #7a5a24);
       border-radius: 5px;
       padding: 3px 8px;
       font-size: 11px;
@@ -1398,9 +1398,9 @@ class WebtmuxToolbar extends LitElement {
        The ◳ glyph reads as an inset in the upper-right — the PiP's default corner. */
     .pip-toggle {
       flex: 0 0 auto;
-      background: #1a1a2e;
-      color: #ccc;
-      border: 1px solid #0f3460;
+      background: var(--wt-c-1a1a2e, #1a1a2e);
+      color: var(--wt-c-cccccc, #ccc);
+      border: 1px solid var(--wt-c-0f3460, #0f3460);
       border-radius: 6px;
       width: 32px;
       height: 32px;
@@ -1410,11 +1410,11 @@ class WebtmuxToolbar extends LitElement {
       justify-content: center;
       font-size: 16px;
     }
-    .pip-toggle:hover { border-color: #4a9eff; color: #fff; }
+    .pip-toggle:hover { border-color: var(--wt-c-4a9eff, #4a9eff); color: var(--wt-c-ffffff, #fff); }
     .pip-toggle.on {
-      background: #0f3460;
-      border-color: #4a9eff;
-      color: #fff;
+      background: var(--wt-c-0f3460, #0f3460);
+      border-color: var(--wt-c-4a9eff, #4a9eff);
+      color: var(--wt-c-ffffff, #fff);
     }
 
     /* Copy pill (second from the right). Shows the focused pane's mode — green-ish
@@ -1431,9 +1431,9 @@ class WebtmuxToolbar extends LitElement {
       box-sizing: border-box;
       padding: 0 12px;
       border-radius: 6px;
-      border: 1px solid #0f3460;
-      background: #1a1a2e;
-      color: #9fe3bd;
+      border: 1px solid var(--wt-c-0f3460, #0f3460);
+      background: var(--wt-c-1a1a2e, #1a1a2e);
+      color: var(--wt-c-9fe3bd, #9fe3bd);
       cursor: pointer;
       font-size: 12px;
       font-weight: 600;
@@ -1442,21 +1442,21 @@ class WebtmuxToolbar extends LitElement {
       white-space: nowrap;
       transition: all 0.15s;
     }
-    .mode:hover { border-color: #4a9eff; color: #fff; }
+    .mode:hover { border-color: var(--wt-c-4a9eff, #4a9eff); color: var(--wt-c-ffffff, #fff); }
     .mode .mdot {
       width: 8px;
       height: 8px;
       border-radius: 50%;
-      background: #37d17a;
+      background: var(--wt-c-37d17a, #37d17a);
       box-shadow: 0 0 5px rgba(55, 209, 122, 0.7);
     }
     .mode.copy {
-      background: #f0a742;
-      border-color: #f0a742;
-      color: #2a1902;
+      background: var(--wt-c-f0a742, #f0a742);
+      border-color: var(--wt-c-f0a742, #f0a742);
+      color: var(--wt-c-2a1902, #2a1902);
     }
     .mode.copy .mdot {
-      background: #2a1902;
+      background: var(--wt-c-2a1902, #2a1902);
       box-shadow: none;
     }
     /* How many buffers are being held, shown only once there is more than one —
@@ -1464,16 +1464,16 @@ class WebtmuxToolbar extends LitElement {
     .mode .bufn {
       padding: 1px 5px;
       border-radius: 8px;
-      background: rgba(74, 158, 255, 0.22);
-      border: 1px solid rgba(74, 158, 255, 0.55);
-      color: #cfe3ff;
+      background: rgba(var(--wt-c-4a9eff-rgb, 74, 158, 255), 0.22);
+      border: 1px solid rgba(var(--wt-c-4a9eff-rgb, 74, 158, 255), 0.55);
+      color: var(--wt-c-cfe3ff, #cfe3ff);
       font-size: 10.5px;
       line-height: 1.3;
     }
     .mode.copy .bufn {
       background: rgba(42, 25, 2, 0.18);
       border-color: rgba(42, 25, 2, 0.5);
-      color: #2a1902;
+      color: var(--wt-c-2a1902, #2a1902);
     }
 
     /* tmux-activity spinner, far left. Advances one notch (SPIN_STEP_DEG) every time
@@ -1500,7 +1500,7 @@ class WebtmuxToolbar extends LitElement {
       justify-content: center;
       background: none;
       border: 0;
-      color: #6cb6ff;
+      color: var(--wt-c-6cb6ff, #6cb6ff);
       line-height: 1;
       cursor: pointer;
       transition: transform 0.18s ease-out;
@@ -1509,13 +1509,13 @@ class WebtmuxToolbar extends LitElement {
     /* Open state. The spinner cannot take .tbtn's filled "on" look — it is
        rotating, and a box that rotates with it reads as broken — so being open is
        said with the icon's own colour instead. */
-    .spin.open { color: #fff; }
+    .spin.open { color: var(--wt-c-ffffff, #fff); }
     /* …and the same spinner in red when the socket to tmux is gone. It PULSES rather
        than sitting still: a stopped spinner is exactly what an idle one looks like,
        and this state is a request (go and look), not a report. Red matches the
        stoplight vocabulary's "not working", which is precisely what tmux is doing. */
     .spin.lost {
-      color: #ff5470;
+      color: var(--wt-c-ff5470, #ff5470);
       /* drop-shadow, not text-shadow: the spinner is drawn (see spinIcon) and a text
          shadow would have nothing to attach to. */
       filter: drop-shadow(0 0 5px rgba(255, 84, 112, 0.85));
@@ -1535,7 +1535,7 @@ class WebtmuxToolbar extends LitElement {
        pulsing control competing with a flashing tab for the same corner of your eye
        would make both of them mean less. The glow is enough to catch a glance. */
     .spin.slow {
-      color: #ffb454;
+      color: var(--wt-c-ffb454, #ffb454);
       filter: drop-shadow(0 0 4px rgba(255, 180, 84, 0.7));
     }
 
@@ -1544,18 +1544,18 @@ class WebtmuxToolbar extends LitElement {
        something. */
     .build {
       flex: 0 0 auto;
-      color: #5a7;
+      color: var(--wt-c-55aa77, #5a7);
       font-family: Menlo, Monaco, "Courier New", monospace;
       font-size: 12px;
-      background: #1a1a2e;
-      border: 1px solid #0f3460;
+      background: var(--wt-c-1a1a2e, #1a1a2e);
+      border: 1px solid var(--wt-c-0f3460, #0f3460);
       border-radius: 4px;
       padding: 3px 7px;
       margin-right: 4px;
       white-space: nowrap;
       cursor: pointer;
     }
-    .build:hover { border-color: #4a9eff; color: #8fe3b5; }
+    .build:hover { border-color: var(--wt-c-4a9eff, #4a9eff); color: var(--wt-c-8fe3b5, #8fe3b5); }
 
     /* The hover hint itself lives in tooltip.js (TIP_CSS, spliced in below the
        component's own rules) — the sidebar shows the same hint for the same
@@ -1581,31 +1581,31 @@ class WebtmuxToolbar extends LitElement {
       display: flex;
       flex-direction: column;
       gap: 6px;
-      background: #0b1020;
-      border: 1px solid #4a9eff;
+      background: var(--wt-c-0b1020, #0b1020);
+      border: 1px solid var(--wt-c-4a9eff, #4a9eff);
       border-radius: 8px;
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
       font-family: Menlo, Monaco, "Courier New", monospace;
     }
-    .label-menu .mtitle { color: #9fc4ff; font-size: 11px; letter-spacing: 0.02em; }
+    .label-menu .mtitle { color: var(--wt-c-9fc4ff, #9fc4ff); font-size: 11px; letter-spacing: 0.02em; }
     .label-menu .mitem {
       display: flex; align-items: center; gap: 8px;
-      background: #1a1a2e; color: #e8eefc;
-      border: 1px solid #0f3460; border-radius: 6px;
+      background: var(--wt-c-1a1a2e, #1a1a2e); color: var(--wt-c-e8eefc, #e8eefc);
+      border: 1px solid var(--wt-c-0f3460, #0f3460); border-radius: 6px;
       padding: 7px 9px; font-size: 12.5px; cursor: pointer; text-align: left;
     }
-    .label-menu .mitem:hover { border-color: #4a9eff; }
+    .label-menu .mitem:hover { border-color: var(--wt-c-4a9eff, #4a9eff); }
     /* The one item in here that throws something away wears the app's destructive
        colour, so it can never be mistaken for another display toggle. */
-    .label-menu .mitem.danger { color: #d99aa8; }
-    .label-menu .mitem.danger:hover { border-color: #e94560; color: #fff; }
+    .label-menu .mitem.danger { color: var(--wt-c-d99aa8, #d99aa8); }
+    .label-menu .mitem.danger:hover { border-color: var(--wt-c-e94560, #e94560); color: var(--wt-c-ffffff, #fff); }
     .label-menu .mitem[disabled] { opacity: 0.35; cursor: default; }
-    .label-menu .mitem[disabled]:hover { border-color: #0f3460; color: #d99aa8; }
-    .label-menu .mitem .mark { width: 12px; flex: 0 0 auto; color: #37d17a; }
-    .split-menu .mitem .mark { color: #9fc4ff; }
-    .split-menu .mkey { margin-left: auto; padding-left: 12px; color: #6b7690; font-size: 11px; }
+    .label-menu .mitem[disabled]:hover { border-color: var(--wt-c-0f3460, #0f3460); color: var(--wt-c-d99aa8, #d99aa8); }
+    .label-menu .mitem .mark { width: 12px; flex: 0 0 auto; color: var(--wt-c-37d17a, #37d17a); }
+    .split-menu .mitem .mark { color: var(--wt-c-9fc4ff, #9fc4ff); }
+    .split-menu .mkey { margin-left: auto; padding-left: 12px; color: var(--wt-c-6b7690, #6b7690); font-size: 11px; }
     .label-menu .mprev {
-      color: #6b7690; font-size: 11px; padding: 2px 2px 0;
+      color: var(--wt-c-6b7690, #6b7690); font-size: 11px; padding: 2px 2px 0;
       overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
     /* Strip-size stepper. A −/number/+ row rather than a set of preset buttons:
@@ -1614,21 +1614,21 @@ class WebtmuxToolbar extends LitElement {
        only way to find it. */
     .label-menu .msize {
       display: flex; align-items: center; gap: 8px;
-      background: #1a1a2e; border: 1px solid #0f3460; border-radius: 6px;
-      padding: 5px 9px; font-size: 12.5px; color: #e8eefc;
+      background: var(--wt-c-1a1a2e, #1a1a2e); border: 1px solid var(--wt-c-0f3460, #0f3460); border-radius: 6px;
+      padding: 5px 9px; font-size: 12.5px; color: var(--wt-c-e8eefc, #e8eefc);
     }
     .label-menu .msize .mlabel { flex: 1 1 auto; }
     .label-menu .msize .mstep {
       flex: 0 0 auto; width: 22px; height: 22px; line-height: 1;
-      background: #0b1020; color: #e8eefc;
-      border: 1px solid #0f3460; border-radius: 4px;
+      background: var(--wt-c-0b1020, #0b1020); color: var(--wt-c-e8eefc, #e8eefc);
+      border: 1px solid var(--wt-c-0f3460, #0f3460); border-radius: 4px;
       font-family: inherit; font-size: 14px; cursor: pointer;
     }
-    .label-menu .msize .mstep:hover:not([disabled]) { border-color: #4a9eff; color: #fff; }
+    .label-menu .msize .mstep:hover:not([disabled]) { border-color: var(--wt-c-4a9eff, #4a9eff); color: var(--wt-c-ffffff, #fff); }
     .label-menu .msize .mstep[disabled] { opacity: 0.3; cursor: default; }
     .label-menu .msize .mnum {
       flex: 0 0 auto; min-width: 18px; text-align: center;
-      font-variant-numeric: tabular-nums; font-weight: 600; color: #9fc4ff;
+      font-variant-numeric: tabular-nums; font-weight: 600; color: var(--wt-c-9fc4ff, #9fc4ff);
     }
 
     /* Mouse-capture dropdown. Reuses .label-menu wholesale — it is the same kind of
@@ -1652,11 +1652,11 @@ class WebtmuxToolbar extends LitElement {
     /* The text-size hint is a sentence, not a one-line preview — let it wrap. */
     .mouse-menu .mprev { white-space: normal; line-height: 1.35; }
     .mouse-menu .mreset {
-      margin-left: 4px; padding: 0 6px; background: none; color: #9fc4ff;
-      border: 1px solid #0f3460; border-radius: 4px;
+      margin-left: 4px; padding: 0 6px; background: none; color: var(--wt-c-9fc4ff, #9fc4ff);
+      border: 1px solid var(--wt-c-0f3460, #0f3460); border-radius: 4px;
       font-family: inherit; font-size: 11px; cursor: pointer;
     }
-    .mouse-menu .mreset:hover { border-color: #4a9eff; color: #fff; }
+    .mouse-menu .mreset:hover { border-color: var(--wt-c-4a9eff, #4a9eff); color: var(--wt-c-ffffff, #fff); }
     /* The face list can be long on a machine with many fonts; it scrolls inside
        the menu rather than pushing the menu off the bottom of the screen. */
     .mouse-menu .font-list {
@@ -1665,16 +1665,16 @@ class WebtmuxToolbar extends LitElement {
     }
     .mouse-menu .font-other input {
       width: 100%; box-sizing: border-box; padding: 4px 8px;
-      background: #0b1020; color: #e8eefc; border: 1px solid #0f3460; border-radius: 4px;
+      background: var(--wt-c-0b1020, #0b1020); color: var(--wt-c-e8eefc, #e8eefc); border: 1px solid var(--wt-c-0f3460, #0f3460); border-radius: 4px;
       font-family: inherit; font-size: 12px;
     }
-    .mouse-menu .font-other input:focus { outline: none; border-color: #4a9eff; }
-    .mouse-menu .merr { color: #ff8fa3; font-size: 11px; line-height: 1.35; padding: 0 2px; }
+    .mouse-menu .font-other input:focus { outline: none; border-color: var(--wt-c-4a9eff, #4a9eff); }
+    .mouse-menu .merr { color: var(--wt-c-ff8fa3, #ff8fa3); font-size: 11px; line-height: 1.35; padding: 0 2px; }
     .mouse-menu .mitem .mark { margin-top: 2px; }
     .mouse-menu .mtext { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-    .mouse-menu .mtext b { font-weight: 600; color: #e8eefc; }
+    .mouse-menu .mtext b { font-weight: 600; color: var(--wt-c-e8eefc, #e8eefc); }
     .mouse-menu .mhint {
-      color: #8b96b4; font-size: 11px; line-height: 1.35;
+      color: var(--wt-c-8b96b4, #8b96b4); font-size: 11px; line-height: 1.35;
       white-space: normal;                /* the hints are sentences, so let them wrap */
     }
 
@@ -1700,28 +1700,28 @@ class WebtmuxToolbar extends LitElement {
     .link-menu .mitem { align-items: flex-start; }
     .link-menu .mitem .mark { margin-top: 2px; }
     .link-menu .mtext { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-    .link-menu .mtext b { font-weight: 600; color: #e8eefc; }
-    .link-menu .mhint { color: #8b96b4; font-size: 11px; line-height: 1.35; white-space: normal; }
+    .link-menu .mtext b { font-weight: 600; color: var(--wt-c-e8eefc, #e8eefc); }
+    .link-menu .mhint { color: var(--wt-c-8b96b4, #8b96b4); font-size: 11px; line-height: 1.35; white-space: normal; }
     /* The connection row. A DIV, not a button: it reports, it does not act, and a
        row that looked clickable would be promising a reconnect nothing here can
        deliver. Its dot repeats the spinner's colour so the menu and the control
        that opened it can never disagree about what state we are in. */
     .link-menu .mstat {
       display: flex; align-items: flex-start; gap: 8px;
-      background: #1a1a2e; border: 1px solid #0f3460; border-radius: 6px;
-      padding: 7px 9px; font-size: 12.5px; color: #e8eefc;
+      background: var(--wt-c-1a1a2e, #1a1a2e); border: 1px solid var(--wt-c-0f3460, #0f3460); border-radius: 6px;
+      padding: 7px 9px; font-size: 12.5px; color: var(--wt-c-e8eefc, #e8eefc);
     }
     .link-menu .mstat .sdot {
       flex: 0 0 auto; width: 9px; height: 9px; margin-top: 5px;
-      border-radius: 50%; background: #6cb6ff;
+      border-radius: 50%; background: var(--wt-c-6cb6ff, #6cb6ff);
     }
-    .link-menu .mstat.slow .sdot { background: #ffb454; }
-    .link-menu .mstat.lost .sdot { background: #ff5470; }
+    .link-menu .mstat.slow .sdot { background: var(--wt-c-ffb454, #ffb454); }
+    .link-menu .mstat.lost .sdot { background: var(--wt-c-ff5470, #ff5470); }
     /* pre-line, because the body is the SAME string the hover hint shows and its
        paragraph breaks are real newlines. One text, two presentations. */
     .link-menu .mstat .mhint { white-space: pre-line; }
     .link-menu .mitem[disabled] { opacity: 0.45; cursor: default; }
-    .link-menu .mitem[disabled]:hover { border-color: #0f3460; }
+    .link-menu .mitem[disabled]:hover { border-color: var(--wt-c-0f3460, #0f3460); }
     /* The hook's command, verbatim. Shown rather than summarised: it names a
        script on the tmux machine, and "something runs when you rename a window"
        is not a thing to ask anyone to take on trust. It wraps rather than
@@ -1729,8 +1729,8 @@ class WebtmuxToolbar extends LitElement {
        that does not identify it. */
     .link-menu .mcode {
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 10.5px; line-height: 1.4; color: #9fb2d6;
-      background: #0b1a30; border: 1px solid #14315a; border-radius: 4px;
+      font-size: 10.5px; line-height: 1.4; color: var(--wt-c-9fb2d6, #9fb2d6);
+      background: var(--wt-c-0b1a30, #0b1a30); border: 1px solid var(--wt-c-14315a, #14315a); border-radius: 4px;
       padding: 4px 6px; margin-top: 4px;
       white-space: pre-wrap; overflow-wrap: anywhere; max-height: 88px; overflow-y: auto;
     }
@@ -1744,12 +1744,12 @@ class WebtmuxToolbar extends LitElement {
     .link-menu .rwin {
       display: flex; align-items: center; gap: 6px; width: 100%;
       background: transparent; border: 1px solid transparent; border-radius: 4px;
-      padding: 3px 6px; color: #c8d4ee; font: inherit; font-size: 11px;
+      padding: 3px 6px; color: var(--wt-c-c8d4ee, #c8d4ee); font: inherit; font-size: 11px;
       text-align: left; cursor: pointer;
     }
-    .link-menu .rwin:hover:not([disabled]) { border-color: #0f3460; background: #0d1c33; }
+    .link-menu .rwin:hover:not([disabled]) { border-color: var(--wt-c-0f3460, #0f3460); background: var(--wt-c-0d1c33, #0d1c33); }
     .link-menu .rwin[disabled] { opacity: 0.45; cursor: default; }
-    .link-menu .rwin .mark { flex: 0 0 10px; margin-top: 0; color: #57d9a3; }
+    .link-menu .rwin .mark { flex: 0 0 10px; margin-top: 0; color: var(--wt-c-57d9a3, #57d9a3); }
     /* The window's identity gets the room; the handler name is the smaller fact
        and shrinks first, because "which tab" is what you scan the list for. */
     .link-menu .rwin .rwname {
@@ -1758,15 +1758,15 @@ class WebtmuxToolbar extends LitElement {
     }
     .link-menu .rwin .rwh {
       flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis;
-      white-space: nowrap; color: #7e8db0; font-size: 10.5px;
+      white-space: nowrap; color: var(--wt-c-7e8db0, #7e8db0); font-size: 10.5px;
     }
     /* A window switched off still lists what it would run, in the same row, so
        turning it back on is not a leap of faith. */
-    .link-menu .rwin.off .rwname, .link-menu .rwin.off .rwh { color: #6b7899; }
+    .link-menu .rwin.off .rwname, .link-menu .rwin.off .rwh { color: var(--wt-c-6b7899, #6b7899); }
     /* The one failure this list can report: the hook ran and the name did not
        land. Amber, the same "waiting on you" colour the stoplight uses. */
-    .link-menu .rwin .rwpend { flex: 0 0 auto; color: #ffb454; font-size: 15px; line-height: 1; }
-    .link-menu .merr { color: #ff8fa3; font-size: 11px; line-height: 1.35; padding: 0 2px; }
+    .link-menu .rwin .rwpend { flex: 0 0 auto; color: var(--wt-c-ffb454, #ffb454); font-size: 15px; line-height: 1; }
+    .link-menu .merr { color: var(--wt-c-ff8fa3, #ff8fa3); font-size: 11px; line-height: 1.35; padding: 0 2px; }
   `, STOPLIGHT_CSS, ALERT_CSS, GLOW_CSS, TIP_CSS, CONFIRM_CSS];
 
   constructor() {

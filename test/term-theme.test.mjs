@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   THEMES, THEME_ORDER, THEME_DEFAULT, THEME_KEY, FONT_WEIGHT_KEY, LETTER_SPACING_KEY,
-  normalizeTheme, xtermTheme, loadTheme, saveTheme, loadWeight, saveWeight,
+  CHROME, applyChromeCss, normalizeTheme, xtermTheme, loadTheme, saveTheme, loadWeight, saveWeight,
   loadSpacing, saveSpacing, clampSpacing, lookOptions, applyThemeCss,
 } from '../resources/js/term-theme.js';
 
@@ -82,7 +82,7 @@ test('lookOptions reflects the stored picks', () => {
 
 test('applyThemeCss sets the page colour variables', () => {
   const props = {};
-  const root = { dataset: {}, style: { setProperty: (k, v) => { props[k] = v; } } };
+  const root = { dataset: {}, style: { setProperty: (k, v) => { props[k] = v; }, removeProperty: (k) => { delete props[k]; } } };
   applyThemeCss('soft', root);
   assert.equal(props['--term-bg'], THEMES.soft.xterm.background);
   assert.equal(props['--term-fg'], THEMES.soft.xterm.foreground);
@@ -94,4 +94,27 @@ test('light theme raises contrast for fixed colours; dark themes leave it alone'
   assert.equal(lookOptions({ storage: s }).minimumContrastRatio, 4.5);
   saveTheme('soft', s);
   assert.equal(lookOptions({ storage: s }).minimumContrastRatio, 1);
+});
+
+test('chrome: soft and light map the navy bar; classic sets nothing, so the originals draw', () => {
+  const props = {};
+  const root = { dataset: {}, style: { setProperty: (k, v) => { props[k] = v; }, removeProperty: (k) => { delete props[k]; } } };
+  applyChromeCss('soft', root);
+  assert.equal(props['--wt-c-16213e'], '#2a2826');
+  assert.equal(props['--wt-c-4a9eff'], CHROME.soft['4a9eff']);
+  applyChromeCss('light', root);
+  assert.equal(props['--wt-c-16213e'], '#e4e1da');
+  assert.equal(props['--wt-c-ffffff'], '#1f1e1d');
+  applyChromeCss('classic', root);
+  assert.deepEqual(Object.keys(props).filter((k) => k.startsWith('--wt-c-')), []);
+});
+
+test('chrome: soft keeps status colours; rgb triplets are well formed', () => {
+  for (const k of ['e94560', '37d17a', 'f0a742']) assert.equal(CHROME.soft[k], undefined, k);
+  for (const m of Object.values(CHROME)) {
+    for (const [k, v] of Object.entries(m)) {
+      if (k.endsWith('-rgb')) assert.match(v, /^\d+, \d+, \d+$/, k);
+      else assert.match(v, /^#[0-9a-f]{6}$/, k);
+    }
+  }
 });

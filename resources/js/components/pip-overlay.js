@@ -54,6 +54,7 @@ import {
 } from '../preview-slots.js';
 import { labelPrefs, windowLabel } from '../window-label.js';
 import { tileGrid } from '../panel-region.js';
+import { xtermTheme, loadTheme } from '../term-theme.js';
 import {
   terminalContentBox, cropBox, fitTransform, CropTracker, sameBox,
 } from '../content-bounds.js';
@@ -106,8 +107,8 @@ class WebtmuxPip extends LitElement {
       display: flex;
       position: fixed;
       z-index: 30;
-      background: #0e1220;
-      border: 1px solid #0f3460;
+      background: var(--wt-c-0e1220, #0e1220);
+      border: 1px solid var(--wt-c-0f3460, #0f3460);
       box-sizing: border-box;
       font-family: Menlo, Monaco, "Courier New", monospace;
     }
@@ -149,14 +150,14 @@ class WebtmuxPip extends LitElement {
     .bar[edge='region'] .tbtn.corner, .bar[edge='region'] .tbtn.tobar { display: none; }
     .bar .empty {
       margin: auto; padding: 16px; max-width: 32em; text-align: center;
-      color: #8fa3c8; font-size: 13px; line-height: 1.5;
+      color: var(--wt-c-8fa3c8, #8fa3c8); font-size: 13px; line-height: 1.5;
     }
 
     /* The resize GRIP: a thin strip along the bar's INNER edge (the one facing the
        terminal). Drag it to set the bar's thickness; double-click to reset it. It sits
        above the tiles so a tile's own drag (reorder / undock) never starts from it. */
     .grip { position: absolute; z-index: 3; background: transparent; touch-action: none; }
-    .grip:hover, .grip.active { background: rgba(124, 192, 255, 0.45); }
+    .grip:hover, .grip.active { background: rgba(var(--wt-c-7cc0ff-rgb, 124, 192, 255), 0.45); }
     .bar[edge='top'] .grip    { left: 0; right: 0; bottom: -3px; height: 7px; cursor: ns-resize; }
     .bar[edge='bottom'] .grip { left: 0; right: 0; top: -3px; height: 7px; cursor: ns-resize; }
     .bar[edge='left'] .grip   { top: 0; bottom: 0; right: -3px; width: 7px; cursor: ew-resize; }
@@ -169,8 +170,8 @@ class WebtmuxPip extends LitElement {
       position: fixed;
       z-index: 50;
       width: 360px;
-      background: #12131f;
-      border: 1px solid #0f3460;
+      background: var(--wt-c-12131f, #12131f);
+      border: 1px solid var(--wt-c-0f3460, #0f3460);
       border-radius: 8px;
       box-shadow: 0 10px 34px rgba(0, 0, 0, 0.6);
       overflow: hidden;
@@ -240,8 +241,8 @@ class WebtmuxPip extends LitElement {
       position: relative;
       display: flex;
       flex-direction: column;
-      background: #12131f;
-      border: 1px solid #0f3460;
+      background: var(--wt-c-12131f, #12131f);
+      border: 1px solid var(--wt-c-0f3460, #0f3460);
       border-radius: 6px;
       overflow: hidden;
       box-sizing: border-box;
@@ -261,7 +262,7 @@ class WebtmuxPip extends LitElement {
     .bar[edge='bottom'] .ptile { flex: 0 0 calc(var(--bar-thick, 200px) * 1.5); height: 100%; }
     .bar[edge='left'] .ptile,
     .bar[edge='right'] .ptile { flex: 0 0 auto; height: calc(var(--bar-thick, 200px) * 0.75); width: 100%; }
-    .ptile.current { border-color: #37d17a; }
+    .ptile.current { border-color: var(--wt-c-37d17a, #37d17a); }
     .pipbox .ptile.current { border: none; }
 
     /* ---- drag to place ------------------------------------------------------
@@ -288,8 +289,8 @@ class WebtmuxPip extends LitElement {
       content: '';
       position: absolute;
       z-index: 4;
-      background: #6ba8ff;
-      box-shadow: 0 0 7px rgba(107, 168, 255, 0.95);
+      background: var(--wt-c-6ba8ff, #6ba8ff);
+      box-shadow: 0 0 7px rgba(var(--wt-c-6ba8ff-rgb, 107, 168, 255), 0.95);
       pointer-events: none;
     }
     /* A row bar cuts vertically between tiles; a column bar cuts horizontally. */
@@ -305,16 +306,16 @@ class WebtmuxPip extends LitElement {
     /* The bar says it is the target for the length of the drag — which is the whole
        instruction for a corner box being dragged, since until the pointer is over the
        bar there is no insertion line to read. */
-    .bar.dragging { border-color: #4a7fd0; }
+    .bar.dragging { border-color: var(--wt-c-4a7fd0, #4a7fd0); }
 
     .pframe {
       position: relative;
       flex: 1 1 auto;
       min-height: 0;
-      background: #1a1a2e;
+      background: var(--wt-c-1a1a2e, #1a1a2e);
       overflow: hidden;
       cursor: pointer;                 /* the whole preview is click-to-activate */
-      border-bottom: 1px solid #0f3460;
+      border-bottom: 1px solid var(--wt-c-0f3460, #0f3460);
     }
     /* A corner box keeps the classic fixed-height frame. */
     .pipbox .pframe { height: 216px; flex: none; transition: height 0.2s ease; }
@@ -341,18 +342,18 @@ class WebtmuxPip extends LitElement {
     .stale-tag {
       position: absolute; inset: 0;
       display: flex; align-items: center; justify-content: center;
-      color: #ffb4b4; font-size: 13px; letter-spacing: 0.04em;
-      text-shadow: 0 1px 4px #000; pointer-events: none;
+      color: var(--wt-c-ffb4b4, #ffb4b4); font-size: 13px; letter-spacing: 0.04em;
+      text-shadow: 0 1px 4px var(--wt-c-000000, #000); pointer-events: none;
     }
 
     .plabel {
       flex: 0 0 auto;
       display: flex; align-items: center; gap: 7px;
-      padding: 5px 9px; font-size: 12px; color: #d6ddf5; white-space: nowrap;
+      padding: 5px 9px; font-size: 12px; color: var(--wt-c-d6ddf5, #d6ddf5); white-space: nowrap;
     }
     /* Index + name, drawn the way a recents tab draws them (toolbar.js .tab .sess /
        .wname) and shaped by the same Recent ▾ "Labels" toggles — see _paintLabel. */
-    .plabel .idx { flex: 0 0 auto; color: #4a9eff; font-size: 11px; opacity: 0.85; }
+    .plabel .idx { flex: 0 0 auto; color: var(--wt-c-4a9eff, #4a9eff); font-size: 11px; opacity: 0.85; }
     .plabel .name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
     /* Working stoplight, at the head of every tile's label (bar tile and corner box
@@ -387,9 +388,9 @@ class WebtmuxPip extends LitElement {
       position: absolute;
       display: flex; align-items: center; justify-content: center;
       border-radius: 6px;
-      border: 2px solid rgba(160, 190, 245, 0.85);
-      background: rgba(9, 13, 28, 0.9);
-      color: #e2e9fb; cursor: pointer; line-height: 1; padding: 0;
+      border: 2px solid rgba(var(--wt-c-a0bef5-rgb, 160, 190, 245), 0.85);
+      background: rgba(var(--wt-c-090d1c-rgb, 9, 13, 28), 0.9);
+      color: var(--wt-c-e2e9fb, #e2e9fb); cursor: pointer; line-height: 1; padding: 0;
       opacity: 0; pointer-events: none;
       transition: opacity 0.12s, transform 0.1s, border-color 0.12s, background 0.12s;
       box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
@@ -407,9 +408,9 @@ class WebtmuxPip extends LitElement {
     .tbtn.tr { top: 8px; right: 8px; }
     .tbtn.bl { bottom: 8px; left: 8px; }
     .tbtn.br { bottom: 8px; right: 8px; }
-    .tbtn.corner:hover { transform: scale(1.15); border-color: #7cc0ff; background: rgba(20, 28, 54, 0.95); color: #fff; }
-    .tbtn.corner.active { border-color: #37d17a; color: #37d17a; }
-    .tbtn.corner.active:hover { border-color: #5be39a; color: #fff; }
+    .tbtn.corner:hover { transform: scale(1.15); border-color: var(--wt-c-7cc0ff, #7cc0ff); background: rgba(var(--wt-c-141c36-rgb, 20, 28, 54), 0.95); color: var(--wt-c-ffffff, #fff); }
+    .tbtn.corner.active { border-color: var(--wt-c-37d17a, #37d17a); color: var(--wt-c-37d17a, #37d17a); }
+    .tbtn.corner.active:hover { border-color: var(--wt-c-5be39a, #5be39a); color: var(--wt-c-ffffff, #fff); }
     /* Close (top centre) and back-to-the-bar (bottom centre): the two controls that are
        not about a corner get the two edges no corner button claims. */
     .tbtn.close, .tbtn.tobar {
@@ -418,8 +419,8 @@ class WebtmuxPip extends LitElement {
     }
     .tbtn.close { top: 8px; border-color: rgba(233, 69, 96, 0.7); }
     .tbtn.tobar { bottom: 8px; }
-    .tbtn.close:hover { transform: translateX(-50%) scale(1.12); border-color: #e94560; background: #e94560; color: #fff; }
-    .tbtn.tobar:hover { transform: translateX(-50%) scale(1.12); border-color: #7cc0ff; background: rgba(20, 28, 54, 0.95); color: #fff; }
+    .tbtn.close:hover { transform: translateX(-50%) scale(1.12); border-color: var(--wt-c-e94560, #e94560); background: var(--wt-c-e94560, #e94560); color: var(--wt-c-ffffff, #fff); }
+    .tbtn.tobar:hover { transform: translateX(-50%) scale(1.12); border-color: var(--wt-c-7cc0ff, #7cc0ff); background: rgba(var(--wt-c-141c36-rgb, 20, 28, 54), 0.95); color: var(--wt-c-ffffff, #fff); }
 
     /* ---- bar chrome: a compact always-visible control cluster ---------------- */
     .barctl {
@@ -428,7 +429,7 @@ class WebtmuxPip extends LitElement {
       align-items: center;
       gap: 4px;
       padding: 6px;
-      background: #0b0f1c;
+      background: var(--wt-c-0b0f1c, #0b0f1c);
     }
     .bar[edge='left'] .barctl,
     .bar[edge='right'] .barctl { flex-direction: row; flex-wrap: wrap; justify-content: center; }
@@ -439,14 +440,14 @@ class WebtmuxPip extends LitElement {
       width: 28px; height: 28px;
       display: flex; align-items: center; justify-content: center;
       border-radius: 6px;
-      border: 1px solid #0f3460;
-      background: #1a1a2e; color: #ccc;
+      border: 1px solid var(--wt-c-0f3460, #0f3460);
+      background: var(--wt-c-1a1a2e, #1a1a2e); color: var(--wt-c-cccccc, #ccc);
       cursor: pointer; font-size: 15px; line-height: 1; padding: 0;
     }
-    .bbtn:hover { border-color: #4a9eff; color: #fff; }
-    .bbtn.active { border-color: #37d17a; color: #37d17a; }
-    .bbtn.hide { border-color: rgba(233, 69, 96, 0.5); color: #f3a7b4; }
-    .bbtn.hide:hover { background: #e94560; color: #fff; border-color: #e94560; }
+    .bbtn:hover { border-color: var(--wt-c-4a9eff, #4a9eff); color: var(--wt-c-ffffff, #fff); }
+    .bbtn.active { border-color: var(--wt-c-37d17a, #37d17a); color: var(--wt-c-37d17a, #37d17a); }
+    .bbtn.hide { border-color: rgba(233, 69, 96, 0.5); color: var(--wt-c-f3a7b4, #f3a7b4); }
+    .bbtn.hide:hover { background: var(--wt-c-e94560, #e94560); color: var(--wt-c-ffffff, #fff); border-color: var(--wt-c-e94560, #e94560); }
 
     /* ATTENTION FLASH on a thumbnail: the RING variant from alert-flash.js, drawn
        inset on the tile. A thumbnail is there to be read, so it is the one surface
@@ -522,6 +523,8 @@ class WebtmuxPip extends LitElement {
     this._dragId = '';         // window id of the tile being dragged (see _onTileDragStart)
     this._dropIndex = -1;      // insertion gap in the bar under the pointer, -1 = none
     this._terms = new Map(); // windowId -> {term, screen, cols, rows}
+    // A theme change (SplitManager._applyLook) recolours the tiles already made.
+    this._onLook = () => { const t = xtermTheme(loadTheme()); for (const r of this._terms.values()) r.term.options.theme = t; };
     this._pollTimer = null;
     // Per-window @wt_working, pushed by the SplitManager (the same map the recents
     // strip reads) so each tile can show its stoplight.
@@ -554,8 +557,14 @@ class WebtmuxPip extends LitElement {
     this._tip = new Tip(this);  // shared hover hint — see tooltip.js
   }
 
+  connectedCallback() {
+    super.connectedCallback();
+    window.addEventListener('webtmux-look', this._onLook);
+  }
+
   disconnectedCallback() {
     super.disconnectedCallback();
+    window.removeEventListener('webtmux-look', this._onLook);
     this._tip.dispose();
     this._teardownAll();
     this.manager?.hover?.cancel();
@@ -1302,7 +1311,7 @@ class WebtmuxPip extends LitElement {
       fontSize: 14,
       // Match the main terminal's broad-coverage stack so preview glyphs render.
       fontFamily: '"DejaVu Sans Mono", Menlo, Monaco, "Cascadia Mono", "Noto Sans Mono", "Liberation Mono", "Courier New", "Symbols Nerd Font", monospace',
-      theme: { background: '#1a1a2e', foreground: '#eaeaea' },
+      theme: xtermTheme(loadTheme()),   // the terminal theme (term-theme.js)
       scrollback: 0,
       disableStdin: true,
       cursorStyle: 'bar',

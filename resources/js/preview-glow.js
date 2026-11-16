@@ -58,9 +58,9 @@ export function syncGlows(roots) {
 
 export const GLOW_CSS = css`
   .wt-preview-glow {
-    outline: 2px solid #4fd6ff;
+    outline: 2px solid var(--wt-c-4fd6ff, #4fd6ff);
     outline-offset: -2px;
-    box-shadow: inset 0 0 10px rgba(79, 214, 255, 0.35);
+    box-shadow: inset 0 0 10px rgba(var(--wt-c-4fd6ff-rgb, 79, 214, 255), 0.35);
     animation: wt-preview-throb 0.9s ease-in-out infinite alternate;
   }
   .wt-preview-glow-ring::after {
@@ -68,9 +68,9 @@ export const GLOW_CSS = css`
     position: absolute;
     inset: 0;
     z-index: 4;
-    border: 2px solid #4fd6ff;
+    border: 2px solid var(--wt-c-4fd6ff, #4fd6ff);
     border-radius: inherit;
-    box-shadow: inset 0 0 14px rgba(79, 214, 255, 0.35);
+    box-shadow: inset 0 0 14px rgba(var(--wt-c-4fd6ff-rgb, 79, 214, 255), 0.35);
     pointer-events: none;
     animation: wt-preview-throb-ring 0.9s ease-in-out infinite alternate;
   }
@@ -78,8 +78,8 @@ export const GLOW_CSS = css`
      0.15, 0.9s each way): the fades have to MATCH as well as be in phase, or the
      controls and the frame still read as separate blinks. */
   @keyframes wt-preview-throb {
-    from { outline-color: #4fd6ff; box-shadow: inset 0 0 10px rgba(79, 214, 255, 0.35); }
-    to { outline-color: rgba(79, 214, 255, 0.15); box-shadow: inset 0 0 10px rgba(79, 214, 255, 0.05); }
+    from { outline-color: var(--wt-c-4fd6ff, #4fd6ff); box-shadow: inset 0 0 10px rgba(var(--wt-c-4fd6ff-rgb, 79, 214, 255), 0.35); }
+    to { outline-color: rgba(var(--wt-c-4fd6ff-rgb, 79, 214, 255), 0.15); box-shadow: inset 0 0 10px rgba(var(--wt-c-4fd6ff-rgb, 79, 214, 255), 0.05); }
   }
   @keyframes wt-preview-throb-ring {
     from { opacity: 1; }

@@ -11,12 +11,12 @@
 
 const STYLE = `
   position: fixed; z-index: 30000; display: flex; gap: 2px; padding: 3px;
-  background: #0f3460; border: 1px solid #4a9eff; border-radius: 10px;
+  background: var(--wt-c-0f3460, #0f3460); border: 1px solid var(--wt-c-4a9eff, #4a9eff); border-radius: 10px;
   box-shadow: 0 4px 16px rgba(0,0,0,0.5); font: 15px -apple-system, system-ui, sans-serif;
   -webkit-user-select: none; user-select: none; touch-action: manipulation;
 `;
 const BTN = `
-  background: transparent; color: #fff; border: 0; border-radius: 7px;
+  background: transparent; color: var(--wt-c-ffffff, #fff); border: 0; border-radius: 7px;
   padding: 9px 14px; font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent;
 `;
 
@@ -103,7 +103,7 @@ class TouchBubble {
     el.textContent = '';
     const s = globalThis.document.createElement('span');
     s.textContent = text;
-    s.style.cssText = 'padding: 9px 14px; color: #8fd18f;';
+    s.style.cssText = 'padding: 9px 14px; color: var(--wt-c-8fd18f, #8fd18f);';
     el.appendChild(s);
     clearTimeout(this._timer);
     this._timer = setTimeout(() => { if (this.el === el) this.hide(); }, ms);
