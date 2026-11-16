@@ -343,6 +343,24 @@ class WebtmuxSidebar extends LitElement {
     .wrow > .window-tab,
     .wrow > .window-edit { flex: 1 1 auto; min-width: 0; }
 
+    /* In a native host's panel region the sidebar can be far wider than a sidebar
+       (the bottom half of a foldable propped on a table): there each session's list
+       flows into as many columns of at least WIN_COL_MIN (260px) as fit, at most two
+       — decided by the list's own width, not by any pose. Down then across: the
+       first half of the windows in the left column, the rest in the right, so DOM
+       order (↑/↓ browse, type-ahead, the drop line) still reads in window order.
+       The "+" row spans both columns, under them. One column when narrower. */
+    :host(.wt-panel-region) .window-tabs {
+      display: block;
+      columns: 260px 2;
+      column-gap: 16px;
+    }
+    :host(.wt-panel-region) .window-tabs > * {
+      break-inside: avoid;
+      margin-bottom: 4px;
+    }
+    :host(.wt-panel-region) .window-tabs > .plus-row { column-span: all; }
+
     /* Working-status dot — the same stoplight the recents tabs, the preview tiles and
        Exposé show, read from the same @wt_working value: green = working, green ring
        = working in the background, amber = prompting (blocked on your answer), red =
@@ -1869,7 +1887,7 @@ class WebtmuxSidebar extends LitElement {
     }
     try { e.dataTransfer.dropEffect = 'move'; } catch (_) {}
     if (this.dragOverSession) this.dragOverSession = '';
-    const idx = this._dropIndexAt(e.clientY, e.currentTarget);
+    const idx = this._dropIndexAt(e.clientY, e.currentTarget, e.clientX);
     if (idx !== this.dropIndex) this.dropIndex = idx;
     if (this.dropSession !== node.name) this.dropSession = node.name;
   }
@@ -1891,7 +1909,7 @@ class WebtmuxSidebar extends LitElement {
     // reactive re-render that cleared draggingWindow can never eat the drop.
     const srcId = this.draggingWindow || this._dtWindowId(e);
     const foreign = this._dragIsForeign(node);
-    const insert = this.dropIndex >= 0 ? this.dropIndex : this._dropIndexAt(e.clientY, e.currentTarget);
+    const insert = this.dropIndex >= 0 ? this.dropIndex : this._dropIndexAt(e.clientY, e.currentTarget, e.clientX);
     this.onDragEnd();
     if (!srcId) return;
     if (foreign) { this.unit?.linkWindow(srcId, node.name); return; }
@@ -1921,15 +1939,26 @@ class WebtmuxSidebar extends LitElement {
 
   // The insertion gap for pointer-Y within `container`: the first row whose vertical
   // midpoint is below the pointer marks the gap ABOVE it; past every row => after
-  // the last (end). Scoped to one list — the tree has several.
-  _dropIndexAt(y, container) {
+  // the last (end). Scoped to one list — the tree has several. A list in two
+  // columns (the panel region): only the column under pointer-X counts, and past its
+  // last row is the gap after that row.
+  _dropIndexAt(y, container, x) {
     const scope = container || this.renderRoot;
     const rows = [...scope.querySelectorAll('.window-tab[data-widx]')];
+    const left = (el) => Math.round((el.parentElement || el).getBoundingClientRect().left);
+    let col = null;
+    if (Number.isFinite(x) && rows.length) {
+      const lefts = [...new Set(rows.map(left))].sort((a, b) => a - b);
+      if (lefts.length > 1) col = lefts.filter((l) => l <= x).pop() ?? lefts[0];
+    }
+    let last = -1;
     for (let i = 0; i < rows.length; i++) {
+      if (col !== null && left(rows[i]) !== col) continue;
       const r = rows[i].getBoundingClientRect();
       if (y < r.top + r.height / 2) return i;
+      last = i;
     }
-    return rows.length;
+    return col !== null ? last + 1 : rows.length;
   }
 
   // The dragged window id from the drop event's dataTransfer (robust fallback).

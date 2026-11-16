@@ -50,6 +50,16 @@
 // toolbar back above the terminals and the panel back to the whole region, no reload.
 // BREAK=toolbarplace serves panel-host.js with the field ignored: part 4 must fail.
 //
+// Part 5 — the windows sidebar in a wide region lists each session's windows in two
+// columns (sidebar.js, `columns: 260px 2` under :host(.wt-panel-region)), with 13
+// and more windows over the sessions in the "all" view: in the app's propped geometry (669×951,
+// region 0,496 585×421, toolbar in the region) two columns, down then across (DOM order
+// = left column top to bottom, then the right), no row wider than the list and no
+// sideways scroll, the active row on screen, the drop gap read in the column under the
+// pointer, a filter that leaves one row shows it at the top left; in the laptop pose
+// (a 540 px region) one column. BREAK=onecol serves sidebar.js without the columns:
+// part 5 must fail.
+//
 // BREAK=layout serves panel-host.js with the region's insets not applied (only the
 // host's own): part 1 must then fail. BREAK=placement serves it with the panels' region
 // placement switched off: part 2 must then fail. Run exactly like run.sh does, with
@@ -180,6 +190,13 @@ async function newPage(browser, opts, profile, errors) {
       const res = await route.fetch();
       let body = await res.text();
       body = body.replace('blocked = blockedLayout(viewport(), layout, profile?.blocked);', 'blocked = blockedLayout(viewport(), layout, []);');
+      await route.fulfill({ response: res, body });
+    });
+  }
+  if (process.env.BREAK === 'onecol') {
+    await ctx.route('**/js/components/sidebar.js', async (route) => {
+      const res = await route.fetch();
+      const body = (await res.text()).replace('columns: 260px 2;', '');
       await route.fulfill({ response: res, body });
     });
   }
@@ -636,6 +653,112 @@ async function part4(browser, label, pose, errors) {
   await ctx.close();
 }
 
+// ---- part 5: the window list in two columns in a wide region -------------------------
+
+const listLook = () => {
+  const sb = window.splitManager.sidebar;
+  const R = (r) => ({ x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) });
+  const box = sb.getBoundingClientRect();
+  const lists = [...sb.renderRoot.querySelectorAll('.window-tabs')].map((l) => {
+    const rows = [...l.querySelectorAll('.window-tab[data-widx]')].map((b) => ({
+      ...R(b.parentElement.getBoundingClientRect()), text: b.textContent.trim().split(/\s+/)[0], active: b.classList.contains('active'),
+    }));
+    return { sess: l.dataset.sess, rows, rect: R(l.getBoundingClientRect()), sw: l.scrollWidth, cw: l.clientWidth };
+  });
+  let scroller = null;
+  for (let el = sb.renderRoot.querySelector('.window-tabs'); el && el !== sb.renderRoot; el = el.parentElement || el.parentNode?.host) {
+    const cs = getComputedStyle(el);
+    if (/(auto|scroll)/.test(cs.overflowY) || /(auto|scroll)/.test(cs.overflowX)) { scroller = el; break; }
+  }
+  const sc = scroller || sb;
+  const active = sb.renderRoot.querySelector('.window-tab.active');
+  return {
+    box: R(box), lists, hScroll: sc.scrollWidth - sc.clientWidth,
+    view: R(sc.getBoundingClientRect()),
+    active: active ? R(active.getBoundingClientRect()) : null,
+  };
+};
+
+async function part5(browser, errors) {
+  // dev gets up to 8 windows and a new session "qa" 5 (beside the harness's ops and scratch).
+  const have = tmux('list-windows', '-t', 'dev', '-F', '#{window_index}').trim().split('\n').length;
+  const added = [];
+  for (let i = have; i < 8; i++) { tmux('new-window', '-d', '-t', 'dev', '-n', `job${i}`); added.push(i); }
+  tmux('new-session', '-d', '-s', 'qa', '-n', 'deploy');
+  for (const n of ['logs', 'db', 'cache', 'queue']) tmux('new-window', '-d', '-t', 'qa', '-n', n);
+  try {
+    const cases = [
+      { label: 'propped', vp: { width: 669, height: 951 }, panelRegion: { x: 0, y: 496, width: 585, height: 421 },
+        hinge: { x: 0, y: 455, width: 669, height: 40 }, insets: { top: 82, right: 0, bottom: 34, left: 0 }, cols: 2 },
+      { label: 'laptop', vp: POSES.laptop.vp, panelRegion: POSES.laptop.panelRegion, hinge: POSES.laptop.hinge, insets: Z, cols: 1 },
+    ];
+    for (const c of cases) {
+      const opts = { viewport: c.vp, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
+      const prof = { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'sidebar'], insets: c.insets,
+        panelRegion: c.panelRegion, hinge: c.hinge, toolbarPlace: 'panel' };
+      const { ctx, page } = await newPage(browser, opts, prof, errors);
+      await page.goto(URL, { waitUntil: 'domcontentloaded' });
+      await sleep(3500);
+      await cmd(page, 'showPanel', 'sidebar');
+      await page.evaluate(() => { const sb = window.splitManager.sidebar; sb.treeView = true; });
+      await sleep(1500);
+      const L = await page.evaluate(listLook);
+      const big = L.lists.reduce((a, l) => (l.rows.length > (a?.rows.length || 0) ? l : a), null);
+      const lefts = (l) => [...new Set(l.rows.map((r) => r.x))].sort((a, b) => a - b);
+      const all = L.lists.flatMap((l) => l.rows);
+      check(`${c.label}: the sidebar lists 13 windows in ${L.lists.length} session lists`, all.length >= 13 && L.lists.length >= 2,
+        JSON.stringify(L.lists.map((l) => [l.sess, l.rows.length])));
+      const colsOk = L.lists.filter((l) => l.rows.length >= 2).every((l) => lefts(l).length === c.cols);
+      check(`${c.label}: each session's list has ${c.cols} column(s) at a ${Math.round(L.box.width)} px wide sidebar`, colsOk,
+        JSON.stringify(L.lists.map((l) => [l.sess, lefts(l)])));
+      // Down then across: in DOM order the column never moves left, and within a column rows go down.
+      const order = L.lists.every((l) => l.rows.every((r, i) => i === 0 || r.x > l.rows[i - 1].x || (r.x === l.rows[i - 1].x && r.y > l.rows[i - 1].y)));
+      const leftFirst = c.cols === 1 || L.lists.filter((l) => l.rows.length >= 2).every((l) => {
+        const n = l.rows.filter((r) => r.x === lefts(l)[0]).length;
+        return n >= Math.ceil(l.rows.length / 2) && n <= Math.ceil(l.rows.length / 2) + 1;
+      });
+      check(`${c.label}: windows read down then across (the first half on the left)`, order && leftFirst,
+        JSON.stringify(big?.rows.map((r) => [r.text, r.x, r.y])));
+      const inside = all.every((r) => r.x >= L.box.x - 1 && r.x + r.width <= L.box.x + L.box.width + 1);
+      check(`${c.label}: no row wider than the list, no sideways scroll`, inside && L.hScroll <= 1 && L.lists.every((l) => l.sw <= l.cw + 1),
+        JSON.stringify({ h: L.hScroll, box: L.box }));
+      check(`${c.label}: the active row is on screen`, !!L.active && L.active.y >= L.view.y - 1 && L.active.y + L.active.height <= L.view.y + L.view.height + 1
+        && L.active.y >= c.panelRegion.y, JSON.stringify({ a: L.active, view: L.view }));
+      if (c.cols === 2) {
+        // The drop gap: a pointer over the right column's first row is the gap above it.
+        const gap = await page.evaluate(() => {
+          const sb = window.splitManager.sidebar;
+          const lists = [...sb.renderRoot.querySelectorAll('.window-tabs')];
+          const l = lists.reduce((a, x) => (x.querySelectorAll('[data-widx]').length > a.querySelectorAll('[data-widx]').length ? x : a));
+          const rows = [...l.querySelectorAll('.window-tab[data-widx]')];
+          const lx = (b) => Math.round(b.parentElement.getBoundingClientRect().left);
+          const first = rows.findIndex((b) => lx(b) > lx(rows[0]));
+          if (first <= 0) return { first, n: rows.length };
+          const r = rows[first].getBoundingClientRect();
+          return { first, at: sb._dropIndexAt(r.top + 2, l, r.left + 20), end: sb._dropIndexAt(r.bottom + 400, l, r.left + 20), n: rows.length,
+            leftEnd: sb._dropIndexAt(rows[first - 1].getBoundingClientRect().bottom + 2, l, rows[0].getBoundingClientRect().left + 20) };
+        });
+        check(`${c.label}: the drop gap is read in the column under the pointer`, gap.first > 0 && gap.at === gap.first && gap.end === gap.n && gap.leftEnd === gap.first,
+          JSON.stringify(gap));
+        await page.screenshot({ path: '/src/screenshots/verify/panel-propped-two-columns.png' });
+        // A filter that leaves one row: it shows at the top left of its list.
+        await page.evaluate(() => { const sb = window.splitManager.sidebar; sb._searchWords = ['cache']; sb.requestUpdate(); });
+        await sleep(600);
+        const F = await page.evaluate(listLook);
+        const shown = F.lists.flatMap((l) => l.rows);
+        const host = F.lists.find((l) => l.rows.length)?.rect;
+        check(`${c.label}: a filter leaving one row shows it at the list's top left (inside its spine)`, shown.length === 1 && !!host && shown[0].x >= host.x && shown[0].x - host.x <= 12 && Math.abs(shown[0].y - host.y) <= 2,
+          JSON.stringify({ shown, host }));
+        await page.screenshot({ path: '/src/screenshots/verify/panel-propped-two-columns-filtered.png' });
+      }
+      await ctx.close();
+    }
+  } finally {
+    try { tmux('kill-session', '-t', 'qa'); } catch {}
+    for (const i of added) { try { tmux('kill-window', '-t', `dev:${i}`); } catch {} }
+  }
+}
+
 (async () => {
   require('fs').mkdirSync('/src/screenshots/verify', { recursive: true });
   const browser = await chromium.launch();
@@ -649,6 +772,7 @@ async function part4(browser, label, pose, errors) {
   }
   await part3(browser, errors);
   for (const [label, pose] of Object.entries(POSES)) await part4(browser, label, pose, errors);
+  await part5(browser, errors);
   check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
   await browser.close();
   const bad = results.filter((r) => !r.ok);
