@@ -1,0 +1,96 @@
+// The toolbar's settings group (resources/js/settings/toolbar.js).
+// Run with: node --test test/
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createSettings } from '../resources/js/settings-registry.js';
+import { toolbarGroup, SAVE_DIR_MAX } from '../resources/js/settings/toolbar.js';
+import { RECENTS_MIN, RECENTS_MAX } from '../resources/js/recents-strip.js';
+import { labelPrefs } from '../resources/js/window-label.js';
+
+function fakeStore(init = {}) {
+  const state = JSON.parse(JSON.stringify(init));
+  const writes = [];
+  return {
+    state, writes, applying: false,
+    section(name) { return state[name] && typeof state[name] === 'object' ? state[name] : {}; },
+    patchSection(name, partial) {
+      if (this.applying) return false;
+      writes.push({ [name]: partial });
+      state[name] = { ...this.section(name), ...partial };
+      return true;
+    },
+  };
+}
+const make = ({ store = {}, manager = {} } = {}) => {
+  const stateStore = fakeStore(store);
+  return { stateStore, s: createSettings({ groups: [toolbarGroup], deps: { stateStore, manager } }) };
+};
+
+test('the five entries: ids, kinds, scope, limits', () => {
+  const { s } = make();
+  const e = s.snapshot().entries;
+  assert.deepEqual(e.map((x) => [x.id, x.kind, x.scope]), [
+    ['toolbar.recentMax', 'range', 'shared'], ['toolbar.recentShowSession', 'toggle', 'shared'],
+    ['toolbar.recentTrimName', 'toggle', 'shared'], ['toolbar.showBuild', 'toggle', 'shared'], ['toolbar.saveDir', 'text', 'shared'],
+  ]);
+  assert.deepEqual([e[0].min, e[0].max, e[0].step], [RECENTS_MIN, RECENTS_MAX, 1]);
+  assert.equal(e[4].maxLength, SAVE_DIR_MAX);
+});
+
+test('defaults read as the toolbar reads them', () => {
+  const { s } = make();
+  const d = labelPrefs({});
+  const v = s.snapshot().entries.map((x) => x.value);
+  assert.deepEqual(v.slice(1), [d.showSession, d.trimName, false, '']);
+  assert.ok(v[0] >= RECENTS_MIN && v[0] <= RECENTS_MAX);
+  const set = make({ store: { toolbar: { recentMax: 7, recentShowSession: true, recentTrimName: false, showBuild: true, saveDir: '/data' } } });
+  assert.deepEqual(set.s.snapshot().entries.map((x) => x.value), [7, true, false, true, '/data']);
+});
+
+test('each entry writes its own field of the shared toolbar section, once', () => {
+  const { s, stateStore } = make({ store: { toolbar: { recentMax: 5 } } });
+  assert.equal(s.set('toolbar.recentMax', 6), true);
+  assert.equal(s.set('toolbar.recentShowSession', !labelPrefs({}).showSession), true);
+  assert.equal(s.set('toolbar.recentTrimName', !labelPrefs({}).trimName), true);
+  assert.equal(s.set('toolbar.showBuild', true), true);
+  assert.deepEqual(stateStore.writes, [
+    { toolbar: { recentMax: 6 } },
+    { toolbar: { recentShowSession: !labelPrefs({}).showSession } },
+    { toolbar: { recentTrimName: !labelPrefs({}).trimName } },
+    { toolbar: { showBuild: true } },
+  ]);
+  assert.equal(s.set('toolbar.showBuild', true), true);
+  assert.equal(stateStore.writes.length, 4, 'the same value writes nothing');
+});
+
+test('the save directory goes through the manager (which re-asks the server), trimmed', () => {
+  const calls = [];
+  const stateStore = fakeStore();
+  const manager = { setSaveDir(d) { calls.push(d); stateStore.patchSection('toolbar', { saveDir: d }); } };
+  const s = createSettings({ groups: [toolbarGroup], deps: { stateStore, manager } });
+  assert.equal(s.set('toolbar.saveDir', '  /data  '), true);
+  assert.deepEqual(calls, ['/data']);
+  assert.equal(s.get('toolbar.saveDir'), '/data');
+  assert.equal(s.set('toolbar.saveDir', '/data'), true);
+  assert.equal(calls.length, 1, 'the same directory asks nothing');
+  assert.equal(s.set('toolbar.saveDir', 'x'.repeat(SAVE_DIR_MAX + 1)), false);
+  const bare = make();
+  assert.equal(bare.s.set('toolbar.saveDir', '/srv'), true, 'without the manager, the store');
+  assert.deepEqual(bare.stateStore.writes, [{ toolbar: { saveDir: '/srv' } }]);
+});
+
+test('values outside the limits are refused', () => {
+  const { s, stateStore } = make();
+  for (const [id, v] of [['toolbar.recentMax', RECENTS_MAX + 1], ['toolbar.recentMax', 0], ['toolbar.recentMax', 2.5],
+    ['toolbar.recentShowSession', 'yes'], ['toolbar.showBuild', 1], ['toolbar.saveDir', 7]]) assert.equal(s.set(id, v), false, `${id} = ${v}`);
+  assert.equal(stateStore.writes.length, 0);
+});
+
+test("the toolbar's options write only through the registry (one code path)", () => {
+  const src = readFileSync(new URL('../resources/js/components/toolbar.js', import.meta.url), 'utf8');
+  assert.equal(/patchSection\('toolbar'/.test(src), false, 'no direct write of the toolbar section');
+  assert.equal(/manager\?\.setSaveDir\(/.test(src), false, 'the save directory goes through the registry');
+  for (const id of ['toolbar.recentMax', 'toolbar.showBuild', 'toolbar.saveDir']) assert.ok(src.includes(`settings.set('${id}'`), id);
+  assert.ok(src.includes("'toolbar.recentShowSession' : 'toolbar.recentTrimName'"));
+});

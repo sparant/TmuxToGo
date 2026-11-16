@@ -30,6 +30,7 @@
 import { LitElement, html, css, svg } from 'lit';
 import { chord, IS_MAC } from '../os.js';
 import { stateStore } from '../state-store.js';
+import { settings } from '../settings-registry.js';
 import { workClass, workLabel, workTip, workBadgeTip, workBadge, workBadgeModes, nextBadgeMode } from '../stoplight.js';
 import { ALERT_CSS, alertClass, alertTip } from '../alert-flash.js';
 import { GLOW_CSS, SOURCE, glows } from '../preview-glow.js';
@@ -57,6 +58,8 @@ import { PIN_COLORS, MAX_PINS } from '../find-highlights.js';
 // FIND_LIST_MAX_H is the most the list can show (the menu's 560px cap), so the
 // rows drawn always cover the view without measuring it.
 // The most of a reader's title or a mark's line a recents tab shows.
+// The least gap a dropdown keeps from the window's left edge (_keepMenusOnScreen).
+const MENU_EDGE = 4;
 const ITEM_LABEL_MAX = 28;
 const FIND_ROW_H = 22;
 const FIND_LIST_MAX_H = 560;
@@ -449,6 +452,9 @@ class WebtmuxToolbar extends LitElement {
     // preview add) are on the toolbar. Folded away by default, every time the page
     // loads: on a laptop the room is the recents strip's.
     toolsOpen: { type: Boolean },
+    // The settings groups a native host draws itself (host bridge `hostSettings`);
+    // see _hostsGroup.
+    hostSettings: { type: Array },
     // Recents drag-reorder: the tab being dragged, and the insertion GAP the drop
     // would land in (0..n, -1 = not over the strip).
     dragKey: { type: String },
@@ -1782,6 +1788,7 @@ class WebtmuxToolbar extends LitElement {
     this._confirm = new ConfirmPopup(this);
     this.splitMenuOpen = false;
     this.toolsOpen = false;
+    this.hostSettings = [];
     this.collapsed = false;
     // Per-window override of which "how long" reading the duration badge shows
     // (see stoplight.js workBadgeModes()) — a plain Map, not a reactive property,
@@ -1891,19 +1898,16 @@ class WebtmuxToolbar extends LitElement {
   // the strip itself and subscribes to the blob, so the eviction rule for a shrink
   // lives in ONE place (setRecentsMax) whether the change came from this menu or
   // from another browser.
+  // Through the settings registry (settings/toolbar.js), the one writer a host's
+  // setSetting uses too; the store subscription brings the values back here.
   _setRecentsMax(n) {
     const next = clampRecentsMax(n);
     if (next === this.recentMax) return;
-    this.recentMax = next;
-    stateStore.patchSection('toolbar', { recentMax: next });
+    settings.set('toolbar.recentMax', next);
   }
 
   _setLabelPref(key, value) {
-    if (key === 'showSession') this.showSession = value;
-    else this.trimName = value;
-    stateStore.patchSection('toolbar', {
-      recentShowSession: this.showSession, recentTrimName: this.trimName,
-    });
+    settings.set(key === 'showSession' ? 'toolbar.recentShowSession' : 'toolbar.recentTrimName', value);
   }
 
   // The visible text of a recent tab under the current label prefs.
@@ -1936,8 +1940,7 @@ class WebtmuxToolbar extends LitElement {
   // note — and every one of those ends in a paste. Reading seven characters off a
   // screen and retyping them is the one step a computer should be doing.
   toggleBuild() {
-    this.showBuild = !this.showBuild;
-    stateStore.patchSection('toolbar', { showBuild: this.showBuild });
+    settings.set('toolbar.showBuild', !this.showBuild);
     if (this.showBuild) this._copyBuild();
   }
 
@@ -2340,7 +2343,7 @@ class WebtmuxToolbar extends LitElement {
     const dir = (el?.value || '').trim();
     if (!dir) return;
     this._editingDir = false;
-    this.manager?.setSaveDir(dir);
+    settings.set('toolbar.saveDir', dir);
   }
 
   // The line under the path input: where a relative path will ACTUALLY land, per
@@ -3354,7 +3357,8 @@ class WebtmuxToolbar extends LitElement {
   }
 
   _splitMenu() {
-    const pick = (dir, span = false) => { this.splitMenuOpen = false; this.manager?.splitAdd(dir, { span }); };
+    // Through the registry's tools.split (settings/tools.js), as a host's menu runs it.
+    const pick = (dir, span = false) => { settings.run('tools.split', `${dir}${span ? 'Span' : ''}`); };
     const split = (this.manager?.units?.length || 0) > 1;
     return html`
       <div class="label-backdrop" @click=${() => { this.splitMenuOpen = false; }}></div>
@@ -3379,6 +3383,13 @@ class WebtmuxToolbar extends LitElement {
     `;
   }
 
+  // A native host draws this settings group itself (host bridge hostSettings):
+  // 'toolbar' — the recents options' rows; 'tools' — the ⋯ button (its menu runs the
+  // tools; command('toggleTools') still puts the tray out).
+  _hostsGroup(id) {
+    return Array.isArray(this.hostSettings) && this.hostSettings.includes(id);
+  }
+
   _labelMenu() {
     const sample = this.recent[0] || { session: 'services', name: 'ssh web-01', index: 3 };
     const shape = (showSession, trimName) => windowLabel(sample, { showSession, trimName });
@@ -3386,7 +3397,7 @@ class WebtmuxToolbar extends LitElement {
       <div class="label-backdrop" @click=${() => { this.labelMenuOpen = false; }}></div>
       <div class="label-menu" @click=${(e) => e.stopPropagation()}>
         <div class="mtitle">Recent tabs</div>
-        <div class="msize">
+        ${this._hostsGroup('toolbar') ? '' : html`<div class="msize">
           <span class="mlabel">Tabs kept</span>
           <button
             class="mstep"
@@ -3401,7 +3412,7 @@ class WebtmuxToolbar extends LitElement {
             ?disabled=${this.recentMax >= RECENTS_MAX}
             @click=${() => this._setRecentsMax(this.recentMax + 1)}
           >+</button>
-        </div>
+        </div>`}
         <div class="mprev">
           ${this.recentMax === 1
             ? 'one tab; every other window waits in line behind it'
@@ -3419,16 +3430,16 @@ class WebtmuxToolbar extends LitElement {
         <button
           class="mitem danger"
           ?disabled=${!this.recentTotal}
-          @click=${(e) => { this.labelMenuOpen = false; this._askClearRecents(e.currentTarget); }}
+          @click=${(e) => { this.labelMenuOpen = false; settings.run('tools.clearRecents', undefined, { anchor: e.currentTarget }); }}
         ><span class="mark"></span>Clear the strip${this.recentTotal ? ` (${this.recentTotal})` : ''}…</button>
-        <div class="mtitle">Labels — tabs and preview tiles</div>
+        ${this._hostsGroup('toolbar') ? '' : html`<div class="mtitle">Labels — tabs and preview tiles</div>
         <button class="mitem" @click=${() => this._setLabelPref('showSession', !this.showSession)}>
           <span class="mark">${this.showSession ? '✓' : ''}</span>Show session
         </button>
         <button class="mitem" @click=${() => this._setLabelPref('trimName', !this.trimName)}>
           <span class="mark">${this.trimName ? '✓' : ''}</span>Trim name to after first space
         </button>
-        <div class="mprev">now: ${shape(this.showSession, this.trimName)}</div>
+        <div class="mprev">now: ${shape(this.showSession, this.trimName)}</div>`}
       </div>
     `;
   }
@@ -3472,7 +3483,7 @@ class WebtmuxToolbar extends LitElement {
           + `.\n\nThis is the one that empties it: × on a tab frees a slot, and the next window in line immediately takes it.`
           + `\n\nNothing is closed or killed — the windows keep running and the split regions keep their views.`)}
         @mouseleave=${() => this._tipLeave()}
-        @click=${(e) => { this._tipLeave(); this._askClearRecents(e.currentTarget); }}
+        @click=${(e) => { this._tipLeave(); settings.run('tools.clearRecents', undefined, { anchor: e.currentTarget }); }}
       >✕</button>
     `;
   }
@@ -3675,12 +3686,27 @@ class WebtmuxToolbar extends LitElement {
     }
   }
 
+  // The save and scrollback dropdowns hang right-aligned under their buttons. In the
+  // tray on a narrow screen (a phone; a host's tools menu opens them with the tray)
+  // the button can sit far enough from the right edge that the panel would run off
+  // the LEFT edge: nudge it right just enough to stay on screen. Untouched when it
+  // fits, which is every desktop width.
+  _keepMenusOnScreen() {
+    if (!this.saveOpen && !this.historyOpen) return;
+    for (const el of this.renderRoot?.querySelectorAll?.('.save-menu') || []) {
+      el.style.right = '';
+      const r = el.getBoundingClientRect();
+      if (r.width && r.left < MENU_EDGE) el.style.right = `${-(MENU_EDGE - r.left)}px`;
+    }
+  }
+
   updated(changed) {
     // The host bridge's state watch (host-bridge.js); unset without a host.
     this.onHostUpdate?.(changed);
     this._observeStrip();
     this._fitTools();
     this._fitStrip();
+    this._keepMenusOnScreen();
     // The field showing or hiding decides whether the find in progress is drawn.
     this.manager?.syncActiveFind?.();
     this._revealCurrentRow();
@@ -4085,7 +4111,7 @@ class WebtmuxToolbar extends LitElement {
           aria-label="Keyboard shortcuts"
           @mouseenter=${(e) => this._tipEnter(e, `Keyboard shortcuts — every key, listed.\n\n${chord('?')} instead: the help overlay — notes and arrows on every part of the screen.\n\nShortcut: ${chord('K')}`)}
           @mouseleave=${() => this._tipLeave()}
-          @click=${() => { this._tipLeave(); this.manager?.shortcuts?.toggle(); }}
+          @click=${() => { this._tipLeave(); settings.run('tools.shortcuts'); }}
         >⌨</button>
         <span class="label-wrap">
           ${this._clearButton()}
@@ -4122,14 +4148,14 @@ class WebtmuxToolbar extends LitElement {
           aria-label="Exposé — all windows"
           @mouseenter=${(e) => this._tipEnter(e, EXPOSE_TIP)}
           @mouseleave=${() => this._tipLeave()}
-          @click=${() => { this._tipLeave(); this.manager?.expose?.toggle(); }}
+          @click=${() => { this._tipLeave(); settings.run('tools.expose'); }}
         >${exposeIcon()}</button>
         <button
           class="tbtn"
           aria-label="Scrollback reader — read the focused pane's history in its place"
           @mouseenter=${(e) => this._tipEnter(e, READER_TIP)}
           @mouseleave=${() => this._tipLeave()}
-          @click=${() => { this._tipLeave(); this.manager?.openReader?.(); }}
+          @click=${() => { this._tipLeave(); settings.run('tools.reader'); }}
         >≣</button>
         <div class="save-wrap">
           <button
@@ -4140,7 +4166,7 @@ class WebtmuxToolbar extends LitElement {
               + `Transfer whole files and folders between this browser's machine and the machine tmux runs on — the thing you would otherwise open a second terminal and type scp for.\n\n`
               + `Click for both (▾).`)}
             @mouseleave=${() => this._tipLeave()}
-            @click=${() => { this._tipLeave(); this._toggleSaveMenu(); }}
+            @click=${() => { this._tipLeave(); settings.run('tools.save'); }}
           >⤓</button>
           ${this.saveOpen ? html`
             <div class="save-backdrop" @click=${() => { this.saveOpen = false; this.saveStatus = null; }}></div>
@@ -4192,7 +4218,7 @@ class WebtmuxToolbar extends LitElement {
             aria-label="Scrollback buffer"
             @mouseenter=${(e) => this._tipEnter(e, SCROLLBACK_TIP)}
             @mouseleave=${() => this._tipLeave()}
-            @click=${() => { this._tipLeave(); this._toggleHistoryMenu(); }}
+            @click=${() => { this._tipLeave(); settings.run('tools.history'); }}
           >${bufferIcon()}</button>
           ${this.historyOpen ? this._historyMenu() : ''}
         </div>
@@ -4212,7 +4238,7 @@ class WebtmuxToolbar extends LitElement {
           aria-label="Add focused window to preview"
           @mouseenter=${(e) => this._tipEnter(e, `${this.previewHasFocused ? 'Remove the focused window from' : 'Add the focused window to'} the live preview.\n\nIt joins the docked edge bar, which reserves its own space rather than covering the terminal.\n\nHover a preview tile to pin it to a screen corner as a floating box instead — one window per corner, four at once — or ${chord('Shift+I')} to pin the focused one straight away.${this.previewCount ? `\n\n${this.previewCount} window${this.previewCount === 1 ? '' : 's'} in preview.` : ''}\n\nShortcut: ${chord('I')}`)}
           @mouseleave=${() => this._tipLeave()}
-          @click=${() => { this._tipLeave(); this.manager?.toggleFocusedInPreview(); }}
+          @click=${() => { this._tipLeave(); settings.run('tools.addFocused'); }}
         >◳</button>
         ${this.previewCount ? html`
           <button
@@ -4220,11 +4246,11 @@ class WebtmuxToolbar extends LitElement {
             aria-label="Show or hide the preview"
             @mouseenter=${(e) => this._tipEnter(e, `${this.previewHidden ? 'Show' : 'Hide'} the preview.\n\nIt keeps its ${this.previewCount} window${this.previewCount === 1 ? '' : 's'}, and where each one is drawn.\n\nShortcut: ${chord('H')}`)}
             @mouseleave=${() => this._tipLeave()}
-            @click=${() => { this._tipLeave(); this.manager?.togglePreviewHidden(); }}
+            @click=${() => { this._tipLeave(); settings.run('tools.togglePreview'); }}
           >${this.previewHidden ? '🙈' : '👁'}</button>
         ` : ''}
       </span>` : ''}
-      <button
+      ${this._hostsGroup('tools') ? '' : html`<button
         class="tbtn fold ${this.toolsOpen ? 'on' : ''}"
         aria-label=${this.toolsOpen ? 'Fold the tools away' : 'More tools'}
         aria-expanded=${this.toolsOpen ? 'true' : 'false'}
@@ -4233,7 +4259,7 @@ class WebtmuxToolbar extends LitElement {
           + `Click to ${this.toolsOpen ? 'fold them away' : 'show them'} · split from the keyboard: ${chord('V')} · find: ${chord('S')}`)}
         @mouseleave=${() => this._tipLeave()}
         @click=${() => { this._tipLeave(); this._toggleTools(); }}
-      >${this.toolsOpen ? '›' : '⋯'}</button>
+      >${this.toolsOpen ? '›' : '⋯'}</button>`}
       <button
         class="mode ${this.copyMode ? 'copy' : ''}"
         aria-label="Copy mode — click to flip"

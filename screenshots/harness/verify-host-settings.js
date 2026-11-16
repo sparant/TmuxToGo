@@ -50,13 +50,24 @@
 //     drops the dock and hide buttons, the grip still works.
 //   preview-book   720×1100 touch, the preview in the panel region: current 'preview';
 //     edge and size applies false with the reason, setSetting refused.
-//   preview-no-host the dock buttons and grip drawn; dock-left works.
+//   preview-no-host the dock buttons and grip drawn; dock-left and hide work.
+//   toolbar-desk   1400×860, a host with no buttons: the toolbar and tools groups (ten
+//     actions in tray order); recentMax changes the tabs, the label toggles their text,
+//     showBuild draws the chip, saveDir is stored; runAction split / expose / find /
+//     clearRecents do what the tray does; one code path for the recents menu's + and
+//     Show session and the tray's Exposé, shortcuts and Left | right; hostSettings
+//     ['toolbar', 'tools']: no ⋯, no recents option rows (Clear stays), toggleTools works.
+//   toolbar-closed 466×678 touch, the host's buttons: with the tray closed, save,
+//     history and find open their forms on screen; clearRecents asks on screen.
+//   toolbar-no-host the ⋯ button, every recents row; the Exposé button works.
 //
 // BREAK=onepath serves expose-overlay.js with its header writing the store directly
 // (not through settings.set); BREAK=push serves host-bridge.js with the settings
 // message cut out; BREAK=sidebar serves sidebar.js with its switches writing the
 // store (and local storage) directly; BREAK=preview serves pip-overlay.js with its dock,
-// hide and grip calling the preview's setters directly. Each must make the driver fail.
+// hide and grip calling the preview's setters directly; BREAK=tools serves toolbar.js
+// with tray buttons and the recents + bypassing the registry. Each must make the
+// driver fail.
 // Run exactly like run.sh does, with DRIVER=verify-host-settings.js.
 const { chromium } = require('playwright');
 
@@ -74,7 +85,7 @@ setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 15
 const HEADER_MAX = 36;
 
 // The registry's groups, in the order the page lists them (each group subplan adds its own).
-const GROUP_IDS = ['expose', 'sidebar', 'preview'];
+const GROUP_IDS = ['expose', 'sidebar', 'preview', 'toolbar', 'tools'];
 
 const ALL = ['status', 'tools', 'mode', 'sidebar'];
 const CLOSED = { toolbar: 'recents', hostControls: ALL, hostInput: true, sidebar: 'floating' };
@@ -100,6 +111,9 @@ window.__wtStore = __wtStore;
 window.__wtSettingsCalls = [];
 { const __set = settings.set.bind(settings);
   settings.set = (id, value, o) => { window.__wtSettingsCalls.push({ id, value, strict: !!(o && o.strict) }); return __set(id, value, o); }; }
+window.__wtSettingsRuns = [];
+{ const __run = settings.run.bind(settings);
+  settings.run = (id, value, ctx) => { window.__wtSettingsRuns.push({ id, value: value === undefined ? null : value, page: !!ctx || !window.__wtHostCall }); return __run(id, value, ctx); }; }
 `;
 
 const BREAKS = {
@@ -121,6 +135,12 @@ const BREAKS = {
     ["settings.set('preview.edge', e);", 'this.setEdge(e);'],
     ["settings.set('preview.hidden', true);", 'this.setHidden(true);'],
     ["if (!settings.set('preview.barSize', this._thick))", 'if (this.setBarThick(this._thick))'],
+  ]],
+  tools: ['/js/components/toolbar.js', [
+    ["settings.run('tools.expose');", 'this.manager?.expose?.toggle();'],
+    ["settings.run('tools.split', `${dir}${span ? 'Span' : ''}`);", 'this.splitMenuOpen = false; this.manager?.splitAdd(dir, { span });'],
+    ["settings.run('tools.shortcuts');", 'this.manager?.shortcuts?.toggle();'],
+    ["settings.set('toolbar.recentMax', next);", "stateStore.patchSection('toolbar', { recentMax: next });"],
   ]],
 };
 
@@ -818,15 +838,273 @@ async function previewNoHostPart(browser, errors) {
   const v2 = await pvView(page);
   check(`${label}: the dock-left button still works (through the registry)`, v2.edge === 'left' && v2.bar && v2.bar.l <= 2 && (await calls(page)).length === n0 + 1,
     JSON.stringify({ edge: v2.edge, bar: v2.bar }));
-  await page.evaluate(() => { const m = window.splitManager; m.pip.setEdge('bottom'); for (const id of [...m.pip.windowIds()]) m.pip.removeWindow(id); });
+  const n1 = (await calls(page)).length;
+  await pressBar(page, '.barctl .bbtn.hide');
+  await sleep(500);
+  const v3 = await pvView(page);
+  check(`${label}: the hide button still hides the preview (through the registry)`, v3.hidden && !v3.bar && (await calls(page)).length === n1 + 1,
+    JSON.stringify({ hidden: v3.hidden, bar: v3.bar }));
+  await page.evaluate(() => { const m = window.splitManager; m.pip.setHidden(false); m.pip.setEdge('bottom'); for (const id of [...m.pip.windowIds()]) m.pip.removeWindow(id); });
   await sleep(300);
+  await ctx.close();
+}
+
+// ---- toolbar and tools (subplan 07) -------------------------------------------------
+
+const TOOL_IDS = ['tools.shortcuts', 'tools.find', 'tools.split', 'tools.expose', 'tools.reader',
+  'tools.save', 'tools.history', 'tools.addFocused', 'tools.togglePreview', 'tools.clearRecents'];
+const runs = (page) => page.evaluate(() => window.__wtSettingsRuns || []);
+const tbView = (page) => page.evaluate(() => {
+  const m = window.splitManager, tb = m.toolbar, sr = tb.shadowRoot;
+  const vis = (el) => { if (!el) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+  const box = (el) => { if (!vis(el)) return null; const r = el.getBoundingClientRect(); return { l: Math.round(r.left), t: Math.round(r.top), r: Math.round(r.right), b: Math.round(r.bottom) }; };
+  const menu = sr.querySelector('.label-menu:not(.split-menu)');
+  return {
+    toolsOpen: !!tb.toolsOpen, recentMax: tb.recentMax, tabs: [...sr.querySelectorAll('.rtab .tab')].filter(vis).map((b) => b.textContent.trim()),
+    recentTotal: tb.recentTotal, sessions: (tb.recent || []).map((w) => w.session),
+    fold: vis(sr.querySelector('.tbtn.fold')), tray: vis(sr.querySelector('.tools')),
+    menu: !!menu, msize: !!menu?.querySelector('.msize'), labelsTitle: !![...(menu?.querySelectorAll('.mtitle') || [])].find((t) => /Labels/.test(t.textContent)),
+    clearItem: !!menu?.querySelector('.mitem.danger'),
+    build: vis(sr.querySelector('button.build')), exposeBtn: vis(sr.querySelector('.tools .tbtn.icon[aria-label^="Exposé"]')),
+    find: box(sr.querySelector('.find-q')), save: box(sr.querySelector('.save-menu:not(.hist)')), hist: box(sr.querySelector('.save-menu.hist')),
+    splitMenu: vis(sr.querySelector('.split-menu')),
+    confirm: box(sr.querySelector('.wt-confirm.show')),
+    expose: !!m.expose?.open, shortcuts: !!m.shortcuts?.open, units: m.units.length,
+    vw: innerWidth, vh: innerHeight,
+  };
+});
+const tbClick = (page, sel) => page.evaluate((q) => {
+  const b = window.splitManager.toolbar.shadowRoot.querySelector(q);
+  if (b) { b.click(); return true; }
+  return false;
+}, sel);
+async function openTray(page) {
+  if (!(await tbView(page)).toolsOpen) await page.evaluate(() => window.splitManager.toolbar._toggleTools());
+  await sleep(300);
+}
+async function foldTray(page) {
+  if ((await tbView(page)).toolsOpen) await page.evaluate(() => window.splitManager.toolbar._toggleTools());
+  await sleep(300);
+}
+async function visitWindows(page, n) {
+  for (let i = 0; i < n; i++) {
+    await page.evaluate(async () => {
+      const m = window.splitManager;
+      const held = new Set(m.recentItems.map((e) => e.id));
+      held.add(m.focusedUnit?.layout?.activeWindowId);
+      const fresh = (m._placements || []).find((p) => !held.has(p.id));
+      if (!fresh) return;
+      m.goToWindow(fresh.id, fresh.session);
+      for (let k = 0; k < 30 && m.focusedUnit?.layout?.activeWindowId !== fresh.id; k++) await new Promise((r) => setTimeout(r, 200));
+    });
+    await sleep(600);
+  }
+}
+const inside = (b, v) => !!b && b.l >= 0 && b.t >= 0 && b.r <= v.vw && b.b <= v.vh;
+const hostRun = (page, args) => page.evaluate((a) => { window.__wtHostCall = true; try { return window.webtmuxHost.command('runAction', a); } finally { window.__wtHostCall = false; } }, args);
+
+// One code path for a tool: the tray button makes exactly one settings.run(id, value)
+// and the effect `eff()` reads; runAction does the same run and the same effect.
+async function oneRun(page, label, what, id, value, press, eff, undo) {
+  const r0 = (await runs(page)).length;
+  const pressed = await press();
+  await sleep(500);
+  const byPage = (await runs(page)).slice(r0);
+  const ePage = await eff();
+  await undo();
+  const r1 = (await runs(page)).length;
+  const ok = await hostRun(page, value === null ? id : { id, value });
+  await sleep(500);
+  const byHost = (await runs(page)).slice(r1);
+  const eHost = await eff();
+  await undo();
+  check(`${label}: one path: ${what} runs settings.run('${id}'${value === null ? '' : `, '${value}'`})`,
+    pressed !== false && byPage.length === 1 && byPage[0].id === id && byPage[0].value === value, JSON.stringify({ pressed, byPage }));
+  check(`${label}: one path: runAction is the same run with the same effect (${what})`,
+    ok === true && byHost.length === 1 && byHost[0].id === id && JSON.stringify(ePage) === JSON.stringify(eHost) && ePage !== null && ePage !== false,
+    JSON.stringify({ ok, byHost, ePage, eHost }));
+}
+
+async function toolbarDeskPart(browser, errors) {
+  const label = 'toolbar-desk';
+  // A host with no buttons of its own: the page draws its ⋯ tray as in a browser.
+  const { ctx, page } = await newPage(browser, { viewport: { width: 1400, height: 860 } }, {}, errors);
+  const snap = await lastSettings(page);
+  check(`${label}: the toolbar group: recentMax (range), two label toggles, the build chip, the save directory`,
+    JSON.stringify(snap?.entries?.filter((e) => e.group === 'toolbar').map((e) => [e.id, e.kind, e.scope])) === JSON.stringify([
+      ['toolbar.recentMax', 'range', 'shared'], ['toolbar.recentShowSession', 'toggle', 'shared'], ['toolbar.recentTrimName', 'toggle', 'shared'],
+      ['toolbar.showBuild', 'toggle', 'shared'], ['toolbar.saveDir', 'text', 'shared']]), JSON.stringify(snap?.entries?.filter((e) => e.group === 'toolbar')));
+  const tools = snap?.entries?.filter((e) => e.group === 'tools') || [];
+  check(`${label}: the tools group: ten actions in the tray's order, each labelled; split has its options`,
+    JSON.stringify(tools.map((e) => e.id)) === JSON.stringify(TOOL_IDS) && tools.every((e) => e.kind === 'action' && e.label)
+    && JSON.stringify(entryIn(snap, 'tools.split')?.options?.map((o) => o.value)) === JSON.stringify(['row', 'col']),
+    JSON.stringify(tools.map((e) => [e.id, e.label, e.applies])));
+
+  await visitWindows(page, 4);
+  await cmd(page, 'setSetting', { id: 'toolbar.recentMax', value: 6 });
+  await pushedValue(page, 'toolbar.recentMax', 6);
+  await sleep(500);
+  const many = await tbView(page);
+  const okMax = await cmd(page, 'setSetting', { id: 'toolbar.recentMax', value: 2 });
+  const pushedMax = await pushedValue(page, 'toolbar.recentMax', 2);
+  await sleep(600);
+  const two = await tbView(page);
+  check(`${label}: setSetting('toolbar.recentMax', 2) answers true, is pushed, and the strip keeps two tabs (had ${many.tabs.length})`,
+    okMax === true && !!pushedMax && many.tabs.length >= 3 && two.tabs.length === 2 && two.recentMax === 2, JSON.stringify({ many: many.tabs, two: two.tabs }));
+  await cmd(page, 'setSetting', { id: 'toolbar.recentMax', value: 6 });
+  await sleep(500);
+
+  // The label toggles change the tabs' text.
+  await cmd(page, 'setSetting', { id: 'toolbar.recentShowSession', value: false });
+  await sleep(400);
+  const noSess = await tbView(page);
+  const okSess = await cmd(page, 'setSetting', { id: 'toolbar.recentShowSession', value: true });
+  const pushedSess = await pushedValue(page, 'toolbar.recentShowSession', true);
+  await sleep(400);
+  const sess = await tbView(page);
+  check(`${label}: recentShowSession changes the tabs' text (the session appears), pushed`,
+    okSess === true && !!pushedSess && sess.tabs.length > 0 && sess.tabs[0] !== noSess.tabs[0] && sess.tabs[0].includes(sess.sessions[0]),
+    JSON.stringify({ without: noSess.tabs, with: sess.tabs }));
+  await cmd(page, 'setSetting', { id: 'toolbar.recentShowSession', value: false });
+
+  // One code path: the recents menu's + and Show session.
+  await openTray(page);
+  const openMenu = async () => { await openTray(page); if (!(await tbView(page)).menu) await tbClick(page, '.label'); await sleep(250); };
+  await onePath(page, label, "the recents menu's +", 'toolbar.recentMax', 5, 4,
+    async () => { await openMenu(); return tbClick(page, '.mstep[aria-label="Keep more recent tabs"]'); },
+    async () => (await storeSection(page, 'toolbar')).recentMax);
+  await onePath(page, label, "the recents menu's Show session", 'toolbar.recentShowSession', true, false,
+    async () => { await openMenu(); return page.evaluate(() => { const b = [...window.splitManager.toolbar.shadowRoot.querySelectorAll('.label-menu .mitem')].find((x) => /Show session/.test(x.textContent)); if (!b) return false; b.click(); return true; }); },
+    async () => (await storeSection(page, 'toolbar')).recentShowSession);
+  await cmd(page, 'setSetting', { id: 'toolbar.recentShowSession', value: false });
+  await page.evaluate(() => { window.splitManager.toolbar.labelMenuOpen = false; });
+
+  // The build chip (its first control) and the save directory.
+  const okBuild = await cmd(page, 'setSetting', { id: 'toolbar.showBuild', value: true });
+  await sleep(400);
+  const vb = await tbView(page);
+  check(`${label}: setSetting('toolbar.showBuild', true) draws the build chip, pushed`, okBuild === true && vb.build && !!(await pushedValue(page, 'toolbar.showBuild', true)), JSON.stringify(vb.build));
+  await cmd(page, 'setSetting', { id: 'toolbar.showBuild', value: false });
+  const okDir = await cmd(page, 'setSetting', { id: 'toolbar.saveDir', value: '/tmp' });
+  check(`${label}: setSetting('toolbar.saveDir', '/tmp') is stored for every browser and pushed`,
+    okDir === true && (await storeSection(page, 'toolbar')).saveDir === '/tmp' && !!(await pushedValue(page, 'toolbar.saveDir', '/tmp')));
+  await cmd(page, 'setSetting', { id: 'toolbar.saveDir', value: '' });
+
+  // The tools: runAction does what the tray does.
+  const u0 = (await tbView(page)).units;
+  check(`${label}: runAction('tools.split', 'row') splits the page as the chooser does`,
+    (await hostRun(page, { id: 'tools.split', value: 'row' })) === true && !!(await until(async () => (await tbView(page)).units === u0 + 1)),
+    JSON.stringify({ u0, now: (await tbView(page)).units }));
+  check(`${label}: … then split offers the whole-screen options too`,
+    !!(await until(async () => JSON.stringify(entryIn(await lastSettings(page), 'tools.split')?.options?.map((o) => o.value)) === JSON.stringify(['row', 'col', 'rowSpan', 'colSpan']))));
+  await page.evaluate(() => { const m = window.splitManager; while (m.units.length > 1) m.closeView(m.units[m.units.length - 1], { quiet: true }); });
+  await sleep(600);
+  check(`${label}: runAction('tools.expose') opens Exposé`, (await hostRun(page, 'tools.expose')) === true && !!(await until(async () => (await tbView(page)).expose)));
+  await hostRun(page, 'tools.expose');
+  await sleep(500);
+  await foldTray(page);
+  check(`${label}: runAction('tools.find') shows the find field (the tray comes out with it)`,
+    (await hostRun(page, 'tools.find')) === true && !!(await until(async () => (await tbView(page)).find)), JSON.stringify((await tbView(page)).find));
+  await page.keyboard.press('Escape');
+  await foldTray(page);
+  const rt = (await tbView(page)).recentTotal;
+  check(`${label}: runAction('tools.clearRecents') asks in the page and clears nothing yet`,
+    rt > 0 && (await hostRun(page, 'tools.clearRecents')) === true && !!(await until(async () => (await tbView(page)).confirm)) && (await tbView(page)).recentTotal === rt,
+    JSON.stringify({ rt, v: await tbView(page) }));
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => window.splitManager.toolbar._confirm?.close?.());
+  await sleep(300);
+
+  // One code path for the tray's buttons.
+  await openTray(page);
+  await oneRun(page, label, "the tray's Exposé button", 'tools.expose', null,
+    async () => { await openTray(page); return tbClick(page, '.tools .tbtn.icon[aria-label^="Exposé"]'); },
+    async () => (await tbView(page)).expose,
+    async () => { if ((await tbView(page)).expose) await page.evaluate(() => window.splitManager.expose.toggle()); await sleep(400); });
+  await oneRun(page, label, "the tray's keyboard shortcuts button", 'tools.shortcuts', null,
+    async () => { await openTray(page); return tbClick(page, '.tools .tbtn[aria-label="Keyboard shortcuts"]'); },
+    async () => (await tbView(page)).shortcuts,
+    async () => { if ((await tbView(page)).shortcuts) await page.evaluate(() => window.splitManager.shortcuts.toggle()); await sleep(300); });
+  await oneRun(page, label, "the split chooser's Left | right", 'tools.split', 'row',
+    async () => { await openTray(page); await page.evaluate(() => { window.splitManager.toolbar.splitMenuOpen = true; }); await sleep(250);
+      return page.evaluate(() => { const b = [...window.splitManager.toolbar.shadowRoot.querySelectorAll('.split-menu .mitem')].find((x) => /Left \| right/.test(x.textContent)); if (!b) return false; b.click(); return true; }); },
+    async () => (await tbView(page)).units,
+    async () => { await page.evaluate(() => { const m = window.splitManager; while (m.units.length > 1) m.closeView(m.units[m.units.length - 1], { quiet: true }); }); await sleep(600); });
+
+  // Taken over: no recents option rows (Clear stays), no ⋯; toggleTools still works.
+  await foldTray(page);
+  await setProfile(page, { hostSettings: ['toolbar', 'tools'] });
+  await sleep(500);
+  const hv = await tbView(page);
+  check(`${label}: hosted ['toolbar', 'tools'], the ⋯ button is not drawn`, !hv.fold && !hv.toolsOpen, JSON.stringify(hv));
+  check(`${label}: … command('toggleTools') still puts the tools out`, (await cmd(page, 'toggleTools')) === true
+    && !!(await until(async () => { const x = await tbView(page); return x.toolsOpen && x.exposeBtn; })), JSON.stringify(await tbView(page)));
+  await tbClick(page, '.label');
+  await sleep(300);
+  const hm = await tbView(page);
+  check(`${label}: … the recents menu has no option rows; Clear stays`, hm.menu && !hm.msize && !hm.labelsTitle && hm.clearItem, JSON.stringify(hm));
+  await page.evaluate(() => { window.splitManager.toolbar.labelMenuOpen = false; });
+  await cmd(page, 'toggleTools');
+  await setProfile(page, {});
+  await sleep(400);
+  check(`${label}: hostSettings [] draws the ⋯ button again`, (await tbView(page)).fold);
+  await ctx.close();
+}
+
+// 466×678 touch, the closed Duo with the host's buttons (no ⋯ in the page): the
+// forms the menu opens come out on screen with the tray closed.
+async function toolbarClosedPart(browser, errors) {
+  const label = 'toolbar-closed';
+  const { ctx, page } = await newPage(browser, TOUCH(466, 678), { ...CLOSED, hostSettings: ['toolbar', 'tools'] }, errors);
+  await visitWindows(page, 2);
+  for (const [id, sel] of [['tools.save', 'save'], ['tools.history', 'hist'], ['tools.find', 'find']]) {
+    await foldTray(page);
+    const ok = await hostRun(page, id);
+    const v = await until(async () => { const x = await tbView(page); return x[sel] ? x : null; }) || await tbView(page);
+    check(`${label}: runAction('${id}') with the tray closed opens its form on screen`, ok === true && inside(v[sel], v), JSON.stringify({ ok, box: v[sel], vw: v.vw, vh: v.vh }));
+    await page.keyboard.press('Escape');
+  }
+  await foldTray(page);
+  const rt = (await tbView(page)).recentTotal;
+  const okClear = await hostRun(page, 'tools.clearRecents');
+  const vc = await until(async () => { const x = await tbView(page); return x.confirm ? x : null; }) || await tbView(page);
+  check(`${label}: runAction('tools.clearRecents') asks in the page, on screen`, rt > 0 && okClear === true && inside(vc.confirm, vc), JSON.stringify({ rt, box: vc.confirm }));
+  await page.evaluate(() => window.splitManager.toolbar._confirm?.close?.());
+  const okMax = await cmd(page, 'setSetting', { id: 'toolbar.recentMax', value: 3 });
+  check(`${label}: setSetting('toolbar.recentMax', 3) is pushed and the strip takes it`,
+    okMax === true && !!(await pushedValue(page, 'toolbar.recentMax', 3)) && (await tbView(page)).recentMax === 3);
+  await cmd(page, 'setSetting', { id: 'toolbar.recentMax', value: 6 });
+  await ctx.close();
+}
+
+async function toolbarNoHostPart(browser, errors) {
+  const label = 'toolbar-no-host';
+  const { ctx, page } = await newPage(browser, { viewport: { width: 1400, height: 860 } }, null, errors, { host: false });
+  const v = await tbView(page);
+  check(`${label}: the ⋯ button is drawn`, v.fold, JSON.stringify(v));
+  await tbClick(page, '.tbtn.fold');
+  await sleep(300);
+  await tbClick(page, '.label');
+  await sleep(300);
+  const m = await tbView(page);
+  check(`${label}: the tools and the recents menu with every row, as before`, m.toolsOpen && m.exposeBtn && m.msize && m.labelsTitle && m.clearItem, JSON.stringify(m));
+  await page.evaluate(() => { window.splitManager.toolbar.labelMenuOpen = false; });
+  await sleep(300);
+  const r0 = (await runs(page)).length;
+  const clicked = await tbClick(page, '.tools .tbtn.icon[aria-label^="Exposé"]');
+  await sleep(600);
+  const ve = await tbView(page);
+  const rr = (await runs(page)).slice(r0);
+  check(`${label}: the Exposé button still works (through the registry)`, clicked && ve.expose && rr.length === 1 && rr[0].id === 'tools.expose', JSON.stringify({ clicked, expose: ve.expose, rr }));
+  await page.evaluate(() => window.splitManager.expose.toggle());
   await ctx.close();
 }
 
 // The group subplans append their part here.
 const PARTS = [exposeClosedPart, exposeBookPart, noHostPart,
   sidebarDeskPart, sidebarBookPart, sidebarClosedPart, sidebarNoHostPart,
-  previewDeskPart, previewBookPart, previewNoHostPart];
+  previewDeskPart, previewBookPart, previewNoHostPart,
+  toolbarDeskPart, toolbarClosedPart, toolbarNoHostPart];
 
 (async () => {
   const browser = await chromium.launch();

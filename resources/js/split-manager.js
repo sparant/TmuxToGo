@@ -79,6 +79,7 @@ import { FONT_SIZE_DEFAULT, clampFontSize, loadFontSize, saveFontSize } from './
 import { fontStack, loadFontFamily, saveFontFamily } from './font-family.js';
 import { applyThemeCss, loadTheme, saveTheme, loadWeight, saveWeight, loadSpacing, saveSpacing, lookOptions } from './term-theme.js';
 import { stateStore } from './state-store.js';
+import { settings } from './settings-registry.js';
 import { windowGoneTest } from './window-gone.js';
 import { clientStore } from './client-store.js';
 import { READ_ONLY_NOTICE } from './write-guard.js';
@@ -2945,7 +2946,7 @@ export class SplitManager {
   toggleFind() {
     if (!this.toolbar) return;
     if (this.toolbar.findFocused()) this.closeFind();
-    else this.toolbar.openFind();
+    else settings.run('tools.find');   // the tools menu's Find (settings/tools.js)
   }
 
   // Put the keyboard back in the terminal. The pane stays where the find left

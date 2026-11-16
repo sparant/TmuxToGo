@@ -1567,7 +1567,10 @@ same value are the same write and the same message.
   message with the new value follows on the next frame.
 - *`command('runAction', id)`* (the id as the second argument, or `{ id }`) runs an action as
   the page's own button would (one that asks first asks in the page): `true` when it ran,
-  `false` for an unknown id or an entry that is not an action.
+  `false` for an unknown id, an entry that is not an action, or one with `applies: false`. An
+  action with `options` (as a choice has) also takes `command('runAction', { id, value })`
+  with one of their values; without a value it lets the user choose in the page; any other
+  value answers `false`.
 - *`hostSettings`* (profile): the groups the app draws itself. The page stops drawing those
   groups' settings, except entries with `inView: true`, which it keeps in the element. Unknown
   ids are dropped; the applied profile keeps the known ones once each, in `groups` order. Left
@@ -1584,7 +1587,7 @@ same value are the same write and the same message.
   | `choice` | one of `options[].value` (a string, a number or a boolean; compared exactly) | `options: [{ value, label }]`, in display order |
   | `range` | a number in `[min, max]`, on `step` from `min` | `min`, `max`, `step`, `unit` (each optional) |
   | `text` | a string of at most `maxLength` | `placeholder`, `maxLength` (optional) |
-  | `action` | `null` | — (run with `runAction`) |
+  | `action` | `null` | `options: [{ value, label }]` when it takes a value (run with `runAction`) |
 
   Ignore an entry of a kind you do not know and fields you do not know. `options`, `min` and
   `max` can change from one message to the next (a limit that follows the window's size, a
@@ -1617,6 +1620,22 @@ same value are the same write and the same message.
   the panel region's panel ("Shown as a grid in the panel"). With `preview` in `hostSettings`
   the bar's dock and hide buttons are not drawn; the resize grip and each tile's own buttons
   (pin to a corner, back to the bar, remove) stay.
+- *Toolbar* (group `toolbar`): `toolbar.recentMax` (how many recent tabs the strip keeps, 1–20),
+  `toolbar.recentShowSession` and `toolbar.recentTrimName` (the tabs' and preview tiles' labels),
+  `toolbar.showBuild` (the build chip, until now only ⌃⌥B), `toolbar.saveDir` (`text`: the
+  directory a relative save path lands in when webtmux shares none with tmux; empty asks); all
+  `shared`. With `toolbar` in `hostSettings` the recents menu shows only *Clear the strip…*.
+- *Tools* (group `tools`, actions only, for a native tools menu, in the page's tray order):
+  `tools.shortcuts`, `tools.find` (opens the find field), `tools.split` (`options`: `row`, `col`,
+  and once the page is split `rowSpan`, `colSpan`; without a value it opens the page's
+  chooser), `tools.expose`, `tools.reader`, `tools.save` and `tools.history` (each opens its
+  form in the page, which stays there), `tools.addFocused`, `tools.togglePreview` (`applies:
+  false` with no window in the preview), `tools.clearRecents` (asks in the page; `applies:
+  false` with the strip empty). The labels of `tools.addFocused` and `tools.togglePreview`
+  follow the state (Add / Remove, Show / Hide). The page's tray buttons run the same entries.
+  The forms live in the tray, so an action that opens one puts the tray out too. With `tools`
+  in `hostSettings` the page's ⋯ button is not drawn; `command('toggleTools')` still puts the
+  tray out.
 
 **The version rule.** Versions are additive. A later version adds fields, commands and
 messages and raises `bridge`; it never renames or changes what an earlier one defined. The

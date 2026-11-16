@@ -1,8 +1,8 @@
 # plan-webtmux-ios-settings-07-page-toolbar — the toolbar's options become registry settings and the expanded tools become registry actions a host can draw as a menu
 
-**Status:** NOT STARTED — 0 of 11 tasks — 2026-11-16
+**Status:** READY FOR LANDING — 9 of 11 tasks (the operator's verification and the landing remain) — 2026-11-16
 **Kind:** subplan of plan-webtmux-ios-settings.md
-**ETA:** T+9h 15m (work 6h 15m, wait 3h; range T+7h–T+1d 2h); launch: not launched
+**ETA:** T+4h 30m (wait 2h: the operator's verification; work 15m: land); launch: 2026-11-16 (T0, after 04)
 **Master:** `/workspace/webtmux-ios/plan-webtmux-ios-settings.md` (the master lives in the app repo)
 
 ## Problem
@@ -50,7 +50,8 @@ the whole tray (`toggleTools`).
 
 ## Next
 
-0.1 — gate on subplan 01, then create the worktree.
+3.1 — the operator verifies `feat/settings-groups` (shared with 03–06; this subplan is its third
+commit) and lands it. Subplan 08 (the app's tools menu) can start from it.
 
 ## Dependencies
 
@@ -70,31 +71,91 @@ Repo `/workspace/webtmux`, branch `feat/settings-toolbar`, path
 Stop if creation fails. Land with
 `/workspace/scripts/git-merge-worktree.sh /workspace/webtmux-settings-toolbar --target local-main --remove`.
 
+**Deviation (the operator, 2026-11-16):** subplans 03–07 run one after the other in ONE
+worktree and branch, to avoid five rebases of the same files: branch `feat/settings-groups`,
+path `/workspace/webtmux-settings-groups`, created from `local-main` `25d4154`. One commit per
+subplan (order 03, 04, 07, 05, 06: 07 early because the app's tools menu waits on it); the
+operator lands the branch.
+
 ## Phases
 
 ### Phase 0 — setup (sonnet; stop line: baseline recorded; ends T+30m)
 
-- [ ] 0.1 (P0, work 10m, T+10m) Gate (above); create the worktree and branch; copy this plan in;
-  stop if either fails.
-- [ ] 0.2 (P0, work 20m, T+30m) Baseline: `node --test test/`, `go test ./...`,
+- [x] 0.1 (P0, work 10m, T+10m) Gate (above); create the worktree and branch; copy this plan in;
+  stop if either fails. *actual: the shared worktree (§ Worktree), on top of 04's commit.*
+- [x] 0.2 (P0, work 20m, T+30m) Baseline: `node --test test/`, `go test ./...`,
   `verify-host-settings.js`, the toolbar and recents drivers; record counts.
+  *actual T+5m: after 04: node 1023, `verify-host-settings` 99; the toolbar and recents
+  drivers all exit 0 at 01's landing (`25d4154`).*
 
 ### Phase 1 — the groups (opus; stop line: the part and its break check pass; ends T+5h 30m)
 
-- [ ] 1.1 (P0, work 1h, T+1h 30m) `settings/toolbar.js` and its unit tests.
-- [ ] 1.2 (P0, work 1h 45m, T+3h 15m) `settings/tools.js`, the value form of `runAction`, and
+- [x] 1.1 (P0, work 1h, T+1h 30m) `settings/toolbar.js` and its unit tests.
+  *actual T+25m.* As planned; `toolbar.recentMax` is 1–20 step 1 (`unit` `tabs`); the two
+  label toggles each write their own field (before, the menu wrote both at once, same
+  values); `toolbar.saveDir` (`maxLength` 1024) writes through the manager's `setSaveDir`,
+  which re-asks the server. `test/settings-toolbar.test.mjs` (6 tests).
+- [x] 1.2 (P0, work 1h 45m, T+3h 15m) `settings/tools.js`, the value form of `runAction`, and
   their unit tests.
-- [ ] 1.3 (P0, work 1h, T+4h 15m) The tray buttons and recents options through the registry;
+  *actual T+1h.* Ten actions in the tray's order: `tools.shortcuts`, `tools.find`,
+  `tools.split` (`options` `row` "Left | right", `col` "Top / bottom", and once the page is
+  split `rowSpan` "Full height, on the right", `colSpan` "Full width, along the bottom" — the
+  page's chooser's own rows; no value opens the chooser), `tools.expose`, `tools.reader`,
+  `tools.save` "Save & transfer…", `tools.history` "Scrollback buffer…",
+  `tools.addFocused`, `tools.togglePreview`, `tools.clearRecents` "Clear the recents strip…".
+  `applies: false`: `togglePreview` with no window in the preview ("No window in the
+  preview"), `clearRecents` with the strip empty ("The strip is empty"), as the tray draws
+  them. Registry additions: `run(id, value, ctx)` (a value only for an action with
+  `options`; `ctx.anchor` lets the page anchor the clear question at the control clicked),
+  an action's `options` are described, and `label`/`help` may be functions (the two preview
+  items say Add/Remove and Show/Hide as the tray's tips do). Forms live in the tray, so
+  `find`, `save`, `history` and the chooser put the tray out first (as ⌃⌥S always did).
+  ⌃⌥S's open branch runs `tools.find` too. `test/settings-tools.test.mjs` (9 tests, including
+  the bridge's value form).
+- [x] 1.3 (P0, work 1h, T+4h 15m) The tray buttons and recents options through the registry;
   not drawn when taken over.
-- [ ] 1.4 (P0, work 1h, T+5h 15m) The harness part and `BREAK=tools`.
-- [ ] 1.5 (P1, work 15m, T+5h 30m) README § Host bridge, *Settings*: the two groups and the
-  value form.
+  *actual T+1h 30m.* Every tray button, the split chooser's rows, the strip's ✕ and the
+  menu's Clear item call `settings.run`; the recents options, ⌃⌥B and the save directory's
+  Use call `settings.set`. `hostSettings` `toolbar`: the recents menu keeps only Clear;
+  `tools`: the ⋯ button is not drawn (the page's own route to the tray), and
+  `command('toggleTools')` still opens it. **Fix found by the harness:** without a host the
+  registry never had the manager (only the bridge attached it), so its writers and actions
+  could not reach the components in a plain browser; `webtmux.js` now attaches the manager
+  to the registry whether or not a host is there. This also fixes 04's hide button in a plain
+  browser (it did nothing on 04's commit; `preview-no-host` now checks it). **Deviation:** the
+  save and scrollback dropdowns hang right-aligned under their buttons; in the tray at 466 px
+  the save form ran 24 px off the left edge (also when opened from the page's own tray);
+  `_keepMenusOnScreen` nudges it right just enough, and changes nothing when it fits.
+- [x] 1.4 (P0, work 1h, T+5h 15m) The harness part and `BREAK=tools`.
+  *actual T+2h 20m.* Three parts (`toolbar-desk` 1400×860 with a host with no buttons,
+  `toolbar-closed` 466×678 with the host's buttons and `hostSettings` `toolbar`, `tools`,
+  `toolbar-no-host`), 33 new checks, plus one in `preview-no-host` (the hide button): 133/133.
+  One code path: the recents menu's + and Show session (`settings.set`), the tray's Exposé
+  and shortcuts buttons and the chooser's Left | right (`settings.run`, the same effect as
+  `runAction`). With the tray closed at 466×678, `tools.save`, `tools.history` and
+  `tools.find` open their forms inside the screen and `tools.clearRecents` asks on screen.
+  `BREAK=tools` 127/132 (each one-path check and the no-host registry check fail).
+- [x] 1.5 (P1, work 15m, T+5h 30m) README § Host bridge, *Settings*: the two groups and the
+  value form. *actual T+2h 25m.*
 
 ### Phase 2 — full runs (sonnet; ends T+7h)
 
-- [ ] 2.1 (P0, wait 1h, T+6h 30m) `node --test`, `go test ./...`, every harness driver.
-- [ ] 2.2 (P0, work 30m, T+7h) Compare with the baseline; `make verify-assets`; record counts
+- [x] 2.1 (P0, wait 1h, T+6h 30m) `node --test`, `go test ./...`, every harness driver.
+  *actual T+2h 50m.* Deviation: the drivers this group touches (the full set runs once on the
+  branch after 06): `verify-host-settings` (and `BREAK=tools`), `verify-toolbar-fold`,
+  `verify-toolbar-left-tools`, every `verify-recents-*` but `-preview` (run with 04),
+  `verify-split-view`, `verify-scrollback-find`, `-save`, `-buffer`, `verify-help-overlay`,
+  `verify-host-bridge`, `verify-host-input`, `verify-panel-region`, `verify-phone-width`,
+  `verify-ux5`, `verify-ux6`, `verify-guards`.
+- [x] 2.2 (P0, work 30m, T+7h) Compare with the baseline; `make verify-assets`; record counts
   under this task; leave the branch ready.
+  *actual T+3h.* `node --test` 1038 (1023 + 15); `verify-host-settings` 133/133;
+  `verify-toolbar-fold` 28, `verify-toolbar-left-tools` all pass, `verify-recents-clear` 20,
+  `verify-recents-fit` 13, `verify-recents-queue` 14, `verify-recents-sync` all pass,
+  `verify-split-view` 52, `verify-scrollback-find` 23, `-save` 18, `-buffer` 32,
+  `verify-help-overlay` 56, `verify-host-bridge` 171, `verify-host-input` 354,
+  `verify-panel-region` 117, `verify-phone-width` 49, `verify-ux5` 22, `verify-ux6` 23,
+  `verify-guards` 12. `make verify-assets` in sync.
 
 ### Phase 3 — land (sonnet; ends T+9h 15m)
 
@@ -119,3 +180,5 @@ Stop if creation fails. Land with
 ## Status log
 
 - 2026-11-16: plan written; not started.
+- 2026-11-16: 0.1–2.2 done on the shared branch `feat/settings-groups` (ETA was T+9h 15m, now
+  T+4h 30m); waits for the operator.

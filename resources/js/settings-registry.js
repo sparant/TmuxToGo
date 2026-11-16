@@ -15,11 +15,13 @@
 //     options? (choice: [{ value, label }]), min?, max?, step?, unit? (range),
 //     placeholder?, maxLength? (text),
 //     read(deps) → value, write(deps, value) → true | false   (not for an action)
-//     run(deps) → true | false                                (an action)
+//     run(deps, value, ctx) → true | false                    (an action; `value`
+//                                   one of its `options` when it has them, or
+//                                   undefined; `ctx` from the page's own caller)
 //     applies?(deps) → { applies, reason } }
-// `options`, `min`, `max` and `step` may also be functions of deps, read at each
-// snapshot and each set (a probed font list, a size limit that follows the window):
-// the host always sees plain values.
+// `label`, `help`, `options`, `min`, `max` and `step` may also be functions of deps,
+// read at each snapshot and each set (a probed font list, a size limit that follows
+// the window, a menu item that says Show or Hide): the host always sees plain values.
 // `deps` is { stateStore, manager, panel } — the manager and the panel reader are
 // attached once the page is up (attach), so a reader must cope with them absent.
 //
@@ -29,6 +31,8 @@ import { stateStore } from './state-store.js';
 import { exposeGroup } from './settings/expose.js';
 import { sidebarGroup } from './settings/sidebar.js';
 import { previewGroup } from './settings/preview.js';
+import { toolbarGroup } from './settings/toolbar.js';
+import { toolsGroup } from './settings/tools.js';
 import { BOTTOM_BAR_EVENT } from './bottom-bar.js';
 
 export const KINDS = Object.freeze(['toggle', 'choice', 'range', 'text', 'action']);
@@ -37,9 +41,9 @@ export const SCOPES = Object.freeze(['shared', 'device', 'tmux']);
 export const CURRENTS = Object.freeze(['expose', 'sidebar', 'preview', 'terminal']);
 
 // The page's groups, in the order a host lists them. 03–07 each add one line.
-export const GROUPS = Object.freeze([exposeGroup, sidebarGroup, previewGroup]);
+export const GROUPS = Object.freeze([exposeGroup, sidebarGroup, previewGroup, toolbarGroup, toolsGroup]);
 
-const DYNAMIC_FIELDS = ['options', 'min', 'max', 'step'];
+const DYNAMIC_FIELDS = ['label', 'help', 'options', 'min', 'max', 'step'];
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const sameValue = (a, b) => a === b || (Number.isNaN(a) && Number.isNaN(b));
 
@@ -75,7 +79,7 @@ function checkDef(group, def) {
   if (!isObj(def) || typeof def.id !== 'string' || !def.id.startsWith(`${group.id}.`)) throw new Error(`${where}: bad id`);
   if (!KINDS.includes(def.kind)) throw new Error(`${where}: unknown kind ${def.kind}`);
   if (!SCOPES.includes(def.scope)) throw new Error(`${where}: unknown scope ${def.scope}`);
-  if (typeof def.label !== 'string' || !def.label) throw new Error(`${where}: no label`);
+  if (typeof def.label !== 'function' && (typeof def.label !== 'string' || !def.label)) throw new Error(`${where}: no label`);
   if (def.kind === 'action') {
     if (typeof def.run !== 'function') throw new Error(`${where}: an action needs run()`);
   } else if (typeof def.read !== 'function' || typeof def.write !== 'function') {
@@ -132,6 +136,7 @@ export function createSettings({ groups = GROUPS, deps = {} } = {}) {
       try { r[k] = def[k](d); } catch { r[k] = undefined; }
     }
     if (r.kind === 'choice' && !Array.isArray(r.options)) r = { ...r, options: [] };
+    if (typeof r.label !== 'string' || !r.label) r = { ...r, label: def.id };
     return r;
   };
 
@@ -145,7 +150,7 @@ export function createSettings({ groups = GROUPS, deps = {} } = {}) {
     const def = resolved(raw);
     const e = { id: def.id, group: def.group, label: def.label, kind: def.kind, value: readOf(def), scope: def.scope };
     if (def.help) e.help = def.help;
-    if (def.kind === 'choice') e.options = def.options.map((o) => ({ value: o.value, label: o.label }));
+    if (def.kind === 'choice' || (def.kind === 'action' && Array.isArray(def.options))) e.options = def.options.map((o) => ({ value: o.value, label: o.label }));
     if (def.kind === 'range') for (const k of ['min', 'max', 'step', 'unit']) if (def[k] !== undefined) e[k] = def[k];
     if (def.kind === 'text') for (const k of ['placeholder', 'maxLength']) if (def[k] !== undefined) e[k] = def[k];
     const a = appliesOf(def);
@@ -202,12 +207,19 @@ export function createSettings({ groups = GROUPS, deps = {} } = {}) {
       return ok;
     },
 
-    // Run an action: true when it ran, as the page's own button would run it.
-    run(id) {
+    // Run an action: true when it ran, as the page's own button would run it. An
+    // action with `options` takes one of their values, or none (it then lets the
+    // user choose in the page); one without takes none. `ctx` is for the page's own
+    // callers (the control that asked, to anchor a question at).
+    run(id, value, ctx) {
       const def = defs.get(id);
       if (!def || def.kind !== 'action' || !appliesOf(def).applies) return false;
+      if (value !== undefined) {
+        const opts = resolved(def).options;
+        if (!Array.isArray(opts) || !opts.some((o) => sameValue(o.value, value))) return false;
+      }
       let ok = false;
-      try { ok = def.run(d) === true; } catch { ok = false; }
+      try { ok = def.run(d, value, ctx) === true; } catch { ok = false; }
       notify();
       return ok;
     },

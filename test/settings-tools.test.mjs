@@ -1,0 +1,137 @@
+// The tools group (resources/js/settings/tools.js): the tray's tools as actions.
+// Run with: node --test test/
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createSettings } from '../resources/js/settings-registry.js';
+import { toolsGroup } from '../resources/js/settings/tools.js';
+import { createHostBridge } from '../resources/js/host-bridge.js';
+
+// A manager and toolbar that record what was called.
+function fakeManager({ units = 1, previewCount = 0, recentTotal = 0 } = {}) {
+  const log = [];
+  const tb = {
+    toolsOpen: false, splitMenuOpen: false, previewHasFocused: false, previewHidden: false, previewCount, recentTotal,
+    renderRoot: { querySelector: () => null },
+    _toggleTools() { log.push('toggleTools'); this.toolsOpen = !this.toolsOpen; },
+    openFind() { log.push('openFind'); this.toolsOpen = true; },
+    _toggleSaveMenu() { log.push(`save(tray ${this.toolsOpen})`); },
+    _toggleHistoryMenu() { log.push(`history(tray ${this.toolsOpen})`); },
+    _askClearRecents(anchor) { log.push(['ask', anchor === tb ? 'toolbar' : anchor]); },
+  };
+  const m = {
+    toolbar: tb, units: Array.from({ length: units }, () => ({})),
+    shortcuts: { toggle: () => log.push('shortcuts') },
+    expose: { toggle: () => log.push('expose') },
+    openReader: () => log.push('reader'),
+    splitAdd: (dir, o) => log.push(['split', dir, o.span]),
+    toggleFocusedInPreview: () => log.push('addFocused'),
+    togglePreviewHidden: () => log.push('togglePreview'),
+  };
+  return { m, tb, log };
+}
+const make = (o) => {
+  const f = fakeManager(o);
+  return { ...f, s: createSettings({ groups: [toolsGroup], deps: { manager: f.m } }) };
+};
+
+test('the tools, in the tray order, all actions with labels', () => {
+  const { s } = make();
+  const e = s.snapshot().entries;
+  assert.deepEqual(e.map((x) => x.id), ['tools.shortcuts', 'tools.find', 'tools.split', 'tools.expose', 'tools.reader',
+    'tools.save', 'tools.history', 'tools.addFocused', 'tools.togglePreview', 'tools.clearRecents']);
+  assert.ok(e.every((x) => x.kind === 'action' && x.value === null && typeof x.label === 'string' && x.label));
+  assert.deepEqual(s.groups, [{ id: 'tools', label: 'Tools' }]);
+});
+
+test('each action calls what its tray button calls', () => {
+  const { s, log } = make({ previewCount: 1, recentTotal: 3 });
+  for (const id of ['tools.shortcuts', 'tools.expose', 'tools.reader', 'tools.addFocused', 'tools.togglePreview']) assert.equal(s.run(id), true, id);
+  assert.deepEqual(log, ['shortcuts', 'expose', 'reader', 'addFocused', 'togglePreview']);
+});
+
+test('the forms open the tray first (find, save, scrollback buffer, the split chooser)', () => {
+  const { s, log, tb } = make();
+  assert.equal(s.run('tools.save'), true);
+  assert.deepEqual(log, ['toggleTools', 'save(tray true)']);
+  assert.equal(s.run('tools.history'), true);
+  assert.deepEqual(log.slice(2), ['history(tray true)'], 'the tray is out already: not folded again');
+  tb.toolsOpen = false;
+  assert.equal(s.run('tools.find'), true);
+  assert.equal(log.at(-1), 'openFind');
+  tb.toolsOpen = false;
+  assert.equal(s.run('tools.split'), true, 'no value: the page chooser');
+  assert.equal(tb.toolsOpen && tb.splitMenuOpen, true);
+});
+
+test('split: the options follow the screen, and a value splits as the chooser does', () => {
+  const one = make();
+  assert.deepEqual(one.s.entry('tools.split').options.map((o) => o.value), ['row', 'col']);
+  assert.equal(one.s.run('tools.split', 'rowSpan'), false, 'across the whole screen only once split');
+  assert.equal(one.s.run('tools.split', 'col'), true);
+  assert.deepEqual(one.log, [['split', 'col', false]]);
+  const two = make({ units: 2 });
+  assert.deepEqual(two.s.entry('tools.split').options.map((o) => [o.value, o.label]), [
+    ['row', 'Left | right'], ['col', 'Top / bottom'], ['rowSpan', 'Full height, on the right'], ['colSpan', 'Full width, along the bottom']]);
+  assert.equal(two.s.run('tools.split', 'colSpan'), true);
+  assert.deepEqual(two.log, [['split', 'col', true]]);
+  assert.equal(two.s.run('tools.split', 'diagonal'), false);
+  assert.equal(two.s.run('tools.expose', 'row'), false, 'an action without options takes no value');
+});
+
+test('applies: show/hide needs a window in the preview; clear needs a remembered window', () => {
+  const { s, tb, log } = make();
+  const e = Object.fromEntries(s.snapshot().entries.map((x) => [x.id, x]));
+  assert.deepEqual([e['tools.togglePreview'].applies, e['tools.togglePreview'].reason], [false, 'No window in the preview']);
+  assert.deepEqual([e['tools.clearRecents'].applies, e['tools.clearRecents'].reason], [false, 'The strip is empty']);
+  assert.equal(s.run('tools.togglePreview'), false);
+  assert.equal(s.run('tools.clearRecents'), false);
+  assert.equal(log.length, 0);
+  tb.previewCount = 2; tb.recentTotal = 4;
+  assert.equal(s.entry('tools.togglePreview').applies, true);
+  assert.equal(s.entry('tools.clearRecents').applies, true);
+});
+
+test('labels follow the state: add or remove, show or hide', () => {
+  const { s, tb } = make({ previewCount: 1 });
+  assert.equal(s.entry('tools.addFocused').label, 'Add focused window to preview');
+  assert.equal(s.entry('tools.togglePreview').label, 'Hide the preview');
+  tb.previewHasFocused = true; tb.previewHidden = true;
+  assert.equal(s.entry('tools.addFocused').label, 'Remove focused window from preview');
+  assert.equal(s.entry('tools.togglePreview').label, 'Show the preview');
+});
+
+test('clear asks in the page, at the control that asked or else at the toolbar', () => {
+  const { s, log } = make({ recentTotal: 2 });
+  const btn = { id: 'x-button' };
+  assert.equal(s.run('tools.clearRecents', undefined, { anchor: btn }), true);
+  assert.equal(s.run('tools.clearRecents'), true);
+  assert.deepEqual(log, [['ask', btn], ['ask', 'toolbar']]);
+});
+
+test("runAction's value form through the bridge", () => {
+  const { m, log } = fakeManager({ units: 2 });
+  const s = createSettings({ groups: [toolsGroup], deps: {} });
+  const posted = [];
+  const b = createHostBridge({ handler: { postMessage: (x) => posted.push(x) }, settings: s, schedule: () => {} });
+  b.attach(m);
+  assert.equal(b.command('runAction', { id: 'tools.split', value: 'row' }), true);
+  assert.equal(b.command('runAction', { id: 'tools.split', value: 'nope' }), false);
+  assert.equal(b.command('runAction', 'tools.expose'), true);
+  assert.equal(b.command('runAction', { id: 'tools.expose' }), true);
+  assert.deepEqual(log, [['split', 'row', false], 'expose', 'expose']);
+  const snap = b.getSettings();
+  assert.deepEqual(snap.entries.find((e) => e.id === 'tools.split').options.map((o) => o.value), ['row', 'col', 'rowSpan', 'colSpan']);
+});
+
+test("the tray's buttons run the tools through the registry (one code path)", () => {
+  const src = readFileSync(new URL('../resources/js/components/toolbar.js', import.meta.url), 'utf8');
+  for (const id of ['tools.shortcuts', 'tools.expose', 'tools.reader', 'tools.save', 'tools.history', 'tools.addFocused', 'tools.togglePreview', 'tools.clearRecents', 'tools.split']) {
+    assert.ok(src.includes(`settings.run('${id}'`), id);
+  }
+  for (const direct of ['shortcuts?.toggle()', 'expose?.toggle()', 'openReader?.()', 'toggleFocusedInPreview()', 'togglePreviewHidden()', 'splitAdd(']) {
+    assert.equal(src.includes(direct), false, `no tray button calls ${direct} itself`);
+  }
+  const sm = readFileSync(new URL('../resources/js/split-manager.js', import.meta.url), 'utf8');
+  assert.ok(sm.includes("settings.run('tools.find')"), '⌃⌥S opens the find field through tools.find');
+});

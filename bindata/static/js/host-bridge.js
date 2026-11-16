@@ -224,6 +224,7 @@ export function createHostBridge({
     if (settingsGroups && manager?.expose) manager.expose.hostSettings = profile.hostSettings;
     if (settingsGroups && manager?.sidebar) manager.sidebar.hostSettings = profile.hostSettings;
     if (settingsGroups && manager?.pip) manager.pip.hostSettings = profile.hostSettings;
+    if (settingsGroups && manager?.toolbar) manager.toolbar.hostSettings = profile.hostSettings;
     syncFocus();
   };
 
@@ -395,9 +396,10 @@ export function createHostBridge({
           return settings.set(args.id, args.value, { strict: true });
         }
         case 'runAction': {
+          // The id, or { id, value } for an action with options (tools.split).
           const id = typeof args === 'string' ? args : isObj(args) ? args.id : undefined;
           if (!settings || typeof id !== 'string') return false;
-          return settings.run(id);
+          return settings.run(id, isObj(args) ? args.value : undefined);
         }
         default:
           return false;
