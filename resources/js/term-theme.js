@@ -11,6 +11,9 @@
 //   light   — dark text on warm paper. Apps that use the 16-colour palette follow
 //             it; apps that paint fixed 24-bit colours do not, so fixed text colours
 //             are pushed to a readable contrast (xterm minimumContrastRatio).
+//   cream / linen / parchment — Light made warmer, in three strengths: cream is
+//             barely tinted, linen is sand panels with brown-black text and still
+//             reads as white, parchment is sepia.
 //   classic — the old look: #eaeaea on #000000 with xterm's stock palette.
 //
 // Dependency-free so it is unit-tested under node (test/term-theme.test.mjs).
@@ -80,6 +83,94 @@ export const THEMES = {
       brightWhite: '#1f1e1d',
     },
   },
+
+  cream: {
+    name: 'Cream',
+    hint: 'barely warm white, close to the Claude app’s light mode',
+    // Same recipe as Linen, less tinted.
+    minimumContrastRatio: 4.5,
+    xterm: {
+      background: '#faf7f0',
+      foreground: '#2f2b25',
+      cursor: '#2f2b25',
+      cursorAccent: '#faf7f0',
+      selectionBackground: 'rgba(184, 105, 46, 0.22)',
+      black: '#2f2b25',
+      red: '#b0463a',
+      green: '#56762f',
+      yellow: '#8a6510',
+      blue: '#3a5f86',
+      magenta: '#87507a',
+      cyan: '#2f756c',
+      white: '#8f877a',
+      brightBlack: '#7a7266',
+      brightRed: '#c25a48',
+      brightGreen: '#678a3c',
+      brightYellow: '#a07818',
+      brightBlue: '#4a71a0',
+      brightMagenta: '#9c6290',
+      brightCyan: '#3a8a80',
+      brightWhite: '#221f1a',
+    },
+  },  linen: {
+    name: 'Linen',
+    hint: 'warm off-white with sand panels and brown-black text',
+    // Light, warmer: same palette roles as Light, browned text, slate blues,
+    // sand panels. Still reads as white paper at a glance.
+    minimumContrastRatio: 4.5,
+    xterm: {
+      background: '#f5efe3',
+      foreground: '#352c22',
+      cursor: '#352c22',
+      cursorAccent: '#f5efe3',
+      selectionBackground: 'rgba(184, 105, 46, 0.22)',
+      black: '#352c22',
+      red: '#b0463a',
+      green: '#56762f',
+      yellow: '#8a6510',
+      blue: '#3b5c78',
+      magenta: '#87507a',
+      cyan: '#2f756c',
+      white: '#8f8473',
+      brightBlack: '#786d5d',
+      brightRed: '#c25a48',
+      brightGreen: '#678a3c',
+      brightYellow: '#a07818',
+      brightBlue: '#4b6f90',
+      brightMagenta: '#9c6290',
+      brightCyan: '#3a8a80',
+      brightWhite: '#261f17',
+    },
+  },  parchment: {
+    name: 'Parchment',
+    hint: 'sepia paper, like an old book',
+    // Same recipe as Linen, more tinted.
+    minimumContrastRatio: 4.5,
+    xterm: {
+      background: '#efe6d4',
+      foreground: '#3b2f21',
+      cursor: '#3b2f21',
+      cursorAccent: '#efe6d4',
+      selectionBackground: 'rgba(184, 105, 46, 0.22)',
+      black: '#3b2f21',
+      red: '#b0463a',
+      green: '#56762f',
+      yellow: '#8a6510',
+      blue: '#3d5868',
+      magenta: '#87507a',
+      cyan: '#2f756c',
+      white: '#8c7f69',
+      brightBlack: '#756852',
+      brightRed: '#c25a48',
+      brightGreen: '#678a3c',
+      brightYellow: '#a07818',
+      brightBlue: '#4d6b7e',
+      brightMagenta: '#9c6290',
+      brightCyan: '#3a8a80',
+      brightWhite: '#2a2016',
+    },
+  },
+
   classic: {
     name: 'Classic',
     hint: 'light grey on black, standard colours',
@@ -92,7 +183,7 @@ export const THEMES = {
   },
 };
 
-export const THEME_ORDER = ['soft', 'light', 'classic'];
+export const THEME_ORDER = ['soft', 'light', 'cream', 'linen', 'parchment', 'classic'];
 
 export function normalizeTheme(v) {
   return typeof v === 'string' && Object.hasOwn(THEMES, v) ? v : THEME_DEFAULT;
@@ -198,9 +289,17 @@ export function applyThemeCss(name, root = globalThis.document?.documentElement)
 //   light — navy / blue-grey and neutral greys are inverted to light warm greys
 //           (dark text, light surfaces), the highlight is a dark amber, status
 //           fills keep their hue, and their dark tints / light text are inverted.
+//   cream, linen, parchment — derived from light: its warm greys get a sand tint (constant chroma,
+//           so darker surfaces do not turn yellow) and the text a brown cast;
+//           amber highlight and status colours are light's.
+//   every theme but classic — the pink-red accent (#e94560: active tab, focused
+//           window row, headings, close/kill hovers) becomes a clay or terracotta
+//           that sits with the theme; it is an accent, not a status colour (the red
+//           stoplight is its own colour and stays).
 // A colour a theme does not list keeps its original value.
 export const CHROME = {
   soft: {
+    'e94560': '#b3654f',
     '040712-rgb': '11, 11, 11', '05070f': '#0a0a0a', '060a16-rgb': '15, 14, 13',
     '090d1c-rgb': '20, 19, 17', '0a0c18-rgb': '18, 17, 16', '0b0f1c': '#151412',
     '0b1020': '#242220', '0b1a30': '#201e1b', '0d1c33': '#23201d', '0e1220': '#191715',
@@ -226,6 +325,7 @@ export const CHROME = {
     'dfe6f5': '#eceae8', 'e2e9fb': '#f0efed', 'e8eefc': '#e3e0d8', 'eaf0ff': '#f5f5f4',
   },
   light: {
+    'e94560': '#c8603f',
     '000000': '#f8f7f7', '040712-rgb': '239, 238, 238', '05070f': '#efefee',
     '060a16-rgb': '236, 236, 235', '090d1c-rgb': '234, 232, 230',
     '0a0c18-rgb': '235, 233, 231', '0b0f1c': '#e9e7e5', '0b1020': '#f7f5f0',
@@ -236,7 +336,7 @@ export const CHROME = {
     '141c36-rgb': '219, 217, 213', '14233f': '#e9e6df', '14315a': '#cdcac5',
     '16213e': '#e4e1da', '1a1a2e': '#f1efea', '1a3a5c': '#cac7c1', '1d3157': '#cbc7c2',
     '1f1e1d': '#dfdedd', '1f6b45': '#99e2bd', '22345c': '#c7c3be', '241b0d': '#f0e6d6',
-    '2a1902': '#f8e8d1', '2a1a20': '#e3d2d9', '2a2f3f': '#d6d2ca', '2c4f86': '#6e675e',
+    '2a1a20': '#e3d2d9', '2a2f3f': '#d6d2ca', '2c4f86': '#6e675e',
     '2c5a94': '#6e675e', '2ecc71': '#208d4e', '33260f': '#efe1c8', '37d17a': '#208d50',
     '3a1420': '#eac3cf', '3a2a14': '#eadac3', '3a4f78': '#6e675e', '4a5a78': '#6e675e',
     '4a7fd0': '#cc7533', '4a9eff': '#b8692e', '4a9eff-rgb': '184, 105, 46',
@@ -260,6 +360,117 @@ export const CHROME = {
     'ffc9a3': '#7e3e12', 'ffd7de': '#570c1a', 'ffe7b0': '#745611', 'fff3d1': '#5c470d',
     'ffffff': '#1f1e1d',
   },
+
+  cream: {
+    'e94560': '#c8603f',
+    '000000': '#fdfaf4', '040712-rgb': '245, 241, 234', '05070f': '#f5f1ea',
+    '060a16-rgb': '242, 238, 231', '090d1c-rgb': '239, 235, 227',
+    '0a0c18-rgb': '240, 236, 228', '0b0f1c': '#eeeae2', '0b1020': '#faf7f0',
+    '0b1a30': '#e7e2d7', '0d1c33': '#e6e0d5', '0e1220': '#ece7de',
+    '0e1220-rgb': '236, 231, 222', '0e1526': '#eae5db', '0f3460': '#d8cfbe',
+    '0f3460-rgb': '216, 207, 190', '10142a': '#e8e3d8', '103524': '#c7eedc',
+    '11172b': '#e7e2d7', '111a33': '#e4dfd3', '12131f': '#ebe6dd',
+    '141c36-rgb': '226, 220, 208', '14233f': '#f5f0e6', '14315a': '#d5cebe',
+    '16213e': '#ece6da', '1a1a2e': '#f5f0e6', '1a3a5c': '#d3caba', '1d3157': '#d3cbbb',
+    '1f1e1d': '#e7e2d7', '1f6b45': '#99e2bd', '22345c': '#d0c7b6', '241b0d': '#f0e6d6',
+    '2a1a20': '#e3d2d9', '2a2f3f': '#dbd4c6', '2c4f86': '#70675c',
+    '2c5a94': '#70675c', '2ecc71': '#208d4e', '33260f': '#efe1c8', '37d17a': '#208d50',
+    '3a1420': '#eac3cf', '3a2a14': '#eadac3', '3a4f78': '#70675c', '4a5a78': '#70675c',
+    '4a7fd0': '#cc7533', '4a9eff': '#b8692e', '4a9eff-rgb': '184, 105, 46',
+    '4fd6ff': '#bd6928', '4fd6ff-rgb': '189, 105, 40', '55aa77': '#3a7451',
+    '57d9a3': '#208d60', '5a6a8a': '#70675c', '5b6690': '#70675c', '5be39a': '#1a9352',
+    '666666': '#70675c', '6a7a9e': '#70675c', '6b7690': '#625a51', '6b7899': '#70675c',
+    '6b7ba8': '#70675c', '6ba8ff': '#985826', '6ba8ff-rgb': '152, 88, 38',
+    '6cb6ff': '#985726', '6ee7a8': '#1a9354', '6f7fa5': '#70675c', '6f7fa8': '#625a51',
+    '6f84a8': '#70675c', '7a4a12': '#eec08b', '7cc0ff': '#8d5123',
+    '7cc0ff-rgb': '141, 81, 35', '7e8db0': '#70675c', '7f8bb5': '#70675c',
+    '7f8db0': '#70675c', '888888': '#70675c', '8aa4cc': '#70675c', '8b96b4': '#70675c',
+    '8fa0c4': '#70675c', '8fa3c8': '#70675c', '8fd18f': '#327b32', '8fe3b5': '#238b52',
+    '99aabb': '#70675c', '9aa3b8': '#70675c', '9aa4bf': '#70675c', '9fb0d8': '#635b51',
+    '9fb2d6': '#645b51', '9fb4dc': '#61594f', '9fc4ff': '#8a5a2b', '9fe3bd': '#2f7a4f',
+    'a0bef5-rgb': '124, 71, 31', 'aaaaaa': '#70675c', 'b8c0d8': '#575048',
+    'b8f1ff': '#bd6928', 'b9c4dc': '#554e45', 'bdeeff': '#433d37', 'c7d1e8': '#49433c',
+    'c8d3ea': '#48413a', 'c8d4ee': '#453f39', 'c9d4e8': '#48423b', 'c9d6ee': '#453f39',
+    'cccccc': '#3e3933', 'cfd8f0': '#413c36', 'cfd8ff': '#3b3630', 'cfe0ff': '#3b3630',
+    'cfe3ff': '#3b3630', 'd6ddf5': '#3c3731', 'dddddd': '#443e38', 'dfe6f5': '#38332e',
+    'e2e9fb': '#342f2a', 'e3e0d8': '#473e33', 'e8eefc': '#2f2b25', 'eaf0ff': '#2e2a26',
+    'f3a7b4': '#841326', 'ff8fa3': '#8c142a', 'ff9db0': '#821328', 'ffb4b4': '#711010',
+    'ffc9a3': '#7e3e12', 'ffd7de': '#570c1a', 'ffe7b0': '#745611', 'fff3d1': '#5c470d',
+    'ffffff': '#221f1a',
+  },  linen: {
+    'e94560': '#c8603f',
+    '000000': '#f9f3e6', '040712-rgb': '242, 235, 220', '05070f': '#f2ebdc',
+    '060a16-rgb': '240, 232, 216', '090d1c-rgb': '237, 228, 212',
+    '0a0c18-rgb': '237, 229, 213', '0b0f1c': '#ece4d3', '0b1020': '#f5efe3',
+    '0b1a30': '#e5dcca', '0d1c33': '#e4dac8', '0e1220': '#e9e1d0',
+    '0e1220-rgb': '233, 225, 208', '0e1526': '#e8dfcd', '0f3460': '#cdbfa6',
+    '0f3460-rgb': '205, 191, 166', '10142a': '#e6ddca', '103524': '#c7eedc',
+    '11172b': '#e5dcca', '111a33': '#e3d9c6', '12131f': '#e9e0ce',
+    '141c36-rgb': '225, 215, 195', '14233f': '#eee6d6', '14315a': '#d5cab3',
+    '16213e': '#e5dccb', '1a1a2e': '#eee6d6', '1a3a5c': '#d3c7af', '1d3157': '#d4c8b0',
+    '1f1e1d': '#e5dcc9', '1f6b45': '#99e2bd', '22345c': '#d1c4ac', '241b0d': '#f0e6d6',
+    '2a1a20': '#e3d2d9', '2a2f3f': '#dbd0ba', '2c4f86': '#7a6752',
+    '2c5a94': '#7a6752', '2ecc71': '#208d4e', '33260f': '#efe1c8', '37d17a': '#208d50',
+    '3a1420': '#eac3cf', '3a2a14': '#eadac3', '3a4f78': '#7a6752', '4a5a78': '#7a6752',
+    '4a7fd0': '#cc7533', '4a9eff': '#b8692e', '4a9eff-rgb': '184, 105, 46',
+    '4fd6ff': '#bd6928', '4fd6ff-rgb': '189, 105, 40', '55aa77': '#3a7451',
+    '57d9a3': '#208d60', '5a6a8a': '#7a6752', '5b6690': '#7a6752', '5be39a': '#1a9352',
+    '666666': '#7a6752', '6a7a9e': '#7a6752', '6b7690': '#6b5b48', '6b7899': '#7a6752',
+    '6b7ba8': '#7a6752', '6ba8ff': '#985826', '6ba8ff-rgb': '152, 88, 38',
+    '6cb6ff': '#985726', '6ee7a8': '#1a9354', '6f7fa5': '#7a6752', '6f7fa8': '#6b5b48',
+    '6f84a8': '#7a6752', '7a4a12': '#eec08b', '7cc0ff': '#8d5123',
+    '7cc0ff-rgb': '141, 81, 35', '7e8db0': '#7a6752', '7f8bb5': '#7a6752',
+    '7f8db0': '#7a6752', '888888': '#7a6752', '8aa4cc': '#7a6752', '8b96b4': '#7a6752',
+    '8fa0c4': '#7a6752', '8fa3c8': '#7a6752', '8fd18f': '#327b32', '8fe3b5': '#238b52',
+    '99aabb': '#7a6752', '9aa3b8': '#7a6752', '9aa4bf': '#7a6752', '9fb0d8': '#6c5b48',
+    '9fb2d6': '#6d5c48', '9fb4dc': '#6a5946', '9fc4ff': '#8a5a2b', '9fe3bd': '#2f7a4f',
+    'a0bef5-rgb': '124, 71, 31', 'aaaaaa': '#7a6752', 'b8c0d8': '#5f5140',
+    'b8f1ff': '#bd6928', 'b9c4dc': '#5c4e3e', 'bdeeff': '#493e31', 'c7d1e8': '#504335',
+    'c8d3ea': '#4e4234', 'c8d4ee': '#4c4032', 'c9d4e8': '#4f4234', 'c9d6ee': '#4c4032',
+    'cccccc': '#44392d', 'cfd8f0': '#473c30', 'cfd8ff': '#40362b', 'cfe0ff': '#40362b',
+    'cfe3ff': '#40362b', 'd6ddf5': '#41372c', 'dddddd': '#4a3f32', 'dfe6f5': '#3d3429',
+    'e2e9fb': '#383026', 'e3e0d8': '#493e31', 'e8eefc': '#352c22', 'eaf0ff': '#322b22',
+    'f3a7b4': '#841326', 'ff8fa3': '#8c142a', 'ff9db0': '#821328', 'ffb4b4': '#711010',
+    'ffc9a3': '#7e3e12', 'ffd7de': '#570c1a', 'ffe7b0': '#745611', 'fff3d1': '#5c470d',
+    'ffffff': '#261f17',
+  },  parchment: {
+    'e94560': '#c05a44',
+    '000000': '#f4ead4', '040712-rgb': '237, 225, 202', '05070f': '#ede1ca',
+    '060a16-rgb': '235, 222, 198', '090d1c-rgb': '232, 219, 194',
+    '0a0c18-rgb': '232, 220, 195', '0b0f1c': '#e7dac1', '0b1020': '#efe6d4',
+    '0b1a30': '#e1d4b9', '0d1c33': '#e0d2b7', '0e1220': '#e5d8be',
+    '0e1220-rgb': '229, 216, 190', '0e1526': '#e3d6bc', '0f3460': '#c4b293',
+    '0f3460-rgb': '196, 178, 147', '10142a': '#e2d4b9', '103524': '#c7eedc',
+    '11172b': '#e1d4b9', '111a33': '#dfd1b6', '12131f': '#e4d7bd',
+    '141c36-rgb': '221, 207, 179', '14233f': '#e7dcc6', '14315a': '#d4c5a6',
+    '16213e': '#ddcfb6', '1a1a2e': '#e7dcc6', '1a3a5c': '#d2c2a3', '1d3157': '#d2c3a4',
+    '1f1e1d': '#e1d3b9', '1f6b45': '#99e2bd', '22345c': '#d0c0a0', '241b0d': '#f0e6d6',
+    '2a1a20': '#e3d2d9', '2a2f3f': '#d8caac', '2c4f86': '#836849',
+    '2c5a94': '#836849', '2ecc71': '#208d4e', '33260f': '#efe1c8', '37d17a': '#208d50',
+    '3a1420': '#eac3cf', '3a2a14': '#eadac3', '3a4f78': '#836849', '4a5a78': '#836849',
+    '4a7fd0': '#cc7533', '4a9eff': '#b8692e', '4a9eff-rgb': '184, 105, 46',
+    '4fd6ff': '#bd6928', '4fd6ff-rgb': '189, 105, 40', '55aa77': '#3a7451',
+    '57d9a3': '#208d60', '5a6a8a': '#836849', '5b6690': '#836849', '5be39a': '#1a9352',
+    '666666': '#836849', '6a7a9e': '#836849', '6b7690': '#735b40', '6b7899': '#836849',
+    '6b7ba8': '#836849', '6ba8ff': '#985826', '6ba8ff-rgb': '152, 88, 38',
+    '6cb6ff': '#985726', '6ee7a8': '#1a9354', '6f7fa5': '#836849', '6f7fa8': '#735b40',
+    '6f84a8': '#836849', '7a4a12': '#eec08b', '7cc0ff': '#8d5123',
+    '7cc0ff-rgb': '141, 81, 35', '7e8db0': '#836849', '7f8bb5': '#836849',
+    '7f8db0': '#836849', '888888': '#836849', '8aa4cc': '#836849', '8b96b4': '#836849',
+    '8fa0c4': '#836849', '8fa3c8': '#836849', '8fd18f': '#327b32', '8fe3b5': '#238b52',
+    '99aabb': '#836849', '9aa3b8': '#836849', '9aa4bf': '#836849', '9fb0d8': '#735c41',
+    '9fb2d6': '#745c41', '9fb4dc': '#715a3f', '9fc4ff': '#8a5a2b', '9fe3bd': '#2f7a4f',
+    'a0bef5-rgb': '124, 71, 31', 'aaaaaa': '#836849', 'b8c0d8': '#665139',
+    'b8f1ff': '#bd6928', 'b9c4dc': '#634e37', 'bdeeff': '#4e3e2c', 'c7d1e8': '#554430',
+    'c8d3ea': '#53422f', 'c8d4ee': '#51402d', 'c9d4e8': '#54432f', 'c9d6ee': '#51402d',
+    'cccccc': '#483a29', 'cfd8f0': '#4c3d2b', 'cfd8ff': '#443627', 'cfe0ff': '#443627',
+    'cfe3ff': '#443627', 'd6ddf5': '#463827', 'dddddd': '#4f3f2d', 'dfe6f5': '#413425',
+    'e2e9fb': '#3c3022', 'e3e0d8': '#4e3e2c', 'e8eefc': '#3b2f21', 'eaf0ff': '#362b1e',
+    'f3a7b4': '#841326', 'ff8fa3': '#8c142a', 'ff9db0': '#821328', 'ffb4b4': '#711010',
+    'ffc9a3': '#7e3e12', 'ffd7de': '#570c1a', 'ffe7b0': '#745611', 'fff3d1': '#5c470d',
+    'ffffff': '#2a2016',
+  },
+
 };
 
 const CHROME_KEYS = [...new Set(Object.values(CHROME).flatMap((m) => Object.keys(m)))];

@@ -154,7 +154,7 @@ async function main() {
     weights: [...rr.querySelectorAll('.mouse-menu [data-weight]')].map((b) => b.dataset.weight),
     spacing: rr.querySelector('.mouse-menu .mnum.spacing')?.textContent,
   }));
-  check('the 🖱 menu offers the three themes with soft ticked', JSON.stringify(rows.themes) === '["soft*","light","classic"]', JSON.stringify(rows.themes));
+  check('the 🖱 menu offers every theme with soft ticked', JSON.stringify(rows.themes) === '["soft*","light","cream","linen","parchment","classic"]', JSON.stringify(rows.themes));
   check('…and Regular / Light weight and a letter-spacing stepper', rows.weights.join() === 'regular,light' && rows.spacing === '0', JSON.stringify(rows));
 
   check('picking Light theme', await clickRow('.mouse-menu [data-theme="light"]'));

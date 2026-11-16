@@ -5,7 +5,7 @@
 //    screenshots/chrome-styles-<build>.json (BUILD env, default "branch"), so a run
 //    on local-main and a run on the branch can be compared: classic must be
 //    unchanged, colour for colour;
-//  - in soft / light, checks the toolbar picked up the theme's bar colour, and
+//  - in the other themes, checks the toolbar picked up the theme's bar colour, and
 //    flags visible text whose contrast against the background behind it is under
 //    2.6:1 (white-on-light leftovers, unreadable hints);
 //  - writes screenshots/chrome-<theme>-<state>.png.
@@ -107,7 +107,7 @@ async function main() {
   execSync("tmux -S /tmp/wt.sock send-keys -t dev:0 'clear; ls -la /etc | head -12' Enter");
   const browser = await chromium.launch();
   const dump = {};
-  const themes = BUILD === 'base' ? ['classic'] : ['classic', 'soft', 'light'];
+  const themes = BUILD === 'base' ? ['classic'] : ['classic', 'soft', 'light', 'cream', 'linen', 'parchment'];
   for (const theme of themes) {
     for (const [state, open] of Object.entries(STATES)) {
       const ctx = await browser.newContext({ viewport: { width: 1100, height: 620 }, deviceScaleFactor: 1, httpCredentials: { username: 'wt', password: 'wt' } });
@@ -123,7 +123,7 @@ async function main() {
         dump[state] = await p.evaluate(dumpStyles);
       } else {
         const bar = await p.evaluate(() => getComputedStyle(document.querySelector('webtmux-toolbar')).backgroundColor);
-        if (state === 'bar') check(`${theme}: the toolbar takes the theme's bar colour`, bar === (theme === 'soft' ? 'rgb(42, 40, 38)' : 'rgb(228, 225, 218)'), bar);
+        if (state === 'bar') check(`${theme}: the toolbar takes the theme's bar colour`, bar === ({ soft: 'rgb(42, 40, 38)', light: 'rgb(228, 225, 218)', cream: 'rgb(236, 230, 218)', linen: 'rgb(229, 220, 203)', parchment: 'rgb(221, 207, 182)' })[theme], bar);
         const bad = await p.evaluate(lowContrast);
         check(`${theme}/${state}: no low-contrast text`, bad.length === 0, bad.length ? '\n    ' + bad.slice(0, 12).join('\n    ') + (bad.length > 12 ? `\n    …${bad.length - 12} more` : '') : '');
       }
