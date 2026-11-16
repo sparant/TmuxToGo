@@ -100,7 +100,8 @@ test('showPanel: one panel at a time, each replacing the last', () => {
   assert.equal(attrs['data-wt-panel'], 'expose');
   assert.equal(ph.show('preview'), true);
   assert.equal(m.expose.open, false);
-  assert.equal(m.pip.hidden, false, 'showing the preview un-hides it');
+  assert.equal(m.pip.hidden, true, 'showing the preview in the region leaves its hidden flag alone');
+  assert.equal(m.pip.placement, 'region');
   assert.equal(ph.show('none'), true);
   assert.equal(m.pip.placement, 'parked');
   assert.equal(m.sidebar.collapsed, true);
@@ -305,4 +306,23 @@ test('toolbarPlace panel with blocked rectangles on the terminal side: no toolba
   ph.apply({ ...BOOK, toolbarPlace: 'panel' });
   assert.equal(attrs['data-wt-blocked'], undefined);
   assert.equal(vars['--wt-toolbar-h'], '0px', 'still the row in the region');
+});
+
+test('the region leaves no trace: a hidden preview, a closed sidebar and Exposé are as they were when it goes', () => {
+  const { win } = fakeWin();
+  const ph = createPanelHost({ win });
+  const m = fakeManager(win);
+  m.sidebar.collapsed = true;
+  m.pip.hidden = true;
+  let unhides = 0;
+  m.pip.setHidden = function (v) { unhides++; this.hidden = v; };
+  ph.apply(BOOK);
+  ph.attach(m, () => {});
+  for (const p of ['preview', 'sidebar', 'expose', 'preview']) assert.equal(ph.show(p), true, p);
+  assert.equal(unhides, 0, 'the preview is never un-hidden for the region');
+  ph.apply(NONE);
+  assert.equal(m.pip.hidden, true, 'still hidden');
+  assert.equal(m.pip.placement, 'normal');
+  assert.equal(m.sidebar.collapsed, true, 'the sidebar closed as before');
+  assert.equal(m.expose.open, false, 'Exposé closed as before');
 });

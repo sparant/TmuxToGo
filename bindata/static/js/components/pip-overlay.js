@@ -615,7 +615,13 @@ class WebtmuxPip extends LitElement {
   // Empty while the preview is tucked away: a hidden tile flashes at nobody, and
   // counting it would let the arrow go quiet about a window that has no visible
   // surface anywhere — the exact failure the arrow exists to prevent.
-  windowIds() { return this._hidden ? [] : this._wins.map((w) => w.windowId); }
+  windowIds() { return this._drawn ? this._wins.map((w) => w.windowId) : []; }
+
+  // Drawn unless tucked away — and always in a native host's panel region, where
+  // showing the preview is the split's own choice: it never touches the hidden flag
+  // (which is the person's, and shared through the store), so the preview is tucked
+  // away again, here and in every other browser, the moment the region goes.
+  get _drawn() { return !this._hidden || this.placement === 'region'; }
   _has(id) { return this._wins.some((w) => w.windowId === id); }
 
   // The window the FOCUSED terminal is currently showing. A corner box holding exactly
@@ -756,7 +762,7 @@ class WebtmuxPip extends LitElement {
   willUpdate() {
     // Is anything drawn at all? Derived BEFORE render so the reflected `mode` attribute
     // is correct this frame, and so _syncTiles knows whether to build or tear down.
-    this._on = !this._hidden && this._wins.length > 0 && this.placement !== 'parked';
+    this._on = this._drawn && this._wins.length > 0 && this.placement !== 'parked';
     this.mode = this._on ? 'on' : 'off';
   }
 
@@ -765,6 +771,8 @@ class WebtmuxPip extends LitElement {
     if (changed?.has('placement') && changed.get('placement') !== undefined && this._on) {
       this.cache?.request(this._wins.map((w) => w.windowId), true);
     }
+    // Into or out of the region a hidden preview starts or stops being drawn.
+    if (changed?.has('placement')) this._syncPolling();
     // Keep the imperative xterm tiles, reserved space, and scaling in sync with the
     // current placement after every render.
     this._syncTiles();
@@ -1753,15 +1761,20 @@ class WebtmuxPip extends LitElement {
     // removing, moving or hiding a preview — so the shared blob stops re-applying
     // itself over this client's set (see the adopt in restoreState).
     if (!this._restoring) this._userTouched = true;
-    if (this._wins.length === 0 || this._hidden) {
+    this._syncPolling();
+    this.requestUpdate();
+    this._persist();
+    if (this.onChange) this.onChange();
+  }
+
+  // Poll captures only while something is drawn.
+  _syncPolling() {
+    if (this._wins.length === 0 || !this._drawn) {
       if (this._pollTimer) { clearInterval(this._pollTimer); this._pollTimer = null; }
       this.cache?.removeEventListener('update', this._onCacheUpdate);
     } else {
       this._ensurePolling();
     }
-    this.requestUpdate();
-    this._persist();
-    if (this.onChange) this.onChange();
   }
 
   // Persist the preview SET (window ids, labels and PLACEMENTS) and the hidden flag into

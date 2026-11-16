@@ -19,6 +19,10 @@
 //     (not drawn, its windows and their places kept) otherwise: the terminal side
 //     shows terminals only.
 //   • Nothing is shown at first (`panel: 'none'`); the host picks with showPanel.
+//   • The region's choices leave no trace outside it: nothing here writes the
+//     panels' ordinary state (the preview's hidden flag, the sidebar's collapse, an
+//     open Exposé) to the shared store or this tab's storage, and the region going
+//     restores each to what it was when the region came.
 //
 // BLOCKED RECTANGLES (the profile's `blocked`; geometry in panel-region.js
 // blockedLayout) are applied here too, because they cut the same box: the toolbar
@@ -124,7 +128,8 @@ export function createPanelHost({ win = globalThis } = {}) {
     if (pip) pip.placement = shown === 'preview' ? 'region' : 'parked';
     if (shown === 'sidebar' && sb?.collapsed) sb.collapsed = false;
     if (shown === 'expose' && ex && !ex.open) ex.openOverlay();
-    if (shown === 'preview' && pip?.hidden) pip.setHidden(false);
+    // A hidden preview is drawn in the region without being un-hidden (pip-overlay.js
+    // _drawn): the hidden flag is the person's, kept in the shared store.
   };
 
   const setShown = (name) => {

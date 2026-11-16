@@ -60,6 +60,16 @@
 // (a 540 px region) one column. BREAK=onecol serves sidebar.js without the columns:
 // part 5 must fail.
 //
+// Part 6 — the region leaves no trace (book pose): with the preview holding a window
+// but hidden, the sidebar closed and Exposé closed, a region comes, showPanel walks
+// preview → sidebar → expose → preview (the preview drawn in the region though
+// hidden), and the region goes: the preview is hidden and not drawn again, the
+// sidebar and Exposé closed, the shared store's pip/sidebar/expose sections in tmux
+// (@wt_state, what every other browser reads) and in the page, and this tab's
+// sessionStorage, are what they were before the region came. BREAK=leak serves
+// panel-host.js un-hiding the preview for the region (the old behaviour): part 6
+// must fail.
+//
 // BREAK=layout serves panel-host.js with the region's insets not applied (only the
 // host's own): part 1 must then fail. BREAK=placement serves it with the panels' region
 // placement switched off: part 2 must then fail. Run exactly like run.sh does, with
@@ -190,6 +200,14 @@ async function newPage(browser, opts, profile, errors) {
       const res = await route.fetch();
       let body = await res.text();
       body = body.replace('blocked = blockedLayout(viewport(), layout, profile?.blocked);', 'blocked = blockedLayout(viewport(), layout, []);');
+      await route.fulfill({ response: res, body });
+    });
+  }
+  if (process.env.BREAK === 'leak') {
+    await ctx.route('**/js/panel-host.js', async (route) => {
+      const res = await route.fetch();
+      const body = (await res.text()).replace("if (pip) pip.placement = shown === 'preview' ? 'region' : 'parked';",
+        "if (pip) pip.placement = shown === 'preview' ? 'region' : 'parked'; if (shown === 'preview' && pip?.hidden) pip.setHidden(false);");
       await route.fulfill({ response: res, body });
     });
   }
@@ -759,6 +777,73 @@ async function part5(browser, errors) {
   }
 }
 
+// ---- part 6: the region leaves no trace -----------------------------------------------
+
+async function part6(browser, errors) {
+  const label = 'no-trace';
+  const pose = POSES.book;
+  const opts = { viewport: pose.vp, deviceScaleFactor: 1, isMobile: true, hasTouch: true };
+  const { ctx, page } = await newPage(browser, opts, profileOf(pose, { panelRegion: null, hinge: null }), errors);
+  await page.goto(URL, { waitUntil: 'domcontentloaded' });
+  await sleep(3500);
+  const wtState = () => {
+    try { return JSON.parse(tmux('show-options', '-gqv', '@wt_state').trim() || '{}'); } catch { return {}; }
+  };
+  const pick = (o) => JSON.stringify({ pip: o?.pip ?? null, sidebar: o?.sidebar ?? null, expose: o?.expose ?? null });
+  const pageState = () => page.evaluate(async () => {
+    const { stateStore } = await import('/js/state-store.js');
+    const pickS = (n) => stateStore.section(n);
+    const session = {};
+    for (let i = 0; i < sessionStorage.length; i++) { const k = sessionStorage.key(i); session[k] = sessionStorage.getItem(k); }
+    const m = window.splitManager;
+    return {
+      store: JSON.stringify({ pip: pickS('pip'), sidebar: pickS('sidebar'), expose: pickS('expose') }),
+      session: JSON.stringify(session),
+      hidden: m.pip.hidden, mode: m.pip.mode, placement: m.pip.placement,
+      sidebarOpen: !m.sidebar.collapsed, exposeOpen: !!m.expose?.open,
+    };
+  });
+  // Ordinary state: a window in the preview, the preview hidden, the sidebar and Exposé closed.
+  const wins = await twoWindows(page);
+  await page.evaluate((w) => {
+    const m = window.splitManager;
+    if (!m.sidebar.collapsed) m.sidebar.toggleCollapsed();
+    if (m.expose?.open) m.expose.closeOverlay();
+    if (w[0]) m.pip.addWindow(w[0].id, w[0].meta);
+  }, wins);
+  await sleep(800);
+  await page.evaluate(() => window.splitManager.pip.setHidden(true));
+  await sleep(1500);   // the store's debounced write reaches tmux
+  const before = await pageState();
+  const tmuxBefore = pick(wtState());
+  check(`${label}: before: the preview holds a window and is hidden, sidebar and Exposé closed`,
+    before.hidden === true && before.mode === 'off' && !before.sidebarOpen && !before.exposeOpen
+    && (await page.evaluate(() => window.splitManager.pip._wins.length)) >= 1, JSON.stringify(before));
+  await setProfile(page, profileOf(pose));
+  await sleep(700);
+  check(`${label}: showPanel preview draws the hidden preview in the region`,
+    (await cmd(page, 'showPanel', 'preview')) === true && await (async () => {
+      for (let i = 0; i < 20; i++) { const s = await pageState(); if (s.mode === 'on' && s.placement === 'region') return true; await sleep(150); }
+      return false;
+    })(), JSON.stringify(await pageState()));
+  for (const p of ['sidebar', 'expose', 'preview']) { await cmd(page, 'showPanel', p); await sleep(500); }
+  await sleep(1200);
+  const during = pick(wtState());
+  check(`${label}: while the region shows panels the shared store in tmux is untouched`, during === tmuxBefore, `${during} vs ${tmuxBefore}`);
+  await setProfile(page, profileOf(pose, { panelRegion: null, hinge: null }));
+  await sleep(1500);
+  const after = await pageState();
+  const tmuxAfter = pick(wtState());
+  check(`${label}: the region gone: the preview hidden and not drawn, sidebar and Exposé closed`,
+    after.hidden === true && after.mode === 'off' && after.placement === 'normal' && !after.sidebarOpen && !after.exposeOpen, JSON.stringify(after));
+  check(`${label}: …the page's store sections and this tab's sessionStorage unchanged`, after.store === before.store && after.session === before.session,
+    JSON.stringify({ before: before.store, after: after.store }));
+  check(`${label}: …the shared store in tmux unchanged (other browsers see nothing)`, tmuxAfter === tmuxBefore, `${tmuxAfter} vs ${tmuxBefore}`);
+  await page.evaluate(() => { const m = window.splitManager; m.pip.setHidden(false); for (const w of [...m.pip._wins]) m.pip.removeWindow(w.windowId); });
+  await sleep(800);
+  await ctx.close();
+}
+
 (async () => {
   require('fs').mkdirSync('/src/screenshots/verify', { recursive: true });
   const browser = await chromium.launch();
@@ -773,6 +858,7 @@ async function part5(browser, errors) {
   await part3(browser, errors);
   for (const [label, pose] of Object.entries(POSES)) await part4(browser, label, pose, errors);
   await part5(browser, errors);
+  await part6(browser, errors);
   check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
   await browser.close();
   const bad = results.filter((r) => !r.ok);

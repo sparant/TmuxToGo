@@ -1347,7 +1347,8 @@ panel in the other, a hinge between). Code: `resources/js/panel-region.js` (geom
   chords, `toggleSidebar`), replacing what was there; closing them leaves it empty. The
   preview is drawn in the region only while it is the panel, as a grid of all its windows
   (corner-pinned ones too); otherwise it is not drawn, and adding a window to it, or showing
-  it, brings it into the region. `showPanel('preview')` also un-hides a hidden preview.
+  it, brings it into the region. `showPanel('preview')` draws a hidden preview in the region
+  without un-hiding it.
 - *Beside, not over.* A panel in the region does not close on a tap in a terminal, does not
   take the keyboard when it is shown (the terminal keeps focus, so the system keyboard stays
   up), and takes it only when it is tapped. A pick in the sidebar or in Exposé switches the
@@ -1357,6 +1358,11 @@ panel in the other, a hinge between). Code: `resources/js/panel-region.js` (geom
 - *The region going* (`panelRegion: null`) gives the terminals the space back and puts each
   panel back where it was and as it was before the region came (an open floating or mounted
   sidebar, the preview's bar edge and corner boxes, an open Exposé), with no reload.
+- *No trace outside the region.* What the region shows is the host's choice for the split
+  alone: nothing it does writes the panels' ordinary state — the preview's hidden flag, set
+  and places, the sidebar's open or closed and float|mount, pin|auto, an open Exposé — to the
+  shared state in tmux (`@wt_state`, which every other browser reads) or to this tab's
+  storage. When the region goes, each panel is exactly as it was when the region came.
 
 **Toolbar in the region** (feature `toolbarPlace`). For a split where the terminal half
 should show terminals only: the toolbar row — with `toolbar: 'recents'`, the recents
