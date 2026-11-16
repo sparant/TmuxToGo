@@ -421,6 +421,9 @@ export function installHostBridge(win = globalThis) {
   const handler = findHandler(win);
   if (!handler) return null;
   const raf = typeof win.requestAnimationFrame === 'function' ? win.requestAnimationFrame.bind(win) : null;
+  // Hosted: the page's edges a host keeps for itself (insets, a home indicator, room
+  // beside its own controls) take the terminal's colour, not the toolbar's (index.html).
+  try { win.document?.documentElement?.setAttribute('data-wt-hosted', ''); } catch { /* no DOM */ }
   const bridge = createHostBridge({
     handler,
     init: win.__webtmuxHostInit,

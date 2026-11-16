@@ -95,6 +95,11 @@
          claim (toolbar, sidebar edge) must not drag the app around. */
       overscroll-behavior: none;
     }
+    /* In a native host's web view (js/host-bridge.js, only with the host's handler) the
+       edges the host keeps — its insets, the strip under a camera, the band over a home
+       indicator, the room beside its own controls — show the terminal's colour, so they
+       read as part of the terminal rather than as a band of the toolbar's blue. */
+    html[data-wt-hosted], html[data-wt-hosted] body { background: var(--term-bg); }
     /* …and the terminal's scrollbar is hidden outright, because it can never scroll.
        xterm's stylesheet sets `overflow-y: scroll` on the viewport, so the track is
        permanently there — but webtmux keeps the terminal sized to the tmux pane and

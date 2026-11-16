@@ -99,7 +99,7 @@ class WebtmuxExpose extends LitElement {
       z-index: 42;
       background: var(--wt-c-10142a, #10142a);
       backdrop-filter: none;
-      padding: 10px;
+      padding: 10px 10px calc(10px + var(--wt-panel-pad-bottom, 0px));
     }
     :host([region]) .head { margin-bottom: 8px; gap: 10px; }
     :host([region]) .grid { gap: 8px; }

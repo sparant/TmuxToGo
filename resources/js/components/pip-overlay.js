@@ -141,6 +141,7 @@ class WebtmuxPip extends LitElement {
       left: var(--wt-panel-x, 0px); top: var(--wt-panel-y, 0px);
       width: var(--wt-panel-w, 0px); height: var(--wt-panel-h, 0px);
       border-width: 0; flex-direction: column; z-index: 40;
+      padding-bottom: var(--wt-panel-pad-bottom, 0px); box-sizing: border-box;
     }
     .bar[edge='region'] .tiles {
       display: grid;
@@ -794,7 +795,7 @@ class WebtmuxPip extends LitElement {
     if (region) {
       const rs = document.documentElement.style;
       const w = parseFloat(rs.getPropertyValue('--wt-panel-w')) || 0;
-      const h = parseFloat(rs.getPropertyValue('--wt-panel-h')) || 0;
+      const h = (parseFloat(rs.getPropertyValue('--wt-panel-h')) || 0) - (parseFloat(rs.getPropertyValue('--wt-panel-pad-bottom')) || 0);
       const g = tileGrid(bar.length, w - 16, h - 16);
       style += `; --cols: ${g.cols}; --tile-h: ${Math.floor(g.tileH)}px`;
     }

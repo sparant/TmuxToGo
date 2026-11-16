@@ -136,10 +136,15 @@ export function regionLayout(viewport, profile, { toolbarH = 44 } = {}) {
     toolbar = { x: panel.x, y: panel.y, width: panel.width, height: T };
     panel = { x: panel.x, y: panel.y + T, width: panel.width, height: panel.height - T };
   }
+  // The part of the panel inside the bottom inset (a region the host runs down to the
+  // screen's edge, under a home indicator): the panel's background fills it, its content
+  // keeps above it (--wt-panel-pad-bottom).
+  const padBottom = Math.max(0, Math.min(panel.height, panel.y + panel.height - (H - insets.bottom)));
   return {
     active: true,
     side,
     panel,
+    padBottom,
     hinge,
     toolbar,
     terminal,
@@ -164,6 +169,7 @@ export function layoutVars(layout) {
   vars['--wt-panel-y'] = px(p.y);
   vars['--wt-panel-w'] = px(p.width);
   vars['--wt-panel-h'] = px(p.height);
+  vars['--wt-panel-pad-bottom'] = px(layout.padBottom || 0);
   return vars;
 }
 

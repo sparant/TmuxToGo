@@ -70,6 +70,14 @@
 // panel-host.js un-hiding the preview for the region (the old behaviour): part 6
 // must fail.
 //
+// Part 7 — the app's propped geometry with the region run down to the screen's edge
+// (0,496 585×455 in 669×951, insets 82/0/34/0): the sidebar's box reaches the bottom
+// edge and is what is drawn there, its content kept 34 px above it; the page's edges
+// are the terminal's colour, not the toolbar's; in the region the sidebar draws only
+// session|all (no float|mount, pin|auto), and out of it all three again. BREAK=bottompad
+// (no --wt-panel-pad-bottom) and BREAK=switches (the switches drawn in the region) must
+// each fail part 7.
+//
 // BREAK=layout serves panel-host.js with the region's insets not applied (only the
 // host's own): part 1 must then fail. BREAK=placement serves it with the panels' region
 // placement switched off: part 2 must then fail. Run exactly like run.sh does, with
@@ -200,6 +208,20 @@ async function newPage(browser, opts, profile, errors) {
       const res = await route.fetch();
       let body = await res.text();
       body = body.replace('blocked = blockedLayout(viewport(), layout, profile?.blocked);', 'blocked = blockedLayout(viewport(), layout, []);');
+      await route.fulfill({ response: res, body });
+    });
+  }
+  if (process.env.BREAK === 'bottompad') {
+    await ctx.route('**/js/panel-region.js', async (route) => {
+      const res = await route.fetch();
+      const body = (await res.text()).replace("vars['--wt-panel-pad-bottom'] = px(layout.padBottom || 0);", "vars['--wt-panel-pad-bottom'] = '0px';");
+      await route.fulfill({ response: res, body });
+    });
+  }
+  if (process.env.BREAK === 'switches') {
+    await ctx.route('**/js/components/sidebar.js', async (route) => {
+      const res = await route.fetch();
+      const body = (await res.text()).replace('const forced = !showsPlacementSwitches(this.hostProfile, this.region);', 'const forced = sidebarForced(this.hostProfile, this.region);');
       await route.fulfill({ response: res, body });
     });
   }
@@ -844,6 +866,50 @@ async function part6(browser, errors) {
   await ctx.close();
 }
 
+// ---- part 7: the region to the screen's edge; the switches; the page's edges --------------
+
+async function part7(browser, errors) {
+  const label = 'edge';
+  const vp = { width: 669, height: 951 };
+  const region = { x: 0, y: 496, width: 585, height: 455 };
+  const prof = { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'sidebar'], insets: { top: 82, right: 0, bottom: 34, left: 0 },
+    panelRegion: region, hinge: { x: 0, y: 455, width: 669, height: 40 }, toolbarPlace: 'panel' };
+  const { ctx, page } = await newPage(browser, { viewport: vp, deviceScaleFactor: 2, isMobile: true, hasTouch: true }, prof, errors);
+  await page.goto(URL, { waitUntil: 'domcontentloaded' });
+  await sleep(3500);
+  await cmd(page, 'showPanel', 'sidebar');
+  await sleep(1000);
+  const look = () => page.evaluate(() => {
+    const sb = window.splitManager.sidebar;
+    const r = sb.getBoundingClientRect();
+    let hit = document.elementFromPoint(300, 945);
+    const cs = getComputedStyle(sb);
+    const rs = getComputedStyle(document.documentElement);
+    return {
+      sb: { y: Math.round(r.top), bottom: Math.round(r.bottom), collapsed: sb.collapsed },
+      hitSidebar: hit === sb,
+      pad: cs.paddingBottom,
+      switches: [...sb.renderRoot.querySelectorAll('.mode-toggles .mode-btn')].filter((b) => /float|pin/.test(b.textContent)).length,
+      bodyBg: getComputedStyle(document.body).backgroundColor,
+      termBg: (() => { const d = document.createElement('div'); d.style.background = 'var(--term-bg)'; document.body.appendChild(d); const c = getComputedStyle(d).backgroundColor; d.remove(); return c; })(),
+    };
+  });
+  let L = await look();
+  check(`${label}: the sidebar runs to the screen's bottom edge and is what is drawn there`, L.sb.bottom === 951 && L.hitSidebar, JSON.stringify(L));
+  check(`${label}: …its content kept 34 px above it (the bottom inset)`, L.pad === '34px', L.pad);
+  check(`${label}: the page's edges show the terminal's colour`, L.bodyBg === L.termBg, `${L.bodyBg} vs ${L.termBg}`);
+  check(`${label}: in the region no float|mount, pin|auto (session|all stays)`, L.switches === 0, String(L.switches));
+  await page.screenshot({ path: '/src/screenshots/verify/panel-propped-edge.png' });
+  await setProfile(page, { ...prof, panelRegion: null, hinge: null, toolbarPlace: 'terminals' });
+  await sleep(800);
+  await page.evaluate(() => { const sb = window.splitManager.sidebar; if (sb.collapsed) sb.toggleCollapsed(); });
+  await sleep(800);
+  L = await look();
+  check(`${label}: out of the region float|mount and pin|auto are back`, L.switches === 2, String(L.switches));
+  await page.evaluate(() => { const sb = window.splitManager.sidebar; if (!sb.collapsed) sb.toggleCollapsed(); });
+  await ctx.close();
+}
+
 (async () => {
   require('fs').mkdirSync('/src/screenshots/verify', { recursive: true });
   const browser = await chromium.launch();
@@ -859,6 +925,7 @@ async function part6(browser, errors) {
   for (const [label, pose] of Object.entries(POSES)) await part4(browser, label, pose, errors);
   await part5(browser, errors);
   await part6(browser, errors);
+  await part7(browser, errors);
   check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
   await browser.close();
   const bad = results.filter((r) => !r.ok);

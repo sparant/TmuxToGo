@@ -29,7 +29,7 @@ import { SidebarCopy, SIDEBAR_COPY_CSS, COPY_PEEK_TAG } from './sidebar-copy.js'
 import { isCoarsePointer } from '../touch-bubble.js';
 import { BOTTOM_BAR_EVENT, loadBottomBar, setBottomBar } from '../bottom-bar.js';
 import { initialSidebarCollapsed } from '../phone-width.js';
-import { sidebarForced, showsToggleHint, sidebarPlacement } from '../hosted-sidebar.js';
+import { sidebarForced, showsToggleHint, sidebarPlacement, showsPlacementSwitches } from '../hosted-sidebar.js';
 
 // How many renders revealWindow's "scroll this row into view" waits for its row to
 // appear. A cross-session reveal needs the new session's window list to arrive, which
@@ -201,6 +201,7 @@ class WebtmuxSidebar extends LitElement {
       right: auto;
       width: var(--wt-panel-w, 330px);
       height: var(--wt-panel-h, 100%);
+      padding-bottom: var(--wt-panel-pad-bottom, 0px);
       box-sizing: border-box;
       border-left: none;
       box-shadow: none;
@@ -1286,7 +1287,7 @@ class WebtmuxSidebar extends LitElement {
     // A host's `sidebar: 'floating'`: no keystroke hint, and no float|mount and
     // pin|auto while those are forced — they would show a setting that does not apply.
     // No hint in the panel region either (hosted-sidebar.js).
-    const forced = sidebarForced(this.hostProfile, this.region);
+    const forced = !showsPlacementSwitches(this.hostProfile, this.region);
     return html`
       <div class="mode-row">
         ${!showsToggleHint(this.hostProfile, this.region) ? '' : html`<div class="shortcut-hint">Toggle panel: <kbd>${MOD_KEYS[0]}</kbd>+<kbd>${MOD_KEYS[1]}</kbd>+<kbd>W</kbd></div>`}

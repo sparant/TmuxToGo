@@ -36,6 +36,13 @@ export function showsToggleHint(profile, inRegion = false) {
   return profile?.sidebar !== 'floating' && !inRegion;
 }
 
+// The float|mount and pin|auto switches are drawn: not while forced, and not in the
+// panel region, where the sidebar fills its rectangle and stays open whatever they say
+// (user, 2026-11-16: they did nothing there). session|all is drawn everywhere.
+export function showsPlacementSwitches(profile, inRegion = false) {
+  return !sidebarForced(profile, inRegion) && !inRegion;
+}
+
 // The float/pin values the sidebar uses: the saved ones, or float + auto-hide when
 // forced. `saved` is the shared 'sidebar' section (state-store.js), read the way
 // sidebar.js always has: float unless overlay is false, pinned only if pinned is true.

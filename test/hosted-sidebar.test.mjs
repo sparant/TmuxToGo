@@ -2,7 +2,7 @@
 // Run with: node --test test/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sidebarForced, showsToggleHint, sidebarPlacement } from '../resources/js/hosted-sidebar.js';
+import { sidebarForced, showsToggleHint, sidebarPlacement, showsPlacementSwitches } from '../resources/js/hosted-sidebar.js';
 import { normalizeProfile } from '../resources/js/host-bridge.js';
 
 const MOUNT_PIN = { overlay: false, pinned: true };
@@ -45,4 +45,12 @@ test('forcing reads the saved settings, never writes them', () => {
   const saved = { ...MOUNT_PIN };
   sidebarPlacement(saved, true);
   assert.deepEqual(saved, MOUNT_PIN);
+});
+
+test('float|mount and pin|auto are drawn except when forced or in the panel region', () => {
+  assert.equal(showsPlacementSwitches(null), true, 'no host');
+  assert.equal(showsPlacementSwitches(BUTTONS_ONLY), true);
+  assert.equal(showsPlacementSwitches(FLOATING), false, 'forced floating');
+  assert.equal(showsPlacementSwitches(BUTTONS_ONLY, true), false, 'in the region they do nothing');
+  assert.equal(showsPlacementSwitches(FLOATING, true), false);
 });

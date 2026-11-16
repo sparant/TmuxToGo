@@ -107,6 +107,7 @@ test('layoutVars: inset and panel variables in px', () => {
     '--wt-host-inset-top': '0px', '--wt-host-inset-right': '0px',
     '--wt-host-inset-bottom': '480px', '--wt-host-inset-left': '0px',
     '--wt-panel-x': '0px', '--wt-panel-y': '481px', '--wt-panel-w': '669px', '--wt-panel-h': '470px',
+    '--wt-panel-pad-bottom': '0px',
   });
   const off = layoutVars(regionLayout(BOOK, { insets: { top: 5, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null }));
   assert.equal(off['--wt-host-inset-top'], '5px');
@@ -372,4 +373,15 @@ test('toolbarVars: the row, a zero toolbar height for the terminal side, the tra
   });
   assert.deepEqual(Object.keys(v), [...TOOLBAR_VARS]);
   assert.equal(toolbarVars(LAPTOP, regionLayout(LAPTOP, { insets: Z, panelRegion: LAPTOP_REGION, hinge: null })), null);
+});
+
+test('a region run down into the bottom inset: the panel fills it, its content keeps above it', () => {
+  const L = regionLayout(BOOK, { insets: { top: 82, right: 0, bottom: 34, left: 0 }, panelRegion: { x: 0, y: 496, width: 585, height: 455 }, hinge: BOOK_HINGE });
+  assert.deepEqual(L.panel, { x: 0, y: 496, width: 585, height: 455 }, 'to the screen edge');
+  assert.equal(L.padBottom, 34);
+  assert.equal(layoutVars(L)['--wt-panel-pad-bottom'], '34px');
+  const inside = regionLayout(BOOK, { insets: { top: 82, right: 0, bottom: 34, left: 0 }, panelRegion: { x: 0, y: 496, width: 585, height: 421 }, hinge: BOOK_HINGE });
+  assert.equal(inside.padBottom, 0, 'a region kept above the inset: nothing (as before)');
+  const withRow = regionLayout(BOOK, { insets: { top: 0, right: 0, bottom: 34, left: 0 }, panelRegion: { x: 0, y: 496, width: 585, height: 455 }, hinge: BOOK_HINGE, toolbarPlace: 'panel' });
+  assert.equal(withRow.padBottom, 34, 'also under the toolbar row');
 });

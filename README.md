@@ -1186,6 +1186,11 @@ all state; the app's buttons send commands and draw the state they are sent. The
 never learns a device name: the profile describes capabilities. Code:
 `resources/js/host-bridge.js`.
 
+**Hosted, the page's edges take the terminal's colour.** With the host's handler the
+page marks itself (`html[data-wt-hosted]`) and its background — what shows in the
+host's insets, beside a blocked rectangle or over a home indicator — is the terminal's
+background colour, not the toolbar's blue.
+
 **Inert without the host.** The bridge starts only when
 `window.webkit.messageHandlers.webtmuxHost` exists and has a `postMessage` function, which
 only a native host can register. Otherwise nothing is installed, no global is defined and
@@ -1340,7 +1345,13 @@ panel in the other, a hinge between). Code: `resources/js/panel-region.js` (geom
   keeps out of the region and the hinge as it keeps inside the insets.
 - *The panel* fills the region. If the region overlaps the hinge, the overlap is cut off (the
   larger remaining piece is kept); the hinge itself is left empty. The page does not apply
-  `insets` inside the region: the app sizes the region to what is usable.
+  `insets` inside the region, with one exception: where the region reaches into the bottom
+  inset (a region run down to the screen's edge, under a home indicator), the panel's
+  background fills it and the panel's content keeps above it (`--wt-panel-pad-bottom`), so
+  there is no band of the page's colour under the panel. Otherwise the app sizes the region
+  to what is usable.
+- *In the region the windows sidebar* draws its session|all switch only: float|mount and
+  pin|auto do nothing there (it fills the region and stays open) and are not drawn.
 - *One panel at a time.* A region starts empty (`panel: "none"`), including on load with a
   region in the init profile: the app chooses with `showPanel`. While a region exists, the
   windows sidebar and Exposé always open in it, by any route (the page's own buttons and
