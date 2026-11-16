@@ -566,9 +566,9 @@ async function additionsRun(browser, errors) {
 
   // ---- profileEcho ----
   const h = (await msgs(page)).find((x) => x.m.type === 'hello')?.m;
-  check(`${label}: hello lists the features profileEcho, statusOpen, blocked, sidebarMode (and panelRegion)`,
-    ['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode'].every((f) => h?.features?.includes(f)) && h?.bridge === 2, JSON.stringify(h?.features));
-  const want = { toolbar: 'recents', hostControls: ALL, insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null, blocked: [CAMERA], hostInput: false, sidebar: 'saved', hostSettings: [] };
+  check(`${label}: hello lists the features profileEcho, statusOpen, blocked, sidebarMode, toolbarPlace (and panelRegion)`,
+    ['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace'].every((f) => h?.features?.includes(f)) && h?.bridge === 2, JSON.stringify(h?.features));
+  const want = { toolbar: 'recents', hostControls: ALL, insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null, blocked: [CAMERA], hostInput: false, sidebar: 'saved', toolbarPlace: 'terminals', hostSettings: [] };
   check(`${label}: hello.profile is the init profile as applied (junk dropped, bad inset 0)`, JSON.stringify(h?.profile) === JSON.stringify(want), JSON.stringify(h?.profile));
   check(`${label}: hello.layout has the camera honoured: toolbar beside it, terminal under it`,
     JSON.stringify(h?.layout?.toolbar) === JSON.stringify({ x: 0, y: 0, width: 382, height: 82 })
