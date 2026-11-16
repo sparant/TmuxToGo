@@ -1620,6 +1620,18 @@ same value are the same write and the same message.
   the panel region's panel ("Shown as a grid in the panel"). With `preview` in `hostSettings`
   the bar's dock and hide buttons are not drawn; the resize grip and each tile's own buttons
   (pin to a corner, back to the bar, remove) stay.
+- *Terminal* (group `terminal`): `terminal.mouseMode` and `terminal.scrollMode` (who gets a
+  click+drag and the wheel: `app`, `buffer`, `adaptive-mode`, `adaptive-probe`; `shared`);
+  `terminal.theme` (`soft`, `light`, `classic`), `terminal.fontSize` (8–32 px),
+  `terminal.fontWeight` (`regular`, `light`), `terminal.letterSpacing` (0–2 px, step 0.5),
+  `terminal.fontFamily` (`''` Default, `system`, then each monospaced face installed in this
+  browser — the list grows while the page probes, so its `options` change — and `custom`,
+  labelled "Other: <face>", while a face outside the list is in use) and `terminal.fontCustom`
+  (`text`, at most 80: names any face; empty goes back to Default) — all `device`, this
+  browser only; `terminal.webgl` (toggle, `shared`; read when a terminal starts, so it takes
+  effect when the page reloads). Picking `custom` in `terminal.fontFamily` only keeps the face
+  in use: a new one is named with `terminal.fontCustom`. With `terminal` in `hostSettings` the
+  toolbar's "Mouse capture & text" tool, which holds only these, is not drawn.
 - *Toolbar* (group `toolbar`): `toolbar.recentMax` (how many recent tabs the strip keeps, 1–20),
   `toolbar.recentShowSession` and `toolbar.recentTrimName` (the tabs' and preview tiles' labels),
   `toolbar.showBuild` (the build chip, until now only ⌃⌥B), `toolbar.saveDir` (`text`: the

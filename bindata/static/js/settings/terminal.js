@@ -1,0 +1,234 @@
+// The terminal's settings: who gets a click+drag and the scroll wheel (the shared
+// store's `renderer` section, every browser on this tmux server), and how this
+// browser draws the text — theme, size, weight, letter spacing, font (local storage,
+// per browser on purpose: font-size.js) — plus the WebGL renderer (shared; read once
+// when a terminal starts, so it takes effect on reload; it had no control before).
+//
+// The toolbar's "Mouse capture & text" menu changes them only through settings.set.
+// The writers use the existing setters (the focused view's setMouseMode and
+// setScrollMode through the toolbar; the SplitManager's setFontSize, setTermTheme,
+// setFontWeight, setLetterSpacing, setFontFamily), which apply the change to every
+// view and call settings.notify() for the local-storage values.
+//
+// The font list is what this browser has installed (the toolbar's probe, started on
+// the first read): a choice of Default, System, each installed monospaced face, and
+// Other when the face in use is none of those; `terminal.fontCustom` names any face.
+import { MOUSE_MODES, normalizeMouseMode } from '../mouse-mode.js';
+import {
+  FONT_SIZE_MIN, FONT_SIZE_MAX, FONT_SIZE_DEFAULT, loadFontSize,
+} from '../font-size.js';
+import {
+  THEMES, THEME_ORDER, loadTheme, WEIGHTS, loadWeight, SPACING_MIN, SPACING_MAX, SPACING_STEP, loadSpacing,
+} from '../term-theme.js';
+import { CANDIDATE_FACES, loadFontFamily } from '../font-family.js';
+
+// terminal-unit.js SCROLL_MODES (not importable here: it loads xterm); a test checks
+// the two lists agree.
+export const SCROLL_MODES = Object.freeze(['app', 'buffer', 'adaptive-mode', 'adaptive-probe']);
+const normalizeScroll = (m) => (SCROLL_MODES.includes(m) ? m : 'adaptive-probe');
+
+export const MOUSE_OPTIONS = Object.freeze([
+  { value: 'app', label: 'The program' },
+  { value: 'buffer', label: 'Select text' },
+  { value: 'adaptive-mode', label: 'Auto' },
+  { value: 'adaptive-probe', label: 'Auto+ (a drag selects)' },
+]);
+export const SCROLL_OPTIONS = Object.freeze([
+  { value: 'app', label: 'The program' },
+  { value: 'buffer', label: 'tmux history' },
+  { value: 'adaptive-mode', label: 'Auto' },
+  { value: 'adaptive-probe', label: 'Auto+ (tries the program first)' },
+]);
+export const FONT_DEFAULT = '';
+export const FONT_SYSTEM = 'system';
+export const FONT_OTHER = 'custom';
+export const FONT_NAME_MAX = 80;   // font-family.js normalizeFontChoice's limit
+
+const renderer = (deps) => deps?.stateStore?.section?.('renderer') || {};
+const tbOf = (deps) => deps?.manager?.toolbar || null;
+const mOf = (deps) => deps?.manager || null;
+
+export const readMouse = (deps) => normalizeMouseMode(renderer(deps).mouseMode);
+export const readScroll = (deps) => normalizeScroll(renderer(deps).scrollMode);
+export const readWebgl = (deps, win) => (renderer(deps).webgl === undefined ? win?.webtmux_webgl === true : renderer(deps).webgl === true);
+
+// The installed monospaced faces the toolbar's probe found (none until it has run).
+export function installedFaces(probe) {
+  const P = probe || {};
+  return CANDIDATE_FACES.filter((f) => P[f]?.installed && P[f]?.mono);
+}
+
+export const terminalGroup = Object.freeze({
+  id: 'terminal',
+  label: 'Terminal',
+  entries: (env = {}) => {
+    const storage = () => env.storage ?? globalThis.localStorage;
+    const W = () => env.win ?? globalThis.window;
+    const faces = (deps) => {
+      const tb = tbOf(deps);
+      try { tb?._probeFonts?.(); } catch { /* a probe must not break a read */ }
+      return installedFaces(tb?.fontProbe);
+    };
+    const fontNow = () => loadFontFamily(storage()) || '';
+    const readFamily = (deps) => {
+      const c = fontNow();
+      if (c === FONT_DEFAULT || c === FONT_SYSTEM || faces(deps).includes(c)) return c;
+      return FONT_OTHER;
+    };
+    // Through the manager's setter (every view, and the toolbar's copy), else storage.
+    const setFont = (deps, c) => {
+      const m = mOf(deps);
+      if (typeof m?.setFontFamily !== 'function') return false;
+      m.setFontFamily(c);
+      return fontNow() === c;
+    };
+    return [
+      {
+        id: 'terminal.mouseMode',
+        label: 'Click and drag goes to',
+        help: 'Who gets a click and a drag in a terminal: the program, a text selection, or either by what the program asked for.',
+        kind: 'choice',
+        scope: 'shared',
+        options: MOUSE_OPTIONS.map((o) => ({ ...o })),
+        read: readMouse,
+        write: (deps, v) => {
+          if (readMouse(deps) === v) return true;
+          const tb = tbOf(deps);
+          if (typeof tb?.setMouseMode === 'function') { tb.setMouseMode(v); return readMouse(deps) === v; }
+          return deps?.stateStore?.patchSection?.('renderer', { mouseMode: v }) === true;
+        },
+      },
+      {
+        id: 'terminal.scrollMode',
+        label: 'Scroll wheel goes to',
+        help: "The program, tmux's history (copy mode), or either by what the program asked for.",
+        kind: 'choice',
+        scope: 'shared',
+        options: SCROLL_OPTIONS.map((o) => ({ ...o })),
+        read: readScroll,
+        write: (deps, v) => {
+          if (readScroll(deps) === v) return true;
+          const tb = tbOf(deps);
+          if (typeof tb?.setScrollMode === 'function') { tb.setScrollMode(v); return readScroll(deps) === v; }
+          return deps?.stateStore?.patchSection?.('renderer', { scrollMode: v }) === true;
+        },
+      },
+      {
+        id: 'terminal.theme',
+        label: 'Theme',
+        kind: 'choice',
+        scope: 'device',
+        options: THEME_ORDER.map((t) => ({ value: t, label: THEMES[t].name })),
+        read: () => loadTheme(storage()),
+        write: (deps, v) => {
+          if (loadTheme(storage()) === v) return true;
+          const m = mOf(deps);
+          if (typeof m?.setTermTheme !== 'function') return false;
+          m.setTermTheme(v);
+          return loadTheme(storage()) === v;
+        },
+      },
+      {
+        id: 'terminal.fontSize',
+        label: 'Text size',
+        help: 'Every view, this browser only. Smaller text fits more columns.',
+        kind: 'range',
+        scope: 'device',
+        min: FONT_SIZE_MIN,
+        max: FONT_SIZE_MAX,
+        step: 1,
+        unit: 'px',
+        read: () => loadFontSize(storage()) ?? FONT_SIZE_DEFAULT,
+        write: (deps, v) => {
+          const m = mOf(deps);
+          if (typeof m?.setFontSize !== 'function') return false;
+          if ((loadFontSize(storage()) ?? null) === v) return true;
+          m.setFontSize(v);
+          return loadFontSize(storage()) === v;
+        },
+      },
+      {
+        id: 'terminal.fontWeight',
+        label: 'Text weight',
+        kind: 'choice',
+        scope: 'device',
+        options: [{ value: 'regular', label: 'Regular' }, { value: 'light', label: 'Light' }].filter((o) => o.value in WEIGHTS),
+        read: () => loadWeight(storage()),
+        write: (deps, v) => {
+          if (loadWeight(storage()) === v) return true;
+          const m = mOf(deps);
+          if (typeof m?.setFontWeight !== 'function') return false;
+          m.setFontWeight(v);
+          return loadWeight(storage()) === v;
+        },
+      },
+      {
+        id: 'terminal.letterSpacing',
+        label: 'Letter spacing',
+        help: 'Extra pixels between characters. Wider cells fit fewer columns.',
+        kind: 'range',
+        scope: 'device',
+        min: SPACING_MIN,
+        max: SPACING_MAX,
+        step: SPACING_STEP,
+        unit: 'px',
+        read: () => loadSpacing(storage()),
+        write: (deps, v) => {
+          if (loadSpacing(storage()) === v) return true;
+          const m = mOf(deps);
+          if (typeof m?.setLetterSpacing !== 'function') return false;
+          m.setLetterSpacing(v);
+          return loadSpacing(storage()) === v;
+        },
+      },
+      {
+        id: 'terminal.fontFamily',
+        label: 'Font',
+        help: 'Only fonts installed in this browser are listed; a glyph a font lacks still comes from the fallback list.',
+        kind: 'choice',
+        scope: 'device',
+        options: (deps) => {
+          const list = [{ value: FONT_DEFAULT, label: 'Default' }, { value: FONT_SYSTEM, label: 'System terminal font' },
+            ...faces(deps).map((f) => ({ value: f, label: f }))];
+          if (readFamily(deps) === FONT_OTHER) list.push({ value: FONT_OTHER, label: `Other: ${fontNow()}` });
+          return list;
+        },
+        read: readFamily,
+        // Other is chosen by naming a face (terminal.fontCustom); picking it here
+        // only keeps the face already in use.
+        write: (deps, v) => {
+          if (v === FONT_OTHER) return readFamily(deps) === FONT_OTHER;
+          if (fontNow() === v) return true;
+          return setFont(deps, v);
+        },
+      },
+      {
+        id: 'terminal.fontCustom',
+        label: 'Other font',
+        help: 'The name of any font installed in this browser (empty: Default).',
+        kind: 'text',
+        scope: 'device',
+        placeholder: 'another installed font…',
+        maxLength: FONT_NAME_MAX,
+        read: (deps) => (readFamily(deps) === FONT_OTHER ? fontNow() : ''),
+        write: (deps, v) => {
+          const name = v.trim();
+          if (fontNow() === name) return true;
+          return setFont(deps, name);
+        },
+      },
+      {
+        id: 'terminal.webgl',
+        label: 'WebGL renderer',
+        help: 'Takes effect when the page reloads.',
+        kind: 'toggle',
+        scope: 'shared',
+        read: (deps) => readWebgl(deps, W()),
+        write: (deps, v) => {
+          if (renderer(deps).webgl === v) return true;
+          return deps?.stateStore?.patchSection?.('renderer', { webgl: v }) === true;
+        },
+      },
+    ];
+  },
+});

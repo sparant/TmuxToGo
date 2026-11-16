@@ -60,14 +60,22 @@
 //   toolbar-closed 466×678 touch, the host's buttons: with the tray closed, save,
 //     history and find open their forms on screen; clearRecents asks on screen.
 //   toolbar-no-host the ⋯ button, every recents row; the Exposé button works.
+//   terminal-desk  1400×860: the nine entries and their scopes; the probed font list;
+//     fontSize sizes xterm's cell, theme recolours it, mouseMode moves to the view;
+//     another browser's size is not pushed (device); one code path for six menu rows;
+//     fontCustom leads the font; hostSettings ['terminal'] drops the Mouse capture &
+//     text tool; webgl is stored and, after a reload, the WebGL addon is fetched.
+//   terminal-closed 466×678 touch: fontSize pushed; the tool goes from the tray.
+//   terminal-no-host the menu drawn; Bigger text works.
 //
 // BREAK=onepath serves expose-overlay.js with its header writing the store directly
 // (not through settings.set); BREAK=push serves host-bridge.js with the settings
 // message cut out; BREAK=sidebar serves sidebar.js with its switches writing the
 // store (and local storage) directly; BREAK=preview serves pip-overlay.js with its dock,
 // hide and grip calling the preview's setters directly; BREAK=tools serves toolbar.js
-// with tray buttons and the recents + bypassing the registry. Each must make the
-// driver fail.
+// with tray buttons and the recents + bypassing the registry; BREAK=terminal serves it
+// with the size, theme and mouse rows calling the manager. Each must make the driver
+// fail.
 // Run exactly like run.sh does, with DRIVER=verify-host-settings.js.
 const { chromium } = require('playwright');
 
@@ -85,7 +93,7 @@ setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 15
 const HEADER_MAX = 36;
 
 // The registry's groups, in the order the page lists them (each group subplan adds its own).
-const GROUP_IDS = ['expose', 'sidebar', 'preview', 'toolbar', 'tools'];
+const GROUP_IDS = ['expose', 'sidebar', 'preview', 'terminal', 'toolbar', 'tools'];
 
 const ALL = ['status', 'tools', 'mode', 'sidebar'];
 const CLOSED = { toolbar: 'recents', hostControls: ALL, hostInput: true, sidebar: 'floating' };
@@ -141,6 +149,11 @@ const BREAKS = {
     ["settings.run('tools.split', `${dir}${span ? 'Span' : ''}`);", 'this.splitMenuOpen = false; this.manager?.splitAdd(dir, { span });'],
     ["settings.run('tools.shortcuts');", 'this.manager?.shortcuts?.toggle();'],
     ["settings.set('toolbar.recentMax', next);", "stateStore.patchSection('toolbar', { recentMax: next });"],
+  ]],
+  terminal: ['/js/components/toolbar.js', [
+    ["settings.set('terminal.fontSize', clampFontSize(px + d));", 'this.manager?.setFontSize?.(clampFontSize(px + d));'],
+    ["@click=${() => settings.set('terminal.theme', t)}", '@click=${() => this.manager?.setTermTheme?.(t)}'],
+    ["(m) => settings.set('terminal.mouseMode', m)", '(m) => this.setMouseMode(m)'],
   ]],
 };
 
@@ -1100,11 +1113,169 @@ async function toolbarNoHostPart(browser, errors) {
   await ctx.close();
 }
 
+// ---- terminal (subplan 05) ----------------------------------------------------------
+
+const termView = (page) => page.evaluate(() => {
+  const m = window.splitManager, u = m.focusedUnit, t = u?.terminal, tb = m.toolbar, sr = tb.shadowRoot;
+  const cell = t?._core?._renderService?.dimensions?.css?.cell;
+  return {
+    fontSize: t?.options?.fontSize, bg: t?.options?.theme?.background, weight: t?.options?.fontWeight, spacing: t?.options?.letterSpacing,
+    family: t?.options?.fontFamily, cellW: cell ? Math.round(cell.width * 100) / 100 : null, mouseMode: u?.mouseMode, scrollMode: u?.scrollMode,
+    mouseTool: !!sr.querySelector('.mouse-wrap'), mouseMenu: !!sr.querySelector('.mouse-menu'), webgl: !!u?._webgl,
+    ls: { size: localStorage.getItem('webtmux-font-size'), theme: localStorage.getItem('webtmux-theme'), weight: localStorage.getItem('webtmux-font-weight'),
+      spacing: localStorage.getItem('webtmux-letter-spacing'), family: localStorage.getItem('webtmux-font-family') },
+  };
+});
+async function openMouseMenu(page) {
+  await openTray(page);
+  await page.evaluate(() => { const tb = window.splitManager.toolbar; tb.mouseMenuOpen = true; tb.fontListOpen = true; });
+  await sleep(300);
+}
+const menuClick = (page, sel, text) => page.evaluate(([q, t]) => {
+  const sr = window.splitManager.toolbar.shadowRoot;
+  const b = [...sr.querySelectorAll(`.mouse-menu ${q}`)].find((x) => !t || x.textContent.includes(t));
+  if (!b) return false;
+  b.click();
+  return true;
+}, [sel, text]);
+const lsRead = (page) => page.evaluate(() => ({ size: localStorage.getItem('webtmux-font-size'), theme: localStorage.getItem('webtmux-theme'),
+  weight: localStorage.getItem('webtmux-font-weight'), spacing: localStorage.getItem('webtmux-letter-spacing'), family: localStorage.getItem('webtmux-font-family') }));
+
+async function terminalDeskPart(browser, errors) {
+  const label = 'terminal-desk';
+  const { ctx, page } = await newPage(browser, { viewport: { width: 1400, height: 860 } }, {}, errors);
+  await page.evaluate(() => { const m = window.splitManager; m.setFontSize(null); m.setTermTheme('soft'); m.setFontWeight('regular'); m.setLetterSpacing(0); m.setFontFamily(''); });
+  for (const [id, v] of [['terminal.mouseMode', 'adaptive-probe'], ['terminal.scrollMode', 'adaptive-probe']]) await cmd(page, 'setSetting', { id, value: v });
+  await sleep(500);
+  const snap = await lastSettings(page);
+  check(`${label}: the terminal group: nine entries, mouse and scroll and WebGL shared, the look this browser's`,
+    JSON.stringify(snap?.entries?.filter((e) => e.group === 'terminal').map((e) => [e.id, e.scope])) === JSON.stringify([
+      ['terminal.mouseMode', 'shared'], ['terminal.scrollMode', 'shared'], ['terminal.theme', 'device'], ['terminal.fontSize', 'device'],
+      ['terminal.fontWeight', 'device'], ['terminal.letterSpacing', 'device'], ['terminal.fontFamily', 'device'], ['terminal.fontCustom', 'device'],
+      ['terminal.webgl', 'shared']]), JSON.stringify(snap?.entries?.filter((e) => e.group === 'terminal').map((e) => e.id)));
+  const fam = await until(async () => { const e = entryIn(await lastSettings(page), 'terminal.fontFamily'); return e && e.options.length >= 2 ? e : null; }, 5000);
+  check(`${label}: the font choice lists Default, System and this browser's installed faces`,
+    !!fam && fam.options[0].value === '' && fam.options[1].value === 'system', JSON.stringify(fam?.options));
+
+  const v0 = await termView(page);
+  const okSize = await cmd(page, 'setSetting', { id: 'terminal.fontSize', value: 18 });
+  const pushedSize = await pushedValue(page, 'terminal.fontSize', 18);
+  await sleep(600);
+  const v1 = await termView(page);
+  check(`${label}: setSetting('terminal.fontSize', 18) changes xterm's cell size and is pushed`,
+    okSize === true && !!pushedSize && v1.fontSize === 18 && v1.cellW > v0.cellW && v1.ls.size === '18', JSON.stringify({ v0: [v0.fontSize, v0.cellW], v1: [v1.fontSize, v1.cellW] }));
+  const okTheme = await cmd(page, 'setSetting', { id: 'terminal.theme', value: 'light' });
+  await sleep(400);
+  const v2 = await termView(page);
+  check(`${label}: setSetting('terminal.theme', 'light') changes the colours, pushed`,
+    okTheme === true && v2.bg !== v0.bg && !!(await pushedValue(page, 'terminal.theme', 'light')), JSON.stringify({ before: v0.bg, after: v2.bg }));
+  const okMouse = await cmd(page, 'setSetting', { id: 'terminal.mouseMode', value: 'buffer' });
+  await sleep(300);
+  check(`${label}: setSetting('terminal.mouseMode', 'buffer') changes who gets a drag (the focused view's mode), pushed`,
+    okMouse === true && (await termView(page)).mouseMode === 'buffer' && !!(await pushedValue(page, 'terminal.mouseMode', 'buffer')) && (await storeSection(page, 'renderer')).mouseMode === 'buffer');
+  await cmd(page, 'setSetting', { id: 'terminal.mouseMode', value: 'adaptive-probe' });
+
+  // Scope device: another browser's font change is not pushed here.
+  const before = (await lastSettings(page)).rev;
+  const other = await newPage(browser, { viewport: { width: 1200, height: 800 } }, null, errors, { host: false });
+  await other.page.evaluate(() => window.splitManager.setFontSize(24));
+  await sleep(1500);
+  check(`${label}: a font size changed in another browser is not pushed here (scope device)`,
+    valueIn(await lastSettings(page), 'terminal.fontSize') === 18 && (await termView(page)).fontSize === 18, JSON.stringify({ before, now: (await lastSettings(page)).rev }));
+  await other.page.evaluate(() => window.splitManager.setFontSize(null));
+  await other.ctx.close();
+
+  // One code path: the menu's rows.
+  await page.evaluate(() => { const m = window.splitManager; m.setFontSize(null); m.setTermTheme('soft'); });
+  await onePath(page, label, "the menu's Bigger text", 'terminal.fontSize', 15, 14,
+    async () => { await openMouseMenu(page); return menuClick(page, '.mstep[aria-label="Bigger text"]'); }, async () => (await lsRead(page)).size);
+  await onePath(page, label, "the menu's Light theme", 'terminal.theme', 'light', 'soft',
+    async () => { await openMouseMenu(page); return menuClick(page, '.mitem[data-theme="light"]'); }, async () => (await lsRead(page)).theme);
+  await onePath(page, label, "the menu's click+drag buf", 'terminal.mouseMode', 'buffer', 'adaptive-probe',
+    async () => { await openMouseMenu(page); return menuClick(page, '.mitem[data-kind="mouse"][data-mode="buffer"]'); }, async () => (await storeSection(page, 'renderer')).mouseMode);
+  await onePath(page, label, "the menu's Light weight", 'terminal.fontWeight', 'light', 'regular',
+    async () => { await openMouseMenu(page); return menuClick(page, '.mitem[data-weight="light"]'); }, async () => (await lsRead(page)).weight);
+  await onePath(page, label, "the menu's More letter spacing", 'terminal.letterSpacing', 0.5, 0,
+    async () => { await openMouseMenu(page); return menuClick(page, '.mstep[aria-label="More letter spacing"]'); }, async () => (await lsRead(page)).spacing);
+  await onePath(page, label, "the menu's System terminal font", 'terminal.fontFamily', 'system', '',
+    async () => { await openMouseMenu(page); return menuClick(page, '.font-list .mitem', 'System terminal font'); }, async () => (await lsRead(page)).family);
+  const vf = await termView(page);
+  check(`${label}: … and the terminal draws in the system face`, /ui-monospace|SF Mono/.test(vf.family || ''), JSON.stringify(vf.family));
+  await page.evaluate(() => { const m = window.splitManager; m.setFontSize(null); m.setTermTheme('soft'); m.setFontWeight('regular'); m.setLetterSpacing(0); m.setFontFamily(''); m.toolbar.mouseMenuOpen = false; });
+  await cmd(page, 'setSetting', { id: 'terminal.mouseMode', value: 'adaptive-probe' });
+
+  // The custom font field.
+  const okCustom = await cmd(page, 'setSetting', { id: 'terminal.fontCustom', value: 'Courier New' });
+  const pushedOther = await until(async () => { const s = await lastSettings(page); return valueIn(s, 'terminal.fontCustom') === 'Courier New' ? s : null; });
+  check(`${label}: setSetting('terminal.fontCustom', 'Courier New') puts it first in the terminal's font, pushed`,
+    okCustom === true && !!pushedOther && /^"?Courier New/.test((await termView(page)).family || ''), JSON.stringify({ fam: (await termView(page)).family, v: valueIn(pushedOther, 'terminal.fontFamily') }));
+  await cmd(page, 'setSetting', { id: 'terminal.fontCustom', value: '' });
+
+  // Taken over: the Mouse capture & text tool is not drawn.
+  await openTray(page);
+  check(`${label}: the tray has the Mouse capture & text tool`, (await termView(page)).mouseTool);
+  await setProfile(page, { hostSettings: ['terminal'] });
+  await sleep(500);
+  check(`${label}: hosted ['terminal'], the Mouse capture & text tool is not drawn`, !(await termView(page)).mouseTool);
+  await setProfile(page, {});
+  await sleep(400);
+  check(`${label}: hostSettings [] draws it again`, (await termView(page)).mouseTool);
+  await foldTray(page);
+
+  // WebGL: stored, and used when the page loads again.
+  const okGl = await cmd(page, 'setSetting', { id: 'terminal.webgl', value: true });
+  check(`${label}: setSetting('terminal.webgl', true) is stored (shared) and pushed`,
+    okGl === true && (await storeSection(page, 'renderer')).webgl === true && !!(await pushedValue(page, 'terminal.webgl', true)));
+  await sleep(1500);   // past the store's write to tmux
+  let asked = false;
+  page.on('request', (r) => { if (/addon-webgl/.test(r.url())) asked = true; });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await sleep(3500);
+  check(`${label}: … after a reload the terminal loads the WebGL renderer`, asked, JSON.stringify({ asked, webgl: (await termView(page)).webgl }));
+  await cmd(page, 'setSetting', { id: 'terminal.webgl', value: false });
+  await sleep(1500);
+  await ctx.close();
+}
+
+async function terminalClosedPart(browser, errors) {
+  const label = 'terminal-closed';
+  const { ctx, page } = await newPage(browser, TOUCH(466, 678), CLOSED, errors);
+  await page.evaluate(() => window.splitManager.setFontSize(null));
+  const ok = await cmd(page, 'setSetting', { id: 'terminal.fontSize', value: 12 });
+  await sleep(500);
+  check(`${label}: setSetting('terminal.fontSize', 12) is pushed and the terminal draws at 12 px`,
+    ok === true && !!(await pushedValue(page, 'terminal.fontSize', 12)) && (await termView(page)).fontSize === 12);
+  await page.evaluate(() => window.splitManager.setFontSize(null));
+  await cmd(page, 'toggleTools');
+  await sleep(300);
+  const plain = (await termView(page)).mouseTool;
+  await setProfile(page, { ...CLOSED, hostSettings: ['terminal'] });
+  await sleep(400);
+  check(`${label}: in the tray, the Mouse capture & text tool goes with hostSettings ['terminal']`, plain && !(await termView(page)).mouseTool);
+  await ctx.close();
+}
+
+async function terminalNoHostPart(browser, errors) {
+  const label = 'terminal-no-host';
+  const { ctx, page } = await newPage(browser, { viewport: { width: 1400, height: 860 } }, null, errors, { host: false });
+  await page.evaluate(() => window.splitManager.setFontSize(null));
+  await openMouseMenu(page);
+  const n0 = (await calls(page)).length;
+  await menuClick(page, '.mstep[aria-label="Bigger text"]');
+  await sleep(400);
+  const v = await termView(page);
+  check(`${label}: the menu is drawn and Bigger text still works (through the registry)`, v.mouseMenu && v.fontSize === 15 && (await calls(page)).length === n0 + 1,
+    JSON.stringify({ menu: v.mouseMenu, size: v.fontSize }));
+  await page.evaluate(() => { window.splitManager.setFontSize(null); window.splitManager.toolbar.mouseMenuOpen = false; });
+  await ctx.close();
+}
+
 // The group subplans append their part here.
 const PARTS = [exposeClosedPart, exposeBookPart, noHostPart,
   sidebarDeskPart, sidebarBookPart, sidebarClosedPart, sidebarNoHostPart,
   previewDeskPart, previewBookPart, previewNoHostPart,
-  toolbarDeskPart, toolbarClosedPart, toolbarNoHostPart];
+  toolbarDeskPart, toolbarClosedPart, toolbarNoHostPart,
+  terminalDeskPart, terminalClosedPart, terminalNoHostPart];
 
 (async () => {
   const browser = await chromium.launch();

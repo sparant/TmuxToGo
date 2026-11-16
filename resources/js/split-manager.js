@@ -2968,6 +2968,7 @@ export class SplitManager {
       this.toolbar.fontSize = v;
       this.toolbar.fontSizeChosen = loadFontSize() != null;
     }
+    settings.notify();   // a local-storage value: the registry hears of it here
     return v;
   }
 
@@ -2978,6 +2979,7 @@ export class SplitManager {
     const stack = fontStack(c);
     for (const v of this._allViews()) v.setFontFamily?.(stack);
     if (this.toolbar) this.toolbar.fontFamily = c;
+    settings.notify();
     return c;
   }
 
@@ -2994,15 +2996,19 @@ export class SplitManager {
       this.toolbar.fontWeight = loadWeight();
       this.toolbar.letterSpacing = loadSpacing();
     }
+    settings.notify();
   }
 
   setTermTheme(name) { saveTheme(name); this._applyLook(); }
   setFontWeight(w) { saveWeight(w); this._applyLook(); }
   setLetterSpacing(n) { saveSpacing(n); this._applyLook(); }
 
+  // ⌃⌥= / ⌃⌥−: through the settings registry (settings/terminal.js), as the menu's
+  // − / + are.
   stepFontSize(delta) {
     const cur = this.focusedUnit?.fontSize ?? loadFontSize() ?? FONT_SIZE_DEFAULT;
-    return this.setFontSize(clampFontSize(cur + delta));
+    settings.set('terminal.fontSize', clampFontSize(cur + delta));
+    return loadFontSize() ?? FONT_SIZE_DEFAULT;
   }
 
   // Toolbar copy-mode pill: toggle copy mode on the FOCUSED region's active pane.

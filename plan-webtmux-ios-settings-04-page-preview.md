@@ -140,3 +140,7 @@ subplan (order 03, 04, 07, 05, 06); the operator lands the branch.
 - 2026-11-16: plan written; not started.
 - 2026-11-16: 0.1–2.2 done on the shared branch `feat/settings-groups` (ETA was T+7h 45m, now
   T+3h); waits for the operator.
+- 2026-11-16: found while building 07: in a plain browser (no host) the registry had no manager,
+  so this group's hide button did nothing on this subplan's commit (edge and size fell back to
+  the store and worked). Fixed in 07's commit (`webtmux.js` attaches the manager to the
+  registry); `preview-no-host` now checks the hide button. Land 04 together with 07.

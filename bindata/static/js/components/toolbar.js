@@ -68,7 +68,7 @@ import { copyText } from '../clipboard.js';
 import { copyBuffers } from '../copy-buffer-store.js';
 import { SCROLL_MODES as SCROLL_ORDER, normalizeScrollMode as normalizeScroll } from '../terminal-unit.js';
 import { MOUSE_MODES as MOUSE_ORDER, normalizeMouseMode as normalizeMouse } from '../mouse-mode.js';
-import { FONT_SIZE_DEFAULT, FONT_SIZE_MIN, FONT_SIZE_MAX, loadFontSize } from '../font-size.js';
+import { FONT_SIZE_DEFAULT, FONT_SIZE_MIN, FONT_SIZE_MAX, loadFontSize, clampFontSize } from '../font-size.js';
 import {
   DEFAULT_FACES, SYSTEM_FACES, CANDIDATE_FACES, loadFontFamily, probeFace, coverageSummary, canvasMeasure,
 } from '../font-family.js';
@@ -2012,8 +2012,8 @@ class WebtmuxToolbar extends LitElement {
     return html`
       <div class="label-backdrop" @click=${() => { this.mouseMenuOpen = false; }}></div>
       <div class="label-menu mouse-menu" @click=${(e) => e.stopPropagation()}>
-        ${group('mouse', 'click+drag:', MOUSE_ORDER, MOUSE_META, (m) => this.setMouseMode(m))}
-        ${group('scroll', 'copymode on scroll:', SCROLL_ORDER, SCROLL_META, (m) => this.setScrollMode(m))}
+        ${group('mouse', 'click+drag:', MOUSE_ORDER, MOUSE_META, (m) => settings.set('terminal.mouseMode', m))}
+        ${group('scroll', 'copymode on scroll:', SCROLL_ORDER, SCROLL_META, (m) => settings.set('terminal.scrollMode', m))}
         ${this._themeRows()}
         ${this._fontSizeRows()}
         ${this._textStyleRows()}
@@ -2028,7 +2028,8 @@ class WebtmuxToolbar extends LitElement {
   // tmux is told, so the hint says so — it is why the text reflows.
   _fontSizeRows() {
     const px = this.fontSize;
-    const step = (d) => this.manager?.stepFontSize?.(d);
+    // Through the settings registry (settings/terminal.js), as every row of this menu.
+    const step = (d) => settings.set('terminal.fontSize', clampFontSize(px + d));
     return html`
       <div class="mtitle">text size:</div>
       <div class="msize">
@@ -2064,7 +2065,7 @@ class WebtmuxToolbar extends LitElement {
     return html`
       <div class="mtitle">theme:</div>
       ${THEME_ORDER.map((t) => html`
-        <button class="mitem" data-theme=${t} @click=${() => this.manager?.setTermTheme?.(t)}>
+        <button class="mitem" data-theme=${t} @click=${() => settings.set('terminal.theme', t)}>
           <span class="mark">${cur === t ? '✓' : ''}</span>
           <span class="mtext"><b>${THEMES[t].name}</b><span class="mhint">${THEMES[t].hint}</span></span>
         </button>
@@ -2076,7 +2077,7 @@ class WebtmuxToolbar extends LitElement {
     const w = normalizeWeight(this.fontWeight);
     const sp = clampSpacing(this.letterSpacing);
     const weightRow = (key, title, hint) => html`
-      <button class="mitem" data-weight=${key} @click=${() => this.manager?.setFontWeight?.(key)}>
+      <button class="mitem" data-weight=${key} @click=${() => settings.set('terminal.fontWeight', key)}>
         <span class="mark">${w === key ? '✓' : ''}</span>
         <span class="mtext"><b>${title}</b><span class="mhint">${hint}</span></span>
       </button>
@@ -2091,14 +2092,14 @@ class WebtmuxToolbar extends LitElement {
           class="mstep"
           aria-label="Less letter spacing"
           ?disabled=${sp <= SPACING_MIN}
-          @click=${() => this.manager?.setLetterSpacing?.(sp - SPACING_STEP)}
+          @click=${() => settings.set('terminal.letterSpacing', clampSpacing(sp - SPACING_STEP))}
         >−</button>
         <span class="mnum spacing">${sp}</span>
         <button
           class="mstep"
           aria-label="More letter spacing"
           ?disabled=${sp >= SPACING_MAX}
-          @click=${() => this.manager?.setLetterSpacing?.(sp + SPACING_STEP)}
+          @click=${() => settings.set('terminal.letterSpacing', clampSpacing(sp + SPACING_STEP))}
         >+</button>
       </div>
       <div class="mprev">Extra pixels between characters. Wider cells fit fewer columns.</div>
@@ -2155,8 +2156,10 @@ class WebtmuxToolbar extends LitElement {
     return c;
   }
 
+  // A listed face is a choice of terminal.fontFamily; any other name (the "another
+  // installed font" field) is terminal.fontCustom (settings/terminal.js).
   _setFont(c) {
-    this.manager?.setFontFamily?.(c);
+    if (!settings.set('terminal.fontFamily', c)) settings.set('terminal.fontCustom', c);
   }
 
   _addCustomFont(input) {
@@ -3385,7 +3388,8 @@ class WebtmuxToolbar extends LitElement {
 
   // A native host draws this settings group itself (host bridge hostSettings):
   // 'toolbar' — the recents options' rows; 'tools' — the ⋯ button (its menu runs the
-  // tools; command('toggleTools') still puts the tray out).
+  // tools; command('toggleTools') still puts the tray out); 'terminal' — the "Mouse
+  // capture & text" tool, which holds nothing but the terminal's settings.
   _hostsGroup(id) {
     return Array.isArray(this.hostSettings) && this.hostSettings.includes(id);
   }
@@ -4222,7 +4226,7 @@ class WebtmuxToolbar extends LitElement {
           >${bufferIcon()}</button>
           ${this.historyOpen ? this._historyMenu() : ''}
         </div>
-        <div class="mouse-wrap">
+        ${this._hostsGroup('terminal') ? '' : html`<div class="mouse-wrap">
           <button
             class="tbtn text ${this.mouseMenuOpen ? 'on' : ''}"
             aria-label="Mouse capture — click+drag and scroll-wheel modes"
@@ -4232,7 +4236,7 @@ class WebtmuxToolbar extends LitElement {
             @click=${() => { this._tipLeave(); this.mouseMenuOpen = !this.mouseMenuOpen; }}
           >🖱 ${modeName(MOUSE_META, normalizeMouse(this.mouseMode))}/${modeName(SCROLL_META, normalizeScroll(this.scrollMode))} ▾</button>
           ${this.mouseMenuOpen ? this._mouseMenu() : ''}
-        </div>
+        </div>`}
         <button
           class="pip-toggle ${this.previewHasFocused ? 'on' : ''}"
           aria-label="Add focused window to preview"

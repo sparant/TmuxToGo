@@ -31,6 +31,7 @@ import { stateStore } from './state-store.js';
 import { exposeGroup } from './settings/expose.js';
 import { sidebarGroup } from './settings/sidebar.js';
 import { previewGroup } from './settings/preview.js';
+import { terminalGroup } from './settings/terminal.js';
 import { toolbarGroup } from './settings/toolbar.js';
 import { toolsGroup } from './settings/tools.js';
 import { BOTTOM_BAR_EVENT } from './bottom-bar.js';
@@ -41,7 +42,7 @@ export const SCOPES = Object.freeze(['shared', 'device', 'tmux']);
 export const CURRENTS = Object.freeze(['expose', 'sidebar', 'preview', 'terminal']);
 
 // The page's groups, in the order a host lists them. 03–07 each add one line.
-export const GROUPS = Object.freeze([exposeGroup, sidebarGroup, previewGroup, toolbarGroup, toolsGroup]);
+export const GROUPS = Object.freeze([exposeGroup, sidebarGroup, previewGroup, terminalGroup, toolbarGroup, toolsGroup]);
 
 const DYNAMIC_FIELDS = ['label', 'help', 'options', 'min', 'max', 'step'];
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
