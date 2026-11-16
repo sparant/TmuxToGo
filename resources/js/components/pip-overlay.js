@@ -37,6 +37,7 @@ import { Terminal } from '@xterm/xterm';
 import { CaptureCache, placementKey } from '../capture-cache.js';
 import { chord } from '../os.js';
 import { stateStore } from '../state-store.js';
+import { settings } from '../settings-registry.js';
 import {
   paintWorkClass, workLabel, workTip, workBadge, workBadgeTip, workBadgeModes, nextBadgeMode,
 } from '../stoplight.js';
@@ -82,6 +83,11 @@ export class WebtmuxPip extends LitElement {
     // (nothing drawn while the region shows another panel). Set by panel-host.js;
     // each window keeps its own slot throughout, so 'normal' puts them all back.
     placement: { type: String, reflect: true },
+    // The settings groups a native host draws itself (host bridge `hostSettings`).
+    // With 'preview' the bar's dock and hide buttons are not drawn (the host draws
+    // them from the settings registry, settings/preview.js); the grip and the tiles'
+    // own buttons stay: they act on what is being looked at.
+    hostSettings: { type: Array },
     _wins: { state: true },     // [{windowId, session, label, index, name, slot}]
     _hidden: { state: true },   // true = tucked away (set kept, nothing drawn)
     _stale: { state: true },    // Set<windowId> of windows whose captures stopped
@@ -481,6 +487,7 @@ export class WebtmuxPip extends LitElement {
     super();
     this.mode = 'off';
     this.placement = 'normal';
+    this.hostSettings = [];
     // The bar's EDGE is a shared 'pip' pref → StateStore, as is `corner` — which is no
     // longer where "the" box lives (each pipped window names its own corner) but which
     // corner a NEW pip prefers, and how a pre-slot blob is read back. The window SET +
@@ -843,7 +850,12 @@ export class WebtmuxPip extends LitElement {
   // `title` waits about a second and can't be told to hurry (see tooltip.js). A click
   // takes the hint down — both buttons move or remove the very control it is anchored
   // to, and a hint whose anchor left gets no mouseleave to tell it so.
+  //
+  // The buttons and the grip change the settings through the registry
+  // (settings/preview.js), the one writer a host's setSetting uses too. Not drawn
+  // while a host draws the preview's settings (hostSettings has 'preview').
   _barChrome() {
+    if (Array.isArray(this.hostSettings) && this.hostSettings.includes('preview')) return '';
     return html`
       <div class="barctl" @click=${(e) => e.stopPropagation()}>
         <div class="grp">
@@ -853,7 +865,7 @@ export class WebtmuxPip extends LitElement {
               aria-label="Dock preview bar to ${EDGE_NAME[e]}"
               @mouseenter=${(ev) => this._tip.enter(ev, `Dock the preview bar to the ${EDGE_NAME[e]}`)}
               @mouseleave=${() => this._tip.leave()}
-              @click=${(ev) => { ev.stopPropagation(); this._tip.leave(); this.setEdge(e); }}
+              @click=${(ev) => { ev.stopPropagation(); this._tip.leave(); settings.set('preview.edge', e); }}
             >${EDGE_GLYPH[e]}</button>
           `)}
         </div>
@@ -862,7 +874,7 @@ export class WebtmuxPip extends LitElement {
           aria-label="Hide preview"
           @mouseenter=${(ev) => this._tip.enter(ev, `Hide the preview (keeps these ${this._wins.length} windows; ${chord('I')} on a window re-adds/removes it)`)}
           @mouseleave=${() => this._tip.leave()}
-          @click=${(ev) => { ev.stopPropagation(); this._tip.leave(); this.setHidden(true); }}
+          @click=${(ev) => { ev.stopPropagation(); this._tip.leave(); settings.set('preview.hidden', true); }}
         >⊘</button>
       </div>
     `;
@@ -911,15 +923,30 @@ export class WebtmuxPip extends LitElement {
   _onGripReset = (ev) => {
     ev.preventDefault();
     ev.stopPropagation();
-    this._thick = BAR_THICK_DEFAULT;
-    this._persistThick();
+    settings.set('preview.barSize', this._thickLimit(BAR_THICK_DEFAULT));
     this.requestUpdate();
   };
 
+  // The grip's release: the thickness it was dragged to, through the registry.
   _persistThick() {
+    if (!settings.set('preview.barSize', this._thick)) this._thick = barThickFor(stateStore.section('pip'), INSTANCE, this.edge);
+  }
+
+  // The thickness clamped to the grip's limits for the current axis.
+  _thickLimit(px) {
+    const vp = barAxis(this.edge) === 'tb' ? window.innerHeight : window.innerWidth;
+    return clampBarThick(px, vp);
+  }
+
+  // Set the bar's thickness on its current axis (settings/preview.js preview.barSize's
+  // writer): applied at once and kept in the shared store for this instance and axis.
+  setBarThick(px) {
+    this._thick = this._thickLimit(px);
     const pip = stateStore.section('pip');
-    if (barThickFor(pip, INSTANCE, this.edge) === this._thick) return;
-    stateStore.patchSection('pip', { barSize: withBarThick(pip, INSTANCE, this.edge, this._thick) });
+    if (barThickFor(pip, INSTANCE, this.edge) !== this._thick) {
+      stateStore.patchSection('pip', { barSize: withBarThick(pip, INSTANCE, this.edge, this._thick) });
+    }
+    this.requestUpdate();
   }
 
   // ---- imperative tile reconciliation ----------------------------------------

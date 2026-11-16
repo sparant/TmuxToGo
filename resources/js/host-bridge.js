@@ -223,6 +223,7 @@ export function createHostBridge({
     // has taken over (entries with inView excepted).
     if (settingsGroups && manager?.expose) manager.expose.hostSettings = profile.hostSettings;
     if (settingsGroups && manager?.sidebar) manager.sidebar.hostSettings = profile.hostSettings;
+    if (settingsGroups && manager?.pip) manager.pip.hostSettings = profile.hostSettings;
     syncFocus();
   };
 

@@ -1586,7 +1586,9 @@ same value are the same write and the same message.
   | `text` | a string of at most `maxLength` | `placeholder`, `maxLength` (optional) |
   | `action` | `null` | — (run with `runAction`) |
 
-  Ignore an entry of a kind you do not know and fields you do not know.
+  Ignore an entry of a kind you do not know and fields you do not know. `options`, `min` and
+  `max` can change from one message to the next (a limit that follows the window's size, a
+  list probed in this browser): draw from the latest.
 - *Exposé* (group `expose`): `expose.statusFilter` (Show: `all`, `working`, `background`,
   `attention`, `idle`; `inView`), `expose.searchBuffers` (Search: `false` names, `true` names
   and output), `expose.grid` (`2` or `3`, the N of N×N), `expose.sort` (`session`, `recent`);
@@ -1606,6 +1608,15 @@ same value are the same write and the same message.
   "Always hides after a pick on this screen"); the page does not draw those two switches then.
   With `sidebar` in `hostSettings` none of the four switches is drawn, nor, on touch, the
   ⌃⌥W hint; the session tabs, window rows, filter, marks and buffers stay.
+- *Preview* (group `preview`): `preview.edge` (where the bar docks: `top`, `right`, `bottom`,
+  `left`), `preview.hidden` (toggle; the windows are kept), `preview.barSize` (a range in px:
+  the bar's height docked top or bottom, its width left or right; `min` 80, `max` three
+  quarters of the window along that axis, so both change with the edge and the window),
+  `preview.corner` (where the next window pinned out of the bar goes: `tl`, `tr`, `bl`, `br`);
+  all `shared`. `preview.edge` and `preview.barSize` have `applies: false` while the preview is
+  the panel region's panel ("Shown as a grid in the panel"). With `preview` in `hostSettings`
+  the bar's dock and hide buttons are not drawn; the resize grip and each tile's own buttons
+  (pin to a corner, back to the bar, remove) stay.
 
 **The version rule.** Versions are additive. A later version adds fields, commands and
 messages and raises `bridge`; it never renames or changes what an earlier one defined. The

@@ -44,11 +44,19 @@
 //     false with their reasons; one code path for side|bottom (local storage);
 //     hostSettings ['sidebar']: no switch, no hint.
 //   sidebar-no-host every switch and the hint drawn; float|mount works.
+//   preview-desk   1400×860 hosted: the group's entries and range limits; edge moves the
+//     bar, barSize sizes it (each axis its own), corner picks the next pin's corner;
+//     one code path for two dock buttons, hide and the grip; hostSettings ['preview']
+//     drops the dock and hide buttons, the grip still works.
+//   preview-book   720×1100 touch, the preview in the panel region: current 'preview';
+//     edge and size applies false with the reason, setSetting refused.
+//   preview-no-host the dock buttons and grip drawn; dock-left works.
 //
 // BREAK=onepath serves expose-overlay.js with its header writing the store directly
 // (not through settings.set); BREAK=push serves host-bridge.js with the settings
 // message cut out; BREAK=sidebar serves sidebar.js with its switches writing the
-// store (and local storage) directly. Each must make the driver fail.
+// store (and local storage) directly; BREAK=preview serves pip-overlay.js with its dock,
+// hide and grip calling the preview's setters directly. Each must make the driver fail.
 // Run exactly like run.sh does, with DRIVER=verify-host-settings.js.
 const { chromium } = require('playwright');
 
@@ -66,7 +74,7 @@ setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 15
 const HEADER_MAX = 36;
 
 // The registry's groups, in the order the page lists them (each group subplan adds its own).
-const GROUP_IDS = ['expose', 'sidebar'];
+const GROUP_IDS = ['expose', 'sidebar', 'preview'];
 
 const ALL = ['status', 'tools', 'mode', 'sidebar'];
 const CLOSED = { toolbar: 'recents', hostControls: ALL, hostInput: true, sidebar: 'floating' };
@@ -108,6 +116,11 @@ const BREAKS = {
     ["settings.set('sidebar.tree', this.treeView ? 'session' : 'all');", "stateStore.patchSection('sidebar', { tree: !this.treeView });"],
     ["settings.set('sidebar.bottomBar', this.bottomBar ? 'side' : 'bottom');",
       "(this.bottomBar ? localStorage.removeItem('webtmux-bottom-bar') : localStorage.setItem('webtmux-bottom-bar', '1')), window.dispatchEvent(new CustomEvent('webtmux-bottom-bar', { detail: { on: !this.bottomBar } }));"],
+  ]],
+  preview: ['/js/components/pip-overlay.js', [
+    ["settings.set('preview.edge', e);", 'this.setEdge(e);'],
+    ["settings.set('preview.hidden', true);", 'this.setHidden(true);'],
+    ["if (!settings.set('preview.barSize', this._thick))", 'if (this.setBarThick(this._thick))'],
   ]],
 };
 
@@ -639,9 +652,181 @@ async function sidebarNoHostPart(browser, errors) {
   await ctx.close();
 }
 
+// ---- preview (subplan 04) ----------------------------------------------------------
+
+const pvView = (page) => page.evaluate(() => {
+  const pip = document.querySelector('webtmux-pip');
+  const sr = pip?.shadowRoot;
+  const vis = (el) => !!el && el.getBoundingClientRect().width > 0;
+  const bar = sr?.querySelector('.bar.on');
+  const r = bar?.getBoundingClientRect();
+  const g = sr?.querySelector('.grip');
+  const gr = g?.getBoundingClientRect();
+  return {
+    edge: pip?.edge, placement: pip?.placement, hidden: !!pip?.hidden, thick: pip?._thick,
+    wins: (pip?._wins || []).map((w) => [w.windowId, w.slot]),
+    bar: r && r.width > 0 ? { l: Math.round(r.left), t: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) } : null,
+    dock: [...(sr?.querySelectorAll('.barctl .bbtn') || [])].filter(vis).length,
+    grip: vis(g) ? { x: Math.round(gr.left + gr.width / 2), y: Math.round(gr.top + gr.height / 2) } : null,
+    vw: innerWidth, vh: innerHeight,
+  };
+});
+const pressBar = (page, sel) => page.evaluate((q) => {
+  const b = document.querySelector('webtmux-pip')?.shadowRoot?.querySelector(q);
+  if (b) { b.click(); return true; }
+  return false;
+}, sel);
+// Drag the bar's grip by `d` px towards the terminal (a thicker bar).
+async function dragGrip(page, d) {
+  const v = await pvView(page);
+  if (!v.grip) return false;
+  const [dx, dy] = { bottom: [0, -d], top: [0, d], left: [d, 0], right: [-d, 0] }[v.edge];
+  await page.mouse.move(v.grip.x, v.grip.y);
+  await page.mouse.down();
+  for (let i = 1; i <= 5; i++) await page.mouse.move(v.grip.x + (dx * i) / 5, v.grip.y + (dy * i) / 5);
+  await page.mouse.up();
+  await sleep(300);
+  return true;
+}
+const pipStore = (page) => storeSection(page, 'pip');
+const pickPip = (o) => JSON.stringify({ previewEdge: o.previewEdge, hidden: o.hidden, barSize: o.barSize, corner: o.corner });
+
+async function previewDeskPart(browser, errors) {
+  const label = 'preview-desk';
+  const { ctx, page } = await newPage(browser, { viewport: { width: 1400, height: 860 } }, DESK_HOST, errors);
+  await page.evaluate(() => {
+    const m = window.splitManager;
+    for (const id of [...m.pip.windowIds()]) m.pip.removeWindow(id);
+    m.sidebar.collapsed = true;
+  });
+  for (const [id, v] of [['preview.hidden', false], ['preview.edge', 'bottom'], ['preview.corner', 'tr'], ['preview.barSize', 200]]) await cmd(page, 'setSetting', { id, value: v });
+  await page.evaluate(() => window.splitManager.toggleFocusedInPreview());
+  await sleep(1200);
+  const snap = await lastSettings(page);
+  check(`${label}: the preview group: edge, hidden, bar size (80…645 px at 860 high), corner; all applying`,
+    JSON.stringify(snap?.entries?.filter((e) => e.group === 'preview').map((e) => [e.id, e.kind, e.applies])) === JSON.stringify([
+      ['preview.edge', 'choice', true], ['preview.hidden', 'toggle', true], ['preview.barSize', 'range', true], ['preview.corner', 'choice', true]])
+    && entryIn(snap, 'preview.barSize')?.min === 80 && entryIn(snap, 'preview.barSize')?.max === 645,
+    JSON.stringify(snap?.entries?.filter((e) => e.group === 'preview')));
+  const v0 = await pvView(page);
+  check(`${label}: a window in the bar, docked at the bottom, with its dock and hide buttons`, v0.bar && v0.edge === 'bottom' && v0.dock === 5 && !!v0.grip, JSON.stringify(v0));
+
+  const okEdge = await cmd(page, 'setSetting', { id: 'preview.edge', value: 'right' });
+  const pushedEdge = await pushedValue(page, 'preview.edge', 'right');
+  await sleep(500);
+  const vr = await pvView(page);
+  check(`${label}: setSetting('preview.edge', 'right') moves the bar to the right and is pushed`,
+    okEdge === true && !!pushedEdge && vr.edge === 'right' && vr.bar && vr.bar.l + vr.bar.w >= vr.vw - 2 && vr.bar.h > vr.bar.w, JSON.stringify(vr));
+  const okSize = await cmd(page, 'setSetting', { id: 'preview.barSize', value: 300 });
+  const pushedSize = await pushedValue(page, 'preview.barSize', 300);
+  await sleep(400);
+  const vs = await pvView(page);
+  check(`${label}: setSetting('preview.barSize', 300) makes the side bar 300 px wide and is pushed`,
+    okSize === true && !!pushedSize && Math.abs(vs.bar.w - 300) <= 2, JSON.stringify(vs.bar));
+  check(`${label}: … 1100 px is too wide for 3/4 of the window: false`, (await cmd(page, 'setSetting', { id: 'preview.barSize', value: 1100 })) === false);
+  await cmd(page, 'setSetting', { id: 'preview.edge', value: 'bottom' });
+  const backTb = await until(async () => { const s = await lastSettings(page); return valueIn(s, 'preview.edge') === 'bottom' && valueIn(s, 'preview.barSize') === 200 ? s : null; });
+  check(`${label}: back at the bottom, the pushed size is the bottom bar's own (200, not 300)`, !!backTb, JSON.stringify(valueIn(await lastSettings(page), 'preview.barSize')));
+
+  // One code path: the dock buttons, the hide button and the grip.
+  await onePath(page, label, 'the dock-right button', 'preview.edge', 'right', 'bottom',
+    () => pressBar(page, '.barctl .bbtn[aria-label="Dock preview bar to right"]'), async () => (await pipStore(page)).previewEdge);
+  await onePath(page, label, 'the dock-top button', 'preview.edge', 'top', 'bottom',
+    () => pressBar(page, '.barctl .bbtn[aria-label="Dock preview bar to top"]'), async () => (await pipStore(page)).previewEdge);
+  await onePath(page, label, 'the hide button', 'preview.hidden', true, false,
+    () => pressBar(page, '.barctl .bbtn.hide'), async () => ({ store: (await pipStore(page)).hidden, hidden: (await pvView(page)).hidden }));
+  const vh = await pvView(page);
+  check(`${label}: … hidden, no bar is drawn`, vh.hidden && !vh.bar, JSON.stringify(vh));
+  await cmd(page, 'setSetting', { id: 'preview.hidden', value: false });
+  await pushedValue(page, 'preview.hidden', false);
+  await sleep(800);
+  await onePath(page, label, "the grip's release (dragged 60 px)", 'preview.barSize', 260, 200,
+    () => dragGrip(page, 60), async () => JSON.stringify((await pipStore(page)).barSize));
+  const vg = await pvView(page);
+  check(`${label}: … and the bar is 260 px high`, vg.bar && Math.abs(vg.bar.h - 260) <= 2, JSON.stringify(vg.bar));
+  await cmd(page, 'setSetting', { id: 'preview.barSize', value: 200 });
+
+  // The default corner decides where the next pin goes.
+  const okCorner = await cmd(page, 'setSetting', { id: 'preview.corner', value: 'bl' });
+  const pushedCorner = await pushedValue(page, 'preview.corner', 'bl');
+  await page.evaluate(() => window.splitManager.toggleFocusedPip());
+  await sleep(600);
+  const vc = await pvView(page);
+  check(`${label}: setSetting('preview.corner', 'bl') is pushed, and the next pin goes to the bottom left`,
+    okCorner === true && !!pushedCorner && vc.wins.length === 1 && vc.wins[0][1] === 'bl', JSON.stringify(vc.wins));
+  await page.evaluate(() => window.splitManager.toggleFocusedPip());   // back to the bar
+  await cmd(page, 'setSetting', { id: 'preview.corner', value: 'tr' });
+  await sleep(600);
+
+  // Taken over: no dock or hide buttons; the grip still works (and is pushed).
+  await setProfile(page, { ...DESK_HOST, hostSettings: ['preview'] });
+  await sleep(500);
+  const hv = await pvView(page);
+  check(`${label}: hosted, the dock and hide buttons are not drawn; the grip is`, hv.bar && hv.dock === 0 && !!hv.grip, JSON.stringify(hv));
+  await dragGrip(page, 40);
+  check(`${label}: hosted, the grip still resizes the bar, pushed`, !!(await pushedValue(page, 'preview.barSize', 240)), JSON.stringify(valueIn(await lastSettings(page), 'preview.barSize')));
+  await setProfile(page, DESK_HOST);
+  await sleep(500);
+  check(`${label}: hostSettings [] draws the dock and hide buttons again`, (await pvView(page)).dock === 5);
+  await cmd(page, 'setSetting', { id: 'preview.barSize', value: 200 });
+  await cmd(page, 'setSetting', { id: 'preview.edge', value: 'bottom' });
+  await page.evaluate(() => { const m = window.splitManager; for (const id of [...m.pip.windowIds()]) m.pip.removeWindow(id); });
+  await ctx.close();
+}
+
+// 720×1100 touch, the preview in the panel region: edge and size do not apply.
+async function previewBookPart(browser, errors) {
+  const label = 'preview-book';
+  const { ctx, page } = await newPage(browser, TOUCH(720, 1100), BOOK, errors);
+  await sleep(500);
+  await page.evaluate(() => { const m = window.splitManager; if (!m.pip.windowIds().length) m.toggleFocusedInPreview(); });
+  check(`${label}: showPanel('preview') answers true`, (await cmd(page, 'showPanel', 'preview')) === true);
+  await sleep(900);
+  check(`${label}: current 'preview', pushed`, !!(await until(async () => (await lastSettings(page))?.current === 'preview')),
+    JSON.stringify((await lastSettings(page))?.current));
+  const snap = await lastSettings(page);
+  const ed = entryIn(snap, 'preview.edge'), bs = entryIn(snap, 'preview.barSize');
+  check(`${label}: edge and bar size do not apply in the region, with the reason; hidden and corner do`,
+    ed?.applies === false && bs?.applies === false && ed.reason === 'Shown as a grid in the panel' && bs.reason === ed.reason
+    && entryIn(snap, 'preview.hidden')?.applies === true && entryIn(snap, 'preview.corner')?.applies === true, JSON.stringify({ ed, bs }));
+  const st0 = await pipStore(page);
+  check(`${label}: setSetting('preview.edge', …) answers false in the region and writes nothing`,
+    (await cmd(page, 'setSetting', { id: 'preview.edge', value: ed?.value === 'top' ? 'left' : 'top' })) === false
+    && pickPip(await pipStore(page)) === pickPip(st0));
+  const v = await pvView(page);
+  check(`${label}: the region draws the grid (one window), no dock buttons, no grip`, v.placement === 'region' && v.wins.length === 1 && v.dock === 0 && !v.grip, JSON.stringify(v));
+  await page.evaluate(() => { const m = window.splitManager; for (const id of [...m.pip.windowIds()]) m.pip.removeWindow(id); });
+  await ctx.close();
+}
+
+async function previewNoHostPart(browser, errors) {
+  const label = 'preview-no-host';
+  const { ctx, page } = await newPage(browser, { viewport: { width: 1400, height: 860 } }, null, errors, { host: false });
+  await page.evaluate(() => {
+    const m = window.splitManager;
+    for (const id of [...m.pip.windowIds()]) m.pip.removeWindow(id);
+    m.pip.setHidden(false);
+    m.pip.setEdge('bottom');
+    m.toggleFocusedInPreview();
+  });
+  await sleep(1200);
+  const v = await pvView(page);
+  check(`${label}: the dock and hide buttons and the grip drawn as before`, v.dock === 5 && !!v.grip && v.edge === 'bottom', JSON.stringify(v));
+  const n0 = (await calls(page)).length;
+  await pressBar(page, '.barctl .bbtn[aria-label="Dock preview bar to left"]');
+  await sleep(500);
+  const v2 = await pvView(page);
+  check(`${label}: the dock-left button still works (through the registry)`, v2.edge === 'left' && v2.bar && v2.bar.l <= 2 && (await calls(page)).length === n0 + 1,
+    JSON.stringify({ edge: v2.edge, bar: v2.bar }));
+  await page.evaluate(() => { const m = window.splitManager; m.pip.setEdge('bottom'); for (const id of [...m.pip.windowIds()]) m.pip.removeWindow(id); });
+  await sleep(300);
+  await ctx.close();
+}
+
 // The group subplans append their part here.
 const PARTS = [exposeClosedPart, exposeBookPart, noHostPart,
-  sidebarDeskPart, sidebarBookPart, sidebarClosedPart, sidebarNoHostPart];
+  sidebarDeskPart, sidebarBookPart, sidebarClosedPart, sidebarNoHostPart,
+  previewDeskPart, previewBookPart, previewNoHostPart];
 
 (async () => {
   const browser = await chromium.launch();
