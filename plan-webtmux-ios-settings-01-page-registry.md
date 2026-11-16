@@ -1,6 +1,6 @@
 # plan-webtmux-ios-settings-01-page-registry — one settings registry the page and the host both change options through, the bridge messages for it, and Exposé's options as its first group
 
-**Status:** IN PROGRESS — 11 of 13 tasks (ready for the operator) — 2026-11-16
+**Status:** COMPLETE — 13 of 13 tasks — 2026-11-16
 **Kind:** subplan of plan-webtmux-ios-settings.md
 **ETA:** T+3h (wait 2h: the operator's verification; work 15m: land); launch: 2026-11-16 11:50 (T0)
 **Master:** `/workspace/webtmux-ios/plan-webtmux-ios-settings.md` (the master lives in the app repo)
@@ -82,7 +82,7 @@ Enables subplan 02 (the app's dialogue) and the group subplans 03–07.
 
 ## Next
 
-4.1 — the operator verifies `feat/settings-registry` and lands it (4.2). Nothing else waits.
+Nothing — complete.
 
 ## Dependencies
 
@@ -198,8 +198,8 @@ Stop if creation fails. Land with
 
 ### Phase 4 — land (sonnet; ends T+12h 15m)
 
-- [ ] 4.1 (P0, wait 2h, T+12h) The operator verifies the branch.
-- [ ] 4.2 (P0, work 15m, T+12h 15m) Mark COMPLETE; land and remove the worktree; tell the master.
+- [x] 4.1 (P0, wait 2h, T+12h) The operator verifies the branch.
+- [x] 4.2 (P0, work 15m, T+12h 15m) Mark COMPLETE; land and remove the worktree; tell the master.
 
 ## Trade-offs and decisions
 
@@ -225,3 +225,5 @@ Stop if creation fails. Land with
   mid-run: Show compact on the filter's line; built and checked (header ≤ 36 px).
 - 2026-11-16: 3.2–3.3 done; full runs as the baseline plus the new driver; ready for the
   operator (ETA T+3h).
+- 2026-11-16: verified independently (node 1006, go ok, host-settings 40, bridge 171, host-input
+  354, panel-region 117, phone-width 49) and landed.
