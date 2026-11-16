@@ -36,10 +36,10 @@ export const CONFIRM_CSS = css`
     max-width: min(280px, calc(100vw - 16px));
     padding: 10px 12px;
     border-radius: 6px;
-    background: #16213e;
-    border: 1px solid #e94560;
+    background: var(--wt-c-16213e, #16213e);
+    border: 1px solid var(--wt-c-e94560, #e94560);
     box-shadow: 0 8px 26px rgba(0, 0, 0, 0.55);
-    color: #eaf0ff;
+    color: var(--wt-c-eaf0ff, #eaf0ff);
     font: 13px/1.45 Menlo, Monaco, "Courier New", monospace;
     /* The question can be a sentence; let it wrap into a readable column. */
     white-space: pre-line;
@@ -65,26 +65,26 @@ export const CONFIRM_CSS = css`
     padding: 4px 14px;
     font: 12px Menlo, Monaco, "Courier New", monospace;
     cursor: pointer;
-    border: 1px solid #0f3460;
-    background: #1a1a2e;
-    color: #9fb0d8;
+    border: 1px solid var(--wt-c-0f3460, #0f3460);
+    background: var(--wt-c-1a1a2e, #1a1a2e);
+    color: var(--wt-c-9fb0d8, #9fb0d8);
   }
   .wt-confirm button:hover {
-    border-color: #4a9eff;
-    color: #fff;
+    border-color: var(--wt-c-4a9eff, #4a9eff);
+    color: var(--wt-c-ffffff, #fff);
   }
   /* The one button that acts is the one that looks like the app's destructive
-     colour — the same #e94560 the × itself turns on hover. */
+     colour — the same var(--wt-c-e94560, #e94560) the × itself turns on hover. */
   .wt-confirm button.yes {
-    border-color: #e94560;
-    color: #f3a7b4;
+    border-color: var(--wt-c-e94560, #e94560);
+    color: var(--wt-c-f3a7b4, #f3a7b4);
   }
   .wt-confirm button.yes:hover {
-    background: #e94560;
-    color: #fff;
+    background: var(--wt-c-e94560, #e94560);
+    color: var(--wt-c-ffffff, #fff);
   }
   .wt-confirm button:focus-visible {
-    outline: 2px solid #4a9eff;
+    outline: 2px solid var(--wt-c-4a9eff, #4a9eff);
     outline-offset: 1px;
   }
 `;

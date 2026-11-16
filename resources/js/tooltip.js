@@ -33,9 +33,9 @@ export const TIP_CSS = css`
     max-width: min(440px, calc(100vw - 16px));
     padding: 6px 10px;
     border-radius: 5px;
-    background: #0b1020;
-    border: 1px solid #4a9eff;
-    color: #e8eefc;
+    background: var(--wt-c-0b1020, #0b1020);
+    border: 1px solid var(--wt-c-4a9eff, #4a9eff);
+    color: var(--wt-c-e8eefc, #e8eefc);
     font-size: 12px;
     line-height: 1.45;
     font-family: Menlo, Monaco, "Courier New", monospace;

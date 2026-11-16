@@ -20,31 +20,31 @@ export const STOPLIGHT_CSS = css`
     flex: 0 0 auto;
     width: var(--stoplight-size, 8px); height: var(--stoplight-size, 8px);
     border-radius: 50%;
-    border: 1px solid #5a6a8a;
+    border: 1px solid var(--wt-c-5a6a8a, #5a6a8a);
     background: transparent;
     box-sizing: border-box;
   }
-  .stoplight.on   { background: #2ecc71; border-color: #2ecc71; box-shadow: 0 0 4px #2ecc71; }
-  .stoplight.off  { background: #e74c3c; border-color: #e74c3c; }
+  .stoplight.on   { background: var(--wt-c-2ecc71, #2ecc71); border-color: var(--wt-c-2ecc71, #2ecc71); box-shadow: 0 0 4px var(--wt-c-2ecc71, #2ecc71); }
+  .stoplight.off  { background: var(--wt-c-e74c3c, #e74c3c); border-color: var(--wt-c-e74c3c, #e74c3c); }
   /* Waiting on background work it started. Green, because across a screenful of
      windows the only question you are asking is "does this one need me", and the
      answer is the same as green's. HOLLOW, because the follow-up question — can I
      talk to it — has a different answer here: it is sitting at a prompt. Same hue,
      so it never reads as a fourth kind of trouble; open centre, so it is still
      findable when you are looking for the one you can interrupt. */
-  .stoplight.bg   { background: transparent; border-color: #2ecc71; border-width: 2px; box-shadow: 0 0 4px rgba(46, 204, 113, 0.75); }
+  .stoplight.bg   { background: transparent; border-color: var(--wt-c-2ecc71, #2ecc71); border-width: 2px; box-shadow: 0 0 4px rgba(46, 204, 113, 0.75); }
   /* Waiting for user input — pulses, because unlike the other states it is a
      request: something is blocked until you go and answer it. */
-  .stoplight.wait { background: #f5c542; border-color: #f5c542; box-shadow: 0 0 5px #f5c542; animation: wt-wait 1.4s ease-in-out infinite; }
+  .stoplight.wait { background: var(--wt-c-f5c542, #f5c542); border-color: var(--wt-c-f5c542, #f5c542); box-shadow: 0 0 5px var(--wt-c-f5c542, #f5c542); animation: wt-wait 1.4s ease-in-out infinite; }
   @keyframes wt-wait { 50% { opacity: 0.35; } }
 
   /* The "how long has it been like this" badge beside a dot (workBadge() in
      stoplight.js). Muted but readable at a glance — 9px measured too small. The
      .cyclable variant (both readings exist) invites a click to switch readings. */
   .work-age {
-    flex: 0 0 auto; font-size: 11px; color: #9fb4dc; line-height: 1;
+    flex: 0 0 auto; font-size: 11px; color: var(--wt-c-9fb4dc, #9fb4dc); line-height: 1;
     white-space: nowrap; letter-spacing: 0.02em; cursor: default;
   }
   .work-age.cyclable { cursor: pointer; }
-  .work-age.cyclable:hover { color: #cfe0ff; text-decoration: underline dotted; }
+  .work-age.cyclable:hover { color: var(--wt-c-cfe0ff, #cfe0ff); text-decoration: underline dotted; }
 `;

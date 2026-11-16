@@ -152,8 +152,8 @@ class WebtmuxSidebar extends LitElement {
     :host {
       display: block;
       width: 330px;
-      background: #16213e;
-      border-left: 1px solid #0f3460;
+      background: var(--wt-c-16213e, #16213e);
+      border-left: 1px solid var(--wt-c-0f3460, #0f3460);
       padding: 12px;
       overflow-y: auto;
       transition: width 0.2s, padding 0.2s;
@@ -172,7 +172,7 @@ class WebtmuxSidebar extends LitElement {
     .ro-note {
       display: block;
       margin-top: 6px;
-      color: #f2c774;
+      color: var(--wt-c-f2c774, #f2c774);
       font-size: 10.5px;
       line-height: 1.4;
     }
@@ -222,16 +222,16 @@ class WebtmuxSidebar extends LitElement {
     }
 
     .shortcut-hint {
-      color: #888;
+      color: var(--wt-c-888888, #888);
       font-size: 13px;
     }
 
     .shortcut-hint kbd {
-      background: #1a1a2e;
-      border: 1px solid #0f3460;
+      background: var(--wt-c-1a1a2e, #1a1a2e);
+      border: 1px solid var(--wt-c-0f3460, #0f3460);
       border-radius: 4px;
       padding: 1px 6px;
-      color: #4a9eff;
+      color: var(--wt-c-4a9eff, #4a9eff);
       font-family: monospace;
       font-size: 12px;
     }
@@ -260,18 +260,18 @@ class WebtmuxSidebar extends LitElement {
     .seg > span {
       flex: 1 1 50%;
       padding: 6px 6px;
-      color: #4a5a78;
-      background: #11172b;
+      color: var(--wt-c-4a5a78, #4a5a78);
+      background: var(--wt-c-11172b, #11172b);
       transition: background 0.2s, color 0.2s;
     }
 
     .seg > span + span {
-      border-left: 1px solid #0f3460;
+      border-left: 1px solid var(--wt-c-0f3460, #0f3460);
     }
 
     .seg > span.on {
-      color: #fff;
-      background: #0f3460;
+      color: var(--wt-c-ffffff, #fff);
+      background: var(--wt-c-0f3460, #0f3460);
       font-weight: 600;
     }
 
@@ -280,15 +280,15 @@ class WebtmuxSidebar extends LitElement {
     }
 
     .mode-toggles .mode-btn.seg:hover > span:not(.on) {
-      color: #8aa4cc;
+      color: var(--wt-c-8aa4cc, #8aa4cc);
     }
 
     .mode-btn {
       width: 100%;
-      background: #1a1a2e;
-      border: 1px solid #0f3460;
+      background: var(--wt-c-1a1a2e, #1a1a2e);
+      border: 1px solid var(--wt-c-0f3460, #0f3460);
       border-radius: 4px;
-      color: #4a9eff;
+      color: var(--wt-c-4a9eff, #4a9eff);
       padding: 9px;
       font-size: 14px;
       cursor: pointer;
@@ -296,8 +296,8 @@ class WebtmuxSidebar extends LitElement {
     }
 
     .mode-btn:hover {
-      border-color: #4a9eff;
-      color: #fff;
+      border-color: var(--wt-c-4a9eff, #4a9eff);
+      color: var(--wt-c-ffffff, #fff);
     }
 
     .sidebar-content {
@@ -312,7 +312,7 @@ class WebtmuxSidebar extends LitElement {
     }
 
     h3 {
-      color: #e94560;
+      color: var(--wt-c-e94560, #e94560);
       font-size: 16px;
       text-transform: uppercase;
       letter-spacing: 1px;
@@ -330,7 +330,7 @@ class WebtmuxSidebar extends LitElement {
 
     /* One row of the window list = the stoplight dot + the tab, side by side. The
        dot lives OUTSIDE the tab button for the same reason it does in the recents
-       strip: the active row is filled solid #e94560, and a red "stopped" dot on that
+       strip: the active row is filled solid var(--wt-c-e94560, #e94560), and a red "stopped" dot on that
        fill was nearly invisible — precisely when you most want to see it. Out here it
        always has the sidebar's own background behind it. The "+" row carries an empty
        dot-width spacer so every tab in the list still shares one left edge. */
@@ -373,9 +373,9 @@ class WebtmuxSidebar extends LitElement {
       width: 100%;
       box-sizing: border-box;
       text-align: left;
-      background: #1a1a2e;
-      color: #888;
-      border: 1px solid #0f3460;
+      background: var(--wt-c-1a1a2e, #1a1a2e);
+      color: var(--wt-c-888888, #888);
+      border: 1px solid var(--wt-c-0f3460, #0f3460);
       border-radius: 4px;
       padding: 6px 10px;
       font-size: 15px;
@@ -404,11 +404,11 @@ class WebtmuxSidebar extends LitElement {
       line-height: 17px;
       text-align: center;
       border-radius: 3px;
-      color: #f3a7b4;
+      color: var(--wt-c-f3a7b4, #f3a7b4);
       font-size: 15px;
     }
     .window-tab:hover .kill, .session-tab:hover .kill { display: block; }
-    .window-tab .kill:hover, .session-tab .kill:hover { background: #e94560; color: #fff; }
+    .window-tab .kill:hover, .session-tab .kill:hover { background: var(--wt-c-e94560, #e94560); color: var(--wt-c-ffffff, #fff); }
 
     /* Pending kill: the row is being torn down but the layout that removes it
        has not arrived yet (kill-session on a busy session can take a good while
@@ -424,7 +424,7 @@ class WebtmuxSidebar extends LitElement {
       position: relative;
       height: 4px;
       border-radius: 2px;
-      background: #0f3460;
+      background: var(--wt-c-0f3460, #0f3460);
       overflow: hidden;
     }
     .killbar::after {
@@ -434,7 +434,7 @@ class WebtmuxSidebar extends LitElement {
       bottom: 0;
       width: 40%;
       border-radius: 2px;
-      background: #e94560;
+      background: var(--wt-c-e94560, #e94560);
       animation: wt-killbar 1.1s ease-in-out infinite;
     }
     @keyframes wt-killbar {
@@ -442,7 +442,7 @@ class WebtmuxSidebar extends LitElement {
       to { left: 100%; }
     }
     .killbar-label {
-      color: #666;
+      color: var(--wt-c-666666, #666);
       font-size: 12px;
       line-height: 1;
       margin-top: 2px;
@@ -464,14 +464,14 @@ class WebtmuxSidebar extends LitElement {
     .wrow.killing > .window-tab:hover { opacity: 1; }
 
     .window-tab:hover {
-      border-color: #e94560;
-      color: #fff;
+      border-color: var(--wt-c-e94560, #e94560);
+      color: var(--wt-c-ffffff, #fff);
     }
 
     .window-tab.active {
-      background: #e94560;
-      border-color: #e94560;
-      color: #fff;
+      background: var(--wt-c-e94560, #e94560);
+      border-color: var(--wt-c-e94560, #e94560);
+      color: var(--wt-c-ffffff, #fff);
     }
 
     /* Being PREVIEWED (pointer resting on it, or the arrow keys/type-ahead sitting
@@ -479,8 +479,8 @@ class WebtmuxSidebar extends LitElement {
        the whole point of the browse is that nothing has happened yet. */
     .window-tab.previewing {
       border-style: dashed;
-      border-color: #4fd6ff;
-      color: #fff;
+      border-color: var(--wt-c-4fd6ff, #4fd6ff);
+      color: var(--wt-c-ffffff, #fff);
     }
 
     /* The attention flash (.wt-alert…) is spliced in from alert-flash.js, so a row
@@ -511,14 +511,14 @@ class WebtmuxSidebar extends LitElement {
       top: -3px;
       height: 2px;
       border-radius: 2px;
-      background: #4a9eff;
-      box-shadow: 0 0 6px rgba(74, 158, 255, 0.9);
+      background: var(--wt-c-4a9eff, #4a9eff);
+      box-shadow: 0 0 6px rgba(var(--wt-c-4a9eff-rgb, 74, 158, 255), 0.9);
     }
 
     .window-edit {
-      background: #0f3460;
-      color: #fff;
-      border: 1px solid #e94560;
+      background: var(--wt-c-0f3460, #0f3460);
+      color: var(--wt-c-ffffff, #fff);
+      border: 1px solid var(--wt-c-e94560, #e94560);
       border-radius: 4px;
       padding: 6px 10px;
       font-size: 15px;
@@ -529,11 +529,11 @@ class WebtmuxSidebar extends LitElement {
     }
 
     .session-info {
-      color: #666;
+      color: var(--wt-c-666666, #666);
       font-size: 14px;
       margin-top: 16px;
       padding-top: 12px;
-      border-top: 1px solid #0f3460;
+      border-top: 1px solid var(--wt-c-0f3460, #0f3460);
     }
 
     .session-tabs {
@@ -545,9 +545,9 @@ class WebtmuxSidebar extends LitElement {
 
     .session-tab {
       position: relative;
-      background: #1a1a2e;
-      color: #888;
-      border: 1px solid #0f3460;
+      background: var(--wt-c-1a1a2e, #1a1a2e);
+      color: var(--wt-c-888888, #888);
+      border: 1px solid var(--wt-c-0f3460, #0f3460);
       border-radius: 4px;
       padding: 6px 10px;
       font-size: 15px;
@@ -582,9 +582,9 @@ class WebtmuxSidebar extends LitElement {
     .cmd-edit {
       flex: 1 1 100%;
       min-width: 0;
-      background: #0f3460;
-      color: #fff;
-      border: 1px solid #4a9eff;
+      background: var(--wt-c-0f3460, #0f3460);
+      color: var(--wt-c-ffffff, #fff);
+      border: 1px solid var(--wt-c-4a9eff, #4a9eff);
       border-radius: 4px;
       padding: 5px 8px;
       font-size: 13px;
@@ -592,14 +592,14 @@ class WebtmuxSidebar extends LitElement {
       box-sizing: border-box;
       outline: none;
     }
-    .cmd-edit::placeholder { color: #6a7a9e; }
+    .cmd-edit::placeholder { color: var(--wt-c-6a7a9e, #6a7a9e); }
 
     /* Inline session rename input (double-click a session tab). Mirrors .window-edit
        but sized like a session tab so it doesn't jump the row. */
     .session-edit {
-      background: #0f3460;
-      color: #fff;
-      border: 1px solid #4a9eff;
+      background: var(--wt-c-0f3460, #0f3460);
+      color: var(--wt-c-ffffff, #fff);
+      border: 1px solid var(--wt-c-4a9eff, #4a9eff);
       border-radius: 4px;
       padding: 6px 10px;
       font-size: 15px;
@@ -610,21 +610,21 @@ class WebtmuxSidebar extends LitElement {
     }
 
     .session-tab:hover {
-      border-color: #4a9eff;
-      color: #fff;
+      border-color: var(--wt-c-4a9eff, #4a9eff);
+      color: var(--wt-c-ffffff, #fff);
     }
 
     .session-tab.active {
-      background: #4a9eff;
-      border-color: #4a9eff;
-      color: #fff;
+      background: var(--wt-c-4a9eff, #4a9eff);
+      border-color: var(--wt-c-4a9eff, #4a9eff);
+      color: var(--wt-c-ffffff, #fff);
     }
 
     /* A session tab highlighted as the drop target while dragging a window onto it
        (drag-to-link): bright ring so it reads as "drop here to link the window". */
     .session-tab.link-target {
-      border-color: #37d17a;
-      color: #fff;
+      border-color: var(--wt-c-37d17a, #37d17a);
+      color: var(--wt-c-ffffff, #fff);
       box-shadow: 0 0 0 2px rgba(55, 209, 122, 0.6);
     }
 
@@ -647,8 +647,8 @@ class WebtmuxSidebar extends LitElement {
       bottom: 0;
       width: 2px;
       border-radius: 2px;
-      background: #4a9eff;
-      box-shadow: 0 0 6px rgba(74, 158, 255, 0.9);
+      background: var(--wt-c-4a9eff, #4a9eff);
+      box-shadow: 0 0 6px rgba(var(--wt-c-4a9eff-rgb, 74, 158, 255), 0.9);
     }
     .session-tab.sdrop-before::before { left: -3px; }
     .session-tab.sdrop-after::after { right: -3px; }
@@ -676,13 +676,13 @@ class WebtmuxSidebar extends LitElement {
       height: 22px;
       background: transparent;
       border: none;
-      color: #6f7fa5;
+      color: var(--wt-c-6f7fa5, #6f7fa5);
       font-size: 12px;
       line-height: 22px;
       padding: 0;
       cursor: pointer;
     }
-    .twisty:hover { color: #4a9eff; }
+    .twisty:hover { color: var(--wt-c-4a9eff, #4a9eff); }
 
     /* Insertion line for a session reorder in the tree — the horizontal counterpart
        of .sdrop-before/.sdrop-after, in the same colour and weight. */
@@ -694,8 +694,8 @@ class WebtmuxSidebar extends LitElement {
       right: 0;
       height: 2px;
       border-radius: 2px;
-      background: #4a9eff;
-      box-shadow: 0 0 6px rgba(74, 158, 255, 0.9);
+      background: var(--wt-c-4a9eff, #4a9eff);
+      box-shadow: 0 0 6px rgba(var(--wt-c-4a9eff-rgb, 74, 158, 255), 0.9);
     }
     .session-tab.tdrop-before::before { top: -3px; }
     .session-tab.tdrop-after::after { bottom: -3px; }
@@ -705,7 +705,7 @@ class WebtmuxSidebar extends LitElement {
     .window-tabs.tree-wins {
       margin: 4px 0 0 8px;
       padding-left: 10px;
-      border-left: 1px solid #22345c;
+      border-left: 1px solid var(--wt-c-22345c, #22345c);
       margin-bottom: 6px;
     }
 
@@ -713,40 +713,40 @@ class WebtmuxSidebar extends LitElement {
        whole branch lights, exactly as its session tab does, because it is the same
        action and the same target. */
     .window-tabs.link-into {
-      border-left-color: #37d17a;
+      border-left-color: var(--wt-c-37d17a, #37d17a);
       box-shadow: -2px 0 0 0 rgba(55, 209, 122, 0.6);
     }
 
     .tree-new { width: 100%; text-align: left; margin-top: 4px; }
-    .tree-empty { color: #666; font-size: 14px; padding: 6px 2px; }
+    .tree-empty { color: var(--wt-c-666666, #666); font-size: 14px; padding: 6px 2px; }
 
     /* The live type-ahead phrase, shown only while it is narrowing the tree. */
     .filter-chip {
       display: flex;
       align-items: baseline;
       gap: 6px;
-      background: #1a1a2e;
-      border: 1px solid #0f3460;
+      background: var(--wt-c-1a1a2e, #1a1a2e);
+      border: 1px solid var(--wt-c-0f3460, #0f3460);
       border-radius: 4px;
       padding: 4px 8px;
       margin-bottom: 8px;
       font-size: 13px;
     }
-    .fc-label { color: #6f7fa5; text-transform: uppercase; letter-spacing: 1px; font-size: 11px; }
-    .fc-text { color: #fff; font-family: monospace; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-    .fc-hint { color: #6f7fa5; font-size: 11px; }
+    .fc-label { color: var(--wt-c-6f7fa5, #6f7fa5); text-transform: uppercase; letter-spacing: 1px; font-size: 11px; }
+    .fc-text { color: var(--wt-c-ffffff, #fff); font-family: monospace; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    .fc-hint { color: var(--wt-c-6f7fa5, #6f7fa5); font-size: 11px; }
     .fc-clear {
       flex: 0 0 auto;
       background: transparent;
       border: none;
-      color: #f3a7b4;
+      color: var(--wt-c-f3a7b4, #f3a7b4);
       font-size: 13px;
       line-height: 1;
       padding: 2px 3px;
       border-radius: 3px;
       cursor: pointer;
     }
-    .fc-clear:hover { background: #e94560; color: #fff; }
+    .fc-clear:hover { background: var(--wt-c-e94560, #e94560); color: var(--wt-c-ffffff, #fff); }
   `, STOPLIGHT_CSS, ALERT_CSS, GLOW_CSS, TIP_CSS, CONFIRM_CSS, SIDEBAR_COPY_CSS];
 
   constructor() {
@@ -1346,7 +1346,7 @@ class WebtmuxSidebar extends LitElement {
         <div class="sidebar-content" tabindex="0" @keydown=${this.onKeyDown}>
           ${this.modeRow()}
           <h3>tmux</h3>
-          <p style="color: #666; font-size: 16px;">Connecting...</p>
+          <p style="color: var(--wt-c-666666, #666); font-size: 16px;">Connecting...</p>
         </div>
       `;
     }

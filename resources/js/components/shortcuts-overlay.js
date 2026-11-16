@@ -141,7 +141,7 @@ class WebtmuxShortcuts extends LitElement {
     .backdrop {
       position: absolute;
       inset: 0;
-      background: rgba(6, 10, 22, 0.66);
+      background: rgba(var(--wt-c-060a16-rgb, 6, 10, 22), 0.66);
       backdrop-filter: blur(2px);
     }
 
@@ -154,12 +154,12 @@ class WebtmuxShortcuts extends LitElement {
       max-height: calc(100vh - 64px);
       overflow-y: auto;
       box-sizing: border-box;
-      background: #16213e;
-      border: 1px solid #0f3460;
+      background: var(--wt-c-16213e, #16213e);
+      border: 1px solid var(--wt-c-0f3460, #0f3460);
       border-radius: 10px;
       box-shadow: 0 18px 50px rgba(0, 0, 0, 0.6);
       padding: 20px 22px;
-      color: #dfe6f5;
+      color: var(--wt-c-dfe6f5, #dfe6f5);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     }
 
@@ -172,29 +172,29 @@ class WebtmuxShortcuts extends LitElement {
     h2 {
       margin: 0;
       font-size: 17px;
-      color: #e94560;
+      color: var(--wt-c-e94560, #e94560);
       text-transform: uppercase;
       letter-spacing: 1px;
     }
     .close-x {
-      background: #1a1a2e;
-      border: 1px solid #0f3460;
+      background: var(--wt-c-1a1a2e, #1a1a2e);
+      border: 1px solid var(--wt-c-0f3460, #0f3460);
       border-radius: 6px;
-      color: #ccc;
+      color: var(--wt-c-cccccc, #ccc);
       width: 30px;
       height: 30px;
       cursor: pointer;
       font-size: 15px;
       line-height: 1;
     }
-    .close-x:hover { border-color: #e94560; color: #fff; }
+    .close-x:hover { border-color: var(--wt-c-e94560, #e94560); color: var(--wt-c-ffffff, #fff); }
 
     h3 {
       margin: 16px 0 8px;
       font-size: 12px;
       text-transform: uppercase;
       letter-spacing: 0.06em;
-      color: #4a9eff;
+      color: var(--wt-c-4a9eff, #4a9eff);
     }
     h3:first-of-type { margin-top: 0; }
 
@@ -203,7 +203,7 @@ class WebtmuxShortcuts extends LitElement {
       align-items: baseline;
       gap: 12px;
       padding: 5px 0;
-      border-top: 1px solid rgba(15, 52, 96, 0.5);
+      border-top: 1px solid rgba(var(--wt-c-0f3460-rgb, 15, 52, 96), 0.5);
     }
     .keys {
       flex: 0 0 132px;
@@ -211,15 +211,15 @@ class WebtmuxShortcuts extends LitElement {
       flex-wrap: wrap;
       gap: 4px;
     }
-    .desc { color: #b9c4dc; font-size: 13px; }
+    .desc { color: var(--wt-c-b9c4dc, #b9c4dc); font-size: 13px; }
 
     kbd {
-      background: #1a1a2e;
-      border: 1px solid #0f3460;
+      background: var(--wt-c-1a1a2e, #1a1a2e);
+      border: 1px solid var(--wt-c-0f3460, #0f3460);
       border-bottom-width: 2px;
       border-radius: 4px;
       padding: 1px 7px;
-      color: #9fc4ff;
+      color: var(--wt-c-9fc4ff, #9fc4ff);
       font-family: Menlo, Monaco, "Courier New", monospace;
       font-size: 12px;
       white-space: nowrap;
@@ -228,8 +228,8 @@ class WebtmuxShortcuts extends LitElement {
     .foot {
       margin-top: 16px;
       padding-top: 10px;
-      border-top: 1px solid #0f3460;
-      color: #7f8db0;
+      border-top: 1px solid var(--wt-c-0f3460, #0f3460);
+      color: var(--wt-c-7f8db0, #7f8db0);
       font-size: 12px;
     }
   `;

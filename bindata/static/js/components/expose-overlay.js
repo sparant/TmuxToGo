@@ -20,6 +20,7 @@ import { Terminal } from '@xterm/xterm';
 import { CaptureCache, placementKey } from '../capture-cache.js';
 import { matchesWords, appendChar, backspace, phraseText } from '../search.js';
 import { stateStore } from '../state-store.js';
+import { xtermTheme, loadTheme } from '../term-theme.js';
 import { GRID_SIZES, normalizeGrid } from '../expose-density.js';
 import {
   paintWorkClass, workLabel, workTip, WORK_LEGEND,
@@ -74,7 +75,7 @@ class WebtmuxExpose extends LitElement {
       position: fixed;
       inset: 0;
       z-index: 200;
-      background: rgba(10, 12, 24, 0.82);
+      background: rgba(var(--wt-c-0a0c18-rgb, 10, 12, 24), 0.82);
       backdrop-filter: blur(3px);
       display: flex;
       flex-direction: column;
@@ -91,7 +92,7 @@ class WebtmuxExpose extends LitElement {
       left: var(--wt-panel-x, 0px); top: var(--wt-panel-y, 0px);
       width: var(--wt-panel-w, 100vw); height: var(--wt-panel-h, 100vh);
       z-index: 42;
-      background: #10142a;
+      background: var(--wt-c-10142a, #10142a);
       backdrop-filter: none;
       padding: 10px;
     }
@@ -100,7 +101,7 @@ class WebtmuxExpose extends LitElement {
     :host([region][density='2']) .grid { grid-auto-rows: max(110px, calc((var(--wt-panel-h, 100vh) - 110px) / 2)); }
     :host([region][density='3']) .grid { grid-auto-rows: max(90px, calc((var(--wt-panel-h, 100vh) - 110px) / 3)); }
     .head {
-      color: #cfd8ff;
+      color: var(--wt-c-cfd8ff, #cfd8ff);
       font: 13px/1.4 Menlo, Monaco, monospace;
       margin-bottom: 14px;
       display: flex;
@@ -118,14 +119,14 @@ class WebtmuxExpose extends LitElement {
     .head .title {
       font-size: 15px;
       font-weight: 600;
-      color: #eaf0ff;
+      color: var(--wt-c-eaf0ff, #eaf0ff);
     }
     .head kbd {
-      background: #1a1a2e;
-      border: 1px solid #0f3460;
+      background: var(--wt-c-1a1a2e, #1a1a2e);
+      border: 1px solid var(--wt-c-0f3460, #0f3460);
       border-radius: 4px;
       padding: 1px 6px;
-      color: #4a9eff;
+      color: var(--wt-c-4a9eff, #4a9eff);
       font-family: monospace;
       font-size: 12px;
     }
@@ -134,24 +135,24 @@ class WebtmuxExpose extends LitElement {
     }
     /* Live type-ahead filter phrase shown at the top as you type. */
     .head .filter {
-      color: #cfd8ff;
-      background: #1a1a2e;
-      border: 1px solid #4a9eff;
+      color: var(--wt-c-cfd8ff, #cfd8ff);
+      background: var(--wt-c-1a1a2e, #1a1a2e);
+      border: 1px solid var(--wt-c-4a9eff, #4a9eff);
       border-radius: 4px;
       padding: 2px 8px;
     }
     .head .filter b {
-      color: #eaf0ff;
+      color: var(--wt-c-eaf0ff, #eaf0ff);
       font-weight: 600;
     }
     /* Blinking caret after the filter text so it reads as an active input. */
     .head .filter .cur {
-      color: #4a9eff;
+      color: var(--wt-c-4a9eff, #4a9eff);
       animation: wt-blink 1.1s step-end infinite;
     }
     @keyframes wt-blink { 50% { opacity: 0; } }
     .head .typehint {
-      color: #5b6690;
+      color: var(--wt-c-5b6690, #5b6690);
       font-style: italic;
     }
     .sort {
@@ -160,28 +161,28 @@ class WebtmuxExpose extends LitElement {
       gap: 8px;
     }
     .sort .lbl {
-      color: #7f8bb5;
+      color: var(--wt-c-7f8bb5, #7f8bb5);
     }
     .sort .seg {
       display: inline-flex;
-      border: 1px solid #0f3460;
+      border: 1px solid var(--wt-c-0f3460, #0f3460);
       border-radius: 6px;
       overflow: hidden;
     }
     .sort button {
-      background: #1a1a2e;
-      color: #9fb0d8;
+      background: var(--wt-c-1a1a2e, #1a1a2e);
+      color: var(--wt-c-9fb0d8, #9fb0d8);
       border: none;
       padding: 4px 12px;
       font: 12px Menlo, Monaco, monospace;
       cursor: pointer;
     }
     .sort button:not(:last-child) {
-      border-right: 1px solid #0f3460;
+      border-right: 1px solid var(--wt-c-0f3460, #0f3460);
     }
     .sort button.active {
-      background: #0f3460;
-      color: #eaf0ff;
+      background: var(--wt-c-0f3460, #0f3460);
+      color: var(--wt-c-eaf0ff, #eaf0ff);
     }
     /* The grid shows an N×N block at once (density: 2 => 2×2 = 4, 3 => 3×3 = 9)
        and scrolls vertically for the rest. grid-auto-rows is an EXPLICIT
@@ -219,7 +220,7 @@ class WebtmuxExpose extends LitElement {
       cursor: pointer;
       border: 2px solid transparent;
       border-radius: 8px;
-      background: #12131f;
+      background: var(--wt-c-12131f, #12131f);
       overflow: hidden;
       /* Fill the fixed row: frame grows, label stays its natural height. */
       display: flex;
@@ -237,12 +238,12 @@ class WebtmuxExpose extends LitElement {
        never each show their own blue box — the last input to act owns the single
        selector. */
     .tile.cursor {
-      border-color: #4a9eff;
+      border-color: var(--wt-c-4a9eff, #4a9eff);
       box-shadow: 0 6px 22px rgba(0, 0, 0, 0.5);
       transform: translateY(-2px) scale(1.02);
     }
     .tile.current {
-      border-color: #37d17a;
+      border-color: var(--wt-c-37d17a, #37d17a);
     }
     /* Read-only xterm tiles carry a hidden helper textarea; suppress any browser
        focus ring so it can't paint a stray blue outline that mimics the selector. */
@@ -275,8 +276,8 @@ class WebtmuxExpose extends LitElement {
       flex: 1 1 auto;
       min-height: 0;
       overflow: hidden;
-      background: #1a1a2e;
-      border-bottom: 1px solid #0f3460;
+      background: var(--wt-c-1a1a2e, #1a1a2e);
+      border-bottom: 1px solid var(--wt-c-0f3460, #0f3460);
     }
     .tile-screen {
       position: absolute;
@@ -288,7 +289,7 @@ class WebtmuxExpose extends LitElement {
       margin: 0;
       padding: 6px;
       font: 7px/1.1 Menlo, Monaco, monospace;
-      color: #b8c0d8;
+      color: var(--wt-c-b8c0d8, #b8c0d8);
       white-space: pre;
       overflow: hidden;
       width: 100%;
@@ -314,24 +315,24 @@ class WebtmuxExpose extends LitElement {
     .tile-label {
       flex: 0 0 auto;
       padding: 6px 10px;
-      color: #d6ddf5;
+      color: var(--wt-c-d6ddf5, #d6ddf5);
       font: 12px/1.3 Menlo, Monaco, monospace;
       display: flex;
       justify-content: space-between;
       gap: 8px;
     }
     .tile-label .sess {
-      color: #7f8bb5;
+      color: var(--wt-c-7f8bb5, #7f8bb5);
     }
     .tile.current .tile-label .idx {
-      color: #37d17a;
+      color: var(--wt-c-37d17a, #37d17a);
     }
     /* A reader's or a mark's tile (view-item.js): its glyph in the mark colour. */
     .tile.item .tile-label .idx {
-      color: #f0a742;
+      color: var(--wt-c-f0a742, #f0a742);
     }
     .empty {
-      color: #7f8bb5;
+      color: var(--wt-c-7f8bb5, #7f8bb5);
       font: 14px Menlo, Monaco, monospace;
       margin: auto;
     }
@@ -881,7 +882,7 @@ class WebtmuxExpose extends LitElement {
       rows: entry.rows || 24,
       fontSize: 14,
       fontFamily: 'Menlo, Monaco, "Courier New", monospace',
-      theme: { background: '#1a1a2e', foreground: '#eaeaea' },
+      theme: xtermTheme(loadTheme()),   // the terminal theme (term-theme.js)
       scrollback: 0,
       disableStdin: true,
       cursorStyle: 'bar',

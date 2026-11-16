@@ -60,14 +60,14 @@ class WebtmuxRegionHead extends LitElement {
       flex: 0 0 auto;
       box-sizing: border-box;
       padding: 0 6px 0 10px;
-      background: #0b0f1c;
-      border-bottom: 1px solid #16213e;
+      background: var(--wt-c-0b0f1c, #0b0f1c);
+      border-bottom: 1px solid var(--wt-c-16213e, #16213e);
       font: 11.5px Menlo, Monaco, "Courier New", monospace;
-      color: #6b7690;
+      color: var(--wt-c-6b7690, #6b7690);
       user-select: none;
       overflow: hidden;
     }
-    :host([focused]) { color: #b8f1ff; }
+    :host([focused]) { color: var(--wt-c-b8f1ff, #b8f1ff); }
     .work { display: flex; align-items: center; gap: 5px; flex: 0 0 auto; }
     ::slotted(*) { flex: 0 0 auto; }
     .label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -77,17 +77,17 @@ class WebtmuxRegionHead extends LitElement {
       display: flex; align-items: center; justify-content: center;
       width: 26px; height: 20px; padding: 0;
       border-radius: 6px;
-      border: 2px solid rgba(160, 190, 245, 0.85);
-      background: rgba(9, 13, 28, 0.9);
-      color: #e2e9fb; cursor: pointer; line-height: 1; font-size: 13px;
+      border: 2px solid rgba(var(--wt-c-a0bef5-rgb, 160, 190, 245), 0.85);
+      background: rgba(var(--wt-c-090d1c-rgb, 9, 13, 28), 0.9);
+      color: var(--wt-c-e2e9fb, #e2e9fb); cursor: pointer; line-height: 1; font-size: 13px;
       opacity: 0; pointer-events: none;
       transition: opacity 0.12s, transform 0.1s, border-color 0.12s, background 0.12s;
       box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
     }
     :host([near]) .tbtn { opacity: 1; pointer-events: auto; }
-    .tbtn:hover { transform: scale(1.12); border-color: #7cc0ff; background: rgba(20, 28, 54, 0.95); color: #fff; }
+    .tbtn:hover { transform: scale(1.12); border-color: var(--wt-c-7cc0ff, #7cc0ff); background: rgba(var(--wt-c-141c36-rgb, 20, 28, 54), 0.95); color: var(--wt-c-ffffff, #fff); }
     .tbtn.close { border-color: rgba(233, 69, 96, 0.7); }
-    .tbtn.close:hover { border-color: #e94560; background: #e94560; color: #fff; }
+    .tbtn.close:hover { border-color: var(--wt-c-e94560, #e94560); background: var(--wt-c-e94560, #e94560); color: var(--wt-c-ffffff, #fff); }
   `, STOPLIGHT_CSS, TIP_CSS];
 
   constructor() {

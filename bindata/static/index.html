@@ -40,7 +40,7 @@
     }
     /* Terminal colours (term-theme.js applyThemeCss sets these at boot and on a
        theme change); the soft theme's values until then. */
-    :root { --term-bg: #1f1e1d; --term-fg: #e3e0d8; }
+    :root { --term-bg: var(--wt-c-1f1e1d, #1f1e1d); --term-fg: var(--wt-c-e3e0d8, #e3e0d8); }
 
     :root {
       /* Width each right-edge panel occupies (0 when closed): the windows sidebar
@@ -78,14 +78,14 @@
       left: var(--wt-panel-x); top: var(--wt-panel-y);
       width: var(--wt-panel-w); height: var(--wt-panel-h);
       z-index: 20;
-      background: #10142a;
+      background: var(--wt-c-10142a, #10142a);
     }
     html, body {
       margin: 0;
       padding: 0;
       height: 100%;
       overflow: hidden;
-      background: #1a1a2e;
+      background: var(--wt-c-1a1a2e, #1a1a2e);
       /* Every scrollbar, form control and default UA colour in here is a DARK-theme
          one. Without this the browser assumes light and paints its own widgets to
          match — which is where the white bar down the side of the terminal came from:
@@ -207,34 +207,34 @@
     }
     .reader-preview.on { visibility: visible; }
     .reader-preview-term { flex: 1; min-width: 0; min-height: 0; }
-    .reader-icon { color: #f0a742; }
-    .reader-status { color: #8fa3c8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .reader-icon { color: var(--wt-c-f0a742, #f0a742); }
+    .reader-status { color: var(--wt-c-8fa3c8, #8fa3c8); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .reader-new {
       font: inherit;
-      color: #16213e;
-      background: #f0a742;
+      color: var(--wt-c-16213e, #16213e);
+      background: var(--wt-c-f0a742, #f0a742);
       border: 0;
       border-radius: 9px;
       padding: 1px 8px;
       cursor: pointer;
     }
-    .reader-new:hover { background: #ffc66b; }
+    .reader-new:hover { background: var(--wt-c-ffc66b, #ffc66b); }
     /* Beside it, taking back the last re-read you asked for (ReaderView.undoReload). */
     .reader-undo {
       font: inherit;
-      color: #cfe0ff;
+      color: var(--wt-c-cfe0ff, #cfe0ff);
       background: transparent;
-      border: 1px solid #2c5a94;
+      border: 1px solid var(--wt-c-2c5a94, #2c5a94);
       border-radius: 9px;
       padding: 0 8px;
       margin-left: 4px;
       cursor: pointer;
     }
-    .reader-undo:hover { background: #2c5a94; }
+    .reader-undo:hover { background: var(--wt-c-2c5a94, #2c5a94); }
     /* A marked line (scrollback-marks.js): a band across it, an edge on its left. */
     .reader-term .wt-mark {
       background: rgba(240, 167, 66, 0.14);
-      box-shadow: inset 3px 0 0 #f0a742;
+      box-shadow: inset 3px 0 0 var(--wt-c-f0a742, #f0a742);
       pointer-events: none;
     }
     .reader-body {
@@ -247,18 +247,18 @@
     .reader-term { height: 100%; }
     .reader-term .xterm .xterm-viewport { scrollbar-width: thin; }
     .reader-term .xterm .xterm-viewport::-webkit-scrollbar { display: block; width: 10px; }
-    .reader-term .xterm .xterm-viewport::-webkit-scrollbar-thumb { background: #2c5a94; border-radius: 5px; }
+    .reader-term .xterm .xterm-viewport::-webkit-scrollbar-thumb { background: var(--wt-c-2c5a94, #2c5a94); border-radius: 5px; }
     /* The header strip (components/region-head.js) only exists while split: a lone
        view looks exactly as it always did. */
     webtmux-region-head { display: none; }
     #app.split-active webtmux-region-head { display: flex; }
     .divider {
       flex: 0 0 4px;
-      background: #0f3460;
+      background: var(--wt-c-0f3460, #0f3460);
     }
     .divider.row { cursor: col-resize; }
     .divider.col { cursor: row-resize; }
-    .divider:hover { background: #2c5a94; }
+    .divider:hover { background: var(--wt-c-2c5a94, #2c5a94); }
     /* The FOCUSED view — the one every switcher changes — wears a frame, drawn the way
        the help overlay outlines what it is explaining (a rounded line with a soft
        halo), in cyan rather than the overlay's amber so the two never read as the
@@ -270,9 +270,9 @@
       position: absolute;
       inset: 1px;
       z-index: 15;
-      border: 2px solid #4fd6ff;
+      border: 2px solid var(--wt-c-4fd6ff, #4fd6ff);
       border-radius: 6px;
-      box-shadow: 0 0 0 3px rgba(79, 214, 255, 0.22), inset 0 0 14px rgba(79, 214, 255, 0.16);
+      box-shadow: 0 0 0 3px rgba(var(--wt-c-4fd6ff-rgb, 79, 214, 255), 0.22), inset 0 0 14px rgba(var(--wt-c-4fd6ff-rgb, 79, 214, 255), 0.16);
       pointer-events: none;
     }
     /* The view under the pointer, while split: the dashed cyan border a hovered
@@ -284,7 +284,7 @@
       position: absolute;
       inset: 1px;
       z-index: 15;
-      border: 2px dashed #4fd6ff;
+      border: 2px dashed var(--wt-c-4fd6ff, #4fd6ff);
       border-radius: 6px;
       pointer-events: none;
     }
@@ -296,9 +296,9 @@
       position: absolute;
       inset: 1px;
       z-index: 15;
-      border: 2px solid #4fd6ff;
+      border: 2px solid var(--wt-c-4fd6ff, #4fd6ff);
       border-radius: 6px;
-      box-shadow: 0 0 0 3px rgba(79, 214, 255, 0.22), inset 0 0 14px rgba(79, 214, 255, 0.16);
+      box-shadow: 0 0 0 3px rgba(var(--wt-c-4fd6ff-rgb, 79, 214, 255), 0.22), inset 0 0 14px rgba(var(--wt-c-4fd6ff-rgb, 79, 214, 255), 0.16);
       pointer-events: none;
       animation: holds-hovered-throb 0.9s ease-in-out infinite alternate;
     }
@@ -324,9 +324,9 @@
       position: absolute;
       inset: 1px;
       z-index: 15;
-      border: 2px solid #4fd6ff;
+      border: 2px solid var(--wt-c-4fd6ff, #4fd6ff);
       border-radius: 6px;
-      box-shadow: 0 0 0 3px rgba(79, 214, 255, 0.22), inset 0 0 14px rgba(79, 214, 255, 0.16);
+      box-shadow: 0 0 0 3px rgba(var(--wt-c-4fd6ff-rgb, 79, 214, 255), 0.22), inset 0 0 14px rgba(var(--wt-c-4fd6ff-rgb, 79, 214, 255), 0.16);
       pointer-events: none;
       animation: holds-hovered-throb 0.9s ease-in-out infinite alternate;
     }
@@ -342,9 +342,9 @@
       z-index: 20;
       padding: 2px 8px;
       border-radius: 4px;
-      background: rgba(9, 13, 28, 0.88);
-      border: 1px solid #4fd6ff;
-      color: #bdeeff;
+      background: rgba(var(--wt-c-090d1c-rgb, 9, 13, 28), 0.88);
+      border: 1px solid var(--wt-c-4fd6ff, #4fd6ff);
+      color: var(--wt-c-bdeeff, #bdeeff);
       font: 11px Menlo, Monaco, "Courier New", monospace;
       pointer-events: none;
     }
@@ -371,15 +371,15 @@
       z-index: 16;
       display: flex;
       background: var(--term-bg);
-      border: 2px solid #4fd6ff;
+      border: 2px solid var(--wt-c-4fd6ff, #4fd6ff);
       border-radius: 6px;
-      box-shadow: 0 0 0 3px rgba(79, 214, 255, 0.22), inset 0 0 14px rgba(79, 214, 255, 0.16);
+      box-shadow: 0 0 0 3px rgba(var(--wt-c-4fd6ff-rgb, 79, 214, 255), 0.22), inset 0 0 14px rgba(var(--wt-c-4fd6ff-rgb, 79, 214, 255), 0.16);
       animation: buffer-preview-throb 0.9s ease-in-out infinite alternate;
       pointer-events: none;
     }
     @keyframes buffer-preview-throb {
-      from { border-color: #4fd6ff; }
-      to { border-color: rgba(79, 214, 255, 0.25); }
+      from { border-color: var(--wt-c-4fd6ff, #4fd6ff); }
+      to { border-color: rgba(var(--wt-c-4fd6ff-rgb, 79, 214, 255), 0.25); }
     }
     @media (prefers-reduced-motion: reduce) {
       .buffer-preview { animation: none; border-style: dashed; }
@@ -401,9 +401,9 @@
       bottom: 6px;
       padding: 2px 8px;
       border-radius: 4px;
-      background: rgba(9, 13, 28, 0.88);
-      border: 1px solid #4fd6ff;
-      color: #bdeeff;
+      background: rgba(var(--wt-c-090d1c-rgb, 9, 13, 28), 0.88);
+      border: 1px solid var(--wt-c-4fd6ff, #4fd6ff);
+      color: var(--wt-c-bdeeff, #bdeeff);
       font: 11px Menlo, Monaco, "Courier New", monospace;
       pointer-events: none;
     }
@@ -411,14 +411,14 @@
        tab lifts — a drop target the pointer has to FIND first is one nobody discovers,
        and the region under the pointer can only speak for itself (dragover). */
     #app.recent-drag .region:not(.reader-region) {
-      outline: 1px dashed #2c5a94;
+      outline: 1px dashed var(--wt-c-2c5a94, #2c5a94);
       outline-offset: -2px;
     }
     /* …and the one under the pointer says so properly. Declared after .previewing so
        that, on the same specificity, the drop label wins the ::after — a drag cancels
        any browse, but the class can still be on the element for a frame. */
     #app.recent-drag .region.drop-target {
-      outline: 2px solid #4a9eff;
+      outline: 2px solid var(--wt-c-4a9eff, #4a9eff);
       outline-offset: -2px;
     }
     #app.recent-drag .region.drop-target::after {
@@ -429,9 +429,9 @@
       z-index: 20;
       padding: 2px 8px;
       border-radius: 4px;
-      background: rgba(9, 13, 28, 0.9);
-      border: 1px solid #4a9eff;
-      color: #cfe0ff;
+      background: rgba(var(--wt-c-090d1c-rgb, 9, 13, 28), 0.9);
+      border: 1px solid var(--wt-c-4a9eff, #4a9eff);
+      color: var(--wt-c-cfe0ff, #cfe0ff);
       font: 11px Menlo, Monaco, "Courier New", monospace;
       pointer-events: none;
     }

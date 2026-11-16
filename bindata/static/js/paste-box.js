@@ -13,14 +13,14 @@ export function openPasteBox(onText) {
   wrap.style.cssText = `position: fixed; inset: 0; z-index: 30001; background: rgba(0,0,0,0.6);
     display: flex; align-items: flex-start; justify-content: center; padding-top: 12vh;`;
   const card = doc.createElement('div');
-  card.style.cssText = `background: #16213e; border: 1px solid #4a9eff; border-radius: 12px;
-    padding: 12px; width: min(92vw, 520px); box-sizing: border-box; color: #ccc;
+  card.style.cssText = `background: var(--wt-c-16213e, #16213e); border: 1px solid var(--wt-c-4a9eff, #4a9eff); border-radius: 12px;
+    padding: 12px; width: min(92vw, 520px); box-sizing: border-box; color: var(--wt-c-cccccc, #ccc);
     font: 14px -apple-system, system-ui, sans-serif;`;
   card.innerHTML = '<div style="margin-bottom:8px">Long-press the box and choose <b>Paste</b>.</div>';
   const ta = doc.createElement('textarea');
   ta.rows = 4;
-  ta.style.cssText = `width: 100%; box-sizing: border-box; background: #1a1a2e; color: #fff;
-    border: 1px solid #0f3460; border-radius: 6px; padding: 8px; font: 14px Menlo, monospace;`;
+  ta.style.cssText = `width: 100%; box-sizing: border-box; background: var(--wt-c-1a1a2e, #1a1a2e); color: var(--wt-c-ffffff, #fff);
+    border: 1px solid var(--wt-c-0f3460, #0f3460); border-radius: 6px; padding: 8px; font: 14px Menlo, monospace;`;
   const row = doc.createElement('div');
   row.style.cssText = 'display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px;';
   const btn = (label, fn) => {
@@ -28,7 +28,7 @@ export function openPasteBox(onText) {
     b.type = 'button';
     b.textContent = label;
     b.dataset.action = label.toLowerCase();
-    b.style.cssText = `background: #0f3460; color: #fff; border: 1px solid #4a9eff;
+    b.style.cssText = `background: var(--wt-c-0f3460, #0f3460); color: var(--wt-c-ffffff, #fff); border: 1px solid var(--wt-c-4a9eff, #4a9eff);
       border-radius: 6px; padding: 8px 16px; font: inherit;`;
     b.addEventListener('click', fn);
     return b;
