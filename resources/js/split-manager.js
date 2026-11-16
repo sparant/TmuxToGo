@@ -334,6 +334,21 @@ export class SplitManager {
     return true;
   }
 
+  // A native host's paste (host bridge `paste`, host-bridge.js): pasteText's rules —
+  // the focused pane, out of copy mode first, refused read-only — and the ring told,
+  // as a paste of the clipboard is; but typed through xterm's paste, so a program
+  // that asked for bracketed paste gets it wrapped and line ends arrive as a
+  // terminal's CR. The page's own pastes are left as they are.
+  pasteFromHost(text, unit = this.focusedUnit) {
+    const s = String(text ?? '');
+    if (!s || !unit?.terminal) return false;
+    if (this.readOnly) { this.showNotice('Read-only server — pasting into a pane is off.'); return false; }
+    if (unit.inCopyMode) unit.exitCopyMode();
+    unit.terminal.paste(s);
+    copyBuffers.pasted(s);
+    return true;
+  }
+
   // Paste the SYSTEM clipboard (what another app copied). Reading it is allowed
   // in a secure context (https, or localhost — the usual tunnel) from inside a
   // tap; iOS then shows its own small "Paste" confirmation. Where it is missing or

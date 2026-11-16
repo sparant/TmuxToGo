@@ -3,6 +3,7 @@
 // bottom-bar.js.
 import { LitElement, html, css } from 'lit';
 import { BOTTOM_BAR_EVENT, loadBottomBar, setBottomBar } from '../bottom-bar.js';
+import { hostInput } from '../host-input.js';
 
 class WebtmuxMobileControls extends LitElement {
   static properties = {
@@ -267,11 +268,16 @@ class WebtmuxMobileControls extends LitElement {
       this.layout = e.detail;
     });
 
-    this.hidden = !loadBottomBar();
-    window.addEventListener(BOTTOM_BAR_EVENT, (e) => {
-      this.hidden = !e.detail?.on;
+    // Shown when this browser picked it, and never while a native host supplies
+    // the keyboard (host bridge hostInput): the host has its own key row. The
+    // pick is kept, so the bar comes back when the host gives the keyboard up.
+    this._picked = loadBottomBar();
+    const show = () => {
+      this.hidden = !this._picked || hostInput.on;
       if (this.hidden) this.showPaneSelector = this.showSessionSelector = false;
-    });
+    };
+    window.addEventListener(BOTTOM_BAR_EVENT, (e) => { this._picked = !!e.detail?.on; show(); });
+    hostInput.subscribe(show);
   }
 
   render() {

@@ -35,8 +35,10 @@ export function revealDelta({ bottom, visibleTop, visibleBottom, margin = REVEAL
   return 0;
 }
 
-// Wire it up. `focusedUnit()` returns the TerminalUnit being typed into.
-export function installKeyboardFollow(focusedUnit, { win = globalThis.window, doc = globalThis.document } = {}) {
+// Wire it up. `focusedUnit()` returns the TerminalUnit being typed into. While
+// `active()` is false nothing is done: a native host that supplies the keyboard
+// (host bridge hostInput) places its own keyboard and the page beside it.
+export function installKeyboardFollow(focusedUnit, { win = globalThis.window, doc = globalThis.document, active = () => true } = {}) {
   const vv = win?.visualViewport;
   if (!vv) return () => {};
   let wasUp = false;
@@ -59,6 +61,7 @@ export function installKeyboardFollow(focusedUnit, { win = globalThis.window, do
 
   let openTimers = [];
   const onResize = () => {
+    if (!active()) { openTimers.forEach(clearTimeout); wasUp = false; return; }
     if (vv.scale > 1.01) return;                 // pinch-zoomed: not a keyboard
     const up = keyboardUp(win.innerHeight, vv.height);
     if (up && !wasUp) {
@@ -80,7 +83,7 @@ export function installKeyboardFollow(focusedUnit, { win = globalThis.window, do
   // Typing: once the echo has moved the cursor, make sure its line shows.
   let typeTimer = null;
   const onInput = (e) => {
-    if (!wasUp || !e.target?.classList?.contains('xterm-helper-textarea')) return;
+    if (!wasUp || !active() || !e.target?.classList?.contains('xterm-helper-textarea')) return;
     clearTimeout(typeTimer);
     typeTimer = setTimeout(() => reveal(cursorBottom()), 150);
   };

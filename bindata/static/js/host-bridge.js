@@ -1,10 +1,10 @@
-// The host bridge, version 1: how an app that shows this page in a web view (the
+// The host bridge, version 2: how an app that shows this page in a web view (the
 // iPhone app's WKWebView) tells the page what layout to use, drives it with named
 // commands, and learns its state. The contract is in README.md ("Host bridge").
 //
 //   app → page, before load   window.__webtmuxHostInit = { v: 1, profile: {…} }
 //   page → app                window.webkit.messageHandlers.webtmuxHost.postMessage(msg)
-//                             { type: 'hello', bridge: 1, commands: [...], features: [...], state }
+//                             { type: 'hello', bridge: 2, commands: [...], features: [...], state }
 //                             { type: 'state', state }   (on change, one per frame)
 //                             { type: 'profile', profile, layout }   (after each setProfile)
 //   app → page, after load    window.webtmuxHost.setProfile(p)
@@ -27,11 +27,17 @@
 //
 // The panel region (panelRegion, hinge, showPanel, state.panel) is panel-host.js,
 // injected as `panels`; its geometry is panel-region.js.
+//
+// Version 2 adds input (host-input.js): the commands key, text and paste, the
+// profile flag hostInput and the state field inputTarget. Nothing version 1
+// defined changed. The DOM side of key delivery and focus tracking is injected as
+// `input`.
 import { createPanelHost } from './panel-host.js';
+import { hostInput, keyEventInit, createInputHost } from './host-input.js';
 
-export const BRIDGE_VERSION = 1;
+export const BRIDGE_VERSION = 2;
 
-export const COMMANDS = Object.freeze(['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel']);
+export const COMMANDS = Object.freeze(['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste']);
 export const HOST_CONTROLS = Object.freeze(['status', 'tools', 'mode', 'sidebar']);
 export const PANELS = Object.freeze(['sidebar', 'preview', 'expose', 'none']);
 export const TOOLBARS = Object.freeze(['full', 'recents']);
@@ -57,6 +63,7 @@ export const DEFAULT_PROFILE = Object.freeze({
   panelRegion: null,
   hinge: null,
   blocked: Object.freeze([]),
+  hostInput: false,
 });
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -94,15 +101,17 @@ export function normalizeProfile(p) {
     blocked: Array.isArray(p.blocked)
       ? p.blocked.map(rect).filter((r) => r && r.width > 0 && r.height > 0).slice(0, MAX_BLOCKED)
       : [],
+    hostInput: p.hostInput === true,
   };
 }
 
 // A deep copy, so what the host is given can never alias what the page uses.
 const copy = (v) => (v == null ? null : JSON.parse(JSON.stringify(v)));
 
-// The version-1 state, read off the toolbar (what the page's own buttons show), and
-// the panel region's `panel` off `panels` (panel-host.js) when there is one.
-export function readState(manager, panels = null) {
+// The state, read off the toolbar (what the page's own buttons show), the panel
+// region's `panel` off `panels` (panel-host.js) when there is one, and where typing
+// goes off `input` (version 2).
+export function readState(manager, panels = null, input = null) {
   const tb = manager?.toolbar || {};
   const link = tb.linkState;
   return {
@@ -119,6 +128,9 @@ export function readState(manager, panels = null) {
     // The status (link) menu is open — by openStatus, the page's gear, or anything
     // else; closed by a second openStatus, the gear, or a tap outside it.
     statusOpen: !!tb.linkMenuOpen,
+    // Version 2: where typing goes — 'field' (a text field of the page has focus),
+    // 'terminal' (a terminal or reader view is focused), 'none' (no view yet).
+    inputTarget: typeof input?.target === 'function' ? input.target(manager) : (manager?.focusedView ? 'terminal' : 'none'),
   };
 }
 
@@ -137,10 +149,17 @@ export function findHandler(win) {
 // __webtmuxHostInit; `schedule` runs a callback on the next frame; `root` is the
 // element whose style takes the --wt-host-inset-* variables (document.documentElement);
 // `panels` is the panel region (panel-host.js), which then sets those variables itself
-// — widened to keep out of the region — and answers showPanel.
-export function createHostBridge({ handler, init = null, schedule = (fn) => setTimeout(fn, 16), root = null, panels = null }) {
+// — widened to keep out of the region — and answers showPanel. `input` delivers
+// keys and says where typing goes (host-input.js createInputHost); `flag` is the
+// page's hostInput flag the profile sets.
+export function createHostBridge({
+  handler, init = null, schedule = (fn) => setTimeout(fn, 16), root = null, panels = null, input = null, flag = hostInput,
+}) {
   let manager = null;
   let profile = normalizeProfile(isObj(init) ? init.profile : null);
+  // The init profile's hostInput holds from the start: the terminals are built (and
+  // would take the keyboard as they open) before the page attaches the bridge.
+  flag?.set(profile.hostInput);
   let lastSent = null;     // JSON of the last state the host was told
   let pending = false;     // a state message is scheduled for the next frame
   let announced = false;
@@ -157,12 +176,13 @@ export function createHostBridge({ handler, init = null, schedule = (fn) => setT
       for (const s of SIDES) root.style.setProperty(`--wt-host-inset-${s}`, `${profile.insets[s]}px`);
     }
     if (manager?.toolbar) manager.toolbar.hostProfile = profile;
+    flag?.set(profile.hostInput);
   };
 
   const flush = () => {
     pending = false;
     if (!announced || !manager) return;
-    const state = readState(manager, panels);
+    const state = readState(manager, panels, input);
     const json = JSON.stringify(state);
     if (json === lastSent) return;
     lastSent = json;
@@ -178,7 +198,7 @@ export function createHostBridge({ handler, init = null, schedule = (fn) => setT
   const announce = () => {
     if (announced) return;
     announced = true;
-    const state = readState(manager, panels);
+    const state = readState(manager, panels, input);
     lastSent = JSON.stringify(state);
     // `features` (added with the panel region, still bridge 1): what this page can do
     // beyond the commands, so a host knows before it relies on it. panelRegion and
@@ -210,6 +230,8 @@ export function createHostBridge({ handler, init = null, schedule = (fn) => setT
     attach(m) {
       manager = m;
       panels?.attach(m, scheduleState);
+      // Focus moving in or out of a text field changes inputTarget.
+      input?.watch?.(scheduleState);
       applyProfile();
       const tb = m?.toolbar;
       if (tb) {
@@ -265,6 +287,29 @@ export function createHostBridge({ handler, init = null, schedule = (fn) => setT
           // True when the region now shows it; false with no region in the profile.
           return panels ? panels.show(panel) : false;
         }
+        // Version 2: input. Each takes one argument and answers false for a bad one.
+        case 'key': {
+          // { key, ctrl, alt, shift, meta, repeat }: delivered as a real key to the
+          // focused view (host-input.js). True when a view took it.
+          const ev = keyEventInit(args);
+          return !!ev && !!input && input.key(manager, ev) === true;
+        }
+        case 'text': {
+          // Typed text (the system keyboard, dictation) into the focused terminal,
+          // through xterm's input path, so copy mode's arbiter, a borrowed preview and
+          // the read-only guard apply as to typing. A reader takes no input.
+          const view = manager.focusedView;
+          if (typeof args !== 'string' || !args || typeof view?.sendInput !== 'function'
+              || typeof view.terminal?.input !== 'function') return false;
+          view.terminal.input(args, true);
+          return !manager.readOnly;
+        }
+        case 'paste':
+          // A paste into the focused pane, the page's paste path (out of copy mode
+          // first, refused read-only), wrapped for bracketed paste when the program
+          // asked for it.
+          if (typeof args !== 'string' || !args || typeof manager.pasteFromHost !== 'function') return false;
+          return manager.pasteFromHost(args) === true;
         default:
           return false;
       }
@@ -272,7 +317,7 @@ export function createHostBridge({ handler, init = null, schedule = (fn) => setT
 
     // The current state, on demand (the same object a state message carries).
     getState() {
-      return manager ? readState(manager, panels) : null;
+      return manager ? readState(manager, panels, input) : null;
     },
   };
   return bridge;
@@ -297,6 +342,7 @@ export function installHostBridge(win = globalThis) {
     },
     root: win.document?.documentElement || null,
     panels: createPanelHost({ win }),
+    input: createInputHost({ win }),
   });
   const api = {
     version: BRIDGE_VERSION,

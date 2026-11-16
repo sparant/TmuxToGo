@@ -1,11 +1,14 @@
-// Verification driver: the host bridge, version 1 (resources/js/host-bridge.js).
+// Verification driver: the host bridge, version 1 (resources/js/host-bridge.js), on a
+// version-2 page (version 2 adds input, checked by verify-host-input.js; nothing here
+// changed but the version number and the three commands appended to the list).
 //
 // A fake native host — window.webkit.messageHandlers.webtmuxHost, installed before
 // the page loads, recording every message — and __webtmuxHostInit with the closed-
 // Duo profile (recents only, all four controls hosted). At phone width with touch
 // (402×874) and at desktop width (1400×860):
 //
-//   • hello arrives once, soon after load, with version 1, the five commands and the
+//   • hello arrives once, soon after load, with version 2, the five version-1 commands
+//     (then key, text, paste) and the
 //     state the toolbar drew; window.webtmuxHost is there;
 //   • the recents profile hides exactly the hosted controls and keeps the strip;
 //   • every command changes the page and is answered in a state message: the
@@ -218,8 +221,8 @@ async function hostedRun(browser, label, opts, touch, errors) {
   check(`${label}: hello arrives exactly once`, hellos.length === 1, `hellos=${hellos.length} msgs=${all.length}`);
   check(`${label}: …first, and within 3 s of the DOM being ready`, all[0]?.m.type === 'hello' && hellos[0].at - dcl < 3000,
     `after ${hellos[0] ? Math.round(hellos[0].at - dcl) : '?'} ms`);
-  check(`${label}: hello says bridge 1 and lists the five commands`, h?.bridge === 1
-    && JSON.stringify(h.commands) === JSON.stringify(['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel']), JSON.stringify(h?.commands));
+  check(`${label}: hello says bridge 2 and lists the five version-1 commands first`, h?.bridge === 2
+    && JSON.stringify(h.commands.slice(0, 5)) === JSON.stringify(['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel']), JSON.stringify(h?.commands));
   const st = h?.state || {};
   check(`${label}: hello's state has the version-1 fields`, typeof st.copyMode === 'boolean' && typeof st.bufferCount === 'number'
     && typeof st.sidebarOpen === 'boolean' && typeof st.toolsOpen === 'boolean' && typeof st.previewCount === 'number'
@@ -227,7 +230,7 @@ async function hostedRun(browser, label, opts, touch, errors) {
   const t0 = await truth(page);
   check(`${label}: …and it is the page's state`, st.sidebarOpen === t0.sidebarOpen && st.copyMode === t0.copyMode && st.toolsOpen === t0.toolsOpen,
     `${JSON.stringify(st)} vs ${JSON.stringify(t0)}`);
-  check(`${label}: window.webtmuxHost is version 1`, await page.evaluate(() => window.webtmuxHost?.version === 1));
+  check(`${label}: window.webtmuxHost is version 2`, await page.evaluate(() => window.webtmuxHost?.version === 2));
 
   // ---- the recents profile ----
   let c = await controls(page);
@@ -548,8 +551,8 @@ async function additionsRun(browser, errors) {
   // ---- profileEcho ----
   const h = (await msgs(page)).find((x) => x.m.type === 'hello')?.m;
   check(`${label}: hello lists the features profileEcho, statusOpen, blocked (and panelRegion)`,
-    ['panelRegion', 'profileEcho', 'statusOpen', 'blocked'].every((f) => h?.features?.includes(f)) && h?.bridge === 1, JSON.stringify(h?.features));
-  const want = { toolbar: 'recents', hostControls: ALL, insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null, blocked: [CAMERA] };
+    ['panelRegion', 'profileEcho', 'statusOpen', 'blocked'].every((f) => h?.features?.includes(f)) && h?.bridge === 2, JSON.stringify(h?.features));
+  const want = { toolbar: 'recents', hostControls: ALL, insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null, blocked: [CAMERA], hostInput: false };
   check(`${label}: hello.profile is the init profile as applied (junk dropped, bad inset 0)`, JSON.stringify(h?.profile) === JSON.stringify(want), JSON.stringify(h?.profile));
   check(`${label}: hello.layout has the camera honoured: toolbar beside it, terminal under it`,
     JSON.stringify(h?.layout?.toolbar) === JSON.stringify({ x: 0, y: 0, width: 382, height: 82 })

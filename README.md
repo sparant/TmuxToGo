@@ -1183,7 +1183,9 @@ never learns a device name: the profile describes capabilities. Code:
 only a native host can register. Otherwise nothing is installed, no global is defined and
 the page is exactly as before: no URL, storage key or server option turns it on.
 
-**Version 1.**
+**Version 1**, and **version 2**, which adds input (the `key`, `text` and `paste` commands,
+the `hostInput` profile field and the `inputTarget` state field; see *Input*) and changes
+nothing version 1 defined. This page says `bridge: 2`.
 
 - **App → page, before load:** a user script at document start sets
   `window.__webtmuxHostInit = { v: 1, profile: {…} }`. Optional: without it the profile is
@@ -1192,16 +1194,18 @@ the page is exactly as before: no URL, storage key or server option turns it on.
   - `hello`, once per page load, after the page has built its toolbar and drawn it once
     with the init profile applied (tens of ms after `DOMContentLoaded`):
     ```json
-    { "type": "hello", "bridge": 1,
-      "commands": ["toggleSidebar", "toggleCopyMode", "toggleTools", "openStatus", "showPanel"],
+    { "type": "hello", "bridge": 2,
+      "commands": ["toggleSidebar", "toggleCopyMode", "toggleTools", "openStatus", "showPanel",
+                   "key", "text", "paste"],
       "features": ["panelRegion", "profileEcho", "statusOpen", "blocked"],
       "state": { "copyMode": false, "bufferCount": 0, "sidebarOpen": false, "toolsOpen": false,
                  "previewCount": 0, "previewHidden": false, "link": "live", "panel": null,
-                 "statusOpen": false },
+                 "statusOpen": false, "inputTarget": "terminal" },
       "profile": { "toolbar": "recents", "hostControls": ["status", "tools", "mode", "sidebar"],
                    "insets": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
                    "panelRegion": null, "hinge": null,
-                   "blocked": [{ "x": 382, "y": 0, "width": 84, "height": 82 }] },
+                   "blocked": [{ "x": 382, "y": 0, "width": 84, "height": 82 }],
+                   "hostInput": true },
       "layout": { "viewport": { "width": 466, "height": 562 },
                   "toolbar": { "x": 0, "y": 0, "width": 382, "height": 82 },
                   "terminal": { "x": 0, "y": 82, "width": 466, "height": 480 },
@@ -1236,7 +1240,7 @@ the page is exactly as before: no URL, storage key or server option turns it on.
     never reloads the page.
   - `command(name, args)` runs synchronously and returns `true` when the page acted, `false`
     for a name it does not know, a bad argument, or before the page is up.
-  - `getState()` returns the current state object; `version` is `1`.
+  - `getState()` returns the current state object; `version` is the bridge version (`2`).
   - `getProfile()` (feature `profileEcho`) returns the profile as applied; `getLayout()`
     the current layout object. Both are copies, so changing them changes nothing.
 
@@ -1250,7 +1254,8 @@ gear's connection state), `panel` (what the panel region shows: `null` with no r
 the profile, `none` for a region showing nothing, else `sidebar`, `preview` or `expose`),
 `statusOpen` (feature `statusOpen`: the status menu is open — whatever opened it, the
 `openStatus` command or the page's own gear; it closes by `openStatus` again, the gear, or a
-tap outside the menu; the page has no Escape key binding for it).
+tap outside the menu; the page has no Escape key binding for it), `inputTarget` (version 2:
+`field`, `terminal` or `none` — where typing goes; see *Input*).
 
 **Profile fields.**
 
@@ -1262,6 +1267,7 @@ tap outside the menu; the page has no Escape key binding for it).
 | `panelRegion` | `null` or `{ x, y, width, height }` in CSS px | `null` | the terminals keep out of it and one panel fills it (see *Panel region*) |
 | `hinge` | `null` or `{ x, y, width, height }` in CSS px | `null` | with a `panelRegion`: kept empty, the terminals keep out of it too; alone, nothing |
 | `blocked` | array of `{ x, y, width, height }` in CSS px | `[]` | nothing of the page is drawn under them (see *Blocked rectangles*) |
+| `hostInput` | `true`, `false` | `false` | version 2: the app supplies the keyboard (see *Input*); only `true` turns it on |
 
 **The applied profile** (`profileEcho`: `hello.profile`, the `profile` message, `getProfile()`)
 has every field above, each sanitised: an unknown `toolbar` is `full`; `hostControls` keeps
@@ -1292,7 +1298,8 @@ own button does), `openStatus` (opens the status menu; called again, closes it),
 `showPanel(name)` with `name` one of `sidebar`, `preview`, `expose`, `none`, passed as the
 second argument (`command('showPanel', 'sidebar')`): `true` when the panel region now shows
 that panel (or nothing, for `none`), `false` for any other name, when the profile has no
-usable `panelRegion`, or before the page is up.
+usable `panelRegion`, or before the page is up. Version 2: `key`, `text`, `paste` (see
+*Input*).
 
 **Panel region.** For a screen split in two (an open foldable: terminals in one half, a
 panel in the other, a hinge between). Code: `resources/js/panel-region.js` (geometry),
@@ -1380,6 +1387,61 @@ cut-out, when the app lets the web view draw under them. Before this the only to
   — the panel still fills the whole region, so the app sizes the region to what is usable (as
   it already does for the region's insets). Rectangles on the terminal side follow the rule
   within that side.
+
+**Input** (version 2). For an app that supplies its own keyboard: a key row, a terminal
+keyboard, a hardware keyboard, or the system keyboard through a native input view. The app
+sends logical keys and text; the page's terminal encodes them for the modes the program in
+the pane has set, so the app never sends escape bytes. Code: `resources/js/host-input.js`.
+An app knows a page takes input when `hello.commands` has `key`, `text` and `paste`.
+
+- *`command('key', { key, ctrl, alt, shift, meta, repeat })`.* `key` is a DOM key name
+  (`KeyboardEvent.key`): `Escape`, `Tab`, `Enter`, `Backspace`, `Delete`, `Insert`, `Home`,
+  `End`, `PageUp`, `PageDown`, `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `F1`–`F12`,
+  or one character (`c`, `%`, `" "` for Space, `é`). The flags are `true` or absent. A
+  character and Shift agree as on a keyboard: `{ key: 'b', shift: true }` is `B`, and `%` is
+  sent with Shift (a US layout's keys). The key is delivered as the browser delivers a real
+  key to the focused view's terminal — a keydown, a keypress for a character typed without
+  Ctrl, Alt or Meta, a keyup, then the release of each modifier — so the page's own chords
+  (the ⌃⌥ family, matched by physical key), copy-mode and reader keys, and xterm's encoding
+  all apply as for a key typed on a keyboard. `true` when a view took it (whether or not a
+  program reacts); `false` for an unknown name, F13 and up, a lone modifier, a control
+  character, a character outside the Basic Multilingual Plane (send those as `text`), no
+  view, or before the page is up. Where xterm encodes nothing although terminals send
+  something, a live terminal gets those bytes instead: Ctrl-^ (`0x1e`), Ctrl-/ (`0x1f`),
+  Ctrl-? (`0x7f`), Ctrl-2 (`0x00`), and Alt with a character as Esc then the character (xterm
+  drops it where the browser reports a Mac, as an iPad does). Not distinguishable, as from a
+  keyboard in this page (xterm.js 5.5 has no extended key reporting): Shift-Enter and
+  Ctrl-Enter are Enter, Ctrl-Tab is Tab; Shift-Page Up/Down scroll nothing and send nothing.
+  Alt-←/→ is Ctrl-←/→ on Linux and Windows clients and Esc b / Esc f on Apple ones
+  (`arrow-keys.js`).
+- *`command('text', string)`* types the string into the focused terminal through xterm's
+  input, as typing (dictation, the system keyboard): in copy mode the arbiter decides, as for
+  keys; a read-only server refuses it. Never wrapped as a paste. `true` when typed; `false`
+  for a non-string or empty one, with a reader focused (it takes no input), or read-only.
+- *`command('paste', string)`* pastes into the focused pane by the page's paste rules (out of
+  copy mode first, refused read-only, the clipboard list told) and through xterm's paste:
+  wrapped in `ESC [200~` … `ESC [201~` when the program asked for bracketed paste, line ends
+  sent as CR. `true` when pasted.
+- *`hostInput: true`* (profile): the app supplies the keyboard. The page's phone-keyboard
+  follower (`keyboard-follow.js`) stops panning the page, the bottom bar
+  (`components/mobile-controls.js`) stays hidden even when this browser picked it, and the
+  terminals do not take keyboard focus by themselves: the page's own focus calls (on load, on
+  reconnect, after a sidebar pick, when the find bar or a rename closes) take the keyboard
+  off the field or panel that had it instead, and xterm's input carries `inputmode="none"`,
+  so a tap that focuses it raises no web view keyboard. Keys still go to the focused view:
+  `key`, `text` and `paste` need no DOM focus. Without the field, or with `false`, all of
+  this is as before; `setProfile` switches it both ways with no reload. Since `setProfile`
+  replaces the whole profile, send `hostInput: true` in every profile while the app owns
+  input.
+- *`inputTarget`* (state): `field` while the keyboard is in a text field of the page (an
+  input that takes text, a textarea, contenteditable: the find field, a rename, a dialog's
+  box) or in the windows sidebar or its clipboard and marks, which run their own keyboard
+  browse and type-ahead filter; `terminal` while a terminal or reader view is the focused
+  view (under `hostInput` its input need not have DOM focus); `none` before there is one. A
+  button that kept focus after a tap is not a field. Sent as a state message when focus
+  moves, at most one per frame like every field. On `field` the app yields and lets the web
+  view take the system keyboard; on `terminal` it takes input back. A desktop-wide page
+  opens with the sidebar, which has the keyboard: `field` until it closes.
 
 **The version rule.** Versions are additive. A later version adds fields, commands and
 messages and raises `bridge`; it never renames or changes what an earlier one defined. The

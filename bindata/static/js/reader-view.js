@@ -46,6 +46,7 @@ import { FONT_SIZE_DEFAULT, loadFontSize } from './font-size.js';
 import { fontStack, loadFontFamily } from './font-family.js';
 import { READER_POLL_MS, terminalText, newsLabel, keepPlace, staleReason } from './scrollback-reader.js';
 import { MARK_CONTEXT, newMark, resolveMarks, logicalLines, capKey, seesMark, inPageCapture } from './scrollback-marks.js';
+import { bindTerminal } from './host-input.js';
 
 // Room left beside the columns: the .xterm padding (8px a side, index.html) and
 // the vertical scrollbar, which the reader shows — unlike a live region, it has
@@ -163,6 +164,8 @@ export class ReaderView {
       this.terminal.unicode.activeVersion = '11';
     } catch (e) { /* default widths */ }
     this.terminal.open(this._termEl);
+    // Under a native host's hostInput the page never focuses it by itself (host-input.js).
+    this._unbindHostInput = bindTerminal(this.terminal);
     this._termEl.addEventListener('mousedown', (e) => this._notePoint(e));
     this.highlights = new HighlightLayer(this.terminal, () => {
       const pins = this.pinSet?.matchers() || [];
@@ -717,6 +720,7 @@ export class ReaderView {
     this._resizeObs?.disconnect();
     this.highlights?.dispose();
     for (const d of this._marks) d.dispose();
+    this._unbindHostInput?.();
     this.terminal?.dispose();
   }
 }

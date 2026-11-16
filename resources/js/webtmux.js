@@ -5,6 +5,7 @@
 import { SplitManager } from './split-manager.js';
 import { installKeyboardFollow } from './keyboard-follow.js';
 import { installHostBridge } from './host-bridge.js';
+import { hostInput } from './host-input.js';
 
 // Register the custom elements (side-effect imports).
 import './components/sidebar.js';
@@ -24,8 +25,9 @@ import './components/region-head.js';
 const hostBridge = installHostBridge(window);
 
 document.addEventListener('DOMContentLoaded', () => {
-  // The phone's keyboard: keep the pane's bottom and the cursor above it.
-  installKeyboardFollow(() => window.splitManager?.focusedUnit);
+  // The phone's keyboard: keep the pane's bottom and the cursor above it — unless a
+  // native host supplies the keyboard (host bridge hostInput).
+  installKeyboardFollow(() => window.splitManager?.focusedUnit, { active: () => !hostInput.on });
   const app = document.getElementById('app');
   // Exposed for debugging / the mobile-controls compat path.
   window.splitManager = new SplitManager(app);

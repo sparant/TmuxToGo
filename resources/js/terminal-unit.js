@@ -41,6 +41,7 @@ import { HighlightLayer } from './highlight-layer.js';
 import { applyActivity } from './layout-activity.js';
 import { probeVerdict, decisionApplies } from './wheel-probe.js';
 import { ownsKeyboard } from './keyboard-owner.js';
+import { bindTerminal } from './host-input.js';
 
 // Protocol message types (must match Go constants)
 export const MSG = {
@@ -415,6 +416,9 @@ export class TerminalUnit {
     // Open terminal
     const container = this.terminalEl;
     this.terminal.open(container);
+    // A native host that supplies the keyboard (host bridge hostInput): the page
+    // then never focuses this terminal by itself (host-input.js).
+    this._unbindHostInput = bindTerminal(this.terminal);
 
     // Pinned finds, drawn over this region's screen in their own colours, and
     // the find in progress when this region is the one being searched. Both
@@ -2297,6 +2301,7 @@ export class TerminalUnit {
     this._resizeSettle?.reset();
     if (this.ws) { try { this.ws.onclose = null; this.ws.close(); } catch (e) {} }
     try { this.highlights?.dispose(); } catch (e) {}
+    try { this._unbindHostInput?.(); } catch (e) {}
     if (this.terminal) { try { this.terminal.dispose(); } catch (e) {} }
   }
 

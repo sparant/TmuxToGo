@@ -1,4 +1,5 @@
-// The host bridge, version 1 (resources/js/host-bridge.js). Run with: node --test test/
+// The host bridge, version 2 (resources/js/host-bridge.js; the input parts are in
+// test/host-input.test.mjs). Run with: node --test test/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -57,7 +58,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 test('a missing or broken profile is the full toolbar with nothing hosted', () => {
   for (const p of [undefined, null, 'recents', 42, []]) {
     assert.deepEqual(normalizeProfile(p), {
-      toolbar: 'full', hostControls: [], insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null, blocked: [],
+      toolbar: 'full', hostControls: [], insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null, blocked: [], hostInput: false,
     });
   }
   assert.equal(DEFAULT_PROFILE.toolbar, 'full');
@@ -100,7 +101,7 @@ test('with the handler, window.webtmuxHost is the one global and is read-only', 
   const win = { webkit: { messageHandlers: { webtmuxHost: h } }, document: { documentElement: fakeRoot() } };
   const bridge = installHostBridge(win);
   assert.ok(bridge);
-  assert.equal(win.webtmuxHost.version, 1);
+  assert.equal(win.webtmuxHost.version, 2);
   assert.equal(typeof win.webtmuxHost.setProfile, 'function');
   assert.equal(typeof win.webtmuxHost.command, 'function');
   assert.throws(() => { win.webtmuxHost = null; }, TypeError);
@@ -120,14 +121,14 @@ test('hello carries the version, every command and the state the toolbar drew', 
   await tick();
   assert.equal(h.msgs.length, 1);
   assert.deepEqual(h.msgs[0], {
-    type: 'hello', bridge: 1,
-    commands: ['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel'],
+    type: 'hello', bridge: 2,
+    commands: ['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste'],
     features: ['profileEcho', 'statusOpen'],
-    state: { copyMode: true, bufferCount: 3, sidebarOpen: true, toolsOpen: false, previewCount: 2, previewHidden: false, link: 'slow', panel: null, statusOpen: false },
-    profile: { toolbar: 'full', hostControls: [], insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null, blocked: [] },
+    state: { copyMode: true, bufferCount: 3, sidebarOpen: true, toolsOpen: false, previewCount: 2, previewHidden: false, link: 'slow', panel: null, statusOpen: false, inputTarget: 'none' },
+    profile: { toolbar: 'full', hostControls: [], insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null, blocked: [], hostInput: false },
     layout: null,
   });
-  assert.equal(BRIDGE_VERSION, 1);
+  assert.equal(BRIDGE_VERSION, 2);
   assert.deepEqual([...COMMANDS], h.msgs[0].commands);
 });
 
@@ -242,9 +243,10 @@ test('panelRegion and hinge are stored on the profile', () => {
 
 // ---- state -----------------------------------------------------------------------
 
-test('readState maps the toolbar to the version-1 fields', () => {
+test('readState maps the toolbar to the fields', () => {
   assert.deepEqual(readState({ toolbar: { collapsed: true, linkState: 'lost', bufferCount: 1 } }), {
     copyMode: false, bufferCount: 1, sidebarOpen: false, toolsOpen: false, previewCount: 0, previewHidden: false, link: 'lost', panel: null, statusOpen: false,
+    inputTarget: 'none',
   });
   assert.equal(readState({ toolbar: { linkState: 'weird' } }).link, 'live');
   assert.equal(readState({ toolbar: {}, sidebar: { collapsed: false } }).sidebarOpen, true);
@@ -268,7 +270,7 @@ test('changes in one frame are one state message, and only when something change
   assert.equal(h.msgs.length, 2);
   assert.deepEqual(h.msgs[1], {
     type: 'state',
-    state: { copyMode: true, bufferCount: 2, sidebarOpen: false, toolsOpen: false, previewCount: 1, previewHidden: true, link: 'live', panel: null, statusOpen: false },
+    state: { copyMode: true, bufferCount: 2, sidebarOpen: false, toolsOpen: false, previewCount: 1, previewHidden: true, link: 'live', panel: null, statusOpen: false, inputTarget: 'none' },
   });
   // A render that changed nothing the host sees (the activity spinner) schedules nothing.
   set({ activity: 5 });
@@ -389,6 +391,7 @@ const MESSY_APPLIED = {
   toolbar: 'full', hostControls: ['tools'], insets: { top: 0, right: 12.5, bottom: 0, left: 0 },
   panelRegion: null, hinge: { x: 0, y: 466, width: 669, height: 10 },
   blocked: [{ x: 382, y: 0, width: 84, height: 82 }],
+  hostInput: false,
 };
 
 test('blocked: valid rectangles with a size are kept, in order, at most MAX_BLOCKED', () => {
