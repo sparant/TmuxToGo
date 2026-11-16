@@ -222,6 +222,7 @@ export function createHostBridge({
     // The components that draw a group's settings stop drawing the groups the host
     // has taken over (entries with inView excepted).
     if (settingsGroups && manager?.expose) manager.expose.hostSettings = profile.hostSettings;
+    if (settingsGroups && manager?.sidebar) manager.sidebar.hostSettings = profile.hostSettings;
     syncFocus();
   };
 

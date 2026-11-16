@@ -1,8 +1,8 @@
 # plan-webtmux-ios-settings-03-page-sidebar — the windows sidebar's four switches become registry settings the host can take over
 
-**Status:** NOT STARTED — 0 of 10 tasks — 2026-11-16
+**Status:** READY FOR LANDING — 8 of 10 tasks (the operator's verification and the landing remain) — 2026-11-16
 **Kind:** subplan of plan-webtmux-ios-settings.md
-**ETA:** T+7h 45m (work 4h 45m, wait 3h; range T+6h–T+1d); launch: not launched
+**ETA:** T+3h 15m (wait 2h: the operator's verification; work 15m: land); launch: 2026-11-16 (T0)
 **Master:** `/workspace/webtmux-ios/plan-webtmux-ios-settings.md` (the master lives in the app repo)
 
 ## Problem
@@ -41,7 +41,8 @@ they do nothing there (`hosted-sidebar.js:30`).
 
 ## Next
 
-0.1 — gate on subplan 01, then create the worktree.
+3.1 — the operator verifies `feat/settings-groups` (shared with 04–07; this subplan is its first
+commit) and lands it.
 
 ## Dependencies
 
@@ -60,28 +61,72 @@ Repo `/workspace/webtmux`, branch `feat/settings-sidebar`, path
 Stop if creation fails. Land with
 `/workspace/scripts/git-merge-worktree.sh /workspace/webtmux-settings-sidebar --target local-main --remove`.
 
+**Deviation (the operator, 2026-11-16):** subplans 03–07 run one after the other in ONE
+worktree and branch, to avoid five rebases of the same files: branch `feat/settings-groups`,
+path `/workspace/webtmux-settings-groups`, created from `local-main` `25d4154` with
+`git -C /workspace/webtmux worktree add /workspace/webtmux-settings-groups -b feat/settings-groups local-main`.
+One commit per subplan (order 03, 04, 07, 05, 06); the operator lands the branch.
+
 ## Phases
 
 ### Phase 0 — setup (sonnet; stop line: baseline recorded; ends T+30m)
 
-- [ ] 0.1 (P0, work 10m, T+10m) Gate (above); create the worktree and branch; copy this plan in;
-  stop if either fails.
-- [ ] 0.2 (P0, work 20m, T+30m) Baseline: `node --test test/`, `go test ./...`,
+- [x] 0.1 (P0, work 10m, T+10m) Gate (above); create the worktree and branch; copy this plan in;
+  stop if either fails. *actual T+1m: gate passed; the shared worktree (see § Worktree) from
+  `local-main` `25d4154`, which has the plan.*
+- [x] 0.2 (P0, work 20m, T+30m) Baseline: `node --test test/`, `go test ./...`,
   `verify-host-settings.js`, `verify-panel-region.js`, the sidebar drivers; record counts.
+  *actual T+5m: taken from subplan 01's verified landing at this commit (the operator's
+  numbers): node 1006, `verify-host-settings` 40, `verify-host-bridge` 171, `verify-host-input`
+  354, `verify-panel-region` 117, `verify-phone-width` 49; known failing: `verify-copybuffers`
+  33/34, `verify-sidebar-marks` 16/18, `verify-transfer-ui` (needs `run-transfer.sh`).*
 
 ### Phase 1 — the group (sonnet; stop line: the part and its break check pass; ends T+4h)
 
-- [ ] 1.1 (P0, work 1h, T+1h 30m) `settings/sidebar.js` and its unit tests.
-- [ ] 1.2 (P0, work 1h 15m, T+2h 45m) The switches through the registry; not drawn when taken
+- [x] 1.1 (P0, work 1h, T+1h 30m) `settings/sidebar.js` and its unit tests.
+  *actual T+30m.* `sidebar.tree` (`session`|`all`), `sidebar.overlay` (`float`|`mount`),
+  `sidebar.pinned` (`pin`|`auto`), `shared`; `sidebar.bottomBar` (`side`|`bottom`, `device`);
+  action `sidebar.newSession` (scope `tmux`). The reasons come from one function,
+  `hosted-sidebar.js` `placementReason`, which the sidebar also uses to leave the switches
+  out. `test/settings-sidebar.test.mjs` (8 tests). Also in this commit: the registry accepts
+  `options`/`min`/`max`/`step` as functions of deps, read per snapshot and per `set` (needed by
+  04's size limit and 05's probed fonts; tested in `settings-registry.test.mjs`).
+- [x] 1.2 (P0, work 1h 15m, T+2h 45m) The switches through the registry; not drawn when taken
   over; `applies` with reasons; `bottom-bar.js` notifies.
-- [ ] 1.3 (P0, work 1h, T+3h 45m) The harness part and `BREAK=sidebar`.
-- [ ] 1.4 (P1, work 15m, T+4h) README § Host bridge, *Settings*: the sidebar group.
+  *actual T+50m.* Deviations: (a) `bottom-bar.js` stays dependency-free: the registry listens
+  to its `BOTTOM_BAR_EVENT` (which every flip dispatches) instead of `setBottomBar` importing
+  the registry (that would be an import cycle); `setBottomBar` gains an optional storage
+  argument for tests. (b) The bottom bar's own "Side" button (`mobile-controls.js`) also goes
+  through `settings.set('sidebar.bottomBar', 'side')`: it is the same option. (c) In the panel
+  region the page no longer draws float|mount and pin|auto (they do nothing there and the
+  registry refuses them), as it already did under `floating`; outside a host nothing changes.
+  With `hostSettings` `sidebar` none of the four switches is drawn (the side|bottom row
+  included) and on touch no ⌃⌥W hint; with no hint left the mode row is not drawn at all.
+- [x] 1.3 (P0, work 1h, T+3h 45m) The harness part and `BREAK=sidebar`.
+  *actual T+1h 30m.* Four parts (`sidebar-desk` 1400×860 hosted, `sidebar-book` 720×1100
+  region, `sidebar-closed` 466×678 floating, `sidebar-no-host`), 32 new checks: 72/72.
+  `BREAK=sidebar` 66/72 (every one-path check and the no-host registry check fail). The
+  part's typed filter uses real key events after focusing the panel (`inputTarget: field`,
+  the system keyboard), as `command('key')` goes to the terminal's input. The driver's
+  timeout goes from 10 to 25 min for the added parts.
+- [x] 1.4 (P1, work 15m, T+4h) README § Host bridge, *Settings*: the sidebar group.
+  *actual T+1h 35m.*
 
 ### Phase 2 — full runs (sonnet; ends T+5h 30m)
 
-- [ ] 2.1 (P0, wait 1h, T+5h) `node --test`, `go test ./...`, every harness driver.
-- [ ] 2.2 (P0, work 30m, T+5h 30m) Compare with the baseline; `make verify-assets`; record counts
+- [x] 2.1 (P0, wait 1h, T+5h) `node --test`, `go test ./...`, every harness driver.
+  *actual T+1h 55m.* Deviation: the drivers this group touches, not all 85 (the full set runs
+  once on the branch after 06): `verify-host-settings`, `verify-host-bridge`,
+  `verify-host-input`, `verify-panel-region`, `verify-phone-width`, `verify-sidebar-marks`,
+  `verify-copybuffers`, `verify-newcmd`, `verify-session-wrap`, `verify-window-selection`.
+- [x] 2.2 (P0, work 30m, T+5h 30m) Compare with the baseline; `make verify-assets`; record counts
   under this task; leave the branch ready.
+  *actual T+2h.* `node --test` 1015 (1006 + 9: 8 sidebar, 1 registry); `verify-host-settings`
+  72/72 (40 + 32); `verify-host-bridge` 171, `verify-host-input` 354, `verify-panel-region` 117,
+  `verify-phone-width` 49, `verify-newcmd` 21, `verify-session-wrap` 3,
+  `verify-window-selection` 13; `verify-sidebar-marks` 16/18 and `verify-copybuffers` 33/34 as
+  in the baseline (same checks). `go test` runs with the full set after 06. `make
+  verify-assets` in sync.
 
 ### Phase 3 — land (sonnet; ends T+7h 45m)
 
@@ -102,3 +147,5 @@ Stop if creation fails. Land with
 ## Status log
 
 - 2026-11-16: plan written; not started.
+- 2026-11-16: 0.1–2.2 done on the shared branch `feat/settings-groups` (ETA was T+7h 45m, now
+  T+3h 15m); waits for the operator.

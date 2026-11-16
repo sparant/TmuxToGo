@@ -1567,7 +1567,7 @@ same value are the same write and the same message.
   message with the new value follows on the next frame.
 - *`command('runAction', id)`* (the id as the second argument, or `{ id }`) runs an action as
   the page's own button would (one that asks first asks in the page): `true` when it ran,
-  `false` for an unknown id or an entry that is not an action. No group has actions yet.
+  `false` for an unknown id or an entry that is not an action.
 - *`hostSettings`* (profile): the groups the app draws itself. The page stops drawing those
   groups' settings, except entries with `inView: true`, which it keeps in the element. Unknown
   ids are dropped; the applied profile keeps the known ones once each, in `groups` order. Left
@@ -1597,6 +1597,15 @@ same value are the same write and the same message.
   field. Typed text the app sends with `command('text', …)` still goes to the terminal, as
   *Input* says; `command('key', …)` reaches the filter once Exposé has been tapped, as a real
   key would.
+- *Sidebar* (group `sidebar`): `sidebar.tree` (what the panel lists: `session`, `all`),
+  `sidebar.overlay` (`float`, `mount`), `sidebar.pinned` (`pin`, `auto`), all `shared`;
+  `sidebar.bottomBar` (where this browser keeps the window list: `side`, `bottom`; `device`);
+  the action `sidebar.newSession` (the + at the end of the session list). `sidebar.overlay`
+  and `sidebar.pinned` have `applies: false` in the panel region ("The sidebar fills the panel
+  beside the terminals") and under `sidebar: 'floating'` ("Always floats on this screen",
+  "Always hides after a pick on this screen"); the page does not draw those two switches then.
+  With `sidebar` in `hostSettings` none of the four switches is drawn, nor, on touch, the
+  ⌃⌥W hint; the session tabs, window rows, filter, marks and buffers stay.
 
 **The version rule.** Versions are additive. A later version adds fields, commands and
 messages and raises `bridge`; it never renames or changes what an earlier one defined. The

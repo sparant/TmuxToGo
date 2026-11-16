@@ -27,7 +27,8 @@ import { copyBuffers } from '../copy-buffer-store.js';
 import { placeGroups, rowKeyOf } from '../mark-groups.js';
 import { SidebarCopy, SIDEBAR_COPY_CSS, COPY_PEEK_TAG } from './sidebar-copy.js';
 import { isCoarsePointer } from '../touch-bubble.js';
-import { BOTTOM_BAR_EVENT, loadBottomBar, setBottomBar } from '../bottom-bar.js';
+import { BOTTOM_BAR_EVENT, loadBottomBar } from '../bottom-bar.js';
+import { settings } from '../settings-registry.js';
 import { initialSidebarCollapsed } from '../phone-width.js';
 import { sidebarForced, showsToggleHint, sidebarPlacement, showsPlacementSwitches } from '../hosted-sidebar.js';
 
@@ -58,6 +59,10 @@ class WebtmuxSidebar extends LitElement {
     // forces float + auto-hide and drops the keystroke hint (hosted-sidebar.js). Set
     // only by the host bridge.
     hostProfile: { type: Object },
+    // The settings groups a native host draws itself (host bridge `hostSettings`).
+    // With 'sidebar' the four switches (and, on touch, the ⌃⌥W hint) are not drawn:
+    // the host draws them from the settings registry (settings/sidebar.js).
+    hostSettings: { type: Array },
     editingWindow: { type: String },
     // Session name currently being renamed inline ('' = none). Parity with editingWindow.
     editingSession: { type: String },
@@ -789,6 +794,7 @@ class WebtmuxSidebar extends LitElement {
     this.pinned = sb.pinned === true;      // default auto-hide
     this.region = false;
     this.hostProfile = null;
+    this.hostSettings = [];
     // Which view: sessions-then-windows (default) or the flat all-windows tree.
     this.treeView = sb.tree === true;
     this.treeCollapsed = readCollapsed(sb);
@@ -1221,16 +1227,16 @@ class WebtmuxSidebar extends LitElement {
   }
 
   // Neither runs while a host forces float + auto-hide (their buttons are not drawn).
+  // Through the settings registry (settings/sidebar.js), the one writer a host's
+  // setSetting uses too; the store subscription brings the value back here.
   toggleOverlay() {
     if (sidebarForced(this.hostProfile, this.region)) return;
-    this.overlay = !this.overlay;
-    stateStore.patchSection('sidebar', { overlay: this.overlay });
+    settings.set('sidebar.overlay', this.overlay ? 'mount' : 'float');
   }
 
   togglePin() {
     if (sidebarForced(this.hostProfile, this.region)) return;
-    this.pinned = !this.pinned;
-    stateStore.patchSection('sidebar', { pinned: this.pinned });
+    settings.set('sidebar.pinned', this.pinned ? 'auto' : 'pin');
   }
 
   // Pull the shared sidebar prefs (overlay/pinned) and the session order out of the
@@ -1251,8 +1257,7 @@ class WebtmuxSidebar extends LitElement {
   // the phrase FILTERS in the tree and merely SELECTS in the list, so carrying it
   // across would silently change what it was doing.
   toggleTree() {
-    this.treeView = !this.treeView;
-    stateStore.patchSection('sidebar', { tree: this.treeView });
+    settings.set('sidebar.tree', this.treeView ? 'session' : 'all');
     this._resetSearch();
     this.focusPanel();
   }
@@ -1288,11 +1293,18 @@ class WebtmuxSidebar extends LitElement {
     // A host's `sidebar: 'floating'`: no keystroke hint, and no float|mount and
     // pin|auto while those are forced — they would show a setting that does not apply.
     // No hint in the panel region either (hosted-sidebar.js).
+    // Nor in the panel region, where they do nothing (the sidebar fills the panel);
+    // the settings registry reports them applies: false there (placementReason).
     const forced = !showsPlacementSwitches(this.hostProfile, this.region);
+    // A host that draws the sidebar's settings (hostSettings 'sidebar'): none of the
+    // switches, and no hint on touch.
+    const hosted = this._hostedSettings;
+    const hint = showsToggleHint(this.hostProfile, this.region) && !(hosted && isCoarsePointer());
+    if (hosted && !hint) return '';
     return html`
       <div class="mode-row">
-        ${!showsToggleHint(this.hostProfile, this.region) ? '' : html`<div class="shortcut-hint">Toggle panel: <kbd>${MOD_KEYS[0]}</kbd>+<kbd>${MOD_KEYS[1]}</kbd>+<kbd>W</kbd></div>`}
-        <div class="mode-toggles">
+        ${!hint ? '' : html`<div class="shortcut-hint">Toggle panel: <kbd>${MOD_KEYS[0]}</kbd>+<kbd>${MOD_KEYS[1]}</kbd>+<kbd>W</kbd></div>`}
+        ${hosted ? '' : html`<div class="mode-toggles">
           <button
             class="mode-btn seg"
             aria-pressed=${this.treeView ? 'true' : 'false'}
@@ -1332,15 +1344,21 @@ class WebtmuxSidebar extends LitElement {
           >
             <span class=${this.pinned ? 'on' : ''}>pin</span><span class=${this.pinned ? '' : 'on'}>auto</span>
           </button>`}
-        </div>
+        </div>`}
       </div>
     `;
+  }
+
+  // A native host draws the sidebar's settings (hostSettings has 'sidebar').
+  get _hostedSettings() {
+    return Array.isArray(this.hostSettings) && this.hostSettings.includes('sidebar');
   }
 
   // The foot of the panel: side | bottom, which view of the window list this browser
   // uses. Same segmented look as the toggles at the top. Picking bottom closes this
   // panel and shows the bar; the bar's own "Side" button comes back.
   viewRow() {
+    if (this._hostedSettings) return '';
     return html`
       <div class="mode-toggles view-row">
         <button
@@ -1352,7 +1370,7 @@ class WebtmuxSidebar extends LitElement {
               : 'this panel'}\n`
             + `Click for ${this.bottomBar ? 'this panel' : 'the bottom bar (its Side button comes back here)'}.`)}
           @mouseleave=${() => this._tip.leave()}
-          @click=${() => { this._tip.leave(); setBottomBar(!this.bottomBar); }}
+          @click=${() => { this._tip.leave(); settings.set('sidebar.bottomBar', this.bottomBar ? 'side' : 'bottom'); }}
         >
           <span class=${this.bottomBar ? '' : 'on'}>side</span><span class=${this.bottomBar ? 'on' : ''}>bottom</span>
         </button>

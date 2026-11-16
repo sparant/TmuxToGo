@@ -50,3 +50,20 @@ export function sidebarPlacement(saved, forced) {
   if (forced) return { overlay: true, pinned: false };
   return { overlay: saved?.overlay !== false, pinned: saved?.pinned === true };
 }
+
+// Why float|mount and pin|auto have no effect now, or null when they do. In the
+// panel region the sidebar fills its own rectangle beside the terminals (it neither
+// floats nor hides); under 'floating' both are forced. The settings registry reports
+// the reason (settings/sidebar.js, applies: false) and the sidebar does not draw the
+// two switches then (a switch that does nothing would show a setting that does not
+// apply).
+export const PLACEMENT_REASONS = Object.freeze({
+  region: 'The sidebar fills the panel beside the terminals',
+  overlay: 'Always floats on this screen',
+  pinned: 'Always hides after a pick on this screen',
+});
+export function placementReason(which, profile, inRegion = false) {
+  if (inRegion) return PLACEMENT_REASONS.region;
+  if (sidebarForced(profile, inRegion)) return PLACEMENT_REASONS[which] || PLACEMENT_REASONS.overlay;
+  return null;
+}

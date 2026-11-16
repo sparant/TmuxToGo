@@ -35,8 +35,9 @@ export function saveBottomBar(on, storage = globalThis.localStorage) {
   } catch (e) { /* best-effort */ }
 }
 
-// Persist the choice and tell both views.
-export function setBottomBar(on, target = globalThis.window) {
-  saveBottomBar(!!on);
+// Persist the choice and tell both views (and the settings registry, which listens
+// for the same event: settings/sidebar.js `sidebar.bottomBar`).
+export function setBottomBar(on, target = globalThis.window, storage = globalThis.localStorage) {
+  saveBottomBar(!!on, storage);
   target?.dispatchEvent(new CustomEvent(BOTTOM_BAR_EVENT, { detail: { on: !!on } }));
 }

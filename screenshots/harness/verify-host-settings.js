@@ -33,10 +33,22 @@
 //       rebuilding the grid once; hostSettings ['expose']: one row at most HEADER_MAX
 //       px, the filter field takes typing and filters the tiles.
 //   no-host        every control drawn as before, no global, no select, no field.
+//   sidebar-desk   1400×860, a host with buttons (no region, no floating): the group's
+//     entries; current 'sidebar' when open; setSetting('sidebar.tree', 'all') lists
+//     every session; one code path for session|all, float|mount, pin|auto; a second
+//     browser's change is pushed; hostSettings ['sidebar'] draws no switch.
+//   sidebar-book   720×1100 touch, the sidebar in the panel region: float|mount and
+//     pin|auto applies false with the reason, setSetting refused, not drawn; tree
+//     pushed; hostSettings ['sidebar']: no switch, no hint, the typed filter works.
+//   sidebar-closed 466×678 touch, sidebar 'floating': the two forced switches applies
+//     false with their reasons; one code path for side|bottom (local storage);
+//     hostSettings ['sidebar']: no switch, no hint.
+//   sidebar-no-host every switch and the hint drawn; float|mount works.
 //
 // BREAK=onepath serves expose-overlay.js with its header writing the store directly
 // (not through settings.set); BREAK=push serves host-bridge.js with the settings
-// message cut out. Each must make the driver fail.
+// message cut out; BREAK=sidebar serves sidebar.js with its switches writing the
+// store (and local storage) directly. Each must make the driver fail.
 // Run exactly like run.sh does, with DRIVER=verify-host-settings.js.
 const { chromium } = require('playwright');
 
@@ -47,11 +59,14 @@ function check(name, ok, detail = '') {
   results.push({ name, ok });
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? ' — ' + detail : ''}`);
 }
-setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 600000).unref();
+setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 1500000).unref();
 
 // The hosted header's height limit, CSS px: one row (the filter field and the Show
 // menu, about 24 px, plus the title's line). The four-row header is ~150 px.
 const HEADER_MAX = 36;
+
+// The registry's groups, in the order the page lists them (each group subplan adds its own).
+const GROUP_IDS = ['expose', 'sidebar'];
 
 const ALL = ['status', 'tools', 'mode', 'sidebar'];
 const CLOSED = { toolbar: 'recents', hostControls: ALL, hostInput: true, sidebar: 'floating' };
@@ -87,6 +102,13 @@ const BREAKS = {
     ["settings.set('expose.grid', density);", "stateStore.patchSection('expose', { grid: density });"],
   ]],
   push: ['/js/host-bridge.js', [["post({ type: 'settings', settings: snap });", '/* BREAK=push */']]],
+  sidebar: ['/js/components/sidebar.js', [
+    ["settings.set('sidebar.overlay', this.overlay ? 'mount' : 'float');", "stateStore.patchSection('sidebar', { overlay: !this.overlay });"],
+    ["settings.set('sidebar.pinned', this.pinned ? 'auto' : 'pin');", "stateStore.patchSection('sidebar', { pinned: !this.pinned });"],
+    ["settings.set('sidebar.tree', this.treeView ? 'session' : 'all');", "stateStore.patchSection('sidebar', { tree: !this.treeView });"],
+    ["settings.set('sidebar.bottomBar', this.bottomBar ? 'side' : 'bottom');",
+      "(this.bottomBar ? localStorage.removeItem('webtmux-bottom-bar') : localStorage.setItem('webtmux-bottom-bar', '1')), window.dispatchEvent(new CustomEvent('webtmux-bottom-bar', { detail: { on: !this.bottomBar } }));"],
+  ]],
 };
 
 async function newPage(browser, opts, profile, errors, { host = true } = {}) {
@@ -194,10 +216,12 @@ async function exposeClosedPart(browser, errors) {
   const got = await page.evaluate(() => window.webtmuxHost.getSettings());
   check(`${label}: getSettings() equals the last settings message`, JSON.stringify(got) === JSON.stringify(await lastSettings(page)),
     JSON.stringify(got).slice(0, 200));
-  check(`${label}: the expose group and its four entries`,
-    JSON.stringify(got?.groups?.map((g) => g.id)) === JSON.stringify(['expose'])
-    && JSON.stringify(got?.entries?.map((e) => e.id)) === JSON.stringify(['expose.statusFilter', 'expose.searchBuffers', 'expose.grid', 'expose.sort'])
-    && got.current === 'terminal', JSON.stringify(got?.entries?.map((e) => e.id)));
+  check(`${label}: the groups in order, and the expose group's four entries`,
+    JSON.stringify(got?.groups?.map((g) => g.id)) === JSON.stringify(GROUP_IDS)
+    && JSON.stringify(got?.entries?.filter((e) => e.group === 'expose').map((e) => e.id)) === JSON.stringify(['expose.statusFilter', 'expose.searchBuffers', 'expose.grid', 'expose.sort'])
+    && got.groups.every((g) => typeof g.label === 'string' && g.label && g.label !== g.id)
+    && got.entries.every((e) => GROUP_IDS.includes(e.group) && e.id.startsWith(`${e.group}.`))
+    && got.current === 'terminal', JSON.stringify({ groups: got?.groups, ids: got?.entries?.map((e) => e.id) }));
 
   // Start from known values (set by the host itself).
   for (const [id, v] of [['expose.statusFilter', 'all'], ['expose.searchBuffers', false], ['expose.grid', 3], ['expose.sort', 'session']]) await cmd(page, 'setSetting', { id, value: v });
@@ -393,8 +417,231 @@ async function noHostPart(browser, errors) {
   await ctx.close();
 }
 
+
+// ---- sidebar (subplan 03) ----------------------------------------------------------
+
+// The windows sidebar as drawn: its switches (segmented buttons, text squashed:
+// 'sessionall', 'floatmount', 'pinauto', 'sidebottom'), the hint, the rows.
+const sbView = (page) => page.evaluate(() => {
+  const sb = window.splitManager?.sidebar;
+  const sr = sb?.shadowRoot;
+  const vis = (el) => !!el && el.getBoundingClientRect().width > 0;
+  const segs = [...(sr?.querySelectorAll('.mode-btn.seg') || [])].filter(vis).map((b) => b.textContent.replace(/\s+/g, ''));
+  return {
+    open: sb ? sb.collapsed === false : false, region: !!sb?.region, overlay: !!sb?.overlay, pinned: !!sb?.pinned, tree: !!sb?.treeView,
+    bottomBar: !!sb?.bottomBar, hostSettings: sb?.hostSettings,
+    segs, hint: vis(sr?.querySelector('.shortcut-hint')), modeRow: !!sr?.querySelector('.mode-row'), viewRow: !!sr?.querySelector('.view-row'),
+    sessionRows: [...(sr?.querySelectorAll('.srow-tab') || [])].filter(vis).length,
+    windowRows: [...(sr?.querySelectorAll('.window-tab.has-kill') || [])].filter(vis).length,
+    chip: vis(sr?.querySelector('.filter-chip')),
+    ls: localStorage.getItem('webtmux-bottom-bar'),
+  };
+});
+const pressSeg = (page, text) => page.evaluate((t) => {
+  const sr = window.splitManager?.sidebar?.shadowRoot;
+  const b = [...(sr?.querySelectorAll('.mode-btn.seg') || [])].find((x) => x.textContent.replace(/\s+/g, '') === t);
+  if (b) { b.click(); return true; }
+  return false;
+}, text);
+const storeSection = (page, name) => page.evaluate((n) => JSON.parse(JSON.stringify(window.__wtStore?.section(n) || {})), name);
+const entryIn = (snap, id) => snap?.entries?.find((e) => e.id === id) || null;
+
+// One code path for a page control: from `reset`, `press()` must make exactly one
+// settings.set(id, value) (strict false) and push the value; then from `reset`
+// again setSetting(id, value) must make the same write (`readWrite()` reads what
+// was written: the store section, local storage …) and push the same value.
+async function onePath(page, label, what, id, value, reset, press, readWrite) {
+  await cmd(page, 'setSetting', { id, value: reset });
+  await pushedValue(page, id, reset);
+  await sleep(250);
+  const n0 = (await calls(page)).length;
+  const pressed = await press();
+  const pushedPage = await pushedValue(page, id, value);
+  const byPage = (await calls(page)).slice(n0);
+  const wPage = await readWrite();
+  await cmd(page, 'setSetting', { id, value: reset });
+  await pushedValue(page, id, reset);
+  await sleep(250);
+  const n1 = (await calls(page)).length;
+  const okHost = await cmd(page, 'setSetting', { id, value });
+  const pushedHost = await pushedValue(page, id, value);
+  const byHost = (await calls(page)).slice(n1);
+  const wHost = await readWrite();
+  check(`${label}: one path: ${what} writes through settings.set('${id}', ${JSON.stringify(value)})`,
+    pressed !== false && byPage.length === 1 && byPage[0].id === id && byPage[0].value === value && byPage[0].strict === false, JSON.stringify({ pressed, byPage }));
+  check(`${label}: one path: setSetting with the same value is the same write and the same push (${what})`,
+    okHost === true && byHost.length === 1 && byHost[0].id === id && JSON.stringify(wPage) === JSON.stringify(wHost) && !!pushedPage && !!pushedHost,
+    JSON.stringify({ wPage, wHost, byHost, pushedPage, pushedHost }));
+}
+
+const DESK_HOST = { toolbar: 'recents', hostControls: ALL };
+
+// 1400×860, a host with its buttons but no region and no floating: every switch applies.
+async function sidebarDeskPart(browser, errors) {
+  const label = 'sidebar-desk';
+  const { ctx, page } = await newPage(browser, { viewport: { width: 1400, height: 860 } }, DESK_HOST, errors);
+  for (const [id, v] of [['sidebar.tree', 'session'], ['sidebar.overlay', 'float'], ['sidebar.pinned', 'pin'], ['sidebar.bottomBar', 'side']]) await cmd(page, 'setSetting', { id, value: v });
+  if (!(await sbView(page)).open) await cmd(page, 'toggleSidebar');
+  check(`${label}: the open sidebar makes current 'sidebar', pushed`, !!(await until(async () => (await lastSettings(page))?.current === 'sidebar')),
+    JSON.stringify((await lastSettings(page))?.current));
+  const snap = await lastSettings(page);
+  check(`${label}: the sidebar group: four settings and New session, all applying`,
+    JSON.stringify(snap?.entries?.filter((e) => e.group === 'sidebar').map((e) => [e.id, e.kind, e.scope, e.applies]))
+    === JSON.stringify([['sidebar.tree', 'choice', 'shared', true], ['sidebar.overlay', 'choice', 'shared', true], ['sidebar.pinned', 'choice', 'shared', true],
+      ['sidebar.bottomBar', 'choice', 'device', true], ['sidebar.newSession', 'action', 'tmux', true]]), JSON.stringify(snap?.entries?.filter((e) => e.group === 'sidebar')));
+  const v0 = await sbView(page);
+  check(`${label}: every switch is drawn`, ['sessionall', 'floatmount', 'pinauto', 'sidebottom'].every((x) => v0.segs.includes(x)) && v0.hint, JSON.stringify(v0));
+
+  // setSetting('sidebar.tree', 'all') lists every session with its windows.
+  const okTree = await cmd(page, 'setSetting', { id: 'sidebar.tree', value: 'all' });
+  const pushedTree = await pushedValue(page, 'sidebar.tree', 'all');
+  const vt = await until(async () => { const v = await sbView(page); return v.tree && v.sessionRows >= 3 ? v : null; });
+  check(`${label}: setSetting('sidebar.tree', 'all') answers true, is pushed, and lists every session`, okTree === true && !!pushedTree && !!vt,
+    JSON.stringify(vt || await sbView(page)));
+  await cmd(page, 'setSetting', { id: 'sidebar.tree', value: 'session' });
+  await pushedValue(page, 'sidebar.tree', 'session');
+
+  const sec = () => storeSection(page, 'sidebar');
+  await onePath(page, label, 'the session|all switch', 'sidebar.tree', 'all', 'session', () => pressSeg(page, 'sessionall'), sec);
+  await onePath(page, label, 'the float|mount switch', 'sidebar.overlay', 'mount', 'float', () => pressSeg(page, 'floatmount'), sec);
+  await onePath(page, label, 'the pin|auto switch', 'sidebar.pinned', 'auto', 'pin', () => pressSeg(page, 'pinauto'), sec);
+  const mounted = await sbView(page);
+  check(`${label}: … and the sidebar follows (mount, auto hide)`, !mounted.overlay && !mounted.pinned, JSON.stringify(mounted));
+  for (const [id, v] of [['sidebar.tree', 'session'], ['sidebar.overlay', 'float'], ['sidebar.pinned', 'pin']]) await cmd(page, 'setSetting', { id, value: v });
+
+  // A change in a second browser on the same tmux server is pushed.
+  const other = await newPage(browser, { viewport: { width: 1200, height: 800 } }, null, errors, { host: false });
+  await other.page.evaluate(() => window.__wtStore.patchSection('sidebar', { tree: true }));
+  check(`${label}: a change made in a second browser context is pushed`, !!(await pushedValue(page, 'sidebar.tree', 'all', 6000)),
+    JSON.stringify(valueIn(await lastSettings(page), 'sidebar.tree')));
+  await other.ctx.close();
+  await cmd(page, 'setSetting', { id: 'sidebar.tree', value: 'session' });
+
+  // hostSettings ['sidebar']: the switches are not drawn; the rows still are.
+  await setProfile(page, { ...DESK_HOST, hostSettings: ['sidebar'] });
+  await sleep(500);
+  if (!(await sbView(page)).open) await cmd(page, 'toggleSidebar');
+  const hv = await until(async () => { const v = await sbView(page); return v.open && !v.segs.length ? v : null; }) || await sbView(page);
+  check(`${label}: hosted, none of the four switches is drawn (the hint stays: no touch)`, hv.segs.length === 0 && !hv.viewRow && hv.hint && hv.windowRows > 0,
+    JSON.stringify(hv));
+  await setProfile(page, DESK_HOST);
+  await sleep(500);
+  const back = await sbView(page);
+  check(`${label}: hostSettings [] draws every switch again`, ['sessionall', 'floatmount', 'pinauto', 'sidebottom'].every((x) => back.segs.includes(x)), JSON.stringify(back.segs));
+  await ctx.close();
+}
+
+// 720×1100 touch, the sidebar in the panel region (the open Duo, book pose).
+async function sidebarBookPart(browser, errors) {
+  const label = 'sidebar-book';
+  const { ctx, page } = await newPage(browser, TOUCH(720, 1100), BOOK, errors);
+  await cmd(page, 'setSetting', { id: 'sidebar.tree', value: 'session' });
+  check(`${label}: showPanel('sidebar') answers true`, (await cmd(page, 'showPanel', 'sidebar')) === true);
+  await sleep(900);
+  check(`${label}: current 'sidebar', pushed`, !!(await until(async () => (await lastSettings(page))?.current === 'sidebar')),
+    JSON.stringify((await lastSettings(page))?.current));
+  const snap = await lastSettings(page);
+  const ov = entryIn(snap, 'sidebar.overlay'), pn = entryIn(snap, 'sidebar.pinned');
+  check(`${label}: float|mount and pin|auto do not apply in the region, with the reason`,
+    ov?.applies === false && pn?.applies === false && /panel beside the terminals/.test(ov?.reason || '') && pn?.reason === ov?.reason
+    && entryIn(snap, 'sidebar.tree')?.applies === true, JSON.stringify({ ov, pn }));
+  const st0 = await storeSection(page, 'sidebar');
+  check(`${label}: setSetting('sidebar.overlay', …) answers false in the region and writes nothing`,
+    (await cmd(page, 'setSetting', { id: 'sidebar.overlay', value: ov?.value === 'float' ? 'mount' : 'float' })) === false
+    && JSON.stringify(await storeSection(page, 'sidebar')) === JSON.stringify(st0));
+  const v0 = await sbView(page);
+  check(`${label}: in the region the page draws session|all and side|bottom, not float|mount or pin|auto`,
+    v0.region && v0.segs.includes('sessionall') && v0.segs.includes('sidebottom') && !v0.segs.some((x) => /float|pin/.test(x)), JSON.stringify(v0));
+
+  const okTree = await cmd(page, 'setSetting', { id: 'sidebar.tree', value: 'all' });
+  const pushedTree = await pushedValue(page, 'sidebar.tree', 'all');
+  const vt = await until(async () => { const v = await sbView(page); return v.tree && v.sessionRows >= 3 ? v : null; });
+  check(`${label}: setSetting('sidebar.tree', 'all') is pushed and lists every session's windows`, okTree === true && !!pushedTree && !!vt,
+    JSON.stringify(vt || await sbView(page)));
+  await cmd(page, 'setSetting', { id: 'sidebar.tree', value: 'session' });
+  await pushedValue(page, 'sidebar.tree', 'session');
+  const n0 = (await calls(page)).length;
+  const pressed = await pressSeg(page, 'sessionall');
+  const byPage = (await calls(page)).slice(n0);
+  check(`${label}: a press on the page's session|all switch is pushed, through settings.set`,
+    pressed && !!(await pushedValue(page, 'sidebar.tree', 'all')) && byPage.length === 1 && byPage[0].strict === false, JSON.stringify(byPage));
+
+  // Taken over: no switches; the rows and the type-ahead filter still work.
+  await setProfile(page, { ...BOOK, hostSettings: ['sidebar'] });
+  await sleep(600);
+  const hv = await sbView(page);
+  check(`${label}: hosted, no switch and no hint; the rows stay`, hv.segs.length === 0 && !hv.modeRow && !hv.viewRow && !hv.hint && hv.windowRows > 0,
+    JSON.stringify(hv));
+  await page.evaluate(() => window.splitManager.sidebar.focusPanel());
+  await sleep(200);
+  const field = await until(async () => { const s = await lastState(page); return s?.inputTarget === 'field' ? s : null; });
+  // The host hands over the system keyboard on 'field': real key events.
+  await page.keyboard.type('logs');
+  await sleep(500);
+  const fv = await sbView(page);
+  check(`${label}: hosted, the focused panel takes the keyboard ('field'); typing filters the rows and shows the filter chip`,
+    !!field && fv.chip && fv.windowRows >= 1 && fv.windowRows < hv.windowRows,
+    JSON.stringify({ field: !!field, before: hv.windowRows, after: fv.windowRows, chip: fv.chip }));
+  await page.keyboard.press('Escape');
+  await cmd(page, 'setSetting', { id: 'sidebar.tree', value: 'session' });
+  await ctx.close();
+}
+
+// 466×678 touch, the closed Duo: sidebar 'floating' forces float + auto hide.
+async function sidebarClosedPart(browser, errors) {
+  const label = 'sidebar-closed';
+  const { ctx, page } = await newPage(browser, TOUCH(466, 678), CLOSED, errors);
+  const snap = await lastSettings(page);
+  const ov = entryIn(snap, 'sidebar.overlay'), pn = entryIn(snap, 'sidebar.pinned');
+  check(`${label}: under floating, float|mount and pin|auto do not apply, each with its reason`,
+    ov?.applies === false && pn?.applies === false && /Always floats/.test(ov?.reason || '') && /Always hides/.test(pn?.reason || ''), JSON.stringify({ ov, pn }));
+  check(`${label}: setSetting('sidebar.pinned', 'pin') answers false`, (await cmd(page, 'setSetting', { id: 'sidebar.pinned', value: 'pin' })) === false);
+  await cmd(page, 'setSetting', { id: 'sidebar.bottomBar', value: 'side' });
+  if (!(await sbView(page)).open) await cmd(page, 'toggleSidebar');
+  await sleep(500);
+  const v0 = await sbView(page);
+  check(`${label}: the open floating sidebar draws session|all and side|bottom only`,
+    v0.open && JSON.stringify(v0.segs) === JSON.stringify(['sessionall', 'sidebottom']), JSON.stringify(v0));
+  // side|bottom: this browser's local storage, the same way from the page and the host.
+  await onePath(page, label, 'the side|bottom switch', 'sidebar.bottomBar', 'bottom', 'side',
+    async () => { if (!(await sbView(page)).open) await cmd(page, 'toggleSidebar'); await sleep(300); return pressSeg(page, 'sidebottom'); },
+    () => page.evaluate(() => localStorage.getItem('webtmux-bottom-bar')));
+  const vb = await sbView(page);
+  check(`${label}: … bottom closes the panel and shows the bar (local storage '1')`, vb.bottomBar && !vb.open && vb.ls === '1', JSON.stringify(vb));
+  await cmd(page, 'setSetting', { id: 'sidebar.bottomBar', value: 'side' });
+  await pushedValue(page, 'sidebar.bottomBar', 'side');
+
+  await setProfile(page, { ...CLOSED, hostSettings: ['sidebar'] });
+  await sleep(400);
+  if (!(await sbView(page)).open) await cmd(page, 'toggleSidebar');
+  await sleep(500);
+  const hv = await sbView(page);
+  check(`${label}: hosted, the floating sidebar draws no switch, no hint; the rows stay`, hv.open && hv.segs.length === 0 && !hv.hint && hv.windowRows > 0, JSON.stringify(hv));
+  await ctx.close();
+}
+
+// No host: every switch drawn, each still works (through the registry).
+async function sidebarNoHostPart(browser, errors) {
+  const label = 'sidebar-no-host';
+  const { ctx, page } = await newPage(browser, { viewport: { width: 1400, height: 860 } }, null, errors, { host: false });
+  await page.evaluate(() => { const sb = window.splitManager.sidebar; if (sb.collapsed) sb.toggleCollapsed(); });
+  await sleep(500);
+  const v = await sbView(page);
+  check(`${label}: every switch and the hint drawn as before`,
+    JSON.stringify(v.segs) === JSON.stringify(['sessionall', 'floatmount', 'pinauto', 'sidebottom']) && v.hint, JSON.stringify(v));
+  const ov0 = v.overlay;
+  const n0 = (await calls(page)).length;
+  await pressSeg(page, 'floatmount');
+  await sleep(300);
+  const v2 = await sbView(page);
+  check(`${label}: the float|mount switch still works (through the registry)`, v2.overlay === !ov0 && (await calls(page)).length === n0 + 1, JSON.stringify({ ov0, now: v2.overlay }));
+  await pressSeg(page, 'floatmount');
+  await ctx.close();
+}
+
 // The group subplans append their part here.
-const PARTS = [exposeClosedPart, exposeBookPart, noHostPart];
+const PARTS = [exposeClosedPart, exposeBookPart, noHostPart,
+  sidebarDeskPart, sidebarBookPart, sidebarClosedPart, sidebarNoHostPart];
 
 (async () => {
   const browser = await chromium.launch();

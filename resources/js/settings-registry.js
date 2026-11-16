@@ -17,6 +17,9 @@
 //     read(deps) → value, write(deps, value) → true | false   (not for an action)
 //     run(deps) → true | false                                (an action)
 //     applies?(deps) → { applies, reason } }
+// `options`, `min`, `max` and `step` may also be functions of deps, read at each
+// snapshot and each set (a probed font list, a size limit that follows the window):
+// the host always sees plain values.
 // `deps` is { stateStore, manager, panel } — the manager and the panel reader are
 // attached once the page is up (attach), so a reader must cope with them absent.
 //
@@ -24,6 +27,8 @@
 // runs under node (test/settings-registry.test.mjs) with fake deps.
 import { stateStore } from './state-store.js';
 import { exposeGroup } from './settings/expose.js';
+import { sidebarGroup } from './settings/sidebar.js';
+import { BOTTOM_BAR_EVENT } from './bottom-bar.js';
 
 export const KINDS = Object.freeze(['toggle', 'choice', 'range', 'text', 'action']);
 export const SCOPES = Object.freeze(['shared', 'device', 'tmux']);
@@ -31,8 +36,9 @@ export const SCOPES = Object.freeze(['shared', 'device', 'tmux']);
 export const CURRENTS = Object.freeze(['expose', 'sidebar', 'preview', 'terminal']);
 
 // The page's groups, in the order a host lists them. 03–07 each add one line.
-export const GROUPS = Object.freeze([exposeGroup]);
+export const GROUPS = Object.freeze([exposeGroup, sidebarGroup]);
 
+const DYNAMIC_FIELDS = ['options', 'min', 'max', 'step'];
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const sameValue = (a, b) => a === b || (Number.isNaN(a) && Number.isNaN(b));
 
@@ -74,7 +80,7 @@ function checkDef(group, def) {
   } else if (typeof def.read !== 'function' || typeof def.write !== 'function') {
     throw new Error(`${where}: needs read() and write()`);
   }
-  if (def.kind === 'choice' && (!Array.isArray(def.options) || !def.options.length)) throw new Error(`${where}: a choice needs options`);
+  if (def.kind === 'choice' && typeof def.options !== 'function' && (!Array.isArray(def.options) || !def.options.length)) throw new Error(`${where}: a choice needs options`);
   return def;
 }
 
@@ -116,13 +122,26 @@ export function createSettings({ groups = GROUPS, deps = {} } = {}) {
     } catch { return { applies: true, reason: null }; }
   };
 
+  // The definition with its function-valued fields read now (see the header).
+  const resolved = (def) => {
+    let r = def;
+    for (const k of DYNAMIC_FIELDS) {
+      if (typeof def[k] !== 'function') continue;
+      if (r === def) r = { ...def };
+      try { r[k] = def[k](d); } catch { r[k] = undefined; }
+    }
+    if (r.kind === 'choice' && !Array.isArray(r.options)) r = { ...r, options: [] };
+    return r;
+  };
+
   const readOf = (def) => {
     if (def.kind === 'action') return null;
     try { return def.read(d); } catch { return null; }
   };
 
   // The entry as a host sees it: plain data, the value read now.
-  const describe = (def) => {
+  const describe = (raw) => {
+    const def = resolved(raw);
     const e = { id: def.id, group: def.group, label: def.label, kind: def.kind, value: readOf(def), scope: def.scope };
     if (def.help) e.help = def.help;
     if (def.kind === 'choice') e.options = def.options.map((o) => ({ value: o.value, label: o.label }));
@@ -173,7 +192,7 @@ export function createSettings({ groups = GROUPS, deps = {} } = {}) {
     // keep changing this browser's copy there, as they always have.
     set(id, value, { strict = false } = {}) {
       const def = defs.get(id);
-      if (!def || def.kind === 'action' || !validValue(def, value)) return false;
+      if (!def || def.kind === 'action' || !validValue(resolved(def), value)) return false;
       if (!appliesOf(def).applies) return false;
       if (strict && def.scope !== 'device' && d.manager?.readOnly) return false;
       let ok = false;
@@ -228,3 +247,5 @@ export function createSettings({ groups = GROUPS, deps = {} } = {}) {
 // change made by any route, another browser included.
 export const settings = createSettings({ groups: GROUPS, deps: { stateStore } });
 stateStore.subscribe(() => settings.notify());
+// The side|bottom choice lives in local storage; whoever flips it dispatches this.
+globalThis.addEventListener?.(BOTTOM_BAR_EVENT, () => settings.notify());

@@ -198,7 +198,34 @@ test('subscribe: told on set, run, notify and attach; unsubscribe stops it', () 
 });
 
 test("the page's registry: the group list, and every page group builds", () => {
-  assert.deepEqual(GROUPS.map((g) => g.id), ['expose']);
-  assert.deepEqual(settings.groups, [{ id: 'expose', label: 'Exposé' }]);
+  assert.deepEqual(GROUPS.map((g) => g.id), ['expose', 'sidebar']);
+  assert.deepEqual(settings.groups, [{ id: 'expose', label: 'Exposé' }, { id: 'sidebar', label: 'Sidebar' }]);
   assert.ok(settings.has('expose.grid'));
+});
+
+test('options, min, max and step may be functions of deps, read at each snapshot and set', () => {
+  let lim = 10;
+  let opts = [{ value: 'a', label: 'A' }];
+  let v = 5;
+  let c = 'a';
+  const g = { id: 'dyn', label: 'Dyn', entries: () => [
+    { id: 'dyn.n', label: 'N', kind: 'range', scope: 'device', min: 1, max: () => lim, step: 1, read: () => v, write: (_d, x) => { v = x; return true; } },
+    { id: 'dyn.c', label: 'C', kind: 'choice', scope: 'device', options: () => opts, read: () => c, write: (_d, x) => { c = x; return true; } },
+  ] };
+  const s = createSettings({ groups: [g] });
+  assert.equal(s.entry('dyn.n').max, 10);
+  assert.equal(s.set('dyn.n', 12), false);
+  lim = 20;
+  assert.equal(s.entry('dyn.n').max, 20);
+  assert.equal(s.set('dyn.n', 12), true);
+  assert.equal(s.set('dyn.c', 'b'), false);
+  opts = [...opts, { value: 'b', label: 'B' }];
+  assert.deepEqual(s.entry('dyn.c').options.map((o) => o.value), ['a', 'b']);
+  assert.equal(s.set('dyn.c', 'b'), true);
+  opts = () => { throw new Error('x'); };
+  const bad = createSettings({ groups: [{ id: 'b', label: 'B', entries: () => [
+    { id: 'b.c', label: 'C', kind: 'choice', scope: 'device', options: () => { throw new Error('probe failed'); }, read: () => 'a', write: () => true },
+  ] }] });
+  assert.deepEqual(bad.entry('b.c').options, [], 'a failing reader gives no options, not a throw');
+  assert.equal(bad.set('b.c', 'a'), false);
 });

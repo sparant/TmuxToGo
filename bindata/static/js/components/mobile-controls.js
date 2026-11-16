@@ -2,7 +2,8 @@
 // page. An alternative view of the windows sidebar, shown only when picked; see
 // bottom-bar.js.
 import { LitElement, html, css } from 'lit';
-import { BOTTOM_BAR_EVENT, loadBottomBar, setBottomBar } from '../bottom-bar.js';
+import { BOTTOM_BAR_EVENT, loadBottomBar } from '../bottom-bar.js';
+import { settings } from '../settings-registry.js';
 import { hostInput } from '../host-input.js';
 
 class WebtmuxMobileControls extends LitElement {
@@ -405,8 +406,10 @@ class WebtmuxMobileControls extends LitElement {
   }
 
   // Switch back to the sidebar view: the bar hides and the sidebar opens.
+  // Through the settings registry (settings/sidebar.js sidebar.bottomBar), the
+  // one writer of this choice.
   showSidebar() {
-    setBottomBar(false);
+    settings.set('sidebar.bottomBar', 'side');
   }
 
   // The phone's paste: the system clipboard into the focused pane (split-manager
