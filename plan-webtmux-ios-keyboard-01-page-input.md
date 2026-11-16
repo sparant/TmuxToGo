@@ -1,6 +1,6 @@
 # plan-webtmux-ios-keyboard-01-page-input — the page takes logical keys, text and paste from a host and says where typing should go
 
-**Status:** IN PROGRESS — 8 of 9 tasks — 2026-11-15 (only the landing remains)
+**Status:** COMPLETE — 9 of 9 tasks — 2026-11-15
 **Kind:** subplan of `/workspace/webtmux-ios/plan-webtmux-ios-keyboard.md`
 **ETA:** T+1h 15m (work 1h 15m, wait 0 for the operator's landing; range T+1h 15m–T+2h); launch: 2026-11-15 21:15
 
@@ -54,9 +54,7 @@ Delivers: everything the app needs for the key row, sequences and full keyboard.
 
 ## Next
 
-3.1's landing only: the operator verifies the branch and lands it with
-`/workspace/scripts/git-merge-worktree.sh /workspace/webtmux-host-input --target local-main --remove`,
-then marks this plan COMPLETE and mirrors the row in the master (K.2).
+Nothing — complete.
 
 ## Dependencies
 
@@ -167,7 +165,7 @@ finished with 1.4.
 
 ### Phase 3 — land (sonnet; ends T+6h)
 
-- [ ] 3.1 (P0, work 45m, T+6h) Baseline suites green; `bindata/static` in sync; README "Host
+- [x] 3.1 (P0, work 45m, T+6h) Baseline suites green; `bindata/static` in sync; README "Host
   bridge" section gains input; mark COMPLETE; land and remove the worktree.
   T+1h: everything but the landing is done; the operator verifies and lands. Suites on the
   branch: `node --test` 948/948 (was 922: 26 new in `test/host-input.test.mjs`, the version
@@ -226,3 +224,5 @@ finished with 1.4.
   had taken the keyboard); the driver counts every focus of xterm's input and gained a phone run.
 - 2026-11-15: 3.1 done except the landing (T+1h): suites green, README § Host bridge gains
   *Input*. ETA T+2h → T+1h 15m. The operator verifies and lands.
+- 2026-11-15: verified independently (node 948, Go green, host-input driver 337, bridge 150,
+  panel-region 117, keyboard-follow 7, touch-tap-focus 6, phone-width 49) and landed.
