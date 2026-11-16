@@ -54,6 +54,9 @@ import {
 } from '../preview-slots.js';
 import { labelPrefs, windowLabel } from '../window-label.js';
 import { tileGrid } from '../panel-region.js';
+import {
+  TileScrub, SCRUB_HOLD_MS, tileAtPoint, panAxis, tileTouchAction, liftAction,
+} from '../tile-scrub.js';
 import { xtermTheme, loadTheme } from '../term-theme.js';
 import {
   terminalContentBox, cropBox, fitTransform, CropTracker, sameBox,
@@ -264,6 +267,23 @@ class WebtmuxPip extends LitElement {
     .bar[edge='right'] .ptile { flex: 0 0 auto; height: calc(var(--bar-thick, 200px) * 0.75); width: 100%; }
     .ptile.current { border-color: var(--wt-c-37d17a, #37d17a); }
     .pipbox .ptile.current { border: none; }
+
+    /* ---- scrubbing with a finger (tile-scrub.js) ------------------------------
+       A finger down on a tile and slid across the others previews the window under
+       it, as hovering does with a mouse. --tile-touch is set per container by
+       _paintTilePan: none while every tile fits (each move is the scrub's), the
+       container's own pan axis when it scrolls (a swipe along it still scrolls). No
+       callout or selection on a long press — the hold is the scrub's. The tile under
+       the finger wears a ring in the focus blue: the touch stand-in for "the one the
+       pointer is on", which is why it doesn't glow (preview-glow.js). Its hover
+       buttons stay hidden: a finger sliding past them is not reaching for one. */
+    .ptile { touch-action: var(--tile-touch, none); -webkit-touch-callout: none; }
+    .ptile.scrub-over::after {
+      content: ''; position: absolute; inset: 0; z-index: 4; pointer-events: none;
+      border: 2px solid var(--wt-c-4a9eff, #4a9eff); border-radius: inherit;
+      box-shadow: inset 0 0 12px rgba(var(--wt-c-4a9eff-rgb, 74, 158, 255), 0.45);
+    }
+    .tiles.scrubbing .tbtn { opacity: 0 !important; pointer-events: none !important; }
 
     /* ---- drag to place ------------------------------------------------------
        A tile is picked up and put where you want it. THE BAR IS THE DROP TARGET,
@@ -522,6 +542,10 @@ class WebtmuxPip extends LitElement {
     this._focusedWinId = null; // set by SplitManager: the window the focused pane shows
     this._dragId = '';         // window id of the tile being dragged (see _onTileDragStart)
     this._dropIndex = -1;      // insertion gap in the bar under the pointer, -1 = none
+    // The finger scrubbing across the tiles, null when none (see _scrubDown), and
+    // until when a click that follows a scrub's own commit is swallowed.
+    this._scrub = null;
+    this._scrubSwallowClickUntil = 0;
     this._terms = new Map(); // windowId -> {term, screen, cols, rows}
     // A theme change (SplitManager._applyLook) recolours the tiles already made.
     this._onLook = () => { const t = xtermTheme(loadTheme()); for (const r of this._terms.values()) r.term.options.theme = t; };
@@ -566,6 +590,7 @@ class WebtmuxPip extends LitElement {
     super.disconnectedCallback();
     window.removeEventListener('webtmux-look', this._onLook);
     this._tip.dispose();
+    this._scrubEnd();
     this._teardownAll();
     this.manager?.hover?.cancel();
     if (this._pollTimer) { clearInterval(this._pollTimer); this._pollTimer = null; }
@@ -947,6 +972,7 @@ class WebtmuxPip extends LitElement {
       this._paintWork(w.windowId);
     }
     this._paintDrag();
+    this._paintTilePan();
   }
 
   _buildTile(w) {
@@ -972,6 +998,22 @@ class WebtmuxPip extends LitElement {
     const id = w.windowId;
     tile.addEventListener('mouseenter', () => this._tileEnter(tile, id));
     tile.addEventListener('mouseleave', () => this._tileLeave());
+
+    // A finger has no hover: it SCRUBS instead — down on a tile, slide across the
+    // others, each previews as you cross it; lifting picks (see _scrubDown and
+    // tile-scrub.js). Touch only: a mouse keeps the hover above, untouched.
+    tile.addEventListener('pointerdown', (e) => this._scrubDown(e, id));
+    // Once a scrub has the finger, a move along the tiles' scroll axis must not
+    // scroll them out from under it (touch-action can't change mid-touch).
+    tile.addEventListener('touchmove', (e) => { if (this._scrub?.g.scrubbing && e.cancelable) e.preventDefault(); },
+      { passive: false });
+    // The platform long-press menu would interrupt a press-and-hold scrub.
+    tile.addEventListener('contextmenu', (e) => { if (this._scrub) e.preventDefault(); });
+    // A scrub that committed on lift has already done what the tap would: if the
+    // browser still calls the touch a tap (a short scrub), its click must not repeat it.
+    tile.addEventListener('click', (e) => {
+      if (performance.now() < this._scrubSwallowClickUntil) { e.stopPropagation(); e.preventDefault(); }
+    }, true);
 
     // No native `title` on the frame any more: it took about a second to appear and
     // carried the stoplight key for a dot that isn't in the frame. The tile's hint is
@@ -1121,6 +1163,148 @@ class WebtmuxPip extends LitElement {
     button('close', '✕', `Remove from the preview (${chord('I')})`, () => this.removeWindow(w.windowId));
   }
 
+  // ---- scrubbing with a finger ------------------------------------------------------
+  //
+  // The touch form of hovering the tiles (tile-scrub.js has the rules). Everything it
+  // shows goes through the same calls the mouse hover makes (_tileEnter / _tileLeave
+  // → HoverPreview), so the enter delay, the prefetch settle and the one capture per
+  // window in flight hold for a scrub as they do for a mouse sweep.
+  //
+  // The move/up/cancel listeners go on the window, not the tile: the tile the finger
+  // landed on can be re-laid (a poll reorders, a window closes) mid-scrub, and its
+  // implicit pointer capture goes with it.
+
+  _scrubDown(e, id) {
+    if (e.pointerType !== 'touch' || !e.isPrimary) return;
+    // The tile's own controls (pin/close buttons, the time badge) keep their taps.
+    if (e.target?.closest?.('.tbtn, .work-age')) return;
+    this._scrubEnd();
+    const tile = this._tileEl(id);
+    const g = new TileScrub({ axis: tile ? this._panOf(tile.parentElement) : '' });
+    g.down(e.clientX, e.clientY, performance.now());
+    const s = {
+      g, pointerId: e.pointerId, over: '', host: tile?.parentElement || null, x: e.clientX, y: e.clientY,
+      timer: setTimeout(() => {
+        s.timer = null;
+        if (this._scrub === s && g.hold(performance.now())) this._scrubStart();
+      }, SCRUB_HOLD_MS),
+      move: (ev) => { if (ev.pointerId === s.pointerId) this._scrubMove(ev); },
+      up: (ev) => { if (ev.pointerId === s.pointerId) this._scrubUp(ev); },
+      cancel: (ev) => { if (ev.pointerId === s.pointerId) this._scrubCancel(); },
+    };
+    this._scrub = s;
+    window.addEventListener('pointermove', s.move, true);
+    window.addEventListener('pointerup', s.up, true);
+    window.addEventListener('pointercancel', s.cancel, true);
+    // Start the preview's clock now, as the mouse's arrival would: a finger held on a
+    // tile previews it after the usual enter delay. (A tap gets here too — the compat
+    // mouseenter a tap fires would do the same — and its click commits as ever.)
+    const w = this._win(id);
+    if (w) this.manager?.hover?.enter(id, w.session || '', null, SOURCE.TILE);
+  }
+
+  _scrubMove(e) {
+    const s = this._scrub;
+    if (!s) return;
+    s.x = e.clientX; s.y = e.clientY;
+    const started = s.g.move(e.clientX, e.clientY);
+    if (s.g.state === 'panning') {          // a scroll: the browser has it
+      this._scrubEnd();
+      this.manager?.hover?.leave();
+      return;
+    }
+    if (started) this._scrubStart();
+    else if (s.g.scrubbing) this._scrubOver(this._tileUnder(e.clientX, e.clientY));
+  }
+
+  // The press became a scrub: mark the tiles and preview what's under the finger.
+  _scrubStart() {
+    const s = this._scrub;
+    if (!s) return;
+    s.host?.classList.add('scrubbing');
+    this._scrubOver(this._tileUnder(s.x, s.y));
+  }
+
+  // The finger is over tile `id` ('' = between / outside the tiles).
+  _scrubOver(id) {
+    const s = this._scrub;
+    if (!s || s.over === id) return;
+    if (s.over) this._tileEl(s.over)?.classList.remove('scrub-over');
+    s.over = id;
+    const tile = id ? this._tileEl(id) : null;
+    if (tile) {
+      tile.classList.add('scrub-over');
+      this._tileEnter(tile, id);
+    } else {
+      this._tileLeave();         // with the controller's leave grace, as a mouse gets
+    }
+  }
+
+  _scrubUp(e) {
+    const s = this._scrub;
+    if (!s) return;
+    const act = liftAction({ scrubbing: s.g.scrubbing, overId: this._tileUnder(e.clientX, e.clientY) });
+    this._scrubEnd();
+    if (act.kind === 'tap') return;     // the tile's click does what a tap does
+    this._tip.leave();
+    if (act.kind === 'select') {
+      this._scrubSwallowClickUntil = performance.now() + 700;
+      this._activate(act.id);
+    } else {
+      this.manager?.hover?.cancel();
+    }
+  }
+
+  // The touch was taken away (the browser started a scroll, or the page lost it):
+  // the preview ends and the region shows what it did before.
+  _scrubCancel() {
+    if (!this._scrub) return;
+    this._scrubEnd();
+    this._tip.leave();
+    this.manager?.hover?.cancel();
+  }
+
+  // Forget the scrub's bookkeeping. Leaves the preview alone — callers decide that.
+  _scrubEnd() {
+    const s = this._scrub;
+    if (!s) return;
+    this._scrub = null;
+    if (s.timer) clearTimeout(s.timer);
+    s.g.end();
+    window.removeEventListener('pointermove', s.move, true);
+    window.removeEventListener('pointerup', s.up, true);
+    window.removeEventListener('pointercancel', s.cancel, true);
+    s.host?.classList.remove('scrubbing');
+    if (s.over) this._tileEl(s.over)?.classList.remove('scrub-over');
+  }
+
+  // The tile under a client point, by the tiles' rectangles (tile-scrub.js) — but
+  // only where the preview is what's on top: a tile covered by something else (the
+  // floating sidebar, a menu) is not under the finger.
+  _tileUnder(x, y) {
+    const top = document.elementFromPoint(x, y);
+    if (top && top !== this && !this.contains(top)) return '';
+    const rects = [...(this.renderRoot?.querySelectorAll('.ptile') || [])].map((el) => {
+      const r = el.getBoundingClientRect();
+      return { id: el.dataset.window, left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+    });
+    return tileAtPoint(rects, x, y);
+  }
+
+  _panOf(host) {
+    return host ? panAxis(host) : '';
+  }
+
+  // Give each tile container the touch-action its overflow calls for (tile-scrub.js
+  // tileTouchAction). Re-run whenever tiles or sizes may have changed — touch-action
+  // is read when a touch starts, so it has to be right before the finger lands.
+  _paintTilePan() {
+    for (const host of this.renderRoot?.querySelectorAll('.tiles') || []) {
+      const v = tileTouchAction(this._panOf(host));
+      if (host.style.getPropertyValue('--tile-touch') !== v) host.style.setProperty('--tile-touch', v);
+    }
+  }
+
   // ---- drag to place ----------------------------------------------------------
   // The bar's order is the user's: tiles are drawn in set order and nothing reshuffles
   // them, which is what makes the bar a place you can leave things — so it has to be
@@ -1136,6 +1320,12 @@ class WebtmuxPip extends LitElement {
   _onTileDragStart(e, w) {
     // The region's grid is not the bar: nothing to reorder or dock into there.
     if (this.placement === 'region') { e.preventDefault(); return; }
+    // A finger that has already slid is scrubbing, and keeps it; a long press with
+    // a still finger is the drag's (tile-scrub.js), so the scrub gives way.
+    if (this._scrub) {
+      if (this._scrub.g.moved) { e.preventDefault(); return; }
+      this._scrubEnd();
+    }
     this._dragId = w.windowId;
     this._dropIndex = -1;
     this._tip.leave();
@@ -1370,7 +1560,7 @@ class WebtmuxPip extends LitElement {
     });
   }
 
-  _rescaleAll() { for (const id of this._terms.keys()) this._rescale(id); }
+  _rescaleAll() { for (const id of this._terms.keys()) this._rescale(id); this._paintTilePan(); }
 
   // ---- staleness --------------------------------------------------------------
 
