@@ -92,6 +92,10 @@ test('light theme raises contrast for fixed colours; dark themes leave it alone'
   const s = mem();
   saveTheme('light', s);
   assert.equal(lookOptions({ storage: s }).minimumContrastRatio, 4.5);
+  for (const t of ['cream', 'linen', 'parchment']) {
+    saveTheme(t, s);
+    assert.equal(lookOptions({ storage: s }).minimumContrastRatio, 4.5, t);
+  }
   saveTheme('soft', s);
   assert.equal(lookOptions({ storage: s }).minimumContrastRatio, 1);
 });
@@ -105,12 +109,19 @@ test('chrome: soft and light map the navy bar; classic sets nothing, so the orig
   applyChromeCss('light', root);
   assert.equal(props['--wt-c-16213e'], '#e4e1da');
   assert.equal(props['--wt-c-ffffff'], '#1f1e1d');
+  applyChromeCss('linen', root);
+  assert.equal(props['--wt-c-16213e'], '#e5dccb');
+  assert.equal(props['--wt-c-0b1020'], THEMES.linen.xterm.background);
+  assert.equal(props['--wt-c-4a9eff'], CHROME.light['4a9eff'], 'linen keeps light\'s amber highlight');
   applyChromeCss('classic', root);
   assert.deepEqual(Object.keys(props).filter((k) => k.startsWith('--wt-c-')), []);
 });
 
-test('chrome: soft keeps status colours; rgb triplets are well formed', () => {
-  for (const k of ['e94560', '37d17a', 'f0a742']) assert.equal(CHROME.soft[k], undefined, k);
+test('chrome: soft keeps status colours, every theme maps the accent; rgb triplets are well formed', () => {
+  for (const k of ['37d17a', 'f0a742']) assert.equal(CHROME.soft[k], undefined, k);
+  for (const t of Object.keys(CHROME)) assert.ok(CHROME[t].e94560, `${t} themes the accent`);
+  // the copy-mode badge is dark text on amber in every theme
+  for (const t of Object.keys(CHROME)) assert.equal(CHROME[t]['2a1902'], undefined, t);
   for (const m of Object.values(CHROME)) {
     for (const [k, v] of Object.entries(m)) {
       if (k.endsWith('-rgb')) assert.match(v, /^\d+, \d+, \d+$/, k);
