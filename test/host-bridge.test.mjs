@@ -218,12 +218,14 @@ test('with panels injected: profile, showPanel, attach and state.panel go to the
   assert.deepEqual(root.vars, {});
   assert.deepEqual(seen.applied.at(-1).panelRegion, region);
   assert.equal(h.msgs[0].type, 'hello');
-  assert.deepEqual(h.msgs[0].features, ['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace'], 'hello advertises the panel region (and the later additions)');
+  assert.deepEqual(h.msgs[0].features, ['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed'], 'hello advertises the panel region (and the later additions)');
   assert.equal(h.msgs[0].state.panel, 'none');
   assert.equal(b.command('showPanel', 'sidebar'), true);
   assert.equal(b.command('showPanel', { name: 'expose' }), true);
   assert.equal(b.command('showPanel', 'bogus'), false);
-  assert.deepEqual(seen.shown, ['sidebar', 'expose']);
+  assert.equal(b.command('showPanel', 'lastUsed'), true, 'the "Last used" panel is a panel name');
+  assert.equal(b.command('showPanel', 'expose'), true);
+  assert.deepEqual(seen.shown, ['sidebar', 'expose', 'lastUsed', 'expose']);
   f.run();
   assert.equal(h.msgs.at(-1).type, 'state');
   assert.equal(h.msgs.at(-1).state.panel, 'expose');

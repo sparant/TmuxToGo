@@ -49,19 +49,20 @@ export const BRIDGE_VERSION = 2;
 
 export const COMMANDS = Object.freeze(['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste']);
 export const HOST_CONTROLS = Object.freeze(['status', 'tools', 'mode', 'sidebar']);
-export const PANELS = Object.freeze(['sidebar', 'preview', 'expose', 'none']);
+export const PANELS = Object.freeze(['sidebar', 'preview', 'expose', 'lastUsed', 'none']);
 export const TOOLBARS = Object.freeze(['full', 'recents']);
 // What `features` in hello lists: panelRegion (with a panel host),
 // profileEcho (hello.profile, the profile message, getProfile), statusOpen (the state
 // field), blocked (the profile field; with a panel host, which applies it),
 // sidebarMode (the profile's `sidebar` field: hosted-sidebar.js), toolbarPlace (the
 // profile's `toolbarPlace` field: the toolbar row at the top of the panel region; with a
-// panel host, which applies it).
-export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace']);
+// panel host, which applies it), panelLastUsed (showPanel('lastUsed'), the "Last used"
+// panel; with a panel host).
+export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed']);
 // Where the toolbar row goes while a panel region is shown: TOOLBAR_PLACES (panel-region.js).
 export { TOOLBAR_PLACES };
 // Features that need the panel host.
-const PANEL_FEATURES = Object.freeze(['panelRegion', 'blocked', 'toolbarPlace']);
+const PANEL_FEATURES = Object.freeze(['panelRegion', 'blocked', 'toolbarPlace', 'panelLastUsed']);
 // With a settings registry: the feature, and the two commands, appended to the lists.
 export const SETTINGS_FEATURE = 'settings';
 export const SETTINGS_COMMANDS = Object.freeze(['setSetting', 'runAction']);

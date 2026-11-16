@@ -1,0 +1,318 @@
+// Verification driver: the "Last used" panel (showPanel('lastUsed');
+// components/last-used-panel.js, last-used.js, panel-host.js), driven through the host
+// bridge the way the iPhone app drives it, at touch, in both region shapes:
+//
+//   • book    720×1100, region in the bottom half (wide);
+//   • laptop 1100×720, region in the right half (tall).
+//
+// The tmux server gets 12 more windows (session `more`, never visited) so there are 21
+// windows and four pages; then nine windows are visited in a known order. Checks:
+//   • hello lists panelLastUsed; before it is shown nothing of it is on the page;
+//   • showPanel('lastUsed') answers true, state.panel says 'lastUsed', inputTarget stays
+//     'terminal' and the keyboard stays in the terminal; the panel fills the region;
+//   • the tiles are the ⌃⌥L walk's order (the visits newest first, the current window
+//     first and marked current, the never-visited after in session/index order), equal
+//     to SplitManager.mruWalkOrder()'s windows; six on the first page in the grid
+//     tileGrid() picked (wide: more columns than rows; tall: more rows than columns),
+//     inside the region, none of page 2 on screen; each tile paints a live capture and
+//     its label and dot; nothing scrolls vertically;
+//   • only the page and its neighbours have tiles (12 on page 1, 18 on page 2);
+//   • a fast flick on a tile shows the next page, a slow slide on a tile turns nothing,
+//     a slide along the dots strip turns a page, a page dot goes to its page;
+//   • a tap on a tile selects that window in the terminal; the panel stays, the order
+//     is held right after the tap and has the tapped window first after the hold;
+//   • showing the panel writes nothing to @wt_state (the blob before and after);
+//   • showPanel('expose') replaces it (its element leaves the page); without a region
+//     showPanel('lastUsed') answers false.
+//
+// BREAK=show serves panel-host.js with the panel never shown; BREAK=order serves
+// last-used.js with the walk reversed; BREAK=tap serves the panel with taps ignored.
+// Each must fail checks. Run exactly like run.sh does, with
+// DRIVER=verify-panel-last-used.js.
+const { chromium } = require('playwright');
+const { execFileSync } = require('child_process');
+
+const URL = 'http://localhost:8090/';
+const SOCK = '/tmp/wt.sock';
+const OUT = '/src/screenshots/verify';
+const tmux = (...args) => execFileSync('tmux', ['-u', '-S', SOCK, ...args], { encoding: 'utf8' });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const results = [];
+function check(name, ok, detail = '') {
+  results.push({ name, ok });
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? ' — ' + detail : ''}`);
+}
+setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 600000).unref();
+
+const Z = { top: 0, right: 0, bottom: 0, left: 0 };
+const POSES = {
+  book: {
+    vp: { width: 720, height: 1100 },
+    panelRegion: { x: 0, y: 560, width: 720, height: 540 },
+    hinge: { x: 0, y: 550, width: 720, height: 10 },
+    wide: true,
+  },
+  laptop: {
+    vp: { width: 1100, height: 720 },
+    panelRegion: { x: 560, y: 0, width: 540, height: 720 },
+    hinge: { x: 550, y: 0, width: 10, height: 720 },
+    wide: false,
+  },
+};
+const profileOf = (pose, extra = {}) => ({
+  toolbar: 'full', hostControls: [], insets: Z, panelRegion: pose.panelRegion, hinge: pose.hinge, ...extra,
+});
+
+const fakeHost = (profile) => {
+  window.__hostMsgs = [];
+  window.webkit = { messageHandlers: { webtmuxHost: {
+    postMessage: (m) => window.__hostMsgs.push({ m: JSON.parse(JSON.stringify(m)) }),
+  } } };
+  if (profile) window.__webtmuxHostInit = { v: 1, profile };
+};
+const msgs = (page) => page.evaluate(() => window.__hostMsgs || []);
+const lastState = async (page) => {
+  const all = await msgs(page);
+  for (let i = all.length - 1; i >= 0; i--) if (all[i].m.type === 'state' || all[i].m.type === 'hello') return all[i].m.state;
+  return null;
+};
+async function stateUntil(page, pred, ms = 4000) {
+  const t0 = Date.now();
+  let s = null;
+  while (Date.now() - t0 < ms) {
+    s = await lastState(page);
+    if (s && pred(s)) return s;
+    await sleep(100);
+  }
+  return s;
+}
+const cmd = (page, name, args) => page.evaluate(([n, a]) => window.webtmuxHost?.command(n, a), [name, args]);
+const setProfile = (page, p) => page.evaluate((p) => window.webtmuxHost?.setProfile(p), p);
+const blob = () => { try { return tmux('show-options', '-gqv', '@wt_state').trim(); } catch (e) { return ''; } };
+
+// What the panel shows.
+const look = (page) => page.evaluate(() => {
+  const R = (r) => ({ x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) });
+  const m = window.splitManager;
+  const el = m.lastUsedPanel;
+  const ae = document.activeElement;
+  const base = {
+    win: m.focusedUnit.layout?.activeWindowId || '',
+    termHasKeys: !!ae && ae.classList.contains('xterm-helper-textarea'),
+    walk: m.mruWalkOrder().order.filter((e) => !String(e.id).includes(':')).map((e) => e.id),
+  };
+  if (!el || !el.isConnected) return { ...base, on: false, tiles: [], order: [], grid: null, bar: null };
+  const sr = el.shadowRoot;
+  const bar = sr.querySelector('.bar');
+  const sc = sr.querySelector('.pages');
+  const scr = sc.getBoundingClientRect();
+  const tiles = [...sr.querySelectorAll('.ptile')].map((t) => {
+    const r = t.getBoundingClientRect();
+    return {
+      id: t.dataset.window, at: Number(t.dataset.at), ...R(r),
+      visible: r.left >= scr.left - 1 && r.right <= scr.right + 1,
+      current: t.classList.contains('current'),
+      name: t.querySelector('.plabel .name')?.textContent || '',
+      dot: !!t.querySelector('.plabel .pwork'),
+      ink: (t.querySelector('.xterm-rows')?.textContent || '').trim().length,
+    };
+  }).sort((a, b) => a.at - b.at);
+  return {
+    ...base, on: true,
+    bar: R(bar.getBoundingClientRect()),
+    order: el.order, page: el.page, pages: el.pages,
+    grid: el._grid ? { cols: el._grid.cols, rows: el._grid.rows } : null,
+    tiles,
+    vScroll: sc.scrollHeight > sc.clientHeight + 1,
+    scrollLeft: Math.round(sc.scrollLeft), pageW: el._pageW,
+    dots: sr.querySelectorAll('.dot').length,
+  };
+});
+async function lookUntil(page, pred, ms = 4000) {
+  const t0 = Date.now();
+  let l = null;
+  while (Date.now() - t0 < ms) {
+    l = await look(page);
+    if (pred(l)) return l;
+    await sleep(150);
+  }
+  return l;
+}
+const inside = (a, b) => a.x >= b.x - 1 && a.y >= b.y - 1 && a.x + a.width <= b.x + b.width + 1 && a.y + a.height <= b.y + b.height + 1;
+
+async function touch(cdp, pts, stepMs) {
+  const [first, ...rest] = pts;
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [first] });
+  for (const p of rest) { await sleep(stepMs); await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [p] }); }
+  await sleep(stepMs);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+}
+const line = (a, b, n) => Array.from({ length: n + 1 }, (_, i) => ({ x: Math.round(a.x + (b.x - a.x) * i / n), y: Math.round(a.y + (b.y - a.y) * i / n) }));
+const centre = (t) => ({ x: t.x + Math.round(t.width / 2), y: t.y + Math.round(t.height / 3) });
+
+async function newPage(browser, opts, profile, errors) {
+  const ctx = await browser.newContext({ httpCredentials: { username: 'wt', password: 'wt' }, ...opts });
+  const swap = async (glob, from, to) => ctx.route(glob, async (route) => {
+    const res = await route.fetch();
+    const body = (await res.text()).replace(from, to);
+    await route.fulfill({ response: res, body });
+  });
+  if (process.env.BREAK === 'show') await swap('**/js/panel-host.js', "if (shown === 'lastUsed') manager?.ensureLastUsedPanel?.()?.show();", '');
+  if (process.env.BREAK === 'order') await swap('**/js/last-used.js', '    out.push({ id: e.id,', '    out.unshift({ id: e.id,');
+  if (process.env.BREAK === 'tap') await swap('**/js/components/last-used-panel.js', "if (!id || Date.now() < this._noClickUntil) return;", 'return;');
+  await ctx.addInitScript(fakeHost, profile);
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => errors.push(String(e)));
+  return { ctx, page };
+}
+
+async function run(browser, label, pose, visit, errors) {
+  const opts = { viewport: pose.vp, deviceScaleFactor: 1, isMobile: true, hasTouch: true };
+  const { ctx, page } = await newPage(browser, opts, profileOf(pose), errors);
+  await page.goto(URL, { waitUntil: 'domcontentloaded' });
+  await sleep(3500);
+  const cdp = await ctx.newCDPSession(page);
+  const region = pose.panelRegion;
+
+  // Visit nine windows in a known order (each a real switch, so each is an access).
+  const placements = await page.evaluate(() => window.splitManager._placements.map((p) => ({ id: p.id, session: p.session, index: p.index, name: p.name })));
+  const byName = (n) => placements.find((p) => p.name === n);
+  for (const n of visit) {
+    const p = byName(n);
+    await page.evaluate(([id, s]) => window.splitManager.goToWindow(id, s), [p.id, p.session]);
+    await sleep(1300);
+  }
+  const visited = new Set(visit.map((n) => byName(n).id));
+  const tail = placements.filter((p) => !visited.has(p.id))
+    .sort((a, b) => a.session.localeCompare(b.session) || a.index - b.index).map((p) => p.id);
+  const expected = [...visit].reverse().map((n) => byName(n).id).concat(tail);
+  const nameOf = (id) => placements.find((p) => p.id === id)?.name;
+  await page.evaluate(() => window.splitManager.focusedUnit.terminal.focus());
+
+  const hello = (await msgs(page)).find((x) => x.m.type === 'hello')?.m;
+  check(`${label}: hello lists panelLastUsed`, !!hello?.features?.includes('panelLastUsed'), JSON.stringify(hello?.features));
+  let l = await look(page);
+  check(`${label}: before it is shown nothing of it is on the page`, !l.on);
+
+  // Show it; the blob must not move.
+  await sleep(1500);
+  const before = blob();
+  check(`${label}: showPanel('lastUsed') answers true`, (await cmd(page, 'showPanel', 'lastUsed')) === true);
+  let st = await stateUntil(page, (s) => s.panel === 'lastUsed');
+  check(`${label}: state.panel is 'lastUsed', inputTarget 'terminal'`, st?.panel === 'lastUsed' && st?.inputTarget === 'terminal', JSON.stringify(st));
+  l = await lookUntil(page, (x) => x.on && x.tiles.length >= 6 && x.tiles.slice(0, 6).every((t) => t.ink > 0), 6000);
+  check(`${label}: the panel fills the region`, l.on && inside(l.bar, region) && Math.abs(l.bar.width - region.width) <= 1 && Math.abs(l.bar.height - region.height) <= 1, JSON.stringify(l.bar));
+  check(`${label}: the keyboard stays in the terminal`, l.termHasKeys);
+  check(`${label}: order = the visits newest first, then the never-visited`, JSON.stringify(l.order) === JSON.stringify(expected),
+    `got ${l.order?.map(nameOf).join(',')} want ${expected.map(nameOf).join(',')}`);
+  check(`${label}: order = the ⌃⌥L walk's windows`, JSON.stringify(l.order) === JSON.stringify(l.walk), `walk ${l.walk.map(nameOf).join(',')}`);
+  check(`${label}: the current window is the first tile, marked current`, l.tiles[0]?.id === l.win && l.tiles[0]?.current, JSON.stringify(l.tiles[0]));
+  const first = l.tiles.filter((t) => t.visible);
+  check(`${label}: six tiles on the first page, in walk order`, first.length === 6 && first.every((t, i) => t.at === i && t.id === expected[i]),
+    first.map((t) => `${t.at}:${nameOf(t.id)}`).join(','));
+  // The page grid is tileGrid()'s pick for one page of six in the region (less the
+  // dots row and the padding), computed here from the page's own module.
+  const want = await page.evaluate(async ([w, h]) => {
+    const { tileGrid } = await import('/js/panel-region.js');
+    const g = tileGrid(6, w - 16, h - 28 - 16, { gap: 8 });
+    return { cols: g.cols, rows: g.rows };
+  }, [region.width, region.height]);
+  check(`${label}: the page is tileGrid's grid for the region`, !!l.grid && l.grid.cols === want.cols && l.grid.rows === want.rows
+    && l.grid.cols * l.grid.rows >= 6, `${JSON.stringify(l.grid)} want ${JSON.stringify(want)}`);
+  check(`${label}: tiles inside the region, row-major`, first.length === 6 && first.every((t) => inside(t, region))
+    && first[1].x > first[0].x && first[l.grid?.cols]?.y > first[0].y, JSON.stringify(first.slice(0, 3)));
+  check(`${label}: each tile paints a live capture, its name and its dot`, first.every((t) => t.ink > 0 && t.name && t.name !== '…' && t.dot),
+    JSON.stringify(first.map((t) => [t.name, t.ink, t.dot])));
+  check(`${label}: no vertical scrolling; four pages, four dots`, !l.vScroll && l.pages === 4 && l.dots === 4, JSON.stringify({ v: l.vScroll, pages: l.pages, dots: l.dots }));
+  check(`${label}: only the page and its neighbour have tiles (12)`, l.tiles.length === 12, `${l.tiles.length}`);
+  await page.screenshot({ path: `${OUT}/panel-last-used-${label}.png` });
+  await sleep(1200);
+  const after = blob();
+  check(`${label}: showing the panel wrote nothing to @wt_state`, before === after, `${before.length} → ${after.length} bytes`);
+
+  // A slow slide on a tile turns nothing (it is the scrub's).
+  const t3 = first[3] || { x: region.x + 40, y: region.y + 40, width: 100, height: 60 };
+  await touch(cdp, line(centre(t3), { x: centre(t3).x - 120, y: centre(t3).y }, 12), 90);
+  await sleep(800);
+  l = await look(page);
+  check(`${label}: a slow slide on a tile turns no page`, l.page === 0 && l.scrollLeft === 0 && l.win === expected[0], JSON.stringify({ page: l.page, sl: l.scrollLeft }));
+
+  // A fast flick on a tile: the next page.
+  await touch(cdp, line(centre(t3), { x: centre(t3).x - 160, y: centre(t3).y }, 4), 25);
+  l = await lookUntil(page, (x) => x.page === 1 && Math.abs(x.scrollLeft - x.pageW) <= 2, 3000);
+  const second = l.tiles.filter((t) => t.visible);
+  check(`${label}: a flick on a tile shows the next page`, l.page === 1 && Math.abs(l.scrollLeft - l.pageW) <= 2
+    && second.length === 6 && second.every((t, i) => t.at === 6 + i && t.id === expected[6 + i]),
+  JSON.stringify({ page: l.page, sl: l.scrollLeft, w: l.pageW, ats: second.map((t) => t.at) }));
+  check(`${label}: …and did not select anything`, l.win === expected[0], `${nameOf(l.win)}`);
+  l = await lookUntil(page, (x) => x.tiles.length === 18, 2000);
+  check(`${label}: page 2 has its neighbours on both sides (18 tiles)`, l.tiles.length === 18, `${l.tiles.length}`);
+
+  // A slide along the dots strip (not a flick): the next page again.
+  const strip = await page.evaluate(() => {
+    const dots = window.splitManager.lastUsedPanel?.shadowRoot?.querySelector('.dots');
+    if (!dots) return { x: 5, y: 5 };
+    const r = dots.getBoundingClientRect();
+    return { x: Math.round(r.left + r.width * 0.85), y: Math.round(r.top + r.height / 2) };
+  });
+  await touch(cdp, line(strip, { x: strip.x - Math.round(region.width * 0.4), y: strip.y }, 12), 50);
+  l = await lookUntil(page, (x) => x.page === 2 && Math.abs(x.scrollLeft - 2 * x.pageW) <= 2, 3000);
+  check(`${label}: a slow slide along the dots strip turns the page`, l.page === 2 && Math.abs(l.scrollLeft - 2 * l.pageW) <= 2, JSON.stringify({ page: l.page, sl: l.scrollLeft, at: strip }));
+
+  // A page dot: back to the first page.
+  const dot = await page.evaluate(() => {
+    const d = window.splitManager.lastUsedPanel?.shadowRoot?.querySelectorAll('.dot')[0];
+    if (!d) return { x: 5, y: 5 };
+    const r = d.getBoundingClientRect();
+    return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+  });
+  await touch(cdp, [dot], 40);
+  l = await lookUntil(page, (x) => x.page === 0 && x.scrollLeft <= 1, 3000);
+  check(`${label}: a page dot goes to its page`, l.page === 0 && l.scrollLeft <= 1, JSON.stringify({ page: l.page, sl: l.scrollLeft }));
+
+  // A tap selects; the panel stays; the order holds, then catches up.
+  await page.evaluate(() => window.splitManager.focusedUnit.terminal.focus());
+  const pick = l.tiles.find((t) => t.at === 4) || { id: '?', x: region.x + 40, y: region.y + 40, width: 100, height: 60 };
+  await touch(cdp, [centre(pick)], 40);
+  l = await lookUntil(page, (x) => x.win === pick.id, 4000);
+  st = await lastState(page);
+  check(`${label}: a tap on a tile selects that window in the terminal`, l.win === pick.id, `want ${nameOf(pick.id)} got ${nameOf(l.win)}`);
+  check(`${label}: …the panel stays, state.panel 'lastUsed', inputTarget 'terminal'`, l.on && st?.panel === 'lastUsed' && st?.inputTarget === 'terminal', JSON.stringify(st));
+  check(`${label}: …the keyboard stays in the terminal`, l.termHasKeys);
+  check(`${label}: …the order is held right after the tap`, JSON.stringify(l.order) === JSON.stringify(expected), l.order?.map(nameOf).join(','));
+  l = await lookUntil(page, (x) => x.order?.[0] === pick.id, 6000);
+  check(`${label}: …and after the hold the tapped window is first, the one before second`, l.order?.[0] === pick.id && l.order?.[1] === expected[0],
+    l.order?.map(nameOf).join(','));
+  check(`${label}: …the reordered tiles are the walk's again`, JSON.stringify(l.order) === JSON.stringify(l.walk));
+
+  // Another panel replaces it; no region, false.
+  check(`${label}: showPanel('expose') answers true`, (await cmd(page, 'showPanel', 'expose')) === true);
+  st = await stateUntil(page, (s) => s.panel === 'expose');
+  l = await look(page);
+  check(`${label}: …and the panel left the page`, st?.panel === 'expose' && !l.on, JSON.stringify({ panel: st?.panel, on: l.on }));
+  await cmd(page, 'showPanel', 'lastUsed');
+  await setProfile(page, profileOf(pose, { panelRegion: null, hinge: null }));
+  await sleep(800);
+  l = await look(page);
+  check(`${label}: the region going takes it away`, !l.on);
+  check(`${label}: without a region showPanel('lastUsed') answers false`, (await cmd(page, 'showPanel', 'lastUsed')) === false);
+  await ctx.close();
+}
+
+(async () => {
+  require('fs').mkdirSync(OUT, { recursive: true });
+  if (process.env.BREAK) console.log(`BREAK=${process.env.BREAK}`);
+  // Twelve more windows, never visited: four pages of tiles in all.
+  tmux('new-session', '-d', '-s', 'more', '-n', 'm0', '-x', '220', '-y', '50');
+  for (let i = 1; i < 12; i++) tmux('new-window', '-t', 'more', '-n', `m${i}`);
+  for (let i = 0; i < 12; i++) tmux('send-keys', '-t', `more:m${i}`, `echo window m${i}`, 'Enter');
+  const browser = await chromium.launch();
+  const errors = [];
+  await run(browser, 'book', POSES.book, ['editor', 'build', 'server', 'htop', 'logs', 'shell', 'panes', 'state', 'tests'], errors);
+  await run(browser, 'laptop', POSES.laptop, ['tests', 'logs', 'editor', 'state', 'htop', 'server', 'panes', 'build', 'shell'], errors);
+  check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await browser.close();
+  const bad = results.filter((r) => !r.ok);
+  console.log(`\n${results.length - bad.length}/${results.length} passed`);
+  process.exit(bad.length ? 1 : 0);
+})().catch((e) => { console.error(e); console.log('FAIL  driver crashed'); process.exit(1); });

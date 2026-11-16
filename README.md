@@ -1211,7 +1211,7 @@ nothing version 1 defined. This page says `bridge: 2`.
       "commands": ["toggleSidebar", "toggleCopyMode", "toggleTools", "openStatus", "showPanel",
                    "key", "text", "paste"],
       "features": ["panelRegion", "profileEcho", "statusOpen", "blocked", "sidebarMode",
-                   "toolbarPlace"],
+                   "toolbarPlace", "panelLastUsed"],
       "state": { "copyMode": false, "bufferCount": 0, "sidebarOpen": false, "toolsOpen": false,
                  "previewCount": 0, "previewHidden": false, "link": "live", "panel": null,
                  "statusOpen": false, "inputTarget": "terminal" },
@@ -1236,12 +1236,14 @@ nothing version 1 defined. This page says `bridge: 2`.
     `hello`, the `profile` message, `getProfile()`, `getLayout()`), `statusOpen` (the state
     field), `blocked` (the profile field acts; see *Blocked rectangles*) and `sidebarMode`
     (the `sidebar` profile field acts; see *Sidebar mode*), `toolbarPlace` (the profile
-    field acts; see *Toolbar in the region*). A page without
+    field acts; see *Toolbar in the region*) and `panelLastUsed` (`showPanel('lastUsed')`,
+    the *Last used* panel; with `panelRegion`). A page without
     one of them in `features` lacks it: no `profile` message, no `statusOpen` in the state
     (treat it as unknown), `blocked` is ignored (send `insets` that clear the
     obstacles instead), `sidebar` is ignored (the sidebar follows the user's saved
-    float|mount and pin|auto settings), and `toolbarPlace` is ignored (the toolbar stays
-    above the terminals: draw the recents elsewhere, or accept them there).
+    float|mount and pin|auto settings), `toolbarPlace` is ignored (the toolbar stays
+    above the terminals: draw the recents elsewhere, or accept them there), and
+    `showPanel('lastUsed')` answers `false` (do not offer the button).
   - `state`, whenever one of the fields changes, by any route (the page's own buttons, a
     keyboard chord, tmux, the server, or a command): at most one per animation frame (with
     a 100 ms fallback while no frames are drawn), never one equal to the last one sent, and
@@ -1320,7 +1322,7 @@ toolbar; with ⋯ hidden or `toolbar: 'recents'`, the tools hang in the tray the
 
 **Commands.** `toggleSidebar`, `toggleCopyMode`, `toggleTools` (each does what the page's
 own button does), `openStatus` (opens the status menu; called again, closes it),
-`showPanel(name)` with `name` one of `sidebar`, `preview`, `expose`, `none`, passed as the
+`showPanel(name)` with `name` one of `sidebar`, `preview`, `expose`, `lastUsed`, `none`, passed as the
 second argument (`command('showPanel', 'sidebar')`): `true` when the panel region now shows
 that panel (or nothing, for `none`), `false` for any other name, when the profile has no
 usable `panelRegion`, or before the page is up. Version 2: `key`, `text`, `paste` (see
@@ -1364,6 +1366,22 @@ panel in the other, a hinge between). Code: `resources/js/panel-region.js` (geom
   take the keyboard when it is shown (the terminal keeps focus, so the system keyboard stays
   up), and takes it only when it is tapped. A pick in the sidebar or in Exposé switches the
   window and the panel stays.
+- *Last used* (`showPanel('lastUsed')`, `panel: "lastUsed"`; listed in `features` as
+  `panelLastUsed`): live previews of the most recently used windows, in exactly the order the
+  ⌘⌥L / ⌃⌥L switcher walks (newest first; the window the focused terminal shows is the first
+  tile, marked current; readers and marks the switcher also visits are left out). Six tiles a
+  page in the grid that fits the region (2×3 in both the 720×540 bottom half and the 540×720
+  side half of the test poses); further pages to the right, reached by a fast horizontal flick
+  on the tiles, a slide along the page-dots strip under them, or a tap on a dot; nothing
+  scrolls vertically. A tile is a preview tile (live capture, index and name, stoplight dot,
+  attention ring). A tap on a tile selects that window in the focused terminal as a pick in
+  the switcher does (a window another split view shows focuses that view); the panel stays and
+  the keyboard stays in the terminal. The order is re-read on every layout push, but held
+  while a finger is in the panel and for 2.5 s after the last touch, so tiles do not move under
+  the next tap. A slow slide on a tile does nothing (it is kept for a scrub gesture). Only the
+  page shown and its neighbours have tiles and are polled. It writes nothing to the shared
+  state, and is gone when another panel is shown or the region goes. Code:
+  `resources/js/components/last-used-panel.js`, `resources/js/last-used.js`.
 - *`showPanel('none')`* empties the region, and the terminals still keep out of it: the app
   may draw a native key row or let the system keyboard cover it there.
 - *The region going* (`panelRegion: null`) gives the terminals the space back and puts each

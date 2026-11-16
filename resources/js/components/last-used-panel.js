@@ -1,0 +1,350 @@
+// <webtmux-last-used> — the "Last used" panel: live previews of the most recently used
+// windows, in a native host's panel region (showPanel('lastUsed'); panel-host.js puts
+// it there and takes it away). Never made in a plain browser.
+//
+// WHAT IT SHOWS. The ⌃⌥L / ⌘⌥L switcher's order (SplitManager.mruWalkOrder, through
+// lastUsedWindows): newest first, the focused view's window first and marked current,
+// readers and marks left out. Six tiles a page in the grid tileGrid() picks for the
+// region's shape; further pages sit to the right, reached by a horizontal pan (a
+// scroll-snap scroller) or the page dots. Nothing scrolls vertically.
+//
+// THE TILES ARE THE PREVIEW'S. This element IS a <webtmux-pip> (it extends WebtmuxPip)
+// held in its region placement, so every tile is built, painted, labelled, lit and
+// rung by the same code as a preview tile: a .ptile[data-window] holding a .pframe
+// (the live xterm capture, letterboxed / cropped) and a .plabel (stoplight dot, time in
+// state, index, name shaped by the Recent ▾ "Labels" toggles), the attention ring, the
+// preview glow, "window closed" when its captures stop. What differs is overridden
+// here: which windows (`_wins` is only the shown page and its neighbours, so only those
+// tiles exist and are polled, through the shared capture cache), where each tile goes,
+// no controls / drag / persistence, and what a tap does.
+//
+// A TAP on a tile selects that window in the focused view by the switcher's own pick
+// (SplitManager.selectLastUsed): the access is recorded, so the order changes — but the
+// shown order is held while a finger is down in the panel and for HOLD_MS after, so
+// tiles do not jump under the next tap. The panel stays open, and it never takes the
+// keyboard (mousedown is swallowed, nothing in it is focusable).
+//
+// SLIDES (last-used.js slideIntent): a slide along the dots strip under the tiles
+// turns one page (any speed, ≥ 30px); the gutters between tiles are the scroller's own
+// native pan (scroll-snap), though at 8px a finger mostly lands on a tile. A slide that
+// starts ON a tile turns the page only when it is a fast flick; a slow or held slide
+// over tiles is left alone, for the preview's scrub gesture (hold and slide to preview
+// the window under the finger) to be attached to these same tiles later.
+//
+// It writes nothing to the shared store: _persist and _applyPersisted are no-ops and
+// selecting a window writes only what selecting a window always writes.
+import { html, css } from 'lit';
+import { WebtmuxPip } from './pip-overlay.js';
+import { BAR } from '../preview-slots.js';
+import { tileGrid } from '../panel-region.js';
+import {
+  PAGE_SIZE, HOLD_MS, pageCount, clampPage, liveRange, tileBox, pageAt, mayReorder, slideIntent, orderSig,
+} from '../last-used.js';
+
+const XTERM_CSS = 'https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.min.css';
+const DOTS_H = 28;   // the page-dots strip under the pages (also a slide-to-page strip)
+const PAD = 8;
+const GAP = 8;
+
+class WebtmuxLastUsed extends WebtmuxPip {
+  static properties = {
+    ...WebtmuxPip.properties,
+    _page: { state: true },
+    _count: { state: true },
+  };
+
+  static styles = [...WebtmuxPip.styles, css`
+    .bar.lastused { flex-direction: column; overflow: hidden; }
+    .pages {
+      position: relative;
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-x: auto;
+      overflow-y: hidden;
+      scroll-snap-type: x mandatory;
+      overscroll-behavior: contain;
+      touch-action: pan-x;
+      scrollbar-width: none;
+    }
+    .pages::-webkit-scrollbar { display: none; }
+    .snaps { position: absolute; top: 0; left: 0; height: 100%; display: flex; pointer-events: none; }
+    .snap { flex: 0 0 auto; height: 100%; scroll-snap-align: start; }
+    .bar.lastused .tiles {
+      position: absolute; top: 0; left: 0; height: 100%;
+      display: block; padding: 0; overflow: visible;
+    }
+    .bar.lastused .ptile { position: absolute; touch-action: none; }
+    .dots {
+      flex: 0 0 ${DOTS_H}px;
+      display: flex; align-items: center; justify-content: center; gap: 4px;
+      touch-action: none;
+    }
+    .dot {
+      width: 18px; height: 18px; padding: 0; border: none; background: none; cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .dot::before {
+      content: ''; width: 7px; height: 7px; border-radius: 50%;
+      background: var(--wt-c-2c5a94, #2c5a94);
+    }
+    .dot.on::before { background: var(--wt-c-4fd6ff, #4fd6ff); }
+  `];
+
+  constructor() {
+    super();
+    this.placement = 'region';
+    this.active = false;
+    this.home = null;          // where it is put while shown (the manager's container)
+    this._order = [];          // [{id, session, name, index}] the switcher's windows
+    this._page = 0;
+    this._count = 0;
+    this._grid = null;
+    this._pageW = 0;
+    this._pressed = false;
+    this._heldUntil = 0;
+    this._noClickUntil = 0;
+    this._slide = null;        // a pointer down on a tile: {x, y, t}
+    this._scrollTimer = null;
+    this._onPress = () => { this._pressed = true; };
+    this._onRelease = () => {
+      if (!this._pressed) return;
+      this._pressed = false;
+      this._heldUntil = Date.now() + HOLD_MS;
+    };
+  }
+
+  // ---- shown / hidden (panel-host.js) -----------------------------------------
+
+  show() {
+    if (this.active) return;
+    this.active = true;
+    this._page = 0;
+    this._heldUntil = 0;
+    if (this.home && !this.isConnected) this.home.appendChild(this);
+    this.refreshOrder(true);
+  }
+
+  hide() {
+    if (!this.active) return;
+    this.active = false;
+    this._order = [];
+    this._count = 0;
+    this._wins = [];
+    this._changed();
+    if (this.isConnected) this.remove();
+  }
+
+  // The layout push (SplitManager): the same status maps the preview gets, and a fresh
+  // read of the walk's order.
+  refresh(working, since, activity, alerts) {
+    if (!this.active) return;
+    if (working) this.setWorking(working, since, activity);
+    if (alerts) this.setAlerts(alerts);
+    this.refreshOrder();
+  }
+
+  refreshOrder(force = false) {
+    if (!this.active || !this.manager?.lastUsedWindows) return;
+    const fresh = this.manager.lastUsedWindows();
+    if (!force && !mayReorder({ shown: this._order, fresh, pressed: this._pressed, heldUntil: this._heldUntil })) {
+      // Same order: names and indices may still have moved. (A changed order that is
+      // held keeps the shown one whole.)
+      if (orderSig(fresh) === orderSig(this._order)) this._order = fresh;
+      return;
+    }
+    this._order = fresh;
+    this._count = fresh.length;
+    const p = clampPage(this._page, fresh.length);
+    const moved = p !== this._page;
+    this._page = p;
+    this._applyLive();
+    if (moved || force) this.updateComplete.then(() => this._scrollToPage(false));
+  }
+
+  // The windows whose tiles exist: the page shown and its neighbours (liveRange).
+  _applyLive() {
+    const [a, b] = liveRange(this._page, this._order.length);
+    const want = this._order.slice(a, b);
+    const prev = new Map(this._wins.map((w) => [w.windowId, w]));
+    const added = [];
+    const next = want.map((e, k) => {
+      let w = prev.get(e.id);
+      if (!w) { w = this._entry(e.id, e, BAR); added.push(e.id); }
+      w.at = a + k;
+      if (e.session) w.session = e.session;
+      return w;
+    });
+    const same = next.length === this._wins.length && next.every((w, i) => w === this._wins[i]);
+    this._wins = next;
+    if (!same) this._changed();
+    else this.requestUpdate();
+    if (added.length) this.cache?.request(added, true);
+  }
+
+  // ---- what WebtmuxPip does that this panel does not ---------------------------
+
+  _persist() { return false; }
+  _applyPersisted() {}
+  restoreState() {}
+  _applySpace() {}
+  _wanted() {}
+  _paintControls() {}
+
+  _tileTip(w) {
+    const label = w?.label || '…';
+    const title = w?.session ? `${w.session} — window ${label}` : `window ${label}`;
+    return `${title}\nTap to show it in the focused view`;
+  }
+
+  _buildTile(w) {
+    const tile = super._buildTile(w);
+    tile.draggable = false;
+    // Keep the keyboard where it is: a press on a tile is not a focus change.
+    tile.addEventListener('mousedown', (e) => e.preventDefault());
+    tile.addEventListener('pointerdown', (e) => {
+      this._slide = { x: e.clientX, y: e.clientY, t: performance.now() };
+    });
+    tile.addEventListener('pointerup', (e) => this._endSlide(e));
+    tile.addEventListener('pointercancel', () => { this._slide = null; });
+    return tile;
+  }
+
+  // A slide that began on a tile: a fast flick turns the page; a tap is left to the
+  // click; a slow slide does nothing (it is the scrub's, once attached).
+  _endSlide(e) {
+    const s = this._slide;
+    this._slide = null;
+    if (!s) return;
+    const intent = slideIntent({ dx: e.clientX - s.x, dy: e.clientY - s.y, ms: performance.now() - s.t });
+    if (intent === 'tap') return;
+    this._noClickUntil = Date.now() + 400;
+    if (intent === 'page-next') this.goPage(this._page + 1);
+    else if (intent === 'page-prev') this.goPage(this._page - 1);
+  }
+
+  _activate(id) {
+    if (!id || Date.now() < this._noClickUntil) return;
+    const w = this._win(id);
+    this._heldUntil = Date.now() + HOLD_MS;
+    this.manager?.selectLastUsed?.(id, w?.session || '');
+  }
+
+  // ---- pages --------------------------------------------------------------------
+
+  get page() { return this._page; }
+  get pages() { return pageCount(this._order.length); }
+  // The ids in the order shown (for the harness and the host's curiosity).
+  get order() { return this._order.map((e) => e.id); }
+
+  goPage(p) {
+    const q = clampPage(p, this._order.length);
+    if (q !== this._page) {
+      this._page = q;
+      this._applyLive();
+    }
+    this._scrollToPage(true);
+  }
+
+  _scroller() { return this.renderRoot?.querySelector('.pages') || null; }
+
+  _scrollToPage(smooth) {
+    const sc = this._scroller();
+    if (!sc || !this._pageW) return;
+    const left = this._page * this._pageW;
+    if (Math.abs(sc.scrollLeft - left) < 1) return;
+    try { sc.scrollTo({ left, behavior: smooth ? 'smooth' : 'auto' }); } catch (e) { sc.scrollLeft = left; }
+  }
+
+  _onScroll() {
+    if (this._scrollTimer) clearTimeout(this._scrollTimer);
+    this._scrollTimer = setTimeout(() => {
+      this._scrollTimer = null;
+      const sc = this._scroller();
+      if (!sc) return;
+      const p = pageAt(sc.scrollLeft, this._pageW, this._order.length);
+      if (p !== this._page) { this._page = p; this._applyLive(); }
+    }, 120);
+  }
+
+  // A horizontal slide on the dots row turns one page.
+  _dotsDown(e) { this._dotsSlide = { x: e.clientX }; }
+  _dotsUp(e) {
+    const s = this._dotsSlide;
+    this._dotsSlide = null;
+    if (!s) return;
+    const dx = e.clientX - s.x;
+    if (Math.abs(dx) >= 30) { this._noClickUntil = Date.now() + 400; this.goPage(this._page + (dx < 0 ? 1 : -1)); }
+  }
+
+  _dotClick(i, e) {
+    e.stopPropagation();
+    if (Date.now() < this._noClickUntil) return;
+    this.goPage(i);
+  }
+
+  regionResized() {
+    this.requestUpdate();
+    this.updateComplete.then(() => { this._rescaleAll(); this._scrollToPage(false); });
+  }
+
+  // ---- drawing ------------------------------------------------------------------
+
+  _measure() {
+    const rs = document.documentElement.style;
+    const w = parseFloat(rs.getPropertyValue('--wt-panel-w')) || 0;
+    const h = parseFloat(rs.getPropertyValue('--wt-panel-h')) || 0;
+    const ph = Math.max(0, h - DOTS_H);
+    const g = tileGrid(PAGE_SIZE, w - 2 * PAD, ph - 2 * PAD, { gap: GAP });
+    this._pageW = w;
+    this._grid = { cols: g.cols, rows: g.rows, tileW: Math.floor(g.tileW), tileH: Math.floor(g.tileH), pageW: w, gap: GAP, pad: PAD };
+  }
+
+  render() {
+    this._measure();
+    const n = this._count;
+    const pages = pageCount(n);
+    const width = `${pages * this._pageW}px`;
+    return html`
+      <link rel="stylesheet" href=${XTERM_CSS} />
+      <div class="bar on lastused" edge="region"
+        @pointerdown=${this._onPress} @pointerup=${this._onRelease} @pointercancel=${this._onRelease}
+        @mousedown=${(e) => e.preventDefault()}
+      >
+        ${n ? '' : html`<div class="empty">No windows yet.</div>`}
+        <div class="pages" @scroll=${this._onScroll}>
+          <div class="snaps" style="width: ${width}">
+            ${Array.from({ length: pages }, () => html`<div class="snap" style="width: ${this._pageW}px"></div>`)}
+          </div>
+          <div class="tiles" data-slot="bar" style="width: ${width}"></div>
+        </div>
+        <div class="dots" role="tablist" aria-label="Pages"
+          @pointerdown=${this._dotsDown} @pointerup=${this._dotsUp}
+        >${pages > 1 ? Array.from({ length: pages }, (_, i) => html`<button
+            class="dot ${i === this._page ? 'on' : ''}" role="tab"
+            aria-selected=${i === this._page ? 'true' : 'false'}
+            aria-label=${`Page ${i + 1} of ${pages}`}
+            @click=${(e) => this._dotClick(i, e)}
+          ></button>`) : ''}</div>
+      </div>
+      <div class="wt-tip"></div>
+    `;
+  }
+
+  _syncTiles() {
+    super._syncTiles();
+    const g = this._grid;
+    if (!g) return;
+    for (const w of this._wins) {
+      const el = this._tileEl(w.windowId);
+      if (!el) continue;
+      const b = tileBox(w.at ?? 0, g);
+      el.style.left = `${b.x}px`;
+      el.style.top = `${b.y}px`;
+      el.style.width = `${b.width}px`;
+      el.style.height = `${b.height}px`;
+      el.dataset.at = String(w.at ?? 0);
+    }
+  }
+}
+
+customElements.define('webtmux-last-used', WebtmuxLastUsed);

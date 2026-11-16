@@ -1,0 +1,100 @@
+// The "Last used" panel's model (resources/js/last-used.js): the switcher's windows,
+// pages of six, tile boxes, the live range, the reorder hold and the slide rule.
+// Run with: node --test test/
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  PAGE_SIZE, HOLD_MS, lastUsedWindows, pageCount, clampPage, liveRange, tileBox, pageAt,
+  mayReorder, slideIntent, FLICK_PX,
+} from '../resources/js/last-used.js';
+import { buildMruOrder, mergeViewItems } from '../resources/js/mru-order.js';
+import { tileGrid } from '../resources/js/panel-region.js';
+
+const W = (n) => Array.from({ length: n }, (_, i) => ({ id: `@${i + 1}`, session: 'main', index: i }));
+
+test('the walk\'s windows, in walk order, readers and marks left out', () => {
+  const order = [
+    { id: '@3', session: 'main' }, { id: 'cap:1', name: 'reader' }, { id: '@1', session: 'main' },
+    { id: 'mark:9', kind: 'mark' }, { id: '@2', session: 'b' }, { id: '@1', session: 'b' },
+  ];
+  assert.deepEqual(lastUsedWindows(order), [
+    { id: '@3', session: 'main' }, { id: '@1', session: 'main' }, { id: '@2', session: 'b' },
+  ]);
+  assert.deepEqual(lastUsedWindows(null), []);
+});
+
+test('the same order the switcher walks: most recent first, the current window pinned first', () => {
+  const accessed = new Map([['@1', 1], ['@2', 2], ['@3', 3], ['@4', 4], ['@5', 5], ['@6', 6], ['@7', 7], ['@8', 8], ['@9', 9]]);
+  // The user visited @1..@9 in order, then went back to @4: @4 newest.
+  accessed.set('@4', 10);
+  const walk = buildMruOrder({ placements: W(10), accessed, currentId: '@4', currentSession: 'main' });
+  const order = mergeViewItems(walk, [], () => 0, null);
+  assert.deepEqual(lastUsedWindows(order).map((e) => e.id),
+    ['@4', '@9', '@8', '@7', '@6', '@5', '@3', '@2', '@1', '@10'],
+    'current first, then by recency, the never-visited @10 last');
+});
+
+test('pages of six', () => {
+  assert.equal(PAGE_SIZE, 6);
+  assert.equal(pageCount(0), 1);
+  assert.equal(pageCount(6), 1);
+  assert.equal(pageCount(7), 2);
+  assert.equal(pageCount(13), 3);
+  assert.equal(clampPage(5, 8), 1);
+  assert.equal(clampPage(-1, 8), 0);
+  assert.equal(clampPage('x', 8), 0);
+});
+
+test('live tiles: the page and its neighbours only', () => {
+  assert.deepEqual(liveRange(0, 30), [0, 12]);
+  assert.deepEqual(liveRange(2, 30), [6, 24]);
+  assert.deepEqual(liveRange(4, 30), [18, 30]);
+  assert.deepEqual(liveRange(9, 8), [0, 8], 'a page past the end is clamped');
+  assert.deepEqual(liveRange(0, 0), [0, 0]);
+});
+
+test('tile boxes: row-major on each page, pages side by side', () => {
+  const g = { cols: 3, rows: 2, tileW: 100, tileH: 60, pageW: 340, gap: 8, pad: 8 };
+  assert.deepEqual(tileBox(0, g), { page: 0, row: 0, col: 0, x: 8, y: 8, width: 100, height: 60 });
+  assert.deepEqual(tileBox(2, g), { page: 0, row: 0, col: 2, x: 224, y: 8, width: 100, height: 60 });
+  assert.deepEqual(tileBox(3, g), { page: 0, row: 1, col: 0, x: 8, y: 76, width: 100, height: 60 });
+  assert.deepEqual(tileBox(6, g), { page: 1, row: 0, col: 0, x: 348, y: 8, width: 100, height: 60 });
+  const tall = { cols: 2, rows: 3, tileW: 100, tileH: 60, pageW: 220 };
+  assert.equal(tileBox(5, tall).row, 2);
+  assert.equal(tileBox(5, tall).col, 1);
+});
+
+test('tileGrid picks a page shape for each region shape', () => {
+  // Wide bottom half (book pose) and tall side half (laptop pose), six tiles.
+  const wide = tileGrid(PAGE_SIZE, 1100 - 16, 470 - 28 - 16);
+  const tall = tileGrid(PAGE_SIZE, 540 - 16, 1000 - 28 - 16);
+  assert.equal(wide.cols * wide.rows >= 6, true);
+  assert.equal(wide.cols > wide.rows, true, `wide: ${wide.cols}x${wide.rows}`);
+  assert.equal(tall.rows > tall.cols, true, `tall: ${tall.cols}x${tall.rows}`);
+});
+
+test('the page a scroll position shows', () => {
+  assert.equal(pageAt(0, 300, 20), 0);
+  assert.equal(pageAt(160, 300, 20), 1);
+  assert.equal(pageAt(9999, 300, 20), 3);
+  assert.equal(pageAt(100, 0, 20), 0);
+});
+
+test('reorder: only a changed order, never under a finger or within the hold', () => {
+  const a = [{ id: '@1' }, { id: '@2' }];
+  const b = [{ id: '@2' }, { id: '@1' }];
+  assert.equal(mayReorder({ shown: a, fresh: a, now: 0 }), false);
+  assert.equal(mayReorder({ shown: [], fresh: a, pressed: true, now: 0 }), true, 'an empty panel fills at once');
+  assert.equal(mayReorder({ shown: a, fresh: b, now: 10 }), true);
+  assert.equal(mayReorder({ shown: a, fresh: b, pressed: true, now: 10 }), false);
+  assert.equal(mayReorder({ shown: a, fresh: b, heldUntil: 10 + HOLD_MS, now: 10 }), false);
+  assert.equal(mayReorder({ shown: a, fresh: b, heldUntil: 10, now: 10 }), true);
+});
+
+test('slides on a tile: tap, flick turns the page, slow slide is the scrub\'s', () => {
+  assert.equal(slideIntent({ dx: 3, dy: 4, ms: 80 }), 'tap');
+  assert.equal(slideIntent({ dx: -FLICK_PX - 10, dy: 5, ms: 150 }), 'page-next');
+  assert.equal(slideIntent({ dx: 80, dy: 10, ms: 200 }), 'page-prev');
+  assert.equal(slideIntent({ dx: -80, dy: 10, ms: 900 }), 'slide', 'slow: not a page turn');
+  assert.equal(slideIntent({ dx: -60, dy: 50, ms: 100 }), 'slide', 'not horizontal enough');
+});

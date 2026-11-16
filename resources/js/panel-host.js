@@ -43,7 +43,7 @@ import {
   regionLayout, layoutVars, panelState, blockedLayout, blockedVars, BLOCKED_VARS, toolbarVars, TOOLBAR_VARS,
 } from './panel-region.js';
 
-export const REGION_PANELS = Object.freeze(['sidebar', 'preview', 'expose', 'none']);
+export const REGION_PANELS = Object.freeze(['sidebar', 'preview', 'expose', 'lastUsed', 'none']);
 
 export function createPanelHost({ win = globalThis } = {}) {
   const doc = win.document;
@@ -130,6 +130,15 @@ export function createPanelHost({ win = globalThis } = {}) {
     if (shown === 'expose' && ex && !ex.open) ex.openOverlay();
     // A hidden preview is drawn in the region without being un-hidden (pip-overlay.js
     // _drawn): the hidden flag is the person's, kept in the shared store.
+    placeLastUsed();
+  };
+
+  // The "Last used" panel (components/last-used-panel.js) exists only while it is the
+  // panel: made on first show, taken out of the page (its tiles and order dropped)
+  // when anything else is shown or the region goes.
+  const placeLastUsed = () => {
+    if (shown === 'lastUsed') manager?.ensureLastUsedPanel?.()?.show();
+    else manager?.lastUsedPanel?.hide();
   };
 
   const setShown = (name) => {
@@ -164,6 +173,7 @@ export function createPanelHost({ win = globalThis } = {}) {
     if (ex?.open) ex.closeOverlay();
     if (ex) ex.region = false;
     if (pip) pip.placement = 'normal';
+    placeLastUsed();
     if (sb) {
       sb.region = false;
       sb.collapsed = was ? was.sidebarCollapsed : sb.collapsed;
@@ -178,7 +188,7 @@ export function createPanelHost({ win = globalThis } = {}) {
     if (!manager) return;
     if (active() && !saved) enter();
     else if (!active() && saved) leave();
-    else if (active()) parts().pip?.regionResized?.();
+    else if (active()) { parts().pip?.regionResized?.(); manager.lastUsedPanel?.regionResized?.(); }
   };
 
   const relayout = () => {
@@ -239,6 +249,7 @@ export function createPanelHost({ win = globalThis } = {}) {
     // false for an unknown name, with no region, or before the page is up.
     show(name) {
       if (!REGION_PANELS.includes(name) || !manager || !active()) return false;
+      if (name === 'lastUsed' && typeof manager.ensureLastUsedPanel !== 'function') return false;
       shown = name;
       place();
       paintHost();

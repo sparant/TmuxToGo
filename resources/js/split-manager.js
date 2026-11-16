@@ -55,6 +55,7 @@ import {
 import { windowTitle } from './window-label.js';
 import { workBadge } from './stoplight.js';
 import { buildMruOrder, pickSplitWindow, pickSessionWindow, mergeViewItems } from './mru-order.js';
+import { lastUsedWindows } from './last-used.js';
 import { SplitPersistence } from './split-state.js';
 import { resolveRestoreView, planRestoreLanding } from './restore-view.js';
 import { saveResultBanner } from './save-target.js';
@@ -3717,6 +3718,8 @@ export class SplitManager {
     // somewhere, which is the whole point — five tabs could never promise that.
     if (this.sidebar) this.sidebar.alerts = alerts;
     this.pip?.setAlerts(alerts);
+    // …and the "Last used" panel's tiles, which also re-read the walk's order here.
+    this.lastUsedPanel?.refresh?.(workingById, workingSinceById, activityById, alerts);
     this._refreshOverflowAlerts();
     this.toolbar.previewWindow = this.hover?.windowId || '';
     // Preview button state: how many windows are queued, whether it's hidden, and
@@ -4064,20 +4067,7 @@ export class SplitManager {
     if (!this._mruCycle) {
       // Readers and marks you have looked at are stops too (view-item.js), on the
       // same recency scale. With a reader focused, IT is where the walk starts.
-      const shown = this.focusedItem();
-      const onItem = shown && kindOf(shown) !== KIND.WINDOW ? shown : null;
-      const windows = buildMruOrder({
-        placements: this._placements || [],
-        captures: this.captureCache.all('recent'),
-        recents: this._recentWindows(),
-        accessed: this.captureCache.accessed,
-        currentId: onItem ? '' : focused.layout?.activeWindowId,
-        currentSession: this.logicalSession(focused),
-      });
-      const order = mergeViewItems(
-        windows, this._otherItems().filter((e) => remembers(e, 'mru')),
-        (id) => this.captureCache.recencyOf(id), onItem,
-      );
+      const { order, onItem } = this.mruWalkOrder(focused);
       // Fewer than two stops means there is nowhere to go — no layout has landed yet,
       // or this really is the only window. Either way, do nothing rather than
       // "cycling" back into the window we are already in.
@@ -4125,6 +4115,67 @@ export class SplitManager {
       // A focused reader pane got a live view for the window: the walk goes on there.
       if (this.focusedUnit !== c.unit) c.unit = c.landed = this.focusedUnit;
     }
+  }
+
+  // The ⌃⌥L walk's order, newest first, the focused view's window (or reader) pinned
+  // first: the one place it is built, for the chord, its switcher bar and the panel
+  // region's "Last used" panel (last-used.js). { order, onItem }: onItem is the
+  // reader the focused view shows, when it shows one.
+  mruWalkOrder(focused = this.focusedUnit) {
+    if (!focused) return { order: [], onItem: null };
+    const shown = this.focusedItem();
+    const onItem = shown && kindOf(shown) !== KIND.WINDOW ? shown : null;
+    const windows = buildMruOrder({
+      placements: this._placements || [],
+      captures: this.captureCache.all('recent'),
+      recents: this._recentWindows(),
+      accessed: this.captureCache.accessed,
+      currentId: onItem ? '' : focused.layout?.activeWindowId,
+      currentSession: this.logicalSession(focused),
+    });
+    const order = mergeViewItems(
+      windows, this._otherItems().filter((e) => remembers(e, 'mru')),
+      (id) => this.captureCache.recencyOf(id), onItem,
+    );
+    return { order, onItem };
+  }
+
+  // The "Last used" panel (components/last-used-panel.js): made the first time a panel
+  // region shows it (panel-host.js), never in a plain browser.
+  ensureLastUsedPanel() {
+    if (!this.lastUsedPanel) {
+      const el = document.createElement('webtmux-last-used');
+      el.cache = this.captureCache;
+      el.manager = this;
+      el.home = this.container;
+      this.lastUsedPanel = el;
+    }
+    return this.lastUsedPanel;
+  }
+
+  // Its tiles: the walk's windows (last-used.js), each labelled from the same
+  // sources, in the same order, as the switcher bar's boxes (_mruItem).
+  lastUsedWindows() {
+    return lastUsedWindows(this.mruWalkOrder().order).map((e) => {
+      const live = (this.focusedUnit?.layout?.windows || []).find((w) => w.id === e.id);
+      const dir = (this._placements || []).find((p) => p.id === e.id && (!e.session || p.session === e.session))
+        || (this._placements || []).find((p) => p.id === e.id);
+      const cap = this.captureCache.get(e.id);
+      const name = live?.name || dir?.name || cap?.name || 'bash';
+      return { id: e.id, session: e.session, name, index: live?.index ?? dir?.index ?? cap?.index };
+    });
+  }
+
+  // A tap on a "Last used" tile: the switcher bar's pick (_commitMruSwitcher), from
+  // the focused view — a window another view shows focuses that view; anything else
+  // comes to the focused view through the shared preview's commit, which records the
+  // access, so the walk (and the panel) re-rank.
+  selectLastUsed(id, session = '') {
+    const unit = this.focusedUnit;
+    if (!id || !unit) return;
+    const holder = this._unitShowing(id, unit);
+    if (holder) { this.hover.cancel(); this.focus(holder); return; }
+    this.hover.commit(id, session);
   }
 
   // End the held-chord MRU walk (Ctrl/Alt keyup or window blur). Commit the window
@@ -4445,6 +4496,7 @@ export class SplitManager {
     }
     // Every other control for the previewed window glows (preview-glow.js).
     this.pip?.setPreviewGlow?.(this.hover.windowId, this.hover.source);
+    this.lastUsedPanel?.setPreviewGlow?.(this.hover.windowId, this.hover.source);
     this._syncGlowsSoon();
   }
 

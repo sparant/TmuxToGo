@@ -69,7 +69,7 @@ const INSTANCE = (typeof window !== 'undefined' && window.webtmux_instance) || '
 const POLL_MS = 1500;      // keep previews live (server coalesces to 500ms)
 const STALE_MS = 5000;     // no fresh capture for this long => the window is gone
 
-class WebtmuxPip extends LitElement {
+export class WebtmuxPip extends LitElement {
   static properties = {
     // Reflected so the host CSS (and a debugging eye) can tell a live preview from an
     // empty or tucked-away one: 'on' | 'off'. It no longer names a SHAPE — the shape is

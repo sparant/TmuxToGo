@@ -1,0 +1,113 @@
+// The "Last used" panel's model: which windows, in what order, on which page, where
+// each tile goes, which tiles are live, when a fresh order may replace the shown one,
+// and what a finger slide on a tile means. The element is components/last-used-panel.js;
+// it is shown in a native host's panel region by panel-host.js (showPanel('lastUsed')).
+//
+// THE LIST IS THE ⌃⌥L / ⌘⌥L SWITCHER'S. SplitManager.mruWalkOrder() is the one place
+// that order is built (navigateMru walks it, the switcher bar draws it): the server's
+// window directory ranked by access recency (captureCache.accessed, the shared
+// @wt_state recency), never-visited windows after in (session, index) order, a linked
+// window once, with the focused view's window pinned first. Readers and marks the
+// switcher also visits are left out here: the panel shows live window previews, and a
+// reader has no window to capture. So the panel's order is the switcher's with those
+// stops removed, the focused view's window first (marked as the current tile).
+//
+// Kept import-free (like mru-order.js, view-item.js) so `node --test` loads it.
+
+// Tiles per page: the user asked for "the last 6 windows", more by panning.
+export const PAGE_SIZE = 6;
+
+// After a tap (or any touch) in the panel the shown order is held this long before a
+// fresh one may replace it, so tiles never move under a finger that is about to tap
+// the next one. A change made elsewhere (the keyboard, the sidebar) while nobody
+// touches the panel shows on the next layout push.
+export const HOLD_MS = 2500;
+
+// The panel's windows from the switcher's walk: window stops only (an id with no kind
+// prefix, or kind 'window'), in walk order, one entry per id.
+export function lastUsedWindows(order) {
+  const out = [];
+  const seen = new Set();
+  for (const e of Array.isArray(order) ? order : []) {
+    if (!e || typeof e.id !== 'string' || !e.id) continue;
+    if (e.kind && e.kind !== 'window') continue;
+    if (!e.kind && e.id.includes(':')) continue;   // cap:, mark:, clip: ids
+    if (seen.has(e.id)) continue;
+    seen.add(e.id);
+    out.push({ id: e.id, session: typeof e.session === 'string' ? e.session : '' });
+  }
+  return out;
+}
+
+export function pageCount(n, size = PAGE_SIZE) {
+  return Math.max(1, Math.ceil(Math.max(0, n) / size));
+}
+
+export function clampPage(page, n, size = PAGE_SIZE) {
+  const p = Math.floor(Number(page) || 0);
+  return Math.min(Math.max(0, p), pageCount(n, size) - 1);
+}
+
+// The indices whose tiles exist (and are polled): the page shown and its neighbours,
+// so a swipe slides onto tiles that are already painted. [start, end).
+export function liveRange(page, n, size = PAGE_SIZE) {
+  const p = clampPage(page, n, size);
+  return [Math.max(0, (p - 1) * size), Math.min(n, (p + 2) * size)];
+}
+
+// Where tile `i` goes: pages side by side, each laid out row-major in the grid that
+// tileGrid() picked for one page (`cols` × `rows`), the page's own padding inside it.
+// `pageW` is the page's width (the scroller's), `tileW`/`tileH` a cell's size.
+export function tileBox(i, { cols, rows, tileW, tileH, pageW, gap = 8, pad = 8 }, size = PAGE_SIZE) {
+  const page = Math.floor(i / size);
+  const k = i % size;
+  const c = cols > 0 ? k % cols : 0;
+  const r = cols > 0 ? Math.floor(k / cols) : k;
+  return {
+    page,
+    row: Math.min(r, Math.max(0, rows - 1)),
+    col: c,
+    x: page * pageW + pad + c * (tileW + gap),
+    y: pad + r * (tileH + gap),
+    width: tileW,
+    height: tileH,
+  };
+}
+
+// The page a scroll position shows (the nearest snap point).
+export function pageAt(scrollLeft, pageW, n, size = PAGE_SIZE) {
+  if (!(pageW > 0)) return 0;
+  return clampPage(Math.round(scrollLeft / pageW), n, size);
+}
+
+export const orderSig = (list) => (list || []).map((e) => `${e.id}@${e.session || ''}`).join(' ');
+
+// May a fresh order replace the shown one now? Only when it differs, and never while
+// a pointer is down in the panel or within HOLD_MS of the last touch there.
+export function mayReorder({ shown, fresh, pressed = false, heldUntil = 0, now = Date.now() }) {
+  if (orderSig(shown) === orderSig(fresh)) return false;
+  if (!shown || !shown.length) return true;
+  return !pressed && now >= heldUntil;
+}
+
+// What a finger slide that STARTED ON A TILE means. Slides along the page-dots strip
+// turn a page whatever their speed, and the gutters between tiles are the scroller's
+// own native pan (scroll-snap); neither reaches this.
+//
+//   'page-next' / 'page-prev'  a fast horizontal flick: ≥ FLICK_PX across, mostly
+//                              horizontal, within FLICK_MS — turns the page.
+//   'tap'                      barely moved — the tile's click selects the window.
+//   'slide'                    anything else: a slow or held slide over tiles. Turns
+//                              no page; it is reserved for the preview "scrub" (a
+//                              held slide previews the window under the finger),
+//                              once that gesture is attached to these tiles.
+export const FLICK_PX = 40;
+export const FLICK_MS = 300;
+export const TAP_PX = 10;
+export function slideIntent({ dx = 0, dy = 0, ms = 0 }) {
+  const ax = Math.abs(dx);
+  const ay = Math.abs(dy);
+  if (ax <= TAP_PX && ay <= TAP_PX) return 'tap';
+  if (ax >= FLICK_PX && ax >= 1.5 * ay && ms <= FLICK_MS) return dx < 0 ? 'page-next' : 'page-prev';
+  return 'slide';
+}

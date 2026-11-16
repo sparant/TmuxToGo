@@ -230,7 +230,7 @@ export function tileGrid(n, w, h, { aspect = 1.6, gap = 8, minH = 90 } = {}) {
 // region showing nothing, otherwise the panel's name.
 export function panelState(active, shown) {
   if (!active) return null;
-  return shown === 'sidebar' || shown === 'preview' || shown === 'expose' ? shown : 'none';
+  return shown === 'sidebar' || shown === 'preview' || shown === 'expose' || shown === 'lastUsed' ? shown : 'none';
 }
 
 // ---- blocked rectangles -----------------------------------------------------------

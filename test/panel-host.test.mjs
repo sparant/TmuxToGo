@@ -326,3 +326,48 @@ test('the region leaves no trace: a hidden preview, a closed sidebar and Exposé
   assert.equal(m.sidebar.collapsed, true, 'the sidebar closed as before');
   assert.equal(m.expose.open, false, 'Exposé closed as before');
 });
+
+// The "Last used" panel: made on first show, hidden when another panel is shown or
+// the region goes; refused by a manager that cannot make it.
+test('lastUsed: shown, replaced, gone with the region', () => {
+  const { win } = fakeWin();
+  const ph = createPanelHost({ win });
+  const m = fakeManager(win);
+  const log = [];
+  m.ensureLastUsedPanel = () => {
+    m.lastUsedPanel ||= { shown: false, show() { this.shown = true; log.push('show'); }, hide() { if (this.shown) log.push('hide'); this.shown = false; }, regionResized() { log.push('resized'); } };
+    return m.lastUsedPanel;
+  };
+  ph.apply(BOOK);
+  ph.attach(m, () => {});
+  assert.equal(m.lastUsedPanel, undefined, 'not made before it is asked for');
+  assert.equal(ph.show('lastUsed'), true);
+  assert.equal(ph.panel, 'lastUsed');
+  assert.equal(m.lastUsedPanel.shown, true);
+  assert.equal(m.sidebar.collapsed, true);
+  assert.equal(m.expose.open, false);
+  assert.equal(m.pip.placement, 'parked');
+  ph.apply({ ...BOOK, panelRegion: { x: 0, y: 501, width: 669, height: 450 } });
+  assert.ok(log.includes('resized'), 'a region resize reaches it');
+  assert.equal(ph.show('expose'), true);
+  assert.equal(m.lastUsedPanel.shown, false, 'one panel at a time');
+  assert.equal(ph.show('lastUsed'), true);
+  win.fire('webtmux-sidebar-collapsed', { collapsed: false });
+  assert.equal(ph.panel, 'sidebar');
+  assert.equal(m.lastUsedPanel.shown, false, 'the sidebar opened by its own button replaces it');
+  assert.equal(ph.show('lastUsed'), true);
+  ph.apply(NONE);
+  assert.equal(m.lastUsedPanel.shown, false, 'gone with the region');
+  assert.equal(ph.panel, null);
+  assert.equal(ph.show('lastUsed'), false, 'no region: false');
+});
+
+test('lastUsed: false from a manager without the panel', () => {
+  const { win } = fakeWin();
+  const ph = createPanelHost({ win });
+  const m = fakeManager(win);
+  ph.apply(BOOK);
+  ph.attach(m, () => {});
+  assert.equal(ph.show('lastUsed'), false);
+  assert.equal(ph.panel, 'none');
+});
