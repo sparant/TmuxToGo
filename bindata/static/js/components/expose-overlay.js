@@ -20,6 +20,7 @@ import { Terminal } from '@xterm/xterm';
 import { CaptureCache, placementKey } from '../capture-cache.js';
 import { matchesWords, appendChar, backspace, phraseText } from '../search.js';
 import { stateStore } from '../state-store.js';
+import { settings } from '../settings-registry.js';
 import { xtermTheme, loadTheme } from '../term-theme.js';
 import { GRID_SIZES, normalizeGrid } from '../expose-density.js';
 import {
@@ -60,6 +61,10 @@ class WebtmuxExpose extends LitElement {
     // Reactive so the header's segmented control re-renders when it changes — including
     // when another client changes it.
     _statusFilter: { state: true },
+    // The settings groups a native host draws itself (host bridge `hostSettings`).
+    // With 'expose' in it the header is one row: title, count, the filter and Show
+    // (a compact menu, its `inView` entry); Search, Grid and Sort are the host's.
+    hostSettings: { type: Array },
   };
 
   // TIP_CSS is appended so a tile's stoplight hint matches the strip's and the
@@ -98,8 +103,8 @@ class WebtmuxExpose extends LitElement {
     }
     :host([region]) .head { margin-bottom: 8px; gap: 10px; }
     :host([region]) .grid { gap: 8px; }
-    :host([region][density='2']) .grid { grid-auto-rows: max(110px, calc((var(--wt-panel-h, 100vh) - 110px) / 2)); }
-    :host([region][density='3']) .grid { grid-auto-rows: max(90px, calc((var(--wt-panel-h, 100vh) - 110px) / 3)); }
+    :host([region][density='2']) .grid { grid-auto-rows: max(110px, calc((var(--wt-panel-h, 100vh) - var(--wt-ex-chrome, 110px)) / 2)); }
+    :host([region][density='3']) .grid { grid-auto-rows: max(90px, calc((var(--wt-panel-h, 100vh) - var(--wt-ex-chrome, 110px)) / 3)); }
     .head {
       color: var(--wt-c-cfd8ff, #cfd8ff);
       font: 13px/1.4 Menlo, Monaco, monospace;
@@ -331,6 +336,53 @@ class WebtmuxExpose extends LitElement {
     .tile.item .tile-label .idx {
       color: var(--wt-c-f0a742, #f0a742);
     }
+    /* Hosted (hostSettings has 'expose'): one short row, and the region's rows get
+       the height the option rows gave back. */
+    .backdrop.hosted { --wt-ex-chrome: 60px; }
+    .head.hosted {
+      flex-wrap: nowrap;
+      gap: 8px;
+      white-space: nowrap;
+      min-width: 0;
+    }
+    :host([region]) .head.hosted { margin-bottom: 6px; gap: 8px; }
+    .head.hosted .title { font-size: 14px; }
+    .head.hosted .count { color: var(--wt-c-9aa6d6, #9aa6d6); font-size: 12px; }
+    .head.hosted .filter-field {
+      flex: 1 1 auto;
+      min-width: 60px;
+      font: 13px/1.3 Menlo, Monaco, monospace;
+      color: var(--wt-c-eaf0ff, #eaf0ff);
+      background: var(--wt-c-1a1a2e, #1a1a2e);
+      border: 1px solid var(--wt-c-0f3460, #0f3460);
+      border-radius: 6px;
+      padding: 3px 8px;
+      outline: none;
+      -webkit-appearance: none;
+      appearance: none;
+    }
+    .head.hosted .filter-field:focus { border-color: var(--wt-c-4a9eff, #4a9eff); }
+    .head.hosted .filter, .head.hosted .typehint { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    .show-chip {
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font: 12px/1.3 Menlo, Monaco, monospace;
+      color: var(--wt-c-9aa6d6, #9aa6d6);
+      background: var(--wt-c-1a1a2e, #1a1a2e);
+      border: 1px solid var(--wt-c-0f3460, #0f3460);
+      border-radius: 12px;
+      padding: 2px 4px 2px 8px;
+    }
+    .show-chip select {
+      font: inherit;
+      color: var(--wt-c-eaf0ff, #eaf0ff);
+      background: transparent;
+      border: 0;
+      padding: 0 2px;
+      outline: none;
+    }
     .empty {
       color: var(--wt-c-7f8bb5, #7f8bb5);
       font: 14px Menlo, Monaco, monospace;
@@ -342,13 +394,14 @@ class WebtmuxExpose extends LitElement {
     super();
     this.open = false;
     this.region = false;
+    this.hostSettings = [];
     this._keys = false; // in the region: tapped, so it takes the keys (see _handleKey)
     // In the region a tap decides who has the keys: this panel, or (anywhere else) the
     // terminals. Elsewhere the overlay is modal and takes them all.
     this._onPointer = (e) => { this._keys = e.composedPath().includes(this); };
     // Grid size (2×2 / 3×3) is a shared 'expose' pref, chosen in the header; 3×3 unless
     // set. Stored as `grid`, not the old `density` the open key used to cycle through.
-    this.density = normalizeGrid(stateStore.section('expose').grid);
+    this.density = settings.get('expose.grid');
     this.cache = null; // shared CaptureCache — set by SplitManager
     this.manager = null; // SplitManager — set by SplitManager
     this._tiles = []; // { term? } live xterm instances, for disposal
@@ -383,7 +436,7 @@ class WebtmuxExpose extends LitElement {
       this._sort = readSort();
       this._searchBuffers = readSearchBuffers();
       this._statusFilter = readStatusFilter();
-      this.density = normalizeGrid(stateStore.section('expose').grid);
+      this.density = settings.get('expose.grid');
       this.requestUpdate();
       if (this.open) this._rebuild();
     });
@@ -407,10 +460,26 @@ class WebtmuxExpose extends LitElement {
     const typing = this._searchWords.some((w) => w !== '');
     const hiding = typing || status !== 'all';
     const shown = hiding ? this._visibleEntries().length : n;
+    const hosted = this._hosted;
+    // One template either way, so the grid's node — filled imperatively with the
+    // tiles — survives the host taking the settings over or giving them back.
     return html`
       <link rel="stylesheet" href=${XTERM_CSS} />
-      <div class="backdrop" @click=${this._onBackdrop}>
-        <div class="head" @click=${(e) => e.stopPropagation()}>
+      <div class="backdrop ${hosted ? 'hosted' : ''}" @click=${this._onBackdrop}>
+        <div class="head ${hosted ? 'hosted' : ''}" @click=${(e) => e.stopPropagation()}>${hosted
+          ? this._hostedHead({ n, status, typing, hiding, shown })
+          : this._plainHead({ n, status, typing, hiding, shown })}</div>
+        <div class="grid" @click=${(e) => e.stopPropagation()}></div>
+      </div>
+      <!-- The shared hover hint (position:fixed, so it can sit last here). -->
+      <div class="wt-tip"></div>
+    `;
+  }
+
+  // The header in a browser (and in a host that has not taken the group over): the
+  // title, the count, the filter, the key hints and the four option rows.
+  _plainHead({ n, status, typing, hiding, shown }) {
+    return html`
           <span class="title">Windows</span>
           <span>${hiding ? `${shown} of ${n}` : n} view${(hiding ? shown : n) === 1 ? '' : 's'}</span>
           ${typing
@@ -475,12 +544,44 @@ class WebtmuxExpose extends LitElement {
               </button>
             </span>
           </span>
-        </div>
-        <div class="grid" @click=${(e) => e.stopPropagation()}></div>
-      </div>
-      <!-- The shared hover hint (position:fixed, so it can sit last here). -->
-      <div class="wt-tip"></div>
     `;
+  }
+
+  // A native host draws Exposé's settings (hostSettings has 'expose').
+  get _hosted() {
+    return Array.isArray(this.hostSettings) && this.hostSettings.includes('expose');
+  }
+
+  // The hosted header: one short row — title, count, the filter, and Show as one
+  // compact menu (the user's decision, 2026-11-16: Show stays in the view only as
+  // compact as that). On touch the filter is a real text field, so the page reports
+  // inputTarget 'field' while it has the keyboard and the host hands over the
+  // system keyboard; the key hints are not drawn on touch.
+  _hostedHead({ n, status, typing, hiding, shown }) {
+    const touch = coarsePointer();
+    const count = hiding ? `${shown} of ${n}` : `${n}`;
+    return html`
+          <span class="title">Windows</span>
+          <span class="count">${count}</span>
+          ${touch
+            ? html`<input class="filter-field" type="search" placeholder="Filter"
+                autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
+                enterkeyhint="go" aria-label="Filter windows"
+                .value=${this._query} @input=${(e) => this._setSearch(wordsOf(e.target.value))} />`
+            : typing
+              ? html`<span class="filter">filter: <b>${this._query}</b><span class="cur">▏</span></span>`
+              : html`<span class="typehint">type to filter</span>`}
+          <label class="show-chip" title="Show only the windows doing one thing">
+            <span class="lbl">Show</span>
+            <select aria-label="Show" @change=${(e) => this._setStatusFilter(e.target.value)}>
+              ${STATUS_FILTERS.map((f) => html`<option value=${f.id} ?selected=${status === f.id}>${f.label}</option>`)}
+            </select>
+          </label>
+    `;
+  }
+
+  _filterField() {
+    return this.renderRoot?.querySelector?.('.filter-field') || null;
   }
 
   // ---- open / close lifecycle -------------------------------------------------
@@ -531,7 +632,9 @@ class WebtmuxExpose extends LitElement {
 
   updated(changed) {
     // Into or out of the region: every tile's frame changed size.
-    if (changed.has('region') && changed.get('region') !== undefined && this.open) {
+    // So did a host taking the settings over or giving them back (the header's height).
+    if (((changed.has('region') && changed.get('region') !== undefined)
+        || (changed.has('hostSettings') && changed.get('hostSettings') !== undefined)) && this.open) {
       requestAnimationFrame(() => { for (const rec of this._tiles) this._rescale(rec); });
     }
   }
@@ -546,16 +649,12 @@ class WebtmuxExpose extends LitElement {
   // Change how many tiles fill the screen without a teardown. The tile DOM is
   // imperative (not Lit-managed), so it survives the attribute flip; we only need
   // to re-letterbox each live xterm to its resized frame and keep the cursor in view.
+  // Through the settings registry (settings/expose.js), the one writer a host's
+  // setSetting uses too; the store subscription above applies it and rebuilds.
   setDensity(density) {
     density = normalizeGrid(density);
     if (this.density === density) return;
-    this.density = density;
-    stateStore.patchSection('expose', { grid: density });
-    if (!this.open) return;
-    this.updateComplete.then(() => {
-      for (const rec of this._tiles) this._rescale(rec);
-      this._paintCursor();
-    });
+    settings.set('expose.grid', density);
   }
 
   disconnectedCallback() {
@@ -926,30 +1025,24 @@ class WebtmuxExpose extends LitElement {
     });
   }
 
+  // The header's options go through the settings registry (settings/expose.js) —
+  // the same writer a native host's setSetting uses — never into the store directly.
+  // The store subscription in the constructor applies the new value and rebuilds
+  // the grid (a reorder for Sort; a membership change for Show and Search).
   _setSort(mode) {
     if (this._sort === mode) return;
-    this._sort = mode; // reactive -> header re-renders with the new active button
-    stateStore.patchSection('expose', { sort: mode });
-    this._rebuild(); // reorder tiles; cursor stays on the same window
+    settings.set('expose.sort', mode);
   }
 
-  // Narrow the grid to one work status. A REBUILD, not a refresh: this changes which
-  // windows are members, and _refresh only repaints the set it already has.
   _setStatusFilter(id) {
     const next = normalizeStatusFilter(id);
     if (this._statusFilter === next) return;
-    this._statusFilter = next;      // reactive -> header re-renders the active button
-    stateStore.patchSection('expose', { statusFilter: next });
-    if (this.open) this._rebuild();
+    settings.set('expose.statusFilter', next);
   }
 
-  // Toggle whether the type-ahead also searches captured pane output. Persisted so
-  // the choice survives close/reopen; re-filters immediately when a filter is live.
   _setSearchBuffers(on) {
     if (this._searchBuffers === on) return;
-    this._searchBuffers = on; // reactive -> header re-renders the active button
-    stateStore.patchSection('expose', { searchBuffers: on });
-    if (this.open) this._rebuild(); // re-narrow the grid under the new search scope
+    settings.set('expose.searchBuffers', on);
   }
 
   // ---- interaction ------------------------------------------------------------
@@ -1002,6 +1095,25 @@ class WebtmuxExpose extends LitElement {
     // In the panel region the terminals keep the keys until Exposé is tapped.
     if (this.region && !this._keys) return;
     const tiles = this._tileEls();
+    // The hosted filter field types for itself; from it only Escape (clear, then hand
+    // the keys back), Enter and the up/down moves are Exposé's.
+    const field = this._filterField();
+    if (field && e.composedPath?.()[0] === field) {
+      if (e.key === 'Escape') {
+        if (this._searchWords.some((w) => w !== '')) this._setSearch([]);
+        else { field.blur(); if (this.region) { this._keys = false; this.manager?.focusedView?.focus?.(); } else this.closeOverlay(); }
+      } else if (e.key === 'Enter') {
+        const t = tiles[this._cursor] || tiles[0];
+        if (t) { field.blur(); this._selectWindow(t.dataset.window, t.dataset.session); }
+      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        this._moveCursor(e.key === 'ArrowDown' ? colsPerRow(tiles) : -colsPerRow(tiles), tiles);
+      } else {
+        return; // the field's own editing
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     if (e.key === 'Escape') {
       // First Escape clears an active filter; a second (empty filter) closes the
       // overlay. So typing-then-Escape backs out of the filter without closing.
@@ -1101,16 +1213,30 @@ function labelHtml(entry) {
   return `<span class="idx">${entry.index}:</span> ${escapeHtml(entry.name)}`;
 }
 
+// Exposé's options, read through the settings registry (settings/expose.js).
 function readSort() {
-  return stateStore.section('expose').sort === 'recent' ? 'recent' : 'session';
+  return settings.get('expose.sort');
 }
 
 function readSearchBuffers() {
-  return stateStore.section('expose').searchBuffers === true;
+  return settings.get('expose.searchBuffers');
 }
 
 function readStatusFilter() {
-  return normalizeStatusFilter(stateStore.section('expose').statusFilter);
+  return settings.get('expose.statusFilter');
+}
+
+// A touch-first device (the hosted filter is a text field there).
+function coarsePointer() {
+  try { return !!globalThis.matchMedia?.('(pointer: coarse)').matches; } catch (e) { return false; }
+}
+
+// The filter field's text as the type-ahead's word list (the same rules as typing it
+// key by key: lower case, a space starts a new word).
+function wordsOf(text) {
+  let words = [];
+  for (const ch of String(text || '')) words = appendChar(words, ch);
+  return words;
 }
 
 // Decoded + SGR-stripped pane text for content search, memoized on the entry and

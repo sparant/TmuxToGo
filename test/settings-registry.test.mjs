@@ -1,0 +1,204 @@
+// The settings registry (resources/js/settings-registry.js). Run with: node --test test/
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  createSettings, validValue, currentOf, KINDS, SCOPES, GROUPS, settings,
+} from '../resources/js/settings-registry.js';
+
+// One group with one entry of each kind, over a plain object.
+function testGroup(box, extra = {}) {
+  const rw = (k) => ({ read: () => box[k], write: (_d, v) => { box[k] = v; return true; } });
+  return {
+    id: 't',
+    label: 'Test',
+    entries: () => [
+      { id: 't.on', label: 'On', kind: 'toggle', scope: 'shared', ...rw('on') },
+      { id: 't.pick', label: 'Pick', kind: 'choice', scope: 'device', options: [{ value: 'a', label: 'A' }, { value: 2, label: 'Two' }], ...rw('pick') },
+      { id: 't.size', label: 'Size', kind: 'range', scope: 'device', min: 8, max: 32, step: 2, unit: 'px', ...rw('size') },
+      { id: 't.dir', label: 'Dir', kind: 'text', scope: 'tmux', maxLength: 5, placeholder: '~', ...rw('dir') },
+      { id: 't.go', label: 'Go', kind: 'action', scope: 'device', run: () => { box.ran = (box.ran || 0) + 1; return true; } },
+      { id: 't.off', label: 'Off', kind: 'toggle', scope: 'shared', applies: () => ({ applies: false, reason: 'not here' }), ...rw('off') },
+      ...(extra.entries || []),
+    ],
+  };
+}
+
+test('the five kinds and three scopes', () => {
+  assert.deepEqual([...KINDS], ['toggle', 'choice', 'range', 'text', 'action']);
+  assert.deepEqual([...SCOPES], ['shared', 'device', 'tmux']);
+});
+
+test('validValue: each kind takes only its values', () => {
+  assert.equal(validValue({ kind: 'toggle' }, true), true);
+  assert.equal(validValue({ kind: 'toggle' }, 1), false);
+  assert.equal(validValue({ kind: 'toggle' }, 'true'), false);
+  const choice = { kind: 'choice', options: [{ value: 'a' }, { value: 2 }, { value: false }] };
+  assert.equal(validValue(choice, 'a'), true);
+  assert.equal(validValue(choice, 2), true);
+  assert.equal(validValue(choice, false), true);
+  assert.equal(validValue(choice, '2'), false, 'no type coercion');
+  assert.equal(validValue(choice, 'b'), false);
+  const range = { kind: 'range', min: 8, max: 32, step: 2 };
+  assert.equal(validValue(range, 8), true);
+  assert.equal(validValue(range, 32), true);
+  assert.equal(validValue(range, 10), true);
+  assert.equal(validValue(range, 9), false, 'off the step');
+  assert.equal(validValue(range, 34), false);
+  assert.equal(validValue(range, 6), false);
+  assert.equal(validValue(range, NaN), false);
+  assert.equal(validValue(range, Infinity), false);
+  assert.equal(validValue(range, '10'), false);
+  assert.equal(validValue({ kind: 'range', min: 0.5, max: 2, step: 0.1 }, 1.3), true, 'a decimal step');
+  const text = { kind: 'text', maxLength: 3 };
+  assert.equal(validValue(text, ''), true);
+  assert.equal(validValue(text, 'abc'), true);
+  assert.equal(validValue(text, 'abcd'), false);
+  assert.equal(validValue(text, 3), false);
+  assert.equal(validValue({ kind: 'action' }, null), false);
+  assert.equal(validValue({ kind: 'nope' }, 1), false);
+});
+
+test('get, set, and a described entry for each kind', () => {
+  const box = { on: false, pick: 'a', size: 12, dir: '~' };
+  const s = createSettings({ groups: [testGroup(box)] });
+  assert.deepEqual(s.ids(), ['t.on', 't.pick', 't.size', 't.dir', 't.go', 't.off']);
+  assert.equal(s.get('t.on'), false);
+  assert.equal(s.set('t.on', true), true);
+  assert.equal(box.on, true);
+  assert.equal(s.set('t.on', true), true, 'the same value again is still true');
+  assert.equal(s.set('t.pick', 2), true);
+  assert.equal(s.set('t.size', 16), true);
+  assert.equal(s.set('t.dir', '/tmp'), true);
+  assert.deepEqual(box, { on: true, pick: 2, size: 16, dir: '/tmp' });
+  assert.deepEqual(s.entry('t.size'), { id: 't.size', group: 't', label: 'Size', kind: 'range', value: 16, scope: 'device', min: 8, max: 32, step: 2, unit: 'px', applies: true, inView: false });
+  assert.deepEqual(s.entry('t.pick').options, [{ value: 'a', label: 'A' }, { value: 2, label: 'Two' }]);
+  assert.deepEqual(s.entry('t.dir'), { id: 't.dir', group: 't', label: 'Dir', kind: 'text', value: '/tmp', scope: 'tmux', placeholder: '~', maxLength: 5, applies: true, inView: false });
+  assert.equal(s.entry('t.go').value, null, 'an action has no value');
+  assert.equal(s.entry('nope'), null);
+  assert.equal(s.get('nope'), undefined);
+});
+
+test('bad ids and values answer false and write nothing', () => {
+  const box = { on: false, pick: 'a', size: 12, dir: '~' };
+  const s = createSettings({ groups: [testGroup(box)] });
+  const before = JSON.stringify(box);
+  for (const [id, v] of [
+    ['nope', true], ['t.on', 'yes'], ['t.on', null], ['t.pick', 'z'], ['t.size', 13], ['t.size', 99],
+    ['t.dir', 'toolong'], ['t.dir', 5], ['t.go', true], [undefined, 1], [42, true],
+  ]) assert.equal(s.set(id, v), false, `${id} = ${JSON.stringify(v)}`);
+  assert.equal(JSON.stringify(box), before);
+});
+
+test('an entry that does not apply now: reported with its reason, and set refuses it', () => {
+  const box = { off: false };
+  const s = createSettings({ groups: [testGroup(box)] });
+  assert.deepEqual({ applies: s.entry('t.off').applies, reason: s.entry('t.off').reason }, { applies: false, reason: 'not here' });
+  assert.equal(s.set('t.off', true), false);
+  assert.equal(box.off, false);
+  assert.equal(s.entry('t.on').reason, undefined, 'an entry that applies has no reason');
+});
+
+test('a writer that refuses makes set false; a throwing one too', () => {
+  const g = { id: 'w', label: 'W', entries: () => [
+    { id: 'w.no', label: 'No', kind: 'toggle', scope: 'shared', read: () => false, write: () => false },
+    { id: 'w.boom', label: 'Boom', kind: 'toggle', scope: 'shared', read: () => { throw new Error('x'); }, write: () => { throw new Error('x'); } },
+  ] };
+  const s = createSettings({ groups: [g] });
+  assert.equal(s.set('w.no', true), false);
+  assert.equal(s.set('w.boom', true), false);
+  assert.equal(s.get('w.boom'), null, 'a throwing reader reads as null');
+});
+
+test('strict (the host): a shared or tmux write on a read-only server is refused; device is not', () => {
+  const box = { on: false, pick: 'a', size: 12, dir: '~' };
+  const s = createSettings({ groups: [testGroup(box)], deps: { manager: { readOnly: true } } });
+  assert.equal(s.set('t.on', true, { strict: true }), false, 'shared');
+  assert.equal(s.set('t.dir', 'x', { strict: true }), false, 'tmux');
+  assert.equal(s.set('t.size', 14, { strict: true }), true, 'device');
+  assert.equal(s.set('t.on', true), true, "the page's own button still changes this browser's copy");
+});
+
+test('run: an action runs, anything else is false', () => {
+  const box = {};
+  const s = createSettings({ groups: [testGroup(box)] });
+  assert.equal(s.run('t.go'), true);
+  assert.equal(box.ran, 1);
+  assert.equal(s.run('t.on'), false);
+  assert.equal(s.run('nope'), false);
+});
+
+test('bad definitions throw when the registry is built', () => {
+  const mk = (def) => () => createSettings({ groups: [{ id: 'b', label: 'B', entries: () => [def] }] });
+  const ok = { id: 'b.x', label: 'X', kind: 'toggle', scope: 'shared', read: () => 1, write: () => true };
+  assert.doesNotThrow(mk(ok));
+  assert.throws(mk({ ...ok, id: 'other.x' }), /bad id/);
+  assert.throws(mk({ ...ok, kind: 'slider' }), /unknown kind/);
+  assert.throws(mk({ ...ok, scope: 'cloud' }), /unknown scope/);
+  assert.throws(mk({ ...ok, label: '' }), /no label/);
+  assert.throws(mk({ ...ok, write: undefined }), /read\(\) and write\(\)/);
+  assert.throws(mk({ id: 'b.a', label: 'A', kind: 'action', scope: 'device' }), /run\(\)/);
+  assert.throws(mk({ ...ok, kind: 'choice' }), /options/);
+  assert.throws(() => createSettings({ groups: [{ id: 'b', label: 'B', entries: () => [ok, ok] }] }), /duplicate/);
+});
+
+test('snapshot: rev goes up by one per change, never for an unchanged read', () => {
+  const box = { on: false, pick: 'a', size: 12, dir: '~' };
+  const s = createSettings({ groups: [testGroup(box)] });
+  const a = s.snapshot();
+  assert.equal(a.rev, 0);
+  assert.equal(a.current, 'terminal');
+  assert.deepEqual(a.groups, [{ id: 't', label: 'Test' }]);
+  assert.equal(a.entries.length, 6);
+  assert.equal(s.snapshot().rev, 0, 'nothing changed');
+  s.set('t.on', true);
+  assert.equal(s.snapshot().rev, 1);
+  assert.equal(s.snapshot().rev, 1);
+  box.size = 20;                     // a change by another route (local storage, tmux)
+  const c = s.snapshot();
+  assert.equal(c.rev, 2);
+  assert.equal(c.entries.find((e) => e.id === 't.size').value, 20, 'values are read fresh');
+  s.set('t.on', true);               // the same value: no change
+  assert.equal(s.snapshot().rev, 2);
+});
+
+test('current: expose, then sidebar, then the preview panel, else terminal', () => {
+  assert.equal(currentOf({}), 'terminal');
+  const m = { expose: { open: false }, sidebar: { collapsed: true } };
+  let panel = null;
+  const deps = { manager: m, panel: () => panel };
+  assert.equal(currentOf(deps), 'terminal');
+  panel = 'preview';
+  assert.equal(currentOf(deps), 'preview');
+  m.sidebar.collapsed = false;
+  assert.equal(currentOf(deps), 'sidebar');
+  m.expose.open = true;
+  assert.equal(currentOf(deps), 'expose');
+  const s = createSettings({ groups: [], deps });
+  assert.equal(s.snapshot().current, 'expose');
+  m.expose.open = false;
+  assert.equal(s.snapshot().current, 'sidebar');
+  assert.equal(s.snapshot().rev, 1, 'a change of current is a change');
+});
+
+test('subscribe: told on set, run, notify and attach; unsubscribe stops it', () => {
+  const box = { on: false };
+  const s = createSettings({ groups: [testGroup(box)] });
+  let n = 0;
+  const off = s.subscribe(() => { n += 1; });
+  s.set('t.on', true);
+  s.run('t.go');
+  s.notify();
+  s.attach({ manager: {} });
+  assert.equal(n, 4);
+  s.set('nope', 1);
+  assert.equal(n, 4, 'a refused id tells nobody');
+  off();
+  s.notify();
+  assert.equal(n, 4);
+});
+
+test("the page's registry: the group list, and every page group builds", () => {
+  assert.deepEqual(GROUPS.map((g) => g.id), ['expose']);
+  assert.deepEqual(settings.groups, [{ id: 'expose', label: 'Exposé' }]);
+  assert.ok(settings.has('expose.grid'));
+});

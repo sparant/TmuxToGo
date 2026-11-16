@@ -1276,6 +1276,7 @@ tap outside the menu; the page has no Escape key binding for it), `inputTarget` 
 | `blocked` | array of `{ x, y, width, height }` in CSS px | `[]` | nothing of the page is drawn under them (see *Blocked rectangles*) |
 | `hostInput` | `true`, `false` | `false` | version 2: the app supplies the keyboard (see *Input*); only `true` turns it on |
 | `sidebar` | `saved`, `floating` | `saved` | `floating`: the windows sidebar always floats and auto-hides (see *Sidebar mode*) |
+| `hostSettings` | array of settings group ids | `[]` | feature `settings`: the page stops drawing those groups' settings, the host draws them (see *Settings*) |
 
 **The applied profile** (`profileEcho`: `hello.profile`, the `profile` message, `getProfile()`)
 has every field above, each sanitised: an unknown `toolbar` is `full`; `hostControls` keeps
@@ -1469,6 +1470,64 @@ side bar). Code: `resources/js/hosted-sidebar.js`.
   keeps the user's mounted or pinned sidebar.
 - *In the panel region* the field changes nothing: the sidebar fills the region and stays
   open there as before. The ⌃⌥W hint is not drawn in the region.
+
+**Settings** (feature `settings`, still `bridge: 2`). For an app that draws the page's
+options natively (a settings dialogue): it reads every option, changes any of them, and hears
+of every change, by any route. Code: `resources/js/settings-registry.js` (the registry) and
+`resources/js/settings/<group>.js` (each group's options). The page's own controls change an
+option through the same registry, so a press on the page's button and `setSetting` with the
+same value are the same write and the same message.
+
+- *Discovery.* `hello.features` has `settings`, and `hello.commands` ends with `setSetting`,
+  `runAction`. A page without them has no registry: draw nothing for it.
+- *`getSettings()`* on `window.webtmuxHost` returns a copy of
+  `{ rev, current, groups: [{ id, label }], entries: [...] }`, values read at that moment
+  (`null` before the page is up). `rev` goes up by one each time the content changes.
+  `current` is the group of the element in front: `expose` while Exposé is open, `sidebar`
+  while the windows sidebar is open, `preview` while the preview is the panel region's
+  panel, else `terminal`; open the dialogue on it.
+- *The `settings` message*, `{ "type": "settings", "settings": { …the same object… } }`, right
+  after `hello`, then whenever the object changes by any route (the page's own controls,
+  another browser on the same tmux server, tmux, a command): at most one per animation frame
+  with the state message's scheduler, never one equal to the last one sent, never before
+  `hello`.
+- *`command('setSetting', { id, value })`* changes one option: `true` when the value is
+  allowed and written (also when it equals the current one); `false` for an unknown id, an
+  action, a value not allowed for the entry, an entry with `applies: false`, a write the page
+  refuses (a `shared` or `tmux` option on a read-only server), or before the page is up. The
+  message with the new value follows on the next frame.
+- *`command('runAction', id)`* (the id as the second argument, or `{ id }`) runs an action as
+  the page's own button would (one that asks first asks in the page): `true` when it ran,
+  `false` for an unknown id or an entry that is not an action. No group has actions yet.
+- *`hostSettings`* (profile): the groups the app draws itself. The page stops drawing those
+  groups' settings, except entries with `inView: true`, which it keeps in the element. Unknown
+  ids are dropped; the applied profile keeps the known ones once each, in `groups` order. Left
+  out (or `[]`, the default), every control is drawn as before. Since `setProfile` replaces
+  the whole profile, send it in every profile while the app draws the settings.
+- *An entry*: `id` (`<group>.<name>`, stable), `group`, `label`, `help` (optional, one
+  sentence), `kind`, `value` (`null` for an action), `scope` (`shared`: every browser on this
+  tmux server; `device`: this browser only; `tmux`: a tmux option), `applies` (with `reason`
+  when `false`: the option has no effect now), `inView`, and by kind:
+
+  | `kind` | `value` | Fields |
+  |---|---|---|
+  | `toggle` | `true` / `false` | — |
+  | `choice` | one of `options[].value` (a string, a number or a boolean; compared exactly) | `options: [{ value, label }]`, in display order |
+  | `range` | a number in `[min, max]`, on `step` from `min` | `min`, `max`, `step`, `unit` (each optional) |
+  | `text` | a string of at most `maxLength` | `placeholder`, `maxLength` (optional) |
+  | `action` | `null` | — (run with `runAction`) |
+
+  Ignore an entry of a kind you do not know and fields you do not know.
+- *Exposé* (group `expose`): `expose.statusFilter` (Show: `all`, `working`, `background`,
+  `attention`, `idle`; `inView`), `expose.searchBuffers` (Search: `false` names, `true` names
+  and output), `expose.grid` (`2` or `3`, the N of N×N), `expose.sort` (`session`, `recent`);
+  all `shared`. With `expose` in `hostSettings`, Exposé's header is one short row: the title,
+  the count, the filter and Show as one compact menu; Search, Grid and Sort are not drawn, nor
+  (on touch) the key hints. On touch the filter is a text field: a tap on it puts the keyboard
+  there (`inputTarget: field`), so the app hands over the system keyboard, as for the find
+  field. Typed text the app sends with `command('text', …)` still goes to the terminal, as
+  *Input* says; `command('key', …)` reaches the filter once Exposé has been tapped, as a real
+  key would.
 
 **The version rule.** Versions are additive. A later version adds fields, commands and
 messages and raises `bridge`; it never renames or changes what an earlier one defined. The

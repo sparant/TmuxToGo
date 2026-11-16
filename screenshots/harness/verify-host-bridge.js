@@ -344,7 +344,8 @@ async function hostedRun(browser, label, opts, touch, errors) {
   check(`${label}: a q inside tmux leaves it and the state follows`, s?.copyMode === false && !t.tmuxInMode, JSON.stringify({ s, t }));
 
   // No two state messages in a row say the same thing.
-  const states = (await msgs(page)).map((x) => JSON.stringify(x.m.state));
+  // (Only hello and state carry a state: the settings and profile messages do not.)
+  const states = (await msgs(page)).filter((x) => x.m.type === 'state' || x.m.type === 'hello').map((x) => JSON.stringify(x.m.state));
   check(`${label}: no state message repeats the one before it`, states.every((x, i) => i === 0 || x !== states[i - 1]), `${states.length} messages`);
 
   // ---- setProfile round trips, no reload ----
@@ -567,7 +568,7 @@ async function additionsRun(browser, errors) {
   const h = (await msgs(page)).find((x) => x.m.type === 'hello')?.m;
   check(`${label}: hello lists the features profileEcho, statusOpen, blocked, sidebarMode (and panelRegion)`,
     ['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode'].every((f) => h?.features?.includes(f)) && h?.bridge === 2, JSON.stringify(h?.features));
-  const want = { toolbar: 'recents', hostControls: ALL, insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null, blocked: [CAMERA], hostInput: false, sidebar: 'saved' };
+  const want = { toolbar: 'recents', hostControls: ALL, insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null, blocked: [CAMERA], hostInput: false, sidebar: 'saved', hostSettings: [] };
   check(`${label}: hello.profile is the init profile as applied (junk dropped, bad inset 0)`, JSON.stringify(h?.profile) === JSON.stringify(want), JSON.stringify(h?.profile));
   check(`${label}: hello.layout has the camera honoured: toolbar beside it, terminal under it`,
     JSON.stringify(h?.layout?.toolbar) === JSON.stringify({ x: 0, y: 0, width: 382, height: 82 })

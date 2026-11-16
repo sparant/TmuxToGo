@@ -1,0 +1,230 @@
+// The settings registry: every page option described once, with one writer each.
+// The page's own controls change an option through it (settings.set) and so does a
+// native host (host-bridge.js: setSetting, runAction, getSettings, the `settings`
+// message), so there is one code path. Design: webtmux-ios DESIGN-settings.md;
+// contract: README.md § Host bridge, *Settings*.
+//
+// The registry sits over the existing stores and moves nothing: a `shared` value
+// stays in the shared store (state-store.js, every browser on this tmux server), a
+// `device` value in this browser's local storage, a `tmux` value in a tmux option.
+// Each group's entries are in their own file, resources/js/settings/<group>.js, so
+// the group subplans add a file and one line in GROUPS below.
+//
+// An entry definition (in a group file):
+//   { id: '<group>.<name>', label, help?, kind, scope, inView?,
+//     options? (choice: [{ value, label }]), min?, max?, step?, unit? (range),
+//     placeholder?, maxLength? (text),
+//     read(deps) → value, write(deps, value) → true | false   (not for an action)
+//     run(deps) → true | false                                (an action)
+//     applies?(deps) → { applies, reason } }
+// `deps` is { stateStore, manager, panel } — the manager and the panel reader are
+// attached once the page is up (attach), so a reader must cope with them absent.
+//
+// The core (createSettings) is pure — no DOM, no store import of its own — so it
+// runs under node (test/settings-registry.test.mjs) with fake deps.
+import { stateStore } from './state-store.js';
+import { exposeGroup } from './settings/expose.js';
+
+export const KINDS = Object.freeze(['toggle', 'choice', 'range', 'text', 'action']);
+export const SCOPES = Object.freeze(['shared', 'device', 'tmux']);
+// The groups `current` can name (the element in front), beside the group ids.
+export const CURRENTS = Object.freeze(['expose', 'sidebar', 'preview', 'terminal']);
+
+// The page's groups, in the order a host lists them. 03–07 each add one line.
+export const GROUPS = Object.freeze([exposeGroup]);
+
+const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const sameValue = (a, b) => a === b || (Number.isNaN(a) && Number.isNaN(b));
+
+// Is `value` allowed for the entry `def`? Kind by kind: a toggle takes a boolean, a
+// choice one of its option values, a range a finite number in [min, max] (on the
+// step from min, when there is one), a text a string no longer than maxLength.
+export function validValue(def, value) {
+  switch (def?.kind) {
+    case 'toggle': return typeof value === 'boolean';
+    case 'choice': return Array.isArray(def.options) && def.options.some((o) => sameValue(o.value, value));
+    case 'range': {
+      if (typeof value !== 'number' || !Number.isFinite(value)) return false;
+      if (typeof def.min === 'number' && value < def.min) return false;
+      if (typeof def.max === 'number' && value > def.max) return false;
+      if (typeof def.step === 'number' && def.step > 0) {
+        const k = (value - (typeof def.min === 'number' ? def.min : 0)) / def.step;
+        if (Math.abs(k - Math.round(k)) > 1e-9) return false;
+      }
+      return true;
+    }
+    case 'text':
+      return typeof value === 'string' && (typeof def.maxLength !== 'number' || value.length <= def.maxLength);
+    default: return false;   // an action has no value; an unknown kind takes nothing
+  }
+}
+
+// A group definition's entries, checked: a known kind and scope, an id inside the
+// group, a reader and a writer (or a runner, for an action). A bad definition is a
+// programming error, so it throws when the registry is built (the unit tests build
+// the page's own groups).
+function checkDef(group, def) {
+  const where = `settings: ${group.id}: ${def?.id}`;
+  if (!isObj(def) || typeof def.id !== 'string' || !def.id.startsWith(`${group.id}.`)) throw new Error(`${where}: bad id`);
+  if (!KINDS.includes(def.kind)) throw new Error(`${where}: unknown kind ${def.kind}`);
+  if (!SCOPES.includes(def.scope)) throw new Error(`${where}: unknown scope ${def.scope}`);
+  if (typeof def.label !== 'string' || !def.label) throw new Error(`${where}: no label`);
+  if (def.kind === 'action') {
+    if (typeof def.run !== 'function') throw new Error(`${where}: an action needs run()`);
+  } else if (typeof def.read !== 'function' || typeof def.write !== 'function') {
+    throw new Error(`${where}: needs read() and write()`);
+  }
+  if (def.kind === 'choice' && (!Array.isArray(def.options) || !def.options.length)) throw new Error(`${where}: a choice needs options`);
+  return def;
+}
+
+// The element in front of the terminal, as a group id: Exposé while it is open, the
+// windows sidebar while it is open, the preview while it is the panel region's
+// panel, else the terminal.
+export function currentOf(deps) {
+  const m = deps?.manager;
+  if (m?.expose?.open) return 'expose';
+  if (m?.sidebar && m.sidebar.collapsed === false) return 'sidebar';
+  const panel = typeof deps?.panel === 'function' ? deps.panel() : null;
+  if (panel === 'preview') return 'preview';
+  return 'terminal';
+}
+
+// Build a registry over `groups` with `deps`.
+export function createSettings({ groups = GROUPS, deps = {} } = {}) {
+  const d = { ...deps };
+  const defs = new Map();
+  const groupList = [];
+  for (const g of groups) {
+    if (!isObj(g) || typeof g.id !== 'string' || typeof g.entries !== 'function') throw new Error('settings: bad group');
+    groupList.push({ id: g.id, label: g.label || g.id });
+    for (const def of g.entries()) {
+      checkDef(g, def);
+      if (defs.has(def.id)) throw new Error(`settings: duplicate id ${def.id}`);
+      defs.set(def.id, { ...def, group: g.id });
+    }
+  }
+  const subs = new Set();
+  let rev = 0;
+  let lastJson = null;   // the content (current + entries) the last snapshot had
+
+  const appliesOf = (def) => {
+    if (typeof def.applies !== 'function') return { applies: true, reason: null };
+    try {
+      const a = def.applies(d);
+      return a && a.applies === false ? { applies: false, reason: a.reason || null } : { applies: true, reason: null };
+    } catch { return { applies: true, reason: null }; }
+  };
+
+  const readOf = (def) => {
+    if (def.kind === 'action') return null;
+    try { return def.read(d); } catch { return null; }
+  };
+
+  // The entry as a host sees it: plain data, the value read now.
+  const describe = (def) => {
+    const e = { id: def.id, group: def.group, label: def.label, kind: def.kind, value: readOf(def), scope: def.scope };
+    if (def.help) e.help = def.help;
+    if (def.kind === 'choice') e.options = def.options.map((o) => ({ value: o.value, label: o.label }));
+    if (def.kind === 'range') for (const k of ['min', 'max', 'step', 'unit']) if (def[k] !== undefined) e[k] = def[k];
+    if (def.kind === 'text') for (const k of ['placeholder', 'maxLength']) if (def[k] !== undefined) e[k] = def[k];
+    const a = appliesOf(def);
+    e.applies = a.applies;
+    if (!a.applies && a.reason) e.reason = a.reason;
+    e.inView = def.inView === true;
+    return e;
+  };
+
+  const notify = () => {
+    for (const fn of subs) {
+      try { fn(); } catch (e) { /* a listener must not break the writer */ }
+    }
+  };
+
+  const registry = {
+    // The deps the readers and writers get; the page adds the manager once it is up.
+    attach(more) {
+      Object.assign(d, more);
+      notify();
+    },
+    get deps() { return d; },
+
+    get groups() { return groupList.map((g) => ({ ...g })); },
+    has(id) { return defs.has(id); },
+    ids() { return [...defs.keys()]; },
+
+    // The current value of an option (undefined for an unknown id; null for an action).
+    get(id) {
+      const def = defs.get(id);
+      return def ? readOf(def) : undefined;
+    },
+
+    // The described entry (a copy), or null.
+    entry(id) {
+      const def = defs.get(id);
+      return def ? describe(def) : null;
+    },
+
+    // Change an option: the only way the page or a host writes one. True when the
+    // value is allowed and written (also when it equals the current value); false
+    // for an unknown id, an action, a value not allowed, an entry that does not
+    // apply now, or a write the writer refuses. `strict` (the host's setSetting) also
+    // refuses a shared or tmux write on a read-only server: the page's own buttons
+    // keep changing this browser's copy there, as they always have.
+    set(id, value, { strict = false } = {}) {
+      const def = defs.get(id);
+      if (!def || def.kind === 'action' || !validValue(def, value)) return false;
+      if (!appliesOf(def).applies) return false;
+      if (strict && def.scope !== 'device' && d.manager?.readOnly) return false;
+      let ok = false;
+      try { ok = def.write(d, value) === true; } catch { ok = false; }
+      notify();
+      return ok;
+    },
+
+    // Run an action: true when it ran, as the page's own button would run it.
+    run(id) {
+      const def = defs.get(id);
+      if (!def || def.kind !== 'action' || !appliesOf(def).applies) return false;
+      let ok = false;
+      try { ok = def.run(d) === true; } catch { ok = false; }
+      notify();
+      return ok;
+    },
+
+    // The group of the element in front (see currentOf).
+    current() { return currentOf(d); },
+
+    // { rev, current, groups, entries } with every value read now. `rev` goes up by
+    // one each time the content differs from the snapshot before it.
+    snapshot() {
+      const content = { current: currentOf(d), entries: [...defs.values()].map(describe) };
+      const json = JSON.stringify(content);
+      if (json !== lastJson) {
+        if (lastJson !== null) rev += 1;
+        lastJson = json;
+      }
+      return { rev, current: content.current, groups: groupList.map((g) => ({ ...g })), entries: content.entries };
+    },
+
+    get rev() { return rev; },
+
+    // fn() runs whenever something may have changed (a write, a store change, a
+    // notify): listeners compare snapshots themselves (the bridge does, per frame).
+    subscribe(fn) {
+      subs.add(fn);
+      return () => subs.delete(fn);
+    },
+
+    // Something outside the shared store changed (local storage, a tmux reply, a
+    // panel opening): tell the listeners.
+    notify,
+  };
+  return registry;
+}
+
+// The page's registry. Components import it, like stateStore: they are built
+// before anything could be injected. The shared store's subscription covers a
+// change made by any route, another browser included.
+export const settings = createSettings({ groups: GROUPS, deps: { stateStore } });
+stateStore.subscribe(() => settings.notify());

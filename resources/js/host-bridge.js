@@ -10,6 +10,13 @@
 //   app → page, after load    window.webtmuxHost.setProfile(p)
 //                             window.webtmuxHost.command(name, args) → true | false
 //                             window.webtmuxHost.getProfile() / getLayout()
+//                             window.webtmuxHost.getSettings()   (feature settings)
+//
+// Settings (feature `settings`, still bridge 2): the page's settings registry
+// (settings-registry.js), injected as `settings`. The commands setSetting and
+// runAction, getSettings(), the `settings` message (after hello, then on change, one
+// per frame) and the profile field hostSettings (the groups the host draws itself).
+// Without a registry none of it is there and hello is as before.
 //
 // INERT WITHOUT THE HOST'S HANDLER. installHostBridge() returns null and defines
 // nothing when window.webkit.messageHandlers.webtmuxHost is absent, so a normal
@@ -35,6 +42,7 @@
 import { createPanelHost } from './panel-host.js';
 import { hostInput, keyEventInit, createInputHost } from './host-input.js';
 import { SIDEBAR_MODES } from './hosted-sidebar.js';
+import { settings as pageSettings } from './settings-registry.js';
 
 export const BRIDGE_VERSION = 2;
 
@@ -47,6 +55,9 @@ export const TOOLBARS = Object.freeze(['full', 'recents']);
 // field), blocked (the profile field; with a panel host, which applies it),
 // sidebarMode (the profile's `sidebar` field: hosted-sidebar.js).
 export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode']);
+// With a settings registry: the feature, and the two commands, appended to the lists.
+export const SETTINGS_FEATURE = 'settings';
+export const SETTINGS_COMMANDS = Object.freeze(['setSetting', 'runAction']);
 // At most this many blocked rectangles are kept (the first ones that are valid).
 export const MAX_BLOCKED = 8;
 const SIDES = ['top', 'right', 'bottom', 'left'];
@@ -86,7 +97,19 @@ function rect(r) {
 // with the viewport; the clipped ones are in the layout object).
 // Unknown fields are dropped — versions are additive, so a newer host's extra fields
 // must not break an older page.
-export function normalizeProfile(p) {
+//
+// `settingsGroups` (the registry's group ids, when the page has one) adds the field
+// hostSettings: the named groups that are known, each once, in the registry's order.
+export function normalizeProfile(p, settingsGroups = null) {
+  const out = normalizeProfileV2(p);
+  if (Array.isArray(settingsGroups)) {
+    const asked = isObj(p) && Array.isArray(p.hostSettings) ? p.hostSettings : [];
+    out.hostSettings = settingsGroups.filter((g) => asked.includes(g));
+  }
+  return out;
+}
+
+function normalizeProfileV2(p) {
   if (!isObj(p)) return { ...DEFAULT_PROFILE, hostControls: [], insets: { ...DEFAULT_PROFILE.insets }, blocked: [] };
   const insets = {};
   for (const s of SIDES) {
@@ -158,15 +181,19 @@ export function findHandler(win) {
 // page's hostInput flag the profile sets.
 export function createHostBridge({
   handler, init = null, schedule = (fn) => setTimeout(fn, 16), root = null, panels = null, input = null, flag = hostInput,
+  settings = null,
 }) {
   let manager = null;
-  let profile = normalizeProfile(isObj(init) ? init.profile : null);
+  // The registry's group ids, or null without a registry (no hostSettings field then).
+  const settingsGroups = settings ? settings.groups.map((g) => g.id) : null;
+  let profile = normalizeProfile(isObj(init) ? init.profile : null, settingsGroups);
   // The init profile's hostInput holds from the start: the terminals are built (and
   // would take the keyboard as they open) before the page attaches the bridge.
   flag?.set(profile.hostInput);
   let lastSent = null;     // JSON of the last state the host was told
   let pending = false;     // a state message is scheduled for the next frame
   let announced = false;
+  let lastSettings = null; // JSON of the last settings snapshot the host was told
 
   const layoutEcho = () => (panels ? copy(panels.echo) : null);
 
@@ -182,7 +209,20 @@ export function createHostBridge({
     if (manager?.toolbar) manager.toolbar.hostProfile = profile;
     flag?.set(profile.hostInput);
     if (manager?.sidebar) manager.sidebar.hostProfile = profile;
+    // The components that draw a group's settings stop drawing the groups the host
+    // has taken over (entries with inView excepted).
+    if (settingsGroups && manager?.expose) manager.expose.hostSettings = profile.hostSettings;
     syncFocus();
+  };
+
+  // The registry's snapshot, posted when it differs from the last one sent.
+  const flushSettings = () => {
+    if (!settings || !announced) return;
+    const snap = settings.snapshot();
+    const json = JSON.stringify(snap);
+    if (json === lastSettings) return;
+    lastSettings = json;
+    post({ type: 'settings', settings: snap });
   };
 
   // The focused terminal's cursor follows where typing goes (host-input.js sync).
@@ -195,6 +235,7 @@ export function createHostBridge({
     pending = false;
     syncFocus();
     if (!announced || !manager) return;
+    flushSettings();
     const state = readState(manager, panels, input);
     const json = JSON.stringify(state);
     if (json === lastSent) return;
@@ -216,13 +257,16 @@ export function createHostBridge({
     // `features` (added with the panel region, still bridge 1): what this page can do
     // beyond the commands, so a host knows before it relies on it. panelRegion and
     // blocked need the panel host (always there on the real page).
-    const hello = { type: 'hello', bridge: BRIDGE_VERSION, commands: [...COMMANDS] };
+    const hello = { type: 'hello', bridge: BRIDGE_VERSION, commands: [...COMMANDS, ...(settings ? SETTINGS_COMMANDS : [])] };
     hello.features = FEATURES.filter((f) => panels || (f !== 'panelRegion' && f !== 'blocked'));
+    if (settings) hello.features.push(SETTINGS_FEATURE);
     hello.state = state;
     // The profile as applied (profileEcho), and the geometry the page made of it.
     hello.profile = copy(profile);
     hello.layout = layoutEcho();
     post(hello);
+    // The settings follow hello at once, then on every change (flush).
+    flushSettings();
   };
 
   const bridge = {
@@ -243,6 +287,12 @@ export function createHostBridge({
     attach(m) {
       manager = m;
       panels?.attach(m, scheduleState);
+      // The registry reads the manager (current, applies) and the panel region's
+      // panel; any change it hears of is checked on the next frame.
+      if (settings) {
+        settings.attach({ manager: m, panel: () => (panels ? panels.panel : null) });
+        settings.subscribe(scheduleState);
+      }
       // Focus moving in or out of a text field changes inputTarget.
       input?.watch?.(scheduleState);
       applyProfile();
@@ -251,7 +301,8 @@ export function createHostBridge({
         tb.onHostUpdate = (changed) => {
           // Any re-render (a view gained focus, a window switched): re-aim the cursor.
           syncFocus();
-          if (!changed || STATE_SOURCES.some((k) => changed.has(k))) scheduleState();
+          // A settings value can change with any re-render (a tmux option's reply).
+          if (!changed || settings || STATE_SOURCES.some((k) => changed.has(k))) scheduleState();
         };
       }
       const first = tb?.updateComplete;
@@ -264,7 +315,7 @@ export function createHostBridge({
     // non-object.
     setProfile(p) {
       if (!isObj(p)) return false;
-      profile = normalizeProfile(p);
+      profile = normalizeProfile(p, settingsGroups);
       applyProfile();
       // Echo what was applied (never before hello, which carries the profile itself).
       if (announced) post({ type: 'profile', profile: copy(profile), layout: layoutEcho() });
@@ -325,6 +376,17 @@ export function createHostBridge({
           // asked for it.
           if (typeof args !== 'string' || !args || typeof manager.pasteFromHost !== 'function') return false;
           return manager.pasteFromHost(args) === true;
+        // Settings: change one option through the registry (the page's own buttons
+        // call the same settings.set), or run one action.
+        case 'setSetting': {
+          if (!settings || !isObj(args) || typeof args.id !== 'string') return false;
+          return settings.set(args.id, args.value, { strict: true });
+        }
+        case 'runAction': {
+          const id = typeof args === 'string' ? args : isObj(args) ? args.id : undefined;
+          if (!settings || typeof id !== 'string') return false;
+          return settings.run(id);
+        }
         default:
           return false;
       }
@@ -333,6 +395,12 @@ export function createHostBridge({
     // The current state, on demand (the same object a state message carries).
     getState() {
       return manager ? readState(manager, panels, input) : null;
+    },
+
+    // The registry's snapshot { rev, current, groups, entries } (a copy), or null
+    // without a registry or before the page is up.
+    getSettings() {
+      return settings && manager ? copy(settings.snapshot()) : null;
     },
   };
   return bridge;
@@ -358,7 +426,11 @@ export function installHostBridge(win = globalThis) {
     root: win.document?.documentElement || null,
     panels: createPanelHost({ win }),
     input: createInputHost({ win }),
+    settings: pageSettings,
   });
+  // Exposé opening or closing changes `current` with no toolbar change (full screen,
+  // outside a panel region): tell the registry.
+  win.addEventListener?.('webtmux-expose-open', () => pageSettings.notify());
   const api = {
     version: BRIDGE_VERSION,
     setProfile: (p) => bridge.setProfile(p),
@@ -366,6 +438,7 @@ export function installHostBridge(win = globalThis) {
     getState: () => bridge.getState(),
     getProfile: () => bridge.getProfile(),
     getLayout: () => bridge.getLayout(),
+    getSettings: () => bridge.getSettings(),
   };
   try {
     Object.defineProperty(win, 'webtmuxHost', { value: Object.freeze(api), configurable: false, writable: false });

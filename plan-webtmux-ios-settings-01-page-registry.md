@@ -1,8 +1,8 @@
 # plan-webtmux-ios-settings-01-page-registry — one settings registry the page and the host both change options through, the bridge messages for it, and Exposé's options as its first group
 
-**Status:** NOT STARTED — 0 of 13 tasks — 2026-11-16
+**Status:** IN PROGRESS — 11 of 13 tasks (ready for the operator) — 2026-11-16
 **Kind:** subplan of plan-webtmux-ios-settings.md
-**ETA:** T+12h 15m (work 9h 15m, wait 3h; range T+10h–T+1d); launch: not launched
+**ETA:** T+3h (wait 2h: the operator's verification; work 15m: land); launch: 2026-11-16 11:50 (T0)
 **Master:** `/workspace/webtmux-ios/plan-webtmux-ios-settings.md` (the master lives in the app repo)
 
 ## Problem
@@ -25,8 +25,10 @@ Delivers the registry, the bridge additions and the Exposé group, as designed i
 - Exposé's header buttons call `settings.set(id, value)`; nothing in Exposé writes the store.
 - Bridge: feature `settings`, `getSettings()`, commands `setSetting` and `runAction`, the
   `settings` push, `current`, and the profile field `hostSettings`.
-- With `hostSettings` containing `expose`, Exposé's header is one row: title, count, filter and
-  Show (`inView`, master Q1); Search, Grid and Sort are not drawn; no key-hint line on touch.
+- With `hostSettings` containing `expose`, Exposé's header is one short row: title, count,
+  filter and Show as one compact menu on the same line (`inView`; the user's decision on Q1,
+  2026-11-16: Show stays in the view only if it costs no real space); Search, Grid and Sort
+  are not drawn; no key-hint line on touch. The header is at most 36 px high (25 px measured).
 - Exposé's filter is typeable under host input: a real text field while hosted.
 
 Enables subplan 02 (the app's dialogue) and the group subplans 03–07.
@@ -80,7 +82,7 @@ Enables subplan 02 (the app's dialogue) and the group subplans 03–07.
 
 ## Next
 
-0.1 — create the worktree; no gate.
+4.1 — the operator verifies `feat/settings-registry` and lands it (4.2). Nothing else waits.
 
 ## Dependencies
 
@@ -101,43 +103,98 @@ Stop if creation fails. Land with
 
 ### Phase 0 — setup and checks (opus; stop line: baseline recorded and the filter question answered; ends T+45m)
 
-- [ ] 0.1 (P0, work 10m, T+10m) Create the worktree and branch; copy this plan in if the branch
-  lacks it; stop if creation fails.
-- [ ] 0.2 (P0, work 35m, T+45m) Baseline: `node --test test/`, `go test ./...`, all harness
+- [x] 0.1 (P0, work 10m, T+10m) Create the worktree and branch; copy this plan in if the branch
+  lacks it; stop if creation fails. *actual T+1m: created from `local-main` `ee93f82`, which has
+  the plan.*
+- [x] 0.2 (P0, work 35m, T+45m) Baseline: `node --test test/`, `go test ./...`, all harness
   drivers; record counts here. Check in the harness whether text sent with `command('text', …)`
   under `hostInput` after a tap on Exposé in the panel region reaches Exposé's filter; record
   the answer.
+  *actual T+15m.* Baseline on `ee93f82`: `node --test` 975/975 (973 on `4c5d2f0`; the two
+  commits since add 2); `go test ./...` ok; drivers (all 85 under `run.sh`): `verify-host-bridge`
+  171/171, `verify-host-input` 354/354, `verify-panel-region` 117/117, `verify-phone-width`
+  49/49; failing before any change: `verify-copybuffers` 33/34, `verify-sidebar-marks` 16/18,
+  `verify-transfer-ui` 10 passed 5 failed (it needs `run-transfer.sh`, not `run.sh`); every
+  other driver exit 0.
+  **Answer (probe at 720×1100 touch, `hostInput`, Exposé in the bottom panel region, after a
+  tap on its header):** `inputTarget` stays `terminal` (nothing is focused: Exposé has no
+  field and is not a key panel), so an app keeps the keyboard. `command('text', 'zqx')`
+  answered `true` and the bytes went to the program in the terminal; the filter stayed empty.
+  `command('key', { key: 'a' })` did filter (Exposé's capture listener on `window` catches the
+  synthetic keydown once tapped), and so did real key events. So the filter is not usable with
+  the system keyboard or dictation under `hostInput`, only key by key from a key row.
 
 ### Phase 1 — the registry and the Exposé group (opus; stop line: Exposé changes options only through the registry; ends T+3h 45m)
 
-- [ ] 1.1 (P0, work 1h 30m, T+2h 15m) `settings-registry.js`: entry shape, validation for the
+- [x] 1.1 (P0, work 1h 30m, T+2h 15m) `settings-registry.js`: entry shape, validation for the
   five kinds, `get`, `set`, `snapshot`, `subscribe`, `notify`, `rev`, `current`, the singleton;
   `test/settings-registry.test.mjs`.
-- [ ] 1.2 (P0, work 45m, T+3h) `settings/expose.js`: `expose.statusFilter` (`inView`),
+  *actual T+25m.* Deviation: `set(id, value, { strict })`: the bridge passes `strict`, which
+  also refuses a `shared`/`tmux` write on a read-only server (design § The bridge); the page's
+  own buttons keep changing this browser's copy there, as they always did, so a plain browser
+  behaves as before. `createSettings` takes `{ groups, deps }` (no `schedule`: the bridge's
+  scheduler coalesces per frame). The registry's own listeners run synchronously.
+- [x] 1.2 (P0, work 45m, T+3h) `settings/expose.js`: `expose.statusFilter` (`inView`),
   `expose.searchBuffers`, `expose.grid`, `expose.sort`, all `shared`;
   `test/settings-expose.test.mjs`.
-- [ ] 1.3 (P0, work 45m, T+3h 45m) Exposé's `_setSort`, `_setStatusFilter`,
+  *actual T+30m.* A write of the value already stored writes nothing and answers `true`.
+- [x] 1.3 (P0, work 45m, T+3h 45m) Exposé's `_setSort`, `_setStatusFilter`,
   `_setSearchBuffers` and `setDensity` call `settings.set`; the rebuild happens in the store
   subscription Exposé already has (`:382`); the one-code-path test.
+  *actual T+35m.* Exposé's readers go through `settings.get` too. One-path tests: node (the page
+  route and `setSetting` give equal writes and pushes; a source check that Exposé has no direct
+  `patchSection('expose'`), and the driver presses each real button.
 
 ### Phase 2 — the bridge and the hosted Exposé (opus; stop line: a fake host can read and change Exposé's options; ends T+7h)
 
-- [ ] 2.1 (P0, work 1h 30m, T+5h 15m) Bridge: `settings` feature, `getSettings()` on the global,
+- [x] 2.1 (P0, work 1h 30m, T+5h 15m) Bridge: `settings` feature, `getSettings()` on the global,
   `setSetting` and `runAction` commands, the push after `hello` and on change, `hostSettings`
   in the profile; unit tests in `test/host-bridge.test.mjs`.
-- [ ] 2.2 (P0, work 1h 15m, T+6h 30m) Exposé under `hostSettings: ['expose']`: one header row,
+  *actual T+40m.* `createHostBridge({ settings })`; without it nothing changes (hello, profile,
+  commands as before, so the existing unit tests stand unchanged). With it `hostSettings` is
+  always in the applied profile (`[]` by default) and `setSetting`/`runAction` end
+  `hello.commands`. Deviation: two existing driver checks compared the whole hello exactly and
+  were adjusted to the additive contract, same check count: `verify-host-input.js` (the
+  commands start with the version-2 list) and `verify-host-bridge.js` (`want` gains
+  `hostSettings: []`). `current` changes on Exposé opening outside a region are heard through
+  its `webtmux-expose-open` event.
+- [x] 2.2 (P0, work 1h 15m, T+6h 30m) Exposé under `hostSettings: ['expose']`: one header row,
   no key hints on touch; the filter as a text field on touch, Exposé a key-taking panel
   (`host-input.js` `KEY_PANELS`) while hosted; `test/host-input.test.mjs` case for it.
-- [ ] 2.3 (P1, work 30m, T+7h) README § Host bridge: *Settings* (feature, method, commands,
+  *actual T+55m.* Show is a compact `<select>` chip on the filter's line (the user's Q1
+  decision). Deviation: Exposé is **not** added to `KEY_PANELS`: the filter is a real
+  `<input type="search">`, which the existing text-field rule already reports as `field`;
+  making all of Exposé a key panel would also report `field` for its Show menu, so the app
+  would raise the system keyboard for a picker. The host-input test pins both. One template
+  for both headers, so the imperatively built grid survives a `hostSettings` change (the first
+  driver run caught it emptying); in the region the rows take back the height the option rows
+  gave up (`--wt-ex-chrome`). Deviation from `## Done when`: text sent with `command('text', …)`
+  still goes to the terminal, as version 2 defines `text`; the driver types with real key
+  events (the system keyboard the app hands over on `field`) and with `command('key')`.
+- [x] 2.3 (P1, work 30m, T+7h) README § Host bridge: *Settings* (feature, method, commands,
   message, profile field, the entry fields and kinds).
+  *actual T+1h.* One new subsection and one profile-table row; the hello example is unchanged.
 
 ### Phase 3 — harness (sonnet; stop line: driver and break checks pass, baseline unchanged; ends T+10h)
 
-- [ ] 3.1 (P0, work 1h 30m, T+8h 30m) `verify-host-settings.js` as in `## Done when`, with
+- [x] 3.1 (P0, work 1h 30m, T+8h 30m) `verify-host-settings.js` as in `## Done when`, with
   `BREAK=onepath` and `BREAK=push`; a part list at the top so 03–07 append their group's part.
-- [ ] 3.2 (P0, wait 1h, T+9h 30m) Full runs: `node --test`, `go test ./...`, every harness driver.
-- [ ] 3.3 (P0, work 30m, T+10h) Compare with the 0.2 baseline; `make verify-assets`; record
+  *actual T+1h 15m.* 40/40. `BREAK=onepath` 34/40 (each button's one-path check, the Show
+  menu, the no-host Grid check fail); `BREAK=push` 28/40. Rebuilds per `setSetting` in the
+  region: 1. Header: 25 px hosted in both poses (limit 36), 152 px (closed) and 95 px (book)
+  as drawn today. Also `Makefile` `check-js` now parses `resources/js/settings/*.js`.
+- [x] 3.2 (P0, wait 1h, T+9h 30m) Full runs: `node --test`, `go test ./...`, every harness driver.
+- [x] 3.3 (P0, work 30m, T+10h) Compare with the 0.2 baseline; `make verify-assets`; record
   counts under this task; leave the branch ready.
+  *actual T+1h 50m.* After (full run, then the bridge drivers again after one fix): `node --test`
+  1006/1006 (975 + 31 new); `go test ./...` ok; `verify-host-settings` 40/40;
+  `verify-host-bridge` 171/171, `verify-host-input` 354/354, `verify-panel-region` 117/117,
+  `verify-phone-width` 49/49; `verify-copybuffers` 33/34, `verify-sidebar-marks` 16/18,
+  `verify-transfer-ui` 10/15 as in the baseline (same failing checks); every other driver
+  exit 0 as in the baseline. The full run first had `verify-host-bridge` 169/171: its "no
+  state message repeats" check read `state` off every message, and two `settings`/`profile`
+  messages in a row both read as undefined; it now looks at hello and state messages only
+  (same check count). `make verify-assets` in sync.
 
 ### Phase 4 — land (sonnet; ends T+12h 15m)
 
@@ -149,7 +206,8 @@ Stop if creation fails. Land with
 - Group definitions in their own files: the group subplans can run side by side.
 - `current` is computed by the page: only the page knows what is in front of the terminal
   outside the panel region (Exposé over the whole closed screen has no `state.panel`).
-- Show stays in Exposé's view and is also in the registry (master Q1 default).
+- Show stays in Exposé's view as one compact menu beside the filter, and is in the registry
+  too (the user's decision on Q1, 2026-11-16; it replaced the default).
 - `runAction` is defined here, with no Exposé action yet, so 03–07 add only entries.
 
 ## Risks and open questions
@@ -162,3 +220,8 @@ Stop if creation fails. Land with
 ## Status log
 
 - 2026-11-16: plan written; not started.
+- 2026-11-16: 0.1–3.1 done on `feat/settings-registry` (ETA was T+12h 15m, now T+3h 15m: the
+  work went faster than estimated; the operator's verification remains). The user decided Q1
+  mid-run: Show compact on the filter's line; built and checked (header ≤ 36 px).
+- 2026-11-16: 3.2–3.3 done; full runs as the baseline plus the new driver; ready for the
+  operator (ETA T+3h).

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   hostInput, bindTerminal, keyEventInit, fallbackBytes, deliverKey, isTextField,
-  deepActiveElement, deepFocus, inputTargetOf, NAMED_KEYS, setHostFocus, hasHostFocus, createInputHost,
+  deepActiveElement, deepFocus, inputTargetOf, KEY_PANELS, NAMED_KEYS, setHostFocus, hasHostFocus, createInputHost,
 } from '../resources/js/host-input.js';
 import { createHostBridge, normalizeProfile } from '../resources/js/host-bridge.js';
 import { installKeyboardFollow } from '../resources/js/keyboard-follow.js';
@@ -564,4 +564,17 @@ test('without an input host the target is the view\'s presence', () => {
   assert.equal(b.getState().inputTarget, 'terminal');
   manager.focusedView = null;
   assert.equal(b.getState().inputTarget, 'none');
+});
+
+test("Exposé's hosted filter field is a field; its Show menu and its tiles are not", () => {
+  // The hosted header (hostSettings has 'expose', touch) draws the filter as a real
+  // <input type="search"> inside Exposé's shadow root: the text-field rule makes it
+  // 'field', so the host hands over the system keyboard. Exposé itself is NOT a
+  // key-taking panel: its Show <select> or a tapped tile must leave the keyboard with
+  // the host ('terminal').
+  const filter = el('INPUT', { attrs: { type: 'search' }, type: 'search' });
+  assert.equal(inputTargetOf({ activeElement: filter, hosts: ['WEBTMUX-EXPOSE'], hasView: true }), 'field');
+  assert.equal(inputTargetOf({ activeElement: el('SELECT'), hosts: ['WEBTMUX-EXPOSE'], hasView: true }), 'terminal');
+  assert.equal(inputTargetOf({ activeElement: el('WEBTMUX-EXPOSE'), hasView: true }), 'terminal');
+  assert.equal(KEY_PANELS.includes('WEBTMUX-EXPOSE'), false);
 });

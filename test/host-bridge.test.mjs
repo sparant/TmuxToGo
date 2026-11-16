@@ -553,3 +553,206 @@ test('the profile reaches the sidebar too, on attach and on every setProfile, an
   assert.equal(manager.sidebar.hostProfile.sidebar, 'saved', 'field gone: the sidebar is told, so the saved settings apply again');
   assert.equal(h.msgs.at(-1).profile.sidebar, 'saved');
 });
+
+// ---- settings (feature `settings`) -------------------------------------------------
+
+import { createSettings } from '../resources/js/settings-registry.js';
+import { exposeGroup } from '../resources/js/settings/expose.js';
+import { SETTINGS_COMMANDS } from '../resources/js/host-bridge.js';
+
+function settingsStore(init = {}) {
+  const state = JSON.parse(JSON.stringify(init));
+  const writes = [];
+  return {
+    state, writes,
+    section(name) { return state[name] && typeof state[name] === 'object' ? state[name] : {}; },
+    patchSection(name, partial) { writes.push({ [name]: partial }); state[name] = { ...this.section(name), ...partial }; return true; },
+  };
+}
+const OTHER_GROUP = { id: 'zz', label: 'Other', entries: () => [
+  { id: 'zz.on', label: 'On', kind: 'toggle', scope: 'device', read: () => false, write: () => true },
+  { id: 'zz.go', label: 'Go', kind: 'action', scope: 'device', run: () => true },
+] };
+const settingsPage = (init) => {
+  const stateStore = settingsStore(init);
+  const reg = createSettings({ groups: [exposeGroup, OTHER_GROUP], deps: { stateStore } });
+  const f = frames();
+  const h = recorder();
+  const page = fakePage();
+  page.manager.expose = { open: false, hostSettings: null };
+  const b = createHostBridge({ handler: h, schedule: f.schedule, settings: reg });
+  return { stateStore, reg, f, h, b, ...page };
+};
+const settingsMsgs = (h) => h.msgs.filter((m) => m.type === 'settings');
+
+test('settings: hello lists the feature and the two commands after the others; without a registry it is as before', async () => {
+  const { h, b, manager } = settingsPage();
+  b.attach(manager);
+  await tick();
+  assert.deepEqual(h.msgs[0].commands, [...COMMANDS, 'setSetting', 'runAction']);
+  assert.deepEqual([...SETTINGS_COMMANDS], ['setSetting', 'runAction']);
+  assert.equal(h.msgs[0].features.at(-1), 'settings');
+  assert.deepEqual(h.msgs[0].profile.hostSettings, []);
+  const plain = recorder();
+  const b2 = createHostBridge({ handler: plain, schedule: frames().schedule });
+  b2.attach(fakePage().manager);
+  await tick();
+  assert.deepEqual(plain.msgs[0].commands, [...COMMANDS]);
+  assert.equal(plain.msgs[0].features.includes('settings'), false);
+  assert.equal('hostSettings' in plain.msgs[0].profile, false);
+  assert.equal(b2.command('setSetting', { id: 'expose.grid', value: 2 }), false);
+  assert.equal(b2.getSettings(), null);
+});
+
+test('settings: a settings message follows hello at once, and getSettings equals it', async () => {
+  const { h, b, manager } = settingsPage({ expose: { grid: 2 } });
+  b.attach(manager);
+  assert.equal(settingsMsgs(h).length, 0, 'nothing before hello');
+  await tick();
+  assert.equal(h.msgs[0].type, 'hello');
+  assert.equal(h.msgs[1].type, 'settings');
+  const snap = h.msgs[1].settings;
+  assert.equal(snap.rev, 0);
+  assert.equal(snap.current, 'terminal');
+  assert.deepEqual(snap.groups, [{ id: 'expose', label: 'Exposé' }, { id: 'zz', label: 'Other' }]);
+  assert.equal(snap.entries.find((e) => e.id === 'expose.grid').value, 2);
+  assert.deepEqual(b.getSettings(), snap);
+  const copy = b.getSettings();
+  copy.entries.length = 0;
+  assert.equal(b.getSettings().entries.length, 6, 'a copy');
+});
+
+test('settings: setSetting writes through the registry, answers, and is pushed once on the next frame', async () => {
+  const { h, f, b, manager, stateStore } = settingsPage();
+  b.attach(manager);
+  await tick();
+  f.run();
+  const n0 = settingsMsgs(h).length;
+  assert.equal(b.command('setSetting', { id: 'expose.grid', value: 2 }), true);
+  assert.equal(b.command('setSetting', { id: 'expose.sort', value: 'recent' }), true);
+  assert.deepEqual(stateStore.writes, [{ expose: { grid: 2 } }, { expose: { sort: 'recent' } }]);
+  assert.equal(settingsMsgs(h).length, n0, 'not synchronously');
+  f.run();
+  assert.equal(settingsMsgs(h).length, n0 + 1, 'one message for the two changes in one frame');
+  const last = settingsMsgs(h).at(-1).settings;
+  assert.equal(last.rev, 1);
+  assert.equal(last.entries.find((e) => e.id === 'expose.grid').value, 2);
+  assert.equal(last.entries.find((e) => e.id === 'expose.sort').value, 'recent');
+  assert.equal(b.command('setSetting', { id: 'expose.grid', value: 2 }), true, 'the same value again: true');
+  f.run();
+  assert.equal(settingsMsgs(h).length, n0 + 1, 'and no message: nothing changed');
+});
+
+test('settings: bad ids, values and shapes answer false; before the page is up too', async () => {
+  const { b, manager, stateStore } = settingsPage();
+  assert.equal(b.command('setSetting', { id: 'expose.grid', value: 2 }), false, 'before attach');
+  b.attach(manager);
+  await tick();
+  for (const a of [{ id: 'expose.nope', value: 1 }, { id: 'expose.grid', value: 4 }, { id: 'expose.grid', value: '2' },
+    { id: 'zz.go', value: true }, { value: 2 }, 'expose.grid', null, undefined, ['expose.grid', 2]]) {
+    assert.equal(b.command('setSetting', a), false, JSON.stringify(a));
+  }
+  assert.equal(stateStore.writes.length, 0);
+});
+
+test('settings: a read-only server refuses the host a shared write; the page itself is not refused', async () => {
+  const { b, manager, reg, stateStore } = settingsPage();
+  manager.readOnly = true;
+  b.attach(manager);
+  await tick();
+  assert.equal(b.command('setSetting', { id: 'expose.grid', value: 2 }), false);
+  assert.equal(b.command('setSetting', { id: 'zz.on', value: true }), true, 'a device setting is this browser\'s own');
+  assert.equal(reg.set('expose.grid', 2), true, 'the page\'s own button keeps its local copy, as before');
+  assert.deepEqual(stateStore.writes, [{ expose: { grid: 2 } }]);
+});
+
+test('settings: runAction runs an action by id; anything else is false', async () => {
+  const { b, manager } = settingsPage();
+  b.attach(manager);
+  await tick();
+  assert.equal(b.command('runAction', 'zz.go'), true);
+  assert.equal(b.command('runAction', { id: 'zz.go' }), true);
+  assert.equal(b.command('runAction', 'zz.on'), false);
+  assert.equal(b.command('runAction', 'nope'), false);
+  assert.equal(b.command('runAction', 3), false);
+});
+
+test('settings: a change by another route (another browser, via the store) is pushed', async () => {
+  const { h, f, b, manager, reg, stateStore } = settingsPage();
+  b.attach(manager);
+  await tick();
+  f.run();
+  const n0 = settingsMsgs(h).length;
+  stateStore.state.expose = { statusFilter: 'attention' };   // a remote blob adopted
+  reg.notify();                                               // the store's subscription
+  f.run();
+  assert.equal(settingsMsgs(h).length, n0 + 1);
+  assert.equal(settingsMsgs(h).at(-1).settings.entries[0].value, 'attention');
+  // A toolbar re-render (a tmux reply) checks too, whatever changed.
+  stateStore.state.expose.sort = 'recent';
+  manager.toolbar.onHostUpdate(new Map([['activity', 1]]));
+  f.run();
+  assert.equal(settingsMsgs(h).length, n0 + 2);
+});
+
+test('settings: current follows Exposé opening, pushed', async () => {
+  const { h, f, b, manager, reg } = settingsPage();
+  b.attach(manager);
+  await tick();
+  manager.expose.open = true;
+  reg.notify();
+  f.run();
+  assert.equal(settingsMsgs(h).at(-1).settings.current, 'expose');
+  assert.equal(b.getSettings().current, 'expose');
+});
+
+test('settings: the page route (settings.set, what Exposé\'s buttons call) and setSetting give the same write and the same push', async () => {
+  const run = async (how) => {
+    const p = settingsPage();
+    p.b.attach(p.manager);
+    await tick();
+    p.f.run();
+    const n0 = p.h.msgs.length;
+    for (const [id, value] of [['expose.statusFilter', 'idle'], ['expose.searchBuffers', true], ['expose.grid', 2], ['expose.sort', 'recent']]) {
+      assert.equal(how(p, id, value), true);
+      p.f.run();
+    }
+    return { writes: p.stateStore.writes, pushed: p.h.msgs.slice(n0) };
+  };
+  const page = await run((p, id, value) => p.reg.set(id, value));
+  const host = await run((p, id, value) => p.b.command('setSetting', { id, value }));
+  assert.deepEqual(host, page);
+  assert.equal(page.pushed.length, 4);
+});
+
+test('hostSettings: only the registry\'s groups, each once, in its order; echoed; reaches Exposé', async () => {
+  const { h, b, manager } = settingsPage();
+  b.attach(manager);
+  await tick();
+  assert.deepEqual(manager.expose.hostSettings, []);
+  b.setProfile({ hostSettings: ['zz', 'nope', 'expose', 'expose', 3] });
+  assert.deepEqual(h.msgs.at(-1).profile.hostSettings, ['expose', 'zz']);
+  assert.deepEqual(b.getProfile().hostSettings, ['expose', 'zz']);
+  assert.deepEqual(manager.expose.hostSettings, ['expose', 'zz']);
+  for (const bad of ['expose', null, {}, 5]) {
+    b.setProfile({ hostSettings: bad });
+    assert.deepEqual(b.getProfile().hostSettings, [], JSON.stringify(bad));
+  }
+  b.setProfile({});
+  assert.deepEqual(manager.expose.hostSettings, [], 'left out: nothing taken over');
+  assert.deepEqual(normalizeProfile({ hostSettings: ['expose'] }, ['expose']).hostSettings, ['expose']);
+  assert.equal('hostSettings' in normalizeProfile({ hostSettings: ['expose'] }), false, 'no registry, no field');
+});
+
+test('hostSettings in the init profile applies from attach and is in hello', async () => {
+  const stateStore = settingsStore();
+  const reg = createSettings({ groups: [exposeGroup], deps: { stateStore } });
+  const h = recorder();
+  const { manager } = fakePage();
+  manager.expose = { open: false };
+  const b = createHostBridge({ handler: h, schedule: frames().schedule, settings: reg, init: { v: 1, profile: { hostSettings: ['expose'] } } });
+  b.attach(manager);
+  await tick();
+  assert.deepEqual(manager.expose.hostSettings, ['expose']);
+  assert.deepEqual(h.msgs[0].profile.hostSettings, ['expose']);
+});

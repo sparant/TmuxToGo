@@ -342,7 +342,8 @@ async function hostedRun(browser, errors) {
   const hellos = (await msgs(page)).filter((x) => x.m.type === 'hello');
   const h = hellos[0]?.m;
   check(`${label}: hello says bridge 2 and lists the version-1 commands, then key, text, paste`,
-    hellos.length === 1 && h?.bridge === 2 && JSON.stringify(h.commands) === JSON.stringify(ALL), JSON.stringify({ bridge: h?.bridge, commands: h?.commands }));
+    // (Later additions follow them: the settings feature's setSetting, runAction.)
+    hellos.length === 1 && h?.bridge === 2 && JSON.stringify(h.commands.slice(0, ALL.length)) === JSON.stringify(ALL), JSON.stringify({ bridge: h?.bridge, commands: h?.commands }));
   // A desktop-wide page opens with the sidebar, which takes the keyboard (its browse):
   // 'field'. Closed, the keyboard goes back to the terminal side.
   check(`${label}: hello's state has inputTarget`, ['terminal', 'field'].includes(h?.state?.inputTarget), JSON.stringify(h?.state));

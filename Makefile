@@ -157,7 +157,7 @@ check-js:
 	else \
 		echo "Checking JS syntax..."; \
 		fail=0; \
-		for f in resources/js/*.js resources/js/components/*.js; do \
+		for f in resources/js/*.js resources/js/components/*.js resources/js/settings/*.js; do \
 			if ! err=$$("$$node_bin" --check --input-type=module < "$$f" 2>&1); then \
 				echo "  SYNTAX ERROR in $$f:"; \
 				printf '%s\n' "$$err" | head -4 | sed 's/^/    /'; \
