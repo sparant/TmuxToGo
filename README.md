@@ -1205,7 +1205,8 @@ nothing version 1 defined. This page says `bridge: 2`.
     { "type": "hello", "bridge": 2,
       "commands": ["toggleSidebar", "toggleCopyMode", "toggleTools", "openStatus", "showPanel",
                    "key", "text", "paste"],
-      "features": ["panelRegion", "profileEcho", "statusOpen", "blocked", "sidebarMode"],
+      "features": ["panelRegion", "profileEcho", "statusOpen", "blocked", "sidebarMode",
+                   "toolbarPlace"],
       "state": { "copyMode": false, "bufferCount": 0, "sidebarOpen": false, "toolsOpen": false,
                  "previewCount": 0, "previewHidden": false, "link": "live", "panel": null,
                  "statusOpen": false, "inputTarget": "terminal" },
@@ -1213,7 +1214,7 @@ nothing version 1 defined. This page says `bridge: 2`.
                    "insets": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
                    "panelRegion": null, "hinge": null,
                    "blocked": [{ "x": 382, "y": 0, "width": 84, "height": 82 }],
-                   "hostInput": true, "sidebar": "floating" },
+                   "hostInput": true, "sidebar": "floating", "toolbarPlace": "terminals" },
       "layout": { "viewport": { "width": 466, "height": 562 },
                   "toolbar": { "x": 0, "y": 0, "width": 382, "height": 82 },
                   "terminal": { "x": 0, "y": 82, "width": 466, "height": 480 },
@@ -1229,11 +1230,13 @@ nothing version 1 defined. This page says `bridge: 2`.
     features, added later (`sidebarMode` under `bridge: 2`, the others still `bridge: 1`): `profileEcho` (`profile` and `layout` in
     `hello`, the `profile` message, `getProfile()`, `getLayout()`), `statusOpen` (the state
     field), `blocked` (the profile field acts; see *Blocked rectangles*) and `sidebarMode`
-    (the `sidebar` profile field acts; see *Sidebar mode*). A page without
+    (the `sidebar` profile field acts; see *Sidebar mode*), `toolbarPlace` (the profile
+    field acts; see *Toolbar in the region*). A page without
     one of them in `features` lacks it: no `profile` message, no `statusOpen` in the state
     (treat it as unknown), `blocked` is ignored (send `insets` that clear the
-    obstacles instead), and `sidebar` is ignored (the sidebar follows the user's saved
-    float|mount and pin|auto settings).
+    obstacles instead), `sidebar` is ignored (the sidebar follows the user's saved
+    float|mount and pin|auto settings), and `toolbarPlace` is ignored (the toolbar stays
+    above the terminals: draw the recents elsewhere, or accept them there).
   - `state`, whenever one of the fields changes, by any route (the page's own buttons, a
     keyboard chord, tmux, the server, or a command): at most one per animation frame (with
     a 100 ms fallback while no frames are drawn), never one equal to the last one sent, and
@@ -1280,12 +1283,14 @@ tap outside the menu; the page has no Escape key binding for it), `inputTarget` 
 | `hostInput` | `true`, `false` | `false` | version 2: the app supplies the keyboard (see *Input*); only `true` turns it on |
 | `sidebar` | `saved`, `floating` | `saved` | `floating`: the windows sidebar always floats and auto-hides (see *Sidebar mode*) |
 | `hostSettings` | array of settings group ids | `[]` | feature `settings`: the page stops drawing those groups' settings, the host draws them (see *Settings*) |
+| `toolbarPlace` | `terminals`, `panel` | `terminals` | `panel`: with a usable `panelRegion`, the toolbar row is the top of the region and the terminals get their side whole (see *Toolbar in the region*) |
 
 **The applied profile** (`profileEcho`: `hello.profile`, the `profile` message, `getProfile()`)
 has every field above, each sanitised: an unknown `toolbar` is `full`; `hostControls` keeps
 the known names once each, in the table's order; an inset that is not a positive finite number
 is `0`; a rectangle without four finite numbers, or with a negative size, is `null`;
-`sidebar` is `saved` unless it is exactly `floating`;
+`sidebar` is `saved` unless it is exactly `floating`; `toolbarPlace` is `terminals`
+unless it is exactly `panel`;
 `blocked` keeps, in order, at most the first 8 rectangles that have four finite numbers and a
 size above 0 (others are dropped). Unknown fields are dropped. Rectangles are echoed as sent,
 not clipped: clipping depends on the viewport, which can change without a new profile, so the
@@ -1293,9 +1298,11 @@ clipped ones are in the layout.
 
 **The layout** (`hello.layout`, the `profile` message, `getLayout()`) is what the page
 computed from the profile and its viewport at that moment, in the same coordinates:
-`viewport` (`{ width, height }`), `toolbar` (the toolbar row), `terminal` (the area the
+`viewport` (`{ width, height }`), `toolbar` (the toolbar row: in the region's top with
+`toolbarPlace: 'panel'`), `terminal` (the area the
 terminals get: every terminal cell is inside it; docked page panels such as a mounted sidebar
-are inside it too), `panel` and `hinge` (clipped; `null` without a usable region), and
+are inside it too), `panel` and `hinge` (clipped; `null` without a usable region; `panel` is the part
+under the toolbar row when that row is in the region), and
 `blocked`: each blocked rectangle clipped to the viewport (ones wholly outside are left out)
 with `toolbar` (`beside`: the row keeps to one side of it; `below`: the row starts under it;
 `null`: it is not in the row's way) and `terminal` (`top`, `bottom`, `left`, `right`: the side
@@ -1350,6 +1357,30 @@ panel in the other, a hinge between). Code: `resources/js/panel-region.js` (geom
 - *The region going* (`panelRegion: null`) gives the terminals the space back and puts each
   panel back where it was and as it was before the region came (an open floating or mounted
   sidebar, the preview's bar edge and corner boxes, an open Exposé), with no reload.
+
+**Toolbar in the region** (feature `toolbarPlace`). For a split where the terminal half
+should show terminals only: the toolbar row — with `toolbar: 'recents'`, the recents
+strip — moves into the panel half. Code: `resources/js/panel-region.js` (`regionLayout`'s
+`toolbar`, `toolbarVars`), applied by `resources/js/panel-host.js`.
+
+- *`toolbarPlace: 'panel'`*, with a usable `panelRegion`: the toolbar row (44 px) is the
+  top of the panel rectangle, as wide as it (after the hinge is cut off). The one panel
+  fills the rest of the region under the row (`layout.panel` is that part; the region the
+  app sent is unchanged). The terminal side has no toolbar row: the terminals start at
+  its top (the insets still apply there) and keep out of the region and the hinge as
+  before. The row is the same toolbar, so it shows what `toolbar` and `hostControls` say.
+- *Under the row* hang the tools tray and the status menu (`toggleTools`, `openStatus`, a
+  hidden ⋯ or gear): at the region's right edge, no wider than the row, the menu stopping
+  at the region's bottom. Floating chrome on the terminal side starts at the terminals'
+  top, since no toolbar is above them.
+- *A region shorter than twice the row* keeps the toolbar above the terminals, as without
+  the field. *Without a usable region* the field does nothing.
+- *`toolbarPlace: 'terminals'`* (the default), or the field going, puts the row back above
+  the terminals and gives the panel the whole region again, with no reload.
+- *With blocked rectangles* on the terminal side the rule below runs with no toolbar row
+  there: the terminal area alone is cut back from them.
+- *The app sizes the region* to leave room for anything of its own (a button column
+  beside the panel, say): the row spans the region's width only.
 
 **Blocked rectangles.** For obstacles that are not a whole edge: a camera housing, a lens, a
 cut-out, when the app lets the web view draw under them. Before this the only tool was

@@ -782,9 +782,10 @@ class WebtmuxToolbar extends LitElement {
       align-items: center;
       gap: 8px;
       position: fixed;
-      top: calc(var(--wt-toolbar-h, 44px) + var(--wt-host-inset-top, 0px));
-      right: var(--wt-host-inset-right, 0px);
-      max-width: var(--wt-blk-maxw, 100vw);   /* a host's blocked rectangles: js/panel-region.js */
+      /* --wt-tray-*: under a toolbar row drawn in a host's panel region (js/panel-region.js) */
+      top: var(--wt-tray-top, calc(var(--wt-toolbar-h, 44px) + var(--wt-host-inset-top, 0px)));
+      right: var(--wt-tray-right, var(--wt-host-inset-right, 0px));
+      max-width: var(--wt-tray-maxw, var(--wt-blk-maxw, 100vw));   /* a host's blocked rectangles: js/panel-region.js */
       box-sizing: border-box;
       padding: 6px 8px;
       background: var(--wt-c-16213e, #16213e);
@@ -803,9 +804,9 @@ class WebtmuxToolbar extends LitElement {
     :host([hosted-status]) .spin { display: none; }
     :host([hosted-status]) .link-menu {
       position: fixed; left: auto;
-      top: calc(var(--wt-toolbar-h, 44px) + var(--wt-host-inset-top, 0px) + 6px);
-      right: calc(var(--wt-host-inset-right, 0px) + 6px);
-      max-height: calc(100vh - var(--wt-toolbar-h, 44px) - var(--wt-host-inset-top, 0px) - var(--wt-blk-floor, 0px) - 16px);
+      top: calc(var(--wt-tray-top, calc(var(--wt-toolbar-h, 44px) + var(--wt-host-inset-top, 0px))) + 6px);
+      right: calc(var(--wt-tray-right, var(--wt-host-inset-right, 0px)) + 6px);
+      max-height: var(--wt-tray-maxh, calc(100vh - var(--wt-toolbar-h, 44px) - var(--wt-host-inset-top, 0px) - var(--wt-blk-floor, 0px) - 16px));
     }
     :host([hosted-tools]) .tbtn.fold,
     :host([hosted-mode]) .mode,

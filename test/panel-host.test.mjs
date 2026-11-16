@@ -16,7 +16,7 @@ function fakeWin(width = 669, height = 951) {
       body,
       createElement: (tag) => ({ tag }),
       documentElement: {
-        style: { setProperty: (k, v) => { vars[k] = v; } },
+        style: { setProperty: (k, v) => { vars[k] = v; }, removeProperty: (k) => { delete vars[k]; } },
         setAttribute: (k, v) => { attrs[k] = v; },
         removeAttribute: (k) => { delete attrs[k]; },
       },
@@ -265,4 +265,44 @@ test('blocked with a region: the region still goes to the panel; the rectangle c
   assert.deepEqual(ph.echo.terminal, { x: 0, y: 82, width: 669, height: 389 });
   assert.deepEqual(ph.echo.blocked.map((b) => [b.toolbar, b.terminal]), [['beside', 'top'], [null, null]]);
   assert.deepEqual(ph.echo.panel, BOOK.panelRegion);
+});
+
+test('toolbarPlace panel: the row variables and attribute while the region is shown, all removed with it', () => {
+  const { win, vars, attrs } = fakeWin();
+  const ph = createPanelHost({ win });
+  const m = fakeManager(win);
+  ph.apply({ ...BOOK, toolbarPlace: 'panel' });
+  ph.attach(m, () => {});
+  assert.equal(attrs['data-wt-toolbar-panel'], '');
+  assert.equal(vars['--wt-bar-y'], '481px');
+  assert.equal(vars['--wt-bar-h'], '44px');
+  assert.equal(vars['--wt-toolbar-h'], '0px');
+  assert.equal(vars['--wt-panel-y'], '525px', 'the panel starts under the row');
+  assert.equal(vars['--wt-host-inset-bottom'], '480px', 'the terminals keep their side');
+  assert.deepEqual(ph.echo.toolbar, { x: 0, y: 481, width: 669, height: 44 });
+  assert.deepEqual(ph.echo.panel, { x: 0, y: 525, width: 669, height: 426 });
+  // The field going (the same region): the row goes back to the terminals.
+  ph.apply(BOOK);
+  assert.equal(attrs['data-wt-toolbar-panel'], undefined);
+  for (const k of ['--wt-bar-x', '--wt-bar-y', '--wt-bar-w', '--wt-bar-h', '--wt-toolbar-h', '--wt-tray-top']) assert.equal(vars[k], undefined, k);
+  assert.equal(vars['--wt-panel-y'], '481px');
+  // …and the region going takes it away too.
+  ph.apply({ ...BOOK, toolbarPlace: 'panel' });
+  assert.equal(attrs['data-wt-toolbar-panel'], '');
+  ph.apply({ ...NONE, toolbarPlace: 'panel' });
+  assert.equal(attrs['data-wt-toolbar-panel'], undefined);
+  assert.equal(vars['--wt-toolbar-h'], undefined);
+});
+
+test('toolbarPlace panel with blocked rectangles on the terminal side: no toolbar row there, the toolbar height stays 0', () => {
+  const { win, vars, attrs } = fakeWin();
+  const ph = createPanelHost({ win });
+  ph.apply({ ...BOOK, toolbarPlace: 'panel', blocked: [{ x: 525, y: 0, width: 144, height: 82 }] });
+  ph.attach(fakeManager(win), () => {});
+  assert.equal(attrs['data-wt-blocked'], '');
+  assert.equal(vars['--wt-toolbar-h'], '0px');
+  assert.deepEqual(ph.echo.terminal, { x: 0, y: 82, width: 669, height: 389 });
+  ph.apply({ ...BOOK, toolbarPlace: 'panel' });
+  assert.equal(attrs['data-wt-blocked'], undefined);
+  assert.equal(vars['--wt-toolbar-h'], '0px', 'still the row in the region');
 });

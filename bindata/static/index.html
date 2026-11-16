@@ -142,6 +142,18 @@
     html[data-wt-blocked] webtmux-mobile-controls {
       margin: 0 var(--wt-blk-app-right) 0 var(--wt-blk-app-left);
     }
+    /* A native host's toolbar row at the top of its panel region (profile
+       toolbarPlace 'panel'; js/panel-region.js toolbarVars, set by js/panel-host.js
+       only while the region is shown): the row leaves the column, so #app — the
+       terminals — takes the whole terminal side, and is drawn over the region's top.
+       Its height is --wt-bar-h, because --wt-toolbar-h is 0 then (nothing hangs
+       under a toolbar on the terminal side). */
+    html[data-wt-toolbar-panel] webtmux-toolbar {
+      position: fixed;
+      left: var(--wt-bar-x); top: var(--wt-bar-y);
+      width: var(--wt-bar-w); height: var(--wt-bar-h);
+      margin: 0;
+    }
     /* The split view (SplitManager._renderLayout): .split-root holds a tree of
        .split-node boxes — a flex ROW for a left | right split, a COLUMN for top /
        bottom — whose leaves are the .region elements, with a .divider between every

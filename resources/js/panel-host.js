@@ -26,10 +26,18 @@
 // chrome's insets become the terminal area's. With none touching the terminal side
 // nothing is written.
 //
+// THE TOOLBAR IN THE REGION (the profile's `toolbarPlace: 'panel'`): the toolbar row
+// is drawn across the top of the region and the panel fills the rest under it; the
+// terminals get their whole side, with no toolbar row (html[data-wt-toolbar-panel]
+// and --wt-bar-*, index.html; the tools tray and the status menu hang under the row,
+// --wt-tray-*). Without an active region the field does nothing.
+//
 // WHEN THE REGION GOES (panelRegion: null, or one that misses the page), every panel
 // goes back to the placement and open state it had when the region came, with no
 // reload.
-import { regionLayout, layoutVars, panelState, blockedLayout, blockedVars, BLOCKED_VARS } from './panel-region.js';
+import {
+  regionLayout, layoutVars, panelState, blockedLayout, blockedVars, BLOCKED_VARS, toolbarVars, TOOLBAR_VARS,
+} from './panel-region.js';
 
 export const REGION_PANELS = Object.freeze(['sidebar', 'preview', 'expose', 'none']);
 
@@ -40,6 +48,7 @@ export function createPanelHost({ win = globalThis } = {}) {
   let layout = null;
   let blocked = null;    // blockedLayout() for the profile's `blocked` rectangles
   let blockedOn = false; // its variables are on the root
+  let toolbarOn = false; // the toolbar-in-region variables are on the root
   let manager = null;
   let shown = null;      // 'none' | 'sidebar' | 'preview' | 'expose' while active; null otherwise
   let saved = null;      // the panels' state from before the region came
@@ -66,6 +75,18 @@ export function createPanelHost({ win = globalThis } = {}) {
     } else {
       root.removeAttribute?.('data-wt-panel-region');
     }
+    // The toolbar row in the region: its variables, and --wt-toolbar-h 0 for the
+    // terminal side. Removed (back to index.html's defaults) when it is not.
+    const tv = toolbarVars(viewport(), layout);
+    if (tv) {
+      for (const [k, v] of Object.entries(tv)) root.style.setProperty(k, v);
+      root.setAttribute?.('data-wt-toolbar-panel', '');
+      toolbarOn = true;
+    } else if (toolbarOn) {
+      for (const k of TOOLBAR_VARS) root.style.removeProperty?.(k);
+      root.removeAttribute?.('data-wt-toolbar-panel');
+      toolbarOn = false;
+    }
     // Blocked rectangles: their variables override the insets above and move the
     // toolbar and #app (index.html, under html[data-wt-blocked]). None that touch the
     // terminal side: nothing is set at all, so the page is exactly as without them.
@@ -76,6 +97,7 @@ export function createPanelHost({ win = globalThis } = {}) {
     } else if (blockedOn) {
       for (const k of BLOCKED_VARS) {
         if (k.startsWith('--wt-host-inset-')) continue;   // layoutVars set those just now
+        if (k === '--wt-toolbar-h' && toolbarOn) continue; // the toolbar row's 0, set just now
         root.style.removeProperty?.(k);
       }
       root.removeAttribute?.('data-wt-blocked');
@@ -156,7 +178,8 @@ export function createPanelHost({ win = globalThis } = {}) {
 
   const relayout = () => {
     layout = regionLayout(viewport(), profile);
-    blocked = blockedLayout(viewport(), layout, profile?.blocked);
+    // With the toolbar in the region the terminal side has no toolbar row to flow.
+    blocked = blockedLayout(viewport(), layout, profile?.blocked, layout.toolbar ? { toolbarH: 0 } : undefined);
     writeVars();
     sync();
   };
@@ -229,7 +252,7 @@ export function createPanelHost({ win = globalThis } = {}) {
       const vp = viewport();
       return {
         viewport: { width: vp.width, height: vp.height },
-        toolbar: r(blocked.toolbar),
+        toolbar: r(layout.toolbar || blocked.toolbar),
         terminal: r(blocked.terminal),
         panel: r(layout.panel),
         hinge: r(layout.hinge),

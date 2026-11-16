@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   clampRect, intersects, regionLayout, layoutVars, tileGrid, panelState,
-  blockedLayout, blockedVars, BLOCKED_VARS, BLOCKED_MAX,
+  blockedLayout, blockedVars, BLOCKED_VARS, BLOCKED_MAX, toolbarVars, TOOLBAR_VARS,
 } from '../resources/js/panel-region.js';
 
 const Z = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -328,4 +328,48 @@ test('blockedVars: the terminal area as insets, the row, the body and #app', () 
   assert.equal(s['--wt-host-inset-right'], '37px');
   assert.equal(s['--wt-blk-app-right'], '37px');
   assert.equal(s['--wt-blk-maxw'], '429px');
+});
+
+// ---- the toolbar row in the region (toolbarPlace 'panel') --------------------------
+
+test('toolbarPlace panel: the row is the top of the region, the panel under it, the terminals keep their side', () => {
+  const base = { insets: Z, panelRegion: BOOK_REGION, hinge: BOOK_HINGE };
+  const without = regionLayout(BOOK, base);
+  const L = regionLayout(BOOK, { ...base, toolbarPlace: 'panel' });
+  assert.equal(without.toolbar, null);
+  assert.deepEqual(L.toolbar, { x: 0, y: 481, width: 669, height: 44 });
+  assert.deepEqual(L.panel, { x: 0, y: 525, width: 669, height: 426 });
+  assert.deepEqual(L.terminal, without.terminal, 'the terminal rectangle is the same');
+  assert.deepEqual(L.chrome, without.chrome);
+  assert.equal(L.side, 'bottom');
+  assert.ok(noOverlap(L.toolbar, L.terminal) && noOverlap(L.toolbar, L.hinge) && noOverlap(L.toolbar, L.panel));
+});
+
+test('toolbarPlace panel, region on the right (book pose): the row spans the region only', () => {
+  const L = regionLayout(LAPTOP, { insets: Z, panelRegion: LAPTOP_REGION, hinge: LAPTOP_HINGE, toolbarPlace: 'panel' }, { toolbarH: 40 });
+  assert.deepEqual(L.toolbar, { x: 481, y: 0, width: 470, height: 40 });
+  assert.deepEqual(L.panel, { x: 481, y: 40, width: 470, height: 629 });
+  assert.deepEqual(L.terminal, { x: 0, y: 0, width: 471, height: 669 });
+});
+
+test('toolbarPlace panel does nothing without a region, with terminals, or in a region too short for it', () => {
+  assert.equal(regionLayout(BOOK, { insets: Z, panelRegion: null, hinge: BOOK_HINGE, toolbarPlace: 'panel' }).toolbar, null);
+  assert.equal(regionLayout(BOOK, { insets: Z, panelRegion: BOOK_REGION, hinge: BOOK_HINGE, toolbarPlace: 'terminals' }).toolbar, null);
+  assert.equal(regionLayout(BOOK, { insets: Z, panelRegion: BOOK_REGION, hinge: BOOK_HINGE, toolbarPlace: 'bogus' }).toolbar, null);
+  const short = regionLayout(BOOK, { insets: Z, panelRegion: { x: 0, y: 900, width: 669, height: 51 }, hinge: null, toolbarPlace: 'panel' });
+  assert.equal(short.active, true);
+  assert.equal(short.toolbar, null);
+  assert.deepEqual(short.panel, { x: 0, y: 900, width: 669, height: 51 });
+});
+
+test('toolbarVars: the row, a zero toolbar height for the terminal side, the tray under the row', () => {
+  const L = regionLayout(LAPTOP, { insets: Z, panelRegion: { x: 495, y: 0, width: 372, height: 635 }, hinge: LAPTOP_HINGE, toolbarPlace: 'panel' });
+  const v = toolbarVars(LAPTOP, L);
+  assert.deepEqual(v, {
+    '--wt-bar-x': '495px', '--wt-bar-y': '0px', '--wt-bar-w': '372px', '--wt-bar-h': '44px',
+    '--wt-toolbar-h': '0px',
+    '--wt-tray-top': '44px', '--wt-tray-right': '84px', '--wt-tray-maxw': '372px', '--wt-tray-maxh': '575px',
+  });
+  assert.deepEqual(Object.keys(v), [...TOOLBAR_VARS]);
+  assert.equal(toolbarVars(LAPTOP, regionLayout(LAPTOP, { insets: Z, panelRegion: LAPTOP_REGION, hinge: null })), null);
 });

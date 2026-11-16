@@ -40,6 +40,7 @@
 // defined changed. The DOM side of key delivery and focus tracking is injected as
 // `input`.
 import { createPanelHost } from './panel-host.js';
+import { TOOLBAR_PLACES } from './panel-region.js';
 import { hostInput, keyEventInit, createInputHost } from './host-input.js';
 import { SIDEBAR_MODES } from './hosted-sidebar.js';
 import { settings as pageSettings } from './settings-registry.js';
@@ -53,8 +54,14 @@ export const TOOLBARS = Object.freeze(['full', 'recents']);
 // What `features` in hello lists: panelRegion (with a panel host),
 // profileEcho (hello.profile, the profile message, getProfile), statusOpen (the state
 // field), blocked (the profile field; with a panel host, which applies it),
-// sidebarMode (the profile's `sidebar` field: hosted-sidebar.js).
-export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode']);
+// sidebarMode (the profile's `sidebar` field: hosted-sidebar.js), toolbarPlace (the
+// profile's `toolbarPlace` field: the toolbar row at the top of the panel region; with a
+// panel host, which applies it).
+export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace']);
+// Where the toolbar row goes while a panel region is shown: TOOLBAR_PLACES (panel-region.js).
+export { TOOLBAR_PLACES };
+// Features that need the panel host.
+const PANEL_FEATURES = Object.freeze(['panelRegion', 'blocked', 'toolbarPlace']);
 // With a settings registry: the feature, and the two commands, appended to the lists.
 export const SETTINGS_FEATURE = 'settings';
 export const SETTINGS_COMMANDS = Object.freeze(['setSetting', 'runAction']);
@@ -78,6 +85,7 @@ export const DEFAULT_PROFILE = Object.freeze({
   blocked: Object.freeze([]),
   hostInput: false,
   sidebar: 'saved',
+  toolbarPlace: 'terminals',
 });
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -129,6 +137,7 @@ function normalizeProfileV2(p) {
       : [],
     hostInput: p.hostInput === true,
     sidebar: SIDEBAR_MODES.includes(p.sidebar) ? p.sidebar : 'saved',
+    toolbarPlace: TOOLBAR_PLACES.includes(p.toolbarPlace) ? p.toolbarPlace : 'terminals',
   };
 }
 
@@ -258,7 +267,7 @@ export function createHostBridge({
     // beyond the commands, so a host knows before it relies on it. panelRegion and
     // blocked need the panel host (always there on the real page).
     const hello = { type: 'hello', bridge: BRIDGE_VERSION, commands: [...COMMANDS, ...(settings ? SETTINGS_COMMANDS : [])] };
-    hello.features = FEATURES.filter((f) => panels || (f !== 'panelRegion' && f !== 'blocked'));
+    hello.features = FEATURES.filter((f) => panels || !PANEL_FEATURES.includes(f));
     if (settings) hello.features.push(SETTINGS_FEATURE);
     hello.state = state;
     // The profile as applied (profileEcho), and the geometry the page made of it.

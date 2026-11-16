@@ -62,8 +62,10 @@ const REGION_SIDE = { above: 'bottom', below: 'top', left: 'right', right: 'left
 // The layout for one viewport and one profile.
 //
 //   viewport  { width, height }
-//   profile   { insets: {top,right,bottom,left}, panelRegion: rect|null, hinge: rect|null }
+//   profile   { insets: {top,right,bottom,left}, panelRegion: rect|null, hinge: rect|null,
+//               toolbarPlace: 'terminals'|'panel' }
 //             (as normalizeProfile in host-bridge.js leaves it)
+//   opts      { toolbarH }: the toolbar row's height (44)
 //
 // Returns
 //   active    false without a usable region: no region, or one that misses the
@@ -76,7 +78,15 @@ const REGION_SIDE = { above: 'bottom', below: 'top', left: 'right', right: 'left
 //   terminal  the rectangle left to the toolbar and the terminals
 //   chrome    { top, right, bottom, left }: the terminal rectangle as distances from the
 //             viewport's edges; equals the insets when inactive
-export function regionLayout(viewport, profile) {
+//   toolbar   null, or — with toolbarPlace 'panel' and an active region — the toolbar
+//             row's rectangle: the top `toolbarH` px of the region, its full width. The
+//             panel is then the part of the region below it, and the terminal rectangle
+//             has no toolbar row: the terminals start at its top. A region too short to
+//             hold the row and some panel (under twice the row) keeps the toolbar with
+//             the terminals (toolbar null).
+export const TOOLBAR_PLACES = Object.freeze(['terminals', 'panel']);
+
+export function regionLayout(viewport, profile, { toolbarH = 44 } = {}) {
   const W = Math.max(0, Number(viewport?.width) || 0);
   const H = Math.max(0, Number(viewport?.height) || 0);
   const insets = {};
@@ -90,7 +100,7 @@ export function regionLayout(viewport, profile) {
     height: Math.max(0, H - insets.top - insets.bottom),
   };
   const inactive = (hinge = null) => ({
-    active: false, side: null, panel: null, hinge, terminal: inner, chrome: { ...insets },
+    active: false, side: null, panel: null, hinge, terminal: inner, chrome: { ...insets }, toolbar: null,
   });
 
   const hinge = clampRect(profile?.hinge, W, H);
@@ -119,11 +129,19 @@ export function regionLayout(viewport, profile) {
     const dx = cx - W / 2, dy = cy - H / 2;
     side = Math.abs(dy) * W >= Math.abs(dx) * H ? (dy >= 0 ? 'bottom' : 'top') : (dx >= 0 ? 'right' : 'left');
   }
+  // The toolbar row at the top of the region (toolbarPlace 'panel'), the panel under it.
+  let toolbar = null;
+  const T = Math.max(0, Number(toolbarH) || 0);
+  if (profile?.toolbarPlace === 'panel' && T > 0 && panel.height >= 2 * T) {
+    toolbar = { x: panel.x, y: panel.y, width: panel.width, height: T };
+    panel = { x: panel.x, y: panel.y + T, width: panel.width, height: panel.height - T };
+  }
   return {
     active: true,
     side,
     panel,
     hinge,
+    toolbar,
     terminal,
     chrome: {
       top: terminal.y,
@@ -148,6 +166,40 @@ export function layoutVars(layout) {
   vars['--wt-panel-h'] = px(p.height);
   return vars;
 }
+
+// The CSS variables for a toolbar row drawn at the top of the panel region
+// (layout.toolbar; index.html applies them under html[data-wt-toolbar-panel]). Null
+// when the toolbar is with the terminals. The panel's bottom is `panelBottom` (the
+// region's, for the menus that hang under the row).
+//   --wt-bar-x/y/w/h   the row's rectangle
+//   --wt-toolbar-h     0: nothing hangs under a toolbar on the terminal side, so every
+//                      piece of floating chrome placed at --wt-toolbar-h +
+//                      --wt-host-inset-top starts at the terminals' top
+//   --wt-tray-top      where the tools tray and the status menu hang: under the row
+//   --wt-tray-right    their right edge's distance from the viewport's: the region's
+//   --wt-tray-maxw     never wider than the row
+//   --wt-tray-maxh     the status menu stops at the region's bottom
+export function toolbarVars(viewport, layout) {
+  const b = layout?.toolbar;
+  if (!b) return null;
+  const W = Math.max(0, Number(viewport?.width) || 0);
+  const px = (v) => `${Math.round(Math.max(0, v) * 100) / 100}px`;
+  const bottom = layout.panel ? layout.panel.y + layout.panel.height : b.y + b.height;
+  return {
+    '--wt-bar-x': px(b.x),
+    '--wt-bar-y': px(b.y),
+    '--wt-bar-w': px(b.width),
+    '--wt-bar-h': px(b.height),
+    '--wt-toolbar-h': '0px',
+    '--wt-tray-top': px(b.y + b.height),
+    '--wt-tray-right': px(W - b.x - b.width),
+    '--wt-tray-maxw': px(b.width),
+    '--wt-tray-maxh': px(bottom - (b.y + b.height) - 16),
+  };
+}
+export const TOOLBAR_VARS = Object.freeze(Object.keys(toolbarVars({ width: 0, height: 0 }, {
+  toolbar: { x: 0, y: 0, width: 0, height: 0 }, panel: null,
+})));
 
 // A grid for `n` tiles in a w×h box: the column count whose tiles come out biggest
 // at the given aspect (width / height), with `gap` px between tiles. Tiles never get
