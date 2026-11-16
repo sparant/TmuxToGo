@@ -1437,7 +1437,9 @@ An app knows a page takes input when `hello.commands` has `key`, `text` and `pas
   reconnect, after a sidebar pick, when the find bar or a rename closes) take the keyboard
   off the field or panel that had it instead, and xterm's input carries `inputmode="none"`,
   so a tap that focuses it raises no web view keyboard. Keys still go to the focused view:
-  `key`, `text` and `paste` need no DOM focus. Without the field, or with `false`, all of
+  `key`, `text` and `paste` need no DOM focus, and the focused view's cursor is drawn as
+  focused (the block, blinking as configured) while `inputTarget` is `terminal`, xterm's
+  unfocused outline while a field has the keyboard. Without the field, or with `false`, all of
   this is as before; `setProfile` switches it both ways with no reload. Since `setProfile`
   replaces the whole profile, send `hostInput: true` in every profile while the app owns
   input.

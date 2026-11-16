@@ -255,6 +255,40 @@ const follow = async (page) => {
   return (await page.evaluate(() => window.__scrolls)) - before - 1;
 };
 
+// The focused view's cursor as xterm drew it: 'focused' (the block, blinking as configured, as for a
+// terminal with the keyboard), 'outline' (xterm's unfocused cursor) or its classes.
+const cursorOf = (page) => page.evaluate(() => {
+  const c = window.splitManager?.focusedView?.terminal?.element?.querySelector('.xterm-rows .xterm-cursor');
+  if (!c) return null;
+  const t = window.splitManager.focusedView.terminal;
+  const rows = t.element.querySelector('.xterm-rows');
+  // Focused: the block, blinking as configured (the blink class, and the row
+  // container's focus class that runs its animation).
+  const blinks = c.classList.contains('xterm-cursor-blink') && rows.classList.contains('xterm-focus');
+  if (c.classList.contains('xterm-cursor-block') && blinks === !!t.options.cursorBlink) return 'focused';
+  if (c.classList.contains('xterm-cursor-outline')) return 'outline';
+  return `${c.className} rows=${rows.className} blink=${t.options.cursorBlink}`;
+});
+async function cursorUntil(page, want, ms = 3000) {
+  const t0 = Date.now();
+  let c = null;
+  while (Date.now() - t0 < ms) {
+    c = await cursorOf(page);
+    if (c === want) return c;
+    await sleep(100);
+  }
+  return c;
+}
+// The recents strip's tabs as drawn, and the name of the window the focused view shows.
+const stripOf = (page) => page.evaluate(() => {
+  const sm = window.splitManager;
+  const tabs = [...(sm.toolbar?.shadowRoot?.querySelectorAll('.rtab:not(.spare) .tab') || [])]
+    .filter((t) => t.getBoundingClientRect().width > 0).map((t) => t.textContent.replace(/\s+/g, ' ').trim());
+  const l = sm.focusedUnit?.layout;
+  const name = (l?.windows || []).find((w) => w.id === l?.activeWindowId)?.name || null;
+  return { tabs, name };
+});
+
 async function newPage(browser, arg, errors, opts = { viewport: { width: 1200, height: 800 } }) {
   const ctx = await browser.newContext({ httpCredentials: { username: 'wt', password: 'wt' }, ...opts });
   if (process.env.BREAK === '1') {
@@ -316,9 +350,14 @@ async function hostedRun(browser, errors) {
   let st = await page.evaluate(() => window.webtmuxHost.getState());
   check(`${label}: inputTarget follows the keyboard: 'field' exactly while the sidebar has it`,
     (st.inputTarget === 'field') === f0.hosts.includes('WEBTMUX-SIDEBAR') && st.inputTarget !== 'none', JSON.stringify({ st, f0 }));
+  if (st.inputTarget === 'field') {
+    check(`${label}: while the sidebar has the keyboard the cursor is drawn unfocused (outline)`, (await cursorUntil(page, 'outline')) === 'outline', await cursorOf(page));
+  }
   if (st.sidebarOpen) await cmd(page, 'toggleSidebar');
   st = await stateUntil(page, (x) => x.sidebarOpen === false && x.inputTarget === 'terminal');
   check(`${label}: with the sidebar closed, inputTarget is 'terminal'`, st?.inputTarget === 'terminal' && st?.sidebarOpen === false, JSON.stringify(st));
+  check(`${label}: …and the cursor is drawn focused (the block, blinking as configured) although xterm's input has no DOM focus`,
+    (await cursorUntil(page, 'focused')) === 'focused' && !(await focusInfo(page)).xterm, await cursorOf(page));
   check(`${label}: hello's profile echoes hostInput: true`, h?.profile?.hostInput === true, JSON.stringify(h?.profile));
   check(`${label}: window.webtmuxHost.version is 2`, await page.evaluate(() => window.webtmuxHost?.version === 2));
 
@@ -405,10 +444,12 @@ async function hostedRun(browser, errors) {
   s = await stateUntil(page, (x) => x.inputTarget === 'field');
   f = await focusInfo(page);
   check(`${label}: ⌃⌥S as \`key\` opens the find bar; its field has the keyboard: inputTarget 'field'`, ok && s?.inputTarget === 'field' && f.tag === 'INPUT', JSON.stringify({ s, f }));
+  check(`${label}: …and the cursor is drawn unfocused (outline) while the field has it`, (await cursorUntil(page, 'outline')) === 'outline', await cursorOf(page));
   await page.keyboard.press('Escape');
   s = await stateUntil(page, (x) => x.inputTarget === 'terminal');
   f = await focusInfo(page);
   check(`${label}: Esc closes the find bar: 'terminal' again, and the terminal did not take the keyboard`, s?.inputTarget === 'terminal' && !f.xterm && f.xtermFocus === xf, JSON.stringify({ s, f }));
+  check(`${label}: …and the cursor is drawn focused again`, (await cursorUntil(page, 'focused')) === 'focused', await cursorOf(page));
 
   ok = (await key(page, { key: ',', ctrl: true, alt: true })) === true;
   s = await stateUntil(page, (x) => x.inputTarget === 'field');
@@ -433,6 +474,9 @@ async function hostedRun(browser, errors) {
   await page.evaluate(() => window.splitManager.focusedUnit.focus());
   f = await focusInfo(page);
   check(`${label}, off: the page can focus the terminal again`, f.focusedXterm, JSON.stringify(f));
+  check(`${label}, off: the cursor follows DOM focus as before: focused with the input focused`, (await cursorUntil(page, 'focused')) === 'focused', await cursorOf(page));
+  await page.evaluate(() => document.activeElement?.blur());
+  check(`${label}, off: …and an outline once the input loses focus`, (await cursorUntil(page, 'outline')) === 'outline', await cursorOf(page));
   await page.evaluate(() => window.webtmuxHost.setProfile({ toolbar: 'full', hostInput: true }));
   await sleep(500);
   f = await focusInfo(page);
@@ -440,6 +484,7 @@ async function hostedRun(browser, errors) {
   await page.evaluate(() => { document.activeElement?.blur(); window.splitManager.focusedUnit.focus(); });
   f = await focusInfo(page);
   check(`${label}, on again: the page's focus() leaves the terminal unfocused`, !f.xterm, JSON.stringify(f));
+  check(`${label}, on again: …and the cursor is drawn focused`, (await cursorUntil(page, 'focused')) === 'focused', await cursorOf(page));
   check(`${label}: no reload across those profiles`, (await page.evaluate(() => window.__noReload)) === 'kept');
   await page.screenshot({ path: '/src/screenshots/verify/host-input.png' });
   await ctx.close();
@@ -450,6 +495,8 @@ async function hostedRun(browser, errors) {
 // and keys go through.
 async function phoneRun(browser, errors) {
   const label = 'phone, hostInput';
+  // A fresh strip, as a new tmux server has: the recents checks below start from none.
+  try { tmux('set', '-gu', '@wt_state'); } catch (e) { /* never set */ }
   const { ctx, page } = await newPage(browser, { handler: true, profile: { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'sidebar'], hostInput: true } }, errors,
     { viewport: { width: 402, height: 874 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   const h = (await msgs(page)).find((x) => x.m.type === 'hello')?.m;
@@ -457,6 +504,21 @@ async function phoneRun(browser, errors) {
   check(`${label}: hello says inputTarget 'terminal'`, h?.state?.inputTarget === 'terminal' && h?.state?.sidebarOpen === false, JSON.stringify(h?.state));
   check(`${label}: the terminal's input was never focused`, f.xtermFocus === 0 && !f.xterm, JSON.stringify(f));
   check(`${label}: …and asks for no keyboard; no bottom bar`, f.inputmode === 'none' && !f.bar, JSON.stringify(f));
+  check(`${label}: the cursor is drawn focused (the block, blinking as configured) from the first frame`, (await cursorUntil(page, 'focused')) === 'focused',
+    `${await cursorOf(page)}, cursorBlink ${await page.evaluate(() => window.splitManager.focusedView.terminal.options.cursorBlink)}`);
+  // With blinking configured, the focused cursor blinks (xterm's blink class, run by
+  // the row container's focus class), still without DOM focus.
+  const blinkWas = await page.evaluate(() => { const t = window.splitManager.focusedView.terminal; const was = t.options.cursorBlink; t.options.cursorBlink = true; return was; });
+  check(`${label}: with cursorBlink on, the focused cursor blinks`, (await cursorUntil(page, 'focused')) === 'focused'
+    && (await page.evaluate(() => !!window.splitManager.focusedView.terminal.element.querySelector('.xterm-rows.xterm-focus .xterm-cursor-blink'))), await cursorOf(page));
+  await page.evaluate((v) => { window.splitManager.focusedView.terminal.options.cursorBlink = v; }, blinkWas);
+  let ok = (await key(page, { key: 's', ctrl: true, alt: true })) === true;
+  let s = await stateUntil(page, (x) => x.inputTarget === 'field');
+  check(`${label}: with the find field holding the keyboard ('field') the cursor is an outline`,
+    ok && s?.inputTarget === 'field' && (await cursorUntil(page, 'outline')) === 'outline', JSON.stringify({ s, c: await cursorOf(page) }));
+  await page.keyboard.press('Escape');
+  s = await stateUntil(page, (x) => x.inputTarget === 'terminal');
+  check(`${label}: back to 'terminal': the cursor is drawn focused again`, s?.inputTarget === 'terminal' && (await cursorUntil(page, 'focused')) === 'focused', JSON.stringify({ s, c: await cursorOf(page) }));
   await program('app');
   for (const [name, arg, want] of [['ArrowUp', { key: 'ArrowUp' }, `${E}OA`], ['Esc', { key: 'Escape' }, E], ['Ctrl-C', { key: 'c', ctrl: true }, '\x03'],
     ['Alt-B', { key: 'b', alt: true }, `${E}b`], ['F5', { key: 'F5' }, `${E}[15~`], ['Shift-Tab', { key: 'Tab', shift: true }, `${E}[Z`]]) {
@@ -467,14 +529,30 @@ async function phoneRun(browser, errors) {
   check(`${label}: text arrives`, same(b, 'ls -la'), show(b));
   f = await focusInfo(page);
   check(`${label}: after keys and text the terminal's input was still never focused`, f.xtermFocus === 0, JSON.stringify(f));
+  // The recents strip. Loading the page attaches to a window, which is not a visit
+  // (split-manager.js _applyRestoreTarget), so a fresh strip starts empty with or
+  // without hostInput (the no-hostInput half is in asBeforeRun); a tap on the
+  // terminal is a visit and draws the window's tab, under hostInput as without it.
+  let strip = await stripOf(page);
+  check(`${label}: on a fresh server the strip starts empty, as without hostInput (an attach is not a visit)`, strip.tabs.length === 0, JSON.stringify(strip));
+  const box = await page.evaluate(() => { const r = window.splitManager.focusedView.terminal.element.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 3 }; });
+  await page.touchscreen.tap(box.x, box.y);
+  for (let i = 0; i < 30; i++) { strip = await stripOf(page); if (strip.tabs.length) break; await sleep(100); }
+  check(`${label}: a tap on the terminal is a visit: the strip shows the window's tab`, strip.tabs.length === 1 && !!strip.name && strip.tabs[0].includes(strip.name), JSON.stringify(strip));
+  await page.evaluate(() => document.activeElement?.blur());   // the tap focused xterm's input; give it back
+  check(`${label}: …and the cursor is still drawn focused after the tap`, (await cursorUntil(page, 'focused')) === 'focused', await cursorOf(page));
   await ctx.close();
 }
 
 // The page as before: with a handler but no hostInput, and with no host at all.
 async function asBeforeRun(browser, label, arg, errors) {
+  try { tmux('set', '-gu', '@wt_state'); } catch (e) { /* never set */ }
   const { ctx, page } = await newPage(browser, arg, errors);
   const f = await focusInfo(page);
   check(`${label}: the terminal takes the keyboard on load`, f.focusedXterm && f.xtermFocus > 0, JSON.stringify(f));
+  check(`${label}: its cursor is drawn focused (DOM focus), as before`, (await cursorUntil(page, 'focused')) === 'focused', await cursorOf(page));
+  const strip = await stripOf(page);
+  check(`${label}: on a fresh server the strip starts empty (an attach is not a visit)`, strip.tabs.length === 0, JSON.stringify(strip));
   check(`${label}: its input has no inputmode`, f.inputmode === null, JSON.stringify(f));
   check(`${label}: the picked bottom bar shows`, f.bar, JSON.stringify(f));
   check(`${label}: the keyboard follower scrolls`, (await follow(page)) > 0);

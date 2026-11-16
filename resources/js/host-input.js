@@ -14,7 +14,8 @@
 //   hostInput   the profile flag: the host supplies the keyboard. The page's
 //          soft-keyboard helpers stand down (keyboard-follow.js, the bottom bar of
 //          components/mobile-controls.js) and the terminals do not take keyboard
-//          focus by themselves (bindTerminal below).
+//          focus by themselves (bindTerminal below). The terminal the keys go to
+//          is still drawn with the focused cursor (setHostFocus, "the cursor").
 //   inputTarget the state field: 'field' while the keyboard is in a text field of
 //          the page (find, rename, a dialog's box) or in the sidebar, which runs its
 //          own keyboard browse and type-ahead filter; 'terminal' while a terminal or
@@ -66,13 +67,81 @@ export function bindTerminal(term) {
     const el = deepActiveElement(doc);
     if (el && el !== ta && el !== doc?.body && typeof el.blur === 'function') el.blur();
   };
-  return hostInput.subscribe((on) => {
+  const unlook = bindCursorLook(term);
+  const unsub = hostInput.subscribe((on) => {
+    if (!on) setHostFocus(term, false);
     const ta = term.textarea;
     if (!ta) return;
     if (on) ta.setAttribute('inputmode', 'none');
     else ta.removeAttribute('inputmode');
   });
+  return () => { unsub(); unlook(); };
 }
+
+// ---- the cursor -----------------------------------------------------------------
+
+// Under hostInput the terminal is where keys go although its xterm input never has
+// DOM focus, and xterm draws the cursor from DOM focus alone (CoreBrowserService
+// .isFocused: the input had the last focus event and the document has focus) — so
+// it drew the unfocused outline over the terminal being typed into. A terminal the
+// host input has (setHostFocus, driven by createInputHost's sync) reads as focused
+// to xterm's renderers: the focused cursor style, blinking as configured. Its input
+// still never takes DOM focus (that would raise the web view's own keyboard).
+// Without hostInput nothing changes: the override defers to xterm's own answer.
+const HOST_FOCUS = Symbol('webtmux.hostFocus');
+
+// xterm's own focus service, or null (a stub terminal, another xterm build).
+const browserService = (term) => term?._core?._coreBrowserService || null;
+
+function xtermFocusGetter(cbs) {
+  for (let o = Object.getPrototypeOf(cbs); o; o = Object.getPrototypeOf(o)) {
+    const d = Object.getOwnPropertyDescriptor(o, 'isFocused');
+    if (d) return typeof d.get === 'function' ? d.get : null;
+  }
+  return null;
+}
+
+function bindCursorLook(term) {
+  const cbs = browserService(term);
+  const own = cbs && xtermFocusGetter(cbs);
+  if (!own) return () => {};
+  try {
+    Object.defineProperty(cbs, 'isFocused', {
+      configurable: true,
+      get() { return (hostInput.on && term[HOST_FOCUS] === true) || own.call(this); },
+    });
+  } catch (e) { return () => {}; }
+  // A real blur of the input (a tap focused it, then the page dropped it) pauses
+  // xterm's blink; while the host input still has the terminal, resume it.
+  const ta = term.textarea;
+  const onBlur = () => queueMicrotask(() => { if (hostInput.on && term[HOST_FOCUS] === true) drawFocus(term); });
+  ta?.addEventListener?.('blur', onBlur);
+  return () => {
+    ta?.removeEventListener?.('blur', onBlur);
+    try { delete cbs.isFocused; } catch (e) { /* as above */ }
+  };
+}
+
+// Redraw the cursor for the terminal's focus as xterm now reads it: the renderer's
+// focus/blur hooks start or pause the blink and redraw the cursor.
+function drawFocus(term) {
+  const cbs = browserService(term);
+  const rs = term?._core?._renderService;
+  if (!cbs || !rs) return;
+  try { if (cbs.isFocused) rs.handleFocus(); else rs.handleBlur(); } catch (e) { /* torn down */ }
+}
+
+// The host input has (on) or no longer has (off) this terminal. Only true counts;
+// redraws only on a change.
+export function setHostFocus(term, on) {
+  if (!term) return;
+  const next = on === true;
+  if ((term[HOST_FOCUS] === true) === next) return;
+  term[HOST_FOCUS] = next;
+  drawFocus(term);
+}
+
+export const hasHostFocus = (term) => !!term && term[HOST_FOCUS] === true;
 
 // ---- keys -----------------------------------------------------------------------
 
@@ -298,6 +367,14 @@ export function createInputHost({ win = globalThis }) {
     target(manager) {
       const { el, hosts } = deepFocus(doc);
       return inputTargetOf({ activeElement: el, hosts, hasView: !!manager?.focusedView });
+    },
+    // The cursor: the focused view's terminal is drawn focused while hostInput is on
+    // and the keyboard is the terminal's ('terminal'); every other one, and all of
+    // them without hostInput or while a field has the keyboard, as xterm sees it.
+    sync(manager) {
+      const focused = hostInput.on && this.target(manager) === 'terminal' ? manager?.focusedView : null;
+      const views = typeof manager?._allViews === 'function' ? manager._allViews() : [manager?.focusedView];
+      for (const v of views) if (v?.terminal) setHostFocus(v.terminal, v === focused);
     },
     watch(onChange) {
       if (!doc?.addEventListener) return;

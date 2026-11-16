@@ -182,10 +182,18 @@ export function createHostBridge({
     if (manager?.toolbar) manager.toolbar.hostProfile = profile;
     flag?.set(profile.hostInput);
     if (manager?.sidebar) manager.sidebar.hostProfile = profile;
+    syncFocus();
+  };
+
+  // The focused terminal's cursor follows where typing goes (host-input.js sync).
+  const syncFocus = () => {
+    if (!manager || typeof input?.sync !== 'function') return;
+    try { input.sync(manager); } catch { /* the cursor must not break the bridge */ }
   };
 
   const flush = () => {
     pending = false;
+    syncFocus();
     if (!announced || !manager) return;
     const state = readState(manager, panels, input);
     const json = JSON.stringify(state);
@@ -241,6 +249,8 @@ export function createHostBridge({
       const tb = m?.toolbar;
       if (tb) {
         tb.onHostUpdate = (changed) => {
+          // Any re-render (a view gained focus, a window switched): re-aim the cursor.
+          syncFocus();
           if (!changed || STATE_SOURCES.some((k) => changed.has(k))) scheduleState();
         };
       }

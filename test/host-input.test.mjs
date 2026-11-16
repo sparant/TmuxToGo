@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   hostInput, bindTerminal, keyEventInit, fallbackBytes, deliverKey, isTextField,
-  deepActiveElement, deepFocus, inputTargetOf, NAMED_KEYS,
+  deepActiveElement, deepFocus, inputTargetOf, NAMED_KEYS, setHostFocus, hasHostFocus, createInputHost,
 } from '../resources/js/host-input.js';
 import { createHostBridge, normalizeProfile } from '../resources/js/host-bridge.js';
 import { installKeyboardFollow } from '../resources/js/keyboard-follow.js';
@@ -299,6 +299,124 @@ test('bindTerminal: under hostInput the page\'s focus() takes the keyboard off a
   assert.equal(blurred, 1, 'the terminal\'s own input keeps its focus');
   off();
   hostInput.set(false);
+});
+
+// ---- the cursor ------------------------------------------------------------------
+
+// A terminal with xterm's focus service (isFocused from DOM focus, as xterm's own
+// getter on the prototype) and render service (the focus/blur redraw hooks).
+function cursorTerm() {
+  class CoreBrowserService { constructor() { this.dom = false; } get isFocused() { return this.dom; } }
+  const draws = [];
+  const listeners = {};
+  const term = {
+    textarea: {
+      setAttribute() {}, removeAttribute() {},
+      addEventListener: (t, fn) => { listeners[t] = fn; }, removeEventListener: (t) => { delete listeners[t]; },
+    },
+    focus() {},
+    _core: { _coreBrowserService: new CoreBrowserService(), _renderService: { handleFocus: () => draws.push('focus'), handleBlur: () => draws.push('blur') } },
+  };
+  return { term, draws, listeners, cbs: term._core._coreBrowserService };
+}
+
+test('the cursor: a terminal the host input has reads as focused to xterm under hostInput, and only then', () => {
+  hostInput.set(false);
+  const { term, draws, cbs } = cursorTerm();
+  const off = bindTerminal(term);
+  assert.equal(cbs.isFocused, false);
+  cbs.dom = true;
+  assert.equal(cbs.isFocused, true, 'without hostInput xterm\'s own answer stands');
+  cbs.dom = false;
+  hostInput.set(true);
+  assert.equal(cbs.isFocused, false, 'hostInput alone does not make it focused');
+  setHostFocus(term, true);
+  assert.equal(cbs.isFocused, true, 'the host input has it: focused');
+  assert.deepEqual(draws, ['focus'], 'redrawn focused (the blink starts)');
+  setHostFocus(term, true);
+  assert.deepEqual(draws, ['focus'], 'no change, no redraw');
+  setHostFocus(term, false);
+  assert.equal(cbs.isFocused, false, 'a field has the keyboard: unfocused again');
+  assert.deepEqual(draws, ['focus', 'blur']);
+  setHostFocus(term, true);
+  hostInput.set(false);
+  assert.equal(hasHostFocus(term), false, 'hostInput off lets go');
+  assert.equal(cbs.isFocused, false);
+  assert.deepEqual(draws, ['focus', 'blur', 'focus', 'blur']);
+  off();
+  assert.equal(Object.prototype.hasOwnProperty.call(cbs, 'isFocused'), false, 'unbound: xterm\'s getter again');
+});
+
+test('the cursor: a real blur while the host input has the terminal keeps it drawn focused (blink resumes)', async () => {
+  hostInput.set(true);
+  const { term, draws, listeners } = cursorTerm();
+  const off = bindTerminal(term);
+  setHostFocus(term, true);
+  listeners.blur();
+  await tick();
+  assert.deepEqual(draws, ['focus', 'focus']);
+  setHostFocus(term, false);
+  listeners.blur();
+  await tick();
+  assert.deepEqual(draws, ['focus', 'focus', 'blur'], 'not the host input\'s: left to xterm');
+  off();
+  hostInput.set(false);
+});
+
+test('the cursor: a terminal without xterm\'s services is left alone', () => {
+  hostInput.set(true);
+  const term = { textarea: { setAttribute() {}, removeAttribute() {} }, focus() {} };
+  const off = bindTerminal(term);
+  setHostFocus(term, true);
+  assert.equal(hasHostFocus(term), true);
+  off();
+  hostInput.set(false);
+});
+
+test('sync: the focused view\'s terminal has the host input while typing goes to the terminal, no other one', () => {
+  hostInput.set(false);
+  const body = { tagName: 'BODY' };
+  const doc = { body, activeElement: body };
+  const input = createInputHost({ win: { document: doc } });
+  const a = { terminal: {} }, b = { terminal: {} }, reader = { terminal: {} };
+  const manager = { focusedView: a, _allViews: () => [a, b, reader] };
+  const has = () => [a, b, reader].map((v) => hasHostFocus(v.terminal));
+  input.sync(manager);
+  assert.deepEqual(has(), [false, false, false], 'without hostInput: none');
+  hostInput.set(true);
+  input.sync(manager);
+  assert.deepEqual(has(), [true, false, false]);
+  manager.focusedView = reader;
+  input.sync(manager);
+  assert.deepEqual(has(), [false, false, true], 'it follows the focused view, a reader too');
+  doc.activeElement = el('INPUT');
+  input.sync(manager);
+  assert.deepEqual(has(), [false, false, false], 'a field has the keyboard: none');
+  doc.activeElement = body;
+  input.sync(manager);
+  assert.deepEqual(has(), [false, false, true]);
+  hostInput.set(false);
+  input.sync(manager);
+  assert.deepEqual(has(), [false, false, false]);
+});
+
+test('the bridge re-aims the cursor on attach, on each toolbar render, on focus moving and on a profile', async () => {
+  const f = frames();
+  let syncs = 0;
+  let watcher = null;
+  const input = { key: () => true, target: () => 'terminal', watch: (fn) => { watcher = fn; }, sync: () => { syncs++; } };
+  const b = createHostBridge({ handler: recorder(), schedule: f.schedule, input, flag: fakeFlag() });
+  const { manager } = fakeManager();
+  b.attach(manager);
+  await tick();
+  const n0 = syncs;
+  assert.ok(n0 >= 1, 'on attach');
+  manager.toolbar.onHostUpdate(new Map([['recent', 1]]));
+  assert.equal(syncs, n0 + 1, 'a toolbar render that changes no state field still re-aims it');
+  watcher(); f.run();
+  assert.equal(syncs, n0 + 2, 'focus moving: in the next frame');
+  b.setProfile({ hostInput: true });
+  assert.equal(syncs, n0 + 3, 'a profile');
 });
 
 test('keyboard-follow does nothing while it is not active', () => {
