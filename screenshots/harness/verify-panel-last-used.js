@@ -157,7 +157,7 @@ async function newPage(browser, opts, profile, errors) {
     const body = (await res.text()).replace(from, to);
     await route.fulfill({ response: res, body });
   });
-  if (process.env.BREAK === 'show') await swap('**/js/panel-host.js', "if (shown === 'lastUsed') manager?.ensureLastUsedPanel?.()?.show();", '');
+  if (process.env.BREAK === 'show') await swap('**/js/panel-host.js', "manager?.ensureLastUsedPanel?.()?.show();", 'void 0;');
   if (process.env.BREAK === 'order') await swap('**/js/last-used.js', '    out.push({ id: e.id,', '    out.unshift({ id: e.id,');
   if (process.env.BREAK === 'tap') await swap('**/js/components/last-used-panel.js', "if (!id || Date.now() < this._noClickUntil) return;", 'return;');
   await ctx.addInitScript(fakeHost, profile);
