@@ -133,6 +133,7 @@ check-toolchain:
 # ran. Assert they agree instead.
 verify-assets:
 	@if ! diff -r resources/js bindata/static/js >/dev/null 2>&1 \
+	   || ! diff -r resources/fonts bindata/static/fonts >/dev/null 2>&1 \
 	   || ! cmp -s resources/index.html bindata/static/index.html; then \
 		echo "bindata/static is out of sync with resources/:"; \
 		diff -r resources/js bindata/static/js | sed 's/^/  /' | head -20; \
@@ -175,6 +176,7 @@ check-js:
 sync-assets: check-js
 	@cp -r resources/js/* bindata/static/js/
 	@cp resources/index.html bindata/static/index.html
+	@mkdir -p bindata/static/fonts && cp resources/fonts/* bindata/static/fonts/
 
 # Build for current platform
 build: sync-assets

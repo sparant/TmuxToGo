@@ -140,7 +140,7 @@ A tab flashes amber when its window has stopped working, and an arrow flashes wh
   - ⌨ the **keyboard shortcuts** list (`Ctrl+Option+K`) and **Recent ▾**, the strip's options, at the left end;
   - the **find** field (`Ctrl+Option+S`, which also puts the tools out), there whenever the focused pane is in copy mode or a reader is focused — see [Scrollback reader, find and marks](#scrollback-reader-find-and-marks);
   - ⊞ split (or `Ctrl+Option+V` for the [split chooser](#split-views-not-tmux-panes)), Exposé, the ≣ **reader**, ⤓ save and transfer, ⛁ scrollback size, ◳ add the focused window to the preview, 👁 **show / hide the preview** (`Ctrl+Option+H`, while it holds windows);
-  - the 🖱 **mouse** menu: `click+drag:` (who gets a mouse press, the program or a text selection), `copymode on scroll:` (who gets the wheel), and the terminal's [text size and font](#text-size-and-font).
+  - the 🖱 **mouse** menu: `click+drag:` (who gets a mouse press, the program or a text selection), `copymode on scroll:` (who gets the wheel), and the terminal's [theme, text size and font](#theme-text-size-and-font).
 - A hidden build-id chip (Ctrl+Alt+B, copies the build id when revealed).
 
 ### Windows Mosaic
@@ -302,9 +302,13 @@ tmux keeps a window's history; the browser only ever has its screen. These read 
   - The sidebar lists every mark by window (`Ctrl+Option+G` puts the keyboard there): ↑ ↓ preview one in the focused view, ⏎ keeps it, ⌫ forgets it.
   - Setting a mark, or reading a pane, floats the sidebar in for a moment with the new row lit, without taking the keyboard.
 
-### Text size and font
+### Theme, text size and font
 
 - `Ctrl+Option+=` and `Ctrl+Option+−` make the text bigger and smaller in every view (the 🖱 menu, among the ⋯ tools, has the same, and a reset). Bigger text means fewer columns, so tmux resizes its windows to match. The size belongs to this browser: a laptop and a big monitor on one tmux server keep their own.
+- **Theme** (🖱 menu): **Soft** (the default: warm off-white on dark grey, muted colours), **Light** (dark text on warm paper), or **Classic** (the old light grey on black). Programs that use the terminal's 16 colours follow the theme. Programs that paint their own fixed 24-bit colours do not; on Light such text is darkened until it is readable, but a fixed background a program paints stays as it is.
+- **Text weight** (Regular or Light) and **letter spacing** (0–2 px in half steps) are in the same menu. More spacing means wider cells and fewer columns.
+- The default font is **Monaspace Argon**, built into webtmux, so every device, an iPhone included, draws the same letters. It has Latin characters only. Box drawing, blocks, symbols and spinners come per character from the fallback fonts behind it (DejaVu Sans Mono, Menlo and others), as before. Licence: `resources/fonts/MONASPACE-LICENSE.txt` (SIL Open Font License).
+- Theme, weight, spacing, size and font all belong to this browser.
 - The 🖱 menu's **font** list offers the default, the system's terminal font, and every monospaced face installed on this machine from a list of about twenty (Nerd Fonts included), or any face you name. Each is checked in the browser first, and its row says which of the glyphs terminals use (box drawing, blocks, braille spinners, powerline) it draws at one cell wide.
 
 ### Save pane buffer to a file

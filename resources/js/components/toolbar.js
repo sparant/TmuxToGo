@@ -70,6 +70,10 @@ import {
   DEFAULT_FACES, SYSTEM_FACES, CANDIDATE_FACES, loadFontFamily, probeFace, coverageSummary, canvasMeasure,
 } from '../font-family.js';
 import {
+  THEMES, THEME_ORDER, normalizeTheme, normalizeWeight, clampSpacing, SPACING_MIN, SPACING_MAX, SPACING_STEP,
+  loadTheme, loadWeight, loadSpacing,
+} from '../term-theme.js';
+import {
   clampRecentsMax, fitTabCount, RECENTS_MIN, RECENTS_MAX,
   RECENT_DRAG_TYPE, recentDragPayload, parseRecentDrag,
 } from '../recents-strip.js';
@@ -409,6 +413,10 @@ class WebtmuxToolbar extends LitElement {
     fontFamily: { type: String },
     fontListOpen: { type: Boolean },
     fontProbe: { type: Object },
+    // Colour theme, text weight and letter spacing (term-theme.js), this browser's.
+    termTheme: { type: String },
+    fontWeight: { type: String },
+    letterSpacing: { type: Number },
     // Recent-tab label shape (see LABEL_DEFAULTS) + whether its little menu is open.
     showSession: { type: Boolean },
     trimName: { type: Boolean },
@@ -1820,6 +1828,9 @@ class WebtmuxToolbar extends LitElement {
     this.fontFamily = loadFontFamily();
     this.fontListOpen = false;
     this.fontProbe = {};
+    this.termTheme = loadTheme();
+    this.fontWeight = loadWeight();
+    this.letterSpacing = loadSpacing();
     this._fontProbing = false;
     this.saveOpen = false;   // save dropdown open?
     this.saveStatus = null;  // transient save result banner (see properties)
@@ -1999,7 +2010,9 @@ class WebtmuxToolbar extends LitElement {
       <div class="label-menu mouse-menu" @click=${(e) => e.stopPropagation()}>
         ${group('mouse', 'click+drag:', MOUSE_ORDER, MOUSE_META, (m) => this.setMouseMode(m))}
         ${group('scroll', 'copymode on scroll:', SCROLL_ORDER, SCROLL_META, (m) => this.setScrollMode(m))}
+        ${this._themeRows()}
         ${this._fontSizeRows()}
+        ${this._textStyleRows()}
         ${this._fontFamilyRows()}
       </div>
     `;
@@ -2037,6 +2050,54 @@ class WebtmuxToolbar extends LitElement {
         widens its windows to match.${this.fontSizeChosen ? html`
         <button class="mreset" @click=${() => this.manager?.setFontSize?.(null)}>reset to ${FONT_SIZE_DEFAULT}px</button>` : ''}
       </div>
+    `;
+  }
+
+  // ---- theme, weight, spacing ---------------------------------------------------
+  // Same per-browser rule as the size and face (term-theme.js for why).
+  _themeRows() {
+    const cur = normalizeTheme(this.termTheme);
+    return html`
+      <div class="mtitle">theme:</div>
+      ${THEME_ORDER.map((t) => html`
+        <button class="mitem" data-theme=${t} @click=${() => this.manager?.setTermTheme?.(t)}>
+          <span class="mark">${cur === t ? '✓' : ''}</span>
+          <span class="mtext"><b>${THEMES[t].name}</b><span class="mhint">${THEMES[t].hint}</span></span>
+        </button>
+      `)}
+    `;
+  }
+
+  _textStyleRows() {
+    const w = normalizeWeight(this.fontWeight);
+    const sp = clampSpacing(this.letterSpacing);
+    const weightRow = (key, title, hint) => html`
+      <button class="mitem" data-weight=${key} @click=${() => this.manager?.setFontWeight?.(key)}>
+        <span class="mark">${w === key ? '✓' : ''}</span>
+        <span class="mtext"><b>${title}</b><span class="mhint">${hint}</span></span>
+      </button>
+    `;
+    return html`
+      <div class="mtitle">text weight:</div>
+      ${weightRow('regular', 'Regular', 'the usual weight')}
+      ${weightRow('light', 'Light', 'thinner strokes; best on a high-resolution screen')}
+      <div class="msize">
+        <span class="mlabel">Letter spacing</span>
+        <button
+          class="mstep"
+          aria-label="Less letter spacing"
+          ?disabled=${sp <= SPACING_MIN}
+          @click=${() => this.manager?.setLetterSpacing?.(sp - SPACING_STEP)}
+        >−</button>
+        <span class="mnum spacing">${sp}</span>
+        <button
+          class="mstep"
+          aria-label="More letter spacing"
+          ?disabled=${sp >= SPACING_MAX}
+          @click=${() => this.manager?.setLetterSpacing?.(sp + SPACING_STEP)}
+        >+</button>
+      </div>
+      <div class="mprev">Extra pixels between characters. Wider cells fit fewer columns.</div>
     `;
   }
 
@@ -2120,7 +2181,7 @@ class WebtmuxToolbar extends LitElement {
       <button class="mitem" aria-expanded=${this.fontListOpen ? 'true' : 'false'} @click=${() => this._toggleFontList()}>
         <span class="mark">${this.fontListOpen ? '▾' : '▸'}</span>
         <span class="mtext"><b>${this._fontLabel(cur)}</b><span class="mhint">${this.fontListOpen
-          ? 'Your pick goes in front of the default list, so any glyph it lacks still comes from there.'
+          ? 'Default is Monaspace Argon, built in. Your pick goes in front of the fallback list, so any glyph it lacks still comes from there.'
           : 'Choose the terminal font — only fonts installed on this machine are listed.'}</span></span>
       </button>
     `;

@@ -22,14 +22,22 @@
 
 export const FONT_FAMILY_KEY = 'webtmux-font-family';
 
-// The stack the terminal has always used. Lead with DejaVu Sans Mono (Linux, full
-// box-drawing + geometric shapes), keep the Mac / Windows faces and a Noto + Nerd
-// symbol fallback so coverage is broad on every client.
-export const DEFAULT_STACK = '"DejaVu Sans Mono", Menlo, Monaco, "Cascadia Mono", "Noto Sans Mono", "Liberation Mono", "Courier New", "Symbols Nerd Font", monospace';
+// The face webtmux ships inside its own binary (resources/fonts, @font-face in
+// index.html), so every client — an iPhone included, which has only Menlo and SF
+// Mono installed — draws the same letters. It carries Latin only: box drawing,
+// blocks, shapes, ⎿, braille spinners all come from the faces behind it, per
+// character, exactly as they did before it was added.
+export const BUNDLED_FACE = 'Monaspace Argon';
+
+// The default stack: the bundled face, then the stack the terminal always used —
+// DejaVu Sans Mono (Linux, full box-drawing + geometric shapes), the Mac / Windows
+// faces and a Noto + Nerd symbol fallback, so glyph coverage is broad on every client.
+export const FALLBACK_STACK = '"DejaVu Sans Mono", Menlo, Monaco, "Cascadia Mono", "Noto Sans Mono", "Liberation Mono", "Courier New", "Symbols Nerd Font", monospace';
+export const DEFAULT_STACK = `"${BUNDLED_FACE}", ${FALLBACK_STACK}`;
 
 // The default stack's named faces, in order — the first one installed is what
 // "Default" actually draws in here, which the menu says.
-export const DEFAULT_FACES = ['DejaVu Sans Mono', 'Menlo', 'Monaco', 'Cascadia Mono', 'Noto Sans Mono', 'Liberation Mono', 'Courier New'];
+export const DEFAULT_FACES = [BUNDLED_FACE, 'DejaVu Sans Mono', 'Menlo', 'Monaco', 'Cascadia Mono', 'Noto Sans Mono', 'Liberation Mono', 'Courier New'];
 
 // What the operating system's own terminal uses by default: Terminal.app is SF
 // Mono (Menlo before Catalina), Windows Terminal is Cascadia Mono (Consolas
@@ -40,6 +48,7 @@ export const SYSTEM_FACES = ['ui-monospace', 'SF Mono', 'Menlo', 'Cascadia Mono'
 // Faces worth offering when installed. Uninstalled ones are not shown at all —
 // a list of fonts you do not have is a list of things that do nothing.
 export const CANDIDATE_FACES = [
+  BUNDLED_FACE,
   'SF Mono', 'Menlo', 'Monaco',
   'Cascadia Mono', 'Cascadia Code', 'Consolas',
   'JetBrains Mono', 'Fira Code', 'Fira Mono', 'Source Code Pro', 'IBM Plex Mono',
@@ -83,7 +92,9 @@ export function fontStack(choice) {
   const c = normalizeFontChoice(choice);
   if (!c) return DEFAULT_STACK;
   const lead = c === 'system' ? SYSTEM_FACES : [c];
-  return lead.map(quoteFace).join(', ') + ', ' + DEFAULT_STACK;
+  // A pick goes in front of the fallback faces, not the bundled one: choosing
+  // Menlo means Menlo's letters, not Monaspace's with Menlo behind them.
+  return lead.map(quoteFace).join(', ') + ', ' + FALLBACK_STACK;
 }
 
 export function loadFontFamily(storage = globalThis.localStorage) {

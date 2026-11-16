@@ -6,6 +6,8 @@ import { SplitManager } from './split-manager.js';
 import { installKeyboardFollow } from './keyboard-follow.js';
 import { installHostBridge } from './host-bridge.js';
 import { hostInput } from './host-input.js';
+import { applyThemeCss, loadTheme, loadWeight, WEIGHTS } from './term-theme.js';
+import { BUNDLED_FACE } from './font-family.js';
 
 // Register the custom elements (side-effect imports).
 import './components/sidebar.js';
@@ -24,7 +26,26 @@ import './components/region-head.js';
 // (and says hello) once the SplitManager is up.
 const hostBridge = installHostBridge(window);
 
-document.addEventListener('DOMContentLoaded', () => {
+// The page's colours follow this browser's terminal theme from the first paint.
+applyThemeCss(loadTheme());
+
+// xterm measures its cell once, when a terminal opens, in whatever face is loaded
+// at that instant. The bundled face is a web font, so start fetching it now (the
+// regular weight this browser uses, and bold) and hold the terminals until it is
+// in — capped, so a slow or failed fetch costs at most a moment and then the
+// fallback stack draws until the refit in terminal-unit.js picks the face up.
+const FONT_WAIT_MS = 1500;
+function bundledFontReady() {
+  const fonts = document.fonts;
+  if (!fonts?.load) return Promise.resolve();
+  const weight = WEIGHTS[loadWeight()];
+  const loads = Promise.all([weight, '700'].map((w) => fonts.load(`${w} 16px "${BUNDLED_FACE}"`)));
+  return Promise.race([loads, new Promise((r) => setTimeout(r, FONT_WAIT_MS))]).catch(() => {});
+}
+const fontReady = bundledFontReady();
+
+document.addEventListener('DOMContentLoaded', async () => {
+  await fontReady;
   // The phone's keyboard: keep the pane's bottom and the cursor above it — unless a
   // native host supplies the keyboard (host bridge hostInput).
   installKeyboardFollow(() => window.splitManager?.focusedUnit, { active: () => !hostInput.on });
