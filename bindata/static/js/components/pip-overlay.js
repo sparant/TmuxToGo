@@ -1000,8 +1000,8 @@ class WebtmuxPip extends LitElement {
     tile.addEventListener('mouseleave', () => this._tileLeave());
 
     // A finger has no hover: it SCRUBS instead — down on a tile, slide across the
-    // others, each previews as you cross it; lifting picks (see _scrubDown and
-    // tile-scrub.js). Touch only: a mouse keeps the hover above, untouched.
+    // others, each previews as you cross it; lifting ends the look (see _scrubDown
+    // and tile-scrub.js LIFT_SELECTS). Selecting stays a quick tap. Touch only: a mouse keeps the hover above, untouched.
     tile.addEventListener('pointerdown', (e) => this._scrubDown(e, id));
     // Once a scrub has the finger, a move along the tiles' scroll axis must not
     // scroll them out from under it (touch-action can't change mid-touch).
@@ -1009,8 +1009,9 @@ class WebtmuxPip extends LitElement {
       { passive: false });
     // The platform long-press menu would interrupt a press-and-hold scrub.
     tile.addEventListener('contextmenu', (e) => { if (this._scrub) e.preventDefault(); });
-    // A scrub that committed on lift has already done what the tap would: if the
-    // browser still calls the touch a tap (a short scrub), its click must not repeat it.
+    // A scrub's lift has had its say (it ended the preview, or with LIFT_SELECTS on,
+    // committed): if the browser still calls the touch a tap (a short scrub, a press
+    // held still past the hold time), that click must not select behind its back.
     tile.addEventListener('click', (e) => {
       if (performance.now() < this._scrubSwallowClickUntil) { e.stopPropagation(); e.preventDefault(); }
     }, true);
@@ -1247,8 +1248,8 @@ class WebtmuxPip extends LitElement {
     this._scrubEnd();
     if (act.kind === 'tap') return;     // the tile's click does what a tap does
     this._tip.leave();
+    this._scrubSwallowClickUntil = performance.now() + 700;
     if (act.kind === 'select') {
-      this._scrubSwallowClickUntil = performance.now() + 700;
       this._activate(act.id);
     } else {
       this.manager?.hover?.cancel();

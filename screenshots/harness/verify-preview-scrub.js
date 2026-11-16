@@ -15,9 +15,10 @@
 //   1. finger down on A, slide to B, then to C: the focused terminal region previews
 //      B, then C (held, marked .previewing, the tile under the finger ringed) — and
 //      tmux never switched (a preview is a capture painted in place);
-//   2. lifting over C selects C in that region — committed once, not twice;
-//   3. a second scrub (A → B) lifted outside every tile ends the preview: nothing held,
-//      the region still on C, tmux still on C;
+//   2. lifting over C only ends the look (the user's rule, LIFT_SELECTS false): the
+//      preview ends, the region and tmux are back on what they showed, no commit;
+//   3. a second scrub (A → B) lifted outside every tile ends the preview the same way;
+//   3b. a still press held past the hold time and lifted selects nothing either;
 //   4. a quick tap on B does what a tap does: B selected, one commit, no scrub started;
 //   5. nothing scrolled, nothing selected.
 // Plus, on a desktop (mouse) page: hovering a tile still previews it, leaving ends it,
@@ -25,8 +26,8 @@
 //
 // BREAK=scrub serves pip-overlay.js with the scrub's pointerdown ignored: steps 1–3
 // must fail while the tap (4) and the mouse hover still pass. BREAK=lift serves
-// tile-scrub.js with LIFT_SELECTS false (the "lift never selects" flip): step 2 must
-// fail (the region keeps A's predecessor) while 1, 3, 4 pass.
+// tile-scrub.js with LIFT_SELECTS true (the "lift selects" flip): steps 2 and 3b must
+// fail (the lift commits) while 1, 3 and the tap's own selection pass.
 // Run exactly like run.sh does, with DRIVER=verify-preview-scrub.js.
 const { chromium } = require('playwright');
 const { execFileSync } = require('child_process');
@@ -74,7 +75,7 @@ async function newPage(browser, opts, profile, errors) {
   if (process.env.BREAK === 'lift') {
     await ctx.route('**/js/tile-scrub.js', async (route) => {
       const res = await route.fetch();
-      const body = (await res.text()).replace('export const LIFT_SELECTS = true;', 'export const LIFT_SELECTS = false;');
+      const body = (await res.text()).replace('export const LIFT_SELECTS = false;', 'export const LIFT_SELECTS = true;');
       await route.fulfill({ response: res, body });
     });
   }
@@ -196,11 +197,11 @@ async function scenario(page, ctx, label, { hold = false } = {}) {
 
   // ---- 2. lift over C ----
   await up(cdp);
-  s = await until(page, (x) => x.win === C && !x.held, 4000);
-  check(`${label}: lifting over C selects C in the region`, s.win === C && !s.held && !s.previewing, JSON.stringify(s));
-  await sleep(800);
+  await sleep(1200);
   s = await look(page);
-  check(`${label}: …committed exactly once, ring gone`, JSON.stringify(s.commits) === JSON.stringify([C]) && s.ringed.length === 0, JSON.stringify(s));
+  check(`${label}: lifting over C only ends the look — the region is back on its own window`,
+    s.win === home && !s.held && !s.previewing && !s.target && tmuxWin() === tmux0, JSON.stringify({ ...s, tmux: tmuxWin(), tmux0 }));
+  check(`${label}: …nothing committed, ring gone`, s.commits.length === 0 && s.ringed.length === 0, JSON.stringify(s));
 
   // ---- 3. second scrub lifted outside ----
   await sleep(600);
@@ -220,7 +221,18 @@ async function scenario(page, ctx, label, { hold = false } = {}) {
   check(`${label}: lifted outside every tile — the preview ends, the region shows what it did`,
     !s.held && !s.previewing && !s.target && s.win === before && tmuxWin() === tmux1 && s.ringed.length === 0,
     JSON.stringify({ ...s, before, tmux: tmuxWin(), tmux1 }));
-  check(`${label}: …and nothing was committed`, s.commits.length <= 1, JSON.stringify(s.commits));
+  check(`${label}: …and nothing was committed`, s.commits.length === 0, JSON.stringify(s.commits));
+
+  // ---- 3b. a still press held past the hold time ----
+  await down(cdp, pb);
+  await sleep(900);
+  s = await until(page, (x) => x.previewing === B && x.held, 2000);
+  check(`${label}: a finger held still on B previews B`, s.previewing === B && s.held && JSON.stringify(s.ringed) === JSON.stringify([B]), JSON.stringify(s));
+  await up(cdp);
+  await sleep(1200);
+  s = await look(page);
+  check(`${label}: …and lifting it selects nothing`, s.win === before && !s.held && s.commits.length === 0 && tmuxWin() === tmux1,
+    JSON.stringify({ ...s, before, tmux: tmuxWin(), tmux1 }));
 
   // ---- 4. quick tap on B ----
   const pre = await look(page);

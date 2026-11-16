@@ -4,7 +4,9 @@
 // (hover-preview.js) and a click commits it. A finger has no hover, so the same
 // browse is a SCRUB: put the finger down on a tile and slide it across the others,
 // and the terminal region previews whichever window is under the finger, updating
-// tile by tile. Lifting is the commit (or not — see LIFT_SELECTS).
+// tile by tile. A scrub only LOOKS: lifting the finger ends the preview and the region
+// goes back to what it showed. Selecting a window is a tap, as it always was (see
+// LIFT_SELECTS for the one switch that would make a lift select instead).
 //
 // The previewing itself is not done here: the scrub drives the same HoverPreview the
 // mouse does (enter / leave / commit / cancel), so its enter delay, its prefetch
@@ -40,12 +42,12 @@ export const SCRUB_SLOP_PX = 10;
 // Longer than a tap, shorter than the platform long-press that lifts a draggable.
 export const SCRUB_HOLD_MS = 300;
 
-// THE LIFT RULE. true: lifting the finger over a tile at the end of a scrub selects
-// that tile's window in the focused terminal region, as a tap on it would — the scrub
-// was a preview of what the lift will choose. false: a lift never selects; the
-// preview just ends and the region goes back to what it showed. Lifting outside every
-// tile, or a cancelled touch, always just ends the preview.
-export const LIFT_SELECTS = true;
+// THE LIFT RULE. false (the user's choice, 2026-11-16): a scrub only previews —
+// lifting the finger, over a tile or not, ends the preview and the region goes back
+// to what it showed; selecting is a separate quick tap. true: lifting over a tile at
+// the end of a scrub selects that tile's window in the focused region, as a tap on it
+// would. Lifting outside every tile, or a cancelled touch, always just ends it.
+export const LIFT_SELECTS = false;
 
 // The tile under a point, from the tiles' client rectangles ({ id, left, top, right,
 // bottom }). Hit-tested on rectangles rather than elementFromPoint so a hint or glow

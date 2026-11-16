@@ -181,7 +181,7 @@ Keep an eye on specific windows while you work in others, and jump to them quick
 ![Hover preview replayed: pointing at a recents tab paints that window full-size in the real terminal, marked as temporary; moving away restores the original view](screenshots/hover-preview.gif)
 
 - It's temporary: move away or press Escape to go back; click or Enter commits.
-- **On a touch screen, scrub the preview tiles:** put a finger down on a tile and slide it across the others — the focused view previews whichever window is under your finger. Lift over a tile to switch to it (as tapping it would); lift anywhere else to go back. A quick tap still just switches.
+- **On a touch screen, scrub the preview tiles:** put a finger down on a tile and slide it across the others — the focused view previews whichever window is under your finger. Lifting the finger ends the preview and the view goes back to what it showed; to switch, tap the tile — a quick tap still just switches.
 - The previewed view wears a throbbing cyan frame, and every other control for the same window — its tab, its sidebar row, its preview tile — glows on the same beat. A window another view already shows is not previewed over the focused view: that view throbs instead, and picking the window moves the focus there.
 - Previews wait for a fresh capture at the right pane geometry, so you never see a stale or mis-sized screen.
 

@@ -253,9 +253,9 @@ Pieces:
   cyan and every other control for that window glows, except the one it came from),
   `verify-preview-scrub.js` (real CDP touches on the preview tiles — in the panel
   region at 669 and 455 px and in the docked bar: a finger slid A → B → C previews B
-  then C without switching tmux, lifting over C selects it once, a scrub lifted outside
-  restores the view, a quick tap still selects; desktop hover unchanged; BREAK=scrub /
-  BREAK=lift prove the checks),
+  then C without switching tmux, lifting (over C, outside, or after a still hold)
+  only ends the look and selects nothing, a quick tap still selects; desktop hover
+  unchanged; BREAK=scrub / BREAK=lift prove the checks),
   `verify-preview-bar-resize.js` (the preview bar's grip: a live drag resize that the
   tiles scale with, a remembered size per axis, and a clamp at 75% of the viewport),
   `verify-preview-bar-right.js` (a right-docked preview bar sits inside a mounted
