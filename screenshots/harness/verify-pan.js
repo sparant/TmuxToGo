@@ -13,6 +13,8 @@
 //   - Fit to phone makes the window this size and the chip goes away.
 //
 //   DRIVER=verify-pan.js                 the checks
+//   DRIVER=verify-pan.js WT_PERMIT_WRITE=0   read-only server: the chip and the
+//                                        pan work, Fit to phone is not offered
 //   DRIVER=verify-pan.js WT_BREAK=1      the same checks with the feature broken
 //                                        in the page (no view, no pan, a loose
 //                                        pinch, no Show-all cap): must FAIL.
@@ -23,6 +25,7 @@ const fs = require('fs');
 const URL = 'http://localhost:8090/';
 const SOCK = '/tmp/wt.sock';
 const BREAK = process.env.WT_BREAK === '1';
+const READ_ONLY = process.env.WT_PERMIT_WRITE === '0';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const tmux = (args) => execSync(`tmux -u -S ${SOCK} ${args}`, { encoding: 'utf8' });
 let page, cdp;
@@ -167,6 +170,16 @@ async function main() {
   check('edge marker on the left now', (await edgesShown()).left, JSON.stringify(await edgesShown()));
   check('the font did not change while panning', (await unit((u) => u.fontSize)) === 14, String(await unit((u) => u.fontSize)));
 
+  // A read-only server (WT_PERMIT_WRITE=0): panning works (above); the chip
+  // offers Show all but not Fit to phone, which resizes the window for everyone.
+  if (READ_ONLY) {
+    const c = await chip();
+    if (c) await tap(c.x, c.y);
+    const acts = await page.evaluate(() => [...document.querySelectorAll('.wt-pan-menu [data-action]')].map((b) => b.dataset.action));
+    check('read-only: the chip offers Show all and not Fit to phone', acts.includes('showall') && !acts.includes('fit'), JSON.stringify(acts));
+    return finish(browser, big);
+  }
+
   // One finger still scrolls scrollback.
   await unit((u) => { u.scrollMode = 'buffer'; });
   await swipe(cx, box.y + box.height * 0.25, box.y + box.height * 0.75);
@@ -242,6 +255,10 @@ async function main() {
   const vn = await view();
   check('with the window fitting, two fingers pan nothing', vn && vn.ox === 0 && (await page.evaluate(() => window.scrollY)) === sy, JSON.stringify(vn));
 
+  return finish(browser, big);
+}
+
+async function finish(browser, big) {
   try { big.kill(); } catch (e) {}
   await browser.close();
   const bad = results.filter((r) => !r.ok);

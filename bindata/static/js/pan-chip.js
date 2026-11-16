@@ -17,6 +17,7 @@
 import {
   PanCells, PAN_THROTTLE_MS, normalizeView, isLarger, chipText, edges, fitFontSize, chipCorner,
 } from './terminal-pan.js';
+import { writeAuthority } from './write-guard.js';
 
 const MSG_PAN = 'b';
 const MSG_FIT = 'c';
@@ -244,7 +245,8 @@ export class PanView {
       b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); fn(); });
       menu.appendChild(b);
     };
-    item('Fit to phone', 'fit', () => this.fit());
+    // Fit resizes the window for everyone: not offered on a read-only server.
+    if (writeAuthority.allows(MSG_FIT)) item('Fit to phone', 'fit', () => this.fit());
     if (this.showAll) item('Back to normal size', 'normal', () => this.exitShowAll());
     else item('Show all', 'showall', () => this.enterShowAll());
     const stop = (e) => e.stopPropagation();

@@ -1,6 +1,6 @@
 # plan-2026-11-16-webtmux-terminal-pan — two-finger panning, a size chip and a stiff pinch for tmux windows bigger than the phone
 
-**Status:** IN PROGRESS — 0 of 7 tasks — 2026-11-16
+**Status:** COMPLETE — 7 of 7 tasks — 2026-11-16
 **Kind:** plan
 **ETA:** T+6h (work 6h, wait 0); launch: 2026-11-16, ends 2026-11-16
 
@@ -69,7 +69,7 @@ show-all fit) and `pan-chip.js` (the chip, edge markers and its two actions), wi
 
 ## Next
 
-Phase 1 onward, today.
+Nothing — complete. The operator verifies and lands `feat/terminal-pan`.
 
 ## Dependencies
 
@@ -89,18 +89,18 @@ Stop if creation fails. The operator lands it.
 
 ### Phase 1 — Server (opus; stop line: Go tests green; ends T+2h 30m)
 
-- [ ] 1.1 (P0, work 1h, T+2h) Client view in the list-clients row, `TmuxViewInfo` frame, `TmuxPan`/`TmuxFitWindow` handlers, authority, key-resets-pan.
-- [ ] 1.2 (P0, work 30m, T+2h 30m) Go tests: payload sanitisation, argv shapes, own-client only, authority.
+- [x] 1.1 (P0, work 1h, T+2h) Client view in the list-clients row, `TmuxViewInfo` frame, `TmuxPan`/`TmuxFitWindow` handlers, authority, key-resets-pan.
+- [x] 1.2 (P0, work 30m, T+2h 30m) Go tests: payload sanitisation, argv shapes, own-client only, authority.
 
 ### Phase 2 — Page (opus; stop line: node tests green; ends T+4h 30m)
 
-- [ ] 2.1 (P0, work 1h, T+3h 30m) `terminal-pan.js` + unit tests.
-- [ ] 2.2 (P0, work 1h, T+4h 30m) `pan-chip.js`, terminal-unit wiring, show-all sizing.
+- [x] 2.1 (P0, work 1h, T+3h 30m) `terminal-pan.js` + unit tests.
+- [x] 2.2 (P0, work 1h, T+4h 30m) `pan-chip.js`, terminal-unit wiring, show-all sizing.
 
 ### Phase 3 — Verify (opus; stop line: harness green; ends T+6h)
 
-- [ ] 3.1 (P0, work 1h, T+5h 30m) `verify-pan.js` with break mode.
-- [ ] 3.2 (P0, work 30m, T+6h) Baselines; mark complete; commit (no merge, no push).
+- [x] 3.1 (P0, work 1h, T+5h 30m) `verify-pan.js` with break mode.
+- [x] 3.2 (P0, work 30m, T+6h) Baselines; mark complete; commit (no merge, no push).
 
 ## Trade-offs and decisions
 
@@ -108,7 +108,12 @@ Stop if creation fails. The operator lands it.
   (sets `manual` permanently). It lasts until the other computer types or resizes.
 - Pan is view-only (allowed without `-w`): it changes only this connection's own client. Fit is a write.
 - Two fingers when the window is not bigger keep scrolling the page (the keyboard case); no new page scroll otherwise.
+- Any resize of this client (a pinch step, Show all, Back to normal size, the keyboard) also makes it tmux's latest: the window then takes the phone's size until the other computer types. Inherent in `window-size latest`.
+- The view rides the existing per-refresh `list-clients` (no extra fork); it has its own mutex because `session()` runs under `layoutMu` read-held (a first version deadlocked `TestControllerIdentityIsRaceFree`).
+- Pinch step 2 px (the toolbar steps 1 px): one stiff gesture should be visible. In Show all a pinch step returns to the normal size.
+- Fit to phone is hidden on a read-only server (it would only be refused).
 
 ## Status log
 
 - 2026-11-16: worktree created; facts measured; plan written.
+- 2026-11-16: server + page + tests built (4d57ff9). node 1006→1021, go ok, verify-assets ok; verify-pan 23/23 (read-only 9/9, break mode 16 fails); host-bridge 171, host-input 354, host-settings 40, panel-region 117, phone-width 49, touch-scroll 8, touch-copy 22, touch-tap-focus 6.
