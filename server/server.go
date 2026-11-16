@@ -313,6 +313,10 @@ func (server *Server) setupHandlers(ctx context.Context, cancel context.CancelFu
 	siteMux.Handle(pathPrefix+"icon.svg", http.StripPrefix(pathPrefix, staticFileHandler))
 	siteMux.Handle(pathPrefix+"css/", http.StripPrefix(pathPrefix, staticFileHandler))
 	siteMux.Handle(pathPrefix+"icon_192.png", http.StripPrefix(pathPrefix, staticFileHandler))
+	// The bundled terminal face (resources/fonts). Unlike the JS these may be
+	// cached: a stale copy of a font is harmless, and re-fetching it on every page
+	// load would hold up the first paint (the page waits for it — webtmux.js).
+	siteMux.Handle(pathPrefix+"fonts/", http.StripPrefix(pathPrefix, fontFiles(http.FileServer(http.FS(fs)))))
 
 	siteMux.HandleFunc(pathPrefix+"manifest.json", server.handleManifest)
 	siteMux.HandleFunc(pathPrefix+"auth_token.js", server.handleAuthToken)

@@ -76,6 +76,7 @@ import {
 import { IS_MAC, chord } from './os.js';
 import { FONT_SIZE_DEFAULT, clampFontSize, loadFontSize, saveFontSize } from './font-size.js';
 import { fontStack, loadFontFamily, saveFontFamily } from './font-family.js';
+import { applyThemeCss, loadTheme, saveTheme, loadWeight, saveWeight, loadSpacing, saveSpacing, lookOptions } from './term-theme.js';
 import { stateStore } from './state-store.js';
 import { windowGoneTest } from './window-gone.js';
 import { clientStore } from './client-store.js';
@@ -2977,6 +2978,23 @@ export class SplitManager {
     if (this.toolbar) this.toolbar.fontFamily = c;
     return c;
   }
+
+  // Colour theme, glyph weight, letter spacing for every view at once — this
+  // browser's picks (term-theme.js), applied the same one-for-all way as the face.
+  _applyLook() {
+    const look = lookOptions();
+    applyThemeCss(loadTheme());
+    for (const v of this._allViews()) v.setLook?.(look);
+    if (this.toolbar) {
+      this.toolbar.termTheme = loadTheme();
+      this.toolbar.fontWeight = loadWeight();
+      this.toolbar.letterSpacing = loadSpacing();
+    }
+  }
+
+  setTermTheme(name) { saveTheme(name); this._applyLook(); }
+  setFontWeight(w) { saveWeight(w); this._applyLook(); }
+  setLetterSpacing(n) { saveSpacing(n); this._applyLook(); }
 
   stepFontSize(delta) {
     const cur = this.focusedUnit?.fontSize ?? loadFontSize() ?? FONT_SIZE_DEFAULT;

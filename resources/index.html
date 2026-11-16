@@ -14,6 +14,34 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.min.css" />
 
   <style>
+    /* The bundled terminal face (font-family.js BUNDLED_FACE), served from the
+       binary. Latin only — every symbol comes from the fallback stack behind it.
+       SIL Open Font License: fonts/MONASPACE-LICENSE.txt. */
+    @font-face {
+      font-family: 'Monaspace Argon';
+      font-style: normal;
+      font-weight: 300;
+      font-display: block;
+      src: url(fonts/monaspace-argon-latin-300-normal.woff2) format('woff2');
+    }
+    @font-face {
+      font-family: 'Monaspace Argon';
+      font-style: normal;
+      font-weight: 400;
+      font-display: block;
+      src: url(fonts/monaspace-argon-latin-400-normal.woff2) format('woff2');
+    }
+    @font-face {
+      font-family: 'Monaspace Argon';
+      font-style: normal;
+      font-weight: 700;
+      font-display: block;
+      src: url(fonts/monaspace-argon-latin-700-normal.woff2) format('woff2');
+    }
+    /* Terminal colours (term-theme.js applyThemeCss sets these at boot and on a
+       theme change); the soft theme's values until then. */
+    :root { --term-bg: #1f1e1d; --term-fg: #e3e0d8; }
+
     :root {
       /* Width each right-edge panel occupies (0 when closed): the windows sidebar
          and the copy-buffer sidebar. Each publishes its own; the floating copy
@@ -152,7 +180,7 @@
        re-wrapped to fit); the terminal scrolls its own history up and down. What only
        a reader shows sits in the strip as its children; its re-read button is one of
        the strip's own controls. */
-    .reader-region { background: #000; }
+    .reader-region { background: var(--term-bg); }
     /* A reader is shown IN a pane, over the pane's live view (SplitManager "what a
        pane shows"): it covers the whole region, header and all, with its own. Its
        strip shows even in single view — the reader's controls live there. A
@@ -174,7 +202,7 @@
       bottom: 0;
       z-index: 6;
       display: flex;
-      background: #000;
+      background: var(--term-bg);
       visibility: hidden;
     }
     .reader-preview.on { visibility: visible; }
@@ -342,7 +370,7 @@
       bottom: 0;
       z-index: 16;
       display: flex;
-      background: #000;
+      background: var(--term-bg);
       border: 2px solid #4fd6ff;
       border-radius: 6px;
       box-shadow: 0 0 0 3px rgba(79, 214, 255, 0.22), inset 0 0 14px rgba(79, 214, 255, 0.16);
@@ -362,7 +390,7 @@
       margin: 0;
       padding: 8px 10px;
       overflow: auto;
-      color: #eaeaea;
+      color: var(--term-fg);
       white-space: pre;
       line-height: 1.2;
     }
@@ -410,7 +438,7 @@
     .xterm {
       height: 100%;
       padding: 8px;
-      background: #000000;
+      background: var(--term-bg);
     }
   </style>
 

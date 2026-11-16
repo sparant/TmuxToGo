@@ -122,11 +122,16 @@ async function main() {
 
   // ---- 3. a capture heads its window's group -----------------------------------
   await mgr((m, w) => m.goToWindow(w.id, w.session), a); await sleep(1200);
-  await mgr((m) => m.openReader()); await sleep(2500);
+  await mgr((m) => m.openReader());
+  // The peek lasts 3.2 s from the capture; look well inside it (this used to look
+  // at ~3.18 s, 25 ms before it ended, and failed as soon as a reader opened slower).
+  await sleep(800);
+  const peeked = await side((n) => n._peeking);
+  await sleep(1700);
   const capId = await mgr((m) => (m.captures.length ? `cap:${m.captures.at(-1).id}` : ''));
   check('setup: a reader of the first window', !!capId, capId);
   // ⌃⌥R floats the sidebar in ('buffer captured'); ⌃⌥W reaches for it.
-  check('⌃⌥R peeks the sidebar', (await side((n) => n._peeking)) === true);
+  check('⌃⌥R peeks the sidebar', peeked === true);
   await chord('KeyW'); await sleep(700);
   g = await below();
   const ga = g.find((x) => x.rows.includes(marksA[0]));

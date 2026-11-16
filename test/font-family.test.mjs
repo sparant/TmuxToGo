@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  FONT_FAMILY_KEY, DEFAULT_STACK, GLYPH_GROUPS, fontStack, quoteFace,
+  FONT_FAMILY_KEY, DEFAULT_STACK, FALLBACK_STACK, BUNDLED_FACE, GLYPH_GROUPS, fontStack, quoteFace,
   loadFontFamily, saveFontFamily, isInstalled, isMonospace, probeCoverage, probeFace, coverageSummary,
 } from '../resources/js/font-family.js';
 
@@ -53,10 +53,16 @@ test('the default stack is unchanged when nothing is picked', () => {
   assert.equal(fontStack(null), DEFAULT_STACK);
 });
 
-test('a picked face goes IN FRONT of the default, never instead of it', () => {
-  assert.equal(fontStack('JetBrains Mono'), '"JetBrains Mono", ' + DEFAULT_STACK);
+test('the bundled face leads the default, with the old glyph-coverage stack behind it', () => {
+  assert.equal(DEFAULT_STACK, `"${BUNDLED_FACE}", ` + FALLBACK_STACK);
+  assert.ok(FALLBACK_STACK.startsWith('"DejaVu Sans Mono", Menlo'));
+  assert.ok(FALLBACK_STACK.endsWith('"Symbols Nerd Font", monospace'));
+});
+
+test('a picked face goes IN FRONT of the fallback faces, never instead of them', () => {
+  assert.equal(fontStack('JetBrains Mono'), '"JetBrains Mono", ' + FALLBACK_STACK);
   assert.ok(fontStack('system').startsWith('ui-monospace, "SF Mono", "Menlo"'));
-  assert.ok(fontStack('system').endsWith(DEFAULT_STACK));
+  assert.ok(fontStack('system').endsWith(FALLBACK_STACK));
 });
 
 test('quoting strips quotes and leaves generic keywords bare', () => {

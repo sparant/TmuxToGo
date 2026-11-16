@@ -20,6 +20,7 @@ import { CopyModeArbiter, layoutModeWins } from './copy-mode.js';
 import { copyBuffers } from './copy-buffer-store.js';
 import { Osc52Stream } from './osc52.js';
 import { stateStore } from './state-store.js';
+import { lookOptions } from './term-theme.js';
 import { arrowSequence } from './arrow-keys.js';
 import { IS_MAC } from './os.js';
 import { FONT_SIZE_DEFAULT, loadFontSize } from './font-size.js';
@@ -376,20 +377,17 @@ export class TerminalUnit {
       // The old stack was Mac-only (Menlo/Monaco/Courier New); on a Linux client
       // none resolve, so symbol/box-drawing glyphs Claude emits (●, ⎿, ✓, tree
       // rules) landed on a fallback that lacks them and rendered as broken boxes.
-      // The stack (font-family.js DEFAULT_STACK) leads with DejaVu Sans Mono and
-      // keeps the Mac fonts + a Noto symbol fallback so coverage is broad on every
+      // The stack (font-family.js DEFAULT_STACK) leads with the bundled Monaspace
+      // Argon (Latin only), then DejaVu Sans Mono for the symbols, and keeps the Mac fonts + a Noto symbol fallback so coverage is broad on every
       // client; a face picked in the 🖱 menu goes in FRONT of it, never instead.
       fontFamily: fontStack(loadFontFamily()),
       // Correct wcwidth for modern Unicode (default tables are v6, which mis-measure
       // some of those same symbols → a width-2 glyph clipped into one cell reads as
       // garbage). Activated after loadAddon below.
       allowProposedApi: true,
-      theme: {
-        background: '#000000',
-        foreground: '#eaeaea',
-        cursor: '#f0f0f0',
-        selection: 'rgba(255, 255, 255, 0.3)',
-      },
+      // Colour theme, glyph weight, letter spacing — this browser's picks
+      // (term-theme.js). Soft by default.
+      ...lookOptions(),
       scrollback: 0, // tmux handles scrollback via copy mode
       // Required by the mouse-mode toggle, not a Mac preference. xterm's one way
       // to say "this press is a selection, not a mouse report" is a modifier —
@@ -472,9 +470,9 @@ export class TerminalUnit {
     // Fit terminal and focus (only the focused view — see _takeKeyboard)
     this.fitAddon.fit();
     this._takeKeyboard();
-    // A picked face may not be loaded at the instant xterm measured its cell; refit
-    // once it is. Nothing to wait for on the default stack.
-    if (loadFontFamily()) this._refitWhenFontLoads();
+    // The face may not be loaded at the instant xterm measured its cell — the
+    // bundled default is a web font — so refit once it is.
+    this._refitWhenFontLoads();
 
     // Setup resize observer. xterm refits every frame; tmux hears once the size
     // settles (resize-settle.js).
@@ -2268,12 +2266,42 @@ export class TerminalUnit {
     this._refitWhenFontLoads();
   }
 
+  // Theme, weight and letter spacing (term-theme.js lookOptions). Weight and
+  // spacing change the cell, so like a new face it is a resize for tmux.
+  setLook(look) {
+    if (!this.terminal) return;
+    const o = this.terminal.options;
+    const cellChanged = o.fontWeight !== look.fontWeight || o.letterSpacing !== look.letterSpacing;
+    o.theme = look.theme;
+    o.fontWeight = look.fontWeight;
+    o.fontWeightBold = look.fontWeightBold;
+    o.letterSpacing = look.letterSpacing;
+    o.minimumContrastRatio = look.minimumContrastRatio;
+    try { this._webgl?.clearTextureAtlas?.(); } catch (e) {}
+    if (!cellChanged) return;
+    this.fitAddon?.fit();
+    this.sendResize();
+    this._refitWhenFontLoads();
+  }
+
   _refitWhenFontLoads() {
     const fonts = typeof document !== 'undefined' && document.fonts;
     if (!fonts?.load) return;
     const o = this.terminal.options;
-    fonts.load(`${o.fontSize}px ${o.fontFamily}`).then(() => {
+    const spec = `${o.fontWeight || 400} ${o.fontSize}px ${o.fontFamily}`;
+    // Already in when xterm measured: nothing to redo.
+    let loadedBefore = false;
+    try { loadedBefore = fonts.check(spec); } catch (e) {}
+    if (loadedBefore) return;
+    fonts.load(spec).then(() => {
       if (this.destroyed || !this.terminal) return;
+      // xterm measured its cell in a fallback face and does not watch for fonts
+      // arriving; any fontFamily change makes it measure again, so change it and
+      // change it back.
+      const f = this.terminal.options.fontFamily;
+      this.terminal.options.fontFamily = `${f} `;
+      this.terminal.options.fontFamily = f;
+      try { this._webgl?.clearTextureAtlas?.(); } catch (e) {}
       const { cols, rows } = this.terminal;
       this.fitAddon?.fit();
       if ((cols !== this.terminal.cols || rows !== this.terminal.rows)

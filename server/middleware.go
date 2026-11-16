@@ -227,6 +227,21 @@ func noStore(handler http.Handler) http.Handler {
 	})
 }
 
+// fontFiles serves the bundled fonts with a week's caching and the right type:
+// Go's built-in MIME table has no entry for .woff2, so without this the type
+// would depend on the host's /etc/mime.types.
+func fontFiles(handler http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "public, max-age=604800")
+		if strings.HasSuffix(r.URL.Path, ".woff2") {
+			w.Header().Set("Content-Type", "font/woff2")
+		} else if strings.HasSuffix(r.URL.Path, ".txt") {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		}
+		handler.ServeHTTP(w, r)
+	})
+}
+
 func (server *Server) wrapBasicAuth(handler http.Handler, credential string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ip := clientIP(r)

@@ -44,6 +44,7 @@ import { copyBuffers } from './copy-buffer-store.js';
 import { HighlightLayer } from './highlight-layer.js';
 import { FONT_SIZE_DEFAULT, loadFontSize } from './font-size.js';
 import { fontStack, loadFontFamily } from './font-family.js';
+import { lookOptions } from './term-theme.js';
 import { READER_POLL_MS, terminalText, newsLabel, keepPlace, staleReason } from './scrollback-reader.js';
 import { MARK_CONTEXT, newMark, resolveMarks, logicalLines, capKey, seesMark, inPageCapture } from './scrollback-marks.js';
 import { bindTerminal } from './host-input.js';
@@ -149,12 +150,7 @@ export class ReaderView {
       fontSize: loadFontSize() ?? FONT_SIZE_DEFAULT,
       fontFamily: fontStack(loadFontFamily()),
       allowProposedApi: true,
-      theme: {
-        background: '#000000',
-        foreground: '#eaeaea',
-        cursor: '#000000',
-        selection: 'rgba(255, 255, 255, 0.3)',
-      },
+      ...lookOptions({ hideCursor: true }),
       scrollback: 1000,
       // Marks show as ticks beside the scrollbar (paintMarks).
       overviewRulerWidth: 8,
@@ -448,6 +444,18 @@ export class ReaderView {
     this.fit();
   }
 
+  // Theme, weight, spacing (term-theme.js). A reader's cursor stays hidden.
+  setLook(look) {
+    if (!this.terminal) return;
+    const o = this.terminal.options;
+    o.theme = { ...look.theme, cursor: look.theme.background };
+    o.fontWeight = look.fontWeight;
+    o.fontWeightBold = look.fontWeightBold;
+    o.letterSpacing = look.letterSpacing;
+    o.minimumContrastRatio = look.minimumContrastRatio;
+    this.fit();
+  }
+
   _paintNew() {
     const label = this._stale === 'width' ? '↻ pane resized'
       : this._stale ? '↻ pane redrawn'
@@ -683,7 +691,7 @@ export class ReaderView {
       cursorInactiveStyle: 'none',
       fontSize: loadFontSize() ?? FONT_SIZE_DEFAULT,
       fontFamily: fontStack(loadFontFamily()),
-      theme: { background: '#000000', foreground: '#eaeaea', cursor: '#000000' },
+      ...lookOptions({ hideCursor: true }),
       scrollback: 0,
     });
     const fitAddon = new FitAddon();
