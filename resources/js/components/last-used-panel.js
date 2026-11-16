@@ -26,10 +26,13 @@
 //
 // SLIDES (last-used.js slideIntent): a slide along the dots strip under the tiles
 // turns one page (any speed, ≥ 30px); the gutters between tiles are the scroller's own
-// native pan (scroll-snap), though at 8px a finger mostly lands on a tile. A slide that
-// starts ON a tile turns the page only when it is a fast flick; a slow or held slide
-// over tiles is left alone, for the preview's scrub gesture (hold and slide to preview
-// the window under the finger) to be attached to these same tiles later.
+// native pan (scroll-snap), though at 8px a finger mostly lands on a tile. On a tile,
+// a fast flick turns the page; a held or slow slide is the preview's SCRUB, inherited
+// with the tiles (pip-overlay.js _scrubDown, tile-scrub.js): the window under the
+// finger is previewed in the focused view and lifting ends the look, never selects.
+// The tiles' container does not overflow (the pages scroll in .pages around it), so
+// the scrub's pan axis is '' and every move on a tile is the scrub's; a flick's lift
+// ends that scrub (its preview is cancelled) and then turns the page here.
 //
 // It writes nothing to the shared store: _persist and _applyPersisted are no-ops and
 // selecting a window writes only what selecting a window always writes.
@@ -292,7 +295,10 @@ class WebtmuxLastUsed extends WebtmuxPip {
   _measure() {
     const rs = document.documentElement.style;
     const w = parseFloat(rs.getPropertyValue('--wt-panel-w')) || 0;
-    const h = parseFloat(rs.getPropertyValue('--wt-panel-h')) || 0;
+    // The region's box (under the toolbar row with toolbarPlace 'panel'), less the part
+    // in the bottom inset, which the bar's padding keeps clear (pip-overlay.js).
+    const h = (parseFloat(rs.getPropertyValue('--wt-panel-h')) || 0)
+      - (parseFloat(rs.getPropertyValue('--wt-panel-pad-bottom')) || 0);
     const ph = Math.max(0, h - DOTS_H);
     const g = tileGrid(PAGE_SIZE, w - 2 * PAD, ph - 2 * PAD, { gap: GAP });
     this._pageW = w;

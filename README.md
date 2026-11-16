@@ -1371,14 +1371,14 @@ panel in the other, a hinge between). Code: `resources/js/panel-region.js` (geom
   ⌘⌥L / ⌃⌥L switcher walks (newest first; the window the focused terminal shows is the first
   tile, marked current; readers and marks the switcher also visits are left out). Six tiles a
   page in the grid that fits the region (2×3 in both the 720×540 bottom half and the 540×720
-  side half of the test poses); further pages to the right, reached by a fast horizontal flick
+  side half of the test poses), under the toolbar row when `toolbarPlace` is `panel`; further pages to the right, reached by a fast horizontal flick
   on the tiles, a slide along the page-dots strip under them, or a tap on a dot; nothing
   scrolls vertically. A tile is a preview tile (live capture, index and name, stoplight dot,
   attention ring). A tap on a tile selects that window in the focused terminal as a pick in
   the switcher does (a window another split view shows focuses that view); the panel stays and
   the keyboard stays in the terminal. The order is re-read on every layout push, but held
   while a finger is in the panel and for 2.5 s after the last touch, so tiles do not move under
-  the next tap. A slow slide on a tile does nothing (it is kept for a scrub gesture). Only the
+  the next tap. A held or slow slide on a tile is the preview's scrub (the window under the finger is previewed; lifting ends the look and selects nothing). Only the
   page shown and its neighbours have tiles and are polled. It writes nothing to the shared
   state, and is gone when another panel is shown or the region goes. Code:
   `resources/js/components/last-used-panel.js`, `resources/js/last-used.js`.

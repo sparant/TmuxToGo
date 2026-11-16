@@ -98,9 +98,9 @@ export function mayReorder({ shown, fresh, pressed = false, heldUntil = 0, now =
 //                              horizontal, within FLICK_MS — turns the page.
 //   'tap'                      barely moved — the tile's click selects the window.
 //   'slide'                    anything else: a slow or held slide over tiles. Turns
-//                              no page; it is reserved for the preview "scrub" (a
-//                              held slide previews the window under the finger),
-//                              once that gesture is attached to these tiles.
+//                              no page; it is the preview's scrub (tile-scrub.js:
+//                              the window under the finger is previewed, lifting
+//                              ends the look).
 export const FLICK_PX = 40;
 export const FLICK_MS = 300;
 export const TAP_PX = 10;

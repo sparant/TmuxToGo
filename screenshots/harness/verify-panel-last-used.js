@@ -17,8 +17,11 @@
 //     inside the region, none of page 2 on screen; each tile paints a live capture and
 //     its label and dot; nothing scrolls vertically;
 //   • only the page and its neighbours have tiles (12 on page 1, 18 on page 2);
-//   • a fast flick on a tile shows the next page, a slow slide on a tile turns nothing,
-//     a slide along the dots strip turns a page, a page dot goes to its page;
+//   • a held slow slide on a tile is the preview's scrub (the window under the finger is
+//     previewed; lifting ends it, selects nothing, turns no page); a fast flick on a
+//     tile shows the next page; a slide along the dots strip turns a page; a page dot
+//     goes to its page;
+//   • with toolbarPlace 'panel' the panel sits under the toolbar row in the region;
 //   • a tap on a tile selects that window in the terminal; the panel stays, the order
 //     is held right after the tap and has the tapped window first after the hold;
 //   • showing the panel writes nothing to @wt_state (the blob before and after);
@@ -230,12 +233,29 @@ async function run(browser, label, pose, visit, errors) {
   const after = blob();
   check(`${label}: showing the panel wrote nothing to @wt_state`, before === after, `${before.length} → ${after.length} bytes`);
 
-  // A slow slide on a tile turns nothing (it is the scrub's).
+  // A held, slow slide on a tile is the preview's scrub (tile-scrub.js): the window
+  // under the finger is previewed in the terminal; lifting ends the look, selects
+  // nothing, and turns no page.
   const t3 = first[3] || { x: region.x + 40, y: region.y + 40, width: 100, height: 60 };
-  await touch(cdp, line(centre(t3), { x: centre(t3).x - 120, y: centre(t3).y }, 12), 90);
-  await sleep(800);
+  const t2 = first[2] || t3;
+  const previewing = () => page.evaluate(() => window.splitManager.hover._active?.windowId || '');
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [centre(t3)] });
+  let pv3 = '';
+  for (let i = 0; i < 20 && pv3 !== t3.id; i++) { await sleep(100); pv3 = await previewing(); }
+  for (const p of line(centre(t3), centre(t2), 16).slice(1)) {
+    await sleep(70);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [p] });
+  }
+  let pv2 = '';
+  for (let i = 0; i < 20 && pv2 !== t2.id; i++) { await sleep(100); pv2 = await previewing(); }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await sleep(900);
+  check(`${label}: holding a tile previews its window in the terminal (scrub)`, pv3 === t3.id, `previewing ${nameOf(pv3)} want ${nameOf(t3.id)}`);
+  check(`${label}: …sliding on previews the window under the finger`, pv2 === t2.id, `previewing ${nameOf(pv2)} want ${nameOf(t2.id)}`);
   l = await look(page);
-  check(`${label}: a slow slide on a tile turns no page`, l.page === 0 && l.scrollLeft === 0 && l.win === expected[0], JSON.stringify({ page: l.page, sl: l.scrollLeft }));
+  const pvAfter = await previewing();
+  check(`${label}: …lifting ends the look: nothing selected, no page turned`, l.page === 0 && l.scrollLeft === 0 && l.win === expected[0] && !pvAfter,
+    JSON.stringify({ page: l.page, sl: l.scrollLeft, win: nameOf(l.win), pv: pvAfter }));
 
   // A fast flick on a tile: the next page.
   await touch(cdp, line(centre(t3), { x: centre(t3).x - 160, y: centre(t3).y }, 4), 25);
@@ -290,7 +310,23 @@ async function run(browser, label, pose, visit, errors) {
   st = await stateUntil(page, (s) => s.panel === 'expose');
   l = await look(page);
   check(`${label}: …and the panel left the page`, st?.panel === 'expose' && !l.on, JSON.stringify({ panel: st?.panel, on: l.on }));
-  await cmd(page, 'showPanel', 'lastUsed');
+  // With the toolbar row in the region (toolbarPlace 'panel') the panel sits under it,
+  // as the other panels do: in the layout's panel box, the row above it left alone.
+  await setProfile(page, profileOf(pose, { toolbarPlace: 'panel' }));
+  await sleep(700);
+  check(`${label}: toolbarPlace 'panel': showPanel('lastUsed') answers true`, (await cmd(page, 'showPanel', 'lastUsed')) === true);
+  l = await lookUntil(page, (x) => x.on && x.tiles.length >= 6, 4000);
+  const lay = await page.evaluate(() => window.webtmuxHost.getLayout());
+  const bar = lay?.toolbar;
+  check(`${label}: …the toolbar row is the top of the region`, !!bar && bar.y === region.y && bar.height > 0, JSON.stringify(bar));
+  check(`${label}: …the panel fills the box under it`, !!l.bar && !!lay?.panel && Math.abs(l.bar.y - lay.panel.y) <= 1 && Math.abs(l.bar.height - lay.panel.height) <= 1
+    && Math.abs(l.bar.y - (bar.y + bar.height)) <= 1, JSON.stringify({ panel: l.bar, layout: lay?.panel }));
+  check(`${label}: …its tiles are all under the row, six on the page`, l.tiles.filter((t) => t.visible).length === 6
+    && l.tiles.every((t) => t.y >= bar.y + bar.height) && l.tiles.filter((t) => t.visible).every((t) => inside(t, region)),
+  JSON.stringify(l.tiles.filter((t) => t.visible).map((t) => [t.x, t.y, t.width, t.height])));
+  await page.screenshot({ path: `${OUT}/panel-last-used-${label}-toolbar.png` });
+  await setProfile(page, profileOf(pose));
+  await sleep(500);
   await setProfile(page, profileOf(pose, { panelRegion: null, hinge: null }));
   await sleep(800);
   l = await look(page);
