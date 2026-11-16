@@ -1197,7 +1197,7 @@ nothing version 1 defined. This page says `bridge: 2`.
     { "type": "hello", "bridge": 2,
       "commands": ["toggleSidebar", "toggleCopyMode", "toggleTools", "openStatus", "showPanel",
                    "key", "text", "paste"],
-      "features": ["panelRegion", "profileEcho", "statusOpen", "blocked"],
+      "features": ["panelRegion", "profileEcho", "statusOpen", "blocked", "sidebarMode"],
       "state": { "copyMode": false, "bufferCount": 0, "sidebarOpen": false, "toolsOpen": false,
                  "previewCount": 0, "previewHidden": false, "link": "live", "panel": null,
                  "statusOpen": false, "inputTarget": "terminal" },
@@ -1205,7 +1205,7 @@ nothing version 1 defined. This page says `bridge: 2`.
                    "insets": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
                    "panelRegion": null, "hinge": null,
                    "blocked": [{ "x": 382, "y": 0, "width": 84, "height": 82 }],
-                   "hostInput": true },
+                   "hostInput": true, "sidebar": "floating" },
       "layout": { "viewport": { "width": 466, "height": 562 },
                   "toolbar": { "x": 0, "y": 0, "width": 382, "height": 82 },
                   "terminal": { "x": 0, "y": 82, "width": 466, "height": 480 },
@@ -1218,12 +1218,14 @@ nothing version 1 defined. This page says `bridge: 2`.
     commands; `panelRegion` means `panelRegion`, `hinge` and `showPanel` act (see *Panel
     region*). A `hello` without `features` is a version-1 page from before the panel region:
     it stores those fields, `showPanel` answers `false` and `panel` stays `null`. The other
-    features, added later and still `bridge: 1`: `profileEcho` (`profile` and `layout` in
+    features, added later (`sidebarMode` under `bridge: 2`, the others still `bridge: 1`): `profileEcho` (`profile` and `layout` in
     `hello`, the `profile` message, `getProfile()`, `getLayout()`), `statusOpen` (the state
-    field) and `blocked` (the profile field acts; see *Blocked rectangles*). A page without
+    field), `blocked` (the profile field acts; see *Blocked rectangles*) and `sidebarMode`
+    (the `sidebar` profile field acts; see *Sidebar mode*). A page without
     one of them in `features` lacks it: no `profile` message, no `statusOpen` in the state
-    (treat it as unknown), and `blocked` is ignored (send `insets` that clear the
-    obstacles instead).
+    (treat it as unknown), `blocked` is ignored (send `insets` that clear the
+    obstacles instead), and `sidebar` is ignored (the sidebar follows the user's saved
+    float|mount and pin|auto settings).
   - `state`, whenever one of the fields changes, by any route (the page's own buttons, a
     keyboard chord, tmux, the server, or a command): at most one per animation frame (with
     a 100 ms fallback while no frames are drawn), never one equal to the last one sent, and
@@ -1268,11 +1270,13 @@ tap outside the menu; the page has no Escape key binding for it), `inputTarget` 
 | `hinge` | `null` or `{ x, y, width, height }` in CSS px | `null` | with a `panelRegion`: kept empty, the terminals keep out of it too; alone, nothing |
 | `blocked` | array of `{ x, y, width, height }` in CSS px | `[]` | nothing of the page is drawn under them (see *Blocked rectangles*) |
 | `hostInput` | `true`, `false` | `false` | version 2: the app supplies the keyboard (see *Input*); only `true` turns it on |
+| `sidebar` | `saved`, `floating` | `saved` | `floating`: the windows sidebar always floats and auto-hides (see *Sidebar mode*) |
 
 **The applied profile** (`profileEcho`: `hello.profile`, the `profile` message, `getProfile()`)
 has every field above, each sanitised: an unknown `toolbar` is `full`; `hostControls` keeps
 the known names once each, in the table's order; an inset that is not a positive finite number
 is `0`; a rectangle without four finite numbers, or with a negative size, is `null`;
+`sidebar` is `saved` unless it is exactly `floating`;
 `blocked` keeps, in order, at most the first 8 rectangles that have four finite numbers and a
 size above 0 (others are dropped). Unknown fields are dropped. Rectangles are echoed as sent,
 not clipped: clipping depends on the viewport, which can change without a new profile, so the
@@ -1442,6 +1446,22 @@ An app knows a page takes input when `hello.commands` has `key`, `text` and `pas
   moves, at most one per frame like every field. On `field` the app yields and lets the web
   view take the system keyboard; on `terminal` it takes input back. A desktop-wide page
   opens with the sidebar, which has the keyboard: `field` until it closes.
+
+**Sidebar mode** (feature `sidebarMode`). For a layout where the app's own button brings
+the windows sidebar out over the terminal for a pick (the closed foldable, buttons in the
+side bar). Code: `resources/js/hosted-sidebar.js`.
+
+- *`sidebar: 'floating'`*, with no usable `panelRegion`: the sidebar always floats over the
+  terminal (the terminal keeps its size) and always auto-hides (a tap in the terminal, or
+  Enter on a window, closes it), whatever the user's saved float|mount and pin|auto settings
+  say. Those two switches are not drawn in the sidebar, nor is its "Toggle panel: ⌃⌥W"
+  hint. The saved settings are not changed: when the field goes back to `saved` (or the
+  app stops sending it) they apply again at once, switches included, with no reload.
+- *`sidebar: 'saved'`* (the default): the saved settings apply and the switches and the hint
+  are drawn, also when `hostControls` names `sidebar` — a wide layout with the app's buttons
+  keeps the user's mounted or pinned sidebar.
+- *In the panel region* the field changes nothing: the sidebar fills the region and stays
+  open there as before. The ⌃⌥W hint is not drawn in the region.
 
 **The version rule.** Versions are additive. A later version adds fields, commands and
 messages and raises `bridge`; it never renames or changes what an earlier one defined. The

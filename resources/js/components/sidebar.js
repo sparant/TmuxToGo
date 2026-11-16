@@ -29,6 +29,7 @@ import { SidebarCopy, SIDEBAR_COPY_CSS, COPY_PEEK_TAG } from './sidebar-copy.js'
 import { isCoarsePointer } from '../touch-bubble.js';
 import { BOTTOM_BAR_EVENT, loadBottomBar, setBottomBar } from '../bottom-bar.js';
 import { initialSidebarCollapsed } from '../phone-width.js';
+import { sidebarForced, showsToggleHint, sidebarPlacement } from '../hosted-sidebar.js';
 
 // How many renders revealWindow's "scroll this row into view" waits for its row to
 // appear. A cross-session reveal needs the new session's window list to arrive, which
@@ -53,6 +54,10 @@ class WebtmuxSidebar extends LitElement {
     // In a native host's panel region (panel-host.js): fills it, and stays open like
     // a pinned panel. Set and cleared only by the panel host.
     region: { type: Boolean },
+    // The native host's profile (host-bridge.js), or null. Its `sidebar: 'floating'`
+    // forces float + auto-hide and drops the keystroke hint (hosted-sidebar.js). Set
+    // only by the host bridge.
+    hostProfile: { type: Object },
     editingWindow: { type: String },
     // Session name currently being renamed inline ('' = none). Parity with editingWindow.
     editingSession: { type: String },
@@ -763,6 +768,7 @@ class WebtmuxSidebar extends LitElement {
     this.overlay = sb.overlay !== false;   // default hover (float over the terminal)
     this.pinned = sb.pinned === true;      // default auto-hide
     this.region = false;
+    this.hostProfile = null;
     // Which view: sessions-then-windows (default) or the flat all-windows tree.
     this.treeView = sb.tree === true;
     this.treeCollapsed = readCollapsed(sb);
@@ -858,6 +864,22 @@ class WebtmuxSidebar extends LitElement {
     // binds, and pushes layout/activePane/activeWindow onto us directly (scoped —
     // no global event), so a split's N sidebars each reflect only their own unit.
     this.unit = null;
+  }
+
+  // A host's `sidebar` field changing, or the panel region coming or going, changes which float/pin values apply (hosted-sidebar.js).
+  willUpdate(changed) {
+    if (changed.has('hostProfile') || changed.has('region')) this._applyPlacement();
+  }
+
+  // overlay/pinned from the saved settings, or forced to float + auto-hide.
+  _applyPlacement(sb = stateStore.section('sidebar')) {
+    const { overlay, pinned } = sidebarPlacement(sb, sidebarForced(this.hostProfile, this.region));
+    // A peek is standing ON the float/mount value rather than changing it: what it
+    // puts back when it ends is updated instead, so a remote blob arriving mid-peek
+    // does not yank the panel into the flow and resize every terminal underneath it.
+    if (this._overlayOverride) this._overlayOverride.overlay = overlay;
+    else this.overlay = overlay;
+    this.pinned = pinned;
   }
 
   updated(changedProperties) {
@@ -1178,12 +1200,15 @@ class WebtmuxSidebar extends LitElement {
     if (this._captureInterval) { clearInterval(this._captureInterval); this._captureInterval = null; }
   }
 
+  // Neither runs while a host forces float + auto-hide (their buttons are not drawn).
   toggleOverlay() {
+    if (sidebarForced(this.hostProfile, this.region)) return;
     this.overlay = !this.overlay;
     stateStore.patchSection('sidebar', { overlay: this.overlay });
   }
 
   togglePin() {
+    if (sidebarForced(this.hostProfile, this.region)) return;
     this.pinned = !this.pinned;
     stateStore.patchSection('sidebar', { pinned: this.pinned });
   }
@@ -1193,11 +1218,7 @@ class WebtmuxSidebar extends LitElement {
   // change (another client wrote, or the first tmux blob arrived).
   _applySharedState() {
     const sb = stateStore.section('sidebar');
-    // A peek is standing ON the float/mount pref rather than changing it, so a remote
-    // blob arriving mid-peek must not yank the panel into the flow and resize every
-    // terminal underneath it. The pref is put back when the peek ends.
-    if (!this._overlayOverride) this.overlay = sb.overlay !== false;
-    this.pinned = sb.pinned === true;
+    this._applyPlacement(sb);
     this.treeView = sb.tree === true;
     this.treeCollapsed = readCollapsed(sb);
     this._sessionOrder = readSessionOrder();
@@ -1244,9 +1265,13 @@ class WebtmuxSidebar extends LitElement {
     // the current one, so it reads as a state rather than as a command; the full
     // explanation lives in the shared hint (the same ~600ms tooltip the stoplight dots
     // use, so a hover here doesn't answer more slowly than a hover there).
+    // A host's `sidebar: 'floating'`: no keystroke hint, and no float|mount and
+    // pin|auto while those are forced — they would show a setting that does not apply.
+    // No hint in the panel region either (hosted-sidebar.js).
+    const forced = sidebarForced(this.hostProfile, this.region);
     return html`
       <div class="mode-row">
-        <div class="shortcut-hint">Toggle panel: <kbd>${MOD_KEYS[0]}</kbd>+<kbd>${MOD_KEYS[1]}</kbd>+<kbd>W</kbd></div>
+        ${!showsToggleHint(this.hostProfile, this.region) ? '' : html`<div class="shortcut-hint">Toggle panel: <kbd>${MOD_KEYS[0]}</kbd>+<kbd>${MOD_KEYS[1]}</kbd>+<kbd>W</kbd></div>`}
         <div class="mode-toggles">
           <button
             class="mode-btn seg"
@@ -1261,7 +1286,7 @@ class WebtmuxSidebar extends LitElement {
           >
             <span class=${this.treeView ? '' : 'on'}>session</span><span class=${this.treeView ? 'on' : ''}>all</span>
           </button>
-          <button
+          ${forced ? '' : html`<button
             class="mode-btn seg"
             aria-pressed=${this.overlay ? 'true' : 'false'}
             @mouseenter=${(e) => this._tip.enter(e, 'How the panel shares space with the terminal.\n'
@@ -1286,7 +1311,7 @@ class WebtmuxSidebar extends LitElement {
             @click=${this.togglePin}
           >
             <span class=${this.pinned ? 'on' : ''}>pin</span><span class=${this.pinned ? '' : 'on'}>auto</span>
-          </button>
+          </button>`}
         </div>
       </div>
     `;

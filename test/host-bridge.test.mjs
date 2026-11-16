@@ -59,6 +59,7 @@ test('a missing or broken profile is the full toolbar with nothing hosted', () =
   for (const p of [undefined, null, 'recents', 42, []]) {
     assert.deepEqual(normalizeProfile(p), {
       toolbar: 'full', hostControls: [], insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null, blocked: [], hostInput: false,
+      sidebar: 'saved',
     });
   }
   assert.equal(DEFAULT_PROFILE.toolbar, 'full');
@@ -123,9 +124,9 @@ test('hello carries the version, every command and the state the toolbar drew', 
   assert.deepEqual(h.msgs[0], {
     type: 'hello', bridge: 2,
     commands: ['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste'],
-    features: ['profileEcho', 'statusOpen'],
+    features: ['profileEcho', 'statusOpen', 'sidebarMode'],
     state: { copyMode: true, bufferCount: 3, sidebarOpen: true, toolsOpen: false, previewCount: 2, previewHidden: false, link: 'slow', panel: null, statusOpen: false, inputTarget: 'none' },
-    profile: { toolbar: 'full', hostControls: [], insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null, blocked: [], hostInput: false },
+    profile: { toolbar: 'full', hostControls: [], insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null, blocked: [], hostInput: false, sidebar: 'saved' },
     layout: null,
   });
   assert.equal(BRIDGE_VERSION, 2);
@@ -217,7 +218,7 @@ test('with panels injected: profile, showPanel, attach and state.panel go to the
   assert.deepEqual(root.vars, {});
   assert.deepEqual(seen.applied.at(-1).panelRegion, region);
   assert.equal(h.msgs[0].type, 'hello');
-  assert.deepEqual(h.msgs[0].features, ['panelRegion', 'profileEcho', 'statusOpen', 'blocked'], 'hello advertises the panel region (and the later additions)');
+  assert.deepEqual(h.msgs[0].features, ['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode'], 'hello advertises the panel region (and the later additions)');
   assert.equal(h.msgs[0].state.panel, 'none');
   assert.equal(b.command('showPanel', 'sidebar'), true);
   assert.equal(b.command('showPanel', { name: 'expose' }), true);
@@ -392,6 +393,7 @@ const MESSY_APPLIED = {
   panelRegion: null, hinge: { x: 0, y: 466, width: 669, height: 10 },
   blocked: [{ x: 382, y: 0, width: 84, height: 82 }],
   hostInput: false,
+  sidebar: 'saved',
 };
 
 test('blocked: valid rectangles with a size are kept, in order, at most MAX_BLOCKED', () => {
@@ -527,4 +529,27 @@ test('state.statusOpen follows the status menu by every route, coalesced and nev
   f.run();
   assert.deepEqual(states(), [true, false, true, false]);
   assert.ok(h.msgs[0].features.includes('statusOpen'));
+});
+
+// ---- sidebarMode -----------------------------------------------------------------
+
+test('sidebar: only floating or saved, saved by default and for anything else', () => {
+  assert.equal(normalizeProfile({}).sidebar, 'saved');
+  assert.equal(normalizeProfile({ sidebar: 'floating' }).sidebar, 'floating');
+  for (const v of ['Floating', 'mount', 1, true, null, {}]) assert.equal(normalizeProfile({ sidebar: v }).sidebar, 'saved', String(v));
+  assert.equal(DEFAULT_PROFILE.sidebar, 'saved');
+});
+
+test('the profile reaches the sidebar too, on attach and on every setProfile, and is echoed', async () => {
+  const h = recorder();
+  const { manager } = fakePage();
+  const b = createHostBridge({ handler: h, schedule: frames().schedule, init: { v: 1, profile: { hostControls: ['sidebar'], sidebar: 'floating' } } });
+  b.attach(manager);
+  await tick();
+  assert.equal(manager.sidebar.hostProfile.sidebar, 'floating');
+  assert.ok(h.msgs[0].features.includes('sidebarMode'));
+  assert.equal(h.msgs[0].profile.sidebar, 'floating');
+  b.setProfile({ hostControls: ['sidebar'] });
+  assert.equal(manager.sidebar.hostProfile.sidebar, 'saved', 'field gone: the sidebar is told, so the saved settings apply again');
+  assert.equal(h.msgs.at(-1).profile.sidebar, 'saved');
 });

@@ -1,0 +1,48 @@
+// The sidebar under a host's `sidebar` profile field (resources/js/hosted-sidebar.js).
+// Run with: node --test test/
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { sidebarForced, showsToggleHint, sidebarPlacement } from '../resources/js/hosted-sidebar.js';
+import { normalizeProfile } from '../resources/js/host-bridge.js';
+
+const MOUNT_PIN = { overlay: false, pinned: true };
+const FLOATING = normalizeProfile({ toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'sidebar'], sidebar: 'floating' });
+const BUTTONS_ONLY = normalizeProfile({ toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'sidebar'] });
+
+test('forced only by sidebar: floating, outside the panel region', () => {
+  assert.equal(sidebarForced(null), false, 'no host');
+  assert.equal(sidebarForced(normalizeProfile({})), false, 'default profile');
+  assert.equal(sidebarForced(BUTTONS_ONLY), false, 'the host drawing the toggle is not enough (open Duo, landscape)');
+  assert.equal(sidebarForced(FLOATING), true);
+  assert.equal(sidebarForced(FLOATING, false), true);
+  assert.equal(sidebarForced(normalizeProfile({ sidebar: 'floating' })), true, 'whatever hostControls says');
+  assert.equal(sidebarForced(FLOATING, true), false, 'the region placement keeps its own behaviour');
+});
+
+test('the ⌃⌥W hint goes with floating and in the panel region, nowhere else', () => {
+  assert.equal(showsToggleHint(null), true);
+  assert.equal(showsToggleHint(BUTTONS_ONLY), true, 'field absent: as before');
+  assert.equal(showsToggleHint(FLOATING), false);
+  assert.equal(showsToggleHint(FLOATING, true), false);
+  assert.equal(showsToggleHint(BUTTONS_ONLY, true), false, 'region placement');
+  assert.equal(showsToggleHint(null, true), false);
+});
+
+test('forced: float + auto-hide whatever is saved', () => {
+  for (const saved of [MOUNT_PIN, { overlay: true, pinned: true }, { overlay: false, pinned: false }, {}, null]) {
+    assert.deepEqual(sidebarPlacement(saved, true), { overlay: true, pinned: false }, JSON.stringify(saved));
+  }
+});
+
+test('not forced: the saved settings, read as sidebar.js always has', () => {
+  assert.deepEqual(sidebarPlacement(MOUNT_PIN, false), { overlay: false, pinned: true });
+  assert.deepEqual(sidebarPlacement({}, false), { overlay: true, pinned: false }, 'defaults: float, auto-hide');
+  assert.deepEqual(sidebarPlacement(null, false), { overlay: true, pinned: false });
+  assert.deepEqual(sidebarPlacement({ overlay: 'x', pinned: 'true' }, false), { overlay: true, pinned: false }, 'only false mounts, only true pins');
+});
+
+test('forcing reads the saved settings, never writes them', () => {
+  const saved = { ...MOUNT_PIN };
+  sidebarPlacement(saved, true);
+  assert.deepEqual(saved, MOUNT_PIN);
+});

@@ -40,10 +40,24 @@
 //     reload. Then a top-left rectangle and a lens on the right edge; and at desktop
 //     size `blocked: []` changes nothing at all.
 //
+// sidebarMode (the profile's `sidebar` field; hosted-sidebar.js), with the saved
+// settings set to mount + pin:
+//
+//   • phone (402×874, touch), recents + all four controls + sidebar: 'floating':
+//     toggleSidebar opens the sidebar FLOATING (the terminal keeps its size), a tap in
+//     the terminal closes it and so does Enter on a window; the float|mount and
+//     pin|auto switches and the ⌃⌥W hint are not drawn; the saved settings are not
+//     written. Without the field again (no reload): mounted and pinned as saved, the
+//     switches and the hint back;
+//   • wide (1400×860), the same native buttons but NO field (the open Duo in
+//     landscape): mounted and pinned as saved, the switches and the hint drawn, a tap
+//     in the terminal leaves it open, and the float switch still works.
+//
 // BREAK=1 serves a stub host-bridge.js (no bridge): the driver must then fail.
 // BREAK=echo / BREAK=status / BREAK=blocked serve the page with that one addition cut
 // out (no profile echo; statusOpen always false; blocked rectangles ignored): the
-// checks for it must then fail.
+// checks for it must then fail. BREAK=sidebar serves hosted-sidebar.js with the
+// forcing cut out (sidebarForced always false): the sidebarMode checks must then fail.
 // Run exactly like run.sh does, with DRIVER=verify-host-bridge.js.
 const { chromium } = require('playwright');
 const { execFileSync } = require('child_process');
@@ -189,6 +203,7 @@ async function newPage(browser, opts, init, errors) {
     ]],
     status: ['**/js/host-bridge.js', [['statusOpen: !!tb.linkMenuOpen,', 'statusOpen: false,']]],
     blocked: ['**/js/panel-host.js', [['blocked = blockedLayout(viewport(), layout, profile?.blocked);', 'blocked = blockedLayout(viewport(), layout, []);']]],
+    sidebar: ['**/js/hosted-sidebar.js', [["return profile?.sidebar === 'floating' && !inRegion;", 'return false;']]],
   }[process.env.BREAK];
   if (cut) {
     await ctx.route(cut[0], async (route) => {
@@ -550,9 +565,9 @@ async function additionsRun(browser, errors) {
 
   // ---- profileEcho ----
   const h = (await msgs(page)).find((x) => x.m.type === 'hello')?.m;
-  check(`${label}: hello lists the features profileEcho, statusOpen, blocked (and panelRegion)`,
-    ['panelRegion', 'profileEcho', 'statusOpen', 'blocked'].every((f) => h?.features?.includes(f)) && h?.bridge === 2, JSON.stringify(h?.features));
-  const want = { toolbar: 'recents', hostControls: ALL, insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null, blocked: [CAMERA], hostInput: false };
+  check(`${label}: hello lists the features profileEcho, statusOpen, blocked, sidebarMode (and panelRegion)`,
+    ['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode'].every((f) => h?.features?.includes(f)) && h?.bridge === 2, JSON.stringify(h?.features));
+  const want = { toolbar: 'recents', hostControls: ALL, insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null, blocked: [CAMERA], hostInput: false, sidebar: 'saved' };
   check(`${label}: hello.profile is the init profile as applied (junk dropped, bad inset 0)`, JSON.stringify(h?.profile) === JSON.stringify(want), JSON.stringify(h?.profile));
   check(`${label}: hello.layout has the camera honoured: toolbar beside it, terminal under it`,
     JSON.stringify(h?.layout?.toolbar) === JSON.stringify({ x: 0, y: 0, width: 382, height: 82 })
@@ -742,6 +757,144 @@ async function additionsRun(browser, errors) {
 }
 
 // At desktop size: `blocked: []` (and a rectangle wholly inside an inset) changes nothing.
+// ---- sidebarMode ------------------------------------------------------------------
+
+const BUTTONS = { toolbar: 'recents', hostControls: ALL, insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null };
+const FLOATING = { ...BUTTONS, sidebar: 'floating' };
+
+// The sidebar as drawn: open, floating (position fixed), pinned, the switches it
+// shows and whether the ⌃⌥W hint is there; the terminal's size; the saved settings.
+const sidebarLook = (page) => page.evaluate(async () => {
+  const { stateStore } = await import('/js/state-store.js');
+  const m = window.splitManager, sb = m.sidebar, t = m.focusedUnit.terminal;
+  const segs = [...sb.shadowRoot.querySelectorAll('.mode-row .mode-btn.seg')].map((b) => b.textContent.replace(/\s+/g, ''));
+  const r = sb.getBoundingClientRect();
+  const saved = stateStore.section('sidebar');
+  return {
+    open: !sb.collapsed, overlay: !!sb.overlay, pinned: !!sb.pinned,
+    fixed: getComputedStyle(sb).position === 'fixed',
+    width: Math.round(r.width),
+    hint: !!sb.shadowRoot.querySelector('.shortcut-hint'),
+    segs,
+    cols: t.cols, rows: t.rows,
+    termW: Math.round(document.querySelector('#app .region-term')?.getBoundingClientRect().width || 0),
+    saved: { overlay: saved.overlay, pinned: saved.pinned },
+  };
+});
+async function lookUntil(page, pred, ms = 3000) {
+  const t0 = Date.now();
+  let l = null;
+  while (Date.now() - t0 < ms) {
+    l = await sidebarLook(page);
+    if (pred(l)) return l;
+    await sleep(120);
+  }
+  return l;
+}
+const SWITCHES = (l) => l.segs.some((s) => s === 'floatmount') && l.segs.some((s) => s === 'pinauto');
+const NO_SWITCHES = (l) => !l.segs.some((s) => /float|mount|pin|auto/.test(s)) && l.segs.length === 1;
+// Write the shared float/pin settings, as the page's own switches would.
+const saveSettings = (page, v) => page.evaluate(async (v) => {
+  const { stateStore } = await import('/js/state-store.js');
+  stateStore.patchSection('sidebar', v);
+}, v);
+const savedNow = (page) => page.evaluate(async () => {
+  const { stateStore } = await import('/js/state-store.js');
+  const s = stateStore.section('sidebar');
+  return { overlay: s.overlay, pinned: s.pinned };
+});
+
+async function sidebarModeRun(browser, label, opts, touch, profile, errors) {
+  const { ctx, page } = await newPage(browser, opts, { fn: fakeHost, arg: BUTTONS }, errors);
+  await page.goto(URL, { waitUntil: 'domcontentloaded' });
+  await sleep(3500);
+  const cdp = touch ? await ctx.newCDPSession(page) : null;
+  const before = await savedNow(page);
+  if ((await sidebarLook(page)).open) await cmd(page, 'toggleSidebar');
+  await lookUntil(page, (l) => !l.open);
+  await saveSettings(page, { overlay: false, pinned: true });
+  let l = await lookUntil(page, (x) => !x.overlay && x.pinned);
+  check(`${label}: saved mount + pin apply with the host's sidebar button and no field`, !l.overlay && l.pinned, JSON.stringify(l));
+  const shut = l;
+  // The terminal, away from where an open sidebar sits.
+  const termTap = await page.evaluate(() => {
+    const r = document.querySelector('#app .region-term').getBoundingClientRect();
+    return { x: Math.round(r.left + 24), y: Math.round(r.top + r.height / 2) };
+  });
+
+  if (profile === 'floating') {
+    await setProfile(page, FLOATING);
+    const echo = (await msgs(page)).filter((x) => x.m.type === 'profile').at(-1)?.m;
+    check(`${label}, floating: the profile echo and getProfile() carry sidebar: 'floating'`,
+      echo?.profile?.sidebar === 'floating' && (await page.evaluate(() => window.webtmuxHost.getProfile().sidebar)) === 'floating', JSON.stringify(echo?.profile));
+    l = await lookUntil(page, (x) => x.overlay && !x.pinned);
+    check(`${label}, floating: float + auto-hide are forced`, l.overlay && !l.pinned, JSON.stringify(l));
+    check(`${label}, floating: …and the saved settings are not written`, l.saved.overlay === false && l.saved.pinned === true, JSON.stringify(l.saved));
+    await cmd(page, 'toggleSidebar');
+    l = await lookUntil(page, (x) => x.open && x.width > 0);
+    await sleep(400);
+    l = await sidebarLook(page);
+    check(`${label}, floating: toggleSidebar opens it floating over the terminal`, l.open && l.fixed && l.width > 0, JSON.stringify(l));
+    check(`${label}, floating: …the terminal keeps its size`, l.cols === shut.cols && l.rows === shut.rows && l.termW === shut.termW,
+      `${shut.cols}x${shut.rows}/${shut.termW}px → ${l.cols}x${l.rows}/${l.termW}px`);
+    check(`${label}, floating: the float|mount and pin|auto switches are not drawn`, NO_SWITCHES(l), JSON.stringify(l.segs));
+    check(`${label}, floating: the ⌃⌥W hint is not drawn`, !l.hint);
+    await page.screenshot({ path: `/src/screenshots/verify/host-${label}-sidebar-floating.png` });
+    await tap(page, cdp, termTap);
+    l = await lookUntil(page, (x) => !x.open);
+    check(`${label}, floating: a tap in the terminal closes it`, !l.open, JSON.stringify(l));
+    await cmd(page, 'toggleSidebar');
+    await lookUntil(page, (x) => x.open);
+    await sleep(400);
+    await page.keyboard.press('Enter');
+    l = await lookUntil(page, (x) => !x.open);
+    check(`${label}, floating: Enter on a window closes it`, !l.open, JSON.stringify(l));
+    check(`${label}, floating: the saved settings are still mount + pin`, l.saved.overlay === false && l.saved.pinned === true, JSON.stringify(l.saved));
+
+    // The field goes: the saved settings again, no reload.
+    await page.evaluate(() => { window.__sbNoReload = 'kept'; });
+    await setProfile(page, BUTTONS);
+    l = await lookUntil(page, (x) => !x.overlay && x.pinned);
+    check(`${label}, field removed: mounted and pinned again, as saved`, !l.overlay && l.pinned, JSON.stringify(l));
+    await cmd(page, 'toggleSidebar');
+    await lookUntil(page, (x) => x.open);
+    await sleep(500);
+    l = await sidebarLook(page);
+    check(`${label}, field removed: it opens mounted (the terminal shrinks)`, l.open && !l.fixed && l.termW < shut.termW, `${shut.termW}px → ${l.termW}px ${JSON.stringify(l)}`);
+    check(`${label}, field removed: the switches and the hint are back`, SWITCHES(l) && l.hint, JSON.stringify(l.segs));
+    await tap(page, cdp, termTap);
+    await sleep(300);
+    l = await sidebarLook(page);
+    check(`${label}, field removed: pinned, a tap in the terminal leaves it open`, l.open, JSON.stringify(l));
+    check(`${label}, field removed: no reload`, (await page.evaluate(() => window.__sbNoReload)) === 'kept');
+  } else {
+    await cmd(page, 'toggleSidebar');
+    await lookUntil(page, (x) => x.open);
+    await sleep(500);
+    l = await sidebarLook(page);
+    check(`${label}, no field: toggleSidebar opens it mounted, as saved`, l.open && !l.fixed && l.termW < shut.termW, `${shut.termW}px → ${l.termW}px ${JSON.stringify(l)}`);
+    check(`${label}, no field: the switches and the hint are drawn`, SWITCHES(l) && l.hint, JSON.stringify(l.segs));
+    await page.screenshot({ path: `/src/screenshots/verify/host-${label}-sidebar-saved.png` });
+    await tap(page, cdp, termTap);
+    await sleep(300);
+    l = await sidebarLook(page);
+    check(`${label}, no field: pinned, a tap in the terminal leaves it open`, l.open, JSON.stringify(l));
+    // The float switch still works (and writes the setting).
+    const sw = await page.evaluate(() => {
+      const b = [...window.splitManager.sidebar.shadowRoot.querySelectorAll('.mode-row .mode-btn.seg')].find((x) => /float/.test(x.textContent));
+      const r = b.getBoundingClientRect();
+      return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+    });
+    await tap(page, cdp, sw);
+    l = await lookUntil(page, (x) => x.overlay && x.fixed);
+    check(`${label}, no field: the float switch floats it and saves that`, l.overlay && l.fixed && l.saved.overlay === true, JSON.stringify(l));
+  }
+
+  // Leave the shared settings as they were for the drivers after this one.
+  await saveSettings(page, { overlay: before.overlay !== false, pinned: before.pinned === true });
+  await ctx.close();
+}
+
 async function blockedNoneRun(browser, errors) {
   const label = 'desktop';
   const { ctx, page } = await newPage(browser, { viewport: { width: 1400, height: 860 } }, { fn: fakeHost, arg: { toolbar: 'full' } }, errors);
@@ -775,6 +928,8 @@ async function blockedNoneRun(browser, errors) {
   await browserRun(browser, 'desktop', { viewport: { width: 1400, height: 860 } }, errors);
   await additionsRun(browser, errors);
   await blockedNoneRun(browser, errors);
+  await sidebarModeRun(browser, 'phone', { viewport: { width: 402, height: 874 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }, true, 'floating', errors);
+  await sidebarModeRun(browser, 'wide', { viewport: { width: 1400, height: 860 } }, false, 'saved', errors);
   check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
   await browser.close();
   const bad = results.filter((r) => !r.ok);

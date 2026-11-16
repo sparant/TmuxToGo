@@ -34,6 +34,7 @@
 // `input`.
 import { createPanelHost } from './panel-host.js';
 import { hostInput, keyEventInit, createInputHost } from './host-input.js';
+import { SIDEBAR_MODES } from './hosted-sidebar.js';
 
 export const BRIDGE_VERSION = 2;
 
@@ -41,10 +42,11 @@ export const COMMANDS = Object.freeze(['toggleSidebar', 'toggleCopyMode', 'toggl
 export const HOST_CONTROLS = Object.freeze(['status', 'tools', 'mode', 'sidebar']);
 export const PANELS = Object.freeze(['sidebar', 'preview', 'expose', 'none']);
 export const TOOLBARS = Object.freeze(['full', 'recents']);
-// What `features` in hello lists (still bridge 1): panelRegion (with a panel host),
+// What `features` in hello lists: panelRegion (with a panel host),
 // profileEcho (hello.profile, the profile message, getProfile), statusOpen (the state
-// field), blocked (the profile field; with a panel host, which applies it).
-export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked']);
+// field), blocked (the profile field; with a panel host, which applies it),
+// sidebarMode (the profile's `sidebar` field: hosted-sidebar.js).
+export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode']);
 // At most this many blocked rectangles are kept (the first ones that are valid).
 export const MAX_BLOCKED = 8;
 const SIDES = ['top', 'right', 'bottom', 'left'];
@@ -64,6 +66,7 @@ export const DEFAULT_PROFILE = Object.freeze({
   hinge: null,
   blocked: Object.freeze([]),
   hostInput: false,
+  sidebar: 'saved',
 });
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -102,6 +105,7 @@ export function normalizeProfile(p) {
       ? p.blocked.map(rect).filter((r) => r && r.width > 0 && r.height > 0).slice(0, MAX_BLOCKED)
       : [],
     hostInput: p.hostInput === true,
+    sidebar: SIDEBAR_MODES.includes(p.sidebar) ? p.sidebar : 'saved',
   };
 }
 
@@ -177,6 +181,7 @@ export function createHostBridge({
     }
     if (manager?.toolbar) manager.toolbar.hostProfile = profile;
     flag?.set(profile.hostInput);
+    if (manager?.sidebar) manager.sidebar.hostProfile = profile;
   };
 
   const flush = () => {

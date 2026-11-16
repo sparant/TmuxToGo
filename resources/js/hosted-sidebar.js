@@ -1,0 +1,45 @@
+// The windows sidebar under a native host's `sidebar` profile field (host-bridge.js,
+// feature sidebarMode). The iPhone app sends `sidebar: 'floating'` on the closed
+// iPhone Duo, where its own button in the side bar brings the panel out over the
+// terminal for a pick.
+//
+// 'floating': the panel ALWAYS floats and ALWAYS auto-hides, whatever the shared
+// float|mount and pin|auto settings say — mounted, it would shrink the only terminal
+// on a phone-width screen; pinned, a tap in the terminal or Enter on a window would
+// leave it covering the terminal — and those two switches are not drawn (they would
+// show a setting that does not apply). The settings themselves are left alone: the
+// forcing is a reading of them, not a write, so when the field goes (or the host does)
+// the saved ones apply again.
+//
+// 'saved' (the default): the saved settings apply and the switches are drawn, even
+// when the host draws the sidebar's toggle (hostControls 'sidebar') — the open Duo in
+// landscape has the native buttons and room for a mounted, pinned panel.
+//
+// Not in a native host's panel region (panel-host.js): there the sidebar fills its own
+// rectangle beside the terminals and stays open like a pinned panel, which is right.
+//
+// The keystroke hint (Toggle panel: ⌃⌥W) goes with 'floating' and in the panel region.
+//
+// Dependency-free, so it is unit-tested under node (test/hosted-sidebar.test.mjs).
+
+export const SIDEBAR_MODES = Object.freeze(['saved', 'floating']);
+
+// Float and auto-hide are forced: the profile asks for 'floating', and the sidebar is
+// not in the panel region (`inRegion`: its `region` placement, set only while a usable
+// panelRegion exists).
+export function sidebarForced(profile, inRegion = false) {
+  return profile?.sidebar === 'floating' && !inRegion;
+}
+
+// The ⌃⌥W hint is drawn: not with 'floating', not in the panel region.
+export function showsToggleHint(profile, inRegion = false) {
+  return profile?.sidebar !== 'floating' && !inRegion;
+}
+
+// The float/pin values the sidebar uses: the saved ones, or float + auto-hide when
+// forced. `saved` is the shared 'sidebar' section (state-store.js), read the way
+// sidebar.js always has: float unless overlay is false, pinned only if pinned is true.
+export function sidebarPlacement(saved, forced) {
+  if (forced) return { overlay: true, pinned: false };
+  return { overlay: saved?.overlay !== false, pinned: saved?.pinned === true };
+}
