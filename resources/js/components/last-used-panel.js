@@ -49,6 +49,12 @@
 // Escape, a tap on the scrim or on the gaps between tiles closes it; Exposé opening
 // closes it. It announces opening and closing (webtmux-last-used-open) so the bridge's
 // state.lastUsedOpen follows. A panel region coming takes it away (panel-host.js).
+//
+// AS A HOST'S STEP PICKER (the bridge's lastUsedStep; SplitManager.hostLastUsedStep):
+// the overlay opened with a fixed order (showOverlay({ order })) that no layout push
+// replaces while it is up, and one tile highlighted (stepHighlight: the page it is on
+// is shown). A tap on a tile is the step's pick (SplitManager.pickHostLastUsed);
+// Escape or the scrim closes it, which the manager takes as the step's cancel.
 import { html, css } from 'lit';
 import { WebtmuxPip } from './pip-overlay.js';
 import { BAR } from '../preview-slots.js';
@@ -114,6 +120,13 @@ class WebtmuxLastUsed extends WebtmuxPip {
       background: var(--wt-c-2c5a94, #2c5a94);
     }
     .dot.on::before { background: var(--wt-c-4fd6ff, #4fd6ff); }
+    /* The tile a host's step has highlighted (stepHighlight): the focused view's cyan,
+       as the switcher bar's selected box. Drawn in the page's padding, never clipped. */
+    .bar.lastused .ptile.stepsel {
+      outline: 3px solid var(--wt-c-4fd6ff, #4fd6ff);
+      outline-offset: 1px;
+      z-index: 1;
+    }
 
     /* As an overlay (showOverlay): over the terminal area inside the host's insets —
        under the toolbar row, kept off blocked rectangles by the same variables every
@@ -150,6 +163,8 @@ class WebtmuxLastUsed extends WebtmuxPip {
     this._heldUntil = 0;
     this._noClickUntil = 0;
     this._slide = null;        // a pointer down on a tile: {x, y, t}
+    this._fixed = null;        // a host step's order, held while it is up (showOverlay)
+    this._stepId = '';         // the tile a host's step highlights
     this._scrollTimer = null;
     this._onPress = () => { this._pressed = true; };
     this._onRelease = () => {
@@ -183,11 +198,39 @@ class WebtmuxLastUsed extends WebtmuxPip {
     if (ov) this._announce();
   }
 
-  // The overlay: one picker over the terminal, so an open Exposé goes.
-  showOverlay() {
+  // The overlay: one picker over the terminal, so an open Exposé goes. `order` (a host's
+  // step, SplitManager._hostStep): the tiles in that order, kept until it closes.
+  showOverlay({ order = null } = {}) {
     const ex = this.manager?.expose;
     if (ex?.open && !ex.region) ex.closeOverlay();
+    this._fixed = Array.isArray(order) ? order : null;
+    if (!this._fixed) this._stepId = '';
+    const was = this.active;
     this.show(true);
+    if (was && this._fixed) this.refreshOrder(true);
+  }
+
+  // A host's step highlights this window's tile (and shows its page); '' clears it.
+  stepHighlight(id) {
+    this._stepId = typeof id === 'string' ? id : '';
+    const i = this._stepId ? this._order.findIndex((e) => e.id === this._stepId) : -1;
+    if (i >= 0) {
+      const p = clampPage(Math.floor(i / PAGE_SIZE), this._order.length);
+      if (p !== this._page) this.goPage(p);
+    }
+    this._markStep();
+  }
+
+  // The window highlighted (for the harness and the host's curiosity).
+  get stepped() { return this._stepId; }
+
+  _markStep() {
+    for (const el of this.renderRoot?.querySelectorAll('.ptile') || []) {
+      const on = !!this._stepId && el.dataset.window === this._stepId;
+      el.classList.toggle('stepsel', on);
+      if (on) el.setAttribute('aria-current', 'true');
+      else el.removeAttribute('aria-current');
+    }
   }
 
   hide() {
@@ -199,9 +242,15 @@ class WebtmuxLastUsed extends WebtmuxPip {
     this._order = [];
     this._count = 0;
     this._wins = [];
+    this._fixed = null;
+    this._stepId = '';
     this._changed();
     if (this.isConnected) this.remove();
-    if (wasOverlay) this._announce();
+    if (wasOverlay) {
+      this._announce();
+      // A host's step through it ends with it (a cancel; its own commit closed it first).
+      this.manager?.hostLastUsedClosed?.();
+    }
   }
 
   // Open as an overlay (what the host bridge's state.lastUsedOpen reports).
@@ -259,8 +308,10 @@ class WebtmuxLastUsed extends WebtmuxPip {
 
   refreshOrder(force = false) {
     if (!this.active || !this.manager?.lastUsedWindows) return;
-    const fresh = this.manager.lastUsedWindows();
-    if (!force && !mayReorder({ shown: this._order, fresh, pressed: this._pressed, heldUntil: this._heldUntil })) {
+    // A host's step holds its own order while it is up: nothing re-ranks under it.
+    const fresh = this._fixed || this.manager.lastUsedWindows();
+    if (this._fixed && !force && orderSig(fresh) === orderSig(this._order)) return;
+    if (!this._fixed && !force && !mayReorder({ shown: this._order, fresh, pressed: this._pressed, heldUntil: this._heldUntil })) {
       // Same order: names and indices may still have moved. (A changed order that is
       // held keeps the shown one whole.)
       if (orderSig(fresh) === orderSig(this._order)) this._order = fresh;
@@ -340,6 +391,9 @@ class WebtmuxLastUsed extends WebtmuxPip {
     if (!id || Date.now() < this._noClickUntil) return;
     const w = this._win(id);
     this._heldUntil = Date.now() + HOLD_MS;
+    // A host stepping through the tiles (lastUsedStep): the tap is its pick, which
+    // selects and closes.
+    if (this.manager?.pickHostLastUsed?.(id, w?.session || '')) return;
     this.manager?.selectLastUsed?.(id, w?.session || '');
     // As an overlay it is a picker: the pick closes it.
     if (this.overlayOpen) this.hide();
@@ -516,6 +570,7 @@ class WebtmuxLastUsed extends WebtmuxPip {
       el.style.height = `${b.height}px`;
       el.dataset.at = String(w.at ?? 0);
     }
+    this._markStep();
   }
 }
 

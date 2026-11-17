@@ -123,8 +123,8 @@ test('hello carries the version, every command and the state the toolbar drew', 
   assert.equal(h.msgs.length, 1);
   assert.deepEqual(h.msgs[0], {
     type: 'hello', bridge: 2,
-    commands: ['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw', 'setExpose', 'setPreviewShown', 'setLastUsed', 'reconnect'],
-    features: ['profileEcho', 'statusOpen', 'sidebarMode', 'overlayState', 'lastUsedOverlay', 'viewControls', 'reconnect'],
+    commands: ['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw', 'setExpose', 'setPreviewShown', 'setLastUsed', 'reconnect', 'lastUsedStep'],
+    features: ['profileEcho', 'statusOpen', 'sidebarMode', 'overlayState', 'lastUsedOverlay', 'viewControls', 'reconnect', 'lastUsedStep'],
     state: { copyMode: true, bufferCount: 3, sidebarOpen: true, toolsOpen: false, previewCount: 2, previewHidden: false, link: 'slow', panel: null, statusOpen: false, inputTarget: 'none', exposeOpen: false, lastUsedOpen: false, reconnecting: false },
     profile: { toolbar: 'full', hostControls: [], insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null, blocked: [], hostInput: false, sidebar: 'saved', toolbarPlace: 'terminals', toolbarHidden: false, panelOverlay: false },
     layout: null,
@@ -260,7 +260,7 @@ test('with panels injected: profile, showPanel, attach and state.panel go to the
   assert.deepEqual(root.vars, {});
   assert.deepEqual(seen.applied.at(-1).panelRegion, region);
   assert.equal(h.msgs[0].type, 'hello');
-  assert.deepEqual(h.msgs[0].features, ['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect'], 'hello advertises the panel region (and the later additions)');
+  assert.deepEqual(h.msgs[0].features, ['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep'], 'hello advertises the panel region (and the later additions)');
   assert.equal(h.msgs[0].state.panel, 'none');
   assert.equal(b.command('showPanel', 'sidebar'), true);
   assert.equal(b.command('showPanel', { name: 'expose' }), true);
@@ -1202,4 +1202,51 @@ test('hostControls: expose and pinned (feature viewControls) are kept once each,
   assert.ok(h.msgs[0].features.includes('viewControls'));
   assert.deepEqual(h.msgs[0].profile.hostControls, ['tools', 'expose', 'pinned'], 'echoed in table order');
   assert.deepEqual(manager.toolbar.hostProfile.hostControls, ['tools', 'expose', 'pinned'], 'the toolbar is told');
+});
+
+// ---- lastUsedStep: the host's quick flip ------------------------------------------
+
+test('lastUsedStep is listed and hands each well-formed step to the manager', async () => {
+  const h = recorder();
+  const { manager } = fakePage();
+  const got = [];
+  manager.hostLastUsedStep = (a) => { got.push(a); return a.back !== 1 || !manager.alone; };
+  const b = createHostBridge({ handler: h, schedule: frames().schedule });
+  b.attach(manager);
+  await tick();
+  assert.ok(h.msgs[0].commands.includes('lastUsedStep'));
+  assert.ok(h.msgs[0].features.includes('lastUsedStep'));
+  assert.equal(b.command('lastUsedStep', { back: 1 }), true, 'the flip');
+  assert.equal(b.command('lastUsedStep', { back: 2 }), true, 'a second tap');
+  assert.equal(b.command('lastUsedStep', { back: 'next' }), true);
+  assert.equal(b.command('lastUsedStep', { commit: true }), true);
+  assert.equal(b.command('lastUsedStep', { cancel: true }), true);
+  assert.deepEqual(got, [{ back: 1 }, { back: 2 }, { back: 'next' }, { commit: true }, { cancel: true }]);
+  manager.alone = true;
+  assert.equal(b.command('lastUsedStep', { back: 1 }), false, 'nowhere to go: the manager\'s false');
+  for (const bad of [undefined, null, 1, 'next', [1], true]) assert.equal(b.command('lastUsedStep', bad), false, String(bad));
+  assert.equal(got.length, 6, 'malformed arguments never reach the manager');
+});
+
+test('lastUsedStep: no picker step while a panel region is shown; the flip, commit and cancel still go', async () => {
+  const h = recorder();
+  const { manager } = fakePage();
+  const got = [];
+  manager.hostLastUsedStep = (a) => { got.push(a); return true; };
+  const panels = { panel: 'sidebar', echo: null, apply() {}, attach() {}, show() { return true; } };
+  const b = createHostBridge({ handler: h, schedule: frames().schedule, panels });
+  b.attach(manager);
+  await tick();
+  assert.equal(b.command('lastUsedStep', { back: 2 }), false);
+  assert.equal(b.command('lastUsedStep', { back: 'next' }), false);
+  assert.equal(b.command('lastUsedStep', { back: 1 }), true);
+  assert.equal(b.command('lastUsedStep', { commit: true }), true);
+  assert.equal(b.command('lastUsedStep', { cancel: true }), true);
+  assert.deepEqual(got, [{ back: 1 }, { commit: true }, { cancel: true }]);
+  panels.panel = null;
+  assert.equal(b.command('lastUsedStep', { back: 2 }), true, 'no region: the picker step goes');
+  const plain = fakePage();
+  const b2 = createHostBridge({ handler: recorder(), schedule: frames().schedule });
+  b2.attach(plain.manager);
+  assert.equal(b2.command('lastUsedStep', { back: 1 }), false, 'a page without the manager method');
 });

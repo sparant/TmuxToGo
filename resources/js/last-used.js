@@ -129,3 +129,47 @@ export function slideIntent({ dx = 0, dy = 0, ms = 0 }) {
   if (ax >= FLICK_PX && ax >= 1.5 * ay && ms <= FLICK_MS) return dx < 0 ? 'page-next' : 'page-prev';
   return 'slide';
 }
+
+// ---- the host's quick flip (bridge command lastUsedStep, feature lastUsedStep) ----
+//
+// A host's own button doing what the ⌃⌥L chord does, with the HOST keeping the time:
+// one tap flips to the previous window at once ({ back: 1 }); a second tap within the
+// host's multi-tap window opens this panel as the overlay picker with the third most
+// recent window highlighted ({ back: 2 }: index 2 of the picker's order, whose index 0
+// is the window the flip landed on and index 1 the one it came from); each further
+// tap moves the highlight one further back ({ back: 'next' }), wrapping; when the taps
+// stop the host commits ({ commit: true }: the highlighted window is selected) or
+// cancels ({ cancel: true }: the picker closes and the view stays where the flip
+// landed). SplitManager.hostLastUsedStep does it; this is only the arithmetic.
+
+// The page commits a step by itself when the host has said nothing for this long (a
+// host that went away mid-sequence must not leave the picker up or the flip
+// unrecorded). Well above any multi-tap window a host would offer.
+export const HOST_STEP_IDLE_MS = 5000;
+
+// The highlight's index after a step: `back` a whole number ≥ 1 goes to that index
+// (wrapping when the order is shorter), 'next' one further than `pos` (wrapping; from
+// no highlight yet, -1, it starts at index 2 as a first step would). -1 when there is
+// nothing to highlight or `back` is not a step.
+export function stepIndex(back, pos, count) {
+  const n = Math.floor(Number(count) || 0);
+  if (n < 1) return -1;
+  if (back === 'next') {
+    const p = Number.isInteger(pos) && pos >= 0 ? pos + 1 : 2;
+    return p % n;
+  }
+  if (Number.isInteger(back) && back >= 1) return back % n;
+  return -1;
+}
+
+// The picker's order for a step that follows a flip: the flip's snapshot (window stops
+// only, from where it started: [origin, landed, …]) with the window it landed on put
+// first, so the tiles read as they would from there — [landed, origin, …] — and the
+// third most recent window is index 2 either way. Without a landing, the order as given.
+export function stepOrder(windows, landedId = '') {
+  const list = (Array.isArray(windows) ? windows : []).filter((e) => e && typeof e.id === 'string' && e.id);
+  if (!landedId) return list;
+  const i = list.findIndex((e) => e.id === landedId);
+  if (i <= 0) return list;
+  return [list[i], ...list.slice(0, i), ...list.slice(i + 1)];
+}

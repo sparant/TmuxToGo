@@ -88,10 +88,14 @@ export const BRIDGE_VERSION = 2;
 // the Exposé chord and the preview's show/hide, with state.exposeOpen to match;
 // setLastUsed (feature lastUsedOverlay) the "Last used" tiles as an overlay outside a
 // panel region, with state.lastUsedOpen.
+// lastUsedStep (feature lastUsedStep): the host's own Last used button as a quick
+// flip — one tap to the previous window at once, more taps (the host keeps the time)
+// stepping a highlight back through the Last used overlay, then a commit or a cancel
+// (SplitManager.hostLastUsedStep; README § Host bridge, "Last used as a quick flip").
 // reconnect (feature reconnect): the host's tunnel is back; every terminal's socket is
 // made live now (SplitManager.reconnectAll), and state.reconnecting says while one is
 // being opened or retried.
-export const COMMANDS = Object.freeze(['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw', 'setExpose', 'setPreviewShown', 'setLastUsed', 'reconnect']);
+export const COMMANDS = Object.freeze(['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw', 'setExpose', 'setPreviewShown', 'setLastUsed', 'reconnect', 'lastUsedStep']);
 // expose and pinned (feature viewControls): the tools tray's Exposé button and its
 // show/hide-pinned toggle, which only open views a host has its own buttons for.
 export const HOST_CONTROLS = Object.freeze(['status', 'tools', 'mode', 'sidebar', 'expose', 'pinned']);
@@ -111,8 +115,8 @@ export const TOOLBARS = Object.freeze(['full', 'recents']);
 // an overlay outside a panel region), panelOverlay (the profile's `panelOverlay`: the
 // region drawn over the terminals, which keep their layout; with a panel host),
 // viewControls (hostControls takes `expose` and `pinned`), reconnect (the `reconnect`
-// command and the state field `reconnecting`).
-export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect']);
+// command and the state field `reconnecting`), lastUsedStep (the `lastUsedStep` command).
+export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep']);
 // Where the toolbar row goes while a panel region is shown: TOOLBAR_PLACES (panel-region.js).
 export { TOOLBAR_PLACES };
 // Features that need the panel host.
@@ -569,6 +573,17 @@ export function createHostBridge({
           if (typeof el?.showOverlay !== 'function') return false;
           el.showOverlay();
           return true;
+        }
+        // lastUsedStep: the host's quick flip. { back: 1 } flips to the previous window;
+        // { back: n ≥ 2 } / { back: 'next' } open the Last used overlay as a picker and
+        // move its highlight (refused while a panel region is shown: the overlay is not
+        // offered there); { commit: true } selects the highlighted window or records the
+        // flip; { cancel: true } closes the picker where the flip landed.
+        case 'lastUsedStep': {
+          if (!isObj(args) || typeof manager.hostLastUsedStep !== 'function') return false;
+          const step = args.back === 'next' || (Number.isInteger(args.back) && args.back >= 2);
+          if (step && panels && panels.panel !== null) return false;
+          return manager.hostLastUsedStep(args) === true;
         }
         // Version 2: input. Each takes one argument and answers false for a bad one.
         case 'key': {

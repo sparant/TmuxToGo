@@ -1286,11 +1286,11 @@ nothing version 1 defined. This page says `bridge: 2`.
     { "type": "hello", "bridge": 2,
       "commands": ["toggleSidebar", "toggleCopyMode", "toggleTools", "openStatus", "showPanel",
                    "key", "text", "paste", "setExpose", "setPreviewShown", "setLastUsed",
-                   "reconnect"],
+                   "reconnect", "lastUsedStep"],
       "features": ["panelRegion", "profileEcho", "statusOpen", "blocked", "sidebarMode",
                    "toolbarPlace", "panelLastUsed", "toolbarSpan", "toolbarHidden", "overlayState",
-                   "lastUsedOverlay", "panelOverlay", "viewControls", "reconnect", "settings",
-                   "openSettings", "theme"],
+                   "lastUsedOverlay", "panelOverlay", "viewControls", "reconnect", "lastUsedStep",
+                   "settings", "openSettings", "theme"],
       "theme": { "name": "linen", "dark": false, "background": "#f5efe3", "…": "…" },
       "state": { "copyMode": false, "bufferCount": 0, "sidebarOpen": false, "toolsOpen": false,
                  "previewCount": 0, "previewHidden": false, "link": "live", "panel": null,
@@ -1325,7 +1325,8 @@ nothing version 1 defined. This page says `bridge: 2`.
     the `exposeOpen` state field; see *Overlays on and off*) and `lastUsedOverlay` (the
     `setLastUsed` command and the `lastUsedOpen` state field; see *Last used as an
     overlay*), `panelOverlay` (the profile field acts; see *Panel over the
-    terminals*) and `viewControls` (`hostControls` takes `expose` and `pinned`). A page without
+    terminals*), `viewControls` (`hostControls` takes `expose` and `pinned`) and `lastUsedStep`
+    (the `lastUsedStep` command; see *Last used as a quick flip*). A page without
     one of them in `features` lacks it: no `profile` message, no `statusOpen` in the state
     (treat it as unknown), `blocked` is ignored (send `insets` that clear the
     obstacles instead), `sidebar` is ignored (the sidebar follows the user's saved
@@ -1340,7 +1341,8 @@ nothing version 1 defined. This page says `bridge: 2`.
     region); without `panelOverlay` the field is ignored (a rectangle sent with it cuts the
     terminals as any region does: do not move the region while a panel field is typed in);
     without `viewControls`, `expose` and `pinned` are dropped from `hostControls` (the
-    echoed profile shows it) and the tray keeps both buttons.
+    echoed profile shows it) and the tray keeps both buttons; without `lastUsedStep` the
+    command answers `false` (keep the host's Last used button opening the overlay).
   - `state`, whenever one of the fields changes, by any route (the page's own buttons, a
     keyboard chord, tmux, the server, or a command): at most one per animation frame (with
     a 100 ms fallback while no frames are drawn), never one equal to the last one sent, and
@@ -1457,7 +1459,8 @@ and opened again if it has not answered within 2.5 s (a socket the tunnel's rest
 open but dead is otherwise never retried), a mute one is opened again at once. `true` when
 the page will; the host can then watch `link` and `reconnecting`. Feature `overlayState`: `setExpose(open)` and `setPreviewShown(shown)` (see
 *Overlays on and off*). Feature `lastUsedOverlay`: `setLastUsed(open)` (see *Last used as
-an overlay*).
+an overlay*). Feature `lastUsedStep`: `lastUsedStep({ back | commit | cancel })` (see *Last
+used as a quick flip*).
 
 **Panel region.** For a screen split in two (an open foldable: terminals in one half, a
 panel in the other, a hinge between). Code: `resources/js/panel-region.js` (geometry),
@@ -1628,6 +1631,40 @@ in another placement. Code: `resources/js/components/last-used-panel.js`.
   closes it without a pick. The tiles' slides (scrub, flick) are the panel's. The keyboard
   stays where it was.
 - *`lastUsedOpen`* (state) follows every opening and closing, by any route.
+
+**Last used as a quick flip** (feature `lastUsedStep`, still `bridge: 2`). For a host
+button whose current choice is *Last used*: a tap flips straight to the previous window, as
+the ⌃⌥L chord's single tap does, and quick further taps step back through the *Last used*
+overlay as a picker. The HOST keeps the time (its multi-tap window); the page owns the order,
+which is the chord's and the panel's (`SplitManager.mruWalkOrder`). Code:
+`SplitManager.hostLastUsedStep` in `resources/js/split-manager.js`, the arithmetic in
+`resources/js/last-used.js` (`stepIndex`, `stepOrder`).
+
+- *`command('lastUsedStep', { back: 1 })`*, the first tap: switches the focused view to the
+  most recently used other window at once (a window another view shows is skipped, so are
+  readers and marks). The visit is held back until the commit, as the chord holds it until
+  its release. `false` when there is nowhere to go. A flip still open is committed first, and
+  an open *Last used* overlay closes.
+- *`{ back: 2 }`*, a second tap within the host's window: the *Last used* overlay opens as the
+  picker with the third most recent window highlighted — index 2 of its order, which is the
+  flip's order read from where it landed (index 0 the window the flip landed on, index 1 the
+  one it came from). *`{ back: n }`* highlights index `n`, *`{ back: 'next' }`* one further
+  back; both wrap. The tiles keep their order while the picker is up and the page with the
+  highlighted tile is shown. Nothing switches or counts as a visit while stepping. `false`
+  while the profile has a usable `panelRegion` (the overlay is not offered there) or with
+  fewer than two windows to show.
+- *`{ commit: true }`*, the taps stopped: with the picker up, the highlighted window is
+  selected (the panel's tap: recorded as a visit; the window the flip passed through is not)
+  and the picker closes; without it, the flip is recorded. So A → B → A works repeatedly:
+  each committed flip makes the window it left the next flip's target. `false` with no flip
+  open.
+- *`{ cancel: true }`*: the picker closes and the view stays where the flip landed (recorded
+  as a commit of the flip alone). Escape or a tap on the scrim during a step is the same
+  cancel; a tap on a tile selects that tile at once (the step's commit, on that tile).
+- If the host says nothing for 5 s the page commits by itself (a host gone mid-sequence
+  leaves no picker up and no flip unrecorded). A chord pressed meanwhile commits the open
+  flip first. A blur does not end it (a tap on the host's button may blur the page).
+- `lastUsedOpen` follows the picker as it follows the overlay.
 
 **Panel over the terminals** (feature `panelOverlay`). For the top-and-bottom fold, where
 the host's keyboard comes up over the bottom half — the panel's half: while a panel's text

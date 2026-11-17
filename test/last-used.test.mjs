@@ -126,3 +126,41 @@ test('dots drag: the pages follow the finger, faster with many pages, so one dra
   assert.equal(pageAt(dotsPanScroll({ startScroll: 0, dx: -100, pageW: 720, n: 21, stripW: 720 }), 720, 21), 1, '400 px in: snaps forward');
   assert.equal(pageAt(dotsPanScroll({ startScroll: 0, dx: -80, pageW: 720, n: 21, stripW: 720 }), 720, 21), 0, '320 px in: snaps back');
 });
+
+// ---- the host's quick flip (lastUsedStep) ---------------------------------------
+
+import { stepIndex, stepOrder, HOST_STEP_IDLE_MS } from '../resources/js/last-used.js';
+
+test('stepIndex: back n goes to index n, next one further, both wrapping', () => {
+  assert.equal(stepIndex(1, -1, 5), 1, 'the flip');
+  assert.equal(stepIndex(2, -1, 5), 2, 'a second tap: the third most recent');
+  assert.equal(stepIndex('next', 2, 5), 3);
+  assert.equal(stepIndex('next', 3, 5), 4);
+  assert.equal(stepIndex('next', 4, 5), 0, 'wraps to where the flip landed');
+  assert.equal(stepIndex('next', 0, 5), 1);
+  assert.equal(stepIndex('next', -1, 5), 2, 'a next with no highlight starts as a second tap');
+  assert.equal(stepIndex(2, -1, 2), 0, 'two windows: the third wraps to the first');
+  assert.equal(stepIndex(7, -1, 5), 2);
+});
+
+test('stepIndex: nothing to highlight or no step is -1', () => {
+  assert.equal(stepIndex(2, -1, 0), -1);
+  assert.equal(stepIndex('next', 1, 0), -1);
+  for (const bad of [0, -1, 1.5, '2', null, undefined, 'back']) assert.equal(stepIndex(bad, -1, 5), -1, String(bad));
+});
+
+test('stepOrder: the flip\'s snapshot read from where it landed', () => {
+  const w = (id) => ({ id, session: 's' });
+  const snap = [w('@1'), w('@2'), w('@3'), w('@4')];
+  assert.deepEqual(stepOrder(snap, '@2').map((e) => e.id), ['@2', '@1', '@3', '@4'], 'third most recent stays index 2');
+  assert.deepEqual(stepOrder(snap, '').map((e) => e.id), ['@1', '@2', '@3', '@4'], 'no landing: as given');
+  assert.deepEqual(stepOrder(snap, '@1').map((e) => e.id), ['@1', '@2', '@3', '@4']);
+  assert.deepEqual(stepOrder(snap, '@9').map((e) => e.id), ['@1', '@2', '@3', '@4'], 'a landing not in it: as given');
+  assert.deepEqual(stepOrder(snap, '@4').map((e) => e.id), ['@4', '@1', '@2', '@3']);
+  assert.deepEqual(stepOrder([null, w('@1'), { id: '' }], ''), [w('@1')]);
+  assert.deepEqual(stepOrder(null, '@1'), []);
+});
+
+test('the page\'s own idle commit is well above any multi-tap window', () => {
+  assert.ok(HOST_STEP_IDLE_MS >= 3000);
+});
