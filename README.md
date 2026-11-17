@@ -2108,10 +2108,17 @@ Feature `views`, still `bridge: 2`. For an app that shows one server in several 
   and the tab is the primary view. (The one gate is `pageViewId` in `view-identity.js`.)
 - **Where a new view starts.** On its saved layout; with none, on the most recently used
   window no view shows (Pinned windows avoided while there is another), else any window no
-  view shows, else an empty state ("Every window is shown in another view.") with a **New
+  view of the same app shows, else an empty state ("Every window is shown in another view.") with a **New
   window** button.
-- **One window, one view.** A window is shown in one view at a time, as the split regions
-  of one page already are. Windows another view shows are marked as the page marks windows
+- **One window, one view — within one app.** A window is shown in one view at a time
+  among the windows of ONE app instance (the views a person sees side by side), as the
+  split regions of one page already are. It never binds anyone else: a desktop browser,
+  the ssh console and another device's app are never refused a window an app window
+  shows, never see it marked, and never refuse one — the primary view shares windows as
+  it always has. A hosted page's scope is the host's instance id (profile `instance`,
+  1 to 64 of `A–Z a–z 0–9 _ -`), or one scope per host when it gives none; a plain browser
+  has none. Each page stamps its scope on the section it beats (`scope`) and counts only
+  sections of its own scope. Within the app: Windows another view shows are marked as the page marks windows
   its other regions show (dotted: sidebar, recents, Exposé, Pinned, Last used), skipped by
   the keyboard walks and by a new split's pick, and picking one does not show it twice:
   with the profile field `focusView: true` the page posts
@@ -2135,10 +2142,10 @@ Feature `views`, still `bridge: 2`. For an app that shows one server in several 
   as at load: a secondary view's main terminal on its most recently used window no view
   shows (Pinned windows avoided while there is another), else the empty state; any other
   region likewise, else it closes. Only then does the view beat again, naming the window
-  it shows now. **The primary view** does the same check: its main terminal, on the
-  shared base session, follows its reload restore rule — the most recently visited
-  window no view shows, else it stays put (there is no empty state for it; moving it
-  moves the ssh console with it, as a reload's restore does). In the empty state a view's
+  it shows now. **The primary view's** main terminal never moves for this: it is on the
+  shared base session, which desktop browsers and the ssh console show too, and the
+  primary view is never refused a window (its other regions are checked as above). In
+  the empty state a view's
   section names no main window, so its heartbeat does not claim the one parked under
   the notice.
 
@@ -2150,6 +2157,8 @@ What the bridge carries (only on a page with `views` in `features`):
   with `0` it starts empty), and the views alive, this one included. Sent with the state.
 - Profile field `focusView` (boolean, default `false`): the app can bring another view
   forward when asked.
+- Profile field `instance` (string or `null`, default `null`): the app instance's id, the
+  scope of the one-window-one-view rule (above); echoed as applied.
 - Message `focusView` (above).
 - Feature `viewReturn`: listed with `views`; a returning view checks the other views
   before it beats again (above). No field, command or message; nothing for the app to

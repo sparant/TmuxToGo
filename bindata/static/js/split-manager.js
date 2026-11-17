@@ -1293,6 +1293,12 @@ export class SplitManager {
       now,
     });
     if (step.begin) this._beginViewReturn({ probe: true });
+    // A hosted primary page (an app's first window) says the shared section is also its
+    // app's (scope), from its first tick, so that app's other windows count its windows
+    // before its first heartbeat. A plain browser never stamps it.
+    if (!this.viewId && this.viewScope && stateStore.section(self)?.scope !== this.viewScope) {
+      stateStore.patchSection(self, { scope: this.viewScope });
+    }
     if (step.beat) {
       const ok = this.viewId
         ? this._split.beat(this._splitView(), now, { full: true, extra: { scope: this.viewScope } })
