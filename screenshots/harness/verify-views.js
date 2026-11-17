@@ -224,16 +224,17 @@ async function main() {
   check("picking in A a window B shows: A unchanged, focusView { view: 'b2' } posted",
     JSON.stringify(a2.wins) === JSON.stringify(a.wins) && sent.length === 1 && sent[0].view === 'b2' && sent[0].window === b.wins[0],
     `A ${a.wins} -> ${a2.wins}; ${JSON.stringify(sent)}`);
-  const cWas = (await view(C.page)).wins[0];
+  const cBefore = await view(C.page);
+  const cWas = cBefore.focused;
   await go(C.page, { id: b.wins[0], session: b.sessions[0] });
-  c = (await until(() => view(C.page), (v) => v.wins[0] === b.wins[0], 5000)).v;
+  c = (await until(() => view(C.page), (v) => v.wins.includes(b.wins[0]), 5000)).v;
   const nC = await notice(C.page);
   // A plain browser is the desktop: never refused a window an app window shows (the rule
   // binds only one app instance's windows; verify-primary-views.js).
-  check('C (no host) picking B\'s window: shown, no notice', c.wins[0] === b.wins[0] && !/shown in another view/i.test(nC), `C ${c.wins} "${nC}"`);
+  check('C (no host) picking B\'s window: shown, no notice', c.wins.includes(b.wins[0]) && !/shown in another view/i.test(nC), `C ${c.wins} "${nC}"`);
   // …and back where it was (A follows: in sync), so the counts below are as before.
-  await go(C.page, { id: cWas, session: c.sessions[0] });
-  await until(() => view(A.page), (v) => v.wins[0] === cWas, 5000);
+  await go(C.page, { id: cWas, session: cBefore.sessions[0] });
+  await until(() => view(A.page), (v) => JSON.stringify(v.wins) === JSON.stringify(cBefore.wins), 5000);
   await sleep(2500);
 
   // --- marks and counts ----------------------------------------------------------

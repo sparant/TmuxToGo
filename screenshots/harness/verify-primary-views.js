@@ -90,7 +90,16 @@ async function main() {
   await sleep(4000);   // P has beaten (claimed its window in the store)
 
   let d = await view(D.page), p = await view(P.page);
-  check('D and P start on different windows', d.win && p.win && d.win !== p.win, `D ${d.win} P ${p.win}`);
+  // A new named view does not avoid the desktop's window (nothing of the desktop's is
+  // claimed): it may start on it. Move D off for the checks below.
+  if (d.win === p.win) {
+    const w = await other(D.page, [p.win]);
+    await go(D.page, w);
+    await until(() => view(D.page), (v) => v.win === w.win, 6000);
+    await sleep(2000);
+    d = await view(D.page);
+  }
+  check('D and P on different windows', d.win && p.win && d.win !== p.win, `D ${d.win} P ${p.win}`);
   const st = await P.page.evaluate(() => window.splitManager._split.store.state['split@b2']);
   check('P has written its section (the claim the desktop must not honour)', !!st && !!st.at, JSON.stringify(st && { at: st.at, w: st.primaryWindowId }));
   check('D marks no window as shown in another view', (await marked(D.page)).length === 0, JSON.stringify(await marked(D.page)));
