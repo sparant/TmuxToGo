@@ -51,10 +51,10 @@
 // BREAK=toolbarplace serves panel-host.js with the field ignored: part 4 must fail.
 //
 // Part 5 — the windows sidebar in a wide region lists each session's windows in two
-// columns (sidebar.js, `columns: 260px 2` under :host(.wt-panel-region)), with 13
+// columns (sidebar.js, a two-track grid under :host(.wt-panel-region)), with 13
 // and more windows over the sessions in the "all" view: in the app's propped geometry (669×951,
-// region 0,496 585×421, toolbar in the region) two columns, down then across (DOM order
-// = left column top to bottom, then the right), no row wider than the list and no
+// region 0,496 585×421, toolbar in the region) two columns, across then down (DOM order
+// = left, right, next row), no row wider than the list and no
 // sideways scroll, the active row on screen, the drop gap read in the column under the
 // pointer, a filter that leaves one row shows it at the top left; in the laptop pose
 // (a 540 px region) one column. BREAK=onecol serves sidebar.js without the columns:
@@ -236,7 +236,7 @@ async function newPage(browser, opts, profile, errors) {
   if (process.env.BREAK === 'onecol') {
     await ctx.route('**/js/components/sidebar.js', async (route) => {
       const res = await route.fetch();
-      const body = (await res.text()).replace('columns: 260px 2;', '');
+      const body = (await res.text()).replace('display: grid;\n      grid-template-columns: repeat(auto-fill, minmax(max(260px, calc((100% - 16px) / 2)), 1fr));', 'display: block;');
       await route.fulfill({ response: res, body });
     });
   }
@@ -751,13 +751,12 @@ async function part5(browser, errors) {
       const colsOk = L.lists.filter((l) => l.rows.length >= 2).every((l) => lefts(l).length === c.cols);
       check(`${c.label}: each session's list has ${c.cols} column(s) at a ${Math.round(L.box.width)} px wide sidebar`, colsOk,
         JSON.stringify(L.lists.map((l) => [l.sess, lefts(l)])));
-      // Down then across: in DOM order the column never moves left, and within a column rows go down.
-      const order = L.lists.every((l) => l.rows.every((r, i) => i === 0 || r.x > l.rows[i - 1].x || (r.x === l.rows[i - 1].x && r.y > l.rows[i - 1].y)));
-      const leftFirst = c.cols === 1 || L.lists.filter((l) => l.rows.length >= 2).every((l) => {
-        const n = l.rows.filter((r) => r.x === lefts(l)[0]).length;
-        return n >= Math.ceil(l.rows.length / 2) && n <= Math.ceil(l.rows.length / 2) + 1;
-      });
-      check(`${c.label}: windows read down then across (the first half on the left)`, order && leftFirst,
+      // Across then down: in DOM order a row never moves up, and within one row it moves right;
+      // with two columns the even windows are on the left and the odd ones on the right.
+      const order = L.lists.every((l) => l.rows.every((r, i) => i === 0 || r.y > l.rows[i - 1].y + 1 || (Math.abs(r.y - l.rows[i - 1].y) <= 1 && r.x > l.rows[i - 1].x)));
+      const leftFirst = c.cols === 1 || L.lists.filter((l) => l.rows.length >= 2).every((l) =>
+        l.rows.every((r, i) => r.x === lefts(l)[i % 2]));
+      check(`${c.label}: windows read across then down (0 left, 1 right, 2 under 0)`, order && leftFirst,
         JSON.stringify(big?.rows.map((r) => [r.text, r.x, r.y])));
       const inside = all.every((r) => r.x >= L.box.x - 1 && r.x + r.width <= L.box.x + L.box.width + 1);
       check(`${c.label}: no row wider than the list, no sideways scroll`, inside && L.hScroll <= 1 && L.lists.every((l) => l.sw <= l.cw + 1),
@@ -778,7 +777,7 @@ async function part5(browser, errors) {
           return { first, at: sb._dropIndexAt(r.top + 2, l, r.left + 20), end: sb._dropIndexAt(r.bottom + 400, l, r.left + 20), n: rows.length,
             leftEnd: sb._dropIndexAt(rows[first - 1].getBoundingClientRect().bottom + 2, l, rows[0].getBoundingClientRect().left + 20) };
         });
-        check(`${c.label}: the drop gap is read in the column under the pointer`, gap.first > 0 && gap.at === gap.first && gap.end === gap.n && gap.leftEnd === gap.first,
+        check(`${c.label}: the drop gap is read in the column under the pointer`, gap.first === 1 && gap.at === 1 && gap.end === gap.n && gap.leftEnd === Math.min(2, gap.n),
           JSON.stringify(gap));
         await page.screenshot({ path: '/src/screenshots/verify/panel-propped-two-columns.png' });
         // A filter that leaves one row: it shows at the top left of its list.

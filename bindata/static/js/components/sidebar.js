@@ -347,20 +347,21 @@ class WebtmuxSidebar extends LitElement {
     /* In a native host's panel region the sidebar can be far wider than a sidebar
        (the bottom half of a foldable propped on a table): there each session's list
        flows into as many columns of at least WIN_COL_MIN (260px) as fit, at most two
-       — decided by the list's own width, not by any pose. Down then across: the
-       first half of the windows in the left column, the rest in the right, so DOM
-       order (↑/↓ browse, type-ahead, the drop line) still reads in window order.
-       The "+" row spans both columns, under them. One column when narrower. */
+       — decided by the list's own width, not by any pose. Across then down: window
+       0 on the left, 1 on the right, 2 under 0, and so on, so the list reads like
+       text and DOM order (↑/↓ browse, type-ahead, the drop line) is window order.
+       The track's minimum is the larger of 260px and half the list, which is what
+       caps it at two. The "+" row spans both columns, under them. One column when
+       narrower. */
     :host(.wt-panel-region) .window-tabs {
-      display: block;
-      columns: 260px 2;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(max(260px, calc((100% - 16px) / 2)), 1fr));
       column-gap: 16px;
+      row-gap: 4px;
+      align-items: start;
     }
-    :host(.wt-panel-region) .window-tabs > * {
-      break-inside: avoid;
-      margin-bottom: 4px;
-    }
-    :host(.wt-panel-region) .window-tabs > .plus-row { column-span: all; }
+    :host(.wt-panel-region) .window-tabs > * { min-width: 0; }
+    :host(.wt-panel-region) .window-tabs > .plus-row { grid-column: 1 / -1; }
 
     /* Working-status dot — the same stoplight the recents tabs, the preview tiles and
        Exposé show, read from the same @wt_working value: green = working, green ring
@@ -1941,8 +1942,9 @@ class WebtmuxSidebar extends LitElement {
   // The insertion gap for pointer-Y within `container`: the first row whose vertical
   // midpoint is below the pointer marks the gap ABOVE it; past every row => after
   // the last (end). Scoped to one list — the tree has several. A list in two
-  // columns (the panel region): only the column under pointer-X counts, and past its
-  // last row is the gap after that row.
+  // columns (the panel region, filled across then down): only the column under
+  // pointer-X counts — the gap is above the first row of that column the pointer is
+  // over or above — and below every row of the column is the end of the list.
   _dropIndexAt(y, container, x) {
     const scope = container || this.renderRoot;
     const rows = [...scope.querySelectorAll('.window-tab[data-widx]')];
@@ -1959,7 +1961,7 @@ class WebtmuxSidebar extends LitElement {
       if (y < r.top + r.height / 2) return i;
       last = i;
     }
-    return col !== null ? last + 1 : rows.length;
+    return rows.length;
   }
 
   // The dragged window id from the drop event's dataTransfer (robust fallback).
