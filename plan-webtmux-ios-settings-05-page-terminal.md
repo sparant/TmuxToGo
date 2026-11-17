@@ -1,6 +1,6 @@
 # plan-webtmux-ios-settings-05-page-terminal — the terminal's mouse, scroll, theme, font and renderer options become registry settings the host can take over
 
-**Status:** READY FOR LANDING — 8 of 10 tasks (the operator's verification and the landing remain) — 2026-11-16
+**Status:** COMPLETE — verified and landed 2026-11-16
 **Kind:** subplan of plan-webtmux-ios-settings.md
 **ETA:** T+3h 45m (wait 2h: the operator's verification; work 15m: land); launch: 2026-11-16 (T0, after 07)
 **Master:** `/workspace/webtmux-ios/plan-webtmux-ios-settings.md` (the master lives in the app repo)

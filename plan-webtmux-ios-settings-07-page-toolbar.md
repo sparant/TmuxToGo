@@ -1,6 +1,6 @@
 # plan-webtmux-ios-settings-07-page-toolbar — the toolbar's options become registry settings and the expanded tools become registry actions a host can draw as a menu
 
-**Status:** READY FOR LANDING — 9 of 11 tasks (the operator's verification and the landing remain) — 2026-11-16
+**Status:** COMPLETE — verified and landed 2026-11-16
 **Kind:** subplan of plan-webtmux-ios-settings.md
 **ETA:** T+4h 30m (wait 2h: the operator's verification; work 15m: land); launch: 2026-11-16 (T0, after 04)
 **Master:** `/workspace/webtmux-ios/plan-webtmux-ios-settings.md` (the master lives in the app repo)
