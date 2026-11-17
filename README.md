@@ -154,6 +154,11 @@ A Mac-style Exposé of every window, 9 (or 4) at a time. Filter by name, scroll 
 
 - Ctrl+Alt+F (tmux's `f`, find-window) opens it across every session; press again to close. On a Mac, spread two fingers on the trackpad to open, pinch to close.
 - **Grid** in the header picks 3×3 (default) or 2×2, and is remembered.
+- Where room is short — a panel region, a box under 600 px high or 700 px wide, or a touch
+  screen — the header is one row: the filter field, the count and an options button (⚙ sliders,
+  "Exposé options"). Show, Search, Grid and Sort are in the sheet it opens over the tiles (×, a
+  tap outside or Esc closes it), and a dot on the button says one of them is not at its default
+  (every window, names only, 3×3, session order). The keys still work; the tiles get the height.
 - Live thumbnails; click, or arrows + Enter, to switch to a window.
 - Type to filter by name, optionally searching captured window content too.
 - Linked windows appear once; sort by session or recency.
@@ -1268,7 +1273,7 @@ nothing version 1 defined. This page says `bridge: 2`.
       "commands": ["toggleSidebar", "toggleCopyMode", "toggleTools", "openStatus", "showPanel",
                    "key", "text", "paste"],
       "features": ["panelRegion", "profileEcho", "statusOpen", "blocked", "sidebarMode",
-                   "toolbarPlace", "panelLastUsed", "settings", "theme"],
+                   "toolbarPlace", "panelLastUsed", "settings", "openSettings", "theme"],
       "theme": { "name": "linen", "dark": false, "background": "#f5efe3", "…": "…" },
       "state": { "copyMode": false, "bufferCount": 0, "sidebarOpen": false, "toolsOpen": false,
                  "previewCount": 0, "previewHidden": false, "link": "live", "panel": null,
@@ -1311,6 +1316,9 @@ nothing version 1 defined. This page says `bridge: 2`.
     and the layout the page made of it, the same shapes as in `hello`.
     `{ "type": "profile", "profile": { … }, "layout": { … } }`. Before `hello` there is no
     `profile` message: `hello` carries the profile.
+  - `openSettings` (feature `openSettings`, listed with `settings`), when the user presses a
+    page control that stands for a settings group the app draws (see *Settings*):
+    `{ "type": "openSettings", "group": "expose" }`. Open the native settings on that group.
 - **App → page, after load** (`evaluateJavaScript`), on the frozen global
   `window.webtmuxHost`:
   - `setProfile(p)` replaces the whole profile (fields left out go back to their defaults)
@@ -1651,11 +1659,17 @@ same value are the same write and the same message.
   `max` can change from one message to the next (a limit that follows the window's size, a
   list probed in this browser): draw from the latest.
 - *Exposé* (group `expose`): `expose.statusFilter` (Show: `all`, `working`, `background`,
-  `attention`, `idle`; `inView`), `expose.searchBuffers` (Search: `false` names, `true` names
+  `attention`, `idle`), `expose.searchBuffers` (Search: `false` names, `true` names
   and output), `expose.grid` (`2` or `3`, the N of N×N), `expose.sort` (`session`, `recent`);
-  all `shared`. With `expose` in `hostSettings`, Exposé's header is one short row: the title,
-  the count, the filter and Show as one compact menu; Search, Grid and Sort are not drawn, nor
-  (on touch) the key hints. On touch the filter is a text field: a tap on it puts the keyboard
+  all `shared`; none is `inView` (Show was, until the compact header). Exposé draws a compact
+  header — one row: the filter field, the count and an options button (`id`/`part`
+  `expose-options`, named "Exposé options") — in a panel region, in a box under 600 px high or
+  700 px wide, on a coarse primary pointer, and with `expose` in `hostSettings`; Show, Search,
+  Grid and Sort are not drawn in it, nor the key hints. Without `expose` in `hostSettings` the
+  button opens an in-page sheet with the four options (the same controls, through the same
+  registry). With it, the button posts `{ "type": "openSettings", "group": "expose" }` and
+  opens nothing in the page: open your settings on the Exposé group, Show included. The filter
+  is a text field: a tap on it puts the keyboard
   there (`inputTarget: field`), so the app hands over the system keyboard, as for the find
   field. Typed text the app sends with `command('text', …)` still goes to the terminal, as
   *Input* says; `command('key', …)` reaches the filter once Exposé has been tapped, as a real

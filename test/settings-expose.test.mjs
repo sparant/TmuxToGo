@@ -25,11 +25,11 @@ const make = (init) => {
   return { stateStore, s: createSettings({ groups: [exposeGroup], deps: { stateStore } }) };
 };
 
-test('the four entries: ids, kinds, scope, inView only for Show', () => {
+test('the four entries: ids, kinds, scope, none inView (the compact header draws only the filter)', () => {
   const { s } = make();
   const e = s.snapshot().entries;
   assert.deepEqual(e.map((x) => [x.id, x.kind, x.scope, x.inView]), [
-    ['expose.statusFilter', 'choice', 'shared', true],
+    ['expose.statusFilter', 'choice', 'shared', false],
     ['expose.searchBuffers', 'choice', 'shared', false],
     ['expose.grid', 'choice', 'shared', false],
     ['expose.sort', 'choice', 'shared', false],

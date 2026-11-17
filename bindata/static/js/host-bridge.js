@@ -7,6 +7,7 @@
 //                             { type: 'hello', bridge: 2, commands: [...], features: [...], state }
 //                             { type: 'state', state }   (on change, one per frame)
 //                             { type: 'profile', profile, layout }   (after each setProfile)
+//                             { type: 'openSettings', group }   (feature openSettings)
 //   app → page, after load    window.webtmuxHost.setProfile(p)
 //                             window.webtmuxHost.command(name, args) → true | false
 //                             window.webtmuxHost.getProfile() / getLayout()
@@ -17,6 +18,13 @@
 // runAction, getSettings(), the `settings` message (after hello, then on change, one
 // per frame) and the profile field hostSettings (the groups the host draws itself).
 // Without a registry none of it is there and hello is as before.
+//
+// openSettings (feature `openSettings`, with settings): a page control that stands for
+// a group the host draws (Exposé's options button, with 'expose' in hostSettings)
+// asks the host to open its settings on that group: { type: 'openSettings', group }.
+// The page raises a cancelable window event 'webtmux-open-settings' { detail: { group } };
+// the installed bridge posts the message and cancels the event, so the control knows
+// it was handled (else it draws its own in-page options).
 //
 // Theme (feature `theme`, still bridge 2): hello.theme, then a `theme` message
 // { type: 'theme', theme } whenever the applied terminal theme changes (the page's
@@ -72,6 +80,9 @@ const PANEL_FEATURES = Object.freeze(['panelRegion', 'blocked', 'toolbarPlace', 
 // With a settings registry: the feature, and the two commands, appended to the lists.
 export const SETTINGS_FEATURE = 'settings';
 export const SETTINGS_COMMANDS = Object.freeze(['setSetting', 'runAction']);
+// With a settings registry too: the page may ask the host to open its settings on a
+// group the host draws (bridge.openSettings, the `openSettings` message).
+export const OPEN_SETTINGS_FEATURE = 'openSettings';
 // With a theme source: the feature (hello.theme and the `theme` message).
 export const THEME_FEATURE = 'theme';
 // At most this many blocked rectangles are kept (the first ones that are valid).
@@ -304,7 +315,7 @@ export function createHostBridge({
     // blocked need the panel host (always there on the real page).
     const hello = { type: 'hello', bridge: BRIDGE_VERSION, commands: [...COMMANDS, ...(settings ? SETTINGS_COMMANDS : [])] };
     hello.features = FEATURES.filter((f) => panels || !PANEL_FEATURES.includes(f));
-    if (settings) hello.features.push(SETTINGS_FEATURE);
+    if (settings) hello.features.push(SETTINGS_FEATURE, OPEN_SETTINGS_FEATURE);
     const t = readTheme();
     if (t) {
       hello.features.push(THEME_FEATURE);
@@ -467,6 +478,19 @@ export function createHostBridge({
     getSettings() {
       return settings && manager ? copy(settings.snapshot()) : null;
     },
+
+    // A page control asks the host to open its settings on `group` (feature
+    // openSettings): posted, and true, only for a group the host draws (in the
+    // profile's hostSettings) once hello has gone; false otherwise, and the control
+    // draws its own options. The settings message with `current` still follows as
+    // usual; this only says "the user asked for these now".
+    openSettings(group) {
+      if (!settings || !announced || typeof group !== 'string') return false;
+      if (!Array.isArray(profile.hostSettings) || !profile.hostSettings.includes(group)) return false;
+      flushSettings();
+      post({ type: 'openSettings', group });
+      return true;
+    },
   };
   return bridge;
 }
@@ -516,6 +540,11 @@ export function installHostBridge(win = globalThis) {
   // Exposé opening or closing changes `current` with no toolbar change (full screen,
   // outside a panel region): tell the registry.
   win.addEventListener?.('webtmux-expose-open', () => pageSettings.notify());
+  // A page control asks for the host's settings on a group it draws (Exposé's
+  // options button): post openSettings and tell the control it was handled.
+  win.addEventListener?.('webtmux-open-settings', (ev) => {
+    if (bridge.openSettings(ev?.detail?.group)) ev.preventDefault?.();
+  });
   const api = {
     version: BRIDGE_VERSION,
     setProfile: (p) => bridge.setProfile(p),

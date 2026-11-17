@@ -3,9 +3,10 @@
 // sees the same. Exposé draws them from the registry and changes them only through
 // settings.set; it re-reads them in its store subscription.
 //
-// Show (`expose.statusFilter`) is `inView`: the page keeps drawing it in Exposé's
-// header, as one compact control beside the filter, even while a host has taken the
-// group over (the user's decision, 2026-11-16).
+// None of them is `inView`. Show used to be (one compact menu beside the filter while
+// a host had taken the group over); since 2026-11-16 the compact header shows only the
+// filter and an options button (the user: "we only need the type filter visible"), so
+// a host that takes the group over draws Show too (the button opens its settings).
 import { STATUS_FILTERS, normalizeStatusFilter } from '../stoplight.js';
 import { GRID_SIZES, normalizeGrid } from '../expose-density.js';
 
@@ -38,7 +39,6 @@ export const exposeGroup = Object.freeze({
       help: 'Which windows Exposé shows, by what they are doing.',
       kind: 'choice',
       scope: 'shared',
-      inView: true,
       options: STATUS_FILTERS.map((f) => ({ value: f.id, label: f.label })),
       read: readStatusFilter,
       write: (deps, v) => patch(deps, 'statusFilter', v, readStatusFilter(deps)),

@@ -561,7 +561,7 @@ test('the profile reaches the sidebar too, on attach and on every setProfile, an
 
 import { createSettings } from '../resources/js/settings-registry.js';
 import { exposeGroup } from '../resources/js/settings/expose.js';
-import { SETTINGS_COMMANDS } from '../resources/js/host-bridge.js';
+import { SETTINGS_COMMANDS, OPEN_SETTINGS_FEATURE } from '../resources/js/host-bridge.js';
 
 function settingsStore(init = {}) {
   const state = JSON.parse(JSON.stringify(init));
@@ -594,7 +594,8 @@ test('settings: hello lists the feature and the two commands after the others; w
   await tick();
   assert.deepEqual(h.msgs[0].commands, [...COMMANDS, 'setSetting', 'runAction']);
   assert.deepEqual([...SETTINGS_COMMANDS], ['setSetting', 'runAction']);
-  assert.equal(h.msgs[0].features.at(-1), 'settings');
+  assert.deepEqual(h.msgs[0].features.slice(-2), ['settings', 'openSettings']);
+  assert.equal(OPEN_SETTINGS_FEATURE, 'openSettings');
   assert.deepEqual(h.msgs[0].profile.hostSettings, []);
   const plain = recorder();
   const b2 = createHostBridge({ handler: plain, schedule: frames().schedule });
@@ -602,6 +603,8 @@ test('settings: hello lists the feature and the two commands after the others; w
   await tick();
   assert.deepEqual(plain.msgs[0].commands, [...COMMANDS]);
   assert.equal(plain.msgs[0].features.includes('settings'), false);
+  assert.equal(plain.msgs[0].features.includes('openSettings'), false);
+  assert.equal(b2.openSettings('expose'), false);
   assert.equal('hostSettings' in plain.msgs[0].profile, false);
   assert.equal(b2.command('setSetting', { id: 'expose.grid', value: 2 }), false);
   assert.equal(b2.getSettings(), null);
@@ -869,4 +872,22 @@ test('theme: the installed bridge reports the theme the page applied, not one me
   bridge.attach(fakePage().manager);
   await tick();
   assert.equal(h.msgs[0].theme.name, 'classic');
+});
+
+test('openSettings: posted only for a group the host draws, after hello; false otherwise', async () => {
+  const { h, b, manager } = settingsPage();
+  assert.equal(b.openSettings('expose'), false, 'before hello');
+  b.attach(manager);
+  await tick();
+  const sent = () => h.msgs.filter((m) => m.type === 'openSettings');
+  assert.equal(b.openSettings('expose'), false, 'expose not in hostSettings');
+  assert.equal(sent().length, 0);
+  b.setProfile({ hostSettings: ['expose'] });
+  assert.equal(b.openSettings('expose'), true);
+  assert.deepEqual(sent(), [{ type: 'openSettings', group: 'expose' }]);
+  assert.equal(b.openSettings('zz'), false, 'a known group the host does not draw');
+  for (const bad of [undefined, null, 7, {}, 'nope']) assert.equal(b.openSettings(bad), false);
+  assert.equal(sent().length, 1);
+  b.setProfile({});
+  assert.equal(b.openSettings('expose'), false, 'given back');
 });

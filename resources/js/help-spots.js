@@ -185,7 +185,8 @@ const EXPOSE = [
     keys: [C('F', 'close'), R('a–z', 'filter'), R('Esc', 'clear, then close')],
     find: ex('.head'),
     details: [
-      { id: 'ex.filter', title: 'Filter', text: 'Type anywhere to filter tiles by name; ⌫ deletes.', find: (m) => q(m.expose, '.head .filter') || q(m.expose, '.head .typehint') },
+      { id: 'ex.filter', title: 'Filter', text: 'Type anywhere to filter tiles by name; ⌫ deletes.', find: (m) => q(m.expose, '.head .filter') || q(m.expose, '.head .typehint') || q(m.expose, '.head .filter-field') },
+      { id: 'ex.options', title: 'Options', text: 'Show, Search, Grid and Sort (a dot: one is not at its default).', find: ex('.head .opts') },
       { id: 'ex.show', title: 'Show', text: 'Only windows in one state (working, background, needs you, idle).', find: ex('.head .sort:nth-child(6)') },
       { id: 'ex.search', title: 'Search', text: 'Names only, or names + each window’s captured output.', find: ex('.head .sort:nth-child(7)') },
       { id: 'ex.gridsize', title: 'Grid', text: '2×2 or 3×3 windows per screen.', keys: [C('F', IS_MAC ? 'or pinch: close' : 'close')], find: ex('.head .sort:nth-child(8)') },

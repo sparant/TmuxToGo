@@ -22,17 +22,19 @@
 //       and the same pushed value;
 //     • a change made in a second browser context on the same tmux server is pushed;
 //     • bad ids, values and shapes answer false; runAction of an unknown id is false;
+//     • on touch Exposé draws the compact header (expose-compact.js): the option
+//       buttons above are pressed in the sheet its options button opens;
 //     • hostSettings ['expose']: the header is one row at most HEADER_MAX px high,
-//       Search, Grid and Sort are not drawn, no key hints on touch, Show is one
-//       compact menu on the same row and changing it writes through the registry;
+//       no option rows, no key hints, no Show menu; the filter field and the options
+//       button on the row, and the button posts openSettings (no sheet);
 //       a tap on the filter field reports inputTarget 'field', and typing (the system
 //       keyboard the host hands over) filters the tiles, as does command('key');
-//       hostSettings [] again draws every control.
+//       hostSettings [] again: the button opens the sheet with every control.
 //   expose-book    720×1100 touch, Exposé in a bottom panel region (the open Duo):
 //     • showPanel('expose'): current 'expose'; setSetting grid 2 changes the rows,
 //       rebuilding the grid once; hostSettings ['expose']: one row at most HEADER_MAX
 //       px, the filter field takes typing and filters the tiles.
-//   no-host        every control drawn as before, no global, no select, no field.
+//   no-host        no global; compact on touch, the sheet holds every control and its Grid works.
 //   sidebar-desk   1400×860, a host with buttons (no region, no floating): the group's
 //     entries; current 'sidebar' when open; setSetting('sidebar.tree', 'all') lists
 //     every session; one code path for session|all, float|mount, pin|auto; a second
@@ -97,8 +99,8 @@ function check(name, ok, detail = '') {
 }
 setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 1500000).unref();
 
-// The hosted header's height limit, CSS px: one row (the filter field and the Show
-// menu, about 24 px, plus the title's line). The four-row header is ~150 px.
+// The compact header's height limit, CSS px: one row (the filter field and the options
+// button, 28 px). The four-row header is ~150 px.
 const HEADER_MAX = 36;
 
 // The registry's groups, in the order the page lists them (each group subplan adds its own).
@@ -228,6 +230,8 @@ const exposeView = (page) => page.evaluate(() => {
   const labels = [...(sr?.querySelectorAll('.head .sort .lbl') || [])].filter(vis).map((l) => l.textContent.trim());
   const chip = sr?.querySelector('.show-chip');
   const field = sr?.querySelector('.filter-field');
+  const opts = sr?.querySelector('.head .opts');
+  const or = opts?.getBoundingClientRect();
   const cr = chip?.getBoundingClientRect();
   return {
     open: !!ex?.open, region: !!ex?.region, density: ex?.density, hostSettings: ex?.hostSettings,
@@ -236,13 +240,22 @@ const exposeView = (page) => page.evaluate(() => {
     keyHint: [...(sr?.querySelectorAll('.head kbd') || [])].some(vis),
     chip: vis(chip), chipInRow: !!(cr && hr && cr.top >= hr.top - 1 && cr.bottom <= hr.bottom + 1),
     select: !!sr?.querySelector('.show-chip select'), field: vis(field),
+    opts: vis(opts), optsInRow: !!(or && hr && or.top >= hr.top - 1 && or.bottom <= hr.bottom + 1),
+    sheet: vis(sr?.querySelector('.sheet')),
+    sheetLabels: [...(sr?.querySelectorAll('.sheet .sort .lbl') || [])].map((l) => l.textContent.trim()),
     query: ex?._query ?? null,
   };
 });
-// Press one of the header's segmented buttons by group label and button text.
+// Press one of the header's segmented buttons by group label and button text — in the
+// compact header's options sheet (opened first) when the header is compact.
 const pressHeader = (page, group, text) => page.evaluate(([g, t]) => {
-  const sr = document.querySelector('webtmux-expose')?.shadowRoot;
-  for (const s of sr?.querySelectorAll('.head .sort') || []) {
+  const ex = document.querySelector('webtmux-expose');
+  const sr = ex?.shadowRoot;
+  if (sr?.querySelector('.head.compact') && !sr.querySelector('.sheet')) {
+    sr.querySelector('.head .opts')?.click();
+    ex.performUpdate?.();
+  }
+  for (const s of sr?.querySelectorAll('.head .sort, .sheet .sort') || []) {
     if (s.querySelector('.lbl')?.textContent.trim() !== g) continue;
     const b = [...s.querySelectorAll('button')].find((x) => x.textContent.trim() === t);
     if (b) { b.click(); return true; }
@@ -372,15 +385,14 @@ async function exposeClosedPart(browser, errors) {
     hv.headH !== null && hv.headH <= HEADER_MAX, JSON.stringify({ hosted: hv.headH, plain: plainView.headH }));
   check(`${label}: hosted, Search, Grid and Sort are not drawn, nor the key hints`,
     !hv.labels.some((l) => ['Search', 'Grid', 'Sort'].includes(l)) && !hv.keyHint, JSON.stringify(hv.labels));
-  check(`${label}: hosted, Show is one compact menu on the same row, and a filter field`, hv.chip && hv.chipInRow && hv.select && hv.field, JSON.stringify(hv));
-  const n0 = (await calls(page)).length;
-  await page.locator('webtmux-expose .show-chip select').selectOption('working');
-  const byChip = (await calls(page)).slice(n0);
-  check(`${label}: the Show menu writes through settings.set and is pushed`,
-    byChip.length === 1 && byChip[0].id === 'expose.statusFilter' && byChip[0].value === 'working' && !!(await pushedValue(page, 'expose.statusFilter', 'working')),
-    JSON.stringify(byChip));
-  await cmd(page, 'setSetting', { id: 'expose.statusFilter', value: 'all' });
+  check(`${label}: hosted, no Show menu; the filter field and the options button on the row`, !hv.chip && !hv.select && hv.field && hv.opts && hv.optsInRow, JSON.stringify(hv));
+  check(`${label}: the host taking the group over closes the page's options sheet`, !hv.sheet);
+  const nOpen = (await msgs(page)).filter((m) => m.type === 'openSettings').length;
+  await page.locator('webtmux-expose .head .opts').tap();
   await sleep(400);
+  const opened = (await msgs(page)).filter((m) => m.type === 'openSettings').slice(nOpen);
+  check(`${label}: hosted, the options button posts openSettings for 'expose' and opens no sheet`,
+    opened.length === 1 && opened[0].group === 'expose' && !(await exposeView(page)).sheet, JSON.stringify(opened));
 
   // ---- the filter field takes the keyboard ----
   const total = (await exposeView(page)).tiles;
@@ -410,8 +422,12 @@ async function exposeClosedPart(browser, errors) {
   await setProfile(page, CLOSED);
   await sleep(500);
   const back = await exposeView(page);
-  check(`${label}: hostSettings [] again draws every control (Show, Search, Grid, Sort)`,
-    JSON.stringify(back.labels) === JSON.stringify(['Show', 'Search', 'Grid', 'Sort']) && !back.select && !back.field, JSON.stringify(back.labels));
+  await page.locator('webtmux-expose .head .opts').tap();
+  await sleep(400);
+  const backSheet = await exposeView(page);
+  check(`${label}: hostSettings [] again: the options button opens the sheet with every control (Show, Search, Grid, Sort)`,
+    back.opts && backSheet.sheet && JSON.stringify(backSheet.sheetLabels) === JSON.stringify(['Show', 'Search', 'Grid', 'Sort']) && !back.select,
+    JSON.stringify({ labels: backSheet.sheetLabels, sheet: backSheet.sheet }));
   await ctx.close();
 }
 
@@ -443,7 +459,7 @@ async function exposeBookPart(browser, errors) {
   await sleep(600);
   const hv = await exposeView(page);
   check(`${label}: hosted, the header in the half view is one row ≤ ${HEADER_MAX}px (was ${plainView.headH}px)`,
-    hv.region && hv.headH !== null && hv.headH <= HEADER_MAX && hv.chipInRow && hv.field
+    hv.region && hv.headH !== null && hv.headH <= HEADER_MAX && hv.optsInRow && hv.field
     && !hv.labels.some((l) => ['Search', 'Grid', 'Sort'].includes(l)) && !hv.keyHint, JSON.stringify({ hosted: hv.headH, plain: plainView.headH, labels: hv.labels }));
   check(`${label}: taking the settings over keeps the tiles (${plainView.tiles})`, plainView.tiles > 0 && hv.tiles === plainView.tiles,
     JSON.stringify({ before: plainView.tiles, after: hv.tiles }));
@@ -464,9 +480,12 @@ async function noHostPart(browser, errors) {
   const g = await page.evaluate(() => ({ host: 'webtmuxHost' in window, ok: !!window.splitManager }));
   await openExposeFull(page);
   const v = await exposeView(page);
-  check(`${label}: no global, and every control drawn as before (Show, Search, Grid, Sort, no menu, no field)`,
-    !g.host && g.ok && JSON.stringify(v.labels) === JSON.stringify(['Show', 'Search', 'Grid', 'Sort']) && !v.select && !v.field,
-    JSON.stringify({ g, labels: v.labels, select: v.select, field: v.field }));
+  await page.locator('webtmux-expose .head .opts').tap();
+  await sleep(400);
+  const vs = await exposeView(page);
+  check(`${label}: no global; on touch the compact header, and its sheet holds every control (Show, Search, Grid, Sort; no menu)`,
+    !g.host && g.ok && v.opts && v.field && vs.sheet && JSON.stringify(vs.sheetLabels) === JSON.stringify(['Show', 'Search', 'Grid', 'Sort']) && !v.select,
+    JSON.stringify({ g, labels: vs.sheetLabels, sheet: vs.sheet, select: v.select }));
   const n0 = (await calls(page)).length;
   await pressHeader(page, 'Grid', '2×2');
   await sleep(400);

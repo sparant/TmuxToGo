@@ -22,7 +22,8 @@ import { matchesWords, appendChar, backspace, phraseText } from '../search.js';
 import { stateStore } from '../state-store.js';
 import { settings } from '../settings-registry.js';
 import { xtermTheme, loadTheme } from '../term-theme.js';
-import { GRID_SIZES, normalizeGrid } from '../expose-density.js';
+import { GRID_SIZES, DEFAULT_GRID, normalizeGrid } from '../expose-density.js';
+import { exposeCompact, exposeNonDefault, EXPOSE_DEFAULTS } from '../expose-compact.js';
 import {
   paintWorkClass, workLabel, workTip, WORK_LEGEND,
   STATUS_FILTERS, normalizeStatusFilter, matchesStatus,
@@ -36,6 +37,13 @@ import {
 } from '../content-bounds.js';
 
 const N_MAX_TILES = 24;
+// The compact header's tile rows never get shorter than this (CSS px); more rows scroll.
+const COMPACT_MIN_ROW = 80;
+// The options button's glyph: three sliders.
+const SLIDERS = html`<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+  <line x1="2" y1="4" x2="14" y2="4" /><line x1="2" y1="8" x2="14" y2="8" /><line x1="2" y1="12" x2="14" y2="12" />
+  <circle cx="10.5" cy="4" r="1.7" fill="currentColor" /><circle cx="5.5" cy="8" r="1.7" fill="currentColor" /><circle cx="9" cy="12" r="1.7" fill="currentColor" />
+</svg>`;
 const XTERM_CSS = 'https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.min.css';
 
 class WebtmuxExpose extends LitElement {
@@ -62,9 +70,16 @@ class WebtmuxExpose extends LitElement {
     // when another client changes it.
     _statusFilter: { state: true },
     // The settings groups a native host draws itself (host bridge `hostSettings`).
-    // With 'expose' in it the header is one row: title, count, the filter and Show
-    // (a compact menu, its `inView` entry); Search, Grid and Sort are the host's.
+    // With 'expose' in it the header is the compact one and its options button asks
+    // the host to open its own settings on the group (README § Host bridge, Settings).
     hostSettings: { type: Array },
+    // The overlay's box, CSS px ({ w, h }; 0 before it is measured), and whether the
+    // primary pointer is coarse: with the region and hostSettings they decide the
+    // compact header (expose-compact.js).
+    _box: { state: true },
+    _coarse: { state: true },
+    // The compact header's options sheet is open (the four option rows, in the box).
+    _sheet: { state: true },
   };
 
   // TIP_CSS is appended so a tile's stoplight hint matches the strip's and the
@@ -336,21 +351,30 @@ class WebtmuxExpose extends LitElement {
     .tile.item .tile-label .idx {
       color: var(--wt-c-f0a742, #f0a742);
     }
-    /* Hosted (hostSettings has 'expose'): one short row, and the region's rows get
-       the height the option rows gave back. */
-    .backdrop.hosted { --wt-ex-chrome: 60px; }
-    .head.hosted {
+    /* Compact (expose-compact.js: the panel region, a small box, a finger, or a host
+       that draws the settings): ONE row, the filter field and the options button; the
+       option rows are in the sheet behind the button, and the tile rows share the
+       height left under the header (_fitRows sets grid-auto-rows from the grid's
+       measured height). */
+    :host(:not([region])) .backdrop.compact {
+      padding: max(10px, var(--wt-blk-top, 0px)) max(10px, var(--wt-blk-right, 0px))
+        max(10px, var(--wt-blk-floor, 0px)) max(10px, var(--wt-blk-left, 0px));
+    }
+    .backdrop.compact .grid { gap: 8px; }
+    .head.compact,
+    :host([region]) .head.compact {
       flex-wrap: nowrap;
-      gap: 8px;
+      gap: 6px;
+      margin-bottom: 6px;
       white-space: nowrap;
       min-width: 0;
     }
-    :host([region]) .head.hosted { margin-bottom: 6px; gap: 8px; }
-    .head.hosted .title { font-size: 14px; }
-    .head.hosted .count { color: var(--wt-c-9aa6d6, #9aa6d6); font-size: 12px; }
-    .head.hosted .filter-field {
+    .head.compact .filter-field {
       flex: 1 1 auto;
-      min-width: 60px;
+      min-width: 0;
+      width: 100%;
+      height: 28px;
+      box-sizing: border-box;
       font: 13px/1.3 Menlo, Monaco, monospace;
       color: var(--wt-c-eaf0ff, #eaf0ff);
       background: var(--wt-c-1a1a2e, #1a1a2e);
@@ -361,28 +385,92 @@ class WebtmuxExpose extends LitElement {
       -webkit-appearance: none;
       appearance: none;
     }
-    .head.hosted .filter-field:focus { border-color: var(--wt-c-4a9eff, #4a9eff); }
-    .head.hosted .filter, .head.hosted .typehint { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-    .show-chip {
+    .head.compact .filter-field:focus { border-color: var(--wt-c-4a9eff, #4a9eff); }
+    .head.compact .count {
       flex: 0 0 auto;
+      color: var(--wt-c-9aa6d6, #9aa6d6);
+      font-size: 11px;
+    }
+    .opts {
+      flex: 0 0 auto;
+      position: relative;
+      width: 32px;
+      height: 28px;
+      box-sizing: border-box;
+      padding: 0;
       display: inline-flex;
       align-items: center;
-      gap: 4px;
-      font: 12px/1.3 Menlo, Monaco, monospace;
-      color: var(--wt-c-9aa6d6, #9aa6d6);
+      justify-content: center;
+      color: var(--wt-c-9fb0d8, #9fb0d8);
       background: var(--wt-c-1a1a2e, #1a1a2e);
       border: 1px solid var(--wt-c-0f3460, #0f3460);
-      border-radius: 12px;
-      padding: 2px 4px 2px 8px;
+      border-radius: 6px;
+      cursor: pointer;
     }
-    .show-chip select {
-      font: inherit;
+    .opts[aria-expanded='true'] {
       color: var(--wt-c-eaf0ff, #eaf0ff);
-      background: transparent;
-      border: 0;
-      padding: 0 2px;
-      outline: none;
+      border-color: var(--wt-c-4a9eff, #4a9eff);
     }
+    .opts svg { width: 16px; height: 16px; display: block; }
+    /* An option is not at its default (expose-compact.js EXPOSE_DEFAULTS): a Show
+       filter hiding tiles must not be a mystery. */
+    .opts .dot {
+      position: absolute;
+      top: -3px;
+      right: -3px;
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--wt-c-f0a742, #f0a742);
+      border: 1px solid var(--wt-c-10142a, #10142a);
+    }
+    /* The options sheet: over the tiles, inside Exposé's own box, under the header
+       (top set from the header's measured bottom), as wide as fits. */
+    .sheet {
+      position: absolute;
+      z-index: 5;
+      top: 48px;
+      right: 10px;
+      width: min(480px, calc(100% - 20px));
+      max-height: calc(100% - 58px);
+      overflow: auto;
+      box-sizing: border-box;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 8px 10px 12px;
+      color: var(--wt-c-cfd8ff, #cfd8ff);
+      font: 12px/1.4 Menlo, Monaco, monospace;
+      background: var(--wt-c-12131f, #12131f);
+      border: 1px solid var(--wt-c-0f3460, #0f3460);
+      border-radius: 8px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+    }
+    .sheet-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .sheet-head .sheet-title {
+      flex: 1 1 auto;
+      font-weight: 600;
+      color: var(--wt-c-eaf0ff, #eaf0ff);
+    }
+    .sheet-head button {
+      font: 12px Menlo, Monaco, monospace;
+      color: var(--wt-c-9fb0d8, #9fb0d8);
+      background: var(--wt-c-1a1a2e, #1a1a2e);
+      border: 1px solid var(--wt-c-0f3460, #0f3460);
+      border-radius: 6px;
+      padding: 4px 10px;
+      cursor: pointer;
+    }
+    .sheet-head button:disabled { opacity: 0.45; cursor: default; }
+    .sheet-head .close { font-size: 16px; line-height: 1; padding: 3px 9px; }
+    .sheet .sort { flex-wrap: wrap; row-gap: 4px; }
+    .sheet .sort .lbl { min-width: 6ch; }
+    .sheet .sort .seg { flex-wrap: wrap; }
+    .sheet .sort button { padding: 6px 10px; }
     .empty {
       color: var(--wt-c-7f8bb5, #7f8bb5);
       font: 14px Menlo, Monaco, monospace;
@@ -398,7 +486,35 @@ class WebtmuxExpose extends LitElement {
     this._keys = false; // in the region: tapped, so it takes the keys (see _handleKey)
     // In the region a tap decides who has the keys: this panel, or (anywhere else) the
     // terminals. Elsewhere the overlay is modal and takes them all.
-    this._onPointer = (e) => { this._keys = e.composedPath().includes(this); };
+    this._onPointer = (e) => {
+      const path = e.composedPath();
+      this._keys = path.includes(this);
+      // A press anywhere but the options sheet (or its button) closes the sheet. One
+      // inside Exposé is spent on closing it: its click does not also pick a tile.
+      if (this._sheet) {
+        const sheet = this.renderRoot?.querySelector?.('.sheet');
+        const btn = this.renderRoot?.querySelector?.('.opts');
+        if (!(sheet && path.includes(sheet)) && !(btn && path.includes(btn))) {
+          this._closeSheet();
+          if (this._keys) {
+            this._swallowClick = true;
+            clearTimeout(this._swallowTimer);
+            this._swallowTimer = setTimeout(() => { this._swallowClick = false; }, 800);
+          }
+        }
+      }
+    };
+    this._box = { w: 0, h: 0 };
+    this._coarse = coarsePointer();
+    this._sheet = false;
+    this._swallowClick = false;
+    this._swallowTimer = null;
+    this._ro = null;
+    // A finger or a mouse arriving (a trackpad on an iPad) changes the header.
+    try {
+      this._coarseMq = globalThis.matchMedia?.('(pointer: coarse)') || null;
+      this._coarseMq?.addEventListener?.('change', () => { this._coarse = coarsePointer(); });
+    } catch (e) { this._coarseMq = null; }
     // Grid size (2×2 / 3×3) is a shared 'expose' pref, chosen in the header; 3×3 unless
     // set. Stored as `grid`, not the old `density` the open key used to cycle through.
     this.density = settings.get('expose.grid');
@@ -460,15 +576,16 @@ class WebtmuxExpose extends LitElement {
     const typing = this._searchWords.some((w) => w !== '');
     const hiding = typing || status !== 'all';
     const shown = hiding ? this._visibleEntries().length : n;
-    const hosted = this._hosted;
+    const compact = this._compact;
     // One template either way, so the grid's node — filled imperatively with the
-    // tiles — survives the host taking the settings over or giving them back.
+    // tiles — survives the header switching between full and compact.
     return html`
       <link rel="stylesheet" href=${XTERM_CSS} />
-      <div class="backdrop ${hosted ? 'hosted' : ''}" @click=${this._onBackdrop}>
-        <div class="head ${hosted ? 'hosted' : ''}" @click=${(e) => e.stopPropagation()}>${hosted
-          ? this._hostedHead({ n, status, typing, hiding, shown })
+      <div class="backdrop ${compact ? 'compact' : ''}" @click=${this._onBackdrop}>
+        <div class="head ${compact ? 'compact' : ''}" @click=${(e) => e.stopPropagation()}>${compact
+          ? this._compactHead({ n, typing, hiding, shown })
           : this._plainHead({ n, status, typing, hiding, shown })}</div>
+        ${compact && this._sheet ? this._optionsSheet(status) : ''}
         <div class="grid" @click=${(e) => e.stopPropagation()}></div>
       </div>
       <!-- The shared hover hint (position:fixed, so it can sit last here). -->
@@ -487,6 +604,15 @@ class WebtmuxExpose extends LitElement {
             : html`<span class="typehint">type to filter</span>`}
           <span><kbd>←→↑↓</kbd> move · <kbd>Enter</kbd> switch · <kbd>Esc</kbd> ${typing ? 'clear filter' : 'close'}</span>
           <span class="spacer"></span>
+          ${this._optionRows(status)}
+    `;
+  }
+
+  // The four option rows — Show, Search, Grid, Sort — each button writing through the
+  // settings registry. ONE template: the full header draws it, and so does the
+  // compact header's options sheet, so both are the same controls on the same path.
+  _optionRows(status) {
+    return html`
           <span class="sort">
             <span class="lbl">Show</span>
             <span class="seg">
@@ -552,32 +678,153 @@ class WebtmuxExpose extends LitElement {
     return Array.isArray(this.hostSettings) && this.hostSettings.includes('expose');
   }
 
-  // The hosted header: one short row — title, count, the filter, and Show as one
-  // compact menu (the user's decision, 2026-11-16: Show stays in the view only as
-  // compact as that). On touch the filter is a real text field, so the page reports
-  // inputTarget 'field' while it has the keyboard and the host hands over the
-  // system keyboard; the key hints are not drawn on touch.
-  _hostedHead({ n, status, typing, hiding, shown }) {
-    const touch = coarsePointer();
+  // The compact header (expose-compact.js): in the panel region, in a small box, on a
+  // finger, or while a host draws the settings.
+  get _compact() {
+    return exposeCompact({
+      region: this.region, hosted: this._hosted, coarse: this._coarse,
+      width: this._box?.w, height: this._box?.h,
+    });
+  }
+
+  // The option names not at their defaults (the options button's dot).
+  _nonDefault() {
+    return exposeNonDefault({
+      statusFilter: normalizeStatusFilter(this._statusFilter),
+      searchBuffers: this._searchBuffers === true,
+      grid: normalizeGrid(this.density),
+      sort: this._sort === 'recent' ? 'recent' : 'session',
+    });
+  }
+
+  // The compact header: ONE row — the filter as a real text field (so a phone's
+  // keyboard types into it; with a host, a tap reports inputTarget 'field' and the
+  // host hands over the system keyboard), the count as a small suffix, and the options
+  // button. No title, no key hints (the keys still work), no option rows.
+  _compactHead({ n, hiding, shown }) {
     const count = hiding ? `${shown} of ${n}` : `${n}`;
+    const changed = this._nonDefault();
+    const names = { statusFilter: 'Show', searchBuffers: 'Search', grid: 'Grid', sort: 'Sort' };
+    const tip = `Exposé options: Show, Search, Grid, Sort${changed.length
+      ? `\n\nChanged: ${changed.map((k) => names[k]).join(', ')}` : ''}`;
     return html`
-          <span class="title">Windows</span>
-          <span class="count">${count}</span>
-          ${touch
-            ? html`<input class="filter-field" type="search" placeholder="Filter"
-                autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
-                enterkeyhint="go" aria-label="Filter windows"
-                .value=${this._query} @input=${(e) => this._setSearch(wordsOf(e.target.value))} />`
-            : typing
-              ? html`<span class="filter">filter: <b>${this._query}</b><span class="cur">▏</span></span>`
-              : html`<span class="typehint">type to filter</span>`}
-          <label class="show-chip" title="Show only the windows doing one thing">
-            <span class="lbl">Show</span>
-            <select aria-label="Show" @change=${(e) => this._setStatusFilter(e.target.value)}>
-              ${STATUS_FILTERS.map((f) => html`<option value=${f.id} ?selected=${status === f.id}>${f.label}</option>`)}
-            </select>
-          </label>
+          <input class="filter-field" part="expose-filter" type="search" placeholder="Filter windows"
+            autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
+            enterkeyhint="go" aria-label="Filter windows"
+            .value=${this._query} @input=${(e) => this._setSearch(wordsOf(e.target.value))} />
+          <span class="count" aria-label=${`${count} views`}>${count}</span>
+          <button class="opts" id="expose-options" part="expose-options" type="button"
+            aria-label="Exposé options" aria-haspopup="dialog" aria-expanded=${this._sheet ? 'true' : 'false'}
+            ?data-changed=${changed.length > 0}
+            @mouseenter=${(e) => this._tip.enter(e, tip)}
+            @mouseleave=${() => this._tip.leave()}
+            @click=${(e) => this._onOptions(e)}
+          >${SLIDERS}${changed.length ? html`<span class="dot" part="expose-options-badge"></span>` : ''}</button>
     `;
+  }
+
+  // The options sheet: the full header's option rows, over the tiles inside Exposé's
+  // own box. Changes apply live behind it; × , a press outside or Escape closes it.
+  _optionsSheet(status) {
+    const changed = this._nonDefault();
+    return html`
+        <div class="sheet" part="expose-options-sheet" role="dialog" aria-label="Exposé options"
+          @click=${(e) => e.stopPropagation()}>
+          <div class="sheet-head">
+            <span class="sheet-title">Exposé options</span>
+            <button class="reset" type="button" ?disabled=${!changed.length}
+              @click=${() => this._resetOptions()}>Reset</button>
+            <button class="close" type="button" aria-label="Close options" @click=${() => this._closeSheet()}>×</button>
+          </div>
+          ${this._optionRows(status)}
+        </div>
+    `;
+  }
+
+  // The options button: with a host that draws the group, ask it to open its own
+  // settings there (host-bridge.js answers the event by posting openSettings); without
+  // one, or when nobody answers, the sheet.
+  _onOptions(e) {
+    e?.stopPropagation?.();
+    this._tip.leave();
+    if (this._sheet) { this._closeSheet(); return; }
+    if (this._hosted && this._askHostSettings()) return;
+    this._sheet = true;
+  }
+
+  _askHostSettings() {
+    try {
+      const ev = new CustomEvent('webtmux-open-settings', { detail: { group: 'expose' }, cancelable: true });
+      window.dispatchEvent(ev);
+      return ev.defaultPrevented;
+    } catch (err) { return false; }
+  }
+
+  _closeSheet() {
+    if (!this._sheet) return;
+    this._sheet = false;
+    this._tip.leave();
+  }
+
+  // Every option back to its default (EXPOSE_DEFAULTS), each through its own setter.
+  _resetOptions() {
+    for (const k of this._nonDefault()) {
+      if (k === 'statusFilter') this._setStatusFilter(EXPOSE_DEFAULTS.statusFilter);
+      else if (k === 'searchBuffers') this._setSearchBuffers(EXPOSE_DEFAULTS.searchBuffers);
+      else if (k === 'grid') this.setDensity(DEFAULT_GRID);
+      else if (k === 'sort') this._setSort(EXPOSE_DEFAULTS.sort);
+    }
+  }
+
+  // The click of a press that closed the sheet: spent (it does not pick a tile).
+  _onSwallow(e) {
+    if (!this._swallowClick) return;
+    this._swallowClick = false;
+    e.stopPropagation();
+    e.preventDefault();
+  }
+
+  // The compact header's tile rows: N rows share the grid's measured height (what the
+  // header leaves), never below COMPACT_MIN_ROW. The full header keeps its CSS rows.
+  _fitRows() {
+    const grid = this.renderRoot?.querySelector?.('.grid');
+    if (!grid) return;
+    let want = '';
+    if (this.open && this._compact && grid.clientHeight > 0) {
+      const n = normalizeGrid(this.density);
+      const gap = parseFloat(getComputedStyle(grid).rowGap) || 0;
+      want = `${Math.max(COMPACT_MIN_ROW, Math.floor((grid.clientHeight - gap * (n - 1)) / n))}px`;
+    }
+    if (grid.style.gridAutoRows === want) return;
+    grid.style.gridAutoRows = want;
+    for (const rec of this._tiles) this._rescale(rec);
+  }
+
+  // Under the header, whatever its height.
+  _placeSheet() {
+    const sheet = this.renderRoot?.querySelector?.('.sheet');
+    const head = this.renderRoot?.querySelector?.('.head');
+    if (!sheet || !head) return;
+    sheet.style.top = `${head.offsetTop + head.offsetHeight + 4}px`;
+    sheet.style.maxHeight = `calc(100% - ${head.offsetTop + head.offsetHeight + 14}px)`;
+  }
+
+  firstUpdated() {
+    const backdrop = this.renderRoot?.querySelector?.('.backdrop');
+    const grid = this.renderRoot?.querySelector?.('.grid');
+    backdrop?.addEventListener('click', (e) => this._onSwallow(e), true);
+    if (typeof ResizeObserver !== 'function' || !backdrop) return;
+    this._ro = new ResizeObserver(() => {
+      const r = backdrop.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) {
+        const w = Math.round(r.width), h = Math.round(r.height);
+        if (w !== this._box.w || h !== this._box.h) this._box = { w, h };
+      }
+      this._fitRows();
+      if (this._sheet) this._placeSheet();
+    });
+    this._ro.observe(backdrop);
+    if (grid) this._ro.observe(grid);
   }
 
   _filterField() {
@@ -600,6 +847,12 @@ class WebtmuxExpose extends LitElement {
     window.addEventListener('keydown', this._onKey, true);
     window.addEventListener('pointerdown', this._onPointer, true);
     this._keys = false;
+    // The full-screen box is the viewport: known before the first measurement, so a
+    // small window opens on the compact header at once.
+    if (!this.region) {
+      const w = Math.round(window.innerWidth || 0), h = Math.round(window.innerHeight || 0);
+      if (w > 0 && h > 0) this._box = { w, h };
+    }
     this._announce();
     // Force a fresh capture of every window, then paint whatever's cached now.
     this.cache?.request('all', true);
@@ -621,6 +874,7 @@ class WebtmuxExpose extends LitElement {
     }
     this._disposeTiles();
     this._cursor = -1;
+    this._sheet = false;
   }
 
   // Tell the panel region (panel-host.js) that Exposé opened or closed.
@@ -637,6 +891,18 @@ class WebtmuxExpose extends LitElement {
         || (changed.has('hostSettings') && changed.get('hostSettings') !== undefined)) && this.open) {
       requestAnimationFrame(() => { for (const rec of this._tiles) this._rescale(rec); });
     }
+    // The compact header's rows follow the grid's height and the grid size; the sheet
+    // sits under the header, and goes with the compact header.
+    const compact = this._compact;
+    // The page's sheet goes with the compact header, and when a host takes the group
+    // over (its own settings replace it; a press after that asks the host first).
+    if (this._sheet && (!compact || (changed.has('hostSettings') && this._hosted))) this._sheet = false;
+    if (compact !== this._wasCompact && this.open) {
+      requestAnimationFrame(() => { for (const rec of this._tiles) this._rescale(rec); });
+    }
+    this._wasCompact = compact;
+    this._fitRows();
+    if (this._sheet) this._placeSheet();
   }
 
   // Open / close. The chord and the trackpad only ever do this — the grid size is a
@@ -661,6 +927,17 @@ class WebtmuxExpose extends LitElement {
     super.disconnectedCallback();
     this.closeOverlay();
     this._tip.dispose();
+  }
+
+  connectedCallback() {
+    super.connectedCallback();
+    // Back in the page after a move: watch the box again (firstUpdated set it up once).
+    if (this._ro) {
+      const backdrop = this.renderRoot?.querySelector?.('.backdrop');
+      const grid = this.renderRoot?.querySelector?.('.grid');
+      if (backdrop) this._ro.observe(backdrop);
+      if (grid) this._ro.observe(grid);
+    }
   }
 
   // ---- tile building ----------------------------------------------------------
@@ -1094,8 +1371,15 @@ class WebtmuxExpose extends LitElement {
     if (!this.open) return;
     // In the panel region the terminals keep the keys until Exposé is tapped.
     if (this.region && !this._keys) return;
+    // The options sheet closes on Escape before anything else does.
+    if (this._sheet && e.key === 'Escape') {
+      this._closeSheet();
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     const tiles = this._tileEls();
-    // The hosted filter field types for itself; from it only Escape (clear, then hand
+    // The compact header's filter field types for itself; from it only Escape (clear, then hand
     // the keys back), Enter and the up/down moves are Exposé's.
     const field = this._filterField();
     if (field && e.composedPath?.()[0] === field) {
@@ -1226,7 +1510,7 @@ function readStatusFilter() {
   return settings.get('expose.statusFilter');
 }
 
-// A touch-first device (the hosted filter is a text field there).
+// A touch-first device (the primary pointer is a finger): the compact header.
 function coarsePointer() {
   try { return !!globalThis.matchMedia?.('(pointer: coarse)').matches; } catch (e) { return false; }
 }
