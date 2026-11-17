@@ -30,20 +30,14 @@ import { placeBestOrder, nearestSection, union, facing } from '../help-layout.js
 import { helpSections } from '../help-spots.js';
 import { MOD_CHIPS, MOD_LABEL } from '../os.js';
 import { helpSpeaksTouch, helpShowsFirstRun } from '../phone-width.js';
+import { seenBefore, markSeen } from '../help-seen.js';
 
-const SEEN_KEY = 'webtmux-help-seen';
 const REFRESH_MS = 250;          // re-read the UI this often while up (it changes under us)
 const OUTLINE_PAD = 3;
 
-// Seen-ness is per TAB (sessionStorage): every tab's first connection shows the
-// help — closing a tab and opening webtmux again is a fresh start — while a
-// reload or reconnect of the same tab does not nag again.
-function seenBefore() {
-  try { return sessionStorage.getItem(SEEN_KEY) === '1'; } catch (e) { return false; }
-}
-function markSeen() {
-  try { sessionStorage.setItem(SEEN_KEY, '1'); } catch (e) { /* storage blocked: shown again next time */ }
-}
+// Seen-ness (help-seen.js): per TAB in a browser — every tab's first connection
+// shows the help, a reload or reconnect of the same tab does not — and per origin
+// in a native host, whose every connect is a new web view (a new "tab").
 
 // A menu's click-away backdrop covers the whole screen but draws nothing; looking
 // through it is right — the UI under it is still what the user sees.
@@ -304,7 +298,8 @@ class WebtmuxHelp extends LitElement {
     clearInterval(this._tick);
   }
 
-  // First connection of this tab: up until the chord is tapped.
+  // First connection of this tab (of this server, in a native host): up until the
+  // chord is tapped.
   showFirstRun() {
     if (seenBefore()) return;
     // A browser under automation (the screenshot/gif harness) would get it on

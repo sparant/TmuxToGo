@@ -1,7 +1,10 @@
 // Verification driver for the hold-⌃⌥ help overlay (components/help-overlay.js).
 //
 //   1. A tab's first connection shows it unasked ('sticky'), with the intro.
-//   2. Tapping the chord dismisses it, and a reload does not bring it back.
+//   2. Tapping the chord dismisses it, and a reload does not bring it back; a new
+//      tab shows it again — but in a native host (a fake webtmuxHost handler) a
+//      new web view of the same server does not (help-seen.js). BREAK=hostseen
+//      keeps the flag per tab in the host too, and those checks must fail.
 //   3. Holding the chord alone for 0.75 s shows it ('hold'); letting go hides it.
 //   4. A key pressed during the hold cancels the reveal (that was a hotkey).
 //   5. Pointing near the recents strip opens it into a note per part of a tab.
@@ -110,6 +113,54 @@ setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 48
   const m2 = await tab2.evaluate(() => document.querySelector('webtmux-help').mode);
   check('a new tab shows it again', m2 === 'sticky', `mode=${m2}`);
   await tab2.close();
+
+  // In a native host (a fake webtmuxHost handler, as the iPhone app's web view) the
+  // "seen" flag is per origin (help-seen.js): each connect there is a new web view,
+  // and a new tab must not mean the help again. BREAK=hostseen puts it back per tab.
+  {
+    // Credentials on the context: a BREAK route's own fetch carries no URL userinfo.
+    const hctx = await browser.newContext({ viewport: { width: 1400, height: 860 }, httpCredentials: { username: 'wt', password: 'wt' } });
+    if (process.env.BREAK === 'hostseen') {
+      await hctx.route('**/js/help-seen.js', async (route) => {
+        const res = await route.fetch();
+        const a = 'findHandler(win) ? win.localStorage : win.sessionStorage';
+        let body = await res.text();
+        if (!body.includes(a)) console.log(`BREAK: replacement did not apply: ${a} (status ${res.status()}, ${body.length} bytes: ${JSON.stringify(body.slice(0, 160))})`);
+        await route.fulfill({ response: res, body: body.replace(a, 'win.sessionStorage') });
+      });
+    }
+    await hctx.addInitScript(() => {
+      window.webkit = { messageHandlers: { webtmuxHost: { postMessage: () => {} } } };
+    });
+    const hmode = (p) => p.evaluate(() => document.querySelector('webtmux-help').mode);
+    const hp = await hctx.newPage();
+    hp.on('pageerror', (e) => errors.push('hosted: ' + String(e)));
+    await hp.goto(URL.replace('http://', 'http://wt:wt@')); await sleep(3500);
+    const hosted = await hp.evaluate(() => !!window.webkit?.messageHandlers?.webtmuxHost);
+    check('hosted: the fake host handler is there', hosted);
+    let hm = await hmode(hp);
+    check('hosted: first load shows the help', hm === 'sticky', `mode=${hm}`);
+    await hp.keyboard.down('Control'); await hp.keyboard.down('Alt'); await sleep(150);
+    await hp.keyboard.up('Alt'); await hp.keyboard.up('Control'); await sleep(300);
+    hm = await hmode(hp);
+    check('hosted: tapping the chord dismisses it', hm === null, `mode=${hm}`);
+    const where = await hp.evaluate(() => ({ local: localStorage.getItem('webtmux-help-seen'), session: sessionStorage.getItem('webtmux-help-seen') }));
+    check('hosted: the flag is in localStorage', where.local === '1', JSON.stringify(where));
+    await hp.reload(); await sleep(3500);
+    hm = await hmode(hp);
+    check('hosted: reload does not show it again', hm === null, `mode=${hm}`);
+    // A new web view of the same server (same origin): a new tab, fresh sessionStorage.
+    await hp.close();
+    const hp2 = await hctx.newPage();
+    await hp2.goto(URL.replace('http://', 'http://wt:wt@')); await sleep(3500);
+    hm = await hmode(hp2);
+    check('hosted: a new web view of the same server does not show it', hm === null, `mode=${hm}`);
+    // ⌃⌥? still brings it up on demand.
+    await hp2.keyboard.press('Control+Alt+Shift+Slash'); await sleep(800);
+    hm = await hmode(hp2);
+    check('hosted: ⌃⌥? still shows it on demand', hm === 'sticky', `mode=${hm}`);
+    await hctx.close();
+  }
 
   // Visit a few windows so the recents strip has tabs to explain.
   for (let i = 0; i < 3; i++) {
