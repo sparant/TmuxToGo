@@ -80,12 +80,13 @@ export const TOOLBARS = Object.freeze(['full', 'recents']);
 // profile's `toolbarPlace` field: the toolbar row at the top of the panel region; with a
 // panel host, which applies it), panelLastUsed (showPanel('lastUsed'), the "Last used"
 // panel; with a panel host), toolbarSpan (toolbarPlace 'span': the row across the top of
-// a side-by-side split, terminals and panel under it; with a panel host).
-export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan']);
+// a side-by-side split, terminals and panel under it; with a panel host), toolbarHidden
+// (the profile's `toolbarHidden`: no toolbar row drawn or reserved; with a panel host).
+export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden']);
 // Where the toolbar row goes while a panel region is shown: TOOLBAR_PLACES (panel-region.js).
 export { TOOLBAR_PLACES };
 // Features that need the panel host.
-const PANEL_FEATURES = Object.freeze(['panelRegion', 'blocked', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan']);
+const PANEL_FEATURES = Object.freeze(['panelRegion', 'blocked', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden']);
 // With a settings registry: the feature, and the two commands, appended to the lists.
 export const SETTINGS_FEATURE = 'settings';
 export const SETTINGS_COMMANDS = Object.freeze(['setSetting', 'runAction']);
@@ -117,6 +118,7 @@ export const DEFAULT_PROFILE = Object.freeze({
   hostInput: false,
   sidebar: 'saved',
   toolbarPlace: 'terminals',
+  toolbarHidden: false,
 });
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -173,6 +175,9 @@ function normalizeProfileV2(p) {
     hostInput: p.hostInput === true,
     sidebar: SIDEBAR_MODES.includes(p.sidebar) ? p.sidebar : 'saved',
     toolbarPlace: TOOLBAR_PLACES.includes(p.toolbarPlace) ? p.toolbarPlace : 'terminals',
+    // The toolbar row is not drawn and takes no room (the host shows its own row there,
+    // e.g. a key row while its keyboard is up). Only `true` hides it.
+    toolbarHidden: p.toolbarHidden === true,
   };
 }
 
@@ -442,14 +447,15 @@ export function createHostBridge({
           manager.toggleCopyMode();
           return true;
         case 'toggleTools':
-          if (!tb?._toggleTools) return false;
+          // The tray hangs under the toolbar row: nothing to put out while it is hidden.
+          if (!tb?._toggleTools || profile.toolbarHidden) return false;
           tb._toggleTools();
           return true;
         case 'openStatus':
           // The status (link) menu, as the hidden gear would open it. A second call
           // closes it again: the host has only the one button (state.statusOpen
           // says which it is now).
-          if (!tb?._toggleLinkMenu) return false;
+          if (!tb?._toggleLinkMenu || profile.toolbarHidden) return false;
           tb._toggleLinkMenu();
           return true;
         case 'showPanel': {

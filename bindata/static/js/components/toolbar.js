@@ -2858,6 +2858,12 @@ class WebtmuxToolbar extends LitElement {
     // tray would cover the panel's top row, and the panel is what was asked for.
     if (changed.has('collapsed') && changed.get('collapsed') === true && !this.collapsed
         && (this._toolsTray || this._toolsTrayForced) && this.toolsOpen) this._toggleTools();
+    // A host hiding the toolbar row (profile toolbarHidden): what hangs under it closes,
+    // and stays closed whatever opens it while the row is hidden.
+    if (this.hostProfile?.toolbarHidden) {
+      if (this.toolsOpen) this.toolsOpen = false;
+      if (this.linkMenuOpen) this.linkMenuOpen = false;
+    }
     if (changed.has('hostProfile')) {
       const p = this.hostProfile;
       this.toggleAttribute('recents-only', p?.toolbar === 'recents');
@@ -2886,6 +2892,8 @@ class WebtmuxToolbar extends LitElement {
   // read for the last find is older than the output since.
   // ⌃⌥S puts the ⋯ tools out: the field is one of them.
   async openFind() {
+    // The field lives in the tools, under the toolbar row: not while a host hides it.
+    if (this.hostProfile?.toolbarHidden) return;
     this.toolsOpen = true;
     this.findOpen = true;
     this._findDismissed = false;

@@ -40,6 +40,11 @@
 // hinge and the panel all starting under it; the tray and the menu hang under its
 // right end. With the region above or below it is 'terminals'.
 //
+// THE TOOLBAR HIDDEN (the profile's `toolbarHidden`): html[data-wt-toolbar-hidden]
+// takes the toolbar out of the page (index.html) and --wt-toolbar-h is 0, so the
+// terminals, the panel and every piece of floating chrome have its room; with blocked
+// rectangles the rule runs with no row. Wherever toolbarPlace would put the row.
+//
 // WHEN THE REGION GOES (panelRegion: null, or one that misses the page), every panel
 // goes back to the placement and open state it had when the region came, with no
 // reload.
@@ -57,6 +62,7 @@ export function createPanelHost({ win = globalThis } = {}) {
   let blocked = null;    // blockedLayout() for the profile's `blocked` rectangles
   let blockedOn = false; // its variables are on the root
   let toolbarOn = false; // the toolbar-in-region variables are on the root
+  let hiddenOn = false;  // the toolbar is hidden (html[data-wt-toolbar-hidden])
   let manager = null;
   let shown = null;      // 'none' | 'sidebar' | 'preview' | 'expose' while active; null otherwise
   let saved = null;      // the panels' state from before the region came
@@ -110,6 +116,17 @@ export function createPanelHost({ win = globalThis } = {}) {
       }
       root.removeAttribute?.('data-wt-blocked');
       blockedOn = false;
+    }
+    // The toolbar hidden: no row anywhere, so nothing hangs under one. Shown again,
+    // --wt-toolbar-h goes back to whoever set it above, or to index.html's 44px.
+    if (profile?.toolbarHidden) {
+      root.style.setProperty('--wt-toolbar-h', '0px');
+      root.setAttribute?.('data-wt-toolbar-hidden', '');
+      hiddenOn = true;
+    } else if (hiddenOn) {
+      if (!toolbarOn && !blocked?.active) root.style.removeProperty?.('--wt-toolbar-h');
+      root.removeAttribute?.('data-wt-toolbar-hidden');
+      hiddenOn = false;
     }
     paintHost();
   };
@@ -198,7 +215,8 @@ export function createPanelHost({ win = globalThis } = {}) {
   const relayout = () => {
     layout = regionLayout(viewport(), profile);
     // With the toolbar in the region the terminal side has no toolbar row to flow.
-    blocked = blockedLayout(viewport(), layout, profile?.blocked, layout.toolbar ? { toolbarH: 0 } : undefined);
+    // Nor with the toolbar hidden.
+    blocked = blockedLayout(viewport(), layout, profile?.blocked, layout.toolbar || profile?.toolbarHidden ? { toolbarH: 0 } : undefined);
     writeVars();
     sync();
   };
@@ -272,7 +290,7 @@ export function createPanelHost({ win = globalThis } = {}) {
       const vp = viewport();
       return {
         viewport: { width: vp.width, height: vp.height },
-        toolbar: r(layout.toolbar || blocked.toolbar),
+        toolbar: profile?.toolbarHidden ? null : r(layout.toolbar || blocked.toolbar),
         terminal: r(blocked.terminal),
         panel: r(layout.panel),
         hinge: r(layout.hinge),

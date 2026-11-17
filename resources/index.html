@@ -297,6 +297,10 @@
       width: var(--wt-bar-w); height: var(--wt-bar-h);
       margin: 0;
     }
+    /* A native host's profile toolbarHidden (js/panel-host.js): no toolbar row at all
+       (the host draws its own row there, e.g. a key row while its keyboard is up);
+       --wt-toolbar-h is 0 then, so #app and the floating chrome take its room. */
+    html[data-wt-toolbar-hidden] webtmux-toolbar { display: none; }
     /* The split view (SplitManager._renderLayout): .split-root holds a tree of
        .split-node boxes — a flex ROW for a left | right split, a COLUMN for top /
        bottom — whose leaves are the .region elements, with a .divider between every

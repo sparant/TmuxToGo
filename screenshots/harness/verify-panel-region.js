@@ -97,6 +97,16 @@
 // puts the row back over the terminal half, no reload. BREAK=span serves
 // panel-region.js with 'span' ignored: part 9 must fail.
 //
+// Part 10 — the toolbar hidden (profile toolbarHidden, feature toolbarHidden), hosted
+// closed-style toolbar: on the closed phone (382×678, no region) the row is not drawn,
+// the terminals start at the top and tmux gets more rows, the layout has no toolbar,
+// the tools put out before are closed and toggleTools / openStatus answer false; shown
+// again the row and the rows come back, the same terminal, no reload. With the row in
+// the region (book, toolbarPlace 'panel') the panel host is the whole region; with
+// 'span' (laptop) the terminals start at the top and the panel host is the whole region;
+// both come back when the field goes. BREAK=hidden serves panel-host.js with the field
+// ignored: part 10 must fail.
+//
 // BREAK=layout serves panel-host.js with the region's insets not applied (only the
 // host's own): part 1 must then fail. BREAK=placement serves it with the panels' region
 // placement switched off: part 2 must then fail. Run exactly like run.sh does, with
@@ -271,6 +281,13 @@ async function newPage(browser, opts, profile, errors) {
       const res = await route.fetch();
       let body = await res.text();
       body = body.replace('layout = regionLayout(viewport(), profile);', "layout = regionLayout(viewport(), { ...profile, toolbarPlace: 'terminals' });");
+      await route.fulfill({ response: res, body });
+    });
+  }
+  if (process.env.BREAK === 'hidden') {
+    await ctx.route('**/js/panel-host.js', async (route) => {
+      const res = await route.fetch();
+      const body = (await res.text()).replace('if (profile?.toolbarHidden) {', 'if (false) {');
       await route.fulfill({ response: res, body });
     });
   }
@@ -1137,6 +1154,91 @@ async function part9(browser, errors) {
   }
 }
 
+// ---- part 10: the toolbar hidden -------------------------------------------------------
+
+async function part10(browser, errors) {
+  const T = 44;
+  const hosted = { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'sidebar'] };
+  const look = (page) => page.evaluate(() => {
+    const R = (r) => ({ x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) });
+    const tbEl = document.querySelector('webtmux-toolbar');
+    const r = tbEl.getBoundingClientRect();
+    const hit = document.elementFromPoint(150, 20);
+    return {
+      tb: r.width > 0 && r.height > 0 ? R(r) : null,
+      hitToolbar: !!hit && (hit === tbEl || tbEl.contains(hit)),
+      toolsOpen: tbEl.toolsOpen, marker: window.__marker, sameTerm: window.__term === window.splitManager.focusedUnit.terminal,
+    };
+  });
+  const termTop = async (page) => Math.min(...(await terms(page)).boxes.map((b) => b.y));
+  // The closed phone: no region.
+  {
+    const vp = { width: 382, height: 678 };
+    const opts = { viewport: vp, deviceScaleFactor: 1, isMobile: true, hasTouch: true };
+    const base = { ...hosted, insets: Z, panelRegion: null, hinge: null };
+    const { ctx, page } = await newPage(browser, opts, base, errors);
+    await page.goto(URL, { waitUntil: 'domcontentloaded' });
+    await sleep(3500);
+    await page.evaluate(() => { window.__marker = 'no-reload'; window.__term = window.splitManager.focusedUnit.terminal; });
+    const hello = (await msgs(page)).find((x) => x.m.type === 'hello')?.m;
+    check('phone+hidden: hello lists toolbarHidden; the profile echoes false', hello?.features?.includes('toolbarHidden') && hello?.profile?.toolbarHidden === false,
+      JSON.stringify({ f: hello?.features, p: hello?.profile?.toolbarHidden }));
+    const t0 = await terms(page);
+    const top0 = await termTop(page);
+    await cmd(page, 'toggleTools');
+    await stateUntil(page, (s) => s.toolsOpen === true);
+    await setProfile(page, { ...base, toolbarHidden: true });
+    await sleep(900);
+    let L = await look(page);
+    let t = await terms(page);
+    const echo = await page.evaluate(() => window.webtmuxHost.getLayout());
+    const st = await stateUntil(page, (s) => s.toolsOpen === false);
+    check('phone+hidden: the row is not drawn, nothing of the toolbar is hit at its place', !L.tb && !L.hitToolbar, JSON.stringify(L));
+    check('phone+hidden: the terminals start at the top and got the row\'s height (more rows)',
+      top0 >= T - 1 && await termTop(page) <= 1 && t.rows > t0.rows, `top ${top0} -> ${await termTop(page)}, rows ${t0.rows} -> ${t.rows}`);
+    check('phone+hidden: tmux was told the new size', !!(await tmuxClientUntil(t.cols, t.rows)), `${t.cols}x${t.rows}`);
+    check('phone+hidden: the layout has no toolbar, the terminal from y 0', echo?.toolbar === null && echo?.terminal?.y === 0, JSON.stringify(echo));
+    check('phone+hidden: the tools put out before are closed; toggleTools and openStatus answer false',
+      st?.toolsOpen === false && (await cmd(page, 'toggleTools')) === false && (await cmd(page, 'openStatus')) === false && (await look(page)).toolsOpen === false,
+      JSON.stringify(st));
+    await page.screenshot({ path: '/src/screenshots/verify/panel-phone-toolbar-hidden.png' });
+    await setProfile(page, base);
+    await sleep(900);
+    L = await look(page);
+    t = await terms(page);
+    check('phone+hidden: shown again — the row, the terminals under it, the same terminal, no reload',
+      !!L.tb && L.tb.y === 0 && L.tb.height === T && L.hitToolbar && await termTop(page) >= T - 1 && t.rows === t0.rows && L.sameTerm && L.marker === 'no-reload',
+      JSON.stringify({ tb: L.tb, rows: t.rows, same: L.sameTerm, marker: L.marker }));
+    await ctx.close();
+  }
+  // The row in the region (book) and across the split (laptop).
+  for (const [label, place] of [['book', 'panel'], ['laptop', 'span']]) {
+    const pose = POSES[label];
+    const opts = { viewport: pose.vp, deviceScaleFactor: 1, isMobile: true, hasTouch: true };
+    const base = profileOf(pose, { ...hosted, toolbarPlace: place });
+    const { ctx, page } = await newPage(browser, opts, { ...base, toolbarHidden: true }, errors);
+    await page.goto(URL, { waitUntil: 'domcontentloaded' });
+    await sleep(3500);
+    await page.evaluate(() => { window.__marker = 'no-reload'; });
+    let L = await look(page);
+    let t = await terms(page);
+    const hello = (await msgs(page)).find((x) => x.m.type === 'hello')?.m;
+    check(`${label}+${place}+hidden: no row drawn; the panel host is the whole region; the terminals from the top of their side`,
+      !L.tb && JSON.stringify(t.host) === JSON.stringify(pose.panelRegion) && await termTop(page) <= 1 && hello?.layout?.toolbar === null
+      && JSON.stringify(hello?.layout?.panel) === JSON.stringify(pose.panelRegion),
+      JSON.stringify({ tb: L.tb, host: t.host, top: await termTop(page), layout: hello?.layout }));
+    await setProfile(page, base);
+    await sleep(900);
+    L = await look(page);
+    t = await terms(page);
+    const row = place === 'panel' ? { x: pose.panelRegion.x, y: pose.panelRegion.y, width: pose.panelRegion.width, height: T } : { x: 0, y: 0, width: pose.vp.width, height: T };
+    check(`${label}+${place}+hidden: the field going brings the row back where ${place} puts it, no reload`,
+      same(L.tb, row) && L.tb.height === T && t.host?.y === pose.panelRegion.y + T && L.marker === 'no-reload',
+      JSON.stringify({ tb: L.tb, host: t.host }));
+    await ctx.close();
+  }
+}
+
 (async () => {
   require('fs').mkdirSync('/src/screenshots/verify', { recursive: true });
   const browser = await chromium.launch();
@@ -1155,6 +1257,7 @@ async function part9(browser, errors) {
   await part7(browser, errors);
   await part8(browser, errors);
   await part9(browser, errors);
+  await part10(browser, errors);
   check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
   await browser.close();
   const bad = results.filter((r) => !r.ok);

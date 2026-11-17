@@ -1274,7 +1274,8 @@ nothing version 1 defined. This page says `bridge: 2`.
       "commands": ["toggleSidebar", "toggleCopyMode", "toggleTools", "openStatus", "showPanel",
                    "key", "text", "paste"],
       "features": ["panelRegion", "profileEcho", "statusOpen", "blocked", "sidebarMode",
-                   "toolbarPlace", "panelLastUsed", "toolbarSpan", "settings", "openSettings", "theme"],
+                   "toolbarPlace", "panelLastUsed", "toolbarSpan", "toolbarHidden", "settings",
+                   "openSettings", "theme"],
       "theme": { "name": "linen", "dark": false, "background": "#f5efe3", "…": "…" },
       "state": { "copyMode": false, "bufferCount": 0, "sidebarOpen": false, "toolsOpen": false,
                  "previewCount": 0, "previewHidden": false, "link": "live", "panel": null,
@@ -1283,7 +1284,8 @@ nothing version 1 defined. This page says `bridge: 2`.
                    "insets": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
                    "panelRegion": null, "hinge": null,
                    "blocked": [{ "x": 382, "y": 0, "width": 84, "height": 82 }],
-                   "hostInput": true, "sidebar": "floating", "toolbarPlace": "terminals" },
+                   "hostInput": true, "sidebar": "floating", "toolbarPlace": "terminals",
+                   "toolbarHidden": false },
       "layout": { "viewport": { "width": 466, "height": 562 },
                   "toolbar": { "x": 0, "y": 0, "width": 382, "height": 82 },
                   "terminal": { "x": 0, "y": 82, "width": 466, "height": 480 },
@@ -1301,15 +1303,17 @@ nothing version 1 defined. This page says `bridge: 2`.
     field), `blocked` (the profile field acts; see *Blocked rectangles*) and `sidebarMode`
     (the `sidebar` profile field acts; see *Sidebar mode*), `toolbarPlace` (the profile
     field acts; see *Toolbar in the region*), `panelLastUsed` (`showPanel('lastUsed')`,
-    the *Last used* panel; with `panelRegion`) and `toolbarSpan` (`toolbarPlace: 'span'`;
-    see *Toolbar across the split*). A page without
+    the *Last used* panel; with `panelRegion`), `toolbarSpan` (`toolbarPlace: 'span'`;
+    see *Toolbar across the split*) and `toolbarHidden` (the profile field acts; see
+    *Toolbar hidden*). A page without
     one of them in `features` lacks it: no `profile` message, no `statusOpen` in the state
     (treat it as unknown), `blocked` is ignored (send `insets` that clear the
     obstacles instead), `sidebar` is ignored (the sidebar follows the user's saved
     float|mount and pin|auto settings), `toolbarPlace` is ignored (the toolbar stays
     above the terminals: draw the recents elsewhere, or accept them there),
     `showPanel('lastUsed')` answers `false` (do not offer the button), and `'span'` is
-    taken as `'terminals'` (the row stays above the terminals).
+    taken as `'terminals'` (the row stays above the terminals), and `toolbarHidden` is
+    ignored (the row stays: cover it, as before).
   - `state`, whenever one of the fields changes, by any route (the page's own buttons, a
     keyboard chord, tmux, the server, or a command): at most one per animation frame (with
     a 100 ms fallback while no frames are drawn), never one equal to the last one sent, and
@@ -1360,13 +1364,14 @@ tap outside the menu; the page has no Escape key binding for it), `inputTarget` 
 | `sidebar` | `saved`, `floating` | `saved` | `floating`: the windows sidebar always floats and auto-hides (see *Sidebar mode*) |
 | `hostSettings` | array of settings group ids | `[]` | feature `settings`: the page stops drawing those groups' settings, the host draws them (see *Settings*) |
 | `toolbarPlace` | `terminals`, `panel`, `span` | `terminals` | `panel`: with a usable `panelRegion`, the toolbar row is the top of the region and the terminals get their side whole (see *Toolbar in the region*); `span` (feature `toolbarSpan`): with a usable `panelRegion` beside the terminals, the row spans the whole width above both (see *Toolbar across the split*) |
+| `toolbarHidden` | `true`, `false` | `false` | feature `toolbarHidden`: `true` draws no toolbar row and keeps no room for it, wherever `toolbarPlace` would put it (see *Toolbar hidden*) |
 
 **The applied profile** (`profileEcho`: `hello.profile`, the `profile` message, `getProfile()`)
 has every field above, each sanitised: an unknown `toolbar` is `full`; `hostControls` keeps
 the known names once each, in the table's order; an inset that is not a positive finite number
 is `0`; a rectangle without four finite numbers, or with a negative size, is `null`;
 `sidebar` is `saved` unless it is exactly `floating`; `toolbarPlace` is `terminals`
-unless it is exactly `panel` or `span`;
+unless it is exactly `panel` or `span`; `toolbarHidden` is `false` unless it is exactly `true`;
 `blocked` keeps, in order, at most the first 8 rectangles that have four finite numbers and a
 size above 0 (others are dropped). Unknown fields are dropped. Rectangles are echoed as sent,
 not clipped: clipping depends on the viewport, which can change without a new profile, so the
@@ -1375,7 +1380,8 @@ clipped ones are in the layout.
 **The layout** (`hello.layout`, the `profile` message, `getLayout()`) is what the page
 computed from the profile and its viewport at that moment, in the same coordinates:
 `viewport` (`{ width, height }`), `toolbar` (the toolbar row: in the region's top with
-`toolbarPlace: 'panel'`, across the top of both halves with `'span'`), `terminal` (the area the
+`toolbarPlace: 'panel'`, across the top of both halves with `'span'`; `null` with
+`toolbarHidden`), `terminal` (the area the
 terminals get: every terminal cell is inside it; docked page panels such as a mounted sidebar
 are inside it too), `panel` and `hinge` (clipped; `null` without a usable region; `panel` is the part
 under the toolbar row when that row is in the region or spans it; `hinge` is then the part
@@ -1514,6 +1520,23 @@ both halves. Code: `resources/js/panel-region.js` (`regionLayout`'s `toolbar`,
   the row, `'span'` does what `'terminals'` does (the row stays above the terminals).
 - *Switching* between `'span'`, `'panel'` and `'terminals'` with `setProfile` moves the row
   with no reload.
+
+**Toolbar hidden** (feature `toolbarHidden`). For a host that shows its own row where the
+page's toolbar row is (the top-and-bottom fold with the app's keyboard up: its key row in
+that band). Code: `resources/js/panel-host.js`, `resources/js/panel-region.js`.
+
+- *`toolbarHidden: true`*: the toolbar row is not drawn at all and no room is kept for it,
+  wherever `toolbarPlace` would put it: above the terminals, the terminals start at the top
+  of their area; in the region (`'panel'`) the panel fills the whole region; across the
+  split (`'span'`) the terminals and the panel both start at the top. xterm refits and tmux
+  is resized as for any layout change. `layout.toolbar` is `null`. With `blocked`
+  rectangles the rule runs with no toolbar row.
+- *While hidden* the tools tray and the status menu are closed (open ones close when the
+  field arrives) and stay closed: `toggleTools` and `openStatus` answer `false`, and the
+  page's own routes to them (⌃⌥S's find field) do nothing.
+- *`false`*, or the field left out, puts the row back as before. Toggling is a
+  `setProfile` like any other: no reload, the same terminals. Since `setProfile` replaces
+  the whole profile, send the rest of the profile unchanged with it.
 
 **Blocked rectangles.** For obstacles that are not a whole edge: a camera housing, a lens, a
 cut-out, when the app lets the web view draw under them. Before this the only tool was

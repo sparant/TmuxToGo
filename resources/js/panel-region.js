@@ -65,7 +65,8 @@ const REGION_SIDE = { above: 'bottom', below: 'top', left: 'right', right: 'left
 //   profile   { insets: {top,right,bottom,left}, panelRegion: rect|null, hinge: rect|null,
 //               toolbarPlace: 'terminals'|'panel'|'span', blocked: [rect] }
 //             (as normalizeProfile in host-bridge.js leaves it)
-//   opts      { toolbarH }: the toolbar row's height (44)
+//   opts      { toolbarH }: the toolbar row's height (44); 0 with profile.toolbarHidden
+//             (no row anywhere: 'panel' and 'span' then place nothing)
 //
 // Returns
 //   active    false without a usable region: no region, or one that misses the
@@ -150,7 +151,7 @@ export function regionLayout(viewport, profile, { toolbarH = 44 } = {}) {
   let toolbar = null;
   let place = null;
   let hingeOut = hinge;
-  const T = Math.max(0, Number(toolbarH) || 0);
+  const T = profile?.toolbarHidden === true ? 0 : Math.max(0, Number(toolbarH) || 0);
   if (profile?.toolbarPlace === 'panel' && T > 0 && panel.height >= 2 * T) {
     toolbar = { x: panel.x, y: panel.y, width: panel.width, height: T };
     panel = { x: panel.x, y: panel.y + T, width: panel.width, height: panel.height - T };

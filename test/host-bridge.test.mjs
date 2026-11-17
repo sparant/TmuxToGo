@@ -59,7 +59,7 @@ test('a missing or broken profile is the full toolbar with nothing hosted', () =
   for (const p of [undefined, null, 'recents', 42, []]) {
     assert.deepEqual(normalizeProfile(p), {
       toolbar: 'full', hostControls: [], insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null, blocked: [], hostInput: false,
-      sidebar: 'saved', toolbarPlace: 'terminals',
+      sidebar: 'saved', toolbarPlace: 'terminals', toolbarHidden: false,
     });
   }
   assert.equal(DEFAULT_PROFILE.toolbar, 'full');
@@ -126,7 +126,7 @@ test('hello carries the version, every command and the state the toolbar drew', 
     commands: ['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw'],
     features: ['profileEcho', 'statusOpen', 'sidebarMode'],
     state: { copyMode: true, bufferCount: 3, sidebarOpen: true, toolsOpen: false, previewCount: 2, previewHidden: false, link: 'slow', panel: null, statusOpen: false, inputTarget: 'none' },
-    profile: { toolbar: 'full', hostControls: [], insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null, blocked: [], hostInput: false, sidebar: 'saved', toolbarPlace: 'terminals' },
+    profile: { toolbar: 'full', hostControls: [], insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null, blocked: [], hostInput: false, sidebar: 'saved', toolbarPlace: 'terminals', toolbarHidden: false },
     layout: null,
   });
   assert.equal(BRIDGE_VERSION, 2);
@@ -231,7 +231,7 @@ test('with panels injected: profile, showPanel, attach and state.panel go to the
   assert.deepEqual(root.vars, {});
   assert.deepEqual(seen.applied.at(-1).panelRegion, region);
   assert.equal(h.msgs[0].type, 'hello');
-  assert.deepEqual(h.msgs[0].features, ['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan'], 'hello advertises the panel region (and the later additions)');
+  assert.deepEqual(h.msgs[0].features, ['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden'], 'hello advertises the panel region (and the later additions)');
   assert.equal(h.msgs[0].state.panel, 'none');
   assert.equal(b.command('showPanel', 'sidebar'), true);
   assert.equal(b.command('showPanel', { name: 'expose' }), true);
@@ -410,6 +410,7 @@ const MESSY_APPLIED = {
   hostInput: false,
   sidebar: 'saved',
   toolbarPlace: 'terminals',
+  toolbarHidden: false,
 };
 
 test('blocked: valid rectangles with a size are kept, in order, at most MAX_BLOCKED', () => {
@@ -992,4 +993,24 @@ test('views: the installed bridge answers the page\'s webtmux-focus-view event',
   listeners['webtmux-focus-view']({ detail: { view: 'b', window: '@3' }, preventDefault: () => { prevented = true; } });
   assert.ok(prevented, 'handled: the page shows no notice');
   assert.deepEqual(h.msgs.at(-1), { type: 'focusView', view: 'b', window: '@3' });
+});
+
+// ---- toolbarHidden (profile) --------------------------------------------------------
+
+test('toolbarHidden: only true hides; the tools and the status menu do not open while it is hidden', async () => {
+  assert.equal(normalizeProfile({}).toolbarHidden, false);
+  assert.equal(normalizeProfile({ toolbarHidden: 'yes' }).toolbarHidden, false);
+  assert.equal(normalizeProfile({ toolbarHidden: true }).toolbarHidden, true);
+  const h = recorder();
+  const { manager, calls } = fakePage();
+  const b = createHostBridge({ handler: h, schedule: frames().schedule, init: { v: 1, profile: { toolbarHidden: true } } });
+  b.attach(manager);
+  await tick();
+  assert.equal(manager.toolbar.hostProfile.toolbarHidden, true, 'the toolbar is told');
+  assert.equal(b.command('toggleTools'), false);
+  assert.equal(b.command('openStatus'), false);
+  b.setProfile({});
+  assert.equal(b.command('toggleTools'), true);
+  assert.equal(b.command('openStatus'), true);
+  assert.deepEqual(calls, ['toggleTools', 'openStatus'], 'only the calls after it was shown reached the toolbar');
 });

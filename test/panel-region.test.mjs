@@ -436,3 +436,13 @@ test('toolbarVars with span: the row, the tray under its right end, the menu dow
   assert.equal(v['--wt-tray-right'], '0px');
   assert.equal(v['--wt-tray-maxh'], `${669 - 44 - 16}px`, 'the terminal side reaches lower than the region');
 });
+
+test('toolbarHidden: no row in the region or across the split; the panel or the terminals have its room', () => {
+  const p = regionLayout(BOOK, { insets: Z, panelRegion: BOOK_REGION, hinge: BOOK_HINGE, toolbarPlace: 'panel', toolbarHidden: true });
+  assert.equal(p.toolbar, null);
+  assert.deepEqual(p.panel, BOOK_REGION);
+  const s = regionLayout(LAPTOP, { insets: Z, panelRegion: LAPTOP_REGION, hinge: LAPTOP_HINGE, toolbarPlace: 'span', toolbarHidden: true });
+  assert.equal(s.toolbar, null);
+  assert.deepEqual(s.terminal, { x: 0, y: 0, width: 471, height: 669 });
+  assert.deepEqual(s.panel, LAPTOP_REGION);
+});

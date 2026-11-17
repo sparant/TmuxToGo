@@ -371,3 +371,33 @@ test('lastUsed: false from a manager without the panel', () => {
   assert.equal(ph.show('lastUsed'), false);
   assert.equal(ph.panel, 'none');
 });
+
+test('toolbarHidden: the attribute and a zero toolbar height wherever the row would be, no row in the echo, all back when it goes', () => {
+  const { win, vars, attrs } = fakeWin();
+  const ph = createPanelHost({ win });
+  ph.apply({ ...NONE, toolbarHidden: true });
+  ph.attach(fakeManager(win), () => {});
+  assert.equal(attrs['data-wt-toolbar-hidden'], '');
+  assert.equal(vars['--wt-toolbar-h'], '0px');
+  assert.equal(ph.echo.toolbar, null);
+  assert.deepEqual(ph.echo.terminal, { x: 0, y: 0, width: 669, height: 951 }, 'the terminals take the row\'s height');
+  ph.apply(NONE);
+  assert.equal(attrs['data-wt-toolbar-hidden'], undefined);
+  assert.equal(vars['--wt-toolbar-h'], undefined, 'back to index.html\'s 44px');
+  assert.deepEqual(ph.echo.toolbar, { x: 0, y: 0, width: 669, height: 44 });
+  // In the region (toolbarPlace panel): no row at the region's top, the panel whole.
+  ph.apply({ ...BOOK, toolbarPlace: 'panel', toolbarHidden: true });
+  assert.equal(attrs['data-wt-toolbar-panel'], undefined);
+  assert.equal(attrs['data-wt-toolbar-hidden'], '');
+  assert.deepEqual(ph.echo.panel, BOOK.panelRegion);
+  assert.equal(vars['--wt-toolbar-h'], '0px');
+  ph.apply({ ...BOOK, toolbarPlace: 'panel' });
+  assert.equal(attrs['data-wt-toolbar-hidden'], undefined);
+  assert.equal(vars['--wt-toolbar-h'], '0px', 'the row in the region again');
+  // With blocked rectangles the rule runs with no row.
+  ph.apply({ ...NONE, toolbarHidden: true, blocked: [{ x: 585, y: 0, width: 84, height: 82 }] });
+  assert.equal(vars['--wt-toolbar-h'], '0px');
+  assert.equal(ph.echo.terminal.y, 82, 'the terminal area starts under the camera');
+  ph.apply(NONE);
+  assert.equal(vars['--wt-toolbar-h'], undefined);
+});
