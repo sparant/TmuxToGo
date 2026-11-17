@@ -87,6 +87,10 @@ type supervisor struct {
 	// is at trafficLogWhere; setTrafficLog sets both. Tests replace it.
 	trafficLogTo    func(ctx context.Context, content []byte) error
 	trafficLogWhere string
+	// frontListen listens on the browser's address again after its listener
+	// was taken away (front.go relistenFront); nil means net.Listen. Tests
+	// replace it.
+	frontListen func(addr string) (net.Listener, error)
 	// start begins each attempt; nil means s.ssh.Start. Tests replace it.
 	start func(ctx context.Context, spec AttemptSpec) (Attempt, error)
 }
@@ -145,8 +149,13 @@ func (s *supervisor) run(ctx context.Context) error {
 			return err
 		}
 		defer l.Close()
+		// Its own context, ended whenever run returns (an error return too):
+		// serveFront listens again on a listener closed under it, so the
+		// close on the way out must not look like one taken away.
+		frontCtx, stopFront := context.WithCancel(ctx)
+		defer stopFront()
 		s.kick = make(chan struct{}, 1)
-		go s.serveFront(ctx, l)
+		go s.serveFront(frontCtx, l)
 		if every := s.trafficEvery; every >= 0 {
 			if every == 0 {
 				every = defaultTrafficEvery

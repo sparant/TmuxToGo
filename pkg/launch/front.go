@@ -26,9 +26,11 @@ package launch
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"sync"
 	"time"
 )
@@ -54,19 +56,95 @@ func listenFront(port int) (net.Listener, error) {
 
 // serveFront accepts browser connections until ctx ends, kicking the
 // supervisor on each and piping it to the current ssh forward.
+//
+// The listener can be taken away under it: iOS reclaims a suspended app's
+// listening sockets (the iPhone app runs this launcher in-process), and Accept
+// then fails for good — EBADF, EINVAL, "use of closed network connection" —
+// while the session is still alive and its ssh comes back on resume. Retrying
+// Accept on that listener would leave the page dead forever, so a listener
+// that is gone is closed and the same address is listened on again
+// (relistenFront). Any other error (EMFILE and friends) is retried as it is.
 func (s *supervisor) serveFront(ctx context.Context, l net.Listener) {
-	go func() { <-ctx.Done(); l.Close() }()
+	var mu sync.Mutex // guards l between this loop and the closer below
+	stop := context.AfterFunc(ctx, func() { mu.Lock(); l.Close(); mu.Unlock() })
+	defer stop()
+	addr := l.Addr().String()
 	for {
 		c, err := l.Accept()
 		if err != nil {
 			if ctx.Err() != nil {
 				return
 			}
-			time.Sleep(50 * time.Millisecond) // EMFILE and friends: do not spin
+			if !listenerGone(err) {
+				time.Sleep(50 * time.Millisecond) // EMFILE and friends: do not spin
+				continue
+			}
+			nl := s.relistenFront(ctx, addr, l, err)
+			if nl == nil {
+				return // ctx ended
+			}
+			mu.Lock()
+			l = nl
+			mu.Unlock()
+			if ctx.Err() != nil { // ended between the listen and the swap
+				nl.Close()
+				return
+			}
 			continue
 		}
 		s.kickNow()
 		go s.pipeFront(ctx, c)
+	}
+}
+
+// relisten backoff: quick enough that the page's own retry on resume finds the
+// port, bounded so a port someone else took is not hammered.
+const (
+	relistenMin = 100 * time.Millisecond
+	relistenMax = 2 * time.Second
+)
+
+// listenerGone says whether an Accept error means the listener itself is dead
+// (closed or invalidated: EBADF, EINVAL, ENOTSOCK…), not that one accept
+// failed. An errno that says "try again" (EMFILE, ENFILE, EINTR, EAGAIN) is
+// not, nor is any error this cannot read. The errno is judged by its own
+// Temporary method: this package may not import syscall (selfcontained_test.go).
+func listenerGone(err error) bool {
+	if errors.Is(err, net.ErrClosed) {
+		return true
+	}
+	var se *os.SyscallError
+	var errno interface{ Temporary() bool }
+	if errors.As(err, &se) && errors.As(se.Err, &errno) {
+		return !errno.Temporary()
+	}
+	return false
+}
+
+// relistenFront closes the dead listener and listens on addr again, backing
+// off from relistenMin to relistenMax between tries, until it binds or ctx
+// ends (then nil). One line goes to the launcher's output.
+func (s *supervisor) relistenFront(ctx context.Context, addr string, dead net.Listener, why error) net.Listener {
+	dead.Close()
+	if s.out != nil {
+		fmt.Fprintf(s.out, "\rthe browser's port %s was taken away (%v); listening on it again\n", addr, why)
+	}
+	listen := s.frontListen
+	if listen == nil {
+		listen = func(addr string) (net.Listener, error) { return net.Listen("tcp", addr) }
+	}
+	for wait := relistenMin; ; wait = min(2*wait, relistenMax) {
+		if ctx.Err() != nil {
+			return nil
+		}
+		if nl, err := listen(addr); err == nil {
+			return nl
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(wait):
+		}
 	}
 }
 
