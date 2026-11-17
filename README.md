@@ -1268,7 +1268,8 @@ nothing version 1 defined. This page says `bridge: 2`.
       "commands": ["toggleSidebar", "toggleCopyMode", "toggleTools", "openStatus", "showPanel",
                    "key", "text", "paste"],
       "features": ["panelRegion", "profileEcho", "statusOpen", "blocked", "sidebarMode",
-                   "toolbarPlace", "panelLastUsed"],
+                   "toolbarPlace", "panelLastUsed", "settings", "theme"],
+      "theme": { "name": "linen", "dark": false, "background": "#f5efe3", "…": "…" },
       "state": { "copyMode": false, "bufferCount": 0, "sidebarOpen": false, "toolsOpen": false,
                  "previewCount": 0, "previewHidden": false, "link": "live", "panel": null,
                  "statusOpen": false, "inputTarget": "terminal" },
@@ -1720,6 +1721,31 @@ same value are the same write and the same message.
   The forms live in the tray, so an action that opens one puts the tray out too. With `tools`
   in `hostSettings` the page's ⋯ button is not drawn; `command('toggleTools')` still puts the
   tray out.
+
+**Theme** (feature `theme`, still `bridge: 2`). So that a host can paint its own chrome
+(the bars and insets around the web view, its buttons, its status bar) to match the page,
+`hello` carries the applied terminal theme as `theme`, and a `theme` message follows
+whenever the applied theme changes — from the page's own menu, from
+`setSetting('terminal.theme', …)`, or from another tab of the same browser (the storage
+event; the hosted page applies the other tab's pick at once). At most one per animation
+frame, never one equal to the last sent, never before `hello` (which carries the first):
+```json
+{ "type": "theme", "theme": {
+    "name": "linen", "label": "Linen", "dark": false,
+    "background": "#f5efe3", "foreground": "#352c22",
+    "chrome": { "bar": "#e5dccb", "barEdge": "#cdbfa6", "tab": "#eee6d6", "tabText": "#4a3f32",
+                "accent": "#c8603f", "accentText": "#261f17", "highlight": "#b8692e",
+                "copyMode": "#eec08b" } } }
+```
+`background`/`foreground` are the terminal's (the same as `loading`); `dark` is true when
+white text has more contrast on `background` than black (WCAG luminance). `chrome` is what
+the page's toolbar and recents strip draw with, taken from the same map the page applies
+(`term-theme.js` `CHROME`, via `themeEcho`): `bar` the toolbar's background, `barEdge` its
+bottom edge, `tab`/`tabText` a recents tab, `accent`/`accentText` the active tab,
+`highlight` the hover/selection colour, `copyMode` the toolbar's copy-mode colour. Hex
+`#rrggbb` throughout. A page without `theme` in `features` sends none of it: keep the
+`loading` colours (or a dark default). Without a host nothing is sent and a browser tab
+does not follow another tab's theme until it reloads, as before.
 
 **The version rule.** Versions are additive. A later version adds fields, commands and
 messages and raises `bridge`; it never renames or changes what an earlier one defined. The

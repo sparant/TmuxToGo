@@ -129,3 +129,45 @@ test('chrome: soft keeps status colours, every theme maps the accent; rgb triple
     }
   }
 });
+
+// ---- themeEcho (host bridge feature `theme`) ----------------------------------
+
+import { themeEcho, chromeColor, luminance, isDarkBackground } from '../resources/js/term-theme.js';
+
+test('themeEcho: every theme, its terminal colours, dark from the background, chrome from CHROME', () => {
+  const darkOnes = ['soft', 'classic'];
+  for (const n of THEME_ORDER) {
+    const e = themeEcho(n);
+    assert.equal(e.name, n);
+    assert.equal(e.label, THEMES[n].name);
+    assert.equal(e.background, THEMES[n].xterm.background);
+    assert.equal(e.foreground, THEMES[n].xterm.foreground);
+    assert.equal(e.dark, darkOnes.includes(n), n);
+    const map = CHROME[n] || {};
+    assert.equal(e.chrome.bar, map['16213e'] || '#16213e');
+    assert.equal(e.chrome.accent, map['e94560'] || '#e94560');
+    for (const v of Object.values(e.chrome)) assert.match(v, /^#[0-9a-f]{6}$/i);
+  }
+  assert.equal(themeEcho('nope').name, 'soft');
+});
+
+test('themeEcho: the chrome is what applyChromeCss sets for the page\'s bars', () => {
+  for (const n of THEME_ORDER) {
+    const vars = {};
+    applyChromeCss(n, { style: { setProperty: (k, v) => { vars[k] = v; }, removeProperty: (k) => { delete vars[k]; } } });
+    const e = themeEcho(n);
+    assert.equal(e.chrome.bar, vars['--wt-c-16213e'] || '#16213e', n);
+    assert.equal(e.chrome.barEdge, vars['--wt-c-0f3460'] || '#0f3460', n);
+    assert.equal(e.chrome.accent, vars['--wt-c-e94560'] || '#e94560', n);
+    assert.equal(e.chrome.tabText, vars['--wt-c-dddddd'] || '#dddddd', n);
+  }
+});
+
+test('luminance and isDarkBackground follow WCAG', () => {
+  assert.equal(luminance('#000000'), 0);
+  assert.equal(luminance('#ffffff'), 1);
+  assert.equal(isDarkBackground('#000000'), true);
+  assert.equal(isDarkBackground('#ffffff'), false);
+  assert.equal(chromeColor('classic', 'e94560'), '#e94560');
+  assert.equal(chromeColor('light', '16213e'), CHROME.light['16213e']);
+});

@@ -759,3 +759,114 @@ test('hostSettings in the init profile applies from attach and is in hello', asy
   assert.deepEqual(manager.expose.hostSettings, ['expose']);
   assert.deepEqual(h.msgs[0].profile.hostSettings, ['expose']);
 });
+
+// ---- theme (feature `theme`) ----------------------------------------------------
+
+import { THEME_FEATURE } from '../resources/js/host-bridge.js';
+import { themeEcho } from '../resources/js/term-theme.js';
+
+const themePage = (start = 'soft') => {
+  const h = recorder();
+  const f = frames();
+  let current = start;
+  const b = createHostBridge({ handler: h, schedule: f.schedule, theme: () => themeEcho(current) });
+  const page = fakePage();
+  const looks = { n: 0 };
+  page.manager._applyLook = () => { looks.n++; };
+  return { h, f, b, ...page, looks, setTheme: (n) => { current = n; } };
+};
+const themeMsgs = (h) => h.msgs.filter((m) => m.type === 'theme');
+
+test('theme: hello lists the feature and carries the applied theme; without a source it is as before', async () => {
+  const { h, b, manager } = themePage('linen');
+  b.attach(manager);
+  await tick();
+  assert.equal(THEME_FEATURE, 'theme');
+  assert.ok(h.msgs[0].features.includes('theme'));
+  assert.deepEqual(h.msgs[0].theme, themeEcho('linen'));
+  assert.equal(h.msgs[0].theme.dark, false);
+  assert.equal(themeMsgs(h).length, 0, 'hello carries the first; no theme message with it');
+  const plain = recorder();
+  const b2 = createHostBridge({ handler: plain, schedule: frames().schedule });
+  b2.attach(fakePage().manager);
+  await tick();
+  assert.equal(plain.msgs[0].features.includes('theme'), false);
+  assert.equal('theme' in plain.msgs[0], false);
+});
+
+test('theme: a change is pushed once on the next frame; no change sends nothing; nothing before hello', async () => {
+  const { h, f, b, manager, setTheme } = themePage();
+  setTheme('classic');
+  b.themeChanged();
+  b.attach(manager);
+  await tick();
+  f.run();
+  assert.equal(h.msgs[0].theme.name, 'classic');
+  assert.equal(themeMsgs(h).length, 0);
+  setTheme('cream');
+  b.themeChanged(); b.themeChanged();
+  f.run();
+  assert.equal(themeMsgs(h).length, 1);
+  assert.deepEqual(themeMsgs(h)[0].theme, themeEcho('cream'));
+  b.themeChanged();
+  f.run();
+  assert.equal(themeMsgs(h).length, 1, 'same theme: nothing');
+  setTheme('soft');
+  b.themeChanged();
+  f.run();
+  assert.equal(themeMsgs(h).at(-1).theme.dark, true);
+  assert.equal(themeMsgs(h).length, 2);
+});
+
+test('theme: a theme stored by another tab is applied through the manager, then pushed', async () => {
+  const { h, f, b, manager, setTheme, looks } = themePage();
+  b.attach(manager);
+  await tick();
+  setTheme('parchment');
+  b.themeStoredElsewhere();
+  assert.equal(looks.n, 1);
+  f.run();
+  assert.equal(themeMsgs(h).at(-1).theme.name, 'parchment');
+});
+
+test('theme: the installed bridge reads this browser\'s stored theme and follows the look and storage events', async () => {
+  const h = recorder();
+  const store = new Map([['webtmux-theme', 'light']]);
+  const listeners = {};
+  const win = {
+    webkit: { messageHandlers: { webtmuxHost: h } }, document: { documentElement: fakeRoot() },
+    localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) },
+    addEventListener: (t, fn) => { (listeners[t] ||= []).push(fn); },
+  };
+  const bridge = installHostBridge(win);
+  const { manager } = fakePage();
+  let looks = 0;
+  manager._applyLook = () => { looks++; };
+  bridge.attach(manager);
+  await tick();
+  assert.equal(h.msgs[0].theme.name, 'light');
+  store.set('webtmux-theme', 'classic');
+  listeners['webtmux-look'].forEach((fn) => fn());
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(h.msgs.filter((m) => m.type === 'theme').at(-1).theme.name, 'classic');
+  store.set('webtmux-theme', 'linen');
+  listeners.storage.forEach((fn) => fn({ key: 'webtmux-font-size' }));
+  assert.equal(looks, 0, 'another key: not applied');
+  listeners.storage.forEach((fn) => fn({ key: 'webtmux-theme' }));
+  assert.equal(looks, 1);
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(h.msgs.filter((m) => m.type === 'theme').at(-1).theme.name, 'linen');
+});
+
+test('theme: the installed bridge reports the theme the page applied, not one merely stored', async () => {
+  const h = recorder();
+  const root = { ...fakeRoot(), dataset: { termTheme: 'classic' } };
+  const win = {
+    webkit: { messageHandlers: { webtmuxHost: h } }, document: { documentElement: root },
+    localStorage: { getItem: () => 'light', setItem() {}, removeItem() {} },
+  };
+  const bridge = installHostBridge(win);
+  bridge.attach(fakePage().manager);
+  await tick();
+  assert.equal(h.msgs[0].theme.name, 'classic');
+});

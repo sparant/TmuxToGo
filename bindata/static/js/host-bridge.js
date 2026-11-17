@@ -18,6 +18,11 @@
 // per frame) and the profile field hostSettings (the groups the host draws itself).
 // Without a registry none of it is there and hello is as before.
 //
+// Theme (feature `theme`, still bridge 2): hello.theme, then a `theme` message
+// { type: 'theme', theme } whenever the applied terminal theme changes (the page's
+// menu, setSetting('terminal.theme'), another tab of this browser), so a host can
+// paint its own chrome to match (term-theme.js themeEcho). Injected as `theme`.
+//
 // INERT WITHOUT THE HOST'S HANDLER. installHostBridge() returns null and defines
 // nothing when window.webkit.messageHandlers.webtmuxHost is absent, so a normal
 // browser never sees a hosted layout: there is no query flag, no storage key and no
@@ -44,6 +49,7 @@ import { TOOLBAR_PLACES } from './panel-region.js';
 import { hostInput, keyEventInit, createInputHost } from './host-input.js';
 import { SIDEBAR_MODES } from './hosted-sidebar.js';
 import { settings as pageSettings } from './settings-registry.js';
+import { themeEcho, loadTheme, THEME_KEY } from './term-theme.js';
 
 export const BRIDGE_VERSION = 2;
 
@@ -66,6 +72,8 @@ const PANEL_FEATURES = Object.freeze(['panelRegion', 'blocked', 'toolbarPlace', 
 // With a settings registry: the feature, and the two commands, appended to the lists.
 export const SETTINGS_FEATURE = 'settings';
 export const SETTINGS_COMMANDS = Object.freeze(['setSetting', 'runAction']);
+// With a theme source: the feature (hello.theme and the `theme` message).
+export const THEME_FEATURE = 'theme';
 // At most this many blocked rectangles are kept (the first ones that are valid).
 export const MAX_BLOCKED = 8;
 const SIDES = ['top', 'right', 'bottom', 'left'];
@@ -191,7 +199,7 @@ export function findHandler(win) {
 // page's hostInput flag the profile sets.
 export function createHostBridge({
   handler, init = null, schedule = (fn) => setTimeout(fn, 16), root = null, panels = null, input = null, flag = hostInput,
-  settings = null,
+  settings = null, theme = null,
 }) {
   let manager = null;
   // The registry's group ids, or null without a registry (no hostSettings field then).
@@ -204,6 +212,12 @@ export function createHostBridge({
   let pending = false;     // a state message is scheduled for the next frame
   let announced = false;
   let lastSettings = null; // JSON of the last settings snapshot the host was told
+  let lastTheme = null;    // JSON of the last theme the host was told
+  // The applied theme as the host sees it (themeEcho), or null without a source.
+  const readTheme = () => {
+    if (typeof theme !== 'function') return null;
+    try { return theme(); } catch { return null; }
+  };
 
   const layoutEcho = () => (panels ? copy(panels.echo) : null);
 
@@ -244,6 +258,17 @@ export function createHostBridge({
     post({ type: 'settings', settings: snap });
   };
 
+  // The theme, posted when it differs from the last one sent (hello carries the first).
+  const flushTheme = () => {
+    if (!announced) return;
+    const t = readTheme();
+    if (!t) return;
+    const json = JSON.stringify(t);
+    if (json === lastTheme) return;
+    lastTheme = json;
+    post({ type: 'theme', theme: t });
+  };
+
   // The focused terminal's cursor follows where typing goes (host-input.js sync).
   const syncFocus = () => {
     if (!manager || typeof input?.sync !== 'function') return;
@@ -255,6 +280,7 @@ export function createHostBridge({
     syncFocus();
     if (!announced || !manager) return;
     flushSettings();
+    flushTheme();
     const state = readState(manager, panels, input);
     const json = JSON.stringify(state);
     if (json === lastSent) return;
@@ -279,6 +305,12 @@ export function createHostBridge({
     const hello = { type: 'hello', bridge: BRIDGE_VERSION, commands: [...COMMANDS, ...(settings ? SETTINGS_COMMANDS : [])] };
     hello.features = FEATURES.filter((f) => panels || !PANEL_FEATURES.includes(f));
     if (settings) hello.features.push(SETTINGS_FEATURE);
+    const t = readTheme();
+    if (t) {
+      hello.features.push(THEME_FEATURE);
+      hello.theme = t;
+      lastTheme = JSON.stringify(t);
+    }
     hello.state = state;
     // The profile as applied (profileEcho), and the geometry the page made of it.
     hello.profile = copy(profile);
@@ -292,6 +324,19 @@ export function createHostBridge({
     version: BRIDGE_VERSION,
 
     get profile() { return profile; },
+
+    // The applied theme may have changed (term-theme.js applied a look): checked on
+    // the next frame, posted when it differs.
+    themeChanged() { scheduleState(); },
+
+    // Another tab of this browser stored a new theme (the storage event): apply it
+    // here as the page's own menu would, which then pushes it.
+    themeStoredElsewhere() {
+      if (typeof manager?._applyLook === 'function') {
+        try { manager._applyLook(); } catch { /* a look that fails must not break the bridge */ }
+      }
+      scheduleState();
+    },
 
     // The profile as applied: sanitised, every field present (a copy).
     getProfile() { return copy(profile); },
@@ -450,6 +495,23 @@ export function installHostBridge(win = globalThis) {
     panels: createPanelHost({ win }),
     input: createInputHost({ win }),
     settings: pageSettings,
+    // The theme the page has APPLIED (applyThemeCss marks it on <html>), not merely the one
+    // stored: another tab's pick counts once this page has applied it.
+    theme: () => {
+      const applied = win.document?.documentElement?.dataset?.termTheme;
+      if (applied) return themeEcho(applied);
+      let store = null;
+      try { store = win.localStorage ?? null; } catch { /* storage blocked: the default theme */ }
+      return themeEcho(loadTheme(store));
+    },
+  });
+  // A look applied (split-manager.js _applyLook: the menu, setSetting, the storage
+  // event below) may have changed the theme.
+  win.addEventListener?.('webtmux-look', () => bridge.themeChanged());
+  // Another tab of this browser picked a theme: follow it (hosted only — a plain
+  // browser tab keeps its own until reload, as before).
+  win.addEventListener?.('storage', (ev) => {
+    if (ev && (ev.key === THEME_KEY || ev.key === null)) bridge.themeStoredElsewhere();
   });
   // Exposé opening or closing changes `current` with no toolbar change (full screen,
   // outside a panel region): tell the registry.

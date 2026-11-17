@@ -483,3 +483,55 @@ export function applyChromeCss(name, root = globalThis.document?.documentElement
     else root.style.removeProperty(`--wt-c-${k}`);
   }
 }
+
+// ---- the theme as a host sees it (host-bridge.js, feature `theme`) ---------------
+// One colour of the page chrome for a theme: the theme's CHROME entry for an
+// original colour, else the original (what applyChromeCss leaves in place). The
+// same map the page's own bars draw with, so a host matches them exactly.
+export function chromeColor(name, key) {
+  const map = CHROME[normalizeTheme(name)] || {};
+  return map[key] || `#${key}`;
+}
+
+// WCAG relative luminance of '#rrggbb'.
+export function luminance(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ''));
+  if (!m) return 0;
+  const n = parseInt(m[1], 16);
+  const lin = (c) => { const s = c / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
+  return 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255);
+}
+
+// Dark when white text on the background has more contrast than black text.
+export function isDarkBackground(hex) {
+  const l = luminance(hex);
+  return (1.05 / (l + 0.05)) > ((l + 0.05) / 0.05);
+}
+
+// What `hello.theme` and the `theme` message carry (README "Host bridge", *Theme*):
+// the terminal's colours and the chrome colours the toolbar / recents strip draws
+// with (toolbar.js: bar #16213e, its edge #0f3460, a tab #1a1a2e with #dddddd text,
+// the active tab #e94560 with #ffffff text, the highlight #4a9eff, copy mode's bar
+// #7a4a12), each through CHROME as the page applies it.
+export function themeEcho(name) {
+  const n = normalizeTheme(name);
+  const t = THEMES[n].xterm;
+  const c = (k) => chromeColor(n, k);
+  return {
+    name: n,
+    label: THEMES[n].name,
+    dark: isDarkBackground(t.background),
+    background: t.background,
+    foreground: t.foreground,
+    chrome: {
+      bar: c('16213e'),
+      barEdge: c('0f3460'),
+      tab: c('1a1a2e'),
+      tabText: c('dddddd'),
+      accent: c('e94560'),
+      accentText: c('ffffff'),
+      highlight: c('4a9eff'),
+      copyMode: c('7a4a12'),
+    },
+  };
+}
