@@ -17,8 +17,8 @@
 //     • a tap on the options button opens the sheet inside the region, with the four
 //       option rows; no hover hint opens from the tap;
 //     • Sort and Grid pressed in the sheet: one settings.set each (strict false), the
-//       same store write as setSetting with the same value; Grid 2×2 gives 2 tiles per
-//       row and taller tiles behind the open sheet; Sort reorders (the grid rebuilds);
+//       same store write as setSetting with the same value; Grid 2×2 gives 2 wider
+//       tiles per row behind the open sheet (3×3 is 3x2 in this wide half); Sort reorders (the grid rebuilds);
 //     • the dot: none at defaults; Show 'Working' draws it; Reset clears it and writes
 //       statusFilter 'all';
 //     • × closes; Escape closes; a tap on a tile outside closes it and does not pick
@@ -295,8 +295,10 @@ async function regionPart(browser, errors) {
       && okHost === true && byHost.length === 1 && JSON.stringify(storePage) === JSON.stringify(storeHost),
       JSON.stringify({ pressed, byPage, byHost, storePage, storeHost }));
     if (group === 'Grid') {
-      check(`${label}: Grid 2×2 in the sheet: 2 tiles per row, taller (${v0.tileH}→${v1.tileH}px), rows still fill the grid, sheet still open`,
-        v0.perRow === 3 && v1.perRow === 2 && v1.tileH > v0.tileH && rowsFill(v1) && v1.sheet, JSON.stringify({ v0: [v0.perRow, v0.tileH], v1: [v1.perRow, v1.tileH, v1.autoRows], sheet: v1.sheet }));
+      // From 3×3 (adaptive), which is 3x2 in this wide half: 2 rows either way, so
+      // the tiles get wider, not taller.
+      check(`${label}: Grid 2×2 in the sheet: 2 tiles per row, wider (${v0.tileW}→${v1.tileW}px), rows still fill the grid, sheet still open`,
+        v0.perRow === 3 && v1.perRow === 2 && v1.tileW > v0.tileW && v1.tileH >= v0.tileH && rowsFill(v1) && v1.sheet, JSON.stringify({ v0: [v0.perRow, v0.tileH], v1: [v1.perRow, v1.tileH, v1.autoRows], sheet: v1.sheet }));
     } else {
       check(`${label}: Sort in the sheet rebuilds the tiles behind the open sheet (${JSON.stringify(v0.keys.slice(0, 3))} → ${JSON.stringify(v1.keys.slice(0, 3))})`,
         rebuilds >= 1 && v1.sheet && v1.tiles === v0.tiles, JSON.stringify({ rebuilds, sheet: v1.sheet }));
@@ -612,10 +614,14 @@ const countPicks = (page) => page.evaluate(() => {
   m.__picksWrapped = true;
 });
 // Windows the focused view is not showing, by name where there is one.
-const others = (page, names) => page.evaluate((names) => {
+// visible: only tiles wholly inside the grid's box without scrolling, so a scrub across
+// them never scrolls the grid under the finger (3×3 (adaptive) shows 3×2 in a half).
+const others = (page, names, visible = false) => page.evaluate(([names, visible]) => {
   const m = window.splitManager, home = m.focusedUnit.layout.activeWindowId;
+  const g = m.expose.shadowRoot.querySelector('.grid').getBoundingClientRect();
+  const inView = (t) => { const r = t.getBoundingClientRect(); return r.top >= g.top - 1 && r.bottom <= g.bottom + 1; };
   const tiles = [...m.expose.shadowRoot.querySelectorAll('.grid .tile')].filter((t) => t.dataset.window.startsWith('@')
-    && !m.units.some((u) => u.layout?.activeWindowId === t.dataset.window));
+    && !m.units.some((u) => u.layout?.activeWindowId === t.dataset.window) && (!visible || inView(t)));
   const out = [];
   for (const n of names) {
     const t = tiles.find((x) => (x.getAttribute('aria-label') || '').includes(`: ${n},`) && !out.includes(x.dataset.window));
@@ -623,7 +629,7 @@ const others = (page, names) => page.evaluate((names) => {
   }
   for (const t of tiles) if (out.length < names.length && !out.includes(t.dataset.window)) out.push(t.dataset.window);
   return { home, ids: out };
-}, names);
+}, [names, visible]);
 async function tDown(cdp, p) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: p.x, y: p.y }] }); }
 async function tSlide(cdp, from, to, steps = 10) {
   for (let i = 1; i <= steps; i++) {
@@ -690,7 +696,8 @@ async function tilesPart(browser, errors) {
   check(`${label}: tiles are buttons named in full ("${L.names[0]}")`, L.roles && L.names.every((n) => n && /^\S+: .+, /.test(n)), JSON.stringify(L.names.slice(0, 3)));
   await page.screenshot({ path: `${SHOTS}/expose-tiles-region.png`, clip: { x: 0, y: 496, width: 585, height: 421 } });
 
-  const { home, ids } = await others(page, ['tests', 'shell', 'server']);
+  await page.evaluate(() => { window.splitManager.expose.shadowRoot.querySelector('.grid').scrollTop = 0; });
+  const { home, ids } = await others(page, ['tests', 'shell', 'server'], true);
   const [A, B, C] = ids;
   let s = await state(page);
   const sess0 = s.sess, tmux0 = tmuxWin(sess0);
