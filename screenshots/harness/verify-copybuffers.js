@@ -257,7 +257,10 @@ async function main() {
   const order = await copyPanel((n, rr) => {
     const top = (sel) => Math.round(rr.querySelector(sel)?.getBoundingClientRect().top ?? -1);
     return { windows: top('.window-tabs'), marks: top('.marks-h'), clip: top('.clip-h'),
-      last: rr.querySelector('.sidebar-content')?.lastElementChild?.className || '' };
+      // The side|bottom view row (.view-row, a35e24a) is the panel's own control and
+      // closes the list; the last SECTION is the one before it.
+      last: [...(rr.querySelector('.sidebar-content')?.children || [])]
+        .filter((el) => !el.classList.contains('view-row')).pop()?.className || '' };
   });
   check('the clipboard is below the windows and the marks, at the bottom',
     order.windows >= 0 && order.marks > order.windows && order.clip > order.marks && /note/.test(order.last),
