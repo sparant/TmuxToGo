@@ -68,6 +68,9 @@ func TestReadOnlyAllowsExactlyTheViewingMessages(t *testing.T) {
 		// Pans THIS connection's own client's crop of a bigger window
 		// (`refresh-client -t <our tty>`); nobody else's screen moves.
 		{"pan our own client", TmuxPan},
+		// Reads tmux paste buffers' text for the clipboard panel, as the
+		// scrollback read above reads pane text.
+		{"read shared clips", TmuxBufferRequest},
 	}
 	for _, tc := range view {
 		if requiresWrite(tc.msg) {
@@ -106,6 +109,9 @@ func TestReadOnlyAllowsExactlyTheViewingMessages(t *testing.T) {
 		// A server-global tmux option: tmux has no per-client `status`, so this
 		// hides the status line for every client on the server, terminals included.
 		{"toggle the tmux status line", TmuxSettingsAction},
+		// Writes or deletes a tmux paste buffer: every browser's clip list and
+		// tmux's own paste-buffer see it.
+		{"write or delete a shared clip", TmuxBufferAction},
 		// Arms what a later "+" TYPES INTO A SHELL, on a session every client
 		// shares — a read-only server must not be able to set it.
 		{"set a session's new-window menu", TmuxSetSessionCmds},

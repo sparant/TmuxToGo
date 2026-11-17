@@ -97,6 +97,10 @@ const (
 	// window is. Sent when it changes (the layout poll), and after every
 	// TmuxPan/TmuxFitWindow. See pkg/tmux/view.go.
 	TmuxViewInfo = 'K'
+	// Answer to a TmuxBufferRequest or TmuxBufferAction (JSON: see buffers.go):
+	// the text of the tmux paste buffers asked for, or the buffer a write landed
+	// in. The buffer LIST rides the layout (Layout.Buffers).
+	TmuxBuffers = 'L'
 )
 
 // Tmux input message types (client -> server)
@@ -245,4 +249,10 @@ const (
 	// what typing here would also do. The reply is a TmuxViewInfo once tmux has
 	// taken it in.
 	TmuxFitWindow = 'c'
+	// Read tmux paste buffers' text for the shared clipboard list (payload JSON:
+	// {"token":N,"names":[...]}). Answered by TmuxBuffers.
+	TmuxBufferRequest = 'd'
+	// Write or delete one tmux paste buffer (payload JSON: {"token":N,"op":"set"|
+	// "delete","name":"…","data":"<base64>"}). Answered by TmuxBuffers.
+	TmuxBufferAction = 'e'
 )

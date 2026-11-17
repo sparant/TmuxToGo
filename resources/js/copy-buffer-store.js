@@ -8,20 +8,45 @@
 // the machine has ONE clipboard, so a per-region ring would mean several lists
 // each claiming to describe it.
 //
-// WHICH STORE. Per-tab (ClientStore → sessionStorage), never the shared tmux blob:
+// WHICH STORE. The clips themselves are tmux's PASTE BUFFERS, so every browser
+// on the tmux server sees the same list, and so does plain tmux (paste-buffer,
+// choose-buffer). How the pieces move:
 //
-//   • buffers are CONTENT, and @wt_state is written on a 400ms debounce and echoed
-//     back inside every 500ms layout push — a copied scrollback would ride that
-//     loop forever;
-//   • @wt_state is server-global, so a copy would be readable by every browser on
-//     the tmux server. Text you copied is not UI arrangement, and sharing it is
-//     not a decision this feature gets to make on your behalf;
-//   • the clipboard the ring mirrors is the BROWSER's, so a ring shared with a
-//     browser that has a different clipboard would be describing something that
-//     isn't there.
+//   • the buffer LIST (names, times, sizes) rides every layout push
+//     (layout.buffers); the primary view hands it to syncList();
+//   • a buffer's TEXT is fetched only when the list shows one this tab does not
+//     have (TmuxBufferRequest) — content never rides the twice-a-second push;
+//   • a copy here is stored as a new tmux buffer (TmuxBufferAction "set"); a copy
+//     that reuses a pasted slot replaces that slot's buffer; × and Clear delete.
+//
+// What stays PER BROWSER: which entry is focused, whether it was pasted, and
+// whether this machine's clipboard took it — a phone and a laptop have different
+// clipboards. The ring is still saved per tab (ClientStore → sessionStorage) so a
+// reload paints at once and a read-only server, an old server, or a clip too big
+// to share (over 100 KB) keeps working locally.
 import { clientStore } from './client-store.js';
 import { copyText } from './clipboard.js';
 import { CopyBuffers } from './copy-buffers.js';
+import { writeAuthority } from './write-guard.js';
+
+// Mirrors pkg/tmux/buffers.go: the biggest clip written into tmux (one argv
+// element must stay under Linux's 128 KiB), and the biggest one read back.
+export const MAX_SHARED_BYTES = 100 * 1024;
+const REPLY_TIMEOUT_MS = 15000;
+
+const utf8 = new TextEncoder();
+export function toB64(text) {
+  const bytes = utf8.encode(String(text ?? ''));
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+export function fromB64(b64) {
+  const bin = atob(String(b64 || ''));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new TextDecoder().decode(bytes);
+}
 
 const SECTION = 'copyBuffers';
 
@@ -45,6 +70,124 @@ class CopyBufferStore {
     // The text the last ATTEMPT was for, so a stale refusal from an entry you have
     // since moved off does not colour the row you are on now.
     this._clipboardFor = '';
+    // The shared side. `_link` is the view whose connection carries the buffer
+    // messages (the primary one); `_list` the last buffer list tmux reported;
+    // `_texts` fetched text not yet folded into the ring, by name.
+    this._link = null;
+    this._list = null;
+    this._texts = new Map();
+    this._skip = new Set();      // name@created of buffers too large to read
+    this._asking = new Set();    // name@created being fetched now
+    this._pending = new Map();   // token -> resolve
+    this._doomed = new Set();    // buffers this tab is deleting: hidden until gone
+    this._token = 0;
+  }
+
+  // ---- shared through tmux ------------------------------------------------------
+
+  // Every layout push on the primary view: tmux's buffer list, and the view to
+  // talk to tmux through. A list that is not an array (an older server) leaves
+  // the ring purely local, as it always was.
+  syncList(list, link) {
+    if (link) this._link = link;
+    if (!Array.isArray(list)) return;
+    const names = new Set(list.map((r) => r.name));
+    for (const n of [...this._doomed]) if (!names.has(n)) this._doomed.delete(n);
+    // A buffer this tab is deleting (×, Clear, or the slot a copy replaced) stays
+    // listed until tmux has done it; showing it meanwhile would flash it back in.
+    this._list = list.filter((r) => !this._doomed.has(r.name));
+    for (const n of [...this._texts.keys()]) if (!names.has(n)) this._texts.delete(n);
+    this._fold();
+    this._fetchMissing();
+  }
+
+  // A TmuxBuffers frame, from whichever view's connection carried it.
+  onReply(msg) {
+    const done = this._pending.get(msg?.token);
+    if (!done) return;
+    this._pending.delete(msg.token);
+    done(msg);
+  }
+
+  _send(kind, body) {
+    const link = this._link;
+    if (!link?.sendBufferMessage) return Promise.resolve(null);
+    const token = ++this._token;
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => { this._pending.delete(token); resolve(null); }, REPLY_TIMEOUT_MS);
+      this._pending.set(token, (msg) => { clearTimeout(timer); resolve(msg); });
+      if (!link.sendBufferMessage(kind, { ...body, token })) {
+        clearTimeout(timer);
+        this._pending.delete(token);
+        resolve(null);
+      }
+    });
+  }
+
+  // Ask for the text of every listed buffer the ring does not hold yet.
+  _fetchMissing() {
+    if (!this._list) return;
+    const have = new Set(this.ring.entries.filter((e) => e.buf).map((e) => `${e.buf.name}@${e.buf.created}`));
+    const want = [];
+    for (const r of this._list) {
+      const key = `${r.name}@${r.created}`;
+      if (have.has(key) || this._skip.has(key) || this._asking.has(key)) continue;
+      const t = this._texts.get(r.name);
+      if (t && t.created === r.created) continue;
+      want.push(r);
+    }
+    if (!want.length) return;
+    const keys = want.map((r) => `${r.name}@${r.created}`);
+    for (const k of keys) this._asking.add(k);
+    this._send('request', { names: want.map((r) => r.name) }).then((msg) => {
+      for (const k of keys) this._asking.delete(k);
+      if (!msg || msg.error) return;
+      for (const b of msg.buffers || []) {
+        if (b.skipped === 'too large') { this._skip.add(`${b.name}@${b.created}`); continue; }
+        if (typeof b.data !== 'string') continue;
+        try { this._texts.set(b.name, { created: b.created, text: fromB64(b.data) }); } catch (e) { /* undecodable: skip */ }
+      }
+      this._fold();
+      // A reply that was full ("later") leaves some still missing: ask again.
+      if ((msg.buffers || []).some((b) => b.skipped === 'later')) this._fetchMissing();
+    });
+  }
+
+  // Fold the list and the fetched text into the ring.
+  _fold() {
+    if (!this._list) return;
+    if (this.ring.sync(this._list, this._texts)) {
+      // Text the ring now holds needs no second copy here.
+      for (const e of this.ring.entries) {
+        const t = e.buf && this._texts.get(e.buf.name);
+        if (t && t.created === e.buf.created) this._texts.delete(e.buf.name);
+      }
+      this._changed('sync');
+    }
+  }
+
+  // Store an entry's text in tmux. `replace` is the buffer whose slot it reuses.
+  _share(entry, replace = '') {
+    if (!entry?.text || !this._link || !this._list || !writeAuthority.permitWrite) return;
+    if (utf8.encode(entry.text).length > MAX_SHARED_BYTES) return;
+    const { id, text } = entry;
+    if (replace) this._doomed.add(replace);
+    this._send('action', { op: 'set', data: toB64(text), replace }).then((msg) => {
+      // A write that failed deleted nothing: let the old buffer show again.
+      if (replace && (!msg || msg.error)) this._doomed.delete(replace);
+      if (msg?.ref && this.ring.bind(id, msg.ref, text)) this._changed('sync');
+    });
+  }
+
+  _unshare(names) {
+    if (!this._link || !this._list || !writeAuthority.permitWrite) return;
+    for (const name of names) {
+      if (!name) continue;
+      this._doomed.add(name);
+      this._send('action', { op: 'delete', name }).then((msg) => {
+        if (!msg || msg.error) this._doomed.delete(name);
+      });
+    }
   }
 
   // Put `text` on the system clipboard and remember whether it worked. Every
@@ -118,11 +261,28 @@ class CopyBufferStore {
   // ⌘V (here or in any other app) pastes what was just copied — the ring changes
   // which text that is, never whether it happens.
   copy(text) {
+    const before = this.ring.focused;
+    const oldBuf = before?.buf?.name || '';
+    const oldText = before?.text;
     const entry = this.ring.copy(text);
     if (!entry) return null;
     this._toClipboard(entry.text, 'copy');
+    this._afterCopy(entry, entry === before && oldText !== entry.text ? oldBuf : null);
     this._changed('copy');
     return entry;
+  }
+
+  // Share what a copy produced. `replaced` is the buffer of a slot the copy
+  // overwrote (null: it did not overwrite one). A re-copy of what an entry
+  // already holds (same text, still bound) needs no write.
+  _afterCopy(entry, replaced) {
+    if (replaced !== null) {
+      // The slot now holds other text: its old binding describes nothing.
+      delete entry.buf;
+      this._share(entry, replaced);
+    } else if (!entry.buf) {
+      this._share(entry);
+    }
   }
 
   // A paste is about to happen with `text` — whatever the system clipboard just
@@ -140,7 +300,13 @@ class CopyBufferStore {
   // Adoption does not re-write the clipboard: the text came FROM it.
   pasted(text) {
     const s = String(text ?? '');
-    if (s && s !== this.ring.text) this.ring.copy(s);
+    if (s && s !== this.ring.text) {
+      const before = this.ring.focused;
+      const oldBuf = before?.buf?.name || '';
+      const oldText = before?.text;
+      const entry = this.ring.copy(s);
+      if (entry) this._afterCopy(entry, entry === before && oldText !== entry.text ? oldBuf : null);
+    }
     this.ring.notePaste();
     // A paste is PROOF about the clipboard: the browser just handed us what it
     // holds, and after adoption the focused entry is that text. Whatever an
@@ -179,6 +345,8 @@ class CopyBufferStore {
   }
 
   remove(id) {
+    const gone = this.ring.entries.find((e) => e.id === id);
+    if (gone?.buf) this._unshare([gone.buf.name]);
     const entry = this.ring.remove(id);
     // Removing the focused row moves the focus, and the focus is the clipboard.
     if (entry?.text) this._toClipboard(entry.text, 'remove');
@@ -187,6 +355,8 @@ class CopyBufferStore {
   }
 
   clear() {
+    const keep = this.ring.focused;
+    this._unshare(this.ring.entries.filter((e) => e !== keep && e.buf).map((e) => e.buf.name));
     const entry = this.ring.clear();
     this._changed('clear');
     return entry;

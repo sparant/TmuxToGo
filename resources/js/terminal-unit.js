@@ -91,6 +91,8 @@ export const MSG = {
   // the window this view's size (a write). See terminal-pan.js / pan-chip.js.
   TmuxPan: 'b',
   TmuxFitWindow: 'c',
+  TmuxBufferRequest: 'd',
+  TmuxBufferAction: 'e',
 
   // Output (server -> client)
   Output: '1',
@@ -134,6 +136,7 @@ export const MSG = {
   // This view's tmux client and window sizes, and where its crop of a bigger
   // window is (pan-chip.js).
   TmuxViewInfo: 'K',
+  TmuxBuffers: 'L',
 };
 
 // Scroll-wheel behavior. Cycled by the sidebar button through all four:
@@ -2003,6 +2006,16 @@ export class TerminalUnit {
         }
         break;
 
+      case MSG.TmuxBuffers:
+        // Text of shared clips, or where a clip write landed — to the clip store,
+        // which matches it to the request by token.
+        try {
+          copyBuffers.onReply(JSON.parse(payload));
+        } catch (e) {
+          console.warn('Bad buffer data:', e);
+        }
+        break;
+
       case MSG.TmuxReaderData:
         // A scrollback reader's snapshot or poll — to the SplitManager, which
         // hands it to the reader holding the token. Never cached.
@@ -2664,6 +2677,15 @@ export class TerminalUnit {
   sendReaderRequest({ windowId = '', paneId = '', token = 0, text = false, anchor = '', mark = false } = {}) {
     if (!this.isConnected()) return false;
     return this.sendMessage(MSG.TmuxReaderRequest, JSON.stringify({ windowId, paneId, token, text, anchor, mark }));
+  }
+
+  // The shared clips' traffic (copy-buffer-store.js): kind 'request' reads
+  // buffers' text, 'action' writes or deletes one. Not TMUX_MSG_TYPES members —
+  // they run on the store's behalf, not as something the user is waiting on.
+  sendBufferMessage(kind, body) {
+    if (!this.isConnected()) return false;
+    const type = kind === 'action' ? MSG.TmuxBufferAction : MSG.TmuxBufferRequest;
+    return this.sendMessage(type, JSON.stringify(body));
   }
 
   // Scroll copy mode to one find match and have tmux highlight it: line/col as

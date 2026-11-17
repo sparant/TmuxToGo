@@ -91,6 +91,9 @@ func authorityOf(msgType byte) msgAuthority {
 		// `refresh-client` on this pane's OWN client: it repaints a screen that the
 		// hover preview scribbled on. No tmux state changes.
 		return authView
+	case TmuxBufferRequest:
+		// Reads clip text, as TmuxScrollbackRequest reads pane text.
+		return authView
 	case TmuxPan:
 		// Pans THIS connection's own tmux client (`refresh-client -t <our tty>`):
 		// the crop is per client, so no other client's screen moves, and the
@@ -127,6 +130,10 @@ func authorityOf(msgType byte) msgAuthority {
 		return authWrite
 	case TmuxSetState:
 		// Rewrites @wt_state, which every other client adopts.
+		return authWrite
+	case TmuxBufferAction:
+		// Writes or deletes a tmux paste buffer that every other client — and
+		// tmux's own paste — sees.
 		return authWrite
 	case TmuxSettingsAction:
 		// Rewrites a server-GLOBAL tmux option, a server-global HOOK, or one

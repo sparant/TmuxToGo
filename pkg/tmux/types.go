@@ -87,6 +87,12 @@ type Layout struct {
 	// client that attaches — even after a webtmux server/client restart — converges
 	// on the same shared visual state. Unset / empty / non-JSON => omitted.
 	State json.RawMessage `json:"state,omitempty"`
+	// Buffers is tmux's paste-buffer LIST (most recent first): the shared clips
+	// the browser's copy-buffer panel shows. Names, times and sizes only; the text
+	// is fetched on demand (TmuxBufferRequest) so a big clip is never re-sent on
+	// every push. null when list-buffers failed, [] when there are none, so a
+	// browser can tell "no clips" from "could not ask".
+	Buffers []BufferRef `json:"buffers"`
 	// ServerStart identifies the tmux SERVER instance this push came from (its
 	// `#{start_time}`, sanitized). It exists for one job: the browser keys its
 	// offline @wt_state cache by it.

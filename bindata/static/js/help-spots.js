@@ -122,7 +122,7 @@ const SIDEBAR = {
     { id: 'sb.info', title: 'Footer', text: 'Session name and window count.', find: sb('.session-info') },
     { id: 'sb.cap', title: 'A capture', text: 'A scrollback reader’s copy of a window: hover previews it, click shows it, × deletes it. Beneath its window in the tree.', keys: [C('G', 'marks'), R(['↑', '↓'], 'preview'), R('⏎', 'keep')], find: sb('.cap-row') },
     { id: 'sb.mark', title: 'A mark', text: 'A marked line: hover previews it in a reader, click keeps it there, × forgets it. Beneath its capture or window.', keys: [C('M', 'mark a line'), R('⌫', 'forget')], find: sb('.mark-row:not(.cap-row)'), alt: sb('.marks-h') },
-    { id: 'sb.buf', title: 'A copy buffer', text: 'Click puts it on the clipboard; hover shows its text. Always at the bottom.', keys: [C(['⇧', '='], 'clipboard'), R(['↑', '↓'], 'pick'), C(']', 'paste'), R([CMD, 'V'], 'paste')], find: sb('.clipboard .buf') },
+    { id: 'sb.buf', title: 'A copy buffer', text: 'Click puts it on the clipboard; hover shows its text. Newest first, and shared with every browser on this tmux server — they are tmux’s own paste buffers. Always at the bottom.', keys: [C(['⇧', '='], 'clipboard'), R(['↑', '↓'], 'pick'), C(']', 'paste'), R([CMD, 'V'], 'paste')], find: sb('.clipboard .buf') },
     { id: 'sb.clip', title: 'Clipboard dot', text: 'Filled = this one is on the clipboard (or the browser refused — click to retry).', find: sb('.brow .clip') },
     { id: 'sb.bkill', title: '× on a buffer (hover)', text: 'Removes the buffer.', keys: [R('⌫', 'same')], find: sb('.clipboard .buf .kill'), alt: sb('.clipboard .buf') },
     { id: 'sb.badd', title: '+ buffer', text: 'An empty buffer; the next copy lands there.', find: sb('.clipboard .actions .mode-btn:not(.clear-btn)') },

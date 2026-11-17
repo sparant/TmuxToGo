@@ -31,6 +31,15 @@
 // with junk from normal use, and the entry you cared about would scroll out of it.
 // Here the list only grows when you are demonstrably accumulating.
 //
+// SHARED. The entries are tmux's paste buffers, so every browser on the server
+// (and plain tmux's paste-buffer) sees the same clips. An entry BOUND to a buffer
+// carries `buf: {name, created}`; an unbound one is local to this tab (not yet
+// stored, too big to share, or the server is read-only). sync() reconciles the
+// ring with tmux's list. What stays per browser: which entry is focused, whether
+// it was pasted, and (in the store) whether this machine's clipboard took it.
+// The list is NEWEST FIRST — tmux's own order, and the only order every browser
+// can agree on.
+//
 // Import-free on purpose (like mru-order.js / work-alerts.js): the ring is where
 // every rule that can be got subtly wrong lives, so it has to load under
 // `node --test` without a DOM. The clipboard, persistence and the panel are all
@@ -80,6 +89,12 @@ export function isEmptyEntry(entry) {
   return !entry || !entry.text;
 }
 
+// A tmux buffer binding, or null if it is not one.
+function cleanBuf(b) {
+  if (!b || typeof b.name !== 'string' || !b.name || !Number.isFinite(b.created)) return null;
+  return { name: b.name, created: b.created };
+}
+
 export class CopyBuffers {
   // `init` is a toJSON() blob (or nothing, for a fresh ring). Anything malformed
   // reads as "a fresh ring" rather than throwing: this is restored from a browser
@@ -90,7 +105,10 @@ export class CopyBuffers {
     this._entries = [];
     for (const e of raw) {
       if (!e || typeof e.text !== 'string') continue;
-      this._entries.push({ id: this._nextId(e.id), text: e.text });
+      const entry = { id: this._nextId(e.id), text: e.text };
+      const buf = cleanBuf(e.buf);
+      if (buf) entry.buf = buf;
+      this._entries.push(entry);
     }
     if (!this._entries.length) this._entries.push({ id: this._nextId(), text: '' });
     const wanted = typeof init?.focus === 'string' ? init.focus : '';
@@ -153,13 +171,15 @@ export class CopyBuffers {
     if (cur && (isEmptyEntry(cur) || this._spent)) {
       cur.text = text;
       this._spent = false;
+      // It is the newest clip now, and the list is newest first.
+      this._entries.splice(this._entries.indexOf(cur), 1);
+      this._entries.unshift(cur);
       return cur;
     }
-    // Gathering: keep what is there and start a new entry NEXT TO it, so a run of
-    // copies reads down the list in the order it was made — which is the order it
-    // will be pasted back out in.
+    // Gathering: keep what is there and start a new entry at the TOP — newest
+    // first, the order tmux keeps its buffers in, so every browser agrees.
     const entry = { id: this._nextId(), text };
-    this._entries.splice(this._indexOf(this._focus) + 1, 0, entry);
+    this._entries.unshift(entry);
     this._focus = entry.id;
     this._spent = false;
     return entry;
@@ -207,10 +227,81 @@ export class CopyBuffers {
     const cur = this.focused;
     if (cur && isEmptyEntry(cur)) return cur;
     const entry = { id: this._nextId(), text: '' };
-    this._entries.splice(this._indexOf(this._focus) + 1, 0, entry);
+    this._entries.unshift(entry);
     this._focus = entry.id;
     this._spent = false;
     return entry;
+  }
+
+  // Tie an entry to the tmux buffer it was stored in (the store, when tmux
+  // answers a write). Returns false when the entry is gone or its text has moved
+  // on since the write was sent — then the binding would describe other text.
+  bind(id, ref, text) {
+    const e = this._entries.find((x) => x.id === id);
+    if (!e || e.text !== text) return false;
+    const buf = cleanBuf(ref);
+    if (!buf) return false;
+    // Another entry may already hold this buffer (the list arrived first and
+    // bound a twin); the one being bound now is the one the user is acting on.
+    for (const o of this._entries) if (o !== e && o.buf?.name === buf.name) delete o.buf;
+    e.buf = buf;
+    return true;
+  }
+
+  // Reconcile with tmux's buffer list. `list` is [{name, created, size}], newest
+  // first; `texts` maps a buffer name to {created, text} for the buffers whose
+  // text has been fetched. Returns whether anything changed.
+  //
+  //   • an entry whose buffer is gone (deleted in another browser, or trimmed by
+  //     tmux's buffer-limit) goes too — except the FOCUSED one, which stays as a
+  //     local entry: it is what this machine's clipboard holds;
+  //   • a buffer whose text changed (same name, new time) updates its entry once
+  //     the new text is in;
+  //   • a buffer no entry holds binds to a local entry with the same text (the
+  //     write this tab is waiting on), or becomes a new entry;
+  //   • order: local entries first (they are this tab's newest), then the bound
+  //     ones in tmux's order.
+  sync(list, texts) {
+    if (!Array.isArray(list)) return false;
+    const before = JSON.stringify(this._entries.map((e) => [e.id, e.text, e.buf?.name, e.buf?.created]));
+    const live = new Map();
+    list.forEach((r, i) => { if (r && typeof r.name === 'string') live.set(r.name, { ...r, rank: i }); });
+    const textOf = (r) => {
+      const t = texts?.get?.(r.name);
+      return t && t.created === r.created && typeof t.text === 'string' ? t.text : null;
+    };
+    for (const e of [...this._entries]) {
+      if (!e.buf) continue;
+      const r = live.get(e.buf.name);
+      if (!r) {
+        if (e.id === this._focus) delete e.buf;
+        else this._entries.splice(this._entries.indexOf(e), 1);
+        continue;
+      }
+      if (r.created !== e.buf.created) {
+        const t = textOf(r);
+        if (t !== null) { e.text = t; e.buf = { name: r.name, created: r.created }; }
+      }
+    }
+    const held = new Set(this._entries.filter((e) => e.buf).map((e) => e.buf.name));
+    for (const r of live.values()) {
+      if (held.has(r.name)) continue;
+      const t = textOf(r);
+      if (t === null || !t) continue;
+      const twin = this._entries.find((e) => !e.buf && e.text === t);
+      if (twin) twin.buf = { name: r.name, created: r.created };
+      else this._entries.push({ id: this._nextId(), text: t, buf: { name: r.name, created: r.created } });
+      held.add(r.name);
+    }
+    const local = this._entries.filter((e) => !e.buf);
+    const bound = this._entries.filter((e) => e.buf).sort((a, b) => live.get(a.buf.name).rank - live.get(b.buf.name).rank);
+    this._entries = [...local, ...bound];
+    if (!this._entries.length) this._entries.push({ id: this._nextId(), text: '' });
+    if (!this._entries.some((e) => e.id === this._focus)) {
+      this._focus = this._entries[0].id;
+      this._spent = false;
+    }
+    return before !== JSON.stringify(this._entries.map((e) => [e.id, e.text, e.buf?.name, e.buf?.created]));
   }
 
   // Drop one entry (a row's ×). The list can never become empty — a ring with no
@@ -265,7 +356,7 @@ export class CopyBuffers {
     return {
       seq: this._seq,
       focus: this._focus,
-      entries: this._entries.filter((e) => keep.has(e.id)).map((e) => ({ id: e.id, text: e.text })),
+      entries: this._entries.filter((e) => keep.has(e.id)).map((e) => (e.buf ? { id: e.id, text: e.text, buf: { ...e.buf } } : { id: e.id, text: e.text })),
     };
   }
 }

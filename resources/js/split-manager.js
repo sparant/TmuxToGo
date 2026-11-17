@@ -2005,6 +2005,9 @@ export class SplitManager {
     // sequence restarts at 1) can't have a stale cached rev suppress the new
     // server's real blob. Absent from older servers => the legacy single key.
     if (unit.primary) stateStore.load(unit.layout && unit.layout.state, unit.layout && unit.layout.serverStart);
+    // The shared clips: tmux's paste-buffer list rides the same push, and the
+    // primary view's connection carries the clip traffic (copy-buffer-store.js).
+    if (unit.primary) copyBuffers.syncList(unit.layout && unit.layout.buffers, unit);
 
     // The same push carries the server-wide window DIRECTORY, which is the only
     // thing that can tell the recency store that a window it still ranks no longer
