@@ -70,3 +70,50 @@ export class TwoFingerPan {
 
   end() { this.last = null; }
 }
+
+// Which gesture owns the fingers on the terminal, for one touch sequence (first
+// finger down to last finger up). A one-finger scroll that has started stays a
+// scroll: a second finger landing on it — a palm, a thumb steadying the phone —
+// must not turn it into a two-finger pan, which moves this client's crop of a
+// bigger window and leaves it there (tmux then stops following the cursor, and
+// new output lands outside the view: the "terminal stopped updating" report of
+// 2026-11-16). Such a touch is SPENT: nothing acts on it until every finger has
+// lifted. A real two-finger gesture puts its fingers down together: the second
+// within TWO_FINGER_GRACE_MS of the first, or before the first has moved.
+//
+//   idle   no fingers
+//   one    one finger: scroll, tap or long-press select
+//   two    two fingers that landed together: pan or pinch
+//   spent  anything else, until all fingers lift
+export const TWO_FINGER_GRACE_MS = 150;
+
+export class FingerRoute {
+  constructor(graceMs = TWO_FINGER_GRACE_MS) { this.graceMs = graceMs; this.mode = 'idle'; this.t0 = 0; }
+
+  // A touchstart: `fingers` are down now. `moved`: the one finger already down
+  // has moved past the tap slop or become a hold. `t`: ms.
+  down(fingers, { moved = false, t = 0 } = {}) {
+    if (this.mode === 'idle' || fingers <= 1) {
+      this.t0 = t;
+      this.mode = fingers === 1 ? 'one' : fingers === 2 ? 'two' : 'spent';
+      return this.mode;
+    }
+    if (this.mode === 'one' && fingers === 2 && (!moved || t - this.t0 < this.graceMs)) this.mode = 'two';
+    else this.mode = 'spent';
+    return this.mode;
+  }
+
+  // A touchend/touchcancel with `remaining` fingers still down.
+  up(remaining) {
+    if (remaining <= 0) this.mode = 'idle';
+    else if (this.mode !== 'idle') this.mode = 'spent';   // the leftover finger does nothing
+    return this.mode;
+  }
+
+  // The gesture is over whatever the fingers do (blur, page hidden, a profile or
+  // size change, the terminal torn down).
+  cancel() { this.mode = 'idle'; }
+
+  get one() { return this.mode === 'one'; }
+  get two() { return this.mode === 'two'; }
+}

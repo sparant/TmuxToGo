@@ -4,7 +4,7 @@
 // attached, typed or resized last. A phone watching a session a bigger computer is
 // typing in is then smaller than the window and tmux draws only a crop of it. The
 // server reports this view's client and window sizes and where the crop is (a
-// TmuxViewInfo: {cw, ch, sl, ww, wh, ox, oy, win}; pkg/tmux/view.go); a two-finger
+// TmuxViewInfo: {cw, ch, sl, ww, wh, ox, oy, win, pan}; pkg/tmux/view.go); a two-finger
 // drag pans the crop (TmuxPan, whole cells); a pinch changes the text size, but only
 // after a deliberately large movement.
 //
@@ -107,7 +107,9 @@ export class PanCells {
 export function normalizeView(v) {
   if (!v || typeof v !== 'object') return null;
   const n = (x) => (Number.isFinite(Number(x)) ? Math.max(0, Math.trunc(Number(x))) : 0);
-  const out = { cw: n(v.cw), ch: n(v.ch), sl: n(v.sl), ww: n(v.ww), wh: n(v.wh), ox: n(v.ox), oy: n(v.oy), win: String(v.win ?? '') };
+  const out = { cw: n(v.cw), ch: n(v.ch), sl: n(v.sl), ww: n(v.ww), wh: n(v.wh), ox: n(v.ox), oy: n(v.oy), win: String(v.win ?? ''),
+    // Held by a pan (not following the cursor): see back-to-live.js.
+    pan: v.pan === true };
   if (!out.cw || !out.ch || !out.ww || !out.wh) return null;
   return out;
 }

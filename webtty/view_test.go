@@ -216,3 +216,63 @@ func TestPanWithoutViewControllerIsIgnored(t *testing.T) {
 		t.Errorf("sent %d view frames without a view", n)
 	}
 }
+
+// The view tells the page whether it is held by a pan (the page's "Live ↓"):
+// set by a pan, cleared by a follow, by input, by the window no longer being
+// bigger, and by another window on screen (tmux drops the pan there itself).
+func TestViewSaysWhenPanned(t *testing.T) {
+	last := func(m *recordMaster) tmux.ClientView {
+		t.Helper()
+		vs := viewFrames(m)
+		if len(vs) == 0 {
+			t.Fatal("no view frame")
+		}
+		return vs[len(vs)-1]
+	}
+	send := func(wt *WebTTY, payload string) {
+		t.Helper()
+		if err := wt.handleMasterReadEvent([]byte(string(rune(TmuxPan)) + payload)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wt, m, vc := newViewWebTTY(t)
+	send(wt, ``)
+	if last(m).Panned {
+		t.Error("a fresh view must not say panned")
+	}
+	send(wt, `{"dy":-3}`)
+	if !last(m).Panned {
+		t.Error("after a pan the view must say panned")
+	}
+	send(wt, `{"follow":true}`)
+	if last(m).Panned {
+		t.Error("a follow must clear panned")
+	}
+	// Another window on screen: tmux follows there, so the flag goes too.
+	send(wt, `{"dy":-1}`)
+	vc.mu.Lock()
+	vc.view.WindowID = "@7"
+	vc.mu.Unlock()
+	if err := wt.SendTmuxViewChanges(true); err != nil {
+		t.Fatal(err)
+	}
+	if last(m).Panned || wt.panned.Load() {
+		t.Error("a different window must clear panned")
+	}
+	// Window fits the client: nothing to be panned in.
+	send(wt, `{"dy":-1}`)
+	vc.mu.Lock()
+	vc.view.WindowW, vc.view.WindowH = 60, 19
+	vc.mu.Unlock()
+	if err := wt.SendTmuxViewChanges(true); err != nil {
+		t.Fatal(err)
+	}
+	if last(m).Panned {
+		t.Error("a window that fits must not say panned")
+	}
+	// Omitted from the JSON when false (old pages see the frame they always did).
+	data, _ := json.Marshal(tmux.ClientView{ClientW: 1})
+	if strings.Contains(string(data), "pan") {
+		t.Errorf("panned=false must be omitted: %s", data)
+	}
+}

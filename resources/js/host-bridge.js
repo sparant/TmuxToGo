@@ -212,6 +212,12 @@ export function createHostBridge({
   };
 
   const applyProfile = () => {
+    // A profile change (a fold, a rotation) rebuilds the layout under the finger:
+    // whatever touch was under way on a terminal ends here, not on a touchend that
+    // may never come (terminal-unit.js cancelTouchGesture).
+    if (typeof manager?._allViews === 'function') {
+      for (const v of manager._allViews()) { try { v?.cancelTouchGesture?.(); } catch { /* a view mid-teardown */ } }
+    }
     if (panels) panels.apply(profile);
     else if (root?.style?.setProperty) {
       for (const s of SIDES) root.style.setProperty(`--wt-host-inset-${s}`, `${profile.insets[s]}px`);

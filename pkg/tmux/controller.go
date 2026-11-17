@@ -1150,9 +1150,16 @@ func (c *Controller) RefreshClient() error {
 // One `-N <lines>` send moves the whole notch: the old loop forked tmux once per
 // line, so a fast wheel spin was dozens of processes and dozens of chances for
 // one of them to fail.
+//
+// `-e`, as tmux's own mouse wheel enters it: scrolling back down to the bottom
+// leaves copy mode, so the pane is live again. Without it a wheel or a finger
+// that scrolled up and back down left the pane in copy mode at the bottom —
+// frozen, for every client of the pane — until something else left it. (On a
+// pane already in copy mode `-e` changes nothing: a selection's or the
+// toolbar's copy mode stays until it is left.)
 func (c *Controller) ScrollUp(lines int) error {
 	sess := exactPaneOf(c.session())
-	if _, err := c.runTmux("copy-mode", "-t", sess); err != nil {
+	if _, err := c.runTmux("copy-mode", "-e", "-t", sess); err != nil {
 		return err
 	}
 	_, err := c.runTmux("send-keys", "-t", sess, "-N", strconv.Itoa(lines), "-X", "scroll-up")

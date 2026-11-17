@@ -34,11 +34,12 @@ import {
   isExtendPress, extendAnchor, selectionSpan, cellOffset, viewLeftItsWindow, edgeScrollDir,
 } from './mouse-mode.js';
 import { writeAuthority, READ_ONLY_NOTICE } from './write-guard.js';
-import { TouchScroll } from './touch-scroll.js';
+import { TouchScroll, FingerRoute } from './touch-scroll.js';
+import { LiveButton } from './back-to-live.js';
 import { TwoFingerGesture, PINCH_STEP_PX } from './terminal-pan.js';
 import { PanView } from './pan-chip.js';
 import { HOLD_MS, movedPastSlop, wordAt, touchFlushBand } from './touch-select.js';
-import { touchBubble } from './touch-bubble.js';
+import { touchBubble, isCoarsePointer } from './touch-bubble.js';
 import { LinkHealth, LIVE, LOST } from './link-health.js';
 import { HighlightLayer } from './highlight-layer.js';
 import { applyActivity } from './layout-activity.js';
@@ -353,6 +354,7 @@ export class TerminalUnit {
     const on = !!v;
     if (on && !this._inCopyMode) this._copyArbiter?.reset();
     this._inCopyMode = on;
+    this._live?.render();
     // When this was last decided here. _syncCopyModeFromLayout uses it to tell a
     // layout that hasn't caught up yet from one that is correcting us.
     this._modeSetAt = Date.now();
@@ -422,6 +424,9 @@ export class TerminalUnit {
     // A tmux window bigger than this view: the chip, panning, Show all. Every fit
     // passes through it, so Show all can hold the terminal to the window's size.
     this._pan = new PanView(this);
+    // "Live ↓" over the terminal while it is scrolled back or panned (back-to-live.js).
+    this._live = new LiveButton(this, { touch: () => isCoarsePointer() || !!globalThis.webtmuxHost });
+    this.terminal.onResize(() => this._live?.render());
     const fitOnce = this.fitAddon.fit.bind(this.fitAddon);
     this.fitAddon.fit = () => { fitOnce(); this._pan?.capDims(); };
 
@@ -614,6 +619,11 @@ export class TerminalUnit {
       // real, hidden one. Sending would type into a window the user can't see —
       // the preview badge marks the screen as borrowed, so honor it for input too.
       if (this._previewHold) return;
+      // Typing puts a panned view back on the cursor. The server does this too on
+      // the Input it receives (view.go unpanOnInput), but a key the copy-mode
+      // arbiter holds sends nothing yet — and host input (the bridge's key, text,
+      // paste) all arrives here, so this is the one place that covers every kind.
+      this._followIfPanned();
       // In copy mode a keystroke is ambiguous: a command, or someone typing at a
       // pane they forgot was scrolled up. The arbiter decides (see copy-mode.js) and
       // owns the send when it takes the keys.
@@ -676,12 +686,42 @@ export class TerminalUnit {
     const cancelHold = () => { clearTimeout(hold.timer); hold.timer = null; };
     const stopEdge = () => { clearInterval(hold.edgeTimer); hold.edgeTimer = null; hold.edgeDir = 0; };
 
+    // Who owns the fingers (touch-scroll.js FingerRoute): a one-finger scroll a
+    // second finger lands on is SPENT, never a pan — a pan holds this client's crop
+    // of a bigger window off the cursor, and new output then lands out of view.
+    const route = new FingerRoute();
+    // End the gesture now, whatever the fingers do next: nothing a touch started
+    // (a scroll, a pan, a hold-select and its edge-scroll timer, the mouse
+    // swallow) may outlive it. For a lost touchend/touchcancel — the page blurred
+    // or hidden, the host's profile changed, the terminal resized mid-drag.
+    const cancelGesture = () => {
+      const wasHolding = hold.active;
+      swipe.end();
+      pan.end();
+      this._pan?.endPan();
+      cancelHold();
+      stopEdge();
+      route.cancel();
+      untrack();
+      hold.tap = false;
+      if (wasHolding) {
+        hold.active = false;
+        this._touchHolding = false;
+        this._suppressMouseUntil = performance.now() + 700;
+        this._touchSelectEnd(hold.lastX, hold.lastY);
+      }
+    };
+    this.cancelTouchGesture = cancelGesture;
+
     container.addEventListener('touchstart', (e) => {
       const t = e.touches[0];
-      swipe.start(t.clientY, e.touches.length);
-      if (e.touches.length === 2) pan.start(pts(e)); else pan.end();
+      const n = e.touches.length;
+      const mode = route.down(n, { moved: n > 1 && !hold.tap, t: performance.now() });
+      swipe.start(t.clientY, mode === 'one' ? 1 : n);
+      if (mode === 'two') pan.start(pts(e)); else pan.end();
       cancelHold();
-      if (e.touches.length !== 1) return;
+      if (mode === 'spent') { stopEdge(); hold.tap = false; return; }
+      if (mode !== 'one') return;
       touchBubble.hide();
       hold.x0 = hold.lastX = t.clientX; hold.y0 = hold.lastY = t.clientY;
       hold.active = false; hold.moved = false; hold.tap = true;
@@ -697,8 +737,11 @@ export class TerminalUnit {
     }, { passive: true });
 
     const onMove = (e) => {
-      if (e.touches.length === 2) {
+      if (e.touches.length >= 2 || !route.one) {
         if (e.cancelable) e.preventDefault();   // no pinch-zoom of the page either
+        // A spent touch (a finger added to a scroll, three fingers, the finger
+        // left over from two) does nothing until every finger has lifted.
+        if (!route.two || e.touches.length !== 2) return;
         hold.tap = false;
         cancelHold();
         swipe.end();
@@ -764,6 +807,7 @@ export class TerminalUnit {
       cancelHold();
       stopEdge();
       if (!e || e.touches.length < 2) { pan.end(); this._pan?.endPan(); }
+      route.up(e ? e.touches.length : 0);
       if (hold.active) {
         hold.active = false;
         this._touchHolding = false;
@@ -821,6 +865,19 @@ export class TerminalUnit {
     };
     for (const t of ['mousedown', 'mouseup', 'click', 'contextmenu']) container.addEventListener(t, swallow, true);
 
+    // Endings that never reach the terminal as a touchend or touchcancel.
+    const onHide = () => { if (document.visibilityState === 'hidden') cancelGesture(); };
+    window.addEventListener('blur', cancelGesture);
+    window.addEventListener('pagehide', cancelGesture);
+    document.addEventListener('visibilitychange', onHide);
+    const resized = this.terminal.onResize(() => { if (route.mode !== 'idle') cancelGesture(); });
+    this._releaseTouch = () => {
+      window.removeEventListener('blur', cancelGesture);
+      window.removeEventListener('pagehide', cancelGesture);
+      document.removeEventListener('visibilitychange', onHide);
+      try { resized?.dispose?.(); } catch (e) {}
+    };
+
     // Mouse wheel for desktop scroll -> copy mode. The effective behavior ('app'
     // = let xterm forward the wheel to the program; 'buffer' = scroll tmux
     // history) depends on this.scrollMode — see _resolveWheel / _resolveScroll.
@@ -830,11 +887,11 @@ export class TerminalUnit {
         return true;   // don't hijack — xterm forwards to the app (or does nothing)
       }
       // Buffer behavior: wheel-up enters copy mode (entering history); then the
-      // tmux scroll follows the wheel direction.
-      if (event.deltaY < 0 && !this.inCopyMode) {
-        this.sendMessage(MSG.TmuxCopyMode, '1');
-        this.inCopyMode = true;
-      }
+      // tmux scroll follows the wheel direction. The scroll itself enters it
+      // (ScrollUp: `copy-mode -e`), so scrolling back to the bottom leaves it and
+      // the pane is live again — a plain `copy-mode` here stayed in it at the
+      // bottom, frozen for every client, with no way out a phone could see.
+      if (event.deltaY < 0 && !this.inCopyMode) this.inCopyMode = true;
       if (this.inCopyMode) {
         // Wheel up (deltaY < 0) = older history; down = newer.
         this._scrollBuffer(event.deltaY < 0, lines);
@@ -1089,10 +1146,8 @@ export class TerminalUnit {
     });
     // The app ignored the wheel -> replay the ticks we swallowed into tmux history.
     if (decision === 'buffer' && this._probeLines > 0) {
-      if (!this.inCopyMode) {
-        this.sendMessage(MSG.TmuxCopyMode, '1');
-        this.inCopyMode = true;
-      }
+      // The scroll enters copy mode itself, leaving at the bottom (see the wheel).
+      if (!this.inCopyMode) this.inCopyMode = true;
       this._scrollBuffer(true, this._probeLines);
     }
     this._probing = false;
@@ -2372,6 +2427,8 @@ export class TerminalUnit {
     try { this.highlights?.dispose(); } catch (e) {}
     try { this._unbindHostInput?.(); } catch (e) {}
     try { this._pan?.destroy(); } catch (e) {}
+    try { this._releaseTouch?.(); } catch (e) {}
+    try { this._live?.destroy(); } catch (e) {}
     if (this.terminal) { try { this.terminal.dispose(); } catch (e) {} }
   }
 
@@ -2759,6 +2816,24 @@ export class TerminalUnit {
   exitCopyMode() {
     this.sendMessage(MSG.TmuxCopyMode, '0');
     this.inCopyMode = false;
+  }
+
+  // Back to live output: out of copy mode, and the crop following the cursor
+  // again. The "Live ↓" button (back-to-live.js).
+  goLive() {
+    if (this.inCopyMode) this.exitCopyMode();
+    this._followIfPanned(true);
+    this._live?.render();
+  }
+
+  // A panned crop follows the cursor again (TmuxPan {follow}). Only when the view
+  // says it is panned, unless `force`.
+  _followIfPanned(force = false) {
+    const v = this._pan?.view;
+    if (!force && !(v && v.pan)) return;
+    if (v) v.pan = false;            // until the server's answer says otherwise
+    this.sendMessage('b', JSON.stringify({ follow: true }));
+    this._pan?.render();
   }
 
   // Switch scroll-wheel behavior (one of SCROLL_MODES); called from the sidebar

@@ -50,6 +50,7 @@ func (wt *WebTTY) SendTmuxViewChanges(force bool) error {
 	if !ok {
 		return nil
 	}
+	v.Panned = wt.heldByPan(v)
 	data, err := json.Marshal(v)
 	if err != nil {
 		return err
@@ -64,6 +65,26 @@ func (wt *WebTTY) SendTmuxViewChanges(force bool) error {
 	}
 	wt.viewSent.json = string(data)
 	return nil
+}
+
+// heldByPan says whether view v is held by this connection's pan rather than
+// following the cursor, for the page's "Live ↓" (resources/js/back-to-live.js).
+// tmux has no format for it: a pan sets panned, and tmux itself drops the pan
+// when the client shows another window (it keeps one pan, for one window), so
+// the pan's window is remembered from the first view after it and a different
+// window clears it. Only meaningful while the window is bigger than the client.
+func (wt *WebTTY) heldByPan(v tmux.ClientView) bool {
+	if !wt.panned.Load() {
+		return false
+	}
+	win, _ := wt.panWin.Load().(string)
+	if win == "" {
+		wt.panWin.Store(v.WindowID)
+	} else if win != v.WindowID {
+		wt.panned.CompareAndSwap(true, false)
+		return false
+	}
+	return v.Larger()
 }
 
 // panRequest is TmuxPan's payload. Plain ints: a fraction, a string or an
@@ -106,6 +127,9 @@ func (wt *WebTTY) handlePan(payload []byte) error {
 		wt.panned.Store(false)
 		err = vc.FollowCursor()
 	case p.DX != 0 || p.DY != 0:
+		if !wt.panned.Load() {
+			wt.panWin.Store("") // a new pan: its window is the next view's
+		}
 		wt.panned.Store(true)
 		err = vc.PanClient(p.DX, p.DY)
 	default:

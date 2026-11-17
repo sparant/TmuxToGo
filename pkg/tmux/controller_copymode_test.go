@@ -106,4 +106,12 @@ func TestScrollFromNormalMode(t *testing.T) {
 	if err := c.ScrollDown(2); err != nil {
 		t.Fatalf("scroll down while in copy mode: %v", err)
 	}
+	// ...and back down to the bottom LEAVES it (ScrollUp enters with -e): a
+	// scroll up and back down must not leave the pane frozen in copy mode.
+	if err := c.ScrollDown(10); err != nil {
+		t.Fatalf("scroll down to the bottom: %v", err)
+	}
+	if got := inMode(t, c); got != "0" {
+		t.Fatalf("scrolling back to the bottom stayed in copy mode (pane_in_mode = %q)", got)
+	}
 }

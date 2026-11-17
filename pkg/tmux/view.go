@@ -32,6 +32,10 @@ type ClientView struct {
 	OffX     int    `json:"ox"`
 	OffY     int    `json:"oy"`
 	WindowID string `json:"win"`
+	// Panned: the crop is held where a pan put it rather than following the
+	// cursor. tmux has no format for it, so the connection that sent the pan
+	// fills it in (webtty/view.go); ClientView itself never sets it.
+	Panned bool `json:"pan,omitempty"`
 }
 
 // Larger reports whether the window is bigger than the part of the client it

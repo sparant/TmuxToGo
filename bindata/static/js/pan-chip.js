@@ -46,6 +46,7 @@ export class PanView {
       if (!this.target || want.cols !== this.target.cols || want.rows !== this.target.rows) this._applyShowAll();
     }
     this.render();
+    this.unit._live?.render();
   }
 
   // ---- panning --------------------------------------------------------------

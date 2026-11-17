@@ -43,9 +43,10 @@ type WebTTY struct {
 	// layoutSent is the layout this client holds, so the poller can send only
 	// what changed. See layout_delta.go.
 	layoutSent layoutSent
-	// viewSent / panned: see view.go.
+	// viewSent / panned / panWin: see view.go.
 	viewSent viewSent
 	panned   atomic.Bool
+	panWin   atomic.Value // string: the window the pan was made in
 
 	// captures bounds this connection's capture fan-out: one in-flight
 	// CaptureWindows call and a rate limit on the TTL bypass. See tmux.go.

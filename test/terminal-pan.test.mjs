@@ -138,7 +138,10 @@ test('normalizeView rejects junk', () => {
   assert.equal(normalizeView(null), null);
   assert.equal(normalizeView({ cw: 0, ch: 1, ww: 1, wh: 1 }), null);
   assert.deepEqual(normalizeView({ cw: '10', ch: 5.7, sl: -1, ww: 20, wh: 9, ox: 'x' }),
-    { cw: 10, ch: 5, sl: 0, ww: 20, wh: 9, ox: 0, oy: 0, win: '' });
+    { cw: 10, ch: 5, sl: 0, ww: 20, wh: 9, ox: 0, oy: 0, win: '', pan: false });
+  // The pan flag is true only for a real true.
+  assert.equal(normalizeView({ cw: 1, ch: 1, ww: 1, wh: 1, pan: true }).pan, true);
+  assert.equal(normalizeView({ cw: 1, ch: 1, ww: 1, wh: 1, pan: 'yes' }).pan, false);
 });
 
 test('fitFontSize: the largest whole size where every cell fits', () => {
