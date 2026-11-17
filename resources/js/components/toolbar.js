@@ -3979,6 +3979,17 @@ class WebtmuxToolbar extends LitElement {
     }
     if (kind === 'lost') return { kind, head: 'Connection to tmux lost', body: this._lostTip() };
     if (kind === 'slow') return { kind, head: 'tmux is answering slowly', body: this._slowTip() };
+    // A host that draws its own status button (the iPhone app) opens this menu from it:
+    // there is no spinner to talk about, only the icon the person pressed.
+    if (this.hostProfile?.hostControls?.includes('status')) {
+      return {
+        kind: 'live',
+        head: 'Connected to tmux',
+        body: 'The status icon is green while connected, orange while reconnecting (pulsing)'
+          + ' or waiting on an answer (steady), and red when the connection is gone and'
+          + ' nothing is retrying it.',
+      };
+    }
     return {
       kind: 'live',
       head: 'Connected to tmux',

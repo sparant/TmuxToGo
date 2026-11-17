@@ -208,6 +208,18 @@ async function waitFor(pred, ms, every = 100) {
       isGreen(c.live) && isOrange(c.retry) && isOrange(c.slow) && isRed(c.lost), JSON.stringify(c));
   }
 
+  // ---- 7. the menu a host's status button opens speaks of that button -----------
+  const hostedText = await page.evaluate(async () => {
+    window.webtmuxHost.setProfile({ hostControls: ['status'] });
+    const el = document.querySelector('webtmux-toolbar');
+    await el.updateComplete;
+    const d = el._linkDetail();
+    window.webtmuxHost.setProfile({});
+    return d.head + ' ' + d.body;
+  });
+  check('hosted status: the connected text names the status icon, not a spinner or a page',
+    /status icon/.test(hostedText) && !/spinner|page|browser/i.test(hostedText), hostedText.slice(0, 90));
+
   const failed = results.filter((r) => !r.ok);
   console.log(`\n${results.length - failed.length}/${results.length} checks passed`);
   await browser.close();
