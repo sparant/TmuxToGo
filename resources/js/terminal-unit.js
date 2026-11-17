@@ -47,6 +47,21 @@ import { probeVerdict, decisionApplies } from './wheel-probe.js';
 import { ownsKeyboard } from './keyboard-owner.js';
 import { bindTerminal } from './host-input.js';
 
+// The loading screen (index.html's first-paint block, window.__wtLoader), while it is
+// up: null once the first frame has been drawn, and always outside a browser page.
+function firstPaint() {
+  const l = globalThis.window?.__wtLoader;
+  return l && !l.done ? l : null;
+}
+// The primary terminal's first output has been parsed: xterm draws it in its next
+// animation frame, so the loading screen goes in the frame after that has been queued.
+function finishFirstPaint() {
+  const l = firstPaint();
+  if (!l) return;
+  const raf = globalThis.requestAnimationFrame || ((f) => setTimeout(f, 16));
+  raf(() => l.finish());
+}
+
 // Protocol message types (must match Go constants)
 export const MSG = {
   // Input (client -> server)
@@ -1808,8 +1823,10 @@ export class TerminalUnit {
     const wsUrl = `${protocol}//${window.location.host}${window.location.pathname}ws`;
 
     this.ws = new WebSocket(wsUrl, ['webtty']);
+    if (this.primary) firstPaint()?.setPhase('connecting');
 
     this.ws.onopen = () => {
+      if (this.primary) firstPaint()?.setPhase('tmux');
       // Send auth token + this unit's chosen tmux session (grouped split region,
       // or '' for the shared base). The server threads Session into the pty env
       // and its per-connection layout controller.
@@ -1865,6 +1882,14 @@ export class TerminalUnit {
       this.link.closed();
       this._linkState = LOST;
       if (this.onConnectionChange) this.onConnectionChange(this);
+      // Before the first frame: the loading screen says so and steps aside for the
+      // page's own lost-connection state (the retry below goes on as ever).
+      if (this.primary && firstPaint()) {
+        firstPaint().setPhase('connecting');
+        firstPaint().fail(this.reconnectInterval
+          ? 'The server closed the connection. Retrying\u2026'
+          : 'The server closed the connection. Reload to try again.', true);
+      }
 
       // Reconnect to the SAME session (a grouped region's session is recreated by
       // attach-web.sh under the same name) and RESTORE the window we were viewing
@@ -1931,7 +1956,9 @@ export class TerminalUnit {
         // Held for a hover preview? Park the bytes rather than painting them over
         // the preview (and rather than dropping them — they replay on release).
         if (this._previewHold) this._holdOutput(bytes);
-        else this.terminal.write(bytes);
+        else this.terminal.write(bytes, this.primary && firstPaint() ? finishFirstPaint : undefined);
+        // (Held: the preview is what is drawn, so that counts as the first frame.)
+        if (this._previewHold && this.primary) finishFirstPaint();
         break;
 
       case MSG.Pong:

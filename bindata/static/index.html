@@ -7,11 +7,149 @@
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 
-  <!-- Tailwind CSS -->
-  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- First paint: the loading screen (#wt-loader, first thing in <body>). No module,
+       no network: it paints in this browser's terminal theme as soon as the HTML is
+       here, says how long the page has been loading and what it is waiting for, and is
+       taken away once the terminal has drawn its first frame (terminal-unit.js calls
+       window.__wtLoader). The theme table below must match term-theme.js THEMES —
+       test/first-paint.test.mjs fails when it does not. Nothing in this block may use
+       a backtick or a regex literal (html/template parses it as JS). -->
+  <style>
+    #wt-loader {
+      position: fixed; inset: 0; z-index: 2147483000;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 6px; padding: 16px; box-sizing: border-box; text-align: center;
+      background: var(--wt-loader-bg, #1f1e1d); color: var(--wt-loader-fg, #e3e0d8);
+      font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+      transition: opacity 0.15s ease-out;
+    }
+    #wt-loader .wt-loader-main { opacity: 0.7; font-variant-numeric: tabular-nums; }
+    #wt-loader .wt-loader-phase { opacity: 0.5; font-size: 12px; min-height: 1.4em; }
+    #wt-loader .wt-loader-error { font-size: 13px; max-width: 34em; opacity: 0.95; }
+    #wt-loader .wt-loader-error:empty { display: none; }
+    /* Leaving: fades into the terminal (the same colour) underneath. */
+    #wt-loader.wt-loader-out { opacity: 0; pointer-events: none; }
+    /* Stepped aside (a lost socket, or tmux slow to draw): a card over the page, so
+       the page's own connection state shows around it. */
+    #wt-loader.wt-loader-aside {
+      inset: auto; left: 50%; top: 50%; transform: translate(-50%, -50%);
+      max-width: calc(100vw - 32px); border-radius: 10px; pointer-events: none;
+      box-shadow: 0 4px 24px rgba(0, 0, 0, 0.35);
+    }
+    @media (prefers-reduced-motion: reduce) { #wt-loader { transition: none; } }
+  </style>
+  <script>
+    (function () {
+      // FIRST-PAINT-THEMES (generated from term-theme.js THEMES: [background, foreground])
+      var THEMES = {"soft":["#1f1e1d","#e3e0d8"],"light":["#f7f5f0","#2b2a27"],"cream":["#faf7f0","#2f2b25"],"linen":["#f5efe3","#352c22"],"parchment":["#efe6d4","#3b2f21"],"classic":["#000000","#eaeaea"]};
+      var THEME_KEY = 'webtmux-theme';
+      var THEME_DEFAULT = 'soft';
+      // How long before the second line names what the page is waiting for, and how
+      // long tmux may take to draw before the screen steps aside for the page.
+      var PHASE_AFTER_MS = 2000;
+      var ASIDE_AFTER_MS = 8000;
+      var PHASES = { code: 'Loading the page code', connecting: 'Connecting to the server', tmux: 'Waiting for tmux' };
+      var win = window, doc = document, root = doc.documentElement;
+      var name = null;
+      try { name = win.localStorage.getItem(THEME_KEY); } catch (e) { name = null; }
+      if (typeof name !== 'string' || !Object.prototype.hasOwnProperty.call(THEMES, name)) name = THEME_DEFAULT;
+      var bg = THEMES[name][0], fg = THEMES[name][1];
+      var st = root.style;
+      st.setProperty('--wt-loader-bg', bg);
+      st.setProperty('--wt-loader-fg', fg);
+      // What term-theme.js applyThemeCss sets for the same theme, early.
+      st.setProperty('--term-bg', bg);
+      st.setProperty('--term-fg', fg);
 
-  <!-- xterm.js styles -->
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.min.css" />
+      var now = function () { return win.performance && performance.now ? performance.now() : 0; };
+      var phase = 'code', error = '', finished = false, timer = 0, asideTimer = 0;
+      var el = function (cls) { var l = doc.getElementById('wt-loader'); return l && (cls ? l.querySelector('.' + cls) : l); };
+      function render() {
+        var l = el();
+        if (!l || finished) return;
+        var s = Math.floor(now() / 1000);
+        var main = el('wt-loader-main'), ph = el('wt-loader-phase'), er = el('wt-loader-error');
+        if (main) main.textContent = s >= 1 ? 'Loading… ' + s + ' s' : 'Loading…';
+        if (ph) ph.textContent = now() >= PHASE_AFTER_MS ? PHASES[phase] + '…' : '';
+        if (er) er.textContent = error;
+      }
+      function tick() {
+        render();
+        if (finished) return;
+        timer = setTimeout(tick, 1000 - (now() % 1000) + 5);
+      }
+      function post(msg) {
+        try {
+          var h = win.webkit && win.webkit.messageHandlers && win.webkit.messageHandlers.webtmuxHost;
+          if (h && typeof h.postMessage === 'function') h.postMessage(msg);
+        } catch (e) { /* a broken host must not break the page */ }
+      }
+      function aside(on) { var l = el(); if (l) l.classList.toggle('wt-loader-aside', on); }
+      win.__wtLoader = {
+        theme: name,
+        get phase() { return phase; },
+        get done() { return finished; },
+        // 'code' | 'connecting' | 'tmux'. Leaving 'tmux' (a dropped socket) clears the
+        // aside timer; reaching it starts one.
+        setPhase: function (p) {
+          if (finished || !PHASES[p] || p === phase) return;
+          phase = p;
+          clearTimeout(asideTimer);
+          if (p === 'tmux') { error = ''; aside(false); asideTimer = setTimeout(function () { aside(true); }, ASIDE_AFTER_MS); }
+          render();
+        },
+        // Something went wrong. With uncover, step aside so the page's own error state
+        // shows (a lost socket); otherwise keep covering (there is no page to show).
+        fail: function (text, uncover) {
+          if (finished) return;
+          error = String(text || '');
+          if (uncover) aside(true);
+          render();
+        },
+        // The terminal has drawn its first frame: fade out and go.
+        finish: function () {
+          if (finished) return;
+          finished = true;
+          clearTimeout(timer); clearTimeout(asideTimer);
+          var l = el();
+          if (!l) return;
+          var reduce = win.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+          l.classList.add('wt-loader-out');
+          setTimeout(function () { if (l.parentNode) l.parentNode.removeChild(l); }, reduce ? 0 : 160);
+        },
+      };
+      // A module of the page's code that did not arrive (or did not parse) stops the
+      // whole page: say so. Other resources (fonts, the Tailwind and xterm styles)
+      // are not fatal.
+      win.addEventListener('error', function (ev) {
+        var t = ev.target;
+        if (t && t.tagName === 'SCRIPT' && t.type === 'module') {
+          win.__wtLoader.fail('The page’s code did not load (' + (t.getAttribute('src') || 'a module') + ' or one of the files it needs). Check the connection and reload.');
+        } else if (ev.message && !(t && t.tagName)) {
+          win.__wtLoader.fail('The page’s code stopped with an error: ' + ev.message);
+        }
+      }, true);
+      // Called by the one-line script right after #wt-loader in <body>: start the clock
+      // and, once the loader is on screen, tell a native host (the iPhone app) the page
+      // has painted, with its colours, so it can hand over from its own connecting
+      // screen. Additive to the host bridge (README "Host bridge"); nothing is sent
+      // without the host's handler.
+      win.__wtLoader.shown = function () {
+        if (timer || finished) return;
+        tick();
+        var raf = win.requestAnimationFrame || function (f) { return setTimeout(f, 16); };
+        raf(function () { setTimeout(function () { post({ type: 'loading', t: Math.round(now()), theme: name, background: bg, foreground: fg }); }, 0); });
+      };
+    })();
+  </script>
+
+  <!-- Tailwind CSS (deferred: it must not hold up the first paint) -->
+  <script defer src="https://cdn.tailwindcss.com"></script>
+
+  <!-- xterm.js styles. Loaded without holding up the first paint (media swap);
+       webtmux.js waits for it before any terminal opens, as xterm measures with it. -->
+  <link id="wt-xterm-css" rel="stylesheet" media="print" onload="this.media='all'" onerror="this.media='all'"
+        href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.min.css" />
 
   <style>
     /* The bundled terminal face (font-family.js BUNDLED_FACE), served from the
@@ -475,6 +613,9 @@
 </head>
 
 <body class="bg-gray-900">
+  <!-- The loading screen (the first-paint block in <head>): gone once the terminal draws. -->
+  <div id="wt-loader" role="status" aria-live="polite"><div class="wt-loader-main">Loading…</div><div class="wt-loader-phase"></div><div class="wt-loader-error"></div></div>
+  <script>window.__wtLoader && window.__wtLoader.shown();</script>
   <!-- The SplitManager fills #app with region(s); each region has its own
        terminal + sidebar. Single-view = one region (looks/behaves as before). -->
   <div id="app"></div>

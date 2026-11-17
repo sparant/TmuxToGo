@@ -1251,7 +1251,16 @@ nothing version 1 defined. This page says `bridge: 2`.
 - **App → page, before load:** a user script at document start sets
   `window.__webtmuxHostInit = { v: 1, profile: {…} }`. Optional: without it the profile is
   the default one.
-- **Page → app:** `window.webkit.messageHandlers.webtmuxHost.postMessage(msg)`, three shapes:
+- **Page → app:** `window.webkit.messageHandlers.webtmuxHost.postMessage(msg)`, three shapes
+  of the bridge, and one before it:
+  - `loading`, once per page load, as soon as the page's loading screen is on screen —
+    long before `hello`, before any of the page's code has loaded (it comes from the
+    inline first-paint block in `index.html`, so it does not mean the bridge is there):
+    `{ "type": "loading", "t": 41, "theme": "linen", "background": "#f5efe3", "foreground": "#352c22" }`.
+    `t` is ms since the navigation started; `background`/`foreground` are the terminal
+    theme's colours, which the loading screen and then the terminal are drawn in. A host
+    can keep its own connecting screen up until this arrives, and colour its web view
+    with `background`. A page from before it (or a host that ignores it) loses nothing.
   - `hello`, once per page load, after the page has built its toolbar and drawn it once
     with the init profile applied (tens of ms after `DOMContentLoaded`):
     ```json

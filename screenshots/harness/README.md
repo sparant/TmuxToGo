@@ -245,6 +245,12 @@ Pieces:
   connection, dismissed for good by a tap, revealed by a 0.75 s hold and cancelled by a
   hotkey, and explaining whatever the pointer is near while hotkeys and clicks still
   work),
+  `verify-first-paint.js` (the loading screen, with the page's code held back 3 s: by
+  300 ms the page has painted in the stored terminal theme — none, classic, linen — with
+  "Loading…", the seconds then advance and a second line names the wait; it leaves only
+  once the terminal has text, shows again on a reload, names a module that 404s, steps
+  aside for a closed socket, and posts `loading` to a native host first. `MEASURE=1` /
+  `MEASURE=throttle` print timings and a colour timeline on any build instead),
   `verify-phone-width.js` (the first look at 402px with touch: sidebar closed, no help
   unasked, the help brought up says tap anywhere and a tap or a passed-through Enter
   dismisses it, a sidebar opened on purpose survives a reload; a fingers-only 820px

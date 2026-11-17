@@ -46,8 +46,20 @@ function bundledFontReady() {
 }
 const fontReady = bundledFontReady();
 
+// xterm's stylesheet is loaded without holding up the first paint (index.html swaps
+// its media to 'all' on load or error); xterm measures with it, so no terminal opens
+// before it is in. A failed fetch goes on without it, as a blocking link would have.
+function xtermCssReady() {
+  const link = document.getElementById('wt-xterm-css');
+  if (!link || link.media === 'all') return Promise.resolve();
+  return new Promise((resolve) => {
+    link.addEventListener('load', resolve, { once: true });
+    link.addEventListener('error', resolve, { once: true });
+  });
+}
+
 document.addEventListener('DOMContentLoaded', async () => {
-  await fontReady;
+  await Promise.all([fontReady, xtermCssReady()]);
   // The phone's keyboard: keep the pane's bottom and the cursor above it — unless a
   // native host supplies the keyboard (host bridge hostInput).
   installKeyboardFollow(() => window.splitManager?.focusedUnit, { active: () => !hostInput.on });

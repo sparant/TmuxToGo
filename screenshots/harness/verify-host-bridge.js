@@ -234,7 +234,9 @@ async function hostedRun(browser, label, opts, touch, errors) {
   const h = hellos[0]?.m;
   const dcl = await page.evaluate(() => window.__dcl || 0);
   check(`${label}: hello arrives exactly once`, hellos.length === 1, `hellos=${hellos.length} msgs=${all.length}`);
-  check(`${label}: …first, and within 3 s of the DOM being ready`, all[0]?.m.type === 'hello' && hellos[0].at - dcl < 3000,
+  // (The first-paint `loading` message comes before the bridge: index.html, README.)
+  const bridgeMsgs = all.filter((x) => x.m.type !== 'loading');
+  check(`${label}: …first, and within 3 s of the DOM being ready`, bridgeMsgs[0]?.m.type === 'hello' && hellos[0].at - dcl < 3000,
     `after ${hellos[0] ? Math.round(hellos[0].at - dcl) : '?'} ms`);
   check(`${label}: hello says bridge 2 and lists the five version-1 commands first`, h?.bridge === 2
     && JSON.stringify(h.commands.slice(0, 5)) === JSON.stringify(['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel']), JSON.stringify(h?.commands));
