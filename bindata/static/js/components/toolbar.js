@@ -77,7 +77,7 @@ import {
   loadTheme, loadWeight, loadSpacing,
 } from '../term-theme.js';
 import {
-  clampRecentsMax, fitTabCount, RECENTS_MIN, RECENTS_MAX,
+  clampRecentsMax, fitTabCount, stripEdges, revealScroll, RECENTS_MIN, RECENTS_MAX,
   RECENT_DRAG_TYPE, recentDragPayload, parseRecentDrag,
 } from '../recents-strip.js';
 import { labelPrefs, windowLabel, windowTitle } from '../window-label.js';
@@ -446,6 +446,12 @@ class WebtmuxToolbar extends LitElement {
     // The clear affordance is about this number, not about the tabs — clearing only
     // what is drawn is precisely the treadmill it exists to end (see clearRecents).
     recentTotal: { type: Number },
+    // The strip PANS rather than fits (recents-strip.js stripPans: a touch-only screen,
+    // or the native app). Reflected as [pans], which the strip's scrolling CSS keys on.
+    stripPans: { type: Boolean, reflect: true, attribute: 'pans' },
+    // Which ends of a panned strip have tabs past them (the edge fade).
+    _fadeStart: { state: true },
+    _fadeEnd: { state: true },
     // The split button's ▾ menu (left | right, or top / bottom).
     splitMenuOpen: { type: Boolean },
     // The folded tools (split, Exposé, reader, save & transfer, scrollback, mouse,
@@ -532,6 +538,45 @@ class WebtmuxToolbar extends LitElement {
       position: relative;
       flex: 1 1 auto;
       min-width: 0;
+    }
+    /* …EXCEPT on touch (:host([pans]), recents-strip.js stripPans). A phone has room for
+       two or three tabs, and fitting there left a one-tab switcher; a finger pans a row
+       for free. So the strip draws every tab the cap allows and scrolls sideways: a
+       one-finger horizontal pan moves it (native scrolling, with momentum), vertical
+       pans and the overscroll at either end go nowhere (never the page or the
+       terminal), no scrollbar is drawn, and a faint fade marks the end with more.
+       A tap still clicks (the browser cancels the click of a touch that panned), and
+       a still long-press is still the tab's own drag (draggable), which a moving
+       finger never starts. */
+    :host([pans]) .tabs {
+      overflow-x: auto;
+      overflow-y: hidden;
+      touch-action: pan-x;
+      overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+    }
+    :host([pans]) .tabs::-webkit-scrollbar { display: none; }
+    :host([pans]) .tabs.fade-start {
+      -webkit-mask-image: linear-gradient(to right, transparent 0, #000 18px);
+      mask-image: linear-gradient(to right, transparent 0, #000 18px);
+    }
+    :host([pans]) .tabs.fade-end {
+      -webkit-mask-image: linear-gradient(to left, transparent 0, #000 18px);
+      mask-image: linear-gradient(to left, transparent 0, #000 18px);
+    }
+    :host([pans]) .tabs.fade-start.fade-end {
+      -webkit-mask-image: linear-gradient(to right, transparent 0, #000 18px, #000 calc(100% - 18px), transparent 100%);
+      mask-image: linear-gradient(to right, transparent 0, #000 18px, #000 calc(100% - 18px), transparent 100%);
+    }
+    /* A phone-width panned strip: tighter tabs, so three or more are on screen at once
+       on a ~370px strip (the closed foldable's) rather than two. Long names ellipsize;
+       the full name is in the tab's hint and the sidebar. */
+    @media (max-width: 659px) {
+      :host([pans]) .tabs { gap: 4px; }
+      :host([pans]) .rtab { gap: 3px; }
+      :host([pans]) .tab { padding: 5px 8px; font-size: 13px; gap: 4px; }
+      :host([pans]) .tab .wname { max-width: 11ch; }
     }
     /* The width probe: the next window in line, rendered for its WIDTH alone. Taken out
        of the flow (absolute) so it costs no space, hidden so it is never seen, and inert
@@ -2780,6 +2825,11 @@ class WebtmuxToolbar extends LitElement {
     this._unsubCopy?.();
     this._stripObserver?.disconnect();
     this._stripObserver = null;
+    if (this._onWinResize) {
+      globalThis.removeEventListener?.('resize', this._onWinResize);
+      globalThis.removeEventListener?.('orientationchange', this._onWinResize);
+      this._onWinResize = null;
+    }
     this.manager?.hover?.cancel();
   }
 
@@ -3617,11 +3667,16 @@ class WebtmuxToolbar extends LitElement {
   _fitStrip() {
     const tabs = this.renderRoot?.querySelector('.tabs');
     if (!tabs || !this.manager) return;
-    // Not while the pointer is on the strip. A hovered tab reveals its × and so grows
+    // A panned strip draws the whole cap and is never fitted (stripCap): only its edge
+    // fade and the active tab's place on screen follow the width.
+    if (this.stripPans) { this._revealActive(tabs); this._stripEdges(); return; }
+    // Not while the MOUSE is on the strip. A hovered tab reveals its × and so grows
     // by ~18px, and re-fitting against that would drop the last tab the moment you
     // reached for one — then put it back when you left. The measurement resumes on the
     // way out; nothing else in here changes while a mouse sits still.
-    if (tabs.matches(':hover')) return;
+    // Only where hovering is a mouse's: a touch screen's :hover sticks to the last
+    // element tapped, and the strip it stuck to never re-fitted until a tap elsewhere.
+    if (this._canHover() && tabs.matches(':hover')) return;
     const gap = this._stripGap(tabs);
     const widths = [];
     let spare = 0;
@@ -3638,6 +3693,48 @@ class WebtmuxToolbar extends LitElement {
     if (spare) candidates.push(spare);
     while (candidates.length < RECENTS_MAX) candidates.push(widest);
     this.manager.setRecentsFit(fitTabCount(candidates, tabs.clientWidth, gap));
+  }
+
+  _canHover() {
+    try { return !!globalThis.matchMedia?.('(hover: hover)').matches; } catch { return true; }
+  }
+
+  // The edge fade of a panned strip: which ends have tabs past them.
+  _stripEdges() {
+    if (!this.stripPans) return;
+    const tabs = this.renderRoot?.querySelector('.tabs');
+    if (!tabs) return;
+    const e = stripEdges(tabs);
+    if (e.start !== !!this._fadeStart) this._fadeStart = e.start;
+    if (e.end !== !!this._fadeEnd) this._fadeEnd = e.end;
+  }
+
+  // Keep the active tab on screen in a panned strip — after a switch, and when the
+  // strip is first drawn — without undoing a pan the user made since: only when the
+  // active tab changed (or the strip changed width) is the strip moved, and then by
+  // as little as brings the whole tab into view.
+  _revealActive(tabs) {
+    const i = this.recent.findIndex((w) => w.active);
+    const el = i >= 0 ? tabs.querySelectorAll('.rtab:not(.spare)')[i] : null;
+    const key = i >= 0 ? `${this._key(this.recent[i])}|${tabs.clientWidth}` : '';
+    if (!el || key === this._revealedKey) return;
+    this._revealedKey = key;
+    const box = tabs.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    const left = r.left - box.left + tabs.scrollLeft;
+    const next = revealScroll({ left, right: left + r.width, scrollLeft: tabs.scrollLeft, width: tabs.clientWidth, pad: 18 });
+    if (Math.abs(next - tabs.scrollLeft) >= 1) tabs.scrollLeft = next;
+  }
+
+  // A mouse wheel over a panned strip that overflows (an iPad with a trackpad, the
+  // app on a Mac): a vertical wheel scrolls it sideways. A horizontal one is native.
+  _onStripWheel(e) {
+    if (!this.stripPans || e.ctrlKey) return;
+    const tabs = e.currentTarget;
+    if (tabs.scrollWidth <= tabs.clientWidth + 1) return;
+    if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+    tabs.scrollLeft += e.deltaY;
+    e.preventDefault();
   }
 
   // The flex gap between tabs, read from the stylesheet rather than repeated here so
@@ -3664,8 +3761,16 @@ class WebtmuxToolbar extends LitElement {
     if (this._stripObserver || typeof ResizeObserver === 'undefined') return;
     const tabs = this.renderRoot?.querySelector('.tabs');
     if (!tabs) return;
-    this._stripObserver = new ResizeObserver(() => { this._fitTools(); this._fitStrip(); });
+    const refit = () => { this._fitTools(); this._fitStrip(); };
+    this._stripObserver = new ResizeObserver(refit);
     this._stripObserver.observe(tabs);
+    // …and the window itself: a rotation or a native host's new layout (the web view
+    // resized with no reload) must re-fit with no interaction, and on some engines the
+    // observer reports a box that has not moved yet on the first frame of a rotation.
+    // One more fit a frame later catches that settle.
+    this._onWinResize = () => { refit(); requestAnimationFrame?.(refit); };
+    globalThis.addEventListener?.('resize', this._onWinResize);
+    globalThis.addEventListener?.('orientationchange', this._onWinResize);
     // The toolbar itself too: with the tools overflowing it the strip is already at
     // zero width, and stays there however the window is resized.
     this._stripObserver.observe(this);
@@ -4099,13 +4204,15 @@ class WebtmuxToolbar extends LitElement {
       ` : ''}
       ${this.notice ? html`<div class="notice" title=${this.notice}>${this.notice}</div>` : ''}
       <div
-        class="tabs ${this.recent.length === 1 ? 'solo' : ''}"
+        class="tabs ${this.recent.length === 1 && !this.stripPans ? 'solo' : ''} ${this.stripPans && this._fadeStart ? 'fade-start' : ''} ${this.stripPans && this._fadeEnd ? 'fade-end' : ''}"
+        @scroll=${() => this._stripEdges()}
+        @wheel=${(e) => this._onStripWheel(e)}
         @dragover=${(e) => this._onStripDragOver(e)}
         @dragleave=${(e) => this._onStripDragLeave(e)}
         @drop=${(e) => this._onStripDrop(e)}
       >
         ${this.recent.map((w, i) => this._recentTab(w, i))}
-        ${this.recentNext ? this._recentTab(this.recentNext, -1, true) : ''}
+        ${this.recentNext && !this.stripPans ? this._recentTab(this.recentNext, -1, true) : ''}
       </div>
       ${this._overflowArrow()}
       <div class="wt-tip"></div>

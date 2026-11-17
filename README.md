@@ -130,7 +130,8 @@ A tab flashes amber when its window has stopped working, and an arrow flashes wh
   - `Ctrl+Option+N`/`P` step through them. `Ctrl+Option+L` flips to the last window; tap `L` again while holding for an alt-tab **switcher bar** of every recent window, reader and mark, centred on the view it previews in (⏎ switches, Esc puts the view back).
   - Readers and marks you visit get tabs too, marked ≣ and ⚑.
   - In split view, `Ctrl+Option+L` counts focusing a view as a visit. A window another view already shows is reached by moving the focus to that view, so the chord flips between two views just as it flips between two windows.
-  - Windows beyond the tab count, or that don't fit a narrow browser, wait in line. The strip never scrolls sideways, and the next window slides in when a slot frees up.
+  - Windows beyond the tab count wait in line, and the next one slides in when a slot frees up. With a mouse the strip never scrolls sideways: tabs that don't fit a narrow browser wait in line too. On a touch screen (and in the native app) the strip keeps every tab and pans instead — swipe it sideways for the ones past the edge, which fades on the side with more.
+  - In the native app, the window on screen when it connects gets a tab straight away.
   - Only the hover-revealed × removes a window for good. To clear the whole strip and its queue, hover **Recent ▾** (one of the ⋯ tools) for a ✕ or use its menu. It asks first and only clears the list; windows keep running and split views keep their windows.
   - From the **Recent ▾** menu you can show the session before the name, or trim a name to what follows its first space ("ssh web-01" → "web-01"). Preview tiles use the same labels.
   - In split view, a tab opens in the focused view — the one with the cyan frame — just as it does without a split. Drag a tab onto a view to put it there instead. See [Split Views](#split-views-not-tmux-panes).

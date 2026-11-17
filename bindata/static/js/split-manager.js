@@ -43,7 +43,7 @@ import { HoverPreview } from './hover-preview.js';
 import { WorkAlerts, AlertsPersistence, hiddenAlerts, alertOf } from './work-alerts.js';
 import {
   clampRecentsMax, RECENTS_MIN, RECENTS_MAX, RecentsPersistence,
-  visibleRecents, offStripRecents, admitRecent, trimRecentsHistory, reorderVisibleRecents,
+  visibleRecents, offStripRecents, admitRecent, stripPans, stripCap, trimRecentsHistory, reorderVisibleRecents,
   RECENT_DRAG_TYPE, parseRecentDrag, carriesRecentDrag, mergePageLocal,
 } from './recents-strip.js';
 import { planRegionMove } from './region-move.js';
@@ -57,7 +57,9 @@ import { workBadge } from './stoplight.js';
 import { buildMruOrder, pickSplitWindow, pickSessionWindow, mergeViewItems } from './mru-order.js';
 import { lastUsedWindows } from './last-used.js';
 import { SplitPersistence } from './split-state.js';
-import { resolveRestoreView, planRestoreLanding } from './restore-view.js';
+import { resolveRestoreView, planRestoreLanding, bootIsVisit } from './restore-view.js';
+import { findHandler } from './host-bridge.js';
+import { isTouchOnly } from './phone-width.js';
 import { saveResultBanner } from './save-target.js';
 import {
   KIND, kindOf, kindOfId, kindTraits, remembers, windowItem, captureItem, markItem, clipItem, markIdOf, clipIdOf,
@@ -215,6 +217,12 @@ export class SplitManager {
     // strip on the wide monitor next to it. Starts at the ceiling so the strip renders
     // at full size on the first paint and is trimmed by the first measurement.
     this.recentsFit = RECENTS_MAX;
+    // Inside the native app (a host bridge — installed before this constructor runs):
+    // the window shown at connect is a visit (restore-view.js bootIsVisit), and the
+    // strip pans rather than fits (recents-strip.js stripPans), as on any touch-only
+    // screen.
+    this.hosted = !!findHandler(globalThis);
+    this.stripPans = stripPans({ hosted: this.hosted, touchOnly: isTouchOnly() });
     // Must exist before addUnit() below: that path reaches _refreshToolbar (and so
     // _persistRecents) while the strip is still empty and unrestored. Bounded by the
     // history ceiling, not the tab cap: the queue is stored too, or a reload would
@@ -2223,7 +2231,7 @@ export class SplitManager {
       // unit arrives with a restore target or _autoPickPending, which own their own
       // suppression; _accessSeenId is only ever null before the first layout, so this
       // cannot swallow a later real switch.
-      if (unit.primary && unit._accessSeenId == null) {
+      if (unit.primary && unit._accessSeenId == null && !bootIsVisit({ hosted: this.hosted })) {
         unit._accessSeenId = unit.layout.activeWindowId;
       }
       return;
@@ -2250,7 +2258,7 @@ export class SplitManager {
     // other session: marking would swallow the landing's real access) lives there
     // too; its intermediate layout is covered by _navSuppress below instead.
     const bootId = unit.layout.activeWindowId;
-    const plan = planRestoreLanding({ view, bootId, session: cur });
+    const plan = planRestoreLanding({ view, bootId, session: cur, bootVisit: bootIsVisit({ hosted: this.hosted }) });
     if (plan.markSeen) unit._accessSeenId = plan.markSeen;
     if (!plan.nav) return;   // nothing restorable, or already there
     unit._targetWindowId = plan.nav.id;
@@ -2524,8 +2532,10 @@ export class SplitManager {
   // How many tabs the strip actually draws: the user's cap, or what fits, whichever
   // is smaller. Every rule that says "the tabs" (render, drag, eviction, the queue)
   // asks here, so the two constraints can never disagree about where the strip ends.
+  // A strip that pans (touch) draws the whole cap and lets the row scroll instead
+  // (recents-strip.js stripCap).
   recentsCap() {
-    return Math.max(RECENTS_MIN, Math.min(this.recentsMax, this.recentsFit));
+    return stripCap({ max: this.recentsMax, fit: this.recentsFit, pans: this.stripPans });
   }
 
   // Shared argument bundle for the placement helpers: what is suppressed, how many
@@ -3678,6 +3688,7 @@ export class SplitManager {
     };
     const tabs = this.visibleRecents();
     this.toolbar.recent = tabs.map(tabView);
+    this.toolbar.stripPans = this.stripPans;
     // How many tabs are standing down for the preview. The toolbar needs the count
     // for two reasons: the "Recent ▾" menu only renders when the strip has something
     // in it (previewing every recent window would otherwise take the cap control off

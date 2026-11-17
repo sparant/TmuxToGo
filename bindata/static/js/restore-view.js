@@ -183,13 +183,32 @@ export function planReconnectLanding({
 //   view    {id, session} | null   resolveRestoreView's answer
 //   bootId  string                 the window the pane booted on (layout.activeWindowId)
 //   session string                 the pane's current LOGICAL session
+//   bootVisit bool                 the boot window counts as a visit (bootIsVisit)
 // -> { markSeen: string|null, nav: {id, session, hop} | null }
-export function planRestoreLanding({ view = null, bootId = null, session = '' } = {}) {
-  if (!view) return { markSeen: bootId, nav: null };
+//
+// With bootVisit, the stay-put outcomes mark nothing, so the access-note records the
+// window the page opened on. The navigate outcome is unchanged: the window it lands
+// on is the visit, and the one it passed through on the way is not.
+export function planRestoreLanding({ view = null, bootId = null, session = '', bootVisit = false } = {}) {
+  const stay = bootVisit ? null : bootId;
+  if (!view) return { markSeen: stay, nav: null };
   const hop = !!view.session && view.session !== session;
-  if (!hop && view.id === bootId) return { markSeen: bootId, nav: null };
+  if (!hop && view.id === bootId) return { markSeen: stay, nav: null };
   return {
     markSeen: view.id !== bootId ? bootId : null,
     nav: { id: view.id, session: view.session, hop },
   };
+}
+
+// bootIsVisit — is the window a page opens on a visit?
+//
+// In a browser, no: a reload lands wherever tmux was, and a tab for a window nobody
+// opened is the leak planRestoreLanding exists to stop. Inside the native app, yes.
+// The app re-opens the page on every connect (a fresh origin each time), and the
+// window it shows is the one the person is looking at: leaving it out left the
+// recents strip empty on connect, and the window they then switched AWAY from never
+// got a tab, so the strip read as a single entry. `hosted` is the host bridge's
+// presence (host-bridge.js findHandler).
+export function bootIsVisit({ hosted = false } = {}) {
+  return !!hosted;
 }

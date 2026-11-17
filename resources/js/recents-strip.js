@@ -136,6 +136,52 @@ export function fitTabCount(widths, avail, gap = 0, { min = RECENTS_MIN, slack =
   return Math.max(Math.min(list.length, min), n);
 }
 
+// ---- the pannable strip ---------------------------------------------------------
+//
+// The width cap above is right for a mouse: a tab you would have to scroll to is a
+// tab you can't glance at, so what doesn't fit is queued. On a touch screen it is the
+// wrong trade. A phone's strip has room for two or three tabs, and fitting it there
+// turned the switcher into "the window you were just in" — the iPhone app's closed
+// screen (about 366px of strip) drew a single tab with plenty of windows waiting. A
+// finger pans a row for free, so on touch the strip draws every tab the user's cap
+// allows and lets the row scroll: as many as fit are on screen, the rest are one
+// horizontal pan away. The cap (recentMax) still decides how many are KEPT as tabs.
+//
+// Touch-only devices (no fine pointer at all — phone-width.js isTouchOnly) and pages
+// inside the native app (a host bridge) pan; everything else keeps the fitted strip,
+// so a desktop browser does not change.
+export function stripPans({ hosted = false, touchOnly = false } = {}) {
+  return !!hosted || !!touchOnly;
+}
+
+// How many tabs the strip draws: the user's cap, and — only when the strip does not
+// pan — no more than fit. Floored at RECENTS_MIN like both inputs.
+export function stripCap({ max = MAX_RECENTS, fit = RECENTS_MAX, pans = false } = {}) {
+  const m = clampRecentsMax(max);
+  if (pans) return m;
+  const f = Number.isFinite(fit) ? Math.floor(fit) : RECENTS_MAX;
+  return Math.max(RECENTS_MIN, Math.min(m, f));
+}
+
+// Which ends of a panned strip have more tabs past them, for the edge fade. `slack`
+// absorbs the sub-pixel scrollLeft a momentum scroll can come to rest on.
+export function stripEdges({ scrollLeft = 0, scrollWidth = 0, clientWidth = 0 } = {}, slack = 1) {
+  const max = Math.max(0, scrollWidth - clientWidth);
+  if (!(max > slack)) return { start: false, end: false };
+  return { start: scrollLeft > slack, end: scrollLeft < max - slack };
+}
+
+// The scrollLeft that brings the tab spanning [left, right) (in the strip's content
+// coordinates) fully into a box of `width` scrolled to `scrollLeft`, moving as little
+// as possible — the active tab after a switch, so the window you are on is never the
+// one panned out of sight. `pad` leaves room for the edge fade.
+export function revealScroll({ left, right, scrollLeft = 0, width = 0, pad = 0 } = {}) {
+  if (!Number.isFinite(left) || !Number.isFinite(right) || !(width > 0)) return scrollLeft;
+  if (left - pad < scrollLeft) return Math.max(0, left - pad);
+  if (right + pad > scrollLeft + width) return Math.max(0, Math.min(left - pad, right + pad - width));
+  return scrollLeft;
+}
+
 // Coerce arbitrary blob content into well-formed strip entries.
 //
 // `id` is the only field with no sensible default — an entry without one can't be
