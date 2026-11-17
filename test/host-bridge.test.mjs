@@ -1223,6 +1223,8 @@ test('lastUsedStep is listed and hands each well-formed step to the manager', as
   assert.equal(b.command('lastUsedStep', { commit: true }), true);
   assert.equal(b.command('lastUsedStep', { cancel: true }), true);
   assert.deepEqual(got, [{ back: 1 }, { back: 2 }, { back: 'next' }, { commit: true }, { cancel: true }]);
+  assert.equal(b.command('lastUsedStep', { back: 2, seq: 7 }), true);
+  assert.deepEqual(got.pop(), { back: 2, seq: 7 }, 'the generation reaches the manager as sent');
   manager.alone = true;
   assert.equal(b.command('lastUsedStep', { back: 1 }), false, 'nowhere to go: the manager\'s false');
   for (const bad of [undefined, null, 1, 'next', [1], true]) assert.equal(b.command('lastUsedStep', bad), false, String(bad));

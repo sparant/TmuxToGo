@@ -56,7 +56,7 @@ import {
 import { windowTitle } from './window-label.js';
 import { workBadge } from './stoplight.js';
 import { buildMruOrder, pickSplitWindow, pickSessionWindow, mergeViewItems } from './mru-order.js';
-import { lastUsedWindows, HOST_STEP_IDLE_MS, stepIndex, stepOrder } from './last-used.js';
+import { lastUsedWindows, HOST_STEP_IDLE_MS, HOST_TRANSIT_MS, HOST_AIM_MS, stepIndex, stepOrder, hostStepGate } from './last-used.js';
 import { SplitPersistence, readSplitState } from './split-state.js';
 import {
   pageViewId, viewSection, viewSession, ViewBeats, otherViewWindows, anyLiveView, prunableSections,
@@ -4373,14 +4373,25 @@ export class SplitManager {
   // Returns false when the region is already on that view and nothing was sent.
   _placeWindowIn(u, id, session = '') {
     if (!u || !id) return false;
-    const curSession = this.logicalSession(u);
+    // The session the pane is GOING to when a hop is in flight (its layout not back yet):
+    // the server reads what follows against that session, so a window of the session the
+    // layout still names needs a hop back (a quick flip back across sessions), or the
+    // server refuses the select and the pane stays where the first hop went.
+    const curSession = u._targetSession || this.logicalSession(u);
     // A target session that differs from the pane's current one means HOP there —
     // even if the pane is already on this window id (a window linked into two
     // sessions: switching from its session-A view to its session-B view is a real
     // navigation, not a no-op).
     const needHop = !!session && session !== curSession;
-    if (u.layout?.activeWindowId === id && !needHop) return false;   // already showing it here
-    const inList = (u.layout?.windows || []).some(w => w.id === id);
+    // Already showing it here — unless a switch to ANOTHER window is still in flight (its
+    // layout not back yet): then the layout's report is stale and `id` must be selected,
+    // or the pane ends on the in-flight window (a quick flip back before the flip landed).
+    const inFlight = !!u._targetWindowId && u._targetWindowId !== id;
+    if (u.layout?.activeWindowId === id && !needHop && !inFlight) return false;
+    // Mid-hop the layout's window list is the old session's: the target session's windows
+    // are selected as they are (the server has the hop already).
+    const listStale = !!u._targetSession && u._targetSession !== this.logicalSession(u);
+    const inList = listStale || (u.layout?.windows || []).some(w => w.id === id);
     if (needHop) {
       // Guard the hop's intermediate layouts: on the way it shows this window in the
       // session we're LEAVING, then the new session's current window, and neither
@@ -4493,7 +4504,9 @@ export class SplitManager {
   //
   // `keep` (the host's quick flip, hostLastUsedStep): a filter on the stops after the
   // first, applied when a walk starts. Answers false when there is nowhere to go.
-  navigateMru(dir, { keep = null } = {}) {
+  // `current` (the host's quick flip): the window the walk starts from when the view's
+  // own report may lag (a switch asked for and not landed yet; _hostCurrent).
+  navigateMru(dir, { keep = null, current = null } = {}) {
     const focused = this.focusedUnit;
     if (!focused) return false;
     // The chord pressed while a host's quick flip is open: that flip is committed first.
@@ -4501,7 +4514,7 @@ export class SplitManager {
     if (!this._mruCycle) {
       // Readers and marks you have looked at are stops too (view-item.js), on the
       // same recency scale. With a reader focused, IT is where the walk starts.
-      let { order, onItem } = this.mruWalkOrder(focused);
+      let { order, onItem } = this.mruWalkOrder(focused, current);
       if (typeof keep === 'function') order = order.filter((e, i) => i === 0 || keep(e));
       // Fewer than two stops means there is nowhere to go — no layout has landed yet,
       // or this really is the only window. Either way, do nothing rather than
@@ -4509,7 +4522,7 @@ export class SplitManager {
       if (order.length < 2) return false;
       this._mruCycle = {
         order, pos: 0, unit: focused, last: null, taps: 0, ui: false,
-        origin: onItem || { id: focused.layout?.activeWindowId, session: this.logicalSession(focused) },
+        origin: onItem || { id: current || focused.layout?.activeWindowId, session: this.logicalSession(focused) },
       };
     }
     const c = this._mruCycle;
@@ -4546,6 +4559,7 @@ export class SplitManager {
       c.landed = c.unit;
       if (c.unit !== this.focusedUnit) this.focus(c.unit, { quiet: true });
       c.unit._suppressAccessIds.add(t.id);
+      (c.unit._suppressOwner ||= new Map()).set(t.id, c);
       this.goToWindowIn(c.unit, t.id, t.session);
       // A focused reader pane got a live view for the window: the walk goes on there.
       if (this.focusedUnit !== c.unit) c.unit = c.landed = this.focusedUnit;
@@ -4557,7 +4571,10 @@ export class SplitManager {
   // first: the one place it is built, for the chord, its switcher bar and the panel
   // region's "Last used" panel (last-used.js). { order, onItem }: onItem is the
   // reader the focused view shows, when it shows one.
-  mruWalkOrder(focused = this.focusedUnit) {
+  //
+  // `current`: the window to pin first instead of the one the view's last layout reports
+  // (the host's quick flip, whose switches may not have landed yet).
+  mruWalkOrder(focused = this.focusedUnit, current = null) {
     if (!focused) return { order: [], onItem: null };
     const shown = this.focusedItem();
     const onItem = shown && kindOf(shown) !== KIND.WINDOW ? shown : null;
@@ -4566,7 +4583,7 @@ export class SplitManager {
       captures: this.captureCache.all('recent'),
       recents: this._recentWindows(),
       accessed: this.captureCache.accessed,
-      currentId: onItem ? '' : focused.layout?.activeWindowId,
+      currentId: onItem ? '' : (current || focused.layout?.activeWindowId),
       currentSession: this.logicalSession(focused),
     });
     const order = mergeViewItems(
@@ -4639,14 +4656,56 @@ export class SplitManager {
   // not either (the picker shows windows). A tile tap while stepping is the pick; Escape
   // or a tap on the scrim is a cancel. Answers false when there is nowhere to go or for
   // a malformed argument.
+  //
+  // GENERATIONS (`seq`, a whole number the host raises for each new sequence of taps and
+  // sends with every step of it; last-used.js hostStepGate): a step of a sequence older
+  // than the newest seen, or of one that has ended, is refused (false) and changes
+  // nothing — so a late or repeated message can never close or move the picker of a
+  // newer sequence. A newer sequence's first step commits an older one still open (its
+  // commit never came). A second flip of the same sequence is a repeat: ignored. Steps
+  // without `seq` (a host from before it) are taken as they come.
+  //
+  // INDEPENDENT OF RENDERING: the walk starts from the window the view was last SENT to
+  // (_hostCurrent), not from the last layout, so a flip made while the previous one is
+  // still landing walks from where that one is going; the picker's order is captured at
+  // the first tap and held; the picker closes only on a commit, a cancel, a tile tap,
+  // Escape / the scrim, or the page's idle commit — never because a switch landed.
   hostLastUsedStep(args) {
     if (!args || typeof args !== 'object') return false;
-    if (args.commit === true) return this._endHostLastUsed('commit');
-    if (args.cancel === true) return this._endHostLastUsed('cancel');
-    const back = args.back;
-    if (back === 1) return this._hostFlip();
-    if (back === 'next' || (Number.isInteger(back) && back >= 2)) return this._hostStep(back);
-    return false;
+    const kind = args.commit === true ? 'commit' : args.cancel === true ? 'cancel'
+      : args.back === 1 ? 'flip'
+        : (args.back === 'next' || (Number.isInteger(args.back) && args.back >= 2)) ? 'step' : '';
+    if (!kind) return false;
+    const open = this._mruCycle?.host ? this._mruCycle : null;
+    const gate = hostStepGate({
+      seq: args.seq, kind, newest: this._hostSeq || 0, ended: this._hostEnded || 0, open: !!open, openSeq: open ? (open.seq ?? null) : null,
+    });
+    const stale = gate.action === 'refuse';
+    if (stale) return false;
+    if (gate.newest !== undefined) this._hostSeq = gate.newest;
+    if (gate.commitOpen && open) this._endHostLastUsed('commit');
+    if (gate.action === 'repeat') return true;
+    const seq = Number.isInteger(args.seq) ? args.seq : null;
+    if (kind === 'commit') return this._endHostLastUsed('commit');
+    if (kind === 'cancel') return this._endHostLastUsed('cancel');
+    if (kind === 'flip') return this._hostFlip(seq);
+    return this._hostStep(args.back, seq);
+  }
+
+  // The window a host's walk starts from: the one the focused view was last sent to by a
+  // host's flip or pick while that switch has not landed (HOST_AIM_MS at most), else the
+  // window it claims (an in-flight switch included), else the one its layout reports.
+  _hostCurrent(unit) {
+    const aim = this._hostAim;
+    if (aim && aim.unit === unit && Date.now() - aim.at < HOST_AIM_MS && (this._placements || []).some((p) => p.id === aim.id)) {
+      if (unit.layout?.activeWindowId !== aim.id) return aim.id;
+    }
+    this._hostAim = null;
+    return this._shownWindowId(unit) || unit?.layout?.activeWindowId || '';
+  }
+
+  _aimHost(unit, id) {
+    if (unit && id) this._hostAim = { unit, id, at: Date.now() };
   }
 
   // The windows a host's flip or step may land on.
@@ -4654,7 +4713,7 @@ export class SplitManager {
     return !!e && kindOf(e) === KIND.WINDOW && !this._otherViews?.has(e.id);
   }
 
-  _hostFlip() {
+  _hostFlip(seq = null) {
     // A flip still open (its commit not here yet) is committed first, so each flip
     // starts from where the last one landed; a chord walk or switcher bar ends too.
     const open = this._mruCycle;
@@ -4663,26 +4722,33 @@ export class SplitManager {
     else if (open) this._endMruCycle();
     // A Last used picker the person opened (setLastUsed) gives way to the flip.
     if (this.lastUsedPanel?.overlayOpen) this.lastUsedPanel.hide();
-    if (!this.navigateMru(+1, { keep: (e) => this._hostKeeps(e) })) return false;
+    const focused = this.focusedUnit;
+    if (!focused) return false;
+    const current = this._hostCurrent(focused);
+    if (!this.navigateMru(+1, { keep: (e) => this._hostKeeps(e), current })) return false;
     const c = this._mruCycle;
     if (!c) return false;
     c.host = true;
+    c.seq = seq;
+    if (c.last && kindOf(c.last) === KIND.WINDOW) this._aimHost(c.landed || c.unit, c.last.id);
     this._armHostStep(c);
     return true;
   }
 
-  _hostStep(back) {
+  _hostStep(back, seq = null) {
     let c = this._mruCycle;
-    if (!c?.host) {
+    if (!c?.host || (seq != null && c.seq !== seq)) {
       // No flip open (it was committed, or the host never sent one): the picker opens
       // from where the view is, nothing switched.
-      if (c?.ui) this._abortMruSwitcher();
+      if (c?.host) this._endHostLastUsed('commit');
+      else if (c?.ui) this._abortMruSwitcher();
       else if (c) this._endMruCycle();
       const focused = this.focusedUnit;
       if (!focused) return false;
+      const current = this._hostCurrent(focused);
       c = this._mruCycle = {
-        order: [], pos: 0, unit: focused, last: null, taps: 1, ui: false, host: true,
-        origin: { id: focused.layout?.activeWindowId, session: this.logicalSession(focused) },
+        order: [], pos: 0, unit: focused, last: null, taps: 1, ui: false, host: true, seq,
+        current, origin: { id: current, session: this.logicalSession(focused) },
       };
     }
     const el = typeof this.ensureLastUsedPanel === 'function' ? this.ensureLastUsedPanel() : null;
@@ -4691,7 +4757,7 @@ export class SplitManager {
       // The picker's order: the flip's snapshot seen from where it landed, else the walk
       // from here; windows only, none another view shows. Held while stepping.
       const landed = c.last && kindOf(c.last) === KIND.WINDOW ? c.last.id : '';
-      const walk = c.last ? c.order : this.mruWalkOrder().order;
+      const walk = c.last ? c.order : this.mruWalkOrder(this.focusedUnit, c.current || null).order;
       const wins = lastUsedWindows(walk).filter((e, i) => i === 0 || this._hostKeeps(e));
       c.list = this.lastUsedWindows(stepOrder(wins, landed));
       if (c.list.length < 2) { this._endHostLastUsed('cancel'); return false; }
@@ -4719,16 +4785,20 @@ export class SplitManager {
     if (!c?.host) return false;
     clearTimeout(c.idle);
     this._mruCycle = null;   // first: the overlay's close hook then sees no flip open
+    if (Number.isInteger(c.seq)) this._hostEnded = Math.max(this._hostEnded || 0, c.seq);
     const landed = c.last && kindOf(c.last) === KIND.WINDOW ? c.last.id : '';
     if (c.picker) {
       c.picker = false;
       const t = mode === 'commit' ? c.list?.[c.pick] : null;
       if (this.lastUsedPanel?.overlayOpen) this.lastUsedPanel.hide();
-      const here = landed || this._shownWindowId(c.unit) || '';
+      const here = landed || c.current || this._shownWindowId(c.unit) || '';
       if (t && t.id !== here) {
-        // Another window picked: the one the flip passed through is never a visit.
-        this._releaseMruSuppress(c, null);
+        // Another window picked: the one the flip passed through is never a visit, even
+        // when its switch lands after this one was asked for (held HOST_TRANSIT_MS); the
+        // pick's own landing is (its id is no longer held back).
+        this._releaseMruSuppress(c, t.id, HOST_TRANSIT_MS);
         this.selectLastUsed(t.id, t.session || '');
+        this._aimHost(this.focusedUnit, t.id);
         return true;
       }
     }
@@ -4811,12 +4881,25 @@ export class SplitManager {
   // window the walk ended on. So only `keepId` (the landing, which is about to be
   // recorded) is released at once; the rest go after the in-flight pushes have had
   // time to arrive.
-  _releaseMruSuppress(c, keepId) {
+  //
+  // `holdMs`: how long the others stay suppressed (a host's quick flip that ends on
+  // another window holds the window it passed through for HOST_TRANSIT_MS: on a phone
+  // its switch can land seconds late, and landing must still not make it a visit). An
+  // id a later walk suppressed again is left to that walk.
+  _releaseMruSuppress(c, keepId, holdMs = 1500) {
     const set = c.unit?._suppressAccessIds;
     if (!set) return;
-    if (keepId) set.delete(keepId);
+    const owner = c.unit._suppressOwner;
+    if (keepId) { set.delete(keepId); owner?.delete(keepId); }
     const ids = c.order.map((e) => e.id).filter((id) => id !== keepId);
-    setTimeout(() => { for (const id of ids) set.delete(id); }, 1500);
+    setTimeout(() => {
+      for (const id of ids) {
+        const by = owner?.get(id);
+        if (by && by !== c) continue;
+        set.delete(id);
+        owner?.delete(id);
+      }
+    }, holdMs);
   }
 
   // The switcher bar's step: open it on the walk's second tap, then move the

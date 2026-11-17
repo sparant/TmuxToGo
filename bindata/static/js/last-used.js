@@ -147,6 +147,38 @@ export function slideIntent({ dx = 0, dy = 0, ms = 0 }) {
 // unrecorded). Well above any multi-tap window a host would offer.
 export const HOST_STEP_IDLE_MS = 5000;
 
+// A window a host's flip passed through, when the sequence ends on another window, stays
+// out of the visits this long: its switch can land seconds late on a phone, and landing
+// must not record it (that would make the next flip go back to it).
+export const HOST_TRANSIT_MS = 10000;
+
+// How long a host's walk trusts the window it last sent the view to over what the view's
+// layout reports (a switch asked for and not landed yet).
+export const HOST_AIM_MS = 5000;
+
+// The generation rule for a host's steps (SplitManager.hostLastUsedStep). `seq` is the
+// host's number for the sequence of taps a step belongs to (raised for each new one);
+// `kind` 'flip' | 'step' | 'commit' | 'cancel'; `newest` the highest seq seen, `ended`
+// the highest seq whose sequence has ended; `open` whether a host sequence is open and
+// `openSeq` its seq (null for one opened without a seq).
+//
+//   { action: 'refuse' }  a step of an older or ended sequence, or a commit / cancel of a
+//                         sequence that is not the open one: nothing changes;
+//   { action: 'repeat' }  a second flip of the open sequence: ignored;
+//   { action: 'go', newest, commitOpen }  act; `newest` the new highest seq (absent when
+//                         unchanged), `commitOpen` an older sequence still open is to be
+//                         committed first.
+// A step with no whole-number seq (a host from before generations) always goes.
+export function hostStepGate({ seq, kind, newest = 0, ended = 0, open = false, openSeq = null } = {}) {
+  if (!Number.isInteger(seq)) return { action: 'go' };
+  if (seq < newest || seq <= ended) return { action: 'refuse' };
+  if (kind === 'commit' || kind === 'cancel') return open && openSeq === seq ? { action: 'go' } : { action: 'refuse' };
+  if (kind === 'flip' && open && openSeq === seq) return { action: 'repeat' };
+  const out = { action: 'go', commitOpen: open && openSeq !== seq };
+  if (seq > newest) out.newest = seq;
+  return out;
+}
+
 // The highlight's index after a step: `back` a whole number ≥ 1 goes to that index
 // (wrapping when the order is shorter), 'next' one further than `pos` (wrapping; from
 // no highlight yet, -1, it starts at index 2 as a first step would). -1 when there is

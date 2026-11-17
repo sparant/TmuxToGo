@@ -164,3 +164,50 @@ test('stepOrder: the flip\'s snapshot read from where it landed', () => {
 test('the page\'s own idle commit is well above any multi-tap window', () => {
   assert.ok(HOST_STEP_IDLE_MS >= 3000);
 });
+
+// ---- generations (hostStepGate) -----------------------------------------------------
+
+import { hostStepGate, HOST_TRANSIT_MS, HOST_AIM_MS } from '../resources/js/last-used.js';
+
+test('hostStepGate: a step without a seq always goes (a host from before generations)', () => {
+  for (const kind of ['flip', 'step', 'commit', 'cancel']) {
+    assert.deepEqual(hostStepGate({ kind, newest: 9, ended: 9, open: true, openSeq: 3 }), { action: 'go' });
+    assert.deepEqual(hostStepGate({ seq: '4', kind, newest: 9 }), { action: 'go' });
+  }
+});
+
+test('hostStepGate: a new sequence goes, becomes the newest, and commits an older one left open', () => {
+  assert.deepEqual(hostStepGate({ seq: 1, kind: 'flip' }), { action: 'go', commitOpen: false, newest: 1 });
+  assert.deepEqual(hostStepGate({ seq: 5, kind: 'flip', newest: 4, ended: 3, open: true, openSeq: 4 }), { action: 'go', commitOpen: true, newest: 5 });
+  assert.deepEqual(hostStepGate({ seq: 5, kind: 'step', newest: 4, ended: 4 }), { action: 'go', commitOpen: false, newest: 5 }, 'a step first: the picker from here');
+  assert.deepEqual(hostStepGate({ seq: 5, kind: 'flip', newest: 0, open: true, openSeq: null }).commitOpen, true, 'a legacy sequence left open is committed');
+});
+
+test('hostStepGate: the open sequence steps, commits and cancels; a second flip of it is a repeat', () => {
+  const open = { newest: 7, ended: 6, open: true, openSeq: 7 };
+  assert.deepEqual(hostStepGate({ seq: 7, kind: 'step', ...open }), { action: 'go', commitOpen: false });
+  assert.deepEqual(hostStepGate({ seq: 7, kind: 'commit', ...open }), { action: 'go' });
+  assert.deepEqual(hostStepGate({ seq: 7, kind: 'cancel', ...open }), { action: 'go' });
+  assert.deepEqual(hostStepGate({ seq: 7, kind: 'flip', ...open }), { action: 'repeat' });
+});
+
+test('hostStepGate: late steps of an older or ended sequence never act', () => {
+  // A newer sequence (8) has its picker up; everything of 7 arrives late.
+  const newer = { newest: 8, ended: 7, open: true, openSeq: 8 };
+  for (const kind of ['flip', 'step', 'commit', 'cancel']) {
+    assert.deepEqual(hostStepGate({ seq: 7, kind, ...newer }), { action: 'refuse' }, kind);
+    assert.deepEqual(hostStepGate({ seq: 3, kind, ...newer }), { action: 'refuse' }, kind);
+  }
+  // Sequence 8 ended (its pause, a tile tap, Escape, the page's idle commit): its late
+  // steps do not open a new picker.
+  const done = { newest: 8, ended: 8, open: false, openSeq: null };
+  for (const kind of ['flip', 'step', 'commit', 'cancel']) assert.deepEqual(hostStepGate({ seq: 8, kind, ...done }), { action: 'refuse' }, kind);
+  // A commit or cancel of a sequence that never opened.
+  assert.deepEqual(hostStepGate({ seq: 9, kind: 'commit', ...done }), { action: 'refuse' });
+  assert.deepEqual(hostStepGate({ seq: 9, kind: 'cancel', newest: 8, ended: 7, open: true, openSeq: 8 }), { action: 'refuse' });
+});
+
+test('the transit hold outlasts a slow phone switch; the aim outlasts a flip\'s landing', () => {
+  assert.ok(HOST_TRANSIT_MS >= 5000);
+  assert.ok(HOST_AIM_MS >= 3000);
+});

@@ -1670,6 +1670,22 @@ which is the chord's and the panel's (`SplitManager.mruWalkOrder`). Code:
   leaves no picker up and no flip unrecorded). A chord pressed meanwhile commits the open
   flip first. A blur does not end it (a tap on the host's button may blur the page).
 - `lastUsedOpen` follows the picker as it follows the overlay.
+- *Generations*: send `seq`, a whole number raised for each new sequence of taps, with every
+  step of it (`{ back: 1, seq: 12 }`, `{ back: 2, seq: 12 }`, `{ commit: true, seq: 12 }`). A
+  step of an older sequence than the newest seen, or of one that has ended (committed,
+  cancelled, picked from, closed by Escape, or committed by the page), answers `false` and
+  changes nothing, so a late or repeated message never closes or moves a newer picker; a
+  second `{ back: 1 }` of the open sequence is ignored (`true`); a newer sequence's first step
+  commits an older one still open; a commit or cancel of a sequence that is not open answers
+  `false`. Steps without `seq` are taken as they come (as before).
+- *Independent of rendering*: a switch takes a while to land (tmux's reply, the layout, the
+  repaint). The walk starts from the window the view was last sent to, not from the last
+  layout; the picker's order is captured at the first tap and kept; the picker closes only on
+  a commit, a cancel, a tile tap, Escape or the scrim, or the idle commit — never because a
+  switch landed; a window the flip passed through stays out of the visits for 10 s when the
+  sequence ends elsewhere (its switch may land after the pick's); and a window picked while a
+  hop to another session is still landing is selected against the session the view is going
+  to (a quick flip back across sessions).
 
 **Panel over the terminals** (feature `panelOverlay`). For the top-and-bottom fold, where
 the host's keyboard comes up over the bottom half — the panel's half: while a panel's text
