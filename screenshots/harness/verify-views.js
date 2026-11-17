@@ -17,7 +17,7 @@
 //   • one window, one view: picking in B a window A shows leaves B as it was and posts
 //     { type: 'focusView', view: null, window } to B's host; without the host's
 //     focusView the pick shows "Shown in another view." and posts nothing; the same
-//     from A for B's window (view 'b2'); C (no host) gets the notice;
+//     from A for B's window (view 'b2'); C (no host, the desktop) is never refused;
 //   • the marks: A's sidebar and Exposé mark B's windows; state.views counts windows;
 //   • a reload of B comes back to the same windows (primary and split region);
 //   • B kept open past the staleness time still holds its windows (the heartbeat);
@@ -224,11 +224,17 @@ async function main() {
   check("picking in A a window B shows: A unchanged, focusView { view: 'b2' } posted",
     JSON.stringify(a2.wins) === JSON.stringify(a.wins) && sent.length === 1 && sent[0].view === 'b2' && sent[0].window === b.wins[0],
     `A ${a.wins} -> ${a2.wins}; ${JSON.stringify(sent)}`);
+  const cWas = (await view(C.page)).wins[0];
   await go(C.page, { id: b.wins[0], session: b.sessions[0] });
-  await sleep(800);
-  c = await view(C.page);
+  c = (await until(() => view(C.page), (v) => v.wins[0] === b.wins[0], 5000)).v;
   const nC = await notice(C.page);
-  check('C (no host) picking B\'s window: refused with the notice', !c.wins.includes(b.wins[0]) && /shown in another view/i.test(nC), `C ${c.wins} "${nC}"`);
+  // A plain browser is the desktop: never refused a window an app window shows (the rule
+  // binds only one app instance's windows; verify-primary-views.js).
+  check('C (no host) picking B\'s window: shown, no notice', c.wins[0] === b.wins[0] && !/shown in another view/i.test(nC), `C ${c.wins} "${nC}"`);
+  // …and back where it was (A follows: in sync), so the counts below are as before.
+  await go(C.page, { id: cWas, session: c.sessions[0] });
+  await until(() => view(A.page), (v) => v.wins[0] === cWas, 5000);
+  await sleep(2500);
 
   // --- marks and counts ----------------------------------------------------------
   const marks = await A.page.evaluate((ids) => {

@@ -198,6 +198,9 @@ function rect(r) {
 export function normalizeProfile(p, settingsGroups = null, { views = false, compose = false } = {}) {
   const out = normalizeProfileV2(p);
   if (views) out.focusView = isObj(p) && p.focusView === true;
+  // The host's instance id (scope of the one-window-one-view rule; view-identity.js
+  // pageScope): kept when well formed, else null (the page then uses one scope per host).
+  if (views) out.instance = isObj(p) && typeof p.instance === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(p.instance) ? p.instance : null;
   if (compose) out.pasteToHost = isObj(p) && p.pasteToHost === true;
   if (Array.isArray(settingsGroups)) {
     const asked = isObj(p) && Array.isArray(p.hostSettings) ? p.hostSettings : [];

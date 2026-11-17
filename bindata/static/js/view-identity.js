@@ -20,7 +20,6 @@
 // Import-light and DOM-free so `node --test` loads it (split-manager.js imports lit and
 // cannot); split-manager.js does the wiring.
 import { pickSplitWindow } from './mru-order.js';
-import { resolveRestoreView } from './restore-view.js';
 
 // The page address parameter a native host sets when it opens a secondary view:
 // `/?view=<id>`.
@@ -141,10 +140,17 @@ export class ViewBeats {
 
 // The windows OTHER live views show: Map windowId -> the view showing it (null = the
 // primary view). `self` is this page's own section name.
-export function otherViewWindows(state, { self = SHARED_SECTION, beats = null, now = Date.now() } = {}) {
+//
+// `scope`: whose claims count (pageScope). Only the views of ONE app instance — the pages
+// that share a host scope — keep out of each other's windows; a page with no scope (a
+// plain browser: the primary view, the desktop) counts nobody's claims, and nobody counts
+// a section written in another scope or in none. So a desktop browser, the ssh console
+// and another device's app are never refused a window, and never refuse one.
+export function otherViewWindows(state, { self = SHARED_SECTION, beats = null, now = Date.now(), scope = null } = {}) {
   const out = new Map();
+  if (scope == null) return out;
   for (const [name, view, sec] of layoutSections(state)) {
-    if (name === self || (beats && !beats.live(name, now))) continue;
+    if (name === self || !inScope(sec, scope) || (beats && !beats.live(name, now))) continue;
     for (const id of windowsOf(sec)) if (!out.has(id)) out.set(id, view);
   }
   return out;
@@ -153,9 +159,32 @@ export function otherViewWindows(state, { self = SHARED_SECTION, beats = null, n
 // Is any secondary view other than `self` alive? The primary view's pages beat only
 // then: with no secondary view there is nobody to tell, and the store sees no extra
 // writes.
-export function anyLiveView(state, { self = SHARED_SECTION, beats = null, now = Date.now() } = {}) {
-  return layoutSections(state).some(([name, view]) => view !== null && name !== self
-    && (!beats || beats.live(name, now)));
+export function anyLiveView(state, { self = SHARED_SECTION, beats = null, now = Date.now(), scope = null } = {}) {
+  if (scope == null) return false;
+  return layoutSections(state).some(([name, view, sec]) => view !== null && name !== self
+    && inScope(sec, scope) && (!beats || beats.live(name, now)));
+}
+
+// ---- scope: one app instance's views (README § Host bridge, Views) --------------
+//
+// The "one window, one view" rule is for the windows of one app on one device: they are
+// the views a person sees side by side. It never binds a desktop browser, the console, or
+// another device. A hosted page's scope is the host's instance id (profile `instance`,
+// 1 to 64 of A–Z a–z 0–9 _ -), or HOST_SCOPE when the host gave none (an app from before
+// the field: all its windows are one instance); a plain browser has none. Each page
+// stamps its scope on the section it beats (`scope`), and only sections of its own scope
+// count (otherViewWindows, anyLiveView).
+export const SCOPE_FIELD = 'scope';
+export const HOST_SCOPE = 'host';
+const SCOPE_RE = /^[A-Za-z0-9_-]{1,64}$/;
+
+export function pageScope({ hosted = false, instance = null } = {}) {
+  if (!hosted) return null;
+  return typeof instance === 'string' && SCOPE_RE.test(instance) ? instance : HOST_SCOPE;
+}
+
+export function inScope(sec, scope) {
+  return scope != null && !!sec && typeof sec === 'object' && sec[SCOPE_FIELD] === scope;
 }
 
 // The view sections to delete: another view's whose heartbeat is older than `retain`
@@ -278,11 +307,9 @@ export function claimLapsed({ lastBeat = 0, now = Date.now(), stale = STALE_MS }
 // the view that took it keeps it — and lands by the rule the page uses at load:
 //   • a named view's main region: the most recently used window no view shows
 //     (pickViewStart, as a new view starts), else the empty state;
-//   • the primary view's main region (named: false): its reload restore's rule
-//     (restore-view.js resolveRestoreView, rule 2) — the most recently visited window
-//     no view shows, else it stays put, as a reload with nothing restorable does (it is
-//     on the shared base session, whose window the ssh console shows too; there is no
-//     empty state for it);
+//   • the primary view's main region (named: false): it stays — it is on the shared
+//     base session, whose window a desktop browser and the ssh console show too, and the
+//     primary view is never refused a window;
 //   • any other region: the most recently used window no view shows, else it closes
 //     (the main region always stays).
 // Regions are settled in order, each landing claimed before the next picks.
@@ -300,21 +327,16 @@ export function planViewReturn({
   for (const u of units || []) {
     if (!u) continue;
     if (!u.window || !taken.has(u.window)) { out.push({ key: u.key, action: 'stay' }); continue; }
+    if (u.main && !named) {
+      // The primary view is never moved off a window because another view shows it: its
+      // main terminal is on the shared base session, which a desktop browser and the ssh
+      // console show too (a window two views share is allowed for it).
+      out.push({ key: u.key, action: 'stay' });
+      continue;
+    }
     mine.delete(u.window);
     const occupied = [...taken, ...mine];
-    let pick = null;
-    if (u.main && !named) {
-      pick = resolveRestoreView({
-        saved: { windowId: u.window, session: u.session || null },
-        session: u.session || '',
-        placements: (placements || []).map((p) => ({ id: p.id, session: p.session || '' })),
-        occupied,
-        recents,
-        recency: (id) => (accessed && accessed.get ? accessed.get(id) : 0) || 0,
-      });
-    } else {
-      pick = pickViewStart({ placements, captures, recents, accessed, occupied, previewed });
-    }
+    const pick = pickViewStart({ placements, captures, recents, accessed, occupied, previewed });
     if (pick) {
       mine.add(pick.id);
       out.push({ key: u.key, action: 'move', id: pick.id, session: pick.session || '' });

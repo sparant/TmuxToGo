@@ -104,18 +104,19 @@ test('ViewBeats: a long-dead section is stale at once; a skewed clock costs at m
 test('otherViewWindows: windows of other live views, by view; never our own', () => {
   const now = 1_000_000;
   const state = {
-    split: { primaryWindowId: '@1', regions: [{ windowId: '@2' }], at: now },
-    'split@b': { primaryWindowId: '@3', regions: [], at: now },
-    'split@dead': { primaryWindowId: '@4', at: now - STALE_MS - 1 },
+    split: { primaryWindowId: '@1', regions: [{ windowId: '@2' }], at: now, scope: 'host' },
+    'split@b': { primaryWindowId: '@3', regions: [], at: now, scope: 'host' },
+    'split@dead': { primaryWindowId: '@4', at: now - STALE_MS - 1, scope: 'host' },
   };
   const beats = new ViewBeats();
   beats.observe(state, now);
-  const fromB = otherViewWindows(state, { self: 'split@b', beats, now });
+  const scope = 'host';
+  const fromB = otherViewWindows(state, { self: 'split@b', beats, now, scope });
   assert.deepEqual([...fromB], [['@1', null], ['@2', null]], 'B sees the primary view\'s windows');
-  const fromA = otherViewWindows(state, { self: SHARED_SECTION, beats, now });
+  const fromA = otherViewWindows(state, { self: SHARED_SECTION, beats, now, scope });
   assert.deepEqual([...fromA], [['@3', 'b']], 'A sees B\'s; the dead view holds nothing');
-  assert.deepEqual([...otherViewWindows(state, { self: 'split@b' })].length, 3, 'without beats everything counts');
-  assert.ok(!otherViewWindows(state, { self: 'split@b', beats, now: now + STALE_MS }).size, 'all stale later');
+  assert.deepEqual([...otherViewWindows(state, { self: 'split@b', scope })].length, 3, 'without beats everything counts');
+  assert.ok(!otherViewWindows(state, { self: 'split@b', beats, now: now + STALE_MS, scope }).size, 'all stale later');
 });
 
 test('anyLiveView: the primary view\'s pages beat only while a secondary view lives', () => {
@@ -124,11 +125,13 @@ test('anyLiveView: the primary view\'s pages beat only while a secondary view li
   const none = { split: { primaryWindowId: '@1' } };
   beats.observe(none, now);
   assert.equal(anyLiveView(none, { beats, now }), false, 'no secondary view: no beat, no extra writes');
-  const withB = { ...none, 'split@b': { primaryWindowId: '@3', at: now } };
+  const withB = { ...none, 'split@b': { primaryWindowId: '@3', at: now, scope: 'host' } };
   beats.observe(withB, now);
-  assert.equal(anyLiveView(withB, { beats, now }), true);
-  assert.equal(anyLiveView(withB, { self: 'split@b', beats, now }), false, 'a view does not count itself');
-  assert.equal(anyLiveView(withB, { beats, now: now + STALE_MS }), false, 'gone');
+  assert.equal(anyLiveView(withB, { beats, now, scope: 'host' }), true);
+  assert.equal(anyLiveView(withB, { beats, now }), false, 'a plain browser (no scope) never beats for it');
+  assert.equal(anyLiveView(withB, { beats, now, scope: 'other' }), false, 'another app instance\'s view');
+  assert.equal(anyLiveView(withB, { self: 'split@b', beats, now, scope: 'host' }), false, 'a view does not count itself');
+  assert.equal(anyLiveView(withB, { beats, now: now + STALE_MS, scope: 'host' }), false, 'gone');
 });
 
 test('prunableSections: other views older than the retention; never shared, own, or unbeaten', () => {
@@ -247,14 +250,12 @@ test('planViewReturn: no free window → what the load rule does', () => {
   }), [{ key: 'm', action: 'stay' }, { key: 'r', action: 'close' }]);
 });
 
-test('planViewReturn: the primary view lands by its reload restore rule (most recent VISITED free window)', () => {
+test('planViewReturn: the primary view never moves off a window another view shows (it is the desktop\'s too)', () => {
   const recents = [{ id: '@2', session: 'dev' }, { id: '@4', session: 'ops' }];
-  // @1 taken: the most recently visited free window from the strip, in its session.
   assert.deepEqual(planViewReturn({
     named: false, units: [{ key: 'm', window: '@1', session: 'dev', main: true }], others: ['@1'],
     placements: RET_PLACEMENTS, recents, accessed: RET_ACCESSED,
-  }), [{ key: 'm', action: 'move', id: '@2', session: 'dev' }]);
-  // Never-visited windows are not landed on (unlike a named view): it stays.
+  }), [{ key: 'm', action: 'stay' }]);
   assert.deepEqual(planViewReturn({
     named: false, units: [{ key: 'm', window: '@1', session: 'dev', main: true }], others: ['@1'],
     placements: RET_PLACEMENTS, recents: [], accessed: new Map(),
@@ -358,4 +359,37 @@ test('a returning view, end to end: no `at` written until the check, then the be
   tick(back + 25000);
   assert.equal(state['split@b'].at, back + 25000);
   assert.equal(state['split@b'].primaryWindowId, '@2', 'the beat claims the window it moved to, not the taken one');
+});
+
+// ---- scope: one app instance (the primary view is never refused) ------------------
+
+import { pageScope, inScope, HOST_SCOPE } from '../resources/js/view-identity.js';
+
+test('pageScope: a plain browser has none; a host its instance id, else one scope per host', () => {
+  assert.equal(pageScope({ hosted: false, instance: 'abc' }), null);
+  assert.equal(pageScope({ hosted: true }), HOST_SCOPE);
+  assert.equal(pageScope({ hosted: true, instance: 'phone-1' }), 'phone-1');
+  assert.equal(pageScope({ hosted: true, instance: 'bad id' }), HOST_SCOPE);
+  assert.equal(inScope({ scope: 'phone-1' }, 'phone-1'), true);
+  assert.equal(inScope({ scope: 'phone-1' }, null), false);
+  assert.equal(inScope({}, HOST_SCOPE), false, 'a section from before scopes counts for nobody');
+});
+
+test('otherViewWindows: a desktop browser counts no claims; a phone view counts only its own app\'s', () => {
+  const now = 1_000_000;
+  const state = {
+    split: { primaryWindowId: '@1', at: now },                     // the desktop (no scope)
+    'split@b2': { primaryWindowId: '@3', at: now, scope: 'host' },  // the phone's second window
+    'split@x9': { primaryWindowId: '@5', at: now, scope: 'tab' },   // another device's app
+  };
+  const beats = new ViewBeats();
+  beats.observe(state, now);
+  assert.equal(otherViewWindows(state, { self: SHARED_SECTION, beats, now, scope: null }).size, 0,
+    'the desktop is never refused the phone\'s window');
+  assert.deepEqual([...otherViewWindows(state, { self: 'split@b2', beats, now, scope: 'host' }).keys()], [],
+    'the phone is never refused the desktop\'s window, nor another device\'s');
+  const sib = { ...state, split: { primaryWindowId: '@1', at: now, scope: 'host' } };
+  beats.observe(sib, now);
+  assert.deepEqual([...otherViewWindows(sib, { self: 'split@b2', beats, now, scope: 'host' }).keys()], ['@1'],
+    'its own first window (stamped with its scope) does count');
 });

@@ -61,7 +61,7 @@ import { SplitPersistence, readSplitState } from './split-state.js';
 import {
   pageViewId, viewSection, viewSession, ViewBeats, otherViewWindows, anyLiveView, prunableSections,
   pickViewStart, freeWindowCount, viewOfSection,
-  ViewReturn, viewBeatStep, planViewReturn,
+  ViewReturn, viewBeatStep, planViewReturn, pageScope, inScope,
 } from './view-identity.js';
 import { resolveRestoreView, planRestoreLanding, bootIsVisit } from './restore-view.js';
 import { findHandler } from './host-bridge.js';
@@ -256,6 +256,10 @@ export class SplitManager {
     // own copy wins a collision with another client's write (registerMerge).
     this.viewId = pageViewId({ search: globalThis.location?.search || '', hosted: this.hosted });
     this._split = new SplitPersistence(stateStore, viewSection(this.viewId));
+    // Whose views keep out of each other's windows: one app instance's (the host's
+    // instance id, profile `instance`); none for a plain browser, which is never refused a
+    // window and refuses none (view-identity.js pageScope).
+    this.viewScope = pageScope({ hosted: this.hosted, instance: globalThis.__webtmuxHostInit?.profile?.instance });
     if (this.viewId) stateStore.registerMerge(this._split.sectionName, (_base, mine) => mine);
     // Which windows OTHER views show (windowId -> view id, null = the primary view), as
     // their sections say while their heartbeats keep coming (_refreshViews).
@@ -1253,7 +1257,7 @@ export class SplitManager {
   _refreshViews(now = Date.now()) {
     const state = stateStore.state;
     this._viewBeats.observe(state, now);
-    const next = otherViewWindows(state, { self: this._split.sectionName, beats: this._viewBeats, now });
+    const next = otherViewWindows(state, { self: this._split.sectionName, beats: this._viewBeats, now, scope: this.viewScope });
     const sig = JSON.stringify([...next]);
     if (sig === this._otherViewsSig) return;
     this._otherViewsSig = sig;
@@ -1281,7 +1285,7 @@ export class SplitManager {
     // A returning view writes no heartbeat before its check (_beginViewReturn).
     const step = viewBeatStep({
       named: !!this.viewId,
-      anyLive: !this.viewId && anyLiveView(state, { self, beats: this._viewBeats, now }),
+      anyLive: !this.viewId && anyLiveView(state, { self, beats: this._viewBeats, now, scope: this.viewScope }),
       holding: this._viewReturn.holding,
       lastBeat: this._lastBeat || 0,
       checked: this._viewReturn.checked,
@@ -1291,8 +1295,8 @@ export class SplitManager {
     if (step.begin) this._beginViewReturn({ probe: true });
     if (step.beat) {
       const ok = this.viewId
-        ? this._split.beat(this._splitView(), now, { full: true })
-        : this._split.beat(null, now);
+        ? this._split.beat(this._splitView(), now, { full: true, extra: { scope: this.viewScope } })
+        : this._split.beat(null, now, { extra: { scope: this.viewScope } });
       if (ok) this._lastBeat = now;
     }
     for (const name of prunableSections(state, { self, now })) stateStore.dropSection(name);
@@ -1468,7 +1472,7 @@ export class SplitManager {
     if (!this.viewId) return null;
     const saved = readSplitState(stateStore.section(this._split.sectionName));
     if (saved.primaryWindowId) return { id: saved.primaryWindowId, session: saved.primarySession || '' };
-    const others = otherViewWindows(stateStore.state, { self: this._split.sectionName });
+    const others = otherViewWindows(stateStore.state, { self: this._split.sectionName, scope: this.viewScope });
     const recents = (stateStore.section('recentTabs').windows || [])
       .filter((e) => e && typeof e.id === 'string' && e.id.startsWith('@') && !e.kind);
     const pick = pickViewStart({ recents, accessed: this.captureCache.accessed, occupied: [...others.keys()] });
@@ -1485,7 +1489,8 @@ export class SplitManager {
     const others = new Set();
     const now = Date.now();
     for (const name of Object.keys(stateStore.state || {})) {
-      if (name !== this._split.sectionName && viewOfSection(name) !== undefined && this._viewBeats.live(name, now)) others.add(name);
+      if (name !== this._split.sectionName && viewOfSection(name) !== undefined && inScope(stateStore.state[name], this.viewScope)
+        && this._viewBeats.live(name, now)) others.add(name);
     }
     return {
       view: this.viewId,

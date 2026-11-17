@@ -163,10 +163,12 @@ export class SplitPersistence {
   // `full` — a secondary view, the only writer of its own section — the whole view is
   // rewritten with it, so a copy lost to another client's last-writer-wins write comes
   // back within a beat. The same two guards as persist().
-  beat(view, at, { full = false } = {}) {
+  // `extra`: more fields stamped with it (the page's scope; view-identity.js pageScope).
+  beat(view, at, { full = false, extra = null } = {}) {
     if (!this._restored || !this.store.loadedOnce) return false;
-    if (!full) return this.store.patchSection(this.sectionName, { at });
-    const ok = this.store.patchSection(this.sectionName, { ...storedView(view), at });
+    const more = extra && typeof extra === 'object' ? extra : {};
+    if (!full) return this.store.patchSection(this.sectionName, { ...more, at });
+    const ok = this.store.patchSection(this.sectionName, { ...storedView(view), ...more, at });
     if (ok) this._sig = splitSignature(view);
     return ok;
   }
