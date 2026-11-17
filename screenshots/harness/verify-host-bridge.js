@@ -58,6 +58,8 @@
 // out (no profile echo; statusOpen always false; blocked rectangles ignored): the
 // checks for it must then fail. BREAK=sidebar serves hosted-sidebar.js with the
 // forcing cut out (sidebarForced always false): the sidebarMode checks must then fail.
+// BREAK=stripmore draws the strip's touch "⋯" under the camera: the camera checks with
+// tabs must then fail.
 // Run exactly like run.sh does, with DRIVER=verify-host-bridge.js.
 const { chromium } = require('playwright');
 const { execFileSync } = require('child_process');
@@ -203,7 +205,8 @@ async function newPage(browser, opts, init, errors) {
     ]],
     status: ['**/js/host-bridge.js', [['statusOpen: !!tb.linkMenuOpen,', 'statusOpen: false,']]],
     blocked: ['**/js/panel-host.js', [['blocked = blockedLayout(viewport(), layout, profile?.blocked);', 'blocked = blockedLayout(viewport(), layout, []);']]],
-    sidebar: ['**/js/hosted-sidebar.js', [["return profile?.sidebar === 'floating' && !inRegion;", 'return false;']]],
+    sidebar: ['**/js/hosted-sidebar.js', [["return (profile?.sidebar === 'floating' || profile?.panelFull === true) && !inRegion;", 'return false;']]],
+    stripmore: ['**/js/components/toolbar.js', [['.strip-more {\n', '.strip-more {\n      position: fixed; left: 400px; top: 20px; z-index: 99;\n']]],
   }[process.env.BREAK];
   if (cut) {
     await ctx.route(cut[0], async (route) => {
@@ -507,17 +510,24 @@ const toolbarControls = (page) => page.evaluate(() => {
     // A tab's tap point: its left part (the close × is at its right end).
     const x = el.classList.contains('tab') ? r.left + Math.min(14, r.width / 3) : r.left + r.width / 2;
     const y = r.top + r.height / 2;
-    // A tab panned out of the strip (it scrolls sideways on touch) is not drawn there:
-    // only a tab whose tap point is inside the strip's box is a control on screen.
-    if (el.classList.contains('tab')) {
+    // Anything inside the strip's scroller — a tab, and since c3f5e49 the touch "⋯",
+    // which sits after the last tab INSIDE a panned strip — is clipped by it: panned
+    // out it is not drawn there, and half out only its part inside the strip's box is.
+    // So such a control counts only if its tap point is inside that box, and its drawn
+    // rectangle is the part inside it (the camera hit-test, every 3 px, checks
+    // separately that nothing at all is drawn under a blocked rectangle).
+    let rect = { x: r.left, y: r.top, width: r.width, height: r.height };
+    if (el.closest('.tabs')) {
       const sb = tb.shadowRoot.querySelector('.tabs').getBoundingClientRect();
       if (x < sb.left || x > sb.right) continue;
+      const left = Math.max(r.left, sb.left), right = Math.min(r.right, sb.right);
+      rect = { x: left, y: r.top, width: right - left, height: r.height };
     }
     const hit = tb.shadowRoot.elementFromPoint(x, y);
     out.push({
       name: el.getAttribute('aria-label') || el.className.split(' ')[0],
       tab: el.classList.contains('tab'), active: el.classList.contains('active'),
-      rect: { x: r.left, y: r.top, width: r.width, height: r.height },
+      rect,
       x: Math.round(x), y: Math.round(y), hits: !!hit && (el === hit || el.contains(hit)),
     });
   }
@@ -615,6 +625,8 @@ async function additionsRun(browser, errors) {
   const tabs = tc.filter((c) => c.tab);
   check(`${label}, camera: the strip has tabs, every control is on screen, clear of the camera and takes a tap where drawn`,
     tabs.length >= 2 && tc.every((c) => c.hits && !overlaps(c.rect, CAMERA) && c.rect.x + c.rect.width <= 382.5), JSON.stringify(tc.map((c) => [c.name, c.x, c.y, c.hits])));
+  g = await geo(page, [CAMERA]);
+  check(`${label}, camera, with tabs: still nothing but the page background under it`, g.hits.length === 0, JSON.stringify(g.hits));
   let switched = 0;
   for (const t of tabs.filter((x) => !x.active)) {
     const cur = (await toolbarControls(page)).find((c) => c.name === t.name);
