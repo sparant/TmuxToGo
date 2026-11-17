@@ -31,6 +31,7 @@ export const MSG_REFRESH = 'Q';
 export const MSG_FIND_REQUEST = 'Y';
 export const MSG_READER_REQUEST = 'a';
 export const MSG_PAN = 'b';
+export const MSG_BUFFER_REQUEST = 'd';
 
 // Everything a read-only connection may send: it changes nothing another client
 // can observe. Note what is NOT here — selecting a window moves the window every
@@ -57,6 +58,9 @@ export const VIEW_ONLY = new Set([
   // the crop is per client, nobody else's screen moves. Making the window this
   // view's size (MSG 'c', Fit to phone) resizes it for everyone and is not here.
   MSG_PAN,
+  // Reading the shared clips' text (tmux paste buffers). Writing or deleting one
+  // (MSG 'e') changes every browser's list and tmux's own paste, so it is a write.
+  MSG_BUFFER_REQUEST,
 ]);
 
 // Does this message type need `-w`? Unknown types fail CLOSED, matching the

@@ -8,7 +8,8 @@
 //      closes it); it rests at one empty buffer, below everything else.
 //   2. A real ⌘C over a real xterm selection fills that buffer AND the system
 //      clipboard (the two halves of "the focused buffer is the clipboard").
-//   3. Copying again BEFORE pasting keeps both — the list grows, newest focused.
+//   3. Copying again BEFORE pasting keeps both — the list grows, newest focused
+//      and on top (tmux's order: the clips are tmux paste buffers).
 //   4. Clicking a row makes it the clipboard, so ⌘V in the pane types THAT one.
 //   5. Copying again AFTER a paste reuses the spent slot — ordinary copy-paste
 //      never grows the list.
@@ -155,16 +156,16 @@ async function main() {
   check('setup: a second selection, no paste in between', two.copied, JSON.stringify(two));
   r = await rows();
   check('copying again BEFORE a paste keeps both, newest focused',
-    r.length === 2 && r[0].text === 'CB-ONE' && r[1].text === 'CB-TWO'
-      && r[1].focused && !r[0].focused,
+    r.length === 2 && r[0].text === 'CB-TWO' && r[1].text === 'CB-ONE'
+      && r[0].focused && !r[1].focused,
     JSON.stringify(r.map((x) => x.text + (x.focused ? '*' : ''))));
   check('the clipboard follows the newest', (await clipboard()) === 'CB-TWO');
 
   // ---- 4. clicking a row chooses what ⌘V pastes ------------------------------
-  await copyPanel((n, rr) => { rr.querySelectorAll('.clipboard .buf')[0].click(); });
+  await copyPanel((n, rr) => { rr.querySelectorAll('.clipboard .buf')[1].click(); });
   await sleep(400);
   r = await rows();
-  check('clicking the first row focuses it', r[0].focused && !r[1].focused);
+  check('clicking the older row focuses it', r[1].focused && !r[0].focused);
   check('…and puts it on the clipboard', (await clipboard()) === 'CB-ONE');
 
   // Paste it into the pane for real and read back what the shell saw.
@@ -178,7 +179,7 @@ async function main() {
     pane.trim().split('\n').slice(-2).join(' / '));
   r = await rows();
   check('and the panel now says the next copy will REPLACE that buffer',
-    /replaces this/.test(r[0].meta), r[0].meta);
+    /replaces this/.test(r[1].meta), r[1].meta);
 
   // ---- 5. a copy after a paste reuses the slot -------------------------------
   await page.keyboard.press('Control+u');   // clear the pasted line off the prompt
@@ -191,17 +192,17 @@ async function main() {
     JSON.stringify(r.map((x) => x.text)));
 
   // ---- 6. "+", ×, and Clear ---------------------------------------------------
-  // The list is CB-THREE (focused), CB-TWO. A new entry lands NEXT TO the focused
-  // one, exactly as a gathered copy does — the ordering rule is one rule, not two.
+  // The list is CB-THREE (focused), CB-TWO. A new entry goes on top, exactly as
+  // a gathered copy does — the ordering rule is one rule, not two.
   await copyPanel((n, rr) => { rr.querySelectorAll('.clipboard .actions .mode-btn')[0].click(); });
   await sleep(400);
   r = await rows();
-  check('"+" adds an empty buffer beside the focused one, and focuses it',
-    r.length === 3 && r[0].text === 'CB-THREE' && /empty/.test(r[1].text) && r[1].focused
+  check('"+" adds an empty buffer on top, and focuses it',
+    r.length === 3 && /empty/.test(r[0].text) && r[0].focused && r[1].text === 'CB-THREE'
       && r[2].text === 'CB-TWO',
     JSON.stringify(r.map((x) => x.text + (x.focused ? '*' : ''))));
 
-  await copyPanel((n, rr) => { rr.querySelectorAll('.clipboard .buf .kill')[1].click(); });
+  await copyPanel((n, rr) => { rr.querySelectorAll('.clipboard .buf .kill')[0].click(); });
   await sleep(400);
   r = await rows();
   check('a row\'s × removes just that row',

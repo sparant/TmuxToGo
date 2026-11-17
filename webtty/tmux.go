@@ -461,6 +461,12 @@ func (wt *WebTTY) handleTmuxMessage(msgType byte, payload []byte) error {
 	case TmuxSettingsAction:
 		return wt.handleSettingsAction(payload)
 
+	case TmuxBufferRequest:
+		return wt.handleBufferRequest(payload)
+
+	case TmuxBufferAction:
+		return wt.handleBufferAction(payload)
+
 	case TmuxRefresh:
 		// Put this region's REAL screen back after a hover preview blitted another
 		// window's capture over it. Best-effort: a failed repaint is cosmetic (the
@@ -937,7 +943,7 @@ func isTmuxMessage(msgType byte) bool {
 		TmuxScrollbackRequest, TmuxHistoryInfoRequest, TmuxHistoryAction,
 		TmuxSetState, TmuxRefresh, TmuxSettingsRequest, TmuxSettingsAction,
 		TmuxSetSessionCmds, TmuxFindRequest, TmuxFindReveal, TmuxReaderRequest,
-		TmuxPan, TmuxFitWindow:
+		TmuxPan, TmuxFitWindow, TmuxBufferRequest, TmuxBufferAction:
 		return true
 	default:
 		return false

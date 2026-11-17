@@ -22,7 +22,7 @@ import {
   writeAuthority, requiresWrite, VIEW_ONLY, READ_ONLY_NOTICE, MSG_READER_REQUEST,
   MSG_INPUT, MSG_PING, MSG_RESIZE, MSG_SET_ENCODING,
   MSG_CAPTURE_REQUEST, MSG_SAVE_INFO_REQUEST, MSG_HISTORY_INFO_REQUEST, MSG_REFRESH,
-  MSG_FIND_REQUEST, MSG_PAN,
+  MSG_FIND_REQUEST, MSG_PAN, MSG_BUFFER_REQUEST,
 } from '../resources/js/write-guard.js';
 import { StateStore } from '../resources/js/state-store.js';
 
@@ -53,6 +53,8 @@ const MUTATING = {
   // Changing a scrollback buffer: a resize REBUILDS panes (killing what runs in
   // them) and a clear discards history nobody can get back.
   historyAction: 'U',
+  // Writes or deletes a shared clip: every browser's list and tmux's paste see it.
+  bufferAction: 'e',
   // Scrolls a shared pane's copy mode to a find match, as the wheel would.
   findReveal: 'Z',
   // Fit to phone: resizes a window the other computer is looking at too.
@@ -75,6 +77,8 @@ const VIEWING = {
   readerRequest: MSG_READER_REQUEST,
   // Pans this view's own tmux client; nothing anyone else sees moves.
   pan: MSG_PAN,
+  // Reads the shared clips' text (tmux paste buffers) into this browser.
+  bufferRequest: MSG_BUFFER_REQUEST,
 };
 
 test('every mutating message type requires -w', () => {

@@ -728,6 +728,12 @@ func (c *Controller) RefreshLayout() error {
 		}
 	}
 
+	// tmux's paste buffers: the shared copy-buffer list. Only names, times and
+	// sizes; the browser fetches the text it does not have yet.
+	if refs, err := c.ListBuffers(); err == nil {
+		layout.Buffers = refs
+	}
+
 	// Which tmux SERVER this is, for the client's per-server offline cache key (see
 	// Layout.ServerStart). Resolved once — a running server's start time is fixed —
 	// and only re-attempted while it is still unknown, so the steady state costs

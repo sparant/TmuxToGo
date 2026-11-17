@@ -261,7 +261,7 @@ Copy several things, then paste them one at a time — instead of each copy sile
 
 **The focused buffer is the clipboard.** Focusing a row writes it to the system clipboard, so Cmd/Ctrl+V keeps working everywhere, including other apps.
 
-**The list only grows when you're gathering.** Copy again *before* pasting and the text gets its own buffer; copy *after* pasting and it replaces the one you used — so ordinary copy-paste never grows the list. The focused row shows which will happen next.
+**The list only grows when you're gathering.** Copy again *before* pasting and the text gets its own buffer, on top; copy *after* pasting and it replaces the one you used — so ordinary copy-paste never grows the list. The focused row shows which will happen next.
 
 **A copy shows where it landed.** The buffers are the sidebar's **Clipboard**, always its last section. With the sidebar shut, copying floats it in for a couple of seconds with the row lit, without resizing the terminal or taking the keyboard; any keystroke, click or scroll dismisses it. Point at it to hold it open, or click in to keep it. A sidebar you opened yourself is never auto-closed. Setting a mark or reading a pane's scrollback does the same for the marks and captures, which the sidebar lists by window: below the windows, or in the all-windows tree beneath each window's row.
 
@@ -271,7 +271,8 @@ Copy several things, then paste them one at a time — instead of each copy sile
 - "+" adds an empty buffer, hover × removes one, and **Clear** keeps the focused buffer, so it never changes what Cmd/Ctrl+V pastes.
 - Every copy feeds it: Cmd/Ctrl+C over a selection, tmux's own copy (copy-mode drag or `y`), and [programs that offer to copy](#a-programs-press-c-to-copy-reaches-your-clipboard). Text copied in another app is adopted on paste.
 - An amber dot means the browser refused the clipboard write (browsers may, for copies you didn't click to start). Nothing is lost; clicking the row hands it over.
-- Buffers are per browser tab and survive a reload. They are deliberately **not** shared through the tmux server.
+- **Shared through tmux.** The buffers are tmux's own paste buffers, so every browser on the tmux server sees the same list, newest first — and so does tmux (`prefix ]`, `choose-buffer`, `paste-buffer`). A copy in one browser shows up in the others; tmux's yanks show up as one row each. Which row is focused, whether you've pasted it and whether your machine's clipboard took it stay per browser, so another browser's copy never changes what Cmd/Ctrl+V pastes for you. × and **Clear** delete the tmux buffers, for everyone. tmux keeps its newest 50 (its `buffer-limit`), so old clips age out.
+- A clip over 100 KB, a read-only server (no `-w`) or an older webtmux server keeps buffers in the browser tab only. Either way they survive a reload.
 
 ### A program's "press c to copy" reaches *your* clipboard
 
@@ -282,7 +283,7 @@ A program on the tmux machine — a CLI printing a login URL or a token — can 
 - It's a **default, not a policy**: switch it in the toolbar's link menu (the spinner) and webtmux stops applying it, so reloads and new views won't undo your choice. Switching it off restores tmux's previous value, and the row says whether that's `external` (tmux's own yanks still pass) or `off` (nothing passes).
 - Large copies (a URL runs to hundreds of bytes, a scrollback to megabytes) that arrive split across frames are rejoined, not lost.
 - These copies land in the [copy buffers](#copy-buffers) too, so the next copy doesn't destroy the URL.
-- It's one-way: OSC 52 *queries* ("what's on the clipboard?") are never answered. With this on, any pane can *replace* your clipboard — but never quietly: each copy floats the sidebar in at its clipboard, with the previous contents still a row above.
+- It's one-way: OSC 52 *queries* ("what's on the clipboard?") are never answered. With this on, any pane can *replace* your clipboard — but never quietly: each copy floats the sidebar in at its clipboard, with the previous contents still a row below.
 
 ### Copy, scroll & clipboard
 

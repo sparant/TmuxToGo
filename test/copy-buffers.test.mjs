@@ -39,8 +39,8 @@ test('gathering: copies without a paste in between accumulate, newest focused', 
   r.copy('alpha');
   r.copy('beta');
   r.copy('gamma');
-  // In copy order, top to bottom — the order they will be pasted back out in.
-  assert.deepEqual(texts(r), ['alpha', 'beta', 'gamma']);
+  // Newest first — tmux's order, so every browser on the server agrees.
+  assert.deepEqual(texts(r), ['gamma', 'beta', 'alpha']);
   assert.equal(r.text, 'gamma');
 });
 
@@ -53,13 +53,22 @@ test('ordinary copy-paste-copy-paste never grows the list', () => {
   assert.deepEqual(texts(r), ['three'], 'a spent buffer is reused, not kept');
 });
 
+test('a copy after a paste replaces the pasted buffer, which moves to the top as the newest', () => {
+  const r = new CopyBuffers();
+  r.copy('a'); r.copy('b');            // ['b', 'a']
+  r.focus(r.entries[1].id);            // 'a'
+  r.notePaste();
+  r.copy('a2');
+  assert.deepEqual(texts(r), ['a2', 'b']);
+});
+
 test('a copy after a paste replaces the buffer that was pasted, and only that one', () => {
   const r = new CopyBuffers();
   r.copy('keep-me');
   r.copy('used');          // gathering: a second buffer
   r.notePaste();           // …which is now spent
   r.copy('replacement');
-  assert.deepEqual(texts(r), ['keep-me', 'replacement']);
+  assert.deepEqual(texts(r), ['replacement', 'keep-me']);
 });
 
 test('the same text arriving twice is one buffer, not two', () => {
@@ -77,7 +86,7 @@ test('re-copying the focused text un-spends it, so the next copy still appends',
   r.notePaste();
   r.copy('a');            // the user asserts they want this text again
   r.copy('b');
-  assert.deepEqual(texts(r), ['a', 'b'], 'a re-copy must not license destroying it');
+  assert.deepEqual(texts(r), ['b', 'a'], 'a re-copy must not license destroying it');
 });
 
 test('an empty copy records nothing', () => {
@@ -88,14 +97,15 @@ test('an empty copy records nothing', () => {
   assert.equal(r.pristine, true);
 });
 
-test('a new copy lands next to the focused buffer, not at the end', () => {
+test('a new copy goes to the top, whichever buffer is focused', () => {
   const r = new CopyBuffers();
   r.copy('a');
   r.copy('b');
   r.copy('c');
-  r.focus(r.entries[0].id);   // back to 'a'
+  r.focus(r.entries[2].id);   // back to 'a'
   r.copy('a2');
-  assert.deepEqual(texts(r), ['a', 'a2', 'b', 'c']);
+  assert.deepEqual(texts(r), ['a2', 'c', 'b', 'a']);
+  assert.equal(r.text, 'a2');
 });
 
 test('focusing protects a buffer from the next copy', () => {
@@ -106,7 +116,7 @@ test('focusing protects a buffer from the next copy', () => {
   r.notePaste();                 // spent…
   r.focus(r.entries[0].id);      // …but deliberately re-focused
   r.copy('new');
-  assert.deepEqual(texts(r), ['wanted', 'new']);
+  assert.deepEqual(texts(r), ['new', 'wanted']);
 });
 
 test('focus ignores an id that is not in the ring', () => {
@@ -120,21 +130,21 @@ test('focus ignores an id that is not in the ring', () => {
 test('step clamps at both ends instead of wrapping', () => {
   // Wrapping would silently change what ⌘V pastes when an arrow key overshoots.
   const r = new CopyBuffers();
-  r.copy('a'); r.copy('b'); r.copy('c');
-  assert.equal(r.step(1), null, 'already at the last row');
-  r.step(-1); assert.equal(r.text, 'b');
-  r.step(-1); assert.equal(r.text, 'a');
+  r.copy('a'); r.copy('b'); r.copy('c');   // ['c', 'b', 'a'], focused on 'c'
   assert.equal(r.step(-1), null, 'already at the first row');
+  r.step(1); assert.equal(r.text, 'b');
+  r.step(1); assert.equal(r.text, 'a');
+  assert.equal(r.step(1), null, 'already at the last row');
 });
 
 test('"+" adds an empty focused buffer, and refuses to add a second one', () => {
   const r = new CopyBuffers();
   r.copy('a');
   r.add();
-  assert.deepEqual(texts(r), ['a', '']);
+  assert.deepEqual(texts(r), ['', 'a']);
   assert.equal(isEmptyEntry(r.focused), true);
   r.add();
-  assert.deepEqual(texts(r), ['a', ''], 'two blank rows are indistinguishable');
+  assert.deepEqual(texts(r), ['', 'a'], 'two blank rows are indistinguishable');
 });
 
 test('a copy into an added empty buffer fills it', () => {
@@ -142,31 +152,32 @@ test('a copy into an added empty buffer fills it', () => {
   r.copy('a');
   r.add();
   r.copy('b');
-  assert.deepEqual(texts(r), ['a', 'b']);
+  assert.deepEqual(texts(r), ['b', 'a']);
 });
 
 test('removing a buffer moves the focus to the row that slid into the gap', () => {
   const r = new CopyBuffers();
-  r.copy('a'); r.copy('b'); r.copy('c');
+  r.copy('a'); r.copy('b'); r.copy('c');   // ['c', 'b', 'a']
   r.focus(r.entries[1].id);
   r.remove(r.entries[1].id);
-  assert.deepEqual(texts(r), ['a', 'c']);
-  assert.equal(r.text, 'c');
+  assert.deepEqual(texts(r), ['c', 'a']);
+  assert.equal(r.text, 'a');
 });
 
 test('removing the last row focuses the new tail', () => {
   const r = new CopyBuffers();
-  r.copy('a'); r.copy('b');
+  r.copy('a'); r.copy('b');               // ['b', 'a']
+  r.focus(r.entries[1].id);
   r.remove(r.entries[1].id);
-  assert.deepEqual(texts(r), ['a']);
-  assert.equal(r.text, 'a');
+  assert.deepEqual(texts(r), ['b']);
+  assert.equal(r.text, 'b');
 });
 
 test('removing a non-focused buffer leaves the focus where it was', () => {
   const r = new CopyBuffers();
-  r.copy('a'); r.copy('b'); r.copy('c');   // focused on 'c'
-  r.remove(r.entries[0].id);
-  assert.deepEqual(texts(r), ['b', 'c']);
+  r.copy('a'); r.copy('b'); r.copy('c');   // ['c', 'b', 'a'], focused on 'c'
+  r.remove(r.entries[2].id);
+  assert.deepEqual(texts(r), ['c', 'b']);
   assert.equal(r.text, 'c');
 });
 
@@ -227,9 +238,9 @@ test('the meta says how big a buffer is, and says nothing when the preview is al
 test('a ring survives a round trip through toJSON', () => {
   const r = new CopyBuffers();
   r.copy('a'); r.copy('b');
-  r.focus(r.entries[0].id);
+  r.focus(r.entries[1].id);
   const back = new CopyBuffers(r.toJSON());
-  assert.deepEqual(texts(back), ['a', 'b']);
+  assert.deepEqual(texts(back), ['b', 'a']);
   assert.equal(back.text, 'a', 'the restored ring points at the same buffer');
 });
 
@@ -241,7 +252,7 @@ test('a restored ring treats its focused buffer as unpasted', () => {
   r.notePaste();
   const back = new CopyBuffers(r.toJSON());
   back.copy('next');
-  assert.deepEqual(texts(back), ['gathered', 'next']);
+  assert.deepEqual(texts(back), ['next', 'gathered']);
 });
 
 test('restored ids never collide with newly minted ones', () => {
@@ -292,4 +303,82 @@ test('a malformed blob reads as a fresh ring rather than throwing', () => {
 test('a blob pointing at a focus that is not in its entries falls back to the first', () => {
   const r = new CopyBuffers({ entries: [{ id: 'b1', text: 'a' }, { id: 'b2', text: 'b' }], focus: 'b9' });
   assert.equal(r.focusId, 'b1');
+});
+
+// --- shared through tmux's paste buffers -------------------------------------------
+
+const ref = (name, created, size = 1) => ({ name, created, size });
+const known = (pairs) => new Map(pairs.map(([name, created, text]) => [name, { created, text }]));
+const bufs = (r) => r.entries.map((e) => e.buf?.name || '-');
+// A fresh tab keeps its focused empty "next copy goes here" row on top.
+const filled = (r) => r.entries.filter((e) => e.text).map((e) => e.text);
+
+test('sync: buffers from tmux become entries, newest first, without moving the focus', () => {
+  const r = new CopyBuffers();
+  r.copy('mine');
+  const focus = r.focusId;
+  assert.equal(r.sync([ref('buffer1', 20), ref('buffer0', 10)], known([['buffer1', 20, 'b1'], ['buffer0', 10, 'b0']])), true);
+  assert.deepEqual(texts(r), ['mine', 'b1', 'b0'], 'the local, unshared entry first, then tmux order');
+  assert.equal(r.focusId, focus, 'another browser copying must not change what ⌘V pastes here');
+});
+
+test('sync: a buffer whose text is not fetched yet is left out until it is', () => {
+  const r = new CopyBuffers();
+  assert.equal(r.sync([ref('buffer0', 10)], known([])), false);
+  assert.equal(r.pristine, true);
+  r.sync([ref('buffer0', 10)], known([['buffer0', 10, 'late']]));
+  assert.deepEqual(texts(r), ['', 'late'], 'the fresh tab\'s empty row stays focused on top');
+});
+
+test("sync: this tab's own pending write binds to its buffer instead of doubling", () => {
+  const r = new CopyBuffers();
+  r.copy('x');                                   // local, write in flight
+  r.sync([ref('buffer4', 30)], known([['buffer4', 30, 'x']]));
+  assert.deepEqual(texts(r), ['x']);
+  assert.deepEqual(bufs(r), ['buffer4']);
+});
+
+test('sync: a buffer deleted elsewhere goes, except the focused one, which stays local', () => {
+  const r = new CopyBuffers();
+  r.sync([ref('b2', 3), ref('b1', 2)], known([['b2', 3, 'two'], ['b1', 2, 'one']]));
+  r.focus(r.entries.find((e) => e.text === 'two').id);
+  r.sync([], known([]));
+  r.remove(r.entries.find((e) => !e.text).id);
+  assert.deepEqual(texts(r), ['two'], 'the clipboard still holds it');
+  assert.deepEqual(bufs(r), ['-']);
+});
+
+test('sync: a buffer that changed updates its entry once the new text is in', () => {
+  const r = new CopyBuffers();
+  r.sync([ref('b0', 1)], known([['b0', 1, 'old']]));
+  assert.equal(r.sync([ref('b0', 5)], known([['b0', 1, 'old']])), false, 'stale text is not applied');
+  r.sync([ref('b0', 5)], known([['b0', 5, 'new']]));
+  assert.deepEqual(filled(r), ['new']);
+});
+
+test('sync: an unusable list (old server, failed list) changes nothing', () => {
+  const r = new CopyBuffers();
+  r.copy('keep');
+  assert.equal(r.sync(undefined, known([])), false);
+  assert.equal(r.sync(null, known([])), false);
+  assert.deepEqual(texts(r), ['keep']);
+});
+
+test('bind ties an entry to the buffer its write landed in, unless its text moved on', () => {
+  const r = new CopyBuffers();
+  const e = r.copy('sent');
+  assert.equal(r.bind(e.id, ref('buffer9', 7), 'sent'), true);
+  assert.deepEqual(bufs(r), ['buffer9']);
+  const f = r.copy('other');
+  assert.equal(r.bind(f.id, ref('buffer10', 8), 'not what it holds'), false);
+  assert.equal(r.bind('nope', ref('buffer11', 9), 'x'), false);
+});
+
+test('bindings survive a reload', () => {
+  const r = new CopyBuffers();
+  const e = r.copy('kept');
+  r.bind(e.id, ref('buffer3', 4), 'kept');
+  const back = new CopyBuffers(r.toJSON());
+  assert.deepEqual(bufs(back), ['buffer3']);
+  assert.equal(new CopyBuffers({ entries: [{ id: 'b1', text: 'x', buf: { name: '', created: 1 } }] }).entries[0].buf, undefined, 'a malformed binding is dropped');
 });
