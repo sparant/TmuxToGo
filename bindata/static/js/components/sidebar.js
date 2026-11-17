@@ -1624,7 +1624,7 @@ class WebtmuxSidebar extends LitElement {
   _sessionActions(name) {
     return [
       { key: 'rename', label: 'Rename', run: () => this.startSessionRename(name) },
-      { key: 'kill', label: `Kill session ${name} and all its windows`, danger: true,
+      { key: 'kill', label: 'Kill session', note: 'and all its windows', danger: true,
         run: (a) => this.killSession(name, a) },
     ];
   }
@@ -1632,10 +1632,10 @@ class WebtmuxSidebar extends LitElement {
   _windowActions(win) {
     const on = this._isPinned(win);
     return [
-      { key: 'pin', label: on ? `Unpin ${win.index}: ${win.name || 'bash'}` : `Pin ${win.index}: ${win.name || 'bash'} to the pinned bar`,
+      { key: 'pin', label: on ? 'Unpin' : 'Pin', note: on ? 'take it off the pinned bar' : 'keep it on the pinned bar',
         run: () => this.togglePreviewPin(win) },
       { key: 'rename', label: 'Rename', run: () => this.startRename(win.id) },
-      { key: 'kill', label: this._windowKillLabel(win), danger: true, run: (a) => this.killWindow(win, a) },
+      { key: 'kill', ...this._windowKillWords(win), danger: true, run: (a) => this.killWindow(win, a) },
     ];
   }
 
@@ -1739,9 +1739,9 @@ class WebtmuxSidebar extends LitElement {
               title="Remove this + (does not touch any window)"
               @click=${(e) => { e.stopPropagation(); this.removeCmd(node.name, i); }}
             >\u00d7</span>`}${this.readOnly ? '' : this._more(`Actions for + ${displayName(entry)}`, `+ ${displayName(entry)}`, () => [
-              { key: 'edit', label: 'Edit the command', run: () => this.startCmdEdit(node.name, i) },
+              { key: 'edit', label: 'Edit command', run: () => this.startCmdEdit(node.name, i) },
               menu.length < 2 ? null
-                : { key: 'remove', label: 'Remove this + (does not touch any window)', danger: true, run: () => this.removeCmd(node.name, i) },
+                : { key: 'remove', label: 'Remove this +', note: 'does not touch any window', danger: true, run: () => this.removeCmd(node.name, i) },
             ])}</button>
         `)}
         ${this.readOnly ? '' : html`
@@ -3176,6 +3176,16 @@ class WebtmuxSidebar extends LitElement {
 
   // Tooltip/aria-label for a window's × — distinguishes the unlink case ("Remove
   // from session") from the kill case ("Kill window"), matching what the click does.
+  // The menu's words for the same action: a short label and the consequence as a note.
+  _windowKillWords(win) {
+    const count = this._sessionCount(win);
+    if (count > 1) {
+      const others = count - 1;
+      return { label: 'Remove from this session', note: `stays open in ${others} other session${others === 1 ? '' : 's'}` };
+    }
+    return { label: 'Kill window', note: 'ends its processes' };
+  }
+
   _windowKillLabel(win) {
     const count = this._sessionCount(win);
     if (count > 1) {

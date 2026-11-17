@@ -270,6 +270,15 @@ Pieces:
   no mouseleave (WebKit) previews nothing; with a preview up, a tap on the terminal
   ends it and the terminal gets no event, focus or switch, Escape ends it, a tap on
   another tile selects that; BREAK=nodismiss / BREAK=tapclick prove the checks),
+  `verify-item-menu.js` (an item's "⋯" menu always wholly on screen and tappable, swept
+  over the app's closed portrait and landscape, with the keyboard up, beside the camera,
+  the full-screen lists, the fold's split halves, flat, and unhosted phone and tablet
+  browsers: each "⋯" — windows rows first/middle/last, a session tab, a buffer, the
+  recents strip's, a pinned tile's — hit-tested and tapped for real; the panel inside
+  the visible area and off blocked rectangles, header larger than the rows, every row
+  and the close button on top at its centre, the close button closes it; Rename by touch
+  focuses the name field; screenshots `verify/imenu-{closed,split}-{soft,light}.png`;
+  ONLY= / SURF= narrow the sweep (ONLY=none: the Rename check alone); BREAK=place ignores the keyboard, insets and camera and the keyboard-up configurations fail),
   `verify-recents-tap.js` (tap to hover on the recents strip, tap-hover.js: real CDP
   taps at phone size, hosted and in a phone browser — a tap previews the tab's window,
   marks the tab and shows its hint within 300 ms, all still up 3 s later with no switch,

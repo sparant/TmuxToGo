@@ -83,16 +83,24 @@ const helpers = () => {
     rootOf, facts, deepTop,
     q(name, sel) { return facts(rootOf(name)?.querySelector(sel)); },
     all(name, sel) { return [...(rootOf(name)?.querySelectorAll(sel) || [])].map(facts); },
+    // The open item menu of a component (item-menu.js draws it in a layer on <body>).
+    panel(name) {
+      const layer = rootOf(name)?.host?._itemMenu?.layer;
+      return layer?.classList.contains('show') ? layer.shadowRoot.querySelector('.panel') : null;
+    },
     menu(name) {
-      const el = rootOf(name)?.querySelector('.wt-imenu.show');
-      if (!el) return null;
-      return [...el.children].map((c) => (c.classList.contains('wt-imenu-sep') ? '---'
-        : c.classList.contains('wt-imenu-title') ? `#${c.textContent}`
-          : `${c.classList.contains('danger') ? '!' : ''}${c.disabled ? '~' : ''}${c.textContent}`));
+      const p = this.panel(name);
+      if (!p) return null;
+      const out = [`#${p.querySelector('.title')?.textContent || ''}`];
+      for (const c of p.querySelector('.rows').children) {
+        if (c.classList.contains('sep')) { out.push('---'); continue; }
+        out.push(`${c.classList.contains('danger') ? '!' : ''}${c.disabled ? '~' : ''}${c.getAttribute('aria-checked') === 'true' ? '✓' : ''}${c.querySelector('.label')?.textContent || ''}`);
+      }
+      return out;
     },
     menuItem(name, text) {
-      const items = [...(rootOf(name)?.querySelectorAll('.wt-imenu.show .wt-imenu-item') || [])];
-      const el = items.find((b) => b.textContent.includes(text));
+      const items = [...(this.panel(name)?.querySelectorAll('.item') || [])];
+      const el = items.find((b) => (b.querySelector('.label')?.textContent || '').includes(text));
       return facts(el);
     },
     // Is the element on top at (x, y) the given one (or inside it)?
@@ -181,7 +189,7 @@ async function touchPart(browser) {
   check('touch strip: its menu lists every tab, then Clear last after a rule',
     !!menu && menu.filter((x) => x.startsWith('×')).length === recent0.length && menu.at(-1) === '!Clear the recents strip…' && menu.at(-2) === '---',
     JSON.stringify({ menu, recent0 }));
-  const rows = await page.evaluate(() => [...document.querySelector('webtmux-toolbar').shadowRoot.querySelectorAll('.wt-imenu.show .wt-imenu-item')].map((b) => window.__ta.facts(b)));
+  const rows = await page.evaluate(() => [...(window.__ta.panel('toolbar')?.querySelectorAll('.item') || [])].map((b) => window.__ta.facts(b)));
   check('touch strip: menu rows are at least 44 px tall', rows.length > 0 && rows.every((r) => r.h >= 44), JSON.stringify(rows.map((r) => r.h)));
   const victim = recent0[1];
   rows[1] = rows[1] || null;
@@ -236,7 +244,7 @@ async function touchPart(browser) {
   await sleep(400);
   menu = await t.menu('sidebar');
   check('touch windows list: menu Pin, Rename, then Kill/Remove last',
-    !!menu && /^Pin /.test(menu[1]) && menu[2] === 'Rename' && menu[3] === '---' && /^!(Kill|Remove) window/.test(menu[4]), JSON.stringify(menu));
+    !!menu && menu[1] === 'Pin' && menu[2] === 'Rename' && menu[3] === '---' && /^!(Kill window|Remove from this session)/.test(menu[4]), JSON.stringify(menu));
   await tap(cdp, await t.item('sidebar', 'Pin '));
   const pinned = await until(() => page.evaluate((id) => window.splitManager.pip.windowIds().includes(id), target.id), (v) => v, 3000);
   check('touch windows list: Pin pins the window', pinned === true);
@@ -244,7 +252,7 @@ async function touchPart(browser) {
   await tap(cdp, await t.q('sidebar', `${rowSel} .row-more`));
   await sleep(400);
   menu = await t.menu('sidebar');
-  check('touch windows list: the menu then offers Unpin', !!menu && /^Unpin /.test(menu[1]), JSON.stringify(menu));
+  check('touch windows list: the menu then offers Unpin', !!menu && menu[1] === 'Unpin', JSON.stringify(menu));
   await tap(cdp, await t.item('sidebar', 'window'));
   await sleep(500);
   const ask = await t.q('sidebar', '.wt-confirm.show');

@@ -299,11 +299,11 @@ async function partA(browser, errors) {
   }, other);
   if (more) await tap(cdp, more.x, more.y);
   await sleep(500);
-  const menu = await page.evaluate(() => [...(window.splitManager.sidebar.shadowRoot.querySelectorAll('.wt-imenu.show .wt-imenu-item') || [])].map((b) => b.textContent));
+  const menu = await page.evaluate(() => [...((window.splitManager.sidebar._itemMenu.layer?.shadowRoot.querySelectorAll('.panel .item') || []) || [])].map((b) => b.textContent));
   sb = await sbLook(page);
   check('A: a row\'s "⋯" opens its menu; the list stays open', !!more && menu.length >= 2 && sb.open, JSON.stringify({ more, menu, open: sb.open }));
   const pinItem = await page.evaluate(() => {
-    const b = [...window.splitManager.sidebar.shadowRoot.querySelectorAll('.wt-imenu.show .wt-imenu-item')].find((x) => /^(Pin|Unpin)/.test(x.textContent));
+    const b = [...(window.splitManager.sidebar._itemMenu.layer?.shadowRoot.querySelectorAll('.panel .item') || [])].find((x) => /^(Pin|Unpin)/.test(x.querySelector('.label')?.textContent || ''));
     const r = b?.getBoundingClientRect();
     return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2, t: b.textContent } : null;
   });
@@ -322,7 +322,7 @@ async function partA(browser, errors) {
   if (more2) await tap(cdp, more2.x, more2.y);
   await sleep(400);
   const back = await page.evaluate(() => {
-    const b = [...window.splitManager.sidebar.shadowRoot.querySelectorAll('.wt-imenu.show .wt-imenu-item')].find((x) => /^(Pin|Unpin)/.test(x.textContent));
+    const b = [...(window.splitManager.sidebar._itemMenu.layer?.shadowRoot.querySelectorAll('.panel .item') || [])].find((x) => /^(Pin|Unpin)/.test(x.querySelector('.label')?.textContent || ''));
     const r = b?.getBoundingClientRect();
     return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
   });
