@@ -631,11 +631,14 @@ async function additionsRun(browser, errors) {
   for (const t of tabs.filter((x) => !x.active)) {
     const cur = (await toolbarControls(page)).find((c) => c.name === t.name);
     if (!cur) continue;
+    // A tap previews the tab (tap-hover.js); a second tap on it switches.
+    await touchTap(cdp, cur);
+    await sleep(400);
     await touchTap(cdp, cur);
     await sleep(500);
     if ((await toolbarControls(page)).find((c) => c.name === t.name)?.active) switched++;
   }
-  check(`${label}, camera: tapping each other tab switches to it`, switched >= 1 && switched === tabs.filter((x) => !x.active).length, `${switched} of ${tabs.length - 1}`);
+  check(`${label}, camera: tapping each other tab twice switches to it`, switched >= 1 && switched === tabs.filter((x) => !x.active).length, `${switched} of ${tabs.length - 1}`);
   await page.screenshot({ path: `/src/screenshots/verify/host-${label}-blocked-tabs.png` });
 
   // The full toolbar beside the camera: the page's own controls, and the gear.
