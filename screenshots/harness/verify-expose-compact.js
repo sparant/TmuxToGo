@@ -35,9 +35,20 @@
 //     component as it was) a second context serves it and the header must match pixel
 //     for pixel.
 //
+//   tiles-585    the compact tiles are the Pinned / Last used tile (tile-label.js): no
+//     two-part label or corner dot, ONE label line (stoplight, index, name) with the
+//     same height, font and border as those panels' tiles measured in the same region
+//     (also at 585×377, the host's toolbar row in the region, and at 382×678); the
+//     picture gains the old label's room (numbers printed); a finger held on a tile
+//     previews it through the shared HoverPreview (tmux and the view stay put), a slide
+//     moves the preview, lifting picks nothing; a quick tap picks (Exposé stays in the
+//     region; on the phone it closes). tiles-1400: a mouse keeps the full view's tiles.
+//
 // BREAK=nocompact serves the component never compact; BREAK=rows serves it without the
 // measured tile rows; BREAK=host serves host-bridge.js without the openSettings answer;
-// BREAK=swallow serves the component letting the outside tap pick the tile. Each must
+// BREAK=swallow serves the component letting the outside tap pick the tile;
+// BREAK=labels serves the compact tiles with the full view's label; BREAK=noscrub
+// serves them without the scrub. Each must
 // make the driver fail. Run exactly like run.sh does, with DRIVER=verify-expose-compact.js.
 const { chromium } = require('playwright');
 const fs = require('fs');
@@ -86,6 +97,8 @@ const BREAKS = {
   rows: ['/js/components/expose-overlay.js', [['    if (this.open && this._compact && grid.clientHeight > 0) {', '    if (false) {']]],
   host: ['/js/host-bridge.js', [['    if (bridge.openSettings(ev?.detail?.group)) ev.preventDefault?.();', '    /* BREAK=host */']]],
   swallow: ['/js/components/expose-overlay.js', [['    if (!this._swallowClick) return;', '    if (true) return;']]],
+  labels: ['/js/components/expose-overlay.js', [['    :host([compact-tiles]) .tile-label,\n    :host([compact-tiles]) .tile-work { display: none; }', ''], ['    :host(:not([compact-tiles])) .plabel { display: none; }', '    .plabel { display: none; }']]],
+  noscrub: ['/js/components/expose-overlay.js', [["    if (e.pointerType !== 'touch' || !e.isPrimary || !this._compactTiles) return;", '    return;']]],
 };
 
 async function newPage(browser, opts, profile, errors, { host = true, baseline = null } = {}) {
@@ -449,15 +462,330 @@ async function deskPart(browser, errors) {
   }
 }
 
+// ---- compact tiles: the Pinned / Last used tile (tile-label.js) and its scrub ------
+
+const { execFileSync } = require('child_process');
+const tmux = (...args) => execFileSync('tmux', ['-u', '-S', '/tmp/wt.sock', ...args], { encoding: 'utf8' });
+const tmuxWin = (sess) => { try { return tmux('display', '-p', '-t', `${sess}:`, '#{window_id}').trim(); } catch (e) { return ''; } };
+const sizes = {};
+
+// One tile of a component, as drawn: its box, its picture, its label line.
+const TILE_LOOK = (root, tileSel, frameSel) => {
+  const vis = (el) => { if (!el) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).display !== 'none'; };
+  const tiles = [...root.querySelectorAll(tileSel)].filter(vis);
+  const t = tiles[0];
+  if (!t) return null;
+  const lab = t.querySelector('.plabel');
+  const cs = lab ? getComputedStyle(lab) : null;
+  const ts = getComputedStyle(t);
+  const idx = lab?.querySelector('.idx');
+  return {
+    n: tiles.length, tileH: t.offsetHeight, tileW: t.offsetWidth, frameH: t.querySelector(frameSel)?.offsetHeight || 0,
+    labelH: lab && vis(lab) ? lab.offsetHeight : 0,
+    font: cs ? `${cs.fontSize} ${cs.fontFamily} ${cs.lineHeight} pad ${cs.padding} gap ${cs.gap}` : '',
+    idxFont: idx ? `${getComputedStyle(idx).fontSize} ${getComputedStyle(idx).color}` : '',
+    border: `${ts.borderTopWidth} ${ts.borderRadius}`,
+    dot: vis(lab?.querySelector('.pwork.stoplight')),
+    labelText: lab && vis(lab) ? lab.innerText.replace(/\s+/g, ' ').trim() : '',
+  };
+};
+const exTile = (page) => page.evaluate(`(${TILE_LOOK})(window.splitManager.expose.shadowRoot, '.grid .tile', '.tile-frame')`);
+const pinTile = (page) => page.evaluate(`(${TILE_LOOK})(window.splitManager.pip.shadowRoot, '.ptile', '.pframe')`);
+const luTile = (page) => page.evaluate(`(${TILE_LOOK})(window.splitManager.lastUsedPanel.shadowRoot, '.ptile', '.pframe')`);
+// Exposé's tiles with the full view's two-part label (the "before"): the compact tiles
+// switched off for one measurement.
+const fullLabelTile = (page) => page.evaluate(() => {
+  const ex = window.splitManager.expose;
+  ex.removeAttribute('compact-tiles');
+  const t = ex.shadowRoot.querySelector('.grid .tile');
+  const out = { tileH: t?.offsetHeight || 0, frameH: t?.querySelector('.tile-frame')?.offsetHeight || 0, labelH: t?.querySelector('.tile-label')?.offsetHeight || 0 };
+  ex.setAttribute('compact-tiles', '');
+  return out;
+});
+// The labels on Exposé's tiles: none of the full view's, every one a single line.
+const exLabels = (page) => page.evaluate(() => {
+  const sr = window.splitManager.expose.shadowRoot;
+  const vis = (el) => { if (!el) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).display !== 'none'; };
+  const tiles = [...sr.querySelectorAll('.grid .tile')];
+  return {
+    compactTiles: window.splitManager.expose.hasAttribute('compact-tiles'),
+    oldShown: tiles.filter((t) => vis(t.querySelector('.tile-label'))).length,
+    cornerDots: tiles.filter((t) => vis(t.querySelector('.tile-work'))).length,
+    newShown: tiles.filter((t) => vis(t.querySelector('.plabel'))).length,
+    oneLine: tiles.every((t) => { const l = t.querySelector('.plabel'); if (!vis(l)) return false; const lh = parseFloat(getComputedStyle(l).fontSize) * 1.6; return l.offsetHeight - 10 <= lh && l.scrollHeight <= l.offsetHeight + 1; }),
+    names: tiles.map((t) => t.getAttribute('aria-label')),
+    roles: tiles.every((t) => t.getAttribute('role') === 'button'),
+    n: tiles.length,
+  };
+});
+const state = (page) => page.evaluate(() => {
+  const m = window.splitManager, u = m.focusedUnit;
+  return {
+    open: m.expose.open, region: m.expose.region,
+    previewing: m.hover._active?.windowId || '', target: m.hover.windowId, source: m.hover.source,
+    held: !!m.hover.activeUnit && m.hover.activeUnit === u,
+    win: u.layout?.activeWindowId || '', sess: u.layout?.sessionName || '',
+    ringed: [...m.expose.shadowRoot.querySelectorAll('.grid .tile.scrub-over')].map((t) => t.dataset.window),
+    picks: window.__picks || 0,
+  };
+});
+async function waitState(page, pred, ms = 5000) {
+  const t0 = Date.now();
+  let s = null;
+  while (Date.now() - t0 < ms) { s = await state(page); if (pred(s)) return s; await sleep(100); }
+  return s;
+}
+const exTileAt = (page, id) => page.evaluate((id) => {
+  const t = window.splitManager.expose.shadowRoot.querySelector(`.grid .tile[data-window="${id}"]`);
+  if (!t) return null;
+  t.scrollIntoView({ block: 'nearest' });
+  const r = t.getBoundingClientRect();
+  return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+}, id);
+const countPicks = (page) => page.evaluate(() => {
+  const m = window.splitManager;
+  window.__picks = 0;
+  if (m.__picksWrapped) return;
+  const o = m.goToWindow.bind(m);
+  m.goToWindow = (...a) => { window.__picks += 1; return o(...a); };
+  m.__picksWrapped = true;
+});
+// Windows the focused view is not showing, by name where there is one.
+const others = (page, names) => page.evaluate((names) => {
+  const m = window.splitManager, home = m.focusedUnit.layout.activeWindowId;
+  const tiles = [...m.expose.shadowRoot.querySelectorAll('.grid .tile')].filter((t) => t.dataset.window.startsWith('@')
+    && !m.units.some((u) => u.layout?.activeWindowId === t.dataset.window));
+  const out = [];
+  for (const n of names) {
+    const t = tiles.find((x) => (x.getAttribute('aria-label') || '').includes(`: ${n},`) && !out.includes(x.dataset.window));
+    if (t) out.push(t.dataset.window);
+  }
+  for (const t of tiles) if (out.length < names.length && !out.includes(t.dataset.window)) out.push(t.dataset.window);
+  return { home, ids: out };
+}, names);
+async function tDown(cdp, p) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: p.x, y: p.y }] }); }
+async function tSlide(cdp, from, to, steps = 10) {
+  for (let i = 1; i <= steps; i++) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: Math.round(from.x + (to.x - from.x) * i / steps), y: Math.round(from.y + (to.y - from.y) * i / steps) }] });
+    await sleep(16);
+  }
+}
+async function tUp(cdp) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); }
+
+async function tilesPart(browser, errors) {
+  const label = 'tiles-585';
+  // A long window name, as agents' windows have: the full view's label wraps it.
+  try { tmux('rename-window', '-t', 'scratch:2', 'claude review the capture cache delta path and its tests'); } catch (e) { /* no such window */ }
+  const { ctx, page } = await newPage(browser, TOUCH(PROPPED.vp), PROPPED.profile, errors);
+  const cdp = await ctx.newCDPSession(page);
+  // The Pinned and Last used tiles in the same region, for the comparison.
+  await page.evaluate(() => {
+    const m = window.splitManager, l = m.focusedUnit.layout;
+    for (const id of [...m.pip.windowIds()]) m.pip.removeWindow(id);
+    for (const w of (l.windows || []).slice(0, 4)) m.pip.addWindow(w.id, { index: w.index, name: w.name, session: l.sessionName });
+  });
+  await cmd(page, 'showPanel', 'preview');
+  await sleep(1500);
+  const pin = await pinTile(page);
+  await cmd(page, 'showPanel', 'lastUsed');
+  await sleep(1500);
+  const lu = await luTile(page);
+  await cmd(page, 'showPanel', 'expose');
+  await sleep(600);
+  await setExpose(page, DEFAULTS);
+  await sleep(1500);
+  const ex = await exTile(page);
+  const before = await fullLabelTile(page);
+  sizes['585x421'] = { before, ex, pin, lu };
+  const L = await exLabels(page);
+  check(`${label}: compact tiles: no two-part label and no corner dot on any tile; every tile has the one-line label`,
+    L.compactTiles && L.oldShown === 0 && L.cornerDots === 0 && L.newShown === L.n && L.oneLine, JSON.stringify({ ...L, names: undefined }));
+  check(`${label}: …with the stoplight, the index and the name ("${ex.labelText}")`, ex.dot && /^\d+ \S/.test(ex.labelText), JSON.stringify(ex));
+  check(`${label}: the label line is the Pinned and Last used tiles' (${ex.labelH}px; ${ex.font}; index ${ex.idxFont}; border ${ex.border})`,
+    !!pin && !!lu && ex.labelH === pin.labelH && ex.labelH === lu.labelH && ex.font === pin.font && ex.font === lu.font
+    && ex.idxFont === pin.idxFont && ex.border === pin.border,
+    JSON.stringify({ ex: [ex.labelH, ex.font, ex.idxFont, ex.border], pin: pin && [pin.labelH, pin.font, pin.idxFont, pin.border], lu: lu && [lu.labelH, lu.font, lu.idxFont, lu.border] }));
+  check(`${label}: the picture took the old label's room (tile ${before.tileH}→${ex.tileH}px, picture ${before.frameH}→${ex.frameH}px, label ${before.labelH}→${ex.labelH}px; Pinned ${pin?.tileW}×${pin?.tileH} picture ${pin?.frameH}, Last used ${lu?.tileW}×${lu?.tileH} picture ${lu?.frameH})`,
+    ex.frameH > before.frameH && ex.tileH - ex.frameH === pin.tileH - pin.frameH, JSON.stringify({ before, ex: [ex.tileH, ex.frameH], pin: pin && [pin.tileH, pin.frameH], lu: lu && [lu.tileH, lu.frameH] }));
+  const longName = await page.evaluate(() => {
+    const ex = window.splitManager.expose;
+    const t = [...ex.shadowRoot.querySelectorAll('.grid .tile')].find((x) => (x.getAttribute('aria-label') || '').includes('claude review'));
+    if (!t) return null;
+    const now = { label: t.querySelector('.plabel').offsetHeight, frame: t.querySelector('.tile-frame').offsetHeight, text: t.querySelector('.plabel .name').textContent };
+    ex.removeAttribute('compact-tiles');
+    const was = { label: t.querySelector('.tile-label').offsetHeight, frame: t.querySelector('.tile-frame').offsetHeight };
+    ex.setAttribute('compact-tiles', '');
+    return { now, was };
+  });
+  sizes['585x421 long name'] = longName && { before: { tileH: ex.tileH, frameH: longName.was.frame, labelH: longName.was.label }, ex: { tileH: ex.tileH, frameH: longName.now.frame, labelH: longName.now.label } };
+  check(`${label}: a long window name: the full view's label wraps to ${longName?.was.label}px (picture ${longName?.was.frame}px); the one-line label stays ${longName?.now.label}px ("${longName?.now.text}", ellipsised; picture ${longName?.now.frame}px)`,
+    !!longName && longName.now.label === ex.labelH && longName.was.label > longName.now.label && longName.now.frame > longName.was.frame, JSON.stringify(longName));
+  // The same region drawn with the full view's tiles, for the before/after pair.
+  await page.evaluate(() => window.splitManager.expose.removeAttribute('compact-tiles'));
+  await sleep(400);
+  await page.screenshot({ path: `${SHOTS}/expose-tiles-region-before.png`, clip: { x: 0, y: 496, width: 585, height: 421 } });
+  await page.evaluate(() => window.splitManager.expose.setAttribute('compact-tiles', ''));
+  await sleep(400);
+  check(`${label}: tiles are buttons named in full ("${L.names[0]}")`, L.roles && L.names.every((n) => n && /^\S+: .+, /.test(n)), JSON.stringify(L.names.slice(0, 3)));
+  await page.screenshot({ path: `${SHOTS}/expose-tiles-region.png`, clip: { x: 0, y: 496, width: 585, height: 421 } });
+
+  const { home, ids } = await others(page, ['tests', 'shell', 'server']);
+  const [A, B, C] = ids;
+  let s = await state(page);
+  const sess0 = s.sess, tmux0 = tmuxWin(sess0);
+  await countPicks(page);
+
+  // ---- scrub: hold on B → B previews; slide to C → C; lift → nothing picked ----
+  const pb = await exTileAt(page, B), pc = await exTileAt(page, C);
+  await tDown(cdp, pb);
+  await sleep(500);
+  s = await waitState(page, (x) => x.previewing === B && x.held);
+  check(`${label}: a finger held on B previews B in the terminal, B ringed`, s.previewing === B && s.held && s.source === 'expose' && JSON.stringify(s.ringed) === JSON.stringify([B]), JSON.stringify(s));
+  check(`${label}: …a preview is not a switch: tmux and the view stay on ${home}`, tmuxWin(sess0) === tmux0 && s.win === home && s.picks === 0, JSON.stringify({ tmux: tmuxWin(sess0), tmux0, s }));
+  await page.screenshot({ path: `${SHOTS}/expose-tiles-scrub.png` });
+  await tSlide(cdp, pb, pc);
+  s = await waitState(page, (x) => x.previewing === C && x.held);
+  check(`${label}: slide on to C — C previews, C ringed`, s.previewing === C && JSON.stringify(s.ringed) === JSON.stringify([C]), JSON.stringify(s));
+  await tUp(cdp);
+  await sleep(1200);
+  s = await state(page);
+  check(`${label}: lifting ends the look — no preview, nothing picked, the view and tmux on ${home}, Exposé open`,
+    !s.previewing && !s.held && !s.target && s.picks === 0 && s.win === home && tmuxWin(sess0) === tmux0 && s.open && s.ringed.length === 0, JSON.stringify(s));
+  // A slide with no hold.
+  const pa = await exTileAt(page, A);
+  await tDown(cdp, pa);
+  await sleep(60);
+  await tSlide(cdp, pa, pb);
+  s = await waitState(page, (x) => x.previewing === B && x.held);
+  const slid = s;
+  await tUp(cdp);
+  await sleep(1200);
+  s = await state(page);
+  check(`${label}: a slide from A onto B previews B at once, and its lift picks nothing`, slid.previewing === B && !s.previewing && s.picks === 0 && s.win === home, JSON.stringify({ slid, s }));
+
+  // ---- a quick tap picks, Exposé stays ----
+  await page.touchscreen.tap(pa.x, pa.y);
+  s = await waitState(page, (x) => x.win === A, 4000);
+  await sleep(500);
+  s = await state(page);
+  check(`${label}: a quick tap on A picks it (view ${s.win}, tmux ${tmuxWin(s.sess)}), one pick, Exposé stays in the region`,
+    s.win === A && tmuxWin(s.sess) === A && s.picks === 1 && s.open && s.region && !s.held, JSON.stringify(s));
+
+  // The filter still filters.
+  const total = (await view(page)).tiles;
+  await page.locator('webtmux-expose .filter-field').tap();
+  await page.keyboard.type('tests');
+  await sleep(600);
+  const f = await view(page);
+  check(`${label}: the filter field still filters (${total} → ${f.tiles})`, f.tiles >= 1 && f.tiles < total, JSON.stringify({ total, tiles: f.tiles }));
+  await page.keyboard.press('Escape');
+  await ctx.close();
+
+  // ---- 585×377: the host's toolbar row across the region's top ----
+  {
+    const { ctx: c2, page: p2 } = await newPage(browser, TOUCH(PROPPED.vp), { ...PROPPED.profile, toolbarPlace: 'panel' }, errors);
+    await p2.evaluate(() => {
+      const m = window.splitManager, l = m.focusedUnit.layout;
+      for (const id of [...m.pip.windowIds()]) m.pip.removeWindow(id);
+      for (const w of (l.windows || []).slice(0, 4)) m.pip.addWindow(w.id, { index: w.index, name: w.name, session: l.sessionName });
+    });
+    await cmd(p2, 'showPanel', 'preview');
+    await sleep(1500);
+    const pin2 = await pinTile(p2);
+    await cmd(p2, 'showPanel', 'lastUsed');
+    await sleep(1500);
+    const lu2 = await luTile(p2);
+    await cmd(p2, 'showPanel', 'expose');
+    await sleep(600);
+    await setExpose(p2, DEFAULTS);
+    await sleep(1500);
+    const v = await view(p2);
+    const ex2 = await exTile(p2);
+    const b2 = await fullLabelTile(p2);
+    sizes['585x377'] = { before: b2, ex: ex2, pin: pin2, lu: lu2 };
+    check(`tiles-585x377: Exposé ${v.backdrop?.w}×${v.backdrop?.h}; picture ${b2.frameH}→${ex2.frameH}px (tile ${ex2.tileH}px), label ${ex2.labelH}px = Pinned ${pin2?.labelH}px = Last used ${lu2?.labelH}px`,
+      v.backdrop?.h === 377 && ex2.frameH > b2.frameH && ex2.labelH === pin2?.labelH && ex2.labelH === lu2?.labelH, JSON.stringify({ box: v.backdrop, b2, ex2, pin2, lu2 }));
+    await c2.close();
+  }
+}
+
+// The closed phone: a tap picks and closes; a held finger previews and lifting picks nothing.
+async function phoneTilesPart(browser, errors) {
+  const label = 'tiles-382';
+  const vp = { width: 382, height: 678 };
+  const { ctx, page } = await newPage(browser, TOUCH(vp), null, errors, { host: false });
+  const cdp = await ctx.newCDPSession(page);
+  await page.evaluate(() => window.splitManager.expose.openOverlay());
+  await sleep(600);
+  await setExpose(page, DEFAULTS);
+  await sleep(1500);
+  const ex = await exTile(page);
+  const before = await fullLabelTile(page);
+  sizes['382x678'] = { before, ex };
+  const L = await exLabels(page);
+  check(`${label}: compact tiles with the one-line label; picture ${before.frameH}→${ex.frameH}px (tile ${ex.tileH}px, label ${before.labelH}→${ex.labelH}px)`,
+    L.compactTiles && L.oldShown === 0 && L.newShown === L.n && L.oneLine && ex.frameH > before.frameH, JSON.stringify({ L: { ...L, names: undefined }, before, ex }));
+  const { home, ids } = await others(page, ['tests', 'shell']);
+  const [A, B] = ids;
+  await countPicks(page);
+  const pb = await exTileAt(page, B);
+  await tDown(cdp, pb);
+  await sleep(500);
+  let s = await waitState(page, (x) => x.target === B, 3000);
+  const held = s;
+  await tUp(cdp);
+  await sleep(1000);
+  s = await state(page);
+  check(`${label}: a held finger previews B (behind Exposé) and its lift picks nothing; Exposé stays open`,
+    held.target === B && held.ringed.includes(B) && !s.target && s.picks === 0 && s.open && s.win === home, JSON.stringify({ held, s }));
+  await page.screenshot({ path: `${SHOTS}/expose-tiles-phone.png` });
+  const pa = await exTileAt(page, A);
+  await page.touchscreen.tap(pa.x, pa.y);
+  s = await waitState(page, (x) => !x.open && x.win === A, 4000);
+  check(`${label}: a quick tap picks A and closes Exposé`, !s.open && s.win === A && tmuxWin(s.sess) === A && s.picks === 1, JSON.stringify(s));
+  await ctx.close();
+}
+
+// A mouse on a desktop: the full view's tiles, unchanged; one click picks and closes.
+async function deskTilesPart(browser, errors) {
+  const label = 'tiles-1400';
+  const { ctx, page } = await newPage(browser, { viewport: { width: 1400, height: 900 } }, null, errors, { host: false });
+  await page.evaluate(() => window.splitManager.expose.openOverlay());
+  await sleep(600);
+  await setExpose(page, DEFAULTS);
+  await sleep(1500);
+  const L = await exLabels(page);
+  const cornerDots = L.cornerDots;
+  check(`${label}: a mouse: no compact tiles — the two-part labels (${L.oldShown}/${L.n}) and the corner dots, no one-line label`,
+    !L.compactTiles && L.oldShown === L.n && cornerDots === L.n && L.newShown === 0, JSON.stringify({ ...L, names: undefined }));
+  const { ids } = await others(page, ['tests', 'shell']);
+  const p1 = await exTileAt(page, ids[1]);
+  await page.mouse.move(p1.x, p1.y, { steps: 4 });
+  await sleep(500);
+  const cur = await page.evaluate(() => window.splitManager.expose.shadowRoot.querySelector('.tile.cursor')?.dataset.window);
+  let s = await state(page);
+  check(`${label}: hover moves the cursor onto the tile and previews nothing (as before)`, cur === ids[1] && !s.target, JSON.stringify({ cur, s }));
+  const p0 = await exTileAt(page, ids[0]);
+  await page.mouse.click(p0.x, p0.y);
+  s = await waitState(page, (x) => !x.open && x.win === ids[0], 3000);
+  check(`${label}: one click picks the window and closes Exposé`, !s.open && s.win === ids[0], JSON.stringify(s));
+  await ctx.close();
+}
+
 (async () => {
   fs.mkdirSync(SHOTS, { recursive: true });
   const browser = await chromium.launch();
   const errors = [];
   const only = process.env.PARTS ? process.env.PARTS.split(',') : null;
-  const parts = [['region', regionPart], ['hosted', hostedPart], ['phone', phonePart], ['desk', deskPart]];
+  const parts = [['region', regionPart], ['hosted', hostedPart], ['phone', phonePart], ['desk', deskPart],
+    ['tiles', tilesPart], ['phonetiles', phoneTilesPart], ['desktiles', deskTilesPart]];
   for (const [name, fn] of parts) {
     if (only && !only.includes(name)) continue;
     try { await fn(browser, errors); } catch (e) { check(`${name}: ran without throwing`, false, String(e && e.stack || e)); }
+  }
+  for (const [k, v] of Object.entries(sizes)) {
+    const f = (t) => (t ? `tile ${t.tileW || ''}${t.tileW ? '×' : ''}${t.tileH} picture ${t.frameH} label ${t.labelH}` : '-');
+    console.log(`size  ${k}: Exposé before (two-part label) tile ${v.before.tileH} picture ${v.before.frameH} label ${v.before.labelH} | Exposé now ${f(v.ex)} | Pinned ${f(v.pin)} | Last used ${f(v.lu)}`);
   }
   check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
   await browser.close();

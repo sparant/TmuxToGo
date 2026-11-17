@@ -29,6 +29,7 @@ export const SOURCE = {
   SIDEBAR: 'sidebar',     // a windows-sidebar row (pointer or keyboard)
   TILE: 'tile',           // a preview-bar tile or a corner box
   SWITCHER: 'switcher',   // the ⌃⌥L switcher bar
+  EXPOSE: 'expose',       // a finger on an Exposé tile (its scrub, expose-overlay.js)
 };
 
 // Should a control for window `id` (in `session`, '' when the surface doesn't split a

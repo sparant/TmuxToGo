@@ -42,6 +42,7 @@ import {
   paintWorkClass, workLabel, workTip, workBadge, workBadgeTip, workBadgeModes, nextBadgeMode,
 } from '../stoplight.js';
 import { STOPLIGHT_CSS } from '../stoplight-dot.js';
+import { TILE_LABEL_CSS } from '../tile-label.js';
 import { ALERT_CSS, alertClass, alertTip } from '../alert-flash.js';
 import { GLOW_CSS, SOURCE, glows } from '../preview-glow.js';
 import { alertOf } from '../work-alerts.js';
@@ -375,30 +376,14 @@ export class WebtmuxPip extends LitElement {
       text-shadow: 0 1px 4px var(--wt-c-000000, #000); pointer-events: none;
     }
 
-    .plabel {
-      flex: 0 0 auto;
-      display: flex; align-items: center; gap: 7px;
-      padding: 5px 9px; font-size: 12px; color: var(--wt-c-d6ddf5, #d6ddf5); white-space: nowrap;
-    }
-    /* Index + name, drawn the way a recents tab draws them (toolbar.js .tab .sess /
-       .wname) and shaped by the same Recent ▾ "Labels" toggles — see _paintLabel. */
-    .plabel .idx { flex: 0 0 auto; color: var(--wt-c-4a9eff, #4a9eff); font-size: 11px; opacity: 0.85; }
-    .plabel .name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    /* The label strip (.plabel, .idx, .name) and the stoplight in it (.pwork): one
+       rule set with Exposé's compact tiles — TILE_LABEL_CSS (tile-label.js).
 
-    /* Working stoplight, at the head of every tile's label (bar tile and corner box
-       alike) — where the recents tab has it, next to the name it belongs to. A preview
-       exists so you can watch a window you're NOT looking at, so its "is it busy / is
-       it waiting for me" state belongs on it — that's most of why the window is in the
-       preview at all. Same colours, and the same words, as every other stoplight (see
-       stoplight.js): green working, amber prompting (pulsing), red waiting for work to
-       do, unfilled not reporting.
-
-       It used to sit in the frame's top-right corner, which is also where the "pin
-       top-right" button appears on hover — so it had to let the pointer through, and
-       the only place left for its colour key was the whole frame's tooltip. Down here
-       it covers nothing, so it is hoverable, and the key is what hovering IT says. */
-    /* Look and colours: .stoplight in STOPLIGHT_CSS (stoplight-dot.js). */
-    .pwork { --stoplight-size: 9px; }
+       The stoplight sits at the head of every tile's label (bar tile and corner box
+       alike) — where the recents tab has it, next to the name it belongs to. It used
+       to sit in the frame's top-right corner, which is also where the "pin top-right"
+       button appears on hover; down here it covers nothing, so it is hoverable, and
+       the key is what hovering IT says. */
 
     /* ---- the tile's hover CONTROLS — one cluster, both surfaces --------------
        Where a previewed window is drawn is a property of the window, so the controls
@@ -483,7 +468,7 @@ export class WebtmuxPip extends LitElement {
        that must not fill with the alert colour — that would hide the very screen the
        flash is telling you to go and look at. Inset so the tile's own overflow can't
        clip it and its size never changes mid-pulse. */
-  `, STOPLIGHT_CSS, ALERT_CSS, GLOW_CSS, TIP_CSS];
+  `, TILE_LABEL_CSS, STOPLIGHT_CSS, ALERT_CSS, GLOW_CSS, TIP_CSS];
 
   constructor() {
     super();

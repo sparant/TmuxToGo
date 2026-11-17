@@ -15,7 +15,7 @@
 // renders with correct cell geometry. Live xterm tiles are capped at N_MAX; the
 // overflow degrades to a plain-text <pre> (SGR stripped) so huge window counts
 // never exhaust renderer resources.
-import { LitElement, html, css } from 'lit';
+import { LitElement, html, css, unsafeCSS } from 'lit';
 import { Terminal } from '@xterm/xterm';
 import { CaptureCache, placementKey } from '../capture-cache.js';
 import { matchesWords, appendChar, backspace, phraseText } from '../search.js';
@@ -29,6 +29,12 @@ import {
   STATUS_FILTERS, normalizeStatusFilter, matchesStatus,
 } from '../stoplight.js';
 import { STOPLIGHT_CSS } from '../stoplight-dot.js';
+import { TILE_LABEL_CSS, TILE_FONT } from '../tile-label.js';
+import { labelPrefs, windowLabel } from '../window-label.js';
+import { SOURCE } from '../preview-glow.js';
+import {
+  TileScrub, SCRUB_HOLD_MS, tileAtPoint, panAxis, tileTouchAction, liftAction,
+} from '../tile-scrub.js';
 import { Tip, TIP_CSS } from '../tooltip.js';
 import { READ_ONLY_NOTICE } from '../write-guard.js';
 import { KIND, kindOfId } from '../view-item.js';
@@ -45,6 +51,8 @@ const SLIDERS = html`<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" str
   <circle cx="10.5" cy="4" r="1.7" fill="currentColor" /><circle cx="5.5" cy="8" r="1.7" fill="currentColor" /><circle cx="9" cy="12" r="1.7" fill="currentColor" />
 </svg>`;
 const XTERM_CSS = 'https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.min.css';
+// After a scrub's lift, the click the browser may still send for the touch is not a pick.
+const SCRUB_SWALLOW_MS = 700;
 
 class WebtmuxExpose extends LitElement {
   static properties = {
@@ -474,12 +482,43 @@ class WebtmuxExpose extends LitElement {
     .sheet .sort .lbl { min-width: 6ch; }
     .sheet .sort .seg { flex-wrap: wrap; }
     .sheet .sort button { padding: 6px 10px; }
+    /* Compact tiles (the host carries [compact-tiles] whenever the header is compact):
+       the Pinned / Last used tile (pip-overlay.js .ptile / .pframe / .plabel) — a
+       1px-bordered picture with ONE line under it for the stoplight, the index and the
+       name (TILE_LABEL_CSS, tile-label.js). The two-part label, the dot in the frame's
+       corner and the lifted cursor are the full view's. */
+    :host([compact-tiles]) .tile {
+      position: relative;
+      border: 1px solid var(--wt-c-0f3460, #0f3460);
+      border-radius: 6px;
+      box-sizing: border-box;
+      transition: none;
+      touch-action: var(--tile-touch, none);
+      -webkit-touch-callout: none;
+    }
+    :host([compact-tiles]) .tile.cursor {
+      border-color: var(--wt-c-4a9eff, #4a9eff);
+      box-shadow: none;
+      transform: none;
+    }
+    :host([compact-tiles]) .tile.current { border-color: var(--wt-c-37d17a, #37d17a); }
+    :host([compact-tiles]) .tile-label,
+    :host([compact-tiles]) .tile-work { display: none; }
+    :host(:not([compact-tiles])) .plabel { display: none; }
+    :host([compact-tiles]) .plabel { font-family: ${unsafeCSS(TILE_FONT)}; }
+    .tile.item .plabel .idx { color: var(--wt-c-f0a742, #f0a742); }
+    /* The tile under a scrubbing finger (tile-scrub.js): the Pinned tiles' ring. */
+    .tile.scrub-over::after {
+      content: ''; position: absolute; inset: 0; z-index: 4; pointer-events: none;
+      border: 2px solid var(--wt-c-4a9eff, #4a9eff); border-radius: inherit;
+      box-shadow: inset 0 0 12px rgba(var(--wt-c-4a9eff-rgb, 74, 158, 255), 0.45);
+    }
     .empty {
       color: var(--wt-c-7f8bb5, #7f8bb5);
       font: 14px Menlo, Monaco, monospace;
       margin: auto;
     }
-  `, STOPLIGHT_CSS, TIP_CSS];
+  `, TILE_LABEL_CSS, STOPLIGHT_CSS, TIP_CSS];
 
   constructor() {
     super();
@@ -513,6 +552,11 @@ class WebtmuxExpose extends LitElement {
     this._swallowClick = false;
     this._swallowTimer = null;
     this._ro = null;
+    // The compact tiles' label is the Pinned tiles' (tile-label.js), named per the
+    // Recent ▾ "Labels" toggles; a finger scrubs them as it scrubs those (tile-scrub.js).
+    this._labelPrefs = labelPrefs(stateStore.section('toolbar'));
+    this._scrub = null;
+    this._scrubSwallowClickUntil = 0;
     // A finger or a mouse arriving (a trackpad on an iPad) changes the header.
     try {
       this._coarseMq = globalThis.matchMedia?.('(pointer: coarse)') || null;
@@ -555,6 +599,7 @@ class WebtmuxExpose extends LitElement {
       this._sort = readSort();
       this._searchBuffers = readSearchBuffers();
       this._statusFilter = readStatusFilter();
+      this._labelPrefs = labelPrefs(stateStore.section('toolbar'));
       this.density = settings.get('expose.grid');
       this.requestUpdate();
       if (this.open) this._rebuild();
@@ -798,9 +843,20 @@ class WebtmuxExpose extends LitElement {
       const gap = parseFloat(getComputedStyle(grid).rowGap) || 0;
       want = `${Math.max(COMPACT_MIN_ROW, Math.floor((grid.clientHeight - gap * (n - 1)) / n))}px`;
     }
+    this._paintTilePan();
     if (grid.style.gridAutoRows === want) return;
     grid.style.gridAutoRows = want;
     for (const rec of this._tiles) this._rescale(rec);
+    this._paintTilePan();
+  }
+
+  // The compact tiles' touch-action (tile-scrub.js tileTouchAction): none while every
+  // tile fits (each move on a tile is the scrub's), pan-y while the grid scrolls.
+  _paintTilePan() {
+    const grid = this.renderRoot?.querySelector?.('.grid');
+    if (!grid) return;
+    const want = tileTouchAction(panAxis(grid));
+    if (grid.style.getPropertyValue('--tile-touch') !== want) grid.style.setProperty('--tile-touch', want);
   }
 
   // Under the header, whatever its height.
@@ -866,6 +922,7 @@ class WebtmuxExpose extends LitElement {
 
   closeOverlay() {
     if (!this.open) return;
+    if (this._scrub) { this._scrubEnd(); this._endScrubPreview(); }
     this.open = false;
     this.cache?.removeEventListener('update', this._onCacheUpdate);
     window.removeEventListener('keydown', this._onKey, true);
@@ -904,6 +961,12 @@ class WebtmuxExpose extends LitElement {
       requestAnimationFrame(() => { for (const rec of this._tiles) this._rescale(rec); });
     }
     this._wasCompact = compact;
+    // The compact header goes with the compact tiles (the Pinned tiles' look).
+    if (compact !== this.hasAttribute('compact-tiles')) {
+      this.toggleAttribute('compact-tiles', compact);
+      if (!compact && this._scrub) { this._scrubEnd(); this._endScrubPreview(); }
+      if (this.open) requestAnimationFrame(() => { for (const rec of this._tiles) this._rescale(rec); this._paintTilePan(); });
+    }
     this._fitRows();
     if (this._sheet) this._placeSheet();
   }
@@ -1074,6 +1137,7 @@ class WebtmuxExpose extends LitElement {
       this._tiles.push(rec);
     });
     this._renderedKeys = entries.map((e) => placementKey(e.sessionName, e.windowId));
+    requestAnimationFrame(() => this._paintTilePan());
 
     // Keep the highlight on the same placement across a rebuild; fall back to the
     // current window's tile, then the first tile.
@@ -1150,6 +1214,10 @@ class WebtmuxExpose extends LitElement {
       cols: entry.cols,
       rows: entry.rows,
       labelLeft: null,
+      entry,
+      pwork: null,
+      pidx: null,
+      pname: null,
       // Which part of the grid this thumbnail shows (null = all of it), and the
       // hysteresis that decides when that may change. See content-bounds.js.
       crop: null,
@@ -1188,7 +1256,40 @@ class WebtmuxExpose extends LitElement {
     label.append(left, right);
     tile.appendChild(label);
 
-    tile.addEventListener('click', () => this._selectWindow(entry.windowId, entry.sessionName));
+    // The compact tiles' one-line label, the Pinned tiles' own (tile-label.js): the
+    // stoplight, the index, the name per the "Labels" toggles. Hidden in the full view.
+    const plabel = document.createElement('div');
+    plabel.className = 'plabel';
+    const pwork = document.createElement('span');
+    pwork.className = 'pwork stoplight';
+    pwork.setAttribute('role', 'img');
+    pwork.addEventListener('mouseenter', (e) => this._tip.enter(e, pwork._tipText || ''));
+    pwork.addEventListener('mouseleave', () => this._tip.leave());
+    if (entry.item) pwork.hidden = true;
+    const pidx = document.createElement('span');
+    pidx.className = 'idx';
+    const pname = document.createElement('span');
+    pname.className = 'name';
+    plabel.append(pwork, pidx, pname);
+    tile.appendChild(plabel);
+    Object.assign(rec, { pwork, pidx, pname });
+    this._paintLabel(rec, entry);
+    // A button, named in full ("3: name, session") whatever the label shows.
+    tile.setAttribute('role', 'button');
+    tile.setAttribute('aria-label', labelText(entry));
+
+    tile.addEventListener('click', (e) => {
+      // A scrub's lift has had its say: the click the browser may still send is not a pick.
+      if (now() < this._scrubSwallowClickUntil) { e.stopPropagation(); e.preventDefault(); return; }
+      this._selectWindow(entry.windowId, entry.sessionName);
+    });
+    // A finger in the compact view SCRUBS the tiles, as on the Pinned and Last used
+    // tiles: hold or slide and the window under the finger previews; lifting only ends
+    // the look. A quick tap stays a pick (the click above).
+    tile.addEventListener('pointerdown', (e) => this._scrubDown(e, key));
+    tile.addEventListener('touchmove', (e) => { if (this._scrub?.g.scrubbing && e.cancelable) e.preventDefault(); },
+      { passive: false });
+    tile.addEventListener('contextmenu', (e) => { if (this._scrub) e.preventDefault(); });
     // Mouse and keyboard drive the SAME selector: entering a tile with the pointer
     // moves the cursor onto it, exactly as an arrow key would. mouseenter (not
     // mousemove) fires only when the pointer crosses INTO a tile, so a resting mouse
@@ -1229,6 +1330,22 @@ class WebtmuxExpose extends LitElement {
     paintWorkClass(dot, v);
     dot._tipText = workTip(v);
     dot.setAttribute('aria-label', workLabel(v));
+    if (rec.pwork) {
+      paintWorkClass(rec.pwork, v);
+      rec.pwork._tipText = dot._tipText;
+      rec.pwork.setAttribute('aria-label', workLabel(v));
+    }
+  }
+
+  // The compact label: the index, then the name as the Pinned tiles label it
+  // (windowLabel: session shown or not, name trimmed or not). A reader's or a mark's
+  // tile: its glyph and its own title.
+  _paintLabel(rec, entry) {
+    if (!rec?.pname) return;
+    rec.pidx.textContent = entry.index != null ? String(entry.index) : '';
+    rec.pname.textContent = entry.item
+      ? (entry.name || entry.title || '')
+      : windowLabel({ name: entry.name, session: entry.sessionName }, this._labelPrefs);
   }
 
   // Repaint an existing tile with a fresh capture — no teardown.
@@ -1253,6 +1370,9 @@ class WebtmuxExpose extends LitElement {
       rec.pre.textContent = trimBlankMargins(tileText(entry));
     }
     if (rec.labelLeft) rec.labelLeft.innerHTML = labelHtml(entry); // name/index may change
+    rec.entry = entry;
+    this._paintLabel(rec, entry);
+    rec.tileEl?.setAttribute('aria-label', labelText(entry));
   }
 
   // A read-only xterm sized to the capture's cols×rows. No WebGL addon: many
@@ -1344,6 +1464,7 @@ class WebtmuxExpose extends LitElement {
     // region that then fails to change. The tiles are greyed for this too — this
     // guard also covers the keyboard path (Enter on the cursor tile).
     if (this.manager?.readOnly) {
+      this._endScrubPreview();   // the look a finger's press started ends with the refusal
       this.manager?.showNotice?.(READ_ONLY_NOTICE);
       return;
     }
@@ -1357,6 +1478,158 @@ class WebtmuxExpose extends LitElement {
     // has the keys (goToWindow focused it).
     if (!this.region) this.closeOverlay();
     else this._keys = false;
+  }
+
+  // ---- scrubbing the compact tiles with a finger ---------------------------------
+  //
+  // The Pinned tiles' gesture (pip-overlay.js _scrubDown and friends; the rules are
+  // tile-scrub.js): a finger down on a tile previews it after the hover's enter delay;
+  // held SCRUB_HOLD_MS, or slid past SCRUB_SLOP_PX, it becomes a scrub and the window
+  // under the finger is previewed as it moves; lifting ends the look and never picks
+  // (LIFT_SELECTS). A quick tap is the tile's click: a pick. A swipe along the grid's
+  // scroll axis scrolls. The preview is the shared HoverPreview — a capture painted
+  // in the focused terminal, tmux never switches — or, for a reader's or a mark's
+  // tile, the item preview the recents strip uses.
+
+  get _compactTiles() {
+    return this.hasAttribute('compact-tiles');
+  }
+
+  _recByKey(key) {
+    return this._tiles.find((r) => r.key === key) || null;
+  }
+
+  _scrubDown(e, key) {
+    if (e.pointerType !== 'touch' || !e.isPrimary || !this._compactTiles) return;
+    if (this._swallowClick) return;   // that press closed the options sheet
+    this._scrubEnd();
+    const grid = this.renderRoot?.querySelector?.('.grid');
+    const g = new TileScrub({ axis: grid ? panAxis(grid) : '' });
+    g.down(e.clientX, e.clientY, now());
+    const s = {
+      g, pointerId: e.pointerId, over: '', x: e.clientX, y: e.clientY,
+      timer: setTimeout(() => {
+        s.timer = null;
+        if (this._scrub === s && g.hold(now())) this._scrubStart();
+      }, SCRUB_HOLD_MS),
+      move: (ev) => { if (ev.pointerId === s.pointerId) this._scrubMove(ev); },
+      up: (ev) => { if (ev.pointerId === s.pointerId) this._scrubUp(ev); },
+      cancel: (ev) => { if (ev.pointerId === s.pointerId) this._scrubCancel(); },
+    };
+    this._scrub = s;
+    window.addEventListener('pointermove', s.move, true);
+    window.addEventListener('pointerup', s.up, true);
+    window.addEventListener('pointercancel', s.cancel, true);
+    // The preview's clock starts now, as on the Pinned tiles: a finger held on a tile
+    // previews it after the enter delay; a tap's click picks it before that.
+    this._scrubLook(key);
+  }
+
+  _scrubMove(e) {
+    const s = this._scrub;
+    if (!s) return;
+    s.x = e.clientX; s.y = e.clientY;
+    const started = s.g.move(e.clientX, e.clientY);
+    if (s.g.state === 'panning') {          // a scroll: the browser has it
+      this._scrubEnd();
+      this._endScrubPreview();
+      return;
+    }
+    if (started) this._scrubStart();
+    else if (s.g.scrubbing) this._scrubOver(this._tileUnder(e.clientX, e.clientY));
+  }
+
+  _scrubStart() {
+    const s = this._scrub;
+    if (!s) return;
+    this._scrubOver(this._tileUnder(s.x, s.y));
+  }
+
+  // The finger is over the tile `key` ('' = between / outside the tiles).
+  _scrubOver(key) {
+    const s = this._scrub;
+    if (!s || s.over === key) return;
+    if (s.over) this._recByKey(s.over)?.tileEl.classList.remove('scrub-over');
+    s.over = key;
+    const rec = key ? this._recByKey(key) : null;
+    if (rec) {
+      rec.tileEl.classList.add('scrub-over');
+      this._scrubLook(key);
+    } else {
+      this.manager?.hover?.leave?.();   // with the preview's leave grace, as a mouse gets
+    }
+  }
+
+  _scrubUp(e) {
+    const s = this._scrub;
+    if (!s) return;
+    const act = liftAction({ scrubbing: s.g.scrubbing, overId: this._tileUnder(e.clientX, e.clientY) });
+    this._scrubEnd();
+    if (act.kind === 'tap') return;     // the tile's click does what a tap does
+    this._scrubSwallowClickUntil = now() + SCRUB_SWALLOW_MS;
+    if (act.kind === 'select') {
+      const rec = this._recByKey(act.id);
+      if (rec) this._selectWindow(rec.windowId, rec.session);
+    } else {
+      this._endScrubPreview();
+    }
+  }
+
+  _scrubCancel() {
+    if (!this._scrub) return;
+    this._scrubEnd();
+    this._endScrubPreview();
+  }
+
+  // Forget the scrub's bookkeeping. Leaves the preview alone — callers decide that.
+  _scrubEnd() {
+    const s = this._scrub;
+    if (!s) return;
+    this._scrub = null;
+    if (s.timer) clearTimeout(s.timer);
+    s.g.end();
+    window.removeEventListener('pointermove', s.move, true);
+    window.removeEventListener('pointerup', s.up, true);
+    window.removeEventListener('pointercancel', s.cancel, true);
+    if (s.over) this._recByKey(s.over)?.tileEl.classList.remove('scrub-over');
+  }
+
+  // Preview the tile `key`'s window (or view item).
+  _scrubLook(key) {
+    const rec = this._recByKey(key);
+    const m = this.manager;
+    if (!rec || !m) return;
+    const entry = rec.entry || {};
+    if (entry.item) {
+      m.previewItem?.(entry.item, { source: SOURCE.EXPOSE });
+      this._scrubItem = entry.item;
+    } else {
+      if (this._scrubItem) { if (m.previewingItem?.(this._scrubItem)) m.endItemPreview?.(); this._scrubItem = null; }
+      m.hover?.enter(rec.windowId, rec.session || '', null, SOURCE.EXPOSE);
+    }
+  }
+
+  // End a preview a finger here started — and no other surface's.
+  _endScrubPreview() {
+    const m = this.manager;
+    if (!m) return;
+    if (this._scrubItem) {
+      if (m.previewingItem?.(this._scrubItem)) m.endItemPreview?.();
+      this._scrubItem = null;
+    }
+    if (m.hover && m.hover.source === SOURCE.EXPOSE && m.hover.windowId) m.hover.cancel();
+  }
+
+  // The tile under a client point, by the tiles' rectangles — only where Exposé is
+  // what is on top.
+  _tileUnder(x, y) {
+    const top = document.elementFromPoint(x, y);
+    if (top && top !== this && !this.contains(top)) return '';
+    const rects = this._tiles.map((r) => {
+      const b = r.tileEl.getBoundingClientRect();
+      return { id: r.key, left: b.left, top: b.top, right: b.right, bottom: b.bottom };
+    });
+    return tileAtPoint(rects, x, y);
   }
 
   _tileEls() {
@@ -1505,6 +1778,16 @@ function tileData(entry) {
 function tileText(entry) {
   if (entry.item) return (entry.lines || []).join('\n');
   return stripSgr(decodeUtf8(entry.data));
+}
+
+// The tile's accessible name: "3: name, session" (a view item: its title for the session).
+function labelText(entry) {
+  const where = entry.item ? (entry.title || '') : (entry.sessionName || '');
+  return `${entry.index}: ${entry.name}${where ? `, ${where}` : ''}`;
+}
+
+function now() {
+  return globalThis.performance?.now?.() ?? Date.now();
 }
 
 function labelHtml(entry) {

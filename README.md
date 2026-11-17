@@ -160,6 +160,11 @@ A Mac-style Exposé of every window, 9 (or 4) at a time. Filter by name, scroll 
   tap outside or Esc closes it), and a dot on the button says one of them is not at its default
   (every window, names only, 3×3, session order). The keys still work; the tiles get the height.
 - Live thumbnails; click, or arrows + Enter, to switch to a window.
+- With that one-row header the tiles are the Pinned and Last used tiles: the picture with one
+  line under it for the stoplight, the index and the name (shaped by Recent ▾ "Labels"; a long
+  name is cut short, never wrapped). Under a finger they behave like those tiles too: a quick
+  tap switches, and holding or sliding a finger over them previews the window under it in the
+  terminal — lifting only ends the look.
 - Type to filter by name, optionally searching captured window content too.
 - Linked windows appear once; sort by session or recency.
 - Scrollback readers and marks you have visited get tiles too, after the windows.
