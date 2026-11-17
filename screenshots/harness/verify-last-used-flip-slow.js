@@ -21,6 +21,13 @@
 //      late; here across sessions: editor → htop, in another session, and back), walks from
 //      where the view is GOING and selects against the session it is going to, so it
 //      flips back (not onto the window still landing, and not refused by the server);
+//   8. the app's way: every tap a flip with its commit at once; two quick taps with slow
+//      switches flip and flip back, and again;
+//   9. the Last used overlay opened with setLastUsed stays open 10 s with no input — the
+//      closed phone's profile, with panelFull, and a flat landscape screen — and Escape
+//      closes it;
+//  10. a stepped picker (a host build that steps) is never committed by the page's idle
+//      timer (6.5 s);
 //   7. a window the flip passed through whose switch lands 3.5 s late (after the pick of
 //      another window, all in one session) is still not recorded: the next flip goes to
 //      where it started.
@@ -285,6 +292,73 @@ async function main() {
     const b = await activeUntil(start, 4000);
     check('7: the window passed through (its switch 3.5 s late) is not recorded: the next flip goes back to the start',
       a === nameOf(want) && b === start, `${start} → via ${nameOf(transit)} → ${a}; flip → ${b}`);
+  }
+
+  // 8. the app's way since 2026-11-17: every tap a flip and its commit at once; two quick
+  // taps with slow switches flip and flip back
+  {
+    await delay(0);
+    await sleep(800);
+    const start = await active();
+    await delay(1200);
+    const flipNow = async () => { const g = ++seq; const ok = await step({ back: 1, seq: g }); await step({ commit: true, seq: g }); return ok; };
+    const ok1 = await flipNow();
+    await sleep(250);
+    const ok2 = await flipNow();
+    await sleep(4000);
+    const end = await active();
+    check('8: two quick taps (flip + commit each) with 1200 ms switches flip and flip back', ok1 === true && ok2 === true && end === start, `${start} → ${end}`);
+    await sleep(200);
+    const ok3 = await flipNow();
+    await sleep(3500);
+    const other = await active();
+    await flipNow();
+    await sleep(3500);
+    check('8: …and again: away and back', ok3 === true && other !== start && (await active()) === start, `${start} → ${other} → ${await active()}`);
+    await delay(0);
+    await sleep(500);
+  }
+
+  // 9. the previews opened as the overlay (setLastUsed) stay open with no input for 10 s:
+  // the closed phone's profile, the same with panelFull, a flat landscape screen
+  {
+    const prof = await page.evaluate(() => window.webtmuxHost.getProfile());
+    const cases = [
+      ['closed', { width: 382, height: 678 }, { ...prof, panelFull: false }],
+      ['closed, panelFull', { width: 382, height: 678 }, { ...prof, panelFull: true }],
+      ['flat', { width: 867, height: 669 }, { ...prof, panelFull: false }],
+    ];
+    for (const [label, vp, p] of cases) {
+      await page.setViewportSize(vp);
+      await page.evaluate((x) => window.webtmuxHost.setProfile(x), p);
+      await sleep(800);
+      const ok = await page.evaluate(() => window.webtmuxHost.command('setLastUsed', true));
+      await sleep(10000);
+      const l = await look();
+      const st = await page.evaluate(() => { const all = window.__hostMsgs; for (let i = all.length - 1; i >= 0; i--) if (all[i].m.state) return all[i].m.state; return null; });
+      check(`9: ${label}: the Last used overlay is still open after 10 s with no input`, ok === true && l.on && st?.lastUsedOpen === true, JSON.stringify({ ok, on: l.on, open: st?.lastUsedOpen }));
+      await page.keyboard.press('Escape');
+      await sleep(400);
+      check(`9: ${label}: …Escape closes it`, !(await look()).on);
+    }
+    await page.setViewportSize({ width: 382, height: 678 });
+    await page.evaluate((x) => window.webtmuxHost.setProfile(x), { ...prof, panelFull: false });
+    await sleep(800);
+  }
+
+  // 10. a stepped picker (a host build that steps) is not committed by the page's idle
+  // timer: still up after 6.5 s
+  {
+    const g = ++seq;
+    await step({ back: 1, seq: g });
+    await sleep(TAP_GAP);
+    await step({ back: 2, seq: g });
+    await sleep(6500);
+    const l = await look();
+    check('10: a stepped picker is still up after 6.5 s (no idle commit)', l.on && !!l.stepped, JSON.stringify({ on: l.on }));
+    await step({ cancel: true, seq: g });
+    await sleep(300);
+    check('10: …the host\'s cancel closes it', !(await look()).on);
   }
 
   check('no page errors', errors.length === 0, errors.join(' | '));

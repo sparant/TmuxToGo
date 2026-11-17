@@ -4767,14 +4767,17 @@ export class SplitManager {
     }
     c.pick = stepIndex(back, c.pick, c.list.length);
     el.stepHighlight?.(c.list[c.pick]?.id || '');
-    this._armHostStep(c);
+    // A picker that is up stays up until the person picks, cancels or the host commits:
+    // no idle commit closes it (user, 2026-11-17: the previews are there to choose from).
+    clearTimeout(c.idle);
     return true;
   }
 
-  // The page's own commit when the host goes quiet (HOST_STEP_IDLE_MS).
+  // The page's own commit when the host goes quiet after a flip (HOST_STEP_IDLE_MS), so a
+  // host gone mid-flip leaves it recorded. Never while a picker is up.
   _armHostStep(c) {
     clearTimeout(c.idle);
-    c.idle = setTimeout(() => { if (this._mruCycle === c) this._endHostLastUsed('commit'); }, HOST_STEP_IDLE_MS);
+    c.idle = setTimeout(() => { if (this._mruCycle === c && !c.picker) this._endHostLastUsed('commit'); }, HOST_STEP_IDLE_MS);
   }
 
   // End a host's quick flip: 'commit' selects the highlighted window (a picker) or

@@ -1666,9 +1666,16 @@ which is the chord's and the panel's (`SplitManager.mruWalkOrder`). Code:
 - *`{ cancel: true }`*: the picker closes and the view stays where the flip landed (recorded
   as a commit of the flip alone). Escape or a tap on the scrim during a step is the same
   cancel; a tap on a tile selects that tile at once (the step's commit, on that tile).
-- If the host says nothing for 5 s the page commits by itself (a host gone mid-sequence
-  leaves no picker up and no flip unrecorded). A chord pressed meanwhile commits the open
-  flip first. A blur does not end it (a tap on the host's button may blur the page).
+- If the host says nothing for 5 s after a flip the page commits it by itself (a host gone
+  mid-flip leaves no flip unrecorded). A picker that is up is never committed or closed by
+  time: it stays until a tile tap, Escape or the scrim, or the host's commit or cancel. A
+  chord pressed meanwhile commits the open flip first. A blur does not end it (a tap on the
+  host's button may blur the page).
+- The simplest host use (the iPhone app since 2026-11-17): every tap of its button is a
+  flip, `{ back: 1, seq }` followed at once by `{ commit: true, seq }`, so two quick taps
+  flip and flip back; the previews are the *Last used* overlay opened with `setLastUsed`
+  (it stays open until a pick, Escape, the scrim or `setLastUsed(false)`). The steps
+  (`back: n`, `'next'`) stay for hosts that use them.
 - `lastUsedOpen` follows the picker as it follows the overlay.
 - *Generations*: send `seq`, a whole number raised for each new sequence of taps, with every
   step of it (`{ back: 1, seq: 12 }`, `{ back: 2, seq: 12 }`, `{ commit: true, seq: 12 }`). A
