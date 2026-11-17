@@ -16,8 +16,9 @@
 //     B shows the one A showed, no focusView posted, no notice; the store says the same;
 //   • swap B→A through the Last used pick (selectLastUsed);
 //   • swap through a dropped tab (moveWindowTo);
-//   • swap when tmux itself moves A onto B's window (select-window on A's session, as a
-//     prefix key or the console would): B gets the window A was on;
+//   • swap when tmux itself moves B onto A's window (a prefix key in B's terminal): A gets
+//     the window B was on; the console moving the base session onto B's window: A shows
+//     it too and B is not disturbed (the primary view shares windows);
 //   • setAway(true) on B: A sees B's window free within 1.5 s; A takes it (no swap: B
 //     keeps its section's window until it comes back); setAway(false): B moves off to a
 //     window A does not show, A keeps it;
@@ -213,10 +214,31 @@ async function main() {
   await sleep(3500);   // past the page's own last move
   s0 = await until(settled, (v) => v.ok, 6000);
   a = s0.v.a; b = s0.v.b;
-  try { execFileSync('tmux', ['-S', SOCK, 'select-window', '-t', `${a.base}:${b.wins[0]}`]); } catch (e) { console.log('select-window:', String(e).slice(0, 200)); }
+  // A prefix key in B's own terminal (its grouped session): B moves onto A's window, and
+  // A (the app's first window) takes the one B was on.
+  try { execFileSync('tmux', ['-S', SOCK, 'select-window', '-t', `web-v-b2:${a.wins[0]}`]); } catch (e) { console.log('select-window:', String(e).slice(0, 200)); }
   r = await until(async () => [await view(A.page), await view(B.page)],
-    ([x, y]) => x.live[0] === b.wins[0] && y.live[0] === a.wins[0], 8000);
-  check('tmux moves A onto B\'s window: B takes the window A was on', r.ok, `A ${r.v[0].live} B ${r.v[1].live} (were A ${a.wins} B ${b.wins})`);
+    ([x, y]) => y.live[0] === a.wins[0] && x.live[0] === b.wins[0], 8000);
+  check('tmux moves B onto A\'s window: A takes the window B was on', r.ok, `A ${r.v[0].live} B ${r.v[1].live} (were A ${a.wins} B ${b.wins})`);
+  // The base session moved by someone else (the ssh console, a desktop browser) onto B's
+  // window: the primary view shares it, and B is not disturbed.
+  await sleep(3500);
+  s0 = await until(settled, (v) => v.ok, 6000);
+  a = s0.v.a; b = s0.v.b;
+  try { execFileSync('tmux', ['-S', SOCK, 'select-window', '-t', `${a.base}:${b.wins[0]}`]); } catch (e) { console.log('select-window:', String(e).slice(0, 200)); }
+  r = await until(() => view(A.page), (x) => x.live[0] === b.wins[0], 6000);
+  await sleep(2500);
+  const bStill = await view(B.page);
+  check('the console moves the base session onto B\'s window: A shows it, B is not disturbed', r.ok && bStill.live[0] === b.wins[0],
+    `A ${r.v.live} B ${bStill.live}`);
+  // Put A back on a window of its own for what follows.
+  const free = await A.page.evaluate((avoid) => {
+    const m = window.splitManager;
+    const w = (m.units[0].layout?.allWindows || []).find((x) => !avoid.includes(x.id));
+    return w ? { id: w.id, session: w.session } : null;
+  }, [b.wins[0]]);
+  try { execFileSync('tmux', ['-S', SOCK, 'select-window', '-t', `${a.base}:${free.id}`]); } catch { /* checked below */ }
+  await until(() => view(A.page), (x) => x.live[0] === free.id, 6000);
 
   // --- away: setAway(true), take, back → moves off ---------------------------------
   await sleep(1000);

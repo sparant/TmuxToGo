@@ -1467,7 +1467,12 @@ export class SplitManager {
   // the fact — the other view gets the window this pane was on. Judged on every layout
   // of a pane; anything the page itself set in motion (a pick, a restore, a reconnect's
   // landing, a mirror) is left alone.
+  //
+  // Only in a named view: the primary view's main terminal is on the shared base session,
+  // which a desktop browser and the ssh console move too — their moves must never disturb
+  // an app window (the primary view is never refused a window, and shares windows).
   _swapOnTmuxSwitch(unit) {
+    if (!this.viewId) return;
     const cur = unit?.layout?.activeWindowId || null;
     const prev = unit._swapPrev || null;
     const prevSession = unit._swapPrevSession || null;
