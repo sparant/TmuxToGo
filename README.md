@@ -2121,8 +2121,17 @@ Feature `views`, still `bridge: 2`. For an app that shows one server in several 
   has none. Each page stamps its scope on the section it beats (`scope`) and counts only
   sections of its own scope. Within the app: Windows another view shows are marked as the page marks windows
   its other regions show (dotted: sidebar, recents, Exposé, Pinned, Last used), skipped by
-  the keyboard walks and by a new split's pick, and picking one does not show it twice:
-  with the profile field `focusView: true` the page posts
+  the keyboard walks and by a new split's pick, and picking one does not show it twice.
+  **Picking one trades windows** (feature `viewSwap`): the pane you picked it for shows
+  it, and the other view takes the window that pane was showing — from every way of
+  picking (the windows list, a recents tab or one dropped on the view, Exposé, Pinned,
+  Last used), and also when tmux itself moves a pane onto it (a prefix key, the ssh
+  console). Both views' sections change in one store write, so the store never names a
+  window twice; the other view's pages follow (the primary view's through their live
+  mirror, a secondary view's by a `swap` mark in its own section, which its own writes
+  never overwrite). Only a view whose pages can follow is traded with — the primary view
+  always, a secondary view whose section says `swaps: 1` (pages from this build on). For
+  any other view, with the profile field `focusView: true` the page posts
   `{ "type": "focusView", "view": "b2", "window": "@3" }` (`view` is the view showing it:
   `null` for the primary view, else its id) so the app can bring that window forward;
   without it the page shows the notice "Shown in another view." and nothing changes.
@@ -2131,6 +2140,20 @@ Feature `views`, still `bridge: 2`. For an app that shows one server in several 
   secondary view is alive). A view not heard from for 90 s no longer holds its windows; its
   section is deleted after 24 h. A read-only server (no `-w`) takes no writes, so there
   views cannot claim windows and nothing is refused.
+- **A view off screen holds nothing** (feature `viewAway`, with `views`). The host says
+  when a page's window goes off screen (`setAway(true)`: closed, in the background, the
+  phone folded so the window is not shown) and when it is back (`setAway(false)`); a
+  window still on screen can also say it for others of the same host it knows are off
+  screen (`viewsAway([ids])`, `null` for the primary view) — the reliable path, since the
+  one off screen may already be suspended. A hosted page that is unloaded (`pagehide`)
+  says it of itself. Away is written into the view's section (`away`, sent at once, not
+  after the store's usual delay); a section whose `away` is at or after its last
+  heartbeat holds no window, for every page, immediately — the other window can show
+  that window straight away, with no trade (the away view has nothing to be traded
+  with). Coming back, the view checks as below (stay if free, move off if taken) and its
+  next heartbeat clears `away`. A page that finds its own section marked away while it is
+  on screen does the same check and claims its windows again. Plain browser tabs keep
+  the 90 s rule when hidden.
 - **A view coming back** (feature `viewReturn`, with `views`). A page the app keeps alive
   off screen stops beating while iOS stops its timers, so after 90 s another view may take
   a window it showed. When the page is shown again (`visibilitychange`, `pageshow`), when
@@ -2164,12 +2187,19 @@ What the bridge carries (only on a page with `views` in `features`):
 - Feature `viewReturn`: listed with `views`; a returning view checks the other views
   before it beats again (above). No field, command or message; nothing for the app to
   do beyond keeping the page.
+- Feature `viewAway`, commands `setAway` (a boolean: this page's window off screen or
+  back; true when taken) and `viewsAway` (an array of view ids, `null` for the primary
+  view: other windows of this host off screen; this page's own id is ignored).
+- Feature `viewSwap`: a pick of another view's window trades windows (above). No field,
+  command or message; `focusView` is then posted only for a view that cannot trade.
 
 What the app does: open the second window's web view at `/?view=<id>` (after signing in:
 the launcher's login redirect goes to `/` and drops the query), with the same host script
 and handler as the first window; answer `focusView` by activating the window that shows
 `view` (the first window for `null`); and close the window's page when the window closes
-(tmux removes the grouped session; the layout is kept for 24 h).
+(tmux removes the grouped session; the layout is kept for 24 h). With `viewAway`: send
+`setAway(true)` when a window goes off screen and `setAway(false)` when it is back, and
+from every window on screen `viewsAway` naming the windows that are not.
 
 **The version rule.** Versions are additive. A later version adds fields, commands and
 messages and raises `bridge`; it never renames or changes what an earlier one defined. The
