@@ -88,12 +88,13 @@ export const TOOLBARS = Object.freeze(['full', 'recents']);
 // (the profile's `toolbarHidden`: no toolbar row drawn or reserved; with a panel host),
 // overlayState (the commands setExpose and setPreviewShown, the state field exposeOpen),
 // lastUsedOverlay (setLastUsed, state.lastUsedOpen: the "Last used" panel's component as
-// an overlay outside a panel region).
-export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay']);
+// an overlay outside a panel region), panelOverlay (the profile's `panelOverlay`: the
+// region drawn over the terminals, which keep their layout; with a panel host).
+export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay']);
 // Where the toolbar row goes while a panel region is shown: TOOLBAR_PLACES (panel-region.js).
 export { TOOLBAR_PLACES };
 // Features that need the panel host.
-const PANEL_FEATURES = Object.freeze(['panelRegion', 'blocked', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden']);
+const PANEL_FEATURES = Object.freeze(['panelRegion', 'blocked', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'panelOverlay']);
 // With a settings registry: the feature, and the two commands, appended to the lists.
 export const SETTINGS_FEATURE = 'settings';
 export const SETTINGS_COMMANDS = Object.freeze(['setSetting', 'runAction']);
@@ -126,6 +127,7 @@ export const DEFAULT_PROFILE = Object.freeze({
   sidebar: 'saved',
   toolbarPlace: 'terminals',
   toolbarHidden: false,
+  panelOverlay: false,
 });
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -185,6 +187,8 @@ function normalizeProfileV2(p) {
     // The toolbar row is not drawn and takes no room (the host shows its own row there,
     // e.g. a key row while its keyboard is up). Only `true` hides it.
     toolbarHidden: p.toolbarHidden === true,
+    // The panelRegion is drawn over the terminals, which keep the layout they had.
+    panelOverlay: p.panelOverlay === true,
   };
 }
 

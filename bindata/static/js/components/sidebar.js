@@ -44,6 +44,9 @@ const REVEAL_TRIES = 20;
 // a floor on how long you get, not a ceiling.
 const PEEK_MS = 3200;
 
+// In a native host's web view (host-bridge.js marks <html data-wt-hosted>).
+const hostedPage = () => { try { return document.documentElement.hasAttribute('data-wt-hosted'); } catch (e) { return false; } };
+
 class WebtmuxSidebar extends LitElement {
   static properties = {
     layout: { type: Object },
@@ -2163,6 +2166,10 @@ class WebtmuxSidebar extends LitElement {
       e.preventDefault();
       if (this._searchWords.length) {
         this.clearFilter();
+        // In a native host's web view the filter's keys come from its keyboard: done
+        // with the filter, the keyboard goes back to the terminal (inputTarget
+        // 'terminal'), so the host can put its layout back.
+        if (hostedPage()) this._handKeysBack();
         return;
       }
       // Escape DISCARDS the browse: restore the window/session we were on before
@@ -2176,6 +2183,7 @@ class WebtmuxSidebar extends LitElement {
       e.preventDefault();
       this._resetSearch();
       this.dismissAccept();
+      if (hostedPage()) this._handKeysBack();
     } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
       // Type-ahead: printable characters build a search phrase that selects a
       // window (like the ↑/↓ preview). preventDefault so Space/Enter can't also
@@ -2310,6 +2318,16 @@ class WebtmuxSidebar extends LitElement {
   // of the window list, and having Enter yank it shut was the one hole in that
   // promise: clicking a row (the mouse's version of the same accept) has always left
   // it open. So pinned + Enter commits and stays, exactly like the click.
+  // The keyboard back to the terminal (a native host's: its focus call takes the
+  // keyboard off the panel, host-input.js).
+  // After the render, since clearFilter / the in-place accept put the keyboard back on
+  // the panel once it has rendered (focusPanel).
+  _handKeysBack() {
+    this.updateComplete.then(() => {
+      try { this.unit?.focus(); } catch (e) { try { this.unit?.terminal?.focus(); } catch (_) {} }
+    });
+  }
+
   dismissAccept() {
     // Commit whatever the browse is sitting on. Window browsing is a preview now, so
     // this is the moment it becomes real (and enters the recents strip); a SESSION

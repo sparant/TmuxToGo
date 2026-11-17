@@ -94,6 +94,11 @@ const REGION_SIDE = { above: 'bottom', below: 'top', left: 'right', right: 'left
 //             keeps the toolbar with the terminals, as 'terminals' does (toolbar null).
 //   toolbarPlace  where the toolbar row went: 'panel', 'span', or null (with the
 //             terminals, in the page's column)
+//   overlay   true with profile.panelOverlay: the panel is drawn OVER the terminals.
+//             The terminal rectangle and chrome are then not cut by the region or the
+//             hinge: they are opts.keep's ({ terminal, chrome }: the layout the
+//             terminals had before, so nothing re-fits), or the inset box without one.
+//             'span' places nothing then (the row stays with the terminals).
 export const TOOLBAR_PLACES = Object.freeze(['terminals', 'panel', 'span']);
 
 // The part of `r` under the horizontal line `y` (null when nothing of it is).
@@ -104,7 +109,7 @@ function below(r, y) {
   return h > 0 ? { x: r.x, y, width: r.width, height: h } : null;
 }
 
-export function regionLayout(viewport, profile, { toolbarH = 44 } = {}) {
+export function regionLayout(viewport, profile, { toolbarH = 44, keep = null } = {}) {
   const W = Math.max(0, Number(viewport?.width) || 0);
   const H = Math.max(0, Number(viewport?.height) || 0);
   const insets = {};
@@ -156,7 +161,7 @@ export function regionLayout(viewport, profile, { toolbarH = 44 } = {}) {
     toolbar = { x: panel.x, y: panel.y, width: panel.width, height: T };
     panel = { x: panel.x, y: panel.y + T, width: panel.width, height: panel.height - T };
     place = 'panel';
-  } else if (profile?.toolbarPlace === 'span' && T > 0 && (side === 'left' || side === 'right')) {
+  } else if (profile?.toolbarPlace === 'span' && profile?.panelOverlay !== true && T > 0 && (side === 'left' || side === 'right')) {
     // The row across the whole inset box, the terminals and the panel under it.
     const row = { x: inner.x, y: inner.y, width: inner.width, height: Math.min(T, inner.height) };
     const rowB = row.y + row.height;
@@ -176,6 +181,13 @@ export function regionLayout(viewport, profile, { toolbarH = 44 } = {}) {
   // screen's edge, under a home indicator): the panel's background fills it, its content
   // keeps above it (--wt-panel-pad-bottom).
   const padBottom = Math.max(0, Math.min(panel.height, panel.y + panel.height - (H - insets.bottom)));
+  if (profile?.panelOverlay === true) {
+    return {
+      active: true, side, panel, padBottom, hinge: hingeOut, toolbar, toolbarPlace: place, overlay: true,
+      terminal: keep?.terminal ? { ...keep.terminal } : inner,
+      chrome: keep?.chrome ? { ...keep.chrome } : { ...insets },
+    };
+  }
   return {
     active: true,
     side,

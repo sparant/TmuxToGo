@@ -45,6 +45,15 @@
 // terminals, the panel and every piece of floating chrome have its room; with blocked
 // rectangles the rule runs with no row. Wherever toolbarPlace would put the row.
 //
+// THE PANEL OVER THE TERMINALS (the profile's `panelOverlay`): the region's rectangle
+// is drawn over the terminals instead of beside them. The terminals keep exactly the
+// layout they had (the last one computed without the flag, kept with its blocked
+// layout, for the same viewport), so nothing re-fits and tmux is not resized; the one
+// panel is moved — the same element, never rebuilt, so a focused field keeps its focus,
+// text and caret — into the new rectangle. For a host whose keyboard covers the
+// region: it sends the other half's rectangle with the flag while a panel's field has
+// the keyboard, and the region again without it after.
+//
 // WHEN THE REGION GOES (panelRegion: null, or one that misses the page), every panel
 // goes back to the placement and open state it had when the region came, with no
 // reload.
@@ -63,6 +72,7 @@ export function createPanelHost({ win = globalThis } = {}) {
   let blockedOn = false; // its variables are on the root
   let toolbarOn = false; // the toolbar-in-region variables are on the root
   let hiddenOn = false;  // the toolbar is hidden (html[data-wt-toolbar-hidden])
+  let kept = null;       // the terminals' layout without panelOverlay: { w, h, terminal, chrome, blocked }
   let manager = null;
   let shown = null;      // 'none' | 'sidebar' | 'preview' | 'expose' while active; null otherwise
   let saved = null;      // the panels' state from before the region came
@@ -213,10 +223,15 @@ export function createPanelHost({ win = globalThis } = {}) {
   };
 
   const relayout = () => {
-    layout = regionLayout(viewport(), profile);
+    const vp = viewport();
+    const over = profile?.panelOverlay === true;
+    const keep = over && kept && kept.w === vp.width && kept.h === vp.height ? kept : null;
+    layout = regionLayout(vp, profile, { keep });
     // With the toolbar in the region the terminal side has no toolbar row to flow.
-    // Nor with the toolbar hidden.
-    blocked = blockedLayout(viewport(), layout, profile?.blocked, layout.toolbar || profile?.toolbarHidden ? { toolbarH: 0 } : undefined);
+    // Nor with the toolbar hidden. Over the terminals: theirs, as it was.
+    if (keep) blocked = keep.blocked;
+    else blocked = blockedLayout(vp, layout, profile?.blocked, layout.toolbar || profile?.toolbarHidden ? { toolbarH: 0 } : undefined);
+    if (!over) kept = { w: vp.width, h: vp.height, terminal: layout.terminal, chrome: layout.chrome, blocked };
     writeVars();
     sync();
   };

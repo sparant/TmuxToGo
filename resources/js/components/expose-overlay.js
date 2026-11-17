@@ -1388,12 +1388,21 @@ class WebtmuxExpose extends LitElement {
     // the keys back), Enter and the up/down moves are Exposé's.
     const field = this._filterField();
     if (field && e.composedPath?.()[0] === field) {
+      // In a native host's web view (html[data-wt-hosted]) the field's keys come from
+      // the host's keyboard, and leaving the field is how the host learns the user is
+      // done (inputTarget back to 'terminal'): Escape clears the filter AND leaves it,
+      // Enter leaves it even with no tile to pick.
+      const hosted = document.documentElement.hasAttribute('data-wt-hosted');
+      const leave = () => { field.blur(); if (this.region) { this._keys = false; this.manager?.focusedView?.focus?.(); } };
       if (e.key === 'Escape') {
-        if (this._searchWords.some((w) => w !== '')) this._setSearch([]);
-        else { field.blur(); if (this.region) { this._keys = false; this.manager?.focusedView?.focus?.(); } else this.closeOverlay(); }
+        const filtered = this._searchWords.some((w) => w !== '');
+        if (filtered) this._setSearch([]);
+        if (filtered && hosted) leave();
+        else if (!filtered) { field.blur(); if (this.region) { this._keys = false; this.manager?.focusedView?.focus?.(); } else this.closeOverlay(); }
       } else if (e.key === 'Enter') {
         const t = tiles[this._cursor] || tiles[0];
         if (t) { field.blur(); this._selectWindow(t.dataset.window, t.dataset.session); }
+        else if (hosted) leave();
       } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         this._moveCursor(e.key === 'ArrowDown' ? colsPerRow(tiles) : -colsPerRow(tiles), tiles);
       } else {

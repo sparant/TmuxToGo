@@ -1275,7 +1275,7 @@ nothing version 1 defined. This page says `bridge: 2`.
                    "key", "text", "paste", "setExpose", "setPreviewShown", "setLastUsed"],
       "features": ["panelRegion", "profileEcho", "statusOpen", "blocked", "sidebarMode",
                    "toolbarPlace", "panelLastUsed", "toolbarSpan", "toolbarHidden", "overlayState",
-                   "lastUsedOverlay", "settings", "openSettings", "theme"],
+                   "lastUsedOverlay", "panelOverlay", "settings", "openSettings", "theme"],
       "theme": { "name": "linen", "dark": false, "background": "#f5efe3", "…": "…" },
       "state": { "copyMode": false, "bufferCount": 0, "sidebarOpen": false, "toolsOpen": false,
                  "previewCount": 0, "previewHidden": false, "link": "live", "panel": null,
@@ -1286,7 +1286,7 @@ nothing version 1 defined. This page says `bridge: 2`.
                    "panelRegion": null, "hinge": null,
                    "blocked": [{ "x": 382, "y": 0, "width": 84, "height": 82 }],
                    "hostInput": true, "sidebar": "floating", "toolbarPlace": "terminals",
-                   "toolbarHidden": false },
+                   "toolbarHidden": false, "panelOverlay": false },
       "layout": { "viewport": { "width": 466, "height": 562 },
                   "toolbar": { "x": 0, "y": 0, "width": 382, "height": 82 },
                   "terminal": { "x": 0, "y": 82, "width": 466, "height": 480 },
@@ -1309,7 +1309,8 @@ nothing version 1 defined. This page says `bridge: 2`.
     *Toolbar hidden*) and `overlayState` (the `setExpose` and `setPreviewShown` commands and
     the `exposeOpen` state field; see *Overlays on and off*) and `lastUsedOverlay` (the
     `setLastUsed` command and the `lastUsedOpen` state field; see *Last used as an
-    overlay*). A page without
+    overlay*) and `panelOverlay` (the profile field acts; see *Panel over the
+    terminals*). A page without
     one of them in `features` lacks it: no `profile` message, no `statusOpen` in the state
     (treat it as unknown), `blocked` is ignored (send `insets` that clear the
     obstacles instead), `sidebar` is ignored (the sidebar follows the user's saved
@@ -1321,7 +1322,8 @@ nothing version 1 defined. This page says `bridge: 2`.
     commands answer `false` and there is no `exposeOpen` (press the ⌃⌥F / ⌃⌥H chords
     with `key` instead, and treat the overlay's state as unknown); without
     `lastUsedOverlay`, `setLastUsed` answers `false` (do not offer Last used outside a
-    region).
+    region); without `panelOverlay` the field is ignored (a rectangle sent with it cuts the
+    terminals as any region does: do not move the region while a panel field is typed in).
   - `state`, whenever one of the fields changes, by any route (the page's own buttons, a
     keyboard chord, tmux, the server, or a command): at most one per animation frame (with
     a 100 ms fallback while no frames are drawn), never one equal to the last one sent, and
@@ -1377,6 +1379,7 @@ overlay; in a panel region they are the panel instead, `panel: "lastUsed"`, and 
 | `sidebar` | `saved`, `floating` | `saved` | `floating`: the windows sidebar always floats and auto-hides (see *Sidebar mode*) |
 | `hostSettings` | array of settings group ids | `[]` | feature `settings`: the page stops drawing those groups' settings, the host draws them (see *Settings*) |
 | `toolbarPlace` | `terminals`, `panel`, `span` | `terminals` | `panel`: with a usable `panelRegion`, the toolbar row is the top of the region and the terminals get their side whole (see *Toolbar in the region*); `span` (feature `toolbarSpan`): with a usable `panelRegion` beside the terminals, the row spans the whole width above both (see *Toolbar across the split*) |
+| `panelOverlay` | `true`, `false` | `false` | feature `panelOverlay`: `true` draws the `panelRegion` over the terminals, which keep the layout they had (see *Panel over the terminals*) |
 | `toolbarHidden` | `true`, `false` | `false` | feature `toolbarHidden`: `true` draws no toolbar row and keeps no room for it, wherever `toolbarPlace` would put it (see *Toolbar hidden*) |
 
 **The applied profile** (`profileEcho`: `hello.profile`, the `profile` message, `getProfile()`)
@@ -1384,7 +1387,7 @@ has every field above, each sanitised: an unknown `toolbar` is `full`; `hostCont
 the known names once each, in the table's order; an inset that is not a positive finite number
 is `0`; a rectangle without four finite numbers, or with a negative size, is `null`;
 `sidebar` is `saved` unless it is exactly `floating`; `toolbarPlace` is `terminals`
-unless it is exactly `panel` or `span`; `toolbarHidden` is `false` unless it is exactly `true`;
+unless it is exactly `panel` or `span`; `toolbarHidden` and `panelOverlay` are `false` unless exactly `true`;
 `blocked` keeps, in order, at most the first 8 rectangles that have four finite numbers and a
 size above 0 (others are dropped). Unknown fields are dropped. Rectangles are echoed as sent,
 not clipped: clipping depends on the viewport, which can change without a new profile, so the
@@ -1595,6 +1598,34 @@ in another placement. Code: `resources/js/components/last-used-panel.js`.
   closes it without a pick. The tiles' slides (scrub, flick) are the panel's. The keyboard
   stays where it was.
 - *`lastUsedOpen`* (state) follows every opening and closing, by any route.
+
+**Panel over the terminals** (feature `panelOverlay`). For the top-and-bottom fold, where
+the host's keyboard comes up over the bottom half — the panel's half: while a panel's text
+field (Exposé's filter) or the windows sidebar's type-ahead has the keyboard, the host
+moves the panel to the top half, over the terminals, and back when the keyboard goes.
+Code: `resources/js/panel-region.js` (`regionLayout`'s `overlay`, `keep`),
+`resources/js/panel-host.js`.
+
+- *`panelOverlay: true`*, with a usable `panelRegion`: the region is drawn OVER the
+  terminals instead of beside them. The terminals keep exactly the layout they had under
+  the last profile without the field (same viewport): no re-fit, no tmux resize — they are
+  covered. `layout.terminal` stays that; `layout.panel` is the new rectangle. Without such
+  a layout (the field in the init profile, or after a viewport change) the terminals take
+  the inset box, uncut.
+- *The panel is moved, not rebuilt*: the same element is placed in the new rectangle, so a
+  focused field keeps its focus, text and caret, Exposé its filter, cursor tile and scroll,
+  the sidebar its filter and scroll; `inputTarget` stays `field` throughout. `toolbarPlace:
+  'panel'` keeps the toolbar row at the top of the region wherever it is (unless
+  `toolbarHidden`); `'span'` places nothing while the field is set.
+- *Typical use*: on `inputTarget: field` with a panel shown, send the top half's rectangle
+  with `panelOverlay: true`; on `inputTarget: terminal`, send the bottom half again without
+  it.
+- *Leaving the field* (hosted, `html[data-wt-hosted]`): Enter in Exposé's filter picks the
+  cursor's (or the first) tile as before and leaves the field — also with no tile to pick;
+  Escape clears a filter and leaves the field in one press (then, empty, it hands the keys
+  back as before). In the windows sidebar Enter accepts the window as before and hands the
+  keyboard back to the terminal; Escape with a type-ahead filter clears it and hands the
+  keyboard back. So `inputTarget` goes to `terminal` and the host restores its layout.
 
 **Blocked rectangles.** For obstacles that are not a whole edge: a camera housing, a lens, a
 cut-out, when the app lets the web view draw under them. Before this the only tool was

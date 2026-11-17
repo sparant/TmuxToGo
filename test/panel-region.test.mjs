@@ -446,3 +446,21 @@ test('toolbarHidden: no row in the region or across the split; the panel or the 
   assert.deepEqual(s.terminal, { x: 0, y: 0, width: 471, height: 669 });
   assert.deepEqual(s.panel, LAPTOP_REGION);
 });
+
+test('panelOverlay: the panel is the rectangle given, over the terminals, which keep the layout they had', () => {
+  const book = { insets: Z, panelRegion: BOOK_REGION, hinge: BOOK_HINGE };
+  const before = regionLayout(BOOK, book);
+  const top = { x: 0, y: 0, width: 669, height: 471 };
+  const L = regionLayout(BOOK, { ...book, panelRegion: top, panelOverlay: true }, { keep: before });
+  assert.equal(L.overlay, true);
+  assert.deepEqual(L.panel, top);
+  assert.deepEqual(L.terminal, before.terminal, 'not cut by the top rectangle: as before');
+  assert.deepEqual(L.chrome, before.chrome);
+  const fresh = regionLayout(BOOK, { ...book, panelRegion: top, panelOverlay: true });
+  assert.deepEqual(fresh.terminal, { x: 0, y: 0, width: 669, height: 951 }, 'nothing kept: the inset box, uncut');
+  const row = regionLayout(BOOK, { ...book, panelRegion: top, panelOverlay: true, toolbarPlace: 'panel' }, { keep: before });
+  assert.deepEqual(row.toolbar, { x: 0, y: 0, width: 669, height: 44 }, 'the row goes with the region');
+  assert.deepEqual(row.panel, { x: 0, y: 44, width: 669, height: 427 });
+  const hid = regionLayout(BOOK, { ...book, panelRegion: top, panelOverlay: true, toolbarPlace: 'panel', toolbarHidden: true }, { keep: before });
+  assert.equal(hid.toolbar, null);
+});

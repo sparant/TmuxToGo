@@ -401,3 +401,29 @@ test('toolbarHidden: the attribute and a zero toolbar height wherever the row wo
   ph.apply(NONE);
   assert.equal(vars['--wt-toolbar-h'], undefined);
 });
+
+test('panelOverlay: the panel moves to the rectangle, the terminals keep their insets, the panel is not re-entered', () => {
+  const { win, vars } = fakeWin();
+  const ph = createPanelHost({ win });
+  const m = fakeManager(win);
+  ph.apply(BOOK);
+  ph.attach(m, () => {});
+  ph.show('expose');
+  const before = { ...vars };
+  let reopened = 0;
+  const open0 = m.expose.openOverlay.bind(m.expose);
+  m.expose.openOverlay = () => { reopened++; open0(); };
+  const close0 = m.expose.closeOverlay.bind(m.expose);
+  m.expose.closeOverlay = () => { reopened++; close0(); };
+  ph.apply({ ...BOOK, panelRegion: { x: 0, y: 0, width: 669, height: 471 }, panelOverlay: true });
+  assert.equal(vars['--wt-panel-y'], '0px');
+  assert.equal(vars['--wt-panel-h'], '471px');
+  for (const s of ['top', 'right', 'bottom', 'left']) assert.equal(vars[`--wt-host-inset-${s}`], before[`--wt-host-inset-${s}`], s);
+  assert.equal(ph.panel, 'expose');
+  assert.equal(m.expose.open, true);
+  ph.apply(BOOK);
+  assert.equal(vars['--wt-panel-y'], '481px');
+  assert.equal(vars['--wt-host-inset-bottom'], before['--wt-host-inset-bottom']);
+  assert.equal(reopened, 0, 'Exposé was never closed or reopened');
+  assert.deepEqual(ph.echo.terminal, { x: 0, y: 44, width: 669, height: 427 });
+});
