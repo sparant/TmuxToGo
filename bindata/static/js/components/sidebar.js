@@ -365,6 +365,35 @@ class WebtmuxSidebar extends LitElement {
       row-gap: 4px;
       align-items: start;
     }
+    /* The session|all switch (the only one drawn in the region) rides the first
+       heading's line instead of taking a row: right-aligned at its natural size, the
+       heading kept left and vertically centred against it. The row has no height of
+       its own, so the list starts right under that line. */
+    :host(.wt-panel-region) .mode-row {
+      position: absolute;
+      top: 0;
+      right: 0;
+      margin: 0;
+      z-index: 1;
+    }
+    :host(.wt-panel-region) .mode-row .mode-toggles { flex-wrap: nowrap; }
+    :host(.wt-panel-region) .mode-row .mode-toggles .mode-btn.seg {
+      flex: 0 0 auto;
+      width: max-content;
+      min-width: 102px;   /* the width the switch has in a desktop sidebar's row of three */
+      min-height: 28px;
+    }
+    :host(.wt-panel-region) .mode-row .mode-toggles .mode-btn.seg > span {
+      display: flex;
+      align-items: center;
+    }
+    :host(.wt-panel-region) .mode-row + h3 {
+      display: flex;
+      align-items: center;
+      min-height: 30px;
+      padding-right: 118px;
+      box-sizing: border-box;
+    }
     :host(.wt-panel-region) .window-tabs > * { min-width: 0; }
     :host(.wt-panel-region) .window-tabs > .plus-row { grid-column: 1 / -1; }
 

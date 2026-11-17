@@ -78,6 +78,15 @@
 // (no --wt-panel-pad-bottom) and BREAK=switches (the switches drawn in the region) must
 // each fail part 7.
 //
+// Part 8 — the session|all switch rides the first heading's line in the region (wide 585 px
+// region and the ~371 px side-by-side half, session and all views): same row as the heading
+// (centres within 4 px), right-aligned inside the sidebar, at its natural width (the width
+// of its two labels, as drawn on a desktop sidebar), under half the row, at least 28 px
+// tall; the heading is not clipped; the first window row is higher than with the switch on
+// a row of its own (before/after printed); a tap on "all" still switches the list; out of
+// the region the desktop sidebar is as before. BREAK=fullrow serves sidebar.js without the
+// inline rules (the full-row switch): part 8 must fail.
+//
 // BREAK=layout serves panel-host.js with the region's insets not applied (only the
 // host's own): part 1 must then fail. BREAK=placement serves it with the panels' region
 // placement switched off: part 2 must then fail. Run exactly like run.sh does, with
@@ -237,6 +246,13 @@ async function newPage(browser, opts, profile, errors) {
     await ctx.route('**/js/components/sidebar.js', async (route) => {
       const res = await route.fetch();
       const body = (await res.text()).replace('display: grid;\n      grid-template-columns: repeat(auto-fill, minmax(max(260px, calc((100% - 16px) / 2)), 1fr));', 'display: block;');
+      await route.fulfill({ response: res, body });
+    });
+  }
+  if (process.env.BREAK === 'fullrow') {
+    await ctx.route('**/js/components/sidebar.js', async (route) => {
+      const res = await route.fetch();
+      const body = (await res.text()).split(':host(.wt-panel-region) .mode-row').join(':host(.nowhere) .mode-row');
       await route.fulfill({ response: res, body });
     });
   }
@@ -909,6 +925,96 @@ async function part7(browser, errors) {
   await ctx.close();
 }
 
+
+// ---- part 8: the session|all switch on the first heading's line ------------------------------
+
+async function part8(browser, errors) {
+  const look = () => {
+    const sb = window.splitManager.sidebar;
+    const root = sb.renderRoot;
+    const box = (e) => { if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height, cy: r.top + r.height / 2, r: r.right }; };
+    const btn = [...root.querySelectorAll('.mode-toggles .mode-btn.seg')][0];
+    const h3 = root.querySelector('.sidebar-content h3');
+    const row = root.querySelector('.window-tab[data-widx]');
+    const spans = btn ? [...btn.children] : [];
+    // natural width: each label's max-content, plus the divider and borders
+    const textR = (() => { if (!h3) return null; const rg = document.createRange(); rg.selectNodeContents(h3); return rg.getBoundingClientRect().right; })();
+    const natural = spans.reduce((a, sp) => { const o = sp.style.cssText; sp.style.flex = '0 0 auto'; const w = sp.getBoundingClientRect().width; sp.style.cssText = o; return a + w; }, 0) + 2 + 1;
+    return {
+      sw: box(btn), h3: box(h3), heading: h3 && h3.textContent.trim(), textR, clipped: h3 ? h3.scrollWidth > h3.clientWidth + 1 : null,
+      row: box(row), content: box(root.querySelector('.sidebar-content')), host: box(sb), natural,
+      text: spans.map((x) => x.textContent), on: spans.map((x) => x.classList.contains('on')), label: btn && btn.getAttribute('aria-pressed'),
+    };
+  };
+  let desktopW = null;
+  {
+    const { ctx, page } = await newPage(browser, { viewport: { width: 1100, height: 720 } }, null, errors);
+    await page.goto(URL, { waitUntil: 'domcontentloaded' });
+    await sleep(3000);
+    await page.evaluate(() => { const sb = window.splitManager.sidebar; if (sb.collapsed) sb.toggleCollapsed(); });
+    await sleep(800);
+    const D = await page.evaluate(look);
+    desktopW = D;
+    check('desktop (no region): the switch is drawn in the mode row, not beside a heading', !!D.sw && D.sw.h >= 28 && !!D.h3 && D.sw.y < D.h3.y,
+      `switch ${D.sw && Math.round(D.sw.w)}x${D.sw && Math.round(D.sw.h)} stretched in a row of three; natural ${Math.round(D.natural)}`);
+    await ctx.close();
+  }
+  const cases = [
+    { label: 'wide 585', width: 585 },
+    { label: 'narrow 371', width: 371 },
+  ];
+  for (const c of cases) {
+    const vp = { width: 669, height: 951 };
+    const prof = { toolbar: 'recents', hostControls: ['status', 'tools', 'mode'], insets: { top: 82, right: 0, bottom: 34, left: 0 },
+      panelRegion: { x: 0, y: 496, width: c.width, height: 421 }, hinge: { x: 0, y: 455, width: 669, height: 40 }, toolbarPlace: 'panel' };
+    const { ctx, page } = await newPage(browser, { viewport: vp, deviceScaleFactor: 2, isMobile: true, hasTouch: true }, prof, errors);
+    await page.goto(URL, { waitUntil: 'domcontentloaded' });
+    await sleep(3500);
+    await cmd(page, 'showPanel', 'sidebar');
+    await sleep(1200);
+    for (const mode of ['session', 'all']) {
+      await page.evaluate((m) => { const sb = window.splitManager.sidebar; sb.treeView = m === 'all'; }, mode);
+      await sleep(900);
+      const A = await page.evaluate(look);
+      // The same list with the switch on a row of its own (the old layout), for the before figure.
+      await page.evaluate(() => {
+        const st = document.createElement('style'); st.id = 'wt-old';
+        st.textContent = '.mode-row{position:static!important;margin:0 0 12px!important}.mode-row .mode-btn.seg{width:100%!important;flex:1 1 auto!important}.mode-row+h3{display:block!important;min-height:0!important;padding-right:0!important}';
+        window.splitManager.sidebar.renderRoot.appendChild(st);
+      });
+      await sleep(300);
+      const B = await page.evaluate(look);
+      await page.evaluate(() => window.splitManager.sidebar.renderRoot.getElementById?.('wt-old')?.remove() || window.splitManager.sidebar.renderRoot.querySelector('#wt-old')?.remove());
+      const tag = `${c.label}/${mode}`;
+      const dy = Math.abs(A.sw.cy - A.h3.cy);
+      check(`${tag}: the switch is on the first heading's row ("${A.heading}"), centres ${dy.toFixed(1)} px apart`, dy <= 4 && A.sw.x > A.h3.x, JSON.stringify({ sw: A.sw, h3: A.h3 }));
+      check(`${tag}: right-aligned inside the sidebar`, Math.abs(A.content.r - A.sw.r) <= 2 && A.sw.r <= A.host.r, `switch right ${Math.round(A.sw.r)}, content right ${Math.round(A.content.r)}`);
+      check(`${tag}: desktop size ${Math.round(A.sw.w)} px (desktop sidebar ${Math.round(desktopW.sw.w)}, its labels ${Math.round(A.natural)}), under half the row, ≥ 28 px tall`,
+        Math.abs(A.sw.w - desktopW.sw.w) <= 4 && A.sw.w >= A.natural - 1 && A.sw.w < A.content.w / 2 && A.sw.h >= 28, `${Math.round(A.sw.w)}x${Math.round(A.sw.h)} in ${Math.round(A.content.w)}`);
+      check(`${tag}: the heading is not clipped and clears the switch`, A.clipped === false && A.textR <= A.sw.x - 4 && A.h3.h >= 28, `heading text ends at x ${Math.round(A.textR)}, switch starts at x ${Math.round(A.sw.x)}`);
+      const gain = B.row.y - A.row.y;
+      check(`${tag}: the first window row is higher by about the removed row (before ${Math.round(B.row.y)} → after ${Math.round(A.row.y)}, ${Math.round(gain)} px)`,
+        gain >= 20 && gain <= 60, String(gain));
+      if (mode === 'session' && c.label.startsWith('wide')) {
+        await page.screenshot({ path: '/src/screenshots/verify/sidebar-inline-switch.png' });
+        // A tap on "all" still switches the list (session → all view).
+        const before = await page.evaluate(() => window.splitManager.sidebar.treeView);
+        const pt = await page.evaluate(() => {
+          const sp = [...window.splitManager.sidebar.renderRoot.querySelectorAll('.mode-toggles .seg > span')][1].getBoundingClientRect();
+          return { x: sp.left + sp.width / 2, y: sp.top + sp.height / 2 };
+        });
+        await page.touchscreen.tap(pt.x, pt.y);
+        await sleep(700);
+        const after = await page.evaluate(() => window.splitManager.sidebar.treeView);
+        check(`${tag}: a tap on "all" switches the list`, before === false && after === true, `${before} → ${after}`);
+        await page.evaluate(() => { window.splitManager.sidebar.treeView = false; });
+        await sleep(600);
+      }
+    }
+    await ctx.close();
+  }
+}
+
 (async () => {
   require('fs').mkdirSync('/src/screenshots/verify', { recursive: true });
   const browser = await chromium.launch();
@@ -925,6 +1031,7 @@ async function part7(browser, errors) {
   await part5(browser, errors);
   await part6(browser, errors);
   await part7(browser, errors);
+  await part8(browser, errors);
   check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
   await browser.close();
   const bad = results.filter((r) => !r.ok);
