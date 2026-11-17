@@ -135,3 +135,33 @@ test("the tray's buttons run the tools through the registry (one code path)", ()
   const sm = readFileSync(new URL('../resources/js/split-manager.js', import.meta.url), 'utf8');
   assert.ok(sm.includes("settings.run('tools.find')"), '⌃⌥S opens the find field through tools.find');
 });
+
+test('each tool names a system symbol; Pin and Show follow the state', () => {
+  const { s, tb } = make({ previewCount: 1 });
+  const sym = () => Object.fromEntries(s.snapshot().entries.map((x) => [x.id, x.symbol]));
+  assert.deepEqual(sym(), {
+    'tools.shortcuts': 'keyboard', 'tools.find': 'magnifyingglass', 'tools.split': 'rectangle.split.2x1',
+    'tools.expose': 'square.grid.2x2', 'tools.reader': 'text.alignleft', 'tools.save': 'square.and.arrow.down',
+    'tools.history': 'clock.arrow.circlepath', 'tools.addFocused': 'pin', 'tools.togglePreview': 'eye.slash',
+    'tools.clearRecents': 'xmark.circle',
+  });
+  tb.previewHasFocused = true; tb.previewHidden = true;
+  assert.equal(sym()['tools.addFocused'], 'pin.slash');
+  assert.equal(sym()['tools.togglePreview'], 'eye');
+});
+
+test('on: Exposé, and the save and scrollback forms while shown; the others carry no mark', () => {
+  const { s, m, tb } = make();
+  const on = () => Object.fromEntries(s.snapshot().entries.filter((x) => 'on' in x).map((x) => [x.id, x.on]));
+  assert.deepEqual(on(), { 'tools.expose': false, 'tools.save': false, 'tools.history': false });
+  m.expose.open = true;
+  tb.saveOpen = true;
+  assert.deepEqual(on(), { 'tools.expose': true, 'tools.save': false, 'tools.history': false }, 'a form is shown only with the tray out');
+  tb.toolsOpen = true;
+  assert.equal(on()['tools.save'], true);
+  tb.saveOpen = false; tb.historyOpen = true;
+  assert.deepEqual(on(), { 'tools.expose': true, 'tools.save': false, 'tools.history': true });
+  const rev = s.snapshot().rev;
+  tb.historyOpen = false;
+  assert.equal(s.snapshot().rev, rev + 1, 'a form closing changes the snapshot: the host is told');
+});

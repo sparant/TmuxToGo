@@ -18,8 +18,11 @@
 //     run(deps, value, ctx) → true | false                    (an action; `value`
 //                                   one of its `options` when it has them, or
 //                                   undefined; `ctx` from the page's own caller)
-//     applies?(deps) → { applies, reason } }
-// `label`, `help`, `options`, `min`, `max` and `step` may also be functions of deps,
+//     applies?(deps) → { applies, reason },
+//     symbol? (a system symbol name a native host may draw beside the label),
+//     on?(deps) → true | false   (an action that shows or hides something: true
+//                                  while it is shown, so a host can mark the item) }
+// `label`, `help`, `options`, `min`, `max`, `step` and `symbol` may also be functions of deps,
 // read at each snapshot and each set (a probed font list, a size limit that follows
 // the window, a menu item that says Show or Hide): the host always sees plain values.
 // `deps` is { stateStore, manager, panel } — the manager and the panel reader are
@@ -45,7 +48,7 @@ export const CURRENTS = Object.freeze(['expose', 'sidebar', 'preview', 'terminal
 // The page's groups, in the order a host lists them. 03–07 each add one line.
 export const GROUPS = Object.freeze([exposeGroup, sidebarGroup, previewGroup, terminalGroup, tmuxGroup, toolbarGroup, toolsGroup]);
 
-const DYNAMIC_FIELDS = ['label', 'help', 'options', 'min', 'max', 'step'];
+const DYNAMIC_FIELDS = ['label', 'help', 'options', 'min', 'max', 'step', 'symbol'];
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const sameValue = (a, b) => a === b || (Number.isNaN(a) && Number.isNaN(b));
 
@@ -88,6 +91,8 @@ function checkDef(group, def) {
     throw new Error(`${where}: needs read() and write()`);
   }
   if (def.kind === 'choice' && typeof def.options !== 'function' && (!Array.isArray(def.options) || !def.options.length)) throw new Error(`${where}: a choice needs options`);
+  if (def.on !== undefined && (def.kind !== 'action' || typeof def.on !== 'function')) throw new Error(`${where}: on() is for an action`);
+  if (def.symbol !== undefined && typeof def.symbol !== 'function' && typeof def.symbol !== 'string') throw new Error(`${where}: a symbol is a name`);
   return def;
 }
 
@@ -159,6 +164,10 @@ export function createSettings({ groups = GROUPS, deps = {} } = {}) {
     e.applies = a.applies;
     if (!a.applies && a.reason) e.reason = a.reason;
     e.inView = def.inView === true;
+    if (typeof def.symbol === 'string' && def.symbol) e.symbol = def.symbol;
+    if (def.kind === 'action' && typeof def.on === 'function') {
+      try { e.on = def.on(d) === true; } catch { /* left out: the host draws no mark */ }
+    }
     return e;
   };
 

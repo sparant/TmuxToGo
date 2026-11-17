@@ -18,6 +18,11 @@
 // The forms (find, save, scrollback buffer, the split chooser) live in the tray, so
 // an action that opens one opens the tray too, as the page's own ⌃⌥S always has.
 // Copy mode and the sidebar toggle are native buttons already: not here.
+//
+// For a native menu each entry names a system symbol (`symbol`; Pin / Unpin and
+// Show / Hide follow the state, as their labels do), and the tools that show and
+// hide something say whether it is shown (`on`): Exposé, and the save and
+// scrollback forms (shown only while the tray they hang in is out).
 
 const tbOf = (deps) => deps?.manager?.toolbar || null;
 const mOf = (deps) => deps?.manager || null;
@@ -46,7 +51,7 @@ export const toolsGroup = Object.freeze({
   label: 'Tools',
   entries: () => [
     {
-      id: 'tools.shortcuts', label: 'Keyboard shortcuts', kind: 'action', scope: 'device',
+      id: 'tools.shortcuts', label: 'Keyboard shortcuts', kind: 'action', scope: 'device', symbol: 'keyboard',
       run: call((deps) => {
         const s = mOf(deps)?.shortcuts;
         if (typeof s?.toggle !== 'function') return false;
@@ -54,7 +59,7 @@ export const toolsGroup = Object.freeze({
       }),
     },
     {
-      id: 'tools.find', label: 'Find in the scrollback', kind: 'action', scope: 'device',
+      id: 'tools.find', label: 'Find in the scrollback', kind: 'action', scope: 'device', symbol: 'magnifyingglass',
       help: 'Opens the find field over the focused pane.',
       run: call((deps) => {
         const tb = tbOf(deps);
@@ -63,7 +68,7 @@ export const toolsGroup = Object.freeze({
       }),
     },
     {
-      id: 'tools.split', label: 'Split view', kind: 'action', scope: 'device',
+      id: 'tools.split', label: 'Split view', kind: 'action', scope: 'device', symbol: 'rectangle.split.2x1',
       help: 'Split the focused view, or add a view across the whole screen.',
       options: splitOptions,
       run: call((deps, value) => {
@@ -83,7 +88,8 @@ export const toolsGroup = Object.freeze({
       }),
     },
     {
-      id: 'tools.expose', label: 'Exposé', kind: 'action', scope: 'device',
+      id: 'tools.expose', label: 'Exposé', kind: 'action', scope: 'device', symbol: 'square.grid.2x2',
+      on: (deps) => !!mOf(deps)?.expose?.open,
       help: 'Every window at once, live.',
       run: call((deps) => {
         const ex = mOf(deps)?.expose;
@@ -92,7 +98,7 @@ export const toolsGroup = Object.freeze({
       }),
     },
     {
-      id: 'tools.reader', label: 'Scrollback reader', kind: 'action', scope: 'device',
+      id: 'tools.reader', label: 'Scrollback reader', kind: 'action', scope: 'device', symbol: 'text.alignleft',
       help: "Read the focused pane's history in its place.",
       run: call((deps) => {
         const m = mOf(deps);
@@ -101,7 +107,8 @@ export const toolsGroup = Object.freeze({
       }),
     },
     {
-      id: 'tools.save', label: 'Save & transfer…', kind: 'action', scope: 'device',
+      id: 'tools.save', label: 'Save & transfer…', kind: 'action', scope: 'device', symbol: 'square.and.arrow.down',
+      on: (deps) => !!(tbOf(deps)?.toolsOpen && tbOf(deps)?.saveOpen),
       help: "Save the focused pane's buffer, or move files to and from the machine tmux runs on.",
       run: call((deps) => {
         const tb = tbOf(deps);
@@ -111,7 +118,8 @@ export const toolsGroup = Object.freeze({
       }),
     },
     {
-      id: 'tools.history', label: 'Scrollback buffer…', kind: 'action', scope: 'device',
+      id: 'tools.history', label: 'Scrollback buffer…', kind: 'action', scope: 'device', symbol: 'clock.arrow.circlepath',
+      on: (deps) => !!(tbOf(deps)?.toolsOpen && tbOf(deps)?.historyOpen),
       help: "The focused window's history size, its default, and clearing it.",
       run: call((deps) => {
         const tb = tbOf(deps);
@@ -122,6 +130,7 @@ export const toolsGroup = Object.freeze({
     },
     {
       id: 'tools.addFocused', kind: 'action', scope: 'shared',
+      symbol: (deps) => (tbOf(deps)?.previewHasFocused ? 'pin.slash' : 'pin'),
       label: (deps) => (tbOf(deps)?.previewHasFocused ? 'Unpin the focused window' : 'Pin the focused window'),
       run: call((deps) => {
         const m = mOf(deps);
@@ -131,6 +140,7 @@ export const toolsGroup = Object.freeze({
     },
     {
       id: 'tools.togglePreview', kind: 'action', scope: 'shared',
+      symbol: (deps) => (tbOf(deps)?.previewHidden ? 'eye' : 'eye.slash'),
       label: (deps) => (tbOf(deps)?.previewHidden ? 'Show pinned windows' : 'Hide pinned windows'),
       applies: (deps) => (tbOf(deps)?.previewCount ? { applies: true } : { applies: false, reason: 'No pinned windows' }),
       run: call((deps) => {
@@ -140,7 +150,7 @@ export const toolsGroup = Object.freeze({
       }),
     },
     {
-      id: 'tools.clearRecents', label: 'Clear the recents strip…', kind: 'action', scope: 'shared',
+      id: 'tools.clearRecents', label: 'Clear the recents strip…', kind: 'action', scope: 'shared', symbol: 'xmark.circle',
       help: 'Asks first. The windows keep running; only the strip forgets them.',
       applies: (deps) => (tbOf(deps)?.recentTotal ? { applies: true } : { applies: false, reason: 'The strip is empty' }),
       // `ctx.anchor`: the control that asked (the page's ✕ or menu item); the

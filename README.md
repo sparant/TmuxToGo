@@ -1829,6 +1829,11 @@ same value are the same write and the same message.
   | `text` | a string of at most `maxLength` | `placeholder`, `maxLength` (optional) |
   | `action` | `null` | `options: [{ value, label }]` when it takes a value (run with `runAction`) |
 
+  Optional on any entry: `symbol`, a system symbol name (Apple's SF Symbols) a native host may
+  draw beside the label (ignore a name your system does not have; it can change with the state).
+  Optional on an action that shows and hides something: `on`, `true` while it is shown (a
+  native menu marks the item; running the action again hides it).
+
   Ignore an entry of a kind you do not know and fields you do not know. `options`, `min` and
   `max` can change from one message to the next (a limit that follows the window's size, a
   list probed in this browser): draw from the latest.
@@ -1907,9 +1912,13 @@ same value are the same write and the same message.
   false` with no pinned windows), `tools.clearRecents` (asks in the page; `applies:
   false` with the strip empty). The labels of `tools.addFocused` and `tools.togglePreview`
   follow the state (Pin / Unpin, Show / Hide). The page's tray buttons run the same entries.
-  The forms live in the tray, so an action that opens one puts the tray out too. With `tools`
+  The forms live in the tray, so an action that opens one puts the tray out too (`toolsOpen`
+  in the state; `command('toggleTools')` folds it away again). With `tools`
   in `hostSettings` the page's ⋯ button is not drawn; `command('toggleTools')` still puts the
-  tray out.
+  tray out. Every tool has a `symbol` (`keyboard`, `magnifyingglass`, `rectangle.split.2x1`,
+  `square.grid.2x2`, `text.alignleft`, `square.and.arrow.down`, `clock.arrow.circlepath`,
+  `pin` / `pin.slash`, `eye.slash` / `eye`, `xmark.circle`); `tools.expose` (Exposé open),
+  `tools.save` and `tools.history` (their form shown) have `on`.
 
 **Theme** (feature `theme`, still `bridge: 2`). So that a host can paint its own chrome
 (the bars and insets around the web view, its buttons, its status bar) to match the page,

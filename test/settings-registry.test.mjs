@@ -230,3 +230,28 @@ test('options, min, max and step may be functions of deps, read at each snapshot
   assert.deepEqual(bad.entry('b.c').options, [], 'a failing reader gives no options, not a throw');
   assert.equal(bad.set('b.c', 'a'), false);
 });
+
+test('symbol and on: optional fields a native menu draws (a symbol may follow the state)', () => {
+  const box = { shown: false };
+  const s = createSettings({
+    groups: [testGroup(box, {
+      entries: [
+        { id: 't.show', label: 'Show', kind: 'action', scope: 'device', symbol: (d) => (d.flag ? 'eye.slash' : 'eye'), on: () => box.shown, run: () => true },
+        { id: 't.icon', label: 'Icon', kind: 'toggle', scope: 'device', symbol: 'star', ...{ read: () => true, write: () => true } },
+        { id: 't.bad', label: 'Bad', kind: 'action', scope: 'device', on: () => { throw new Error('x'); }, run: () => true },
+      ],
+    })],
+    deps: {},
+  });
+  assert.deepEqual([s.entry('t.show').symbol, s.entry('t.show').on], ['eye', false]);
+  box.shown = true;
+  s.deps.flag = true;
+  assert.deepEqual([s.entry('t.show').symbol, s.entry('t.show').on], ['eye.slash', true]);
+  assert.equal(s.entry('t.icon').symbol, 'star');
+  assert.equal('on' in s.entry('t.icon'), false, 'on is for actions');
+  assert.equal('on' in s.entry('t.bad'), false, 'a reader that throws: no mark');
+  assert.equal('symbol' in s.entry('t.go'), false, 'none given: none sent');
+  assert.equal('on' in s.entry('t.go'), false);
+  assert.throws(() => createSettings({ groups: [{ id: 'x', entries: () => [{ id: 'x.a', label: 'A', kind: 'toggle', scope: 'device', on: () => true, read: () => 1, write: () => true }] }] }), /on\(\) is for an action/);
+  assert.throws(() => createSettings({ groups: [{ id: 'x', entries: () => [{ id: 'x.a', label: 'A', kind: 'action', scope: 'device', symbol: 3, run: () => true }] }] }), /a symbol is a name/);
+});
