@@ -89,7 +89,7 @@ const TOOLBAR = [
       { id: 'tools.mouse', title: 'Mouse capture', text: 'Who gets a click+drag (the program, or a selection) and the scroll wheel.', find: tb('.mouse-wrap .tbtn') },
       { id: 'tools.find', title: 'Find in scrollback', text: 'One of the ⋯ tools: there in copy mode or a reader. Searches the whole history; ↑ ↓ step through matches, ▾ lists them all. ✎ keeps a find highlighted in its own colour, several at once.', keys: [C('S', 'open / close')], find: tb('.find') },
       { id: 'tools.copy', title: 'Copy', text: 'NORMAL / COPY mode of the focused pane; click flips it. The count is how many copy buffers the clipboard holds.', keys: [C('[', 'flip mode'), C(['⇧', '='], 'clipboard'), C(']', 'paste buffer')], find: tb('.mode') },
-      { id: 'tools.pip', title: 'Pinned', text: 'Pin the focused window to keep an eye on it: in the pinned bar, or a floating corner.', keys: [C('I', 'pin / unpin'), C(['⇧', 'I'], 'to a corner')], find: tb('.pip-toggle[aria-label^="Pin or unpin"]') },
+      { id: 'tools.pip', title: 'Pinned', text: 'Pin the focused window to keep an eye on it: in the pinned bar, or floating in a corner.', keys: [C('I', 'pin / unpin'), C(['⇧', 'I'], 'float in a corner')], find: tb('.pip-toggle[aria-label^="Pin or unpin"]') },
       { id: 'tools.piphide', title: 'Show / hide pinned', text: 'Hides the pinned windows but keeps them pinned.', keys: [C('H', 'hide / show')], find: tb('.pip-toggle[aria-label="Show or hide pinned windows"]') },
       { id: 'tools.sidebar', title: 'Sidebar', text: 'Windows & sessions list.', keys: [C('W', 'toggle')], find: tb('.sidebar-toggle') },
     ],
@@ -166,8 +166,8 @@ function cornerSpots(m) {
     const c = box.getAttribute('corner') || 'box';
     return {
       id: `pipbox.${c}`,
-      title: 'Floating pinned window',
-      text: 'One window pinned to this corner (four at most). Drag it onto the bar to dock it.',
+      title: 'Floating window',
+      text: 'One window floating in this corner (four at most). Drag it onto the bar to dock it.',
       keys: [C(['⇧', 'I'], 'focused: corner / bar')],
       find: () => box,
       details: TILE_DETAILS(box, `pipbox.${c}`),

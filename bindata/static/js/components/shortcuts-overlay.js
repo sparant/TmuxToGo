@@ -24,7 +24,7 @@ const GROUPS = [
       { keys: [...M, 'F'], desc: 'Exposé — find a window among every window across all sessions; press again to close. Its header sets 2×2 or 3×3 — tmux ⌃b f' },
       { keys: [...M, '0–9'], desc: 'Go to window 0–9 of the focused pane’s session — tmux ⌃b 0–9' },
       { keys: [...M, 'I'], desc: 'Pinned — pin / unpin the focused window. It joins the docked edge bar, which reserves space rather than covering the terminal. A pinned window gives up its recents tab while it is pinned, and gets it back when it is unpinned' },
-      { keys: [...M, '⇧', 'I'], desc: 'Pinned — put the focused window in a free screen corner as a floating box instead (again: back to the bar). One window per corner, so up to four float at once; a tile’s hover controls aim it at a particular corner' },
+      { keys: [...M, '⇧', 'I'], desc: 'Float — put the focused window in a free screen corner as a floating box instead (again: back to the bar). One window per corner, so up to four float at once; a tile’s hover controls aim it at a particular corner' },
       { keys: [...M, 'H'], desc: 'Pinned — hide / show the pinned windows (they stay pinned, each where it is drawn)' },
       { keys: [...M, 'D'], desc: 'Recents — remove the current window from the strip & view (same as its tab ×); in a reader, close its pane (the capture is kept)' },
       { keys: [...M, 'C'], desc: 'New window in the focused pane’s session (also ⌘⌥C on a Mac)' },

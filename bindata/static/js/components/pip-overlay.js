@@ -1191,8 +1191,8 @@ export class WebtmuxPip extends LitElement {
         `corner ${corner}${active ? ' active' : ''}`,
         CORNER_GLYPH[corner],
         active
-          ? `Pinned to the ${CORNER_NAME[corner]} corner`
-          : `Pin to the ${CORNER_NAME[corner]} corner`,
+          ? `Floating in the ${CORNER_NAME[corner]} corner`
+          : `Float in the ${CORNER_NAME[corner]} corner`,
         () => this.setSlot(w.windowId, corner),
       );
     }

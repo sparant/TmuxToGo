@@ -103,8 +103,8 @@ export const previewGroup = Object.freeze({
       },
       {
         id: 'preview.corner',
-        label: 'Next pin goes to',
-        help: 'The corner a window pinned out of the bar goes to, when it is free.',
+        label: 'Next floating window goes to',
+        help: 'The corner a window floated out of the bar goes to, when it is free.',
         kind: 'choice',
         scope: 'shared',
         options: CORNER_OPTIONS.map((o) => ({ ...o })),

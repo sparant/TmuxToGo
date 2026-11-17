@@ -398,7 +398,7 @@ The file you want is usually on the tmux machine — a build artifact, a log, a 
   | `=` / `−` | bigger / smaller text | — |
   | `?` (Shift optional) | the help overlay, up without holding | `?` |
   | `K` | this shortcuts list | — |
-  | `I` / `⇧I` / `H` | pinned: pin to the bar / to a corner / hide | — |
+  | `I` / `⇧I` / `H` | pinned: pin to the bar / float in a corner / hide | — |
   | `D` | drop the window from recents; in a reader, close it | — |
   | `B` | show / hide the build-id chip | — |
 - Consistent custom tooltips everywhere; confirmations appear as a small popup next to the control you clicked, and only an explicit "Yes" acts.
@@ -1690,7 +1690,7 @@ same value are the same write and the same message.
   `left`), `preview.hidden` (toggle; the windows are kept), `preview.barSize` (a range in px:
   the bar's height docked top or bottom, its width left or right; `min` 80, `max` three
   quarters of the window along that axis, so both change with the edge and the window),
-  `preview.corner` (where the next window pinned out of the bar goes: `tl`, `tr`, `bl`, `br`);
+  `preview.corner` (where the next window floated out of the bar goes: `tl`, `tr`, `bl`, `br`);
   all `shared`. `preview.edge` and `preview.barSize` have `applies: false` while the pinned windows
   are the panel region's panel ("Shown as a grid in the panel"). With `preview` in `hostSettings`
   the bar's dock and hide buttons are not drawn; the resize grip and each tile's own buttons
