@@ -265,6 +265,9 @@ class WebtmuxExpose extends LitElement {
     .tile.current {
       border-color: var(--wt-c-37d17a, #37d17a);
     }
+    /* Shown in another view (an independent view, view-identity.js): the dotted
+       "elsewhere" look the sidebar and the recents strip use. */
+    .tile.elsewhere { border-style: dotted; }
     /* Read-only xterm tiles carry a hidden helper textarea; suppress any browser
        focus ring so it can't paint a stray blue outline that mimics the selector. */
     .tile-screen .xterm,
@@ -1066,6 +1069,7 @@ class WebtmuxExpose extends LitElement {
     entries.forEach((entry, i) => {
       const rec = this._buildTile(entry, i < N_MAX_TILES);
       if (rec.key === currentKey) rec.tileEl.classList.add('current');
+      rec.tileEl.classList.toggle('elsewhere', !!this.manager?.inOtherView?.(entry.windowId));
       grid.appendChild(rec.tileEl);
       this._tiles.push(rec);
     });
@@ -1102,6 +1106,7 @@ class WebtmuxExpose extends LitElement {
       if (!rec) continue;
       this._updateTileContent(rec, entry);
       rec.tileEl.classList.toggle('current', rec.key === currentKey);
+      rec.tileEl.classList.toggle('elsewhere', !!this.manager?.inOtherView?.(entry.windowId));
     }
     // Cursor deliberately untouched — navigation state survives the refresh.
   }

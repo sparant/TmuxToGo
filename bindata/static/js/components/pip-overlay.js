@@ -273,6 +273,8 @@ export class WebtmuxPip extends LitElement {
     .bar[edge='left'] .ptile,
     .bar[edge='right'] .ptile { flex: 0 0 auto; height: calc(var(--bar-thick, 200px) * 0.75); width: 100%; }
     .ptile.current { border-color: var(--wt-c-37d17a, #37d17a); }
+    /* Shown in another view (view-identity.js): the dotted "elsewhere" look. */
+    .ptile.elsewhere { border-style: dotted; }
     .pipbox .ptile.current { border: none; }
 
     /* ---- scrubbing with a finger (tile-scrub.js) ------------------------------
@@ -1523,6 +1525,7 @@ export class WebtmuxPip extends LitElement {
     // Mark active (matches the focused pane's current window).
     const activeId = this.manager?.focusedUnit?.layout?.activeWindowId;
     tile.classList.toggle('current', id === activeId);
+    tile.classList.toggle('elsewhere', !!this.manager?.inOtherView?.(id));
     this._paintWork(id);
     // A capture just arrived => alive; clear any stale flag.
     if (this._stale.has(id)) { this._stale.delete(id); this._setStaleUI(id, false); }

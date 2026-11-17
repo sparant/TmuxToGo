@@ -310,6 +310,14 @@ export class StateStore {
     return this._localPatch({ section: name, partial });
   }
 
+  // Remove a whole section from the blob (a view's layout section whose view has been
+  // gone for a day: view-identity.js prunableSections). Recorded and replayed like a
+  // patch; false when there is nothing to remove or while applying a remote blob.
+  dropSection(name) {
+    if (this._applying || typeof name !== 'string' || !(name in this.state)) return false;
+    return this._localPatch({ drop: name });
+  }
+
   _localPatch(entry) {
     this._pending.push(entry);
     this._applyEntry(entry);
@@ -323,7 +331,8 @@ export class StateStore {
   // Apply one recorded patch to the current state. Replayed verbatim after an adopt,
   // which is what makes an un-flushed local edit survive another client's blob.
   _applyEntry(e) {
-    if (e.section) this.state[e.section] = { ...this.section(e.section), ...e.partial };
+    if (e.drop) delete this.state[e.drop];
+    else if (e.section) this.state[e.section] = { ...this.section(e.section), ...e.partial };
     else Object.assign(this.state, e.partial);
   }
 

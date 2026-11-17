@@ -56,7 +56,11 @@ import { windowTitle } from './window-label.js';
 import { workBadge } from './stoplight.js';
 import { buildMruOrder, pickSplitWindow, pickSessionWindow, mergeViewItems } from './mru-order.js';
 import { lastUsedWindows } from './last-used.js';
-import { SplitPersistence } from './split-state.js';
+import { SplitPersistence, readSplitState } from './split-state.js';
+import {
+  pageViewId, viewSection, viewSession, ViewBeats, otherViewWindows, anyLiveView, prunableSections,
+  pickViewStart, freeWindowCount, viewOfSection, BEAT_MS,
+} from './view-identity.js';
 import { resolveRestoreView, planRestoreLanding, bootIsVisit } from './restore-view.js';
 import { findHandler } from './host-bridge.js';
 import { isTouchOnly } from './phone-width.js';
@@ -233,7 +237,19 @@ export class SplitManager {
     // adopt/touched bookkeeping — all of it in SplitPersistence, which is testable
     // without a DOM. `_splitRestored` mirrors its read flag for the per-client
     // focusedIndex write in focus(), which is not part of the shared section.
-    this._split = new SplitPersistence(stateStore, 'split');
+    //
+    // An independent VIEW (view-identity.js) — a secondary app window — keeps its split
+    // in a section of its own, 'split@<id>', instead: read and written there, never
+    // mirrored from the shared one nor into it. It is that section's only writer, so its
+    // own copy wins a collision with another client's write (registerMerge).
+    this.viewId = pageViewId({ search: globalThis.location?.search || '', hosted: this.hosted });
+    this._split = new SplitPersistence(stateStore, viewSection(this.viewId));
+    if (this.viewId) stateStore.registerMerge(this._split.sectionName, (_base, mine) => mine);
+    // Which windows OTHER views show (windowId -> view id, null = the primary view), as
+    // their sections say while their heartbeats keep coming (_refreshViews).
+    this._viewBeats = new ViewBeats();
+    this._otherViews = new Map();
+    this._otherViewsSig = '[]';
     this._splitRestored = false;
     this._watchRefusedCopies();
     // Which WINDOWS — every window on the server, not just the five in the strip —
@@ -272,8 +288,12 @@ export class SplitManager {
     this._installControls();
     this._watchPageLiveness();
 
-    // The primary/shared region (session '' => base 'services').
-    this.addUnit({ sessionName: '', primary: true });
+    // The primary/shared region (session '' => base 'services'). An independent view's
+    // primary is on its own grouped session instead (web-v-<id>, the mechanism split
+    // regions use), opening on the window its layout last showed, or on the one it
+    // would start on as far as this browser's copy of the store can tell — so its
+    // attach never lands, even for a moment, on a window another view shows.
+    this.addUnit({ sessionName: viewSession(this.viewId), primary: true, startWindow: this._viewBootWindow() });
 
     // Restore visual state that used to be lost on reload, now that a unit exists
     // (so capture requests have a ws) and the StateStore sender is wired:
@@ -924,6 +944,8 @@ export class SplitManager {
     if (!u || !id) return;
     const target = this.units.indexOf(u);
     if (target < 0) return;
+    // A window another view shows is not traded across views: it stays there.
+    if (!this._unitShowing(id, null) && this._pickInOtherView(id)) return;
     // This pane shows a reader: it has no window to hand over, so the two panes
     // trade places instead — the window comes here, the reader goes there.
     if (u.cover) {
@@ -1089,6 +1111,10 @@ export class SplitManager {
     this._splitRestored = true;
 
     this._applySplitView(saved, { boot: true });
+    // An independent view with no layout of its own yet starts on a window no other
+    // view shows (_landView), decided once its first layout — and with it the store —
+    // is in.
+    if (this.viewId && !saved.primaryWindowId && this.units[0]) this.units[0]._viewLandPending = true;
 
     // Per-client sizes (applied AFTER the regions and their shape exist).
     this._restoreSizes();
@@ -1107,7 +1133,10 @@ export class SplitManager {
       // From here every browser's split changes are mirrored live (see
       // _mirrorSplitState). Not before: until the server's copy has been adopted,
       // the store's "remote" blob is the one that first load is about to apply.
-      this._mirrorLive = true;
+      // An independent view mirrors nothing: its layout is its own.
+      this._mirrorLive = !this.viewId;
+      // Say at once that this view is here (and which windows it shows).
+      setTimeout(() => this._viewTick(), 0);
     });
     stateStore.subscribe((_state, fromRemote) => {
       if (!fromRemote || !this._mirrorLive || this._mirrorQueued) return;
@@ -1116,6 +1145,175 @@ export class SplitManager {
       this._mirrorQueued = true;
       setTimeout(() => { this._mirrorQueued = false; this._mirrorSplitState(); }, 0);
     });
+    // Other views' sections change with any blob (and go stale with time): re-read
+    // which windows they show, out of the subscriber like the mirror.
+    stateStore.subscribe(() => {
+      if (this._viewsQueued) return;
+      this._viewsQueued = true;
+      setTimeout(() => { this._viewsQueued = false; this._refreshViews(); }, 0);
+    });
+    this._viewTimer = setInterval(() => this._viewTick(), VIEW_TICK_MS);
+  }
+
+  // ---- independent views (view-identity.js) -------------------------------------
+  //
+  // Every view's layout section says which windows it shows; these are the windows
+  // OTHER views show, treated like windows this page's own other regions show
+  // (occupiedWindowIds): marked "elsewhere", skipped by the walkers and auto-picks, and
+  // a pick of one refused (_pickInOtherView). A view counts while its heartbeat keeps
+  // coming (ViewBeats), so one that went away frees its windows within STALE_MS.
+  _refreshViews(now = Date.now()) {
+    const state = stateStore.state;
+    this._viewBeats.observe(state, now);
+    const next = otherViewWindows(state, { self: this._split.sectionName, beats: this._viewBeats, now });
+    const sig = JSON.stringify([...next]);
+    if (sig === this._otherViewsSig) return;
+    this._otherViewsSig = sig;
+    this._otherViews = next;
+    this._pushElsewhere();
+    this._refreshToolbar();
+    // The empty state goes as soon as a window is free to show.
+    if (this._viewEmpty && this.units[0]?.layout) this._landView(this.units[0]);
+  }
+
+  // The periodic half: staleness is a matter of time, the heartbeat is due every
+  // BEAT_MS, and the sections of views gone for RETAIN_MS are deleted. A secondary view
+  // beats always, rewriting its whole section (it is its only writer, so a copy lost to
+  // another client's write comes back); the primary view's pages stamp the shared
+  // section only while some secondary view is alive, so a server with none sees no
+  // extra writes. A read-only server takes no writes at all, and then no view can claim
+  // a window: nothing is refused.
+  _viewTick(now = Date.now()) {
+    this._refreshViews(now);
+    if (this.readOnly || !stateStore.loadedOnce || this._restoringSplit || !this._splitRestored) return;
+    const state = stateStore.state;
+    const self = this._split.sectionName;
+    if (now - (this._lastBeat || 0) >= BEAT_MS) {
+      let ok = false;
+      if (this.viewId) ok = this._split.beat(this._splitView(), now, { full: true });
+      else if (anyLiveView(state, { self, beats: this._viewBeats, now })) ok = this._split.beat(null, now);
+      if (ok) this._lastBeat = now;
+    }
+    for (const name of prunableSections(state, { self, now })) stateStore.dropSection(name);
+  }
+
+  // Is window `id` shown by another view? (The surfaces' "in another view" mark.)
+  inOtherView(id) {
+    return !!id && this._otherViews.has(id);
+  }
+
+  // A pick of a window ANOTHER view shows. A window is shown in one view at a time, and
+  // across app windows the page cannot move the focus there, so it does not show it
+  // twice: it asks the host to bring that view forward (the cancelable window event
+  // 'webtmux-focus-view', which the host bridge answers by posting `focusView` when the
+  // host said it can — host-bridge.js), and without such a host refuses with a notice.
+  // True when the pick was taken here (the caller does nothing more).
+  _pickInOtherView(id) {
+    if (!id || !this._otherViews.has(id)) return false;
+    this.hover.cancel();
+    let handled = false;
+    try {
+      const ev = new CustomEvent('webtmux-focus-view', { cancelable: true, detail: { view: this._otherViews.get(id), window: id } });
+      handled = !globalThis.dispatchEvent(ev);
+    } catch { handled = false; }
+    if (!handled) this.showNotice(SHOWN_IN_OTHER_VIEW);
+    return true;
+  }
+
+  // Where an independent view's primary lands when it has no saved window, or the one
+  // it was on is shown elsewhere now: stays when its window is free, else the most
+  // recently used window no view shows (view-identity.js pickViewStart); with every
+  // window shown elsewhere, an empty state with a way to make a new window.
+  _landView(unit) {
+    unit._viewLandPending = false;
+    if (!unit.layout) { unit._viewLandPending = true; return; }
+    const cur = unit.layout.activeWindowId || null;
+    // Other views' windows in full: the window this view sits on counts too (it may
+    // be exactly the one another view shows — occupiedWindowIds leaves it out).
+    const occupied = new Set([...this.occupiedWindowIds(unit), ...this._otherViews.keys()]);
+    if (cur && !occupied.has(cur)) { this._setViewEmpty(false); return; }
+    const live = this._liveWindowIds();
+    const alive = (list) => (list || []).filter((e) => !live.size || live.has(e.id || e.windowId));
+    const pick = pickViewStart({
+      placements: unit.layout.allWindows || [],
+      captures: alive(this.captureCache.all('recent')),
+      recents: alive(this._recentWindows()),
+      accessed: this.captureCache.accessed,
+      occupied: [...occupied],
+      previewed: [...this.previewedWindowIds()],
+    });
+    if (!pick) { this._setViewEmpty(true); return; }
+    this._setViewEmpty(false);
+    // The window the attach parked it on was passed through, not visited.
+    if (cur && cur !== pick.id) unit._accessSeenId = cur;
+    this._placeWindowIn(unit, pick.id, pick.session || '');
+  }
+
+  // The empty state of a view whose every window is shown in another view: over its
+  // main terminal, saying so, with a button that makes a new window there.
+  _setViewEmpty(on) {
+    const unit = this.units[0];
+    this._viewEmpty = !!on;
+    let el = unit?.region?.querySelector(':scope > .view-empty');
+    if (!on) { el?.remove(); return; }
+    if (!unit || el) return;
+    el = document.createElement('div');
+    el.className = 'view-empty';
+    el.style.cssText = 'position:absolute;inset:0;z-index:5;display:flex;flex-direction:column;align-items:center;'
+      + 'justify-content:center;gap:12px;background:var(--wt-term-bg,#1e1e1e);color:var(--wt-term-fg,#ddd);font:15px system-ui,sans-serif;text-align:center;padding:16px';
+    const text = document.createElement('div');
+    text.textContent = 'Every window is shown in another view.';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'view-empty-new';
+    btn.textContent = 'New window';
+    btn.style.cssText = 'font:inherit;padding:8px 16px;border-radius:8px;border:1px solid currentColor;background:transparent;color:inherit;cursor:pointer';
+    btn.addEventListener('click', () => {
+      if (this.readOnly) { this.showNotice(READ_ONLY_NOTICE); return; }
+      unit.newWindow(this.logicalSession(unit));
+    });
+    el.append(text, btn);
+    if (getComputedStyle(unit.region).position === 'static') unit.region.style.position = 'relative';
+    unit.region.appendChild(el);
+  }
+
+  // The window an independent view's primary attaches on (TerminalUnit startWindow:
+  // the server passes it to the attach script, which selects it before the client
+  // attaches): the window its saved layout showed, else the start pick over this
+  // browser's copy of the store — recency, the recents strip, and every window another
+  // view's section names (no liveness yet: the copy may be old, so all of them count).
+  // A window that has gone is the attach script's to skip; the first layout checks the
+  // landing against the server's copy (_landView). Null for the primary view: the
+  // attach is today's.
+  _viewBootWindow() {
+    if (!this.viewId) return null;
+    const saved = readSplitState(stateStore.section(this._split.sectionName));
+    if (saved.primaryWindowId) return { id: saved.primaryWindowId, session: saved.primarySession || '' };
+    const others = otherViewWindows(stateStore.state, { self: this._split.sectionName });
+    const recents = (stateStore.section('recentTabs').windows || [])
+      .filter((e) => e && typeof e.id === 'string' && e.id.startsWith('@') && !e.kind);
+    const pick = pickViewStart({ recents, accessed: this.captureCache.accessed, occupied: [...others.keys()] });
+    return pick ? { id: pick.id, session: pick.session || '' } : null;
+  }
+
+  // For the host bridge (state.views): this page's view id (null = the primary view),
+  // how many windows the server has, how many no view shows, and how many views are
+  // alive, this one included. What an app needs to offer "New Window" sensibly.
+  viewsState() {
+    const placements = this.units[0]?.layout?.allWindows || [];
+    const shown = new Set(this._otherViews.keys());
+    for (const u of this.units) { const id = this._shownWindowId(u); if (id) shown.add(id); }
+    const others = new Set();
+    const now = Date.now();
+    for (const name of Object.keys(stateStore.state || {})) {
+      if (name !== this._split.sectionName && viewOfSection(name) !== undefined && this._viewBeats.live(name, now)) others.add(name);
+    }
+    return {
+      view: this.viewId,
+      windows: new Set(placements.map((p) => p?.id).filter(Boolean)).size,
+      free: freeWindowCount({ placements, shown: [...shown] }),
+      views: others.size + 1,
+    };
   }
 
   // LIVE MIRROR. Another browser changed the shared split (added or closed a view,
@@ -2014,6 +2212,9 @@ export class SplitManager {
     // sequence restarts at 1) can't have a stale cached rev suppress the new
     // server's real blob. Absent from older servers => the legacy single key.
     if (unit.primary) stateStore.load(unit.layout && unit.layout.state, unit.layout && unit.layout.serverStart);
+    // …and what other views show, at once: the landings below (a view's first window,
+    // a restore) must not wait for the deferred re-read the store's subscriber queues.
+    if (unit.primary) this._refreshViews();
     // The shared clips: tmux's paste-buffer list rides the same push, and the
     // primary view's connection carries the clip traffic (copy-buffer-store.js).
     if (unit.primary) copyBuffers.syncList(unit.layout && unit.layout.buffers, unit);
@@ -2036,6 +2237,15 @@ export class SplitManager {
     this._paintHead(unit);
 
     if (unit._autoPickPending && unit.layout) this._autoPick(unit);
+    // An independent view's first window (no saved layout): a restore target adopted
+    // from the server's copy outranks it, and lands through _applyRestoreTarget below.
+    if (unit._viewLandPending && unit.layout) {
+      if (unit._restoreWindowId) unit._viewLandPending = false;
+      else this._landView(unit);
+    }
+    // A view in its empty state that now shows a window of its own (a new window).
+    if (this._viewEmpty && unit === this.units[0] && unit.layout?.activeWindowId
+      && !this._otherViews.has(unit.layout.activeWindowId)) this._setViewEmpty(false);
     if (unit._splitStart && unit.layout) this._landSplit(unit);
     // A pane that got its live view for a picked window (_liveIn): go there now.
     // The window it attached on was passed through, not visited.
@@ -2263,6 +2473,9 @@ export class SplitManager {
     const bootId = unit.layout.activeWindowId;
     const plan = planRestoreLanding({ view, bootId, session: cur, bootVisit: bootIsVisit({ hosted: this.hosted }) });
     if (plan.markSeen) unit._accessSeenId = plan.markSeen;
+    // An independent view's primary staying put must not stay on a window another view
+    // shows (its saved one was taken meanwhile): it lands as a new view would.
+    if (!plan.nav && this.viewId && unit === this.units[0]) { this._landView(unit); return; }
     if (!plan.nav) return;   // nothing restorable, or already there
     unit._targetWindowId = plan.nav.id;
     unit._targetSession = plan.nav.session;
@@ -2336,13 +2549,20 @@ export class SplitManager {
   // A pane claims its current window AND an in-flight _targetWindowId (a switch
   // that hasn't landed), so fast clicks can't put two panes on one window. A pane
   // showing a reader claims nothing: its window is not on screen.
+  //
+  // …and every window another VIEW shows (independent views, _refreshViews): one
+  // window, one view, across views as across regions. The excluded region's own window
+  // is left out of that half, so a region never reads as "elsewhere" to itself.
   occupiedWindowIds(exclude) {
-    return new Set(
+    const set = new Set(
       this.units
         .filter(u => u !== exclude && !u.cover)
         .map(u => this._shownWindowId(u))
         .filter(Boolean)
     );
+    const own = exclude ? this._shownWindowId(exclude) : null;
+    for (const id of this._otherViews.keys()) if (id !== own) set.add(id);
+    return set;
   }
 
   // The window a region shows, or is on its way to showing. A pending
@@ -3879,6 +4099,8 @@ export class SplitManager {
     // in two views.
     const holder = this._unitShowing(id, u);
     if (pickPlan({ holder: !!holder }) === 'focus') { this.focus(holder); holder.terminal?.focus(); return; }
+    // Shown in another view (another app window): never twice (_pickInOtherView).
+    if (this._shownWindowId(u) !== id && this._pickInOtherView(id)) return;
     this._putWindowIn(u, id, session, { focus: true });
     u.terminal?.focus();
   }
@@ -3947,6 +4169,7 @@ export class SplitManager {
   _windowIntoReaderPane(pane, id, session = '', { named = false } = {}) {
     this.hover.cancel();
     const holder = this._unitShowing(id, null);
+    if (!holder && this._pickInOtherView(id)) return;
     const plan = pickPlan({ holder: !!holder, named });
     if (plan === 'place') { this._putWindowIn(pane, id, session); return; }
     if (plan === 'trade') this._swapPanes(pane, holder);
@@ -4196,6 +4419,7 @@ export class SplitManager {
     if (!id || !unit) return;
     const holder = this._unitShowing(id, unit);
     if (holder) { this.hover.cancel(); this.focus(holder); return; }
+    if (this._shownWindowId(unit) !== id && this._pickInOtherView(id)) return;
     this.hover.commit(id, session);
   }
 
@@ -5184,6 +5408,10 @@ const MARK_ENTER_MS = 220;
 // (_onUnitLayout): ample for a hop to land, short enough that one that never
 // does cannot keep the view's real visits from counting.
 const HOP_GUARD_MS = 5000;
+// How often the independent views' state is re-read and the heartbeat checked
+// (_viewTick), and the notice a refused pick of another view's window shows.
+const VIEW_TICK_MS = 5000;
+const SHOWN_IN_OTHER_VIEW = 'Shown in another view.';
 
 // The guard for a view hopping to window `id` in `session`.
 function hopGuard(id, session) {

@@ -97,7 +97,11 @@ if [ -n "$NAME" ] && [ "$NAME" != "$BASE" ]; then
     @*) [ "$(tmux ${SOCKARGS[@]+"${SOCKARGS[@]}"} display-message -p -t "=$GROUP:$WIN" '#{window_id}' 2>/dev/null)" = "$WIN" ] || WIN= ;;
     *) WIN= ;;
   esac
-  tmux ${SOCKARGS[@]+"${SOCKARGS[@]}"} new-session -d -t "$GROUP" -s "$NAME"
+  # A name still held (a page reconnecting before tmux has reaped the session its
+  # previous connection left — an independent view's web-v-<id> name is stable) is
+  # joined, not refused: under set -e a failed new-session would end the attach.
+  tmux ${SOCKARGS[@]+"${SOCKARGS[@]}"} new-session -d -t "$GROUP" -s "$NAME" 2>/dev/null \
+    || tmux ${SOCKARGS[@]+"${SOCKARGS[@]}"} has-session -t "=$NAME"
   # Neither may stop the attach: a session left unattached is never reaped.
   if [ "$WIN" = new ]; then tmux ${SOCKARGS[@]+"${SOCKARGS[@]}"} new-window -t "=$NAME:" || true
   elif [ -n "$WIN" ]; then tmux ${SOCKARGS[@]+"${SOCKARGS[@]}"} select-window -t "=$NAME:$WIN" || true; fi

@@ -213,3 +213,60 @@ test('mirror() is inert before restore()', () => {
   const s = new SplitPersistence(new StateStore());
   assert.equal(s.mirror(), null);
 });
+
+test('views: a secondary view writes only its own section, and its heartbeat restores a copy lost to last-writer-wins', async () => {
+  const tmux = fakeTmux();
+  const a = new StateStore();
+  tmux.wire(a);
+  a.load(undefined, 'srv-1');
+  const as = new SplitPersistence(a, 'split');
+  as.restore();
+  as.persist(view([], '@1', 'dev'));
+  await delay(450);
+
+  const b = new StateStore();
+  tmux.wire(b);
+  tmux.push(b);
+  b.registerMerge('split@b', (_base, mine) => mine);   // the owner's copy wins
+  const bs = new SplitPersistence(b, 'split@b');
+  bs.restore();
+  assert.equal(bs.beat(view([{ windowId: '@3', session: 'dev' }], '@2', 'dev'), 1000, { full: true }), true);
+  await delay(450);
+  assert.deepEqual(tmux.state['split@b'].primaryWindowId, '@2');
+  assert.equal(tmux.state['split@b'].at, 1000);
+  assert.deepEqual(tmux.state.split.primaryWindowId, '@1', 'the shared layout is untouched');
+
+  // A writes from a blob that predates B's section (it never saw it): last writer wins
+  // and B's section is gone from the server.
+  a.patchSection('sidebar', { pinned: true });
+  await delay(450);
+  assert.equal(tmux.state['split@b'], undefined, 'lost to A\'s write');
+  tmux.push(b);
+  // B's next beat puts the whole view back.
+  bs.beat(view([{ windowId: '@3', session: 'dev' }], '@2', 'dev'), 2000, { full: true });
+  await delay(450);
+  assert.equal(tmux.state['split@b'].primaryWindowId, '@2');
+  assert.deepEqual(tmux.state['split@b'].regions, [{ windowId: '@3', session: 'dev' }]);
+  assert.equal(tmux.state.sidebar.pinned, true, 'A\'s change kept');
+
+  // The shared layout's own heartbeat stamps `at` only, and changes nothing a mirror reads.
+  tmux.push(a);
+  const before = splitSignature(as.mirror() || view([], '@1', 'dev'));
+  assert.equal(as.beat(null, 3000), true);
+  await delay(450);
+  tmux.push(a);
+  assert.equal(tmux.state.split.at, 3000);
+  assert.equal(tmux.state.split.primaryWindowId, '@1');
+  assert.equal(as.mirror(), null, 'nothing to mirror');
+  assert.ok(before);
+});
+
+test('views: beat() is inert before the first read and before the server answered', () => {
+  const store = new StateStore();
+  const sp = new SplitPersistence(store, 'split@b');
+  assert.equal(sp.beat(view([], '@1'), 1, { full: true }), false, 'not restored');
+  sp.restore();
+  assert.equal(sp.beat(view([], '@1'), 1, { full: true }), false, 'no server answer yet');
+  store.load(undefined);
+  assert.equal(sp.beat(view([], '@1'), 1, { full: true }), true);
+});

@@ -1786,7 +1786,7 @@ class WebtmuxSidebar extends LitElement {
           @dblclick=${() => this.startRename(win.id)}
           @dragstart=${(e) => this.onDragStart(e, win.id, win.session)}
           @dragend=${() => this.onDragEnd()}
-          title=${(elsewhere ? 'On screen in another view — click to bring it into the focused view (the two views trade windows) · ' : 'Hover to preview · click to switch · ') + 'double-click to rename · drag between rows to reorder, or onto another session to link' + alertTip(this._alert(win))}
+          title=${(elsewhere && this.unit?.manager?.inOtherView?.(win.id) ? 'Shown in another view · ' : elsewhere ? 'On screen in another view — click to bring it into the focused view (the two views trade windows) · ' : 'Hover to preview · click to switch · ') + 'double-click to rename · drag between rows to reorder, or onto another session to link' + alertTip(this._alert(win))}
         >
           ${win.index}: ${win.name || 'bash'}<span
             class="kill"

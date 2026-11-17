@@ -1769,6 +1769,63 @@ bottom edge, `tab`/`tabText` a recents tab, `accent`/`accentText` the active tab
 `loading` colours (or a dark default). Without a host nothing is sent and a browser tab
 does not follow another tab's theme until it reloads, as before.
 
+#### Views
+
+Feature `views`, still `bridge: 2`. For an app that shows one server in several windows
+(the iPhone Duo's inner screen). Code: `resources/js/view-identity.js`, wired in
+`split-manager.js`.
+
+- **The primary view** is every page without a view id: the first app window and every
+  browser tab. These stay in sync with each other exactly as before (the main terminal on
+  the shared base session, so on the same window as the ssh console; the split layout
+  shared and mirrored live).
+- **A secondary view** is a page the app opens at `/?view=<id>`, `<id>` being 1 to 32 of
+  `A–Z a–z 0–9 _ -` (anything else is ignored, never altered), chosen by the app and kept
+  for that window (a scene's persistent identifier is a good one): the same id on a reload
+  or a reopened window comes back to the same layout. Only its **split layout** is its own
+  — which regions exist and which window each shows, the main terminal's included. Its
+  main terminal attaches its own grouped session `web-v-<id>` (tmux removes it when the page
+  goes), and its layout is the store section `split@<id>` of the shared `@wt_state`, never
+  mirrored from or into the shared layout. Recents, Pinned windows, sidebar and toolbar
+  settings, the theme, clips, marks and the session order stay shared with every other
+  view.
+- **Only in a native host.** `?view=` is honoured only when the host's message handler is
+  present (`window.webkit.messageHandlers.webtmuxHost`); in a plain browser it is ignored
+  and the tab is the primary view. (The one gate is `pageViewId` in `view-identity.js`.)
+- **Where a new view starts.** On its saved layout; with none, on the most recently used
+  window no view shows (Pinned windows avoided while there is another), else any window no
+  view shows, else an empty state ("Every window is shown in another view.") with a **New
+  window** button.
+- **One window, one view.** A window is shown in one view at a time, as the split regions
+  of one page already are. Windows another view shows are marked as the page marks windows
+  its other regions show (dotted: sidebar, recents, Exposé, Pinned, Last used), skipped by
+  the keyboard walks and by a new split's pick, and picking one does not show it twice:
+  with the profile field `focusView: true` the page posts
+  `{ "type": "focusView", "view": "b2", "window": "@3" }` (`view` is the view showing it:
+  `null` for the primary view, else its id) so the app can bring that window forward;
+  without it the page shows the notice "Shown in another view." and nothing changes.
+- **A view that has gone.** Each view's section carries a heartbeat (`at`, refreshed every
+  15 s while the page runs; the primary view's pages stamp the shared section only while a
+  secondary view is alive). A view not heard from for 90 s no longer holds its windows; its
+  section is deleted after 24 h. A read-only server (no `-w`) takes no writes, so there
+  views cannot claim windows and nothing is refused.
+
+What the bridge carries (only on a page with `views` in `features`):
+
+- `hello.view`: `null` (the primary view) or the id.
+- `state.views`: `{ "view": "b2", "windows": 9, "free": 5, "views": 2 }` — the windows on
+  the server, how many no view shows (a new window opened now would start on one of them;
+  with `0` it starts empty), and the views alive, this one included. Sent with the state.
+- Profile field `focusView` (boolean, default `false`): the app can bring another view
+  forward when asked.
+- Message `focusView` (above).
+
+What the app does: open the second window's web view at `/?view=<id>` (after signing in:
+the launcher's login redirect goes to `/` and drops the query), with the same host script
+and handler as the first window; answer `focusView` by activating the window that shows
+`view` (the first window for `null`); and close the window's page when the window closes
+(tmux removes the grouped session; the layout is kept for 24 h).
+
 **The version rule.** Versions are additive. A later version adds fields, commands and
 messages and raises `bridge`; it never renames or changes what an earlier one defined. The
 page ignores profile fields and commands it does not know (an unknown command answers

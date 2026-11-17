@@ -904,3 +904,92 @@ test('openSettings: posted only for a group the host draws, after hello; false o
   b.setProfile({});
   assert.equal(b.openSettings('expose'), false, 'given back');
 });
+
+// ---- views (feature views) -------------------------------------------------------
+
+import { VIEWS_FEATURE } from '../resources/js/host-bridge.js';
+
+test('views: hello.view and the feature, state.views, profile.focusView — only with a views source', async () => {
+  const h = recorder();
+  const { manager, set } = fakePage();
+  manager.viewId = 'b';
+  let counts = { view: 'b', windows: 4, free: 2, views: 2 };
+  manager.viewsState = () => counts;
+  const f = frames();
+  const b = createHostBridge({ handler: h, schedule: f.schedule, views: (m) => m.viewsState(), init: { profile: { focusView: true } } });
+  b.attach(manager);
+  await tick();
+  const hello = h.msgs[0];
+  assert.equal(VIEWS_FEATURE, 'views');
+  assert.ok(hello.features.includes('views'));
+  assert.equal(hello.view, 'b');
+  assert.deepEqual(hello.state.views, { view: 'b', windows: 4, free: 2, views: 2 });
+  assert.equal(hello.profile.focusView, true);
+  // A change of the counts goes out with the next state.
+  counts = { view: 'b', windows: 5, free: 3, views: 2 };
+  set({ copyMode: true });
+  f.run();
+  assert.deepEqual(h.msgs.at(-1).state.views, { view: 'b', windows: 5, free: 3, views: 2 });
+  assert.deepEqual(b.getState().views, counts);
+  // The primary view says null.
+  const h2 = recorder();
+  const p2 = fakePage();
+  p2.manager.viewsState = () => ({ view: null, windows: 1, free: 0, views: 1 });
+  createHostBridge({ handler: h2, schedule: frames().schedule, views: (m) => m.viewsState() }).attach(p2.manager);
+  await tick();
+  assert.equal(h2.msgs[0].view, null);
+  assert.equal(h2.msgs[0].profile.focusView, false, 'not said: false');
+});
+
+test('views: focusView is posted only when the host said it can, after hello', async () => {
+  const h = recorder();
+  const { manager } = fakePage();
+  const b = createHostBridge({ handler: h, schedule: frames().schedule, views: () => null, init: { profile: { focusView: true } } });
+  assert.equal(b.focusView('b', '@3'), false, 'before the page is up');
+  b.attach(manager);
+  await tick();
+  assert.equal(b.focusView('b', '@3'), true);
+  assert.deepEqual(h.msgs.at(-1), { type: 'focusView', view: 'b', window: '@3' });
+  assert.equal(b.focusView(null, '@1'), true);
+  assert.deepEqual(h.msgs.at(-1), { type: 'focusView', view: null, window: '@1' }, 'the primary view is null');
+  assert.equal(b.focusView('b', ''), false, 'no window');
+  b.setProfile({});
+  const n = h.msgs.length;
+  assert.equal(b.focusView('b', '@3'), false, 'the host no longer says it can');
+  assert.equal(h.msgs.length, n);
+});
+
+test('views: without a views source nothing changes (no feature, no field, no message)', async () => {
+  const h = recorder();
+  const { manager } = fakePage();
+  manager.viewId = 'b';
+  const b = createHostBridge({ handler: h, schedule: frames().schedule, init: { profile: { focusView: true } } });
+  b.attach(manager);
+  await tick();
+  assert.ok(!h.msgs[0].features.includes('views'));
+  assert.equal('view' in h.msgs[0], false);
+  assert.equal('views' in h.msgs[0].state, false);
+  assert.equal('focusView' in h.msgs[0].profile, false);
+  assert.equal(b.focusView('b', '@3'), false);
+});
+
+test('views: the installed bridge answers the page\'s webtmux-focus-view event', async () => {
+  const h = recorder();
+  const listeners = {};
+  const win = {
+    webkit: { messageHandlers: { webtmuxHost: h } },
+    document: { documentElement: fakeRoot() },
+    addEventListener: (name, fn) => { listeners[name] = fn; },
+    __webtmuxHostInit: { v: 1, profile: { focusView: true } },
+  };
+  const bridge = installHostBridge(win);
+  const { manager } = fakePage();
+  manager.viewsState = () => ({ view: null, windows: 2, free: 1, views: 2 });
+  bridge.attach(manager);
+  await tick();
+  assert.ok(h.msgs[0].features.includes('views'), 'the real page has a views source');
+  let prevented = false;
+  listeners['webtmux-focus-view']({ detail: { view: 'b', window: '@3' }, preventDefault: () => { prevented = true; } });
+  assert.ok(prevented, 'handled: the page shows no notice');
+  assert.deepEqual(h.msgs.at(-1), { type: 'focusView', view: 'b', window: '@3' });
+});

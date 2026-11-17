@@ -359,3 +359,20 @@ test('ClientStore get/patch works in-memory when sessionStorage is absent', () =
   cs.patchSection('sidebar', { collapsed: true });
   assert.deepEqual(cs.section('sidebar'), { collapsed: true });
 });
+
+test('dropSection removes a section from the blob it sends, and survives an adopt until acked', async () => {
+  const store = new StateStore();
+  const sends = [];
+  store.setSender((json) => sends.push(JSON.parse(json)));
+  firstPush(store, JSON.stringify({ v: 1, rev: 3, 'split@old': { at: 1 }, sidebar: { pinned: true } }));
+  assert.equal(store.dropSection('split@absent'), false, 'nothing to remove');
+  assert.equal(store.dropSection('split@old'), true);
+  assert.equal('split@old' in store.state, false);
+  // Another client's blob arrives before our write went out: the drop is replayed on top.
+  store.load(JSON.stringify({ v: 1, rev: 4, 'split@old': { at: 1 }, sidebar: { pinned: false } }));
+  assert.equal('split@old' in store.state, false, 'replayed over the adopt');
+  assert.equal(store.state.sidebar.pinned, false, 'the rest is the server\'s');
+  await delay(500);
+  assert.equal(sends.length, 1);
+  assert.equal('split@old' in sends[0], false, 'not in what is sent');
+});

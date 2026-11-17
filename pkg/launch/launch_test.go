@@ -643,4 +643,17 @@ func TestAttachScriptStartsASplitOnItsWindow(t *testing.T) {
 	if a := active("main"); a != w0 {
 		t.Errorf("the base session's window moved to %s", a)
 	}
+
+	// A name that is still held — an independent view (web-v-<id>) reconnecting before
+	// tmux has reaped the session its previous connection left — is joined, not refused.
+	attach("web-v-x", w2, "main")
+	attach("web-v-x", "", "")
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) && run(sock, "display-message", "-p", "-t", "=web-v-x:", "#{session_attached}") != "2" {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if n := run(sock, "display-message", "-p", "-t", "=web-v-x:", "#{session_attached}"); n != "2" {
+		t.Errorf("a second attach to a held name: %s clients, want 2 (the attach failed)", n)
+	}
+	check("web-v-x", w2, "main")
 }

@@ -2328,7 +2328,10 @@ export class TerminalUnit {
     if (this.restorePending) {
       this.restorePending = false;
       const plan = planReconnectLanding({
-        primary: this.primary,
+        // The console-sharing rule is the BASE session's: an independent view's primary
+        // (its own grouped session, web-v-<id>) restores its window freely, as a split
+        // region does.
+        primary: this.primary && !this.sessionName,
         base,
         activeWindowId: active,
         desiredSession: this.desiredSession,

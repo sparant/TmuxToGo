@@ -48,6 +48,14 @@
 // The panel region (panelRegion, hinge, showPanel, state.panel) is panel-host.js,
 // injected as `panels`; its geometry is panel-region.js.
 //
+// Views (feature `views`, still bridge 2; view-identity.js): with a `views` source,
+// hello.view says which view this page is (null = the primary view, else the id the host
+// put in the page address as ?view=<id>), state.views counts windows for a "New Window"
+// offer, the profile field focusView says the host can bring another view forward, and a
+// pick of a window another view shows posts { type: 'focusView', view, window } (the page
+// raises the cancelable window event 'webtmux-focus-view'; the installed bridge posts and
+// cancels it, so the page knows it was handled, else it shows a notice).
+//
 // Version 2 adds input (host-input.js): the commands key, text and paste, the
 // profile flag hostInput and the state field inputTarget. Nothing version 1
 // defined changed. The DOM side of key delivery and focus tracking is injected as
@@ -85,6 +93,8 @@ export const SETTINGS_COMMANDS = Object.freeze(['setSetting', 'runAction']);
 export const OPEN_SETTINGS_FEATURE = 'openSettings';
 // With a theme source: the feature (hello.theme and the `theme` message).
 export const THEME_FEATURE = 'theme';
+// With a views source: the feature (hello.view, state.views, profile.focusView, focusView).
+export const VIEWS_FEATURE = 'views';
 // At most this many blocked rectangles are kept (the first ones that are valid).
 export const MAX_BLOCKED = 8;
 const SIDES = ['top', 'right', 'bottom', 'left'];
@@ -128,8 +138,12 @@ function rect(r) {
 //
 // `settingsGroups` (the registry's group ids, when the page has one) adds the field
 // hostSettings: the named groups that are known, each once, in the registry's order.
-export function normalizeProfile(p, settingsGroups = null) {
+//
+// `views` (the page has a views source) adds the field focusView: only `true` says the
+// host can bring another view forward when asked (the focusView message).
+export function normalizeProfile(p, settingsGroups = null, { views = false } = {}) {
   const out = normalizeProfileV2(p);
+  if (views) out.focusView = isObj(p) && p.focusView === true;
   if (Array.isArray(settingsGroups)) {
     const asked = isObj(p) && Array.isArray(p.hostSettings) ? p.hostSettings : [];
     out.hostSettings = settingsGroups.filter((g) => asked.includes(g));
@@ -210,12 +224,23 @@ export function findHandler(win) {
 // page's hostInput flag the profile sets.
 export function createHostBridge({
   handler, init = null, schedule = (fn) => setTimeout(fn, 16), root = null, panels = null, input = null, flag = hostInput,
-  settings = null, theme = null,
+  settings = null, theme = null, views = null,
 }) {
   let manager = null;
   // The registry's group ids, or null without a registry (no hostSettings field then).
   const settingsGroups = settings ? settings.groups.map((g) => g.id) : null;
-  let profile = normalizeProfile(isObj(init) ? init.profile : null, settingsGroups);
+  const viewsOn = typeof views === 'function';
+  let profile = normalizeProfile(isObj(init) ? init.profile : null, settingsGroups, { views: viewsOn });
+  // The state, with the views' counts when there is a views source (state.views).
+  const stateNow = () => {
+    const st = readState(manager, panels, input);
+    if (viewsOn) {
+      let v = null;
+      try { v = views(manager); } catch { v = null; }
+      st.views = isObj(v) ? copy(v) : null;
+    }
+    return st;
+  };
   // The init profile's hostInput holds from the start: the terminals are built (and
   // would take the keyboard as they open) before the page attaches the bridge.
   flag?.set(profile.hostInput);
@@ -292,7 +317,7 @@ export function createHostBridge({
     if (!announced || !manager) return;
     flushSettings();
     flushTheme();
-    const state = readState(manager, panels, input);
+    const state = stateNow();
     const json = JSON.stringify(state);
     if (json === lastSent) return;
     lastSent = json;
@@ -308,7 +333,7 @@ export function createHostBridge({
   const announce = () => {
     if (announced) return;
     announced = true;
-    const state = readState(manager, panels, input);
+    const state = stateNow();
     lastSent = JSON.stringify(state);
     // `features` (added with the panel region, still bridge 1): what this page can do
     // beyond the commands, so a host knows before it relies on it. panelRegion and
@@ -321,6 +346,10 @@ export function createHostBridge({
       hello.features.push(THEME_FEATURE);
       hello.theme = t;
       lastTheme = JSON.stringify(t);
+    }
+    if (viewsOn) {
+      hello.features.push(VIEWS_FEATURE);
+      hello.view = typeof manager?.viewId === 'string' ? manager.viewId : null;
     }
     hello.state = state;
     // The profile as applied (profileEcho), and the geometry the page made of it.
@@ -390,7 +419,7 @@ export function createHostBridge({
     // non-object.
     setProfile(p) {
       if (!isObj(p)) return false;
-      profile = normalizeProfile(p, settingsGroups);
+      profile = normalizeProfile(p, settingsGroups, { views: viewsOn });
       applyProfile();
       // Echo what was applied (never before hello, which carries the profile itself).
       if (announced) post({ type: 'profile', profile: copy(profile), layout: layoutEcho() });
@@ -476,7 +505,7 @@ export function createHostBridge({
 
     // The current state, on demand (the same object a state message carries).
     getState() {
-      return manager ? readState(manager, panels, input) : null;
+      return manager ? stateNow() : null;
     },
 
     // The registry's snapshot { rev, current, groups, entries } (a copy), or null
@@ -490,6 +519,16 @@ export function createHostBridge({
     // profile's hostSettings) once hello has gone; false otherwise, and the control
     // draws its own options. The settings message with `current` still follows as
     // usual; this only says "the user asked for these now".
+    // A pick of a window another view shows (feature views): ask the host to bring that
+    // view forward — posted, and true, only when the host said it can (profile
+    // focusView) and hello has gone; false otherwise, and the page shows its notice.
+    // `view` is the view showing it: null for the primary view, else its id.
+    focusView(view, windowId) {
+      if (!viewsOn || !announced || !profile.focusView || typeof windowId !== 'string' || !windowId) return false;
+      post({ type: 'focusView', view: typeof view === 'string' ? view : null, window: windowId });
+      return true;
+    },
+
     openSettings(group) {
       if (!settings || !announced || typeof group !== 'string') return false;
       if (!Array.isArray(profile.hostSettings) || !profile.hostSettings.includes(group)) return false;
@@ -534,6 +573,8 @@ export function installHostBridge(win = globalThis) {
       try { store = win.localStorage ?? null; } catch { /* storage blocked: the default theme */ }
       return themeEcho(loadTheme(store));
     },
+    // Independent views (view-identity.js): the manager's counts for state.views.
+    views: (m) => (typeof m?.viewsState === 'function' ? m.viewsState() : null),
   });
   // A look applied (split-manager.js _applyLook: the menu, setSetting, the storage
   // event below) may have changed the theme.
@@ -550,6 +591,11 @@ export function installHostBridge(win = globalThis) {
   // options button): post openSettings and tell the control it was handled.
   win.addEventListener?.('webtmux-open-settings', (ev) => {
     if (bridge.openSettings(ev?.detail?.group)) ev.preventDefault?.();
+  });
+  // A pick of a window another view shows: post focusView and tell the page it was
+  // handled (else it shows "Shown in another view").
+  win.addEventListener?.('webtmux-focus-view', (ev) => {
+    if (bridge.focusView(ev?.detail?.view, ev?.detail?.window)) ev.preventDefault?.();
   });
   const api = {
     version: BRIDGE_VERSION,

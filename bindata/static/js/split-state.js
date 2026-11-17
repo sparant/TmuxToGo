@@ -83,6 +83,18 @@ export function splitSignature(view) {
   ]);
 }
 
+// What a section stores for a view (persist and beat write the same shape).
+function storedView(view) {
+  const v = view || {};
+  return {
+    regions: (Array.isArray(v.regions) ? v.regions : [])
+      .map((r) => ({ windowId: (r && r.windowId) || null, session: (r && r.session) || null })),
+    primaryWindowId: v.primaryWindowId || null,
+    primarySession: v.primarySession || null,
+    tree: v.tree ?? null,
+  };
+}
+
 // Owns the 'split' section's half of the shared blob — the same three jobs
 // RecentsPersistence does for the strip, for the same reasons (see recents-strip.js):
 // a write guard, a change signature, and the rule that NOTHING MAY BE WRITTEN
@@ -141,15 +153,21 @@ export class SplitPersistence {
     if (!this.store.loadedOnce) return false; // …and none before the server's answer
     const sig = splitSignature(view);
     if (sig === this._sig) return false;      // unchanged: do not bump the blob's rev
-    const v = view || {};
-    const ok = this.store.patchSection(this.sectionName, {
-      regions: (Array.isArray(v.regions) ? v.regions : [])
-        .map((r) => ({ windowId: (r && r.windowId) || null, session: (r && r.session) || null })),
-      primaryWindowId: v.primaryWindowId || null,
-      primarySession: v.primarySession || null,
-      tree: v.tree ?? null,
-    });
+    const ok = this.store.patchSection(this.sectionName, storedView(view));
     if (ok) this._sig = sig;
+    return ok;
+  }
+
+  // The heartbeat of independent views (view-identity.js): `at` (the writer's clock)
+  // stamped on the section, so other views can tell this one is still there. With
+  // `full` — a secondary view, the only writer of its own section — the whole view is
+  // rewritten with it, so a copy lost to another client's last-writer-wins write comes
+  // back within a beat. The same two guards as persist().
+  beat(view, at, { full = false } = {}) {
+    if (!this._restored || !this.store.loadedOnce) return false;
+    if (!full) return this.store.patchSection(this.sectionName, { at });
+    const ok = this.store.patchSection(this.sectionName, { ...storedView(view), at });
+    if (ok) this._sig = splitSignature(view);
     return ok;
   }
 
