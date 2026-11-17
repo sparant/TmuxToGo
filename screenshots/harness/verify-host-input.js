@@ -530,12 +530,16 @@ async function phoneRun(browser, errors) {
   check(`${label}: text arrives`, same(b, 'ls -la'), show(b));
   f = await focusInfo(page);
   check(`${label}: after keys and text the terminal's input was still never focused`, f.xtermFocus === 0, JSON.stringify(f));
-  // The recents strip. Loading the page attaches to a window, which is not a visit
-  // (split-manager.js _applyRestoreTarget), so a fresh strip starts empty with or
-  // without hostInput (the no-hostInput half is in asBeforeRun); a tap on the
-  // terminal is a visit and draws the window's tab, under hostInput as without it.
+  // The recents strip. In a browser, loading the page attaches to a window, which is
+  // not a visit (split-manager.js _applyRestoreTarget). Under a native host it IS
+  // (restore-view.js bootIsVisit — the app re-opens the page on every connect, and a
+  // strip that started empty read as a one-entry bar), with or without hostInput (the
+  // no-hostInput half is in asBeforeRun): a fresh strip starts with the window on
+  // screen, and a tap on the terminal keeps it at that one tab.
   let strip = await stripOf(page);
-  check(`${label}: on a fresh server the strip starts empty, as without hostInput (an attach is not a visit)`, strip.tabs.length === 0, JSON.stringify(strip));
+  for (let i = 0; i < 30 && !strip.tabs.length; i++) { await sleep(100); strip = await stripOf(page); }
+  check(`${label}: on a fresh server the strip starts with the window on screen (hosted, the attach is a visit)`,
+    strip.tabs.length === 1 && !!strip.name && strip.tabs[0].includes(strip.name), JSON.stringify(strip));
   const box = await page.evaluate(() => { const r = window.splitManager.focusedView.terminal.element.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 3 }; });
   await page.touchscreen.tap(box.x, box.y);
   for (let i = 0; i < 30; i++) { strip = await stripOf(page); if (strip.tabs.length) break; await sleep(100); }
@@ -552,8 +556,14 @@ async function asBeforeRun(browser, label, arg, errors) {
   const f = await focusInfo(page);
   check(`${label}: the terminal takes the keyboard on load`, f.focusedXterm && f.xtermFocus > 0, JSON.stringify(f));
   check(`${label}: its cursor is drawn focused (DOM focus), as before`, (await cursorUntil(page, 'focused')) === 'focused', await cursorOf(page));
-  const strip = await stripOf(page);
-  check(`${label}: on a fresh server the strip starts empty (an attach is not a visit)`, strip.tabs.length === 0, JSON.stringify(strip));
+  let strip = await stripOf(page);
+  if (arg.handler) {
+    for (let i = 0; i < 30 && !strip.tabs.length; i++) { await sleep(100); strip = await stripOf(page); }
+    check(`${label}: on a fresh server the strip starts with the window on screen (hosted, the attach is a visit)`,
+      strip.tabs.length === 1 && !!strip.name && strip.tabs[0].includes(strip.name), JSON.stringify(strip));
+  } else {
+    check(`${label}: on a fresh server the strip starts empty (in a browser an attach is not a visit)`, strip.tabs.length === 0, JSON.stringify(strip));
+  }
   check(`${label}: its input has no inputmode`, f.inputmode === null, JSON.stringify(f));
   check(`${label}: the picked bottom bar shows`, f.bar, JSON.stringify(f));
   check(`${label}: the keyboard follower scrolls`, (await follow(page)) > 0);

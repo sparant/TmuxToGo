@@ -505,6 +505,12 @@ const toolbarControls = (page) => page.evaluate(() => {
     // A tab's tap point: its left part (the close × is at its right end).
     const x = el.classList.contains('tab') ? r.left + Math.min(14, r.width / 3) : r.left + r.width / 2;
     const y = r.top + r.height / 2;
+    // A tab panned out of the strip (it scrolls sideways on touch) is not drawn there:
+    // only a tab whose tap point is inside the strip's box is a control on screen.
+    if (el.classList.contains('tab')) {
+      const sb = tb.shadowRoot.querySelector('.tabs').getBoundingClientRect();
+      if (x < sb.left || x > sb.right) continue;
+    }
     const hit = tb.shadowRoot.elementFromPoint(x, y);
     out.push({
       name: el.getAttribute('aria-label') || el.className.split(' ')[0],

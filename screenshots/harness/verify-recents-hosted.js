@@ -21,8 +21,8 @@
 //     500 ms every tab is still drawn, the active tab is fully on screen, and the fade
 //     matches the new width;
 //   • a plain desktop browser (no host): the strip still FITS (no scrolling), and a
-//     window resize re-fits it within 500 ms with no input: nothing overflows and the
-//     next queued tab would not fit.
+//     window resize re-fits it within 150 ms with no input (before a layout push's
+//     re-render could): nothing overflows and the next queued tab would not fit.
 //
 // BREAK=fit serves recents-strip.js with stripPans always false (the old fitted strip
 // on the phone): the tab-count and pan checks must fail. BREAK=visit serves
@@ -362,11 +362,13 @@ async function desktopRun(browser, errors) {
   check(`${label}: the strip does not pan, and draws the cap`, !L.pans && L.drawn === 5 && L.scrollW <= L.client, `pans=${L.pans} drawn=${L.drawn}`);
   for (const w of [760, 1000, 600, 1600]) {
     await page.setViewportSize({ width: w, height: 900 });
-    await sleep(500);
+    // 150 ms: well inside one 500 ms layout push, whose re-render would otherwise
+    // re-fit the strip by accident (with tmux idle there is no push at all).
+    await sleep(150);
     L = await look(page);
     const used = L.widths.reduce((a, x) => a + x, 0) + L.gap * Math.max(0, L.widths.length - 1);
     const nextFits = L.spareW > 0 && used + L.gap + L.spareW <= L.client + 1;
-    check(`${label} ${w}px: within 500 ms of the resize, no input — fitted exactly (no overflow, the next tab would not fit)`,
+    check(`${label} ${w}px: within 150 ms of the resize, no input — fitted exactly (no overflow, the next tab would not fit)`,
       L.scrollW <= L.client + 1 && (L.drawn === L.max || !nextFits) && L.drawn >= 1,
       `drawn=${L.drawn} strip=${L.client}px used=${used} spare=${L.spareW} scrollW=${L.scrollW}`);
   }
