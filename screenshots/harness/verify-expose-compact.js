@@ -367,9 +367,11 @@ async function hostedPart(browser, errors) {
   check(`${label}: the options button posts {type:'openSettings', group:'expose'} and opens no sheet`,
     sent.length === 1 && JSON.stringify(sent[0]) === JSON.stringify({ type: 'openSettings', group: 'expose' }) && !s.sheet,
     JSON.stringify({ sent, sheet: s.sheet }));
-  // Nobody answers (an event listener ahead of the bridge's eats the request): the
-  // page's own sheet instead.
-  await page.evaluate(() => window.addEventListener('webtmux-open-settings', (e) => e.stopImmediatePropagation(), true));
+  // Nobody answers (the request never reaches a listener): the page's own sheet instead.
+  await page.evaluate(() => {
+    const d = window.dispatchEvent.bind(window);
+    window.dispatchEvent = (e) => (e?.type === 'webtmux-open-settings' ? true : d(e));
+  });
   await page.locator('webtmux-expose .opts').tap();
   await sleep(600);
   const f = await view(page);

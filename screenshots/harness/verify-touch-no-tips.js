@@ -17,8 +17,8 @@
 //   3. on the recents tab, WebKit's sticky :hover (the tab still matches :hover after
 //      the tap) and a re-render (toolbar _syncTabHover reads :hover): no hint.
 // Targets: the sidebar's session|all switch in the fold's panel region and in the
-// floating sidebar, a recents tab, a toolbar tool button, a preview tile, an Exposé
-// header control, the "Live ↓" button and the size chip (those two carry only a
+// floating sidebar, a recents tab, a toolbar tool button, a preview tile, Exposé's
+// options button and the Show filter in its options sheet, the "Live ↓" button and the size chip (those two carry only a
 // native title — checked anyway).
 // Then: a real mouse still opens the hint (desktop page, and on the touch page a
 // mouse hover more than 800 ms after a touch); a finger landing closes an open hint;
@@ -339,14 +339,22 @@ async function phonePart(browser) {
   await page.evaluate(() => { const m = window.splitManager; for (const id of [...m.pip.windowIds()]) m.pip.removeWindow(id); });
   await sleep(500);
 
-  // Exposé's header: the Show filter.
-  const exposeBtn = () => () => window.splitManager.expose?.shadowRoot?.querySelector('.sort .seg button:not(.active)')
-    || window.splitManager.expose?.shadowRoot?.querySelector('.sort .seg button');
-  const exposePrep = async () => {
-    await page.evaluate(() => { const e = window.splitManager.expose; if (!e.open) e.toggle(); });
+  // Exposé on a phone: the compact header's options button (expose-compact.js), then
+  // the Show filter in the sheet it opens.
+  const exposeOpts = () => () => window.splitManager.expose?.shadowRoot?.querySelector('.head .opts');
+  const optsPrep = async () => {
+    await page.evaluate(() => { const e = window.splitManager.expose; if (!e.open) e.toggle(); e._closeSheet(); });
     await sleep(700);
   };
-  await probe(page, cdp, 'Exposé header: Show filter', exposeBtn(), exposePrep);
+  await probe(page, cdp, 'Exposé header: options button', exposeOpts(), optsPrep);
+  const exposeBtn = () => () => window.splitManager.expose?.shadowRoot?.querySelector('.sheet .sort .seg button:not(.active)')
+    || window.splitManager.expose?.shadowRoot?.querySelector('.sheet .sort .seg button');
+  const exposePrep = async () => {
+    await page.evaluate(() => { const e = window.splitManager.expose; if (!e.open) e.toggle(); e._sheet = true; });
+    await sleep(700);
+  };
+  await probe(page, cdp, 'Exposé options sheet: Show filter', exposeBtn(), exposePrep);
+  await page.evaluate(() => { const e = window.splitManager.expose; e._closeSheet(); e._setStatusFilter('all'); });
   await page.evaluate(() => { const e = window.splitManager.expose; if (e.open) e.toggle(); });
   await sleep(500);
 
