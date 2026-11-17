@@ -576,7 +576,7 @@ async function additionsRun(browser, errors) {
   const h = (await msgs(page)).find((x) => x.m.type === 'hello')?.m;
   check(`${label}: hello lists the features profileEcho, statusOpen, blocked, sidebarMode, toolbarPlace (and panelRegion)`,
     ['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace'].every((f) => h?.features?.includes(f)) && h?.bridge === 2, JSON.stringify(h?.features));
-  const want = { toolbar: 'recents', hostControls: ALL, insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null, blocked: [CAMERA], hostInput: false, sidebar: 'saved', toolbarPlace: 'terminals', toolbarHidden: false, panelOverlay: false, focusView: false, hostSettings: [] };
+  const want = { toolbar: 'recents', hostControls: ALL, insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null, blocked: [CAMERA], hostInput: false, sidebar: 'saved', toolbarPlace: 'terminals', toolbarHidden: false, panelOverlay: false, focusView: false, pasteToHost: false, hostSettings: [] };
   check(`${label}: hello.profile is the init profile as applied (junk dropped, bad inset 0)`, JSON.stringify(h?.profile) === JSON.stringify(want), JSON.stringify(h?.profile));
   check(`${label}: hello.layout has the camera honoured: toolbar beside it, terminal under it`,
     JSON.stringify(h?.layout?.toolbar) === JSON.stringify({ x: 0, y: 0, width: 382, height: 82 })
@@ -904,6 +904,85 @@ async function sidebarModeRun(browser, label, opts, touch, profile, errors) {
   await ctx.close();
 }
 
+// The compose feature (README § Host bridge, "Compose"): a host's compose bar sends a draft
+// as one paste (bracketed when the shell asked for it) without adding it to the clipboard
+// list, reads the list and the focused view's text, and with pasteToHost gets the page's
+// paste actions as `paste` messages instead of the page pasting.
+async function composeRun(browser, errors) {
+  const label = 'compose';
+  const { ctx, page } = await newPage(browser, { viewport: { width: 402, height: 874 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
+    { fn: fakeHost, arg: { ...CLOSED, hostInput: true } }, errors);
+  await page.goto(URL, { waitUntil: 'domcontentloaded' });
+  await sleep(3500);
+  const hello = (await msgs(page)).find((x) => x.m.type === 'hello')?.m;
+  check(`${label}: hello lists the compose feature and pasteDraft`, !!hello && hello.features.includes('compose') && hello.commands.includes('pasteDraft'),
+    JSON.stringify({ features: hello?.features, commands: hello?.commands }));
+  check(`${label}: hello.profile has pasteToHost false`, hello?.profile?.pasteToHost === false, JSON.stringify(hello?.profile));
+
+  const clipsBefore = await page.evaluate(() => window.webtmuxHost.getClips());
+  check(`${label}: getClips() is a list of { id, preview, lines, chars, focused }`, Array.isArray(clipsBefore)
+    && clipsBefore.every((c) => typeof c.id === 'string' && typeof c.preview === 'string' && typeof c.lines === 'number'
+      && typeof c.chars === 'number' && typeof c.focused === 'boolean'), JSON.stringify(clipsBefore).slice(0, 200));
+  if (clipsBefore.length) {
+    const t = await page.evaluate((id) => window.webtmuxHost.getClip(id), clipsBefore[0].id);
+    check(`${label}: getClip(id) has the clip's whole text`, typeof t === 'string' && t.startsWith(clipsBefore[0].preview.slice(0, 20)));
+  }
+  check(`${label}: getClip of an unknown id is null`, await page.evaluate(() => window.webtmuxHost.getClip('no-such-clip')) === null);
+
+  // The shell window (dev:editor; the others run programs).
+  try { tmux('select-window', '-t', 'dev:editor'); } catch { /* ignore */ }
+  await sleep(1200);
+  const A = `cmpa${Date.now() % 100000}`, B = `cmpb${Date.now() % 100000}`;
+  const pasted = await cmd(page, 'pasteDraft', `echo ${A}\necho ${B}`);
+  await sleep(300);
+  await cmd(page, 'key', { key: 'Enter' });
+  await sleep(1500);
+  const view = await page.evaluate(() => window.webtmuxHost.getViewText());
+  let shown = '';
+  try { shown = tmux('capture-pane', '-p', '-t', 'dev:editor'); } catch { /* ignore */ }
+  const lines = shown.split('\n');
+  check(`${label}: pasteDraft pastes the two lines as one paste, and Enter runs both`, pasted === true
+    && lines.some((l) => l.trim() === A) && lines.some((l) => l.trim() === B), `pasted=${pasted} tail=${JSON.stringify(lines.filter((l) => l.trim()).slice(-6))}`);
+  check(`${label}: getViewText() has what the terminal shows`, (view?.text || '').includes(A), JSON.stringify((view?.text || '').split('\n').slice(-4)));
+  check(`${label}: getViewText() is the live terminal's text`, view?.kind === 'terminal' && typeof view.text === 'string', JSON.stringify(view).slice(0, 120));
+  const clipsAfter = await page.evaluate(() => window.webtmuxHost.getClips());
+  check(`${label}: the draft is not added to the clipboard list`, clipsAfter.length === clipsBefore.length
+    && !clipsAfter.some((c) => c.preview.includes(A)), `${clipsBefore.length} → ${clipsAfter.length}`);
+
+  // A Paste action of the page goes to the host while pasteToHost is on, and nothing is pasted.
+  await setProfile(page, { ...CLOSED, hostInput: true, pasteToHost: true });
+  const pm = await lastOf(page, 'profile');
+  check(`${label}: setProfile echoes pasteToHost true`, pm?.profile?.pasteToHost === true, JSON.stringify(pm?.profile));
+  const n0 = (await msgs(page)).filter((x) => x.m.type === 'paste').length;
+  await page.evaluate(() => window.splitManager.pasteFromClipboard());
+  await sleep(300);
+  const pastes = (await msgs(page)).filter((x) => x.m.type === 'paste');
+  check(`${label}: the page's Paste posts { type: 'paste', text: null } to the host`, pastes.length === n0 + 1 && pastes[pastes.length - 1].m.text === null,
+    JSON.stringify(pastes.map((x) => x.m)));
+  check(`${label}: …and opens no paste box of its own`, await page.evaluate(() => !document.querySelector('.paste-box, webtmux-paste-box')));
+  if (clipsBefore.length) {
+    const want = await page.evaluate((id) => window.webtmuxHost.getClip(id), clipsBefore[0].id);
+    const entryId = await page.evaluate(() => {
+      // The ring's own id for the newest entry (the list's ids are its ids as strings).
+      const c = window.webtmuxHost.getClips();
+      return c.length ? c[0].id : null;
+    });
+    await page.evaluate((id) => window.splitManager.pasteBuffer(isNaN(Number(id)) ? id : Number(id)), entryId);
+    await sleep(300);
+    const last = (await msgs(page)).filter((x) => x.m.type === 'paste').pop();
+    check(`${label}: a clip's Paste posts that clip's text`, last?.m.text === want, JSON.stringify(last?.m).slice(0, 120));
+  }
+  await setProfile(page, { ...CLOSED, hostInput: true });
+  const prevented = await page.evaluate(() => {
+    const ev = new CustomEvent('webtmux-host-paste', { cancelable: true, detail: { text: 'x' } });
+    window.dispatchEvent(ev);
+    return ev.defaultPrevented;
+  });
+  const n1 = (await msgs(page)).filter((x) => x.m.type === 'paste').length;
+  check(`${label}: without pasteToHost the page keeps its pastes (no message, not cancelled)`, !prevented && n1 === pastes.length + (clipsBefore.length ? 1 : 0));
+  await ctx.close();
+}
+
 async function blockedNoneRun(browser, errors) {
   const label = 'desktop';
   const { ctx, page } = await newPage(browser, { viewport: { width: 1400, height: 860 } }, { fn: fakeHost, arg: { toolbar: 'full' } }, errors);
@@ -937,6 +1016,7 @@ async function blockedNoneRun(browser, errors) {
   await browserRun(browser, 'desktop', { viewport: { width: 1400, height: 860 } }, errors);
   await additionsRun(browser, errors);
   await blockedNoneRun(browser, errors);
+  await composeRun(browser, errors);
   await sidebarModeRun(browser, 'phone', { viewport: { width: 402, height: 874 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }, true, 'floating', errors);
   await sidebarModeRun(browser, 'wide', { viewport: { width: 1400, height: 860 } }, false, 'saved', errors);
   check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
