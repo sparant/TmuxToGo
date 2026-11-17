@@ -84,6 +84,7 @@ import {
 import { labelPrefs, windowLabel, windowTitle } from '../window-label.js';
 import { KIND, kindOf, kindTraits, itemTitle } from '../view-item.js';
 import { ConfirmPopup, CONFIRM_CSS } from '../confirm-popup.js';
+import { ItemMenu, ITEM_MENU_CSS } from '../item-menu.js';
 
 // Recent-tab label shape (LABEL_DEFAULTS, trimWindowName, windowLabel) lives in
 // window-label.js — the preview's tiles are labelled by the same prefs.
@@ -1846,7 +1847,22 @@ class WebtmuxToolbar extends LitElement {
        land. Amber, the same "waiting on you" colour the stoplight uses. */
     .link-menu .rwin .rwpend { flex: 0 0 auto; color: var(--wt-c-ffb454, #ffb454); font-size: 15px; line-height: 1; }
     .link-menu .merr { color: var(--wt-c-ff8fa3, #ff8fa3); font-size: 11px; line-height: 1.35; padding: 0 2px; }
-  `, STOPLIGHT_CSS, ALERT_CSS, GLOW_CSS, TIP_CSS, CONFIRM_CSS];
+
+    /* ---- the strip's touch "⋯" (item-actions.js) -------------------------------
+       A tab's × is a hover control, and the tabs are too small to carry a "⋯" each
+       (and a finger pans them), so the strip carries one, right after the tabs: its
+       menu lists every tab to take out of Recent, and the strip's own Clear. On a
+       touch screen the hover × stands down: WebKit leaves :hover on the tab a tap just
+       selected, which would put a × under the very finger that picked it. */
+    .strip-more {
+      flex: 0 0 auto; align-self: stretch;
+      min-width: 44px; min-height: 44px;
+      color: var(--wt-c-aaaaaa, #aaa);
+    }
+    @media (hover: none), (pointer: coarse) {
+      .tab:hover .close { display: none; }
+    }
+  `, STOPLIGHT_CSS, ALERT_CSS, GLOW_CSS, TIP_CSS, CONFIRM_CSS, ITEM_MENU_CSS];
 
   constructor() {
     super();
@@ -1858,6 +1874,7 @@ class WebtmuxToolbar extends LitElement {
     // "Are you sure?" for the one destructive control up here — the same popup the
     // sidebar asks kill questions with, anchored at whatever was clicked.
     this._confirm = new ConfirmPopup(this);
+    this._itemMenu = new ItemMenu(this);  // the strip's touch "⋯" — item-menu.js
     this.splitMenuOpen = false;
     this.toolsOpen = false;
     this.hostSettings = [];
@@ -2849,6 +2866,7 @@ class WebtmuxToolbar extends LitElement {
     clearTimeout(this._buildTipTimer);
     this._tip.dispose();
     this._confirm.dispose();
+    this._itemMenu.dispose();
     this._unsubCopy?.();
     this._stripObserver?.disconnect();
     this._stripObserver = null;
@@ -3686,6 +3704,26 @@ class WebtmuxToolbar extends LitElement {
     `;
   }
 
+  // The strip's touch menu (the "⋯" after the tabs; item-actions.js): one row per
+  // tab, doing what its hover × does (removeRecent: a slot frees, the next window in
+  // line takes it), then the strip's Clear, which asks first as it does from the
+  // Recent ▾ menu.
+  _stripMenu(anchor) {
+    this._tipLeave();
+    this._itemMenu.show(anchor, {
+      title: 'Remove from Recent (nothing is closed)',
+      actions: [
+        ...this.recent.map((w) => ({
+          key: `remove-${this._key(w)}`,
+          label: `× ${w.index}  ${this._tabLabel(w)}`,
+          run: () => this.manager?.removeRecent(w),
+        })),
+        { key: 'clear', label: 'Clear the recents strip…', danger: true,
+          run: (a) => settings.run('tools.clearRecents', undefined, { anchor: a }) },
+      ],
+    });
+  }
+
   // ---- fitting the strip to the toolbar ----------------------------------------
   //
   // The tabs used to overflow into a horizontal scrollbar. A switcher you have to
@@ -4297,9 +4335,17 @@ class WebtmuxToolbar extends LitElement {
         ${this.recent.map((w, i) => this._recentTab(w, i))}
         ${this.recentNext && !this.stripPans ? this._recentTab(this.recentNext, -1, true) : ''}
       </div>
+      ${this.recent.length ? html`<button
+        class="wt-more strip-more"
+        type="button"
+        aria-label="Recent tabs: remove one, or clear the strip"
+        aria-haspopup="menu"
+        @click=${(e) => this._stripMenu(e.currentTarget)}
+      >⋯</button>` : ''}
       ${this._overflowArrow()}
       <div class="wt-tip"></div>
       <div class="wt-confirm"></div>
+      <div class="wt-imenu"></div>
       <span class="tsep"></span>
       ${this.toolsOpen ? html`<span class="tools ${this._toolsTray ? 'tray' : ''}">
         <!-- The shortcuts list and the strip's options lead the ⋯ tools: neither is

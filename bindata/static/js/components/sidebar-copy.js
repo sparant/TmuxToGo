@@ -491,7 +491,7 @@ export class SidebarCopy {
     const previewing = m.id === this.host.previewMarkId;
     return html`
       <button
-        class="buf mark-row ${inCap ? 'in-cap' : ''} ${cursor ? 'cursor' : ''} ${previewing ? 'previewing' : ''} ${m.id === this.host._peekKey ? 'peeked' : ''}"
+        class="buf has-more mark-row ${inCap ? 'in-cap' : ''} ${cursor ? 'cursor' : ''} ${previewing ? 'previewing' : ''} ${m.id === this.host._peekKey ? 'peeked' : ''}"
         tabindex="-1"
         data-mark=${m.id}
         @mouseenter=${(e) => { this.tip.enter(e, this.markHint(m, inCap)); this.mgr?.previewItem(this.rowItem(m.id)); }}
@@ -505,7 +505,9 @@ export class SidebarCopy {
           aria-label="Forget this mark"
           title="Forget this mark"
           @click=${(e) => { e.stopPropagation(); this.tip.leave(); this.mgr?.removeMark(m.id); this.focusMarks(); }}
-        >×</span>
+        >×</span>${this.host._more('Actions for this mark', m.text.trim() || '(a blank line)', () => [
+          { key: 'forget', label: 'Forget this mark', danger: true, run: () => { this.mgr?.removeMark(m.id); this.focusMarks(); } },
+        ])}
       </button>
     `;
   }
@@ -521,7 +523,7 @@ export class SidebarCopy {
         + when.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
     return html`
       <button
-        class="buf mark-row cap-row ${cursor ? 'cursor' : ''} ${previewing ? 'previewing' : ''} ${c.open ? 'open' : ''} ${c.id === this.host.paneCapture ? 'wt-preview-glow' : ''} ${c.id === this.host._peekKey ? 'peeked' : ''}"
+        class="buf has-more mark-row cap-row ${cursor ? 'cursor' : ''} ${previewing ? 'previewing' : ''} ${c.open ? 'open' : ''} ${c.id === this.host.paneCapture ? 'wt-preview-glow' : ''} ${c.id === this.host._peekKey ? 'peeked' : ''}"
         tabindex="-1"
         data-mark=${c.id}
         @mouseenter=${(e) => { this.tip.enter(e, this.captureHint(c)); this.mgr?.previewItem(this.rowItem(c.id)); }}
@@ -535,7 +537,9 @@ export class SidebarCopy {
           aria-label="Delete this capture"
           title="Delete this capture"
           @click=${(e) => { e.stopPropagation(); this.tip.leave(); this.mgr?.deleteCapture(c.id); this.focusMarks(); }}
-        >×</span>
+        >×</span>${this.host._more('Actions for this capture', `captured ${stamp}`, () => [
+          { key: 'delete', label: 'Delete this capture', danger: true, run: () => { this.mgr?.deleteCapture(c.id); this.focusMarks(); } },
+        ])}
       </button>
     `;
   }
@@ -643,7 +647,7 @@ export class SidebarCopy {
           @mouseleave=${() => this.tip.leave()}
         ></span>
         <button
-          class="buf ${focused ? 'focused' : ''} ${entry.id === this.host._peekKey ? 'peeked' : ''}"
+          class="buf has-more ${focused ? 'focused' : ''} ${entry.id === this.host._peekKey ? 'peeked' : ''}"
           data-buf=${entry.id}
           @mouseenter=${(e) => { this.tip.enter(e, this.bufferHint(entry, focused)); if (!empty) this.mgr?.previewItem(clipItem(entry.id, { text: entry.text })); }}
           @mouseleave=${() => { this.tip.leave(); this.mgr?.leaveItem(); }}
@@ -656,7 +660,9 @@ export class SidebarCopy {
             aria-label="Remove this buffer"
             title="Remove this buffer"
             @click=${(e) => { e.stopPropagation(); this.tip.leave(); this.removeBuffer(entry.id); }}
-          >×</span>
+          >×</span>${this.host._more('Actions for this buffer', empty ? 'empty buffer' : previewText(entry.text, PREVIEW_CHARS), () => [
+            { key: 'remove', label: 'Remove this buffer', danger: true, run: () => this.removeBuffer(entry.id) },
+          ])}
         </button>
         ${empty || this.host.readOnly ? '' : html`<button
           class="bpaste"

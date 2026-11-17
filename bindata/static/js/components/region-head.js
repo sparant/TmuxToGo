@@ -25,6 +25,7 @@ import { Tip, TIP_CSS } from '../tooltip.js';
 import { chord } from '../os.js';
 import { workClass, workLabel, workTip, workBadgeTip } from '../stoplight.js';
 import { STOPLIGHT_CSS } from '../stoplight-dot.js';
+import { ItemMenu, ITEM_MENU_CSS } from '../item-menu.js';
 
 // Arrow, and the words the hint uses.
 const MOVES = [
@@ -88,7 +89,19 @@ class WebtmuxRegionHead extends LitElement {
     .tbtn:hover { transform: scale(1.12); border-color: var(--wt-c-7cc0ff, #7cc0ff); background: rgba(var(--wt-c-141c36-rgb, 20, 28, 54), 0.95); color: var(--wt-c-ffffff, #fff); }
     .tbtn.close { border-color: rgba(233, 69, 96, 0.7); }
     .tbtn.close:hover { border-color: var(--wt-c-e94560, #e94560); background: var(--wt-c-e94560, #e94560); color: var(--wt-c-ffffff, #fff); }
-  `, STOPLIGHT_CSS, TIP_CSS];
+
+    /* Touch (item-actions.js): the buttons above come only with a pointer NEAR the
+       strip, which a finger never is (a tap's compat mousemove would show them only
+       after the tap). So on a touch screen they stay away and a "⋯" at the strip's
+       end opens the same actions in words; the strip grows to the 44px the "⋯"
+       needs while the screen is split. */
+    .more { width: 44px; align-self: stretch; margin-right: -6px; color: var(--wt-c-e2e9fb, #e2e9fb); }
+    @media (hover: none), (pointer: coarse) {
+      :host { height: 44px; }
+      .tbtn, :host([near]) .tbtn { display: none; }
+      .gap { display: none; }
+    }
+  `, STOPLIGHT_CSS, TIP_CSS, ITEM_MENU_CSS];
 
   constructor() {
     super();
@@ -102,16 +115,31 @@ class WebtmuxRegionHead extends LitElement {
     this.manager = null;   // SplitManager, set directly
     this.unit = null;      // the view this strip belongs to: a TerminalUnit or a ReaderView
     this._tip = new Tip(this);
+    this._itemMenu = new ItemMenu(this);  // the strip's actions on a touch screen — item-menu.js
   }
 
   disconnectedCallback() {
     super.disconnectedCallback();
     this._tip.dispose();
+    this._itemMenu.dispose();
   }
 
   _act(fn) {
     this._tip.leave();
     fn();
+  }
+
+  // Every button the strip draws, as menu actions (the touch "⋯"), in the same order
+  // and the words of their labels.
+  _actionList() {
+    const m = this.moves || {};
+    return [
+      ...(this.actions || []).map((a) => ({ key: a.key, label: a.label, run: () => a.run() })),
+      ...MOVES.filter(([dir]) => m[dir]).map(([dir, , words]) => ({
+        key: `move-${dir}`, label: `Move this view ${words}`, run: () => this.manager?.moveRegion(this.unit, dir),
+      })),
+      this.closable ? { key: 'close', label: 'Close this view', danger: true, run: () => this.manager?.closeView(this.unit) } : null,
+    ].filter(Boolean);
   }
 
   render() {
@@ -168,7 +196,15 @@ class WebtmuxRegionHead extends LitElement {
           @click=${() => this._act(() => this.manager?.closeView(this.unit))}
         >✕</button>` : ''}
       </span>
+      ${this._actionList().length ? html`<button
+        class="wt-more more"
+        type="button"
+        aria-label="Actions for this view"
+        aria-haspopup="menu"
+        @click=${(e) => { this._tip.leave(); this._itemMenu.show(e.currentTarget, { title: this.label, actions: this._actionList() }); }}
+      >⋯</button>` : ''}
       <div class="wt-tip"></div>
+      <div class="wt-imenu"></div>
     `;
   }
 }

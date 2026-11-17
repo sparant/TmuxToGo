@@ -18,6 +18,7 @@ import { GLOW_CSS, SOURCE } from '../preview-glow.js';
 import { alertOf } from '../work-alerts.js';
 import { Tip, TIP_CSS } from '../tooltip.js';
 import { ConfirmPopup, CONFIRM_CSS } from '../confirm-popup.js';
+import { ItemMenu, ITEM_MENU_CSS } from '../item-menu.js';
 import { trimPastedName } from '../paste-name.js';
 import {
   menuFor, displayName, describe as describeEntry,
@@ -832,7 +833,33 @@ class WebtmuxSidebar extends LitElement {
       cursor: pointer;
     }
     .fc-clear:hover { background: var(--wt-c-e94560, #e94560); color: var(--wt-c-ffffff, #fff); }
-  `, STOPLIGHT_CSS, ALERT_CSS, GLOW_CSS, TIP_CSS, CONFIRM_CSS, SIDEBAR_COPY_CSS];
+
+    /* ---- touch: one "⋯" per row instead of the hover controls (item-actions.js) ---
+       The pin and × on a window row, the × on a session tab, a "+" entry's × and the
+       × on a buffer, capture or mark row are hover controls. On a touch screen they
+       stand down (WebKit leaves :hover on the row a tap just selected, which would
+       put a × under that finger) and each such row carries a "⋯" in their place, a
+       44px square at the row's right end, opening the row's actions in words. The
+       rows grow to 44px tall to hold it; the rest of a row keeps its tap. A pinned
+       window's lit pin stays drawn, as a sign, left of the "⋯". */
+    .row-more {
+      /* Over the row's 1px border too, so the square is the full 44px. */
+      position: absolute; top: -1px; right: -1px; bottom: -1px;
+      width: 44px;
+      border-radius: 0 4px 4px 0;
+    }
+    @media (hover: none), (pointer: coarse) {
+      .window-tab .kill, .session-tab .kill, .buf .kill { display: none !important; }
+      .window-tab .pin:not(.on) { display: none !important; }
+      .window-tab .pin.on { right: 44px; pointer-events: none; }
+      .window-tab.has-more, .session-tab.has-more, .buf.has-more {
+        padding-right: 48px; min-height: 44px; padding-top: 12px; padding-bottom: 12px;
+      }
+      .buf.has-more { padding-top: 6px; padding-bottom: 6px; }
+      .buf.has-more:hover { padding-right: 48px; }
+      .window-tab.has-more.has-pin { padding-right: 66px; }
+    }
+  `, STOPLIGHT_CSS, ALERT_CSS, GLOW_CSS, TIP_CSS, CONFIRM_CSS, SIDEBAR_COPY_CSS, ITEM_MENU_CSS];
 
   constructor() {
     super();
@@ -841,6 +868,7 @@ class WebtmuxSidebar extends LitElement {
     this.activeWindow = '';
     this._tip = new Tip(this);  // shared hover hint — see tooltip.js
     this._confirm = new ConfirmPopup(this);  // kill confirmations — see confirm-popup.js
+    this._itemMenu = new ItemMenu(this);  // a row's actions on a touch screen — item-menu.js
     // Collapsed is per-client viewport state (a reload restores YOUR collapse, it
     // must not leak to other browsers) → ClientStore, not the shared blob. With no
     // collapse of yours stored, a phone-width screen starts with the panel closed:
@@ -1267,6 +1295,7 @@ class WebtmuxSidebar extends LitElement {
     this._stopCapturePoll();
     this._tip.dispose();
     this._confirm.dispose();
+    this._itemMenu.dispose();
   }
 
   // While the panel is open, keep this focused region's capture buffers warm so
@@ -1470,7 +1499,53 @@ class WebtmuxSidebar extends LitElement {
            sits last and is position:fixed; its contents are built imperatively so
            this element is stable across re-renders. -->
       <div class="wt-confirm"></div>
+      <!-- A row's "⋯" menu on a touch screen (item-menu.js); stable for the same reason. -->
+      <div class="wt-imenu"></div>
     `;
+  }
+
+  // A row's touch "⋯" (item-actions.js): a span, as the × is, because the row is a
+  // <button> and buttons do not nest. `actions` is called when it opens, so the menu
+  // says what the row is at that moment.
+  _more(label, title, actions) {
+    return html`<span
+      class="wt-more row-more"
+      role="button"
+      aria-label=${label}
+      aria-haspopup="menu"
+      @click=${(e) => { e.stopPropagation(); this.openRowMenu(e.currentTarget, title, actions()); }}
+      @dblclick=${(e) => e.stopPropagation()}
+      @mousedown=${(e) => e.stopPropagation()}
+    >⋯</span>`;
+  }
+
+  openRowMenu(anchor, title, actions) {
+    this._tip.leave();
+    // A tap's compat mouseenter may have started the row's preview: put it away, or
+    // the next tap (on the menu) would only dismiss it (preview-dismiss.js).
+    this.endPreview();
+    this._copy?.mgr?.leaveItem?.();
+    this._itemMenu.show(anchor, { title, actions });
+  }
+
+  // The actions of a session tab, and of a window row: what the hover controls do,
+  // plus rename (a double-click otherwise).
+  _sessionActions(name) {
+    return [
+      { key: 'rename', label: 'Rename', run: () => this.startSessionRename(name) },
+      { key: 'kill', label: `Kill session ${name} and all its windows`, danger: true,
+        run: (a) => this.killSession(name, a) },
+    ];
+  }
+
+  _windowActions(win) {
+    const on = this._isPinned(win);
+    return [
+      { key: 'pin', label: on ? `Unpin ${win.index}: ${win.name || 'bash'}` : `Pin ${win.index}: ${win.name || 'bash'} to the pinned bar`,
+        run: () => this.togglePreviewPin(win) },
+      { key: 'rename', label: 'Rename', run: () => this.startRename(win.id) },
+      { key: 'kill', label: this._windowKillLabel(win), danger: true, run: (a) => this.killWindow(win, a) },
+    ];
   }
 
   // ---- the default view: the session list, then THIS session's windows ----------
@@ -1501,7 +1576,7 @@ class WebtmuxSidebar extends LitElement {
             >`
           : html`
           <button
-            class="session-tab has-kill ${sess.active ? 'active' : ''} ${sess.name === this.dragOverSession ? 'link-target' : ''} ${sess.name === this.draggingSession ? 'sdragging' : ''} ${sess.name === this.sessionDropTarget ? (this.sessionDropAfter ? 'sdrop-after' : 'sdrop-before') : ''}"
+            class="session-tab has-kill has-more ${sess.active ? 'active' : ''} ${sess.name === this.dragOverSession ? 'link-target' : ''} ${sess.name === this.draggingSession ? 'sdragging' : ''} ${sess.name === this.sessionDropTarget ? (this.sessionDropAfter ? 'sdrop-after' : 'sdrop-before') : ''}"
             draggable="true"
             @click=${() => this.pickSession(sess.name)}
             @dblclick=${() => this.startSessionRename(sess.name)}
@@ -1517,7 +1592,7 @@ class WebtmuxSidebar extends LitElement {
               aria-label="Kill session ${sess.name}"
               title="Kill session ${sess.name} and all its windows — ends their processes"
               @click=${(e) => { e.stopPropagation(); this.killSession(sess.name, e.currentTarget); }}
-            >×</span>
+            >×</span>${this._more(`Actions for session ${sess.name}`, `session ${sess.name}`, () => this._sessionActions(sess.name))}
           </button>
         `)}
         <button class="session-tab" title="New session" @click=${() => this.newSession()}>+</button>
@@ -1563,7 +1638,7 @@ class WebtmuxSidebar extends LitElement {
             >`
           : html`
           <button
-            class="window-tab ${this._dropLine(node, node.windows.length) ? 'drop-before' : ''}"
+            class="window-tab ${this._dropLine(node, node.windows.length) ? 'drop-before' : ''} ${this.readOnly ? '' : 'has-more'}"
             title=${describeEntry(entry, node.name)}
             @click=${() => this.newWindow(node.name, i)}
             @dblclick=${() => this.startCmdEdit(node.name, i)}
@@ -1572,7 +1647,11 @@ class WebtmuxSidebar extends LitElement {
               aria-label="Remove this + from ${node.name}"
               title="Remove this + (does not touch any window)"
               @click=${(e) => { e.stopPropagation(); this.removeCmd(node.name, i); }}
-            >\u00d7</span>`}</button>
+            >\u00d7</span>`}${this.readOnly ? '' : this._more(`Actions for + ${displayName(entry)}`, `+ ${displayName(entry)}`, () => [
+              { key: 'edit', label: 'Edit the command', run: () => this.startCmdEdit(node.name, i) },
+              menu.length < 2 ? null
+                : { key: 'remove', label: 'Remove this + (does not touch any window)', danger: true, run: () => this.removeCmd(node.name, i) },
+            ])}</button>
         `)}
         ${this.readOnly ? '' : html`
         <button
@@ -1725,7 +1804,7 @@ class WebtmuxSidebar extends LitElement {
           >`
             : html`
           <button
-            class="session-tab srow-tab has-kill ${node.active ? 'active' : ''} ${node.name === this.dragOverSession ? 'link-target' : ''} ${node.name === this.draggingSession ? 'sdragging' : ''} ${node.name === this.sessionDropTarget ? (this.sessionDropAfter ? 'tdrop-after' : 'tdrop-before') : ''}"
+            class="session-tab srow-tab has-kill has-more ${node.active ? 'active' : ''} ${node.name === this.dragOverSession ? 'link-target' : ''} ${node.name === this.draggingSession ? 'sdragging' : ''} ${node.name === this.sessionDropTarget ? (this.sessionDropAfter ? 'tdrop-after' : 'tdrop-before') : ''}"
             draggable="true"
             @click=${() => this.pickSession(node.name)}
             @dblclick=${() => this.startSessionRename(node.name)}
@@ -1741,7 +1820,7 @@ class WebtmuxSidebar extends LitElement {
               aria-label="Kill session ${node.name}"
               title="Kill session ${node.name} and all its windows — ends their processes"
               @click=${(e) => { e.stopPropagation(); this.killSession(node.name, e.currentTarget); }}
-            >×</span>
+            >×</span>${this._more(`Actions for session ${node.name}`, `session ${node.name}`, () => this._sessionActions(node.name))}
           </button>`}
         </div>
         ${killing ? html`
@@ -1810,7 +1889,7 @@ class WebtmuxSidebar extends LitElement {
           data-widx=${i}
           data-win=${win.id}
           data-sess=${win.session || ''}
-          class="window-tab has-kill has-pin ${this._isActiveRow(win) ? 'active' : ''} ${elsewhere ? 'elsewhere' : ''} ${this._isDraggingRow(win) ? 'dragging' : ''} ${this._dropLine(node, i) ? 'drop-before' : ''} ${this._isPaneRow(win) ? 'wt-preview-glow' : (!this._isActiveRow(win) && this._isPreviewRow(win) ? (this.previewSource === SOURCE.SIDEBAR ? 'previewing' : 'wt-preview-glow') : '')} ${alertClass(this._alert(win))}"
+          class="window-tab has-kill has-pin has-more ${this._isActiveRow(win) ? 'active' : ''} ${elsewhere ? 'elsewhere' : ''} ${this._isDraggingRow(win) ? 'dragging' : ''} ${this._dropLine(node, i) ? 'drop-before' : ''} ${this._isPaneRow(win) ? 'wt-preview-glow' : (!this._isActiveRow(win) && this._isPreviewRow(win) ? (this.previewSource === SOURCE.SIDEBAR ? 'previewing' : 'wt-preview-glow') : '')} ${alertClass(this._alert(win))}"
           draggable="true"
           @mouseenter=${() => this.previewWindowRow(win.id, win.session)}
           @mouseleave=${() => this.endPreview()}
@@ -1825,7 +1904,7 @@ class WebtmuxSidebar extends LitElement {
             aria-label=${this._windowKillLabel(win)}
             title=${this._windowKillLabel(win)}
             @click=${(e) => { e.stopPropagation(); this.killWindow(win, e.currentTarget); }}
-          >×</span>
+          >×</span>${this._more(`Actions for window ${win.index}: ${win.name || 'bash'}`, `${win.index}: ${win.name || 'bash'}`, () => this._windowActions(win))}
         </button>`}${this._badge(win) ? html`<span
           class="work-age ${workBadgeModes(this._workingSince(win), this._activity(win)).length > 1 ? 'cyclable' : ''}"
           aria-label=${this._badge(win)}

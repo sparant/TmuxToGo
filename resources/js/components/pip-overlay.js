@@ -47,6 +47,8 @@ import { ALERT_CSS, alertClass, alertTip } from '../alert-flash.js';
 import { GLOW_CSS, SOURCE, glows } from '../preview-glow.js';
 import { alertOf } from '../work-alerts.js';
 import { Tip, TIP_CSS } from '../tooltip.js';
+import { ItemMenu, ITEM_MENU_CSS } from '../item-menu.js';
+import { tileActions } from '../item-actions.js';
 import {
   BAR, CORNERS, EDGES, CORNER_GLYPH, CORNER_NAME, EDGE_GLYPH, EDGE_NAME,
   PREVIEW_DRAG_TYPE, normalizeSlot, cornerOccupancy, freeCorner, placeWindow,
@@ -470,7 +472,25 @@ export class WebtmuxPip extends LitElement {
        that must not fill with the alert colour — that would hide the very screen the
        flash is telling you to go and look at. Inset so the tile's own overflow can't
        clip it and its size never changes mid-pulse. */
-  `, TILE_LABEL_CSS, STOPLIGHT_CSS, ALERT_CSS, GLOW_CSS, TIP_CSS];
+
+    /* ---- the same controls on a touch screen: one "⋯" (item-actions.js) ----------
+       No hover, so the cluster above never shows (a tap's sticky :hover must not
+       reveal it under the finger that just selected the tile); the "⋯" at the end of
+       the label strip opens the tile's actions in words instead. Its target is the
+       full 44px: the label's height plus the strip of frame above it, at the tile's
+       bottom-right corner, where a tap would otherwise select. */
+    .plabel .wt-more {
+      position: relative; z-index: 4;
+      flex: 0 0 auto; align-self: stretch;
+      width: 44px; margin: -5px -9px -5px -4px;
+    }
+    .plabel .wt-more::before {
+      content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 44px;
+    }
+    @media (hover: none), (pointer: coarse) {
+      .ptile:hover .tbtn, .pipbox.mini .ptile:hover .tbtn { opacity: 0; pointer-events: none; }
+    }
+  `, TILE_LABEL_CSS, STOPLIGHT_CSS, ALERT_CSS, GLOW_CSS, TIP_CSS, ITEM_MENU_CSS];
 
   constructor() {
     super();
@@ -576,6 +596,7 @@ export class WebtmuxPip extends LitElement {
     // when that transition settles. Transitions on the boxes bubble to the host.
     this.addEventListener('transitionend', () => this._rescaleAll());
     this._tip = new Tip(this);  // shared hover hint — see tooltip.js
+    this._itemMenu = new ItemMenu(this);  // a tile's actions on a touch screen — item-menu.js
   }
 
   connectedCallback() {
@@ -587,6 +608,7 @@ export class WebtmuxPip extends LitElement {
     super.disconnectedCallback();
     window.removeEventListener('webtmux-look', this._onLook);
     this._tip.dispose();
+    this._itemMenu.dispose();
     this._scrubEnd();
     this._teardownAll();
     this.manager?.hover?.cancel();
@@ -829,6 +851,7 @@ export class WebtmuxPip extends LitElement {
         ><div class="tiles" data-slot=${c}></div></div>
       `)}
       <div class="wt-tip"></div>
+      <div class="wt-imenu"></div>
     `;
   }
 
@@ -1164,6 +1187,7 @@ export class WebtmuxPip extends LitElement {
     const tile = this._tileEl(w.windowId);
     const ctl = tile?.querySelector('.tctl');
     if (!ctl) return;
+    this._paintMore(tile, w.windowId);
     const model = tileControls(this._wins, w.windowId);
     const sig = JSON.stringify(model);
     if (ctl.dataset.sig === sig) return;
@@ -1203,6 +1227,51 @@ export class WebtmuxPip extends LitElement {
     button('close', '✕', `Unpin (${chord('I')})`, () => this.removeWindow(w.windowId));
   }
 
+  // The touch form of the cluster above (item-actions.js): a "⋯" at the end of the
+  // label, shown by the CSS only on a touch screen, opening the same actions in the
+  // words of their hints. Made once per tile; the menu reads the placement model when
+  // it opens, so it always offers the corners free at that moment.
+  _paintMore(tile, id) {
+    const label = tile.querySelector('.plabel');
+    if (!label || label.querySelector('.wt-more')) return;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'wt-more';
+    b.textContent = '⋯';
+    b.setAttribute('aria-label', 'Actions for this pinned window');
+    b.setAttribute('aria-haspopup', 'menu');
+    b.addEventListener('click', (e) => { e.stopPropagation(); this._tileMenu(id, b); });
+    label.appendChild(b);
+  }
+
+  _tileMenu(id, anchor) {
+    const w = this._win(id);
+    if (!w) return;
+    this._tip.leave();
+    this.manager?.hover?.leave?.();
+    const model = this.placement === 'region'
+      ? { corners: [], toBar: false }          // the panel region draws no corners
+      : tileControls(this._wins, id);
+    this._itemMenu.show(anchor, {
+      title: this._tileTitle(w),
+      actions: tileActions(model, {
+        corner: (c, active) => (active ? `Floating in the ${CORNER_NAME[c]} corner` : `Float in the ${CORNER_NAME[c]} corner`),
+        toBar: 'Move back to the pinned bar',
+        close: 'Unpin',
+      }, {
+        corner: (c) => this.setSlot(id, c),
+        toBar: () => this.setSlot(id, BAR),
+        close: () => this.removeWindow(id),
+      }),
+    });
+  }
+
+  // The tile's window in words for the menu's title: "N: name", as its label reads.
+  _tileTitle(w) {
+    const known = w.name != null && w.name !== '';
+    return known ? `${w.index != null ? w.index + ': ' : ''}${windowLabel(w, this._labelPrefs)}` : (w.label || '');
+  }
+
   // ---- scrubbing with a finger ------------------------------------------------------
   //
   // The touch form of hovering the tiles (tile-scrub.js has the rules). Everything it
@@ -1217,7 +1286,7 @@ export class WebtmuxPip extends LitElement {
   _scrubDown(e, id) {
     if (e.pointerType !== 'touch' || !e.isPrimary) return;
     // The tile's own controls (pin/close buttons, the time badge) keep their taps.
-    if (e.target?.closest?.('.tbtn, .work-age')) return;
+    if (e.target?.closest?.('.tbtn, .work-age, .wt-more')) return;
     this._scrubEnd();
     const tile = this._tileEl(id);
     const g = new TileScrub({ axis: tile ? this._panOf(tile.parentElement) : '' });
