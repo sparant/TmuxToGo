@@ -501,7 +501,9 @@ class WebtmuxToolbar extends LitElement {
     _toolsTray: { state: true },
     // The layout profile a native host set through the host bridge (host-bridge.js),
     // or null — always null in a browser. Reflected to attributes the CSS below hides
-    // controls by: recents-only, hosted-status, hosted-tools, hosted-mode, hosted-sidebar.
+    // controls by: recents-only, hosted-status, hosted-tools, hosted-mode, hosted-sidebar
+    // (and hosted-expose, hosted-pinned: the tray buttons that only open a view the
+    // host has its own button for are then not rendered at all, _hostsControl).
     hostProfile: { type: Object },
   };
 
@@ -2867,7 +2869,7 @@ class WebtmuxToolbar extends LitElement {
     if (changed.has('hostProfile')) {
       const p = this.hostProfile;
       this.toggleAttribute('recents-only', p?.toolbar === 'recents');
-      for (const c of ['status', 'tools', 'mode', 'sidebar']) {
+      for (const c of ['status', 'tools', 'mode', 'sidebar', 'expose', 'pinned']) {
         this.toggleAttribute(`hosted-${c}`, !!p?.hostControls?.includes(c));
       }
     }
@@ -2875,6 +2877,9 @@ class WebtmuxToolbar extends LitElement {
 
   // A host profile that shows the strip only, or that took the ⋯ button away, puts
   // the tools in the tray under the toolbar whatever the width.
+  // A page control a native host draws its own button for (profile hostControls).
+  _hostsControl(name) { return !!this.hostProfile?.hostControls?.includes(name); }
+
   get _toolsTrayForced() {
     return this.hostProfile?.toolbar === 'recents' || !!this.hostProfile?.hostControls?.includes('tools');
   }
@@ -4272,13 +4277,13 @@ class WebtmuxToolbar extends LitElement {
           >⊞<span class="caret">▾</span></button>
           ${this.splitMenuOpen ? this._splitMenu() : ''}
         </span>
-        <button
+        ${this._hostsControl('expose') ? '' : html`<button
           class="tbtn icon"
           aria-label="Exposé — all windows"
           @mouseenter=${(e) => this._tipEnter(e, EXPOSE_TIP)}
           @mouseleave=${() => this._tipLeave()}
           @click=${() => { this._tipLeave(); settings.run('tools.expose'); }}
-        >${exposeIcon()}</button>
+        >${exposeIcon()}</button>`}
         <button
           class="tbtn"
           aria-label="Scrollback reader — read the focused pane's history in its place"
@@ -4369,7 +4374,7 @@ class WebtmuxToolbar extends LitElement {
           @mouseleave=${() => this._tipLeave()}
           @click=${() => { this._tipLeave(); settings.run('tools.addFocused'); }}
         >◳</button>
-        ${this.previewCount ? html`
+        ${this.previewCount && !this._hostsControl('pinned') ? html`
           <button
             class="pip-toggle ${this.previewHidden ? '' : 'on'}"
             aria-label="Show or hide pinned windows"

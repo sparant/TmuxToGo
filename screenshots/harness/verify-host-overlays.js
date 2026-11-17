@@ -41,6 +41,13 @@
 // (show() rather than showOverlay()); BREAK=lutap serves the element with the pick's
 // close cut out. Each must fail part B.
 //
+// Part C — the tray's view buttons hosted (hostControls `expose` and `pinned`, feature
+// viewControls), 382×678, a window pinned: hello lists viewControls and echoes the
+// controls in table order; the tools tray, put out, has no Exposé button and no
+// show/hide-Pinned toggle but still the pin/unpin tool; setProfile without them puts
+// both back (no reload). BREAK=viewcontrols serves toolbar.js ignoring the two names:
+// part C must fail.
+//
 // Run exactly like run.sh does, with DRIVER=verify-host-overlays.js.
 const { chromium } = require('playwright');
 const { execFileSync } = require('child_process');
@@ -84,6 +91,7 @@ async function stateUntil(page, pred, ms = 4000) {
   return s;
 }
 const cmd = (page, name, args) => page.evaluate(([n, a]) => window.webtmuxHost?.command(n, a), [name, args]);
+const setProfile = (page, p) => page.evaluate((p) => window.webtmuxHost?.setProfile(p), p);
 
 async function newPage(browser, opts, profile, errors) {
   const ctx = await browser.newContext({ httpCredentials: { username: 'wt', password: 'wt' }, ...opts });
@@ -99,6 +107,7 @@ async function newPage(browser, opts, profile, errors) {
     const body = (await res.text()).replace(from, to);
     await route.fulfill({ response: res, body });
   });
+  if (process.env.BREAK === 'viewcontrols') await swap('**/js/components/toolbar.js', '_hostsControl(name) { return ', '_hostsControl(name) { return false && ');
   if (process.env.BREAK === 'lastused') await swap('**/js/host-bridge.js', 'el.showOverlay();', 'el.show();');
   if (process.env.BREAK === 'lutap') await swap('**/js/components/last-used-panel.js', 'if (this.overlayOpen) this.hide();\n  }', '}');
   await ctx.addInitScript(fakeHost, profile);
@@ -363,6 +372,50 @@ async function partB(browser, label, vp, insets, visit, errors) {
   await ctx.close();
 }
 
+// ---- part C: the tray's view buttons hosted -------------------------------------------
+
+async function partC(browser, errors) {
+  const vp = { width: 382, height: 678 };
+  const prof = { ...HOSTED, hostControls: ['pinned', 'expose', ...HOSTED.hostControls] };
+  const { ctx, page } = await newPage(browser, { viewport: vp, deviceScaleFactor: 1, isMobile: true, hasTouch: true }, prof, errors);
+  await page.goto(URL, { waitUntil: 'domcontentloaded' });
+  await sleep(3500);
+  await page.evaluate(() => { window.__marker = 'no-reload'; });
+  const hello = (await msgs(page)).find((x) => x.m.type === 'hello')?.m;
+  check('C: hello lists viewControls and echoes hostControls in table order',
+    hello?.features?.includes('viewControls') && JSON.stringify(hello?.profile?.hostControls) === JSON.stringify(['status', 'tools', 'mode', 'sidebar', 'expose', 'pinned']),
+    JSON.stringify({ f: hello?.features, c: hello?.profile?.hostControls }));
+  await page.evaluate(() => window.splitManager.toggleFocusedInPreview());
+  await stateUntil(page, (st) => st.previewCount === 1);
+  const tray = () => page.evaluate(() => {
+    const sr = document.querySelector('webtmux-toolbar').shadowRoot;
+    const vis = (sel) => { const el = sr.querySelector(sel); if (!el) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+    return {
+      expose: vis('button[aria-label="Exposé — all windows"]'),
+      shown: vis('button[aria-label="Show or hide pinned windows"]'),
+      pin: vis('button[aria-label="Pin or unpin the focused window"]'),
+      marker: window.__marker,
+    };
+  });
+  await cmd(page, 'toggleTools');
+  await stateUntil(page, (st) => st.toolsOpen === true);
+  await sleep(500);
+  let t = await tray();
+  check('C: hosted: the tray has no Exposé button and no show/hide-Pinned toggle, but the pin/unpin tool', !t.expose && !t.shown && t.pin, JSON.stringify(t));
+  await cmd(page, 'toggleTools');
+  await setProfile(page, HOSTED);
+  await sleep(500);
+  await cmd(page, 'toggleTools');
+  await stateUntil(page, (st) => st.toolsOpen === true);
+  await sleep(500);
+  t = await tray();
+  check('C: without them both are back, no reload', t.expose && t.shown && t.pin && t.marker === 'no-reload', JSON.stringify(t));
+  await cmd(page, 'toggleTools');
+  await page.evaluate(() => window.splitManager.toggleFocusedInPreview());
+  await sleep(500);
+  await ctx.close();
+}
+
 (async () => {
   require('fs').mkdirSync('/src/screenshots/verify', { recursive: true });
   const browser = await chromium.launch();
@@ -370,6 +423,7 @@ async function partB(browser, label, vp, insets, visit, errors) {
   if (process.env.BREAK) console.log(`BREAK=${process.env.BREAK}`);
   try { tmux('select-window', '-t', 'dev:0'); } catch (e) { /* the harness session */ }
   await partA(browser, errors);
+  await partC(browser, errors);
   await partB(browser, 'phone', { width: 382, height: 678 }, Z, ['server', 'build', 'editor', 'tests'], errors);
   await partB(browser, 'flat', { width: 867, height: 669 }, { top: 10, right: 0, bottom: 21, left: 0 }, ['tests', 'editor', 'server', 'build'], errors);
   check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));

@@ -124,7 +124,7 @@ test('hello carries the version, every command and the state the toolbar drew', 
   assert.deepEqual(h.msgs[0], {
     type: 'hello', bridge: 2,
     commands: ['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw', 'setExpose', 'setPreviewShown', 'setLastUsed'],
-    features: ['profileEcho', 'statusOpen', 'sidebarMode', 'overlayState', 'lastUsedOverlay'],
+    features: ['profileEcho', 'statusOpen', 'sidebarMode', 'overlayState', 'lastUsedOverlay', 'viewControls'],
     state: { copyMode: true, bufferCount: 3, sidebarOpen: true, toolsOpen: false, previewCount: 2, previewHidden: false, link: 'slow', panel: null, statusOpen: false, inputTarget: 'none', exposeOpen: false, lastUsedOpen: false },
     profile: { toolbar: 'full', hostControls: [], insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null, blocked: [], hostInput: false, sidebar: 'saved', toolbarPlace: 'terminals', toolbarHidden: false, panelOverlay: false },
     layout: null,
@@ -231,7 +231,7 @@ test('with panels injected: profile, showPanel, attach and state.panel go to the
   assert.deepEqual(root.vars, {});
   assert.deepEqual(seen.applied.at(-1).panelRegion, region);
   assert.equal(h.msgs[0].type, 'hello');
-  assert.deepEqual(h.msgs[0].features, ['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay'], 'hello advertises the panel region (and the later additions)');
+  assert.deepEqual(h.msgs[0].features, ['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls'], 'hello advertises the panel region (and the later additions)');
   assert.equal(h.msgs[0].state.panel, 'none');
   assert.equal(b.command('showPanel', 'sidebar'), true);
   assert.equal(b.command('showPanel', { name: 'expose' }), true);
@@ -1157,4 +1157,16 @@ test('panelOverlay: only true; applied and echoed', () => {
   assert.equal(normalizeProfile({}).panelOverlay, false);
   assert.equal(normalizeProfile({ panelOverlay: 1 }).panelOverlay, false);
   assert.equal(normalizeProfile({ panelOverlay: true }).panelOverlay, true);
+});
+
+test('hostControls: expose and pinned (feature viewControls) are kept once each, in table order', async () => {
+  assert.deepEqual(normalizeProfile({ hostControls: ['pinned', 'expose', 'status', 'pinned', 'bogus'] }).hostControls, ['status', 'expose', 'pinned']);
+  const h = recorder();
+  const { manager } = fakePage();
+  const b = createHostBridge({ handler: h, schedule: frames().schedule, init: { v: 1, profile: { hostControls: ['pinned', 'expose', 'tools'] } } });
+  b.attach(manager);
+  await tick();
+  assert.ok(h.msgs[0].features.includes('viewControls'));
+  assert.deepEqual(h.msgs[0].profile.hostControls, ['tools', 'expose', 'pinned'], 'echoed in table order');
+  assert.deepEqual(manager.toolbar.hostProfile.hostControls, ['tools', 'expose', 'pinned'], 'the toolbar is told');
 });

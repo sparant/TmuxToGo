@@ -74,7 +74,9 @@ export const BRIDGE_VERSION = 2;
 // setLastUsed (feature lastUsedOverlay) the "Last used" tiles as an overlay outside a
 // panel region, with state.lastUsedOpen.
 export const COMMANDS = Object.freeze(['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw', 'setExpose', 'setPreviewShown', 'setLastUsed']);
-export const HOST_CONTROLS = Object.freeze(['status', 'tools', 'mode', 'sidebar']);
+// expose and pinned (feature viewControls): the tools tray's Exposé button and its
+// show/hide-pinned toggle, which only open views a host has its own buttons for.
+export const HOST_CONTROLS = Object.freeze(['status', 'tools', 'mode', 'sidebar', 'expose', 'pinned']);
 export const PANELS = Object.freeze(['sidebar', 'preview', 'expose', 'lastUsed', 'none']);
 export const TOOLBARS = Object.freeze(['full', 'recents']);
 // What `features` in hello lists: panelRegion (with a panel host),
@@ -89,8 +91,9 @@ export const TOOLBARS = Object.freeze(['full', 'recents']);
 // overlayState (the commands setExpose and setPreviewShown, the state field exposeOpen),
 // lastUsedOverlay (setLastUsed, state.lastUsedOpen: the "Last used" panel's component as
 // an overlay outside a panel region), panelOverlay (the profile's `panelOverlay`: the
-// region drawn over the terminals, which keep their layout; with a panel host).
-export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay']);
+// region drawn over the terminals, which keep their layout; with a panel host),
+// viewControls (hostControls takes `expose` and `pinned`).
+export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls']);
 // Where the toolbar row goes while a panel region is shown: TOOLBAR_PLACES (panel-region.js).
 export { TOOLBAR_PLACES };
 // Features that need the panel host.

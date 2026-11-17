@@ -1275,7 +1275,8 @@ nothing version 1 defined. This page says `bridge: 2`.
                    "key", "text", "paste", "setExpose", "setPreviewShown", "setLastUsed"],
       "features": ["panelRegion", "profileEcho", "statusOpen", "blocked", "sidebarMode",
                    "toolbarPlace", "panelLastUsed", "toolbarSpan", "toolbarHidden", "overlayState",
-                   "lastUsedOverlay", "panelOverlay", "settings", "openSettings", "theme"],
+                   "lastUsedOverlay", "panelOverlay", "viewControls", "settings", "openSettings",
+                   "theme"],
       "theme": { "name": "linen", "dark": false, "background": "#f5efe3", "…": "…" },
       "state": { "copyMode": false, "bufferCount": 0, "sidebarOpen": false, "toolsOpen": false,
                  "previewCount": 0, "previewHidden": false, "link": "live", "panel": null,
@@ -1309,8 +1310,8 @@ nothing version 1 defined. This page says `bridge: 2`.
     *Toolbar hidden*) and `overlayState` (the `setExpose` and `setPreviewShown` commands and
     the `exposeOpen` state field; see *Overlays on and off*) and `lastUsedOverlay` (the
     `setLastUsed` command and the `lastUsedOpen` state field; see *Last used as an
-    overlay*) and `panelOverlay` (the profile field acts; see *Panel over the
-    terminals*). A page without
+    overlay*), `panelOverlay` (the profile field acts; see *Panel over the
+    terminals*) and `viewControls` (`hostControls` takes `expose` and `pinned`). A page without
     one of them in `features` lacks it: no `profile` message, no `statusOpen` in the state
     (treat it as unknown), `blocked` is ignored (send `insets` that clear the
     obstacles instead), `sidebar` is ignored (the sidebar follows the user's saved
@@ -1323,7 +1324,9 @@ nothing version 1 defined. This page says `bridge: 2`.
     with `key` instead, and treat the overlay's state as unknown); without
     `lastUsedOverlay`, `setLastUsed` answers `false` (do not offer Last used outside a
     region); without `panelOverlay` the field is ignored (a rectangle sent with it cuts the
-    terminals as any region does: do not move the region while a panel field is typed in).
+    terminals as any region does: do not move the region while a panel field is typed in);
+    without `viewControls`, `expose` and `pinned` are dropped from `hostControls` (the
+    echoed profile shows it) and the tray keeps both buttons.
   - `state`, whenever one of the fields changes, by any route (the page's own buttons, a
     keyboard chord, tmux, the server, or a command): at most one per animation frame (with
     a 100 ms fallback while no frames are drawn), never one equal to the last one sent, and
@@ -1370,7 +1373,7 @@ overlay; in a panel region they are the panel instead, `panel: "lastUsed"`, and 
 | Field | Values | Default | Effect |
 |---|---|---|---|
 | `toolbar` | `full`, `recents` | `full` | `recents`: the toolbar row is the recents strip; the tools always open in the tray under it |
-| `hostControls` | any of `status`, `tools`, `mode`, `sidebar` | `[]` | hides those page controls (status gear, ⋯, NORMAL/COPY, sidebar toggle); one not named stays |
+| `hostControls` | any of `status`, `tools`, `mode`, `sidebar`, `expose`, `pinned` | `[]` | hides those page controls (status gear, ⋯, NORMAL/COPY, sidebar toggle; with feature `viewControls`, the tools tray's Exposé button and its show/hide Pinned toggle — the pin/unpin-the-focused-window tool, the chords and the `tools.expose` / `tools.togglePreview` settings actions stay); one not named stays |
 | `insets` | `{ top, right, bottom, left }` in CSS px | all `0` | the page's chrome keeps inside them (`--wt-host-inset-*`) |
 | `panelRegion` | `null` or `{ x, y, width, height }` in CSS px | `null` | the terminals keep out of it and one panel fills it (see *Panel region*) |
 | `hinge` | `null` or `{ x, y, width, height }` in CSS px | `null` | with a `panelRegion`: kept empty, the terminals keep out of it too; alone, nothing |
