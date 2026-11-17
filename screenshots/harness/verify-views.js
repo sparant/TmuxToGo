@@ -59,7 +59,7 @@ const BREAKS = {
     ['for (const id of this._otherViews.keys()) if (id !== own) set.add(id);', ''],
     ['if (!id || !this._otherViews.has(id)) return false;', 'return false;'],
   ]],
-  beat: ['**/js/split-manager.js', [['if (now - (this._lastBeat || 0) >= BEAT_MS) {', 'if (false) {']]],
+  beat: ['**/js/split-manager.js', [['if (step.beat) {', 'if (false) {']]],
 };
 
 async function open(browser, { path = '', host = null, viewport = { width: 1200, height: 800 } } = {}) {

@@ -1998,6 +1998,24 @@ Feature `views`, still `bridge: 2`. For an app that shows one server in several 
   secondary view is alive). A view not heard from for 90 s no longer holds its windows; its
   section is deleted after 24 h. A read-only server (no `-w`) takes no writes, so there
   views cannot claim windows and nothing is refused.
+- **A view coming back** (feature `viewReturn`, with `views`). A page the app keeps alive
+  off screen stops beating while iOS stops its timers, so after 90 s another view may take
+  a window it showed. When the page is shown again (`visibilitychange`, `pageshow`), when
+  its socket reconnects, or when its own timers wake to find its last beat older than
+  90 s, it holds its heartbeat and FIRST checks the other views, once its copy of them is
+  current (a Pong after the return on a socket that has delivered a layout, or the first
+  layout on a socket opened since; the page probes at once, so about a second). Each
+  region whose window no other view shows stays exactly where it was. A region whose
+  window another view shows now gives it up — the view that took it keeps it — and lands
+  as at load: a secondary view's main terminal on its most recently used window no view
+  shows (Pinned windows avoided while there is another), else the empty state; any other
+  region likewise, else it closes. Only then does the view beat again, naming the window
+  it shows now. **The primary view** does the same check: its main terminal, on the
+  shared base session, follows its reload restore rule — the most recently visited
+  window no view shows, else it stays put (there is no empty state for it; moving it
+  moves the ssh console with it, as a reload's restore does). In the empty state a view's
+  section names no main window, so its heartbeat does not claim the one parked under
+  the notice.
 
 What the bridge carries (only on a page with `views` in `features`):
 
@@ -2008,6 +2026,9 @@ What the bridge carries (only on a page with `views` in `features`):
 - Profile field `focusView` (boolean, default `false`): the app can bring another view
   forward when asked.
 - Message `focusView` (above).
+- Feature `viewReturn`: listed with `views`; a returning view checks the other views
+  before it beats again (above). No field, command or message; nothing for the app to
+  do beyond keeping the page.
 
 What the app does: open the second window's web view at `/?view=<id>` (after signing in:
 the launcher's login redirect goes to `/` and drops the query), with the same host script

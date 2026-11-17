@@ -20,6 +20,7 @@
 // Import-light and DOM-free so `node --test` loads it (split-manager.js imports lit and
 // cannot); split-manager.js does the wiring.
 import { pickSplitWindow } from './mru-order.js';
+import { resolveRestoreView } from './restore-view.js';
 
 // The page address parameter a native host sets when it opens a secondary view:
 // `/?view=<id>`.
@@ -191,4 +192,155 @@ export function freeWindowCount({ placements = [], shown = [] } = {}) {
     if (id && !busy.has(id)) ids.add(id);
   }
   return ids.size;
+}
+
+// ---- A view coming back (bridge feature `viewReturn`) ---------------------------
+//
+// A page can be kept alive off screen: the iPhone app keeps its web view while the app
+// is in the background, and iOS stops the page's timers meanwhile. Its heartbeat stops
+// with them, and after STALE_MS another view may take a window it showed. When it comes
+// back (visible again, or its socket reconnected) it must not just carry on: its next
+// beat would claim the taken window again, and two views would show one window.
+//
+// So a returning view first HOLDS its heartbeat, waits until what it knows of the other
+// views is current, checks, and only then beats again. "Current" is judged on the
+// primary unit's socket (the store's transport — every layout push carries the shared
+// blob): either the first layout on a socket that opened after the return (a reconnect's
+// first push is a full one), or a Pong received after the return on a socket that has
+// already delivered a layout (the server wrote every push queued before it first; a
+// socket kept across the gap delivers what it buffered before the answer). The waking
+// page probes its link at once (TerminalUnit.noteWake), so that answer is about a
+// second away.
+export class ViewReturn {
+  constructor() {
+    this.since = 0;        // when the return began; 0 = not returning
+    this._open = 0;        // when the primary socket last opened
+    this._layout = false;  // has that socket delivered a layout yet?
+    this._pong = 0;        // the last Pong on it
+    this.checked = 0;      // when the last return was checked
+  }
+
+  // Returning: hold the heartbeat until the check. A second return before the check
+  // keeps the first one's start (any fresh signal after it will do).
+  begin(now = Date.now()) {
+    if (!this.since) this.since = now || 1;
+  }
+
+  get holding() { return this.since > 0; }
+
+  // The heartbeat may be written: never while a return is unchecked.
+  mayBeat() { return !this.holding; }
+
+  // The primary socket opened (connect or reconnect).
+  opened(now = Date.now()) {
+    this._open = now;
+    this._layout = false;
+    this._pong = 0;
+  }
+
+  // A layout arrived on the primary socket. True when the return can be checked now.
+  layout() {
+    this._layout = true;
+    return this.fresh();
+  }
+
+  // A Pong arrived on the primary socket. True when the return can be checked now.
+  pong(now = Date.now()) {
+    this._pong = now;
+    return this.fresh();
+  }
+
+  // Is the page's copy of the other views current enough to check against?
+  fresh() {
+    if (!this.since || !this._layout) return false;
+    return this._open >= this.since || this._pong >= this.since;
+  }
+
+  // The check ran: the heartbeat may go again (and the claim counts as renewed from
+  // now, so the next tick beats rather than starting another return).
+  done(now = Date.now()) {
+    this.since = 0;
+    this.checked = now;
+  }
+}
+
+// Has this page's own claim possibly lapsed? Its last beat is older than the limit
+// after which other views stop counting it (`lastBeat` 0: it never beat, nothing to
+// lapse). A page whose timers were stopped wakes with this true, possibly before the
+// page hears it is visible again: it then returns as if it had been told.
+export function claimLapsed({ lastBeat = 0, now = Date.now(), stale = STALE_MS } = {}) {
+  return lastBeat > 0 && now - lastBeat >= stale;
+}
+
+// What each of a returning page's regions does. The check is against OTHER views only:
+// a region whose window no other live view shows stays exactly where it is (nothing is
+// re-picked, nothing moves). A region whose window another view shows now gives it up —
+// the view that took it keeps it — and lands by the rule the page uses at load:
+//   • a named view's main region: the most recently used window no view shows
+//     (pickViewStart, as a new view starts), else the empty state;
+//   • the primary view's main region (named: false): its reload restore's rule
+//     (restore-view.js resolveRestoreView, rule 2) — the most recently visited window
+//     no view shows, else it stays put, as a reload with nothing restorable does (it is
+//     on the shared base session, whose window the ssh console shows too; there is no
+//     empty state for it);
+//   • any other region: the most recently used window no view shows, else it closes
+//     (the main region always stays).
+// Regions are settled in order, each landing claimed before the next picks.
+//
+// units:   [{ key, window, session, main }] — the page's regions on screen, main first
+// others:  Map|iterable of window ids other LIVE views show
+// -> [{ key, action: 'stay'|'move'|'empty'|'close', id?, session? }]
+export function planViewReturn({
+  named = false, units = [], others = [], placements = [], captures = [], recents = [],
+  accessed = null, previewed = [],
+} = {}) {
+  const taken = new Set(others instanceof Map ? others.keys() : (others || []));
+  const mine = new Set((units || []).map((u) => u && u.window).filter(Boolean));
+  const out = [];
+  for (const u of units || []) {
+    if (!u) continue;
+    if (!u.window || !taken.has(u.window)) { out.push({ key: u.key, action: 'stay' }); continue; }
+    mine.delete(u.window);
+    const occupied = [...taken, ...mine];
+    let pick = null;
+    if (u.main && !named) {
+      pick = resolveRestoreView({
+        saved: { windowId: u.window, session: u.session || null },
+        session: u.session || '',
+        placements: (placements || []).map((p) => ({ id: p.id, session: p.session || '' })),
+        occupied,
+        recents,
+        recency: (id) => (accessed && accessed.get ? accessed.get(id) : 0) || 0,
+      });
+    } else {
+      pick = pickViewStart({ placements, captures, recents, accessed, occupied, previewed });
+    }
+    if (pick) {
+      mine.add(pick.id);
+      out.push({ key: u.key, action: 'move', id: pick.id, session: pick.session || '' });
+    } else {
+      out.push({ key: u.key, action: u.main ? (named ? 'empty' : 'stay') : 'close' });
+    }
+  }
+  return out;
+}
+
+// The heartbeat tick's decision (SplitManager._viewTick): does this tick start a return
+// (the page's own claim may have lapsed while its timers were stopped), and may it write
+// the heartbeat? Only a page that beats at all is concerned — a secondary view always,
+// the primary view's pages while another view is alive (`anyLive`). A page holding a
+// return (`holding`), or starting one now, writes no heartbeat: it checks the other
+// views first (ViewReturn), so it cannot claim a window another view took meanwhile.
+// `checked`: when the last return was checked (ViewReturn.checked) — a claim checked
+// since its last beat has not lapsed. `connected`: the store's transport (the primary
+// socket) is up — a beat written while it is down would only be queued, and sent on the
+// reconnect BEFORE the return's check, claiming the windows again unchecked.
+export function viewBeatStep({
+  named = false, anyLive = false, holding = false, lastBeat = 0, checked = 0, connected = true,
+  now = Date.now(), beat = BEAT_MS, stale = STALE_MS,
+} = {}) {
+  const beating = !!named || !!anyLive;
+  const begin = beating && !holding && claimLapsed({ lastBeat: lastBeat && Math.max(lastBeat, checked || 0), now, stale });
+  const write = beating && connected && !holding && !begin && now - (lastBeat || 0) >= beat;
+  return { begin, beat: write };
 }

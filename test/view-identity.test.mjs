@@ -10,8 +10,10 @@ import assert from 'node:assert/strict';
 import {
   VIEW_PARAM, parseViewId, pageViewId, viewSection, viewSession, viewOfSection, layoutSections,
   windowsOf, ViewBeats, otherViewWindows, anyLiveView, prunableSections, pickViewStart, freeWindowCount,
-  STALE_MS, RETAIN_MS, SHARED_SECTION,
+  STALE_MS, RETAIN_MS, SHARED_SECTION, BEAT_MS,
+  ViewReturn, claimLapsed, planViewReturn, viewBeatStep,
 } from '../resources/js/view-identity.js';
+import { SplitPersistence } from '../resources/js/split-state.js';
 
 test('parseViewId: only [A-Za-z0-9_-], 1 to 32 characters; nothing is altered', () => {
   assert.equal(parseViewId('b'), 'b');
@@ -166,4 +168,194 @@ test('freeWindowCount: distinct windows no view shows', () => {
   assert.equal(freeWindowCount({ placements, shown: ['@2'] }), 2, 'a linked window counts once');
   assert.equal(freeWindowCount({ placements, shown: ['@1', '@2', '@3'] }), 0);
   assert.equal(freeWindowCount({}), 0);
+});
+
+// ---- a view coming back (feature viewReturn) ---------------------------------------
+//
+// B (a named view) was kept off screen past STALE_MS; meanwhile another view may have
+// taken the window B showed. What B's regions do when it comes back:
+
+const RET_PLACEMENTS = [
+  { id: '@1', session: 'dev', index: 0 }, { id: '@2', session: 'dev', index: 1 },
+  { id: '@3', session: 'dev', index: 2 }, { id: '@4', session: 'ops', index: 0 },
+];
+const RET_ACCESSED = new Map([['@1', 9], ['@2', 8], ['@3', 7], ['@4', 5]]);
+
+test('planViewReturn: window still free → the view stays exactly where it was', () => {
+  // Another view shows @1; B shows @3: nothing moves, even though @3 is not B's most
+  // recent free window (@2) — a free window is never re-picked.
+  const plan = planViewReturn({
+    named: true,
+    units: [{ key: 'main', window: '@3', session: 'dev', main: true }, { key: 'r1', window: '@4', session: 'ops' }],
+    others: new Map([['@1', null]]),
+    placements: RET_PLACEMENTS, accessed: RET_ACCESSED,
+  });
+  assert.deepEqual(plan, [{ key: 'main', action: 'stay' }, { key: 'r1', action: 'stay' }]);
+  // Nobody else at all: stays.
+  assert.deepEqual(planViewReturn({ named: true, units: [{ key: 'm', window: '@1', main: true }], placements: RET_PLACEMENTS, accessed: RET_ACCESSED }),
+    [{ key: 'm', action: 'stay' }]);
+});
+
+test('planViewReturn: window taken → moves to its most recently used window no other view shows', () => {
+  // A took @1 (B's window). B's most recent free window is @2.
+  const plan = planViewReturn({
+    named: true,
+    units: [{ key: 'main', window: '@1', session: 'dev', main: true }],
+    others: new Map([['@1', null]]),
+    placements: RET_PLACEMENTS, accessed: RET_ACCESSED,
+  });
+  assert.deepEqual(plan, [{ key: 'main', action: 'move', id: '@2', session: 'dev' }]);
+  // The windows B's own other regions show are not picked; a region moved first claims
+  // its landing before the next one picks.
+  const two = planViewReturn({
+    named: true,
+    units: [
+      { key: 'main', window: '@1', session: 'dev', main: true },
+      { key: 'r1', window: '@3', session: 'dev' },
+      { key: 'r2', window: '@4', session: 'ops' },
+    ],
+    others: new Map([['@1', null], ['@4', 'c']]),
+    placements: RET_PLACEMENTS, accessed: RET_ACCESSED,
+  });
+  assert.deepEqual(two, [
+    { key: 'main', action: 'move', id: '@2', session: 'dev' },
+    { key: 'r1', action: 'stay' },
+    { key: 'r2', action: 'close' },   // @1 and @4 are other views', @2 and @3 B's own
+  ]);
+  // Pinned windows are avoided while there is another (the load rule, pickViewStart).
+  assert.deepEqual(planViewReturn({
+    named: true, units: [{ key: 'm', window: '@1', main: true }], others: ['@1'],
+    placements: RET_PLACEMENTS, accessed: RET_ACCESSED, previewed: ['@2'],
+  }), [{ key: 'm', action: 'move', id: '@3', session: 'dev' }]);
+});
+
+test('planViewReturn: no free window → what the load rule does', () => {
+  const others = new Map([['@1', null], ['@2', 'c'], ['@3', 'c'], ['@4', null]]);
+  // A named view: the empty state (as a new view with every window shown elsewhere).
+  assert.deepEqual(planViewReturn({
+    named: true, units: [{ key: 'm', window: '@1', main: true }], others, placements: RET_PLACEMENTS, accessed: RET_ACCESSED,
+  }), [{ key: 'm', action: 'empty' }]);
+  // The primary view's main region: stays put, as a reload with nothing restorable.
+  assert.deepEqual(planViewReturn({
+    named: false, units: [{ key: 'm', window: '@1', session: 'dev', main: true }], others, placements: RET_PLACEMENTS, accessed: RET_ACCESSED,
+  }), [{ key: 'm', action: 'stay' }]);
+  // Any other region closes.
+  assert.deepEqual(planViewReturn({
+    named: true,
+    units: [{ key: 'm', window: '@9', main: true }, { key: 'r', window: '@2' }],
+    others, placements: RET_PLACEMENTS, accessed: RET_ACCESSED,
+  }), [{ key: 'm', action: 'stay' }, { key: 'r', action: 'close' }]);
+});
+
+test('planViewReturn: the primary view lands by its reload restore rule (most recent VISITED free window)', () => {
+  const recents = [{ id: '@2', session: 'dev' }, { id: '@4', session: 'ops' }];
+  // @1 taken: the most recently visited free window from the strip, in its session.
+  assert.deepEqual(planViewReturn({
+    named: false, units: [{ key: 'm', window: '@1', session: 'dev', main: true }], others: ['@1'],
+    placements: RET_PLACEMENTS, recents, accessed: RET_ACCESSED,
+  }), [{ key: 'm', action: 'move', id: '@2', session: 'dev' }]);
+  // Never-visited windows are not landed on (unlike a named view): it stays.
+  assert.deepEqual(planViewReturn({
+    named: false, units: [{ key: 'm', window: '@1', session: 'dev', main: true }], others: ['@1'],
+    placements: RET_PLACEMENTS, recents: [], accessed: new Map(),
+  }), [{ key: 'm', action: 'stay' }]);
+});
+
+test('ViewReturn: holds the heartbeat until the page\'s copy of the other views is current', () => {
+  const r = new ViewReturn();
+  r.opened(1000);
+  assert.equal(r.layout(), false, 'not returning: nothing to check');
+  assert.equal(r.mayBeat(), true);
+  // Shown again at t=100 000 on the socket it kept.
+  r.begin(100000);
+  assert.equal(r.mayBeat(), false, 'no heartbeat before the check');
+  assert.equal(r.layout(), false, 'a layout alone may be one the socket buffered before the return');
+  assert.equal(r.pong(99999), false, 'a Pong from before the return proves nothing');
+  assert.equal(r.mayBeat(), false);
+  assert.equal(r.pong(100500), true, 'a Pong after the return: everything queued before it is read');
+  r.done();
+  assert.equal(r.mayBeat(), true);
+  // A reconnect: a new socket opened after the return; its Pong may beat its first layout.
+  r.begin(200000);
+  r.opened(200100);
+  assert.equal(r.pong(200150), false, 'no layout on this socket yet');
+  assert.equal(r.mayBeat(), false);
+  assert.equal(r.layout(), true, 'the first layout on a socket opened since the return is current');
+  r.done();
+  // A second return before the check keeps the first one's start.
+  r.begin(300000);
+  r.begin(300500);
+  assert.equal(r.since, 300000);
+});
+
+test('claimLapsed: only a page that beat, and only past the stale limit', () => {
+  assert.equal(claimLapsed({ lastBeat: 0, now: 1e9 }), false);
+  assert.equal(claimLapsed({ lastBeat: 1000, now: 1000 + STALE_MS - 1 }), false);
+  assert.equal(claimLapsed({ lastBeat: 1000, now: 1000 + STALE_MS }), true);
+});
+
+test('viewBeatStep: the heartbeat is not rewritten before the check', () => {
+  const t0 = 1_000_000;
+  // Alive and on time: beats every BEAT_MS.
+  assert.deepEqual(viewBeatStep({ named: true, lastBeat: t0, now: t0 + BEAT_MS }), { begin: false, beat: true });
+  assert.deepEqual(viewBeatStep({ named: true, lastBeat: t0, now: t0 + BEAT_MS - 1 }), { begin: false, beat: false });
+  // Timers stopped past STALE_MS: the tick starts a return and does NOT beat.
+  assert.deepEqual(viewBeatStep({ named: true, lastBeat: t0, now: t0 + STALE_MS + 5000 }), { begin: true, beat: false });
+  // Holding (shown again, or reconnected, not checked yet): no beat, however late.
+  assert.deepEqual(viewBeatStep({ named: true, holding: true, lastBeat: t0, now: t0 + 10 * STALE_MS }), { begin: false, beat: false });
+  // The primary view's pages: only while another view is alive.
+  assert.deepEqual(viewBeatStep({ named: false, anyLive: false, lastBeat: t0, now: t0 + STALE_MS }), { begin: false, beat: false });
+  assert.deepEqual(viewBeatStep({ named: false, anyLive: true, lastBeat: t0, now: t0 + STALE_MS }), { begin: true, beat: false });
+  // Checked since the last beat: the claim is renewed, the next tick beats (no new return).
+  assert.deepEqual(viewBeatStep({ named: true, lastBeat: t0, checked: t0 + STALE_MS + 9000, now: t0 + STALE_MS + 10000 }), { begin: false, beat: true });
+  // The store's transport down: no beat (it would be queued and sent on the reconnect,
+  // before the return's check).
+  assert.deepEqual(viewBeatStep({ named: true, connected: false, lastBeat: t0, now: t0 + BEAT_MS }), { begin: false, beat: false });
+  // First beat ever: no claim to have lapsed.
+  assert.deepEqual(viewBeatStep({ named: true, lastBeat: 0, now: t0 }), { begin: false, beat: true });
+});
+
+test('a returning view, end to end: no `at` written until the check, then the beat names the window it moved to', () => {
+  // The store B writes its section to (SplitPersistence's stub contract).
+  const state = {};
+  const writes = [];
+  const store = {
+    loadedOnce: true,
+    section: (n) => state[n] || {},
+    patchSection: (n, p) => { state[n] = { ...(state[n] || {}), ...p }; writes.push({ n, p }); return true; },
+  };
+  const split = new SplitPersistence(store, 'split@b');
+  split.restore();
+  const ret = new ViewReturn();
+  let shown = '@1';
+  let lastBeat = 0;
+  const tick = (now) => {
+    const step = viewBeatStep({ named: true, holding: ret.holding, lastBeat, checked: ret.checked, now });
+    if (step.begin) ret.begin(now);
+    if (step.beat && split.beat({ primaryWindowId: shown, primarySession: 'dev', regions: [] }, now, { full: true })) lastBeat = now;
+  };
+  ret.opened(0);
+  ret.layout();
+  const T = 1_000_000;
+  tick(T);
+  assert.equal(state['split@b'].at, T);
+  assert.equal(state['split@b'].primaryWindowId, '@1');
+  // Off screen for five minutes (no ticks). A took @1 meanwhile. B comes back: the
+  // first tick after the gap starts the return and writes nothing.
+  const back = T + 5 * 60000;
+  const n = writes.length;
+  tick(back);
+  assert.ok(ret.holding);
+  tick(back + 5000);
+  tick(back + 20000);
+  assert.equal(writes.length, n, 'no heartbeat before the check');
+  // The probe's Pong: the check runs against the current state.
+  assert.equal(ret.pong(back + 800), true);
+  const [step] = planViewReturn({ named: true, units: [{ key: 'm', window: shown, session: 'dev', main: true }], others: ['@1'], placements: RET_PLACEMENTS, accessed: RET_ACCESSED });
+  assert.equal(step.action, 'move');
+  shown = step.id;
+  ret.done(back + 21000);
+  tick(back + 25000);
+  assert.equal(state['split@b'].at, back + 25000);
+  assert.equal(state['split@b'].primaryWindowId, '@2', 'the beat claims the window it moved to, not the taken one');
 });

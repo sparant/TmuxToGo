@@ -57,6 +57,8 @@
 // pick of a window another view shows posts { type: 'focusView', view, window } (the page
 // raises the cancelable window event 'webtmux-focus-view'; the installed bridge posts and
 // cancels it, so the page knows it was handled, else it shows a notice).
+// Feature `viewReturn` comes with `views`: a view coming back checks the other views
+// before it beats again, and gives up a window another view took meanwhile.
 //
 // Compose (feature `compose`, still bridge 2): for a host with its own compose bar (a
 // native text field the person drafts a command in). The command pasteDraft (the draft
@@ -121,6 +123,10 @@ export const OPEN_SETTINGS_FEATURE = 'openSettings';
 export const THEME_FEATURE = 'theme';
 // With a views source: the feature (hello.view, state.views, profile.focusView, focusView).
 export const VIEWS_FEATURE = 'views';
+// …and with it: a view coming back (shown again, or its socket reconnected) checks the
+// other views before it claims its windows again, and moves off a window another view
+// took meanwhile (view-identity.js planViewReturn). No field, command or message.
+export const VIEW_RETURN_FEATURE = 'viewReturn';
 // With a compose source: the feature and its command (getClips, getClip, getViewText,
 // profile.pasteToHost and the `paste` message come with it).
 export const COMPOSE_FEATURE = 'compose';
@@ -400,7 +406,7 @@ export function createHostBridge({
     }
     if (composeOn) hello.features.push(COMPOSE_FEATURE);
     if (viewsOn) {
-      hello.features.push(VIEWS_FEATURE);
+      hello.features.push(VIEWS_FEATURE, VIEW_RETURN_FEATURE);
       hello.view = typeof manager?.viewId === 'string' ? manager.viewId : null;
     }
     hello.state = state;

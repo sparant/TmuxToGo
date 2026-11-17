@@ -911,7 +911,7 @@ test('openSettings: posted only for a group the host draws, after hello; false o
 
 // ---- views (feature views) -------------------------------------------------------
 
-import { VIEWS_FEATURE } from '../resources/js/host-bridge.js';
+import { VIEWS_FEATURE, VIEW_RETURN_FEATURE } from '../resources/js/host-bridge.js';
 
 test('views: hello.view and the feature, state.views, profile.focusView — only with a views source', async () => {
   const h = recorder();
@@ -926,6 +926,9 @@ test('views: hello.view and the feature, state.views, profile.focusView — only
   const hello = h.msgs[0];
   assert.equal(VIEWS_FEATURE, 'views');
   assert.ok(hello.features.includes('views'));
+  assert.equal(VIEW_RETURN_FEATURE, 'viewReturn');
+  assert.ok(hello.features.includes('viewReturn'), 'a returning view checks the other views (with views)');
+  assert.equal(hello.bridge, 2, 'additive: still bridge 2');
   assert.equal(hello.view, 'b');
   assert.deepEqual(hello.state.views, { view: 'b', windows: 4, free: 2, views: 2 });
   assert.equal(hello.profile.focusView, true);
@@ -971,6 +974,7 @@ test('views: without a views source nothing changes (no feature, no field, no me
   b.attach(manager);
   await tick();
   assert.ok(!h.msgs[0].features.includes('views'));
+  assert.ok(!h.msgs[0].features.includes('viewReturn'));
   assert.equal('view' in h.msgs[0], false);
   assert.equal('views' in h.msgs[0].state, false);
   assert.equal('focusView' in h.msgs[0].profile, false);

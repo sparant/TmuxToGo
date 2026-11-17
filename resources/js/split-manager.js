@@ -59,7 +59,8 @@ import { lastUsedWindows } from './last-used.js';
 import { SplitPersistence, readSplitState } from './split-state.js';
 import {
   pageViewId, viewSection, viewSession, ViewBeats, otherViewWindows, anyLiveView, prunableSections,
-  pickViewStart, freeWindowCount, viewOfSection, BEAT_MS,
+  pickViewStart, freeWindowCount, viewOfSection,
+  ViewReturn, viewBeatStep, planViewReturn,
 } from './view-identity.js';
 import { resolveRestoreView, planRestoreLanding, bootIsVisit } from './restore-view.js';
 import { findHandler } from './host-bridge.js';
@@ -256,6 +257,9 @@ export class SplitManager {
     this._viewBeats = new ViewBeats();
     this._otherViews = new Map();
     this._otherViewsSig = '[]';
+    // A view coming back from off screen or from a dropped socket holds its heartbeat
+    // until it has checked the other views (_beginViewReturn).
+    this._viewReturn = new ViewReturn();
     this._splitRestored = false;
     this._watchRefusedCopies();
     // Which WINDOWS — every window on the server, not just the five in the strip —
@@ -542,6 +546,10 @@ export class SplitManager {
     unit.onTmuxActivity = () => this.pulseTmuxActivity();
     // …and losing/regaining the socket recolors it — see _refreshConnection.
     unit.onConnectionChange = () => { this._refreshConnection(); this._reviveClosedViews(); };
+    // A returning view's check waits for the primary socket to be current (ViewReturn);
+    // any region's reconnect is a return.
+    unit.onOpen = (u, { reconnect }) => this._onUnitOpen(u, reconnect);
+    unit.onPong = (u) => { if (u.primary && this._viewReturn.pong(Date.now())) this._runViewReturn(); };
     // A region born into a hidden tab or an offline browser starts from what is true
     // now, not from the defaults: _watchPageLiveness only reports CHANGES, and a split
     // restored on load would otherwise idle-probe from a tab nobody is looking at.
@@ -1089,7 +1097,9 @@ export class SplitManager {
   // (split-tree.js toShape). Shared like the region count, because the two only make
   // sense together. How big each view is stays per-client — see _persistSizes.
   _splitView() {
-    const primary = this._viewOf(this.units[0]);
+    // A view in its empty state shows no window: the one parked under the notice is
+    // another view's, and naming it would claim it with the next heartbeat.
+    const primary = this._viewEmpty ? { windowId: null, session: null } : this._viewOf(this.units[0]);
     return {
       regions: this.units.slice(1).map((u) => this._viewOf(u)),
       primaryWindowId: primary.windowId,
@@ -1261,13 +1271,98 @@ export class SplitManager {
     if (this.readOnly || !stateStore.loadedOnce || this._restoringSplit || !this._splitRestored) return;
     const state = stateStore.state;
     const self = this._split.sectionName;
-    if (now - (this._lastBeat || 0) >= BEAT_MS) {
-      let ok = false;
-      if (this.viewId) ok = this._split.beat(this._splitView(), now, { full: true });
-      else if (anyLiveView(state, { self, beats: this._viewBeats, now })) ok = this._split.beat(null, now);
+    // Timers that were stopped (a kept web view in the background) can wake before the
+    // page hears it is visible: a claim that may have lapsed is a return all the same.
+    // A returning view writes no heartbeat before its check (_beginViewReturn).
+    const step = viewBeatStep({
+      named: !!this.viewId,
+      anyLive: !this.viewId && anyLiveView(state, { self, beats: this._viewBeats, now }),
+      holding: this._viewReturn.holding,
+      lastBeat: this._lastBeat || 0,
+      checked: this._viewReturn.checked,
+      connected: !!this.units.find((u) => u.primary)?.isConnected?.(),
+      now,
+    });
+    if (step.begin) this._beginViewReturn({ probe: true });
+    if (step.beat) {
+      const ok = this.viewId
+        ? this._split.beat(this._splitView(), now, { full: true })
+        : this._split.beat(null, now);
       if (ok) this._lastBeat = now;
     }
     for (const name of prunableSections(state, { self, now })) stateStore.dropSection(name);
+  }
+
+  // ---- a view coming back (bridge feature `viewReturn`) ---------------------------
+  //
+  // A page kept alive off screen (the iPhone app keeps its web view in the background)
+  // or whose socket dropped has not beaten meanwhile, and after STALE_MS another view
+  // may have taken a window it shows. Coming back it FIRST checks the other views, with
+  // its heartbeat held so it cannot claim a taken window again: a region whose window
+  // no other view shows stays exactly where it is; one whose window another view shows
+  // now gives it up (the view that took it keeps it) and lands by the load rule
+  // (view-identity.js planViewReturn). The check waits until the page's copy of the
+  // other views is current (ViewReturn: a layout on a socket opened since, or a Pong
+  // since — the wake probes the link at once).
+  _beginViewReturn({ probe = false } = {}) {
+    if (this.readOnly) return;   // no view claims a window on a read-only server
+    this._viewReturn.begin(Date.now());
+    // The page-visible paths probe through noteWake; the heartbeat's own path asks here.
+    if (probe) this.units.find((u) => u.primary)?.probeLink?.();
+  }
+
+  // A region's socket opened. The primary's is the store's transport: its freshness is
+  // what a return waits on. A reconnect of the primary is a return; a reconnect of any
+  // other region is checked on its own first layout (the page's copy is current then,
+  // unless a return is already waiting, which checks every region).
+  _onUnitOpen(unit, reconnect) {
+    if (unit.primary) {
+      this._viewReturn.opened(Date.now());
+      if (reconnect) this._beginViewReturn();
+    } else if (reconnect) {
+      unit._returnCheck = true;
+    }
+  }
+
+  // The check itself, once the page's copy of the other views is current. Regions mid
+  // restore are judged by the window they are on their way to (_shownWindowId), so a
+  // reconnect's own restore of a taken window is overridden here.
+  _runViewReturn() {
+    this._viewReturn.done(Date.now());
+    if (!this._splitRestored || !stateStore.loadedOnce) return;
+    this._refreshViews();
+    const units = this.units.filter((u) => !u.cover && u.layout);
+    const main = this.units.find((u) => u.primary);
+    const live = this._liveWindowIds();
+    const alive = (list) => (list || []).filter((e) => !live.size || live.has(e.id || e.windowId));
+    const plan = planViewReturn({
+      named: !!this.viewId,
+      units: units.map((u) => ({
+        key: u, window: this._shownWindowId(u) || null, session: this._viewOf(u).session || '', main: u === main,
+      })),
+      others: this._otherViews,
+      placements: main?.layout?.allWindows || [],
+      captures: alive(this.captureCache.all('recent')),
+      recents: alive(this._recentWindows()),
+      accessed: this.captureCache.accessed,
+      previewed: [...this.previewedWindowIds()],
+    });
+    for (const step of plan) {
+      const u = step.key;
+      if (step.action === 'move') {
+        if (u === main && this.viewId) this._setViewEmpty(false);
+        // A restore still on its way must not land after us on the taken window.
+        u._restoreWindowId = null;
+        u._restoreSession = null;
+        this._placeWindowIn(u, step.id, step.session || '');
+      } else if (step.action === 'empty') {
+        this._setViewEmpty(true);
+      } else if (step.action === 'close') {
+        this.closeView(u, { quiet: true });
+      }
+    }
+    // Claim what the page shows now (the window it moved to, or the one it kept).
+    setTimeout(() => this._viewTick(), 0);
   }
 
   // Is window `id` shown by another view? (The surfaces' "in another view" mark.)
@@ -1326,7 +1421,10 @@ export class SplitManager {
   // main terminal, saying so, with a button that makes a new window there.
   _setViewEmpty(on) {
     const unit = this.units[0];
+    const was = !!this._viewEmpty;
     this._viewEmpty = !!on;
+    // What the section says this view shows changes with it (_splitView).
+    if (was !== this._viewEmpty) this._persistSplitState();
     let el = unit?.region?.querySelector(':scope > .view-empty');
     if (!on) { el?.remove(); return; }
     if (!unit || el) return;
@@ -2291,6 +2389,10 @@ export class SplitManager {
     // …and what other views show, at once: the landings below (a view's first window,
     // a restore) must not wait for the deferred re-read the store's subscriber queues.
     if (unit.primary) this._refreshViews();
+    // A view coming back checks the other views once its copy of them is current
+    // (_beginViewReturn); a region's own reconnect, on its first layout.
+    if (unit.primary && this._viewReturn.layout()) this._runViewReturn();
+    else if (unit._returnCheck && !this._viewReturn.holding && unit.layout) { unit._returnCheck = false; this._runViewReturn(); }
     // The shared clips: tmux's paste-buffer list rides the same push, and the
     // primary view's connection carries the clip traffic (copy-buffer-store.js).
     if (unit.primary) copyBuffers.syncList(unit.layout && unit.layout.buffers, unit);
@@ -4775,11 +4877,11 @@ export class SplitManager {
   _watchPageLiveness() {
     const wake = () => { for (const u of this.units) u.noteWake?.(); };
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') { wake(); this.repairViews(); }
+      if (document.visibilityState === 'visible') { this._beginViewReturn(); wake(); this.repairViews(); }
       else for (const u of this.units) u.noteHidden?.();
     });
     // Back from the back/forward cache: the same "what you see may be stale".
-    window.addEventListener('pageshow', (e) => { if (e.persisted) this.repairViews(); });
+    window.addEventListener('pageshow', (e) => { if (e.persisted) { this._beginViewReturn(); wake(); this.repairViews(); } });
     // focus as well as visibilitychange: an unfocused-but-visible window (another app
     // on top, a second monitor) never fires visibilitychange, and coming back to it is
     // the same "I have been away" signal.

@@ -1875,6 +1875,11 @@ export class TerminalUnit {
       if (this.primary) stateStore.resync();
       this.link.opened(Date.now());
       this._startLiveness();
+      // The owner learns of every open, and whether it is a reconnect: a view coming
+      // back checks the other views before it claims its windows again (SplitManager
+      // _beginViewReturn). _everOpened is set after, so the first open says false.
+      if (this.onOpen) this.onOpen(this, { reconnect: !!this._everOpened });
+      this._everOpened = true;
       if (this.onConnectionChange) this.onConnectionChange(this);
     };
 
@@ -1980,6 +1985,10 @@ export class TerminalUnit {
         // only one that measures the link's round trip.
         this.link.pong(Date.now());
         this._judge();
+        // Every push the server queued before this answer has been read: what a
+        // returning view waits for before it checks the other views (view-identity.js
+        // ViewReturn).
+        if (this.onPong) this.onPong(this);
         break;
 
       case MSG.SetWindowTitle:
@@ -2676,6 +2685,15 @@ export class TerminalUnit {
     this.link.resumed(Date.now());
     this._judge();
     this._retryBurst();
+  }
+
+  // Ask the server for a Pong now (a returning view waits on one: view-identity.js
+  // ViewReturn). Booked as the prober's own probe, so the link's verdict stays right.
+  probeLink() {
+    if (this.destroyed || !this.isConnected()) return;
+    this.link.probeSent(Date.now());
+    try { this.ws.send(MSG.Ping); } catch (e) { /* the close handler will deal with it */ }
+    this._judge();
   }
 
   noteHidden() {
