@@ -136,8 +136,17 @@ function beatOrder(entries, win) {
 
 const hide = (p) => p.evaluate(() => { window.__vis = 'hidden'; document.dispatchEvent(new Event('visibilitychange')); });
 const show = (p) => p.evaluate(() => { window.__vis = 'visible'; document.dispatchEvent(new Event('visibilitychange')); });
-const freeze = (x) => x.cdp.send('Page.setWebLifecycleState', { state: 'frozen' });
-const thaw = (x) => x.cdp.send('Page.setWebLifecycleState', { state: 'active' });
+// Frozen: the page's script stops where it is (the debugger paused at the next thing it
+// runs: a timer within a second) — no timers, no message handlers; the socket stays open
+// and the browser buffers what arrives, as for a kept web view iOS has suspended.
+const freeze = async (x) => { await x.cdp.send('Debugger.enable'); await x.cdp.send('Debugger.pause'); await sleep(1500); };
+const thaw = async (x) => { await x.cdp.send('Debugger.resume'); await x.cdp.send('Debugger.disable'); };
+// What B believes about the other views (for a failure's detail).
+const trace = (p) => p.evaluate(() => {
+  const m = window.splitManager;
+  const st = m._split.store.state;
+  return JSON.stringify({ others: [...m._otherViews], seen: [...m._viewBeats._seen], split: st.split && { at: st.split.at, w: st.split.primaryWindowId }, me: st['split@b2'] && { at: st['split@b2'].at, w: st['split@b2'].primaryWindowId }, now: Date.now(), checked: m._viewReturn.checked });
+});
 // A considers B gone (its heartbeat older than the stale limit): B's window is free to A.
 const aSeesBGone = (A, id) => until(() => A.page.evaluate((id) => window.splitManager.inOtherView(id), id), (v) => v === false, STALE + 8000);
 const aSeesB = (A, id) => until(() => A.page.evaluate((id) => window.splitManager.inOtherView(id), id), (v) => v === true, 8000);
@@ -192,7 +201,7 @@ async function main() {
   await show(B.page);
   r = await until(() => view(B.page), (v) => !!v.wins[0] && v.wins[0] !== taken.id, 8000);
   a = await view(A.page);
-  check('window taken: B shown again moves off it', r.ok, `B ${r.v.wins}`);
+  check('window taken: B shown again moves off it', r.ok, `B ${r.v.wins} ${await trace(B.page)} A: ${await trace(A.page)}`);
   check('…to a window A does not show, and A keeps the window it took',
     !a.wins.includes(r.v.wins[0]) && a.wins[0] === taken.id, `A ${a.wins} B ${r.v.wins}`);
   await sleep(3000);
@@ -229,7 +238,7 @@ async function main() {
   });
   r = await until(() => view(B.page), (v) => !!v.wins[0] && v.wins[0] !== taken2.id, 10000);
   a = await view(A.page);
-  check('reconnect: B moves off the window A took', r.ok, `B ${r.v.wins}`);
+  check('reconnect: B moves off the window A took', r.ok, `B ${r.v.wins} ${await trace(B.page)} A: ${await trace(A.page)}`);
   check('…A keeps it', a.wins[0] === taken2.id && !a.wins.includes(r.v.wins[0]), `A ${a.wins} B ${r.v.wins}`);
   await sleep(3000);
   b2 = await view(B.page);
