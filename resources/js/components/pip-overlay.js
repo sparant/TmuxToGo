@@ -59,6 +59,8 @@ import { tileGrid } from '../panel-region.js';
 import {
   TileScrub, SCRUB_HOLD_MS, tileAtPoint, panAxis, tileTouchAction, liftAction,
 } from '../tile-scrub.js';
+import { cancelTapTail } from '../preview-dismiss.js';
+import { pointerOrigin } from '../pointer-origin.js';
 import { xtermTheme, loadTheme } from '../term-theme.js';
 import {
   terminalContentBox, cropBox, fitTransform, CropTracker, sameBox,
@@ -1004,6 +1006,9 @@ export class WebtmuxPip extends LitElement {
     const tile = document.createElement('div');
     tile.className = 'ptile';
     tile.dataset.window = w.windowId;
+    // A thumbnail: a finger landing here is the tile's, never a preview's dismissal
+    // (preview-dismiss.js).
+    tile.dataset.thumb = '';
 
     // Pick it up and put it where you want it — a bar tile among its neighbours, a
     // corner box down into the bar. Every tile is draggable, not just the bar's: the
@@ -1019,14 +1024,19 @@ export class WebtmuxPip extends LitElement {
 
     // Hovering a preview shows that window full size in a terminal region (the
     // shared browse gesture — see hover-preview.js), and says which window it is.
-    // See _tileEnter.
+    // See _tileEnter. A MOUSE's hover only (pointer-origin.js): the compat mouseenter
+    // a tap sends is not one — on WebKit no mouseleave follows it until something
+    // else is tapped, so a preview it started stayed up (the 2026-11-17 report). A
+    // finger previews by scrubbing, below.
     const id = w.windowId;
-    tile.addEventListener('mouseenter', () => this._tileEnter(tile, id));
-    tile.addEventListener('mouseleave', () => this._tileLeave());
+    tile.addEventListener('mouseenter', (e) => { if (pointerOrigin.hoverAllowed(e)) this._tileEnter(tile, id); });
+    tile.addEventListener('mouseleave', (e) => { if (pointerOrigin.hoverAllowed(e)) this._tileLeave(); });
 
     // A finger has no hover: it SCRUBS instead — down on a tile, slide across the
     // others, each previews as you cross it; lifting ends the look (see _scrubDown
-    // and tile-scrub.js LIFT_SELECTS). Selecting stays a quick tap. Touch only: a mouse keeps the hover above, untouched.
+    // and tile-scrub.js LIFT_SELECTS). Selecting stays a quick tap, anywhere on the
+    // tile (the label strip too), acted on at the lift (_scrubUp). Touch only: a
+    // mouse keeps the hover above, untouched.
     tile.addEventListener('pointerdown', (e) => this._scrubDown(e, id));
     // Once a scrub has the finger, a move along the tiles' scroll axis must not
     // scroll them out from under it (touch-action can't change mid-touch).
@@ -1034,9 +1044,9 @@ export class WebtmuxPip extends LitElement {
       { passive: false });
     // The platform long-press menu would interrupt a press-and-hold scrub.
     tile.addEventListener('contextmenu', (e) => { if (this._scrub) e.preventDefault(); });
-    // A scrub's lift has had its say (it ended the preview, or with LIFT_SELECTS on,
-    // committed): if the browser still calls the touch a tap (a short scrub, a press
-    // held still past the hold time), that click must not select behind its back.
+    // A finger's lift has had its say (a tap selected, a scrub ended the preview or,
+    // with LIFT_SELECTS on, committed): a click the browser still sends for the touch
+    // must not act a second time.
     tile.addEventListener('click', (e) => {
       if (performance.now() < this._scrubSwallowClickUntil) { e.stopPropagation(); e.preventDefault(); }
     }, true);
@@ -1227,8 +1237,8 @@ export class WebtmuxPip extends LitElement {
     window.addEventListener('pointerup', s.up, true);
     window.addEventListener('pointercancel', s.cancel, true);
     // Start the preview's clock now, as the mouse's arrival would: a finger held on a
-    // tile previews it after the usual enter delay. (A tap gets here too — the compat
-    // mouseenter a tap fires would do the same — and its click commits as ever.)
+    // tile previews it after the usual enter delay. (A tap gets here too; its lift
+    // selects, or ends this look — _scrubUp — so nothing it started outlives it.)
     const w = this._win(id);
     if (w) this.manager?.hover?.enter(id, w.session || '', null, SOURCE.TILE);
   }
@@ -1275,9 +1285,18 @@ export class WebtmuxPip extends LitElement {
     if (!s) return;
     const act = liftAction({ scrubbing: s.g.scrubbing, overId: this._tileUnder(e.clientX, e.clientY) });
     this._scrubEnd();
-    if (act.kind === 'tap') return;     // the tile's click does what a tap does
     this._tip.leave();
     this._scrubSwallowClickUntil = performance.now() + 700;
+    if (act.kind === 'tap') {
+      // A tap selects the tile under the finger here, at the lift, rather than in the
+      // frame's click: the label strip has no click of its own, and a click WebKit
+      // withholds (or sends to a :hover it then leaves stuck) must not decide whether
+      // the press's preview ends. The touch's compat events and click are cancelled.
+      cancelTapTail();
+      if (act.id) this._activate(act.id);
+      else if (this.manager?.hover?.source === SOURCE.TILE) this.manager.hover.cancel();
+      return;
+    }
     if (act.kind === 'select') {
       this._activate(act.id);
     } else {

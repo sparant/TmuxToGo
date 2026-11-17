@@ -265,6 +265,11 @@ Pieces:
   then C without switching tmux, lifting (over C, outside, or after a still hold)
   only ends the look and selects nothing, a quick tap still selects; desktop hover
   unchanged; BREAK=scrub / BREAK=lift prove the checks),
+  `verify-pinned-dismiss.js` (real CDP taps on the Pinned bar, the Pinned / Last used /
+  Exposé panels: a tap on a tile's label strip selects, a tap's compat mouseenter with
+  no mouseleave (WebKit) previews nothing; with a preview up, a tap on the terminal
+  ends it and the terminal gets no event, focus or switch, Escape ends it, a tap on
+  another tile selects that; BREAK=nodismiss / BREAK=tapclick prove the checks),
   `verify-touch-no-tips.js` (a tap never opens a hover hint: real CDP taps at phone
   sizes on the sidebar's session|all switch (fold panel region and floating sidebar),
   a recents tab, a toolbar button, pinned tiles, Exposé's Show filter, "Live ↓" and

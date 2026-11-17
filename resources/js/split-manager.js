@@ -95,6 +95,7 @@ import { copyTextLater } from './clipboard.js';
 import { touchBubble, isCoarsePointer } from './touch-bubble.js';
 import { openPasteBox } from './paste-box.js';
 import { SOURCE, syncGlows } from './preview-glow.js';
+import { installPreviewDismiss } from './preview-dismiss.js';
 
 export class SplitManager {
   constructor(container) {
@@ -141,6 +142,9 @@ export class SplitManager {
     // commits through it — so "hovering shows it, acting switches to it" is a single
     // behavior with a single implementation rather than one popup per surface.
     this.hover = new HoverPreview(this);
+    // A finger landing off the thumbnails puts a showing preview away, and does
+    // nothing else (preview-dismiss.js).
+    installPreviewDismiss(this);
 
     // The single shared sidebar (last child of #app; its own CSS floats it at the
     // right — viewport-fixed in overlay/collapsed mode, or a 330px column in

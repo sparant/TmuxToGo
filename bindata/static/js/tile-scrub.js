@@ -18,8 +18,13 @@
 // TAP vs SCRUB vs SCROLL vs DRAG — the touch is in one of these states:
 //
 //   pressed    finger down, still within SCRUB_SLOP_PX of where it landed and for
-//              less than SCRUB_HOLD_MS. Lifting now is a TAP: nothing here acts on
-//              it, and the tile's ordinary click does what a tap always did.
+//              less than SCRUB_HOLD_MS. Lifting now is a TAP: the binding selects the
+//              tile under the finger right at the lift, as its click would, and
+//              cancels the touch's compat mouse events and click (preview-dismiss.js
+//              cancelTapTail). Not left to the click: a tap on a tile's label strip
+//              had no click to select it, and on WebKit the compat mouseenter a tap
+//              sends — with no mouseleave until something else is tapped — left the
+//              preview the press had started up for good (the 2026-11-17 report).
 //   scrubbing  the finger moved past the slop, or stayed down for the hold time.
 //              The tile under the finger is previewed; lifting applies liftAction.
 //   panning    the tiles can scroll along an axis (a grid or bar with more tiles than
@@ -82,11 +87,13 @@ export function tileTouchAction(axis) {
 
 // What lifting the finger does. `scrubbing` — the touch had become a scrub; `overId`
 // — the tile under the finger at the lift ('' for none). Returns
-//   { kind: 'tap' }            not a scrub: leave it to the tile's own click;
+//   { kind: 'tap', id }        not a scrub: a tap — select tile `id` as its click
+//                              would; id '' (lifted off every tile) selects nothing
+//                              and ends the look the press started;
 //   { kind: 'select', id }     commit that window (as a tap on its tile would);
 //   { kind: 'restore' }        end the preview, the region shows what it did before.
 export function liftAction({ scrubbing, overId = '', liftSelects = LIFT_SELECTS }) {
-  if (!scrubbing) return { kind: 'tap' };
+  if (!scrubbing) return { kind: 'tap', id: overId || '' };
   if (overId && liftSelects) return { kind: 'select', id: overId };
   return { kind: 'restore' };
 }

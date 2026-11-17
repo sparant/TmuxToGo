@@ -51,22 +51,23 @@ test('panAxis / tileTouchAction: none while the tiles fit, the scroll axis when 
   assert.equal(tileTouchAction('y'), 'pan-y');
 });
 
-test('liftAction: not a scrub is a tap, left to the click', () => {
-  assert.deepEqual(liftAction({ scrubbing: false, overId: '@1' }), { kind: 'tap' });
-  assert.deepEqual(liftAction({ scrubbing: false, overId: '' }), { kind: 'tap' });
+test('liftAction: not a scrub is a tap on the tile under the finger', () => {
+  assert.deepEqual(liftAction({ scrubbing: false, overId: '@1' }), { kind: 'tap', id: '@1' });
+  assert.deepEqual(liftAction({ scrubbing: false, overId: '' }), { kind: 'tap', id: '' });
+  assert.deepEqual(liftAction({ scrubbing: false }), { kind: 'tap', id: '' });
 });
 
 test('liftAction: the default rule — a scrub only previews, every lift restores', () => {
   assert.equal(LIFT_SELECTS, false);
   assert.deepEqual(liftAction({ scrubbing: true, overId: '@3' }), { kind: 'restore' });
   assert.deepEqual(liftAction({ scrubbing: true, overId: '' }), { kind: 'restore' });
-  assert.deepEqual(liftAction({ scrubbing: false, overId: '@3' }), { kind: 'tap' });
+  assert.deepEqual(liftAction({ scrubbing: false, overId: '@3' }), { kind: 'tap', id: '@3' });
 });
 
 test('liftAction: flipped to "lift selects", lifting over a tile selects it, elsewhere restores', () => {
   assert.deepEqual(liftAction({ scrubbing: true, overId: '@3', liftSelects: true }), { kind: 'select', id: '@3' });
   assert.deepEqual(liftAction({ scrubbing: true, overId: '', liftSelects: true }), { kind: 'restore' });
-  assert.deepEqual(liftAction({ scrubbing: false, overId: '@3', liftSelects: true }), { kind: 'tap' });
+  assert.deepEqual(liftAction({ scrubbing: false, overId: '@3', liftSelects: true }), { kind: 'tap', id: '@3' });
 });
 
 test('TileScrub: a quick still touch stays a press (a tap)', () => {

@@ -35,6 +35,7 @@ import { SOURCE } from '../preview-glow.js';
 import {
   TileScrub, SCRUB_HOLD_MS, tileAtPoint, panAxis, tileTouchAction, liftAction,
 } from '../tile-scrub.js';
+import { cancelTapTail } from '../preview-dismiss.js';
 import { Tip, TIP_CSS } from '../tooltip.js';
 import { READ_ONLY_NOTICE } from '../write-guard.js';
 import { KIND, kindOfId } from '../view-item.js';
@@ -1202,6 +1203,8 @@ class WebtmuxExpose extends LitElement {
     tile.dataset.window = entry.windowId;
     tile.dataset.session = entry.sessionName;
     tile.dataset.key = key;
+    // A thumbnail: a finger landing here is the tile's (preview-dismiss.js).
+    tile.dataset.thumb = '';
 
     const frame = document.createElement('div');
     frame.className = 'tile-frame';
@@ -1305,7 +1308,8 @@ class WebtmuxExpose extends LitElement {
     });
     // A finger in the compact view SCRUBS the tiles, as on the Pinned and Last used
     // tiles: hold or slide and the window under the finger previews; lifting only ends
-    // the look. A quick tap stays a pick (the click above).
+    // the look. A quick tap stays a pick — acted on at the lift (_scrubUp), with the
+    // click above as the pick for a mouse, a pen, or a finger on the full header.
     tile.addEventListener('pointerdown', (e) => this._scrubDown(e, key));
     tile.addEventListener('touchmove', (e) => { if (this._scrub?.g.scrubbing && e.cancelable) e.preventDefault(); },
       { passive: false });
@@ -1541,7 +1545,7 @@ class WebtmuxExpose extends LitElement {
     window.addEventListener('pointerup', s.up, true);
     window.addEventListener('pointercancel', s.cancel, true);
     // The preview's clock starts now, as on the Pinned tiles: a finger held on a tile
-    // previews it after the enter delay; a tap's click picks it before that.
+    // previews it after the enter delay; a tap's lift picks it (or ends this look).
     this._scrubLook(key);
   }
 
@@ -1585,8 +1589,18 @@ class WebtmuxExpose extends LitElement {
     if (!s) return;
     const act = liftAction({ scrubbing: s.g.scrubbing, overId: this._tileUnder(e.clientX, e.clientY) });
     this._scrubEnd();
-    if (act.kind === 'tap') return;     // the tile's click does what a tap does
     this._scrubSwallowClickUntil = now() + SCRUB_SWALLOW_MS;
+    if (act.kind === 'tap') {
+      // A tap picks the tile under the finger here, as its click would — not left to
+      // the click, which WebKit may withhold, leaving the press's preview up (the
+      // Pinned tiles' rule, pip-overlay.js _scrubUp). Its compat events and click are
+      // cancelled: a pick that closes Exposé must not click what was under it.
+      cancelTapTail();
+      const rec = act.id ? this._recByKey(act.id) : null;
+      if (rec) this._selectWindow(rec.windowId, rec.session);
+      else this._endScrubPreview();
+      return;
+    }
     if (act.kind === 'select') {
       const rec = this._recByKey(act.id);
       if (rec) this._selectWindow(rec.windowId, rec.session);
