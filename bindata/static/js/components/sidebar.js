@@ -425,7 +425,9 @@ class WebtmuxSidebar extends LitElement {
       border-left: none;
       box-shadow: none;
       transition: none;
-      z-index: 210;
+      /* Over the toolbar (20), its tray (95) and the corner boxes (50); under Exposé
+         (200) and the Last used overlay (199/200), which may open over it. */
+      z-index: 190;
       overscroll-behavior: contain;
     }
     /* Its head: the title, and the close button on the right; it stays in view while

@@ -175,7 +175,7 @@ export class WebtmuxPip extends LitElement {
     .bar[edge='full'] {
       left: var(--wt-host-inset-left, 0px); top: var(--wt-host-inset-top, 0px);
       right: var(--wt-host-inset-right, 0px); bottom: var(--wt-host-inset-bottom, 0px);
-      border-width: 0; flex-direction: column; z-index: 210;
+      border-width: 0; flex-direction: column; z-index: 190;
       background: var(--wt-c-10142a, #10142a);
     }
     .bar[edge='full'] .tiles {
