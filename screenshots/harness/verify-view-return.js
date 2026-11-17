@@ -23,8 +23,9 @@
 //     window, B reconnects (visible all along) → B moves off, A keeps it, and no beat
 //     went out before the check.
 //
-// BREAK=noreturn (no return is ever begun: visibility, reconnect and the heartbeat's own
-// lapse check all removed): the "taken" and "reconnect" checks must then fail.
+// BREAK=noreturn (no return is ever begun — visibility, reconnect and the heartbeat's own
+// lapse check all removed — so the page beats as soon as its timers run, as before): the
+// "taken" and "reconnect" checks must then fail.
 // Run exactly like run.sh does, with DRIVER=verify-view-return.js.
 const { chromium } = require('playwright');
 
@@ -60,6 +61,8 @@ const TIMINGS = {
 };
 const BREAKS = {
   noreturn: {
+    // As before viewReturn: the heartbeat goes on as soon as the timers run again.
+    '**/js/view-identity.js': [['const begin = beating && !holding && claimLapsed(', 'const begin = false && claimLapsed(']],
     '**/js/split-manager.js': [
       ['if (step.begin) this._beginViewReturn({ probe: true });', ''],
       ["if (document.visibilityState === 'visible') { this._beginViewReturn(); wake();", "if (document.visibilityState === 'visible') { wake();"],
