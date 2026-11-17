@@ -66,8 +66,10 @@ chmod +x webtmux
 ```
 
 `-a 127.0.0.1` keeps webtmux reachable only from this machine (`127.0.0.1` means
-"this machine" on every computer — it is not your network IP). Drop it to listen
-on all interfaces, but the login is plain HTTP, so only on a network you trust.
+"this machine" on every computer — it is not your network IP). It is also the
+default. webtmux refuses to serve plain HTTP on any other address, because the
+login and every keystroke would cross the network unencrypted; see
+[Reaching webtmux from other machines](#reaching-webtmux-from-other-machines).
 
 Then open <http://localhost:8080> on that machine (or through your tunnel). Other platforms, checksum verification and a
 full install walkthrough are under [Manual Installation](#manual-installation).
@@ -649,11 +651,13 @@ webtmux --version
 webtmux -a 127.0.0.1 -w tmux new-session -A -s main
 ```
 
-**Bind loopback unless you mean otherwise.** The default address is `0.0.0.0`, and
-authentication here is HTTP basic auth over plain HTTP — fine over an SSH tunnel or
-on loopback, not something to face a LAN. `-a 127.0.0.1` plus
-`ssh -L 8080:localhost:8080 host` is the safe remote story (and is exactly what
-`webtmux-launch` automates).
+**Loopback is the default, and the only plain-HTTP address webtmux accepts.**
+Authentication here is HTTP basic auth, which is fine over an SSH tunnel or on
+loopback but not something to expose to a LAN unencrypted. `-a 127.0.0.1` plus
+`ssh -L 8080:localhost:8080 host` is the safe remote setup (and is exactly what
+`webtmux-launch` automates). Any other address needs `--tls` or an explicit
+`--allow-insecure-http`; see
+[Reaching webtmux from other machines](#reaching-webtmux-from-other-machines).
 
 Two platform notes:
 
@@ -772,7 +776,7 @@ webtmux -w --no-auth tmux new-session -A -s main
 | ---------------------------- | ---------------------------------------------------------- |
 | `-w, --permit-write`         | Allow input to the terminal (required for interactive use) |
 | `-p, --port PORT`            | Port to listen on (default: 8080)                          |
-| `-a, --address ADDR`         | Address to bind to (default: 0.0.0.0)                      |
+| `-a, --address ADDR`         | Address to bind to (default: 127.0.0.1)                    |
 | `-c, --credential USER:PASS` | Set custom credentials for HTTP Basic Auth                 |
 | `--no-auth`                  | Disable authentication (NOT RECOMMENDED)                   |
 | `--ws-origin REGEX`          | Regex for allowed WebSocket origins (default: same origin) |
@@ -782,6 +786,7 @@ webtmux -w --no-auth tmux new-session -A -s main
 | `-t, --tls`                  | Enable TLS/SSL                                             |
 | `--tls-crt FILE`             | TLS certificate file                                       |
 | `--tls-key FILE`             | TLS key file                                               |
+| `--allow-insecure-http`      | Serve plain HTTP on a non-loopback address (see below)     |
 | `-r, --random-url`           | Add random string to URL path                              |
 | `--reconnect`                | Enable automatic reconnection                              |
 | `--once`                     | Accept only one client, then exit                          |
@@ -795,6 +800,48 @@ webtmux is bound to loopback (or a Unix socket), it refuses requests whose
 `Host` is anything but `127.0.0.1`/`localhost`/`::1`, which defeats DNS
 rebinding; behind a reverse proxy on the same box, name the proxy's host with
 `--allowed-hosts`.
+
+### Reaching webtmux from other machines
+
+webtmux serves plain HTTP on loopback and nowhere else unless you say so. With
+plain HTTP on a network address, anyone who can watch the network sees the
+password and every keystroke, and can tamper with the page. Ways to reach it
+from another machine, most secure first:
+
+1. **SSH: `webtmux-launch`, or `ssh -L`.** Leave webtmux on loopback and let SSH
+   carry and encrypt the connection. `webtmux-launch <target>` does all of this
+   for you; by hand it is `ssh -L 8080:localhost:8080 <host>`, then
+   <http://localhost:8080>. Plain HTTP is fine here: the browser only talks to
+   your own loopback, and SSH encrypts everything in between.
+2. **HTTPS from webtmux itself.** `--tls --tls-crt cert.pem --tls-key key.pem`
+   with a certificate your browsers trust (your own CA, Let's Encrypt, or
+   `tailscale cert` on a tailnet). The page then opens its WebSocket as `wss://`
+   automatically.
+
+   ```bash
+   webtmux -a 0.0.0.0 -p 8443 --tls --tls-crt cert.pem --tls-key key.pem -w tmux new -A -s main
+   ```
+
+3. **An already-encrypted network: Tailscale, WireGuard, or a TLS proxy.**
+   Traffic between tailnet devices is encrypted by Tailscale, so plain HTTP over
+   it is not readable by the networks in between. Either keep webtmux on loopback
+   and let `tailscale serve --bg 8080` put real HTTPS in front of it (it needs
+   HTTPS certificates turned on for the tailnet; add the `*.ts.net` name with
+   `--allowed-hosts` so the loopback Host check accepts it), or bind the
+   Tailscale address and say you know the network is encrypted:
+
+   ```bash
+   webtmux -a 100.x.y.z --allow-insecure-http -w tmux new -A -s main
+   ```
+
+   A container whose port is published only on the host's loopback
+   (`127.0.0.1:8090:8090`) is the same case: webtmux listens on `0.0.0.0`
+   *inside* the container and cannot see that the host publish is loopback-only,
+   so pass `--allow-insecure-http` there too.
+
+`--allow-insecure-http` (or `GOTTY_ALLOW_INSECURE_HTTP=true`) only turns off the
+refusal. It does not encrypt anything, and webtmux logs a warning at startup
+whenever it is in effect.
 
 There is **no config file**: every option is a flag, and every flag has a
 `GOTTY_*` environment variable (shown in `--help`).

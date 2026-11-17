@@ -37,7 +37,7 @@ start_server() {
   # WT_RECONNECT_TIME shortens the client's reconnect delay from the 10s default:
   # a driver that drops the socket on purpose would otherwise spend most of its run
   # waiting for the timer (see verify-reconnect-restore.js).
-  /src/webtmux-test $WRITE_FLAG -p 8090 -a 0.0.0.0 --reconnect \
+  /src/webtmux-test $WRITE_FLAG -p 8090 -a 0.0.0.0 --allow-insecure-http --reconnect \
     --reconnect-time "${WT_RECONNECT_TIME:-10}" -c wt:wt /src/screenshots/harness/attach.sh \
     > /tmp/webtmux.log 2>&1 &
   SVPID=$!

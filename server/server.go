@@ -242,6 +242,9 @@ func (server *Server) Run(ctx context.Context, options ...RunOption) error {
 		// The full URL would put the secret path in the log; see wrapLogger.
 		log.Printf("HTTP server is listening at: %s", scheme+"://"+net.JoinHostPort(host, port)+"/<url-path>/")
 	}
+	if server.options.servesPlainHTTPOffLoopback() {
+		log.Printf("WARNING: --allow-insecure-http: serving plain HTTP on %s; the login and keystrokes are unencrypted unless the network itself is", server.options.Address)
+	}
 	if server.options.UnixSocket == "" && server.options.Address == "0.0.0.0" {
 		for _, address := range listAddresses() {
 			log.Printf("Alternative URL: %s", scheme+"://"+net.JoinHostPort(address, port)+path)

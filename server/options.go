@@ -2,12 +2,13 @@ package server
 
 import (
 	"errors"
+	"fmt"
 
 	"webtmux/pkg/launchauth"
 )
 
 type Options struct {
-	Address         string `hcl:"address" flagName:"address" flagSName:"a" flagDescribe:"IP address to listen" default:"0.0.0.0"`
+	Address         string `hcl:"address" flagName:"address" flagSName:"a" flagDescribe:"IP address to listen (anything but loopback needs --tls or --allow-insecure-http)" default:"127.0.0.1"`
 	Port            string `hcl:"port" flagName:"port" flagSName:"p" flagDescribe:"Port number to liten" default:"8080"`
 	Path            string `hcl:"url_path" flagName:"url-path" flagDescribe:"URL path every page is served under, e.g. /s3cret/" default:"/"`
 	PermitWrite     bool   `hcl:"permit_write" flagName:"permit-write" flagSName:"w" flagDescribe:"Permit clients to write to the TTY (BE CAREFUL)" default:"false"`
@@ -50,6 +51,12 @@ type Options struct {
 	EnableWebGL bool `hcl:"enable_webgl" flagName:"enable-webgl" flagDescribe:"Default new clients to the WebGL renderer instead of the DOM one (faster, but no system font fallback)" default:"false"`
 	Quiet       bool `hcl:"quiet" flagName:"quiet" flagDescribe:"Don't log" default:"false"`
 
+	// AllowInsecureHTTP is the explicit opt-out from the non-loopback guard in
+	// Validate: for a listener whose network is secured by something webtmux
+	// cannot see (a container published only on the host's loopback, a
+	// Tailscale-only interface, a TLS-terminating proxy).
+	AllowInsecureHTTP bool `hcl:"allow_insecure_http" flagName:"allow-insecure-http" flagDescribe:"Serve plain HTTP on a non-loopback address (passwords and keystrokes travel unencrypted unless something else encrypts the network)" default:"false"`
+
 	TitleVariables map[string]interface{}
 	// LaunchKey is filled from the environment when LauncherAuth is set.
 	LaunchKey *launchauth.Key
@@ -59,8 +66,21 @@ func (options *Options) Validate() error {
 	if options.EnableTLSClientAuth && !options.EnableTLS {
 		return errors.New("TLS client authentication is enabled, but TLS is not enabled")
 	}
+	if options.servesPlainHTTPOffLoopback() && !options.AllowInsecureHTTP {
+		return fmt.Errorf("refusing to serve plain HTTP on %s: the login and every keystroke would cross the network unencrypted.\n"+
+			"  Reach it securely instead: bind loopback (-a 127.0.0.1, the default) and use webtmux-launch or ssh -L,\n"+
+			"  or serve HTTPS with --tls --tls-crt FILE --tls-key FILE,\n"+
+			"  or, if the network is already encrypted (Tailscale, a loopback-only container publish, a TLS proxy),\n"+
+			"  pass --allow-insecure-http", options.Address)
+	}
 	if options.LauncherAuth && options.LaunchKey == nil {
 		return errors.New("--launcher-auth needs the launch key in $" + launchauth.EnvVar)
 	}
 	return nil
+}
+
+// servesPlainHTTPOffLoopback reports a TCP listener without TLS on an address
+// other machines can reach. A Unix socket is local by construction.
+func (options *Options) servesPlainHTTPOffLoopback() bool {
+	return !options.EnableTLS && options.UnixSocket == "" && !isLoopbackAddr(options.Address)
 }

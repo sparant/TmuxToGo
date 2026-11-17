@@ -30,7 +30,7 @@ tmux -S "$WEBTMUX_SOCKET" new-session -d -s xfer -c "$FAR" -x 100 -y 30
 sleep 0.5
 
 pkill -f webtmux-test 2>/dev/null
-/src/webtmux-test -w -p 8090 -a 0.0.0.0 -c wt:wt \
+/src/webtmux-test -w -p 8090 -a 0.0.0.0 --allow-insecure-http -c wt:wt \
   tmux -S "$WEBTMUX_SOCKET" attach -t xfer > /tmp/webtmux-ui.log 2>&1 &
 SV=$!
 trap 'kill $SV 2>/dev/null; tmux -S "$WEBTMUX_SOCKET" kill-server 2>/dev/null' EXIT

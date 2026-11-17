@@ -21,7 +21,7 @@ sleep 1
 
 start_server() {
   export WEBTMUX_SOCKET=/tmp/wt.sock WEBTMUX_SESSION=dev
-  /src/webtmux-test -w -p 8090 -a 0.0.0.0 --reconnect -c wt:wt /src/screenshots/harness/attach.sh \
+  /src/webtmux-test -w -p 8090 -a 0.0.0.0 --allow-insecure-http --reconnect -c wt:wt /src/screenshots/harness/attach.sh \
     > /tmp/webtmux.log 2>&1 &
   SVPID=$!
 }

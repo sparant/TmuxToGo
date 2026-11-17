@@ -97,7 +97,7 @@ func TestDefaultsAndBackendFlags(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse failed: %v", err)
 	}
-	if appOptions.Address != "0.0.0.0" || appOptions.Port != "8080" {
+	if appOptions.Address != "127.0.0.1" || appOptions.Port != "8080" {
 		t.Errorf("defaults not applied: address=%q port=%q", appOptions.Address, appOptions.Port)
 	}
 	if backendOptions.CloseSignal != 9 {
