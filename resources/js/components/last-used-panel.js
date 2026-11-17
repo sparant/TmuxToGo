@@ -24,8 +24,12 @@
 // tiles do not jump under the next tap. The panel stays open, and it never takes the
 // keyboard (mousedown is swallowed, nothing in it is focusable).
 //
-// SLIDES (last-used.js slideIntent): a slide along the dots strip under the tiles
-// turns one page (any speed, ≥ 30px); the gutters between tiles are the scroller's own
+// SLIDES (last-used.js slideIntent): a press-and-drag along the dots strip under the
+// tiles pans the pages continuously (dotsPanScroll: the pages follow the finger, faster
+// with many pages so one drag reaches them all; the dot of the page nearest the view
+// lights as it goes) and snaps to the nearest page on release; a tap on a dot still
+// jumps to its page. The strip is 28px to look at but takes touches over 36px (it
+// takes the pages' empty bottom padding, so no tile height is lost). The gutters between tiles are the scroller's own
 // native pan (scroll-snap), though at 8px a finger mostly lands on a tile. On a tile,
 // a fast flick turns the page; a held or slow slide is the preview's SCRUB, inherited
 // with the tiles (pip-overlay.js _scrubDown, tile-scrub.js): the window under the
@@ -51,6 +55,7 @@ import { BAR } from '../preview-slots.js';
 import { tileGrid } from '../panel-region.js';
 import {
   PAGE_SIZE, HOLD_MS, pageCount, clampPage, liveRange, tileBox, pageAt, mayReorder, slideIntent, orderSig,
+  dotsPanScroll, TAP_PX,
 } from '../last-used.js';
 
 const XTERM_CSS = 'https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.min.css';
@@ -81,6 +86,8 @@ class WebtmuxLastUsed extends WebtmuxPip {
       scrollbar-width: none;
     }
     .pages::-webkit-scrollbar { display: none; }
+    /* While the dots strip is dragged the pages follow the finger: no snapping. */
+    .pages.panning { scroll-snap-type: none; scroll-behavior: auto; }
     .snaps { position: absolute; top: 0; left: 0; height: 100%; display: flex; pointer-events: none; }
     .snap { flex: 0 0 auto; height: 100%; scroll-snap-align: start; }
     .bar.lastused .tiles {
@@ -89,7 +96,12 @@ class WebtmuxLastUsed extends WebtmuxPip {
     }
     .bar.lastused .ptile { position: absolute; touch-action: none; }
     .dots {
-      flex: 0 0 ${DOTS_H}px;
+      /* ${DOTS_H + PAD}px to the finger, the dots drawn in its lower ${DOTS_H}px: it takes
+         the pages' bottom padding (the grid is measured as before, so the tiles keep
+         their size and now end where the strip starts). Not overlapped by the scroller,
+         whose own pan-x would take a touch that starts there. */
+      box-sizing: border-box;
+      flex: 0 0 ${DOTS_H + PAD}px; padding-top: ${PAD}px;
       display: flex; align-items: center; justify-content: center; gap: 4px;
       touch-action: none;
     }
@@ -370,14 +382,49 @@ class WebtmuxLastUsed extends WebtmuxPip {
     }, 120);
   }
 
-  // A horizontal slide on the dots row turns one page.
-  _dotsDown(e) { this._dotsSlide = { x: e.clientX }; }
+  // A press-and-drag on the dots row pans the pages (last-used.js dotsPanScroll); past
+  // TAP_PX it is a drag (the strip takes the pointer, snapping is off, the shown page's
+  // dot follows), and the release snaps to the nearest page. Less is a tap: the dot's
+  // own click jumps to its page.
+  _dotsDown(e) {
+    const sc = this._scroller();
+    this._dotsSlide = {
+      id: e.pointerId, x: e.clientX, start: sc ? sc.scrollLeft : 0, moved: false,
+      w: e.currentTarget?.getBoundingClientRect?.().width || this._pageW, el: e.currentTarget,
+    };
+  }
+  // A click on the strip between the dots does nothing (a dot's own click jumps), but
+  // the listener makes the strip a tap target of its own: without one the browser's
+  // touch adjustment hands a touch near its top edge to the tile label just above.
+  _dotsClick() {}
+
+  _dotsMove(e) {
+    const s = this._dotsSlide;
+    if (!s || e.pointerId !== s.id) return;
+    const dx = e.clientX - s.x;
+    const sc = this._scroller();
+    if (!sc) return;
+    if (!s.moved) {
+      if (Math.abs(dx) <= TAP_PX) return;
+      s.moved = true;
+      try { s.el?.setPointerCapture?.(e.pointerId); } catch (err) { /* not capturable */ }
+      sc.classList.add('panning');
+    }
+    const n = this._order.length;
+    sc.scrollLeft = dotsPanScroll({ startScroll: s.start, dx, pageW: this._pageW, n, stripW: s.w });
+    const p = pageAt(sc.scrollLeft, this._pageW, n);
+    if (p !== this._page) { this._page = p; this._applyLive(); }
+  }
   _dotsUp(e) {
     const s = this._dotsSlide;
+    if (!s || (e && e.pointerId !== s.id)) return;
     this._dotsSlide = null;
-    if (!s) return;
-    const dx = e.clientX - s.x;
-    if (Math.abs(dx) >= 30) { this._noClickUntil = Date.now() + 400; this.goPage(this._page + (dx < 0 ? 1 : -1)); }
+    if (!s.moved) return;
+    this._noClickUntil = Date.now() + 400;
+    const sc = this._scroller();
+    const p = sc ? pageAt(sc.scrollLeft, this._pageW, this._order.length) : this._page;
+    sc?.classList.remove('panning');
+    this.goPage(p);
   }
 
   _dotClick(i, e) {
@@ -441,7 +488,9 @@ class WebtmuxLastUsed extends WebtmuxPip {
           <div class="tiles" data-slot="bar" style="width: ${width}"></div>
         </div>
         <div class="dots" role="tablist" aria-label="Pages"
-          @pointerdown=${this._dotsDown} @pointerup=${this._dotsUp}
+          @click=${this._dotsClick}
+          @pointerdown=${this._dotsDown} @pointermove=${this._dotsMove}
+          @pointerup=${this._dotsUp} @pointercancel=${this._dotsUp}
         >${pages > 1 ? Array.from({ length: pages }, (_, i) => html`<button
             class="dot ${i === this._page ? 'on' : ''}" role="tab"
             aria-selected=${i === this._page ? 'true' : 'false'}

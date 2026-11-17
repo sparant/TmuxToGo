@@ -19,14 +19,20 @@
 //   • only the page and its neighbours have tiles (12 on page 1, 18 on page 2);
 //   • a held slow slide on a tile is the preview's scrub (the window under the finger is
 //     previewed; lifting ends it, selects nothing, turns no page); a fast flick on a
-//     tile shows the next page; a slide along the dots strip turns a page; a page dot
-//     goes to its page;
+//     tile shows the next page; a drag along the dots strip pans the pages (below); a
+//     page dot goes to its page;
 //   • with toolbarPlace 'panel' the panel sits under the toolbar row in the region;
 //   • a tap on a tile selects that window in the terminal; the panel stays, the order
 //     is held right after the tap and has the tapped window first after the hold;
 //   • showing the panel writes nothing to @wt_state (the blob before and after);
 //   • showPanel('expose') replaces it (its element leaves the page); without a region
 //     showPanel('lastUsed') answers false.
+//
+// The dots strip (since the drag-pan): a tap on a dot jumps to its page; a press-and-
+// drag along the strip, started in its 36 px hit area above the visible dots, pans
+// through every page in turn (the lit dot following, the pages between snap points
+// while dragging), snaps to the last page on release and selects nothing.
+// BREAK=dotsdrag serves the panel with the drag's moves ignored: those checks must fail.
 //
 // BREAK=show serves panel-host.js with the panel never shown; BREAK=order serves
 // last-used.js with the walk reversed; BREAK=tap serves the panel with taps ignored.
@@ -162,6 +168,7 @@ async function newPage(browser, opts, profile, errors) {
   });
   if (process.env.BREAK === 'show') await swap('**/js/panel-host.js', "manager?.ensureLastUsedPanel?.()?.show();", 'void 0;');
   if (process.env.BREAK === 'order') await swap('**/js/last-used.js', '    out.push({ id: e.id,', '    out.unshift({ id: e.id,');
+  if (process.env.BREAK === 'dotsdrag') await swap('**/js/components/last-used-panel.js', '  _dotsMove(e) {', '  _dotsMove(e) { return;');
   if (process.env.BREAK === 'tap') await swap('**/js/components/last-used-panel.js', "if (!id || Date.now() < this._noClickUntil) return;", 'return;');
   await ctx.addInitScript(fakeHost, profile);
   const page = await ctx.newPage();
@@ -268,16 +275,63 @@ async function run(browser, label, pose, visit, errors) {
   l = await lookUntil(page, (x) => x.tiles.length === 18, 2000);
   check(`${label}: page 2 has its neighbours on both sides (18 tiles)`, l.tiles.length === 18, `${l.tiles.length}`);
 
-  // A slide along the dots strip (not a flick): the next page again.
+  // The dots strip: a tap on a dot jumps to its page; a press-and-drag pans the pages
+  // continuously, the lit dot following, and snaps on release.
+  const dotAt = (i) => page.evaluate((i) => {
+    const d = window.splitManager.lastUsedPanel?.shadowRoot?.querySelectorAll('.dot')[i];
+    if (!d) return { x: 5, y: 5 };
+    const r = d.getBoundingClientRect();
+    return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+  }, i);
+  const litDot = () => page.evaluate(() => [...(window.splitManager.lastUsedPanel?.shadowRoot?.querySelectorAll('.dot') || [])].findIndex((d) => d.classList.contains('on')));
+  await touch(cdp, [await dotAt(0)], 40);
+  l = await lookUntil(page, (x) => x.page === 0 && x.scrollLeft <= 1, 3000);
+  check(`${label}: a tap on the first dot jumps to the first page`, l.page === 0 && l.scrollLeft <= 1, JSON.stringify({ page: l.page, sl: l.scrollLeft }));
   const strip = await page.evaluate(() => {
     const dots = window.splitManager.lastUsedPanel?.shadowRoot?.querySelector('.dots');
-    if (!dots) return { x: 5, y: 5 };
     const r = dots.getBoundingClientRect();
-    return { x: Math.round(r.left + r.width * 0.85), y: Math.round(r.top + r.height / 2) };
+    // 3 px from the strip's top: above the visible dots, inside its 36 px hit area.
+    const x = Math.round(r.left + r.width * 0.9), y = Math.round(r.top + 3);
+    const hit = window.splitManager.lastUsedPanel.shadowRoot.elementFromPoint(x, y);
+    return { x, y, h: Math.round(r.height), w: Math.round(r.width), hit: hit ? `${hit.tagName}.${hit.className}` : null };
   });
-  await touch(cdp, line(strip, { x: strip.x - Math.round(region.width * 0.4), y: strip.y }, 12), 50);
+  check(`${label}: the dots strip takes touches over at least 36 px`, strip.h >= 36 && /dots/.test(strip.hit || ''), JSON.stringify(strip));
+  {
+    const steps = 24;
+    const pts = line(strip, { x: strip.x - Math.round(strip.w * 0.8), y: strip.y }, steps);
+    const seen = [];
+    const lit = [];
+    let between = false;
+    await page.evaluate(() => {
+      window.__dotsEv = [];
+      const d = window.splitManager.lastUsedPanel.shadowRoot.querySelector('.dots');
+      window.addEventListener('pointerdown', (e) => { const n = e.composedPath()[0]; window.__dotsEv.push(`win-down:${n?.tagName}.${n?.className}@${Math.round(e.clientX)},${Math.round(e.clientY)}`); }, true);
+      for (const t of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'lostpointercapture']) d.addEventListener(t, (e) => { if (window.__dotsEv.length < 12) window.__dotsEv.push(`${t}@${Math.round(e.clientX)},${Math.round(e.clientY)}`); });
+    });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [pts[0]] });
+    for (const p of pts.slice(1)) {
+      await sleep(40);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [p] });
+      await sleep(30);
+      const x = await look(page);
+      if (seen.at(-1) !== x.page) seen.push(x.page);
+      const d = await litDot();
+      if (lit.at(-1) !== d) lit.push(d);
+      if (x.pageW && Math.abs(x.scrollLeft / x.pageW - Math.round(x.scrollLeft / x.pageW)) > 0.1) between = true;
+    }
+    await sleep(40);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    check(`${label}: dragging the dots strip pans through every page in turn, the lit dot following`,
+      JSON.stringify(seen) === JSON.stringify([0, 1, 2, 3]) && JSON.stringify(lit) === JSON.stringify([0, 1, 2, 3]), JSON.stringify({ seen, lit, ev: await page.evaluate(() => window.__dotsEv) }));
+    check(`${label}: …continuously (the pages sit between snap points during the drag)`, between);
+    l = await lookUntil(page, (x) => x.page === 3 && Math.abs(x.scrollLeft - 3 * x.pageW) <= 2, 3000);
+    check(`${label}: …and the release snaps to the last page`, l.page === 3 && Math.abs(l.scrollLeft - 3 * l.pageW) <= 2, JSON.stringify({ page: l.page, sl: l.scrollLeft }));
+    check(`${label}: …and selected nothing`, l.win === expected[0], `${nameOf(l.win)}`);
+  }
+  await sleep(600);   // past the drag's click guard
+  await touch(cdp, [await dotAt(2)], 40);
   l = await lookUntil(page, (x) => x.page === 2 && Math.abs(x.scrollLeft - 2 * x.pageW) <= 2, 3000);
-  check(`${label}: a slow slide along the dots strip turns the page`, l.page === 2 && Math.abs(l.scrollLeft - 2 * l.pageW) <= 2, JSON.stringify({ page: l.page, sl: l.scrollLeft, at: strip }));
+  check(`${label}: a tap on a dot still jumps to its page`, l.page === 2 && Math.abs(l.scrollLeft - 2 * l.pageW) <= 2, JSON.stringify({ page: l.page, sl: l.scrollLeft }));
 
   // A page dot: back to the first page.
   const dot = await page.evaluate(() => {

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   PAGE_SIZE, HOLD_MS, lastUsedWindows, pageCount, clampPage, liveRange, tileBox, pageAt,
-  mayReorder, slideIntent, FLICK_PX,
+  mayReorder, slideIntent, FLICK_PX, dotsPanGain, dotsPanScroll, DOTS_TRAVEL,
 } from '../resources/js/last-used.js';
 import { buildMruOrder, mergeViewItems } from '../resources/js/mru-order.js';
 import { tileGrid } from '../resources/js/panel-region.js';
@@ -97,4 +97,32 @@ test('slides on a tile: tap, flick turns the page, slow slide is the scrub\'s', 
   assert.equal(slideIntent({ dx: 80, dy: 10, ms: 200 }), 'page-prev');
   assert.equal(slideIntent({ dx: -80, dy: 10, ms: 900 }), 'slide', 'slow: not a page turn');
   assert.equal(slideIntent({ dx: -60, dy: 50, ms: 100 }), 'slide', 'not horizontal enough');
+});
+
+test('dots drag: the pages follow the finger, faster with many pages, so one drag reaches them all; release snaps', () => {
+  // 21 windows = 4 pages of 720 px, a 720 px strip: 3 pages over 0.75 of the strip.
+  const g = dotsPanGain({ pageW: 720, n: 21, stripW: 720 });
+  assert.equal(DOTS_TRAVEL, 0.75);
+  assert.equal(g, (3 * 720) / (0.75 * 720));
+  assert.equal(dotsPanScroll({ startScroll: 0, dx: -0.75 * 720, pageW: 720, n: 21, stripW: 720 }), 3 * 720, 'from the first page to the last');
+  // The finger going left brings later pages in; right goes back; clamped at the ends.
+  assert.ok(dotsPanScroll({ startScroll: 720, dx: -50, pageW: 720, n: 21, stripW: 720 }) > 720);
+  assert.ok(dotsPanScroll({ startScroll: 720, dx: 50, pageW: 720, n: 21, stripW: 720 }) < 720);
+  assert.equal(dotsPanScroll({ startScroll: 720, dx: 5000, pageW: 720, n: 21, stripW: 720 }), 0);
+  assert.equal(dotsPanScroll({ startScroll: 720, dx: -5000, pageW: 720, n: 21, stripW: 720 }), 2160);
+  // Two pages: never slower than 1:1.
+  assert.equal(dotsPanGain({ pageW: 382, n: 9, stripW: 382 }), Math.max(1, 382 / (0.75 * 382)));
+  assert.equal(dotsPanGain({ pageW: 1000, n: 9, stripW: 3000 }), 1, 'a wide strip: the pages follow the finger 1:1');
+  // One page, or no width: nothing to pan.
+  assert.equal(dotsPanScroll({ startScroll: 0, dx: -300, pageW: 720, n: 4, stripW: 720 }), 0);
+  assert.equal(dotsPanGain({ pageW: 720, n: 21, stripW: 0 }), 1);
+  // Each page in turn as the drag goes, and the snap on release is the nearest page.
+  const seen = [];
+  for (let dx = 0; dx >= -540; dx -= 30) {
+    const p = pageAt(dotsPanScroll({ startScroll: 0, dx, pageW: 720, n: 21, stripW: 720 }), 720, 21);
+    if (seen.at(-1) !== p) seen.push(p);
+  }
+  assert.deepEqual(seen, [0, 1, 2, 3]);
+  assert.equal(pageAt(dotsPanScroll({ startScroll: 0, dx: -100, pageW: 720, n: 21, stripW: 720 }), 720, 21), 1, '400 px in: snaps forward');
+  assert.equal(pageAt(dotsPanScroll({ startScroll: 0, dx: -80, pageW: 720, n: 21, stripW: 720 }), 720, 21), 0, '320 px in: snaps back');
 });

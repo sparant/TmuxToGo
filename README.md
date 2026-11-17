@@ -1470,8 +1470,13 @@ panel in the other, a hinge between). Code: `resources/js/panel-region.js` (geom
   tile, marked current; readers and marks the switcher also visits are left out). Six tiles a
   page in the grid that fits the region (2×3 in both the 720×540 bottom half and the 540×720
   side half of the test poses), under the toolbar row when `toolbarPlace` is `panel`; further pages to the right, reached by a fast horizontal flick
-  on the tiles, a slide along the page-dots strip under them, or a tap on a dot; nothing
-  scrolls vertically. A tile is a pinned tile (live capture, index and name, stoplight dot,
+  on the tiles, a press-and-drag along the page-dots strip under them, or a tap on a dot;
+  nothing scrolls vertically. A drag on the dots strip pans the pages continuously, as
+  dragging the pages would (the finger going left brings later pages in), at a gain of at
+  least 1:1 and enough that a drag over three quarters of the strip's width goes from the
+  first page to the last; the dot of the page nearest the view lights as it goes, and the
+  release snaps to the nearest page. The strip's dots are drawn small, in a 28 px band, but
+  it takes touches over 36 px (the pages' bottom padding; no tile height is lost). A tile is a pinned tile (live capture, index and name, stoplight dot,
   attention ring). A tap on a tile selects that window in the focused terminal as a pick in
   the switcher does (a window another split view shows focuses that view); the panel stays and
   the keyboard stays in the terminal. The order is re-read on every layout push, but held

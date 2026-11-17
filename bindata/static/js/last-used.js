@@ -90,9 +90,27 @@ export function mayReorder({ shown, fresh, pressed = false, heldUntil = 0, now =
   return !pressed && now >= heldUntil;
 }
 
-// What a finger slide that STARTED ON A TILE means. Slides along the page-dots strip
-// turn a page whatever their speed, and the gutters between tiles are the scroller's
-// own native pan (scroll-snap); neither reaches this.
+// A press-and-drag along the page-dots strip PANS the pages continuously, as dragging
+// the pages themselves would: the finger going left brings later pages in. So that one
+// drag across the strip can reach every page, the pages move `dotsPanGain` px per px of
+// finger: never less than 1 (the pages follow the finger), and enough that a drag over
+// DOTS_TRAVEL of the strip's width goes from the first page to the last. The scroll is
+// clamped to the pages; on release it snaps to the nearest page (pageAt).
+export const DOTS_TRAVEL = 0.75;
+export function dotsPanGain({ pageW, n, stripW, size = PAGE_SIZE }) {
+  const max = (pageCount(n, size) - 1) * Math.max(0, pageW || 0);
+  if (!(stripW > 0) || max <= 0) return 1;
+  return Math.max(1, max / (DOTS_TRAVEL * stripW));
+}
+export function dotsPanScroll({ startScroll = 0, dx = 0, pageW, n, stripW, size = PAGE_SIZE }) {
+  const max = (pageCount(n, size) - 1) * Math.max(0, pageW || 0);
+  const s = startScroll - dx * dotsPanGain({ pageW, n, stripW, size });
+  return Math.min(max, Math.max(0, s));
+}
+
+// What a finger slide that STARTED ON A TILE means. Drags along the page-dots strip
+// pan the pages (above), and the gutters between tiles are the scroller's own native
+// pan (scroll-snap); neither reaches this.
 //
 //   'page-next' / 'page-prev'  a fast horizontal flick: ≥ FLICK_PX across, mostly
 //                              horizontal, within FLICK_MS — turns the page.
