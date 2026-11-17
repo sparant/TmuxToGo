@@ -61,7 +61,7 @@ import { themeEcho, loadTheme, THEME_KEY } from './term-theme.js';
 
 export const BRIDGE_VERSION = 2;
 
-export const COMMANDS = Object.freeze(['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste']);
+export const COMMANDS = Object.freeze(['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw']);
 export const HOST_CONTROLS = Object.freeze(['status', 'tools', 'mode', 'sidebar']);
 export const PANELS = Object.freeze(['sidebar', 'preview', 'expose', 'lastUsed', 'none']);
 export const TOOLBARS = Object.freeze(['full', 'recents']);
@@ -453,6 +453,12 @@ export function createHostBridge({
           return manager.pasteFromHost(args) === true;
         // Settings: change one option through the registry (the page's own buttons
         // call the same settings.set), or run one action.
+        case 'redraw':
+          // The host showed its kept web view again: every terminal re-fits and tmux
+          // repaints it (SplitManager.repairViews). True when the page will do so.
+          if (typeof manager.repairViews !== 'function') return false;
+          manager.repairViews();
+          return true;
         case 'setSetting': {
           if (!settings || !isObj(args) || typeof args.id !== 'string') return false;
           return settings.set(args.id, args.value, { strict: true });

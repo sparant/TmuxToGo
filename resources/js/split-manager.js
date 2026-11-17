@@ -4474,15 +4474,38 @@ export class SplitManager {
   _watchPageLiveness() {
     const wake = () => { for (const u of this.units) u.noteWake?.(); };
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') wake();
+      if (document.visibilityState === 'visible') { wake(); this.repairViews(); }
       else for (const u of this.units) u.noteHidden?.();
     });
+    // Back from the back/forward cache: the same "what you see may be stale".
+    window.addEventListener('pageshow', (e) => { if (e.persisted) this.repairViews(); });
     // focus as well as visibilitychange: an unfocused-but-visible window (another app
     // on top, a second monitor) never fires visibilitychange, and coming back to it is
     // the same "I have been away" signal.
     window.addEventListener('focus', wake);
     window.addEventListener('online', () => { for (const u of this.units) u.noteOnline?.(true); });
     window.addEventListener('offline', () => { for (const u of this.units) u.noteOnline?.(false); });
+  }
+
+  // The page is on screen again (a hidden tab shown, a host app's kept web view shown
+  // again, the host bridge's `redraw`): every terminal view re-fits and has tmux repaint
+  // its client (TerminalUnit.repairView). While hidden, a view's box may have collapsed
+  // or changed and come back, and xterm's own buffer with it, with no redraw from tmux
+  // to put it right (the iPhone app's kept connections came back garbled until a window
+  // switch, 2026-11-16). Run once the layout has settled — the next frame, or a timer
+  // where frames are not drawn — and once for events that arrive together.
+  repairViews() {
+    if (this._repairPending) return;
+    this._repairPending = true;
+    let done = false;
+    const run = () => {
+      if (done) return;
+      done = true;
+      this._repairPending = false;
+      for (const u of this.units) u.repairView?.();
+    };
+    requestAnimationFrame(run);
+    setTimeout(run, 120);
   }
 
   // Where a window preview is drawn when no region is named: the focused pane —

@@ -1395,7 +1395,12 @@ second argument (`command('showPanel', 'sidebar')`; the panel the protocol calls
 pinned windows, shown to users as "Pinned"): `true` when the panel region now shows
 that panel (or nothing, for `none`), `false` for any other name, when the profile has no
 usable `panelRegion`, or before the page is up. Version 2: `key`, `text`, `paste` (see
-*Input*).
+*Input*). `redraw` (no argument; listed in `hello.commands` when the page has it): the host
+shows a web view it kept off screen again, so every terminal re-fits and tmux repaints it
+(`refresh-client` for its own client, or a resize when its size changed); `true` when the
+page will. The page does the same by itself when it becomes visible again
+(`visibilitychange`, `pageshow` from the back/forward cache), and never fits a terminal to,
+or sends tmux, a size below 10 columns or 3 rows (a box that collapsed while off screen).
 
 **Panel region.** For a screen split in two (an open foldable: terminals in one half, a
 panel in the other, a hinge between). Code: `resources/js/panel-region.js` (geometry),

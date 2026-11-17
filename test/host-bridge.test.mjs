@@ -123,7 +123,7 @@ test('hello carries the version, every command and the state the toolbar drew', 
   assert.equal(h.msgs.length, 1);
   assert.deepEqual(h.msgs[0], {
     type: 'hello', bridge: 2,
-    commands: ['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste'],
+    commands: ['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw'],
     features: ['profileEcho', 'statusOpen', 'sidebarMode'],
     state: { copyMode: true, bufferCount: 3, sidebarOpen: true, toolsOpen: false, previewCount: 2, previewHidden: false, link: 'slow', panel: null, statusOpen: false, inputTarget: 'none' },
     profile: { toolbar: 'full', hostControls: [], insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null, blocked: [], hostInput: false, sidebar: 'saved', toolbarPlace: 'terminals' },
@@ -194,6 +194,19 @@ test('showPanel is declared, checks its name, and answers false with no panel re
     assert.equal(b.command('showPanel', a), false);
   }
   assert.ok(COMMANDS.includes('showPanel'));
+});
+
+test('redraw is declared and asks the page to repair its views (false without repairViews)', () => {
+  const { manager } = fakePage();
+  const b = createHostBridge({ handler: recorder(), schedule: frames().schedule });
+  assert.equal(b.command('redraw'), false, 'before attach');
+  b.attach(manager);
+  assert.equal(b.command('redraw'), false, 'a page without repairViews');
+  let repaired = 0;
+  manager.repairViews = () => { repaired++; };
+  assert.equal(b.command('redraw'), true);
+  assert.equal(repaired, 1);
+  assert.ok(COMMANDS.includes('redraw'));
 });
 
 test('with panels injected: profile, showPanel, attach and state.panel go to them', async () => {

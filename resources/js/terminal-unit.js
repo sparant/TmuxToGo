@@ -25,7 +25,7 @@ import { arrowSequence } from './arrow-keys.js';
 import { IS_MAC } from './os.js';
 import { FONT_SIZE_DEFAULT, loadFontSize } from './font-size.js';
 import { fontStack, loadFontFamily } from './font-family.js';
-import { ResizeSettle } from './resize-settle.js';
+import { ResizeSettle, saneSize } from './resize-settle.js';
 import { renameSessionPayload, sessionCmdsPayload, newWindowPayload } from './tmux-payloads.js';
 import { planReconnectLanding } from './restore-view.js';
 import {
@@ -446,7 +446,14 @@ export class TerminalUnit {
     this._live = new LiveButton(this, { touch: () => isCoarsePointer() || !!globalThis.webtmuxHost });
     this.terminal.onResize(() => this._live?.render());
     const fitOnce = this.fitAddon.fit.bind(this.fitAddon);
-    this.fitAddon.fit = () => { fitOnce(); this._pan?.capDims(); };
+    this.fitAddon.fit = () => {
+      // A collapsed box (a host's web view kept off screen, a frame shrunk to
+      // nothing) is no size to fit to: xterm would cut its buffer to 2x1 and the
+      // screen come back garbled. Keep the size it has (resize-settle.js saneSize).
+      const p = this.fitAddon.proposeDimensions?.();
+      if (p && !saneSize({ columns: p.cols, rows: p.rows })) return;
+      fitOnce(); this._pan?.capDims();
+    };
 
     // Open terminal
     const container = this.terminalEl;
@@ -513,7 +520,8 @@ export class TerminalUnit {
 
     // Setup resize observer. xterm refits every frame; tmux hears once the size
     // settles (resize-settle.js).
-    this._resizeSettle = new ResizeSettle(() => this._dims(), () => this.sendResize());
+    this._resizeSettle = new ResizeSettle(() => this._dims(), () => this.sendResize(),
+      { repaint: () => this.refreshClient() });
     this.resizeObserver = new ResizeObserver(() => {
       this.fitAddon.fit();
       this._resizeSettle.changed();
@@ -2244,6 +2252,18 @@ export class TerminalUnit {
     this.sendMessage(MSG.TmuxRefresh, '');
   }
 
+  // The page is on screen again after being hidden, or the host showed its kept web
+  // view again (SplitManager.repairViews): re-fit, then have tmux put its screen back:
+  // a resize when the size changed (tmux redraws on one), else refresh-client. What
+  // xterm shows may be stale or cut down while the page was away; when it was not,
+  // the repaint writes the same cells again and nothing visibly changes.
+  repairView() {
+    if (this.destroyed || !this.terminal || this.ws?.readyState !== WebSocket.OPEN) return 'none';
+    if (this._previewHold) return 'none';   // the hold ends with its own refresh
+    this.fitAddon?.fit();
+    return this._resizeSettle ? this._resizeSettle.repair() : 'none';
+  }
+
   // Send terminal input (keystrokes OR a paste) to the server as one or more
   // base64 Input messages. A large paste arrives from xterm as a SINGLE onData
   // call; sending it as one message overflowed the server's per-message read
@@ -2267,6 +2287,8 @@ export class TerminalUnit {
 
   sendResize() {
     const dims = this._dims();
+    // Never a degenerate size: tmux would resize the window for every client.
+    if (!saneSize(dims)) return;
     if (this.sendMessage(MSG.ResizeTerminal, JSON.stringify(dims))) this._resizeSettle?.sent(dims);
   }
 
