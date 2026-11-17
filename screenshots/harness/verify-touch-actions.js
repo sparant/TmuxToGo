@@ -6,8 +6,9 @@
 // so Chrome sends its own compat mouse events and click):
 //   • recents strip: one "⋯" after the tabs; its menu lists every tab plus the strip's
 //     Clear (last, destructive, after a rule); a row takes that tab out of Recent; a tap
-//     outside closes the menu and selects nothing; a tap on a tab still selects it, and
-//     the hover × stays hidden on the tab just tapped (WebKit's sticky :hover);
+//     outside closes the menu and selects nothing; a tap on a tab previews it and a
+//     second tap selects it (tap-hover.js), and the hover × stays hidden on the tab
+//     just tapped (WebKit's sticky :hover);
 //   • windows list: a row's "⋯" (pin and × hidden), menu Pin / Rename / Kill; Pin pins,
 //     the menu then offers Unpin; Kill asks first (No keeps the window); a tap on the
 //     row's body still selects the window; a session tab's "⋯" offers Rename and Kill;
@@ -206,8 +207,11 @@ async function touchPart(browser) {
   });
   const pick = tabs.find((x) => x.id !== before);
   await tap(cdp, pick);
+  await sleep(500);
+  const notYet = await t.win();
+  await tap(cdp, pick);
   const picked = await until(t.win, (w) => w === pick?.id, 3000);
-  check('touch strip: a tap on a tab still selects its window', picked === pick?.id, JSON.stringify({ picked, want: pick?.id }));
+  check('touch strip: a tap on a tab previews it, a second tap selects its window', notYet === before && picked === pick?.id, JSON.stringify({ notYet, picked, want: pick?.id }));
   const closeShown = await page.evaluate((id) => {
     const tb = document.querySelector('webtmux-toolbar');
     const i = tb.recent.findIndex((w) => w.id === id);

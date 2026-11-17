@@ -136,8 +136,10 @@ export class HoverPreview {
   // Point at a window. The first call pauses briefly; while a preview is already
   // engaged, later calls switch instantly. `session` is the logical session the
   // target belongs to (a linked window can be reached through several). `source`
-  // names the surface pointing (preview-glow.js SOURCE).
-  enter(windowId, session = '', unit = null, source = '') {
+  // names the surface pointing (preview-glow.js SOURCE). `immediate` skips the first
+  // pause: a recents tab TAPPED to preview it (tap-hover.js) — a finger that has
+  // already chosen is not sweeping past anything.
+  enter(windowId, session = '', unit = null, source = '', { immediate = false } = {}) {
     if (!windowId) return;
     if (this._leaveTimer) { clearTimeout(this._leaveTimer); this._leaveTimer = null; }
     const was = this._target;
@@ -157,7 +159,7 @@ export class HoverPreview {
     // path _show asks immediately anyway; this settles briefly first so a sweep across
     // a strip of tabs doesn't fork a capture per tab.
     this._schedulePrefetch(windowId);
-    if (this._engaged) { this._show(windowId, session, unit); return; }
+    if (this._engaged || immediate) { this._show(windowId, session, unit); return; }
     this._enterTimer = setTimeout(() => {
       this._enterTimer = null;
       // Only proceed if this is still the target (a fast sweep may have moved on).

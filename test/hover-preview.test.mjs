@@ -495,3 +495,40 @@ test('an unaimed commit navigates the focused region', async (t) => {
   assert.deepEqual(mgr.moves, [], 'no move — nobody aimed');
   assert.deepEqual(mgr.navigations, [{ unit: a, id: '@9', session: 'services' }]);
 });
+
+test('immediate (a recents tab tapped to preview it): no pause — the capture is asked for at once and drawn on arrival', async (t) => {
+  const a = fakeUnit('@1');
+  const mgr = fakeManager([a]);
+  const hp = controller(mgr, t);
+
+  hp.enter('@9', 'services', null, 'recents', { immediate: true });
+  assert.equal(hp.windowId, '@9');
+  assert.deepEqual(mgr.captureCache.requests.map((r) => r.ids), [['@9']], 'asked for on the tap, not after a dwell');
+  await settle(30);                  // one round trip, far under the 220 ms dwell
+  assert.equal(a.held, true, 'drawn as soon as its frame landed');
+  assert.equal(hp.source, 'recents');
+});
+
+test('immediate preview stays up with no leave — nothing ends it by itself', async (t) => {
+  const a = fakeUnit('@1');
+  const mgr = fakeManager([a]);
+  const hp = controller(mgr, t);
+
+  hp.enter('@9', '', null, 'recents', { immediate: true });
+  await settle(1500);
+  assert.equal(a.held, true);
+  assert.equal(hp.windowId, '@9');
+  assert.deepEqual(mgr.navigations, [], 'nothing was switched');
+});
+
+test('without immediate the first preview still waits out the dwell (mouse unchanged)', async (t) => {
+  const a = fakeUnit('@1');
+  const mgr = fakeManager([a]);
+  const hp = controller(mgr, t);
+
+  hp.enter('@9', '', null, 'recents');
+  await settle(100);
+  assert.equal(a.held, false, 'not before the enter delay');
+  await settle(250);
+  assert.equal(a.held, true);
+});

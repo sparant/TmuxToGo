@@ -16,6 +16,9 @@
 //      sourceCapabilities marker, so only the time / last-pointer rule stops them;
 //   3. on the recents tab, WebKit's sticky :hover (the tab still matches :hover after
 //      the tap) and a re-render (toolbar _syncTabHover reads :hover): no hint.
+// The recents tab is the one deliberate exception (tap-hover.js, 2026-11-17): a tap
+// there IS its hover, so steps 1–2 expect that tab's own touch hint ("tap again to
+// switch") and nothing else, and step 3 runs after Escape has put that preview away.
 // Targets: the sidebar's session|all switch in the fold's panel region and in the
 // floating sidebar, a recents tab, a toolbar tool button, a preview tile, Exposé's
 // options button and the Show filter in its options sheet, the "Live ↓" button and the size chip (those two carry only a
@@ -236,6 +239,80 @@ async function probe(page, cdp, label, find, prep, { sticky = false } = {}) {
   }
 }
 
+// The recents tab is the one deliberate tap-to-hover surface (tap-hover.js): a tap
+// shows THAT tab's hint (the touch wording, "tap again to switch") with its preview,
+// and nothing else. What must still never appear there is a mouse hover hint — from
+// the compat events, or from WebKit's sticky :hover read back after a re-render once
+// the tapped preview has been put away (Escape).
+const TAP_HINT = /tap again to (switch|bring)|tap anywhere else/i;
+const tipTexts = (page) => page.evaluate(() => {
+  const out = [];
+  for (const r of window.__tw.roots()) {
+    for (const t of r.querySelectorAll('.wt-tip')) {
+      const cs = getComputedStyle(t);
+      if (cs.visibility !== 'hidden' && cs.display !== 'none' && parseFloat(cs.opacity) > 0 && t.textContent.trim()) out.push(t.textContent.trim());
+    }
+  }
+  return out;
+});
+async function sampleTipTexts(page, ms = 2000) {
+  const seen = new Set();
+  const t0 = Date.now();
+  while (Date.now() - t0 < ms) {
+    for (const t of await tipTexts(page)) seen.add(t);
+    await sleep(100);
+  }
+  return [...seen];
+}
+async function recentsProbe(page, cdp, find, prep) {
+  const label = 'recents tab';
+  await prep();
+  await clearTips(page);
+  let p = await centreOf(page, find);
+  check(`${label}: on screen and on top`, !!p && p.onTop, JSON.stringify(p));
+  if (!p) return;
+  await tap(cdp, p);
+  let tips = await sampleTipTexts(page);
+  check(`${label}: a tap shows only the tab's own tap hint (tap to hover), no mouse hint`,
+    tips.length >= 1 && tips.every((t) => TAP_HINT.test(t)), tips.map((t) => t.split('\n')[0] + ' / ' + t.split('\n').pop()).join(' | '));
+
+  await prep();
+  await clearTips(page);
+  p = await centreOf(page, find);
+  if (!p) { check(`${label}: back on screen for the WebKit sequence`, false); return; }
+  await tap(cdp, p);
+  await webkitCompat(page, p);
+  await sleep(350);
+  await webkitCompat(page, p);
+  tips = await sampleTipTexts(page);
+  check(`${label}: a tap + WebKit's compat mouseover/mouseenter/mousemove (0 and 350 ms) — only the tap hint`,
+    tips.every((t) => TAP_HINT.test(t)), tips.map((t) => t.split('\n')[0]).join(' | '));
+
+  // Put the tapped preview away, then give the tab WebKit's sticky :hover and re-render.
+  await prep();
+  await clearTips(page);
+  p = await centreOf(page, find);
+  if (!p) { check(`${label}: back on screen for sticky :hover`, false); return; }
+  await tap(cdp, p);
+  await sleep(400);
+  await escape(page);
+  await sleep(800);
+  await page.evaluate((src) => {
+    const el = eval(src)();
+    if (el) {
+      const orig = el.matches.bind(el);
+      el.matches = (sel) => sel === ':hover' || orig(sel);
+    }
+    const tb = document.querySelector('webtmux-toolbar');
+    tb._hoverKey = '';
+    tb.requestUpdate();
+  }, find.toString());
+  tips = await sampleTips(page);
+  check(`${label}: sticky :hover (WebKit) + a re-render after the tapped preview was put away — no hint`, tips.length === 0, tips.join(' | '));
+  await page.evaluate((src) => { const el = eval(src)(); if (el) delete el.matches; }, find.toString());
+  await prep();
+}
+
 const sidebarSwitch = () => () => window.splitManager.sidebar.shadowRoot.querySelector('.mode-toggles .mode-btn.seg');
 const escape = async (page) => { await page.keyboard.press('Escape'); await sleep(250); };
 
@@ -317,7 +394,7 @@ async function phonePart(browser) {
   const rtab = () => () => [...document.querySelector('webtmux-toolbar').shadowRoot.querySelectorAll('.rtab:not(.spare)')]
     .find((t) => !t.classList.contains('active') && t.getBoundingClientRect().width > 0)
     || document.querySelector('webtmux-toolbar').shadowRoot.querySelector('.rtab:not(.spare)');
-  await probe(page, cdp, 'recents tab', rtab(), noSidebar, { sticky: true });
+  await recentsProbe(page, cdp, rtab(), noSidebar);
 
   const tool = () => () => [...document.querySelector('webtmux-toolbar').shadowRoot.querySelectorAll('.tbtn, .sidebar-toggle')]
     .find((b) => { const r = b.getBoundingClientRect(); return r.width > 0 && r.right <= innerWidth && !b.closest('[hidden]'); });

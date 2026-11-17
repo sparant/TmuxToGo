@@ -270,7 +270,17 @@ Pieces:
   no mouseleave (WebKit) previews nothing; with a preview up, a tap on the terminal
   ends it and the terminal gets no event, focus or switch, Escape ends it, a tap on
   another tile selects that; BREAK=nodismiss / BREAK=tapclick prove the checks),
-  `verify-touch-no-tips.js` (a tap never opens a hover hint: real CDP taps at phone
+  `verify-recents-tap.js` (tap to hover on the recents strip, tap-hover.js: real CDP
+  taps at phone size, hosted and in a phone browser — a tap previews the tab's window,
+  marks the tab and shows its hint within 300 ms, all still up 3 s later with no switch,
+  its touchend cancelled and no mouse event or click sent; a tap on another tab moves
+  it; a second tap switches; a tap on the terminal or Escape cancels and the terminal
+  sees nothing; a pan previews and switches nothing and leaves a held preview held; the
+  strip's "⋯" opens its menu and ends a held preview; a mouse still previews after the
+  dwell and a click switches at once; BREAK=1 drops the strip's touchend handler and the
+  tap checks fail),
+  `verify-touch-no-tips.js` (a tap never opens a hover hint — except a recents tab's own
+  tap hint, the one tap-to-hover surface: real CDP taps at phone
   sizes on the sidebar's session|all switch (fold panel region and floating sidebar),
   a recents tab, a toolbar button, pinned tiles, Exposé's Show filter, "Live ↓" and
   the size chip, each sampled 2 s — also with WebKit's compat mouse events dispatched

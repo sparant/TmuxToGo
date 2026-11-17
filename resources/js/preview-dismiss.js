@@ -22,6 +22,9 @@
 //     it (no keyboard popping up on the phone) nor sends tmux a click: the region was
 //     showing ANOTHER window's screen, so whatever the finger was aimed at is not
 //     what the terminal really has there;
+//   • a preview a recents tab opened by a TAP is the strip's own (tap-hover.js): a
+//     tap on its tab commits it, a tap on another tab moves it, and the strip ends it
+//     on a tap elsewhere with this same spendTouch;
 //   • Escape ends a preview too (split-manager.js keydown, unchanged);
 //   • a mouse is not affected: it ends a preview by leaving the tile.
 //
@@ -67,8 +70,11 @@ export function onThumbnail(path) {
 
 /** What a pointerdown does about a showing preview: 'dismiss' (end it, spend the touch)
  *  or 'pass' (let it through untouched). */
-export function dismissAction({ pointerType = '', isPrimary = true, showing = false, thumb = false } = {}) {
+export function dismissAction({ pointerType = '', isPrimary = true, showing = false, thumb = false, owned = false } = {}) {
   if (pointerType !== 'touch' || !isPrimary) return 'pass';
+  // A preview the recents strip opened by a tap (tap-hover.js) is the strip's to end:
+  // a second tap on its tab commits it, and the strip spends a tap elsewhere itself.
+  if (owned) return 'pass';
   if (!showing || thumb) return 'pass';
   return 'dismiss';
 }
@@ -88,7 +94,7 @@ const MOUSE_TAIL = ['mousedown', 'mouseup', 'click', 'dblclick', 'contextmenu'];
 // document, and then never reaches the window — and ending the preview repaints the
 // very terminal rows the finger is on. Pointer events do reach it. A touchend that
 // does arrive after the pointerup is still this touch's; the next touchstart is not.
-function spendTouch(pointerId) {
+export function spendTouch(pointerId) {
   const win = globalThis.window;
   const opts = { capture: true, passive: false };
   let tailUntil = Infinity;
@@ -138,6 +144,7 @@ export function installPreviewDismiss(manager) {
       isPrimary: e.isPrimary,
       showing: previewShowing(hover),
       thumb: onThumbnail(e.composedPath?.() || []),
+      owned: !!manager.toolbar?.tapHovering?.(),
     });
     if (act !== 'dismiss') return;
     e.stopPropagation();

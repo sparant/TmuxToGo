@@ -2064,12 +2064,12 @@ export class SplitManager {
   // buffer on the clipboard and the preview goes. The pane under it is not
   // touched: the buffer is drawn over it, not into it.
 
-  hoverBuffer(id) {
+  hoverBuffer(id, { now = false } = {}) {
     clearTimeout(this._bufLeaveTimer);
     clearTimeout(this._bufEnterTimer);
     if (this._bufPreview?.id === id) return;
     const show = () => this._showBuffer(id);
-    if (this._bufPreview) show();   // already up: move straight on
+    if (this._bufPreview || now) show();   // already up: move straight on
     else this._bufEnterTimer = setTimeout(show, MARK_ENTER_MS);
   }
 
@@ -2142,7 +2142,7 @@ export class SplitManager {
       };
       this._ops = {
         [KIND.WINDOW]: {
-          preview: (it, { source, unit }) => this.hover.enter(it.id, it.session || '', unit, source),
+          preview: (it, { source, unit, immediate }) => this.hover.enter(it.id, it.session || '', unit, source, { immediate }),
           leave: () => this.hover.leave(),
           end: () => this.hover.cancel(),
           previewing: (it) => this.hover.windowId === it.id,
@@ -2155,7 +2155,7 @@ export class SplitManager {
         },
         [KIND.CAPTURE]: {
           ...reader,
-          preview: (it) => this.hoverMark(it.id),
+          preview: (it, { immediate }) => this.hoverMark(it.id, { now: immediate }),
           previewing: (it) => this._markPreview?.id === it.id,
           pick: (it, { focus }) => this.chooseMark(it.id, { focus }),
           showQuiet: (it) => {
@@ -2166,14 +2166,14 @@ export class SplitManager {
         },
         [KIND.MARK]: {
           ...reader,
-          preview: (it) => this.hoverMark(markIdOf(it)),
+          preview: (it, { immediate }) => this.hoverMark(markIdOf(it), { now: immediate }),
           previewing: (it) => !!markIdOf(it) && this._markPreview?.id === markIdOf(it),
           pick: (it, { focus }) => this.chooseMark(markIdOf(it), { focus }),
           showQuiet: (it) => this.jumpToMark(markIdOf(it), { quiet: true }),
           live: (it) => !!this.marks?.get(markIdOf(it)),
         },
         [KIND.CLIP]: {
-          preview: (it) => this.hoverBuffer(clipIdOf(it)),
+          preview: (it, { immediate }) => this.hoverBuffer(clipIdOf(it), { now: immediate }),
           leave: () => this.leaveBuffer(),
           end: () => this.endBufferPreview(),
           previewing: (it) => !!this._bufPreview && `${this._bufPreview.id}` === clipIdOf(it),
@@ -2186,13 +2186,14 @@ export class SplitManager {
     return this._ops[kindOf(item)] || null;
   }
 
-  previewItem(item, { source = '', unit = null } = {}) {
+  // `immediate`: no dwell before it shows (a recents tab tapped to preview it).
+  previewItem(item, { source = '', unit = null, immediate = false } = {}) {
     const ops = item?.id && this._kindOps(item);
     if (!ops) return;
     const was = this._itemPreview;
     if (was && kindOf(was) !== kindOf(item)) this.endItemPreview();
     this._itemPreview = item;
-    ops.preview(item, { source, unit });
+    ops.preview(item, { source, unit, immediate });
   }
 
   // Stop pointing: the preview goes after its kind's grace.
