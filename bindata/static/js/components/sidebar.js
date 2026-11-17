@@ -110,6 +110,9 @@ class WebtmuxSidebar extends LitElement {
     // it into the focused view — just marked, so you can see it is showing somewhere.
     // Set by the SplitManager.
     elsewhereWindows: { type: Array },
+    // The windows in the live preview (pip-overlay.js), by id — set by the
+    // SplitManager whenever the preview's set changes. Draws each row's pin.
+    previewIds: { type: Array },
     // The window the shared HoverPreview is showing ('' = none). Browsing — with the
     // pointer or the arrow keys — moves THIS, not activeWindow: nothing is committed
     // until you click or press Enter. Set by the SplitManager.
@@ -465,6 +468,31 @@ class WebtmuxSidebar extends LitElement {
       font-size: 15px;
     }
     .window-tab:hover .kill, .session-tab:hover .kill { display: block; }
+
+    /* Pin: the window's place in the live preview, just left of the ×. Hover-only
+       like the × while the window is NOT previewed; always drawn (dimmed) while it
+       is, so the list says which windows the preview holds. Window rows only. */
+    .window-tab.has-pin { padding-right: 46px; }
+    .window-tab .pin {
+      display: none;
+      position: absolute;
+      top: 50%;
+      right: 25px;
+      transform: translateY(-50%);
+      width: 18px;
+      height: 18px;
+      border-radius: 3px;
+      color: var(--wt-c-888888, #888);
+      align-items: center;
+      justify-content: center;
+    }
+    .window-tab .pin svg { width: 12px; height: 12px; display: block; }
+    .window-tab:hover .pin { display: flex; }
+    .window-tab .pin.on { display: flex; color: var(--wt-c-e94560, #e94560); opacity: 0.7; }
+    .window-tab:hover .pin.on { opacity: 1; }
+    /* The active row is filled with the accent: a lit pin there is drawn white. */
+    .window-tab.active .pin, .window-tab.active .pin.on { color: var(--wt-c-ffffff, #fff); }
+    .window-tab .pin:hover { background: var(--wt-c-0f3460, #0f3460); color: var(--wt-c-ffffff, #fff); opacity: 1; }
     .window-tab .kill:hover, .session-tab .kill:hover { background: var(--wt-c-e94560, #e94560); color: var(--wt-c-ffffff, #fff); }
 
     /* Pending kill: the row is being torn down but the layout that removes it
@@ -883,6 +911,7 @@ class WebtmuxSidebar extends LitElement {
     this._baseline = null;
     // Windows on screen in other split views. SplitManager updates it.
     this.elsewhereWindows = [];
+    this.previewIds = [];
     this.previewWindow = '';
     this.previewSession = '';
     this.previewSource = '';
@@ -1781,7 +1810,7 @@ class WebtmuxSidebar extends LitElement {
           data-widx=${i}
           data-win=${win.id}
           data-sess=${win.session || ''}
-          class="window-tab has-kill ${this._isActiveRow(win) ? 'active' : ''} ${elsewhere ? 'elsewhere' : ''} ${this._isDraggingRow(win) ? 'dragging' : ''} ${this._dropLine(node, i) ? 'drop-before' : ''} ${this._isPaneRow(win) ? 'wt-preview-glow' : (!this._isActiveRow(win) && this._isPreviewRow(win) ? (this.previewSource === SOURCE.SIDEBAR ? 'previewing' : 'wt-preview-glow') : '')} ${alertClass(this._alert(win))}"
+          class="window-tab has-kill has-pin ${this._isActiveRow(win) ? 'active' : ''} ${elsewhere ? 'elsewhere' : ''} ${this._isDraggingRow(win) ? 'dragging' : ''} ${this._dropLine(node, i) ? 'drop-before' : ''} ${this._isPaneRow(win) ? 'wt-preview-glow' : (!this._isActiveRow(win) && this._isPreviewRow(win) ? (this.previewSource === SOURCE.SIDEBAR ? 'previewing' : 'wt-preview-glow') : '')} ${alertClass(this._alert(win))}"
           draggable="true"
           @mouseenter=${() => this.previewWindowRow(win.id, win.session)}
           @mouseleave=${() => this.endPreview()}
@@ -1791,7 +1820,7 @@ class WebtmuxSidebar extends LitElement {
           @dragend=${() => this.onDragEnd()}
           title=${(elsewhere && this.unit?.manager?.inOtherView?.(win.id) ? 'Shown in another view · ' : elsewhere ? 'On screen in another view — click to bring it into the focused view (the two views trade windows) · ' : 'Hover to preview · click to switch · ') + 'double-click to rename · drag between rows to reorder, or onto another session to link' + alertTip(this._alert(win))}
         >
-          ${win.index}: ${win.name || 'bash'}<span
+          ${win.index}: ${win.name || 'bash'}${this._pinButton(win)}<span
             class="kill"
             aria-label=${this._windowKillLabel(win)}
             title=${this._windowKillLabel(win)}
@@ -2836,6 +2865,37 @@ class WebtmuxSidebar extends LitElement {
     this.editingSession = '';
     const name = e.target.value.trim();
     if (name && name !== oldName) this.unit?.renameSession(oldName, name);
+  }
+
+  // --- Preview pin (left of the × on a window row) ---
+  // Toggles the window in the live preview (the bar tiles / corner boxes), exactly
+  // as Ctrl+Alt+I does for the focused window — but for any row. The SplitManager
+  // owns the preview, so this only asks (webtmux-preview-pin) and the answer comes
+  // back as previewIds.
+  _isPinned(win) { return (this.previewIds || []).includes(win.id); }
+
+  _pinButton(win) {
+    const on = this._isPinned(win);
+    const label = on ? `Unpin ${win.index}: ${win.name || 'bash'}` : `Pin ${win.index}: ${win.name || 'bash'} to the pinned bar`;
+    return html`<span
+      class="pin ${on ? 'on' : ''}"
+      role="button"
+      aria-pressed=${on ? 'true' : 'false'}
+      aria-label=${label}
+      title=${label}
+      @click=${(e) => { e.stopPropagation(); this.togglePreviewPin(win); }}
+      @dblclick=${(e) => e.stopPropagation()}
+      @mousedown=${(e) => e.stopPropagation()}
+    ><svg viewBox="0 0 16 16" aria-hidden="true"><path
+      d="M5.5 1.5h5l-.8 4.2 2.8 2.6v1.2H8.6V15l-.6.5-.6-.5V9.5H4.5V8.3l2.8-2.6z"
+      fill=${on ? 'currentColor' : 'none'} stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg></span>`;
+  }
+
+  togglePreviewPin(win) {
+    if (!win?.id) return;
+    window.dispatchEvent(new CustomEvent('webtmux-preview-pin', {
+      detail: { windowId: win.id, session: win.session || this._ownSession(), index: win.index, name: win.name || 'bash' },
+    }));
   }
 
   // --- Kill affordances (hover × on a window/session tab) ---

@@ -192,7 +192,13 @@ export class SplitManager {
     this.pip = document.createElement('webtmux-pip');
     this.pip.cache = this.captureCache;
     this.pip.manager = this;
-    this.pip.onChange = () => this._refreshToolbar();
+    this.pip.onChange = () => { this._refreshToolbar(); this._syncPreviewPins(); };
+    // A window row's pin in the sidebar: in or out of the preview, any window.
+    window.addEventListener('webtmux-preview-pin', (e) => {
+      const d = e.detail || {};
+      if (!d.windowId) return;
+      this.pip.toggleWindow(d.windowId, { index: d.index, name: d.name, session: d.session });
+    });
     this.container.appendChild(this.pip);
 
     // Top toolbar (above #app): most-recently-accessed windows + sidebar toggle.
@@ -4958,6 +4964,15 @@ export class SplitManager {
     const id = u?.layout?.activeWindowId;
     if (!id) return;
     this.pip.togglePip(id, this._metaFor(u, id));
+  }
+
+  // Tell the sidebar which windows the preview holds, for its rows' pins.
+  _syncPreviewPins() {
+    if (!this.sidebar || !this.pip) return;
+    const ids = this.pip.allWindowIds();
+    const cur = this.sidebar.previewIds || [];
+    if (ids.length === cur.length && ids.every((x, i) => x === cur[i])) return;
+    this.sidebar.previewIds = ids;
   }
 
   // Hide/show the whole preview without forgetting which windows are in it.

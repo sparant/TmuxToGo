@@ -175,6 +175,7 @@ Keep an eye on specific windows while you work in others, and jump to them quick
 
 ![Pinned windows replayed: Ctrl+Alt+I docks a window in the edge bar; Ctrl+Alt+Shift+I floats another as a corner PiP box and a third in a second corner; Ctrl+Alt+H hides and restores the lot](screenshots/preview-pip.gif)
 
+- Hover a window in the sidebar for a **pin** left of its ×: it pins that window to the docked bar, or unpins it. A pinned window keeps its pin lit.
 - Ctrl+Alt+I pins/unpins the focused window in the **docked bar**; Ctrl+Alt+Shift+I puts it in a free **corner PiP box** (or back to the bar). Ctrl+Alt+H hides/shows all pinned windows, keeping every window where it was.
 - You choose the surface per window:
   - The **docked bar** sits along a screen edge, reserving space rather than covering the terminal, and holds any number.
