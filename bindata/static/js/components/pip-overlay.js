@@ -1128,10 +1128,14 @@ export class WebtmuxPip extends LitElement {
   // faces the middle of the screen (tileSide), because below a tile in a bottom bar is
   // off screen.
 
-  _tileEnter(tile, id) {
+  // `touch` is set only by a scrub (_scrubOver): the deliberate press-and-hold / slide
+  // that is a finger's form of hovering, so its hint may open under the finger. A
+  // mouseenter — real, or the compat one a tap fires — goes through the shared rule
+  // (pointer-origin.js) and a tap never opens it.
+  _tileEnter(tile, id, { touch = false } = {}) {
     const w = this._win(id);
     if (!w) return;
-    this._tip.enter({ currentTarget: tile }, this._tileTip(w), tileSide(w.slot, this.edge));
+    this._tip.enter({ currentTarget: tile }, this._tileTip(w), tileSide(w.slot, this.edge), { touch });
     this.manager?.hover?.enter(id, w.session || '', null, SOURCE.TILE);
   }
 
@@ -1271,7 +1275,7 @@ export class WebtmuxPip extends LitElement {
     const tile = id ? this._tileEl(id) : null;
     if (tile) {
       tile.classList.add('scrub-over');
-      this._tileEnter(tile, id);
+      this._tileEnter(tile, id, { touch: true });
     } else {
       this._tileLeave();         // with the controller's leave grace, as a mouse gets
     }

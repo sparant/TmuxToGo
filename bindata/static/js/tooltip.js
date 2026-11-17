@@ -12,6 +12,12 @@
 // mechanisms. One controller, one delay, one look.
 import { css } from 'lit';
 import { placePopup, placeOnSide, PLACE_MARGIN } from './popup-place.js';
+import { pointerOrigin } from './pointer-origin.js';
+
+// Every Tip with a hint pending or showing — so a finger landing anywhere can take
+// them all down (see pointer-origin.js: a hint is a resting mouse's, never a tap's).
+const live = new Set();
+pointerOrigin.onTouch(() => { for (const t of [...live]) t.leave(); });
 
 // How long the pointer has to rest before the hint appears. Long enough that
 // crossing a strip of tabs doesn't strobe hints at you, short enough that
@@ -73,11 +79,21 @@ export class Tip {
   // docked against a screen edge — a preview tile — where the shared "below, else
   // above" rule lands the hint off screen or on top of the next tile (see
   // placeOnSide). Omit it for a control, which is every other caller.
-  enter(ev, text, side = null) {
+  //
+  // ONLY A REAL HOVER OPENS A HINT. A tap fires mouseenter too (the browser's compat
+  // events), leaves `:hover` stuck on what it tapped, and a hint timed from that
+  // opened after the tap had finished — so every call is checked against
+  // pointer-origin.js, and checked again when the delay is up. `touch: true` is the
+  // one way past it, for a deliberate finger gesture that IS the touch form of
+  // hovering (the preview tiles' press-and-hold scrub, pip-overlay.js _scrubOver);
+  // never pass it from a mouse/pointer event handler.
+  enter(ev, text, side = null, { touch = false } = {}) {
     if (!text) return;
     const target = ev?.currentTarget;
     if (!target) return;
     if (this._timer) clearTimeout(this._timer);
+    if (!touch && !pointerOrigin.hoverAllowed(ev)) { this.leave(); return; }
+    live.add(this);
     const tip = this._el();
     if (tip && tip.classList.contains('show')) {
       this.show(target, text, side);
@@ -86,6 +102,9 @@ export class Tip {
     this._timer = setTimeout(() => {
       this._timer = null;
       if (!target.isConnected) return;   // re-rendered away while we waited
+      // A finger that came down while we waited: that touch closed every hint, and
+      // the hover it interrupted was not a resting mouse's after all.
+      if (!touch && !pointerOrigin.hoverAllowed()) return;
       this.show(target, text, side);
     }, TIP_DELAY);
   }
@@ -96,6 +115,7 @@ export class Tip {
   show(target, text, side = null) {
     const tip = this._el();
     if (!tip || !target?.isConnected) return;
+    live.add(this);
     tip.textContent = text;
     // Show first (still transparent) so it has real dimensions to measure against.
     tip.classList.add('show');
@@ -110,6 +130,7 @@ export class Tip {
   }
 
   leave() {
+    live.delete(this);
     if (this._timer) { clearTimeout(this._timer); this._timer = null; }
     const tip = this._el();
     if (tip) tip.classList.remove('show');
@@ -118,6 +139,7 @@ export class Tip {
   // Call from the host's disconnectedCallback so a pending hint can't fire into a
   // detached tree.
   dispose() {
+    live.delete(this);
     if (this._timer) { clearTimeout(this._timer); this._timer = null; }
   }
 }

@@ -262,6 +262,15 @@ Pieces:
   then C without switching tmux, lifting (over C, outside, or after a still hold)
   only ends the look and selects nothing, a quick tap still selects; desktop hover
   unchanged; BREAK=scrub / BREAK=lift prove the checks),
+  `verify-touch-no-tips.js` (a tap never opens a hover hint: real CDP taps at phone
+  sizes on the sidebar's session|all switch (fold panel region and floating sidebar),
+  a recents tab, a toolbar button, preview tiles, Exposé's Show filter, "Live ↓" and
+  the size chip, each sampled 2 s — also with WebKit's compat mouse events dispatched
+  by hand after the tap and a simulated sticky `:hover` on the recents tab; a held
+  touch on a button opens nothing, a press held on a tile (the scrub) shows the tile's
+  hint until lift; a mouse still opens hints (desktop, and > 800 ms after a touch) and
+  a finger landing closes them; Playwright's WebKit taps the switch for real; BREAK=1
+  serves tooltip.js without the rule and must fail),
   `verify-preview-bar-resize.js` (the preview bar's grip: a live drag resize that the
   tiles scale with, a remembered size per axis, and a clamp at 75% of the viewport),
   `verify-preview-bar-right.js` (a right-docked preview bar sits inside a mounted

@@ -36,6 +36,7 @@ import { ALERT_CSS, alertClass, alertTip } from '../alert-flash.js';
 import { GLOW_CSS, SOURCE, glows } from '../preview-glow.js';
 import { STOPLIGHT_CSS } from '../stoplight-dot.js';
 import { Tip, TIP_CSS } from '../tooltip.js';
+import { pointerOrigin } from '../pointer-origin.js';
 import { saveHint } from '../save-target.js';
 import {
   DEFAULT_SAVE_SCOPE, SCOPE_OPTIONS, normalizeScope,
@@ -3282,7 +3283,9 @@ class WebtmuxToolbar extends LitElement {
     // The invisible width probe is excluded: it is `pointer-events: none`, so it can
     // never be what the pointer is on, and it is not in `this.recent` either.
     const els = [...tabs.querySelectorAll('.rtab:not(.spare)')];
-    const i = els.findIndex((el) => el.matches(':hover'));
+    // A touch screen's :hover is the last tab TAPPED, not one being pointed at
+    // (pointer-origin.js): it must not re-open a preview or a hint after a render.
+    const i = this._canHover() ? els.findIndex((el) => el.matches(':hover')) : -1;
     const w = i >= 0 ? this.recent[i] : null;
     const key = w ? this._key(w) : '';
     if (key === this._hoverKey) return;
@@ -3695,8 +3698,11 @@ class WebtmuxToolbar extends LitElement {
     this.manager.setRecentsFit(fitTabCount(candidates, tabs.clientWidth, gap));
   }
 
+  // The shared rule (pointer-origin.js): the last pointer was a mouse/trackpad/pen,
+  // not a finger — so an iPad with a trackpad still counts the mouse's hover, and a
+  // tap's sticky :hover never does.
   _canHover() {
-    try { return !!globalThis.matchMedia?.('(hover: hover)').matches; } catch { return true; }
+    return pointerOrigin.hoverAllowed();
   }
 
   // The edge fade of a panned strip: which ends have tabs past them.
