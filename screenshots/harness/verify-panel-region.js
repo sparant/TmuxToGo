@@ -86,6 +86,16 @@
 // a row of its own (before/after printed); a tap on "all" still switches the list; out of
 // the region the desktop sidebar is as before. BREAK=fullrow serves sidebar.js without the
 // inline rules (the full-row switch): part 8 must fail.
+// Part 9 — the toolbar row across a side-by-side split (profile toolbarPlace 'span',
+// feature toolbarSpan), hosted closed-style toolbar: in the laptop pose the row is the
+// top of the page across BOTH halves and the hinge (layout object and DOM agree), the
+// terminals start under it and keep left of the hinge, the panel host is the region
+// less the row's height, the hinge under the row is empty (hit-tested: nothing of the
+// page's but the background), the recents strip is wider than the terminal half, and
+// the tools tray and the status menu hang under the row's right end; in the book pose
+// (region below) 'span' is exactly 'terminals'; going to 'terminals' in the laptop pose
+// puts the row back over the terminal half, no reload. BREAK=span serves
+// panel-region.js with 'span' ignored: part 9 must fail.
 //
 // BREAK=layout serves panel-host.js with the region's insets not applied (only the
 // host's own): part 1 must then fail. BREAK=placement serves it with the panels' region
@@ -261,6 +271,13 @@ async function newPage(browser, opts, profile, errors) {
       const res = await route.fetch();
       let body = await res.text();
       body = body.replace('layout = regionLayout(viewport(), profile);', "layout = regionLayout(viewport(), { ...profile, toolbarPlace: 'terminals' });");
+      await route.fulfill({ response: res, body });
+    });
+  }
+  if (process.env.BREAK === 'span') {
+    await ctx.route('**/js/panel-region.js', async (route) => {
+      const res = await route.fetch();
+      const body = (await res.text()).replace("profile?.toolbarPlace === 'span' &&", 'false &&');
       await route.fulfill({ response: res, body });
     });
   }
@@ -1015,6 +1032,111 @@ async function part8(browser, errors) {
   }
 }
 
+// ---- part 9: the toolbar row across a side-by-side split ---------------------------
+
+async function part9(browser, errors) {
+  const T = 44;
+  const hosted = { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'sidebar'] };
+  const look = (page) => page.evaluate(() => {
+    const R = (r) => ({ x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) });
+    const tbEl = document.querySelector('webtmux-toolbar');
+    const vis = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 ? R(r) : null; };
+    const tabs = tbEl.shadowRoot.querySelector('.tabs');
+    return {
+      tb: vis(tbEl), tabs: vis(tabs),
+      tray: vis(tbEl.shadowRoot.querySelector('.tools')), menu: vis(tbEl.shadowRoot.querySelector('.link-menu')),
+      marker: window.__marker,
+      // What is drawn at a point: 'toolbar', 'host' (the panel host), 'term', or the tag.
+      at: (window.__at = (x, y) => {
+        const el = document.elementFromPoint(x, y);
+        if (!el) return null;
+        if (el === tbEl || tbEl.contains(el)) return 'toolbar';
+        if (el.id === 'wt-panel-host') return 'host';
+        if (el.closest?.('#app')) return 'term';
+        return el.tagName.toLowerCase();
+      }, null),
+    };
+  });
+  const at = (page, x, y) => page.evaluate(([x, y]) => window.__at(x, y), [x, y]);
+  // Laptop: the region on the right.
+  {
+    const pose = POSES.laptop;
+    const opts = { viewport: pose.vp, deviceScaleFactor: 1, isMobile: true, hasTouch: true };
+    const { ctx, page } = await newPage(browser, opts, profileOf(pose, { ...hosted, toolbarPlace: 'span' }), errors);
+    await page.goto(URL, { waitUntil: 'domcontentloaded' });
+    await sleep(3500);
+    await page.evaluate(() => { window.__marker = 'no-reload'; });
+    const R0 = pose.panelRegion, H0 = pose.hinge;
+    const row = { x: 0, y: 0, width: pose.vp.width, height: T };
+    const rest = { x: R0.x, y: T, width: R0.width, height: R0.height - T };
+    const hello = (await msgs(page)).find((x) => x.m.type === 'hello')?.m;
+    check('laptop+span: hello lists toolbarSpan and echoes span applied', hello?.features?.includes('toolbarSpan') && hello?.profile?.toolbarPlace === 'span',
+      JSON.stringify({ f: hello?.features, p: hello?.profile?.toolbarPlace }));
+    check('laptop+span: hello.layout — the row spans both halves; panel and hinge under it',
+      JSON.stringify(hello?.layout?.toolbar) === JSON.stringify(row) && JSON.stringify(hello?.layout?.panel) === JSON.stringify(rest)
+      && hello?.layout?.hinge?.y === T && hello?.layout?.terminal?.y === T && hello.layout.terminal.x + hello.layout.terminal.width <= H0.x,
+      JSON.stringify(hello?.layout));
+    let L = await look(page);
+    let t = await terms(page);
+    check('laptop+span: the toolbar row is drawn across the full width, over both halves and the hinge',
+      same(L.tb, row) && await at(page, 100, 20) === 'toolbar' && await at(page, H0.x + 5, 20) === 'toolbar' && await at(page, R0.x + 300, 20) === 'toolbar',
+      JSON.stringify(L.tb));
+    check('laptop+span: the recents strip is wider than the terminal half', !!L.tabs && L.tabs.x + L.tabs.width > H0.x + 10, JSON.stringify(L.tabs));
+    check('laptop+span: the panel host is the region under the row', JSON.stringify(t.host) === JSON.stringify(rest), JSON.stringify(t.host));
+    const top = Math.min(...t.boxes.map((b) => b.y));
+    const bad = t.boxes.filter((b) => overlaps(b, R0) || overlaps(b, H0) || overlaps(b, row));
+    check('laptop+span: the terminals start under the row and keep left of the hinge', t.boxes.length >= 3 && bad.length === 0 && top >= T - 1 && top <= T + 1,
+      `top ${top}; bad ${JSON.stringify(bad.slice(0, 2))}`);
+    const hingeAt = await at(page, H0.x + 5, 400);
+    check('laptop+span: the hinge under the row is empty', hingeAt === 'body' || hingeAt === 'html', String(hingeAt));
+    await cmd(page, 'showPanel', 'sidebar');
+    await sleep(700);
+    check('laptop+span: the sidebar shown fills the region under the row; the row stays on top',
+      await page.evaluate(() => { const r = window.splitManager.sidebar.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)].join(','); })
+        === [rest.x, rest.y, rest.width, rest.height].join(',') && await at(page, R0.x + 300, 20) === 'toolbar');
+    await page.screenshot({ path: '/src/screenshots/verify/panel-laptop-toolbar-span.png' });
+    await cmd(page, 'toggleTools');
+    await sleep(500);
+    L = await look(page);
+    check('laptop+span: the tools tray hangs under the row\'s right end',
+      !!L.tray && Math.abs(L.tray.y - T) <= 1 && Math.abs(L.tray.x + L.tray.width - pose.vp.width) <= 1, JSON.stringify(L.tray));
+    await cmd(page, 'toggleTools');
+    await cmd(page, 'openStatus');
+    await sleep(500);
+    L = await look(page);
+    check('laptop+span: the status menu opens under the row\'s right end',
+      !!L.menu && L.menu.y >= T && L.menu.y <= T + 12 && L.menu.x + L.menu.width <= pose.vp.width + 1 && L.menu.x + L.menu.width >= pose.vp.width - 20
+      && L.menu.y + L.menu.height <= pose.vp.height + 1, JSON.stringify(L.menu));
+    await cmd(page, 'openStatus');
+    await setProfile(page, profileOf(pose, { ...hosted, toolbarPlace: 'terminals' }));
+    await sleep(900);
+    L = await look(page);
+    t = await terms(page);
+    check('laptop+span: back to terminals — the row over the terminal half, the panel the whole region, no reload',
+      L.tb && L.tb.y === 0 && Math.abs(L.tb.width - H0.x) <= 1 && JSON.stringify(t.host) === JSON.stringify(R0) && L.marker === 'no-reload',
+      JSON.stringify({ tb: L.tb, host: t.host }));
+    await ctx.close();
+  }
+  // Book: the region below — 'span' is 'terminals'.
+  {
+    const pose = POSES.book;
+    const opts = { viewport: pose.vp, deviceScaleFactor: 1, isMobile: true, hasTouch: true };
+    const { ctx, page } = await newPage(browser, opts, profileOf(pose, { ...hosted, toolbarPlace: 'span' }), errors);
+    await page.goto(URL, { waitUntil: 'domcontentloaded' });
+    await sleep(3500);
+    const hello = (await msgs(page)).find((x) => x.m.type === 'hello')?.m;
+    const L = await look(page);
+    const t = await terms(page);
+    check('book+span: with the region below, span is terminals — the row on top of the terminals, the panel the whole region',
+      hello?.profile?.toolbarPlace === 'span' && JSON.stringify(hello?.layout?.toolbar) === JSON.stringify({ x: 0, y: 0, width: pose.vp.width, height: T })
+      && JSON.stringify(hello?.layout?.panel) === JSON.stringify(pose.panelRegion)
+      && L.tb && L.tb.y === 0 && JSON.stringify(t.host) === JSON.stringify(pose.panelRegion)
+      && Math.min(...t.boxes.map((b) => b.y)) >= T - 1,
+      JSON.stringify({ layout: hello?.layout, tb: L.tb, host: t.host }));
+    await ctx.close();
+  }
+}
+
 (async () => {
   require('fs').mkdirSync('/src/screenshots/verify', { recursive: true });
   const browser = await chromium.launch();
@@ -1032,6 +1154,7 @@ async function part8(browser, errors) {
   await part6(browser, errors);
   await part7(browser, errors);
   await part8(browser, errors);
+  await part9(browser, errors);
   check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
   await browser.close();
   const bad = results.filter((r) => !r.ok);

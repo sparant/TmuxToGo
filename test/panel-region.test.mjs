@@ -385,3 +385,54 @@ test('a region run down into the bottom inset: the panel fills it, its content k
   const withRow = regionLayout(BOOK, { insets: { top: 0, right: 0, bottom: 34, left: 0 }, panelRegion: { x: 0, y: 496, width: 585, height: 455 }, hinge: BOOK_HINGE, toolbarPlace: 'panel' });
   assert.equal(withRow.padBottom, 34, 'also under the toolbar row');
 });
+
+// ---- the toolbar row across a side-by-side split (toolbarPlace 'span') -------------
+
+test('toolbarPlace span, region on the right: the row is the inset box\'s top, full width; terminals, hinge and panel start under it', () => {
+  const base = { insets: Z, panelRegion: LAPTOP_REGION, hinge: LAPTOP_HINGE };
+  const L = regionLayout(LAPTOP, { ...base, toolbarPlace: 'span' });
+  assert.equal(L.toolbarPlace, 'span');
+  assert.deepEqual(L.toolbar, { x: 0, y: 0, width: 951, height: 44 }, 'across both halves and the hinge');
+  assert.deepEqual(L.terminal, { x: 0, y: 44, width: 471, height: 625 });
+  assert.deepEqual(L.panel, { x: 481, y: 44, width: 470, height: 625 });
+  assert.deepEqual(L.hinge, { x: 471, y: 44, width: 10, height: 625 }, 'the hinge is empty under the row');
+  assert.deepEqual(L.chrome, { top: 44, left: 0, right: 480, bottom: 0 });
+  assert.equal(L.side, 'right');
+  assert.ok(noOverlap(L.toolbar, L.terminal) && noOverlap(L.toolbar, L.panel) && noOverlap(L.toolbar, L.hinge));
+  assert.ok(noOverlap(L.terminal, L.panel) && noOverlap(L.terminal, L.hinge));
+});
+
+test('toolbarPlace span, region on the left, with insets: the row keeps inside the insets', () => {
+  const ins = { top: 20, right: 10, bottom: 34, left: 30 };
+  const L = regionLayout(LAPTOP, { insets: ins, panelRegion: { x: 0, y: 0, width: 470, height: 669 }, hinge: { x: 470, y: 0, width: 10, height: 669 }, toolbarPlace: 'span' });
+  assert.equal(L.side, 'left');
+  assert.deepEqual(L.toolbar, { x: 30, y: 20, width: 911, height: 44 });
+  assert.deepEqual(L.terminal, { x: 480, y: 64, width: 461, height: 571 });
+  assert.deepEqual(L.panel, { x: 0, y: 64, width: 470, height: 605 }, 'the region less the part above the row\'s bottom');
+  assert.equal(L.padBottom, 34);
+});
+
+test('toolbarPlace span behaves as terminals with the region above or below, without a region, or a blocked rectangle in the row', () => {
+  const book = { insets: Z, panelRegion: BOOK_REGION, hinge: BOOK_HINGE };
+  const asTerm = regionLayout(BOOK, { ...book, toolbarPlace: 'terminals' });
+  const span = regionLayout(BOOK, { ...book, toolbarPlace: 'span' });
+  assert.equal(span.toolbar, null);
+  assert.equal(span.toolbarPlace, null);
+  assert.deepEqual(span, asTerm, 'exactly the terminals layout');
+  assert.equal(regionLayout(LAPTOP, { insets: Z, panelRegion: null, hinge: LAPTOP_HINGE, toolbarPlace: 'span' }).toolbar, null);
+  const cam = regionLayout(LAPTOP, { insets: Z, panelRegion: LAPTOP_REGION, hinge: LAPTOP_HINGE, toolbarPlace: 'span', blocked: [{ x: 867, y: 0, width: 84, height: 82 }] });
+  assert.equal(cam.toolbar, null, 'a camera in the row: the row stays with the terminals');
+  const low = regionLayout(LAPTOP, { insets: Z, panelRegion: { x: 481, y: 0, width: 470, height: 60 }, hinge: null, toolbarPlace: 'span' });
+  assert.equal(low.toolbar, null, 'a region that would keep less than a row under it');
+});
+
+test('toolbarVars with span: the row, the tray under its right end, the menu down to the lower bottom', () => {
+  const L = regionLayout(LAPTOP, { insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: { x: 481, y: 0, width: 470, height: 600 }, hinge: LAPTOP_HINGE, toolbarPlace: 'span' });
+  const v = toolbarVars(LAPTOP, L);
+  assert.equal(v['--wt-bar-x'], '0px');
+  assert.equal(v['--wt-bar-w'], '951px');
+  assert.equal(v['--wt-toolbar-h'], '0px');
+  assert.equal(v['--wt-tray-top'], '44px');
+  assert.equal(v['--wt-tray-right'], '0px');
+  assert.equal(v['--wt-tray-maxh'], `${669 - 44 - 16}px`, 'the terminal side reaches lower than the region');
+});

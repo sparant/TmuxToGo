@@ -79,12 +79,13 @@ export const TOOLBARS = Object.freeze(['full', 'recents']);
 // sidebarMode (the profile's `sidebar` field: hosted-sidebar.js), toolbarPlace (the
 // profile's `toolbarPlace` field: the toolbar row at the top of the panel region; with a
 // panel host, which applies it), panelLastUsed (showPanel('lastUsed'), the "Last used"
-// panel; with a panel host).
-export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed']);
+// panel; with a panel host), toolbarSpan (toolbarPlace 'span': the row across the top of
+// a side-by-side split, terminals and panel under it; with a panel host).
+export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan']);
 // Where the toolbar row goes while a panel region is shown: TOOLBAR_PLACES (panel-region.js).
 export { TOOLBAR_PLACES };
 // Features that need the panel host.
-const PANEL_FEATURES = Object.freeze(['panelRegion', 'blocked', 'toolbarPlace', 'panelLastUsed']);
+const PANEL_FEATURES = Object.freeze(['panelRegion', 'blocked', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan']);
 // With a settings registry: the feature, and the two commands, appended to the lists.
 export const SETTINGS_FEATURE = 'settings';
 export const SETTINGS_COMMANDS = Object.freeze(['setSetting', 'runAction']);

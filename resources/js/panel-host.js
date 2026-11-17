@@ -35,6 +35,10 @@
 // terminals get their whole side, with no toolbar row (html[data-wt-toolbar-panel]
 // and --wt-bar-*, index.html; the tools tray and the status menu hang under the row,
 // --wt-tray-*). Without an active region the field does nothing.
+// `toolbarPlace: 'span'`, with the region beside the terminals: the same fixed row,
+// across the full width of the inset box (over the hinge), with the terminals, the
+// hinge and the panel all starting under it; the tray and the menu hang under its
+// right end. With the region above or below it is 'terminals'.
 //
 // WHEN THE REGION GOES (panelRegion: null, or one that misses the page), every panel
 // goes back to the placement and open state it had when the region came, with no

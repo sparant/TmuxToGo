@@ -1274,7 +1274,7 @@ nothing version 1 defined. This page says `bridge: 2`.
       "commands": ["toggleSidebar", "toggleCopyMode", "toggleTools", "openStatus", "showPanel",
                    "key", "text", "paste"],
       "features": ["panelRegion", "profileEcho", "statusOpen", "blocked", "sidebarMode",
-                   "toolbarPlace", "panelLastUsed", "settings", "openSettings", "theme"],
+                   "toolbarPlace", "panelLastUsed", "toolbarSpan", "settings", "openSettings", "theme"],
       "theme": { "name": "linen", "dark": false, "background": "#f5efe3", "…": "…" },
       "state": { "copyMode": false, "bufferCount": 0, "sidebarOpen": false, "toolsOpen": false,
                  "previewCount": 0, "previewHidden": false, "link": "live", "panel": null,
@@ -1300,14 +1300,16 @@ nothing version 1 defined. This page says `bridge: 2`.
     `hello`, the `profile` message, `getProfile()`, `getLayout()`), `statusOpen` (the state
     field), `blocked` (the profile field acts; see *Blocked rectangles*) and `sidebarMode`
     (the `sidebar` profile field acts; see *Sidebar mode*), `toolbarPlace` (the profile
-    field acts; see *Toolbar in the region*) and `panelLastUsed` (`showPanel('lastUsed')`,
-    the *Last used* panel; with `panelRegion`). A page without
+    field acts; see *Toolbar in the region*), `panelLastUsed` (`showPanel('lastUsed')`,
+    the *Last used* panel; with `panelRegion`) and `toolbarSpan` (`toolbarPlace: 'span'`;
+    see *Toolbar across the split*). A page without
     one of them in `features` lacks it: no `profile` message, no `statusOpen` in the state
     (treat it as unknown), `blocked` is ignored (send `insets` that clear the
     obstacles instead), `sidebar` is ignored (the sidebar follows the user's saved
     float|mount and pin|auto settings), `toolbarPlace` is ignored (the toolbar stays
-    above the terminals: draw the recents elsewhere, or accept them there), and
-    `showPanel('lastUsed')` answers `false` (do not offer the button).
+    above the terminals: draw the recents elsewhere, or accept them there),
+    `showPanel('lastUsed')` answers `false` (do not offer the button), and `'span'` is
+    taken as `'terminals'` (the row stays above the terminals).
   - `state`, whenever one of the fields changes, by any route (the page's own buttons, a
     keyboard chord, tmux, the server, or a command): at most one per animation frame (with
     a 100 ms fallback while no frames are drawn), never one equal to the last one sent, and
@@ -1357,14 +1359,14 @@ tap outside the menu; the page has no Escape key binding for it), `inputTarget` 
 | `hostInput` | `true`, `false` | `false` | version 2: the app supplies the keyboard (see *Input*); only `true` turns it on |
 | `sidebar` | `saved`, `floating` | `saved` | `floating`: the windows sidebar always floats and auto-hides (see *Sidebar mode*) |
 | `hostSettings` | array of settings group ids | `[]` | feature `settings`: the page stops drawing those groups' settings, the host draws them (see *Settings*) |
-| `toolbarPlace` | `terminals`, `panel` | `terminals` | `panel`: with a usable `panelRegion`, the toolbar row is the top of the region and the terminals get their side whole (see *Toolbar in the region*) |
+| `toolbarPlace` | `terminals`, `panel`, `span` | `terminals` | `panel`: with a usable `panelRegion`, the toolbar row is the top of the region and the terminals get their side whole (see *Toolbar in the region*); `span` (feature `toolbarSpan`): with a usable `panelRegion` beside the terminals, the row spans the whole width above both (see *Toolbar across the split*) |
 
 **The applied profile** (`profileEcho`: `hello.profile`, the `profile` message, `getProfile()`)
 has every field above, each sanitised: an unknown `toolbar` is `full`; `hostControls` keeps
 the known names once each, in the table's order; an inset that is not a positive finite number
 is `0`; a rectangle without four finite numbers, or with a negative size, is `null`;
 `sidebar` is `saved` unless it is exactly `floating`; `toolbarPlace` is `terminals`
-unless it is exactly `panel`;
+unless it is exactly `panel` or `span`;
 `blocked` keeps, in order, at most the first 8 rectangles that have four finite numbers and a
 size above 0 (others are dropped). Unknown fields are dropped. Rectangles are echoed as sent,
 not clipped: clipping depends on the viewport, which can change without a new profile, so the
@@ -1373,10 +1375,11 @@ clipped ones are in the layout.
 **The layout** (`hello.layout`, the `profile` message, `getLayout()`) is what the page
 computed from the profile and its viewport at that moment, in the same coordinates:
 `viewport` (`{ width, height }`), `toolbar` (the toolbar row: in the region's top with
-`toolbarPlace: 'panel'`), `terminal` (the area the
+`toolbarPlace: 'panel'`, across the top of both halves with `'span'`), `terminal` (the area the
 terminals get: every terminal cell is inside it; docked page panels such as a mounted sidebar
 are inside it too), `panel` and `hinge` (clipped; `null` without a usable region; `panel` is the part
-under the toolbar row when that row is in the region), and
+under the toolbar row when that row is in the region or spans it; `hinge` is then the part
+under the row too), and
 `blocked`: each blocked rectangle clipped to the viewport (ones wholly outside are left out)
 with `toolbar` (`beside`: the row keeps to one side of it; `below`: the row starts under it;
 `null`: it is not in the row's way) and `terminal` (`top`, `bottom`, `left`, `right`: the side
@@ -1490,6 +1493,27 @@ strip — moves into the panel half. Code: `resources/js/panel-region.js` (`regi
   there: the terminal area alone is cut back from them.
 - *The app sizes the region* to leave room for anything of its own (a button column
   beside the panel, say): the row spans the region's width only.
+
+**Toolbar across the split** (feature `toolbarSpan`). For a side-by-side split (the open
+foldable held as a laptop, or flat in landscape) where the recents row should run across
+both halves. Code: `resources/js/panel-region.js` (`regionLayout`'s `toolbar`,
+`toolbarVars`), applied by `resources/js/panel-host.js` as for `'panel'`.
+
+- *`toolbarPlace: 'span'`*, with a usable `panelRegion` on the LEFT or RIGHT of the
+  terminals: the toolbar row (44 px) is the top of the area inside the `insets`, across its
+  full width — over the terminal side, the hinge and the region. The terminal area starts
+  under the row; the panel is the region less the part above the row's bottom
+  (`layout.panel`), so it starts under the row too; the hinge stays empty under the row
+  (`layout.hinge` is that part). `layout.toolbar` is the row. The recents strip re-fits to
+  the wider row.
+- *Under the row* the tools tray and the status menu hang at its right end (the inset box's
+  right edge), no wider than the row, the menu stopping at the lower of the two halves'
+  bottoms.
+- *With the region above or below the terminals*, without a usable region, when either
+  half would keep less than the row's height under it, or when a `blocked` rectangle lies in
+  the row, `'span'` does what `'terminals'` does (the row stays above the terminals).
+- *Switching* between `'span'`, `'panel'` and `'terminals'` with `setProfile` moves the row
+  with no reload.
 
 **Blocked rectangles.** For obstacles that are not a whole edge: a camera housing, a lens, a
 cut-out, when the app lets the web view draw under them. Before this the only tool was

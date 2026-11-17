@@ -63,7 +63,7 @@ const REGION_SIDE = { above: 'bottom', below: 'top', left: 'right', right: 'left
 //
 //   viewport  { width, height }
 //   profile   { insets: {top,right,bottom,left}, panelRegion: rect|null, hinge: rect|null,
-//               toolbarPlace: 'terminals'|'panel' }
+//               toolbarPlace: 'terminals'|'panel'|'span', blocked: [rect] }
 //             (as normalizeProfile in host-bridge.js leaves it)
 //   opts      { toolbarH }: the toolbar row's height (44)
 //
@@ -84,7 +84,24 @@ const REGION_SIDE = { above: 'bottom', below: 'top', left: 'right', right: 'left
 //             has no toolbar row: the terminals start at its top. A region too short to
 //             hold the row and some panel (under twice the row) keeps the toolbar with
 //             the terminals (toolbar null).
-export const TOOLBAR_PLACES = Object.freeze(['terminals', 'panel']);
+//             With toolbarPlace 'span' and a region on the left or the right: the top
+//             `toolbarH` px of the inset box, its FULL width (over the terminal side,
+//             the hinge and the region). The terminal rectangle, the panel and the
+//             hinge are each what is left of them under the row's bottom. A region
+//             above or below the terminals, a terminal side or panel that would keep
+//             less than the row's height under it, or a blocked rectangle in the row,
+//             keeps the toolbar with the terminals, as 'terminals' does (toolbar null).
+//   toolbarPlace  where the toolbar row went: 'panel', 'span', or null (with the
+//             terminals, in the page's column)
+export const TOOLBAR_PLACES = Object.freeze(['terminals', 'panel', 'span']);
+
+// The part of `r` under the horizontal line `y` (null when nothing of it is).
+function below(r, y) {
+  if (!r) return null;
+  if (r.y >= y) return r;
+  const h = r.y + r.height - y;
+  return h > 0 ? { x: r.x, y, width: r.width, height: h } : null;
+}
 
 export function regionLayout(viewport, profile, { toolbarH = 44 } = {}) {
   const W = Math.max(0, Number(viewport?.width) || 0);
@@ -100,7 +117,7 @@ export function regionLayout(viewport, profile, { toolbarH = 44 } = {}) {
     height: Math.max(0, H - insets.top - insets.bottom),
   };
   const inactive = (hinge = null) => ({
-    active: false, side: null, panel: null, hinge, terminal: inner, chrome: { ...insets }, toolbar: null,
+    active: false, side: null, panel: null, hinge, terminal: inner, chrome: { ...insets }, toolbar: null, toolbarPlace: null,
   });
 
   const hinge = clampRect(profile?.hinge, W, H);
@@ -131,10 +148,28 @@ export function regionLayout(viewport, profile, { toolbarH = 44 } = {}) {
   }
   // The toolbar row at the top of the region (toolbarPlace 'panel'), the panel under it.
   let toolbar = null;
+  let place = null;
+  let hingeOut = hinge;
   const T = Math.max(0, Number(toolbarH) || 0);
   if (profile?.toolbarPlace === 'panel' && T > 0 && panel.height >= 2 * T) {
     toolbar = { x: panel.x, y: panel.y, width: panel.width, height: T };
     panel = { x: panel.x, y: panel.y + T, width: panel.width, height: panel.height - T };
+    place = 'panel';
+  } else if (profile?.toolbarPlace === 'span' && T > 0 && (side === 'left' || side === 'right')) {
+    // The row across the whole inset box, the terminals and the panel under it.
+    const row = { x: inner.x, y: inner.y, width: inner.width, height: Math.min(T, inner.height) };
+    const rowB = row.y + row.height;
+    const t2 = below(terminal, rowB);
+    const p2 = below(panel, rowB);
+    const blockedInRow = (Array.isArray(profile?.blocked) ? profile.blocked : [])
+      .some((b) => intersects(clampRect(b, W, H), row));
+    if (row.height === T && t2 && t2.height >= T && p2 && p2.height >= T && !blockedInRow) {
+      toolbar = row;
+      terminal = t2;
+      panel = p2;
+      hingeOut = below(hinge, rowB);
+      place = 'span';
+    }
   }
   // The part of the panel inside the bottom inset (a region the host runs down to the
   // screen's edge, under a home indicator): the panel's background fills it, its content
@@ -145,8 +180,9 @@ export function regionLayout(viewport, profile, { toolbarH = 44 } = {}) {
     side,
     panel,
     padBottom,
-    hinge,
+    hinge: hingeOut,
     toolbar,
+    toolbarPlace: place,
     terminal,
     chrome: {
       top: terminal.y,
@@ -184,13 +220,18 @@ export function layoutVars(layout) {
 //   --wt-tray-top      where the tools tray and the status menu hang: under the row
 //   --wt-tray-right    their right edge's distance from the viewport's: the region's
 //   --wt-tray-maxw     never wider than the row
-//   --wt-tray-maxh     the status menu stops at the region's bottom
+//   --wt-tray-maxh     the status menu stops at the region's bottom (with 'span', the
+//                      lower of the region's and the terminal side's bottoms)
+// The same variables serve toolbarPlace 'span': the row is then the inset box's top,
+// and the tray and the menu hang under its right end.
 export function toolbarVars(viewport, layout) {
   const b = layout?.toolbar;
   if (!b) return null;
   const W = Math.max(0, Number(viewport?.width) || 0);
   const px = (v) => `${Math.round(Math.max(0, v) * 100) / 100}px`;
-  const bottom = layout.panel ? layout.panel.y + layout.panel.height : b.y + b.height;
+  // Under a row that spans the terminals too, the menu may run down either side.
+  let bottom = layout.panel ? layout.panel.y + layout.panel.height : b.y + b.height;
+  if (layout.toolbarPlace === 'span' && layout.terminal) bottom = Math.max(bottom, layout.terminal.y + layout.terminal.height);
   return {
     '--wt-bar-x': px(b.x),
     '--wt-bar-y': px(b.y),
