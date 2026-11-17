@@ -1270,7 +1270,10 @@ export class SplitManager {
     btn.style.cssText = 'font:inherit;padding:8px 16px;border-radius:8px;border:1px solid currentColor;background:transparent;color:inherit;cursor:pointer';
     btn.addEventListener('click', () => {
       if (this.readOnly) { this.showNotice(READ_ONLY_NOTICE); return; }
-      unit.newWindow(this.logicalSession(unit));
+      // No session named: the server makes it in this view's OWN grouped session, so
+      // it becomes current here only. (Naming the logical session would make it the
+      // base session's current window — moving the primary view and the console.)
+      unit.newWindow();
     });
     el.append(text, btn);
     if (getComputedStyle(unit.region).position === 'static') unit.region.style.position = 'relative';
