@@ -279,8 +279,12 @@ async function exposeClosedPart(browser, errors) {
   const hi = all.findIndex((m) => m.type === 'hello');
   const hello = all[hi];
   check(`${label}: hello lists the feature settings`, !!hello?.features?.includes('settings'), JSON.stringify(hello?.features));
-  check(`${label}: hello's commands end with setSetting, runAction`,
-    JSON.stringify(hello?.commands?.slice(-2)) === JSON.stringify(['setSetting', 'runAction']), JSON.stringify(hello?.commands));
+  // Present and in order, setSetting right before runAction; later features (compose's
+  // pasteDraft) append their own commands after them.
+  const cmds = hello?.commands || [];
+  const iSet = cmds.indexOf('setSetting');
+  check(`${label}: hello's commands have setSetting, runAction, in that order`,
+    iSet >= 0 && cmds[iSet + 1] === 'runAction', JSON.stringify(hello?.commands));
   check(`${label}: hello's profile echoes hostSettings: []`, JSON.stringify(hello?.profile?.hostSettings) === '[]', JSON.stringify(hello?.profile));
   const first = all[hi + 1];
   check(`${label}: a settings message follows hello at once`, first?.type === 'settings' && Array.isArray(first.settings?.entries),
