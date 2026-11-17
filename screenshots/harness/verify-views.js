@@ -287,8 +287,13 @@ async function main() {
   const beatProbe = () => A.page.evaluate((ids) => {
     const m = window.splitManager;
     const s = m._viewBeats._seen.get('split@b2');
-    return { held: ids.filter((id) => m.inOtherView(id)).length, at: m._split.store.state['split@b2']?.at || 0, local: s?.local || 0, now: Date.now() };
+    const sec = m._split.store.state['split@b2'] || {};
+    return { held: ids.filter((id) => m.inOtherView(id)).length, at: sec.at || 0, local: s?.local || 0, now: Date.now(), scope: sec.scope ?? null, away: sec.away ?? null, mine: m.viewScope, w: sec.primaryWindowId ?? null, ids, others: [...m._otherViews] };
   }, b.wins);
+  // A reload of a hosted page lets go of its windows as the old page goes (pagehide,
+  // feature viewAway) and claims them again after the new page's return check: wait for
+  // that before timing the heartbeat.
+  await until(beatProbe, (p) => p.held === b.wins.length, 15000);
   const gaps = [];
   for (const t0w = Date.now(); Date.now() - t0w < STALE_MS + 10000;) {
     const p = await beatProbe();
