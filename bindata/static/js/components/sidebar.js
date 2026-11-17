@@ -1,5 +1,5 @@
 // Sidebar component with minimap
-import { LitElement, html, css } from 'lit';
+import { LitElement, html, css, nothing } from 'lit';
 import { MOD_KEYS, chord } from '../os.js';
 import { matchesWords, appendChar, backspace, phraseText } from '../search.js';
 import {
@@ -32,6 +32,8 @@ import { BOTTOM_BAR_EVENT, loadBottomBar } from '../bottom-bar.js';
 import { settings } from '../settings-registry.js';
 import { initialSidebarCollapsed } from '../phone-width.js';
 import { sidebarForced, showsToggleHint, sidebarPlacement, showsPlacementSwitches } from '../hosted-sidebar.js';
+import { panelFull } from '../full-panels.js';
+import { hostInput } from '../host-input.js';
 
 // How many renders revealWindow's "scroll this row into view" waits for its row to
 // appear. A cross-session reveal needs the new session's window list to arrive, which
@@ -403,6 +405,80 @@ class WebtmuxSidebar extends LitElement {
     }
     :host(.wt-panel-region) .window-tabs > * { min-width: 0; }
     :host(.wt-panel-region) .window-tabs > .plus-row { grid-column: 1 / -1; }
+
+    /* Full screen (a host's panelFull, full-panels.js: the closed phone): the whole
+       box inside the host's insets, the toolbar row too, opaque, over everything the
+       page draws. Out of the flow like the floating panel, so the terminal under it
+       keeps its size: covered, not squeezed. Below the region rule: a panel region
+       takes it out of this mode (_full is false there). */
+    :host(.wt-full) {
+      position: fixed;
+      left: var(--wt-host-inset-left, 0px);
+      top: var(--wt-host-inset-top, 0px);
+      right: var(--wt-host-inset-right, 0px);
+      bottom: var(--wt-host-inset-bottom, 0px);
+      width: auto;
+      height: auto;
+      max-width: none;
+      box-sizing: border-box;
+      padding: 0 12px 12px;
+      border-left: none;
+      box-shadow: none;
+      transition: none;
+      z-index: 210;
+      overscroll-behavior: contain;
+    }
+    /* Its head: the title, and the close button on the right; it stays in view while
+       the list scrolls. */
+    .full-head {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 48px;
+      margin: 0 -12px 8px;
+      padding: 0 4px 0 12px;
+      background: var(--wt-c-16213e, #16213e);
+      border-bottom: 1px solid var(--wt-c-0f3460, #0f3460);
+    }
+    .full-title {
+      flex: 1 1 auto;
+      min-width: 0;
+      color: var(--wt-c-eaf0ff, #eaf0ff);
+      font-size: 16px;
+      font-weight: 600;
+    }
+    .full-close {
+      flex: 0 0 auto;
+      width: 44px;
+      height: 44px;
+      padding: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--wt-c-cfd8ff, #cfd8ff);
+      background: transparent;
+      border: none;
+      border-radius: 8px;
+      font-size: 26px;
+      line-height: 1;
+      cursor: pointer;
+    }
+    .full-close:active { background: var(--wt-c-0f3460, #0f3460); }
+    /* Comfortable rows, and two to a line row-wise when the list is wide enough (the
+       closed Duo in landscape), as in the panel region. */
+    :host(.wt-full) .window-tabs {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(max(260px, calc((100% - 16px) / 2)), 1fr));
+      column-gap: 16px;
+      row-gap: 4px;
+      align-items: start;
+    }
+    :host(.wt-full) .window-tabs > * { min-width: 0; }
+    :host(.wt-full) .window-tabs > .plus-row { grid-column: 1 / -1; }
+    :host(.wt-full) .window-tab { min-height: 44px; }
 
     /* Working-status dot — the same stoplight the recents tabs, the preview tiles and
        Exposé show, read from the same @wt_working value: green = working, green ring
@@ -982,9 +1058,16 @@ class WebtmuxSidebar extends LitElement {
   }
 
   // A host's `sidebar` field changing, or the panel region coming or going, changes which float/pin values apply (hosted-sidebar.js).
+  // The host's panelFull (full-panels.js) makes it a full-screen picker outside the region.
   willUpdate(changed) {
-    if (changed.has('hostProfile') || changed.has('region')) this._applyPlacement();
+    if (changed.has('hostProfile') || changed.has('region')) {
+      this._applyPlacement();
+      this._full = panelFull(this.hostProfile, this.region);
+    }
   }
+
+  // Full screen (a host's panelFull, outside the panel region): see full-panels.js.
+  get full() { return !!this._full; }
 
   // overlay/pinned from the saved settings, or forced to float + auto-hide.
   _applyPlacement(sb = stateStore.section('sidebar')) {
@@ -1081,6 +1164,7 @@ class WebtmuxSidebar extends LitElement {
       setTimeout(() => { try { this.unit?.fit(); } catch (e) {} }, 80);
     }
     if (changedProperties.has('region')) this.classList.toggle('wt-panel-region', !!this.region);
+    this.classList.toggle('wt-full', this.full);
     if (changedProperties.has('collapsed') || changedProperties.has('overlay') || changedProperties.has('region')) {
       // Re-publish the occupied width for the PiP boundary — now, and again after
       // the width transition settles.
@@ -1101,8 +1185,11 @@ class WebtmuxSidebar extends LitElement {
     // marks (⌃⌥G) or the clipboard (⌃⌥⇧=), when that is what opened it.
     // Not in the panel region: there it opens beside the terminals, which keep the
     // keyboard until the panel is tapped.
+    // Full screen under a host's keyboard: the panel takes no focus (the host's keys
+    // reach it through the bridge, full-panels.js), so the host's keyboard stays as it
+    // was and the terminal under the list keeps its size.
     if (this._openTo) this._copy.focusZone(this._openTo);
-    else if (!this.region) this.focusPanel();
+    else if (!this.region && !this._fullNoFocus) this.focusPanel();
     // …and starts warming capture buffers so window switches paint instantly.
     this._startCapturePoll();
   }
@@ -1122,7 +1209,8 @@ class WebtmuxSidebar extends LitElement {
     // the preview box scoot sideways and back on every copy is worse than letting a
     // two-second overlay pass in front of it.
     // Nor does the panel region: it is not on the right edge.
-    const w = (this.collapsed || this._peeking || this.region) ? 0 : Math.round(this.getBoundingClientRect().width);
+    // Nor full screen: it covers everything rather than taking an edge.
+    const w = (this.collapsed || this._peeking || this.region || this.full) ? 0 : Math.round(this.getBoundingClientRect().width);
     try {
       const s = document.documentElement.style;
       s.setProperty('--wt-sidebar-w', w + 'px');
@@ -1482,11 +1570,12 @@ class WebtmuxSidebar extends LitElement {
     return html`
       <div
         class="sidebar-content"
-        tabindex="0"
+        tabindex=${this._fullNoFocus ? nothing : '0'}
         @keydown=${this.onKeyDown}
         @mouseenter=${() => this._peekHover(true)}
         @mouseleave=${() => this._peekHover(false)}
       >
+      ${this._fullHead()}
       ${this.modeRow()}
       ${this.treeView ? this.renderTree() : this.renderSessionView()}
       ${this._copy.renderClipboard()}
@@ -2700,8 +2789,54 @@ class WebtmuxSidebar extends LitElement {
   // Committing a row in ANOTHER session hops the pane there on the way (goToWindowIn
   // handles it) — which is exactly what clicking a window listed under a different
   // session in the tree should mean.
+  //
+  // Full screen (a host's panelFull) the list is a picker: the tap selects the window
+  // AND closes the list, the keyboard (focus) back to the terminal.
   selectWindow(windowId, session = '') {
+    if (this.full) { this._pickAndClose(windowId, session || this._ownSession()); return; }
     this._acceptInPlace(windowId, session || this._ownSession());
+  }
+
+  _pickAndClose(windowId, session) {
+    const mgr = this.unit?.manager;
+    this._resetSearch();
+    this._baseline = null;
+    this.collapsed = true;
+    if (windowId && mgr) mgr.hover.commit(windowId, session);
+    else if (windowId) this.unit?.selectWindow(windowId);
+    try { this.unit?.focus(); } catch (e) { try { this.unit?.terminal?.focus(); } catch (_) {} }
+  }
+
+  // Full screen under a host's keyboard: the panel is not focusable, so neither the
+  // open nor a tap moves the keyboard off the terminal (full-panels.js).
+  get _fullNoFocus() { return this.full && hostInput.on; }
+
+  // A host key while full screen (host-bridge.js, full-panels.js fullKeyTarget): the
+  // list's own key handling, as for a keyboard key typed in it. True when delivered.
+  hostKey(init) {
+    const el = this.renderRoot?.querySelector('.sidebar-content');
+    if (!el || this.collapsed) return false;
+    try {
+      el.dispatchEvent(new KeyboardEvent('keydown', { ...init, bubbles: true, composed: true, cancelable: true }));
+    } catch (e) { return false; }
+    return true;
+  }
+
+  // The close button of the full-screen head: as Escape (a browse is undone).
+  _closeFull() {
+    this._resetSearch();
+    this.dismissDiscard();
+  }
+
+  _fullHead() {
+    if (!this.full) return '';
+    return html`
+      <div class="full-head">
+        <span class="full-title">Windows</span>
+        <button class="full-close" type="button" aria-label="Close windows"
+          @click=${(e) => { e.stopPropagation(); this._closeFull(); }}>×</button>
+      </div>
+    `;
   }
 
   // Open the panel ON a specific window and point the browse at it — the landing for

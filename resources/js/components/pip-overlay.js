@@ -93,6 +93,11 @@ export class WebtmuxPip extends LitElement {
     // them from the settings registry, settings/preview.js); the grip and the tiles'
     // own buttons stay: they act on what is being looked at.
     hostSettings: { type: Array },
+    // A host's panelFull (full-panels.js; set by the host bridge): outside a panel
+    // region the pinned windows are no bar and no corners, only a full-screen grid
+    // while OPENED (_fullOpen, this tab's alone; setFullOpen).
+    full: { type: Boolean },
+    _fullOpen: { state: true },
     _wins: { state: true },     // [{windowId, session, label, index, name, slot}]
     _hidden: { state: true },   // true = tucked away (set kept, nothing drawn)
     _stale: { state: true },    // Set<windowId> of windows whose captures stopped
@@ -163,6 +168,47 @@ export class WebtmuxPip extends LitElement {
     }
     .bar[edge='region'] .ptile { width: 100%; height: 100%; }
     .bar[edge='region'] .tbtn.corner, .bar[edge='region'] .tbtn.tobar { display: none; }
+    /* Full screen (placement 'normal' under a host's panelFull, opened): the whole box
+       inside the host's insets, the toolbar row too, opaque, over the page; the grid
+       fills it under a head with the close button on the right. Nothing reserved:
+       the terminal under it keeps its size. */
+    .bar[edge='full'] {
+      left: var(--wt-host-inset-left, 0px); top: var(--wt-host-inset-top, 0px);
+      right: var(--wt-host-inset-right, 0px); bottom: var(--wt-host-inset-bottom, 0px);
+      border-width: 0; flex-direction: column; z-index: 210;
+      background: var(--wt-c-10142a, #10142a);
+    }
+    .bar[edge='full'] .tiles {
+      flex: 1 1 auto; min-height: 0;
+      display: grid;
+      grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr));
+      grid-auto-rows: var(--tile-h, 200px);
+      gap: 8px;
+      align-content: start;
+      overflow-y: auto; overflow-x: hidden; padding: 8px;
+      overscroll-behavior: contain;
+    }
+    .bar[edge='full'] .ptile { width: 100%; height: 100%; }
+    .bar[edge='full'] .tbtn.corner, .bar[edge='full'] .tbtn.tobar { display: none; }
+    .full-head {
+      flex: 0 0 auto;
+      display: flex; align-items: center; gap: 8px;
+      min-height: 48px; padding: 0 4px 0 12px;
+      border-bottom: 1px solid var(--wt-c-0f3460, #0f3460);
+      background: var(--wt-c-16213e, #16213e);
+    }
+    .full-title {
+      flex: 1 1 auto; min-width: 0;
+      color: var(--wt-c-eaf0ff, #eaf0ff);
+      font: 600 16px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    .full-close {
+      flex: 0 0 auto; width: 44px; height: 44px; padding: 0;
+      display: inline-flex; align-items: center; justify-content: center;
+      color: var(--wt-c-cfd8ff, #cfd8ff); background: transparent;
+      border: none; border-radius: 8px; font-size: 26px; line-height: 1; cursor: pointer;
+    }
+    .full-close:active { background: var(--wt-c-0f3460, #0f3460); }
     .bar .empty {
       margin: auto; padding: 16px; max-width: 32em; text-align: center;
       color: var(--wt-c-8fa3c8, #8fa3c8); font-size: 13px; line-height: 1.5;
@@ -549,6 +595,8 @@ export class WebtmuxPip extends LitElement {
     this.onChange = null;   // fired whenever the set / hidden state changes (toolbar sync)
     this._wins = [];        // [{windowId, session, label, index, name, slot}]
     this._hidden = false;
+    this.full = false;      // a host's panelFull (full-panels.js)
+    this._fullOpen = false; // …and the full-screen grid opened (this tab only)
     this._on = false;          // derived in willUpdate: is anything actually drawn?
     this._restoring = false;   // applying a persisted set — writes are suppressed
     // Has the USER changed the preview on this client? Until they have, the shared
@@ -642,7 +690,43 @@ export class WebtmuxPip extends LitElement {
   // showing the preview is the split's own choice: it never touches the hidden flag
   // (which is the person's, and shared through the store), so the preview is tucked
   // away again, here and in every other browser, the moment the region goes.
-  get _drawn() { return !this._hidden || this.placement === 'region'; }
+  //
+  // Under a host's panelFull (outside a region) only while opened (setFullOpen): the
+  // hidden flag is not read there, and not written.
+  get _drawn() {
+    if (this.placement === 'region') return true;
+    if (this._fullOn) return this._fullOpen;
+    return !this._hidden;
+  }
+
+  // ---- full screen (a host's panelFull, full-panels.js) -------------------------
+
+  // The full-screen mode applies: the host asks, and the preview is not in (or parked
+  // by) a panel region.
+  get _fullOn() { return !!this.full && this.placement === 'normal'; }
+  // The full-screen grid is open.
+  get fullOpen() { return this._fullOn && !!this._fullOpen; }
+  // What "hidden" means to the toolbar and the host's state (previewHidden): under
+  // panelFull, not open; else the person's hidden flag.
+  get looksHidden() { return this._fullOn ? !this._fullOpen : this._hidden; }
+
+  // Open or close the full-screen grid. Opening with nothing pinned answers false and
+  // changes nothing; outside the mode, false. Neither the shared hidden flag nor the
+  // set is touched (nothing is persisted): it is this tab's view.
+  setFullOpen(on) {
+    if (!this._fullOn) return false;
+    const v = !!on;
+    if (v && !this._wins.length) return false;
+    if (this._fullOpen === v) return true;
+    this._fullOpen = v;
+    if (v) this.cache?.request(this._wins.map((w) => w.windowId), true);
+    else { this._tip?.leave?.(); this.manager?.hover?.cancel?.(); }
+    this._watchFull(v);
+    this._syncPolling();
+    this.requestUpdate();
+    if (this.onChange) this.onChange();
+    return true;
+  }
   _has(id) { return this._wins.some((w) => w.windowId === id); }
 
   // The window the FOCUSED terminal is currently showing. A corner box holding exactly
@@ -781,6 +865,9 @@ export class WebtmuxPip extends LitElement {
   // ---- lit lifecycle ----------------------------------------------------------
 
   willUpdate() {
+    // Out of the full-screen mode (the host's field gone, a panel region came): the
+    // grid is closed, not waiting to pop up again.
+    if (this._fullOpen && !this._fullOn) { this._fullOpen = false; this._watchFull(false); }
     // Is anything drawn at all? Derived BEFORE render so the reflected `mode` attribute
     // is correct this frame, and so _syncTiles knows whether to build or tear down.
     this._on = this._drawn && this._wins.length > 0 && this.placement !== 'parked';
@@ -809,10 +896,18 @@ export class WebtmuxPip extends LitElement {
     // In the panel region every window is drawn in the one grid, and the region is
     // drawn even with nothing in it (it is the panel the host asked for).
     const region = this.placement === 'region';
-    const bar = this._on ? (region ? this._wins : barWins(this._wins)) : [];
-    const corners = this._on && !region ? cornerOccupancy(this._wins) : new Map();
+    // Full screen (opened under panelFull): every window in one grid, like the region.
+    const full = this._on && this._fullOn;
+    const grid = region || full;
+    const bar = this._on ? (grid ? this._wins : barWins(this._wins)) : [];
+    const corners = this._on && !grid ? cornerOccupancy(this._wins) : new Map();
     let style = `--bar-thick: ${this._thick}px`;
-    if (region) {
+    if (full) {
+      const b = this._fullBox();
+      // The head (48px + its 1px rule) and the grid's padding.
+      const g = tileGrid(bar.length, b.width - 16, b.height - 49 - 16);
+      style += `; --cols: ${g.cols}; --tile-h: ${Math.max(60, Math.floor(g.tileH))}px`;
+    } else if (region) {
       const rs = document.documentElement.style;
       const w = parseFloat(rs.getPropertyValue('--wt-panel-w')) || 0;
       const h = (parseFloat(rs.getPropertyValue('--wt-panel-h')) || 0) - (parseFloat(rs.getPropertyValue('--wt-panel-pad-bottom')) || 0);
@@ -826,16 +921,17 @@ export class WebtmuxPip extends LitElement {
       <link rel="stylesheet" href=${XTERM_CSS} />
       <div
         class="bar ${bar.length || region ? 'on' : ''} ${this._dragId ? 'dragging' : ''}"
-        edge=${region ? 'region' : this.edge}
+        edge=${region ? 'region' : full ? 'full' : this.edge}
         style=${style}
         @dragover=${this._onBarDragOver}
         @dragleave=${this._onBarDragLeave}
         @drop=${this._onBarDrop}
       >
-        ${bar.length && !region ? this._barChrome() : ''}
+        ${bar.length && !grid ? this._barChrome() : ''}
+        ${full ? this._fullHead() : ''}
         ${region && !bar.length ? html`<div class="empty">${empty}</div>` : ''}
         <div class="tiles" data-slot="bar"></div>
-        ${bar.length && !region ? html`<div
+        ${bar.length && !grid ? html`<div
           class="grip ${this._resize ? 'active' : ''}"
           aria-label="Resize pinned bar"
           @pointerdown=${this._onGripDown}
@@ -853,6 +949,51 @@ export class WebtmuxPip extends LitElement {
       <div class="wt-tip"></div>
       <div class="wt-imenu"></div>
     `;
+  }
+
+  // While the full-screen grid is open: Escape from a keyboard closes it, and a resize
+  // (a rotation) re-grids it.
+  _watchFull(on) {
+    if (on && !this._fullWatch) {
+      const key = (e) => {
+        if (e.key !== 'Escape' || !this.fullOpen) return;
+        e.preventDefault();
+        e.stopPropagation();
+        this.setFullOpen(false);
+      };
+      const resize = () => { this.requestUpdate(); this.updateComplete.then(() => this._rescaleAll()); };
+      window.addEventListener('keydown', key, true);
+      window.addEventListener('resize', resize);
+      this._fullWatch = () => {
+        window.removeEventListener('keydown', key, true);
+        window.removeEventListener('resize', resize);
+      };
+    } else if (!on && this._fullWatch) {
+      this._fullWatch();
+      this._fullWatch = null;
+    }
+  }
+
+  // The full-screen grid's head: its title and the close button on the right.
+  _fullHead() {
+    return html`
+      <div class="full-head">
+        <span class="full-title">Pinned</span>
+        <button class="full-close" type="button" aria-label="Close pinned windows"
+          @click=${(e) => { e.stopPropagation(); this.setFullOpen(false); }}>×</button>
+      </div>
+    `;
+  }
+
+  // The full-screen box: the viewport inside the host's insets (CSS px).
+  _fullBox() {
+    let cs = null;
+    try { cs = getComputedStyle(document.documentElement); } catch (e) { /* no layout */ }
+    const v = (k) => { const n = parseFloat(cs?.getPropertyValue(k)); return Number.isFinite(n) ? n : 0; };
+    return {
+      width: Math.max(0, (window.innerWidth || 0) - v('--wt-host-inset-left') - v('--wt-host-inset-right')),
+      height: Math.max(0, (window.innerHeight || 0) - v('--wt-host-inset-top') - v('--wt-host-inset-bottom')),
+    };
   }
 
   // Bar controls: dock-to-edge buttons + a hide toggle, in a compact cluster at the
@@ -985,7 +1126,7 @@ export class WebtmuxPip extends LitElement {
     // tied to where it is laid out, and the capture cache still holds this window's last
     // screen, so a fresh tile repaints from it in the same frame it is created.
     // In the panel region every window is drawn in the bar's grid, whatever its slot.
-    const slotOf = (w) => (this.placement === 'region' ? BAR : w.slot);
+    const slotOf = (w) => (this.placement === 'region' || this._fullOn ? BAR : w.slot);
     for (const [slot, host] of hosts) {
       for (const el of [...host.children]) {
         const w = this._wins.find((x) => x.windowId === el.dataset.window);
@@ -1249,8 +1390,8 @@ export class WebtmuxPip extends LitElement {
     if (!w) return;
     this._tip.leave();
     this.manager?.hover?.leave?.();
-    const model = this.placement === 'region'
-      ? { corners: [], toBar: false }          // the panel region draws no corners
+    const model = this.placement === 'region' || this._fullOn
+      ? { corners: [], toBar: false }          // the panel region (and full screen) draws no corners
       : tileControls(this._wins, id);
     this._itemMenu.show(anchor, {
       title: this._tileTitle(w),
@@ -1443,7 +1584,7 @@ export class WebtmuxPip extends LitElement {
 
   _onTileDragStart(e, w) {
     // The region's grid is not the bar: nothing to reorder or dock into there.
-    if (this.placement === 'region') { e.preventDefault(); return; }
+    if (this.placement === 'region' || this._fullOn) { e.preventDefault(); return; }
     // A finger that has already slid is scrubbing, and keeps it; a long press with
     // a still finger is the drag's (tile-scrub.js), so the scrub gives way.
     if (this._scrub) {
@@ -1738,6 +1879,8 @@ export class WebtmuxPip extends LitElement {
     // showing it while you hovered — clicking a preview means "put THAT where I was
     // just looking at it", not "hijack whichever pane happens to be focused".
     this.manager?.hover.commit(id, win?.session || '');
+    // Full screen it is a picker: the pick closes it.
+    if (this._fullOn) this.setFullOpen(false);
   }
 
   // ---- working stoplight -------------------------------------------------------
@@ -1873,6 +2016,9 @@ export class WebtmuxPip extends LitElement {
   // tell the toolbar (via onChange) to refresh its preview buttons. setHidden(false)
   // re-primes.
   _changed() {
+    // The last pinned window gone while the full-screen grid is open: it closes (a
+    // window pinned later does not open it again).
+    if (this._fullOpen && !this._wins.length) { this._fullOpen = false; this._watchFull(false); }
     // Anything that reaches here while we are NOT restoring is the user adding,
     // removing, moving or hiding a preview — so the shared blob stops re-applying
     // itself over this client's set (see the adopt in restoreState).
@@ -1979,7 +2125,7 @@ export class WebtmuxPip extends LitElement {
   // floating corner box reserves nothing — that is the difference between the two.
   _applySpace() {
     const vars = { top: '0px', bottom: '0px', left: '0px', right: '0px' };
-    if (this._on && this.placement === 'normal' && this._wins.some((w) => w.slot === BAR)) vars[this.edge] = this._thick + 'px';
+    if (this._on && this.placement === 'normal' && !this._fullOn && this._wins.some((w) => w.slot === BAR)) vars[this.edge] = this._thick + 'px';
     try {
       const s = document.documentElement.style;
       s.setProperty('--wt-preview-top', vars.top);

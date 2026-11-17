@@ -1,0 +1,174 @@
+// Full-screen panels on a phone-sized screen (host bridge profile field panelFull;
+// resources/js/full-panels.js, the bridge's part in resources/js/host-bridge.js).
+// Run with: node --test test/
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { panelFull, fullKeyTarget, pinnedKeyAction, fullPanelsEnd, textKeys, FULL_FEATURE } from '../resources/js/full-panels.js';
+import { sidebarForced, showsToggleHint, showsPlacementSwitches } from '../resources/js/hosted-sidebar.js';
+import { normalizeProfile, createHostBridge, FEATURES, readState } from '../resources/js/host-bridge.js';
+
+const FULL = normalizeProfile({ toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'sidebar'], sidebar: 'floating', panelFull: true });
+
+test('panelFull: only exactly true, and never in a panel region', () => {
+  assert.equal(normalizeProfile({}).panelFull, false);
+  for (const v of [1, 'true', {}, null]) assert.equal(normalizeProfile({ panelFull: v }).panelFull, false, String(v));
+  assert.equal(normalizeProfile({ panelFull: true }).panelFull, true);
+  assert.equal(panelFull(null), false);
+  assert.equal(panelFull(normalizeProfile({})), false);
+  assert.equal(panelFull(FULL), true);
+  assert.equal(panelFull(FULL, true), false, 'in the region the panel fills the region as before');
+  assert.ok(FEATURES.includes(FULL_FEATURE) && FULL_FEATURE === 'panelFull');
+});
+
+test('panelFull forces float and auto-hide, hides the switches and the hint (outside the region)', () => {
+  const noSidebarField = normalizeProfile({ panelFull: true });
+  assert.equal(sidebarForced(noSidebarField), true, 'even without sidebar: floating');
+  assert.equal(sidebarForced(noSidebarField, true), false);
+  assert.equal(showsToggleHint(noSidebarField), false);
+  assert.equal(showsPlacementSwitches(noSidebarField), false);
+  assert.equal(showsPlacementSwitches(normalizeProfile({})), true, 'without it: as before');
+});
+
+test('fullKeyTarget: the open panel takes host keys, chords pass', () => {
+  const k = (key, o = {}) => ({ key, ctrlKey: false, altKey: false, ...o });
+  assert.equal(fullKeyTarget({}, k('a')), null, 'nothing open');
+  assert.equal(fullKeyTarget({ sidebarOpen: true }, k('ArrowDown')), 'sidebar');
+  assert.equal(fullKeyTarget({ pinnedOpen: true }, k('Escape')), 'pinned');
+  assert.equal(fullKeyTarget({ sidebarOpen: true, pinnedOpen: true }, k('x')), 'sidebar');
+  assert.equal(fullKeyTarget({ sidebarOpen: true }, k('w', { ctrlKey: true, altKey: true })), null, '⌃⌥ chords reach the chord handler');
+  assert.equal(fullKeyTarget({ sidebarOpen: true }, k('c', { ctrlKey: true })), 'sidebar');
+  assert.equal(fullKeyTarget({ sidebarOpen: true }, null), null);
+  assert.equal(pinnedKeyAction({ key: 'Escape' }), 'close');
+  assert.equal(pinnedKeyAction({ key: 'a' }), 'ignore');
+});
+
+test('fullPanelsEnd: the field going or a region coming', () => {
+  assert.equal(fullPanelsEnd(false, normalizeProfile({})), false, 'was not on');
+  assert.equal(fullPanelsEnd(true, FULL), false, 'still on (a rotation)');
+  assert.equal(fullPanelsEnd(true, normalizeProfile({})), true, 'the field went');
+  assert.equal(fullPanelsEnd(true, normalizeProfile({ panelFull: true, panelRegion: { x: 0, y: 300, width: 400, height: 300 } })), true, 'a region came');
+});
+
+test('textKeys: one key per typable character, bounded', () => {
+  assert.deepEqual(textKeys('ab c'), ['a', 'b', ' ', 'c']);
+  assert.deepEqual(textKeys('a\nb\u007f'), ['a', 'b']);
+  assert.deepEqual(textKeys(42), []);
+  assert.equal(textKeys('x'.repeat(100), 10).length, 10);
+});
+
+// ---- the bridge -----------------------------------------------------------------
+
+const tick = () => new Promise((r) => setTimeout(r, 0));
+function recorder() { const msgs = []; return { msgs, postMessage: (m) => msgs.push(JSON.parse(JSON.stringify(m))) }; }
+
+// A page with a sidebar and a preview that know the full-screen mode, enough for the
+// bridge: the sidebar's hostKey records keys; the preview's setFullOpen its opening.
+function fullPage({ pinned = 2 } = {}) {
+  const calls = [];
+  const toolbar = { collapsed: true, previewCount: pinned, previewHidden: false, linkState: 'live', updateComplete: Promise.resolve(true) };
+  const pip = {
+    count: pinned, full: false, placement: 'normal', _open: false, hiddenFlag: false,
+    get fullOpen() { return this.full && this.placement === 'normal' && this._open; },
+    setFullOpen(on) {
+      if (!(this.full && this.placement === 'normal')) return false;
+      if (on && !this.count) return false;
+      this._open = !!on; calls.push(`full=${this._open}`);
+      toolbar.previewHidden = !this._open;
+      return true;
+    },
+    setHidden(h) { this.hiddenFlag = !!h; calls.push(`hidden=${!!h}`); },
+  };
+  const sidebar = {
+    collapsed: true, hostProfile: null,
+    get full() { return this.hostProfile?.panelFull === true; },
+    toggleCollapsed() { this.collapsed = !this.collapsed; toolbar.collapsed = this.collapsed; },
+    hostKey(init) { calls.push(`key:${init.key}`); if (init.key === 'Escape') this.dismissDiscard(); return true; },
+    dismissDiscard() { calls.push('dismiss'); this.collapsed = true; toolbar.collapsed = true; },
+  };
+  const typed = [];
+  const view = { sendInput() {}, terminal: { input: (t) => typed.push(t) } };
+  const manager = { toolbar, sidebar, pip, focusedView: view };
+  return { manager, calls, typed, toolbar };
+}
+const keysIn = { key: (m, ev) => { m.__keys = (m.__keys || []).concat(ev.key); return true; }, target: () => 'terminal' };
+const attach = async (profile, page = fullPage()) => {
+  const h = recorder();
+  const b = createHostBridge({ handler: h, schedule: (fn) => setTimeout(fn, 0), init: { v: 1, profile }, input: keysIn });
+  b.attach(page.manager);
+  await tick();
+  return { h, b, ...page };
+};
+
+test('bridge: hello lists panelFull; the field reaches the preview and is echoed', async () => {
+  const { h, manager } = await attach({ panelFull: true });
+  assert.ok(h.msgs[0].features.includes('panelFull'));
+  assert.equal(h.msgs[0].profile.panelFull, true);
+  assert.equal(manager.pip.full, true);
+});
+
+test('bridge: setPreviewShown opens and closes the full-screen grid, the shared hidden flag untouched', async () => {
+  const { b, manager, calls } = await attach({ panelFull: true });
+  assert.equal(b.command('setPreviewShown', true), true);
+  assert.equal(manager.pip.fullOpen, true);
+  assert.equal(readState(manager).previewHidden, false, 'open: not hidden to the host');
+  assert.equal(b.command('setPreviewShown', false), true);
+  assert.equal(manager.pip.fullOpen, false);
+  assert.equal(readState(manager).previewHidden, true, 'closed: hidden to the host (its button is off)');
+  assert.ok(!calls.some((c) => c.startsWith('hidden=')), 'the hidden flag was never written');
+  const empty = await attach({ panelFull: true }, fullPage({ pinned: 0 }));
+  assert.equal(empty.b.command('setPreviewShown', true), false, 'nothing pinned: false, as before');
+});
+
+test('bridge: without panelFull setPreviewShown writes the hidden flag as before', async () => {
+  const { b, calls, manager } = await attach({});
+  assert.equal(manager.pip.full, false);
+  assert.equal(b.command('setPreviewShown', false), true);
+  assert.deepEqual(calls, ['hidden=true']);
+});
+
+test('bridge: host keys and text go to the open full-screen panel, not the covered terminal', async () => {
+  const { b, manager, calls, typed } = await attach({ panelFull: true, hostInput: true });
+  manager.sidebar.hostProfile = { panelFull: true };
+  // Nothing open: the terminal's.
+  assert.equal(b.command('key', { key: 'a' }), true);
+  assert.deepEqual(manager.__keys, ['a']);
+  assert.equal(b.command('text', 'ls'), true);
+  assert.deepEqual(typed, ['ls']);
+  // The windows list open: its keys, its type-ahead.
+  b.command('toggleSidebar');
+  assert.equal(b.command('key', { key: 'ArrowDown' }), true);
+  assert.equal(b.command('text', 'ed'), true);
+  assert.deepEqual(calls.filter((c) => c.startsWith('key:')), ['key:ArrowDown', 'key:e', 'key:d']);
+  assert.deepEqual(typed, ['ls'], 'nothing typed into the terminal');
+  assert.deepEqual(manager.__keys, ['a']);
+  // A chord still goes the usual way.
+  assert.equal(b.command('key', { key: 'w', ctrl: true, alt: true }), true);
+  assert.deepEqual(manager.__keys, ['a', 'w']);
+  // Escape closes it.
+  b.command('key', { key: 'Escape' });
+  assert.equal(manager.sidebar.collapsed, true);
+  // The pinned grid open: Escape closes it, other keys and text are swallowed.
+  b.command('setPreviewShown', true);
+  assert.equal(b.command('key', { key: 'x' }), true);
+  assert.equal(b.command('text', 'zz'), true);
+  assert.deepEqual(typed, ['ls']);
+  assert.deepEqual(manager.__keys, ['a', 'w']);
+  b.command('key', { key: 'Escape' });
+  assert.equal(manager.pip.fullOpen, false);
+});
+
+test('bridge: a region coming or the field going closes what is open first', async () => {
+  const { b, manager, calls } = await attach({ panelFull: true });
+  manager.sidebar.hostProfile = { panelFull: true };
+  b.command('setPreviewShown', true);
+  b.command('toggleSidebar');
+  assert.equal(manager.sidebar.collapsed, false);
+  b.setProfile({ panelFull: true, toolbar: 'recents' });   // a rotation: stays
+  assert.equal(manager.pip.fullOpen, true);
+  assert.equal(manager.sidebar.collapsed, false);
+  b.setProfile({ panelFull: true, panelRegion: { x: 0, y: 300, width: 400, height: 300 } });
+  assert.equal(manager.sidebar.collapsed, true, 'the sidebar closed before the region saw it');
+  assert.ok(calls.includes('dismiss'));
+  assert.equal(manager.pip.full, true, 'the field is still there…');
+  assert.equal(manager.pip._open, false, '…but the grid was closed');
+});

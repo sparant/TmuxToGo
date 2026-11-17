@@ -1290,7 +1290,7 @@ nothing version 1 defined. This page says `bridge: 2`.
       "features": ["panelRegion", "profileEcho", "statusOpen", "blocked", "sidebarMode",
                    "toolbarPlace", "panelLastUsed", "toolbarSpan", "toolbarHidden", "overlayState",
                    "lastUsedOverlay", "panelOverlay", "viewControls", "reconnect", "lastUsedStep",
-                   "settings", "openSettings", "theme"],
+                   "panelFull", "settings", "openSettings", "theme"],
       "theme": { "name": "linen", "dark": false, "background": "#f5efe3", "…": "…" },
       "state": { "copyMode": false, "bufferCount": 0, "sidebarOpen": false, "toolsOpen": false,
                  "previewCount": 0, "previewHidden": false, "link": "live", "panel": null,
@@ -1301,7 +1301,7 @@ nothing version 1 defined. This page says `bridge: 2`.
                    "panelRegion": null, "hinge": null,
                    "blocked": [{ "x": 382, "y": 0, "width": 84, "height": 82 }],
                    "hostInput": true, "sidebar": "floating", "toolbarPlace": "terminals",
-                   "toolbarHidden": false, "panelOverlay": false },
+                   "toolbarHidden": false, "panelOverlay": false, "panelFull": false },
       "layout": { "viewport": { "width": 466, "height": 562 },
                   "toolbar": { "x": 0, "y": 0, "width": 382, "height": 82 },
                   "terminal": { "x": 0, "y": 82, "width": 466, "height": 480 },
@@ -1326,7 +1326,8 @@ nothing version 1 defined. This page says `bridge: 2`.
     `setLastUsed` command and the `lastUsedOpen` state field; see *Last used as an
     overlay*), `panelOverlay` (the profile field acts; see *Panel over the
     terminals*), `viewControls` (`hostControls` takes `expose` and `pinned`) and `lastUsedStep`
-    (the `lastUsedStep` command; see *Last used as a quick flip*). A page without
+    (the `lastUsedStep` command; see *Last used as a quick flip*) and `panelFull` (the
+    profile field acts; see *Full-screen panels*). A page without
     one of them in `features` lacks it: no `profile` message, no `statusOpen` in the state
     (treat it as unknown), `blocked` is ignored (send `insets` that clear the
     obstacles instead), `sidebar` is ignored (the sidebar follows the user's saved
@@ -1342,7 +1343,10 @@ nothing version 1 defined. This page says `bridge: 2`.
     terminals as any region does: do not move the region while a panel field is typed in);
     without `viewControls`, `expose` and `pinned` are dropped from `hostControls` (the
     echoed profile shows it) and the tray keeps both buttons; without `lastUsedStep` the
-    command answers `false` (keep the host's Last used button opening the overlay).
+    command answers `false` (keep the host's Last used button opening the overlay);
+    without `panelFull` the field is ignored (the sidebar floats as `sidebar` says and the
+    pinned windows are the docked bar and the corner boxes, which take room from the
+    terminal).
   - `state`, whenever one of the fields changes, by any route (the page's own buttons, a
     keyboard chord, tmux, the server, or a command): at most one per animation frame (with
     a 100 ms fallback while no frames are drawn), never one equal to the last one sent, and
@@ -1405,6 +1409,7 @@ overlay; in a panel region they are the panel instead, `panel: "lastUsed"`, and 
 | `hostSettings` | array of settings group ids | `[]` | feature `settings`: the page stops drawing those groups' settings, the host draws them (see *Settings*) |
 | `toolbarPlace` | `terminals`, `panel`, `span` | `terminals` | `panel`: with a usable `panelRegion`, the toolbar row is the top of the region and the terminals get their side whole (see *Toolbar in the region*); `span` (feature `toolbarSpan`): with a usable `panelRegion` beside the terminals, the row spans the whole width above both (see *Toolbar across the split*) |
 | `panelOverlay` | `true`, `false` | `false` | feature `panelOverlay`: `true` draws the `panelRegion` over the terminals, which keep the layout they had (see *Panel over the terminals*) |
+| `panelFull` | `true`, `false` | `false` | feature `panelFull`: outside a panel region the windows sidebar and the pinned windows open full screen over the terminal, which keeps its size (see *Full-screen panels*) |
 | `toolbarHidden` | `true`, `false` | `false` | feature `toolbarHidden`: `true` draws no toolbar row and keeps no room for it, wherever `toolbarPlace` would put it (see *Toolbar hidden*) |
 
 **The applied profile** (`profileEcho`: `hello.profile`, the `profile` message, `getProfile()`)
@@ -1412,7 +1417,7 @@ has every field above, each sanitised: an unknown `toolbar` is `full`; `hostCont
 the known names once each, in the table's order; an inset that is not a positive finite number
 is `0`; a rectangle without four finite numbers, or with a negative size, is `null`;
 `sidebar` is `saved` unless it is exactly `floating`; `toolbarPlace` is `terminals`
-unless it is exactly `panel` or `span`; `toolbarHidden` and `panelOverlay` are `false` unless exactly `true`;
+unless it is exactly `panel` or `span`; `toolbarHidden`, `panelOverlay` and `panelFull` are `false` unless exactly `true`;
 `blocked` keeps, in order, at most the first 8 rectangles that have four finite numbers and a
 size above 0 (others are dropped). Unknown fields are dropped. Rectangles are echoed as sent,
 not clipped: clipping depends on the viewport, which can change without a new profile, so the
@@ -1693,6 +1698,44 @@ Code: `resources/js/panel-region.js` (`regionLayout`'s `overlay`, `keep`),
   back as before). In the windows sidebar Enter accepts the window as before and hands the
   keyboard back to the terminal; Escape with a type-ahead filter clears it and hands the
   keyboard back. So `inputTarget` goes to `terminal` and the host restores its layout.
+
+**Full-screen panels** (feature `panelFull`). For a phone-sized screen (the iPhone app
+sends it for its closed layout: the closed iPhone Duo, an ordinary iPhone), where the
+windows list and the pinned windows must not compete with the terminal for room. Code:
+`resources/js/full-panels.js` (the rules), `components/sidebar.js`,
+`components/pip-overlay.js`, `host-bridge.js`.
+
+- *`panelFull: true`*, with no usable `panelRegion` (in a region the panels fill it as
+  before): the windows sidebar, when open, covers the whole box inside the `insets` —
+  the toolbar row too — opaque, with a close button (×, 44 px) at the right of its head.
+  It is out of the flow, so the terminal keeps its exact size: no re-fit, no tmux
+  resize. Float and auto-hide are forced as with `sidebar: 'floating'` (the switches and
+  the ⌃⌥W hint are not drawn). It is a picker: a tap on a window selects it and closes
+  the list; the rows' other actions (the touch "⋯" menu: pin, rename, kill) leave it
+  open. Wide enough (about 560 px) its rows go two to a line, row-wise.
+- *The pinned windows* are neither the docked bar (which takes its room from the
+  terminal) nor the corner boxes: nothing of them is drawn or reserved until they are
+  opened, by `setPreviewShown(true)` or ⌃⌥H; then every pinned window is a live tile in a
+  grid that fills the same box, under a head with a close button at the right. A tap on a
+  tile selects that window and closes the grid; holding or sliding over the tiles
+  previews as on every Pinned tile. `setPreviewShown(false)`, the close button, Escape
+  and ⌃⌥H close it; so does unpinning the last window (pinning later does not reopen
+  it). Opening and closing is this page's alone: the shared hidden flag (the bar's
+  hide/show, other browsers) is neither read nor written, and the state's
+  `previewHidden` says `true` while the grid is closed (`false` while open), so a host's
+  button that reads `previewCount > 0 && !previewHidden` shows the grid's state. With
+  nothing pinned, `setPreviewShown(true)` answers `false` as before.
+- *Keys while one is open*: the host's `key` and `text` commands go to it, not to the
+  covered terminal — the windows list takes the arrows, Enter, Escape and type-ahead as
+  from a keyboard (it never takes focus, so `inputTarget` stays `terminal` and the
+  host's keyboard stays as it was); the pinned grid closes on Escape and swallows the
+  rest. ⌃⌥ chords still reach the page's chord handler. Escape on a real keyboard closes
+  either.
+- *Layout changes*: a rotation (a new viewport, the field still set) keeps an open list
+  or grid open, laid out for the new size. A `panelRegion` coming, or the field going,
+  closes both first (a region then starts with `panel: "none"` as always), and they do
+  not come back by themselves when the field returns.
+- Exposé and the *Last used* overlay are unchanged: they already open over the terminal.
 
 **Blocked rectangles.** For obstacles that are not a whole edge: a camera housing, a lens, a
 cut-out, when the app lets the web view draw under them. Before this the only tool was

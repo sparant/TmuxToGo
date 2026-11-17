@@ -79,6 +79,7 @@ import { createPanelHost } from './panel-host.js';
 import { TOOLBAR_PLACES } from './panel-region.js';
 import { hostInput, keyEventInit, createInputHost } from './host-input.js';
 import { SIDEBAR_MODES } from './hosted-sidebar.js';
+import { fullKeyTarget, pinnedKeyAction, fullPanelsEnd, textKeys } from './full-panels.js';
 import { settings as pageSettings } from './settings-registry.js';
 import { themeEcho, loadTheme, THEME_KEY } from './term-theme.js';
 
@@ -115,8 +116,11 @@ export const TOOLBARS = Object.freeze(['full', 'recents']);
 // an overlay outside a panel region), panelOverlay (the profile's `panelOverlay`: the
 // region drawn over the terminals, which keep their layout; with a panel host),
 // viewControls (hostControls takes `expose` and `pinned`), reconnect (the `reconnect`
-// command and the state field `reconnecting`), lastUsedStep (the `lastUsedStep` command).
-export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep']);
+// command and the state field `reconnecting`), lastUsedStep (the `lastUsedStep` command),
+// panelFull (the profile's `panelFull`: outside a panel region the windows sidebar and
+// the pinned windows open full screen over the terminal, which keeps its size;
+// full-panels.js).
+export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull']);
 // Where the toolbar row goes while a panel region is shown: TOOLBAR_PLACES (panel-region.js).
 export { TOOLBAR_PLACES };
 // Features that need the panel host.
@@ -162,6 +166,7 @@ export const DEFAULT_PROFILE = Object.freeze({
   toolbarPlace: 'terminals',
   toolbarHidden: false,
   panelOverlay: false,
+  panelFull: false,
 });
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -227,6 +232,9 @@ function normalizeProfileV2(p) {
     toolbarHidden: p.toolbarHidden === true,
     // The panelRegion is drawn over the terminals, which keep the layout they had.
     panelOverlay: p.panelOverlay === true,
+    // Outside a panel region the windows sidebar and the pinned windows open full
+    // screen over the terminal (full-panels.js). Only `true` turns it on.
+    panelFull: p.panelFull === true,
   };
 }
 
@@ -327,6 +335,42 @@ export function createHostBridge({
     try { handler.postMessage(msg); } catch { /* a broken host must not break the page */ }
   };
 
+  // The full-screen panels (full-panels.js) are on as last applied.
+  let fullOn = false;
+  // The full-screen panels end (the field going, a panel region coming): close what is
+  // open first, so a region coming saves the sidebar as closed and nothing pops up
+  // again when the narrow layout comes back.
+  const endFull = () => {
+    const sb = manager?.sidebar;
+    if (sb && !sb.collapsed && sb.full) sb.dismissDiscard?.();
+    manager?.pip?.setFullOpen?.(false);
+  };
+  const applyFull = () => {
+    const on = profile.panelFull === true;
+    if (manager?.pip) manager.pip.full = on;
+    try {
+      if (on) root?.setAttribute?.('data-wt-panel-full', '');
+      else root?.removeAttribute?.('data-wt-panel-full');
+    } catch { /* no DOM */ }
+    fullOn = on;
+  };
+  // A host key or text while a full-screen panel is open: the panel's, not the covered
+  // terminal's. True/false when it took it (the command's answer), null when it is not
+  // for a full-screen panel.
+  const fullOpenNow = () => ({
+    sidebarOpen: !!(manager?.sidebar?.full && !manager.sidebar.collapsed),
+    pinnedOpen: !!manager?.pip?.fullOpen,
+  });
+  const fullKey = (init) => {
+    const where = fullKeyTarget(fullOpenNow(), init);
+    if (where === 'sidebar') return manager.sidebar.hostKey?.(init) === true;
+    if (where === 'pinned') {
+      if (pinnedKeyAction(init) === 'close') manager.pip.setFullOpen(false);
+      return true;
+    }
+    return null;
+  };
+
   const applyProfile = () => {
     // A profile change (a fold, a rotation) rebuilds the layout under the finger:
     // whatever touch was under way on a terminal ends here, not on a touchend that
@@ -334,6 +378,8 @@ export function createHostBridge({
     if (typeof manager?._allViews === 'function') {
       for (const v of manager._allViews()) { try { v?.cancelTouchGesture?.(); } catch { /* a view mid-teardown */ } }
     }
+    if (manager && fullPanelsEnd(fullOn, profile)) endFull();
+    applyFull();
     if (panels) panels.apply(profile);
     else if (root?.style?.setProperty) {
       for (const s of SIDES) root.style.setProperty(`--wt-host-inset-${s}`, `${profile.insets[s]}px`);
@@ -552,6 +598,9 @@ export function createHostBridge({
           if (typeof args !== 'boolean' || typeof pip?.setHidden !== 'function') return false;
           const count = Number.isFinite(pip.count) ? pip.count : 0;
           if (!count) return !args;
+          // Full screen (panelFull, outside a region): opens or closes the grid; the
+          // shared hidden flag is left alone (full-panels.js).
+          if (pip.full && pip.placement === 'normal' && typeof pip.setFullOpen === 'function') return pip.setFullOpen(args);
           pip.setHidden(!args);
           const panel = panels ? panels.panel : null;
           if (args && panel && panel !== 'preview') panels.show('preview');
@@ -590,12 +639,23 @@ export function createHostBridge({
           // { key, ctrl, alt, shift, meta, repeat }: delivered as a real key to the
           // focused view (host-input.js). True when a view took it.
           const ev = keyEventInit(args);
-          return !!ev && !!input && input.key(manager, ev) === true;
+          if (!ev) return false;
+          // A full-screen panel open: the key is its (full-panels.js).
+          const full = fullKey(ev);
+          if (full !== null) return full;
+          return !!input && input.key(manager, ev) === true;
         }
         case 'text': {
           // Typed text (the system keyboard, dictation) into the focused terminal,
           // through xterm's input path, so copy mode's arbiter, a borrowed preview and
           // the read-only guard apply as to typing. A reader takes no input.
+          // A full-screen panel open: the windows list takes the text as type-ahead
+          // keys; the pinned grid ignores it. Never typed into the covered terminal.
+          if (typeof args === 'string' && args && fullKeyTarget(fullOpenNow(), { key: args }) !== null) {
+            if (!fullOpenNow().sidebarOpen) return true;
+            for (const ch of textKeys(args)) { const ev = keyEventInit({ key: ch }); if (ev) fullKey(ev); }
+            return true;
+          }
           const view = manager.focusedView;
           if (typeof args !== 'string' || !args || typeof view?.sendInput !== 'function'
               || typeof view.terminal?.input !== 'function') return false;

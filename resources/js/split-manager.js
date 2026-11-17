@@ -4150,7 +4150,9 @@ export class SplitManager {
     // whether the FOCUSED pane's current window is one of them (so the add/remove
     // button can show it's already in the preview).
     this.toolbar.previewCount = this.pip?.count || 0;
-    this.toolbar.previewHidden = !!this.pip?.hidden;
+    // Under a host's panelFull (full-panels.js) "hidden" is "the full-screen grid is
+    // not open"; else the person's hidden flag.
+    this.toolbar.previewHidden = !!(this.pip?.looksHidden ?? this.pip?.hidden);
     this.toolbar.previewHasFocused = !!(activeId && this.pip?.hasWindow(activeId));
     // Tell the preview which window the focused pane shows, so a corner PiP box holding
     // that very window shrinks to a hint (it'd only duplicate what's already on
@@ -5194,7 +5196,11 @@ export class SplitManager {
   // or preview-tile BUTTON that merely kept focus after a click does not count, or a
   // click on ⛁ earlier would quietly disable the preview's keys. Focus inside a shadow
   // root reads as its host, so walk down to the real element.
+  //
+  // The full-screen windows list (a host's panelFull, full-panels.js) owns them while
+  // it is open: the host's keys are dispatched to it without moving focus.
   _keyboardInPanel() {
+    if (this.sidebar?.full && !this.sidebar.collapsed) return true;
     let el = document.activeElement;
     const hosts = [];
     while (el?.shadowRoot?.activeElement) { hosts.push(el.tagName); el = el.shadowRoot.activeElement; }
@@ -5317,7 +5323,10 @@ export class SplitManager {
   }
 
   // Hide/show the whole preview without forgetting which windows are in it.
+  // Under a host's panelFull the chord opens or closes the full-screen grid instead
+  // (full-panels.js), leaving the shared hidden flag alone.
   togglePreviewHidden() {
+    if (this.pip?.full && this.pip.placement === 'normal') { this.pip.setFullOpen(!this.pip.fullOpen); return; }
     this.pip?.toggleHidden();
   }
 

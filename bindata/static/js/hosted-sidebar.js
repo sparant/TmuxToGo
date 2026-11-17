@@ -24,16 +24,18 @@
 
 export const SIDEBAR_MODES = Object.freeze(['saved', 'floating']);
 
-// Float and auto-hide are forced: the profile asks for 'floating', and the sidebar is
-// not in the panel region (`inRegion`: its `region` placement, set only while a usable
-// panelRegion exists).
+// Float and auto-hide are forced: the profile asks for 'floating', or for the
+// full-screen panels (`panelFull`, full-panels.js: the list covers the whole screen and
+// closes on a pick), and the sidebar is not in the panel region (`inRegion`: its
+// `region` placement, set only while a usable panelRegion exists).
 export function sidebarForced(profile, inRegion = false) {
-  return profile?.sidebar === 'floating' && !inRegion;
+  return (profile?.sidebar === 'floating' || profile?.panelFull === true) && !inRegion;
 }
 
-// The ⌃⌥W hint is drawn: not with 'floating', not in the panel region.
+// The ⌃⌥W hint is drawn: not with 'floating' or the full-screen panels, not in the
+// panel region.
 export function showsToggleHint(profile, inRegion = false) {
-  return profile?.sidebar !== 'floating' && !inRegion;
+  return profile?.sidebar !== 'floating' && profile?.panelFull !== true && !inRegion;
 }
 
 // The float|mount and pin|auto switches are drawn: not while forced, and not in the
