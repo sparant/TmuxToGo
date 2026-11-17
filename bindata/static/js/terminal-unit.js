@@ -568,6 +568,8 @@ export class TerminalUnit {
       // Allow Cmd+V / Ctrl+V to paste
       if ((ev.metaKey || ev.ctrlKey) && ev.key === 'v') {
         ev.preventDefault(); // Prevent browser's native paste
+        // The host's compose bar takes pastes first (bridge feature `compose`).
+        if (globalThis.splitManager?._pasteToHost?.(null)) return false;
         // If the pane is in tmux copy/view mode, pasted bytes would be swallowed as
         // copy-mode key commands instead of inserted at the prompt. Drop back to
         // normal mode FIRST — this send rides the same serialized ws ahead of the

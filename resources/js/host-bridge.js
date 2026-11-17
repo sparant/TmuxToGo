@@ -8,10 +8,12 @@
 //                             { type: 'state', state }   (on change, one per frame)
 //                             { type: 'profile', profile, layout }   (after each setProfile)
 //                             { type: 'openSettings', group }   (feature openSettings)
+//                             { type: 'paste', text }   (feature compose, profile pasteToHost)
 //   app → page, after load    window.webtmuxHost.setProfile(p)
 //                             window.webtmuxHost.command(name, args) → true | false
 //                             window.webtmuxHost.getProfile() / getLayout()
 //                             window.webtmuxHost.getSettings()   (feature settings)
+//                             window.webtmuxHost.getClips() / getClip(id) / getViewText()   (feature compose)
 //
 // Settings (feature `settings`, still bridge 2): the page's settings registry
 // (settings-registry.js), injected as `settings`. The commands setSetting and
@@ -55,6 +57,17 @@
 // pick of a window another view shows posts { type: 'focusView', view, window } (the page
 // raises the cancelable window event 'webtmux-focus-view'; the installed bridge posts and
 // cancels it, so the page knows it was handled, else it shows a notice).
+//
+// Compose (feature `compose`, still bridge 2): for a host with its own compose bar (a
+// native text field the person drafts a command in). The command pasteDraft (the draft
+// as one paste: the page's paste path, bracketed when the program asked for it, but the
+// clipboard list is not told), getClips() / getClip(id) (the clipboard list), getViewText()
+// (the focused view's text: a reader's whole capture, or a live terminal's screen), and
+// the profile field pasteToHost: the page's paste actions (the touch Paste, a clip's
+// Paste, the bottom bar, Ctrl/Cmd+V) post { type: 'paste', text } instead of pasting
+// (text null: the system clipboard, which the host reads itself). The page raises the
+// cancelable window event 'webtmux-host-paste' { detail: { text } }; the installed bridge
+// posts and cancels it when the profile asks, else the page pastes as before.
 //
 // Version 2 adds input (host-input.js): the commands key, text and paste, the
 // profile flag hostInput and the state field inputTarget. Nothing version 1
@@ -108,6 +121,10 @@ export const OPEN_SETTINGS_FEATURE = 'openSettings';
 export const THEME_FEATURE = 'theme';
 // With a views source: the feature (hello.view, state.views, profile.focusView, focusView).
 export const VIEWS_FEATURE = 'views';
+// With a compose source: the feature and its command (getClips, getClip, getViewText,
+// profile.pasteToHost and the `paste` message come with it).
+export const COMPOSE_FEATURE = 'compose';
+export const COMPOSE_COMMANDS = Object.freeze(['pasteDraft']);
 // At most this many blocked rectangles are kept (the first ones that are valid).
 export const MAX_BLOCKED = 8;
 const SIDES = ['top', 'right', 'bottom', 'left'];
@@ -156,9 +173,13 @@ function rect(r) {
 //
 // `views` (the page has a views source) adds the field focusView: only `true` says the
 // host can bring another view forward when asked (the focusView message).
-export function normalizeProfile(p, settingsGroups = null, { views = false } = {}) {
+//
+// `compose` (the page has the compose feature) adds the field pasteToHost: only `true`
+// sends the page's paste actions to the host (the `paste` message).
+export function normalizeProfile(p, settingsGroups = null, { views = false, compose = false } = {}) {
   const out = normalizeProfileV2(p);
   if (views) out.focusView = isObj(p) && p.focusView === true;
+  if (compose) out.pasteToHost = isObj(p) && p.pasteToHost === true;
   if (Array.isArray(settingsGroups)) {
     const asked = isObj(p) && Array.isArray(p.hostSettings) ? p.hostSettings : [];
     out.hostSettings = settingsGroups.filter((g) => asked.includes(g));
@@ -250,13 +271,14 @@ export function findHandler(win) {
 // page's hostInput flag the profile sets.
 export function createHostBridge({
   handler, init = null, schedule = (fn) => setTimeout(fn, 16), root = null, panels = null, input = null, flag = hostInput,
-  settings = null, theme = null, views = null,
+  settings = null, theme = null, views = null, compose = false,
 }) {
   let manager = null;
   // The registry's group ids, or null without a registry (no hostSettings field then).
   const settingsGroups = settings ? settings.groups.map((g) => g.id) : null;
   const viewsOn = typeof views === 'function';
-  let profile = normalizeProfile(isObj(init) ? init.profile : null, settingsGroups, { views: viewsOn });
+  const composeOn = compose === true;
+  let profile = normalizeProfile(isObj(init) ? init.profile : null, settingsGroups, { views: viewsOn, compose: composeOn });
   // The state, with the views' counts when there is a views source (state.views).
   const stateNow = () => {
     const st = readState(manager, panels, input);
@@ -364,7 +386,10 @@ export function createHostBridge({
     // `features` (added with the panel region, still bridge 1): what this page can do
     // beyond the commands, so a host knows before it relies on it. panelRegion and
     // blocked need the panel host (always there on the real page).
-    const hello = { type: 'hello', bridge: BRIDGE_VERSION, commands: [...COMMANDS, ...(settings ? SETTINGS_COMMANDS : [])] };
+    const hello = {
+      type: 'hello', bridge: BRIDGE_VERSION,
+      commands: [...COMMANDS, ...(settings ? SETTINGS_COMMANDS : []), ...(composeOn ? COMPOSE_COMMANDS : [])],
+    };
     hello.features = FEATURES.filter((f) => panels || !PANEL_FEATURES.includes(f));
     if (settings) hello.features.push(SETTINGS_FEATURE, OPEN_SETTINGS_FEATURE);
     const t = readTheme();
@@ -373,6 +398,7 @@ export function createHostBridge({
       hello.theme = t;
       lastTheme = JSON.stringify(t);
     }
+    if (composeOn) hello.features.push(COMPOSE_FEATURE);
     if (viewsOn) {
       hello.features.push(VIEWS_FEATURE);
       hello.view = typeof manager?.viewId === 'string' ? manager.viewId : null;
@@ -449,7 +475,7 @@ export function createHostBridge({
     // non-object.
     setProfile(p) {
       if (!isObj(p)) return false;
-      profile = normalizeProfile(p, settingsGroups, { views: viewsOn });
+      profile = normalizeProfile(p, settingsGroups, { views: viewsOn, compose: composeOn });
       applyProfile();
       // Echo what was applied (never before hello, which carries the profile itself).
       if (announced) post({ type: 'profile', profile: copy(profile), layout: layoutEcho() });
@@ -561,6 +587,11 @@ export function createHostBridge({
           if (typeof manager.repairViews !== 'function') return false;
           manager.repairViews();
           return true;
+        case 'pasteDraft':
+          // Feature compose: the host's draft as one paste into the focused pane (the
+          // paste path's rules; the clipboard list is not told).
+          if (!composeOn || typeof args !== 'string' || !args || typeof manager.pasteDraft !== 'function') return false;
+          return manager.pasteDraft(args) === true;
         case 'setSetting': {
           if (!settings || !isObj(args) || typeof args.id !== 'string') return false;
           return settings.set(args.id, args.value, { strict: true });
@@ -579,6 +610,40 @@ export function createHostBridge({
     // The current state, on demand (the same object a state message carries).
     getState() {
       return manager ? stateNow() : null;
+    },
+
+    // Feature compose: the clipboard list [{ id, preview, lines, chars, focused }] (newest
+    // first, entries with text only), one entry's text, and the focused view's text
+    // ({ kind: 'reader' | 'terminal', text }). Null without the feature, before the page
+    // is up, or when there is nothing (an unknown id, no view).
+    getClips() {
+      if (!composeOn || !manager || typeof manager.hostClips !== 'function') return null;
+      try { return copy(manager.hostClips()); } catch { return null; }
+    },
+
+    getClip(id) {
+      if (!composeOn || !manager || typeof manager.hostClip !== 'function' || id == null) return null;
+      try {
+        const t = manager.hostClip(String(id));
+        return typeof t === 'string' ? t : null;
+      } catch { return null; }
+    },
+
+    getViewText() {
+      if (!composeOn || !manager || typeof manager.hostViewText !== 'function') return null;
+      try {
+        const v = manager.hostViewText();
+        return isObj(v) && typeof v.text === 'string' ? { kind: v.kind === 'reader' ? 'reader' : 'terminal', text: v.text } : null;
+      } catch { return null; }
+    },
+
+    // A paste action of the page (feature compose): posted to the host, and true, only
+    // when the profile asks (pasteToHost) once hello has gone; false otherwise, and the
+    // page pastes as before. `text` null: the system clipboard (the host reads its own).
+    pasteToHost(text) {
+      if (!composeOn || !announced || !profile.pasteToHost) return false;
+      post({ type: 'paste', text: typeof text === 'string' ? text : null });
+      return true;
     },
 
     // The registry's snapshot { rev, current, groups, entries } (a copy), or null
@@ -648,6 +713,8 @@ export function installHostBridge(win = globalThis) {
     },
     // Independent views (view-identity.js): the manager's counts for state.views.
     views: (m) => (typeof m?.viewsState === 'function' ? m.viewsState() : null),
+    // The host's compose bar (SplitManager pasteDraft, hostClips, hostClip, hostViewText).
+    compose: true,
   });
   // A look applied (split-manager.js _applyLook: the menu, setSetting, the storage
   // event below) may have changed the theme.
@@ -672,6 +739,11 @@ export function installHostBridge(win = globalThis) {
   win.addEventListener?.('webtmux-focus-view', (ev) => {
     if (bridge.focusView(ev?.detail?.view, ev?.detail?.window)) ev.preventDefault?.();
   });
+  // A paste action of the page (the touch Paste, a clip's Paste, Ctrl/Cmd+V): to the
+  // host's compose bar when its profile asks, and the page does not paste.
+  win.addEventListener?.('webtmux-host-paste', (ev) => {
+    if (bridge.pasteToHost(ev?.detail?.text ?? null)) ev.preventDefault?.();
+  });
   const api = {
     version: BRIDGE_VERSION,
     setProfile: (p) => bridge.setProfile(p),
@@ -680,6 +752,9 @@ export function installHostBridge(win = globalThis) {
     getProfile: () => bridge.getProfile(),
     getLayout: () => bridge.getLayout(),
     getSettings: () => bridge.getSettings(),
+    getClips: () => bridge.getClips(),
+    getClip: (id) => bridge.getClip(id),
+    getViewText: () => bridge.getViewText(),
   };
   try {
     Object.defineProperty(win, 'webtmuxHost', { value: Object.freeze(api), configurable: false, writable: false });

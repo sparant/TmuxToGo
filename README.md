@@ -1342,6 +1342,9 @@ nothing version 1 defined. This page says `bridge: 2`.
     and the layout the page made of it, the same shapes as in `hello`.
     `{ "type": "profile", "profile": { … }, "layout": { … } }`. Before `hello` there is no
     `profile` message: `hello` carries the profile.
+  - `paste` (feature `compose`, profile `pasteToHost: true`), when the user pastes in the
+    page: `{ "type": "paste", "text": "make test" }` (`null` text: the system clipboard).
+    See *Compose*.
   - `openSettings` (feature `openSettings`, listed with `settings`), when the user presses a
     page control that stands for a settings group the app draws (see *Settings*):
     `{ "type": "openSettings", "group": "expose" }`. Open the native settings on that group.
@@ -1913,6 +1916,40 @@ bottom edge, `tab`/`tabText` a recents tab, `accent`/`accentText` the active tab
 `#rrggbb` throughout. A page without `theme` in `features` sends none of it: keep the
 `loading` colours (or a dark default). Without a host nothing is sent and a browser tab
 does not follow another tab's theme until it reloads, as before.
+
+**Compose** (feature `compose`, still `bridge: 2`). For a host with its own compose bar: a
+native text field above the keyboard where the person drafts a command, then sends it whole.
+Code: `resources/js/host-bridge.js`, the entry points in `split-manager.js` (`pasteDraft`,
+`hostClips`, `hostClip`, `hostViewText`, `_pasteToHost`).
+
+- *Discovery.* `hello.features` has `compose` and `hello.commands` ends with `pasteDraft`. A
+  page without them has none of what follows: send a draft with `paste` (which also tells
+  the clipboard list), offer no clips or view text, and do not send `pasteToHost`.
+- *`command('pasteDraft', string)`* pastes the draft into the focused pane as `paste` does
+  (out of copy mode first, refused read-only, through xterm's paste: wrapped in
+  `ESC [200~` … `ESC [201~` when the program asked for bracketed paste, line ends sent as
+  CR) but the clipboard list is not told: a draft is not a clipboard, and the list is
+  shared through tmux with every browser. `true` when pasted; `false` for a non-string or
+  empty one, no pane, read-only, or before the page is up. Enter is not added: send
+  `command('key', { key: 'Enter' })` after it to run the line.
+- *`getClips()`* on `window.webtmuxHost` returns the clipboard list (the copy buffers,
+  newest first, entries that hold text only) as
+  `[{ "id": "7", "preview": "make test", "lines": 1, "chars": 9, "focused": true }]`:
+  `preview` is the first 200 characters, `id` a string. *`getClip(id)`* returns that entry's
+  whole text, or `null` for an id the list no longer has. Both are read at the moment of the
+  call (another browser's copy changes the list: read again rather than keep it).
+- *`getViewText()`* returns the focused view's text, `{ "kind": "reader", "text": "…" }`:
+  for a scrollback reader (`kind: "reader"`) its whole capture, for a live terminal
+  (`kind: "terminal"`) what the browser holds of it, which is the screen. Rows joined with
+  `\n`, trailing spaces trimmed, empty rows at the end dropped. `null` with no view.
+  For a pane's whole history, open a reader first (`runAction('tools.reader')`).
+- *`pasteToHost: true`* (profile): the page's paste actions — the touch bubble's Paste, the
+  bottom bar's, a clipboard entry's Paste in the sidebar, Ctrl/Cmd+V — do not paste; the page
+  posts `{ "type": "paste", "text": "…" }` instead, so the host can show the text in its
+  bar first. `text` is the entry's text for a clipboard entry, and `null` for the system
+  clipboard, which the host reads itself (the page does not read it then). Only `true`
+  turns it on; left out, or `false`, the page pastes as before. Never before `hello`. Since
+  `setProfile` replaces the whole profile, send it in every profile while the host wants it.
 
 #### Views
 

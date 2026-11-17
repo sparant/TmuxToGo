@@ -386,11 +386,77 @@ export class SplitManager {
     return true;
   }
 
+  // ---- the host's compose bar (host bridge feature `compose`) ------------------
+
+  // The host's draft (bridge `pasteDraft`): pasteFromHost's rules and xterm's paste
+  // (bracketed when the program asked for it, line ends as CR), but the clipboard list
+  // is NOT told — a draft the person typed is not a clipboard, and the list is shared
+  // through tmux with every browser.
+  pasteDraft(text, unit = this.focusedUnit) {
+    const s = String(text ?? '');
+    if (!s || !unit?.terminal) return false;
+    if (this.readOnly) { this.showNotice('Read-only server — pasting into a pane is off.'); return false; }
+    if (unit.inCopyMode) unit.exitCopyMode();
+    unit.terminal.paste(s);
+    return true;
+  }
+
+  // The clipboard list for the host (bridge `getClips`): the entries that hold text,
+  // newest first, each with a short preview and its size; `getClip(id)` has the text.
+  hostClips() {
+    return copyBuffers.entries.filter((e) => e.text).map((e) => {
+      const text = String(e.text);
+      return {
+        id: String(e.id),
+        preview: text.slice(0, 200),
+        lines: text.split('\n').length,
+        chars: text.length,
+        focused: e.id === copyBuffers.focusId,
+      };
+    });
+  }
+
+  hostClip(id) {
+    const entry = copyBuffers.entries.find((e) => String(e.id) === String(id));
+    return entry?.text ? String(entry.text) : null;
+  }
+
+  // The focused view's text for the host (bridge `getViewText`): a reader's whole
+  // capture, or what a live terminal holds (its screen and whatever xterm kept above
+  // it). Rows as text, trailing blanks trimmed, empty rows at the end dropped.
+  hostViewText() {
+    const view = this.focusedView;
+    const buf = view?.terminal?.buffer?.active;
+    if (!buf || typeof buf.getLine !== 'function') return null;
+    const rows = [];
+    for (let i = 0; i < buf.length; i++) {
+      const ln = buf.getLine(i);
+      rows.push(ln ? ln.translateToString(true) : '');
+    }
+    while (rows.length && !rows[rows.length - 1].trim()) rows.pop();
+    return { kind: this._isReaderPane(view) ? 'reader' : 'terminal', text: rows.join('\n') };
+  }
+
+  // With the host's profile field pasteToHost (feature `compose`) the page's paste
+  // actions hand the text to the host (its compose bar shows it first) instead of
+  // pasting: a cancelable window event that the installed bridge answers. `text` null
+  // means the system clipboard (the host reads its own). True when handed over.
+  _pasteToHost(text) {
+    const win = globalThis;
+    if (typeof win.dispatchEvent !== 'function' || typeof win.CustomEvent !== 'function') return false;
+    const ev = new win.CustomEvent('webtmux-host-paste', {
+      cancelable: true, detail: { text: typeof text === 'string' ? text : null },
+    });
+    win.dispatchEvent(ev);
+    return ev.defaultPrevented;
+  }
+
   // Paste the SYSTEM clipboard (what another app copied). Reading it is allowed
   // in a secure context (https, or localhost — the usual tunnel) from inside a
   // tap; iOS then shows its own small "Paste" confirmation. Where it is missing or
   // refused, the paste box takes the system's own Paste instead.
   pasteFromClipboard(unit = this.focusedUnit) {
+    if (this._pasteToHost(null)) return;
     const box = () => openPasteBox((text) => {
       if (this.pasteText(text, unit)) copyBuffers.pasted(text);
     });
@@ -410,6 +476,7 @@ export class SplitManager {
     const entry = copyBuffers.entries.find((e) => e.id === id);
     if (!entry?.text) return;
     copyBuffers.focus(id);
+    if (this._pasteToHost(entry.text)) { this._panelsAside(); return; }
     if (this.pasteText(entry.text)) copyBuffers.pasted(entry.text);
     this._panelsAside();
   }
