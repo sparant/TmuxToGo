@@ -1292,9 +1292,15 @@ export class WebtmuxPip extends LitElement {
       // frame's click: the label strip has no click of its own, and a click WebKit
       // withholds (or sends to a :hover it then leaves stuck) must not decide whether
       // the press's preview ends. The touch's compat events and click are cancelled.
+      // Lifted where no tile is on top (an edge, something drawn over it): no pick,
+      // and the touch's click goes where it falls, as before; the press's look ends.
+      if (!act.id) {
+        this._scrubSwallowClickUntil = 0;
+        if (this.manager?.hover?.source === SOURCE.TILE) this.manager.hover.cancel();
+        return;
+      }
       cancelTapTail();
-      if (act.id) this._activate(act.id);
-      else if (this.manager?.hover?.source === SOURCE.TILE) this.manager.hover.cancel();
+      this._activate(act.id);
       return;
     }
     if (act.kind === 'select') {

@@ -1595,10 +1595,16 @@ class WebtmuxExpose extends LitElement {
       // the click, which WebKit may withhold, leaving the press's preview up (the
       // Pinned tiles' rule, pip-overlay.js _scrubUp). Its compat events and click are
       // cancelled: a pick that closes Exposé must not click what was under it.
-      cancelTapTail();
+      // Lifted where no tile is on top: no pick, and the touch's click goes where it
+      // falls (the backdrop's closes Exposé), as before; the press's look ends.
       const rec = act.id ? this._recByKey(act.id) : null;
-      if (rec) this._selectWindow(rec.windowId, rec.session);
-      else this._endScrubPreview();
+      if (!rec) {
+        this._scrubSwallowClickUntil = 0;
+        this._endScrubPreview();
+        return;
+      }
+      cancelTapTail();
+      this._selectWindow(rec.windowId, rec.session);
       return;
     }
     if (act.kind === 'select') {
