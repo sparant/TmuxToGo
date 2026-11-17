@@ -27,6 +27,12 @@
 //   hosted-585   the same with hostSettings ['expose']: hello lists openSettings; a tap
 //     on the options button posts { type: 'openSettings', group: 'expose' } and opens
 //     no sheet; with nobody answering the request, the in-page sheet opens instead.
+//   half-tall    the fold turned (951×669 touch), Exposé in a TALL 440×635 panel region
+//     beside the hinge (README § Windows Mosaic, 3×3 (adaptive)): the Grid option reads
+//     "3×3 (adaptive)"; at 3×3 the tiles are 2 per row and 3 rows fill the grid
+//     (layout 2x3); at 2×2 they are 2×2 as before. region-585 is the WIDE half: 3×3
+//     lays out 3x2 there (3 per row, 2 rows fill). phone-382 and desk-1400 (Exposé over
+//     the whole window) keep 3×3.
 //   phone-382    382×678 touch, no host, Exposé over the whole screen: compact, one row,
 //     the sheet fits the screen's width; tiles taller than with the full header.
 //   desk-1400    1400×900 mouse, no host: the full header, unchanged — the same element
@@ -179,7 +185,7 @@ const view = (page) => page.evaluate(() => {
   const opts = sr?.querySelector('.opts');
   const tip = sr?.querySelector('.wt-tip');
   return {
-    open: !!ex?.open, region: !!ex?.region, density: ex?.density, compact: !!head?.classList.contains('compact'),
+    open: !!ex?.open, region: !!ex?.region, density: ex?.density, layout: ex?.getAttribute('layout') || null, compact: !!head?.classList.contains('compact'),
     head: R(head), backdrop: R(sr?.querySelector('.backdrop')), grid: gr, headKids, headAll,
     labels: [...(sr?.querySelectorAll('.head .sort .lbl') || [])].filter(vis).map((l) => l.textContent.trim()),
     keyHint: [...(sr?.querySelectorAll('.head kbd') || [])].some(vis),
@@ -222,8 +228,9 @@ const inside = (a, b) => !!a && !!b && a.x >= b.x - 1 && a.y >= b.y - 1 && a.r <
 const onlyFieldAndButton = (v) => JSON.stringify(v.headKids) === JSON.stringify(['filter-field', 'count', 'opts'])
   && v.labels.length === 0 && !v.keyHint;
 const rowsFill = (v) => {
-  // N equal rows (gap 8) fill the grid's height to within a few px.
-  const n = v.density;
+  // N equal rows (gap 8) fill the grid's height to within a few px; N is the layout's
+  // rows (3×3 adapts to 3x2 / 2x3 in a half), the density when there is no layout.
+  const n = v.layout ? Number(v.layout.split('x')[1]) : v.density;
   return v.grid && v.tileH > 0 && Math.abs(n * v.tileH + (n - 1) * 8 - v.grid.h) <= n + 2;
 };
 
@@ -244,8 +251,10 @@ async function regionPart(browser, errors) {
     onlyFieldAndButton(v) && v.field && v.opts, JSON.stringify({ kids: v.headKids, labels: v.labels, keyHint: v.keyHint }));
   check(`${label}: the button is named "Exposé options", id and part expose-options`,
     v.optsName === 'Exposé options' && v.optsId === 'expose-options' && v.optsPart === 'expose-options', JSON.stringify([v.optsName, v.optsId, v.optsPart]));
-  check(`${label}: ${v.density} rows of tiles fill the grid (tile ${v.tileW}×${v.tileH}, grid ${v.grid?.h}px, rows ${v.autoRows})`,
+  check(`${label}: ${v.layout} rows of tiles fill the grid (tile ${v.tileW}×${v.tileH}, grid ${v.grid?.h}px, rows ${v.autoRows})`,
     rowsFill(v) && v.grid.b >= reg.b - 12, JSON.stringify({ tileH: v.tileH, grid: v.grid, reg }));
+  check(`${label}: 3×3 (adaptive) in this wide half lays out 3 columns × 2 rows (layout ${v.layout}, ${v.perRow} per row)`,
+    v.density === 3 && v.layout === '3x2' && v.perRow === 3 && rowsFill(v), JSON.stringify({ density: v.density, layout: v.layout, perRow: v.perRow }));
   const before = await fullHeaderView(page);
   check(`${label}: taller tiles and more tile area than the full header (header ${before.head?.h}→${v.head?.h}px, tile height ${before.tileH}→${v.tileH}px, visible tile area ${before.area}→${v.area}px², whole rows ${before.fullRows}→${v.fullRows})`,
     !before.compact && v.tileH > before.tileH && v.area > before.area && v.head.h < before.head.h,
@@ -393,6 +402,54 @@ async function hostedPart(browser, errors) {
   await ctx.close();
 }
 
+// The fold turned: the panel half is tall, beside the hinge.
+const TURNED = {
+  vp: { width: 951, height: 669 },
+  profile: {
+    toolbar: 'recents', hostControls: ALL, hostInput: true,
+    insets: { top: 0, right: 0, bottom: 0, left: 0 },
+    panelRegion: { x: 511, y: 0, width: 440, height: 635 }, hinge: { x: 471, y: 0, width: 40, height: 669 },
+  },
+};
+
+async function halfTallPart(browser, errors) {
+  const label = 'half-tall';
+  const { ctx, page } = await newPage(browser, TOUCH(TURNED.vp), TURNED.profile, errors);
+  check(`${label}: showPanel('expose') answers true`, (await cmd(page, 'showPanel', 'expose')) === true);
+  await sleep(600);
+  await setExpose(page, DEFAULTS);
+  await sleep(1200);
+  const v = await view(page);
+  const reg = v.backdrop;
+  check(`${label}: Exposé is in the 440×635 region (a tall half)`, v.region && reg && reg.w === 440 && reg.h === 635, JSON.stringify({ region: v.region, box: reg }));
+  check(`${label}: 3×3 (adaptive) in a tall half lays out 2 columns × 3 rows (layout ${v.layout}, ${v.perRow} per row, tile ${v.tileW}×${v.tileH})`,
+    v.density === 3 && v.layout === '2x3' && v.perRow === 2 && rowsFill(v), JSON.stringify({ density: v.density, layout: v.layout, perRow: v.perRow, tileH: v.tileH, grid: v.grid }));
+  await page.locator('webtmux-expose .opts').tap();
+  await sleep(600);
+  const grid = await page.evaluate(() => {
+    const sr = document.querySelector('webtmux-expose')?.shadowRoot;
+    for (const s of sr?.querySelectorAll('.sheet .sort') || []) {
+      if (s.querySelector('.lbl')?.textContent.trim() !== 'Grid') continue;
+      return [...s.querySelectorAll('button')].map((b) => ({ t: b.textContent.trim(), on: b.classList.contains('active') }));
+    }
+    return null;
+  });
+  check(`${label}: the sheet's Grid options read 2×2 and 3×3 (adaptive), 3×3 (adaptive) chosen`,
+    JSON.stringify(grid) === JSON.stringify([{ t: '2×2', on: false }, { t: '3×3 (adaptive)', on: true }]), JSON.stringify(grid));
+  await page.screenshot({ path: `${SHOTS}/expose-half-tall.png`, clip: { x: reg.x, y: reg.y, width: reg.w, height: reg.h } });
+  const pressed = await pressSheet(page, 'Grid', '2×2');
+  await sleep(900);
+  const v2 = await view(page);
+  check(`${label}: 2×2 in the tall half is unchanged: 2 per row, 2 rows fill (layout ${v2.layout})`,
+    pressed && v2.density === 2 && v2.layout === '2x2' && v2.perRow === 2 && rowsFill(v2), JSON.stringify({ pressed, layout: v2.layout, perRow: v2.perRow }));
+  await pressSheet(page, 'Grid', '3×3 (adaptive)');
+  await sleep(900);
+  const v3 = await view(page);
+  check(`${label}: back to 3×3 (adaptive): 2x3 again, stored value 3`,
+    v3.density === 3 && v3.layout === '2x3' && (await storeExpose(page)).grid === 3, JSON.stringify({ layout: v3.layout, store: await storeExpose(page) }));
+  await ctx.close();
+}
+
 async function phonePart(browser, errors) {
   const label = 'phone-382';
   const vp = { width: 382, height: 678 };
@@ -404,7 +461,9 @@ async function phonePart(browser, errors) {
   const v = await view(page);
   check(`${label}: compact, one row ≤ ${HEADER_MAX}px (measured ${v.head?.h}px), filter and button only`,
     v.compact && v.head.h <= HEADER_MAX && onlyFieldAndButton(v), JSON.stringify({ head: v.head, kids: v.headKids }));
-  check(`${label}: ${v.density} rows of tiles fill the grid (tile ${v.tileW}×${v.tileH})`, rowsFill(v), JSON.stringify({ tileH: v.tileH, grid: v.grid }));
+  check(`${label}: ${v.layout} rows of tiles fill the grid (tile ${v.tileW}×${v.tileH})`, rowsFill(v), JSON.stringify({ tileH: v.tileH, grid: v.grid }));
+  check(`${label}: over the whole screen 3×3 stays 3×3 (layout ${v.layout}, ${v.perRow} per row)`,
+    v.layout === '3x3' && v.perRow === 3, JSON.stringify({ layout: v.layout, perRow: v.perRow }));
   const before = await fullHeaderView(page);
   check(`${label}: taller tiles and more tile area than the full header (header ${before.head?.h}→${v.head?.h}px, tile height ${before.tileH}→${v.tileH}px, visible tile area ${before.area}→${v.area}px², whole rows ${before.fullRows}→${v.fullRows})`,
     v.area > before.area && v.head.h < before.head.h && v.fullRows >= before.fullRows,
@@ -450,6 +509,8 @@ async function deskPart(browser, errors) {
     JSON.stringify(v.headAll) === JSON.stringify(['title', '', 'typehint', '', 'spacer', 'sort', 'sort', 'sort', 'sort'])
     && JSON.stringify(v.labels) === JSON.stringify(['Show', 'Search', 'Grid', 'Sort']) && v.keyHint, JSON.stringify(v.headAll));
   check(`${label}: tile rows from the CSS as before (no measured rows)`, v.autoRows === '', v.autoRows);
+  check(`${label}: over the whole window 3×3 stays 3×3 (layout ${v.layout}, ${v.perRow} per row)`,
+    v.layout === '3x3' && v.perRow === 3, JSON.stringify({ layout: v.layout, perRow: v.perRow }));
   if (process.env.EXPOSE_BASELINE) {
     const base = await look(process.env.EXPOSE_BASELINE);
     check(`${label}: the header's element structure and text equal the baseline component's`, base.struct === now.struct,
@@ -777,7 +838,7 @@ async function deskTilesPart(browser, errors) {
   const browser = await chromium.launch();
   const errors = [];
   const only = process.env.PARTS ? process.env.PARTS.split(',') : null;
-  const parts = [['region', regionPart], ['hosted', hostedPart], ['phone', phonePart], ['desk', deskPart],
+  const parts = [['region', regionPart], ['hosted', hostedPart], ['halftall', halfTallPart], ['phone', phonePart], ['desk', deskPart],
     ['tiles', tilesPart], ['phonetiles', phoneTilesPart], ['desktiles', deskTilesPart]];
   for (const [name, fn] of parts) {
     if (only && !only.includes(name)) continue;

@@ -22,7 +22,7 @@ import { matchesWords, appendChar, backspace, phraseText } from '../search.js';
 import { stateStore } from '../state-store.js';
 import { settings } from '../settings-registry.js';
 import { xtermTheme, loadTheme } from '../term-theme.js';
-import { GRID_SIZES, DEFAULT_GRID, normalizeGrid } from '../expose-density.js';
+import { GRID_SIZES, DEFAULT_GRID, normalizeGrid, gridLabel, gridShape } from '../expose-density.js';
 import { exposeCompact, exposeNonDefault, EXPOSE_DEFAULTS } from '../expose-compact.js';
 import {
   paintWorkClass, workLabel, workTip, WORK_LEGEND,
@@ -65,6 +65,10 @@ class WebtmuxExpose extends LitElement {
     // 3 => 3×3 (9). Reflected so the grid CSS above can key off it. Overflow
     // still scrolls — this only controls how many fit on screen at once.
     density: { type: Number, reflect: true },
+    // What the grid lays out, "<cols>x<rows>" (expose-density.js gridShape): the
+    // density's N×N block, except 3×3 in half the window, which is 3x2 (a wide half)
+    // or 2x3 (a tall half). Reflected; the grid CSS keys off it. Set in willUpdate.
+    layout: { type: String, reflect: true },
     _sort: { state: true }, // 'session' | 'recent'
     // The live type-ahead filter phrase (display form, e.g. "cla 2"). Reactive so
     // the header re-renders as you type. The word list backing it is _searchWords.
@@ -126,8 +130,8 @@ class WebtmuxExpose extends LitElement {
     }
     :host([region]) .head { margin-bottom: 8px; gap: 10px; }
     :host([region]) .grid { gap: 8px; }
-    :host([region][density='2']) .grid { grid-auto-rows: max(110px, calc((var(--wt-panel-h, 100vh) - var(--wt-ex-chrome, 110px)) / 2)); }
-    :host([region][density='3']) .grid { grid-auto-rows: max(90px, calc((var(--wt-panel-h, 100vh) - var(--wt-ex-chrome, 110px)) / 3)); }
+    :host([region][layout$='x2']) .grid { grid-auto-rows: max(110px, calc((var(--wt-panel-h, 100vh) - var(--wt-ex-chrome, 110px)) / 2)); }
+    :host([region][layout$='x3']) .grid { grid-auto-rows: max(90px, calc((var(--wt-panel-h, 100vh) - var(--wt-ex-chrome, 110px)) / 3)); }
     .head {
       color: var(--wt-c-cfd8ff, #cfd8ff);
       font: 13px/1.4 Menlo, Monaco, monospace;
@@ -220,7 +224,8 @@ class WebtmuxExpose extends LitElement {
        the shrunken height across ALL rows (squashing 37 tiles into one screen).
        A fixed row track can't be distributed away, so the extra rows overflow
        and scroll as intended. min-height:0 keeps it the scroller. The column
-       count and row height key off the reflected density="N" attribute below. */
+       count and row height key off the reflected layout="<cols>x<rows>" attribute
+       below (the density's N×N, or 3x2 / 2x3 for 3×3 in half the window). */
     .grid {
       flex: 1 1 auto;
       min-height: 0;
@@ -236,14 +241,10 @@ class WebtmuxExpose extends LitElement {
        else in the overlay (search, sort, the live thumbnails) still works. */
     :host([readonly]) .tile { opacity: 0.55; }
 
-    :host([density='2']) .grid {
-      grid-template-columns: repeat(2, 1fr);
-      grid-auto-rows: max(200px, calc((100vh - 120px) / 2));
-    }
-    :host([density='3']) .grid {
-      grid-template-columns: repeat(3, 1fr);
-      grid-auto-rows: max(200px, calc((100vh - 120px) / 3));
-    }
+    :host([layout^='2x']) .grid { grid-template-columns: repeat(2, 1fr); }
+    :host([layout^='3x']) .grid { grid-template-columns: repeat(3, 1fr); }
+    :host([layout$='x2']) .grid { grid-auto-rows: max(200px, calc((100vh - 120px) / 2)); }
+    :host([layout$='x3']) .grid { grid-auto-rows: max(200px, calc((100vh - 120px) / 3)); }
     .tile {
       cursor: pointer;
       border: 2px solid transparent;
@@ -701,9 +702,11 @@ class WebtmuxExpose extends LitElement {
               ${GRID_SIZES.map((n) => html`
                 <button
                   class=${this.density === n ? 'active' : ''}
-                  title=${`Show ${n * n} windows per screen (remembered)`}
+                  title=${n === 3
+                    ? 'Show 9 windows per screen, or 6 (3×2 or 2×3) when Exposé has half the screen (remembered)'
+                    : `Show ${n * n} windows per screen (remembered)`}
                   @click=${() => this.setDensity(n)}
-                >${n}×${n}</button>
+                >${gridLabel(n)}</button>
               `)}
             </span>
           </span>
@@ -839,7 +842,7 @@ class WebtmuxExpose extends LitElement {
     if (!grid) return;
     let want = '';
     if (this.open && this._compact && grid.clientHeight > 0) {
-      const n = normalizeGrid(this.density);
+      const n = this._shape().rows;
       const gap = parseFloat(getComputedStyle(grid).rowGap) || 0;
       want = `${Math.max(COMPACT_MIN_ROW, Math.floor((grid.clientHeight - gap * (n - 1)) / n))}px`;
     }
@@ -947,7 +950,9 @@ class WebtmuxExpose extends LitElement {
   updated(changed) {
     // Into or out of the region: every tile's frame changed size.
     // So did a host taking the settings over or giving them back (the header's height).
+    // And the layout (3×3 adapting to a half box, or back).
     if (((changed.has('region') && changed.get('region') !== undefined)
+        || (changed.has('layout') && changed.get('layout') !== undefined)
         || (changed.has('hostSettings') && changed.get('hostSettings') !== undefined)) && this.open) {
       requestAnimationFrame(() => { for (const rec of this._tiles) this._rescale(rec); });
     }
@@ -969,6 +974,21 @@ class WebtmuxExpose extends LitElement {
     }
     this._fitRows();
     if (this._sheet) this._placeSheet();
+  }
+
+  // The grid's columns × rows for the stored size in Exposé's measured box (the
+  // backdrop: the viewport, or the panel region) against the window (expose-density.js).
+  _shape() {
+    return gridShape(normalizeGrid(this.density), {
+      width: this._box?.w || 0, height: this._box?.h || 0,
+      viewWidth: Math.round(globalThis.innerWidth || 0), viewHeight: Math.round(globalThis.innerHeight || 0),
+    });
+  }
+
+  willUpdate() {
+    const { cols, rows } = this._shape();
+    const layout = `${cols}x${rows}`;
+    if (this.layout !== layout) this.layout = layout;
   }
 
   // Open / close. The chord and the trackpad only ever do this — the grid size is a

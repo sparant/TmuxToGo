@@ -153,7 +153,13 @@ A Mac-style Exposé of every window, 9 (or 4) at a time. Filter by name, scroll 
 ![Exposé replayed: Ctrl+Alt+F opens the mosaic at 3×3, the header's Grid toggle switches to 2×2 and back, typing filters by name, Enter switches the focused view](screenshots/expose.gif)
 
 - Ctrl+Alt+F (tmux's `f`, find-window) opens it across every session; press again to close. On a Mac, spread two fingers on the trackpad to open, pinch to close.
-- **Grid** in the header picks 3×3 (default) or 2×2, and is remembered.
+- **Grid** in the header picks 3×3 (default) or 2×2, and is remembered. 3×3 is labelled
+  **3×3 (adaptive)**: when Exposé has only part of the window — the panel half of a split (a
+  host's `panelRegion`, portrait or landscape) — nine tiles are too small, so it shows six,
+  shaped to the half. The rule is measured, not by device: Exposé's box is a *half* when its
+  area is under 60% of the window's; a half taller than it is wide gets 2 columns × 3 rows,
+  any other half 3 columns × 2 rows. Full-screen Exposé stays 3×3, 2×2 is always 2×2, and the
+  stored value stays `3` (`expose.grid`), so existing settings keep working.
 - Where room is short — a panel region, a box under 600 px high or 700 px wide, or a touch
   screen — the header is one row: the filter field, the count and an options button (⚙ sliders,
   "Exposé options"). Show, Search, Grid and Sort are in the sheet it opens over the tiles (×, a
@@ -1816,7 +1822,8 @@ same value are the same write and the same message.
   list probed in this browser): draw from the latest.
 - *Exposé* (group `expose`): `expose.statusFilter` (Show: `all`, `working`, `background`,
   `attention`, `idle`), `expose.searchBuffers` (Search: `false` names, `true` names
-  and output), `expose.grid` (`2` or `3`, the N of N×N), `expose.sort` (`session`, `recent`);
+  and output), `expose.grid` (`2` or `3`, the N of N×N; `3` is labelled "3×3 (adaptive)" and
+  lays out 3×2 or 2×3 in half the window, see *Windows Mosaic*), `expose.sort` (`session`, `recent`);
   all `shared`; none is `inView` (Show was, until the compact header). Exposé draws a compact
   header — one row: the filter field, the count and an options button (`id`/`part`
   `expose-options`, named "Exposé options") — in a panel region, in a box under 600 px high or

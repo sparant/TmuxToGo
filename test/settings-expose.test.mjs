@@ -36,7 +36,7 @@ test('the four entries: ids, kinds, scope, none inView (the compact header draws
   ]);
   assert.deepEqual(e[0].options.map((o) => o.value), STATUS_FILTERS.map((f) => f.id));
   assert.deepEqual(e[1].options.map((o) => o.value), [false, true]);
-  assert.deepEqual(e[2].options, [{ value: 2, label: '2×2' }, { value: 3, label: '3×3' }]);
+  assert.deepEqual(e[2].options, [{ value: 2, label: '2×2' }, { value: 3, label: '3×3 (adaptive)' }]);
   assert.deepEqual(e[3].options.map((o) => o.value), ['session', 'recent']);
 });
 

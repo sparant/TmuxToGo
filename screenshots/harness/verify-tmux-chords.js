@@ -75,7 +75,7 @@ async function main() {
   await press('f');
   x = await expose();
   check('the chosen 2×2 is remembered on reopen', x.open && x.grid === 2, JSON.stringify(x));
-  await clickGrid('3×3'); await sleep(600);
+  await clickGrid('3×3 (adaptive)'); await sleep(600);
   await press('f');
   await pinch(+1);
   x = await expose();

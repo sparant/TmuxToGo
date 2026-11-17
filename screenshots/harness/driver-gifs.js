@@ -213,7 +213,7 @@ const clearLights = () => {
       await b.hover(); await sleep(500); await b.click(); await sleep(1800);
     };
     await grid('2×2');
-    await grid('3×3');
+    await grid('3×3 (adaptive)');
     await page.mouse.move(640, 500);
     await page.keyboard.type('logs', { delay: 260 });
     await sleep(1400);

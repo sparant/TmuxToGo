@@ -8,7 +8,7 @@
 // filter and an options button (the user: "we only need the type filter visible"), so
 // a host that takes the group over draws Show too (the button opens its settings).
 import { STATUS_FILTERS, normalizeStatusFilter } from '../stoplight.js';
-import { GRID_SIZES, normalizeGrid } from '../expose-density.js';
+import { GRID_SIZES, normalizeGrid, gridLabel } from '../expose-density.js';
 
 const section = (deps) => deps?.stateStore?.section?.('expose') || {};
 
@@ -56,10 +56,10 @@ export const exposeGroup = Object.freeze({
     {
       id: 'expose.grid',
       label: 'Grid',
-      help: 'How many windows fit on one screen.',
+      help: 'How many windows fit on one screen. 3×3 (adaptive) shows 3×2 or 2×3 when Exposé has half the screen.',
       kind: 'choice',
       scope: 'shared',
-      options: GRID_SIZES.map((n) => ({ value: n, label: `${n}×${n}` })),
+      options: GRID_SIZES.map((n) => ({ value: n, label: gridLabel(n) })),
       read: readGrid,
       write: (deps, v) => patch(deps, 'grid', v, readGrid(deps)),
     },
