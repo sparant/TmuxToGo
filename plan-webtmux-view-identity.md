@@ -1,6 +1,6 @@
 # plan-2026-11-16-webtmux-view-identity — independent views, page side (phase 1 of DESIGN-multiwindow)
 
-**Status:** IN PROGRESS — 8 of 9 tasks — 2026-11-16
+**Status:** COMPLETE — 9 of 9 tasks — 2026-11-16 (landing is the operator's)
 **Kind:** plan
 **ETA:** T+7h (work 6h 20m, wait 40m; range T+6h–T+10h); launch: 2026-11-16
 
@@ -48,7 +48,7 @@ and `state.views` counts the windows no view shows. Enables phase 3 (app windows
 - The regression drivers listed in the brief keep their baseline counts.
 
 ## Next
-3.3–3.4: regression drivers via verify-page.sh (after the commit), report. 2026-11-16.
+Nothing — complete. The operator verifies and lands `feat/view-identity`.
 
 ## Dependencies
 None blocking. Overlaps (shared files, edits kept additive; whoever lands second rebases):
@@ -82,8 +82,8 @@ Stop if creation fails. Landing is the operator's (not this plan's executor).
 
 - [x] 3.1 (P0, work 1h 30m, T+5h; actual T+4h 30m) `screenshots/harness/verify-views.js` (A, B, C on one tmux server).
 - [x] 3.2 (P0, work 40m, T+5h 40m; actual T+5h) Break modes: run the driver against deliberately broken builds, record which checks go red.
-- [ ] 3.3 (P0, wait 40m, T+6h 20m) Regression drivers, Go tests, verify-assets.
-- [ ] 3.4 (P0, work 40m, T+7h) Commit; report to the operator (who lands).
+- [x] 3.3 (P0, wait 40m, T+6h 20m; actual T+6h 40m) Regression drivers, Go tests, verify-assets.
+- [x] 3.4 (P0, work 40m, T+7h; actual T+7h) Commit; report to the operator (who lands).
 
 ## Trade-offs and decisions
 - View id from the URL (`?view=`), not the init profile: known synchronously before the first terminal attaches, survives a reload, and is the general form a desktop browser could use later; gated on the host handler being present (`pageViewId` in view-identity.js is the one gate).
@@ -101,3 +101,4 @@ Stop if creation fails. Landing is the operator's (not this plan's executor).
 - 2026-11-16: worktree created at 5c74545; node baseline 1185/1185; design read; plan written.
 - 2026-11-16: 1.1–3.1 done. Deviations: STALE 90 s (not 45: background tabs beat about once a minute); a small Go change after all — the launcher's attach script joins a held session name instead of failing under `set -e` (a view's stable name makes that reachable on reload; real-tmux test added, red without the fix). verify-views 33/33; node 1203/1203; go ok.
 - 2026-11-16: break modes all red — gate 14/33, ungate 27/33, section 18/33, occupy 24/33, beat 32/33; driver gained the empty-state case.
+- 2026-11-16: regression (verify-page.sh): node 1203/1203, go ok, host-input 354, host-settings 179, panel-region 160, panel-last-used 77, split-view 52, split-mirror 7, split-window-close 16, state-sync 13, reconnect-restore 7, recents-sync and pip-sync all pass, phone-width 49. The new empty-state case found "New window" targeting the base session (moved the primary view): fixed (c21982c); host-bridge 169→171 after adding focusView to its expected profile (base 171). Final: verify-views 35/35, host-bridge 171/171.
