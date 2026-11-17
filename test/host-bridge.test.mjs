@@ -123,9 +123,9 @@ test('hello carries the version, every command and the state the toolbar drew', 
   assert.equal(h.msgs.length, 1);
   assert.deepEqual(h.msgs[0], {
     type: 'hello', bridge: 2,
-    commands: ['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw', 'setExpose', 'setPreviewShown'],
-    features: ['profileEcho', 'statusOpen', 'sidebarMode', 'overlayState'],
-    state: { copyMode: true, bufferCount: 3, sidebarOpen: true, toolsOpen: false, previewCount: 2, previewHidden: false, link: 'slow', panel: null, statusOpen: false, inputTarget: 'none', exposeOpen: false },
+    commands: ['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw', 'setExpose', 'setPreviewShown', 'setLastUsed'],
+    features: ['profileEcho', 'statusOpen', 'sidebarMode', 'overlayState', 'lastUsedOverlay'],
+    state: { copyMode: true, bufferCount: 3, sidebarOpen: true, toolsOpen: false, previewCount: 2, previewHidden: false, link: 'slow', panel: null, statusOpen: false, inputTarget: 'none', exposeOpen: false, lastUsedOpen: false },
     profile: { toolbar: 'full', hostControls: [], insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null, blocked: [], hostInput: false, sidebar: 'saved', toolbarPlace: 'terminals', toolbarHidden: false },
     layout: null,
   });
@@ -231,7 +231,7 @@ test('with panels injected: profile, showPanel, attach and state.panel go to the
   assert.deepEqual(root.vars, {});
   assert.deepEqual(seen.applied.at(-1).panelRegion, region);
   assert.equal(h.msgs[0].type, 'hello');
-  assert.deepEqual(h.msgs[0].features, ['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState'], 'hello advertises the panel region (and the later additions)');
+  assert.deepEqual(h.msgs[0].features, ['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay'], 'hello advertises the panel region (and the later additions)');
   assert.equal(h.msgs[0].state.panel, 'none');
   assert.equal(b.command('showPanel', 'sidebar'), true);
   assert.equal(b.command('showPanel', { name: 'expose' }), true);
@@ -262,8 +262,9 @@ test('panelRegion and hinge are stored on the profile', () => {
 test('readState maps the toolbar to the fields', () => {
   assert.deepEqual(readState({ toolbar: { collapsed: true, linkState: 'lost', bufferCount: 1 } }), {
     copyMode: false, bufferCount: 1, sidebarOpen: false, toolsOpen: false, previewCount: 0, previewHidden: false, link: 'lost', panel: null, statusOpen: false,
-    inputTarget: 'none', exposeOpen: false,
+    inputTarget: 'none', exposeOpen: false, lastUsedOpen: false,
   });
+  assert.equal(readState({ toolbar: {}, lastUsedPanel: { overlayOpen: true } }).lastUsedOpen, true);
   assert.equal(readState({ toolbar: {}, expose: { open: true } }).exposeOpen, true);
   assert.equal(readState({ toolbar: { linkState: 'weird' } }).link, 'live');
   assert.equal(readState({ toolbar: {}, sidebar: { collapsed: false } }).sidebarOpen, true);
@@ -287,7 +288,7 @@ test('changes in one frame are one state message, and only when something change
   assert.equal(h.msgs.length, 2);
   assert.deepEqual(h.msgs[1], {
     type: 'state',
-    state: { copyMode: true, bufferCount: 2, sidebarOpen: false, toolsOpen: false, previewCount: 1, previewHidden: true, link: 'live', panel: null, statusOpen: false, inputTarget: 'none', exposeOpen: false },
+    state: { copyMode: true, bufferCount: 2, sidebarOpen: false, toolsOpen: false, previewCount: 1, previewHidden: true, link: 'live', panel: null, statusOpen: false, inputTarget: 'none', exposeOpen: false, lastUsedOpen: false },
   });
   // A render that changed nothing the host sees (the activity spinner) schedules nothing.
   set({ activity: 5 });
@@ -1094,4 +1095,59 @@ test('setPreviewShown in a panel region brings the preview in, and hiding it emp
   assert.equal(b.command('setPreviewShown', false), true);
   assert.deepEqual(shown, ['preview', 'none']);
   assert.equal(manager.pip.hidden, true);
+});
+
+// ---- lastUsedOverlay: setLastUsed, state.lastUsedOpen ---------------------------------
+
+// The "Last used" element as far as the bridge drives it (the real one announces
+// webtmux-last-used-open, which installHostBridge turns into overlayChanged()).
+const lastUsedFake = (b) => ({
+  overlayOpen: false, shown: 0,
+  showOverlay() { this.overlayOpen = true; this.shown++; b?.overlayChanged(); },
+  hide() { this.overlayOpen = false; b?.overlayChanged(); },
+});
+
+test('setLastUsed opens and closes the Last used overlay outside a region; lastUsedOpen follows', async () => {
+  const h = recorder();
+  const f = frames();
+  const { manager } = fakePage();
+  const b = createHostBridge({ handler: h, schedule: f.schedule });
+  let made = 0;
+  manager.ensureLastUsedPanel = () => { made++; manager.lastUsedPanel ||= lastUsedFake(b); return manager.lastUsedPanel; };
+  b.attach(manager);
+  await tick();
+  assert.ok(h.msgs[0].features.includes('lastUsedOverlay'));
+  assert.ok(h.msgs[0].commands.includes('setLastUsed'));
+  assert.equal(h.msgs[0].state.lastUsedOpen, false);
+  assert.equal(b.command('setLastUsed', false), true, 'closed already: true, nothing made');
+  assert.equal(made, 0);
+  assert.equal(b.command('setLastUsed', true), true);
+  f.run();
+  assert.equal(h.msgs.at(-1).state.lastUsedOpen, true);
+  // A pick (or Escape, or a tap outside) closes it in the page: state follows.
+  manager.lastUsedPanel.hide();
+  f.run();
+  assert.equal(h.msgs.at(-1).state.lastUsedOpen, false);
+  b.command('setLastUsed', true);
+  assert.equal(b.command('setLastUsed', false), true);
+  assert.equal(manager.lastUsedPanel.overlayOpen, false);
+  for (const bad of [undefined, 'true', 1]) assert.equal(b.command('setLastUsed', bad), false);
+});
+
+test('setLastUsed answers false in a panel region (showPanel lastUsed is the way there) and without the element', async () => {
+  const h = recorder();
+  const { manager } = fakePage();
+  const panels = { panel: 'none', echo: null, apply() {}, attach() {}, show() { return true; } };
+  const b = createHostBridge({ handler: h, schedule: frames().schedule, panels });
+  manager.ensureLastUsedPanel = () => (manager.lastUsedPanel ||= lastUsedFake(b));
+  b.attach(manager);
+  await tick();
+  assert.equal(b.command('setLastUsed', true), false);
+  assert.equal(manager.lastUsedPanel, undefined, 'nothing made');
+  panels.panel = null;   // the region gone
+  assert.equal(b.command('setLastUsed', true), true);
+  const plain = fakePage();
+  const b2 = createHostBridge({ handler: recorder(), schedule: frames().schedule });
+  b2.attach(plain.manager);
+  assert.equal(b2.command('setLastUsed', true), false, 'a page without the element');
 });

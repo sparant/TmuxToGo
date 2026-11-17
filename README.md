@@ -1272,14 +1272,15 @@ nothing version 1 defined. This page says `bridge: 2`.
     ```json
     { "type": "hello", "bridge": 2,
       "commands": ["toggleSidebar", "toggleCopyMode", "toggleTools", "openStatus", "showPanel",
-                   "key", "text", "paste", "setExpose", "setPreviewShown"],
+                   "key", "text", "paste", "setExpose", "setPreviewShown", "setLastUsed"],
       "features": ["panelRegion", "profileEcho", "statusOpen", "blocked", "sidebarMode",
                    "toolbarPlace", "panelLastUsed", "toolbarSpan", "toolbarHidden", "overlayState",
-                   "settings", "openSettings", "theme"],
+                   "lastUsedOverlay", "settings", "openSettings", "theme"],
       "theme": { "name": "linen", "dark": false, "background": "#f5efe3", "…": "…" },
       "state": { "copyMode": false, "bufferCount": 0, "sidebarOpen": false, "toolsOpen": false,
                  "previewCount": 0, "previewHidden": false, "link": "live", "panel": null,
-                 "statusOpen": false, "inputTarget": "terminal", "exposeOpen": false },
+                 "statusOpen": false, "inputTarget": "terminal", "exposeOpen": false,
+                 "lastUsedOpen": false },
       "profile": { "toolbar": "recents", "hostControls": ["status", "tools", "mode", "sidebar"],
                    "insets": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
                    "panelRegion": null, "hinge": null,
@@ -1306,7 +1307,9 @@ nothing version 1 defined. This page says `bridge: 2`.
     the *Last used* panel; with `panelRegion`), `toolbarSpan` (`toolbarPlace: 'span'`;
     see *Toolbar across the split*), `toolbarHidden` (the profile field acts; see
     *Toolbar hidden*) and `overlayState` (the `setExpose` and `setPreviewShown` commands and
-    the `exposeOpen` state field; see *Overlays on and off*). A page without
+    the `exposeOpen` state field; see *Overlays on and off*) and `lastUsedOverlay` (the
+    `setLastUsed` command and the `lastUsedOpen` state field; see *Last used as an
+    overlay*). A page without
     one of them in `features` lacks it: no `profile` message, no `statusOpen` in the state
     (treat it as unknown), `blocked` is ignored (send `insets` that clear the
     obstacles instead), `sidebar` is ignored (the sidebar follows the user's saved
@@ -1316,7 +1319,9 @@ nothing version 1 defined. This page says `bridge: 2`.
     taken as `'terminals'` (the row stays above the terminals), and `toolbarHidden` is
     ignored (the row stays: cover it, as before), and without `overlayState` the two
     commands answer `false` and there is no `exposeOpen` (press the ⌃⌥F / ⌃⌥H chords
-    with `key` instead, and treat the overlay's state as unknown).
+    with `key` instead, and treat the overlay's state as unknown); without
+    `lastUsedOverlay`, `setLastUsed` answers `false` (do not offer Last used outside a
+    region).
   - `state`, whenever one of the fields changes, by any route (the page's own buttons, a
     keyboard chord, tmux, the server, or a command): at most one per animation frame (with
     a 100 ms fallback while no frames are drawn), never one equal to the last one sent, and
@@ -1354,7 +1359,9 @@ tap outside the menu; the page has no Escape key binding for it), `inputTarget` 
 `field`, `terminal` or `none` — where typing goes; see *Input*), `exposeOpen` (feature
 `overlayState`: Exposé is open, full screen or as the panel region's panel, whatever opened
 it; it goes `false` however it closes, the user's Escape, tile pick or backdrop tap
-included).
+included), `lastUsedOpen` (feature `lastUsedOverlay`: the *Last used* tiles are open as an
+overlay; in a panel region they are the panel instead, `panel: "lastUsed"`, and this stays
+`false`).
 
 **Profile fields.**
 
@@ -1416,7 +1423,8 @@ shows a web view it kept off screen again, so every terminal re-fits and tmux re
 page will. The page does the same by itself when it becomes visible again
 (`visibilitychange`, `pageshow` from the back/forward cache), and never fits a terminal to,
 or sends tmux, a size below 10 columns or 3 rows (a box that collapsed while off screen). Feature `overlayState`: `setExpose(open)` and `setPreviewShown(shown)` (see
-*Overlays on and off*).
+*Overlays on and off*). Feature `lastUsedOverlay`: `setLastUsed(open)` (see *Last used as
+an overlay*).
 
 **Panel region.** For a screen split in two (an open foldable: terminals in one half, a
 panel in the other, a hinge between). Code: `resources/js/panel-region.js` (geometry),
@@ -1563,6 +1571,25 @@ instead of pressing the chords blind. Code: `resources/js/host-bridge.js`.
   `false` for a non-boolean. The preview is on screen when `previewCount > 0` and
   `previewHidden` is `false`. With a panel region, showing also brings the preview into the
   region, and hiding empties the region when the preview is its panel.
+
+**Last used as an overlay** (feature `lastUsedOverlay`). For a layout with no panel region
+(the closed phone, a flat landscape screen) where the host's button should show the *Last
+used* tiles over the terminal. It is the same component as the panel (`showPanel('lastUsed')`)
+in another placement. Code: `resources/js/components/last-used-panel.js`.
+
+- *`command('setLastUsed', true | false)`* opens or closes it. `true` when it is now as
+  asked (also when it already was); `false` for a non-boolean, and while the profile has a
+  usable `panelRegion` (use `showPanel('lastUsed')` there). Opening it closes an open
+  Exposé; Exposé opening closes it; a panel region coming closes it.
+- *Placement*: over the terminal area inside the host's `insets`, under the toolbar row (the
+  box the floating chrome keeps to, so off `blocked` rectangles too), on a dimmed scrim. The
+  same tiles, order, grid, paging and dots as the panel: six a page (2×3 at 382×678 and at
+  867×669), further pages to the right, nothing scrolls vertically.
+- *A picker*: a tap on a tile selects that window as the panel's tap does, and closes the
+  overlay. Escape, a tap on the scrim (outside the tiles' box) or on the gaps between tiles
+  closes it without a pick. The tiles' slides (scrub, flick) are the panel's. The keyboard
+  stays where it was.
+- *`lastUsedOpen`* (state) follows every opening and closing, by any route.
 
 **Blocked rectangles.** For obstacles that are not a whole edge: a camera housing, a lens, a
 cut-out, when the app lets the web view draw under them. Before this the only tool was

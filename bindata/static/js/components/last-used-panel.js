@@ -36,6 +36,15 @@
 //
 // It writes nothing to the shared store: _persist and _applyPersisted are no-ops and
 // selecting a window writes only what selecting a window always writes.
+//
+// AS AN OVERLAY (showOverlay(); the host bridge's setLastUsed, outside a panel region):
+// the same element, tiles, paging and dots, placed over the terminal area inside the
+// host's insets (the box Exposé keeps to, under the toolbar row) on a dimmed scrim,
+// instead of in the region (`overlay` reflected; only the placement and what ends it
+// differ). There it is a picker: a tap on a tile selects that window and CLOSES it;
+// Escape, a tap on the scrim or on the gaps between tiles closes it; Exposé opening
+// closes it. It announces opening and closing (webtmux-last-used-open) so the bridge's
+// state.lastUsedOpen follows. A panel region coming takes it away (panel-host.js).
 import { html, css } from 'lit';
 import { WebtmuxPip } from './pip-overlay.js';
 import { BAR } from '../preview-slots.js';
@@ -54,6 +63,8 @@ class WebtmuxLastUsed extends WebtmuxPip {
     ...WebtmuxPip.properties,
     _page: { state: true },
     _count: { state: true },
+    // Placed as an overlay over the terminal area rather than in the panel region.
+    overlay: { type: Boolean, reflect: true },
   };
 
   static styles = [...WebtmuxPip.styles, css`
@@ -91,11 +102,31 @@ class WebtmuxLastUsed extends WebtmuxPip {
       background: var(--wt-c-2c5a94, #2c5a94);
     }
     .dot.on::before { background: var(--wt-c-4fd6ff, #4fd6ff); }
+
+    /* As an overlay (showOverlay): over the terminal area inside the host's insets —
+       under the toolbar row, kept off blocked rectangles by the same variables every
+       floating panel uses — above a scrim whose tap closes it. */
+    .scrim { display: none; }
+    :host([overlay]) .scrim {
+      display: block; position: fixed; inset: 0; z-index: 199;
+      background: rgba(var(--wt-c-0a0c18-rgb, 10, 12, 24), 0.6);
+    }
+    :host([overlay]) .bar[edge='region'] {
+      left: var(--wt-host-inset-left, 0px);
+      top: calc(var(--wt-toolbar-h, 44px) + var(--wt-host-inset-top, 0px));
+      right: var(--wt-host-inset-right, 0px);
+      bottom: var(--wt-host-inset-bottom, 0px);
+      width: auto; height: auto;
+      padding-bottom: 0;
+      z-index: 200;
+      border-width: 1px 0 0 0;
+    }
   `];
 
   constructor() {
     super();
     this.placement = 'region';
+    this.overlay = false;
     this.active = false;
     this.home = null;          // where it is put while shown (the manager's container)
     this._order = [];          // [{id, session, name, index}] the switcher's windows
@@ -116,25 +147,93 @@ class WebtmuxLastUsed extends WebtmuxPip {
     };
   }
 
-  // ---- shown / hidden (panel-host.js) -----------------------------------------
+  // ---- shown / hidden (panel-host.js in the region; showOverlay outside it) ----
 
-  show() {
-    if (this.active) return;
+  // In the panel region (panel-host.js), or — `overlay` — over the terminal area. Shown
+  // already in the other placement: it moves there, its tiles kept.
+  show(overlay = false) {
+    const ov = !!overlay;
+    if (this.active) {
+      if (this.overlay === ov) return;
+      this.overlay = ov;
+      this._watchOverlay(ov);
+      this._announce();
+      this.regionResized();
+      return;
+    }
     this.active = true;
+    this.overlay = ov;
     this._page = 0;
     this._heldUntil = 0;
     if (this.home && !this.isConnected) this.home.appendChild(this);
     this.refreshOrder(true);
+    this._watchOverlay(ov);
+    if (ov) this._announce();
+  }
+
+  // The overlay: one picker over the terminal, so an open Exposé goes.
+  showOverlay() {
+    const ex = this.manager?.expose;
+    if (ex?.open && !ex.region) ex.closeOverlay();
+    this.show(true);
   }
 
   hide() {
     if (!this.active) return;
+    const wasOverlay = this.overlay;
     this.active = false;
+    this.overlay = false;
+    this._watchOverlay(false);
     this._order = [];
     this._count = 0;
     this._wins = [];
     this._changed();
     if (this.isConnected) this.remove();
+    if (wasOverlay) this._announce();
+  }
+
+  // Open as an overlay (what the host bridge's state.lastUsedOpen reports).
+  get overlayOpen() { return this.active && this.overlay; }
+
+  _announce() {
+    try {
+      window.dispatchEvent(new CustomEvent('webtmux-last-used-open', { detail: { open: this.overlayOpen } }));
+    } catch (e) { /* no window */ }
+  }
+
+  // While it is an overlay: Escape closes it, Exposé opening closes it, and a resize
+  // re-lays the pages out (in the region panel-host.js calls regionResized).
+  _watchOverlay(on) {
+    if (on && !this._ovWatch) {
+      const key = (e) => {
+        if (e.key !== 'Escape' || !this.overlayOpen) return;
+        e.preventDefault();
+        e.stopPropagation();
+        this.hide();
+      };
+      const expose = (e) => { if (e?.detail?.open) this.hide(); };
+      const resize = () => this.regionResized();
+      window.addEventListener('keydown', key, true);
+      window.addEventListener('webtmux-expose-open', expose);
+      window.addEventListener('resize', resize);
+      this._ovWatch = () => {
+        window.removeEventListener('keydown', key, true);
+        window.removeEventListener('webtmux-expose-open', expose);
+        window.removeEventListener('resize', resize);
+      };
+    } else if (!on && this._ovWatch) {
+      this._ovWatch();
+      this._ovWatch = null;
+    }
+  }
+
+  // A tap on the overlay that is not on a tile or the dots (the gaps, the empty note):
+  // closes it, as the scrim does.
+  _onBarClick(e) {
+    if (!this.overlayOpen || Date.now() < this._noClickUntil) return;
+    const path = e.composedPath ? e.composedPath() : [];
+    if (path.some((n) => n?.classList?.contains?.('ptile') || n?.classList?.contains?.('dots'))) return;
+    this.hide();
   }
 
   // The layout push (SplitManager): the same status maps the preview gets, and a fresh
@@ -230,6 +329,8 @@ class WebtmuxLastUsed extends WebtmuxPip {
     const w = this._win(id);
     this._heldUntil = Date.now() + HOLD_MS;
     this.manager?.selectLastUsed?.(id, w?.session || '');
+    // As an overlay it is a picker: the pick closes it.
+    if (this.overlayOpen) this.hide();
   }
 
   // ---- pages --------------------------------------------------------------------
@@ -293,12 +394,27 @@ class WebtmuxLastUsed extends WebtmuxPip {
   // ---- drawing ------------------------------------------------------------------
 
   _measure() {
+    if (this.overlay) { this._measureOverlay(); return; }
     const rs = document.documentElement.style;
     const w = parseFloat(rs.getPropertyValue('--wt-panel-w')) || 0;
     // The region's box (under the toolbar row with toolbarPlace 'panel'), less the part
     // in the bottom inset, which the bar's padding keeps clear (pip-overlay.js).
     const h = (parseFloat(rs.getPropertyValue('--wt-panel-h')) || 0)
       - (parseFloat(rs.getPropertyValue('--wt-panel-pad-bottom')) || 0);
+    const ph = Math.max(0, h - DOTS_H);
+    const g = tileGrid(PAGE_SIZE, w - 2 * PAD, ph - 2 * PAD, { gap: GAP });
+    this._pageW = w;
+    this._grid = { cols: g.cols, rows: g.rows, tileW: Math.floor(g.tileW), tileH: Math.floor(g.tileH), pageW: w, gap: GAP, pad: PAD };
+  }
+
+  // The overlay's box: the viewport less the host insets and the toolbar row (the CSS
+  // placement above), less the 1px top edge.
+  _measureOverlay() {
+    let cs = null;
+    try { cs = getComputedStyle(document.documentElement); } catch (e) { /* no layout */ }
+    const v = (k, d = 0) => { const n = parseFloat(cs?.getPropertyValue(k)); return Number.isFinite(n) ? n : d; };
+    const w = Math.max(0, (window.innerWidth || 0) - v('--wt-host-inset-left') - v('--wt-host-inset-right'));
+    const h = Math.max(0, (window.innerHeight || 0) - v('--wt-toolbar-h', 44) - v('--wt-host-inset-top') - v('--wt-host-inset-bottom') - 1);
     const ph = Math.max(0, h - DOTS_H);
     const g = tileGrid(PAGE_SIZE, w - 2 * PAD, ph - 2 * PAD, { gap: GAP });
     this._pageW = w;
@@ -312,9 +428,10 @@ class WebtmuxLastUsed extends WebtmuxPip {
     const width = `${pages * this._pageW}px`;
     return html`
       <link rel="stylesheet" href=${XTERM_CSS} />
+      <div class="scrim" @mousedown=${(e) => e.preventDefault()} @click=${() => this.hide()}></div>
       <div class="bar on lastused" edge="region"
         @pointerdown=${this._onPress} @pointerup=${this._onRelease} @pointercancel=${this._onRelease}
-        @mousedown=${(e) => e.preventDefault()}
+        @mousedown=${(e) => e.preventDefault()} @click=${this._onBarClick}
       >
         ${n ? '' : html`<div class="empty">No windows yet.</div>`}
         <div class="pages" @scroll=${this._onScroll}>

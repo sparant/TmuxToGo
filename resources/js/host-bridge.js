@@ -70,8 +70,10 @@ import { themeEcho, loadTheme, THEME_KEY } from './term-theme.js';
 export const BRIDGE_VERSION = 2;
 
 // setExpose and setPreviewShown (feature overlayState) are explicit on/off forms of
-// the Exposé chord and the preview's show/hide, with state.exposeOpen to match.
-export const COMMANDS = Object.freeze(['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw', 'setExpose', 'setPreviewShown']);
+// the Exposé chord and the preview's show/hide, with state.exposeOpen to match;
+// setLastUsed (feature lastUsedOverlay) the "Last used" tiles as an overlay outside a
+// panel region, with state.lastUsedOpen.
+export const COMMANDS = Object.freeze(['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw', 'setExpose', 'setPreviewShown', 'setLastUsed']);
 export const HOST_CONTROLS = Object.freeze(['status', 'tools', 'mode', 'sidebar']);
 export const PANELS = Object.freeze(['sidebar', 'preview', 'expose', 'lastUsed', 'none']);
 export const TOOLBARS = Object.freeze(['full', 'recents']);
@@ -84,8 +86,10 @@ export const TOOLBARS = Object.freeze(['full', 'recents']);
 // panel; with a panel host), toolbarSpan (toolbarPlace 'span': the row across the top of
 // a side-by-side split, terminals and panel under it; with a panel host), toolbarHidden
 // (the profile's `toolbarHidden`: no toolbar row drawn or reserved; with a panel host),
-// overlayState (the commands setExpose and setPreviewShown, the state field exposeOpen).
-export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState']);
+// overlayState (the commands setExpose and setPreviewShown, the state field exposeOpen),
+// lastUsedOverlay (setLastUsed, state.lastUsedOpen: the "Last used" panel's component as
+// an overlay outside a panel region).
+export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay']);
 // Where the toolbar row goes while a panel region is shown: TOOLBAR_PLACES (panel-region.js).
 export { TOOLBAR_PLACES };
 // Features that need the panel host.
@@ -213,6 +217,9 @@ export function readState(manager, panels = null, input = null) {
     // Exposé is open (overlayState) — full screen, or as the panel region's panel —
     // by any route: setExpose, the chord, the toolbar; closed by Escape, a pick, a tap.
     exposeOpen: !!manager?.expose?.open,
+    // The "Last used" tiles are open as an overlay (lastUsedOverlay; in a panel region
+    // they are the panel, state.panel 'lastUsed', and this stays false).
+    lastUsedOpen: !!manager?.lastUsedPanel?.overlayOpen,
   };
 }
 
@@ -500,6 +507,22 @@ export function createHostBridge({
           else if (!args && panel === 'preview') panels.show('none');
           return true;
         }
+        // lastUsedOverlay: the "Last used" tiles as an overlay over the terminal, outside
+        // a panel region (in one, showPanel('lastUsed') shows them as the panel, and this
+        // answers false). A tap on a tile picks and closes it. True when it is now as
+        // asked (also when it already was).
+        case 'setLastUsed': {
+          if (typeof args !== 'boolean') return false;
+          if (panels && panels.panel !== null) return false;
+          if (!args) {
+            if (manager.lastUsedPanel?.overlayOpen) manager.lastUsedPanel.hide();
+            return true;
+          }
+          const el = typeof manager.ensureLastUsedPanel === 'function' ? manager.ensureLastUsedPanel() : null;
+          if (typeof el?.showOverlay !== 'function') return false;
+          el.showOverlay();
+          return true;
+        }
         // Version 2: input. Each takes one argument and answers false for a bad one.
         case 'key': {
           // { key, ctrl, alt, shift, meta, repeat }: delivered as a real key to the
@@ -630,6 +653,8 @@ export function installHostBridge(win = globalThis) {
   // Exposé opening or closing changes `current` with no toolbar change (full screen,
   // outside a panel region): tell the registry.
   win.addEventListener?.('webtmux-expose-open', () => { pageSettings.notify(); bridge.overlayChanged(); });
+  // The "Last used" overlay opening or closing (setLastUsed, a pick, Escape, a tap).
+  win.addEventListener?.('webtmux-last-used-open', () => bridge.overlayChanged());
   // A page control asks for the host's settings on a group it draws (Exposé's
   // options button): post openSettings and tell the control it was handled.
   win.addEventListener?.('webtmux-open-settings', (ev) => {

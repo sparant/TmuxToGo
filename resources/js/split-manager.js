@@ -4388,7 +4388,8 @@ export class SplitManager {
   }
 
   // The "Last used" panel (components/last-used-panel.js): made the first time a panel
-  // region shows it (panel-host.js), never in a plain browser.
+  // region shows it (panel-host.js) or the host bridge's setLastUsed opens it as an
+  // overlay, never in a plain browser.
   ensureLastUsedPanel() {
     if (!this.lastUsedPanel) {
       const el = document.createElement('webtmux-last-used');

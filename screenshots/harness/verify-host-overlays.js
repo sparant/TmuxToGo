@@ -22,6 +22,24 @@
 // real page — the bridge's listener for webtmux-expose-open and the toolbar re-render
 // every settings-capable page schedules a check on — so cutting one fails nothing.)
 //
+// Part B — "Last used" as an overlay outside a panel region (feature lastUsedOverlay),
+// at the closed phone's 382×678 and flat landscape's 867×669 (the latter with insets),
+// after four windows are visited in a known order:
+//   • hello lists lastUsedOverlay and setLastUsed, state lastUsedOpen false; nothing of
+//     the element is on the page before;
+//   • setLastUsed(true) answers true; state lastUsedOpen true; the overlay fills the box
+//     inside the insets under the toolbar row; the tiles are the ⌃⌥L walk's order (the
+//     visits newest first), six on the first page in a grid, every one inside the box and
+//     at least 90 px tall, nothing scrolls vertically, one dot per page; a dot turns the
+//     page and back; the keyboard stays in the terminal;
+//   • a tap on a tile selects that window AND closes the overlay (state false);
+//   • Escape closes it; a tap on the scrim (over the toolbar row) closes it;
+//     setLastUsed(false) closes it; a bad argument answers false;
+//   • (flat) a panel region coming closes it and setLastUsed answers false in the region.
+// BREAK=lastused serves host-bridge.js opening the element in its region placement
+// (show() rather than showOverlay()); BREAK=lutap serves the element with the pick's
+// close cut out. Each must fail part B.
+//
 // Run exactly like run.sh does, with DRIVER=verify-host-overlays.js.
 const { chromium } = require('playwright');
 const { execFileSync } = require('child_process');
@@ -75,6 +93,13 @@ async function newPage(browser, opts, profile, errors) {
       await route.fulfill({ response: res, body });
     });
   }
+  const swap = async (glob, from, to) => ctx.route(glob, async (route) => {
+    const res = await route.fetch();
+    const body = (await res.text()).replace(from, to);
+    await route.fulfill({ response: res, body });
+  });
+  if (process.env.BREAK === 'lastused') await swap('**/js/host-bridge.js', 'el.showOverlay();', 'el.show();');
+  if (process.env.BREAK === 'lutap') await swap('**/js/components/last-used-panel.js', 'if (this.overlayOpen) this.hide();\n  }', '}');
   await ctx.addInitScript(fakeHost, profile);
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(String(e)));
@@ -183,6 +208,137 @@ async function partA(browser, errors) {
   await ctx.close();
 }
 
+// ---- part B: "Last used" as an overlay ---------------------------------------------
+
+const luLook = (page) => page.evaluate(() => {
+  const R = (r) => ({ x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) });
+  const m = window.splitManager;
+  const el = m.lastUsedPanel;
+  const ae = document.activeElement;
+  const base = {
+    win: m.focusedUnit.layout?.activeWindowId || '',
+    termHasKeys: !!ae && ae.classList.contains('xterm-helper-textarea'),
+    walk: m.mruWalkOrder().order.filter((e) => !String(e.id).includes(':')).map((e) => e.id),
+  };
+  if (!el || !el.isConnected) return { ...base, on: false, tiles: [], order: [] };
+  const sr = el.shadowRoot;
+  const sc = sr.querySelector('.pages');
+  const scr = sc.getBoundingClientRect();
+  const tiles = [...sr.querySelectorAll('.ptile')].map((t) => {
+    const r = t.getBoundingClientRect();
+    return { id: t.dataset.window, at: Number(t.dataset.at), ...R(r), visible: r.left >= scr.left - 1 && r.right <= scr.right + 1 };
+  }).sort((a, b) => a.at - b.at);
+  const dots = [...sr.querySelectorAll('.dot')].map((d) => { const r = d.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+  return {
+    ...base, on: true, overlay: el.hasAttribute('overlay'),
+    bar: R(sr.querySelector('.bar').getBoundingClientRect()),
+    order: el.order, page: el.page, pages: el.pages,
+    grid: el._grid ? { cols: el._grid.cols, rows: el._grid.rows } : null,
+    tiles, dots, vScroll: sc.scrollHeight > sc.clientHeight + 1,
+  };
+});
+async function luUntil(page, pred, ms = 4000) {
+  const t0 = Date.now();
+  let l = null;
+  while (Date.now() - t0 < ms) {
+    l = await luLook(page);
+    if (pred(l)) return l;
+    await sleep(150);
+  }
+  return l;
+}
+const inside = (a, b) => a.x >= b.x - 1 && a.y >= b.y - 1 && a.x + a.width <= b.x + b.width + 1 && a.y + a.height <= b.y + b.height + 1;
+
+async function partB(browser, label, vp, insets, visit, errors) {
+  const T = 44;
+  const profile = { ...HOSTED, insets };
+  const { ctx, page } = await newPage(browser, { viewport: vp, deviceScaleFactor: 1, isMobile: true, hasTouch: true }, profile, errors);
+  await page.goto(URL, { waitUntil: 'domcontentloaded' });
+  await sleep(3500);
+  const placements = await page.evaluate(() => window.splitManager._placements.map((p) => ({ id: p.id, session: p.session, name: p.name })));
+  const byName = (n) => placements.find((p) => p.name === n);
+  for (const n of visit) {
+    const p = byName(n);
+    await page.evaluate(([id, s]) => window.splitManager.goToWindow(id, s), [p.id, p.session]);
+    await sleep(1300);
+  }
+  await page.evaluate(() => window.splitManager.focusedUnit.terminal.focus());
+  const newest = [...visit].reverse().map((n) => byName(n).id);
+  const hello = (await msgs(page)).find((x) => x.m.type === 'hello')?.m;
+  check(`${label}: hello lists lastUsedOverlay and setLastUsed; lastUsedOpen false`,
+    hello?.features?.includes('lastUsedOverlay') && hello?.commands?.includes('setLastUsed') && hello?.state?.lastUsedOpen === false,
+    JSON.stringify({ f: hello?.features, s: hello?.state }));
+  let l = await luLook(page);
+  check(`${label}: nothing of it is on the page before`, !l.on);
+
+  const box = { x: insets.left, y: insets.top + T, width: vp.width - insets.left - insets.right, height: vp.height - insets.top - T - insets.bottom };
+  const open = async () => {
+    const ok = await cmd(page, 'setLastUsed', true);
+    const st = await stateUntil(page, (s) => s.lastUsedOpen === true);
+    const lk = await luUntil(page, (x) => x.on && x.tiles.length >= 6);
+    await sleep(400);
+    return { ok, st, l: lk };
+  };
+  let o = await open();
+  l = await luLook(page);
+  check(`${label}: setLastUsed(true) answers true and the state says lastUsedOpen true`, o.ok === true && o.st?.lastUsedOpen === true, JSON.stringify(o.st));
+  check(`${label}: the overlay fills the box inside the insets under the toolbar row`, l.on && l.overlay && inside(l.bar, box) && inside(box, l.bar),
+    JSON.stringify({ bar: l.bar, box }));
+  check(`${label}: the tiles are the ⌃⌥L walk's order, the visits newest first`,
+    JSON.stringify(l.order) === JSON.stringify(l.walk) && JSON.stringify(l.order.slice(0, newest.length)) === JSON.stringify(newest),
+    JSON.stringify({ order: l.order, walk: l.walk, newest }));
+  const first = l.tiles.filter((t) => t.visible);
+  check(`${label}: six tiles on the first page in a grid, each inside the box and at least 90 px tall`,
+    first.length === 6 && first.every((t, i) => t.at === i && t.id === l.order[i] && inside(t, box) && t.height >= 90) && l.grid.cols * l.grid.rows >= 6,
+    JSON.stringify({ grid: l.grid, tiles: first.map((t) => [t.id, t.x, t.y, t.width, t.height]) }));
+  check(`${label}: nothing scrolls vertically; one dot per page`, !l.vScroll && l.dots.length === l.pages && l.pages === Math.ceil(l.order.length / 6),
+    JSON.stringify({ v: l.vScroll, dots: l.dots.length, pages: l.pages, n: l.order.length }));
+  // hostInput: the terminal takes keys without DOM focus; inputTarget says where they go.
+  check(`${label}: the keyboard stays in the terminal (inputTarget terminal)`, (await lastState(page))?.inputTarget === 'terminal', JSON.stringify(await lastState(page)));
+  await page.screenshot({ path: `/src/screenshots/verify/host-last-used-overlay-${label}.png` });
+  if (l.dots.length > 1) {
+    await page.touchscreen.tap(Math.round(l.dots[1].x), Math.round(l.dots[1].y));
+    const l2 = await luUntil(page, (x) => x.page === 1 && x.tiles.some((t) => t.visible && t.at === 6));
+    await page.touchscreen.tap(Math.round(l.dots[0].x), Math.round(l.dots[0].y));
+    const l3 = await luUntil(page, (x) => x.page === 0 && x.tiles.some((t) => t.visible && t.at === 0));
+    check(`${label}: a dot turns the page and back; the overlay stays`, l2.page === 1 && l3.page === 0 && l3.on, JSON.stringify({ p2: l2.page, p3: l3.page }));
+  }
+  // A tap on a tile: selects and closes.
+  l = await luLook(page);
+  const pick = l.tiles.find((t) => t.visible && t.at === 1);
+  await page.touchscreen.tap(pick.x + Math.round(pick.width / 2), pick.y + Math.round(pick.height / 3));
+  let st = await stateUntil(page, (s) => s.lastUsedOpen === false);
+  await sleep(800);
+  l = await luLook(page);
+  check(`${label}: a tap on a tile selects that window and closes the overlay`, l.win === pick.id && !l.on && st?.lastUsedOpen === false,
+    JSON.stringify({ win: l.win, pick: pick.id, on: l.on, s: st?.lastUsedOpen }));
+  // Escape.
+  await open();
+  await page.keyboard.press('Escape');
+  st = await stateUntil(page, (s) => s.lastUsedOpen === false);
+  check(`${label}: Escape closes it (state false)`, !(await luLook(page)).on && st?.lastUsedOpen === false, JSON.stringify(st));
+  // A tap on the scrim, over the toolbar row.
+  await open();
+  const w0 = (await luLook(page)).win;
+  await page.touchscreen.tap(Math.round(vp.width / 2), insets.top + 20);
+  st = await stateUntil(page, (s) => s.lastUsedOpen === false);
+  check(`${label}: a tap on the scrim closes it and picks nothing`, !(await luLook(page)).on && st?.lastUsedOpen === false && (await luLook(page)).win === w0, JSON.stringify(st));
+  // setLastUsed(false), and bad arguments.
+  await open();
+  check(`${label}: setLastUsed(false) closes it`, (await cmd(page, 'setLastUsed', false)) === true && (await stateUntil(page, (s) => s.lastUsedOpen === false))?.lastUsedOpen === false
+    && !(await luLook(page)).on);
+  check(`${label}: a bad argument answers false`, (await cmd(page, 'setLastUsed', 'yes')) === false && (await cmd(page, 'setLastUsed')) === false);
+  if (label === 'flat') {
+    await open();
+    await page.evaluate((p) => window.webtmuxHost.setProfile(p), { ...profile, panelRegion: { x: 438, y: 0, width: 429, height: 669 }, hinge: { x: 428, y: 0, width: 10, height: 669 } });
+    st = await stateUntil(page, (s) => s.lastUsedOpen === false && s.panel === 'none');
+    check(`${label}: a panel region coming closes it; in the region setLastUsed answers false`,
+      st?.lastUsedOpen === false && st?.panel === 'none' && !(await luLook(page)).on && (await cmd(page, 'setLastUsed', true)) === false,
+      JSON.stringify(st));
+  }
+  await ctx.close();
+}
+
 (async () => {
   require('fs').mkdirSync('/src/screenshots/verify', { recursive: true });
   const browser = await chromium.launch();
@@ -190,6 +346,8 @@ async function partA(browser, errors) {
   if (process.env.BREAK) console.log(`BREAK=${process.env.BREAK}`);
   try { tmux('select-window', '-t', 'dev:0'); } catch (e) { /* the harness session */ }
   await partA(browser, errors);
+  await partB(browser, 'phone', { width: 382, height: 678 }, Z, ['server', 'build', 'editor', 'tests'], errors);
+  await partB(browser, 'flat', { width: 867, height: 669 }, { top: 10, right: 0, bottom: 21, left: 0 }, ['tests', 'editor', 'server', 'build'], errors);
   check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
   await browser.close();
   const bad = results.filter((r) => !r.ok);
