@@ -69,7 +69,9 @@ import { themeEcho, loadTheme, THEME_KEY } from './term-theme.js';
 
 export const BRIDGE_VERSION = 2;
 
-export const COMMANDS = Object.freeze(['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw']);
+// setExpose and setPreviewShown (feature overlayState) are explicit on/off forms of
+// the Exposé chord and the preview's show/hide, with state.exposeOpen to match.
+export const COMMANDS = Object.freeze(['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw', 'setExpose', 'setPreviewShown']);
 export const HOST_CONTROLS = Object.freeze(['status', 'tools', 'mode', 'sidebar']);
 export const PANELS = Object.freeze(['sidebar', 'preview', 'expose', 'lastUsed', 'none']);
 export const TOOLBARS = Object.freeze(['full', 'recents']);
@@ -81,8 +83,9 @@ export const TOOLBARS = Object.freeze(['full', 'recents']);
 // panel host, which applies it), panelLastUsed (showPanel('lastUsed'), the "Last used"
 // panel; with a panel host), toolbarSpan (toolbarPlace 'span': the row across the top of
 // a side-by-side split, terminals and panel under it; with a panel host), toolbarHidden
-// (the profile's `toolbarHidden`: no toolbar row drawn or reserved; with a panel host).
-export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden']);
+// (the profile's `toolbarHidden`: no toolbar row drawn or reserved; with a panel host),
+// overlayState (the commands setExpose and setPreviewShown, the state field exposeOpen).
+export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState']);
 // Where the toolbar row goes while a panel region is shown: TOOLBAR_PLACES (panel-region.js).
 export { TOOLBAR_PLACES };
 // Features that need the panel host.
@@ -207,6 +210,9 @@ export function readState(manager, panels = null, input = null) {
     // Version 2: where typing goes — 'field' (a text field of the page has focus),
     // 'terminal' (a terminal or reader view is focused), 'none' (no view yet).
     inputTarget: typeof input?.target === 'function' ? input.target(manager) : (manager?.focusedView ? 'terminal' : 'none'),
+    // Exposé is open (overlayState) — full screen, or as the panel region's panel —
+    // by any route: setExpose, the chord, the toolbar; closed by Escape, a pick, a tap.
+    exposeOpen: !!manager?.expose?.open,
   };
 }
 
@@ -375,6 +381,10 @@ export function createHostBridge({
     // the next frame, posted when it differs.
     themeChanged() { scheduleState(); },
 
+    // An overlay opened or closed with no toolbar change (Exposé, by any route,
+    // including the user closing it in the page): the state is checked on the next frame.
+    overlayChanged() { scheduleState(); },
+
     // Another tab of this browser stored a new theme (the storage event): apply it
     // here as the page's own menu would, which then pushes it.
     themeStoredElsewhere() {
@@ -463,6 +473,32 @@ export function createHostBridge({
           if (!PANELS.includes(panel)) return false;
           // True when the region now shows it; false with no region in the profile.
           return panels ? panels.show(panel) : false;
+        }
+        // overlayState: Exposé on or off, explicitly (the second argument a boolean).
+        // In a panel region it opens there, as by any other route. True when it is
+        // now as asked (also when it already was).
+        case 'setExpose': {
+          const ex = manager.expose;
+          if (typeof args !== 'boolean' || typeof ex?.openOverlay !== 'function') return false;
+          if (args && !ex.open) ex.openOverlay();
+          else if (!args && ex.open) ex.closeOverlay();
+          return true;
+        }
+        // The preview shown or hidden: the person's hidden flag, as the toolbar's
+        // show/hide writes it (shared). Nothing pinned: showing answers false and changes
+        // nothing; hiding answers true (nothing is shown). In a panel region showing also
+        // brings the preview into the region, and hiding empties the region if the
+        // preview is its panel (it is drawn there whatever the flag says).
+        case 'setPreviewShown': {
+          const pip = manager.pip;
+          if (typeof args !== 'boolean' || typeof pip?.setHidden !== 'function') return false;
+          const count = Number.isFinite(pip.count) ? pip.count : 0;
+          if (!count) return !args;
+          pip.setHidden(!args);
+          const panel = panels ? panels.panel : null;
+          if (args && panel && panel !== 'preview') panels.show('preview');
+          else if (!args && panel === 'preview') panels.show('none');
+          return true;
         }
         // Version 2: input. Each takes one argument and answers false for a bad one.
         case 'key': {
@@ -593,7 +629,7 @@ export function installHostBridge(win = globalThis) {
   });
   // Exposé opening or closing changes `current` with no toolbar change (full screen,
   // outside a panel region): tell the registry.
-  win.addEventListener?.('webtmux-expose-open', () => pageSettings.notify());
+  win.addEventListener?.('webtmux-expose-open', () => { pageSettings.notify(); bridge.overlayChanged(); });
   // A page control asks for the host's settings on a group it draws (Exposé's
   // options button): post openSettings and tell the control it was handled.
   win.addEventListener?.('webtmux-open-settings', (ev) => {

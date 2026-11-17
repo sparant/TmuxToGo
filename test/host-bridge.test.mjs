@@ -123,9 +123,9 @@ test('hello carries the version, every command and the state the toolbar drew', 
   assert.equal(h.msgs.length, 1);
   assert.deepEqual(h.msgs[0], {
     type: 'hello', bridge: 2,
-    commands: ['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw'],
-    features: ['profileEcho', 'statusOpen', 'sidebarMode'],
-    state: { copyMode: true, bufferCount: 3, sidebarOpen: true, toolsOpen: false, previewCount: 2, previewHidden: false, link: 'slow', panel: null, statusOpen: false, inputTarget: 'none' },
+    commands: ['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw', 'setExpose', 'setPreviewShown'],
+    features: ['profileEcho', 'statusOpen', 'sidebarMode', 'overlayState'],
+    state: { copyMode: true, bufferCount: 3, sidebarOpen: true, toolsOpen: false, previewCount: 2, previewHidden: false, link: 'slow', panel: null, statusOpen: false, inputTarget: 'none', exposeOpen: false },
     profile: { toolbar: 'full', hostControls: [], insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null, blocked: [], hostInput: false, sidebar: 'saved', toolbarPlace: 'terminals', toolbarHidden: false },
     layout: null,
   });
@@ -231,7 +231,7 @@ test('with panels injected: profile, showPanel, attach and state.panel go to the
   assert.deepEqual(root.vars, {});
   assert.deepEqual(seen.applied.at(-1).panelRegion, region);
   assert.equal(h.msgs[0].type, 'hello');
-  assert.deepEqual(h.msgs[0].features, ['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden'], 'hello advertises the panel region (and the later additions)');
+  assert.deepEqual(h.msgs[0].features, ['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState'], 'hello advertises the panel region (and the later additions)');
   assert.equal(h.msgs[0].state.panel, 'none');
   assert.equal(b.command('showPanel', 'sidebar'), true);
   assert.equal(b.command('showPanel', { name: 'expose' }), true);
@@ -262,8 +262,9 @@ test('panelRegion and hinge are stored on the profile', () => {
 test('readState maps the toolbar to the fields', () => {
   assert.deepEqual(readState({ toolbar: { collapsed: true, linkState: 'lost', bufferCount: 1 } }), {
     copyMode: false, bufferCount: 1, sidebarOpen: false, toolsOpen: false, previewCount: 0, previewHidden: false, link: 'lost', panel: null, statusOpen: false,
-    inputTarget: 'none',
+    inputTarget: 'none', exposeOpen: false,
   });
+  assert.equal(readState({ toolbar: {}, expose: { open: true } }).exposeOpen, true);
   assert.equal(readState({ toolbar: { linkState: 'weird' } }).link, 'live');
   assert.equal(readState({ toolbar: {}, sidebar: { collapsed: false } }).sidebarOpen, true);
   assert.equal(readState({ toolbar: { bufferCount: NaN } }).bufferCount, 0);
@@ -286,7 +287,7 @@ test('changes in one frame are one state message, and only when something change
   assert.equal(h.msgs.length, 2);
   assert.deepEqual(h.msgs[1], {
     type: 'state',
-    state: { copyMode: true, bufferCount: 2, sidebarOpen: false, toolsOpen: false, previewCount: 1, previewHidden: true, link: 'live', panel: null, statusOpen: false, inputTarget: 'none' },
+    state: { copyMode: true, bufferCount: 2, sidebarOpen: false, toolsOpen: false, previewCount: 1, previewHidden: true, link: 'live', panel: null, statusOpen: false, inputTarget: 'none', exposeOpen: false },
   });
   // A render that changed nothing the host sees (the activity spinner) schedules nothing.
   set({ activity: 5 });
@@ -1013,4 +1014,84 @@ test('toolbarHidden: only true hides; the tools and the status menu do not open 
   assert.equal(b.command('toggleTools'), true);
   assert.equal(b.command('openStatus'), true);
   assert.deepEqual(calls, ['toggleTools', 'openStatus'], 'only the calls after it was shown reached the toolbar');
+});
+
+// ---- overlayState: setExpose, setPreviewShown, state.exposeOpen ---------------------
+
+// Exposé and the preview as far as the bridge drives them: the real Exposé posts
+// webtmux-expose-open, which installHostBridge turns into overlayChanged().
+const overlays = (b, { count = 0, hidden = false } = {}) => ({
+  expose: {
+    open: false, opened: 0, closed: 0,
+    openOverlay() { this.open = true; this.opened++; b?.overlayChanged(); },
+    closeOverlay() { this.open = false; this.closed++; b?.overlayChanged(); },
+  },
+  pip: { count, hidden, writes: [], setHidden(v) { this.writes.push(v); this.hidden = !!v; } },
+});
+
+test('setExpose opens and closes Exposé explicitly; exposeOpen follows, also when the page closes it', async () => {
+  const h = recorder();
+  const f = frames();
+  const { manager } = fakePage();
+  const b = createHostBridge({ handler: h, schedule: f.schedule });
+  Object.assign(manager, overlays(b));
+  b.attach(manager);
+  await tick();
+  assert.ok(h.msgs[0].features.includes('overlayState'));
+  assert.equal(h.msgs[0].state.exposeOpen, false);
+  assert.equal(b.command('setExpose', true), true);
+  assert.equal(manager.expose.open, true);
+  f.run();
+  assert.equal(h.msgs.at(-1).type, 'state');
+  assert.equal(h.msgs.at(-1).state.exposeOpen, true);
+  assert.equal(b.command('setExpose', true), true, 'already open: true, nothing done');
+  assert.equal(manager.expose.opened, 1);
+  // The user closes it in the page (Escape, a pick, a tap on the backdrop).
+  manager.expose.closeOverlay();
+  f.run();
+  assert.equal(h.msgs.at(-1).state.exposeOpen, false);
+  assert.equal(b.command('setExpose', false), true, 'already closed');
+  assert.equal(manager.expose.closed, 1);
+  for (const bad of [undefined, 'true', 1, null, {}]) assert.equal(b.command('setExpose', bad), false);
+  assert.equal(b.getState().exposeOpen, false);
+});
+
+test('setPreviewShown writes the hidden flag; with nothing pinned showing answers false and changes nothing', async () => {
+  const h = recorder();
+  const { manager } = fakePage();
+  const b = createHostBridge({ handler: h, schedule: frames().schedule });
+  Object.assign(manager, overlays(b, { count: 0, hidden: false }));
+  b.attach(manager);
+  await tick();
+  assert.equal(b.command('setPreviewShown', true), false, 'nothing pinned: nothing to show');
+  assert.equal(b.command('setPreviewShown', false), true, 'nothing pinned: nothing is shown');
+  assert.deepEqual(manager.pip.writes, [], 'no change either way');
+  manager.pip.count = 2;
+  manager.pip.hidden = true;
+  assert.equal(b.command('setPreviewShown', true), true);
+  assert.equal(manager.pip.hidden, false);
+  assert.equal(b.command('setPreviewShown', false), true);
+  assert.equal(manager.pip.hidden, true);
+  assert.deepEqual(manager.pip.writes, [false, true]);
+  for (const bad of [undefined, 'yes', 0]) assert.equal(b.command('setPreviewShown', bad), false);
+});
+
+test('setPreviewShown in a panel region brings the preview in, and hiding it empties the region', async () => {
+  const h = recorder();
+  const { manager } = fakePage();
+  const shown = [];
+  const panels = {
+    panel: 'sidebar', echo: null,
+    apply() {}, attach() {},
+    show(name) { shown.push(name); this.panel = name; return true; },
+  };
+  const b = createHostBridge({ handler: h, schedule: frames().schedule, panels });
+  Object.assign(manager, overlays(b, { count: 1, hidden: false }));
+  b.attach(manager);
+  await tick();
+  assert.equal(b.command('setPreviewShown', true), true);
+  assert.deepEqual(shown, ['preview']);
+  assert.equal(b.command('setPreviewShown', false), true);
+  assert.deepEqual(shown, ['preview', 'none']);
+  assert.equal(manager.pip.hidden, true);
 });
