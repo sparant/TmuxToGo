@@ -624,6 +624,8 @@ export class WebtmuxPip extends LitElement {
   // counting it would let the arrow go quiet about a window that has no visible
   // surface anywhere — the exact failure the arrow exists to prevent.
   windowIds() { return this._drawn ? this._wins.map((w) => w.windowId) : []; }
+  // Every window in the set, drawn or tucked away (the sidebar's pins).
+  allWindowIds() { return this._wins.map((w) => w.windowId); }
 
   // Drawn unless tucked away — and always in a native host's panel region, where
   // showing the preview is the split's own choice: it never touches the hidden flag

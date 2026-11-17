@@ -170,6 +170,7 @@ Keep an eye on specific windows while you work in others, and jump to them quick
 
 ![Preview replayed: Ctrl+Alt+I docks a window in the edge bar; Ctrl+Alt+Shift+I floats another as a corner PiP box and a third in a second corner; Ctrl+Alt+H hides and restores the lot](screenshots/preview-pip.gif)
 
+- Hover a window in the sidebar for a **pin** left of its ×: it adds that window to the preview bar or takes it out. Windows in the preview keep their pin showing.
 - Ctrl+Alt+I adds/removes the focused window in the **docked bar**; Ctrl+Alt+Shift+I pins it to a free **corner PiP box** (or back to the bar). Ctrl+Alt+H hides/shows the whole preview, keeping every window where it was.
 - You choose the surface per window:
   - The **docked bar** sits along a screen edge, reserving space rather than covering the terminal, and holds any number.

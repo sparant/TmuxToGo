@@ -115,6 +115,7 @@ const SIDEBAR = {
     { id: 'sb.row', title: 'A window', text: 'Hover previews, click switches, double-click renames, drag reorders or links onto a session.', keys: [R(['↑', '↓'], 'preview'), R('⏎', 'switch'), R('Esc', 'back'), R('a–z', 'filter')], find: sb('.window-tab.has-kill') },
     { id: 'sb.light', title: 'Stoplight', text: STOPLIGHT, find: sb('.wrow .stoplight') },
     { id: 'sb.age', title: 'Time in state', keys: [R('click', 'other reading')], text: 'How long it has been working / waiting.', find: sb('.wrow .work-age') },
+    { id: 'sb.wpin', title: 'Pin on a window (hover)', text: 'Puts the window in the live preview, or takes it out. A pinned window keeps its pin showing.', keys: [C('I', 'same, current window')], find: sb('.window-tab.has-pin .pin'), alt: (m) => qa(m.sidebar, '.window-tab.has-pin').at(-1) || null },
     { id: 'sb.wkill', title: '× on a window (hover)', text: 'Kills the window (only unlinks it when it is linked elsewhere) — asks first.', keys: [C('&', 'same, current window')], find: sb('.window-tab.has-kill .kill'), alt: (m) => qa(m.sidebar, '.window-tab.has-kill').at(-1) || null },
     { id: 'sb.plus', title: '+ command', text: 'New window running this command; double-click edits it.', keys: [C('C', 'new window')], find: sb('.plus-row .window-tab:not(.plus-add)') },
     { id: 'sb.plusadd', title: '+…', text: 'Another “+” with its own command.', find: sb('.plus-add') },
