@@ -150,7 +150,7 @@ export function otherViewWindows(state, { self = SHARED_SECTION, beats = null, n
   const out = new Map();
   if (scope == null) return out;
   for (const [name, view, sec] of layoutSections(state)) {
-    if (name === self || !inScope(sec, scope) || (beats && !beats.live(name, now))) continue;
+    if (name === self || !inScope(sec, scope) || sectionAway(sec) || (beats && !beats.live(name, now))) continue;
     for (const id of windowsOf(sec)) if (!out.has(id)) out.set(id, view);
   }
   return out;
@@ -162,7 +162,7 @@ export function otherViewWindows(state, { self = SHARED_SECTION, beats = null, n
 export function anyLiveView(state, { self = SHARED_SECTION, beats = null, now = Date.now(), scope = null } = {}) {
   if (scope == null) return false;
   return layoutSections(state).some(([name, view, sec]) => view !== null && name !== self
-    && inScope(sec, scope) && (!beats || beats.live(name, now)));
+    && inScope(sec, scope) && !sectionAway(sec) && (!beats || beats.live(name, now)));
 }
 
 // ---- scope: one app instance's views (README § Host bridge, Views) --------------
@@ -357,12 +357,130 @@ export function planViewReturn({
 // since its last beat has not lapsed. `connected`: the store's transport (the primary
 // socket) is up — a beat written while it is down would only be queued, and sent on the
 // reconnect BEFORE the return's check, claiming the windows again unchecked.
+//
+// `away`: the host said this page is off screen (bridge command setAway, feature
+// viewAway): it holds nothing, so it neither beats nor starts a return until it is shown
+// again. `markedAway`: its own section says away (another window of the same app
+// declared it so, viewsAway) while it is not: a return all the same, so it checks and
+// claims its windows again.
 export function viewBeatStep({
   named = false, anyLive = false, holding = false, lastBeat = 0, checked = 0, connected = true,
+  away = false, markedAway = false,
   now = Date.now(), beat = BEAT_MS, stale = STALE_MS,
 } = {}) {
+  if (away) return { begin: false, beat: false };
   const beating = !!named || !!anyLive;
-  const begin = beating && !holding && claimLapsed({ lastBeat: lastBeat && Math.max(lastBeat, checked || 0), now, stale });
+  const begin = beating && !holding && (!!markedAway
+    || claimLapsed({ lastBeat: lastBeat && Math.max(lastBeat, checked || 0), now, stale }));
   const write = beating && connected && !holding && !begin && now - (lastBeat || 0) >= beat;
   return { begin, beat: write };
+}
+
+// ---- Away and swap (bridge features viewAway and viewSwap) ----------------------
+//
+// AWAY. A view that is not on screen holds nothing. The host says when its window goes
+// off screen (setAway) — or another window of the same app says it for a sibling it
+// knows is off screen (viewsAway), which is the reliable path: the sibling may already
+// be suspended. Either way the view's section gets `away` (the writer's clock): a
+// section whose `away` is at or after its last heartbeat (`at`) holds no window, at
+// once, for every page that reads the store — not after the STALE_MS lapse. The view
+// clears it with its next heartbeat, which comes only after its return check (stay if
+// its windows are still free, move off one another view took meanwhile).
+export const AWAY_FIELD = 'away';
+
+export function sectionAway(sec) {
+  const away = Number(sec && sec[AWAY_FIELD]) || 0;
+  return away > 0 && away >= (Number(sec && sec.at) || 0);
+}
+
+// SWAP. A pick of a window another view shows trades: this view takes it and the other
+// view gets the window this view was showing, in one store write — both sections change
+// together, so no window is ever claimed twice in the store. The other view's pages see
+// their section rewritten and follow it (the primary view's pages through their live
+// mirror; a named view through the `swap` mark below). Only a view whose pages can
+// follow is traded with: the shared section (primary pages always mirror it), or a named
+// section whose own pages wrote `swaps: 1` (this build and later). Any other keeps the
+// old rule (the host brings it forward, or a notice).
+export const SWAPS_FIELD = 'swaps';
+export const SWAP_FIELD = 'swap';
+
+export function canSwapWith(view, sec) {
+  if (!sec || typeof sec !== 'object') return false;
+  return view === null || !!sec[SWAPS_FIELD];
+}
+
+// A token for one swap (unique enough across the pages of one server).
+export function swapToken(now = Date.now()) {
+  return now.toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+}
+
+// The other view's section patch for a swap: window `take` (which it shows) becomes
+// `give` (the window this view shows, in `giveSession`), marked with `swap` so its pages
+// know to follow. -> { section, patch, takeSession, owner } or null when the section cannot be
+// traded with (canSwapWith) or does not show `take`.
+export function planViewSwap({
+  state, owner = null, take, give, giveSession = null, by = null, now = Date.now(), n = swapToken(now),
+} = {}) {
+  if (!take || !give || take === give) return null;
+  const section = viewSection(owner);
+  const sec = state && state[section];
+  if (!canSwapWith(parseViewId(owner) ?? null, sec)) return null;
+  let found = false;
+  let takeSession = null;
+  const patch = {};
+  if (sec.primaryWindowId === take) {
+    found = true;
+    takeSession = typeof sec.primarySession === 'string' ? sec.primarySession : null;
+    patch.primaryWindowId = give;
+    patch.primarySession = giveSession || null;
+  }
+  if (Array.isArray(sec.regions)) {
+    let changed = false;
+    const regions = sec.regions.map((r) => {
+      if (!r || typeof r !== 'object' || r.windowId !== take) return r;
+      changed = true;
+      if (!found) takeSession = typeof r.session === 'string' ? r.session : null;
+      found = true;
+      return { ...r, windowId: give, session: giveSession || null };
+    });
+    if (changed) patch.regions = regions;
+  }
+  if (!found) return null;
+  patch[SWAP_FIELD] = { n, take, give, by: by ?? null, at: now };
+  return { section, patch, takeSession, owner: parseViewId(owner) ?? null };
+}
+
+// A named view's own section, merged when its pending writes meet another page's blob
+// (StateStore rule 5): its own copy wins (it is the section's writer), except over a
+// swap it has not seen yet — another view rewrote it to trade windows, and putting the
+// old windows back would claim the traded window twice.
+export function mergeOwnView(_base, mine, theirs) {
+  const t = theirs && theirs[SWAP_FIELD];
+  const m = mine && mine[SWAP_FIELD];
+  if (t && t.n && (!m || m.n !== t.n)) return theirs;
+  return mine;
+}
+
+// A swap mark this page has not followed yet: the mark, or null. `last`: the token of
+// the last one it followed (or found at load); `self`: this page's view id — a mark it
+// wrote itself is not one to follow.
+export function incomingSwap(sec, { last = null, self = null } = {}) {
+  const s = sec && sec[SWAP_FIELD];
+  if (!s || typeof s !== 'object' || !s.n || s.n === last) return null;
+  if ((s.by ?? null) === (self ?? null) && self !== null) return null;
+  return s;
+}
+
+// Which views a host's viewsAway names: ids (or null for the primary view), each valid,
+// once each, never this page's own.
+export function awayTargets(ids, self = null) {
+  if (!Array.isArray(ids)) return null;
+  const out = [];
+  for (const raw of ids) {
+    const v = raw === null ? null : parseViewId(raw);
+    if (v === null && raw !== null) continue;
+    if (v === (self ?? null)) continue;
+    if (!out.includes(v)) out.push(v);
+  }
+  return out;
 }

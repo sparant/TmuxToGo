@@ -526,6 +526,15 @@ export class StateStore {
     try { cb(this.state); } catch (e) { console.warn('StateStore onFirstLoad error', e); }
   }
 
+  // Send what is pending NOW instead of after the debounce (a view going off screen:
+  // the host may suspend the page within moments). Returns whether a write went out.
+  flushNow() {
+    if (!this._dirty) return false;
+    clearTimeout(this._writeTimer);
+    this._writeTimer = null;
+    return this._flush();
+  }
+
   // --- internals -------------------------------------------------------------
   _scheduleWrite() {
     clearTimeout(this._writeTimer);

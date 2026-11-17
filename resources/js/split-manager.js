@@ -62,6 +62,7 @@ import {
   pageViewId, viewSection, viewSession, ViewBeats, otherViewWindows, anyLiveView, prunableSections,
   pickViewStart, freeWindowCount, viewOfSection,
   ViewReturn, viewBeatStep, planViewReturn, pageScope, inScope,
+  sectionAway, planViewSwap, mergeOwnView, incomingSwap, awayTargets, swapToken, parseViewId,
 } from './view-identity.js';
 import { resolveRestoreView, planRestoreLanding, bootIsVisit } from './restore-view.js';
 import { findHandler } from './host-bridge.js';
@@ -260,7 +261,12 @@ export class SplitManager {
     // instance id, profile `instance`); none for a plain browser, which is never refused a
     // window and refuses none (view-identity.js pageScope).
     this.viewScope = pageScope({ hosted: this.hosted, instance: globalThis.__webtmuxHostInit?.profile?.instance });
-    if (this.viewId) stateStore.registerMerge(this._split.sectionName, (_base, mine) => mine);
+    // …except over a swap it has not followed yet (view-identity.js mergeOwnView).
+    if (this.viewId) stateStore.registerMerge(this._split.sectionName, mergeOwnView);
+    // Off screen, as the host says (setAway): this view holds nothing (view-identity.js
+    // sectionAway). And the last swap mark of its own section it followed (or found).
+    this._away = false;
+    this._lastSwapN = null;
     // Which windows OTHER views show (windowId -> view id, null = the primary view), as
     // their sections say while their heartbeats keep coming (_refreshViews).
     this._viewBeats = new ViewBeats();
@@ -1035,7 +1041,7 @@ export class SplitManager {
     const target = this.units.indexOf(u);
     if (target < 0) return;
     // A window another view shows is not traded across views: it stays there.
-    if (!this._unitShowing(id, null) && this._pickInOtherView(id)) return;
+    if (!this._unitShowing(id, null) && this._pickInOtherView(id, u)) return;
     // This pane shows a reader: it has no window to hand over, so the two panes
     // trade places instead — the window comes here, the reader goes there.
     if (u.cover) {
@@ -1221,6 +1227,8 @@ export class SplitManager {
     // later — so re-apply from it, unless the user has already arranged this client's
     // split by hand in the meantime.
     stateStore.onFirstLoad(() => {
+      // A swap mark already in the server's copy is history, not one to follow now.
+      this._lastSwapN = stateStore.section(this._split.sectionName)?.swap?.n ?? null;
       this._adoptSplitState();
       // From here every browser's split changes are mirrored live (see
       // _mirrorSplitState). Not before: until the server's copy has been adopted,
@@ -1256,6 +1264,17 @@ export class SplitManager {
   // coming (ViewBeats), so one that went away frees its windows within STALE_MS.
   _refreshViews(now = Date.now()) {
     const state = stateStore.state;
+    // Another view traded windows with this one (a swap mark in its own section): show
+    // what the section says now. The primary view's pages follow through their live
+    // mirror; a named view mirrors its own section only for this.
+    if (this.viewId && stateStore.loadedOnce && this._splitRestored) {
+      const s = incomingSwap(state && state[this._split.sectionName], { last: this._lastSwapN, self: this.viewId });
+      if (s) {
+        this._lastSwapN = s.n;
+        this._mirrorSplitState();
+      }
+    }
+    this._confirmSwap(state, now);
     this._viewBeats.observe(state, now);
     const next = otherViewWindows(state, { self: this._split.sectionName, beats: this._viewBeats, now, scope: this.viewScope });
     const sig = JSON.stringify([...next]);
@@ -1280,6 +1299,7 @@ export class SplitManager {
     if (this.readOnly || !stateStore.loadedOnce || this._restoringSplit || !this._splitRestored) return;
     const state = stateStore.state;
     const self = this._split.sectionName;
+    const own = stateStore.section(self);
     // Timers that were stopped (a kept web view in the background) can wake before the
     // page hears it is visible: a claim that may have lapsed is a return all the same.
     // A returning view writes no heartbeat before its check (_beginViewReturn).
@@ -1290,6 +1310,10 @@ export class SplitManager {
       lastBeat: this._lastBeat || 0,
       checked: this._viewReturn.checked,
       connected: !!this.units.find((u) => u.primary)?.isConnected?.(),
+      // Off screen (setAway): no beat. Declared away by another window while on screen
+      // (viewsAway), and not checked since: a return.
+      away: this._away,
+      markedAway: sectionAway(own) && Number(own.away) > (this._viewReturn.checked || 0),
       now,
     });
     if (step.begin) this._beginViewReturn({ probe: true });
@@ -1300,9 +1324,13 @@ export class SplitManager {
       stateStore.patchSection(self, { scope: this.viewScope });
     }
     if (step.beat) {
+      // A named view says it can follow a swap (swaps: 1); any page clears an `away`.
+      const extra = this.viewId
+        ? { scope: this.viewScope, swaps: 1, away: 0 }
+        : { scope: this.viewScope, ...(Number(own.away) > 0 ? { away: 0 } : {}) };
       const ok = this.viewId
-        ? this._split.beat(this._splitView(), now, { full: true, extra: { scope: this.viewScope } })
-        : this._split.beat(null, now, { extra: { scope: this.viewScope } });
+        ? this._split.beat(this._splitView(), now, { full: true, extra })
+        : this._split.beat(null, now, { extra });
       if (ok) this._lastBeat = now;
     }
     for (const name of prunableSections(state, { self, now })) stateStore.dropSection(name);
@@ -1391,9 +1419,13 @@ export class SplitManager {
   // 'webtmux-focus-view', which the host bridge answers by posting `focusView` when the
   // host said it can — host-bridge.js), and without such a host refuses with a notice.
   // True when the pick was taken here (the caller does nothing more).
-  _pickInOtherView(id) {
+  //
+  // First, though, it TRADES when it can (feature viewSwap, _swapWithView): `unit` (the
+  // pane the pick was for) takes the window and the other view gets the one it showed.
+  _pickInOtherView(id, unit = this.focusedUnit) {
     if (!id || !this._otherViews.has(id)) return false;
     this.hover.cancel();
+    if (this._swapWithView(id, unit)) return true;
     let handled = false;
     try {
       const ev = new CustomEvent('webtmux-focus-view', { cancelable: true, detail: { view: this._otherViews.get(id), window: id } });
@@ -1401,6 +1433,137 @@ export class SplitManager {
     } catch { handled = false; }
     if (!handled) this.showNotice(SHOWN_IN_OTHER_VIEW);
     return true;
+  }
+
+  // ---- away and swap (features viewAway, viewSwap; view-identity.js) -------------
+  //
+  // A pick of window `id`, which another view shows, for `unit`: the two views trade —
+  // the other view's section is rewritten to show `unit`'s window instead (with a swap
+  // mark its pages follow), and this view's own section to show `id`, in the same store
+  // write, so no window is ever claimed twice in the store. False when there is nothing
+  // to trade (a reader pane, no window, the same window) or the other view cannot follow
+  // (planViewSwap), and the caller keeps the old rule.
+  _swapWithView(id, unit) {
+    if (this.readOnly || !stateStore.loadedOnce || !this._splitRestored || this._away || this._viewReturn.holding) return false;
+    const u = unit || this.focusedUnit;
+    if (!u || this._isReaderPane(u)) return false;
+    const give = this._viewOf(u);
+    if (!give.windowId || give.windowId === id) return false;
+    const plan = planViewSwap({
+      state: stateStore.state, owner: this._otherViews.get(id) ?? null, take: id,
+      give: give.windowId, giveSession: give.session, by: this.viewId, n: swapToken(),
+    });
+    if (!plan || !stateStore.patchSection(plan.section, plan.patch)) return false;
+    this._noteSwap(plan, id, give.windowId, give.session);
+    this._putWindowIn(u, id, plan.takeSession || '', { focus: true });
+    this._persistSplitState();
+    this._refreshViews();
+    u.terminal?.focus();
+    return true;
+  }
+
+  // The same trade when tmux itself moved a pane onto a window another view shows (a
+  // prefix key in the terminal, the console): the page did not ask, so it trades after
+  // the fact — the other view gets the window this pane was on. Judged on every layout
+  // of a pane; anything the page itself set in motion (a pick, a restore, a reconnect's
+  // landing, a mirror) is left alone.
+  _swapOnTmuxSwitch(unit) {
+    const cur = unit?.layout?.activeWindowId || null;
+    const prev = unit._swapPrev || null;
+    const prevSession = unit._swapPrevSession || null;
+    unit._swapPrev = cur;
+    unit._swapPrevSession = this.logicalSession(unit) || null;
+    if (!cur || !prev || cur === prev || unit.cover) return;
+    if (unit._targetWindowId || unit._restoreWindowId || unit.restorePending || unit._navSuppress) return;
+    if (this._restoringSplit || Date.now() - (unit._pageNavAt || 0) < 2500) return;
+    if (!this._otherViews.has(cur) || this._unitShowing(cur, unit)) return;
+    if (this.readOnly || !stateStore.loadedOnce || !this._splitRestored || this._away || this._viewReturn.holding) return;
+    const plan = planViewSwap({
+      state: stateStore.state, owner: this._otherViews.get(cur) ?? null, take: cur,
+      give: prev, giveSession: prevSession, by: this.viewId, n: swapToken(),
+    });
+    if (!plan || !stateStore.patchSection(plan.section, plan.patch)) return;
+    this._noteSwap(plan, cur, prev, prevSession);
+    this._persistSplitState();
+    this._refreshViews();
+  }
+
+  // A trade is one write of the whole blob, and another page writing ITS copy of the blob
+  // at the same moment (its heartbeat, a recents visit) can put both sections back as they
+  // were — consistently, but this page's pane has already moved. So for a few seconds the
+  // trade is kept: while the other view's section lacks its mark yet still shows the
+  // traded window, both sections are written again (_confirmSwap).
+  _noteSwap(plan, take, give, giveSession) {
+    this._swapPending = {
+      section: plan.section, n: plan.patch.swap.n, owner: plan.owner, take, give, giveSession, at: Date.now(),
+    };
+  }
+
+  _confirmSwap(state, now = Date.now()) {
+    const p = this._swapPending;
+    if (!p) return;
+    if (now - p.at > SWAP_KEEP_MS) { this._swapPending = null; return; }
+    if (state?.[p.section]?.swap?.n === p.n) return;
+    const again = planViewSwap({
+      state, owner: p.owner, take: p.take, give: p.give, giveSession: p.giveSession, by: this.viewId, now, n: p.n,
+    });
+    // The other view no longer shows the window (it moved on by itself): nothing to keep.
+    if (!again) { this._swapPending = null; return; }
+    if (!stateStore.patchSection(again.section, again.patch)) return;
+    const v = this._splitView();
+    stateStore.patchSection(this._split.sectionName, {
+      regions: v.regions.map((r) => ({ windowId: r.windowId || null, session: r.session || null })),
+      primaryWindowId: v.primaryWindowId || null,
+      primarySession: v.primarySession || null,
+      tree: v.tree ?? null,
+    });
+  }
+
+  // Bridge command setAway: the host's window for this page went off screen (true) or
+  // came back (false). Away, the page writes `away` into its own section at once (sent
+  // now, not after the store's debounce: the host may suspend it within moments) and
+  // stops beating; every view sees its windows free. Back, it returns: checks the other
+  // views, keeps what is still free, moves off what was taken, then beats (clearing
+  // `away`). True when the page took it.
+  setAway(on) {
+    const away = !!on;
+    if (away === this._away) return true;
+    this._away = away;
+    if (away) {
+      if (!this.readOnly && stateStore.loadedOnce && this._splitRestored) {
+        stateStore.patchSection(this._split.sectionName, { away: Date.now() });
+        stateStore.flushNow();
+      }
+    } else {
+      this._beginViewReturn({ probe: true });
+    }
+    return true;
+  }
+
+  // Bridge command viewsAway: another window of the same host is off screen (the host
+  // knows which of its windows are; the one off screen may already be suspended and
+  // unable to say it itself). Each named view (null: the primary view) gets `away` in
+  // its section, sent at once. This page's own view is never one of them. True for a
+  // list (even one naming nothing it can mark).
+  markViewsAway(ids) {
+    const views = awayTargets(ids, this.viewId);
+    if (!views) return false;
+    if (this.readOnly || !stateStore.loadedOnce) return true;
+    const now = Date.now();
+    let any = false;
+    for (const v of views) {
+      const name = this._sectionOfView(v);
+      if (!name || !(name in (stateStore.state || {}))) continue;
+      any = stateStore.patchSection(name, { away: now }) || any;
+    }
+    if (any) { stateStore.flushNow(); this._refreshViews(); }
+    return true;
+  }
+
+  _sectionOfView(v) {
+    if (v === null) return 'split';
+    const id = parseViewId(v);
+    return id ? 'split@' + id : null;
   }
 
   // Where an independent view's primary lands when it has no saved window, or the one
@@ -2406,6 +2569,8 @@ export class SplitManager {
     // …and what other views show, at once: the landings below (a view's first window,
     // a restore) must not wait for the deferred re-read the store's subscriber queues.
     if (unit.primary) this._refreshViews();
+    // tmux moved this pane onto a window another view shows: trade after the fact.
+    this._swapOnTmuxSwitch(unit);
     // A view coming back checks the other views once its copy of them is current
     // (_beginViewReturn); a region's own reconnect, on its first layout.
     if (unit.primary && this._viewReturn.layout()) this._runViewReturn();
@@ -4297,7 +4462,7 @@ export class SplitManager {
     const holder = this._unitShowing(id, u);
     if (pickPlan({ holder: !!holder }) === 'focus') { this.focus(holder); holder.terminal?.focus(); return; }
     // Shown in another view (another app window): never twice (_pickInOtherView).
-    if (this._shownWindowId(u) !== id && this._pickInOtherView(id)) return;
+    if (this._shownWindowId(u) !== id && this._pickInOtherView(id, u)) return;
     this._putWindowIn(u, id, session, { focus: true });
     u.terminal?.focus();
   }
@@ -4366,7 +4531,7 @@ export class SplitManager {
   _windowIntoReaderPane(pane, id, session = '', { named = false } = {}) {
     this.hover.cancel();
     const holder = this._unitShowing(id, null);
-    if (!holder && this._pickInOtherView(id)) return;
+    if (!holder && this._pickInOtherView(id, pane)) return;
     const plan = pickPlan({ holder: !!holder, named });
     if (plan === 'place') { this._putWindowIn(pane, id, session); return; }
     if (plan === 'trade') this._swapPanes(pane, holder);
@@ -4642,7 +4807,7 @@ export class SplitManager {
     if (!id || !unit) return;
     const holder = this._unitShowing(id, unit);
     if (holder) { this.hover.cancel(); this.focus(holder); return; }
-    if (this._shownWindowId(unit) !== id && this._pickInOtherView(id)) return;
+    if (this._shownWindowId(unit) !== id && this._pickInOtherView(id, unit)) return;
     this.hover.commit(id, session);
   }
 
@@ -5152,6 +5317,10 @@ export class SplitManager {
       if (document.visibilityState === 'visible') { this._beginViewReturn(); wake(); this.repairViews(); }
       else for (const u of this.units) u.noteHidden?.();
     });
+    // A hosted page going away for good (its window closed, the app loading another
+    // page in its place): it holds nothing from now on (setAway), told at once. A plain
+    // browser tab keeps the heartbeat's own lapse rule.
+    window.addEventListener('pagehide', () => { if (this.hosted) this.setAway(true); });
     // Back from the back/forward cache: the same "what you see may be stale".
     window.addEventListener('pageshow', (e) => { if (e.persisted) { this._beginViewReturn(); wake(); this.repairViews(); } });
     // focus as well as visibilitychange: an unfocused-but-visible window (another app
@@ -5882,6 +6051,9 @@ const HOP_GUARD_MS = 5000;
 // How often the independent views' state is re-read and the heartbeat checked
 // (_viewTick), and the notice a refused pick of another view's window shows.
 const VIEW_TICK_MS = 5000;
+// How long a trade of windows with another view is kept against a blob written over it
+// (_confirmSwap).
+const SWAP_KEEP_MS = 6000;
 const SHOWN_IN_OTHER_VIEW = 'Shown in another view.';
 
 // The guard for a view hopping to window `id` in `session`.

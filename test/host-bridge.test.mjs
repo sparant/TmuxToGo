@@ -958,6 +958,8 @@ test('views: hello.view and the feature, state.views, profile.focusView — only
   assert.ok(hello.features.includes('views'));
   assert.equal(VIEW_RETURN_FEATURE, 'viewReturn');
   assert.ok(hello.features.includes('viewReturn'), 'a returning view checks the other views (with views)');
+  assert.ok(hello.features.includes('viewAway') && hello.features.includes('viewSwap'), 'away and swap (with views)');
+  assert.ok(hello.commands.includes('setAway') && hello.commands.includes('viewsAway'));
   assert.equal(hello.bridge, 2, 'additive: still bridge 2');
   assert.equal(hello.view, 'b');
   assert.deepEqual(hello.state.views, { view: 'b', windows: 4, free: 2, views: 2 });
@@ -1252,4 +1254,27 @@ test('lastUsedStep: no picker step while a panel region is shown; the flip, comm
   const b2 = createHostBridge({ handler: recorder(), schedule: frames().schedule });
   b2.attach(plain.manager);
   assert.equal(b2.command('lastUsedStep', { back: 1 }), false, 'a page without the manager method');
+});
+
+test('views: setAway and viewsAway reach the page, only with a views source and good arguments', async () => {
+  const calls = [];
+  const { manager } = fakePage();
+  manager.viewId = 'b';
+  manager.setAway = (on) => { calls.push(['away', on]); return true; };
+  manager.markViewsAway = (ids) => { calls.push(['views', ids]); return true; };
+  const b = createHostBridge({ handler: recorder(), schedule: frames().schedule, views: () => null });
+  b.attach(manager);
+  await tick();
+  assert.equal(b.command('setAway', true), true);
+  assert.equal(b.command('setAway', false), true);
+  assert.equal(b.command('setAway', 'yes'), false, 'a boolean only');
+  assert.equal(b.command('viewsAway', ['c', null]), true);
+  assert.equal(b.command('viewsAway', 'c'), false, 'an array only');
+  assert.deepEqual(calls, [['away', true], ['away', false], ['views', ['c', null]]]);
+  const p2 = fakePage();
+  p2.manager.setAway = () => true;
+  const b2 = createHostBridge({ handler: recorder(), schedule: frames().schedule });
+  b2.attach(p2.manager);
+  await tick();
+  assert.equal(b2.command('setAway', true), false, 'no views source: not offered');
 });

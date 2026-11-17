@@ -2610,6 +2610,7 @@ export class TerminalUnit {
   }
 
   selectWindow(windowId) {
+    this._pageNavAt = Date.now();   // the page moved this pane (SplitManager._swapOnTmuxSwitch)
     // The highlight belongs to the window being left. Dropped BEFORE the optimistic
     // paint below, so it never gets a frame over the new window's text — the layout
     // that follows would drop it anyway, but a round-trip later.
@@ -2651,6 +2652,7 @@ export class TerminalUnit {
   // "+" per entry and passes its index; the toolbar chord passes none, meaning the
   // first entry — which for a stack-declared session is a plain shell.
   newWindow(session = '', menu = 0) {
+    this._pageNavAt = Date.now();   // the page moved this pane (SplitManager._swapOnTmuxSwitch)
     this.sendMessage(MSG.TmuxNewWindow, newWindowPayload(session, menu));
   }
 
@@ -2687,6 +2689,7 @@ export class TerminalUnit {
   // Kill a window by id (sidebar hover ×). Grouped sessions share the list, so the
   // server's kill-window by @id removes it from every pane.
   killWindow(windowId) {
+    this._pageNavAt = Date.now();   // the page moved this pane (SplitManager._swapOnTmuxSwitch)
     this.sendMessage(MSG.TmuxKillWindow, windowId);
   }
 
@@ -2711,6 +2714,7 @@ export class TerminalUnit {
   }
 
   switchSession(sessionName) {
+    this._pageNavAt = Date.now();   // the page moved this pane (SplitManager._swapOnTmuxSwitch)
     // Any region may switch sessions. The backend switches only THIS pane's own
     // tmux client (-c <its tty>) and RE-GROUPS a split onto the target session
     // (fresh grouped web-* session), so no pane ever couples with the console or

@@ -393,3 +393,123 @@ test('otherViewWindows: a desktop browser counts no claims; a phone view counts 
   assert.deepEqual([...otherViewWindows(sib, { self: 'split@b2', beats, now, scope: 'host' }).keys()], ['@1'],
     'its own first window (stamped with its scope) does count');
 });
+
+// ---- away and swap (features viewAway, viewSwap) ---------------------------------
+
+import {
+  sectionAway, planViewSwap, mergeOwnView, incomingSwap, awayTargets, canSwapWith, swapToken,
+} from '../resources/js/view-identity.js';
+
+test('sectionAway: away at or after the last heartbeat holds nothing; a later beat claims again', () => {
+  assert.equal(sectionAway({ at: 100 }), false);
+  assert.equal(sectionAway({ at: 100, away: 0 }), false);
+  assert.equal(sectionAway({ at: 100, away: 100 }), true);
+  assert.equal(sectionAway({ at: 100, away: 150 }), true);
+  assert.equal(sectionAway({ at: 200, away: 150 }), false, 'beat again after its return check');
+  assert.equal(sectionAway({ away: 5 }), true, 'never beat: away is enough');
+  assert.equal(sectionAway(null), false);
+});
+
+test('otherViewWindows / anyLiveView: an away view holds no window, at once (no stale wait)', () => {
+  const now = 1_000_000;
+  const state = {
+    split: { primaryWindowId: '@1', at: now - 1000, scope: 'host' },
+    'split@b': { primaryWindowId: '@2', regions: [{ windowId: '@3' }], at: now - 1000, away: now - 500, scope: 'host' },
+    'split@c': { primaryWindowId: '@4', at: now - 1000, scope: 'host' },
+  };
+  const beats = new ViewBeats();
+  beats.observe(state, now);
+  const scope = 'host';
+  const others = otherViewWindows(state, { self: 'split@c', beats, now, scope });
+  assert.deepEqual([...others.keys()].sort(), ['@1']);
+  assert.equal(anyLiveView(state, { self: 'split', beats, now, scope }), true, 'c is still there');
+  const onlyB = { split: state.split, 'split@b': state['split@b'] };
+  assert.equal(anyLiveView(onlyB, { self: 'split', beats, now, scope }), false, 'b is away');
+});
+
+test('viewBeatStep: away writes nothing and starts nothing; declared away while shown is a return', () => {
+  const now = 100_000;
+  assert.deepEqual(viewBeatStep({ named: true, away: true, lastBeat: 1, now }), { begin: false, beat: false });
+  assert.deepEqual(viewBeatStep({ named: true, markedAway: true, lastBeat: now - 1000, now }), { begin: true, beat: false });
+  assert.deepEqual(viewBeatStep({ named: true, markedAway: true, holding: true, lastBeat: now - 1000, now }), { begin: false, beat: false });
+  assert.deepEqual(viewBeatStep({ named: false, anyLive: false, markedAway: true, now }), { begin: false, beat: false },
+    'a primary page that does not beat has nothing to claim');
+});
+
+test('planViewSwap: the other view takes the window this one shows; one patch, a swap mark', () => {
+  const state = {
+    'split@b': { primaryWindowId: '@5', primarySession: 'dev', regions: [{ windowId: '@6', session: 'ops' }], swaps: 1, at: 1 },
+    split: { primaryWindowId: '@1', primarySession: 'dev', regions: [] },
+    'split@old': { primaryWindowId: '@7', at: 1 },
+  };
+  const p = planViewSwap({ state, owner: 'b', take: '@6', give: '@1', giveSession: 'dev', by: null, now: 50, n: 'x1' });
+  assert.equal(p.section, 'split@b');
+  assert.equal(p.takeSession, 'ops', 'this view lands in the session the other showed it in');
+  assert.deepEqual(p.patch.regions, [{ windowId: '@1', session: 'dev' }]);
+  assert.equal(p.patch.primaryWindowId, undefined, 'its main window is left as it was');
+  assert.deepEqual(p.patch.swap, { n: 'x1', take: '@6', give: '@1', by: null, at: 50 });
+  const q = planViewSwap({ state, owner: null, take: '@1', give: '@6', giveSession: 'ops', by: 'b', now: 60, n: 'x2' });
+  assert.equal(q.section, 'split');
+  assert.equal(q.patch.primaryWindowId, '@6');
+  assert.equal(q.patch.primarySession, 'ops');
+  assert.equal(q.takeSession, 'dev');
+  assert.equal(planViewSwap({ state, owner: 'old', take: '@7', give: '@1' }), null, 'a view whose pages cannot follow: no trade');
+  assert.equal(planViewSwap({ state, owner: 'b', take: '@9', give: '@1' }), null, 'not shown there');
+  assert.equal(planViewSwap({ state, owner: 'b', take: '@5', give: '@5' }), null);
+  assert.equal(planViewSwap({ state, owner: 'b', take: '@5', give: null }), null, 'nothing to give (a reader pane)');
+  assert.equal(canSwapWith(null, {}), true, 'primary pages always follow their shared section');
+  assert.equal(canSwapWith('b', { at: 1 }), false);
+  assert.notEqual(swapToken(1), swapToken(1));
+});
+
+test('planViewSwap applied: no window is claimed twice in the store', () => {
+  const state = {
+    'split@b': { primaryWindowId: '@5', swaps: 1, at: 1 },
+    split: { primaryWindowId: '@1', at: 1 },
+  };
+  const p = planViewSwap({ state, owner: 'b', take: '@5', give: '@1', by: null, n: 'n' });
+  // The requester's own section changes in the same write (SplitManager persists it).
+  const next = { ...state, [p.section]: { ...state[p.section], ...p.patch }, split: { ...state.split, primaryWindowId: '@5' } };
+  const all = [...windowsOf(next.split), ...windowsOf(next['split@b'])];
+  assert.deepEqual(all.sort(), ['@1', '@5']);
+  assert.equal(new Set(all).size, all.length);
+});
+
+test('mergeOwnView: its own copy wins, except over a swap it has not followed', () => {
+  const mine = { primaryWindowId: '@5', at: 9, swap: { n: 'a' } };
+  assert.equal(mergeOwnView({}, mine, { primaryWindowId: '@7', swap: { n: 'a' } }), mine);
+  const theirs = { primaryWindowId: '@1', swap: { n: 'b' } };
+  assert.equal(mergeOwnView({}, mine, theirs), theirs);
+  assert.equal(mergeOwnView({}, { primaryWindowId: '@5' }, theirs), theirs);
+  assert.deepEqual(mergeOwnView({}, mine, { primaryWindowId: '@7' }), mine);
+});
+
+test('incomingSwap: a mark not followed yet, not one this view wrote', () => {
+  const sec = { swap: { n: 'q', by: null } };
+  assert.equal(incomingSwap(sec, { last: null, self: 'b' }).n, 'q');
+  assert.equal(incomingSwap(sec, { last: 'q', self: 'b' }), null);
+  assert.equal(incomingSwap({ swap: { n: 'r', by: 'b' } }, { self: 'b' }), null);
+  assert.equal(incomingSwap({}, { self: 'b' }), null);
+});
+
+test('awayTargets: valid ids and null (the primary view), once each, never this page', () => {
+  assert.deepEqual(awayTargets(['b', null, 'b', 'bad id', 'c'], 'c'), ['b', null]);
+  assert.deepEqual(awayTargets([null], null), []);
+  assert.equal(awayTargets('b'), null);
+});
+
+test('SplitPersistence.beat: extra fields go with the heartbeat', () => {
+  const sections = { 'split@b': { primaryWindowId: '@1', away: 40 } };
+  const store = {
+    loadedOnce: true,
+    section: (n) => sections[n] || {},
+    patchSection: (n, p) => { sections[n] = { ...(sections[n] || {}), ...p }; return true; },
+  };
+  const sp = new SplitPersistence(store, 'split@b');
+  sp.restore();
+  sp.beat({ primaryWindowId: '@1' }, 50, { full: true, extra: { swaps: 1, away: 0 } });
+  assert.equal(sections['split@b'].swaps, 1);
+  assert.equal(sections['split@b'].away, 0);
+  assert.equal(sections['split@b'].at, 50);
+  assert.equal(sectionAway(sections['split@b']), false);
+});

@@ -163,7 +163,8 @@ export class SplitPersistence {
   // `full` — a secondary view, the only writer of its own section — the whole view is
   // rewritten with it, so a copy lost to another client's last-writer-wins write comes
   // back within a beat. The same two guards as persist().
-  // `extra`: more fields stamped with it (the page's scope; view-identity.js pageScope).
+  // `extra`: more fields stamped with it (the page's scope, a view's `swaps: 1`, the
+  // clearing of its `away`; view-identity.js).
   beat(view, at, { full = false, extra = null } = {}) {
     if (!this._restored || !this.store.loadedOnce) return false;
     const more = extra && typeof extra === 'object' ? extra : {};

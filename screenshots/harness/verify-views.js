@@ -62,10 +62,27 @@ const BREAKS = {
   beat: ['**/js/split-manager.js', [['if (step.beat) {', 'if (false) {']]],
 };
 
+// This driver checks the rule for views that CANNOT trade windows (another device's page
+// from before the trade, feature viewSwap): every page here is told no view can trade, so a
+// pick of another view's window keeps the focusView / notice behaviour. Trading itself is
+// verify-view-swap.js.
+const NO_SWAP = ['return view === null || !!sec[SWAPS_FIELD];', 'return false;'];
+
 async function open(browser, { path = '', host = null, viewport = { width: 1200, height: 800 } } = {}) {
   const ctx = await browser.newContext({ viewport, httpCredentials: { username: 'wt', password: 'wt' } });
-  const cut = BREAKS[process.env.BREAK];
-  if (cut) {
+  const brk = BREAKS[process.env.BREAK];
+  const cut = brk && brk[0] === '**/js/view-identity.js' ? [brk[0], [...brk[1], NO_SWAP]] : brk;
+  await ctx.route('**/js/view-identity.js', async (route) => {
+    const res = await route.fetch();
+    let body = await res.text();
+    const reps = cut && cut[0] === '**/js/view-identity.js' ? cut[1] : [NO_SWAP];
+    for (const [a, b] of reps) {
+      if (!body.includes(a)) console.log(`REWRITE did not apply: ${a}`);
+      body = body.replace(a, b);
+    }
+    await route.fulfill({ response: res, body });
+  });
+  if (cut && cut[0] !== '**/js/view-identity.js') {
     await ctx.route(cut[0], async (route) => {
       const res = await route.fetch();
       let body = await res.text();

@@ -139,6 +139,13 @@ export const VIEWS_FEATURE = 'views';
 // other views before it claims its windows again, and moves off a window another view
 // took meanwhile (view-identity.js planViewReturn). No field, command or message.
 export const VIEW_RETURN_FEATURE = 'viewReturn';
+// …and with it: a view off screen holds nothing (feature viewAway: the commands setAway,
+// for this page's own window, and viewsAway, for other windows of the same host), and a
+// pick of a window another view shows trades windows with it (feature viewSwap; no field
+// or command: the focusView message is then only for a view that cannot trade).
+export const VIEW_AWAY_FEATURE = 'viewAway';
+export const VIEW_SWAP_FEATURE = 'viewSwap';
+export const VIEW_COMMANDS = Object.freeze(['setAway', 'viewsAway']);
 // With a compose source: the feature and its command (getClips, getClip, getViewText,
 // profile.pasteToHost and the `paste` message come with it).
 export const COMPOSE_FEATURE = 'compose';
@@ -455,7 +462,7 @@ export function createHostBridge({
     // blocked need the panel host (always there on the real page).
     const hello = {
       type: 'hello', bridge: BRIDGE_VERSION,
-      commands: [...COMMANDS, ...(settings ? SETTINGS_COMMANDS : []), ...(composeOn ? COMPOSE_COMMANDS : [])],
+      commands: [...COMMANDS, ...(settings ? SETTINGS_COMMANDS : []), ...(composeOn ? COMPOSE_COMMANDS : []), ...(viewsOn ? VIEW_COMMANDS : [])],
     };
     hello.features = FEATURES.filter((f) => panels || !PANEL_FEATURES.includes(f));
     if (settings) hello.features.push(SETTINGS_FEATURE, OPEN_SETTINGS_FEATURE);
@@ -467,7 +474,7 @@ export function createHostBridge({
     }
     if (composeOn) hello.features.push(COMPOSE_FEATURE);
     if (viewsOn) {
-      hello.features.push(VIEWS_FEATURE, VIEW_RETURN_FEATURE);
+      hello.features.push(VIEWS_FEATURE, VIEW_RETURN_FEATURE, VIEW_AWAY_FEATURE, VIEW_SWAP_FEATURE);
       hello.view = typeof manager?.viewId === 'string' ? manager.viewId : null;
     }
     hello.state = state;
@@ -687,6 +694,16 @@ export function createHostBridge({
           if (typeof manager.reconnectAll !== 'function') return false;
           manager.reconnectAll();
           return true;
+        case 'setAway':
+          // Feature viewAway: this page's window went off screen (true) or came back
+          // (false). True when the page took it.
+          if (!viewsOn || typeof args !== 'boolean' || typeof manager.setAway !== 'function') return false;
+          return manager.setAway(args) === true;
+        case 'viewsAway':
+          // Feature viewAway: other windows of this host are off screen — an array of view
+          // ids, null for the primary view (this page's own is ignored).
+          if (!viewsOn || !Array.isArray(args) || typeof manager.markViewsAway !== 'function') return false;
+          return manager.markViewsAway(args) === true;
         case 'pasteDraft':
           // Feature compose: the host's draft as one paste into the focused pane (the
           // paste path's rules; the clipboard list is not told).
