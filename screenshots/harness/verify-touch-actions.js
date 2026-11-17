@@ -18,7 +18,8 @@
 //     box) Move back to the pinned bar, then Unpin; a tap on a tile still selects;
 //   • split view header: grows to 44 px, its buttons give way to a "⋯" whose menu
 //     moves and closes the view;
-//   • the hosted Pinned panel (a fold's panel region): the tile's menu is Unpin only.
+//   • hosted (a fold's panel region): the panned strip's "⋯" sits after the last tab
+//     and a pan to the end shows it whole; the Pinned panel's tile menu is Unpin only.
 // Desktop page (mouse): no "⋯" is drawn anywhere; hovering a recents tab shows its ×,
 // a windows row its pin and ×, a tile its cluster, the top of a split view its
 // buttons; a click on a tab still selects.
@@ -376,6 +377,31 @@ async function hostedPart(browser) {
     m.pip.addWindow(w.id, { index: w.index, name: w.name, session: l.sessionName });
     return w.id;
   });
+  // The panned strip carries its "⋯" after the last tab, inside the scroller: a pan
+  // to the end shows it whole.
+  for (const w of (await page.evaluate(() => window.splitManager.focusedUnit.layout.windows.map((x) => [x.id, x.session || window.splitManager.focusedUnit.layout.sessionName]))).slice(0, 6)) {
+    await page.evaluate(([i, s]) => window.splitManager.goToWindow(i, s), w);
+    await sleep(500);
+  }
+  await sleep(800);
+  const sm = await page.evaluate(() => {
+    const r = document.querySelector('webtmux-toolbar').shadowRoot;
+    const tabs = r.querySelector('.tabs');
+    const more = r.querySelector('.strip-more');
+    if (!tabs || !more) return null;
+    tabs.scrollLeft = tabs.scrollWidth;
+    const a = tabs.getBoundingClientRect(), b = more.getBoundingClientRect();
+    return { inside: more.parentElement === tabs, pans: document.querySelector('webtmux-toolbar').stripPans, w: Math.round(b.width), h: Math.round(b.height),
+      whole: b.left >= a.left - 1 && b.right <= a.right + 1, x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) };
+  });
+  await sleep(300);
+  if (sm) await tap(cdp, sm);
+  await sleep(400);
+  const sMenu = await t.menu('toolbar');
+  check('hosted strip: the "⋯" scrolls with the tabs, whole at the end, 44×44, and opens the strip\'s menu',
+    !!sm && sm.pans && sm.inside && sm.whole && sm.w >= 44 && sm.h >= 44 && !!sMenu && sMenu.at(-1) === '!Clear the recents strip…', JSON.stringify({ sm, sMenu }));
+  await page.keyboard.press('Escape');
+  await sleep(300);
   const ok = await page.evaluate(() => window.webtmuxHost?.command('showPanel', 'preview'));
   await sleep(1800);
   const tm = await t.q('pip', `.ptile[data-window="${id}"] .plabel .wt-more`);

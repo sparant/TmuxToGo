@@ -1850,7 +1850,8 @@ class WebtmuxToolbar extends LitElement {
 
     /* ---- the strip's touch "⋯" (item-actions.js) -------------------------------
        A tab's × is a hover control, and the tabs are too small to carry a "⋯" each
-       (and a finger pans them), so the strip carries one, right after the tabs: its
+       (and a finger pans them), so the strip carries one, right after the tabs (see
+       _stripMore for where): its
        menu lists every tab to take out of Recent, and the strip's own Clear. On a
        touch screen the hover × stands down: WebKit leaves :hover on the tab a tap just
        selected, which would put a × under the very finger that picked it. */
@@ -3708,6 +3709,21 @@ class WebtmuxToolbar extends LitElement {
   // tab, doing what its hover × does (removeRecent: a slot frees, the next window in
   // line takes it), then the strip's Clear, which asks first as it does from the
   // Recent ▾ menu.
+  // Where the "⋯" sits: after the last tab INSIDE a panned strip (it scrolls with the
+  // tabs, so on the narrowest phone it costs no tab its place on screen: a pan to the
+  // end, where the fade points, shows it), after the strip in a fitted one (which
+  // measures only its tabs).
+  _stripMore() {
+    if (!this.recent.length) return '';
+    return html`<button
+      class="wt-more strip-more"
+      type="button"
+      aria-label="Recent tabs: remove one, or clear the strip"
+      aria-haspopup="menu"
+      @click=${(e) => this._stripMenu(e.currentTarget)}
+    >⋯</button>`;
+  }
+
   _stripMenu(anchor) {
     this._tipLeave();
     this._itemMenu.show(anchor, {
@@ -4334,14 +4350,9 @@ class WebtmuxToolbar extends LitElement {
       >
         ${this.recent.map((w, i) => this._recentTab(w, i))}
         ${this.recentNext && !this.stripPans ? this._recentTab(this.recentNext, -1, true) : ''}
+        ${this.stripPans ? this._stripMore() : ''}
       </div>
-      ${this.recent.length ? html`<button
-        class="wt-more strip-more"
-        type="button"
-        aria-label="Recent tabs: remove one, or clear the strip"
-        aria-haspopup="menu"
-        @click=${(e) => this._stripMenu(e.currentTarget)}
-      >⋯</button>` : ''}
+      ${this.stripPans ? '' : this._stripMore()}
       ${this._overflowArrow()}
       <div class="wt-tip"></div>
       <div class="wt-confirm"></div>
