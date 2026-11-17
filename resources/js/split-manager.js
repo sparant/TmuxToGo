@@ -39,6 +39,7 @@
 // focuses it and the shared sidebar re-points to reflect/control that region.
 import { TerminalUnit, MSG } from './terminal-unit.js';
 import { CaptureCache } from './capture-cache.js';
+import { linkSummary } from './link-status.js';
 import { HoverPreview } from './hover-preview.js';
 import { WorkAlerts, AlertsPersistence, hiddenAlerts, alertOf } from './work-alerts.js';
 import {
@@ -4848,18 +4849,34 @@ export class SplitManager {
   // answer lands. Amber is the state the old boolean had to round to one side or the
   // other, and it rounded to green, which is how a dead link kept its healthy colour
   // for ten seconds after you came back to it.
+  //
+  // And a fourth answer, which is what the colours are now drawn from (link-status.js):
+  // a closed socket that IS being retried, or one opening, is "reconnecting" — orange and
+  // pulsing, the page working on it — while red is kept for what nobody is retrying.
+  // `linkState` keeps its three values (the host bridge's `link` reads it, and a host
+  // from before the fourth reads it as it always did); `linkRetrying` adds the fourth.
   _refreshConnection() {
     if (!this.toolbar) return;
-    const closed = this.units.filter((u) => u._wasClosed && !u.isConnected()).length;
-    const mute = this.units.filter((u) => u.isMute?.()).length;
-    const slow = this.units.filter((u) => u.linkState?.() === 'slow').length;
-    this.toolbar.lostRegions = closed;
-    this.toolbar.stalledRegions = mute;
-    this.toolbar.slowRegions = slow;
+    const s = linkSummary(this.units.map((u) => (u.linkFacts ? u.linkFacts() : {
+      connected: u.isConnected(), wasClosed: !!u._wasClosed, state: u.linkState?.(), mute: !!u.isMute?.(),
+    })));
+    this.toolbar.lostRegions = s.closed;
+    this.toolbar.stalledRegions = s.mute;
+    this.toolbar.slowRegions = s.slow;
+    this.toolbar.retryingRegions = s.retrying;
     // Worst case wins: one region holding a photograph is worth the whole toolbar
     // saying so, and the tooltip names the count.
-    this.toolbar.linkState = closed + mute > 0 ? 'lost' : slow > 0 ? 'slow' : 'live';
-    this.toolbar.disconnected = closed + mute > 0;
+    this.toolbar.linkState = s.link;
+    this.toolbar.linkRetrying = s.state === 'reconnecting';
+    this.toolbar.disconnected = s.link === 'lost';
+  }
+
+  // The host bridge's `reconnect`: the host's tunnel to the server is back, so every
+  // region makes its socket a live one now (TerminalUnit.revive) instead of waiting out
+  // a retry timer, or sitting on a socket the tunnel's restart left open but dead.
+  reconnectAll() {
+    for (const u of this.units) u.revive?.();
+    this._refreshConnection();
   }
 
   // How long the region that has been waiting LONGEST has gone unanswered. Read by the

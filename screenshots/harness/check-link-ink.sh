@@ -28,17 +28,17 @@ fail=0
 pass() { echo "PASS  $1"; }
 bad()  { echo "FAIL  $1"; fail=1; }
 
-# 1. Live is COOL: the healthy spinner is blue (#6cb6ff), so blue leads red.
-[ "$lvb" -gt "$lvr" ] && pass "the healthy spinner is blue on the pixels" \
-  || bad "the healthy spinner is not blue"
+# 1. Live is GREEN (#3ddc84 since 2026-11-17; it was blue): green leads red and blue.
+[ "$lvg" -gt "$lvr" ] && [ "$lvg" -gt "$lvb" ] && pass "the healthy spinner is green on the pixels" \
+  || bad "the healthy spinner is not green"
 
-# 2. Slow is WARM: amber (#ffb454) leads with red and drops blue below it. This is the
+# 2. Slow is WARM: orange (#ff9f1c) leads with red and drops blue below it. This is the
 #    check that would have caught an amber class that never reached the drawn icon.
 [ "$slr" -gt "$slb" ] && pass "the slow spinner is warm (amber) on the pixels" \
   || bad "the slow spinner is not warm — amber never reached the ink"
 
 # 3. Amber is not just "live with extra red": it has to read as a different control.
-[ "$slr" -gt "$lvr" ] && [ "$slg" -gt "$lvg" ] && pass "slow is clearly distinct from live" \
+[ "$slr" -gt "$lvr" ] && [ "$lvg" -gt "$lvr" ] && pass "slow is clearly distinct from live" \
   || bad "slow and live are too close to tell apart"
 
 # 4. …and not a shade of the red one either. Amber keeps its green; red does not.

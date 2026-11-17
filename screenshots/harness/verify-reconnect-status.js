@@ -1,0 +1,215 @@
+// Verification driver for the connection's three colours and the host's `reconnect`.
+//
+// THE BUG (iPhone app, 2026-11-17). The phone was closed and opened again; the app's
+// launcher said "ready" again within seconds, yet the status icon kept saying
+// disconnected and the terminal answered nothing for a long while. The page's socket
+// was either waiting out its retry timer (10 s by default, per region) or — worse — left
+// OPEN but dead by the tunnel's restart: a mute socket that nobody retries
+// (link-health.js). The host had no way to say "the tunnel is back, reconnect now".
+//
+// What this checks, on the real page against a real server:
+//   1. connected is GREEN on the spinner, in every theme
+//   2. the tunnel down: the spinner is ORANGE and PULSING (no pulse with reduced motion),
+//      and the bridge says reconnecting: true (link stays 'lost', as hosts always read it)
+//   3. the tunnel back: left alone the page waits out its timer; told `reconnect`, every
+//      region is live again within 3 s
+//   4. a socket the tunnel left open but dead: `reconnect` pings it, gets no answer and
+//      opens a new one
+//   5. a mute socket nobody retries is RED and steady (not pulsing)
+//   6. the three hues hold in every theme (light themes draw them darker)
+//
+// Run like run.sh does, with DRIVER=verify-reconnect-status.js (the default
+// --reconnect-time of 10 s is what makes step 3 meaningful).
+const { chromium } = require('playwright');
+
+const URL = 'http://localhost:8090/';
+const OUT = '/src/screenshots/verify';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+let page;
+const results = [];
+function check(name, ok, detail = '') {
+  results.push({ name, ok, detail });
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? ' — ' + detail : ''}`);
+}
+
+// A fake native host (records every bridge message), and a gate in front of WebSocket
+// that sends new sockets to a dead port while the "tunnel" is down.
+function installHostAndGate() {
+  window.__msgs = [];
+  window.webkit = { messageHandlers: { webtmuxHost: {
+    postMessage: (m) => { window.__msgs.push(JSON.parse(JSON.stringify(m))); },
+  } } };
+  window.__tunnelDown = false;
+  const W = window.WebSocket;
+  function Gate(url, protocols) {
+    const u = window.__tunnelDown ? 'ws://127.0.0.1:9/' : url;
+    return protocols === undefined ? new W(u) : new W(u, protocols);
+  }
+  Gate.prototype = W.prototype;
+  Object.setPrototypeOf(Gate, W);
+  window.WebSocket = Gate;
+}
+
+const spin = () => page.evaluate(() => {
+  const el = document.querySelector('webtmux-toolbar');
+  const s = el.shadowRoot.querySelector('.spin');
+  const cs = getComputedStyle(s);
+  const units = window.webtmux.manager.units;
+  const last = [...window.__msgs].reverse().find((m) => m.type === 'state' || m.type === 'hello');
+  return {
+    cls: s.className.replace(/\bspin\b|\bopen\b/g, '').trim(),
+    color: cs.color,
+    anim: cs.animationName,
+    connected: units.every((u) => u.isConnected()),
+    link: last?.state?.link,
+    reconnecting: last?.state?.reconnecting,
+  };
+});
+const rgb = (c) => (String(c).match(/\d+/g) || []).map(Number).slice(0, 3);
+const isGreen = (c) => { const [r, g, b] = rgb(c); return g > r + 40 && g > b; };
+const isOrange = (c) => { const [r, g, b] = rgb(c); return r > g && g > b && r - b > 100 && g > r * 0.3; };
+const isRed = (c) => { const [r, g, b] = rgb(c); return r > 2 * g && r > 2 * b; };
+
+async function waitFor(pred, ms, every = 100) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < ms) {
+    if (await pred()) return Date.now() - t0;
+    await sleep(every);
+  }
+  return null;
+}
+
+(async () => {
+  const browser = await chromium.launch();
+  const ctx = await browser.newContext({
+    viewport: { width: 1200, height: 800 },
+    httpCredentials: { username: 'wt', password: 'wt' },
+  });
+  page = await ctx.newPage();
+  await page.addInitScript(installHostAndGate);
+  await page.goto(URL);
+  await page.waitForFunction(() => window.webtmux?.manager?.units?.[0]?.isConnected?.(), null, { timeout: 20000 });
+  await sleep(1500);
+
+  // ---- 1. connected: green ------------------------------------------------------
+  const hello = await page.evaluate(() => window.__msgs.find((m) => m.type === 'hello'));
+  check('hello offers the reconnect command and feature',
+    !!hello && hello.commands.includes('reconnect') && hello.features.includes('reconnect'),
+    JSON.stringify(hello && { c: hello.commands.slice(-3), f: hello.features.slice(-3) }));
+  const live = await spin();
+  check('connected: the spinner is green', live.cls === '' && isGreen(live.color), JSON.stringify(live));
+  check('connected: the bridge says live, not reconnecting', live.link === 'live' && live.reconnecting === false, JSON.stringify(live));
+
+  // ---- 2. the tunnel goes down: orange, pulsing ---------------------------------
+  const downAt = Date.now();
+  await page.evaluate(() => {
+    window.__tunnelDown = true;
+    for (const u of window.webtmux.manager.units) u.ws.close();
+  });
+  await sleep(800);
+  const down = await spin();
+  check('tunnel down: the spinner is orange', down.cls === 'reconnecting' && isOrange(down.color), JSON.stringify(down));
+  check('…and pulsing', down.anim === 'wt-retry', down.anim);
+  check('…and the bridge says reconnecting, link lost as it always was',
+    down.reconnecting === true && down.link === 'lost', JSON.stringify(down));
+  await page.screenshot({ path: `${OUT}/reconnect-status-orange.png`, clip: { x: 0, y: 0, width: 300, height: 44 } });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const still = await spin();
+  check('reduced motion: orange without the pulse', still.anim === 'none' && isOrange(still.color), JSON.stringify(still));
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+
+  // ---- 3. the tunnel comes back: reconnect brings it back now -------------------
+  await page.evaluate(() => { window.__tunnelDown = false; });
+  await sleep(Math.max(0, 3500 - (Date.now() - downAt)));
+  const waiting = await spin();
+  check('tunnel back, page not told: still waiting out its retry timer',
+    waiting.connected === false && waiting.cls === 'reconnecting', JSON.stringify(waiting));
+  const ok = await page.evaluate(() => window.webtmuxHost.command('reconnect'));
+  check('reconnect answers true', ok === true, String(ok));
+  const back = await waitFor(async () => { const s = await spin(); return s.connected && s.cls === ''; }, 5000);
+  check('told reconnect: every region is live again within 3 s', back !== null && back < 3000, back === null ? 'never' : `${back} ms`);
+  const green = await spin();
+  check('…green again, and the bridge says so', isGreen(green.color) && green.link === 'live' && green.reconnecting === false, JSON.stringify(green));
+
+  // ---- 4. a socket left open but dead: reconnect replaces it --------------------
+  await sleep(1000);
+  const before = await page.evaluate(() => {
+    const u = window.webtmux.manager.units[0];
+    window.__deadWs = u.ws;
+    u.ws.send = () => {};          // what we send goes nowhere
+    u.ws.onmessage = () => {};     // and nothing comes back: open, and dead
+    return u.ws.readyState;
+  });
+  await page.evaluate(() => window.webtmuxHost.command('reconnect'));
+  const replaced = await waitFor(() => page.evaluate(() => {
+    const u = window.webtmux.manager.units[0];
+    return u.ws !== window.__deadWs && u.isConnected();
+  }), 7000);
+  check('an open but silent socket is replaced after reconnect (ping unanswered)',
+    before === 1 && replaced !== null, replaced === null ? 'never replaced' : `${replaced} ms`);
+  const healthy = await waitFor(async () => (await spin()).cls === '', 3000);
+  check('…and the spinner is green again', healthy !== null, JSON.stringify(await spin()));
+
+  // An open, ANSWERING socket is left alone by reconnect.
+  const kept = await page.evaluate(async () => {
+    const u = window.webtmux.manager.units[0];
+    const ws = u.ws;
+    window.webtmuxHost.command('reconnect');
+    await new Promise((r) => setTimeout(r, 3500));
+    return u.ws === ws && u.isConnected();
+  });
+  check('a socket that answers the ping is kept', kept === true);
+
+  // ---- 5. mute with nobody retrying: red, steady --------------------------------
+  await page.evaluate(() => {
+    for (const u of window.webtmux.manager.units) { u.ws.send = () => {}; u.ws.onmessage = () => {}; }
+  });
+  await page.click('.xterm-screen').catch(() => {});
+  await page.keyboard.type('x');
+  await waitFor(async () => (await spin()).cls === 'lost', 14000, 250);
+  const red = await spin();
+  check('mute, nobody retrying: the spinner is red', red.cls === 'lost' && isRed(red.color), JSON.stringify(red));
+  check('…and steady (only reconnecting pulses)', red.anim === 'none', red.anim);
+  const menuHasButton = await page.evaluate(async () => {
+    const el = document.querySelector('webtmux-toolbar');
+    el._toggleLinkMenu();
+    await el.updateComplete;
+    const b = el.shadowRoot.querySelector('.link-menu .reconnect-now');
+    const dot = el.shadowRoot.querySelector('.link-menu .mstat .sdot');
+    const r = { button: !!b, dot: dot ? getComputedStyle(dot).backgroundColor : '' };
+    el._toggleLinkMenu();
+    return r;
+  });
+  check('the menu offers Reconnect now, its dot red', menuHasButton.button && isRed(menuHasButton.dot), JSON.stringify(menuHasButton));
+  await page.screenshot({ path: `${OUT}/reconnect-status-red.png`, clip: { x: 0, y: 0, width: 300, height: 44 } });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => window.webtmux?.manager?.units?.[0]?.isConnected?.(), null, { timeout: 20000 });
+  await sleep(1000);
+
+  // ---- 6. the three hues in every theme -----------------------------------------
+  for (const theme of ['classic', 'soft', 'light', 'cream', 'linen', 'parchment']) {
+    const c = await page.evaluate(async (theme) => {
+      const m = await import('./js/term-theme.js');
+      m.applyChromeCss(theme);
+      const el = document.querySelector('webtmux-toolbar');
+      const s = el.shadowRoot.querySelector('.spin');
+      const read = async (retrying, state) => {
+        el.linkRetrying = retrying; el.linkState = state; el.disconnected = state === 'lost';
+        await el.updateComplete;
+        return getComputedStyle(s).color;
+      };
+      const out = { live: await read(false, 'live'), retry: await read(true, 'lost'),
+        slow: await read(false, 'slow'), lost: await read(false, 'lost') };
+      await read(false, 'live');
+      return out;
+    }, theme);
+    check(`${theme}: green / orange / orange / red`,
+      isGreen(c.live) && isOrange(c.retry) && isOrange(c.slow) && isRed(c.lost), JSON.stringify(c));
+  }
+
+  const failed = results.filter((r) => !r.ok);
+  console.log(`\n${results.length - failed.length}/${results.length} checks passed`);
+  await browser.close();
+  process.exit(failed.length ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

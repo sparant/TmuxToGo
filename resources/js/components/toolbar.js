@@ -478,6 +478,11 @@ class WebtmuxToolbar extends LitElement {
     lostRegions: { type: Number },
     stalledRegions: { type: Number },
     slowRegions: { type: Number },
+    // A fourth answer (link-status.js): a closed socket that IS being retried, or one
+    // opening — the page working on it. Drawn orange and pulsing, where `lost` (red)
+    // is kept for what nobody is retrying. retryingRegions counts them.
+    linkRetrying: { type: Boolean },
+    retryingRegions: { type: Number },
     // The spinner's THIRD job: it is the button that opens the link menu — the
     // connection in longhand, and the tmux settings that have nowhere else to live.
     // tmuxSettings is the server's last TmuxSettings report (see pkg/tmux/settings.go),
@@ -1555,7 +1560,12 @@ class WebtmuxToolbar extends LitElement {
       justify-content: center;
       background: none;
       border: 0;
-      color: var(--wt-c-6cb6ff, #6cb6ff);
+      /* The connection's colour, the same three everywhere (the iPhone app's status
+         button too): GREEN connected, ORANGE connecting / reconnecting (pulsing) or
+         slow to answer (steady), RED lost with nothing retrying. Their own tokens, so
+         every theme can make them legible on its bar while keeping the hue (the light
+         themes map them, term-theme.js); before 2026-11-17 live was the bar's blue. */
+      color: var(--wt-c-3ddc84, #3ddc84);
       line-height: 1;
       cursor: pointer;
       transition: transform 0.18s ease-out;
@@ -1564,21 +1574,31 @@ class WebtmuxToolbar extends LitElement {
     /* Open state. The spinner cannot take .tbtn's filled "on" look — it is
        rotating, and a box that rotates with it reads as broken — so being open is
        said with the icon's own colour instead. */
-    .spin.open { color: var(--wt-c-ffffff, #fff); }
+    .spin.open { border-radius: 50%; box-shadow: 0 0 0 1.5px currentColor; }
     /* …and the same spinner in red when the socket to tmux is gone. It PULSES rather
        than sitting still: a stopped spinner is exactly what an idle one looks like,
        and this state is a request (go and look), not a report. Red matches the
        stoplight vocabulary's "not working", which is precisely what tmux is doing. */
+    /* (Open: a ring in the state's own colour, so the colour still says the state.) */
     .spin.lost {
-      color: var(--wt-c-ff5470, #ff5470);
+      color: var(--wt-c-ff4d4d, #ff4d4d);
       /* drop-shadow, not text-shadow: the spinner is drawn (see spinIcon) and a text
          shadow would have nothing to attach to. */
-      filter: drop-shadow(0 0 5px rgba(255, 84, 112, 0.85));
-      animation: wt-lost 1.2s ease-in-out infinite;
+      filter: drop-shadow(0 0 5px rgba(255, 77, 77, 0.85));
     }
-    /* The pulse dips, it does not blink out: at 0.25 the icon spent half its cycle
-       invisible, which is a worse tell than not pulsing at all. */
-    @keyframes wt-lost { 50% { opacity: 0.5; } }
+    /* Reconnecting PULSES, and only reconnecting (2026-11-17): the pulse says "being
+       worked on" — the page is opening the socket again — so a red that is waiting
+       on you stays steady and the two cannot be mistaken for each other. The pulse
+       dips, it does not blink out. No pulse for anyone who asked for less motion. */
+    .spin.reconnecting {
+      color: var(--wt-c-ff9f1c, #ff9f1c);
+      filter: drop-shadow(0 0 4px rgba(255, 159, 28, 0.75));
+      animation: wt-retry 1.2s ease-in-out infinite;
+    }
+    @keyframes wt-retry { 50% { opacity: 0.45; } }
+    @media (prefers-reduced-motion: reduce) {
+      .spin.reconnecting, .link-menu .mstat.reconnecting .sdot { animation: none; }
+    }
 
     /* …and amber for the state in between, which the spinner used to have to round to
        one side or the other: we have asked tmux something and it has not answered YET.
@@ -1590,8 +1610,8 @@ class WebtmuxToolbar extends LitElement {
        pulsing control competing with a flashing tab for the same corner of your eye
        would make both of them mean less. The glow is enough to catch a glance. */
     .spin.slow {
-      color: var(--wt-c-ffb454, #ffb454);
-      filter: drop-shadow(0 0 4px rgba(255, 180, 84, 0.7));
+      color: var(--wt-c-ff9f1c, #ff9f1c);
+      filter: drop-shadow(0 0 4px rgba(255, 159, 28, 0.6));
     }
 
     /* Build id on the far left — read it aloud, or click it to copy (revealing it
@@ -1768,10 +1788,14 @@ class WebtmuxToolbar extends LitElement {
     }
     .link-menu .mstat .sdot {
       flex: 0 0 auto; width: 9px; height: 9px; margin-top: 5px;
-      border-radius: 50%; background: var(--wt-c-6cb6ff, #6cb6ff);
+      border-radius: 50%; background: var(--wt-c-3ddc84, #3ddc84);
     }
-    .link-menu .mstat.slow .sdot { background: var(--wt-c-ffb454, #ffb454); }
-    .link-menu .mstat.lost .sdot { background: var(--wt-c-ff5470, #ff5470); }
+    .link-menu .mstat.slow .sdot { background: var(--wt-c-ff9f1c, #ff9f1c); }
+    .link-menu .mstat.reconnecting .sdot {
+      background: var(--wt-c-ff9f1c, #ff9f1c);
+      animation: wt-retry 1.2s ease-in-out infinite;
+    }
+    .link-menu .mstat.lost .sdot { background: var(--wt-c-ff4d4d, #ff4d4d); }
     /* pre-line, because the body is the SAME string the hover hint shows and its
        paragraph breaks are real newlines. One text, two presentations. */
     .link-menu .mstat .mhint { white-space: pre-line; }
@@ -3896,11 +3920,24 @@ class WebtmuxToolbar extends LitElement {
         : plural(stalled, 'The terminal has', `${stalled} terminal regions have`);
       return `tmux has stopped answering. ${which} an open connection that has gone`
         + ` silent — the server is still there, but it is not responding to input, so`
-        + ` nothing is automatically retrying. Reload the page to reconnect.${tail}`;
+        + ` nothing is automatically retrying. Reconnect now (below) opens it again; Reload`
+        + ` starts over.${tail}`;
     }
     const which = plural(closed || 1, 'The terminal has', `${closed} terminal regions have`);
-    return `Lost the connection to tmux. ${which} no live link to the server —`
-      + ` webtmux keeps retrying in the background and this clears the moment one gets through.${tail}`;
+    return `Lost the connection to tmux. ${which} no live link to the server, and`
+      + ` nothing is retrying it. Reconnect now (below) tries again.${tail}`;
+  }
+
+  // What the ORANGE, pulsing spinner says: a socket is being opened again (or for the
+  // first time), and nothing is asked of you.
+  _retryTip() {
+    const n = this.retryingRegions || 0;
+    const first = !(this.lostRegions || 0);
+    const which = n > 1 ? `${n} terminal regions are` : 'The terminal is';
+    if (first) return `${which} connecting to tmux.`;
+    return `${which} reconnecting to tmux — the connection dropped and webtmux is opening`
+      + ` it again; this clears by itself the moment it gets through.\n\nWhat is on screen is`
+      + ` the last thing that arrived; anything you type goes nowhere until the link is back.`;
   }
 
   // What the AMBER spinner says. The distinction it is drawing is the one that took a
@@ -3924,6 +3961,7 @@ class WebtmuxToolbar extends LitElement {
   // answer, and defaulted from the old boolean so a caller that only sets `disconnected`
   // still gets red rather than silently nothing.
   _linkClass() {
+    if (this.linkRetrying) return 'reconnecting';
     if (this.linkState === 'lost' || this.disconnected) return 'lost';
     return this.linkState === 'slow' ? 'slow' : '';
   }
@@ -3935,6 +3973,10 @@ class WebtmuxToolbar extends LitElement {
   // white-space: pre-line and the tooltip renders them as-is.
   _linkDetail() {
     const kind = this._linkClass();
+    if (kind === 'reconnecting') {
+      const first = !(this.lostRegions || 0);
+      return { kind, head: first ? 'Connecting to tmux…' : 'Reconnecting to tmux…', body: this._retryTip() };
+    }
     if (kind === 'lost') return { kind, head: 'Connection to tmux lost', body: this._lostTip() };
     if (kind === 'slow') return { kind, head: 'tmux is answering slowly', body: this._slowTip() };
     return {
@@ -3943,8 +3985,9 @@ class WebtmuxToolbar extends LitElement {
       body: 'The spinner advances one notch each time webtmux sends tmux a command'
         + ' (window switches, renames, captures, saved state), so it flicks when'
         + ' something is driving tmux and sits still when nothing is.'
-        + '\n\nIt turns amber when webtmux has asked tmux something and is still'
-        + ' waiting, and red when the link is gone.',
+        + '\n\nIt is green while connected, orange while webtmux is still waiting on'
+        + ' an answer (steady) or reconnecting (pulsing), and red when the link is gone'
+        + ' and nothing is retrying it.',
     };
   }
 
@@ -4131,6 +4174,16 @@ class WebtmuxToolbar extends LitElement {
           <span class="sdot"></span>
           <span class="mtext"><b>${st.head}</b><span class="mhint">${st.body}</span></span>
         </div>
+        ${st.kind !== 'live' ? html`<button
+          class="mitem reconnect-now"
+          @click=${() => this.manager?.reconnectAll?.()}
+        >
+          <span class="mark">↻</span>
+          <span class="mtext">
+            <b>Reconnect now</b>
+            <span class="mhint">Open every terminal's connection again now, instead of waiting for the next retry.</span>
+          </span>
+        </button>` : ''}
         ${this._hostsGroup('tmux') ? '' : html`<div class="mtitle">tmux settings:</div>
         <button
           class="mitem"

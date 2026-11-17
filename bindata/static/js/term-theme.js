@@ -325,6 +325,8 @@ export const CHROME = {
     'dfe6f5': '#eceae8', 'e2e9fb': '#f0efed', 'e8eefc': '#e3e0d8', 'eaf0ff': '#f5f5f4',
   },
   light: {
+    // The connection's three colours (toolbar spinner): darker, same hues, legible on the light bar.
+    '3ddc84': '#13703a', 'ff9f1c': '#a14e00', 'ff4d4d': '#b5231a',
     'e94560': '#c8603f',
     '000000': '#f8f7f7', '040712-rgb': '239, 238, 238', '05070f': '#efefee',
     '060a16-rgb': '236, 236, 235', '090d1c-rgb': '234, 232, 230',
@@ -362,6 +364,8 @@ export const CHROME = {
   },
 
   cream: {
+    // The connection's three colours (toolbar spinner): darker, same hues, legible on the light bar.
+    '3ddc84': '#13703a', 'ff9f1c': '#a14e00', 'ff4d4d': '#b5231a',
     'e94560': '#c8603f',
     '000000': '#fdfaf4', '040712-rgb': '245, 241, 234', '05070f': '#f5f1ea',
     '060a16-rgb': '242, 238, 231', '090d1c-rgb': '239, 235, 227',
@@ -398,6 +402,8 @@ export const CHROME = {
     'ffc9a3': '#7e3e12', 'ffd7de': '#570c1a', 'ffe7b0': '#745611', 'fff3d1': '#5c470d',
     'ffffff': '#221f1a',
   },  linen: {
+    // The connection's three colours (toolbar spinner): darker, same hues, legible on the light bar.
+    '3ddc84': '#13703a', 'ff9f1c': '#a14e00', 'ff4d4d': '#b5231a',
     'e94560': '#c8603f',
     '000000': '#f9f3e6', '040712-rgb': '242, 235, 220', '05070f': '#f2ebdc',
     '060a16-rgb': '240, 232, 216', '090d1c-rgb': '237, 228, 212',
@@ -434,6 +440,8 @@ export const CHROME = {
     'ffc9a3': '#7e3e12', 'ffd7de': '#570c1a', 'ffe7b0': '#745611', 'fff3d1': '#5c470d',
     'ffffff': '#261f17',
   },  parchment: {
+    // The connection's three colours (toolbar spinner): darker, same hues, legible on the light bar.
+    '3ddc84': '#13703a', 'ff9f1c': '#a14e00', 'ff4d4d': '#b5231a',
     'e94560': '#c05a44',
     '000000': '#f4ead4', '040712-rgb': '237, 225, 202', '05070f': '#ede1ca',
     '060a16-rgb': '235, 222, 198', '090d1c-rgb': '232, 219, 194',

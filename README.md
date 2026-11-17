@@ -367,7 +367,8 @@ The file you want is usually on the tmux machine — a build artifact, a log, a 
 
 <img src="screenshots/connection-spinner.gif" alt="The spinner replayed: blue and ticking while webtmux drives tmux, amber once tmux has been asked something and not answered, red and pulsing when the link is lost, and back to blue by itself when tmux answers again" width="41%">
 
-- The toolbar spinner (far left) is a **link light**: it ticks each time webtmux drives tmux, turns **amber** when a request is waiting on tmux, and pulses **red** when the link is gone. A wedged socket shows within about two seconds.
+- The toolbar spinner (far left) is a **link light** in three colours: **green** while connected (it ticks each time webtmux drives tmux), **orange** while a request is waiting on tmux (steady) or a connection is being opened again (pulsing), and **red** when the link is gone and nothing is retrying it. A wedged socket shows within about two seconds. With *reduce motion* set the orange does not pulse. The light themes draw the same three hues darker, so they read on a light bar.
+- When the link is not green, the menu has **Reconnect now**: every terminal's connection is opened again at once instead of on the next retry (also the way out of a wedged, silent socket short of a reload).
 
 <img src="screenshots/link-menu.jpg" alt="Clicking the spinner (ringed) opens the link menu: the connection's state in longhand, then the tmux settings — tmux status line, copy from a program to this browser, and run a command when a window is renamed — each saying who else it affects" width="22%">
 
@@ -1284,16 +1285,17 @@ nothing version 1 defined. This page says `bridge: 2`.
     ```json
     { "type": "hello", "bridge": 2,
       "commands": ["toggleSidebar", "toggleCopyMode", "toggleTools", "openStatus", "showPanel",
-                   "key", "text", "paste", "setExpose", "setPreviewShown", "setLastUsed"],
+                   "key", "text", "paste", "setExpose", "setPreviewShown", "setLastUsed",
+                   "reconnect"],
       "features": ["panelRegion", "profileEcho", "statusOpen", "blocked", "sidebarMode",
                    "toolbarPlace", "panelLastUsed", "toolbarSpan", "toolbarHidden", "overlayState",
-                   "lastUsedOverlay", "panelOverlay", "viewControls", "settings", "openSettings",
-                   "theme"],
+                   "lastUsedOverlay", "panelOverlay", "viewControls", "reconnect", "settings",
+                   "openSettings", "theme"],
       "theme": { "name": "linen", "dark": false, "background": "#f5efe3", "…": "…" },
       "state": { "copyMode": false, "bufferCount": 0, "sidebarOpen": false, "toolsOpen": false,
                  "previewCount": 0, "previewHidden": false, "link": "live", "panel": null,
                  "statusOpen": false, "inputTarget": "terminal", "exposeOpen": false,
-                 "lastUsedOpen": false },
+                 "lastUsedOpen": false, "reconnecting": false },
       "profile": { "toolbar": "recents", "hostControls": ["status", "tools", "mode", "sidebar"],
                    "insets": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
                    "panelRegion": null, "hinge": null,
@@ -1373,6 +1375,9 @@ buffers holding something), `sidebarOpen`, `toolsOpen` (the ⋯ tools are out), 
 (pinned windows), `previewHidden` (the pinned windows are hidden), `link` (`live`, `slow` or `lost`: the status
 gear's connection state), `panel` (what the panel region shows: `null` with no region in
 the profile, `none` for a region showing nothing, else `sidebar`, `preview` or `expose`),
+`reconnecting` (feature `reconnect`: a terminal's socket is being opened or retried — the
+page is working on it; `link` says `lost` for a closed socket meanwhile, as it always did, so
+a host draws reconnecting when this is `true` and red only for `lost` with this `false`),
 `statusOpen` (feature `statusOpen`: the status menu is open — whatever opened it, the
 `openStatus` command or the page's own gear; it closes by `openStatus` again, the gear, or a
 tap outside the menu; the page has no Escape key binding for it), `inputTarget` (version 2:
@@ -1443,7 +1448,14 @@ shows a web view it kept off screen again, so every terminal re-fits and tmux re
 (`refresh-client` for its own client, or a resize when its size changed); `true` when the
 page will. The page does the same by itself when it becomes visible again
 (`visibilitychange`, `pageshow` from the back/forward cache), and never fits a terminal to,
-or sends tmux, a size below 10 columns or 3 rows (a box that collapsed while off screen). Feature `overlayState`: `setExpose(open)` and `setPreviewShown(shown)` (see
+or sends tmux, a size below 10 columns or 3 rows (a box that collapsed while off screen).
+Feature `reconnect`: `reconnect` (no argument): the host's tunnel to the server is back (the
+iPhone app sends it when its launcher is `ready` again after a drop), so every terminal makes
+its socket a live one now instead of on its retry timer: a closed socket is retried at once
+(then quickly for 45 s), one still opening after 3 s is opened again, an open one is pinged
+and opened again if it has not answered within 2.5 s (a socket the tunnel's restart left
+open but dead is otherwise never retried), a mute one is opened again at once. `true` when
+the page will; the host can then watch `link` and `reconnecting`. Feature `overlayState`: `setExpose(open)` and `setPreviewShown(shown)` (see
 *Overlays on and off*). Feature `lastUsedOverlay`: `setLastUsed(open)` (see *Last used as
 an overlay*).
 

@@ -303,19 +303,22 @@ async function main() {
     const s = rr.querySelector('.spin');
     return {
       lost: s.classList.contains('lost'),
+      retrying: s.classList.contains('reconnecting'),
       color: getComputedStyle(s).color,
       disconnected: el.disconnected,
       regions: el.lostRegions,
     };
   });
-  check('spinner goes red when the connection to tmux drops',
-    spinAfter.lost === true && spinAfter.disconnected === true && spinAfter.regions >= 1,
+  // A dropped socket that is being retried is ORANGE and pulsing since 2026-11-17 (the
+  // page is working on it); red is kept for a link nobody retries (4a above).
+  check('spinner goes orange (reconnecting) when the connection to tmux drops',
+    spinAfter.retrying === true && spinAfter.disconnected === true && spinAfter.regions >= 1,
     JSON.stringify(spinAfter));
   // Test the CHANNELS, not the exact hex: the shade is a design choice that gets
   // tuned, and pinning it here turns every legibility tweak into a false failure.
   const rgb = (spinAfter.color.match(/\d+/g) || []).map(Number);
-  check('and it is actually rendered red',
-    rgb.length >= 3 && rgb[0] > 200 && rgb[0] > rgb[1] * 2 && rgb[0] > rgb[2] * 2, spinAfter.color);
+  check('and it is actually rendered orange',
+    rgb.length >= 3 && rgb[0] > 200 && rgb[1] > 80 && rgb[1] < 200 && rgb[2] < 100, spinAfter.color);
   await page.screenshot({ path: OUT + '/verify-ux5-lost.png', clip: { x: 0, y: 0, width: 700, height: 44 } });
 
   // …and PIXELS, not just computed style. The glyph this replaced (✳) had emoji
@@ -335,9 +338,10 @@ async function main() {
   await sleep(26000);
   const spinBack = await toolbar((el, rr) => ({
     lost: rr.querySelector('.spin').classList.contains('lost'),
+    retrying: rr.querySelector('.spin').classList.contains('reconnecting'),
     disconnected: el.disconnected,
   }));
-  check('and clears once the reconnect lands', spinBack.lost === false, JSON.stringify(spinBack));
+  check('and clears once the reconnect lands', spinBack.lost === false && spinBack.retrying === false, JSON.stringify(spinBack));
 
   await page.screenshot({ path: OUT + '/verify-ux5-spinner.png', clip: { x: 0, y: 0, width: 700, height: 60 } });
   await page.reload({ waitUntil: 'domcontentloaded' });

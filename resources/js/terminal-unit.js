@@ -41,6 +41,7 @@ import { PanView } from './pan-chip.js';
 import { HOLD_MS, movedPastSlop, wordAt, touchFlushBand } from './touch-select.js';
 import { touchBubble, isCoarsePointer } from './touch-bubble.js';
 import { LinkHealth, LIVE, LOST } from './link-health.js';
+import { reviveAction, STUCK_CONNECTING_MS, REVIVE_PROBE_MS } from './link-status.js';
 import { HighlightLayer } from './highlight-layer.js';
 import { applyActivity } from './layout-activity.js';
 import { probeVerdict, decisionApplies } from './wheel-probe.js';
@@ -1836,7 +1837,11 @@ export class TerminalUnit {
     const wsUrl = `${protocol}//${window.location.host}${window.location.pathname}ws`;
 
     this.ws = new WebSocket(wsUrl, ['webtty']);
+    this._connectingSince = Date.now();
     if (this.primary) firstPaint()?.setPhase('connecting');
+    // Opening (or re-opening) is a state of its own on the indicator — orange, moving
+    // (link-status.js) — so the owner hears of it now, not only when it opens or fails.
+    if (this.onConnectionChange) this.onConnectionChange(this);
 
     this.ws.onopen = () => {
       if (this.primary) firstPaint()?.setPhase('tmux');
@@ -1899,7 +1904,6 @@ export class TerminalUnit {
       this._stopLiveness();
       this.link.closed();
       this._linkState = LOST;
-      if (this.onConnectionChange) this.onConnectionChange(this);
       // Before the first frame: the loading screen says so and steps aside for the
       // page's own lost-connection state (the retry below goes on as ever).
       if (this.primary && firstPaint()) {
@@ -1917,6 +1921,9 @@ export class TerminalUnit {
         this.restorePending = true;
         this._reconnectTimer = setTimeout(() => this.connect(), this._retryDelay());
       }
+      // Told after the retry is scheduled: a closed socket with a retry coming is
+      // "reconnecting", one without is lost (link-status.js).
+      if (this.onConnectionChange) this.onConnectionChange(this);
     };
 
     this.ws.onerror = (error) => {
@@ -1955,6 +1962,93 @@ export class TerminalUnit {
     this.connect();
   }
 
+  // The host says the tunnel to the server is back (host bridge `reconnect`; the iPhone
+  // app after its launcher is `ready` again). Whatever this region's socket is doing,
+  // make it a live one now rather than on the retry timer — which may have grown long,
+  // or, for a socket the tunnel's restart left OPEN but dead, never come at all
+  // (link-health.js: nobody retries a mute socket). link-status.js reviveAction says
+  // what: retry a closed one at once (with a fast burst after), re-open one stuck
+  // CONNECTING, re-open a mute one, ping an open one and re-open it if it stays silent.
+  revive() {
+    if (this.destroyed) return;
+    if (this._reviveTimer) { clearTimeout(this._reviveTimer); this._reviveTimer = null; }
+    const now = Date.now();
+    const ws = this.ws;
+    const action = reviveAction({
+      destroyed: this.destroyed,
+      readyState: ws ? ws.readyState : null,
+      connectingFor: ws && ws.readyState === WebSocket.CONNECTING ? now - (this._connectingSince || now) : 0,
+      mute: this.isMute(),
+    });
+    // Retries from here on are quick: the tunnel is known to be back.
+    this._fastRetryUntil = now + FAST_RETRY_WINDOW_MS;
+    this._fastRetryDelay = FAST_RETRY_FIRST_MS;
+    switch (action) {
+      case 'retry':
+        this.reconnectNow();
+        break;
+      case 'restart':
+        this._reopen();
+        break;
+      case 'wait': {
+        const left = Math.max(0, STUCK_CONNECTING_MS - (now - (this._connectingSince || now)));
+        this._reviveTimer = setTimeout(() => {
+          this._reviveTimer = null;
+          if (this.ws === ws && ws.readyState === WebSocket.CONNECTING) this._reopen();
+        }, left);
+        break;
+      }
+      case 'probe': {
+        const asked = Date.now();
+        this.link.resumed(asked);
+        this.probeLink();
+        this._reviveTimer = setTimeout(() => {
+          this._reviveTimer = null;
+          if (this.ws !== ws || ws.readyState !== WebSocket.OPEN) return;   // closed meanwhile: its retry runs
+          if ((this._lastPongAt || 0) >= asked) return;                     // it answered
+          this._reopen();
+        }, REVIVE_PROBE_MS);
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  // Abandon the current socket (stuck opening, or open and silent) and open a new one
+  // now. Its handlers are taken off first, so it can never close into a second retry;
+  // the rest is what onclose does for a socket that closed.
+  _reopen() {
+    if (this.destroyed) return;
+    const old = this.ws;
+    if (old) {
+      old.onopen = null; old.onmessage = null; old.onclose = null; old.onerror = null;
+      try { old.close(); } catch (e) { /* already gone */ }
+    }
+    this.ws = null;
+    if (this._reconnectTimer) { clearTimeout(this._reconnectTimer); this._reconnectTimer = null; }
+    this._wasClosed = true;
+    this._stopLiveness();
+    this.link.closed();
+    this._linkState = LOST;
+    this.restorePending = true;
+    this.connect();
+  }
+
+  // This region's connection facts for link-status.js (the indicator's colour).
+  linkFacts() {
+    const ws = this.ws;
+    const connecting = !!ws && ws.readyState === WebSocket.CONNECTING;
+    return {
+      connected: this.isConnected(),
+      connecting,
+      wasClosed: !!this._wasClosed,
+      retrying: connecting || !!this._reconnectTimer,
+      state: this.isConnected() ? this.link.state(Date.now()) : LIVE,
+      mute: this.isMute(),
+    };
+  }
+
   handleMessage(data) {
     const type = data[0];
     const payload = data.slice(1);
@@ -1980,6 +2074,7 @@ export class TerminalUnit {
         break;
 
       case MSG.Pong:
+        this._lastPongAt = Date.now();
         // Proof the server's input loop is still turning — see the liveness block
         // above. This is the ONLY frame that discharges an outstanding ask, and the
         // only one that measures the link's round trip.
@@ -2491,6 +2586,7 @@ export class TerminalUnit {
     this.destroyed = true;
     this._stopLiveness();    // else a closed region keeps pinging a dead socket forever
     if (this._reconnectTimer) { clearTimeout(this._reconnectTimer); this._reconnectTimer = null; }
+    if (this._reviveTimer) { clearTimeout(this._reviveTimer); this._reviveTimer = null; }
     if (this._unsubState) { try { this._unsubState(); } catch (e) {} this._unsubState = null; }
     // A gesture in flight holds document-level listeners; the container going away
     // does not take those with it.

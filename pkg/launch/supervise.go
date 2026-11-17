@@ -61,6 +61,9 @@ type supervisor struct {
 	// Zero values mean the defaults below; tests shorten them.
 	healthEvery time.Duration
 	healthFails int
+	// nudgeStuck bounds an attempt that has not come up when the network
+	// changes (netReady); zero means defaultNudgeStuck. Tests shorten it.
+	nudgeStuck time.Duration
 
 	// netReady fires when the network changed, or the machine woke from sleep,
 	// and the SSH server is reachable again. run starts it with netWatch
@@ -112,6 +115,16 @@ const (
 	// server still answers while the forward behind it is wedged.
 	defaultHealthEvery = 5 * time.Second
 	defaultHealthFails = 3
+
+	// An attempt that has not come up yet when the network changes (or the
+	// iPhone app comes back to the foreground and says so) is given until
+	// this long after it began, then started over. A connection dialled just
+	// as a phone or laptop woke can hang in its setup — a TCP connect or a
+	// session open on a route that is gone — until the SSH keepalives give
+	// up (~45-60s), and the browser waits all that time. Not at once: a
+	// Wi-Fi join reports each address as a change, and a tunnel still
+	// connecting on the first one is not stuck (see the attempt loop).
+	defaultNudgeStuck = 6 * time.Second
 
 	// probeHeader marks the launcher's own health checks; webtmux's request
 	// log skips requests carrying it (server/middleware.go).
@@ -262,7 +275,8 @@ func (s *supervisor) run(ctx context.Context) error {
 		// connections at once.
 		netBounced := make(chan struct{}, 1)
 		kickBounced := make(chan struct{}, 1)
-		var checking atomic.Bool
+		stuckBounced := make(chan struct{}, 1)
+		var checking, nudged atomic.Bool
 		waited := make(chan error, 1)
 		go func() { waited <- att.Wait() }()
 	attemptLoop:
@@ -272,6 +286,20 @@ func (s *supervisor) run(ctx context.Context) error {
 				break attemptLoop
 			case <-s.netReady:
 				if !up.Load() {
+					// Not up yet. Left alone for now (a Wi-Fi join's next
+					// address is not a failure), but no longer forever: if it
+					// is still not up nudgeStuck after it began, it is started
+					// over at once rather than left to hang until keepalives
+					// give up. Once per attempt.
+					if nudged.CompareAndSwap(false, true) {
+						go s.boundStuck(attemptCtx, started, up, func() {
+							select {
+							case stuckBounced <- struct{}{}:
+							default:
+							}
+							att.Kill()
+						})
+					}
 					continue
 				}
 				go func() {
@@ -352,6 +380,11 @@ func (s *supervisor) run(ctx context.Context) error {
 			s.state.emit(StateReconnecting, "the browser is waiting")
 			delay = backoffMin
 			continue
+		case <-stuckBounced:
+			fmt.Fprintf(s.out, "\rnetwork changed and the connection was still not up; connecting again now\n")
+			s.state.emit(StateReconnecting, "network changed")
+			delay = backoffMin
+			continue
 		default:
 		}
 		select {
@@ -425,6 +458,28 @@ func (s *supervisor) run(ctx context.Context) error {
 				delay = backoffMax
 			}
 		}
+	}
+}
+
+// boundStuck calls stuck if the attempt that began at started is still not up
+// nudgeStuck after it began (at once if that is already past), unless ctx ends
+// first.
+func (s *supervisor) boundStuck(ctx context.Context, started time.Time, up *atomic.Bool, stuck func()) {
+	limit := s.nudgeStuck
+	if limit == 0 {
+		limit = defaultNudgeStuck
+	}
+	if wait := time.Until(started.Add(limit)); wait > 0 {
+		t := time.NewTimer(wait)
+		defer t.Stop()
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+	if !up.Load() && ctx.Err() == nil {
+		stuck()
 	}
 }
 

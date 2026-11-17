@@ -123,9 +123,9 @@ test('hello carries the version, every command and the state the toolbar drew', 
   assert.equal(h.msgs.length, 1);
   assert.deepEqual(h.msgs[0], {
     type: 'hello', bridge: 2,
-    commands: ['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw', 'setExpose', 'setPreviewShown', 'setLastUsed'],
-    features: ['profileEcho', 'statusOpen', 'sidebarMode', 'overlayState', 'lastUsedOverlay', 'viewControls'],
-    state: { copyMode: true, bufferCount: 3, sidebarOpen: true, toolsOpen: false, previewCount: 2, previewHidden: false, link: 'slow', panel: null, statusOpen: false, inputTarget: 'none', exposeOpen: false, lastUsedOpen: false },
+    commands: ['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw', 'setExpose', 'setPreviewShown', 'setLastUsed', 'reconnect'],
+    features: ['profileEcho', 'statusOpen', 'sidebarMode', 'overlayState', 'lastUsedOverlay', 'viewControls', 'reconnect'],
+    state: { copyMode: true, bufferCount: 3, sidebarOpen: true, toolsOpen: false, previewCount: 2, previewHidden: false, link: 'slow', panel: null, statusOpen: false, inputTarget: 'none', exposeOpen: false, lastUsedOpen: false, reconnecting: false },
     profile: { toolbar: 'full', hostControls: [], insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null, blocked: [], hostInput: false, sidebar: 'saved', toolbarPlace: 'terminals', toolbarHidden: false, panelOverlay: false },
     layout: null,
   });
@@ -209,6 +209,35 @@ test('redraw is declared and asks the page to repair its views (false without re
   assert.ok(COMMANDS.includes('redraw'));
 });
 
+test('reconnect is declared, asks the page to revive its sockets, and state.reconnecting follows the toolbar', async () => {
+  const h = recorder();
+  const f = frames();
+  const { manager, set } = fakePage();
+  const b = createHostBridge({ handler: h, schedule: f.schedule });
+  assert.equal(b.command('reconnect'), false, 'before attach');
+  b.attach(manager);
+  assert.equal(b.command('reconnect'), false, 'a page without reconnectAll');
+  let revived = 0;
+  manager.reconnectAll = () => { revived++; };
+  assert.equal(b.command('reconnect'), true);
+  assert.equal(revived, 1);
+  assert.ok(COMMANDS.includes('reconnect'));
+  assert.ok(FEATURES.includes('reconnect'));
+  await tick();
+  const n = h.msgs.length;
+  // A closed socket being retried: link stays 'lost' (as a host before the feature read
+  // it), reconnecting says the page is working on it.
+  set({ linkState: 'lost', linkRetrying: true });
+  f.run();
+  assert.equal(h.msgs.length, n + 1);
+  assert.equal(h.msgs[n].state.link, 'lost');
+  assert.equal(h.msgs[n].state.reconnecting, true);
+  set({ linkState: 'live', linkRetrying: false });
+  f.run();
+  assert.equal(h.msgs[n + 1].state.reconnecting, false);
+  assert.equal(h.msgs[n + 1].state.link, 'live');
+});
+
 test('with panels injected: profile, showPanel, attach and state.panel go to them', async () => {
   const { manager } = fakePage();
   const h = recorder();
@@ -231,7 +260,7 @@ test('with panels injected: profile, showPanel, attach and state.panel go to the
   assert.deepEqual(root.vars, {});
   assert.deepEqual(seen.applied.at(-1).panelRegion, region);
   assert.equal(h.msgs[0].type, 'hello');
-  assert.deepEqual(h.msgs[0].features, ['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls'], 'hello advertises the panel region (and the later additions)');
+  assert.deepEqual(h.msgs[0].features, ['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect'], 'hello advertises the panel region (and the later additions)');
   assert.equal(h.msgs[0].state.panel, 'none');
   assert.equal(b.command('showPanel', 'sidebar'), true);
   assert.equal(b.command('showPanel', { name: 'expose' }), true);
@@ -262,7 +291,7 @@ test('panelRegion and hinge are stored on the profile', () => {
 test('readState maps the toolbar to the fields', () => {
   assert.deepEqual(readState({ toolbar: { collapsed: true, linkState: 'lost', bufferCount: 1 } }), {
     copyMode: false, bufferCount: 1, sidebarOpen: false, toolsOpen: false, previewCount: 0, previewHidden: false, link: 'lost', panel: null, statusOpen: false,
-    inputTarget: 'none', exposeOpen: false, lastUsedOpen: false,
+    inputTarget: 'none', exposeOpen: false, lastUsedOpen: false, reconnecting: false,
   });
   assert.equal(readState({ toolbar: {}, lastUsedPanel: { overlayOpen: true } }).lastUsedOpen, true);
   assert.equal(readState({ toolbar: {}, expose: { open: true } }).exposeOpen, true);
@@ -288,7 +317,7 @@ test('changes in one frame are one state message, and only when something change
   assert.equal(h.msgs.length, 2);
   assert.deepEqual(h.msgs[1], {
     type: 'state',
-    state: { copyMode: true, bufferCount: 2, sidebarOpen: false, toolsOpen: false, previewCount: 1, previewHidden: true, link: 'live', panel: null, statusOpen: false, inputTarget: 'none', exposeOpen: false, lastUsedOpen: false },
+    state: { copyMode: true, bufferCount: 2, sidebarOpen: false, toolsOpen: false, previewCount: 1, previewHidden: true, link: 'live', panel: null, statusOpen: false, inputTarget: 'none', exposeOpen: false, lastUsedOpen: false, reconnecting: false },
   });
   // A render that changed nothing the host sees (the activity spinner) schedules nothing.
   set({ activity: 5 });

@@ -88,7 +88,10 @@ export const BRIDGE_VERSION = 2;
 // the Exposé chord and the preview's show/hide, with state.exposeOpen to match;
 // setLastUsed (feature lastUsedOverlay) the "Last used" tiles as an overlay outside a
 // panel region, with state.lastUsedOpen.
-export const COMMANDS = Object.freeze(['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw', 'setExpose', 'setPreviewShown', 'setLastUsed']);
+// reconnect (feature reconnect): the host's tunnel is back; every terminal's socket is
+// made live now (SplitManager.reconnectAll), and state.reconnecting says while one is
+// being opened or retried.
+export const COMMANDS = Object.freeze(['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw', 'setExpose', 'setPreviewShown', 'setLastUsed', 'reconnect']);
 // expose and pinned (feature viewControls): the tools tray's Exposé button and its
 // show/hide-pinned toggle, which only open views a host has its own buttons for.
 export const HOST_CONTROLS = Object.freeze(['status', 'tools', 'mode', 'sidebar', 'expose', 'pinned']);
@@ -107,8 +110,9 @@ export const TOOLBARS = Object.freeze(['full', 'recents']);
 // lastUsedOverlay (setLastUsed, state.lastUsedOpen: the "Last used" panel's component as
 // an overlay outside a panel region), panelOverlay (the profile's `panelOverlay`: the
 // region drawn over the terminals, which keep their layout; with a panel host),
-// viewControls (hostControls takes `expose` and `pinned`).
-export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls']);
+// viewControls (hostControls takes `expose` and `pinned`), reconnect (the `reconnect`
+// command and the state field `reconnecting`).
+export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect']);
 // Where the toolbar row goes while a panel region is shown: TOOLBAR_PLACES (panel-region.js).
 export { TOOLBAR_PLACES };
 // Features that need the panel host.
@@ -139,7 +143,7 @@ const SIDES = ['top', 'right', 'bottom', 'left'];
 // none of them sends nothing (the activity spinner re-renders it constantly).
 export const STATE_SOURCES = Object.freeze([
   'copyMode', 'bufferCount', 'collapsed', 'toolsOpen', 'previewCount', 'previewHidden', 'linkState',
-  'linkMenuOpen',
+  'linkMenuOpen', 'linkRetrying',
 ]);
 
 export const DEFAULT_PROFILE = Object.freeze({
@@ -239,6 +243,10 @@ export function readState(manager, panels = null, input = null) {
     previewCount: Number.isFinite(tb.previewCount) ? tb.previewCount : 0,
     previewHidden: !!tb.previewHidden,
     link: link === 'slow' || link === 'lost' ? link : 'live',
+    // Feature reconnect: a terminal's socket is being opened or retried — the page is
+    // working on it (orange, moving); `link` says `lost` for a closed one meanwhile, as
+    // it always has. Red is `link: 'lost'` with this false: nothing is retrying.
+    reconnecting: !!tb.linkRetrying,
     // What the panel region shows: null with no region, 'none' for an empty one,
     // else 'sidebar', 'preview' or 'expose'.
     panel: panels ? panels.panel : null,
@@ -592,6 +600,14 @@ export function createHostBridge({
           // repaints it (SplitManager.repairViews). True when the page will do so.
           if (typeof manager.repairViews !== 'function') return false;
           manager.repairViews();
+          return true;
+        case 'reconnect':
+          // Feature reconnect: the host's tunnel to the server is back (the iPhone app's
+          // launcher said `ready` after a drop). Every terminal's socket is made live now:
+          // a closed one retried at once, one stuck opening or open but silent opened
+          // again (TerminalUnit.revive). True when the page will.
+          if (typeof manager.reconnectAll !== 'function') return false;
+          manager.reconnectAll();
           return true;
         case 'pasteDraft':
           // Feature compose: the host's draft as one paste into the focused pane (the

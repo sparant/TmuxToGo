@@ -161,3 +161,83 @@ func TestNetworkChangeSparesATunnelStillComingUp(t *testing.T) {
 		t.Errorf("an answered tunnel that stops answering must be bounced and say so:\n%s", out.String())
 	}
 }
+
+// A network change (or the iPhone app coming back to the foreground, which says
+// the same) while an attempt is still not up spares it for a while — the test
+// above — but not forever: an attempt dialled as the phone woke can hang in its
+// setup until the SSH keepalives give up (~45-60s; the 2026-11-17 phone log had
+// 46s and 64s gaps). Still not up nudgeStuck after it began, it is started over
+// at once, without a backoff. Without a nudge, a slow attempt is left alone.
+func TestNetworkChangeRestartsAnAttemptStuckComingUp(t *testing.T) {
+	var serving atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !serving.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}
+	}))
+	defer srv.Close()
+
+	var starts atomic.Int32
+	netCh := make(chan struct{})
+	out := &syncBuf{}
+	s := &supervisor{
+		ssh:        &testTransport{target: "localhost", local: true},
+		url:        srv.URL,
+		out:        out,
+		noBrowser:  true,
+		netReady:   netCh,
+		nudgeStuck: 1500 * time.Millisecond,
+		remoteCmd:  func() string { starts.Add(1); return "exec sleep 30" },
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan struct{})
+	go func() { _ = s.run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+
+	waitFor := func(what string, within time.Duration, ok func() bool) {
+		t.Helper()
+		for deadline := time.Now().Add(within); !ok(); {
+			if time.Now().After(deadline) {
+				t.Fatalf("timed out waiting for %s; console:\n%s", what, out.String())
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	waitFor("the first attempt", 10*time.Second, func() bool { return starts.Load() == 1 })
+
+	// No nudge: a slow attempt is not cut short (well past nudgeStuck).
+	time.Sleep(2500 * time.Millisecond)
+	if n := starts.Load(); n != 1 {
+		t.Fatalf("an attempt with no network change was restarted: %d starts; console:\n%s", n, out.String())
+	}
+
+	// Nudged when it is already past the bound: started over at once, no backoff.
+	nudgedAt := time.Now()
+	netCh <- struct{}{}
+	waitFor("the restart", 3*time.Second, func() bool { return starts.Load() == 2 })
+	if d := time.Since(nudgedAt); d > 1500*time.Millisecond {
+		t.Errorf("the stuck attempt was restarted %v after the nudge; want at once", d)
+	}
+	if !strings.Contains(out.String(), "network changed and the connection was still not up; connecting again now") {
+		t.Errorf("the restart must say why:\n%s", out.String())
+	}
+
+	// Nudged early in a fresh attempt: spared until the bound, then started over.
+	time.Sleep(200 * time.Millisecond)
+	netCh <- struct{}{}
+	time.Sleep(500 * time.Millisecond)
+	if n := starts.Load(); n != 2 {
+		t.Fatalf("a young attempt was cut before the bound: %d starts; console:\n%s", n, out.String())
+	}
+	waitFor("the bounded restart", 3*time.Second, func() bool { return starts.Load() == 3 })
+
+	// One that comes up within the bound is left alone.
+	netCh <- struct{}{}
+	serving.Store(true)
+	waitFor("ready", 5*time.Second, func() bool { return strings.Contains(out.String(), "ready: ") })
+	time.Sleep(2 * time.Second)
+	if n := starts.Load(); n != 3 {
+		t.Fatalf("an attempt that came up within the bound was restarted: %d starts; console:\n%s", n, out.String())
+	}
+}
