@@ -41,7 +41,7 @@ const regionApplies = (deps) => (inRegion(deps) ? { applies: false, reason: 'Sho
 
 export const previewGroup = Object.freeze({
   id: 'preview',
-  label: 'Preview',
+  label: 'Pinned',
   entries: (env = {}) => {
     const W = () => env.win ?? globalThis.window;
     // The bar's largest thickness: the grip's limit, a share of the window along its axis.
@@ -69,8 +69,8 @@ export const previewGroup = Object.freeze({
       },
       {
         id: 'preview.hidden',
-        label: 'Hide the preview',
-        help: 'Tuck the preview away; its windows are kept.',
+        label: 'Hide pinned windows',
+        help: 'Tuck the pinned windows away; they stay pinned.',
         kind: 'toggle',
         scope: 'shared',
         read: readHidden,

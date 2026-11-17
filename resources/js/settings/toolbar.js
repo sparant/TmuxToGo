@@ -41,7 +41,7 @@ export const toolbarGroup = Object.freeze({
     {
       id: 'toolbar.recentShowSession',
       label: 'Show session in labels',
-      help: 'In the recent tabs and the preview tiles.',
+      help: 'In the recent tabs and the pinned tiles.',
       kind: 'toggle',
       scope: 'shared',
       read: readShowSession,
@@ -50,7 +50,7 @@ export const toolbarGroup = Object.freeze({
     {
       id: 'toolbar.recentTrimName',
       label: 'Trim names to after the first space',
-      help: 'In the recent tabs and the preview tiles.',
+      help: 'In the recent tabs and the pinned tiles.',
       kind: 'toggle',
       scope: 'shared',
       read: readTrimName,

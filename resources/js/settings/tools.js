@@ -122,7 +122,7 @@ export const toolsGroup = Object.freeze({
     },
     {
       id: 'tools.addFocused', kind: 'action', scope: 'shared',
-      label: (deps) => (tbOf(deps)?.previewHasFocused ? 'Remove focused window from preview' : 'Add focused window to preview'),
+      label: (deps) => (tbOf(deps)?.previewHasFocused ? 'Unpin the focused window' : 'Pin the focused window'),
       run: call((deps) => {
         const m = mOf(deps);
         if (typeof m?.toggleFocusedInPreview !== 'function') return false;
@@ -131,8 +131,8 @@ export const toolsGroup = Object.freeze({
     },
     {
       id: 'tools.togglePreview', kind: 'action', scope: 'shared',
-      label: (deps) => (tbOf(deps)?.previewHidden ? 'Show the preview' : 'Hide the preview'),
-      applies: (deps) => (tbOf(deps)?.previewCount ? { applies: true } : { applies: false, reason: 'No window in the preview' }),
+      label: (deps) => (tbOf(deps)?.previewHidden ? 'Show pinned windows' : 'Hide pinned windows'),
+      applies: (deps) => (tbOf(deps)?.previewCount ? { applies: true } : { applies: false, reason: 'No pinned windows' }),
       run: call((deps) => {
         const m = mOf(deps);
         if (typeof m?.togglePreviewHidden !== 'function') return false;

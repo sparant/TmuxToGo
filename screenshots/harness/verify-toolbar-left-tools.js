@@ -33,7 +33,7 @@ const layout = () => tb((el, rr) => {
     if (n.matches('.tbtn.fold')) return 'fold';
     if (n.matches('.mode')) return 'mode';
     if (n.matches('.sidebar-toggle')) return 'sidebar';
-    if (n.matches('.pip-toggle[aria-label="Show or hide the preview"]')) return 'eye';
+    if (n.matches('.pip-toggle[aria-label="Show or hide pinned windows"]')) return 'eye';
     if (n.matches('.pip-toggle')) return 'pip';
     if (n.matches('button:not(.oflow)')) return n.className || 'button';   // anything unexpected
     return null;

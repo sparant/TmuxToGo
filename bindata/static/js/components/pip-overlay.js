@@ -807,8 +807,8 @@ export class WebtmuxPip extends LitElement {
       style += `; --cols: ${g.cols}; --tile-h: ${Math.floor(g.tileH)}px`;
     }
     const empty = !this._wins.length
-      ? `No windows in the preview yet. ${chord('I')} on a window, or the preview button, adds the one you are looking at.`
-      : 'The preview is hidden. Show it again from the toolbar.';
+      ? `No pinned windows yet. ${chord('I')} on a window, or the pin button, pins the one you are looking at.`
+      : 'Pinned windows are hidden. Show them again from the toolbar.';
     return html`
       <link rel="stylesheet" href=${XTERM_CSS} />
       <div
@@ -824,10 +824,10 @@ export class WebtmuxPip extends LitElement {
         <div class="tiles" data-slot="bar"></div>
         ${bar.length && !region ? html`<div
           class="grip ${this._resize ? 'active' : ''}"
-          aria-label="Resize preview bar"
+          aria-label="Resize pinned bar"
           @pointerdown=${this._onGripDown}
           @dblclick=${this._onGripReset}
-          @mouseenter=${(ev) => { if (!this._resize) this._tip.enter(ev, 'Drag to resize the preview bar (double-click: reset)'); }}
+          @mouseenter=${(ev) => { if (!this._resize) this._tip.enter(ev, 'Drag to resize the pinned bar (double-click: reset)'); }}
           @mouseleave=${() => this._tip.leave()}
         ></div>` : ''}
       </div>
@@ -862,8 +862,8 @@ export class WebtmuxPip extends LitElement {
           ${EDGES.map((e) => html`
             <button
               class="bbtn ${this.edge === e ? 'active' : ''}"
-              aria-label="Dock preview bar to ${EDGE_NAME[e]}"
-              @mouseenter=${(ev) => this._tip.enter(ev, `Dock the preview bar to the ${EDGE_NAME[e]}`)}
+              aria-label="Dock pinned bar to ${EDGE_NAME[e]}"
+              @mouseenter=${(ev) => this._tip.enter(ev, `Dock the pinned bar to the ${EDGE_NAME[e]}`)}
               @mouseleave=${() => this._tip.leave()}
               @click=${(ev) => { ev.stopPropagation(); this._tip.leave(); settings.set('preview.edge', e); }}
             >${EDGE_GLYPH[e]}</button>
@@ -871,8 +871,8 @@ export class WebtmuxPip extends LitElement {
         </div>
         <button
           class="bbtn hide"
-          aria-label="Hide preview"
-          @mouseenter=${(ev) => this._tip.enter(ev, `Hide the preview (keeps these ${this._wins.length} windows; ${chord('I')} on a window re-adds/removes it)`)}
+          aria-label="Hide pinned windows"
+          @mouseenter=${(ev) => this._tip.enter(ev, `Hide pinned windows (these ${this._wins.length} stay pinned; ${chord('I')} on a window pins / unpins it)`)}
           @mouseleave=${() => this._tip.leave()}
           @click=${(ev) => { ev.stopPropagation(); this._tip.leave(); settings.set('preview.hidden', true); }}
         >⊘</button>
@@ -1199,9 +1199,9 @@ export class WebtmuxPip extends LitElement {
     if (model.toBar) {
       // ▬ rather than ▤: at this size ▤ is three lines in a box, which is the sidebar's
       // ☰ with extra steps. A solid strip is what the docked bar looks like.
-      button('tobar', '▬', 'Move back to the preview bar', () => this.setSlot(w.windowId, BAR));
+      button('tobar', '▬', 'Move back to the pinned bar', () => this.setSlot(w.windowId, BAR));
     }
-    button('close', '✕', `Remove from the preview (${chord('I')})`, () => this.removeWindow(w.windowId));
+    button('close', '✕', `Unpin (${chord('I')})`, () => this.removeWindow(w.windowId));
   }
 
   // ---- scrubbing with a finger ------------------------------------------------------

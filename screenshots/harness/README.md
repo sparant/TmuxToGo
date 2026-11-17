@@ -43,11 +43,14 @@ Pieces:
   `attach-web.sh`, it puts each added split view on its own grouped session; attaching
   them to the base made a split a mirror of the primary whenever both were on it.
 - `driver.js` — Playwright script that poses each feature (split, sidebar,
-  Exposé, previews, stoplights, copy mode, save dropdown, …) and writes one jpg
+  Exposé, pinned windows, stoplights, copy mode, save dropdown, …) and writes one jpg
   per README feature section into `screenshots/`.
 - `run.sh` — container entry: deps → tmux → webtmux on :8090 → driver. `DRIVER=<file>.js`
   runs an ASSERTION driver instead of the screenshot one; those print PASS/FAIL lines and
-  exit non-zero on a failure: `verify-ux5.js` (recents cap, pin, arrow nav, lost-socket
+  exit non-zero on a failure (the pinned windows, shown to users as "Pinned", are still preview /
+  pip in the code and in driver names such as `verify-pip-*`, `verify-preview-slots.js` and
+  `verify-preview-bar-*`; `verify-preview-glow.js` and `verify-preview-selection.js` are about
+  hover previews): `verify-ux5.js` (recents cap, pin, arrow nav, lost-socket
   spinner), `verify-mousemode.js` (who gets a click/drag over a mouse-grabbing program),
   `verify-ux6.js` (MRU chord with an empty capture cache, Exposé's status filter, the
   mouse-capture dropdown, the sidebar's row of segmented toggles, paste-trim on rename),
@@ -58,10 +61,10 @@ Pieces:
   Grid toggle re-lays-out the tiles and is remembered, a trackpad spread only opens and
   a pinch only closes. Forges a Mac platform for the gesture, as Chromium answers
   `userAgentData.platform` from the real OS),
-  `verify-recents-preview.js` (a window in the preview gives up its recents tab and
-  gets it back — in its old slot — when the preview hides it or lets it go, the cap
+  `verify-recents-preview.js` (a pinned window gives up its recents tab and
+  gets it back — in its old slot — when the pinned windows are hidden or it is unpinned, the cap
   counting drawn tabs rather than held entries, ⌃⌥N/P skipping what has no tab while
-  ⌃⌥L still walks to it, and the "Recent ▾" menu surviving an all-previewed strip),
+  ⌃⌥L still walks to it, and the "Recent ▾" menu surviving an all-pinned strip),
   `verify-recents-queue.js` (a window pushed past the last tab is queued, not closed:
   the head of that queue takes the next slot × frees, a dismissed window never returns,
   visiting a queued one gives it a tab back, the tab-count control is reversible, and
@@ -81,7 +84,7 @@ Pieces:
   on the UI's own switch and on one it never made, with nothing left painted, while
   an unrelated layout push still leaves a selection alone),
   `verify-state-sync.js` (TWO browser contexts against one tmux server: a cold-cache
-  client must not erase the other's split/preview, must converge on it, and a killed
+  client must not erase the other's split/pinned windows, must converge on it, and a killed
   window must not be resurrected by the next push),
   `verify-copybuffers.js` (the sidebar's clipboard: ⌃⌥⇧= opens the sidebar with the
   keyboard there at one empty buffer and closes it from there, a real ⌘C over a real
@@ -116,7 +119,7 @@ Pieces:
   it doesn't move on most captures of a rolling log, and a hover preview into a
   half-width region shows the window at native size instead of at 0.49×. Stages its
   own full-screen fixture, because nothing `boot-tmux.sh` starts actually fills its
-  grid. `SHOTS=1` also writes a before/after pair of the preview bar to
+  grid. `SHOTS=1` also writes a before/after pair of the pinned bar to
   `/src/.zoomshots` — worth looking at, since "the numbers say it zoomed" and "you
   can read it now" are different claims),
   `verify-stoplight-bg.js` (the background green, `@wt_working 3`: a value the server
@@ -143,9 +146,9 @@ Pieces:
   is coloured in ~1s rather than the ~11s the old heartbeat took. Writes live/slow/lost
   spinner crops for `check-link-ink.sh`, which asserts the three are told apart ON THE
   PIXELS — a third state is worth nothing if it renders like one of the other two),
-  `verify-preview-slots.js` (WHERE a previewed window is drawn, now that it is a
+  `verify-preview-slots.js` (WHERE a pinned window is drawn, now that it is a
   per-window choice rather than a function of the set's size: ⌃⌥I puts a lone window in
-  the docked BAR — which the count-derived preview could not do — its own hover controls
+  the docked BAR — which the count-derived layout could not do — its own hover controls
   pin it to a corner and hand the reserved edge back, a second window sits in the bar
   while the first stays pinned, two windows hold two different corners at once, a corner
   another window is in is not offered at all while the tile's own is drawn active, ⌃⌥⇧I
@@ -156,7 +159,7 @@ Pieces:
   it renders on each — they must differ by exactly the "back to the bar" button.
   `SHOTS=1` writes the two clusters and both surfaces to `screenshots/verify/`, because
   whether six buttons are legible on a 300px tile is not a DOM assertion),
-  `verify-preview-reorder.js` (the preview bar's ORDER is the user's: a tile dropped in
+  `verify-preview-reorder.js` (the pinned bar's ORDER is the user's: a tile dropped in
   an earlier gap lands in it and one dragged FORWARDS lands in the gap the insertion line
   promised rather than one past it, the line marks that gap before the drop, a tile
   dropped where it already is rewrites nothing, a LEFT-docked bar reorders on the vertical
@@ -190,12 +193,12 @@ Pieces:
   killing the last window of a session, which takes the view's tmux client with it,
   re-attaches the view and lands it the same way; × on a tab and ⌃⌥D move the view on
   the same way and never close it),
-  `verify-pip-label-format.js` (a Preview tile's label strip follows the Recent ▾
+  `verify-pip-label-format.js` (a pinned tile's label strip follows the Recent ▾
   "Labels" toggles: every combination of show-session and trim-name, flipped through
   the real menu, labels each tile exactly as the toolbar's own formatter labels its
   tab, and a tmux rename reaches the tile still formatted),
-  `verify-pip-tile-tip.js` (what a Preview tile says when you point at it — the recents
-  tab's answer, at the recents tab's speed: no native `title` anywhere in the preview,
+  `verify-pip-tile-tip.js` (what a pinned tile says when you point at it — the recents
+  tab's answer, at the recents tab's speed: no native `title` anywhere in the pinned windows,
   the tile's hint leads with the full "session — window N: name" and does not explain
   the stoplight, the dot in the label strip is what does, and with the view split the
   tile says the same and previews in the focused view — no pane picker),
@@ -216,12 +219,12 @@ Pieces:
   rather than an inline `printf`, because `send-keys` types the command onto the pane and
   a base64 body echoed there would defeat the "was it painted?" assertion).
   `verify-hover-keys.js` (Escape and Enter answer a hover preview from a recents tab and
-  from a preview-bar tile — Escape leaves tmux where it was, Enter switches it — still do
+  from a pinned-bar tile — Escape leaves tmux where it was, Enter switches it — still do
   with focus left on a toolbar button, and with no preview up Enter reaches the shell),
   `verify-recents-clear.js` (emptying the strip: the ✕ beside the "Recent" label holds
   its space while invisible and comes out on hover, it asks before acting and No changes
-  nothing, and Clear empties the tabs, the off-strip QUEUE and the entries the preview is
-  holding — nothing slides into the freed slots, releasing the preview does not bring a
+  nothing, and Clear empties the tabs, the off-strip QUEUE and the entries that are
+  pinned — nothing slides into the freed slots, unpinning does not bring a
   cleared window back, and a reload does not resurrect the list from `@wt_state`. Also
   that the windows all keep running and no split region is torn down, that the label
   survives an empty strip so the menu is still reachable, and that the menu's own clear
@@ -257,27 +260,27 @@ Pieces:
   tablet gets the touch card unasked; 1400px desktop unchanged),
   `verify-preview-glow.js` (whatever starts a preview, the region showing it throbs
   cyan and every other control for that window glows, except the one it came from),
-  `verify-preview-scrub.js` (real CDP touches on the preview tiles — in the panel
+  `verify-preview-scrub.js` (real CDP touches on the pinned tiles — in the panel
   region at 669 and 455 px and in the docked bar: a finger slid A → B → C previews B
   then C without switching tmux, lifting (over C, outside, or after a still hold)
   only ends the look and selects nothing, a quick tap still selects; desktop hover
   unchanged; BREAK=scrub / BREAK=lift prove the checks),
   `verify-touch-no-tips.js` (a tap never opens a hover hint: real CDP taps at phone
   sizes on the sidebar's session|all switch (fold panel region and floating sidebar),
-  a recents tab, a toolbar button, preview tiles, Exposé's Show filter, "Live ↓" and
+  a recents tab, a toolbar button, pinned tiles, Exposé's Show filter, "Live ↓" and
   the size chip, each sampled 2 s — also with WebKit's compat mouse events dispatched
   by hand after the tap and a simulated sticky `:hover` on the recents tab; a held
   touch on a button opens nothing, a press held on a tile (the scrub) shows the tile's
   hint until lift; a mouse still opens hints (desktop, and > 800 ms after a touch) and
   a finger landing closes them; Playwright's WebKit taps the switch for real; BREAK=1
   serves tooltip.js without the rule and must fail),
-  `verify-preview-bar-resize.js` (the preview bar's grip: a live drag resize that the
+  `verify-preview-bar-resize.js` (the pinned bar's grip: a live drag resize that the
   tiles scale with, a remembered size per axis, and a clamp at 75% of the viewport),
-  `verify-preview-bar-right.js` (a right-docked preview bar sits inside a mounted
+  `verify-preview-bar-right.js` (a right-docked pinned bar sits inside a mounted
   sidebar, terminal | bar | sidebar, and goes back to the screen edge when the sidebar
   floats),
   `verify-stoplight-surfaces.js` (each stoplight state draws the same dot, by computed
-  style, in the recents strip, the preview tiles and Exposé, and the tiles carry the
+  style, in the recents strip, the pinned tiles and Exposé, and the tiles carry the
   tab's time-in-state badge),
   `verify-find-highlights.js` (pinned find highlights land on the right text of a real
   xterm, each in its own colour, and follow it through a copy-mode scroll, back into

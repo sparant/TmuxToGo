@@ -139,7 +139,7 @@ async function main() {
   await page.mouse.move(close.x, close.y, { steps: 3 });
   await sleep(200);
   const tc = await tipState();
-  check('a tile button hints through the shared Tip', tc.shown && tc.text.startsWith('Remove from the preview'), JSON.stringify(tc.text));
+  check('a tile button hints through the shared Tip', tc.shown && tc.text.startsWith('Unpin'), JSON.stringify(tc.text));
 
   check('single view offers no region picker', (await picker()) === false);
   await page.mouse.move(800, 300, { steps: 4 });

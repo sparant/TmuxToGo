@@ -78,7 +78,7 @@ async function main() {
     const x = (sel) => { const e = rr.querySelector(sel); return e ? Math.round(e.getBoundingClientRect().left) : -1; };
     return {
       open: n.toolsOpen, split: !!rr.querySelector('.split-wrap'), fold: !!rr.querySelector('.tbtn.fold'),
-      side: x('.sidebar-toggle'), hide: x('.pip-toggle[aria-label="Show or hide the preview"]'), mode: x('.mode'), fx: x('.tbtn.fold'),
+      side: x('.sidebar-toggle'), hide: x('.pip-toggle[aria-label="Show or hide pinned windows"]'), mode: x('.mode'), fx: x('.tbtn.fold'),
       kbd: x('.tbtn[aria-label="Keyboard shortcuts"]'), recent: x('.label-wrap'),
     };
   });
@@ -124,7 +124,7 @@ async function main() {
   await tb((n, rr) => rr.querySelector('.tbtn.fold').click()); await sleep(800);
   const fitOpen = await mgr((m) => m.recentsFit);
   const unfolded = await tb((n, rr) => ({ open: n.toolsOpen, split: !!rr.querySelector('.split-wrap'), save: !!rr.querySelector('.tbtn[aria-label^="Save pane"]'),
-    hide: !!rr.querySelector('.tools .pip-toggle[aria-label="Show or hide the preview"]') }));
+    hide: !!rr.querySelector('.tools .pip-toggle[aria-label="Show or hide pinned windows"]') }));
   check('⋯ shows the tools', unfolded.open && unfolded.split && unfolded.save, JSON.stringify(unfolded));
   check('…the preview show/hide among them', unfolded.hide, JSON.stringify(unfolded));
   check('folded, the strip fits more tabs at a laptop width', fitFolded > fitOpen, `folded ${fitFolded}, open ${fitOpen}`);

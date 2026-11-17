@@ -82,7 +82,7 @@ test('split: the options follow the screen, and a value splits as the chooser do
 test('applies: show/hide needs a window in the preview; clear needs a remembered window', () => {
   const { s, tb, log } = make();
   const e = Object.fromEntries(s.snapshot().entries.map((x) => [x.id, x]));
-  assert.deepEqual([e['tools.togglePreview'].applies, e['tools.togglePreview'].reason], [false, 'No window in the preview']);
+  assert.deepEqual([e['tools.togglePreview'].applies, e['tools.togglePreview'].reason], [false, 'No pinned windows']);
   assert.deepEqual([e['tools.clearRecents'].applies, e['tools.clearRecents'].reason], [false, 'The strip is empty']);
   assert.equal(s.run('tools.togglePreview'), false);
   assert.equal(s.run('tools.clearRecents'), false);
@@ -94,11 +94,11 @@ test('applies: show/hide needs a window in the preview; clear needs a remembered
 
 test('labels follow the state: add or remove, show or hide', () => {
   const { s, tb } = make({ previewCount: 1 });
-  assert.equal(s.entry('tools.addFocused').label, 'Add focused window to preview');
-  assert.equal(s.entry('tools.togglePreview').label, 'Hide the preview');
+  assert.equal(s.entry('tools.addFocused').label, 'Pin the focused window');
+  assert.equal(s.entry('tools.togglePreview').label, 'Hide pinned windows');
   tb.previewHasFocused = true; tb.previewHidden = true;
-  assert.equal(s.entry('tools.addFocused').label, 'Remove focused window from preview');
-  assert.equal(s.entry('tools.togglePreview').label, 'Show the preview');
+  assert.equal(s.entry('tools.addFocused').label, 'Unpin the focused window');
+  assert.equal(s.entry('tools.togglePreview').label, 'Show pinned windows');
 });
 
 test('clear asks in the page, at the control that asked or else at the toolbar', () => {

@@ -3,7 +3,7 @@
 A web-based terminal with tmux-specific features. Access your tmux sessions from any browser with a visual pane layout, touch-friendly controls, and automatic scroll-to-copy-mode. Most importantly, see at a glance which of your windows are working and which are idle. Get notified when a window is ready for more work!
 
 - **[Every feature explains itself](#help-overlay--discover-everything).** Hold `Ctrl+Option` for a second and a help overlay points at every part of the screen — what it does and its keys — opening up into more detail wherever you move the mouse. No manual to read, no shortcuts to memorise.
-- Multiple ways ([Exposé](#windows-mosaic), [Corner PiP, Preview Bar](#preview-and-picture-in-picture), [Sidebar](#windows-view-in-sidebar), [Recents Tabs](#toolbar-and-recent-tabs)) to [quickly monitor](#hover-previews) and access your tmux windows.
+- Multiple ways ([Exposé](#windows-mosaic), [Pinned windows: bar and corner PiP](#pinned-windows-and-picture-in-picture), [Sidebar](#windows-view-in-sidebar), [Recents Tabs](#toolbar-and-recent-tabs)) to [quickly monitor](#hover-previews) and access your tmux windows.
 - [Get notified with visuals](#stoplights-and-work-alerts) when your tmux windows are done working, are prompting for input or are idle waiting for more work.
   - Perfect for working with AI coding agents - know exactly when they are done/need input
   - **setup required for feature to work**
@@ -12,7 +12,7 @@ A web-based terminal with tmux-specific features. Access your tmux sessions from
 - [Copy several things and paste them one at a time](#copy-buffers) - a list of copy buffers at the bottom of the sidebar, one of which is the clipboard, that only grows when you are actually gathering.
 - [A program's "press c to copy" reaches YOUR clipboard](#a-programs-press-c-to-copy-reaches-your-clipboard) - the login URL a CLI offers on the tmux machine lands on the clipboard of the machine you are sitting at, which stock tmux silently drops.
 - Take advantage of modern UI - Use Drag and Drop, [Previews on hover](#hover-previews) etc to manage your tmux state.
-- [Quickly access your most recent windows](#toolbar-and-recent-tabs). [Monitor any window](#preview-and-picture-in-picture), keeping it always in your view.
+- [Quickly access your most recent windows](#toolbar-and-recent-tabs). [Monitor any window](#pinned-windows-and-picture-in-picture), keeping it always in your view.
 
 ## Quick Start
 
@@ -82,7 +82,7 @@ Hold `Ctrl+Option` (`Ctrl+Alt` off a Mac) for a second, with no other key, and w
 
 ![The help overlay in action: the terminal dimmed, the recents strip outlined, and arrows from notes to each part of a tab — the options menu, stoplight, time in state, the tab itself and its hover ×, each with its keys](screenshots/help-overlay.jpg)
 
-- **Nothing is hidden.** Every control is either explained up front or belongs to an outlined section. Move the mouse toward a section (the recents strip, the toolbar's tools, the sidebar, the preview bar, Exposé's header) and it opens into a note per control, while everything else steps back out of the way. A dense group, like the toolbar buttons or the sidebar's rows, becomes a numbered legend instead of a tangle of arrows.
+- **Nothing is hidden.** Every control is either explained up front or belongs to an outlined section. Move the mouse toward a section (the recents strip, the toolbar's tools, the sidebar, the pinned bar, Exposé's header) and it opens into a note per control, while everything else steps back out of the way. A dense group, like the toolbar buttons or the sidebar's rows, becomes a numbered legend instead of a tangle of arrows.
 - **Point at anything for the full story.** The control under the mouse is outlined boldly, and its note grows that control's own tooltip text.
 - **It never gets in the way.** Keys and clicks keep working while it is up, and the notes follow what is on screen: press `Ctrl+Option+F` with it showing and it switches to explaining Exposé. Let go of the keys and it is gone.
 - **It introduces itself.** Every new browser tab shows it once on connecting, until you tap `Ctrl+Option`, press Enter or Esc, or click *Got it*. `Ctrl+Option+?` brings it back the same way without holding. On a phone-width screen (under 660px) it does not show unasked; on a touch-only device it says *Tap anywhere to dismiss*, a tap anywhere does, and an Enter or Esc that closes it still reaches the terminal.
@@ -133,16 +133,16 @@ A tab flashes amber when its window has stopped working, and an arrow flashes wh
   - Windows beyond the tab count wait in line, and the next one slides in when a slot frees up. With a mouse the strip never scrolls sideways: tabs that don't fit a narrow browser wait in line too. On a touch screen (and in the native app) the strip keeps every tab and pans instead — swipe it sideways for the ones past the edge, which fades on the side with more.
   - In the native app, the window on screen when it connects gets a tab straight away.
   - Only the hover-revealed × removes a window for good. To clear the whole strip and its queue, hover **Recent ▾** (one of the ⋯ tools) for a ✕ or use its menu. It asks first and only clears the list; windows keep running and split views keep their windows.
-  - From the **Recent ▾** menu you can show the session before the name, or trim a name to what follows its first space ("ssh web-01" → "web-01"). Preview tiles use the same labels.
+  - From the **Recent ▾** menu you can show the session before the name, or trim a name to what follows its first space ("ssh web-01" → "web-01"). Pinned tiles use the same labels.
   - In split view, a tab opens in the focused view — the one with the cyan frame — just as it does without a split. Drag a tab onto a view to put it there instead. See [Split Views](#split-views-not-tmux-panes).
-  - A window in the [preview](#preview-and-picture-in-picture) gives up its tab while it's on screen and gets it back when the preview closes or hides.
+  - A [pinned](#pinned-windows-and-picture-in-picture) window gives up its tab while it's on screen and gets it back when it is unpinned or the pinned windows are hidden.
   - Recents persist across reloads.
 - Attention arrow (→) at the end of the strip counts and flashes for windows that need you but are visible nowhere; clicking it opens the most recent one for preview.
 - Folded, the toolbar is just the status gear, the recents tabs, ⋯, and at the right edge, from the edge in: ☰ the **sidebar** and the **NORMAL/COPY** pill — the focused pane's mode, flipped with a click (`Ctrl+Option+[`), with a count once the [clipboard](#copy-buffers) holds more than one buffer.
 - **⋯ More tools**, just left of NORMAL/COPY, folds the rest away, and the page always starts with them folded, so on a laptop the recents strip has the room. One click shows them and another folds them — the button stays where it is, so it toggles under a still pointer. The tools open to its left:
   - ⌨ the **keyboard shortcuts** list (`Ctrl+Option+K`) and **Recent ▾**, the strip's options, at the left end;
   - the **find** field (`Ctrl+Option+S`, which also puts the tools out), there whenever the focused pane is in copy mode or a reader is focused — see [Scrollback reader, find and marks](#scrollback-reader-find-and-marks);
-  - ⊞ split (or `Ctrl+Option+V` for the [split chooser](#split-views-not-tmux-panes)), Exposé, the ≣ **reader**, ⤓ save and transfer, ⛁ scrollback size, ◳ add the focused window to the preview, 👁 **show / hide the preview** (`Ctrl+Option+H`, while it holds windows);
+  - ⊞ split (or `Ctrl+Option+V` for the [split chooser](#split-views-not-tmux-panes)), Exposé, the ≣ **reader**, ⤓ save and transfer, ⛁ scrollback size, ◳ pin the focused window, 👁 **show / hide pinned windows** (`Ctrl+Option+H`, while any are pinned);
   - the 🖱 **mouse** menu: `click+drag:` (who gets a mouse press, the program or a text selection), `copymode on scroll:` (who gets the wheel), and the terminal's [theme, text size and font](#theme-text-size-and-font).
 - A hidden build-id chip (Ctrl+Alt+B, copies the build id when revealed).
 
@@ -164,13 +164,13 @@ A Mac-style Exposé of every window, 9 (or 4) at a time. Filter by name, scroll 
 - Linked windows appear once; sort by session or recency.
 - Scrollback readers and marks you have visited get tiles too, after the windows.
 
-### Preview and Picture-in-Picture
+### Pinned Windows and Picture-in-Picture
 
 Keep an eye on specific windows while you work in others, and jump to them quickly.
 
-![Preview replayed: Ctrl+Alt+I docks a window in the edge bar; Ctrl+Alt+Shift+I floats another as a corner PiP box and a third in a second corner; Ctrl+Alt+H hides and restores the lot](screenshots/preview-pip.gif)
+![Pinned windows replayed: Ctrl+Alt+I docks a window in the edge bar; Ctrl+Alt+Shift+I floats another as a corner PiP box and a third in a second corner; Ctrl+Alt+H hides and restores the lot](screenshots/preview-pip.gif)
 
-- Ctrl+Alt+I adds/removes the focused window in the **docked bar**; Ctrl+Alt+Shift+I pins it to a free **corner PiP box** (or back to the bar). Ctrl+Alt+H hides/shows the whole preview, keeping every window where it was.
+- Ctrl+Alt+I pins/unpins the focused window in the **docked bar**; Ctrl+Alt+Shift+I puts it in a free **corner PiP box** (or back to the bar). Ctrl+Alt+H hides/shows all pinned windows, keeping every window where it was.
 - You choose the surface per window:
   - The **docked bar** sits along a screen edge, reserving space rather than covering the terminal, and holds any number.
   - **Corner PiP boxes** float, one window per corner, up to four — over a bar still holding others.
@@ -178,26 +178,26 @@ Keep an eye on specific windows while you work in others, and jump to them quick
 - **Drag tiles to arrange the bar.** It keeps your order and never reshuffles; dropping a corner box onto the bar docks it at that spot. The order is shared state, so it survives reloads and every browser sees it.
 - Dock the bar to any edge with its buttons. **Drag its inner edge to resize** — tiles grow with it, so you can read a window without opening it; double-click resets. Top/bottom and left/right sizes are remembered separately.
 
-![Preview bar resize replayed: dragging the docked bar's inner edge up makes its tiles bigger, dragging it back shrinks them, and a double-click resets the size](screenshots/preview-bar-resize.gif)
+![Pinned bar resize replayed: dragging the docked bar's inner edge up makes its tiles bigger, dragging it back shrinks them, and a double-click resets the size](screenshots/preview-bar-resize.gif)
 
-- A previewed window leaves the [recent tabs](#toolbar-and-recent-tabs) while it's here, and returns to its old slot when the preview closes or hides.
+- A pinned window leaves the [recent tabs](#toolbar-and-recent-tabs) while it's here, and returns to its old slot when it is unpinned or the pinned windows are hidden.
 
 ### Hover Previews
 
-- Pointing at any window — recents tab, sidebar row, preview tile, a box in the ⌃⌥L switcher — previews it full-size in the focused view, instantly. Readers, marks and copy buffers preview the same way.
+- Pointing at any window — recents tab, sidebar row, pinned tile, a box in the ⌃⌥L switcher — previews it full-size in the focused view, instantly. Readers, marks and copy buffers preview the same way.
 
 ![Hover preview replayed: pointing at a recents tab paints that window full-size in the real terminal, marked as temporary; moving away restores the original view](screenshots/hover-preview.gif)
 
 - It's temporary: move away or press Escape to go back; click or Enter commits.
-- **On a touch screen, scrub the preview tiles:** put a finger down on a tile and slide it across the others — the focused view previews whichever window is under your finger. Lifting the finger ends the preview and the view goes back to what it showed; to switch, tap the tile — a quick tap still just switches.
-- The previewed view wears a throbbing cyan frame, and every other control for the same window — its tab, its sidebar row, its preview tile — glows on the same beat. A window another view already shows is not previewed over the focused view: that view throbs instead, and picking the window moves the focus there.
+- **On a touch screen, scrub the pinned tiles:** put a finger down on a tile and slide it across the others — the focused view previews whichever window is under your finger. Lifting the finger ends the preview and the view goes back to what it showed; to switch, tap the tile — a quick tap still just switches.
+- The previewed view wears a throbbing cyan frame, and every other control for the same window — its tab, its sidebar row, its pinned tile — glows on the same beat. A window another view already shows is not previewed over the focused view: that view throbs instead, and picking the window moves the focus there.
 - Previews wait for a fresh capture at the right pane geometry, so you never see a stale or mis-sized screen.
 
 ### Stoplights and Work Alerts
 
 ![Stoplights replayed: windows report green, one drops to amber and its tab flashes, another drops to red with no tab so the attention arrow flashes — until the window is actually viewed](screenshots/stoplights.gif)
 
-- Webtmux renders a stoplight dot everywhere the window appears (recents tabs, sidebar rows, preview tiles, Exposé tiles): green = working, green ring = working in the background but free to take input, amber = prompting you, red = waiting for work, unfilled = not reporting.
+- Webtmux renders a stoplight dot everywhere the window appears (recents tabs, sidebar rows, pinned tiles, Exposé tiles): green = working, green ring = working in the background but free to take input, amber = prompting you, red = waiting for work, unfilled = not reporting.
 - Windows self-report status via the tmux option `@wt_working`.
 - **How long it's been that way.** Each dot carries a time — `42m` by a red dot means 42 minutes waiting — so you can see which idle agent has waited longest.
   - By default it's the time since the window last printed. A hook that also sets `@wt_working_since` (Unix seconds of the last change) makes it the time in the current state.
@@ -228,7 +228,7 @@ The keys mirror tmux's (`%`, `"`, `O`, `;`, `X`), but with Ctrl+Alt they act on 
 
 - **Split** with `Ctrl+Alt+V`: a chooser in the middle of the screen draws each way to split, the new view lit — Tab, the arrows or a digit pick one, Enter splits, Esc cancels. Directly: left | right (Ctrl+Alt+% or Ctrl+Alt+Enter), top / bottom (Ctrl+Alt+"), or the **⊞ ▾** menu among the toolbar's ⋯ tools. Splits nest. Once split, the chooser and the menu can also add a view at full height on the right or full width along the bottom.
 - **The focused view** wears a cyan frame, and every switcher (recents tabs, sidebar, Exposé, Ctrl+Alt+0–9, the keyboard walks) changes the window in it. Ctrl+Alt+O / Ctrl+Alt+; move the focus, and Ctrl+Alt+L counts focusing a view as a visit.
-- **One window, one view.** Picking a window another view shows moves the focus to that view, and nothing moves. While you hover it on a recents tab, preview tile or sidebar row, the view that has it throbs its frame.
+- **One window, one view.** Picking a window another view shows moves the focus to that view, and nothing moves. While you hover it on a recents tab, pinned tile or sidebar row, the view that has it throbs its frame.
 - **A header strip** on each view shows the window's name (hover for all of it), stoplight and time-in-state. Point near the top for its controls: **← ↑ ↓ →** move the view (every view keeps its size, and a group running the other way moves together), and **✕** closes it.
 - **Pointing at a view** gives it a dashed cyan border, and its window's recents tab and sidebar row glow.
 - **Closing a view never kills a window, and closing a window never closes a view.** The view moves on to the most recently used window no other view shows instead, and re-attaches by itself if the window was its session's last.
@@ -243,14 +243,14 @@ The keys mirror tmux's (`%`, `"`, `O`, `;`, `X`), but with Ctrl+Alt they act on 
 <img src="screenshots/capture-infra.jpg" alt="Live capture buffers at work: Exposé tiles painted from the shared per-window capture cache" width="65%">
 
 - The server keeps one deduplicated capture buffer per tmux window, shared across all connections, with freshness coalescing so overlapping UI polls never storm tmux.
-- Clients mirror it in a capture cache powering Exposé tiles, preview tiles, hover previews, and optimistic paint — switching windows paints the cached screen instantly while the live feed catches up. Captures of closed windows are pruned.
+- Clients mirror it in a capture cache powering Exposé tiles, pinned tiles, hover previews, and optimistic paint — switching windows paints the cached screen instantly while the live feed catches up. Captures of closed windows are pruned.
 - An idle page costs next to nothing on the wire: a window that printed nothing is served from the cache and not re-sent, and when only windows' activity clocks moved, only those clocks are sent, not the whole layout.
 
 ### State persistence
 
 ![Persistence replayed: with a split open, a full browser reload re-assembles every view, the recents strip, and prefs from state stored in the tmux server](screenshots/state-persistence.gif)
 
-- Shared UI state lives in the tmux server itself (global option `@wt_state`), surviving reloads, reconnects, and webtmux restarts, and shared by every browser: sidebar prefs, session order, renderer choice, Exposé/preview/toolbar prefs, split view arrangement and windows, the recents strip, access recency, the chosen save directory, and the first view's window.
+- Shared UI state lives in the tmux server itself (global option `@wt_state`), surviving reloads, reconnects, and webtmux restarts, and shared by every browser: sidebar prefs, session order, renderer choice, Exposé/pinned/toolbar prefs, split view arrangement and windows, the recents strip, access recency, the chosen save directory, and the first view's window.
 - Per-tab state (focused view, split sizes) stays in the browser tab so two browsers don't fight over focus. A reload returns every view to the exact session+window it was on.
 
 ### Copy Buffers
@@ -398,7 +398,7 @@ The file you want is usually on the tmux machine — a build artifact, a log, a 
   | `=` / `−` | bigger / smaller text | — |
   | `?` (Shift optional) | the help overlay, up without holding | `?` |
   | `K` | this shortcuts list | — |
-  | `I` / `⇧I` / `H` | preview: add to the bar / pin to a corner / hide | — |
+  | `I` / `⇧I` / `H` | pinned: pin to the bar / to a corner / hide | — |
   | `D` | drop the window from recents; in a reader, close it | — |
   | `B` | show / hide the build-id chip | — |
 - Consistent custom tooltips everywhere; confirmations appear as a small popup next to the control you clicked, and only an explicit "Yes" acts.
@@ -434,7 +434,7 @@ tmux set -w -t "$TMUX_PANE" -u @wt_working    # unset      — unfilled dot, "no
 
 **Always name the pane.** Without `-t`, `tmux set -w @wt_working …` targets the window you're *looking at*, not the one the script runs in. It looks right while you watch, then breaks when it matters: switch away from a long command and its red lands on the window you switched to. `$TMUX_PANE`, exported into every pane, always resolves to that pane's own window.
 
-That is the whole API: any script, agent hook, or build wrapper can write it, and every surface showing that window (recents tab, sidebar row, preview tile, Exposé tile) updates within ~500 ms. A drop out of green flashes everywhere the window appears until you view it — viewing it once is enough, even for a window linked into several sessions.
+That is the whole API: any script, agent hook, or build wrapper can write it, and every surface showing that window (recents tab, sidebar row, pinned tile, Exposé tile) updates within ~500 ms. A drop out of green flashes everywhere the window appears until you view it — viewing it once is enough, even for a window linked into several sessions.
 
 ### Bash shells
 
@@ -901,7 +901,7 @@ than saving a text file needs):
 ### Knowing which window needs you
 
 Windows report their state through one tmux option, `@wt_working`, and webtmux
-shows it as a stoplight dot on every tab, sidebar row, preview tile and Exposé
+shows it as a stoplight dot on every tab, sidebar row, pinned tile and Exposé
 tile — see [Setting up the Busy/Working Stoplights](#setting-up-the-busyworking-stoplights).
 
 The dot shows the state; the **flash** shows it _changed_. When a window drops
@@ -909,7 +909,7 @@ out of green while you're looking elsewhere, everything showing it flashes in
 the new colour until you look at it. There's no expiry — a signal that gives up
 after thirty seconds is the one you miss when you step away.
 
-When a window needs you and has no tab, preview tile or view, the recents strip
+When a window needs you and has no tab, pinned tile or view, the recents strip
 ends in a flashing **attention arrow** (→) with a count. Clicking it opens the
 window list on the most recent one, previewed in the focused view; Enter or click
 switches, Escape puts everything back. So "nothing is blinking" means "nothing
@@ -1336,7 +1336,7 @@ nothing version 1 defined. This page says `bridge: 2`.
 
 **State fields.** `copyMode` (the focused pane is in tmux copy mode), `bufferCount` (copy
 buffers holding something), `sidebarOpen`, `toolsOpen` (the ⋯ tools are out), `previewCount`
-(windows in the preview), `previewHidden`, `link` (`live`, `slow` or `lost`: the status
+(pinned windows), `previewHidden` (the pinned windows are hidden), `link` (`live`, `slow` or `lost`: the status
 gear's connection state), `panel` (what the panel region shows: `null` with no region in
 the profile, `none` for a region showing nothing, else `sidebar`, `preview` or `expose`),
 `statusOpen` (feature `statusOpen`: the status menu is open — whatever opened it, the
@@ -1390,7 +1390,9 @@ toolbar; with ⋯ hidden or `toolbar: 'recents'`, the tools hang in the tray the
 **Commands.** `toggleSidebar`, `toggleCopyMode`, `toggleTools` (each does what the page's
 own button does), `openStatus` (opens the status menu; called again, closes it),
 `showPanel(name)` with `name` one of `sidebar`, `preview`, `expose`, `lastUsed`, `none`, passed as the
-second argument (`command('showPanel', 'sidebar')`): `true` when the panel region now shows
+second argument (`command('showPanel', 'sidebar')`; the panel the protocol calls `preview` — in
+`showPanel`, `panel`, `previewCount`, `previewHidden` and the settings group `preview` — is the
+pinned windows, shown to users as "Pinned"): `true` when the panel region now shows
 that panel (or nothing, for `none`), `false` for any other name, when the profile has no
 usable `panelRegion`, or before the page is up. Version 2: `key`, `text`, `paste` (see
 *Input*).
@@ -1410,7 +1412,7 @@ panel in the other, a hinge between). Code: `resources/js/panel-region.js` (geom
   above or left of the terminals (book and laptop poses alike). The terminals really shrink:
   xterm refits and tmux is resized; nothing is drawn under the panel. The toolbar stays with
   the terminals (with a region on the right it spans only the left part). Floating chrome —
-  the floating sidebar, the tools tray, the status menu, the preview bar and corner boxes —
+  the floating sidebar, the tools tray, the status menu, the pinned bar and corner boxes —
   keeps out of the region and the hinge as it keeps inside the insets.
 - *The panel* fills the region. If the region overlaps the hinge, the overlap is cut off (the
   larger remaining piece is kept); the hinge itself is left empty. The page does not apply
@@ -1425,10 +1427,10 @@ panel in the other, a hinge between). Code: `resources/js/panel-region.js` (geom
   region in the init profile: the app chooses with `showPanel`. While a region exists, the
   windows sidebar and Exposé always open in it, by any route (the page's own buttons and
   chords, `toggleSidebar`), replacing what was there; closing them leaves it empty. The
-  preview is drawn in the region only while it is the panel, as a grid of all its windows
-  (corner-pinned ones too); otherwise it is not drawn, and adding a window to it, or showing
-  it, brings it into the region. `showPanel('preview')` draws a hidden preview in the region
-  without un-hiding it.
+  pinned windows are drawn in the region only while they are the panel, as a grid of all of
+  them (corner-pinned ones too); otherwise they are not drawn, and pinning a window, or showing
+  them, brings them into the region. `showPanel('preview')` draws hidden pinned windows in the
+  region without un-hiding them.
 - *Beside, not over.* A panel in the region does not close on a tap in a terminal, does not
   take the keyboard when it is shown (the terminal keeps focus, so the system keyboard stays
   up), and takes it only when it is tapped. A pick in the sidebar or in Exposé switches the
@@ -1440,12 +1442,12 @@ panel in the other, a hinge between). Code: `resources/js/panel-region.js` (geom
   page in the grid that fits the region (2×3 in both the 720×540 bottom half and the 540×720
   side half of the test poses), under the toolbar row when `toolbarPlace` is `panel`; further pages to the right, reached by a fast horizontal flick
   on the tiles, a slide along the page-dots strip under them, or a tap on a dot; nothing
-  scrolls vertically. A tile is a preview tile (live capture, index and name, stoplight dot,
+  scrolls vertically. A tile is a pinned tile (live capture, index and name, stoplight dot,
   attention ring). A tap on a tile selects that window in the focused terminal as a pick in
   the switcher does (a window another split view shows focuses that view); the panel stays and
   the keyboard stays in the terminal. The order is re-read on every layout push, but held
   while a finger is in the panel and for 2.5 s after the last touch, so tiles do not move under
-  the next tap. A held or slow slide on a tile is the preview's scrub (the window under the finger is previewed; lifting ends the look and selects nothing). Only the
+  the next tap. A held or slow slide on a tile is the pinned tiles' scrub (the window under the finger is previewed; lifting ends the look and selects nothing). Only the
   page shown and its neighbours have tiles and are polled. It writes nothing to the shared
   state, and is gone when another panel is shown or the region goes. Code:
   `resources/js/components/last-used-panel.js`, `resources/js/last-used.js`.
@@ -1453,9 +1455,9 @@ panel in the other, a hinge between). Code: `resources/js/panel-region.js` (geom
   may draw a native key row or let the system keyboard cover it there.
 - *The region going* (`panelRegion: null`) gives the terminals the space back and puts each
   panel back where it was and as it was before the region came (an open floating or mounted
-  sidebar, the preview's bar edge and corner boxes, an open Exposé), with no reload.
+  sidebar, the pinned bar's edge and corner boxes, an open Exposé), with no reload.
 - *No trace outside the region.* What the region shows is the host's choice for the split
-  alone: nothing it does writes the panels' ordinary state — the preview's hidden flag, set
+  alone: nothing it does writes the panels' ordinary state — the pinned windows' hidden flag, set
   and places, the sidebar's open or closed and float|mount, pin|auto, an open Exposé — to the
   shared state in tmux (`@wt_state`, which every other browser reads) or to this tab's
   storage. When the region goes, each panel is exactly as it was when the region came.
@@ -1509,7 +1511,7 @@ cut-out, when the app lets the web view draw under them. Before this the only to
   3. *The row grows* down beside a rectangle it flowed around that reaches lower than the row,
      down to the terminal area's top (at most twice its height, never onto a rectangle). The
      tabs stay vertically centred in it. Any other gap is left empty.
-- *Floating chrome* (the floating sidebar, the tools tray, the status menu, the preview bar,
+- *Floating chrome* (the floating sidebar, the tools tray, the status menu, the pinned bar,
   the corner boxes, and Exposé when it is not in the region) keeps inside the terminal area:
   the page sets `--wt-host-inset-*` to the terminal area's distances from the edges while a
   rectangle is in play.
@@ -1620,7 +1622,7 @@ same value are the same write and the same message.
   `{ rev, current, groups: [{ id, label }], entries: [...] }`, values read at that moment
   (`null` before the page is up). `rev` goes up by one each time the content changes.
   `current` is the group of the element in front: `expose` while Exposé is open, `sidebar`
-  while the windows sidebar is open, `preview` while the preview is the panel region's
+  while the windows sidebar is open, `preview` while the pinned windows are the panel region's
   panel, else `terminal`; open the dialogue on it.
 - *The `settings` message*, `{ "type": "settings", "settings": { …the same object… } }`, right
   after `hello`, then whenever the object changes by any route (the page's own controls,
@@ -1684,15 +1686,15 @@ same value are the same write and the same message.
   "Always hides after a pick on this screen"); the page does not draw those two switches then.
   With `sidebar` in `hostSettings` none of the four switches is drawn, nor, on touch, the
   ⌃⌥W hint; the session tabs, window rows, filter, marks and buffers stay.
-- *Preview* (group `preview`): `preview.edge` (where the bar docks: `top`, `right`, `bottom`,
+- *Pinned* (group `preview`): `preview.edge` (where the bar docks: `top`, `right`, `bottom`,
   `left`), `preview.hidden` (toggle; the windows are kept), `preview.barSize` (a range in px:
   the bar's height docked top or bottom, its width left or right; `min` 80, `max` three
   quarters of the window along that axis, so both change with the edge and the window),
   `preview.corner` (where the next window pinned out of the bar goes: `tl`, `tr`, `bl`, `br`);
-  all `shared`. `preview.edge` and `preview.barSize` have `applies: false` while the preview is
-  the panel region's panel ("Shown as a grid in the panel"). With `preview` in `hostSettings`
+  all `shared`. `preview.edge` and `preview.barSize` have `applies: false` while the pinned windows
+  are the panel region's panel ("Shown as a grid in the panel"). With `preview` in `hostSettings`
   the bar's dock and hide buttons are not drawn; the resize grip and each tile's own buttons
-  (pin to a corner, back to the bar, remove) stay.
+  (to a corner, back to the bar, unpin) stay.
 - *Terminal* (group `terminal`): `terminal.mouseMode` and `terminal.scrollMode` (who gets a
   click+drag and the wheel: `app`, `buffer`, `adaptive-mode`, `adaptive-probe`; `shared`);
   `terminal.theme` (`soft`, `light`, `classic`), `terminal.fontSize` (8–32 px),
@@ -1721,7 +1723,7 @@ same value are the same write and the same message.
   keeps its connection details and the per-window rename rows but not the three tmux rows,
   and the scrollback form has no "New windows" rows.
 - *Toolbar* (group `toolbar`): `toolbar.recentMax` (how many recent tabs the strip keeps, 1–20),
-  `toolbar.recentShowSession` and `toolbar.recentTrimName` (the tabs' and preview tiles' labels),
+  `toolbar.recentShowSession` and `toolbar.recentTrimName` (the tabs' and pinned tiles' labels),
   `toolbar.showBuild` (the build chip, until now only ⌃⌥B), `toolbar.saveDir` (`text`: the
   directory a relative save path lands in when webtmux shares none with tmux; empty asks); all
   `shared`. With `toolbar` in `hostSettings` the recents menu shows only *Clear the strip…*.
@@ -1730,9 +1732,9 @@ same value are the same write and the same message.
   and once the page is split `rowSpan`, `colSpan`; without a value it opens the page's
   chooser), `tools.expose`, `tools.reader`, `tools.save` and `tools.history` (each opens its
   form in the page, which stays there), `tools.addFocused`, `tools.togglePreview` (`applies:
-  false` with no window in the preview), `tools.clearRecents` (asks in the page; `applies:
+  false` with no pinned windows), `tools.clearRecents` (asks in the page; `applies:
   false` with the strip empty). The labels of `tools.addFocused` and `tools.togglePreview`
-  follow the state (Add / Remove, Show / Hide). The page's tray buttons run the same entries.
+  follow the state (Pin / Unpin, Show / Hide). The page's tray buttons run the same entries.
   The forms live in the tray, so an action that opens one puts the tray out too. With `tools`
   in `hostSettings` the page's ⋯ button is not drawn; `command('toggleTools')` still puts the
   tray out.

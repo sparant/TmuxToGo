@@ -3492,7 +3492,7 @@ class WebtmuxToolbar extends LitElement {
           ?disabled=${!this.recentTotal}
           @click=${(e) => { this.labelMenuOpen = false; settings.run('tools.clearRecents', undefined, { anchor: e.currentTarget }); }}
         ><span class="mark"></span>Clear the strip${this.recentTotal ? ` (${this.recentTotal})` : ''}…</button>
-        ${this._hostsGroup('toolbar') ? '' : html`<div class="mtitle">Labels — tabs and preview tiles</div>
+        ${this._hostsGroup('toolbar') ? '' : html`<div class="mtitle">Labels — tabs and pinned tiles</div>
         <button class="mitem" @click=${() => this._setLabelPref('showSession', !this.showSession)}>
           <span class="mark">${this.showSession ? '✓' : ''}</span>Show session
         </button>
@@ -3539,7 +3539,7 @@ class WebtmuxToolbar extends LitElement {
         ?disabled=${!n}
         aria-label="Clear the recents strip"
         @mouseenter=${(e) => this._tipEnter(e, `Clear the recents strip — all ${n} remembered ${n === 1 ? 'window' : 'windows'}`
-          + (hidden ? `, including the ${hidden} with no tab right now (waiting behind the last tab, or held by the preview)` : '')
+          + (hidden ? `, including the ${hidden} with no tab right now (waiting behind the last tab, or pinned)` : '')
           + `.\n\nThis is the one that empties it: × on a tab frees a slot, and the next window in line immediately takes it.`
           + `\n\nNothing is closed or killed — the windows keep running and the split regions keep their views.`)}
         @mouseleave=${() => this._tipLeave()}
@@ -3563,7 +3563,7 @@ class WebtmuxToolbar extends LitElement {
     this._confirm.ask(anchor, {
       message: `Clear the recents strip?\n\n${n} remembered ${n === 1 ? 'window' : 'windows'}`
         + (hidden
-          ? ` — ${this.recent.length} with a tab, ${hidden} with none yet (waiting behind the last tab, or held by the preview).`
+          ? ` — ${this.recent.length} with a tab, ${hidden} with none yet (waiting behind the last tab, or pinned).`
           : '.')
         + `\n\nThe windows keep running; only the strip forgets them.`,
       yes: 'Clear',
@@ -4241,7 +4241,7 @@ class WebtmuxToolbar extends LitElement {
             aria-label="Recent tab options"
             @mouseenter=${(e) => this._tipEnter(e, `Recent windows — the strip's options.\n\nHow many tabs to keep (now ${this.recentMax}), and their labels (show the session, trim the window name). Drag tabs to reorder them.`
               + (this.recentHeld
-                ? `\n\n${this.recentHeld} recent ${this.recentHeld === 1 ? 'window is' : 'windows are'} in the preview right now, so ${this.recentHeld === 1 ? 'its tab is' : 'their tabs are'} hidden — already on screen there. Close the preview and ${this.recentHeld === 1 ? 'it comes' : 'they come'} back.`
+                ? `\n\n${this.recentHeld} recent ${this.recentHeld === 1 ? 'window is' : 'windows are'} pinned right now, so ${this.recentHeld === 1 ? 'its tab is' : 'their tabs are'} hidden — already on screen there. Unpin ${this.recentHeld === 1 ? 'it' : 'them'} or hide pinned windows and ${this.recentHeld === 1 ? 'it comes' : 'they come'} back.`
                 : '')
               + (this.recentQueued
                 ? `\n\n${this.recentQueued} more ${this.recentQueued === 1 ? 'window is' : 'windows are'} waiting behind the last tab. Close a tab (×) or keep more tabs and ${this.recentQueued === 1 ? 'it slides' : 'they slide'} back in.`
@@ -4356,16 +4356,16 @@ class WebtmuxToolbar extends LitElement {
         </div>`}
         <button
           class="pip-toggle ${this.previewHasFocused ? 'on' : ''}"
-          aria-label="Add focused window to preview"
-          @mouseenter=${(e) => this._tipEnter(e, `${this.previewHasFocused ? 'Remove the focused window from' : 'Add the focused window to'} the live preview.\n\nIt joins the docked edge bar, which reserves its own space rather than covering the terminal.\n\nHover a preview tile to pin it to a screen corner as a floating box instead — one window per corner, four at once — or ${chord('Shift+I')} to pin the focused one straight away.${this.previewCount ? `\n\n${this.previewCount} window${this.previewCount === 1 ? '' : 's'} in preview.` : ''}\n\nShortcut: ${chord('I')}`)}
+          aria-label="Pin or unpin the focused window"
+          @mouseenter=${(e) => this._tipEnter(e, `${this.previewHasFocused ? 'Unpin' : 'Pin'} the focused window.\n\nPinned windows stay live in the docked edge bar, which reserves its own space rather than covering the terminal.\n\nHover a pinned tile to move it to a screen corner as a floating box instead — one window per corner, four at once — or ${chord('Shift+I')} to put the focused one in a corner straight away.${this.previewCount ? `\n\n${this.previewCount} window${this.previewCount === 1 ? '' : 's'} pinned.` : ''}\n\nShortcut: ${chord('I')}`)}
           @mouseleave=${() => this._tipLeave()}
           @click=${() => { this._tipLeave(); settings.run('tools.addFocused'); }}
         >◳</button>
         ${this.previewCount ? html`
           <button
             class="pip-toggle ${this.previewHidden ? '' : 'on'}"
-            aria-label="Show or hide the preview"
-            @mouseenter=${(e) => this._tipEnter(e, `${this.previewHidden ? 'Show' : 'Hide'} the preview.\n\nIt keeps its ${this.previewCount} window${this.previewCount === 1 ? '' : 's'}, and where each one is drawn.\n\nShortcut: ${chord('H')}`)}
+            aria-label="Show or hide pinned windows"
+            @mouseenter=${(e) => this._tipEnter(e, `${this.previewHidden ? 'Show' : 'Hide'} pinned windows.\n\n${this.previewCount === 1 ? 'The window stays' : `All ${this.previewCount} windows stay`} pinned, each where it is drawn.\n\nShortcut: ${chord('H')}`)}
             @mouseleave=${() => this._tipLeave()}
             @click=${() => { this._tipLeave(); settings.run('tools.togglePreview'); }}
           >${this.previewHidden ? '🙈' : '👁'}</button>
@@ -4375,7 +4375,7 @@ class WebtmuxToolbar extends LitElement {
         class="tbtn fold ${this.toolsOpen ? 'on' : ''}"
         aria-label=${this.toolsOpen ? 'Fold the tools away' : 'More tools'}
         aria-expanded=${this.toolsOpen ? 'true' : 'false'}
-        @mouseenter=${(e) => this._tipEnter(e, `${this.toolsOpen ? 'Fold the tools away' : 'More tools'} — the keyboard shortcuts, the recents strip's options, find in the scrollback, split, Exposé, the scrollback reader, save & transfer, scrollback size, mouse & text, adding the focused window to the preview, and showing or hiding the preview.\n\n`
+        @mouseenter=${(e) => this._tipEnter(e, `${this.toolsOpen ? 'Fold the tools away' : 'More tools'} — the keyboard shortcuts, the recents strip's options, find in the scrollback, split, Exposé, the scrollback reader, save & transfer, scrollback size, mouse & text, pinning the focused window, and showing or hiding pinned windows.\n\n`
           + 'Folded, the recents strip has their room.\n\n'
           + `Click to ${this.toolsOpen ? 'fold them away' : 'show them'} · split from the keyboard: ${chord('V')} · find: ${chord('S')}`)}
         @mouseleave=${() => this._tipLeave()}

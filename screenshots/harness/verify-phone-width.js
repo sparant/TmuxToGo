@@ -73,8 +73,8 @@ const TB = {
   sidebar: '.sidebar-toggle',
   fold: '.tbtn.fold',
   mode: '.mode',
-  pip: 'button.pip-toggle[aria-label="Add focused window to preview"]',
-  eye: 'button.pip-toggle[aria-label="Show or hide the preview"]',
+  pip: 'button.pip-toggle[aria-label="Pin or unpin the focused window"]',
+  eye: 'button.pip-toggle[aria-label="Show or hide pinned windows"]',
 };
 const tbtn = (page, key) => page.evaluate((sel) => {
   const tb = document.querySelector('webtmux-toolbar');

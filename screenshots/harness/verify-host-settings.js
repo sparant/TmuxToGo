@@ -795,9 +795,9 @@ async function previewDeskPart(browser, errors) {
 
   // One code path: the dock buttons, the hide button and the grip.
   await onePath(page, label, 'the dock-right button', 'preview.edge', 'right', 'bottom',
-    () => pressBar(page, '.barctl .bbtn[aria-label="Dock preview bar to right"]'), async () => (await pipStore(page)).previewEdge);
+    () => pressBar(page, '.barctl .bbtn[aria-label="Dock pinned bar to right"]'), async () => (await pipStore(page)).previewEdge);
   await onePath(page, label, 'the dock-top button', 'preview.edge', 'top', 'bottom',
-    () => pressBar(page, '.barctl .bbtn[aria-label="Dock preview bar to top"]'), async () => (await pipStore(page)).previewEdge);
+    () => pressBar(page, '.barctl .bbtn[aria-label="Dock pinned bar to top"]'), async () => (await pipStore(page)).previewEdge);
   await onePath(page, label, 'the hide button', 'preview.hidden', true, false,
     () => pressBar(page, '.barctl .bbtn.hide'), async () => ({ store: (await pipStore(page)).hidden, hidden: (await pvView(page)).hidden }));
   const vh = await pvView(page);
@@ -878,7 +878,7 @@ async function previewNoHostPart(browser, errors) {
   const v = await pvView(page);
   check(`${label}: the dock and hide buttons and the grip drawn as before`, v.dock === 5 && !!v.grip && v.edge === 'bottom', JSON.stringify(v));
   const n0 = (await calls(page)).length;
-  await pressBar(page, '.barctl .bbtn[aria-label="Dock preview bar to left"]');
+  await pressBar(page, '.barctl .bbtn[aria-label="Dock pinned bar to left"]');
   await sleep(500);
   const v2 = await pvView(page);
   check(`${label}: the dock-left button still works (through the registry)`, v2.edge === 'left' && v2.bar && v2.bar.l <= 2 && (await calls(page)).length === n0 + 1,

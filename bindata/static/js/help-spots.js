@@ -77,10 +77,10 @@ const TOOLBAR = [
   {
     id: 'tools',
     title: 'Tools',
-    text: 'Copy mode, preview, sidebar — and ⋯ for the rest: find, split, Exposé, reader, save & transfer, scrollback, mouse. Point here for each button.',
+    text: 'Copy mode, pinned windows, sidebar — and ⋯ for the rest: find, split, Exposé, reader, save & transfer, scrollback, mouse. Point here for each button.',
     find: tb('.sidebar-toggle'),
     details: [
-      { id: 'tools.fold', title: '⋯ More tools', text: 'Shows or folds away the shortcuts list, Recent ▾, find, split, Exposé, reader, save & transfer, scrollback, mouse, preview-add and preview show/hide. Folded, the recents strip has their room.', keys: [C('S', 'find'), C('V', 'split chooser')], find: tb('.tbtn.fold') },
+      { id: 'tools.fold', title: '⋯ More tools', text: 'Shows or folds away the shortcuts list, Recent ▾, find, split, Exposé, reader, save & transfer, scrollback, mouse, pin / unpin and pinned show / hide. Folded, the recents strip has their room.', keys: [C('S', 'find'), C('V', 'split chooser')], find: tb('.tbtn.fold') },
       { id: 'tools.split', title: 'Split view', text: 'Split the focused view; ▾ picks the direction.', keys: [C('V', 'choose'), C('%', 'left | right'), C('"', 'top / bottom'), C('X', 'close focused')], find: tb('.split-wrap .tbtn') },
       { id: 'tools.reader', title: 'Scrollback reader', text: 'The focused pane’s whole history, read-only, in its place.', keys: [C('R', 'open')], find: tb('.tbtn[aria-label^="Scrollback reader"]') },
       { id: 'tools.expose', title: 'Exposé', text: 'Every window of every session as live tiles; type to filter.', keys: [C('F', 'open / close')].concat(IS_MAC ? [R('spread', 'trackpad: open')] : []), find: tb('.tbtn[aria-label^="Exposé"]') },
@@ -89,8 +89,8 @@ const TOOLBAR = [
       { id: 'tools.mouse', title: 'Mouse capture', text: 'Who gets a click+drag (the program, or a selection) and the scroll wheel.', find: tb('.mouse-wrap .tbtn') },
       { id: 'tools.find', title: 'Find in scrollback', text: 'One of the ⋯ tools: there in copy mode or a reader. Searches the whole history; ↑ ↓ step through matches, ▾ lists them all. ✎ keeps a find highlighted in its own colour, several at once.', keys: [C('S', 'open / close')], find: tb('.find') },
       { id: 'tools.copy', title: 'Copy', text: 'NORMAL / COPY mode of the focused pane; click flips it. The count is how many copy buffers the clipboard holds.', keys: [C('[', 'flip mode'), C(['⇧', '='], 'clipboard'), C(']', 'paste buffer')], find: tb('.mode') },
-      { id: 'tools.pip', title: 'Preview', text: 'Keep an eye on the focused window in the preview bar, or a floating corner.', keys: [C('I', 'add / remove'), C(['⇧', 'I'], 'pin to a corner')], find: tb('.pip-toggle[aria-label^="Add focused"]') },
-      { id: 'tools.piphide', title: 'Show / hide preview', text: 'Hides the preview but keeps its windows.', keys: [C('H', 'hide / show')], find: tb('.pip-toggle[aria-label="Show or hide the preview"]') },
+      { id: 'tools.pip', title: 'Pinned', text: 'Pin the focused window to keep an eye on it: in the pinned bar, or a floating corner.', keys: [C('I', 'pin / unpin'), C(['⇧', 'I'], 'to a corner')], find: tb('.pip-toggle[aria-label^="Pin or unpin"]') },
+      { id: 'tools.piphide', title: 'Show / hide pinned', text: 'Hides the pinned windows but keeps them pinned.', keys: [C('H', 'hide / show')], find: tb('.pip-toggle[aria-label="Show or hide pinned windows"]') },
       { id: 'tools.sidebar', title: 'Sidebar', text: 'Windows & sessions list.', keys: [C('W', 'toggle')], find: tb('.sidebar-toggle') },
     ],
   },
@@ -134,8 +134,8 @@ const SIDEBAR = {
 
 const TILE_DETAILS = (scope, key = scope) => [
   { id: `${key}.tile`, title: 'A tile', text: 'Hover previews it in a region, click switches there, drag reorders (or onto the bar / a corner).', keys: [R('click', 'switch'), R('drag', 'move')], find: (m) => scopeQ(m, scope, '.ptile') },
-  { id: `${key}.corner`, title: '⌜⌝⌞⌟ (hover)', text: 'Pin it to that corner as a floating box; ▬ puts it back on the bar.', keys: [C(['⇧', 'I'], 'pin / unpin focused')], find: (m) => scopeQ(m, scope, '.ptile .tbtn.corner') || scopeQ(m, scope, '.ptile .tbtn.tobar'), alt: (m) => scopeQ(m, scope, '.ptile') },
-  { id: `${key}.close`, title: '✕ (hover)', text: 'Removes it from the preview.', keys: [C('I', 'add / remove focused')], find: (m) => scopeQ(m, scope, '.ptile .tbtn.close'), alt: (m) => scopeQ(m, scope, '.ptile') },
+  { id: `${key}.corner`, title: '⌜⌝⌞⌟ (hover)', text: 'Move it to that corner as a floating box; ▬ puts it back on the bar.', keys: [C(['⇧', 'I'], 'focused: corner / bar')], find: (m) => scopeQ(m, scope, '.ptile .tbtn.corner') || scopeQ(m, scope, '.ptile .tbtn.tobar'), alt: (m) => scopeQ(m, scope, '.ptile') },
+  { id: `${key}.close`, title: '✕ (hover)', text: 'Unpins it.', keys: [C('I', 'pin / unpin focused')], find: (m) => scopeQ(m, scope, '.ptile .tbtn.close'), alt: (m) => scopeQ(m, scope, '.ptile') },
   { id: `${key}.label`, title: 'Label', text: 'Stoplight, time in state (click: other reading), index and name.', find: (m) => scopeQ(m, scope, '.ptile .plabel') },
 ];
 function scopeQ(m, scope, sel) {
@@ -148,13 +148,13 @@ function scopeQ(m, scope, sel) {
 
 const PREVIEW_BAR = {
   id: 'bar',
-  title: 'Preview bar',
+  title: 'Pinned bar',
   text: 'Live views of windows you are keeping an eye on. Its space is reserved, so it never covers the terminal. Point here for its parts.',
-  keys: [C('I', 'add / remove focused'), C('H', 'hide / show')],
+  keys: [C('I', 'pin / unpin focused'), C('H', 'hide / show')],
   find: (m) => q(m.pip, '.bar.on'),
   details: [
     { id: 'bar.edge', title: '↑↓←→', text: 'Dock the bar to that edge.', find: (m) => q(m.pip, '.bar.on .barctl .bbtn:not(.hide)') },
-    { id: 'bar.hide', title: '⊘', text: 'Hide the preview (keeps its windows).', keys: [C('H', 'same')], find: (m) => q(m.pip, '.bar.on .bbtn.hide') },
+    { id: 'bar.hide', title: '⊘', text: 'Hide the pinned windows (they stay pinned).', keys: [C('H', 'same')], find: (m) => q(m.pip, '.bar.on .bbtn.hide') },
     { id: 'bar.grip', title: 'Grip', text: 'Drag to resize the bar; double-click resets.', find: (m) => q(m.pip, '.bar.on .grip') },
     ...TILE_DETAILS('bar'),
   ],
@@ -166,9 +166,9 @@ function cornerSpots(m) {
     const c = box.getAttribute('corner') || 'box';
     return {
       id: `pipbox.${c}`,
-      title: 'Floating preview',
+      title: 'Floating pinned window',
       text: 'One window pinned to this corner (four at most). Drag it onto the bar to dock it.',
-      keys: [C(['⇧', 'I'], 'pin / unpin focused')],
+      keys: [C(['⇧', 'I'], 'focused: corner / bar')],
       find: () => box,
       details: TILE_DETAILS(box, `pipbox.${c}`),
     };

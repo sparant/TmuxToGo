@@ -199,7 +199,7 @@ test('subscribe: told on set, run, notify and attach; unsubscribe stops it', () 
 
 test("the page's registry: the group list, and every page group builds", () => {
   assert.deepEqual(GROUPS.map((g) => g.id), ['expose', 'sidebar', 'preview', 'terminal', 'tmux', 'toolbar', 'tools']);
-  assert.deepEqual(settings.groups, [{ id: 'expose', label: 'Exposé' }, { id: 'sidebar', label: 'Sidebar' }, { id: 'preview', label: 'Preview' }, { id: 'terminal', label: 'Terminal' }, { id: 'tmux', label: 'tmux' },
+  assert.deepEqual(settings.groups, [{ id: 'expose', label: 'Exposé' }, { id: 'sidebar', label: 'Sidebar' }, { id: 'preview', label: 'Pinned' }, { id: 'terminal', label: 'Terminal' }, { id: 'tmux', label: 'tmux' },
     { id: 'toolbar', label: 'Toolbar' }, { id: 'tools', label: 'Tools' }]);
   assert.ok(settings.has('expose.grid'));
 });
