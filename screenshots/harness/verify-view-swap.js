@@ -127,6 +127,9 @@ let sampling = true;
 let samples = 0;
 let unreadable = 0;
 const doubles = [];
+// While the console has moved the base session onto B's window, the primary view shares
+// it with B by design (the primary view is never refused a window): not a double claim.
+const shared = { from: 0, to: 0 };
 const tmuxState = () => new Promise((res) => {
   execFile('tmux', ['-S', SOCK, 'show-options', '-gqv', '@wt_state'], (e, out) => res(e ? '' : out));
 });
@@ -225,6 +228,7 @@ async function main() {
   await sleep(3500);
   s0 = await until(settled, (v) => v.ok, 6000);
   a = s0.v.a; b = s0.v.b;
+  shared.from = Date.now();
   try { execFileSync('tmux', ['-S', SOCK, 'select-window', '-t', `${a.base}:${b.wins[0]}`]); } catch (e) { console.log('select-window:', String(e).slice(0, 200)); }
   r = await until(() => view(A.page), (x) => x.live[0] === b.wins[0], 6000);
   await sleep(2500);
@@ -239,6 +243,8 @@ async function main() {
   }, [b.wins[0]]);
   try { execFileSync('tmux', ['-S', SOCK, 'select-window', '-t', `${a.base}:${free.id}`]); } catch { /* checked below */ }
   await until(() => view(A.page), (x) => x.live[0] === free.id, 6000);
+  await sleep(1500);   // A's section names its own window again
+  shared.to = Date.now();
 
   // --- away: setAway(true), take, back → moves off ---------------------------------
   await sleep(1000);
@@ -300,8 +306,9 @@ async function main() {
 
   sampling = false;
   await sampling$;
-  check(`no window claimed by two views at any sampled instant (${samples} samples)`, doubles.length === 0 && samples > 100,
-    `${unreadable} unreadable; ${JSON.stringify(doubles.slice(0, 3))}`);
+  const real = doubles.filter((x) => !(x.t >= shared.from && x.t <= shared.to && x.d.every(([, names]) => names.includes('split'))));
+  check(`no window claimed by two views at any sampled instant (${samples} samples)`, real.length === 0 && samples > 100,
+    `${unreadable} unreadable; ${doubles.length - real.length} while the console shared one; ${JSON.stringify(real.slice(0, 3))}`);
 
   await browser.close();
   const failed = results.filter((x) => !x.ok);
