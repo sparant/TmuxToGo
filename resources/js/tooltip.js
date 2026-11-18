@@ -117,6 +117,7 @@ export class Tip {
     if (!tip || !target?.isConnected) return;
     live.add(this);
     tip.textContent = text;
+    this._anchor = target;
     // Show first (still transparent) so it has real dimensions to measure against.
     tip.classList.add('show');
     const rect = target.getBoundingClientRect();
@@ -127,6 +128,18 @@ export class Tip {
       : placePopup(rect, size, { viewport });
     tip.style.left = `${left}px`;
     tip.style.top = `${top}px`;
+  }
+
+  // Take the hint down if what it points at is gone: removed, or inside something now
+  // display:none. Such a control gets no mouseleave, so without this its hint would
+  // stay up for good. Call after a render that may have hidden or removed controls.
+  prune() {
+    const a = this._anchor;
+    const tip = this._el();
+    if (!a || !tip?.classList.contains('show')) return;
+    const gone = !a.isConnected
+      || (typeof a.checkVisibility === 'function' ? !a.checkVisibility() : a.getClientRects().length === 0);
+    if (gone) this.leave();
   }
 
   leave() {

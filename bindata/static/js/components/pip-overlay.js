@@ -1172,6 +1172,9 @@ export class WebtmuxPip extends LitElement {
     this._syncTiles();
     this._applySpace();
     this._rescaleAll();
+    // A control the pointer was resting on may have just gone (bar hidden, window
+    // unpinned): it never gets a mouseleave, so take its hint down here.
+    this._tip.prune();
     // A new grid (a rotation, another area) or a page kept in view: show that page.
     if (this._needScroll && this._paged) { this._needScroll = false; this._scrollToPage(false); }
   }
