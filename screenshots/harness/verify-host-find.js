@@ -121,7 +121,7 @@ const inMode = () => { try { return tmux('display', '-p', '-t', 'dev:editor', '#
   const back = (await findState(page))?.index;
   check('findNext moves to another match and wraps round to the start after three', a !== start && wrapped === start,
     JSON.stringify({ start, a, wrapped }));
-  check('findPrev steps back', back === (start + 2) % 3, JSON.stringify({ start, back }));
+  check('findPrev goes the other way (newer), wrapping at the newest', back === (start + 1) % 3, JSON.stringify({ start, back }));
   await sleep(600);
   check('a reveal put the live pane in copy mode on the match', inMode() === '1', `pane_in_mode=${inMode()}`);
   pf = await pageFind(page);
