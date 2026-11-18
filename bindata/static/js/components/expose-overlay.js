@@ -380,7 +380,7 @@ class WebtmuxExpose extends LitElement {
        measured height). */
     :host(:not([region])) .backdrop.compact {
       padding: max(10px, var(--wt-blk-top, 0px), var(--wt-ex-clear-top, 0px)) max(10px, var(--wt-blk-right, 0px), var(--wt-ex-clear-right, 0px))
-        max(10px, var(--wt-blk-floor, 0px), var(--wt-ex-clear-bottom, 0px)) max(10px, var(--wt-blk-left, 0px), var(--wt-ex-clear-left, 0px));
+        calc(max(10px, var(--wt-blk-floor, 0px), var(--wt-ex-clear-bottom, 0px)) + var(--wt-ex-kbd, 0px)) max(10px, var(--wt-blk-left, 0px), var(--wt-ex-clear-left, 0px));
     }
     .backdrop.compact .grid { gap: 8px; }
     .head.compact,
