@@ -122,3 +122,14 @@ test("the menu's rows and the form's rows change tmux only through the registry 
   }
   assert.equal((src.match(/setTmuxRenameForward/g) || []).length, 1, 'only the per-window rows (a list, not a setting) call it');
 });
+
+test('the three server toggles say what they are and that they change the tmux server for every client', () => {
+  const { s } = make({ settings: SET, history: { global: 2000 } });
+  const e = Object.fromEntries(s.snapshot().entries.map((x) => [x.id, x]));
+  assert.deepEqual(['tmux.statusLine', 'tmux.clipboard', 'tmux.renameForward'].map((id) => e[id].label),
+    ['tmux status line', 'Copy from a program to this browser', 'Run a command when a window is renamed']);
+  for (const id of ['tmux.statusLine', 'tmux.clipboard', 'tmux.renameForward']) {
+    assert.match(e[id].help, /Changes the tmux server: every client attached to it/, id);
+  }
+  assert.match(e['tmux.renameForward'].help, /desktop status menu/, 'says where the per-window opt-ins are');
+});

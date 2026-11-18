@@ -81,11 +81,11 @@ export const tmuxGroup = Object.freeze({
     const sentHistory = (deps) => tbOf(deps)?.historyStatus?.state === 'saving';
     return [
       toggle('tmux.statusLine', 'on', 'setTmuxStatusBar', 'tmux status line',
-        "tmux's own bar at the foot of each window."),
+        "tmux's own bar at the foot of each window. Changes the tmux server: every client attached to it, a terminal included."),
       toggle('tmux.clipboard', 'clipboardOn', 'setTmuxClipboard', 'Copy from a program to this browser',
-        'Let a program in a pane put text on the clipboard (tmux set-clipboard).'),
+        "Let a program in a pane put text on this browser's clipboard (tmux set-clipboard). Changes the tmux server: every client attached to it."),
       toggle('tmux.renameForward', 'renameOn', 'setTmuxRenameForward', 'Run a command when a window is renamed',
-        "tmux's after-rename-window hook, for the windows that opted in.",
+        "tmux's after-rename-window hook: renaming a window that opted in also runs its command. Changes the tmux server: every client attached to it. Which windows opted in is listed in the desktop status menu.",
         (deps) => (set(deps)?.renameOn || set(deps)?.renameSaved ? { applies: true } : { applies: false, reason: REASON_NO_HOOK })),
       {
         id: 'tmux.historyLimit',

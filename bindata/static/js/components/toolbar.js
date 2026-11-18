@@ -1901,6 +1901,7 @@ class WebtmuxToolbar extends LitElement {
     /* The one failure this list can report: the hook ran and the name did not
        land. Amber, the same "waiting on you" colour the stoplight uses. */
     .link-menu .rwin .rwpend { flex: 0 0 auto; color: var(--wt-c-ffb454, #ffb454); font-size: 15px; line-height: 1; }
+    .link-menu .rwins-hint { padding: 0 2px; }
     .link-menu .merr { color: var(--wt-c-ff8fa3, #ff8fa3); font-size: 11px; line-height: 1.35; padding: 0 2px; }
 
     /* ---- the strip's touch "⋯" (item-actions.js) -------------------------------
@@ -3000,7 +3001,7 @@ class WebtmuxToolbar extends LitElement {
     if (this.hostProfile?.toolbarHidden) {
       if (this.toolsOpen) this.toolsOpen = false;
       // The status menu shown alone does not hang from the row: it stays.
-      if (this.linkMenuOpen && !this.formsAlone) this.linkMenuOpen = false;
+      if (this.linkMenuOpen && !this.formsAlone && !this._hostedStatus) this.linkMenuOpen = false;
     }
     // A host that lists the tools natively (formsAlone): the tray never comes out,
     // whatever asks for it — its buttons are the host's menu items, and each form is
@@ -3056,6 +3057,8 @@ class WebtmuxToolbar extends LitElement {
 
   // Which form the surface shows now, or null. One at a time.
   _sheetForm() {
+    // A host's status button (status in hostControls): the connection, shown alone.
+    if (this.linkMenuOpen && this._hostedStatus) return 'status';
     if (!this._formSheets) return null;
     const shown = this.toolsOpen || this.formsAlone;
     if (!shown) return null;
@@ -3139,9 +3142,12 @@ class WebtmuxToolbar extends LitElement {
   _syncFormSheet() {
     const key = this._sheetForm();
     if (!key) { if (this._formSheet.open) this._formSheet.hide(); return; }
-    const anchor = this.formsAlone ? null : this.renderRoot?.querySelector(`[data-tool="${{
-      save: 'tools.save', history: 'tools.history', split: 'tools.split', pinbar: 'tools.pinnedBar',
-    }[key] || ''}"]`) || null;
+    // The hosted status hangs from the toolbar row's right end, where the hidden gear's
+    // menu hung: a popup there where the area is wide, a sheet where it is narrow.
+    const anchor = key === 'status' && this._hostedStatus ? this._rowEndAnchor()
+      : this.formsAlone ? null : this.renderRoot?.querySelector(`[data-tool="${{
+        save: 'tools.save', history: 'tools.history', split: 'tools.split', pinbar: 'tools.pinnedBar',
+      }[key] || ''}"]`) || null;
     this._formSheet.show({
       key,
       title: this._formTitle(key),
@@ -3149,6 +3155,19 @@ class WebtmuxToolbar extends LitElement {
       anchor,
       wantW: { save: 520, history: 380, split: 300, pinbar: 300, find: 480, clear: 340, status: 380 }[key] || 360,
     });
+  }
+
+  // The toolbar row's right end (44 px), as an anchor (isConnected, getBoundingClientRect).
+  _rowEndAnchor() {
+    const row = this;
+    return this._rowEnd ??= {
+      get isConnected() { return row.isConnected && row.getBoundingClientRect().width > 0; },
+      getBoundingClientRect() {
+        const r = row.getBoundingClientRect();
+        const w = Math.min(44, r.width);
+        return { left: r.right - w, top: r.top, right: r.right, bottom: r.bottom, width: w, height: r.height };
+      },
+    };
   }
 
   // A form's element, wherever the form is drawn (the tray or its own surface).
@@ -4814,7 +4833,7 @@ class WebtmuxToolbar extends LitElement {
     this.linkMenuOpen = !this.linkMenuOpen;
     if (!this.linkMenuOpen) return;
     // Alone (a host lists the tools): one surface at a time.
-    if (this.formsAlone) this.closeToolForms('status');
+    if (this.formsAlone || this._hostedStatus) this.closeToolForms('status');
     // Clear any in-flight marker left by a toggle whose reply never landed (the
     // socket dropped while it was out). Without this the row would stay disabled
     // for the life of the page, which looks exactly like a setting that is not
@@ -4891,7 +4910,11 @@ class WebtmuxToolbar extends LitElement {
   _renameWindowRows(set, locked) {
     const wins = set?.renameWindows || [];
     if (!wins.length) return '';
+    // A heading: without one the list read as a list of windows, each with its own
+    // connection (the user, 2026-11-17). ✓ = renaming it runs the command shown.
     return html`
+      <div class="mtitle rwins-title">when renamed, these windows also run a command:</div>
+      <div class="mhint rwins-hint">✓ = renaming the window runs the command beside it. Tap one to switch it off or on.</div>
       <div class="rwins">
         ${wins.map((w) => html`
           <button
@@ -4971,10 +4994,21 @@ class WebtmuxToolbar extends LitElement {
     `;
   }
 
-  // The status menu's contents: under the status gear, or alone (a host's status button
-  // where the host lists the tools: _formBody 'status').
+  // A host draws the status button (status in hostControls; the iPhone app). Its status
+  // menu is shown ALONE (tool-form.js, _sheetForm 'status': wholly on screen, a sheet
+  // on a narrow screen, a header with ×) and holds ONLY the connection: the headline,
+  // what it means (the seconds waited while slow, the regions while reconnecting) and
+  // Reconnect now while not live. No tmux server settings — they are the host's
+  // Settings (the registry's tmux group) — and no per-window rename opt-ins, which stay
+  // in the desktop menu (the registry has no list of toggles). The user, 2026-11-17:
+  // "i dont understand why each needs a listing and its own connection".
+  get _hostedStatus() { return this._hostsControl('status'); }
+
+  // The status menu's contents: under the status gear, or alone (a host's status button:
+  // _formBody 'status').
   _linkBody() {
     const st = this._linkDetail();
+    const connOnly = this._hostedStatus;
     const set = this.tmuxSettings;
     const on = !!set?.on;
     const clip = !!set?.clipboardOn;
@@ -4999,7 +5033,7 @@ class WebtmuxToolbar extends LitElement {
             <span class="mhint">Open every terminal's connection again now, instead of waiting for the next retry.</span>
           </span>
         </button>` : ''}
-        ${this._hostsGroup('tmux') ? '' : html`<div class="mtitle">tmux settings:</div>
+        ${connOnly || this._hostsGroup('tmux') ? '' : html`<div class="mtitle">tmux settings:</div>
         <button
           class="mitem"
           ?disabled=${locked || !set || this.tmuxSettingsBusy}
@@ -5050,8 +5084,8 @@ class WebtmuxToolbar extends LitElement {
               <code class="mcode">${(set.renameHook || []).join('\n')}</code>` : ''}
           </span>
         </button>`}
-        ${set ? this._renameWindowRows(set, locked) : ''}
-        ${set?.error ? html`<div class="merr">${set.error}</div>` : ''}
+        ${set && !connOnly ? this._renameWindowRows(set, locked) : ''}
+        ${set?.error && !connOnly ? html`<div class="merr">${set.error}</div>` : ''}
     `;
   }
 
@@ -5067,7 +5101,7 @@ class WebtmuxToolbar extends LitElement {
           @mouseleave=${() => this._tipLeave()}
           @click=${() => { this._tipLeave(); this._toggleLinkMenu(); }}
         >${spinIcon()}</button>
-        ${this.linkMenuOpen && !this.formsAlone ? this._linkMenu() : ''}
+        ${this.linkMenuOpen && !this.formsAlone && !this._hostedStatus ? this._linkMenu() : ''}
       </div>
       ${this.showBuild ? html`
         <button

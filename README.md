@@ -404,7 +404,7 @@ The file you want is usually on the tmux machine — a build artifact, a log, a 
 - **tmux status line.** webtmux hides tmux's green status bar when it attaches (`set -g status off`): the toolbar and sidebar show the same things clickably, and in a split the bar costs a row per view. Turn it back on from the menu; that sticks for the life of the tmux server, and a multi-row status line (`status 2`..`5`) returns at its height. tmux has no per-client status option, so this affects every client on the server, plain terminals included. Changing it needs `-w`.
 - **Run a command when a window is renamed** (`set-hook -g after-rename-window`, normally only discoverable via `show-hooks`). The row shows whether anything is hooked, the command verbatim, and a switch. It fires for renames from webtmux, `⌃b ,` or a script alike.
   - webtmux never writes the command — it can't see or validate scripts on the tmux machine. The switch is save-and-restore: off stashes the hook in `@wt_rename_hook_saved`, on restores it, and with no hook the row says so.
-  - Below it are **the windows that opted in** (carrying `@wt_rename_handler`, which a well-built handler checks), each with its own save-and-restore switch; amber means its last push didn't land.
+  - Below it, under the heading *when renamed, these windows also run a command*, are **the windows that opted in** (carrying `@wt_rename_handler`, which a well-built handler checks), each with its own save-and-restore switch (✓ = renaming it runs the command beside it); amber means its last push didn't land. These have nothing to do with the connection: there is one link to tmux for the whole page.
   - The local stack uses it to rename the **Claude Code session** along with its window, so a tab called `claude-cli-4` isn't a session called `4` in remote.
 
 ### Keyboard navigation & discoverability
@@ -1472,8 +1472,17 @@ of the terminal area that was cut back for it; `null`: no cut needed — it was 
 in an inset, in the region or on the hinge). It is recomputed on every viewport resize while a profile is applied, but
 only sent with `hello` and after `setProfile`; `getLayout()` reads the current one.
 
-With the status gear hidden, `openStatus` opens its menu at the top right, under the
-toolbar; with ⋯ hidden or `toolbar: 'recents'`, the tools hang in the tray there.
+With the status gear hidden (`status` in `hostControls`), `openStatus` opens a status menu
+that is **only the connection**: its headline (*Connected to tmux*, *tmux is answering
+slowly*, *Reconnecting to tmux…*, *Connection to tmux lost*), what it means (the seconds
+waited while slow; the regions while reconnecting) and, while the link is not live,
+**Reconnect now**. It is shown alone like a tool's form (*Forms alone* below): wholly on
+screen, hung from the toolbar row's right end where the screen is wide and a sheet along
+the bottom where it is narrow, a header with ×; closing it any way closes the status
+(`statusOpen` false). The tmux server's settings are not in it: they are the settings
+registry's `tmux` group (the host's Settings); the rename hook's per-window opt-ins are only
+in the desktop menu. With ⋯ hidden or `toolbar: 'recents'`, the tools hang in the tray under
+the toolbar.
 
 **Commands.** `toggleSidebar`, `toggleCopyMode`, `toggleTools` (each does what the page's
 own button does), `openStatus` (opens the status menu; called again, closes it),
@@ -2091,7 +2100,10 @@ same value are the same write and the same message.
   the settings are read by a host the page asks tmux again every 5 seconds: a change made
   from a terminal arrives within about that. With `tmux` in `hostSettings` the status menu
   keeps its connection details and the per-window rename rows but not the three tmux rows,
-  and the scrollback form has no "New windows" rows.
+  and the scrollback form has no "New windows" rows; a host that draws the status button
+  gets the connection-only status menu (above). Each of the three toggles' `help` says it
+  changes the tmux server for every attached client. The per-window opt-ins are not entries
+  (the registry has no list of toggles).
 - *Toolbar* (group `toolbar`): `toolbar.recentMax` (how many recent tabs the strip keeps, 1–20),
   `toolbar.recentShowSession` and `toolbar.recentTrimName` (the tabs' and pinned tiles' labels),
   `toolbar.showBuild` (the build chip, until now only ⌃⌥B), `toolbar.saveDir` (`text`: the
