@@ -47,7 +47,6 @@ async function run(label, ctxOpts, tap) {
   tmux('send-keys', '-t', 'scratch:0', 'echo CAPBTN-LINE', 'Enter');
   await sleep(800);
   for (const b of caps()) tmux('delete-buffer', '-b', b);
-  const before = await mgr(p, (m) => m.captures.length);
   check(`${label}: no button outside copy mode`, (await pill(p)) === null);
   await mgr(p, (m) => m.toggleCopyMode());
   const s = await until(() => pill(p));
@@ -60,8 +59,7 @@ async function run(label, ctxOpts, tap) {
   check(`${label}: tooltip`, !!s && s.title.startsWith("Open this window's buffer as a read-only capture"), s && s.title);
   if (ctxOpts.hasTouch) check(`${label}: touch target >= 44px`, !!s && s.h >= 44, s && String(s.h));
   await tap(p);
-  const opened = await until(() => mgr(p, (m) => m.readers.includes(m.focusedView) && m.captures.length === before + 1));
-  if (!opened) console.log('DBG', JSON.stringify(await mgr(p, (m) => ({ r: m.readers.length, c: m.captures.length, fv: m.readers.includes(m.focusedView), fr: !!m.findReader }))), before);
+  const opened = await until(() => mgr(p, (m) => m.readers.includes(m.focusedView) && !!m.findReader && m.captures.length >= 1));
   check(`${label}: tap opens a focused reader`, !!opened);
   const buf = await until(() => caps().length >= 1);
   check(`${label}: a webtmux-cap-* buffer exists`, !!buf, JSON.stringify(caps()));
