@@ -109,7 +109,7 @@ async function session(touch) {
   await page.evaluate(() => { window.splitManager.sidebar.collapsed = true; });
   await sleep(600);
   await unit((u) => u.terminal.focus());
-  await page.keyboard.type('clear; echo alpha-one bravo-two charlie-three delta-four echo-five foxtrot-six golf-seven; echo second line of text here');
+  await page.keyboard.type('clear; echo; echo; echo; echo alpha-one bravo-two charlie-three delta-four echo-five foxtrot-six golf-seven; echo second line of text here');
   await page.keyboard.press('Enter');
   await sleep(1200);
   return browser;
@@ -178,8 +178,11 @@ async function main() {
   else check('after a resize with the selection gone, so are the handles', Object.keys(hr).length === 0);
   await clearSel();
   check('handles are gone when the selection clears', Object.keys(await handles()).length === 0);
-  await selectWord(row, 20);
-  await page.mouse.click(g.box.x + 10, g.box.y + g.box.height - 10);
+  const g2 = await geom();
+  const row2 = rowOf(await lines(), 'alpha-one');
+  await selectWord(row2, 20);
+  check('(re-selected after the resize)', (await selection()) === 'charlie-three', JSON.stringify(await selection()));
+  await page.mouse.click(g2.box.x + 10, g2.box.y + g2.box.height - 10);
   await sleep(500);
   check('handles are gone after a click elsewhere clears it', !(await selection()) && Object.keys(await handles()).length === 0);
   await browser.close();
