@@ -167,8 +167,14 @@ test('current: expose, then sidebar, then the preview panel, else terminal', () 
   let panel = null;
   const deps = { manager: m, panel: () => panel };
   assert.equal(currentOf(deps), 'terminal');
+  m.pip = { barShown: false };
+  assert.equal(currentOf(deps), 'terminal', 'pins with no bar on screen');
+  m.pip.barShown = true;
+  assert.equal(currentOf(deps), 'preview', 'the pinned bar on screen');
+  m.pip.barShown = false;
   panel = 'preview';
   assert.equal(currentOf(deps), 'preview');
+  m.pip.barShown = true;
   m.sidebar.collapsed = false;
   assert.equal(currentOf(deps), 'sidebar');
   m.expose.open = true;

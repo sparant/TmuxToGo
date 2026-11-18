@@ -198,7 +198,12 @@ Keep an eye on specific windows while you work in others, and jump to them quick
   - **Corner PiP boxes** float, one window per corner, up to four — over a bar still holding others.
 - Hovering a tile (bar or corner) offers the free corners, a way back to the bar, and close. Its label names the window like a recents tab (`session — window N: name`, led by its stoplight dot).
 - **Drag tiles to arrange the bar.** It keeps your order and never reshuffles; dropping a corner box onto the bar docks it at that spot. The order is shared state, so it survives reloads and every browser sees it.
-- Dock the bar to any edge with its buttons. **Drag its inner edge to resize** — tiles grow with it, so you can read a window without opening it; double-click resets. Top/bottom and left/right sizes are remembered separately.
+- Dock the bar to any edge with its buttons. On a touch screen (and in the iPhone app) the
+  bar carries one **⋯** instead: *Move to top / bottom / left / right* (the current edge
+  ticked), *Reset bar size* (while it is not the default) and *Hide pinned windows*. The same
+  choice is the *Pinned bar position* setting. Docked left or right the bar takes its width
+  from the side's own bar size (200 px until you change it, at most 3/4 of the window): on a
+  382 px phone that leaves the terminal 182 px. **Drag its inner edge to resize** — tiles grow with it, so you can read a window without opening it; double-click resets. Top/bottom and left/right sizes are remembered separately.
 
 ![Pinned bar resize replayed: dragging the docked bar's inner edge up makes its tiles bigger, dragging it back shrinks them, and a double-click resets the size](screenshots/preview-bar-resize.gif)
 
@@ -1917,7 +1922,8 @@ same value are the same write and the same message.
   (`null` before the page is up). `rev` goes up by one each time the content changes.
   `current` is the group of the element in front: `expose` while Exposé is open, `sidebar`
   while the windows sidebar is open, `preview` while the pinned windows are the panel region's
-  panel, else `terminal`; open the dialogue on it.
+  panel or while the pinned bar (or the full-screen pinned grid) is on screen, else
+  `terminal`; open the dialogue on it.
 - *The `settings` message*, `{ "type": "settings", "settings": { …the same object… } }`, right
   after `hello`, then whenever the object changes by any route (the page's own controls,
   another browser on the same tmux server, tmux, a command): at most one per animation frame
@@ -1986,15 +1992,16 @@ same value are the same write and the same message.
   "Always hides after a pick on this screen"); the page does not draw those two switches then.
   With `sidebar` in `hostSettings` none of the four switches is drawn, nor, on touch, the
   ⌃⌥W hint; the session tabs, window rows, filter, marks and buffers stay.
-- *Pinned* (group `preview`): `preview.edge` (where the bar docks: `top`, `right`, `bottom`,
-  `left`), `preview.hidden` (toggle; the windows are kept), `preview.barSize` (a range in px:
+- *Pinned* (group `preview`): `preview.edge` ("Pinned bar position", where the bar docks:
+  `top`, `bottom`, `left`, `right`; the value the bar's dock buttons and its touch ⋯ write), `preview.hidden` (toggle; the windows are kept), `preview.barSize` (a range in px:
   the bar's height docked top or bottom, its width left or right; `min` 80, `max` three
   quarters of the window along that axis, so both change with the edge and the window),
   `preview.corner` (where the next window floated out of the bar goes: `tl`, `tr`, `bl`, `br`);
   all `shared`. `preview.edge` and `preview.barSize` have `applies: false` while the pinned windows
   are the panel region's panel ("Shown as a grid in the panel"). With `preview` in `hostSettings`
-  the bar's dock and hide buttons are not drawn; the resize grip and each tile's own buttons
-  (to a corner, back to the bar, unpin) stay.
+  the bar's dock and hide buttons are not drawn; the resize grip, each tile's own buttons
+  (to a corner, back to the bar, unpin) and, on a touch screen, the bar's ⋯ (move, reset the
+  size, hide) stay.
 - *Terminal* (group `terminal`): `terminal.mouseMode` and `terminal.scrollMode` (who gets a
   click+drag and the wheel: `app`, `buffer`, `adaptive-mode`, `adaptive-probe`; `shared`);
   `terminal.theme` (`soft`, `light`, `classic`), `terminal.fontSize` (8–32 px),

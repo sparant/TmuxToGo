@@ -98,13 +98,16 @@ function checkDef(group, def) {
 
 // The element in front of the terminal, as a group id: Exposé while it is open, the
 // windows sidebar while it is open, the preview while it is the panel region's
-// panel, else the terminal.
+// panel or while its bar (or its full-screen grid) is on screen (pip.barShown: the
+// bar is what a host's settings dialogue should open on, with its position first),
+// else the terminal.
 export function currentOf(deps) {
   const m = deps?.manager;
   if (m?.expose?.open) return 'expose';
   if (m?.sidebar && m.sidebar.collapsed === false) return 'sidebar';
   const panel = typeof deps?.panel === 'function' ? deps.panel() : null;
   if (panel === 'preview') return 'preview';
+  if (m?.pip?.barShown === true) return 'preview';
   return 'terminal';
 }
 

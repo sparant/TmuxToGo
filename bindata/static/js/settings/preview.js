@@ -20,9 +20,11 @@ const section = (deps) => deps?.stateStore?.section?.('pip') || {};
 const pipOf = (deps) => deps?.manager?.pip || null;
 const instance = (win) => (win && win.webtmux_instance) || '';
 
+// Top / Bottom / Left / Right, the order the bar's "⋯" menu uses (item-actions.js
+// BAR_EDGE_ORDER). The value is the stored `pip.previewEdge` the dock buttons write.
 export const EDGE_OPTIONS = Object.freeze([
-  { value: 'top', label: 'Top' }, { value: 'right', label: 'Right' },
-  { value: 'bottom', label: 'Bottom' }, { value: 'left', label: 'Left' },
+  { value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom' },
+  { value: 'left', label: 'Left' }, { value: 'right', label: 'Right' },
 ]);
 export const CORNER_OPTIONS = Object.freeze([
   { value: 'tl', label: 'Top left' }, { value: 'tr', label: 'Top right' },
@@ -54,7 +56,8 @@ export const previewGroup = Object.freeze({
     return [
       {
         id: 'preview.edge',
-        label: 'Dock the bar to',
+        label: 'Pinned bar position',
+        help: 'The window edge the pinned bar docks to. Left and right take a side of the window: the bar size, at most 3/4 of its width.',
         kind: 'choice',
         scope: 'shared',
         options: EDGE_OPTIONS.map((o) => ({ ...o })),

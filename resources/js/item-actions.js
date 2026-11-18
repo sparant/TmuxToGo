@@ -43,6 +43,25 @@ export function orderActions(list) {
   return [...plain, ...danger];
 }
 
+// The pinned bar's edges, in the order its menu and the settings list them.
+export const BAR_EDGE_ORDER = Object.freeze(['top', 'bottom', 'left', 'right']);
+
+/**
+ * The pinned bar's own actions — the touch form of its dock and hide buttons and the
+ * grip's double-click reset (components/pip-overlay.js _barChrome): "Move to top /
+ * bottom / left / right" (the current edge checked), "Reset bar size" while the bar's
+ * thickness is not the default, "Hide pinned windows" (they stay pinned; not a
+ * destructive action). `act`: { move(edge), resetSize(), hide() }.
+ */
+export function barActions({ edge = 'bottom', sizeChanged = false } = {}, act) {
+  const out = BAR_EDGE_ORDER.map((e) => ({
+    key: `edge-${e}`, label: `Move to ${e}`, checked: e === edge, disabled: e === edge, run: () => act.move(e),
+  }));
+  if (sizeChanged) out.push({ key: 'size-reset', label: 'Reset bar size', run: () => act.resetSize() });
+  out.push({ key: 'hide', label: 'Hide pinned windows', run: () => act.hide() });
+  return orderActions(out);
+}
+
 /**
  * A Pinned tile's actions, from the same placement model its hover cluster is drawn
  * from (preview-slots.js tileControls): float in each free corner (the tile's own

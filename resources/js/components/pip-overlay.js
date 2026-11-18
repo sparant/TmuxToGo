@@ -48,7 +48,7 @@ import { GLOW_CSS, SOURCE, glows } from '../preview-glow.js';
 import { alertOf } from '../work-alerts.js';
 import { Tip, TIP_CSS } from '../tooltip.js';
 import { ItemMenu, ITEM_MENU_CSS } from '../item-menu.js';
-import { tileActions } from '../item-actions.js';
+import { tileActions, barActions } from '../item-actions.js';
 import {
   BAR, CORNERS, EDGES, CORNER_GLYPH, CORNER_NAME, EDGE_GLYPH, EDGE_NAME,
   PREVIEW_DRAG_TYPE, normalizeSlot, cornerOccupancy, freeCorner, placeWindow,
@@ -554,6 +554,16 @@ export class WebtmuxPip extends LitElement {
       -webkit-user-select: none; user-select: none;
     }
     .plabel .wt-grip::before { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 44px; }
+    /* The BAR's own "⋯" (item-actions.js barActions): on a touch screen it replaces the
+       dock and hide buttons — Move to top / bottom / left / right, Reset bar size, Hide
+       — and it is drawn even while a host draws the preview's settings (the cluster is
+       not), so the bar can always be moved from the bar itself. A full 44 px target. */
+    .barctl .wt-more.barmore { width: 44px; height: 44px; flex: 0 0 auto; }
+    .barctl.only-more { display: none; }
+    @media (hover: none), (pointer: coarse) {
+      .barctl.only-more { display: flex; }
+      .barctl .grp, .barctl .bbtn.hide { display: none; }
+    }
     @media (hover: none), (pointer: coarse) {
       :host(:not([placement="region"])) .bar:not([edge="full"]) .plabel .wt-grip,
       :host(:not([placement="region"])) .pipbox .plabel .wt-grip { display: inline-flex; }
@@ -719,6 +729,14 @@ export class WebtmuxPip extends LitElement {
     if (this.placement === 'region') return true;
     if (this._fullOn) return this._fullOpen;
     return !this._hidden;
+  }
+
+  // The bar (or the full-screen grid) is on screen: the settings registry names the
+  // preview the element in front then (settings-registry.js currentOf), so a host's
+  // dialogue opens on Pinned, with the bar's position first.
+  get barShown() {
+    if (!this._on || this.placement !== 'normal') return false;
+    return this.fullOpen || this._wins.some((w) => w.slot === BAR);
   }
 
   // ---- full screen (a host's panelFull, full-panels.js) -------------------------
@@ -1029,8 +1047,16 @@ export class WebtmuxPip extends LitElement {
   // The buttons and the grip change the settings through the registry
   // (settings/preview.js), the one writer a host's setSetting uses too. Not drawn
   // while a host draws the preview's settings (hostSettings has 'preview').
+  //
+  // On a touch screen the cluster gives way to one "⋯" (barmore, _barMenu), which is
+  // drawn while a host draws the settings too: the bar's position must be reachable
+  // from the bar by a finger, in a plain browser and in the app alike.
   _barChrome() {
-    if (Array.isArray(this.hostSettings) && this.hostSettings.includes('preview')) return '';
+    const more = html`<button class="wt-more barmore" type="button" aria-label="Pinned bar actions" aria-haspopup="menu"
+      @click=${(ev) => { ev.stopPropagation(); this._barMenu(ev.currentTarget); }}>⋯</button>`;
+    if (Array.isArray(this.hostSettings) && this.hostSettings.includes('preview')) {
+      return html`<div class="barctl only-more" @click=${(e) => e.stopPropagation()}>${more}</div>`;
+    }
     return html`
       <div class="barctl" @click=${(e) => e.stopPropagation()}>
         <div class="grp">
@@ -1051,8 +1077,25 @@ export class WebtmuxPip extends LitElement {
           @mouseleave=${() => this._tip.leave()}
           @click=${(ev) => { ev.stopPropagation(); this._tip.leave(); settings.set('preview.hidden', true); }}
         >⊘</button>
+        ${more}
       </div>
     `;
+  }
+
+  // The bar's "⋯" menu: the same writes as the cluster and the grip's double-click,
+  // through the registry.
+  _barMenu(anchor) {
+    this._tip.leave();
+    this.manager?.hover?.leave?.();
+    const reset = this._thickLimit(BAR_THICK_DEFAULT);
+    this._itemMenu.show(anchor, {
+      title: 'Pinned bar',
+      actions: barActions({ edge: this.edge, sizeChanged: this._thick !== reset }, {
+        move: (e) => settings.set('preview.edge', e),
+        resetSize: () => settings.set('preview.barSize', this._thickLimit(BAR_THICK_DEFAULT)),
+        hide: () => settings.set('preview.hidden', true),
+      }),
+    });
   }
 
   // ---- the resize grip --------------------------------------------------------

@@ -6,7 +6,7 @@
 //     node --test test/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { orderActions, tileActions, TOUCH_MEDIA, TOUCH_TARGET } from '../resources/js/item-actions.js';
+import { orderActions, tileActions, barActions, BAR_EDGE_ORDER, TOUCH_MEDIA, TOUCH_TARGET } from '../resources/js/item-actions.js';
 import { tileControls } from '../resources/js/preview-slots.js';
 
 const run = () => {};
@@ -74,4 +74,25 @@ test('the panel region (no corners, no bar): only Unpin', () => {
 test('the touch query and the target size', () => {
   assert.equal(TOUCH_MEDIA, '(hover: none), (pointer: coarse)');
   assert.equal(TOUCH_TARGET, 44);
+});
+
+test("the pinned bar's menu: Move to top / bottom / left / right (current ticked), Hide", () => {
+  const got = [];
+  const act = { move: (e) => got.push(['move', e]), resetSize: () => got.push(['reset']), hide: () => got.push(['hide']) };
+  const out = barActions({ edge: 'left' }, act);
+  assert.deepEqual(out.map((a) => a.label), ['Move to top', 'Move to bottom', 'Move to left', 'Move to right', 'Hide pinned windows']);
+  assert.deepEqual(out.map((a) => !!a.checked), [false, false, true, false, false]);
+  assert.equal(out[2].disabled, true, 'the current edge is not a move');
+  assert.ok(out.every((a) => !a.danger), 'hiding keeps the pins: not destructive');
+  out[0].run(); out[3].run(); out[4].run();
+  assert.deepEqual(got, [['move', 'top'], ['move', 'right'], ['hide']]);
+  assert.deepEqual(BAR_EDGE_ORDER, ['top', 'bottom', 'left', 'right']);
+});
+
+test("the pinned bar's menu offers Reset bar size only while the size is not the default", () => {
+  const act = { move() {}, resetSize() {}, hide() {} };
+  assert.ok(!barActions({ edge: 'bottom' }, act).some((a) => a.key === 'size-reset'));
+  const out = barActions({ edge: 'bottom', sizeChanged: true }, act);
+  assert.deepEqual(out.map((a) => a.key), ['edge-top', 'edge-bottom', 'edge-left', 'edge-right', 'size-reset', 'hide']);
+  assert.equal(out[1].checked, true);
 });

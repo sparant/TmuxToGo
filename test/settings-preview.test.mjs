@@ -50,7 +50,9 @@ test('the four entries: ids, kinds, scopes, options, the range limits', () => {
     ['preview.edge', 'choice', 'shared'], ['preview.hidden', 'toggle', 'shared'],
     ['preview.barSize', 'range', 'shared'], ['preview.corner', 'choice', 'shared'],
   ]);
-  assert.deepEqual(e[0].options.map((o) => o.value), ['top', 'right', 'bottom', 'left']);
+  assert.deepEqual(e[0].options, [{ value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom' }, { value: 'left', label: 'Left' }, { value: 'right', label: 'Right' }]);
+  assert.equal(e[0].label, 'Pinned bar position');
+  assert.ok(e[0].help && /3\/4/.test(e[0].help));
   assert.deepEqual(e[3].options.map((o) => o.value), ['tl', 'tr', 'bl', 'br']);
   assert.deepEqual([e[2].min, e[2].max, e[2].step, e[2].unit], [BAR_THICK_MIN, Math.floor(860 * 0.75), 1, 'px']);
 });
@@ -127,4 +129,16 @@ test("the preview's bar controls write only through the registry (one code path)
   assert.ok(src.includes("settings.set('preview.barSize', this._thickLimit(BAR_THICK_DEFAULT))"), 'grip reset');
   assert.equal(/this\.setEdge\(e\)/.test(src), false, 'no dock button calls setEdge directly');
   assert.equal(/this\.setHidden\(true\); \}\}/.test(src), false, 'no hide button calls setHidden directly');
+});
+
+test('Pinned bar position reads and writes the stored pip.previewEdge, each value as it is', () => {
+  for (const v of ['top', 'bottom', 'left', 'right']) {
+    const { s, stateStore } = make({ store: { pip: { previewEdge: v } } });
+    assert.equal(s.get('preview.edge'), v, `reads ${v}`);
+    const other = v === 'top' ? 'left' : 'top';
+    assert.equal(s.set('preview.edge', other), true);
+    assert.equal(stateStore.section('pip').previewEdge, other, `writes ${other}`);
+  }
+  // A stored value the bar does not know reads as the default edge.
+  assert.equal(make({ store: { pip: { previewEdge: 'middle' } } }).s.get('preview.edge'), 'bottom');
 });
