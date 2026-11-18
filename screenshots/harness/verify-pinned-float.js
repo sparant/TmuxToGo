@@ -172,7 +172,6 @@ async function forcedPart(browser, errors, insetBottom = 0) {
     e && e.value === 'float' && e.applies === false && /floats/.test(e.reason || ''), JSON.stringify(e));
   check(`${label}: the saved value is untouched`, (await pipSection(page)).barOverlay !== true);
   // the field going back to saved: mounted again, no reload
-  await page.evaluate(() => window.webtmuxHost.setProfile?.({ pins: 'saved' }));
   const back = await page.evaluate(() => { const m = window.splitManager; m.pip.hostProfile = { ...m.pip.hostProfile, pins: 'saved' }; m.pip.requestUpdate(); return true; });
   await settle(page);
   const vb = await view(page);
