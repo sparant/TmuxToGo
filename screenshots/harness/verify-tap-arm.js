@@ -104,7 +104,9 @@ const centre = (page, sel) => page.evaluate((sel) => {
   if (!el) return null;
   el.scrollIntoView({ block: 'center' });
   const r = el.getBoundingClientRect();
-  return { x: Math.round(r.left + Math.min(40, r.width / 3)), y: Math.round(r.top + r.height / 2) };
+  // An armed item carries a grip at its start (touch-drag.js): aim past it, at the name.
+  const g = el.querySelector(':scope > .wt-grip')?.getBoundingClientRect();
+  return { x: Math.round(g ? g.right + 12 : r.left + Math.min(40, r.width / 3)), y: Math.round(r.top + r.height / 2) };
 }, sel);
 async function until(page, sel, ok, ms = 1500) {
   const t0 = Date.now();
@@ -247,6 +249,7 @@ async function touchPart(browser, label, opts, profile, full = false) {
   await tap(cdp, p);
   r = await until(page, sSel, (x) => x.armedSel && x.tip.startsWith(`session ${other}`));
   check(`${label}: a tap on a session tab arms it, its hint names it`, r.ms >= 0 && r.s.sess === 'dev', S(r.s));
+  await sleep(350);   // the armed tab widens (grip, ×) over the tab's 0.2 s transition
   p = await centre(page, sSel);
   await tap(cdp, p);
   r = await until(page, sSel, (x) => !x.arming && x.sess === other, 3000);
