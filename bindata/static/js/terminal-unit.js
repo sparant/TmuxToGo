@@ -22,7 +22,7 @@ import { Osc52Stream } from './osc52.js';
 import { stateStore } from './state-store.js';
 import { lookOptions } from './term-theme.js';
 import { arrowSequence } from './arrow-keys.js';
-import { IS_MAC } from './os.js';
+import { IS_MAC, chord } from './os.js';
 import { FONT_SIZE_DEFAULT, loadFontSize } from './font-size.js';
 import { fontStack, loadFontFamily } from './font-family.js';
 import { ResizeSettle, saneSize } from './resize-settle.js';
@@ -36,6 +36,7 @@ import {
 import { writeAuthority, READ_ONLY_NOTICE } from './write-guard.js';
 import { TouchScroll, FingerRoute } from './touch-scroll.js';
 import { LiveButton } from './back-to-live.js';
+import { CaptureButton } from './capture-button.js';
 import { TwoFingerGesture, PINCH_STEP_PX } from './terminal-pan.js';
 import { PanView } from './pan-chip.js';
 import { HOLD_MS, movedPastSlop, wordAt, touchFlushBand } from './touch-select.js';
@@ -379,6 +380,7 @@ export class TerminalUnit {
     if (on && !this._inCopyMode) this._copyArbiter?.reset();
     this._inCopyMode = on;
     this._live?.render();
+    this._capture?.render();
     // When this was last decided here. _syncCopyModeFromLayout uses it to tell a
     // layout that hasn't caught up yet from one that is correcting us.
     this._modeSetAt = Date.now();
@@ -450,7 +452,13 @@ export class TerminalUnit {
     this._pan = new PanView(this);
     // "Live ↓" over the terminal while it is scrolled back or panned (back-to-live.js).
     this._live = new LiveButton(this, { touch: () => isCoarsePointer() || !!globalThis.webtmuxHost });
-    this.terminal.onResize(() => this._live?.render());
+    // "Capture" over the terminal while it is in copy mode (capture-button.js): the
+    // reader chord's path, so the tip names the chord.
+    this._capture = new CaptureButton(this, {
+      touch: () => isCoarsePointer() || !!globalThis.webtmuxHost,
+      tip: `Open this window's buffer as a read-only capture (${chord('R')})`,
+    });
+    this.terminal.onResize(() => { this._live?.render(); this._capture?.render(); });
     const fitOnce = this.fitAddon.fit.bind(this.fitAddon);
     this.fitAddon.fit = () => {
       // A collapsed box (a host's web view kept off screen, a frame shrunk to
@@ -2694,6 +2702,7 @@ export class TerminalUnit {
     try { this._releaseTouch?.(); } catch (e) {}
     try { this._selHandles?.destroy(); } catch (e) {}
     try { this._live?.destroy(); } catch (e) {}
+    try { this._capture?.destroy(); } catch (e) {}
     if (this.terminal) { try { this.terminal.dispose(); } catch (e) {} }
   }
 

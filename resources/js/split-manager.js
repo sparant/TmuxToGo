@@ -582,6 +582,8 @@ export class SplitManager {
     // Route this unit's capture replies into the shared cache, and give the unit
     // read access for optimistic paint on window switch.
     unit.captureCache = this.captureCache;
+    // The floating Capture pill: focus this pane, then the reader chord's own path.
+    unit.onCaptureRequest = (u) => { this.focus(u); this.openReader(); };
     unit.onCaptureData = (payload) => this.captureCache.ingest(payload);
     // Server-side "save pane buffer to file" outcome -> toolbar dropdown feedback,
     // and the pre-save "where would this land?" answer that goes with it.

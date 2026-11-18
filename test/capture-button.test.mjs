@@ -1,0 +1,25 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { captureVisible, capturePlace, CAPTURE_GAP, CAPTURE_MIN_H } from '../resources/js/capture-button.js';
+
+test('visible only in copy mode with room', () => {
+  assert.equal(captureVisible({ inCopyMode: true, width: 600, height: 300 }), true);
+  assert.equal(captureVisible({ inCopyMode: false, width: 600, height: 300 }), false);
+  assert.equal(captureVisible({ inCopyMode: true, width: 40, height: 300 }), false);
+  assert.equal(captureVisible({ inCopyMode: true, width: 600, height: 20 }), false);
+  assert.equal(captureVisible(), false);
+});
+test('top-right of the box, inset by the gap', () => {
+  const p = capturePlace({ left: 10, top: 50, width: 400, height: 300 }, { width: 80 });
+  assert.equal(p.left, 10 + 400 - 80 - CAPTURE_GAP);
+  assert.equal(p.top, 50 + CAPTURE_GAP);
+});
+test('touch gets a 44px target; mouse is smaller', () => {
+  const box = { left: 0, top: 0, width: 400, height: 300 };
+  assert.equal(capturePlace(box, { touch: true }).minHeight, CAPTURE_MIN_H);
+  assert.ok(capturePlace(box, {}).minHeight < CAPTURE_MIN_H);
+});
+test('narrow box never places left of the gap', () => {
+  const p = capturePlace({ left: 0, top: 0, width: 90, height: 100 }, { width: 200 });
+  assert.ok(p.left >= CAPTURE_GAP);
+});
