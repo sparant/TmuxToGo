@@ -193,7 +193,7 @@ async function touchPart(browser) {
   check('touch strip: menu rows are at least 44 px tall', rows.length > 0 && rows.every((r) => r.h >= 44), JSON.stringify(rows.map((r) => r.h)));
   await page.keyboard.press('Escape');
   await sleep(300);
-  // A tab out of Recent: tap it (its × shows on it), tap the ×.
+  // A tab out of Recent: hold it (its × shows on it), tap the ×.
   const victim = recent0[1];
   const vt = await page.evaluate((id) => {
     const tb = document.querySelector('webtmux-toolbar'), i = tb.recent.findIndex((w) => w.id === id);
@@ -201,13 +201,13 @@ async function touchPart(browser) {
     el.scrollIntoView({ inline: 'center', block: 'nearest' });
     return window.__ta.facts(el);
   }, victim);
-  await tap(cdp, vt);
+  await tap(cdp, vt, 650);
   await sleep(500);
   const vx = await t.q('toolbar', '.rtab .tap-close');
   if (vx) await tap(cdp, vx);
   await sleep(800);
   const recent1 = await page.evaluate(() => document.querySelector('webtmux-toolbar').recent.map((w) => w.id));
-  check('touch strip: a tapped tab\'s × takes it out of Recent',
+  check('touch strip: a held tab\'s × takes it out of Recent',
     !!vx && !recent1.includes(victim), JSON.stringify({ victim, recent1, vx }));
   // A tap outside closes the menu and does nothing else.
   const before = await t.win();
@@ -226,18 +226,15 @@ async function touchPart(browser) {
   });
   const pick = tabs.find((x) => x.id !== before);
   await tap(cdp, pick);
-  await sleep(500);
-  const notYet = await t.win();
-  await tap(cdp, pick);
-  const picked = await until(t.win, (w) => w === pick?.id, 3000);
-  check('touch strip: a tap on a tab previews it, a second tap selects its window', notYet === before && picked === pick?.id, JSON.stringify({ notYet, picked, want: pick?.id }));
+  const picked = await until(t.win, (w) => w === pick?.id, 1500);
+  check('touch strip: a single tap on a tab selects its window at once', picked === pick?.id, JSON.stringify({ picked, want: pick?.id }));
   const closeShown = await page.evaluate((id) => {
     const tb = document.querySelector('webtmux-toolbar');
     const i = tb.recent.findIndex((w) => w.id === id);
     const el = tb.shadowRoot.querySelectorAll('.rtab:not(.spare) .tab')[i]?.querySelector('.close');
     return el ? getComputedStyle(el).display : 'missing';
   }, pick?.id);
-  check('touch strip: no hover × on the tab just tapped', closeShown === 'none', closeShown);
+  check('touch strip: no hover × on the tab just tapped (a tap holds nothing)', closeShown === 'none', closeShown);
 
   // -- windows list --
   await page.evaluate(() => { window.splitManager.sidebar.collapsed = false; });

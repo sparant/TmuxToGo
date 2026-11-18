@@ -130,6 +130,9 @@ async function gripDrag(env, root, gripSel, toFn, { hold = 300 } = {}) {
   }
   return true;
 }
+// A hold arms a row (a tap selects it now): hold-touch.js drives the page's own handlers.
+const { holdAt } = require('./hold-touch');
+const hold = (env, x, y) => holdAt(env.page, x, y);
 const tap = async (env, x, y) => {
   if (env.cdp) {
     await env.cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
@@ -222,7 +225,7 @@ async function rowPart(browser, tag, vp, profile, open) {
   const last = before[before.length - 1];
   const sel = `.window-tab[data-win="${last}"]`;
   const p = await page.evaluate((sel) => { const el = window.splitManager.sidebar.shadowRoot.querySelector(sel); el.scrollIntoView({ block: 'center' }); const b = el.getBoundingClientRect(); return { x: Math.round(b.left + 24), y: Math.round(b.top + b.height / 2) }; }, sel);
-  await tap(env, p.x, p.y);
+  await hold(env, p.x, p.y);
   await sleep(600);
   await gripDrag(env, 'sidebar', `${sel} > .wt-grip`, `(r) => { const f = r.querySelector('.window-tab[data-win="${before[0]}"]').getBoundingClientRect(); return { x: Math.round(f.left + 80), y: Math.round(f.top + 3) }; }`);
   await sleep(1300);
@@ -237,7 +240,7 @@ async function sectionLink(env) {
   const w = order()[1];
   const sel = `.window-tab[data-win="${w}"]`;
   const p = await page.evaluate((sel) => { const el = window.splitManager.sidebar.shadowRoot.querySelector(sel); el.scrollIntoView({ block: 'center' }); const b = el.getBoundingClientRect(); return { x: Math.round(b.left + 24), y: Math.round(b.top + b.height / 2) }; }, sel);
-  await tap(env, p.x, p.y);
+  await hold(env, p.x, p.y);
   await sleep(600);
   await gripDrag(env, 'sidebar', `${sel} > .wt-grip`, (r) => { const t = r.querySelector('.session-tab[data-sname="ops"]'); if (!t) return null; t.scrollIntoView({ block: 'nearest' }); const b = t.getBoundingClientRect(); return { x: Math.round(b.left + 20), y: Math.round(b.top + b.height / 2) }; });
   await sleep(1500);

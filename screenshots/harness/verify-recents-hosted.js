@@ -14,7 +14,7 @@
 //   • a synthetic one-finger horizontal pan on the strip scrolls it and brings the
 //     last tab fully on screen; the edge fade follows; the pan switched nothing and
 //     scrolled neither the page nor the terminal; a vertical pan on the strip does
-//     nothing; a tap after the pan previews the tapped tab (tap-hover.js) and a second
+//     nothing; a hold after the pan previews the held tab (tap-hover.js) and a
 //     tap switches to it;
 //   • the same in the panel region (toolbarPlace 'panel', a top-and-bottom split);
 //   • profile changes with the viewport resized each time (closed portrait 382 →
@@ -153,9 +153,9 @@ async function touchDrag(cdp, from, to, steps = 12) {
   }
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 }
-async function touchTap(cdp, at) {
+async function touchTap(cdp, at, ms = 50) {
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
-  await sleep(50);
+  await sleep(ms);
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 }
 
@@ -265,7 +265,8 @@ async function hostedRun(browser, label, vp, errors) {
     v1.scrollLeft === v0.scrollLeft && JSON.stringify(v1.pageScroll) === JSON.stringify(v0.pageScroll) && v1.termScroll === v0.termScroll && v1.cur === v0.cur,
     JSON.stringify({ sl: [v0.scrollLeft, v1.scrollLeft], page: v1.pageScroll, cur: [v0.cur, v1.cur] }));
 
-  // A tap after the pan previews the tapped tab; a second tap on it switches.
+  // A hold after the pan previews the held tab (a tap switches at once: tap-hover.js);
+  // then a tap on it switches.
   const at = await page.evaluate(() => {
     const rr = window.splitManager.toolbar.shadowRoot;
     const box = rr.querySelector('.tabs').getBoundingClientRect();
@@ -279,14 +280,14 @@ async function hostedRun(browser, label, vp, errors) {
     }
     return null;
   });
-  if (at) await touchTap(cdp, { x: at.x, y: at.y });
+  if (at) await touchTap(cdp, { x: at.x, y: at.y }, 650);
   await sleep(400);
   const held = await page.evaluate(() => ({ hover: window.splitManager.hover.windowId, cur: window.splitManager.focusedUnit?.layout?.activeWindowId }));
-  check(`${label}: a tap after the pan previews that tab's window and switches nothing`, !!at && held.hover === at.id && held.cur !== at.id, JSON.stringify({ at, held }));
+  check(`${label}: a hold after the pan previews that tab's window and switches nothing`, !!at && held.hover === at.id && held.cur !== at.id, JSON.stringify({ at, held }));
   if (at) await touchTap(cdp, { x: at.x, y: at.y });
   let t = null;
   for (let i = 0; i < 30; i++) { await sleep(150); t = await look(page); if (t.cur === at?.id) break; }
-  check(`${label}: a second tap switches to that tab's window`, !!at && t.cur === at.id, `${JSON.stringify(at)} → ${t?.cur}`);
+  check(`${label}: a tap on the held tab switches to its window`, !!at && t.cur === at.id, `${JSON.stringify(at)} → ${t?.cur}`);
   await ctx.close();
 }
 

@@ -271,21 +271,21 @@ async function recentsProbe(page, cdp, find, prep) {
   let p = await centreOf(page, find);
   check(`${label}: on screen and on top`, !!p && p.onTop, JSON.stringify(p));
   if (!p) return;
-  await tap(cdp, p);
+  await tap(cdp, p, 650);
   let tips = await sampleTipTexts(page);
-  check(`${label}: a tap shows only the tab's own tap hint (tap to hover), no mouse hint`,
+  check(`${label}: a hold shows only the tab's own hold hint, no mouse hint`,
     tips.length >= 1 && tips.every((t) => TAP_HINT.test(t)), tips.map((t) => t.split('\n')[0] + ' / ' + t.split('\n').pop()).join(' | '));
 
   await prep();
   await clearTips(page);
   p = await centreOf(page, find);
   if (!p) { check(`${label}: back on screen for the WebKit sequence`, false); return; }
-  await tap(cdp, p);
+  await tap(cdp, p, 650);
   await webkitCompat(page, p);
   await sleep(350);
   await webkitCompat(page, p);
   tips = await sampleTipTexts(page);
-  check(`${label}: a tap + WebKit's compat mouseover/mouseenter/mousemove (0 and 350 ms) — only the tap hint`,
+  check(`${label}: a hold + WebKit's compat mouseover/mouseenter/mousemove (0 and 350 ms) — only the tap hint`,
     tips.every((t) => TAP_HINT.test(t)), tips.map((t) => t.split('\n')[0]).join(' | '));
 
   // Put the tapped preview away, then give the tab WebKit's sticky :hover and re-render.
@@ -293,7 +293,7 @@ async function recentsProbe(page, cdp, find, prep) {
   await clearTips(page);
   p = await centreOf(page, find);
   if (!p) { check(`${label}: back on screen for sticky :hover`, false); return; }
-  await tap(cdp, p);
+  await tap(cdp, p, 650);
   await sleep(400);
   await escape(page);
   await sleep(800);

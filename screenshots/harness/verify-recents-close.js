@@ -9,7 +9,8 @@
 // Real touches (CDP), hosted — the strip beside the camera (466×678), the strip in the
 // fold's bottom half (toolbarPlace panel), the strip across both halves (span) — and an
 // unhosted phone browser:
-//   1. a tap on a tab arms it: its × shows at the tab's trailing edge, outside the tab
+//   (2026-11-18: a tap now switches; the arm below is a ~450 ms hold, `tap(..., 650)`.)
+//   1. a hold on a tab arms it: its × shows at the tab's trailing edge, outside the tab
 //      button, on screen and clear of the camera, the element on top at its centre, a
 //      44 px tall target; the drag grip leads, the × trails, and they do not overlap;
 //   2. a tap on the × takes only that tab out of the strip: nothing switches, and the
@@ -83,9 +84,10 @@ async function newPage(browser, cfg) {
   page.on('pageerror', (e) => errors.push(String(e)));
   return { ctx, page, errors, cdp: await ctx.newCDPSession(page) };
 }
-const tap = async (cdp, p) => {
+// A hold (650 ms) is the hover — what a first tap was before 2026-11-18; a tap selects.
+const tap = async (cdp, p, ms = 70) => {
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: p.x, y: p.y }] });
-  await sleep(70);
+  await sleep(ms);
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 };
 async function drag(cdp, from, to, steps = 10) {
@@ -140,7 +142,7 @@ async function stripPart(browser, cfg) {
   const home = s.cur;
   const [A, B] = s.ids.filter((id) => id !== home);
   // 1.
-  await tap(cdp, await tabAt(page, A));
+  await tap(cdp, await tabAt(page, A), 650);
   await sleep(400);
   const cam = cfg.profile?.blocked?.[0] || null;
   let p = await page.evaluate(() => null);
@@ -152,7 +154,7 @@ async function stripPart(browser, cfg) {
     !!p?.grip && !!p?.x && p.grip.right <= p.tab.left + 1 && p.x.left >= p.tab.right - 1 && p.grip.right <= p.x.left, JSON.stringify(p && { grip: p.grip, tab: p.tab, x: p.x }));
   await page.screenshot({ path: `${SHOTS}/recents-armed-${cfg.tag}.png` });
   const lbl = await page.evaluate(() => { const u = window.splitManager.hover.activeUnit; return u ? getComputedStyle(u.region, '::after').content : ''; });
-  check(`${L}: the previewed view's label speaks of a tap`, /preview — select again to switch, tap anywhere else to dismiss/.test(lbl), lbl);
+  check(`${L}: the previewed view's label says tap to switch`, /preview — tap to switch, tap anywhere else to dismiss/.test(lbl), lbl);
   // 2.
   if (p?.x) await tap(cdp, { x: p.x.x, y: p.x.y });
   await sleep(700);
@@ -160,13 +162,13 @@ async function stripPart(browser, cfg) {
   check(`${L}: a tap on the × takes only that tab out — nothing switched, preview and arm gone`,
     !s.ids.includes(A) && s.ids.includes(B) && s.cur === home && !s.tapped && !s.hover, JSON.stringify(s));
   // 3.
-  await tap(cdp, await tabAt(page, B));
+  await tap(cdp, await tabAt(page, B), 650);
   await sleep(400);
   const b2 = await tabAt(page, B);
   await tap(cdp, b2);
   await sleep(900);
   s = await state(page);
-  check(`${L}: armed again, a second tap on the tab's body still switches`, s.cur === B && s.ids.includes(B), JSON.stringify(s));
+  check(`${L}: held again, a tap on the tab's body still switches`, s.cur === B && s.ids.includes(B), JSON.stringify(s));
   // 4.
   await page.evaluate(() => { window.splitManager.toolbar.shadowRoot.querySelector('.tabs').scrollLeft = 0; });
   await sleep(200);
@@ -210,11 +212,11 @@ async function sidebarPart(browser) {
     const x = Math.round(b.left + b.width / 2), y = Math.round(b.top + b.height / 2);
     return { x, y, w: Math.round(b.width), h: Math.round(b.height), shown: getComputedStyle(el).display !== 'none', onTop: window.__within(el, window.__deepTop(x, y)) };
   }, sel);
-  const armAt = async (sel) => {
+  const armAt = async (sel, ms = 650) => {
     await page.evaluate((sel) => window.splitManager.sidebar.shadowRoot.querySelector(sel)?.scrollIntoView({ block: 'center' }), sel);
     await sleep(150);
     const r = await page.evaluate((sel) => { const b = window.splitManager.sidebar.shadowRoot.querySelector(sel).getBoundingClientRect(); return { x: Math.round(b.left + 20), y: Math.round(b.top + b.height / 2) }; }, sel);
-    await tap(cdp, r);
+    await tap(cdp, r, ms);
     await sleep(400);
   };
   const row = `.window-tab[data-win="${A}"]`;
@@ -258,7 +260,7 @@ async function sidebarPart(browser) {
   const bid = await page.evaluate(() => [...window.splitManager.sidebar.shadowRoot.querySelectorAll('.buf[data-buf]')].find((b) => b.textContent.includes('recents-close-buffer'))?.dataset.buf);
   if (bid) {
     const bSel = `.buf[data-buf="${bid}"]`;
-    await armAt(bSel);
+    await armAt(bSel, 70);
     const bk = await ctl(`${bSel}.armed .kill`);
     check(`${L}: an armed clipboard buffer shows its ×`, ok44(bk), JSON.stringify(bk));
   } else check(`${L}: the test buffer is listed`, false);

@@ -1,5 +1,9 @@
-// Verification driver: tap to arm in the windows sidebar (tap-arm.js) — "single tap is
-// like hover, and a second tap confirms" (user, 2026-11-17).
+// Verification driver: the windows sidebar on touch (tap-arm.js). 2026-11-18: on window
+// rows and session tabs a single tap SELECTS at once and a ~450 ms touch-and-hold is the
+// hover ("armed": outline, preview, hint, grip, ×, pin) — the steps below that say
+// "hold" were "tap" when it was "single tap is like hover, and a second tap confirms"
+// (user, 2026-11-17). Clipboard buffers, marks and "+" entries keep tap to arm, tap to
+// confirm.
 //
 // Real touches (CDP Input.dispatchTouchEvent) at phone size, in the iPhone app's closed
 // profile with the floating sidebar, the same with the full-screen list (panelFull),
@@ -8,7 +12,7 @@
 //      outlined (armed), its window is previewed (the hover preview targets it) and
 //      its hint says "select again"; 3 s later all still up, nothing switched;
 //   2. a tap on another row moves the arm;
-//   3. a second tap on the armed row switches to it (in the full-screen list, it also
+//   3. a tap on the held row switches to it (in the full-screen list, it also
 //      closes the list);
 //   4. armed, a tap on the row's "⋯" opens its menu and leaves the row armed; the
 //      menu's close button closes it, the row still armed; Pin from the menu pins;
@@ -66,11 +70,12 @@ async function newPage(browser, opts, profile) {
   return { ctx, page, errors };
 }
 
-const tap = async (cdp, p) => {
+const tap = async (cdp, p, ms = 70) => {
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: p.x, y: p.y }] });
-  await sleep(70);
+  await sleep(ms);
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 };
+const hold = (cdp, p) => tap(cdp, p, 650);
 async function drag(cdp, from, to, steps = 10) {
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] });
   for (let i = 1; i <= steps; i++) {
@@ -142,29 +147,37 @@ async function touchPart(browser, label, opts, profile, full = false) {
   const row = (id) => `.window-tab[data-win="${id}"]`;
   const S = (s) => JSON.stringify({ ...s, tip: s.tip.split('\n').pop().slice(0, 60) });
 
-  // 1.
+  // 0. a single tap selects at once; nothing is armed or previewed.
   let p = await centre(page, row(A));
   await tap(cdp, p);
-  let r = await until(page, row(A), (s) => s.armedSel && s.hover === A && /select again/.test(s.tip));
-  check(`${label}: a tap on a row arms it — outlined, its window previewed, its hint — within 300 ms`, r.ms >= 0 && r.ms <= 300, `${r.ms} ms ${S(r.s)}`);
+  let r = await until(page, row(A), (x) => x.cur === A && !x.arming && !x.armed && !x.hover, 1500);
+  check(`${label}: a single tap on a row switches to it at once (within 600 ms), nothing armed`, r.ms >= 0 && r.ms <= 600, `${r.ms} ms ${S(r.s)}`);
+  await page.evaluate((id) => window.splitManager.goToWindow(id, 'dev'), home);
+  await sleep(1200);
+  await openSidebar(page);
+  // 1.
+  p = await centre(page, row(A));
+  await hold(cdp, p);
+  r = await until(page, row(A), (s) => s.armedSel && s.hover === A && /Preview — tap to switch/.test(s.tip));
+  check(`${label}: a hold on a row arms it — outlined, its window previewed, its hint — within 300 ms`, r.ms >= 0 && r.ms <= 300, `${r.ms} ms ${S(r.s)}`);
   await sleep(3000);
   let s = await look(page, row(A));
-  check(`${label}: 3 s later still armed and previewing, nothing switched`, s.armedSel && s.hover === A && s.cur === home && s.open, S(s));
+  check(`${label}: (the lift switched nothing) 3 s later still armed and previewing`, s.armedSel && s.hover === A && s.cur === home && s.open, S(s));
   // 2.
   p = await centre(page, row(B));
-  await tap(cdp, p);
+  await hold(cdp, p);
   r = await until(page, row(B), (x) => x.armedSel && x.hover === B && x.armed === 1);
-  check(`${label}: a tap on another row moves the arm and the preview`, r.ms >= 0 && r.s.cur === home, S(r.s));
+  check(`${label}: a hold on another row moves the arm and the preview`, r.ms >= 0 && r.s.cur === home, S(r.s));
   // 3.
   p = await centre(page, row(B));
   await tap(cdp, p);
   r = await until(page, row(B), (x) => x.cur === B && !x.arming, 2000);
-  check(`${label}: a second tap on the armed row switches to it${full ? ' and closes the list' : ''}`, r.ms >= 0 && (!full || !r.s.open), S(r.s));
+  check(`${label}: a tap on the held row switches to it${full ? ' and closes the list' : ''}`, r.ms >= 0 && (!full || !r.s.open), S(r.s));
   const home2 = B;
   await openSidebar(page);
   // 4.
   p = await centre(page, row(A));
-  await tap(cdp, p);
+  await hold(cdp, p);
   await until(page, row(A), (x) => x.armedSel);
   const more = await centre(page, `${row(A)} .row-more`);
   const moreC = await page.evaluate((sel) => {
@@ -209,7 +222,7 @@ async function touchPart(browser, label, opts, profile, full = false) {
   // 6.
   if (!full) {
     p = await centre(page, row(A));
-    await tap(cdp, p);
+    await hold(cdp, p);
     await until(page, row(A), (x) => x.armedSel);
     const term = await page.evaluate(() => {
       const sb = window.splitManager.sidebar.getBoundingClientRect();
@@ -230,7 +243,7 @@ async function touchPart(browser, label, opts, profile, full = false) {
   }
   // 7.
   p = await centre(page, row(A));
-  await tap(cdp, p);
+  await hold(cdp, p);
   await until(page, row(A), (x) => x.armedSel);
   await page.keyboard.press('Escape');
   r = await until(page, row(A), (x) => !x.arming);
@@ -246,14 +259,14 @@ async function touchPart(browser, label, opts, profile, full = false) {
   const other = await page.evaluate(() => [...window.splitManager.sidebar.shadowRoot.querySelectorAll('.session-tab[data-sname]')].map((x) => x.dataset.sname).find((n) => n !== 'dev'));
   const sSel = `.session-tab[data-sname="${other}"]`;
   p = await centre(page, sSel);
-  await tap(cdp, p);
+  await hold(cdp, p);
   r = await until(page, sSel, (x) => x.armedSel && x.tip.startsWith(`session ${other}`));
-  check(`${label}: a tap on a session tab arms it, its hint names it`, r.ms >= 0 && r.s.sess === 'dev', S(r.s));
+  check(`${label}: a hold on a session tab arms it, its hint names it`, r.ms >= 0 && r.s.sess === 'dev', S(r.s));
   await sleep(350);   // the armed tab widens (grip, ×) over the tab's 0.2 s transition
   p = await centre(page, sSel);
   await tap(cdp, p);
   r = await until(page, sSel, (x) => !x.arming && x.sess === other, 3000);
-  check(`${label}: a second tap switches to that session`, r.ms >= 0, S(r.s));
+  check(`${label}: a tap on the held tab switches to that session`, r.ms >= 0, S(r.s));
   await page.evaluate(() => window.splitManager.focusedUnit.switchSession?.('dev'));
   await sleep(1200);
   await openSidebar(page);

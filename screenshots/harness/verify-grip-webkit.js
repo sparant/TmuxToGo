@@ -7,7 +7,8 @@
 // nothing — an empty box nobody can see — and the tabs and rows were still draggable,
 // so WebKit's own long-press lift ("sorta") carried a tab off with no drop.
 //
-// In WebKit, touch on (hasTouch), real taps (page.touchscreen.tap) to arm:
+// In WebKit, touch on (hasTouch), a touch-and-hold (hold-touch.js: a tap now SELECTS on
+// rows, session tabs and recents tabs; the ~450 ms hold is what arms them) to arm:
 //   1. an armed window row (the app's closed full-screen list), an armed window row in
 //      the fold's panel region, an armed session tab, a tapped recents tab and a pinned
 //      bar tile each show a grip: its box at least 28×44 px (a tile's label grip reaches
@@ -26,6 +27,7 @@
 // BREAK=glyph serves the old grip (the "⠿" text, no drawn dots): the dots checks fail.
 // Run exactly like run.sh does, with DRIVER=verify-grip-webkit.js.
 const pw = require('playwright');
+const { holdAt } = require('./hold-touch');
 const { execFileSync } = require('child_process');
 
 const URL = 'http://localhost:8090/';
@@ -140,7 +142,7 @@ async function armRow(page, sel) {
     const b = el.getBoundingClientRect();
     return { x: Math.round(b.left + 24), y: Math.round(b.top + b.height / 2) };
   }, sel);
-  await page.touchscreen.tap(p.x, p.y);
+  await holdAt(page, p.x, p.y);
   await sleep(600);   // the armed item widens over its 0.2 s transition
 }
 const sbGrip = (page, sel) => page.evaluate((sel) => {
@@ -217,7 +219,7 @@ async function tabPart(browser) {
     const b = el.getBoundingClientRect();
     return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) };
   }, A);
-  await page.touchscreen.tap(p.x, p.y);
+  await holdAt(page, p.x, p.y);
   await sleep(600);
   const j = await page.evaluate(() => {
     const rr = window.splitManager.toolbar.shadowRoot;
