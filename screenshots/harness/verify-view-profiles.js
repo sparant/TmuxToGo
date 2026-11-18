@@ -16,6 +16,13 @@
 //     and @wt_state is byte-identical before and after;
 //   • hello.viewProfile.key in C is iphone-default.
 //
+// Part "look" (subplan 03): A's browser held a theme and a text size in localStorage before
+// its first load; A keeps them and they land in @wt_state_desktop-default under `look`, and B
+// (none of its own) takes them. A theme and a size picked in A apply in B within 3 s without a
+// reload (the terminal's font size and theme background), settle (A and B report the same
+// size and tmux the same window size for 3 s: no resize loop), and do not change C. A
+// bottom-bar pick in A shows the bar in B.
+//
 // BREAK=profile serves terminal-unit.js sending no Profile: every page then uses @wt_state and
 // the driver must fail.
 //
@@ -36,6 +43,8 @@
 //     without the new pin;
 //   • with ?viewProfile=x the entries do not apply; hosted C lists only iphone names.
 // BREAK=picker serves view-profile.js writing no seed: the new profile copies X and the part must fail.
+// BREAK=look serves look-storage.js with the default storage being localStorage again: the
+// look part must fail.
 // Run exactly like run.sh does, with DRIVER=verify-view-profiles.js.
 const { chromium } = require('playwright');
 const { execFileSync } = require('child_process');
@@ -65,7 +74,15 @@ const seedFromDefault = () => {
   try { localStorage.setItem('webtmux-view-profile-seed', 'desktop-default'); } catch (e) { /* none */ }
 };
 
-async function open(browser, { hosted = false, query = '', seeded = false } = {}) {
+// A browser that picked a look before view profiles: values in its own localStorage.
+const localLook = () => {
+  try {
+    localStorage.setItem('webtmux-theme', 'light');
+    localStorage.setItem('webtmux-font-size', '16');
+  } catch (e) { /* none */ }
+};
+
+async function open(browser, { hosted = false, query = '', seeded = false, look = false } = {}) {
   const ctx = await browser.newContext({
     httpCredentials: { username: 'wt', password: 'wt' },
     viewport: hosted ? { width: 402, height: 874 } : { width: 1400, height: 860 },
@@ -98,7 +115,17 @@ async function open(browser, { hosted = false, query = '', seeded = false } = {}
       await route.fulfill({ response: res, body: body.replace(a, '') });
     });
   }
+  if (process.env.BREAK === 'look') {
+    const a = 'export const lookStorage = createLookStorage();';
+    await ctx.route('**/js/look-storage.js', async (route) => {
+      const res = await route.fetch();
+      const body = await res.text();
+      if (!body.includes(a)) console.log('BREAK: replacement did not apply');
+      await route.fulfill({ response: res, body: body.replace(a, 'export const lookStorage = globalThis.localStorage;') });
+    });
+  }
   if (hosted) await ctx.addInitScript(fakeHost);
+  if (look) await ctx.addInitScript(localLook);
   if (seeded) await ctx.addInitScript(seedFromDefault);
   const page = await ctx.newPage();
   const errors = [];
@@ -125,6 +152,19 @@ async function until(fn, ms = 8000) {
   return v;
 }
 const same = (x, y) => x.pins === y.pins && x.recents === y.recents;
+// What a page draws: the focused terminal's font size, theme background and cell grid, the
+// theme marked on <html>, and whether the bottom bar shows.
+const lookOf = (page) => page.evaluate(() => {
+  const u = window.splitManager.focusedUnit;
+  const t = u && u.terminal;
+  const o = (t && t.options) || {};
+  const bar = document.querySelector('webtmux-mobile-controls');
+  return {
+    size: o.fontSize, bg: (o.theme && o.theme.background) || '', theme: document.documentElement.dataset.termTheme || '',
+    grid: t ? `${t.cols}x${t.rows}` : '', bar: !!bar && !bar.hidden, reloaded: !window.__lookMark,
+  };
+});
+const lookOption = (o) => { try { return JSON.parse(option(o)).look || {}; } catch (e) { return {}; } };
 const stillFor = async (page, before, ms = 3500) => {
   await sleep(ms);
   const now = await held(page);
@@ -144,7 +184,7 @@ const stillFor = async (page, before, ms = 3500) => {
     const [W0, W1, W2, W3] = wins;
 
     // A and B: plain, the same profile.
-    const A = await open(browser); pages.push(A);
+    const A = await open(browser, { look: true }); pages.push(A);
     const B = await open(browser); pages.push(B);
     await sleep(4500);
     check('the old @wt_state seeds the first use of desktop-default',
@@ -238,6 +278,45 @@ const stillFor = async (page, before, ms = 3500) => {
       pinsOf(optA) === a1.a.pins && pinsOf(optC) === c1.c.pins && pinsOf(optD) === d0.pins,
       JSON.stringify({ a: pinsOf(optA), c: pinsOf(optC), d: pinsOf(optD) }));
     check('@wt_state is byte-identical before and after', option('@wt_state') === oldBlob, `${oldBlob.length} -> ${option('@wt_state').length} bytes`);
+    // ---- part "look" ----------------------------------------------------------------
+    const la = await lookOf(A.page);
+    check('look: A keeps the theme and text size its browser had before its first load',
+      la.theme === 'light' && la.size === 16 && la.bg === '#f7f5f0', JSON.stringify(la));
+    const lo = lookOption(optA);
+    check('look: they are in @wt_state_desktop-default under look (migrated)',
+      lo['webtmux-theme'] === 'light' && lo['webtmux-font-size'] === '16' && lo.migrated === 1, JSON.stringify(lo));
+    r = await until(async () => { const b = await lookOf(B.page); return { ok: b.theme === 'light' && b.size === 16, b }; }, 3000);
+    check('look: B, with no look of its own, takes the profile\'s', r.ok, JSON.stringify(r.b));
+    const lc0 = await lookOf(C.page);
+    for (const p of [A, B, C]) await p.page.evaluate(() => { window.__lookMark = 1; });
+
+    await mgr(A.page, (m) => { m.setTermTheme('classic'); m.setFontSize(18); });
+    const t0 = Date.now();
+    r = await until(async () => { const b = await lookOf(B.page); return { ok: b.theme === 'classic' && b.bg === '#000000' && b.size === 18, b }; }, 3000);
+    check('look: a theme and a size set in A apply in B within 3 s, without a reload',
+      r.ok && !r.b.reloaded, `${Date.now() - t0} ms ${JSON.stringify(r.b)}`);
+    // Settles: the same sizes for 3 s (no resize bouncing between the two pages).
+    const winSize = () => { try { return tmux('display-message', '-p', '-t', 'dev', '#{window_width}x#{window_height}').trim(); } catch (e) { return '?'; } };
+    await sleep(500);
+    const samples = [];
+    for (let i = 0; i < 12; i++) {
+      const a = await lookOf(A.page); const b = await lookOf(B.page);
+      samples.push(`${a.size}/${a.grid} ${b.size}/${b.grid} ${winSize()}`);
+      await sleep(250);
+    }
+    check('look: the size change settles (A and B report the same size, tmux the same window size, for 3 s)',
+      new Set(samples).size === 1 && samples[0].startsWith('18/') && samples[0].split(' ')[1].startsWith('18/'),
+      [...new Set(samples)].join(' | '));
+    const lc1 = await lookOf(C.page);
+    check('look: …and C (another profile) does not change',
+      lc1.theme === lc0.theme && lc1.size === lc0.size && lc1.bg === lc0.bg && !lc1.reloaded, JSON.stringify({ lc0, lc1 }));
+
+    const barB0 = (await lookOf(B.page)).bar;
+    await A.page.evaluate(async () => (await import('/js/bottom-bar.js')).setBottomBar(true));
+    r = await until(async () => { const b = await lookOf(B.page); return { ok: b.bar, b }; }, 3000);
+    check('look: a bottom-bar pick in A shows the bar in B', !barB0 && r.ok, JSON.stringify({ barB0, b: r.b }));
+    await A.page.evaluate(async () => (await import('/js/bottom-bar.js')).setBottomBar(false));
+
 
     // Part "picker": E and F, one browser context, on desktop-default (arrangement Y).
     const Y = (await held(A.page)).pins;
