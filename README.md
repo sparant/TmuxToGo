@@ -201,6 +201,7 @@ Keep an eye on specific windows while you work in others, and jump to them quick
   - **Corner PiP boxes** float, one window per corner, up to four — over a bar still holding others.
 - Hovering a tile (bar or corner) offers the free corners, a way back to the bar, and close. Its label names the window like a recents tab (`session — window N: name`, led by its stoplight dot).
 - **Drag tiles to arrange the bar.** It keeps your order and never reshuffles; dropping a corner box onto the bar docks it at that spot. The order is shared state, so it survives reloads and every browser sees it.
+- **Where Pinned owns an area** — the full-screen grid on a phone-sized host screen and a host's panel region (the half of a foldable) — the pinned windows are **pages of fixed tiles**, not a grid stretched to however many are pinned. The grid follows the area, with Exposé's adaptive rule: 2×2 on a phone-sized screen, 2×3 in a half that is taller than wide, 3×2 in a wider half, 3×3 in anything bigger. More pins go on further pages: swipe sideways, tap a page dot, or drag along the dots, as in the Last used panel. Fewer pins leave empty cells. A rotation keeps the page with the pin you were looking at. The bar and the corner boxes are unchanged.
 - Dock the bar to any edge with its buttons. On a touch screen (and in the iPhone app) the
   bar carries one **⋯** instead: *Move to top / bottom / left / right* (the current edge
   ticked), *Reset bar size* (while it is not the default) and *Hide pinned windows*. The same
@@ -1759,8 +1760,9 @@ windows list and the pinned windows must not compete with the terminal for room.
   open. Wide enough (about 560 px) its rows go two to a line, row-wise.
 - *The pinned windows* are neither the docked bar (which takes its room from the
   terminal) nor the corner boxes: nothing of them is drawn or reserved until they are
-  opened, by `setPreviewShown(true)` or ⌃⌥H; then every pinned window is a live tile in a
-  grid that fills the same box, under a head with a close button at the right. A tap on a
+  opened, by `setPreviewShown(true)` or ⌃⌥H; then every pinned window is a live tile in
+  pages of fixed tiles that fill the same box (2×2 per page on a phone-sized screen; see
+  *Pinned Windows*), the page dots under them, a head with a close button at the right. A tap on a
   tile selects that window and closes the grid; holding or sliding over the tiles
   previews as on every Pinned tile. `setPreviewShown(false)`, the close button, Escape
   and ⌃⌥H close it; so does unpinning the last window (pinning later does not reopen

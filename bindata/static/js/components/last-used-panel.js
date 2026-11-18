@@ -59,6 +59,7 @@ import { html, css } from 'lit';
 import { WebtmuxPip } from './pip-overlay.js';
 import { BAR } from '../preview-slots.js';
 import { tileGrid } from '../panel-region.js';
+import { panAxis } from '../tile-scrub.js';
 import {
   PAGE_SIZE, HOLD_MS, pageCount, clampPage, liveRange, tileBox, pageAt, mayReorder, slideIntent, orderSig,
   dotsPanScroll, TAP_PX,
@@ -400,92 +401,18 @@ class WebtmuxLastUsed extends WebtmuxPip {
   }
 
   // ---- pages --------------------------------------------------------------------
+  // The pager (goPage, the scroller, the dots and their drag) is WebtmuxPip's, which the
+  // Pinned panel's paged grid uses too; this panel gives it its count, page size and
+  // what a page change does.
 
-  get page() { return this._page; }
-  get pages() { return pageCount(this._order.length); }
+  _pagerCount() { return this._order.length; }
+  _pagerSize() { return PAGE_SIZE; }
+  _pageMoved() { this._applyLive(); }
+  // Its own measuring (_measure, in render) and its tiles' own touch handling.
+  _measurePaged() {}
+  _panOf(host) { return host ? panAxis(host) : ''; }
   // The ids in the order shown (for the harness and the host's curiosity).
   get order() { return this._order.map((e) => e.id); }
-
-  goPage(p) {
-    const q = clampPage(p, this._order.length);
-    if (q !== this._page) {
-      this._page = q;
-      this._applyLive();
-    }
-    this._scrollToPage(true);
-  }
-
-  _scroller() { return this.renderRoot?.querySelector('.pages') || null; }
-
-  _scrollToPage(smooth) {
-    const sc = this._scroller();
-    if (!sc || !this._pageW) return;
-    const left = this._page * this._pageW;
-    if (Math.abs(sc.scrollLeft - left) < 1) return;
-    try { sc.scrollTo({ left, behavior: smooth ? 'smooth' : 'auto' }); } catch (e) { sc.scrollLeft = left; }
-  }
-
-  _onScroll() {
-    if (this._scrollTimer) clearTimeout(this._scrollTimer);
-    this._scrollTimer = setTimeout(() => {
-      this._scrollTimer = null;
-      const sc = this._scroller();
-      if (!sc) return;
-      const p = pageAt(sc.scrollLeft, this._pageW, this._order.length);
-      if (p !== this._page) { this._page = p; this._applyLive(); }
-    }, 120);
-  }
-
-  // A press-and-drag on the dots row pans the pages (last-used.js dotsPanScroll); past
-  // TAP_PX it is a drag (the strip takes the pointer, snapping is off, the shown page's
-  // dot follows), and the release snaps to the nearest page. Less is a tap: the dot's
-  // own click jumps to its page.
-  _dotsDown(e) {
-    const sc = this._scroller();
-    this._dotsSlide = {
-      id: e.pointerId, x: e.clientX, start: sc ? sc.scrollLeft : 0, moved: false,
-      w: e.currentTarget?.getBoundingClientRect?.().width || this._pageW, el: e.currentTarget,
-    };
-  }
-  // A click on the strip between the dots does nothing (a dot's own click jumps), but
-  // the listener makes the strip a tap target of its own: without one the browser's
-  // touch adjustment hands a touch near its top edge to the tile label just above.
-  _dotsClick() {}
-
-  _dotsMove(e) {
-    const s = this._dotsSlide;
-    if (!s || e.pointerId !== s.id) return;
-    const dx = e.clientX - s.x;
-    const sc = this._scroller();
-    if (!sc) return;
-    if (!s.moved) {
-      if (Math.abs(dx) <= TAP_PX) return;
-      s.moved = true;
-      try { s.el?.setPointerCapture?.(e.pointerId); } catch (err) { /* not capturable */ }
-      sc.classList.add('panning');
-    }
-    const n = this._order.length;
-    sc.scrollLeft = dotsPanScroll({ startScroll: s.start, dx, pageW: this._pageW, n, stripW: s.w });
-    const p = pageAt(sc.scrollLeft, this._pageW, n);
-    if (p !== this._page) { this._page = p; this._applyLive(); }
-  }
-  _dotsUp(e) {
-    const s = this._dotsSlide;
-    if (!s || (e && e.pointerId !== s.id)) return;
-    this._dotsSlide = null;
-    if (!s.moved) return;
-    this._noClickUntil = Date.now() + 400;
-    const sc = this._scroller();
-    const p = sc ? pageAt(sc.scrollLeft, this._pageW, this._order.length) : this._page;
-    sc?.classList.remove('panning');
-    this.goPage(p);
-  }
-
-  _dotClick(i, e) {
-    e.stopPropagation();
-    if (Date.now() < this._noClickUntil) return;
-    this.goPage(i);
-  }
 
   regionResized() {
     this.requestUpdate();
@@ -530,7 +457,7 @@ class WebtmuxLastUsed extends WebtmuxPip {
     return html`
       <link rel="stylesheet" href=${XTERM_CSS} />
       <div class="scrim" @mousedown=${(e) => e.preventDefault()} @click=${() => this.hide()}></div>
-      <div class="bar on lastused" edge="region"
+      <div class="bar on paged lastused" edge="region"
         @pointerdown=${this._onPress} @pointerup=${this._onRelease} @pointercancel=${this._onRelease}
         @mousedown=${(e) => e.preventDefault()} @click=${this._onBarClick}
       >
