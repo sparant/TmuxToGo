@@ -7,7 +7,7 @@
 //  - symbols the bundled face lacks (⎿ ● ✓ box lines, braille) still draw, from the
 //    fallback stack — the earlier glyph-coverage fix must not regress;
 //  - soft is the default; the menu switches to light / classic, which reaches xterm,
-//    the page colour variables and this browser's storage, and survives a reload;
+//    the page colour variables and the view profile's look, and survives a reload;
 //  - Light weight and letter spacing reach xterm, and spacing widens the cell.
 //
 // Writes phone-width screenshots of each theme to screenshots/term-look-*.png.
@@ -161,7 +161,8 @@ async function main() {
   u = await unitInfo();
   check('light reaches xterm, with a contrast floor for fixed colours', u.bg === '#f7f5f0' && u.contrast === 4.5, `${u.bg} ${u.contrast}`);
   check('light reaches the page colours', u.cssBg === '#f7f5f0', u.cssBg);
-  check('light is kept in this browser', (await page.evaluate(() => localStorage.getItem('webtmux-theme'))) === 'light');
+  // Kept in the view profile's look section (subplan 03 of the view profiles; was localStorage).
+  check('light is kept in the view profile', (await page.evaluate(async () => (await import('/js/state-store.js')).stateStore.section('look')['webtmux-theme'] ?? null)) === 'light');
   await menu((el) => { el.mouseMenuOpen = false; });
   await shot('light');
 
@@ -175,7 +176,7 @@ async function main() {
   check('classic is the old black', u.bg === '#000000' && u.fg === '#eaeaea' && u.contrast === 1, `${u.bg} ${u.fg}`);
   await clickRow('.mouse-menu [data-theme="soft"]');
   u = await unitInfo();
-  check('back to soft forgets the key', u.bg === '#1f1e1d' && (await page.evaluate(() => localStorage.getItem('webtmux-theme'))) === null);
+  check('back to soft forgets the key', u.bg === '#1f1e1d' && (await page.evaluate(async () => (await import('/js/state-store.js')).stateStore.section('look')['webtmux-theme'] ?? null)) === null);
 
   const before = u;
   await clickRow('.mouse-menu [data-weight="light"]');

@@ -102,6 +102,21 @@ export function lookChangedKeys(prev, next) {
   return lookKeys().filter((k) => (prev?.[k] ?? null) !== (next?.[k] ?? null));
 }
 
+// Three-way merge for the `look` section (StateStore.registerMerge, rule 5): our changed
+// fields (mine vs base) on top of the other client's section. Without it two pages of one
+// profile that load together lose a value: the one with nothing of its own to copy writes
+// `{ migrated: 1 }`, its whole section replaces the other's migrated look, and both settle
+// on the defaults. Per field, a later pick still wins, as for any preference.
+export function mergeLook(base, mine, remote) {
+  const out = { ...(remote || {}) };
+  const b = base || {};
+  for (const [k, v] of Object.entries(mine || {})) {
+    if (JSON.stringify(v) !== JSON.stringify(b[k])) out[k] = v;
+  }
+  return out;
+}
+
 export const lookStorage = createLookStorage();
 
+stateStore.registerMerge(LOOK_SECTION, mergeLook);
 stateStore.onFirstLoad(() => migrateLook(stateStore));

@@ -135,3 +135,16 @@ test('lookSnapshot reads the six values as the page sees them; lookChangedKeys n
   const broken = { getItem() { throw new Error('blocked'); } };
   assert.deepEqual(Object.values(lookSnapshot(broken)), [null, null, null, null, null, null]);
 });
+
+test('mergeLook keeps our changed fields on top of another page\'s look', async () => {
+  const { mergeLook } = await import('../resources/js/look-storage.js');
+  // Two pages migrate at once: A copied its values, B had none.
+  const a = { migrated: 1, [THEME]: 'light', [SIZE]: '16' };
+  assert.deepEqual(mergeLook({}, { migrated: 1 }, a), a, 'B\'s empty migration keeps A\'s values');
+  assert.deepEqual(mergeLook({}, a, { migrated: 1 }), a, 'A\'s migration survives B\'s write');
+  // A later pick of one field wins that field only.
+  assert.deepEqual(mergeLook(a, { ...a, [SIZE]: '18' }, { ...a, [THEME]: 'classic' }), { ...a, [THEME]: 'classic', [SIZE]: '18' });
+  // A removal (null) is a change too.
+  assert.deepEqual(mergeLook(a, { ...a, [THEME]: null }, a), { ...a, [THEME]: null });
+  assert.deepEqual(mergeLook(null, null, null), {});
+});

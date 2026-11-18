@@ -151,7 +151,7 @@ const BREAKS = {
     ["settings.set('sidebar.pinned', this.pinned ? 'auto' : 'pin');", "stateStore.patchSection('sidebar', { pinned: !this.pinned });"],
     ["settings.set('sidebar.tree', this.treeView ? 'session' : 'all');", "stateStore.patchSection('sidebar', { tree: !this.treeView });"],
     ["settings.set('sidebar.bottomBar', this.bottomBar ? 'side' : 'bottom');",
-      "(this.bottomBar ? localStorage.removeItem('webtmux-bottom-bar') : localStorage.setItem('webtmux-bottom-bar', '1')), window.dispatchEvent(new CustomEvent('webtmux-bottom-bar', { detail: { on: !this.bottomBar } }));"],
+      "stateStore.patchSection('look', { 'webtmux-bottom-bar': this.bottomBar ? null : '1' }), window.dispatchEvent(new CustomEvent('webtmux-bottom-bar', { detail: { on: !this.bottomBar } }));"],
   ]],
   preview: ['/js/components/pip-overlay.js', [
     ["settings.set('preview.edge', e);", 'this.setEdge(e);'],
@@ -510,7 +510,8 @@ async function noHostPart(browser, errors) {
 
 // The windows sidebar as drawn: its switches (segmented buttons, text squashed:
 // 'sessionall', 'floatmount', 'pinauto', 'sidebottom'), the hint, the rows.
-const sbView = (page) => page.evaluate(() => {
+const sbView = (page) => page.evaluate(async () => {
+  const look = (await import('/js/state-store.js')).stateStore.section('look');
   const sb = window.splitManager?.sidebar;
   const sr = sb?.shadowRoot;
   const vis = (el) => !!el && el.getBoundingClientRect().width > 0;
@@ -522,7 +523,7 @@ const sbView = (page) => page.evaluate(() => {
     sessionRows: [...(sr?.querySelectorAll('.srow-tab') || [])].filter(vis).length,
     windowRows: [...(sr?.querySelectorAll('.window-tab.has-kill') || [])].filter(vis).length,
     chip: vis(sr?.querySelector('.filter-chip')),
-    ls: localStorage.getItem('webtmux-bottom-bar'),
+    ls: look['webtmux-bottom-bar'] ?? null,   // the view profile's look (subplan 03)
   };
 });
 const pressSeg = (page, text) => page.evaluate((t) => {
@@ -691,12 +692,12 @@ async function sidebarClosedPart(browser, errors) {
   const v0 = await sbView(page);
   check(`${label}: the open floating sidebar draws session|all and side|bottom only`,
     v0.open && JSON.stringify(v0.segs) === JSON.stringify(['sessionall', 'sidebottom']), JSON.stringify(v0));
-  // side|bottom: this browser's local storage, the same way from the page and the host.
+  // side|bottom: the view profile's look section, the same way from the page and the host.
   await onePath(page, label, 'the side|bottom switch', 'sidebar.bottomBar', 'bottom', 'side',
     async () => { if (!(await sbView(page)).open) await cmd(page, 'toggleSidebar'); await sleep(300); return pressSeg(page, 'sidebottom'); },
-    () => page.evaluate(() => localStorage.getItem('webtmux-bottom-bar')));
+    () => page.evaluate(async () => (await import('/js/state-store.js')).stateStore.section('look')['webtmux-bottom-bar'] ?? null));
   const vb = await sbView(page);
-  check(`${label}: … bottom closes the panel and shows the bar (local storage '1')`, vb.bottomBar && !vb.open && vb.ls === '1', JSON.stringify(vb));
+  check(`${label}: … bottom closes the panel and shows the bar (profile look '1')`, vb.bottomBar && !vb.open && vb.ls === '1', JSON.stringify(vb));
   await cmd(page, 'setSetting', { id: 'sidebar.bottomBar', value: 'side' });
   await pushedValue(page, 'sidebar.bottomBar', 'side');
 
@@ -1183,15 +1184,17 @@ async function toolbarNoHostPart(browser, errors) {
 
 // ---- terminal (subplan 05) ----------------------------------------------------------
 
-const termView = (page) => page.evaluate(() => {
+const termView = (page) => page.evaluate(async () => {
+  const look = (await import('/js/state-store.js')).stateStore.section('look');
   const m = window.splitManager, u = m.focusedUnit, t = u?.terminal, tb = m.toolbar, sr = tb.shadowRoot;
   const cell = t?._core?._renderService?.dimensions?.css?.cell;
   return {
     fontSize: t?.options?.fontSize, bg: t?.options?.theme?.background, weight: t?.options?.fontWeight, spacing: t?.options?.letterSpacing,
     family: t?.options?.fontFamily, cellW: cell ? Math.round(cell.width * 100) / 100 : null, mouseMode: u?.mouseMode, scrollMode: u?.scrollMode,
     mouseTool: !!sr.querySelector('.mouse-wrap'), mouseMenu: !!sr.querySelector('.mouse-menu'), webgl: !!u?._webgl,
-    ls: { size: localStorage.getItem('webtmux-font-size'), theme: localStorage.getItem('webtmux-theme'), weight: localStorage.getItem('webtmux-font-weight'),
-      spacing: localStorage.getItem('webtmux-letter-spacing'), family: localStorage.getItem('webtmux-font-family') },
+    // The view profile's look section (subplan 03; was this browser's localStorage).
+    ls: { size: look['webtmux-font-size'] ?? null, theme: look['webtmux-theme'] ?? null, weight: look['webtmux-font-weight'] ?? null,
+      spacing: look['webtmux-letter-spacing'] ?? null, family: look['webtmux-font-family'] ?? null },
   };
 });
 async function openMouseMenu(page) {
@@ -1206,8 +1209,12 @@ const menuClick = (page, sel, text) => page.evaluate(([q, t]) => {
   b.click();
   return true;
 }, [sel, text]);
-const lsRead = (page) => page.evaluate(() => ({ size: localStorage.getItem('webtmux-font-size'), theme: localStorage.getItem('webtmux-theme'),
-  weight: localStorage.getItem('webtmux-font-weight'), spacing: localStorage.getItem('webtmux-letter-spacing'), family: localStorage.getItem('webtmux-font-family') }));
+// The view profile's look section (subplan 03; was this browser's localStorage).
+const lsRead = (page) => page.evaluate(async () => {
+  const look = (await import('/js/state-store.js')).stateStore.section('look');
+  return { size: look['webtmux-font-size'] ?? null, theme: look['webtmux-theme'] ?? null,
+    weight: look['webtmux-font-weight'] ?? null, spacing: look['webtmux-letter-spacing'] ?? null, family: look['webtmux-font-family'] ?? null };
+});
 
 async function terminalDeskPart(browser, errors) {
   const label = 'terminal-desk';

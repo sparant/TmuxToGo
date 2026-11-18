@@ -11,12 +11,16 @@
 //   • setSetting('terminal.theme', 'linen') → exactly one, linen's colours, and the
 //     toolbar's drawn background is linen's chrome.bar (the host matches the page);
 //   • setting the same theme again sends nothing;
-//   • a second tab of the same browser (same context, no host) picks Parchment from its
-//     own menu → the hosted tab applies it (its terminal's background) and pushes one;
+//   • a second page of the same view profile (iphone-default: a second hosted tab) picks
+//     Parchment from its own menu → the hosted tab applies it (its terminal's background)
+//     and pushes one (subplan 03 of the view profiles: the look lives in the profile, and a
+//     change from another page of it is applied by split-manager.js _followLook);
 //   • no host: no message handler, no global, no theme anywhere (nothing posted, the
 //     page's own theme menu still works).
-// BREAK=push serves host-bridge.js without the theme flush; BREAK=storage without the
-// storage listener. Each must make the driver fail.
+// BREAK=push serves host-bridge.js without the theme flush; BREAK=follow serves
+// split-manager.js without the look follower (_followLook). Each must make the driver fail.
+// (BREAK=storage, the storage listener, no longer applies: since the look lives in the view
+// profile a second tab's pick reaches this one through the profile, not localStorage.)
 // Run exactly like run.sh does, with DRIVER=verify-host-theme.js.
 const { chromium } = require('playwright');
 
@@ -46,7 +50,7 @@ const seedTheme = (name) => {
 
 const BREAKS = {
   push: ['/js/host-bridge.js', [['    flushSettings();\n    flushTheme();', '    flushSettings();']]],
-  storage: ['/js/host-bridge.js', [["if (ev && (ev.key === THEME_KEY || ev.key === null)) bridge.themeStoredElsewhere();", 'void ev;']]],
+  follow: ['/js/split-manager.js', [['    this._followLook();\n', '\n']]],
 };
 
 async function route(ctx) {
@@ -74,6 +78,11 @@ async function openPage(ctx, errors, { host, seed = null }) {
   return page;
 }
 
+// The theme stored in this page's view profile (the `look` section of its state).
+const storedTheme = (page) => page.evaluate(async () => {
+  const { stateStore } = await import('/js/state-store.js');
+  return stateStore.section('look')['webtmux-theme'] ?? null;
+});
 const msgs = (page) => page.evaluate(() => window.__hostMsgs || []);
 const themeMsgs = async (page) => (await msgs(page)).filter((m) => m.type === 'theme');
 const cmd = (page, name, args) => page.evaluate(([n, a]) => window.webtmuxHost?.command(n, a), [name, args]);
@@ -93,9 +102,9 @@ const drawn = async (page) => {
     return {
       bar: getComputedStyle(m.toolbar).backgroundColor,
       term: m.focusedUnit?.terminal?.options?.theme?.background || null,
-      stored: localStorage.getItem('webtmux-theme'),
     };
   });
+  v.stored = await storedTheme(page);
   return { ...v, bar: toHex(v.bar) };
 };
 // The page's own theme row (the tray's look menu), clicked as a user would.
@@ -157,18 +166,18 @@ async function menuTheme(page, name) {
   await sleep(600);
   check('the same theme again sends nothing', (await themeMsgs(page)).length === 2);
 
-  // A second tab of the same browser, no host, picks Parchment from its own menu.
-  const tab2 = await openPage(ctx, errors, { host: false });
+  // A second page of the same profile (hosted: iphone-default) picks Parchment from its own menu.
+  const tab2 = await openPage(ctx, errors, { host: true });
   const clicked2 = await menuTheme(tab2, 'parchment');
   await until(async () => (await themeMsgs(page)).length >= 3, 4000);
   await sleep(400);
   tm = await themeMsgs(page);
   d = await drawn(page);
-  check('another tab of this browser picks Parchment: the hosted tab applies it and pushes one',
+  check('another page of this profile picks Parchment: the hosted tab applies it and pushes one',
     clicked2 && tm.length === 3 && tm[2].theme.name === 'parchment' && JSON.stringify(tm[2].theme) === JSON.stringify(themeEcho('parchment'))
       && d.term === themeEcho('parchment').background && d.bar === themeEcho('parchment').chrome.bar,
     JSON.stringify({ clicked2, n: tm.length, last: tm.at(-1)?.theme?.name, d }));
-  check('the second tab (no host) has no bridge global', !(await tab2.evaluate(() => 'webtmuxHost' in window)));
+  check('…and the profile holds parchment', (await storedTheme(page)) === 'parchment' && (await storedTheme(tab2)) === 'parchment');
   await ctx.close();
 
   // ---- no host ----
@@ -178,7 +187,8 @@ async function menuTheme(page, name) {
   await plain.evaluate(() => { window.__hostMsgs = []; });
   const clicked3 = await menuTheme(plain, 'light');
   await sleep(600);
-  const p = await plain.evaluate(() => ({ global: 'webtmuxHost' in window, hosted: document.documentElement.hasAttribute('data-wt-hosted'), msgs: window.__hostMsgs.length, stored: localStorage.getItem('webtmux-theme') }));
+  const p = await plain.evaluate(() => ({ global: 'webtmuxHost' in window, hosted: document.documentElement.hasAttribute('data-wt-hosted'), msgs: window.__hostMsgs.length }));
+  p.stored = await storedTheme(plain);
   check('no host: no global, not hosted, nothing posted; the menu still sets the theme',
     clicked3 && !p.global && !p.hosted && p.msgs === 0 && p.stored === 'light', JSON.stringify(p));
   await ctx2.close();
