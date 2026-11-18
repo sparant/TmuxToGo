@@ -155,12 +155,21 @@ A Mac-style Exposé of every window, 9 (or 4) at a time. Filter by name, scroll 
 
 - Ctrl+Alt+F (tmux's `f`, find-window) opens it across every session; press again to close. On a Mac, spread two fingers on the trackpad to open, pinch to close.
 - **Grid** in the header picks 3×3 (default) or 2×2, and is remembered. 3×3 is labelled
-  **3×3 (adaptive)**: when Exposé has only part of the window — the panel half of a split (a
-  host's `panelRegion`, portrait or landscape) — nine tiles are too small, so it shows six,
-  shaped to the half. The rule is measured, not by device: Exposé's box is a *half* when its
-  area is under 60% of the window's; a half taller than it is wide gets 2 columns × 3 rows,
-  any other half 3 columns × 2 rows. Full-screen Exposé stays 3×3, 2×2 is always 2×2, and the
-  stored value stays `3` (`expose.grid`), so existing settings keep working.
+  **3×3 (adaptive)**: where nine tiles are too small to read it shows fewer. The rule is by
+  Exposé's measured box (CSS px), never by device, in this order:
+  1. *Phone-sized* → 2×2. A box that is not a half is phone-sized when its shorter side is
+     under 500 and its longer side under 1000: the closed phone (382×678, 678×382, 466×678
+     with the side bar hidden) and an ordinary phone's browser; tablets and desktop windows
+     have a shorter side of 500 or more. A half is phone-sized only when its shorter side is
+     under 400 *and* its area under 220 000 px²; the fold's halves (about 440×635 and
+     585×421) are larger and keep rule 2.
+  2. *A half* — the panel half of a split (a host's `panelRegion`, portrait or landscape):
+     Exposé's box is a half when its area is under 60% of the window's. A half taller than it
+     is wide gets 2 columns × 3 rows, any other half 3 columns × 2 rows.
+  3. Otherwise 3×3.
+
+  2×2 is always 2×2, and the stored value stays `3` (`expose.grid`), so existing settings
+  keep working.
 - Where room is short — a panel region, a box under 600 px high or 700 px wide, or a touch
   screen — the header is one row: the filter field, the count and an options button (⚙ sliders,
   "Exposé options"). Show, Search, Grid and Sort are in the sheet it opens over the tiles (×, a
@@ -1947,7 +1956,7 @@ same value are the same write and the same message.
 - *Exposé* (group `expose`): `expose.statusFilter` (Show: `all`, `working`, `background`,
   `attention`, `idle`), `expose.searchBuffers` (Search: `false` names, `true` names
   and output), `expose.grid` (`2` or `3`, the N of N×N; `3` is labelled "3×3 (adaptive)" and
-  lays out 3×2 or 2×3 in half the window, see *Windows Mosaic*), `expose.sort` (`session`, `recent`);
+  lays out 2×2 in a phone-sized box and 3×2 or 2×3 in half the window, see *Windows Mosaic*), `expose.sort` (`session`, `recent`);
   all `shared`; none is `inView` (Show was, until the compact header). Exposé draws a compact
   header — one row: the filter field, the count and an options button (`id`/`part`
   `expose-options`, named "Exposé options") — in a panel region, in a box under 600 px high or

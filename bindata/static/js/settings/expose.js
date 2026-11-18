@@ -56,7 +56,7 @@ export const exposeGroup = Object.freeze({
     {
       id: 'expose.grid',
       label: 'Grid',
-      help: 'How many windows fit on one screen. 3×3 (adaptive) shows 3×2 or 2×3 when Exposé has half the screen.',
+      help: 'How many windows fit on one screen. 3×3 (adaptive) shows 2×2 on a phone-sized screen and 3×2 or 2×3 when Exposé has half the screen.',
       kind: 'choice',
       scope: 'shared',
       options: GRID_SIZES.map((n) => ({ value: n, label: gridLabel(n) })),

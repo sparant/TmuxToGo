@@ -21,17 +21,30 @@ export function normalizeGrid(value) {
   return GRID_SIZES.includes(value) ? value : DEFAULT_GRID;
 }
 
-// 3×3 is ADAPTIVE: nine tiles in half a screen (the fold's panel half, a host's
-// panel region) are too small to read (the user, 2026-11-17), so there it shows six,
-// shaped to the half. The rule, by Exposé's own measured box and the window — never
-// by device or user agent:
-//   • the box is a "half" when its area is under HALF_BELOW of the window's area
-//     (width × height, CSS px; a box or window not measured yet is not a half);
-//   • a half that is taller than it is wide (height > width) gets 2 columns × 3 rows,
-//     any other half (wide, or square) 3 columns × 2 rows;
-//   • everything else, and every other grid size, is the N×N block as stored.
-// The stored value stays 3; only the layout adapts.
+// 3×3 is ADAPTIVE: nine tiles are too small to read in half a screen (the fold's
+// panel half, a host's panel region; the user, 2026-11-17) and on a phone-sized
+// screen (the closed phone; the user, 2026-11-17: "should go to 2x2 when the phone is
+// closed"). The rule, by Exposé's own measured box and the window — never by device
+// or user agent — in this order:
+//   1. phone-small → 2×2. A box that is not a half is phone-small when its shorter
+//      side is under SMALL_SHORT (500) and its longer side under SMALL_LONG (1000)
+//      CSS px: the closed phone's 382×678 / 678×382 and 466×678 (side bar hidden), an
+//      ordinary phone's browser (about 390×660 to 430×930). A tablet or a desktop
+//      window has a shorter side of 500 or more. A half is phone-small only when its
+//      shorter side is under HALF_SMALL_SHORT (400) AND its area under
+//      HALF_SMALL_AREA (220 000 px²): three tiles along the long side and two along
+//      the short one stay legible above that. The fold's halves (book about 440×635,
+//      propped about 585×421) are above it and keep 2×3 / 3×2.
+//   2. a half → 2×3 when it is taller than wide (height > width), else 3×2. The box
+//      is a "half" when its area is under HALF_BELOW (0.6) of the window's area.
+//   3. otherwise 3×3.
+// A box not measured yet adapts to nothing; a window not measured makes no half.
+// Every other grid size is its N×N as stored. The stored value stays 3.
 export const HALF_BELOW = 0.6;
+export const SMALL_SHORT = 500;
+export const SMALL_LONG = 1000;
+export const HALF_SMALL_SHORT = 400;
+export const HALF_SMALL_AREA = 220000;
 
 // The sizes whose layout adapts to a half box (the option label says so).
 export const ADAPTIVE_GRIDS = [3];
@@ -49,12 +62,22 @@ export function isHalfBox({ width = 0, height = 0, viewWidth = 0, viewHeight = 0
   return width * height < HALF_BELOW * viewWidth * viewHeight;
 }
 
+/** True when the box is phone-small (rule 1 above): 3×3 lays out as 2×2. */
+export function isSmallBox(box = {}) {
+  const { width = 0, height = 0 } = box;
+  if (!positive(width) || !positive(height)) return false;
+  const short = Math.min(width, height), long = Math.max(width, height);
+  if (isHalfBox(box)) return short < HALF_SMALL_SHORT && width * height < HALF_SMALL_AREA;
+  return short < SMALL_SHORT && long < SMALL_LONG;
+}
+
 /**
  * The columns × rows Exposé lays out for a stored grid size in a measured box.
  * `box` is { width, height, viewWidth, viewHeight } in CSS px.
  */
 export function gridShape(grid, box = {}) {
   const n = normalizeGrid(grid);
+  if (ADAPTIVE_GRIDS.includes(n) && isSmallBox(box)) return { cols: 2, rows: 2 };
   if (ADAPTIVE_GRIDS.includes(n) && isHalfBox(box)) {
     return box.height > box.width ? { cols: 2, rows: 3 } : { cols: 3, rows: 2 };
   }

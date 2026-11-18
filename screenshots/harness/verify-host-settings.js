@@ -312,7 +312,9 @@ async function exposeClosedPart(browser, errors) {
   await sleep(500);
   const v2 = await exposeView(page);
   check(`${label}: setSetting('expose.grid', 2) answers true and is pushed`, okSet === true && !!pushed2);
-  check(`${label}: … and the grid shows 2 tiles per row (was ${v3.perRow})`, v2.density === 2 && v2.perRow === 2 && v3.perRow === 3, JSON.stringify({ v3: v3.perRow, v2: v2.perRow, tiles: v2.tiles }));
+  // 466×678 is phone-sized: 3×3 (adaptive) already lays out 2×2 here (README § Windows
+  // Mosaic), so the tiles per row stay 2 and the density is what changes.
+  check(`${label}: … and the grid shows 2 tiles per row (3×3 (adaptive) was ${v3.perRow} per row, phone-sized)`, v3.density === 3 && v2.density === 2 && v2.perRow === 2 && v3.perRow === 2, JSON.stringify({ v3: v3.perRow, v2: v2.perRow, tiles: v2.tiles }));
   await cmd(page, 'setSetting', { id: 'expose.grid', value: 3 });
   await pushedValue(page, 'expose.grid', 3);
 
