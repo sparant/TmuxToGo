@@ -8,7 +8,9 @@ target needs only `ssh` and `tmux`.
 
 What is new since v0.5.0: the page works with a finger. A swipe scrolls the
 terminal, a long press selects and copies, two fingers pan, and a window bigger
-than the phone can be panned around. The terminal has new themes and a bundled
+than the phone can be panned around. A first tap previews and a second tap
+confirms, grips drag windows, tabs and pins, and every control a mouse finds by
+hovering is in a "⋯" menu. The terminal has new themes and a bundled
 font, and the rest of the page follows the theme. Copy buffers, the split layout
 and the pinned windows (until now "the preview") are shared live by every browser
 on the tmux server. Plain HTTP is refused on anything but loopback. Apps that show
@@ -51,9 +53,42 @@ the page in a web view get a host bridge to lay it out and drive it.
   the others: the focused view previews the window under the finger. Lifting the
   finger ends the preview, and a quick tap still switches. Exposé's tiles do the
   same where its header is compact.
-- **A tap never opens a hover hint.** Tapped buttons used to bring up their hover
-  card after the tap and leave it up. A finger landing closes any open hint.
-  A trackpad or mouse on a touch device keeps its hints.
+- **A first tap previews, a second tap confirms.** A tap on a recents tab previews
+  its window in the focused view at once, marks the tab and shows its hint; nothing
+  switches by itself. A second tap on that tab switches, a tap on another tab moves
+  the preview there, and a tap anywhere else, or Escape, goes back to the window you
+  were on and does nothing else. The windows sidebar works the same way for window
+  rows, session tabs, "+" entries, clipboard buffers, marks and captures: the second
+  tap switches, chooses the mark, puts the buffer on the clipboard or opens the new
+  window. The preview's label on touch says "preview — select again to switch, tap
+  anywhere else to dismiss".
+- **The tapped item shows its controls.** A tapped recents tab shows its ×, which
+  takes it out of Recent. An armed window row shows its pin and ×, and an armed
+  session tab, buffer, mark or capture its ×, all at touch size.
+- **"⋯" menus for hover-only controls.** On a touch screen, every item whose
+  controls only appear on mouse hover shows a "⋯" that lists its actions in words,
+  destructive ones last in red: a window row (Pin / Unpin, Rename, Kill window or
+  Remove from this session), a session tab (Rename, Kill session), a "+" entry (Edit
+  command, Remove), clipboard, capture and mark rows, a pinned tile (Float in a free
+  corner, Move back to the pinned bar, Unpin), and split view headers (move or close
+  the view). The recents strip's "⋯", at the end of the strip, holds "Clear the
+  recents strip…". The menu is always wholly on screen, clear of the keyboard: beside
+  its "⋯" where there is room, a sheet along the bottom on a narrow screen, a grid of
+  buttons when a column would not fit. A mouse sees no "⋯" and nothing changes.
+- **Drag by the grip.** An armed window row or session tab, the tapped recents tab
+  and every pinned tile show a grip of six dots. Drag it to reorder windows (or drop
+  a window on another session to link it there), session tabs, recents tabs (or drop
+  a tab on a view to show it there) and pinned tiles, in the bar, from a corner back
+  into it, and in the paged grid, where holding at the left or right edge turns the
+  page. Holding near the edge of a list or strip scrolls it. A lift without moving
+  is a tap, and Escape or a second finger cancels. A long press on a tab or row no
+  longer starts the system's own drag.
+- **Tool forms open alone on a touch screen.** Find, the split chooser, save &
+  transfer and the scrollback size open as a panel of their own, laid out like the
+  "⋯" menus, instead of a dropdown in the tray.
+- **Hover hints stay out of the way of taps.** Tapped buttons used to bring up their
+  hover card after the tap and leave it up. A finger landing closes any open hint. A
+  trackpad or mouse on a touch device keeps its hints.
 - **The recents strip scrolls sideways on a touch screen** instead of queueing
   tabs out of reach, and keeps the active tab on screen.
 - **Phone width opens on the terminal.** Under 660px wide the sidebar starts
@@ -91,6 +126,14 @@ the page in a web view get a host bridge to lay it out and drive it.
 - **A pin in each sidebar window row.** Hovering a row shows a pin left of its ×; it
   pins or unpins that window without switching to it. A pinned window keeps its pin
   lit.
+- **Pinned bar position** (Top, Bottom, Left, Right) is a setting, and a tool in the
+  ⋯ tray (▤ ▾) while the docked bar shows, with Reset bar size. On a touch screen the
+  bar draws no buttons of its own.
+- **Where Pinned owns an area** (the app's full-screen grid and its panel region),
+  pinned windows are pages of fixed-size tiles, laid out by Exposé's rule, swiped
+  sideways with page dots. A short area gets fewer rows rather than squashed tiles.
+- **A pinned window leaves the recents strip only while its tile is on screen.** A
+  pinned bar or grid that is not shown no longer hides its windows from the strip.
 - **A window that closes leaves the pinned bar and its corner box**, in every
   browser, instead of staying as a dimmed "window closed" tile.
 - **Pinned tiles under a finger:** a tap selects the window when the finger lifts,
@@ -102,12 +145,16 @@ the page in a web view get a host bridge to lay it out and drive it.
   dot on the button says one of them is not at its default. Its tiles then look and
   behave like the pinned tiles: a picture with one line for the stoplight, index and
   name.
-- **Exposé's 3×3 is "3×3 (adaptive)"**: when Exposé has the half of a split screen
-  (under 60% of the window's area), it shows 2 × 3 tiles in a tall half and 3 × 2 in
-  a wide one. Full-screen Exposé is still 3 × 3.
+- **Exposé's 3×3 is "3×3 (adaptive)"**: in a phone-sized box it shows 2 × 2 tiles,
+  in the half of a split screen 2 × 3 in a tall half and 3 × 2 in a wide one, and
+  3 × 3 anywhere bigger.
+- **Full-screen Exposé with the compact header has a ×** that closes it without
+  picking. A tap that picks a tile and closes Exposé no longer also clicks what was
+  under it.
 - **The folded toolbar is shorter**: the status gear, the recents strip, ⋯,
   NORMAL/COPY and ☰. ⌨ (shortcuts) and Recent ▾ lead the ⋯ tools, and 👁 (show /
-  hide pinned windows) sits among them.
+  hide pinned windows) sits among them. The ◳ pin / unpin tool is gone from the tray:
+  Ctrl+Alt+I, the sidebar row's pin and the "⋯" menus pin a window.
 
 ## Shared between browsers
 
@@ -150,6 +197,9 @@ the page in a web view get a host bridge to lay it out and drive it.
 - **Reconnect now.** When the light is not green, the link menu offers Reconnect
   now: every terminal opens its connection again at once, including a socket that
   is open but silent.
+- **The status menu explains the tmux switches.** Its tmux toggles say they change
+  the tmux server for every client, and the per-window rename opt-ins have a heading
+  and a one-line key.
 
 ## Security
 
@@ -162,8 +212,33 @@ the page in a web view get a host bridge to lay it out and drive it.
 
 ## The launcher
 
+- **Adopting a running webtmux asks about instances, not sessions.** One port is one
+  instance: with one, there is no question; with several, the list has one row per
+  port, and the answer is remembered per target while the same ports are running.
+  webtmux processes in other containers on the same port no longer show as extra
+  rows, and the grouped sessions of split regions and views are never offered. When
+  the launcher starts its own webtmux, it takes the session last used with that target
+  while it exists.
+- **A webtmux this launcher started earlier for the same target is replaced** at
+  connect: stopped and started again, tied to the new connection, on the same socket
+  or port, instead of a second one starting beside it. The same build is reused, an
+  older one is updated to the bundled build, and a newer one is kept: never
+  downgraded. A webtmux someone else started is still adopted untouched, and another
+  launcher's is left alone.
+- **`--webtmux-bundle <dir>`** deploys from a directory of gzipped builds with a
+  manifest, as an app ships them: a target whose platform has a build gets it, any
+  other target the pinned release. `--webtmux-source` and `--webtmux-binary` still win.
+- **Every pushed binary is checked by its hash on the target** before it is
+  installed; a transfer cut short is removed instead.
 - **A launch that has not come up when the network changes is started over** once
   it is 6 seconds old, instead of waiting until the SSH keepalives give up.
+- **After a network change** a tunnel that is up is checked within 2 seconds and
+  reconnected at once if the check fails, and a connection that ends is followed at
+  once instead of after the grown backoff. A connection kept across sleep counts as
+  long-lived when the backoff is reset.
+- **Back in the foreground** (for a front-end that reports it, such as the iPhone
+  app), the tunnel gets the same 2-second check with a spare connection dialled
+  meanwhile, a stuck attempt is started over, and a backoff wait is cut short.
 - **The browser's port is listened on again if the system takes it away**, as iOS
   does with a suspended app, instead of the page staying dead while SSH reconnects.
 - **Stopping a launch stops its downloads.** A cancelled or bad download leaves
@@ -211,16 +286,39 @@ page says `bridge: 2`, and everything below is listed in `hello.features` or
   change, with the toolbar's colours. A `loading` message comes before the page's
   code, with the loading screen's colours.
 - **Views**: a page opened at `/?view=<id>` keeps its own split layout and window.
-  One window is shown in one view: `state.views`, a `focusView` message when the
-  user picks a window another view shows, and a returning view checks the others
-  before it claims its windows again (`viewReturn`).
+  One window is shown in one view, counted among one app instance's windows only
+  (profile `instance`): a desktop browser is never refused a window. `state.views`, a
+  `focusView` message when the user picks a window another view shows, a returning
+  view that checks the others before it claims its windows again (`viewReturn`),
+  views off screen that hold no window (`viewAway`: `setAway`, `viewsAway`), and a
+  pick of another view's window that trades the two views' windows (`viewSwap`).
+- **Full screen** (`panelFull`): outside a panel region the windows sidebar and the
+  pinned windows open over the whole screen, as pickers, and the terminal keeps its
+  size. Both keep clear of blocked rectangles, as Exposé over the whole screen does.
+- **Last used as a quick flip** (`lastUsedStep`): one tap flips to the previous
+  window, further steps walk the Last used picker, then commit or cancel; `seq`
+  numbers each sequence of taps so late steps are refused.
+- **Sidebar sections** (`sidebarSections`): `toggleSidebar({ section })`,
+  `setSidebar({ open, section })` and `showPanel('windows' | 'marks' | 'clipboard')`
+  show one of the sidebar's lists alone, and `state.sidebarSection` says which. The
+  marks list shown alone is titled Captures.
+- **Find from the host's own field** (`hostFind`): `findOpen`, `findSet`, `findNext`,
+  `findPrev`, `findClose`, `state.find`, and with profile `hostFind` the page's find
+  posts a `find` message instead of opening its field.
+- **Tools**: the tray and the host's tools list come from one definition. Entries
+  carry `symbol` (a system symbol name), `on` (shown, or the current choice),
+  `hostControl` and `hostHandles`; an entry that only applies while something is on
+  screen (`tools.pinnedBar`) is listed only then. Profile `hostHandles` (feature
+  `hostHandles`) makes such a tool post `hostTool` instead of opening in the page.
+  With `tools` in `hostSettings` a tool's form shows alone. `tools.addFocused` is gone.
 - **Compose**: `pasteDraft`, `getClips()`, `getClip(id)`, `getViewText()` and
   `pasteToHost`, which hands the page's pastes to the app as a `paste` message.
 - **Recovery**: `redraw` repaints every view, and `reconnect` reopens every terminal's
   connection; `state.reconnecting` tells reconnecting from lost.
-- Hosted, the first-run help shows once per server rather than on every connect, the
-  window on screen at connect gets a recents tab, and the status menu opened from the
-  app's own status button speaks of the status icon.
+- Hosted, the first-run help shows once per server rather than on every connect, and
+  the window on screen at connect gets a recents tab. With `status` in `hostControls`
+  the status menu shows alone and holds only the connection, speaks of the status
+  icon, and Reconnect now closes it.
 
 ## Install
 
@@ -278,12 +376,20 @@ Reproducible from the tag: `make release-from-commit REF=v0.6.0`, and
   other browser's list, and tmux's own buffers appear in it.
 - **The split layout and the pinned windows follow other browsers live.** A change
   made in one open browser rearranges the others.
-- **Exposé's 3×3 is "3×3 (adaptive)"** and shows six tiles when Exposé has only
-  half the screen. The saved setting is unchanged.
+- **Exposé's 3×3 is "3×3 (adaptive)"**: 2 × 2 in a phone-sized box, six tiles when
+  Exposé has only half the screen. The saved setting is unchanged.
+- **On a touch screen a tap on a recents tab or a sidebar item previews it**, and
+  a second tap switches. Hover controls are in "⋯" menus, and dragging needs the
+  grip.
+- **A pinned window stays in the recents strip while its tile is not on screen.**
+- **The ◳ pin / unpin tool left the ⋯ tray.** Ctrl+Alt+I still pins.
 - **A tap on a pinned tile selects when the finger lifts**, and a tap off the
   tiles while a preview shows only ends the preview: it does not reach the terminal.
   Lifting a finger after scrubbing never selects.
 - **⌨, Recent ▾ and 👁 moved behind ⋯** in the toolbar.
+- **The launcher replaces a webtmux it started earlier for the same target** rather
+  than starting another beside it, and asks about ports, not sessions, when it finds
+  several running.
 - **Tab and Shift+Tab in copy mode leave it** and go to the program.
 - **At phone width** the sidebar starts closed and the help does not show by
   itself. In an app that hosts the page, the help shows once per server, not on
