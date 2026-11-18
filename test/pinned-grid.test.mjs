@@ -61,3 +61,19 @@ test('a re-grid keeps the first tile of the shown page in view', () => {
   assert.equal(pageKeeping(0, 4, 9, 0), 0);
   assert.equal(clampPage(3, 5, 4), 1);
 });
+
+import { MIN_TILE_H } from '../resources/js/pinned-grid.js';
+test('a short area (the keyboard up) cuts rows rather than squash the tiles', () => {
+  // The closed phone in landscape with the keyboard up: 678 × 133 under the head.
+  const g = pinnedGrid({ width: 678, height: 133, viewWidth: 678, viewHeight: 382 });
+  assert.equal(g.cols, 2);
+  assert.equal(g.rows, 1, 'one row of two');
+  assert.equal(g.size, 2);
+  assert.ok(g.tileH >= MIN_TILE_H, `${g.tileH}`);
+  // Room for two rows: the shape's two.
+  assert.equal(pinnedGrid({ width: 678, height: 333, viewWidth: 678, viewHeight: 382 }).rows, 2);
+  // Not even one row's minimum: still one row (never none).
+  const tiny = pinnedGrid({ width: 734, height: 90, viewWidth: 734, viewHeight: 900 });
+  assert.equal(tiny.rows, 1);
+  assert.ok(tiny.size >= 1);
+});

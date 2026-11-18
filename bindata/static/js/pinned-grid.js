@@ -41,12 +41,21 @@ export function pinnedShape(box = {}) {
 // The page grid for an area: the shape, and each cell's fixed size. `width`/`height`
 // are the pages' box (the area less a head, if any); the dots strip comes off the
 // height. Returns what last-used.js tileBox takes, plus the page size.
+//
+// A SHORT AREA (the keyboard up: the closed phone in landscape leaves about 130 px under
+// the head, the fold's lower half under 100) cannot give the shape's rows a legible
+// height: the rows are cut to as many as keep a tile at least MIN_TILE_H tall (at least
+// one row), the columns kept, so the page holds fewer cells and the rest go on further
+// pages — never squashed tiles (whose label and "⋯" lost their 44 px target).
+export const MIN_TILE_H = 72;
 export function pinnedGrid({ width = 0, height = 0, viewWidth = 0, viewHeight = 0, dots = DOTS_H + PAD } = {}) {
   const s = pinnedShape({ width, height, viewWidth, viewHeight });
   const pageH = Math.max(0, height - dots);
+  const fit = Math.floor((pageH - 2 * PAD + GAP) / (MIN_TILE_H + GAP));
+  const rows = Math.max(1, Math.min(s.rows, fit));
   const tileW = Math.max(0, Math.floor((width - 2 * PAD - (s.cols - 1) * GAP) / s.cols));
-  const tileH = Math.max(0, Math.floor((pageH - 2 * PAD - (s.rows - 1) * GAP) / s.rows));
-  return { cols: s.cols, rows: s.rows, size: s.size, tileW, tileH, pageW: width, pageH, gap: GAP, pad: PAD };
+  const tileH = Math.max(0, Math.floor((pageH - 2 * PAD - (rows - 1) * GAP) / rows));
+  return { cols: s.cols, rows, size: s.cols * rows, tileW, tileH, pageW: width, pageH, gap: GAP, pad: PAD };
 }
 
 // After a re-grid (a rotation, a resize, another area): the page that keeps the tile
