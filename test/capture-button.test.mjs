@@ -23,3 +23,10 @@ test('narrow box never places left of the gap', () => {
   const p = capturePlace({ left: 0, top: 0, width: 90, height: 100 }, { width: 200 });
   assert.ok(p.left >= CAPTURE_GAP);
 });
+test('stays left of an overlay covering the top-right', () => {
+  const box = { left: 0, top: 0, width: 1400, height: 800 };
+  const p = capturePlace(box, { width: 80, covers: [{ left: 1070, top: 0, width: 330, height: 800 }] });
+  assert.ok(p.left + 80 <= 1070);
+  const q = capturePlace(box, { width: 80, covers: [{ left: 1070, top: 400, width: 330, height: 300 }] });
+  assert.equal(q.left, 1400 - 80 - CAPTURE_GAP);
+});

@@ -54,6 +54,8 @@ async function run(label, ctxOpts, tap) {
   check(`${label}: button visible in copy mode, text "Capture"`, !!s && s.text === 'Capture', JSON.stringify(s));
   check(`${label}: translucent`, !!s && s.alpha < 1, s && String(s.alpha));
   check(`${label}: inside the pane, top-right`, !!s && s.inside && s.topRight);
+  const hit = await p.evaluate(() => { const b = document.querySelector('.wt-capture-button').getBoundingClientRect(); const e = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return !!e && e.classList.contains('wt-capture-button'); });
+  check(`${label}: nothing covers the button (sidebar overlay etc.)`, hit);
   check(`${label}: clear of the toolbar`, !!s && s.clearOfBar);
   check(`${label}: tooltip`, !!s && s.title.startsWith("Open this window's buffer as a read-only capture"), s && s.title);
   if (ctxOpts.hasTouch) check(`${label}: touch target >= 44px`, !!s && s.h >= 44, s && String(s.h));

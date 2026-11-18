@@ -16,11 +16,20 @@ export function captureVisible({ inCopyMode = false, width = 0, height = 0 } = {
 
 // Top-right of the terminal box {left, top, width, height} (the box is already clear
 // of the host's insets and blocked rectangles). Returns {left, top, minHeight}.
-export function capturePlace(box, { width = CAPTURE_MIN_W, touch = false } = {}) {
+// `covers`: rects {left, top, width, height} in the SAME coordinates as `box` that
+// float over its top-right (the sidebar overlay): the pill stays left of them.
+export function capturePlace(box, { width = CAPTURE_MIN_W, touch = false, covers = [] } = {}) {
   const h = touch ? CAPTURE_MIN_H : 32;
-  const w = Math.min(Math.max(width, CAPTURE_MIN_W), Math.max(CAPTURE_MIN_W, box.width - 2 * CAPTURE_GAP));
+  let right = box.left + box.width;
+  for (const c of covers) {
+    const overTop = c.top < box.top + CAPTURE_GAP + h && c.top + c.height > box.top + CAPTURE_GAP;
+    if (overTop && c.left < right && c.left + c.width > box.left + box.width - CAPTURE_GAP - width) {
+      right = Math.max(box.left + CAPTURE_MIN_W + 2 * CAPTURE_GAP, Math.min(right, c.left));
+    }
+  }
+  const w = Math.min(Math.max(width, CAPTURE_MIN_W), Math.max(CAPTURE_MIN_W, right - box.left - 2 * CAPTURE_GAP));
   return {
-    left: Math.round(box.left + Math.max(CAPTURE_GAP, box.width - w - CAPTURE_GAP)),
+    left: Math.round(box.left + Math.max(CAPTURE_GAP, right - box.left - w - CAPTURE_GAP)),
     top: Math.round(box.top + CAPTURE_GAP),
     minHeight: h,
   };
@@ -64,17 +73,24 @@ export class CaptureButton {
     const unit = this.unit;
     const term = unit.terminalEl;
     const show = term && captureVisible({ inCopyMode: unit.inCopyMode, width: term.offsetWidth, height: term.offsetHeight });
-    if (!show) { if (this.el) this.el.style.display = 'none'; return; }
+    if (!show) { if (this.el) this.el.style.display = 'none'; clearInterval(this._tick); this._tick = null; return; }
     if (!this._build()) return;
     const touch = !!this.touch();
     this.el.style.display = '';
     this.el.style.minWidth = `${CAPTURE_MIN_W}px`;
+    // Overlays floating over the page (the sidebar overlay), in the host's coordinates.
+    const hr = this._host().getBoundingClientRect();
+    const covers = [...document.querySelectorAll('webtmux-sidebar.overlay')].map((n) => n.getBoundingClientRect())
+      .filter((r) => r.width > 0 && r.height > 0)
+      .map((r) => ({ left: r.left - hr.left, top: r.top - hr.top, width: r.width, height: r.height }));
     const p = capturePlace({ left: term.offsetLeft, top: term.offsetTop, width: term.offsetWidth, height: term.offsetHeight },
-      { width: this.el.offsetWidth, touch });
+      { width: this.el.offsetWidth, touch, covers });
+    // The overlay opens and closes without the terminal resizing: look again.
+    if (!this._tick) this._tick = setInterval(() => this.render(), 600);
     this.el.style.left = `${p.left}px`;
     this.el.style.top = `${p.top}px`;
     this.el.style.minHeight = `${p.minHeight}px`;
   }
 
-  destroy() { this.el?.remove(); this.el = null; }
+  destroy() { clearInterval(this._tick); this._tick = null; this.el?.remove(); this.el = null; }
 }
