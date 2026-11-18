@@ -157,7 +157,7 @@ async function flatPart(browser, errors, label, w, h) {
   const t = got?.entries?.find((x) => x.id === 'tools.pinnedBar');
   check(`${label}: with the docked bar on screen getSettings lists tools.pinnedBar "Pinned bar position": Move to top / bottom / left / right, bottom on`,
     t && t.group === 'tools' && t.kind === 'action' && t.label === 'Pinned bar position' && t.applies === true
-    && JSON.stringify(t.options) === JSON.stringify([{ value: 'top', label: 'Move to top', on: false }, { value: 'bottom', label: 'Move to bottom', on: true }, { value: 'left', label: 'Move to left', on: false }, { value: 'right', label: 'Move to right', on: false }]),
+    && JSON.stringify(t.options) === JSON.stringify([{ value: 'top', label: 'Move to top', on: false }, { value: 'bottom', label: 'Move to bottom', on: true }, { value: 'left', label: 'Move to left', on: false }, { value: 'right', label: 'Move to right', on: false }, { value: 'float', label: 'Float over the terminal' }]),
     JSON.stringify(t));
   check(`${label}: … pushed too, and current is 'preview'`, !!(await pushedTool(page, (x) => !!x)) && !!(await pushedCurrent(page, 'preview')), JSON.stringify((await lastSettings(page))?.current));
 
@@ -279,7 +279,7 @@ async function phonePart(browser, errors) {
   await sleep(500);
   const m = await trayMenu(page);
   check(`${label}: its menu: Move to top / bottom / left / right, bottom ticked`,
-    JSON.stringify(m.map((x) => [x.label, x.on])) === JSON.stringify([['Move to top', false], ['Move to bottom', true], ['Move to left', false], ['Move to right', false]]), JSON.stringify(m));
+    JSON.stringify(m.map((x) => [x.label, x.on])) === JSON.stringify([['Move to top', false], ['Move to bottom', true], ['Move to left', false], ['Move to right', false], ['Float over the terminal', false]]), JSON.stringify(m));
   await page.screenshot({ path: `${SHOTS}/pinned-place-phone-tray.png` });
   const right = m.find((x) => x.label === 'Move to right');
   if (right) await page.touchscreen.tap(right.x, right.y);
@@ -301,7 +301,7 @@ async function deskPart(browser, errors) {
   await pinOne(page);
   await sleep(1200);
   const v0 = await view(page);
-  check(`${label}: a mouse: the dock and hide buttons as before, no "⋯"`, v0.bar && v0.dock === 5 && !v0.more, JSON.stringify(v0));
+  check(`${label}: a mouse: the dock and hide buttons as before, no "⋯"`, v0.bar && v0.dock === 6 && !v0.more, JSON.stringify(v0));
   await trayOpen(page);
   await sleep(400);
   check(`${label}: a mouse: no "Pinned bar position" in the tray (the bar's own buttons do it)`, !(await trayTool(page)));
