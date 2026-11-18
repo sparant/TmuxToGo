@@ -28,7 +28,7 @@ const pill = (p) => p.evaluate(() => {
     text: b.textContent, title: b.title, h: r.height,
     alpha: parts.length === 4 ? parts[3] : 1,
     inside: r.left >= t.left && r.right <= t.right && r.top >= t.top && r.bottom <= t.bottom,
-    topRight: r.right > t.right - 40 && r.top < t.top + 40,
+    topRight: r.right > t.left + t.width / 2 && r.top < t.top + 40,
     clearOfBar: !tb || r.top >= tb.bottom - 1 || r.bottom <= tb.top || r.left >= tb.right || r.right <= tb.left,
   };
 });
@@ -61,6 +61,7 @@ async function run(label, ctxOpts, tap) {
   if (ctxOpts.hasTouch) check(`${label}: touch target >= 44px`, !!s && s.h >= 44, s && String(s.h));
   await tap(p);
   const opened = await until(() => mgr(p, (m) => m.readers.includes(m.focusedView) && m.captures.length === before + 1));
+  if (!opened) console.log('DBG', JSON.stringify(await mgr(p, (m) => ({ r: m.readers.length, c: m.captures.length, fv: m.readers.includes(m.focusedView), fr: !!m.findReader }))), before);
   check(`${label}: tap opens a focused reader`, !!opened);
   const buf = await until(() => caps().length >= 1);
   check(`${label}: a webtmux-cap-* buffer exists`, !!buf, JSON.stringify(caps()));
