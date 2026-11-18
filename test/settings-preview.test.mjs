@@ -47,20 +47,20 @@ test('the four entries: ids, kinds, scopes, options, the range limits', () => {
   const { s } = make();
   const e = s.snapshot().entries;
   assert.deepEqual(e.map((x) => [x.id, x.kind, x.scope]), [
-    ['preview.edge', 'choice', 'shared'], ['preview.hidden', 'toggle', 'shared'],
+    ['preview.edge', 'choice', 'shared'], ['preview.placement', 'choice', 'shared'], ['preview.hidden', 'toggle', 'shared'],
     ['preview.barSize', 'range', 'shared'], ['preview.corner', 'choice', 'shared'],
   ]);
   assert.deepEqual(e[0].options, [{ value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom' }, { value: 'left', label: 'Left' }, { value: 'right', label: 'Right' }]);
   assert.equal(e[0].label, 'Pinned bar position');
   assert.ok(e[0].help && /3\/4/.test(e[0].help));
-  assert.deepEqual(e[3].options.map((o) => o.value), ['tl', 'tr', 'bl', 'br']);
-  assert.deepEqual([e[2].min, e[2].max, e[2].step, e[2].unit], [BAR_THICK_MIN, Math.floor(860 * 0.75), 1, 'px']);
+  assert.deepEqual(e[4].options.map((o) => o.value), ['tl', 'tr', 'bl', 'br']);
+  assert.deepEqual([e[3].min, e[3].max, e[3].step, e[3].unit], [BAR_THICK_MIN, Math.floor(860 * 0.75), 1, 'px']);
 });
 
 test('defaults as the preview reads them (bottom, shown, 200 px, top right)', () => {
-  assert.deepEqual(make().s.snapshot().entries.map((x) => x.value), ['bottom', false, BAR_THICK_DEFAULT, 'tr']);
+  assert.deepEqual(make().s.snapshot().entries.map((x) => x.value), ['bottom', 'mount', false, BAR_THICK_DEFAULT, 'tr']);
   const set = make({ store: { pip: { previewEdge: 'left', corner: 'bl', barSize: { 8090: { lr: 333, tb: 150 } } } } });
-  assert.deepEqual(set.s.snapshot().entries.map((x) => x.value), ['left', false, 333, 'bl']);
+  assert.deepEqual(set.s.snapshot().entries.map((x) => x.value), ['left', 'mount', false, 333, 'bl']);
 });
 
 test('the range follows the axis: its value and its limit', () => {

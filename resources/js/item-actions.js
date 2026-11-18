@@ -53,10 +53,14 @@ export const BAR_EDGE_ORDER = Object.freeze(['top', 'bottom', 'left', 'right']);
  * thickness is not the default, "Hide pinned windows" (they stay pinned; not a
  * destructive action). `act`: { move(edge), resetSize(), hide() }.
  */
-export function barActions({ edge = 'bottom', sizeChanged = false } = {}, act) {
+export function barActions({ edge = 'bottom', sizeChanged = false, float = false, floatForced = false } = {}, act) {
   const out = BAR_EDGE_ORDER.map((e) => ({
     key: `edge-${e}`, label: `Move to ${e}`, checked: e === edge, disabled: e === edge, run: () => act.move(e),
   }));
+  if (!floatForced && act.place) {
+    out.push({ key: 'place', label: float ? 'Mount beside the terminal' : 'Float over the terminal',
+      run: () => act.place(float ? 'mount' : 'float') });
+  }
   if (sizeChanged) out.push({ key: 'size-reset', label: 'Reset bar size', run: () => act.resetSize() });
   out.push({ key: 'hide', label: 'Hide pinned windows', run: () => act.hide() });
   return orderActions(out);

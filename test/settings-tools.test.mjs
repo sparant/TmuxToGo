@@ -295,6 +295,7 @@ test('Pinned bar position: Move to top / bottom / left / right, the current edge
   assert.deepEqual(e.options, [
     { value: 'top', label: 'Move to top', on: false }, { value: 'bottom', label: 'Move to bottom', on: false },
     { value: 'left', label: 'Move to left', on: true }, { value: 'right', label: 'Move to right', on: false },
+    { value: 'float', label: 'Float over the terminal' },
   ]);
 });
 
@@ -304,7 +305,7 @@ test('Pinned bar position: a choice moves the bar through the setting\'s writer;
   assert.equal(s.run('tools.pinnedBar', 'right'), true);
   assert.deepEqual(pip.calls, [['setEdge', 'right']]);
   assert.equal(store.pip.previewEdge, 'right');
-  assert.deepEqual(s.entry('tools.pinnedBar').options.map((o) => o.on === true), [false, false, false, true, false]);
+  assert.deepEqual(s.entry('tools.pinnedBar').options.map((o) => o.on === true), [false, false, false, true, false, false]);
   assert.equal(s.run('tools.pinnedBar', 'reset'), true);
   assert.deepEqual(pip.calls.at(-1), ['setBarThick', 200]);
   assert.ok(!s.entry('tools.pinnedBar').options.some((o) => o.value === 'reset'), 'at the default: no reset');

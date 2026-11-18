@@ -34,6 +34,7 @@
 // label update) never orphans a terminal.
 import { LitElement, html, css } from 'lit';
 import { Terminal } from '@xterm/xterm';
+import { pinsForced, pinsOverlay } from '../hosted-pins.js';
 import { CaptureCache, placementKey } from '../capture-cache.js';
 import { chord } from '../os.js';
 import { stateStore } from '../state-store.js';
@@ -100,6 +101,9 @@ export class WebtmuxPip extends LitElement {
     // them from the settings registry, settings/preview.js); the grip and the tiles'
     // own buttons stay: they act on what is being looked at.
     hostSettings: { type: Array },
+    // The host's profile (the bridge sets it): its `pins` field forces the bar to float
+    // (hosted-pins.js).
+    hostProfile: { type: Object },
     // A host's panelFull (full-panels.js; set by the host bridge): outside a panel
     // region the pinned windows are no bar and no corners, only a full-screen grid
     // while OPENED (_fullOpen, this tab's alone; setFullOpen).
@@ -141,6 +145,15 @@ export class WebtmuxPip extends LitElement {
       box-sizing: border-box;
       font-family: Menlo, Monaco, "Courier New", monospace;
     }
+    /* FLOATING (float|mount, hosted-pins.js): the same strip drawn OVER the terminals,
+       which keep their size (_applySpace reserves nothing). Translucent like the other
+       overlays; the bottom edge stays above the host's reserved area. */
+    .bar.on.float {
+      background: color-mix(in srgb, var(--wt-c-0e1220, #0e1220) 82%, transparent);
+      -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+      z-index: 45;
+    }
+    .bar.on.float[edge='bottom'] { bottom: calc(var(--wt-host-inset-bottom, 0px) + var(--wt-panel-pad-bottom, 0px)); }
     .bar[edge='top'] {
       top: calc(var(--wt-toolbar-h, 44px) + var(--wt-host-inset-top, 0px)); left: var(--wt-host-inset-left, 0px); right: var(--wt-host-inset-right, 0px); height: var(--bar-thick, 200px);
       border-width: 0 0 1px 0; flex-direction: row;
@@ -602,6 +615,7 @@ export class WebtmuxPip extends LitElement {
     this.mode = 'off';
     this.placement = 'normal';
     this.hostSettings = [];
+    this.hostProfile = null;
     // The bar's EDGE is a shared 'pip' pref → StateStore, as is `corner` — which is no
     // longer where "the" box lives (each pipped window names its own corner) but which
     // corner a NEW pip prefers, and how a pre-slot blob is read back. The window SET +
@@ -791,6 +805,19 @@ export class WebtmuxPip extends LitElement {
     if (!this._on || this.placement !== 'normal') return false;
     return this.fullOpen || this._wins.some((w) => w.slot === BAR);
   }
+  // The docked bar floats over the terminals (they keep their size) rather than being
+  // mounted beside them: the saved float|mount (`pip.barOverlay`), or forced by a host's
+  // `pins: 'floating'` (hosted-pins.js).
+  get barFloating() {
+    return pinsOverlay(stateStore.section('pip'), pinsForced(this.hostProfile));
+  }
+  // The float|mount value is written through here, which re-lays the bar out.
+  setBarOverlay(v) {
+    stateStore.patchSection('pip', { barOverlay: !!v });
+    this.requestUpdate();
+    this.updateComplete.then(() => { this._applySpace(); this._rescaleAll(); });
+  }
+
   // The DOCKED bar is on screen beside the terminal: not the full-screen grid (nor a
   // host's panelFull at all), not the panel region, not only corner boxes, not hidden
   // or empty. While it is, the tools list carries "Pinned bar position"
@@ -1172,7 +1199,7 @@ export class WebtmuxPip extends LitElement {
     return html`
       <link rel="stylesheet" href=${XTERM_CSS} />
       <div
-        class="bar ${bar.length || region ? 'on' : ''} ${grid ? 'paged' : ''} ${this._dragId ? 'dragging' : ''}"
+        class="bar ${bar.length || region ? 'on' : ''} ${grid ? 'paged' : ''} ${!grid && this.barFloating ? 'float' : ''} ${this._dragId ? 'dragging' : ''}"
         edge=${region ? 'region' : full ? 'full' : this.edge}
         style=${style}
         @dragover=${this._onBarDragOver}
@@ -1287,6 +1314,15 @@ export class WebtmuxPip extends LitElement {
             >${EDGE_GLYPH[e]}</button>
           `)}
         </div>
+        ${pinsForced(this.hostProfile) ? '' : html`<button
+          class="bbtn ${this.barFloating ? 'active' : ''}"
+          aria-label=${this.barFloating ? 'Mount the pinned bar beside the terminal' : 'Float the pinned bar over the terminal'}
+          @mouseenter=${(ev) => this._tip.enter(ev, this.barFloating
+            ? 'Floating over the terminal, which keeps its size. Click to mount the bar beside it (the terminal shrinks).'
+            : 'Mounted beside the terminal, which shrinks to make room. Click to float the bar over it.')}
+          @mouseleave=${() => this._tip.leave()}
+          @click=${(ev) => { ev.stopPropagation(); this._tip.leave(); settings.set('preview.placement', this.barFloating ? 'mount' : 'float'); }}
+        >${this.barFloating ? '▣' : '▤'}</button>`}
         <button
           class="bbtn hide"
           aria-label="Hide pinned windows"
@@ -1307,7 +1343,9 @@ export class WebtmuxPip extends LitElement {
     const reset = this._thickLimit(BAR_THICK_DEFAULT);
     this._itemMenu.show(anchor, {
       title: 'Pinned bar',
-      actions: barActions({ edge: this.edge, sizeChanged: this._thick !== reset }, {
+      actions: barActions({ edge: this.edge, sizeChanged: this._thick !== reset,
+        float: this.barFloating, floatForced: pinsForced(this.hostProfile) }, {
+        place: (v) => settings.set('preview.placement', v),
         move: (e) => settings.set('preview.edge', e),
         resetSize: () => settings.set('preview.barSize', this._thickLimit(BAR_THICK_DEFAULT)),
         hide: () => settings.set('preview.hidden', true),
@@ -2496,7 +2534,7 @@ export class WebtmuxPip extends LitElement {
   // floating corner box reserves nothing — that is the difference between the two.
   _applySpace() {
     const vars = { top: '0px', bottom: '0px', left: '0px', right: '0px' };
-    if (this._on && this.placement === 'normal' && !this._fullOn && this._wins.some((w) => w.slot === BAR)) vars[this.edge] = this._thick + 'px';
+    if (this._on && this.placement === 'normal' && !this._fullOn && !this.barFloating && this._wins.some((w) => w.slot === BAR)) vars[this.edge] = this._thick + 'px';
     try {
       const s = document.documentElement.style;
       s.setProperty('--wt-preview-top', vars.top);

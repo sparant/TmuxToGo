@@ -81,6 +81,7 @@ import { createPanelHost } from './panel-host.js';
 import { TOOLBAR_PLACES } from './panel-region.js';
 import { hostInput, keyEventInit, createInputHost } from './host-input.js';
 import { SIDEBAR_MODES } from './hosted-sidebar.js';
+import { PINS_MODES } from './hosted-pins.js';
 import { normalizeSection, sectionState, toggleAction, SECTIONS } from './sidebar-sections.js';
 import { fullKeyTarget, pinnedKeyAction, fullPanelsEnd, textKeys } from './full-panels.js';
 import { settings as pageSettings } from './settings-registry.js';
@@ -127,7 +128,7 @@ export const TOOLBARS = Object.freeze(['full', 'recents']);
 // full-panels.js), sidebarSections (the sidebar shown as one section: toggleSidebar's
 // { section }, setSidebar, showPanel's 'windows' / 'marks' / 'clipboard', the state
 // field sidebarSection; sidebar-sections.js).
-export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections']);
+export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode']);
 // Where the toolbar row goes while a panel region is shown: TOOLBAR_PLACES (panel-region.js).
 export { TOOLBAR_PLACES };
 // Features that need the panel host.
@@ -190,6 +191,7 @@ export const DEFAULT_PROFILE = Object.freeze({
   blocked: Object.freeze([]),
   hostInput: false,
   sidebar: 'saved',
+  pins: 'saved',
   toolbarPlace: 'terminals',
   toolbarHidden: false,
   panelOverlay: false,
@@ -272,6 +274,8 @@ function normalizeProfileV2(p) {
       : [],
     hostInput: p.hostInput === true,
     sidebar: SIDEBAR_MODES.includes(p.sidebar) ? p.sidebar : 'saved',
+    // 'floating' forces the docked pinned bar to float over the terminals (hosted-pins.js).
+    pins: PINS_MODES.includes(p.pins) ? p.pins : 'saved',
     toolbarPlace: TOOLBAR_PLACES.includes(p.toolbarPlace) ? p.toolbarPlace : 'terminals',
     // The toolbar row is not drawn and takes no room (the host shows its own row there,
     // e.g. a key row while its keyboard is up). Only `true` hides it.
@@ -467,6 +471,7 @@ export function createHostBridge({
     if (exFilterOn && manager?.expose) manager.expose.hostFilter = profile.hostExposeFilter === true;
     flag?.set(profile.hostInput);
     if (manager?.sidebar) manager.sidebar.hostProfile = profile;
+    if (manager?.pip) manager.pip.hostProfile = profile;
     // The components that draw a group's settings stop drawing the groups the host
     // has taken over (entries with inView excepted).
     if (settingsGroups && manager?.expose) manager.expose.hostSettings = profile.hostSettings;

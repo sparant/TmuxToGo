@@ -34,7 +34,8 @@
 // Copy mode and the sidebar toggle are native host buttons and toolbar buttons of their
 // own, not tools (hostControls `mode`, `sidebar`).
 
-import { previewGroup, readEdge } from './preview.js';
+import { previewGroup, readEdge, readPlacement } from './preview.js';
+import { pinsForced } from '../hosted-pins.js';
 import { BAR_EDGE_ORDER } from '../item-actions.js';
 import { BAR_THICK_DEFAULT } from '../preview-slots.js';
 
@@ -70,6 +71,10 @@ export function pinnedBarOptions(deps) {
   const pip = pipOf(deps);
   const edge = readEdge(deps);
   const out = BAR_EDGE_ORDER.map((e) => ({ value: e, label: EDGE_LABEL[e], on: e === edge }));
+  if (!pinsForced(pip?.hostProfile)) {
+    const fl = readPlacement(deps) === 'float';
+    out.push({ value: fl ? 'mount' : 'float', label: fl ? 'Mount beside the terminal' : 'Float over the terminal' });
+  }
   if (pip && Number.isFinite(pip._thick) && pip._thick !== resetSize(pip)) out.push({ value: 'reset', label: 'Reset bar size' });
   return out;
 }
@@ -219,6 +224,7 @@ export const TOOLS = Object.freeze([
           if (!pip) return false;
           return previewWrite(deps, 'preview.barSize', resetSize(pip));
         }
+        if (value === 'float' || value === 'mount') return previewWrite(deps, 'preview.placement', value);
         if (!BAR_EDGE_ORDER.includes(value)) return false;
         return previewWrite(deps, 'preview.edge', value);
       }),

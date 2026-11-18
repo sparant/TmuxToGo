@@ -1318,7 +1318,7 @@ nothing version 1 defined. This page says `bridge: 2`.
       "features": ["panelRegion", "profileEcho", "statusOpen", "blocked", "sidebarMode",
                    "toolbarPlace", "panelLastUsed", "toolbarSpan", "toolbarHidden", "overlayState",
                    "lastUsedOverlay", "panelOverlay", "viewControls", "reconnect", "lastUsedStep",
-                   "panelFull", "sidebarSections", "settings", "openSettings", "theme"],
+                   "panelFull", "sidebarSections", "pinsMode", "settings", "openSettings", "theme"],
       "theme": { "name": "linen", "dark": false, "background": "#f5efe3", "…": "…" },
       "state": { "copyMode": false, "bufferCount": 0, "sidebarOpen": false, "toolsOpen": false,
                  "previewCount": 0, "previewHidden": false, "link": "live", "panel": null,
@@ -1356,7 +1356,8 @@ nothing version 1 defined. This page says `bridge: 2`.
     terminals*), `viewControls` (`hostControls` takes `expose` and `pinned`) and `lastUsedStep`
     (the `lastUsedStep` command; see *Last used as a quick flip*), `panelFull` (the
     profile field acts; see *Full-screen panels*) and `sidebarSections` (the sidebar
-    shown as one section; see *Sidebar sections*). A page without
+    shown as one section; see *Sidebar sections*) and `pinsMode` (the `pins` profile field
+    acts; see *Pinned bar placement*). A page without
     one of them in `features` lacks it: no `profile` message, no `statusOpen` in the state
     (treat it as unknown), `blocked` is ignored (send `insets` that clear the
     obstacles instead), `sidebar` is ignored (the sidebar follows the user's saved
@@ -1440,6 +1441,7 @@ overlay; in a panel region they are the panel instead, `panel: "lastUsed"`, and 
 | `hinge` | `null` or `{ x, y, width, height }` in CSS px | `null` | with a `panelRegion`: kept empty, the terminals keep out of it too; alone, nothing |
 | `blocked` | array of `{ x, y, width, height }` in CSS px | `[]` | nothing of the page is drawn under them (see *Blocked rectangles*) |
 | `hostInput` | `true`, `false` | `false` | version 2: the app supplies the keyboard (see *Input*); only `true` turns it on |
+| `pins` | `saved`, `floating` | `saved` | `floating`: the docked pinned bar always floats over the terminals, which keep their size (see *Pinned bar placement*) |
 | `sidebar` | `saved`, `floating` | `saved` | `floating`: the windows sidebar always floats and auto-hides (see *Sidebar mode*) |
 | `hostSettings` | array of settings group ids | `[]` | feature `settings`: the page stops drawing those groups' settings, the host draws them (see *Settings*) |
 | `hostHandles` | array of capability names from the tools' `hostHandles` | `[]` | feature `hostHandles`: the host does those natively; running the tool hands it over instead (see *Settings*, "Handled by the host") |
@@ -1966,6 +1968,23 @@ side bar). Code: `resources/js/hosted-sidebar.js`.
 - *In the panel region* the field changes nothing: the sidebar fills the region and stays
   open there as before. The ⌃⌥W hint is not drawn in the region.
 
+**Pinned bar placement** (feature `pinsMode`, still `bridge: 2`). The docked pinned bar has
+the windows sidebar's float|mount choice. *Mount* (the default, as before) reserves a strip
+of the window, so every terminal and tmux window resizes when the bar is shown or hidden;
+*float* draws the bar over the terminals (translucent, above the host's insets and
+`--wt-panel-pad-bottom`), which keep their size. The user's choice is the setting
+`preview.placement` (`float`, `mount`; `shared`; stored as `pip.barOverlay`). It is also the
+bar's float|mount button, its ⋯ menu item and a choice in the tools list's *Pinned bar
+position* (`tools.pinnedBar` options `float` / `mount`). Code: `resources/js/hosted-pins.js`.
+
+- *`pins: 'floating'`*: the bar always floats, whatever is saved; the saved value is not
+  changed and applies again when the field goes back to `saved`. `preview.placement` then
+  has `applies: false` ("Always floats on this screen") and the page draws no switch. An app
+  such as the iPhone app sends it to toggle the pins without resizing tmux.
+- *`pins: 'saved'`* (the default): the saved setting applies. Only the docked bar has a
+  placement: corner boxes already float, and the panel region's grid and the full-screen grid
+  are unaffected.
+
 **Settings** (feature `settings`, still `bridge: 2`). For an app that draws the page's
 options natively (a settings dialogue): it reads every option, changes any of them, and hears
 of every change, by any route. Code: `resources/js/settings-registry.js` (the registry) and
@@ -2068,7 +2087,7 @@ same value are the same write and the same message.
   With `sidebar` in `hostSettings` none of the four switches is drawn, nor, on touch, the
   ⌃⌥W hint; the session tabs, window rows, filter, marks and buffers stay.
 - *Pinned* (group `preview`): `preview.edge` ("Pinned bar position", where the bar docks:
-  `top`, `bottom`, `left`, `right`; the value the bar's dock buttons and its touch ⋯ write), `preview.hidden` (toggle; the windows are kept), `preview.barSize` (a range in px:
+  `top`, `bottom`, `left`, `right`; the value the bar's dock buttons and its touch ⋯ write), `preview.placement` ("Pinned bar placement": `float`, `mount`; see *Pinned bar placement*), `preview.hidden` (toggle; the windows are kept), `preview.barSize` (a range in px:
   the bar's height docked top or bottom, its width left or right; `min` 80, `max` three
   quarters of the window along that axis, so both change with the edge and the window),
   `preview.corner` (where the next window floated out of the bar goes: `tl`, `tr`, `bl`, `br`);
