@@ -133,6 +133,7 @@ async function main() {
   const f2 = await bubbleAt();
   const idx2 = await sm('sm.find.index');
   check('next/prev moves the bubble with the current match', idx1 !== idx2 && !!f2 && Math.abs(f2.top - f1.top) > 4, JSON.stringify({ idx1, idx2, f1, f2 }));
+  if (process.env.VERBOSE) console.log('SCREEN', JSON.stringify(await lines()), JSON.stringify(f2), await unit((u) => u.terminal.buffer.active.viewportY));
   await tapSelector('.wt-touch-bubble button[data-action=mark]');
   await sleep(2500);
   mt = await markTexts();
