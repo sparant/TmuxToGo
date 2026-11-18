@@ -24,6 +24,7 @@ type instance struct {
 	ExeSHA    string
 	PIDNS     string
 	NetNS     string // network namespace (readlink /proc/<pid>/ns/net)
+	KeySHA    string // sha256 of its $WEBTMUX_LAUNCH_KEY, "" for none (own.go)
 	Cgroup    string
 	UptimeSec int
 	// Build is what the running file's own --version says; ExeMTime is that

@@ -138,6 +138,13 @@ for pid in $pids; do
   p EXESHA "$pid $(sha256sum /proc/$pid/exe 2>/dev/null | cut -d' ' -f1)"
   p PIDNS "$pid $(readlink /proc/$pid/ns/pid 2>/dev/null || true)"
   p NETNS "$pid $(readlink /proc/$pid/ns/net 2>/dev/null || true)"
+  # The sha256 of the sign-in key a launcher gave it (never the key itself): how
+  # a launcher knows the webtmux it started earlier for this target (own.go).
+  wtl_k=$(tr '\0' '\n' < /proc/$pid/environ 2>/dev/null | sed -n 's/^WEBTMUX_LAUNCH_KEY=//p' | head -1)
+  if [ -n "$wtl_k" ]; then
+    if command -v sha256sum >/dev/null 2>&1; then p KEYSHA "$pid $(printf %s "$wtl_k" | sha256sum | cut -d' ' -f1)"
+    else p KEYSHA "$pid $(printf %s "$wtl_k" | shasum -a 256 2>/dev/null | cut -d' ' -f1)"; fi
+  fi
   p ETIME "$pid $(ps -o etimes= -p $pid 2>/dev/null | tr -d ' ')"
   p CGROUP "$pid $(head -1 /proc/$pid/cgroup 2>/dev/null)"
   # Which build is running, asked of the running file itself: /proc/<pid>/exe
@@ -294,6 +301,10 @@ func parseProbe(out string) *probe {
 		case "PIDNS":
 			if pid, rest := splitPID(val); pid != 0 {
 				inst(pid).PIDNS = strings.TrimSpace(rest)
+			}
+		case "KEYSHA":
+			if pid, rest := splitPID(val); pid != 0 {
+				inst(pid).KeySHA = strings.TrimSpace(rest)
 			}
 		case "NETNS":
 			if pid, rest := splitPID(val); pid != 0 {

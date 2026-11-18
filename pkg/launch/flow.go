@@ -207,8 +207,54 @@ func (d *Deps) check() error {
 // user is most likely to have arranged deliberately by installing webtmux there.
 // It is gated on the version matching what this launcher expects — an unknown
 // build is not a saving, it is a debugging session six months from now.
-func resolveBinary(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, state stateFunc, adv advisor, p *probe) (*deployment, error) {
+func resolveBinary(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, state stateFunc, adv advisor, p *probe, own []instance) (*deployment, error) {
 	out := ui.Out()
+	// A webtmux this front-end started earlier for this target (own.go): the
+	// binary it ran again, or the wanted build when that one is newer.
+	updating := false
+	if len(own) > 0 && !o.forceCopy {
+		prev := own[0]
+		for _, in := range own[1:] {
+			if in.UptimeSec < prev.UptimeSec {
+				prev = in // the most recently started
+			}
+		}
+		src, _, err := resolveSourceIn(o, env, adv)
+		if err != nil {
+			return nil, err
+		}
+		digest, err := src.Digest(ctx, p.Platform)
+		if err != nil {
+			return nil, err
+		}
+		var built time.Time
+		if b, ok := src.(*bundleSource); ok {
+			built, _ = b.BuiltAt(p.Platform)
+		}
+		d, why := decideOwn(prev, digest, built)
+		if d != ownUpdate && !ownBinaryUsable(p, prev) {
+			fmt.Fprintf(out, "the webtmux this app installed earlier (%s) is no longer on %s; installing %s\n", ownName(prev), ssh.Where(), wantedName(src, p.Platform, digest))
+			d = ownUpdate
+		}
+		switch d {
+		case ownReuse, ownKeep:
+			if d == ownReuse {
+				fmt.Fprintf(out, "the webtmux this app installed earlier is running (pid %d, %s): %s, started again with this connection\n", prev.PID, ownName(prev), why)
+			} else {
+				fmt.Fprintf(out, "the webtmux this app installed earlier is running (pid %d, %s): %s; started again with this connection\n", prev.PID, ownName(prev), why)
+			}
+			dep := planDeploy(p, prev.ExeSHA)
+			dep.SkipBinary = true
+			dep.BinaryPath = prev.binaryPath()
+			if err := dep.run(ctx, ssh, p, src, false, ui.Err()); err != nil {
+				return nil, err
+			}
+			return dep, nil
+		default:
+			fmt.Fprintf(out, "updating the webtmux this app installed: %s → %s\n", ownName(prev), wantedName(src, p.Platform, digest))
+			updating = true
+		}
+	}
 	// A bundled build for this target replaces the release as what is wanted:
 	// a webtmux on the target's PATH is used only when it is that build.
 	var bundle *bundleSource
@@ -217,7 +263,9 @@ func resolveBinary(ctx context.Context, o *Options, ssh Transport, ui UI, env En
 			bundle = b
 		}
 	}
-	if bundle != nil {
+	if updating {
+		// decided above: the wanted build, whatever is on PATH
+	} else if bundle != nil {
 		if !o.forceCopy && p.WebtmuxPath != "" && bundle.m.Version != "" && versionToken(p.WebtmuxVer) == bundle.m.Version {
 			dep := planDeploy(p, "")
 			dep.SkipBinary = true
@@ -318,9 +366,23 @@ func resolveBinary(ctx context.Context, o *Options, ssh Transport, ui UI, env En
 // seen webtmux — no config, no pre-deployed binary, no systemd unit.
 func launch(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, state stateFunc, adv advisor, p *probe, cfg *targetConfig, session string) error {
 	out := ui.Out()
-	dep, err := resolveBinary(ctx, o, ssh, ui, env, state, adv, p)
+	own := ownInstances(p.Instances, cfg.AuthKey)
+	dep, err := resolveBinary(ctx, o, ssh, ui, env, state, adv, p, own)
 	if err != nil {
 		return err
+	}
+	// The webtmux this front-end started for this target earlier (own.go) is
+	// stopped now, at connect time, so its socket or port is free for the one
+	// tied to this connection. Nobody else had a page on it.
+	if len(own) > 0 {
+		pids := make([]string, len(own))
+		for n, in := range own {
+			pids[n] = fmt.Sprint(in.PID)
+		}
+		fmt.Fprintf(out, "stopping the webtmux this app started earlier (pid %s)\n", strings.Join(pids, ", "))
+		if _, errOut, err := ssh.Run(ctx, stopOwnCommand(own, cfg.AuthKey)); err != nil {
+			return fmt.Errorf("stopping the webtmux this app started earlier: %v\n%s", err, strings.TrimSpace(errOut))
+		}
 	}
 
 	// Base session creation is its own one-shot command, run BEFORE webtmux
