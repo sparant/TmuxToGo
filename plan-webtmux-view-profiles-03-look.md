@@ -1,0 +1,136 @@
+# plan-2026-11-18-webtmux-view-profiles-03-look — theme, font and bottom-bar choices live in the view profile
+
+**Status:** NOT STARTED — 0 of 10 tasks — 2026-11-18
+**Kind:** subplan of plan-webtmux-view-profiles.md
+**ETA:** T+4h 30m (work 4h 30m); launch: not launched
+
+## Problem
+
+See the master's `## Problem`. Specific to this subplan: six look settings are read from and
+written to the browser's `localStorage` through an injectable `storage` argument whose default
+is `globalThis.localStorage`: font size (`font-size.js`), theme, weight and letter spacing
+(`term-theme.js`), font family (`font-family.js`), bottom bar (`bottom-bar.js`). They are not in
+any profile, are lost when the app is reinstalled, and a change on one device never reaches
+another device of the same profile.
+
+## Solution
+
+Delivers the `look` section of the profile blob, as `plan-artifacts/view-profiles/design.md` § 2
+and § 6 (third bullet) describe:
+
+- `resources/js/look-storage.js`: an object with `getItem`, `setItem`, `removeItem` backed by
+  `stateStore` section `look`, used as the default `storage` of the six modules' load and save
+  functions.
+- A one-time copy of this browser's existing values into the profile.
+- When another device of the same profile changes a look value, this page applies it without a
+  reload.
+
+## Design
+
+Read `plan-artifacts/view-profiles/design.md` first. Additional rules:
+
+- `lookStorage` handles exactly these keys: `FONT_SIZE_KEY`, `THEME_KEY`, `FONT_WEIGHT_KEY`,
+  `LETTER_SPACING_KEY`, `FONT_FAMILY_KEY`, `BOTTOM_BAR_KEY` (import the constants). Values are
+  stored under the same key names inside `look`, as the same strings `localStorage` held.
+  `getItem` returns `null` for an absent or `null` field; `removeItem` writes `null`.
+- Until `look.migrated === 1`, `getItem` answers from the real `localStorage` (so the first
+  paint after the upgrade keeps this browser's look). `setItem` and `removeItem` always write
+  the profile. Any other key goes straight to the real `localStorage`.
+- Migration, on `stateStore.onFirstLoad`: if `look.migrated !== 1`, copy each of the six keys
+  that is present in `localStorage` and absent in `look`, and set `migrated: 1`, in one
+  `patchSection`. The `localStorage` values are left in place.
+- The six modules stay free of other imports except `look-storage.js`; their tests already pass
+  a `storage` and do not change. Every call site that passes no `storage` then uses the profile
+  (list them with
+  `grep -rnE "load(FontSize|Theme|Weight|Spacing|FontFamily|BottomBar)|save(FontSize|Theme|Weight|Spacing|FontFamily|BottomBar)|setBottomBar|lookOptions" resources/js`).
+  Call sites that name `globalThis.localStorage` themselves (`settings/sidebar.js:84-88`,
+  `settings/terminal.js:65`) switch to `lookStorage`.
+- Applying a remote change: in `split-manager.js`, split each setter (`setTermTheme`,
+  `setFontWeight`, `setLetterSpacing`, the font size setter near `:3904`, the font family setter
+  near `:3917`) into "save" and "apply". A `stateStore.subscribe` listener keeps the last applied
+  `look` (compared as JSON) and, when a change arrives from another client, calls the apply
+  halves only. For the bottom bar dispatch `BOTTOM_BAR_EVENT` on `window`, as `setBottomBar` does.
+- The theme the host is told: `host-bridge.js:1056` listens for the `storage` event to notice a
+  theme change. Add the same check to the look listener so a hosted page posts `theme` after a
+  remote change. Keep the `storage` listener (it still fires before migration).
+- `settings/terminal.js` and `settings/sidebar.js` entries keep their ids and their scope
+  `device`; the registry is told of a remote change through its existing `stateStore.subscribe`.
+
+## Done when
+
+- `node --test test/` passes with new `test/look-storage.test.mjs`: the six keys round-trip;
+  other keys pass through; reads before and after migration; migration copies only what is
+  absent; a second run of the migration changes nothing; storage that throws.
+- `make sync-assets && make verify-assets` is clean; `go test ./...` unchanged and green.
+- `verify-view-profiles.js` part "look" passes: A and B (plain) and C (hosted). A context that
+  had theme and font size in `localStorage` before its first load keeps them and they appear in
+  `@wt_state_desktop-default` under `look`; a theme and a font size set in A apply in B within
+  3 s without a reload (read the terminal's computed font size and the theme's background) and
+  do not change C; a bottom-bar pick in A shows the bar in B. `BREAK=look` (the default storage
+  is `localStorage` again) makes the part fail.
+- `verify-host-theme.js`, `verify-host-settings.js` and the drivers named by
+  `grep -lE "font-size|fontSize|theme|bottom-bar|bottomBar" screenshots/harness/verify-*.js`
+  pass as in a baseline taken in 0.2.
+
+## Next
+
+0.1 (gate and worktree). Waits on subplan 01 landing. 2026-11-18.
+
+## Dependencies
+
+- Subplan 01 is on `local-main`: `git -C /workspace/webtmux show local-main:plan-webtmux-view-profiles-01-profile-state.md | grep -q '^\*\*Status:\*\* COMPLETE'`.
+- Independent of subplans 02 and 04 (shared file `split-manager.js`; additive, rebase if second).
+
+## Worktree
+
+`/workspace/webtmux-vp-look`, branch `feat/vp-look` from `local-main`:
+`git -C /workspace/webtmux worktree add /workspace/webtmux-vp-look -b feat/vp-look local-main`.
+Stop if creation fails.
+
+## Phases
+
+### Phase 0 — Setup (sonnet; stop line: gate passed, worktree and baseline exist; ends T+45m)
+
+- [ ] 0.1 (P0, work 15m, T+15m) Run the dependency gate; create the worktree and branch; record the `node --test test/` count. Stop if the gate or the worktree fails.
+- [ ] 0.2 (P0, work 30m, T+45m) Build `webtmux-test`; run, detached, the drivers named in the last `## Done when` item; write `plan-artifacts/view-profiles/baseline-03.txt` and commit it.
+
+### Phase 1 — Storage (sonnet; stop line: node tests green; ends T+2h)
+
+- [ ] 1.1 (P0, work 40m, T+1h 25m) `look-storage.js` and `test/look-storage.test.mjs` (the store is injectable for the tests; the page's `lookStorage` uses `stateStore`).
+- [ ] 1.2 (P0, work 35m, T+2h) The six modules' default `storage` becomes `lookStorage`; the two settings files use it; the migration is wired to `stateStore.onFirstLoad`. Run the whole node suite.
+
+### Phase 2 — Apply remote changes (sonnet; stop line: two browsers follow each other by hand; ends T+3h 15m)
+
+- [ ] 2.1 (P0, work 45m, T+2h 45m) Split the five setters in `split-manager.js` into save and apply; the look listener; the bottom-bar event.
+- [ ] 2.2 (P0, work 30m, T+3h 15m) Hosted theme: the bridge posts `theme` after a remote look change; a case in `test/host-bridge.test.mjs`. The toolbar's displayed values (`components/toolbar.js:1993-2000`) refresh after a remote change.
+
+### Phase 3 — Verify (sonnet; stop line: driver part passes and breaks on demand; ends T+4h 15m)
+
+- [ ] 3.1 (P0, work 40m, T+3h 55m) Part "look" and `BREAK=look` in `verify-view-profiles.js`; `make sync-assets && make verify-assets`; build and run.
+- [ ] 3.2 (P0, work 20m, T+4h 15m) Re-run the 0.2 list, detached; fix what regressed. README "View profiles": the look settings are part of a profile; two screens that need different sizes use two names.
+
+### Phase 4 — Land (sonnet, then the operator; ends T+4h 30m)
+
+- [ ] 4.1 (P0, work 10m, T+4h 25m) All of `## Done when` checked; rebase on `local-main` (test the exit status, no pipe); re-run node tests.
+- [ ] 4.2 (P0, work 5m, T+4h 30m) Mark the plan COMPLETE and commit. The operator re-verifies and lands with `/workspace/scripts/git-merge-worktree.sh /workspace/webtmux-vp-look --target local-main --remove`.
+
+## Trade-offs and decisions
+
+- A storage-shaped adapter, not new getters in every caller: the six modules and their about
+  sixty call sites keep their signatures, and their unit tests stay as they are.
+- Font size is in the profile too (user leaning, 2026-11-18). The comment at the top of
+  `font-size.js` and of `bottom-bar.js` says "this browser only": rewrite both to say the value
+  belongs to the view profile and why (the profile is per platform; name a second profile for a
+  second screen).
+- The first device to migrate a profile sets its look; a second device's differing local values
+  are not copied over it. The second device can re-pick, or use its own name.
+
+## Risks and open questions
+
+- A remote font-size change resizes this page's tmux windows. That is the meaning of sharing a
+  profile; the driver checks it happens once and settles (no resize loop between A and B: after
+  the change both report the same size for 3 s).
+
+## Status log
+
+- 2026-11-18: written. Not started.
