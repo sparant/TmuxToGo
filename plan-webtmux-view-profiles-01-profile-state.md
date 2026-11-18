@@ -1,6 +1,6 @@
 # plan-2026-11-18-webtmux-view-profiles-01-profile-state — one state option per view profile, chosen by the page at connect
 
-**Status:** IN PROGRESS — 12 of 16 tasks — 2026-11-18
+**Status:** IN PROGRESS — 13 of 16 tasks — 2026-11-18
 **Kind:** subplan of plan-webtmux-view-profiles.md
 **ETA:** T+8h (work 7h 15m, wait 45m); launch: not launched
 
@@ -56,7 +56,7 @@ Read `plan-artifacts/view-profiles/design.md` first. Additional rules for this s
 
 ## Next
 
-0.3 baseline (detached; verify, record and commit) then STOP before 3.3 (another model does 3.3 and the landing). 2026-11-18.
+STOP: 3.3 (re-run the baseline driver list on this branch; opus), then phase 4. 2026-11-18.
 
 ## Dependencies
 
@@ -77,7 +77,7 @@ Stop if creation fails.
 
 - [x] 0.1 (P0, work 5m, T+5m; actual T+5m) Run the dependency check; create the worktree and branch; stop if either fails.
 - [x] 0.2 (P0, work 10m, T+15m; actual T+15m) Record `node --test test/` pass count and the `go test ./...` result in the status log.
-- [ ] 0.3 (P0, wait 45m, T+1h) Build `webtmux-test` (sync `bindata/` first) and run, detached, every driver named by `grep -lE "__webtmuxHostInit|messageHandlers|wt_state" screenshots/harness/verify-*.js`; write `<driver> PASS|FAIL` lines to `plan-artifacts/view-profiles/baseline-01.txt` and commit it.
+- [x] 0.3 (P0, wait 45m, T+1h; actual T+1h) Build `webtmux-test` (sync `bindata/` first) and run, detached, every driver named by `grep -lE "__webtmuxHostInit|messageHandlers|wt_state" screenshots/harness/verify-*.js`; write `<driver> PASS|FAIL` lines to `plan-artifacts/view-profiles/baseline-01.txt` and commit it.
 
 ### Phase 1 — Server (sonnet; stop line: `go test ./...` green; ends T+2h 30m)
 
@@ -126,3 +126,4 @@ Stop if creation fails.
 - 2026-11-18: phase 1 done on `feat/vp-state`: 0.1 worktree; 0.2 baselines node 1445 pass / 0 fail, go vet + go test ./... green; 1.1–1.3 server: init fields, `sanitizeProfileKey`, `SetStateProfile`/`StateOption`, own → seed → `@wt_state` read with `stateFrom`, `TmuxSetState` writes the own option. Go tests: no-profile commands identical, own, seed, `@wt_state`, none, invalid JSON, and a real-tmux round trip. 1.3 uses an optional `StateOption()` interface assertion in `webtty`, so the `TmuxController` interface and the existing test fakes are unchanged.
 - 2026-11-18: phase 2 done: `view-profile.js`, `StateStore` options (keyed cache, first-boot fallback, claim), `Profile`/`ProfileSeed` on every unit's init, `layout.stateFrom` passed to `load`, `hello.viewProfile` + feature `viewProfile`, README. node 1445 -> 1466 pass, 0 fail. Deviations: (a) feature `viewProfile` is appended to `FEATURES`, so two existing hello assertions in `test/host-bridge.test.mjs` (the full-hello `deepEqual` at the first hello test and the panel-region features list) gain the new feature/field; unavoidable since hello gains a field, no other existing test edited. (b) `createHostBridge` takes an optional `vp` (default the page singleton) so tests can inject a profile. (c) message letter `'f'` is not used here (subplan 02).
 - 2026-11-18: phase 3: 3.1 `screenshots/harness/state-option.js` and the seven drivers that named `@wt_state` in code now use it (hosted for panel-last-used, panel-region, view-swap; plain for guards, preview-bar-resize, state-sync; host-input clears the hosted option, and for its as-before page also the plain one and `@wt_state`); `boot-tmux.sh` prints `@wt_state_desktop-default`. 3.2 `verify-view-profiles.js` (17 checks, contexts A, B plain, C hosted stub, D `?viewProfile=work`; C and D seeded from desktop-default via the seed storage key; the old `@wt_state` holds a marker blob that seeds A and must stay byte-identical) passes, and fails with `BREAK=profile` (6 checks fail). Not run yet: the seven edited drivers (3.3).
+- 2026-11-18: 0.3 baseline on the base commit `e7de86c` (a copy of the tree, assets synced, binary built in docker): 58 drivers, 58 PASS, 0 FAIL, no known failures; `plan-artifacts/view-profiles/baseline-01.txt`. Run from a copy because the working tree changes while it runs. Implementer session stops here, before 3.3.
