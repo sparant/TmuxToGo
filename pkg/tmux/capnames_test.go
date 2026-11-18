@@ -95,11 +95,11 @@ func TestReaderSnapshotStoredKeepsTheBufferAndReadsItBack(t *testing.T) {
 	}
 	// -b and show-buffer, in one command list, and no -p on the stored capture.
 	joined := strings.Join(f.calls[0], " ")
-	if !strings.Contains(joined, "-b "+name) || !strings.Contains(joined, "show-buffer -b "+name) {
-		t.Fatalf("snapshot list: %s", joined)
+	if !strings.Contains(joined, "-J -S - -b "+name) || !strings.Contains(joined, "capture-pane -p -e -J -S -") {
+		t.Fatalf("snapshot list must store and print: %s", joined)
 	}
-	if strings.Contains(joined, "-J -S - -b") && strings.Contains(joined, "-p -e -J -S - -b") {
-		t.Fatalf("the stored capture must not print: %s", joined)
+	if strings.Contains(joined, "show-buffer") {
+		t.Fatalf("tmux 3.2 cannot show-buffer after display-message in a list: %s", joined)
 	}
 	if _, err := s.ReaderSnapshotStored("@4", "%7", "buffer0"); err == nil {
 		t.Fatal("a non-capture name must be refused")

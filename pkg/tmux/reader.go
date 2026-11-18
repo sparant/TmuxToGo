@@ -266,8 +266,8 @@ func (s *CaptureStore) ReaderSnapshot(windowID, paneID string) (ReaderShot, erro
 // ReaderSnapshotStored is ReaderSnapshot that also keeps the buffer in tmux, as
 // the paste buffer `name` (a capture name, see capnames.go): the same -e -J
 // capture-pane, aimed at the buffer with -b instead of at stdout with -p, then
-// read back with show-buffer in the SAME command list so the two cannot differ.
-// This path has no argv cap, so a whole scrollback fits. An existing buffer of
+// taken again to stdout in the SAME command list, so the buffer and what the
+// reader draws cannot differ. This path has no argv cap, so a whole scrollback fits. An existing buffer of
 // that name is replaced (a re-read).
 func (s *CaptureStore) ReaderSnapshotStored(windowID, paneID, name string) (ReaderShot, error) {
 	if _, _, _, ok := ParseCaptureName(name); !ok {
@@ -287,7 +287,11 @@ func (s *CaptureStore) readerSnapshot(windowID, paneID, name string) (ReaderShot
 	}
 	last := []string{"capture-pane", "-p", "-e", "-J", "-S", "-", "-t", target}
 	if name != "" {
-		last = []string{"capture-pane", "-e", "-J", "-S", "-", "-b", name, "-t", target, ";", "show-buffer", "-b", name}
+		// The same capture twice in one list, once to stdout and once into the
+		// buffer. Not capture-pane -b then show-buffer: tmux 3.2 fails a
+		// show-buffer that follows a display-message in a list ("Bad file
+		// descriptor"), and a list is what keeps the read to one moment.
+		last = append([]string{"capture-pane", "-e", "-J", "-S", "-", "-b", name, "-t", target, ";"}, last...)
 	}
 	args := []string{
 		"display-message", "-p", "-t", target, readerFormat, ";",
