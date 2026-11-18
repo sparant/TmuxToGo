@@ -65,6 +65,21 @@ export function gridLabel(n) {
 export const KBD_WIDE = 700;
 export const KBD_ONE_ROW = 240;
 
+/**
+ * How much of Exposé's box the keyboard hides, counted ONCE. `boxBottom`/`boxHeight` are the
+ * box's layout-viewport bottom and height, `kbdTop` the keyboard's top in the same
+ * coordinates (visualViewport offsetTop + height), `padBottom` the box's bottom padding
+ * WITHOUT any keyboard allowance (a host that lifted or inset the page already clears the
+ * keyboard through it). `overlap` is the keyboard's overlap with the box; `extra` is the
+ * padding still to add (0 when the existing padding already clears the keyboard); `covered`
+ * is what the grid is laid out around (the overlap when it still bites, else 0).
+ */
+export function keyboardCover({ boxBottom = 0, boxHeight = 0, kbdTop = 0, padBottom = 0 } = {}) {
+  const overlap = Math.min(Math.max(0, boxBottom - kbdTop), Math.max(0, boxHeight));
+  const extra = Math.max(0, overlap - Math.max(0, padBottom));
+  return { overlap, extra, covered: extra > 0 ? overlap : 0 };
+}
+
 const positive = (v) => Number.isFinite(v) && v > 0;
 
 /** True when a box of width × height is a "half" of a viewWidth × viewHeight window. */

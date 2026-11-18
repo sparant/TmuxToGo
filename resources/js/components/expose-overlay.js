@@ -23,7 +23,7 @@ import { stateStore } from '../state-store.js';
 import { settings } from '../settings-registry.js';
 import { xtermTheme, loadTheme } from '../term-theme.js';
 import { keyboardUp } from '../keyboard-follow.js';
-import { GRID_SIZES, DEFAULT_GRID, normalizeGrid, gridLabel, gridShape } from '../expose-density.js';
+import { GRID_SIZES, DEFAULT_GRID, normalizeGrid, gridLabel, gridShape, keyboardCover } from '../expose-density.js';
 import { exposeCompact, exposeNonDefault, EXPOSE_DEFAULTS } from '../expose-compact.js';
 import { fullBox } from '../full-panels.js';
 import {
@@ -589,6 +589,7 @@ class WebtmuxExpose extends LitElement {
     };
     this._box = { w: 0, h: 0 };
     this._kbd = 0;
+    this._kbdPad = 0;
     this.hostProfile = null;   // the host's profile (host-bridge.js): _placeClear
     this._coarse = coarsePointer();
     this._sheet = false;
@@ -943,14 +944,22 @@ class WebtmuxExpose extends LitElement {
   _measureKbd() {
     const vv = globalThis.visualViewport;
     const backdrop = this.renderRoot?.querySelector?.('.backdrop');
-    let covered = 0;
+    let covered = 0, extra = 0;
     if (this.open && vv && backdrop && !(vv.scale > 1.01)
         && keyboardUp(globalThis.innerHeight || 0, vv.height)) {
-      covered = Math.max(0, Math.round(backdrop.getBoundingClientRect().bottom - (vv.offsetTop + vv.height)));
+      const r = backdrop.getBoundingClientRect();
+      const pad = parseFloat(getComputedStyle(backdrop).paddingBottom) || 0;
+      const c = keyboardCover({
+        boxBottom: r.bottom, boxHeight: r.height, kbdTop: vv.offsetTop + vv.height,
+        padBottom: pad - this._kbdPad,
+      });
+      covered = Math.round(c.covered);
+      extra = Math.round(c.extra);
     }
-    if (covered === this._kbd) return;
+    if (covered === this._kbd && extra === this._kbdPad) return;
     this._kbd = covered;
-    backdrop?.style.setProperty('--wt-ex-kbd', `${covered}px`);
+    this._kbdPad = extra;
+    backdrop?.style.setProperty('--wt-ex-kbd', `${extra}px`);
     requestAnimationFrame(() => { this._fitRows(); for (const rec of this._tiles) this._rescale(rec); });
   }
 
@@ -1005,6 +1014,7 @@ class WebtmuxExpose extends LitElement {
     window.removeEventListener('pointerdown', this._onPointer, true);
     globalThis.visualViewport?.removeEventListener?.('resize', this._onKbd);
     this._kbd = 0;
+    this._kbdPad = 0;
     this.renderRoot?.querySelector?.('.backdrop')?.style.removeProperty('--wt-ex-kbd');
     if (this._onClear) {
       window.removeEventListener('resize', this._onClear);

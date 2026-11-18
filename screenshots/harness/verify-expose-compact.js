@@ -1013,12 +1013,50 @@ async function keyboardPart(browser, errors) {
   }
 }
 
+// The keyboard counted ONCE in an app that already cleared it (the user's phone, 2026-11-18:
+// the tiles were squashed into a 20 px strip). Two hosted shapes: the host insets the page
+// by the keyboard's height while the page still spans the screen (the visualViewport shrinks
+// as well), and the host resizes the page itself to the area above the keyboard (the
+// visualViewport equals it). Either way the tiles fill what shows.
+async function hostedKeyboardPart(browser, errors) {
+  const KB = 300;
+  for (const [label, vp, shortened, profile] of [
+    ['hosted-inset', { width: 382, height: 678 }, false, { ...CLOSED, insets: { top: 0, right: 0, bottom: KB, left: 0 } }],
+    ['hosted-lifted', { width: 382, height: 678 }, true, CLOSED],
+  ]) {
+    const { ctx, page } = await newPage(browser, TOUCH(vp), profile, errors, { host: true });
+    const area = vp.height - KB;
+    if (shortened) await page.setViewportSize({ width: vp.width, height: area });
+    await page.evaluate((h) => {
+      const t = new EventTarget();
+      const fake = Object.assign(t, { height: h, offsetTop: 0, offsetLeft: 0, scale: 1, width: innerWidth });
+      Object.defineProperty(window, 'visualViewport', { value: fake, configurable: true });
+      fake.dispatchEvent(new Event('resize'));
+    }, area);
+    await page.evaluate(() => window.splitManager.expose.openOverlay());
+    await sleep(600);
+    await setExpose(page, DEFAULTS);
+    await sleep(1000);
+    const v = await page.evaluate(() => {
+      const g = window.splitManager.expose.renderRoot.querySelector('.grid');
+      const r = g.getBoundingClientRect();
+      const tiles = [...g.children].map((c) => Math.round(c.getBoundingClientRect().height));
+      return { bottom: r.bottom, gridH: r.height, tiles, layout: window.splitManager.expose.layout };
+    });
+    check(`${label}: 2x2 with the keyboard up (layout ${v.layout})`, v.layout === '2x2', JSON.stringify(v));
+    check(`${label}: tiles fill the box, not a strip (grid ${Math.round(v.gridH)} px, tiles ${v.tiles.slice(0, 4)})`, v.gridH > 200 && v.tiles.length > 0 && v.tiles.slice(0, 4).every((h) => h > 80), JSON.stringify(v));
+    check(`${label}: the grid ends above the keyboard (${Math.round(v.bottom)} <= ${area})`, v.bottom <= area + 1, JSON.stringify(v));
+    await page.screenshot({ path: `${SHOTS}/expose-kbd-${label}.png` });
+    await ctx.close();
+  }
+}
+
 (async () => {
   fs.mkdirSync(SHOTS, { recursive: true });
   const browser = await chromium.launch();
   const errors = [];
   const only = process.env.PARTS ? process.env.PARTS.split(',') : null;
-  const parts = [['region', regionPart], ['hosted', hostedPart], ['halftall', halfTallPart], ['small', smallPart], ['keyboard', keyboardPart], ['camera', cameraPart], ['phone', phonePart], ['desk', deskPart],
+  const parts = [['region', regionPart], ['hosted', hostedPart], ['halftall', halfTallPart], ['small', smallPart], ['keyboard', keyboardPart], ['hostedkbd', hostedKeyboardPart], ['camera', cameraPart], ['phone', phonePart], ['desk', deskPart],
     ['tiles', tilesPart], ['phonetiles', phoneTilesPart], ['desktiles', deskTilesPart]];
   for (const [name, fn] of parts) {
     if (only && !only.includes(name)) continue;

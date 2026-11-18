@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   GRID_SIZES, DEFAULT_GRID, normalizeGrid, HALF_BELOW, gridLabel, isHalfBox, gridShape,
-  isSmallBox, KBD_WIDE, KBD_ONE_ROW, SMALL_SHORT, SMALL_LONG, HALF_SMALL_SHORT, HALF_SMALL_AREA,
+  isSmallBox, keyboardCover, KBD_WIDE, KBD_ONE_ROW, SMALL_SHORT, SMALL_LONG, HALF_SMALL_SHORT, HALF_SMALL_AREA,
 } from '../resources/js/expose-density.js';
 
 test('Exposé opens at 3×3 unless told otherwise', () => {
@@ -169,4 +169,17 @@ test('keyboard down (covered 0 or unmeasured) is the normal grid', () => {
   assert.deepEqual(gridShape(3, { ...b, covered: 0 }), gridShape(3, b));
   assert.deepEqual(gridShape(3, { ...b, covered: NaN }), { cols: 3, rows: 3 });
   assert.deepEqual(gridShape(3, { covered: 200 }), { cols: 3, rows: 3 });
+});
+
+test('keyboardCover counts the keyboard once', () => {
+  // browser: keyboard over the bottom of the box, only the small padding clears it
+  assert.deepEqual(keyboardCover({ boxBottom: 678, boxHeight: 678, kbdTop: 378, padBottom: 10 }), { overlap: 300, extra: 290, covered: 300 });
+  // host inset the page by the keyboard (padding already 300+): nothing more to add
+  assert.deepEqual(keyboardCover({ boxBottom: 678, boxHeight: 678, kbdTop: 378, padBottom: 340 }), { overlap: 300, extra: 0, covered: 0 });
+  // host lifted the page: the keyboard is below the box
+  assert.deepEqual(keyboardCover({ boxBottom: 378, boxHeight: 378, kbdTop: 378, padBottom: 10 }), { overlap: 0, extra: 0, covered: 0 });
+  // never more than the overlap, never more than the box
+  assert.equal(keyboardCover({ boxBottom: 500, boxHeight: 400, kbdTop: -50, padBottom: 0 }).overlap, 400);
+  assert.equal(keyboardCover({ boxBottom: 678, boxHeight: 678, kbdTop: 378, padBottom: 10 }).extra <= 300, true);
+  assert.deepEqual(keyboardCover({}), { overlap: 0, extra: 0, covered: 0 });
 });

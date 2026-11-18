@@ -99,6 +99,21 @@ async function open(browser, profile, errors) {
   await cmd(page, 'exposeFilterSet', { query: '' });
   d = await until(() => dom(page), (v) => v.tiles === all);
   check('an empty phrase shows every tile again', d.tiles === all, JSON.stringify(d));
+  // The app sends exposeFilterSet on every keystroke: the tiles shrink live, and the ones left
+  // are real tiles (not squashed into a strip), the phrase readout following the text.
+  const tileHs = () => page.evaluate(() => [...(document.querySelector('webtmux-expose')?.shadowRoot?.querySelectorAll('.grid .tile') || [])]
+    .map((t) => Math.round(t.getBoundingClientRect().height)).filter((h) => h > 0));
+  await cmd(page, 'exposeFilterSet', { query: 'e' });
+  d = await until(() => dom(page), (v) => v.tiles > 0 && v.tiles < all && v.askText.includes('e'));
+  const n1 = d.tiles;
+  let hs = await tileHs();
+  check(`typing "e": tiles shrink ${all} -> ${n1}, each taller than 80 px`, n1 > 0 && n1 < all && hs.every((h) => h > 80), JSON.stringify({ all, n1, hs }));
+  await cmd(page, 'exposeFilterSet', { query: 'er' });
+  d = await until(() => dom(page), (v) => v.tiles > 0 && v.tiles < n1 && v.askText.includes('er'));
+  hs = await tileHs();
+  check(`typing "er": tiles shrink ${n1} -> ${d.tiles}, phrase updated, tiles taller than 80 px`, d.tiles > 0 && d.tiles < n1 && d.askText.includes('er') && hs.every((h) => h > 80), JSON.stringify({ n1, d, hs }));
+  await cmd(page, 'exposeFilterSet', { query: '' });
+  d = await until(() => dom(page), (v) => v.tiles === all);
   const i0 = (await st(page))?.exposeFilter?.index;
   await cmd(page, 'exposeFilterMove', { delta: -1 });
   s = await until(() => st(page), (v) => v?.exposeFilter?.index === i0 - 1);
