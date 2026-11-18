@@ -69,7 +69,7 @@ const look = (page) => page.evaluate(() => {
     open: !sb.collapsed, section: sb.section || null,
     title: sr.querySelector('.full-title')?.textContent || '',
     windows: vis('.window-tab[data-win]'), sessions: vis('.session-tab'),
-    marksH: vis('.marks-h'), marks: vis('.mark-row'), marksEmpty: [...sr.querySelectorAll('.mempty')].map((e) => e.textContent.trim()).join(' '),
+    marksH: vis('.marks-h'), marksTitle: sr.querySelector('.marks-h')?.textContent?.trim() || '', marks: vis('.mark-row'), marksEmpty: [...sr.querySelectorAll('.mempty')].map((e) => e.textContent.trim()).join(' '),
     clip: vis('.clipboard'), clipH: vis('.clip-h'), clipEmpty: sr.querySelector('.section-empty')?.textContent || '',
     view: vis('.view-row'),
     box: { x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) },
@@ -85,20 +85,23 @@ async function fullCase(browser, errors) {
   check('hello lists sidebarSections and setSidebar; state.sidebarSection null while closed',
     hello?.features?.includes('sidebarSections') && hello?.commands?.includes('setSidebar') && hello?.state?.sidebarSection === null, JSON.stringify(hello?.state));
   const allEmpty = await page.evaluate(() => window.splitManager.sidebar.marks?.length === 0);
-  for (const [section, title] of [['windows', 'Windows'], ['marks', 'Marks'], ['clipboard', 'Clipboard']]) {
+  for (const [section, title] of [['windows', 'Windows'], ['marks', 'Captures'], ['clipboard', 'Clipboard']]) {
     check(`full screen: setSidebar on '${section}' answers true`, (await cmd(page, 'setSidebar', { open: true, section })) === true);
     await sleep(700);
     const l = await look(page);
     const st = await state(page);
     const alone = section === 'windows' ? l.windows && !l.marksH && !l.clip
-      : section === 'marks' ? !l.windows && !l.sessions && !l.clip && (l.marks || /No marks yet/.test(l.marksEmpty))
+      : section === 'marks' ? !l.windows && !l.sessions && !l.clip && (l.marks || /No captures yet/.test(l.marksEmpty))
         : !l.windows && !l.sessions && !l.marksH && !l.marks && l.clip;
     check(`full screen, ${section}: alone under the heading "${title}", covering the display; state says '${section}'`,
       l.open && l.title === title && alone && !l.view && l.box.width === 382 && l.box.height === 678 && st.sidebarSection === section,
       JSON.stringify({ l, st: st.sidebarSection }));
     if (section === 'marks') {
-      check('full screen, marks: no section heading twice (the head says Marks)', !l.marksH, JSON.stringify(l));
-      if (allEmpty) check('full screen, marks: the empty state ("No marks yet" and how to make one)', /No marks yet/.test(l.marksEmpty) && /marks the line/.test(l.marksEmpty), l.marksEmpty);
+      check('full screen, marks: no section heading twice (the head says Captures)', !l.marksH, JSON.stringify(l));
+      if (allEmpty) {
+        check('full screen, marks: the empty state ("No captures yet", how to capture and to mark, on touch the reader\'s ⚑ and no chord)',
+          /No captures yet/.test(l.marksEmpty) && /reader \(≣\)/.test(l.marksEmpty) && /⚑/.test(l.marksEmpty) && !/Ctrl|Alt/.test(l.marksEmpty), l.marksEmpty);
+      }
       await page.screenshot({ path: '/src/screenshots/verify/sidebar-section-marks.png' });
     }
     if (section === 'clipboard') {
@@ -130,6 +133,7 @@ async function fullCase(browser, errors) {
   await sleep(700);
   l = await look(page);
   check('toggleSidebar with no argument (an older host): everything — windows, marks and clipboard, heading "Windows"', l.open && l.windows && l.marksH && l.clip && l.title === 'Windows' && (await state(page)).sidebarSection === 'all', JSON.stringify(l));
+  check('…and with everything the sidebar\'s own list heading still says Marks', l.marksTitle.startsWith('Marks'), l.marksTitle);
   await cmd(page, 'toggleSidebar');
   await page.evaluate(() => { for (const m of [...(window.splitManager.marks?.marks || [])]) window.splitManager.removeMark?.(m.id); });
   await sleep(300);
@@ -145,7 +149,7 @@ async function regionCase(browser, errors) {
     await sleep(600);
     const l = await look(page);
     const st = await state(page);
-    const ok = name === 'marks' ? !l.windows && !l.clip && (l.marks || /No marks yet/.test(l.marksEmpty))
+    const ok = name === 'marks' ? !l.windows && !l.clip && (l.marks || /No captures yet/.test(l.marksEmpty)) && l.marksTitle.startsWith('Captures')
       : name === 'clipboard' ? !l.windows && !l.marksH && l.clip
         : name === 'windows' ? l.windows && !l.marksH && !l.clip
           : l.windows && l.marksH && l.clip;

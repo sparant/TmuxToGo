@@ -25,6 +25,8 @@ import { copyBuffers } from '../copy-buffer-store.js';
 import { previewText, entryMeta, isEmptyEntry, PREVIEW_CHARS } from '../copy-buffers.js';
 import { KIND, clipItem, markItem } from '../view-item.js';
 import { markGroups } from '../mark-groups.js';
+import { CAPTURES_TITLE, capturesEmpty } from '../sidebar-sections.js';
+import { isCoarsePointer } from '../touch-bubble.js';
 
 // How much of a buffer the hover hint shows. Far more than the row's one-line
 // preview — the hint is where you go when the preview wasn't enough to tell two
@@ -459,11 +461,13 @@ export class SidebarCopy {
   // The section below the windows: `groups` are the windows' captures and marks to
   // list here — every one in the default view, and in the tree those whose window
   // has no row on screen. `placed`: how many the tree lists beneath their windows.
-  renderMarksSection(groups, { placed = 0 } = {}) {
+  // `alone`: shown as the host's single Captures section (sidebar-sections.js): its
+  // heading and empty state say Captures.
+  renderMarksSection(groups, { placed = 0, alone = false } = {}) {
     const n = (this.host.marks || []).length;
     const any = groups.length || placed;
     return html`
-      <h3 class="marks-h">Marks${n ? html`<span class="mcount">${n}</span>` : ''}${
+      <h3 class="marks-h">${alone ? CAPTURES_TITLE : 'Marks'}${n ? html`<span class="mcount">${n}</span>` : ''}${
         this.host._peeking && this.host._peekTag && this.host._peekTag !== COPY_PEEK_TAG
           ? html`<span class="peek-tag">${this.host._peekTag}</span>` : ''}</h3>
       ${any ? html`
@@ -478,6 +482,8 @@ export class SidebarCopy {
             @click=${(ev) => { this.tip.leave(); this.clearMarks(ev.currentTarget); }}
           >Clear all marks</button>
         </div>` : ''}
+      ` : alone ? html`
+        <div class="mempty">${capturesEmpty(isCoarsePointer())}</div>
       ` : html`
         <div class="mempty">No marks yet. ${kbd('M')} marks the line the cursor is on — or, in a
           scrollback reader (≣), the line you clicked (<kbd>m</kbd> there too).</div>

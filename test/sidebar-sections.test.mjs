@@ -2,7 +2,7 @@
 // part in host-bridge.js, the region's in panel-host.js). Run with: node --test test/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeSection, showsPart, sectionTitle, sectionState, toggleAction, regionSection, SECTIONS } from '../resources/js/sidebar-sections.js';
+import { capturesEmpty, CAPTURES_TITLE, normalizeSection, showsPart, sectionTitle, sectionState, toggleAction, regionSection, SECTIONS } from '../resources/js/sidebar-sections.js';
 import { createHostBridge, FEATURES, COMMANDS, PANELS } from '../resources/js/host-bridge.js';
 import { panelState } from '../resources/js/panel-region.js';
 
@@ -15,7 +15,7 @@ test('sections: names, parts, titles, state', () => {
   assert.equal(showsPart('marks', 'windows'), false);
   assert.equal(showsPart('marks', 'clipboard'), false);
   assert.equal(showsPart('windows', 'view'), false, 'the side|bottom switch only with everything');
-  assert.deepEqual([null, 'windows', 'marks', 'clipboard'].map(sectionTitle), ['Windows', 'Windows', 'Marks', 'Clipboard']);
+  assert.deepEqual([null, 'windows', 'marks', 'clipboard'].map(sectionTitle), ['Windows', 'Windows', 'Captures', 'Clipboard']);
   assert.equal(sectionState(false, 'marks'), null);
   assert.equal(sectionState(true, null), 'all');
   assert.equal(sectionState(true, 'clipboard'), 'clipboard');
@@ -99,4 +99,16 @@ test('a peek (the panel shown a moment after a copy or a mark) is not open: setS
   Object.assign(sidebar, { collapsed: false, _peeking: true, section: null });
   assert.equal(b.command('toggleSidebar', { section: 'clipboard' }), true);
   assert.deepEqual([sidebar.collapsed, sidebar._peeking, sidebar.section], [false, false, 'clipboard'], 'the toggle opens it for real');
+});
+
+test('the marks section alone is Captures: heading and empty state, touch names the reader\'s ⚑', () => {
+  assert.equal(CAPTURES_TITLE, 'Captures');
+  const touch = capturesEmpty(true), desk = capturesEmpty(false);
+  for (const t of [touch, desk]) {
+    assert.match(t, /^No captures yet\./);
+    assert.match(t, /scrollback reader \(≣\)/, 'how to capture');
+    assert.match(t, /⚑/, 'how to mark');
+  }
+  assert.doesNotMatch(touch, /Ctrl|Alt|⌃|⌥/, 'no keyboard chord on touch');
+  assert.match(desk, /Ctrl\+Alt\+M/);
 });

@@ -32,10 +32,23 @@ export function showsPart(section, part) {
 // The full-screen heading for a section ("Windows" with everything, as before).
 export function sectionTitle(section) {
   switch (normalizeSection(section)) {
-    case 'marks': return 'Marks';
+    case 'marks': return 'Captures';
     case 'clipboard': return 'Clipboard';
     default: return 'Windows';
   }
+}
+
+// The marks section shown alone is the host's "Captures" (the iPhone app's button; the
+// user's name for it, 2026-11-17): its heading, and its empty state, which explains both
+// halves of the list — a capture is the scrollback reader's copy of a window's buffer, a
+// mark a line set in one. On a touch screen the instructions name what a finger reaches
+// (the reader's ⚑), never only a keyboard chord. The desktop sidebar's own "Marks"
+// heading, with everything shown, is unchanged.
+export const CAPTURES_TITLE = 'Captures';
+export function capturesEmpty(touch = false) {
+  return touch
+    ? 'No captures yet. Open a window\'s scrollback reader (≣) to capture its buffer; in the reader, ⚑ marks the line you tapped, or the top one in view.'
+    : 'No captures yet. Open a window\'s scrollback reader (≣) to capture its buffer; in the reader, ⚑ (or m) marks the line you clicked, and Ctrl+Alt+M marks the line the cursor is on.';
 }
 
 // What the state's `sidebarSection` says: null while the sidebar is closed, 'all' while

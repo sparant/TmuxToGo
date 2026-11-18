@@ -1672,7 +1672,7 @@ class WebtmuxSidebar extends LitElement {
       ${this._fullHead()}
       ${this._shows('windows') ? this.modeRow() : ''}
       ${this._shows('windows') ? (this.treeView ? this.renderTree() : this.renderSessionView()) : ''}
-      ${this.section === 'marks' ? this._copy.renderMarksSection(this._copy.groups()) : ''}
+      ${this.section === 'marks' ? this._copy.renderMarksSection(this._copy.groups(), { alone: true }) : ''}
       ${this.section === 'clipboard' ? this._clipboardEmpty() : ''}
       ${this._shows('clipboard') ? this._copy.renderClipboard() : ''}
       ${this.section ? '' : this.viewRow()}

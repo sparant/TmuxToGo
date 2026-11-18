@@ -1818,9 +1818,13 @@ region, the floating or mounted sidebar). Code: `resources/js/sidebar-sections.j
 - *State*: `sidebarSection` is `null` while the sidebar is closed, `all` while it shows
   everything, else the section shown. A section lasts for one opening: closed, the next
   opening by anything else (the page's own controls, ⌃⌥W) shows everything.
-- *Full screen*: the head says `Windows`, `Marks` or `Clipboard`, with the close button.
-  Each section keeps its rows' behaviour (tap is hover, item menus, grips) and has an
-  empty state ("No marks yet" with how to make one, "Nothing copied yet").
+- *Headings*: the `marks` section shown alone is *Captures* (the iPhone app's name for
+  it): the full-screen head says `Windows`, `Captures` or `Clipboard`, with the close
+  button, and in a panel region the list's own heading says `Captures`. With everything
+  shown the list is still headed *Marks*. Each section keeps its rows' behaviour (tap is
+  hover, item menus, grips) and has an empty state ("No captures yet" with how to capture
+  a buffer in the scrollback reader and mark a line with its ⚑ — on a touch screen no
+  keyboard chord — and "Nothing copied yet").
 
 **Blocked rectangles.** For obstacles that are not a whole edge: a camera housing, a lens, a
 cut-out, when the app lets the web view draw under them. Before this the only tool was
