@@ -20,6 +20,7 @@ import { CopyModeArbiter, layoutModeWins } from './copy-mode.js';
 import { copyBuffers } from './copy-buffer-store.js';
 import { Osc52Stream } from './osc52.js';
 import { stateStore } from './state-store.js';
+import { viewProfile } from './view-profile.js';
 import { lookOptions } from './term-theme.js';
 import { arrowSequence } from './arrow-keys.js';
 import { IS_MAC, chord } from './os.js';
@@ -1955,6 +1956,10 @@ export class TerminalUnit {
       this._startWindow = null;
       this.ws.send(JSON.stringify({
         AuthToken: authToken, Arguments: '', Session: this.sessionName || '',
+        // The view profile (view-profile.js): the server reads and writes this
+        // connection's UI state in @wt_state_<Profile>. Every unit sends it, so a split
+        // region's layout carries the same profile's blob as the primary's.
+        Profile: viewProfile.key, ProfileSeed: viewProfile.seed,
         ...(start ? { Window: start.id, WindowSession: start.session || '' } : {}),
       }));
 

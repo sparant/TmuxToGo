@@ -290,8 +290,33 @@ The keys mirror tmux's (`%`, `"`, `O`, `;`, `X`), but with Ctrl+Alt they act on 
 
 ![Persistence replayed: with a split open, a full browser reload re-assembles every view, the recents strip, and prefs from state stored in the tmux server](screenshots/state-persistence.gif)
 
-- Shared UI state lives in the tmux server itself (global option `@wt_state`), surviving reloads, reconnects, and webtmux restarts, and shared by every browser: sidebar prefs, session order, renderer choice, Exposé/pinned/toolbar prefs, split view arrangement and windows, the recents strip, access recency, the chosen save directory, and the first view's window.
+- Shared UI state lives in the tmux server itself (global options `@wt_state_<key>`, one per view profile, see *View profiles*), surviving reloads, reconnects, and webtmux restarts, and shared by every browser: sidebar prefs, session order, renderer choice, Exposé/pinned/toolbar prefs, split view arrangement and windows, the recents strip, access recency, the chosen save directory, and the first view's window.
 - Per-tab state (focused view, split sizes) stays in the browser tab so two browsers don't fight over focus. A reload returns every view to the exact session+window it was on.
+
+### View profiles
+
+A **view profile** is the UI state of one kind of device under one name, so a phone and a desktop
+stop fighting over one set of pins and one recents bar.
+
+- **What a profile holds:** the same things the shared state held: sidebar, renderer, Exposé,
+  pinned/preview and toolbar prefs, the split layout, the recents bar and the access recency.
+  Not in it: per-tab state, scrollback marks, copy buffers, tmux settings and alert
+  acknowledgement.
+- **Two platforms:** a page inside the native host (the iPhone app) is `iphone`; every plain browser,
+  a phone's Safari included, is `desktop`. The key is `<platform>-<name>`, so `iphone-default` and
+  `desktop-default` out of the box. Devices on the same key stay in sync as before; devices on
+  different keys do not.
+- **Names:** add `?viewProfile=work` to the URL to use `desktop-work` for that page only (the
+  parameter is not remembered). A name is lower-case letters, digits and hyphens, up to 24, and
+  starts with a letter or digit.
+- **In tmux:** each profile is the global option `@wt_state_<key>` (for example
+  `tmux show-options -gqv @wt_state_iphone-default`). The first time a key is used its option is
+  unset, so the page starts from a copy of another profile's state (or, failing that, the old
+  `@wt_state`) and writes it to its own option once. `@wt_state` itself is no longer written.
+- **Delete a profile:** `tmux set-option -gu @wt_state_<key>`. The next page on that key starts again from
+  a copy.
+- **Older builds:** a webtmux of an older build on the same tmux server keeps using `@wt_state`. Nothing is
+  corrupted; that page just does not see profile changes.
 
 ### Copy Buffers
 
@@ -1281,6 +1306,13 @@ all state; the app's buttons send commands and draw the state they are sent. The
 never learns a device name: the profile describes capabilities. Code:
 `resources/js/host-bridge.js`.
 
+**View profile** (feature `viewProfile`, always present, still `bridge: 2`).
+`hello.viewProfile` is `{ platform, name, key }`: which saved view profile the page reads and
+writes (see *View profiles*). A hosted page is always on the `iphone` platform, so the app
+needs no change to get its own arrangement; `name` is `default` unless the user picked
+another (or the host's init sets `viewProfile: { name }`). It is not the layout `profile`
+above: that stays `hello.profile`.
+
 **Hosted, the page's edges take the terminal's colour.** With the host's handler the
 page marks itself (`html[data-wt-hosted]`) and its background — what shows in the
 host's insets, beside a blocked rectangle or over a home indicator — is the terminal's
@@ -1328,7 +1360,9 @@ nothing version 1 defined. This page says `bridge: 2`.
       "features": ["panelRegion", "profileEcho", "statusOpen", "blocked", "sidebarMode",
                    "toolbarPlace", "panelLastUsed", "toolbarSpan", "toolbarHidden", "overlayState",
                    "lastUsedOverlay", "panelOverlay", "viewControls", "reconnect", "lastUsedStep",
-                   "panelFull", "sidebarSections", "pinsMode", "settings", "openSettings", "theme", "ready"],
+                   "panelFull", "sidebarSections", "pinsMode", "settings", "openSettings", "theme", "ready",
+                   "viewProfile"],
+      "viewProfile": { "platform": "iphone", "name": "default", "key": "iphone-default" },
       "theme": { "name": "linen", "dark": false, "background": "#f5efe3", "…": "…" },
       "state": { "copyMode": false, "bufferCount": 0, "sidebarOpen": false, "toolsOpen": false,
                  "previewCount": 0, "previewHidden": false, "link": "live", "panel": null,
@@ -1367,7 +1401,8 @@ nothing version 1 defined. This page says `bridge: 2`.
     (the `lastUsedStep` command; see *Last used as a quick flip*), `panelFull` (the
     profile field acts; see *Full-screen panels*) and `sidebarSections` (the sidebar
     shown as one section; see *Sidebar sections*) and `pinsMode` (the `pins` profile field
-    acts; see *Pinned bar placement*). A page without
+    acts; see *Pinned bar placement*) and `viewProfile` (`hello.viewProfile`, always
+    present: see *View profile* below). A page without
     one of them in `features` lacks it: no `profile` message, no `statusOpen` in the state
     (treat it as unknown), `blocked` is ignored (send `insets` that clear the
     obstacles instead), `sidebar` is ignored (the sidebar follows the user's saved

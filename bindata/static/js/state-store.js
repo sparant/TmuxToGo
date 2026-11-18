@@ -76,6 +76,8 @@
 // (`load(blob, serverId)`), so pointing the same browser at a different socket does
 // not let a stale rev from the old server suppress the new one's blob.
 
+import { viewProfile } from './view-profile.js';
+
 const CACHE_KEY = 'webtmux-state';        // single offline-cache localStorage key
 // Which tmux server the cache above was written under, so the next boot reads the
 // right one. Absent for caches written by builds before per-server keying, and for
@@ -92,8 +94,10 @@ function sectionOf(state, name) {
   return v && typeof v === 'object' ? v : {};
 }
 
-function cacheKeyFor(serverId) {
-  return serverId ? CACHE_KEY + ':' + serverId : CACHE_KEY;
+// The offline-cache key: <cacheKey>[:<serverId>][@<profileKey>]. The profile suffix keeps
+// two view profiles in one browser from sharing a cache (and so a rev).
+function cacheKeyFor(serverId, cacheKey = CACHE_KEY, profileKey = '') {
+  return (serverId ? cacheKey + ':' + serverId : cacheKey) + (profileKey ? '@' + profileKey : '');
 }
 
 // Legacy per-feature localStorage keys, migrated ONCE into the blob (task 14).
@@ -157,7 +161,16 @@ export function contentHash(state) {
 }
 
 export class StateStore {
-  constructor() {
+  // Options (all optional; the defaults are the behaviour before view profiles):
+  //   cacheKey   the offline-cache localStorage key root;
+  //   profileKey the view profile this store holds ('' = none): adds '@<key>' to the cache
+  //              key and, while that cache is empty, boots from the un-suffixed one (the
+  //              pre-profile cache, the same content the server will seed);
+  //   legacy     whether an empty cache migrates the old scattered localStorage keys.
+  constructor({ cacheKey = CACHE_KEY, profileKey = '', legacy = true } = {}) {
+    this._cacheRoot = cacheKey;
+    this._profileKey = profileKey;
+    this._claimed = false;      // this boot already wrote a seeded blob to its own option
     this._send = null;          // (json) => boolean|void; wired by SplitManager once a ws exists
     this._subs = new Set();     // change listeners: fn(state, fromRemote)
     this._applying = false;     // guards setters from looping an apply back into a write
@@ -192,18 +205,29 @@ export class StateStore {
     // Which tmux server this browser's cache belongs to. Read back from its own
     // key so a boot picks up the cache it last wrote for THIS server.
     this._serverId = readServerId();
-    this._cacheKey = cacheKeyFor(this._serverId);
+    this._cacheKey = cacheKeyFor(this._serverId, this._cacheRoot, this._profileKey);
 
     // Boot from the offline cache (synchronous, so component constructors read real
     // values immediately). If the cache is empty, migrate the legacy scattered keys
     // one time. Either way `_dirtySeed` marks whether we hold state worth pushing to
     // a fresh tmux server that has no @wt_state yet.
-    const cached = this._readCache();
+    let cached = this._readCache();
+    // A profile's first boot in this browser: its own cache is empty, so start from the
+    // pre-profile cache and write it under the profile's key.
+    let fromPlainCache = false;
+    if (this._profileKey && !(cached && Object.keys(cached).length)) {
+      cached = this._readCache(cacheKeyFor(this._serverId, this._cacheRoot));
+      fromPlainCache = !!(cached && Object.keys(cached).length);
+    }
     if (cached && Object.keys(cached).length) {
       this.state = cached;
       this.appliedRev = Number(cached.rev) || 0;
       this.lastWrittenRev = this.appliedRev;
       this._dirtySeed = true;
+      if (fromPlainCache) this._writeCache();
+    } else if (!legacy) {
+      this.state = {};
+      this._dirtySeed = false;
     } else {
       this.state = this._migrateLegacy();
       this._dirtySeed = Object.keys(this.state).length > 0;
@@ -358,7 +382,12 @@ export class StateStore {
   // Called with layout.state (a JSON string or object, or undefined) on every push.
   // `serverId` identifies the tmux server the push came from (layout.serverStart);
   // omit it for callers that have none — the cache then keeps its legacy key.
-  load(incoming, serverId) {
+  //
+  // `from` (optional, from layout.stateFrom): the blob came from another profile's
+  // option (or @wt_state) because this profile's own option is still unset. The store
+  // then claims it once per boot: marks it dirty so it is written to the profile's own
+  // option and the profile stops depending on the seed. Never in read-only mode.
+  load(incoming, serverId, { from } = {}) {
     try {
       this._loadInner(incoming, serverId);
     } finally {
@@ -366,6 +395,11 @@ export class StateStore {
       // Sections waiting on rule 1 must be released either way, or a fresh tmux
       // server would never accept a write at all.
       this._markLoaded();
+    }
+    if (typeof from === 'string' && from && !this._readOnly && !this._claimed) {
+      this._claimed = true;
+      this._dirty = true;
+      this._scheduleWrite();
     }
   }
 
@@ -489,7 +523,7 @@ export class StateStore {
     if (!next || next === this._serverId) return;
     const swapped = this._serverId !== '';
     this._serverId = next;
-    this._cacheKey = cacheKeyFor(next);
+    this._cacheKey = cacheKeyFor(next, this._cacheRoot, this._profileKey);
     writeServerId(next);
     if (!swapped) {
       // First time this browser learns any identity: the cache it booted from is
@@ -587,9 +621,9 @@ export class StateStore {
     return true;
   }
 
-  _readCache() {
+  _readCache(key = this._cacheKey) {
     try {
-      const raw = localStorage.getItem(this._cacheKey);
+      const raw = localStorage.getItem(key);
       if (!raw) return null;
       const o = JSON.parse(raw);
       return o && typeof o === 'object' ? o : null;
@@ -621,4 +655,4 @@ function writeServerId(id) {
 }
 
 // The single shared instance every component imports.
-export const stateStore = new StateStore();
+export const stateStore = new StateStore({ profileKey: viewProfile.key });

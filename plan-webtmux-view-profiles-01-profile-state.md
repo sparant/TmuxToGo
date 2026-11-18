@@ -1,6 +1,6 @@
 # plan-2026-11-18-webtmux-view-profiles-01-profile-state — one state option per view profile, chosen by the page at connect
 
-**Status:** IN PROGRESS — 5 of 16 tasks — 2026-11-18
+**Status:** IN PROGRESS — 10 of 16 tasks — 2026-11-18
 **Kind:** subplan of plan-webtmux-view-profiles.md
 **ETA:** T+8h (work 7h 15m, wait 45m); launch: not launched
 
@@ -56,7 +56,7 @@ Read `plan-artifacts/view-profiles/design.md` first. Additional rules for this s
 
 ## Next
 
-0.3 baseline run (detached) and phase 2 (page). 2026-11-18.
+0.3 baseline (detached run in progress) then phase 3 (3.1, 3.2); stop before 3.3. 2026-11-18.
 
 ## Dependencies
 
@@ -87,11 +87,11 @@ Stop if creation fails.
 
 ### Phase 2 — Page (sonnet; stop line: node tests green, two browsers on two keys diverge by hand; ends T+5h)
 
-- [ ] 2.1 (P0, work 40m, T+3h 10m) `resources/js/view-profile.js` as design § 3, and `test/view-profile.test.mjs`: name rules, `cleanName`, URL over init over storage over default, hosted → `iphone`, seed rules, `hostedWindow` agrees with `findHandler` on five fake windows, storage that throws.
-- [ ] 2.2 (P0, work 45m, T+3h 55m) `state-store.js`: constructor options, cache key with `@<profileKey>`, first-boot fallback to the un-suffixed cache, `load(..., { from })` claim; the singleton takes `viewProfile.key`. New cases in `test/state-store.test.mjs`: default options unchanged; keyed cache; fallback cache; claim writes once and only when `from` is set; no claim when read-only.
-- [ ] 2.3 (P0, work 20m, T+4h 15m) `terminal-unit.js` init object sends `Profile` and `ProfileSeed` (every unit); `split-manager.js` passes `layout.stateFrom` to `load`.
-- [ ] 2.4 (P0, work 30m, T+4h 45m) `host-bridge.js`: `hello.viewProfile = { platform, name, key }` and feature `viewProfile` (always present); cases in `test/host-bridge.test.mjs`; README § Host bridge gains a short *View profile* paragraph.
-- [ ] 2.5 (P1, work 15m, T+5h) README: new section "View profiles" (what a profile holds, the two platforms, `?viewProfile=`, the options in tmux, how to delete one, the older-build note from the master's risks). `make sync-assets && make verify-assets`.
+- [x] 2.1 (P0, work 40m, T+3h 10m; actual T+3h) `resources/js/view-profile.js` as design § 3, and `test/view-profile.test.mjs`: name rules, `cleanName`, URL over init over storage over default, hosted → `iphone`, seed rules, `hostedWindow` agrees with `findHandler` on five fake windows, storage that throws.
+- [x] 2.2 (P0, work 45m, T+3h 55m; actual T+4h) `state-store.js`: constructor options, cache key with `@<profileKey>`, first-boot fallback to the un-suffixed cache, `load(..., { from })` claim; the singleton takes `viewProfile.key`. New cases in `test/state-store.test.mjs`: default options unchanged; keyed cache; fallback cache; claim writes once and only when `from` is set; no claim when read-only.
+- [x] 2.3 (P0, work 20m, T+4h 15m; actual T+4h) `terminal-unit.js` init object sends `Profile` and `ProfileSeed` (every unit); `split-manager.js` passes `layout.stateFrom` to `load`.
+- [x] 2.4 (P0, work 30m, T+4h 45m; actual T+5h) `host-bridge.js`: `hello.viewProfile = { platform, name, key }` and feature `viewProfile` (always present); cases in `test/host-bridge.test.mjs`; README § Host bridge gains a short *View profile* paragraph.
+- [x] 2.5 (P1, work 15m, T+5h; actual T+5h) README: new section "View profiles" (what a profile holds, the two platforms, `?viewProfile=`, the options in tmux, how to delete one, the older-build note from the master's risks). `make sync-assets && make verify-assets`.
 
 ### Phase 3 — Harness (sonnet for 3.1 and 3.2, opus for 3.3; stop line: new driver passes and breaks on demand, baseline holds; ends T+7h 30m)
 
@@ -124,3 +124,4 @@ Stop if creation fails.
 
 - 2026-11-18: written. Not started.
 - 2026-11-18: phase 1 done on `feat/vp-state`: 0.1 worktree; 0.2 baselines node 1445 pass / 0 fail, go vet + go test ./... green; 1.1–1.3 server: init fields, `sanitizeProfileKey`, `SetStateProfile`/`StateOption`, own → seed → `@wt_state` read with `stateFrom`, `TmuxSetState` writes the own option. Go tests: no-profile commands identical, own, seed, `@wt_state`, none, invalid JSON, and a real-tmux round trip. 1.3 uses an optional `StateOption()` interface assertion in `webtty`, so the `TmuxController` interface and the existing test fakes are unchanged.
+- 2026-11-18: phase 2 done: `view-profile.js`, `StateStore` options (keyed cache, first-boot fallback, claim), `Profile`/`ProfileSeed` on every unit's init, `layout.stateFrom` passed to `load`, `hello.viewProfile` + feature `viewProfile`, README. node 1445 -> 1466 pass, 0 fail. Deviations: (a) feature `viewProfile` is appended to `FEATURES`, so two existing hello assertions in `test/host-bridge.test.mjs` (the full-hello `deepEqual` at the first hello test and the panel-region features list) gain the new feature/field; unavoidable since hello gains a field, no other existing test edited. (b) `createHostBridge` takes an optional `vp` (default the page singleton) so tests can inject a profile. (c) message letter `'f'` is not used here (subplan 02).

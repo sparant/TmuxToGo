@@ -333,6 +333,102 @@ test('a server with no identity keeps using the legacy shared cache key', () => 
   });
 });
 
+// --- view profiles: a keyed cache and the claim of a seeded blob -----------------
+
+test('view profile: default options leave the cache key and migration as before', () => {
+  withFakeStorage(() => {
+    localStorage.setItem('webtmux-pinned', 'true');
+    const a = new StateStore();
+    a.load(JSON.stringify({ v: 1, rev: 3, sidebar: { pinned: true } }), 'srv');
+    assert.deepEqual(Object.keys(globalThis.localStorage._data).filter((k) => k.startsWith('webtmux-state')).sort(),
+      ['webtmux-state', 'webtmux-state-server', 'webtmux-state:srv']);
+  });
+});
+
+test('view profile: the cache key carries @<profileKey>, one cache per profile', () => {
+  withFakeStorage(() => {
+    const a = new StateStore({ profileKey: 'desktop-default' });
+    a.load(JSON.stringify({ v: 1, rev: 3, sidebar: { pinned: true } }), 'srv');
+    const b = new StateStore({ profileKey: 'iphone-default' });
+    b.load(JSON.stringify({ v: 1, rev: 9, sidebar: { pinned: false } }), 'srv');
+    const keys = Object.keys(globalThis.localStorage._data);
+    assert.ok(keys.includes('webtmux-state:srv@desktop-default'), String(keys));
+    assert.ok(keys.includes('webtmux-state:srv@iphone-default'), String(keys));
+    const again = new StateStore({ profileKey: 'desktop-default' });
+    assert.equal(again.section('sidebar').pinned, true, 'reboots from its own cache');
+    assert.equal(again.appliedRev, 3);
+  });
+});
+
+test('view profile: an empty keyed cache boots from the pre-profile cache and copies it', () => {
+  withFakeStorage(() => {
+    localStorage.setItem('webtmux-state', JSON.stringify({ v: 1, rev: 5, pip: { wins: ['@1'] } }));
+    const s = new StateStore({ profileKey: 'iphone-default' });
+    assert.deepEqual(s.section('pip').wins, ['@1']);
+    assert.equal(s.appliedRev, 5);
+    assert.ok('webtmux-state@iphone-default' in globalThis.localStorage._data, 'written under the new key');
+    // The new key now wins over later changes to the plain cache.
+    localStorage.setItem('webtmux-state', JSON.stringify({ v: 1, rev: 99, pip: { wins: ['@9'] } }));
+    assert.deepEqual(new StateStore({ profileKey: 'iphone-default' }).section('pip').wins, ['@1']);
+  });
+});
+
+test('view profile: without a profile key the plain cache is the cache, no fallback loop', () => {
+  withFakeStorage(() => {
+    localStorage.setItem('webtmux-state', JSON.stringify({ v: 1, rev: 5, pip: { wins: ['@1'] } }));
+    const s = new StateStore();
+    assert.deepEqual(s.section('pip').wins, ['@1']);
+    assert.ok(!('webtmux-state@' in globalThis.localStorage._data));
+  });
+});
+
+test('view profile: legacy:false skips the old-key migration', () => {
+  withFakeStorage(() => {
+    localStorage.setItem('webtmux-pinned', 'true');
+    const keep = new StateStore();
+    const skip = new StateStore({ cacheKey: 'webtmux-common', legacy: false });
+    assert.ok(Object.keys(keep.state).length > 0, 'the default store migrates it');
+    assert.deepEqual(skip.state, {});
+  });
+});
+
+test('claim: a blob loaded with `from` is written once to the own option', async () => {
+  const store = new StateStore({ profileKey: 'iphone-default' });
+  const sends = [];
+  store.setSender((json) => sends.push(JSON.parse(json)));
+  store.load(JSON.stringify({ v: 1, rev: 4, pip: { wins: ['@1'] } }), undefined, { from: '@wt_state' });
+  await delay(500);
+  assert.equal(sends.length, 1, 'claimed');
+  assert.equal(sends[0].rev, 5);
+  assert.deepEqual(sends[0].pip.wins, ['@1']);
+  // A later push with `from` still set (the write has not been seen back yet) claims no more.
+  store.load(JSON.stringify({ v: 1, rev: 4, pip: { wins: ['@1'] } }), undefined, { from: '@wt_state' });
+  await delay(500);
+  assert.equal(sends.length, 1, 'once per boot');
+});
+
+test('claim: no `from` means no write', async () => {
+  const store = new StateStore({ profileKey: 'iphone-default' });
+  const sends = [];
+  store.setSender((json) => sends.push(JSON.parse(json)));
+  store.load(JSON.stringify({ v: 1, rev: 4, pip: { wins: ['@1'] } }));
+  store.load(JSON.stringify({ v: 1, rev: 4, pip: { wins: ['@1'] } }), undefined, {});
+  store.load(JSON.stringify({ v: 1, rev: 4, pip: { wins: ['@1'] } }), undefined, { from: '' });
+  await delay(500);
+  assert.equal(sends.length, 0);
+});
+
+test('claim: a read-only store never claims', async () => {
+  const store = new StateStore({ profileKey: 'iphone-default' });
+  const sends = [];
+  store.setSender((json) => sends.push(JSON.parse(json)));
+  store.setReadOnly(true);
+  store.load(JSON.stringify({ v: 1, rev: 4, pip: { wins: ['@1'] } }), undefined, { from: '@wt_state' });
+  await delay(500);
+  assert.equal(sends.length, 0);
+  assert.deepEqual(store.section('pip').wins, ['@1'], 'it still reads the seed');
+});
+
 // A minimal localStorage, installed only for the duration of `fn`. The stores read
 // it lazily (in their constructor), so this works regardless of import order — only
 // the module-level singleton is fixed at import time, and these tests never use it.

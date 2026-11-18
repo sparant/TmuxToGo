@@ -2817,7 +2817,9 @@ export class SplitManager {
     // offline cache, so a socket swap (or a killed-and-restarted server, whose rev
     // sequence restarts at 1) can't have a stale cached rev suppress the new
     // server's real blob. Absent from older servers => the legacy single key.
-    if (unit.primary) stateStore.load(unit.layout && unit.layout.state, unit.layout && unit.layout.serverStart);
+    // layout.stateFrom is set while this profile's own option is unset (the blob is the seed
+    // profile's or @wt_state): the store claims it by writing it to the own option once.
+    if (unit.primary) stateStore.load(unit.layout && unit.layout.state, unit.layout && unit.layout.serverStart, { from: unit.layout && unit.layout.stateFrom });
     // …and what other views show, at once: the landings below (a view's first window,
     // a restore) must not wait for the deferred re-read the store's subscriber queues.
     if (unit.primary) this._refreshViews();

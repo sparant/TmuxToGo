@@ -124,7 +124,8 @@ test('hello carries the version, every command and the state the toolbar drew', 
   assert.deepEqual(h.msgs[0], {
     type: 'hello', bridge: 2,
     commands: ['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw', 'setExpose', 'setPreviewShown', 'setLastUsed', 'reconnect', 'lastUsedStep', 'setSidebar'],
-    features: ['profileEcho', 'statusOpen', 'sidebarMode', 'overlayState', 'lastUsedOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready'],
+    features: ['profileEcho', 'statusOpen', 'sidebarMode', 'overlayState', 'lastUsedOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile'],
+    viewProfile: { platform: 'desktop', name: 'default', key: 'desktop-default' },
     state: { copyMode: true, bufferCount: 3, sidebarOpen: true, toolsOpen: false, previewCount: 2, previewHidden: false, link: 'slow', panel: null, statusOpen: false, inputTarget: 'none', exposeOpen: false, lastUsedOpen: false, sidebarSection: 'all', reconnecting: false },
     profile: { toolbar: 'full', hostControls: [], insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null, blocked: [], hostInput: false, sidebar: 'saved', pins: 'saved', toolbarPlace: 'terminals', toolbarHidden: false, panelOverlay: false, panelFull: false },
     layout: null,
@@ -260,7 +261,7 @@ test('with panels injected: profile, showPanel, attach and state.panel go to the
   assert.deepEqual(root.vars, {});
   assert.deepEqual(seen.applied.at(-1).panelRegion, region);
   assert.equal(h.msgs[0].type, 'hello');
-  assert.deepEqual(h.msgs[0].features, ['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready'], 'hello advertises the panel region (and the later additions)');
+  assert.deepEqual(h.msgs[0].features, ['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile'], 'hello advertises the panel region (and the later additions)');
   assert.equal(h.msgs[0].state.panel, 'none');
   assert.equal(b.command('showPanel', 'sidebar'), true);
   assert.equal(b.command('showPanel', { name: 'expose' }), true);
@@ -1285,4 +1286,29 @@ test('views: setAway and viewsAway reach the page, only with a views source and 
   b2.attach(p2.manager);
   await tick();
   assert.equal(b2.command('setAway', true), false, 'no views source: not offered');
+});
+
+// ---- view profile ----------------------------------------------------------------
+
+test('hello carries viewProfile, and lists the feature, with or without a registry', async () => {
+  const h = recorder();
+  const { manager } = fakePage({});
+  const b = createHostBridge({ handler: h, schedule: frames().schedule });
+  b.attach(manager);
+  await tick();
+  assert.deepEqual(h.msgs[0].viewProfile, { platform: 'desktop', name: 'default', key: 'desktop-default' });
+  assert.ok(h.msgs[0].features.includes('viewProfile'));
+  assert.ok(FEATURES.includes('viewProfile'));
+});
+
+test('hello.viewProfile is the profile the bridge was given, copied', async () => {
+  const h = recorder();
+  const { manager } = fakePage({});
+  const vp = { platform: 'iphone', name: 'work', key: 'iphone-work', seed: 'desktop-default', fromUrl: false };
+  const b = createHostBridge({ handler: h, schedule: frames().schedule, vp });
+  b.attach(manager);
+  await tick();
+  assert.deepEqual(h.msgs[0].viewProfile, { platform: 'iphone', name: 'work', key: 'iphone-work' }, 'no seed, no fromUrl on the wire');
+  vp.key = 'changed';
+  assert.equal(h.msgs[0].viewProfile.key, 'iphone-work');
 });

@@ -86,6 +86,7 @@ import { normalizeSection, sectionState, toggleAction, SECTIONS } from './sideba
 import { fullKeyTarget, pinnedKeyAction, fullPanelsEnd, textKeys } from './full-panels.js';
 import { settings as pageSettings } from './settings-registry.js';
 import { themeEcho, loadTheme, THEME_KEY } from './term-theme.js';
+import { viewProfile as pageViewProfile } from './view-profile.js';
 
 export const BRIDGE_VERSION = 2;
 
@@ -127,8 +128,10 @@ export const TOOLBARS = Object.freeze(['full', 'recents']);
 // the pinned windows open full screen over the terminal, which keeps its size;
 // full-panels.js), sidebarSections (the sidebar shown as one section: toggleSidebar's
 // { section }, setSidebar, showPanel's 'windows' / 'marks' / 'clipboard', the state
-// field sidebarSection; sidebar-sections.js).
-export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready']);
+// field sidebarSection; sidebar-sections.js), viewProfile (hello.viewProfile = { platform,
+// name, key }: which saved view profile this page reads and writes, view-profile.js;
+// always present). Not the host's layout `profile` above: that is hello.profile.
+export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile']);
 // Where the toolbar row goes while a panel region is shown: TOOLBAR_PLACES (panel-region.js).
 export { TOOLBAR_PLACES };
 // Features that need the panel host.
@@ -351,6 +354,7 @@ export function findHandler(win) {
 export function createHostBridge({
   handler, init = null, schedule = (fn) => setTimeout(fn, 16), root = null, panels = null, input = null, flag = hostInput,
   settings = null, theme = null, views = null, compose = false, hostFind = false, hostExposeFilter = false,
+  vp = pageViewProfile,
 }) {
   let manager = null;
   // The registry's group ids, or null without a registry (no hostSettings field then).
@@ -557,6 +561,8 @@ export function createHostBridge({
       hello.features.push(VIEWS_FEATURE, VIEW_RETURN_FEATURE, VIEW_AWAY_FEATURE, VIEW_SWAP_FEATURE);
       hello.view = typeof manager?.viewId === 'string' ? manager.viewId : null;
     }
+    // Which view profile this page is on (feature viewProfile); a host can show it.
+    hello.viewProfile = { platform: vp.platform, name: vp.name, key: vp.key };
     hello.state = state;
     // The profile as applied (profileEcho), and the geometry the page made of it.
     hello.profile = copy(profile);
