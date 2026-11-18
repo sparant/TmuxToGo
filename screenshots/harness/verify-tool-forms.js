@@ -24,8 +24,8 @@
 // inputTarget 'field'; Return saves; the file is written; closing gives the keyboard
 // back); the scrollback form reads the window's history; find takes typed text; the
 // split chooser's Left | right splits; Clear empties the strip.
-// HOST FIND (hostHandles ['hostFind']): runAction('tools.find') and the page's own
-// openFind call splitManager.requestFind (stubbed) and open nothing in the page.
+// HOST FIND (profile hostFind: true): runAction('tools.find'), the page's own openFind and
+// ⌃⌥S each post { type: 'find' } to the host and open nothing in the page.
 // UNHOSTED TOUCH (390×664, no host): the tray's save button opens the same surface
 // (the tray stays: it is the page's own menu there); × closes it.
 // DESKTOP (1400×860, no host): unchanged — the tray's save, scrollback and split open
@@ -273,20 +273,20 @@ async function submitPart(browser) {
 }
 
 async function hostFindPart(browser) {
-  // The host finds (tools.find's hostHandles 'hostFind' in the profile's hostHandles; the
-  // find branch adds the flag hostFind and splitManager.requestFind — stubbed here).
-  const { ctx, page } = await newPage(browser, [382, 678], { ...base, hostHandles: ['hostFind'] });
-  await page.evaluate(() => { window.__rf = 0; window.splitManager.requestFind = () => { window.__rf++; return true; }; });
+  // The host finds (profile hostFind: true; tools.find's hostHandles 'hostFind'):
+  // splitManager.requestFind hands it over, the bridge posts { type: 'find' }.
+  const { ctx, page } = await newPage(browser, [382, 678], { ...base, hostFind: true });
   const hello = await page.evaluate(() => window.__hostMsgs.find((m) => m.type === 'hello'));
-  check('host find: hello lists hostHandles and echoes the profile field', hello?.features?.includes('hostHandles') && JSON.stringify(hello?.profile?.hostHandles) === '["hostFind"]',
-    JSON.stringify({ f: hello?.features, p: hello?.profile?.hostHandles }));
+  check('host find: hello lists hostHandles and hostFind, the profile has hostFind', hello?.features?.includes('hostHandles') && hello?.features?.includes('hostFind')
+    && hello?.profile?.hostFind === true, JSON.stringify({ f: hello?.features, p: hello?.profile?.hostFind }));
   const ok = await hostCmd(page, ['runAction', 'tools.find']);
   await page.evaluate(() => window.splitManager.toolbar.openFind());
+  await page.evaluate(() => window.splitManager.toggleFind());
   await sleep(500);
-  const rf = await page.evaluate(() => window.__rf);
+  const sent = await page.evaluate(() => window.__hostMsgs.filter((m) => m.type === 'find').length);
   const v = await view(page);
-  check('host find: runAction(tools.find) and the page\'s own openFind ask the host (requestFind) and open nothing in the page',
-    ok === true && rf === 2 && !v.form && !v.flags.find && !v.toolsOpen, JSON.stringify({ ok, rf, form: v.form }));
+  check('host find: runAction(tools.find), the page\'s openFind and ⌃⌥S each ask the host (find) and open nothing in the page',
+    ok === true && sent === 3 && !v.form && !v.flags.find && !v.toolsOpen && !v.tray, JSON.stringify({ ok, sent, form: v.form, find: v.flags.find }));
   await ctx.close();
 }
 
