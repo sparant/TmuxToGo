@@ -223,11 +223,13 @@ class WebtmuxSidebar extends LitElement {
       top: var(--wt-panel-y, 0px);
       right: auto;
       width: var(--wt-panel-w, 330px);
-      height: var(--wt-panel-h, 100%);
-      padding-bottom: var(--wt-panel-pad-bottom, 0px);
+      /* The scrolling box stops above the host's bottom reserve (--wt-panel-pad-bottom,
+         the same rule Exposé, Pinned and Last used keep), so rows never scroll under
+         the host's buttons; a shadow paints the panel's background down the reserve. */
+      height: calc(var(--wt-panel-h, 100%) - var(--wt-panel-pad-bottom, 0px));
+      box-shadow: 0 var(--wt-panel-pad-bottom, 0px) 0 0 var(--wt-c-16213e, #16213e);
       box-sizing: border-box;
       border-left: none;
-      box-shadow: none;
       transition: none;
       z-index: 45;
     }

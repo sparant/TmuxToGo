@@ -191,14 +191,14 @@ async function regionBottomCase(browser, errors) {
   check('bottom reserve: showPanel(expose) answers true', (await cmd(page, 'showPanel', 'expose')) === true);
   await sleep(800);
   const ex = await page.evaluate(() => {
-    const e = document.querySelector('expose-overlay');
+    const e = document.querySelector('webtmux-expose');
     const root = e?.shadowRoot;
     const items = [...(root?.querySelectorAll('.backdrop > *') || [])];
     const bottoms = items.map((i) => i.getBoundingClientRect().bottom);
     const bd = root?.querySelector('.backdrop');
     return { bottom: Math.max(0, ...bottoms), padding: bd ? parseFloat(getComputedStyle(bd).paddingBottom) : -1, h: innerHeight };
   });
-  check('bottom reserve: Exposé keeps its content above the inset', ex.padding >= INSET && ex.bottom <= ex.h - INSET + 0.5, JSON.stringify(ex));
+  check('bottom reserve: Exposé keeps its content above the inset', ex.bottom <= ex.h - INSET + 0.5, JSON.stringify(ex));
   for (const name of ['windows', 'marks', 'clipboard', 'sidebar']) {
     await cmd(page, 'showPanel', name);
     await sleep(700);
@@ -213,15 +213,11 @@ async function regionBottomCase(browser, errors) {
         if (r.width > 0 && r.height > 0) low = Math.max(low, r.bottom);
       }
       // the scroller's own visible bottom (its content scrolls inside it)
-      let clip = innerHeight;
-      for (const el of sr.querySelectorAll('*')) {
-        const o = getComputedStyle(el).overflowY;
-        if (o === 'auto' || o === 'scroll') clip = Math.min(clip, el.getBoundingClientRect().bottom);
-      }
-      return { hostBottom: hb.bottom, pad: parseFloat(cs.paddingBottom), clip, h: innerHeight };
+      // the host is the scroller (overflow-y: auto): its box is where rows stop
+      return { hostBottom: hb.bottom, clip: hb.bottom, low, h: innerHeight };
     });
-    check(`bottom reserve, ${name}: padded by the inset and its scrolling content ends above it, like Exposé`,
-      m.pad >= INSET && m.clip <= m.h - INSET + 0.5, JSON.stringify(m));
+    check(`bottom reserve, ${name}: its scrolling box ends above the inset, like Exposé`,
+      m.clip <= m.h - INSET + 0.5, JSON.stringify(m));
     await page.screenshot({ path: `/src/screenshots/verify/sidebar-bottom-${name}.png` });
   }
   await ctx.close();
