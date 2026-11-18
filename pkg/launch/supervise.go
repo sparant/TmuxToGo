@@ -64,6 +64,16 @@ type supervisor struct {
 	// nudgeStuck bounds an attempt that has not come up when the network
 	// changes (netReady); zero means defaultNudgeStuck. Tests shorten it.
 	nudgeStuck time.Duration
+	// foreground fires when the host app came back to the foreground after
+	// being suspended (the iPhone app: Session.Foreground). run takes it from
+	// the transport (ForegroundSource) unless a test set it; nil for none.
+	foreground <-chan struct{}
+	// quickCheck bounds the check a foreground return or a network change
+	// makes of a tunnel that is up; wakeStuck how old an attempt still not up
+	// may be at a foreground return before it is started over. Zero means
+	// defaultQuickCheck and defaultWakeStuck; tests shorten them.
+	quickCheck time.Duration
+	wakeStuck  time.Duration
 
 	// netReady fires when the network changed, or the machine woke from sleep,
 	// and the SSH server is reachable again. run starts it with netWatch
@@ -125,6 +135,18 @@ const (
 	// Wi-Fi join reports each address as a change, and a tunnel still
 	// connecting on the first one is not stuck (see the attempt loop).
 	defaultNudgeStuck = 6 * time.Second
+
+	// A foreground return is a stronger signal than a network change: the
+	// person is looking at the app now, and a suspended app's connection is
+	// dead more often than not, often without anything having said so yet (a
+	// write into a dead TCP connection only fails once it times out; the
+	// keepalives need two or three 15 s ticks after the resume). So the tunnel
+	// is checked at once with a short deadline, a spare connection is dialled
+	// in parallel (Prewarmer) so a failed check costs no extra dial, an attempt
+	// still not up after wakeStuck is started over, and the backoff starts
+	// from nothing.
+	defaultQuickCheck = 2 * time.Second
+	defaultWakeStuck  = 2 * time.Second
 
 	// probeHeader marks the launcher's own health checks; webtmux's request
 	// log skips requests carrying it (server/middleware.go).
@@ -193,6 +215,12 @@ func (s *supervisor) run(ctx context.Context) error {
 	if s.start == nil {
 		s.start = s.ssh.Start
 	}
+	if s.foreground == nil {
+		if fs, ok := s.ssh.(ForegroundSource); ok {
+			s.foreground = fs.Foreground()
+		}
+	}
+	prewarm, _ := s.ssh.(Prewarmer)
 	if s.netReady == nil && !s.ssh.Local() && s.netWatch != nil {
 		s.netReady = s.netWatch(ctx, s.ssh.Target(), func() {
 			fmt.Fprintf(s.out, "\rwoke from sleep; checking the connection%s\n", strings.Repeat(" ", 16))
@@ -276,7 +304,18 @@ func (s *supervisor) run(ctx context.Context) error {
 		netBounced := make(chan struct{}, 1)
 		kickBounced := make(chan struct{}, 1)
 		stuckBounced := make(chan struct{}, 1)
-		var checking, nudged atomic.Bool
+		wakeBounced := make(chan struct{}, 1)
+		var checking, nudged, woken atomic.Bool
+		// A foreground return or a network change during this attempt: if it
+		// ends anyway, the next one starts at once and the backoff over.
+		var fresh atomic.Bool
+		bounce := func(ch chan struct{}) {
+			select {
+			case ch <- struct{}{}:
+			default:
+			}
+			att.Kill()
+		}
 		waited := make(chan error, 1)
 		go func() { waited <- att.Wait() }()
 	attemptLoop:
@@ -284,7 +323,29 @@ func (s *supervisor) run(ctx context.Context) error {
 			select {
 			case err = <-waited:
 				break attemptLoop
+			case <-s.foreground:
+				fresh.Store(true)
+				fmt.Fprintf(s.out, "\rback in the foreground; checking the connection%s\n", strings.Repeat(" ", 10))
+				if !up.Load() {
+					// Not up yet: an attempt older than wakeStuck is started
+					// over now (it most likely began on the connection that
+					// died while suspended, or before the network was back);
+					// a younger one gets until wakeStuck.
+					if woken.CompareAndSwap(false, true) {
+						go s.boundStuckAfter(attemptCtx, started, s.wakeStuckLimit(), up, func() { bounce(wakeBounced) })
+					}
+					continue
+				}
+				if prewarm != nil {
+					prewarm.Prewarm(ctx)
+				}
+				go func() {
+					if !answersWithin(attemptCtx, client, s.url, s.quickCheckLimit()) && attemptCtx.Err() == nil {
+						bounce(wakeBounced)
+					}
+				}()
 			case <-s.netReady:
+				fresh.Store(true)
 				if !up.Load() {
 					// Not up yet. Left alone for now (a Wi-Fi join's next
 					// address is not a failure), but no longer forever: if it
@@ -303,9 +364,8 @@ func (s *supervisor) run(ctx context.Context) error {
 					continue
 				}
 				go func() {
-					if !answers(attemptCtx, client, s.url) && attemptCtx.Err() == nil {
-						netBounced <- struct{}{}
-						att.Kill()
+					if !answersWithin(attemptCtx, client, s.url, s.quickCheckLimit()) && attemptCtx.Err() == nil {
+						bounce(netBounced)
 					}
 				}()
 			case <-s.kick:
@@ -328,7 +388,10 @@ func (s *supervisor) run(ctx context.Context) error {
 			s.state.emit(StateStopped, "")
 			return nil // Ctrl-C: the child is already going away with the context
 		}
-		alive := time.Since(started)
+		// Wall-clock time, not the monotonic clock: a phone asleep with the
+		// connection up does not advance the monotonic clock, and a link that
+		// stayed up across an hour's sleep has not been flapping.
+		alive := time.Now().Round(0).Sub(started.Round(0))
 
 		// A webtmux from before launcher sign-in rejects the flag, and would
 		// fail identically on every retry.
@@ -385,7 +448,22 @@ func (s *supervisor) run(ctx context.Context) error {
 			s.state.emit(StateReconnecting, "network changed")
 			delay = backoffMin
 			continue
+		case <-wakeBounced:
+			fmt.Fprintf(s.out, "\rback in the foreground and the connection did not answer; reconnecting now\n")
+			s.state.emit(StateReconnecting, "back in the foreground")
+			delay = backoffMin
+			continue
 		default:
+		}
+		if fresh.Load() {
+			// It ended by itself after a foreground return or a network
+			// change: no backoff for this one, and the next starts over.
+			if err != nil {
+				fmt.Fprintf(s.out, "\rconnection ended: %v; reconnecting now\n", err)
+			}
+			s.state.emit(StateReconnecting, "reconnecting now")
+			delay = backoffMin
+			continue
 		}
 		select {
 		case <-bounced:
@@ -424,6 +502,13 @@ func (s *supervisor) run(ctx context.Context) error {
 				if knocked {
 					browserWaits()
 				}
+				break backoff
+			case <-s.foreground:
+				// Back in the foreground: try now, and start the backoff over.
+				wait.Stop()
+				fmt.Fprintf(s.out, "\rback in the foreground; reconnecting now%s\n", strings.Repeat(" ", 18))
+				s.state.emit(StateReconnecting, "back in the foreground")
+				delay = backoffMin / 2 // doubled below, back to backoffMin
 				break backoff
 			case <-s.netReady:
 				// A new network the server is reachable on: try it now, and start
@@ -469,6 +554,25 @@ func (s *supervisor) boundStuck(ctx context.Context, started time.Time, up *atom
 	if limit == 0 {
 		limit = defaultNudgeStuck
 	}
+	s.boundStuckAfter(ctx, started, limit, up, stuck)
+}
+
+func (s *supervisor) quickCheckLimit() time.Duration {
+	if s.quickCheck > 0 {
+		return s.quickCheck
+	}
+	return defaultQuickCheck
+}
+
+func (s *supervisor) wakeStuckLimit() time.Duration {
+	if s.wakeStuck > 0 {
+		return s.wakeStuck
+	}
+	return defaultWakeStuck
+}
+
+// boundStuckAfter is boundStuck with its own limit.
+func (s *supervisor) boundStuckAfter(ctx context.Context, started time.Time, limit time.Duration, up *atomic.Bool, stuck func()) {
 	if wait := time.Until(started.Add(limit)); wait > 0 {
 		t := time.NewTimer(wait)
 		defer t.Stop()
@@ -590,6 +694,14 @@ func answers(ctx context.Context, client *http.Client, url string) bool {
 	}
 	resp.Body.Close()
 	return resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusUnauthorized
+}
+
+// answersWithin is answers with a deadline of its own, shorter than the
+// client's: the quick check of a foreground return or a network change.
+func answersWithin(ctx context.Context, client *http.Client, url string, d time.Duration) bool {
+	cctx, cancel := context.WithTimeout(ctx, d)
+	defer cancel()
+	return answers(cctx, client, url)
 }
 
 // IsPortCollision recognises webtmux failing to bind the remote port. webtmux

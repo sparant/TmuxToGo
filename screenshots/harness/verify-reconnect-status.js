@@ -125,8 +125,17 @@ async function waitFor(pred, ms, every = 100) {
   const waiting = await spin();
   check('tunnel back, page not told: still waiting out its retry timer',
     waiting.connected === false && waiting.cls === 'reconnecting', JSON.stringify(waiting));
-  const ok = await page.evaluate(() => window.webtmuxHost.command('reconnect'));
+  const told = await page.evaluate(() => {
+    const units = window.webtmux.manager.units;
+    const before = units.map((u) => u.ws);
+    const ok = window.webtmuxHost.command('reconnect');
+    // The first retry is immediate: a new socket is opening before the command returns.
+    const fresh = units.every((u, i) => u.ws !== before[i] && u.ws && u.ws.readyState <= 1);
+    return { ok, fresh };
+  });
+  const ok = told.ok;
   check('reconnect answers true', ok === true, String(ok));
+  check('…and every region\'s first retry starts at once (a new socket before the command returns)', told.fresh === true, JSON.stringify(told));
   const back = await waitFor(async () => { const s = await spin(); return s.connected && s.cls === ''; }, 5000);
   check('told reconnect: every region is live again within 3 s', back !== null && back < 3000, back === null ? 'never' : `${back} ms`);
   const green = await spin();

@@ -70,3 +70,20 @@ type forwardCollider interface {
 
 // ErrNoForward is what Dial returns when webtmux is on this machine.
 var ErrNoForward = errors.New("webtmux runs on this machine; there is no forward to dial")
+
+// ForegroundSource is a Transport whose front-end says when it came back to
+// the foreground after being suspended (the iPhone app). The supervisor then
+// checks the tunnel at once with a short deadline, restarts an attempt that is
+// not up, and starts its backoff over (see defaultQuickCheck). Optional: a
+// transport without it reconnects on network changes and the backoff alone.
+type ForegroundSource interface {
+	Foreground() <-chan struct{}
+}
+
+// Prewarmer is a Transport that can dial a spare connection ahead of need. On a
+// foreground return the supervisor asks for one while it checks the current
+// connection, so a check that fails costs no dial of its own: the next attempt
+// takes the spare. A spare not needed is closed by the transport.
+type Prewarmer interface {
+	Prewarm(ctx context.Context)
+}
