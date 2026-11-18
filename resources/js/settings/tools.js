@@ -100,6 +100,10 @@ export const TOOLS = Object.freeze([
       // { type: 'find' }) and the page opens nothing — not the field, not the tray. Only
       // when that answers false does the page open its own field.
       hostHandles: 'hostFind',
+      // A host that draws its own search-content button leaves this out of its tools
+      // menu while that button is on screen (the iPhone app's bottom-left search,
+      // 2026-11-18). 'find' is not a profile hostControls value, so the tray keeps it.
+      hostControl: 'find',
       hostRun: (deps) => mOf(deps)?.requestFind?.() === true,
       help: 'Opens the find field over the focused pane.',
       on: (deps) => !!tbOf(deps)?.findVisible,

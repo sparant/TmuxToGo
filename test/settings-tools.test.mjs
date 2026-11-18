@@ -148,10 +148,10 @@ test('each tool names a system symbol; Show / Hide follows the state', () => {
   assert.equal(sym()['tools.togglePreview'], 'eye');
 });
 
-test('hostControl: Exposé and the pinned toggle name the host button that stands for them', () => {
+test('hostControl: find, Exposé and the pinned toggle name the host button that stands for them', () => {
   const { s } = make();
   const hc = Object.fromEntries(s.snapshot().entries.filter((x) => x.hostControl).map((x) => [x.id, x.hostControl]));
-  assert.deepEqual(hc, { 'tools.expose': 'expose', 'tools.togglePreview': 'pinned' });
+  assert.deepEqual(hc, { 'tools.find': 'find', 'tools.expose': 'expose', 'tools.togglePreview': 'pinned' });
 });
 
 test('on: find, Exposé, and the save and scrollback forms while shown; the others carry no mark', () => {
