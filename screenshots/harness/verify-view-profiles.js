@@ -285,7 +285,8 @@ const stillFor = async (page, before, ms = 3500) => {
       JSON.stringify({ ...la, local: await A.page.evaluate(() => [localStorage.getItem('webtmux-theme'), localStorage.getItem('webtmux-font-size')]) }));
     const lo = lookOption(optA);
     check('look: they are in @wt_state_desktop-default under look (migrated)',
-      lo['webtmux-theme'] === 'light' && lo['webtmux-font-size'] === '16' && lo.migrated === 1, JSON.stringify(lo));
+      lo['webtmux-theme'] === 'light' && lo['webtmux-font-size'] === '16' && lo.migrated === 1,
+      JSON.stringify({ tmux: lo, a: await A.page.evaluate(async () => (await import('/js/state-store.js')).stateStore.section('look')) }));
     r = await until(async () => { const b = await lookOf(B.page); return { ok: b.theme === 'light' && b.size === 16, b }; }, 3000);
     check('look: B, with no look of its own, takes the profile\'s', r.ok, JSON.stringify(r.b));
     const lc0 = await lookOf(C.page);

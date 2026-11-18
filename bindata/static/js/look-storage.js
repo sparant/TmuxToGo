@@ -125,5 +125,23 @@ export function mergeLook(base, mine, remote) {
 
 export const lookStorage = createLookStorage();
 
+// The migration can be lost: two pages of a profile that boot together each write a whole
+// blob, and a write of another section made from a blob that had not yet seen this page's
+// migration replaces it (an equal-rev collision: the server's copy wins, state-store.js rule
+// 3). So whenever a remote blob arrives still without the marker, this page migrates again,
+// out of the subscriber (its writes are refused under the store's _applying guard). A page
+// with nothing of its own to copy writes nothing (migrateLook), so this settles as soon as
+// one migration has landed.
+export function keepLookMigrated(store = stateStore, local = realLocal, defer = (fn) => setTimeout(fn, 0)) {
+  let queued = false;
+  return store.subscribe((state, fromRemote) => {
+    if (!fromRemote || !store.loadedOnce || queued) return;
+    if (state?.[LOOK_SECTION]?.migrated === 1) return;
+    queued = true;
+    defer(() => { queued = false; migrateLook(store, local); });
+  });
+}
+
 stateStore.registerMerge(LOOK_SECTION, mergeLook);
 stateStore.onFirstLoad(() => migrateLook(stateStore));
+keepLookMigrated(stateStore);

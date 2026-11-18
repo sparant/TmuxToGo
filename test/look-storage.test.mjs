@@ -149,3 +149,31 @@ test('mergeLook keeps our changed fields on top of another page\'s look', async 
   assert.deepEqual(mergeLook(a, { ...a, [THEME]: null }, a), { ...a, [THEME]: null });
   assert.deepEqual(mergeLook(null, null, null), {});
 });
+
+test('keepLookMigrated migrates again when a remote blob arrives without the marker', async () => {
+  const { keepLookMigrated } = await import('../resources/js/look-storage.js');
+  const store = fakeStore();
+  const subs = [];
+  store.subscribe = (fn) => { subs.push(fn); return () => {}; };
+  store.loadedOnce = false;
+  const local = memLocal({ [THEME]: 'light' });
+  const later = [];
+  keepLookMigrated(store, local, (fn) => later.push(fn));
+  const emit = (fromRemote) => subs.forEach((fn) => fn(store.state, fromRemote));
+  emit(true);
+  assert.equal(later.length, 0, 'before the first load: onFirstLoad migrates');
+  store.loadedOnce = true;
+  emit(false);
+  assert.equal(later.length, 0, 'a local change: nothing');
+  emit(true); emit(true);
+  assert.equal(later.length, 1, 'a remote blob without the marker: one migration queued');
+  later.shift()();
+  assert.deepEqual(store.state.look, { migrated: 1, [THEME]: 'light' });
+  emit(true);
+  assert.equal(later.length, 0, 'migrated: nothing more');
+  // Lost again (another page's write replaced the section): migrates again.
+  store.state.look = {};
+  emit(true);
+  later.shift()();
+  assert.equal(store.state.look[THEME], 'light');
+});
