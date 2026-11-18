@@ -99,7 +99,10 @@ async function main() {
   const order1 = await side((n, rr) => {
     const top = (sel) => Math.round(rr.querySelector(sel)?.getBoundingClientRect().top ?? -1);
     return { windows: top('.window-tabs'), marks: top('.marks-h'), clip: top('.clip-h'),
-      last: rr.querySelector('.sidebar-content')?.lastElementChild?.className || '' };
+      // The side|bottom view row (.view-row, a35e24a) is the panel's own control and
+      // closes the list; the last SECTION is the one before it (as verify-copybuffers).
+      last: [...(rr.querySelector('.sidebar-content')?.children || [])]
+        .filter((el) => !el.classList.contains('view-row')).pop()?.className || '' };
   });
   check('…between the windows and the clipboard, which is last',
     order1.windows >= 0 && order1.marks > order1.windows && order1.clip > order1.marks && /note/.test(order1.last),
@@ -175,7 +178,10 @@ async function main() {
   const order2 = await side((n, rr) => ({
     tree: Math.round(rr.querySelector('.tree')?.getBoundingClientRect().bottom ?? -1),
     clip: Math.round(rr.querySelector('.clip-h')?.getBoundingClientRect().top ?? -1),
-    last: rr.querySelector('.sidebar-content')?.lastElementChild?.className || '',
+    // The side|bottom view row (.view-row, a35e24a) is the panel's own control and
+      // closes the list; the last SECTION is the one before it (as verify-copybuffers).
+      last: [...(rr.querySelector('.sidebar-content')?.children || [])]
+        .filter((el) => !el.classList.contains('view-row')).pop()?.className || '',
   }));
   check('in the tree the clipboard is still last', order2.clip > order2.tree && /note/.test(order2.last),
     JSON.stringify(order2));
