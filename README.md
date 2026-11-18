@@ -179,7 +179,8 @@ A Mac-style Exposé of every window, 9 (or 4) at a time. Filter by name, scroll 
   Over the whole screen that row ends with a **×** that closes Exposé without picking: on a
   phone the tiles fill the screen, so there is no backdrop left to tap (a panel region's Exposé
   stays open and has none). With a host, the header and the tiles start clear of its blocked
-  rectangles and insets (a camera housing), as the full-screen Windows and Pinned panels do.
+  rectangles and insets (a camera housing), as the full-screen Windows and Pinned panels do,
+  and below a housing the row starts 8 px lower again so the ×'s 44 px target stays clear too.
 - Live thumbnails; click, or arrows + Enter, to switch to a window.
 - With that one-row header the tiles are the Pinned and Last used tiles: the picture with one
   line under it for the stoplight, the index and the name (shaped by Recent ▾ "Labels"; a long

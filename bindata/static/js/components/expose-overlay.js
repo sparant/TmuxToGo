@@ -45,6 +45,8 @@ import {
 } from '../content-bounds.js';
 
 const N_MAX_TILES = 24;
+// How far the header's × target reaches above its drawn box (.ex-close::before).
+const EX_CLOSE_SLOP = 8;
 // The compact header's tile rows never get shorter than this (CSS px); more rows scroll.
 const COMPACT_MIN_ROW = 80;
 // The options button's glyph: three sliders.
@@ -437,7 +439,7 @@ class WebtmuxExpose extends LitElement {
       color: var(--wt-c-cfd8ff, #cfd8ff); background: transparent;
       border: none; border-radius: 6px; font-size: 24px; line-height: 1; cursor: pointer;
     }
-    .ex-close::before { content: ''; position: absolute; left: -6px; right: -6px; top: -8px; bottom: -8px; }
+    .ex-close::before { content: ''; position: absolute; left: -6px; right: -6px; top: -8px; bottom: -8px; } /* EX_CLOSE_SLOP */
     .ex-close:active { background: var(--wt-c-0f3460, #0f3460); }
     .opts[aria-expanded='true'] {
       color: var(--wt-c-eaf0ff, #eaf0ff);
@@ -988,7 +990,12 @@ class WebtmuxExpose extends LitElement {
       return;
     }
     const b = fullBox({ width: W, height: H, insets: p.insets || {}, blocked });
-    st.setProperty('--wt-ex-clear-top', `${b.y}px`);
+    // Cut back under a housing: the header's × reaches EX_CLOSE_SLOP px above its drawn
+    // box (its 44 px target), so the row starts that much lower again — no part of a
+    // control, drawn or tappable, under the housing.
+    const insTop = Math.max(0, Number(p.insets?.top) || 0);
+    const top = b.y > insTop ? b.y + EX_CLOSE_SLOP : b.y;
+    st.setProperty('--wt-ex-clear-top', `${top}px`);
     st.setProperty('--wt-ex-clear-left', `${b.x}px`);
     st.setProperty('--wt-ex-clear-right', `${Math.max(0, W - b.x - b.width)}px`);
     st.setProperty('--wt-ex-clear-bottom', `${Math.max(0, H - b.y - b.height)}px`);

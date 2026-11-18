@@ -504,13 +504,29 @@ async function smallPart(browser, errors) {
 // full-screen Windows and Pinned panels' rule (full-panels.js fullBox).
 async function cameraPart(browser, errors) {
   const CAM = { x: 382, y: 0, width: 84, height: 82 };
-  for (const [label, vp, blocked] of [
-    ['camera portrait-382 (bar shown)', { width: 382, height: 678 }, [CAM]],
-    ['camera portrait-466 (bar hidden)', { width: 466, height: 678 }, [CAM]],
-    ['camera portrait-466 (bar hidden, under the toolbar row)', { width: 466, height: 678 }, [{ x: 382, y: 44, width: 84, height: 38 }]],
-    ['camera landscape-678', { width: 678, height: 382 }, []],
+  const Z = { top: 0, right: 0, bottom: 0, left: 0 };
+  // The host bridge driver's closed profile (verify-host-bridge.js fold-466): the toolbar
+  // row beside the housing, so the terminal area starts at the row's bottom (44 px).
+  const BARE = { toolbar: 'recents', hostControls: ALL, insets: Z, panelRegion: null, hinge: null };
+  for (const [label, vp, profile] of [
+    ['camera portrait-382 (bar shown)', { width: 382, height: 678 }, { ...CLOSED, insets: Z, blocked: [CAM] }],
+    ['camera portrait-466 (bar hidden)', { width: 466, height: 678 }, { ...CLOSED, insets: Z, blocked: [CAM] }],
+    ['camera portrait-466×562 (bar hidden, the row beside the housing)', { width: 466, height: 562 }, { ...BARE, blocked: [CAM] }],
+    ['camera portrait-466 (bar hidden, under the toolbar row)', { width: 466, height: 678 }, { ...BARE, blocked: [{ x: 382, y: 44, width: 84, height: 38 }] }],
+    ['camera portrait-466×562 (the housing set by a later profile, the sidebar opened and closed)', { width: 466, height: 562 }, { ...BARE, blocked: [CAM], later: true }],
+    ['camera landscape-678', { width: 678, height: 382 }, { ...BARE, blocked: [] }],
   ]) {
-    const { ctx, page } = await newPage(browser, TOUCH(vp), { ...CLOSED, insets: { top: 0, right: 0, bottom: 0, left: 0 }, blocked }, errors);
+    const { later, ...prof } = profile;
+    const blocked = prof.blocked;
+    const { ctx, page } = await newPage(browser, TOUCH(vp), later ? { ...prof, blocked: [] } : prof, errors);
+    if (later) {
+      await page.evaluate((p) => window.webtmuxHost.setProfile(p), prof);
+      await sleep(600);
+      await page.evaluate(() => { const sb = window.splitManager.sidebar; sb.collapsed = false; });
+      await sleep(700);
+      await page.evaluate(() => { const sb = window.splitManager.sidebar; sb.collapsed = true; });
+      await sleep(500);
+    }
     await page.evaluate(() => window.splitManager.expose.openOverlay());
     await sleep(600);
     await setExpose(page, DEFAULTS);
@@ -524,12 +540,29 @@ async function cameraPart(browser, errors) {
       const row = tiles.filter((t) => Math.abs(t.getBoundingClientRect().top - top0) < 1).map(R);
       return { head, row, open: window.splitManager.expose.open };
     });
+    // What a tap inside each blocked rectangle would hit (into the shadow root, so a
+    // control's enlarged target counts): only Exposé's backdrop, or nothing of it.
+    const tapHits = await page.evaluate((rects) => {
+      const out = [];
+      for (const b of rects) {
+        for (let y = Math.ceil(b.y); y < b.y + b.height; y += 2) {
+          for (let x = Math.ceil(b.x); x < b.x + b.width; x += 2) {
+            let el = document.elementFromPoint(x, y);
+            while (el?.shadowRoot) { const inner = el.shadowRoot.elementFromPoint(x, y); if (!inner || inner === el) break; el = inner; }
+            const n = el ? `${el.tagName.toLowerCase()}.${String(el.className || '').split(' ')[0]}` : '';
+            if (el && el.closest?.('.head, .grid') && !out.includes(n)) out.push(n);
+          }
+        }
+      }
+      return out;
+    }, blocked);
     const ov = (a, b) => a.x < b.x + b.width - 0.5 && b.x < a.x + a.width - 0.5 && a.y < b.y + b.height - 0.5 && b.y < a.y + a.height - 0.5;
     const all = [...r.head, ...r.row];
     const hits = all.filter((a) => blocked.some((b) => ov(a, b))).map((a) => a.what);
     const out = all.filter((a) => a.x < -0.5 || a.y < -0.5 || a.x + a.width > vp.width + 0.5 || a.y + a.height > vp.height + 0.5).map((a) => a.what);
     check(`${label}: the header row (${r.head.map((h) => h.what).join(', ')}) and the first row of ${r.row.length} tiles keep clear of the blocked rectangle and inside the screen (header top ${Math.round(r.head[0]?.y)})`,
       r.open && r.head.some((h) => /ex-close/.test(h.what)) && r.row.length > 0 && hits.length === 0 && out.length === 0, JSON.stringify({ hits, out, head: r.head }));
+    check(`${label}: a tap anywhere in the blocked rectangle reaches no header control or tile (enlarged targets included)`, tapHits.length === 0, JSON.stringify(tapHits));
     await page.screenshot({ path: `${SHOTS}/expose-${label.replace(/[^a-z0-9]+/gi, '-')}.png` });
     await ctx.close();
   }
