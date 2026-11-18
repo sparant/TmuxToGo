@@ -98,6 +98,7 @@ import { touchBubble, isCoarsePointer } from './touch-bubble.js';
 import { openPasteBox } from './paste-box.js';
 import { SOURCE, syncGlows } from './preview-glow.js';
 import { installPreviewDismiss } from './preview-dismiss.js';
+import { pointerOrigin } from './pointer-origin.js';
 
 export class SplitManager {
   constructor(container) {
@@ -2276,10 +2277,13 @@ export class SplitManager {
       const pre = document.createElement('pre');
       const label = document.createElement('span');
       label.className = 'bp-label';
-      label.textContent = 'copy buffer — click its row to put it on the clipboard';
       el.append(pre, label);
-      p = this._bufPreview = { id, el, pre };
+      p = this._bufPreview = { id, el, pre, label };
     }
+    // In the words of the input that showed it (as the window preview's label).
+    p.label.textContent = pointerOrigin.last === 'touch'
+      ? 'copy buffer — select again to put it on the clipboard, tap anywhere else to dismiss'
+      : 'copy buffer — click its row to put it on the clipboard, move away to dismiss';
     p.id = id;
     // Over whatever the pane shows (a reader too), below its strip.
     const region = pane.region;

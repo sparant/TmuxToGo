@@ -17,7 +17,7 @@
 //   3. on the recents tab, WebKit's sticky :hover (the tab still matches :hover after
 //      the tap) and a re-render (toolbar _syncTabHover reads :hover): no hint.
 // The recents tab is the one deliberate exception (tap-hover.js, 2026-11-17): a tap
-// there IS its hover, so steps 1–2 expect that tab's own touch hint ("tap again to
+// there IS its hover, so steps 1–2 expect that tab's own touch hint ("select again to
 // switch") and nothing else, and step 3 runs after Escape has put that preview away.
 // Targets: the sidebar's session|all switch in the fold's panel region and in the
 // floating sidebar, a recents tab, a toolbar tool button, a preview tile, Exposé's
@@ -240,11 +240,11 @@ async function probe(page, cdp, label, find, prep, { sticky = false } = {}) {
 }
 
 // The recents tab is the one deliberate tap-to-hover surface (tap-hover.js): a tap
-// shows THAT tab's hint (the touch wording, "tap again to switch") with its preview,
+// shows THAT tab's hint (the touch wording, "select again to switch") with its preview,
 // and nothing else. What must still never appear there is a mouse hover hint — from
 // the compat events, or from WebKit's sticky :hover read back after a re-render once
 // the tapped preview has been put away (Escape).
-const TAP_HINT = /tap again to (switch|bring)|tap anywhere else/i;
+const TAP_HINT = /select again to (switch|bring)|tap anywhere else/i;
 const tipTexts = (page) => page.evaluate(() => {
   const out = [];
   for (const r of window.__tw.roots()) {

@@ -790,6 +790,23 @@ class WebtmuxToolbar extends LitElement {
       touch-action: none; cursor: grab;
       -webkit-user-select: none; user-select: none;
     }
+    /* The tapped tab's × (touch): its hover ×, at touch size, OUTSIDE the tab button at
+       its trailing edge — a second tap aimed at the tab cannot land on it. The hit area
+       is the strip's full height (44 px); the mark itself is compact. */
+    .rtab .tap-close {
+      flex: 0 0 auto; align-self: stretch;
+      display: inline-flex; align-items: center; justify-content: center;
+      min-width: 40px; min-height: 44px; margin: -4px 0 -4px 2px;
+      cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+      -webkit-user-select: none; user-select: none;
+    }
+    .rtab .tap-close > span {
+      width: 24px; height: 24px; border-radius: 50%;
+      display: inline-flex; align-items: center; justify-content: center;
+      font-size: 17px; line-height: 1;
+      color: var(--wt-c-ffffff, #fff);
+      background: var(--wt-c-e94560, #e94560);
+    }
     .tab.tapped {
       border-style: dashed; border-color: var(--wt-c-4fd6ff, #4fd6ff); color: var(--wt-c-ffffff, #fff);
       background: rgba(79, 214, 255, 0.16);
@@ -3430,6 +3447,7 @@ class WebtmuxToolbar extends LitElement {
     const els = [...tabs.querySelectorAll('.rtab:not(.spare)')];
     const i = rtab ? els.indexOf(rtab) : -1;
     this._stripTouch = {
+      close: path.some((n) => n?.classList?.contains('tap-close')),
       x: t.clientX, y: t.clientY, dx: 0, dy: 0, fingers: 1,
       at: performance.now(), scroll: tabs.scrollLeft,
       key: i >= 0 && this.recent[i] ? this._key(this.recent[i]) : '',
@@ -3462,6 +3480,14 @@ class WebtmuxToolbar extends LitElement {
     // A press something else already spent (an open menu or question closing on it,
     // a preview dismissal) stopped its pointerdown at the window: not ours either.
     if (!(this._stripDownAt >= s.at - 300)) return;
+    // The armed tab's ×: take that tab out of Recent, and nothing else (no switch).
+    if (s.close && s.key && s.key === this._tapKey) {
+      if (e.cancelable) e.preventDefault();
+      this._tapAt = performance.now();
+      const w = this.recent.find((x) => this._key(x) === s.key);
+      if (w) this._tapClose(w);
+      return;
+    }
     const act = stripTapAction({ current: this._tapKey, tab: s.key, more: s.more });
     if (act === 'pass') return;
     if (act === 'cancel-pass') { this._tapCancel(); return; }   // the "⋯" still opens
@@ -3497,6 +3523,31 @@ class WebtmuxToolbar extends LitElement {
     this.manager?.previewItem?.(w, { source: SOURCE.RECENTS, immediate: true });
     if (el) this._tip.show(el, this._tabTip(w, { touch: true }));
     this.requestUpdate();
+    // The armed tab grows a grip and a × (drawn on this render): bring all of it on
+    // screen in a panned strip, so the × is never left past the edge.
+    this.updateComplete.then(() => {
+      if (this._tapKey !== key) return;
+      const tabs = this.renderRoot?.querySelector('.tabs');
+      const rtab = tabs?.querySelector('.tab.tapped')?.closest('.rtab');
+      if (!tabs || !rtab || !this.stripPans) return;
+      const box = tabs.getBoundingClientRect();
+      const r = rtab.getBoundingClientRect();
+      const left = r.left - box.left + tabs.scrollLeft;
+      // Wider than the strip (a phone browser's narrow strip): its trailing end — the
+      // × — is what must show; the body still shows a part to tap again.
+      const next = r.width + 12 > tabs.clientWidth
+        ? Math.max(0, left + r.width + 6 - tabs.clientWidth)
+        : revealScroll({ left, right: left + r.width, scrollLeft: tabs.scrollLeft, width: tabs.clientWidth, pad: 6 });
+      if (Math.abs(next - tabs.scrollLeft) >= 1) tabs.scrollLeft = next;
+      if (el?.isConnected) this._tip.show(el, this._tabTip(w, { touch: true }));
+    });
+  }
+
+  // The armed tab's ×: end the preview (back to the window you were on), then take the
+  // tab out of Recent — a slot frees and the next window in line takes it.
+  _tapClose(w) {
+    this._tapCancel();
+    this.manager?.removeRecent(w);
   }
 
   // The second tap: switch to the previewed tab's window (the preview is what lands).
@@ -3593,10 +3644,10 @@ class WebtmuxToolbar extends LitElement {
     const full = isWindow ? windowTitle(w.session, w.index, w.name) : itemTitle(w);
     const noun = isWindow ? 'window' : kindTraits(kindOf(w)).noun;
     const what = w.active
-      ? `The ${noun} you are on.\n\nTap anywhere else to put this away`
+      ? `The ${noun} you are on.\n\nTap anywhere else to dismiss · × takes it out of Recent`
       : w.elsewhere
-        ? `On screen in another view — tap again to bring it into the focused view (the two views trade windows) · tap anywhere else to go back`
-        : `Previewing in the focused view — tap again to switch to it · tap anywhere else to go back`;
+        ? `On screen in another view — select again to bring it into the focused view (the two views trade windows), tap anywhere else to dismiss · × takes it out of Recent`
+        : `Preview — select again to switch, tap anywhere else to dismiss · × takes it out of Recent`;
     return `${full}\n\n${what}` + (isWindow && w.alert ? '\n' + alertTip(w.alert) : '');
   }
 
@@ -3949,14 +4000,18 @@ class WebtmuxToolbar extends LitElement {
               @mouseenter=${(e) => { e.stopPropagation(); this._tipEnter(e, isWindow ? closeTabTip(w.active) : `Remove from Recent — the ${kindTraits(kindOf(w)).noun} stays in the sidebar (${chord('G')}).`); }}
               @mouseleave=${(e) => { e.stopPropagation(); this._tipEnter({ currentTarget: e.currentTarget.closest('.tab') }, tip); }}
               @click=${(e) => { e.stopPropagation(); this._tipLeave(); this.manager?.removeRecent(w); }}
-            >×</span></button></span>
+            >×</span></button>${!spare && this._tapKey === key ? html`<span
+            class="tap-close"
+            role="button"
+            aria-label=${isWindow ? 'Remove from Recent (does not close the window)' : 'Remove from Recent (it stays in the sidebar)'}
+            @click=${(e) => { e.stopPropagation(); e.preventDefault(); this._tapClose(w); }}
+          ><span>×</span></span>` : ''}</span>
     `;
   }
 
-  // The strip's touch menu (the "⋯" after the tabs; item-actions.js): one row per
-  // tab, doing what its hover × does (removeRecent: a slot frees, the next window in
-  // line takes it), then the strip's Clear, which asks first as it does from the
-  // Recent ▾ menu.
+  // The strip's touch menu (the "⋯" after the tabs; item-actions.js): the strip's
+  // Clear, which asks first as it does from the Recent ▾ menu. One tab comes out by
+  // the × its tap shows on it (tap-hover.js), so the menu no longer lists the tabs.
   // Where the "⋯" sits: after the last tab INSIDE a panned strip (it scrolls with the
   // tabs, so on the narrowest phone it costs no tab its place on screen: a pan to the
   // end, where the fade points, shows it), after the strip in a fitted one (which
@@ -3966,7 +4021,7 @@ class WebtmuxToolbar extends LitElement {
     return html`<button
       class="wt-more strip-more"
       type="button"
-      aria-label="Recent tabs: remove one, or clear the strip"
+      aria-label="Recent tabs: clear the strip"
       aria-haspopup="menu"
       @click=${(e) => this._stripMenu(e.currentTarget)}
     >⋯</button>`;
@@ -3974,15 +4029,12 @@ class WebtmuxToolbar extends LitElement {
 
   _stripMenu(anchor) {
     this._tipLeave();
+    // A single tab comes out of Recent by its own × (tap the tab: its × shows on it);
+    // what has no other home on a touch screen is clearing the whole strip.
     this._itemMenu.show(anchor, {
-      title: 'Remove from Recent (nothing is closed)',
+      title: 'Recent tabs',
       actions: [
-        ...this.recent.map((w) => ({
-          key: `remove-${this._key(w)}`,
-          label: `× ${w.index}  ${this._tabLabel(w)}`,
-          run: () => this.manager?.removeRecent(w),
-        })),
-        { key: 'clear', label: 'Clear the recents strip…', danger: true,
+        { key: 'clear', label: 'Clear the recents strip…', note: 'nothing is closed — the windows keep running', danger: true,
           run: (a) => settings.run('tools.clearRecents', undefined, { anchor: a }) },
       ],
     });

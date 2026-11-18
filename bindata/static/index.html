@@ -493,8 +493,16 @@
       #app .region.previewing::before,
       #app.split-active .region.previewing::before { animation: none; opacity: 0.6; border-style: dashed; }
     }
+    /* What to do next, in the words of the input that started the preview
+       (hover-preview.js sets data-preview-how): a mouse hovered, so a click switches and
+       moving off ends it; a finger tapped (the tap is the hover), so tapping it again
+       switches and a tap elsewhere ends it. Two lines on a narrow screen. */
     .region.previewing::after {
-      content: 'preview — click to switch';
+      content: 'preview — click to switch, move away to dismiss';
+      max-width: calc(100% - 28px);
+      white-space: normal;
+      text-align: right;
+      line-height: 1.35;
       position: absolute;
       right: 8px;
       bottom: 6px;
@@ -506,6 +514,9 @@
       color: var(--wt-c-bdeeff, #bdeeff);
       font: 11px Menlo, Monaco, "Courier New", monospace;
       pointer-events: none;
+    }
+    .region.previewing[data-preview-how="touch"]::after {
+      content: 'preview — select again to switch, tap anywhere else to dismiss';
     }
     /* Where a capture taken for a mark reads without being shown
        (SplitManager._captureShelf): in the page, out of sight. */
@@ -558,6 +569,9 @@
       position: absolute;
       left: 8px;
       bottom: 6px;
+      max-width: calc(100% - 28px);
+      white-space: normal;
+      line-height: 1.35;
       padding: 2px 8px;
       border-radius: 4px;
       background: rgba(var(--wt-c-090d1c-rgb, 9, 13, 28), 0.88);

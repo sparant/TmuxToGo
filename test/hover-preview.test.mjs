@@ -31,7 +31,7 @@ function fakeUnit(windowId, { cols = 80, rows = 24 } = {}) {
     },
     terminalEl: { style: {} },
     fitAddon: { fits: 0, fit() { this.fits++; } },
-    region: { classList: { _s: new Set(), add(c) { this._s.add(c); }, remove(c) { this._s.delete(c); }, has(c) { return this._s.has(c); } } },
+    region: { dataset: {}, classList: { _s: new Set(), add(c) { this._s.add(c); }, remove(c) { this._s.delete(c); }, has(c) { return this._s.has(c); } } },
     held: false,
     ends: [],
     painted: [],
@@ -531,4 +531,17 @@ test('without immediate the first preview still waits out the dwell (mouse uncha
   assert.equal(a.held, false, 'not before the enter delay');
   await settle(250);
   assert.equal(a.held, true);
+});
+
+test('the region says which input started the preview: a tap (immediate) or a mouse', async (t) => {
+  const a = fakeUnit('@1');
+  const mgr = fakeManager([a]);
+  const hp = controller(mgr, t);
+  hp.enter('@9', '', null, 'recents', { immediate: true });
+  await settle(30);
+  assert.equal(a.region.dataset.previewHow, 'touch');
+  hp.cancel();
+  hp.enter('@8', '', null, 'recents');
+  await settle(300);
+  assert.equal(a.region.dataset.previewHow, 'mouse');
 });

@@ -187,7 +187,7 @@ async function touchPart(browser, label, opts, profile) {
   let r = await until(page, A, previewing(A), 1500);
   check(`${label}: a tap on a tab previews its window, marks the tab and shows its hint within 300 ms`,
     r.ms >= 0 && r.ms <= 300, `${r.ms} ms ${JSON.stringify({ ...r.s, tipFull: undefined })}`);
-  check(`${label}: the hint speaks of tapping`, /tap again to switch/.test(r.s.tipFull), JSON.stringify(r.s.tipFull));
+  check(`${label}: the hint speaks of tapping`, /select again to switch, tap anywhere else to dismiss/.test(r.s.tipFull), JSON.stringify(r.s.tipFull));
   await sleep(3000);
   let s = await look(page, A);
   check(`${label}: 3 s later the preview, mark and hint are all still up and nothing switched`,

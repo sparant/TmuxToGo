@@ -966,6 +966,21 @@ class WebtmuxSidebar extends LitElement {
       .buf.has-more { padding-top: 6px; padding-bottom: 6px; }
       .buf.has-more:hover { padding-right: 48px; }
       .window-tab.has-more.has-pin { padding-right: 66px; }
+      /* An ARMED item (tap-arm.js) shows its hover controls at touch size, as a mouse
+         hover does — a window row its pin and ×, a session tab, buffer, mark or capture
+         its × — each a 44 px target between the name and the "⋯". Rename and the rest
+         stay in the "⋯". */
+      .window-tab.armed.has-pin { padding-right: 140px !important; }
+      .session-tab.armed.has-kill, .buf.armed.has-more { padding-right: 96px !important; }
+      .window-tab.armed .pin, .window-tab.armed .kill, .session-tab.armed .kill, .buf.armed .kill {
+        display: flex !important; align-items: center; justify-content: center;
+        top: -1px; bottom: -1px; height: auto; width: 44px; transform: none;
+        border-radius: 0; pointer-events: auto; opacity: 1;
+        z-index: 2;
+      }
+      .window-tab.armed .pin { right: 88px; }
+      .window-tab.armed .kill, .session-tab.armed .kill, .buf.armed .kill { right: 44px; font-size: 22px; }
+      .window-tab.armed .pin svg { width: 18px; height: 18px; }
     }
   `, STOPLIGHT_CSS, ALERT_CSS, GLOW_CSS, TIP_CSS, CONFIRM_CSS, SIDEBAR_COPY_CSS, ITEM_MENU_CSS];
 
@@ -1778,14 +1793,15 @@ class WebtmuxSidebar extends LitElement {
   _armTip(kind, a, b, el) {
     const name = (el.querySelector('.btext')?.textContent || el.textContent || '')
       .replace(/[×⋯📌]/g, '').replace(/\s+/g, ' ').trim().slice(0, 80);
-    const more = 'its "⋯" has the other actions';
-    if (kind === 'w') {
-      return `${name}\n\nPreviewing in the focused view — tap again to switch${this.full ? ' (and close the list)' : ''} · ${more} (pin, rename, kill) · tap anywhere else to go back`;
-    }
-    if (kind === 's') return `session ${a}\n\nTap again to switch to it · ${more} (rename, kill) · tap anywhere else to go back`;
-    if (kind === 'p') return `${name}\n\nTap again to open a new window with this command · ${more} · tap anywhere else to go back`;
-    if (kind === 'm') return `${name}\n\nPreviewing it in the focused view — tap again to keep it · ${more} · tap anywhere else to go back`;
-    return `${name}\n\nShown over the focused view — tap again to put it on the clipboard · ${more} · tap anywhere else to go back`;
+    // The words match the preview's own label (index.html, data-preview-how="touch"):
+    // "select again to …, tap anywhere else to dismiss".
+    const more = 'pin, × and "⋯" act on it';
+    const off = 'tap anywhere else to dismiss';
+    if (kind === 'w') return `${name}\n\nPreview — select again to switch${this.full ? ' (and close the list)' : ''}, ${off} · ${more}`;
+    if (kind === 's') return `session ${a}\n\nSelect again to switch to it, ${off} · × and "⋯" act on it`;
+    if (kind === 'p') return `${name}\n\nSelect again to open a new window with this command, ${off} · "⋯" to edit`;
+    if (kind === 'm') return `${name}\n\nPreview — select again to keep it, ${off} · × and "⋯" act on it`;
+    return `${name}\n\nPreview — select again to put it on the clipboard, ${off} · × and "⋯" act on it`;
   }
 
   // A row's touch "⋯" (item-actions.js): a span, as the × is, because the row is a

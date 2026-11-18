@@ -6,7 +6,7 @@
 // and in an unhosted phone browser:
 //   1. a tap on a window row that is not the current window: within 300 ms the row is
 //      outlined (armed), its window is previewed (the hover preview targets it) and
-//      its hint says "tap again"; 3 s later all still up, nothing switched;
+//      its hint says "select again"; 3 s later all still up, nothing switched;
 //   2. a tap on another row moves the arm;
 //   3. a second tap on the armed row switches to it (in the full-screen list, it also
 //      closes the list);
@@ -143,7 +143,7 @@ async function touchPart(browser, label, opts, profile, full = false) {
   // 1.
   let p = await centre(page, row(A));
   await tap(cdp, p);
-  let r = await until(page, row(A), (s) => s.armedSel && s.hover === A && /tap again/.test(s.tip));
+  let r = await until(page, row(A), (s) => s.armedSel && s.hover === A && /select again/.test(s.tip));
   check(`${label}: a tap on a row arms it — outlined, its window previewed, its hint — within 300 ms`, r.ms >= 0 && r.ms <= 300, `${r.ms} ms ${S(r.s)}`);
   await sleep(3000);
   let s = await look(page, row(A));

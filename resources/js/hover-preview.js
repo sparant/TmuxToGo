@@ -48,6 +48,7 @@
 import { CaptureCache, placementKey } from './capture-cache.js';
 import { terminalContentBox, cropBox, CropTracker } from './content-bounds.js';
 import { hoverPlan } from './window-pick.js';
+import { pointerOrigin } from './pointer-origin.js';
 
 // How long the pointer must rest before the FIRST preview appears. Once one is up,
 // moving to another target switches instantly (see _engaged) — the pause is there
@@ -142,6 +143,10 @@ export class HoverPreview {
   enter(windowId, session = '', unit = null, source = '', { immediate = false } = {}) {
     if (!windowId) return;
     if (this._leaveTimer) { clearTimeout(this._leaveTimer); this._leaveTimer = null; }
+    // Which input started it decides the region's label (index.html): a tap (an
+    // immediate preview is always a tap's) or a finger last on the screen, else a mouse.
+    this._how = immediate || pointerOrigin.last === 'touch' ? 'touch' : 'mouse';
+    if (this._held?.unit?.region?.dataset) this._held.unit.region.dataset.previewHow = this._how;
     const was = this._target;
     this._target = { windowId, session, unit: unit || null, source };
     // The same window pointed at from a different surface changes which controls glow.
@@ -373,6 +378,7 @@ export class HoverPreview {
     if (this._held) this._release(true, this._held.realWindowId);
     unit.beginPreviewHold();
     unit.region?.classList.add('previewing');
+    if (unit.region?.dataset) unit.region.dataset.previewHow = this._how || 'mouse';
     this._held = {
       unit,
       cols: unit.terminal?.cols || 0,

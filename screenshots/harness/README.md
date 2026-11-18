@@ -293,6 +293,13 @@ Pieces:
   strip's "⋯" opens its menu and ends a held preview; a mouse still previews after the
   dwell and a click switches at once; BREAK=1 drops the strip's touchend handler and the
   tap checks fail),
+  `verify-recents-close.js` (the tapped recents tab's × at touch size: on screen, clear
+  of the camera, on top, 44 px tall, grip leading and × trailing; tapping it takes only
+  that tab out, no switch; a second tap on the body still switches; a pan does nothing;
+  the strip's "⋯" holds Clear only; the preview label in a tap's and a mouse's words;
+  hosted beside the camera, closed, in the fold's bottom half, across both halves, and a
+  phone browser; an armed sidebar row shows its pin and ×, a session tab and a buffer
+  their ×; screenshots verify/recents-armed-*.png; BREAK=1 hides the × and fails),
   `verify-tap-arm.js` (tap to arm in the windows sidebar, tap-arm.js: real CDP taps,
   hosted closed, hosted full-screen list and a phone browser — a tap on a row arms it,
   previews its window and shows its hint within 300 ms, still up 3 s later with no

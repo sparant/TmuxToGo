@@ -4,8 +4,8 @@
 //
 // Touch page (isMobile + hasTouch, real touches through CDP Input.dispatchTouchEvent,
 // so Chrome sends its own compat mouse events and click):
-//   • recents strip: one "⋯" after the tabs; its menu lists every tab plus the strip's
-//     Clear (last, destructive, after a rule); a row takes that tab out of Recent; a tap
+//   • recents strip: one "⋯" after the tabs; its menu holds the strip's Clear only; a
+//     tapped tab's × takes that tab out of Recent; a tap
 //     outside closes the menu and selects nothing; a tap on a tab previews it and a
 //     second tap selects it (tap-hover.js), and the hover × stays hidden on the tab
 //     just tapped (WebKit's sticky :hover);
@@ -187,18 +187,28 @@ async function touchPart(browser) {
   await tap(cdp, more);
   await sleep(400);
   let menu = await t.menu('toolbar');
-  check('touch strip: its menu lists every tab, then Clear last after a rule',
-    !!menu && menu.filter((x) => x.startsWith('×')).length === recent0.length && menu.at(-1) === '!Clear the recents strip…' && menu.at(-2) === '---',
-    JSON.stringify({ menu, recent0 }));
+  check('touch strip: its menu holds the strip\'s Clear only (a tab comes out by the × its tap shows)',
+    !!menu && JSON.stringify(menu.filter((x) => !x.startsWith('#'))) === '["!Clear the recents strip…"]', JSON.stringify({ menu, recent0 }));
   const rows = await page.evaluate(() => [...(window.__ta.panel('toolbar')?.querySelectorAll('.item') || [])].map((b) => window.__ta.facts(b)));
   check('touch strip: menu rows are at least 44 px tall', rows.length > 0 && rows.every((r) => r.h >= 44), JSON.stringify(rows.map((r) => r.h)));
+  await page.keyboard.press('Escape');
+  await sleep(300);
+  // A tab out of Recent: tap it (its × shows on it), tap the ×.
   const victim = recent0[1];
-  rows[1] = rows[1] || null;
-  await tap(cdp, rows[1]);
+  const vt = await page.evaluate((id) => {
+    const tb = document.querySelector('webtmux-toolbar'), i = tb.recent.findIndex((w) => w.id === id);
+    const el = tb.shadowRoot.querySelectorAll('.rtab:not(.spare) .tab')[i];
+    el.scrollIntoView({ inline: 'center', block: 'nearest' });
+    return window.__ta.facts(el);
+  }, victim);
+  await tap(cdp, vt);
+  await sleep(500);
+  const vx = await t.q('toolbar', '.rtab .tap-close');
+  if (vx) await tap(cdp, vx);
   await sleep(800);
   const recent1 = await page.evaluate(() => document.querySelector('webtmux-toolbar').recent.map((w) => w.id));
-  check('touch strip: a row takes its tab out of Recent, and the menu closes',
-    !recent1.includes(victim) && !(await t.menu('toolbar')), JSON.stringify({ victim, recent1 }));
+  check('touch strip: a tapped tab\'s × takes it out of Recent',
+    !!vx && !recent1.includes(victim), JSON.stringify({ victim, recent1, vx }));
   // A tap outside closes the menu and does nothing else.
   const before = await t.win();
   await tap(cdp, await t.q('toolbar', '.strip-more'));
