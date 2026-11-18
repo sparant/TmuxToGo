@@ -119,11 +119,13 @@ export function containerOffset(parent, getStyle) {
   let cb = parent;
   while (cb && cb.nodeType === 1 && cb.tagName !== 'HTML' && getStyle(cb).position === 'static') cb = cb.parentElement;
   // None: the initial containing block, at the document's origin.
-  if (!cb || cb.nodeType !== 1 || cb.tagName === 'HTML') return { x: 0, y: 0 };
+  // (w and h: its padding box, the size right and bottom are measured from; null for
+  // the initial containing block, which is the page's layout size.)
+  if (!cb || cb.nodeType !== 1 || cb.tagName === 'HTML') return { x: 0, y: 0, w: null, h: null };
   const cs = getStyle(cb);
   let x = parseFloat(cs.borderLeftWidth) || 0, y = parseFloat(cs.borderTopWidth) || 0;
   for (let el = cb; el; el = el.offsetParent) { x += el.offsetLeft || 0; y += el.offsetTop || 0; }
-  return { x, y };
+  return { x, y, w: cb.clientWidth ?? null, h: cb.clientHeight ?? null };
 }
 
 // The profile's insets and blocked rectangles as the root carries them (host-bridge.js).
@@ -144,11 +146,18 @@ export function fullBoxInputs(doc) {
 // resize of the page or change of the profile (FullPlacer below).
 export function placeFull(el, parent, win = globalThis) {
   const doc = win.document;
-  const box = fullBox(fullBoxInputs(doc));
+  const inputs = fullBoxInputs(doc);
+  const box = fullBox(inputs);
   const o = containerOffset(parent, (e) => win.getComputedStyle(e));
   const s = el.style;
+  // Anchored on all four sides of the containing block, not given a width: when the page
+  // changes size the box follows in the same layout, before any event can place it again
+  // (a box of fixed px stayed the old size until then).
+  const cbW = o.w ?? inputs.width, cbH = o.h ?? inputs.height;
   s.setProperty('--wt-full-l', `${box.x - o.x}px`);
   s.setProperty('--wt-full-t', `${box.y - o.y}px`);
+  s.setProperty('--wt-full-r', `${(o.x + cbW) - (box.x + box.width)}px`);
+  s.setProperty('--wt-full-b', `${(o.y + cbH) - (box.y + box.height)}px`);
   s.setProperty('--wt-full-w', `${box.width}px`);
   s.setProperty('--wt-full-h', `${box.height}px`);
   return box;

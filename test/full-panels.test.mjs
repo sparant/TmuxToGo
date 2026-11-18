@@ -198,11 +198,11 @@ test('containerOffset: the nearest positioned ancestor, in document coordinates'
   const body = el('BODY', 'static', { parentElement: html });
   const app = el('DIV', 'static', { parentElement: body });
   const style = (e) => ({ position: e.position, borderLeftWidth: e.bl || '0px', borderTopWidth: e.bt || '0px' });
-  assert.deepEqual(containerOffset(app, style), { x: 0, y: 0 }, 'none positioned: the initial containing block');
-  const pos = el('DIV', 'relative', { parentElement: body, offsetLeft: 30, offsetTop: 44, bl: '1px', bt: '2px' });
+  assert.deepEqual(containerOffset(app, style), { x: 0, y: 0, w: null, h: null }, 'none positioned: the initial containing block');
+  const pos = el('DIV', 'relative', { parentElement: body, offsetLeft: 30, offsetTop: 44, bl: '1px', bt: '2px', clientWidth: 300, clientHeight: 500 });
   const inner = el('DIV', 'static', { parentElement: pos });
-  assert.deepEqual(containerOffset(inner, style), { x: 31, y: 46 });
-  assert.deepEqual(containerOffset(null, style), { x: 0, y: 0 });
+  assert.deepEqual(containerOffset(inner, style), { x: 31, y: 46, w: 300, h: 500 });
+  assert.deepEqual(containerOffset(null, style), { x: 0, y: 0, w: null, h: null });
 });
 
 test('fullBoxInputs: what the bridge put on the root', () => {

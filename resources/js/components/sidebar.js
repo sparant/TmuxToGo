@@ -424,10 +424,10 @@ class WebtmuxSidebar extends LitElement {
       position: absolute;
       left: var(--wt-full-l, 0px);
       top: var(--wt-full-t, 0px);
-      right: auto;
-      bottom: auto;
-      width: var(--wt-full-w, 100%);
-      height: var(--wt-full-h, 100%);
+      right: var(--wt-full-r, 0px);
+      bottom: var(--wt-full-b, 0px);
+      width: auto;
+      height: auto;
       max-width: none;
       overflow-x: hidden;
       transform: none;
