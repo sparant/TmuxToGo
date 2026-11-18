@@ -290,7 +290,7 @@ The keys mirror tmux's (`%`, `"`, `O`, `;`, `X`), but with Ctrl+Alt they act on 
 
 ![Persistence replayed: with a split open, a full browser reload re-assembles every view, the recents strip, and prefs from state stored in the tmux server](screenshots/state-persistence.gif)
 
-- Shared UI state lives in the tmux server itself (global options `@wt_state_<key>`, one per view profile, see *View profiles*), surviving reloads, reconnects, and webtmux restarts, and shared by every browser: sidebar prefs, session order, renderer choice, Exposé/pinned/toolbar prefs, split view arrangement and windows, the recents strip, access recency, the chosen save directory, and the first view's window.
+- Shared UI state lives in the tmux server itself (global options `@wt_state_<key>`, one per view profile, see *View profiles*), surviving reloads, reconnects, and webtmux restarts, and shared by every browser: sidebar prefs, renderer choice, Exposé/pinned/toolbar prefs, split view arrangement and windows, the recents strip, access recency, and the first view's window; the session order and the chosen save directory are shared by all profiles (`@wt_common_state`).
 - Per-tab state (focused view, split sizes) stays in the browser tab so two browsers don't fight over focus. A reload returns every view to the exact session+window it was on.
 
 ### View profiles
@@ -315,6 +315,13 @@ stop fighting over one set of pins and one recents bar.
   `@wt_state`) and writes it to its own option once. `@wt_state` itself is no longer written.
 - **Delete a profile:** `tmux set-option -gu @wt_state_<key>`. The next page on that key starts again from
   a copy.
+- **Shared by every profile:** a small common blob, the global option `@wt_common_state`, holds
+  what describes the machine and the work rather than the device: the save directory, the order
+  of sessions in the sidebar, and `profiles.keys`, the list of profile keys that have connected
+  (key and the time last seen, refreshed once a day). The first page to load copies the session
+  order and the save directory out of its profile blob, once (`migrated: 1`); the profile's old
+  copies stay but are no longer read. A profile removed with `tmux set-option -gu` stays in
+  `profiles.keys` until its entry is removed by hand.
 - **Older builds:** a webtmux of an older build on the same tmux server keeps using `@wt_state`. Nothing is
   corrupted; that page just does not see profile changes.
 

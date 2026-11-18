@@ -127,8 +127,9 @@ const fakeHost = (profile) => {
 // The recorder appended to settings-registry.js (ES imports are hoisted, so an
 // import at the end is fine).
 const RECORDER = `
-import { stateStore as __wtStore } from './state-store.js';
+import { stateStore as __wtStore, commonStore as __wtCommon } from './state-store.js';
 window.__wtStore = __wtStore;
+window.__wtCommon = __wtCommon;
 window.__wtSettingsCalls = [];
 { const __set = settings.set.bind(settings);
   settings.set = (id, value, o) => { window.__wtSettingsCalls.push({ id, value, strict: !!(o && o.strict) }); return __set(id, value, o); }; }
@@ -1053,7 +1054,7 @@ async function toolbarDeskPart(browser, errors) {
   await cmd(page, 'setSetting', { id: 'toolbar.showBuild', value: false });
   const okDir = await cmd(page, 'setSetting', { id: 'toolbar.saveDir', value: '/tmp' });
   check(`${label}: setSetting('toolbar.saveDir', '/tmp') is stored for every browser and pushed`,
-    okDir === true && (await storeSection(page, 'toolbar')).saveDir === '/tmp' && !!(await pushedValue(page, 'toolbar.saveDir', '/tmp')));
+    okDir === true && (await page.evaluate(() => window.__wtCommon.section('save').dir)) === '/tmp' && !!(await pushedValue(page, 'toolbar.saveDir', '/tmp')));
   await cmd(page, 'setSetting', { id: 'toolbar.saveDir', value: '' });
 
   // The tools: runAction does what the tray does.
