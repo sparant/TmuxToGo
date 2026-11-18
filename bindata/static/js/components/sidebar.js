@@ -36,7 +36,7 @@ import { BOTTOM_BAR_EVENT, loadBottomBar } from '../bottom-bar.js';
 import { settings } from '../settings-registry.js';
 import { initialSidebarCollapsed } from '../phone-width.js';
 import { sidebarForced, showsToggleHint, sidebarPlacement, showsPlacementSwitches } from '../hosted-sidebar.js';
-import { panelFull } from '../full-panels.js';
+import { panelFull, placeFull, FullPlacer } from '../full-panels.js';
 import { hostInput } from '../host-input.js';
 
 // How many renders revealWindow's "scroll this row into view" waits for its row to
@@ -414,16 +414,23 @@ class WebtmuxSidebar extends LitElement {
        box inside the host's insets, the toolbar row too, opaque, over everything the
        page draws. Out of the flow like the floating panel, so the terminal under it
        keeps its size: covered, not squeezed. Below the region rule: a panel region
-       takes it out of this mode (_full is false there). */
+       takes it out of this mode (_full is false there).
+       Placed in DOCUMENT coordinates (position: absolute, the box measured on opening
+       and on every resize or profile: full-panels.js placeFull), not against the
+       viewport: on the iPhone a fixed element follows WebKit's layout viewport, which
+       is brought up to date lazily, and the list showed displaced until a tap. Never
+       a sideways scroll, no transform. */
     :host(.wt-full) {
-      position: fixed;
-      left: var(--wt-host-inset-left, 0px);
-      top: var(--wt-host-inset-top, 0px);
-      right: var(--wt-host-inset-right, 0px);
-      bottom: var(--wt-host-inset-bottom, 0px);
-      width: auto;
-      height: auto;
+      position: absolute;
+      left: var(--wt-full-l, 0px);
+      top: var(--wt-full-t, 0px);
+      right: auto;
+      bottom: auto;
+      width: var(--wt-full-w, 100%);
+      height: var(--wt-full-h, 100%);
       max-width: none;
+      overflow-x: hidden;
+      transform: none;
       box-sizing: border-box;
       padding: 0 12px 12px;
       border-left: none;
@@ -1203,6 +1210,14 @@ class WebtmuxSidebar extends LitElement {
     }
     if (changedProperties.has('region')) this.classList.toggle('wt-panel-region', !!this.region);
     this.classList.toggle('wt-full', this.full);
+    // Full screen and open: placed now, and kept placed while it stays open.
+    if (this.full && !this.collapsed) {
+      this._fullPlacer ??= new FullPlacer(() => this._placeFull());
+      this._fullPlacer.start();
+      this._placeFull();
+    } else {
+      this._fullPlacer?.stop();
+    }
     if (changedProperties.has('collapsed') || changedProperties.has('overlay') || changedProperties.has('region')) {
       // Re-publish the occupied width for the PiP boundary — now, and again after
       // the width transition settles.
@@ -1415,6 +1430,7 @@ class WebtmuxSidebar extends LitElement {
 
   disconnectedCallback() {
     super.disconnectedCallback();
+    this._fullPlacer?.stop();
     this._tapArm.detach();
     this._unsubscribeCopy?.();
     this._clearPeekTimer();
@@ -2987,6 +3003,13 @@ class WebtmuxSidebar extends LitElement {
     if (windowId && mgr) mgr.hover.commit(windowId, session);
     else if (windowId) this.unit?.selectWindow(windowId);
     try { this.unit?.focus(); } catch (e) { try { this.unit?.terminal?.focus(); } catch (_) {} }
+  }
+
+  // The full-screen box, measured now (full-panels.js placeFull); no sideways scroll.
+  _placeFull() {
+    if (!this.full || this.collapsed) return;
+    placeFull(this, this.parentElement, window);
+    if (this.scrollLeft) this.scrollLeft = 0;
   }
 
   // Full screen under a host's keyboard: the panel is not focusable, so neither the

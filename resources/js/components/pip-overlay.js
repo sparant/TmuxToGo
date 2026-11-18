@@ -62,6 +62,7 @@ import {
   TileScrub, SCRUB_HOLD_MS, tileAtPoint, panAxis, tileTouchAction, liftAction,
 } from '../tile-scrub.js';
 import { cancelTapTail } from '../preview-dismiss.js';
+import { fullBox, fullBoxInputs, placeFull, FullPlacer } from '../full-panels.js';
 import { pointerOrigin } from '../pointer-origin.js';
 import { startTouchDrag, GRIP_GLYPH } from '../touch-drag.js';
 import { xtermTheme, loadTheme } from '../term-theme.js';
@@ -172,10 +173,14 @@ export class WebtmuxPip extends LitElement {
     /* Full screen (placement 'normal' under a host's panelFull, opened): the whole box
        inside the host's insets, the toolbar row too, opaque, over the page; the grid
        fills it under a head with the close button on the right. Nothing reserved:
-       the terminal under it keeps its size. */
+       the terminal under it keeps its size. Placed in document coordinates, measured
+       on opening and on every resize or profile (full-panels.js placeFull; on the
+       iPhone a fixed element follows a layout viewport WebKit updates lazily). */
     .bar[edge='full'] {
-      left: var(--wt-host-inset-left, 0px); top: var(--wt-host-inset-top, 0px);
-      right: var(--wt-host-inset-right, 0px); bottom: var(--wt-host-inset-bottom, 0px);
+      position: absolute;
+      left: var(--wt-full-l, 0px); top: var(--wt-full-t, 0px);
+      width: var(--wt-full-w, 100%); height: var(--wt-full-h, 100%);
+      right: auto; bottom: auto; transform: none;
       border-width: 0; flex-direction: column; z-index: 190;
       background: var(--wt-c-10142a, #10142a);
     }
@@ -978,12 +983,17 @@ export class WebtmuxPip extends LitElement {
         e.stopPropagation();
         this.setFullOpen(false);
       };
-      const resize = () => { this.requestUpdate(); this.updateComplete.then(() => this._rescaleAll()); };
+      // Placed now and again on every resize, viewport change or profile; re-gridded.
+      const placer = new FullPlacer(() => {
+        placeFull(this, this.parentElement, window);
+        this.requestUpdate();
+        this.updateComplete.then(() => this._rescaleAll());
+      });
       window.addEventListener('keydown', key, true);
-      window.addEventListener('resize', resize);
+      placer.start();
       this._fullWatch = () => {
         window.removeEventListener('keydown', key, true);
-        window.removeEventListener('resize', resize);
+        placer.stop();
       };
     } else if (!on && this._fullWatch) {
       this._fullWatch();
@@ -1002,16 +1012,9 @@ export class WebtmuxPip extends LitElement {
     `;
   }
 
-  // The full-screen box: the viewport inside the host's insets (CSS px).
-  _fullBox() {
-    let cs = null;
-    try { cs = getComputedStyle(document.documentElement); } catch (e) { /* no layout */ }
-    const v = (k) => { const n = parseFloat(cs?.getPropertyValue(k)); return Number.isFinite(n) ? n : 0; };
-    return {
-      width: Math.max(0, (window.innerWidth || 0) - v('--wt-host-inset-left') - v('--wt-host-inset-right')),
-      height: Math.max(0, (window.innerHeight || 0) - v('--wt-host-inset-top') - v('--wt-host-inset-bottom')),
-    };
-  }
+  // The full-screen box (full-panels.js fullBox: the page's layout size inside the
+  // profile's insets, clear of its blocked rectangles).
+  _fullBox() { return fullBox(fullBoxInputs(document)); }
 
   // Bar controls: dock-to-edge buttons + a hide toggle, in a compact cluster at the
   // start of the bar (buttons aligned along the bar's cross-axis). These are the BAR's

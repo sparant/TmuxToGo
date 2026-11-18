@@ -1771,6 +1771,13 @@ windows list and the pinned windows must not compete with the terminal for room.
   or grid open, laid out for the new size. A `panelRegion` coming, or the field going,
   closes both first (a region then starts with `panel: "none"` as always), and they do
   not come back by themselves when the field returns.
+- *Where they are drawn*: the page's layout size (what the terminal is laid out in)
+  inside the profile's `insets`, kept off every `blocked` rectangle by cutting the box
+  back from its nearer top or bottom edge (with the side bar swiped away, the list starts
+  under the camera housing). Placed in document coordinates, measured on opening and
+  again on every resize, viewport change and profile, never against the viewport: on the
+  iPhone a fixed element follows WebKit's layout viewport, which it brings up to date
+  lazily (the list showed displaced until a tap). No transform, never a sideways scroll.
 - Exposé and the *Last used* overlay are unchanged: they already open over the terminal.
 
 **Blocked rectangles.** For obstacles that are not a whole edge: a camera housing, a lens, a

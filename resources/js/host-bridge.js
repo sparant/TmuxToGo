@@ -361,6 +361,15 @@ export function createHostBridge({
     try {
       if (on) root?.setAttribute?.('data-wt-panel-full', '');
       else root?.removeAttribute?.('data-wt-panel-full');
+      // The box the full-screen panels fill (full-panels.js fullBox): the profile's own
+      // insets and blocked rectangles, which the terminal-area variables do not carry.
+      if (on) {
+        for (const s of SIDES) root?.style?.setProperty?.(`--wt-full-inset-${s}`, `${profile.insets[s]}px`);
+        root?.setAttribute?.('data-wt-full-blocked', JSON.stringify(profile.blocked || []));
+      } else if (fullOn) {
+        for (const s of SIDES) root?.style?.removeProperty?.(`--wt-full-inset-${s}`);
+        root?.removeAttribute?.('data-wt-full-blocked');
+      }
     } catch { /* no DOM */ }
     fullOn = on;
   };
@@ -403,6 +412,8 @@ export function createHostBridge({
     if (settingsGroups && manager?.sidebar) manager.sidebar.hostSettings = profile.hostSettings;
     if (settingsGroups && manager?.pip) manager.pip.hostSettings = profile.hostSettings;
     if (settingsGroups && manager?.toolbar) manager.toolbar.hostSettings = profile.hostSettings;
+    // An open full-screen panel is placed again for the new profile (full-panels.js).
+    try { globalThis.dispatchEvent?.(new CustomEvent('webtmux-full-layout')); } catch { /* no DOM */ }
     syncFocus();
   };
 

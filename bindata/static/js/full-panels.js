@@ -84,3 +84,97 @@ export function textKeys(text, max = 64) {
   }
   return out;
 }
+
+// ---- where a full-screen panel goes ---------------------------------------------
+//
+// The box: the page's own layout size (documentElement.clientWidth × clientHeight,
+// what #app and the terminal are laid out in) inside the host's insets, and kept off
+// every blocked rectangle (a camera housing) by cutting the box back from the nearer
+// of its top and bottom edges. The insets and rectangles are the PROFILE's (set on the
+// root by the host bridge as --wt-full-inset-* and data-wt-full-blocked), not the
+// --wt-host-inset-* variables, which blocked rectangles redefine for the terminal area
+// (with the side bar swiped away they put the list's top 38 px down, under the camera).
+export function fullBox({ width = 0, height = 0, insets = {}, blocked = [] } = {}) {
+  const n = (v) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
+  let top = n(insets.top), bottom = n(insets.bottom);
+  const left = n(insets.left), right = n(insets.right);
+  for (const b of Array.isArray(blocked) ? blocked : []) {
+    if (!b || !(b.width > 0) || !(b.height > 0)) continue;
+    if (b.x >= width - right || b.x + b.width <= left) continue;      // beside the box
+    if (b.y + b.height <= top || b.y >= height - bottom) continue;    // already outside it
+    const fromTop = b.y + b.height, fromBottom = height - b.y;
+    if (fromTop <= fromBottom) top = Math.max(top, fromTop);
+    else bottom = Math.max(bottom, fromBottom);
+  }
+  return { x: left, y: top, width: Math.max(0, width - left - right), height: Math.max(0, height - top - bottom) };
+}
+
+// The containing block's offset in the document for an absolutely positioned child of
+// `parent`: the nearest positioned ancestor (light DOM; `getStyle` is getComputedStyle),
+// its offsetLeft/offsetTop chain plus its border. Document coordinates, never the
+// viewport's: on iOS a fixed element is placed against WebKit's layout viewport, which
+// the UI process updates lazily (a tap brings it up to date), so a panel laid out with
+// position: fixed could show displaced until then while the in-flow terminal was right.
+export function containerOffset(parent, getStyle) {
+  let cb = parent;
+  while (cb && cb.nodeType === 1 && cb.tagName !== 'HTML' && getStyle(cb).position === 'static') cb = cb.parentElement;
+  // None: the initial containing block, at the document's origin.
+  if (!cb || cb.nodeType !== 1 || cb.tagName === 'HTML') return { x: 0, y: 0 };
+  const cs = getStyle(cb);
+  let x = parseFloat(cs.borderLeftWidth) || 0, y = parseFloat(cs.borderTopWidth) || 0;
+  for (let el = cb; el; el = el.offsetParent) { x += el.offsetLeft || 0; y += el.offsetTop || 0; }
+  return { x, y };
+}
+
+// The profile's insets and blocked rectangles as the root carries them (host-bridge.js).
+export function fullBoxInputs(doc) {
+  const root = doc?.documentElement;
+  let blocked = [];
+  try { blocked = JSON.parse(root?.getAttribute('data-wt-full-blocked') || '[]'); } catch (e) { blocked = []; }
+  const v = (k) => parseFloat(root?.style?.getPropertyValue(k)) || 0;
+  return {
+    width: root?.clientWidth || 0, height: root?.clientHeight || 0,
+    insets: { top: v('--wt-full-inset-top'), right: v('--wt-full-inset-right'), bottom: v('--wt-full-inset-bottom'), left: v('--wt-full-inset-left') },
+    blocked,
+  };
+}
+
+// Place `el` (absolutely positioned, a child of `parent`'s containing block) on the
+// full-screen box; returns the box. Every call measures again: on opening, and on every
+// resize of the page or change of the profile (FullPlacer below).
+export function placeFull(el, parent, win = globalThis) {
+  const doc = win.document;
+  const box = fullBox(fullBoxInputs(doc));
+  const o = containerOffset(parent, (e) => win.getComputedStyle(e));
+  const s = el.style;
+  s.setProperty('--wt-full-l', `${box.x - o.x}px`);
+  s.setProperty('--wt-full-t', `${box.y - o.y}px`);
+  s.setProperty('--wt-full-w', `${box.width}px`);
+  s.setProperty('--wt-full-h', `${box.height}px`);
+  return box;
+}
+
+// Keeps a full-screen panel placed while it is open: a window resize, the visual
+// viewport's, the root's size (ResizeObserver) and the bridge's 'webtmux-full-layout'
+// event (a profile applied) each place it again, in the frame they happen.
+export class FullPlacer {
+  constructor(place, win = globalThis) { this.place = place; this.win = win; this.off = null; }
+  start() {
+    if (this.off) return;
+    const w = this.win;
+    const go = () => { try { this.place(); } catch (e) { /* cosmetic */ } };
+    w.addEventListener?.('resize', go);
+    w.visualViewport?.addEventListener?.('resize', go);
+    w.addEventListener?.('webtmux-full-layout', go);
+    let ro = null;
+    try { ro = new w.ResizeObserver(go); ro.observe(w.document.documentElement); } catch (e) { ro = null; }
+    this.off = () => {
+      w.removeEventListener?.('resize', go);
+      w.visualViewport?.removeEventListener?.('resize', go);
+      w.removeEventListener?.('webtmux-full-layout', go);
+      ro?.disconnect();
+    };
+    go();
+  }
+  stop() { this.off?.(); this.off = null; }
+}

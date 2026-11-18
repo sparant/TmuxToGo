@@ -32,6 +32,8 @@
 //     both, and going back to the narrow profile does not bring them back.
 //   • terminal cols/rows and resize frames before/during/after are the same throughout
 //     the portrait part.
+// Part G — the full-screen list and grid are where they belong at once, without a tap
+// (the closed-phone shift report); see partG. BREAK=shift and BREAK=fixed must fail it.
 // BREAK=full serves full-panels.js with panelFull() always false: part A's cover checks
 // must then fail.
 //
@@ -155,6 +157,23 @@ async function newPage(browser, vp, profile, errors) {
       const body = (await res.text()).replace("return profile?.panelFull === true && !inRegion;", 'return false;');
       await route.fulfill({ response: res, body });
     });
+  }
+  // BREAK=shift draws the full-screen list and grid 24 px left of their box; BREAK=fixed
+  // places them against the viewport again (position: fixed, the iPhone's lazily updated
+  // layout viewport): part G must fail on each.
+  const swap = async (glob, pairs) => ctx.route(glob, async (route) => {
+    const res = await route.fetch();
+    let body = await res.text();
+    for (const [a, b] of pairs) { if (!body.includes(a)) console.log(`BREAK: replacement did not apply: ${a}`); body = body.split(a).join(b); }
+    await route.fulfill({ response: res, body });
+  });
+  if (process.env.BREAK === 'shift') {
+    await swap('**/js/components/sidebar.js', [['left: var(--wt-full-l, 0px);', 'left: calc(var(--wt-full-l, 0px) - 24px);']]);
+    await swap('**/js/components/pip-overlay.js', [['left: var(--wt-full-l, 0px); top', 'left: calc(var(--wt-full-l, 0px) - 24px); top']]);
+  }
+  if (process.env.BREAK === 'fixed') {
+    await swap('**/js/components/sidebar.js', [['      position: absolute;\n      left: var(--wt-full-l, 0px);', '      position: fixed;\n      left: var(--wt-full-l, 0px);']]);
+    await swap('**/js/components/pip-overlay.js', [["    .bar[edge='full'] {\n      position: absolute;", "    .bar[edge='full'] {\n      position: fixed;"]]);
   }
   await ctx.addInitScript(fakeHost, profile);
   await ctx.addInitScript(helpers);
@@ -471,12 +490,109 @@ async function partA(browser, errors) {
   await ctx.close();
 }
 
+// ---- part G: where the full-screen list and grid are drawn (the closed-phone shift) ----
+//
+// The user's report: the full-screen Windows list first showed displaced to the left and
+// moved into place on the first tap. For each closed-phone shape — portrait with the side
+// bar (382×678), the bar swiped away with the camera blocked (466×678), landscape
+// (678×382), the keyboard up (bottom inset 300) — with long session and window names, the
+// profile arriving as the app sends it (an init profile without panelFull, then the
+// closed profile after hello, twice): opened by the host's command, WITHOUT any tap, at
+// once, a frame later and 500 ms later the list's box is the full-screen box (the page's
+// layout size inside the profile's insets, under the camera rectangle when there is
+// one), placed in document coordinates (position absolute), no transform, no sideways
+// scroll, nothing of it under the camera; and a tap on its title changes none of that.
+// The same for the Pinned grid.
+const SHAPES = [
+  { label: 'portrait', vp: { width: 382, height: 678 }, extra: {}, box: { x: 0, y: 0, width: 382, height: 678 } },
+  { label: 'bar hidden, camera', vp: { width: 466, height: 678 }, extra: { blocked: [{ x: 382, y: 44, width: 84, height: 38 }] }, box: { x: 0, y: 82, width: 466, height: 596 }, camera: { x: 382, y: 44, width: 84, height: 38 } },
+  { label: 'landscape', vp: { width: 678, height: 382 }, extra: {}, box: { x: 0, y: 0, width: 678, height: 382 } },
+  { label: 'keyboard up', vp: { width: 382, height: 678 }, extra: { insets: { top: 0, right: 0, bottom: 300, left: 0 } }, box: { x: 0, y: 0, width: 382, height: 378 } },
+];
+const placed = (page, which, camera) => page.evaluate(([which, camera]) => {
+  const pip = window.splitManager.pip;
+  const el = which === 'sidebar' ? window.splitManager.sidebar : pip.shadowRoot.querySelector('.bar');
+  const r = el.getBoundingClientRect();
+  const cs = getComputedStyle(el);
+  const scroller = which === 'sidebar' ? el : el.querySelector('.tiles');
+  let under = [];
+  if (camera) {
+    for (let y = camera.y + 1; y < camera.y + camera.height; y += 3) {
+      for (let x = camera.x + 1; x < camera.x + camera.width; x += 3) {
+        let t = document.elementFromPoint(x, y);
+        while (t?.shadowRoot) { const i = t.shadowRoot.elementFromPoint(x, y); if (!i || i === t) break; t = i; }
+        for (let n = t; n; n = n.parentNode || n.host) if (n === el || n === window.splitManager.sidebar && which === 'sidebar') { under.push([x, y]); break; }
+      }
+    }
+  }
+  return {
+    box: { x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) },
+    position: cs.position, transform: cs.transform, scrollLeft: scroller.scrollLeft,
+    overflowX: scroller.scrollWidth > scroller.clientWidth + 1, docX: window.scrollX, under: under.length,
+  };
+}, [which, camera || null]);
+const placedOk = (g, box) => near(g.box, box) && g.position === 'absolute' && g.transform === 'none' && g.scrollLeft === 0 && !g.overflowX && g.docX === 0 && g.under === 0;
+
+async function partG(browser, errors) {
+  for (const sh of SHAPES) {
+    const prof = { ...FULL, ...sh.extra };
+    const { ctx, page, cdp } = await newPage(browser, sh.vp, { ...BASE, panelFull: undefined, sidebar: undefined }, errors);
+    await page.goto(URL, { waitUntil: 'domcontentloaded' });
+    await sleep(3500);
+    try {
+      tmux('rename-session', '-t', 'scratch', 'a-really-long-session-name-for-the-closed-phone-scratch');
+    } catch (e) { /* already renamed */ }
+    await setProfile(page, prof);
+    await sleep(100);
+    await setProfile(page, prof);
+    await page.evaluate(() => { const m = window.splitManager; m.sidebar.collapsed = true; m.pip.setFullOpen?.(false); });
+    await sleep(500);
+    const label = `G ${sh.label}`;
+    // Windows: at once (same task), next frame, 500 ms — no tap.
+    const at0 = await page.evaluate(() => { window.webtmuxHost.command('toggleSidebar'); return true; });
+    const g0 = await placed(page, 'sidebar', sh.camera);
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const g1 = await placed(page, 'sidebar', sh.camera);
+    await sleep(500);
+    const g2 = await placed(page, 'sidebar', sh.camera);
+    check(`${label}: the Windows list is on its box at once, a frame later and 500 ms later, no tap (absolute, no transform, no sideways scroll, nothing under the camera)`,
+      at0 && placedOk(g0, sh.box) && placedOk(g1, sh.box) && placedOk(g2, sh.box), JSON.stringify({ want: sh.box, g0, g1, g2 }));
+    if (sh.label === 'portrait') await page.screenshot({ path: '/src/screenshots/verify/full-windows-placed.png' });
+    const title = await page.evaluate(() => { const r = window.splitManager.sidebar.shadowRoot.querySelector('.full-title').getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; });
+    await tap(cdp, title.x, title.y);
+    await sleep(400);
+    const g3 = await placed(page, 'sidebar', sh.camera);
+    check(`${label}: a tap on its title changes nothing (still open, same box)`, !(await page.evaluate(() => window.splitManager.sidebar.collapsed)) && JSON.stringify(g3) === JSON.stringify(g2), JSON.stringify({ g2, g3 }));
+    // A profile again while open (the app re-sends one): still on its box.
+    await setProfile(page, prof);
+    await sleep(300);
+    check(`${label}: a profile sent again while open keeps it on its box`, placedOk(await placed(page, 'sidebar', sh.camera), sh.box));
+    await cmd(page, 'toggleSidebar');
+    await sleep(300);
+    // Pinned: the same.
+    const s = await setup(page);
+    await pin(page, s.wins.filter((id) => id !== s.home).slice(0, 3));
+    await sleep(500);
+    await cmd(page, 'setPreviewShown', true);
+    const p0 = await placed(page, 'pinned', sh.camera);
+    await sleep(500);
+    const p2 = await placed(page, 'pinned', sh.camera);
+    check(`${label}: the Pinned grid is on the same box at once and 500 ms later, no tap`, placedOk(p0, sh.box) && placedOk(p2, sh.box), JSON.stringify({ want: sh.box, p0, p2 }));
+    await cmd(page, 'setPreviewShown', false);
+    await page.evaluate(() => { for (const id of [...window.splitManager.pip.allWindowIds()]) window.splitManager.pip.removeWindow(id); });
+    await sleep(300);
+    await ctx.close();
+  }
+  try { tmux('rename-session', '-t', 'a-really-long-session-name-for-the-closed-phone-scratch', 'scratch'); } catch (e) { /* ignore */ }
+}
+
 (async () => {
   require('fs').mkdirSync('/src/screenshots/verify', { recursive: true });
   const browser = await chromium.launch();
   const errors = [];
   await part0(browser, errors);
   await partA(browser, errors);
+  await partG(browser, errors);
   check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
   await browser.close();
   const failed = results.filter((r) => !r.ok);

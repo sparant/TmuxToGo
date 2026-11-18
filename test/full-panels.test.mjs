@@ -172,3 +172,45 @@ test('bridge: a region coming or the field going closes what is open first', asy
   assert.equal(manager.pip.full, true, 'the field is still there…');
   assert.equal(manager.pip._open, false, '…but the grid was closed');
 });
+
+// ---- the full-screen box ------------------------------------------------------------
+import { fullBox, containerOffset, fullBoxInputs } from '../resources/js/full-panels.js';
+
+test('fullBox: the layout size inside the profile insets', () => {
+  assert.deepEqual(fullBox({ width: 382, height: 678 }), { x: 0, y: 0, width: 382, height: 678 });
+  assert.deepEqual(fullBox({ width: 382, height: 678, insets: { bottom: 300 } }), { x: 0, y: 0, width: 382, height: 378 }, 'the keyboard up');
+  assert.deepEqual(fullBox({ width: 400, height: 600, insets: { left: 10, right: 20, top: -5, bottom: 'x' } }), { x: 10, y: 0, width: 370, height: 600 });
+});
+
+test('fullBox: kept off blocked rectangles from the nearer edge', () => {
+  // The closed Duo with its side bar swiped away: the housing below the recents row.
+  assert.deepEqual(fullBox({ width: 466, height: 678, blocked: [{ x: 382, y: 44, width: 84, height: 38 }] }), { x: 0, y: 82, width: 466, height: 596 });
+  // Landscape-right: the housing at the bottom right.
+  assert.deepEqual(fullBox({ width: 678, height: 466, blocked: [{ x: 594, y: 384, width: 84, height: 82 }] }), { x: 0, y: 0, width: 678, height: 384 });
+  // Beside the box (inside a side inset) or already outside: nothing.
+  assert.deepEqual(fullBox({ width: 466, height: 678, insets: { right: 84 }, blocked: [{ x: 382, y: 0, width: 84, height: 82 }] }), { x: 0, y: 0, width: 382, height: 678 });
+  assert.deepEqual(fullBox({ width: 466, height: 678, blocked: [null, { x: 1, y: 1, width: 0, height: 9 }] }), { x: 0, y: 0, width: 466, height: 678 });
+});
+
+test('containerOffset: the nearest positioned ancestor, in document coordinates', () => {
+  const el = (tag, position, extra = {}) => ({ nodeType: 1, tagName: tag, position, offsetLeft: 0, offsetTop: 0, offsetParent: null, parentElement: null, ...extra });
+  const html = el('HTML', 'static');
+  const body = el('BODY', 'static', { parentElement: html });
+  const app = el('DIV', 'static', { parentElement: body });
+  const style = (e) => ({ position: e.position, borderLeftWidth: e.bl || '0px', borderTopWidth: e.bt || '0px' });
+  assert.deepEqual(containerOffset(app, style), { x: 0, y: 0 }, 'none positioned: the initial containing block');
+  const pos = el('DIV', 'relative', { parentElement: body, offsetLeft: 30, offsetTop: 44, bl: '1px', bt: '2px' });
+  const inner = el('DIV', 'static', { parentElement: pos });
+  assert.deepEqual(containerOffset(inner, style), { x: 31, y: 46 });
+  assert.deepEqual(containerOffset(null, style), { x: 0, y: 0 });
+});
+
+test('fullBoxInputs: what the bridge put on the root', () => {
+  const vars = { '--wt-full-inset-bottom': '300px' };
+  const doc = { documentElement: { clientWidth: 382, clientHeight: 678, style: { getPropertyValue: (k) => vars[k] || '' },
+    getAttribute: () => '[{"x":382,"y":44,"width":84,"height":38}]' } };
+  const i = fullBoxInputs(doc);
+  assert.equal(i.width, 382);
+  assert.equal(i.insets.bottom, 300);
+  assert.equal(i.blocked.length, 1);
+});
