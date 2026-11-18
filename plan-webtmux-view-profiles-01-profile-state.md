@@ -1,6 +1,6 @@
 # plan-2026-11-18-webtmux-view-profiles-01-profile-state — one state option per view profile, chosen by the page at connect
 
-**Status:** IN PROGRESS — 14 of 16 tasks — 2026-11-18
+**Status:** COMPLETE — 16 of 16 tasks — 2026-11-18
 **Kind:** subplan of plan-webtmux-view-profiles.md
 **ETA:** T+8h (work 7h 15m, wait 45m); launch: not launched
 
@@ -56,7 +56,7 @@ Read `plan-artifacts/view-profiles/design.md` first. Additional rules for this s
 
 ## Next
 
-STOP: 3.3 (re-run the baseline driver list on this branch; opus), then phase 4. 2026-11-18.
+Nothing — complete.
 
 ## Dependencies
 
@@ -101,8 +101,8 @@ Stop if creation fails.
 
 ### Phase 4 — Land (sonnet, then the operator; ends T+8h)
 
-- [ ] 4.1 (P0, work 15m, T+7h 45m) All of `## Done when` checked; rebase on `local-main` (test the exit status, no pipe); re-run node and go tests.
-- [ ] 4.2 (P0, work 15m, T+8h) Mark the plan COMPLETE and commit. The operator re-verifies and lands with `/workspace/scripts/git-merge-worktree.sh /workspace/webtmux-vp-state --target local-main --remove`.
+- [x] 4.1 (P0, work 15m, T+7h 45m; actual T+9h 30m) All of `## Done when` checked; rebase on `local-main` (test the exit status, no pipe); re-run node and go tests.
+- [x] 4.2 (P0, work 15m, T+8h; actual T+9h 40m) Mark the plan COMPLETE and commit. The operator re-verifies and lands with `/workspace/scripts/git-merge-worktree.sh /workspace/webtmux-vp-state --target local-main --remove`.
 
 ## Trade-offs and decisions
 
@@ -129,3 +129,4 @@ Stop if creation fails.
 - 2026-11-18: 0.3 baseline on the base commit `e7de86c` (a copy of the tree, assets synced, binary built in docker): 58 drivers, 58 PASS, 0 FAIL, no known failures; `plan-artifacts/view-profiles/baseline-01.txt`. Run from a copy because the working tree changes while it runs. Implementer session stops here, before 3.3.
 - 2026-11-18: 3.1 fix: `verify-guards.js` had a quote error in a check name introduced by 3.1 (syntax error, failed to start); fixed. A first run of the 58-driver list on this branch (not 3.3: nothing decided or edited) had these fail that passed in the baseline: verify-guards.js (the quote error, fixed), verify-host-settings.js, verify-pinned-grid.js, verify-pinned-place.js, verify-touch-no-tips.js, verify-view-swap.js. 3.3 decides each.
 - 2026-11-18: 3.3 (opus). Changed meaning: `verify-host-settings` (two "second browser context is pushed" checks) and `verify-pinned-place` (two "second browser follows") paired the app with a plain browser, now two profiles; the second page is now hosted (same profile). Isolation: `verify-host-settings` tools group saw a pin left in iphone-default by an earlier part (a plain page used to clear it); the part clears pins first. `verify-touch-no-tips` fails identically on base `e7de86c` with the hosted part skipped (fresh state, the first inactive recents tab panned off-screen): the probe now picks an on-screen tab; BREAK=1 still fails, incl. the recents tab. Flaky: `verify-pinned-grid`, `verify-view-swap` (2 s pagehide check; 3/3 on branch and base alone, failed twice at the end of long batches). Seven 3.1 drivers pass one by one; `verify-guards` read-only 12/12. Commit 8d83370.
+- 2026-11-18: 4.1/4.2: rebased onto `local-main` `d2592a3` (clean); node 1473/0, go vet + go test green, verify-assets clean; 15 drivers pass (view-profiles, host-settings, pinned-place, touch-no-tips, host-bridge, host-overlays and the nine drivers `local-main` changed meanwhile). COMPLETE; landed by the operator.
