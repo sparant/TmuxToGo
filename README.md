@@ -1388,6 +1388,9 @@ nothing version 1 defined. This page says `bridge: 2`.
   - `find` (feature `hostFind`, profile `hostFind: true`), when the user asks the page to
     find (⌃⌥S, the tools' Find): `{ "type": "find" }`. Open the host's find field. See *Find
     driven by the host*.
+  - `exposeFilter` (feature `hostExposeFilter`, profile `hostExposeFilter: true`), when the
+    user taps the phrase in Exposé's header: `{ "type": "exposeFilter" }`. Bring up the host's
+    filter field. See *Exposé filter typed by the host*.
   - `paste` (feature `compose`, profile `pasteToHost: true`), when the user pastes in the
     page: `{ "type": "paste", "text": "make test" }` (`null` text: the system clipboard).
     See *Compose*.
@@ -2248,6 +2251,39 @@ entry points in `split-manager.js` (`hostFindOpen`, `hostFindSet`, `hostFindStep
   replaces the whole profile, send it in every profile while the host draws find. (The
   page's tools registry routes `tools.find` through `SplitManager.requestFind()` to do the
   same; until it does, a host should run its own find rather than `runAction('tools.find')`.)
+
+**Exposé filter typed by the host** (feature `hostExposeFilter`, still `bridge: 2`). For a host
+that types Exposé's "filter windows" text in its own field (the iPhone app's compose bar), so the
+web view's keyboard problem (WebKit raises no keyboard for a script focus) does not arise.
+Exposé then draws no filter field: its header is the count, the phrase typed so far (or "Filter
+windows") and the options button, which leaves the room to the tiles. Tiles filter live with
+the same matching as the field. Code: `resources/js/host-bridge.js`, `components/expose-overlay.js`
+(`hostFilterOpen`, `hostFilterSet`, `hostFilterMove`, `hostFilterAccept`, `hostFilterClose`,
+`hostFilterState`). The compact padding for the keyboard (visualViewport) works as usual.
+
+- *Discovery.* `hello.features` has `hostExposeFilter`; `hello.commands` has
+  `exposeFilterOpen`, `exposeFilterSet`, `exposeFilterMove`, `exposeFilterAccept`,
+  `exposeFilterClose`; the state has an `exposeFilter` field.
+- *`hostExposeFilter: true`* (profile): Exposé has no filter field; a tap on its header's phrase
+  posts `{ "type": "exposeFilter" }` so the host puts its field up. Only `true` turns it on;
+  never before `hello`. Without it (or on a host without the feature) Exposé is unchanged.
+  Send it in every profile while the host types the filter.
+- *`command('exposeFilterOpen', { query })`* opens Exposé (full screen or in the panel region)
+  and starts filtering on `query` (a string, default `''`: the filter starts empty, unlike the
+  page's own field, which keeps its phrase). `true` (also when already open).
+- *`command('exposeFilterSet', { query })`* sets the phrase live (`''` shows every window; a
+  space starts a new word, as typing does). `false` while Exposé is closed or without a string
+  `query`. The first tile is highlighted.
+- *`command('exposeFilterMove', { delta })`* moves the highlight by `delta` tiles (+1 next, -1
+  previous, clamped); `{ row: 1 | -1 }` moves a grid row. `false` with no tile.
+- *`command('exposeFilterAccept')`* switches to the highlighted tile (the first when none is
+  highlighted): the compose bar's return key. Exposé closes as for a tap. `false` with no tile.
+- *`command('exposeFilterClose')`* clears the phrase and closes Exposé. `false` when closed.
+- *`state.exposeFilter`*: `{ "open": true, "query": "dev", "count": 2, "index": 0, "window":
+  "@3" }`. `open` is Exposé being up (same as `exposeOpen`); `query` the phrase as the page holds
+  it (lower case); `count` the windows the filter shows (the status filter counts too);
+  `index` the highlighted tile (`-1` none) and `window` its tmux window id (`""` none).
+  Sent with the state, at most one per frame, whenever any of it changes.
 
 #### Views
 

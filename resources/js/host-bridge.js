@@ -10,6 +10,7 @@
 //                             { type: 'openSettings', group }   (feature openSettings)
 //                             { type: 'paste', text }   (feature compose, profile pasteToHost)
 //                             { type: 'find' }   (feature hostFind, profile hostFind)
+//                             { type: 'exposeFilter' }   (feature hostExposeFilter, profile hostExposeFilter)
 //   app → page, after load    window.webtmuxHost.setProfile(p)
 //                             window.webtmuxHost.command(name, args) → true | false
 //                             window.webtmuxHost.getProfile() / getLayout()
@@ -164,6 +165,11 @@ export const COMPOSE_COMMANDS = Object.freeze(['pasteDraft']);
 // the profile field hostFind and the `find` message.
 export const HOST_FIND_FEATURE = 'hostFind';
 export const HOST_FIND_COMMANDS = Object.freeze(['findOpen', 'findSet', 'findNext', 'findPrev', 'findClose']);
+// With a host-expose-filter source: a host types Exposé's filter in its own field (README §
+// Host bridge, "Exposé filter typed by the host"): the commands, state.exposeFilter, the
+// profile field hostExposeFilter and the `exposeFilter` message.
+export const HOST_EXPOSE_FILTER_FEATURE = 'hostExposeFilter';
+export const HOST_EXPOSE_FILTER_COMMANDS = Object.freeze(['exposeFilterOpen', 'exposeFilterSet', 'exposeFilterMove', 'exposeFilterAccept', 'exposeFilterClose']);
 // At most this many blocked rectangles are kept (the first ones that are valid).
 export const MAX_BLOCKED = 8;
 const SIDES = ['top', 'right', 'bottom', 'left'];
@@ -220,9 +226,13 @@ function rect(r) {
 // `hostFind` (the page has the hostFind feature) adds the field hostFind: only `true` sends
 // the page's own ways to find (⌃⌥S, the tools' Find) to the host (the `find` message).
 //
+// `hostExposeFilter` (the page has the hostExposeFilter feature) adds the field
+// hostExposeFilter: only `true` removes Exposé's own filter field and sends the page's ways
+// to start filtering to the host (the `exposeFilter` message).
+//
 // `handles` (the names the registry's tools declare as `hostHandles`, with a registry)
 // adds the field hostHandles: the named ones that are known, each once, in that order.
-export function normalizeProfile(p, settingsGroups = null, { views = false, compose = false, hostFind = false, handles = null } = {}) {
+export function normalizeProfile(p, settingsGroups = null, { views = false, compose = false, hostFind = false, hostExposeFilter = false, handles = null } = {}) {
   const out = normalizeProfileV2(p);
   if (views) out.focusView = isObj(p) && p.focusView === true;
   // The host's instance id (scope of the one-window-one-view rule; view-identity.js
@@ -230,6 +240,7 @@ export function normalizeProfile(p, settingsGroups = null, { views = false, comp
   if (views) out.instance = isObj(p) && typeof p.instance === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(p.instance) ? p.instance : null;
   if (compose) out.pasteToHost = isObj(p) && p.pasteToHost === true;
   if (hostFind) out.hostFind = isObj(p) && p.hostFind === true;
+  if (hostExposeFilter) out.hostExposeFilter = isObj(p) && p.hostExposeFilter === true;
   if (Array.isArray(settingsGroups)) {
     const asked = isObj(p) && Array.isArray(p.hostSettings) ? p.hostSettings : [];
     out.hostSettings = settingsGroups.filter((g) => asked.includes(g));
@@ -335,7 +346,7 @@ export function findHandler(win) {
 // page's hostInput flag the profile sets.
 export function createHostBridge({
   handler, init = null, schedule = (fn) => setTimeout(fn, 16), root = null, panels = null, input = null, flag = hostInput,
-  settings = null, theme = null, views = null, compose = false, hostFind = false,
+  settings = null, theme = null, views = null, compose = false, hostFind = false, hostExposeFilter = false,
 }) {
   let manager = null;
   // The registry's group ids, or null without a registry (no hostSettings field then).
@@ -348,7 +359,8 @@ export function createHostBridge({
   const viewsOn = typeof views === 'function';
   const composeOn = compose === true;
   const findOn = hostFind === true;
-  let profile = normalizeProfile(isObj(init) ? init.profile : null, settingsGroups, { views: viewsOn, compose: composeOn, hostFind: findOn, handles });
+  const exFilterOn = hostExposeFilter === true;
+  let profile = normalizeProfile(isObj(init) ? init.profile : null, settingsGroups, { views: viewsOn, compose: composeOn, hostFind: findOn, hostExposeFilter: exFilterOn, handles });
   // The state, with the views' counts when there is a views source (state.views).
   const stateNow = () => {
     const st = readState(manager, panels, input);
@@ -362,6 +374,12 @@ export function createHostBridge({
       let f = null;
       try { f = typeof manager?.hostFindState === 'function' ? manager.hostFindState() : null; } catch { f = null; }
       st.find = isObj(f) ? copy(f) : null;
+    }
+    // Feature hostExposeFilter: Exposé's filter as the host types it.
+    if (exFilterOn) {
+      let f = null;
+      try { f = typeof manager?.expose?.hostFilterState === 'function' ? manager.expose.hostFilterState() : null; } catch { f = null; }
+      st.exposeFilter = isObj(f) ? copy(f) : null;
     }
     return st;
   };
@@ -446,6 +464,7 @@ export function createHostBridge({
     if (manager?.toolbar) manager.toolbar.hostProfile = profile;
     // Exposé over the whole screen keeps clear of the blocked rectangles (_placeClear).
     if (manager?.expose) manager.expose.hostProfile = profile;
+    if (exFilterOn && manager?.expose) manager.expose.hostFilter = profile.hostExposeFilter === true;
     flag?.set(profile.hostInput);
     if (manager?.sidebar) manager.sidebar.hostProfile = profile;
     // The components that draw a group's settings stop drawing the groups the host
@@ -516,7 +535,7 @@ export function createHostBridge({
     const hello = {
       type: 'hello', bridge: BRIDGE_VERSION,
       commands: [...COMMANDS, ...(settings ? SETTINGS_COMMANDS : []), ...(composeOn ? COMPOSE_COMMANDS : []), ...(viewsOn ? VIEW_COMMANDS : []),
-        ...(findOn ? HOST_FIND_COMMANDS : [])],
+        ...(findOn ? HOST_FIND_COMMANDS : []), ...(exFilterOn ? HOST_EXPOSE_FILTER_COMMANDS : [])],
     };
     hello.features = FEATURES.filter((f) => panels || !PANEL_FEATURES.includes(f));
     if (settings) hello.features.push(SETTINGS_FEATURE, OPEN_SETTINGS_FEATURE, HOST_HANDLES_FEATURE);
@@ -528,6 +547,7 @@ export function createHostBridge({
     }
     if (composeOn) hello.features.push(COMPOSE_FEATURE);
     if (findOn) hello.features.push(HOST_FIND_FEATURE);
+    if (exFilterOn) hello.features.push(HOST_EXPOSE_FILTER_FEATURE);
     if (viewsOn) {
       hello.features.push(VIEWS_FEATURE, VIEW_RETURN_FEATURE, VIEW_AWAY_FEATURE, VIEW_SWAP_FEATURE);
       hello.view = typeof manager?.viewId === 'string' ? manager.viewId : null;
@@ -617,7 +637,7 @@ export function createHostBridge({
     // non-object.
     setProfile(p) {
       if (!isObj(p)) return false;
-      profile = normalizeProfile(p, settingsGroups, { views: viewsOn, compose: composeOn, hostFind: findOn, handles });
+      profile = normalizeProfile(p, settingsGroups, { views: viewsOn, compose: composeOn, hostFind: findOn, hostExposeFilter: exFilterOn, handles });
       applyProfile();
       // Echo what was applied (never before hello, which carries the profile itself).
       if (announced) post({ type: 'profile', profile: copy(profile), layout: layoutEcho() });
@@ -839,6 +859,32 @@ export function createHostBridge({
         case 'findClose':
           if (!findOn || typeof manager.hostFindClose !== 'function') return false;
           return manager.hostFindClose() === true;
+        // Feature hostExposeFilter: Exposé's filter typed in the host's own field.
+        case 'exposeFilterOpen': {
+          const ex = manager.expose;
+          if (!exFilterOn || typeof ex?.hostFilterOpen !== 'function') return false;
+          if (args != null && !(isObj(args) && (args.query === undefined || typeof args.query === 'string'))) return false;
+          return ex.hostFilterOpen(args?.query ?? '') === true;
+        }
+        case 'exposeFilterSet': {
+          const ex = manager.expose;
+          if (!exFilterOn || !isObj(args) || typeof args.query !== 'string' || typeof ex?.hostFilterSet !== 'function') return false;
+          return ex.hostFilterSet(args.query) === true;
+        }
+        case 'exposeFilterMove': {
+          // { delta } tiles (+1 next, -1 previous), or { row: ±1 } for a grid row.
+          const ex = manager.expose;
+          if (!exFilterOn || !isObj(args) || typeof ex?.hostFilterMove !== 'function') return false;
+          const d = Number.isFinite(args.delta) ? Math.trunc(args.delta) : null;
+          if (d !== null) return ex.hostFilterMove(d) === true;
+          return typeof ex.hostFilterMoveRow === 'function' && Number.isFinite(args.row) && ex.hostFilterMoveRow(args.row < 0 ? -1 : 1) === true;
+        }
+        case 'exposeFilterAccept':
+          if (!exFilterOn || typeof manager.expose?.hostFilterAccept !== 'function') return false;
+          return manager.expose.hostFilterAccept() === true;
+        case 'exposeFilterClose':
+          if (!exFilterOn || typeof manager.expose?.hostFilterClose !== 'function') return false;
+          return manager.expose.hostFilterClose() === true;
         case 'pasteDraft':
           // Feature compose: the host's draft as one paste into the focused pane (the
           // paste path's rules; the clipboard list is not told).
@@ -897,6 +943,18 @@ export function createHostBridge({
       post({ type: 'find' });
       return true;
     },
+
+    // A page entry point to Exposé's filter (a tap on its header's phrase; feature
+    // hostExposeFilter): posted to the host as { type: 'exposeFilter' }, and true, only when
+    // the profile asks (hostExposeFilter) once hello has gone.
+    exposeFilterRequested() {
+      if (!exFilterOn || !announced || !profile.hostExposeFilter) return false;
+      post({ type: 'exposeFilter' });
+      return true;
+    },
+
+    // Exposé's host-typed filter changed (phrase, tiles, highlight): the state follows.
+    exposeFilterChanged() { scheduleState(); },
 
     // The host-driven find changed (a read answered, a step, open or close): the state
     // message carries it on the next frame.
@@ -982,6 +1040,8 @@ export function installHostBridge(win = globalThis) {
     compose: true,
     // The host's find field (SplitManager hostFindOpen/Set/Step/Close/State).
     hostFind: true,
+    // Exposé's filter typed in the host's field (WebtmuxExpose hostFilter*).
+    hostExposeFilter: true,
   });
   // A look applied (split-manager.js _applyLook: the menu, setSetting, the storage
   // event below) may have changed the theme.
@@ -1014,6 +1074,10 @@ export function installHostBridge(win = globalThis) {
   // The find the host drives changed: the state follows. A page entry point to find:
   // to the host when its profile asks (hostFind), and the page draws no field.
   win.addEventListener?.('webtmux-host-find', () => bridge.findChanged());
+  win.addEventListener?.('webtmux-host-expose-filter', () => bridge.exposeFilterChanged());
+  win.addEventListener?.('webtmux-host-expose-filter-request', (ev) => {
+    if (bridge.exposeFilterRequested()) ev.preventDefault?.();
+  });
   win.addEventListener?.('webtmux-host-find-request', (ev) => {
     if (bridge.findRequested()) ev.preventDefault?.();
   });

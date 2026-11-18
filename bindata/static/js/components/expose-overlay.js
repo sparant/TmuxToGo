@@ -90,6 +90,10 @@ class WebtmuxExpose extends LitElement {
     // With 'expose' in it the header is the compact one and its options button asks
     // the host to open its own settings on the group (README § Host bridge, Settings).
     hostSettings: { type: Array },
+    // The host types the filter (bridge profile hostExposeFilter): no filter field is
+    // drawn, the header shows the phrase and asks the host to take it on a tap, and the
+    // host sets the phrase through hostFilterSet.
+    hostFilter: { type: Boolean },
     // The overlay's box, CSS px ({ w, h }; 0 before it is measured), and whether the
     // primary pointer is coarse: with the region and hostSettings they decide the
     // compact header (expose-compact.js).
@@ -407,6 +411,17 @@ class WebtmuxExpose extends LitElement {
       -webkit-appearance: none;
       appearance: none;
     }
+    .head.compact .filter-ask {
+      flex: 1 1 auto;
+      min-width: 0;
+      font: 13px/1.3 Menlo, Monaco, monospace;
+      color: var(--wt-c-eaf0ff, #eaf0ff);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      padding: 3px 4px;
+    }
+    .head.compact .filter-ask.empty { color: var(--wt-c-5b6690, #5b6690); font-style: italic; }
     .head.compact .filter-field:focus { border-color: var(--wt-c-4a9eff, #4a9eff); }
     .head.compact .count {
       flex: 0 0 auto;
@@ -550,6 +565,7 @@ class WebtmuxExpose extends LitElement {
     this.open = false;
     this.region = false;
     this.hostSettings = [];
+    this.hostFilter = false;
     this._keys = false; // in the region: tapped, so it takes the keys (see _handleKey)
     // In the region a tap decides who has the keys: this panel, or (anywhere else) the
     // terminals. Elsewhere the overlay is modal and takes them all.
@@ -675,8 +691,8 @@ class WebtmuxExpose extends LitElement {
           <span class="title">Windows</span>
           <span>${hiding ? `${shown} of ${n}` : n} view${(hiding ? shown : n) === 1 ? '' : 's'}</span>
           ${typing
-            ? html`<span class="filter">filter: <b>${this._query}</b><span class="cur">▏</span></span>`
-            : html`<span class="typehint">type to filter</span>`}
+            ? html`<span class="filter" @click=${() => this._askHostFilter()}>filter: <b>${this._query}</b>${this.hostFilter ? '' : html`<span class="cur">▏</span>`}</span>`
+            : html`<span class="typehint" @click=${() => this._askHostFilter()}>${this.hostFilter ? 'tap to filter' : 'type to filter'}</span>`}
           <span><kbd>←→↑↓</kbd> move · <kbd>Enter</kbd> switch · <kbd>Esc</kbd> ${typing ? 'clear filter' : 'close'}</span>
           <span class="spacer"></span>
           ${this._optionRows(status)}
@@ -784,11 +800,15 @@ class WebtmuxExpose extends LitElement {
     const names = { statusFilter: 'Show', searchBuffers: 'Search', grid: 'Grid', sort: 'Sort' };
     const tip = `Exposé options: Show, Search, Grid, Sort${changed.length
       ? `\n\nChanged: ${changed.map((k) => names[k]).join(', ')}` : ''}`;
-    return html`
-          <input class="filter-field" part="expose-filter" type="search" placeholder="Filter windows"
+    const field = this.hostFilter
+      ? html`<span class="filter-ask ${this._query ? '' : 'empty'}" part="expose-filter" role="button"
+            aria-label="Filter windows" @click=${() => this._askHostFilter()}>${this._query || 'Filter windows'}</span>`
+      : html`<input class="filter-field" part="expose-filter" type="search" placeholder="Filter windows"
             autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
             enterkeyhint="go" aria-label="Filter windows"
-            .value=${this._query} @input=${(e) => this._setSearch(wordsOf(e.target.value))} />
+            .value=${this._query} @input=${(e) => this._setSearch(wordsOf(e.target.value))} />`;
+    return html`
+          ${field}
           <span class="count" aria-label=${`${count} views`}>${count}</span>
           <button class="opts" id="expose-options" part="expose-options" type="button"
             aria-label="Exposé options" aria-haspopup="dialog" aria-expanded=${this._sheet ? 'true' : 'false'}
@@ -1029,6 +1049,7 @@ class WebtmuxExpose extends LitElement {
 
   // Tell the panel region (panel-host.js) that Exposé opened or closed.
   _announce() {
+    this._hostFilterChanged();
     try {
       window.dispatchEvent(new CustomEvent('webtmux-expose-open', { detail: { open: this.open } }));
     } catch (e) { /* no window */ }
@@ -1233,6 +1254,8 @@ class WebtmuxExpose extends LitElement {
       }
       grid.appendChild(div);
       this._renderedKeys = [];
+      this._cursor = -1;
+      this._hostFilterChanged();
       return;
     }
 
@@ -1770,6 +1793,7 @@ class WebtmuxExpose extends LitElement {
     // Remember WHICH placement is highlighted so the cursor survives a rebuild.
     this._cursorKey = cur ? cur.dataset.key : null;
     if (cur) cur.scrollIntoView({ block: 'nearest' });
+    this._hostFilterChanged();
   }
 
   _handleKey(e) {
@@ -1848,6 +1872,86 @@ class WebtmuxExpose extends LitElement {
     this._searchWords = words;
     this._query = phraseText(words);
     if (this.open) this._rebuild();
+    this._hostFilterChanged();
+  }
+
+  // ---- filter typed by a host (bridge feature hostExposeFilter) ---------------
+  // The host's own field supplies the phrase; the matching, the tiles and the cursor
+  // are the type-ahead's. All no-ops (false) while Exposé is closed.
+
+  // A tap on the header's phrase: the page's way to ask for the filter. True when a host
+  // took it (the window event was cancelled).
+  _askHostFilter() {
+    if (!this.hostFilter) return false;
+    const ev = new CustomEvent('webtmux-host-expose-filter-request', { cancelable: true });
+    window.dispatchEvent(ev);
+    return ev.defaultPrevented;
+  }
+
+  _hostFilterChanged() {
+    if (!this.hostFilter) return;
+    try { window.dispatchEvent(new Event('webtmux-host-expose-filter')); } catch { /* no DOM */ }
+  }
+
+  // Open Exposé for the host's filter, starting on `query` ('' by default).
+  hostFilterOpen(query = '') {
+    if (!this.open) this.openOverlay();
+    this._setSearch(wordsOf(query));
+    return true;
+  }
+
+  hostFilterSet(query = '') {
+    if (!this.open) return false;
+    this._setSearch(wordsOf(query));
+    return true;
+  }
+
+  // Move the highlighted tile: the grid's next / previous (+1 / -1), or a row (+n / -n).
+  hostFilterMove(delta) {
+    const tiles = this._tileEls();
+    if (!this.open || !tiles.length) return false;
+    this._moveCursor(delta, tiles);
+    this._hostFilterChanged();
+    return true;
+  }
+
+  hostFilterMoveRow(dir) {
+    const tiles = this._tileEls();
+    return this.hostFilterMove(dir * colsPerRow(tiles));
+  }
+
+  // Switch to the highlighted tile (the first one when none is highlighted).
+  hostFilterAccept() {
+    const tiles = this._tileEls();
+    const t = this.open ? (tiles[this._cursor] || tiles[0]) : null;
+    if (!t) return false;
+    this._selectWindow(t.dataset.window, t.dataset.session);
+    return true;
+  }
+
+  // Clear the phrase and close Exposé.
+  hostFilterClose() {
+    if (!this.open) return false;
+    this._setSearch([]);
+    this.closeOverlay();
+    return true;
+  }
+
+  // { open, query, count, index, window } — count is the tiles the filter leaves,
+  // index the highlighted one (-1 none), window its tmux window id ('' none).
+  hostFilterState() {
+    const tiles = this._tileEls();
+    const cur = this.open ? tiles[this._cursor] : null;
+    const typing = this._searchWords.some((w) => w !== '');
+    const status = normalizeStatusFilter(this._statusFilter);
+    const n = (this.cache ? this.cache.placementCount : 0) + this._items().length;
+    return {
+      open: !!this.open,
+      query: this._query,
+      count: this.open ? (typing || status !== 'all' ? this._visibleEntries().length : n) : 0,
+      index: cur ? this._cursor : -1,
+      window: cur ? (cur.dataset.window || '') : '',
+    };
   }
 
   _moveCursor(delta, tiles) {
