@@ -1,6 +1,6 @@
 # plan-2026-11-18-webtmux-view-profiles-01-profile-state — one state option per view profile, chosen by the page at connect
 
-**Status:** NOT STARTED — 0 of 16 tasks — 2026-11-18
+**Status:** IN PROGRESS — 5 of 16 tasks — 2026-11-18
 **Kind:** subplan of plan-webtmux-view-profiles.md
 **ETA:** T+8h (work 7h 15m, wait 45m); launch: not launched
 
@@ -56,7 +56,7 @@ Read `plan-artifacts/view-profiles/design.md` first. Additional rules for this s
 
 ## Next
 
-0.1–0.3 (setup and baseline). Waits on the master's task 0.1. 2026-11-18.
+0.3 baseline run (detached) and phase 2 (page). 2026-11-18.
 
 ## Dependencies
 
@@ -75,15 +75,15 @@ Stop if creation fails.
 
 ### Phase 0 — Setup and baseline (sonnet; stop line: worktree exists, baselines recorded; ends T+1h)
 
-- [ ] 0.1 (P0, work 5m, T+5m) Run the dependency check; create the worktree and branch; stop if either fails.
-- [ ] 0.2 (P0, work 10m, T+15m) Record `node --test test/` pass count and the `go test ./...` result in the status log.
+- [x] 0.1 (P0, work 5m, T+5m; actual T+5m) Run the dependency check; create the worktree and branch; stop if either fails.
+- [x] 0.2 (P0, work 10m, T+15m; actual T+15m) Record `node --test test/` pass count and the `go test ./...` result in the status log.
 - [ ] 0.3 (P0, wait 45m, T+1h) Build `webtmux-test` (sync `bindata/` first) and run, detached, every driver named by `grep -lE "__webtmuxHostInit|messageHandlers|wt_state" screenshots/harness/verify-*.js`; write `<driver> PASS|FAIL` lines to `plan-artifacts/view-profiles/baseline-01.txt` and commit it.
 
 ### Phase 1 — Server (sonnet; stop line: `go test ./...` green; ends T+2h 30m)
 
-- [ ] 1.1 (P0, work 30m, T+1h 30m) `server/init_message.go` fields; `sanitizeProfileKey` in `server/handlers.go` with a table test (valid keys, upper case, missing name, too long, shell characters); call `ctrl.SetStateProfile(...)` before `ctrl.Start()`.
-- [ ] 1.2 (P0, work 40m, T+2h 10m) `pkg/tmux`: `stateOption`, `seedOption`, `SetStateProfile`, `StateOption`; the `RefreshLayout` read list and the own → seed → `@wt_state` choice with `StateFrom`; `Layout.StateFrom` in `types.go`. Tests in `state_test.go` with the fake tmux: no profile (commands identical to before), own set, own unset with seed set, own and seed unset, own holding invalid JSON.
-- [ ] 1.3 (P0, work 20m, T+2h 30m) `webtty/tmux.go` `case TmuxSetState` writes `wt.tmuxCtrl.StateOption()`; test that a profiled connection's write lands in `@wt_state_<key>` and leaves `@wt_state` alone.
+- [x] 1.1 (P0, work 30m, T+1h 30m; actual T+1h) `server/init_message.go` fields; `sanitizeProfileKey` in `server/handlers.go` with a table test (valid keys, upper case, missing name, too long, shell characters); call `ctrl.SetStateProfile(...)` before `ctrl.Start()`.
+- [x] 1.2 (P0, work 40m, T+2h 10m; actual T+1h) `pkg/tmux`: `stateOption`, `seedOption`, `SetStateProfile`, `StateOption`; the `RefreshLayout` read list and the own → seed → `@wt_state` choice with `StateFrom`; `Layout.StateFrom` in `types.go`. Tests in `state_test.go` with the fake tmux: no profile (commands identical to before), own set, own unset with seed set, own and seed unset, own holding invalid JSON.
+- [x] 1.3 (P0, work 20m, T+2h 30m; actual T+1h) `webtty/tmux.go` `case TmuxSetState` writes `wt.tmuxCtrl.StateOption()`; test that a profiled connection's write lands in `@wt_state_<key>` and leaves `@wt_state` alone.
 
 ### Phase 2 — Page (sonnet; stop line: node tests green, two browsers on two keys diverge by hand; ends T+5h)
 
@@ -123,3 +123,4 @@ Stop if creation fails.
 ## Status log
 
 - 2026-11-18: written. Not started.
+- 2026-11-18: phase 1 done on `feat/vp-state`: 0.1 worktree; 0.2 baselines node 1445 pass / 0 fail, go vet + go test ./... green; 1.1–1.3 server: init fields, `sanitizeProfileKey`, `SetStateProfile`/`StateOption`, own → seed → `@wt_state` read with `stateFrom`, `TmuxSetState` writes the own option. Go tests: no-profile commands identical, own, seed, `@wt_state`, none, invalid JSON, and a real-tmux round trip. 1.3 uses an optional `StateOption()` interface assertion in `webtty`, so the `TmuxController` interface and the existing test fakes are unchanged.

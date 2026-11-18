@@ -306,6 +306,13 @@ type Controller struct {
 	view   ClientView
 	viewOK bool
 
+	// stateOption is the tmux option this connection reads and writes its UI
+	// state blob through ("@wt_state" unless SetStateProfile named a view
+	// profile); seedOption is the other profile's option a first-used profile
+	// copies from ("" for none). Set once, before Start.
+	stateOption string
+	seedOption  string
+
 	eventChan chan Event
 	closeChan chan struct{}
 }
@@ -349,10 +356,50 @@ func newControllerWithRunner(sessionName string, follow bool, groupBase string, 
 			follow:      follow,
 			groupBase:   groupBase,
 		},
-		run:       run,
-		eventChan: make(chan Event, 100),
-		closeChan: make(chan struct{}),
+		run:         run,
+		stateOption: StateOptionDefault,
+		eventChan:   make(chan Event, 100),
+		closeChan:   make(chan struct{}),
 	}
+}
+
+// StateOptionDefault is the shared UI-state option every connection used before
+// view profiles; it stays the fallback and the seed.
+const StateOptionDefault = "@wt_state"
+
+// stateOptionPrefix starts the per-profile option names (@wt_state_<key>).
+const stateOptionPrefix = "@wt_state_"
+
+// SetStateProfile gives this connection a view profile: its UI state lives in
+// @wt_state_<key>. seed, when set and different from key, names the profile whose
+// option a not-yet-used key falls back to. Both must already be validated
+// (server sanitizeProfileKey); an empty key leaves the connection on @wt_state.
+// Call before Start.
+func (c *Controller) SetStateProfile(key, seed string) {
+	if key == "" {
+		return
+	}
+	c.stateOption = stateOptionPrefix + key
+	if seed != "" && seed != key {
+		c.seedOption = stateOptionPrefix + seed
+	}
+}
+
+// StateOption is the tmux option this connection's UI state is read from and
+// written to.
+func (c *Controller) StateOption() string { return c.stateOption }
+
+// stateReadOrder lists the options RefreshLayout reads for the state blob, in
+// preference order: own, seed (if any), then @wt_state (unless it is the own).
+func (c *Controller) stateReadOrder() []string {
+	opts := []string{c.stateOption}
+	if c.seedOption != "" {
+		opts = append(opts, c.seedOption)
+	}
+	if c.stateOption != StateOptionDefault {
+		opts = append(opts, StateOptionDefault)
+	}
+	return opts
 }
 
 // SetClient hands the controller the pane's exact tmux client identity: the
@@ -726,15 +773,35 @@ func (c *Controller) RefreshLayout() error {
 	// The scrollback marks (@webtmux-marks, marks.go) are read in the same command
 	// list, split off by a marker line no option value can contain (both values are
 	// compact one-line JSON, and an unset option prints nothing at all).
-	if raw, err := c.runTmux("show-options", "-gqv", "@wt_state", ";",
-		"display-message", "-p", layoutSplit, ";",
-		"show-options", "-sqv", MarksOption); err == nil {
-		state, marks, _ := strings.Cut(raw, layoutSplit+"\n")
-		if s := strings.TrimSpace(state); s != "" && json.Valid([]byte(s)) {
-			layout.State = json.RawMessage(s)
+	//
+	// A connection with a view profile (SetStateProfile) reads its own option
+	// first, then the seed profile's, then @wt_state, and takes the first that is
+	// valid JSON; Layout.StateFrom names the option when it is not its own.
+	stateOpts := c.stateReadOrder()
+	args := []string{}
+	for _, o := range stateOpts {
+		args = append(args, "show-options", "-gqv", o, ";",
+			"display-message", "-p", layoutSplit, ";")
+	}
+	args = append(args, "show-options", "-sqv", MarksOption)
+	if raw, err := c.runTmux(args...); err == nil {
+		parts := strings.Split(raw, layoutSplit+"\n")
+		for i, o := range stateOpts {
+			if i >= len(parts) {
+				break
+			}
+			if s := strings.TrimSpace(parts[i]); s != "" && json.Valid([]byte(s)) {
+				layout.State = json.RawMessage(s)
+				if o != c.stateOption {
+					layout.StateFrom = o
+				}
+				break
+			}
 		}
-		if s := strings.TrimSpace(marks); s != "" && json.Valid([]byte(s)) {
-			layout.Marks = json.RawMessage(s)
+		if len(parts) > len(stateOpts) {
+			if s := strings.TrimSpace(parts[len(stateOpts)]); s != "" && json.Valid([]byte(s)) {
+				layout.Marks = json.RawMessage(s)
+			}
 		}
 	}
 

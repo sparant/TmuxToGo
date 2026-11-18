@@ -19,4 +19,11 @@ type InitMessage struct {
 	// group's current window, as before.
 	Window        string `json:"Window,omitempty"`
 	WindowSession string `json:"WindowSession,omitempty"`
+	// Profile is the page's view-profile key ("iphone-default"): the connection
+	// reads and writes its UI state in the tmux option @wt_state_<Profile>.
+	// ProfileSeed is the key a not-yet-used Profile copies from. Both are checked
+	// by sanitizeProfileKey; anything invalid means no profile (the shared
+	// @wt_state, exactly as before view profiles).
+	Profile     string `json:"Profile,omitempty"`
+	ProfileSeed string `json:"ProfileSeed,omitempty"`
 }

@@ -140,3 +140,181 @@ func TestServerStartInLayout(t *testing.T) {
 		t.Errorf("two distinct tmux servers share an identity (%q)", other)
 	}
 }
+
+// ---- view profiles: which option a connection reads and writes ----
+
+// stateRunner wraps the fake one-session server and answers the combined
+// show-options command list of RefreshLayout's state read the way tmux does: the
+// value of each show-options (nothing when unset) with the display-message marker
+// line between them. It records that command list.
+type stateRunner struct {
+	fake  *fakeServer
+	opts  map[string]string
+	marks string
+	sent  []string
+}
+
+func (r *stateRunner) run(args ...string) (string, error) {
+	if args[0] != "show-options" {
+		return r.fake.run(args...)
+	}
+	r.sent = append([]string(nil), args...)
+	var out strings.Builder
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "show-options":
+			name := args[i+2]
+			v := r.opts[name]
+			if name == MarksOption {
+				v = r.marks
+			}
+			if v != "" {
+				out.WriteString(v + "\n")
+			}
+		case "display-message":
+			out.WriteString(layoutSplit + "\n")
+		}
+	}
+	return out.String(), nil
+}
+
+func profiledLayout(t *testing.T, key, seed string, opts map[string]string) (*Layout, *stateRunner) {
+	t.Helper()
+	r := &stateRunner{fake: oneSessionServer(), opts: opts, marks: `[{"m":1}]`}
+	c := newControllerWithRunner("services", false, "", r.run)
+	c.SetStateProfile(key, seed)
+	if err := c.RefreshLayout(); err != nil {
+		t.Fatalf("RefreshLayout: %v", err)
+	}
+	return c.GetLayout(), r
+}
+
+func TestNoProfileReadsExactlyTheOldCommands(t *testing.T) {
+	l, r := profiledLayout(t, "", "", map[string]string{"@wt_state": `{"v":1}`})
+	want := []string{"show-options", "-gqv", "@wt_state", ";",
+		"display-message", "-p", layoutSplit, ";",
+		"show-options", "-sqv", MarksOption}
+	if strings.Join(r.sent, "\x00") != strings.Join(want, "\x00") {
+		t.Errorf("commands = %q, want %q", r.sent, want)
+	}
+	if string(l.State) != `{"v":1}` || l.StateFrom != "" {
+		t.Errorf("state = %q from %q", l.State, l.StateFrom)
+	}
+	if string(l.Marks) != `[{"m":1}]` {
+		t.Errorf("marks = %q", l.Marks)
+	}
+}
+
+func TestProfileOwnOptionWins(t *testing.T) {
+	l, r := profiledLayout(t, "iphone-default", "desktop-default", map[string]string{
+		"@wt_state_iphone-default":  `{"own":1}`,
+		"@wt_state_desktop-default": `{"seed":1}`,
+		"@wt_state":                 `{"old":1}`,
+	})
+	if string(l.State) != `{"own":1}` || l.StateFrom != "" {
+		t.Errorf("state = %q from %q, want own and no stateFrom", l.State, l.StateFrom)
+	}
+	if string(l.Marks) != `[{"m":1}]` {
+		t.Errorf("marks = %q (must still be read last)", l.Marks)
+	}
+	if r.sent[len(r.sent)-1] != MarksOption {
+		t.Errorf("marks read is not last: %q", r.sent)
+	}
+}
+
+func TestProfileUnsetFallsBackToTheSeed(t *testing.T) {
+	l, _ := profiledLayout(t, "iphone-default", "desktop-work", map[string]string{
+		"@wt_state_desktop-work": `{"seed":1}`,
+		"@wt_state":              `{"old":1}`,
+	})
+	if string(l.State) != `{"seed":1}` || l.StateFrom != "@wt_state_desktop-work" {
+		t.Errorf("state = %q from %q", l.State, l.StateFrom)
+	}
+}
+
+func TestProfileUnsetAndSeedUnsetFallsBackToWtState(t *testing.T) {
+	l, _ := profiledLayout(t, "iphone-default", "desktop-work", map[string]string{
+		"@wt_state": `{"old":1}`,
+	})
+	if string(l.State) != `{"old":1}` || l.StateFrom != "@wt_state" {
+		t.Errorf("state = %q from %q", l.State, l.StateFrom)
+	}
+	// No seed given: straight to @wt_state.
+	l, _ = profiledLayout(t, "iphone-default", "", map[string]string{"@wt_state": `{"old":1}`})
+	if string(l.State) != `{"old":1}` || l.StateFrom != "@wt_state" {
+		t.Errorf("no seed: state = %q from %q", l.State, l.StateFrom)
+	}
+}
+
+func TestProfileEverythingUnsetHasNoState(t *testing.T) {
+	l, _ := profiledLayout(t, "iphone-default", "", map[string]string{})
+	if l.State != nil || l.StateFrom != "" {
+		t.Errorf("state = %q from %q, want none", l.State, l.StateFrom)
+	}
+}
+
+func TestProfileOwnInvalidJSONFallsThrough(t *testing.T) {
+	l, _ := profiledLayout(t, "iphone-default", "", map[string]string{
+		"@wt_state_iphone-default": "not-json",
+		"@wt_state":                `{"old":1}`,
+	})
+	if string(l.State) != `{"old":1}` || l.StateFrom != "@wt_state" {
+		t.Errorf("state = %q from %q", l.State, l.StateFrom)
+	}
+}
+
+func TestSetStateProfileRules(t *testing.T) {
+	c := newControllerWithRunner("s", false, "", func(...string) (string, error) { return "", nil })
+	if c.StateOption() != "@wt_state" {
+		t.Errorf("default option = %q", c.StateOption())
+	}
+	c.SetStateProfile("", "desktop-default")
+	if c.StateOption() != "@wt_state" || c.seedOption != "" {
+		t.Errorf("empty key must change nothing: %q seed %q", c.StateOption(), c.seedOption)
+	}
+	c.SetStateProfile("iphone-default", "iphone-default")
+	if c.StateOption() != "@wt_state_iphone-default" || c.seedOption != "" {
+		t.Errorf("seed equal to key is ignored: %q seed %q", c.StateOption(), c.seedOption)
+	}
+}
+
+// Against a real tmux: a profiled connection writes only its own option, and a
+// second profile and an unprofiled connection do not see it.
+func TestProfileRoundTripOnRealTmux(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux not installed")
+	}
+	socket := filepath.Join(t.TempDir(), "wt.sock")
+	plain, _ := NewController("wtp", socket, false, "")
+	if _, err := plain.runTmux("new-session", "-d", "-s", "wtp"); err != nil {
+		t.Fatalf("new-session: %v", err)
+	}
+	defer plain.runTmux("kill-server")
+	mk := func(key, seed string) *Controller {
+		c, _ := NewController("wtp", socket, false, "")
+		c.SetStateProfile(key, seed)
+		return c
+	}
+	old := `{"v":1,"rev":1,"old":true}`
+	if err := plain.SetGlobalOption("@wt_state", old); err != nil {
+		t.Fatal(err)
+	}
+	a, b := mk("iphone-default", "desktop-default"), mk("desktop-work", "")
+	if err := a.SetGlobalOption(a.StateOption(), `{"v":1,"rev":2,"a":true}`); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []*Controller{a, b, plain} {
+		if err := c.RefreshLayout(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := string(a.GetLayout().State); got != `{"v":1,"rev":2,"a":true}` || a.GetLayout().StateFrom != "" {
+		t.Errorf("a = %q from %q", got, a.GetLayout().StateFrom)
+	}
+	if got := string(b.GetLayout().State); got != old || b.GetLayout().StateFrom != "@wt_state" {
+		t.Errorf("b = %q from %q", got, b.GetLayout().StateFrom)
+	}
+	if got := string(plain.GetLayout().State); got != old {
+		t.Errorf("plain = %q (the shared option must be untouched)", got)
+	}
+}

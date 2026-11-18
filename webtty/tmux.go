@@ -447,8 +447,12 @@ func (wt *WebTTY) handleTmuxMessage(msgType byte, payload []byte) error {
 			log.Printf("dropping @wt_state write: payload is not valid JSON")
 			return nil
 		}
-		if err := wt.tmuxCtrl.SetGlobalOption("@wt_state", string(payload)); err != nil {
-			log.Printf("@wt_state write failed (ignored, pane kept): %v", err)
+		opt := "@wt_state"
+		if so, ok := wt.tmuxCtrl.(interface{ StateOption() string }); ok {
+			opt = so.StateOption() // a view profile's own option (tmux.Controller.SetStateProfile)
+		}
+		if err := wt.tmuxCtrl.SetGlobalOption(opt, string(payload)); err != nil {
+			log.Printf("%s write failed (ignored, pane kept): %v", opt, err)
 		}
 		return nil
 

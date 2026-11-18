@@ -87,6 +87,11 @@ type Layout struct {
 	// client that attaches — even after a webtmux server/client restart — converges
 	// on the same shared visual state. Unset / empty / non-JSON => omitted.
 	State json.RawMessage `json:"state,omitempty"`
+	// StateFrom names the option State was read from when it is not this
+	// connection's own (a view profile's first use falls back to the seed
+	// profile's option, then @wt_state). The page adopts the blob and writes it to
+	// its own option once. Empty when State came from the connection's own option.
+	StateFrom string `json:"stateFrom,omitempty"`
 	// Marks is the scrollback marks (a JSON array) held in the tmux server option
 	// @webtmux-marks, written by TmuxMarksAction patches; omitted when there are
 	// none. See marks.go for why it rides the layout push.

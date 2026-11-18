@@ -68,6 +68,19 @@ func sanitizeSessionName(s string) string {
 	return b.String()
 }
 
+// profileKeyRe is the shape of a view-profile key: <platform>-<name>.
+var profileKeyRe = regexp.MustCompile(`^[a-z0-9]{1,16}-[a-z0-9][a-z0-9-]{0,23}$`)
+
+// sanitizeProfileKey returns s when it is a valid view-profile key, else "".
+// The key becomes part of a tmux option name, so anything else is refused whole
+// (no profile) rather than cleaned.
+func sanitizeProfileKey(s string) string {
+	if profileKeyRe.MatchString(s) {
+		return s
+	}
+	return ""
+}
+
 func (server *Server) generateHandleWS(ctx context.Context, cancel context.CancelFunc, counter *counter) http.HandlerFunc {
 	once := new(int64)
 
@@ -295,6 +308,7 @@ func (server *Server) processWSConn(ctx context.Context, conn *websocket.Conn, h
 				pid = p.Pid()
 			}
 			ctrl.SetClient(ttyName, pid)
+			ctrl.SetStateProfile(sanitizeProfileKey(init.Profile), sanitizeProfileKey(init.ProfileSeed))
 			return ctrl.Start()
 		}(); err != nil {
 			log.Printf("Warning: failed to start tmux controller for %q: %v", sessionName, err)
