@@ -39,6 +39,7 @@ import { Tip, TIP_CSS } from '../tooltip.js';
 import { pointerOrigin } from '../pointer-origin.js';
 import { isTap, stripTapAction, outsideAction } from '../tap-hover.js';
 import { spendTouch } from '../preview-dismiss.js';
+import { startTouchDrag, GRIP_GLYPH } from '../touch-drag.js';
 import { saveHint } from '../save-target.js';
 import {
   DEFAULT_SAVE_SCOPE, SCOPE_OPTIONS, normalizeScope,
@@ -776,6 +777,19 @@ class WebtmuxToolbar extends LitElement {
     /* …and the tab a finger TAPPED to preview it (tap-hover.js): the same dashed edge,
        made unmistakable — a tinted fill and a ring — because on a touch screen it is
        the only sign that the strip is holding a preview for a second tap to take. */
+    /* The tapped tab's drag handle (touch-drag.js): only it takes the finger for a drag,
+       so the strip still pans everywhere else. */
+    .rtab .wt-grip {
+      flex: 0 0 auto; align-self: stretch;
+      display: inline-flex; align-items: center; justify-content: center;
+      min-width: 44px; min-height: 36px;
+      border-radius: 6px;
+      font-size: 18px; line-height: 1;
+      color: var(--wt-c-4fd6ff, #4fd6ff);
+      background: rgba(79, 214, 255, 0.18);
+      touch-action: none; cursor: grab;
+      -webkit-user-select: none; user-select: none;
+    }
     .tab.tapped {
       border-style: dashed; border-color: var(--wt-c-4fd6ff, #4fd6ff); color: var(--wt-c-ffffff, #fff);
       background: rgba(79, 214, 255, 0.16);
@@ -3410,6 +3424,8 @@ class WebtmuxToolbar extends LitElement {
     }
     const t = e.touches[0];
     const path = e.composedPath?.() || [];
+    // The tapped tab's grip is a drag (touch-drag.js), never a tap.
+    if (path.some((n) => n?.classList?.contains('wt-grip'))) { this._stripTouch = null; return; }
     const rtab = path.find((n) => n?.classList?.contains('rtab') && !n.classList.contains('spare'));
     const els = [...tabs.querySelectorAll('.rtab:not(.spare)')];
     const i = rtab ? els.indexOf(rtab) : -1;
@@ -3458,6 +3474,18 @@ class WebtmuxToolbar extends LitElement {
     if (!w) return;
     if (act === 'commit') { this._tapCommit(w); return; }
     this._tapHover(tabs.querySelectorAll('.rtab:not(.spare)')[i], w);
+  }
+
+  // The tapped tab's grip: a finger on it drags the tab exactly as a mouse does
+  // (touch-drag.js) — along the strip to reorder, onto a view to put the window there.
+  _onGripDown(e) {
+    if (e.pointerType === 'mouse') return;
+    e.stopPropagation();
+    e.preventDefault();
+    const rtab = e.currentTarget.closest('.rtab');
+    if (!rtab) return;
+    this._tipLeave();
+    startTouchDrag(rtab, e, { onEnd: () => { this._tapCancel(); } });
   }
 
   // Preview `w` now and hint it, and hold both.
@@ -3893,7 +3921,13 @@ class WebtmuxToolbar extends LitElement {
             @dragend=${() => this._onTabDragEnd()}
             @mouseenter=${(e) => { if (pointerOrigin.hoverAllowed(e)) this._tabEnter(e.currentTarget, w); }}
             @mouseleave=${() => { if (!this._tapKey) this._tabLeave(); }}
-          >${isWindow ? html`<span
+          >${!spare && this._tapKey === key ? html`<span
+            class="wt-grip"
+            role="button"
+            aria-label="Drag to move this tab, or onto a view to show it there"
+            @click=${(e) => { e.stopPropagation(); e.preventDefault(); }}
+            @pointerdown=${(e) => this._onGripDown(e)}
+          >${GRIP_GLYPH}</span>` : ''}${isWindow ? html`<span
             class="work stoplight ${workClass(w.working)}"
             role="img"
             aria-label=${workLabel(w.working)}

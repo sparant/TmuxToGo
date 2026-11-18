@@ -63,6 +63,7 @@ import {
 } from '../tile-scrub.js';
 import { cancelTapTail } from '../preview-dismiss.js';
 import { pointerOrigin } from '../pointer-origin.js';
+import { startTouchDrag, GRIP_GLYPH } from '../touch-drag.js';
 import { xtermTheme, loadTheme } from '../term-theme.js';
 import {
   terminalContentBox, cropBox, fitTransform, CropTracker, sameBox,
@@ -535,6 +536,22 @@ export class WebtmuxPip extends LitElement {
     }
     @media (hover: none), (pointer: coarse) {
       .ptile:hover .tbtn, .pipbox.mini .ptile:hover .tbtn { opacity: 0; pointer-events: none; }
+    }
+    /* The tile's drag handle on a touch screen (touch-drag.js), at the label's start;
+       its target reaches up into the frame like the "⋯"'s. Only where tiles move. */
+    .plabel .wt-grip {
+      display: none;
+      position: relative; z-index: 4;
+      flex: 0 0 auto; align-self: stretch; align-items: center; justify-content: center;
+      width: 40px; margin: -5px 2px -5px -9px;
+      font-size: 16px; line-height: 1; color: var(--wt-c-7cc0ff, #7cc0ff);
+      touch-action: none; cursor: grab;
+      -webkit-user-select: none; user-select: none;
+    }
+    .plabel .wt-grip::before { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 44px; }
+    @media (hover: none), (pointer: coarse) {
+      :host(:not([placement="region"])) .bar:not([edge="full"]) .plabel .wt-grip,
+      :host(:not([placement="region"])) .pipbox .plabel .wt-grip { display: inline-flex; }
     }
   `, TILE_LABEL_CSS, STOPLIGHT_CSS, ALERT_CSS, GLOW_CSS, TIP_CSS, ITEM_MENU_CSS];
 
@@ -1383,6 +1400,25 @@ export class WebtmuxPip extends LitElement {
     b.setAttribute('aria-haspopup', 'menu');
     b.addEventListener('click', (e) => { e.stopPropagation(); this._tileMenu(id, b); });
     label.appendChild(b);
+    // …and a grip at the label's start: a finger on it drags the tile as a mouse does
+    // (touch-drag.js) — along the bar to reorder, out of a corner into the bar. A press
+    // anywhere else on the tile is still its tap, hold and scrub. No grip where the
+    // tiles do not move (a panel region, the full-screen grid: their dragstart refuses).
+    const g = document.createElement('span');
+    g.className = 'wt-grip';
+    g.setAttribute('role', 'button');
+    g.setAttribute('aria-label', 'Drag to move this pinned window');
+    g.textContent = GRIP_GLYPH;
+    g.addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); });
+    g.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse') return;
+      e.stopPropagation();
+      e.preventDefault();
+      if (this.placement === 'region' || this._fullOn) return;
+      this._tip.leave();
+      startTouchDrag(tile, e);
+    });
+    label.prepend(g);
   }
 
   _tileMenu(id, anchor) {

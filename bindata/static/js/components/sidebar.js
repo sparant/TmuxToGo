@@ -20,6 +20,7 @@ import { Tip, TIP_CSS } from '../tooltip.js';
 import { ConfirmPopup, CONFIRM_CSS } from '../confirm-popup.js';
 import { ItemMenu, ITEM_MENU_CSS } from '../item-menu.js';
 import { TapArm } from '../tap-arm.js';
+import { startTouchDrag, GRIP_GLYPH } from '../touch-drag.js';
 import { pointerOrigin } from '../pointer-origin.js';
 import { clipItem as armClipItem } from '../view-item.js';
 import { trimPastedName } from '../paste-name.js';
@@ -929,6 +930,18 @@ class WebtmuxSidebar extends LitElement {
       width: 44px;
       border-radius: 0 4px 4px 0;
     }
+    /* The armed item's drag handle (touch-drag.js): the only part that takes the finger
+       for a drag, so the list still scrolls everywhere else. */
+    .wt-grip {
+      position: absolute; left: -1px; top: -1px; bottom: -1px; width: 44px;
+      display: inline-flex; align-items: center; justify-content: center;
+      font-size: 20px; line-height: 1; color: var(--wt-c-4fd6ff, #4fd6ff);
+      background: rgba(79, 214, 255, 0.18);
+      border-radius: 4px 0 0 4px;
+      touch-action: none; cursor: grab; z-index: 2;
+      -webkit-user-select: none; user-select: none;
+    }
+    .window-tab.armed, .session-tab.armed { position: relative; padding-left: 50px !important; }
     /* An item a finger tapped (tap-arm.js): its hover, held for the second tap. */
     .armed {
       outline: 2px dashed var(--wt-c-4fd6ff, #4fd6ff) !important;
@@ -962,6 +975,7 @@ class WebtmuxSidebar extends LitElement {
       item: (path) => this._armItem(path),
       control: (path) => path.some((n) => n?.classList && (n.classList.contains('wt-more') || n.classList.contains('kill')
         || n.classList.contains('pin') || n.classList.contains('work-age') || n.classList.contains('bpaste')
+        || n.classList.contains('wt-grip')
         || n.tagName === 'INPUT')),
       onArm: (key, el) => this._onArm(key, el),
       onConfirm: (key, el) => this._onArmConfirm(key, el),
@@ -1661,8 +1675,10 @@ class WebtmuxSidebar extends LitElement {
   _onArm(key, el) {
     this._armedKey = key;
     for (const x of this.renderRoot.querySelectorAll('.armed')) x.classList.remove('armed');
+    this._removeGrips();
     el.classList.add('armed');
     const [kind, a, b] = key.split('\n');
+    this._addGrip(el, kind);
     const mgr = this.unit?.manager || this._copy?.mgr;
     // One preview at a time: whatever was up for the last item goes.
     mgr?.endItemPreview?.();
@@ -1681,6 +1697,7 @@ class WebtmuxSidebar extends LitElement {
 
   _onDisarm(key) {
     this._armedKey = '';
+    if (!this._touchDrag) this._removeGrips();
     for (const x of this.renderRoot?.querySelectorAll('.armed') || []) x.classList.remove('armed');
     this._tip.leave();
     const kind = key.split('\n')[0];
@@ -1699,6 +1716,7 @@ class WebtmuxSidebar extends LitElement {
 
   _onDisarmVisual() {
     this._armedKey = '';
+    this._removeGrips();
     for (const x of this.renderRoot?.querySelectorAll('.armed') || []) x.classList.remove('armed');
     this._tip.leave();
   }
@@ -1711,6 +1729,33 @@ class WebtmuxSidebar extends LitElement {
     const el = this._armEl(key);
     if (!el) { this._tapArm.disarm(); return; }
     if (!el.classList.contains('armed')) el.classList.add('armed');
+    this._addGrip(el, key.split('\n')[0]);
+  }
+
+  // An armed window row or session tab carries a grip: a finger on it drags the item
+  // exactly as a mouse does (touch-drag.js) — reorder, or a row onto a session to link.
+  _addGrip(el, kind) {
+    if ((kind !== 'w' && kind !== 's') || this.readOnly || el.querySelector(':scope > .wt-grip')) return;
+    const g = document.createElement('span');
+    g.className = 'wt-grip';
+    g.setAttribute('role', 'button');
+    g.setAttribute('aria-label', 'Drag to move');
+    g.textContent = GRIP_GLYPH;
+    g.addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); });
+    g.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse') return;
+      e.stopPropagation();
+      e.preventDefault();
+      this._tip.leave();
+      this._touchDrag = startTouchDrag(el, e, {
+        onEnd: () => { this._touchDrag = null; this._tapArm.disarm(); this._removeGrips(); },
+      });
+    });
+    el.prepend(g);
+  }
+
+  _removeGrips() {
+    for (const g of this.renderRoot?.querySelectorAll('.wt-grip') || []) g.remove();
   }
 
   // What an armed item says: its name, then what a second tap does.

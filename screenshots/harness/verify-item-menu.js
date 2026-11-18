@@ -61,6 +61,8 @@ const CONFIGS = [
     panelRegion: { x: 0, y: 470, width: 734, height: 430 }, hinge: { x: 0, y: 450, width: 734, height: 20 } } },
   { name: 'fold split top and bottom, keyboard up', vp: [734, 900], profile: { ...base, sidebar: undefined, insets: { ...Z, bottom: 340 },
     panelRegion: { x: 0, y: 470, width: 734, height: 430 }, hinge: { x: 0, y: 450, width: 734, height: 20 } } },
+  { name: 'fold split side by side, toolbar across both halves (span)', vp: [867, 669], profile: { ...base, sidebar: undefined, toolbarPlace: 'span',
+    panelRegion: { x: 437, y: 0, width: 430, height: 669 }, hinge: { x: 427, y: 0, width: 10, height: 669 } } },
   { name: 'flat portrait 669×1100', vp: [669, 1100], profile: { ...base } },
   { name: 'flat landscape 1100×669', vp: [1100, 669], profile: { ...base } },
   { name: 'phone browser 390×664 (no host)', vp: [390, 664], profile: null },

@@ -272,7 +272,7 @@ Pieces:
   another tile selects that; BREAK=nodismiss / BREAK=tapclick prove the checks),
   `verify-item-menu.js` (an item's "⋯" menu always wholly on screen and tappable, swept
   over the app's closed portrait and landscape, with the keyboard up, beside the camera,
-  the full-screen lists, the fold's split halves, flat, and unhosted phone and tablet
+  the full-screen lists, the fold's split halves (and the toolbar spanning both), flat, and unhosted phone and tablet
   browsers: each "⋯" — windows rows first/middle/last, a session tab, a buffer, the
   recents strip's, a pinned tile's — hit-tested and tapped for real; the panel inside
   the visible area and off blocked rectangles, header larger than the rows, every row
@@ -297,6 +297,14 @@ Pieces:
   vertical drag arms nothing; a session tab and a clipboard buffer arm and confirm the
   same way; the strip's "⋯" menu closes on Escape; desktop mouse unchanged; BREAK=1
   drops the sidebar's TapArm and the arm checks fail),
+  `verify-touch-drag.js` (touch drag through the grips, touch-drag.js, real CDP touch
+  drags: windows rows reorder (tmux order) and link onto another session's tab, a
+  session tab reorders, a drag held at the edge of a short list (keyboard up) scrolls
+  it, Escape and a second finger cancel, a plain vertical drag never starts a drag; a
+  tapped recents tab reorders and drops onto the terminal, a pan never drags; pinned
+  tiles reorder in the bar (scrolling it at the screen's edge) and come back from a
+  corner, a tap on a tile's body never drags; PART=sidebar|strip|pinned; BREAK=1 never
+  sends the pump's dragstart and the drag checks fail),
   `verify-touch-no-tips.js` (a tap never opens a hover hint — except a recents tab's own
   tap hint, the one tap-to-hover surface: real CDP taps at phone
   sizes on the sidebar's session|all switch (fold panel region and floating sidebar),
