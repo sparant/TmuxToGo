@@ -63,9 +63,20 @@ export function wireCommonState(profileStore, commonStore, key, now = Date.now) 
     if (patch) commonStore.patch(patch);
   };
   profileStore.onFirstLoad(tryMigrate);
-  commonStore.onFirstLoad(() => {
+  const record = () => {
     const p = profilesPatch(commonStore.section('profiles').keys, key, now());
     if (p) commonStore.patchSection('profiles', p);
+  };
+  commonStore.onFirstLoad(() => {
+    record();
     tryMigrate();
+  });
+  // Two pages that start together can write the same rev, and the store keeps whichever
+  // landed last: a key can vanish with no pending edit left to merge it back. A remote blob
+  // that lacks this page's key therefore puts it back (after the emit: a subscriber must not
+  // write inside it).
+  commonStore.subscribe((_state, fromRemote) => {
+    if (!fromRemote || !commonStore.loadedOnce || !profilesPatch(commonStore.section('profiles').keys, key, now())) return;
+    setTimeout(record, 0);
   });
 }

@@ -102,3 +102,12 @@ test('wireCommonState: nothing to migrate still marks it done', () => {
   assert.equal(c.state.migrated, 1);
   assert.equal(c.state.sessionOrder, undefined);
 });
+
+test('wireCommonState: a remote blob that lost this page\'s key gets it put back', async () => {
+  const { c } = pair();
+  c.load({ v: 1, rev: 1, migrated: 1 }, 's');
+  assert.deepEqual(c.state.profiles.keys, { 'desktop-default': 1000 });
+  c.load({ v: 1, rev: 5, migrated: 1, profiles: { keys: { other: 3 } } }, 's');
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(c.state.profiles.keys, { other: 3, 'desktop-default': 1000 });
+});
