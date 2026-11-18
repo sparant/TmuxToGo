@@ -939,15 +939,16 @@ async function part7(browser, errors) {
     return {
       sb: { y: Math.round(r.top), bottom: Math.round(r.bottom), collapsed: sb.collapsed },
       hitSidebar: hit === sb,
-      pad: cs.paddingBottom,
+      pad: rs.getPropertyValue('--wt-panel-pad-bottom').trim(),
+      shadow: cs.boxShadow,
       switches: [...sb.renderRoot.querySelectorAll('.mode-toggles .mode-btn')].filter((b) => /float|pin/.test(b.textContent)).length,
       bodyBg: getComputedStyle(document.body).backgroundColor,
       termBg: (() => { const d = document.createElement('div'); d.style.background = 'var(--term-bg)'; document.body.appendChild(d); const c = getComputedStyle(d).backgroundColor; d.remove(); return c; })(),
     };
   });
   let L = await look();
-  check(`${label}: the sidebar runs to the screen's bottom edge and is what is drawn there`, L.sb.bottom === 951 && L.hitSidebar, JSON.stringify(L));
-  check(`${label}: …its content kept 34 px above it (the bottom inset)`, L.pad === '34px', L.pad);
+  check(`${label}: the sidebar's scrolling box ends 34 px above the screen's bottom edge, the bottom inset's strip painted by its shadow`, L.sb.bottom === 917 && L.shadow.includes('0px 34px 0px 0px'), JSON.stringify(L));
+  check(`${label}: …the reserve is the shared --wt-panel-pad-bottom, the bottom inset`, L.pad === '34px', L.pad);
   check(`${label}: the page's edges show the terminal's colour`, L.bodyBg === L.termBg, `${L.bodyBg} vs ${L.termBg}`);
   check(`${label}: in the region no float|mount, pin|auto (session|all stays)`, L.switches === 0, String(L.switches));
   await page.screenshot({ path: '/src/screenshots/verify/panel-propped-edge.png' });
