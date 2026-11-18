@@ -106,7 +106,7 @@ setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 15
 const HEADER_MAX = 36;
 
 // The registry's groups, in the order the page lists them (each group subplan adds its own).
-const GROUP_IDS = ['expose', 'sidebar', 'preview', 'terminal', 'tmux', 'toolbar', 'tools'];
+const GROUP_IDS = ['expose', 'sidebar', 'preview', 'terminal', 'tmux', 'toolbar', 'tools', 'profile'];
 
 const ALL = ['status', 'tools', 'mode', 'sidebar'];
 const CLOSED = { toolbar: 'recents', hostControls: ALL, hostInput: true, sidebar: 'floating' };
