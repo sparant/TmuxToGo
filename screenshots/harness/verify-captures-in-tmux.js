@@ -69,19 +69,24 @@ async function main() {
   const ctxA = await mk();
   let a = await open(ctxA);
 
+  // Work in the shell window of the scratch session (the dev windows run fake
+  // programs that swallow keys).
+  const shellId = tmux('display-message', '-p', '-t', 'scratch:0', '#{window_id}').trim();
+  await mgr(a, (m, w) => m.goToWindow(w.id, w.session), { id: shellId, session: 'scratch' });
+  await sleep(2000);
   // A line to find, and a wide, long output so the capture is over 128 KiB.
-  tmux('send-keys', '-t', 'dev', 'echo CAPMARK-ONE; yes "$(printf "w%.0s" $(seq 1 190))" | head -1500; echo CAPMARK-TWO', 'Enter');
+  tmux('send-keys', '-t', 'scratch:0', 'echo CAPMARK-ONE; yes "$(printf "w%.0s" $(seq 1 190))" | head -1500; echo CAPMARK-TWO', 'Enter');
   await sleep(2500);
 
   // ---- 1. a capture is a tmux buffer ---------------------------------------------
   await mgr(a, (m) => m.captureHere());
   const made = await until(() => capBuffers()[0]);
   check('a capture makes a webtmux-cap- paste buffer in tmux', !!made, JSON.stringify(capBuffers()));
-  const winId = await mgr(a, (m) => m.focusedUnit.layout.activeWindowId);
+  const winId = shellId;
   check('…named for its window', made && made.name.startsWith(`webtmux-cap-w${winId.slice(1)}-`), made && made.name);
   check('…over 128 KiB, kept whole (no argv cap)', made && made.size > 128 * 1024, made && String(made.size));
   const text = made ? tmux('show-buffer', '-b', made.name) : '';
-  check('…holding the pane\'s text', text.includes('CAPMARK-ONE') && text.includes('CAPMARK-TWO'));
+  check('…holding the pane\'s text', text.includes('CAPMARK-ONE') && text.includes('CAPMARK-TWO'), text.slice(0, 80));
   const loaded = await until(async () => (await state(a)).caps.some((c) => c.loaded && c.rows > 100));
   check('the reader holds the copy', !!loaded);
 
