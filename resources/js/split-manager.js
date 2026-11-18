@@ -2117,27 +2117,33 @@ export class SplitManager {
     if (key === this._fbKey) return;
     this._fbKey = key;
     clearTimeout(this._fbTimer);
+    this._fbAt = '';
     if (!key) { findBubble.hide(); return; }
     this._placeFindBubble(key, 0);
   }
 
   _placeFindBubble(key, attempt) {
     if (key !== this._fbKey) return;
-    const f = this.find;
-    const cur = f?.current;
-    const reader = this.findReader;
-    const unit = this.focusedUnit;
-    const p = cur && (reader ? reader.findPoint(cur) : f.buffer && unit?.findPoint?.(f.buffer.lines, cur));
-    if (!p) {
-      findBubble.hide();
-      if (attempt < 8) this._fbTimer = setTimeout(() => this._placeFindBubble(key, attempt + 1), 200);
-      return;
-    }
+    const locate = () => {
+      const cur = this.find?.current;
+      const reader = this.findReader;
+      return cur && (reader ? reader.findPoint(cur) : this.find.buffer && this.focusedUnit?.findPoint?.(this.find.buffer.lines, cur));
+    };
+    const p = locate();
+    // The screen may still show the match where it was before tmux scrolled: look
+    // again a few times, and move the bubble if the row moved.
+    if (attempt < 8) this._fbTimer = setTimeout(() => this._placeFindBubble(key, attempt + 1), 200);
+    if (!p) { findBubble.hide(); this._fbAt = ''; return; }
+    const at = `${Math.round(p.x)},${Math.round(p.y)}`;
+    if (at === this._fbAt && findBubble.open) return;
+    this._fbAt = at;
     findBubble.show({
       x: p.x, y: p.y, sticky: true, label: 'Mark the line of the current match',
       items: [{ label: 'Mark', action: 'mark', onTap: () => {
-        if (reader) { reader.markHere(); return 'Marked'; }
-        return this.markUnitRow(unit, p.row) ? 'Marked' : '';
+        clearTimeout(this._fbTimer);
+        const q = locate() || p;
+        if (this.findReader) { this.findReader.markHere(); return 'Marked'; }
+        return this.markUnitRow(this.focusedUnit, q.row) ? 'Marked' : '';
       } }],
     });
   }
