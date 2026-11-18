@@ -113,6 +113,7 @@
 // DRIVER=verify-panel-region.js.
 const { chromium } = require('playwright');
 const { execFileSync } = require('child_process');
+const { stateOption } = require('./state-option.js');
 
 const URL = 'http://localhost:8090/';
 const SOCK = '/tmp/wt.sock';
@@ -860,7 +861,7 @@ async function part6(browser, errors) {
   await page.goto(URL, { waitUntil: 'domcontentloaded' });
   await sleep(3500);
   const wtState = () => {
-    try { return JSON.parse(tmux('show-options', '-gqv', '@wt_state').trim() || '{}'); } catch { return {}; }
+    try { return JSON.parse(tmux('show-options', '-gqv', stateOption({ hosted: true })).trim() || '{}'); } catch { return {}; }
   };
   const pick = (o) => JSON.stringify({ pip: o?.pip ?? null, sidebar: o?.sidebar ?? null, expose: o?.expose ?? null });
   const pageState = () => page.evaluate(async () => {

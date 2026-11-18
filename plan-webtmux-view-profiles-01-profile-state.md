@@ -1,6 +1,6 @@
 # plan-2026-11-18-webtmux-view-profiles-01-profile-state — one state option per view profile, chosen by the page at connect
 
-**Status:** IN PROGRESS — 10 of 16 tasks — 2026-11-18
+**Status:** IN PROGRESS — 12 of 16 tasks — 2026-11-18
 **Kind:** subplan of plan-webtmux-view-profiles.md
 **ETA:** T+8h (work 7h 15m, wait 45m); launch: not launched
 
@@ -56,7 +56,7 @@ Read `plan-artifacts/view-profiles/design.md` first. Additional rules for this s
 
 ## Next
 
-0.3 baseline (detached run in progress) then phase 3 (3.1, 3.2); stop before 3.3. 2026-11-18.
+0.3 baseline (detached; verify, record and commit) then STOP before 3.3 (another model does 3.3 and the landing). 2026-11-18.
 
 ## Dependencies
 
@@ -95,8 +95,8 @@ Stop if creation fails.
 
 ### Phase 3 — Harness (sonnet for 3.1 and 3.2, opus for 3.3; stop line: new driver passes and breaks on demand, baseline holds; ends T+7h 30m)
 
-- [ ] 3.1 (P0, work 30m, T+5h 30m) `screenshots/harness/state-option.js`: `stateOption({ hosted = false, name = 'default' })` → `@wt_state_<key>`; use it in the drivers that name `@wt_state` in code (`verify-guards.js`, `verify-host-input.js`, `verify-panel-last-used.js`, `verify-panel-region.js`, `verify-preview-bar-resize.js`, `verify-state-sync.js`, `verify-view-swap.js`) and in `boot-tmux.sh`'s printed command.
-- [ ] 3.2 (P0, work 1h, T+6h 30m) `screenshots/harness/verify-view-profiles.js` with contexts A and B (plain), C (hosted, a stub handler as `verify-host-bridge.js` makes one) and D (plain, `?viewProfile=work`). Arrange pins and a recents bar in A before C and D ever load. Checks: B mirrors A; C's and D's first load show A's arrangement (seeded); a later pin in A reaches B and not C or D; a pin in C reaches none of the others; tmux holds `@wt_state_desktop-default`, `@wt_state_iphone-default`, `@wt_state_desktop-work`; `@wt_state` is byte-identical before and after; `hello.viewProfile.key` in C is `iphone-default`. `BREAK=profile` makes the page send no `Profile` and the driver must fail.
+- [x] 3.1 (P0, work 30m, T+5h 30m; actual T+5h30m) `screenshots/harness/state-option.js`: `stateOption({ hosted = false, name = 'default' })` → `@wt_state_<key>`; use it in the drivers that name `@wt_state` in code (`verify-guards.js`, `verify-host-input.js`, `verify-panel-last-used.js`, `verify-panel-region.js`, `verify-preview-bar-resize.js`, `verify-state-sync.js`, `verify-view-swap.js`) and in `boot-tmux.sh`'s printed command.
+- [x] 3.2 (P0, work 1h, T+6h 30m; actual T+6h30m) `screenshots/harness/verify-view-profiles.js` with contexts A and B (plain), C (hosted, a stub handler as `verify-host-bridge.js` makes one) and D (plain, `?viewProfile=work`). Arrange pins and a recents bar in A before C and D ever load. Checks: B mirrors A; C's and D's first load show A's arrangement (seeded); a later pin in A reaches B and not C or D; a pin in C reaches none of the others; tmux holds `@wt_state_desktop-default`, `@wt_state_iphone-default`, `@wt_state_desktop-work`; `@wt_state` is byte-identical before and after; `hello.viewProfile.key` in C is `iphone-default`. `BREAK=profile` makes the page send no `Profile` and the driver must fail.
 - [ ] 3.3 (P0, work 1h, T+7h 30m) Re-run the 0.3 driver list, detached. For each driver that passed in the baseline and fails now: decide by the rule in `## Design` whether the check changed meaning (edit the check) or the code is wrong (fix the code). Record each in the status log.
 
 ### Phase 4 — Land (sonnet, then the operator; ends T+8h)
@@ -125,3 +125,4 @@ Stop if creation fails.
 - 2026-11-18: written. Not started.
 - 2026-11-18: phase 1 done on `feat/vp-state`: 0.1 worktree; 0.2 baselines node 1445 pass / 0 fail, go vet + go test ./... green; 1.1–1.3 server: init fields, `sanitizeProfileKey`, `SetStateProfile`/`StateOption`, own → seed → `@wt_state` read with `stateFrom`, `TmuxSetState` writes the own option. Go tests: no-profile commands identical, own, seed, `@wt_state`, none, invalid JSON, and a real-tmux round trip. 1.3 uses an optional `StateOption()` interface assertion in `webtty`, so the `TmuxController` interface and the existing test fakes are unchanged.
 - 2026-11-18: phase 2 done: `view-profile.js`, `StateStore` options (keyed cache, first-boot fallback, claim), `Profile`/`ProfileSeed` on every unit's init, `layout.stateFrom` passed to `load`, `hello.viewProfile` + feature `viewProfile`, README. node 1445 -> 1466 pass, 0 fail. Deviations: (a) feature `viewProfile` is appended to `FEATURES`, so two existing hello assertions in `test/host-bridge.test.mjs` (the full-hello `deepEqual` at the first hello test and the panel-region features list) gain the new feature/field; unavoidable since hello gains a field, no other existing test edited. (b) `createHostBridge` takes an optional `vp` (default the page singleton) so tests can inject a profile. (c) message letter `'f'` is not used here (subplan 02).
+- 2026-11-18: phase 3: 3.1 `screenshots/harness/state-option.js` and the seven drivers that named `@wt_state` in code now use it (hosted for panel-last-used, panel-region, view-swap; plain for guards, preview-bar-resize, state-sync; host-input clears the hosted option, and for its as-before page also the plain one and `@wt_state`); `boot-tmux.sh` prints `@wt_state_desktop-default`. 3.2 `verify-view-profiles.js` (17 checks, contexts A, B plain, C hosted stub, D `?viewProfile=work`; C and D seeded from desktop-default via the seed storage key; the old `@wt_state` holds a marker blob that seeds A and must stay byte-identical) passes, and fails with `BREAK=profile` (6 checks fail). Not run yet: the seven edited drivers (3.3).

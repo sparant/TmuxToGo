@@ -23,6 +23,7 @@
 // Run exactly like run.sh does, with DRIVER=verify-state-sync.js.
 const { chromium } = require('playwright');
 const { execFileSync } = require('child_process');
+const { stateOption } = require('./state-option.js');
 
 const URL = 'http://localhost:8090/';
 const SOCK = '/tmp/wt.sock';
@@ -42,7 +43,7 @@ const tmux = (...args) => execFileSync('tmux', ['-S', SOCK, ...args], { encoding
 // gets WRITTEN would be invisible.
 function serverState() {
   try {
-    const raw = tmux('show', '-gv', '@wt_state').trim();
+    const raw = tmux('show', '-gv', stateOption()).trim();
     return raw ? JSON.parse(raw) : null;
   } catch (e) { return null; }
 }
@@ -115,7 +116,7 @@ async function main() {
     const s = serverState();
     return s && s.split && Array.isArray(s.split.regions) && s.split.regions.length === 1 ? s : false;
   });
-  check('A published its split to @wt_state', true,
+  check('A published its split to its state option', true,
     `regions=${JSON.stringify(published.split.regions)}`);
   const aRecents = await recentIds(a.page);
   check('A built a recents strip', aRecents.length >= 2, aRecents.join(','));

@@ -91,8 +91,8 @@ EOF
 
 cat > /tmp/state-dump.sh <<'EOF'
 #!/bin/bash
-printf '\e[1m$ tmux show -g @wt_state   \e[0m\e[90m# shared UI state, stored in the tmux server itself\e[0m\n\n'
-tmux -S /tmp/wt.sock show -gv @wt_state 2>/dev/null | python3 -m json.tool 2>/dev/null | head -34 || echo '(no state yet)'
+printf '\e[1m$ tmux show -g @wt_state_desktop-default   \e[0m\e[90m# this view profile's UI state, stored in the tmux server itself\e[0m\n\n'
+tmux -S /tmp/wt.sock show -gv @wt_state_desktop-default 2>/dev/null | python3 -m json.tool 2>/dev/null | head -34 || echo '(no state yet)'
 exec sleep infinity
 EOF
 

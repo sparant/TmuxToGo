@@ -15,6 +15,7 @@
 // Run exactly like run.sh does, with DRIVER=verify-preview-bar-resize.js.
 const { chromium } = require('playwright');
 const { execSync } = require('child_process');
+const { stateOption } = require('./state-option.js');
 
 const URL = 'http://localhost:8090/';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -58,7 +59,7 @@ async function drag(dx, dy) {
   await sleep(600);
 }
 
-const wtState = () => JSON.parse(execSync('tmux -S /tmp/wt.sock show-options -gqv @wt_state').toString() || '{}');
+const wtState = () => JSON.parse(execSync('tmux -S /tmp/wt.sock show-options -gqv ' + stateOption()).toString() || '{}');
 
 async function main() {
   const browser = await chromium.launch();
@@ -118,7 +119,7 @@ async function main() {
   await sleep(1500);
   const st = wtState();
   const bs = st.pip && st.pip.barSize;
-  check('@wt_state holds pip.barSize keyed by instance port',
+  check('the state option holds pip.barSize keyed by instance port',
     bs && bs['8090'] && bs['8090'].tb === 320 && bs['8090'].lr === 300, JSON.stringify(bs));
 
   // 6. reload

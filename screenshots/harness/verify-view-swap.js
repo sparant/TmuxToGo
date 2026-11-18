@@ -33,6 +33,7 @@
 // must then fail. Run exactly like run.sh does, with DRIVER=verify-view-swap.js.
 const { chromium } = require('playwright');
 const { execFile, execFileSync } = require('child_process');
+const { stateOption } = require('./state-option.js');
 
 const BASE = 'http://localhost:8090/';
 const SOCK = '/tmp/wt.sock';
@@ -136,7 +137,7 @@ const marks = [];
 const mark = (label) => marks.push({ t: Date.now(), label });
 const ROUNDS = Number(process.env.ROUNDS) || 4;
 const tmuxState = () => new Promise((res) => {
-  execFile('tmux', ['-S', SOCK, 'show-options', '-gqv', '@wt_state'], (e, out) => res(e ? '' : out));
+  execFile('tmux', ['-S', SOCK, 'show-options', '-gqv', stateOption({ hosted: true })], (e, out) => res(e ? '' : out));
 });
 async function storeUntil(pred, ms = 6000) {
   const t0 = Date.now();

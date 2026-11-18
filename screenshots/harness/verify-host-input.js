@@ -35,6 +35,7 @@
 const { chromium } = require('playwright');
 const { execFileSync } = require('child_process');
 const fs = require('fs');
+const { stateOption } = require('./state-option.js');
 
 const URL = 'http://localhost:8090/';
 const SOCK = '/tmp/wt.sock';
@@ -497,7 +498,7 @@ async function hostedRun(browser, errors) {
 async function phoneRun(browser, errors) {
   const label = 'phone, hostInput';
   // A fresh strip, as a new tmux server has: the recents checks below start from none.
-  try { tmux('set', '-gu', '@wt_state'); } catch (e) { /* never set */ }
+  for (const o of [stateOption({ hosted: true }), '@wt_state']) try { tmux('set', '-gu', o); } catch (e) { /* never set */ }
   const { ctx, page } = await newPage(browser, { handler: true, profile: { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'sidebar'], hostInput: true } }, errors,
     { viewport: { width: 402, height: 874 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   const h = (await msgs(page)).find((x) => x.m.type === 'hello')?.m;
@@ -551,7 +552,7 @@ async function phoneRun(browser, errors) {
 
 // The page as before: with a handler but no hostInput, and with no host at all.
 async function asBeforeRun(browser, label, arg, errors) {
-  try { tmux('set', '-gu', '@wt_state'); } catch (e) { /* never set */ }
+  for (const o of [stateOption({ hosted: true }), stateOption(), '@wt_state']) try { tmux('set', '-gu', o); } catch (e) { /* never set */ }
   const { ctx, page } = await newPage(browser, arg, errors);
   const f = await focusInfo(page);
   check(`${label}: the terminal takes the keyboard on load`, f.focusedXterm && f.xtermFocus > 0, JSON.stringify(f));

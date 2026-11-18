@@ -40,6 +40,7 @@
 // DRIVER=verify-panel-last-used.js.
 const { chromium } = require('playwright');
 const { execFileSync } = require('child_process');
+const { stateOption } = require('./state-option.js');
 
 const URL = 'http://localhost:8090/';
 const SOCK = '/tmp/wt.sock';
@@ -97,7 +98,7 @@ async function stateUntil(page, pred, ms = 4000) {
 }
 const cmd = (page, name, args) => page.evaluate(([n, a]) => window.webtmuxHost?.command(n, a), [name, args]);
 const setProfile = (page, p) => page.evaluate((p) => window.webtmuxHost?.setProfile(p), p);
-const blob = () => { try { return tmux('show-options', '-gqv', '@wt_state').trim(); } catch (e) { return ''; } };
+const blob = () => { try { return tmux('show-options', '-gqv', stateOption({ hosted: true })).trim(); } catch (e) { return ''; } };
 
 // What the panel shows.
 const look = (page) => page.evaluate(() => {
@@ -238,7 +239,7 @@ async function run(browser, label, pose, visit, errors) {
   await page.screenshot({ path: `${OUT}/panel-last-used-${label}.png` });
   await sleep(1200);
   const after = blob();
-  check(`${label}: showing the panel wrote nothing to @wt_state`, before === after, `${before.length} → ${after.length} bytes`);
+  check(`${label}: showing the panel wrote nothing to the state option`, before === after, `${before.length} → ${after.length} bytes`);
 
   // A held, slow slide on a tile is the preview's scrub (tile-scrub.js): the window
   // under the finger is previewed in the terminal; lifting ends the look, selects
