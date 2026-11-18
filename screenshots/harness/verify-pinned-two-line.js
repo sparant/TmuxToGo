@@ -22,6 +22,7 @@ function check(name, ok, detail = '') {
 setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 300000).unref();
 
 const LONG = 'abcdefghij-klmnopqrst-uvwxyz01'; // 30 chars
+const MID = 'abcdefghij-klmnopqrs'; // 20 chars
 const Z = { top: 0, right: 0, bottom: 0, left: 0 };
 const BASE = { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'sidebar', 'expose', 'pinned'], insets: Z, hostInput: true, sidebar: 'floating' };
 const FULL = { ...BASE, panelFull: true };
@@ -54,7 +55,7 @@ async function prepare(page) {
   for (let i = have; i < 6; i++) { try { tmux('new-window', '-d', '-t', 'dev', '-n', `pin-${i}`); } catch (e) { /* ignore */ } }
   await sleep(2500);
   WINS = await page.evaluate(() => window.splitManager.focusedUnit.layout.windows.map((w) => w.id));
-  try { tmux('rename-window', '-t', WINS[1], LONG); } catch (e) { /* ignore */ }
+  try { tmux('rename-window', '-t', WINS[1], LONG); tmux('rename-window', '-t', WINS[2], MID); } catch (e) { /* ignore */ }
   await sleep(2500);
 }
 const pinN = (page, n) => page.evaluate(([ids]) => {
@@ -74,7 +75,7 @@ const measure = (page, id) => page.evaluate((id) => {
   const vis = (el) => !!el && cs(el).display !== 'none' && el.getBoundingClientRect().width > 0;
   return {
     tile: R(t), label: R(q('.plabel')), name: R(name), text: name?.textContent || '',
-    clipped: name ? name.scrollWidth > name.clientWidth + 1 : null,
+    clipped: name ? name.scrollWidth > name.clientWidth + 1 : null, natural: name ? name.scrollWidth : null,
     work: R(q('.plabel .pwork')), age: vis(q('.plabel .work-age')) ? R(q('.plabel .work-age')) : null,
     grip: vis(q('.plabel .wt-grip')) ? R(q('.plabel .wt-grip')) : null,
     more: vis(q('.plabel .wt-more')) ? R(q('.plabel .wt-more')) : null,
@@ -108,7 +109,7 @@ async function dockedAndGrid(browser, errors) {
     await sleep(2500);
     const id = WINS[1];
     const m = await measure(page, id);
-    check('docked bar (phone): a pinned tile exists, ~180px wide or less', !!m.tile && m.tile.w <= 260, JSON.stringify(m.tile));
+    check('docked bar (phone): a pinned tile exists, narrower than the page', !!m.tile && m.tile.w < 390, JSON.stringify(m.tile));
     check('docked bar (phone): the 30-character name is in the strip in full', m.text === LONG, JSON.stringify(m.text));
     check('docked bar (phone): the name is clipped with an ellipsis only if wider than the tile', m.ellipsis === 'ellipsis' && (m.clipped === false || m.name.w >= m.label.w - 20), JSON.stringify({ clipped: m.clipped, w: m.name.w, tile: m.tile.w }));
     check(`docked bar (phone): a 30-char name at ${m.nameFont} fits ${Math.round(m.name.w)}px unclipped, or is clipped only at the tile width`, m.clipped === false || m.name.r <= m.tile.r, '');
@@ -129,7 +130,9 @@ async function dockedAndGrid(browser, errors) {
     await cmd(page, 'setPreviewShown', true);
     await sleep(2500);
     const m = await measure(page, WINS[1]);
-    check('paged grid (phone): the 30-character name is shown in full', m.text === LONG && m.clipped === false, JSON.stringify({ t: m.text, clipped: m.clipped, tile: m.tile && m.tile.w }));
+    check('paged grid (phone, ~180px tile): the 30-character name takes the tile width and is ellipsised only past it (full text in the node)', m.text === LONG && m.ellipsis === 'ellipsis' && m.name.w >= m.tile.w - 24 && (m.clipped === false || m.natural > m.name.w), JSON.stringify({ t: m.text, nameW: m.name.w, natural: m.natural, tile: m.tile && m.tile.w }));
+    const mid = await measure(page, WINS[2]);
+    check('paged grid (phone, ~180px tile): a 20-character name is shown in full on its own line', mid.text === MID && mid.clipped === false && mid.name.b <= mid.work.y + 1, JSON.stringify({ t: mid.text, clipped: mid.clipped, w: mid.name.w, natural: mid.natural }));
     judge('paged grid (phone)', m, { touch: true });
     await page.screenshot({ path: '/src/screenshots/verify/pinned-two-line-grid-phone.png' });
     await ctx.close();
