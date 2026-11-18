@@ -1779,6 +1779,8 @@ class WebtmuxSidebar extends LitElement {
     g.setAttribute('role', 'button');
     g.setAttribute('aria-label', 'Drag to move');
     bindGrip(g, el, {
+      // A tap on the grip is a tap on the armed item: it confirms.
+      tap: () => { const key = this._armedKey; if (!key) return; this._tapArm.disarm(); this._onArmConfirm(key, el); },
       start: () => { this._tip.leave(); this._touchDrag = true; },
       onEnd: () => { this._touchDrag = null; this._tapArm.disarm(); this._removeGrips(); },
     });

@@ -232,20 +232,51 @@ export function startTouchDrag(source, down, { onEnd = () => {} } = {}) {
  * item itself, by HTML drag, and normally never sees a grip). The press is stopped at
  * the grip, so nothing under it (a tap-to-arm, a tile's scrub) takes it as its own.
  * `opts.allow()` may refuse (a tile where tiles do not move); `opts.start()` runs as it
- * begins, `opts.onEnd(dropped)` when it is over. Returns the unbinder.
+ * begins, `opts.onEnd(dropped)` when it is over; `opts.tap()` runs for a finger that
+ * lifts without moving. Returns the unbinder.
  */
+// How far a finger on a grip moves before it is a drag rather than a tap.
+export const GRIP_SLOP = 8;
+
 export function bindGrip(grip, source, opts = {}) {
   const begin = (down) => {
     if (opts.allow && !opts.allow()) return;
     opts.start?.();
     startTouchDrag(typeof source === 'function' ? source() : source, down, { onEnd: opts.onEnd });
   };
+  // A finger's drag begins once it has MOVED past the slop; a touch that lifts without
+  // moving is a tap on the grip, which counts as a tap on its item (opts.tap) — a
+  // second tap aimed at an armed item that lands on its grip still confirms it.
   const onTouch = (e) => {
     e.stopPropagation();
     if (e.cancelable) e.preventDefault();
     if (e.touches.length !== 1) return;
-    const t = e.changedTouches[0];
-    begin({ clientX: t.clientX, clientY: t.clientY, touchId: t.identifier, el: grip });
+    const t0 = e.changedTouches[0];
+    const id = t0.identifier;
+    const win = globalThis.window;
+    const opt = { capture: true, passive: false };
+    const find = (list) => { for (const t of list || []) if (t.identifier === id) return t; return null; };
+    const seen = new WeakSet();
+    const off = () => {
+      for (const [ty, f] of hs) { win.removeEventListener(ty, f, opt); grip.removeEventListener(ty, f, opt); }
+    };
+    const move = (ev) => {
+      if (seen.has(ev)) return; seen.add(ev);
+      const t = find(ev.changedTouches);
+      if (!t) return;
+      if (ev.cancelable) ev.preventDefault();
+      if (Math.abs(t.clientX - t0.clientX) <= GRIP_SLOP && Math.abs(t.clientY - t0.clientY) <= GRIP_SLOP) return;
+      off();
+      begin({ clientX: t0.clientX, clientY: t0.clientY, touchId: id, el: grip });
+    };
+    const end = (ev) => {
+      if (seen.has(ev)) return; seen.add(ev);
+      if (!find(ev.changedTouches)) return;
+      off();
+      if (ev.type === 'touchend') { if (ev.cancelable) ev.preventDefault(); opts.tap?.(); }
+    };
+    const hs = [['touchmove', move], ['touchend', end], ['touchcancel', end]];
+    for (const [ty, f] of hs) { win.addEventListener(ty, f, opt); grip.addEventListener(ty, f, opt); }
   };
   const onPointer = (e) => {
     e.stopPropagation();

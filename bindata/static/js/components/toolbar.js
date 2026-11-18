@@ -3519,6 +3519,11 @@ class WebtmuxToolbar extends LitElement {
     for (const g of this.renderRoot?.querySelectorAll('.rtab .wt-grip') || []) {
       if (g._wtGrip) continue;
       g._wtGrip = bindGrip(g, () => g.closest('.rtab'), {
+        // A tap on the grip is a tap on the tapped tab: it switches.
+        tap: () => {
+          const w = this.recent.find((x) => this._key(x) === this._tapKey);
+          if (w) { this._tapAt = performance.now(); this._tapCommit(w); }
+        },
         // The tapped tab (and so its grip) stays drawn for the length of the drag: the
         // drag's own start ends the preview, which would otherwise let the tap go.
         start: () => { this._tipLeave(); this._gripDragging = true; },
