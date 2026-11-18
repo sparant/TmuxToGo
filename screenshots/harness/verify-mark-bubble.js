@@ -133,11 +133,11 @@ async function main() {
   const f2 = await bubbleAt();
   const idx2 = await sm('sm.find.index');
   check('next/prev moves the bubble with the current match', idx1 !== idx2 && !!f2 && Math.abs(f2.top - f1.top) > 4, JSON.stringify({ idx1, idx2, f1, f2 }));
+  const cur = await sm('sm.find.buffer.lines[sm.find.current.line]');
   if (process.env.VERBOSE) console.log('SCREEN', JSON.stringify(await lines()), JSON.stringify(f2), await unit((u) => u.terminal.buffer.active.viewportY));
   await tapSelector('.wt-touch-bubble button[data-action=mark]');
   await sleep(2500);
   mt = await markTexts();
-  const cur = await sm('sm.find.buffer.lines[sm.find.current.line]');
   check('tapping Mark marks the current match\'s line', mt.length === 1 && mt[0].trim() === String(cur).trim() && /FIND-TARGET-(AA|BB)/.test(mt[0]), JSON.stringify({ mt, cur }));
   await sm('(sm.hostFindClose(), 1)');
   await sleep(800);
