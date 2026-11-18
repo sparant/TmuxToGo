@@ -138,6 +138,8 @@ async function waitFor(pred, ms, every = 100) {
   check('…and every region\'s first retry starts at once (a new socket before the command returns)', told.fresh === true, JSON.stringify(told));
   const back = await waitFor(async () => { const s = await spin(); return s.connected && s.cls === ''; }, 5000);
   check('told reconnect: every region is live again within 3 s', back !== null && back < 3000, back === null ? 'never' : `${back} ms`);
+  // The bridge posts state at most once a frame (100 ms without frames): give it that.
+  await waitFor(async () => { const s = await spin(); return s.link === 'live' && s.reconnecting === false; }, 1500);
   const green = await spin();
   check('…green again, and the bridge says so', isGreen(green.color) && green.link === 'live' && green.reconnecting === false, JSON.stringify(green));
 
