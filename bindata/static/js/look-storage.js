@@ -83,6 +83,25 @@ export function migrateLook(store = stateStore, local = realLocal) {
   return true;
 }
 
+// The six values as this page reads them now (what lookStorage answers for each key), so
+// a listener can tell whether a store change altered what the page draws. Comparing the
+// raw `look` section would also fire on `migrated` and on a key whose value was answered
+// from localStorage before the migration copied the same value in.
+export function lookSnapshot(storage = lookStorage) {
+  const out = {};
+  for (const key of lookKeys()) {
+    let v = null;
+    try { v = storage?.getItem(key) ?? null; } catch (e) { v = null; }
+    out[key] = v;
+  }
+  return out;
+}
+
+// The keys whose value differs between two snapshots (either may be null: everything).
+export function lookChangedKeys(prev, next) {
+  return lookKeys().filter((k) => (prev?.[k] ?? null) !== (next?.[k] ?? null));
+}
+
 export const lookStorage = createLookStorage();
 
 stateStore.onFirstLoad(() => migrateLook(stateStore));

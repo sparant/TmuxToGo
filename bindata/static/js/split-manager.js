@@ -91,6 +91,10 @@ import { applyThemeCss, loadTheme, saveTheme, loadWeight, saveWeight, loadSpacin
 import { stateStore, commonStore } from './state-store.js';
 import { wireCommonState } from './common-migrate.js';
 import { viewProfile } from './view-profile.js';
+import { lookSnapshot, lookChangedKeys } from './look-storage.js';
+import { BOTTOM_BAR_KEY, BOTTOM_BAR_EVENT, loadBottomBar } from './bottom-bar.js';
+import { FONT_SIZE_KEY } from './font-size.js';
+import { FONT_FAMILY_KEY } from './font-family.js';
 import { settings } from './settings-registry.js';
 import { windowGoneTest } from './window-gone.js';
 import { clientStore } from './client-store.js';
@@ -335,6 +339,7 @@ export class SplitManager {
     this.pip.restoreState();
     this._restoreRecents();
     this._restoreSplitState();
+    this._followLook();
 
     // After the first layout push has had a moment to draw the toolbar and strip,
     // so the first-run help has something to point at.
@@ -3906,25 +3911,34 @@ export class SplitManager {
     else this.focusedUnit?.terminal?.focus();
   }
 
-  // Text size for every region at once (font-size.js for why it is per-browser).
+  // Text size for every region at once (font-size.js: it belongs to the view profile).
   // One size, not one per region: a split whose halves drew different sizes would
   // line up nothing, and "make the text bigger" means all of it. `null` forgets
-  // this browser's pick and goes back to the default.
+  // the profile's pick and goes back to the default. Save, then apply.
   setFontSize(px) {
     const v = px == null ? (saveFontSize(null), FONT_SIZE_DEFAULT) : saveFontSize(px);
+    return this._applyFontSize(v);
+  }
+
+  // The apply half: also what a size picked on another device of this profile runs
+  // (_followLook). Writes nothing.
+  _applyFontSize(v = loadFontSize() ?? FONT_SIZE_DEFAULT) {
     for (const view of this._allViews()) view.setFontSize?.(v);
     if (this.toolbar) {
       this.toolbar.fontSize = v;
       this.toolbar.fontSizeChosen = loadFontSize() != null;
     }
-    settings.notify();   // a local-storage value: the registry hears of it here
+    settings.notify();   // a look-storage value: the registry hears of it here
     return v;
   }
 
   // Terminal face for every region at once ('' = default, 'system', or a face
   // name; font-family.js). Same one-for-all rule as the size above.
   setFontFamily(choice) {
-    const c = saveFontFamily(choice);
+    return this._applyFontFamily(saveFontFamily(choice));
+  }
+
+  _applyFontFamily(c = loadFontFamily()) {
     const stack = fontStack(c);
     for (const v of this._allViews()) v.setFontFamily?.(stack);
     if (this.toolbar) this.toolbar.fontFamily = c;
@@ -3932,13 +3946,14 @@ export class SplitManager {
     return c;
   }
 
-  // Colour theme, glyph weight, letter spacing for every view at once — this
-  // browser's picks (term-theme.js), applied the same one-for-all way as the face.
+  // Colour theme, glyph weight, letter spacing for every view at once — the
+  // profile's picks (term-theme.js), applied the same one-for-all way as the face.
   _applyLook() {
     const look = lookOptions();
     applyThemeCss(loadTheme());
     for (const v of this._allViews()) v.setLook?.(look);
-    // Everything else that draws a terminal (the preview tiles) follows this.
+    // Everything else that draws a terminal (the preview tiles) follows this, and so
+    // does a host's theme (host-bridge.js maps this event to themeChanged).
     window.dispatchEvent(new CustomEvent('webtmux-look'));
     if (this.toolbar) {
       this.toolbar.termTheme = loadTheme();
@@ -3946,6 +3961,40 @@ export class SplitManager {
       this.toolbar.letterSpacing = loadSpacing();
     }
     settings.notify();
+  }
+
+  // Another device (or tab) of this view profile changed a look value: apply what
+  // moved, without saving it again. The six values are compared as the page reads
+  // them (lookSnapshot), so the migration's copy of this browser's own values, or an
+  // echo of this page's own pick, applies nothing. A local pick only moves the
+  // baseline. The apply runs out of the subscriber, which sits under the store's
+  // _applying guard; the apply halves write nothing anyway.
+  //
+  // A size or face change resizes this page's tmux client. That happens once per
+  // change: the units ignore a size they already have, so two pages of one profile
+  // cannot bounce a resize between them.
+  _followLook() {
+    this._lookSeen = lookSnapshot();
+    stateStore.subscribe((_state, fromRemote) => {
+      if (!fromRemote) { this._lookSeen = lookSnapshot(); return; }
+      if (this._lookQueued) return;
+      this._lookQueued = true;
+      setTimeout(() => { this._lookQueued = false; this._applyRemoteLook(); }, 0);
+    });
+  }
+
+  _applyRemoteLook() {
+    const next = lookSnapshot();
+    const moved = lookChangedKeys(this._lookSeen, next);
+    this._lookSeen = next;
+    if (!moved.length) return [];
+    if (moved.includes(FONT_SIZE_KEY)) this._applyFontSize();
+    if (moved.includes(FONT_FAMILY_KEY)) this._applyFontFamily();
+    if (moved.some((k) => k !== FONT_SIZE_KEY && k !== FONT_FAMILY_KEY && k !== BOTTOM_BAR_KEY)) this._applyLook();
+    if (moved.includes(BOTTOM_BAR_KEY)) {
+      window.dispatchEvent(new CustomEvent(BOTTOM_BAR_EVENT, { detail: { on: loadBottomBar() } }));
+    }
+    return moved;
   }
 
   setTermTheme(name) { saveTheme(name); this._applyLook(); }

@@ -1,6 +1,6 @@
 # plan-2026-11-18-webtmux-view-profiles-03-look — theme, font and bottom-bar choices live in the view profile
 
-**Status:** IN PROGRESS — 4 of 10 tasks — 2026-11-18
+**Status:** IN PROGRESS — 6 of 10 tasks — 2026-11-18
 **Kind:** subplan of plan-webtmux-view-profiles.md
 **ETA:** T+4h 30m (work 4h 30m); launch: 2026-11-18
 
@@ -74,7 +74,7 @@ Read `plan-artifacts/view-profiles/design.md` first. Additional rules:
 
 ## Next
 
-2.1 and 2.2 (apply remote changes; opus, continues in /workspace/webtmux-vp-look). 2026-11-18.
+3.1 and 3.2 (driver part "look", BREAK=look, re-run the 0.2 list; continues in /workspace/webtmux-vp-look). 2026-11-18.
 
 ## Dependencies
 
@@ -101,8 +101,8 @@ Stop if creation fails.
 
 ### Phase 2 — Apply remote changes (opus; stop line: two browsers follow each other by hand; ends T+3h 15m)
 
-- [ ] 2.1 (P0, work 45m, T+2h 45m) Split the five setters in `split-manager.js` into save and apply; the look listener; the bottom-bar event.
-- [ ] 2.2 (P0, work 30m, T+3h 15m) Hosted theme: the bridge posts `theme` after a remote look change; a case in `test/host-bridge.test.mjs`. The toolbar's displayed values (`components/toolbar.js:1993-2000`) refresh after a remote change.
+- [x] 2.1 (P0, work 45m, T+2h 45m; actual T+2h 35m) Split the five setters in `split-manager.js` into save and apply; the look listener; the bottom-bar event.
+- [x] 2.2 (P0, work 30m, T+3h 15m; actual T+2h 50m) Hosted theme: the bridge posts `theme` after a remote look change; a case in `test/host-bridge.test.mjs`. The toolbar's displayed values (`components/toolbar.js:1993-2000`) refresh after a remote change.
 
 ### Phase 3 — Verify (sonnet; stop line: driver part passes and breaks on demand; ends T+4h 15m)
 
@@ -138,3 +138,5 @@ Stop if creation fails.
 - 2026-11-18: 1.1 look-storage.js (createLookStorage, migrateLook, lookStorage; migration registered on stateStore.onFirstLoad inside the module) and test/look-storage.test.mjs (9 tests). Deviation: before migration a key the profile already holds (set since, or removed since) is answered from the profile, not localStorage, so a write is read back at once; otherwise a pick made before the first load would read stale. Key constants are read lazily (lookKeys()) because the four modules import look-storage.js and it imports their keys (import cycle; a top-level read is a TDZ error when a module loads first).
 - 2026-11-18: 1.2 the default `storage` of font-size.js, term-theme.js (incl. lookOptions), font-family.js, bottom-bar.js is lookStorage; settings/sidebar.js and settings/terminal.js use it in place of globalThis.localStorage; header comments of font-size, bottom-bar, term-theme rewritten (view profile, name a second profile for a second screen); help text "(this browser only)" / "this browser only" on the bottom-bar and font-size entries now says profile. node 1482/1482 (1473 + 9), no existing test edited. host-bridge.js:1046 (`loadTheme(win.localStorage)` fallback) deliberately left for 2.2.
 - 2026-11-18: driver check after 1.2 (committed 986bd5e): verify-first-paint, verify-chrome-themes PASS (verify-host-input: see report). Regressions that are the intended meaning change, all reading `localStorage` directly in the driver, to be rewritten in 3.1/3.2 (read the `look` section of `@wt_state_<key>` or `stateStore` instead): verify-host-theme.js ("another tab of this browser picks Parchment" writes localStorage + a storage event; "no host ... stored" reads localStorage), verify-host-settings.js (`ls: null` for the bottom bar, `v1.ls.size === '18'` for the size), verify-term-look.js ("light is kept in this browser").
+- 2026-11-18: 2.1 split-manager.js: setFontSize/setFontFamily split into save + `_applyFontSize(v)`/`_applyFontFamily(c)` (the setter passes the value it saved, so a refused write still changes this page, as before); `_applyLook` was already the apply half of theme/weight/spacing. `_followLook()` (called after `_restoreSplitState`) subscribes to stateStore: a local change only moves the baseline, a remote one queues `_applyRemoteLook` out of the subscriber, which applies only the halves whose key moved and, for the bottom bar, dispatches BOTTOM_BAR_EVENT ({on: loadBottomBar()}) without saving. Deviation: the comparison is not raw `state.look` as JSON but the six values as lookStorage answers them (new `lookSnapshot`/`lookChangedKeys` in look-storage.js, node-tested), so the migration copying this browser's own values, or `migrated` itself, applies nothing. The first load is a remote emit: a device whose localStorage look differs from an already-migrated profile switches to the profile's look then.
+- 2026-11-18: 2.2 host-bridge.js: the theme fallback reads `loadTheme(createLookStorage({ local: () => win.localStorage }))` (the profile, or this window's localStorage before migration) instead of `win.localStorage`; a remote look reaches the host through `_applyLook` → `webtmux-look` → `themeChanged` (no new listener needed); the `storage` listener is kept. New last test in test/host-bridge.test.mjs (fails with the old fallback). Toolbar: the apply halves already assign the toolbar's reactive `fontSize`/`fontSizeChosen`/`fontFamily`/`termTheme`/`fontWeight`/`letterSpacing`, so components/toolbar.js is not edited (it is shared with subplan 04). node 1484/1484 (1482 + 2), no existing test edited.

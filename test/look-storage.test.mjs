@@ -118,3 +118,20 @@ test('the owning modules work over lookStorage-shaped storage', () => {
   assert.equal(loadTheme(s), 'light');
   assert.equal(store.state.look[SIZE], '17');
 });
+
+test('lookSnapshot reads the six values as the page sees them; lookChangedKeys names what moved', async () => {
+  const { lookSnapshot, lookChangedKeys } = await import('../resources/js/look-storage.js');
+  const store = fakeStore(); const local = memLocal({ [THEME]: 'light' });
+  const s = createLookStorage({ store, local });
+  const a = lookSnapshot(s);
+  assert.equal(a[THEME], 'light', 'before migration: this browser\'s value');
+  assert.equal(a[SIZE], null);
+  migrateLook(store, local);
+  const b = lookSnapshot(s);
+  assert.deepEqual(lookChangedKeys(a, b), [], 'the migration copies the same value: nothing to apply');
+  s.setItem(SIZE, '18'); s.setItem(THEME, 'soft');
+  assert.deepEqual(lookChangedKeys(b, lookSnapshot(s)), [SIZE, THEME]);
+  assert.deepEqual(lookChangedKeys(null, b).length, 1, 'no previous snapshot: every non-null key');
+  const broken = { getItem() { throw new Error('blocked'); } };
+  assert.deepEqual(Object.values(lookSnapshot(broken)), [null, null, null, null, null, null]);
+});

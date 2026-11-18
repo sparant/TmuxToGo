@@ -1312,3 +1312,32 @@ test('hello.viewProfile is the profile the bridge was given, copied', async () =
   vp.key = 'changed';
   assert.equal(h.msgs[0].viewProfile.key, 'iphone-work');
 });
+
+// Last in the file: it loads the page's stateStore singleton, which the theme tests above
+// expect to be empty (their stored theme comes from the window's localStorage).
+test('theme: a look change from another device of the profile is posted once applied; the stored theme is the profile\'s', async () => {
+  const { stateStore } = await import('../resources/js/state-store.js');
+  const h = recorder();
+  const local = new Map([['webtmux-theme', 'light']]);
+  const listeners = {};
+  const root = fakeRoot();
+  const win = {
+    webkit: { messageHandlers: { webtmuxHost: h } }, document: { documentElement: root },
+    localStorage: { getItem: (k) => (local.has(k) ? local.get(k) : null), setItem: (k, v) => local.set(k, v), removeItem: (k) => local.delete(k) },
+    addEventListener: (t, fn) => { (listeners[t] ||= []).push(fn); },
+  };
+  stateStore.load({ rev: 1, look: { migrated: 1, 'webtmux-theme': 'classic' } });
+  const bridge = installHostBridge(win);
+  bridge.attach(fakePage().manager);
+  await tick();
+  assert.equal(h.msgs[0].theme.name, 'classic', 'the profile\'s theme, not this window\'s localStorage');
+  // Another device picks linen; the page applies it (split-manager _followLook →
+  // _applyLook marks <html> and dispatches webtmux-look).
+  stateStore.load({ rev: 2, look: { migrated: 1, 'webtmux-theme': 'linen' } });
+  root.dataset = { ...(root.dataset || {}), termTheme: 'linen' };
+  listeners['webtmux-look'].forEach((fn) => fn());
+  await new Promise((r) => setTimeout(r, 150));
+  const themes = h.msgs.filter((m) => m.type === 'theme');
+  assert.equal(themes.length, 1);
+  assert.equal(themes[0].theme.name, 'linen');
+});

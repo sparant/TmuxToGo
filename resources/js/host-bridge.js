@@ -86,6 +86,7 @@ import { normalizeSection, sectionState, toggleAction, SECTIONS } from './sideba
 import { fullKeyTarget, pinnedKeyAction, fullPanelsEnd, textKeys } from './full-panels.js';
 import { settings as pageSettings } from './settings-registry.js';
 import { themeEcho, loadTheme, THEME_KEY } from './term-theme.js';
+import { createLookStorage } from './look-storage.js';
 import { viewProfile as pageViewProfile } from './view-profile.js';
 
 export const BRIDGE_VERSION = 2;
@@ -1037,12 +1038,13 @@ export function installHostBridge(win = globalThis) {
     input: createInputHost({ win }),
     settings: pageSettings,
     // The theme the page has APPLIED (applyThemeCss marks it on <html>), not merely the one
-    // stored: another tab's pick counts once this page has applied it.
+    // stored: another tab's or device's pick counts once this page has applied it. Before
+    // anything is applied, the stored one: the view profile's (look-storage.js), or this
+    // window's localStorage until the profile's look is migrated.
     theme: () => {
       const applied = win.document?.documentElement?.dataset?.termTheme;
       if (applied) return themeEcho(applied);
-      let store = null;
-      try { store = win.localStorage ?? null; } catch { /* storage blocked: the default theme */ }
+      const store = createLookStorage({ local: () => win.localStorage ?? null });
       return themeEcho(loadTheme(store));
     },
     // Independent views (view-identity.js): the manager's counts for state.views.
@@ -1055,10 +1057,12 @@ export function installHostBridge(win = globalThis) {
     hostExposeFilter: true,
   });
   // A look applied (split-manager.js _applyLook: the menu, setSetting, the storage
-  // event below) may have changed the theme.
+  // event below, or a look change from another device of this view profile, which
+  // split-manager.js _followLook applies) may have changed the theme.
   win.addEventListener?.('webtmux-look', () => bridge.themeChanged());
   // Another tab of this browser picked a theme: follow it (hosted only — a plain
-  // browser tab keeps its own until reload, as before).
+  // browser tab keeps its own until reload, as before). Since the look moved into the
+  // view profile this fires only before the profile's look is migrated; kept for that.
   win.addEventListener?.('storage', (ev) => {
     if (ev && (ev.key === THEME_KEY || ev.key === null)) bridge.themeStoredElsewhere();
   });
