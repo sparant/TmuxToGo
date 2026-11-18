@@ -8,7 +8,10 @@ package launch
 // launcher's whole job becomes the tunnel plus the browser.
 
 import (
+	"context"
 	"fmt"
+	"net"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -20,6 +23,7 @@ type instance struct {
 	Env       map[string]string
 	ExeSHA    string
 	PIDNS     string
+	NetNS     string // network namespace (readlink /proc/<pid>/ns/net)
 	Cgroup    string
 	UptimeSec int
 	// Build is what the running file's own --version says; ExeMTime is that
@@ -201,4 +205,70 @@ func loginLine(cred string) string {
 		return "password " + cred
 	}
 	return "user " + user + ", password " + pass
+}
+
+// verifyListener tells which of several webtmux processes carrying one port
+// number answers on the target's 127.0.0.1:<port>, the address the tunnel
+// reaches: each is asked for its own secret path with its own credential, and
+// the one that gets a page is the listener. Processes in other network
+// namespaces (another container's webtmux, a test harness) bind the same number
+// where the tunnel never goes, and get a 401 or a 404 there. A process whose
+// password cannot be read cannot be asked; if every one that could be asked was
+// refused and exactly one could not, it is that one. nil when it cannot tell.
+func verifyListener(ctx context.Context, tr Transport, port int, members []instance) *instance {
+	vctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	addr := fmt.Sprintf("127.0.0.1:%d", port)
+	var dial func(context.Context) (net.Conn, error)
+	if tr.Local() {
+		var d net.Dialer
+		dial = func(ctx context.Context) (net.Conn, error) { return d.DialContext(ctx, "tcp", addr) }
+	} else {
+		att, err := tr.Start(vctx, AttemptSpec{ForwardTo: addr})
+		if err != nil {
+			return nil
+		}
+		defer func() { att.Kill(); _ = att.Wait() }()
+		dial = att.Dial
+	}
+	client := &http.Client{
+		Timeout: 5 * time.Second,
+		Transport: &http.Transport{
+			DialContext:       func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx) },
+			DisableKeepAlives: true,
+		},
+	}
+	defer client.CloseIdleConnections()
+	var answered, unasked []int
+	for n, m := range members {
+		if m.needsCredential() && !m.credentialRecoverable() {
+			unasked = append(unasked, n)
+			continue
+		}
+		req, err := http.NewRequestWithContext(vctx, http.MethodGet, "http://"+addr+m.secretPath(), nil)
+		if err != nil {
+			continue
+		}
+		req.Header.Set(probeHeader, "adopt")
+		if m.Credential != "" {
+			user, pass, _ := strings.Cut(m.Credential, ":")
+			req.SetBasicAuth(user, pass)
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			return nil // the port does not answer at all: nothing to tell them apart by
+		}
+		resp.Body.Close()
+		if resp.StatusCode == http.StatusOK {
+			answered = append(answered, n)
+		}
+	}
+	switch {
+	case len(answered) > 0:
+		// Several that answer reach the same listener the same way: any will do.
+		return &members[answered[0]]
+	case len(unasked) == 1:
+		return &members[unasked[0]]
+	}
+	return nil
 }

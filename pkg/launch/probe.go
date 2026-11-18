@@ -38,12 +38,18 @@ type probe struct {
 	// SessionActivity / SessionAttached feed the same choice `tmux attach`
 	// makes with no target (see pickSession).
 	SessionActivity map[string]int64
+	// Derived names the grouped sessions that are not their group's own (a
+	// split region's or a view's web-… session): left out of Sessions.
+	Derived         map[string]bool
 	SessionAttached map[string]bool
 	CacheDirs       []string // ~/.cache/webtmux entries, newest first
 	Linger          string   // loginctl Linger
 	KillUser        string   // logind.conf KillUserProcesses line, if set
 	SelfPIDNS       string
-	Instances       []instance
+	// SelfNetNS is the probe's network namespace: a webtmux in it holds its
+	// port on the target itself (see portGroup.resolve).
+	SelfNetNS string
+	Instances []instance
 }
 
 // probeScript is deliberately POSIX sh and tolerant of a missing /proc, missing
@@ -102,10 +108,16 @@ for f in $(ls -t "$HOME/.cache/webtmux" 2>/dev/null); do p CACHE "$f"; done
 if [ -n "$wtl_tmux" ]; then
   "$wtl_tmux" list-sessions -F '#{session_windows} #{session_attached} #{session_activity} #{session_name}' 2>/dev/null \
     | while read -r s; do p SESSION "$s"; done
+  # Grouped sessions: a webtmux split region or independent view (web-…, made by
+  # attach-web.sh with destroy-unattached) is in its base session's group under
+  # a name of its own. They are views of a session, never one to attach to.
+  "$wtl_tmux" list-sessions -F '#{session_grouped}|#{session_group}|#{session_name}' 2>/dev/null \
+    | while read -r s; do p SESSIONGROUP "$s"; done
 fi
 p LINGER "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null || true)"
 p KILLUSER "$(grep -hs '^[[:space:]]*KillUserProcesses' /etc/systemd/logind.conf /etc/systemd/logind.conf.d/*.conf 2>/dev/null | tail -1)"
 p SELFPIDNS "$(readlink /proc/self/ns/pid 2>/dev/null || true)"
+p SELFNETNS "$(readlink /proc/self/ns/net 2>/dev/null || true)"
 if command -v pgrep >/dev/null 2>&1; then
   pids=$(pgrep -u "$(id -u)" '^webtmux' 2>/dev/null || true)
 else
@@ -125,6 +137,7 @@ for pid in $pids; do
   p ENVIRON "$pid $(tr '\0' '\n' < /proc/$pid/environ 2>/dev/null | grep -E '^(GOTTY_CREDENTIAL|WEBTMUX_SESSION|WEBTMUX_SOCKET)=' | tr '\n' ' ')"
   p EXESHA "$pid $(sha256sum /proc/$pid/exe 2>/dev/null | cut -d' ' -f1)"
   p PIDNS "$pid $(readlink /proc/$pid/ns/pid 2>/dev/null || true)"
+  p NETNS "$pid $(readlink /proc/$pid/ns/net 2>/dev/null || true)"
   p ETIME "$pid $(ps -o etimes= -p $pid 2>/dev/null | tr -d ' ')"
   p CGROUP "$pid $(head -1 /proc/$pid/cgroup 2>/dev/null)"
   # Which build is running, asked of the running file itself: /proc/<pid>/exe
@@ -242,12 +255,26 @@ func parseProbe(out string) *probe {
 				p.SessionActivity[s.name] = s.activity
 				p.SessionAttached[s.name] = s.attached
 			}
+		case "SESSIONGROUP":
+			// "<grouped>|<group>|<name>": a grouped session under a name other
+			// than its group's (the group is named after the base), with the
+			// page's naming (web-<id> for a split region, web-v-<id> for a
+			// view). Both, so a renamed base session is never taken for one.
+			parts := strings.SplitN(val, "|", 3)
+			if len(parts) == 3 && parts[0] == "1" && parts[1] != "" && parts[1] != parts[2] && strings.HasPrefix(parts[2], "web-") {
+				if p.Derived == nil {
+					p.Derived = map[string]bool{}
+				}
+				p.Derived[parts[2]] = true
+			}
 		case "LINGER":
 			p.Linger = val
 		case "KILLUSER":
 			p.KillUser = strings.TrimSpace(val)
 		case "SELFPIDNS":
 			p.SelfPIDNS = val
+		case "SELFNETNS":
+			p.SelfNetNS = val
 		case "PID":
 			if n, err := strconv.Atoi(val); err == nil {
 				inst(n)
@@ -267,6 +294,10 @@ func parseProbe(out string) *probe {
 		case "PIDNS":
 			if pid, rest := splitPID(val); pid != 0 {
 				inst(pid).PIDNS = strings.TrimSpace(rest)
+			}
+		case "NETNS":
+			if pid, rest := splitPID(val); pid != 0 {
+				inst(pid).NetNS = strings.TrimSpace(rest)
 			}
 		case "ETIME":
 			if pid, rest := splitPID(val); pid != 0 {
@@ -292,6 +323,15 @@ func parseProbe(out string) *probe {
 	pids := make([]int, 0, len(byPID))
 	for pid := range byPID {
 		pids = append(pids, pid)
+	}
+	if len(p.Derived) > 0 {
+		kept := p.Sessions[:0]
+		for _, s := range p.Sessions {
+			if !p.Derived[s] {
+				kept = append(kept, s)
+			}
+		}
+		p.Sessions = kept
 	}
 	sort.Ints(pids)
 	for _, pid := range pids {

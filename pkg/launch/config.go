@@ -57,6 +57,12 @@ type targetConfig struct {
 	// AuthKey. While the cookie it bought lasts, an installed Chrome app is
 	// opened without a new login (webtmux-launch/chromeapp.go).
 	SignedIn int64 `json:"signed_in,omitempty"`
+	// Instance is the last answer to "which webtmux instance?" among several
+	// (ports), so a later connect that finds the same ports does not ask.
+	Instance *rememberedInstance `json:"instance,omitempty"`
+	// LastSession is the tmux session the last start attached webtmux to: the
+	// next start takes it again while it exists (no --session given).
+	LastSession string `json:"last_session,omitempty"`
 
 	path  string // where this was loaded from; not serialised
 	host  string // the machine's name for the URL; not serialised
@@ -219,6 +225,7 @@ func (c *targetConfig) urlPath() string {
 // setSession fixes the URL path for the session this launch serves:
 // /tmux/<session>@<host>/ — what the connection carries, and from where.
 func (c *targetConfig) setSession(session string) {
+	c.LastSession = session
 	c.URLPath = "/tmux/" + pathSegment(session, false) + "@" + pathSegment(c.host, true) + "/"
 }
 

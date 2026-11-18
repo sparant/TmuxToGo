@@ -131,7 +131,18 @@ func Run(ctx context.Context, o *Options, d Deps) error {
 	// by detecting a durability problem, which is orthogonal and only changes
 	// what gets reported.
 	if !o.fresh {
-		adopted, err := pickInstance(adoptable(p.Instances, o.verbose, out), o.remotePort, ui, adv)
+		adopted, err := chooseInstance(adoptable(p.Instances, o.verbose, out), o.remotePort, ui, adv, instancePick{
+			selfNetNS:  p.SelfNetNS,
+			verify:     func(port int, members []instance) *instance { return verifyListener(ctx, ssh, port, members) },
+			remembered: cfg.Instance,
+			remember: func(r rememberedInstance) {
+				cfg.Instance = &r
+				if err := cfg.save(); err != nil {
+					fmt.Fprintf(ui.Err(), "warning: could not remember the choice for %s: %v\n", o.target, err)
+				}
+			},
+			out: out,
+		})
 		if err != nil {
 			return err
 		}
@@ -144,7 +155,16 @@ func Run(ctx context.Context, o *Options, d Deps) error {
 	}
 
 	// --- step 3: nothing running, so decide which tmux session to attach to.
-	session, existed, why := pickSession(o.session, p, adv)
+	want := o.session
+	lastNote := ""
+	if want == "" && cfg.LastSession != "" && contains(p.Sessions, cfg.LastSession) {
+		want = cfg.LastSession
+		lastNote = "the one last used with this server"
+	}
+	session, existed, why := pickSession(want, p, adv)
+	if why == "" {
+		why = lastNote
+	}
 	if existed {
 		if why != "" {
 			fmt.Fprintf(out, "attaching to existing session %q — %s\n", session, why)

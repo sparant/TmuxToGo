@@ -19,47 +19,182 @@ package launch
 import (
 	"fmt"
 	"io"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
 
-// pickInstance implements steps 1 and 2.
+// pickInstance implements steps 1 and 2 with no extra facts (see chooseInstance).
 func pickInstance(insts []instance, wantPort int, c Chooser, adv advisor) (*instance, error) {
+	return chooseInstance(insts, wantPort, c, adv, instancePick{})
+}
+
+// instancePick is what chooseInstance knows beyond the processes themselves.
+type instancePick struct {
+	// selfNetNS is the probe's own network namespace: a process in it holds
+	// the port on the target itself, which is where the tunnel goes.
+	selfNetNS string
+	// verify, when set, tells which of several processes on one port answers
+	// on the target's 127.0.0.1:<port> (through the tunnel): the one whose own
+	// secret path and credential get a page. nil when it cannot be asked.
+	verify func(port int, members []instance) *instance
+	// remembered is the choice made last time among the same ports (nil:
+	// none); remember stores a new one.
+	remembered *rememberedInstance
+	remember   func(rememberedInstance)
+	// out hears which process was taken for a port, and why.
+	out io.Writer
+}
+
+// rememberedInstance is a choice among several webtmux instances: the port
+// picked, and the set of ports it was picked from. A later connect that finds
+// the same set takes the same port without asking; a changed set asks again.
+type rememberedInstance struct {
+	Port  int    `json:"port"`
+	Ports string `json:"ports"`
+}
+
+// portGroup is one INSTANCE as a person sees it: one port. Several processes
+// can carry the same port number — webtmux processes in other containers (a
+// test harness, another tool's sandbox) each bind it in their own network
+// namespace — but the tunnel reaches exactly one listener on the target's
+// 127.0.0.1:<port>, so they are one choice, never several.
+type portGroup struct {
+	Port    int
+	Members []instance
+}
+
+func groupByPort(insts []instance) []portGroup {
+	byPort := map[int]int{}
+	var groups []portGroup
+	for _, in := range insts {
+		if n, ok := byPort[in.Port]; ok {
+			groups[n].Members = append(groups[n].Members, in)
+			continue
+		}
+		byPort[in.Port] = len(groups)
+		groups = append(groups, portGroup{Port: in.Port, Members: []instance{in}})
+	}
+	sort.SliceStable(groups, func(a, b int) bool { return groups[a].Port < groups[b].Port })
+	for n := range groups {
+		m := groups[n].Members
+		// Longest running first: the fallback, and the order a person reads.
+		sort.SliceStable(m, func(a, b int) bool { return m[a].UptimeSec > m[b].UptimeSec })
+	}
+	return groups
+}
+
+// portSet names a set of instances by their ports, sorted: "8090,9000".
+func portSet(groups []portGroup) string {
+	ports := make([]string, len(groups))
+	for n, g := range groups {
+		ports[n] = strconv.Itoa(g.Port)
+	}
+	return strings.Join(ports, ",")
+}
+
+// resolve picks the process behind a port: the only one; else the one in the
+// probe's own network namespace (it holds the port on the target); else the
+// one that answers on the port with its own path and credential; else the
+// longest running. why says how, for the launcher log ("" for the only one).
+func (g portGroup) resolve(pick instancePick) (in instance, why string) {
+	if len(g.Members) == 1 {
+		return g.Members[0], ""
+	}
+	pids := make([]string, len(g.Members))
+	for n, m := range g.Members {
+		pids[n] = strconv.Itoa(m.PID)
+	}
+	head := fmt.Sprintf("port %d: %d webtmux processes (pids %s)", g.Port, len(g.Members), strings.Join(pids, ", "))
+	if pick.selfNetNS != "" {
+		var host []instance
+		for _, m := range g.Members {
+			if m.NetNS == pick.selfNetNS {
+				host = append(host, m)
+			}
+		}
+		if len(host) == 1 {
+			return host[0], fmt.Sprintf("%s; using pid %d, the one listening on the target itself (the others are in containers of their own)", head, host[0].PID)
+		}
+	}
+	if pick.verify != nil {
+		if m := pick.verify(g.Port, g.Members); m != nil {
+			return *m, fmt.Sprintf("%s; using pid %d, the one that answers on the target's 127.0.0.1:%d", head, m.PID, g.Port)
+		}
+	}
+	return g.Members[0], fmt.Sprintf("%s; using pid %d, the longest running (could not tell which one answers)", head, g.Members[0].PID)
+}
+
+// chooseInstance implements steps 1 and 2 by the user's rule (2026-11-17): the
+// choice is between INSTANCES — listeners, one per port — never between tmux
+// sessions. One port: taken, no question, whatever sessions it shows (the page
+// switches sessions itself). Several ports: the question, unless the same set
+// was answered before (pick.remembered).
+func chooseInstance(insts []instance, wantPort int, c Chooser, adv advisor, pick instancePick) (*instance, error) {
 	if len(insts) == 0 {
 		return nil, nil
 	}
+	groups := groupByPort(insts)
+	take := func(g portGroup) *instance {
+		in, why := g.resolve(pick)
+		if why != "" && pick.out != nil {
+			fmt.Fprintln(pick.out, why)
+		}
+		return &in
+	}
 	if wantPort > 0 {
-		for n := range insts {
-			if insts[n].Port == wantPort {
-				return &insts[n], nil
+		for _, g := range groups {
+			if g.Port == wantPort {
+				return take(g), nil
 			}
 		}
 		return nil, fmt.Errorf("no running webtmux on port %d (found: %s)", wantPort, describeInstances(insts))
 	}
-	if len(insts) == 1 {
-		return &insts[0], nil
+	if len(groups) == 1 {
+		return take(groups[0]), nil
+	}
+	set := portSet(groups)
+	if r := pick.remembered; r != nil && r.Ports == set {
+		for _, g := range groups {
+			if g.Port == r.Port {
+				if pick.out != nil {
+					fmt.Fprintf(pick.out, "%d webtmux instances (ports %s), as last time: using port %d\n", len(groups), set, r.Port)
+				}
+				return take(g), nil
+			}
+		}
 	}
 
-	labels := make([]string, len(insts))
-	for i, in := range insts {
-		l := fmt.Sprintf("port %d (pid %d", in.Port, in.PID)
-		if in.Session != "" {
-			l += fmt.Sprintf(", session %q", in.Session)
+	chosen := make([]instance, len(groups))
+	labels := make([]string, len(groups))
+	for i, g := range groups {
+		in, why := g.resolve(pick)
+		if why != "" && pick.out != nil {
+			fmt.Fprintln(pick.out, why)
 		}
+		chosen[i] = in
+		l := fmt.Sprintf("port %d (pid %d", in.Port, in.PID)
 		if in.UptimeSec > 0 {
 			l += ", up " + humanAge(time.Duration(in.UptimeSec)*time.Second)
 		}
 		if in.Containerized {
 			l += ", in a container"
 		}
+		if in.Session != "" {
+			l += fmt.Sprintf(", session %q", in.Session)
+		}
 		labels[i] = l + ")"
 	}
-	idx, err := c.Choose(fmt.Sprintf("%d webtmux instances are running on this machine", len(insts)),
+	idx, err := c.Choose(fmt.Sprintf("%d webtmux instances are running on this machine", len(groups)),
 		labels, adv.say(AdviceChooseInstance, ""))
 	if err != nil {
 		return nil, err
 	}
-	return &insts[idx], nil
+	if pick.remember != nil {
+		pick.remember(rememberedInstance{Port: chosen[idx].Port, Ports: set})
+	}
+	return &chosen[idx], nil
 }
 
 // pickSession implements step 3: attach to what is already there, and only
