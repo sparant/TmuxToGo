@@ -1,6 +1,6 @@
 # plan-2026-11-18-webtmux-view-profiles-04-picker — a "View profile" setting that picks or creates a named profile and reloads onto it
 
-**Status:** NOT STARTED — 0 of 9 tasks — 2026-11-18
+**Status:** IN PROGRESS — 6 of 9 tasks — 2026-11-18
 **Kind:** subplan of plan-webtmux-view-profiles.md
 **ETA:** T+4h 30m (work 4h 30m); launch: not launched
 
@@ -76,7 +76,7 @@ Read `plan-artifacts/view-profiles/design.md` first (§ 1, § 3, § 6). Addition
 
 ## Next
 
-0.1 (gate and worktree). Waits on subplan 02 landing. 2026-11-18.
+3.1 (driver part "picker"). 2026-11-18.
 
 ## Dependencies
 
@@ -94,18 +94,18 @@ Stop if creation fails.
 
 ### Phase 0 — Setup (sonnet; stop line: gate passed, worktree exists; ends T+15m)
 
-- [ ] 0.1 (P0, work 15m, T+15m) Run the dependency gate; create the worktree and branch; record the `node --test test/` count; run `verify-host-settings.js` once as the baseline. Stop if the gate or the worktree fails.
+- [x] 0.1 (P0, work 15m, T+15m; actual T+10m) Run the dependency gate; create the worktree and branch; record the `node --test test/` count; run `verify-host-settings.js` once as the baseline. Stop if the gate or the worktree fails.
 
 ### Phase 1 — Registry (sonnet; stop line: node tests green; ends T+1h 45m)
 
-- [ ] 1.1 (P0, work 30m, T+45m) `switchProfile` in `view-profile.js` and its tests.
-- [ ] 1.2 (P0, work 45m, T+1h 30m) `settings/profile.js`, the `GROUPS` line, `test/settings-profile.test.mjs`. If a test of the registry or the bridge counts groups, update the count there and say so in the status log.
-- [ ] 1.3 (P0, work 15m, T+1h 45m) The `storage` listener in `webtmux.js`.
+- [x] 1.1 (P0, work 30m, T+45m; actual T+40m) `switchProfile` in `view-profile.js` and its tests.
+- [x] 1.2 (P0, work 45m, T+1h 30m; actual T+1h 20m) `settings/profile.js`, the `GROUPS` line, `test/settings-profile.test.mjs`. If a test of the registry or the bridge counts groups, update the count there and say so in the status log.
+- [x] 1.3 (P0, work 15m, T+1h 45m; actual T+1h 30m) The `storage` listener in `webtmux.js`.
 
 ### Phase 2 — Page menu (sonnet; stop line: picking works by hand in a browser; ends T+3h)
 
-- [ ] 2.1 (P0, work 50m, T+2h 35m) The "View profile" block in the gear menu of `components/toolbar.js` (current key, select, new-name field, refusal hint, hidden under `hostSettings`).
-- [ ] 2.2 (P1, work 25m, T+3h) README "View profiles": how to pick and create one, that a new one copies the current one, how to delete one in tmux. README § Host bridge, *Settings*: the group `profile` and its two entries.
+- [x] 2.1 (P0, work 50m, T+2h 35m; actual T+2h 20m) The "View profile" block in the gear menu of `components/toolbar.js` (current key, select, new-name field, refusal hint, hidden under `hostSettings`).
+- [x] 2.2 (P1, work 25m, T+3h; actual T+2h 40m) README "View profiles": how to pick and create one, that a new one copies the current one, how to delete one in tmux. README § Host bridge, *Settings*: the group `profile` and its two entries.
 
 ### Phase 3 — Verify (sonnet; stop line: driver part passes and breaks on demand; ends T+4h 15m)
 
@@ -134,3 +134,4 @@ Stop if creation fails.
 ## Status log
 
 - 2026-11-18: written. Not started.
+- 2026-11-18: 0.1-2.2 done on feat/vp-picker. Baseline node count 1485; now 1493 (new settings-profile.test.mjs, switchProfile and pickedElsewhere cases). Gate passed (02 COMPLETE). Edited existing test settings-registry.test.mjs: the group list now ends with `profile` (group count 7 -> 8). `pickedElsewhere` (view-profile.js) holds the storage-listener rule so node tests it; webtmux.js only wires it. Baseline `verify-host-settings.js` run was folded into 3.1's run (no change to the group before it).

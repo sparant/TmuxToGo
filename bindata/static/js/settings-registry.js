@@ -45,6 +45,7 @@ import { terminalGroup } from './settings/terminal.js';
 import { tmuxGroup } from './settings/tmux.js';
 import { toolbarGroup } from './settings/toolbar.js';
 import { toolsGroup } from './settings/tools.js';
+import { profileGroup } from './settings/profile.js';
 import { BOTTOM_BAR_EVENT } from './bottom-bar.js';
 
 export const KINDS = Object.freeze(['toggle', 'choice', 'range', 'text', 'action']);
@@ -53,7 +54,7 @@ export const SCOPES = Object.freeze(['shared', 'device', 'tmux']);
 export const CURRENTS = Object.freeze(['expose', 'sidebar', 'preview', 'terminal']);
 
 // The page's groups, in the order a host lists them. 03–07 each add one line.
-export const GROUPS = Object.freeze([exposeGroup, sidebarGroup, previewGroup, terminalGroup, tmuxGroup, toolbarGroup, toolsGroup]);
+export const GROUPS = Object.freeze([exposeGroup, sidebarGroup, previewGroup, terminalGroup, tmuxGroup, toolbarGroup, toolsGroup, profileGroup]);
 
 const DYNAMIC_FIELDS = ['label', 'help', 'options', 'min', 'max', 'step', 'symbol'];
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);

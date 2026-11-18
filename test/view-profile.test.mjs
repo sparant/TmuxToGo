@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   NAME_RE, KEY_RE, NAME_KEY, SEED_KEY, parseName, cleanName, hostedWindow,
-  pageViewProfile, stateOptionFor, viewProfile,
+  pageViewProfile, stateOptionFor, viewProfile, switchProfile,
 } from '../resources/js/view-profile.js';
 import { findHandler } from '../resources/js/host-bridge.js';
 
@@ -111,4 +111,31 @@ test('hostedWindow agrees with host-bridge findHandler on five fake windows', ()
   for (const w of wins) assert.equal(hostedWindow(w), findHandler(w) !== null);
   assert.equal(hostedWindow(wins[2]), true);
   assert.equal(hostedWindow(wins[0]), false);
+});
+
+test('switchProfile writes the name and the seed, flushes, then reloads once', () => {
+  const log = [];
+  const data = {};
+  const storage = { setItem: (k, v) => { data[k] = v; log.push(`set ${k}`); } };
+  assert.equal(switchProfile('work', { storage, current: 'desktop-default', flush: () => log.push('flush'), reload: () => log.push('reload') }), true);
+  assert.deepEqual(data, { [NAME_KEY]: 'work', [SEED_KEY]: 'desktop-default' });
+  assert.deepEqual(log, [`set ${NAME_KEY}`, `set ${SEED_KEY}`, 'flush', 'reload']);
+});
+
+test('switchProfile still reloads when storage or flush throw', () => {
+  let n = 0;
+  const storage = { setItem() { throw new Error('denied'); } };
+  assert.equal(switchProfile('x', { storage, current: 'desktop-default', flush: () => { throw new Error('f'); }, reload: () => { n++; } }), true);
+  assert.equal(n, 1);
+});
+
+test('pickedElsewhere: a valid different name under NAME_KEY, not from the URL', async () => {
+  const { pickedElsewhere } = await import('../resources/js/view-profile.js');
+  const here = { name: 'default', fromUrl: false };
+  assert.equal(pickedElsewhere({ key: NAME_KEY, newValue: 'work' }, here), true);
+  assert.equal(pickedElsewhere({ key: NAME_KEY, newValue: 'default' }, here), false);
+  assert.equal(pickedElsewhere({ key: NAME_KEY, newValue: 'Bad Name' }, here), false);
+  assert.equal(pickedElsewhere({ key: NAME_KEY, newValue: null }, here), false);
+  assert.equal(pickedElsewhere({ key: 'other', newValue: 'work' }, here), false);
+  assert.equal(pickedElsewhere({ key: NAME_KEY, newValue: 'work' }, { name: 'default', fromUrl: true }), false);
 });

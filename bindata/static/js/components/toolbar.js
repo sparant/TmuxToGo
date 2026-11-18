@@ -31,6 +31,7 @@ import { LitElement, html, css, svg } from 'lit';
 import { chord, IS_MAC } from '../os.js';
 import { stateStore } from '../state-store.js';
 import { settings } from '../settings-registry.js';
+import { viewProfile } from '../view-profile.js';
 import { workClass, workLabel, workTip, workBadgeTip, workBadge, workBadgeModes, nextBadgeMode } from '../stoplight.js';
 import { ALERT_CSS, alertClass, alertTip } from '../alert-flash.js';
 import { GLOW_CSS, SOURCE, glows } from '../preview-glow.js';
@@ -1757,6 +1758,13 @@ class WebtmuxToolbar extends LitElement {
     }
     .label-menu .msize .mstep:hover:not([disabled]) { border-color: var(--wt-c-4a9eff, #4a9eff); color: var(--wt-c-ffffff, #fff); }
     .label-menu .msize .mstep[disabled] { opacity: 0.3; cursor: default; }
+    .label-menu .msize .profile-select, .label-menu .msize .profile-new {
+      flex: 1 1 auto; min-width: 0; box-sizing: border-box;
+      background: var(--wt-c-0b1020, #0b1020); color: var(--wt-c-e8eefc, #e8eefc);
+      border: 1px solid var(--wt-c-0f3460, #0f3460); border-radius: 4px; padding: 3px 6px;
+      font-family: inherit; font-size: 12.5px;
+    }
+    .label-menu .msize .profile-add { width: auto; padding: 0 8px; font-size: 12px; }
     .label-menu .msize .mnum {
       flex: 0 0 auto; min-width: 18px; text-align: center;
       font-variant-numeric: tabular-nums; font-weight: 600; color: var(--wt-c-9fc4ff, #9fc4ff);
@@ -2185,6 +2193,7 @@ class WebtmuxToolbar extends LitElement {
         ${this._fontSizeRows()}
         ${this._textStyleRows()}
         ${this._fontFamilyRows()}
+        ${this._profileRows()}
       </div>
     `;
   }
@@ -2222,6 +2231,40 @@ class WebtmuxToolbar extends LitElement {
         widens its windows to match.${this.fontSizeChosen ? html`
         <button class="mreset" @click=${() => this.manager?.setFontSize?.(null)}>reset to ${FONT_SIZE_DEFAULT}px</button>` : ''}
       </div>
+    `;
+  }
+
+  // ---- view profile -------------------------------------------------------------
+  // Through the registry's profile group (settings/profile.js), as a host's settings do.
+  // A pick or a new name moves this browser onto that profile; a refused name shows a hint.
+  _profileRows() {
+    if (this._hostsGroup('profile')) return '';
+    const names = settings.entry('profile.name')?.options || [];
+    const locked = settings.entry('profile.name')?.applies === false;
+    const add = (input) => {
+      const ok = settings.set('profile.create', input.value);
+      this._profileRefused = !ok;
+      if (!ok) this.requestUpdate();
+    };
+    return html`
+      <div class="mtitle">view profile:</div>
+      <div class="mprev">Now: <b class="profile-now">${viewProfile.key}</b>${locked ? ' (set in the address)' : ''}</div>
+      <div class="msize">
+        <select class="profile-select" aria-label="View profile" ?disabled=${locked}
+          @change=${(e) => settings.set('profile.name', e.target.value)}>
+          ${names.map((o) => html`<option value=${o.value} ?selected=${o.value === viewProfile.name}>${o.label}</option>`)}
+        </select>
+      </div>
+      <div class="msize">
+        <input class="profile-new" type="text" maxlength="24" placeholder="new name" aria-label="New profile name"
+          ?disabled=${locked}
+          @input=${() => { if (this._profileRefused) { this._profileRefused = false; this.requestUpdate(); } }}
+          @keydown=${(e) => { e.stopPropagation(); if (e.key === 'Enter') add(e.target); }} />
+        <button class="mstep profile-add" ?disabled=${locked}
+          @click=${(e) => add(e.target.parentElement.querySelector('.profile-new'))}>Add</button>
+      </div>
+      ${this._profileRefused ? html`<div class="mprev profile-hint">letters, digits and - only</div>` : ''}
+      <div class="mprev">A new profile starts as a copy of this one.</div>
     `;
   }
 

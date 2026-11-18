@@ -9,6 +9,7 @@ import { settings } from './settings-registry.js';
 import { hostInput } from './host-input.js';
 import { applyThemeCss, loadTheme, loadWeight, WEIGHTS } from './term-theme.js';
 import { BUNDLED_FACE } from './font-family.js';
+import { pickedElsewhere } from './view-profile.js';
 
 // Register the custom elements (side-effect imports).
 import './components/sidebar.js';
@@ -57,6 +58,9 @@ function xtermCssReady() {
     link.addEventListener('error', resolve, { once: true });
   });
 }
+
+// Another page of this browser picked a different view profile: follow it.
+window.addEventListener('storage', (e) => { if (pickedElsewhere(e)) location.reload(); });
 
 document.addEventListener('DOMContentLoaded', async () => {
   await Promise.all([fontReady, xtermCssReady()]);

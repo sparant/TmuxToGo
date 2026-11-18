@@ -26,6 +26,16 @@
 //   • a save directory set in C shows in A, and in the common option.
 // BREAK=common serves split-manager.js sending the common writes as TmuxSetState (they land in
 // the profile blob): the common option never fills and the part must fail.
+//
+// Part "picker" (subplan 04): E and F are two pages of ONE browser context on desktop-default, which
+// holds arrangement Y (A's pins) while the old @wt_state holds arrangement X (no pins):
+//   • settings.set('profile.create', 'Work 2') in E reloads E onto desktop-work-2 showing Y, not X;
+//     @wt_state_desktop-work-2 exists; F (same browser) follows by itself;
+//   • a pin added in E is not in desktop-default; the registry lists default and work-2;
+//   • picking `default` in the gear menu's <select> (a real change event) returns E and F to Y
+//     without the new pin;
+//   • with ?viewProfile=x the entries do not apply; hosted C lists only iphone names.
+// BREAK=picker serves view-profile.js writing no seed: the new profile copies X and the part must fail.
 // Run exactly like run.sh does, with DRIVER=verify-view-profiles.js.
 const { chromium } = require('playwright');
 const { execFileSync } = require('child_process');
@@ -77,6 +87,15 @@ async function open(browser, { hosted = false, query = '', seeded = false } = {}
       const body = await res.text();
       if (!body.includes(a)) console.log('BREAK: replacement did not apply');
       await route.fulfill({ response: res, body: body.replace(a, 'MSG.TmuxSetState, json') });
+    });
+  }
+  if (process.env.BREAK === 'picker') {
+    const a = 'storage?.setItem(SEED_KEY, current);';
+    await ctx.route('**/js/view-profile.js', async (route) => {
+      const res = await route.fetch();
+      const body = await res.text();
+      if (!body.includes(a)) console.log('BREAK: replacement did not apply');
+      await route.fulfill({ response: res, body: body.replace(a, '') });
     });
   }
   if (hosted) await ctx.addInitScript(fakeHost);
@@ -219,6 +238,47 @@ const stillFor = async (page, before, ms = 3500) => {
       pinsOf(optA) === a1.a.pins && pinsOf(optC) === c1.c.pins && pinsOf(optD) === d0.pins,
       JSON.stringify({ a: pinsOf(optA), c: pinsOf(optC), d: pinsOf(optD) }));
     check('@wt_state is byte-identical before and after', option('@wt_state') === oldBlob, `${oldBlob.length} -> ${option('@wt_state').length} bytes`);
+
+    // Part "picker": E and F, one browser context, on desktop-default (arrangement Y).
+    const Y = (await held(A.page)).pins;
+    const E = await open(browser); pages.push(E);
+    const F = { ctx: E.ctx, page: await E.ctx.newPage(), errors: [] };
+    F.page.on('pageerror', (e) => F.errors.push(String(e)));
+    await F.page.goto(URL, { waitUntil: 'domcontentloaded' });
+    pages.push(F);
+    await sleep(4500);
+    const optionNames = (page) => page.evaluate(async () => (await import('/js/settings-registry.js')).settings.entry('profile.name').options.map((o) => o.value));
+    r = await until(async () => { const e = await held(E.page); return { ok: e.key === 'desktop-default' && e.pins === Y, e }; });
+    check('picker setup: E shows desktop-default with arrangement Y (pins), not the old X', r.ok && Y.split(',').length >= 3, JSON.stringify({ Y, e: r.e }));
+    check('picker setup: the old @wt_state holds a different arrangement', !/"wins"/.test(oldBlob));
+    await E.page.evaluate(async () => {
+      const { settings } = await import('/js/settings-registry.js');
+      setTimeout(() => settings.set('profile.create', 'Work 2'), 0);
+    });
+    r = await until(async () => { try { const e = await held(E.page); return { ok: e.key === 'desktop-work-2' && e.pins === Y, e }; } catch (err) { return { ok: false, e: String(err) }; } }, 15000);
+    check("settings.set('profile.create', 'Work 2') reloads E onto desktop-work-2 showing Y (not X)", r.ok, JSON.stringify(r.e));
+    const optW2 = stateOption({ name: 'work-2' });
+    r = await until(async () => { const o = option(optW2); return { ok: o !== '' && o !== '{}', o }; }, 8000);
+    check('@wt_state_desktop-work-2 exists', optW2 === '@wt_state_desktop-work-2' && r.ok, `${optW2}=${(r.o || '').length}B`);
+    r = await until(async () => { try { const f = await held(F.page); return { ok: f.key === 'desktop-work-2', f }; } catch (err) { return { ok: false, f: String(err) }; } }, 15000);
+    check('F (a second page of the same browser) reloads onto desktop-work-2 by itself', r.ok, JSON.stringify(r.f));
+    await mgr(E.page, (m, id) => m.pip.addWindow(id, {}), W0);
+    await sleep(3500);
+    const pinsIn = (o) => { try { return (JSON.parse(option(o)).pip.wins || []).map((w) => w.id || w.windowId || w).sort(); } catch (e) { return ['unreadable']; } };
+    check('a pin added now is in desktop-work-2 and not in desktop-default', pinsIn(optW2).includes(W0) && !pinsIn(optA).includes(W0), JSON.stringify({ w2: pinsIn(optW2), def: pinsIn(optA) }));
+    r = await until(async () => { const v = await optionNames(E.page); return { ok: v.includes('default') && v.includes('work-2'), v }; }, 8000);
+    check('the registry snapshot lists default and work-2', r.ok && r.v[0] === 'default', JSON.stringify(r.v));
+    await E.page.evaluate(() => { window.splitManager.toolbar.mouseMenuOpen = true; });
+    await E.page.locator('.profile-select').selectOption('default');
+    r = await until(async () => { try { const e = await held(E.page); return { ok: e.key === 'desktop-default' && e.pins === Y, e }; } catch (err) { return { ok: false, e: String(err) }; } }, 15000);
+    check("picking default in the gear menu's select returns E to Y, without the new pin", r.ok && !r.e.pins.includes(W0), JSON.stringify(r.e));
+    r = await until(async () => { try { const f = await held(F.page); return { ok: f.key === 'desktop-default', f }; } catch (err) { return { ok: false, f: String(err) }; } }, 15000);
+    check('…and F follows back', r.ok, JSON.stringify(r.f));
+    const G = await open(browser, { query: '?viewProfile=x' }); pages.push(G);
+    await sleep(3500);
+    const applies = (page) => page.evaluate(async () => { const { settings } = await import('/js/settings-registry.js'); return ['profile.name', 'profile.create'].map((id) => settings.entry(id).applies); });
+    check('with ?viewProfile=x neither profile entry applies', JSON.stringify(await applies(G.page)) === '[false,false]', JSON.stringify(await applies(G.page)));
+    check('hosted C lists only iphone names', JSON.stringify(await optionNames(C.page)) === '["default"]', JSON.stringify(await optionNames(C.page)));
     check('no page errors', pages.every((p) => p.errors.length === 0), pages.map((p) => p.errors.join('|')).join(' / '));
   } catch (e) {
     check('driver ran to the end', false, String(e && e.stack || e));

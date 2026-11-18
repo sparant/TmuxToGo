@@ -313,6 +313,13 @@ stop fighting over one set of pins and one recents bar.
   `tmux show-options -gqv @wt_state_iphone-default`). The first time a key is used its option is
   unset, so the page starts from a copy of another profile's state (or, failing that, the old
   `@wt_state`) and writes it to its own option once. `@wt_state` itself is no longer written.
+- **Pick or create one:** the toolbar's mouse-and-text menu has a *view profile* block: the key in use,
+  a list of the names this kind of device has used (`default` first) and a field with an *Add*
+  button for a new name (free text is cleaned to a valid name; one that leaves nothing shows
+  "letters, digits and - only"). Picking remembers the name in this browser and reloads the
+  page onto it; other pages of the same browser follow by themselves. A new profile starts as
+  a copy of the one you picked it from. A page opened with `?viewProfile=` keeps that name and
+  the picker is switched off there. There is no rename or copy.
 - **Delete a profile:** `tmux set-option -gu @wt_state_<key>`. The next page on that key starts again from
   a copy.
 - **Shared by every profile:** a small common blob, the global option `@wt_common_state`, holds
@@ -2183,6 +2190,12 @@ same value are the same write and the same message.
   `toolbar.showBuild` (the build chip, until now only ⌃⌥B), `toolbar.saveDir` (`text`: the
   directory a relative save path lands in when webtmux shares none with tmux; empty asks); all
   `shared`. With `toolbar` in `hostSettings` the recents menu shows only *Clear the strip…*.
+- *View profile* (group `profile`): `profile.name` (`choice`: the profile names this platform has
+  used, `default` first, the current one always listed; setting another name stores it and
+  restarts the page on it) and `profile.create` (`text`, up to 24 characters, always reads
+  empty; a name is cleaned, one that leaves nothing is refused; the new profile copies the
+  one in use); both `device`, and `applies: false` ("Set in the page address") when the page
+  was opened with `?viewProfile=`. With `profile` in `hostSettings` the page's own block is not drawn.
 - *Tools* (group `tools`, actions only, for a native tools menu): `tools.shortcuts`,
   `tools.find` (the find field; `hostHandles: 'hostFind'`), `tools.split` (`options`: `row`,
   `col`, and once the page is split `rowSpan`, `colSpan`; without a value it opens the

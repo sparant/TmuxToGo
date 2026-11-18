@@ -81,3 +81,28 @@ export const viewProfile = pageViewProfile({
   storage: safeLocalStorage(),
   init: globalThis.__webtmuxHostInit,
 });
+
+// Move this browser onto profile `name`: remember the name and the key it was picked
+// from (the new profile starts as a copy of it), save what the old profile holds, then
+// reload. `storage`, `flush` and `reload` are injected so node can test it; `current`
+// is the key on screen. Returns true.
+export function switchProfile(name, {
+  storage = safeLocalStorage(),
+  flush = () => {},
+  reload = () => globalThis.location?.reload?.(),
+  current = viewProfile.key,
+} = {}) {
+  try { storage?.setItem(NAME_KEY, name); } catch { /* storage refused: the reload keeps the old name */ }
+  try { storage?.setItem(SEED_KEY, current); } catch { /* the seed is only a hint */ }
+  try { flush(); } catch { /* a failed flush must not stop the switch */ }
+  reload();
+  return true;
+}
+
+// Does a `storage` event mean another page of this browser picked a different profile?
+// (The event fires only in the OTHER pages, so the page that picked never sees its own.)
+export function pickedElsewhere(e, profile = viewProfile) {
+  if (!e || e.key !== NAME_KEY || profile.fromUrl) return false;
+  const name = parseName(e.newValue);
+  return name !== null && name !== profile.name;
+}
