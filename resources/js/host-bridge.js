@@ -132,6 +132,9 @@ export const SETTINGS_COMMANDS = Object.freeze(['setSetting', 'runAction']);
 // With a settings registry too: the page may ask the host to open its settings on a
 // group the host draws (bridge.openSettings, the `openSettings` message).
 export const OPEN_SETTINGS_FEATURE = 'openSettings';
+// With settings too: the profile's hostHandles and the hostTool message (a host takes an
+// action over natively; see settings-registry.js run).
+export const HOST_HANDLES_FEATURE = 'hostHandles';
 // With a theme source: the feature (hello.theme and the `theme` message).
 export const THEME_FEATURE = 'theme';
 // With a views source: the feature (hello.view, state.views, profile.focusView, focusView).
@@ -211,7 +214,10 @@ function rect(r) {
 //
 // `hostFind` (the page has the hostFind feature) adds the field hostFind: only `true` sends
 // the page's own ways to find (⌃⌥S, the tools' Find) to the host (the `find` message).
-export function normalizeProfile(p, settingsGroups = null, { views = false, compose = false, hostFind = false } = {}) {
+//
+// `handles` (the names the registry's tools declare as `hostHandles`, with a registry)
+// adds the field hostHandles: the named ones that are known, each once, in that order.
+export function normalizeProfile(p, settingsGroups = null, { views = false, compose = false, hostFind = false, handles = null } = {}) {
   const out = normalizeProfileV2(p);
   if (views) out.focusView = isObj(p) && p.focusView === true;
   // The host's instance id (scope of the one-window-one-view rule; view-identity.js
@@ -222,6 +228,10 @@ export function normalizeProfile(p, settingsGroups = null, { views = false, comp
   if (Array.isArray(settingsGroups)) {
     const asked = isObj(p) && Array.isArray(p.hostSettings) ? p.hostSettings : [];
     out.hostSettings = settingsGroups.filter((g) => asked.includes(g));
+  }
+  if (Array.isArray(handles)) {
+    const asked = isObj(p) && Array.isArray(p.hostHandles) ? p.hostHandles : [];
+    out.hostHandles = handles.filter((h) => asked.includes(h));
   }
   return out;
 }
@@ -322,10 +332,15 @@ export function createHostBridge({
   let manager = null;
   // The registry's group ids, or null without a registry (no hostSettings field then).
   const settingsGroups = settings ? settings.groups.map((g) => g.id) : null;
+  // What a host may take over (an entry's `hostHandles`: the host does it natively, the
+  // page opens nothing — find through the app's own field, for one), or null.
+  const handles = settings
+    ? [...new Set(settings.ids().map((id) => settings.entry(id)?.hostHandles).filter((h) => typeof h === 'string' && h))]
+    : null;
   const viewsOn = typeof views === 'function';
   const composeOn = compose === true;
   const findOn = hostFind === true;
-  let profile = normalizeProfile(isObj(init) ? init.profile : null, settingsGroups, { views: viewsOn, compose: composeOn, hostFind: findOn });
+  let profile = normalizeProfile(isObj(init) ? init.profile : null, settingsGroups, { views: viewsOn, compose: composeOn, hostFind: findOn, handles });
   // The state, with the views' counts when there is a views source (state.views).
   const stateNow = () => {
     const st = readState(manager, panels, input);
@@ -494,7 +509,7 @@ export function createHostBridge({
         ...(findOn ? HOST_FIND_COMMANDS : [])],
     };
     hello.features = FEATURES.filter((f) => panels || !PANEL_FEATURES.includes(f));
-    if (settings) hello.features.push(SETTINGS_FEATURE, OPEN_SETTINGS_FEATURE);
+    if (settings) hello.features.push(SETTINGS_FEATURE, OPEN_SETTINGS_FEATURE, HOST_HANDLES_FEATURE);
     const t = readTheme();
     if (t) {
       hello.features.push(THEME_FEATURE);
@@ -554,7 +569,20 @@ export function createHostBridge({
       // The registry reads the manager (current, applies) and the panel region's
       // panel; any change it hears of is checked on the next frame.
       if (settings) {
-        settings.attach({ manager: m, panel: () => (panels ? panels.panel : null) });
+        settings.attach({
+          manager: m, panel: () => (panels ? panels.panel : null),
+          // An action the host takes over (its `hostHandles` named in the profile's
+          // hostHandles): the page posts { type: 'hostTool', id, handle, value? } and
+          // opens nothing of its own (settings-registry.js run).
+          hostTakes: (name) => !!profile.hostHandles?.includes(name),
+          toHost: (id, handle, value) => {
+            if (!announced) return false;
+            const msg = { type: 'hostTool', id, handle };
+            if (value !== undefined) msg.value = value;
+            post(msg);
+            return true;
+          },
+        });
         settings.subscribe(scheduleState);
       }
       // Focus moving in or out of a text field changes inputTarget.
@@ -579,7 +607,7 @@ export function createHostBridge({
     // non-object.
     setProfile(p) {
       if (!isObj(p)) return false;
-      profile = normalizeProfile(p, settingsGroups, { views: viewsOn, compose: composeOn, hostFind: findOn });
+      profile = normalizeProfile(p, settingsGroups, { views: viewsOn, compose: composeOn, hostFind: findOn, handles });
       applyProfile();
       // Echo what was applied (never before hello, which carries the profile itself).
       if (announced) post({ type: 'profile', profile: copy(profile), layout: layoutEcho() });
@@ -602,14 +630,17 @@ export function createHostBridge({
           return true;
         case 'toggleTools':
           // The tray hangs under the toolbar row: nothing to put out while it is hidden.
-          if (!tb?._toggleTools || profile.toolbarHidden) return false;
+          // Nor where the host lists the tools (`tools` in hostSettings): the tray never
+          // opens there, each tool's form is shown alone (toolbar.js formsAlone).
+          if (!tb?._toggleTools || profile.toolbarHidden || tb.formsAlone) return false;
           tb._toggleTools();
           return true;
         case 'openStatus':
           // The status (link) menu, as the hidden gear would open it. A second call
           // closes it again: the host has only the one button (state.statusOpen
           // says which it is now).
-          if (!tb?._toggleLinkMenu || profile.toolbarHidden) return false;
+          // Where the host lists the tools the menu is shown alone, row or no row.
+          if (!tb?._toggleLinkMenu || (profile.toolbarHidden && !tb.formsAlone)) return false;
           tb._toggleLinkMenu();
           return true;
         case 'showPanel': {

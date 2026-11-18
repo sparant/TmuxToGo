@@ -21,7 +21,11 @@
 //     applies?(deps) → { applies, reason },
 //     symbol? (a system symbol name a native host may draw beside the label),
 //     on?(deps) → true | false   (an action that shows or hides something: true
-//                                  while it is shown, so a host can mark the item) }
+//                                  while it is shown, so a host can mark the item),
+//     hostControl? (the hostControls name of a host button that stands for this
+//                   entry: a host drawing that button may leave the entry out),
+//     hostHandles? (an action a host may do natively: when the host's profile names
+//                   it in hostHandles, run() posts it to the host and opens nothing) }
 // `label`, `help`, `options`, `min`, `max`, `step` and `symbol` may also be functions of deps,
 // read at each snapshot and each set (a probed font list, a size limit that follows
 // the window, a menu item that says Show or Hide): the host always sees plain values.
@@ -168,6 +172,8 @@ export function createSettings({ groups = GROUPS, deps = {} } = {}) {
     if (!a.applies && a.reason) e.reason = a.reason;
     e.inView = def.inView === true;
     if (typeof def.symbol === 'string' && def.symbol) e.symbol = def.symbol;
+    if (typeof def.hostControl === 'string' && def.hostControl) e.hostControl = def.hostControl;
+    if (typeof def.hostHandles === 'string' && def.hostHandles) e.hostHandles = def.hostHandles;
     if (def.kind === 'action' && typeof def.on === 'function') {
       try { e.on = def.on(d) === true; } catch { /* left out: the host draws no mark */ }
     }
@@ -228,6 +234,14 @@ export function createSettings({ groups = GROUPS, deps = {} } = {}) {
     run(id, value, ctx) {
       const def = defs.get(id);
       if (!def || def.kind !== 'action' || !appliesOf(def).applies) return false;
+      // A host that does this itself (the entry's `hostHandles`, named in the host's
+      // profile; host-bridge.js gives the deps): hand it over, open nothing here. The
+      // page's own controls and chords come through here too, so they reach the host.
+      if (typeof def.hostHandles === 'string' && typeof d.hostTakes === 'function' && d.hostTakes(def.hostHandles)) {
+        let ok = false;
+        try { ok = d.toHost?.(def.id, def.hostHandles, value) === true; } catch { ok = false; }
+        return ok;
+      }
       if (value !== undefined) {
         const opts = resolved(def).options;
         if (!Array.isArray(opts) || !opts.some((o) => sameValue(o.value, value))) return false;

@@ -129,3 +129,38 @@ export function menuLayout({ area, anchor = null, rows = 1, wantW = MENU_W } = {
   const left = anchor.right - w;
   return { mode: 'anchored', cols: 1, ...clampBox(left, top, w, h) };
 }
+
+// ---- a tool's form (tool-form.js) -----------------------------------------------
+//
+// A form (save & transfer, the scrollback buffer, find, the split chooser) opened
+// without the toolbar's tray — a host listing the tools natively, or a touch screen —
+// is its own surface, laid out in the same AREA as an item menu: a sheet along the
+// bottom on a narrow area or when nothing anchors it (the host's menu is not in the
+// page), else a popup beside the tray button that opened it. Its header (title, ×)
+// stays put; the form scrolls inside when it is taller than the area.
+
+export const FORM_MAX_W = 520;    // a form sheet's or popup's widest
+
+/**
+ * Lay a form out in `area`. `height` is the form's measured height (0 before it is
+ * measured), `wantW` the width it would like, `anchor` the tray button or null.
+ * → { mode: 'sheet' | 'anchored', left, top, width, height } inside `area`.
+ */
+export function formLayout({ area, anchor = null, wantW = 360, height = 0 } = {}) {
+  const A = area;
+  const h = Math.max(0, Math.min(fin(height), A.height));
+  const clamp = (left, top, w) => {
+    const l = Math.min(Math.max(left, A.left), A.right - w);
+    const t = Math.min(Math.max(top, A.top), A.bottom - h);
+    return { left: Math.round(l), top: Math.round(t), width: Math.round(w), height: Math.round(h) };
+  };
+  if (!anchor || A.width < SHEET_BELOW_W) {
+    const w = Math.min(A.width, FORM_MAX_W);
+    return { mode: 'sheet', ...clamp(A.left + (A.width - w) / 2, A.bottom - h, w) };
+  }
+  const w = Math.min(Math.max(fin(wantW, MENU_W), MENU_W), A.width, FORM_MAX_W);
+  const below = A.bottom - anchor.bottom;
+  const above = anchor.top - A.top;
+  const top = below >= h || below >= above ? anchor.bottom + 4 : anchor.top - 4 - h;
+  return { mode: 'anchored', ...clamp(anchor.right - w, top, w) };
+}

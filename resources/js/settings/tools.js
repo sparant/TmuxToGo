@@ -1,34 +1,49 @@
-// The page's tools (components/toolbar.js, the "⋯ More tools" tray), as actions a
-// host can draw as a native menu, in the tray's order. Each runs the same function
-// as its tray button — the tray buttons themselves call settings.run — so a tap in
-// the host's menu and a click in the page are one code path:
+// THE TOOLS — one definition list for every surface that shows them.
 //
-//   tools.shortcuts     the keyboard shortcuts list
-//   tools.find          find in the scrollback: opens the page's find field
-//   tools.split         split view; `options` row | col (| rowSpan | colSpan once the
-//                       screen is split); without a value it opens the page's chooser
-//   tools.expose        Exposé (opens it, or closes it when open)
-//   tools.reader        the scrollback reader for the focused pane
-//   tools.save          save & transfer: opens (or closes) the page's form
-//   tools.history       the scrollback buffer form (history size, clear)
-//   tools.addFocused    add the focused window to the preview, or take it out
-//   tools.togglePreview hide or show the preview (only with a window in it)
-//   tools.clearRecents  clear the recents strip; asks in the page first
+//   • the toolbar's "⋯" tray (components/toolbar.js: `_trayItem(id)` draws each id of
+//     SURFACES.tray, in that order — the tray has no list of its own), and
+//   • a native host's tools menu (host bridge *Settings*, group `tools`: the registry
+//     entries below, in the order of SURFACES.host — the iPhone app draws exactly these).
 //
-// The forms (find, save, scrollback buffer, the split chooser) live in the tray, so
-// an action that opens one opens the tray too, as the page's own ⌃⌥S always has.
-// Copy mode and the sidebar toggle are native buttons already: not here.
+// A tool is defined ONCE, in TOOLS: its id, label, system symbol, what it runs, when it
+// applies, whether what it shows is shown (`on`), the form it opens (`form`), and the
+// host button that may stand in for it (`hostControl`). Each surface only ORDERS and
+// FILTERS, through the declared tables below (SURFACES, TRAY_ONLY, EXCLUDED) — never a
+// second hand-written list. test/tools-surfaces.test.mjs fails when a tool is on one
+// surface and not the other without a named exclusion, when the tray draws an id that
+// is not declared, or when the tray draws a button outside `_trayItem`. To add a tool:
+// add it to TOOLS, put its id in SURFACES.tray and SURFACES.host (or name why not in
+// EXCLUDED), and give it a `case` in toolbar.js `_trayItem`. README § Host bridge,
+// *Settings*, "Tools", states the same rule.
 //
-// For a native menu each entry names a system symbol (`symbol`; Pin / Unpin and
-// Show / Hide follow the state, as their labels do), and the tools that show and
-// hide something say whether it is shown (`on`): Exposé, and the save and
-// scrollback forms (shown only while the tray they hang in is out).
+// Each tool runs the same function from either surface (the tray's buttons call
+// settings.run(id)), so a tap in the host's menu and a click in the page are one path.
+//
+// FORMS (`form`): find, the split chooser, save & transfer, the scrollback buffer and
+// the clear question. In a page that draws its tray they hang from the tray as always
+// (desktop: unchanged). Where a host lists the tools (`tools` in its hostSettings,
+// toolbar.js `formsAlone`) the tray never opens: the form is shown ALONE, as its own
+// surface (tool-form.js, laid out by menu-place.js), with a title and a × — and on a
+// touch screen without a host the tray's dropdown forms open the same way. Running the
+// tool again closes its form; `on` says whether it is shown.
+//
+// Pinning the focused window is not a tool (user, 2026-11-17: pin management lives on
+// the windows sidebar's rows and the item menus, so a tray button was redundant — and
+// with it the host's menu item). Its chord stays: ⌃⌥I (⌃⌥⇧I to a corner).
+//
+// Copy mode and the sidebar toggle are native host buttons and toolbar buttons of their
+// own, not tools (hostControls `mode`, `sidebar`).
 
 const tbOf = (deps) => deps?.manager?.toolbar || null;
 const mOf = (deps) => deps?.manager || null;
 
 // Put the tray out (its forms hang in it); nothing when it is out already.
 const openTray = (tb) => { if (tb && !tb.toolsOpen) tb._toggleTools(); };
+// A host lists the tools: forms are shown alone, the tray never opens (toolbar.js).
+const alone = (tb) => !!tb?.formsAlone;
+// Where a form is about to show: alone, every other form closes first (one surface at
+// a time); with the tray, the tray goes out.
+const makeRoom = (tb, form) => { if (alone(tb)) tb.closeToolForms?.(form); else openTray(tb); };
 
 export const SPLITS = Object.freeze([
   { value: 'row', label: 'Left | right', dir: 'row', span: false },
@@ -46,10 +61,7 @@ const call = (fn) => (deps, ...a) => {
   try { return fn(deps, ...a) !== false; } catch { return false; }
 };
 
-export const toolsGroup = Object.freeze({
-  id: 'tools',
-  label: 'Tools',
-  entries: () => [
+export const TOOLS = Object.freeze([
     {
       id: 'tools.shortcuts', label: 'Keyboard shortcuts', kind: 'action', scope: 'device', symbol: 'keyboard',
       run: call((deps) => {
@@ -60,15 +72,23 @@ export const toolsGroup = Object.freeze({
     },
     {
       id: 'tools.find', label: 'Find in the scrollback', kind: 'action', scope: 'device', symbol: 'magnifyingglass',
+      form: 'find',
+      // A host with its own find (the iPhone app's field) names 'find' in its profile's
+      // hostHandles: running this then asks the host (`hostTool`), the page opens nothing.
+      hostHandles: 'find',
       help: 'Opens the find field over the focused pane.',
+      on: (deps) => !!tbOf(deps)?.findVisible,
       run: call((deps) => {
         const tb = tbOf(deps);
         if (typeof tb?.openFind !== 'function') return false;
+        // Alone (a host's list), choosing it again closes it, as every form does.
+        if (alone(tb) && tb.findOpen) { if (mOf(deps)?.closeFind) mOf(deps).closeFind(); else tb.closeFind(); return true; }
         tb.openFind();
       }),
     },
     {
       id: 'tools.split', label: 'Split view', kind: 'action', scope: 'device', symbol: 'rectangle.split.2x1',
+      form: 'split',
       help: 'Split the focused view, or add a view across the whole screen.',
       options: splitOptions,
       run: call((deps, value) => {
@@ -77,6 +97,12 @@ export const toolsGroup = Object.freeze({
           // No choice made: the page's own chooser.
           const tb = tbOf(deps);
           if (!tb) return false;
+          if (alone(tb)) {
+            const was = tb.splitMenuOpen;
+            tb.closeToolForms?.('split');
+            tb.splitMenuOpen = !was;
+            return true;
+          }
           openTray(tb);
           tb.splitMenuOpen = true;
           return true;
@@ -89,6 +115,7 @@ export const toolsGroup = Object.freeze({
     },
     {
       id: 'tools.expose', label: 'Exposé', kind: 'action', scope: 'device', symbol: 'square.grid.2x2',
+      hostControl: 'expose',
       on: (deps) => !!mOf(deps)?.expose?.open,
       help: 'Every window at once, live.',
       run: call((deps) => {
@@ -108,38 +135,31 @@ export const toolsGroup = Object.freeze({
     },
     {
       id: 'tools.save', label: 'Save & transfer…', kind: 'action', scope: 'device', symbol: 'square.and.arrow.down',
-      on: (deps) => !!(tbOf(deps)?.toolsOpen && tbOf(deps)?.saveOpen),
+      form: 'save',
+      on: (deps) => !!(tbOf(deps)?.saveOpen && (tbOf(deps)?.toolsOpen || alone(tbOf(deps)))),
       help: "Save the focused pane's buffer, or move files to and from the machine tmux runs on.",
       run: call((deps) => {
         const tb = tbOf(deps);
         if (typeof tb?._toggleSaveMenu !== 'function') return false;
-        openTray(tb);
+        if (!tb.saveOpen) makeRoom(tb, 'save');
         tb._toggleSaveMenu();
       }),
     },
     {
       id: 'tools.history', label: 'Scrollback buffer…', kind: 'action', scope: 'device', symbol: 'clock.arrow.circlepath',
-      on: (deps) => !!(tbOf(deps)?.toolsOpen && tbOf(deps)?.historyOpen),
+      form: 'history',
+      on: (deps) => !!(tbOf(deps)?.historyOpen && (tbOf(deps)?.toolsOpen || alone(tbOf(deps)))),
       help: "The focused window's history size, its default, and clearing it.",
       run: call((deps) => {
         const tb = tbOf(deps);
         if (typeof tb?._toggleHistoryMenu !== 'function') return false;
-        openTray(tb);
+        if (!tb.historyOpen) makeRoom(tb, 'history');
         tb._toggleHistoryMenu();
       }),
     },
     {
-      id: 'tools.addFocused', kind: 'action', scope: 'shared',
-      symbol: (deps) => (tbOf(deps)?.previewHasFocused ? 'pin.slash' : 'pin'),
-      label: (deps) => (tbOf(deps)?.previewHasFocused ? 'Unpin the focused window' : 'Pin the focused window'),
-      run: call((deps) => {
-        const m = mOf(deps);
-        if (typeof m?.toggleFocusedInPreview !== 'function') return false;
-        m.toggleFocusedInPreview();
-      }),
-    },
-    {
       id: 'tools.togglePreview', kind: 'action', scope: 'shared',
+      hostControl: 'pinned',
       symbol: (deps) => (tbOf(deps)?.previewHidden ? 'eye' : 'eye.slash'),
       label: (deps) => (tbOf(deps)?.previewHidden ? 'Show pinned windows' : 'Hide pinned windows'),
       applies: (deps) => (tbOf(deps)?.previewCount ? { applies: true } : { applies: false, reason: 'No pinned windows' }),
@@ -151,16 +171,88 @@ export const toolsGroup = Object.freeze({
     },
     {
       id: 'tools.clearRecents', label: 'Clear the recents strip…', kind: 'action', scope: 'shared', symbol: 'xmark.circle',
+      form: 'clear',
       help: 'Asks first. The windows keep running; only the strip forgets them.',
       applies: (deps) => (tbOf(deps)?.recentTotal ? { applies: true } : { applies: false, reason: 'The strip is empty' }),
       // `ctx.anchor`: the control that asked (the page's ✕ or menu item); the
       // question is anchored there, else at the strip's own ✕, else the toolbar.
+      // Asked from a host's list (no page control asked, the tray never out) the
+      // question is a form of its own, like the others (toolbar.js).
       run: call((deps, _value, ctx) => {
         const tb = tbOf(deps);
         if (typeof tb?._askClearRecents !== 'function') return false;
+        if (!ctx?.anchor && alone(tb) && typeof tb.askClearRecentsAlone === 'function') {
+          tb.closeToolForms?.('clear');
+          tb.askClearRecentsAlone();
+          return true;
+        }
         const anchor = ctx?.anchor || tb.renderRoot?.querySelector?.('.label-clear') || tb;
         tb._askClearRecents(anchor);
       }),
     },
-  ],
+].map((t) => Object.freeze({ kind: 'action', ...t })));
+
+const byId = new Map(TOOLS.map((t) => [t.id, t]));
+/** The tool definition for an id, or undefined. */
+export const toolDef = (id) => byId.get(id);
+
+// ---- the surfaces: order and filter, declared -------------------------------------
+
+// Tray items that are not tools: each draws something else, and says where a host
+// finds it instead. `holds`: tools drawn INSIDE the item rather than as their own
+// button (the clear ✕ sits beside the strip's options).
+export const TRAY_ONLY = Object.freeze({
+  'tray.recent': Object.freeze({
+    holds: ['tools.clearRecents'],
+    why: "The strip's options (group `toolbar`: tabs kept, labels) — a host draws them in its settings.",
+  }),
+  'tray.findMarks': Object.freeze({
+    holds: [],
+    why: 'A status chip: the highlighted finds while the find field is closed; a tap opens find (tools.find).',
+  }),
+  'tray.mouse': Object.freeze({
+    holds: [],
+    why: 'Mouse capture & text (group `terminal`) — a host draws them in its settings.',
+  }),
+});
+
+// Each surface's ids, in its own order.
+export const SURFACES = Object.freeze({
+  // The toolbar's "⋯" tray, left to right (components/toolbar.js `_trayItem`).
+  tray: Object.freeze([
+    'tools.shortcuts', 'tray.recent', 'tools.find', 'tray.findMarks', 'tools.split', 'tools.expose',
+    'tools.reader', 'tools.save', 'tools.history', 'tray.mouse', 'tools.togglePreview',
+  ]),
+  // A native host's tools menu: the registry's `tools` group, top to bottom.
+  host: Object.freeze([
+    'tools.shortcuts', 'tools.find', 'tools.split', 'tools.expose', 'tools.reader',
+    'tools.save', 'tools.history', 'tools.togglePreview', 'tools.clearRecents',
+  ]),
+});
+
+// Tools a surface leaves out ON PURPOSE, each with its reason. Empty today: every tool
+// is on both. (Runtime filters are not exclusions: a tool with `hostControl` is left
+// out of either surface while the host draws that button itself — the tray hides it
+// under the profile's hostControls, the app while its own buttons are on screen — and
+// a tool with `applies: false` is drawn disabled, or not at all in the tray.)
+export const EXCLUDED = Object.freeze({
+  tray: Object.freeze({}),
+  host: Object.freeze({}),
+});
+
+/** The tool ids a surface shows (the tray's held tools included), in its order. */
+export function surfaceTools(name) {
+  const out = [];
+  for (const id of SURFACES[name] || []) {
+    if (byId.has(id)) out.push(id);
+    for (const h of TRAY_ONLY[id]?.holds || []) out.push(h);
+  }
+  return out;
+}
+
+// The registry group a host reads: the tools in SURFACES.host order.
+export const toolsGroup = Object.freeze({
+  id: 'tools',
+  label: 'Tools',
+  entries: () => SURFACES.host.map((id) => byId.get(id)),
 });

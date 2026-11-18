@@ -1424,7 +1424,7 @@ overlay; in a panel region they are the panel instead, `panel: "lastUsed"`, and 
 | Field | Values | Default | Effect |
 |---|---|---|---|
 | `toolbar` | `full`, `recents` | `full` | `recents`: the toolbar row is the recents strip; the tools always open in the tray under it |
-| `hostControls` | any of `status`, `tools`, `mode`, `sidebar`, `expose`, `pinned` | `[]` | hides those page controls (status gear, ⋯, NORMAL/COPY, sidebar toggle; with feature `viewControls`, the tools tray's Exposé button and its show/hide Pinned toggle — the pin/unpin-the-focused-window tool, the chords and the `tools.expose` / `tools.togglePreview` settings actions stay); one not named stays |
+| `hostControls` | any of `status`, `tools`, `mode`, `sidebar`, `expose`, `pinned` | `[]` | hides those page controls (status gear, ⋯, NORMAL/COPY, sidebar toggle; with feature `viewControls`, the tools tray's Exposé button and its show/hide Pinned toggle, the tools whose `hostControl` names them — the chords and the `tools.expose` / `tools.togglePreview` settings actions stay); one not named stays |
 | `insets` | `{ top, right, bottom, left }` in CSS px | all `0` | the page's chrome keeps inside them (`--wt-host-inset-*`) |
 | `panelRegion` | `null` or `{ x, y, width, height }` in CSS px | `null` | the terminals keep out of it and one panel fills it (see *Panel region*) |
 | `hinge` | `null` or `{ x, y, width, height }` in CSS px | `null` | with a `panelRegion`: kept empty, the terminals keep out of it too; alone, nothing |
@@ -1432,6 +1432,7 @@ overlay; in a panel region they are the panel instead, `panel: "lastUsed"`, and 
 | `hostInput` | `true`, `false` | `false` | version 2: the app supplies the keyboard (see *Input*); only `true` turns it on |
 | `sidebar` | `saved`, `floating` | `saved` | `floating`: the windows sidebar always floats and auto-hides (see *Sidebar mode*) |
 | `hostSettings` | array of settings group ids | `[]` | feature `settings`: the page stops drawing those groups' settings, the host draws them (see *Settings*) |
+| `hostHandles` | array of names from the tools' `hostHandles` (`find`) | `[]` | feature `hostHandles`: the host does those natively; running the tool posts `hostTool` instead (see *Settings*) |
 | `toolbarPlace` | `terminals`, `panel`, `span` | `terminals` | `panel`: with a usable `panelRegion`, the toolbar row is the top of the region and the terminals get their side whole (see *Toolbar in the region*); `span` (feature `toolbarSpan`): with a usable `panelRegion` beside the terminals, the row spans the whole width above both (see *Toolbar across the split*) |
 | `panelOverlay` | `true`, `false` | `false` | feature `panelOverlay`: `true` draws the `panelRegion` over the terminals, which keep the layout they had (see *Panel over the terminals*) |
 | `panelFull` | `true`, `false` | `false` | feature `panelFull`: outside a panel region the windows sidebar and the pinned windows open full screen over the terminal, which keeps its size (see *Full-screen panels*) |
@@ -1969,7 +1970,16 @@ same value are the same write and the same message.
   Optional on any entry: `symbol`, a system symbol name (Apple's SF Symbols) a native host may
   draw beside the label (ignore a name your system does not have; it can change with the state).
   Optional on an action that shows and hides something: `on`, `true` while it is shown (a
-  native menu marks the item; running the action again hides it).
+  native menu marks the item; running the action again hides it). Optional on an action:
+  `hostControl`, the `hostControls` name of a host button that stands for it (`expose`,
+  `pinned`: a host showing that button may leave the entry out of its menu), and
+  `hostHandles`, the name of something a host may do natively (`find`).
+- *`hostHandles`* (profile, feature `hostHandles`): names from the entries' `hostHandles`
+  that the host does itself (unknown ones dropped). Running such an action — from the host
+  (`runAction`) or from the page's own controls and chords (⌃⌥S for find) — then opens
+  nothing in the page: the page posts `{ "type": "hostTool", "id": "tools.find", "handle":
+  "find" }` (with `value` when one was given) and answers `true`. Default `[]`: the page
+  does it as before. Send it in every profile while the host handles them.
 
   Ignore an entry of a kind you do not know and fields you do not know. `options`, `min` and
   `max` can change from one message to the next (a limit that follows the window's size, a
@@ -2042,21 +2052,41 @@ same value are the same write and the same message.
   `toolbar.showBuild` (the build chip, until now only ⌃⌥B), `toolbar.saveDir` (`text`: the
   directory a relative save path lands in when webtmux shares none with tmux; empty asks); all
   `shared`. With `toolbar` in `hostSettings` the recents menu shows only *Clear the strip…*.
-- *Tools* (group `tools`, actions only, for a native tools menu, in the page's tray order):
-  `tools.shortcuts`, `tools.find` (opens the find field), `tools.split` (`options`: `row`, `col`,
-  and once the page is split `rowSpan`, `colSpan`; without a value it opens the page's
-  chooser), `tools.expose`, `tools.reader`, `tools.save` and `tools.history` (each opens its
-  form in the page, which stays there), `tools.addFocused`, `tools.togglePreview` (`applies:
-  false` with no pinned windows), `tools.clearRecents` (asks in the page; `applies:
-  false` with the strip empty). The labels of `tools.addFocused` and `tools.togglePreview`
-  follow the state (Pin / Unpin, Show / Hide). The page's tray buttons run the same entries.
-  The forms live in the tray, so an action that opens one puts the tray out too (`toolsOpen`
-  in the state; `command('toggleTools')` folds it away again). With `tools`
-  in `hostSettings` the page's ⋯ button is not drawn; `command('toggleTools')` still puts the
-  tray out. Every tool has a `symbol` (`keyboard`, `magnifyingglass`, `rectangle.split.2x1`,
+- *Tools* (group `tools`, actions only, for a native tools menu): `tools.shortcuts`,
+  `tools.find` (the find field; `hostHandles: 'find'`), `tools.split` (`options`: `row`,
+  `col`, and once the page is split `rowSpan`, `colSpan`; without a value it opens the
+  page's chooser), `tools.expose` (`hostControl: 'expose'`), `tools.reader`, `tools.save`
+  and `tools.history` (each opens its form), `tools.togglePreview` (`hostControl:
+  'pinned'`; `applies: false` with no pinned windows; the label follows the state, Show /
+  Hide), `tools.clearRecents` (asks first; `applies: false` with the strip empty). Every
+  tool has a `symbol` (`keyboard`, `magnifyingglass`, `rectangle.split.2x1`,
   `square.grid.2x2`, `text.alignleft`, `square.and.arrow.down`, `clock.arrow.circlepath`,
-  `pin` / `pin.slash`, `eye.slash` / `eye`, `xmark.circle`); `tools.expose` (Exposé open),
-  `tools.save` and `tools.history` (their form shown) have `on`.
+  `eye.slash` / `eye`, `xmark.circle`); `tools.find`, `tools.expose`, `tools.save` and
+  `tools.history` have `on` (the field, Exposé, the form shown). Pinning the focused window
+  is not a tool (the windows sidebar's rows and the item menus pin; the chord ⌃⌥I stays).
+
+  *One source.* The tools are defined once (`resources/js/settings/tools.js`, `TOOLS`), and
+  both surfaces are built from that list: the toolbar's ⋯ tray draws the ids of
+  `SURFACES.tray` in that order (with `TRAY_ONLY` items that are not tools — the recents
+  strip's options, the find marks chip, mouse & text — each saying where a host finds it
+  instead), and this group lists `SURFACES.host`. A surface may order and filter only
+  through those declared tables (`EXCLUDED` names a tool a surface leaves out and why;
+  empty today); `test/tools-surfaces.test.mjs` fails when a tool is on one surface and not
+  the other without a named exclusion, or when the tray draws anything not declared. Adding,
+  changing or removing a tool there changes both.
+
+  *Forms alone.* With `tools` in `hostSettings` the page's tray never comes out: the ⋯
+  button is not drawn, `command('toggleTools')` answers `false`, and nothing the page does
+  puts it out. A tool that needs a form (find, the split chooser without a value, save &
+  transfer, the scrollback buffer, the clear question when no page control asked) shows that
+  form alone, as its own surface laid out like an item menu (a sheet along the bottom on a
+  narrow screen, always wholly inside the visible area, the keyboard and the host's insets
+  and blocked rectangles excluded), with its title, a × (44 pt), a tap outside and Escape to
+  close; running the tool again closes it, and its `on` follows it. Its text fields take the
+  keyboard when tapped (`inputTarget: field`), not by themselves, and let go of it when the
+  form closes. The status menu (`openStatus`) is shown the same way there. On a touch screen
+  without a host the tray's dropdown forms open as the same surface. A desktop pointer keeps
+  the tray and its dropdowns as before.
 
 **Theme** (feature `theme`, still `bridge: 2`). So that a host can paint its own chrome
 (the bars and insets around the web view, its buttons, its status bar) to match the page,

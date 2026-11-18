@@ -7,7 +7,7 @@
 // Folded (every page load), that is nearly all of it: the status gear, the strip, ⋯,
 // NORMAL/COPY and the sidebar toggle. Everything else — the shortcuts list ⌨, the
 // strip's own Recent ▾ options, find, split, Exposé, reader, save, scrollback, mouse,
-// preview add ◳ and show/hide 👁 — is a ⋯ tool, so the strip gets the room.
+// show/hide 👁 — is a ⋯ tool, so the strip gets the room.
 //
 // `recent` is only the TABS: the first `recentMax` remembered windows that the preview
 // isn't already showing. Two kinds of entry are missing from it and neither is gone —
@@ -88,6 +88,8 @@ import { labelPrefs, windowLabel, windowTitle } from '../window-label.js';
 import { KIND, kindOf, kindTraits, itemTitle } from '../view-item.js';
 import { ConfirmPopup, CONFIRM_CSS } from '../confirm-popup.js';
 import { ItemMenu, ITEM_MENU_CSS } from '../item-menu.js';
+import { FormSheet } from '../tool-form.js';
+import { SURFACES, toolDef } from '../settings/tools.js';
 
 // Recent-tab label shape (LABEL_DEFAULTS, trimWindowName, windowLabel) lives in
 // window-label.js — the preview's tiles are labelled by the same prefs.
@@ -459,6 +461,9 @@ class WebtmuxToolbar extends LitElement {
     _fadeEnd: { state: true },
     // The split button's ▾ menu (left | right, or top / bottom).
     splitMenuOpen: { type: Boolean },
+    // The clear-the-strip question asked from a host's tools list, shown as a form of
+    // its own (askClearRecentsAlone): no page control asked, so none to anchor at.
+    clearAsk: { type: Boolean },
     // The folded tools (split, Exposé, reader, save & transfer, scrollback, mouse,
     // preview add) are on the toolbar. Folded away by default, every time the page
     // loads: on a laptop the room is the recents strip's.
@@ -1925,7 +1930,14 @@ class WebtmuxToolbar extends LitElement {
     // sidebar asks kill questions with, anchored at whatever was clicked.
     this._confirm = new ConfirmPopup(this);
     this._itemMenu = new ItemMenu(this);  // the strip's touch "⋯" — item-menu.js
+    // A tool's form shown alone, without the tray (tool-form.js): a host listing the
+    // tools, or a touch screen. The form's markup and styles are this component's.
+    this._formSheet = new FormSheet({
+      styles: this.constructor.elementStyles,
+      onDismiss: (key) => this._dismissForm(key),
+    });
     this.splitMenuOpen = false;
+    this.clearAsk = false;
     this.toolsOpen = false;
     this.hostSettings = [];
     this.collapsed = false;
@@ -2398,8 +2410,12 @@ class WebtmuxToolbar extends LitElement {
     this.manager?.requestSaveInfo?.();
     const def = this.manager?.suggestedSaveName?.() || 'pane.txt';
     this.updateComplete.then(() => {
-      const el = this.renderRoot?.querySelector('.save-path');
-      if (el) { if (!el.value) el.value = def; el.focus(); el.select(); }
+      const el = this._q('.save-path');
+      if (!el) return;
+      if (!el.value) el.value = def;
+      // As its own surface (a host's list, a touch screen) the form does not take the
+      // keyboard by itself: the field takes it when tapped (tool-form.js).
+      if (!this._formSheets) { el.focus(); el.select(); }
     });
   }
 
@@ -2489,7 +2505,7 @@ class WebtmuxToolbar extends LitElement {
   // that doesn't exist inside the container comes back as chosenError, and the
   // row stays open with the reason.
   _useSaveDir() {
-    const el = this.renderRoot?.querySelector('.save-dir');
+    const el = this._q('.save-dir');
     const dir = (el?.value || '').trim();
     if (!dir) return;
     this._editingDir = false;
@@ -2508,7 +2524,7 @@ class WebtmuxToolbar extends LitElement {
   // "Save on the machine tmux runs on" — send the typed path to the server. Keep
   // the menu open so the SplitManager's onSaveResult can show success/error here.
   _saveToPath() {
-    const el = this.renderRoot?.querySelector('.save-path');
+    const el = this._q('.save-path');
     const path = (el?.value || '').trim();
     if (!path) { this.saveStatus = { state: 'err', text: 'Enter a path' }; return; }
     this.manager?.savePaneBufferToPath(path, false, this.saveScope);
@@ -2564,7 +2580,7 @@ class WebtmuxToolbar extends LitElement {
   clearUploadPick() {
     this.uploadPick = null;
     this.uploadOverwrite = false;
-    this.renderRoot?.querySelectorAll('.xfer-file').forEach((el) => { el.value = ''; });
+    this._qAll('.xfer-file').forEach((el) => { el.value = ''; });
   }
 
   _doUpload() {
@@ -2822,11 +2838,17 @@ class WebtmuxToolbar extends LitElement {
   }
 
   _historyMenu() {
+    return html`
+      <div class="save-backdrop" @click=${() => this._closeHistoryMenu()}></div>
+      <div class="save-menu hist" @click=${(e) => e.stopPropagation()}>${this._historyBody()}</div>
+    `;
+  }
+
+  // The scrollback form's contents: in the tray's dropdown, or alone (_formBody).
+  _historyBody() {
     const info = this.historyInfo;
     const confirm = this.historyConfirm;
     return html`
-      <div class="save-backdrop" @click=${() => this._closeHistoryMenu()}></div>
-      <div class="save-menu hist" @click=${(e) => e.stopPropagation()}>
         <div class="save-label">This window's scrollback</div>
         ${this._historyUsage()}
 
@@ -2915,7 +2937,6 @@ class WebtmuxToolbar extends LitElement {
         ${this.historyStatus ? html`
           <div class="save-status ${this.historyStatus.state}">${this.historyStatus.text}</div>
         ` : ''}
-      </div>
     `;
   }
 
@@ -2925,6 +2946,7 @@ class WebtmuxToolbar extends LitElement {
     this._tip.dispose();
     this._confirm.dispose();
     this._itemMenu.dispose();
+    this._formSheet.dispose();
     this._unsubCopy?.();
     this._stripObserver?.disconnect();
     this._stripObserver = null;
@@ -2947,7 +2969,11 @@ class WebtmuxToolbar extends LitElement {
   // while the focused pane is in copy mode (a scrollback on screen), and always
   // while a reader is focused — a reader IS a scrollback, and has no copy mode of
   // its own to bring the field up with.
+  //
+  // Where a host lists the tools (formsAlone) there is no tray: the field is a form of
+  // its own, shown only while asked for (a reader or copy mode does not bring it up).
   get findVisible() {
+    if (this.formsAlone) return !!this.findOpen;
     if (!this.toolsOpen) return false;
     return this.findOpen || this.readerFocused || (this.copyMode && !this._findDismissed);
   }
@@ -2965,8 +2991,14 @@ class WebtmuxToolbar extends LitElement {
     // and stays closed whatever opens it while the row is hidden.
     if (this.hostProfile?.toolbarHidden) {
       if (this.toolsOpen) this.toolsOpen = false;
-      if (this.linkMenuOpen) this.linkMenuOpen = false;
+      // The status menu shown alone does not hang from the row: it stays.
+      if (this.linkMenuOpen && !this.formsAlone) this.linkMenuOpen = false;
     }
+    // A host that lists the tools natively (formsAlone): the tray never comes out,
+    // whatever asks for it — its buttons are the host's menu items, and each form is
+    // shown alone (tool-form.js). The user (iPhone app, 2026-11-17): "if ever we need
+    // to bring up the toolbar … we are probably doing it wrong in the iphone app".
+    if (this.formsAlone && this.toolsOpen) this.toolsOpen = false;
     if (changed.has('hostProfile')) {
       const p = this.hostProfile;
       this.toggleAttribute('recents-only', p?.toolbar === 'recents');
@@ -2986,18 +3018,145 @@ class WebtmuxToolbar extends LitElement {
   }
 
   _findInput() {
-    return this.renderRoot?.querySelector('.find-q');
+    return this._q('.find-q');
   }
 
   findFocused() {
-    return !!this._findInput() && this.renderRoot.activeElement === this._findInput();
+    const q = this._findInput();
+    return !!q && q.getRootNode?.()?.activeElement === q;
+  }
+
+  // ---- tools' forms on their own (tool-form.js) -----------------------------------
+
+  // A host lists the tools natively (`tools` in the profile's hostSettings): the tray
+  // never opens and every form is shown alone. settings/tools.js reads it too.
+  get formsAlone() { return this._hostsGroup('tools'); }
+
+  // Forms shown as their own surface rather than hanging from the tray: alone (above),
+  // or on a touch screen, where a dropdown hanging from a tray button had no visible
+  // way out. A desktop pointer keeps the dropdowns.
+  get _formSheets() {
+    if (this.formsAlone) return true;
+    try { return !!globalThis.matchMedia?.('(hover: none), (pointer: coarse)')?.matches; } catch { return false; }
+  }
+
+  // Which form the surface shows now, or null. One at a time.
+  _sheetForm() {
+    if (!this._formSheets) return null;
+    const shown = this.toolsOpen || this.formsAlone;
+    if (!shown) return null;
+    if (this.saveOpen) return 'save';
+    if (this.historyOpen) return 'history';
+    if (this.splitMenuOpen) return 'split';
+    if (this.formsAlone && this.clearAsk) return 'clear';
+    if (this.formsAlone && this.linkMenuOpen) return 'status';
+    if (this.formsAlone && this.findVisible) return 'find';
+    return null;
+  }
+
+  // Close every tool's form but `except` (a form is about to show alone).
+  closeToolForms(except = null) {
+    if (except !== 'save' && this.saveOpen) { this.saveOpen = false; this.saveStatus = null; }
+    if (except !== 'history' && this.historyOpen) this._closeHistoryMenu();
+    if (except !== 'split' && this.splitMenuOpen) this.splitMenuOpen = false;
+    if (except !== 'clear' && this.clearAsk) this.clearAsk = false;
+    if (except !== 'find' && this.findOpen) this.closeFind();
+    if (except !== 'status' && this.linkMenuOpen) this.linkMenuOpen = false;
+  }
+
+  // The surface's ×, a tap outside it, or Escape: close that form. Closing find gives
+  // the keyboard back to the terminal (SplitManager.closeFind).
+  _dismissForm(key) {
+    if (key === 'save') { this.saveOpen = false; this.saveStatus = null; }
+    else if (key === 'history') this._closeHistoryMenu();
+    else if (key === 'split') this.splitMenuOpen = false;
+    else if (key === 'clear') this.clearAsk = false;
+    else if (key === 'status') this.linkMenuOpen = false;
+    else if (key === 'find') { if (this.manager?.closeFind) this.manager.closeFind(); else this.closeFind(); }
+    this._formSheet.hide();
+  }
+
+  // Clear the strip, asked from a host's list: the question as a form of its own.
+  askClearRecentsAlone() {
+    if (!this.recentTotal) return;
+    this.clearAsk = true;
+  }
+
+  // The surface's title for a form: its tool's label (settings/tools.js).
+  _formTitle(key) {
+    if (key === 'status') return 'Status';
+    const id = { save: 'tools.save', history: 'tools.history', split: 'tools.split', find: 'tools.find', clear: 'tools.clearRecents' }[key];
+    const l = toolDef(id)?.label;
+    return String(typeof l === 'string' ? l : key).replace(/…$/, '');
+  }
+
+  _formBody(key) {
+    switch (key) {
+      case 'save': return html`<div class="save-menu in-sheet ${this.readOnly ? '' : 'wide'}">${this._saveBody()}</div>`;
+      case 'history': return html`<div class="save-menu hist in-sheet">${this._historyBody()}</div>`;
+      case 'split': return html`<div class="label-menu split-menu in-sheet">${this._splitBody()}</div>`;
+      case 'find': return html`<div class="find-sheet">${this._findBar()}</div>`;
+      case 'clear': return this._clearAskBody();
+      case 'status': return html`<div class="label-menu link-menu in-sheet">${this._linkBody()}</div>`;
+      default: return '';
+    }
+  }
+
+  _clearAskBody() {
+    const n = this.recentTotal;
+    const hidden = Math.max(0, n - this.recent.length);
+    return html`<div class="save-menu in-sheet clear-ask">
+      <div class="save-label">${n} remembered ${n === 1 ? 'window' : 'windows'}${hidden
+        ? ` — ${this.recent.length} with a tab, ${hidden} with none yet (waiting behind the last tab, or pinned)` : ''}.</div>
+      <div class="save-ro">The windows keep running; only the strip forgets them.</div>
+      <div class="save-confirm">
+        <button class="clear-yes" @click=${() => { this.clearAsk = false; this.manager?.clearRecents?.(); }}>Clear</button>
+        <button class="cancel" @click=${() => { this.clearAsk = false; }}>Cancel</button>
+      </div>
+    </div>`;
+  }
+
+  // Bring the surface in line with the state (called after every render).
+  _syncFormSheet() {
+    const key = this._sheetForm();
+    if (!key) { if (this._formSheet.open) this._formSheet.hide(); return; }
+    const anchor = this.formsAlone ? null : this.renderRoot?.querySelector(`[data-tool="${{
+      save: 'tools.save', history: 'tools.history', split: 'tools.split',
+    }[key] || ''}"]`) || null;
+    this._formSheet.show({
+      key,
+      title: this._formTitle(key),
+      content: this._formBody(key),
+      anchor,
+      wantW: { save: 520, history: 380, split: 300, find: 480, clear: 340, status: 380 }[key] || 360,
+    });
+  }
+
+  // A form's element, wherever the form is drawn (the tray or its own surface).
+  _q(sel) {
+    return this.renderRoot?.querySelector(sel) || this._formSheet?.root?.querySelector(sel) || null;
+  }
+
+  _qAll(sel) {
+    return [...(this.renderRoot?.querySelectorAll(sel) || []), ...(this._formSheet?.root?.querySelectorAll(sel) || [])];
   }
 
   // Show the field and put the keyboard in it, with what was typed last time
   // selected so a new word replaces it. The buffer is re-read: whatever was
   // read for the last find is older than the output since.
   // ⌃⌥S puts the ⋯ tools out: the field is one of them.
+  //
+  // Where a host lists the tools (formsAlone) the field is a form of its own: the tray
+  // stays in, and the field takes the keyboard when tapped, not by itself.
   async openFind() {
+    if (this.formsAlone) {
+      this.closeToolForms('find');
+      this.findOpen = true;
+      this._findDismissed = false;
+      await this.updateComplete;
+      if (this.manager?.find?.query) this.manager.find.refresh();
+      return;
+    }
     // The field lives in the tools, under the toolbar row: not while a host hides it.
     if (this.hostProfile?.toolbarHidden) return;
     this.toolsOpen = true;
@@ -3168,7 +3327,7 @@ class WebtmuxToolbar extends LitElement {
     if (want === this._revealedIndex && f?.matches === this._revealedMatches) return;
     this._revealedIndex = want;
     this._revealedMatches = f?.matches;
-    const list = this.renderRoot?.querySelector('.find-list');
+    const list = this._q('.find-list');
     if (want < 0 || !list) return;
     // The row may not be drawn yet, so this is arithmetic, not scrollIntoView.
     const y = want * FIND_ROW_H;
@@ -3782,12 +3941,18 @@ class WebtmuxToolbar extends LitElement {
   }
 
   _splitMenu() {
+    return html`
+      <div class="label-backdrop" @click=${() => { this.splitMenuOpen = false; }}></div>
+      <div class="label-menu split-menu" @click=${(e) => e.stopPropagation()}>${this._splitBody()}</div>
+    `;
+  }
+
+  // The split chooser's choices: in the tray's dropdown, or alone (_formBody).
+  _splitBody() {
     // Through the registry's tools.split (settings/tools.js), as a host's menu runs it.
     const pick = (dir, span = false) => { settings.run('tools.split', `${dir}${span ? 'Span' : ''}`); };
     const split = (this.manager?.units?.length || 0) > 1;
     return html`
-      <div class="label-backdrop" @click=${() => { this.splitMenuOpen = false; }}></div>
-      <div class="label-menu split-menu" @click=${(e) => e.stopPropagation()}>
         <div class="mtitle">${split ? 'Split the focused view' : 'Split the view'}</div>
         <button class="mitem" @click=${() => pick('row')}>
           <span class="mark">◫</span> Left | right <span class="mkey">${chord('%')} · ${chord('⏎')}</span>
@@ -3804,7 +3969,6 @@ class WebtmuxToolbar extends LitElement {
             <span class="mark">▄</span> Full width, along the bottom
           </button>
         ` : ''}
-      </div>
     `;
   }
 
@@ -4232,6 +4396,8 @@ class WebtmuxToolbar extends LitElement {
     this._fitTools();
     this._fitStrip();
     this._keepMenusOnScreen();
+    // A form shown alone follows the state this render drew (tool-form.js).
+    this._syncFormSheet();
     // The field showing or hiding decides whether the find in progress is drawn.
     this.manager?.syncActiveFind?.();
     this._revealCurrentRow();
@@ -4240,6 +4406,188 @@ class WebtmuxToolbar extends LitElement {
     this._syncTabHover();
     this._checkTapHover();
     this._bindGrips();
+  }
+
+  // ---- the "⋯" tray: one item per SURFACES.tray id (settings/tools.js) -------------
+  //
+  // The tray has no list of its own: SURFACES.tray says which items it draws and in
+  // what order, the tool definitions (TOOLS) say what each tool is, and this draws one
+  // item. A tool with `hostControl` is left out while the host draws that button
+  // itself (profile hostControls). test/tools-surfaces.test.mjs checks that every
+  // `case` here is a declared id and that the tray draws nothing outside this method.
+  _trayItem(id) {
+    const def = toolDef(id);
+    if (def?.hostControl && this._hostsControl(def.hostControl)) return '';
+    switch (id) {
+      case 'tools.shortcuts':
+        // The shortcuts list and the strip's options lead the ⋯ tools: neither is
+        // needed often, and folded away the recents strip has their room.
+        return html`
+        <button
+          class="tbtn"
+          aria-label="Keyboard shortcuts"
+          @mouseenter=${(e) => this._tipEnter(e, `Keyboard shortcuts — every key, listed.\n\n${chord('?')} instead: the help overlay — notes and arrows on every part of the screen.\n\nShortcut: ${chord('K')}`)}
+          @mouseleave=${() => this._tipLeave()}
+          @click=${() => { this._tipLeave(); settings.run('tools.shortcuts'); }}
+        >⌨</button>`;
+      case 'tray.recent':
+        return html`
+        <span class="label-wrap">
+          ${this._clearButton()}
+          <button
+            class="label"
+            aria-label="Recent tab options"
+            @mouseenter=${(e) => this._tipEnter(e, `Recent windows — the strip's options.\n\nHow many tabs to keep (now ${this.recentMax}), and their labels (show the session, trim the window name). Drag tabs to reorder them.`
+              + (this.recentHeld
+                ? `\n\n${this.recentHeld} recent ${this.recentHeld === 1 ? 'window is' : 'windows are'} pinned right now, so ${this.recentHeld === 1 ? 'its tab is' : 'their tabs are'} hidden — already on screen there. Unpin ${this.recentHeld === 1 ? 'it' : 'them'} or hide pinned windows and ${this.recentHeld === 1 ? 'it comes' : 'they come'} back.`
+                : '')
+              + (this.recentQueued
+                ? `\n\n${this.recentQueued} more ${this.recentQueued === 1 ? 'window is' : 'windows are'} waiting behind the last tab. Close a tab (×) or keep more tabs and ${this.recentQueued === 1 ? 'it slides' : 'they slide'} back in.`
+                : '')
+              + '\n\nClick for the options (▾).')}
+            @mouseleave=${() => this._tipLeave()}
+            @click=${() => { this._tipLeave(); this.labelMenuOpen = !this.labelMenuOpen; }}
+          >Recent ▾</button>
+          ${this.labelMenuOpen ? this._labelMenu() : ''}
+        </span>`;
+      case 'tools.find':
+        // Alone (a host's list) the field is a form of its own (_formBody).
+        return this.formsAlone ? '' : this._findBar();
+      case 'tray.findMarks':
+        return this._pinChip();
+      case 'tools.split':
+        return html`
+        <span class="split-wrap">
+          <button
+            data-tool="tools.split"
+            class="tbtn ${this.splitMenuOpen ? 'on' : ''}"
+            aria-label="Split view — split the focused view"
+            @mouseenter=${(e) => this._tipEnter(e, SPLIT_TIP)}
+            @mouseleave=${() => this._tipLeave()}
+            @click=${() => { this._tipLeave(); this.splitMenuOpen = !this.splitMenuOpen; }}
+          >⊞<span class="caret">▾</span></button>
+          ${this.splitMenuOpen && !this._formSheets ? this._splitMenu() : ''}
+        </span>`;
+      case 'tools.expose':
+        return html`<button
+          class="tbtn icon"
+          aria-label="Exposé — all windows"
+          @mouseenter=${(e) => this._tipEnter(e, EXPOSE_TIP)}
+          @mouseleave=${() => this._tipLeave()}
+          @click=${() => { this._tipLeave(); settings.run('tools.expose'); }}
+        >${exposeIcon()}</button>`;
+      case 'tools.reader':
+        return html`
+        <button
+          class="tbtn"
+          aria-label="Scrollback reader — read the focused pane's history in its place"
+          @mouseenter=${(e) => this._tipEnter(e, READER_TIP)}
+          @mouseleave=${() => this._tipLeave()}
+          @click=${() => { this._tipLeave(); settings.run('tools.reader'); }}
+        >≣</button>`;
+      case 'tools.save':
+        return html`
+        <div class="save-wrap">
+          <button
+            data-tool="tools.save"
+            class="tbtn ${this.saveOpen ? 'on' : ''}"
+            aria-label="Save pane buffer and transfer files"
+            @mouseenter=${(e) => this._tipEnter(e, `Save & transfer — the focused pane's buffer, and whole files.\n\n`
+              + `Save the whole scrollback (default) or just the visible screen: download it to your browser, copy it to the clipboard, or write it to a file on the machine tmux runs on.\n\n`
+              + `Transfer whole files and folders between this browser's machine and the machine tmux runs on — the thing you would otherwise open a second terminal and type scp for.\n\n`
+              + `Click for both (▾).`)}
+            @mouseleave=${() => this._tipLeave()}
+            @click=${() => { this._tipLeave(); settings.run('tools.save'); }}
+          >⤓</button>
+          ${this.saveOpen && !this._formSheets ? html`
+            <div class="save-backdrop" @click=${() => { this.saveOpen = false; this.saveStatus = null; }}></div>
+            <div class="save-menu ${this.readOnly ? '' : 'wide'}" @click=${(e) => e.stopPropagation()}>${this._saveBody()}</div>
+          ` : ''}
+        </div>`;
+      case 'tools.history':
+        return html`
+        <div class="save-wrap">
+          <button
+            data-tool="tools.history"
+            class="tbtn icon ${this.historyOpen ? 'on' : ''}"
+            aria-label="Scrollback buffer"
+            @mouseenter=${(e) => this._tipEnter(e, SCROLLBACK_TIP)}
+            @mouseleave=${() => this._tipLeave()}
+            @click=${() => { this._tipLeave(); settings.run('tools.history'); }}
+          >${bufferIcon()}</button>
+          ${this.historyOpen && !this._formSheets ? this._historyMenu() : ''}
+        </div>`;
+      case 'tray.mouse':
+        if (this._hostsGroup('terminal')) return '';
+        return html`<div class="mouse-wrap">
+          <button
+            class="tbtn text ${this.mouseMenuOpen ? 'on' : ''}"
+            aria-label="Mouse capture — click+drag and scroll-wheel modes"
+            @mouseenter=${(e) => this._tipEnter(e, mouseCaptureTooltip(
+              normalizeMouse(this.mouseMode), normalizeScroll(this.scrollMode), this.fontSize, this._fontLabel(this.fontFamily)))}
+            @mouseleave=${() => this._tipLeave()}
+            @click=${() => { this._tipLeave(); this.mouseMenuOpen = !this.mouseMenuOpen; }}
+          >🖱 ${modeName(MOUSE_META, normalizeMouse(this.mouseMode))}/${modeName(SCROLL_META, normalizeScroll(this.scrollMode))} ▾</button>
+          ${this.mouseMenuOpen ? this._mouseMenu() : ''}
+        </div>`;
+      case 'tools.togglePreview':
+        if (!this.previewCount) return '';
+        return html`
+          <button
+            class="pip-toggle ${this.previewHidden ? '' : 'on'}"
+            aria-label="Show or hide pinned windows"
+            @mouseenter=${(e) => this._tipEnter(e, `${this.previewHidden ? 'Show' : 'Hide'} pinned windows.\n\n${this.previewCount === 1 ? 'The window stays' : `All ${this.previewCount} windows stay`} pinned, each where it is drawn.\n\nShortcut: ${chord('H')}`)}
+            @mouseleave=${() => this._tipLeave()}
+            @click=${() => { this._tipLeave(); settings.run('tools.togglePreview'); }}
+          >${this.previewHidden ? '🙈' : '👁'}</button>
+        `;
+      default:
+        return '';
+    }
+  }
+
+  // Save & transfer's contents: in the tray's dropdown, or alone (_formBody).
+  _saveBody() {
+    return html`
+              ${this._saveScopeRow()}
+              <div class="save-sep"></div>
+              <div class="save-pair">
+                <button class="save-item" @click=${() => this._saveToBrowser()}>⤓&nbsp; ${downloadLabel(this.saveScope)}</button>
+                <button class="save-item save-copy" @click=${() => this._copyToClipboard()}>⧉&nbsp; ${copyLabel(this.saveScope)}</button>
+              </div>
+              <div class="save-sep"></div>
+              <div class="save-label">Save on the machine tmux runs on</div>
+              ${this.readOnly ? html`
+                <div class="save-ro">Not available — this server is read-only (started without -w),
+                  so it will not write files. The download above needs nothing written anywhere
+                  and still works — including for the whole scrollback.</div>
+              ` : html`
+                ${this._saveDirRow()}
+                <div class="save-row">
+                  <input
+                    class="save-path"
+                    type="text"
+                    spellcheck="false"
+                    autocomplete="off"
+                    ?disabled=${this._askingForDir()}
+                    placeholder=${this._askingForDir() ? 'name a directory first' : '~/out.txt or ./out.txt'}
+                    @keydown=${(e) => { if (e.key === 'Enter') { e.preventDefault(); this._saveToPath(); } e.stopPropagation(); }}
+                  >
+                  <button class="save-go" ?disabled=${this._askingForDir()} @click=${() => this._saveToPath()}>${saveButtonLabel(this.saveScope)}</button>
+                </div>
+                ${this._saveHint()}
+              `}
+              ${this._transferSections()}
+              ${this.saveStatus ? html`
+                <div class="save-status ${this.saveStatus.state}">${this.saveStatus.text}</div>
+                ${this.saveStatus.state === 'confirm' ? html`
+                  <div class="save-confirm">
+                    <button @click=${() => this._confirmOverwrite()}>Overwrite</button>
+                    <button class="cancel" @click=${() => { this.saveStatus = null; }}>Cancel</button>
+                  </div>
+                ` : ''}
+              ` : ''}
+    `;
   }
 
   _overflowArrow() {
@@ -4390,6 +4738,8 @@ class WebtmuxToolbar extends LitElement {
   _toggleLinkMenu() {
     this.linkMenuOpen = !this.linkMenuOpen;
     if (!this.linkMenuOpen) return;
+    // Alone (a host lists the tools): one surface at a time.
+    if (this.formsAlone) this.closeToolForms('status');
     // Clear any in-flight marker left by a toggle whose reply never landed (the
     // socket dropped while it was out). Without this the row would stay disabled
     // for the life of the page, which looks exactly like a setting that is not
@@ -4540,6 +4890,15 @@ class WebtmuxToolbar extends LitElement {
   }
 
   _linkMenu() {
+    return html`
+      <div class="label-backdrop" @click=${() => { this.linkMenuOpen = false; }}></div>
+      <div class="label-menu link-menu" @click=${(e) => e.stopPropagation()}>${this._linkBody()}</div>
+    `;
+  }
+
+  // The status menu's contents: under the status gear, or alone (a host's status button
+  // where the host lists the tools: _formBody 'status').
+  _linkBody() {
     const st = this._linkDetail();
     const set = this.tmuxSettings;
     const on = !!set?.on;
@@ -4550,8 +4909,6 @@ class WebtmuxToolbar extends LitElement {
     // read behind it is allowed — it just cannot be clicked, and says why.
     const locked = !!this.readOnly;
     return html`
-      <div class="label-backdrop" @click=${() => { this.linkMenuOpen = false; }}></div>
-      <div class="label-menu link-menu" @click=${(e) => e.stopPropagation()}>
         <div class="mtitle">connection:</div>
         <div class="mstat ${st.kind}">
           <span class="sdot"></span>
@@ -4620,7 +4977,6 @@ class WebtmuxToolbar extends LitElement {
         </button>`}
         ${set ? this._renameWindowRows(set, locked) : ''}
         ${set?.error ? html`<div class="merr">${set.error}</div>` : ''}
-      </div>
     `;
   }
 
@@ -4636,7 +4992,7 @@ class WebtmuxToolbar extends LitElement {
           @mouseleave=${() => this._tipLeave()}
           @click=${() => { this._tipLeave(); this._toggleLinkMenu(); }}
         >${spinIcon()}</button>
-        ${this.linkMenuOpen ? this._linkMenu() : ''}
+        ${this.linkMenuOpen && !this.formsAlone ? this._linkMenu() : ''}
       </div>
       ${this.showBuild ? html`
         <button
@@ -4682,157 +5038,15 @@ class WebtmuxToolbar extends LitElement {
       <div class="wt-imenu"></div>
       <span class="tsep"></span>
       ${this.toolsOpen ? html`<span class="tools ${this._toolsTray ? 'tray' : ''}">
-        <!-- The shortcuts list and the strip's options lead the ⋯ tools: neither is
-             needed often, and folded away the recents strip has their room. -->
-        <button
-          class="tbtn"
-          aria-label="Keyboard shortcuts"
-          @mouseenter=${(e) => this._tipEnter(e, `Keyboard shortcuts — every key, listed.\n\n${chord('?')} instead: the help overlay — notes and arrows on every part of the screen.\n\nShortcut: ${chord('K')}`)}
-          @mouseleave=${() => this._tipLeave()}
-          @click=${() => { this._tipLeave(); settings.run('tools.shortcuts'); }}
-        >⌨</button>
-        <span class="label-wrap">
-          ${this._clearButton()}
-          <button
-            class="label"
-            aria-label="Recent tab options"
-            @mouseenter=${(e) => this._tipEnter(e, `Recent windows — the strip's options.\n\nHow many tabs to keep (now ${this.recentMax}), and their labels (show the session, trim the window name). Drag tabs to reorder them.`
-              + (this.recentHeld
-                ? `\n\n${this.recentHeld} recent ${this.recentHeld === 1 ? 'window is' : 'windows are'} pinned right now, so ${this.recentHeld === 1 ? 'its tab is' : 'their tabs are'} hidden — already on screen there. Unpin ${this.recentHeld === 1 ? 'it' : 'them'} or hide pinned windows and ${this.recentHeld === 1 ? 'it comes' : 'they come'} back.`
-                : '')
-              + (this.recentQueued
-                ? `\n\n${this.recentQueued} more ${this.recentQueued === 1 ? 'window is' : 'windows are'} waiting behind the last tab. Close a tab (×) or keep more tabs and ${this.recentQueued === 1 ? 'it slides' : 'they slide'} back in.`
-                : '')
-              + '\n\nClick for the options (▾).')}
-            @mouseleave=${() => this._tipLeave()}
-            @click=${() => { this._tipLeave(); this.labelMenuOpen = !this.labelMenuOpen; }}
-          >Recent ▾</button>
-          ${this.labelMenuOpen ? this._labelMenu() : ''}
-        </span>
-        ${this._findBar()}
-        ${this._pinChip()}
-        <span class="split-wrap">
-          <button
-            class="tbtn ${this.splitMenuOpen ? 'on' : ''}"
-            aria-label="Split view — split the focused view"
-            @mouseenter=${(e) => this._tipEnter(e, SPLIT_TIP)}
-            @mouseleave=${() => this._tipLeave()}
-            @click=${() => { this._tipLeave(); this.splitMenuOpen = !this.splitMenuOpen; }}
-          >⊞<span class="caret">▾</span></button>
-          ${this.splitMenuOpen ? this._splitMenu() : ''}
-        </span>
-        ${this._hostsControl('expose') ? '' : html`<button
-          class="tbtn icon"
-          aria-label="Exposé — all windows"
-          @mouseenter=${(e) => this._tipEnter(e, EXPOSE_TIP)}
-          @mouseleave=${() => this._tipLeave()}
-          @click=${() => { this._tipLeave(); settings.run('tools.expose'); }}
-        >${exposeIcon()}</button>`}
-        <button
-          class="tbtn"
-          aria-label="Scrollback reader — read the focused pane's history in its place"
-          @mouseenter=${(e) => this._tipEnter(e, READER_TIP)}
-          @mouseleave=${() => this._tipLeave()}
-          @click=${() => { this._tipLeave(); settings.run('tools.reader'); }}
-        >≣</button>
-        <div class="save-wrap">
-          <button
-            class="tbtn ${this.saveOpen ? 'on' : ''}"
-            aria-label="Save pane buffer and transfer files"
-            @mouseenter=${(e) => this._tipEnter(e, `Save & transfer — the focused pane's buffer, and whole files.\n\n`
-              + `Save the whole scrollback (default) or just the visible screen: download it to your browser, copy it to the clipboard, or write it to a file on the machine tmux runs on.\n\n`
-              + `Transfer whole files and folders between this browser's machine and the machine tmux runs on — the thing you would otherwise open a second terminal and type scp for.\n\n`
-              + `Click for both (▾).`)}
-            @mouseleave=${() => this._tipLeave()}
-            @click=${() => { this._tipLeave(); settings.run('tools.save'); }}
-          >⤓</button>
-          ${this.saveOpen ? html`
-            <div class="save-backdrop" @click=${() => { this.saveOpen = false; this.saveStatus = null; }}></div>
-            <div class="save-menu ${this.readOnly ? '' : 'wide'}" @click=${(e) => e.stopPropagation()}>
-              ${this._saveScopeRow()}
-              <div class="save-sep"></div>
-              <div class="save-pair">
-                <button class="save-item" @click=${() => this._saveToBrowser()}>⤓&nbsp; ${downloadLabel(this.saveScope)}</button>
-                <button class="save-item save-copy" @click=${() => this._copyToClipboard()}>⧉&nbsp; ${copyLabel(this.saveScope)}</button>
-              </div>
-              <div class="save-sep"></div>
-              <div class="save-label">Save on the machine tmux runs on</div>
-              ${this.readOnly ? html`
-                <div class="save-ro">Not available — this server is read-only (started without -w),
-                  so it will not write files. The download above needs nothing written anywhere
-                  and still works — including for the whole scrollback.</div>
-              ` : html`
-                ${this._saveDirRow()}
-                <div class="save-row">
-                  <input
-                    class="save-path"
-                    type="text"
-                    spellcheck="false"
-                    autocomplete="off"
-                    ?disabled=${this._askingForDir()}
-                    placeholder=${this._askingForDir() ? 'name a directory first' : '~/out.txt or ./out.txt'}
-                    @keydown=${(e) => { if (e.key === 'Enter') { e.preventDefault(); this._saveToPath(); } e.stopPropagation(); }}
-                  >
-                  <button class="save-go" ?disabled=${this._askingForDir()} @click=${() => this._saveToPath()}>${saveButtonLabel(this.saveScope)}</button>
-                </div>
-                ${this._saveHint()}
-              `}
-              ${this._transferSections()}
-              ${this.saveStatus ? html`
-                <div class="save-status ${this.saveStatus.state}">${this.saveStatus.text}</div>
-                ${this.saveStatus.state === 'confirm' ? html`
-                  <div class="save-confirm">
-                    <button @click=${() => this._confirmOverwrite()}>Overwrite</button>
-                    <button class="cancel" @click=${() => { this.saveStatus = null; }}>Cancel</button>
-                  </div>
-                ` : ''}
-              ` : ''}
-            </div>
-          ` : ''}
-        </div>
-        <div class="save-wrap">
-          <button
-            class="tbtn icon ${this.historyOpen ? 'on' : ''}"
-            aria-label="Scrollback buffer"
-            @mouseenter=${(e) => this._tipEnter(e, SCROLLBACK_TIP)}
-            @mouseleave=${() => this._tipLeave()}
-            @click=${() => { this._tipLeave(); settings.run('tools.history'); }}
-          >${bufferIcon()}</button>
-          ${this.historyOpen ? this._historyMenu() : ''}
-        </div>
-        ${this._hostsGroup('terminal') ? '' : html`<div class="mouse-wrap">
-          <button
-            class="tbtn text ${this.mouseMenuOpen ? 'on' : ''}"
-            aria-label="Mouse capture — click+drag and scroll-wheel modes"
-            @mouseenter=${(e) => this._tipEnter(e, mouseCaptureTooltip(
-              normalizeMouse(this.mouseMode), normalizeScroll(this.scrollMode), this.fontSize, this._fontLabel(this.fontFamily)))}
-            @mouseleave=${() => this._tipLeave()}
-            @click=${() => { this._tipLeave(); this.mouseMenuOpen = !this.mouseMenuOpen; }}
-          >🖱 ${modeName(MOUSE_META, normalizeMouse(this.mouseMode))}/${modeName(SCROLL_META, normalizeScroll(this.scrollMode))} ▾</button>
-          ${this.mouseMenuOpen ? this._mouseMenu() : ''}
-        </div>`}
-        <button
-          class="pip-toggle ${this.previewHasFocused ? 'on' : ''}"
-          aria-label="Pin or unpin the focused window"
-          @mouseenter=${(e) => this._tipEnter(e, `${this.previewHasFocused ? 'Unpin' : 'Pin'} the focused window.\n\nPinned windows stay live in the docked edge bar, which reserves its own space rather than covering the terminal.\n\nHover a pinned tile to move it to a screen corner as a floating box instead — one window per corner, four at once — or ${chord('Shift+I')} to put the focused one in a corner straight away.${this.previewCount ? `\n\n${this.previewCount} window${this.previewCount === 1 ? '' : 's'} pinned.` : ''}\n\nShortcut: ${chord('I')}`)}
-          @mouseleave=${() => this._tipLeave()}
-          @click=${() => { this._tipLeave(); settings.run('tools.addFocused'); }}
-        >◳</button>
-        ${this.previewCount && !this._hostsControl('pinned') ? html`
-          <button
-            class="pip-toggle ${this.previewHidden ? '' : 'on'}"
-            aria-label="Show or hide pinned windows"
-            @mouseenter=${(e) => this._tipEnter(e, `${this.previewHidden ? 'Show' : 'Hide'} pinned windows.\n\n${this.previewCount === 1 ? 'The window stays' : `All ${this.previewCount} windows stay`} pinned, each where it is drawn.\n\nShortcut: ${chord('H')}`)}
-            @mouseleave=${() => this._tipLeave()}
-            @click=${() => { this._tipLeave(); settings.run('tools.togglePreview'); }}
-          >${this.previewHidden ? '🙈' : '👁'}</button>
-        ` : ''}
+        <!-- TRAY:BEGIN — one item per id of SURFACES.tray (settings/tools.js), each drawn by _trayItem. -->
+        ${SURFACES.tray.map((id) => this._trayItem(id))}
+        <!-- TRAY:END -->
       </span>` : ''}
       ${this._hostsGroup('tools') ? '' : html`<button
         class="tbtn fold ${this.toolsOpen ? 'on' : ''}"
         aria-label=${this.toolsOpen ? 'Fold the tools away' : 'More tools'}
         aria-expanded=${this.toolsOpen ? 'true' : 'false'}
-        @mouseenter=${(e) => this._tipEnter(e, `${this.toolsOpen ? 'Fold the tools away' : 'More tools'} — the keyboard shortcuts, the recents strip's options, find in the scrollback, split, Exposé, the scrollback reader, save & transfer, scrollback size, mouse & text, pinning the focused window, and showing or hiding pinned windows.\n\n`
+        @mouseenter=${(e) => this._tipEnter(e, `${this.toolsOpen ? 'Fold the tools away' : 'More tools'} — the keyboard shortcuts, the recents strip's options, find in the scrollback, split, Exposé, the scrollback reader, save & transfer, scrollback size, mouse & text, and showing or hiding pinned windows.\n\n`
           + 'Folded, the recents strip has their room.\n\n'
           + `Click to ${this.toolsOpen ? 'fold them away' : 'show them'} · split from the keyboard: ${chord('V')} · find: ${chord('S')}`)}
         @mouseleave=${() => this._tipLeave()}

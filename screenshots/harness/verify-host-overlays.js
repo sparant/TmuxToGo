@@ -44,7 +44,7 @@
 // Part C — the tray's view buttons hosted (hostControls `expose` and `pinned`, feature
 // viewControls), 382×678, a window pinned: hello lists viewControls and echoes the
 // controls in table order; the tools tray, put out, has no Exposé button and no
-// show/hide-Pinned toggle but still the pin/unpin tool; setProfile without them puts
+// show/hide-Pinned toggle (pin/unpin is no tray tool since 2026-11-17); setProfile without them puts
 // both back (no reload). BREAK=viewcontrols serves toolbar.js ignoring the two names:
 // part C must fail.
 //
@@ -399,7 +399,6 @@ async function partC(browser, errors) {
     return {
       expose: vis('button[aria-label="Exposé — all windows"]'),
       shown: vis('button[aria-label="Show or hide pinned windows"]'),
-      pin: vis('button[aria-label="Pin or unpin the focused window"]'),
       marker: window.__marker,
     };
   });
@@ -407,7 +406,7 @@ async function partC(browser, errors) {
   await stateUntil(page, (st) => st.toolsOpen === true);
   await sleep(500);
   let t = await tray();
-  check('C: hosted: the tray has no Exposé button and no show/hide-Pinned toggle, but the pin/unpin tool', !t.expose && !t.shown && t.pin, JSON.stringify(t));
+  check('C: hosted: the tray has no Exposé button and no show/hide-Pinned toggle', !t.expose && !t.shown, JSON.stringify(t));
   await cmd(page, 'toggleTools');
   await setProfile(page, HOSTED);
   await sleep(500);
@@ -415,7 +414,7 @@ async function partC(browser, errors) {
   await stateUntil(page, (st) => st.toolsOpen === true);
   await sleep(500);
   t = await tray();
-  check('C: without them both are back, no reload', t.expose && t.shown && t.pin && t.marker === 'no-reload', JSON.stringify(t));
+  check('C: without them both are back, no reload', t.expose && t.shown && t.marker === 'no-reload', JSON.stringify(t));
   await cmd(page, 'toggleTools');
   await page.evaluate(() => window.splitManager.toggleFocusedInPreview());
   await sleep(500);

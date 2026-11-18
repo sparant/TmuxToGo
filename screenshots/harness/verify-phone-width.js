@@ -73,9 +73,11 @@ const TB = {
   sidebar: '.sidebar-toggle',
   fold: '.tbtn.fold',
   mode: '.mode',
-  pip: 'button.pip-toggle[aria-label="Pin or unpin the focused window"]',
   eye: 'button.pip-toggle[aria-label="Show or hide pinned windows"]',
 };
+// Pin or unpin the focused window: no toolbar button since 2026-11-17 (the sidebar's
+// rows and the item menus pin); the chord ⌃⌥I runs this.
+const pinFocused = async (page) => { await page.evaluate(() => window.splitManager.toggleFocusedInPreview()); await sleep(500); };
 const tbtn = (page, key) => page.evaluate((sel) => {
   const tb = document.querySelector('webtmux-toolbar');
   const b = tb.shadowRoot.querySelector(sel);
@@ -180,13 +182,13 @@ async function open(ctx, errors) {
     await tapTb(tcdp, tab2, 'fold'); p = await panel(tab2);
     check('phone: ⋯ unfolds the tools', p.tools === true);
     check('phone: …and the page does not grow past the screen', p.pageW <= p.vw, `page=${p.pageW} vw=${p.vw}`);
-    for (const k of ['fold', 'mode', 'sidebar', 'pip']) {
+    for (const k of ['fold', 'mode', 'sidebar']) {
       const b = await tbtn(tab2, k);
       check(`phone, tools out: ${k} is on screen and takes the tap`, !!b && b.onScreen && b.hits, JSON.stringify(b));
     }
     await tab2.screenshot({ path: '/src/screenshots/phone-tools-out.png' });
-    await tapTb(tcdp, tab2, 'pip'); p = await panel(tab2);
-    check('phone, tools out: ◳ puts the window in the preview, which is drawn on screen', p.previewCount === 1 && p.barVisible, JSON.stringify(p));
+    await pinFocused(tab2); p = await panel(tab2);
+    check('phone, tools out: pinning (⌃⌥I) puts the window in the preview, which is drawn on screen', p.previewCount === 1 && p.barVisible, JSON.stringify(p));
     await tab2.screenshot({ path: '/src/screenshots/phone-preview.png' });
     await tapTb(tcdp, tab2, 'sidebar'); p = await panel(tab2);
     check('phone, tools out: ☰ still opens the sidebar, uncovered (the tools fold away)', p.visible && p.tools === false, JSON.stringify(p));
@@ -200,8 +202,7 @@ async function open(ctx, errors) {
     check('phone: …and shows it again', (await panel(tab2)).barVisible);
     await tapTb(tcdp, tab2, 'fold');
     check('phone: › folds the tools away again', (await panel(tab2)).tools === false);
-    await tapTb(tcdp, tab2, 'fold'); await tapTb(tcdp, tab2, 'pip');   // leave the preview as it was
-    await tapTb(tcdp, tab2, 'fold');
+    await pinFocused(tab2);   // leave the preview as it was
     check('phone: the preview is empty again', (await panel(tab2)).previewCount === 0);
     await ctx.close();
   }
@@ -215,7 +216,7 @@ async function open(ctx, errors) {
     const cdp = await ctx.newCDPSession(page);
     if ((await panel(page)).collapsed === false) await tapTb(cdp, page, 'sidebar');
     await tapTb(cdp, page, 'fold');
-    await tapTb(cdp, page, 'pip');
+    await pinFocused(page);
     let p = await panel(page);
     check('720: tools out with a preview: the page does not grow past the screen', p.previewCount === 1 && p.pageW <= p.vw, JSON.stringify(p));
     for (const k of ['fold', 'mode', 'eye', 'sidebar']) {
@@ -225,7 +226,7 @@ async function open(ctx, errors) {
     await tapTb(cdp, page, 'sidebar');
     check('720: ☰ opens the sidebar on screen', (await panel(page)).visible);
     await tapTb(cdp, page, 'sidebar');
-    await tapTb(cdp, page, 'pip');
+    await pinFocused(page);
     await ctx.close();
   }
 

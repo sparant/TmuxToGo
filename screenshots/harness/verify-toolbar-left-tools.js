@@ -77,7 +77,8 @@ async function main() {
   check('unfolded: ⌨ then Recent ▾ lead the tools', tools[0] === 'tools:kbd' && tools[1] === 'tools:recent', tools.join(' '));
   check('unfolded: they come before split', tools.indexOf('tools:recent') < tools.indexOf('tools:split'), tools.join(' '));
   check('unfolded: the tools sit right of the tabs', l.indexOf('tabs') < l.indexOf('tools:kbd'), l.join(' '));
-  check('unfolded: 👁 show/hide is one of the tools, after ◳', tools.includes('tools:eye') && tools.indexOf('tools:eye') === tools.indexOf('tools:pip') + 1, tools.join(' '));
+  // The pin/unpin ◳ is gone (2026-11-17: the sidebar and item menus pin): 👁 is the last tool.
+  check('unfolded: 👁 show/hide is the last of the tools; no ◳', tools.includes('tools:eye') && tools.at(-1) === 'tools:eye' && !tools.includes('tools:pip'), tools.join(' '));
   const clear = await tb((el, rr) => !!rr.querySelector('.tools .label-wrap .label-clear'));
   check('Recent ▾ keeps its clear ×', clear);
 

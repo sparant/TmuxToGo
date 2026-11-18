@@ -641,7 +641,7 @@ test('settings: hello lists the feature and the two commands after the others; w
   await tick();
   assert.deepEqual(h.msgs[0].commands, [...COMMANDS, 'setSetting', 'runAction']);
   assert.deepEqual([...SETTINGS_COMMANDS], ['setSetting', 'runAction']);
-  assert.deepEqual(h.msgs[0].features.slice(-2), ['settings', 'openSettings']);
+  assert.deepEqual(h.msgs[0].features.slice(-3), ['settings', 'openSettings', 'hostHandles']);
   assert.equal(OPEN_SETTINGS_FEATURE, 'openSettings');
   assert.deepEqual(h.msgs[0].profile.hostSettings, []);
   const plain = recorder();
