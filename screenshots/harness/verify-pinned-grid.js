@@ -13,7 +13,8 @@
 //     2×3, two pages; the propped half (669×540 under the fold, window 669×1100): 3×2;
 //   • a sideways swipe on a tile turns the page (and selects nothing); a tap on a dot
 //     jumps; a drag along the dots pans and snaps; the lit dot follows;
-//   • a tap on a tile selects its window (and closes the full-screen grid); a hold on a
+//   • a tap on a tile selects its window (and closes the full-screen grid, sending no
+//     stray press or click to what was under it); a hold on a
 //     tile previews its window; the tile's "⋯" opens its menu;
 //   • rotation (full screen 382×678 → 678×382, and the region book → propped) keeps the
 //     pin first on the shown page in view;
@@ -216,12 +217,24 @@ async function closedCase(browser, errors) {
   await cmd(page, 'setPreviewShown', true);
   l = await lookUntil(page, (x) => x.tiles.length === 5, 3000);
   check('closed landscape, 5 pins: 2×2, two pages, two dots', l.grid?.cols === 2 && l.grid?.rows === 2 && l.pages === 2 && l.dots.length === 2, JSON.stringify({ grid: l.grid, pages: l.pages }));
-  // A tap selects and closes.
+  // A tap selects and closes — and sends no stray press or click to what was under the
+  // grid (the tile is gone by the touchend; preview-dismiss.js cancelTapTail).
+  await page.evaluate(() => {
+    window.__stray = [];
+    const pip = window.splitManager.pip;
+    const rec = (e) => {
+      const path = e.composedPath ? e.composedPath() : [];
+      if (!path.includes(pip)) window.__stray.push(`${e.type}:${e.target?.tagName || ''}.${String(e.target?.className || '').split(' ')[0]}`);
+    };
+    for (const t of ['mousedown', 'mouseup', 'click']) document.addEventListener(t, rec, true);
+  });
   const tt = l.tiles.find((t) => t.visible && t.id !== l.win);
   await touch(cdp, [{ x: tt.x + tt.width / 2, y: tt.y + tt.height / 3 }], 40);
   l = await lookUntil(page, (x) => !x.fullOpen, 3000);
-  await sleep(400);
+  await sleep(700);
   check('a tap on a tile selects its window and closes the full-screen grid', !l.fullOpen && (await look(page)).win === tt.id, JSON.stringify({ open: l.fullOpen, win: (await look(page)).win, want: tt.id }));
+  const stray = await page.evaluate(() => window.__stray);
+  check('…and no press or click reached what was under the grid', stray.length === 0, JSON.stringify(stray));
   await page.evaluate(() => { for (const id of [...window.splitManager.pip.allWindowIds()]) window.splitManager.pip.removeWindow(id); });
   await page.evaluate((id) => window.splitManager.goToWindow(id), WINS[0]);
   await sleep(400);
