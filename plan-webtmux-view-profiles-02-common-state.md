@@ -1,6 +1,6 @@
 # plan-2026-11-18-webtmux-view-profiles-02-common-state — a small state every view profile shares: save directory, session order, profile list
 
-**Status:** IN PROGRESS — 3 of 11 tasks — 2026-11-18
+**Status:** IN PROGRESS — 7 of 11 tasks — 2026-11-18
 **Kind:** subplan of plan-webtmux-view-profiles.md
 **ETA:** T+4h (work 4h); launch: not launched
 
@@ -61,7 +61,7 @@ Read `plan-artifacts/view-profiles/design.md` first. Additional rules:
 
 ## Next
 
-2.1 (`commonStore` singleton, message constant, second sender). 2026-11-18.
+3.1 (driver part "common"). 2026-11-18.
 
 ## Dependencies
 
@@ -88,10 +88,10 @@ Stop if creation fails.
 
 ### Phase 2 — Page (sonnet; stop line: node tests green; ends T+3h)
 
-- [ ] 2.1 (P0, work 20m, T+1h 35m) `commonStore` singleton in `state-store.js`; `MSG.TmuxSetCommonState` in `terminal-unit.js` (the `MSG` table and the list at `:193` that names the messages a unit may send); in `split-manager.js` the second sender, the second `load` and `setReadOnly`.
-- [ ] 2.2 (P0, work 25m, T+2h) Session order: `components/sidebar.js` reads and writes `commonStore` (`:2976`, `:3522`) and redraws on a `commonStore` change.
-- [ ] 2.3 (P0, work 25m, T+2h 25m) Save directory: `split-manager.js:4183-4189` and `settings/toolbar.js` use `commonStore` section `save`; registry deps gain `commonStore`; update `test/settings-toolbar.test.mjs`.
-- [ ] 2.4 (P0, work 35m, T+3h) `resources/js/common-migrate.js` (pure): `migrateCommon({ profileState, commonState })` → the patch to apply or null; `mergeProfiles`; `profilesPatch(keys, key, now)`. Wire both in `split-manager.js` (both stores' `onFirstLoad`). Tests `test/common-migrate.test.mjs`.
+- [x] 2.1 (P0, work 20m, T+1h 35m) (actual T+1h 35m) `commonStore` singleton in `state-store.js`; `MSG.TmuxSetCommonState` in `terminal-unit.js` (the `MSG` table and the list at `:193` that names the messages a unit may send); in `split-manager.js` the second sender, the second `load` and `setReadOnly`.
+- [x] 2.2 (P0, work 25m, T+2h) (actual T+2h 5m) Session order: `components/sidebar.js` reads and writes `commonStore` (`:2976`, `:3522`) and redraws on a `commonStore` change.
+- [x] 2.3 (P0, work 25m, T+2h 25m) (actual T+2h 30m) Save directory: `split-manager.js:4183-4189` and `settings/toolbar.js` use `commonStore` section `save`; registry deps gain `commonStore`; update `test/settings-toolbar.test.mjs`.
+- [x] 2.4 (P0, work 35m, T+3h) (actual T+3h) `resources/js/common-migrate.js` (pure): `migrateCommon({ profileState, commonState })` → the patch to apply or null; `mergeProfiles`; `profilesPatch(keys, key, now)`. Wire both in `split-manager.js` (both stores' `onFirstLoad`). Tests `test/common-migrate.test.mjs`.
 
 ### Phase 3 — Verify (sonnet; stop line: driver part passes and breaks on demand; ends T+3h 45m)
 
@@ -124,3 +124,4 @@ Stop if creation fails.
 
 - 2026-11-18: written. Not started.
 - 2026-11-18: phase 0-1 on `feat/vp-common`: 0.1 gate passed, worktree made, node 1473/0. 1.1 `Layout.Common` + `CommonStateOption`; `@wt_common_state` is read for every connection between the state options and the marks (`show-options -gqv`, same marker split). 1.2 `TmuxSetCommonState = 'g'` (design said expected `'f'`, but `'f'` is `TmuxMarksAction`), 16 KB cap, JSON check, log and drop, `authWrite`; also named in `pkg/launch/traffic_log.go` `wsInput` (`ws:set-common-state`). Existing test edit (meaning changed: the common read joins the command list): `TestNoProfileReadsExactlyTheOldCommands` in `pkg/tmux/state_test.go` now expects the extra `@wt_common_state` read. New tests: layout common (unset, set, invalid, profiled and not), real-tmux round trip, write/cap/invalid/at-cap, read-only refusal frame, nonfatal case. go vet + go test ./... green.
+- 2026-11-18: phase 2 done: 2.1 `commonStore` singleton (`cacheKey: 'webtmux-common'`, `legacy: false`), `MSG.TmuxSetCommonState: 'g'` (also in `TMUX_MSG_TYPES`), second sender, `commonStore.load(layout.common, serverStart)` and `setReadOnly` in `split-manager.js` (additive lines). 2.2 sidebar reads and writes `sessionOrder` in `commonStore` and redraws on its changes. 2.3 `saveDir()`/`setSaveDir()` and `settings/toolbar.js` use `commonStore` section `save` field `dir`; registry deps and notify gain `commonStore`. 2.4 `resources/js/common-migrate.js` (`migrateCommon`, `mergeProfiles`, `profilesPatch`, plus `wireCommonState`, which `split-manager.js` calls with both stores; added so the wiring is node-testable with the real stores in both load orders). Existing test edit (meaning changed: the save directory moved stores): `test/settings-toolbar.test.mjs` builds a `commonStore` fake, the defaults/manager/bare cases read and write `save.dir` there, and one case added that the profile blob's `toolbar.saveDir` is not read. node 1473 -> 1484 pass, 0 fail.

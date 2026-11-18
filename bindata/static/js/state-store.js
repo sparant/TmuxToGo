@@ -656,3 +656,8 @@ function writeServerId(id) {
 
 // The single shared instance every component imports.
 export const stateStore = new StateStore({ profileKey: viewProfile.key });
+
+// The blob every view profile shares (option @wt_common_state, message TmuxSetCommonState):
+// the save directory, the session order and the list of profiles. Its own offline cache, no
+// profile suffix, and no old scattered keys to migrate.
+export const commonStore = new StateStore({ cacheKey: 'webtmux-common', legacy: false });

@@ -22,9 +22,10 @@ function fakeStore(init = {}) {
     },
   };
 }
-const make = ({ store = {}, manager = {} } = {}) => {
+const make = ({ store = {}, common = {}, manager = {} } = {}) => {
   const stateStore = fakeStore(store);
-  return { stateStore, s: createSettings({ groups: [toolbarGroup], deps: { stateStore, manager } }) };
+  const commonStore = fakeStore(common);
+  return { stateStore, commonStore, s: createSettings({ groups: [toolbarGroup], deps: { stateStore, commonStore, manager } }) };
 };
 
 test('the five entries: ids, kinds, scope, limits', () => {
@@ -44,7 +45,7 @@ test('defaults read as the toolbar reads them', () => {
   const v = s.snapshot().entries.map((x) => x.value);
   assert.deepEqual(v.slice(1), [d.showSession, d.trimName, false, '']);
   assert.ok(v[0] >= RECENTS_MIN && v[0] <= RECENTS_MAX);
-  const set = make({ store: { toolbar: { recentMax: 7, recentShowSession: true, recentTrimName: false, showBuild: true, saveDir: '/data' } } });
+  const set = make({ store: { toolbar: { recentMax: 7, recentShowSession: true, recentTrimName: false, showBuild: true, saveDir: '/ignored' } }, common: { save: { dir: '/data' } } });
   assert.deepEqual(set.s.snapshot().entries.map((x) => x.value), [7, true, false, true, '/data']);
 });
 
@@ -67,8 +68,9 @@ test('each entry writes its own field of the shared toolbar section, once', () =
 test('the save directory goes through the manager (which re-asks the server), trimmed', () => {
   const calls = [];
   const stateStore = fakeStore();
-  const manager = { setSaveDir(d) { calls.push(d); stateStore.patchSection('toolbar', { saveDir: d }); } };
-  const s = createSettings({ groups: [toolbarGroup], deps: { stateStore, manager } });
+  const commonStore = fakeStore();
+  const manager = { setSaveDir(d) { calls.push(d); commonStore.patchSection('save', { dir: d }); } };
+  const s = createSettings({ groups: [toolbarGroup], deps: { stateStore, commonStore, manager } });
   assert.equal(s.set('toolbar.saveDir', '  /data  '), true);
   assert.deepEqual(calls, ['/data']);
   assert.equal(s.get('toolbar.saveDir'), '/data');
@@ -77,7 +79,15 @@ test('the save directory goes through the manager (which re-asks the server), tr
   assert.equal(s.set('toolbar.saveDir', 'x'.repeat(SAVE_DIR_MAX + 1)), false);
   const bare = make();
   assert.equal(bare.s.set('toolbar.saveDir', '/srv'), true, 'without the manager, the store');
-  assert.deepEqual(bare.stateStore.writes, [{ toolbar: { saveDir: '/srv' } }]);
+  assert.deepEqual(bare.commonStore.writes, [{ save: { dir: '/srv' } }]);
+  assert.deepEqual(bare.stateStore.writes, [], 'nothing lands in the profile blob');
+});
+
+test('the save directory is read from the common store, never from the profile blob', () => {
+  const { s } = make({ store: { toolbar: { saveDir: '/old' } } });
+  assert.equal(s.get('toolbar.saveDir'), '');
+  const both = make({ store: { toolbar: { saveDir: '/old' } }, common: { save: { dir: '/new' } } });
+  assert.equal(both.s.get('toolbar.saveDir'), '/new');
 });
 
 test('values outside the limits are refused', () => {

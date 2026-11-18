@@ -117,6 +117,9 @@ export const MSG = {
   // Patch the scrollback marks kept in the tmux option @webtmux-marks (a write;
   // they come back on the layout push as layout.marks). See split-manager.js.
   TmuxMarksAction: 'f',
+  // Persist the blob every view profile shares (a write; it comes back on the layout push
+  // as layout.common). See commonStore in state-store.js.
+  TmuxSetCommonState: 'g',
 
   // Output (server -> client)
   Output: '1',
@@ -193,6 +196,7 @@ const TMUX_MSG_TYPES = new Set([
   MSG.TmuxSettingsRequest, MSG.TmuxSettingsAction,
   MSG.TmuxSetState, MSG.TmuxRefresh, MSG.TmuxSetSessionCmds,
   MSG.TmuxFindRequest, MSG.TmuxFindReveal,
+  MSG.TmuxSetCommonState,
 ]);
 
 // --- liveness heartbeat -------------------------------------------------------

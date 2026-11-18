@@ -9,7 +9,7 @@ import {
 import {
   sessionKey, windowKey, makePending, pendingWindow, pendingSession, prunePending,
 } from '../kill-pending.js';
-import { stateStore } from '../state-store.js';
+import { stateStore, commonStore } from '../state-store.js';
 import { clientStore } from '../client-store.js';
 import { workClass, workLabel, workTip, workBadge, workBadgeTip, workBadgeModes, nextBadgeMode } from '../stoplight.js';
 import { STOPLIGHT_CSS } from '../stoplight-dot.js';
@@ -1087,6 +1087,7 @@ class WebtmuxSidebar extends LitElement {
     // blob) changes them. Read-only apply — the StateStore `_applying` guard stops
     // these property writes from looping back into a patch.
     stateStore.subscribe(() => this._applySharedState());
+    commonStore.subscribe(() => this._applySharedState());
     // Type-ahead search state: the live filter phrase (typing in the focused panel
     // narrows the list and previews the first match). It has no expiry — see
     // _typeahead — so this is emptied only by an explicit clear or a panel close.
@@ -2976,7 +2977,7 @@ class WebtmuxSidebar extends LitElement {
     else if (after) to += 1;
     cur.splice(to, 0, dragName);
     this._sessionOrder = cur;
-    stateStore.patch({ sessionOrder: cur });
+    commonStore.patch({ sessionOrder: cur });
     this.requestUpdate();
   }
 
@@ -3519,10 +3520,10 @@ class WebtmuxSidebar extends LitElement {
 
 // The persisted webtmux-local session order (array of session names), or [] if
 // absent/corrupt. tmux itself has no session order, so this is a webtmux
-// preference for how the sidebar lists sessions — shared via @wt_state, so every
-// browser on this server sees the same order.
+// preference for how the sidebar lists sessions — shared via the common blob
+// (@wt_common_state), so every browser and view profile on this server sees the same order.
 function readSessionOrder() {
-  const v = stateStore.get('sessionOrder', []);
+  const v = commonStore.get('sessionOrder', []);
   return Array.isArray(v) ? v.filter((n) => typeof n === 'string') : [];
 }
 

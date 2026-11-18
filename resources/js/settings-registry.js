@@ -37,7 +37,7 @@
 //
 // The core (createSettings) is pure — no DOM, no store import of its own — so it
 // runs under node (test/settings-registry.test.mjs) with fake deps.
-import { stateStore } from './state-store.js';
+import { stateStore, commonStore } from './state-store.js';
 import { exposeGroup } from './settings/expose.js';
 import { sidebarGroup } from './settings/sidebar.js';
 import { previewGroup } from './settings/preview.js';
@@ -311,7 +311,8 @@ export function createSettings({ groups = GROUPS, deps = {} } = {}) {
 // The page's registry. Components import it, like stateStore: they are built
 // before anything could be injected. The shared store's subscription covers a
 // change made by any route, another browser included.
-export const settings = createSettings({ groups: GROUPS, deps: { stateStore } });
+export const settings = createSettings({ groups: GROUPS, deps: { stateStore, commonStore } });
 stateStore.subscribe(() => settings.notify());
+commonStore.subscribe(() => settings.notify());
 // The side|bottom choice lives in local storage; whoever flips it dispatches this.
 globalThis.addEventListener?.(BOTTOM_BAR_EVENT, () => settings.notify());

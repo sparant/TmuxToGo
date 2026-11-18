@@ -88,7 +88,9 @@ import { IS_MAC, chord } from './os.js';
 import { FONT_SIZE_DEFAULT, clampFontSize, loadFontSize, saveFontSize } from './font-size.js';
 import { fontStack, loadFontFamily, saveFontFamily } from './font-family.js';
 import { applyThemeCss, loadTheme, saveTheme, loadWeight, saveWeight, loadSpacing, saveSpacing, lookOptions } from './term-theme.js';
-import { stateStore } from './state-store.js';
+import { stateStore, commonStore } from './state-store.js';
+import { wireCommonState } from './common-migrate.js';
+import { viewProfile } from './view-profile.js';
 import { settings } from './settings-registry.js';
 import { windowGoneTest } from './window-gone.js';
 import { clientStore } from './client-store.js';
@@ -265,6 +267,9 @@ export class SplitManager {
     this.viewScope = pageScope({ hosted: this.hosted, instance: globalThis.__webtmuxHostInit?.profile?.instance });
     // …except over a swap it has not followed yet (view-identity.js mergeOwnView).
     if (this.viewId) stateStore.registerMerge(this._split.sectionName, mergeOwnView);
+    // The common blob: the `profiles` merge, this page's key in it, and the one-time copy of
+    // the session order and the save directory from the profile blob (common-migrate.js).
+    wireCommonState(stateStore, commonStore, viewProfile.key);
     // Off screen, as the host says (setAway): this view holds nothing (view-identity.js
     // sectionAway). And the last swap mark of its own section it followed (or found).
     this._away = false;
@@ -357,6 +362,7 @@ export class SplitManager {
     if (this.toolbar) this.toolbar.readOnly = ro;
     if (this.sidebar) this.sidebar.readOnly = ro;
     stateStore.setReadOnly(ro);
+    commonStore.setReadOnly(ro);
     if (ro) this.showNotice(READ_ONLY_NOTICE);
   }
 
@@ -555,6 +561,7 @@ export class SplitManager {
     // works — @wt_state is server-global — but the primary is always present and
     // console-synced). Its layout pushes carry the blob back; feed them in below.
     if (primary) stateStore.setSender((json) => unit.sendMessage(MSG.TmuxSetState, json));
+    if (primary) commonStore.setSender((json) => unit.sendMessage(MSG.TmuxSetCommonState, json));
     // A focus echoed back from the DOM while a reader is taken off a view that is
     // about to change window is no visit of the window going (goToWindowIn).
     unit.onFocus = (u) => this.focus(u, { quiet: this._passingThrough === u });
@@ -2822,6 +2829,7 @@ export class SplitManager {
     if (unit.primary) stateStore.load(unit.layout && unit.layout.state, unit.layout && unit.layout.serverStart, { from: unit.layout && unit.layout.stateFrom });
     // …and what other views show, at once: the landings below (a view's first window,
     // a restore) must not wait for the deferred re-read the store's subscriber queues.
+    if (unit.primary) commonStore.load(unit.layout && unit.layout.common, unit.layout && unit.layout.serverStart);
     if (unit.primary) this._refreshViews();
     // tmux moved this pane onto a window another view shows: trade after the fact.
     this._swapOnTmuxSwitch(unit);
@@ -4178,17 +4186,17 @@ export class SplitManager {
 
   // The save directory the user named when webtmux had none of its own (a
   // container that shares no directory with the machine tmux runs on — see
-  // save-target.js). Kept in the SHARED @wt_state rather than per browser: it is a
+  // save-target.js). Kept in the COMMON blob (@wt_common_state, every view profile) rather than per browser: it is a
   // fact about this deployment ("/workspace is the mounted one"), true for every
   // client on this tmux server, and worth answering once rather than per browser.
   saveDir() {
-    return String(stateStore.section('toolbar').saveDir || '');
+    return String(commonStore.section('save').dir || '');
   }
 
   // Remember (or clear) that directory and re-probe, so the dropdown immediately
   // shows the destination it produces — or the reason it was rejected.
   setSaveDir(dir) {
-    stateStore.patchSection('toolbar', { saveDir: String(dir || '').trim() });
+    commonStore.patchSection('save', { dir: String(dir || '').trim() });
     this.requestSaveInfo();
   }
 

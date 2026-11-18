@@ -19,7 +19,10 @@ export const readRecentMax = (deps) => clampRecentsMax(section(deps).recentMax);
 export const readShowSession = (deps) => labelPrefs(section(deps)).showSession;
 export const readTrimName = (deps) => labelPrefs(section(deps)).trimName;
 export const readShowBuild = (deps) => section(deps).showBuild === true;
-export const readSaveDir = (deps) => String(section(deps).saveDir || '');
+// The save directory is a fact about the machine tmux runs on, so it lives in the common
+// blob (every view profile), section `save`, field `dir`.
+const saveSection = (deps) => deps?.commonStore?.section?.('save') || {};
+export const readSaveDir = (deps) => String(saveSection(deps).dir || '');
 
 export const toolbarGroup = Object.freeze({
   id: 'toolbar',
@@ -80,7 +83,7 @@ export const toolbarGroup = Object.freeze({
         if (readSaveDir(deps) === dir) return true;
         const m = deps?.manager;
         if (typeof m?.setSaveDir === 'function') { m.setSaveDir(dir); return readSaveDir(deps) === dir; }
-        return patch(deps, { saveDir: dir }, false);
+        return deps?.commonStore?.patchSection?.('save', { dir }) === true;
       },
     },
   ],
