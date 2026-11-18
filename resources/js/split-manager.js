@@ -3103,8 +3103,12 @@ export class SplitManager {
   // hiding it brings every tab straight back. One source, shared by the render, the
   // cap, the keyboard walk and the drag-reorder, so they can never disagree about
   // which tabs exist.
+  // "Showing" means ON SCREEN (pins-visible.js): a pinned window the person cannot see
+  // — the split's panel half on another panel, a closed full-screen grid, a bar that is
+  // not drawn — keeps its tab.
   previewedWindowIds() {
-    return new Set(this.pip?.windowIds?.() || []);
+    const pip = this.pip;
+    return new Set((pip?.visibleWindowIds ? pip.visibleWindowIds() : pip?.windowIds?.()) || []);
   }
 
   // The strip as the user sees it. Everything that talks about "the tabs" — the

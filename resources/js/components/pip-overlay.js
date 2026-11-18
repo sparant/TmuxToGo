@@ -66,6 +66,7 @@ import { pinnedGrid, pageKeeping } from '../pinned-grid.js';
 import { pageCount, clampPage, tileBox, pageAt, dotsPanScroll, TAP_PX } from '../last-used.js';
 import { pointerOrigin } from '../pointer-origin.js';
 import { bindGrip } from '../touch-drag.js';
+import { visiblePinnedIds } from '../pins-visible.js';
 import { xtermTheme, loadTheme } from '../term-theme.js';
 import {
   terminalContentBox, cropBox, fitTransform, CropTracker, sameBox,
@@ -744,6 +745,29 @@ export class WebtmuxPip extends LitElement {
   // Every window in the set, drawn or tucked away (the sidebar's pins).
   allWindowIds() { return this._wins.map((w) => w.windowId); }
 
+  // The pinned windows whose tile is ON SCREEN right now (pins-visible.js): the ones
+  // the recents strip leaves out. The bar and each corner box are measured as drawn.
+  visibleWindowIds() {
+    const shown = (el) => {
+      if (!el) return false;
+      const r = el.getBoundingClientRect();
+      if (!(r.width > 0 && r.height > 0)) return false;
+      if (r.right <= 0 || r.bottom <= 0 || r.left >= (globalThis.innerWidth || 0) || r.top >= (globalThis.innerHeight || 0)) return false;
+      const cs = getComputedStyle(el);
+      return cs.display !== 'none' && cs.visibility !== 'hidden';
+    };
+    const root = this.renderRoot;
+    return visiblePinnedIds({
+      wins: this._wins,
+      placement: this.placement,
+      full: this._fullOn,
+      fullOpen: !!this._fullOpen,
+      hidden: !this._drawn,
+      barShown: shown(root?.querySelector('.bar.on')),
+      cornerShown: (c) => shown(root?.querySelector(`.pipbox.on[corner="${c}"]`)),
+    });
+  }
+
   // Drawn unless tucked away — and always in a native host's panel region, where
   // showing the preview is the split's own choice: it never touches the hidden flag
   // (which is the person's, and shared through the store), so the preview is tucked
@@ -1075,6 +1099,11 @@ export class WebtmuxPip extends LitElement {
   }
 
   updated(changed) {
+    // What is on screen may have changed (the bar hidden or shown, a corner box, the
+    // region switched to another panel, the grid opened): let the recents strip know,
+    // so a pinned window it stood down for comes back — or goes — at once.
+    const sig = this.visibleWindowIds().join(' ');
+    if (sig !== this._visibleSig) { this._visibleSig = sig; this.manager?._refreshToolbar?.(); }
     // A new surface rebuilds every tile (see _syncTiles): prime fresh captures.
     if (changed?.has('placement') && changed.get('placement') !== undefined && this._on) {
       this.cache?.request(this._wins.map((w) => w.windowId), true);

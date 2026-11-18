@@ -325,6 +325,12 @@ Pieces:
   tiles reorder in the bar (scrolling it at the screen's edge) and come back from a
   corner, a tap on a tile's body never drags; PART=sidebar|strip|pinned; BREAK=1 never
   sends the pump's dragstart and the drag checks fail),
+  `verify-recents-pins.js` (the strip leaves out only pinned windows ON SCREEN,
+  pins-visible.js: hosted closed — the full-screen grid closed keeps the tab, opened
+  stands it down; hosted split — the region on Pinned stands it down, on Windows / Last
+  used / nothing brings it back; desktop — the bar shows them (omitted), hidden brings
+  them back, a corner box keeps its window out; live within 700 ms, the other tabs'
+  order kept; BREAK=1 asks the old "is the preview drawn" and the split checks fail),
   `verify-touch-no-tips.js` (a tap never opens a hover hint — except a recents tab's own
   tap hint, the one tap-to-hover surface: real CDP taps at phone
   sizes on the sidebar's session|all switch (fold panel region and floating sidebar),
