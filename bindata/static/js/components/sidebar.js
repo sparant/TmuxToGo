@@ -1025,6 +1025,9 @@ class WebtmuxSidebar extends LitElement {
       onConfirm: (key, el) => this._onArmConfirm(key, el),
       onDisarm: (key) => this._onDisarm(key),
       elementFor: (key) => this._armEl(key),
+      // Window rows and session tabs: a tap selects at once, a touch-and-hold is the
+      // hover (tap-hover.js). The rest (+, buffers, marks) keep tap to arm, tap to confirm.
+      selectOnTap: (key) => key.startsWith('w\n') || key.startsWith('s\n'),
     });
     // Collapsed is per-client viewport state (a reload restores YOUR collapse, it
     // must not leak to other browsers) → ClientStore, not the shared blob. With no
@@ -1819,8 +1822,8 @@ class WebtmuxSidebar extends LitElement {
     // "select again to …, tap anywhere else to dismiss".
     const more = 'pin, × and "⋯" act on it';
     const off = 'tap anywhere else to dismiss';
-    if (kind === 'w') return `${name}\n\nPreview — select again to switch${this.full ? ' (and close the list)' : ''}, ${off} · ${more} · drag the dots to move it`;
-    if (kind === 's') return `session ${a}\n\nSelect again to switch to it, ${off} · × and "⋯" act on it · drag the dots to move it`;
+    if (kind === 'w') return `${name}\n\nPreview — tap to switch${this.full ? ' (and close the list)' : ''}, ${off} · ${more} · drag the dots to move it`;
+    if (kind === 's') return `session ${a}\n\nTap to switch to it, ${off} · × and "⋯" act on it · drag the dots to move it`;
     if (kind === 'p') return `${name}\n\nSelect again to open a new window with this command, ${off} · "⋯" to edit`;
     if (kind === 'm') return `${name}\n\nPreview — select again to keep it, ${off} · × and "⋯" act on it`;
     return `${name}\n\nPreview — select again to put it on the clipboard, ${off} · × and "⋯" act on it`;

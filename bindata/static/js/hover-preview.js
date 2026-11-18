@@ -145,7 +145,7 @@ export class HoverPreview {
     if (this._leaveTimer) { clearTimeout(this._leaveTimer); this._leaveTimer = null; }
     // Which input started it decides the region's label (index.html): a tap (an
     // immediate preview is always a tap's) or a finger last on the screen, else a mouse.
-    this._how = immediate || pointerOrigin.last === 'touch' ? 'touch' : 'mouse';
+    this._how = immediate ? 'hold' : pointerOrigin.last === 'touch' ? 'touch' : 'mouse';
     if (this._held?.unit?.region?.dataset) this._held.unit.region.dataset.previewHow = this._how;
     const was = this._target;
     this._target = { windowId, session, unit: unit || null, source };

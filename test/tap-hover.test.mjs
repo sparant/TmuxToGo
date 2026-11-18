@@ -96,3 +96,27 @@ test('preview-dismiss leaves a tap-held recents preview to the strip', () => {
   assert.equal(dismissAction({ pointerType: 'touch', isPrimary: true, showing: true, thumb: false, owned: true }), 'pass');
   assert.equal(dismissAction({ pointerType: 'touch', isPrimary: true, showing: true, thumb: false, owned: false }), 'dismiss');
 });
+
+import { classifyPress, selectTapAction, HOLD_MS } from '../resources/js/tap-hover.js';
+
+test('classifyPress: tap, hold and move', () => {
+  assert.equal(classifyPress({ ms: 80 }), 'tap');
+  assert.equal(classifyPress({ ms: HOLD_MS - 1 }), 'tap');
+  assert.equal(classifyPress({ ms: HOLD_MS }), 'hold');
+  assert.equal(classifyPress({ ms: 2000, dx: 3, dy: 3 }), 'hold');
+  assert.equal(classifyPress({ ms: 80, dx: TAP_SLOP_PX + 1 }), 'move');
+  assert.equal(classifyPress({ ms: 900, dy: -(TAP_SLOP_PX + 1) }), 'move');
+  assert.equal(classifyPress({ ms: 80, scrolled: 12 }), 'move');
+  assert.equal(classifyPress({ ms: 80, fingers: 2 }), 'move');
+  assert.ok(HOLD_MS >= 400 && HOLD_MS <= 500);
+});
+
+test('selectTapAction: a tap on an item always selects; elsewhere ends a hold', () => {
+  assert.equal(selectTapAction({ current: '', tab: 'a' }), 'commit');
+  assert.equal(selectTapAction({ current: 'a', tab: 'a' }), 'commit');
+  assert.equal(selectTapAction({ current: 'a', tab: 'b' }), 'commit');
+  assert.equal(selectTapAction({ current: 'a' }), 'cancel');
+  assert.equal(selectTapAction({}), 'pass');
+  assert.equal(selectTapAction({ current: 'a', more: true }), 'cancel-pass');
+  assert.equal(selectTapAction({ more: true }), 'pass');
+});

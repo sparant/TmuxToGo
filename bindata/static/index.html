@@ -520,6 +520,11 @@
     .region.previewing[data-preview-how="touch"]::after {
       content: 'preview — select again to switch, tap anywhere else to dismiss';
     }
+    /* A touch-and-hold on a recents tab or a windows-list row (tap-hover.js HOLD_MS):
+       a plain tap there already switched, so a held preview says tap to switch. */
+    .region.previewing[data-preview-how="hold"]::after {
+      content: 'preview — tap to switch, tap anywhere else to dismiss';
+    }
     /* Where a capture taken for a mark reads without being shown
        (SplitManager._captureShelf): in the page, out of sight. */
     .capture-shelf {

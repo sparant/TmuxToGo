@@ -37,7 +37,7 @@ import { GLOW_CSS, SOURCE, glows } from '../preview-glow.js';
 import { STOPLIGHT_CSS } from '../stoplight-dot.js';
 import { Tip, TIP_CSS } from '../tooltip.js';
 import { pointerOrigin } from '../pointer-origin.js';
-import { isTap, stripTapAction, outsideAction } from '../tap-hover.js';
+import { classifyPress, selectTapAction, outsideAction, HOLD_MS, TAP_SLOP_PX } from '../tap-hover.js';
 import { spendTouch } from '../preview-dismiss.js';
 import { bindGrip } from '../touch-drag.js';
 import { saveHint } from '../save-target.js';
@@ -3660,7 +3660,26 @@ class WebtmuxToolbar extends LitElement {
       at: performance.now(), scroll: tabs.scrollLeft,
       key: i >= 0 && this.recent[i] ? this._key(this.recent[i]) : '',
       more: path.some((n) => n?.classList?.contains('strip-more')),
+      held: false, timer: 0,
     };
+    // A still finger held down is the hover (select-on-tap, hover-on-hold: tap-hover.js).
+    const s = this._stripTouch;
+    if (s.key && !s.more && !s.close) {
+      s.timer = setTimeout(() => this._onStripHold(s, tabs), HOLD_MS);
+    }
+  }
+
+  // The finger has stayed put for HOLD_MS: show the tab's hover (preview, hint, × and
+  // grip) and mark the touch held, so its lift selects nothing.
+  _onStripHold(s, tabs) {
+    s.timer = 0;
+    if (this._stripTouch !== s) return;
+    if (classifyPress({ dx: s.dx, dy: s.dy, ms: HOLD_MS, scrolled: tabs.scrollLeft - s.scroll, fingers: s.fingers }) !== 'hold') return;
+    const i = this.recent.findIndex((w) => this._key(w) === s.key);
+    if (i < 0) return;
+    s.held = true;
+    this._tapAt = performance.now();
+    this._tapHover(tabs.querySelectorAll('.rtab:not(.spare)')[i], this.recent[i]);
   }
 
   _onStripTouchMove(e) {
@@ -3671,20 +3690,34 @@ class WebtmuxToolbar extends LitElement {
     if (!t) return;
     s.dx = Math.max(s.dx, Math.abs(t.clientX - s.x));
     s.dy = Math.max(s.dy, Math.abs(t.clientY - s.y));
+    if (s.timer && (s.dx > TAP_SLOP_PX || s.dy > TAP_SLOP_PX || s.fingers > 1)) { clearTimeout(s.timer); s.timer = 0; }
   }
 
   _onStripTouchEnd(e) {
     const s = this._stripTouch;
     if (!s || e.touches.length) return;
     this._stripTouch = null;
+    clearTimeout(s.timer);
+    // The lift of a hold: the hover is up, and the lift does nothing else.
+    if (s.held) { if (e.cancelable) e.preventDefault(); this._tapAt = performance.now(); return; }
     const t = e.changedTouches?.[0];
     if (t) {
       s.dx = Math.max(s.dx, Math.abs(t.clientX - s.x));
       s.dy = Math.max(s.dy, Math.abs(t.clientY - s.y));
     }
     const tabs = e.currentTarget;
-    const tap = isTap({ dx: s.dx, dy: s.dy, ms: performance.now() - s.at, scrolled: tabs.scrollLeft - s.scroll, fingers: s.fingers });
-    if (!tap) { this._retipSoon(); return; }   // a pan, a pinch or a hold: none of ours
+    const press = classifyPress({ dx: s.dx, dy: s.dy, ms: performance.now() - s.at, scrolled: tabs.scrollLeft - s.scroll, fingers: s.fingers });
+    if (press === 'hold' && s.key && !s.more && !s.close) {
+      // A hold whose timer was late: it is the hover all the same.
+      const hi = this.recent.findIndex((w) => this._key(w) === s.key);
+      if (hi >= 0) {
+        if (e.cancelable) e.preventDefault();
+        this._tapAt = performance.now();
+        this._tapHover(tabs.querySelectorAll('.rtab:not(.spare)')[hi], this.recent[hi]);
+        return;
+      }
+    }
+    if (press !== 'tap') { this._retipSoon(); return; }   // a pan, a pinch or a long hold: none of ours
     // A press something else already spent (an open menu or question closing on it,
     // a preview dismissal) stopped its pointerdown at the window: not ours either.
     if (!(this._stripDownAt >= s.at - 300)) return;
@@ -3696,7 +3729,7 @@ class WebtmuxToolbar extends LitElement {
       if (w) this._tapClose(w);
       return;
     }
-    const act = stripTapAction({ current: this._tapKey, tab: s.key, more: s.more });
+    const act = selectTapAction({ current: this._tapKey, tab: s.key, more: s.more });
     if (act === 'pass') return;
     if (act === 'cancel-pass') { this._tapCancel(); return; }   // the "⋯" still opens
     // Ours: no compat mouse events, no click, no focus.
@@ -3706,8 +3739,7 @@ class WebtmuxToolbar extends LitElement {
     const i = this.recent.findIndex((w) => this._key(w) === s.key);
     const w = i >= 0 ? this.recent[i] : null;
     if (!w) return;
-    if (act === 'commit') { this._tapCommit(w); return; }
-    this._tapHover(tabs.querySelectorAll('.rtab:not(.spare)')[i], w);
+    this._tapCommit(w);   // select on tap; the hover is a hold's (tap-hover.js)
   }
 
   // The tapped tab's grip: a finger on it drags the tab exactly as a mouse does
@@ -3864,8 +3896,8 @@ class WebtmuxToolbar extends LitElement {
     const what = w.active
       ? `The ${noun} you are on.\n\nTap anywhere else to dismiss · × takes it out of Recent · drag the dots to move it`
       : w.elsewhere
-        ? `On screen in another view — select again to bring it into the focused view (the two views trade windows), tap anywhere else to dismiss · × takes it out of Recent · drag the dots to move it`
-        : `Preview — select again to switch, tap anywhere else to dismiss · × takes it out of Recent · drag the dots to move it`;
+        ? `On screen in another view — tap to bring it into the focused view (the two views trade windows), tap anywhere else to dismiss · × takes it out of Recent · drag the dots to move it`
+        : `Preview — tap to switch, tap anywhere else to dismiss · × takes it out of Recent · drag the dots to move it`;
     return `${full}\n\n${what}` + (isWindow && w.alert ? '\n' + alertTip(w.alert) : '');
   }
 
@@ -5131,7 +5163,8 @@ class WebtmuxToolbar extends LitElement {
         @touchstart=${{ handleEvent: (e) => this._onStripTouchStart(e), passive: true }}
         @touchmove=${{ handleEvent: (e) => this._onStripTouchMove(e), passive: true }}
         @touchend=${{ handleEvent: (e) => this._onStripTouchEnd(e), passive: false }}
-        @touchcancel=${() => { this._stripTouch = null; this._retipSoon(); }}
+        @touchcancel=${() => { clearTimeout(this._stripTouch?.timer); this._stripTouch = null; this._retipSoon(); }}
+        @contextmenu=${(e) => { if (performance.now() - this._stripDownAt < 1500) e.preventDefault(); }}
         @dragover=${(e) => this._onStripDragOver(e)}
         @dragleave=${(e) => this._onStripDragLeave(e)}
         @drop=${(e) => this._onStripDrop(e)}

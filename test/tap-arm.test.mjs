@@ -9,7 +9,7 @@ globalThis.window = {
 };
 const { TapArm } = await import('../resources/js/tap-arm.js');
 
-function setup() {
+function setup(extra = {}) {
   const handlers = {};
   const root = {
     addEventListener: (t, f) => { handlers[t] = f; },
@@ -24,6 +24,7 @@ function setup() {
     onConfirm: (k, el) => { log.push(`confirm ${k}`); el.click(); },
     onDisarm: (k) => log.push(`disarm ${k}`),
     elementFor: (k) => els[k] || null,
+    ...extra,
   });
   arm.attach(root);
   // One touch: pointerdown, touchstart at (x,y), optional move, touchend.
@@ -35,7 +36,7 @@ function setup() {
     handlers.touchend(ev);
     return ev;
   };
-  return { arm, els, log, touch, root };
+  return { arm, els, log, touch, root, handlers };
 }
 
 test('a tap arms, a second tap on it confirms (its click runs), nothing by time', () => {
@@ -96,3 +97,72 @@ test('Escape disarms', () => {
   for (const f of winListeners.keydown) f({ key: 'Escape', preventDefault() {}, stopPropagation() {} });
   assert.equal(arm.key, '');
 });
+
+// ---- select on tap, hover on hold (selectOnTap) ----------------------------------------
+
+const selA = { selectOnTap: (k) => k === 'a' };
+
+test('selectOnTap: a single tap selects at once and arms nothing', () => {
+  const { arm, touch, els, log } = setup(selA);
+  const e = touch(['a']);
+  assert.equal(els.a.clicks, 1);
+  assert.equal(arm.key, '');
+  assert.equal(e.defaultPrevented, true);
+  assert.deepEqual(log, ['confirm a']);
+});
+
+test('selectOnTap: an item that is not select-on-tap still arms on the first tap', () => {
+  const { arm, touch, els } = setup(selA);
+  touch(['b']);
+  assert.equal(arm.key, 'b');
+  assert.equal(els.b.clicks, 0);
+});
+
+test('selectOnTap: a hold arms (hover) and its lift selects nothing', async () => {
+  const { arm, handlers, els, log } = holdSetup();
+  handlers.pointerdown({ pointerType: 'touch' });
+  handlers.touchstart({ touches: [{ clientX: 10, clientY: 10 }], composedPath: () => ['a'] });
+  await new Promise((r) => setTimeout(r, 520));
+  assert.equal(arm.key, 'a');
+  const ev = { touches: [], changedTouches: [{ clientX: 10, clientY: 10 }], cancelable: true, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+  handlers.touchend(ev);
+  assert.equal(ev.defaultPrevented, true);
+  assert.equal(els.a.clicks, 0);
+  assert.deepEqual(log, ['arm a']);
+  // from there a tap on the item selects, a tap elsewhere would dismiss
+  handlers.pointerdown({ pointerType: 'touch' });
+  handlers.touchstart({ touches: [{ clientX: 10, clientY: 10 }], composedPath: () => ['a'] });
+  handlers.touchend({ ...ev, defaultPrevented: false, preventDefault() {} });
+  assert.equal(els.a.clicks, 1);
+  assert.equal(arm.key, '');
+});
+
+test('selectOnTap: a finger that moves before the hold never arms', async () => {
+  const { arm, handlers } = holdSetup();
+  handlers.pointerdown({ pointerType: 'touch' });
+  handlers.touchstart({ touches: [{ clientX: 10, clientY: 10 }], composedPath: () => ['a'] });
+  handlers.touchmove({ touches: [{ clientX: 10, clientY: 40 }] });
+  await new Promise((r) => setTimeout(r, 520));
+  assert.equal(arm.key, '');
+  handlers.touchend({ touches: [], changedTouches: [{ clientX: 10, clientY: 40 }], cancelable: true, preventDefault() {} });
+  assert.equal(arm.key, '');
+});
+
+test('selectOnTap: after a hold on a, a tap on b selects b and puts a away', async () => {
+  const { arm, handlers, els } = holdSetup({ selectOnTap: () => true });
+  handlers.pointerdown({ pointerType: 'touch' });
+  handlers.touchstart({ touches: [{ clientX: 10, clientY: 10 }], composedPath: () => ['a'] });
+  await new Promise((r) => setTimeout(r, 520));
+  handlers.touchend({ touches: [], changedTouches: [{ clientX: 10, clientY: 10 }], cancelable: true, preventDefault() {} });
+  handlers.pointerdown({ pointerType: 'touch' });
+  handlers.touchstart({ touches: [{ clientX: 10, clientY: 10 }], composedPath: () => ['b'] });
+  handlers.touchend({ touches: [], changedTouches: [{ clientX: 10, clientY: 10 }], cancelable: true, preventDefault() {} });
+  assert.equal(els.b.clicks, 1);
+  assert.equal(arm.key, '');
+});
+
+function holdSetup(extra = selA) {
+  const s = setup(extra);
+  // setup() hides its handlers; re-derive them through a fresh attach we can see.
+  return { ...s, handlers: s.handlers };
+}

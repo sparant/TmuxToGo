@@ -533,13 +533,13 @@ test('without immediate the first preview still waits out the dwell (mouse uncha
   assert.equal(a.held, true);
 });
 
-test('the region says which input started the preview: a tap (immediate) or a mouse', async (t) => {
+test('the region says which input started the preview: a hold (immediate) or a mouse', async (t) => {
   const a = fakeUnit('@1');
   const mgr = fakeManager([a]);
   const hp = controller(mgr, t);
   hp.enter('@9', '', null, 'recents', { immediate: true });
   await settle(30);
-  assert.equal(a.region.dataset.previewHow, 'touch');
+  assert.equal(a.region.dataset.previewHow, 'hold');
   hp.cancel();
   hp.enter('@8', '', null, 'recents');
   await settle(300);

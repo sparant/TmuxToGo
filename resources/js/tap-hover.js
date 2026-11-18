@@ -70,3 +70,32 @@ export function outsideAction({ current = '', pointerType = '', isPrimary = true
   if (more || pointerType !== 'touch' || !isPrimary) return 'cancel-pass';
   return 'cancel';
 }
+
+// ---- Select on tap, hover on hold (the recents strip and the windows list) -----------
+//
+// 2026-11-18: the two-tap idiom made quick switching slow, so on THESE two surfaces a
+// single tap selects at once, and the hover — preview, hint, × and grip — is a
+// touch-and-hold. (Exposé, Pinned and Last used keep tap to preview, tap again to
+// select, with the functions above.)
+
+// How long a still finger must stay down for it to be a hold, in ms.
+export const HOLD_MS = 450;
+
+/** What a press is. `dx`/`dy` the largest drift seen, `ms` how long it was down (so
+ *  far), `scrolled` how far the list moved under it, `fingers` the most fingers seen.
+ *  → 'move' (a pan, a pinch, a scroll) | 'hold' (still, down for HOLD_MS) | 'tap'. */
+export function classifyPress({ dx = 0, dy = 0, ms = 0, scrolled = 0, fingers = 1 } = {}) {
+  if (fingers !== 1) return 'move';
+  if (Math.abs(dx) > TAP_SLOP_PX || Math.abs(dy) > TAP_SLOP_PX) return 'move';
+  if (Math.abs(scrolled) >= 1) return 'move';
+  return ms >= HOLD_MS ? 'hold' : 'tap';
+}
+
+/** What a finished TAP does on a select-on-tap surface. Like stripTapAction, except a
+ *  tap on an item always selects it ('commit'), held or not; the strip between items,
+ *  or anywhere else, still ends a hold and is spent. */
+export function selectTapAction({ current = '', tab = '', more = false } = {}) {
+  if (more) return current ? 'cancel-pass' : 'pass';
+  if (tab) return 'commit';
+  return current ? 'cancel' : 'pass';
+}

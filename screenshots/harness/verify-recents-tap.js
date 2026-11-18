@@ -1,5 +1,8 @@
-// Verification driver: tap to hover on the recents strip (tap-hover.js, toolbar.js
-// "tap to hover").
+// Verification driver: select on tap, hover on touch-and-hold, on the recents strip
+// (tap-hover.js, toolbar.js). 2026-11-18: a single tap switches at once; a ~450 ms hold
+// is the hover (preview, mark, hint, × and grip) — what the first tap used to be. The
+// steps below that say "hold" are the old "tap" steps; a tap on a held tab switches.
+// (The history that follows is the 2026-11-17 two-tap form this grew from.)
 //
 // The report (2026-11-17, iPhone app): "a single tap outlines the recent - it doesn't
 // preview or give tooltips during this state. it just pauses and eventually commits.
@@ -124,6 +127,7 @@ const tabAt = (page, id) => page.evaluate((id) => {
   return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
 }, id);
 
+const holdMs = 650;
 const tap = async (cdp, p, hold = 80) => {
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: p.x, y: p.y }] });
   await sleep(hold);
@@ -159,6 +163,7 @@ async function visit(page, id) {
   await sleep(400);
 }
 
+const hold = (cdp, p) => tap(cdp, p, holdMs);
 const previewing = (id) => (s) => s.hover === id && s.drawn && s.mine && s.tip.includes(s.name) && s.tapped === 1;
 const idle = (s) => !s.hover && !s.drawn && !s.tapped && !s.tip;
 
@@ -179,35 +184,48 @@ async function touchPart(browser, label, opts, profile) {
   const [A, B] = others;
   const reset = () => page.evaluate(() => { window.__ev.mouse.length = 0; window.__ev.touchend.length = 0; });
 
-  // 1. tap → preview + mark + hint, held, nothing switches.
+  // 0. a single tap switches at once: no preview, no mark, no hint left.
   await reset();
   let p = await tabAt(page, A);
   await sleep(200);
   await tap(cdp, p);
-  let r = await until(page, A, previewing(A), 1500);
-  check(`${label}: a tap on a tab previews its window, marks the tab and shows its hint within 300 ms`,
+  let r = await until(page, A, (x) => x.cur === A && idle(x), 1500);
+  check(`${label}: a single tap on a tab switches to its window at once (within 600 ms), nothing left held`,
+    r.ms >= 0 && r.ms <= 600, `${r.ms} ms ${JSON.stringify({ ...r.s, tipFull: undefined })}`);
+  check(`${label}: …and the tap's touchend was cancelled with no compat mouse event`,
+    r.s.prevented.length === 1 && r.s.prevented[0] === true && r.s.mouse === 0, `prevented=${JSON.stringify(r.s.prevented)} mouse=${r.s.mouse}`);
+  await visit(page, home);
+  await sleep(400);
+
+  // 1. hold → preview + mark + hint, held, nothing switches (not on the lift either).
+  await reset();
+  p = await tabAt(page, A);
+  await sleep(200);
+  await hold(cdp, p);
+  r = await until(page, A, previewing(A), 1500);
+  check(`${label}: a hold on a tab previews its window, marks the tab and shows its hint within 300 ms`,
     r.ms >= 0 && r.ms <= 300, `${r.ms} ms ${JSON.stringify({ ...r.s, tipFull: undefined })}`);
-  check(`${label}: the hint speaks of tapping`, /select again to switch, tap anywhere else to dismiss/.test(r.s.tipFull), JSON.stringify(r.s.tipFull));
+  check(`${label}: the hint says tap to switch, tap anywhere else to dismiss`, /Preview — tap to switch, tap anywhere else to dismiss/.test(r.s.tipFull), JSON.stringify(r.s.tipFull));
   await sleep(3000);
   let s = await look(page, A);
   check(`${label}: 3 s later the preview, mark and hint are all still up and nothing switched`,
     previewing(A)(s) && s.cur === home, JSON.stringify({ ...s, tipFull: undefined }));
-  check(`${label}: the tap's touchend was cancelled and no mouse event or click reached the page`,
+  check(`${label}: the hold's touchend was cancelled and no mouse event or click reached the page`,
     s.prevented.length === 1 && s.prevented[0] === true && s.mouse === 0, `prevented=${JSON.stringify(s.prevented)} mouse=${s.mouse}`);
 
-  // 2. tap another tab → the preview moves.
+  // 2. hold another tab → the preview moves.
   p = await tabAt(page, B);
   await sleep(200);
-  await tap(cdp, p);
+  await hold(cdp, p);
   r = await until(page, B, previewing(B), 1500);
-  check(`${label}: a tap on another tab moves the preview, mark and hint there within 300 ms`,
+  check(`${label}: a hold on another tab moves the preview, mark and hint there within 300 ms`,
     r.ms >= 0 && r.ms <= 300 && r.s.cur === home, `${r.ms} ms ${JSON.stringify({ ...r.s, tipFull: undefined })}`);
 
   // 3. tap it again → commit.
   p = await tabAt(page, B);
   await tap(cdp, p);
   r = await until(page, B, (x) => x.cur === B && idle(x), 1500);
-  check(`${label}: a second tap on the previewed tab switches to it; preview, mark and hint gone`,
+  check(`${label}: a tap on the held tab switches to it; preview, mark and hint gone`,
     r.ms >= 0, `${r.ms} ms ${JSON.stringify({ ...r.s, tipFull: undefined })}`);
   await sleep(600);
   const home2 = B;
@@ -215,9 +233,9 @@ async function touchPart(browser, label, opts, profile) {
   // 4. tap a tab, then the terminal → cancel; the terminal sees nothing.
   p = await tabAt(page, A);
   await sleep(200);
-  await tap(cdp, p);
+  await hold(cdp, p);
   r = await until(page, A, previewing(A), 1500);
-  check(`${label}: (tap off) the tab previews first`, r.ms >= 0, JSON.stringify({ ...r.s, tipFull: undefined }));
+  check(`${label}: (tap off) the tab previews first (held)`, r.ms >= 0, JSON.stringify({ ...r.s, tipFull: undefined }));
   const term = await page.evaluate(() => {
     const u = window.splitManager.focusedUnit;
     const reg = u.region;
@@ -243,7 +261,7 @@ async function touchPart(browser, label, opts, profile) {
   // 5. tap a tab, then Escape → cancel.
   p = await tabAt(page, A);
   await sleep(200);
-  await tap(cdp, p);
+  await hold(cdp, p);
   r = await until(page, A, previewing(A), 1500);
   await page.keyboard.press('Escape');
   r = await until(page, A, idle, 1000);
@@ -270,7 +288,7 @@ async function touchPart(browser, label, opts, profile) {
 
   p = await tabAt(page, A);
   await sleep(200);
-  await tap(cdp, p);
+  await hold(cdp, p);
   r = await until(page, A, previewing(A), 1500);
   const pp = await tabAt(page, A);
   await drag(cdp, pp, { x: pp.x + (pp.x > 190 ? -120 : 120), y: pp.y });
@@ -322,7 +340,7 @@ async function touchPart(browser, label, opts, profile) {
 
   p = await tabAt(page, A);
   await sleep(200);
-  await tap(cdp, p);
+  await hold(cdp, p);
   r = await until(page, A, previewing(A), 1500);
   m = await more();
   await sleep(300);

@@ -18,7 +18,7 @@
 // would start a mouse hover) nor its click; a confirm runs the item's click itself.
 // A mouse is untouched: it sends no touch events.
 
-import { isTap, stripTapAction, outsideAction } from './tap-hover.js';
+import { isTap, stripTapAction, classifyPress, selectTapAction, outsideAction, HOLD_MS, TAP_SLOP_PX } from './tap-hover.js';
 import { spendTouch } from './preview-dismiss.js';
 
 export class TapArm {
@@ -30,6 +30,8 @@ export class TapArm {
    * @param {(key: string, el: Element) => void} o.onConfirm
    * @param {(key: string) => void} o.onDisarm
    * @param {(key: string) => Element|null} o.elementFor  the item's element now (after a re-render)
+   * @param {(key: string) => boolean} [o.selectOnTap]  items for which a tap selects at once and
+   *   the arm (hover) is a touch-and-hold instead (tap-hover.js selectTapAction)
    */
   constructor(o) {
     this.o = o;
@@ -40,9 +42,11 @@ export class TapArm {
     this._onStart = (e) => this._start(e);
     this._onMove = (e) => this._move(e);
     this._onEnd = (e) => this._end(e);
-    this._onCancelTouch = () => { this._touch = null; };
+    this._onCancelTouch = () => { clearTimeout(this._touch?.timer); this._touch = null; };
     this._onDown = (e) => { if (e.pointerType === 'touch') this._downAt = performance.now(); };
     this._onOutside = (e) => this._outside(e);
+    // A long press may raise the system menu: not on an item a hold arms.
+    this._onCtx = (e) => { if (performance.now() - this._downAt < 1500 && this.o.item(e.composedPath?.() || [])) e.preventDefault(); };
     this._onKey = (e) => {
       if (e.key !== 'Escape' || !this.key) return;
       this.disarm();
@@ -63,6 +67,7 @@ export class TapArm {
     root.addEventListener('touchmove', this._onMove, { passive: true });
     root.addEventListener('touchend', this._onEnd, { passive: false });
     root.addEventListener('touchcancel', this._onCancelTouch);
+    root.addEventListener('contextmenu', this._onCtx);
   }
 
   detach() {
@@ -73,6 +78,7 @@ export class TapArm {
       r.removeEventListener('touchmove', this._onMove, { passive: true });
       r.removeEventListener('touchend', this._onEnd, { passive: false });
       r.removeEventListener('touchcancel', this._onCancelTouch);
+      r.removeEventListener('contextmenu', this._onCtx);
     }
     this._root = null;
     this.disarm();
@@ -116,8 +122,24 @@ export class TapArm {
     const hit = this.o.item(path);
     this._touch = {
       x: t.clientX, y: t.clientY, dx: 0, dy: 0, fingers: 1, at: performance.now(),
-      key: hit?.key || '', control: this.o.control(path),
+      key: hit?.key || '', control: this.o.control(path), held: false, timer: 0,
     };
+    const s = this._touch;
+    if (s.key && !s.control && this.o.selectOnTap?.(s.key)) {
+      s.timer = setTimeout(() => this._hold(s), HOLD_MS);
+    }
+  }
+
+  // A still finger has stayed down for HOLD_MS on a select-on-tap item: arm it (its
+  // hover), and let the lift do nothing else.
+  _hold(s) {
+    s.timer = 0;
+    if (this._touch !== s) return;
+    if (classifyPress({ dx: s.dx, dy: s.dy, ms: HOLD_MS, fingers: s.fingers }) !== 'hold') return;
+    const el = this.o.elementFor(s.key);
+    if (!el) return;
+    s.held = true;
+    this.arm(s.key, el);
   }
 
   _move(e) {
@@ -128,18 +150,30 @@ export class TapArm {
     if (!t) return;
     s.dx = Math.max(s.dx, Math.abs(t.clientX - s.x));
     s.dy = Math.max(s.dy, Math.abs(t.clientY - s.y));
+    if (s.timer && (s.dx > TAP_SLOP_PX || s.dy > TAP_SLOP_PX || s.fingers > 1)) { clearTimeout(s.timer); s.timer = 0; }
   }
 
   _end(e) {
     const s = this._touch;
     if (!s || e.touches.length) return;
     this._touch = null;
+    clearTimeout(s.timer);
+    // The lift of a hold: the item is armed, and the lift does nothing else.
+    if (s.held) { if (e.cancelable) e.preventDefault(); return; }
     const t = e.changedTouches?.[0];
     if (t) {
       s.dx = Math.max(s.dx, Math.abs(t.clientX - s.x));
       s.dy = Math.max(s.dy, Math.abs(t.clientY - s.y));
     }
-    if (!isTap({ dx: s.dx, dy: s.dy, ms: performance.now() - s.at, fingers: s.fingers })) return;
+    const select = !!(s.key && this.o.selectOnTap?.(s.key));
+    const press = classifyPress({ dx: s.dx, dy: s.dy, ms: performance.now() - s.at, fingers: s.fingers });
+    if (select && press === 'hold' && !s.control) {
+      // A hold whose timer was late is the hover all the same.
+      const el = this.o.elementFor(s.key);
+      if (el) { if (e.cancelable) e.preventDefault(); this.arm(s.key, el); }
+      return;
+    }
+    if (select ? press !== 'tap' : !isTap({ dx: s.dx, dy: s.dy, ms: performance.now() - s.at, fingers: s.fingers })) return;
     // A press something else already spent (an open menu closing on it) is not ours.
     if (!(this._downAt >= s.at - 300)) return;
     if (s.control) {
@@ -147,7 +181,7 @@ export class TapArm {
       if (this.key && s.key && s.key !== this.key) this.disarm();
       return;
     }
-    const act = stripTapAction({ current: this.key, tab: s.key });
+    const act = (select ? selectTapAction : stripTapAction)({ current: this.key, tab: s.key });
     if (act === 'pass') return;
     if (e.cancelable) e.preventDefault();
     if (act === 'cancel') { this.disarm(); return; }
