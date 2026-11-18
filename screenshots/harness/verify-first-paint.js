@@ -253,11 +253,20 @@ async function timeline(browser, stored) {
     await waitTerminal(h.page);
     const later = await h.page.evaluate(() => window.__hostMsgs.map((x) => x.m.type));
     check('hosted: exactly one `loading`, then hello', later.filter((t) => t === 'loading').length === 1 && later.includes('hello'), JSON.stringify(later.slice(0, 4)));
+    const readyMsgs = await h.page.evaluate(() => window.__hostMsgs.filter((x) => x.m.type === 'ready'));
+    check('hosted: exactly one `ready`, after `loading`, once the terminal has text and the loader has gone',
+      readyMsgs.length === 1 && later.indexOf('ready') > later.indexOf('loading') && typeof readyMsgs[0].m.t === 'number', JSON.stringify(readyMsgs));
+    const afterReady = await h.page.evaluate(() => ({ loader: !!document.getElementById('wt-loader'), text: (document.querySelector('.xterm-rows')?.textContent || '').trim().length }));
+    check('hosted: when `ready` came the terminal was drawn (loader leaves in the same moment)', afterReady.text > 0, JSON.stringify(afterReady));
     await h.ctx.close();
 
     // The server closes every socket (refused attach): the loader says so and steps
     // aside, so the page's own lost-connection state (the toolbar's link) shows.
     const w = await newPage(browser, 'linen');
+    await w.page.addInitScript(() => {
+      window.__hostMsgs = [];
+      window.webkit = { messageHandlers: { webtmuxHost: { postMessage: (m) => window.__hostMsgs.push(m.type) } } };
+    });
     await w.page.routeWebSocket(/\/ws$/, (ws) => { setTimeout(() => ws.close({ code: 1011, reason: 'refused' }), 50); });
     await navigate(w.page);
     await sleep(DELAY + 3000);
@@ -270,6 +279,7 @@ async function timeline(browser, stored) {
     await w.page.screenshot({ path: '/src/screenshots/first-paint-socket.png' }).catch(() => {});
     check('socket closed: the loader says so', ws.loader && /closed the connection/.test(ws.error), JSON.stringify(ws.error));
     check('socket closed: it steps aside and the toolbar (link state) shows', ws.aside && ws.toolbarShows, JSON.stringify(ws));
+    check('socket closed: no `ready` (nothing was drawn)', !(await w.page.evaluate(() => window.__hostMsgs)).includes('ready'));
     await w.ctx.close();
   }
   await browser.close();

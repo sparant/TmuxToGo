@@ -1308,6 +1308,16 @@ nothing version 1 defined. This page says `bridge: 2`.
     theme's colours, which the loading screen and then the terminal are drawn in. A host
     can keep its own connecting screen up until this arrives, and colour its web view
     with `background`. A page from before it (or a host that ignores it) loses nothing.
+  - `ready` (feature `ready`), once per page load, when the terminal has drawn its first
+    frame and the page's loading screen leaves: `{ "type": "ready", "t": 2310 }` (`t` is ms
+    since the navigation started). This is the positive signal that terminal content is on
+    screen; it is sent from the same inline block as `loading`, so it can arrive before
+    `hello`. A host that covers the web view while the page loads (the iPhone app's
+    "Connecting… / Loading…" screen) keeps covering until `ready`, and offers "Reconnect"
+    if it has not come after about 15 s. It does not come when the page stays away from its
+    first frame (its loading screen steps aside after 8 s with tmux silent): a page without
+    `ready` in its `features` never sends it, so treat its `hello` as the signal. `bridge`
+    stays 2.
   - `hello`, once per page load, after the page has built its toolbar and drawn it once
     with the init profile applied (tens of ms after `DOMContentLoaded`):
     ```json
@@ -1318,7 +1328,7 @@ nothing version 1 defined. This page says `bridge: 2`.
       "features": ["panelRegion", "profileEcho", "statusOpen", "blocked", "sidebarMode",
                    "toolbarPlace", "panelLastUsed", "toolbarSpan", "toolbarHidden", "overlayState",
                    "lastUsedOverlay", "panelOverlay", "viewControls", "reconnect", "lastUsedStep",
-                   "panelFull", "sidebarSections", "pinsMode", "settings", "openSettings", "theme"],
+                   "panelFull", "sidebarSections", "pinsMode", "settings", "openSettings", "theme", "ready"],
       "theme": { "name": "linen", "dark": false, "background": "#f5efe3", "…": "…" },
       "state": { "copyMode": false, "bufferCount": 0, "sidebarOpen": false, "toolsOpen": false,
                  "previewCount": 0, "previewHidden": false, "link": "live", "panel": null,

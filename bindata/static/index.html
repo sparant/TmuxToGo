@@ -111,6 +111,8 @@
           if (finished) return;
           finished = true;
           clearTimeout(timer); clearTimeout(asideTimer);
+          // The host's positive signal that the terminal is on screen (README "Host bridge", ready).
+          post({ type: 'ready', t: Math.round(now()) });
           var l = el();
           if (!l) return;
           var reduce = win.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
