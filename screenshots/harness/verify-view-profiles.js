@@ -268,7 +268,7 @@ const stillFor = async (page, before, ms = 3500) => {
     check('a pin added now is in desktop-work-2 and not in desktop-default', pinsIn(optW2).includes(W0) && !pinsIn(optA).includes(W0), JSON.stringify({ w2: pinsIn(optW2), def: pinsIn(optA) }));
     r = await until(async () => { const v = await optionNames(E.page); return { ok: v.includes('default') && v.includes('work-2'), v }; }, 8000);
     check('the registry snapshot lists default and work-2', r.ok && r.v[0] === 'default', JSON.stringify(r.v));
-    await E.page.evaluate(() => { window.splitManager.toolbar.mouseMenuOpen = true; });
+    await E.page.evaluate(() => { const t = window.splitManager.toolbar; t.toolsOpen = true; t.mouseMenuOpen = true; });
     await sleep(500);
     console.log('DEBUG select', JSON.stringify(await E.page.evaluate(() => {
       const tb = window.splitManager.toolbar;
