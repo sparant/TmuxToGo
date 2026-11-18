@@ -1,6 +1,6 @@
 # plan-2026-11-18-webtmux-view-profiles-04-picker — a "View profile" setting that picks or creates a named profile and reloads onto it
 
-**Status:** IN PROGRESS — 8 of 9 tasks — 2026-11-18
+**Status:** COMPLETE — 9 of 9 tasks — 2026-11-18
 **Kind:** subplan of plan-webtmux-view-profiles.md
 **ETA:** T+4h 30m (work 4h 30m); launch: not launched
 
@@ -76,7 +76,7 @@ Read `plan-artifacts/view-profiles/design.md` first (§ 1, § 3, § 6). Addition
 
 ## Next
 
-4.1 (checks and landing; the operator ticks it). 2026-11-18.
+Nothing — complete.
 
 ## Dependencies
 
@@ -114,7 +114,7 @@ Stop if creation fails.
 
 ### Phase 4 — Land (sonnet, then the operator; ends T+4h 30m)
 
-- [ ] 4.1 (P0, work 15m, T+4h 30m) All of `## Done when` checked; rebase on `local-main` (test the exit status, no pipe); re-run node tests; mark the plan COMPLETE and commit. The operator re-verifies and lands with `/workspace/scripts/git-merge-worktree.sh /workspace/webtmux-vp-picker --target local-main --remove`.
+- [x] 4.1 (P0, work 15m, T+4h 30m; actual T+1h 10m) All of `## Done when` checked; rebase on `local-main` (test the exit status, no pipe); re-run node tests; mark the plan COMPLETE and commit. The operator re-verifies and lands with `/workspace/scripts/git-merge-worktree.sh /workspace/webtmux-vp-picker --target local-main --remove`.
 
 ## Trade-offs and decisions
 
@@ -136,3 +136,4 @@ Stop if creation fails.
 - 2026-11-18: written. Not started.
 - 2026-11-18: 0.1-2.2 done on feat/vp-picker. Baseline node count 1485; now 1493 (new settings-profile.test.mjs, switchProfile and pickedElsewhere cases). Gate passed (02 COMPLETE). Edited existing test settings-registry.test.mjs: the group list now ends with `profile` (group count 7 -> 8). `pickedElsewhere` (view-profile.js) holds the storage-listener rule so node tests it; webtmux.js only wires it. Baseline `verify-host-settings.js` run was folded into 3.1's run (no change to the group before it).
 - 2026-11-18: 3.1-3.2 done. Driver part "picker" added to verify-view-profiles.js (pages E and F share one context; the gear menu is reached by opening the tools tray, then the text menu, and a real `selectOption`). All of verify-view-profiles.js, verify-host-settings.js and verify-host-bridge.js PASS. BREAK=picker fails only the "showing Y (not X)" check. Edited existing driver verify-host-settings.js: `GROUP_IDS` gains `profile` (the group list is part of what it asserts). 4.1 left for the operator.
+- 2026-11-18: 4.1 (operator, opus): re-verified — node 1493/0; verify-view-profiles (all parts), host-settings, host-bridge, host-overlays, tool-forms, term-look pass; a screenshot of the text menu shows the View profile block (Now: desktop-default, the list, new-name field and Add, the copy hint). COMPLETE; landed.
