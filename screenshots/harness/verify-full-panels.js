@@ -563,6 +563,23 @@ async function partG(browser, errors) {
     await sleep(400);
     const g3 = await placed(page, 'sidebar', sh.camera);
     check(`${label}: a tap on its title changes nothing (still open, same box)`, !(await page.evaluate(() => window.splitManager.sidebar.collapsed)) && JSON.stringify(g3) === JSON.stringify(g2), JSON.stringify({ g2, g3 }));
+    // The app's windows-button path, replayed: toggleSidebar while the viewport changes
+    // size for a moment (as if the app's own choices coming up moved the web view) and back,
+    // then the resize event the app sends 250 ms later; closed and opened again so the open
+    // itself meets the change. On its box without a tap, at once and after.
+    await cmd(page, 'toggleSidebar');
+    await sleep(300);
+    await page.evaluate(() => window.webtmuxHost.command('toggleSidebar'));
+    await page.setViewportSize({ width: sh.vp.width - 40, height: sh.vp.height });
+    await sleep(60);
+    await page.setViewportSize(sh.vp);
+    const r0 = await placed(page, 'sidebar', sh.camera);
+    await sleep(250);
+    await page.evaluate(() => window.dispatchEvent(new Event('resize')));
+    await sleep(300);
+    const r1 = await placed(page, 'sidebar', sh.camera);
+    check(`${label}: the windows-button path replayed (the viewport changing as it opens, the app's resize after): on its box, no tap`,
+      placedOk(r0, sh.box) && placedOk(r1, sh.box), JSON.stringify({ want: sh.box, r0, r1 }));
     // A profile again while open (the app re-sends one): still on its box.
     await setProfile(page, prof);
     await sleep(300);

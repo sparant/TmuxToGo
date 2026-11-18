@@ -214,3 +214,27 @@ test('fullBoxInputs: what the bridge put on the root', () => {
   assert.equal(i.insets.bottom, 300);
   assert.equal(i.blocked.length, 1);
 });
+
+// ---- FullPlacer: placed at once, on the next two frames, and on each event ------------
+import { FullPlacer, SETTLE_FRAMES } from '../resources/js/full-panels.js';
+
+test('FullPlacer: places at once and on the next two frames, then on events; stop removes all', () => {
+  const listeners = new Map();
+  const frames = [];
+  const doc = { visibilityState: 'visible', documentElement: {}, addEventListener: (t, f) => listeners.set(`doc:${t}`, f), removeEventListener: (t) => listeners.delete(`doc:${t}`) };
+  const win = {
+    document: doc,
+    addEventListener: (t, f) => listeners.set(t, f), removeEventListener: (t) => listeners.delete(t),
+    requestAnimationFrame: (f) => { frames.push(f); return frames.length; }, cancelAnimationFrame: () => {},
+  };
+  let n = 0;
+  const p = new FullPlacer(() => { n++; }, win);
+  p.start();
+  assert.equal(n, 1, 'at once');
+  while (frames.length) frames.shift()();
+  assert.equal(n, 1 + SETTLE_FRAMES, 'and on the next two frames');
+  for (const t of ['resize', 'webtmux-full-layout', 'transitionend', 'doc:visibilitychange']) listeners.get(t)();
+  assert.equal(n, 1 + SETTLE_FRAMES + 4);
+  p.stop();
+  assert.equal([...listeners.keys()].length, 0, 'every listener removed');
+});

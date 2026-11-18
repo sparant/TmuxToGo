@@ -155,8 +155,12 @@ export function placeFull(el, parent, win = globalThis) {
 }
 
 // Keeps a full-screen panel placed while it is open: a window resize, the visual
-// viewport's, the root's size (ResizeObserver) and the bridge's 'webtmux-full-layout'
-// event (a profile applied) each place it again, in the frame they happen.
+// viewport's, the root's size (ResizeObserver), the bridge's 'webtmux-full-layout'
+// event (a profile applied), any transition ending and the page becoming visible again
+// each place it again, in the frame they happen; and on opening it is placed at once
+// and again on each of the next two animation frames (the iPhone app opens it from its
+// windows button while its own choices come up over the page in the same moment).
+export const SETTLE_FRAMES = 2;
 export class FullPlacer {
   constructor(place, win = globalThis) { this.place = place; this.win = win; this.off = null; }
   start() {
@@ -166,12 +170,22 @@ export class FullPlacer {
     w.addEventListener?.('resize', go);
     w.visualViewport?.addEventListener?.('resize', go);
     w.addEventListener?.('webtmux-full-layout', go);
+    w.addEventListener?.('transitionend', go, true);
+    const vis = () => { if (w.document?.visibilityState !== 'hidden') go(); };
+    w.document?.addEventListener?.('visibilitychange', vis);
+    let frames = 0;
+    let raf = 0;
+    const tick = () => { raf = 0; go(); if (++frames < SETTLE_FRAMES && w.requestAnimationFrame) raf = w.requestAnimationFrame(tick); };
+    if (w.requestAnimationFrame) raf = w.requestAnimationFrame(tick);
     let ro = null;
     try { ro = new w.ResizeObserver(go); ro.observe(w.document.documentElement); } catch (e) { ro = null; }
     this.off = () => {
       w.removeEventListener?.('resize', go);
       w.visualViewport?.removeEventListener?.('resize', go);
       w.removeEventListener?.('webtmux-full-layout', go);
+      w.removeEventListener?.('transitionend', go, true);
+      w.document?.removeEventListener?.('visibilitychange', vis);
+      if (raf && w.cancelAnimationFrame) w.cancelAnimationFrame(raf);
       ro?.disconnect();
     };
     go();
