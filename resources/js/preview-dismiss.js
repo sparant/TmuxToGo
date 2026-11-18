@@ -161,15 +161,35 @@ export function installPreviewDismiss(manager) {
 /** A tile acted on a tap at its lift (pointerup): cancel the touchend's default, so the
  *  browser sends no compat mouse events (WebKit would leave the tile `:hover`, and its
  *  mouseenter is a preview's start) and no click to act a second time — or, when the
- *  tap closed an overlay, to land on whatever was under it. One-shot. */
+ *  tap closed an overlay, to land on whatever was under it. One-shot.
+ *
+ *  The touchend goes to the element the touch STARTED on. When the tap closed an
+ *  overlay (Exposé disposes its tiles at the pick), that element has left the document,
+ *  so the touchend never reaches the window and cannot be cancelled here — and the
+ *  browser then sends the compat mousedown / mouseup and the click at the tap's point,
+ *  to whatever is under it now (a Pinned tile under Exposé: a second, wrong pick;
+ *  2026-11-17). So those are eaten too, at the window, until the click (or the
+ *  timeout). */
+export const TAP_TAIL_EVENTS = Object.freeze(['mousedown', 'mouseup', 'click']);
 export function cancelTapTail() {
   const win = globalThis.window;
   if (!win || typeof win.addEventListener !== 'function') return;
   const opts = { capture: true, passive: false };
-  const eat = (e) => { if (e.cancelable) e.preventDefault(); done(); };
-  const done = () => { win.removeEventListener('touchend', eat, opts); clearTimeout(t); };
-  // pointerup is dispatched before its touchend; a touchend that has not come by now
-  // belongs to some later touch.
-  const t = setTimeout(done, 400);
-  win.addEventListener('touchend', eat, opts);
+  const eatTouch = (e) => { if (e.cancelable) e.preventDefault(); done(); };
+  const eatMouse = (e) => {
+    if (e.cancelable) e.preventDefault();
+    e.stopImmediatePropagation?.();
+    e.stopPropagation?.();
+    if (e.type === 'click') done();
+  };
+  const done = () => {
+    win.removeEventListener('touchend', eatTouch, opts);
+    for (const t of TAP_TAIL_EVENTS) win.removeEventListener(t, eatMouse, opts);
+    clearTimeout(timer);
+  };
+  // pointerup is dispatched before its touchend; a touchend (or a compat click) that
+  // has not come by now belongs to some later touch.
+  const timer = setTimeout(done, 400);
+  win.addEventListener('touchend', eatTouch, opts);
+  for (const t of TAP_TAIL_EVENTS) win.addEventListener(t, eatMouse, opts);
 }

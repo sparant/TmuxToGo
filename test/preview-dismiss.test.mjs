@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   previewShowing, onThumbnail, dismissAction, THUMB_SOURCES, OWN_DISMISS_SOURCES,
+  cancelTapTail, TAP_TAIL_EVENTS,
 } from '../resources/js/preview-dismiss.js';
 
 test('previewShowing: a preview drawn in a region, whatever surface started it', () => {
@@ -57,3 +58,43 @@ test('dismissAction: a mouse or pen is not affected, nor a second finger', () =>
   assert.equal(dismissAction({ pointerType: 'touch', isPrimary: false, showing: true }), 'pass');
   assert.equal(dismissAction(), 'pass');
 });
+
+// cancelTapTail: the tap that closed Exposé must not click what is under it. The
+// touchend goes to the tile it started on, which Exposé has disposed (detached: the
+// window never hears it), so the compat mouse events and the click are eaten too.
+function withWindow(fn) {
+  const had = Object.prototype.hasOwnProperty.call(globalThis, 'window');
+  const prev = globalThis.window;
+  globalThis.window = new EventTarget();
+  return Promise.resolve(fn(globalThis.window)).finally(() => { if (had) globalThis.window = prev; else delete globalThis.window; });
+}
+const fire = (win, type) => { const e = new Event(type, { cancelable: true }); win.dispatchEvent(e); return e; };
+
+test('cancelTapTail: the compat mousedown, mouseup and click after the tap are eaten, once', () => withWindow((win) => {
+  const seen = [];
+  cancelTapTail();
+  for (const t of TAP_TAIL_EVENTS) win.addEventListener(t, () => seen.push(t));   // what is under the point
+  const evs = TAP_TAIL_EVENTS.map((t) => fire(win, t));
+  assert.deepEqual(seen, [], 'nothing under the point hears them');
+  assert.ok(evs.every((e) => e.defaultPrevented));
+  fire(win, 'mousedown'); fire(win, 'click');
+  assert.deepEqual(seen, ['mousedown', 'click'], 'the next press is an ordinary one');
+}));
+
+test('cancelTapTail: a touchend that reaches the window is cancelled and ends it', () => withWindow((win) => {
+  const seen = [];
+  cancelTapTail();
+  win.addEventListener('click', () => seen.push('click'));
+  assert.equal(fire(win, 'touchend').defaultPrevented, true);
+  fire(win, 'click');
+  assert.deepEqual(seen, ['click']);
+}));
+
+test('cancelTapTail: after 400 ms a later touch is left alone', () => withWindow(async (win) => {
+  const seen = [];
+  cancelTapTail();
+  win.addEventListener('click', () => seen.push('click'));
+  await new Promise((r) => setTimeout(r, 450));
+  assert.equal(fire(win, 'click').defaultPrevented, false);
+  assert.deepEqual(seen, ['click']);
+}));
