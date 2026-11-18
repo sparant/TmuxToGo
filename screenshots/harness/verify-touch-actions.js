@@ -245,7 +245,7 @@ async function touchPart(browser) {
   menu = await t.menu('sidebar');
   check('touch windows list: menu Pin, Rename, then Kill/Remove last',
     !!menu && menu[1] === 'Pin' && menu[2] === 'Rename' && menu[3] === '---' && /^!(Kill window|Remove from this session)/.test(menu[4]), JSON.stringify(menu));
-  await tap(cdp, await t.item('sidebar', 'Pin '));
+  await tap(cdp, await t.item('sidebar', 'Pin'));
   const pinned = await until(() => page.evaluate((id) => window.splitManager.pip.windowIds().includes(id), target.id), (v) => v, 3000);
   check('touch windows list: Pin pins the window', pinned === true);
   await sleep(600);
@@ -253,7 +253,7 @@ async function touchPart(browser) {
   await sleep(400);
   menu = await t.menu('sidebar');
   check('touch windows list: the menu then offers Unpin', !!menu && menu[1] === 'Unpin', JSON.stringify(menu));
-  await tap(cdp, await t.item('sidebar', 'window'));
+  await tap(cdp, (await t.item('sidebar', 'Kill window')) || (await t.item('sidebar', 'Remove from this session')));
   await sleep(500);
   const ask = await t.q('sidebar', '.wt-confirm.show');
   check('touch windows list: Kill asks first', !!ask, JSON.stringify(ask));
