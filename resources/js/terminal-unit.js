@@ -40,6 +40,7 @@ import { TwoFingerGesture, PINCH_STEP_PX } from './terminal-pan.js';
 import { PanView } from './pan-chip.js';
 import { HOLD_MS, movedPastSlop, wordAt, touchFlushBand } from './touch-select.js';
 import { touchBubble, isCoarsePointer } from './touch-bubble.js';
+import { SelectionHandles, boundaryCell } from './selection-handles.js';
 import { markLinesAt, screenRowOf } from './scrollback-marks.js';
 import { LinkHealth, LIVE, LOST } from './link-health.js';
 import { reviveAction, STUCK_CONNECTING_MS, REVIVE_PROBE_MS } from './link-status.js';
@@ -661,6 +662,9 @@ export class TerminalUnit {
       this.sendInput(data);
     });
 
+    // Drag handles at the ends of a selection (selection-handles.js).
+    this._setupSelectionHandles();
+
     // Setup touch/scroll handling for copy mode
     this.setupTouchHandling();
 
@@ -987,10 +991,59 @@ export class TerminalUnit {
         globalThis.splitManager?.pasteFromClipboard?.(this);
       } });
       touchBubble.show({ x, y, items });
+      this._selHandles?.schedule();
     };
     // A copy-mode entry made during the drag can wipe the selection a few tens of
     // ms after it; let that land and repair it before offering.
     setTimeout(offer, 120);
+  }
+
+  // ---- selection handles (touch and mouse) ---------------------------------
+  // Two drag handles at the ends of the xterm selection. Under tmux's own mouse mode a
+  // selection tmux makes is drawn by tmux, not held by xterm, so there is nothing for
+  // the handles to hold and none show; selections this page makes (forced past the
+  // program's mouse mode, or the long-press) are xterm's, and get them.
+  _setupSelectionHandles() {
+    const h = new SelectionHandles(this);
+    this._selHandles = h;
+    h.onEdge = (y) => {
+      const rect = this.terminalEl.getBoundingClientRect();
+      const rowH = rect.height / Math.max(1, this.terminal?.rows || 1);
+      return edgeScrollDir(y, { top: rect.top, bottom: rect.bottom, viewportHeight: window.innerHeight,
+        flushBand: touchFlushBand(rowH) });
+    };
+    h.onDragStart = () => {
+      this._handleBubble = touchBubble.open;
+      // Freeze the pane (as a long-press drag does) so output does not slide the text.
+      if (!this.inCopyMode) this.enterCopyMode();
+    };
+    h.onDragEnd = (rect) => {
+      // Entering copy mode can wipe the selection a few ms later: put it back.
+      setTimeout(() => {
+        const k = this._handleKeep;
+        if (k && this.terminal && !this.terminal.hasSelection?.()) this._selectOffsets(k.s, k.e, k.fixed);
+      }, 150);
+      if ((this._handleBubble || h.lastTouch) && rect && this.terminal?.hasSelection?.()) {
+        this._touchSelectEnd((rect.left + rect.right) / 2, rect.top + 14);
+      }
+      this._handleBubble = false;
+    };
+  }
+
+  // The selection as boundary offsets [start, end) — written straight into xterm.
+  // `fixed` is the end that stays put, remembered as the shift-click anchor.
+  _selectOffsets(start, end, fixed) {
+    const t = this.terminal;
+    if (!t) return;
+    const cols = t.cols;
+    if (this._selGuard) { clearTimeout(this._selGuard); this._selGuard = null; }
+    this._selGuardPress = null;
+    const a = boundaryCell(start, cols), len = Math.max(1, end - start);
+    this._selAnchor = { x: fixed % cols, y: Math.floor(fixed / cols) };
+    this._touchAnchor = { ...this._selAnchor };
+    this._handleKeep = { s: start, e: end, fixed };
+    this._restoringSelection = true;
+    try { t.select(a.x, a.y, len); } finally { this._restoringSelection = false; }
   }
 
   // [Mark]: the line the selection starts on.
@@ -2636,6 +2689,7 @@ export class TerminalUnit {
     try { this._unbindHostInput?.(); } catch (e) {}
     try { this._pan?.destroy(); } catch (e) {}
     try { this._releaseTouch?.(); } catch (e) {}
+    try { this._selHandles?.destroy(); } catch (e) {}
     try { this._live?.destroy(); } catch (e) {}
     if (this.terminal) { try { this.terminal.dispose(); } catch (e) {} }
   }
