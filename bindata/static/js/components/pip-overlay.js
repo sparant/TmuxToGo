@@ -561,9 +561,6 @@ export class WebtmuxPip extends LitElement {
       position: relative; z-index: 4;
       flex: 0 0 auto; align-self: stretch;
       width: 44px; margin: -5px -9px -5px -4px;
-      /* 44 px tall whatever the tile's height (a short grid's tile kept its label
-         strip, but a stretched "⋯" followed the strip down to 28 px). */
-      min-height: 44px;
     }
     .plabel .wt-more::before {
       content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 44px;

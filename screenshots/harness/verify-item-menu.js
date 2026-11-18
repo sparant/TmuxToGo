@@ -119,7 +119,7 @@ const helpers = () => {
         if (tabs) tabs.scrollLeft = tabs.scrollWidth;
         el = [...rr.querySelectorAll('.strip-more')].find(vis);
       } else if (kind === 'tile') {
-        el = [...(m.pip?.shadowRoot?.querySelectorAll('.wt-more') || [])].find(vis);
+        el = [...(m.pip?.shadowRoot?.querySelectorAll('.ptile .wt-more') || [])].find(vis);
       }
       if (!el) return null;
       if (kind !== 'strip') el.scrollIntoView({ block: 'center', inline: 'nearest' });
@@ -127,10 +127,14 @@ const helpers = () => {
       const x = Math.round(r.left + r.width / 2), y = Math.round(r.top + r.height / 2);
       const top = deepTop(x, y);
       const name = (n) => n ? `${n.tagName.toLowerCase()}.${String(n.className).trim().replace(/\s+/g, '.')}` : '-';
-      // A tile's "⋯" reaches 44 px up into the frame with a pseudo-element: measure the
-      // target by hit-testing 40 px above its bottom edge too.
-      const tall = r.height >= 44 || within(el, deepTop(x, Math.round(r.bottom - 40)));
-      return { x, y, w: Math.round(r.width), h: tall ? Math.max(44, Math.round(r.height)) : Math.round(r.height), onTop: within(el, top), ...(within(el, top) ? {} : { covered: name(top) }) };
+      // A tile's "⋯" draws in the label strip but its TARGET reaches 44 px up into the
+      // frame (a pseudo-element): measure the hit area — the height, at its centre line,
+      // over which the "⋯" is the element on top — not the drawn box. A tile shorter than
+      // 44 px (a thin docked bar) can give no more than its own height.
+      let hitH = 0;
+      for (let yy = Math.round(r.bottom - 1); yy >= r.bottom - 60; yy -= 1) if (within(el, deepTop(x, yy))) hitH++;
+      const tileH = el.closest('.ptile') ? Math.round(el.closest('.ptile').getBoundingClientRect().height) : 0;
+      return { x, y, w: Math.round(r.width), h: Math.round(r.height), hit: kind === 'tile' ? hitH : Math.round(r.height), tileH, onTop: within(el, top), ...(within(el, top) ? {} : { covered: name(top) }) };
     },
     // The open menu (any component's), judged.
     judge() {
@@ -255,7 +259,7 @@ async function sweep(browser, cfg) {
     await prep(page, cfg);
     const more = await page.evaluate((k) => window.__im.more(k), kind);
     if (!more) { console.log(`SKIP  ${label} — no "⋯" reachable in this configuration`); continue; }
-    check(`${label}: the "⋯" is on top at its centre and at least 44 px square`, more.onTop && more.w >= 44 && more.h >= 44, JSON.stringify(more));
+    check(`${label}: the "⋯" is on top at its centre and its tap target at least 44 px square (a tile's: 44 px tall, or the whole tile when it is shorter)`, more.onTop && more.w >= 44 && more.hit >= (kind === 'tile' ? Math.min(44, more.tileH - 2) : 44), JSON.stringify(more));
     await tap(cdp, more);
     await sleep(450);
     const j = await page.evaluate(() => window.__im.judge());
