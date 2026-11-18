@@ -18,6 +18,14 @@
 //
 // BREAK=profile serves terminal-unit.js sending no Profile: every page then uses @wt_state and
 // the driver must fail.
+//
+// Part "common" (subplan 02), same pages:
+//   • the values in the old @wt_state before the first load (sessionOrder, toolbar.saveDir) are
+//     carried into @wt_common_state, which also holds migrated: 1 and both profile keys;
+//   • a session reordered in A (plain) is reordered in C (hosted) without a reload;
+//   • a save directory set in C shows in A, and in the common option.
+// BREAK=common serves split-manager.js sending the common writes as TmuxSetState (they land in
+// the profile blob): the common option never fills and the part must fail.
 // Run exactly like run.sh does, with DRIVER=verify-view-profiles.js.
 const { chromium } = require('playwright');
 const { execFileSync } = require('child_process');
@@ -62,6 +70,15 @@ async function open(browser, { hosted = false, query = '', seeded = false } = {}
       await route.fulfill({ response: res, body: body.replace(a, '') });
     });
   }
+  if (process.env.BREAK === 'common') {
+    const a = 'MSG.TmuxSetCommonState, json';
+    await ctx.route('**/js/split-manager.js', async (route) => {
+      const res = await route.fetch();
+      const body = await res.text();
+      if (!body.includes(a)) console.log('BREAK: replacement did not apply');
+      await route.fulfill({ response: res, body: body.replace(a, 'MSG.TmuxSetState, json') });
+    });
+  }
   if (hosted) await ctx.addInitScript(fakeHost);
   if (seeded) await ctx.addInitScript(seedFromDefault);
   const page = await ctx.newPage();
@@ -101,7 +118,8 @@ const stillFor = async (page, before, ms = 3500) => {
   try {
     // The old shared option, holding something recognisable: A's first load seeds from it, and
     // nothing may rewrite it afterwards.
-    tmux('set-option', '-g', '@wt_state', JSON.stringify({ v: 1, rev: 1, toolbar: { recentMax: 5 }, legacyMarker: 'old-shared-state' }));
+    try { tmux('set-option', '-gu', '@wt_common_state'); } catch (e) { /* unset already */ }
+    tmux('set-option', '-g', '@wt_state', JSON.stringify({ v: 1, rev: 1, toolbar: { recentMax: 5, saveDir: '/seeded-dir' }, legacyMarker: 'old-shared-state', sessionOrder: ['scratch', 'dev', 'ops'] }));
     const oldBlob = option('@wt_state');
     const wins = tmux('list-windows', '-t', 'dev', '-F', '#{window_id}').trim().split('\n');
     const [W0, W1, W2, W3] = wins;
@@ -148,6 +166,20 @@ const stillFor = async (page, before, ms = 3500) => {
         && [optA, optC, optD].every((o) => { try { return !!JSON.parse(option(o)); } catch (e) { return false; } }),
       [optA, optC, optD].map((o) => `${o}=${option(o).length}B`).join(' '));
 
+    // Part "common": the carried-over values and the profile list.
+    const commonOpt = () => { try { return JSON.parse(option('@wt_common_state')); } catch (e) { return null; } };
+    let cm = (await until(async () => { const c = commonOpt(); return { ok: !!(c && c.profiles && c.profiles.keys && c.profiles.keys['iphone-default'] && c.migrated === 1), c }; }, 8000)).c;
+    check('@wt_common_state holds the values @wt_state had before the first load, and migrated: 1',
+      !!cm && JSON.stringify(cm.sessionOrder) === JSON.stringify(['scratch', 'dev', 'ops']) && cm.save && cm.save.dir === '/seeded-dir' && cm.migrated === 1,
+      JSON.stringify(cm));
+    cm = commonOpt() || {};
+    check('…and both keys under profiles.keys (desktop-default, iphone-default; desktop-work too)',
+      !!(cm.profiles && cm.profiles.keys && cm.profiles.keys['desktop-default'] && cm.profiles.keys['iphone-default'] && cm.profiles.keys['desktop-work']),
+      JSON.stringify(cm.profiles));
+    const order = (page) => page.evaluate(() => window.splitManager.sidebar._sessionList().map((s) => s.name).join(','));
+    check('A and C show the carried-over session order', (await order(A.page)) === 'scratch,dev,ops' && (await order(C.page)) === 'scratch,dev,ops',
+      `${await order(A.page)} | ${await order(C.page)}`);
+
     // A later pin in A: B follows; C and D do not.
     await mgr(A.page, (m, id) => m.pip.addWindow(id, {}), W3);
     const a1 = await until(async () => { const a = await held(A.page); return { ok: a.pins !== a0.pins, a }; }, 3000);
@@ -167,6 +199,19 @@ const stillFor = async (page, before, ms = 3500) => {
     await sleep(3500);
     check('…and reaches none of A, B or D', same(await held(A.page), aBefore) && same(await held(B.page), bBefore) && same(await held(D.page), d0),
       JSON.stringify({ a: await held(A.page), b: await held(B.page), d: await held(D.page) }));
+
+    // Part "common", live: a reorder in A reaches C, a save directory set in C reaches A.
+    await A.page.evaluate(() => window.splitManager.sidebar.reorderSession('ops', 'scratch', false));
+    r = await until(async () => { const o = await order(C.page); return { ok: o === 'ops,scratch,dev', o }; }, 8000);
+    check('a session reordered in A (plain) is reordered in C (hosted), no reload', r.ok, `${await order(A.page)} | ${r.o}`);
+    check('…and the common option holds it', JSON.stringify((commonOpt() || {}).sessionOrder) === JSON.stringify(['ops', 'scratch', 'dev']), JSON.stringify((commonOpt() || {}).sessionOrder));
+    await C.page.evaluate(() => window.splitManager.setSaveDir('/from-c'));
+    r = await until(async () => { const d = await A.page.evaluate(() => window.splitManager.saveDir()); return { ok: d === '/from-c', d }; }, 8000);
+    check('a save directory set in C shows in A', r.ok, r.d);
+    check('…and in @wt_common_state save.dir', ((commonOpt() || {}).save || {}).dir === '/from-c', JSON.stringify((commonOpt() || {}).save));
+    check('the profile blobs do not hold the new values', ['@wt_state_desktop-default', '@wt_state_iphone-default'].every((o) => {
+      try { const j = JSON.parse(option(o)); return !(j.toolbar && j.toolbar.saveDir === '/from-c') && JSON.stringify(j.sessionOrder || []) !== JSON.stringify(['ops', 'scratch', 'dev']); } catch (e) { return false; }
+    }));
 
     // The persisted blobs agree with what the pages hold, and the old option never moved.
     const pinsOf = (o) => { try { return (JSON.parse(option(o)).pip.wins || []).map((w) => w.id || w.windowId || w).sort().join(','); } catch (e) { return 'unreadable'; } };
