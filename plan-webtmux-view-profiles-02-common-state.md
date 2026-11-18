@@ -1,6 +1,6 @@
 # plan-2026-11-18-webtmux-view-profiles-02-common-state — a small state every view profile shares: save directory, session order, profile list
 
-**Status:** IN PROGRESS — 7 of 11 tasks — 2026-11-18
+**Status:** IN PROGRESS — 10 of 11 tasks — 2026-11-18
 **Kind:** subplan of plan-webtmux-view-profiles.md
 **ETA:** T+4h (work 4h); launch: not launched
 
@@ -61,7 +61,7 @@ Read `plan-artifacts/view-profiles/design.md` first. Additional rules:
 
 ## Next
 
-3.1 (driver part "common"). 2026-11-18.
+4.2 (operator: mark COMPLETE, re-verify, land). 2026-11-18.
 
 ## Dependencies
 
@@ -95,12 +95,12 @@ Stop if creation fails.
 
 ### Phase 3 — Verify (sonnet; stop line: driver part passes and breaks on demand; ends T+3h 45m)
 
-- [ ] 3.1 (P0, work 30m, T+3h 30m) Add part "common" and `BREAK=common` to `verify-view-profiles.js`; `make sync-assets && make verify-assets`; build and run the driver.
-- [ ] 3.2 (P0, work 15m, T+3h 45m) Run the drivers named in the last `## Done when` item, detached; fix what regressed. README "View profiles" section: what is shared by all profiles.
+- [x] 3.1 (P0, work 30m, T+3h 30m) (actual T+3h 20m) Add part "common" and `BREAK=common` to `verify-view-profiles.js`; `make sync-assets && make verify-assets`; build and run the driver.
+- [x] 3.2 (P0, work 15m, T+3h 45m) (actual T+3h 50m) Run the drivers named in the last `## Done when` item, detached; fix what regressed. README "View profiles" section: what is shared by all profiles.
 
 ### Phase 4 — Land (sonnet, then the operator; ends T+4h)
 
-- [ ] 4.1 (P0, work 10m, T+3h 55m) All of `## Done when` checked; rebase on `local-main` (test the exit status, no pipe); re-run node and go tests.
+- [x] 4.1 (P0, work 10m, T+3h 55m) (actual T+4h) All of `## Done when` checked; rebase on `local-main` (test the exit status, no pipe); re-run node and go tests.
 - [ ] 4.2 (P0, work 5m, T+4h) Mark the plan COMPLETE and commit. The operator re-verifies and lands with `/workspace/scripts/git-merge-worktree.sh /workspace/webtmux-vp-common --target local-main --remove`.
 
 ## Trade-offs and decisions
@@ -125,3 +125,4 @@ Stop if creation fails.
 - 2026-11-18: written. Not started.
 - 2026-11-18: phase 0-1 on `feat/vp-common`: 0.1 gate passed, worktree made, node 1473/0. 1.1 `Layout.Common` + `CommonStateOption`; `@wt_common_state` is read for every connection between the state options and the marks (`show-options -gqv`, same marker split). 1.2 `TmuxSetCommonState = 'g'` (design said expected `'f'`, but `'f'` is `TmuxMarksAction`), 16 KB cap, JSON check, log and drop, `authWrite`; also named in `pkg/launch/traffic_log.go` `wsInput` (`ws:set-common-state`). Existing test edit (meaning changed: the common read joins the command list): `TestNoProfileReadsExactlyTheOldCommands` in `pkg/tmux/state_test.go` now expects the extra `@wt_common_state` read. New tests: layout common (unset, set, invalid, profiled and not), real-tmux round trip, write/cap/invalid/at-cap, read-only refusal frame, nonfatal case. go vet + go test ./... green.
 - 2026-11-18: phase 2 done: 2.1 `commonStore` singleton (`cacheKey: 'webtmux-common'`, `legacy: false`), `MSG.TmuxSetCommonState: 'g'` (also in `TMUX_MSG_TYPES`), second sender, `commonStore.load(layout.common, serverStart)` and `setReadOnly` in `split-manager.js` (additive lines). 2.2 sidebar reads and writes `sessionOrder` in `commonStore` and redraws on its changes. 2.3 `saveDir()`/`setSaveDir()` and `settings/toolbar.js` use `commonStore` section `save` field `dir`; registry deps and notify gain `commonStore`. 2.4 `resources/js/common-migrate.js` (`migrateCommon`, `mergeProfiles`, `profilesPatch`, plus `wireCommonState`, which `split-manager.js` calls with both stores; added so the wiring is node-testable with the real stores in both load orders). Existing test edit (meaning changed: the save directory moved stores): `test/settings-toolbar.test.mjs` builds a `commonStore` fake, the defaults/manager/bare cases read and write `save.dir` there, and one case added that the profile blob's `toolbar.saveDir` is not read. node 1473 -> 1484 pass, 0 fail.
+- 2026-11-18: phases 3-4. 3.1 part "common" added to `verify-view-profiles.js` (8 checks; the old `@wt_state` marker blob now carries `sessionOrder` and `toolbar.saveDir`): 25/25 pass; `BREAK=common` fails 8 (17/25). Finding: two pages starting together write the same rev and the store keeps the later write, so a profile key could vanish with no pending edit to merge back (seen: `iphone-default` missing). Not a convergence-logic change: `wireCommonState` also re-records the page's own key (deferred past the emit) when a remote blob lacks it; node test added. 3.2 drivers: `verify-host-settings` (meaning changed: `toolbar.saveDir` is now stored in the common store, so its check reads `window.__wtCommon.section('save').dir`; recorder exposes it), `verify-view-profiles`, `verify-host-bridge`, `verify-state-sync`, `verify-guards` (also read-only `WT_PERMIT_WRITE=0 WT_MODE=ro`) all PASS; the only baseline drivers naming `sessionOrder`/`saveDir` are host-settings and view-profiles. README "View profiles" gains the shared-by-all paragraph. 4.1 rebase on `local-main` (already up to date, exit 0); node 1485/0; go vet + go test ./... green (the traffic-log name test lists every message type, so `pkg/launch/traffic_log_test.go` gains `TmuxSetCommonState`; the type is named `ws:set-common-state` in `traffic_log.go`); verify-assets clean. 4.2 is the operator's.
