@@ -175,6 +175,9 @@ A Mac-style Exposé of every window, 9 (or 4) at a time. Filter by name, scroll 
   "Exposé options"). Show, Search, Grid and Sort are in the sheet it opens over the tiles (×, a
   tap outside or Esc closes it), and a dot on the button says one of them is not at its default
   (every window, names only, 3×3, session order). The keys still work; the tiles get the height.
+  Over the whole screen that row ends with a **×** that closes Exposé without picking: on a
+  phone the tiles fill the screen, so there is no backdrop left to tap (a panel region's Exposé
+  stays open and has none).
 - Live thumbnails; click, or arrows + Enter, to switch to a window.
 - With that one-row header the tiles are the Pinned and Last used tiles: the picture with one
   line under it for the stoplight, the index and the name (shaped by Recent ▾ "Labels"; a long

@@ -13,7 +13,7 @@
 //     setExpose(true) again changes nothing; setExpose(false) closes it, state false;
 //     a bad argument answers false;
 //   • closing Exposé in the page pushes state: Escape, a tap on a tile (which switches
-//     the window), a tap on the backdrop;
+//     the window), a tap on the header's × (at 382 px the tiles leave no backdrop to tap);
 //   • setPreviewShown(true) with nothing pinned answers false and changes nothing
 //     (previewCount 0); with a window pinned, setPreviewShown(false) hides the preview
 //     (previewHidden true, nothing drawn) and setPreviewShown(true) shows it again.
@@ -180,13 +180,19 @@ async function partA(browser, errors) {
     !!tile && !(await exposeLook(page)).open && s?.exposeOpen === false && (await activeWindow(page)) === tile.id,
     JSON.stringify({ tile: tile?.id, from, now: await activeWindow(page), s: s?.exposeOpen }));
 
-  // Closed in the page: a tap on the backdrop (its padding, under the grid).
+  // Closed in the page without a pick: the header's × . At 382×678 the 2×2 tiles fill
+  // the box (3×3 (adaptive) is 2×2 on a phone), leaving only the 10 px padding of
+  // backdrop, so the backdrop is no way out here; the × is (expose-overlay.js).
   await cmd(page, 'setExpose', true);
   await stateUntil(page, (st) => st.exposeOpen === true);
   await sleep(600);
-  await page.touchscreen.tap(Math.round(vp.width / 2), vp.height - 6);
+  const fromX = await activeWindow(page);
+  const xr = await page.evaluate(() => { const b = window.splitManager.expose.renderRoot.querySelector('.head .ex-close'); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+  if (xr) await page.touchscreen.tap(xr.x, xr.y);
   s = await stateUntil(page, (st) => st.exposeOpen === false);
-  check('A: a tap on the backdrop closes Exposé and pushes exposeOpen false', !(await exposeLook(page)).open && s?.exposeOpen === false, JSON.stringify(s));
+  await sleep(400);
+  check("A: a tap on the header's × closes Exposé, picks nothing, and pushes exposeOpen false",
+    !!xr && !(await exposeLook(page)).open && s?.exposeOpen === false && (await activeWindow(page)) === fromX, JSON.stringify({ xr, s: s?.exposeOpen, fromX, now: await activeWindow(page) }));
 
   // The preview: nothing pinned.
   const pv = () => page.evaluate(() => {

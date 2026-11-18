@@ -420,6 +420,20 @@ class WebtmuxExpose extends LitElement {
       border-radius: 6px;
       cursor: pointer;
     }
+    /* Close (full screen only; a panel region's Exposé stays): the full-screen Windows
+       and Pinned headers' ×. On a phone the tiles fill the box, leaving 10 px of
+       backdrop, so a tap on the backdrop is no way out there (2026-11-17); Escape and
+       the toolbar's button are not reachable on a touch screen with Exposé on top.
+       Drawn 28 px like the options button; its target reaches 44 px. */
+    .ex-close {
+      flex: 0 0 auto; position: relative;
+      width: 32px; height: 28px; padding: 0;
+      display: inline-flex; align-items: center; justify-content: center;
+      color: var(--wt-c-cfd8ff, #cfd8ff); background: transparent;
+      border: none; border-radius: 6px; font-size: 24px; line-height: 1; cursor: pointer;
+    }
+    .ex-close::before { content: ''; position: absolute; left: -6px; right: -6px; top: -8px; bottom: -8px; }
+    .ex-close:active { background: var(--wt-c-0f3460, #0f3460); }
     .opts[aria-expanded='true'] {
       color: var(--wt-c-eaf0ff, #eaf0ff);
       border-color: var(--wt-c-4a9eff, #4a9eff);
@@ -772,6 +786,8 @@ class WebtmuxExpose extends LitElement {
             @mouseleave=${() => this._tip.leave()}
             @click=${(e) => this._onOptions(e)}
           >${SLIDERS}${changed.length ? html`<span class="dot" part="expose-options-badge"></span>` : ''}</button>
+          ${this.region ? '' : html`<button class="ex-close" part="expose-close" type="button" aria-label="Close Exposé"
+            @click=${(e) => { e.stopPropagation(); this._tip.leave(); this.closeOverlay(); }}>×</button>`}
     `;
   }
 

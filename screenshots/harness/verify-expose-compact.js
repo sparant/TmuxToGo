@@ -230,7 +230,8 @@ async function fullHeaderView(page) {
   return v;
 }
 const inside = (a, b) => !!a && !!b && a.x >= b.x - 1 && a.y >= b.y - 1 && a.r <= b.r + 1 && a.b <= b.b + 1;
-const onlyFieldAndButton = (v) => JSON.stringify(v.headKids) === JSON.stringify(['filter-field', 'count', 'opts'])
+// Full screen adds the × (a panel region's Exposé stays, so it has none).
+const onlyFieldAndButton = (v) => JSON.stringify(v.headKids) === JSON.stringify(['filter-field', 'count', 'opts', ...(v.region ? [] : ['ex-close'])])
   && v.labels.length === 0 && !v.keyHint;
 const rowsFill = (v) => {
   // N equal rows (gap 8) fill the grid's height to within a few px; N is the layout's
@@ -506,6 +507,9 @@ async function phonePart(browser, errors) {
   check(`${label}: compact, one row ≤ ${HEADER_MAX}px (measured ${v.head?.h}px), filter and button only`,
     v.compact && v.head.h <= HEADER_MAX && onlyFieldAndButton(v), JSON.stringify({ head: v.head, kids: v.headKids }));
   check(`${label}: ${v.layout} rows of tiles fill the grid (tile ${v.tileW}×${v.tileH})`, rowsFill(v), JSON.stringify({ tileH: v.tileH, grid: v.grid }));
+  // The tiles leave only the 10 px padding of backdrop: the header's × is the way out.
+  const xr = await page.evaluate(() => { const b = window.splitManager.expose.shadowRoot.querySelector('.head .ex-close'); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height, name: b.getAttribute('aria-label') }; });
+  check(`${label}: a × "Close Exposé" in the header (${xr?.w}×${xr?.h}), inside the screen`, !!xr && xr.name === 'Close Exposé' && xr.x < vp.width && xr.y < 40, JSON.stringify(xr));
   check(`${label}: phone-sized, 3×3 (adaptive) lays out 2×2 (layout ${v.layout}, ${v.perRow} per row)`,
     v.density === 3 && v.layout === '2x2' && v.perRow === 2, JSON.stringify({ density: v.density, layout: v.layout, perRow: v.perRow }));
   const before = await fullHeaderView(page);
@@ -516,6 +520,14 @@ async function phonePart(browser, errors) {
   await sleep(500);
   const s = await view(page);
   check(`${label}: the sheet fits the 382 px screen`, s.sheet && inside(s.sheetRect, { x: 0, y: 0, r: vp.width, b: vp.height }), JSON.stringify(s.sheetRect));
+  await page.keyboard.press('Escape');
+  await sleep(400);
+  const w0 = await page.evaluate(() => window.splitManager.focusedUnit.layout?.activeWindowId);
+  const xb = await page.evaluate(() => { const r = window.splitManager.expose.shadowRoot.querySelector('.head .ex-close').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+  await page.touchscreen.tap(xb.x, xb.y);
+  await sleep(700);
+  const closed = await page.evaluate(() => ({ open: window.splitManager.expose.open, win: window.splitManager.focusedUnit.layout?.activeWindowId }));
+  check(`${label}: a tap on the × closes Exposé and picks nothing`, !closed.open && closed.win === w0, JSON.stringify({ w0, closed }));
   await page.screenshot({ path: `${SHOTS}/expose-compact-phone-open.png` });
   await ctx.close();
 }
