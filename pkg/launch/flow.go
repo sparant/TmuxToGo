@@ -209,7 +209,23 @@ func (d *Deps) check() error {
 // build is not a saving, it is a debugging session six months from now.
 func resolveBinary(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, state stateFunc, adv advisor, p *probe) (*deployment, error) {
 	out := ui.Out()
-	if !o.forceCopy && p.WebtmuxPath != "" && webtmuxVersionMatches(p.WebtmuxVer, o.webtmuxVersion) {
+	// A bundled build for this target replaces the release as what is wanted:
+	// a webtmux on the target's PATH is used only when it is that build.
+	var bundle *bundleSource
+	if o.webtmuxBundle != "" && o.webtmuxBinary == "" && o.webtmuxSource == "" && env.getenv(sourceEnv) == "" && DefaultSource == "" {
+		if b, err := loadBundle(o.webtmuxBundle); err == nil && b.has(p.Platform) {
+			bundle = b
+		}
+	}
+	if bundle != nil {
+		if !o.forceCopy && p.WebtmuxPath != "" && bundle.m.Version != "" && versionToken(p.WebtmuxVer) == bundle.m.Version {
+			dep := planDeploy(p, "")
+			dep.SkipBinary = true
+			dep.BinaryPath = p.WebtmuxPath
+			fmt.Fprintf(out, "using the webtmux already on %s: %s (%s, the build bundled with this app)\n", ssh.Where(), p.WebtmuxPath, bundle.m.Version)
+			return dep, nil
+		}
+	} else if !o.forceCopy && p.WebtmuxPath != "" && webtmuxVersionMatches(p.WebtmuxVer, o.webtmuxVersion) {
 		dep := planDeploy(p, "")
 		dep.SkipBinary = true
 		dep.BinaryPath = p.WebtmuxPath
@@ -227,6 +243,14 @@ func resolveBinary(ctx context.Context, o *Options, ssh Transport, ui UI, env En
 	}
 	if o.verbose {
 		fmt.Fprintf(out, "binary source: %s selected by %s\n", src.Kind(), why)
+	}
+	switch b := src.(type) {
+	case *bundleSource:
+		fmt.Fprintf(out, "installing %s\n", b.describe(p.Platform))
+	case *releaseSource:
+		if o.webtmuxBundle != "" {
+			fmt.Fprintf(out, "%s: downloading webtmux %s from GitHub\n", strings.TrimSuffix(why, "; GitHub release"), o.webtmuxVersion)
+		}
 	}
 	digest, err := src.Digest(ctx, p.Platform)
 	if err != nil {
@@ -636,6 +660,11 @@ func compareRunningBuild(ctx context.Context, o *Options, env Env, adv advisor, 
 	var wanted string
 	sameTag := false
 	switch s := src.(type) {
+	case *bundleSource:
+		if s.sameCommit(inst.Build) {
+			return nil
+		}
+		wanted = "webtmux " + s.m.Version + " (the build bundled with this app)"
 	case *releaseSource:
 		want, ok := wantedBuild(s.version)
 		if !ok {

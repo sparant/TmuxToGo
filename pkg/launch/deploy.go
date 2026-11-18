@@ -132,17 +132,21 @@ func (d *deployment) run(ctx context.Context, r Transport, p *probe, src Source,
 				return fmt.Errorf("%s did not match its checksum: expected %s, got %s",
 					src.Location(p.Platform), short12(d.Digest), short12(gotHex))
 			}
+			if _, ok := src.(*bundleSource); ok {
+				return fmt.Errorf("%s does not match its manifest: expected sha %s, got %s",
+					src.Location(p.Platform), short12(d.Digest), short12(gotHex))
+			}
 			return fmt.Errorf("%s changed under us: expected sha %s, got %s\n(a concurrent build? re-run)",
 				src.Location(p.Platform), short12(d.Digest), short12(gotHex))
 		}
-		if err := d.push(ctx, r, d.BinaryPath, blob, "755"); err != nil {
+		if err := d.push(ctx, r, d.BinaryPath, blob, "755", d.Digest); err != nil {
 			return fmt.Errorf("deploying webtmux: %v", err)
 		}
 		d.Copied = true
 	}
 
 	if needAttach {
-		if err := d.push(ctx, r, d.AttachPath, []byte(attachScript), "755"); err != nil {
+		if err := d.push(ctx, r, d.AttachPath, []byte(attachScript), "755", ""); err != nil {
 			return fmt.Errorf("deploying the attach script: %v", err)
 		}
 		d.AttachSent = true
@@ -225,15 +229,28 @@ mv -f %s %s`,
 
 // push streams bytes to a temp path in the destination directory, then chmods
 // and atomically renames. Same directory means same filesystem, so the rename
-// cannot fail across devices.
-func (d *deployment) push(ctx context.Context, r Transport, dest string, blob []byte, mode string) error {
+// cannot fail across devices. With a digest, the target hashes what arrived
+// before the rename and refuses a copy that does not match (a connection cut
+// mid-transfer leaves a short file that cat does not complain about).
+func (d *deployment) push(ctx context.Context, r Transport, dest string, blob []byte, mode, digest string) error {
+	_, err := r.RunWithStdin(ctx, pushCommand(dest, mode, digest), bytes.NewReader(blob))
+	return err
+}
+
+// pushCommand is push's remote script, separated so its order — write, verify,
+// THEN install — can be asserted without a target.
+func pushCommand(dest, mode, digest string) string {
 	// $$ (the remote shell's pid) is appended outside the quotes so it still
 	// expands while a $HOME containing spaces stays safe.
 	tmp := ShellQuote(path.Join(path.Dir(dest), ".tmp-"+path.Base(dest)+".")) + "$$"
-	cmd := fmt.Sprintf("set -e; mkdir -p %s; cat > %s; chmod %s %s; mv -f %s %s",
-		ShellQuote(path.Dir(dest)), tmp, mode, tmp, tmp, ShellQuote(dest))
-	_, err := r.RunWithStdin(ctx, cmd, bytes.NewReader(blob))
-	return err
+	verify := ""
+	if digest != "" {
+		verify = fmt.Sprintf(`wtl_sum() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; elif command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | cut -d' ' -f1; else echo %s; fi; }; `+
+			`got=$(wtl_sum %s); if [ "$got" != %s ]; then rm -f %s; echo "sha256 mismatch after transfer: wanted %s, got $got" >&2; exit 1; fi; `,
+			ShellQuote(digest), tmp, ShellQuote(digest), tmp, short12(digest))
+	}
+	return fmt.Sprintf("set -e; mkdir -p %s; cat > %s; %schmod %s %s; mv -f %s %s",
+		ShellQuote(path.Dir(dest)), tmp, verify, mode, tmp, tmp, ShellQuote(dest))
 }
 
 // setupCommand is the one-shot SSH command run during setup, before webtmux

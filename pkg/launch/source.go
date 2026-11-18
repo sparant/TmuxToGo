@@ -559,6 +559,21 @@ func resolveSource(o *Options, getenv func(string) string, cacheRoot string) (So
 	case DefaultSource != "":
 		s, err := newDirSource(DefaultSource, "main.DefaultSource")
 		return s, "main.DefaultSource (make launcher-dev)", err
+	case o.webtmuxBundle != "":
+		// The front-end's own builds (bundle.go) for a target it has one for;
+		// the release otherwise, and also when the bundle cannot be read.
+		b, err := loadBundle(o.webtmuxBundle)
+		if err == nil && b.has(o.platformHint) {
+			return b, "--webtmux-bundle", nil
+		}
+		why := "no bundled build for " + o.platformHint + " in this app"
+		if err != nil {
+			why = "the builds bundled with this app cannot be read (" + err.Error() + ")"
+		}
+		if RepoOwner == "" || RepoName == "" {
+			return nil, "", errors.New(why + ", and this launcher has no release repo baked in")
+		}
+		return newReleaseSource(RepoOwner, RepoName, o.webtmuxVersion, cacheRoot), why + "; GitHub release", nil
 	default:
 		// Beside the launcher, but only when the asset for THIS target is
 		// actually there. A directory that happens to hold some other

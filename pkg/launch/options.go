@@ -61,6 +61,7 @@ type Options struct {
 	webtmuxVersion string
 	webtmuxSource  string
 	webtmuxBinary  string
+	webtmuxBundle  string
 
 	target   string
 	tmuxArgs []string
@@ -129,6 +130,7 @@ func ParseArgs(argv []string, output io.Writer) (*Options, error) {
 	fs.StringVar(&o.webtmuxVersion, "webtmux-version", DefaultWebtmuxVersion, "release version to install, or \"latest\"")
 	fs.StringVar(&o.webtmuxSource, "webtmux-source", "", "directory of webtmux-<os>-<arch> builds to deploy from")
 	fs.StringVar(&o.webtmuxBinary, "webtmux-binary", "", "deploy this exact binary, whatever it is named")
+	fs.StringVar(&o.webtmuxBundle, "webtmux-bundle", "", "directory of gzipped builds with a manifest.json (shipped with an app): used for a target it has a build for, the release otherwise")
 	if err := fs.Parse(argv); err != nil {
 		return nil, err
 	}
