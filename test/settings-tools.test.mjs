@@ -250,3 +250,64 @@ test('hostHandles without hostRun: the bridge posts hostTool', () => {
   assert.equal(s.run('x.go'), true);
   assert.deepEqual(sent, [['x.go', 'hostGo']]);
 });
+
+// ---- tools.pinnedBar: present only while the docked bar shows beside the terminal ----
+function withPip({ docked = true, edge = 'bottom', thick = 200 } = {}) {
+  const store = { pip: { previewEdge: edge } };
+  const writes = [];
+  const stateStore = {
+    section: (n) => store[n] || {},
+    patchSection: (n, p) => { writes.push({ [n]: p }); store[n] = { ...(store[n] || {}), ...p }; return true; },
+  };
+  const f = fakeManager({ previewCount: 1 });
+  const pip = {
+    barDocked: docked, _thick: thick, calls: [],
+    _thickLimit: (px) => px,
+    setEdge(e) { this.calls.push(['setEdge', e]); stateStore.patchSection('pip', { previewEdge: e }); },
+    setBarThick(px) { this.calls.push(['setBarThick', px]); this._thick = px; },
+  };
+  f.m.pip = pip;
+  const s = createSettings({ groups: [toolsGroup], deps: { manager: f.m, stateStore } });
+  return { s, pip, store, writes };
+}
+
+test('Pinned bar position: absent unless the docked bar is on screen, and refused then', () => {
+  const { s, pip } = withPip({ docked: false });
+  assert.ok(!s.snapshot().entries.some((e) => e.id === 'tools.pinnedBar'));
+  assert.equal(s.entry('tools.pinnedBar'), null);
+  assert.equal(s.present('tools.pinnedBar'), false);
+  assert.equal(s.run('tools.pinnedBar', 'top'), false);
+  assert.deepEqual(pip.calls, []);
+  pip.barDocked = true;
+  const ids = s.snapshot().entries.map((e) => e.id);
+  assert.equal(ids.indexOf('tools.pinnedBar'), ids.indexOf('tools.clearRecents') - 1, 'after the pinned tools, before clearing the strip');
+  const rev = s.snapshot().rev;
+  pip.barDocked = false;
+  assert.ok(s.snapshot().rev > rev, 'its going is a change a host is pushed');
+});
+
+test('Pinned bar position: Move to top / bottom / left / right, the current edge on', () => {
+  const { s } = withPip({ edge: 'left' });
+  const e = s.entry('tools.pinnedBar');
+  assert.equal(e.label, 'Pinned bar position');
+  assert.equal(e.kind, 'action');
+  assert.equal(e.symbol, 'rectangle.leftthird.inset.filled');
+  assert.deepEqual(e.options, [
+    { value: 'top', label: 'Move to top', on: false }, { value: 'bottom', label: 'Move to bottom', on: false },
+    { value: 'left', label: 'Move to left', on: true }, { value: 'right', label: 'Move to right', on: false },
+  ]);
+});
+
+test('Pinned bar position: a choice moves the bar through the setting\'s writer; reset only off the default', () => {
+  const { s, pip, store } = withPip({ edge: 'bottom', thick: 260 });
+  assert.equal(s.entry('tools.pinnedBar').options.at(-1).value, 'reset');
+  assert.equal(s.run('tools.pinnedBar', 'right'), true);
+  assert.deepEqual(pip.calls, [['setEdge', 'right']]);
+  assert.equal(store.pip.previewEdge, 'right');
+  assert.deepEqual(s.entry('tools.pinnedBar').options.map((o) => o.on === true), [false, false, false, true, false]);
+  assert.equal(s.run('tools.pinnedBar', 'reset'), true);
+  assert.deepEqual(pip.calls.at(-1), ['setBarThick', 200]);
+  assert.ok(!s.entry('tools.pinnedBar').options.some((o) => o.value === 'reset'), 'at the default: no reset');
+  assert.equal(s.run('tools.pinnedBar', 'middle'), false);
+  assert.equal(s.run('tools.pinnedBar'), false, 'a choice is needed');
+});

@@ -4431,6 +4431,9 @@ export class SplitManager {
     // not open"; else the person's hidden flag.
     this.toolbar.previewHidden = !!(this.pip?.looksHidden ?? this.pip?.hidden);
     this.toolbar.previewHasFocused = !!(activeId && this.pip?.hasWindow(activeId));
+    // The docked bar beside the terminal: the tray's "Pinned bar position" (touch).
+    this.toolbar.pinnedBarEdge = this.pip?.barDocked ? (this.pip.edge || '') : '';
+    if (!this.toolbar.pinnedBarEdge) this.toolbar.pinnedBarMenuOpen = false;
     // Tell the preview which window the focused pane shows, so a corner PiP box holding
     // that very window shrinks to a hint (it'd only duplicate what's already on
     // screen). Back to full size the instant the focused pane moves to another window.

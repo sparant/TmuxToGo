@@ -464,6 +464,11 @@ class WebtmuxToolbar extends LitElement {
     // The clear-the-strip question asked from a host's tools list, shown as a form of
     // its own (askClearRecentsAlone): no page control asked, so none to anchor at.
     clearAsk: { type: Boolean },
+    // The docked pinned bar's edge while it is on screen beside the terminal, else ''
+    // (SplitManager sets, from pip.barDocked). On a touch screen the tray then carries
+    // "Pinned bar position" (tools.pinnedBar); its ▾ menu below.
+    pinnedBarEdge: { type: String },
+    pinnedBarMenuOpen: { type: Boolean },
     // The folded tools (split, Exposé, reader, save & transfer, scrollback, mouse,
     // preview add) are on the toolbar. Folded away by default, every time the page
     // loads: on a laptop the room is the recents strip's.
@@ -1938,6 +1943,8 @@ class WebtmuxToolbar extends LitElement {
     });
     this.splitMenuOpen = false;
     this.clearAsk = false;
+    this.pinnedBarEdge = '';
+    this.pinnedBarMenuOpen = false;
     this.toolsOpen = false;
     this.hostSettings = [];
     this.collapsed = false;
@@ -3055,6 +3062,7 @@ class WebtmuxToolbar extends LitElement {
     if (this.saveOpen) return 'save';
     if (this.historyOpen) return 'history';
     if (this.splitMenuOpen) return 'split';
+    if (this.pinnedBarMenuOpen) return 'pinbar';
     if (this.formsAlone && this.clearAsk) return 'clear';
     if (this.formsAlone && this.linkMenuOpen) return 'status';
     if (this.formsAlone && this.findVisible) return 'find';
@@ -3066,6 +3074,7 @@ class WebtmuxToolbar extends LitElement {
     if (except !== 'save' && this.saveOpen) { this.saveOpen = false; this.saveStatus = null; }
     if (except !== 'history' && this.historyOpen) this._closeHistoryMenu();
     if (except !== 'split' && this.splitMenuOpen) this.splitMenuOpen = false;
+    if (except !== 'pinbar' && this.pinnedBarMenuOpen) this.pinnedBarMenuOpen = false;
     if (except !== 'clear' && this.clearAsk) this.clearAsk = false;
     if (except !== 'find' && this.findOpen) this.closeFind();
     if (except !== 'status' && this.linkMenuOpen) this.linkMenuOpen = false;
@@ -3077,6 +3086,7 @@ class WebtmuxToolbar extends LitElement {
     if (key === 'save') { this.saveOpen = false; this.saveStatus = null; }
     else if (key === 'history') this._closeHistoryMenu();
     else if (key === 'split') this.splitMenuOpen = false;
+    else if (key === 'pinbar') this.pinnedBarMenuOpen = false;
     else if (key === 'clear') this.clearAsk = false;
     else if (key === 'status') this.linkMenuOpen = false;
     else if (key === 'find') { if (this.manager?.closeFind) this.manager.closeFind(); else this.closeFind(); }
@@ -3092,6 +3102,7 @@ class WebtmuxToolbar extends LitElement {
   // The surface's title for a form: its tool's label (settings/tools.js).
   _formTitle(key) {
     if (key === 'status') return 'Status';
+    if (key === 'pinbar') return 'Pinned bar position';
     const id = { save: 'tools.save', history: 'tools.history', split: 'tools.split', find: 'tools.find', clear: 'tools.clearRecents' }[key];
     const l = toolDef(id)?.label;
     return String(typeof l === 'string' ? l : key).replace(/…$/, '');
@@ -3102,6 +3113,7 @@ class WebtmuxToolbar extends LitElement {
       case 'save': return html`<div class="save-menu in-sheet ${this.readOnly ? '' : 'wide'}">${this._saveBody()}</div>`;
       case 'history': return html`<div class="save-menu hist in-sheet">${this._historyBody()}</div>`;
       case 'split': return html`<div class="label-menu split-menu in-sheet">${this._splitBody()}</div>`;
+      case 'pinbar': return html`<div class="label-menu split-menu pinbar-menu in-sheet" role="menu">${this._pinnedBarBody()}</div>`;
       case 'find': return html`<div class="find-sheet">${this._findBar()}</div>`;
       case 'clear': return this._clearAskBody();
       case 'status': return html`<div class="label-menu link-menu in-sheet">${this._linkBody()}</div>`;
@@ -3128,14 +3140,14 @@ class WebtmuxToolbar extends LitElement {
     const key = this._sheetForm();
     if (!key) { if (this._formSheet.open) this._formSheet.hide(); return; }
     const anchor = this.formsAlone ? null : this.renderRoot?.querySelector(`[data-tool="${{
-      save: 'tools.save', history: 'tools.history', split: 'tools.split',
+      save: 'tools.save', history: 'tools.history', split: 'tools.split', pinbar: 'tools.pinnedBar',
     }[key] || ''}"]`) || null;
     this._formSheet.show({
       key,
       title: this._formTitle(key),
       content: this._formBody(key),
       anchor,
-      wantW: { save: 520, history: 380, split: 300, find: 480, clear: 340, status: 380 }[key] || 360,
+      wantW: { save: 520, history: 380, split: 300, pinbar: 300, find: 480, clear: 340, status: 380 }[key] || 360,
     });
   }
 
@@ -3943,11 +3955,62 @@ class WebtmuxToolbar extends LitElement {
       this.findOpen = false;
       this.findMenuOpen = false;
       this.splitMenuOpen = false;
+      this.pinnedBarMenuOpen = false;
       this.mouseMenuOpen = false;
       this.labelMenuOpen = false;
       if (this.saveOpen) { this.saveOpen = false; this.saveStatus = null; }
       if (this.historyOpen) this.historyOpen = false;
     }
+  }
+
+  // "Pinned bar position" in the tray, on a touch screen while the docked bar shows
+  // (the bar's own dock buttons stand down there): tools.pinnedBar's choices, the
+  // current edge ticked, through the registry as a host's menu runs them.
+  _pinnedBarTool() {
+    if (!this.pinnedBarEdge) return '';
+    let touch = false;
+    try { touch = !!globalThis.matchMedia?.('(hover: none), (pointer: coarse)')?.matches; } catch { touch = false; }
+    if (!touch) return '';
+    return html`<span class="split-wrap pinbar-wrap">
+          <button
+            class="tbtn ${this.pinnedBarMenuOpen ? 'on' : ''}"
+            data-tool="tools.pinnedBar"
+            aria-label="Pinned bar position"
+            aria-haspopup="menu"
+            @click=${() => {
+              this._tipLeave();
+              if (!this.pinnedBarMenuOpen) this.closeToolForms('pinbar');
+              this.pinnedBarMenuOpen = !this.pinnedBarMenuOpen;
+            }}
+          >▤<span class="caret">▾</span></button>
+          ${this.pinnedBarMenuOpen && !this._formSheets ? this._pinnedBarMenu() : ''}
+        </span>`;
+  }
+
+  // On a touch screen (always, for this tool) the choices are a form of their own
+  // (tool-form.js, _syncFormSheet 'pinbar'); the dropdown is the pointer's form.
+  _pinnedBarMenu() {
+    return html`
+      <div class="label-backdrop" @click=${() => { this.pinnedBarMenuOpen = false; }}></div>
+      <div class="label-menu split-menu pinbar-menu" role="menu" @click=${(e) => e.stopPropagation()}>
+        <div class="mtitle">Pinned bar position</div>
+        ${this._pinnedBarBody()}
+      </div>
+    `;
+  }
+
+  _pinnedBarBody() {
+    const opts = settings.entry('tools.pinnedBar')?.options || [];
+    const pick = (v) => { this.pinnedBarMenuOpen = false; settings.run('tools.pinnedBar', v); };
+    return html`
+        ${opts.map((o) => html`
+          <button class="mitem" role=${o.value === 'reset' ? 'menuitem' : 'menuitemradio'}
+            aria-checked=${o.on ? 'true' : 'false'}
+            data-value=${o.value} @click=${() => pick(o.value)}>
+            <span class="mark">${o.on ? '✓' : ''}</span> ${o.label}
+          </button>
+        `)}
+    `;
   }
 
   _splitMenu() {
@@ -4551,6 +4614,8 @@ class WebtmuxToolbar extends LitElement {
             @click=${() => { this._tipLeave(); settings.run('tools.togglePreview'); }}
           >${this.previewHidden ? '🙈' : '👁'}</button>
         `;
+      case 'tools.pinnedBar':
+        return this._pinnedBarTool();
       default:
         return '';
     }

@@ -9,27 +9,35 @@
 // bar mounts top left right or bottom. the web app has controls to change the
 // location. the phone app does not. so there is no way to change where it mounts".
 //
+// …and (2026-11-17, after trying the bar's "⋯"): "it's using screen real estate i think
+// we shouldn't. maybe this would be better off found in the tools menu - but only when
+// the pinned are showing and only in portrait/landscape". So the bar's position is a
+// tool (settings/tools.js tools.pinnedBar), listed only while the docked bar is on
+// screen beside the terminal; on touch the bar draws no controls.
+//
 // PARTS
 //   flat-portrait 720×1100 / flat-landscape 1100×720 touch, a fake host that draws
-//     every settings group (hostSettings), no panel region, one window pinned to the
-//     bar:
-//     • getSettings lists preview.edge "Pinned bar position" with Top / Bottom / Left /
-//       Right and the stored value; `current` is 'preview' while the bar is on screen
-//       (pushed), 'terminal' with no pins;
-//     • setSetting('preview.edge', 'left') moves the bar to the left at once, writes
-//       pip.previewEdge and is pushed;
-//     • the dock and hide buttons are not drawn (the host draws the settings), the bar's
-//       "⋯" is, with a 44 px target; a tap opens "Pinned bar" with Move to top / bottom /
-//       left / right (the current one ticked) and Hide pinned windows; Move to top moves
-//       the bar (one settings.set, the page's), pushed; Hide hides it (current goes
-//       back to 'terminal');
-//     • a second browser (no host) follows the edge.
-//   phone-382     382×678 touch, no host: the "⋯" replaces the dock and hide buttons;
-//     Move to right docks it right; its width is the side's bar size (200 px), the
-//     terminal keeps the rest (measured and printed).
+//     every settings group (hostSettings, tools included), no panel region:
+//     • no pins: no tools.pinnedBar; one window pinned to the bar: getSettings lists
+//       preview.edge "Pinned bar position" and tools.pinnedBar (Move to top / bottom /
+//       left / right, the current one `on`); `current` is 'preview' (pushed);
+//     • the bar draws no "⋯" and no dock or hide buttons: its tiles start at its edge;
+//     • setSetting('preview.edge', 'left') moves the bar at once (stored, pushed), and the
+//       tool's `on` follows; runAction('tools.pinnedBar', 'top') moves it to the top (one
+//       write, the setting's path), pushed; a second browser follows;
+//     • hiding the pinned windows takes tools.pinnedBar out of the push (runAction then
+//       false); shown again it is back; a window floated to a corner, the bar empty: out.
+//   region        951×669 touch, the panel region showing the pinned windows: no
+//     tools.pinnedBar.
+//   full          382×678 touch with panelFull, the full-screen grid open: no
+//     tools.pinnedBar.
+//   phone-382     382×678 touch, no host: the bar draws no "⋯" (the tray can be reached);
+//     the tray's "Pinned bar position" ▾ lists the four moves, bottom ticked; Move to
+//     right docks it right (bar width and what the terminals keep printed).
 //   desk-1400     1400×860 mouse, a fake host without hostSettings: no "⋯"; the dock
-//     buttons as before; the dock-right button is pushed as preview.edge 'right', and
-//     setSetting('preview.edge', 'top') lights the dock-top button: in sync both ways.
+//     buttons as before, and no "Pinned bar position" in the tray; the dock-right button
+//     is pushed as preview.edge 'right', and setSetting('preview.edge', 'top') lights the
+//     dock-top button: in sync both ways.
 //
 // Run exactly like run.sh does, with DRIVER=verify-pinned-place.js.
 const { chromium } = require('playwright');
@@ -93,6 +101,8 @@ async function until(fn, ms = 3000) {
 }
 const pushed = (page, id, want) => until(async () => valueIn(await lastSettings(page), id) === want);
 const pushedCurrent = (page, want) => until(async () => (await lastSettings(page))?.current === want);
+const toolIn = (snap) => snap?.entries?.find((e) => e.id === 'tools.pinnedBar') || null;
+const pushedTool = (page, pred) => until(async () => { const t = toolIn(await lastSettings(page)); return pred(t) ? (t || true) : null; }, 4000);
 
 const view = (page) => page.evaluate(() => {
   const pip = document.querySelector('webtmux-pip');
@@ -112,35 +122,6 @@ const view = (page) => page.evaluate(() => {
     vw: innerWidth, vh: innerHeight,
   };
 });
-// The open item menu's title and rows.
-const menu = (page) => page.evaluate(() => {
-  const layer = [...document.querySelectorAll('[data-wt-imenu]')].find((l) => l.classList.contains('show'));
-  const root = layer?.shadowRoot;
-  if (!root) return null;
-  return {
-    title: root.querySelector('.title')?.textContent.trim() || '',
-    rows: [...root.querySelectorAll('.item')].map((b) => {
-      const r = b.getBoundingClientRect();
-      return { label: b.querySelector('.label')?.textContent.trim(), checked: b.getAttribute('aria-checked') === 'true',
-        x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
-    }),
-  };
-});
-async function tapMore(page) {
-  const v = await view(page);
-  if (!v.more) return false;
-  await page.touchscreen.tap(v.more.l + v.more.w / 2, v.more.t + v.more.h / 2);
-  await sleep(500);
-  return true;
-}
-async function tapRow(page, label) {
-  const m = await menu(page);
-  const row = m?.rows.find((r) => r.label === label);
-  if (!row) return false;
-  await page.touchscreen.tap(row.x, row.y);
-  await sleep(700);
-  return true;
-}
 const clearPins = (page) => page.evaluate(() => {
   const m = window.splitManager;
   m.sidebar.collapsed = true;
@@ -163,66 +144,123 @@ async function flatPart(browser, errors, label, w, h) {
   await clearPins(page);
   for (const [id, v] of [['preview.hidden', false], ['preview.edge', 'bottom'], ['preview.barSize', 200]]) await cmd(page, 'setSetting', { id, value: v });
   await sleep(400);
-  check(`${label}: no pins, current 'terminal'`, !!(await pushedCurrent(page, 'terminal')), JSON.stringify((await lastSettings(page))?.current));
+  check(`${label}: no pins: current 'terminal', no tools.pinnedBar`,
+    !!(await pushedCurrent(page, 'terminal')) && !toolIn(await lastSettings(page)), JSON.stringify((await lastSettings(page))?.current));
   await pinOne(page);
   await sleep(1200);
   const got = await page.evaluate(() => window.webtmuxHost?.getSettings?.());
   const e = got?.entries?.find((x) => x.id === 'preview.edge');
-  check(`${label}: getSettings lists preview.edge "Pinned bar position": Top / Bottom / Left / Right, value bottom, applying`,
-    e && e.group === 'preview' && e.label === 'Pinned bar position' && e.kind === 'choice' && e.value === 'bottom' && e.applies === true
+  check(`${label}: the setting preview.edge "Pinned bar position" stays: Top / Bottom / Left / Right, value bottom`,
+    e && e.label === 'Pinned bar position' && e.value === 'bottom'
     && JSON.stringify(e.options) === JSON.stringify([{ value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom' }, { value: 'left', label: 'Left' }, { value: 'right', label: 'Right' }]),
     JSON.stringify(e));
-  check(`${label}: with the bar on screen, current is 'preview' (getSettings and pushed)`,
-    got?.current === 'preview' && !!(await pushedCurrent(page, 'preview')), JSON.stringify({ got: got?.current, pushed: (await lastSettings(page))?.current }));
+  const t = got?.entries?.find((x) => x.id === 'tools.pinnedBar');
+  check(`${label}: with the docked bar on screen getSettings lists tools.pinnedBar "Pinned bar position": Move to top / bottom / left / right, bottom on`,
+    t && t.group === 'tools' && t.kind === 'action' && t.label === 'Pinned bar position' && t.applies === true
+    && JSON.stringify(t.options) === JSON.stringify([{ value: 'top', label: 'Move to top', on: false }, { value: 'bottom', label: 'Move to bottom', on: true }, { value: 'left', label: 'Move to left', on: false }, { value: 'right', label: 'Move to right', on: false }]),
+    JSON.stringify(t));
+  check(`${label}: … pushed too, and current is 'preview'`, !!(await pushedTool(page, (x) => !!x)) && !!(await pushedCurrent(page, 'preview')), JSON.stringify((await lastSettings(page))?.current));
 
   const v0 = await view(page);
-  check(`${label}: the bar is at the bottom; the dock and hide buttons are not drawn (the host draws the settings); the "⋯" is, 44 px`,
-    atEdge(v0, 'bottom') && v0.dock === 0 && v0.more && v0.more.w >= 44 && v0.more.h >= 44, JSON.stringify(v0));
+  const tile0 = await page.evaluate(() => { const t = document.querySelector('webtmux-pip').shadowRoot.querySelector('.bar.on .ptile'); const r = t?.getBoundingClientRect(); return r ? Math.round(r.left) : null; });
+  check(`${label}: the bar at the bottom draws no "⋯" and no dock or hide buttons; its first tile starts at its edge (x ${tile0})`,
+    atEdge(v0, 'bottom') && v0.dock === 0 && !v0.more && tile0 !== null && tile0 <= 12, JSON.stringify({ v0, tile0 }));
 
   const ok = await cmd(page, 'setSetting', { id: 'preview.edge', value: 'left' });
   const pl = await pushed(page, 'preview.edge', 'left');
   await sleep(600);
   const vl = await view(page);
   check(`${label}: setSetting('preview.edge', 'left') moves the bar to the left at once (bar ${vl.bar?.w}×${vl.bar?.h}), stored and pushed`,
-    ok === true && !!pl && atEdge(vl, 'left') && (await pipStore(page)).previewEdge === 'left', JSON.stringify({ ok, bar: vl.bar, store: (await pipStore(page)).previewEdge }));
+    ok === true && !!pl && atEdge(vl, 'left') && (await pipStore(page)).previewEdge === 'left', JSON.stringify({ ok, bar: vl.bar }));
+  check(`${label}: … and the tool's ticked edge follows (left on)`, !!(await pushedTool(page, (x) => x?.options?.find((o) => o.on)?.value === 'left')),
+    JSON.stringify(toolIn(await lastSettings(page))?.options));
 
-  // A second browser follows.
   const other = await newPage(browser, { viewport: { width: 1200, height: 800 } }, null, errors, { host: false });
   const ol = await until(async () => { const v = await view(other.page); return v.edge === 'left' && atEdge(v, 'left') ? v : null; }, 5000);
   check(`${label}: a second browser follows: its bar is on the left`, !!ol, JSON.stringify(await view(other.page)));
 
-  // The bar's "⋯".
-  const tapped = await tapMore(page);
-  const m = await menu(page);
-  check(`${label}: a tap on the bar's "⋯" opens "Pinned bar": Move to top / bottom / left / right (left ticked), Hide pinned windows`,
-    tapped && m && m.title === 'Pinned bar'
-    && JSON.stringify(m.rows.map((r) => r.label)) === JSON.stringify(['Move to top', 'Move to bottom', 'Move to left', 'Move to right', 'Hide pinned windows'])
-    && JSON.stringify(m.rows.map((r) => r.checked)) === JSON.stringify([false, false, true, false, false]), JSON.stringify(m));
-  await page.screenshot({ path: `${SHOTS}/pinned-place-${label}-menu.png` });
   const n0 = (await calls(page)).length;
-  await tapRow(page, 'Move to top');
+  const okRun = await cmd(page, 'runAction', { id: 'tools.pinnedBar', value: 'top' });
   const pt = await pushed(page, 'preview.edge', 'top');
+  await sleep(600);
   const vt = await view(page);
-  const byPage = (await calls(page)).slice(n0);
-  check(`${label}: Move to top moves the bar to the top: one settings.set('preview.edge', 'top') by the page, stored, pushed`,
-    atEdge(vt, 'top') && !!pt && byPage.length === 1 && byPage[0].id === 'preview.edge' && byPage[0].value === 'top' && !byPage[0].strict
-    && (await pipStore(page)).previewEdge === 'top' && !(await menu(page)), JSON.stringify({ bar: vt.bar, byPage }));
+  const writes = (await calls(page)).slice(n0);
+  check(`${label}: runAction('tools.pinnedBar', 'top') moves the bar to the top, stored, pushed, the tool's top on`,
+    okRun === true && atEdge(vt, 'top') && !!pt && (await pipStore(page)).previewEdge === 'top'
+    && !!(await pushedTool(page, (x) => x?.options?.find((o) => o.on)?.value === 'top')), JSON.stringify({ okRun, bar: vt.bar, writes }));
   const ot = await until(async () => { const v = await view(other.page); return v.edge === 'top' ? v : null; }, 5000);
   check(`${label}: … and the second browser follows to the top`, !!ot);
   await other.ctx.close();
+  await page.screenshot({ path: `${SHOTS}/pinned-place-${label}-top.png` });
 
-  await tapMore(page);
-  const m2 = await menu(page);
-  check(`${label}: the menu now ticks top`, m2 && m2.rows[0].checked && !m2.rows[2].checked, JSON.stringify(m2?.rows.map((r) => [r.label, r.checked])));
-  await tapRow(page, 'Hide pinned windows');
-  const vh = await view(page);
-  check(`${label}: Hide pinned windows hides the bar (pushed), and current goes back to 'terminal'`,
-    vh.hidden && !vh.bar && !!(await pushed(page, 'preview.hidden', true)) && !!(await pushedCurrent(page, 'terminal')), JSON.stringify({ vh, current: (await lastSettings(page))?.current }));
+  // Hidden: the tool goes; shown again: back.
+  await cmd(page, 'setSetting', { id: 'preview.hidden', value: true });
+  const gone = await pushedTool(page, (x) => !x);
+  check(`${label}: pinned windows hidden: tools.pinnedBar leaves the push, runAction answers false, current 'terminal'`,
+    !!gone && (await cmd(page, 'runAction', { id: 'tools.pinnedBar', value: 'bottom' })) === false && !!(await pushedCurrent(page, 'terminal')),
+    JSON.stringify(toolIn(await lastSettings(page))));
   await cmd(page, 'setSetting', { id: 'preview.hidden', value: false });
+  check(`${label}: shown again: tools.pinnedBar is back`, !!(await pushedTool(page, (x) => !!x)));
+  // Only a corner box: the bar is empty, the tool goes.
+  await page.evaluate(() => { const m = window.splitManager; const id = m.pip.windowIds()[0]; m.pip.setSlot(id, 'tr'); });
+  check(`${label}: the one window floated to a corner (no docked bar): tools.pinnedBar leaves the push`, !!(await pushedTool(page, (x) => !x)),
+    JSON.stringify(await page.evaluate(() => window.splitManager.pip._wins.map((x) => [x.windowId, x.slot]))));
   await cmd(page, 'setSetting', { id: 'preview.edge', value: 'bottom' });
   await clearPins(page);
   await ctx.close();
 }
+
+const REGION = { toolbar: 'recents', hostControls: ALL, hostInput: true, hostSettings: GROUP_IDS, toolbarPlace: 'panel',
+  panelRegion: { x: 487, y: 0, width: 464, height: 669 }, hinge: { x: 467, y: 0, width: 20, height: 669 } };
+async function regionPart(browser, errors) {
+  const label = 'region';
+  const { ctx, page } = await newPage(browser, TOUCH(951, 669), REGION, errors);
+  await clearPins(page);
+  await cmd(page, 'setSetting', { id: 'preview.hidden', value: false });
+  await pinOne(page);
+  check(`${label}: showPanel('preview') answers true`, (await cmd(page, 'showPanel', 'preview')) === true);
+  await sleep(1200);
+  const pl = await page.evaluate(() => window.splitManager.pip.placement);
+  check(`${label}: the pinned windows in the panel region: no tools.pinnedBar`, pl === 'region' && !!(await pushedTool(page, (x) => !x)),
+    JSON.stringify({ pl, tool: toolIn(await lastSettings(page)) }));
+  await clearPins(page);
+  await ctx.close();
+}
+
+async function fullPart(browser, errors) {
+  const label = 'full';
+  const { ctx, page } = await newPage(browser, TOUCH(382, 678), { ...FLAT, panelFull: true }, errors);
+  await clearPins(page);
+  await pinOne(page);
+  await sleep(600);
+  const opened = await page.evaluate(() => window.splitManager.pip.setFullOpen(true));
+  await sleep(1000);
+  const fo = await page.evaluate(() => window.splitManager.pip.fullOpen);
+  check(`${label}: the full-screen grid open (panelFull): no tools.pinnedBar`, opened !== false && fo && !!(await pushedTool(page, (x) => !x)),
+    JSON.stringify({ opened, fo, tool: toolIn(await lastSettings(page)) }));
+  await page.evaluate(() => window.splitManager.pip.setFullOpen(false));
+  await sleep(500);
+  check(`${label}: closed (no docked bar under panelFull either): still none`, !toolIn(await lastSettings(page)));
+  await clearPins(page);
+  await ctx.close();
+}
+
+// The page's own tools tray (unhosted touch).
+const trayOpen = (page) => page.evaluate(() => {
+  const tb = window.splitManager.toolbar;
+  if (!tb.toolsOpen) tb._toggleTools();
+});
+const trayTool = (page) => page.evaluate(() => {
+  const b = window.splitManager.toolbar.shadowRoot.querySelector('.pinbar-wrap > .tbtn');
+  if (!b) return null;
+  const r = b.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, name: b.getAttribute('aria-label') };
+});
+// The choices: on a touch screen a form of its own (tool-form.js), found through _qAll.
+const trayMenu = (page) => page.evaluate(() => window.splitManager.toolbar._qAll('.pinbar-menu .mitem').filter((b) => b.getBoundingClientRect().width > 0).map((b) => {
+  const r = b.getBoundingClientRect();
+  return { label: b.textContent.replace(/\s+/g, ' ').replace('✓', '').trim(), on: b.getAttribute('aria-checked') === 'true', x: r.left + r.width / 2, y: r.top + r.height / 2 };
+}));
 
 async function phonePart(browser, errors) {
   const label = 'phone-382';
@@ -232,15 +270,24 @@ async function phonePart(browser, errors) {
   await pinOne(page);
   await sleep(1200);
   const v0 = await view(page);
-  check(`${label}: no host: the "⋯" replaces the dock and hide buttons on a touch screen`, v0.bar && v0.more && v0.dock === 0, JSON.stringify(v0));
-  await tapMore(page);
-  await tapRow(page, 'Move to right');
-  await sleep(400);
+  check(`${label}: no host, touch: the bar draws no "⋯" and no dock or hide buttons (the tools tray can be reached)`, v0.bar && !v0.more && v0.dock === 0, JSON.stringify(v0));
+  await trayOpen(page);
+  await sleep(500);
+  const b = await trayTool(page);
+  check(`${label}: the tray has "Pinned bar position" (${b?.w}px)`, !!b && b.name === 'Pinned bar position', JSON.stringify(b));
+  if (b) await page.touchscreen.tap(b.x, b.y);
+  await sleep(500);
+  const m = await trayMenu(page);
+  check(`${label}: its menu: Move to top / bottom / left / right, bottom ticked`,
+    JSON.stringify(m.map((x) => [x.label, x.on])) === JSON.stringify([['Move to top', false], ['Move to bottom', true], ['Move to left', false], ['Move to right', false]]), JSON.stringify(m));
+  await page.screenshot({ path: `${SHOTS}/pinned-place-phone-tray.png` });
+  const right = m.find((x) => x.label === 'Move to right');
+  if (right) await page.touchscreen.tap(right.x, right.y);
+  await sleep(800);
   const v = await view(page);
-  check(`${label}: Move to right docks it right (bar ${v.bar?.w}px wide of ${v.vw}; the terminals keep ${v.vw - (v.bar?.w || 0)}px)`,
-    atEdge(v, 'right') && v.edge === 'right' && v.bar.w <= Math.floor(v.vw * 0.75), JSON.stringify({ bar: v.bar, app: v.app }));
+  check(`${label}: Move to right docks it right (bar ${v.bar?.w}px wide of ${v.vw}; the terminals keep ${v.vw - (v.bar?.w || 0)}px), the menu closed`,
+    atEdge(v, 'right') && v.edge === 'right' && v.bar.w <= Math.floor(v.vw * 0.75) && !(await trayMenu(page)).length, JSON.stringify({ bar: v.bar }));
   console.log(`size  ${label}: right-docked bar ${v.bar?.w}px of ${v.vw}; the terminals keep ${v.vw - (v.bar?.w || 0)}px`);
-  await page.screenshot({ path: `${SHOTS}/pinned-place-phone-right.png` });
   await page.evaluate(() => window.splitManager.pip.setEdge('bottom'));
   await clearPins(page);
   await ctx.close();
@@ -255,6 +302,10 @@ async function deskPart(browser, errors) {
   await sleep(1200);
   const v0 = await view(page);
   check(`${label}: a mouse: the dock and hide buttons as before, no "⋯"`, v0.bar && v0.dock === 5 && !v0.more, JSON.stringify(v0));
+  await trayOpen(page);
+  await sleep(400);
+  check(`${label}: a mouse: no "Pinned bar position" in the tray (the bar's own buttons do it)`, !(await trayTool(page)));
+  await page.evaluate(() => window.splitManager.toolbar._toggleTools());
   await page.evaluate(() => document.querySelector('webtmux-pip').shadowRoot.querySelector('.barctl .bbtn[aria-label="Dock pinned bar to right"]').click());
   const pr = await pushed(page, 'preview.edge', 'right');
   const vr = await view(page);
@@ -276,7 +327,7 @@ async function deskPart(browser, errors) {
   const parts = [
     ['flat-portrait', (b, e) => flatPart(b, e, 'flat-portrait', 720, 1100)],
     ['flat-landscape', (b, e) => flatPart(b, e, 'flat-landscape', 1100, 720)],
-    ['phone', phonePart], ['desk', deskPart],
+    ['region', regionPart], ['full', fullPart], ['phone', phonePart], ['desk', deskPart],
   ];
   const only = process.env.PARTS ? process.env.PARTS.split(',') : null;
   for (const [name, fn] of parts) {

@@ -34,6 +34,10 @@
 // Copy mode and the sidebar toggle are native host buttons and toolbar buttons of their
 // own, not tools (hostControls `mode`, `sidebar`).
 
+import { previewGroup, readEdge } from './preview.js';
+import { BAR_EDGE_ORDER } from '../item-actions.js';
+import { BAR_THICK_DEFAULT } from '../preview-slots.js';
+
 const tbOf = (deps) => deps?.manager?.toolbar || null;
 const mOf = (deps) => deps?.manager || null;
 
@@ -55,6 +59,24 @@ export const SPLITS = Object.freeze([
 export const splitOptions = (deps) => {
   const split = (mOf(deps)?.units?.length || 0) > 1;
   return SPLITS.filter((s) => split || !s.span).map(({ value, label }) => ({ value, label }));
+};
+
+// The pinned bar's choices (tools.pinnedBar): the four edges (the current one `on`),
+// then a reset of its size while the size is not the default (the grip's double-click).
+const EDGE_LABEL = { top: 'Move to top', bottom: 'Move to bottom', left: 'Move to left', right: 'Move to right' };
+const pipOf = (deps) => deps?.manager?.pip || null;
+const resetSize = (pip) => (typeof pip?._thickLimit === 'function' ? pip._thickLimit(BAR_THICK_DEFAULT) : BAR_THICK_DEFAULT);
+export function pinnedBarOptions(deps) {
+  const pip = pipOf(deps);
+  const edge = readEdge(deps);
+  const out = BAR_EDGE_ORDER.map((e) => ({ value: e, label: EDGE_LABEL[e], on: e === edge }));
+  if (pip && Number.isFinite(pip._thick) && pip._thick !== resetSize(pip)) out.push({ value: 'reset', label: 'Reset bar size' });
+  return out;
+}
+// The preview group's own writers, so the tool and the setting are one path.
+const previewWrite = (deps, id, v) => {
+  const def = previewGroup.entries().find((x) => x.id === id);
+  return !!def && def.write(deps, v) === true;
 };
 
 const call = (fn) => (deps, ...a) => {
@@ -173,6 +195,31 @@ export const TOOLS = Object.freeze([
       }),
     },
     {
+      // Where the DOCKED pinned bar sits. PRESENT only while that bar is on screen beside
+      // the terminal (pip.barDocked): not in the full-screen grid, not in a panel region,
+      // not with only corner boxes, hidden or nothing pinned — out of the host's list
+      // then (registry present()), and not drawn in the tray. On both surfaces; in the
+      // tray only on a touch screen, where the bar draws no dock buttons (a mouse keeps
+      // the bar's own ↑↓←→ buttons, which do the same) — a runtime filter by input, like
+      // hostControl's, not an exclusion. The same writes as the setting preview.edge and
+      // the bar size's reset (settings/preview.js).
+      id: 'tools.pinnedBar', label: 'Pinned bar position', kind: 'action', scope: 'shared',
+      symbol: (deps) => ({ top: 'rectangle.topthird.inset.filled', bottom: 'rectangle.bottomthird.inset.filled',
+        left: 'rectangle.leftthird.inset.filled', right: 'rectangle.rightthird.inset.filled' })[readEdge(deps)],
+      help: 'Where the pinned bar docks beside the terminal.',
+      present: (deps) => pipOf(deps)?.barDocked === true,
+      options: pinnedBarOptions,
+      run: call((deps, value) => {
+        if (value === 'reset') {
+          const pip = pipOf(deps);
+          if (!pip) return false;
+          return previewWrite(deps, 'preview.barSize', resetSize(pip));
+        }
+        if (!BAR_EDGE_ORDER.includes(value)) return false;
+        return previewWrite(deps, 'preview.edge', value);
+      }),
+    },
+    {
       id: 'tools.clearRecents', label: 'Clear the recents strip…', kind: 'action', scope: 'shared', symbol: 'xmark.circle',
       form: 'clear',
       help: 'Asks first. The windows keep running; only the strip forgets them.',
@@ -224,12 +271,12 @@ export const SURFACES = Object.freeze({
   // The toolbar's "⋯" tray, left to right (components/toolbar.js `_trayItem`).
   tray: Object.freeze([
     'tools.shortcuts', 'tray.recent', 'tools.find', 'tray.findMarks', 'tools.split', 'tools.expose',
-    'tools.reader', 'tools.save', 'tools.history', 'tray.mouse', 'tools.togglePreview',
+    'tools.reader', 'tools.save', 'tools.history', 'tray.mouse', 'tools.togglePreview', 'tools.pinnedBar',
   ]),
   // A native host's tools menu: the registry's `tools` group, top to bottom.
   host: Object.freeze([
     'tools.shortcuts', 'tools.find', 'tools.split', 'tools.expose', 'tools.reader',
-    'tools.save', 'tools.history', 'tools.togglePreview', 'tools.clearRecents',
+    'tools.save', 'tools.history', 'tools.togglePreview', 'tools.pinnedBar', 'tools.clearRecents',
   ]),
 });
 

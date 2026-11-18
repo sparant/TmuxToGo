@@ -578,15 +578,16 @@ export class WebtmuxPip extends LitElement {
     }
     .plabel .wt-grip::before { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 44px; }
     .plabel .wt-grip::after { content: ''; display: block; width: 10px; height: 16px; background-image: radial-gradient(circle, currentColor 1.7px, transparent 2.1px); background-size: 5px 5.334px; background-repeat: repeat; }
-    /* The BAR's own "⋯" (item-actions.js barActions): on a touch screen it replaces the
-       dock and hide buttons — Move to top / bottom / left / right, Reset bar size, Hide
-       — and it is drawn even while a host draws the preview's settings (the cluster is
-       not), so the bar can always be moved from the bar itself. A full 44 px target. */
+    /* On a touch screen the dock and hide buttons stand down: the bar's position is a
+       tool (tools.pinnedBar) — in a host's tools menu, or the page's own tools tray —
+       and the bar gives its whole length to the tiles (the user, 2026-11-17). Only
+       where no tools list can be reached does the bar keep its own "⋯" (barmore). */
     .barctl .wt-more.barmore { width: 44px; height: 44px; flex: 0 0 auto; }
     .barctl.only-more { display: none; }
     @media (hover: none), (pointer: coarse) {
       .barctl.only-more { display: flex; }
       .barctl .grp, .barctl .bbtn.hide { display: none; }
+      .barctl:not(.with-more):not(.only-more) { display: none; }
     }
     @media (hover: none), (pointer: coarse) {
       :host(:not([placement="region"])) .bar:not([edge="full"]) .plabel .wt-grip,
@@ -787,6 +788,25 @@ export class WebtmuxPip extends LitElement {
   get barShown() {
     if (!this._on || this.placement !== 'normal') return false;
     return this.fullOpen || this._wins.some((w) => w.slot === BAR);
+  }
+  // The DOCKED bar is on screen beside the terminal: not the full-screen grid (nor a
+  // host's panelFull at all), not the panel region, not only corner boxes, not hidden
+  // or empty. While it is, the tools list carries "Pinned bar position"
+  // (settings/tools.js tools.pinnedBar).
+  get barDocked() {
+    return !!this._on && this.placement === 'normal' && !this._fullOn && this._wins.some((w) => w.slot === BAR);
+  }
+
+  // Can a finger reach a tools list that carries tools.pinnedBar? A host draws the
+  // tools (hostSettings has 'tools'), or the page's toolbar is on screen with its
+  // "More tools" button. Where neither, the bar keeps its own "⋯".
+  _toolsReachable() {
+    if (Array.isArray(this.hostSettings) && this.hostSettings.includes('tools')) return true;
+    const tb = this.manager?.toolbar;
+    const fold = tb?.renderRoot?.querySelector?.('.tbtn.fold');
+    if (!fold) return false;
+    const r = fold.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
   }
 
   // ---- full screen (a host's panelFull, full-panels.js) -------------------------
@@ -1110,6 +1130,14 @@ export class WebtmuxPip extends LitElement {
     }
     // Into or out of the region a hidden preview starts or stops being drawn.
     if (changed?.has('placement')) this._syncPolling();
+    // The docked bar came or went, or moved: the registry's tools.pinnedBar (present
+    // only while docked; its ticked edge) and the toolbar's tray entry follow.
+    const docked = this.barDocked ? `${this.edge}:${this._thick}` : '';
+    if (docked !== this._dockedWas) {
+      this._dockedWas = docked;
+      settings.notify();
+      this.onChange?.();
+    }
     // Keep the imperative xterm tiles, reserved space, and scaling in sync with the
     // current placement after every render.
     this._syncTiles();
@@ -1234,17 +1262,18 @@ export class WebtmuxPip extends LitElement {
   // (settings/preview.js), the one writer a host's setSetting uses too. Not drawn
   // while a host draws the preview's settings (hostSettings has 'preview').
   //
-  // On a touch screen the cluster gives way to one "⋯" (barmore, _barMenu), which is
-  // drawn while a host draws the settings too: the bar's position must be reachable
-  // from the bar by a finger, in a plain browser and in the app alike.
+  // On a touch screen the cluster stands down: the bar's position, its size's reset
+  // and hiding are tools (tools.pinnedBar, tools.togglePreview) in a host's tools menu
+  // or the page's tools tray. Only where neither can be reached does the bar draw one
+  // "⋯" (barmore, _barMenu) with them.
   _barChrome() {
-    const more = html`<button class="wt-more barmore" type="button" aria-label="Pinned bar actions" aria-haspopup="menu"
+    const more = this._toolsReachable() ? '' : html`<button class="wt-more barmore" type="button" aria-label="Pinned bar actions" aria-haspopup="menu"
       @click=${(ev) => { ev.stopPropagation(); this._barMenu(ev.currentTarget); }}>⋯</button>`;
     if (Array.isArray(this.hostSettings) && this.hostSettings.includes('preview')) {
-      return html`<div class="barctl only-more" @click=${(e) => e.stopPropagation()}>${more}</div>`;
+      return more ? html`<div class="barctl only-more" @click=${(e) => e.stopPropagation()}>${more}</div>` : '';
     }
     return html`
-      <div class="barctl" @click=${(e) => e.stopPropagation()}>
+      <div class="barctl ${more ? 'with-more' : ''}" @click=${(e) => e.stopPropagation()}>
         <div class="grp">
           ${EDGES.map((e) => html`
             <button

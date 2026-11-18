@@ -266,10 +266,12 @@ Pieces:
   only ends the look and selects nothing, a quick tap still selects; desktop hover
   unchanged; BREAK=scrub / BREAK=lift prove the checks),
   `verify-pinned-place.js` (where the pinned bar docks, by touch and from a host: the
-  "Pinned bar position" setting in getSettings, `current` 'preview' while the bar is on
-  screen, setSetting moves the bar, the bar's touch "⋯" moves and hides it, a second browser
-  follows, the mouse's dock buttons and the setting in sync both ways; flat portrait and
-  landscape, a 382 px phone, a 1400 px desktop),
+  "Pinned bar position" setting, and the tool tools.pinnedBar listed only while the docked
+  bar is on screen — gone when hidden, with only a corner box, in a panel region, in the
+  full-screen grid; runAction and setSetting move the bar, a second browser follows; on touch
+  the bar draws no "⋯", the page's tray carries the moves unhosted; the mouse's dock buttons
+  and the setting in sync both ways; flat portrait and landscape, a 382 px phone, a 1400 px
+  desktop),
   `verify-pinned-dismiss.js` (real CDP taps on the Pinned bar, the Pinned / Last used /
   Exposé panels: a tap on a tile's label strip selects, a tap's compat mouseenter with
   no mouseleave (WebKit) previews nothing; with a preview up, a tap on the terminal

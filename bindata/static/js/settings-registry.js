@@ -100,6 +100,7 @@ function checkDef(group, def) {
   if (def.kind === 'choice' && typeof def.options !== 'function' && (!Array.isArray(def.options) || !def.options.length)) throw new Error(`${where}: a choice needs options`);
   if (def.on !== undefined && (def.kind !== 'action' || typeof def.on !== 'function')) throw new Error(`${where}: on() is for an action`);
   if (def.symbol !== undefined && typeof def.symbol !== 'function' && typeof def.symbol !== 'string') throw new Error(`${where}: a symbol is a name`);
+  if (def.present !== undefined && typeof def.present !== 'function') throw new Error(`${where}: present() is a function`);
   return def;
 }
 
@@ -136,6 +137,14 @@ export function createSettings({ groups = GROUPS, deps = {} } = {}) {
   let rev = 0;
   let lastJson = null;   // the content (current + entries) the last snapshot had
 
+  // An entry with present(deps) false is not there at all right now: left out of the
+  // snapshot (so a host's menu drops it), and set / run / entry refuse it. For a tool
+  // that only makes sense while something is on screen (tools.pinnedBar).
+  const presentOf = (def) => {
+    if (typeof def.present !== 'function') return true;
+    try { return def.present(d) !== false; } catch { return true; }
+  };
+
   const appliesOf = (def) => {
     if (typeof def.applies !== 'function') return { applies: true, reason: null };
     try {
@@ -167,7 +176,10 @@ export function createSettings({ groups = GROUPS, deps = {} } = {}) {
     const def = resolved(raw);
     const e = { id: def.id, group: def.group, label: def.label, kind: def.kind, value: readOf(def), scope: def.scope };
     if (def.help) e.help = def.help;
-    if (def.kind === 'choice' || (def.kind === 'action' && Array.isArray(def.options))) e.options = def.options.map((o) => ({ value: o.value, label: o.label }));
+    // An option may say it is the current one (`on`: a host ticks it).
+    if (def.kind === 'choice' || (def.kind === 'action' && Array.isArray(def.options))) {
+      e.options = def.options.map((o) => (typeof o.on === 'boolean' ? { value: o.value, label: o.label, on: o.on } : { value: o.value, label: o.label }));
+    }
     if (def.kind === 'range') for (const k of ['min', 'max', 'step', 'unit']) if (def[k] !== undefined) e[k] = def[k];
     if (def.kind === 'text') for (const k of ['placeholder', 'maxLength']) if (def[k] !== undefined) e[k] = def[k];
     const a = appliesOf(def);
@@ -199,6 +211,8 @@ export function createSettings({ groups = GROUPS, deps = {} } = {}) {
 
     get groups() { return groupList.map((g) => ({ ...g })); },
     has(id) { return defs.has(id); },
+    // Whether the entry is there right now (present(), see presentOf).
+    present(id) { const def = defs.get(id); return !!def && presentOf(def); },
     ids() { return [...defs.keys()]; },
 
     // The current value of an option (undefined for an unknown id; null for an action).
@@ -210,7 +224,7 @@ export function createSettings({ groups = GROUPS, deps = {} } = {}) {
     // The described entry (a copy), or null.
     entry(id) {
       const def = defs.get(id);
-      return def ? describe(def) : null;
+      return def && presentOf(def) ? describe(def) : null;
     },
 
     // Change an option: the only way the page or a host writes one. True when the
@@ -221,7 +235,7 @@ export function createSettings({ groups = GROUPS, deps = {} } = {}) {
     // keep changing this browser's copy there, as they always have.
     set(id, value, { strict = false } = {}) {
       const def = defs.get(id);
-      if (!def || def.kind === 'action' || !validValue(resolved(def), value)) return false;
+      if (!def || def.kind === 'action' || !presentOf(def) || !validValue(resolved(def), value)) return false;
       if (!appliesOf(def).applies) return false;
       if (strict && def.scope !== 'device' && d.manager?.readOnly) return false;
       let ok = false;
@@ -236,7 +250,7 @@ export function createSettings({ groups = GROUPS, deps = {} } = {}) {
     // callers (the control that asked, to anchor a question at).
     run(id, value, ctx) {
       const def = defs.get(id);
-      if (!def || def.kind !== 'action' || !appliesOf(def).applies) return false;
+      if (!def || def.kind !== 'action' || !presentOf(def) || !appliesOf(def).applies) return false;
       // A host that does this itself (the entry's `hostHandles`, named in the host's
       // profile; host-bridge.js gives the deps): hand it over, open nothing here. The
       // page's own controls and chords come through here too, so they reach the host.
@@ -269,7 +283,7 @@ export function createSettings({ groups = GROUPS, deps = {} } = {}) {
     // { rev, current, groups, entries } with every value read now. `rev` goes up by
     // one each time the content differs from the snapshot before it.
     snapshot() {
-      const content = { current: currentOf(d), entries: [...defs.values()].map(describe) };
+      const content = { current: currentOf(d), entries: [...defs.values()].filter(presentOf).map(describe) };
       const json = JSON.stringify(content);
       if (json !== lastJson) {
         if (lastJson !== null) rev += 1;

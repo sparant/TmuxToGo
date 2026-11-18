@@ -203,10 +203,13 @@ Keep an eye on specific windows while you work in others, and jump to them quick
 - Hovering a tile (bar or corner) offers the free corners, a way back to the bar, and close. Its label names the window like a recents tab (`session — window N: name`, led by its stoplight dot).
 - **Drag tiles to arrange the bar.** It keeps your order and never reshuffles; dropping a corner box onto the bar docks it at that spot. The order is shared state, so it survives reloads and every browser sees it.
 - **Where Pinned owns an area** — the full-screen grid on a phone-sized host screen and a host's panel region (the half of a foldable) — the pinned windows are **pages of fixed tiles**, not a grid stretched to however many are pinned. The grid follows the area, with Exposé's adaptive rule: 2×2 on a phone-sized screen, 2×3 in a half that is taller than wide, 3×2 in a wider half, 3×3 in anything bigger. More pins go on further pages: swipe sideways, tap a page dot, or drag along the dots, as in the Last used panel. Fewer pins leave empty cells. A rotation keeps the page with the pin you were looking at. The bar and the corner boxes are unchanged.
-- Dock the bar to any edge with its buttons. On a touch screen (and in the iPhone app) the
-  bar carries one **⋯** instead: *Move to top / bottom / left / right* (the current edge
-  ticked), *Reset bar size* (while it is not the default) and *Hide pinned windows*. The same
-  choice is the *Pinned bar position* setting. Docked left or right the bar takes its width
+- Dock the bar to any edge with its buttons. On a touch screen the bar draws no buttons and
+  gives its whole length to the tiles: while the docked bar is on screen beside the terminal,
+  the tools carry **Pinned bar position** — *Move to top / bottom / left / right* (the current
+  edge ticked) and *Reset bar size* (while it is not the default) — in the page's tools tray
+  (▤ ▾), or in the iPhone app's tools menu; *Hide pinned windows* is the tools' existing
+  entry. Only where no tools list can be reached does the bar keep a **⋯** with the same
+  choices. The same choice is the *Pinned bar position* setting. Docked left or right the bar takes its width
   from the side's own bar size (200 px until you change it, at most 3/4 of the window): on a
   382 px phone that leaves the terminal 182 px. **Drag its inner edge to resize** — tiles grow with it, so you can read a window without opening it; double-click resets. Top/bottom and left/right sizes are remembered separately.
 
@@ -2015,6 +2018,11 @@ same value are the same write and the same message.
   (`{ "type": "find" }`), and only if that answers false opens the page's field; an entry
   without its own way posts `{ "type": "hostTool", "id", "handle" }` (with `value` when one
   was given). Neither the find field nor the tray opens by any route while the host finds.
+  Optional on an option: `on`, `true` for the current choice (a native menu ticks it).
+
+  An entry can come and go: one that only makes sense while something is on screen
+  (`tools.pinnedBar`) is left out of the object while it is not, and `setSetting` /
+  `runAction` answer `false` for it then. Draw what each message lists.
 
   Ignore an entry of a kind you do not know and fields you do not know. `options`, `min` and
   `max` can change from one message to the next (a limit that follows the window's size, a
@@ -2097,7 +2105,14 @@ same value are the same write and the same message.
   tool has a `symbol` (`keyboard`, `magnifyingglass`, `rectangle.split.2x1`,
   `square.grid.2x2`, `text.alignleft`, `square.and.arrow.down`, `clock.arrow.circlepath`,
   `eye.slash` / `eye`, `xmark.circle`); `tools.find`, `tools.expose`, `tools.save` and
-  `tools.history` have `on` (the field, Exposé, the form shown). Pinning the focused window
+  `tools.history` have `on` (the field, Exposé, the form shown). `tools.pinnedBar` ("Pinned
+  bar position") is listed only while the docked pinned bar is on screen beside the terminal
+  (not the full-screen grid, not a panel region, not only corner boxes, not hidden or empty):
+  `options` `top`, `bottom`, `left`, `right` (labels *Move to …*, the current edge with `on:
+  true`) and, while the bar's size is not the default, `reset` (*Reset bar size*); the same
+  writes as `preview.edge` and the bar size's reset; `symbol`
+  `rectangle.{top,bottom,left,right}third.inset.filled` after the edge. In the tray it is
+  drawn on a touch screen only (a mouse has the bar's own dock buttons). Pinning the focused window
   is not a tool (the windows sidebar's rows and the item menus pin; the chord ⌃⌥I stays).
 
   *One source.* The tools are defined once (`resources/js/settings/tools.js`, `TOOLS`), and

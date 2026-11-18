@@ -77,8 +77,11 @@ test('the tray and the host list mirror each other (every tool on both, or a nam
 });
 
 test("the host's list is the registry's tools group, in SURFACES.host order", () => {
+  // tools.pinnedBar is present only while the docked pinned bar is on screen.
   const s = createSettings({ groups: [toolsGroup], deps: {} });
-  assert.deepEqual(s.snapshot().entries.map((e) => e.id), [...SURFACES.host]);
+  assert.deepEqual(s.snapshot().entries.map((e) => e.id), SURFACES.host.filter((id) => id !== 'tools.pinnedBar'));
+  const docked = createSettings({ groups: [toolsGroup], deps: { manager: { pip: { barDocked: true } } } });
+  assert.deepEqual(docked.snapshot().entries.map((e) => e.id), [...SURFACES.host]);
   assert.deepEqual(surfaceTools('host'), [...SURFACES.host]);
 });
 

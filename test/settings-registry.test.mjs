@@ -261,3 +261,24 @@ test('symbol and on: optional fields a native menu draws (a symbol may follow th
   assert.throws(() => createSettings({ groups: [{ id: 'x', entries: () => [{ id: 'x.a', label: 'A', kind: 'toggle', scope: 'device', on: () => true, read: () => 1, write: () => true }] }] }), /on\(\) is for an action/);
   assert.throws(() => createSettings({ groups: [{ id: 'x', entries: () => [{ id: 'x.a', label: 'A', kind: 'action', scope: 'device', symbol: 3, run: () => true }] }] }), /a symbol is a name/);
 });
+
+test('present(): an entry that is not there is left out of the snapshot and refused', () => {
+  const box = { here: false, v: false, ran: 0 };
+  const g = { id: 'p', label: 'P', entries: () => [
+    { id: 'p.t', label: 'T', kind: 'toggle', scope: 'device', present: () => box.here, read: () => box.v, write: (_d, v) => { box.v = v; return true; } },
+    { id: 'p.a', label: 'A', kind: 'action', scope: 'device', present: () => box.here, run: () => { box.ran += 1; return true; },
+      options: [{ value: 'x', label: 'X', on: true }, { value: 'y', label: 'Y' }] },
+  ] };
+  const s = createSettings({ groups: [g] });
+  assert.deepEqual(s.snapshot().entries, []);
+  assert.equal(s.entry('p.t'), null);
+  assert.equal(s.set('p.t', true), false);
+  assert.equal(s.run('p.a', 'x'), false);
+  assert.equal(box.ran, 0);
+  box.here = true;
+  assert.deepEqual(s.snapshot().entries.map((e) => e.id), ['p.t', 'p.a']);
+  assert.deepEqual(s.entry('p.a').options, [{ value: 'x', label: 'X', on: true }, { value: 'y', label: 'Y' }], 'an option\'s on is passed on');
+  assert.equal(s.set('p.t', true), true);
+  assert.equal(s.run('p.a', 'y'), true);
+  assert.throws(() => createSettings({ groups: [{ id: 'q', entries: () => [{ id: 'q.t', label: 'T', kind: 'toggle', scope: 'device', present: true, read() {}, write() {} }] }] }));
+});
