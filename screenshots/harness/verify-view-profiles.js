@@ -269,12 +269,6 @@ const stillFor = async (page, before, ms = 3500) => {
     r = await until(async () => { const v = await optionNames(E.page); return { ok: v.includes('default') && v.includes('work-2'), v }; }, 8000);
     check('the registry snapshot lists default and work-2', r.ok && r.v[0] === 'default', JSON.stringify(r.v));
     await E.page.evaluate(() => { const t = window.splitManager.toolbar; t.toolsOpen = true; t.mouseMenuOpen = true; });
-    await sleep(500);
-    console.log('DEBUG select', JSON.stringify(await E.page.evaluate(() => {
-      const tb = window.splitManager.toolbar;
-      const sel = tb.renderRoot.querySelector('.profile-select');
-      return { open: tb.mouseMenuOpen, hasMenu: !!tb.renderRoot.querySelector('.mouse-menu'), sel: !!sel, disabled: sel && sel.disabled, opts: sel && [...sel.options].map((o) => o.value), box: sel && JSON.stringify(sel.getBoundingClientRect()) };
-    })));
     await E.page.locator('.profile-select').selectOption('default', { timeout: 8000 });
     r = await until(async () => { try { const e = await held(E.page); return { ok: e.key === 'desktop-default' && e.pins === Y, e }; } catch (err) { return { ok: false, e: String(err) }; } }, 15000);
     check("picking default in the gear menu's select returns E to Y, without the new pin", r.ok && !r.e.pins.includes(W0), JSON.stringify(r.e));
