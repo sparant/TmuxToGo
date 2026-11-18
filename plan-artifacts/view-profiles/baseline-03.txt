@@ -1,0 +1,17 @@
+baseline for plan-webtmux-view-profiles-03-look, taken 2026-11-18 on feat/vp-look at a512786 (no look edits)
+node --test test/: 1473 tests, 1473 pass, 0 fail
+drivers (verify-page.sh, one container each):
+verify-chrome-themes.js PASS
+verify-expose-compact.js FAIL (pre-existing: 103/105; fails "tiles-585: the label line is the Pinned and Last used tiles" and "tiles-585x377: picture 125->127px", Expose tile geometry, unrelated to look)
+verify-first-paint.js PASS
+verify-host-input.js PASS
+verify-host-settings.js PASS
+verify-host-theme.js PASS
+verify-item-menu.js PASS
+verify-pan.js PASS
+verify-pinned-two-line.js PASS
+verify-preview-glow.js PASS
+verify-reconnect-status.js PASS
+verify-stoplight-surfaces.js PASS
+verify-term-look.js PASS
+verify-touch-copy.js PASS

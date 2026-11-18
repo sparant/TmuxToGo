@@ -1,8 +1,8 @@
 # plan-2026-11-18-webtmux-view-profiles-03-look — theme, font and bottom-bar choices live in the view profile
 
-**Status:** NOT STARTED — 0 of 10 tasks — 2026-11-18
+**Status:** IN PROGRESS — 2 of 10 tasks — 2026-11-18
 **Kind:** subplan of plan-webtmux-view-profiles.md
-**ETA:** T+4h 30m (work 4h 30m); launch: not launched
+**ETA:** T+4h 30m (work 4h 30m); launch: 2026-11-18
 
 ## Problem
 
@@ -74,7 +74,7 @@ Read `plan-artifacts/view-profiles/design.md` first. Additional rules:
 
 ## Next
 
-0.1 (gate and worktree). Waits on subplan 01 landing. 2026-11-18.
+1.1 (look-storage.js and its test). 2026-11-18.
 
 ## Dependencies
 
@@ -91,8 +91,8 @@ Stop if creation fails.
 
 ### Phase 0 — Setup (sonnet; stop line: gate passed, worktree and baseline exist; ends T+45m)
 
-- [ ] 0.1 (P0, work 15m, T+15m) Run the dependency gate; create the worktree and branch; record the `node --test test/` count. Stop if the gate or the worktree fails.
-- [ ] 0.2 (P0, work 30m, T+45m) Build `webtmux-test`; run, detached, the drivers named in the last `## Done when` item; write `plan-artifacts/view-profiles/baseline-03.txt` and commit it.
+- [x] 0.1 (P0, work 15m, T+15m; actual T+10m) Run the dependency gate; create the worktree and branch; record the `node --test test/` count. Stop if the gate or the worktree fails.
+- [x] 0.2 (P0, work 30m, T+45m; actual T+55m) Build `webtmux-test`; run, detached, the drivers named in the last `## Done when` item; write `plan-artifacts/view-profiles/baseline-03.txt` and commit it.
 
 ### Phase 1 — Storage (sonnet; stop line: node tests green; ends T+2h)
 
@@ -134,3 +134,4 @@ Stop if creation fails.
 ## Status log
 
 - 2026-11-18: written. Not started.
+- 2026-11-18: 0.1 gate passed, worktree /workspace/webtmux-vp-look made from local-main a512786, node 1473/1473. 0.2 baseline in plan-artifacts/view-profiles/baseline-03.txt: all 14 drivers pass except verify-expose-compact.js, which fails 2 Expose tile-geometry checks before any look edit (pre-existing; compare against that, not green).
