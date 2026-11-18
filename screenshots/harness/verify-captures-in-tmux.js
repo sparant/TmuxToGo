@@ -88,7 +88,7 @@ async function main() {
   const text = made ? tmux('show-buffer', '-b', made.name) : '';
   check('…holding the pane\'s text', text.includes('CAPMARK-ONE') && text.includes('CAPMARK-TWO'), text.slice(0, 80));
   const loaded = await until(async () => (await state(a)).caps.some((c) => c.loaded && c.rows > 100));
-  check('the reader holds the copy', !!loaded, JSON.stringify((await state(a)).caps));
+  check('the reader holds the copy', !!loaded, JSON.stringify((await state(a)).caps) + (await mgr(a, (m) => m.captures.map((r) => r._statusEl.textContent + '|' + r._loading + '|' + r._gone))));
 
   // ---- 3. a mark in it -----------------------------------------------------------
   const marked = await mgr(a, (m) => {
