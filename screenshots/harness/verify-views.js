@@ -297,7 +297,16 @@ async function main() {
   const gaps = [];
   for (const t0w = Date.now(); Date.now() - t0w < STALE_MS + 10000;) {
     const p = await beatProbe();
-    if (p.held !== b.wins.length) gaps.push(p);
+    if (p.held !== b.wins.length) {
+      p.B = await B.page.evaluate(() => {
+        const m = window.splitManager;
+        const st = m._split.store;
+        return { away: m._away, holding: m._viewReturn.holding, since: m._viewReturn.since, checked: m._viewReturn.checked, lastBeat: m._lastBeat || 0,
+          connected: !!m.units.find((u) => u.primary)?.isConnected?.(), restoring: !!m._restoringSplit, restored: m._splitRestored, loaded: st.loadedOnce,
+          own: st.state['split@b2'], dirty: st._dirty, pending: st._pending.length, sentRev: st._sentRev, rev: st.appliedRev, now: Date.now() };
+      }).catch((e) => String(e));
+      gaps.push(p);
+    }
     await sleep(2000);
   }
   check('B open past the staleness time holds its windows the whole time (heartbeat)', gaps.length === 0, JSON.stringify(gaps.slice(0, 3)));
