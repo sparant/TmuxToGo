@@ -795,12 +795,16 @@ async function tilesPart(browser, errors) {
   check(`${label}: compact tiles: no two-part label and no corner dot on any tile; every tile has the one-line label`,
     L.compactTiles && L.oldShown === 0 && L.cornerDots === 0 && L.newShown === L.n && L.oneLine, JSON.stringify({ ...L, names: undefined }));
   check(`${label}: …with the stoplight, the index and the name ("${ex.labelText}")`, ex.dot && /^\d+ \S/.test(ex.labelText), JSON.stringify(ex));
-  check(`${label}: the label line is the Pinned and Last used tiles' (${ex.labelH}px; ${ex.font}; index ${ex.idxFont}; border ${ex.border})`,
-    !!pin && !!lu && ex.labelH === pin.labelH && ex.labelH === lu.labelH && ex.font === pin.font && ex.font === lu.font
+  // What is meant to match: ONE label line in the same font, index font and border as
+  // the Pinned and Last used tiles, and the Last used tile's height. Exposé's tiles have no
+  // "⋯" (a tap picks, a finger scrubs), so their strip stays one line high; the Pinned
+  // tile's strip is taller on a touch screen only because its "⋯" keeps 44 px (ed0e9b7).
+  check(`${label}: the label line is the Pinned and Last used tiles' (${ex.labelH}px = Last used ${lu?.labelH}px, Pinned ${pin?.labelH}px with its "⋯"; ${ex.font}; index ${ex.idxFont}; border ${ex.border})`,
+    !!pin && !!lu && ex.labelH === lu.labelH && pin.labelH >= ex.labelH && ex.font === pin.font && ex.font === lu.font
     && ex.idxFont === pin.idxFont && ex.border === pin.border,
     JSON.stringify({ ex: [ex.labelH, ex.font, ex.idxFont, ex.border], pin: pin && [pin.labelH, pin.font, pin.idxFont, pin.border], lu: lu && [lu.labelH, lu.font, lu.idxFont, lu.border] }));
   check(`${label}: the picture took the old label's room (tile ${before.tileH}→${ex.tileH}px, picture ${before.frameH}→${ex.frameH}px, label ${before.labelH}→${ex.labelH}px; Pinned ${pin?.tileW}×${pin?.tileH} picture ${pin?.frameH}, Last used ${lu?.tileW}×${lu?.tileH} picture ${lu?.frameH})`,
-    ex.frameH > before.frameH && ex.tileH - ex.frameH === pin.tileH - pin.frameH, JSON.stringify({ before, ex: [ex.tileH, ex.frameH], pin: pin && [pin.tileH, pin.frameH], lu: lu && [lu.tileH, lu.frameH] }));
+    ex.frameH > before.frameH && ex.tileH - ex.frameH === lu.tileH - lu.frameH, JSON.stringify({ before, ex: [ex.tileH, ex.frameH], pin: pin && [pin.tileH, pin.frameH], lu: lu && [lu.tileH, lu.frameH] }));
   const longName = await page.evaluate(() => {
     const ex = window.splitManager.expose;
     const t = [...ex.shadowRoot.querySelectorAll('.grid .tile')].find((x) => (x.getAttribute('aria-label') || '').includes('claude review'));
@@ -898,8 +902,8 @@ async function tilesPart(browser, errors) {
     const ex2 = await exTile(p2);
     const b2 = await fullLabelTile(p2);
     sizes['585x377'] = { before: b2, ex: ex2, pin: pin2, lu: lu2 };
-    check(`tiles-585x377: Exposé ${v.backdrop?.w}×${v.backdrop?.h}; picture ${b2.frameH}→${ex2.frameH}px (tile ${ex2.tileH}px), label ${ex2.labelH}px = Pinned ${pin2?.labelH}px = Last used ${lu2?.labelH}px`,
-      v.backdrop?.h === 377 && ex2.frameH > b2.frameH && ex2.labelH === pin2?.labelH && ex2.labelH === lu2?.labelH, JSON.stringify({ box: v.backdrop, b2, ex2, pin2, lu2 }));
+    check(`tiles-585x377: Exposé ${v.backdrop?.w}×${v.backdrop?.h}; picture ${b2.frameH}→${ex2.frameH}px (tile ${ex2.tileH}px), label ${ex2.labelH}px = Last used ${lu2?.labelH}px (Pinned ${pin2?.labelH}px with its "⋯"), same font`,
+      v.backdrop?.h === 377 && ex2.frameH > b2.frameH && ex2.labelH === lu2?.labelH && (pin2?.labelH || 0) >= ex2.labelH && ex2.font === pin2?.font, JSON.stringify({ box: v.backdrop, b2, ex2, pin2, lu2 }));
     await c2.close();
   }
 }
