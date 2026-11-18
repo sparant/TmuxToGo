@@ -52,7 +52,7 @@ import { tileActions, barActions } from '../item-actions.js';
 import {
   BAR, CORNERS, EDGES, CORNER_GLYPH, CORNER_NAME, EDGE_GLYPH, EDGE_NAME,
   PREVIEW_DRAG_TYPE, normalizeSlot, cornerOccupancy, freeCorner, placeWindow,
-  tileControls, winsFromState, barWins, dropInBar, previewDragPayload, parsePreviewDrag,
+  tileControls, winsFromState, barWins, dropInBar, moveInSet, previewDragPayload, parsePreviewDrag,
   carriesPreviewDrag, tileSide, tileTip, barAxis, clampBarThick, barThickFor, withBarThick,
   dragThick, BAR_THICK_DEFAULT,
 } from '../preview-slots.js';
@@ -76,6 +76,9 @@ const XTERM_CSS = 'https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.min
 // This webtmux server's identity (its listen port, from config.js), which keys the
 // bar's persisted thickness — see "the bar's THICKNESS" in preview-slots.js.
 const INSTANCE = (typeof window !== 'undefined' && window.webtmux_instance) || '';
+// The paged grid's drag page turn: how close to the left/right edge, and how long held.
+const PAGE_EDGE_PX = 36;
+const PAGE_DWELL_MS = 550;
 const POLL_MS = 1500;      // keep previews live (server coalesces to 500ms)
 const STALE_MS = 5000;     // no fresh capture for this long => the window is gone
 
@@ -408,6 +411,9 @@ export class WebtmuxPip extends LitElement {
     .bar[edge='right'] .ptile.drop-before::before { left: 0; right: 0; top: 0; height: 3px; }
     .bar[edge='left'] .ptile.drop-end::after,
     .bar[edge='right'] .ptile.drop-end::after { left: 0; right: 0; bottom: 0; height: 3px; }
+    /* The paged grid reads in rows: the line stands before (or after) the tile. */
+    .bar.paged .ptile.drop-before::before { top: 0; bottom: 0; left: 0; width: 3px; }
+    .bar.paged .ptile.drop-end::after { top: 0; bottom: 0; right: 0; width: 3px; }
 
     /* The bar says it is the target for the length of the drag — which is the whole
        instruction for a corner box being dragged, since until the pointer is over the
@@ -590,8 +596,7 @@ export class WebtmuxPip extends LitElement {
       .barctl:not(.with-more):not(.only-more) { display: none; }
     }
     @media (hover: none), (pointer: coarse) {
-      :host(:not([placement="region"])) .bar:not([edge="full"]) .plabel .wt-grip,
-      :host(:not([placement="region"])) .pipbox .plabel .wt-grip { display: inline-flex; }
+      .plabel .wt-grip { display: inline-flex; }
     }
   `, TILE_LABEL_CSS, STOPLIGHT_CSS, ALERT_CSS, GLOW_CSS, TIP_CSS, ITEM_MENU_CSS];
 
@@ -1180,7 +1185,7 @@ export class WebtmuxPip extends LitElement {
         ${bar.length && !grid ? this._barChrome() : ''}
         ${full ? this._fullHead() : ''}
         ${region && !bar.length ? html`<div class="empty">${empty}</div>` : ''}
-        <div class="pages" @scroll=${this._onScroll}>
+        <div class="pages" data-drag-noscroll @scroll=${this._onScroll}>
           <div class="snaps" style=${pagesW}>${grid ? Array.from({ length: pages }, () => html`<div class="snap" style="width: ${this._pageW || 0}px"></div>`) : ''}</div>
           <div class="tiles" data-slot="bar" style=${pagesW}></div>
         </div>
@@ -1687,14 +1692,15 @@ export class WebtmuxPip extends LitElement {
     label.appendChild(b);
     // …and a grip at the label's start: a finger on it drags the tile as a mouse does
     // (touch-drag.js) — along the bar to reorder, out of a corner into the bar. A press
-    // anywhere else on the tile is still its tap, hold and scrub. No grip where the
-    // tiles do not move (a panel region, the full-screen grid: their dragstart refuses).
+    // anywhere else on the tile is still its tap, hold and scrub. In the paged grid (a
+    // panel region, the full-screen grid) it reorders the whole set, a page turning
+    // under a drag held at the grid's edge.
     const g = document.createElement('span');
     g.className = 'wt-grip';
     g.setAttribute('role', 'button');
     g.setAttribute('aria-label', 'Drag to move this pinned window');
     bindGrip(g, tile, {
-      allow: () => !(this.placement === 'region' || this._fullOn),
+      allow: () => this.placement !== 'parked',
       start: () => this._tip.leave(),
     });
     label.prepend(g);
@@ -1906,7 +1912,9 @@ export class WebtmuxPip extends LitElement {
 
   _onTileDragStart(e, w) {
     // The region's grid is not the bar: nothing to reorder or dock into there.
-    if (this.placement === 'region' || this._fullOn) { e.preventDefault(); return; }
+    // The paged grid (the region, the full-screen grid) reorders the whole set too — a
+    // finger's grip drag (touch-drag.js) and a mouse alike; only a parked surface does not.
+    if (this.placement === 'parked') { e.preventDefault(); return; }
     // A finger that has already slid is scrubbing, and keeps it; a long press with
     // a still finger is the drag's (tile-scrub.js), so the scrub gives way.
     if (this._scrub) {
@@ -1931,6 +1939,7 @@ export class WebtmuxPip extends LitElement {
   }
 
   _endDrag() {
+    this._pageTurn(0);
     if (!this._dragId && this._dropIndex < 0) return;
     this._dragId = '';
     this._dropIndex = -1;
@@ -1942,6 +1951,30 @@ export class WebtmuxPip extends LitElement {
     try { e.dataTransfer.dropEffect = 'move'; } catch (_) {}
     const idx = this._dropIndexAt(e);
     if (idx !== this._dropIndex) this._dropIndex = idx;
+    // In the paged grid, a drag held at the left or right edge turns the page after a
+    // short dwell, so a pin can move between pages; the dots follow.
+    if (this._paged) {
+      const sc = this._scroller()?.getBoundingClientRect();
+      const edge = sc ? Math.min(PAGE_EDGE_PX, sc.width / 6) : 0;
+      this._pageTurn(!sc ? 0 : e.clientX < sc.left + edge ? -1 : e.clientX > sc.right - edge ? 1 : 0);
+    }
+  }
+
+  // Arm (dir ±1) or cancel (0) the drag's page turn. Turning again needs another dwell.
+  _pageTurn(dir) {
+    if (dir === (this._turnDir || 0)) return;
+    clearTimeout(this._turnTimer);
+    this._turnTimer = null;
+    this._turnDir = dir;
+    if (!dir) return;
+    const turn = () => {
+      if (this._turnDir !== dir || !this._dragId) return;
+      const before = this._page;
+      this.goPage(this._page + dir);
+      if (this._page === before) return;
+      this._turnTimer = setTimeout(turn, PAGE_DWELL_MS);   // still held there: on to the next
+    };
+    this._turnTimer = setTimeout(turn, PAGE_DWELL_MS);
   }
 
   // Only clear the line when the pointer truly leaves the bar — dragleave also fires
@@ -1956,10 +1989,12 @@ export class WebtmuxPip extends LitElement {
     // Prefer the live drag state; fall back to the payload so a re-render that cleared
     // _dragId (the poll repaints constantly) can never eat the drop.
     const id = this._dragId || this._dtWindow(e);
-    const gap = this._dropIndex >= 0 ? this._dropIndex : this._dropIndexAt(e);
+    // The grid is measured again at the drop: a page that turned under the drag has
+    // moved every tile since the last dragover.
+    const gap = this._paged || this._dropIndex < 0 ? this._dropIndexAt(e) : this._dropIndex;
     this._endDrag();
     if (!id) return;
-    const next = dropInBar(this._wins, id, gap);
+    const next = this._paged ? moveInSet(this._wins, id, gap) : dropInBar(this._wins, id, gap);
     if (!next) return;
     this._wins = next;
     // A tile that came from a corner changed surface, so _syncTiles rebuilds it: prime
@@ -1975,6 +2010,23 @@ export class WebtmuxPip extends LitElement {
   _dropIndexAt(e) {
     const host = this.renderRoot?.querySelector('.tiles[data-slot="bar"]');
     const tiles = [...(host?.children || [])];
+    // The paged grid is two-dimensional: the gap is before or after the tile nearest
+    // the pointer, by which half of it the pointer is in. Only tiles on screen count
+    // (the pages beside the one shown are laid out off to the side).
+    if (this._paged) {
+      const sc = this._scroller()?.getBoundingClientRect();
+      let best = -1, bestD = Infinity, after = false;
+      tiles.forEach((t, i) => {
+        const r = t.getBoundingClientRect();
+        if (sc && (r.right <= sc.left || r.left >= sc.right)) return;
+        const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+        const dx = Math.max(r.left - e.clientX, 0, e.clientX - r.right);
+        const dy = Math.max(r.top - e.clientY, 0, e.clientY - r.bottom);
+        const d = dx * dx + dy * dy + (Math.abs(e.clientX - cx) + Math.abs(e.clientY - cy)) * 1e-3;
+        if (d < bestD) { bestD = d; best = i; after = e.clientX > cx; }
+      });
+      return best < 0 ? tiles.length : best + (after ? 1 : 0);
+    }
     const vertical = this.edge === 'left' || this.edge === 'right';
     const pos = vertical ? e.clientY : e.clientX;
     for (let i = 0; i < tiles.length; i++) {

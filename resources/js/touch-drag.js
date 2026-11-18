@@ -79,6 +79,8 @@ export function deepTop(x, y) {
 function scroller(el) {
   for (let n = el; n; n = n.parentNode || n.host) {
     if (n.nodeType !== 1) continue;
+    // A box that turns its own pages under a drag (the pinned grid) is not scrolled.
+    if (n.hasAttribute?.('data-drag-noscroll')) return null;
     const cs = getComputedStyle(n);
     const y = /(auto|scroll)/.test(cs.overflowY) && n.scrollHeight > n.clientHeight + 1;
     const x = /(auto|scroll)/.test(cs.overflowX) && n.scrollWidth > n.clientWidth + 1;

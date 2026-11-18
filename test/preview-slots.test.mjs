@@ -304,3 +304,17 @@ test('tileTip: a corner box\'s drag docks it rather than reordering', () => {
 test('tileTip without a session still names the window', () => {
   assert.equal(tileTip({ label: '2: y' }, BAR).split('\n')[0], 'window 2: y');
 });
+
+import { moveInSet } from '../resources/js/preview-slots.js';
+
+test('moveInSet: the paged grid reorders the whole set by insertion gap, keeping slots', () => {
+  const w = [{ windowId: '@1', slot: 'bar' }, { windowId: '@2', slot: 'tr' }, { windowId: '@3', slot: 'bar' }, { windowId: '@4', slot: 'bar' }];
+  assert.deepEqual(moveInSet(w, '@1', 3).map((x) => x.windowId), ['@2', '@3', '@1', '@4']);
+  assert.deepEqual(moveInSet(w, '@4', 0).map((x) => x.windowId), ['@4', '@1', '@2', '@3']);
+  assert.deepEqual(moveInSet(w, '@1', 4).map((x) => x.windowId), ['@2', '@3', '@4', '@1']);
+  assert.equal(moveInSet(w, '@2', 1), null, 'the gap it is already in');
+  assert.equal(moveInSet(w, '@2', 2), null);
+  assert.equal(moveInSet(w, '@9', 0), null);
+  assert.equal(moveInSet(w, '@1', NaN), null);
+  assert.equal(moveInSet(w, '@2', 0)[0].slot, 'tr', 'a corner window keeps its corner');
+});

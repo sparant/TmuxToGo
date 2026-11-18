@@ -144,6 +144,24 @@ export function dropInBar(wins, id, toIndex) {
   return rest;
 }
 
+// Reorder the WHOLE set — the paged grid (a native host's panel region, the full-screen
+// grid), where every pinned window is a tile in set order, bar or corner alike. `toIndex`
+// is the insertion gap (0..n) in the current order; slots are kept (a window floated in a
+// corner goes back to its corner when the bar returns). Returns a new list, or null when
+// the move changes nothing.
+export function moveInSet(wins, id, toIndex) {
+  if (!Number.isFinite(toIndex)) return null;
+  const arr = wins || [];
+  const from = arr.findIndex((w) => w.windowId === id);
+  if (from < 0) return null;
+  let to = toIndex > from ? toIndex - 1 : toIndex;
+  to = Math.max(0, Math.min(arr.length - 1, to));
+  if (to === from) return null;
+  const out = arr.filter((_, k) => k !== from);
+  out.splice(to, 0, arr[from]);
+  return out;
+}
+
 // What the hover controls on ONE tile should offer. Same answer for a bar tile and a
 // corner box — which is the point: the control cluster is a property of a previewed
 // window, not of the surface it happens to be drawn on.

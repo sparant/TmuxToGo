@@ -3862,10 +3862,10 @@ class WebtmuxToolbar extends LitElement {
     const full = isWindow ? windowTitle(w.session, w.index, w.name) : itemTitle(w);
     const noun = isWindow ? 'window' : kindTraits(kindOf(w)).noun;
     const what = w.active
-      ? `The ${noun} you are on.\n\nTap anywhere else to dismiss · × takes it out of Recent`
+      ? `The ${noun} you are on.\n\nTap anywhere else to dismiss · × takes it out of Recent · drag the dots to move it`
       : w.elsewhere
-        ? `On screen in another view — select again to bring it into the focused view (the two views trade windows), tap anywhere else to dismiss · × takes it out of Recent`
-        : `Preview — select again to switch, tap anywhere else to dismiss · × takes it out of Recent`;
+        ? `On screen in another view — select again to bring it into the focused view (the two views trade windows), tap anywhere else to dismiss · × takes it out of Recent · drag the dots to move it`
+        : `Preview — select again to switch, tap anywhere else to dismiss · × takes it out of Recent · drag the dots to move it`;
     return `${full}\n\n${what}` + (isWindow && w.alert ? '\n' + alertTip(w.alert) : '');
   }
 

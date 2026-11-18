@@ -1817,8 +1817,8 @@ class WebtmuxSidebar extends LitElement {
     // "select again to …, tap anywhere else to dismiss".
     const more = 'pin, × and "⋯" act on it';
     const off = 'tap anywhere else to dismiss';
-    if (kind === 'w') return `${name}\n\nPreview — select again to switch${this.full ? ' (and close the list)' : ''}, ${off} · ${more}`;
-    if (kind === 's') return `session ${a}\n\nSelect again to switch to it, ${off} · × and "⋯" act on it`;
+    if (kind === 'w') return `${name}\n\nPreview — select again to switch${this.full ? ' (and close the list)' : ''}, ${off} · ${more} · drag the dots to move it`;
+    if (kind === 's') return `session ${a}\n\nSelect again to switch to it, ${off} · × and "⋯" act on it · drag the dots to move it`;
     if (kind === 'p') return `${name}\n\nSelect again to open a new window with this command, ${off} · "⋯" to edit`;
     if (kind === 'm') return `${name}\n\nPreview — select again to keep it, ${off} · × and "⋯" act on it`;
     return `${name}\n\nPreview — select again to put it on the clipboard, ${off} · × and "⋯" act on it`;
