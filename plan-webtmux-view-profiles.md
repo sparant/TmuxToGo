@@ -1,6 +1,6 @@
 # plan-2026-11-18-webtmux-view-profiles — saved view profiles: UI state per platform and name, with a small state shared by all
 
-**Status:** IN PROGRESS — 2 of 7 tasks — 2026-11-18
+**Status:** IN PROGRESS — 3 of 7 tasks — 2026-11-18
 **Kind:** master
 **ETA:** T+22h 15m (work 1h 15m, wait 21h; range T+20h–T+30h); launch: 2026-11-18
 
@@ -69,7 +69,7 @@ Full detail, the field-by-field table and the wire additions: `plan-artifacts/vi
 
 ## Next
 
-Tasks 1.2 and 1.3: start subplans 02 and 03 side by side (both depend only on 01, now landed). 2026-11-18.
+Tasks 1.3 and 1.4: subplan 03 running (Sonnet phases 0–1, then Opus phase 2 onward, `/workspace/webtmux-vp-look`); subplan 04 started (Sonnet, `/workspace/webtmux-vp-picker`). 2026-11-18.
 
 ## Dependencies
 
@@ -95,9 +95,9 @@ Each subplan declares its own worktree. Stop if a worktree cannot be created.
 | Plan | Status | Depends on | ETA | Next |
 |---|---|---|---|---|
 | `plan-webtmux-view-profiles-01-profile-state.md` | COMPLETE | — | T+9h 45m | — |
-| `plan-webtmux-view-profiles-02-common-state.md` | NOT STARTED | 01 | T+12h 15m | 0.1 |
-| `plan-webtmux-view-profiles-03-look.md` | NOT STARTED | 01 | T+12h 45m | 0.1 |
-| `plan-webtmux-view-profiles-04-picker.md` | NOT STARTED | 02 | T+16h 45m | 0.1 |
+| `plan-webtmux-view-profiles-02-common-state.md` | COMPLETE | 01 | T+11h 15m | — |
+| `plan-webtmux-view-profiles-03-look.md` | IN PROGRESS | 01 | T+12h 45m | 0.1 |
+| `plan-webtmux-view-profiles-04-picker.md` | IN PROGRESS | 02 | T+16h 45m | 0.1 |
 | `/workspace/webtmux-ios/plan-webtmux-ios-view-profiles.md` (app repo) | NOT STARTED | 01–04 | T+19h 45m | 0.1 |
 
 ## Operating rules
@@ -140,7 +140,7 @@ Each subplan declares its own worktree. Stop if a worktree cannot be created.
 ### Phase 1 — Page subplans (sonnet agents, opus review; stop line: 01–04 COMPLETE on `local-main`; ends T+16h 45m)
 
 - [x] 1.1 (P0, wait 8h, T+8h 15m; actual T+9h 45m) Start subplan 01; review, re-verify, land; copy its Status and Next into the ledger.
-- [ ] 1.2 (P0, wait 4h, T+12h 15m) Start subplan 02 (after 01 lands); review, re-verify, land; update the ledger.
+- [x] 1.2 (P0, wait 4h, T+12h 15m; actual T+11h 15m) Start subplan 02 (after 01 lands); review, re-verify, land; update the ledger.
 - [ ] 1.3 (P0, wait 4h 30m, T+12h 45m) Start subplan 03 (after 01 lands, beside 02); review, re-verify, land; update the ledger.
 - [ ] 1.4 (P0, wait 4h 30m, T+16h 45m) Start subplan 04 (after 02 lands); review, re-verify, land; update the ledger.
 
@@ -191,3 +191,4 @@ Each subplan declares its own worktree. Stop if a worktree cannot be created.
 - 2026-11-18: plan set written (master, four page subplans, one app subplan, design artifact). Not started.
 - 2026-11-18: user's go. Plan set rebased onto `local-main` `ed366b7` (no overlap) and landed with the app plan (app `master` `3fbe25a` + 1); 0.1 done. Subplan 01 started.
 - 2026-11-18: subplan 01 COMPLETE and landed (Sonnet for phases 0–3.2, Opus for 3.3 and the landing; 1h 30m late: driver judgments). ETA T+20h 45m → T+22h 15m.
+- 2026-11-18: subplan 02 COMPLETE and landed (message letter 'g': 'f' was taken; a re-record of the page's own profile key covers first-write collisions on an empty common blob). Subplan 04 started.
