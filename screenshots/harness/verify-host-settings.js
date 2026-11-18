@@ -356,8 +356,9 @@ async function exposeClosedPart(browser, errors) {
   }
   await cmd(page, 'setSetting', { id: 'expose.grid', value: 3 });
 
-  // ---- a second browser on the same tmux server ----
-  const other = await newPage(browser, { viewport: { width: 1200, height: 800 } }, null, errors, { host: false });
+  // ---- a second device on the same view profile (a hosted page: iphone-default, as this one;
+  // a plain browser is desktop-default and does not share these settings) ----
+  const other = await newPage(browser, { viewport: { width: 1200, height: 800 } }, {}, errors);
   await openExposeFull(other.page);
   const before = valueIn(await lastSettings(page), 'expose.searchBuffers');
   const pressedOther = await pressHeader(other.page, 'Search', before ? 'Names' : 'Names + output');
@@ -595,8 +596,9 @@ async function sidebarDeskPart(browser, errors) {
   check(`${label}: … and the sidebar follows (mount, auto hide)`, !mounted.overlay && !mounted.pinned, JSON.stringify(mounted));
   for (const [id, v] of [['sidebar.tree', 'session'], ['sidebar.overlay', 'float'], ['sidebar.pinned', 'pin']]) await cmd(page, 'setSetting', { id, value: v });
 
-  // A change in a second browser on the same tmux server is pushed.
-  const other = await newPage(browser, { viewport: { width: 1200, height: 800 } }, null, errors, { host: false });
+  // A change in a second device on the same view profile is pushed (a hosted page, as this
+  // one: a plain browser is another profile and does not share it).
+  const other = await newPage(browser, { viewport: { width: 1200, height: 800 } }, {}, errors);
   await other.page.evaluate(() => window.__wtStore.patchSection('sidebar', { tree: true }));
   check(`${label}: a change made in a second browser context is pushed`, !!(await pushedValue(page, 'sidebar.tree', 'all', 6000)),
     JSON.stringify(valueIn(await lastSettings(page), 'sidebar.tree')));
@@ -986,6 +988,13 @@ async function toolbarDeskPart(browser, errors) {
   const label = 'toolbar-desk';
   // A host with no buttons of its own: the page draws its ⋯ tray as in a browser.
   const { ctx, page } = await newPage(browser, { viewport: { width: 1400, height: 860 } }, {}, errors);
+  // Start with nothing pinned (tools.pinnedBar is listed only while the bar shows). Earlier
+  // hosted parts unpin just before closing, and a plain page no longer clears this profile's
+  // pins, so a write lost to the close can leave one here.
+  if (await page.evaluate(() => window.splitManager.pip.windowIds().length)) {
+    await page.evaluate(() => { const m = window.splitManager; for (const id of [...m.pip.windowIds()]) m.pip.removeWindow(id); });
+    await until(async () => !(await lastSettings(page))?.entries?.some((e) => e.id === 'tools.pinnedBar'), 3000);
+  }
   const snap = await lastSettings(page);
   check(`${label}: the toolbar group: recentMax (range), two label toggles, the build chip, the save directory`,
     JSON.stringify(snap?.entries?.filter((e) => e.group === 'toolbar').map((e) => [e.id, e.kind, e.scope])) === JSON.stringify([

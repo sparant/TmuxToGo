@@ -392,7 +392,9 @@ async function phonePart(browser) {
 
   const noSidebar = async () => { await escape(page); await closeSidebar(); await sleep(400); };
   const rtab = () => () => [...document.querySelector('webtmux-toolbar').shadowRoot.querySelectorAll('.rtab:not(.spare)')]
-    .find((t) => !t.classList.contains('active') && t.getBoundingClientRect().width > 0)
+    // An inactive tab that is ON screen: the strip pans at phone width, so the first
+    // inactive tab can sit off its left edge (a fresh view profile shows that).
+    .find((t) => { const r = t.getBoundingClientRect(); return !t.classList.contains('active') && r.width > 0 && r.left >= 0 && r.right <= innerWidth; })
     || document.querySelector('webtmux-toolbar').shadowRoot.querySelector('.rtab:not(.spare)');
   await recentsProbe(page, cdp, rtab(), noSidebar);
 

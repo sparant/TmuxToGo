@@ -175,7 +175,9 @@ async function flatPart(browser, errors, label, w, h) {
   check(`${label}: … and the tool's ticked edge follows (left on)`, !!(await pushedTool(page, (x) => x?.options?.find((o) => o.on)?.value === 'left')),
     JSON.stringify(toolIn(await lastSettings(page))?.options));
 
-  const other = await newPage(browser, { viewport: { width: 1200, height: 800 } }, null, errors, { host: false });
+  // A second device on the same view profile: hosted, as this one (a plain browser is another
+  // profile and keeps its own bar).
+  const other = await newPage(browser, { viewport: { width: 1200, height: 800 } }, {}, errors);
   const ol = await until(async () => { const v = await view(other.page); return v.edge === 'left' && atEdge(v, 'left') ? v : null; }, 5000);
   check(`${label}: a second browser follows: its bar is on the left`, !!ol, JSON.stringify(await view(other.page)));
 
