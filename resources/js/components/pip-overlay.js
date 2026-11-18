@@ -608,6 +608,20 @@ export class WebtmuxPip extends LitElement {
     @media (hover: none), (pointer: coarse) {
       .plabel .wt-grip { display: inline-flex; }
     }
+
+    /* TWO LINES on a pinned tile (the user, 2026-11-18: "not enough room to see the
+       name alongside the other information"). Line 1 is the window's name alone, the
+       full tile width, ellipsis only past it; line 2 holds the grip, stoplight, time,
+       index and the "⋯". The name is first by \`order\`, so the DOM (and the controls'
+       order on the second line) is as it was. The strip is 3 + 14 + 14 + 4 = 35px
+       (was 25): the frame, which is flex:1, gives up the 10px. Last used tiles are the
+       same component but draw no grip or "⋯", so they keep their one line. */
+    :host(:not(webtmux-last-used)) .plabel {
+      flex-wrap: wrap; gap: 0 7px; padding: 3px 9px 4px; line-height: 14px;
+    }
+    :host(:not(webtmux-last-used)) .plabel .name { order: -1; flex: 0 0 100%; }
+    :host(:not(webtmux-last-used)) .plabel .wt-more { margin: -3px -9px -4px auto; }
+    :host(:not(webtmux-last-used)) .plabel .wt-grip { margin: -3px 2px -4px -9px; }
   `, TILE_LABEL_CSS, STOPLIGHT_CSS, ALERT_CSS, GLOW_CSS, TIP_CSS, ITEM_MENU_CSS];
 
   constructor() {
