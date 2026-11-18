@@ -92,6 +92,10 @@ type Layout struct {
 	// profile's option, then @wt_state). The page adopts the blob and writes it to
 	// its own option once. Empty when State came from the connection's own option.
 	StateFrom string `json:"stateFrom,omitempty"`
+	// Common is the blob every view profile shares (save directory, session
+	// order, profile list), read from the tmux SERVER-global option
+	// @wt_common_state for every connection. Unset / non-JSON => omitted.
+	Common json.RawMessage `json:"common,omitempty"`
 	// Marks is the scrollback marks (a JSON array) held in the tmux server option
 	// @webtmux-marks, written by TmuxMarksAction patches; omitted when there are
 	// none. See marks.go for why it rides the layout push.

@@ -131,6 +131,9 @@ func authorityOf(msgType byte) msgAuthority {
 	case TmuxSetState:
 		// Rewrites @wt_state, which every other client adopts.
 		return authWrite
+	case TmuxSetCommonState:
+		// Rewrites @wt_common_state, which every other client adopts.
+		return authWrite
 	case TmuxBufferAction:
 		// Writes or deletes a tmux paste buffer that every other client — and
 		// tmux's own paste — sees.

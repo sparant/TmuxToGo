@@ -350,6 +350,7 @@ func TestTmuxCommandFailureNeverEndsTheConnection(t *testing.T) {
 		{"unlink window", TmuxUnlinkWindow, "@3"},
 		{"unlink window from another session", TmuxUnlinkWindow, "@3 editors"},
 		{"set state", TmuxSetState, `{"v":1}`},
+		{"set common state", TmuxSetCommonState, `{"v":1}`},
 		{"refresh client", TmuxRefresh, ""},
 		{"unknown message type", 'z', ""},
 		{"malformed capture request", TmuxCaptureRequest, "{not json"},

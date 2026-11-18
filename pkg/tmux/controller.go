@@ -367,6 +367,9 @@ func newControllerWithRunner(sessionName string, follow bool, groupBase string, 
 // view profiles; it stays the fallback and the seed.
 const StateOptionDefault = "@wt_state"
 
+// CommonStateOption is the option holding the blob shared by all view profiles.
+const CommonStateOption = "@wt_common_state"
+
 // stateOptionPrefix starts the per-profile option names (@wt_state_<key>).
 const stateOptionPrefix = "@wt_state_"
 
@@ -783,6 +786,8 @@ func (c *Controller) RefreshLayout() error {
 		args = append(args, "show-options", "-gqv", o, ";",
 			"display-message", "-p", layoutSplit, ";")
 	}
+	args = append(args, "show-options", "-gqv", CommonStateOption, ";",
+		"display-message", "-p", layoutSplit, ";")
 	args = append(args, "show-options", "-sqv", MarksOption)
 	if raw, err := c.runTmux(args...); err == nil {
 		parts := strings.Split(raw, layoutSplit+"\n")
@@ -800,6 +805,11 @@ func (c *Controller) RefreshLayout() error {
 		}
 		if len(parts) > len(stateOpts) {
 			if s := strings.TrimSpace(parts[len(stateOpts)]); s != "" && json.Valid([]byte(s)) {
+				layout.Common = json.RawMessage(s)
+			}
+		}
+		if len(parts) > len(stateOpts)+1 {
+			if s := strings.TrimSpace(parts[len(stateOpts)+1]); s != "" && json.Valid([]byte(s)) {
 				layout.Marks = json.RawMessage(s)
 			}
 		}

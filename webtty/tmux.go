@@ -456,6 +456,23 @@ func (wt *WebTTY) handleTmuxMessage(msgType byte, payload []byte) error {
 		}
 		return nil
 
+	case TmuxSetCommonState:
+		// The blob every view profile shares (@wt_common_state). Same checks as
+		// TmuxSetState, smaller cap; log and drop, never error (an error would
+		// tear the connection down).
+		if len(payload) > 16*1024 {
+			log.Printf("dropping @wt_common_state write: %d bytes (cap 16K)", len(payload))
+			return nil
+		}
+		if !json.Valid(payload) {
+			log.Printf("dropping @wt_common_state write: payload is not valid JSON")
+			return nil
+		}
+		if err := wt.tmuxCtrl.SetGlobalOption(tmux.CommonStateOption, string(payload)); err != nil {
+			log.Printf("%s write failed (ignored, pane kept): %v", tmux.CommonStateOption, err)
+		}
+		return nil
+
 	case TmuxHistoryAction:
 		return wt.handleHistoryAction(payload)
 
@@ -950,7 +967,8 @@ func isTmuxMessage(msgType byte) bool {
 		TmuxScrollbackRequest, TmuxHistoryInfoRequest, TmuxHistoryAction,
 		TmuxSetState, TmuxRefresh, TmuxSettingsRequest, TmuxSettingsAction,
 		TmuxSetSessionCmds, TmuxFindRequest, TmuxFindReveal, TmuxReaderRequest,
-		TmuxPan, TmuxFitWindow, TmuxBufferRequest, TmuxBufferAction, TmuxMarksAction:
+		TmuxPan, TmuxFitWindow, TmuxBufferRequest, TmuxBufferAction, TmuxMarksAction,
+		TmuxSetCommonState:
 		return true
 	default:
 		return false

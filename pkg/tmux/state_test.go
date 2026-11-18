@@ -193,6 +193,8 @@ func TestNoProfileReadsExactlyTheOldCommands(t *testing.T) {
 	l, r := profiledLayout(t, "", "", map[string]string{"@wt_state": `{"v":1}`})
 	want := []string{"show-options", "-gqv", "@wt_state", ";",
 		"display-message", "-p", layoutSplit, ";",
+		"show-options", "-gqv", CommonStateOption, ";",
+		"display-message", "-p", layoutSplit, ";",
 		"show-options", "-sqv", MarksOption}
 	if strings.Join(r.sent, "\x00") != strings.Join(want, "\x00") {
 		t.Errorf("commands = %q, want %q", r.sent, want)
@@ -316,5 +318,56 @@ func TestProfileRoundTripOnRealTmux(t *testing.T) {
 	}
 	if got := string(plain.GetLayout().State); got != old {
 		t.Errorf("plain = %q (the shared option must be untouched)", got)
+	}
+}
+
+// ---- common blob: @wt_common_state rides every layout push ----
+
+func TestLayoutCommonUnsetSetAndInvalid(t *testing.T) {
+	for _, key := range []string{"", "iphone-default"} {
+		l, _ := profiledLayout(t, key, "", map[string]string{"@wt_state": `{"v":1}`})
+		if l.Common != nil {
+			t.Errorf("key %q: unset common = %q, want omitted", key, l.Common)
+		}
+		if string(l.Marks) != `[{"m":1}]` || string(l.State) != `{"v":1}` {
+			t.Errorf("key %q: state %q marks %q", key, l.State, l.Marks)
+		}
+		l, _ = profiledLayout(t, key, "", map[string]string{CommonStateOption: `{"save":{"dir":"/x"}}`})
+		if string(l.Common) != `{"save":{"dir":"/x"}}` {
+			t.Errorf("key %q: common = %q", key, l.Common)
+		}
+		if string(l.Marks) != `[{"m":1}]` || l.State != nil {
+			t.Errorf("key %q: state %q marks %q", key, l.State, l.Marks)
+		}
+		l, _ = profiledLayout(t, key, "", map[string]string{CommonStateOption: "not-json"})
+		if l.Common != nil || string(l.Marks) != `[{"m":1}]` {
+			t.Errorf("key %q: invalid common = %q marks %q", key, l.Common, l.Marks)
+		}
+	}
+}
+
+func TestCommonRoundTripOnRealTmux(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux not installed")
+	}
+	socket := filepath.Join(t.TempDir(), "wt.sock")
+	a, _ := NewController("wtc", socket, false, "")
+	if _, err := a.runTmux("new-session", "-d", "-s", "wtc"); err != nil {
+		t.Fatalf("new-session: %v", err)
+	}
+	defer a.runTmux("kill-server")
+	b, _ := NewController("wtc", socket, false, "")
+	b.SetStateProfile("iphone-default", "")
+	blob := `{"v":1,"rev":3,"sessionOrder":["a","b"]}`
+	if err := a.SetGlobalOption(CommonStateOption, blob); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []*Controller{a, b} {
+		if err := c.RefreshLayout(); err != nil {
+			t.Fatal(err)
+		}
+		if got := string(c.GetLayout().Common); got != blob {
+			t.Errorf("common = %q, want %q", got, blob)
+		}
 	}
 }

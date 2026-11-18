@@ -1,6 +1,6 @@
 # plan-2026-11-18-webtmux-view-profiles-02-common-state — a small state every view profile shares: save directory, session order, profile list
 
-**Status:** NOT STARTED — 0 of 11 tasks — 2026-11-18
+**Status:** IN PROGRESS — 3 of 11 tasks — 2026-11-18
 **Kind:** subplan of plan-webtmux-view-profiles.md
 **ETA:** T+4h (work 4h); launch: not launched
 
@@ -61,7 +61,7 @@ Read `plan-artifacts/view-profiles/design.md` first. Additional rules:
 
 ## Next
 
-0.1 (gate and worktree). Waits on subplan 01 landing. 2026-11-18.
+2.1 (`commonStore` singleton, message constant, second sender). 2026-11-18.
 
 ## Dependencies
 
@@ -79,12 +79,12 @@ Stop if creation fails.
 
 ### Phase 0 — Setup (sonnet; stop line: gate passed, worktree exists; ends T+15m)
 
-- [ ] 0.1 (P0, work 15m, T+15m) Run the dependency gate; create the worktree and branch; record the `node --test test/` count. Stop if the gate or the worktree fails.
+- [x] 0.1 (P0, work 15m, T+15m) Run the dependency gate; create the worktree and branch; record the `node --test test/` count. Stop if the gate or the worktree fails. (actual T+10m; node 1473 pass / 0 fail)
 
 ### Phase 1 — Server (sonnet; stop line: `go test ./...` green; ends T+1h 15m)
 
-- [ ] 1.1 (P0, work 30m, T+45m) `Layout.Common` in `types.go`; `@wt_common_state` added to the `RefreshLayout` read list for every connection (profiled or not); tests with the fake tmux (unset, set, invalid JSON ignored).
-- [ ] 1.2 (P0, work 30m, T+1h 15m) `TmuxSetCommonState` in `webtty/message_types.go` (next free letter), handled in `webtty/tmux.go` beside `TmuxSetState` (16 KB cap, JSON check, log and drop), `authWrite` in `webtty/authority.go` with a case in `authority_test.go`.
+- [x] 1.1 (P0, work 30m, T+45m) (actual T+40m) `Layout.Common` in `types.go`; `@wt_common_state` added to the `RefreshLayout` read list for every connection (profiled or not); tests with the fake tmux (unset, set, invalid JSON ignored).
+- [x] 1.2 (P0, work 30m, T+1h 15m) (actual T+1h 10m; letter is `'g'`: `'f'` is `TmuxMarksAction`) `TmuxSetCommonState` in `webtty/message_types.go` (next free letter), handled in `webtty/tmux.go` beside `TmuxSetState` (16 KB cap, JSON check, log and drop), `authWrite` in `webtty/authority.go` with a case in `authority_test.go`.
 
 ### Phase 2 — Page (sonnet; stop line: node tests green; ends T+3h)
 
@@ -123,3 +123,4 @@ Stop if creation fails.
 ## Status log
 
 - 2026-11-18: written. Not started.
+- 2026-11-18: phase 0-1 on `feat/vp-common`: 0.1 gate passed, worktree made, node 1473/0. 1.1 `Layout.Common` + `CommonStateOption`; `@wt_common_state` is read for every connection between the state options and the marks (`show-options -gqv`, same marker split). 1.2 `TmuxSetCommonState = 'g'` (design said expected `'f'`, but `'f'` is `TmuxMarksAction`), 16 KB cap, JSON check, log and drop, `authWrite`; also named in `pkg/launch/traffic_log.go` `wsInput` (`ws:set-common-state`). Existing test edit (meaning changed: the common read joins the command list): `TestNoProfileReadsExactlyTheOldCommands` in `pkg/tmux/state_test.go` now expects the extra `@wt_common_state` read. New tests: layout common (unset, set, invalid, profiled and not), real-tmux round trip, write/cap/invalid/at-cap, read-only refusal frame, nonfatal case. go vet + go test ./... green.

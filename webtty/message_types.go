@@ -259,4 +259,9 @@ const (
 	// A PATCH applied to the tmux option @webtmux-marks (pkg/tmux/marks.go); the
 	// result reaches every client on the layout push (Layout.Marks).
 	TmuxMarksAction = 'f'
+	// Persist the common UI blob shared by every view profile (save directory,
+	// session order, profile list) into the tmux SERVER-global option
+	// @wt_common_state (payload: the raw JSON blob, 16 KB cap). It comes back to
+	// every client on the layout push (Layout.Common).
+	TmuxSetCommonState = 'g'
 )

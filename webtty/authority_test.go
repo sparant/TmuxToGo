@@ -105,6 +105,7 @@ func TestReadOnlyAllowsExactlyTheViewingMessages(t *testing.T) {
 		{"unlink window", TmuxUnlinkWindow},
 		{"save pane to a file on the server", TmuxSavePaneFile},
 		{"rewrite the shared @wt_state", TmuxSetState},
+		{"rewrite the common @wt_common_state", TmuxSetCommonState},
 		{"resize/clear a scrollback buffer", TmuxHistoryAction},
 		// A server-global tmux option: tmux has no per-client `status`, so this
 		// hides the status line for every client on the server, terminals included.
@@ -157,6 +158,7 @@ func TestGateBlocksMutationsWithoutPermitWrite(t *testing.T) {
 		[]byte(string(rune(TmuxLinkWindow)) + "@3 other"),
 		{TmuxUnlinkWindow, '@', '3'},
 		[]byte(string(rune(TmuxSetState)) + `{"v":1}`),
+		[]byte(string(rune(TmuxSetCommonState)) + `{"v":1}`),
 		// The scrollback writes: a rebuild kills whatever runs in the panes it
 		// replaces, and a clear discards history nobody can get back.
 		[]byte(string(rune(TmuxHistoryAction)) + `{"windowId":"@3","action":"default","limit":50000}`),
