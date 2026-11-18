@@ -691,7 +691,9 @@ async function part4(browser, label, pose, errors) {
     const cx = tb.x + tb.width / 2, cy = tb.y + tb.height / 2;
     const hit = document.elementFromPoint(cx, cy);
     const tray = tbEl.shadowRoot.querySelector('.tools');
-    const menu = tbEl.shadowRoot.querySelector('.link-menu');
+    // The status menu in the toolbar, or shown alone (a host's status button; tool-form.js).
+    const menu0 = tbEl._q ? tbEl._q('.link-menu') : tbEl.shadowRoot.querySelector('.link-menu');
+    const menu = menu0?.closest?.('.panel') || menu0;
     const vis = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 ? R(r) : null; };
     const sb = window.splitManager.sidebar;
     return { tb, hitToolbar: hit === tbEl || tbEl.contains(hit), tray: vis(tray), menu: vis(menu), sidebar: sb.collapsed ? null : R(sb.getBoundingClientRect()), marker: window.__marker };
@@ -1061,7 +1063,9 @@ async function part9(browser, errors) {
     const tabs = tbEl.shadowRoot.querySelector('.tabs');
     return {
       tb: vis(tbEl), tabs: vis(tabs),
-      tray: vis(tbEl.shadowRoot.querySelector('.tools')), menu: vis(tbEl.shadowRoot.querySelector('.link-menu')),
+      tray: vis(tbEl.shadowRoot.querySelector('.tools')),
+      // The status menu in the toolbar, or shown alone (a host's status button; tool-form.js).
+      menu: vis(((m) => m?.closest?.('.panel') || m)(tbEl._q ? tbEl._q('.link-menu') : tbEl.shadowRoot.querySelector('.link-menu'))),
       marker: window.__marker,
       // What is drawn at a point: 'toolbar', 'host' (the panel host), 'term', or the tag.
       at: (window.__at = (x, y) => {

@@ -5025,7 +5025,7 @@ class WebtmuxToolbar extends LitElement {
         </div>
         ${st.kind !== 'live' ? html`<button
           class="mitem reconnect-now"
-          @click=${() => this.manager?.reconnectAll?.()}
+          @click=${() => { this.manager?.reconnectAll?.(); if (connOnly) this.linkMenuOpen = false; }}
         >
           <span class="mark">↻</span>
           <span class="mtext">

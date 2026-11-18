@@ -1340,7 +1340,8 @@ function tmuxSet(name, value) {
 }
 const linkView = (page) => page.evaluate(() => {
   const tb = window.splitManager.toolbar, sr = tb.shadowRoot;
-  const menu = sr.querySelector('.link-menu');
+  // In the toolbar, or shown alone (tool-form.js: a host's status button) — _q finds both.
+  const menu = tb._q ? tb._q('.link-menu') : sr.querySelector('.link-menu');
   const titles = [...(menu?.querySelectorAll('.mtitle') || [])].map((t) => t.textContent.trim());
   const rows = [...(menu?.querySelectorAll('.mitem') || [])].map((b) => b.querySelector('b')?.textContent.trim() || '');
   const hist = sr.querySelector('.save-menu.hist');

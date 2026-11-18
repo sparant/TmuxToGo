@@ -152,17 +152,23 @@ async function truthUntil(page, pred, ms = 4000) {
   return t;
 }
 // A fixed/tray box: where it is and whether it is wholly on screen.
+// Found wherever the toolbar draws it: its shadow root, or a form shown alone
+// (tool-form.js; toolbar._q) — the hosted status menu is one (status in hostControls),
+// whose panel's `mode` says its shape ('anchored' under the row's right end, 'sheet').
 const box = (page, sel) => page.evaluate((sel) => {
   const tb = document.querySelector('webtmux-toolbar');
-  const el = tb.shadowRoot.querySelector(sel);
+  const el0 = tb._q ? tb._q(sel) : tb.shadowRoot.querySelector(sel);
+  // A form shown alone: measure its whole panel (header and ×), not the menu inside it.
+  const el = el0?.closest?.('.panel') || el0;
   if (!el) return null;
+  const root = el.getRootNode();
   const r = el.getBoundingClientRect();
   const visible = r.width > 0 && r.height > 0 && getComputedStyle(el).display !== 'none';
   const inView = r.left >= -1 && r.top >= -1 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1;
-  const hit = visible ? tb.shadowRoot.elementFromPoint(r.left + Math.min(20, r.width / 2), r.top + Math.min(14, r.height / 2)) : null;
+  const hit = visible ? root.elementFromPoint(r.left + Math.min(20, r.width / 2), r.top + Math.min(14, r.height / 2)) : null;
   return {
-    visible, inView, onTop: !!hit && el.contains(hit),
-    top: Math.round(r.top), right: Math.round(r.right), left: Math.round(r.left), bottom: Math.round(r.bottom), vw: innerWidth,
+    visible, inView, onTop: !!hit && el.contains(hit), mode: el.dataset?.mode || 'menu',
+    top: Math.round(r.top), right: Math.round(r.right), left: Math.round(r.left), bottom: Math.round(r.bottom), vw: innerWidth, vh: innerHeight,
   };
 }, sel);
 async function touchTap(cdp, { x, y }) {
@@ -320,12 +326,15 @@ async function hostedRun(browser, label, opts, touch, errors) {
   await sleep(500);
   const menu = await box(page, '.link-menu');
   c = await controls(page);
-  check(`${label}: …the status menu opens on screen, right-aligned under the toolbar`,
-    !!menu && menu.visible && menu.inView && menu.onTop && menu.top >= c.tb.bottom && menu.right >= menu.vw - 16,
+  // Hosted (status in hostControls): the connection-only status menu shown alone — under
+  // the toolbar's right end where the screen is wide, a sheet along the bottom where narrow.
+  check(`${label}: …the status menu opens wholly on screen: ${menu?.mode === 'sheet' ? 'a sheet along the bottom (narrow)' : 'right-aligned under the toolbar'}`,
+    !!menu && menu.visible && menu.inView && menu.onTop && menu.top >= c.tb.bottom
+    && (menu.mode === 'sheet' ? menu.bottom >= menu.vh - 24 : menu.right >= menu.vw - 16),
     JSON.stringify({ menu, tb: c.tb }));
   await page.screenshot({ path: `/src/screenshots/verify/host-${label}-status.png` });
   check(`${label}: openStatus again closes it`, (await cmd(page, 'openStatus')) === true && !(await truth(page)).linkMenuOpen
-    && !(await page.evaluate(() => !!document.querySelector('webtmux-toolbar').shadowRoot.querySelector('.link-menu'))));
+    && !(await box(page, '.link-menu')));
 
   check(`${label}: showPanel answers false without a panel region`, (await cmd(page, 'showPanel', 'sidebar')) === false);
   check(`${label}: an unknown command answers false`, (await cmd(page, 'notACommand')) === false && (await cmd(page, 'toString')) === false);
@@ -541,7 +550,10 @@ const lastOf = async (page, type) => {
 };
 const fbox = (page, sel, inShadowOf = 'webtmux-toolbar') => page.evaluate(([sel, host]) => {
   const root = host ? document.querySelector(host)?.shadowRoot : document;
-  const el = root?.querySelector(sel);
+  const tbEl = host === 'webtmux-toolbar' ? document.querySelector(host) : null;
+  // The toolbar's forms shown alone (the hosted status menu) are found through _q.
+  const el0 = tbEl?._q ? tbEl._q(sel) : root?.querySelector(sel);
+  const el = el0?.closest?.('.panel') || el0;
   if (!el) return null;
   const r = el.getBoundingClientRect();
   if (r.width <= 0 || r.height <= 0) return null;
