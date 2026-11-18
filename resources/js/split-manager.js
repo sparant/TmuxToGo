@@ -76,6 +76,7 @@ import { DEFAULT_SAVE_SCOPE, normalizeScope, isScrollback, fetchingText } from '
 import { FindSession, findMatches } from './scrollback-find.js';
 import { ReaderView } from './reader-view.js';
 import { MarkStore, newMark } from './scrollback-marks.js';
+import { captureName, parseCaptureName, isCaptureName } from './capture-names.js';
 import { PinSet, pinRegExp, MAX_PINS, activeMatchers } from './find-highlights.js';
 import {
   ACTION_DEFAULT, ACTION_PERSIST, ACTION_RESIZE, ACTION_CLEAR, actionBanner, formatBytes,
@@ -91,7 +92,7 @@ import { stateStore } from './state-store.js';
 import { settings } from './settings-registry.js';
 import { windowGoneTest } from './window-gone.js';
 import { clientStore } from './client-store.js';
-import { READ_ONLY_NOTICE } from './write-guard.js';
+import { READ_ONLY_NOTICE, writeAuthority } from './write-guard.js';
 import { copyBuffers } from './copy-buffer-store.js';
 import { copyTextLater } from './clipboard.js';
 import { touchBubble, findBubble, isCoarsePointer } from './touch-bubble.js';
@@ -1816,7 +1817,12 @@ export class SplitManager {
   // shelf: read it without showing it — a capture taken for a mark (_liveMarkRead),
   // listed closed in the sidebar.
   // markId: the reader is opened to show that mark (jumpToMark), and is that mark's view.
-  openReader(target = null, { focus = true, pane = null, preview = false, shelf = false, markId = '' } = {}) {
+  // restore: the name of a capture already in tmux (a page reloaded, or another
+  // browser made it): the reader shows that buffer, read back, rather than the
+  // pane; restoreAt is when tmux made it. Otherwise the reader's copy is kept in
+  // tmux as a new capture buffer, named here (capture-names.js), when this
+  // connection may write.
+  openReader(target = null, { focus = true, pane = null, preview = false, shelf = false, markId = '', restore = '', restoreAt = 0 } = {}) {
     const from = !target && this.readers.includes(this.focusedView) ? this.focusedView : null;
     const unit = this.focusedUnit;
     const id = target?.windowId || from?.windowId || (from ? '' : unit?.layout?.activeWindowId);
@@ -1831,6 +1837,7 @@ export class SplitManager {
     const host = shelf ? null : (pane || this._focusedPane());
     if (!host && !shelf) return null;
     const { region, head } = this._newRegion('region reader-region');
+    const bufferName = restore || (writeAuthority.permitWrite ? this._newCaptureName(id, win?.name || '') : '');
     const reader = new ReaderView({
       region,
       head,
@@ -1841,7 +1848,13 @@ export class SplitManager {
       onLoaded: (r) => { this._readerLoaded(r); this._capturesChanged(); },
       marks: this.marks,
       onMarkMissing: (markId) => this._markMissing(markId),
+      bufferName,
+      restore: !!restore,
+      restoreAt,
+      onUnstored: (r, was) => this._captureUnstored(r, was),
     });
+    // A restored capture is in tmux's list already (see _syncCaptures).
+    reader._listed = !!restore;
     reader.pinSet = this.pins;
     reader.shownMark = markId || null;
     // A click into the reader puts the panels aside, as one into a live view does.
@@ -1865,6 +1878,88 @@ export class SplitManager {
     else this._paintFocus();
     if (!target && !pane) this.sidebar?.peek({ tag: 'buffer captured', key: `cap:${reader.id}` });
     return reader;
+  }
+
+  // A fresh capture buffer name for window `id`; strictly increasing, so two
+  // captures taken in the same millisecond still differ.
+  _newCaptureName(id, windowName) {
+    const now = Math.max(Date.now(), (this._capMs || 0) + 1);
+    this._capMs = now;
+    return captureName(id, windowName, now);
+  }
+
+  // The server did not keep a capture's read in tmux (a read-only connection): it
+  // is this page's own, and its marks become ordinary marks of their pane.
+  _captureUnstored(reader, was) {
+    for (const m of this.marks.ofCapture(was)) this.marks.release(m.id);
+    this._capturesChanged();
+  }
+
+  // ---- captures kept in tmux (capture-names.js) -----------------------------------
+  //
+  // Every capture is a named tmux paste buffer, so the buffer list on the layout
+  // push (the same one the clipboard panel reads, minus these) IS the list of
+  // captures: after a reload, or in another browser, the ones this page has no
+  // reader for are read back (one at a time, newest MAX_RESTORE first), and ones
+  // that vanished from tmux — forgotten in another browser — are dropped here.
+
+  _syncCaptures(unit) {
+    const list = unit.layout?.buffers;
+    if (!Array.isArray(list)) return;
+    const refs = new Map();
+    for (const r of list) if (isCaptureName(r.name)) refs.set(r.name, r);
+    if (!this._forgotten) this._forgotten = new Set();
+    for (const n of [...this._forgotten]) if (!refs.has(n)) this._forgotten.delete(n);
+    // Forgotten elsewhere: it was in the list once, and is not now.
+    for (const r of [...this.captures]) {
+      if (!r.bufferName) continue;
+      if (refs.has(r.bufferName)) r._listed = true;
+      else if (r._listed) this.deleteCapture(`cap:${r.id}`, { remote: true });
+    }
+    // A mark of a capture that is nowhere (its forget reached tmux but not the
+    // marks, say). Not a young one: its buffer may still be on its way.
+    const have = new Set(this.captures.map((r) => r.bufferName).filter(Boolean));
+    const orphans = this.marks.marks.filter((m) => isCaptureName(m.cap) && !refs.has(m.cap)
+      && !have.has(m.cap) && Date.now() - (m.at || 0) > 30000).map((m) => m.id);
+    if (orphans.length) this.marks.remove(orphans);
+    // Captures this page has no reader for.
+    const live = this._liveWindowIds();
+    const known = unit.layout.allWindows?.length > 0;
+    const missing = [];
+    for (const ref of [...refs.values()].sort((a, b) => b.created - a.created)) {
+      if (have.has(ref.name) || this._forgotten.has(ref.name)) continue;
+      const p = parseCaptureName(ref.name);
+      if (!p) continue;
+      // A capture goes with its window (as it always has): one whose window has
+      // closed is forgotten rather than listed under nothing.
+      if (known && !live.has(p.windowId)) { this._deleteCaptureBuffer(ref.name); continue; }
+      missing.push({ ref, p });
+    }
+    this._capMissing = missing.slice(0, MAX_RESTORE);
+    this._pumpCaptureRestore();
+  }
+
+  // Read the next missing capture back, when none is being read.
+  _pumpCaptureRestore() {
+    if (!this._capMissing?.length) return;
+    if (this.captures.some((r) => r._restoring && !r._gone)) return;
+    while (this._capMissing.length) {
+      const { ref, p } = this._capMissing.shift();
+      if (this.captures.some((r) => r.bufferName === ref.name)) continue;
+      this.openReader({ windowId: p.windowId, title: p.slug || p.windowId },
+        { focus: false, shelf: true, restore: ref.name, restoreAt: (ref.created || 0) * 1000 });
+      return;
+    }
+  }
+
+  // Delete a capture's tmux buffer (a forget). Hidden from restores meanwhile.
+  _deleteCaptureBuffer(name) {
+    if (!name || !writeAuthority.permitWrite) return;
+    const unit = this.units.find((u) => u.primary && u.isConnected?.()) || this.units.find((u) => u.isConnected?.());
+    if (!unit) return;
+    if (!this._forgotten) this._forgotten = new Set();
+    this._forgotten.add(name);
+    unit.sendBufferMessage('action', { op: 'delete', name, token: 0 });
   }
 
   // Where a capture read without being shown is drawn while it reads: out of
@@ -1898,12 +1993,16 @@ export class SplitManager {
   // Delete a capture: its buffer goes. A pane showing it over its live view
   // shows the view again, as a pane whose window is killed shows another one; a
   // reader pane, with nothing else to show, closes.
-  deleteCapture(key) {
+  // remote: it was forgotten in another browser, which took its marks and buffer.
+  deleteCapture(key, { remote = false } = {}) {
     const reader = this._captureByKey(key);
     if (!reader) return;
     if (this._markPreview?.reader === reader) this.endMarkPreview();
-    // Its marks were found in it, and go with it.
-    this.marks.remove(this.marks.ofCapture(reader.capKey).map((m) => m.id));
+    if (!remote) {
+      // Its marks were found in it, and go with it — and so does its tmux buffer.
+      this.marks.remove(this.marks.ofCapture(reader.capKey).map((m) => m.id));
+      this._deleteCaptureBuffer(reader.bufferName);
+    }
     if (reader.host) this._reveal(reader.host);
     else if (this.readers.includes(reader)) { this._closeReaderPane(reader, { discard: true }); return; }
     this._dropCapture(reader);
@@ -1930,7 +2029,7 @@ export class SplitManager {
       id: `cap:${r.id}`,
       windowId: r.windowId,
       title: r.title,
-      at: r.capturedAt,
+      at: r.capturedAt || r._restoreAt,
       open: this.readers.includes(r),
       rows: r.rowCount,
       key: r.capKey,
@@ -1982,6 +2081,8 @@ export class SplitManager {
     if (!reader) return;
     this._readerByToken.delete(msg.token);
     reader.receive(msg);
+    // A capture read back: the next one can be (_pumpCaptureRestore).
+    this._pumpCaptureRestore();
   }
 
   // ---- scrollback marks (scrollback-marks.js) -----------------------------------
@@ -1999,19 +2100,81 @@ export class SplitManager {
     this._markEnterTimer = null;
     this._markLeaveTimer = null;
     this.marks = new MarkStore({ onChange: () => this._marksChanged(true) });
-    this.marks.load(stateStore.section('marks').list);
-    stateStore.subscribe((_state, fromRemote) => {
-      if (!fromRemote) return;
-      this.marks.load(stateStore.section('marks').list);
-      this._marksChanged(false);
-    });
+    this._marksSent = new Map();  // id -> JSON of the marks tmux holds, as far as this page knows
+    this._marksRaw = null;        // the layout's marks text last applied
+    this._marksLatest = '';       // the newest layout's marks text
+    this._marksLocalAt = 0;       // when this page last changed one
+    this._marksReady = false;
     this._marksChanged(false);
+  }
+
+  // ---- marks in tmux (pkg/tmux/marks.go) ----------------------------------------
+  //
+  // All marks are one tmux server option, read back with every layout push
+  // (layout.marks, present only while there are marks) and changed by PATCHES
+  // (TmuxMarksAction: marks to put, ids to remove), so two browsers marking at
+  // once keep each other's. A local change shows at once; the layout's copy is
+  // not applied for MARKS_GRACE_MS after it, so a push that predates the write
+  // cannot flash the old list back.
+
+  // A layout push's marks (primary view only).
+  _syncMarks(unit) {
+    this._marksLatest = unit.layout?.marks ? JSON.stringify(unit.layout.marks) : '';
+    if (!this._marksReady) {
+      this._marksReady = true;
+      this._marksRaw = this._marksLatest;
+      this.marks.load(unit.layout?.marks);
+      this._marksSent = this.marks.sentMap();
+      this._migrateLegacyMarks();
+      this._marksChanged(false);
+      return;
+    }
+    this._applyServerMarks();
+  }
+
+  _applyServerMarks() {
+    clearTimeout(this._marksTimer);
+    const wait = MARKS_GRACE_MS - (Date.now() - this._marksLocalAt);
+    if (wait > 0) { this._marksTimer = setTimeout(() => this._applyServerMarks(), wait + 20); return; }
+    if (this._marksLatest === this._marksRaw) return;
+    this._marksRaw = this._marksLatest;
+    this.marks.load(this._marksLatest ? JSON.parse(this._marksLatest) : []);
+    this._marksSent = this.marks.sentMap();
+    this._marksChanged(false);
+  }
+
+  // Marks used to live in the shared UI blob (@wt_state, section 'marks'): the
+  // first page to connect to a server with none in tmux moves them across.
+  _migrateLegacyMarks() {
+    const legacy = stateStore.section('marks')?.list;
+    if (!Array.isArray(legacy) || !legacy.length || !writeAuthority.permitWrite) return;
+    if (!this.marks.marks.length) {
+      const old = new MarkStore();
+      old.load(legacy);
+      // Their captures were page memory, long gone: ordinary marks of their pane.
+      for (const m of old.marks) this.marks.marks.push({ ...m, cap: '' });
+      this._marksChanged(true);
+    }
+    stateStore.patchSection('marks', { list: [] });
+  }
+
+  // Send what changed since tmux's copy, as a patch.
+  _sendMarks() {
+    if (!writeAuthority.permitWrite) return;
+    const patch = this.marks.diff(this._marksSent);
+    if (!patch.put.length && !patch.remove.length) return;
+    const unit = this.units.find((u) => u.primary && u.isConnected?.()) || this.units.find((u) => u.isConnected?.());
+    if (!unit?.sendMarksPatch(patch)) return;
+    this._marksLocalAt = Date.now();
+    this._marksSent = this.marks.sentMap();
+    // The layout may have changed meanwhile and not be pushed again.
+    this._applyServerMarks();
   }
 
   // The marks changed: save them (when the change is ours), redraw them in every
   // reader, and refresh the list.
   _marksChanged(local) {
-    if (local) stateStore.patchSection('marks', { list: this.marks.toJSON() });
+    if (local) this._sendMarks();
     for (const r of this.readers) r.paintMarks();
     if (this.sidebar) this.sidebar.marks = this.marks.marks.slice();
     // A mark set here shows the sidebar for a moment, as a copy does: that is
@@ -2035,7 +2198,10 @@ export class SplitManager {
     this.marks.keepWindows(live);
     const gone = parked.filter((r) => !live.has(r.windowId));
     if (!gone.length) return;
-    for (const r of gone) this._dropCapture(r);
+    for (const r of gone) {
+      this._deleteCaptureBuffer(r.bufferName);
+      this._dropCapture(r);
+    }
     this._capturesChanged();
   }
 
@@ -2662,6 +2828,8 @@ export class SplitManager {
     // The shared clips: tmux's paste-buffer list rides the same push, and the
     // primary view's connection carries the clip traffic (copy-buffer-store.js).
     if (unit.primary) copyBuffers.syncList(unit.layout && unit.layout.buffers, unit);
+    // …and the same list holds the captures (kept in tmux), the same push the marks.
+    if (unit.primary) { this._syncMarks(unit); this._syncCaptures(unit); }
 
     // The same push carries the server-wide window DIRECTORY, which is the only
     // thing that can tell the recency store that a window it still ranks no longer
@@ -6219,6 +6387,12 @@ export class SplitManager {
     }
   }
 }
+
+// How many stored captures a page reads back after a reload, newest first; older
+// ones stay in tmux (choose-buffer has them) but are not listed.
+const MAX_RESTORE = 30;
+// After a local mark change, how long the layout's copy of the marks is not applied.
+const MARKS_GRACE_MS = 1500;
 
 // A mark preview's dwell and grace: the window preview's (hover-preview.js).
 const MARK_ENTER_MS = 220;

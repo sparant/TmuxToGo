@@ -27,6 +27,16 @@ type readerOutcome struct {
 	Screen string           `json:"screen,omitempty"`
 	News   *tmux.ReaderNews `json:"news,omitempty"`
 	Error  string           `json:"error,omitempty"`
+	// Buffer names the tmux paste buffer the read was stored in (a snapshot asked
+	// to store) or came from (a restore). Empty when it was not kept.
+	Buffer string `json:"buffer,omitempty"`
+}
+
+// captureStorer is what the capture store offers for captures kept in tmux
+// (pkg/tmux/capnames.go). Optional, like the other extensions of CaptureProvider.
+type captureStorer interface {
+	ReaderSnapshotStored(windowID, paneID, name string) (tmux.ReaderShot, error)
+	ReaderRestore(name string) (tmux.ReaderShot, error)
 }
 
 // handleReaderRequest serves the scrollback reader (pkg/tmux/reader.go).
@@ -45,6 +55,11 @@ func (wt *WebTTY) handleReaderRequest(payload []byte) error {
 		Text     bool   `json:"text"`
 		Anchor   string `json:"anchor"`
 		Mark     bool   `json:"mark"`
+		// Store: keep this snapshot as the tmux paste buffer of that capture name
+		// (a write, so refused without -w: the read is then answered unstored).
+		Store string `json:"store"`
+		// Restore: read the stored capture of that name back instead of a pane.
+		Restore string `json:"restore"`
 	}
 	if err := json.Unmarshal(payload, &req); err != nil {
 		return wt.sendReader(readerOutcome{Error: "invalid reader request"})
@@ -54,6 +69,31 @@ func (wt *WebTTY) handleReaderRequest(payload []byte) error {
 		out.Error = "the scrollback reader is unavailable (not a tmux session)"
 		return wt.sendReader(out)
 	}
+	storer, _ := wt.captureProvider.(captureStorer)
+	if req.Restore != "" && out.Text && storer != nil {
+		// Reading a stored buffer back is a show-buffer, not a whole-pane capture,
+		// so it does not take the one-at-a-time slot (a page restoring several
+		// captures asks for each in turn).
+		ctx := wt.connCtx()
+		go func() {
+			shot, err := storer.ReaderRestore(req.Restore)
+			if ctx != nil && ctx.Err() != nil {
+				return
+			}
+			if err != nil {
+				log.Printf("capture restore (%q) failed: %v", req.Restore, err)
+				out.Error = "could not read the capture — it may have been forgotten"
+			} else {
+				out.Info = shot.Info
+				out.Buffer = req.Restore
+				out.Data = base64.StdEncoding.EncodeToString([]byte(shot.Text))
+			}
+			if err := wt.sendReader(out); err != nil {
+				log.Printf("failed to send reader data: %v", err)
+			}
+		}()
+		return nil
+	}
 	if out.Text && !wt.scrollbacks.begin() {
 		out.Error = "already reading a buffer — try again in a moment"
 		return wt.sendReader(out)
@@ -61,14 +101,24 @@ func (wt *WebTTY) handleReaderRequest(payload []byte) error {
 	ctx := wt.connCtx()
 	go func() {
 		var err error
+		stored := false
 		if req.Mark {
 			out.Info, out.Lines, err = wt.captureProvider.ReaderMark(req.WindowID, req.PaneID)
 		} else if out.Text {
 			defer wt.scrollbacks.end()
 			wt.awaitClientSize(ctx)
 			var shot tmux.ReaderShot
-			shot, err = wt.captureProvider.ReaderSnapshot(req.WindowID, req.PaneID)
+			store := req.Store != "" && wt.permitWrite && storer != nil
+			if store {
+				shot, err = storer.ReaderSnapshotStored(req.WindowID, req.PaneID, req.Store)
+			} else {
+				shot, err = wt.captureProvider.ReaderSnapshot(req.WindowID, req.PaneID)
+			}
 			if err == nil {
+				if store {
+					out.Buffer = req.Store
+					stored = true
+				}
 				out.Info, out.Anchor, out.Screen = shot.Info, shot.Anchor, shot.Screen
 				out.Data = base64.StdEncoding.EncodeToString([]byte(shot.Text))
 			}
@@ -89,6 +139,12 @@ func (wt *WebTTY) handleReaderRequest(payload []byte) error {
 		}
 		if err := wt.sendReader(out); err != nil {
 			log.Printf("failed to send reader data: %v", err)
+		}
+		// A capture just kept in tmux: tell every browser's list now, not on the
+		// next poll.
+		if stored && wt.tmuxCtrl != nil {
+			_ = wt.tmuxCtrl.RefreshLayout()
+			_ = wt.SendTmuxLayout()
 		}
 	}()
 	return nil

@@ -722,9 +722,19 @@ func (c *Controller) RefreshLayout() error {
 	// Shared UI visual-state blob (@wt_state SERVER-global option). Rides this push
 	// so every attaching client converges on the same visual state. Unset => "" =>
 	// omitted; a non-JSON value is ignored rather than breaking the layout marshal.
-	if raw, err := c.runTmux("show-options", "-gqv", "@wt_state"); err == nil {
-		if s := strings.TrimSpace(raw); s != "" && json.Valid([]byte(s)) {
+	//
+	// The scrollback marks (@webtmux-marks, marks.go) are read in the same command
+	// list, split off by a marker line no option value can contain (both values are
+	// compact one-line JSON, and an unset option prints nothing at all).
+	if raw, err := c.runTmux("show-options", "-gqv", "@wt_state", ";",
+		"display-message", "-p", layoutSplit, ";",
+		"show-options", "-sqv", MarksOption); err == nil {
+		state, marks, _ := strings.Cut(raw, layoutSplit+"\n")
+		if s := strings.TrimSpace(state); s != "" && json.Valid([]byte(s)) {
 			layout.State = json.RawMessage(s)
+		}
+		if s := strings.TrimSpace(marks); s != "" && json.Valid([]byte(s)) {
+			layout.Marks = json.RawMessage(s)
 		}
 	}
 
@@ -755,6 +765,9 @@ func (c *Controller) RefreshLayout() error {
 
 	return nil
 }
+
+// layoutSplit separates the two options read in one command list (RefreshLayout).
+const layoutSplit = "webtmux-layout-split"
 
 // SelectPane switches to the specified pane
 func (c *Controller) SelectPane(paneID string) error {

@@ -33,6 +33,7 @@ type fakeServer struct {
 	clients  []map[string]string
 
 	state string // @wt_state, returned by show-options -gqv
+	marks string // @webtmux-marks, returned by show-options -sqv (+ newline when set)
 
 	// options models tmux's SCOPED option store, keyed "<scope>/<name>" where scope
 	// is "global" or a session id ("$0"). Only consulted for named options other
@@ -225,6 +226,17 @@ func (f *fakeServer) run(args ...string) (string, error) {
 		// @wt_state keeps its dedicated slot; everything else comes from the scoped
 		// option store.
 		name := args[len(args)-1]
+		if name == MarksOption && len(args) > 4 && args[3] == ";" {
+			// The layout's combined read: @wt_state, a marker line, @webtmux-marks.
+			st := state
+			if st != "" && !strings.HasSuffix(st, "\n") {
+				st += "\n"
+			}
+			return st + layoutSplit + "\n" + f.marks, nil
+		}
+		if name == MarksOption {
+			return f.marks, nil
+		}
 		if name != "@wt_state" {
 			return f.showOption(args, name), nil
 		}

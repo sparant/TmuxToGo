@@ -135,6 +135,9 @@ func authorityOf(msgType byte) msgAuthority {
 		// Writes or deletes a tmux paste buffer that every other client — and
 		// tmux's own paste — sees.
 		return authWrite
+	case TmuxMarksAction:
+		// Rewrites @webtmux-marks, which every other client adopts.
+		return authWrite
 	case TmuxSettingsAction:
 		// Rewrites a server-GLOBAL tmux option, a server-global HOOK, or one
 		// window's option — whichever the payload named. tmux has no per-client

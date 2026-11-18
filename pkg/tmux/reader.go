@@ -260,6 +260,23 @@ type ReaderShot struct {
 // row), with the screen's unused rows trimmed off the end. A marker line, unique
 // to the call, separates the captures.
 func (s *CaptureStore) ReaderSnapshot(windowID, paneID string) (ReaderShot, error) {
+	return s.readerSnapshot(windowID, paneID, "")
+}
+
+// ReaderSnapshotStored is ReaderSnapshot that also keeps the buffer in tmux, as
+// the paste buffer `name` (a capture name, see capnames.go): the same -e -J
+// capture-pane, aimed at the buffer with -b instead of at stdout with -p, then
+// read back with show-buffer in the SAME command list so the two cannot differ.
+// This path has no argv cap, so a whole scrollback fits. An existing buffer of
+// that name is replaced (a re-read).
+func (s *CaptureStore) ReaderSnapshotStored(windowID, paneID, name string) (ReaderShot, error) {
+	if _, _, _, ok := ParseCaptureName(name); !ok {
+		return ReaderShot{}, fmt.Errorf("refused: %q is not a capture name", name)
+	}
+	return s.readerSnapshot(windowID, paneID, name)
+}
+
+func (s *CaptureStore) readerSnapshot(windowID, paneID, name string) (ReaderShot, error) {
 	target, err := s.readerTarget(windowID, paneID)
 	if err != nil {
 		return ReaderShot{}, err
@@ -268,13 +285,18 @@ func (s *CaptureStore) ReaderSnapshot(windowID, paneID string) (ReaderShot, erro
 	if err != nil {
 		return ReaderShot{}, err
 	}
-	out, err := s.run(
+	last := []string{"capture-pane", "-p", "-e", "-J", "-S", "-", "-t", target}
+	if name != "" {
+		last = []string{"capture-pane", "-e", "-J", "-S", "-", "-b", name, "-t", target, ";", "show-buffer", "-b", name}
+	}
+	args := []string{
 		"display-message", "-p", "-t", target, readerFormat, ";",
-		"capture-pane", "-p", "-J", "-S", "-"+strconv.Itoa(readerAnchorRows), "-E", "-1", "-t", target, ";",
+		"capture-pane", "-p", "-J", "-S", "-" + strconv.Itoa(readerAnchorRows), "-E", "-1", "-t", target, ";",
 		"display-message", "-p", mark, ";",
 		"capture-pane", "-p", "-t", target, ";",
 		"display-message", "-p", mark, ";",
-		"capture-pane", "-p", "-e", "-J", "-S", "-", "-t", target)
+	}
+	out, err := s.run(append(args, last...)...)
 	if err != nil {
 		return ReaderShot{}, err
 	}
@@ -293,6 +315,37 @@ func (s *CaptureStore) ReaderSnapshot(windowID, paneID string) (ReaderShot, erro
 		Anchor: readerAnchor(historyTail(parts[0], info.HistSize)),
 		Screen: hashLines([]string{parts[1]}),
 	}, nil
+}
+
+// defaultCaptureWidth is the width a restored capture is drawn at when its
+// window is gone and there is no pane to ask.
+const defaultCaptureWidth = 80
+
+// ReaderRestore reads a stored capture back (after a page refresh, or in another
+// browser): the buffer's text, and the geometry of the window it was taken of as
+// it is NOW. The reader draws at the pane's width and re-wraps like tmux, so the
+// live pane's width is the best the buffer alone can say; a window that has gone
+// leaves defaultCaptureWidth. No anchor: a restored copy is not polled for news
+// until it is read again (the reader's refresh). The buffer is read verbatim
+// whatever its size: the copy-buffer panel's MaxReadBuffer does not apply to
+// captures, which travel in the reader's own frame like any snapshot.
+func (s *CaptureStore) ReaderRestore(name string) (ReaderShot, error) {
+	windowID, _, _, ok := ParseCaptureName(name)
+	if !ok {
+		return ReaderShot{}, fmt.Errorf("refused: %q is not a capture name", name)
+	}
+	text, err := s.run("show-buffer", "-b", name)
+	if err != nil {
+		return ReaderShot{}, err
+	}
+	info := ReaderInfo{Width: defaultCaptureWidth}
+	// -t @N: tmux resolves a window to its active pane for pane formats.
+	if out, err := s.run("display-message", "-p", "-t", windowID, readerFormat); err == nil {
+		if got, err := parseReaderInfo(strings.TrimSpace(out)); err == nil {
+			info = got
+		}
+	}
+	return ReaderShot{Info: info, Text: trimReaderText(text)}, nil
 }
 
 // trimReaderText drops the blank rows below the last line of output, and the

@@ -27,6 +27,7 @@
 import { clientStore } from './client-store.js';
 import { copyText } from './clipboard.js';
 import { CopyBuffers } from './copy-buffers.js';
+import { isCaptureName } from './capture-names.js';
 import { writeAuthority } from './write-guard.js';
 
 // Mirrors pkg/tmux/buffers.go: the biggest clip written into tmux (one argv
@@ -91,6 +92,9 @@ class CopyBufferStore {
   syncList(list, link) {
     if (link) this._link = link;
     if (!Array.isArray(list)) return;
+    // Captures (the scrollback reader's copies, capture-names.js) are tmux buffers
+    // too, but they are not clips: the Captures panel lists them, this one never.
+    list = list.filter((r) => !isCaptureName(r.name));
     const names = new Set(list.map((r) => r.name));
     for (const n of [...this._doomed]) if (!names.has(n)) this._doomed.delete(n);
     // A buffer this tab is deleting (×, Clear, or the slot a copy replaced) stays

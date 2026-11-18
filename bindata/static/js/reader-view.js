@@ -64,7 +64,15 @@ export class ReaderView {
   // it; onLoaded(reader) says a snapshot has been written into it. marks is the
   // SplitManager's MarkStore (scrollback-marks.js); onMarkMissing(id) says a mark
   // this reader was asked to show is not in the pane's buffer.
-  constructor({ region, head, windowId, title, send, onLoaded, marks, onMarkMissing, paneId = '' }) {
+  //
+  // A capture is kept in tmux as a named paste buffer (capture-names.js):
+  // bufferName is that name, chosen by the page, and every read of the pane is
+  // stored under it. restore: this reader shows a capture that is already in tmux
+  // (the page was reloaded, or another browser made it) — its first read is the
+  // buffer, not the pane; restoreAt is when tmux made it. onUnstored(reader, name)
+  // says the server did not keep a read (a read-only connection).
+  constructor({ region, head, windowId, title, send, onLoaded, marks, onMarkMissing, paneId = '',
+    bufferName = '', restore = false, restoreAt = 0, onUnstored }) {
     this.id = ++nextId;
     this.windowId = windowId;
     this.paneId = paneId;
@@ -73,6 +81,11 @@ export class ReaderView {
     this._onLoaded = onLoaded;
     this.marks = marks || null;
     this._onMarkMissing = onMarkMissing;
+    this.bufferName = bufferName;     // the tmux paste buffer holding this capture ('' = page only)
+    this._restoring = !!(restore && bufferName); // the next read is the buffer, not the pane
+    this._restored = false;           // the copy on screen came from the buffer: no news to poll for
+    this._restoreAt = restoreAt;
+    this._onUnstored = onUnstored;
     this._marks = [];          // the markers and decorations drawn for the marks
     this._markRows = new Map(); // mark id -> the buffer row its line starts on
     this._lines = null;        // the buffer's logical lines, while they hold
@@ -223,7 +236,10 @@ export class ReaderView {
     };
     this._loading = true;
     this._setStatus('reading…');
-    if (!this._send({ windowId: this.windowId, paneId: this.paneId, text: true })) {
+    const req = { windowId: this.windowId, paneId: this.paneId, text: true };
+    if (this._restoring) req.restore = this.bufferName;
+    else if (this.bufferName) req.store = this.bufferName;
+    if (!this._send(req)) {
       this._loading = false;
       this._setStatus('not connected');
     }
@@ -231,6 +247,8 @@ export class ReaderView {
 
   _tick() {
     if (this._closed || this.parked || this._loading || this._gone || !this.paneId) return;
+    // A copy read back from tmux has no anchor to count news from (↻ takes one).
+    if (this._restored) return;
     if (document.visibilityState !== 'visible') return;
     this._send({ windowId: this.windowId, paneId: this.paneId, text: false, anchor: this.anchor });
   }
@@ -256,7 +274,16 @@ export class ReaderView {
     this._retried = false;
     const info = msg.info || {};
     if (msg.text) {
+      const restoring = this._restoring;
       this._applySnapshot(msg, info, atob(msg.data || ''));
+      this._restoring = false;
+      this._restored = restoring;
+      // Asked to keep it in tmux and not told it was: the capture is this page's.
+      if (!restoring && this.bufferName && msg.buffer !== this.bufferName) {
+        const was = this.bufferName;
+        this.bufferName = '';
+        this._onUnstored?.(this, was);
+      }
       return;
     }
     // A poll about another copy than the one on screen: sent before the read
@@ -291,7 +318,7 @@ export class ReaderView {
     this._stale = '';
     this._gone = false;
     this._loaded = true;
-    this.capturedAt = Date.now();
+    this.capturedAt = this._restoring && this._restoreAt ? this._restoreAt : Date.now();
     this.snapWidth = info.width || 0;
     this.snapScreen = msg.screen || '';
     // atob gives one char per byte; the buffer is UTF-8.
@@ -508,7 +535,7 @@ export class ReaderView {
 
   // The key the marks of this reader's copy carry (scrollback-marks.js capKey).
   get capKey() {
-    return capKey(this.id);
+    return this.bufferName || capKey(this.id);
   }
 
   // The marks this reader shows: its pane's, less those of this page's other

@@ -112,6 +112,9 @@ export const MSG = {
   TmuxFitWindow: 'c',
   TmuxBufferRequest: 'd',
   TmuxBufferAction: 'e',
+  // Patch the scrollback marks kept in the tmux option @webtmux-marks (a write;
+  // they come back on the layout push as layout.marks). See split-manager.js.
+  TmuxMarksAction: 'f',
 
   // Output (server -> client)
   Output: '1',
@@ -2993,9 +2996,17 @@ export class TerminalUnit {
   // false for a poll (the counters, and the lines since the snapshot's anchor). Deliberately not a TMUX_MSG_TYPES member: the
   // poll runs every few seconds on the reader's own behalf, and must neither
   // spin the activity indicator nor count as the user waiting on the link.
-  sendReaderRequest({ windowId = '', paneId = '', token = 0, text = false, anchor = '', mark = false } = {}) {
+  // store: keep the snapshot in tmux as the capture buffer of that name; restore:
+  // read the stored capture of that name back instead of a pane (capture-names.js).
+  sendReaderRequest({ windowId = '', paneId = '', token = 0, text = false, anchor = '', mark = false, store = '', restore = '' } = {}) {
     if (!this.isConnected()) return false;
-    return this.sendMessage(MSG.TmuxReaderRequest, JSON.stringify({ windowId, paneId, token, text, anchor, mark }));
+    return this.sendMessage(MSG.TmuxReaderRequest, JSON.stringify({ windowId, paneId, token, text, anchor, mark, store, restore }));
+  }
+
+  // Patch the shared scrollback marks: { put: [mark…], remove: [id…] }.
+  sendMarksPatch(patch) {
+    if (!this.isConnected()) return false;
+    return this.sendMessage(MSG.TmuxMarksAction, JSON.stringify(patch));
   }
 
   // The shared clips' traffic (copy-buffer-store.js): kind 'request' reads

@@ -255,4 +255,8 @@ const (
 	// Write or delete one tmux paste buffer (payload JSON: {"token":N,"op":"set"|
 	// "delete","name":"…","data":"<base64>"}). Answered by TmuxBuffers.
 	TmuxBufferAction = 'e'
+	// Change the scrollback marks (payload JSON: {"put":[{mark…}],"remove":["id",…]}).
+	// A PATCH applied to the tmux option @webtmux-marks (pkg/tmux/marks.go); the
+	// result reaches every client on the layout push (Layout.Marks).
+	TmuxMarksAction = 'f'
 )

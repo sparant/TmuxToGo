@@ -87,6 +87,10 @@ type Layout struct {
 	// client that attaches — even after a webtmux server/client restart — converges
 	// on the same shared visual state. Unset / empty / non-JSON => omitted.
 	State json.RawMessage `json:"state,omitempty"`
+	// Marks is the scrollback marks (a JSON array) held in the tmux server option
+	// @webtmux-marks, written by TmuxMarksAction patches; omitted when there are
+	// none. See marks.go for why it rides the layout push.
+	Marks json.RawMessage `json:"marks,omitempty"`
 	// Buffers is tmux's paste-buffer LIST (most recent first): the shared clips
 	// the browser's copy-buffer panel shows. Names, times and sizes only; the text
 	// is fetched on demand (TmuxBufferRequest) so a big clip is never re-sent on

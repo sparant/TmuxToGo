@@ -22,13 +22,21 @@
 // reader belongs to that reader's copy, and one set on a live pane takes a
 // capture of the pane first and belongs to that. It is found in its capture,
 // which keeps it however the pane goes on (a full-screen program redrawing
-// itself would otherwise take the line away), and goes with the capture. Captures
-// live in one page, so a mark names its capture with this page's TAB_ID: in any
-// other page (another browser, after a reload) it is an ordinary mark of its
-// pane again (seesMark).
+// itself would otherwise take the line away), and goes with the capture.
+//
+// Captures live in tmux (capture-names.js: a named paste buffer), so a mark names
+// its capture by BUFFER NAME, and every browser that lists the capture finds the
+// mark in it. A capture that could not be kept in tmux (a read-only connection)
+// lives in one page only: its mark names it with this page's TAB_ID, and in any
+// other page it is an ordinary mark of its pane again (seesMark).
+//
+// The marks themselves are kept in one tmux server option (pkg/tmux/marks.go),
+// written as patches (MarkStore.diff) and read back with the layout.
 
 // The lines above a marked line that it keeps (pkg/tmux ReaderMarkContext).
 export const MARK_CONTEXT = 8;
+import { CAP_PREFIX } from './capture-names.js';
+
 // The most marks kept across all windows; the oldest go first.
 export const MAX_MARKS = 100;
 // The most of a line kept for showing in the list (and for a prefix match).
@@ -78,15 +86,16 @@ export function newMark({ windowId, paneId = '', title = '', lines, prefix = fal
 // This page, for naming its captures (see the top).
 export const TAB_ID = Math.random().toString(36).slice(2, 10);
 
-// The capture key of reader `id` in this page — what a mark of it carries.
+// The capture key of reader `id` in this page — what a mark of a page-only
+// capture carries (a capture kept in tmux is keyed by its buffer name instead).
 export function capKey(id, tab = TAB_ID) {
   return `${tab}:${id}`;
 }
 
-// Is `m` a mark of one of this page's captures? Only then does it go with its
-// capture rather than with what a read of its pane finds.
+// Is `m` a mark of a capture: one kept in tmux, or one of this page's own? Only
+// then does it go with its capture rather than with what a read of its pane finds.
 export function inPageCapture(m, tab = TAB_ID) {
-  return !!m.cap && m.cap.startsWith(`${tab}:`);
+  return !!m.cap && (m.cap.startsWith(CAP_PREFIX) || m.cap.startsWith(`${tab}:`));
 }
 
 // Does the reader whose capture key is `key` look for mark `m`? Its own marks,
@@ -175,8 +184,8 @@ export function screenRowOf(screen, buf, line) {
   return best;
 }
 
-// The marks, kept in the shared StateStore (section 'marks'). onChange runs on
-// every local change — the SplitManager writes it through and repaints.
+// The marks. onChange runs on every local change — the SplitManager sends the
+// patch (diff) to tmux and repaints.
 export class MarkStore {
   constructor({ onChange } = {}) {
     this.marks = [];
@@ -235,6 +244,26 @@ export class MarkStore {
 
   toJSON() {
     return this.marks.map((m) => ({ ...m }));
+  }
+
+  // What changed from `sent` (a Map of id -> JSON text, the marks tmux holds as
+  // far as this page knows) to now: { put: [marks added or changed], remove: [ids] }.
+  // A patch rather than the whole list, so two browsers marking at once do not
+  // overwrite each other.
+  diff(sent) {
+    const put = [];
+    const seen = new Set();
+    for (const m of this.marks) {
+      seen.add(m.id);
+      if (sent.get(m.id) !== JSON.stringify(m)) put.push({ ...m });
+    }
+    const remove = [...sent.keys()].filter((id) => !seen.has(id));
+    return { put, remove };
+  }
+
+  // The map diff() compares against, for the current marks.
+  sentMap() {
+    return new Map(this.marks.map((m) => [m.id, JSON.stringify(m)]));
   }
 
   // Restore from storage, dropping anything malformed.
