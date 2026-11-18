@@ -33,6 +33,10 @@
 //     (layout 2x3); at 2×2 they are 2×2 as before. region-585 is the WIDE half: 3×3
 //     lays out 3x2 there (3 per row, 2 rows fill). desk-1400 (Exposé over the whole
 //     window) keeps 3×3; phone-382 (phone-sized) lays out 2×2.
+//   camera       the closed phone with a host and the camera housing blocked (84×82 at the
+//     top right; 382 wide with the side bar, 466 without, and the housing under the
+//     toolbar row), and closed landscape: the header row (filter, count, options, ×)
+//     and the first row of tiles keep clear of the blocked rectangle, inside the screen.
 //   small        phone-sized boxes, Exposé over the whole screen, 3×3 (adaptive) stored:
 //     the closed phone with a host (382×678 portrait, 678×382 landscape, 466×678 with
 //     the side bar hidden) and a phone browser without one (393×659): layout 2x2, 2 per
@@ -495,6 +499,42 @@ async function smallPart(browser, errors) {
   }
 }
 
+// The closed phone with a host: the compact header (filter, options, ×) and the first row
+// of tiles keep clear of the host's blocked rectangle (the camera housing) — the
+// full-screen Windows and Pinned panels' rule (full-panels.js fullBox).
+async function cameraPart(browser, errors) {
+  const CAM = { x: 382, y: 0, width: 84, height: 82 };
+  for (const [label, vp, blocked] of [
+    ['camera portrait-382 (bar shown)', { width: 382, height: 678 }, [CAM]],
+    ['camera portrait-466 (bar hidden)', { width: 466, height: 678 }, [CAM]],
+    ['camera portrait-466 (bar hidden, under the toolbar row)', { width: 466, height: 678 }, [{ x: 382, y: 44, width: 84, height: 38 }]],
+    ['camera landscape-678', { width: 678, height: 382 }, []],
+  ]) {
+    const { ctx, page } = await newPage(browser, TOUCH(vp), { ...CLOSED, insets: { top: 0, right: 0, bottom: 0, left: 0 }, blocked }, errors);
+    await page.evaluate(() => window.splitManager.expose.openOverlay());
+    await sleep(600);
+    await setExpose(page, DEFAULTS);
+    await sleep(1200);
+    const r = await page.evaluate(() => {
+      const sr = window.splitManager.expose.shadowRoot;
+      const R = (el) => { const b = el.getBoundingClientRect(); return { x: b.left, y: b.top, width: b.width, height: b.height, what: el.className || el.tagName }; };
+      const head = [...sr.querySelectorAll('.head > *')].filter((e) => e.getBoundingClientRect().width > 0).map(R);
+      const tiles = [...sr.querySelectorAll('.grid .tile')].filter((e) => e.getBoundingClientRect().width > 0);
+      const top0 = tiles[0]?.getBoundingClientRect().top;
+      const row = tiles.filter((t) => Math.abs(t.getBoundingClientRect().top - top0) < 1).map(R);
+      return { head, row, open: window.splitManager.expose.open };
+    });
+    const ov = (a, b) => a.x < b.x + b.width - 0.5 && b.x < a.x + a.width - 0.5 && a.y < b.y + b.height - 0.5 && b.y < a.y + a.height - 0.5;
+    const all = [...r.head, ...r.row];
+    const hits = all.filter((a) => blocked.some((b) => ov(a, b))).map((a) => a.what);
+    const out = all.filter((a) => a.x < -0.5 || a.y < -0.5 || a.x + a.width > vp.width + 0.5 || a.y + a.height > vp.height + 0.5).map((a) => a.what);
+    check(`${label}: the header row (${r.head.map((h) => h.what).join(', ')}) and the first row of ${r.row.length} tiles keep clear of the blocked rectangle and inside the screen (header top ${Math.round(r.head[0]?.y)})`,
+      r.open && r.head.some((h) => /ex-close/.test(h.what)) && r.row.length > 0 && hits.length === 0 && out.length === 0, JSON.stringify({ hits, out, head: r.head }));
+    await page.screenshot({ path: `${SHOTS}/expose-${label.replace(/[^a-z0-9]+/gi, '-')}.png` });
+    await ctx.close();
+  }
+}
+
 async function phonePart(browser, errors) {
   const label = 'phone-382';
   const vp = { width: 382, height: 678 };
@@ -899,7 +939,7 @@ async function deskTilesPart(browser, errors) {
   const browser = await chromium.launch();
   const errors = [];
   const only = process.env.PARTS ? process.env.PARTS.split(',') : null;
-  const parts = [['region', regionPart], ['hosted', hostedPart], ['halftall', halfTallPart], ['small', smallPart], ['phone', phonePart], ['desk', deskPart],
+  const parts = [['region', regionPart], ['hosted', hostedPart], ['halftall', halfTallPart], ['small', smallPart], ['camera', cameraPart], ['phone', phonePart], ['desk', deskPart],
     ['tiles', tilesPart], ['phonetiles', phoneTilesPart], ['desktiles', deskTilesPart]];
   for (const [name, fn] of parts) {
     if (only && !only.includes(name)) continue;

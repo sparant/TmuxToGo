@@ -444,6 +444,8 @@ export function createHostBridge({
       for (const s of SIDES) root.style.setProperty(`--wt-host-inset-${s}`, `${profile.insets[s]}px`);
     }
     if (manager?.toolbar) manager.toolbar.hostProfile = profile;
+    // Exposé over the whole screen keeps clear of the blocked rectangles (_placeClear).
+    if (manager?.expose) manager.expose.hostProfile = profile;
     flag?.set(profile.hostInput);
     if (manager?.sidebar) manager.sidebar.hostProfile = profile;
     // The components that draw a group's settings stop drawing the groups the host

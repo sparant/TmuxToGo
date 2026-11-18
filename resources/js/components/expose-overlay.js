@@ -24,6 +24,7 @@ import { settings } from '../settings-registry.js';
 import { xtermTheme, loadTheme } from '../term-theme.js';
 import { GRID_SIZES, DEFAULT_GRID, normalizeGrid, gridLabel, gridShape } from '../expose-density.js';
 import { exposeCompact, exposeNonDefault, EXPOSE_DEFAULTS } from '../expose-compact.js';
+import { fullBox } from '../full-panels.js';
 import {
   paintWorkClass, workLabel, workTip, WORK_LEGEND,
   STATUS_FILTERS, normalizeStatusFilter, matchesStatus,
@@ -114,8 +115,12 @@ class WebtmuxExpose extends LitElement {
       flex-direction: column;
       /* 24px, or more to keep inside a host's terminal area while it has blocked
          rectangles (js/panel-region.js; the --wt-blk-* variables exist only then). */
-      padding: max(24px, var(--wt-blk-top, 0px)) max(24px, var(--wt-blk-right, 0px))
-        max(24px, var(--wt-blk-floor, 0px)) max(24px, var(--wt-blk-left, 0px));
+      /* …and clear of the host's blocked rectangles and insets as the PROFILE gives them
+         (--wt-ex-clear-*, _placeClear: full-panels.js fullBox, the full-screen Windows
+         and Pinned panels' rule): the terminal-area variables let a header start beside
+         a camera housing (the side bar swiped away), where nothing can be seen or tapped. */
+      padding: max(24px, var(--wt-blk-top, 0px), var(--wt-ex-clear-top, 0px)) max(24px, var(--wt-blk-right, 0px), var(--wt-ex-clear-right, 0px))
+        max(24px, var(--wt-blk-floor, 0px), var(--wt-ex-clear-bottom, 0px)) max(24px, var(--wt-blk-left, 0px), var(--wt-ex-clear-left, 0px));
       box-sizing: border-box;
     }
     /* The panel region: the region's rectangle, opaque (the terminals beside it stay
@@ -370,8 +375,8 @@ class WebtmuxExpose extends LitElement {
        height left under the header (_fitRows sets grid-auto-rows from the grid's
        measured height). */
     :host(:not([region])) .backdrop.compact {
-      padding: max(10px, var(--wt-blk-top, 0px)) max(10px, var(--wt-blk-right, 0px))
-        max(10px, var(--wt-blk-floor, 0px)) max(10px, var(--wt-blk-left, 0px));
+      padding: max(10px, var(--wt-blk-top, 0px), var(--wt-ex-clear-top, 0px)) max(10px, var(--wt-blk-right, 0px), var(--wt-ex-clear-right, 0px))
+        max(10px, var(--wt-blk-floor, 0px), var(--wt-ex-clear-bottom, 0px)) max(10px, var(--wt-blk-left, 0px), var(--wt-ex-clear-left, 0px));
     }
     .backdrop.compact .grid { gap: 8px; }
     .head.compact,
@@ -563,6 +568,7 @@ class WebtmuxExpose extends LitElement {
       }
     };
     this._box = { w: 0, h: 0 };
+    this.hostProfile = null;   // the host's profile (host-bridge.js): _placeClear
     this._coarse = coarsePointer();
     this._sheet = false;
     this._swallowClick = false;
@@ -926,6 +932,11 @@ class WebtmuxExpose extends LitElement {
     window.addEventListener('keydown', this._onKey, true);
     window.addEventListener('pointerdown', this._onPointer, true);
     this._keys = false;
+    // Clear of a camera housing, now and on every resize or profile while open.
+    this._placeClear();
+    this._onClear ??= () => this._placeClear();
+    window.addEventListener('resize', this._onClear);
+    window.addEventListener('webtmux-full-layout', this._onClear);
     // The full-screen box is the viewport: known before the first measurement, so a
     // small window opens on the compact header at once.
     if (!this.region) {
@@ -947,6 +958,10 @@ class WebtmuxExpose extends LitElement {
     this.cache?.removeEventListener('update', this._onCacheUpdate);
     window.removeEventListener('keydown', this._onKey, true);
     window.removeEventListener('pointerdown', this._onPointer, true);
+    if (this._onClear) {
+      window.removeEventListener('resize', this._onClear);
+      window.removeEventListener('webtmux-full-layout', this._onClear);
+    }
     this._announce();
     if (this._pollTimer) {
       clearInterval(this._pollTimer);
@@ -957,6 +972,28 @@ class WebtmuxExpose extends LitElement {
     this._sheet = false;
   }
 
+  // Over the whole screen: the box clear of the host's blocked rectangles (a camera
+  // housing) and insets, as the profile gives them (host-bridge.js sets hostProfile),
+  // by the full-screen panels' rule (full-panels.js fullBox: cut back from the nearer of
+  // top and bottom). Padding beyond it (--wt-ex-clear-*); none in a panel region (the
+  // region is the host's own clear rectangle) or without a host.
+  _placeClear() {
+    const st = this.style;
+    const p = this.hostProfile;
+    const blocked = Array.isArray(p?.blocked) ? p.blocked : [];
+    const root = document.documentElement;
+    const W = root?.clientWidth || 0, H = root?.clientHeight || 0;
+    if (this.region || !p || !W || !H) {
+      for (const s of ['top', 'right', 'bottom', 'left']) st.removeProperty(`--wt-ex-clear-${s}`);
+      return;
+    }
+    const b = fullBox({ width: W, height: H, insets: p.insets || {}, blocked });
+    st.setProperty('--wt-ex-clear-top', `${b.y}px`);
+    st.setProperty('--wt-ex-clear-left', `${b.x}px`);
+    st.setProperty('--wt-ex-clear-right', `${Math.max(0, W - b.x - b.width)}px`);
+    st.setProperty('--wt-ex-clear-bottom', `${Math.max(0, H - b.y - b.height)}px`);
+  }
+
   // Tell the panel region (panel-host.js) that Exposé opened or closed.
   _announce() {
     try {
@@ -965,6 +1002,7 @@ class WebtmuxExpose extends LitElement {
   }
 
   updated(changed) {
+    if (changed.has('region') && this.open) this._placeClear();
     // Into or out of the region: every tile's frame changed size.
     // So did a host taking the settings over or giving them back (the header's height).
     // And the layout (3×3 adapting to a half box, or back).
