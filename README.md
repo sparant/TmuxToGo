@@ -299,9 +299,16 @@ A **view profile** is the UI state of one kind of device under one name, so a ph
 stop fighting over one set of pins and one recents bar.
 
 - **What a profile holds:** the same things the shared state held: sidebar, renderer, Exposé,
-  pinned/preview and toolbar prefs, the split layout, the recents bar and the access recency.
-  Not in it: per-tab state, scrollback marks, copy buffers, tmux settings and alert
-  acknowledgement.
+  pinned/preview and toolbar prefs, the split layout, the recents bar and the access recency,
+  and the look: text size, theme, glyph weight, letter spacing, font and the side | bottom
+  bar choice. Not in it: per-tab state, scrollback marks, copy buffers, tmux settings and
+  alert acknowledgement.
+- **The look follows the profile:** a look change on one device applies on every other page of
+  the same profile within a moment, without a reload (a text size change resizes their tmux
+  windows too). The first time a browser loads after the upgrade, the look it kept in its own
+  storage is copied into the profile unless the profile already has one. Two screens of one
+  platform that need different sizes (a laptop and a big monitor) use two names, for example
+  `?viewProfile=big`.
 - **Two platforms:** a page inside the native host (the iPhone app) is `iphone`; every plain browser,
   a phone's Safari included, is `desktop`. The key is `<platform>-<name>`, so `iphone-default` and
   `desktop-default` out of the box. Devices on the same key stay in sync as before; devices on

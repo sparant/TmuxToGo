@@ -89,11 +89,12 @@ test('migration copies only what is absent, leaves localStorage, and runs once',
   assert.equal(store.patches, 1);
 });
 
-test('migration with an empty or null localStorage only sets the marker', () => {
+test('migration with an empty or null localStorage writes nothing (not even the marker)', () => {
   for (const local of [memLocal(), null, () => null]) {
     const store = fakeStore();
-    migrateLook(store, local);
-    assert.deepEqual(store.state.look, { migrated: 1 });
+    assert.equal(migrateLook(store, local), false);
+    assert.equal(store.state.look, undefined);
+    assert.equal(store.patches, 0);
   }
 });
 
@@ -104,7 +105,7 @@ test('storage that throws does not throw', () => {
   assert.equal(s.getItem(THEME), null);
   assert.equal(s.getItem('other'), null);
   assert.doesNotThrow(() => { s.setItem('other', '1'); s.removeItem('other'); });
-  assert.deepEqual(migrateLook(store, () => { throw new Error('x'); }), true);
+  assert.deepEqual(migrateLook(store, () => { throw new Error('x'); }), false);
   const badStore = { section() { throw new Error('x'); }, patchSection() {} };
   assert.equal(createLookStorage({ store: badStore, local: memLocal() }).getItem(THEME), null);
 });

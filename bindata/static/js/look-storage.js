@@ -12,7 +12,8 @@
 //
 // `migrateLook` copies this browser's existing values into the profile once, on the store's
 // first load: only keys present locally and absent in `look`, plus `migrated: 1`, in one
-// patchSection. The localStorage values are left in place.
+// patchSection; a browser with none of the six writes nothing. The localStorage values are
+// left in place.
 //
 // createLookStorage / migrateLook take the store and the local storage as arguments so
 // test/look-storage.test.mjs needs neither a page nor a server.
@@ -79,6 +80,12 @@ export function migrateLook(store = stateStore, local = realLocal) {
     try { v = loc?.getItem(key) ?? null; } catch (e) { v = null; }
     if (v != null) partial[key] = String(v);
   }
+  // Nothing of this browser's to copy: write nothing, not even the marker. An empty
+  // migration would claim the profile ("the first device to migrate sets its look") and
+  // so keep another device that loads at the same moment from copying the look it has.
+  // Unmarked, this page's reads still take the profile's value wherever it has one, and
+  // its own localStorage holds no look to fall back to.
+  if (Object.keys(partial).length === 1) return false;
   store.patchSection(LOOK_SECTION, partial);
   return true;
 }
