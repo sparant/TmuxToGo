@@ -176,6 +176,57 @@ async function regionCase(browser, errors) {
   await ctx.close();
 }
 
+// The bottom reserve: a host whose bottom inset is 60 (the app's buttons) runs the
+// region down to the screen's edge; every panel keeps its content above that, as
+// Exposé does (--wt-panel-pad-bottom, panel-region.js).
+async function regionBottomCase(browser, errors) {
+  const INSET = 60;
+  const profile = { ...BOOK, insets: { ...Z, bottom: INSET } };
+  const { ctx, page } = await newPage(browser, { width: 951, height: 669 }, profile, errors);
+  await page.goto(URL, { waitUntil: 'domcontentloaded' });
+  await sleep(3500);
+  const pad = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--wt-panel-pad-bottom'));
+  check('bottom reserve: --wt-panel-pad-bottom is the bottom inset', parseFloat(pad) === INSET, pad);
+  // Exposé's reserve: the lowest content edge its grid leaves above the screen's bottom.
+  check('bottom reserve: showPanel(expose) answers true', (await cmd(page, 'showPanel', 'expose')) === true);
+  await sleep(800);
+  const ex = await page.evaluate(() => {
+    const e = document.querySelector('expose-overlay');
+    const root = e?.shadowRoot;
+    const items = [...(root?.querySelectorAll('.backdrop > *') || [])];
+    const bottoms = items.map((i) => i.getBoundingClientRect().bottom);
+    const bd = root?.querySelector('.backdrop');
+    return { bottom: Math.max(0, ...bottoms), padding: bd ? parseFloat(getComputedStyle(bd).paddingBottom) : -1, h: innerHeight };
+  });
+  check('bottom reserve: Exposé keeps its content above the inset', ex.padding >= INSET && ex.bottom <= ex.h - INSET + 0.5, JSON.stringify(ex));
+  for (const name of ['windows', 'marks', 'clipboard', 'sidebar']) {
+    await cmd(page, 'showPanel', name);
+    await sleep(700);
+    const m = await page.evaluate(() => {
+      const sb = window.splitManager.sidebar;
+      const sr = sb.shadowRoot;
+      const hb = sb.getBoundingClientRect();
+      const cs = getComputedStyle(sb);
+      let low = 0;
+      for (const el of sr.querySelectorAll('*')) {
+        const r = el.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) low = Math.max(low, r.bottom);
+      }
+      // the scroller's own visible bottom (its content scrolls inside it)
+      let clip = innerHeight;
+      for (const el of sr.querySelectorAll('*')) {
+        const o = getComputedStyle(el).overflowY;
+        if (o === 'auto' || o === 'scroll') clip = Math.min(clip, el.getBoundingClientRect().bottom);
+      }
+      return { hostBottom: hb.bottom, pad: parseFloat(cs.paddingBottom), clip, h: innerHeight };
+    });
+    check(`bottom reserve, ${name}: padded by the inset and its scrolling content ends above it, like Exposé`,
+      m.pad >= INSET && m.clip <= m.h - INSET + 0.5, JSON.stringify(m));
+    await page.screenshot({ path: `/src/screenshots/verify/sidebar-bottom-${name}.png` });
+  }
+  await ctx.close();
+}
+
 async function floatingCase(browser, errors) {
   const { ctx, page } = await newPage(browser, { width: 1200, height: 800 }, { ...BASE, sidebar: 'floating' }, errors);
   await page.goto(URL, { waitUntil: 'domcontentloaded' });
@@ -196,6 +247,7 @@ async function floatingCase(browser, errors) {
   const errors = [];
   await fullCase(browser, errors);
   await regionCase(browser, errors);
+  await regionBottomCase(browser, errors);
   await floatingCase(browser, errors);
   check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
   await browser.close();
