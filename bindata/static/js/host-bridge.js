@@ -574,7 +574,7 @@ export function createHostBridge({
           // An action the host takes over (its `hostHandles` named in the profile's
           // hostHandles): the page posts { type: 'hostTool', id, handle, value? } and
           // opens nothing of its own (settings-registry.js run).
-          hostTakes: (name) => !!profile.hostHandles?.includes(name),
+          hostTakes: (name) => profile[name] === true || !!profile.hostHandles?.includes(name),
           toHost: (id, handle, value) => {
             if (!announced) return false;
             const msg = { type: 'hostTool', id, handle };

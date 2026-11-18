@@ -24,8 +24,11 @@
 //                                  while it is shown, so a host can mark the item),
 //     hostControl? (the hostControls name of a host button that stands for this
 //                   entry: a host drawing that button may leave the entry out),
-//     hostHandles? (an action a host may do natively: when the host's profile names
-//                   it in hostHandles, run() posts it to the host and opens nothing) }
+//     hostHandles? (an action a host may do natively, named by the host's capability:
+//                   when the profile has it — `<name>: true`, or <name> in hostHandles —
+//                   run() hands the action to the host and opens nothing here),
+//     hostRun?(deps, value) → true | false   (how it is handed over; true: done. Without
+//                   it the bridge posts { type: 'hostTool', id, handle }) }
 // `label`, `help`, `options`, `min`, `max`, `step` and `symbol` may also be functions of deps,
 // read at each snapshot and each set (a probed font list, a size limit that follows
 // the window, a menu item that says Show or Hide): the host always sees plain values.
@@ -237,10 +240,18 @@ export function createSettings({ groups = GROUPS, deps = {} } = {}) {
       // A host that does this itself (the entry's `hostHandles`, named in the host's
       // profile; host-bridge.js gives the deps): hand it over, open nothing here. The
       // page's own controls and chords come through here too, so they reach the host.
+      // With its own `hostRun(deps, value)` the entry asks the host itself (true: done);
+      // a false answer runs the page's own action after all.
       if (typeof def.hostHandles === 'string' && typeof d.hostTakes === 'function' && d.hostTakes(def.hostHandles)) {
-        let ok = false;
-        try { ok = d.toHost?.(def.id, def.hostHandles, value) === true; } catch { ok = false; }
-        return ok;
+        if (typeof def.hostRun === 'function') {
+          let done = false;
+          try { done = def.hostRun(d, value) === true; } catch { done = false; }
+          if (done) { notify(); return true; }
+        } else {
+          let ok = false;
+          try { ok = d.toHost?.(def.id, def.hostHandles, value) === true; } catch { ok = false; }
+          return ok;
+        }
       }
       if (value !== undefined) {
         const opts = resolved(def).options;

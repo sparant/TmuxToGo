@@ -224,19 +224,29 @@ test('a host lists the tools: clearing the strip asks in a form of its own, not 
   assert.deepEqual(log.at(-1), ['ask', { id: 'x' }]);
 });
 
-test('hostHandles: find names it; a host that takes it gets the action, the page opens nothing', () => {
+test('hostHandles: find is handled by the host when it has hostFind; the page opens nothing then', () => {
   const { m, tb, log } = fakeManager();
-  const sent = [];
-  let takes = false;
-  const s = createSettings({ groups: [toolsGroup], deps: { manager: m, hostTakes: (n) => takes && n === 'find', toHost: (id, h) => { sent.push([id, h]); return true; } } });
-  assert.equal(s.entry('tools.find').hostHandles, 'find');
+  let takes = false, answer = true;
+  m.requestFind = () => { log.push('requestFind'); return answer; };
+  const s = createSettings({ groups: [toolsGroup], deps: { manager: m, hostTakes: (n) => takes && n === 'hostFind', toHost: () => { log.push('toHost'); return true; } } });
+  assert.equal(s.entry('tools.find').hostHandles, 'hostFind');
   assert.equal(s.run('tools.find'), true);
-  assert.equal(log.at(-1), 'openFind', 'not taken: the page opens its field');
+  assert.deepEqual(log, ['openFind'], 'no host find: the page opens its field');
   takes = true;
   log.length = 0;
   assert.equal(s.run('tools.find'), true);
-  assert.deepEqual(sent, [['tools.find', 'find']]);
-  assert.deepEqual(log, [], 'taken: nothing opens in the page');
-  assert.equal(s.run('tools.save'), true, 'other tools are not taken');
+  assert.deepEqual(log, ['requestFind'], 'the host finds: requestFind, nothing opens in the page');
+  answer = false;
+  log.length = 0;
+  assert.equal(s.run('tools.find'), true);
+  assert.deepEqual(log, ['requestFind', 'openFind'], 'requestFind answered false: the page opens its own field');
   assert.equal(tb.toolsOpen, true);
+});
+
+test('hostHandles without hostRun: the bridge posts hostTool', () => {
+  const sent = [];
+  const g = { id: 'x', label: 'X', entries: () => [{ id: 'x.go', label: 'Go', kind: 'action', scope: 'device', hostHandles: 'hostGo', run: () => { sent.push('page'); return true; } }] };
+  const s = createSettings({ groups: [g], deps: { hostTakes: (n) => n === 'hostGo', toHost: (id, h) => { sent.push([id, h]); return true; } } });
+  assert.equal(s.run('x.go'), true);
+  assert.deepEqual(sent, [['x.go', 'hostGo']]);
 });

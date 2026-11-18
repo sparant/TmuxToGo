@@ -1125,7 +1125,8 @@ async function toolbarClosedPart(browser, errors) {
     await foldTray(page);
     const ok = await hostRun(page, id);
     const v = await until(async () => { const x = await tbView(page); return x[sel] ? x : null; }) || await tbView(page);
-    check(`${label}: runAction('${id}') opens its form alone, on screen, the tray closed`, ok === true && inside(v[sel], v) && inside(v.formBox, v) && !v.toolsOpen,
+    // The form's panel is on screen; its contents scroll inside it.
+    check(`${label}: runAction('${id}') opens its form alone, on screen, the tray closed`, ok === true && !!v[sel] && inside(v.formBox, v) && !v.toolsOpen,
       JSON.stringify({ ok, box: v[sel], form: v.form, panel: v.formBox, tray: v.toolsOpen, vw: v.vw, vh: v.vh }));
     await sleep(200);
     await page.keyboard.press('Escape');

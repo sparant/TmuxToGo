@@ -1432,7 +1432,7 @@ overlay; in a panel region they are the panel instead, `panel: "lastUsed"`, and 
 | `hostInput` | `true`, `false` | `false` | version 2: the app supplies the keyboard (see *Input*); only `true` turns it on |
 | `sidebar` | `saved`, `floating` | `saved` | `floating`: the windows sidebar always floats and auto-hides (see *Sidebar mode*) |
 | `hostSettings` | array of settings group ids | `[]` | feature `settings`: the page stops drawing those groups' settings, the host draws them (see *Settings*) |
-| `hostHandles` | array of names from the tools' `hostHandles` (`find`) | `[]` | feature `hostHandles`: the host does those natively; running the tool posts `hostTool` instead (see *Settings*) |
+| `hostHandles` | array of capability names from the tools' `hostHandles` | `[]` | feature `hostHandles`: the host does those natively; running the tool hands it over instead (see *Settings*, "Handled by the host") |
 | `toolbarPlace` | `terminals`, `panel`, `span` | `terminals` | `panel`: with a usable `panelRegion`, the toolbar row is the top of the region and the terminals get their side whole (see *Toolbar in the region*); `span` (feature `toolbarSpan`): with a usable `panelRegion` beside the terminals, the row spans the whole width above both (see *Toolbar across the split*) |
 | `panelOverlay` | `true`, `false` | `false` | feature `panelOverlay`: `true` draws the `panelRegion` over the terminals, which keep the layout they had (see *Panel over the terminals*) |
 | `panelFull` | `true`, `false` | `false` | feature `panelFull`: outside a panel region the windows sidebar and the pinned windows open full screen over the terminal, which keeps its size (see *Full-screen panels*) |
@@ -1973,13 +1973,16 @@ same value are the same write and the same message.
   native menu marks the item; running the action again hides it). Optional on an action:
   `hostControl`, the `hostControls` name of a host button that stands for it (`expose`,
   `pinned`: a host showing that button may leave the entry out of its menu), and
-  `hostHandles`, the name of something a host may do natively (`find`).
-- *`hostHandles`* (profile, feature `hostHandles`): names from the entries' `hostHandles`
-  that the host does itself (unknown ones dropped). Running such an action — from the host
-  (`runAction`) or from the page's own controls and chords (⌃⌥S for find) — then opens
-  nothing in the page: the page posts `{ "type": "hostTool", "id": "tools.find", "handle":
-  "find" }` (with `value` when one was given) and answers `true`. Default `[]`: the page
-  does it as before. Send it in every profile while the host handles them.
+  `hostHandles`, the name of a host capability under which the host does it natively
+  (`hostFind` for `tools.find`).
+- *Handled by the host* (feature `hostHandles`): when the profile has an entry's
+  `hostHandles` capability — its own flag (`hostFind: true`, see *Find*) or the name in the
+  profile's `hostHandles` array (unknown names dropped) — running that action, from the host
+  (`runAction`) or from the page's own controls and chords (⌃⌥S for find), opens nothing in
+  the page: `tools.find` calls `splitManager.requestFind()`, which asks the host
+  (`{ "type": "find" }`), and only if that answers false opens the page's field; an entry
+  without its own way posts `{ "type": "hostTool", "id", "handle" }` (with `value` when one
+  was given). Neither the find field nor the tray opens by any route while the host finds.
 
   Ignore an entry of a kind you do not know and fields you do not know. `options`, `min` and
   `max` can change from one message to the next (a limit that follows the window's size, a
@@ -2053,7 +2056,7 @@ same value are the same write and the same message.
   directory a relative save path lands in when webtmux shares none with tmux; empty asks); all
   `shared`. With `toolbar` in `hostSettings` the recents menu shows only *Clear the strip…*.
 - *Tools* (group `tools`, actions only, for a native tools menu): `tools.shortcuts`,
-  `tools.find` (the find field; `hostHandles: 'find'`), `tools.split` (`options`: `row`,
+  `tools.find` (the find field; `hostHandles: 'hostFind'`), `tools.split` (`options`: `row`,
   `col`, and once the page is split `rowSpan`, `colSpan`; without a value it opens the
   page's chooser), `tools.expose` (`hostControl: 'expose'`), `tools.reader`, `tools.save`
   and `tools.history` (each opens its form), `tools.togglePreview` (`hostControl:

@@ -2973,6 +2973,7 @@ class WebtmuxToolbar extends LitElement {
   // Where a host lists the tools (formsAlone) there is no tray: the field is a form of
   // its own, shown only while asked for (a reader or copy mode does not bring it up).
   get findVisible() {
+    if (this._hostFinds()) return false;
     if (this.formsAlone) return !!this.findOpen;
     if (!this.toolsOpen) return false;
     return this.findOpen || this.readerFocused || (this.copyMode && !this._findDismissed);
@@ -3027,6 +3028,12 @@ class WebtmuxToolbar extends LitElement {
   }
 
   // ---- tools' forms on their own (tool-form.js) -----------------------------------
+
+  // The host finds (tools.find's `hostHandles` is a capability the host's profile has).
+  _hostFinds() {
+    const h = toolDef('tools.find')?.hostHandles;
+    return !!h && settings.deps?.hostTakes?.(h) === true;
+  }
 
   // A host lists the tools natively (`tools` in the profile's hostSettings): the tray
   // never opens and every form is shown alone. settings/tools.js reads it too.
@@ -3149,6 +3156,9 @@ class WebtmuxToolbar extends LitElement {
   // Where a host lists the tools (formsAlone) the field is a form of its own: the tray
   // stays in, and the field takes the keyboard when tapped, not by itself.
   async openFind() {
+    // A host with its own find (a tool's `hostHandles`, settings/tools.js): ask it, and
+    // open nothing here — not the field, not the tray.
+    if (this._hostFinds()) { this.manager?.requestFind?.(); return; }
     if (this.formsAlone) {
       this.closeToolForms('find');
       this.findOpen = true;

@@ -73,9 +73,12 @@ export const TOOLS = Object.freeze([
     {
       id: 'tools.find', label: 'Find in the scrollback', kind: 'action', scope: 'device', symbol: 'magnifyingglass',
       form: 'find',
-      // A host with its own find (the iPhone app's field) names 'find' in its profile's
-      // hostHandles: running this then asks the host (`hostTool`), the page opens nothing.
-      hostHandles: 'find',
+      // HANDLED BY THE HOST when it has `hostFind` (the iPhone app's own find field,
+      // profile `hostFind: true`): splitManager.requestFind() asks the host (it posts
+      // { type: 'find' }) and the page opens nothing — not the field, not the tray. Only
+      // when that answers false does the page open its own field.
+      hostHandles: 'hostFind',
+      hostRun: (deps) => mOf(deps)?.requestFind?.() === true,
       help: 'Opens the find field over the focused pane.',
       on: (deps) => !!tbOf(deps)?.findVisible,
       run: call((deps) => {

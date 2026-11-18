@@ -24,8 +24,8 @@
 // inputTarget 'field'; Return saves; the file is written; closing gives the keyboard
 // back); the scrollback form reads the window's history; find takes typed text; the
 // split chooser's Left | right splits; Clear empties the strip.
-// HOST FIND (hostHandles ['find']): runAction('tools.find') posts hostTool and opens
-// nothing in the page.
+// HOST FIND (hostHandles ['hostFind']): runAction('tools.find') and the page's own
+// openFind call splitManager.requestFind (stubbed) and open nothing in the page.
 // UNHOSTED TOUCH (390×664, no host): the tray's save button opens the same surface
 // (the tray stays: it is the page's own menu there); × closes it.
 // DESKTOP (1400×860, no host): unchanged — the tray's save, scrollback and split open
@@ -163,9 +163,17 @@ async function closeBy(page, how, f, v) {
   else {
     // A point in the visible area outside the panel (above it, else beside it).
     const a = v.area, p = v.panel;
-    const pt = p.t - a.t > 12 ? { x: (a.l + a.r) / 2, y: a.t + 6 } : p.l - a.l > 12 ? { x: a.l + 6, y: (a.t + a.b) / 2 } : { x: a.r - 6, y: (a.t + a.b) / 2 };
+    const pt = p.t - a.t > 12 ? { x: (a.l + a.r) / 2, y: a.t + 6 } : p.l - a.l > 12 ? { x: a.l + 6, y: (a.t + a.b) / 2 } : { x: a.r - 3, y: (p.t + p.b) / 2 };
+    const at = await page.evaluate(([x, y]) => {
+      let el = document.elementFromPoint(x, y);
+      const path = [];
+      while (el) { path.push(el.tagName + (el.className && typeof el.className === 'string' ? '.' + el.className.split(' ')[0] : '')); if (!el.shadowRoot) break; const inner = el.shadowRoot.elementFromPoint(x, y); if (!inner || inner === el) break; el = inner; }
+      return path.join(' > ');
+    }, [pt.x, pt.y]);
     await page.touchscreen.tap(pt.x, pt.y);
+    return `${Math.round(pt.x)},${Math.round(pt.y)} on ${at}`;
   }
+  return '';
 }
 
 async function hostedSweep(browser, cfg) {
@@ -188,9 +196,9 @@ async function hostedSweep(browser, cfg) {
       JSON.stringify({ title: v.title, close: v.close, onTop: v.closeOnTop }));
     if (f.tool) check(`${tag}: its tool is marked on`, (await until(async () => (await onOf(page, f.tool)) === true)) === true);
     await sleep(250);
-    await closeBy(page, how, f, v);
+    const where = await closeBy(page, how, f, v);
     const gone = await until(async () => { const x = await view(page); return !x.form && !x.flags[f.key] ? x : null; });
-    check(`${tag}: closes by ${how}`, !!gone, JSON.stringify(await view(page)));
+    check(`${tag}: closes by ${how}`, !!gone, `${where} ${gone ? '' : JSON.stringify(await view(page))}`);
     if (f.tool) check(`${tag}: … and its tool is no longer marked`, (await until(async () => (await onOf(page, f.tool)) === false)) === true);
   }
   check(`${cfg.name}: toggleTools answers false; the tray stays in`, (await hostCmd(page, ['toggleTools'])) === false && !(await view(page)).toolsOpen);
@@ -265,16 +273,20 @@ async function submitPart(browser) {
 }
 
 async function hostFindPart(browser) {
-  const { ctx, page } = await newPage(browser, [382, 678], { ...base, hostHandles: ['find'] });
+  // The host finds (tools.find's hostHandles 'hostFind' in the profile's hostHandles; the
+  // find branch adds the flag hostFind and splitManager.requestFind — stubbed here).
+  const { ctx, page } = await newPage(browser, [382, 678], { ...base, hostHandles: ['hostFind'] });
+  await page.evaluate(() => { window.__rf = 0; window.splitManager.requestFind = () => { window.__rf++; return true; }; });
   const hello = await page.evaluate(() => window.__hostMsgs.find((m) => m.type === 'hello'));
-  check('host find: hello lists hostHandles and echoes the profile field', hello?.features?.includes('hostHandles') && JSON.stringify(hello?.profile?.hostHandles) === '["find"]',
+  check('host find: hello lists hostHandles and echoes the profile field', hello?.features?.includes('hostHandles') && JSON.stringify(hello?.profile?.hostHandles) === '["hostFind"]',
     JSON.stringify({ f: hello?.features, p: hello?.profile?.hostHandles }));
   const ok = await hostCmd(page, ['runAction', 'tools.find']);
+  await page.evaluate(() => window.splitManager.toolbar.openFind());
   await sleep(500);
-  const sent = await page.evaluate(() => window.__hostMsgs.filter((m) => m.type === 'hostTool'));
+  const rf = await page.evaluate(() => window.__rf);
   const v = await view(page);
-  check('host find: runAction(tools.find) posts hostTool and opens nothing in the page', ok === true && sent.length === 1 && sent[0].id === 'tools.find' && sent[0].handle === 'find'
-    && !v.form && !v.flags.find && !v.toolsOpen, JSON.stringify({ ok, sent, form: v.form }));
+  check('host find: runAction(tools.find) and the page\'s own openFind ask the host (requestFind) and open nothing in the page',
+    ok === true && rf === 2 && !v.form && !v.flags.find && !v.toolsOpen, JSON.stringify({ ok, rf, form: v.form }));
   await ctx.close();
 }
 
