@@ -172,36 +172,104 @@ export function startTouchDrag(source, down, { onEnd = () => {} } = {}) {
     onEnd(dropped);
   };
 
+  // Two input streams. A finger is followed by its TOUCH events (by identifier): on iOS
+  // a pointer stream from a touch can be cancelled (pointercancel) the moment WebKit
+  // decides the gesture is a scroll or its own drag, while touch events whose
+  // touchstart was cancelled (bindGrip) keep coming. A pen or mouse is followed by its
+  // pointer events.
+  const touchId = down.touchId;
+  const viaTouch = touchId != null;
   const id = down.pointerId;
-  const onMove = (e) => {
-    if (e.pointerId !== id) return;
-    e.preventDefault();
-    x = e.clientX; y = e.clientY;
+  const step = (cx, cy) => {
+    x = cx; y = cy;
     place();
     hover();
     if (!raf) raf = requestAnimationFrame(tick);
   };
+  const find = (list) => { for (const t of list || []) if (t.identifier === touchId) return t; return null; };
+  const onMove = (e) => {
+    if (e.pointerId !== id) return;
+    e.preventDefault();
+    step(e.clientX, e.clientY);
+  };
   const onUp = (e) => { if (e.pointerId === id) finish(e.type === 'pointerup'); };
-  const onOther = (e) => { if (e.pointerType === 'touch' && e.pointerId !== id) finish(false); };   // a second finger
+  const onOther = (e) => { if (e.pointerType === 'touch' && e.pointerId !== id && !viaTouch) finish(false); };   // a second finger
+  const onTouchMove = (e) => {
+    const t = find(e.changedTouches);
+    if (!t) return;
+    if (e.cancelable) e.preventDefault();
+    step(t.clientX, t.clientY);
+  };
+  const onTouchEnd = (e) => { if (find(e.changedTouches)) finish(e.type === 'touchend'); };
+  const onTouchStart = (e) => { if (e.touches.length > 1 || !find(e.touches)) finish(false); };   // a second finger
   const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); } };
   const opts = { capture: true, passive: false };
-  win.addEventListener('pointermove', onMove, opts);
-  win.addEventListener('pointerup', onUp, opts);
-  win.addEventListener('pointercancel', onUp, opts);
-  win.addEventListener('pointerdown', onOther, opts);
+  const on = viaTouch
+    ? [['touchmove', onTouchMove], ['touchend', onTouchEnd], ['touchcancel', onTouchEnd], ['touchstart', onTouchStart]]
+    : [['pointermove', onMove], ['pointerup', onUp], ['pointercancel', onUp], ['pointerdown', onOther]];
+  // A touch keeps targeting the element it landed on even after that element leaves
+  // the document — and then its events never reach the window. The grip can be
+  // re-rendered away mid-drag, so its own events are followed too (each handled once).
+  const seen = new WeakSet();
+  const once = (f) => (e) => { if (seen.has(e)) return; seen.add(e); f(e); };
+  const wrapped = on.map(([t, f]) => [t, once(f)]);
+  const el = viaTouch ? down.el : null;
+  for (const [t, f] of wrapped) { win.addEventListener(t, f, opts); el?.addEventListener(t, f, opts); }
   win.addEventListener('keydown', onKey, true);
   const remove = () => {
-    win.removeEventListener('pointermove', onMove, opts);
-    win.removeEventListener('pointerup', onUp, opts);
-    win.removeEventListener('pointercancel', onUp, opts);
-    win.removeEventListener('pointerdown', onOther, opts);
+    for (const [t, f] of wrapped) { win.removeEventListener(t, f, opts); el?.removeEventListener(t, f, opts); }
     win.removeEventListener('keydown', onKey, true);
   };
   hover();
   return { cancel: () => finish(false), get over() { return over; } };
 }
 
-/** The CSS for a grip: a 44 px handle, shown only on a touch screen, that alone takes
- *  the finger (touch-action: none) — written out for each component (css`` takes no
- *  values; the media query is item-actions.js TOUCH_MEDIA). */
-export const GRIP_GLYPH = '⠿';
+/**
+ * Make `grip` a drag handle for `source`: a finger's touchstart on it is cancelled
+ * (non-passive) — which on iOS stops the list scrolling, the long-press callout and
+ * WebKit's own lift-and-drag — and starts the drag, followed by its touch events; a
+ * pen's or mouse's pointerdown starts it followed by pointer events (a mouse drags the
+ * item itself, by HTML drag, and normally never sees a grip). The press is stopped at
+ * the grip, so nothing under it (a tap-to-arm, a tile's scrub) takes it as its own.
+ * `opts.allow()` may refuse (a tile where tiles do not move); `opts.start()` runs as it
+ * begins, `opts.onEnd(dropped)` when it is over. Returns the unbinder.
+ */
+export function bindGrip(grip, source, opts = {}) {
+  const begin = (down) => {
+    if (opts.allow && !opts.allow()) return;
+    opts.start?.();
+    startTouchDrag(typeof source === 'function' ? source() : source, down, { onEnd: opts.onEnd });
+  };
+  const onTouch = (e) => {
+    e.stopPropagation();
+    if (e.cancelable) e.preventDefault();
+    if (e.touches.length !== 1) return;
+    const t = e.changedTouches[0];
+    begin({ clientX: t.clientX, clientY: t.clientY, touchId: t.identifier, el: grip });
+  };
+  const onPointer = (e) => {
+    e.stopPropagation();
+    if (e.pointerType === 'touch' || e.pointerType === 'mouse') return;   // the touchstart (or HTML drag) has it
+    e.preventDefault();
+    begin(e);
+  };
+  const stop = (e) => { e.stopPropagation(); e.preventDefault(); };
+  grip.addEventListener('touchstart', onTouch, { passive: false });
+  grip.addEventListener('pointerdown', onPointer);
+  grip.addEventListener('click', stop);
+  grip.addEventListener('contextmenu', stop);
+  return () => {
+    grip.removeEventListener('touchstart', onTouch, { passive: false });
+    grip.removeEventListener('pointerdown', onPointer);
+    grip.removeEventListener('click', stop);
+    grip.removeEventListener('contextmenu', stop);
+  };
+}
+
+// The grip is drawn by CSS (six dots), never by a font glyph: a symbol the device's
+// fonts lack draws nothing at all (2026-11-17: on the iPhone the braille "⠿" left an
+// empty box no one could see). Each component writes the same rule (css`` takes no
+// values), shown here for reference:
+//   .wt-grip::after { content: ''; width: 10px; height: 16px;
+//     background: radial-gradient(circle, currentColor 1.7px, transparent 2px) 0 0 / 5px 5.33px; }
+export const GRIP_DOTS_CSS = `content: ''; display: block; width: 10px; height: 16px; background-image: radial-gradient(circle, currentColor 1.7px, transparent 2.1px); background-size: 5px 5.334px; background-repeat: repeat;`;

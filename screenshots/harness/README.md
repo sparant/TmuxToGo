@@ -309,6 +309,14 @@ Pieces:
   vertical drag arms nothing; a session tab and a clipboard buffer arm and confirm the
   same way; the strip's "⋯" menu closes on Escape; desktop mouse unchanged; BREAK=1
   drops the sidebar's TapArm and the arm checks fail),
+  `verify-grip-webkit.js` (the touch drag grips in WebKit, the iPhone web view's engine:
+  an armed window row in the closed full-screen list and in the fold's panel region, an
+  armed session tab, a tapped recents tab and a pinned tile each show a grip ≥ 28×44,
+  inside its item and the viewport, on top, its six dots drawn by CSS with no glyph;
+  rows and tabs refuse the system's own lift (-webkit-user-drag: none); a drag from each
+  grip — touch events built in the page, WebKit/Linux cannot inject a moving finger —
+  moves it, its touchstart cancelled; screenshots verify/grip-webkit-*.png; BREAK=glyph
+  serves the old glyph grip and the dots checks fail),
   `verify-touch-drag.js` (touch drag through the grips, touch-drag.js, real CDP touch
   drags: windows rows reorder (tmux order) and link onto another session's tab, a
   session tab reorders, a drag held at the edge of a short list (keyboard up) scrolls

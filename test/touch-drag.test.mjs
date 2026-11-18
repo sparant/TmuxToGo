@@ -34,3 +34,24 @@ test('makeTransfer: the parts the app\'s drag handlers use', () => {
   dt.clearData('text/plain');
   assert.deepEqual(dt.types, ['application/x-webtmux-recent']);
 });
+
+test('bindGrip: a finger\'s touchstart is cancelled and stopped at the grip; a refused drag starts nothing', async () => {
+  const { bindGrip } = await import('../resources/js/touch-drag.js');
+  const handlers = {};
+  const grip = { addEventListener: (t, f) => { handlers[t] = f; }, removeEventListener: (t) => { delete handlers[t]; } };
+  let started = 0;
+  const off = bindGrip(grip, {}, { allow: () => false, start: () => { started++; } });
+  const ev = { touches: [{}], changedTouches: [{ clientX: 1, clientY: 2, identifier: 7 }], cancelable: true,
+    prevented: false, stopped: false, preventDefault() { this.prevented = true; }, stopPropagation() { this.stopped = true; } };
+  handlers.touchstart(ev);
+  assert.equal(ev.prevented, true, 'no scroll, no callout, no system drag');
+  assert.equal(ev.stopped, true, 'nothing under the grip takes the press');
+  assert.equal(started, 0, 'allow() refused');
+  // A touch's (or mouse's) pointerdown is left to the touchstart (or HTML drag).
+  const pe = { pointerType: 'touch', prevented: false, stopped: false, preventDefault() { this.prevented = true; }, stopPropagation() { this.stopped = true; } };
+  handlers.pointerdown(pe);
+  assert.equal(pe.stopped, true);
+  assert.equal(pe.prevented, false);
+  off();
+  assert.equal(handlers.touchstart, undefined);
+});

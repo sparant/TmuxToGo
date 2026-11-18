@@ -39,7 +39,7 @@ import { Tip, TIP_CSS } from '../tooltip.js';
 import { pointerOrigin } from '../pointer-origin.js';
 import { isTap, stripTapAction, outsideAction } from '../tap-hover.js';
 import { spendTouch } from '../preview-dismiss.js';
-import { startTouchDrag, GRIP_GLYPH } from '../touch-drag.js';
+import { bindGrip } from '../touch-drag.js';
 import { saveHint } from '../save-target.js';
 import {
   DEFAULT_SAVE_SCOPE, SCOPE_OPTIONS, normalizeScope,
@@ -782,14 +782,18 @@ class WebtmuxToolbar extends LitElement {
     .rtab .wt-grip {
       flex: 0 0 auto; align-self: stretch;
       display: inline-flex; align-items: center; justify-content: center;
-      min-width: 44px; min-height: 36px;
+      min-width: 40px; min-height: 44px; margin: -4px 2px -4px 0;
       border-radius: 6px;
       font-size: 18px; line-height: 1;
       color: var(--wt-c-4fd6ff, #4fd6ff);
-      background: rgba(79, 214, 255, 0.18);
+      background: var(--wt-c-0f3460, #0f3460);
+      box-shadow: inset 0 0 0 1px var(--wt-c-4fd6ff, #4fd6ff);
       touch-action: none; cursor: grab;
       -webkit-user-select: none; user-select: none;
+      -webkit-touch-callout: none; -webkit-user-drag: none;
     }
+    /* Six dots, drawn — never a font glyph (touch-drag.js GRIP_DOTS_CSS). */
+    .rtab .wt-grip::after { content: ''; display: block; width: 10px; height: 16px; background-image: radial-gradient(circle, currentColor 1.7px, transparent 2.1px); background-size: 5px 5.334px; background-repeat: repeat; }
     /* The tapped tab's × (touch): its hover ×, at touch size, OUTSIDE the tab button at
        its trailing edge — a second tap aimed at the tab cannot land on it. The hit area
        is the strip's full height (44 px); the mark itself is compact. */
@@ -1903,6 +1907,10 @@ class WebtmuxToolbar extends LitElement {
     }
     @media (hover: none), (pointer: coarse) {
       .tab:hover .close { display: none; }
+      /* On a touch screen a tab moves by its grip only (touch-drag.js): no system
+         long-press lift (WebKit's own drag, which carried the tab off without the
+         strip's drop), no callout, no text selection. */
+      .rtab, .rtab .tab { -webkit-user-drag: none; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
     }
   `, STOPLIGHT_CSS, ALERT_CSS, GLOW_CSS, TIP_CSS, CONFIRM_CSS, ITEM_MENU_CSS];
 
@@ -3504,14 +3512,19 @@ class WebtmuxToolbar extends LitElement {
 
   // The tapped tab's grip: a finger on it drags the tab exactly as a mouse does
   // (touch-drag.js) — along the strip to reorder, onto a view to put the window there.
-  _onGripDown(e) {
-    if (e.pointerType === 'mouse') return;
-    e.stopPropagation();
-    e.preventDefault();
-    const rtab = e.currentTarget.closest('.rtab');
-    if (!rtab) return;
-    this._tipLeave();
-    startTouchDrag(rtab, e, { onEnd: () => { this._tapCancel(); } });
+  // Bound once per grip element, after the render that drew it (touch-drag.js bindGrip:
+  // a finger's touchstart on it is cancelled, so iOS neither scrolls the strip nor lifts
+  // the tab with its own drag).
+  _bindGrips() {
+    for (const g of this.renderRoot?.querySelectorAll('.rtab .wt-grip') || []) {
+      if (g._wtGrip) continue;
+      g._wtGrip = bindGrip(g, () => g.closest('.rtab'), {
+        // The tapped tab (and so its grip) stays drawn for the length of the drag: the
+        // drag's own start ends the preview, which would otherwise let the tap go.
+        start: () => { this._tipLeave(); this._gripDragging = true; },
+        onEnd: () => { this._gripDragging = false; this._tapCancel(); },
+      });
+    }
   }
 
   // Preview `w` now and hint it, and hold both.
@@ -3612,7 +3625,7 @@ class WebtmuxToolbar extends LitElement {
   // After a render: a held tap whose tab is gone, or whose preview something else
   // ended (a switch, a layout change, the window closing), lets go too.
   _checkTapHover() {
-    if (!this._tapKey) return;
+    if (!this._tapKey || this._gripDragging) return;
     const w = this.recent.find((x) => this._key(x) === this._tapKey);
     if (w && this.manager?.previewingItem?.(w)) return;
     this._tapEnd();
@@ -3976,9 +3989,7 @@ class WebtmuxToolbar extends LitElement {
             class="wt-grip"
             role="button"
             aria-label="Drag to move this tab, or onto a view to show it there"
-            @click=${(e) => { e.stopPropagation(); e.preventDefault(); }}
-            @pointerdown=${(e) => this._onGripDown(e)}
-          >${GRIP_GLYPH}</span>` : ''}${isWindow ? html`<span
+          ></span>` : ''}${isWindow ? html`<span
             class="work stoplight ${workClass(w.working)}"
             role="img"
             aria-label=${workLabel(w.working)}
@@ -4223,6 +4234,7 @@ class WebtmuxToolbar extends LitElement {
     // pointer on" is read off the tabs this render just produced.
     this._syncTabHover();
     this._checkTapHover();
+    this._bindGrips();
   }
 
   _overflowArrow() {

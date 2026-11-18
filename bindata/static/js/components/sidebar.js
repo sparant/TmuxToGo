@@ -20,7 +20,7 @@ import { Tip, TIP_CSS } from '../tooltip.js';
 import { ConfirmPopup, CONFIRM_CSS } from '../confirm-popup.js';
 import { ItemMenu, ITEM_MENU_CSS } from '../item-menu.js';
 import { TapArm } from '../tap-arm.js';
-import { startTouchDrag, GRIP_GLYPH } from '../touch-drag.js';
+import { bindGrip } from '../touch-drag.js';
 import { pointerOrigin } from '../pointer-origin.js';
 import { clipItem as armClipItem } from '../view-item.js';
 import { trimPastedName } from '../paste-name.js';
@@ -943,11 +943,15 @@ class WebtmuxSidebar extends LitElement {
       position: absolute; left: -1px; top: -1px; bottom: -1px; width: 44px;
       display: inline-flex; align-items: center; justify-content: center;
       font-size: 20px; line-height: 1; color: var(--wt-c-4fd6ff, #4fd6ff);
-      background: rgba(79, 214, 255, 0.18);
+      background: var(--wt-c-0f3460, #0f3460);
+      box-shadow: inset 0 0 0 1px var(--wt-c-4fd6ff, #4fd6ff);
       border-radius: 4px 0 0 4px;
       touch-action: none; cursor: grab; z-index: 2;
       -webkit-user-select: none; user-select: none;
+      -webkit-touch-callout: none; -webkit-user-drag: none;
     }
+    /* Six dots, drawn — never a font glyph (touch-drag.js GRIP_DOTS_CSS). */
+    .wt-grip::after { content: ''; display: block; width: 10px; height: 16px; background-image: radial-gradient(circle, currentColor 1.7px, transparent 2.1px); background-size: 5px 5.334px; background-repeat: repeat; }
     .window-tab.armed, .session-tab.armed { position: relative; padding-left: 50px !important; }
     /* An item a finger tapped (tap-arm.js): its hover, held for the second tap. */
     .armed {
@@ -958,6 +962,9 @@ class WebtmuxSidebar extends LitElement {
     }
     @media (hover: none), (pointer: coarse) {
       .window-tab .kill, .session-tab .kill, .buf .kill { display: none !important; }
+      /* Rows and session tabs move by their grip only (touch-drag.js): no system
+         long-press lift, callout or text selection on them. */
+      .window-tab, .session-tab { -webkit-user-drag: none; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
       .window-tab .pin:not(.on) { display: none !important; }
       .window-tab .pin.on { right: 44px; pointer-events: none; }
       .window-tab.has-more, .session-tab.has-more, .buf.has-more {
@@ -1771,16 +1778,9 @@ class WebtmuxSidebar extends LitElement {
     g.className = 'wt-grip';
     g.setAttribute('role', 'button');
     g.setAttribute('aria-label', 'Drag to move');
-    g.textContent = GRIP_GLYPH;
-    g.addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); });
-    g.addEventListener('pointerdown', (e) => {
-      if (e.pointerType === 'mouse') return;
-      e.stopPropagation();
-      e.preventDefault();
-      this._tip.leave();
-      this._touchDrag = startTouchDrag(el, e, {
-        onEnd: () => { this._touchDrag = null; this._tapArm.disarm(); this._removeGrips(); },
-      });
+    bindGrip(g, el, {
+      start: () => { this._tip.leave(); this._touchDrag = true; },
+      onEnd: () => { this._touchDrag = null; this._tapArm.disarm(); this._removeGrips(); },
     });
     el.prepend(g);
   }

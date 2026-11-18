@@ -65,7 +65,7 @@ import { fullBox, fullBoxInputs, placeFull, FullPlacer } from '../full-panels.js
 import { pinnedGrid, pageKeeping } from '../pinned-grid.js';
 import { pageCount, clampPage, tileBox, pageAt, dotsPanScroll, TAP_PX } from '../last-used.js';
 import { pointerOrigin } from '../pointer-origin.js';
-import { startTouchDrag, GRIP_GLYPH } from '../touch-drag.js';
+import { bindGrip } from '../touch-drag.js';
 import { xtermTheme, loadTheme } from '../term-theme.js';
 import {
   terminalContentBox, cropBox, fitTransform, CropTracker, sameBox,
@@ -573,6 +573,7 @@ export class WebtmuxPip extends LitElement {
       -webkit-user-select: none; user-select: none;
     }
     .plabel .wt-grip::before { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 44px; }
+    .plabel .wt-grip::after { content: ''; display: block; width: 10px; height: 16px; background-image: radial-gradient(circle, currentColor 1.7px, transparent 2.1px); background-size: 5px 5.334px; background-repeat: repeat; }
     /* The BAR's own "⋯" (item-actions.js barActions): on a touch screen it replaces the
        dock and hide buttons — Move to top / bottom / left / right, Reset bar size, Hide
        — and it is drawn even while a host draws the preview's settings (the cluster is
@@ -1631,15 +1632,9 @@ export class WebtmuxPip extends LitElement {
     g.className = 'wt-grip';
     g.setAttribute('role', 'button');
     g.setAttribute('aria-label', 'Drag to move this pinned window');
-    g.textContent = GRIP_GLYPH;
-    g.addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); });
-    g.addEventListener('pointerdown', (e) => {
-      if (e.pointerType === 'mouse') return;
-      e.stopPropagation();
-      e.preventDefault();
-      if (this.placement === 'region' || this._fullOn) return;
-      this._tip.leave();
-      startTouchDrag(tile, e);
+    bindGrip(g, tile, {
+      allow: () => !(this.placement === 'region' || this._fullOn),
+      start: () => this._tip.leave(),
     });
     label.prepend(g);
   }

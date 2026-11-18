@@ -251,7 +251,7 @@ async function stripPart(browser) {
   await tap(cdp, await tabAt(A));
   await sleep(400);
   let g = await gripBox();
-  check(`${label}: a tapped tab shows a grip at least 44 px wide`, !!g && g.w >= 44, JSON.stringify(g));
+  check(`${label}: a tapped tab shows a grip at least 28×44 px`, !!g && g.w >= 28 && g.h >= 44, JSON.stringify(g));
   const end = await page.evaluate(() => { const b = window.splitManager.toolbar.shadowRoot.querySelector('.tabs').getBoundingClientRect(); return { x: Math.round(b.right - 8), y: Math.round(b.top + b.height / 2) }; });
   if (g) await drag(cdp, g, end, { hold: 1200 });
   await sleep(800);
