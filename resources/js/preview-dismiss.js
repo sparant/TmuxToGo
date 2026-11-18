@@ -22,7 +22,8 @@
 //     it (no keyboard popping up on the phone) nor sends tmux a click: the region was
 //     showing ANOTHER window's screen, so whatever the finger was aimed at is not
 //     what the terminal really has there;
-//   • a preview a recents tab opened by a TAP is the strip's own (tap-hover.js): a
+//   • a preview a recents tab or a sidebar item opened by a TAP is that surface's own
+//     (tap-hover.js, tap-arm.js); for the strip: a
 //     tap on its tab commits it, a tap on another tab moves it, and the strip ends it
 //     on a tap elsewhere with this same spendTouch;
 //   • Escape ends a preview too (split-manager.js keydown, unchanged);
@@ -144,7 +145,7 @@ export function installPreviewDismiss(manager) {
       isPrimary: e.isPrimary,
       showing: previewShowing(hover),
       thumb: onThumbnail(e.composedPath?.() || []),
-      owned: !!manager.toolbar?.tapHovering?.(),
+      owned: !!manager.toolbar?.tapHovering?.() || !!manager.sidebar?.tapArming?.(),
     });
     if (act !== 'dismiss') return;
     e.stopPropagation();

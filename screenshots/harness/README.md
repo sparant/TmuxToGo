@@ -288,6 +288,15 @@ Pieces:
   strip's "⋯" opens its menu and ends a held preview; a mouse still previews after the
   dwell and a click switches at once; BREAK=1 drops the strip's touchend handler and the
   tap checks fail),
+  `verify-tap-arm.js` (tap to arm in the windows sidebar, tap-arm.js: real CDP taps,
+  hosted closed, hosted full-screen list and a phone browser — a tap on a row arms it,
+  previews its window and shows its hint within 300 ms, still up 3 s later with no
+  switch; another row moves it; a second tap switches (and closes the full-screen list);
+  the armed row's "⋯" menu opens, closes, and Pin acts with the row still armed; a tap on
+  the list's background, on the terminal (which sees nothing) or Escape disarms; a
+  vertical drag arms nothing; a session tab and a clipboard buffer arm and confirm the
+  same way; the strip's "⋯" menu closes on Escape; desktop mouse unchanged; BREAK=1
+  drops the sidebar's TapArm and the arm checks fail),
   `verify-touch-no-tips.js` (a tap never opens a hover hint — except a recents tab's own
   tap hint, the one tap-to-hover surface: real CDP taps at phone
   sizes on the sidebar's session|all switch (fold panel region and floating sidebar),

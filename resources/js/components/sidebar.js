@@ -19,6 +19,9 @@ import { alertOf } from '../work-alerts.js';
 import { Tip, TIP_CSS } from '../tooltip.js';
 import { ConfirmPopup, CONFIRM_CSS } from '../confirm-popup.js';
 import { ItemMenu, ITEM_MENU_CSS } from '../item-menu.js';
+import { TapArm } from '../tap-arm.js';
+import { pointerOrigin } from '../pointer-origin.js';
+import { clipItem as armClipItem } from '../view-item.js';
 import { trimPastedName } from '../paste-name.js';
 import {
   menuFor, displayName, describe as describeEntry,
@@ -926,6 +929,13 @@ class WebtmuxSidebar extends LitElement {
       width: 44px;
       border-radius: 0 4px 4px 0;
     }
+    /* An item a finger tapped (tap-arm.js): its hover, held for the second tap. */
+    .armed {
+      outline: 2px dashed var(--wt-c-4fd6ff, #4fd6ff) !important;
+      outline-offset: -2px;
+      background: rgba(79, 214, 255, 0.16) !important;
+      color: var(--wt-c-ffffff, #fff) !important;
+    }
     @media (hover: none), (pointer: coarse) {
       .window-tab .kill, .session-tab .kill, .buf .kill { display: none !important; }
       .window-tab .pin:not(.on) { display: none !important; }
@@ -947,6 +957,17 @@ class WebtmuxSidebar extends LitElement {
     this._tip = new Tip(this);  // shared hover hint — see tooltip.js
     this._confirm = new ConfirmPopup(this);  // kill confirmations — see confirm-popup.js
     this._itemMenu = new ItemMenu(this);  // a row's actions on a touch screen — item-menu.js
+    // A tap arms an item (its hover, on a touch screen); a second tap confirms — tap-arm.js.
+    this._tapArm = new TapArm({
+      item: (path) => this._armItem(path),
+      control: (path) => path.some((n) => n?.classList && (n.classList.contains('wt-more') || n.classList.contains('kill')
+        || n.classList.contains('pin') || n.classList.contains('work-age') || n.classList.contains('bpaste')
+        || n.tagName === 'INPUT')),
+      onArm: (key, el) => this._onArm(key, el),
+      onConfirm: (key, el) => this._onArmConfirm(key, el),
+      onDisarm: (key) => this._onDisarm(key),
+      elementFor: (key) => this._armEl(key),
+    });
     // Collapsed is per-client viewport state (a reload restores YOUR collapse, it
     // must not leak to other browsers) → ClientStore, not the shared blob. With no
     // collapse of yours stored, a phone-width screen starts with the panel closed:
@@ -1083,6 +1104,7 @@ class WebtmuxSidebar extends LitElement {
   }
 
   updated(changedProperties) {
+    this._reapplyArm();
     // A layout push has landed: settle any pending-kill bars whose rows it no
     // longer draws (a kill, an unlink, or a rename — all of them remove the row,
     // and all of them settle harmlessly). Runs after the render the bar lingered
@@ -1198,6 +1220,7 @@ class WebtmuxSidebar extends LitElement {
 
   firstUpdated() {
     this._publishSidebarWidth();
+    this._tapArm.attach(this.renderRoot);
   }
 
   // Expose the sidebar's occupied right-edge width as a :root CSS var so the
@@ -1378,6 +1401,7 @@ class WebtmuxSidebar extends LitElement {
 
   disconnectedCallback() {
     super.disconnectedCallback();
+    this._tapArm.detach();
     this._unsubscribeCopy?.();
     this._clearPeekTimer();
     clearTimeout(this._peekGlowTimer);
@@ -1595,6 +1619,114 @@ class WebtmuxSidebar extends LitElement {
     `;
   }
 
+  // ---- tap to arm (touch) — tap-arm.js -------------------------------------------
+  //
+  // On a touch screen a tap on a window row, a session tab, a "+" entry, a clipboard
+  // buffer, a mark or a capture is its hover: the item is outlined, its preview shows
+  // at once (a window in the focused view, a buffer or mark over it), its hint says
+  // what a second tap does, and all of it stays. A second tap on it runs its click
+  // (switch; in the full-screen list, switch and close). Its "⋯", pin and × act as
+  // before; a tap anywhere else or Escape puts it back.
+
+  // Is a tap holding an item armed? (preview-dismiss.js leaves its preview to us.)
+  tapArming() { return this._tapArm.armed; }
+
+  // The armable item a touch landed on, as { key, el }.
+  _armItem(path) {
+    for (const n of path) {
+      if (!n?.dataset || !n.classList) continue;
+      const k = this._armKeyOf(n);
+      if (k) return { key: k, el: n };
+    }
+    return null;
+  }
+
+  _armKeyOf(n) {
+    if (n.classList.contains('window-tab') && n.dataset.win) return `w\n${n.dataset.sess || ''}\n${n.dataset.win}`;
+    if (n.classList.contains('session-tab') && n.dataset.sname) return `s\n${n.dataset.sname}`;
+    if (n.dataset.plus) return `p\n${n.dataset.plus}`;
+    if (n.classList.contains('buf') && n.dataset.mark) return `m\n${n.dataset.mark}`;
+    if (n.classList.contains('buf') && n.dataset.buf) return `b\n${n.dataset.buf}`;
+    return '';
+  }
+
+  // The element for a key now (a render may have replaced it).
+  _armEl(key) {
+    for (const el of this.renderRoot?.querySelectorAll('[data-win], [data-sname], [data-plus], [data-mark], [data-buf]') || []) {
+      if (this._armKeyOf(el) === key) return el;
+    }
+    return null;
+  }
+
+  _onArm(key, el) {
+    this._armedKey = key;
+    for (const x of this.renderRoot.querySelectorAll('.armed')) x.classList.remove('armed');
+    el.classList.add('armed');
+    const [kind, a, b] = key.split('\n');
+    const mgr = this.unit?.manager || this._copy?.mgr;
+    // One preview at a time: whatever was up for the last item goes.
+    mgr?.endItemPreview?.();
+    if (kind === 'w') {
+      mgr?.hover?.enter(b, a || this._ownSession(), null, SOURCE.SIDEBAR, { immediate: true });
+    } else if (kind === 'm') {
+      mgr?.previewItem?.(this._copy.rowItem(a), { immediate: true });
+    } else if (kind === 'b') {
+      const entry = copyBuffers.entries.find((e) => `${e.id}` === a);
+      if (entry && entry.text) mgr?.previewItem?.(armClipItem(entry.id, { text: entry.text }), { immediate: true });
+    } else {
+      mgr?.hover?.cancel?.();
+    }
+    this._tip.show(el, this._armTip(kind, a, b, el));
+  }
+
+  _onDisarm(key) {
+    this._armedKey = '';
+    for (const x of this.renderRoot?.querySelectorAll('.armed') || []) x.classList.remove('armed');
+    this._tip.leave();
+    const kind = key.split('\n')[0];
+    const mgr = this.unit?.manager || this._copy?.mgr;
+    if (kind === 'w') mgr?.hover?.cancel?.();
+    else mgr?.endItemPreview?.();
+  }
+
+  _onArmConfirm(key, el) {
+    this._onDisarmVisual();
+    const kind = key.split('\n')[0];
+    // A window's preview is what its click commits; any other item's preview goes.
+    if (kind !== 'w') (this.unit?.manager || this._copy?.mgr)?.endItemPreview?.();
+    el.click();
+  }
+
+  _onDisarmVisual() {
+    this._armedKey = '';
+    for (const x of this.renderRoot?.querySelectorAll('.armed') || []) x.classList.remove('armed');
+    this._tip.leave();
+  }
+
+  // A render rewrites the items' classes: put the outline back, or let go when the item
+  // is gone.
+  _reapplyArm() {
+    const key = this._armedKey;
+    if (!key || !this._tapArm.armed) return;
+    const el = this._armEl(key);
+    if (!el) { this._tapArm.disarm(); return; }
+    if (!el.classList.contains('armed')) el.classList.add('armed');
+  }
+
+  // What an armed item says: its name, then what a second tap does.
+  _armTip(kind, a, b, el) {
+    const name = (el.querySelector('.btext')?.textContent || el.textContent || '')
+      .replace(/[×⋯📌]/g, '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    const more = 'its "⋯" has the other actions';
+    if (kind === 'w') {
+      return `${name}\n\nPreviewing in the focused view — tap again to switch${this.full ? ' (and close the list)' : ''} · ${more} (pin, rename, kill) · tap anywhere else to go back`;
+    }
+    if (kind === 's') return `session ${a}\n\nTap again to switch to it · ${more} (rename, kill) · tap anywhere else to go back`;
+    if (kind === 'p') return `${name}\n\nTap again to open a new window with this command · ${more} · tap anywhere else to go back`;
+    if (kind === 'm') return `${name}\n\nPreviewing it in the focused view — tap again to keep it · ${more} · tap anywhere else to go back`;
+    return `${name}\n\nShown over the focused view — tap again to put it on the clipboard · ${more} · tap anywhere else to go back`;
+  }
+
   // A row's touch "⋯" (item-actions.js): a span, as the × is, because the row is a
   // <button> and buttons do not nest. `actions` is called when it opens, so the menu
   // says what the row is at that moment.
@@ -1667,6 +1799,7 @@ class WebtmuxSidebar extends LitElement {
             >`
           : html`
           <button
+            data-sname=${sess.name}
             class="session-tab has-kill has-more ${sess.active ? 'active' : ''} ${sess.name === this.dragOverSession ? 'link-target' : ''} ${sess.name === this.draggingSession ? 'sdragging' : ''} ${sess.name === this.sessionDropTarget ? (this.sessionDropAfter ? 'sdrop-after' : 'sdrop-before') : ''}"
             draggable="true"
             @click=${() => this.pickSession(sess.name)}
@@ -1730,6 +1863,7 @@ class WebtmuxSidebar extends LitElement {
           : html`
           <button
             class="window-tab ${this._dropLine(node, node.windows.length) ? 'drop-before' : ''} ${this.readOnly ? '' : 'has-more'}"
+            data-plus=${`${node.name}\n${i}`}
             title=${describeEntry(entry, node.name)}
             @click=${() => this.newWindow(node.name, i)}
             @dblclick=${() => this.startCmdEdit(node.name, i)}
@@ -1895,6 +2029,7 @@ class WebtmuxSidebar extends LitElement {
           >`
             : html`
           <button
+            data-sname=${node.name}
             class="session-tab srow-tab has-kill has-more ${node.active ? 'active' : ''} ${node.name === this.dragOverSession ? 'link-target' : ''} ${node.name === this.draggingSession ? 'sdragging' : ''} ${node.name === this.sessionDropTarget ? (this.sessionDropAfter ? 'tdrop-after' : 'tdrop-before') : ''}"
             draggable="true"
             @click=${() => this.pickSession(node.name)}
@@ -1982,8 +2117,8 @@ class WebtmuxSidebar extends LitElement {
           data-sess=${win.session || ''}
           class="window-tab has-kill has-pin has-more ${this._isActiveRow(win) ? 'active' : ''} ${elsewhere ? 'elsewhere' : ''} ${this._isDraggingRow(win) ? 'dragging' : ''} ${this._dropLine(node, i) ? 'drop-before' : ''} ${this._isPaneRow(win) ? 'wt-preview-glow' : (!this._isActiveRow(win) && this._isPreviewRow(win) ? (this.previewSource === SOURCE.SIDEBAR ? 'previewing' : 'wt-preview-glow') : '')} ${alertClass(this._alert(win))}"
           draggable="true"
-          @mouseenter=${() => this.previewWindowRow(win.id, win.session)}
-          @mouseleave=${() => this.endPreview()}
+          @mouseenter=${(e) => { if (pointerOrigin.hoverAllowed(e)) this.previewWindowRow(win.id, win.session); }}
+          @mouseleave=${() => { if (!this._tapArm.armed) this.endPreview(); }}
           @click=${() => this.selectWindow(win.id, win.session)}
           @dblclick=${() => this.startRename(win.id)}
           @dragstart=${(e) => this.onDragStart(e, win.id, win.session)}

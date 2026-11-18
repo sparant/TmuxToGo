@@ -19,7 +19,7 @@
 //     44 px close button at the top right; the terminal's cols, rows and box, tmux's
 //     size and the resize frames are unchanged; the keyboard stays the terminal's
 //     (inputTarget 'terminal'); a row's touch "⋯" opens its menu and Pin/Unpin from it
-//     acts, the list staying open; a tap on another window selects it and closes
+//     acts, the list staying open; two taps on another window (the first arms it) select it and close
 //     the list; the close button closes it; the host's Escape key closes it; the host's
 //     ArrowDown goes to the list, not the terminal (no keys reach the socket);
 //   • Pinned: setPreviewShown(true) shows every pinned window as live tiles in a grid
@@ -332,12 +332,12 @@ async function partA(browser, errors) {
   check('A: …and back again, the list still open', sb.open && (await page.evaluate((id) => window.splitManager.pip.allWindowIds().includes(id), other)) === wasPinned);
   await same('after Pin from the menu');
 
-  // A tap on a window selects it and closes the list.
+  // A tap on a window arms it (tap-arm.js); a second tap selects it and closes the list.
   const row = sb.rows.find((r) => r.id === other);
-  if (row) await tap(cdp, row.x + 30, row.y + row.height / 2);
+  if (row) { await tap(cdp, row.x + 30, row.y + row.height / 2); await sleep(400); await tap(cdp, row.x + 30, row.y + row.height / 2); }
   st = await stateUntil(page, (x) => x.sidebarOpen === false);
   await sleep(800);
-  check('A: a tap on a window selects it and closes the list', !!row && st?.sidebarOpen === false && (await activeWindow(page)) === other,
+  check('A: two taps on a window select it and close the list (the first arms it)', !!row && st?.sidebarOpen === false && (await activeWindow(page)) === other,
     JSON.stringify({ row, open: st?.sidebarOpen, now: await activeWindow(page), want: other }));
   const T1 = await term(page);
   check('A: …the terminal kept its cols and rows and no resize was sent', T1.cols === T0.cols && T1.rows === T0.rows && T1.resizes === T0.resizes && clients() === C0, JSON.stringify({ T0, T1 }));

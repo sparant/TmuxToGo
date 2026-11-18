@@ -11,7 +11,8 @@
 //     just tapped (WebKit's sticky :hover);
 //   • windows list: a row's "⋯" (pin and × hidden), menu Pin / Rename / Kill; Pin pins,
 //     the menu then offers Unpin; Kill asks first (No keeps the window); a tap on the
-//     row's body still selects the window; a session tab's "⋯" offers Rename and Kill;
+//     row's body arms the row and a second tap selects (tap-arm.js); a session tab's
+//     "⋯" offers Rename and Kill;
 //   • clipboard: a buffer row's "⋯" removes that buffer (from tmux too); a tap on a
 //     row's body still focuses it;
 //   • Pinned bar tile: the "⋯" in the label, its 44 px target reaching up into the
@@ -262,9 +263,12 @@ async function touchPart(browser) {
   const still = tmux('list-windows', '-a', '-F', '#{window_id}').split('\n').includes(target.id);
   check('touch windows list: No keeps the window', still);
   const row = await t.q('sidebar', rowSel);
+  // A tap arms the row (tap-arm.js), a second tap on it selects.
+  await tap(cdp, { x: row.left + 30, y: row.y });
+  await sleep(400);
   await tap(cdp, { x: row.left + 30, y: row.y });
   const sel = await until(t.win, (w) => w === target.id, 3000);
-  check('touch windows list: a tap on the row\'s body still selects it', sel === target.id, JSON.stringify({ sel, want: target.id }));
+  check('touch windows list: two taps on the row\'s body select it (the first arms it)', sel === target.id, JSON.stringify({ sel, want: target.id }));
   const sessMore = await t.q('sidebar', '.session-tab.has-more .row-more');
   await tap(cdp, sessMore);
   await sleep(400);
@@ -299,9 +303,9 @@ async function touchPart(browser) {
     check('touch clipboard: it removes the buffer, from tmux too', !gone && !inTmux);
   }
   const bravo = await bufRow('touch-actions-bravo');
-  if (bravo) await tap(cdp, { x: bravo.left + 30, y: bravo.y });
+  if (bravo) { await tap(cdp, { x: bravo.left + 30, y: bravo.y }); await sleep(400); await tap(cdp, { x: bravo.left + 30, y: bravo.y }); }
   const focusedB = await until(() => bufRow('touch-actions-bravo'), (v) => v?.focused, 3000);
-  check('touch clipboard: a tap on a row\'s body still focuses it', !!focusedB?.focused, JSON.stringify(focusedB));
+  check('touch clipboard: two taps on a row\'s body focus it (the first arms it)', !!focusedB?.focused, JSON.stringify(focusedB));
   await page.evaluate(() => { window.splitManager.sidebar.collapsed = true; });
   try { tmux('delete-buffer', '-b', 'wttb'); } catch (_) {}
 
