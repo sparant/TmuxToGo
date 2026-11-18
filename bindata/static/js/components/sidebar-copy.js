@@ -28,6 +28,14 @@ import { markGroups } from '../mark-groups.js';
 import { CAPTURES_TITLE, capturesEmpty } from '../sidebar-sections.js';
 import { isCoarsePointer } from '../touch-bubble.js';
 
+// Keystroke hints ("M marks a line", "⇧= brings the keyboard here") are for a
+// keyboard: a native host's page on a touch screen (the iPhone app) drops them.
+const keyHints = () => {
+  let hosted = false;
+  try { hosted = document.documentElement.hasAttribute('data-wt-hosted'); } catch (e) { /* none */ }
+  return !(hosted && isCoarsePointer());
+};
+
 // How much of a buffer the hover hint shows. Far more than the row's one-line
 // preview — the hint is where you go when the preview wasn't enough to tell two
 // similar buffers apart — but still bounded, because a hint the height of the
@@ -466,27 +474,38 @@ export class SidebarCopy {
   renderMarksSection(groups, { placed = 0, alone = false } = {}) {
     const n = (this.host.marks || []).length;
     const any = groups.length || placed;
+    // Add mark: the line the cursor is on in the focused window (⌃⌥M, markHere) — the
+    // way to set a mark without a keyboard. The new mark is listed here at once.
+    const addMark = html`<button
+      class="mode-btn add-mark-btn"
+      @mouseenter=${(ev) => this.tip.enter(ev, 'Mark the line the cursor is on in the focused window.\nThe window\'s buffer is captured with it, so the line stays findable.')}
+      @mouseleave=${() => this.tip.leave()}
+      @click=${() => { this.tip.leave(); this.mgr?.markHere(); }}
+    >Add mark</button>`;
     return html`
       <h3 class="marks-h">${alone ? CAPTURES_TITLE : 'Marks'}${n ? html`<span class="mcount">${n}</span>` : ''}${
         this.host._peeking && this.host._peekTag && this.host._peekTag !== COPY_PEEK_TAG
           ? html`<span class="peek-tag">${this.host._peekTag}</span>` : ''}</h3>
       ${any ? html`
-        <div class="mkeys">${kbd('M')} marks a line · ${kbd('G')} comes here</div>
+        ${keyHints() ? html`<div class="mkeys">${kbd('M')} marks a line · ${kbd('G')} comes here</div>` : ''}
         ${placed && !groups.length ? html`<div class="mempty">Listed beneath their windows above.</div>` : ''}
         <div class="marks">${groups.map((g) => this.renderGroup(g))}</div>
-        ${n ? html`<div class="actions">
-          <button
+        <div class="actions">
+          ${addMark}
+          ${n ? html`<button
             class="mode-btn clear-btn"
             @mouseenter=${(ev) => this.tip.enter(ev, 'Forget every mark, in every window.\nThe lines stay in the buffer; only the marks go.')}
             @mouseleave=${() => this.tip.leave()}
             @click=${(ev) => { this.tip.leave(); this.clearMarks(ev.currentTarget); }}
-          >Clear all marks</button>
-        </div>` : ''}
+          >Clear all marks</button>` : ''}
+        </div>
       ` : alone ? html`
         <div class="mempty">${capturesEmpty(isCoarsePointer())}</div>
+        <div class="actions">${addMark}</div>
       ` : html`
-        <div class="mempty">No marks yet. ${kbd('M')} marks the line the cursor is on — or, in a
-          scrollback reader (≣), the line you clicked (<kbd>m</kbd> there too).</div>
+        <div class="mempty">${keyHints() ? html`No marks yet. ${kbd('M')} marks the line the cursor is on — or, in a
+          scrollback reader (≣), the line you clicked (<kbd>m</kbd> there too).` : 'No marks yet. Add mark marks the line the cursor is on — or, in a scrollback reader (≣), ⚑ marks the line you tapped.'}</div>
+        <div class="actions">${addMark}</div>
       `}
     `;
   }
@@ -615,7 +634,7 @@ export class SidebarCopy {
       <div class="note">
         The focused buffer is the clipboard. Copy again before pasting to make a new
         buffer. Copy after pasting replaces the buffer just used.
-        ${kbd('⇧=')} brings the keyboard here.
+        ${keyHints() ? html`${kbd('⇧=')} brings the keyboard here.` : ''}
         ${this.host.readOnly ? html`<span class="ro-note">Read-only server (started without -w) — copying still works, but
           the copy-mode toggle and pasting into a pane do not.</span>` : ''}
       </div>
