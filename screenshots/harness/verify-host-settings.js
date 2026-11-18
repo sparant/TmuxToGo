@@ -778,11 +778,11 @@ async function previewDeskPart(browser, errors) {
   const snap = await lastSettings(page);
   check(`${label}: the preview group: edge, hidden, bar size (80…645 px at 860 high), corner; all applying`,
     JSON.stringify(snap?.entries?.filter((e) => e.group === 'preview').map((e) => [e.id, e.kind, e.applies])) === JSON.stringify([
-      ['preview.edge', 'choice', true], ['preview.hidden', 'toggle', true], ['preview.barSize', 'range', true], ['preview.corner', 'choice', true]])
+      ['preview.edge', 'choice', true], ['preview.placement', 'choice', true], ['preview.hidden', 'toggle', true], ['preview.barSize', 'range', true], ['preview.corner', 'choice', true]])
     && entryIn(snap, 'preview.barSize')?.min === 80 && entryIn(snap, 'preview.barSize')?.max === 645,
     JSON.stringify(snap?.entries?.filter((e) => e.group === 'preview')));
   const v0 = await pvView(page);
-  check(`${label}: a window in the bar, docked at the bottom, with its dock and hide buttons`, v0.bar && v0.edge === 'bottom' && v0.dock === 5 && !!v0.grip, JSON.stringify(v0));
+  check(`${label}: a window in the bar, docked at the bottom, with its dock and hide buttons`, v0.bar && v0.edge === 'bottom' && v0.dock === 6 && !!v0.grip, JSON.stringify(v0));
 
   const okEdge = await cmd(page, 'setSetting', { id: 'preview.edge', value: 'right' });
   const pushedEdge = await pushedValue(page, 'preview.edge', 'right');
@@ -840,7 +840,7 @@ async function previewDeskPart(browser, errors) {
   check(`${label}: hosted, the grip still resizes the bar, pushed`, !!(await pushedValue(page, 'preview.barSize', 240)), JSON.stringify(valueIn(await lastSettings(page), 'preview.barSize')));
   await setProfile(page, DESK_HOST);
   await sleep(500);
-  check(`${label}: hostSettings [] draws the dock and hide buttons again`, (await pvView(page)).dock === 5);
+  check(`${label}: hostSettings [] draws the dock and hide buttons again`, (await pvView(page)).dock === 6);
   await cmd(page, 'setSetting', { id: 'preview.barSize', value: 200 });
   await cmd(page, 'setSetting', { id: 'preview.edge', value: 'bottom' });
   await page.evaluate(() => { const m = window.splitManager; for (const id of [...m.pip.windowIds()]) m.pip.removeWindow(id); });
@@ -884,7 +884,7 @@ async function previewNoHostPart(browser, errors) {
   });
   await sleep(1200);
   const v = await pvView(page);
-  check(`${label}: the dock and hide buttons and the grip drawn as before`, v.dock === 5 && !!v.grip && v.edge === 'bottom', JSON.stringify(v));
+  check(`${label}: the dock and hide buttons and the grip drawn as before`, v.dock === 6 && !!v.grip && v.edge === 'bottom', JSON.stringify(v));
   const n0 = (await calls(page)).length;
   await pressBar(page, '.barctl .bbtn[aria-label="Dock pinned bar to left"]');
   await sleep(500);
