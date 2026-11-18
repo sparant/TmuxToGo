@@ -128,7 +128,7 @@ async function readOnly() {
   check('select-window is refused (the shared console does not move)',
     activeWindow('dev') === beforeWin, `${beforeWin} -> ${activeWindow('dev')}`);
   const state = tmux('show-options', '-gqv', stateOption()).trim();
-  check('the page's own state option is not rewritten', !state.includes('read-only'),
+  check('the page\'s own state option is not rewritten', !state.includes('read-only'),
     state ? state.slice(0, 60) + '…' : '(empty)');
   check('save-to-server writes no file', !fs.existsSync(savePath), savePath);
 
