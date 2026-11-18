@@ -1,8 +1,8 @@
 # plan-2026-11-18-webtmux-view-profiles — saved view profiles: UI state per platform and name, with a small state shared by all
 
-**Status:** NOT STARTED — 0 of 7 tasks — 2026-11-18
+**Status:** IN PROGRESS — 1 of 7 tasks — 2026-11-18
 **Kind:** master
-**ETA:** T+20h 45m (work 1h 15m, wait 19h 30m; range T+18h–T+30h); launch: not launched
+**ETA:** T+20h 45m (work 1h 15m, wait 19h 30m; range T+18h–T+30h); launch: 2026-11-18
 
 ## Problem
 
@@ -69,7 +69,7 @@ Full detail, the field-by-field table and the wire additions: `plan-artifacts/vi
 
 ## Next
 
-Task 0.1 (land this plan set), then start subplan 01. Waits on the user's go. 2026-11-18.
+Task 1.1: subplan 01 running (Sonnet agent, worktree `/workspace/webtmux-vp-state`). 2026-11-18.
 
 ## Dependencies
 
@@ -94,7 +94,7 @@ Each subplan declares its own worktree. Stop if a worktree cannot be created.
 
 | Plan | Status | Depends on | ETA | Next |
 |---|---|---|---|---|
-| `plan-webtmux-view-profiles-01-profile-state.md` | NOT STARTED | — | T+8h 15m | 0.1 |
+| `plan-webtmux-view-profiles-01-profile-state.md` | IN PROGRESS | — | T+8h 15m | 0.1 |
 | `plan-webtmux-view-profiles-02-common-state.md` | NOT STARTED | 01 | T+12h 15m | 0.1 |
 | `plan-webtmux-view-profiles-03-look.md` | NOT STARTED | 01 | T+12h 45m | 0.1 |
 | `plan-webtmux-view-profiles-04-picker.md` | NOT STARTED | 02 | T+16h 45m | 0.1 |
@@ -135,7 +135,7 @@ Each subplan declares its own worktree. Stop if a worktree cannot be created.
 
 ### Phase 0 — Land the plan set (opus; stop line: plan files on `local-main` and app `master`; ends T+15m)
 
-- [ ] 0.1 (P0, work 15m, T+15m) Land `plan/view-profiles` in `/workspace/webtmux` with the wrapper above; land the app repo's `plan/view-profiles` (one plan file) with `/workspace/scripts/git-merge-worktree.sh /workspace/webtmux-ios-view-profiles-plan --target master --remove`.
+- [x] 0.1 (P0, work 15m, T+15m; actual T+10m) Land `plan/view-profiles` in `/workspace/webtmux` with the wrapper above; land the app repo's `plan/view-profiles` (one plan file) with `/workspace/scripts/git-merge-worktree.sh /workspace/webtmux-ios-view-profiles-plan --target master --remove`.
 
 ### Phase 1 — Page subplans (sonnet agents, opus review; stop line: 01–04 COMPLETE on `local-main`; ends T+16h 45m)
 
@@ -189,3 +189,4 @@ Each subplan declares its own worktree. Stop if a worktree cannot be created.
 ## Status log
 
 - 2026-11-18: plan set written (master, four page subplans, one app subplan, design artifact). Not started.
+- 2026-11-18: user's go. Plan set rebased onto `local-main` `ed366b7` (no overlap) and landed with the app plan (app `master` `3fbe25a` + 1); 0.1 done. Subplan 01 started.
