@@ -21,6 +21,7 @@ import {
   THEMES, THEME_ORDER, loadTheme, WEIGHTS, loadWeight, SPACING_MIN, SPACING_MAX, SPACING_STEP, loadSpacing,
 } from '../term-theme.js';
 import { CANDIDATE_FACES, loadFontFamily } from '../font-family.js';
+import { lookStorage } from '../look-storage.js';
 
 // terminal-unit.js SCROLL_MODES (not importable here: it loads xterm); a test checks
 // the two lists agree.
@@ -62,7 +63,7 @@ export const terminalGroup = Object.freeze({
   id: 'terminal',
   label: 'Terminal',
   entries: (env = {}) => {
-    const storage = () => env.storage ?? globalThis.localStorage;
+    const storage = () => env.storage ?? lookStorage;
     const W = () => env.win ?? globalThis.window;
     const faces = (deps) => {
       const tb = tbOf(deps);
@@ -131,7 +132,7 @@ export const terminalGroup = Object.freeze({
       {
         id: 'terminal.fontSize',
         label: 'Text size',
-        help: 'Every view, this browser only. Smaller text fits more columns.',
+        help: 'Every view of this profile. Smaller text fits more columns.',
         kind: 'range',
         scope: 'device',
         min: FONT_SIZE_MIN,

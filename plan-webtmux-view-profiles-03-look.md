@@ -1,6 +1,6 @@
 # plan-2026-11-18-webtmux-view-profiles-03-look — theme, font and bottom-bar choices live in the view profile
 
-**Status:** IN PROGRESS — 2 of 10 tasks — 2026-11-18
+**Status:** IN PROGRESS — 4 of 10 tasks — 2026-11-18
 **Kind:** subplan of plan-webtmux-view-profiles.md
 **ETA:** T+4h 30m (work 4h 30m); launch: 2026-11-18
 
@@ -74,7 +74,7 @@ Read `plan-artifacts/view-profiles/design.md` first. Additional rules:
 
 ## Next
 
-1.1 (look-storage.js and its test). 2026-11-18.
+2.1 and 2.2 (apply remote changes; opus, continues in /workspace/webtmux-vp-look). 2026-11-18.
 
 ## Dependencies
 
@@ -96,8 +96,8 @@ Stop if creation fails.
 
 ### Phase 1 — Storage (sonnet; stop line: node tests green; ends T+2h)
 
-- [ ] 1.1 (P0, work 40m, T+1h 25m) `look-storage.js` and `test/look-storage.test.mjs` (the store is injectable for the tests; the page's `lookStorage` uses `stateStore`).
-- [ ] 1.2 (P0, work 35m, T+2h) The six modules' default `storage` becomes `lookStorage`; the two settings files use it; the migration is wired to `stateStore.onFirstLoad`. Run the whole node suite.
+- [x] 1.1 (P0, work 40m, T+1h 25m; actual T+1h 25m) `look-storage.js` and `test/look-storage.test.mjs` (the store is injectable for the tests; the page's `lookStorage` uses `stateStore`).
+- [x] 1.2 (P0, work 35m, T+2h; actual T+2h) The six modules' default `storage` becomes `lookStorage`; the two settings files use it; the migration is wired to `stateStore.onFirstLoad`. Run the whole node suite.
 
 ### Phase 2 — Apply remote changes (opus; stop line: two browsers follow each other by hand; ends T+3h 15m)
 
@@ -135,3 +135,5 @@ Stop if creation fails.
 
 - 2026-11-18: written. Not started.
 - 2026-11-18: 0.1 gate passed, worktree /workspace/webtmux-vp-look made from local-main a512786, node 1473/1473. 0.2 baseline in plan-artifacts/view-profiles/baseline-03.txt: all 14 drivers pass except verify-expose-compact.js, which fails 2 Expose tile-geometry checks before any look edit (pre-existing; compare against that, not green).
+- 2026-11-18: 1.1 look-storage.js (createLookStorage, migrateLook, lookStorage; migration registered on stateStore.onFirstLoad inside the module) and test/look-storage.test.mjs (9 tests). Deviation: before migration a key the profile already holds (set since, or removed since) is answered from the profile, not localStorage, so a write is read back at once; otherwise a pick made before the first load would read stale. Key constants are read lazily (lookKeys()) because the four modules import look-storage.js and it imports their keys (import cycle; a top-level read is a TDZ error when a module loads first).
+- 2026-11-18: 1.2 the default `storage` of font-size.js, term-theme.js (incl. lookOptions), font-family.js, bottom-bar.js is lookStorage; settings/sidebar.js and settings/terminal.js use it in place of globalThis.localStorage; header comments of font-size, bottom-bar, term-theme rewritten (view profile, name a second profile for a second screen); help text "(this browser only)" / "this browser only" on the bottom-bar and font-size entries now says profile. node 1482/1482 (1473 + 9), no existing test edited. host-bridge.js:1046 (`loadTheme(win.localStorage)` fallback) deliberately left for 2.2.

@@ -12,6 +12,7 @@
 //
 // New session is an action (it also stays as the + at the end of the session list).
 import { loadBottomBar, setBottomBar } from '../bottom-bar.js';
+import { lookStorage } from '../look-storage.js';
 import { placementReason } from '../hosted-sidebar.js';
 
 const section = (deps) => deps?.stateStore?.section?.('sidebar') || {};
@@ -77,15 +78,15 @@ export const sidebarGroup = Object.freeze({
       {
         id: 'sidebar.bottomBar',
         label: 'Window list',
-        help: 'This panel, or a bar along the foot of the page (this browser only).',
+        help: 'This panel, or a bar along the foot of the page (part of this view profile).',
         kind: 'choice',
         scope: 'device',
         options: [{ value: 'side', label: 'Side panel' }, { value: 'bottom', label: 'Bottom bar' }],
-        read: () => (loadBottomBar(storage ?? globalThis.localStorage) ? 'bottom' : 'side'),
+        read: () => (loadBottomBar(storage ?? lookStorage) ? 'bottom' : 'side'),
         write: (deps, v) => {
           const on = v === 'bottom';
-          if (loadBottomBar(storage ?? globalThis.localStorage) === on) return true;
-          setBottomBar(on, win ?? globalThis.window, storage ?? globalThis.localStorage);
+          if (loadBottomBar(storage ?? lookStorage) === on) return true;
+          setBottomBar(on, win ?? globalThis.window, storage ?? lookStorage);
           return true;
         },
       },

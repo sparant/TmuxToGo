@@ -1,9 +1,10 @@
 // Terminal look — colour theme, glyph weight and letter spacing.
 //
-// Per-BROWSER, like the text size (font-size.js) and the face (font-family.js):
-// how text reads depends on the screen in front of you. A Light weight that looks
-// crisp on a phone's retina screen can look thin on an ordinary monitor, so one
-// shared setting would be wrong on one of them.
+// Part of the VIEW PROFILE (the `look` section, through look-storage.js), like the
+// text size (font-size.js) and the face (font-family.js). The profile is per platform,
+// which is the granularity at which a Light weight that looks crisp on a phone's retina
+// screen differs from an ordinary monitor; a second screen of the same platform that
+// wants a different look uses its own profile name.
 //
 // Themes:
 //   soft    — warm off-white on a warm dark grey with a toned-down palette. The
@@ -17,6 +18,8 @@
 //   classic — the old look: #eaeaea on #000000 with xterm's stock palette.
 //
 // Dependency-free so it is unit-tested under node (test/term-theme.test.mjs).
+
+import { lookStorage } from './look-storage.js';
 
 export const THEME_KEY = 'webtmux-theme';
 export const FONT_WEIGHT_KEY = 'webtmux-font-weight';
@@ -227,36 +230,36 @@ function save(storage, key, value, isDefault) {
   } catch (e) {}
 }
 
-export function loadTheme(storage = globalThis.localStorage) {
+export function loadTheme(storage = lookStorage) {
   return normalizeTheme(load(storage, THEME_KEY));
 }
-export function saveTheme(name, storage = globalThis.localStorage) {
+export function saveTheme(name, storage = lookStorage) {
   const t = normalizeTheme(name);
   save(storage, THEME_KEY, t, t === THEME_DEFAULT);
   return t;
 }
 
-export function loadWeight(storage = globalThis.localStorage) {
+export function loadWeight(storage = lookStorage) {
   return normalizeWeight(load(storage, FONT_WEIGHT_KEY));
 }
-export function saveWeight(w, storage = globalThis.localStorage) {
+export function saveWeight(w, storage = lookStorage) {
   const v = normalizeWeight(w);
   save(storage, FONT_WEIGHT_KEY, v, v === WEIGHT_DEFAULT);
   return v;
 }
 
-export function loadSpacing(storage = globalThis.localStorage) {
+export function loadSpacing(storage = lookStorage) {
   const raw = load(storage, LETTER_SPACING_KEY);
   return raw == null ? SPACING_DEFAULT : clampSpacing(raw);
 }
-export function saveSpacing(n, storage = globalThis.localStorage) {
+export function saveSpacing(n, storage = lookStorage) {
   const v = clampSpacing(n);
   save(storage, LETTER_SPACING_KEY, v, v === SPACING_DEFAULT);
   return v;
 }
 
 // Everything a Terminal constructor needs from this module, for the current pick.
-export function lookOptions({ hideCursor = false, storage = globalThis.localStorage } = {}) {
+export function lookOptions({ hideCursor = false, storage = lookStorage } = {}) {
   const name = loadTheme(storage);
   return {
     theme: xtermTheme(name, { hideCursor }),

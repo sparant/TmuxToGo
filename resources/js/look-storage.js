@@ -1,0 +1,88 @@
+// lookStorage — a `storage` (getItem / setItem / removeItem) for the six look settings
+// (text size, theme, weight, letter spacing, font family, bottom bar), backed by the
+// view profile's `look` section of the StateStore instead of the browser's localStorage.
+// The modules that own those keys (font-size.js, term-theme.js, font-family.js,
+// bottom-bar.js) take an injectable `storage` whose default is this object, so no call
+// site changes.
+//
+// Until `look.migrated === 1` a read answers from the real localStorage (so the first paint
+// after the upgrade keeps this browser's look), unless the profile already holds a value for
+// that key (this page set it since, or another device did). Writes always go to the profile.
+// Any key that is not one of the six goes straight to localStorage.
+//
+// `migrateLook` copies this browser's existing values into the profile once, on the store's
+// first load: only keys present locally and absent in `look`, plus `migrated: 1`, in one
+// patchSection. The localStorage values are left in place.
+//
+// createLookStorage / migrateLook take the store and the local storage as arguments so
+// test/look-storage.test.mjs needs neither a page nor a server.
+//
+// Import cycle: the four modules import this file for their default `storage`, and this file
+// imports their key constants. The keys are therefore read lazily (lookKeys()), never at
+// module top level, so either side may be evaluated first.
+
+import { stateStore } from './state-store.js';
+import { FONT_SIZE_KEY } from './font-size.js';
+import { THEME_KEY, FONT_WEIGHT_KEY, LETTER_SPACING_KEY } from './term-theme.js';
+import { FONT_FAMILY_KEY } from './font-family.js';
+import { BOTTOM_BAR_KEY } from './bottom-bar.js';
+
+export const LOOK_SECTION = 'look';
+
+export function lookKeys() {
+  return [FONT_SIZE_KEY, THEME_KEY, FONT_WEIGHT_KEY, LETTER_SPACING_KEY, FONT_FAMILY_KEY, BOTTOM_BAR_KEY];
+}
+
+function realLocal() {
+  try { return globalThis.localStorage ?? null; } catch (e) { return null; }
+}
+
+function lookOf(store) {
+  try { return store.section(LOOK_SECTION); } catch (e) { return {}; }
+}
+
+function resolve(local) {
+  try { return typeof local === 'function' ? local() : local; } catch (e) { return null; }
+}
+
+export function createLookStorage({ store = stateStore, local = realLocal } = {}) {
+  const isLook = (key) => lookKeys().includes(key);
+  const fromLocal = (key) => { try { return resolve(local)?.getItem(key) ?? null; } catch (e) { return null; } };
+  return {
+    getItem(key) {
+      if (!isLook(key)) return fromLocal(key);
+      const look = lookOf(store);
+      if (look.migrated !== 1 && look[key] === undefined) return fromLocal(key);
+      const v = look[key];
+      return v == null ? null : String(v);
+    },
+    setItem(key, value) {
+      if (!isLook(key)) { try { resolve(local)?.setItem(key, value); } catch (e) { /* best-effort */ } return; }
+      store.patchSection(LOOK_SECTION, { [key]: String(value) });
+    },
+    removeItem(key) {
+      if (!isLook(key)) { try { resolve(local)?.removeItem(key); } catch (e) { /* best-effort */ } return; }
+      store.patchSection(LOOK_SECTION, { [key]: null });
+    },
+  };
+}
+
+// Returns whether a patch was made.
+export function migrateLook(store = stateStore, local = realLocal) {
+  const look = lookOf(store);
+  if (look.migrated === 1) return false;
+  const loc = resolve(local);
+  const partial = { migrated: 1 };
+  for (const key of lookKeys()) {
+    if (look[key] !== undefined) continue;
+    let v = null;
+    try { v = loc?.getItem(key) ?? null; } catch (e) { v = null; }
+    if (v != null) partial[key] = String(v);
+  }
+  store.patchSection(LOOK_SECTION, partial);
+  return true;
+}
+
+export const lookStorage = createLookStorage();
+
+stateStore.onFirstLoad(() => migrateLook(stateStore));

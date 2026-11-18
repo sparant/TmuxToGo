@@ -2,15 +2,17 @@
 // columns and rows fit in a region. Changing it is a RESIZE as far as tmux is
 // concerned: smaller text, more columns, a wider tmux window.
 //
-// A per-BROWSER preference, not a shared one, which is why it is not in the
-// StateStore 'renderer' section next to the mouse modes. Those describe how you
-// like to work and follow you to every browser; a text size describes the screen
-// in front of you. A laptop and a 4K monitor attached to the same tmux server want
-// different sizes, and a shared value would resize the other one's tmux windows
-// every time either was adjusted. So: plain localStorage, this browser only.
+// Belongs to the VIEW PROFILE (the `look` section of the StateStore blob, through
+// look-storage.js), not to the browser: a profile is per platform (iphone-default,
+// desktop-default), so it follows the screen class and survives a reinstall, and a
+// change on one device of the profile reaches the others. Two screens that need
+// different sizes (a laptop and a 4K monitor) use two profile names, because a
+// shared size resizes the other screen's tmux windows every time either is adjusted.
 //
 // Dependency-free on purpose, so it is unit-tested under node
 // (test/font-size.test.mjs).
+
+import { lookStorage } from './look-storage.js';
 
 export const FONT_SIZE_KEY = 'webtmux-font-size';
 export const FONT_SIZE_DEFAULT = 14;
@@ -27,7 +29,7 @@ export function clampFontSize(n) {
 
 // The size this browser picked, or null when it never picked one (so the default
 // applies). `storage` is injectable for tests.
-export function loadFontSize(storage = globalThis.localStorage) {
+export function loadFontSize(storage = lookStorage) {
   try {
     const raw = storage?.getItem(FONT_SIZE_KEY);
     if (raw == null || raw === '') return null;
@@ -40,7 +42,7 @@ export function loadFontSize(storage = globalThis.localStorage) {
 
 // Remember a size, or forget it (null) so the next page load goes back to the
 // default. Returns what was stored.
-export function saveFontSize(n, storage = globalThis.localStorage) {
+export function saveFontSize(n, storage = lookStorage) {
   try {
     if (n == null) { storage?.removeItem(FONT_SIZE_KEY); return null; }
     const v = clampFontSize(n);

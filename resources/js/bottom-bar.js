@@ -4,10 +4,10 @@
 // bar itself. It used to switch on by itself below 1024px wide, which put it on
 // top of a merely narrow desktop window; now it shows only when picked.
 //
-// A per-BROWSER preference, like the text size (font-size.js) and for the same
-// reason: it describes the screen in front of you. A phone wants the bar, the
-// laptop on the same tmux server does not. So: plain localStorage, this browser
-// only.
+// Belongs to the VIEW PROFILE (the `look` section, through look-storage.js), like the
+// text size (font-size.js): the profile is per platform, so a phone's profile keeps the
+// bar and a desktop's does not. Two screens of one platform that want different views
+// use two profile names.
 //
 // Both components listen for BOTTOM_BAR_EVENT on window; whoever flips the view
 // dispatches it (setBottomBar) and each side reacts — the bar shows or hides, the
@@ -16,11 +16,13 @@
 // Dependency-free on purpose, so it is unit-tested under node
 // (test/bottom-bar.test.mjs).
 
+import { lookStorage } from './look-storage.js';
+
 export const BOTTOM_BAR_KEY = 'webtmux-bottom-bar';
 export const BOTTOM_BAR_EVENT = 'webtmux-bottom-bar';
 
 // Whether this browser picked the bottom bar. `storage` is injectable for tests.
-export function loadBottomBar(storage = globalThis.localStorage) {
+export function loadBottomBar(storage = lookStorage) {
   try {
     return storage?.getItem(BOTTOM_BAR_KEY) === '1';
   } catch (e) {
@@ -28,7 +30,7 @@ export function loadBottomBar(storage = globalThis.localStorage) {
   }
 }
 
-export function saveBottomBar(on, storage = globalThis.localStorage) {
+export function saveBottomBar(on, storage = lookStorage) {
   try {
     if (on) storage?.setItem(BOTTOM_BAR_KEY, '1');
     else storage?.removeItem(BOTTOM_BAR_KEY);
@@ -37,7 +39,7 @@ export function saveBottomBar(on, storage = globalThis.localStorage) {
 
 // Persist the choice and tell both views (and the settings registry, which listens
 // for the same event: settings/sidebar.js `sidebar.bottomBar`).
-export function setBottomBar(on, target = globalThis.window, storage = globalThis.localStorage) {
+export function setBottomBar(on, target = globalThis.window, storage = lookStorage) {
   saveBottomBar(!!on, storage);
   target?.dispatchEvent(new CustomEvent(BOTTOM_BAR_EVENT, { detail: { on: !!on } }));
 }

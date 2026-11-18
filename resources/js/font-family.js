@@ -20,6 +20,8 @@
 // so its logic is unit-tested under node (test/font-family.test.mjs) against a
 // fake canvas.
 
+import { lookStorage } from './look-storage.js';
+
 export const FONT_FAMILY_KEY = 'webtmux-font-family';
 
 // The face webtmux ships inside its own binary (resources/fonts, @font-face in
@@ -97,11 +99,11 @@ export function fontStack(choice) {
   return lead.map(quoteFace).join(', ') + ', ' + FALLBACK_STACK;
 }
 
-export function loadFontFamily(storage = globalThis.localStorage) {
+export function loadFontFamily(storage = lookStorage) {
   try { return normalizeFontChoice(storage?.getItem(FONT_FAMILY_KEY)); } catch (e) { return ''; }
 }
 
-export function saveFontFamily(choice, storage = globalThis.localStorage) {
+export function saveFontFamily(choice, storage = lookStorage) {
   const c = normalizeFontChoice(choice);
   try {
     if (!c) storage?.removeItem(FONT_FAMILY_KEY);
