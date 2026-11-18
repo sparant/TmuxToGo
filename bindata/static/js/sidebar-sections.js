@@ -47,8 +47,8 @@ export function sectionTitle(section) {
 export const CAPTURES_TITLE = 'Captures';
 export function capturesEmpty(touch = false) {
   return touch
-    ? 'No captures yet. Add mark marks the line the cursor is on, capturing its window\'s buffer. Or open a window\'s scrollback reader (≣) to capture its buffer; in the reader, ⚑ marks the line you tapped, or the top one in view.'
-    : 'No captures yet. Add mark (or Ctrl+Alt+M) marks the line the cursor is on, capturing its window\'s buffer. Or open a window\'s scrollback reader (≣) to capture its buffer; in the reader, ⚑ (or m) marks the line you clicked.';
+    ? 'No captures yet. Capture copies the focused window\'s buffer into this list. Select text in a terminal and tap Mark to mark its line; in a window\'s scrollback reader (≣), ⚑ marks the line you tapped, or the top one in view.'
+    : 'No captures yet. Capture copies the focused window\'s buffer into this list. Select text and use Mark (or Ctrl+Alt+M) to mark its line; in a window\'s scrollback reader (≣), ⚑ (or m) marks the line you clicked.';
 }
 
 // What the state's `sidebarSection` says: null while the sidebar is closed, 'all' while

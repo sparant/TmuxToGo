@@ -94,7 +94,7 @@ import { clientStore } from './client-store.js';
 import { READ_ONLY_NOTICE } from './write-guard.js';
 import { copyBuffers } from './copy-buffer-store.js';
 import { copyTextLater } from './clipboard.js';
-import { touchBubble, isCoarsePointer } from './touch-bubble.js';
+import { touchBubble, findBubble, isCoarsePointer } from './touch-bubble.js';
 import { openPasteBox } from './paste-box.js';
 import { SOURCE, syncGlows } from './preview-glow.js';
 import { installPreviewDismiss } from './preview-dismiss.js';
@@ -2061,16 +2061,85 @@ export class SplitManager {
       this.showNotice(msg.error || 'The line could not be marked.');
       return;
     }
-    const paneId = msg.info?.paneId || '';
-    // A capture of the pane, taken now, holds the line, and the mark is found in
-    // it — whatever the pane does next (a full-screen program redrawing itself
-    // takes the line away). It is listed, closed, with the mark under it.
+    this._markLive({ windowId, title, paneId: msg.info?.paneId || '', lines: msg.lines, prefix: true });
+  }
+
+  // Mark a line of a live window: a capture of the pane, taken now, holds the line,
+  // and the mark is found in it — whatever the pane does next (a full-screen program
+  // redrawing itself takes the line away). It is listed, closed, with the mark
+  // under it. lines: the marked line last, its context above it.
+  _markLive({ windowId, title, paneId = '', lines, prefix = false }) {
     const cap = this.openReader({ windowId, paneId, title }, { focus: false, shelf: true });
     const m = this.marks.add(newMark({
-      windowId, paneId, title, lines: msg.lines, prefix: true, cap: cap?.capKey || '',
+      windowId, paneId, title, lines, prefix, cap: cap?.capKey || '',
     }));
     if (cap) cap._heldMark = m.id;
     this.showNotice(`Marked: ${m.text.trim() || '(a blank line)'} — ${chord('G')} lists your marks.`);
+    return m;
+  }
+
+  // Mark the line at buffer row `row` of a live view (the selection's first line, a
+  // find's current match). True when it was marked.
+  markUnitRow(unit, row) {
+    const windowId = unit?.layout?.activeWindowId;
+    const lines = windowId && unit.markLinesAt?.(row);
+    if (!lines?.length) return false;
+    const win = (unit.layout?.windows || []).find((w) => w.id === windowId);
+    const title = win ? windowTitle(this.logicalSession(unit), win.index, win.name) : windowId;
+    this._markLive({ windowId, title, lines });
+    return true;
+  }
+
+  // The Captures panel's Capture: a copy of the focused window's buffer, listed
+  // closed in the panel (the way a mark's capture is), without leaving it.
+  captureHere() {
+    const unit = this.focusedUnit;
+    const id = unit?.layout?.activeWindowId;
+    if (!unit || !id) { this.showNotice('No window to capture yet.'); return null; }
+    const win = (unit.layout?.windows || []).find((w) => w.id === id);
+    const title = win ? windowTitle(this.logicalSession(unit), win.index, win.name) : id;
+    const cap = this.openReader({ windowId: id, title }, { focus: false, shelf: true });
+    if (cap) this.showNotice(`Captured: ${title}`);
+    return cap;
+  }
+
+  // ---- the bubble at a find's current match ------------------------------------
+  //
+  // One bubble with [Mark], anchored at the current match: it moves with next / prev
+  // and goes when the find does. Live windows reveal a match by scrolling tmux's copy
+  // mode, which draws a moment later, so the screen is looked at again a few times
+  // for the row that shows the match.
+  _syncFindBubble() {
+    const f = this.find;
+    const cur = f?.current;
+    const want = this._findShown && cur && (isCoarsePointer() || this.hosted);
+    const key = want ? `${this.findReader ? this.findReader.id : this.units.indexOf(this.focusedUnit)}|${f.query}|${cur.line}:${cur.col}` : '';
+    if (key === this._fbKey) return;
+    this._fbKey = key;
+    clearTimeout(this._fbTimer);
+    if (!key) { findBubble.hide(); return; }
+    this._placeFindBubble(key, 0);
+  }
+
+  _placeFindBubble(key, attempt) {
+    if (key !== this._fbKey) return;
+    const f = this.find;
+    const cur = f?.current;
+    const reader = this.findReader;
+    const unit = this.focusedUnit;
+    const p = cur && (reader ? reader.findPoint(cur) : f.buffer && unit?.findPoint?.(f.buffer.lines, cur));
+    if (!p) {
+      findBubble.hide();
+      if (attempt < 8) this._fbTimer = setTimeout(() => this._placeFindBubble(key, attempt + 1), 200);
+      return;
+    }
+    findBubble.show({
+      x: p.x, y: p.y, sticky: true, label: 'Mark the line of the current match',
+      items: [{ label: 'Mark', action: 'mark', onTap: () => {
+        if (reader) { reader.markHere(); return 'Marked'; }
+        return this.markUnitRow(unit, p.row) ? 'Marked' : '';
+      } }],
+    });
   }
 
   // The reader a mark is shown in: its capture, when it has one in this page;
@@ -3440,7 +3509,7 @@ export class SplitManager {
           this.toolbar.copyMode = true;
         }
       },
-      onChange: () => { this.syncActiveFind(); this.toolbar?.requestUpdate(); this._hostFindChanged(); },
+      onChange: () => { this.syncActiveFind(); this.toolbar?.requestUpdate(); this._hostFindChanged(); this._syncFindBubble(); },
     });
     this._findKey = '';
     this._activeFind = [];
@@ -3476,6 +3545,7 @@ export class SplitManager {
     const u = this.focusedUnit;
     const pinned = f?.query ? !!this.pins?.find(f) : false;
     const target = this.findReader ? `r${this.findReader.id}` : this.units.indexOf(u);
+    this._syncFindBubble();
     const key = visible && f?.query && !pinned
       ? `${target}|${f.caseSensitive ? 1 : 0}${f.regex ? 1 : 0}|${f.query}` : '';
     if (key === this._activeFindKey) return;

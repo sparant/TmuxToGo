@@ -124,7 +124,7 @@ async function main() {
   await longPress(await cellPoint(row, 4));
   check('a long-press selects the word under the finger', (await selection()) === 'HELLO-WORLD-123', JSON.stringify(await selection()));
   let b = await bubble();
-  check('the bubble offers Copy and Paste', !!b && b.actions.join() === 'copy,paste', JSON.stringify(b));
+  check('the bubble offers Copy, Mark and Paste', !!b && b.actions.join() === 'copy,mark,paste', JSON.stringify(b));
   check('a hold that never moved did not enter copy mode', (await inCopy()) === false);
   await tapSelector('.wt-touch-bubble button[data-action=copy]');
   check('Copy puts the selection on the clipboard', (await clip()) === 'HELLO-WORLD-123', JSON.stringify(await clip()));

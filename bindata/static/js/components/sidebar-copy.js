@@ -474,14 +474,14 @@ export class SidebarCopy {
   renderMarksSection(groups, { placed = 0, alone = false } = {}) {
     const n = (this.host.marks || []).length;
     const any = groups.length || placed;
-    // Add mark: the line the cursor is on in the focused window (⌃⌥M, markHere) — the
-    // way to set a mark without a keyboard. The new mark is listed here at once.
+    // Capture: a copy of the focused window's buffer, listed here at once — the way to
+    // take one without a keyboard. (Marks are set from the selection menu, or ⌃⌥M.)
     const addMark = html`<button
-      class="mode-btn add-mark-btn"
-      @mouseenter=${(ev) => this.tip.enter(ev, 'Mark the line the cursor is on in the focused window.\nThe window\'s buffer is captured with it, so the line stays findable.')}
+      class="mode-btn capture-btn"
+      @mouseenter=${(ev) => this.tip.enter(ev, 'Capture the focused window\'s buffer.\nIt is listed here: open it to read, search and mark its lines.')}
       @mouseleave=${() => this.tip.leave()}
-      @click=${() => { this.tip.leave(); this.mgr?.markHere(); }}
-    >Add mark</button>`;
+      @click=${() => { this.tip.leave(); this.mgr?.captureHere(); }}
+    >Capture</button>`;
     return html`
       <h3 class="marks-h">${alone ? CAPTURES_TITLE : 'Marks'}${n ? html`<span class="mcount">${n}</span>` : ''}${
         this.host._peeking && this.host._peekTag && this.host._peekTag !== COPY_PEEK_TAG
@@ -504,7 +504,7 @@ export class SidebarCopy {
         <div class="actions">${addMark}</div>
       ` : html`
         <div class="mempty">${keyHints() ? html`No marks yet. ${kbd('M')} marks the line the cursor is on — or, in a
-          scrollback reader (≣), the line you clicked (<kbd>m</kbd> there too).` : 'No marks yet. Add mark marks the line the cursor is on — or, in a scrollback reader (≣), ⚑ marks the line you tapped.'}</div>
+          scrollback reader (≣), the line you clicked (<kbd>m</kbd> there too).` : 'No marks yet. Select text and tap Mark to mark its line — or, in a scrollback reader (≣), ⚑ marks the line you tapped.'}</div>
         <div class="actions">${addMark}</div>
       `}
     `;

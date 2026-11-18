@@ -144,6 +144,37 @@ export function logicalLines(rowCount, row) {
   return { lines: lines.map(trimEnd), starts };
 }
 
+// The logical lines of a buffer up to the one that holds row `at`, trimmed to the
+// marked line and its MARK_CONTEXT lines above it — what newMark takes. Null when
+// there is no such row.
+export function markLinesAt(rowCount, row, at) {
+  const { lines, starts } = logicalLines(rowCount, row);
+  let i = starts.length - 1;
+  while (i > 0 && starts[i] > at) i--;
+  if (i < 0 || at < 0 || at >= rowCount) return null;
+  return lines.slice(Math.max(0, i - MARK_CONTEXT), i + 1);
+}
+
+// Which row of the screen shows buffer line `line` of a find's buffer? The find's
+// matches are rows of tmux's buffer; the screen (tmux's copy mode, scrolled to
+// the match) shows a window of it. `screen` is the rows' text, `buf` the buffer's
+// rows. A row equal to the buffer's row, with the rows above it equal too, wins;
+// -1 when none shows it.
+export function screenRowOf(screen, buf, line) {
+  const want = trimEnd(buf[line]);
+  if (!want) return -1;
+  let best = -1, bestScore = -1;
+  for (let r = 0; r < screen.length; r++) {
+    if (trimEnd(screen[r]) !== want) continue;
+    let score = 0;
+    for (let k = 1; k <= 3 && r - k >= 0 && line - k >= 0; k++) {
+      if (trimEnd(screen[r - k]) === trimEnd(buf[line - k])) score++; else break;
+    }
+    if (score > bestScore) { best = r; bestScore = score; }
+  }
+  return best;
+}
+
 // The marks, kept in the shared StateStore (section 'marks'). onChange runs on
 // every local change — the SplitManager writes it through and repaints.
 export class MarkStore {

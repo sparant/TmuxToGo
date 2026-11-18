@@ -584,6 +584,19 @@ export class ReaderView {
     if (y >= 0 && y < t.rows) this._pointRow = t.buffer.active.viewportY + y;
   }
 
+  // Where a find's current match is on screen ({ x, y } in client pixels), or null
+  // while it is scrolled out of view.
+  findPoint(match) {
+    const t = this.terminal;
+    const screen = this._termEl?.querySelector('.xterm-screen');
+    if (!t || !screen || !match || !this._loaded) return null;
+    const r = match.line - t.buffer.active.viewportY;
+    if (r < 0 || r >= t.rows) return null;
+    const box = screen.getBoundingClientRect();
+    if (!box.height) return null;
+    return { x: box.left + ((match.col + 0.5) / t.cols) * box.width, y: box.top + ((r + 0.5) / t.rows) * box.height };
+  }
+
   // Mark the current line — or unmark it, when it is marked.
   markHere() {
     if (!this.terminal || !this._loaded || !this.marks) return;

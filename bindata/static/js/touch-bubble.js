@@ -51,7 +51,7 @@ class TouchBubble {
   // items: [{ label, onTap }] — onTap runs inside the tap, so it may use the
   // clipboard. Returning a string from onTap shows it in the bubble for a moment
   // ("Copied") before it closes. `ttl` closes the bubble by itself after ms.
-  show({ x, y, items, ttl = 0, label = '' }) {
+  show({ x, y, items, ttl = 0, label = '', sticky = false }) {
     this.hide();
     const doc = globalThis.document;
     if (!doc?.body || !items?.length) return;
@@ -87,7 +87,8 @@ class TouchBubble {
     el.style.left = `${left}px`;
     el.style.top = `${top}px`;
     // Armed on the next tick, so the touch that opened the bubble does not close it.
-    setTimeout(() => {
+    if (sticky) el.dataset.sticky = '1';   // stays until hide(): a find's mark bubble
+    else setTimeout(() => {
       if (this.el !== el) return;
       doc.addEventListener('touchstart', this._onOutside, true);
       doc.addEventListener('mousedown', this._onOutside, true);
@@ -122,6 +123,9 @@ class TouchBubble {
 }
 
 export const touchBubble = new TouchBubble();
+// The bubble at a find's current match (a second one, so it never replaces — or is
+// closed by — the selection's).
+export const findBubble = new TouchBubble();
 
 // Is this a touch-first device? Used to keep touch-only prompts off desktops.
 export function isCoarsePointer() {

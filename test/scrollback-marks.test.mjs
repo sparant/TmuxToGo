@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   lineHash, newMark, resolveMarks, logicalLines, MarkStore, MARK_CONTEXT, MAX_MARKS,
-  capKey, seesMark, inPageCapture,
+  capKey, seesMark, inPageCapture, markLinesAt, screenRowOf,
 } from '../resources/js/scrollback-marks.js';
 
 const buf = (n, f = (i) => `line ${i}`) => Array.from({ length: n }, (_, i) => f(i));
@@ -115,4 +115,26 @@ test('only a mark of this page\'s capture goes with its capture', () => {
   assert.equal(inPageCapture(newMark({ windowId: '@1', lines: ['x'], cap: 'tabA:1' }), 'tabA'), true);
   assert.equal(inPageCapture(newMark({ windowId: '@1', lines: ['x'], cap: 'tabB:1' }), 'tabA'), false);
   assert.equal(inPageCapture(newMark({ windowId: '@1', lines: ['x'] }), 'tabA'), false);
+});
+
+test('markLinesAt: the logical line holding a row, with its context, wrapped rows joined', () => {
+  const rows = ['a', 'b', 'c1', 'c2', 'd'];
+  const wrapped = [false, false, false, true, false];
+  const at = (i) => ({ text: rows[i], wrapped: wrapped[i] });
+  assert.deepEqual(markLinesAt(5, at, 3), ['a', 'b', 'c1c2']);
+  assert.deepEqual(markLinesAt(5, at, 2), ['a', 'b', 'c1c2']);
+  assert.deepEqual(markLinesAt(5, at, 0), ['a']);
+  assert.equal(markLinesAt(5, at, 9), null);
+  const m = newMark({ windowId: '@1', lines: markLinesAt(5, at, 4) });
+  assert.equal(m.text, 'd');
+});
+
+test('screenRowOf: the screen row showing a buffer row; context breaks ties; -1 when not shown', () => {
+  const buf = ['x', 'dup', 'y', 'dup', 'z'];
+  assert.equal(screenRowOf(['y', 'dup', 'z'], buf, 3), 1);
+  assert.equal(screenRowOf(['x', 'dup', 'q', 'dup'], buf, 1), 1);
+  assert.equal(screenRowOf(['x', 'dup', 'y', 'dup'], buf, 3), 3);
+  assert.equal(screenRowOf(['nothing here'], buf, 3), -1);
+  assert.equal(screenRowOf(['', 'a'], ['', 'a'], 0), -1, 'a blank row names nothing');
+  assert.equal(screenRowOf(['hello   '], ['hello'], 0), 0, 'trailing blanks do not matter');
 });

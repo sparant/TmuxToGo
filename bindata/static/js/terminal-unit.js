@@ -40,6 +40,7 @@ import { TwoFingerGesture, PINCH_STEP_PX } from './terminal-pan.js';
 import { PanView } from './pan-chip.js';
 import { HOLD_MS, movedPastSlop, wordAt, touchFlushBand } from './touch-select.js';
 import { touchBubble, isCoarsePointer } from './touch-bubble.js';
+import { markLinesAt, screenRowOf } from './scrollback-marks.js';
 import { LinkHealth, LIVE, LOST } from './link-health.js';
 import { reviveAction, STUCK_CONNECTING_MS, REVIVE_PROBE_MS } from './link-status.js';
 import { HighlightLayer } from './highlight-layer.js';
@@ -980,6 +981,7 @@ export class TerminalUnit {
       const has = !!t?.getSelection?.();
       const items = [];
       if (has) items.push({ label: 'Copy', action: 'copy', onTap: () => this._touchCopy() });
+      if (has) items.push({ label: 'Mark', action: 'mark', onTap: () => this._touchMark() });
       items.push({ label: 'Paste', action: 'paste', onTap: () => {
         this._touchDismissSelection();
         globalThis.splitManager?.pasteFromClipboard?.(this);
@@ -989,6 +991,40 @@ export class TerminalUnit {
     // A copy-mode entry made during the drag can wipe the selection a few tens of
     // ms after it; let that land and repair it before offering.
     setTimeout(offer, 120);
+  }
+
+  // [Mark]: the line the selection starts on.
+  _touchMark() {
+    const sel = this.terminal?.getSelectionPosition?.();
+    const row = sel ? sel.start.y : -1;
+    const ok = row >= 0 && globalThis.splitManager?.markUnitRow?.(this, row);
+    if (ok) this._touchDismissSelection();
+    return ok ? 'Marked' : '';
+  }
+
+  // The marked line at buffer row `row` and its context (scrollback-marks.js markLinesAt).
+  markLinesAt(row) {
+    const buf = this.terminal?.buffer?.active;
+    if (!buf) return null;
+    return markLinesAt(buf.length, (i) => {
+      const line = buf.getLine(i);
+      return { text: line?.translateToString(!buf.getLine(i + 1)?.isWrapped) || '', wrapped: !!line?.isWrapped };
+    }, row);
+  }
+
+  // Where a find's current match is on screen: { row (buffer row), x, y } (client
+  // pixels, the match's first character), or null while it is not shown.
+  findPoint(bufLines, match) {
+    const t = this.terminal;
+    const buf = t?.buffer?.active;
+    if (!buf || !match) return null;
+    const screen = [];
+    for (let i = 0; i < t.rows; i++) screen.push(this._lineText(i));
+    const r = screenRowOf(screen, bufLines, match.line);
+    if (r < 0) return null;
+    const box = this._xtermScreen()?.getBoundingClientRect();
+    if (!box) return null;
+    return { row: buf.viewportY + r, x: box.left + ((match.col + 0.5) / t.cols) * box.width, y: this._yForRow(r) };
   }
 
   // [Copy]: inside the tap, so the clipboard write is allowed.

@@ -71,7 +71,7 @@ const look = (page) => page.evaluate(() => {
     windows: vis('.window-tab[data-win]'), sessions: vis('.session-tab'),
     marksH: vis('.marks-h'), marksTitle: sr.querySelector('.marks-h')?.textContent?.trim() || '', marks: vis('.mark-row'), marksEmpty: [...sr.querySelectorAll('.mempty')].map((e) => e.textContent.trim()).join(' '),
     clip: vis('.clipboard'), clipH: vis('.clip-h'), clipEmpty: sr.querySelector('.section-empty')?.textContent || '',
-    view: vis('.view-row'), addMark: vis('.add-mark-btn'), keyHints: vis('.mkeys') || [...sr.querySelectorAll('.note kbd, .mempty kbd')].some((e) => e.getBoundingClientRect().width > 0),
+    view: vis('.view-row'), capture: vis('.capture-btn'), keyHints: vis('.mkeys') || [...sr.querySelectorAll('.note kbd, .mempty kbd')].some((e) => e.getBoundingClientRect().width > 0),
     hosted: document.documentElement.hasAttribute('data-wt-hosted'),
     box: { x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) },
   };
@@ -101,19 +101,20 @@ async function fullCase(browser, errors) {
       check('full screen, marks: no section heading twice (the head says Captures)', !l.marksH, JSON.stringify(l));
       if (allEmpty) {
         check('full screen, marks: the empty state ("No captures yet", how to capture and to mark, on touch the reader\'s ⚑ and no chord)',
-          /No captures yet/.test(l.marksEmpty) && /reader \(≣\)/.test(l.marksEmpty) && /⚑/.test(l.marksEmpty) && !/Ctrl|Alt/.test(l.marksEmpty), l.marksEmpty);
+          /No captures yet/.test(l.marksEmpty) && /Capture copies/.test(l.marksEmpty) && /Mark/.test(l.marksEmpty) && /⚑/.test(l.marksEmpty) && !/Ctrl|Alt/.test(l.marksEmpty), l.marksEmpty);
       }
       await page.screenshot({ path: '/src/screenshots/verify/sidebar-section-marks.png' });
-      check('full screen, marks: an Add mark button, and no keystroke hints in the app on touch', l.addMark && l.hosted && !l.keyHints, JSON.stringify(l));
-      const before = await page.evaluate(() => window.splitManager.marks?.marks?.length || 0);
-      const box = await page.evaluate(() => { const b = window.splitManager.sidebar.shadowRoot.querySelector('.add-mark-btn'); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+      check('full screen, marks: a Capture button, and no keystroke hints in the app on touch', l.capture && l.hosted && !l.keyHints, JSON.stringify(l));
+      const before = await page.evaluate(() => window.splitManager.captures?.length || 0);
+      const box = await page.evaluate(() => { const b = window.splitManager.sidebar.shadowRoot.querySelector('.capture-btn'); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
       if (box) await page.touchscreen.tap(box.x, box.y);
       await sleep(2500);
-      const after = await page.evaluate(() => window.splitManager.marks?.marks?.length || 0);
+      const after = await page.evaluate(() => window.splitManager.captures?.length || 0);
       const l2 = await look(page);
-      check('full screen, marks: tapping Add mark marks a line; it is listed, the panel still open on Captures', after === before + 1 && l2.open && l2.section === 'marks' && l2.marks, JSON.stringify({ before, after, l2 }));
+      const rows = await page.evaluate(() => window.splitManager.sidebar.shadowRoot.querySelectorAll('.cap-row').length);
+      check('full screen, marks: tapping Capture adds a capture; it is listed, the panel still open on Captures', after === before + 1 && rows >= 1 && l2.open && l2.section === 'marks' && !/No captures yet/.test(l2.marksEmpty), JSON.stringify({ before, after, rows, l2 }));
       await page.screenshot({ path: '/src/screenshots/verify/sidebar-section-marks-added.png' });
-      await page.evaluate(() => { for (const m of [...(window.splitManager.marks?.marks || [])]) window.splitManager.removeMark?.(m.id); });
+      await page.evaluate(() => { for (const m of [...(window.splitManager.marks?.marks || [])]) window.splitManager.removeMark?.(m.id); for (const c of [...(window.splitManager.captures || [])]) window.splitManager.deleteCapture?.(`cap:${c.id}`); });
       await sleep(300);
     }
     if (section === 'clipboard') {
