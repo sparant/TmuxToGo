@@ -9,6 +9,7 @@
 //                             { type: 'profile', profile, layout }   (after each setProfile)
 //                             { type: 'openSettings', group }   (feature openSettings)
 //                             { type: 'paste', text }   (feature compose, profile pasteToHost)
+//                             { type: 'find' }   (feature hostFind, profile hostFind)
 //   app → page, after load    window.webtmuxHost.setProfile(p)
 //                             window.webtmuxHost.command(name, args) → true | false
 //                             window.webtmuxHost.getProfile() / getLayout()
@@ -150,6 +151,11 @@ export const VIEW_COMMANDS = Object.freeze(['setAway', 'viewsAway']);
 // profile.pasteToHost and the `paste` message come with it).
 export const COMPOSE_FEATURE = 'compose';
 export const COMPOSE_COMMANDS = Object.freeze(['pasteDraft']);
+// With a host-find source: a host draws the find field itself and drives the page's find
+// in scrollback (README § Host bridge, "Find driven by the host"): the commands, state.find,
+// the profile field hostFind and the `find` message.
+export const HOST_FIND_FEATURE = 'hostFind';
+export const HOST_FIND_COMMANDS = Object.freeze(['findOpen', 'findSet', 'findNext', 'findPrev', 'findClose']);
 // At most this many blocked rectangles are kept (the first ones that are valid).
 export const MAX_BLOCKED = 8;
 const SIDES = ['top', 'right', 'bottom', 'left'];
@@ -202,13 +208,17 @@ function rect(r) {
 //
 // `compose` (the page has the compose feature) adds the field pasteToHost: only `true`
 // sends the page's paste actions to the host (the `paste` message).
-export function normalizeProfile(p, settingsGroups = null, { views = false, compose = false } = {}) {
+//
+// `hostFind` (the page has the hostFind feature) adds the field hostFind: only `true` sends
+// the page's own ways to find (⌃⌥S, the tools' Find) to the host (the `find` message).
+export function normalizeProfile(p, settingsGroups = null, { views = false, compose = false, hostFind = false } = {}) {
   const out = normalizeProfileV2(p);
   if (views) out.focusView = isObj(p) && p.focusView === true;
   // The host's instance id (scope of the one-window-one-view rule; view-identity.js
   // pageScope): kept when well formed, else null (the page then uses one scope per host).
   if (views) out.instance = isObj(p) && typeof p.instance === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(p.instance) ? p.instance : null;
   if (compose) out.pasteToHost = isObj(p) && p.pasteToHost === true;
+  if (hostFind) out.hostFind = isObj(p) && p.hostFind === true;
   if (Array.isArray(settingsGroups)) {
     const asked = isObj(p) && Array.isArray(p.hostSettings) ? p.hostSettings : [];
     out.hostSettings = settingsGroups.filter((g) => asked.includes(g));
@@ -307,14 +317,15 @@ export function findHandler(win) {
 // page's hostInput flag the profile sets.
 export function createHostBridge({
   handler, init = null, schedule = (fn) => setTimeout(fn, 16), root = null, panels = null, input = null, flag = hostInput,
-  settings = null, theme = null, views = null, compose = false,
+  settings = null, theme = null, views = null, compose = false, hostFind = false,
 }) {
   let manager = null;
   // The registry's group ids, or null without a registry (no hostSettings field then).
   const settingsGroups = settings ? settings.groups.map((g) => g.id) : null;
   const viewsOn = typeof views === 'function';
   const composeOn = compose === true;
-  let profile = normalizeProfile(isObj(init) ? init.profile : null, settingsGroups, { views: viewsOn, compose: composeOn });
+  const findOn = hostFind === true;
+  let profile = normalizeProfile(isObj(init) ? init.profile : null, settingsGroups, { views: viewsOn, compose: composeOn, hostFind: findOn });
   // The state, with the views' counts when there is a views source (state.views).
   const stateNow = () => {
     const st = readState(manager, panels, input);
@@ -322,6 +333,12 @@ export function createHostBridge({
       let v = null;
       try { v = views(manager); } catch { v = null; }
       st.views = isObj(v) ? copy(v) : null;
+    }
+    // Feature hostFind: the find in scrollback as the host draws it.
+    if (findOn) {
+      let f = null;
+      try { f = typeof manager?.hostFindState === 'function' ? manager.hostFindState() : null; } catch { f = null; }
+      st.find = isObj(f) ? copy(f) : null;
     }
     return st;
   };
@@ -473,7 +490,8 @@ export function createHostBridge({
     // blocked need the panel host (always there on the real page).
     const hello = {
       type: 'hello', bridge: BRIDGE_VERSION,
-      commands: [...COMMANDS, ...(settings ? SETTINGS_COMMANDS : []), ...(composeOn ? COMPOSE_COMMANDS : []), ...(viewsOn ? VIEW_COMMANDS : [])],
+      commands: [...COMMANDS, ...(settings ? SETTINGS_COMMANDS : []), ...(composeOn ? COMPOSE_COMMANDS : []), ...(viewsOn ? VIEW_COMMANDS : []),
+        ...(findOn ? HOST_FIND_COMMANDS : [])],
     };
     hello.features = FEATURES.filter((f) => panels || !PANEL_FEATURES.includes(f));
     if (settings) hello.features.push(SETTINGS_FEATURE, OPEN_SETTINGS_FEATURE);
@@ -484,6 +502,7 @@ export function createHostBridge({
       lastTheme = JSON.stringify(t);
     }
     if (composeOn) hello.features.push(COMPOSE_FEATURE);
+    if (findOn) hello.features.push(HOST_FIND_FEATURE);
     if (viewsOn) {
       hello.features.push(VIEWS_FEATURE, VIEW_RETURN_FEATURE, VIEW_AWAY_FEATURE, VIEW_SWAP_FEATURE);
       hello.view = typeof manager?.viewId === 'string' ? manager.viewId : null;
@@ -560,7 +579,7 @@ export function createHostBridge({
     // non-object.
     setProfile(p) {
       if (!isObj(p)) return false;
-      profile = normalizeProfile(p, settingsGroups, { views: viewsOn, compose: composeOn });
+      profile = normalizeProfile(p, settingsGroups, { views: viewsOn, compose: composeOn, hostFind: findOn });
       applyProfile();
       // Echo what was applied (never before hello, which carries the profile itself).
       if (announced) post({ type: 'profile', profile: copy(profile), layout: layoutEcho() });
@@ -715,6 +734,22 @@ export function createHostBridge({
           // ids, null for the primary view (this page's own is ignored).
           if (!viewsOn || !Array.isArray(args) || typeof manager.markViewsAway !== 'function') return false;
           return manager.markViewsAway(args) === true;
+        // Feature hostFind: the page's find in scrollback, driven by the host's own field.
+        case 'findOpen':
+          if (!findOn || typeof manager.hostFindOpen !== 'function') return false;
+          return manager.hostFindOpen() === true;
+        case 'findSet': {
+          if (!findOn || !isObj(args) || typeof args.query !== 'string' || typeof manager.hostFindSet !== 'function') return false;
+          return manager.hostFindSet({ query: args.query, caseSensitive: args.caseSensitive === true, regex: args.regex === true }) === true;
+        }
+        case 'findNext':
+        case 'findPrev':
+          // Next is the page's ⏎ (the next older match, up); Prev its ⇧⏎. Both wrap.
+          if (!findOn || typeof manager.hostFindStep !== 'function') return false;
+          return manager.hostFindStep(name === 'findNext' ? -1 : 1) === true;
+        case 'findClose':
+          if (!findOn || typeof manager.hostFindClose !== 'function') return false;
+          return manager.hostFindClose() === true;
         case 'pasteDraft':
           // Feature compose: the host's draft as one paste into the focused pane (the
           // paste path's rules; the clipboard list is not told).
@@ -764,6 +799,19 @@ export function createHostBridge({
         return isObj(v) && typeof v.text === 'string' ? { kind: v.kind === 'reader' ? 'reader' : 'terminal', text: v.text } : null;
       } catch { return null; }
     },
+
+    // A page entry point to find (⌃⌥S, the tools' Find; feature hostFind): posted to the
+    // host as { type: 'find' }, and true, only when the profile asks (hostFind) once hello
+    // has gone; false otherwise, and the page opens its own find field as before.
+    findRequested() {
+      if (!findOn || !announced || !profile.hostFind) return false;
+      post({ type: 'find' });
+      return true;
+    },
+
+    // The host-driven find changed (a read answered, a step, open or close): the state
+    // message carries it on the next frame.
+    findChanged() { scheduleState(); },
 
     // A paste action of the page (feature compose): posted to the host, and true, only
     // when the profile asks (pasteToHost) once hello has gone; false otherwise, and the
@@ -843,6 +891,8 @@ export function installHostBridge(win = globalThis) {
     views: (m) => (typeof m?.viewsState === 'function' ? m.viewsState() : null),
     // The host's compose bar (SplitManager pasteDraft, hostClips, hostClip, hostViewText).
     compose: true,
+    // The host's find field (SplitManager hostFindOpen/Set/Step/Close/State).
+    hostFind: true,
   });
   // A look applied (split-manager.js _applyLook: the menu, setSetting, the storage
   // event below) may have changed the theme.
@@ -871,6 +921,12 @@ export function installHostBridge(win = globalThis) {
   // host's compose bar when its profile asks, and the page does not paste.
   win.addEventListener?.('webtmux-host-paste', (ev) => {
     if (bridge.pasteToHost(ev?.detail?.text ?? null)) ev.preventDefault?.();
+  });
+  // The find the host drives changed: the state follows. A page entry point to find:
+  // to the host when its profile asks (hostFind), and the page draws no field.
+  win.addEventListener?.('webtmux-host-find', () => bridge.findChanged());
+  win.addEventListener?.('webtmux-host-find-request', (ev) => {
+    if (bridge.findRequested()) ev.preventDefault?.();
   });
   const api = {
     version: BRIDGE_VERSION,

@@ -1968,7 +1968,7 @@ export class SplitManager {
     }
     if (reader !== this.findReader || !this.find?.buffer) return;
     this.find.invalidate();
-    if (this.find.query && this.toolbar?.findVisible) this.find.refresh();
+    if (this.find.query && this._findShown) this.find.refresh();
   }
 
   onReaderData(msg) {
@@ -3436,7 +3436,7 @@ export class SplitManager {
           this.toolbar.copyMode = true;
         }
       },
-      onChange: () => { this.syncActiveFind(); this.toolbar?.requestUpdate(); },
+      onChange: () => { this.syncActiveFind(); this.toolbar?.requestUpdate(); this._hostFindChanged(); },
     });
     this._findKey = '';
     this._activeFind = [];
@@ -3468,7 +3468,7 @@ export class SplitManager {
   // Closed (×, or Esc back to a normal-mode prompt), the marks go with it.
   syncActiveFind() {
     const f = this.find;
-    const visible = !!this.toolbar?.findVisible;
+    const visible = this._findShown;
     const u = this.focusedUnit;
     const pinned = f?.query ? !!this.pins?.find(f) : false;
     const target = this.findReader ? `r${this.findReader.id}` : this.units.indexOf(u);
@@ -3527,7 +3527,7 @@ export class SplitManager {
     this._findKey = key;
     if (!had) return;  // first sighting: nothing held yet to be wrong about
     this.find.invalidate();
-    if (this.find.query && this.toolbar?.findVisible) this.find.refresh();
+    if (this.find.query && this._findShown) this.find.refresh();
   }
 
   // A TmuxFindData frame. Decoded here (the same byte path as the download) and
@@ -3544,11 +3544,98 @@ export class SplitManager {
 
   // ⌃⌥S: open the find bar and put the keyboard in it. Pressed again while the
   // field already has the keyboard, it closes — the same toggle every other
-  // chord here is.
+  // chord here is. A host that draws find itself (bridge feature hostFind, profile
+  // hostFind) is asked instead and the page draws nothing.
   toggleFind() {
+    if (this.requestFind()) return;
     if (!this.toolbar) return;
     if (this.toolbar.findFocused()) this.closeFind();
     else settings.run('tools.find');   // the tools menu's Find (settings/tools.js)
+  }
+
+  // ---- find driven by a host (bridge feature hostFind) ------------------------
+  //
+  // A native host draws its own find field (the iPhone app's compose bar in find
+  // mode) and drives the same FindSession through these: no toolbar row, tray or
+  // find field of the page appears. Matches are highlighted and revealed as the
+  // page's own find does (tmux copy mode on the match, or a reader scrolled to it),
+  // inside the terminal area the host's profile leaves. Closing clears the query
+  // and its highlight and returns the pane to its live screen.
+
+  // The find's highlight and re-reads are live: the page's field is up, or a host drives it.
+  get _findShown() { return !!this.toolbar?.findVisible || !!this._hostFind; }
+
+  // A page entry point to find (⌃⌥S, the tools' Find): handed to a host that draws
+  // find itself. True when the host took it (the window event was cancelled).
+  requestFind() {
+    const win = globalThis;
+    if (!this.hosted || typeof win.dispatchEvent !== 'function' || typeof win.CustomEvent !== 'function') return false;
+    const ev = new win.CustomEvent('webtmux-host-find-request', { cancelable: true });
+    win.dispatchEvent(ev);
+    return ev.defaultPrevented;
+  }
+
+  _hostFindChanged() {
+    const win = globalThis;
+    if (!this._hostFindWired || typeof win.dispatchEvent !== 'function' || typeof win.Event !== 'function') return;
+    win.dispatchEvent(new win.Event('webtmux-host-find'));
+  }
+
+  hostFindOpen() {
+    if (!this.find) return false;
+    this._hostFindWired = true;
+    if (this.toolbar?.findVisible) this.toolbar.closeFind();   // never the page's own field as well
+    if (!this._hostFind) {
+      this._hostFind = true;
+      this.find.invalidate();   // a fresh read of the pane as it is now
+    }
+    this.syncActiveFind();
+    this._hostFindChanged();
+    return true;
+  }
+
+  hostFindSet({ query = '', caseSensitive = false, regex = false } = {}) {
+    if (!this._hostFind || !this.find) return false;
+    this.find.load({ query: String(query ?? ''), caseSensitive: !!caseSensitive, regex: !!regex });
+    this.syncActiveFind();
+    return true;
+  }
+
+  // dir -1: older (up, the page's ⏎), +1: newer (toward the live screen). Wraps.
+  hostFindStep(dir) {
+    if (!this._hostFind || !this.find?.matches.length) return false;
+    this.find.step(dir < 0 ? -1 : 1);
+    return true;
+  }
+
+  hostFindClose() {
+    if (!this._hostFind || !this.find) return false;
+    this._hostFind = false;
+    this.find.load({ query: '' });
+    this.syncActiveFind();
+    // Back to the live screen: out of the copy mode the reveals entered.
+    const u = this.focusedUnit;
+    if (!this.findReader && u?.inCopyMode) u.exitCopyMode();
+    this._hostFindChanged();
+    return true;
+  }
+
+  // { open, query, caseSensitive, regex, count, index, truncated, reading, error }:
+  // index is 0-based, -1 with no current match.
+  hostFindState() {
+    const f = this.find;
+    if (!f) return null;
+    return {
+      open: !!this._hostFind,
+      query: f.query,
+      caseSensitive: f.caseSensitive,
+      regex: f.regex,
+      count: f.matches.length,
+      index: f.index,
+      truncated: !!f.truncated,
+      reading: f.status === 'reading',
+      error: f.error || '',
+    };
   }
 
   // Put the keyboard back in the terminal. The pane stays where the find left

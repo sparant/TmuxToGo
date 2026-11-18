@@ -1378,6 +1378,9 @@ nothing version 1 defined. This page says `bridge: 2`.
     and the layout the page made of it, the same shapes as in `hello`.
     `{ "type": "profile", "profile": { … }, "layout": { … } }`. Before `hello` there is no
     `profile` message: `hello` carries the profile.
+  - `find` (feature `hostFind`, profile `hostFind: true`), when the user asks the page to
+    find (⌃⌥S, the tools' Find): `{ "type": "find" }`. Open the host's find field. See *Find
+    driven by the host*.
   - `paste` (feature `compose`, profile `pasteToHost: true`), when the user pastes in the
     page: `{ "type": "paste", "text": "make test" }` (`null` text: the system clipboard).
     See *Compose*.
@@ -2113,6 +2116,44 @@ Code: `resources/js/host-bridge.js`, the entry points in `split-manager.js` (`pa
   clipboard, which the host reads itself (the page does not read it then). Only `true`
   turns it on; left out, or `false`, the page pastes as before. Never before `hello`. Since
   `setProfile` replaces the whole profile, send it in every profile while the host wants it.
+
+**Find driven by the host** (feature `hostFind`, still `bridge: 2`). For a host that draws
+the find field itself (the iPhone app's compose bar in find mode) and drives the page's find
+in scrollback: the same search, highlight and reveal as the page's own find field, with no
+toolbar row, tray or find field of the page drawn. Code: `resources/js/host-bridge.js`, the
+entry points in `split-manager.js` (`hostFindOpen`, `hostFindSet`, `hostFindStep`,
+`hostFindClose`, `hostFindState`, `requestFind`), the matching in `scrollback-find.js`.
+
+- *Discovery.* `hello.features` has `hostFind`; `hello.commands` ends with `findOpen`,
+  `findSet`, `findNext`, `findPrev`, `findClose`; the state has a `find` field.
+- *`command('findOpen')`* starts a host-driven find over the focused view (a live pane, or a
+  scrollback reader when one is focused): the page's own find field closes if it was open and
+  stays closed. `true` when started (also when already open).
+- *`command('findSet', { query, caseSensitive, regex })`* sets the search: `query` a string
+  (`''` clears the matches and their highlight), the options only `true` to turn them on.
+  The pane's whole buffer is read (again when older than 5 s), every match is counted and
+  highlighted, and the newest match at or above the last one shown is revealed (debounced,
+  150 ms): tmux's copy mode scrolls to it in a live pane, a reader scrolls itself. Matches are
+  shown inside the terminal area the profile leaves (above the host's keyboard and bar: the
+  host's `insets`). `false` before `findOpen`, or for an argument without a string `query`.
+- *`command('findNext')`* goes to the next older match (up; the page's own ⏎) and
+  *`command('findPrev')`* to the next newer one (⇧⏎); both wrap at the ends. `false` with no
+  match or before `findOpen`.
+- *`command('findClose')`* ends it: the query and its highlight are cleared and a live pane
+  leaves the copy mode the reveals entered, back to its live screen. `false` when no
+  host-driven find is open.
+- *`state.find`*: `{ "open": true, "query": "make", "caseSensitive": false, "regex": false,
+  "count": 9, "index": 2, "truncated": false, "reading": false, "error": "" }`. `index` is
+  0-based (`-1`: no current match; show "3 of 9" as `index + 1` of `count`, "9+" when
+  `truncated`); `reading` while the buffer is being read; `error` is text to show for a
+  regex that does not compile, or a buffer that could not be read. Sent with the state, at
+  most one per frame, whenever any of it changes.
+- *`hostFind: true`* (profile): the page's own ways to find (⌃⌥S; the tools' Find, see
+  below) open nothing in the page and post `{ "type": "find" }` instead, so the host opens
+  its own find field. Only `true` turns it on; never before `hello`. Since `setProfile`
+  replaces the whole profile, send it in every profile while the host draws find. (The
+  page's tools registry routes `tools.find` through `SplitManager.requestFind()` to do the
+  same; until it does, a host should run its own find rather than `runAction('tools.find')`.)
 
 #### Views
 
