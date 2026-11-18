@@ -99,7 +99,7 @@ Stop if creation fails.
 - [ ] 1.1 (P0, work 40m, T+1h 25m) `look-storage.js` and `test/look-storage.test.mjs` (the store is injectable for the tests; the page's `lookStorage` uses `stateStore`).
 - [ ] 1.2 (P0, work 35m, T+2h) The six modules' default `storage` becomes `lookStorage`; the two settings files use it; the migration is wired to `stateStore.onFirstLoad`. Run the whole node suite.
 
-### Phase 2 — Apply remote changes (sonnet; stop line: two browsers follow each other by hand; ends T+3h 15m)
+### Phase 2 — Apply remote changes (opus; stop line: two browsers follow each other by hand; ends T+3h 15m)
 
 - [ ] 2.1 (P0, work 45m, T+2h 45m) Split the five setters in `split-manager.js` into save and apply; the look listener; the bottom-bar event.
 - [ ] 2.2 (P0, work 30m, T+3h 15m) Hosted theme: the bridge posts `theme` after a remote look change; a case in `test/host-bridge.test.mjs`. The toolbar's displayed values (`components/toolbar.js:1993-2000`) refresh after a remote change.

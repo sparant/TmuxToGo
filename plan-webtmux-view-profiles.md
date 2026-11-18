@@ -102,8 +102,26 @@ Each subplan declares its own worktree. Stop if a worktree cannot be created.
 
 ## Operating rules
 
-- Each subplan is executed by one fresh Sonnet agent in the subplan's own worktree, briefed with
-  the subplan file and `plan-artifacts/view-profiles/design.md`. 02 and 03 may run side by side.
+- Each subplan is executed by a fresh agent in the subplan's own worktree, briefed with the
+  subplan file and `plan-artifacts/view-profiles/design.md`. 02 and 03 may run side by side.
+- **Which model runs what** (recommendation, 2026-11-18; each subplan's phase headings say the same):
+
+  | Subplan | Model | Why |
+  |---|---|---|
+  | 01 phases 0–2 and 4 | sonnet | Server and page edits are spelled out file by file. |
+  | 01 phase 3, task 3.3 | opus | About 50 drivers are re-run; each new failure needs a judgment: the check changed meaning, or the code is wrong. A wrong call passes its own tests. |
+  | 02 (all) | sonnet | Mechanical: one message, a second store instance, two call sites moved, one migration function. |
+  | 03 phases 0, 1, 3, 4 | sonnet | A storage adapter and a driver part. |
+  | 03 phase 2 | opus | Splits five setters in `split-manager.js` and applies remote changes; a mistake is a resize loop between two devices. |
+  | 04 (all) | sonnet | A settings group copied from an existing one and one menu block. |
+  | app (all) | sonnet | A pin bump, one unit test, one UI test. |
+  | review and landing of every subplan | opus | The operator reads the diff and re-verifies before landing. |
+
+  If only Sonnet is used, the operator reads the diffs of 01 task 3.3 and 03 phase 2 line by line.
+- Three expectations in the subplans were not confirmed in the code; the executor follows the
+  code where they differ and notes it under the task: the next free message letter is `'f'`; the
+  gear menu block in `components/toolbar.js` is found by `termTheme`; the app's settings screen
+  draws a new group with no code change.
 - The operator (the session orchestrating) re-verifies each page subplan in the browser harness
   before landing it, rebasing without a pipe and testing the exit status, and lands with
   `/workspace/scripts/git-merge-worktree.sh <worktree> --target local-main --remove`.
