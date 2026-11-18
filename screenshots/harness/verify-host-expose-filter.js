@@ -99,9 +99,10 @@ async function open(browser, profile, errors) {
   await cmd(page, 'exposeFilterSet', { query: '' });
   d = await until(() => dom(page), (v) => v.tiles === all);
   check('an empty phrase shows every tile again', d.tiles === all, JSON.stringify(d));
-  await cmd(page, 'exposeFilterMove', { delta: 1 });
-  s = await st(page);
-  check('exposeFilterMove moves the highlight', s?.exposeFilter?.index === 1, JSON.stringify(s?.exposeFilter));
+  const i0 = (await st(page))?.exposeFilter?.index;
+  await cmd(page, 'exposeFilterMove', { delta: -1 });
+  s = await until(() => st(page), (v) => v?.exposeFilter?.index === i0 - 1);
+  check('exposeFilterMove moves the highlight', i0 >= 1 && s?.exposeFilter?.index === i0 - 1, JSON.stringify({ i0, now: s?.exposeFilter }));
 
   const nAsk = (await msgs(page)).filter((m) => m.type === 'exposeFilter').length;
   await page.evaluate(() => document.querySelector('webtmux-expose').shadowRoot.querySelector('.filter-ask').click());
