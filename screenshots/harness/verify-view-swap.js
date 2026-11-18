@@ -128,11 +128,26 @@ let samples = 0;
 let unreadable = 0;
 const doubles = [];
 // While the console has moved the base session onto B's window, the primary view shares
-// it with B by design (the primary view is never refused a window): not a double claim.
-const shared = { from: 0, to: 0 };
+// it with B by design (the primary view is never refused a window): not a double claim —
+// for that window, between the console's move and the store's next word on the primary.
+const shared = [];
+// What the driver did and when, to place a double claim (if any) among the steps.
+const marks = [];
+const mark = (label) => marks.push({ t: Date.now(), label });
+const ROUNDS = Number(process.env.ROUNDS) || 4;
 const tmuxState = () => new Promise((res) => {
   execFile('tmux', ['-S', SOCK, 'show-options', '-gqv', '@wt_state'], (e, out) => res(e ? '' : out));
 });
+async function storeUntil(pred, ms = 6000) {
+  const t0 = Date.now();
+  let v = {};
+  while (Date.now() - t0 < ms) {
+    try { v = JSON.parse((await tmuxState()).trim() || '{}'); } catch { v = {}; }
+    if (pred(v)) return { ok: true, v, ms: Date.now() - t0 };
+    await sleep(100);
+  }
+  return { ok: false, v, ms: Date.now() - t0 };
+}
 function claims(blob, now) {
   const by = new Map();
   for (const name of Object.keys(blob || {})) {
@@ -178,73 +193,91 @@ async function main() {
       && ['setAway', 'viewsAway'].every((c) => helloB.commands.includes(c)),
     JSON.stringify(helloB && { f: helloB.features, c: helloB.commands.slice(-4) }));
 
-  // --- swap A→B: a pick ----------------------------------------------------------
+  // --- the trades, ROUNDS times over (a race shows up in some rounds only) ----------
   let s0 = await until(settled, (v) => v.ok, 8000);
-  let a = s0.v.a, b = s0.v.b;
+  let a = s0.v.a, b = s0.v.b, r;
   check('A and B start on different windows', s0.ok, `A ${a.wins} B ${b.wins}`);
-  const nA = (await msgs(A.page)).length;
-  await go(A.page, { id: b.wins[0], session: b.sessions[0] });
-  let r = await until(async () => [await view(A.page), await view(B.page)],
-    ([x, y]) => x.live[0] === b.wins[0] && y.live[0] === a.wins[0], 6000);
-  check('swap A→B (a pick): A shows B\'s window, B shows the one A showed', r.ok,
-    `${r.ms} ms; A ${r.v[0].live} B ${r.v[1].live} (were A ${a.wins} B ${b.wins})`);
-  const sentA = (await msgs(A.page)).slice(nA).filter((m) => m.type === 'focusView');
-  check('…no focusView posted and no "Shown in another view" notice', sentA.length === 0 && !/another view/i.test(await notice(A.page)),
-    `${JSON.stringify(sentA)} "${await notice(A.page)}"`);
-  const st = JSON.parse((await tmuxState()).trim() || '{}');
-  check('…and the store says the same', st.split?.primaryWindowId === b.wins[0] && st['split@b2']?.primaryWindowId === a.wins[0],
-    JSON.stringify({ A: st.split?.primaryWindowId, B: st['split@b2']?.primaryWindowId }));
+  for (let round = 1; round <= ROUNDS; round++) {
+    const tag = ROUNDS > 1 ? ` [round ${round}]` : '';
+    await sleep(1000);
+    s0 = await until(settled, (v) => v.ok, 8000);
+    a = s0.v.a; b = s0.v.b;
 
-  // --- swap B→A: the Last used pick ---------------------------------------------
-  await sleep(1000);
-  s0 = await until(settled, (v) => v.ok, 6000);
-  a = s0.v.a; b = s0.v.b;
-  await B.page.evaluate(([id, ses]) => window.splitManager.selectLastUsed(id, ses), [a.wins[0], a.sessions[0]]);
-  r = await until(async () => [await view(A.page), await view(B.page)],
-    ([x, y]) => y.live[0] === a.wins[0] && x.live[0] === b.wins[0], 6000);
-  check('swap B→A (the Last used pick): both directions', r.ok, `A ${r.v[0].live} B ${r.v[1].live} (were A ${a.wins} B ${b.wins})`);
+    // swap A→B: a pick
+    mark(`round ${round}: A picks B's window ${b.wins[0]} (A on ${a.wins[0]})`);
+    const nA = (await msgs(A.page)).length;
+    await go(A.page, { id: b.wins[0], session: b.sessions[0] });
+    r = await until(async () => [await view(A.page), await view(B.page)],
+      ([x, y]) => x.live[0] === b.wins[0] && y.live[0] === a.wins[0], 6000);
+    check(`swap A→B (a pick): A shows B's window, B shows the one A showed${tag}`, r.ok,
+      `${r.ms} ms; A ${r.v[0].live} B ${r.v[1].live} (were A ${a.wins} B ${b.wins})`);
+    const sentA = (await msgs(A.page)).slice(nA).filter((m) => m.type === 'focusView');
+    check(`…no focusView posted and no "Shown in another view" notice${tag}`, sentA.length === 0 && !/another view/i.test(await notice(A.page)),
+      `${JSON.stringify(sentA)} "${await notice(A.page)}"`);
+    const st = await storeUntil((x) => x.split?.primaryWindowId === b.wins[0] && x['split@b2']?.primaryWindowId === a.wins[0], 4000);
+    check(`…and the store says the same${tag}`, st.ok, JSON.stringify({ A: st.v.split?.primaryWindowId, B: st.v['split@b2']?.primaryWindowId }));
 
-  // --- swap through a dropped tab --------------------------------------------------
-  await sleep(1000);
-  s0 = await until(settled, (v) => v.ok, 6000);
-  a = s0.v.a; b = s0.v.b;
-  await A.page.evaluate(([id, ses]) => window.splitManager.moveWindowTo(window.splitManager.focusedUnit, id, ses), [b.wins[0], b.sessions[0]]);
-  r = await until(async () => [await view(A.page), await view(B.page)],
-    ([x, y]) => x.live[0] === b.wins[0] && y.live[0] === a.wins[0], 6000);
-  check('swap through a tab dropped on the view (moveWindowTo)', r.ok, `A ${r.v[0].live} B ${r.v[1].live} (were A ${a.wins} B ${b.wins})`);
+    // swap B→A: the Last used pick
+    await sleep(1000);
+    s0 = await until(settled, (v) => v.ok, 6000);
+    a = s0.v.a; b = s0.v.b;
+    mark(`round ${round}: B picks A's window ${a.wins[0]} (Last used; B on ${b.wins[0]})`);
+    await B.page.evaluate(([id, ses]) => window.splitManager.selectLastUsed(id, ses), [a.wins[0], a.sessions[0]]);
+    r = await until(async () => [await view(A.page), await view(B.page)],
+      ([x, y]) => y.live[0] === a.wins[0] && x.live[0] === b.wins[0], 6000);
+    check(`swap B→A (the Last used pick): both directions${tag}`, r.ok, `A ${r.v[0].live} B ${r.v[1].live} (were A ${a.wins} B ${b.wins})`);
 
-  // --- swap when tmux moves A (a prefix key, the console) ------------------------
-  await sleep(3500);   // past the page's own last move
-  s0 = await until(settled, (v) => v.ok, 6000);
-  a = s0.v.a; b = s0.v.b;
-  // A prefix key in B's own terminal (its grouped session): B moves onto A's window, and
-  // A (the app's first window) takes the one B was on.
-  try { execFileSync('tmux', ['-S', SOCK, 'select-window', '-t', `web-v-b2:${a.wins[0]}`]); } catch (e) { console.log('select-window:', String(e).slice(0, 200)); }
-  r = await until(async () => [await view(A.page), await view(B.page)],
-    ([x, y]) => y.live[0] === a.wins[0] && x.live[0] === b.wins[0], 8000);
-  check('tmux moves B onto A\'s window: A takes the window B was on', r.ok, `A ${r.v[0].live} B ${r.v[1].live} (were A ${a.wins} B ${b.wins})`);
-  // The base session moved by someone else (the ssh console, a desktop browser) onto B's
-  // window: the primary view shares it, and B is not disturbed.
-  await sleep(3500);
-  s0 = await until(settled, (v) => v.ok, 6000);
-  a = s0.v.a; b = s0.v.b;
-  shared.from = Date.now();
-  try { execFileSync('tmux', ['-S', SOCK, 'select-window', '-t', `${a.base}:${b.wins[0]}`]); } catch (e) { console.log('select-window:', String(e).slice(0, 200)); }
-  r = await until(() => view(A.page), (x) => x.live[0] === b.wins[0], 6000);
-  await sleep(2500);
-  const bStill = await view(B.page);
-  check('the console moves the base session onto B\'s window: A shows it, B is not disturbed', r.ok && bStill.live[0] === b.wins[0],
-    `A ${r.v.live} B ${bStill.live}`);
-  // Put A back on a window of its own for what follows.
-  const free = await A.page.evaluate((avoid) => {
-    const m = window.splitManager;
-    const w = (m.units[0].layout?.allWindows || []).find((x) => !avoid.includes(x.id));
-    return w ? { id: w.id, session: w.session } : null;
-  }, [b.wins[0]]);
-  try { execFileSync('tmux', ['-S', SOCK, 'select-window', '-t', `${a.base}:${free.id}`]); } catch { /* checked below */ }
-  await until(() => view(A.page), (x) => x.live[0] === free.id, 6000);
-  await sleep(1500);   // A's section names its own window again
-  shared.to = Date.now();
+    // swap through a dropped tab
+    await sleep(1000);
+    s0 = await until(settled, (v) => v.ok, 6000);
+    a = s0.v.a; b = s0.v.b;
+    mark(`round ${round}: a tab of B's window ${b.wins[0]} dropped on A (A on ${a.wins[0]})`);
+    await A.page.evaluate(([id, ses]) => window.splitManager.moveWindowTo(window.splitManager.focusedUnit, id, ses), [b.wins[0], b.sessions[0]]);
+    r = await until(async () => [await view(A.page), await view(B.page)],
+      ([x, y]) => x.live[0] === b.wins[0] && y.live[0] === a.wins[0], 6000);
+    check(`swap through a tab dropped on the view (moveWindowTo)${tag}`, r.ok, `A ${r.v[0].live} B ${r.v[1].live} (were A ${a.wins} B ${b.wins})`);
+
+    // A prefix key in B's own terminal (its grouped session): B moves onto A's window, and
+    // A (the app's first window) takes the one B was on.
+    await sleep(3500);   // past the page's own last move
+    s0 = await until(settled, (v) => v.ok, 6000);
+    a = s0.v.a; b = s0.v.b;
+    mark(`round ${round}: tmux moves B onto A's window ${a.wins[0]} (B on ${b.wins[0]})`);
+    try { execFileSync('tmux', ['-S', SOCK, 'select-window', '-t', `web-v-b2:${a.wins[0]}`]); } catch (e) { console.log('select-window:', String(e).slice(0, 200)); }
+    r = await until(async () => [await view(A.page), await view(B.page)],
+      ([x, y]) => y.live[0] === a.wins[0] && x.live[0] === b.wins[0], 8000);
+    check(`tmux moves B onto A's window: A takes the window B was on${tag}`, r.ok, `A ${r.v[0].live} B ${r.v[1].live} (were A ${a.wins} B ${b.wins})`);
+
+    // The base session moved by someone else (the ssh console, a desktop browser) onto B's
+    // window: the primary view shares it (by design: the primary view is never refused a
+    // window), and B is not disturbed. The sharing lasts from the console's move until the
+    // STORE says the primary view is on a window of its own again (not a fixed delay).
+    await sleep(3500);
+    s0 = await until(settled, (v) => v.ok, 6000);
+    a = s0.v.a; b = s0.v.b;
+    const span = { from: Date.now(), to: Infinity, win: b.wins[0] };
+    shared.push(span);
+    mark(`round ${round}: the console moves the base session onto B's window ${b.wins[0]}`);
+    try { execFileSync('tmux', ['-S', SOCK, 'select-window', '-t', `${a.base}:${b.wins[0]}`]); } catch (e) { console.log('select-window:', String(e).slice(0, 200)); }
+    r = await until(() => view(A.page), (x) => x.live[0] === b.wins[0], 6000);
+    await sleep(2500);
+    const bStill = await view(B.page);
+    check(`the console moves the base session onto B's window: A shows it, B is not disturbed${tag}`, r.ok && bStill.live[0] === b.wins[0],
+      `A ${r.v.live} B ${bStill.live}`);
+    // Put A back on a window of its own for what follows.
+    const free = await A.page.evaluate((avoid) => {
+      const m = window.splitManager;
+      const w = (m.units[0].layout?.allWindows || []).find((x) => !avoid.includes(x.id));
+      return w ? { id: w.id, session: w.session } : null;
+    }, [b.wins[0]]);
+    mark(`round ${round}: the console moves the base session back, onto ${free.id}`);
+    try { execFileSync('tmux', ['-S', SOCK, 'select-window', '-t', `${a.base}:${free.id}`]); } catch { /* checked below */ }
+    await until(() => view(A.page), (x) => x.live[0] === free.id, 6000);
+    const back = await storeUntil((x) => x.split?.primaryWindowId === free.id, 8000);
+    span.to = Date.now();
+    mark(`round ${round}: the store has the primary view on ${free.id} again`);
+    check(`…and the store has the primary view on a window of its own again${tag}`, back.ok, `${back.ms} ms; ${back.v.split?.primaryWindowId}`);
+  }
 
   // --- away: setAway(true), take, back → moves off ---------------------------------
   await sleep(1000);
@@ -306,7 +339,13 @@ async function main() {
 
   sampling = false;
   await sampling$;
-  const real = doubles.filter((x) => !(x.t >= shared.from && x.t <= shared.to && x.d.every(([, names]) => names.includes('split'))));
+  const excused = (x) => x.d.every(([id, names]) => names.includes('split')
+    && shared.some((sp) => sp.win === id && x.t >= sp.from && x.t <= sp.to));
+  const real = doubles.filter((x) => !excused(x));
+  for (const x of real.slice(0, 5)) {
+    const before = marks.filter((m) => m.t <= x.t).slice(-2).map((m) => `${m.label} (${x.t - m.t} ms before)`);
+    console.log(`DOUBLE at ${x.t}: ${JSON.stringify(x.d)} — after: ${before.join(' | ')}`);
+  }
   check(`no window claimed by two views at any sampled instant (${samples} samples)`, real.length === 0 && samples > 100,
     `${unreadable} unreadable; ${doubles.length - real.length} while the console shared one; ${JSON.stringify(real.slice(0, 3))}`);
 
