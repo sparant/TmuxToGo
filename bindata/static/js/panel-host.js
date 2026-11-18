@@ -60,8 +60,12 @@
 import {
   regionLayout, layoutVars, panelState, blockedLayout, blockedVars, BLOCKED_VARS, toolbarVars, TOOLBAR_VARS,
 } from './panel-region.js';
+import { REGION_SIDEBAR_NAMES, regionSection } from './sidebar-sections.js';
 
-export const REGION_PANELS = Object.freeze(['sidebar', 'preview', 'expose', 'lastUsed', 'none']);
+// 'windows', 'marks', 'clipboard' (feature sidebarSections): the sidebar with that one
+// section (sidebar-sections.js); 'sidebar' is the sidebar with everything.
+export const REGION_PANELS = Object.freeze(['sidebar', 'windows', 'marks', 'clipboard', 'preview', 'expose', 'lastUsed', 'none']);
+const isSidebar = (name) => REGION_SIDEBAR_NAMES.includes(name);
 
 export function createPanelHost({ win = globalThis } = {}) {
   const doc = win.document;
@@ -154,10 +158,13 @@ export function createPanelHost({ win = globalThis } = {}) {
   // Put the panels in the placements that `shown` asks for.
   const place = () => {
     const { sb, ex, pip } = parts();
-    if (sb && shown !== 'sidebar' && !sb.collapsed) sb.collapsed = true;
+    if (sb && !isSidebar(shown) && !sb.collapsed) sb.collapsed = true;
     if (ex && shown !== 'expose' && ex.open) ex.closeOverlay();
     if (pip) pip.placement = shown === 'preview' ? 'region' : 'parked';
-    if (shown === 'sidebar' && sb?.collapsed) sb.collapsed = false;
+    if (isSidebar(shown) && sb) {
+      sb.setSection?.(regionSection(shown));
+      if (sb.collapsed) sb.collapsed = false;
+    }
     if (shown === 'expose' && ex && !ex.open) ex.openOverlay();
     // A hidden preview is drawn in the region without being un-hidden (pip-overlay.js
     // _drawn): the hidden flag is the person's, kept in the shared store.
@@ -242,8 +249,8 @@ export function createPanelHost({ win = globalThis } = {}) {
     if (!active() || !manager) return;
     const collapsed = !!e?.detail?.collapsed;
     if (e?.detail?.peek) return;
-    if (!collapsed && shown !== 'sidebar') { setShown('sidebar'); place(); }
-    else if (collapsed && shown === 'sidebar') setShown('none');
+    if (!collapsed && !isSidebar(shown)) { setShown('sidebar'); place(); }
+    else if (collapsed && isSidebar(shown)) setShown('none');
   };
 
   const onExpose = (e) => {

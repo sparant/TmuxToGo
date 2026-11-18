@@ -284,7 +284,7 @@ export function tileGrid(n, w, h, { aspect = 1.6, gap = 8, minH = 90 } = {}) {
 // region showing nothing, otherwise the panel's name.
 export function panelState(active, shown) {
   if (!active) return null;
-  return shown === 'sidebar' || shown === 'preview' || shown === 'expose' || shown === 'lastUsed' ? shown : 'none';
+  return ['sidebar', 'windows', 'marks', 'clipboard', 'preview', 'expose', 'lastUsed'].includes(shown) ? shown : 'none';
 }
 
 // ---- blocked rectangles -----------------------------------------------------------

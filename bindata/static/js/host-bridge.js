@@ -80,6 +80,7 @@ import { createPanelHost } from './panel-host.js';
 import { TOOLBAR_PLACES } from './panel-region.js';
 import { hostInput, keyEventInit, createInputHost } from './host-input.js';
 import { SIDEBAR_MODES } from './hosted-sidebar.js';
+import { normalizeSection, sectionState, toggleAction, SECTIONS } from './sidebar-sections.js';
 import { fullKeyTarget, pinnedKeyAction, fullPanelsEnd, textKeys } from './full-panels.js';
 import { settings as pageSettings } from './settings-registry.js';
 import { themeEcho, loadTheme, THEME_KEY } from './term-theme.js';
@@ -97,11 +98,13 @@ export const BRIDGE_VERSION = 2;
 // reconnect (feature reconnect): the host's tunnel is back; every terminal's socket is
 // made live now (SplitManager.reconnectAll), and state.reconnecting says while one is
 // being opened or retried.
-export const COMMANDS = Object.freeze(['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw', 'setExpose', 'setPreviewShown', 'setLastUsed', 'reconnect', 'lastUsedStep']);
+// setSidebar (feature sidebarSections): the windows sidebar open or closed, explicitly,
+// on one section ({ open, section }); toggleSidebar takes { section } too.
+export const COMMANDS = Object.freeze(['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw', 'setExpose', 'setPreviewShown', 'setLastUsed', 'reconnect', 'lastUsedStep', 'setSidebar']);
 // expose and pinned (feature viewControls): the tools tray's Exposé button and its
 // show/hide-pinned toggle, which only open views a host has its own buttons for.
 export const HOST_CONTROLS = Object.freeze(['status', 'tools', 'mode', 'sidebar', 'expose', 'pinned']);
-export const PANELS = Object.freeze(['sidebar', 'preview', 'expose', 'lastUsed', 'none']);
+export const PANELS = Object.freeze(['sidebar', 'windows', 'marks', 'clipboard', 'preview', 'expose', 'lastUsed', 'none']);
 export const TOOLBARS = Object.freeze(['full', 'recents']);
 // What `features` in hello lists: panelRegion (with a panel host),
 // profileEcho (hello.profile, the profile message, getProfile), statusOpen (the state
@@ -120,8 +123,10 @@ export const TOOLBARS = Object.freeze(['full', 'recents']);
 // command and the state field `reconnecting`), lastUsedStep (the `lastUsedStep` command),
 // panelFull (the profile's `panelFull`: outside a panel region the windows sidebar and
 // the pinned windows open full screen over the terminal, which keeps its size;
-// full-panels.js).
-export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull']);
+// full-panels.js), sidebarSections (the sidebar shown as one section: toggleSidebar's
+// { section }, setSidebar, showPanel's 'windows' / 'marks' / 'clipboard', the state
+// field sidebarSection; sidebar-sections.js).
+export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections']);
 // Where the toolbar row goes while a panel region is shown: TOOLBAR_PLACES (panel-region.js).
 export { TOOLBAR_PLACES };
 // Features that need the panel host.
@@ -304,6 +309,9 @@ export function readState(manager, panels = null, input = null) {
     // The "Last used" tiles are open as an overlay (lastUsedOverlay; in a panel region
     // they are the panel, state.panel 'lastUsed', and this stays false).
     lastUsedOpen: !!manager?.lastUsedPanel?.overlayOpen,
+    // Feature sidebarSections: which of the sidebar's sections is open — null while it
+    // is closed, 'all' while it shows everything, else 'windows', 'marks' or 'clipboard'.
+    sidebarSection: sectionState(tb.collapsed === undefined ? !manager?.sidebar?.collapsed : !tb.collapsed, manager?.sidebar?.section),
   };
 }
 
@@ -620,10 +628,58 @@ export function createHostBridge({
       if (!manager) return false;
       const tb = manager.toolbar;
       switch (name) {
-        case 'toggleSidebar':
-          if (!manager.sidebar?.toggleCollapsed) return false;
-          manager.sidebar.toggleCollapsed();
+        case 'toggleSidebar': {
+          const sb = manager.sidebar;
+          if (!sb?.toggleCollapsed) return false;
+          // Feature sidebarSections: { section } opens that section alone, switches to it
+          // if another is open, closes it if it is the one open. A bad section answers
+          // false. Without an argument, as before (opening shows everything).
+          if (args !== undefined && args !== null) {
+            const section = isObj(args) ? args.section : undefined;
+            if (!SECTIONS.includes(section)) return false;
+            const panel = panels ? panels.panel : null;
+            if (panel !== null) {
+              // In a panel region: the region shows it, or nothing.
+              return panels.show(panel === section ? 'none' : section);
+            }
+            // A peek (the panel shown for a moment after a copy or a mark) is not open:
+            // the toggle makes it a real opening (toggleCollapsed promotes a peek).
+            const act = toggleAction(!sb.collapsed && !sb._peeking, sb.section, section);
+            if (act === 'close') { sb.toggleCollapsed(); return true; }
+            sb.setSection?.(section);
+            if (act === 'open') sb.toggleCollapsed();
+            scheduleState();
+            return true;
+          }
+          if (sb.collapsed) sb.setSection?.(null);
+          sb.toggleCollapsed();
           return true;
+        }
+        // Feature sidebarSections: the sidebar open on a section (none: everything) or
+        // closed, explicitly; true when it now is as asked. In a panel region it is the
+        // region's panel (showPanel with the section, or 'none').
+        case 'setSidebar': {
+          const sb = manager.sidebar;
+          if (!isObj(args) || typeof args.open !== 'boolean' || !sb?.toggleCollapsed) return false;
+          if (args.section !== undefined && args.section !== null && !SECTIONS.includes(args.section)) return false;
+          const section = normalizeSection(args.section);
+          const panel = panels ? panels.panel : null;
+          if (panel !== null) {
+            if (args.open) return panels.show(section || 'sidebar');
+            return ['sidebar', ...SECTIONS].includes(panel) ? panels.show('none') : true;
+          }
+          // Closing a peek shuts it (toggleCollapsed would promote it to a real opening).
+          if (!args.open) {
+            if (sb._peeking) sb.collapsed = true;
+            else if (!sb.collapsed) sb.toggleCollapsed();
+            return true;
+          }
+          sb.setSection?.(section);
+          // Opening on a peek makes it a real opening.
+          if (sb.collapsed || sb._peeking) sb.toggleCollapsed();
+          scheduleState();
+          return true;
+        }
         case 'toggleCopyMode':
           if (typeof manager.toggleCopyMode !== 'function') return false;
           manager.toggleCopyMode();

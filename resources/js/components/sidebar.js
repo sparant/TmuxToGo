@@ -37,6 +37,7 @@ import { settings } from '../settings-registry.js';
 import { initialSidebarCollapsed } from '../phone-width.js';
 import { sidebarForced, showsToggleHint, sidebarPlacement, showsPlacementSwitches } from '../hosted-sidebar.js';
 import { panelFull, placeFull, FullPlacer } from '../full-panels.js';
+import { showsPart, sectionTitle, normalizeSection } from '../sidebar-sections.js';
 import { hostInput } from '../host-input.js';
 
 // How many renders revealWindow's "scroll this row into view" waits for its row to
@@ -56,6 +57,10 @@ const hostedPage = () => { try { return document.documentElement.hasAttribute('d
 
 class WebtmuxSidebar extends LitElement {
   static properties = {
+    // One section shown alone (sidebar-sections.js: 'windows', 'marks', 'clipboard'),
+    // or null for everything. Set by the host bridge as it opens the panel; back to
+    // null when the panel closes. Reflected for the styles below.
+    section: { type: String, reflect: true },
     layout: { type: Object },
     activePane: { type: String },
     activeWindow: { type: String },
@@ -492,6 +497,14 @@ class WebtmuxSidebar extends LitElement {
     :host(.wt-full) .window-tabs > * { min-width: 0; }
     :host(.wt-full) .window-tabs > .plus-row { grid-column: 1 / -1; }
     :host(.wt-full) .window-tab { min-height: 44px; }
+    /* One section alone under the full-screen heading (sidebar-sections.js): its own
+       heading would say the same again. */
+    :host(.wt-full[section='marks']) .marks-h,
+    :host(.wt-full[section='clipboard']) .clip-h { display: none; }
+    .section-empty {
+      color: var(--wt-c-8fa3c8, #8fa3c8); font-size: 13px; line-height: 1.5;
+      margin: 8px 0 12px;
+    }
 
     /* Working-status dot — the same stoplight the recents tabs, the preview tiles and
        Exposé show, read from the same @wt_working value: green = working, green ring
@@ -1177,6 +1190,9 @@ class WebtmuxSidebar extends LitElement {
     }
     if (changedProperties.has('collapsed')) {
       if (this.collapsed) {
+        // A section is the host's for one opening: closed, the panel shows everything
+        // again the next time anything else opens it (the page's own chords included).
+        if (this.section) this.section = null;
         this.classList.add('collapsed');
         this._stopCapturePoll();
         // A mark preview is put back with the list it came from.
@@ -1654,10 +1670,12 @@ class WebtmuxSidebar extends LitElement {
         @mouseleave=${() => this._peekHover(false)}
       >
       ${this._fullHead()}
-      ${this.modeRow()}
-      ${this.treeView ? this.renderTree() : this.renderSessionView()}
-      ${this._copy.renderClipboard()}
-      ${this.viewRow()}
+      ${this._shows('windows') ? this.modeRow() : ''}
+      ${this._shows('windows') ? (this.treeView ? this.renderTree() : this.renderSessionView()) : ''}
+      ${this.section === 'marks' ? this._copy.renderMarksSection(this._copy.groups()) : ''}
+      ${this.section === 'clipboard' ? this._clipboardEmpty() : ''}
+      ${this._shows('clipboard') ? this._copy.renderClipboard() : ''}
+      ${this.section ? '' : this.viewRow()}
       </div>
       <!-- The shared hover hint. position:fixed, so it can sit last and still land
            anywhere on screen; it escapes the panel's own overflow-y clip. -->
@@ -1912,7 +1930,7 @@ class WebtmuxSidebar extends LitElement {
         ${this._roNote()}
       </div>
 
-      ${this._copy.renderMarksSection(this._copy.groups())}
+      ${this._shows('marks') ? this._copy.renderMarksSection(this._copy.groups()) : ''}
     `;
   }
 
@@ -2060,8 +2078,11 @@ class WebtmuxSidebar extends LitElement {
     // Each window's captures and marks go beneath its row (the first, for a window
     // linked into two sessions); those whose window has no row on screen — folded
     // away, filtered out, or closed — are listed below the tree.
-    const { placed, rest } = placeGroups(this._copy.groups(), flattenTree(tree, this.treeCollapsed));
-    this._placed = placed;
+    // The windows section alone (sidebar-sections.js): no captures or marks at all.
+    const { placed, rest } = this._shows('marks')
+      ? placeGroups(this._copy.groups(), flattenTree(tree, this.treeCollapsed))
+      : { placed: new Map(), rest: [] };
+    this._placed = this._shows('marks') ? placed : null;
     return html`
       <h3>All windows</h3>
       ${this._filterChip()}
@@ -2078,7 +2099,7 @@ class WebtmuxSidebar extends LitElement {
         ${this._roNote()}
       </div>
 
-      ${this._copy.renderMarksSection(rest, { placed: placed.size })}
+      ${this._shows('marks') ? this._copy.renderMarksSection(rest, { placed: placed.size }) : ''}
     `;
   }
 
@@ -3051,12 +3072,25 @@ class WebtmuxSidebar extends LitElement {
     this.dismissDiscard();
   }
 
+  // Is a part of the panel drawn (sidebar-sections.js showsPart)?
+  _shows(part) { return showsPart(this.section, part); }
+
+  // Show one section alone, or everything (null). The host bridge's.
+  setSection(section) { this.section = normalizeSection(section); }
+
+  // The Clipboard alone with nothing in it: say so, and how something gets there.
+  _clipboardEmpty() {
+    const entries = copyBuffers.entries || [];
+    if (entries.some((e) => (e?.text || '').length)) return '';
+    return html`<div class="section-empty">Nothing copied yet. Select text in the terminal (or copy in tmux's copy mode) and it lands here.</div>`;
+  }
+
   _fullHead() {
     if (!this.full) return '';
     return html`
       <div class="full-head">
-        <span class="full-title">Windows</span>
-        <button class="full-close" type="button" aria-label="Close windows"
+        <span class="full-title">${sectionTitle(this.section)}</span>
+        <button class="full-close" type="button" aria-label=${`Close ${sectionTitle(this.section).toLowerCase()}`}
           @click=${(e) => { e.stopPropagation(); this._closeFull(); }}>×</button>
       </div>
     `;

@@ -1309,16 +1309,16 @@ nothing version 1 defined. This page says `bridge: 2`.
     { "type": "hello", "bridge": 2,
       "commands": ["toggleSidebar", "toggleCopyMode", "toggleTools", "openStatus", "showPanel",
                    "key", "text", "paste", "setExpose", "setPreviewShown", "setLastUsed",
-                   "reconnect", "lastUsedStep"],
+                   "reconnect", "lastUsedStep", "setSidebar"],
       "features": ["panelRegion", "profileEcho", "statusOpen", "blocked", "sidebarMode",
                    "toolbarPlace", "panelLastUsed", "toolbarSpan", "toolbarHidden", "overlayState",
                    "lastUsedOverlay", "panelOverlay", "viewControls", "reconnect", "lastUsedStep",
-                   "panelFull", "settings", "openSettings", "theme"],
+                   "panelFull", "sidebarSections", "settings", "openSettings", "theme"],
       "theme": { "name": "linen", "dark": false, "background": "#f5efe3", "…": "…" },
       "state": { "copyMode": false, "bufferCount": 0, "sidebarOpen": false, "toolsOpen": false,
                  "previewCount": 0, "previewHidden": false, "link": "live", "panel": null,
                  "statusOpen": false, "inputTarget": "terminal", "exposeOpen": false,
-                 "lastUsedOpen": false, "reconnecting": false },
+                 "lastUsedOpen": false, "sidebarSection": null, "reconnecting": false },
       "profile": { "toolbar": "recents", "hostControls": ["status", "tools", "mode", "sidebar"],
                    "insets": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
                    "panelRegion": null, "hinge": null,
@@ -1349,8 +1349,9 @@ nothing version 1 defined. This page says `bridge: 2`.
     `setLastUsed` command and the `lastUsedOpen` state field; see *Last used as an
     overlay*), `panelOverlay` (the profile field acts; see *Panel over the
     terminals*), `viewControls` (`hostControls` takes `expose` and `pinned`) and `lastUsedStep`
-    (the `lastUsedStep` command; see *Last used as a quick flip*) and `panelFull` (the
-    profile field acts; see *Full-screen panels*). A page without
+    (the `lastUsedStep` command; see *Last used as a quick flip*), `panelFull` (the
+    profile field acts; see *Full-screen panels*) and `sidebarSections` (the sidebar
+    shown as one section; see *Sidebar sections*). A page without
     one of them in `features` lacks it: no `profile` message, no `statusOpen` in the state
     (treat it as unknown), `blocked` is ignored (send `insets` that clear the
     obstacles instead), `sidebar` is ignored (the sidebar follows the user's saved
@@ -1794,6 +1795,32 @@ windows list and the pinned windows must not compete with the terminal for room.
   iPhone a fixed element follows WebKit's layout viewport, which it brings up to date
   lazily (the list showed displaced until a tap). No transform, never a sideways scroll.
 - Exposé and the *Last used* overlay are unchanged: they already open over the terminal.
+
+**Sidebar sections** (feature `sidebarSections`). The windows sidebar holds three lists:
+the windows (sessions, windows, the "+" entries), the *Marks* (the scrollback reader's
+captures, each with the marks set in it, and the marks set in live windows: one list),
+and the *Clipboard* (the copy buffers and their actions). A host that offers them as
+separate choices names one when it opens the panel, and the panel shows that list alone,
+filling its area, in every form it takes (full screen under `panelFull`, a panel
+region, the floating or mounted sidebar). Code: `resources/js/sidebar-sections.js`.
+
+- *`toggleSidebar({ section })`*, `section` one of `windows`, `marks`, `clipboard`: closed,
+  it opens on that section; open on another, it switches to it and stays open; open on
+  that one, it closes. Any other argument answers `false`. With no argument it is as
+  before: opening shows everything.
+- *`setSidebar({ open, section })`*: explicitly open on a section (none: everything) or
+  closed; `true` when it now is as asked (also when it already was). The panel shown for a
+  moment after a copy or a mark (a peek) counts as closed: opening makes it a real
+  opening, closing shuts it.
+- *In a panel region*: `showPanel` takes `windows`, `marks` and `clipboard` (and
+  `sidebar`, everything); `state.panel` says which; both commands above act on the
+  region's panel there.
+- *State*: `sidebarSection` is `null` while the sidebar is closed, `all` while it shows
+  everything, else the section shown. A section lasts for one opening: closed, the next
+  opening by anything else (the page's own controls, ⌃⌥W) shows everything.
+- *Full screen*: the head says `Windows`, `Marks` or `Clipboard`, with the close button.
+  Each section keeps its rows' behaviour (tap is hover, item menus, grips) and has an
+  empty state ("No marks yet" with how to make one, "Nothing copied yet").
 
 **Blocked rectangles.** For obstacles that are not a whole edge: a camera housing, a lens, a
 cut-out, when the app lets the web view draw under them. Before this the only tool was
