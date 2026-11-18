@@ -971,12 +971,54 @@ async function deskTilesPart(browser, errors) {
   await ctx.close();
 }
 
+// The software keyboard up over Exposé (the user, 2026-11-18): the grid takes the visible
+// part, expose-density.js gridShape `covered`. The seam is window.visualViewport, which the
+// page already reads for the keyboard (keyboard-follow.js keyboardUp): a fake whose height
+// we set, then a resize event.
+async function keyboardPart(browser, errors) {
+  for (const [label, vp, profile, covered, down, up, grid] of [
+    ['kbd closed-portrait-382', { width: 382, height: 678 }, CLOSED, 300, '2x2', '2x2', 3],
+    ['kbd open-landscape-951', { width: 951, height: 669 }, null, 270, '3x3', '3x2', 3],
+    ['kbd fixed-2x2-951', { width: 951, height: 669 }, null, 270, '2x2', '2x2', 2],
+  ]) {
+    const { ctx, page } = await newPage(browser, TOUCH(vp), profile, errors, { host: !!profile });
+    await page.evaluate((h) => {
+      const t = new EventTarget();
+      const fake = Object.assign(t, { height: h, offsetTop: 0, offsetLeft: 0, scale: 1, width: innerWidth });
+      Object.defineProperty(window, 'visualViewport', { value: fake, configurable: true });
+    }, vp.height);
+    await page.evaluate(() => window.splitManager.expose.openOverlay());
+    await sleep(600);
+    await setExpose(page, { ...DEFAULTS, grid });
+    await sleep(1000);
+    const v0 = await view(page);
+    check(`${label}: keyboard down lays out ${down} (layout ${v0.layout})`, v0.layout === down, JSON.stringify({ layout: v0.layout }));
+    await page.evaluate((h) => { window.visualViewport.height = h; window.visualViewport.dispatchEvent(new Event('resize')); }, vp.height - covered);
+    await sleep(1000);
+    const v1 = await view(page);
+    const rowsWant = Number(up[2]);
+    const bottom = await page.evaluate(() => {
+      const g = window.splitManager.expose.renderRoot.querySelector('.grid');
+      const r = g.getBoundingClientRect();
+      return { bottom: r.bottom, kids: g.children.length };
+    });
+    check(`${label}: keyboard up (${covered}px) lays out ${up} (layout ${v1.layout}, ${v1.perRow} per row)`, v1.layout === up, JSON.stringify({ layout: v1.layout, perRow: v1.perRow }));
+    check(`${label}: the grid ends above the keyboard (grid bottom ${Math.round(bottom.bottom)} <= ${vp.height - covered})`, bottom.bottom <= vp.height - covered + 1, JSON.stringify(bottom));
+    await page.screenshot({ path: `${SHOTS}/expose-kbd-${vp.width}x${vp.height}-g${grid}.png` });
+    await page.evaluate((h) => { window.visualViewport.height = h; window.visualViewport.dispatchEvent(new Event('resize')); }, vp.height);
+    await sleep(1000);
+    const v2 = await view(page);
+    check(`${label}: keyboard down again returns to ${down} (layout ${v2.layout})`, v2.layout === down, JSON.stringify({ layout: v2.layout }));
+    await ctx.close();
+  }
+}
+
 (async () => {
   fs.mkdirSync(SHOTS, { recursive: true });
   const browser = await chromium.launch();
   const errors = [];
   const only = process.env.PARTS ? process.env.PARTS.split(',') : null;
-  const parts = [['region', regionPart], ['hosted', hostedPart], ['halftall', halfTallPart], ['small', smallPart], ['camera', cameraPart], ['phone', phonePart], ['desk', deskPart],
+  const parts = [['region', regionPart], ['hosted', hostedPart], ['halftall', halfTallPart], ['small', smallPart], ['keyboard', keyboardPart], ['camera', cameraPart], ['phone', phonePart], ['desk', deskPart],
     ['tiles', tilesPart], ['phonetiles', phoneTilesPart], ['desktiles', deskTilesPart]];
   for (const [name, fn] of parts) {
     if (only && !only.includes(name)) continue;

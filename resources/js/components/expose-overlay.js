@@ -22,6 +22,7 @@ import { matchesWords, appendChar, backspace, phraseText } from '../search.js';
 import { stateStore } from '../state-store.js';
 import { settings } from '../settings-registry.js';
 import { xtermTheme, loadTheme } from '../term-theme.js';
+import { keyboardUp } from '../keyboard-follow.js';
 import { GRID_SIZES, DEFAULT_GRID, normalizeGrid, gridLabel, gridShape } from '../expose-density.js';
 import { exposeCompact, exposeNonDefault, EXPOSE_DEFAULTS } from '../expose-compact.js';
 import { fullBox } from '../full-panels.js';
@@ -93,6 +94,7 @@ class WebtmuxExpose extends LitElement {
     // primary pointer is coarse: with the region and hostSettings they decide the
     // compact header (expose-compact.js).
     _box: { state: true },
+    _kbd: { state: true },
     _coarse: { state: true },
     // The compact header's options sheet is open (the four option rows, in the box).
     _sheet: { state: true },
@@ -122,7 +124,7 @@ class WebtmuxExpose extends LitElement {
          and Pinned panels' rule): the terminal-area variables let a header start beside
          a camera housing (the side bar swiped away), where nothing can be seen or tapped. */
       padding: max(24px, var(--wt-blk-top, 0px), var(--wt-ex-clear-top, 0px)) max(24px, var(--wt-blk-right, 0px), var(--wt-ex-clear-right, 0px))
-        max(24px, var(--wt-blk-floor, 0px), var(--wt-ex-clear-bottom, 0px)) max(24px, var(--wt-blk-left, 0px), var(--wt-ex-clear-left, 0px));
+        calc(max(24px, var(--wt-blk-floor, 0px), var(--wt-ex-clear-bottom, 0px)) + var(--wt-ex-kbd, 0px)) max(24px, var(--wt-blk-left, 0px), var(--wt-ex-clear-left, 0px));
       box-sizing: border-box;
     }
     /* The panel region: the region's rectangle, opaque (the terminals beside it stay
@@ -134,7 +136,7 @@ class WebtmuxExpose extends LitElement {
       z-index: 42;
       background: var(--wt-c-10142a, #10142a);
       backdrop-filter: none;
-      padding: 10px 10px calc(10px + var(--wt-panel-pad-bottom, 0px));
+      padding: 10px 10px calc(10px + var(--wt-panel-pad-bottom, 0px) + var(--wt-ex-kbd, 0px));
     }
     :host([region]) .head { margin-bottom: 8px; gap: 10px; }
     :host([region]) .grid { gap: 8px; }
@@ -570,6 +572,7 @@ class WebtmuxExpose extends LitElement {
       }
     };
     this._box = { w: 0, h: 0 };
+    this._kbd = 0;
     this.hostProfile = null;   // the host's profile (host-bridge.js): _placeClear
     this._coarse = coarsePointer();
     this._sheet = false;
@@ -914,6 +917,23 @@ class WebtmuxExpose extends LitElement {
     if (grid) this._ro.observe(grid);
   }
 
+  // How much of the backdrop's bottom the software keyboard covers (visualViewport
+  // shorter than the layout viewport by a keyboard's worth, keyboard-follow.js
+  // keyboardUp). The backdrop pads its bottom by it so the tiles stay above the keyboard.
+  _measureKbd() {
+    const vv = globalThis.visualViewport;
+    const backdrop = this.renderRoot?.querySelector?.('.backdrop');
+    let covered = 0;
+    if (this.open && vv && backdrop && !(vv.scale > 1.01)
+        && keyboardUp(globalThis.innerHeight || 0, vv.height)) {
+      covered = Math.max(0, Math.round(backdrop.getBoundingClientRect().bottom - (vv.offsetTop + vv.height)));
+    }
+    if (covered === this._kbd) return;
+    this._kbd = covered;
+    backdrop?.style.setProperty('--wt-ex-kbd', `${covered}px`);
+    requestAnimationFrame(() => { this._fitRows(); for (const rec of this._tiles) this._rescale(rec); });
+  }
+
   _filterField() {
     return this.renderRoot?.querySelector?.('.filter-field') || null;
   }
@@ -939,6 +959,9 @@ class WebtmuxExpose extends LitElement {
     this._onClear ??= () => this._placeClear();
     window.addEventListener('resize', this._onClear);
     window.addEventListener('webtmux-full-layout', this._onClear);
+    this._onKbd ??= () => this._measureKbd();
+    globalThis.visualViewport?.addEventListener?.('resize', this._onKbd);
+    this._measureKbd();
     // The full-screen box is the viewport: known before the first measurement, so a
     // small window opens on the compact header at once.
     if (!this.region) {
@@ -960,6 +983,9 @@ class WebtmuxExpose extends LitElement {
     this.cache?.removeEventListener('update', this._onCacheUpdate);
     window.removeEventListener('keydown', this._onKey, true);
     window.removeEventListener('pointerdown', this._onPointer, true);
+    globalThis.visualViewport?.removeEventListener?.('resize', this._onKbd);
+    this._kbd = 0;
+    this.renderRoot?.querySelector?.('.backdrop')?.style.removeProperty('--wt-ex-kbd');
     if (this._onClear) {
       window.removeEventListener('resize', this._onClear);
       window.removeEventListener('webtmux-full-layout', this._onClear);
@@ -1042,7 +1068,7 @@ class WebtmuxExpose extends LitElement {
   // backdrop: the viewport, or the panel region) against the window (expose-density.js).
   _shape() {
     return gridShape(normalizeGrid(this.density), {
-      width: this._box?.w || 0, height: this._box?.h || 0,
+      width: this._box?.w || 0, height: this._box?.h || 0, covered: this._kbd || 0,
       viewWidth: Math.round(globalThis.innerWidth || 0), viewHeight: Math.round(globalThis.innerHeight || 0),
     });
   }

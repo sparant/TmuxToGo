@@ -54,6 +54,17 @@ export function gridLabel(n) {
   return ADAPTIVE_GRIDS.includes(n) ? `${n}×${n} (adaptive)` : `${n}×${n}`;
 }
 
+// KEYBOARD UP (the user, 2026-11-18: "adjust the number of Exposé tiles shown when the
+// keyboard overlaps the Exposé — for searching windows"). `box.covered` is how many px
+// of the box's bottom the software keyboard hides (0 = none). The tiles must stay above
+// it, so the grid is laid out for the VISIBLE box (width × (height − covered)) and never
+// grows past what it was without the keyboard: columns are 3 when the visible box is
+// KBD_WIDE (700) px or wider, else 2; rows are 2, or 1 when under KBD_ONE_ROW (240) px
+// is visible. The closed phone gets 2×2, the open window 3×2 (not 3×3). A fixed grid
+// (2×2) keeps its columns and only loses rows when they would be hidden.
+export const KBD_WIDE = 700;
+export const KBD_ONE_ROW = 240;
+
 const positive = (v) => Number.isFinite(v) && v > 0;
 
 /** True when a box of width × height is a "half" of a viewWidth × viewHeight window. */
@@ -77,6 +88,14 @@ export function isSmallBox(box = {}) {
  */
 export function gridShape(grid, box = {}) {
   const n = normalizeGrid(grid);
+  const covered = positive(box.covered) ? box.covered : 0;
+  if (covered > 0 && positive(box.height) && positive(box.width)) {
+    const base = gridShape(grid, { ...box, covered: 0 });
+    const vis = box.height - covered;
+    const rows = Math.min(base.rows, vis < KBD_ONE_ROW ? 1 : 2);
+    if (!ADAPTIVE_GRIDS.includes(n)) return { cols: base.cols, rows };
+    return { cols: Math.min(base.cols, box.width >= KBD_WIDE ? 3 : 2), rows };
+  }
   if (ADAPTIVE_GRIDS.includes(n) && isSmallBox(box)) return { cols: 2, rows: 2 };
   if (ADAPTIVE_GRIDS.includes(n) && isHalfBox(box)) {
     return box.height > box.width ? { cols: 2, rows: 3 } : { cols: 3, rows: 2 };

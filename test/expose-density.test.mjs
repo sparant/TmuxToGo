@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   GRID_SIZES, DEFAULT_GRID, normalizeGrid, HALF_BELOW, gridLabel, isHalfBox, gridShape,
-  isSmallBox, SMALL_SHORT, SMALL_LONG, HALF_SMALL_SHORT, HALF_SMALL_AREA,
+  isSmallBox, KBD_WIDE, KBD_ONE_ROW, SMALL_SHORT, SMALL_LONG, HALF_SMALL_SHORT, HALF_SMALL_AREA,
 } from '../resources/js/expose-density.js';
 
 test('Exposé opens at 3×3 unless told otherwise', () => {
@@ -138,4 +138,35 @@ test('2×2 stored stays 2×2 on a phone; an unknown stored size adapts like the 
   assert.deepEqual(gridShape(2, full(382, 678)), { cols: 2, rows: 2 });
   assert.deepEqual(gridShape(2, full(1400, 900)), { cols: 2, rows: 2 });
   assert.deepEqual(gridShape(9, full(382, 678)), { cols: 2, rows: 2 });
+});
+
+test('keyboard up: the closed phone keeps 2×2, the open window drops 3×3 to 3×2', () => {
+  const win = { viewWidth: 951, viewHeight: 669 };
+  assert.deepEqual(gridShape(3, { width: 951, height: 669, ...win }), { cols: 3, rows: 3 });
+  assert.deepEqual(gridShape(3, { width: 951, height: 669, covered: 270, ...win }), { cols: 3, rows: 2 });
+  const phone = { viewWidth: 382, viewHeight: 678 };
+  assert.deepEqual(gridShape(3, { width: 382, height: 678, covered: 300, ...phone }), { cols: 2, rows: 2 });
+});
+
+test('keyboard up: never more tiles than without it, one row when almost nothing shows', () => {
+  const win = { viewWidth: 1400, viewHeight: 900 };
+  assert.deepEqual(gridShape(3, { width: 600, height: 900, covered: 300, ...win }), { cols: 2, rows: 2 });
+  // a 2x3 half stays at most 2 columns
+  assert.deepEqual(gridShape(3, { width: 440, height: 635, covered: 250, viewWidth: 951, viewHeight: 669 }), { cols: 2, rows: 2 });
+  assert.equal(gridShape(3, { width: 951, height: 669, covered: 669 - KBD_ONE_ROW + 1, ...win }).rows, 1);
+  assert.equal(gridShape(3, { width: 951, height: 669, covered: 669 - KBD_ONE_ROW, ...win }).rows, 2);
+  assert.equal(KBD_WIDE, 700);
+});
+
+test('keyboard up: a fixed 2×2 keeps its columns and loses rows only when hidden', () => {
+  const win = { viewWidth: 951, viewHeight: 669 };
+  assert.deepEqual(gridShape(2, { width: 951, height: 669, covered: 270, ...win }), { cols: 2, rows: 2 });
+  assert.deepEqual(gridShape(2, { width: 951, height: 669, covered: 500, ...win }), { cols: 2, rows: 1 });
+});
+
+test('keyboard down (covered 0 or unmeasured) is the normal grid', () => {
+  const b = { width: 951, height: 669, viewWidth: 951, viewHeight: 669 };
+  assert.deepEqual(gridShape(3, { ...b, covered: 0 }), gridShape(3, b));
+  assert.deepEqual(gridShape(3, { ...b, covered: NaN }), { cols: 3, rows: 3 });
+  assert.deepEqual(gridShape(3, { covered: 200 }), { cols: 3, rows: 3 });
 });
