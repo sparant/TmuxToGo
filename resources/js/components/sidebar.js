@@ -378,8 +378,9 @@ class WebtmuxSidebar extends LitElement {
        time leaves an empty cell). The two-up grids (panel region, full screen) put one
        row per cell, which cannot share tracks: _fitTimeCols() measures there. */
     :host(:not(.wt-panel-region):not(.wt-full)) .window-tabs {
+      display: grid;
       grid-template-columns: auto minmax(0, 1fr) max-content;
-      column-gap: 6px;
+      gap: 4px 6px;
     }
     :host(:not(.wt-panel-region):not(.wt-full)) .window-tabs > .wrow:not(.plus-row) {
       display: grid;
