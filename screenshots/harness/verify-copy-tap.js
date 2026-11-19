@@ -61,7 +61,7 @@ async function part(engine) {
     const b = u._xtermScreen().getBoundingClientRect();
     return { x: b.left + ((8 + 0.5) / t.cols) * b.width, y: b.top + ((row + 0.5) / t.rows) * b.height };
   }, where);
-  console.log('DEBUG', L, 'where', where, JSON.stringify(await page.evaluate(() => { const u = window.splitManager.focusedUnit, l = u.layout; const w = l.windows.find((x) => x.id === l.activeWindowId); return { rows: u.terminal.rows, cols: u.terminal.cols, vy: u.terminal.buffer.active.viewportY, panes: w.panes.map((q) => [q.left, q.top, q.width, q.height, q.active]) }; })), JSON.stringify(T('capture-pane', '-p', '-t', WIN).split('\n').slice(0, 5)));
+  console.log('FAIL DEBUG', L, 'where', where, JSON.stringify(await page.evaluate(() => { const u = window.splitManager.focusedUnit, l = u.layout; const w = l.windows.find((x) => x.id === l.activeWindowId); return { rows: u.terminal.rows, cols: u.terminal.cols, vy: u.terminal.buffer.active.viewportY, panes: w.panes.map((q) => [q.left, q.top, q.width, q.height, q.active]) }; })), JSON.stringify(T('capture-pane', '-p', '-t', WIN).split('\n').slice(0, 5)));
   const inCopyPage = () => page.evaluate(() => window.splitManager.focusedUnit.inCopyMode);
 
   // ---- 4 first: normal mode, nothing changes -------------------------------------------
