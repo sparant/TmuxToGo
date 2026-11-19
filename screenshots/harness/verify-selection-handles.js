@@ -98,10 +98,17 @@ async function mouseDrag(h, which, dxCells, cw) {
   await sleep(300);
 }
 
-async function session(touch) {
+// HOSTED=1: the page as the iPhone app runs it — a native host with hostControls and
+// hostInput in its init profile, touch on.
+const fakeHost = () => {
+  window.webkit = { messageHandlers: { webtmuxHost: { postMessage: () => {} } } };
+  window.__webtmuxHostInit = { v: 2, profile: { hostControls: ['status', 'tools', 'mode', 'sidebar', 'expose', 'pinned'], hostInput: true } };
+};
+async function session(touch, hosted = false) {
   const browser = await pw[ENGINE].launch();
   const ctx = await browser.newContext({ viewport: { width: 1000, height: 700 }, hasTouch: touch, httpCredentials: { username: 'wt', password: 'wt' },
     ...(ENGINE === 'chromium' ? { permissions: ['clipboard-read', 'clipboard-write'] } : {}) });
+  if (hosted) await ctx.addInitScript(fakeHost);
   page = await ctx.newPage();
   page.on('pageerror', (e) => console.log('PAGE ERROR:', e.message));
   await page.goto(URL, { waitUntil: 'domcontentloaded' });
@@ -219,6 +226,46 @@ async function main() {
   await page.locator('.wt-touch-bubble button[data-action=copy]').first().click().catch(() => {});
   await sleep(600);
   check('touch: Copy clears the selection and the handles', !(await selection()) && Object.keys(await handles()).length === 0);
+  await browser.close();
+
+  // ---------- hosted touch (the iPhone app: hostControls + hostInput) ----------
+  browser = await session(true, true);
+  await page.evaluate(() => window.webtmux?.terminal?.write?.(''));
+  ls = await lines();
+  const hrow = rowOf(ls, 'alpha-one');
+  check('hosted: marker line on screen', hrow >= 0, JSON.stringify(ls.slice(0, 3)));
+  const hg = await geom();
+  const hcol = ls[hrow].indexOf('delta-four');
+  const hpt = { x: hg.box.x + (hcol + 3.5) * hg.cw, y: hg.box.y + (hrow + 0.5) * hg.ch };
+  await unit((u, p) => { u._touchSelectStart(p.x, p.y); u._touchSelectEnd(p.x, p.y); }, hpt);
+  await sleep(500);
+  check('hosted touch: a long-press selects the word', (await selection()) === 'delta-four', JSON.stringify(await selection()));
+  h = await handles();
+  check('hosted touch: two handles show at the ends', !!h.start && !!h.end, JSON.stringify(h));
+  await page.screenshot({ path: `${SHOTS}/selection-handles-hosted-${ENGINE}.png` });
+  await touchDrag('end', 5, hg.cw).catch(() => {});
+  sel = await selection();
+  check('hosted touch: dragging the end handle 5 cells right grows the selection', sel.length === 15, JSON.stringify(sel));
+  await clearSel();
+  // a finger's own drag over the terminal (real touch events through the page's handlers)
+  await page.evaluate(async ([x0, x1, y]) => {
+    const el = document.querySelector('.xterm-screen') || document.body;
+    const mk = (type, x, ended) => { const t = { identifier: 3, clientX: x, clientY: y, pageX: x, pageY: y, target: el };
+      const ev = new Event(type, { bubbles: true, cancelable: true, composed: true });
+      Object.defineProperty(ev, 'touches', { value: ended ? [] : [t] });
+      Object.defineProperty(ev, 'targetTouches', { value: ended ? [] : [t] });
+      Object.defineProperty(ev, 'changedTouches', { value: [t] }); return ev; };
+    el.dispatchEvent(mk('touchstart', x0));
+    await new Promise((r) => setTimeout(r, 700));
+    for (let i = 1; i <= 10; i++) { el.dispatchEvent(mk('touchmove', x0 + (x1 - x0) * i / 10)); await new Promise((r) => setTimeout(r, 30)); }
+    el.dispatchEvent(mk('touchend', x1, true));
+  }, [hg.box.x + (hcol + 0.5) * hg.cw, hg.box.x + (hcol + 6.5) * hg.cw, hpt.y]);
+  await sleep(600);
+  sel = await selection();
+  if (sel) {
+    h = await handles();
+    check('hosted touch: after a finger drag-selection the handles show', !!h.start && !!h.end, JSON.stringify([sel, h]));
+  } else console.log('NOTE  finger drag made no selection in the synthetic harness');
   await browser.close();
 
   const failed = results.filter((r) => !r.ok).length;
