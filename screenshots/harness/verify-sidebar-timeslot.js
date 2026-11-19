@@ -48,7 +48,6 @@ async function measure(page) {
     await page.goto(URL, { waitUntil: 'domcontentloaded' });
     await sleep(3500);
     if (profile) { await page.evaluate(() => window.webtmuxHost.command('showPanel', 'sidebar')); }
-    else { await page.evaluate(() => { const s = window.splitManager.sidebar; s.open?.(); }); }
     await sleep(1200);
     const rows = await measure(page);
     check(`${label}: at least 4 rows`, rows.length >= 4, String(rows.length));
