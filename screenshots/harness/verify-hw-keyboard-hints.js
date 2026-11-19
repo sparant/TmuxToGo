@@ -61,8 +61,11 @@ const flip = async (page, hw) => {
 
 async function run(browser, errors, name, profile, expectHints) {
   const { ctx, page } = await newPage(browser, profile, errors);
+  // The first open is dropped while the page settles (a hello re-applies the profile).
   await open(page);
-  await sleep(1500);
+  await sleep(1000);
+  await page.evaluate(() => { window.splitManager.toolbar.toolsOpen = true; window.splitManager.toolbar.splitMenuOpen = true; });
+  await sleep(1000);
   const l = await look(page);
   check(`${name}: split menu opened`, l.items === 2, JSON.stringify(l));
   check(`${name}: tools menu chords ${expectHints ? 'shown' : 'hidden'}`, expectHints ? l.mkeys >= 2 : l.mkeys === 0, `mkey=${l.mkeys}`);
