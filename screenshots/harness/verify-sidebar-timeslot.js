@@ -26,13 +26,13 @@ async function measure(page) {
     sb.requestUpdate();
     return sb.updateComplete.then(() => new Promise((r) => setTimeout(r, 300))).then(() => {
       // re-assign by DOM order so each row gets a fixed reading
-      const rows = [...sb.shadowRoot.querySelectorAll('.window-tabs .wrow')].filter((e) => e.getBoundingClientRect().width > 0);
+      const rows = [...sb.shadowRoot.querySelectorAll('.window-tabs .wrow')].filter((e) => e.getBoundingClientRect().width > 0 && e.querySelector('.window-tab[data-win]'));
       const idx = new Map(rows.map((e, i) => [e.querySelector('.window-tab')?.dataset.win, i]));
       sb._badge = (w) => times[(idx.get(w.id) ?? 0) % times.length];
       sb.requestUpdate();
       return sb.updateComplete;
     }).then(() => new Promise((r) => setTimeout(r, 300))).then(() => {
-      const rows = [...sb.shadowRoot.querySelectorAll('.window-tabs .wrow')].filter((e) => e.getBoundingClientRect().width > 0);
+      const rows = [...sb.shadowRoot.querySelectorAll('.window-tabs .wrow')].filter((e) => e.getBoundingClientRect().width > 0 && e.querySelector('.window-tab[data-win]'));
       return rows.map((e) => ({ r: e.querySelector('.window-tab').getBoundingClientRect().right, t: e.querySelector('.work-age')?.textContent.trim() }));
     });
   }, TIMES);
