@@ -200,6 +200,7 @@ export const DEFAULT_PROFILE = Object.freeze({
   toolbarHidden: false,
   panelOverlay: false,
   panelFull: false,
+  hardwareKeyboard: false,
 });
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -289,6 +290,8 @@ function normalizeProfileV2(p) {
     // Outside a panel region the windows sidebar and the pinned windows open full
     // screen over the terminal (full-panels.js). Only `true` turns it on.
     panelFull: p.panelFull === true,
+    // A hardware keyboard is attached: the keyboard shortcut hints show (key-hints.js).
+    hardwareKeyboard: p.hardwareKeyboard === true,
   };
 }
 
@@ -470,6 +473,8 @@ export function createHostBridge({
     else if (root?.style?.setProperty) {
       for (const s of SIDES) root.style.setProperty(`--wt-host-inset-${s}`, `${profile.insets[s]}px`);
     }
+    // Set before the components get the profile, so their re-render reads it (key-hints.js).
+    try { root?.toggleAttribute?.('data-wt-hwkbd', profile.hardwareKeyboard === true); } catch { /* no DOM */ }
     if (manager?.toolbar) manager.toolbar.hostProfile = profile;
     // Exposé over the whole screen keeps clear of the blocked rectangles (_placeClear).
     if (manager?.expose) manager.expose.hostProfile = profile;

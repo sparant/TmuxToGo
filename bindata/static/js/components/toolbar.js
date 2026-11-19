@@ -29,6 +29,7 @@
 // which is bigger, in place, and the same behavior every other switcher now has.
 import { LitElement, html, css, svg } from 'lit';
 import { chord, IS_MAC } from '../os.js';
+import { keyHints } from '../key-hints.js';
 import { stateStore } from '../state-store.js';
 import { settings } from '../settings-registry.js';
 import { viewProfile } from '../view-profile.js';
@@ -4122,10 +4123,10 @@ class WebtmuxToolbar extends LitElement {
     return html`
         <div class="mtitle">${split ? 'Split the focused view' : 'Split the view'}</div>
         <button class="mitem" @click=${() => pick('row')}>
-          <span class="mark">◫</span> Left | right <span class="mkey">${chord('%')} · ${chord('⏎')}</span>
+          <span class="mark">◫</span> Left | right ${keyHints() ? html`<span class="mkey">${chord('%')} · ${chord('⏎')}</span>` : ''}
         </button>
         <button class="mitem" @click=${() => pick('col')}>
-          <span class="mark">⊟</span> Top / bottom <span class="mkey">${chord('"')}</span>
+          <span class="mark">⊟</span> Top / bottom ${keyHints() ? html`<span class="mkey">${chord('"')}</span>` : ''}
         </button>
         ${split ? html`
           <div class="mtitle">Add a view across the whole screen</div>

@@ -33,6 +33,7 @@ import { copyBuffers } from '../copy-buffer-store.js';
 import { placeGroups, rowKeyOf } from '../mark-groups.js';
 import { SidebarCopy, SIDEBAR_COPY_CSS, COPY_PEEK_TAG } from './sidebar-copy.js';
 import { isCoarsePointer } from '../touch-bubble.js';
+import { keyHints } from '../key-hints.js';
 import { BOTTOM_BAR_EVENT, loadBottomBar } from '../bottom-bar.js';
 import { settings } from '../settings-registry.js';
 import { initialSidebarCollapsed } from '../phone-width.js';
@@ -1613,7 +1614,7 @@ class WebtmuxSidebar extends LitElement {
     // A host that draws the sidebar's settings (hostSettings 'sidebar'): none of the
     // switches, and no hint on touch.
     const hosted = this._hostedSettings;
-    const hint = showsToggleHint(this.hostProfile, this.region) && !(hosted && isCoarsePointer());
+    const hint = showsToggleHint(this.hostProfile, this.region) && (!hosted || keyHints());
     if (hosted && !hint) return '';
     return html`
       <div class="mode-row">

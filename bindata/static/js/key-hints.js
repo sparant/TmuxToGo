@@ -1,0 +1,17 @@
+// Keystroke hints ("M marks a line", the split menu's chords, "Toggle panel: ⌃⌥W") are
+// for a keyboard. A native host's page on a touch screen (the iPhone app) shows them only
+// while the host says a hardware keyboard is attached (profile `hardwareKeyboard`, which
+// host-bridge.js mirrors onto <html data-wt-hwkbd>). Elsewhere they always show.
+import { isCoarsePointer } from './touch-bubble.js';
+
+export const HW_KEYBOARD_ATTR = 'data-wt-hwkbd';
+
+export function keyHints() {
+  let hosted = false, hw = false;
+  try {
+    const el = document.documentElement;
+    hosted = el.hasAttribute('data-wt-hosted');
+    hw = el.hasAttribute(HW_KEYBOARD_ATTR);
+  } catch (e) { /* none */ }
+  return !(hosted && isCoarsePointer()) || hw;
+}

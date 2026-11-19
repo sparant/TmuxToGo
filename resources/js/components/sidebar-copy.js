@@ -27,14 +27,7 @@ import { KIND, clipItem, markItem } from '../view-item.js';
 import { markGroups } from '../mark-groups.js';
 import { CAPTURES_TITLE, capturesEmpty } from '../sidebar-sections.js';
 import { isCoarsePointer } from '../touch-bubble.js';
-
-// Keystroke hints ("M marks a line", "⇧= brings the keyboard here") are for a
-// keyboard: a native host's page on a touch screen (the iPhone app) drops them.
-const keyHints = () => {
-  let hosted = false;
-  try { hosted = document.documentElement.hasAttribute('data-wt-hosted'); } catch (e) { /* none */ }
-  return !(hosted && isCoarsePointer());
-};
+import { keyHints } from '../key-hints.js';
 
 // How much of a buffer the hover hint shows. Far more than the row's one-line
 // preview — the hint is where you go when the preview wasn't enough to tell two

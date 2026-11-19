@@ -60,6 +60,7 @@ test('a missing or broken profile is the full toolbar with nothing hosted', () =
     assert.deepEqual(normalizeProfile(p), {
       toolbar: 'full', hostControls: [], insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null, blocked: [], hostInput: false,
       sidebar: 'saved', pins: 'saved', toolbarPlace: 'terminals', toolbarHidden: false, panelOverlay: false, panelFull: false,
+  hardwareKeyboard: false,
     });
   }
   assert.equal(DEFAULT_PROFILE.toolbar, 'full');
@@ -127,7 +128,7 @@ test('hello carries the version, every command and the state the toolbar drew', 
     features: ['profileEcho', 'statusOpen', 'sidebarMode', 'overlayState', 'lastUsedOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile'],
     viewProfile: { platform: 'desktop', name: 'default', key: 'desktop-default' },
     state: { copyMode: true, bufferCount: 3, sidebarOpen: true, toolsOpen: false, previewCount: 2, previewHidden: false, link: 'slow', panel: null, statusOpen: false, inputTarget: 'none', exposeOpen: false, lastUsedOpen: false, sidebarSection: 'all', reconnecting: false },
-    profile: { toolbar: 'full', hostControls: [], insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null, blocked: [], hostInput: false, sidebar: 'saved', pins: 'saved', toolbarPlace: 'terminals', toolbarHidden: false, panelOverlay: false, panelFull: false },
+    profile: { toolbar: 'full', hostControls: [], insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null, blocked: [], hostInput: false, sidebar: 'saved', pins: 'saved', toolbarPlace: 'terminals', toolbarHidden: false, panelOverlay: false, panelFull: false, hardwareKeyboard: false },
     layout: null,
   });
   assert.equal(BRIDGE_VERSION, 2);
@@ -446,6 +447,7 @@ const MESSY_APPLIED = {
   toolbarHidden: false,
   panelOverlay: false,
   panelFull: false,
+  hardwareKeyboard: false,
 };
 
 test('blocked: valid rectangles with a size are kept, in order, at most MAX_BLOCKED', () => {
