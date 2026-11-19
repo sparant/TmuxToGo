@@ -1,7 +1,7 @@
 // The terminal's settings: who gets a click+drag and the scroll wheel (the shared
 // store's `renderer` section, every browser on this tmux server), and how this
-// browser draws the text — theme, size, weight, letter spacing, font (local storage,
-// per browser on purpose: font-size.js) — plus the WebGL renderer (shared; read once
+// view profile draws the text — theme, size, weight, letter spacing, font (the
+// profile's `look` section through look-storage.js: font-size.js for why) — plus the WebGL renderer (shared; read once
 // when a terminal starts, so it takes effect on reload; it had no control before).
 //
 // The toolbar's "Mouse capture & text" menu changes them only through settings.set.

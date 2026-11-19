@@ -1,6 +1,6 @@
 # plan-2026-11-18-webtmux-view-profiles-03-look — theme, font and bottom-bar choices live in the view profile
 
-**Status:** IN PROGRESS — 6 of 10 tasks — 2026-11-18
+**Status:** IN PROGRESS — 8 of 10 tasks — 2026-11-18
 **Kind:** subplan of plan-webtmux-view-profiles.md
 **ETA:** T+4h 30m (work 4h 30m); launch: 2026-11-18
 
@@ -74,7 +74,7 @@ Read `plan-artifacts/view-profiles/design.md` first. Additional rules:
 
 ## Next
 
-3.1 and 3.2 (driver part "look", BREAK=look, re-run the 0.2 list; continues in /workspace/webtmux-vp-look). 2026-11-18.
+4.1 (all of Done when checked, rebase on local-main, node tests; the operator ticks it and lands). 2026-11-18.
 
 ## Dependencies
 
@@ -106,8 +106,8 @@ Stop if creation fails.
 
 ### Phase 3 — Verify (sonnet; stop line: driver part passes and breaks on demand; ends T+4h 15m)
 
-- [ ] 3.1 (P0, work 40m, T+3h 55m) Part "look" and `BREAK=look` in `verify-view-profiles.js`; `make sync-assets && make verify-assets`; build and run.
-- [ ] 3.2 (P0, work 20m, T+4h 15m) Re-run the 0.2 list, detached; fix what regressed. README "View profiles": the look settings are part of a profile; two screens that need different sizes use two names.
+- [x] 3.1 (P0, work 40m, T+3h 55m; actual T+4h 10m) Part "look" and `BREAK=look` in `verify-view-profiles.js`; `make sync-assets && make verify-assets`; build and run.
+- [x] 3.2 (P0, work 20m, T+4h 15m; actual T+5h 20m) Re-run the 0.2 list, detached; fix what regressed. README "View profiles": the look settings are part of a profile; two screens that need different sizes use two names.
 
 ### Phase 4 — Land (sonnet, then the operator; ends T+4h 30m)
 
@@ -140,3 +140,5 @@ Stop if creation fails.
 - 2026-11-18: driver check after 1.2 (committed 986bd5e): verify-first-paint, verify-chrome-themes PASS (verify-host-input: see report). Regressions that are the intended meaning change, all reading `localStorage` directly in the driver, to be rewritten in 3.1/3.2 (read the `look` section of `@wt_state_<key>` or `stateStore` instead): verify-host-theme.js ("another tab of this browser picks Parchment" writes localStorage + a storage event; "no host ... stored" reads localStorage), verify-host-settings.js (`ls: null` for the bottom bar, `v1.ls.size === '18'` for the size), verify-term-look.js ("light is kept in this browser").
 - 2026-11-18: 2.1 split-manager.js: setFontSize/setFontFamily split into save + `_applyFontSize(v)`/`_applyFontFamily(c)` (the setter passes the value it saved, so a refused write still changes this page, as before); `_applyLook` was already the apply half of theme/weight/spacing. `_followLook()` (called after `_restoreSplitState`) subscribes to stateStore: a local change only moves the baseline, a remote one queues `_applyRemoteLook` out of the subscriber, which applies only the halves whose key moved and, for the bottom bar, dispatches BOTTOM_BAR_EVENT ({on: loadBottomBar()}) without saving. Deviation: the comparison is not raw `state.look` as JSON but the six values as lookStorage answers them (new `lookSnapshot`/`lookChangedKeys` in look-storage.js, node-tested), so the migration copying this browser's own values, or `migrated` itself, applies nothing. The first load is a remote emit: a device whose localStorage look differs from an already-migrated profile switches to the profile's look then.
 - 2026-11-18: 2.2 host-bridge.js: the theme fallback reads `loadTheme(createLookStorage({ local: () => win.localStorage }))` (the profile, or this window's localStorage before migration) instead of `win.localStorage`; a remote look reaches the host through `_applyLook` → `webtmux-look` → `themeChanged` (no new listener needed); the `storage` listener is kept. New last test in test/host-bridge.test.mjs (fails with the old fallback). Toolbar: the apply halves already assign the toolbar's reactive `fontSize`/`fontSizeChosen`/`fontFamily`/`termTheme`/`fontWeight`/`letterSpacing`, so components/toolbar.js is not edited (it is shared with subplan 04). node 1484/1484 (1482 + 2), no existing test edited.
+- 2026-11-18: 3.1 verify-view-profiles.js part "look" (A's context has theme light and size 16 in localStorage before load; B plain; C hosted) and BREAK=look (look-storage.js served with `lookStorage = globalThis.localStorage`). The first runs found two real faults, both fixed in look-storage.js (node-tested): (1) a page with no look of its own wrote `{migrated: 1}` and so claimed the profile before A copied its look (B won the race, both pages fell back to the defaults) — a migration with nothing to copy now writes nothing; (2) A's migration was then lost to B's concurrent write of another section (equal-rev collision, state-store.js rule 3: the server's copy wins) — `keepLookMigrated` re-runs the migration, out of the subscriber, whenever a remote blob arrives without the marker, and `mergeLook` is registered as the `look` section's three-way merge (rule 5). Both edits change two assertions of this subplan's own test/look-storage.test.mjs (empty migration: no marker, returns false). state-store.js is not edited. Driver 24/24.
+- 2026-11-18: 3.2 drivers whose meaning changed (they read or seeded the look in localStorage), rewritten to read the profile's `look` section (`stateStore.section('look')`): verify-host-theme.js (the "another tab" case is now a second hosted page of iphone-default; BREAK=storage replaced by BREAK=follow, which serves split-manager.js without `_followLook`, since a second tab's pick now arrives through the profile), verify-host-settings.js (bottom-bar and terminal-look reads; its BREAK=sidebar bypass writes the profile's look), verify-term-look.js (two reads), verify-chrome-themes.js (each context picks its theme with `setTermTheme` after load: all its contexts are desktop-default, so the first context's migrated theme won over the later contexts' localStorage). Re-run of the 0.2 list: all PASS except verify-expose-compact.js (the same 2 tile-geometry checks as the baseline) and verify-chrome-themes.js (fixed after the run; re-run below). README "View profiles": the look is part of a profile; two screens that need different sizes use two names. Coordinator request: "this browser only" wording about the look is now about the view profile in components/toolbar.js (text-size hint, two property comments, the theme-rows comment), shortcuts-overlay.js (Bigger text), components/sidebar.js (side | bottom tip and comments), settings/terminal.js and terminal-unit.js comments.

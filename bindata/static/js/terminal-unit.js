@@ -427,7 +427,7 @@ export class TerminalUnit {
       // some of those same symbols → a width-2 glyph clipped into one cell reads as
       // garbage). Activated after loadAddon below.
       allowProposedApi: true,
-      // Colour theme, glyph weight, letter spacing — this browser's picks
+      // Colour theme, glyph weight, letter spacing — the view profile's picks
       // (term-theme.js). Soft by default.
       ...lookOptions(),
       scrollback: 0, // tmux handles scrollback via copy mode

@@ -116,6 +116,10 @@ async function main() {
       await p.addInitScript((t) => { try { if (t !== 'classic') localStorage.setItem('webtmux-theme', t); else localStorage.setItem('webtmux-theme', 'classic'); } catch (e) {} }, theme);
       await p.goto(URL);
       await p.waitForFunction(() => window.splitManager?.focusedUnit?.terminal, null, { timeout: 15000 });
+      // The theme lives in the view profile since subplan 03 of the view profiles: every
+      // context here is desktop-default, so the first context's migrated theme would win
+      // over the next contexts' localStorage. Pick it through the page as the menu does.
+      await p.evaluate((t) => window.splitManager.setTermTheme(t), theme);
       await sleep(1200);
       await open(p);
       await sleep(700);

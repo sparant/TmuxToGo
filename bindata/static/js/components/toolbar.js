@@ -415,7 +415,7 @@ class WebtmuxToolbar extends LitElement {
     historyConfirm: { type: Object },
     // Whether the mouse-capture dropdown is open (the two gesture modes live in it).
     mouseMenuOpen: { type: Boolean },
-    // Terminal text size in px, and whether this browser picked it (font-size.js);
+    // Terminal text size in px, and whether the view profile has a pick (font-size.js);
     // set by the SplitManager whenever it changes.
     fontSize: { type: Number },
     fontSizeChosen: { type: Boolean },
@@ -424,7 +424,7 @@ class WebtmuxToolbar extends LitElement {
     fontFamily: { type: String },
     fontListOpen: { type: Boolean },
     fontProbe: { type: Object },
-    // Colour theme, text weight and letter spacing (term-theme.js), this browser's.
+    // Colour theme, text weight and letter spacing (term-theme.js), the view profile's.
     termTheme: { type: String },
     fontWeight: { type: String },
     letterSpacing: { type: Number },
@@ -2227,8 +2227,8 @@ class WebtmuxToolbar extends LitElement {
         >+</button>
       </div>
       <div class="mprev">
-        Every view, this browser only. Smaller text fits more columns, so tmux
-        widens its windows to match.${this.fontSizeChosen ? html`
+        Every view; part of the view profile, so devices on the same profile
+        share it. Smaller text fits more columns, so tmux widens its windows to match.${this.fontSizeChosen ? html`
         <button class="mreset" @click=${() => this.manager?.setFontSize?.(null)}>reset to ${FONT_SIZE_DEFAULT}px</button>` : ''}
       </div>
     `;
@@ -2269,7 +2269,7 @@ class WebtmuxToolbar extends LitElement {
   }
 
   // ---- theme, weight, spacing ---------------------------------------------------
-  // Same per-browser rule as the size and face (term-theme.js for why).
+  // Same view-profile rule as the size and face (term-theme.js for why).
   _themeRows() {
     const cur = normalizeTheme(this.termTheme);
     return html`

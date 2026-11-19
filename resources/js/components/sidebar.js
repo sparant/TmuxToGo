@@ -1046,7 +1046,7 @@ class WebtmuxSidebar extends LitElement {
     // Which view: sessions-then-windows (default) or the flat all-windows tree.
     this.treeView = sb.tree === true;
     this.treeCollapsed = readCollapsed(sb);
-    // Which view of the window list this browser uses: this panel, or the bottom bar
+    // Which view of the window list this view profile uses: this panel, or the bottom bar
     // (bottom-bar.js). Picking the bar closes the panel; picking side opens it.
     this.bottomBar = loadBottomBar();
     window.addEventListener(BOTTOM_BAR_EVENT, (e) => {
@@ -1632,8 +1632,8 @@ class WebtmuxSidebar extends LitElement {
     return Array.isArray(this.hostSettings) && this.hostSettings.includes('sidebar');
   }
 
-  // The foot of the panel: side | bottom, which view of the window list this browser
-  // uses. Same segmented look as the toggles at the top. Picking bottom closes this
+  // The foot of the panel: side | bottom, which view of the window list this view
+  // profile uses (bottom-bar.js). Same segmented look as the toggles at the top. Picking bottom closes this
   // panel and shows the bar; the bar's own "Side" button comes back.
   viewRow() {
     if (this._hostedSettings) return '';
@@ -1642,7 +1642,7 @@ class WebtmuxSidebar extends LitElement {
         <button
           class="mode-btn seg"
           aria-pressed=${this.bottomBar ? 'true' : 'false'}
-          @mouseenter=${(e) => this._tip.enter(e, 'Where the window list lives, in this browser.\n'
+          @mouseenter=${(e) => this._tip.enter(e, 'Where the window list lives, for this view profile.\n'
             + `▸ ${this.bottomBar ? 'bottom' : 'side'} — ${this.bottomBar
               ? 'a bar along the foot of the page: window tabs plus touch-sized ^B, split and new-window keys'
               : 'this panel'}\n`
