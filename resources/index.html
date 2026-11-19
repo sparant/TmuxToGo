@@ -200,6 +200,28 @@
     /* Terminal colours (term-theme.js applyThemeCss sets these at boot and on a
        theme change); the soft theme's values until then. */
     :root { --term-bg: var(--wt-c-1f1e1d, #1f1e1d); --term-fg: var(--wt-c-e3e0d8, #e3e0d8); }
+    /* Dim text (SGR 2) in light themes. xterm's DOM renderer paints dim as the colour at 50%
+       alpha (about 2.9:1 on Cream); redraw default-colour and palette dim at --term-dim-alpha
+       (term-theme.js DIM_ALPHA_LIGHT, about 5:1). Dark themes keep xterm's own rule. */
+    :root[data-term-light] .xterm .xterm-rows .xterm-dim:not([class*="xterm-fg-"]) {
+      color: color-mix(in srgb, var(--term-fg) calc(var(--term-dim-alpha) * 100%), transparent);
+    }
+    :root[data-term-light] .xterm .xterm-rows .xterm-fg-0.xterm-dim { color: color-mix(in srgb, var(--term-ansi-0) calc(var(--term-dim-alpha) * 100%), transparent); }
+    :root[data-term-light] .xterm .xterm-rows .xterm-fg-1.xterm-dim { color: color-mix(in srgb, var(--term-ansi-1) calc(var(--term-dim-alpha) * 100%), transparent); }
+    :root[data-term-light] .xterm .xterm-rows .xterm-fg-2.xterm-dim { color: color-mix(in srgb, var(--term-ansi-2) calc(var(--term-dim-alpha) * 100%), transparent); }
+    :root[data-term-light] .xterm .xterm-rows .xterm-fg-3.xterm-dim { color: color-mix(in srgb, var(--term-ansi-3) calc(var(--term-dim-alpha) * 100%), transparent); }
+    :root[data-term-light] .xterm .xterm-rows .xterm-fg-4.xterm-dim { color: color-mix(in srgb, var(--term-ansi-4) calc(var(--term-dim-alpha) * 100%), transparent); }
+    :root[data-term-light] .xterm .xterm-rows .xterm-fg-5.xterm-dim { color: color-mix(in srgb, var(--term-ansi-5) calc(var(--term-dim-alpha) * 100%), transparent); }
+    :root[data-term-light] .xterm .xterm-rows .xterm-fg-6.xterm-dim { color: color-mix(in srgb, var(--term-ansi-6) calc(var(--term-dim-alpha) * 100%), transparent); }
+    :root[data-term-light] .xterm .xterm-rows .xterm-fg-7.xterm-dim { color: color-mix(in srgb, var(--term-ansi-7) calc(var(--term-dim-alpha) * 100%), transparent); }
+    :root[data-term-light] .xterm .xterm-rows .xterm-fg-8.xterm-dim { color: color-mix(in srgb, var(--term-ansi-8) calc(var(--term-dim-alpha) * 100%), transparent); }
+    :root[data-term-light] .xterm .xterm-rows .xterm-fg-9.xterm-dim { color: color-mix(in srgb, var(--term-ansi-9) calc(var(--term-dim-alpha) * 100%), transparent); }
+    :root[data-term-light] .xterm .xterm-rows .xterm-fg-10.xterm-dim { color: color-mix(in srgb, var(--term-ansi-10) calc(var(--term-dim-alpha) * 100%), transparent); }
+    :root[data-term-light] .xterm .xterm-rows .xterm-fg-11.xterm-dim { color: color-mix(in srgb, var(--term-ansi-11) calc(var(--term-dim-alpha) * 100%), transparent); }
+    :root[data-term-light] .xterm .xterm-rows .xterm-fg-12.xterm-dim { color: color-mix(in srgb, var(--term-ansi-12) calc(var(--term-dim-alpha) * 100%), transparent); }
+    :root[data-term-light] .xterm .xterm-rows .xterm-fg-13.xterm-dim { color: color-mix(in srgb, var(--term-ansi-13) calc(var(--term-dim-alpha) * 100%), transparent); }
+    :root[data-term-light] .xterm .xterm-rows .xterm-fg-14.xterm-dim { color: color-mix(in srgb, var(--term-ansi-14) calc(var(--term-dim-alpha) * 100%), transparent); }
+    :root[data-term-light] .xterm .xterm-rows .xterm-fg-15.xterm-dim { color: color-mix(in srgb, var(--term-ansi-15) calc(var(--term-dim-alpha) * 100%), transparent); }
 
     :root {
       /* Width each right-edge panel occupies (0 when closed): the windows sidebar

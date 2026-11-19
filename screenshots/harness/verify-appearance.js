@@ -155,6 +155,47 @@ const is = (l, n) => l.name === n && l.bg === T[n][0] && l.fg === T[n][1] && l.c
   await via(hp, 'terminal.appearance', 'system');
   await hp.close();
 
+  // ---- F: dim text (SGR 2) in the light themes reads at about 5:1; dark themes keep xterm's 0.5 ----
+  {
+    const fp = await open(ctx, errors);
+    const lum = ([r, g, b]) => { const f = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+    const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+    const hexRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+    const dim = async (theme, group) => {
+      await via(fp, 'terminal.appearance', group);
+      await via(fp, group === 'light' ? 'terminal.lightTheme' : 'terminal.darkTheme', theme);
+      await until(async () => (await look(fp)).name === theme);
+      await fp.evaluate(() => window.splitManager.focusedUnit.terminal.write('\x1b[2mDIMTEXT\x1b[0m \x1b[2;90mDIMGREY\x1b[0m'));
+      await sleep(700);
+      return fp.evaluate(() => {
+        const out = {};
+        for (const el of document.querySelectorAll('.xterm-rows .xterm-dim')) {
+          const cs = getComputedStyle(el);
+          const probe = document.createElement('canvas').getContext('2d');
+          probe.fillStyle = '#000'; probe.fillStyle = cs.color; probe.fillRect(0, 0, 1, 1);
+          const d = probe.getImageData(0, 0, 1, 1).data;
+          out[el.textContent.trim().slice(0, 7)] = { color: cs.color, opacity: cs.opacity, rgba: [d[0], d[1], d[2], d[3] / 255] };
+        }
+        return out;
+      });
+    };
+    for (const n of ['light', 'cream', 'linen', 'parchment']) {
+      const r = await dim(n, 'light');
+      const bg = hexRgb(T[n][0]);
+      const d = r.DIMTEXT;
+      if (!d) { check(`F: ${n} dim text rendered`, false, JSON.stringify(r)); continue; }
+      const [cr, cg, cb, a] = d.rgba;
+      const eff = [cr, cg, cb].map((c, i) => c * a + bg[i] * (1 - a));
+      const rt = ratio(eff, bg);
+      check(`F: ${n} dim default text: opacity 1, effective contrast >= 4.5 (got ${rt.toFixed(2)})`, d.opacity === '1' && rt >= 4.5 && rt <= 7.5, JSON.stringify(d));
+    }
+    const rs = await dim('soft', 'dark');
+    const sd = rs.DIMTEXT;
+    check('F: soft (dark) dim text keeps xterm\'s half-alpha colour', !!sd && Math.abs(sd.rgba[3] - 0.5) < 0.03, JSON.stringify(sd));
+    await via(fp, 'terminal.appearance', 'system');
+    await fp.close();
+  }
+
   check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
   await browser.close();
   console.log(failed ? `\n${failed} FAILED` : '\nall passed');

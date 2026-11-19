@@ -274,3 +274,44 @@ test('luminance and isDarkBackground follow WCAG', () => {
   assert.equal(chromeColor('webtmux', 'e94560'), '#e94560');
   assert.equal(chromeColor('light', '16213e'), CHROME.light['16213e']);
 });
+
+// ---- light-theme greys and dim text ------------------------------------------------
+
+import { DIM_ALPHA_LIGHT } from '../resources/js/term-theme.js';
+
+const hexRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+const contrast = (a, b) => { const x = luminance(a), y = luminance(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+// The colour of text drawn at `alpha` over `bg`, as '#rrggbb'.
+const blend = (fg, bg, alpha) => '#' + hexRgb(fg).map((c, i) => Math.round(c * alpha + hexRgb(bg)[i] * (1 - alpha)).toString(16).padStart(2, '0')).join('');
+
+test('light themes: the grey palette entries are readable but clearly lighter than the foreground', () => {
+  for (const n of LIGHT_THEMES) {
+    const x = THEMES[n].xterm;
+    for (const k of ['white', 'brightBlack']) {
+      const r = contrast(x[k], x.background);
+      assert.ok(r >= 4.8 && r <= 7.5, `${n} ${k} ${x[k]} is ${r.toFixed(2)}:1`);
+    }
+    assert.ok(contrast(x.foreground, x.background) > contrast(x.brightBlack, x.background) + 3, `${n} foreground stays distinct`);
+  }
+});
+
+test('light themes: dim text (default colour and palette greys) reads at 4.5:1 or more', () => {
+  for (const n of LIGHT_THEMES) {
+    const x = THEMES[n].xterm;
+    for (const k of ['foreground', 'black']) {
+      const eff = blend(x[k], x.background, DIM_ALPHA_LIGHT);
+      assert.ok(contrast(eff, x.background) >= 4.5, `${n} dim ${k} is ${contrast(eff, x.background).toFixed(2)}:1`);
+    }
+  }
+});
+
+test('applyThemeCss marks light themes and publishes the palette for dim text', () => {
+  const props = {};
+  const root = { dataset: {}, style: { setProperty: (k, v) => { props[k] = v; }, removeProperty() {} } };
+  applyThemeCss('cream', root);
+  assert.equal('termLight' in root.dataset, true);
+  assert.equal(props['--term-dim-alpha'], String(DIM_ALPHA_LIGHT));
+  assert.equal(props['--term-ansi-8'], THEMES.cream.xterm.brightBlack);
+  applyThemeCss('soft', root);
+  assert.equal('termLight' in root.dataset, false);
+});

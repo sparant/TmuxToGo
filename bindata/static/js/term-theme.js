@@ -103,8 +103,8 @@ export const THEMES = {
       blue: '#3a5f8f',
       magenta: '#8a4f80',
       cyan: '#2f7a73',
-      white: '#8f8a80',
-      brightBlack: '#77736b',
+      white: '#6a665f',
+      brightBlack: '#615d57',
       brightRed: '#c65a4b',
       brightGreen: '#5f8f3f',
       brightYellow: '#a07c1a',
@@ -133,8 +133,8 @@ export const THEMES = {
       blue: '#3a5f86',
       magenta: '#87507a',
       cyan: '#2f756c',
-      white: '#8f877a',
-      brightBlack: '#7a7266',
+      white: '#6e675e',
+      brightBlack: '#645e54',
       brightRed: '#c25a48',
       brightGreen: '#678a3c',
       brightYellow: '#a07818',
@@ -162,8 +162,8 @@ export const THEMES = {
       blue: '#3b5c78',
       magenta: '#87507a',
       cyan: '#2f756c',
-      white: '#8f8473',
-      brightBlack: '#786d5d',
+      white: '#6b6256',
+      brightBlack: '#62594c',
       brightRed: '#c25a48',
       brightGreen: '#678a3c',
       brightYellow: '#a07818',
@@ -190,8 +190,8 @@ export const THEMES = {
       blue: '#3d5868',
       magenta: '#87507a',
       cyan: '#2f756c',
-      white: '#8c7f69',
-      brightBlack: '#756852',
+      white: '#675d4d',
+      brightBlack: '#5e5442',
       brightRed: '#c25a48',
       brightGreen: '#678a3c',
       brightYellow: '#a07818',
@@ -440,6 +440,9 @@ export function lookOptions({ hideCursor = false, storage = lookStorage } = {}) 
   };
 }
 
+// Strength of dim text in light themes (xterm draws dim at 0.5 everywhere).
+export const DIM_ALPHA_LIGHT = 0.75;
+
 // The page around the terminals (pane backgrounds, the plain-text previews)
 // follows the theme through two CSS custom properties.
 export function applyThemeCss(name, root = globalThis.document?.documentElement) {
@@ -448,6 +451,14 @@ export function applyThemeCss(name, root = globalThis.document?.documentElement)
   root.style.setProperty('--term-bg', t.background);
   root.style.setProperty('--term-fg', t.foreground);
   root.dataset.termTheme = normalizeTheme(name);
+  // Light themes: xterm's DOM renderer bakes dim (SGR 2) as 50% alpha into its generated
+  // stylesheet (~2.9:1 on cream), so index.html redraws dim at DIM_ALPHA_LIGHT from these.
+  const light = !isDarkBackground(t.background);
+  if (light) root.dataset.termLight = ''; else delete root.dataset.termLight;
+  root.style.setProperty('--term-dim-alpha', String(DIM_ALPHA_LIGHT));
+  const pal = ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white',
+    'brightBlack', 'brightRed', 'brightGreen', 'brightYellow', 'brightBlue', 'brightMagenta', 'brightCyan', 'brightWhite'];
+  pal.forEach((k, i) => root.style.setProperty('--term-ansi-' + i, t[k]));
   applyChromeCss(name, root);
 }
 
