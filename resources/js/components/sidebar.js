@@ -1510,6 +1510,7 @@ class WebtmuxSidebar extends LitElement {
 
   disconnectedCallback() {
     super.disconnectedCallback();
+    this._stopRenameWatch?.();
     this._fullPlacer?.stop();
     this._tapArm.detach();
     this._unDoubleTap?.();
@@ -3269,6 +3270,7 @@ class WebtmuxSidebar extends LitElement {
       const input = this.renderRoot.querySelector('.window-edit');
       if (!input) return;
       input.focus();
+      this._keepRenameInView();
       if (append) {
         const end = input.value.length;
         input.setSelectionRange(end, end);
@@ -3357,9 +3359,34 @@ class WebtmuxSidebar extends LitElement {
     this.editingSession = sessionName;
     this.updateComplete.then(() => {
       const input = this.renderRoot.querySelector('.session-edit');
-      if (input) { input.focus(); input.select(); }
+      if (input) { input.focus(); this._keepRenameInView(); input.select(); }
     });
   }
+
+  // Keep the rename input visible: the keyboard arriving (a visualViewport resize, or
+  // the host's bottom inset changing -> 'webtmux-full-layout') can push the row out of
+  // the sidebar's scrolling box, so scroll it back in now and after each such change,
+  // until the rename ends.
+  _keepRenameInView() {
+    const show = () => {
+      const el = this.renderRoot?.querySelector('.window-edit, .session-edit');
+      if (!el) { this._stopRenameWatch(); return; }
+      try { el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch { /* no layout */ }
+    };
+    show();
+    if (this._renameWatch) return;
+    const vv = window.visualViewport;
+    const onChange = () => { show(); requestAnimationFrame?.(show); };
+    vv?.addEventListener?.('resize', onChange);
+    window.addEventListener('webtmux-full-layout', onChange);
+    this._renameWatch = () => {
+      vv?.removeEventListener?.('resize', onChange);
+      window.removeEventListener('webtmux-full-layout', onChange);
+      this._renameWatch = null;
+    };
+  }
+
+  _stopRenameWatch() { this._renameWatch?.(); }
 
   onSessionRenameKey(e, oldName) {
     if (e.key === 'Enter') {
