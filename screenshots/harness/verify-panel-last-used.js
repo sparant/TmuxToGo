@@ -359,10 +359,27 @@ async function run(browser, label, pose, visit, errors) {
   l = await lookUntil(page, (x) => x.order?.[0] === pick.id, 300);
   check(`${label}: …the tapped window is first at once (within 300 ms), the one before second`, l.order?.[0] === pick.id && l.order?.[1] === expected[0],
     l.order?.map(nameOf).join(','));
-  const other = l.order[2];
-  await page.evaluate((id) => window.splitManager.goToWindow(id), other);
-  l = await lookUntil(page, (x) => x.order?.[0] === other, 300);
-  check(`${label}: …and a pick made elsewhere (goToWindow) is first within 300 ms`, l.order?.[0] === other, l.order?.map(nameOf).join(','));
+  // A recents-strip pick: the panel's first tile (the current window) follows the
+  // strip's active tab within 300 ms of the layout's activeWindowId changing.
+  const rp = await page.evaluate(() => new Promise((resolve) => {
+    const sm = window.splitManager;
+    const act = () => sm.focusedUnit?.layout?.activeWindowId || '';
+    const from = act();
+    const tab = [...sm.toolbar.shadowRoot.querySelectorAll('.tab:not(.active)')][0];
+    if (!tab) { resolve({ none: true }); return; }
+    let tActive = 0; let tPanel = 0; const t0 = performance.now();
+    const tick = () => {
+      const now = performance.now();
+      const a = act();
+      if (!tActive && a && a !== from) tActive = now;
+      if (tActive && !tPanel && sm.lastUsedPanel?.order?.[0] === a) tPanel = now;
+      if (tPanel || now - t0 > 4000) { resolve({ lag: tActive ? tPanel ? tPanel - tActive : -1 : -2, none: false }); return; }
+      requestAnimationFrame(tick);
+    };
+    tab.click();
+    requestAnimationFrame(tick);
+  }));
+  check(`${label}: …a recents-strip pick: the panel's current tile follows the layout's active window (${rp.lag} ms)`, !rp.none && rp.lag >= 0 && rp.lag <= 300, JSON.stringify(rp));
   check(`${label}: …the reordered tiles are the walk's again`, JSON.stringify(l.order) === JSON.stringify(l.walk));
 
   // Another panel replaces it; no region, false.
