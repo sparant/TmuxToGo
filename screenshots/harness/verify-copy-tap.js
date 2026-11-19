@@ -61,7 +61,6 @@ async function part(engine) {
     const b = u._xtermScreen().getBoundingClientRect();
     return { x: b.left + ((8 + 0.5) / t.cols) * b.width, y: b.top + ((row + 0.5) / t.rows) * b.height };
   }, where);
-  console.log('FAIL DEBUG', L, 'where', where, JSON.stringify(await page.evaluate(() => { const u = window.splitManager.focusedUnit, l = u.layout; const w = l.windows.find((x) => x.id === l.activeWindowId); return { rows: u.terminal.rows, cols: u.terminal.cols, vy: u.terminal.buffer.active.viewportY, panes: w.panes.map((q) => [q.left, q.top, q.width, q.height, q.active]) }; })), JSON.stringify(T('capture-pane', '-p', '-t', WIN).split('\n').slice(0, 5)));
   const inCopyPage = () => page.evaluate(() => window.splitManager.focusedUnit.inCopyMode);
 
   // ---- 4 first: normal mode, nothing changes -------------------------------------------
@@ -73,12 +72,9 @@ async function part(engine) {
   T('copy-mode', '-t', WIN);
   await sleep(1500);
   check(`${L}: page knows copy mode`, await inCopyPage());
-  await page.evaluate(() => { const u = window.splitManager.focusedUnit; window.__sent = []; const o = u.sendMessage.bind(u); u.sendMessage = (t, p) => { window.__sent.push(t + p); return o(t, p); }; });
   await tap(pt); await sleep(1200);
-  console.log('FAIL DEBUG3', JSON.stringify(await page.evaluate(() => window.__sent)), JSON.stringify(pt));
   s = state();
   check(`${L}: copy-mode tap keeps copy mode and makes a tmux selection`, s[0] === '1' && s[1] === '1', s.join('|'));
-  console.log('FAIL DEBUG2', T('display-message', '-p', '-t', WIN, '#{copy_cursor_x},#{copy_cursor_y},#{selection_start_x},#{selection_start_y},#{selection_end_x},#{selection_end_y},#{scroll_position}'));
   T('send-keys', '-X', '-t', WIN, 'copy-selection');
   const buf = T('show-buffer').replace(/\n$/, '');
   check(`${L}: the selection is exactly the word`, buf === 'bravo', JSON.stringify(buf));

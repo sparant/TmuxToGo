@@ -1268,22 +1268,28 @@ func (c *Controller) ScrollUp(lines int) error {
 // selected, by tmux itself, so `y` copies exactly it. (col, row) are cells of the
 // pane. Every part is a no-op on a pane that is not in copy mode.
 //
-// The cursor is walked from the top-left of the visible screen (top-line,
-// start-of-line, then counted cursor moves) because tmux has no "go to cell"
+// The cursor is walked from the top-left of the visible screen (top-line, counted
+// cursor-down, start-of-line, counted cursor-right) because tmux has no "go to cell"
 // copy-mode command; the numbers are ints formatted here, never user text.
 func (c *Controller) CopyTap(col, row int) error {
 	sess := exactPaneOf(c.session())
-	var sel strings.Builder
-	sel.WriteString("send-keys -X top-line ; send-keys -X start-of-line")
+	var walk strings.Builder
+	walk.WriteString("send-keys -X top-line")
 	if row > 0 {
-		fmt.Fprintf(&sel, " ; send-keys -N %d -X cursor-down", row)
+		fmt.Fprintf(&walk, " ; send-keys -N %d -X cursor-down", row)
 	}
+	// After the downs: cursor-down keeps the old column, so a start-of-line before
+	// them leaves the cursor wherever the shorter line ended it, and the rights
+	// then wrap onto the next row. For the same reason a tap past the end of its
+	// line's text selects nothing (the rights would wrap onto the next line).
+	pick := "send-keys -X start-of-line"
 	if col > 0 {
-		fmt.Fprintf(&sel, " ; send-keys -N %d -X cursor-right", col)
+		pick += fmt.Sprintf(" ; send-keys -N %d -X cursor-right", col)
 	}
-	sel.WriteString(" ; send-keys -X select-word")
+	pick += " ; send-keys -X select-word"
+	fmt.Fprintf(&walk, " ; if-shell -F '#{e|>:#{n:copy_cursor_line},%d}' { %s }", col, pick)
 	_, err := c.runTmux("if-shell", "-F", "-t", sess, "#{pane_in_mode}",
-		"if-shell -F '#{selection_present}' 'send-keys -X clear-selection' '"+sel.String()+"'")
+		"if-shell -F '#{selection_present}' { send-keys -X clear-selection } { "+walk.String()+" }")
 	return err
 }
 
