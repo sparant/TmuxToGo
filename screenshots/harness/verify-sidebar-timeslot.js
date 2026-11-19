@@ -18,7 +18,8 @@ const fakeHost = (p) => {
   if (p) window.__webtmuxHostInit = { v: 1, profile: p };
 };
 const TIMES = ['14d18h', '8h9m', '4d', ''];
-async function measure(page) {
+const SHORT = ['1m', '2m'];
+async function measure(page, TIMES = ['14d18h', '8h9m', '4d', '']) {
   return page.evaluate((times) => {
     const sb = window.splitManager.sidebar;
     let n = 0;
@@ -33,10 +34,16 @@ async function measure(page) {
       return sb.updateComplete;
     }).then(() => new Promise((r) => setTimeout(r, 300))).then(() => {
       const rows = [...sb.shadowRoot.querySelectorAll('.window-tabs .wrow')].filter((e) => e.getBoundingClientRect().width > 0 && e.querySelector('.window-tab[data-win]'));
-      return rows.map((e) => ({ r: e.querySelector('.window-tab').getBoundingClientRect().right, t: e.querySelector('.work-age')?.textContent.trim() }));
+      return rows.map((e) => {
+        const age = e.querySelector('.work-age');
+        const rg = document.createRange(); rg.selectNodeContents(age);
+        return { r: e.querySelector('.window-tab').getBoundingClientRect().right, rowR: e.getBoundingClientRect().right, t: age.textContent.trim(), tw: rg.getBoundingClientRect().width };
+      });
     });
   }, TIMES);
 }
+// the reserved track = room between a tab's right edge and its row's right edge, less the 6px gap
+const track = (rows) => rows.map((x) => x.rowR - x.r - 6);
 (async () => {
   const names = ['claude-cli-2 - webtmux seperation of everything', 'x', 'claude-cli-1 - orchestrator', 'abc'];
   for (const n of names) tmux('new-window', '-d', '-t', 'dev:', '-n', n);
@@ -54,6 +61,14 @@ async function measure(page) {
     check(`${label}: rows carry different times`, new Set(rows.map((x) => x.t)).size >= 3, JSON.stringify(rows.map((x) => x.t)));
     const rs = rows.map((x) => x.r);
     check(`${label}: all tab right edges within 1px`, Math.max(...rs) - Math.min(...rs) <= 1, JSON.stringify(rs.map((x) => Math.round(x * 10) / 10)));
+    const widest = Math.max(...rows.map((x) => x.tw));
+    const tr = track(rows);
+    check(`${label}: time track = widest time (${widest.toFixed(1)}px), not 6.5ch`, tr.every((t) => Math.abs(t - widest) <= 2), JSON.stringify(tr.map((t) => Math.round(t * 10) / 10)));
+    const short = await measure(page, SHORT);
+    const sw = Math.max(...short.map((x) => x.tw));
+    const ss = short.map((x) => x.r);
+    check(`${label}: short times shrink the track to fit`, track(short).every((t) => Math.abs(t - sw) <= 2) && sw < widest - 10, `${sw.toFixed(1)}px vs ${widest.toFixed(1)}px`);
+    check(`${label}: short times, tab right edges within 1px`, Math.max(...ss) - Math.min(...ss) <= 1);
     await ctx.close();
   }
   await browser.close();

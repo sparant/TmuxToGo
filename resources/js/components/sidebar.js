@@ -370,10 +370,28 @@ class WebtmuxSidebar extends LitElement {
     }
     .wrow > .window-tab,
     .wrow > .window-edit { flex: 1 1 auto; min-width: 0; }
-    /* Every row reserves the same right-aligned slot for its time badge (sized for the
-       longest realistic reading, 99d23h / 23h59m, drawn empty when a row has none), so
-       the tabs' right edges line up in every layout. */
-    .wrow > .work-age { flex: 0 0 auto; min-width: 6.5ch; text-align: right; font-variant-numeric: tabular-nums; }
+    /* The time badge's slot is as wide as the widest time CURRENTLY shown in its
+       column (tabular figures), the same for every row of that column, so the tabs'
+       right edges line up and no row wastes more room than it must. One-column list:
+       the list is a CSS grid (dot | tab | time) and each row a subgrid on the same
+       tracks, so the browser sizes the time track to its widest cell (a row without a
+       time leaves an empty cell). The two-up grids (panel region, full screen) put one
+       row per cell, which cannot share tracks: _fitTimeCols() measures there. */
+    :host(:not(.wt-panel-region):not(.wt-full)) .window-tabs {
+      grid-template-columns: auto minmax(0, 1fr) max-content;
+      column-gap: 6px;
+    }
+    :host(:not(.wt-panel-region):not(.wt-full)) .window-tabs > .wrow:not(.plus-row) {
+      display: grid;
+      grid-column: 1 / -1;
+      grid-template-columns: subgrid;
+      column-gap: inherit;
+    }
+    :host(:not(.wt-panel-region):not(.wt-full)) .window-tabs > :not(.wrow),
+    :host(:not(.wt-panel-region):not(.wt-full)) .window-tabs > .plus-row { grid-column: 1 / -1; }
+    :host(:not(.wt-panel-region):not(.wt-full)) .window-tabs > .wrow > .killbar-row { grid-column: 1 / -1; }
+    .wrow > .work-age { flex: 0 0 auto; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    :host(.wt-full) .window-tabs .wrow > .work-age { width: var(--tw, auto); }
 
     /* In a native host's panel region the sidebar can be far wider than a sidebar
        (the bottom half of a foldable propped on a table): there each session's list
@@ -425,7 +443,7 @@ class WebtmuxSidebar extends LitElement {
        right-aligned, whether or not the row has one), so no tab is wider than its
        neighbour; the name stays on ONE line with an ellipsis. The whole name is in the
        row's hover card / touch-hold hint. */
-    :host(.wt-panel-region) .window-tabs .wrow { position: relative; padding-right: 4.5em; }
+    :host(.wt-panel-region) .window-tabs .wrow { position: relative; padding-right: var(--tw, 0px); }
     :host(.wt-panel-region) .window-tabs .wrow > .window-tab {
       flex: 1 1 0;
       white-space: nowrap;
@@ -434,7 +452,7 @@ class WebtmuxSidebar extends LitElement {
     }
     :host(.wt-panel-region) .window-tabs .wrow > .work-age {
       position: absolute; right: 0; top: 50%; transform: translateY(-50%);
-      width: 4.5em; text-align: right;
+      width: var(--tw, auto); text-align: right;
     }
     :host(.wt-panel-region) .window-tabs > .plus-row { grid-column: 1 / -1; }
 
@@ -1187,7 +1205,32 @@ class WebtmuxSidebar extends LitElement {
     this.pinned = pinned;
   }
 
+  // Two-up grids (panel region, full screen): one row per grid cell, so the rows
+  // cannot share a CSS track. Per visual column (rows with the same left edge) the
+  // time slot is the widest time now shown there, set as --tw on each row. Runs on
+  // every render (times tick, rows come and go) and on every resize.
+  _fitTimeCols() {
+    const cl = this.classList;
+    if (!cl.contains('wt-panel-region') && !cl.contains('wt-full')) return;
+    for (const list of this.shadowRoot.querySelectorAll('.window-tabs')) {
+      const rows = [...list.querySelectorAll(':scope > .wrow:not(.plus-row)')];
+      for (const r of rows) r.style.removeProperty('--tw');
+      const cols = new Map();
+      for (const r of rows) {
+        const age = r.querySelector(':scope > .work-age');
+        const w = age ? Math.ceil(age.getBoundingClientRect().width) : 0;
+        const k = Math.round(r.offsetLeft);
+        const c = cols.get(k) || { w: 0, rows: [] };
+        c.w = Math.max(c.w, w);
+        c.rows.push(r);
+        cols.set(k, c);
+      }
+      for (const c of cols.values()) for (const r of c.rows) r.style.setProperty('--tw', c.w + 'px');
+    }
+  }
+
   updated(changedProperties) {
+    this._fitTimeCols();
     this._reapplyArm();
     // A layout push has landed: settle any pending-kill bars whose rows it no
     // longer draws (a kill, an unlink, or a rename — all of them remove the row,
@@ -1314,6 +1357,7 @@ class WebtmuxSidebar extends LitElement {
   }
 
   firstUpdated() {
+    try { new ResizeObserver(() => this._fitTimeCols()).observe(this); } catch (e) { /* no observer: renders still refit */ }
     this._publishSidebarWidth();
     this._tapArm.attach(this.renderRoot);
     // Bound AFTER the tap arm: the second tap's own click has run when the rename opens.
