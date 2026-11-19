@@ -415,6 +415,21 @@ class WebtmuxSidebar extends LitElement {
       box-sizing: border-box;
     }
     :host(.wt-panel-region) .window-tabs > * { min-width: 0; }
+    /* Equal boxes: every row reserves the same room for its time badge (drawn in it,
+       right-aligned, whether or not the row has one), so no tab is wider than its
+       neighbour; the name stays on ONE line with an ellipsis. The whole name is in the
+       row's hover card / touch-hold hint. */
+    :host(.wt-panel-region) .window-tabs .wrow { position: relative; padding-right: 4.5em; }
+    :host(.wt-panel-region) .window-tabs .wrow > .window-tab {
+      flex: 1 1 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    :host(.wt-panel-region) .window-tabs .wrow > .work-age {
+      position: absolute; right: 0; top: 50%; transform: translateY(-50%);
+      width: 4.5em; text-align: right;
+    }
     :host(.wt-panel-region) .window-tabs > .plus-row { grid-column: 1 / -1; }
 
     /* Full screen (a host's panelFull, full-panels.js: the closed phone): the whole
