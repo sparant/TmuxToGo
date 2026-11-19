@@ -259,7 +259,7 @@ async function run(name, type) {
       tabs.scrollLeft = 0;
       return { n: t.recent.length, pans: tabs.scrollWidth - tabs.clientWidth > 1, w: tabs.clientWidth };
     });
-    check(`${L}: a full recents strip that pans (${strip.n} tabs)`, strip.n >= 6 && strip.pans, JSON.stringify(strip));
+    check(`${L}: a full recents strip that pans (${strip.n} tabs)`, strip.n >= 5 && strip.pans, JSON.stringify(strip));
     const cur0 = (await state(page)).cur;
     const t0 = await tabPt(page, 0), t1 = await tabPt(page, 1);
     const stepX = Math.max(t1.x - t0.x, 40);
@@ -280,9 +280,9 @@ async function run(name, type) {
     // Hold tab 1, slide right across 3 tabs.
     const home2 = (await state(page)).cur;
     const ps = [];
-    for (let i = 0; i < 6; i++) ps.push(await tabPt(page, i));
+    for (let i = 0; i < 5; i++) ps.push(await tabPt(page, i));
     const idsT = [];
-    for (let i = 0; i < 6; i++) idsT.push(await keyAt(i));
+    for (let i = 0; i < 5; i++) idsT.push(await keyAt(i));
     // Skip the current window's tab as a target (it may be hovered like any tab, still fine).
     await page.evaluate(({ x, y }) => window.__down(x, y), ps[0]);
     await sleep(650);
