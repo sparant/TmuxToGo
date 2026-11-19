@@ -54,9 +54,9 @@ test('groups: dark soft/webtmux/classic, light light/cream/linen/parchment; defa
   assert.equal(LIGHT_THEME_DEFAULT, 'cream');
   for (const n of DARK_THEMES) assert.equal(isDarkBackground(THEMES[n].xterm.background), true, n);
   for (const n of LIGHT_THEMES) assert.equal(isDarkBackground(THEMES[n].xterm.background), false, n);
-  // cream is the second lightest: only `light` is lighter
+  // light and cream are the two lightest
   const lum = (n) => luminance(THEMES[n].xterm.background);
-  assert.deepEqual(LIGHT_THEMES.slice().sort((a, b) => lum(b) - lum(a)).slice(0, 2), ['cream', 'light']);
+  assert.deepEqual(LIGHT_THEMES.slice().sort((a, b) => lum(b) - lum(a)).slice(0, 2), ['light', 'cream']);
 });
 
 test('resolveGroup / resolveTheme: appearance, OS and host', () => {
@@ -205,7 +205,7 @@ test('chrome: soft and light map the navy bar; classic sets nothing, so the orig
   assert.equal(props['--wt-c-16213e'], '#2a2826');
   assert.equal(props['--wt-c-4a9eff'], CHROME.soft['4a9eff']);
   applyChromeCss('light', root);
-  assert.equal(props['--wt-c-16213e'], '#e4e1da');
+  assert.equal(props['--wt-c-16213e'], '#e6e4de');
   assert.equal(props['--wt-c-ffffff'], '#1f1e1d');
   applyChromeCss('linen', root);
   assert.equal(props['--wt-c-16213e'], '#e5dccb');

@@ -127,7 +127,7 @@ async function main() {
         dump[state] = await p.evaluate(dumpStyles);
       } else {
         const bar = await p.evaluate(() => getComputedStyle(document.querySelector('webtmux-toolbar')).backgroundColor);
-        if (state === 'bar') check(`${theme}: the toolbar takes the theme's bar colour`, bar === ({ soft: 'rgb(42, 40, 38)', classic: 'rgb(36, 40, 37)', light: 'rgb(228, 225, 218)', cream: 'rgb(236, 230, 218)', linen: 'rgb(229, 220, 203)', parchment: 'rgb(221, 207, 182)' })[theme], bar);
+        if (state === 'bar') check(`${theme}: the toolbar takes the theme's bar colour`, bar === ({ soft: 'rgb(42, 40, 38)', classic: 'rgb(36, 40, 37)', light: 'rgb(230, 228, 222)', cream: 'rgb(236, 230, 218)', linen: 'rgb(229, 220, 203)', parchment: 'rgb(221, 207, 182)' })[theme], bar);
         const bad = await p.evaluate(lowContrast);
         check(`${theme}/${state}: no low-contrast text`, bad.length === 0, bad.length ? '\n    ' + bad.slice(0, 12).join('\n    ') + (bad.length > 12 ? `\n    …${bad.length - 12} more` : '') : '');
       }

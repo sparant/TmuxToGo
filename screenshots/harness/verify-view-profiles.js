@@ -282,7 +282,7 @@ const stillFor = async (page, before, ms = 3500) => {
     // ---- part "look" ----------------------------------------------------------------
     const la = await lookOf(A.page);
     check('look: A keeps the theme and text size its browser had before its first load',
-      la.theme === 'light' && la.size === 16 && la.bg === '#f7f5f0',
+      la.theme === 'light' && la.size === 16 && la.bg === '#f9f9f7',
       JSON.stringify({ ...la, local: await A.page.evaluate(() => [localStorage.getItem('webtmux-theme'), localStorage.getItem('webtmux-font-size')]) }));
     const lo = lookOption(optA);
     check('look: they are in @wt_state_desktop-default under look (migrated)',

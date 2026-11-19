@@ -160,8 +160,8 @@ async function main() {
   check('picking Always light', await clickRow('.mouse-menu [data-appearance="light"]'));
   check('picking Light theme', await clickRow('.mouse-menu [data-theme="light"]'));
   u = await unitInfo();
-  check('light reaches xterm, with a contrast floor for fixed colours', u.bg === '#f7f5f0' && u.contrast === 4.5, `${u.bg} ${u.contrast}`);
-  check('light reaches the page colours', u.cssBg === '#f7f5f0', u.cssBg);
+  check('light reaches xterm, with a contrast floor for fixed colours', u.bg === '#f9f9f7' && u.contrast === 4.5, `${u.bg} ${u.contrast}`);
+  check('light reaches the page colours', u.cssBg === '#f9f9f7', u.cssBg);
   // Kept in the view profile's look section (subplan 03 of the view profiles; was localStorage).
   check('light is kept in the view profile', (await page.evaluate(async () => (await import('/js/state-store.js')).stateStore.section('look')['webtmux-theme-light'] ?? null)) === 'light' && (await page.evaluate(async () => (await import('/js/state-store.js')).stateStore.section('look')['webtmux-appearance'] ?? null)) === 'light');
   await menu((el) => { el.mouseMenuOpen = false; });
@@ -169,7 +169,7 @@ async function main() {
 
   await page.reload();
   u = await waitUnit();
-  check('light survives a reload', u.bg === '#f7f5f0' && u.cssBg === '#f7f5f0', `${u.bg} ${u.cssBg}`);
+  check('light survives a reload', u.bg === '#f9f9f7' && u.cssBg === '#f9f9f7', `${u.bg} ${u.cssBg}`);
 
   check('picking Always dark', await clickRow('.mouse-menu [data-appearance="dark"]'));
   check('picking the WebTmux theme', await clickRow('.mouse-menu [data-theme="webtmux"]'));

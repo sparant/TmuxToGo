@@ -9,7 +9,7 @@
 // Themes:
 //   soft    — warm off-white on a warm dark grey with a toned-down palette. The
 //             default: pure white on pure black is the harshest pairing there is.
-//   light   — dark text on warm paper. Apps that use the 16-colour palette follow
+//   light   — dark text on neutral off-white (like the Claude app's light mode). Apps that use the 16-colour palette follow
 //             it; apps that paint fixed 24-bit colours do not, so fixed text colours
 //             are pushed to a readable contrast (xterm minimumContrastRatio).
 //   cream / linen / parchment — Light made warmer, in three strengths: cream is
@@ -85,26 +85,26 @@ export const THEMES = {
   },
   light: {
     name: 'Light',
-    hint: 'dark text on warm paper; apps with their own fixed colours may clash',
+    hint: 'neutral off-white, like the Claude app’s light mode; apps with their own fixed colours may clash',
     // Text an app paints in a fixed colour (24-bit, or "white" meant for a dark
     // background) is darkened until it reads against the paper. It cannot fix a
     // fixed BACKGROUND an app paints (a dark diff band stays dark).
     minimumContrastRatio: 4.5,
     xterm: {
-      background: '#f7f5f0',
-      foreground: '#2b2a27',
-      cursor: '#2b2a27',
-      cursorAccent: '#f7f5f0',
-      selectionBackground: 'rgba(43, 42, 39, 0.18)',
-      black: '#2b2a27',
+      background: '#f9f9f7',
+      foreground: '#1f1e1d',
+      cursor: '#1f1e1d',
+      cursorAccent: '#f9f9f7',
+      selectionBackground: 'rgba(31, 30, 29, 0.14)',
+      black: '#1f1e1d',
       red: '#b5483a',
       green: '#4f7a32',
       yellow: '#8a6a10',
       blue: '#3a5f8f',
       magenta: '#8a4f80',
       cyan: '#2f7a73',
-      white: '#6a665f',
-      brightBlack: '#615d57',
+      white: '#6b6964',
+      brightBlack: '#625f5a',
       brightRed: '#c65a4b',
       brightGreen: '#5f8f3f',
       brightYellow: '#a07c1a',
@@ -117,7 +117,7 @@ export const THEMES = {
 
   cream: {
     name: 'Cream',
-    hint: 'barely warm white, close to the Claude app’s light mode',
+    hint: 'barely warm white, a touch creamier than Light',
     // Same recipe as Linen, less tinted.
     minimumContrastRatio: 4.5,
     xterm: {
@@ -513,15 +513,15 @@ export const CHROME = {
     // The connection's three colours (toolbar spinner): darker, same hues, legible on the light bar.
     '3ddc84': '#13703a', 'ff9f1c': '#a14e00', 'ff4d4d': '#b5231a',
     'e94560': '#c8603f',
-    '000000': '#f8f7f7', '040712-rgb': '239, 238, 238', '05070f': '#efefee',
+    '000000': '#f9f9f7', '040712-rgb': '239, 238, 238', '05070f': '#efefee',
     '060a16-rgb': '236, 236, 235', '090d1c-rgb': '234, 232, 230',
-    '0a0c18-rgb': '235, 233, 231', '0b0f1c': '#e9e7e5', '0b1020': '#f7f5f0',
-    '0b1a30': '#e1dfdc', '0d1c33': '#dfddda', '0e1220': '#e6e4e2',
-    '0e1220-rgb': '230, 228, 226', '0e1526': '#e4e2df', '0f3460': '#c9c4ba',
+    '0a0c18-rgb': '235, 233, 231', '0b0f1c': '#e9e7e5', '0b1020': '#f9f9f7',
+    '0b1a30': '#e6e4de', '0d1c33': '#dfddda', '0e1220': '#e6e4e2',
+    '0e1220-rgb': '230, 228, 226', '0e1526': '#e4e2df', '0f3460': '#dcdad4',
     '0f3460-rgb': '201, 196, 186', '10142a': '#e2dfdc', '103524': '#c7eedc',
     '11172b': '#e1dfdc', '111a33': '#dedbd8', '12131f': '#e5e3e1',
-    '141c36-rgb': '219, 217, 213', '14233f': '#e9e6df', '14315a': '#cdcac5',
-    '16213e': '#e4e1da', '1a1a2e': '#f1efea', '1a3a5c': '#cac7c1', '1d3157': '#cbc7c2',
+    '141c36-rgb': '219, 217, 213', '14233f': '#efeeea', '14315a': '#cdcac5',
+    '16213e': '#e6e4de', '1a1a2e': '#efeeea', '1a3a5c': '#cac7c1', '1d3157': '#cbc7c2',
     '1f1e1d': '#dfdedd', '1f6b45': '#99e2bd', '22345c': '#c7c3be', '241b0d': '#f0e6d6',
     '2a1a20': '#e3d2d9', '2a2f3f': '#d6d2ca', '2c4f86': '#6e675e',
     '2c5a94': '#6e675e', '2ecc71': '#208d4e', '33260f': '#efe1c8', '37d17a': '#208d50',

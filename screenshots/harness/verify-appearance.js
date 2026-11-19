@@ -58,7 +58,7 @@ async function until(fn, ms = 4000) {
 }
 const T = {
   soft: ['#1f1e1d', '#e3e0d8'], webtmux: ['#000000', '#eaeaea'], classic: ['#000000', '#33ff66'],
-  light: ['#f7f5f0', '#2b2a27'], cream: ['#faf7f0', '#2f2b25'], linen: ['#f5efe3', '#352c22'], parchment: ['#efe6d4', '#3b2f21'],
+  light: ['#f9f9f7', '#1f1e1d'], cream: ['#faf7f0', '#2f2b25'], linen: ['#f5efe3', '#352c22'], parchment: ['#efe6d4', '#3b2f21'],
 };
 const is = (l, n) => l.name === n && l.bg === T[n][0] && l.fg === T[n][1] && l.cssBg === T[n][0] && l.cssFg === T[n][1];
 
