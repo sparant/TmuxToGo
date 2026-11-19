@@ -37,6 +37,7 @@ import { SOURCE } from '../preview-glow.js';
 import {
   TileScrub, SCRUB_HOLD_MS, tileAtPoint, panAxis, tileTouchAction, liftAction,
 } from '../tile-scrub.js';
+import { edgeScroll } from '../hold-scrub.js';
 import { cancelTapTail } from '../preview-dismiss.js';
 import { Tip, TIP_CSS } from '../tooltip.js';
 import { READ_ONLY_NOTICE } from '../write-guard.js';
@@ -1687,6 +1688,16 @@ class WebtmuxExpose extends LitElement {
     const s = this._scrub;
     if (!s) return;
     this._scrubOver(this._tileUnder(s.x, s.y));
+    // Near the grid's top/bottom edge the finger scrolls it, so tiles beyond the visible
+    // ones come into the scrub.
+    if (!s.stopScroll && s.g.axis === 'y') {
+      s.stopScroll = edgeScroll({
+        axis: 'y',
+        box: () => this.renderRoot?.querySelector?.('.grid'),
+        point: () => ({ x: s.x, y: s.y }),
+        moved: () => { if (this._scrub === s) this._scrubOver(this._tileUnder(s.x, s.y)); },
+      });
+    }
   }
 
   // The finger is over the tile `key` ('' = between / outside the tiles).
@@ -1748,6 +1759,7 @@ class WebtmuxExpose extends LitElement {
     this._scrub = null;
     if (s.timer) clearTimeout(s.timer);
     s.g.end();
+    s.stopScroll?.();
     window.removeEventListener('pointermove', s.move, true);
     window.removeEventListener('pointerup', s.up, true);
     window.removeEventListener('pointercancel', s.cancel, true);

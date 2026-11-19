@@ -44,3 +44,31 @@ export function scrollParent(el, axis = 'y', win = globalThis.window) {
   }
   return null;
 }
+
+/** Near the edge of a scroll box a finger that is still down scrolls it, a frame at a
+ *  time (the scrub's auto-scroll for Exposé, the Pinned and Last used tiles; tap-arm.js
+ *  has its own loop for the sidebar). `box()` is the box now scrolling (or null),
+ *  `point()` the finger's {x, y}, `axis` 'x' | 'y'; `moved()` runs after each step that
+ *  scrolled, so the caller can re-pick what is under the finger. Returns stop(). */
+export function edgeScroll({ box, point, axis = 'y', moved }) {
+  let on = true;
+  const raf = globalThis.requestAnimationFrame || ((f) => setTimeout(f, 16));
+  const tick = () => {
+    if (!on) return;
+    const el = box();
+    if (el) {
+      const b = el.getBoundingClientRect();
+      const p = point();
+      const v = axis === 'x' ? edgeSpeed(p.x, b.left, b.right) : edgeSpeed(p.y, b.top, b.bottom);
+      if (v) {
+        const key = axis === 'x' ? 'scrollLeft' : 'scrollTop';
+        const was = el[key];
+        el[key] = was + v;
+        if (el[key] !== was) moved?.();
+      }
+    }
+    raf(tick);
+  };
+  raf(tick);
+  return () => { on = false; };
+}

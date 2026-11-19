@@ -67,6 +67,7 @@ import { pinnedGrid, pageKeeping } from '../pinned-grid.js';
 import { pageCount, clampPage, tileBox, pageAt, dotsPanScroll, TAP_PX } from '../last-used.js';
 import { pointerOrigin } from '../pointer-origin.js';
 import { bindGrip } from '../touch-drag.js';
+import { edgeScroll } from '../hold-scrub.js';
 import { visiblePinnedIds } from '../pins-visible.js';
 import { xtermTheme, loadTheme } from '../term-theme.js';
 import { bindDoubleTap } from '../double-tap.js';
@@ -1810,10 +1811,17 @@ export class WebtmuxPip extends LitElement {
     if (e.target?.closest?.('.tbtn, .work-age, .wt-more')) return;
     this._scrubEnd();
     const tile = this._tileEl(id);
+    // A finger's hold on the tile's BODY is the scrub's, never the platform's drag-and-
+    // drop (iOS lifts a draggable on a long press): the tile is not draggable for the
+    // length of the touch. Only the grip drags a finger (touch-drag.js; its own press
+    // never reaches here), and it pumps the drag events itself.
+    const dragTile = tile && tile.draggable ? tile : null;
+    if (dragTile) dragTile.draggable = false;
     const g = new TileScrub({ axis: tile ? this._panOf(tile.parentElement) : '' });
     g.down(e.clientX, e.clientY, performance.now());
     const s = {
       g, pointerId: e.pointerId, over: '', host: tile?.parentElement || null, x: e.clientX, y: e.clientY,
+      dragTile, stopScroll: null,
       timer: setTimeout(() => {
         s.timer = null;
         if (this._scrub === s && g.hold(performance.now())) this._scrubStart();
@@ -1853,6 +1861,17 @@ export class WebtmuxPip extends LitElement {
     if (!s) return;
     s.host?.classList.add('scrubbing');
     this._scrubOver(this._tileUnder(s.x, s.y));
+    // Near the edge of the tiles' scroll box the finger scrolls it, so tiles beyond the
+    // visible ones come into the scrub.
+    if (!s.stopScroll && s.g.axis) {
+      const axis = s.g.axis;
+      s.stopScroll = edgeScroll({
+        axis,
+        box: () => (this._paged && s.host?.dataset?.slot === 'bar' ? this._scroller() : s.host),
+        point: () => ({ x: s.x, y: s.y }),
+        moved: () => { if (this._scrub === s) this._scrubOver(this._tileUnder(s.x, s.y)); },
+      });
+    }
   }
 
   // The finger is over tile `id` ('' = between / outside the tiles).
@@ -1916,6 +1935,8 @@ export class WebtmuxPip extends LitElement {
     this._scrub = null;
     if (s.timer) clearTimeout(s.timer);
     s.g.end();
+    s.stopScroll?.();
+    if (s.dragTile) s.dragTile.draggable = true;
     window.removeEventListener('pointermove', s.move, true);
     window.removeEventListener('pointerup', s.up, true);
     window.removeEventListener('pointercancel', s.cancel, true);
