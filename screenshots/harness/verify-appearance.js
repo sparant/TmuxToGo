@@ -165,10 +165,11 @@ const is = (l, n) => l.name === n && l.bg === T[n][0] && l.fg === T[n][1] && l.c
       await via(fp, 'terminal.appearance', group);
       await via(fp, group === 'light' ? 'terminal.lightTheme' : 'terminal.darkTheme', theme);
       await until(async () => (await look(fp)).name === theme);
-      await fp.evaluate(() => window.splitManager.focusedUnit.terminal.write('\x1b[2mDIMTEXT\x1b[0m \x1b[2;90mDIMGREY\x1b[0m'));
-      await sleep(700);
+      await sleep(1000);
+      await fp.evaluate(() => window.splitManager.focusedUnit.terminal.write('\x1b[2J\x1b[H\x1b[2mDIMTEXT\x1b[0m \x1b[2;90mDIMGREY\x1b[0m'));
+      await until(() => fp.evaluate(() => !!document.querySelector('.xterm-dim')), 3000);
       return fp.evaluate(() => {
-        const out = {};
+        const out = { _rows: document.querySelectorAll('.xterm-rows').length, _html: (document.querySelector('.xterm-rows')?.innerHTML || '').slice(0, 200) };
         for (const el of document.querySelectorAll('.xterm-rows .xterm-dim')) {
           const cs = getComputedStyle(el);
           const probe = document.createElement('canvas').getContext('2d');
