@@ -33,7 +33,7 @@ const fakeHost = (p) => {
   await sleep(1200);
   const r = await page.evaluate(() => {
     const sb = window.splitManager.sidebar.shadowRoot;
-    const tabs = [...sb.querySelectorAll('.window-tabs .wrow > .window-tab')].filter((e) => e.getBoundingClientRect().width > 0);
+    const tabs = [...sb.querySelectorAll('.window-tabs .wrow:not(.plus-row) > .window-tab')].filter((e) => e.getBoundingClientRect().width > 0);
     const lh = parseFloat(getComputedStyle(tabs[0]).lineHeight) || 1.2 * parseFloat(getComputedStyle(tabs[0]).fontSize);
     const rows = tabs.map((e) => { const b = e.getBoundingClientRect(); return { l: Math.round(b.left), w: Math.round(b.width), h: Math.round(b.height), wrap: e.scrollWidth > e.clientWidth }; });
     return { rows, lh, fs: getComputedStyle(tabs[0]).fontSize };
