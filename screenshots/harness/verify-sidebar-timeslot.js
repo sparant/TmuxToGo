@@ -47,7 +47,7 @@ async function measure(page) {
     const page = await ctx.newPage();
     await page.goto(URL, { waitUntil: 'domcontentloaded' });
     await sleep(3500);
-    if (profile) { await page.evaluate(() => window.webtmuxHost.command('showPanel', 'sidebar')); }
+    if (profile) { await page.evaluate(() => window.webtmuxHost.command('setSidebar', { open: true, section: 'windows' })); }
     await sleep(1200);
     const rows = await measure(page);
     check(`${label}: at least 4 rows`, rows.length >= 4, String(rows.length));
