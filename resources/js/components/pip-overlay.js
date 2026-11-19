@@ -69,6 +69,7 @@ import { pointerOrigin } from '../pointer-origin.js';
 import { bindGrip } from '../touch-drag.js';
 import { visiblePinnedIds } from '../pins-visible.js';
 import { xtermTheme, loadTheme } from '../term-theme.js';
+import { bindDoubleTap } from '../double-tap.js';
 import {
   terminalContentBox, cropBox, fitTransform, CropTracker, sameBox,
 } from '../content-bounds.js';
@@ -740,10 +741,16 @@ export class WebtmuxPip extends LitElement {
   connectedCallback() {
     super.connectedCallback();
     window.addEventListener('webtmux-look', this._onLook);
+    // A double tap on the resize grip resets the bar's size, as a double-click does.
+    this._unDoubleTap?.();
+    this._unDoubleTap = bindDoubleTap(this.renderRoot, (path) => (path.some((n) => n?.classList?.contains('grip'))
+      ? { key: 'grip', run: () => this._onGripReset({ preventDefault() {}, stopPropagation() {} }) } : null));
   }
 
   disconnectedCallback() {
     super.disconnectedCallback();
+    this._unDoubleTap?.();
+    this._unDoubleTap = null;
     window.removeEventListener('webtmux-look', this._onLook);
     this._tip.dispose();
     this._itemMenu.dispose();

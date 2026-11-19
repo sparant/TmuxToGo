@@ -20,6 +20,7 @@ import { Tip, TIP_CSS } from '../tooltip.js';
 import { ConfirmPopup, CONFIRM_CSS } from '../confirm-popup.js';
 import { ItemMenu, ITEM_MENU_CSS } from '../item-menu.js';
 import { TapArm } from '../tap-arm.js';
+import { bindDoubleTap } from '../double-tap.js';
 import { bindGrip } from '../touch-drag.js';
 import { pointerOrigin } from '../pointer-origin.js';
 import { clipItem as armClipItem } from '../view-item.js';
@@ -514,6 +515,7 @@ class WebtmuxSidebar extends LitElement {
     :host(.wt-full) .window-tabs > * { min-width: 0; }
     :host(.wt-full) .window-tabs > .plus-row { grid-column: 1 / -1; }
     :host(.wt-full) .window-tab { min-height: 44px; }
+    .window-tab, .session-tab { touch-action: manipulation; }   /* a double tap renames, never zooms */
     /* One section alone under the full-screen heading (sidebar-sections.js): its own
        heading would say the same again. */
     :host(.wt-full[section='marks']) .marks-h,
@@ -994,7 +996,7 @@ class WebtmuxSidebar extends LitElement {
       .window-tab .kill, .session-tab .kill, .buf .kill { display: none !important; }
       /* Rows and session tabs move by their grip only (touch-drag.js): no system
          long-press lift, callout or text selection on them. */
-      .window-tab, .session-tab { -webkit-user-drag: none; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+      .window-tab, .session-tab { touch-action: manipulation; -webkit-user-drag: none; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
       .window-tab .pin:not(.on) { display: none !important; }
       .window-tab .pin.on { right: 44px; pointer-events: none; }
       .window-tab.has-more, .session-tab.has-more, .buf.has-more {
@@ -1309,6 +1311,24 @@ class WebtmuxSidebar extends LitElement {
   firstUpdated() {
     this._publishSidebarWidth();
     this._tapArm.attach(this.renderRoot);
+    // Bound AFTER the tap arm: the second tap's own click has run when the rename opens.
+    this._unDoubleTap = bindDoubleTap(this.renderRoot, (path) => this._doubleTapItem(path));
+  }
+
+  // A double tap is a double-click: rename the window row or session tab (double-tap.js).
+  // Full screen the list closes on the first tap, so there is no second one: the row's
+  // "⋯" menu keeps Rename there.
+  _doubleTapItem(path) {
+    if (this.full || this.readOnly) return null;
+    if (path.some((n) => n?.classList && (n.classList.contains('wt-more') || n.classList.contains('kill')
+      || n.classList.contains('pin') || n.classList.contains('work-age') || n.classList.contains('wt-grip')
+      || n.tagName === 'INPUT'))) return null;
+    for (const n of path) {
+      if (!n?.classList) continue;
+      if (n.classList.contains('window-tab') && n.dataset.win) return { key: `w\n${n.dataset.win}`, run: () => this.startRename(n.dataset.win) };
+      if (n.classList.contains('session-tab') && n.dataset.sname) return { key: `s\n${n.dataset.sname}`, run: () => this.startSessionRename(n.dataset.sname) };
+    }
+    return null;
   }
 
   // Expose the sidebar's occupied right-edge width as a :root CSS var so the
@@ -1491,6 +1511,7 @@ class WebtmuxSidebar extends LitElement {
     super.disconnectedCallback();
     this._fullPlacer?.stop();
     this._tapArm.detach();
+    this._unDoubleTap?.();
     this._unsubscribeCopy?.();
     this._clearPeekTimer();
     clearTimeout(this._peekGlowTimer);

@@ -106,6 +106,7 @@ import { openPasteBox } from './paste-box.js';
 import { SOURCE, syncGlows } from './preview-glow.js';
 import { installPreviewDismiss } from './preview-dismiss.js';
 import { pointerOrigin } from './pointer-origin.js';
+import { bindDoubleTap } from './double-tap.js';
 
 export class SplitManager {
   constructor(container) {
@@ -6027,7 +6028,8 @@ export class SplitManager {
           divider.className = `divider ${node.dir}`;
           divider.addEventListener('mousedown', (e) => this._startDividerDrag(divider, path, e));
           divider.addEventListener('dblclick', () => this._evenDivider(path, i));
-          divider.title = 'Drag to resize; double-click to share the space evenly';
+          bindDoubleTap(divider, () => ({ key: 'divider', run: () => this._evenDivider(path, i) }));
+          divider.title = 'Drag to resize; double-click (touch: double-tap) to share the space evenly';
           el.appendChild(divider);
         }
         const child = build(k, [...path, i]);
