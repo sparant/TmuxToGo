@@ -117,7 +117,9 @@ export const terminalGroup = Object.freeze({
       {
         id: 'terminal.appearance',
         label: 'Appearance',
-        help: 'Always dark, always light, or follow the OS. The app, when this page is in one, decides for itself.',
+        help: 'Always dark, always light, or follow your device’s setting.',
+        // Not offered where a host app sets it (the iPhone app has its own Appearance setting).
+        present: () => { try { return !document.documentElement.hasAttribute('data-wt-hosted'); } catch { return true; } },
         kind: 'choice',
         scope: 'device',
         options: APPEARANCES.map((a) => ({ value: a, label: APPEARANCE_LABELS[a] })),
