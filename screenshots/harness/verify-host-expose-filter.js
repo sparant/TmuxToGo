@@ -135,10 +135,13 @@ async function open(browser, profile, errors) {
   check('open with a query starts on it', s?.exposeFilter?.query === 'te', JSON.stringify(s?.exposeFilter));
   check('exposeFilterClose answers true', await cmd(page, 'exposeFilterClose') === true);
   s = await until(() => st(page), (v) => v?.exposeOpen === false);
-  check('close clears the phrase and closes Exposé', s?.exposeOpen === false && s.exposeFilter?.query === '', JSON.stringify(s?.exposeFilter));
+  check('close keeps the phrase and closes Exposé', s?.exposeOpen === false && s.exposeFilter?.query === 'te', JSON.stringify(s?.exposeFilter));
   await cmd(page, 'exposeFilterOpen');
   s = await until(() => st(page), (v) => v?.exposeFilter?.open);
-  check('reopened empty (the phrase did not persist)', s?.exposeFilter?.query === '', JSON.stringify(s?.exposeFilter));
+  check('reopened with no query: the remembered phrase is back (as on the desktop)', s?.exposeFilter?.query === 'te', JSON.stringify(s?.exposeFilter));
+  await cmd(page, 'exposeFilterSet', { query: '' });
+  s = await until(() => st(page), (v) => v?.exposeFilter?.query === '');
+  check('emptying the field clears it', s?.exposeFilter?.query === '', JSON.stringify(s?.exposeFilter));
   await page.screenshot({ path: '/src/screenshots/verify/host-expose-filter.png' }).catch(() => {});
   await page.context().close();
 

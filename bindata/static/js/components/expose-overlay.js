@@ -1903,10 +1903,13 @@ class WebtmuxExpose extends LitElement {
     try { window.dispatchEvent(new Event('webtmux-host-expose-filter')); } catch { /* no DOM */ }
   }
 
-  // Open Exposé for the host's filter, starting on `query` ('' by default).
-  hostFilterOpen(query = '') {
+  // Open Exposé for the host's filter, starting on `query`; with no query the filter
+  // left from last time stays, as when Exposé is reopened on the desktop (it persists
+  // across close/reopen), and the host reads it back from state.exposeFilter.
+  hostFilterOpen(query) {
     if (!this.open) this.openOverlay();
-    this._setSearch(wordsOf(query));
+    if (typeof query === 'string') this._setSearch(wordsOf(query));
+    else this._hostFilterChanged();
     return true;
   }
 
@@ -1940,9 +1943,11 @@ class WebtmuxExpose extends LitElement {
   }
 
   // Clear the phrase and close Exposé.
+  // Closes Exposé and KEEPS the phrase, as closing it any way but Escape does on the
+  // desktop (user, 2026-11-18: the phone's filter should be remembered like the desktop's);
+  // emptying the field (exposeFilterSet '') is how the host clears it.
   hostFilterClose() {
     if (!this.open) return false;
-    this._setSearch([]);
     this.closeOverlay();
     return true;
   }

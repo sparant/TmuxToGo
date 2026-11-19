@@ -876,7 +876,7 @@ export function createHostBridge({
           const ex = manager.expose;
           if (!exFilterOn || typeof ex?.hostFilterOpen !== 'function') return false;
           if (args != null && !(isObj(args) && (args.query === undefined || typeof args.query === 'string'))) return false;
-          return ex.hostFilterOpen(args?.query ?? '') === true;
+          return ex.hostFilterOpen(args?.query) === true;   // no query: the remembered filter stays
         }
         case 'exposeFilterSet': {
           const ex = manager.expose;
