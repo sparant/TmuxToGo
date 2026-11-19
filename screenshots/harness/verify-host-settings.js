@@ -1331,6 +1331,18 @@ async function terminalClosedPart(browser, errors) {
   await ctx.close();
 }
 
+async function terminalHostAppearancePart(browser, errors) {
+  const label = 'terminal-host-appearance';
+  for (const [prof, want] of [[{ appearance: 'dark' }, false], [{}, true]]) {
+    const { ctx, page } = await newPage(browser, { viewport: { width: 1400, height: 860 } }, prof, errors);
+    await sleep(500);
+    const snap = await lastSettings(page);
+    const has = !!entryIn(snap, 'terminal.appearance');
+    check(`${label}: a hosted page ${want ? 'without' : 'with'} a profile appearance ${want ? 'offers' : 'does not offer'} the Appearance entry`, has === want, JSON.stringify({ has, n: snap?.entries?.length }));
+    await ctx.close();
+  }
+}
+
 async function terminalNoHostPart(browser, errors) {
   const label = 'terminal-no-host';
   const { ctx, page } = await newPage(browser, { viewport: { width: 1400, height: 860 } }, null, errors, { host: false });
@@ -1510,7 +1522,7 @@ const PARTS = [exposeClosedPart, exposeBookPart, noHostPart,
   sidebarDeskPart, sidebarBookPart, sidebarClosedPart, sidebarNoHostPart,
   previewDeskPart, previewBookPart, previewNoHostPart,
   toolbarDeskPart, toolbarClosedPart, toolbarNoHostPart,
-  terminalDeskPart, terminalClosedPart, terminalNoHostPart,
+  terminalDeskPart, terminalClosedPart, terminalHostAppearancePart, terminalNoHostPart,
   tmuxDeskPart, tmuxClosedPart, tmuxNoHostPart];
 
 (async () => {

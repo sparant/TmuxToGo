@@ -18,7 +18,7 @@ import {
   FONT_SIZE_MIN, FONT_SIZE_MAX, FONT_SIZE_DEFAULT, loadFontSize,
 } from '../font-size.js';
 import {
-  THEMES, DARK_THEMES, LIGHT_THEMES, APPEARANCES, APPEARANCE_LABELS, loadAppearance, loadDarkTheme, loadLightTheme, WEIGHTS, loadWeight, SPACING_MIN, SPACING_MAX, SPACING_STEP, loadSpacing,
+  THEMES, DARK_THEMES, LIGHT_THEMES, APPEARANCES, APPEARANCE_LABELS, loadAppearance, getHostAppearance, loadDarkTheme, loadLightTheme, WEIGHTS, loadWeight, SPACING_MIN, SPACING_MAX, SPACING_STEP, loadSpacing,
 } from '../term-theme.js';
 import { CANDIDATE_FACES, loadFontFamily } from '../font-family.js';
 import { lookStorage } from '../look-storage.js';
@@ -118,8 +118,8 @@ export const terminalGroup = Object.freeze({
         id: 'terminal.appearance',
         label: 'Appearance',
         help: 'Always dark, always light, or follow your device’s setting.',
-        // Not offered where a host app sets it (the iPhone app has its own Appearance setting).
-        present: () => { try { return !document.documentElement.hasAttribute('data-wt-hosted'); } catch { return true; } },
+        // Not offered where the host app itself sets it (the iPhone app sends an appearance).
+        present: () => getHostAppearance() === null,
         kind: 'choice',
         scope: 'device',
         options: APPEARANCES.map((a) => ({ value: a, label: APPEARANCE_LABELS[a] })),
