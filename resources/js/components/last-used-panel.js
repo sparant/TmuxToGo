@@ -391,7 +391,12 @@ class WebtmuxLastUsed extends WebtmuxPip {
   _activate(id) {
     if (!id || Date.now() < this._noClickUntil) return;
     const w = this._win(id);
-    this._heldUntil = Date.now() + HOLD_MS;
+    // A pick is the one touch that is DONE moving tiles: the window it switches to is
+    // confirmed by the layout push (refresh), which must re-rank at once. The hold the
+    // release just armed (_onRelease) would block that push and leave the order stale
+    // until some later tick, so the pick lifts it.
+    this._pressed = false;
+    this._heldUntil = 0;
     // A host stepping through the tiles (lastUsedStep): the tap is its pick, which
     // selects and closes.
     if (this.manager?.pickHostLastUsed?.(id, w?.session || '')) return;

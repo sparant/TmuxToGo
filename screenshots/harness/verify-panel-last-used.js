@@ -22,8 +22,8 @@
 //     tile shows the next page; a drag along the dots strip pans the pages (below); a
 //     page dot goes to its page;
 //   • with toolbarPlace 'panel' the panel sits under the toolbar row in the region;
-//   • a tap on a tile selects that window in the terminal; the panel stays, the order
-//     is held right after the tap and has the tapped window first after the hold;
+//   • a tap on a tile selects that window in the terminal; the panel stays, the tapped
+//     window is first in the order at once (no hold);
 //   • showing the panel writes nothing to @wt_state (the blob before and after);
 //   • showPanel('expose') replaces it (its element leaves the page); without a region
 //     showPanel('lastUsed') answers false.
@@ -354,10 +354,15 @@ async function run(browser, label, pose, visit, errors) {
   check(`${label}: a tap on a tile selects that window in the terminal`, l.win === pick.id, `want ${nameOf(pick.id)} got ${nameOf(l.win)}`);
   check(`${label}: …the panel stays, state.panel 'lastUsed', inputTarget 'terminal'`, l.on && st?.panel === 'lastUsed' && st?.inputTarget === 'terminal', JSON.stringify(st));
   check(`${label}: …the keyboard stays in the terminal`, l.termHasKeys);
-  check(`${label}: …the order is held right after the tap`, JSON.stringify(l.order) === JSON.stringify(expected), l.order?.map(nameOf).join(','));
-  l = await lookUntil(page, (x) => x.order?.[0] === pick.id, 6000);
-  check(`${label}: …and after the hold the tapped window is first, the one before second`, l.order?.[0] === pick.id && l.order?.[1] === expected[0],
+  // The pick's own window change re-ranks the panel in the same layout push: no hold,
+  // no later tick. (A recents-strip pick goes through goToWindow: the same push.)
+  l = await lookUntil(page, (x) => x.order?.[0] === pick.id, 300);
+  check(`${label}: …the tapped window is first at once (within 300 ms), the one before second`, l.order?.[0] === pick.id && l.order?.[1] === expected[0],
     l.order?.map(nameOf).join(','));
+  const other = l.order[2];
+  await page.evaluate((id) => window.splitManager.goToWindow(id), other);
+  l = await lookUntil(page, (x) => x.order?.[0] === other, 300);
+  check(`${label}: …and a pick made elsewhere (goToWindow) is first within 300 ms`, l.order?.[0] === other, l.order?.map(nameOf).join(','));
   check(`${label}: …the reordered tiles are the walk's again`, JSON.stringify(l.order) === JSON.stringify(l.walk));
 
   // Another panel replaces it; no region, false.
