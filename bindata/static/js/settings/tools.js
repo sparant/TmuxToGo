@@ -38,6 +38,7 @@ import { previewGroup, readEdge, readPlacement } from './preview.js';
 import { pinsForced } from '../hosted-pins.js';
 import { BAR_EDGE_ORDER } from '../item-actions.js';
 import { BAR_THICK_DEFAULT } from '../preview-slots.js';
+import { keyHints } from '../key-hints.js';
 
 const tbOf = (deps) => deps?.manager?.toolbar || null;
 const mOf = (deps) => deps?.manager || null;
@@ -91,6 +92,9 @@ const call = (fn) => (deps, ...a) => {
 export const TOOLS = Object.freeze([
     {
       id: 'tools.shortcuts', label: 'Keyboard shortcuts', kind: 'action', scope: 'device', symbol: 'keyboard',
+      // Only where shortcuts work: not on a touch screen in the iPhone app with no hardware
+      // keyboard attached (user, 2026-11-19; the same rule as the other key hints).
+      present: () => keyHints(),
       run: call((deps) => {
         const s = mOf(deps)?.shortcuts;
         if (typeof s?.toggle !== 'function') return false;
