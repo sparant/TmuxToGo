@@ -1,6 +1,6 @@
 # plan-2026-11-18-webtmux-view-profiles-03-look — theme, font and bottom-bar choices live in the view profile
 
-**Status:** IN PROGRESS — 8 of 10 tasks — 2026-11-18
+**Status:** COMPLETE — 10 of 10 tasks — 2026-11-18
 **Kind:** subplan of plan-webtmux-view-profiles.md
 **ETA:** T+4h 30m (work 4h 30m); launch: 2026-11-18
 
@@ -74,7 +74,7 @@ Read `plan-artifacts/view-profiles/design.md` first. Additional rules:
 
 ## Next
 
-4.1 (all of Done when checked, rebase on local-main, node tests; the operator ticks it and lands). 2026-11-18.
+Nothing — complete.
 
 ## Dependencies
 
@@ -111,8 +111,8 @@ Stop if creation fails.
 
 ### Phase 4 — Land (sonnet, then the operator; ends T+4h 30m)
 
-- [ ] 4.1 (P0, work 10m, T+4h 25m) All of `## Done when` checked; rebase on `local-main` (test the exit status, no pipe); re-run node tests.
-- [ ] 4.2 (P0, work 5m, T+4h 30m) Mark the plan COMPLETE and commit. The operator re-verifies and lands with `/workspace/scripts/git-merge-worktree.sh /workspace/webtmux-vp-look --target local-main --remove`.
+- [x] 4.1 (P0, work 10m, T+4h 25m; actual T+3h) All of `## Done when` checked; rebase on `local-main` (test the exit status, no pipe); re-run node tests.
+- [x] 4.2 (P0, work 5m, T+4h 30m; actual T+3h 5m) Mark the plan COMPLETE and commit. The operator re-verifies and lands with `/workspace/scripts/git-merge-worktree.sh /workspace/webtmux-vp-look --target local-main --remove`.
 
 ## Trade-offs and decisions
 
@@ -143,4 +143,4 @@ Stop if creation fails.
 - 2026-11-18: 3.1 verify-view-profiles.js part "look" (A's context has theme light and size 16 in localStorage before load; B plain; C hosted) and BREAK=look (look-storage.js served with `lookStorage = globalThis.localStorage`). The first runs found two real faults, both fixed in look-storage.js (node-tested): (1) a page with no look of its own wrote `{migrated: 1}` and so claimed the profile before A copied its look (B won the race, both pages fell back to the defaults) — a migration with nothing to copy now writes nothing; (2) A's migration was then lost to B's concurrent write of another section (equal-rev collision, state-store.js rule 3: the server's copy wins) — `keepLookMigrated` re-runs the migration, out of the subscriber, whenever a remote blob arrives without the marker, and `mergeLook` is registered as the `look` section's three-way merge (rule 5). Both edits change two assertions of this subplan's own test/look-storage.test.mjs (empty migration: no marker, returns false). state-store.js is not edited. Driver 24/24.
 - 2026-11-18: 3.2 drivers whose meaning changed (they read or seeded the look in localStorage), rewritten to read the profile's `look` section (`stateStore.section('look')`): verify-host-theme.js (the "another tab" case is now a second hosted page of iphone-default; BREAK=storage replaced by BREAK=follow, which serves split-manager.js without `_followLook`, since a second tab's pick now arrives through the profile), verify-host-settings.js (bottom-bar and terminal-look reads; its BREAK=sidebar bypass writes the profile's look), verify-term-look.js (two reads), verify-chrome-themes.js (each context picks its theme with `setTermTheme` after load: all its contexts are desktop-default, so the first context's migrated theme won over the later contexts' localStorage). Re-run of the 0.2 list: all PASS except verify-expose-compact.js (the same 2 tile-geometry checks as the baseline) and verify-chrome-themes.js (fixed after the run; re-run below). README "View profiles": the look is part of a profile; two screens that need different sizes use two names. Coordinator request: "this browser only" wording about the look is now about the view profile in components/toolbar.js (text-size hint, two property comments, the theme-rows comment), shortcuts-overlay.js (Bigger text), components/sidebar.js (side | bottom tip and comments), settings/terminal.js and terminal-unit.js comments.
 - 2026-11-18: 4.1 checks (not ticked; the operator lands): rebased on local-main d978bda (subplan 04 landed; conflicts in split-manager.js imports and verify-view-profiles.js resolved by keeping both: the look part runs before the picker part, BREAK=look beside BREAK=common/picker). After the rebase: node 1506/1506; `make verify-assets` clean; go vet + go test ./... green (docker, real tmux); drivers of the 0.2 list plus verify-view-profiles.js (43/43, all parts): all PASS except verify-expose-compact.js, the same 2 pre-existing tile-geometry checks as the baseline. Break modes: BREAK=look fails the look part (4 checks: B follows nothing), BREAK=follow fails verify-host-theme's other-page check, BREAK=push fails 4 verify-host-theme checks. Settling measured: after A's change to 18 px both pages showed 18/125x33 and tmux 125x33 for all 12 samples over 3 s.
-
+- 2026-11-18: 4.1/4.2 (operator, opus): re-verified — node 1506/0, go vet + go test green, 9 drivers pass (view-profiles 43/43, host-theme, host-settings, term-look, chrome-themes, first-paint, host-bridge, host-overlays, host-input), BREAK=look fails exactly the 4 look checks (39/43). Reviewed the two migration fixes (an empty migration writes nothing; a lost marker re-migrates only absent keys). No driver logs in history. COMPLETE; landed.
