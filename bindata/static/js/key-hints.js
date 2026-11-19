@@ -15,3 +15,8 @@ export function keyHints() {
   } catch (e) { /* none */ }
   return !(hosted && isCoarsePointer()) || hw;
 }
+
+// The host says a hardware keyboard is attached (wording for a keyboard, not a finger).
+export function hardwareKeyboardAttached() {
+  try { return document.documentElement.hasAttribute(HW_KEYBOARD_ATTR); } catch (e) { return false; }
+}

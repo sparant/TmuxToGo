@@ -27,7 +27,7 @@ import { KIND, clipItem, markItem } from '../view-item.js';
 import { markGroups } from '../mark-groups.js';
 import { CAPTURES_TITLE, capturesEmpty } from '../sidebar-sections.js';
 import { isCoarsePointer } from '../touch-bubble.js';
-import { keyHints } from '../key-hints.js';
+import { keyHints, hardwareKeyboardAttached } from '../key-hints.js';
 
 // How much of a buffer the hover hint shows. Far more than the row's one-line
 // preview — the hint is where you go when the preview wasn't enough to tell two
@@ -493,7 +493,7 @@ export class SidebarCopy {
           >Clear all marks</button>` : ''}
         </div>
       ` : alone ? html`
-        <div class="mempty">${capturesEmpty(isCoarsePointer())}</div>
+        <div class="mempty">${capturesEmpty(isCoarsePointer() && !hardwareKeyboardAttached())}</div>
         <div class="actions">${addMark}</div>
       ` : html`
         <div class="mempty">${keyHints() ? html`No marks yet. ${kbd('M')} marks the line the cursor is on — or, in a

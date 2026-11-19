@@ -37,15 +37,18 @@ async function newPage(browser, profile, errors) {
 const look = (page) => page.evaluate(() => {
   const m = window.splitManager;
   const tb = m.toolbar;
-  const mkeys = tb.shadowRoot.querySelectorAll('.mkey').length;
-  const items = [...tb.shadowRoot.querySelectorAll('.mitem')].filter((b) => /Left \| right|Top \/ bottom/.test(b.textContent)).length;
+  // On a touch screen the split chooser is a sheet (FormSheet), else a dropdown.
+  const roots = [tb.shadowRoot, tb._formSheet?.root].filter(Boolean);
+  const mkeys = roots.reduce((n, r) => n + r.querySelectorAll('.mkey').length, 0);
+  const items = roots.flatMap((r) => [...r.querySelectorAll('.mitem')]).filter((b) => /Left \| right|Top \/ bottom/.test(b.textContent)).length;
   const sb = m.sidebar.shadowRoot;
   const marks = sb.querySelector('.mkeys, .mempty');
   const t = marks ? marks.textContent : '';
-  return { mkeys, items, marksText: t, marksHint: /the cursor is on/.test(t) };
+  return { mkeys, items, marksText: t, marksHint: /the cursor is on|Ctrl\+Alt\+M/.test(t) };
 });
 const open = (page) => page.evaluate(() => {
   const m = window.splitManager;
+  m.toolbar.toolsOpen = true;
   m.toolbar.splitMenuOpen = true;
   window.webtmuxHost.command('toggleSidebar', { section: 'marks' });
 });
@@ -53,7 +56,7 @@ const open = (page) => page.evaluate(() => {
 const flip = async (page, hw) => {
   await page.evaluate((p) => window.webtmuxHost.setProfile(p), { ...BASE, hardwareKeyboard: hw });
   await sleep(300);
-  await page.evaluate(() => { window.splitManager.toolbar.splitMenuOpen = true; });
+  await page.evaluate(() => { window.splitManager.toolbar.toolsOpen = true; window.splitManager.toolbar.splitMenuOpen = true; });
 };
 
 async function run(browser, errors, name, profile, expectHints) {
