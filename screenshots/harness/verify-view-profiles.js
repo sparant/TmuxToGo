@@ -77,7 +77,8 @@ const seedFromDefault = () => {
 // A browser that picked a look before view profiles: values in its own localStorage.
 const localLook = () => {
   try {
-    localStorage.setItem('webtmux-theme', 'light');
+    localStorage.setItem('webtmux-theme', 'light');       // the old single value: migrates to the light pick
+    localStorage.setItem('webtmux-appearance', 'light');  // so the page is light under the dark OS
     localStorage.setItem('webtmux-font-size', '16');
   } catch (e) { /* none */ }
 };
@@ -292,9 +293,9 @@ const stillFor = async (page, before, ms = 3500) => {
     const lc0 = await lookOf(C.page);
     for (const p of [A, B, C]) await p.page.evaluate(() => { window.__lookMark = 1; });
 
-    await mgr(A.page, (m) => { m.setTermTheme('classic'); m.setFontSize(18); });
+    await mgr(A.page, (m) => { m.setAppearance('dark'); m.setTermTheme('webtmux'); m.setFontSize(18); });
     const t0 = Date.now();
-    r = await until(async () => { const b = await lookOf(B.page); return { ok: b.theme === 'classic' && b.bg === '#000000' && b.size === 18, b }; }, 3000);
+    r = await until(async () => { const b = await lookOf(B.page); return { ok: b.theme === 'webtmux' && b.bg === '#000000' && b.size === 18, b }; }, 3000);
     check('look: a theme and a size set in A apply in B within 3 s, without a reload',
       r.ok && !r.b.reloaded, `${Date.now() - t0} ms ${JSON.stringify(r.b)}`);
     // Settles: the same sizes for 3 s (no resize bouncing between the two pages).

@@ -79,7 +79,7 @@ import {
   DEFAULT_FACES, SYSTEM_FACES, CANDIDATE_FACES, loadFontFamily, probeFace, coverageSummary, canvasMeasure,
 } from '../font-family.js';
 import {
-  THEMES, THEME_ORDER, normalizeTheme, normalizeWeight, clampSpacing, SPACING_MIN, SPACING_MAX, SPACING_STEP,
+  THEMES, DARK_THEMES, LIGHT_THEMES, APPEARANCES, APPEARANCE_LABELS, loadAppearance, loadDarkTheme, loadLightTheme, normalizeWeight, clampSpacing, SPACING_MIN, SPACING_MAX, SPACING_STEP,
   loadTheme, loadWeight, loadSpacing,
 } from '../term-theme.js';
 import {
@@ -427,6 +427,8 @@ class WebtmuxToolbar extends LitElement {
     fontProbe: { type: Object },
     // Colour theme, text weight and letter spacing (term-theme.js), the view profile's.
     termTheme: { type: String },
+    // Bumped by every applied look, so the theme rows redraw when only appearance moved.
+    themeRev: { type: Number },
     fontWeight: { type: String },
     letterSpacing: { type: Number },
     // Recent-tab label shape (see LABEL_DEFAULTS) + whether its little menu is open.
@@ -2272,15 +2274,28 @@ class WebtmuxToolbar extends LitElement {
   // ---- theme, weight, spacing ---------------------------------------------------
   // Same view-profile rule as the size and face (term-theme.js for why).
   _themeRows() {
-    const cur = normalizeTheme(this.termTheme);
+    void this.themeRev;
+    const ap = loadAppearance();
+    const dark = loadDarkTheme();
+    const light = loadLightTheme();
+    const rows = (key, list, cur, pick) => list.map((t) => html`
+      <button class="mitem" data-theme=${t} data-theme-group=${key} @click=${() => pick(t)}>
+        <span class="mark">${cur === t ? '✓' : ''}</span>
+        <span class="mtext"><b>${THEMES[t].name}</b><span class="mhint">${THEMES[t].hint}</span></span>
+      </button>
+    `);
     return html`
-      <div class="mtitle">theme:</div>
-      ${THEME_ORDER.map((t) => html`
-        <button class="mitem" data-theme=${t} @click=${() => settings.set('terminal.theme', t)}>
-          <span class="mark">${cur === t ? '✓' : ''}</span>
-          <span class="mtext"><b>${THEMES[t].name}</b><span class="mhint">${THEMES[t].hint}</span></span>
+      <div class="mtitle">appearance:</div>
+      ${APPEARANCES.map((a) => html`
+        <button class="mitem" data-appearance=${a} @click=${() => settings.set('terminal.appearance', a)}>
+          <span class="mark">${ap === a ? '✓' : ''}</span>
+          <span class="mtext"><b>${APPEARANCE_LABELS[a]}</b></span>
         </button>
       `)}
+      <div class="mtitle">dark theme:</div>
+      ${rows('dark', DARK_THEMES, dark, (t) => settings.set('terminal.darkTheme', t))}
+      <div class="mtitle">light theme:</div>
+      ${rows('light', LIGHT_THEMES, light, (t) => settings.set('terminal.lightTheme', t))}
     `;
   }
 

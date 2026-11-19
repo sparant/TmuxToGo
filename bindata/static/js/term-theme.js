@@ -15,17 +15,45 @@
 //   cream / linen / parchment — Light made warmer, in three strengths: cream is
 //             barely tinted, linen is sand panels with brown-black text and still
 //             reads as white, parchment is sepia.
-//   classic — the old look: #eaeaea on #000000 with xterm's stock palette.
+//   webtmux — the old look (called classic until 2026-11-19): #eaeaea on #000000 with
+//             xterm's stock palette.
+//   classic — a green-screen terminal: phosphor green #33ff66 on #000000.
+//
+// Themes are divided into two GROUPS, each with its own default:
+//   dark  — soft (default), webtmux, classic
+//   light — light, cream (default: the second lightest), linen, parchment
+// and an APPEARANCE picks the group: dark, light, or system (Follow OS, the default).
+// The look section holds three values: appearance, darkTheme and lightTheme. The effective
+// theme is the picked group's theme. A native host (the iPhone app) may send its own
+// resolved appearance in the view profile (host-bridge.js `appearance`); that wins over
+// this page's own appearance pick while the host sends it.
+//
+// MIGRATION of the single value older versions saved (key webtmux-theme): a saved `classic`
+// becomes darkTheme `webtmux`; any other dark theme becomes darkTheme; a light theme
+// becomes lightTheme. Appearance is NOT touched (it stays Follow OS). The old key is read
+// as a fallback while the new ones are absent, and is dropped by the first save of any of
+// the three values (settleLegacy).
 //
 // Dependency-free so it is unit-tested under node (test/term-theme.test.mjs).
 
 import { lookStorage } from './look-storage.js';
 
+// THEME_KEY is the legacy single value (migration only); the three below replace it.
 export const THEME_KEY = 'webtmux-theme';
+export const APPEARANCE_KEY = 'webtmux-appearance';
+export const DARK_THEME_KEY = 'webtmux-theme-dark';
+export const LIGHT_THEME_KEY = 'webtmux-theme-light';
 export const FONT_WEIGHT_KEY = 'webtmux-font-weight';
 export const LETTER_SPACING_KEY = 'webtmux-letter-spacing';
 
-export const THEME_DEFAULT = 'soft';
+export const DARK_THEME_DEFAULT = 'soft';
+export const LIGHT_THEME_DEFAULT = 'cream';
+// The theme of a page that has been told nothing: the dark default.
+export const THEME_DEFAULT = DARK_THEME_DEFAULT;
+
+export const APPEARANCES = ['system', 'dark', 'light'];
+export const APPEARANCE_DEFAULT = 'system';
+export const APPEARANCE_LABELS = { system: 'Follow OS', dark: 'Always dark', light: 'Always light' };
 
 export const THEMES = {
   soft: {
@@ -174,9 +202,9 @@ export const THEMES = {
     },
   },
 
-  classic: {
-    name: 'Classic',
-    hint: 'light grey on black, standard colours',
+  webtmux: {
+    name: 'WebTmux',
+    hint: 'light grey on black, standard colours (the former Classic)',
     xterm: {
       background: '#000000',
       foreground: '#eaeaea',
@@ -184,12 +212,99 @@ export const THEMES = {
       selectionBackground: 'rgba(255, 255, 255, 0.3)',
     },
   },
+
+  classic: {
+    name: 'Classic',
+    hint: 'green phosphor on black, like a green-screen terminal',
+    // Foreground #33ff66 on #000000 (contrast about 14:1). The ANSI colours stay
+    // distinguishable but are pulled toward green: red is a warm coral, yellow an amber
+    // (so it is not confused with the text green), blue and magenta are lifted so they
+    // read on black, cyan is a blue-green clearly different from the text colour. white
+    // and brightWhite are green-tinted greys; black is a dark green-black and brightBlack
+    // (dim output) a mid green-grey that still reads.
+    xterm: {
+      background: '#000000',
+      foreground: '#33ff66',
+      cursor: '#33ff66',
+      cursorAccent: '#000000',
+      selectionBackground: 'rgba(51, 255, 102, 0.28)',
+      black: '#0a1f10',
+      red: '#ff6b5e',
+      green: '#33ff66',
+      yellow: '#e6c84a',
+      blue: '#5f9fff',
+      magenta: '#d68cff',
+      cyan: '#3fe0c4',
+      white: '#b7d9bf',
+      brightBlack: '#4f7a5a',
+      brightRed: '#ff8f84',
+      brightGreen: '#7dff9b',
+      brightYellow: '#fbe170',
+      brightBlue: '#8abaff',
+      brightMagenta: '#e5aeff',
+      brightCyan: '#79f0da',
+      brightWhite: '#e8fff0',
+    },
+  },
 };
 
-export const THEME_ORDER = ['soft', 'light', 'cream', 'linen', 'parchment', 'classic'];
+// Which group a theme belongs to; the order is the settings' order.
+export const DARK_THEMES = ['soft', 'webtmux', 'classic'];
+export const LIGHT_THEMES = ['light', 'cream', 'linen', 'parchment'];
+for (const n of DARK_THEMES) THEMES[n].group = 'dark';
+for (const n of LIGHT_THEMES) THEMES[n].group = 'light';
+
+export const THEME_ORDER = [...DARK_THEMES, ...LIGHT_THEMES];
 
 export function normalizeTheme(v) {
   return typeof v === 'string' && Object.hasOwn(THEMES, v) ? v : THEME_DEFAULT;
+}
+export function normalizeAppearance(v) {
+  return APPEARANCES.includes(v) ? v : APPEARANCE_DEFAULT;
+}
+// A theme of the dark group (else the dark default) / of the light group.
+export function normalizeDarkTheme(v) {
+  return typeof v === 'string' && DARK_THEMES.includes(v) ? v : DARK_THEME_DEFAULT;
+}
+export function normalizeLightTheme(v) {
+  return typeof v === 'string' && LIGHT_THEMES.includes(v) ? v : LIGHT_THEME_DEFAULT;
+}
+
+// What the page does not store: whether the OS is dark (prefers-color-scheme, set live by
+// the page) and the appearance a native host sent. null = not known / not sent.
+const runtime = { systemDark: null, host: null };
+export function setSystemDark(v) { runtime.systemDark = typeof v === 'boolean' ? v : null; }
+export function setHostAppearance(v) { runtime.host = v === 'dark' || v === 'light' ? v : null; }
+export function getHostAppearance() { return runtime.host; }
+export function systemIsDark() {
+  if (runtime.systemDark !== null) return runtime.systemDark;
+  try {
+    const mq = globalThis.matchMedia?.('(prefers-color-scheme: dark)');
+    if (mq && typeof mq.matches === 'boolean') return mq.matches;
+  } catch (e) { /* fall through */ }
+  return true;   // nothing to ask: dark, as the page always was
+}
+
+// 'dark' or 'light': the host's appearance if it sent one, else the pick, else the OS.
+export function resolveGroup({ appearance = APPEARANCE_DEFAULT, systemDark = true, host = null } = {}) {
+  if (host === 'dark' || host === 'light') return host;
+  const a = normalizeAppearance(appearance);
+  if (a === 'dark' || a === 'light') return a;
+  return systemDark ? 'dark' : 'light';
+}
+// The effective theme name from the three stored values.
+export function resolveTheme({ appearance, darkTheme, lightTheme, systemDark = true, host = null } = {}) {
+  return resolveGroup({ appearance, systemDark, host }) === 'light'
+    ? normalizeLightTheme(lightTheme) : normalizeDarkTheme(darkTheme);
+}
+
+// The legacy single value split over the two groups: { dark?, light? }.
+export function splitLegacyTheme(raw) {
+  if (typeof raw !== 'string') return {};
+  if (raw === 'classic') return { dark: 'webtmux' };   // the old Classic is now WebTmux
+  if (DARK_THEMES.includes(raw)) return { dark: raw };
+  if (LIGHT_THEMES.includes(raw)) return { light: raw };
+  return {};
 }
 
 // The xterm `theme` option for a theme name. A reader is read-only and hides its
@@ -230,13 +345,68 @@ function save(storage, key, value, isDefault) {
   } catch (e) {}
 }
 
-export function loadTheme(storage = lookStorage) {
-  return normalizeTheme(load(storage, THEME_KEY));
+// The stored values. darkTheme / lightTheme fall back to the legacy single value
+// (splitLegacyTheme) while their own key is absent: the migration, as a pure read.
+export function loadAppearance(storage = lookStorage) {
+  return normalizeAppearance(load(storage, APPEARANCE_KEY));
 }
-export function saveTheme(name, storage = lookStorage) {
-  const t = normalizeTheme(name);
-  save(storage, THEME_KEY, t, t === THEME_DEFAULT);
+export function loadDarkTheme(storage = lookStorage) {
+  const own = load(storage, DARK_THEME_KEY);
+  if (own != null) return normalizeDarkTheme(own);
+  return normalizeDarkTheme(splitLegacyTheme(load(storage, THEME_KEY)).dark);
+}
+export function loadLightTheme(storage = lookStorage) {
+  const own = load(storage, LIGHT_THEME_KEY);
+  if (own != null) return normalizeLightTheme(own);
+  return normalizeLightTheme(splitLegacyTheme(load(storage, THEME_KEY)).light);
+}
+
+// Writes the legacy value's meaning into the new keys and drops it, so a later pick of
+// the default cannot make the old value reappear. Called before every save below.
+function settleLegacy(storage) {
+  const raw = load(storage, THEME_KEY);
+  if (raw == null) return;
+  const sp = splitLegacyTheme(raw);
+  try {
+    if (sp.dark && load(storage, DARK_THEME_KEY) == null && sp.dark !== DARK_THEME_DEFAULT) storage?.setItem(DARK_THEME_KEY, sp.dark);
+    if (sp.light && load(storage, LIGHT_THEME_KEY) == null && sp.light !== LIGHT_THEME_DEFAULT) storage?.setItem(LIGHT_THEME_KEY, sp.light);
+    storage?.removeItem(THEME_KEY);
+  } catch (e) { /* best-effort */ }
+}
+export function saveAppearance(v, storage = lookStorage) {
+  settleLegacy(storage);
+  const a = normalizeAppearance(v);
+  save(storage, APPEARANCE_KEY, a, a === APPEARANCE_DEFAULT);
+  return a;
+}
+export function saveDarkTheme(name, storage = lookStorage) {
+  settleLegacy(storage);
+  const t = normalizeDarkTheme(name);
+  save(storage, DARK_THEME_KEY, t, t === DARK_THEME_DEFAULT);
   return t;
+}
+export function saveLightTheme(name, storage = lookStorage) {
+  settleLegacy(storage);
+  const t = normalizeLightTheme(name);
+  save(storage, LIGHT_THEME_KEY, t, t === LIGHT_THEME_DEFAULT);
+  return t;
+}
+
+// The effective theme now: the group the appearance picks, that group's theme.
+export function loadTheme(storage = lookStorage) {
+  return resolveTheme({
+    appearance: loadAppearance(storage),
+    darkTheme: loadDarkTheme(storage),
+    lightTheme: loadLightTheme(storage),
+    systemDark: systemIsDark(),
+    host: runtime.host,
+  });
+}
+// Saves a theme as its group's theme (a dark theme is the dark pick, ...).
+export function saveTheme(name, storage = lookStorage) {
+  if (typeof name !== 'string' || !Object.hasOwn(THEMES, name)) return loadTheme(storage);
+  if (THEMES[name].group === 'light') saveLightTheme(name, storage); else saveDarkTheme(name, storage);
+  return loadTheme(storage);
 }
 
 export function loadWeight(storage = lookStorage) {
@@ -284,7 +454,7 @@ export function applyThemeCss(name, root = globalThis.document?.documentElement)
 // ---- page chrome (toolbar, sidebar, menus, popups) -----------------------------
 // Every colour the UI components use is written `var(--wt-c-<hex>, #<hex>)` (and
 // `rgba(var(--wt-c-<hex>-rgb, r, g, b), a)` for the few with alpha), so with
-// nothing set they draw exactly as they always have: that is Classic. A theme
+// nothing set they draw exactly as they always have: that is WebTmux (and Classic). A theme
 // maps original colours to its own. The maps were derived by rule from a mockup:
 //   soft  — navy / blue-grey become warm greys at the same lightness, the blue
 //           highlight becomes amber, status colours (red, green, copy-mode amber)
@@ -295,7 +465,7 @@ export function applyThemeCss(name, root = globalThis.document?.documentElement)
 //   cream, linen, parchment — derived from light: its warm greys get a sand tint (constant chroma,
 //           so darker surfaces do not turn yellow) and the text a brown cast;
 //           amber highlight and status colours are light's.
-//   every theme but classic — the pink-red accent (#e94560: active tab, focused
+//   every theme but webtmux and classic — the pink-red accent (#e94560: active tab, focused
 //           window row, headings, close/kill hovers) becomes a clay or terracotta
 //           that sits with the theme; it is an accent, not a status colour (the red
 //           stoplight is its own colour and stays).

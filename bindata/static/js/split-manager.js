@@ -87,7 +87,7 @@ import {
 import { IS_MAC, chord } from './os.js';
 import { FONT_SIZE_DEFAULT, clampFontSize, loadFontSize, saveFontSize } from './font-size.js';
 import { fontStack, loadFontFamily, saveFontFamily } from './font-family.js';
-import { applyThemeCss, loadTheme, saveTheme, loadWeight, saveWeight, loadSpacing, saveSpacing, lookOptions } from './term-theme.js';
+import { applyThemeCss, loadTheme, saveTheme, saveAppearance, setSystemDark, loadWeight, saveWeight, loadSpacing, saveSpacing, lookOptions } from './term-theme.js';
 import { stateStore, commonStore } from './state-store.js';
 import { wireCommonState } from './common-migrate.js';
 import { viewProfile } from './view-profile.js';
@@ -341,6 +341,7 @@ export class SplitManager {
     this._restoreRecents();
     this._restoreSplitState();
     this._followLook();
+    this._followSystemAppearance();
 
     // After the first layout push has had a moment to draw the toolbar and strip,
     // so the first-run help has something to point at.
@@ -3958,6 +3959,7 @@ export class SplitManager {
     window.dispatchEvent(new CustomEvent('webtmux-look'));
     if (this.toolbar) {
       this.toolbar.termTheme = loadTheme();
+      this.toolbar.themeRev = (this.toolbar.themeRev || 0) + 1;
       this.toolbar.fontWeight = loadWeight();
       this.toolbar.letterSpacing = loadSpacing();
     }
@@ -3999,6 +4001,20 @@ export class SplitManager {
   }
 
   setTermTheme(name) { saveTheme(name); this._applyLook(); }
+  setAppearance(v) { saveAppearance(v); this._applyLook(); }
+
+  // The OS's light/dark changed (prefers-color-scheme), or a host sent its appearance:
+  // re-resolve the theme. A no-op when the effective theme did not move.
+  _followSystemAppearance() {
+    const mq = window.matchMedia?.('(prefers-color-scheme: dark)');
+    if (!mq) return;
+    setSystemDark(mq.matches);
+    const on = (e) => {
+      setSystemDark(typeof e?.matches === 'boolean' ? e.matches : mq.matches);
+      if (loadTheme() !== document.documentElement.dataset.termTheme) this._applyLook();
+    };
+    if (mq.addEventListener) mq.addEventListener('change', on); else mq.addListener?.(on);
+  }
   setFontWeight(w) { saveWeight(w); this._applyLook(); }
   setLetterSpacing(n) { saveSpacing(n); this._applyLook(); }
 

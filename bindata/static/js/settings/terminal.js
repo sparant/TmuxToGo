@@ -18,7 +18,7 @@ import {
   FONT_SIZE_MIN, FONT_SIZE_MAX, FONT_SIZE_DEFAULT, loadFontSize,
 } from '../font-size.js';
 import {
-  THEMES, THEME_ORDER, loadTheme, WEIGHTS, loadWeight, SPACING_MIN, SPACING_MAX, SPACING_STEP, loadSpacing,
+  THEMES, DARK_THEMES, LIGHT_THEMES, APPEARANCES, APPEARANCE_LABELS, loadAppearance, loadDarkTheme, loadLightTheme, WEIGHTS, loadWeight, SPACING_MIN, SPACING_MAX, SPACING_STEP, loadSpacing,
 } from '../term-theme.js';
 import { CANDIDATE_FACES, loadFontFamily } from '../font-family.js';
 import { lookStorage } from '../look-storage.js';
@@ -115,18 +115,51 @@ export const terminalGroup = Object.freeze({
         },
       },
       {
-        id: 'terminal.theme',
-        label: 'Theme',
+        id: 'terminal.appearance',
+        label: 'Appearance',
+        help: 'Always dark, always light, or follow the OS. The app, when this page is in one, decides for itself.',
         kind: 'choice',
         scope: 'device',
-        options: THEME_ORDER.map((t) => ({ value: t, label: THEMES[t].name })),
-        read: () => loadTheme(storage()),
+        options: APPEARANCES.map((a) => ({ value: a, label: APPEARANCE_LABELS[a] })),
+        read: () => loadAppearance(storage()),
         write: (deps, v) => {
-          if (loadTheme(storage()) === v) return true;
+          if (loadAppearance(storage()) === v) return true;
+          const m = mOf(deps);
+          if (typeof m?.setAppearance !== 'function') return false;
+          m.setAppearance(v);
+          return loadAppearance(storage()) === v;
+        },
+      },
+      {
+        id: 'terminal.darkTheme',
+        label: 'Dark theme',
+        help: 'Used while the appearance is dark.',
+        kind: 'choice',
+        scope: 'device',
+        options: DARK_THEMES.map((t) => ({ value: t, label: THEMES[t].name })),
+        read: () => loadDarkTheme(storage()),
+        write: (deps, v) => {
+          if (loadDarkTheme(storage()) === v) return true;
           const m = mOf(deps);
           if (typeof m?.setTermTheme !== 'function') return false;
           m.setTermTheme(v);
-          return loadTheme(storage()) === v;
+          return loadDarkTheme(storage()) === v;
+        },
+      },
+      {
+        id: 'terminal.lightTheme',
+        label: 'Light theme',
+        help: 'Used while the appearance is light.',
+        kind: 'choice',
+        scope: 'device',
+        options: LIGHT_THEMES.map((t) => ({ value: t, label: THEMES[t].name })),
+        read: () => loadLightTheme(storage()),
+        write: (deps, v) => {
+          if (loadLightTheme(storage()) === v) return true;
+          const m = mOf(deps);
+          if (typeof m?.setTermTheme !== 'function') return false;
+          m.setTermTheme(v);
+          return loadLightTheme(storage()) === v;
         },
       },
       {

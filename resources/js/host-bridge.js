@@ -85,7 +85,7 @@ import { PINS_MODES } from './hosted-pins.js';
 import { normalizeSection, sectionState, toggleAction, SECTIONS } from './sidebar-sections.js';
 import { fullKeyTarget, pinnedKeyAction, fullPanelsEnd, textKeys } from './full-panels.js';
 import { settings as pageSettings } from './settings-registry.js';
-import { themeEcho, loadTheme, THEME_KEY } from './term-theme.js';
+import { themeEcho, loadTheme, THEME_KEY, APPEARANCE_KEY, DARK_THEME_KEY, LIGHT_THEME_KEY, setHostAppearance } from './term-theme.js';
 import { createLookStorage } from './look-storage.js';
 import { viewProfile as pageViewProfile } from './view-profile.js';
 
@@ -201,6 +201,7 @@ export const DEFAULT_PROFILE = Object.freeze({
   panelOverlay: false,
   panelFull: false,
   hardwareKeyboard: false,
+  appearance: null,
 });
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -292,6 +293,10 @@ function normalizeProfileV2(p) {
     panelFull: p.panelFull === true,
     // A hardware keyboard is attached: the keyboard shortcut hints show (key-hints.js).
     hardwareKeyboard: p.hardwareKeyboard === true,
+    // The host's resolved light/dark ('dark' | 'light'; the app resolves "follow the
+    // system" itself, live). While set it picks the theme group, over this page's own
+    // Appearance pick (term-theme.js resolveGroup). null = the page decides.
+    appearance: p.appearance === 'dark' || p.appearance === 'light' ? p.appearance : null,
   };
 }
 
@@ -398,6 +403,8 @@ export function createHostBridge({
   // The init profile's hostInput holds from the start: the terminals are built (and
   // would take the keyboard as they open) before the page attaches the bridge.
   flag?.set(profile.hostInput);
+  setHostAppearance(profile.appearance);
+  let appliedAppearance = profile.appearance;   // the page's boot already used it
   let lastSent = null;     // JSON of the last state the host was told
   let pending = false;     // a state message is scheduled for the next frame
   let announced = false;
@@ -480,6 +487,12 @@ export function createHostBridge({
     if (manager?.expose) manager.expose.hostProfile = profile;
     if (exFilterOn && manager?.expose) manager.expose.hostFilter = profile.hostExposeFilter === true;
     flag?.set(profile.hostInput);
+    // The host's light/dark picks the theme group: re-apply the look when that moves the theme.
+    setHostAppearance(profile.appearance);
+    if (profile.appearance !== appliedAppearance) {
+      appliedAppearance = profile.appearance;
+      try { if (typeof manager?._applyLook === 'function') manager._applyLook(); } catch { /* a look that cannot apply yet */ }
+    }
     if (manager?.sidebar) manager.sidebar.hostProfile = profile;
     if (manager?.pip) manager.pip.hostProfile = profile;
     // The components that draw a group's settings stop drawing the groups the host
@@ -1069,7 +1082,7 @@ export function installHostBridge(win = globalThis) {
   // browser tab keeps its own until reload, as before). Since the look moved into the
   // view profile this fires only before the profile's look is migrated; kept for that.
   win.addEventListener?.('storage', (ev) => {
-    if (ev && (ev.key === THEME_KEY || ev.key === null)) bridge.themeStoredElsewhere();
+    if (ev && ([THEME_KEY, APPEARANCE_KEY, DARK_THEME_KEY, LIGHT_THEME_KEY].includes(ev.key) || ev.key === null)) bridge.themeStoredElsewhere();
   });
   // Exposé opening or closing changes `current` with no toolbar change (full screen,
   // outside a panel region): tell the registry.

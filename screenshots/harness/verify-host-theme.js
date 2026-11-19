@@ -3,16 +3,17 @@
 // Contract: README.md § Host bridge, *Theme*.
 //
 // A fake native host (window.webkit.messageHandlers.webtmuxHost, recording every
-// message), 466×678 touch with the closed-Duo profile, this browser's theme stored as
-// cream before load:
+// message), 466×678 touch with the closed-Duo profile, the OS emulated as light (Follow OS,
+// the default, so the light group's default, cream, is the theme at load):
 //   • hello lists `theme` and carries themeEcho('cream'), dark false; no theme message yet;
-//   • the page's own menu (the tray's theme row) → Classic: exactly one theme message,
-//     themeEcho('classic'), dark true; the toolbar's drawn background is its chrome.bar;
-//   • setSetting('terminal.theme', 'linen') → exactly one, linen's colours, and the
-//     toolbar's drawn background is linen's chrome.bar (the host matches the page);
+//   • the page's own menu (the tray's theme row) → Linen: exactly one theme message,
+//     themeEcho('linen'); the toolbar's drawn background is its chrome.bar;
+//   • setSetting('terminal.lightTheme', 'parchment') → exactly one, parchment's colours, and the
+//     toolbar's drawn background is parchment's chrome.bar (the host matches the page);
+//   • setSetting('terminal.appearance', 'dark') → exactly one, soft, dark true;
 //   • setting the same theme again sends nothing;
 //   • a second page of the same view profile (iphone-default: a second hosted tab) picks
-//     Parchment from its own menu → the hosted tab applies it (its terminal's background)
+//     Light from its own menu → the hosted tab applies it (its terminal's background)
 //     and pushes one (subplan 03 of the view profiles: the look lives in the profile, and a
 //     change from another page of it is applied by split-manager.js _followLook);
 //   • no host: no message handler, no global, no theme anywhere (nothing posted, the
@@ -35,7 +36,7 @@ setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 30
 
 const ALL = ['status', 'tools', 'mode', 'sidebar'];
 const CLOSED = { toolbar: 'recents', hostControls: ALL, hostInput: true, sidebar: 'floating' };
-const TOUCH = { viewport: { width: 466, height: 678 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
+const TOUCH = { viewport: { width: 466, height: 678 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: 'light' };
 
 const fakeHost = (profile) => {
   window.__hostMsgs = [];
@@ -43,9 +44,6 @@ const fakeHost = (profile) => {
     postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))),
   } } };
   if (profile) window.__webtmuxHostInit = { v: 1, profile };
-};
-const seedTheme = (name) => {
-  try { if (!sessionStorage.getItem('wt-seeded')) { localStorage.setItem('webtmux-theme', name); sessionStorage.setItem('wt-seeded', '1'); } } catch (e) {}
 };
 
 const BREAKS = {
@@ -69,8 +67,6 @@ async function route(ctx) {
 
 async function openPage(ctx, errors, { host, seed = null }) {
   const page = await ctx.newPage();
-  // This tab only: a second tab of the context must not store a theme of its own.
-  if (seed) await page.addInitScript(seedTheme, seed);
   if (host) await page.addInitScript(fakeHost, CLOSED);
   page.on('pageerror', (e) => errors.push(String(e)));
   await page.goto(URL, { waitUntil: 'domcontentloaded' });
@@ -81,7 +77,8 @@ async function openPage(ctx, errors, { host, seed = null }) {
 // The theme stored in this page's view profile (the `look` section of its state).
 const storedTheme = (page) => page.evaluate(async () => {
   const { stateStore } = await import('/js/state-store.js');
-  return stateStore.section('look')['webtmux-theme'] ?? null;
+  const look = stateStore.section('look');
+  return look['webtmux-theme-light'] ?? look['webtmux-theme-dark'] ?? null;
 });
 const msgs = (page) => page.evaluate(() => window.__hostMsgs || []);
 const themeMsgs = async (page) => (await msgs(page)).filter((m) => m.type === 'theme');
@@ -133,51 +130,58 @@ async function menuTheme(page, name) {
   // ---- hosted ----
   const ctx = await browser.newContext({ httpCredentials: { username: 'wt', password: 'wt' }, ...TOUCH });
   await route(ctx);
-  const page = await openPage(ctx, errors, { host: true, seed: 'cream' });
+  const page = await openPage(ctx, errors, { host: true });
   const all0 = await msgs(page);
   const hello = all0.find((m) => m.type === 'hello');
-  check('hello lists `theme` and carries the stored theme (cream, light)',
+  check('hello lists `theme` and carries the Follow OS theme (light OS: cream)',
     !!hello && hello.features.includes('theme') && JSON.stringify(hello.theme) === JSON.stringify(themeEcho('cream')) && hello.theme.dark === false,
     JSON.stringify(hello?.theme));
   check('no theme message alongside hello', (await themeMsgs(page)).length === 0);
 
-  const clicked = await menuTheme(page, 'classic');
+  const clicked = await menuTheme(page, 'linen');
   await until(async () => (await themeMsgs(page)).length >= 1);
   await sleep(400);
   let tm = await themeMsgs(page);
   let d = await drawn(page);
-  check("the page's own menu → Classic: one theme message, classic's colours, dark",
-    clicked && tm.length === 1 && JSON.stringify(tm[0].theme) === JSON.stringify(themeEcho('classic')) && tm[0].theme.dark === true,
+  check("the page's own menu → Linen: one theme message, linen's colours",
+    clicked && tm.length === 1 && JSON.stringify(tm[0].theme) === JSON.stringify(themeEcho('linen')) && tm[0].theme.dark === false,
     JSON.stringify({ clicked, n: tm.length, t: tm.at(-1)?.theme?.name }));
-  check("…and the toolbar the page draws is the pushed chrome.bar", d.bar === themeEcho('classic').chrome.bar, JSON.stringify({ drawn: d.bar, pushed: tm.at(-1)?.theme?.chrome?.bar }));
+  check("…and the toolbar the page draws is the pushed chrome.bar", d.bar === themeEcho('linen').chrome.bar, JSON.stringify({ drawn: d.bar, pushed: tm.at(-1)?.theme?.chrome?.bar }));
 
-  const okSet = await cmd(page, 'setSetting', { id: 'terminal.theme', value: 'linen' });
+  const okSet = await cmd(page, 'setSetting', { id: 'terminal.lightTheme', value: 'parchment' });
   await until(async () => (await themeMsgs(page)).length >= 2);
   await sleep(400);
   tm = await themeMsgs(page);
   d = await drawn(page);
-  check("setSetting('terminal.theme', 'linen'): one theme message with linen's colours",
-    okSet === true && tm.length === 2 && JSON.stringify(tm[1].theme) === JSON.stringify(themeEcho('linen')),
+  check("setSetting('terminal.lightTheme', 'parchment'): one theme message with parchment's colours",
+    okSet === true && tm.length === 2 && JSON.stringify(tm[1].theme) === JSON.stringify(themeEcho('parchment')),
     JSON.stringify({ okSet, n: tm.length, t: tm.at(-1)?.theme }));
-  check('…and the toolbar the page draws is linen\'s chrome.bar, the terminal linen\'s background',
-    d.bar === themeEcho('linen').chrome.bar && d.term === themeEcho('linen').background, JSON.stringify(d));
+  check('…and the toolbar the page draws is parchment\'s chrome.bar, the terminal parchment\'s background',
+    d.bar === themeEcho('parchment').chrome.bar && d.term === themeEcho('parchment').background, JSON.stringify(d));
 
-  await cmd(page, 'setSetting', { id: 'terminal.theme', value: 'linen' });
+  await cmd(page, 'setSetting', { id: 'terminal.lightTheme', value: 'parchment' });
   await sleep(600);
   check('the same theme again sends nothing', (await themeMsgs(page)).length === 2);
 
   // A second page of the same profile (hosted: iphone-default) picks Parchment from its own menu.
   const tab2 = await openPage(ctx, errors, { host: true });
-  const clicked2 = await menuTheme(tab2, 'parchment');
+  const clicked2 = await menuTheme(tab2, 'light');
   await until(async () => (await themeMsgs(page)).length >= 3, 4000);
   await sleep(400);
   tm = await themeMsgs(page);
   d = await drawn(page);
-  check('another page of this profile picks Parchment: the hosted tab applies it and pushes one',
-    clicked2 && tm.length === 3 && tm[2].theme.name === 'parchment' && JSON.stringify(tm[2].theme) === JSON.stringify(themeEcho('parchment'))
-      && d.term === themeEcho('parchment').background && d.bar === themeEcho('parchment').chrome.bar,
+  check('another page of this profile picks Light: the hosted tab applies it and pushes one',
+    clicked2 && tm.length === 3 && tm[2].theme.name === 'light' && JSON.stringify(tm[2].theme) === JSON.stringify(themeEcho('light'))
+      && d.term === themeEcho('light').background && d.bar === themeEcho('light').chrome.bar,
     JSON.stringify({ clicked2, n: tm.length, last: tm.at(-1)?.theme?.name, d }));
-  check('…and the profile holds parchment', (await storedTheme(page)) === 'parchment' && (await storedTheme(tab2)) === 'parchment');
+  check('…and the profile holds light', (await storedTheme(page)) === 'light' && (await storedTheme(tab2)) === 'light');
+  const okDark = await cmd(page, 'setSetting', { id: 'terminal.appearance', value: 'dark' });
+  await until(async () => (await themeMsgs(page)).length >= 4);
+  await sleep(400);
+  tm = await themeMsgs(page);
+  check("setSetting('terminal.appearance', 'dark'): one theme message, soft (the dark default), dark",
+    okDark === true && tm.length === 4 && JSON.stringify(tm[3].theme) === JSON.stringify(themeEcho('soft')) && tm[3].theme.dark === true,
+    JSON.stringify({ okDark, n: tm.length, t: tm.at(-1)?.theme?.name }));
   await ctx.close();
 
   // ---- no host ----
@@ -185,7 +189,7 @@ async function menuTheme(page, name) {
   await route(ctx2);
   const plain = await openPage(ctx2, errors, { host: false });
   await plain.evaluate(() => { window.__hostMsgs = []; });
-  const clicked3 = await menuTheme(plain, 'light');
+  const clicked3 = await menuTheme(plain, 'light');   // OS light: the light group's pick
   await sleep(600);
   const p = await plain.evaluate(() => ({ global: 'webtmuxHost' in window, hosted: document.documentElement.hasAttribute('data-wt-hosted'), msgs: window.__hostMsgs.length }));
   p.stored = await storedTheme(plain);

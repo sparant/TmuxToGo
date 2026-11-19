@@ -62,7 +62,7 @@ test('no backtick or regex literal in the inline script (html/template parses it
 
 // A stub page: documentElement.style, a #wt-loader with its three lines, storage,
 // performance, timers that only run when asked, and a host handler that records.
-function page({ stored, storageThrows = false, host = false, at = 300 } = {}) {
+function page({ stored, local = {}, systemDark = true, hostAppearance, storageThrows = false, host = false, at = 300 } = {}) {
   const props = {};
   const classes = new Set();
   const nodes = { 'wt-loader-main': { textContent: '' }, 'wt-loader-phase': { textContent: '' }, 'wt-loader-error': { textContent: '' } };
@@ -78,11 +78,12 @@ function page({ stored, storageThrows = false, host = false, at = 300 } = {}) {
   const clock = { t: at };
   const win = {
     localStorage: {
-      getItem: (k) => { if (storageThrows) throw new Error('denied'); return k === THEME_KEY ? (stored ?? null) : null; },
+      getItem: (k) => { if (storageThrows) throw new Error('denied'); if (k in local) return local[k]; return k === THEME_KEY ? (stored ?? null) : null; },
     },
     addEventListener: (type, fn) => { (listeners[type] ||= []).push(fn); },
     requestAnimationFrame: (f) => timers.push({ f, at: clock.t }),
-    matchMedia: () => ({ matches: true }),
+    matchMedia: () => ({ matches: systemDark }),
+    ...(hostAppearance ? { __webtmuxHostInit: { v: 1, profile: { appearance: hostAppearance } } } : {}),
     ...(host ? { webkit: { messageHandlers: { webtmuxHost: { postMessage: (m) => posted.push(m) } } } } : {}),
   };
   const ctx = {
@@ -111,12 +112,24 @@ function page({ stored, storageThrows = false, host = false, at = 300 } = {}) {
 }
 
 test('a stored theme paints the loader and the terminal variables in its colours', () => {
-  const p = page({ stored: 'linen' });
+  const p = page({ local: { 'webtmux-theme-light': 'linen', 'webtmux-appearance': 'light' } });
   assert.equal(p.props['--wt-loader-bg'], THEMES.linen.xterm.background);
   assert.equal(p.props['--wt-loader-fg'], THEMES.linen.xterm.foreground);
   assert.equal(p.props['--term-bg'], THEMES.linen.xterm.background);
   assert.equal(p.props['--term-fg'], THEMES.linen.xterm.foreground);
   assert.equal(p.win.__wtLoader.theme, 'linen');
+});
+
+test('appearance picks the group: system follows the OS, a host overrides, legacy values migrate', () => {
+  const bg = (n) => THEMES[n].xterm.background;
+  assert.equal(page({ systemDark: false }).props['--term-bg'], bg('cream'), 'follow OS, light OS: light default');
+  assert.equal(page({ systemDark: true }).props['--term-bg'], bg('soft'));
+  assert.equal(page({ systemDark: false, local: { 'webtmux-appearance': 'dark' } }).props['--term-bg'], bg('soft'));
+  assert.equal(page({ systemDark: true, local: { 'webtmux-appearance': 'light', 'webtmux-theme-light': 'parchment' } }).props['--term-bg'], bg('parchment'));
+  assert.equal(page({ systemDark: true, hostAppearance: 'light' }).props['--term-bg'], bg('cream'), 'the host wins over the OS');
+  assert.equal(page({ systemDark: false, hostAppearance: 'dark', local: { 'webtmux-theme-dark': 'classic' } }).props['--term-bg'], bg('classic'));
+  assert.equal(page({ systemDark: false, stored: 'linen' }).win.__wtLoader.theme, 'linen', 'legacy light theme');
+  assert.equal(page({ systemDark: true, stored: 'linen' }).win.__wtLoader.theme, 'soft', 'legacy light theme, dark OS');
 });
 
 test('nothing stored, an unknown name, or storage that throws: the default theme', () => {
@@ -194,7 +207,7 @@ test('a native host is told once the loader is on screen, with the colours; a br
   p.win.__wtLoader.shown();
   assert.equal(p.posted.length, 0, 'not before the frame');
   p.advance(140);
-  assert.deepEqual(JSON.parse(JSON.stringify(p.posted)), [{ type: 'loading', t: 140, theme: 'classic', background: '#000000', foreground: '#eaeaea' }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(p.posted)), [{ type: 'loading', t: 140, theme: 'webtmux', background: '#000000', foreground: '#eaeaea' }]);
   const b = page({});
   b.win.__wtLoader.shown();
   b.advance(500);

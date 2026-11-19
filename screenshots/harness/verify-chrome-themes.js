@@ -1,9 +1,9 @@
 // Verification driver for the themed page chrome (toolbar, sidebar, menus, overlays).
 //
-// For each theme (classic, soft, light) it walks a fixed set of UI states and:
-//  - in classic, dumps every element's computed colours to
+// For each theme (webtmux, soft, classic, light, ...) it walks a fixed set of UI states and:
+//  - in webtmux, dumps every element's computed colours to
 //    screenshots/chrome-styles-<build>.json (BUILD env, default "branch"), so a run
-//    on local-main and a run on the branch can be compared: classic must be
+//    on local-main and a run on the branch can be compared: webtmux must be
 //    unchanged, colour for colour;
 //  - in the other themes, checks the toolbar picked up the theme's bar colour, and
 //    flags visible text whose contrast against the background behind it is under
@@ -107,38 +107,38 @@ async function main() {
   execSync("tmux -S /tmp/wt.sock send-keys -t dev:0 'clear; ls -la /etc | head -12' Enter");
   const browser = await chromium.launch();
   const dump = {};
-  const themes = BUILD === 'base' ? ['classic'] : ['classic', 'soft', 'light', 'cream', 'linen', 'parchment'];
+  // webtmux is the former Classic (the baseline compared with local-main); the new classic is green on black.
+  const themes = BUILD === 'base' ? ['webtmux'] : ['webtmux', 'soft', 'classic', 'light', 'cream', 'linen', 'parchment'];
   for (const theme of themes) {
     for (const [state, open] of Object.entries(STATES)) {
       const ctx = await browser.newContext({ viewport: { width: 1100, height: 620 }, deviceScaleFactor: 1, httpCredentials: { username: 'wt', password: 'wt' } });
       const p = await ctx.newPage();
       p.on('pageerror', (e) => console.log('PAGE ERROR:', e.message));
-      await p.addInitScript((t) => { try { if (t !== 'classic') localStorage.setItem('webtmux-theme', t); else localStorage.setItem('webtmux-theme', 'classic'); } catch (e) {} }, theme);
       await p.goto(URL);
       await p.waitForFunction(() => window.splitManager?.focusedUnit?.terminal, null, { timeout: 15000 });
       // The theme lives in the view profile since subplan 03 of the view profiles: every
       // context here is desktop-default, so the first context's migrated theme would win
       // over the next contexts' localStorage. Pick it through the page as the menu does.
-      await p.evaluate((t) => window.splitManager.setTermTheme(t), theme);
+      await p.evaluate((t) => { const m = window.splitManager; m.setAppearance(['light', 'cream', 'linen', 'parchment'].includes(t) ? 'light' : 'dark'); m.setTermTheme(t); }, theme);
       await sleep(1200);
       await open(p);
       await sleep(700);
-      if (theme === 'classic') {
+      if (theme === 'webtmux') {
         dump[state] = await p.evaluate(dumpStyles);
       } else {
         const bar = await p.evaluate(() => getComputedStyle(document.querySelector('webtmux-toolbar')).backgroundColor);
-        if (state === 'bar') check(`${theme}: the toolbar takes the theme's bar colour`, bar === ({ soft: 'rgb(42, 40, 38)', light: 'rgb(228, 225, 218)', cream: 'rgb(236, 230, 218)', linen: 'rgb(229, 220, 203)', parchment: 'rgb(221, 207, 182)' })[theme], bar);
+        if (state === 'bar') check(`${theme}: the toolbar takes the theme's bar colour`, bar === ({ soft: 'rgb(42, 40, 38)', classic: 'rgb(22, 33, 62)', light: 'rgb(228, 225, 218)', cream: 'rgb(236, 230, 218)', linen: 'rgb(229, 220, 203)', parchment: 'rgb(221, 207, 182)' })[theme], bar);
         const bad = await p.evaluate(lowContrast);
         check(`${theme}/${state}: no low-contrast text`, bad.length === 0, bad.length ? '\n    ' + bad.slice(0, 12).join('\n    ') + (bad.length > 12 ? `\n    …${bad.length - 12} more` : '') : '');
       }
-      if (SHOTS && theme !== 'classic' || (SHOTS && BUILD !== 'base' && theme === 'classic' && state === 'bar')) {
+      if (SHOTS && theme !== 'webtmux' || (SHOTS && BUILD !== 'base' && theme === 'webtmux' && state === 'bar')) {
         await p.screenshot({ path: `/src/screenshots/chrome-${theme}-${state}.png` });
       }
       await ctx.close();
     }
   }
   if (dump.bar) fs.writeFileSync(`/src/screenshots/chrome-styles-${BUILD}.json`, JSON.stringify(dump));
-  // Classic must draw exactly as local-main does: compare against a base run's dump.
+  // WebTmux (the former Classic) must draw exactly as local-main does: compare against a base run's dump.
   const basePath = '/src/screenshots/chrome-styles-base.json';
   if (BUILD !== 'base' && fs.existsSync(basePath)) {
     const base = JSON.parse(fs.readFileSync(basePath, 'utf8'));
@@ -147,7 +147,7 @@ async function main() {
       const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])];
       const diff = keys.filter((k) => a[k] !== b[k] && a[k] && b[k]);
       const shared = keys.filter((k) => a[k] && b[k]).length;
-      check(`classic/${state}: colours identical to local-main (${shared} elements)`, diff.length === 0,
+      check(`webtmux/${state}: colours identical to local-main (${shared} elements)`, diff.length === 0,
         diff.slice(0, 5).map((k) => `\n    ${k.slice(-80)}\n      base   ${a[k]}\n      branch ${b[k]}`).join(''));
     }
   }

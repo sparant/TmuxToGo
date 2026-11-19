@@ -4,7 +4,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  THEMES, THEME_ORDER, THEME_DEFAULT, THEME_KEY, FONT_WEIGHT_KEY, LETTER_SPACING_KEY,
+  THEMES, THEME_ORDER, THEME_DEFAULT, THEME_KEY, FONT_WEIGHT_KEY,
+  APPEARANCE_KEY, DARK_THEME_KEY, LIGHT_THEME_KEY, DARK_THEMES, LIGHT_THEMES, DARK_THEME_DEFAULT, LIGHT_THEME_DEFAULT,
+  APPEARANCES, APPEARANCE_DEFAULT, resolveGroup, resolveTheme, splitLegacyTheme, setSystemDark, setHostAppearance,
+  loadAppearance, loadDarkTheme, loadLightTheme, saveAppearance, saveDarkTheme, saveLightTheme, LETTER_SPACING_KEY,
   CHROME, applyChromeCss, normalizeTheme, xtermTheme, loadTheme, saveTheme, loadWeight, saveWeight,
   loadSpacing, saveSpacing, clampSpacing, lookOptions, applyThemeCss,
 } from '../resources/js/term-theme.js';
@@ -23,10 +26,103 @@ test('soft is the default theme and unknown names fall back to it', () => {
   assert.deepEqual(THEME_ORDER.sort(), Object.keys(THEMES).sort());
 });
 
-test('classic keeps the old colours', () => {
-  const t = xtermTheme('classic');
+test('webtmux keeps the old colours (it was called classic)', () => {
+  const t = xtermTheme('webtmux');
   assert.equal(t.background, '#000000');
   assert.equal(t.foreground, '#eaeaea');
+});
+
+test('classic is green on black with a full palette', () => {
+  const t = xtermTheme('classic');
+  assert.equal(t.background, '#000000');
+  assert.equal(t.foreground, '#33ff66');
+  assert.equal(t.cursor, '#33ff66');
+  for (const k of ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white', 'brightBlack', 'brightWhite']) {
+    assert.match(t[k], /^#[0-9a-f]{6}$/, k);
+  }
+  // the ANSI colours are distinct from each other and the foreground reads on black
+  const cols = ['red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white'].map((k) => t[k]);
+  assert.equal(new Set(cols).size, cols.length);
+  assert.ok(luminance(t.foreground) > 0.5);
+  assert.ok(luminance(t.brightBlack) > 0.15, 'dim text stays readable');
+});
+
+test('groups: dark soft/webtmux/classic, light light/cream/linen/parchment; defaults soft and cream', () => {
+  assert.deepEqual(DARK_THEMES, ['soft', 'webtmux', 'classic']);
+  assert.deepEqual(LIGHT_THEMES, ['light', 'cream', 'linen', 'parchment']);
+  assert.equal(DARK_THEME_DEFAULT, 'soft');
+  assert.equal(LIGHT_THEME_DEFAULT, 'cream');
+  for (const n of DARK_THEMES) assert.equal(isDarkBackground(THEMES[n].xterm.background), true, n);
+  for (const n of LIGHT_THEMES) assert.equal(isDarkBackground(THEMES[n].xterm.background), false, n);
+  // cream is the second lightest: only `light` is lighter
+  const lum = (n) => luminance(THEMES[n].xterm.background);
+  assert.deepEqual(LIGHT_THEMES.slice().sort((a, b) => lum(b) - lum(a)).slice(0, 2), ['cream', 'light']);
+});
+
+test('resolveGroup / resolveTheme: appearance, OS and host', () => {
+  assert.equal(APPEARANCE_DEFAULT, 'system');
+  assert.deepEqual(APPEARANCES, ['system', 'dark', 'light']);
+  assert.equal(resolveGroup({ appearance: 'system', systemDark: true }), 'dark');
+  assert.equal(resolveGroup({ appearance: 'system', systemDark: false }), 'light');
+  assert.equal(resolveGroup({ appearance: 'dark', systemDark: false }), 'dark');
+  assert.equal(resolveGroup({ appearance: 'light', systemDark: true }), 'light');
+  assert.equal(resolveGroup({ appearance: 'bogus', systemDark: false }), 'light', 'unknown = Follow OS');
+  assert.equal(resolveGroup({ appearance: 'dark', systemDark: true, host: 'light' }), 'light', 'a host wins');
+  assert.equal(resolveGroup({ appearance: 'light', host: 'nope', systemDark: true }), 'light');
+  assert.equal(resolveTheme({ appearance: 'system', systemDark: false, darkTheme: 'classic', lightTheme: 'linen' }), 'linen');
+  assert.equal(resolveTheme({ appearance: 'system', systemDark: true, darkTheme: 'classic', lightTheme: 'linen' }), 'classic');
+  assert.equal(resolveTheme({ systemDark: false }), 'cream');
+  assert.equal(resolveTheme({ systemDark: true }), 'soft');
+  assert.equal(resolveTheme({ appearance: 'light', darkTheme: 'cream', lightTheme: 'soft' }), 'cream', 'a theme of the wrong group is the group default');
+});
+
+test('loadTheme is the effective theme: live OS and host changes, storage of the three values', () => {
+  const s = mem();
+  try {
+    setSystemDark(true); assert.equal(loadTheme(s), 'soft');
+    setSystemDark(false); assert.equal(loadTheme(s), 'cream');
+    saveLightTheme('parchment', s); assert.equal(loadTheme(s), 'parchment');
+    saveDarkTheme('classic', s); assert.equal(loadTheme(s), 'parchment');
+    saveAppearance('dark', s); assert.equal(loadTheme(s), 'classic');
+    assert.equal(s.m.get(APPEARANCE_KEY), 'dark');
+    setHostAppearance('light'); assert.equal(loadTheme(s), 'parchment', 'host appearance wins');
+    setHostAppearance(null); assert.equal(loadTheme(s), 'classic');
+    saveAppearance('system', s); assert.equal(s.m.has(APPEARANCE_KEY), false, 'the default is not stored');
+    saveDarkTheme('soft', s); assert.equal(s.m.has(DARK_THEME_KEY), false);
+    saveLightTheme('cream', s); assert.equal(s.m.has(LIGHT_THEME_KEY), false);
+    saveTheme('linen', s); assert.equal(s.m.get(LIGHT_THEME_KEY), 'linen', 'saveTheme files a theme under its group');
+    saveTheme('webtmux', s); assert.equal(s.m.get(DARK_THEME_KEY), 'webtmux');
+    assert.equal(saveDarkTheme('linen', s), 'soft', 'a light theme is not a dark pick');
+  } finally { setSystemDark(null); setHostAppearance(null); }
+});
+
+test('migration: the legacy single theme splits into darkTheme / lightTheme, appearance untouched', () => {
+  assert.deepEqual(splitLegacyTheme('classic'), { dark: 'webtmux' });
+  assert.deepEqual(splitLegacyTheme('soft'), { dark: 'soft' });
+  assert.deepEqual(splitLegacyTheme('cream'), { light: 'cream' });
+  assert.deepEqual(splitLegacyTheme('nope'), {});
+  assert.deepEqual(splitLegacyTheme(null), {});
+  const legacy = (v) => { const s = mem(); s.setItem(THEME_KEY, v); return s; };
+  let s = legacy('classic');
+  assert.equal(loadDarkTheme(s), 'webtmux'); assert.equal(loadLightTheme(s), 'cream'); assert.equal(loadAppearance(s), 'system');
+  s = legacy('parchment');
+  assert.equal(loadLightTheme(s), 'parchment'); assert.equal(loadDarkTheme(s), 'soft'); assert.equal(loadAppearance(s), 'system', 'not forced');
+  s = legacy('soft');
+  assert.equal(loadDarkTheme(s), 'soft');
+  // the first save settles it: the other group keeps the migrated value, the old key goes
+  s = legacy('classic');
+  saveLightTheme('linen', s);
+  assert.equal(s.m.has(THEME_KEY), false);
+  assert.equal(s.m.get(DARK_THEME_KEY), 'webtmux');
+  assert.equal(s.m.get(LIGHT_THEME_KEY), 'linen');
+  assert.equal(s.m.has(APPEARANCE_KEY), false);
+  s = legacy('linen');
+  saveDarkTheme('soft', s);   // picking the default must not bring the old value back
+  assert.equal(s.m.has(THEME_KEY), false);
+  assert.equal(loadLightTheme(s), 'linen'); assert.equal(loadDarkTheme(s), 'soft');
+  // the new key wins over a stale legacy one
+  s = legacy('classic'); s.setItem(DARK_THEME_KEY, 'classic');
+  assert.equal(loadDarkTheme(s), 'classic', 'a saved new classic is the green one');
 });
 
 test('soft sets a full 16-colour palette', () => {
@@ -45,8 +141,8 @@ test('a reader hides its cursor in the background colour, without touching the t
 
 test('saving the default forgets the key', () => {
   const s = mem();
-  saveTheme('classic', s); assert.equal(s.m.get(THEME_KEY), 'classic'); assert.equal(loadTheme(s), 'classic');
-  saveTheme('soft', s); assert.equal(s.m.has(THEME_KEY), false); assert.equal(loadTheme(s), 'soft');
+  saveTheme('classic', s); assert.equal(s.m.get(DARK_THEME_KEY), 'classic'); assert.equal(loadTheme(s), 'classic');
+  saveTheme('soft', s); assert.equal(s.m.has(DARK_THEME_KEY), false); assert.equal(loadTheme(s), 'soft');
   saveWeight('light', s); assert.equal(loadWeight(s), 'light');
   saveWeight('regular', s); assert.equal(s.m.has(FONT_WEIGHT_KEY), false);
   saveSpacing(1, s); assert.equal(loadSpacing(s), 1);
@@ -64,7 +160,7 @@ test('letter spacing snaps to half pixels and is clamped', () => {
 test('storage that throws reads as the defaults', () => {
   const bad = { getItem() { throw new Error('blocked'); }, setItem() { throw new Error('blocked'); }, removeItem() { throw new Error('blocked'); } };
   assert.equal(loadTheme(bad), 'soft');
-  assert.equal(saveTheme('classic', bad), 'classic');
+  assert.equal(saveTheme('classic', bad), 'soft');
   assert.deepEqual(lookOptions({ storage: bad }), {
     theme: xtermTheme('soft'), minimumContrastRatio: 1, fontWeight: '400', fontWeightBold: '700', letterSpacing: 0,
   });
@@ -72,7 +168,7 @@ test('storage that throws reads as the defaults', () => {
 
 test('lookOptions reflects the stored picks', () => {
   const s = mem();
-  saveTheme('classic', s); saveWeight('light', s); saveSpacing(0.5, s);
+  saveTheme('webtmux', s); saveWeight('light', s); saveSpacing(0.5, s);
   const o = lookOptions({ storage: s, hideCursor: true });
   assert.equal(o.theme.background, '#000000');
   assert.equal(o.theme.cursor, '#000000');
@@ -90,14 +186,16 @@ test('applyThemeCss sets the page colour variables', () => {
 
 test('light theme raises contrast for fixed colours; dark themes leave it alone', () => {
   const s = mem();
-  saveTheme('light', s);
-  assert.equal(lookOptions({ storage: s }).minimumContrastRatio, 4.5);
-  for (const t of ['cream', 'linen', 'parchment']) {
-    saveTheme(t, s);
+  saveAppearance('light', s);
+  for (const t of LIGHT_THEMES) {
+    saveLightTheme(t, s);
     assert.equal(lookOptions({ storage: s }).minimumContrastRatio, 4.5, t);
   }
-  saveTheme('soft', s);
-  assert.equal(lookOptions({ storage: s }).minimumContrastRatio, 1);
+  saveAppearance('dark', s);
+  for (const t of DARK_THEMES) {
+    saveDarkTheme(t, s);
+    assert.equal(lookOptions({ storage: s }).minimumContrastRatio, 1, t);
+  }
 });
 
 test('chrome: soft and light map the navy bar; classic sets nothing, so the originals draw', () => {
@@ -114,6 +212,8 @@ test('chrome: soft and light map the navy bar; classic sets nothing, so the orig
   assert.equal(props['--wt-c-0b1020'], THEMES.linen.xterm.background);
   assert.equal(props['--wt-c-4a9eff'], CHROME.light['4a9eff'], 'linen keeps light\'s amber highlight');
   applyChromeCss('classic', root);
+  assert.deepEqual(Object.keys(props).filter((k) => k.startsWith('--wt-c-')), []);
+  applyChromeCss('webtmux', root);
   assert.deepEqual(Object.keys(props).filter((k) => k.startsWith('--wt-c-')), []);
 });
 
@@ -135,7 +235,7 @@ test('chrome: soft keeps status colours, every theme maps the accent; rgb triple
 import { themeEcho, chromeColor, luminance, isDarkBackground } from '../resources/js/term-theme.js';
 
 test('themeEcho: every theme, its terminal colours, dark from the background, chrome from CHROME', () => {
-  const darkOnes = ['soft', 'classic'];
+  const darkOnes = DARK_THEMES;
   for (const n of THEME_ORDER) {
     const e = themeEcho(n);
     assert.equal(e.name, n);

@@ -41,18 +41,37 @@
   <script>
     (function () {
       // FIRST-PAINT-THEMES (generated from term-theme.js THEMES: [background, foreground])
-      var THEMES = {"soft":["#1f1e1d","#e3e0d8"],"light":["#f7f5f0","#2b2a27"],"cream":["#faf7f0","#2f2b25"],"linen":["#f5efe3","#352c22"],"parchment":["#efe6d4","#3b2f21"],"classic":["#000000","#eaeaea"]};
+      var THEMES = {"soft":["#1f1e1d","#e3e0d8"],"light":["#f7f5f0","#2b2a27"],"cream":["#faf7f0","#2f2b25"],"linen":["#f5efe3","#352c22"],"parchment":["#efe6d4","#3b2f21"],"webtmux":["#000000","#eaeaea"],"classic":["#000000","#33ff66"]};
       var THEME_KEY = 'webtmux-theme';
       var THEME_DEFAULT = 'soft';
+      var APPEARANCE_KEY = 'webtmux-appearance';
+      var DARK_THEME_KEY = 'webtmux-theme-dark';
+      var LIGHT_THEME_KEY = 'webtmux-theme-light';
+      var DARK_THEMES = ['soft', 'webtmux', 'classic'];
+      var LIGHT_THEMES = ['light', 'cream', 'linen', 'parchment'];
+      var DARK_DEFAULT = 'soft';
+      var LIGHT_DEFAULT = 'cream';
       // How long before the second line names what the page is waiting for, and how
       // long tmux may take to draw before the screen steps aside for the page.
       var PHASE_AFTER_MS = 2000;
       var ASIDE_AFTER_MS = 8000;
       var PHASES = { code: 'Loading the page code', connecting: 'Connecting to the server', tmux: 'Waiting for tmux' };
       var win = window, doc = document, root = doc.documentElement;
-      var name = null;
-      try { name = win.localStorage.getItem(THEME_KEY); } catch (e) { name = null; }
-      if (typeof name !== 'string' || !Object.prototype.hasOwnProperty.call(THEMES, name)) name = THEME_DEFAULT;
+      // The theme group (term-theme.js resolveGroup): a host's appearance, else the saved
+      // one, else the OS. Only this window's localStorage is known this early.
+      function ls(k) { try { return win.localStorage.getItem(k); } catch (e) { return null; } }
+      var hostAp = null;
+      try { hostAp = win.__webtmuxHostInit.profile.appearance; } catch (e) { hostAp = null; }
+      var ap = (hostAp === 'dark' || hostAp === 'light') ? hostAp : ls(APPEARANCE_KEY);
+      var sysDark = true;
+      try { if (win.matchMedia) sysDark = win.matchMedia('(prefers-color-scheme: dark)').matches; } catch (e) { sysDark = true; }
+      var light = ap === 'light' || (ap !== 'dark' && !sysDark);
+      var legacy = ls(THEME_KEY);
+      if (legacy === 'classic') legacy = 'webtmux';
+      var name = ls(light ? LIGHT_THEME_KEY : DARK_THEME_KEY);
+      if (name == null && legacy != null) name = legacy;
+      var group = light ? LIGHT_THEMES : DARK_THEMES;
+      if (typeof name !== 'string' || group.indexOf(name) < 0) name = light ? LIGHT_DEFAULT : DARK_DEFAULT;
       var bg = THEMES[name][0], fg = THEMES[name][1];
       var st = root.style;
       st.setProperty('--wt-loader-bg', bg);

@@ -199,7 +199,7 @@ async function waitFor(pred, ms, every = 100) {
   await sleep(1000);
 
   // ---- 6. the three hues in every theme -----------------------------------------
-  for (const theme of ['classic', 'soft', 'light', 'cream', 'linen', 'parchment']) {
+  for (const theme of ['webtmux', 'classic', 'soft', 'light', 'cream', 'linen', 'parchment']) {
     const c = await page.evaluate(async (theme) => {
       const m = await import('./js/term-theme.js');
       m.applyChromeCss(theme);

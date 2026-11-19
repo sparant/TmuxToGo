@@ -61,6 +61,7 @@ test('a missing or broken profile is the full toolbar with nothing hosted', () =
       toolbar: 'full', hostControls: [], insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null, blocked: [], hostInput: false,
       sidebar: 'saved', pins: 'saved', toolbarPlace: 'terminals', toolbarHidden: false, panelOverlay: false, panelFull: false,
   hardwareKeyboard: false,
+  appearance: null,
     });
   }
   assert.equal(DEFAULT_PROFILE.toolbar, 'full');
@@ -128,7 +129,7 @@ test('hello carries the version, every command and the state the toolbar drew', 
     features: ['profileEcho', 'statusOpen', 'sidebarMode', 'overlayState', 'lastUsedOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile'],
     viewProfile: { platform: 'desktop', name: 'default', key: 'desktop-default' },
     state: { copyMode: true, bufferCount: 3, sidebarOpen: true, toolsOpen: false, previewCount: 2, previewHidden: false, link: 'slow', panel: null, statusOpen: false, inputTarget: 'none', exposeOpen: false, lastUsedOpen: false, sidebarSection: 'all', reconnecting: false },
-    profile: { toolbar: 'full', hostControls: [], insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null, blocked: [], hostInput: false, sidebar: 'saved', pins: 'saved', toolbarPlace: 'terminals', toolbarHidden: false, panelOverlay: false, panelFull: false, hardwareKeyboard: false },
+    profile: { toolbar: 'full', hostControls: [], insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null, blocked: [], hostInput: false, sidebar: 'saved', pins: 'saved', toolbarPlace: 'terminals', toolbarHidden: false, panelOverlay: false, panelFull: false, hardwareKeyboard: false, appearance: null },
     layout: null,
   });
   assert.equal(BRIDGE_VERSION, 2);
@@ -448,6 +449,7 @@ const MESSY_APPLIED = {
   panelOverlay: false,
   panelFull: false,
   hardwareKeyboard: false,
+  appearance: null,
 };
 
 test('blocked: valid rectangles with a size are kept, in order, at most MAX_BLOCKED', () => {
@@ -892,7 +894,7 @@ test('theme: a theme stored by another tab is applied through the manager, then 
 
 test('theme: the installed bridge reads this browser\'s stored theme and follows the look and storage events', async () => {
   const h = recorder();
-  const store = new Map([['webtmux-theme', 'light']]);
+  const store = new Map([['webtmux-appearance', 'light'], ['webtmux-theme-light', 'light']]);
   const listeners = {};
   const win = {
     webkit: { messageHandlers: { webtmuxHost: h } }, document: { documentElement: fakeRoot() },
@@ -906,14 +908,14 @@ test('theme: the installed bridge reads this browser\'s stored theme and follows
   bridge.attach(manager);
   await tick();
   assert.equal(h.msgs[0].theme.name, 'light');
-  store.set('webtmux-theme', 'classic');
+  store.set('webtmux-appearance', 'dark'); store.set('webtmux-theme-dark', 'classic');
   listeners['webtmux-look'].forEach((fn) => fn());
   await new Promise((r) => setTimeout(r, 150));
   assert.equal(h.msgs.filter((m) => m.type === 'theme').at(-1).theme.name, 'classic');
-  store.set('webtmux-theme', 'linen');
+  store.set('webtmux-appearance', 'light'); store.set('webtmux-theme-light', 'linen');
   listeners.storage.forEach((fn) => fn({ key: 'webtmux-font-size' }));
   assert.equal(looks, 0, 'another key: not applied');
-  listeners.storage.forEach((fn) => fn({ key: 'webtmux-theme' }));
+  listeners.storage.forEach((fn) => fn({ key: 'webtmux-theme-light' }));
   assert.equal(looks, 1);
   await new Promise((r) => setTimeout(r, 150));
   assert.equal(h.msgs.filter((m) => m.type === 'theme').at(-1).theme.name, 'linen');
@@ -1332,7 +1334,7 @@ test('theme: a look change from another device of the profile is posted once app
   const bridge = installHostBridge(win);
   bridge.attach(fakePage().manager);
   await tick();
-  assert.equal(h.msgs[0].theme.name, 'classic', 'the profile\'s theme, not this window\'s localStorage');
+  assert.equal(h.msgs[0].theme.name, 'webtmux', 'the profile\'s saved classic is migrated to webtmux, not this window\'s localStorage');
   // Another device picks linen; the page applies it (split-manager _followLook →
   // _applyLook marks <html> and dispatches webtmux-look).
   stateStore.load({ rev: 2, look: { migrated: 1, 'webtmux-theme': 'linen' } });

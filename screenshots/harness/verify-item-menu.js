@@ -188,7 +188,7 @@ async function newPage(browser, cfg, theme = '') {
       await route.fulfill({ response: res, body });
     });
   }
-  if (theme) await ctx.addInitScript((t) => { try { localStorage.setItem('webtmux-theme', t); } catch (e) {} }, theme);
+  if (theme) await ctx.addInitScript((t) => { try { localStorage.setItem('webtmux-appearance', t === 'light' ? 'light' : 'dark'); localStorage.setItem(t === 'light' ? 'webtmux-theme-light' : 'webtmux-theme-dark', t); } catch (e) {} }, theme);
   if (cfg.profile) await ctx.addInitScript(fakeHost, cfg.profile);
   await ctx.addInitScript(helpers);
   const page = await ctx.newPage();

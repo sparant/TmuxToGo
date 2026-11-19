@@ -7,7 +7,7 @@ import { createSettings } from '../resources/js/settings-registry.js';
 import { terminalGroup, SCROLL_MODES, FONT_OTHER, installedFaces } from '../resources/js/settings/terminal.js';
 import { MOUSE_MODES } from '../resources/js/mouse-mode.js';
 import { FONT_SIZE_KEY, FONT_SIZE_MIN, FONT_SIZE_MAX, FONT_SIZE_DEFAULT, saveFontSize } from '../resources/js/font-size.js';
-import { THEME_ORDER, THEME_KEY, saveTheme, saveWeight, saveSpacing, SPACING_MAX, SPACING_STEP } from '../resources/js/term-theme.js';
+import { DARK_THEMES, LIGHT_THEMES, APPEARANCES, APPEARANCE_KEY, DARK_THEME_KEY, LIGHT_THEME_KEY, saveTheme, saveAppearance, saveWeight, saveSpacing, SPACING_MAX, SPACING_STEP } from '../resources/js/term-theme.js';
 import { FONT_FAMILY_KEY, saveFontFamily } from '../resources/js/font-family.js';
 
 function fakeStore(init = {}) {
@@ -37,6 +37,7 @@ function fakeManager(store, storage, probe = {}) {
     calls, toolbar: tb,
     setFontSize(px) { calls.push(['size', px]); saveFontSize(px, storage); },
     setTermTheme(t) { calls.push(['theme', t]); saveTheme(t, storage); },
+    setAppearance(a) { calls.push(['appearance', a]); saveAppearance(a, storage); },
     setFontWeight(w) { calls.push(['weight', w]); saveWeight(w, storage); },
     setLetterSpacing(n) { calls.push(['spacing', n]); saveSpacing(n, storage); },
     setFontFamily(c) { calls.push(['font', c]); saveFontFamily(c, storage); },
@@ -51,20 +52,23 @@ const make = ({ store = {}, storage = {}, probe = PROBE, win = {} } = {}) => {
   return { stateStore, st, manager, s: createSettings({ groups: [group], deps: { stateStore, manager } }) };
 };
 
-test('the nine entries: ids, kinds, scopes, limits', () => {
+test('the eleven entries: ids, kinds, scopes, limits', () => {
   const { s } = make();
   const e = s.snapshot().entries;
   assert.deepEqual(e.map((x) => [x.id, x.kind, x.scope]), [
-    ['terminal.mouseMode', 'choice', 'shared'], ['terminal.scrollMode', 'choice', 'shared'], ['terminal.theme', 'choice', 'device'],
+    ['terminal.mouseMode', 'choice', 'shared'], ['terminal.scrollMode', 'choice', 'shared'], ['terminal.appearance', 'choice', 'device'],
+    ['terminal.darkTheme', 'choice', 'device'], ['terminal.lightTheme', 'choice', 'device'],
     ['terminal.fontSize', 'range', 'device'], ['terminal.fontWeight', 'choice', 'device'], ['terminal.letterSpacing', 'range', 'device'],
     ['terminal.fontFamily', 'choice', 'device'], ['terminal.fontCustom', 'text', 'device'], ['terminal.webgl', 'toggle', 'shared'],
   ]);
   assert.deepEqual(e[0].options.map((o) => o.value), MOUSE_MODES);
   assert.deepEqual(e[1].options.map((o) => o.value), SCROLL_MODES);
-  assert.deepEqual(e[2].options.map((o) => o.value), THEME_ORDER);
-  assert.deepEqual([e[3].min, e[3].max, e[3].step], [FONT_SIZE_MIN, FONT_SIZE_MAX, 1]);
-  assert.deepEqual([e[5].min, e[5].max, e[5].step], [0, SPACING_MAX, SPACING_STEP]);
-  assert.match(e[8].help, /reload/);
+  assert.deepEqual(e[2].options.map((o) => o.value), APPEARANCES);
+  assert.deepEqual(e[3].options.map((o) => o.value), DARK_THEMES, 'the dark group only');
+  assert.deepEqual(e[4].options.map((o) => o.value), LIGHT_THEMES, 'the light group only');
+  assert.deepEqual([e[5].min, e[5].max, e[5].step], [FONT_SIZE_MIN, FONT_SIZE_MAX, 1]);
+  assert.deepEqual([e[7].min, e[7].max, e[7].step], [0, SPACING_MAX, SPACING_STEP]);
+  assert.match(e[10].help, /reload/);
 });
 
 test("the scroll modes are terminal-unit.js's list", () => {
@@ -76,7 +80,7 @@ test("the scroll modes are terminal-unit.js's list", () => {
 test('defaults as the page reads them', () => {
   const { s } = make();
   assert.deepEqual(s.snapshot().entries.map((x) => x.value),
-    ['adaptive-probe', 'adaptive-probe', 'soft', FONT_SIZE_DEFAULT, 'regular', 0, '', '', false]);
+    ['adaptive-probe', 'adaptive-probe', 'system', 'soft', 'cream', FONT_SIZE_DEFAULT, 'regular', 0, '', '', false]);
   assert.equal(make({ win: { webtmux_webgl: true } }).s.get('terminal.webgl'), true, "the server's --enable-webgl seeds it");
   assert.equal(make({ store: { renderer: { webgl: false } }, win: { webtmux_webgl: true } }).s.get('terminal.webgl'), false, 'a stored choice wins');
 });
@@ -93,12 +97,16 @@ test('mouse and scroll go through the toolbar\'s setters (the focused view write
 
 test('the look goes through the manager\'s setters into this browser\'s storage, never the shared store', () => {
   const { s, manager, st, stateStore } = make();
-  assert.equal(s.set('terminal.theme', 'light'), true);
+  assert.equal(s.set('terminal.appearance', 'light'), true);
+  assert.equal(s.set('terminal.lightTheme', 'light'), true);
+  assert.equal(s.set('terminal.darkTheme', 'classic'), true);
   assert.equal(s.set('terminal.fontSize', 18), true);
   assert.equal(s.set('terminal.fontWeight', 'light'), true);
   assert.equal(s.set('terminal.letterSpacing', 1.5), true);
-  assert.deepEqual(manager.calls, [['theme', 'light'], ['size', 18], ['weight', 'light'], ['spacing', 1.5]]);
-  assert.equal(st.m.get(THEME_KEY), 'light');
+  assert.deepEqual(manager.calls, [['appearance', 'light'], ['theme', 'light'], ['theme', 'classic'], ['size', 18], ['weight', 'light'], ['spacing', 1.5]]);
+  assert.equal(st.m.get(APPEARANCE_KEY), 'light');
+  assert.equal(st.m.get(LIGHT_THEME_KEY), 'light');
+  assert.equal(st.m.get(DARK_THEME_KEY), 'classic');
   assert.equal(st.m.get(FONT_SIZE_KEY), '18');
   assert.equal(stateStore.writes.length, 0);
 });
@@ -106,7 +114,7 @@ test('the look goes through the manager\'s setters into this browser\'s storage,
 test('limits: sizes outside 8–32 or off the step are refused, as are unknown themes', () => {
   const { s, manager } = make();
   for (const [id, v] of [['terminal.fontSize', 7], ['terminal.fontSize', 33], ['terminal.fontSize', 14.5], ['terminal.letterSpacing', 0.3],
-    ['terminal.letterSpacing', 3], ['terminal.theme', 'neon'], ['terminal.fontWeight', 'bold'], ['terminal.mouseMode', 'auto'], ['terminal.webgl', 'on']]) {
+    ['terminal.letterSpacing', 3], ['terminal.appearance', 'auto'], ['terminal.darkTheme', 'cream'], ['terminal.lightTheme', 'soft'], ['terminal.darkTheme', 'neon'], ['terminal.fontWeight', 'bold'], ['terminal.mouseMode', 'auto'], ['terminal.webgl', 'on']]) {
     assert.equal(s.set(id, v), false, `${id} = ${v}`);
   }
   assert.equal(manager.calls.length, 0);
@@ -148,9 +156,9 @@ test('WebGL: stored in the shared renderer section (read when a terminal starts)
 
 test("the menu's controls write only through the registry (one code path); the setters notify", () => {
   const src = readFileSync(new URL('../resources/js/components/toolbar.js', import.meta.url), 'utf8');
-  for (const id of ['terminal.mouseMode', 'terminal.scrollMode', 'terminal.theme', 'terminal.fontSize', 'terminal.fontWeight',
+  for (const id of ['terminal.mouseMode', 'terminal.scrollMode', 'terminal.appearance', 'terminal.darkTheme', 'terminal.lightTheme', 'terminal.fontSize', 'terminal.fontWeight',
     'terminal.letterSpacing', 'terminal.fontFamily', 'terminal.fontCustom']) assert.ok(src.includes(`settings.set('${id}'`), id);
-  for (const direct of ['manager?.setTermTheme', 'manager?.setFontWeight', 'manager?.setLetterSpacing', 'manager?.stepFontSize', 'manager?.setFontFamily']) {
+  for (const direct of ['manager?.setTermTheme', 'manager?.setAppearance', 'manager?.setFontWeight', 'manager?.setLetterSpacing', 'manager?.stepFontSize', 'manager?.setFontFamily']) {
     assert.equal(src.includes(direct), false, `no menu row calls ${direct} itself`);
   }
   const sm = readFileSync(new URL('../resources/js/split-manager.js', import.meta.url), 'utf8');

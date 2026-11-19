@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createLookStorage, migrateLook, lookKeys, LOOK_SECTION } from '../resources/js/look-storage.js';
 import { loadFontSize, saveFontSize } from '../resources/js/font-size.js';
-import { loadTheme, saveTheme } from '../resources/js/term-theme.js';
+import { loadTheme, saveTheme, saveAppearance, loadDarkTheme, loadLightTheme, loadAppearance, saveLightTheme } from '../resources/js/term-theme.js';
 
 function memLocal(init = {}) {
   const m = new Map(Object.entries(init));
@@ -27,17 +27,18 @@ function fakeStore(look) {
 }
 const [SIZE, THEME, WEIGHT, SPACING, FAMILY, BAR] = lookKeys();
 
-test('the six keys are the six modules\' constants', () => {
+test('the look keys are the modules\' constants (the legacy theme key stays for the migration)', () => {
   assert.deepEqual(lookKeys(), [
     'webtmux-font-size', 'webtmux-theme', 'webtmux-font-weight',
     'webtmux-letter-spacing', 'webtmux-font-family', 'webtmux-bottom-bar',
+    'webtmux-appearance', 'webtmux-theme-dark', 'webtmux-theme-light',
   ]);
 });
 
 test('the six keys round-trip through the profile', () => {
   const store = fakeStore(); const local = memLocal();
   const s = createLookStorage({ store, local });
-  const vals = ['16', 'light', '300', '1', 'Menlo', '1'];
+  const vals = ['16', 'light', '300', '1', 'Menlo', '1', 'dark', 'classic', 'linen'];
   lookKeys().forEach((k, i) => s.setItem(k, vals[i]));
   lookKeys().forEach((k, i) => assert.equal(s.getItem(k), vals[i]));
   assert.deepEqual(store.state.look, Object.fromEntries(lookKeys().map((k, i) => [k, vals[i]])));
@@ -115,9 +116,33 @@ test('the owning modules work over lookStorage-shaped storage', () => {
   const s = createLookStorage({ store, local: memLocal() });
   assert.equal(saveFontSize(17, s), 17);
   assert.equal(loadFontSize(s), 17);
-  saveTheme('light', s);
-  assert.equal(loadTheme(s), 'light');
+  saveAppearance('light', s);
+  saveTheme('linen', s);
+  assert.equal(loadTheme(s), 'linen');
   assert.equal(store.state.look[SIZE], '17');
+  assert.equal(store.state.look['webtmux-theme-light'], 'linen');
+});
+
+test('a saved single theme in the profile (or this browser) migrates to darkTheme / lightTheme', () => {
+  // classic -> darkTheme webtmux; appearance stays Follow OS
+  let store = fakeStore({ migrated: 1, [THEME]: 'classic' });
+  let s = createLookStorage({ store, local: memLocal() });
+  assert.equal(loadDarkTheme(s), 'webtmux'); assert.equal(loadAppearance(s), 'system');
+  saveLightTheme('linen', s);   // the first save settles the legacy value into the new keys
+  assert.equal(store.state.look[THEME], null);
+  assert.equal(store.state.look['webtmux-theme-dark'], 'webtmux');
+  assert.equal(loadDarkTheme(s), 'webtmux');
+  // a light theme -> lightTheme, appearance not forced; before the profile is migrated, from localStorage
+  store = fakeStore();
+  s = createLookStorage({ store, local: memLocal({ [THEME]: 'parchment' }) });
+  assert.equal(loadLightTheme(s), 'parchment'); assert.equal(loadAppearance(s), 'system');
+  // migrateLook copies the old key and the new ones alike
+  const local = memLocal({ [THEME]: 'linen', 'webtmux-appearance': 'light' });
+  store = fakeStore();
+  migrateLook(store, local);
+  assert.equal(store.state.look[THEME], 'linen'); assert.equal(store.state.look['webtmux-appearance'], 'light');
+  s = createLookStorage({ store, local });
+  assert.equal(loadLightTheme(s), 'linen');
 });
 
 test('lookSnapshot reads the six values as the page sees them; lookChangedKeys names what moved', async () => {
@@ -134,7 +159,7 @@ test('lookSnapshot reads the six values as the page sees them; lookChangedKeys n
   assert.deepEqual(lookChangedKeys(b, lookSnapshot(s)), [SIZE, THEME]);
   assert.deepEqual(lookChangedKeys(null, b).length, 1, 'no previous snapshot: every non-null key');
   const broken = { getItem() { throw new Error('blocked'); } };
-  assert.deepEqual(Object.values(lookSnapshot(broken)), [null, null, null, null, null, null]);
+  assert.deepEqual(Object.values(lookSnapshot(broken)), lookKeys().map(() => null));
 });
 
 test('mergeLook keeps our changed fields on top of another page\'s look', async () => {

@@ -154,15 +154,16 @@ async function main() {
     weights: [...rr.querySelectorAll('.mouse-menu [data-weight]')].map((b) => b.dataset.weight),
     spacing: rr.querySelector('.mouse-menu .mnum.spacing')?.textContent,
   }));
-  check('the 🖱 menu offers every theme with soft ticked', JSON.stringify(rows.themes) === '["soft*","light","cream","linen","parchment","classic"]', JSON.stringify(rows.themes));
+  check('the 🖱 menu offers every theme, soft (dark) and cream (light) ticked', JSON.stringify(rows.themes) === '["soft*","webtmux","classic","light","cream*","linen","parchment"]', JSON.stringify(rows.themes));
   check('…and Regular / Light weight and a letter-spacing stepper', rows.weights.join() === 'regular,light' && rows.spacing === '0', JSON.stringify(rows));
 
+  check('picking Always light', await clickRow('.mouse-menu [data-appearance="light"]'));
   check('picking Light theme', await clickRow('.mouse-menu [data-theme="light"]'));
   u = await unitInfo();
   check('light reaches xterm, with a contrast floor for fixed colours', u.bg === '#f7f5f0' && u.contrast === 4.5, `${u.bg} ${u.contrast}`);
   check('light reaches the page colours', u.cssBg === '#f7f5f0', u.cssBg);
   // Kept in the view profile's look section (subplan 03 of the view profiles; was localStorage).
-  check('light is kept in the view profile', (await page.evaluate(async () => (await import('/js/state-store.js')).stateStore.section('look')['webtmux-theme'] ?? null)) === 'light');
+  check('light is kept in the view profile', (await page.evaluate(async () => (await import('/js/state-store.js')).stateStore.section('look')['webtmux-theme-light'] ?? null)) === 'light' && (await page.evaluate(async () => (await import('/js/state-store.js')).stateStore.section('look')['webtmux-appearance'] ?? null)) === 'light');
   await menu((el) => { el.mouseMenuOpen = false; });
   await shot('light');
 
@@ -170,13 +171,18 @@ async function main() {
   u = await waitUnit();
   check('light survives a reload', u.bg === '#f7f5f0' && u.cssBg === '#f7f5f0', `${u.bg} ${u.cssBg}`);
 
-  check('picking Classic theme', await clickRow('.mouse-menu [data-theme="classic"]'));
+  check('picking Always dark', await clickRow('.mouse-menu [data-appearance="dark"]'));
+  check('picking the WebTmux theme', await clickRow('.mouse-menu [data-theme="webtmux"]'));
+  u = await unitInfo();
+  check('webtmux is the old black', u.bg === '#000000' && u.fg === '#eaeaea' && u.contrast === 1, `${u.bg} ${u.fg}`);
+  check('picking the Classic theme', await clickRow('.mouse-menu [data-theme="classic"]'));
   u = await unitInfo();
   await shot('classic');
-  check('classic is the old black', u.bg === '#000000' && u.fg === '#eaeaea' && u.contrast === 1, `${u.bg} ${u.fg}`);
+  check('classic is green on black', u.bg === '#000000' && u.fg === '#33ff66' && u.contrast === 1, `${u.bg} ${u.fg}`);
   await clickRow('.mouse-menu [data-theme="soft"]');
+  await clickRow('.mouse-menu [data-appearance="system"]');
   u = await unitInfo();
-  check('back to soft forgets the key', u.bg === '#1f1e1d' && (await page.evaluate(async () => (await import('/js/state-store.js')).stateStore.section('look')['webtmux-theme'] ?? null)) === null);
+  check('back to soft and Follow OS forgets the keys', u.bg === '#1f1e1d' && (await page.evaluate(async () => (await import('/js/state-store.js')).stateStore.section('look')['webtmux-theme-dark'] ?? null)) === null && (await page.evaluate(async () => (await import('/js/state-store.js')).stateStore.section('look')['webtmux-appearance'] ?? null)) === null);
 
   const before = u;
   await clickRow('.mouse-menu [data-weight="light"]');

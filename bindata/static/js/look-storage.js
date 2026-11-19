@@ -1,5 +1,5 @@
-// lookStorage — a `storage` (getItem / setItem / removeItem) for the six look settings
-// (text size, theme, weight, letter spacing, font family, bottom bar), backed by the
+// lookStorage — a `storage` (getItem / setItem / removeItem) for the look settings
+// (text size, theme [appearance, dark theme, light theme], weight, letter spacing, font family, bottom bar), backed by the
 // view profile's `look` section of the StateStore instead of the browser's localStorage.
 // The modules that own those keys (font-size.js, term-theme.js, font-family.js,
 // bottom-bar.js) take an injectable `storage` whose default is this object, so no call
@@ -24,14 +24,17 @@
 
 import { stateStore } from './state-store.js';
 import { FONT_SIZE_KEY } from './font-size.js';
-import { THEME_KEY, FONT_WEIGHT_KEY, LETTER_SPACING_KEY } from './term-theme.js';
+import { THEME_KEY, APPEARANCE_KEY, DARK_THEME_KEY, LIGHT_THEME_KEY, FONT_WEIGHT_KEY, LETTER_SPACING_KEY } from './term-theme.js';
 import { FONT_FAMILY_KEY } from './font-family.js';
 import { BOTTOM_BAR_KEY } from './bottom-bar.js';
 
 export const LOOK_SECTION = 'look';
 
 export function lookKeys() {
-  return [FONT_SIZE_KEY, THEME_KEY, FONT_WEIGHT_KEY, LETTER_SPACING_KEY, FONT_FAMILY_KEY, BOTTOM_BAR_KEY];
+  // THEME_KEY is the legacy single theme (term-theme.js MIGRATION): still a look key so a
+  // browser's old value is copied and read, then replaced by the last three.
+  return [FONT_SIZE_KEY, THEME_KEY, FONT_WEIGHT_KEY, LETTER_SPACING_KEY, FONT_FAMILY_KEY, BOTTOM_BAR_KEY,
+    APPEARANCE_KEY, DARK_THEME_KEY, LIGHT_THEME_KEY];
 }
 
 function realLocal() {

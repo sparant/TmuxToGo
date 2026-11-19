@@ -166,7 +166,7 @@ const BREAKS = {
   ]],
   terminal: ['/js/components/toolbar.js', [
     ["settings.set('terminal.fontSize', clampFontSize(px + d));", 'this.manager?.setFontSize?.(clampFontSize(px + d));'],
-    ["@click=${() => settings.set('terminal.theme', t)}", '@click=${() => this.manager?.setTermTheme?.(t)}'],
+    ["settings.set('terminal.appearance', a)", 'this.manager?.setAppearance?.(a)'],
     ["(m) => settings.set('terminal.mouseMode', m)", '(m) => this.setMouseMode(m)'],
   ]],
   tmux: ['/js/components/toolbar.js', [
@@ -1193,7 +1193,7 @@ const termView = (page) => page.evaluate(async () => {
     family: t?.options?.fontFamily, cellW: cell ? Math.round(cell.width * 100) / 100 : null, mouseMode: u?.mouseMode, scrollMode: u?.scrollMode,
     mouseTool: !!sr.querySelector('.mouse-wrap'), mouseMenu: !!sr.querySelector('.mouse-menu'), webgl: !!u?._webgl,
     // The view profile's look section (subplan 03; was this browser's localStorage).
-    ls: { size: look['webtmux-font-size'] ?? null, theme: look['webtmux-theme'] ?? null, weight: look['webtmux-font-weight'] ?? null,
+    ls: { size: look['webtmux-font-size'] ?? null, theme: look['webtmux-appearance'] ?? null, weight: look['webtmux-font-weight'] ?? null,
       spacing: look['webtmux-letter-spacing'] ?? null, family: look['webtmux-font-family'] ?? null },
   };
 });
@@ -1212,20 +1212,20 @@ const menuClick = (page, sel, text) => page.evaluate(([q, t]) => {
 // The view profile's look section (subplan 03; was this browser's localStorage).
 const lsRead = (page) => page.evaluate(async () => {
   const look = (await import('/js/state-store.js')).stateStore.section('look');
-  return { size: look['webtmux-font-size'] ?? null, theme: look['webtmux-theme'] ?? null,
+  return { size: look['webtmux-font-size'] ?? null, theme: look['webtmux-appearance'] ?? null,
     weight: look['webtmux-font-weight'] ?? null, spacing: look['webtmux-letter-spacing'] ?? null, family: look['webtmux-font-family'] ?? null };
 });
 
 async function terminalDeskPart(browser, errors) {
   const label = 'terminal-desk';
   const { ctx, page } = await newPage(browser, { viewport: { width: 1400, height: 860 } }, {}, errors);
-  await page.evaluate(() => { const m = window.splitManager; m.setFontSize(null); m.setTermTheme('soft'); m.setFontWeight('regular'); m.setLetterSpacing(0); m.setFontFamily(''); });
+  await page.evaluate(() => { const m = window.splitManager; m.setFontSize(null); m.setAppearance('system'); m.setTermTheme('soft'); m.setTermTheme('cream'); m.setFontWeight('regular'); m.setLetterSpacing(0); m.setFontFamily(''); });
   for (const [id, v] of [['terminal.mouseMode', 'adaptive-probe'], ['terminal.scrollMode', 'adaptive-probe']]) await cmd(page, 'setSetting', { id, value: v });
   await sleep(500);
   const snap = await lastSettings(page);
-  check(`${label}: the terminal group: nine entries, mouse and scroll and WebGL shared, the look this browser's`,
+  check(`${label}: the terminal group: eleven entries, mouse and scroll and WebGL shared, the look this browser's`,
     JSON.stringify(snap?.entries?.filter((e) => e.group === 'terminal').map((e) => [e.id, e.scope])) === JSON.stringify([
-      ['terminal.mouseMode', 'shared'], ['terminal.scrollMode', 'shared'], ['terminal.theme', 'device'], ['terminal.fontSize', 'device'],
+      ['terminal.mouseMode', 'shared'], ['terminal.scrollMode', 'shared'], ['terminal.appearance', 'device'], ['terminal.darkTheme', 'device'], ['terminal.lightTheme', 'device'], ['terminal.fontSize', 'device'],
       ['terminal.fontWeight', 'device'], ['terminal.letterSpacing', 'device'], ['terminal.fontFamily', 'device'], ['terminal.fontCustom', 'device'],
       ['terminal.webgl', 'shared']]), JSON.stringify(snap?.entries?.filter((e) => e.group === 'terminal').map((e) => e.id)));
   const fam = await until(async () => { const e = entryIn(await lastSettings(page), 'terminal.fontFamily'); return e && e.options.length >= 2 ? e : null; }, 5000);
@@ -1239,11 +1239,12 @@ async function terminalDeskPart(browser, errors) {
   const v1 = await termView(page);
   check(`${label}: setSetting('terminal.fontSize', 18) changes xterm's cell size and is pushed`,
     okSize === true && !!pushedSize && v1.fontSize === 18 && v1.cellW > v0.cellW && v1.ls.size === '18', JSON.stringify({ v0: [v0.fontSize, v0.cellW], v1: [v1.fontSize, v1.cellW] }));
-  const okTheme = await cmd(page, 'setSetting', { id: 'terminal.theme', value: 'light' });
+  const okTheme = await cmd(page, 'setSetting', { id: 'terminal.appearance', value: 'light' });
   await sleep(400);
   const v2 = await termView(page);
-  check(`${label}: setSetting('terminal.theme', 'light') changes the colours, pushed`,
-    okTheme === true && v2.bg !== v0.bg && !!(await pushedValue(page, 'terminal.theme', 'light')), JSON.stringify({ before: v0.bg, after: v2.bg }));
+  check(`${label}: setSetting('terminal.appearance', 'light') changes the colours, pushed`,
+    okTheme === true && v2.bg !== v0.bg && !!(await pushedValue(page, 'terminal.appearance', 'light')), JSON.stringify({ before: v0.bg, after: v2.bg }));
+  await cmd(page, 'setSetting', { id: 'terminal.appearance', value: 'system' });
   const okMouse = await cmd(page, 'setSetting', { id: 'terminal.mouseMode', value: 'buffer' });
   await sleep(300);
   check(`${label}: setSetting('terminal.mouseMode', 'buffer') changes who gets a drag (the focused view's mode), pushed`,
@@ -1261,11 +1262,11 @@ async function terminalDeskPart(browser, errors) {
   await other.ctx.close();
 
   // One code path: the menu's rows.
-  await page.evaluate(() => { const m = window.splitManager; m.setFontSize(null); m.setTermTheme('soft'); });
+  await page.evaluate(() => { const m = window.splitManager; m.setFontSize(null); m.setAppearance('system'); m.setTermTheme('soft'); m.setTermTheme('cream'); });
   await onePath(page, label, "the menu's Bigger text", 'terminal.fontSize', 15, 14,
     async () => { await openMouseMenu(page); return menuClick(page, '.mstep[aria-label="Bigger text"]'); }, async () => (await lsRead(page)).size);
-  await onePath(page, label, "the menu's Light theme", 'terminal.theme', 'light', 'soft',
-    async () => { await openMouseMenu(page); return menuClick(page, '.mitem[data-theme="light"]'); }, async () => (await lsRead(page)).theme);
+  await onePath(page, label, "the menu's Always light", 'terminal.appearance', 'light', 'system',
+    async () => { await openMouseMenu(page); return menuClick(page, '.mitem[data-appearance="light"]'); }, async () => (await lsRead(page)).theme);
   await onePath(page, label, "the menu's click+drag buf", 'terminal.mouseMode', 'buffer', 'adaptive-probe',
     async () => { await openMouseMenu(page); return menuClick(page, '.mitem[data-kind="mouse"][data-mode="buffer"]'); }, async () => (await storeSection(page, 'renderer')).mouseMode);
   await onePath(page, label, "the menu's Light weight", 'terminal.fontWeight', 'light', 'regular',
@@ -1276,7 +1277,7 @@ async function terminalDeskPart(browser, errors) {
     async () => { await openMouseMenu(page); return menuClick(page, '.font-list .mitem', 'System terminal font'); }, async () => (await lsRead(page)).family);
   const vf = await termView(page);
   check(`${label}: … and the terminal draws in the system face`, /ui-monospace|SF Mono/.test(vf.family || ''), JSON.stringify(vf.family));
-  await page.evaluate(() => { const m = window.splitManager; m.setFontSize(null); m.setTermTheme('soft'); m.setFontWeight('regular'); m.setLetterSpacing(0); m.setFontFamily(''); m.toolbar.mouseMenuOpen = false; });
+  await page.evaluate(() => { const m = window.splitManager; m.setFontSize(null); m.setAppearance('system'); m.setTermTheme('soft'); m.setTermTheme('cream'); m.setFontWeight('regular'); m.setLetterSpacing(0); m.setFontFamily(''); m.toolbar.mouseMenuOpen = false; });
   await cmd(page, 'setSetting', { id: 'terminal.mouseMode', value: 'adaptive-probe' });
 
   // The custom font field.

@@ -116,7 +116,15 @@ async function navigate(page, how) {
 async function newPage(browser, stored, { failModule = false } = {}) {
   const ctx = await browser.newContext({ httpCredentials: { username: 'wt', password: 'wt' }, viewport: { width: 900, height: 600 } });
   await ctx.addInitScript(({ stored }) => {
-    try { if (stored) localStorage.setItem('webtmux-theme', stored); else localStorage.removeItem('webtmux-theme'); } catch (e) {}
+    try {
+      // The three look values (term-theme.js): a light theme is the light pick under Always light.
+      for (const k of ['webtmux-theme', 'webtmux-appearance', 'webtmux-theme-dark', 'webtmux-theme-light']) localStorage.removeItem(k);
+      if (stored) {
+        const light = ['light', 'cream', 'linen', 'parchment'].includes(stored);
+        localStorage.setItem('webtmux-appearance', light ? 'light' : 'dark');
+        localStorage.setItem(light ? 'webtmux-theme-light' : 'webtmux-theme-dark', stored);
+      }
+    } catch (e) {}
   }, { stored });
   await ctx.addInitScript(INIT);
   const page = await ctx.newPage();
@@ -144,7 +152,15 @@ async function waitTerminal(page, ms = 30000) {
 async function timeline(browser, stored) {
   const ctx = await browser.newContext({ httpCredentials: { username: 'wt', password: 'wt' }, viewport: { width: 900, height: 600 } });
   await ctx.addInitScript(({ stored }) => {
-    try { if (stored) localStorage.setItem('webtmux-theme', stored); else localStorage.removeItem('webtmux-theme'); } catch (e) {}
+    try {
+      // The three look values (term-theme.js): a light theme is the light pick under Always light.
+      for (const k of ['webtmux-theme', 'webtmux-appearance', 'webtmux-theme-dark', 'webtmux-theme-light']) localStorage.removeItem(k);
+      if (stored) {
+        const light = ['light', 'cream', 'linen', 'parchment'].includes(stored);
+        localStorage.setItem('webtmux-appearance', light ? 'light' : 'dark');
+        localStorage.setItem(light ? 'webtmux-theme-light' : 'webtmux-theme-dark', stored);
+      }
+    } catch (e) {}
   }, { stored });
   const page = await ctx.newPage();
   const cdp = await ctx.newCDPSession(page);
