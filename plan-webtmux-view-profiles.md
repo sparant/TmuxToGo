@@ -1,6 +1,6 @@
 # plan-2026-11-18-webtmux-view-profiles — saved view profiles: UI state per platform and name, with a small state shared by all
 
-**Status:** IN PROGRESS — 5 of 7 tasks — 2026-11-18
+**Status:** COMPLETE — 7 of 7 tasks — 2026-11-18
 **Kind:** master
 **ETA:** T+22h 15m (work 1h 15m, wait 21h; range T+20h–T+30h); launch: 2026-11-18
 
@@ -69,7 +69,7 @@ Full detail, the field-by-field table and the wire additions: `plan-artifacts/vi
 
 ## Next
 
-Task 2.1: the app subplan (Sonnet, worktree `/workspace/webtmux-ios-view-profiles`). Then 2.2. 2026-11-18.
+Nothing — complete. The user rebuilds the host's webtmux from `local-main` when ready; the phone checks are in `/workspace/webtmux-ios/PHONE-VALIDATION.md` § View profiles.
 
 ## Dependencies
 
@@ -98,7 +98,7 @@ Each subplan declares its own worktree. Stop if a worktree cannot be created.
 | `plan-webtmux-view-profiles-02-common-state.md` | COMPLETE | 01 | T+11h 15m | — |
 | `plan-webtmux-view-profiles-03-look.md` | COMPLETE | 01 | T+14h | — |
 | `plan-webtmux-view-profiles-04-picker.md` | COMPLETE | 02 | T+12h 30m | — |
-| `/workspace/webtmux-ios/plan-webtmux-ios-view-profiles.md` (app repo) | IN PROGRESS | 01–04 | T+19h 45m | 0.1 |
+| `/workspace/webtmux-ios/plan-webtmux-ios-view-profiles.md` (app repo) | COMPLETE | 01–04 | T+15h | — |
 
 ## Operating rules
 
@@ -146,8 +146,8 @@ Each subplan declares its own worktree. Stop if a worktree cannot be created.
 
 ### Phase 2 — App and close (sonnet agent, opus review; stop line: app row COMPLETE; ends T+20h 45m)
 
-- [ ] 2.1 (P0, wait 3h, T+19h 45m) Start the app subplan (after 01–04 are on `local-main`); review and fast-forward it into `stage/phone` as the app's WORKLIST says; update the ledger.
-- [ ] 2.2 (P0, work 1h, T+20h 45m) Run the whole page check on `local-main` (`## Done when`, second item); add an item to `/workspace/webtmux-ios/WORKLIST.md` telling the user to rebuild the host's webtmux and what changes on the phone when they do; mark this plan COMPLETE and commit it.
+- [x] 2.1 (P0, wait 3h, T+19h 45m; actual T+15h) Start the app subplan (after 01–04 are on `local-main`); review and fast-forward it into `stage/phone` as the app's WORKLIST says; update the ledger.
+- [x] 2.2 (P0, work 1h, T+20h 45m; actual T+15h 20m) Run the whole page check on `local-main` (`## Done when`, second item); add an item to `/workspace/webtmux-ios/WORKLIST.md` telling the user to rebuild the host's webtmux and what changes on the phone when they do; mark this plan COMPLETE and commit it.
 
 ## Trade-offs and decisions
 
@@ -194,3 +194,4 @@ Each subplan declares its own worktree. Stop if a worktree cannot be created.
 - 2026-11-18: subplan 02 COMPLETE and landed (message letter 'g': 'f' was taken; a re-record of the page's own profile key covers first-write collisions on an empty common blob). Subplan 04 started.
 - 2026-11-18: subplan 04 COMPLETE and landed (the View profile block is in the toolbar's text menu, after the font section).
 - 2026-11-18: subplan 03 COMPLETE and landed (Sonnet phases 0–1, Opus phases 2–4; two look-migration races found by the new driver part and fixed in look-storage.js; stale 'this browser only' wording reworded). All four page subplans landed. App subplan started.
+- 2026-11-18: app subplan COMPLETE (`stage/phone` `8cab96d`; its WORKLIST/PHONE-VALIDATION/plan edits went to app `master`). 2.2: on `local-main` `0102d51` node 1506/0, go vet + go test (golang:1.23.12) green, verify-assets clean, verify-view-profiles 43/43. The third Done-when item waits on the user's host rebuild. COMPLETE.
