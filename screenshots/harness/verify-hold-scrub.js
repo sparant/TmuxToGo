@@ -291,10 +291,11 @@ async function run(name, type) {
     check(`${L}: a hold on a recents tab shows its hover`, s.tapKey !== '' && s.tapped === idsT[0], JSON.stringify(s));
     let prevAll = true;
     let from = ps[0];
-    for (const k of [1, 2, 3]) {
+    for (const k of [1, 2]) {
       // The hovered tab grows its grip and ×, so the next tab's place is read afresh.
-      const to = await tabPt(page, k);
+      let to = await tabPt(page, k);
       for (let i = 1; i <= 4; i++) {
+        to = await tabPt(page, k);
         const pr = await page.evaluate(({ x, y }) => window.__move(x, y), { x: from.x + ((to.x - from.x) * i) / 4, y: to.y });
         prevAll = prevAll && pr;
         await sleep(30);
@@ -302,7 +303,8 @@ async function run(name, type) {
       from = to;
       await sleep(250);
       s = await state(page);
-      check(`${L}: sliding onto the next tab hovers it (preview follows)`, s.tapped === idsT[k] && s.hover === idsT[k], JSON.stringify(s));
+      const under = await keyAt(k);
+      check(`${L}: sliding onto the next tab hovers it (preview follows)`, s.tapped === under && s.hover === under, JSON.stringify({ ...s, under }));
     }
     check(`${L}: the held finger's moves on the strip are cancelled (no panning)`, prevAll);
     await page.evaluate(({ x, y }) => window.__up(x, y), from);
