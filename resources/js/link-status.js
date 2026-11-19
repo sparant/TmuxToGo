@@ -69,7 +69,7 @@ export function linkSummary(facts) {
   }
   const lost = mute + dead + offline;
   const state = lost ? LOST : retrying ? RECONNECTING : slow ? SLOW : LIVE;
-  const link = closed + mute + offline + retrying > 0 ? LOST : slow ? SLOW : LIVE;
+  const link = closed + mute + offline > 0 ? LOST : slow ? SLOW : LIVE;
   return { state, link, closed, retrying, mute, slow, dead, offline };
 }
 
