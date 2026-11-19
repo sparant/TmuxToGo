@@ -54,6 +54,7 @@ import { bindTerminal } from './host-input.js';
 
 // The loading screen (index.html's first-paint block, window.__wtLoader), while it is
 // up: null once the first frame has been drawn, and always outside a browser page.
+const DEFAULT_RETRY_S = 3;   // until the server says (SetReconnect)
 function firstPaint() {
   const l = globalThis.window?.__wtLoader;
   return l && !l.done ? l : null;
@@ -1941,14 +1942,26 @@ export class TerminalUnit {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const wsUrl = `${protocol}//${window.location.host}${window.location.pathname}ws`;
 
-    this.ws = new WebSocket(wsUrl, ['webtty']);
+    // A socket that is replaced (a retry racing a timer, a revive) must not leave its
+    // handlers live: its late close would schedule a second retry, mark the new open
+    // socket lost and put "Retrying" back on the loading screen. Every handler below
+    // ignores events from a socket that is no longer this.ws.
+    if (this._reconnectTimer) { clearTimeout(this._reconnectTimer); this._reconnectTimer = null; }
+    const prev = this.ws;
+    if (prev && prev.readyState !== WebSocket.CLOSED) {
+      prev.onopen = null; prev.onmessage = null; prev.onclose = null; prev.onerror = null;
+      try { prev.close(); } catch (e) { /* already gone */ }
+    }
+    const ws = new WebSocket(wsUrl, ['webtty']);
+    this.ws = ws;
     this._connectingSince = Date.now();
-    if (this.primary) firstPaint()?.setPhase('connecting');
+    if (this.primary) { firstPaint()?.setPhase('connecting'); firstPaint()?.fail(''); }
     // Opening (or re-opening) is a state of its own on the indicator — orange, moving
     // (link-status.js) — so the owner hears of it now, not only when it opens or fails.
     if (this.onConnectionChange) this.onConnectionChange(this);
 
     this.ws.onopen = () => {
+      if (this.ws !== ws) return;
       if (this.primary) firstPaint()?.setPhase('tmux');
       // Send auth token + this unit's chosen tmux session (grouped split region,
       // or '' for the shared base). The server threads Session into the pty env
@@ -1998,6 +2011,7 @@ export class TerminalUnit {
     };
 
     this.ws.onmessage = (event) => {
+      if (this.ws !== ws) return;
       // Any frame proves SOMETHING is coming down the wire, which is enough to let an
       // otherwise silent link off the idle probe. It is not enough to discharge an ask —
       // see link-health.js on why only a Pong answers.
@@ -2006,7 +2020,7 @@ export class TerminalUnit {
     };
 
     this.ws.onclose = () => {
-      if (this.destroyed) return;
+      if (this.destroyed || this.ws !== ws) return;
       this._wasClosed = true;
       // A closed socket is reported as closed, not as mute — and there is nothing left
       // to ping, so the liveness timer stands down until a retry opens.
@@ -2017,7 +2031,7 @@ export class TerminalUnit {
       // page's own lost-connection state (the retry below goes on as ever).
       if (this.primary && firstPaint()) {
         firstPaint().setPhase('connecting');
-        firstPaint().fail(this.reconnectInterval
+        firstPaint().fail(this.reconnectInterval !== 0
           ? 'The server closed the connection. Retrying\u2026'
           : 'The server closed the connection. Reload to try again.', true);
       }
@@ -2026,8 +2040,12 @@ export class TerminalUnit {
       // attach-web.sh under the same name) and RESTORE the window we were viewing
       // — otherwise the fresh attach resets us to the base's current window. We no
       // longer hop to a different session on reconnect (that reset the view).
-      if (this.reconnectInterval) {
+      // reconnectInterval is null until the server's SetReconnect arrives: a socket
+      // that dies before it (a tunnel killed seconds after a reopen) still retries;
+      // only an explicit 0 (server without --reconnect) means never.
+      if (this.reconnectInterval !== 0) {
         this.restorePending = true;
+        if (this._reconnectTimer) clearTimeout(this._reconnectTimer);
         this._reconnectTimer = setTimeout(() => this.connect(), this._retryDelay());
       }
       // Told after the retry is scheduled: a closed socket with a retry coming is
@@ -2047,7 +2065,7 @@ export class TerminalUnit {
   // The delay before the next retry of a closed socket: the server's interval,
   // or the burst's next step while one is running.
   _retryDelay() {
-    const normal = this.reconnectInterval * 1000;
+    const normal = (this.reconnectInterval || DEFAULT_RETRY_S) * 1000;
     if (Date.now() >= this._fastRetryUntil) return normal;
     const d = Math.min(this._fastRetryDelay, normal);
     this._fastRetryDelay = Math.min(this._fastRetryDelay * 2, FAST_RETRY_MAX_MS);
@@ -2083,12 +2101,15 @@ export class TerminalUnit {
     if (this._reviveTimer) { clearTimeout(this._reviveTimer); this._reviveTimer = null; }
     const now = Date.now();
     const ws = this.ws;
-    const action = reviveAction({
+    let action = reviveAction({
       destroyed: this.destroyed,
       readyState: ws ? ws.readyState : null,
       connectingFor: ws && ws.readyState === WebSocket.CONNECTING ? now - (this._connectingSince || now) : 0,
       mute: this.isMute(),
     });
+    // The host says the tunnel is back: a socket still CONNECTING was dialled through
+    // the old one, so it is not waited on.
+    if (action === 'wait') action = 'restart';
     // Retries from here on are quick: the tunnel is known to be back.
     this._fastRetryUntil = now + FAST_RETRY_WINDOW_MS;
     this._fastRetryDelay = FAST_RETRY_FIRST_MS;
