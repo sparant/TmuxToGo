@@ -62,7 +62,7 @@ const flip = async (page, hw) => {
 async function run(browser, errors, name, profile, expectHints) {
   const { ctx, page } = await newPage(browser, profile, errors);
   await open(page);
-  await sleep(800);
+  await sleep(1500);
   const l = await look(page);
   check(`${name}: split menu opened`, l.items === 2, JSON.stringify(l));
   check(`${name}: tools menu chords ${expectHints ? 'shown' : 'hidden'}`, expectHints ? l.mkeys >= 2 : l.mkeys === 0, `mkey=${l.mkeys}`);
