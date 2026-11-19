@@ -35,6 +35,7 @@ const fakeHost = (profile) => {
 };
 // A finger made in the page.
 const fingerInit = () => {
+  window.__scr = () => { for (let n = window.splitManager.sidebar.shadowRoot.querySelector('.window-tab'); n; n = n.parentNode || n.host) { if (n.nodeType === 1 && n.scrollHeight - n.clientHeight > 1 && /auto|scroll/.test(getComputedStyle(n).overflowY)) return n; } return null; };
   window.__fing = null;
   const deep = (x, y) => {
     let el = document.elementFromPoint(x, y);
@@ -104,7 +105,7 @@ const sbScroller = (page) => page.evaluate(() => {
   return null;
 });
 const scrollTop = (page) => page.evaluate(() => {
-  const n = window.splitManager.sidebar.shadowRoot.querySelector('[data-wt-scrub-scroller]');
+  const n = window.__scr();
   return n ? n.scrollTop : -1;
 });
 
@@ -199,7 +200,7 @@ async function run(name, type) {
     const before = await scrollTop(page);
     const lastP = await rowPt(page, r4.id);
     const box = await page.evaluate(() => {
-      const n = window.splitManager.sidebar.shadowRoot.querySelector('[data-wt-scrub-scroller]');
+      const n = window.__scr();
       const r = n.getBoundingClientRect();
       return { top: r.top, bottom: r.bottom };
     });
@@ -219,7 +220,7 @@ async function run(name, type) {
     // Real touches on Chromium: a quick drag still scrolls, a tap still switches.
     if (name === 'chromium') {
       const cdp = await ctx.newCDPSession(page);
-      await page.evaluate(() => { window.splitManager.sidebar.shadowRoot.querySelector('[data-wt-scrub-scroller]').scrollTop = 0; });
+      await page.evaluate(() => { window.__scr().scrollTop = 0; });
       await sleep(200);
       const a = await rowPt(page, ids.filter((x) => x !== home)[3]);
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: a.x, y: a.y }] });
@@ -230,7 +231,7 @@ async function run(name, type) {
       s = await state(page);
       check(`${L}: a quick drag (no hold) still scrolls the list (real touches: 0 -> ${after})`, after > 40 && !s.armedWin && s.cur === home, JSON.stringify(s));
       // Real hold + slide.
-      await page.evaluate(() => { window.splitManager.sidebar.shadowRoot.querySelector('[data-wt-scrub-scroller]').scrollTop = 0; });
+      await page.evaluate(() => { window.__scr().scrollTop = 0; });
       await sleep(200);
       const v2 = [];
       for (const id of others) { const p = await rowPt(page, id); if (p && p.y > 80 && p.y < 560) v2.push({ id, p }); }
