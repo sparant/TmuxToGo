@@ -281,6 +281,10 @@ async function main() {
   await page.evaluate(() => { window.dispatchEvent(new Event('resize')); window.splitManager.focusedUnit.selectionHandles?.schedule?.(); });
   await page.setViewportSize({ width: 1000, height: 700 });
   await sleep(600);
+  // A reflow (the rows changed) clears the selection by design (item 59): select again, and
+  // the handles must show — the lost mouseup must not have left them stuck hidden.
+  await selectWord(hrow, hcol);
+  await sleep(300);
   h = await handles();
   check('stuck: lost mouseup + keyboard resize: handles still show', !!h.start && !!h.end, JSON.stringify(h));
   // touchstart followed by touchcancel.
