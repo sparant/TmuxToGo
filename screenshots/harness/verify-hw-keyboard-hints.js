@@ -42,14 +42,19 @@ const look = (page) => page.evaluate(() => {
   const sb = m.sidebar.shadowRoot;
   const marks = sb.querySelector('.mkeys, .mempty');
   const t = marks ? marks.textContent : '';
-  return { mkeys, items, marksText: t, marksHint: /marks (a|the) line/.test(t) };
+  return { mkeys, items, marksText: t, marksHint: /the cursor is on/.test(t) };
 });
 const open = (page) => page.evaluate(() => {
   const m = window.splitManager;
   m.toolbar.splitMenuOpen = true;
   window.webtmuxHost.command('toggleSidebar', { section: 'marks' });
 });
-const flip = (page, hw) => page.evaluate((p) => window.webtmuxHost.setProfile(p), { ...BASE, ...(hw === null ? {} : { hardwareKeyboard: hw }) });
+// A profile change may close the split menu; it is opened again to read its labels.
+const flip = async (page, hw) => {
+  await page.evaluate((p) => window.webtmuxHost.setProfile(p), { ...BASE, hardwareKeyboard: hw });
+  await sleep(300);
+  await page.evaluate(() => { window.splitManager.toolbar.splitMenuOpen = true; });
+};
 
 async function run(browser, errors, name, profile, expectHints) {
   const { ctx, page } = await newPage(browser, profile, errors);
