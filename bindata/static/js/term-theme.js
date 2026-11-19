@@ -454,7 +454,7 @@ export function applyThemeCss(name, root = globalThis.document?.documentElement)
 // ---- page chrome (toolbar, sidebar, menus, popups) -----------------------------
 // Every colour the UI components use is written `var(--wt-c-<hex>, #<hex>)` (and
 // `rgba(var(--wt-c-<hex>-rgb, r, g, b), a)` for the few with alpha), so with
-// nothing set they draw exactly as they always have: that is WebTmux (and Classic). A theme
+// nothing set they draw exactly as they always have: that is WebTmux. Classic maps them to greens (greenChrome). A theme
 // maps original colours to its own. The maps were derived by rule from a mockup:
 //   soft  — navy / blue-grey become warm greys at the same lightness, the blue
 //           highlight becomes amber, status colours (red, green, copy-mode amber)
@@ -462,10 +462,11 @@ export function applyThemeCss(name, root = globalThis.document?.documentElement)
 //   light — navy / blue-grey and neutral greys are inverted to light warm greys
 //           (dark text, light surfaces), the highlight is a dark amber, status
 //           fills keep their hue, and their dark tints / light text are inverted.
+//   classic — soft's map recoloured green (greenChrome below).
 //   cream, linen, parchment — derived from light: its warm greys get a sand tint (constant chroma,
 //           so darker surfaces do not turn yellow) and the text a brown cast;
 //           amber highlight and status colours are light's.
-//   every theme but webtmux and classic — the pink-red accent (#e94560: active tab, focused
+//   every theme but webtmux — the pink-red accent (#e94560: active tab, focused
 //           window row, headings, close/kill hovers) becomes a clay or terracotta
 //           that sits with the theme; it is an accent, not a status colour (the red
 //           stoplight is its own colour and stays).
@@ -653,6 +654,28 @@ export const CHROME = {
   },
 
 };
+
+// Classic's chrome: soft's map recoloured green on black. Soft's warm greys become
+// near-neutral greys with a faint green cast; its saturated entries (the amber highlight,
+// the clay accent) become greens of the same lightness, so the bars read as a green-screen
+// terminal's and every pair soft keeps legible stays legible. Status colours soft does not
+// list keep their original values.
+function greenChrome(src) {
+  const px = (v) => v.map((c) => Math.max(0, Math.min(255, Math.round(c))));
+  const tint = ([r, g, b]) => {
+    const l = 0.3 * r + 0.59 * g + 0.11 * b;
+    const sat = (Math.max(r, g, b) - Math.min(r, g, b)) / (Math.max(r, g, b) || 1);
+    return sat > 0.2 ? px([0.35 * l, 1.1 * l, 0.45 * l]) : px([0.9 * l, l, 0.92 * l]);
+  };
+  const hex = (v) => '#' + v.map((c) => c.toString(16).padStart(2, '0')).join('');
+  const out = {};
+  for (const [k, v] of Object.entries(src)) {
+    if (k.endsWith('-rgb')) out[k] = tint(v.split(',').map(Number)).join(', ');
+    else out[k] = hex(tint([1, 3, 5].map((i) => parseInt(v.slice(i, i + 2), 16))));
+  }
+  return out;
+}
+CHROME.classic = greenChrome(CHROME.soft);
 
 const CHROME_KEYS = [...new Set(Object.values(CHROME).flatMap((m) => Object.keys(m)))];
 

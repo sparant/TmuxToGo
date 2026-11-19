@@ -212,7 +212,10 @@ test('chrome: soft and light map the navy bar; classic sets nothing, so the orig
   assert.equal(props['--wt-c-0b1020'], THEMES.linen.xterm.background);
   assert.equal(props['--wt-c-4a9eff'], CHROME.light['4a9eff'], 'linen keeps light\'s amber highlight');
   applyChromeCss('classic', root);
-  assert.deepEqual(Object.keys(props).filter((k) => k.startsWith('--wt-c-')), []);
+  assert.equal(props['--wt-c-16213e'], CHROME.classic['16213e'], 'classic has a green chrome of its own');
+  assert.match(props['--wt-c-4a9eff'], /^#[0-9a-f]{6}$/);
+  const hi = props['--wt-c-4a9eff'];
+  assert.ok(parseInt(hi.slice(3, 5), 16) > parseInt(hi.slice(1, 3), 16) && parseInt(hi.slice(3, 5), 16) > parseInt(hi.slice(5, 7), 16), 'the highlight is green: ' + hi);
   applyChromeCss('webtmux', root);
   assert.deepEqual(Object.keys(props).filter((k) => k.startsWith('--wt-c-')), []);
 });
@@ -268,6 +271,6 @@ test('luminance and isDarkBackground follow WCAG', () => {
   assert.equal(luminance('#ffffff'), 1);
   assert.equal(isDarkBackground('#000000'), true);
   assert.equal(isDarkBackground('#ffffff'), false);
-  assert.equal(chromeColor('classic', 'e94560'), '#e94560');
+  assert.equal(chromeColor('webtmux', 'e94560'), '#e94560');
   assert.equal(chromeColor('light', '16213e'), CHROME.light['16213e']);
 });
