@@ -16,10 +16,15 @@
 // The container listens to the touch itself and cancels the touchend of every tap it
 // acts on, so the browser sends neither its compat mouse events (a mouseenter that
 // would start a mouse hover) nor its click; a confirm runs the item's click itself.
+// A hold on a select-on-tap item then becomes a SCRUB (hold-scrub.js): the finger that is
+// still down no longer pans the list, it moves the arm to whichever item is under it,
+// and near the list's edge the list scrolls. Lifting a scrub disarms (the preview goes,
+// as Exposé's scrub does) and never selects.
 // A mouse is untouched: it sends no touch events.
 
 import { isTap, stripTapAction, classifyPress, selectTapAction, outsideAction, HOLD_MS, TAP_SLOP_PX } from './tap-hover.js';
 import { spendTouch } from './preview-dismiss.js';
+import { edgeSpeed, pathFrom, scrollParent } from './hold-scrub.js';
 
 export class TapArm {
   /**
@@ -42,7 +47,13 @@ export class TapArm {
     this._onStart = (e) => this._start(e);
     this._onMove = (e) => this._move(e);
     this._onEnd = (e) => this._end(e);
-    this._onCancelTouch = () => { clearTimeout(this._touch?.timer); this._touch = null; };
+    this._onCancelTouch = () => {
+      clearTimeout(this._touch?.timer);
+      const scrubbed = this._touch?.scrubbed;
+      this._stopScroll();
+      this._touch = null;
+      if (scrubbed) this.disarm();
+    };
     this._onDown = (e) => { if (e.pointerType === 'touch') this._downAt = performance.now(); };
     this._onOutside = (e) => this._outside(e);
     // A long press may raise the system menu: not on an item a hold arms.
@@ -64,7 +75,7 @@ export class TapArm {
     this._root = root;
     root.addEventListener('pointerdown', this._onDown, true);
     root.addEventListener('touchstart', this._onStart, { passive: true });
-    root.addEventListener('touchmove', this._onMove, { passive: true });
+    root.addEventListener('touchmove', this._onMove, { passive: false });
     root.addEventListener('touchend', this._onEnd, { passive: false });
     root.addEventListener('touchcancel', this._onCancelTouch);
     root.addEventListener('contextmenu', this._onCtx);
@@ -75,7 +86,7 @@ export class TapArm {
     if (r) {
       r.removeEventListener('pointerdown', this._onDown, true);
       r.removeEventListener('touchstart', this._onStart, { passive: true });
-      r.removeEventListener('touchmove', this._onMove, { passive: true });
+      r.removeEventListener('touchmove', this._onMove, { passive: false });
       r.removeEventListener('touchend', this._onEnd, { passive: false });
       r.removeEventListener('touchcancel', this._onCancelTouch);
       r.removeEventListener('contextmenu', this._onCtx);
@@ -139,8 +150,44 @@ export class TapArm {
     const el = this.o.elementFor(s.key);
     if (!el) return;
     s.held = true;
+    s.cx = s.x; s.cy = s.y;
     this.arm(s.key, el);
   }
+
+  // The finger of a hold slid to (x, y): arm the select-on-tap item under it.
+  _scrubTo(s, x, y) {
+    const r = this._root;
+    const at = (r?.elementFromPoint ? r : globalThis.document)?.elementFromPoint?.(x, y);
+    const hit = at ? this.o.item(pathFrom(at)) : null;
+    if (!hit || hit.key === this.key || !this.o.selectOnTap?.(hit.key)) return;
+    const el = this.o.elementFor(hit.key) || hit.el;
+    if (el) { s.scrubbed = true; this.arm(hit.key, el); }
+  }
+
+  // Near the list's edge a scrubbing finger scrolls it, a frame at a time.
+  _startScroll(s) {
+    if (s.scrolling) return;
+    s.scrolling = true;
+    const raf = globalThis.requestAnimationFrame || ((f) => setTimeout(f, 16));
+    const tick = () => {
+      if (this._touch !== s || !s.scrolling) return;
+      const el = this._armedEl || this.o.elementFor(this.key);
+      const box = s.box || (s.box = scrollParent(el, 'y'));
+      if (box) {
+        const b = box.getBoundingClientRect();
+        const v = edgeSpeed(s.cy, b.top, b.bottom);
+        if (v) {
+          const was = box.scrollTop;
+          box.scrollTop = was + v;
+          if (box.scrollTop !== was) this._scrubTo(s, s.cx, s.cy);
+        }
+      }
+      raf(tick);
+    };
+    raf(tick);
+  }
+
+  _stopScroll() { if (this._touch) this._touch.scrolling = false; }
 
   _move(e) {
     const s = this._touch;
@@ -150,6 +197,14 @@ export class TapArm {
     if (!t) return;
     s.dx = Math.max(s.dx, Math.abs(t.clientX - s.x));
     s.dy = Math.max(s.dy, Math.abs(t.clientY - s.y));
+    // A hold's finger scrubs: the list does not pan under it.
+    if (s.held && !s.control) {
+      if (e.cancelable) e.preventDefault();
+      s.cx = t.clientX; s.cy = t.clientY;
+      this._scrubTo(s, s.cx, s.cy);
+      this._startScroll(s);
+      return;
+    }
     if (s.timer && (s.dx > TAP_SLOP_PX || s.dy > TAP_SLOP_PX || s.fingers > 1)) { clearTimeout(s.timer); s.timer = 0; }
   }
 
@@ -158,8 +213,10 @@ export class TapArm {
     if (!s || e.touches.length) return;
     this._touch = null;
     clearTimeout(s.timer);
-    // The lift of a hold: the item is armed, and the lift does nothing else.
-    if (s.held) { if (e.cancelable) e.preventDefault(); return; }
+    s.scrolling = false;
+    // The lift of a hold: the item is armed, and the lift does nothing else. The lift
+    // of a scrub also lets the preview go.
+    if (s.held) { if (e.cancelable) e.preventDefault(); if (s.scrubbed) this.disarm(); return; }
     const t = e.changedTouches?.[0];
     if (t) {
       s.dx = Math.max(s.dx, Math.abs(t.clientX - s.x));

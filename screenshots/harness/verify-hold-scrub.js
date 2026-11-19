@@ -1,0 +1,345 @@
+// Verification driver: touch-and-hold then slide scrubs the windows sidebar (vertical) and
+// the recents strip (horizontal) — hold-scrub.js, tap-arm.js, toolbar.js.
+//
+// Once a still hold (HOLD_MS 450) has shown an entry's hover, the finger that is still
+// down no longer pans the list: the entry under it becomes the hovered one (outline,
+// preview, hint), entry after entry; lifting ends the scrub WITHOUT switching and the
+// preview goes (as Exposé's scrub does). Before the hold a quick drag still scrolls the
+// list (real touches, Chromium) and a tap still switches.
+//
+// Both engines (Chromium, WebKit) with touch on, hosted profile, a long windows list and a
+// full recents strip. The finger is made in the page (touchstart/move/end events carrying
+// touches, as verify-grip-webkit.js does) so both engines run the same steps; Chromium
+// also gets real CDP touches for the pan-before-hold and tap checks.
+// Run exactly like run.sh does, with DRIVER=verify-hold-scrub.js.
+const { chromium, webkit } = require('playwright');
+const { execFileSync } = require('child_process');
+
+const URL = 'http://localhost:8090/';
+const SOCK = '/tmp/wt.sock';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const tmux = (...a) => execFileSync('tmux', ['-S', SOCK, ...a], { encoding: 'utf8' });
+setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 900000).unref();
+const results = [];
+function check(name, ok, detail = '') {
+  results.push({ name, ok });
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? ' — ' + detail : ''}`);
+}
+const Z = { top: 0, right: 0, bottom: 0, left: 0 };
+const PROFILE = { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'sidebar'], hostInput: true, insets: Z, sidebar: 'floating' };
+const fakeHost = (profile) => {
+  window.__hostMsgs = [];
+  window.webkit = window.webkit || {};
+  window.webkit.messageHandlers = { webtmuxHost: { postMessage: (m) => window.__hostMsgs.push(m) } };
+  window.__webtmuxHostInit = { v: 1, profile };
+};
+// A finger made in the page.
+const fingerInit = () => {
+  window.__fing = null;
+  const deep = (x, y) => {
+    let el = document.elementFromPoint(x, y);
+    while (el && el.shadowRoot) { const i = el.shadowRoot.elementFromPoint(x, y); if (!i || i === el) break; el = i; }
+    return el;
+  };
+  const mk = (type, x, y, ended, target) => {
+    const t = { identifier: 91, clientX: x, clientY: y, pageX: x, pageY: y, target };
+    const ev = new Event(type, { bubbles: true, cancelable: true, composed: true });
+    Object.defineProperty(ev, 'touches', { value: ended ? [] : [t] });
+    Object.defineProperty(ev, 'targetTouches', { value: ended ? [] : [t] });
+    Object.defineProperty(ev, 'changedTouches', { value: [t] });
+    return ev;
+  };
+  window.__down = (x, y) => {
+    const el = deep(x, y);
+    window.__fing = { el };
+    const pd = new Event('pointerdown', { bubbles: true, cancelable: true, composed: true });
+    Object.defineProperties(pd, { pointerType: { value: 'touch' }, pointerId: { value: 91 }, isPrimary: { value: true } });
+    el.dispatchEvent(pd);
+    el.dispatchEvent(mk('touchstart', x, y, false, el));
+  };
+  window.__move = (x, y) => { const ev = mk('touchmove', x, y, false, window.__fing.el); window.__fing.el.dispatchEvent(ev); return ev.defaultPrevented; };
+  window.__up = (x, y) => {
+    const el = window.__fing.el;
+    const ev = mk('touchend', x, y, true, el);
+    el.dispatchEvent(ev);
+    const pu = new Event('pointerup', { bubbles: true, cancelable: true, composed: true });
+    Object.defineProperties(pu, { pointerType: { value: 'touch' }, pointerId: { value: 91 }, isPrimary: { value: true } });
+    el.dispatchEvent(pu);
+    window.__fing = null;
+    return ev.defaultPrevented;
+  };
+};
+
+const state = (page) => page.evaluate(() => {
+  const m = window.splitManager, sb = m.sidebar, tb = m.toolbar;
+  const armed = sb.shadowRoot.querySelector('.window-tab.armed');
+  const tapped = tb.shadowRoot.querySelector('.tab.tapped')?.closest('.rtab');
+  return {
+    cur: m.focusedUnit?.layout?.activeWindowId || null,
+    hover: m.hover.windowId || '',
+    armedWin: armed?.dataset.win || '',
+    armedN: sb.shadowRoot.querySelectorAll('.armed').length,
+    tapped: tapped ? tb.recent[[...tb.shadowRoot.querySelectorAll('.rtab:not(.spare)')].indexOf(tapped)]?.id || '' : '',
+    tapKey: tb._tapKey || '',
+    scrollTop: Math.round(sb.shadowRoot.querySelector('.window-tab')?.closest('*')?.scrollTop || 0),
+  };
+});
+const rowPt = (page, id) => page.evaluate((id) => {
+  const el = window.splitManager.sidebar.shadowRoot.querySelector(`.window-tab[data-win="${id}"]`);
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  return { x: Math.round(r.left + Math.min(60, r.width / 2)), y: Math.round(r.top + r.height / 2), h: Math.round(r.height) };
+}, id);
+const tabPt = (page, i) => page.evaluate((i) => {
+  const el = window.splitManager.toolbar.shadowRoot.querySelectorAll('.rtab:not(.spare) .tab')[i];
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+}, i);
+const sbScroller = (page) => page.evaluate(() => {
+  const sr = window.splitManager.sidebar.shadowRoot;
+  for (let n = sr.querySelector('.window-tab'); n; n = n.parentNode || n.host) {
+    if (n.nodeType === 1 && n.scrollHeight - n.clientHeight > 1 && /auto|scroll/.test(getComputedStyle(n).overflowY)) { n.setAttribute('data-wt-scrub-scroller', ''); return { top: n.scrollTop, over: n.scrollHeight - n.clientHeight }; }
+  }
+  return null;
+});
+const scrollTop = (page) => page.evaluate(() => {
+  const n = window.splitManager.sidebar.shadowRoot.querySelector('[data-wt-scrub-scroller]');
+  return n ? n.scrollTop : -1;
+});
+
+async function run(name, type) {
+  const L = name;
+  const browser = await type.launch();
+  try {
+    const ctx = await browser.newContext({
+      httpCredentials: { username: 'wt', password: 'wt' }, viewport: { width: 382, height: 678 },
+      hasTouch: true, isMobile: name === 'chromium',
+    });
+    await ctx.addInitScript(fakeHost, PROFILE);
+    await ctx.addInitScript(fingerInit);
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(String(e)));
+    await page.goto(URL, { waitUntil: 'domcontentloaded' });
+    await sleep(3500);
+    // A long list: many windows.
+    for (let i = 0; i < 24; i++) tmux('new-window', '-d', '-t', 'dev');
+    await sleep(2500);
+    const ids = await page.evaluate(() => window.splitManager.focusedUnit.layout.windows.map((w) => w.id));
+    check(`${L}: a long windows list (${ids.length} windows)`, ids.length >= 20);
+    // Fill the recents strip by visiting windows.
+    for (const id of ids.slice(0, 14)) { await page.evaluate((id) => window.splitManager.goToWindow(id, 'dev'), id); await sleep(250); }
+    await sleep(800);
+    const home = (await state(page)).cur;
+    await page.evaluate(() => {
+      const m = window.splitManager;
+      if (m.sidebar.collapsed) { if (window.webtmuxHost) window.webtmuxHost.command('toggleSidebar'); else m.sidebar.collapsed = false; }
+    });
+    await sleep(900);
+    const sc = await sbScroller(page);
+    check(`${L}: the sidebar list scrolls (overflow ${sc?.over})`, !!sc && sc.over > 50, JSON.stringify(sc));
+
+    // ---- sidebar ----
+    const others = ids.filter((id) => id !== home);
+    const vis = [];
+    for (const id of others) { const p = await rowPt(page, id); if (p && p.y > 80 && p.y < 560) vis.push({ id, p }); }
+    const [r1, r2, r3, r4] = vis.sort((a, b) => a.p.y - b.p.y);
+    const hold = async (p) => { await page.evaluate(({ x, y }) => window.__down(x, y), p); await sleep(650); };
+
+    // Tap still switches.
+    await page.evaluate(({ x, y }) => { window.__down(x, y); }, r1.p);
+    await sleep(80);
+    await page.evaluate(({ x, y }) => window.__up(x, y), r1.p);
+    await sleep(900);
+    let s = await state(page);
+    check(`${L}: a tap on a row still switches to it`, s.cur === r1.id, JSON.stringify(s));
+    await page.evaluate((id) => window.splitManager.goToWindow(id, 'dev'), home);
+    await sleep(1000);
+
+    // A move before the hold is not a scrub.
+    const [q1, q2] = [r2, r3];
+    await page.evaluate(({ x, y }) => window.__down(x, y), q1.p);
+    const prevEarly = await page.evaluate(({ x, y }) => window.__move(x, y), { x: q1.p.x, y: q1.p.y + 40 });
+    await sleep(700);
+    const prevEarly2 = await page.evaluate(({ x, y }) => window.__move(x, y), { x: q1.p.x, y: q1.p.y + 80 });
+    await page.evaluate(({ x, y }) => window.__up(x, y), { x: q1.p.x, y: q1.p.y + 80 });
+    await sleep(300);
+    s = await state(page);
+    check(`${L}: moving before the hold is left to the browser (touchmove not cancelled, nothing armed)`, !prevEarly && !prevEarly2 && !s.armedWin && s.cur === home, JSON.stringify({ prevEarly, prevEarly2, ...s }));
+
+    // Hold r1 then slide down across r2, r3, r4.
+    const seen = [];
+    await hold(r1.p);
+    await sleep(250);
+    s = await state(page);
+    check(`${L}: a hold on a row arms it and previews its window`, s.armedWin === r1.id && s.hover === r1.id, JSON.stringify(s));
+    const targets = [r2, r3, r4];
+    let allPrevented = true;
+    for (const t of targets) {
+      const steps = 4;
+      const from = seen.length ? targets[seen.length - 1].p : r1.p;
+      for (let i = 1; i <= steps; i++) {
+        const pr = await page.evaluate(({ x, y }) => window.__move(x, y), { x: t.p.x, y: from.y + ((t.p.y - from.y) * i) / steps });
+        allPrevented = allPrevented && pr;
+        await sleep(30);
+      }
+      await sleep(250);
+      s = await state(page);
+      seen.push(s);
+      check(`${L}: sliding onto the next row hovers it (outline, preview follows)`, s.armedWin === t.id && s.hover === t.id && s.armedN === 1, JSON.stringify(s));
+    }
+    check(`${L}: the held finger's moves are cancelled (no panning)`, allPrevented);
+    const lift = await page.evaluate(({ x, y }) => window.__up(x, y), r4.p);
+    await sleep(500);
+    s = await state(page);
+    check(`${L}: lifting ends the scrub without switching, and the preview is dismissed`, s.cur === home && !s.armedWin && !s.hover, JSON.stringify({ lift, ...s }));
+
+    // Edge auto-scroll: hold on the last visible row, slide to the list's bottom edge.
+    const before = await scrollTop(page);
+    const lastP = await rowPt(page, r4.id);
+    const box = await page.evaluate(() => {
+      const n = window.splitManager.sidebar.shadowRoot.querySelector('[data-wt-scrub-scroller]');
+      const r = n.getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom };
+    });
+    await page.evaluate(({ x, y }) => window.__down(x, y), lastP);
+    await sleep(650);
+    const edgeY = Math.min(box.bottom - 6, 670);
+    for (let i = 1; i <= 6; i++) { await page.evaluate(({ x, y }) => window.__move(x, y), { x: lastP.x, y: lastP.y + ((edgeY - lastP.y) * i) / 6 }); await sleep(30); }
+    await sleep(900);
+    const mid = await scrollTop(page);
+    s = await state(page);
+    check(`${L}: holding near the bottom edge scrolls the list gently (${before} -> ${mid}) and hovers rows beyond`, mid > before + 20 && !!s.armedWin && s.armedWin !== r4.id, JSON.stringify(s));
+    await page.evaluate(({ x, y }) => window.__up(x, y), { x: lastP.x, y: edgeY });
+    await sleep(400);
+    s = await state(page);
+    check(`${L}: lifting after an edge scroll switches nothing`, s.cur === home && !s.armedWin, JSON.stringify(s));
+
+    // Real touches on Chromium: a quick drag still scrolls, a tap still switches.
+    if (name === 'chromium') {
+      const cdp = await ctx.newCDPSession(page);
+      await page.evaluate(() => { window.splitManager.sidebar.shadowRoot.querySelector('[data-wt-scrub-scroller]').scrollTop = 0; });
+      await sleep(200);
+      const a = await rowPt(page, ids.filter((x) => x !== home)[3]);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: a.x, y: a.y }] });
+      for (let i = 1; i <= 10; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: a.x, y: a.y - i * 25 }] }); await sleep(16); }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await sleep(600);
+      const after = await scrollTop(page);
+      s = await state(page);
+      check(`${L}: a quick drag (no hold) still scrolls the list (real touches: 0 -> ${after})`, after > 40 && !s.armedWin && s.cur === home, JSON.stringify(s));
+      // Real hold + slide.
+      await page.evaluate(() => { window.splitManager.sidebar.shadowRoot.querySelector('[data-wt-scrub-scroller]').scrollTop = 0; });
+      await sleep(200);
+      const v2 = [];
+      for (const id of others) { const p = await rowPt(page, id); if (p && p.y > 80 && p.y < 560) v2.push({ id, p }); }
+      v2.sort((x, y) => x.p.y - y.p.y);
+      const [h1, , , h4] = v2;
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: h1.p.x, y: h1.p.y }] });
+      await sleep(650);
+      for (let i = 1; i <= 8; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: h1.p.x, y: h1.p.y + ((h4.p.y - h1.p.y) * i) / 8 }] }); await sleep(30); }
+      await sleep(300);
+      s = await state(page);
+      const t2 = await scrollTop(page);
+      check(`${L}: real touch hold + slide hovers the row under the finger and does not pan`, s.armedWin === h4.id && s.hover === h4.id && t2 === 0, JSON.stringify({ ...s, t2 }));
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await sleep(500);
+      s = await state(page);
+      check(`${L}: real touch lift switches nothing`, s.cur === home && !s.armedWin, JSON.stringify(s));
+    }
+
+    // ---- recents strip (horizontal) ----
+    await page.evaluate(() => { const m = window.splitManager; if (!m.sidebar.collapsed) { if (window.webtmuxHost) window.webtmuxHost.command('toggleSidebar'); else m.sidebar.collapsed = true; } });
+    await sleep(900);
+    const strip = await page.evaluate(() => {
+      const t = window.splitManager.toolbar;
+      const tabs = t.shadowRoot.querySelector('.tabs');
+      tabs.scrollLeft = 0;
+      return { n: t.recent.length, pans: tabs.scrollWidth - tabs.clientWidth > 1, w: tabs.clientWidth };
+    });
+    check(`${L}: a full recents strip that pans (${strip.n} tabs)`, strip.n >= 6 && strip.pans, JSON.stringify(strip));
+    const cur0 = (await state(page)).cur;
+    const t0 = await tabPt(page, 0), t1 = await tabPt(page, 1);
+    const stepX = Math.max(t1.x - t0.x, 40);
+    // A tap on a tab still switches.
+    const tapPt = await tabPt(page, 2);
+    const keyAt = (i) => page.evaluate((i) => window.splitManager.toolbar.recent[i].id, i);
+    const tapId = await keyAt(2);
+    await page.evaluate(({ x, y }) => window.__down(x, y), tapPt);
+    await sleep(80);
+    await page.evaluate(({ x, y }) => window.__up(x, y), tapPt);
+    await sleep(900);
+    s = await state(page);
+    check(`${L}: a tap on a recents tab still switches`, s.cur === tapId, JSON.stringify(s));
+    await page.evaluate((id) => window.splitManager.goToWindow(id, 'dev'), cur0);
+    await sleep(900);
+    await page.evaluate(() => { window.splitManager.toolbar.shadowRoot.querySelector('.tabs').scrollLeft = 0; });
+    await sleep(300);
+    // Hold tab 1, slide right across 3 tabs.
+    const home2 = (await state(page)).cur;
+    const ps = [];
+    for (let i = 0; i < 6; i++) ps.push(await tabPt(page, i));
+    const idsT = [];
+    for (let i = 0; i < 6; i++) idsT.push(await keyAt(i));
+    // Skip the current window's tab as a target (it may be hovered like any tab, still fine).
+    await page.evaluate(({ x, y }) => window.__down(x, y), ps[0]);
+    await sleep(650);
+    await sleep(200);
+    s = await state(page);
+    check(`${L}: a hold on a recents tab shows its hover`, s.tapKey !== '' && s.tapped === idsT[0], JSON.stringify(s));
+    let prevAll = true;
+    for (const k of [1, 2, 3]) {
+      const from = k === 1 ? ps[0] : ps[k - 1];
+      for (let i = 1; i <= 4; i++) {
+        const pr = await page.evaluate(({ x, y }) => window.__move(x, y), { x: from.x + ((ps[k].x - from.x) * i) / 4, y: ps[k].y });
+        prevAll = prevAll && pr;
+        await sleep(30);
+      }
+      await sleep(250);
+      s = await state(page);
+      check(`${L}: sliding onto the next tab hovers it (preview follows)`, s.tapped === idsT[k] && s.hover === idsT[k], JSON.stringify(s));
+    }
+    check(`${L}: the held finger's moves on the strip are cancelled (no panning)`, prevAll);
+    await page.evaluate(({ x, y }) => window.__up(x, y), ps[3]);
+    await sleep(500);
+    s = await state(page);
+    check(`${L}: lifting the strip scrub switches nothing and dismisses the preview`, s.cur === home2 && !s.tapKey && !s.hover, JSON.stringify(s));
+    // Move before the hold on the strip is not cancelled.
+    await page.evaluate(({ x, y }) => window.__down(x, y), ps[1]);
+    const pe = await page.evaluate(({ x, y }) => window.__move(x, y), { x: ps[1].x - 40, y: ps[1].y });
+    await page.evaluate(({ x, y }) => window.__up(x, y), { x: ps[1].x - 40, y: ps[1].y });
+    await sleep(300);
+    s = await state(page);
+    check(`${L}: a move before the hold on the strip is left to the browser`, !pe && !s.tapKey && s.cur === home2, JSON.stringify({ pe, ...s }));
+    // Edge scroll on the strip.
+    const sl0 = await page.evaluate(() => window.splitManager.toolbar.shadowRoot.querySelector('.tabs').scrollLeft);
+    const rEdge = await page.evaluate(() => window.splitManager.toolbar.shadowRoot.querySelector('.tabs').getBoundingClientRect().right);
+    await page.evaluate(({ x, y }) => window.__down(x, y), ps[1]);
+    await sleep(650);
+    for (let i = 1; i <= 6; i++) { await page.evaluate(({ x, y }) => window.__move(x, y), { x: ps[1].x + ((rEdge - 4 - ps[1].x) * i) / 6, y: ps[1].y }); await sleep(30); }
+    await sleep(900);
+    const sl1 = await page.evaluate(() => window.splitManager.toolbar.shadowRoot.querySelector('.tabs').scrollLeft);
+    s = await state(page);
+    check(`${L}: holding near the strip's end scrolls it gently (${sl0} -> ${sl1}) and hovers tabs beyond`, sl1 > sl0 + 20 && s.tapKey !== '' && s.tapped !== idsT[1], JSON.stringify(s));
+    await page.evaluate(({ x, y }) => window.__up(x, y), { x: rEdge - 4, y: ps[1].y });
+    await sleep(400);
+    s = await state(page);
+    check(`${L}: lifting after the strip's edge scroll switches nothing`, s.cur === home2 && !s.tapKey, JSON.stringify(s));
+    check(`${L}: no page errors`, errors.length === 0, errors.join(' | '));
+    await ctx.close();
+  } finally {
+    await browser.close();
+    for (const w of tmux('list-windows', '-t', 'dev', '-F', '#{window_index}').trim().split('\n').slice(1).reverse()) {
+      try { tmux('kill-window', '-t', `dev:${w}`); } catch (_) { /* gone */ }
+    }
+  }
+}
+
+(async () => {
+  await run('chromium', chromium);
+  await run('webkit', webkit);
+  const failed = results.filter((r) => !r.ok);
+  console.log(`\n${results.length - failed.length}/${results.length} checks passed`);
+  process.exit(failed.length ? 1 : 0);
+})();

@@ -39,6 +39,7 @@ import { GLOW_CSS, SOURCE, glows } from '../preview-glow.js';
 import { STOPLIGHT_CSS } from '../stoplight-dot.js';
 import { Tip, TIP_CSS } from '../tooltip.js';
 import { pointerOrigin } from '../pointer-origin.js';
+import { edgeSpeed } from '../hold-scrub.js';
 import { classifyPress, selectTapAction, outsideAction, HOLD_MS, TAP_SLOP_PX } from '../tap-hover.js';
 import { spendTouch } from '../preview-dismiss.js';
 import { bindGrip } from '../touch-drag.js';
@@ -3749,7 +3750,48 @@ class WebtmuxToolbar extends LitElement {
     if (!t) return;
     s.dx = Math.max(s.dx, Math.abs(t.clientX - s.x));
     s.dy = Math.max(s.dy, Math.abs(t.clientY - s.y));
+    // A hold's finger scrubs the strip's tabs (hold-scrub.js): the strip does not pan.
+    if (s.held) {
+      if (e.cancelable) e.preventDefault();
+      s.cx = t.clientX; s.cy = t.clientY;
+      this._stripScrubTo(s);
+      this._stripScrollLoop(s, e.currentTarget);
+      return;
+    }
     if (s.timer && (s.dx > TAP_SLOP_PX || s.dy > TAP_SLOP_PX || s.fingers > 1)) { clearTimeout(s.timer); s.timer = 0; }
+  }
+
+  // Hover the tab under a scrubbing finger.
+  _stripScrubTo(s) {
+    const at = this.renderRoot?.elementFromPoint?.(s.cx, s.cy);
+    const rtab = at?.closest?.('.rtab:not(.spare)');
+    if (!rtab) return;
+    const tabs = rtab.parentNode;
+    const i = [...tabs.querySelectorAll('.rtab:not(.spare)')].indexOf(rtab);
+    const w = i >= 0 ? this.recent[i] : null;
+    if (!w || this._key(w) === this._tapKey) return;
+    s.scrubbed = true;
+    this._tapAt = performance.now();
+    this._tapHover(rtab, w, { scrub: true });
+  }
+
+  // Near the strip's end a scrubbing finger scrolls it, a frame at a time.
+  _stripScrollLoop(s, tabs) {
+    if (s.scrolling || !this.stripPans) return;
+    s.scrolling = true;
+    const raf = globalThis.requestAnimationFrame || ((f) => setTimeout(f, 16));
+    const tick = () => {
+      if (this._stripTouch !== s || !s.scrolling) return;
+      const b = tabs.getBoundingClientRect();
+      const v = edgeSpeed(s.cx, b.left, b.right);
+      if (v) {
+        const was = tabs.scrollLeft;
+        tabs.scrollLeft = was + v;
+        if (tabs.scrollLeft !== was) this._stripScrubTo(s);
+      }
+      raf(tick);
+    };
+    raf(tick);
   }
 
   _onStripTouchEnd(e) {
@@ -3758,7 +3800,14 @@ class WebtmuxToolbar extends LitElement {
     this._stripTouch = null;
     clearTimeout(s.timer);
     // The lift of a hold: the hover is up, and the lift does nothing else.
-    if (s.held) { if (e.cancelable) e.preventDefault(); this._tapAt = performance.now(); return; }
+    // The lift of a scrub also ends the preview (as Exposé's scrub does) and selects nothing.
+    s.scrolling = false;
+    if (s.held) {
+      if (e.cancelable) e.preventDefault();
+      this._tapAt = performance.now();
+      if (s.scrubbed) this._tapCancel();
+      return;
+    }
     const t = e.changedTouches?.[0];
     if (t) {
       s.dx = Math.max(s.dx, Math.abs(t.clientX - s.x));
@@ -3824,7 +3873,7 @@ class WebtmuxToolbar extends LitElement {
   }
 
   // Preview `w` now and hint it, and hold both.
-  _tapHover(el, w) {
+  _tapHover(el, w, { scrub = false } = {}) {
     const key = this._key(w);
     this._tapKey = key;
     this._hoverKey = key;
@@ -3838,7 +3887,7 @@ class WebtmuxToolbar extends LitElement {
       if (this._tapKey !== key) return;
       const tabs = this.renderRoot?.querySelector('.tabs');
       const rtab = tabs?.querySelector('.tab.tapped')?.closest('.rtab');
-      if (!tabs || !rtab || !this.stripPans) return;
+      if (!tabs || !rtab || !this.stripPans || scrub) return;
       const box = tabs.getBoundingClientRect();
       const r = rtab.getBoundingClientRect();
       const left = r.left - box.left + tabs.scrollLeft;
@@ -5220,9 +5269,9 @@ class WebtmuxToolbar extends LitElement {
         @wheel=${(e) => this._onStripWheel(e)}
         @pointerdown=${(e) => { if (e.pointerType === 'touch') this._stripDownAt = performance.now(); }}
         @touchstart=${{ handleEvent: (e) => this._onStripTouchStart(e), passive: true }}
-        @touchmove=${{ handleEvent: (e) => this._onStripTouchMove(e), passive: true }}
+        @touchmove=${{ handleEvent: (e) => this._onStripTouchMove(e), passive: false }}
         @touchend=${{ handleEvent: (e) => this._onStripTouchEnd(e), passive: false }}
-        @touchcancel=${() => { clearTimeout(this._stripTouch?.timer); this._stripTouch = null; this._retipSoon(); }}
+        @touchcancel=${() => { clearTimeout(this._stripTouch?.timer); const sc = this._stripTouch?.scrubbed; if (this._stripTouch) this._stripTouch.scrolling = false; this._stripTouch = null; if (sc) this._tapCancel(); this._retipSoon(); }}
         @contextmenu=${(e) => { if (performance.now() - this._stripDownAt < 1500) e.preventDefault(); }}
         @dragover=${(e) => this._onStripDragOver(e)}
         @dragleave=${(e) => this._onStripDragLeave(e)}
