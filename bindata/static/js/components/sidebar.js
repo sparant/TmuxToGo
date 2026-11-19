@@ -370,6 +370,10 @@ class WebtmuxSidebar extends LitElement {
     }
     .wrow > .window-tab,
     .wrow > .window-edit { flex: 1 1 auto; min-width: 0; }
+    /* Every row reserves the same right-aligned slot for its time badge (sized for the
+       longest realistic reading, 99d23h / 23h59m, drawn empty when a row has none), so
+       the tabs' right edges line up in every layout. */
+    .wrow > .work-age { flex: 0 0 auto; min-width: 6.5ch; text-align: right; font-variant-numeric: tabular-nums; }
 
     /* In a native host's panel region the sidebar can be far wider than a sidebar
        (the bottom half of a foldable propped on a table): there each session's list
@@ -2275,16 +2279,16 @@ class WebtmuxSidebar extends LitElement {
             title=${this._windowKillLabel(win)}
             @click=${(e) => { e.stopPropagation(); this.killWindow(win, e.currentTarget); }}
           >×</span>${this._more(`Actions for window ${win.index}: ${win.name || 'bash'}`, `${win.index}: ${win.name || 'bash'}`, () => this._windowActions(win))}
-        </button>`}${this._badge(win) ? html`<span
+        </button>`}<span
           class="work-age ${workBadgeModes(this._workingSince(win), this._activity(win)).length > 1 ? 'cyclable' : ''}"
           aria-label=${this._badge(win)}
           @click=${(e) => {
             e.stopPropagation();
             if (workBadgeModes(this._workingSince(win), this._activity(win)).length > 1) this._cycleBadgeMode(win);
           }}
-          @mouseenter=${(e) => this._tip.enter(e, workBadgeTip(this._workingSince(win), this._activity(win), undefined, this._badgeMode.get(win.id)))}
+          @mouseenter=${(e) => this._badge(win) && this._tip.enter(e, workBadgeTip(this._workingSince(win), this._activity(win), undefined, this._badgeMode.get(win.id)))}
           @mouseleave=${() => this._tip.leave()}
-        >${this._badge(win)}</span>` : ''}
+        >${this._badge(win)}</span>
         ${killing ? html`
         <span class="killbar-row" aria-hidden="true">
           <span class="killbar"></span>
