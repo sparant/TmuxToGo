@@ -221,7 +221,7 @@ export const terminalGroup = Object.freeze({
       {
         id: 'terminal.webgl',
         label: 'WebGL renderer',
-        help: 'Takes effect when the page reloads.',
+        help: 'Draws the terminal on the graphics chip instead of as page text: smoother scrolling and less CPU work with big windows, many split views or fast output (builds, logs). Off by default because it cannot borrow symbols from other fonts, so some characters (●, ⎿, ✓, box lines) may show as empty boxes unless your terminal font has them. Takes effect when the page reloads.',
         kind: 'toggle',
         scope: 'shared',
         read: (deps) => readWebgl(deps, W()),
