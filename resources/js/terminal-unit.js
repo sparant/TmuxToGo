@@ -747,6 +747,7 @@ export class TerminalUnit {
     // or hidden, the host's profile changed, the terminal resized mid-drag.
     const cancelGesture = () => {
       const wasHolding = hold.active;
+      this._touchHolding = false;
       swipe.end();
       pan.end();
       this._pan?.endPan();
@@ -763,6 +764,7 @@ export class TerminalUnit {
       }
     };
     this.cancelTouchGesture = cancelGesture;
+    this._holdActive = () => hold.active;
 
     container.addEventListener('touchstart', (e) => {
       const t = e.touches[0];
@@ -859,6 +861,7 @@ export class TerminalUnit {
       stopEdge();
       if (!e || e.touches.length < 2) { pan.end(); this._pan?.endPan(); }
       route.up(e ? e.touches.length : 0);
+      if (!e || e.touches.length === 0) this._touchHolding = false;
       if (hold.active) {
         hold.active = false;
         this._touchHolding = false;

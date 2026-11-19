@@ -103,11 +103,28 @@ export class SelectionHandles {
     this._onWin = refresh;
     globalThis.addEventListener?.('resize', this._onWin);
     globalThis.addEventListener?.('scroll', this._onWin, true);
-    // A mouse drag that makes a selection hides the handles until the button is up.
-    this._down = (e) => { if (e.button === 0 && !e.target?.closest?.('.wt-sel-handle')) { this.busy = true; this.update(); } };
-    this._up = () => { if (this.busy) { this.busy = false; this.schedule(); } };
-    unit.terminalEl?.addEventListener?.('mousedown', this._down, true);
-    globalThis.document?.addEventListener?.('mouseup', this._up, true);
+    // A REAL mouse drag that makes a selection hides the handles until the button is up.
+    // Touch-emulated mouse events never count (iOS can lose their mouseup), and every
+    // flag here heals itself on any sign the press is over.
+    this._down = (e) => {
+      if (e.pointerType !== 'mouse' || e.button !== 0 || e.target?.closest?.('.wt-sel-handle')) return;
+      this.busy = true; this.update();
+    };
+    this._heal = (e) => {
+      // A pointer event that says no button is down also ends a stuck busy.
+      if (e && e.type === 'pointermove' && (e.buttons !== 0 || e.pointerType !== 'mouse')) return;
+      if (e && (e.type === 'touchend' || e.type === 'touchcancel') && e.touches && e.touches.length) return;
+      let changed = false;
+      if (this.busy) { this.busy = false; changed = true; }
+      if (this.unit._touchHolding && (!e || e.type !== 'pointermove') && !this.unit._holdActive?.()) { this.unit._touchHolding = false; changed = true; }
+      if (changed) this.schedule();
+    };
+    this._up = this._heal;
+    unit.terminalEl?.addEventListener?.('pointerdown', this._down, true);
+    this._healEvents = [['pointerup', globalThis], ['pointercancel', globalThis], ['pointermove', globalThis],
+      ['touchend', globalThis], ['touchcancel', globalThis], ['blur', globalThis], ['resize', globalThis],
+      ['orientationchange', globalThis], ['visibilitychange', globalThis.document]];
+    for (const [ev, tgt] of this._healEvents) tgt?.addEventListener?.(ev, this._heal, true);
   }
 
   setBusy(b) { this.busy = !!b; this.schedule(); }
@@ -282,8 +299,8 @@ export class SelectionHandles {
     for (const d of this._disp) { try { d.dispose?.(); } catch (_) {} }
     globalThis.removeEventListener?.('resize', this._onWin);
     globalThis.removeEventListener?.('scroll', this._onWin, true);
-    this.unit.terminalEl?.removeEventListener?.('mousedown', this._down, true);
-    globalThis.document?.removeEventListener?.('mouseup', this._up, true);
+    this.unit.terminalEl?.removeEventListener?.('pointerdown', this._down, true);
+    for (const [ev, tgt] of this._healEvents || []) tgt?.removeEventListener?.(ev, this._heal, true);
     for (const el of Object.values(this.els)) el.remove();
     this.els = {};
   }

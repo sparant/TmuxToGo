@@ -266,6 +266,38 @@ async function main() {
     h = await handles();
     check('hosted touch: after a finger drag-selection the handles show', !!h.start && !!h.end, JSON.stringify([sel, h]));
   } else console.log('NOTE  finger drag made no selection in the synthetic harness');
+  // ---------- stuck-busy regressions (hosted touch) ----------
+  await clearSel();
+  await selectWord(hrow, hcol);
+  h = await handles();
+  check('stuck: selection shows handles first', !!h.start && !!h.end, JSON.stringify(h));
+  // iOS: an emulated mousedown whose mouseup is lost, then the keyboard arrives.
+  await page.evaluate(() => {
+    const el = window.splitManager.focusedUnit.terminalEl;
+    el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, buttons: 1 }));
+  });
+  await page.setViewportSize({ width: 1000, height: 420 });
+  await sleep(500);
+  await page.evaluate(() => { window.dispatchEvent(new Event('resize')); window.splitManager.focusedUnit.selectionHandles?.schedule?.(); });
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await sleep(600);
+  h = await handles();
+  check('stuck: lost mouseup + keyboard resize: handles still show', !!h.start && !!h.end, JSON.stringify(h));
+  // touchstart followed by touchcancel.
+  await page.evaluate(() => {
+    const u = window.splitManager.focusedUnit, el = u.terminalEl;
+    const t = { identifier: 3, clientX: 10, clientY: 10, pageX: 10, pageY: 10, target: el };
+    const mk = (type, gone) => { const ev = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(ev, 'touches', { value: gone ? [] : [t] });
+      Object.defineProperty(ev, 'targetTouches', { value: gone ? [] : [t] });
+      Object.defineProperty(ev, 'changedTouches', { value: [t] }); return ev; };
+    el.dispatchEvent(mk('touchstart', false));
+    u._touchHolding = true;           // as a hold that then lost its end would leave it
+    el.dispatchEvent(mk('touchcancel', true));
+  });
+  await sleep(500);
+  h = await handles();
+  check('stuck: touchstart + touchcancel: handles show', !!h.start && !!h.end, JSON.stringify(h));
   await browser.close();
 
   const failed = results.filter((r) => !r.ok).length;
