@@ -182,10 +182,10 @@ func runProbe(ctx context.Context, r Transport, archOverride, tmuxOverride strin
 		// bare PATH, so "no tmux" can mean "tmux is somewhere unusual" — and
 		// being told to install tmux on a box you are using tmux on right now is
 		// maddening.
-		return nil, fmt.Errorf("no tmux found on the target\n"+
+		return nil, &NoTmuxError{msg: fmt.Sprintf("no tmux found on the target\n"+
 			"(searched $PATH for a non-interactive shell, the usual prefixes, and a login shell)\n"+
 			"%s"+
-			"if it really is missing: %s", withAdvice("", "", adv.say(AdviceNoTmux, ""), "\n"), tmuxInstallHint(p.OS, p.DistroID))
+			"if it really is missing: %s", withAdvice("", "", adv.say(AdviceNoTmux, ""), "\n"), tmuxInstallHint(p.OS, p.DistroID))}
 	}
 	if p.Home == "" {
 		return nil, fmt.Errorf("probe could not determine $HOME on the target")

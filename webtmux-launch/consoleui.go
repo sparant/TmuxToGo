@@ -4,6 +4,7 @@ package main
 // the system's browser (Google Chrome or an installed Chrome app preferred).
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -74,4 +75,10 @@ func openSignedInApp(req launch.SignInRequest, out io.Writer) bool {
 	}
 	fmt.Fprintf(out, "opened the installed Chrome app (if it says it is not signed in: webtmux-launch --login)\n")
 	return true
+}
+
+// OfferTmuxInstall asks, on a terminal only, whether to install the tmux the
+// target lacks (see launch.OfferInstallTmux).
+func (u consoleUI) OfferTmuxInstall(ctx context.Context, t launch.Transport) bool {
+	return launch.OfferInstallTmux(ctx, t, newChooser(), u.Err(), readPasswordNoEcho)
 }

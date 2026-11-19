@@ -105,6 +105,12 @@ func Run(ctx context.Context, o *Options, d Deps) error {
 
 	state.emit(StateProbing, ssh.Target())
 	p, err := runProbe(ctx, ssh, o.arch, o.tmuxPath, adv)
+	var noTmux *NoTmuxError
+	if errors.As(err, &noTmux) {
+		if ti, ok := ui.(TmuxInstaller); ok && ti.OfferTmuxInstall(ctx, ssh) {
+			p, err = runProbe(ctx, ssh, o.arch, o.tmuxPath, adv)
+		}
+	}
 	if err != nil {
 		return err
 	}
