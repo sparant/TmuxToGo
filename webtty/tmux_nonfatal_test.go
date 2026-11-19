@@ -79,6 +79,7 @@ func (c *failCtrl) SetGlobalOption(string, string) error { return c.note("set-op
 func (c *failCtrl) EnterCopyMode() error                 { return c.note("copy-mode") }
 func (c *failCtrl) ExitCopyMode() error                  { return c.note("copy-mode -q") }
 func (c *failCtrl) ScrollUp(int) error                   { return c.note("scroll-up") }
+func (c *failCtrl) CopyTap(int, int) error               { return c.note("copy-tap") }
 func (c *failCtrl) ScrollDown(int) error                 { return c.note("scroll-down") }
 func (c *failCtrl) NewWindow(string, int) error          { return c.note("new-window") }
 
@@ -332,6 +333,7 @@ func TestTmuxCommandFailureNeverEndsTheConnection(t *testing.T) {
 		{"exit copy mode", TmuxCopyMode, "0"},
 		{"scroll up", TmuxScrollUp, "3"},
 		{"scroll down", TmuxScrollDown, "3"},
+		{"copy tap", TmuxCopyTap, "4,2"},
 		{"reveal a find match", TmuxFindReveal, `{"paneId":"%1","line":40,"col":3,"search":{"text":"foo"}}`},
 		{"new window", TmuxNewWindow, ""},
 		{"new window in another session", TmuxNewWindow, "editors"},

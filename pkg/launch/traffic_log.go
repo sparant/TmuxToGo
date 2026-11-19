@@ -99,6 +99,7 @@ var wsInput = map[byte]reqReason{
 	'Z': "ws:find-reveal",
 	'a': "ws:reader-request",
 	'g': "ws:set-common-state",
+	'h': "ws:copy-tap",
 }
 
 // wsOutput is webtmux's WebSocket messages, by type byte (the server ->

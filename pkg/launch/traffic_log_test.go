@@ -25,7 +25,7 @@ func TestTrafficLogNamesEveryMessageType(t *testing.T) {
 		webtty.TmuxSaveInfoRequest, webtty.TmuxScrollbackRequest, webtty.TmuxHistoryInfoRequest,
 		webtty.TmuxHistoryAction, webtty.TmuxSettingsRequest, webtty.TmuxSettingsAction,
 		webtty.TmuxSetSessionCmds, webtty.TmuxFindRequest, webtty.TmuxFindReveal, webtty.TmuxReaderRequest,
-		webtty.TmuxSetCommonState}
+		webtty.TmuxSetCommonState, webtty.TmuxCopyTap}
 	out := []byte{webtty.UnknownOutput, webtty.Output, webtty.Pong, webtty.SetWindowTitle, webtty.SetPreferences,
 		webtty.SetReconnect, webtty.SetBufferSize, webtty.TmuxLayoutUpdate, webtty.TmuxModeUpdate,
 		webtty.TmuxCaptureData, webtty.TmuxError, webtty.TmuxSaveResult, webtty.TmuxSaveInfo,

@@ -1262,6 +1262,31 @@ func (c *Controller) ScrollUp(lines int) error {
 	return err
 }
 
+// CopyTap answers a finger tapping a pane that is in copy mode. A tap there used
+// to leave the mode (the app's own button does that); now it only works the
+// selection: with one up it is cleared, without one the word under the finger is
+// selected, by tmux itself, so `y` copies exactly it. (col, row) are cells of the
+// pane. Every part is a no-op on a pane that is not in copy mode.
+//
+// The cursor is walked from the top-left of the visible screen (top-line,
+// start-of-line, then counted cursor moves) because tmux has no "go to cell"
+// copy-mode command; the numbers are ints formatted here, never user text.
+func (c *Controller) CopyTap(col, row int) error {
+	sess := exactPaneOf(c.session())
+	var sel strings.Builder
+	sel.WriteString("send-keys -X top-line ; send-keys -X start-of-line")
+	if row > 0 {
+		fmt.Fprintf(&sel, " ; send-keys -N %d -X cursor-down", row)
+	}
+	if col > 0 {
+		fmt.Fprintf(&sel, " ; send-keys -N %d -X cursor-right", col)
+	}
+	sel.WriteString(" ; send-keys -X select-word")
+	_, err := c.runTmux("if-shell", "-F", "-t", sess, "#{pane_in_mode}",
+		"if-shell -F '#{selection_present}' 'send-keys -X clear-selection' '"+sel.String()+"'")
+	return err
+}
+
 // ScrollDown scrolls forward again, toward the live screen.
 //
 // Guarded by `#{pane_in_mode}` rather than entering copy mode like ScrollUp

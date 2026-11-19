@@ -264,4 +264,8 @@ const (
 	// @wt_common_state (payload: the raw JSON blob, 16 KB cap). It comes back to
 	// every client on the layout push (Layout.Common).
 	TmuxSetCommonState = 'g'
+	// A finger tapped the pane while it is in copy mode (payload: "<col>,<row>",
+	// pane-relative cells). With a copy-mode selection up the tap only clears it;
+	// without one it selects the word under the finger. Never leaves copy mode.
+	TmuxCopyTap = 'h'
 )

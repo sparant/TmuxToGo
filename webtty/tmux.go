@@ -73,6 +73,9 @@ type TmuxController interface {
 	RefreshClient() error
 	ScrollUp(lines int) error
 	ScrollDown(lines int) error
+	// CopyTap is a finger tap on a pane in copy mode: clear the selection if there
+	// is one, else select the word at the pane-relative cell.
+	CopyTap(col, row int) error
 	// RevealLine scrolls a pane's copy mode to one find match and runs the tmux
 	// search that lands on and highlights it. See pkg/tmux/find.go.
 	RevealLine(paneID string, line, col int, search tmux.FindSearch) error
@@ -284,6 +287,16 @@ func (wt *WebTTY) handleTmuxMessage(msgType byte, payload []byte) error {
 	case TmuxScrollDown:
 		if err := wt.tmuxCtrl.ScrollDown(scrollLines(payload)); err != nil {
 			log.Printf("tmux scroll down failed (ignored, pane kept): %v", err)
+		}
+		return nil
+
+	case TmuxCopyTap:
+		var col, row int
+		if _, err := fmt.Sscanf(string(payload), "%d,%d", &col, &row); err != nil || col < 0 || row < 0 || col > 10000 || row > 10000 {
+			return nil
+		}
+		if err := wt.tmuxCtrl.CopyTap(col, row); err != nil {
+			log.Printf("tmux copy tap failed (ignored, pane kept): %v", err)
 		}
 		return nil
 
@@ -960,7 +973,7 @@ func (wt *WebTTY) sendSaveResult(res saveOutcome) error {
 func isTmuxMessage(msgType byte) bool {
 	switch msgType {
 	case TmuxSelectPane, TmuxSelectWindow, TmuxSplitPane,
-		TmuxCopyMode, TmuxScrollUp, TmuxScrollDown, TmuxNewWindow,
+		TmuxCopyMode, TmuxCopyTap, TmuxScrollUp, TmuxScrollDown, TmuxNewWindow,
 		TmuxSwitchSession, TmuxRenameWindow, TmuxMoveWindow, TmuxNewSession,
 		TmuxRenameSession, TmuxKillWindow, TmuxKillSession, TmuxLinkWindow,
 		TmuxUnlinkWindow, TmuxCaptureRequest, TmuxSavePaneFile, TmuxSaveInfoRequest,

@@ -91,6 +91,7 @@ func TestReadOnlyAllowsExactlyTheViewingMessages(t *testing.T) {
 		{"copy mode", TmuxCopyMode},
 		{"scroll up", TmuxScrollUp},
 		{"scroll down", TmuxScrollDown},
+		{"copy tap", TmuxCopyTap},
 		// Scrolls a shared pane's copy mode, exactly as the wheel does.
 		{"reveal a find match", TmuxFindReveal},
 		{"new window", TmuxNewWindow},
@@ -147,6 +148,7 @@ func TestGateBlocksMutationsWithoutPermitWrite(t *testing.T) {
 		{TmuxCopyMode, '1'},
 		{TmuxScrollUp, '3'},
 		{TmuxScrollDown, '3'},
+		{TmuxCopyTap, '1', ',', '1'},
 		{TmuxNewWindow},
 		{TmuxSwitchSession, 'x'},
 		[]byte(string(rune(TmuxRenameWindow)) + "@3 build"),

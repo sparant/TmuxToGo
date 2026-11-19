@@ -121,6 +121,7 @@ export const MSG = {
   // Persist the blob every view profile shares (a write; it comes back on the layout push
   // as layout.common). See commonStore in state-store.js.
   TmuxSetCommonState: 'g',
+  TmuxCopyTap: 'h',
 
   // Output (server -> client)
   Output: '1',
@@ -197,7 +198,7 @@ const TMUX_MSG_TYPES = new Set([
   MSG.TmuxSettingsRequest, MSG.TmuxSettingsAction,
   MSG.TmuxSetState, MSG.TmuxRefresh, MSG.TmuxSetSessionCmds,
   MSG.TmuxFindRequest, MSG.TmuxFindReveal,
-  MSG.TmuxSetCommonState,
+  MSG.TmuxSetCommonState, MSG.TmuxCopyTap,
 ]);
 
 // --- liveness heartbeat -------------------------------------------------------
@@ -860,6 +861,15 @@ export class TerminalUnit {
         hold.tap = false;
         this.focus();
         if (this.onTerminalMousedown) this.onTerminalMousedown();
+        // A tap with a selection up only dismisses it, and a tap in copy mode
+        // selects the word under the finger instead of leaving the mode (touch
+        // only: the mouse keeps its own behavior). Taking the tap here means the
+        // emulated mouse events that follow it are swallowed — they would clear
+        // the selection themselves or, with auto+, leave copy mode.
+        if (this._touchTap(e.changedTouches?.[0])) {
+          if (e.cancelable) e.preventDefault();
+          this._suppressMouseUntil = performance.now() + 700;
+        }
       }
       swipe.end();
       cancelHold();
@@ -958,6 +968,35 @@ export class TerminalUnit {
       }
       return true; // not in copy mode + wheel-down => nothing to do, pass through
     });
+  }
+
+  // A finger tap that is not a plain click. Returns true when it was taken here.
+  //   a page (xterm) selection up  -> it is dismissed, nothing else changes;
+  //   tmux copy mode, no page selection -> tmux clears ITS selection if it has one,
+  //     else selects the word at the cell (TmuxCopyTap), and copy mode stays on.
+  // Normal mode with nothing selected is not ours: the click goes on to the program.
+  _touchTap(touch) {
+    const t = this.terminal;
+    if (!t) return false;
+    if (t.hasSelection?.()) {
+      this._dropSelection();
+      try { touchBubble.hide(); } catch (e) {}
+      return true;
+    }
+    if (!this.inCopyMode || !touch) return false;
+    const cell = this._cellAtPoint(touch.clientX, touch.clientY);
+    if (!cell) return false;
+    const box = this._xtermScreen().getBoundingClientRect();
+    const col = Math.max(0, Math.min(t.cols - 1, Math.floor(((touch.clientX - box.left) / box.width) * t.cols)));
+    const row = cell.y - (t.buffer?.active?.viewportY || 0);
+    // The cell is the window's; tmux wants the pane's.
+    const l = this.layout;
+    const w = l && (l.windows || []).find((x) => x.id === l.activeWindowId);
+    const p = w && ((w.panes || []).find((x) => x.id === l.activePaneId) || (w.panes || []).find((x) => x.active));
+    const pc = col - (p?.left || 0), pr = row - (p?.top || 0);
+    if (p && (pc < 0 || pr < 0 || pc >= p.width || pr >= p.height)) return true;   // another pane
+    this.sendMessage(MSG.TmuxCopyTap, `${pc},${pr}`);
+    return true;
   }
 
   // ---- long-press selection (touch) -------------------------------------------

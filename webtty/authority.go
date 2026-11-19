@@ -107,7 +107,7 @@ func authorityOf(msgType byte) msgAuthority {
 		return authWrite
 	case TmuxSelectPane, TmuxSelectWindow, TmuxSplitPane:
 		return authWrite
-	case TmuxCopyMode, TmuxScrollUp, TmuxScrollDown, TmuxFindReveal:
+	case TmuxCopyMode, TmuxScrollUp, TmuxScrollDown, TmuxFindReveal, TmuxCopyTap:
 		// Copy mode and scrolling drive tmux MODES on a shared pane: another client
 		// attached to the same session watches the scrollback move.
 		return authWrite
