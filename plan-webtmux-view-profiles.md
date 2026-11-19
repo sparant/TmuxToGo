@@ -69,7 +69,7 @@ Full detail, the field-by-field table and the wire additions: `plan-artifacts/vi
 
 ## Next
 
-Nothing — complete. The user rebuilds the host's webtmux from `local-main` when ready; the phone checks are in `/workspace/webtmux-ios/PHONE-VALIDATION.md` § View profiles.
+Nothing — complete (all Done-when items met 2026-11-18). The by-hand phone checks in `/workspace/webtmux-ios/PHONE-VALIDATION.md` § View profiles are optional.
 
 ## Dependencies
 
@@ -195,3 +195,4 @@ Each subplan declares its own worktree. Stop if a worktree cannot be created.
 - 2026-11-18: subplan 04 COMPLETE and landed (the View profile block is in the toolbar's text menu, after the font section).
 - 2026-11-18: subplan 03 COMPLETE and landed (Sonnet phases 0–1, Opus phases 2–4; two look-migration races found by the new driver part and fixed in look-storage.js; stale 'this browser only' wording reworded). All four page subplans landed. App subplan started.
 - 2026-11-18: app subplan COMPLETE (`stage/phone` `8cab96d`; its WORKLIST/PHONE-VALIDATION/plan edits went to app `master`). 2.2: on `local-main` `0102d51` node 1506/0, go vet + go test (golang:1.23.12) green, verify-assets clean, verify-view-profiles 43/43. The third Done-when item waits on the user's host rebuild. COMPLETE.
+- 2026-11-18 18:55: third Done-when item checked on the host after the user's rebuild (`claude_run_me_71118.sh`): `@wt_state_desktop-default` (rev 9147) and `@wt_state_iphone-default` (rev 9156) both seeded from `@wt_state` and claimed; `@wt_common_state` lists both keys; `@wt_state` fingerprint 24383d1a48bd7ead / rev 9145 unchanged across two runs. Every Done-when item met.
