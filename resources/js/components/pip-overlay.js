@@ -2138,9 +2138,22 @@ export class WebtmuxPip extends LitElement {
     // Prefer the capture for THIS preview's own session (accurate index/session when
     // the window is linked into several); fall back to any representative — the
     // screen is identical across a window's placements.
-    const entry = (win && this.cache?.byPlacement?.get(placementKey(win.session, id)))
-      || this.cache?.get(id);
+    //
+    // …but only while that placement is still being captured. A window moved to
+    // another session (or whose session was renamed) leaves its old placement behind
+    // in the cache until a full 'all' reply prunes it, and none comes while the
+    // sidebar and Exposé are closed. Reading it froze the tile on its last screen
+    // while the hover preview (which reads the representative) stayed live. The
+    // representative is always the newest capture, so an own placement older than it
+    // is a left-behind one: use the representative and re-anchor to its session.
+    const rep = this.cache?.get(id);
+    const own = win && this.cache?.byPlacement?.get(placementKey(win.session, id));
+    const ownStale = own && rep && own !== rep && (own.epoch !== rep.epoch
+      || (own.capturedAt || 0) < (rep.capturedAt || 0)
+      || (typeof own.gen === 'number' && typeof rep.gen === 'number' && own.gen < rep.gen));
+    const entry = (own && !ownStale) ? own : rep;
     if (!entry) return;
+    if (win && ownStale && rep.sessionName) win.session = rep.sessionName;
     const tile = this._tileEl(id);
     if (!tile) return;
     const rec = this._ensureTerm(id, tile, entry);
