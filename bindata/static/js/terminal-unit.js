@@ -657,6 +657,11 @@ export class TerminalUnit {
     // Resizing repaints the LAST selection rectangle even when there is no longer a
     // selection to repaint — see _clearGhostSelection for what that leaves on screen.
     this.terminal.onResize(() => this._clearGhostSelection());
+    // A reflow (cols or rows really changed — xterm fires onResize only then) means
+    // tmux redraws the pane, so xterm's selection coordinates now cover other text:
+    // dismiss it, its handles and the touch bubble. tmux's own copy-mode selection is
+    // the server's and is not touched.
+    this.terminal.onResize(() => this._dismissSelectionOnReflow());
     // The chip keeps off the cursor's rows, and follows the terminal's size.
     this.terminal.onCursorMove(() => { if (this._pan?.larger) this._pan.render(); });
     this.terminal.onResize(() => this._pan?.render());
@@ -1880,6 +1885,14 @@ export class TerminalUnit {
   //
   // Only when nothing is selected: a resize with a LIVE selection must repaint it,
   // which is the same code doing its job.
+  _dismissSelectionOnReflow() {
+    const t = this.terminal;
+    if (!t?.hasSelection?.()) return;
+    t.clearSelection();
+    try { this._selHandles?.hideAll(); this._selHandles?.schedule(); } catch (e) {}
+    try { touchBubble.hide(); } catch (e) {}
+  }
+
   _clearGhostSelection() {
     const t = this.terminal;
     if (t && !t.hasSelection?.()) t.clearSelection();
