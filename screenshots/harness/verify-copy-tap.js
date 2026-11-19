@@ -76,6 +76,7 @@ async function part(engine) {
   await tap(pt); await sleep(1200);
   s = state();
   check(`${L}: copy-mode tap keeps copy mode and makes a tmux selection`, s[0] === '1' && s[1] === '1', s.join('|'));
+  console.log('FAIL DEBUG2', T('display-message', '-p', '-t', WIN, '#{copy_cursor_x},#{copy_cursor_y},#{selection_start_x},#{selection_start_y},#{selection_end_x},#{selection_end_y},#{scroll_position}'));
   T('send-keys', '-X', '-t', WIN, 'copy-selection');
   const buf = T('show-buffer').replace(/\n$/, '');
   check(`${L}: the selection is exactly the word`, buf === 'bravo', JSON.stringify(buf));
