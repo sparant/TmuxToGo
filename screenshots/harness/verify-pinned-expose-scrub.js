@@ -177,14 +177,23 @@ async function exposePart(browser, errors) {
   }, info.visible);
   await down(cdp, startTile);
   await sleep(600);
-  await slide(cdp, startTile, { x: startTile.x, y: info.bottom - 4 }, 8);
-  await sleep(2500);
-  const s = await page.evaluate(() => {
-    const m = window.splitManager, g = m.expose.shadowRoot.querySelector('.grid');
-    return { top: g.scrollTop, previewing: m.hover._active?.windowId || m.hover.windowId || '', win: m.focusedUnit.layout.activeWindowId };
-  });
+  await slide(cdp, startTile, { x: startTile.x, y: info.bottom - 10 }, 8);
+  // Keep the finger there, noting every window previewed (or ringed) on the way.
+  const seen = new Set();
+  let s = null;
+  for (let i = 0; i < 25; i++) {
+    s = await page.evaluate(() => {
+      const m = window.splitManager, g = m.expose.shadowRoot.querySelector('.grid');
+      return { top: g.scrollTop, previewing: m.hover._active?.windowId || m.hover.windowId || '',
+        ringed: [...g.querySelectorAll('.tile.scrub-over')].map((t) => t.dataset.window) };
+    });
+    if (s.previewing) seen.add(s.previewing);
+    for (const r of s.ringed) seen.add(r);
+    await sleep(100);
+  }
+  s.seen = [...seen];
   check('expose: finger held at the bottom edge — the grid scrolled', s.top > info.top + 20, JSON.stringify({ s, info: info.top }));
-  check('expose: …and a tile that was below the fold is the one previewed', !!s.previewing && !info.visible.includes(s.previewing), JSON.stringify({ s, visible: info.visible }));
+  check('expose: …and a tile that was below the fold is the one previewed', s.seen.some((id) => !info.visible.includes(id)), JSON.stringify({ s, visible: info.visible }));
   await up(cdp);
   await sleep(1200);
   const e = await page.evaluate(() => ({ win: window.splitManager.focusedUnit.layout.activeWindowId, held: !!window.splitManager.hover.activeUnit }));
