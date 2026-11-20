@@ -86,6 +86,7 @@ import { normalizeSection, sectionState, toggleAction, SECTIONS } from './sideba
 import { fullKeyTarget, pinnedKeyAction, fullPanelsEnd, textKeys } from './full-panels.js';
 import { settings as pageSettings } from './settings-registry.js';
 import { themeEcho, loadTheme, THEME_KEY, APPEARANCE_KEY, DARK_THEME_KEY, LIGHT_THEME_KEY, setHostAppearance } from './term-theme.js';
+import { setScrollHosted } from './scroll-default.js';
 import { createLookStorage } from './look-storage.js';
 import { viewProfile as pageViewProfile } from './view-profile.js';
 
@@ -404,6 +405,7 @@ export function createHostBridge({
   // would take the keyboard as they open) before the page attaches the bridge.
   flag?.set(profile.hostInput);
   setHostAppearance(profile.appearance);
+  setScrollHosted(true);
   let appliedAppearance = profile.appearance;   // the page's boot already used it
   let lastSent = null;     // JSON of the last state the host was told
   let pending = false;     // a state message is scheduled for the next frame
@@ -489,6 +491,7 @@ export function createHostBridge({
     flag?.set(profile.hostInput);
     // The host's light/dark picks the theme group: re-apply the look when that moves the theme.
     setHostAppearance(profile.appearance);
+    setScrollHosted(true);
     if (profile.appearance !== appliedAppearance) {
       appliedAppearance = profile.appearance;
       try { if (typeof manager?._applyLook === 'function') manager._applyLook(); } catch { /* a look that cannot apply yet */ }

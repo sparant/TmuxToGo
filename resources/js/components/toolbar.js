@@ -73,6 +73,7 @@ const FIND_LIST_MAX_H = 560;
 const FIND_OVERSCAN = 8;
 import { copyText } from '../clipboard.js';
 import { copyBuffers } from '../copy-buffer-store.js';
+import { onScrollDefaultChange } from '../scroll-default.js';
 import { SCROLL_MODES as SCROLL_ORDER, normalizeScrollMode as normalizeScroll } from '../terminal-unit.js';
 import { MOUSE_MODES as MOUSE_ORDER, normalizeMouseMode as normalizeMouse } from '../mouse-mode.js';
 import { FONT_SIZE_DEFAULT, FONT_SIZE_MIN, FONT_SIZE_MAX, loadFontSize, clampFontSize } from '../font-size.js';
@@ -1971,6 +1972,7 @@ class WebtmuxToolbar extends LitElement {
     // shared 'renderer' pref the terminal reads, so the label is right on first paint.
     this.scrollMode = normalizeScroll(stateStore.section('renderer').scrollMode || '');
     this.mouseMode = normalizeMouse(stateStore.section('renderer').mouseMode || '');
+    onScrollDefaultChange(() => { this.scrollMode = normalizeScroll(stateStore.section('renderer').scrollMode || ''); });
     this.copyMode = false; // focused pane in tmux copy/view mode (SplitManager sets)
     this.readerFocused = false;
     // Read straight from the ring singleton rather than being pushed by the

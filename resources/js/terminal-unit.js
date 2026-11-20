@@ -244,12 +244,13 @@ const FAST_RETRY_WINDOW_MS = 45000;
 
 // Map any stored/legacy value onto a valid mode. The old two-state setting used
 // 'passthrough' for what is now 'app'.
+import { defaultScrollMode, onScrollDefaultChange } from './scroll-default.js';
 export function normalizeScrollMode(m) {
   if (m === 'passthrough') return 'app';
   // Default (unset / unknown) is 'auto+' (adaptive-probe): the smartest mode —
   // full-screen / mouse-tracking apps get the wheel, a plain shell scrolls history,
   // and the ambiguous no-mouse case is probed. Kept in sync with the sidebar mirror.
-  return SCROLL_MODES.includes(m) ? m : 'adaptive-probe';
+  return SCROLL_MODES.includes(m) ? m : defaultScrollMode();
 }
 
 export class TerminalUnit {
@@ -315,6 +316,10 @@ export class TerminalUnit {
     this._unsubState = stateStore.subscribe(() => {
       this.scrollMode = normalizeScrollMode(stateStore.section('renderer').scrollMode);
       this.mouseMode = normalizeMouseMode(stateStore.section('renderer').mouseMode);
+    });
+    // The host profile may arrive after first paint: an unset mode then means 'app'.
+    this._unsubScrollDefault = onScrollDefaultChange(() => {
+      this.scrollMode = normalizeScrollMode(stateStore.section('renderer').scrollMode);
     });
     // adaptive-probe state: per-window cached decision + in-flight probe.
     // A decision may be about a band of rows only (see wheel-probe.js).
@@ -2772,6 +2777,7 @@ export class TerminalUnit {
     this._stopLiveness();    // else a closed region keeps pinging a dead socket forever
     if (this._reconnectTimer) { clearTimeout(this._reconnectTimer); this._reconnectTimer = null; }
     if (this._reviveTimer) { clearTimeout(this._reviveTimer); this._reviveTimer = null; }
+    if (this._unsubScrollDefault) { try { this._unsubScrollDefault(); } catch (e) {} this._unsubScrollDefault = null; }
     if (this._unsubState) { try { this._unsubState(); } catch (e) {} this._unsubState = null; }
     // A gesture in flight holds document-level listeners; the container going away
     // does not take those with it.

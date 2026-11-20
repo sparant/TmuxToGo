@@ -1343,6 +1343,22 @@ async function terminalHostAppearancePart(browser, errors) {
   }
 }
 
+async function terminalScrollDefaultPart(browser, errors) {
+  const label = 'terminal-scroll-default';
+  const { ctx, page } = await newPage(browser, { viewport: { width: 1400, height: 860 } }, {}, errors);
+  // Unset the stored choice (earlier parts wrote one), then let the units and rows re-resolve.
+  await page.evaluate(async () => {
+    const { stateStore } = await import('/js/state-store.js');
+    stateStore.dropSection('renderer');
+  });
+  await sleep(500);
+  const snap = await lastSettings(page);
+  const v = await termView(page);
+  check(`${label}: a hosted page with no stored scroll mode routes the wheel to the program and the row reads The program`,
+    v.scrollMode === 'app' && entryIn(snap, 'terminal.scrollMode')?.value === 'app', JSON.stringify({ unit: v.scrollMode, cur: entryIn(snap, 'terminal.scrollMode')?.value }));
+  await ctx.close();
+}
+
 async function terminalNoHostPart(browser, errors) {
   const label = 'terminal-no-host';
   const { ctx, page } = await newPage(browser, { viewport: { width: 1400, height: 860 } }, null, errors, { host: false });
@@ -1522,7 +1538,7 @@ const PARTS = [exposeClosedPart, exposeBookPart, noHostPart,
   sidebarDeskPart, sidebarBookPart, sidebarClosedPart, sidebarNoHostPart,
   previewDeskPart, previewBookPart, previewNoHostPart,
   toolbarDeskPart, toolbarClosedPart, toolbarNoHostPart,
-  terminalDeskPart, terminalClosedPart, terminalHostAppearancePart, terminalNoHostPart,
+  terminalDeskPart, terminalClosedPart, terminalHostAppearancePart, terminalScrollDefaultPart, terminalNoHostPart,
   tmuxDeskPart, tmuxClosedPart, tmuxNoHostPart];
 
 (async () => {

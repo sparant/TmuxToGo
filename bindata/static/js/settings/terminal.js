@@ -22,11 +22,12 @@ import {
 } from '../term-theme.js';
 import { CANDIDATE_FACES, loadFontFamily } from '../font-family.js';
 import { lookStorage } from '../look-storage.js';
+import { defaultScrollMode } from '../scroll-default.js';
 
 // terminal-unit.js SCROLL_MODES (not importable here: it loads xterm); a test checks
 // the two lists agree.
 export const SCROLL_MODES = Object.freeze(['app', 'buffer', 'adaptive-mode', 'adaptive-probe']);
-const normalizeScroll = (m) => (SCROLL_MODES.includes(m) ? m : 'adaptive-probe');
+const normalizeScroll = (m) => (SCROLL_MODES.includes(m) ? m : defaultScrollMode());
 
 export const MOUSE_OPTIONS = Object.freeze([
   { value: 'app', label: 'The program' },
