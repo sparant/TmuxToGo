@@ -261,6 +261,17 @@
       z-index: 20;
       background: var(--wt-c-10142a, #10142a);
     }
+    /* While the panel is the windows sidebar (or one of its sections) the backdrop is the
+       sidebar's own colour: the sidebar's scrolling box stops above the host's bottom
+       reserve and its shadow paints the reserve, but when the reserve is more than half the
+       region the two do not meet — the gap shows the backdrop, which must read as the panel
+       and not as the terminal. The panel always fills its whole region, content or none. */
+    html[data-wt-panel-region][data-wt-panel="sidebar"] #wt-panel-host,
+    html[data-wt-panel-region][data-wt-panel="windows"] #wt-panel-host,
+    html[data-wt-panel-region][data-wt-panel="marks"] #wt-panel-host,
+    html[data-wt-panel-region][data-wt-panel="clipboard"] #wt-panel-host {
+      background: var(--wt-c-16213e, #16213e);
+    }
     html, body {
       margin: 0;
       padding: 0;
