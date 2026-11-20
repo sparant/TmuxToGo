@@ -23,6 +23,24 @@ export async function copyText(text, { nav = globalThis.navigator, doc = globalT
     }
   }
   if (!doc?.body || !doc.execCommand) return false;
+  // Copying must never move focus: on the iPhone app, blurring xterm's textarea drops the
+  // keyboard (user, 2026-11-19). First try a `copy` event handler that supplies the text,
+  // with nothing selected or focused; only if the browser will not fire it without a
+  // selection, use the throwaway textarea and give focus straight back, synchronously.
+  const prior = doc.activeElement;
+  try {
+    let supplied = false;
+    const onCopy = (e) => {
+      if (!e.clipboardData) return;
+      e.clipboardData.setData('text/plain', s);
+      e.preventDefault();
+      supplied = true;
+    };
+    doc.addEventListener('copy', onCopy, true);
+    let ok = false;
+    try { ok = doc.execCommand('copy'); } finally { doc.removeEventListener('copy', onCopy, true); }
+    if (ok && supplied) return true;
+  } catch (_) { /* fall through */ }
   try {
     const ta = doc.createElement('textarea');
     ta.value = s;
@@ -37,6 +55,9 @@ export async function copyText(text, { nav = globalThis.navigator, doc = globalT
     ta.select();
     const ok = doc.execCommand('copy');
     doc.body.removeChild(ta);
+    if (prior && prior !== doc.body && prior !== doc.activeElement && typeof prior.focus === 'function') {
+      prior.focus({ preventScroll: true });
+    }
     return !!ok;
   } catch (_) {
     return false;

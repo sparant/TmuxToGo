@@ -933,6 +933,27 @@ async function sidebarModeRun(browser, label, opts, touch, profile, errors) {
 // as one paste (bracketed when the shell asked for it) without adding it to the clipboard
 // list, reads the list and the focused view's text, and with pasteToHost gets the page's
 // paste actions as `paste` messages instead of the page pasting.
+async function copyFocusRun(browser, errors) {
+  const label = 'copy-focus';
+  const { ctx, page } = await newPage(browser, { viewport: { width: 402, height: 874 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
+    { fn: fakeHost, arg: { ...CLOSED, hostInput: true } }, errors);
+  await page.goto(URL, { waitUntil: 'domcontentloaded' });
+  await sleep(3500);
+  // The clipboard API refused (no gesture in a WKWebView): copyText takes the legacy path.
+  const r = await page.evaluate(async () => {
+    const { copyText } = await import('/js/clipboard.js');
+    const ta = document.querySelector('.xterm-helper-textarea');
+    ta.focus();
+    const log = [];
+    ta.addEventListener('blur', () => log.push('blur'));
+    const nav = { clipboard: { writeText: () => Promise.reject(new Error('no gesture')) } };
+    const ok = await copyText('copied-text', { nav });
+    return { ok, same: document.activeElement === ta, log };
+  });
+  check(`${label}: copy keeps focus on the terminal's textarea, no blur`, r.same && r.log.length === 0, JSON.stringify(r));
+  await ctx.close();
+}
+
 async function composeRun(browser, errors) {
   const label = 'compose';
   const { ctx, page } = await newPage(browser, { viewport: { width: 402, height: 874 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
@@ -1042,6 +1063,7 @@ async function blockedNoneRun(browser, errors) {
   await additionsRun(browser, errors);
   await blockedNoneRun(browser, errors);
   await composeRun(browser, errors);
+  await copyFocusRun(browser, errors);
   await sidebarModeRun(browser, 'phone', { viewport: { width: 402, height: 874 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }, true, 'floating', errors);
   await sidebarModeRun(browser, 'wide', { viewport: { width: 1400, height: 860 } }, false, 'saved', errors);
   check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
