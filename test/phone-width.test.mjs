@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  NARROW_BELOW, isNarrow, initialSidebarCollapsed, isTouchOnly, helpSpeaksTouch, helpShowsFirstRun,
+  NARROW_BELOW, isNarrow, initialSidebarCollapsed, hostFirstCollapse, isTouchOnly, helpSpeaksTouch, helpShowsFirstRun,
 } from '../resources/js/phone-width.js';
 
 // A matchMedia answering from a fixed set of matching queries.
@@ -55,4 +55,13 @@ test('help shows unasked on first connection except at phone width', () => {
   assert.equal(helpShowsFirstRun(402), false);
   assert.equal(helpShowsFirstRun(1400), true);
   assert.equal(helpShowsFirstRun(820), true);
+});
+
+test('a native host opens on the terminal when nothing is remembered', () => {
+  assert.equal(hostFirstCollapse({ stored: undefined, collapsed: false }), true);
+  assert.equal(hostFirstCollapse({ stored: false, collapsed: false }), false);   // opened on purpose before
+  assert.equal(hostFirstCollapse({ stored: true, collapsed: true }), false);
+  assert.equal(hostFirstCollapse({ stored: undefined, collapsed: true }), false);   // already closed
+  assert.equal(hostFirstCollapse({ stored: undefined, collapsed: false, region: true }), false);   // the panel region's panel
+  assert.equal(hostFirstCollapse({ stored: undefined, collapsed: false, peeking: true }), false);
 });

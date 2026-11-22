@@ -36,7 +36,7 @@ import { isCoarsePointer } from '../touch-bubble.js';
 import { keyHints } from '../key-hints.js';
 import { BOTTOM_BAR_EVENT, loadBottomBar } from '../bottom-bar.js';
 import { settings } from '../settings-registry.js';
-import { initialSidebarCollapsed } from '../phone-width.js';
+import { initialSidebarCollapsed, hostFirstCollapse } from '../phone-width.js';
 import { sidebarForced, showsToggleHint, sidebarPlacement, showsPlacementSwitches } from '../hosted-sidebar.js';
 import { panelFull, placeFull, FullPlacer } from '../full-panels.js';
 import { showsPart, sectionTitle, normalizeSection } from '../sidebar-sections.js';
@@ -1186,6 +1186,15 @@ class WebtmuxSidebar extends LitElement {
   // A host's `sidebar` field changing, or the panel region coming or going, changes which float/pin values apply (hosted-sidebar.js).
   // The host's panelFull (full-panels.js) makes it a full-screen picker outside the region.
   willUpdate(changed) {
+    // The first profile of a native host: open on the terminal, not on this panel (phone-width.js).
+    if (changed.has('hostProfile') && this.hostProfile && !this._hostSeen) {
+      this._hostSeen = true;
+      if (hostFirstCollapse({ stored: clientStore.section('sidebar').collapsed, collapsed: this.collapsed,
+                              region: this.region, peeking: this._peeking })) {
+        this._quietCollapse = true;
+        this.collapsed = true;
+      }
+    }
     if (changed.has('hostProfile') || changed.has('region')) {
       this._applyPlacement();
       this._full = panelFull(this.hostProfile, this.region);
@@ -1306,7 +1315,8 @@ class WebtmuxSidebar extends LitElement {
       // pin a tab opened wide to an open panel after it is narrowed and reloaded.
       const first = changedProperties.get('collapsed') === undefined;
       // Nor does the panel region, which opens and closes it for the host.
-      if (!this._peeking && !first && !this.region) clientStore.patchSection('sidebar', { collapsed: this.collapsed });
+      if (!this._peeking && !first && !this.region && !this._quietCollapse) clientStore.patchSection('sidebar', { collapsed: this.collapsed });
+      this._quietCollapse = false;
       // Keep the toolbar's toggle icon in sync with our collapsed state.
       this.dispatchEvent(new CustomEvent('webtmux-sidebar-collapsed', {
         bubbles: true, composed: true, detail: { collapsed: this.collapsed, peek: this._peeking },

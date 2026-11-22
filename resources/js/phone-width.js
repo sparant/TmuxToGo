@@ -28,6 +28,13 @@ export function initialSidebarCollapsed(stored, width = globalThis.innerWidth) {
   return typeof stored === 'boolean' ? stored : isNarrow(width);
 }
 
+// A native host's first profile arrives after the sidebar has drawn from its width alone.
+// A host opens on the terminal: with nothing of yours stored and the sidebar standing open
+// outside the panel region (where it is the panel), it closes. Not a choice, so not stored.
+export function hostFirstCollapse({ stored, collapsed, region = false, peeking = false } = {}) {
+  return typeof stored !== 'boolean' && collapsed === false && !region && !peeking;
+}
+
 export function isTouchOnly(matchMedia = globalThis.matchMedia) {
   try {
     if (typeof matchMedia !== 'function') return false;
