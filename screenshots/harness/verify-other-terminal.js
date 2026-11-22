@@ -128,6 +128,7 @@ async function newPage(browser, opts, profile, errors) {
 // Everything about the two views, read in one task.
 const look = (page) => page.evaluate(() => {
   const m = window.splitManager;
+  if (!m) return { n: -1, focused: -1, area: null, units: [], wsMade: window.__wsMade, sameWs: false, chooser: false };
   const r = (el) => { const b = el.getBoundingClientRect(); return { x: Math.round(b.left), y: Math.round(b.top), w: Math.round(b.width), h: Math.round(b.height) }; };
   const units = m.units.map((u) => ({
     rect: r(u.region),
@@ -176,9 +177,15 @@ const goTo = (page, id) => page.evaluate((id) => window.splitManager.goToWindow(
 const mainWin = (page) => page.evaluate(() => window.splitManager.units[0]?.layout?.activeWindowId || null);
 const otherWin = (page) => page.evaluate(() => window.splitManager.units[1]?.layout?.activeWindowId || null);
 
-async function boot(page) {
-  await page.goto(URL, { waitUntil: 'domcontentloaded' });
-  await until(() => page.evaluate(() => !!window.splitManager?.units?.[0]?.isConnected?.() && !!window.splitManager.units[0].layout));
+// Up when hello has gone and the main terminal has its first layout (a loaded machine
+// can take a while: wait on those signals, not on a fixed time).
+const isUp = (page) => page.evaluate(() => !!(window.__hostMsgs || []).find((x) => x.type === 'hello')
+  && !!window.splitManager?.units?.[0]?.isConnected?.() && !!window.splitManager.units[0].layout).catch(() => false);
+async function boot(page, reload = false) {
+  if (reload) await page.reload({ waitUntil: 'domcontentloaded', timeout: 60000 });
+  else await page.goto(URL, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  const up = await until(() => isUp(page), 45000);
+  if (!up) console.log('FAIL  page not up within 45 s');
   await sleep(1500);
 }
 
@@ -218,9 +225,7 @@ async function partF(browser, errors) {
     await until(async () => (await mainWin(page)) === W[name]);
     await sleep(500);
   }
-  await page.reload({ waitUntil: 'domcontentloaded' });
-  await until(() => page.evaluate(() => !!window.splitManager?.units?.[0]?.isConnected?.() && !!window.splitManager.units[0].layout));
-  await sleep(1500);
+  await boot(page, true);
   const pickNow = await page.evaluate(() => window.splitManager._pickWindowFor(null)?.id || null);
   check('after the reload the most recent window not on screen is server (so memory is what decides)', pickNow === W['dev:server'], pickNow);
   await cmd(page, 'otherTerminal', { on: true, arrange: 'stacked' });
