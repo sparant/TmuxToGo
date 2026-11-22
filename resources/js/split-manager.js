@@ -107,6 +107,9 @@ import { SOURCE, syncGlows } from './preview-glow.js';
 import { installPreviewDismiss } from './preview-dismiss.js';
 import { pointerOrigin } from './pointer-origin.js';
 import { bindDoubleTap } from './double-tap.js';
+import {
+  OTHER_SECTION, INITIAL_OTHER, nextOtherState, otherPlacement, otherStartWindow, storedOther, normalizeOtherArgs,
+} from './other-terminal.js';
 
 export class SplitManager {
   constructor(container) {
@@ -265,6 +268,12 @@ export class SplitManager {
     // mirrored from the shared one nor into it. It is that section's only writer, so its
     // own copy wins a collision with another client's write (registerMerge).
     this.viewId = pageViewId({ search: globalThis.location?.search || '', hosted: this.hosted });
+    // Two views at most (a native host's profile `views: 'two'`, the phone): the main
+    // terminal and the other terminal (other-terminal.js), and no way to make another.
+    // Read from the host's init profile here, before the saved split is restored (which
+    // then brings back no generic regions); the bridge keeps it current (setViewsCap).
+    this._viewsCap = this.hosted && globalThis.__webtmuxHostInit?.profile?.views === 'two';
+    this._other = { ...INITIAL_OTHER, unit: null };
     this._split = new SplitPersistence(stateStore, viewSection(this.viewId));
     // Whose views keep out of each other's windows: one app instance's (the host's
     // instance id, profile `instance`); none for a plain browser, which is never refused a
@@ -1139,7 +1148,8 @@ export class SplitManager {
       regions: this.units.slice(1).map((u) => this._viewOf(u)),
       primaryWindowId: primary.windowId,
       primarySession: primary.session,
-      tree: toShape(this._unitTree(), (r) => this._unitIndexOf(r)),
+      // Two views at most: the arrangement is the host's (the pose), never restored.
+      tree: this._viewsCap ? null : toShape(this._unitTree(), (r) => this._unitIndexOf(r)),
     };
   }
 
@@ -1704,6 +1714,7 @@ export class SplitManager {
   _mirrorSplitState() {
     const view = this._split.mirror();
     if (!view) return;
+    if (this._viewsCap) { this._applyMainView(view); return; }
     const list = view.regions || [];
     const want = list.length + 1;
     let reshaped = false;
@@ -1760,6 +1771,10 @@ export class SplitManager {
   // (blobs written before it was persisted) leaves the primary on whatever window
   // the base session is showing — the old console-driven behavior.
   _applySplitView(view, { boot = false } = {}) {
+    // Two views at most (the phone): only the main terminal's window is restored. The
+    // saved regions name the other terminal's window (so other views keep out of it);
+    // the other terminal itself is the host's to turn on (otherTerminal).
+    if (this._viewsCap) { this._applyMainView(view, { boot }); return; }
     const list = (view && view.regions) || [];
     if (!boot && !list.length && this.units.length === 1 && !view.primaryWindowId) return;
     this._restoringSplit = true;
@@ -2842,6 +2857,8 @@ export class SplitManager {
     if (unit.primary) this._refreshViews();
     // tmux moved this pane onto a window another view shows: trade after the fact.
     this._swapOnTmuxSwitch(unit);
+    // The other terminal keeps the window it shows (other-terminal.js).
+    this._noteOtherWindow(unit);
     // A view coming back checks the other views once its copy of them is current
     // (_beginViewReturn); a region's own reconnect, on its first layout.
     if (unit.primary && this._viewReturn.layout()) this._runViewReturn();
@@ -4887,6 +4904,9 @@ export class SplitManager {
     // are the same screen, so honouring the session half would put identical content
     // in two views.
     const holder = this._unitShowing(id, u);
+    // The other terminal's parked view holds it (not drawn): the two trade windows, so the
+    // pick lands where the person is looking (other-terminal.js).
+    if (holder && this._isParked(holder)) { this.moveWindowTo(u, id, session); return; }
     if (pickPlan({ holder: !!holder }) === 'focus') { this.focus(holder); holder.terminal?.focus(); return; }
     // Shown in another view (another app window): never twice (_pickInOtherView).
     if (this._shownWindowId(u) !== id && this._pickInOtherView(id, u)) return;
@@ -5860,6 +5880,9 @@ export class SplitManager {
   // that does not know the start window), that one is not counted either, and
   // the view is moved to the one picked (_onUnitLayout).
   splitAdd(dir = ROW, { span = false } = {}) {
+    // Two views at most (the phone): no view is made by hand; the other terminal is the
+    // host's (otherTerminal).
+    if (this._viewsCap) return null;
     const pick = this._pickWindowFor(null);
     const startWindow = pick || { id: 'new', session: this.logicalSession(this.focusedUnit) || '' };
     const unit = this.addUnit({ from: this.focusedView, dir: dir === COL ? COL : ROW, span, startWindow });
@@ -5876,13 +5899,235 @@ export class SplitManager {
   // reached from the keyboard now that ⊞ sits in the folded tools. A preview up is
   // put back first: the split is of the view as it is.
   openSplitChooser() {
-    if (this._mruCycle?.ui) return;
+    if (this._mruCycle?.ui || this._viewsCap) return;
     this.hover?.cancel?.();
     this.splitChooser?.show((this.units?.length || 0) > 1);
   }
 
   closeFocused() {
+    // Two views at most: a live view is never closed by hand (a reader still is).
+    if (this._viewsCap && this.focusedView && !this.readers.includes(this.focusedView)) return;
     if (this.focusedView) this.closeView(this.focusedView);
+  }
+
+  // ---- the other terminal (two views at most: the phone; other-terminal.js) --------
+  //
+  // With the host's profile `views: 'two'` the page has the main terminal and the other
+  // terminal, and nothing else: no view is made or closed by hand (splitAdd, the chords,
+  // the split tool, the region heads' close). The host turns the other one on and off and
+  // says how its pose arranges the two (otherTerminal). The other terminal is a unit like
+  // a split region's (a grouped session of its own, units[1]); off, it is parked — kept
+  // live, not drawn — so on again is instant; `replace` parks the main one instead. Its
+  // window is kept in the view profile's blob (OTHER_SECTION), so a reload or a reconnect
+  // opens it where it was.
+
+  get viewsCapped() { return !!this._viewsCap; }
+
+  // The bridge: the profile's `views` changed. On: any generic region beyond the main
+  // terminal and the other terminal closes. Off: the other terminal goes (the desktop's
+  // generic views are back).
+  setViewsCap(on) {
+    const cap = !!on;
+    if (cap === !!this._viewsCap) return;
+    this._viewsCap = cap;
+    if (cap) {
+      for (const u of this.units.slice(1)) if (u !== this._other.unit) this.closeView(u, { quiet: true });
+    } else {
+      this._otherDrop();
+      this._other = { ...INITIAL_OTHER, unit: null };
+      this._otherApply();
+    }
+    for (const v of this._allViews()) this._paintHead(v);
+    this.toolbar?.requestUpdate?.();
+    try { settings.notify(); } catch { /* the registry is optional */ }
+  }
+
+  // The bridge: whether a panel region is shown now (the `panel` arrangement draws there).
+  setOtherRegion(active) {
+    const a = !!active;
+    if (a === !!this._otherRegion) return;
+    this._otherRegion = a;
+    if (this._other.arrange === 'panel') this._otherApply();
+  }
+
+  // Bridge command otherTerminal { on?, arrange?, window?, session?, away? }. True when
+  // the page took it; false for a bad argument, or when the page is not capped at two.
+  otherTerminal(args) {
+    const a = normalizeOtherArgs(args);
+    if (!a || !this._viewsCap || !this.units[0]) return false;
+    const unit = this._other.unit;
+    this._other = { ...nextOtherState(this._other, a), unit };
+    // A window handed back (the host's other window closed): the other terminal's now.
+    if (a.window) {
+      this._otherRemember(a.window, a.session || '');
+      const holder = this._unitShowing(a.window, null);
+      if (unit && !holder) this._placeWindowIn(unit, a.window, a.session || '');
+    }
+    // Shown in the host's other window: nothing of it here, its window free for that one.
+    if (a.away === true) this._otherDrop();
+    this._otherApply();
+    this._otherChanged();
+    return true;
+  }
+
+  // For the bridge (state.otherTerminal): on (and shown here), how it is arranged, its
+  // window (the one it shows, else the one it will open on), away (in the other window).
+  otherTerminalState() {
+    const o = this._other;
+    const u = o.unit;
+    const win = (u && this._shownWindowId(u)) || o.window || storedOther(stateStore.section(OTHER_SECTION))?.window || null;
+    return { on: !!o.on && !o.away, arrange: o.arrange, window: win, away: !!o.away };
+  }
+
+  // A view kept live and not drawn (the other terminal off, or the main one under
+  // `replace`).
+  _isParked(unit) {
+    return !!unit && !!this._park && this._park.contains(unit.region);
+  }
+
+  // Draw the two as the state says (other-terminal.js otherPlacement).
+  _otherApply() {
+    const main = this.units[0];
+    if (!main) return;
+    const o = this._other;
+    const place = otherPlacement(o, { regionActive: !!this._otherRegion });
+    const want = place.tree !== 'main' || place.panel;
+    if (want && !o.unit) this._otherCreate();
+    const other = o.unit;
+    const visibleBefore = other && !this._isParked(other);
+    let tree;
+    if (!other || place.tree === 'main') tree = leaf(main.region);
+    else if (place.tree === 'other') tree = leaf(other.region);
+    else tree = { dir: place.tree === 'col' ? COL : ROW, kids: [leaf(main.region), leaf(other.region)], sizes: [1, 1] };
+    // A reader pane of ours has no place in the two views' shape: closed (kept as a capture).
+    for (const r of this.readers.filter((x) => !x.host)) this._closeReaderPane(r, { quiet: true });
+    const parked = place.park === 'main' ? main : place.park === 'other' ? other : null;
+    this._setPark(parked);
+    this._setOtherPanel(place.panel ? other : null);
+    this.tree = tree;
+    this._renderLayout();
+    // Who has the focus: under `replace` the one shown; the other one when it has just
+    // come on screen; the main one when the focused one went off screen.
+    const shownNow = other && !this._isParked(other);
+    if (place.tree === 'other') { if (this.focusedUnit !== other) this.focus(other); }
+    else if (shownNow && !visibleBefore) this.focus(other);
+    else if (this._isParked(this.focusedUnit) || !this.units.includes(this.focusedUnit)) this.focus(main);
+    this._refitSoon();
+  }
+
+  // Make the other terminal: on the window it showed last while that window is alive and
+  // no other view shows it, else the most recently used window not on screen (the same
+  // pick a new split gets), else a new window.
+  _otherCreate() {
+    const main = this.units[0];
+    const start = otherStartWindow({
+      remembered: (this._other.window ? { window: this._other.window, session: this._other.session || '' } : null)
+        || storedOther(stateStore.section(OTHER_SECTION)),
+      live: this._liveWindowIds(),
+      occupied: this.occupiedWindowIds(null),
+      pick: this._pickWindowFor(null),
+    }) || { id: 'new', session: this.logicalSession(main) || '' };
+    const unit = this.addUnit({ from: main, dir: ROW, startWindow: start });
+    unit._splitStart = start;
+    if (start.id !== 'new') {
+      unit._targetWindowId = start.id;
+      unit._targetSession = start.session || null;
+      this._otherRemember(start.id, start.session || '');
+    }
+    this._other.unit = unit;
+    return unit;
+  }
+
+  // The other terminal goes (shown in the host's other window, or no cap any more).
+  _otherDrop() {
+    const u = this._other.unit;
+    this._other.unit = null;
+    if (!u || u.primary) return;
+    this._showIn(u, null);
+    if (leaves(this.tree).includes(u.region)) this.tree = removeLeaf(this.tree, u.region);
+    const had = this.focusedUnit === u;
+    this._dropUnit(u);
+    if (had) this.focusedUnit = this.units[0] || null;
+    this._refreshConnection();
+    this._persistSplitState();
+  }
+
+  // Park a view (or none): its region in a box over the split area, the same size, not
+  // drawn and taking no input, so its terminal keeps its size and tmux is not resized.
+  _setPark(unit) {
+    if (!unit) {
+      if (this._park) { this._park.remove(); this._park = null; this.splitRoot.style.position = ''; }
+      return;
+    }
+    if (!this._park) {
+      this._park = document.createElement('div');
+      this._park.className = 'split-park';
+      this._park.style.cssText = 'position:absolute;inset:0;display:flex;visibility:hidden;pointer-events:none;z-index:0;';
+    }
+    this.splitRoot.style.position = 'relative';
+    unit.region.style.flex = '1 1 0';
+    if (this._park.firstChild !== unit.region || this._park.childNodes.length !== 1) this._park.replaceChildren(unit.region);
+  }
+
+  // The other terminal in the panel region (a book split's right pane), or none.
+  _setOtherPanel(unit) {
+    if (!unit) {
+      if (this._otherPanel) { this._otherPanel.remove(); this._otherPanel = null; }
+      return;
+    }
+    if (!this._otherPanel) {
+      this._otherPanel = document.createElement('div');
+      this._otherPanel.id = 'wt-other-panel';
+      this._otherPanel.style.cssText = 'position:fixed;left:var(--wt-panel-x);top:var(--wt-panel-y);width:var(--wt-panel-w);'
+        + 'height:calc(var(--wt-panel-h) - var(--wt-panel-pad-bottom, 0px));z-index:21;display:flex;background:var(--term-bg);';
+      document.body.appendChild(this._otherPanel);
+    }
+    unit.region.style.flex = '1 1 0';
+    if (this._otherPanel.firstChild !== unit.region) this._otherPanel.replaceChildren(unit.region);
+  }
+
+  // Keep the other terminal's window (the view profile's blob), for a reload or a reconnect.
+  _otherRemember(id, session = '') {
+    if (!id || typeof id !== 'string') return;
+    const same = this._other.window === id && (this._other.session || '') === (session || '');
+    this._other.window = id;
+    this._other.session = session || '';
+    if (same && storedOther(stateStore.section(OTHER_SECTION))?.window === id) return;
+    if (this.readOnly || !stateStore.loadedOnce || this.viewId) return;
+    stateStore.patchSection(OTHER_SECTION, { window: id, session: session || '' });
+  }
+
+  // A layout of the other terminal: the window it shows now is the one it keeps.
+  _noteOtherWindow(unit) {
+    if (!unit || unit !== this._other.unit) return;
+    const id = this._shownWindowId(unit);
+    if (!id) return;
+    const before = this._other.window;
+    this._otherRemember(id, unit._targetSession || this.logicalSession(unit) || '');
+    if (before !== id) this._otherChanged();
+  }
+
+  // The state the host sees changed (the installed bridge listens).
+  _otherChanged() {
+    try { window.dispatchEvent(new CustomEvent('webtmux-other-terminal')); } catch { /* no DOM */ }
+  }
+
+  // Two views at most: a saved or mirrored split restores only the main terminal's window.
+  // navigate: move it there now (a mirror); else it is set as a restore its layout applies.
+  _applyMainView(view, { boot = false } = {}) {
+    const main = this.units[0];
+    if (!main || !view?.primaryWindowId) return;
+    const id = view.primaryWindowId;
+    const session = view.primarySession || '';
+    if (boot || !main.layout) { main._restoreWindowId = id; main._restoreSession = session || null; return; }
+    if (main.layout.activeWindowId === id || this._shownWindowId(main) === id) return;
+    this._restoringSplit = true;
+    try {
+      main._suppressAccessIds.add(id);
+      if (!this._placeWindowIn(main, id, session)) main._suppressAccessIds.delete(id);
+    } finally {
+      this._restoringSplit = false;
+    }
   }
 
   // Is the keyboard somewhere that owns Escape/Enter itself — the sidebar (it runs
@@ -6061,7 +6306,7 @@ export class SplitManager {
     // Moving a region out of the document blurs its terminal; give the keyboard back.
     const f = this.focusedView;
     const hadFocus = f?.region?.contains(document.activeElement);
-    this.splitRoot.replaceChildren(...(top ? [top] : []));
+    this.splitRoot.replaceChildren(...(top ? [top] : []), ...(this._park ? [this._park] : []));
     if (hadFocus) f.terminal?.focus();
     this._syncSplitClass();
     this._refitSoon();
@@ -6083,7 +6328,8 @@ export class SplitManager {
     if (!reader) head.label = win ? windowTitle(this.logicalSession(unit), win.index, win.name) : '';
     // The last pane can't close (closeView), so a live view's strip doesn't offer
     // to; a reader's always can — in the last pane, that shows the window again.
-    head.closable = reader || this.units.length > 1;
+    // Two views at most (the phone): no live view closes by hand.
+    head.closable = reader || (!this._viewsCap && this.units.length > 1);
     // The window's stoplight and time-in-state, from the same server-wide maps the
     // recents tabs read (falling back to this view's own session copy).
     const w = this._work;
@@ -6277,6 +6523,12 @@ export class SplitManager {
         return;
       }
       if (!ev.ctrlKey || !ev.altKey || ev.metaKey) return;
+      // Two views at most (the phone, profile views 'two'): the chords that make a view
+      // do nothing (⌃⌥⏎, ⌃⌥%, ⌃⌥", the chooser ⌃⌥V), and reach no terminal either.
+      if (this._viewsCap && (['Enter', 'KeyV'].includes(ev.code) || (ev.shiftKey && (ev.code === 'Digit5' || ev.code === 'Quote')))) {
+        ev.preventDefault(); ev.stopPropagation();
+        return;
+      }
       // tmux's shifted keys, matched by physical key so they work on any layout's
       // shift row: % splits left | right and " splits top / bottom, as tmux's own
       // split-window does; & kills the window. Checked before the switch because

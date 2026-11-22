@@ -4690,6 +4690,8 @@ class WebtmuxToolbar extends LitElement {
       case 'tray.findMarks':
         return this._pinChip();
       case 'tools.split':
+        // Two views at most (a host's profile views 'two'): no view is made by hand.
+        if (this.manager?.viewsCapped) return '';
         return html`
         <span class="split-wrap">
           <button

@@ -129,6 +129,9 @@ export const TOOLS = Object.freeze([
       form: 'split',
       help: 'Split the focused view, or add a view across the whole screen.',
       options: splitOptions,
+      // Not there while the page is capped at two views (a host's profile views 'two', the
+      // phone): the second view is the host's other terminal, never made by hand.
+      present: (deps) => !mOf(deps)?.viewsCapped,
       run: call((deps, value) => {
         const m = mOf(deps);
         if (value === undefined) {

@@ -162,6 +162,12 @@ export const VIEW_RETURN_FEATURE = 'viewReturn';
 export const VIEW_AWAY_FEATURE = 'viewAway';
 export const VIEW_SWAP_FEATURE = 'viewSwap';
 export const VIEW_COMMANDS = Object.freeze(['setAway', 'viewsAway']);
+// With the other terminal (other-terminal.js): the profile field `views` ('two': the main
+// terminal and the other terminal, and no way to make another view), the command
+// otherTerminal { on?, arrange?, window?, session?, away? } and state.otherTerminal
+// { on, arrange, window, away }. README § Host bridge, "The other terminal".
+export const OTHER_TERMINAL_FEATURE = 'otherTerminal';
+export const OTHER_TERMINAL_COMMANDS = Object.freeze(['otherTerminal']);
 // With a compose source: the feature and its command (getClips, getClip, getViewText,
 // profile.pasteToHost and the `paste` message come with it).
 export const COMPOSE_FEATURE = 'compose';
@@ -241,8 +247,11 @@ function rect(r) {
 //
 // `handles` (the names the registry's tools declare as `hostHandles`, with a registry)
 // adds the field hostHandles: the named ones that are known, each once, in that order.
-export function normalizeProfile(p, settingsGroups = null, { views = false, compose = false, hostFind = false, hostExposeFilter = false, handles = null } = {}) {
+export function normalizeProfile(p, settingsGroups = null, { views = false, compose = false, hostFind = false, hostExposeFilter = false, handles = null, twoViews = false } = {}) {
   const out = normalizeProfileV2(p);
+  // `twoViews` (the page has the other terminal) adds the field views: 'two' caps the page
+  // at the main terminal and the other terminal; anything else is null (generic views).
+  if (twoViews) out.views = isObj(p) && p.views === 'two' ? 'two' : null;
   if (views) out.focusView = isObj(p) && p.focusView === true;
   // The host's instance id (scope of the one-window-one-view rule; view-identity.js
   // pageScope): kept when well formed, else null (the page then uses one scope per host).
@@ -364,7 +373,7 @@ export function findHandler(win) {
 export function createHostBridge({
   handler, init = null, schedule = (fn) => setTimeout(fn, 16), root = null, panels = null, input = null, flag = hostInput,
   settings = null, theme = null, views = null, compose = false, hostFind = false, hostExposeFilter = false,
-  vp = pageViewProfile,
+  vp = pageViewProfile, otherTerminal = false,
 }) {
   let manager = null;
   // The registry's group ids, or null without a registry (no hostSettings field then).
@@ -378,7 +387,9 @@ export function createHostBridge({
   const composeOn = compose === true;
   const findOn = hostFind === true;
   const exFilterOn = hostExposeFilter === true;
-  let profile = normalizeProfile(isObj(init) ? init.profile : null, settingsGroups, { views: viewsOn, compose: composeOn, hostFind: findOn, hostExposeFilter: exFilterOn, handles });
+  const otherOn = otherTerminal === true;
+  const profileOpts = { views: viewsOn, compose: composeOn, hostFind: findOn, hostExposeFilter: exFilterOn, handles, twoViews: otherOn };
+  let profile = normalizeProfile(isObj(init) ? init.profile : null, settingsGroups, profileOpts);
   // The state, with the views' counts when there is a views source (state.views).
   const stateNow = () => {
     const st = readState(manager, panels, input);
@@ -392,6 +403,12 @@ export function createHostBridge({
       let f = null;
       try { f = typeof manager?.hostFindState === 'function' ? manager.hostFindState() : null; } catch { f = null; }
       st.find = isObj(f) ? copy(f) : null;
+    }
+    // Feature otherTerminal: the other terminal (other-terminal.js).
+    if (otherOn) {
+      let o = null;
+      try { o = typeof manager?.otherTerminalState === 'function' ? manager.otherTerminalState() : null; } catch { o = null; }
+      st.otherTerminal = isObj(o) ? copy(o) : null;
     }
     // Feature hostExposeFilter: Exposé's filter as the host types it.
     if (exFilterOn) {
@@ -504,6 +521,15 @@ export function createHostBridge({
     if (settingsGroups && manager?.sidebar) manager.sidebar.hostSettings = profile.hostSettings;
     if (settingsGroups && manager?.pip) manager.pip.hostSettings = profile.hostSettings;
     if (settingsGroups && manager?.toolbar) manager.toolbar.hostSettings = profile.hostSettings;
+    // Feature otherTerminal: two views at most while the profile says so, and whether a
+    // panel region is there for the `panel` arrangement.
+    if (otherOn && manager) {
+      try {
+        manager.setViewsCap?.(profile.views === 'two');
+        manager.setOtherRegion?.(panels ? panels.panel !== null : false);
+      } catch { /* the page must not break on a layout it cannot apply yet */ }
+      scheduleState();
+    }
     // An open full-screen panel is placed again for the new profile (full-panels.js).
     try { globalThis.dispatchEvent?.(new CustomEvent('webtmux-full-layout')); } catch { /* no DOM */ }
     syncFocus();
@@ -555,6 +581,16 @@ export function createHostBridge({
     schedule(flush);
   };
 
+  // Feature otherTerminal: the other terminal drawn in the panel region gives way to a panel
+  // shown there by any route (the host's showPanel, the page's own chord): it goes off.
+  const otherYields = () => {
+    if (!otherOn || !manager || !panels || typeof manager.otherTerminalState !== 'function') return;
+    let o = null;
+    try { o = manager.otherTerminalState(); } catch { return; }
+    const panel = panels.panel;
+    if (o?.on && o.arrange === 'panel' && panel !== null && panel !== 'none') manager.otherTerminal({ on: false });
+  };
+
   const announce = () => {
     if (announced) return;
     announced = true;
@@ -566,7 +602,8 @@ export function createHostBridge({
     const hello = {
       type: 'hello', bridge: BRIDGE_VERSION,
       commands: [...COMMANDS, ...(settings ? SETTINGS_COMMANDS : []), ...(composeOn ? COMPOSE_COMMANDS : []), ...(viewsOn ? VIEW_COMMANDS : []),
-        ...(findOn ? HOST_FIND_COMMANDS : []), ...(exFilterOn ? HOST_EXPOSE_FILTER_COMMANDS : [])],
+        ...(findOn ? HOST_FIND_COMMANDS : []), ...(exFilterOn ? HOST_EXPOSE_FILTER_COMMANDS : []),
+        ...(otherOn ? OTHER_TERMINAL_COMMANDS : [])],
     };
     hello.features = FEATURES.filter((f) => panels || !PANEL_FEATURES.includes(f));
     if (settings) hello.features.push(SETTINGS_FEATURE, OPEN_SETTINGS_FEATURE, HOST_HANDLES_FEATURE);
@@ -579,6 +616,7 @@ export function createHostBridge({
     if (composeOn) hello.features.push(COMPOSE_FEATURE);
     if (findOn) hello.features.push(HOST_FIND_FEATURE);
     if (exFilterOn) hello.features.push(HOST_EXPOSE_FILTER_FEATURE);
+    if (otherOn) hello.features.push(OTHER_TERMINAL_FEATURE);
     if (viewsOn) {
       hello.features.push(VIEWS_FEATURE, VIEW_RETURN_FEATURE, VIEW_AWAY_FEATURE, VIEW_SWAP_FEATURE);
       hello.view = typeof manager?.viewId === 'string' ? manager.viewId : null;
@@ -628,7 +666,7 @@ export function createHostBridge({
     // actually drew and the profile is already applied when the host hears from us.
     attach(m) {
       manager = m;
-      panels?.attach(m, scheduleState);
+      panels?.attach(m, () => { otherYields(); scheduleState(); });
       // The registry reads the manager (current, applies) and the panel region's
       // panel; any change it hears of is checked on the next frame.
       if (settings) {
@@ -670,7 +708,7 @@ export function createHostBridge({
     // non-object.
     setProfile(p) {
       if (!isObj(p)) return false;
-      profile = normalizeProfile(p, settingsGroups, { views: viewsOn, compose: composeOn, hostFind: findOn, hostExposeFilter: exFilterOn, handles });
+      profile = normalizeProfile(p, settingsGroups, profileOpts);
       applyProfile();
       // Echo what was applied (never before hello, which carries the profile itself).
       if (announced) post({ type: 'profile', profile: copy(profile), layout: layoutEcho() });
@@ -918,6 +956,19 @@ export function createHostBridge({
         case 'exposeFilterClose':
           if (!exFilterOn || typeof manager.expose?.hostFilterClose !== 'function') return false;
           return manager.expose.hostFilterClose() === true;
+        // Feature otherTerminal: the other terminal on or off, how the pose arranges it,
+        // a window handed back, or away (shown in the host's other window). Only while the
+        // profile caps the page at two views. `panel` empties the panel region for it.
+        case 'otherTerminal': {
+          if (!otherOn || !isObj(args) || typeof manager.otherTerminal !== 'function' || profile.views !== 'two') return false;
+          let arrange = args.arrange;
+          if (arrange === undefined) { try { arrange = manager.otherTerminalState?.()?.arrange; } catch { arrange = undefined; } }
+          if (args.on === true && arrange === 'panel' && panels && panels.panel !== null && panels.panel !== 'none') panels.show('none');
+          manager.setOtherRegion?.(panels ? panels.panel !== null : false);
+          const ok = manager.otherTerminal(args) === true;
+          if (ok) scheduleState();
+          return ok;
+        }
         case 'pasteDraft':
           // Feature compose: the host's draft as one paste into the focused pane (the
           // paste path's rules; the clipboard list is not told).
@@ -1076,7 +1127,11 @@ export function installHostBridge(win = globalThis) {
     hostFind: true,
     // Exposé's filter typed in the host's field (WebtmuxExpose hostFilter*).
     hostExposeFilter: true,
+    // The other terminal and the two-views cap (SplitManager otherTerminal, setViewsCap).
+    otherTerminal: true,
   });
+  // The other terminal changed (on, off, its window): the state follows.
+  win.addEventListener?.('webtmux-other-terminal', () => bridge.overlayChanged());
   // A look applied (split-manager.js _applyLook: the menu, setSetting, the storage
   // event below, or a look change from another device of this view profile, which
   // split-manager.js _followLook applies) may have changed the theme.

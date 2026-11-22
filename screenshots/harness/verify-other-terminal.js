@@ -1,0 +1,446 @@
+// Verification driver: the other terminal (resources/js/other-terminal.js, SplitManager
+// "the other terminal", host-bridge.js command otherTerminal and profile field views),
+// driven through the host bridge the way the iPhone app drives it. Chromium and WebKit.
+//
+// A fake native host (window.webkit.messageHandlers.webtmuxHost, recording every message)
+// gives the page the closed phone's profile (recents only, all four controls hosted,
+// 382×678 with touch) with views 'two'. A wrapper on WebSocket counts every socket made.
+//
+// Part F — first use and memory (Chromium, on a fresh tmux server):
+//   • after visits to server, build and editor (editor shown), turning the other terminal
+//     on opens it on build: the most recent window not on screen;
+//   • moved to tests, its window is in the view profile's blob in tmux
+//     (@wt_state_iphone-default, section otherTerminal) and in state.otherTerminal;
+//   • the main terminal then visits server and editor again (server is now the most
+//     recent window not on screen), the page is reloaded, and the other terminal turned on
+//     opens on tests, the one it remembers.
+//
+// Part N — no way to make a third view (each browser):
+//   • hello lists the feature otherTerminal and the command; the profile echo has views
+//     'two'; the settings snapshot has no tools.split and runAction('tools.split') answers
+//     false; with the full toolbar the tools tray has no split button;
+//   • ⌃⌥⏎, ⌃⌥%, ⌃⌥", ⌃⌥V (the chooser stays shut), ⌃⌥⌫ and ⌃⌥X make or close no view, with
+//     the other terminal off and with it on (stacked); a split-pick from the chooser, the
+//     path every split menu and drag ends in, makes none; no region head offers close;
+//   • the desktop is unchanged: the same page with a profile without views gets the split
+//     button back and ⌃⌥⏎ splits (then the new view is closed with ⌃⌥X).
+//
+// Part A — each arrangement, switching instant (each browser):
+//   • replace: on, the other view fills the split area and has the focus, the main view is
+//     parked (in the page, not drawn, its socket open, its size kept); off, the reverse;
+//     three more flips; through it all no socket is made, closed or replaced, both stay
+//     open, and neither terminal's columns and rows change; the switch is done when the
+//     command returns (the boxes are measured in the same task);
+//   • stacked: the two top and bottom, half each, inside the split area; a tap on each
+//     focuses it; off parks the other and the main fills the area;
+//   • sideBySide: left and right, half each;
+//   • state.otherTerminal says on and the arrangement each time;
+//   • panel (a book split: a panel region on the right, the toolbar row in it): on, the
+//     other view fills the panel region under the row, the main view stays on the terminal
+//     side, the region shows no panel; showPanel('windows') puts the sidebar there and the
+//     other terminal goes off (parked), state on false; away closes it and its socket.
+//
+// BREAK=cap serves the page with the two-views cap ignored (host-bridge.js does not pass
+// it on, split-manager.js does not read it at boot): part N must fail. BREAK=other serves
+// host-bridge.js answering false to otherTerminal: parts F and A must fail.
+// Run exactly like run.sh does, with DRIVER=verify-other-terminal.js.
+const { chromium, webkit } = require('playwright');
+const { execFileSync } = require('child_process');
+const { stateOption } = require('./state-option.js');
+
+const URL = 'http://localhost:8090/';
+const SOCK = '/tmp/wt.sock';
+const tmux = (...args) => execFileSync('tmux', ['-u', '-S', SOCK, ...args], { encoding: 'utf8' });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const results = [];
+let tag = '';
+function check(name, ok, detail = '') {
+  results.push({ name: `${tag}${name}`, ok });
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${tag}${name}${detail ? ' — ' + detail : ''}`);
+}
+setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 900000).unref();
+
+const Z = { top: 0, right: 0, bottom: 0, left: 0 };
+const PHONE = { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'sidebar'], insets: Z, hostInput: true, sidebar: 'floating', views: 'two' };
+
+const fakeHost = (profile) => {
+  window.__hostMsgs = [];
+  window.webkit = { messageHandlers: { webtmuxHost: {
+    postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))),
+  } } };
+  if (profile) window.__webtmuxHostInit = { v: 1, profile };
+  // Count every socket the page makes.
+  const W = window.WebSocket;
+  window.__wsMade = 0;
+  window.WebSocket = class extends W { constructor(...a) { super(...a); window.__wsMade++; } };
+};
+
+const msgs = (page) => page.evaluate(() => window.__hostMsgs || []);
+const lastState = async (page) => {
+  const all = await msgs(page);
+  for (let i = all.length - 1; i >= 0; i--) if (all[i].type === 'state' || all[i].type === 'hello') return all[i].state;
+  return null;
+};
+async function stateUntil(page, pred, ms = 5000) {
+  const t0 = Date.now();
+  let s = null;
+  while (Date.now() - t0 < ms) {
+    s = await lastState(page);
+    if (s && pred(s)) return s;
+    await sleep(100);
+  }
+  return s;
+}
+async function until(fn, ms = 8000) {
+  const t0 = Date.now();
+  let v = null;
+  while (Date.now() - t0 < ms) {
+    v = await fn();
+    if (v) return v;
+    await sleep(150);
+  }
+  return v;
+}
+const cmd = (page, name, args) => page.evaluate(([n, a]) => window.webtmuxHost?.command(n, a), [name, args]);
+const setProfile = (page, p) => page.evaluate((p) => window.webtmuxHost?.setProfile(p), p);
+
+async function newPage(browser, opts, profile, errors) {
+  const ctx = await browser.newContext({ httpCredentials: { username: 'wt', password: 'wt' }, ...opts });
+  const swap = async (glob, pairs) => ctx.route(glob, async (route) => {
+    const res = await route.fetch();
+    let body = await res.text();
+    for (const [from, to] of pairs) body = body.replace(from, to);
+    await route.fulfill({ response: res, body });
+  });
+  if (process.env.BREAK === 'cap') {
+    await swap('**/js/host-bridge.js', [["manager.setViewsCap?.(profile.views === 'two');", '']]);
+    await swap('**/js/split-manager.js', [["globalThis.__webtmuxHostInit?.profile?.views === 'two'", 'false']]);
+  }
+  if (process.env.BREAK === 'other') {
+    await swap('**/js/host-bridge.js', [["if (!otherOn || !isObj(args) || typeof manager.otherTerminal !== 'function'", 'if (true || !otherOn || !isObj(args)']]);
+  }
+  await ctx.addInitScript(fakeHost, profile);
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => errors.push(String(e)));
+  return { ctx, page };
+}
+
+// Everything about the two views, read in one task.
+const look = (page) => page.evaluate(() => {
+  const m = window.splitManager;
+  const r = (el) => { const b = el.getBoundingClientRect(); return { x: Math.round(b.left), y: Math.round(b.top), w: Math.round(b.width), h: Math.round(b.height) }; };
+  const units = m.units.map((u) => ({
+    rect: r(u.region),
+    term: r(u.region.querySelector('.region-term') || u.region),
+    hidden: getComputedStyle(u.region).visibility === 'hidden',
+    inDoc: document.contains(u.region),
+    inPanel: !!u.region.closest('#wt-other-panel'),
+    parked: !!u.region.closest('.split-park'),
+    open: u.ws?.readyState === 1,
+    cols: u.terminal?.cols, rows: u.terminal?.rows,
+    win: u.layout?.activeWindowId || null,
+    closable: !!u.head?.closable,
+    closeBtn: !!u.head?.renderRoot?.querySelector('.tbtn.close'),
+  }));
+  return {
+    n: m.units.length,
+    focused: m.units.indexOf(m.focusedUnit),
+    area: r(m.splitRoot),
+    units,
+    wsMade: window.__wsMade,
+    sameWs: Array.isArray(window.__ws0) && window.__ws0.length === m.units.length && m.units.every((u, i) => u.ws === window.__ws0[i]),
+    chooser: !!m.splitChooser?.open,
+  };
+});
+const keepWs = (page) => page.evaluate(() => { window.__ws0 = window.splitManager.units.map((u) => u.ws); });
+// Run a command and measure in the same task: the switch is done when it returns.
+const cmdLook = (page, args) => page.evaluate((a) => {
+  const ok = window.webtmuxHost.command('otherTerminal', a);
+  const m = window.splitManager;
+  const vis = m.units.map((u) => getComputedStyle(u.region).visibility !== 'hidden' && document.contains(u.region) && u.region.getBoundingClientRect().width > 0);
+  return { ok, vis, focused: m.units.indexOf(m.focusedUnit) };
+}, args);
+
+const near = (a, b, tol = 3) => Math.abs(a - b) <= tol;
+const inside = (a, b, tol = 2) => a.x >= b.x - tol && a.y >= b.y - tol && a.x + a.w <= b.x + b.w + tol && a.y + a.h <= b.y + b.h + tol;
+
+function windowIds() {
+  const ids = {};
+  for (const line of tmux('list-windows', '-a', '-F', '#{window_id} #{session_name}:#{window_name}').trim().split('\n')) {
+    const [id, name] = line.split(' ');
+    ids[name] = id;
+  }
+  return ids;
+}
+const goTo = (page, id) => page.evaluate((id) => window.splitManager.goToWindow(id), id);
+const mainWin = (page) => page.evaluate(() => window.splitManager.units[0]?.layout?.activeWindowId || null);
+const otherWin = (page) => page.evaluate(() => window.splitManager.units[1]?.layout?.activeWindowId || null);
+
+async function boot(page) {
+  await page.goto(URL, { waitUntil: 'domcontentloaded' });
+  await until(() => page.evaluate(() => !!window.splitManager?.units?.[0]?.isConnected?.() && !!window.splitManager.units[0].layout));
+  await sleep(1500);
+}
+
+// ---- part F: first use, and the window remembered across a reload ------------------
+
+async function partF(browser, errors) {
+  tag = 'F: ';
+  const W = windowIds();
+  const { ctx, page } = await newPage(browser, { viewport: { width: 382, height: 678 }, isMobile: true, hasTouch: true }, PHONE, errors);
+  await boot(page);
+  for (const name of ['dev:server', 'dev:build', 'dev:editor']) {
+    await goTo(page, W[name]);
+    await until(async () => (await mainWin(page)) === W[name]);
+    await sleep(500);
+  }
+  check('the main terminal shows editor after visits to server, build, editor', (await mainWin(page)) === W['dev:editor'], await mainWin(page));
+  const ok = await cmd(page, 'otherTerminal', { on: true, arrange: 'stacked' });
+  await until(async () => (await otherWin(page)) !== null);
+  await sleep(800);
+  check('first use opens on the most recent window not on screen (build)', ok === true && (await otherWin(page)) === W['dev:build'],
+    JSON.stringify({ ok, other: await otherWin(page), want: W['dev:build'] }));
+  // Move the other terminal to tests.
+  await page.evaluate(() => window.splitManager.focus(window.splitManager.units[1]));
+  await goTo(page, W['dev:tests']);
+  await until(async () => (await otherWin(page)) === W['dev:tests']);
+  const s = await stateUntil(page, (st) => st.otherTerminal?.window === W['dev:tests']);
+  check('moved to tests: state.otherTerminal says so', s?.otherTerminal?.window === W['dev:tests'], JSON.stringify(s?.otherTerminal));
+  const kept = await until(() => {
+    const raw = tmux('show-options', '-gqv', stateOption({ hosted: true }));
+    try { return JSON.parse(raw)?.otherTerminal?.window === W['dev:tests'] ? raw : null; } catch { return null; }
+  });
+  check('…and the view profile blob in tmux keeps it (section otherTerminal)', !!kept);
+  // The main terminal makes server the most recent window not on screen.
+  await page.evaluate(() => window.splitManager.focus(window.splitManager.units[0]));
+  for (const name of ['dev:server', 'dev:editor']) {
+    await goTo(page, W[name]);
+    await until(async () => (await mainWin(page)) === W[name]);
+    await sleep(500);
+  }
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await until(() => page.evaluate(() => !!window.splitManager?.units?.[0]?.isConnected?.() && !!window.splitManager.units[0].layout));
+  await sleep(1500);
+  const pickNow = await page.evaluate(() => window.splitManager._pickWindowFor(null)?.id || null);
+  check('after the reload the most recent window not on screen is server (so memory is what decides)', pickNow === W['dev:server'], pickNow);
+  await cmd(page, 'otherTerminal', { on: true, arrange: 'stacked' });
+  await until(async () => (await otherWin(page)) !== null);
+  await sleep(800);
+  check('after a reload the other terminal opens on tests, the window it remembers', (await otherWin(page)) === W['dev:tests'],
+    JSON.stringify({ other: await otherWin(page), want: W['dev:tests'] }));
+  await ctx.close();
+}
+
+// ---- part N: no way to make a third view; the desktop unchanged ---------------------
+
+const chords = [
+  ['Control+Alt+Enter', '⌃⌥⏎'], ['Control+Alt+Shift+Digit5', '⌃⌥%'], ["Control+Alt+Shift+Quote", '⌃⌥"'],
+  ['Control+Alt+KeyV', '⌃⌥V'], ['Control+Alt+Backspace', '⌃⌥⌫'], ['Control+Alt+KeyX', '⌃⌥X'],
+];
+
+async function partN(browser, name, errors) {
+  tag = `N/${name}: `;
+  const { ctx, page } = await newPage(browser, { viewport: { width: 382, height: 678 }, isMobile: true, hasTouch: true }, PHONE, errors);
+  await boot(page);
+  const hello = (await msgs(page)).find((x) => x.type === 'hello');
+  check('hello lists otherTerminal (feature and command) and echoes views two',
+    hello?.features?.includes('otherTerminal') && hello?.commands?.includes('otherTerminal') && hello?.profile?.views === 'two',
+    JSON.stringify({ f: hello?.features?.includes('otherTerminal'), v: hello?.profile?.views }));
+  const snap = await page.evaluate(() => window.webtmuxHost.getSettings());
+  const hasSplit = !!snap?.entries?.find?.((e) => e.id === 'tools.split') || !!(snap?.entries && snap.entries['tools.split']);
+  check('the settings snapshot has no tools.split', !!snap && !hasSplit);
+  check("runAction('tools.split') answers false and makes no view",
+    (await cmd(page, 'runAction', { id: 'tools.split', value: 'row' })) === false && (await look(page)).n === 1);
+
+  const tryAll = async (want, when) => {
+    for (const [keys, label] of chords) {
+      await page.evaluate(() => window.splitManager.units[0].terminal.focus());
+      await page.keyboard.press(keys);
+      await sleep(250);
+      const L = await look(page);
+      check(`${label} ${when}: still ${want} view(s), no chooser`, L.n === want && !L.chooser, JSON.stringify({ n: L.n, chooser: L.chooser }));
+      if (L.chooser) await page.keyboard.press('Escape');
+    }
+    const picked = await page.evaluate(() => {
+      const m = window.splitManager;
+      m.splitChooser.dispatchEvent(new CustomEvent('split-pick', { detail: { dir: 'row', span: false } }));
+      return { add: m.splitAdd('col'), n: m.units.length };
+    });
+    check(`a split pick and splitAdd ${when} make no view`, picked.add === null && picked.n === want, JSON.stringify(picked));
+  };
+  await tryAll(1, 'with the other terminal off');
+  await cmd(page, 'otherTerminal', { on: true, arrange: 'stacked' });
+  await until(() => page.evaluate(() => !!window.splitManager.units[1]?.isConnected?.()));
+  await sleep(600);
+  await tryAll(2, 'with it on (stacked)');
+  const L = await look(page);
+  check('no region head offers close', L.units.every((u) => !u.closable && !u.closeBtn), JSON.stringify(L.units.map((u) => [u.closable, u.closeBtn])));
+
+  // The full toolbar's tools tray, capped and not.
+  const trayHasSplit = async () => {
+    await cmd(page, 'toggleTools');
+    await sleep(500);
+    const has = await page.evaluate(() => !!window.splitManager.toolbar.renderRoot.querySelector('[data-tool="tools.split"]'));
+    await cmd(page, 'toggleTools');
+    await sleep(300);
+    return has;
+  };
+  await cmd(page, 'otherTerminal', { on: false });
+  await setProfile(page, { views: 'two' });
+  await sleep(500);
+  check('the full toolbar, capped: the tools tray has no split button', (await trayHasSplit()) === false);
+  // The desktop: no views field.
+  await setProfile(page, {});
+  await sleep(500);
+  check('without views: the split button is back', (await trayHasSplit()) === true);
+  const snap2 = await page.evaluate(() => window.webtmuxHost.getSettings());
+  check('without views: tools.split is in the snapshot again', !!snap2?.entries?.find?.((e) => e.id === 'tools.split'));
+  const n0 = (await look(page)).n;
+  await page.evaluate(() => window.splitManager.units[0].terminal.focus());
+  await page.keyboard.press('Control+Alt+Enter');
+  const n1 = await until(async () => { const n = (await look(page)).n; return n > n0 ? n : null; }, 3000);
+  check('without views: ⌃⌥⏎ splits as on the desktop', n1 === n0 + 1, `${n0} -> ${n1}`);
+  await sleep(800);
+  await page.keyboard.press('Control+Alt+KeyX');
+  const n2 = await until(async () => { const n = (await look(page)).n; return n === n0 ? n : null; }, 3000);
+  check('without views: ⌃⌥X closes it again', n2 === n0, `${n2}`);
+  await ctx.close();
+}
+
+// ---- part A: each arrangement, both sockets live ------------------------------------
+
+async function partA(browser, name, errors) {
+  tag = `A/${name}: `;
+  const { ctx, page } = await newPage(browser, { viewport: { width: 382, height: 678 }, isMobile: true, hasTouch: true }, PHONE, errors);
+  await boot(page);
+
+  // replace
+  let r = await cmdLook(page, { on: true, arrange: 'replace' });
+  check('replace on answers true; when it returns the other view is shown and focused, the main one not',
+    r.ok === true && r.vis[1] === true && r.vis[0] === false && r.focused === 1, JSON.stringify(r));
+  await until(() => page.evaluate(() => !!window.splitManager.units[1]?.isConnected?.() && !!window.splitManager.units[1].layout));
+  await sleep(1200);
+  let s = await stateUntil(page, (st) => st.otherTerminal?.on === true && st.otherTerminal.arrange === 'replace');
+  check('state.otherTerminal: on, replace, with its window', s?.otherTerminal?.on === true && s.otherTerminal.arrange === 'replace' && /^@/.test(s.otherTerminal.window || ''),
+    JSON.stringify(s?.otherTerminal));
+  let L = await look(page);
+  check('the other view fills the split area; the main view is parked, in the page, not drawn, its socket open',
+    L.n === 2 && near(L.units[1].rect.w, L.area.w) && near(L.units[1].rect.h, L.area.h) && L.units[0].parked && L.units[0].hidden && L.units[0].inDoc
+    && L.units[0].open && L.units[1].open, JSON.stringify(L));
+  check('the parked view keeps the size of the area (nothing re-fits)', near(L.units[0].rect.w, L.area.w) && near(L.units[0].rect.h, L.area.h), JSON.stringify(L.units[0].rect));
+  await keepWs(page);
+  const made = L.wsMade;
+  const sizes = L.units.map((u) => `${u.cols}x${u.rows}`).join(',');
+  let flipsOk = true;
+  const flips = [];
+  for (let i = 0; i < 4; i++) {
+    const on = i % 2 === 1;
+    r = await cmdLook(page, { on });
+    const want = on ? [false, true] : [true, false];
+    const good = r.ok && r.vis[0] === want[0] && r.vis[1] === want[1] && r.focused === (on ? 1 : 0);
+    flips.push({ on, ...r });
+    if (!good) flipsOk = false;
+    await sleep(300);
+  }
+  check('four flips: each done when the command returns, the shown one focused', flipsOk, JSON.stringify(flips));
+  await sleep(1500);
+  L = await look(page);
+  check('through the flips no socket was made or replaced and both are open (no reconnect)',
+    L.wsMade === made && L.sameWs && L.units.every((u) => u.open), JSON.stringify({ made, now: L.wsMade, same: L.sameWs }));
+  check("neither terminal's columns and rows changed", L.units.map((u) => `${u.cols}x${u.rows}`).join(',') === sizes, `${sizes} -> ${L.units.map((u) => `${u.cols}x${u.rows}`).join(',')}`);
+  check('off: the main view fills the area, the other parked', !L.units[0].hidden && near(L.units[0].rect.h, L.area.h) && L.units[1].parked && L.units[1].hidden, JSON.stringify(L.units.map((u) => [u.parked, u.hidden])));
+
+  // stacked
+  r = await cmdLook(page, { on: true, arrange: 'stacked' });
+  await sleep(400);
+  L = await look(page);
+  const [a, b] = L.units.map((u) => u.rect);
+  check('stacked: both shown, main on top, the other below, half each, inside the area',
+    r.ok && r.vis[0] && r.vis[1] && a.y < b.y && a.y + a.h <= b.y + 2 && near(a.h, b.h, 6) && near(a.w, L.area.w) && near(b.w, L.area.w) && inside(a, L.area) && inside(b, L.area),
+    JSON.stringify({ a, b, area: L.area }));
+  s = await stateUntil(page, (st) => st.otherTerminal?.on === true && st.otherTerminal.arrange === 'stacked');
+  check('state.otherTerminal: on, stacked', s?.otherTerminal?.arrange === 'stacked' && s.otherTerminal.on === true);
+  await page.touchscreen.tap(a.x + a.w / 2, a.y + a.h / 2);
+  await sleep(400);
+  const f0 = (await look(page)).focused;
+  await page.touchscreen.tap(b.x + b.w / 2, b.y + b.h / 2);
+  await sleep(400);
+  const f1 = (await look(page)).focused;
+  check('a tap on each terminal focuses it', f0 === 0 && f1 === 1, `${f0}, ${f1}`);
+  r = await cmdLook(page, { on: false });
+  L = await look(page);
+  check('stacked off: the main view fills the area, the other parked, focus on main',
+    r.ok && r.vis[0] && !r.vis[1] && near(L.units[0].rect.h, L.area.h) && L.units[1].parked && r.focused === 0, JSON.stringify(r));
+
+  // sideBySide
+  r = await cmdLook(page, { on: true, arrange: 'sideBySide' });
+  await sleep(400);
+  L = await look(page);
+  const [c, d] = L.units.map((u) => u.rect);
+  check('sideBySide: main on the left, the other on the right, half each',
+    r.ok && r.vis[0] && r.vis[1] && c.x < d.x && c.x + c.w <= d.x + 2 && near(c.w, d.w, 6) && near(c.h, L.area.h) && near(d.h, L.area.h),
+    JSON.stringify({ c, d, area: L.area }));
+  s = await stateUntil(page, (st) => st.otherTerminal?.arrange === 'sideBySide');
+  check('state.otherTerminal: on, sideBySide', s?.otherTerminal?.arrange === 'sideBySide' && s.otherTerminal.on === true);
+  await cmd(page, 'otherTerminal', { on: false });
+  await sleep(1000);
+  L = await look(page);
+  check('after every arrangement still no socket made or replaced, both open', L.wsMade === made && L.sameWs && L.units.every((u) => u.open),
+    JSON.stringify({ made, now: L.wsMade, same: L.sameWs }));
+
+  // panel (a book split)
+  await page.setViewportSize({ width: 1100, height: 720 });
+  const region = { x: 560, y: 0, width: 540, height: 720 };
+  await setProfile(page, { ...PHONE, panelRegion: region, hinge: { x: 550, y: 0, width: 10, height: 720 }, toolbarPlace: 'panel' });
+  await sleep(800);
+  await cmd(page, 'showPanel', 'windows');
+  await sleep(400);
+  r = await cmdLook(page, { on: true, arrange: 'panel' });
+  await sleep(500);
+  L = await look(page);
+  const layout = await page.evaluate(() => window.webtmuxHost.getLayout());
+  const panelBox = layout?.panel ? { x: layout.panel.x, y: layout.panel.y, w: layout.panel.width, h: layout.panel.height } : null;
+  s = await stateUntil(page, (st) => st.otherTerminal?.arrange === 'panel' && st.panel === 'none');
+  check('panel: on, the other view fills the panel region under the toolbar row; the region shows no panel',
+    r.ok && L.units[1].inPanel && !L.units[1].hidden && !!panelBox && near(L.units[1].rect.x, panelBox.x) && near(L.units[1].rect.y, panelBox.y)
+    && near(L.units[1].rect.w, panelBox.w) && near(L.units[1].rect.h, panelBox.h) && panelBox.y >= 40 && s?.panel === 'none',
+    JSON.stringify({ other: L.units[1].rect, panelBox, panel: s?.panel }));
+  check('panel: the main view stays on the terminal side', L.units[0].rect.x + L.units[0].rect.w <= 552 && !L.units[0].hidden, JSON.stringify(L.units[0].rect));
+  await cmd(page, 'showPanel', 'windows');
+  s = await stateUntil(page, (st) => st.otherTerminal?.on === false && st.panel === 'windows');
+  L = await look(page);
+  check("panel: showPanel('windows') puts the sidebar there and the other terminal goes off (parked)",
+    s?.otherTerminal?.on === false && s?.panel === 'windows' && L.units[1].parked, JSON.stringify({ st: s?.otherTerminal, panel: s?.panel, parked: L.units[1].parked }));
+  L = await look(page);
+  check('…still the same two sockets, open', L.wsMade === made && L.sameWs && L.units.every((u) => u.open));
+
+  // away: shown in the host's other window
+  check('away answers true', (await cmd(page, 'otherTerminal', { on: false, away: true })) === true);
+  await sleep(500);
+  L = await look(page);
+  s = await stateUntil(page, (st) => st.otherTerminal?.away === true);
+  check('away: the other terminal and its socket are gone here; state says away and off',
+    L.n === 1 && s?.otherTerminal?.away === true && s.otherTerminal.on === false, JSON.stringify({ n: L.n, st: s?.otherTerminal }));
+  await ctx.close();
+}
+
+(async () => {
+  require('fs').mkdirSync('/src/screenshots/verify', { recursive: true });
+  if (process.env.BREAK) console.log(`BREAK=${process.env.BREAK}`);
+  try { tmux('select-window', '-t', 'dev:0'); } catch (e) { /* the harness session */ }
+  const errors = [];
+  const cr = await chromium.launch();
+  await partF(cr, errors);
+  await partN(cr, 'chromium', errors);
+  await partA(cr, 'chromium', errors);
+  await cr.close();
+  const wk = await webkit.launch();
+  await partN(wk, 'webkit', errors);
+  await partA(wk, 'webkit', errors);
+  await wk.close();
+  tag = '';
+  check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
+  const bad = results.filter((r) => !r.ok);
+  console.log(`\n${results.length - bad.length}/${results.length} passed`);
+  process.exit(bad.length ? 1 : 0);
+})().catch((e) => { console.error(e); console.log('FAIL  driver crashed'); process.exit(1); });
