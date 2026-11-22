@@ -179,7 +179,7 @@ async function main() {
   // ---- 1. a plain shell: xterm selects natively, and shift-click adjusts ------
   const one = await onStableFrame(MARKER, async ({ row, line }) => {
     await clearSel();
-    await dragCols(row, 2, 12);
+    await dragCols(row, 12, 22);   // clear of column 0: a selection's handle (selection-handles.js) takes a 44 px target around its end, so a shift-click within ~2 columns of the anchor grabs the handle instead
     const first = await selection();
     const start = line.indexOf(first);
     if (!first || start < 0) return null;
