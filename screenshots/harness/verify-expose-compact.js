@@ -673,6 +673,9 @@ const TILE_LOOK = (root, tileSel, frameSel) => {
     n: tiles.length, tileH: t.offsetHeight, tileW: t.offsetWidth, frameH: t.querySelector(frameSel)?.offsetHeight || 0,
     labelH: lab && vis(lab) ? lab.offsetHeight : 0,
     font: cs ? `${cs.fontSize} ${cs.fontFamily} ${cs.lineHeight} pad ${cs.padding} gap ${cs.gap}` : '',
+    // The Pinned tile's label is two lines (name above the controls, c7e9ee0): its line height,
+    // padding and gap differ on purpose. The face is what must match.
+    face: cs ? `${cs.fontSize} ${cs.fontFamily}` : '',
     idxFont: idx ? `${getComputedStyle(idx).fontSize} ${getComputedStyle(idx).color}` : '',
     border: `${ts.borderTopWidth} ${ts.borderRadius}`,
     dot: vis(lab?.querySelector('.pwork.stoplight')),
@@ -800,7 +803,7 @@ async function tilesPart(browser, errors) {
   // "⋯" (a tap picks, a finger scrubs), so their strip stays one line high; the Pinned
   // tile's strip is taller on a touch screen only because its "⋯" keeps 44 px (ed0e9b7).
   check(`${label}: the label line is the Pinned and Last used tiles' (${ex.labelH}px = Last used ${lu?.labelH}px, Pinned ${pin?.labelH}px with its "⋯"; ${ex.font}; index ${ex.idxFont}; border ${ex.border})`,
-    !!pin && !!lu && ex.labelH === lu.labelH && pin.labelH >= ex.labelH && ex.font === pin.font && ex.font === lu.font
+    !!pin && !!lu && ex.labelH === lu.labelH && pin.labelH >= ex.labelH && ex.face === pin.face && ex.font === lu.font
     && ex.idxFont === pin.idxFont && ex.border === pin.border,
     JSON.stringify({ ex: [ex.labelH, ex.font, ex.idxFont, ex.border], pin: pin && [pin.labelH, pin.font, pin.idxFont, pin.border], lu: lu && [lu.labelH, lu.font, lu.idxFont, lu.border] }));
   check(`${label}: the picture took the old label's room (tile ${before.tileH}→${ex.tileH}px, picture ${before.frameH}→${ex.frameH}px, label ${before.labelH}→${ex.labelH}px; Pinned ${pin?.tileW}×${pin?.tileH} picture ${pin?.frameH}, Last used ${lu?.tileW}×${lu?.tileH} picture ${lu?.frameH})`,
@@ -903,7 +906,7 @@ async function tilesPart(browser, errors) {
     const b2 = await fullLabelTile(p2);
     sizes['585x377'] = { before: b2, ex: ex2, pin: pin2, lu: lu2 };
     check(`tiles-585x377: Exposé ${v.backdrop?.w}×${v.backdrop?.h}; picture ${b2.frameH}→${ex2.frameH}px (tile ${ex2.tileH}px), label ${ex2.labelH}px = Last used ${lu2?.labelH}px (Pinned ${pin2?.labelH}px with its "⋯"), same font`,
-      v.backdrop?.h === 377 && ex2.frameH > b2.frameH && ex2.labelH === lu2?.labelH && (pin2?.labelH || 0) >= ex2.labelH && ex2.font === pin2?.font, JSON.stringify({ box: v.backdrop, b2, ex2, pin2, lu2 }));
+      v.backdrop?.h === 377 && ex2.frameH > b2.frameH && ex2.labelH === lu2?.labelH && (pin2?.labelH || 0) >= ex2.labelH && ex2.face === pin2?.face, JSON.stringify({ box: v.backdrop, b2, ex2, pin2, lu2 }));
     await c2.close();
   }
 }
