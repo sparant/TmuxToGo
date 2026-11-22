@@ -2494,6 +2494,30 @@ and handler as the first window; answer `focusView` by activating the window tha
 `setAway(true)` when a window goes off screen and `setAway(false)` when it is back, and
 from every window on screen `viewsAway` naming the windows that are not.
 
+#### The other terminal
+
+For a phone: exactly two views, the **main terminal** and **the other terminal**, and no
+way to make another (feature `otherTerminal`; `resources/js/other-terminal.js`).
+
+- Profile field `views`: `'two'` caps the page at the two. While it is set the split tool
+  is not in the tools tray nor in the settings snapshot (`runAction('tools.split')` answers
+  false), the region heads offer no close, and ⌃⌥⏎, ⌃⌥%, ⌃⌥", ⌃⌥V, ⌃⌥⌫ and ⌃⌥X make or
+  close no view (a reader still closes). A browser never sends it, so nothing changes there.
+- Command `otherTerminal { on?, arrange?, window?, session?, away? }` (only while capped):
+  - `arrange`: `replace` (the other view fills the terminal area; the main view is parked,
+    its socket live and not drawn, so switching is instant), `stacked` (top and bottom,
+    half each), `sideBySide` (left and right) or `panel` (in the panel region; turning it on
+    empties the region, and a panel shown there by any route turns it off). Off, the other
+    view is parked, so on again is instant.
+  - `window` (+ `session`): a window handed back to it (the app's second window closed).
+  - `away: true`: it is shown in the app's other window; it closes here and its window is
+    free for that one. Any `on` or `window` ends being away.
+- First use opens it on the most recent window not on screen; after that it opens on the
+  window it showed last (kept in the view profile's blob, section `otherTerminal`) while
+  that window is alive and no other view shows it.
+- State field `otherTerminal { on, arrange, window, away }`. A pick (in the main terminal)
+  of the window the parked view holds trades windows with it.
+
 **The version rule.** Versions are additive. A later version adds fields, commands and
 messages and raises `bridge`; it never renames or changes what an earlier one defined. The
 page ignores profile fields and commands it does not know (an unknown command answers

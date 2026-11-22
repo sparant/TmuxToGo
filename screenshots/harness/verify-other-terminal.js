@@ -28,7 +28,7 @@
 // Part A — each arrangement, switching instant (each browser):
 //   • replace: on, the other view fills the split area and has the focus, the main view is
 //     parked (in the page, not drawn, its socket open, its size kept); off, the reverse;
-//     three more flips; through it all no socket is made, closed or replaced, both stay
+//     five flips in all; through it all no socket is made, closed or replaced, both stay
 //     open, and neither terminal's columns and rows change; the switch is done when the
 //     command returns (the boxes are measured in the same task);
 //   • stacked: the two top and bottom, half each, inside the split area; a tap on each
@@ -333,7 +333,7 @@ async function partA(browser, name, errors) {
   const sizes = L.units.map((u) => `${u.cols}x${u.rows}`).join(',');
   let flipsOk = true;
   const flips = [];
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 5; i++) {
     const on = i % 2 === 1;
     r = await cmdLook(page, { on });
     const want = on ? [false, true] : [true, false];
@@ -342,7 +342,7 @@ async function partA(browser, name, errors) {
     if (!good) flipsOk = false;
     await sleep(300);
   }
-  check('four flips: each done when the command returns, the shown one focused', flipsOk, JSON.stringify(flips));
+  check('five flips (ending off): each done when the command returns, the shown one focused', flipsOk, JSON.stringify(flips));
   await sleep(1500);
   L = await look(page);
   check('through the flips no socket was made or replaced and both are open (no reconnect)',
