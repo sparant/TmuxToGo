@@ -392,7 +392,7 @@ class WebtmuxSidebar extends LitElement {
     :host(:not(.wt-panel-region):not(.wt-full)) .window-tabs > .plus-row { grid-column: 1 / -1; }
     :host(:not(.wt-panel-region):not(.wt-full)) .window-tabs > .wrow > .killbar-row { grid-column: 1 / -1; }
     .wrow > .work-age { flex: 0 0 auto; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-    :host(.wt-full) .window-tabs .wrow > .work-age { width: var(--tw, auto); }
+    :host(.wt-full) .window-tabs .wrow > .work-age { min-width: var(--tw, 0px); }
 
     /* In a native host's panel region the sidebar can be far wider than a sidebar
        (the bottom half of a foldable propped on a table): there each session's list
