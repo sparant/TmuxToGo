@@ -59,7 +59,7 @@ import { buildMruOrder, pickSplitWindow, pickSessionWindow, mergeViewItems } fro
 import { lastUsedWindows, HOST_STEP_IDLE_MS, HOST_TRANSIT_MS, HOST_AIM_MS, stepIndex, stepOrder, hostStepGate } from './last-used.js';
 import { SplitPersistence, readSplitState } from './split-state.js';
 import {
-  pageViewId, viewSection, viewSession, ViewBeats, otherViewWindows, anyLiveView, prunableSections,
+  pageViewId, pageStartWindow, viewSection, viewSession, ViewBeats, otherViewWindows, anyLiveView, prunableSections,
   pickViewStart, freeWindowCount, viewOfSection,
   ViewReturn, viewBeatStep, planViewReturn, pageScope, inScope,
   sectionAway, planViewSwap, mergeOwnView, incomingSwap, awayTargets, swapToken, parseViewId,
@@ -275,6 +275,11 @@ export class SplitManager {
     this._viewsCap = this.hosted && globalThis.__webtmuxHostInit?.profile?.views === 'two';
     this._other = { ...INITIAL_OTHER, unit: null };
     this._split = new SplitPersistence(stateStore, viewSection(this.viewId));
+    // A view page opened on a window handed to it (`?view=<id>&start=@N`: the other terminal
+    // shown in a second app window). It starts there over its saved layout, and the saved
+    // layout is not adopted over it (the arrangement counts as this client's own).
+    this._startWindow = pageStartWindow({ search: globalThis.location?.search || '', hosted: this.hosted });
+    if (this._startWindow) this._split.markTouched();
     // Whose views keep out of each other's windows: one app instance's (the host's
     // instance id, profile `instance`); none for a plain browser, which is never refused a
     // window and refuses none (view-identity.js pageScope).
@@ -1232,7 +1237,9 @@ export class SplitManager {
   _restoreSplitState() {
     // Read BEFORE anything can write (SplitPersistence enforces that). readSplitState
     // also owns the rule that `regions` excludes the primary — see split-state.js.
-    const saved = this._split.restore();
+    let saved = this._split.restore();
+    // Opened on a handed window: the saved primary window is not restored over it.
+    if (this._startWindow) saved = { ...saved, primaryWindowId: null, primarySession: null };
 
     // Every read of the blob is done, so writes are safe from here on. Region
     // creation below is covered separately by _restoringSplit.
@@ -1674,6 +1681,7 @@ export class SplitManager {
   // attach is today's.
   _viewBootWindow() {
     if (!this.viewId) return null;
+    if (this._startWindow) return { ...this._startWindow };
     const saved = readSplitState(stateStore.section(this._split.sectionName));
     if (saved.primaryWindowId) return { id: saved.primaryWindowId, session: saved.primarySession || '' };
     const others = otherViewWindows(stateStore.state, { self: this._split.sectionName, scope: this.viewScope });
@@ -5959,6 +5967,9 @@ export class SplitManager {
     this._other = { ...nextOtherState(this._other, a), unit };
     // A window handed back (the host's other window closed): the other terminal's now.
     if (a.window) {
+      // Handed back by the app: it is this terminal's, whatever a closing window's page
+      // still claims for a moment (its heartbeat goes stale on its own).
+      this._otherHanded = { id: a.window, session: a.session || '' };
       this._otherRemember(a.window, a.session || '');
       const holder = this._unitShowing(a.window, null);
       if (unit && !holder) this._placeWindowIn(unit, a.window, a.session || '');
@@ -5976,7 +5987,18 @@ export class SplitManager {
     const o = this._other;
     const u = o.unit;
     const win = (u && this._shownWindowId(u)) || o.window || storedOther(stateStore.section(OTHER_SECTION))?.window || null;
-    return { on: !!o.on && !o.away, arrange: o.arrange, window: win, away: !!o.away };
+    const session = (u && (u._targetSession || this.logicalSession(u))) || o.session || null;
+    return { on: !!o.on && !o.away, arrange: o.arrange, window: win, session, away: !!o.away };
+  }
+
+  // For the bridge (state.mainWindow): the window the main terminal shows (or is on its way
+  // to), and its session; null before it has one. The app hands this window back from a
+  // second window's page when that window closes.
+  mainWindowState() {
+    const u = this.units[0];
+    const win = u ? this._shownWindowId(u) : null;
+    if (!win) return null;
+    return { window: win, session: u._targetSession || this.logicalSession(u) || null };
   }
 
   // A view kept live and not drawn (the other terminal off, or the main one under
@@ -6020,7 +6042,9 @@ export class SplitManager {
   // pick a new split gets), else a new window.
   _otherCreate() {
     const main = this.units[0];
-    const start = otherStartWindow({
+    const handed = this._otherHanded && !this._unitShowing(this._otherHanded.id, null) ? this._otherHanded : null;
+    this._otherHanded = null;
+    const start = handed || otherStartWindow({
       remembered: (this._other.window ? { window: this._other.window, session: this._other.session || '' } : null)
         || storedOther(stateStore.section(OTHER_SECTION)),
       live: this._liveWindowIds(),

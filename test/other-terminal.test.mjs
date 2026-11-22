@@ -213,3 +213,31 @@ test('panel: turning it on there empties the region; a panel shown there turns i
   panels.show('windows');
   assert.equal(calls.length, n);
 });
+
+// ---- the hand-off to a second app window: the start window and state.mainWindow ----------
+
+import { pageStartWindow } from '../resources/js/view-identity.js';
+
+test('a view page opened with start=@N starts there; only a named view of a hosted page', () => {
+  assert.deepEqual(pageStartWindow({ search: '?view=other&start=@7&startSession=dev', hosted: true }), { id: '@7', session: 'dev' });
+  assert.deepEqual(pageStartWindow({ search: '?view=other&start=@7', hosted: true }), { id: '@7', session: '' });
+  assert.equal(pageStartWindow({ search: '?start=@7', hosted: true }), null, 'the primary view has no start');
+  assert.equal(pageStartWindow({ search: '?view=other&start=@7', hosted: false }), null, 'a browser never');
+  assert.equal(pageStartWindow({ search: '?view=other&start=7', hosted: true }), null);
+  assert.deepEqual(pageStartWindow({ search: '?view=other&start=@7&startSession=a%20b', hosted: true }), { id: '@7', session: '' }, 'a bad session is dropped');
+});
+
+test('state.mainWindow comes with the other terminal, from the page', async () => {
+  const h = recorder();
+  const { m } = fakeManager();
+  m.mainWindowState = () => ({ window: '@3', session: 'dev' });
+  const b = createHostBridge({ handler: h, otherTerminal: true, init: { profile: { views: 'two' } } });
+  b.attach(m);
+  await tick();
+  assert.deepEqual(h.msgs[0].state.mainWindow, { window: '@3', session: 'dev' });
+  const h2 = recorder();
+  const plain = createHostBridge({ handler: h2 });
+  plain.attach(fakeManager().m);
+  await tick();
+  assert.equal('mainWindow' in h2.msgs[0].state, false);
+});

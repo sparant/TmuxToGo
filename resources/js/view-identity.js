@@ -63,6 +63,21 @@ export function pageViewId({ search = '', hosted = false } = {}) {
   return parseViewId(raw);
 }
 
+// A view page's start window (the other terminal handed over to a second app window,
+// other-terminal.js): `?view=<id>&start=@N[&startSession=<s>]`. { id, session } or null —
+// only for a named view of a hosted page, only a well-formed window id.
+export const START_PARAM = 'start';
+export const START_SESSION_PARAM = 'startSession';
+export function pageStartWindow({ search = '', hosted = false } = {}) {
+  if (!pageViewId({ search, hosted })) return null;
+  let q = null;
+  try { q = new URLSearchParams(String(search || '')); } catch { return null; }
+  const id = q.get(START_PARAM);
+  if (typeof id !== 'string' || !/^@[0-9]+$/.test(id)) return null;
+  const s = q.get(START_SESSION_PARAM);
+  return { id, session: typeof s === 'string' && /^[A-Za-z0-9_.:-]{1,64}$/.test(s) ? s : '' };
+}
+
 // The store section holding a view's layout: the shared one for the primary view.
 export function viewSection(id) {
   const v = parseViewId(id);

@@ -164,8 +164,9 @@ export const VIEW_SWAP_FEATURE = 'viewSwap';
 export const VIEW_COMMANDS = Object.freeze(['setAway', 'viewsAway']);
 // With the other terminal (other-terminal.js): the profile field `views` ('two': the main
 // terminal and the other terminal, and no way to make another view), the command
-// otherTerminal { on?, arrange?, window?, session?, away? } and state.otherTerminal
-// { on, arrange, window, away }. README § Host bridge, "The other terminal".
+// otherTerminal { on?, arrange?, window?, session?, away? }, state.otherTerminal
+// { on, arrange, window, session, away } and state.mainWindow { window, session } (the main
+// terminal's window). A view page opened with ?view=<id>&start=@N starts on that window. README § Host bridge, "The other terminal".
 export const OTHER_TERMINAL_FEATURE = 'otherTerminal';
 export const OTHER_TERMINAL_COMMANDS = Object.freeze(['otherTerminal']);
 // With a compose source: the feature and its command (getClips, getClip, getViewText,
@@ -409,6 +410,9 @@ export function createHostBridge({
       let o = null;
       try { o = typeof manager?.otherTerminalState === 'function' ? manager.otherTerminalState() : null; } catch { o = null; }
       st.otherTerminal = isObj(o) ? copy(o) : null;
+      let mw = null;
+      try { mw = typeof manager?.mainWindowState === 'function' ? manager.mainWindowState() : null; } catch { mw = null; }
+      st.mainWindow = isObj(mw) ? copy(mw) : null;
     }
     // Feature hostExposeFilter: Exposé's filter as the host types it.
     if (exFilterOn) {

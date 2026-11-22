@@ -40,6 +40,19 @@
 //     side, the region shows no panel; showPanel('windows') puts the sidebar there and the
 //     other terminal goes off (parked), state on false; away closes it and its socket.
 //
+// Part H — the hand-off to a second app window (Chromium):
+//   • state.mainWindow names the main terminal's window; state.otherTerminal its window;
+//   • away frees the other terminal's window; a view page opened at
+//     /?view=other&start=<that window>&startSession=<its session> shows exactly that window,
+//     and its state.mainWindow says so;
+//   • moved to another window and reloaded with the same start, it starts on the start
+//     window again, not on the one its saved layout names;
+//   • moved to a third window (its state.mainWindow follows), closed, and that window handed
+//     back to the first page (otherTerminal { window, session, on, arrange }): the first page's
+//     other terminal shows it.
+// BREAK=start serves split-manager.js without the start window; BREAK=mainwindow serves
+// host-bridge.js with state.mainWindow always null: part H must fail under each.
+//
 // BREAK=cap serves the page with the two-views cap ignored (host-bridge.js does not pass
 // it on, split-manager.js does not read it at boot): part N must fail. BREAK=other serves
 // host-bridge.js answering false to otherTerminal: parts F and A must fail.
@@ -115,6 +128,13 @@ async function newPage(browser, opts, profile, errors) {
   if (process.env.BREAK === 'cap') {
     await swap('**/js/host-bridge.js', [["manager.setViewsCap?.(profile.views === 'two');", '']]);
     await swap('**/js/split-manager.js', [["globalThis.__webtmuxHostInit?.profile?.views === 'two'", 'false']]);
+  }
+  if (process.env.BREAK === 'start') {
+    await swap('**/js/split-manager.js', [['if (this._startWindow) return { ...this._startWindow };', ''],
+      ['if (this._startWindow) saved = { ...saved, primaryWindowId: null, primarySession: null };', '']]);
+  }
+  if (process.env.BREAK === 'mainwindow') {
+    await swap('**/js/host-bridge.js', [['st.mainWindow = isObj(mw) ? copy(mw) : null;', 'st.mainWindow = null;']]);
   }
   if (process.env.BREAK === 'other') {
     await swap('**/js/host-bridge.js', [["if (!otherOn || !isObj(args) || typeof manager.otherTerminal !== 'function'", 'if (true || !otherOn || !isObj(args)']]);
@@ -429,6 +449,60 @@ async function partA(browser, name, errors) {
   await ctx.close();
 }
 
+// ---- part H: the hand-off to a second app window ------------------------------------
+
+async function partH(browser, errors) {
+  tag = 'H: ';
+  const W = windowIds();
+  const { ctx, page } = await newPage(browser, { viewport: { width: 382, height: 678 }, isMobile: true, hasTouch: true }, PHONE, errors);
+  await boot(page);
+  await cmd(page, 'otherTerminal', { on: true, arrange: 'stacked' });
+  await until(async () => (await otherWin(page)) !== null);
+  await sleep(800);
+  let s = await stateUntil(page, (st) => st.mainWindow?.window && st.otherTerminal?.window);
+  const main = await mainWin(page), other = await otherWin(page);
+  check('state.mainWindow names the main terminal\'s window, state.otherTerminal the other\'s',
+    s?.mainWindow?.window === main && s?.otherTerminal?.window === other && main !== other, JSON.stringify({ s: [s?.mainWindow, s?.otherTerminal], main, other }));
+  const handed = { id: s?.otherTerminal?.window, session: s?.otherTerminal?.session || '' };
+  check('away answers true and frees its window', (await cmd(page, 'otherTerminal', { on: false, away: true })) === true
+    && (await page.evaluate(() => window.splitManager.units.length)) === 1);
+  await sleep(1500);
+  // The second app window: a view page started on the handed window.
+  const b = await ctx.newPage();
+  b.on('pageerror', (e) => errors.push(String(e)));
+  const addr = `${URL}?view=other&start=${encodeURIComponent(handed.id || '')}&startSession=${encodeURIComponent(handed.session)}`;
+  await b.goto(addr, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await until(() => isUp(b), 45000);
+  await sleep(2500);
+  s = await stateUntil(b, (st) => st.mainWindow?.window === handed.id, 6000);
+  check('the second window\'s page shows exactly the handed window, and its state.mainWindow says so',
+    !!handed.id && (await mainWin(b)) === handed.id && s?.mainWindow?.window === handed.id, JSON.stringify({ handed, shown: await mainWin(b), st: s?.mainWindow }));
+  // Moved away and reloaded with the same start: the start wins over the saved layout.
+  const elsewhere = [W['dev:server'], W['dev:tests'], W['dev:build'], W['dev:editor']].find((id) => id !== handed.id && id !== main);
+  await goTo(b, elsewhere);
+  await until(async () => (await mainWin(b)) === elsewhere);
+  await sleep(1500);
+  await boot(b, true);
+  await sleep(1500);
+  check('reloaded with the same start it starts on the start window, not the saved one', (await mainWin(b)) === handed.id,
+    JSON.stringify({ shown: await mainWin(b), want: handed.id, saved: elsewhere }));
+  // Moved to a third window, then closed: that window goes back to the first page.
+  const third = [W['dev:server'], W['dev:tests'], W['dev:build'], W['dev:editor']].find((id) => id !== handed.id && id !== main && id !== elsewhere);
+  await goTo(b, third);
+  await until(async () => (await mainWin(b)) === third);
+  s = await stateUntil(b, (st) => st.mainWindow?.window === third, 6000);
+  check('its state.mainWindow follows the window it shows', s?.mainWindow?.window === third, JSON.stringify(s?.mainWindow));
+  const back = s?.mainWindow;
+  await b.close();
+  await sleep(1500);
+  const ok = await cmd(page, 'otherTerminal', { window: back?.window, session: back?.session || '', on: true, arrange: 'stacked' });
+  await until(async () => (await otherWin(page)) === back?.window);
+  s = await stateUntil(page, (st) => st.otherTerminal?.window === back?.window && st.otherTerminal.on && !st.otherTerminal.away);
+  check('handed back: the first page\'s other terminal shows that window, on, not away', ok === true && (await otherWin(page)) === back?.window
+    && s?.otherTerminal?.on === true && s.otherTerminal.away === false, JSON.stringify({ back, other: await otherWin(page), st: s?.otherTerminal }));
+  await ctx.close();
+}
+
 (async () => {
   require('fs').mkdirSync('/src/screenshots/verify', { recursive: true });
   if (process.env.BREAK) console.log(`BREAK=${process.env.BREAK}`);
@@ -438,6 +512,7 @@ async function partA(browser, name, errors) {
   await partF(cr, errors);
   await partN(cr, 'chromium', errors);
   await partA(cr, 'chromium', errors);
+  await partH(cr, errors);
   await cr.close();
   const wk = await webkit.launch();
   await partN(wk, 'webkit', errors);
