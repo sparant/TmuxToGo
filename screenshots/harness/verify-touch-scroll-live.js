@@ -165,6 +165,9 @@ async function main() {
   page.on('pageerror', (e) => console.log('PAGE ERROR:', e.message));
   await page.goto(URL, { waitUntil: 'domcontentloaded' });
   await sleep(4000);
+  // Hosted, an unset scroll mode now means the program (3684583); this driver is about the
+  // history scroll a plain shell gets, so ask for it as the desktop default does.
+  await page.evaluate(() => { for (const u of window.splitManager.units || []) u.scrollMode = 'adaptive-probe'; window.splitManager.focusedUnit.scrollMode = 'adaptive-probe'; });
   await page.evaluate(() => { const sb = window.splitManager.sidebar; sb.collapsed = true; sb.requestUpdate?.(); });
   await sleep(800);
   const box = await page.locator('.xterm-screen').first().boundingBox();
