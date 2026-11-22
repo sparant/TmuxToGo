@@ -62,7 +62,7 @@ const plusRow = () => sidebar((n, rr) => {
   return {
     buttons: [...row.querySelectorAll('button.window-tab')]
       .filter((b) => !b.classList.contains('plus-add'))
-      .map((b) => ({ text: b.textContent.replace(/×/g, '').trim(), title: b.title })),
+      .map((b) => ({ text: b.textContent.replace(/[×⋯]/g, '').trim(), title: b.title })),
     hasAdd: !!row.querySelector('.plus-add'),
     editing: !!row.querySelector('.cmd-edit'),
     editValue: row.querySelector('.cmd-edit')?.value ?? null,
