@@ -194,11 +194,13 @@ async function main() {
   const bSplit = (await view(B.page)).wins;
   check('B\'s split region did not take a window A shows', !bSplit.includes(a.wins[0]), `A ${a.wins} B ${bSplit}`);
   await A.page.evaluate(() => window.splitManager.splitAdd());
-  r = await until(() => view(C.page), (v) => v.n === 2);
-  await sleep(1500);
+  // A is hosted (profile iphone-default), C a plain browser (desktop-default): since the view
+  // profiles (18573b3) each platform keeps its own UI state, so A's split is NOT in C.
+  await sleep(2500);
+  const cAfter = await view(C.page);
   b = await view(B.page);
   a = await view(A.page);
-  check("A's split is mirrored in C (as today)", r.ok, JSON.stringify(r.v));
+  check("A's split is not in C: a plain browser is another view profile (desktop vs iphone)", a.n === 2 && cAfter.n === 1, `A ${a.n} C ${cAfter.n}`);
   check("…and not in B, whose own split is as it was", b.n === 2 && JSON.stringify(b.wins) === JSON.stringify(bSplit), `B ${b.wins} was ${bSplit}`);
   check("A's new split region avoided B's windows", !a.wins.slice(1).some((w) => bSplit.includes(w)), `A ${a.wins} B ${bSplit}`);
 
