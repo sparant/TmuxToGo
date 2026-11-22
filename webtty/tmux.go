@@ -464,6 +464,19 @@ func (wt *WebTTY) handleTmuxMessage(msgType byte, payload []byte) error {
 		if so, ok := wt.tmuxCtrl.(interface{ StateOption() string }); ok {
 			opt = so.StateOption() // a view profile's own option (tmux.Controller.SetStateProfile)
 		}
+		// A write is a whole blob that carries the writer's copy of EVERY section, so
+		// one built on a blob older than the stored one (two pages writing within a
+		// push of each other, both at the same next rev) would put back the sections
+		// the other page just changed. The stored blob wins instead: a write whose rev
+		// is not past the stored rev is dropped, the writer adopts the stored blob with
+		// its next push and merges its own edits onto it.
+		stateWriteMu.Lock()
+		defer stateWriteMu.Unlock()
+		if rd, ok := wt.tmuxCtrl.(interface{ GlobalOption(string) (string, error) }); ok {
+			if cur, err := rd.GlobalOption(opt); err == nil && stateRev(cur) > 0 && stateRev(cur) >= stateRev(string(payload)) {
+				return nil
+			}
+		}
 		if err := wt.tmuxCtrl.SetGlobalOption(opt, string(payload)); err != nil {
 			log.Printf("%s write failed (ignored, pane kept): %v", opt, err)
 		}
@@ -986,4 +999,19 @@ func isTmuxMessage(msgType byte) bool {
 	default:
 		return false
 	}
+}
+
+// stateWriteMu orders the read-compare-write of a state blob across this process's
+// connections (each has its own controller).
+var stateWriteMu sync.Mutex
+
+// stateRev is the "rev" of a state blob (0 when absent or not a blob).
+func stateRev(raw string) int64 {
+	var b struct {
+		Rev float64 `json:"rev"`
+	}
+	if json.Unmarshal([]byte(strings.TrimSpace(raw)), &b) != nil {
+		return 0
+	}
+	return int64(b.Rev)
 }

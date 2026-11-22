@@ -56,3 +56,36 @@ func TestSetStateWithoutAProfileStillWritesWtState(t *testing.T) {
 		t.Fatalf("unprofiled write went to %v, want @wt_state", c.wrote)
 	}
 }
+
+type revCtrl struct {
+	plainCtrl
+	cur string
+}
+
+func (c *revCtrl) GlobalOption(string) (string, error) { return c.cur, nil }
+
+func TestSetStateKeepsTheStoredBlobOfTheSameOrNewerRev(t *testing.T) {
+	for _, tc := range []struct {
+		cur, put string
+		want     int
+	}{
+		{`{"v":1,"rev":23}`, `{"v":1,"rev":23}`, 0},
+		{`{"v":1,"rev":23}`, `{"v":1,"rev":22}`, 0},
+		{`{"v":1,"rev":23}`, `{"v":1,"rev":24}`, 1},
+		{``, `{"v":1,"rev":1}`, 1},
+		{`{"v":1}`, `{"v":1,"rev":1}`, 1},
+	} {
+		wt, err := New(&recordMaster{}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := &revCtrl{cur: tc.cur}
+		wt.SetTmuxController(c)
+		if err := wt.handleTmuxMessage(TmuxSetState, []byte(tc.put)); err != nil {
+			t.Fatal(err)
+		}
+		if len(c.wrote) != tc.want {
+			t.Fatalf("stored %s, put %s: %d writes, want %d", tc.cur, tc.put, len(c.wrote), tc.want)
+		}
+	}
+}

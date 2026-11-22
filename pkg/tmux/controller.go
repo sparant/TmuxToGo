@@ -1734,6 +1734,12 @@ func (c *Controller) SetGlobalOption(key, val string) error {
 	return err
 }
 
+// GlobalOption reads a global (-g) user option ("" when unset).
+func (c *Controller) GlobalOption(key string) (string, error) {
+	out, err := c.runTmux("show-options", "-gqv", key)
+	return strings.TrimSpace(out), err
+}
+
 // exactSession renders a session name as a tmux EXACT-match target: `=name`.
 //
 // Without it tmux resolves a `-t` session by PREFIX, so a stale "dev" target

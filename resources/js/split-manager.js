@@ -271,7 +271,9 @@ export class SplitManager {
     // window and refuses none (view-identity.js pageScope).
     this.viewScope = pageScope({ hosted: this.hosted, instance: globalThis.__webtmuxHostInit?.profile?.instance });
     // …except over a swap it has not followed yet (view-identity.js mergeOwnView).
-    if (this.viewId) stateStore.registerMerge(this._split.sectionName, mergeOwnView);
+    // The primary view's section too: its pages' edits are kept when another page's whole-blob
+    // write replaced theirs at the same rev (the server keeps the first write of a rev).
+    stateStore.registerMerge(this._split.sectionName, mergeOwnView);
     // The common blob: the `profiles` merge, this page's key in it, and the one-time copy of
     // the session order and the save directory from the profile blob (common-migrate.js).
     wireCommonState(stateStore, commonStore, viewProfile.key);
