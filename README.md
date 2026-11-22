@@ -2515,8 +2515,15 @@ way to make another (feature `otherTerminal`; `resources/js/other-terminal.js`).
 - First use opens it on the most recent window not on screen; after that it opens on the
   window it showed last (kept in the view profile's blob, section `otherTerminal`) while
   that window is alive and no other view shows it.
-- State field `otherTerminal { on, arrange, window, away }`. A pick (in the main terminal)
-  of the window the parked view holds trades windows with it.
+- State field `otherTerminal { on, arrange, window, session, away }`. A pick (in the main
+  terminal) of the window the parked view holds trades windows with it.
+- State field `mainWindow { window, session }`: the window the main terminal shows (null
+  before it has one).
+- The hand-off to a second app window: after `away`, open that window's page at
+  `/?view=<id>&start=@N&startSession=<s>` (the other terminal's window and session). A view
+  page with `start` opens on that window, over its saved layout. When that window closes,
+  send its last `mainWindow` back with `otherTerminal { window, session, on, arrange }`: a
+  handed-back window is the other terminal's even while the closed page's claim lingers.
 
 **The version rule.** Versions are additive. A later version adds fields, commands and
 messages and raises `bridge`; it never renames or changes what an earlier one defined. The
