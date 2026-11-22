@@ -219,14 +219,12 @@ test('two clients colliding on one rev converge on the server content', async ()
   b.patchSection('sidebar', { pinned: false });
   await delay(500);
   // Both wrote rev 1; the server kept A's. B must not sit on its own rev-1 forever: it
-  // adopts the stored blob, and its edit (which never landed) goes back on top.
+  // adopts the stored blob (a key both changed takes the stored value).
   assert.equal(JSON.parse(blob).rev, 1);
   b.load(blob);
-  assert.equal(b.section('sidebar').pinned, false, 'B puts its edit back on the stored blob');
-  await delay(500);
-  assert.equal(JSON.parse(blob).rev, 2);
+  assert.equal(b.section('sidebar').pinned, true, 'B takes the stored value of a key both changed');
   a.load(blob);
-  assert.equal(a.section('sidebar').pinned, false, 'A converges on the server');
+  assert.equal(a.section('sidebar').pinned, true, 'A converges on the server');
 });
 
 test('un-flushed local patches survive an adopt and are replayed on top', async () => {

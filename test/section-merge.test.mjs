@@ -132,13 +132,29 @@ test('store: a pending edit meeting a remote blob is merged, not replayed over i
   assert.deepEqual(ids(held().recentTabs).sort(), ['@1', '@5', '@6']);
 });
 
-test('store: a section without a merge keeps last-writer-wins', async () => {
+test('store: a key only the loser changed is put back on the stored blob, one both changed takes the stored value', async () => {
+  const { A, B, push, held } = twoClients();
+  A.load(null); B.load(null);
+  A.patchSection('pip', { hidden: true });
+  B.patchSection('pip', { corner: 'tl' });
+  B.patchSection('sidebar', { width: 300 });
+  await delay(450); push();
+  await delay(450); push();
+  await delay(450); push();
+  assert.equal(held().pip.hidden, true);
+  assert.equal(held().pip.corner, 'tl');
+  assert.equal(held().sidebar.width, 300);
+});
+
+test('store: a section without a merge: the stored value wins a key both changed', async () => {
   const { A, B, push, held } = twoClients();
   A.load(null); B.load(null);
   A.patchSection('sidebar', { width: 200 });
   B.patchSection('sidebar', { width: 300 });
   await delay(450); push();
   await delay(450); push();
-  assert.equal(held().sidebar.width, 300);
-  assert.equal(A.section('sidebar').width, 300);
+  // Both wrote the same key at the same rev: the server kept A's, and B takes it.
+  assert.equal(held().sidebar.width, 200);
+  assert.equal(A.section('sidebar').width, 200);
+  assert.equal(B.section('sidebar').width, 200);
 });

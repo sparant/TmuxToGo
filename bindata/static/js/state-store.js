@@ -352,6 +352,19 @@ export class StateStore {
     return true;
   }
 
+  // The part of a covered patch the stored blob `theirs` did not change since `base`
+  // (null when nothing is left); a section with a merge is kept whole (its merge decides).
+  _unchangedByThem(e, base, theirs) {
+    const same = (x, y) => JSON.stringify(x === undefined ? null : x) === JSON.stringify(y === undefined ? null : y);
+    if (e.drop) return same(base && base[e.drop], theirs[e.drop]) ? e : null;
+    if (e.section && this._merges.has(e.section)) return e;
+    const b = e.section ? sectionOf(base, e.section) : (base || {});
+    const t = e.section ? sectionOf(theirs, e.section) : theirs;
+    const partial = {};
+    for (const k of Object.keys(e.partial || {})) if (same(b[k], t[k])) partial[k] = e.partial[k];
+    return Object.keys(partial).length ? { ...e, partial } : null;
+  }
+
   // Apply one recorded patch to the current state. Replayed verbatim after an adopt,
   // which is what makes an un-flushed local edit survive another client's blob.
   _applyEntry(e) {
@@ -447,10 +460,15 @@ export class StateStore {
         // Every other section keeps rule 3: the server's copy wins.
         //
         // At exactly our rev the stored blob is another page's write of the same rev: the
-        // server keeps the first write of a rev, so ours never landed — every edit it
-        // covered goes back on top (rule 2), not only the merge sections'. A later rev
-        // is a write built after ours: rule 3 as before.
-        this._pending = (rev === this._sentRev ? covered : covered.filter((e) => e.section && this._merges.has(e.section))).concat(rest);
+        // server keeps the first write of a rev, so ours never landed. What it covered goes
+        // back on top (rule 2) as a three-way merge per key — base (what the server held
+        // before our edits), mine (the edit), theirs (the stored blob): only a key the stored
+        // blob still holds as the base did is put back; one the other page changed since
+        // takes the stored value. A later rev is a write built after ours: rule 3 as before.
+        const keptCovered = rev === this._sentRev
+          ? covered.map((e) => this._unchangedByThem(e, this._base, blob)).filter(Boolean)
+          : covered.filter((e) => e.section && this._merges.has(e.section));
+        this._pending = keptCovered.concat(rest);
       }
       this._sentCount = 0;
       this._sentRev = 0;
