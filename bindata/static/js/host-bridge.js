@@ -249,9 +249,6 @@ function rect(r) {
 // adds the field hostHandles: the named ones that are known, each once, in that order.
 export function normalizeProfile(p, settingsGroups = null, { views = false, compose = false, hostFind = false, hostExposeFilter = false, handles = null, twoViews = false } = {}) {
   const out = normalizeProfileV2(p);
-  // `twoViews` (the page has the other terminal) adds the field views: 'two' caps the page
-  // at the main terminal and the other terminal; anything else is null (generic views).
-  if (twoViews) out.views = isObj(p) && p.views === 'two' ? 'two' : null;
   if (views) out.focusView = isObj(p) && p.focusView === true;
   // The host's instance id (scope of the one-window-one-view rule; view-identity.js
   // pageScope): kept when well formed, else null (the page then uses one scope per host).
@@ -259,6 +256,9 @@ export function normalizeProfile(p, settingsGroups = null, { views = false, comp
   if (compose) out.pasteToHost = isObj(p) && p.pasteToHost === true;
   if (hostFind) out.hostFind = isObj(p) && p.hostFind === true;
   if (hostExposeFilter) out.hostExposeFilter = isObj(p) && p.hostExposeFilter === true;
+  // `twoViews` (the page has the other terminal) adds the field views: 'two' caps the page
+  // at the main terminal and the other terminal; anything else is null (generic views).
+  if (twoViews) out.views = isObj(p) && p.views === 'two' ? 'two' : null;
   if (Array.isArray(settingsGroups)) {
     const asked = isObj(p) && Array.isArray(p.hostSettings) ? p.hostSettings : [];
     out.hostSettings = settingsGroups.filter((g) => asked.includes(g));
