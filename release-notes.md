@@ -50,21 +50,24 @@ the page in a web view get a host bridge to lay it out and drive it.
   follows the cursor again. Scrolling back down to the bottom by finger now also
   ends up live, rather than frozen in copy mode at the bottom.
 - **Scrub the pinned tiles.** Put a finger on a pinned tile and slide it across
-  the others: the focused view previews the window under the finger. Lifting the
+  the others: the focused view previews the window under the finger. Only the grip
+  drags, so a hold on a tile's body scrubs and never lifts it. Holding at the edge of
+  the tiles, or of Exposé, scrolls them while the preview follows. Lifting the
   finger ends the preview, and a quick tap still switches. Exposé's tiles do the
   same where its header is compact.
-- **A first tap previews, a second tap confirms.** A tap on a recents tab previews
-  its window in the focused view at once, marks the tab and shows its hint; nothing
-  switches by itself. A second tap on that tab switches, a tap on another tab moves
-  the preview there, and a tap anywhere else, or Escape, goes back to the window you
-  were on and does nothing else. The windows sidebar works the same way for window
-  rows, session tabs, "+" entries, clipboard buffers, marks and captures: the second
-  tap switches, chooses the mark, puts the buffer on the clipboard or opens the new
-  window. The preview's label on touch says "preview — select again to switch, tap
-  anywhere else to dismiss".
-- **The tapped item shows its controls.** A tapped recents tab shows its ×, which
-  takes it out of Recent. An armed window row shows its pin and ×, and an armed
-  session tab, buffer, mark or capture its ×, all at touch size.
+- **A tap selects, a hold previews.** On the recents strip and the windows list a
+  tap on a tab, window row or session tab switches at once. Touch and hold is the
+  hover: the item is outlined, its window previews in the focused view with its hint,
+  and its pin, × and grip appear. Slide the held finger along the list or strip and
+  the preview follows it from entry to entry instead of panning. From a hold, a tap
+  on the item switches, a hold on another item moves there, and a tap anywhere else,
+  or Escape, goes back to the window you were on and does nothing else. The "+"
+  entries and clipboard buffers, marks and captures keep a first tap that previews
+  and a second that switches, chooses the mark, copies the buffer or opens the new
+  window.
+- **The held item shows its controls.** A held recents tab shows its ×, which takes
+  it out of Recent. A held window row shows its pin and ×, and a held session tab,
+  buffer, mark or capture its ×, all at touch size.
 - **"⋯" menus for hover-only controls.** On a touch screen, every item whose
   controls only appear on mouse hover shows a "⋯" that lists its actions in words,
   destructive ones last in red: a window row (Pin / Unpin, Rename, Kill window or
@@ -97,13 +100,34 @@ the page in a web view get a host bridge to lay it out and drive it.
 - **Toolbar tools fit a narrow screen.** When the unfolded tools do not fit the
   toolbar, they hang in a tray under it, on as many rows as they need, instead of
   pushing the toolbar's buttons off the right edge.
+- **Double tap is a double-click.** On a window or session name in the windows
+  list it renames, on a divider between split views it evens them out, and on the
+  pinned bar's resize grip it resets the bar's size. A single tap never waits for a
+  second.
+- **A tap in copy mode selects a word.** It used to leave copy mode, as the
+  NORMAL/COPY button still does. With a selection showing, a tap only dismisses the
+  selection and changes no mode.
+- **Drag handles on a selection.** A bar and a knob at each end of a text selection
+  can be dragged, by finger or mouse, to extend or shrink it. A terminal that
+  reflows dismisses the selection and its handles instead of leaving them behind.
+- **Mark and Capture from where you are.** The bubble over a selection has Mark, a
+  find's bubble follows its current match as tmux scrolls and can mark it, and a pane
+  in copy mode shows a floating Capture button that opens its buffer in the reader.
+  Captures has an Add mark button.
+- **Renaming keeps its row in view** when the keyboard comes up over the windows list.
+- **Keyboard hints only with a keyboard.** The Keyboard shortcuts tool, and the key
+  names in hints and menus, show on a touch screen only while a hardware keyboard is
+  attached.
+- **Copying leaves the keyboard alone.** Copying a selection no longer dismisses the
+  on-screen keyboard only for it to bounce straight back.
 
 ## Themes and font
 
 - **Terminal themes** in the 🖱 menu: **Soft** (the new default: warm off-white on
   dark grey, muted colours), **Light** (dark text on warm paper), three warmer
-  versions of Light (**Cream**, **Linen**, **Parchment**), and **Classic**, the old
-  light grey on black.
+  versions of Light (**Cream**, **Linen**, **Parchment**), **WebTmux**, the old
+  light grey on black, and a new **Classic**, a green-screen terminal in phosphor
+  green on black.
 - **The page follows the theme.** The toolbar, sidebar, menus, popups, overview and
   pinned frames are warm charcoal with an amber highlight on Soft and light grey with
   dark text on the light themes. The accent colour (the active recents tab, the
@@ -114,6 +138,14 @@ the page in a web view get a host bridge to lay it out and drive it.
   symbols it lacks still come from the fallback fonts. A font you pick replaces it.
 - **Text weight** (Regular or Light) and **letter spacing** (0–2px in half steps)
   are in the same menu. All of these are kept per browser.
+- **Appearance.** Themes come in a dark and a light group, each with its own
+  default, and an Appearance setting picks **Follow OS**, **Always dark** or
+  **Always light**. A theme saved by an earlier version carries over: the old
+  Classic becomes WebTmux. Inside an app that sets light or dark itself the row is
+  not offered.
+- **Light looks like the Claude app's light mode**: a neutral off-white with
+  near-black text. Cream stays the warmer one, and Cream, Linen and Parchment have
+  more readable greys and dim text.
 - **A loading screen in the theme's colours** shows from the first moment, counting
   seconds and, after 2 seconds, what it is waiting for (the page's code, the server,
   tmux). The page used to stay blank, then blue, for seconds on a slow network.
@@ -155,6 +187,19 @@ the page in a web view get a host bridge to lay it out and drive it.
   NORMAL/COPY and ☰. ⌨ (shortcuts) and Recent ▾ lead the ⋯ tools, and 👁 (show /
   hide pinned windows) sits among them. The ◳ pin / unpin tool is gone from the tray:
   Ctrl+Alt+I, the sidebar row's pin and the "⋯" menus pin a window.
+- **The pinned bar floats or mounts.** *Float* draws it over the terminal, *Mount*
+  beside it with the terminal narrowed. Pinned bar placement is a setting and a
+  button on the bar, and a pin's hint goes away with its control.
+- **Pinned tiles name their window on a line of its own** above the controls, and a
+  tile keeps updating after its window moves to another session.
+- **The windows list lines its times up.** Each row reserves a right-aligned time,
+  as wide as the widest in its column, so the rows' right edges align. Names stay on
+  one line with an ellipsis, in boxes of equal size where the list is a grid.
+- **Exposé fits the part of the screen the keyboard leaves.** The grid is 3×2 with
+  the keyboard open and 2×2 when it is closed, with the compact header clear of the
+  keyboard. Exposé's filter keeps its phrase when closed and brings it back when
+  opened without a query, as on a desktop.
+- **Last used re-ranks at once** when you pick a window, rather than after the hold.
 
 ## Shared between browsers
 
@@ -188,6 +233,24 @@ the page in a web view get a host bridge to lay it out and drive it.
   could come back garbled until a window switch, or shrink the tmux window to two
   columns for every client. Now a too-small box is never sent to tmux, and the page
   re-fits and repaints its views when it becomes visible again.
+- **Captures and marks are kept in tmux.** A scrollback capture is a named tmux
+  buffer and the marks are a tmux option, so they survive a reload, show in every
+  browser on the server and stay out of the copy buffer list.
+
+## View profiles
+
+- **Each kind of device keeps its own layout.** The pins, recents strip, split
+  layout and Exposé settings are saved per view profile, so a phone and a desktop no
+  longer overwrite each other. A phone's Safari is a desktop profile, the iPhone app
+  its own. Name a second one for another screen with `?viewProfile=work`, or pick or
+  add one from the 🖱 menu; a new profile starts as a copy of the one you chose it
+  from.
+- **The look follows the profile.** Text size, theme, weight, spacing and font apply
+  on every device of that profile within a moment, without a reload. The save
+  directory and the session order are shared by every profile.
+- **Upgrading carries your state over.** A profile's first use copies another
+  profile's state, or the old shared one; an earlier browser's own look is copied in
+  once.
 
 ## Connection status
 
@@ -200,6 +263,9 @@ the page in a web view get a host bridge to lay it out and drive it.
 - **The status menu explains the tmux switches.** Its tmux toggles say they change
   the tmux server for every client, and the per-window rename opt-ins have a heading
   and a one-line key.
+- **A terminal stuck on "connecting" after quick network changes** now retries: a
+  closed connection always reconnects, an old one is ignored, and Reconnect now
+  restarts a connection that is only connecting.
 
 ## Security
 
@@ -246,6 +312,9 @@ the page in a web view get a host bridge to lay it out and drive it.
   release's checksums.
 - **Attaching to a session name tmux still holds joins it** instead of failing, when
   a view reconnects before tmux has removed its previous session.
+- **Install tmux from the launcher.** When the target has no tmux, `webtmux-launch`
+  offers to install it there over the same connection, asking for the `sudo`
+  password only if one is needed, and never logging it.
 
 ## For apps that host the page (Host bridge)
 
@@ -319,6 +388,19 @@ page says `bridge: 2`, and everything below is listed in `hello.features` or
   the window on screen at connect gets a recents tab. With `status` in `hostControls`
   the status menu shows alone and holds only the connection, speaks of the status
   icon, and Reconnect now closes it.
+- **Ready.** A `ready` message says the terminal's first frame is drawn and the
+  loading screen has gone; `hello.features` lists it.
+- **Exposé filter typed by the host** (`hostExposeFilter`): the app can own the
+  Exposé filter field.
+- **Pinned windows can float or mount** in the app, and the host's profile carries
+  the choice (`pins`).
+- **Appearance** (`appearance`: `dark` or `light`) in the profile picks the theme
+  group, over webtmux's own Appearance setting.
+- **The scroll wheel goes to the program by default** when hosted.
+- The windows list in the panel region keeps clear of the bottom inset, and its
+  backdrop takes the sidebar's colour so the reserve never shows the terminal's. A
+  hosted view can no longer be scrolled sideways in WebKit. With `find` in
+  `hostControls`, hints name the host's search button.
 
 ## Install
 
@@ -371,16 +453,18 @@ Reproducible from the tag: `make release-from-commit REF=v0.6.0`, and
   toolbar's blue, slow was amber, and red pulsed for any closed socket. Red now means
   nothing is retrying; a reconnect is orange.
 - **The terminal starts in the Soft theme** with the bundled Monaspace Argon font.
-  Pick Classic in the 🖱 menu for the old black look.
+  Pick WebTmux in the 🖱 menu for the old black look.
 - **Copy buffers are shared through tmux.** A copy in one browser shows in every
   other browser's list, and tmux's own buffers appear in it.
 - **The split layout and the pinned windows follow other browsers live.** A change
   made in one open browser rearranges the others.
 - **Exposé's 3×3 is "3×3 (adaptive)"**: 2 × 2 in a phone-sized box, six tiles when
   Exposé has only half the screen. The saved setting is unchanged.
-- **On a touch screen a tap on a recents tab or a sidebar item previews it**, and
-  a second tap switches. Hover controls are in "⋯" menus, and dragging needs the
-  grip.
+- **On a touch screen a tap on a recents tab or a window row switches**, and a
+  hold previews it. Hover controls are in "⋯" menus, and dragging needs the grip.
+  A tap in copy mode selects a word instead of leaving it.
+- **Layout is saved per view profile.** A phone and a desktop no longer share pins,
+  recents and splits; each device kind starts from a copy of the shared state.
 - **A pinned window stays in the recents strip while its tile is not on screen.**
 - **The ◳ pin / unpin tool left the ⋯ tray.** Ctrl+Alt+I still pins.
 - **A tap on a pinned tile selects when the finger lifts**, and a tap off the
