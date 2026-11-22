@@ -16,8 +16,8 @@
 //     5. a plain vertical drag on the rows scrolls (or does nothing) and never starts a
 //        drag; Escape during a drag cancels it (no reorder), and so does a second finger;
 //   recents strip
-//     6. a tapped tab shows a grip; dragging it to the strip's end reorders the strip;
-//     7. dragging a tapped tab's grip onto the terminal puts that window in the view;
+//     6. a held tab shows a grip; dragging it to the strip's end reorders the strip;
+//     7. dragging a held tab's grip onto the terminal puts that window in the view;
 //     8. a horizontal pan on the strip pans it and never starts a drag;
 //   pinned (unhosted phone, the docked bar)
 //     9. each tile shows a grip; dragging the first tile's grip past the second reorders
@@ -75,6 +75,8 @@ const down = (cdp, p) => cdp.send('Input.dispatchTouchEvent', { type: 'touchStar
 const move = (cdp, pts) => cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pts.map((p) => ({ x: p.x, y: p.y })) });
 const up = (cdp) => cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 const tap = async (cdp, p) => { await down(cdp, p); await sleep(70); await up(cdp); };
+// A touch-and-hold (HOLD_MS 450): the hover that shows a recents tab's or row's grip; a tap selects.
+const hold = async (cdp, p) => { await down(cdp, p); await sleep(700); await up(cdp); };
 // A drag along a path of points, `hold` ms at the end before lifting (or a callback
 // run while still down).
 async function drag(cdp, from, to, { steps = 14, hold = 150, during = null, lift = true } = {}) {
@@ -112,7 +114,9 @@ async function arm(page, cdp, sel) {
   await sleep(150);
   const p = await box(page, 'sidebar', sel);
   if (!p) return null;
-  await tap(cdp, { x: p.left + 20, y: p.y });
+  // A tap selects a window row or session tab at once; a touch-and-hold (HOLD_MS 450) is
+  // the hover that arms it and shows its grip (tap-hover.js, fd590c2).
+  await hold(cdp, { x: p.left + 20, y: p.y });
   await sleep(350);
   return box(page, 'sidebar', `${sel} .wt-grip`);
 }
@@ -248,10 +252,10 @@ async function stripPart(browser) {
   // 6. reorder.
   let before = await ids();
   const A = before[1];
-  await tap(cdp, await tabAt(A));
+  await hold(cdp, await tabAt(A));
   await sleep(400);
   let g = await gripBox();
-  check(`${label}: a tapped tab shows a grip at least 28×44 px`, !!g && g.w >= 28 && g.h >= 44, JSON.stringify(g));
+  check(`${label}: a held tab shows a grip at least 28×44 px`, !!g && g.w >= 28 && g.h >= 44, JSON.stringify(g));
   const end = await page.evaluate(() => { const b = window.splitManager.toolbar.shadowRoot.querySelector('.tabs').getBoundingClientRect(); return { x: Math.round(b.right - 8), y: Math.round(b.top + b.height / 2) }; });
   if (g) await drag(cdp, g, end, { hold: 1200 });
   await sleep(800);
@@ -261,14 +265,14 @@ async function stripPart(browser) {
   const B = (await ids()).find((id) => id !== page.__cur && id !== A) || A;
   const cur0 = await page.evaluate(() => window.splitManager.focusedUnit.layout.activeWindowId);
   const target = (await ids()).find((id) => id !== cur0);
-  await tap(cdp, await tabAt(target));
+  await hold(cdp, await tabAt(target));
   await sleep(400);
   g = await gripBox();
   const term = await page.evaluate(() => { const b = window.splitManager.focusedUnit.region.getBoundingClientRect(); return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) }; });
   if (g) await drag(cdp, g, term, { hold: 300 });
   await sleep(1500);
   const cur1 = await page.evaluate(() => window.splitManager.focusedUnit.layout.activeWindowId);
-  check(`${label}: dragging a tapped tab's grip onto the terminal puts that window in the view`, cur1 === target, `${cur0} → ${cur1}, wanted ${target}`);
+  check(`${label}: dragging a held tab's grip onto the terminal puts that window in the view`, cur1 === target, `${cur0} → ${cur1}, wanted ${target}`);
   // 8. pan: no drag.
   await page.evaluate(() => { window.__drags = 0; window.splitManager.toolbar.shadowRoot.querySelector('.tabs').scrollLeft = 0; });
   const t0 = await tabAt((await ids())[1]);
