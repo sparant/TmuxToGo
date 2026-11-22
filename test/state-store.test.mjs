@@ -209,18 +209,24 @@ test('two clients colliding on one rev converge on the server content', async ()
   let blob = null;
   const a = new StateStore();
   const b = new StateStore();
-  a.setSender((json) => { blob = json; return true; });
-  b.setSender((json) => { blob = json; return true; });
+  // The server keeps the first write of a rev (webtty/tmux.go TmuxSetState).
+  const keep = (json) => { if (!blob || JSON.parse(blob).rev < JSON.parse(json).rev) blob = json; return true; };
+  a.setSender(keep);
+  b.setSender(keep);
   a.load(undefined); b.load(undefined);
 
   a.patchSection('sidebar', { pinned: true });
   b.patchSection('sidebar', { pinned: false });
   await delay(500);
-  // Both wrote rev 1; the server kept B's. A must not sit on its own rev-1 forever.
-  const server = JSON.parse(blob);
-  assert.equal(server.rev, 1);
+  // Both wrote rev 1; the server kept A's. B must not sit on its own rev-1 forever: it
+  // adopts the stored blob, and its edit (which never landed) goes back on top.
+  assert.equal(JSON.parse(blob).rev, 1);
+  b.load(blob);
+  assert.equal(b.section('sidebar').pinned, false, 'B puts its edit back on the stored blob');
+  await delay(500);
+  assert.equal(JSON.parse(blob).rev, 2);
   a.load(blob);
-  assert.equal(a.section('sidebar').pinned, server.sidebar.pinned, 'A converges on the server');
+  assert.equal(a.section('sidebar').pinned, false, 'A converges on the server');
 });
 
 test('un-flushed local patches survive an adopt and are replayed on top', async () => {

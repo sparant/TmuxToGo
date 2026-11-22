@@ -94,7 +94,8 @@ function twoClients() {
   const mk = () => {
     const s = new StateStore();
     s.registerMerge('recentTabs', mergeRecentTabs);
-    s.setSender((json) => { held = json; });
+    // The server keeps the first write of a rev (webtty/tmux.go TmuxSetState).
+    s.setSender((json) => { if (!held || JSON.parse(held).rev < JSON.parse(json).rev) held = json; });
     return s;
   };
   const A = mk(); const B = mk();

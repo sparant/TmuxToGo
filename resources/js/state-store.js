@@ -445,7 +445,12 @@ export class StateStore {
         // REPLACED. Merge sections keep their covered edits so the merge below can
         // put them back on top (a no-op when the newer blob already includes them).
         // Every other section keeps rule 3: the server's copy wins.
-        this._pending = covered.filter((e) => e.section && this._merges.has(e.section)).concat(rest);
+        //
+        // At exactly our rev the stored blob is another page's write of the same rev: the
+        // server keeps the first write of a rev, so ours never landed — every edit it
+        // covered goes back on top (rule 2), not only the merge sections'. A later rev
+        // is a write built after ours: rule 3 as before.
+        this._pending = (rev === this._sentRev ? covered : covered.filter((e) => e.section && this._merges.has(e.section))).concat(rest);
       }
       this._sentCount = 0;
       this._sentRev = 0;
