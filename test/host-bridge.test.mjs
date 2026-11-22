@@ -61,6 +61,7 @@ test('a missing or broken profile is the full toolbar with nothing hosted', () =
       toolbar: 'full', hostControls: [], insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null, blocked: [], hostInput: false,
       sidebar: 'saved', pins: 'saved', toolbarPlace: 'terminals', toolbarHidden: false, panelOverlay: false, panelFull: false,
   hardwareKeyboard: false,
+  twoFingerSwipe: false,
   appearance: null,
     });
   }
@@ -125,11 +126,11 @@ test('hello carries the version, every command and the state the toolbar drew', 
   assert.equal(h.msgs.length, 1);
   assert.deepEqual(h.msgs[0], {
     type: 'hello', bridge: 2,
-    commands: ['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw', 'setExpose', 'setPreviewShown', 'setLastUsed', 'reconnect', 'lastUsedStep', 'setSidebar'],
-    features: ['profileEcho', 'statusOpen', 'sidebarMode', 'overlayState', 'lastUsedOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile'],
+    commands: ['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw', 'setExpose', 'setPreviewShown', 'setLastUsed', 'reconnect', 'lastUsedStep', 'setSidebar', 'windowStep'],
+    features: ['profileEcho', 'statusOpen', 'sidebarMode', 'overlayState', 'lastUsedOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe'],
     viewProfile: { platform: 'desktop', name: 'default', key: 'desktop-default' },
     state: { copyMode: true, bufferCount: 3, sidebarOpen: true, toolsOpen: false, previewCount: 2, previewHidden: false, link: 'slow', panel: null, statusOpen: false, inputTarget: 'none', exposeOpen: false, lastUsedOpen: false, sidebarSection: 'all', reconnecting: false },
-    profile: { toolbar: 'full', hostControls: [], insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null, blocked: [], hostInput: false, sidebar: 'saved', pins: 'saved', toolbarPlace: 'terminals', toolbarHidden: false, panelOverlay: false, panelFull: false, hardwareKeyboard: false, appearance: null },
+    profile: { toolbar: 'full', hostControls: [], insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null, blocked: [], hostInput: false, sidebar: 'saved', pins: 'saved', toolbarPlace: 'terminals', toolbarHidden: false, panelOverlay: false, panelFull: false, hardwareKeyboard: false, twoFingerSwipe: false, appearance: null },
     layout: null,
   });
   assert.equal(BRIDGE_VERSION, 2);
@@ -263,7 +264,7 @@ test('with panels injected: profile, showPanel, attach and state.panel go to the
   assert.deepEqual(root.vars, {});
   assert.deepEqual(seen.applied.at(-1).panelRegion, region);
   assert.equal(h.msgs[0].type, 'hello');
-  assert.deepEqual(h.msgs[0].features, ['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile'], 'hello advertises the panel region (and the later additions)');
+  assert.deepEqual(h.msgs[0].features, ['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe'], 'hello advertises the panel region (and the later additions)');
   assert.equal(h.msgs[0].state.panel, 'none');
   assert.equal(b.command('showPanel', 'sidebar'), true);
   assert.equal(b.command('showPanel', { name: 'expose' }), true);
@@ -449,6 +450,7 @@ const MESSY_APPLIED = {
   panelOverlay: false,
   panelFull: false,
   hardwareKeyboard: false,
+  twoFingerSwipe: false,
   appearance: null,
 };
 
@@ -1344,4 +1346,56 @@ test('theme: a look change from another device of the profile is posted once app
   const themes = h.msgs.filter((m) => m.type === 'theme');
   assert.equal(themes.length, 1);
   assert.equal(themes[0].theme.name, 'linen');
+});
+
+// ---- two-finger swipes (feature twoFingerSwipe) -------------------------------
+
+test('swipes: the profile field turns them on, only `true`, and the manager follows it', async () => {
+  const h = recorder();
+  const { manager } = fakePage();
+  const b = createHostBridge({ handler: h, schedule: frames().schedule, init: { v: 1, profile: { twoFingerSwipe: 'yes' } } });
+  b.attach(manager);
+  await tick();
+  assert.equal(b.getProfile().twoFingerSwipe, false);
+  assert.equal(manager.swipeEnabled, false);
+  assert.ok(h.msgs[0].features.includes('twoFingerSwipe'));
+  b.setProfile({ twoFingerSwipe: true, panelRegion: { x: 0, y: 400, width: 300, height: 300 } });
+  assert.equal(manager.swipeEnabled, true);
+  assert.deepEqual(manager.swipeRegion, { x: 0, y: 400, width: 300, height: 300 });
+  b.setProfile({ twoFingerSwipe: false });
+  assert.equal(manager.swipeEnabled, false);
+});
+
+test('swipes: a swipe is posted with its direction and where, only when the profile asks', async () => {
+  const h = recorder();
+  const { manager } = fakePage();
+  const b = createHostBridge({ handler: h, schedule: frames().schedule });
+  assert.equal(b.swipeRequested('left', 'terminal'), false, 'before hello: nothing');
+  b.attach(manager);
+  await tick();
+  assert.equal(b.swipeRequested('left', 'terminal'), false, 'the profile did not ask');
+  b.setProfile({ twoFingerSwipe: true });
+  const n = h.msgs.length;
+  assert.equal(b.swipeRequested('left', 'terminal'), true);
+  assert.equal(b.swipeRequested('right', 'panel'), true);
+  assert.deepEqual(h.msgs.slice(n), [{ type: 'swipe', dir: 'left', where: 'terminal' }, { type: 'swipe', dir: 'right', where: 'panel' }]);
+  assert.equal(b.swipeRequested('up', 'terminal'), false, 'only horizontal swipes go to the host');
+  assert.equal(b.swipeRequested('left', 'sidebar'), false);
+  assert.equal(h.msgs.length, n + 2);
+});
+
+test('swipes: windowStep asks the manager for the next or previous window', async () => {
+  const h = recorder();
+  const { manager } = fakePage();
+  const steps = [];
+  manager.hostWindowStep = (dir) => { steps.push(dir); return dir === 'next' || dir === 'prev'; };
+  const b = createHostBridge({ handler: h, schedule: frames().schedule });
+  b.attach(manager);
+  await tick();
+  assert.equal(b.command('windowStep', { dir: 'next' }), true);
+  assert.equal(b.command('windowStep', { dir: 'prev' }), true);
+  assert.equal(b.command('windowStep', { dir: 'sideways' }), false);
+  assert.equal(b.command('windowStep', 'next'), false);
+  assert.deepEqual(steps, ['next', 'prev', 'sideways']);
+  assert.ok(h.msgs[0].commands.includes('windowStep'));
 });

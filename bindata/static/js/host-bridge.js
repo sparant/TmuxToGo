@@ -11,6 +11,7 @@
 //                             { type: 'paste', text }   (feature compose, profile pasteToHost)
 //                             { type: 'find' }   (feature hostFind, profile hostFind)
 //                             { type: 'exposeFilter' }   (feature hostExposeFilter, profile hostExposeFilter)
+//                             { type: 'swipe', dir, where }   (feature twoFingerSwipe, profile twoFingerSwipe)
 //   app → page, after load    window.webtmuxHost.setProfile(p)
 //                             window.webtmuxHost.command(name, args) → true | false
 //                             window.webtmuxHost.getProfile() / getLayout()
@@ -105,7 +106,7 @@ export const BRIDGE_VERSION = 2;
 // being opened or retried.
 // setSidebar (feature sidebarSections): the windows sidebar open or closed, explicitly,
 // on one section ({ open, section }); toggleSidebar takes { section } too.
-export const COMMANDS = Object.freeze(['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw', 'setExpose', 'setPreviewShown', 'setLastUsed', 'reconnect', 'lastUsedStep', 'setSidebar']);
+export const COMMANDS = Object.freeze(['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw', 'setExpose', 'setPreviewShown', 'setLastUsed', 'reconnect', 'lastUsedStep', 'setSidebar', 'windowStep']);
 // expose and pinned (feature viewControls): the tools tray's Exposé button and its
 // show/hide-pinned toggle, which only open views a host has its own buttons for.
 export const HOST_CONTROLS = Object.freeze(['status', 'tools', 'mode', 'sidebar', 'expose', 'pinned']);
@@ -133,7 +134,7 @@ export const TOOLBARS = Object.freeze(['full', 'recents']);
 // field sidebarSection; sidebar-sections.js), viewProfile (hello.viewProfile = { platform,
 // name, key }: which saved view profile this page reads and writes, view-profile.js;
 // always present). Not the host's layout `profile` above: that is hello.profile.
-export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile']);
+export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe']);
 // Where the toolbar row goes while a panel region is shown: TOOLBAR_PLACES (panel-region.js).
 export { TOOLBAR_PLACES };
 // Features that need the panel host.
@@ -209,6 +210,7 @@ export const DEFAULT_PROFILE = Object.freeze({
   panelOverlay: false,
   panelFull: false,
   hardwareKeyboard: false,
+  twoFingerSwipe: false,
   appearance: null,
 });
 
@@ -304,6 +306,9 @@ function normalizeProfileV2(p) {
     panelFull: p.panelFull === true,
     // A hardware keyboard is attached: the keyboard shortcut hints show (key-hints.js).
     hardwareKeyboard: p.hardwareKeyboard === true,
+    // Two-finger swipes (two-finger-swipe.js; feature twoFingerSwipe): only `true` turns them
+    // on. The host's Settings switch sends false.
+    twoFingerSwipe: p.twoFingerSwipe === true,
     // The host's resolved light/dark ('dark' | 'light'; the app resolves "follow the
     // system" itself, live). While set it picks the theme group, over this page's own
     // Appearance pick (term-theme.js resolveGroup). null = the page decides.
@@ -510,6 +515,12 @@ export function createHostBridge({
     if (manager?.expose) manager.expose.hostProfile = profile;
     if (exFilterOn && manager?.expose) manager.expose.hostFilter = profile.hostExposeFilter === true;
     flag?.set(profile.hostInput);
+    // Two-finger swipes: the feed is the page's, the horizontal ones go to the host.
+    if (manager) {
+      manager.swipeEnabled = profile.twoFingerSwipe === true;
+      manager.swipeRegion = profile.panelRegion;
+      if (manager.swipeEnabled) manager.wireSwipePanel?.();
+    }
     // The host's light/dark picks the theme group: re-apply the look when that moves the theme.
     setHostAppearance(profile.appearance);
     setScrollHosted(true);
@@ -908,6 +919,11 @@ export function createHostBridge({
           if (typeof manager.reconnectAll !== 'function') return false;
           manager.reconnectAll();
           return true;
+        case 'windowStep':
+          // Feature twoFingerSwipe: the host's answer to a horizontal swipe on the terminal
+          // half of a split — step the focused terminal's window. { dir: 'next' | 'prev' }.
+          if (!isObj(args) || typeof manager.hostWindowStep !== 'function') return false;
+          return manager.hostWindowStep(args.dir) === true;
         case 'setAway':
           // Feature viewAway: this page's window went off screen (true) or came back
           // (false). True when the page took it.
@@ -1029,6 +1045,16 @@ export function createHostBridge({
     findRequested() {
       if (!findOn || !announced || !profile.hostFind) return false;
       post({ type: 'find' });
+      return true;
+    },
+
+    // A horizontal two-finger swipe the page does not act on (feature twoFingerSwipe):
+    // posted as { type: 'swipe', dir: 'left' | 'right', where: 'terminal' | 'panel' }, and
+    // true, only when the profile asks (twoFingerSwipe) once hello has gone.
+    swipeRequested(dir, where) {
+      if (!announced || !profile.twoFingerSwipe) return false;
+      if ((dir !== 'left' && dir !== 'right') || (where !== 'terminal' && where !== 'panel')) return false;
+      post({ type: 'swipe', dir, where });
       return true;
     },
 
@@ -1168,6 +1194,9 @@ export function installHostBridge(win = globalThis) {
   });
   // The find the host drives changed: the state follows. A page entry point to find:
   // to the host when its profile asks (hostFind), and the page draws no field.
+  win.addEventListener?.('webtmux-host-swipe', (ev) => {
+    if (bridge.swipeRequested(ev?.detail?.dir, ev?.detail?.where)) ev.preventDefault?.();
+  });
   win.addEventListener?.('webtmux-host-find', () => bridge.findChanged());
   win.addEventListener?.('webtmux-host-expose-filter', () => bridge.exposeFilterChanged());
   win.addEventListener?.('webtmux-host-expose-filter-request', (ev) => {

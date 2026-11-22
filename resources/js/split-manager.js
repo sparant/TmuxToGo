@@ -37,6 +37,7 @@
 // One-sidebar illusion: there is a SINGLE <webtmux-sidebar> element, always in the
 // same spot, bound to whichever region is FOCUSED. Clicking a region's terminal
 // focuses it and the shared sidebar re-points to reflect/control that region.
+import { TwoFingerSwipe } from './two-finger-swipe.js';
 import { TerminalUnit, MSG } from './terminal-unit.js';
 import { CaptureCache } from './capture-cache.js';
 import { linkSummary } from './link-status.js';
@@ -3867,6 +3868,71 @@ export class SplitManager {
     const ev = new win.CustomEvent('webtmux-host-find-request', { cancelable: true });
     win.dispatchEvent(ev);
     return ev.defaultPrevented;
+  }
+
+  // ---- two-finger swipes (bridge feature twoFingerSwipe) ------------------------
+  //
+  // A host that asks for them (profile twoFingerSwipe) gets the two-finger swipes
+  // (two-finger-swipe.js): the vertical one is the page's own feed of windows
+  // (TerminalUnit), the horizontal one is reported — { type: 'swipe', dir, where } —
+  // because the host owns the options around the terminal and the pose they sit in.
+  // `swipeEnabled` is set by the bridge from the profile; a plain browser never has it.
+
+  // Report a swipe the page does not act on itself. `dir` is the way the fingers moved
+  // ('left' | 'right'), `where` 'terminal' or 'panel'. True when the host took it.
+  requestSwipe(dir, where) {
+    const win = globalThis;
+    if (!this.swipeEnabled || typeof win.dispatchEvent !== 'function' || typeof win.CustomEvent !== 'function') return false;
+    const ev = new win.CustomEvent('webtmux-host-swipe', { cancelable: true, detail: { dir, where } });
+    win.dispatchEvent(ev);
+    return ev.defaultPrevented;
+  }
+
+  // The host's answer to a horizontal swipe on the terminal half of a split: step the
+  // focused terminal's window, `dir` 'next' or 'prev', through the same step the feed
+  // uses. True when it moved.
+  hostWindowStep(dir) {
+    if (!this.swipeEnabled || (dir !== 'next' && dir !== 'prev')) return false;
+    const u = this.focusedUnit;
+    return typeof u?.stepWindow === 'function' && u.stepWindow(dir === 'next' ? 1 : -1) === true;
+  }
+
+  // Is the point on the panel: inside the host's panel region (the other half of a
+  // split), or anywhere while a full-screen panel (windows list, pinned grid) is open?
+  // Never on a terminal: its own touch handling reports its swipes.
+  _swipePanelAt(x, y, target) {
+    if (target?.closest?.('.xterm, [data-wt-swipe-skip]')) return false;
+    if ((this.sidebar?.full && !this.sidebar.collapsed) || this.pip?.fullOpen) return true;
+    const r = this.swipeRegion;
+    return !!r && x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height;
+  }
+
+  // Horizontal swipes on the panel, reported with where 'panel'. Wired once, to the
+  // document (the panels are separate elements over the region, not children of it).
+  wireSwipePanel(doc = globalThis.document) {
+    if (this._swipePanelWired || !doc?.addEventListener) return;
+    this._swipePanelWired = true;
+    const rec = new TwoFingerSwipe();
+    const pts = (e) => Array.from(e.touches, (t) => ({ x: t.clientX, y: t.clientY }));
+    const size = () => ({ w: globalThis.innerWidth || 1, h: globalThis.innerHeight || 1 });
+    doc.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 2 && this.swipeEnabled) {
+        const p = pts(e);
+        if (this._swipePanelAt((p[0].x + p[1].x) / 2, (p[0].y + p[1].y) / 2, e.target)) { rec.start(p, e.timeStamp); return; }
+      }
+      rec.reset();
+    }, { capture: true, passive: true });
+    doc.addEventListener('touchmove', (e) => {
+      if (!rec.active) return;
+      const r = rec.move(pts(e), e.timeStamp, size());
+      if (r?.axis && e.cancelable) e.preventDefault();   // a swipe is not the list's scroll
+    }, { capture: true, passive: false });
+    doc.addEventListener('touchend', (e) => {
+      if (e.touches.length >= 2) return;
+      const r = rec.end(size());
+      if (r && r.axis === 'h' && r.steps) this.requestSwipe(r.dir, 'panel');
+    }, { capture: true, passive: true });
+    doc.addEventListener('touchcancel', () => rec.reset(), { capture: true, passive: true });
   }
 
   _hostFindChanged() {

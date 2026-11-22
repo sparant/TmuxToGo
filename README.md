@@ -1751,6 +1751,28 @@ in another placement. Code: `resources/js/components/last-used-panel.js`.
   stays where it was.
 - *`lastUsedOpen`* (state) follows every opening and closing, by any route.
 
+**Two-finger swipes** (feature `twoFingerSwipe`, still `bridge: 2`). Turned on by the profile
+field `twoFingerSwipe: true` (the host's Settings switch; anything else is off, and the page
+echoes the field). One finger is untouched: a vertical drag scrolls, a tap clicks, a hold
+selects. Two fingers that travel together make a swipe: the direction locks 2:1 within the
+first 12 px (a diagonal is nothing), and it acts after 60 px or a flick; one step is a third of
+the terminal's height (vertical) or width (horizontal). A pinch stays a pinch, and a window
+bigger than the screen still pans (its crop), so the swipe does not take those. Code:
+`resources/js/two-finger-swipe.js` (pure), `TerminalUnit._swipeFeedMove`, `SplitManager.requestSwipe`.
+
+- *Vertical* is the page's own feed of the current session's windows, in tmux's next/previous
+  order (up is next): each window passed shows its capture over the held terminal, the real
+  window is selected when the fingers rest or lift, and at the first or last window the
+  terminal is pulled a little and springs back, selecting nothing.
+- *Horizontal* is reported, because the host owns the options around the terminal and the
+  pose they sit in: `{ type: 'swipe', dir: 'left' | 'right', where: 'terminal' | 'panel' }`
+  (`dir` is the way the fingers moved; one message per swipe, one step). `where` is the
+  terminal the swipe began on, or the panel (the profile's `panelRegion`, or a full-screen
+  panel being open).
+- *`command('windowStep', { dir: 'next' | 'prev' })`* is the host's answer for the terminal
+  half of a split: the focused terminal steps its window as the feed does (at an end it bounces
+  and answers `false`). `true` when it moved.
+
 **Last used as a quick flip** (feature `lastUsedStep`, still `bridge: 2`). For a host
 button whose current choice is *Last used*: a tap flips straight to the previous window, as
 the ⌃⌥L chord's single tap does, and quick further taps step back through the *Last used*

@@ -40,6 +40,7 @@ import { TouchScroll, FingerRoute } from './touch-scroll.js';
 import { LiveButton } from './back-to-live.js';
 import { CaptureButton } from './capture-button.js';
 import { TwoFingerGesture, PINCH_STEP_PX } from './terminal-pan.js';
+import { TwoFingerSwipe, stepsFor, feedTarget, feedStart, overshoot, REST_MS } from './two-finger-swipe.js';
 import { PanView } from './pan-chip.js';
 import { HOLD_MS, movedPastSlop, wordAt, touchFlushBand } from './touch-select.js';
 import { touchBubble, isCoarsePointer } from './touch-bubble.js';
@@ -727,6 +728,12 @@ export class TerminalUnit {
     // stops the browser's own two-finger pan). A pinch changes the text size, in
     // steps that each need a large movement.
     const pan = new TwoFingerGesture();
+    // Two-finger swipes (two-finger-swipe.js; a host that asked for them): the same two
+    // fingers, read as a feed of windows (vertical) or a step through the host's options
+    // (horizontal) instead of a pan of the page.
+    const swiper = new TwoFingerSwipe();
+    const swipeSize = () => { const r = container.getBoundingClientRect(); return { w: r.width, h: r.height }; };
+    const swipesOn = () => this.manager?.swipeEnabled === true && !this._pan?.larger;
     const pts = (e) => Array.from(e.touches, (t) => ({ x: t.clientX, y: t.clientY }));
     container.style.touchAction = 'none';
     // iOS Safari and WKWebView zoom the page on a pinch through their own gesture
@@ -762,6 +769,8 @@ export class TerminalUnit {
       this._touchHolding = false;
       swipe.end();
       pan.end();
+      swiper.reset();
+      this._swipeAbort();
       this._pan?.endPan();
       cancelHold();
       stopEdge();
@@ -783,7 +792,11 @@ export class TerminalUnit {
       const n = e.touches.length;
       const mode = route.down(n, { moved: n > 1 && !hold.tap, t: performance.now() });
       swipe.start(t.clientY, mode === 'one' ? 1 : n);
-      if (mode === 'two') pan.start(pts(e)); else pan.end();
+      if (mode === 'two') {
+        pan.start(pts(e)); swiper.start(pts(e), e.timeStamp);
+        // Previews need fresh captures: ask now, so they are in by the time a step is made.
+        if (swipesOn()) { try { this.captureCache?.request('all'); } catch (err) {} }
+      } else { pan.end(); swiper.reset(); }
       cancelHold();
       if (mode === 'spent') { stopEdge(); hold.tap = false; return; }
       if (mode !== 'one') return;
@@ -811,6 +824,13 @@ export class TerminalUnit {
         cancelHold();
         swipe.end();
         const g = pan.move(pts(e));
+        // Swipes take the two fingers when the host asked for them and there is no
+        // cropped window to pan; a pinch stays a pinch.
+        if (swipesOn() && pan.kind !== 'pinch') {
+          const r = swiper.move(pts(e), e.timeStamp, swipeSize());
+          if (r?.kind === 'swipe' && r.axis === 'v') this._swipeFeedMove(r, swipeSize());
+          return;
+        }
         if (g?.kind === 'pan' && !this._pan?.panBy(g.dx, g.dy)) this._panPage(-g.dx, -g.dy);
         else if (g?.kind === 'pinch' && g.step) this._pinchStep(g.step);
         return;
@@ -880,7 +900,15 @@ export class TerminalUnit {
       swipe.end();
       cancelHold();
       stopEdge();
-      if (!e || e.touches.length < 2) { pan.end(); this._pan?.endPan(); }
+      if (!e || e.touches.length < 2) {
+        pan.end(); this._pan?.endPan();
+        // The lift ends a swipe (a cancelled touch abandons it).
+        const r = swiper.end(swipeSize());
+        if (r && e && e.type === 'touchend' && swipesOn()) {
+          if (r.axis === 'v') this._swipeFeedEnd(r, swipeSize());
+          else if (r.steps) this.manager?.requestSwipe?.(r.dir, 'terminal');
+        } else this._swipeAbort();
+      }
       route.up(e ? e.touches.length : 0);
       if (!e || e.touches.length === 0) this._touchHolding = false;
       if (hold.active) {
@@ -1187,6 +1215,103 @@ export class TerminalUnit {
     this._dropSelection();
     this._touchAnchor = null;
     if (this.inCopyMode) this.exitCopyMode();
+  }
+
+  // ---- two-finger swipes: the feed of windows -----------------------------------
+  //
+  // Up is the next window and down the previous one, in the session's own (tmux's
+  // next/previous) order, one step per third of the terminal's height. Each window
+  // passed shows as its capture (paintOptimistic) over a held terminal; the real
+  // window is selected when the fingers rest (a display choice) or lift. At the first
+  // or last window the terminal is pulled a damped distance and springs back; nothing
+  // is selected for it.
+  _swipeFeedMove(r, size) {
+    let f = this._sf;
+    if (!f) {
+      const { ids, from } = feedStart(this.layout?.windows, this.layout?.activeWindowId);
+      f = this._sf = { ids, sel: from, shown: from, base: 0, held: false, timer: null, none: from < 0 };
+    }
+    if (f.none) return;
+    const travel = r.travel - f.base;
+    // Up is next: negative travel counts forward.
+    const steps = -stepsFor(travel, size.h);
+    const t = feedTarget(f.ids.length, f.sel, steps);
+    this._swipeBounce(t.bounced !== 0 ? Math.sign(travel) * Math.max(0, Math.abs(travel) - 60) : 0);
+    clearTimeout(f.timer); f.timer = null;
+    if (t.index !== f.shown) {
+      if (!f.held) { this.beginPreviewHold(); f.held = true; }
+      f.shown = t.index;
+      this.paintOptimistic(f.ids[t.index]);
+    }
+    // Resting on a window shows its real terminal; the finger is still down.
+    if (f.shown !== f.sel) {
+      f.timer = setTimeout(() => {
+        f.timer = null;
+        if (this._sf !== f || f.shown === f.sel) return;
+        this.selectWindow(f.ids[f.shown]);
+        this.endPreviewHold({ restore: false });
+        f.held = false; f.sel = f.shown; f.base = r.travel;
+      }, REST_MS);
+    }
+  }
+
+  _swipeFeedEnd(r, size) {
+    const f = this._sf;
+    this._sf = null;
+    this._swipeBounce(0);
+    if (!f) return;
+    clearTimeout(f.timer);
+    if (f.none) return;
+    const travel = r.travel - f.base;
+    let steps = -stepsFor(travel, size.h);
+    if (!steps && r.flick && travel) steps = travel < 0 ? 1 : -1;
+    const t = feedTarget(f.ids.length, f.sel, steps);
+    if (t.index >= 0 && t.index !== f.sel) {
+      this.selectWindow(f.ids[t.index]);
+      if (f.held) this.endPreviewHold({ restore: false });
+    } else if (f.held) {
+      // Back where it was: the real terminal again.
+      this.paintOptimistic(f.ids[f.sel]);
+      this.endPreviewHold({ restore: true });
+    }
+  }
+
+  // The gesture was cancelled or never committed: give the real terminal back.
+  _swipeAbort() {
+    const f = this._sf;
+    this._sf = null;
+    this._swipeBounce(0);
+    if (!f) return;
+    clearTimeout(f.timer);
+    if (f.held) { this.paintOptimistic(f.ids[f.sel]); this.endPreviewHold({ restore: true }); }
+  }
+
+  // A window step asked by the host (or a swipe on the terminal half of a split):
+  // `delta` +1 the next window, -1 the previous. True when it moved; at an end it
+  // bounces and answers false.
+  stepWindow(delta) {
+    const { ids, from } = feedStart(this.layout?.windows, this.layout?.activeWindowId);
+    if (from < 0) return false;
+    const t = feedTarget(ids.length, from, delta);
+    if (t.bounced) {
+      this._swipeBounce(-Math.sign(delta) * 60);
+      // Released on the next frame, so the pull is drawn once before it springs back.
+      requestAnimationFrame(() => this._swipeBounce(0, true));
+      return false;
+    }
+    this.selectWindow(ids[t.index]);
+    return true;
+  }
+
+  // Pull the terminal `px` along its swipe axis (display only); 0 lets it spring back.
+  _swipeBounce(px, settle = false) {
+    const el = this.terminalEl;
+    if (!el) return;
+    const now = el.style.transform || '';
+    if (!px && !now && !settle) return;
+    el.style.transition = px ? 'none' : 'transform 180ms ease-out';
+    el.style.transform = px ? `translateY(${overshoot(px).toFixed(1)}px)` : '';
+    if (px) void el.offsetHeight;   // the pull is laid out before it is released
   }
 
   // Move the page itself by (dx, dy) — a two-finger drag over the terminal. The
