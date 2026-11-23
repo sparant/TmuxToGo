@@ -380,6 +380,8 @@ class WebtmuxToolbar extends LitElement {
     // (null | {state:'saving'|'ok'|'err', text}). Both set by this component and,
     // for saveStatus, by the SplitManager when a server-side save resolves.
     saveOpen: { type: Boolean },
+    // Which half the save form shows: 'buffer' (Save Buffer) or 'transfer' (Transfer Files).
+    saveMode: { type: String },
     saveStatus: { type: Object },
     // This webtmux was started without `-w` (see write-guard.js). Reflected to a
     // `readonly` attribute so :host([readonly]) can grey out the controls that
@@ -494,7 +496,7 @@ class WebtmuxToolbar extends LitElement {
     // "Pinned bar position" (tools.pinnedBar); its ▾ menu below.
     pinnedBarEdge: { type: String },
     pinnedBarMenuOpen: { type: Boolean },
-    // The folded tools (split, Exposé, reader, save & transfer, scrollback, mouse,
+    // The folded tools (split, Exposé, reader, save buffer, transfer files, scrollback, mouse,
     // preview add) are on the toolbar. Folded away by default, every time the page
     // loads: on a laptop the room is the recents strip's.
     toolsOpen: { type: Boolean },
@@ -2033,6 +2035,7 @@ class WebtmuxToolbar extends LitElement {
     this.letterSpacing = loadSpacing();
     this._fontProbing = false;
     this.saveOpen = false;   // save dropdown open?
+    this.saveMode = 'buffer';
     this.saveStatus = null;  // transient save result banner (see properties)
     this.saveInfo = null;    // server's "where would this land?" answer
     this.saveScope = DEFAULT_SAVE_SCOPE; // which buffer a save means (see save-scope.js)
@@ -2478,8 +2481,12 @@ class WebtmuxToolbar extends LitElement {
   // prefill the path input with a sensible default filename (focused + selected so
   // the user can type over it or edit it). Setting .value imperatively (not via the
   // template) means later re-renders — e.g. a status update — never clobber typing.
-  _toggleSaveMenu() {
-    this.saveOpen = !this.saveOpen;
+  // `mode` picks the half shown ('buffer' | 'transfer'); asking for the other half while
+  // one is open switches to it instead of closing.
+  _toggleSaveMenu(mode = 'buffer') {
+    const switching = this.saveOpen && this.saveMode !== mode;
+    this.saveMode = mode;
+    this.saveOpen = switching ? true : !this.saveOpen;
     if (!this.saveOpen) return;
     this.saveStatus = null;
     // Ask where a relative path would actually land for THIS window. Dropped
@@ -2688,12 +2695,10 @@ class WebtmuxToolbar extends LitElement {
   _transferSections() {
     if (this.readOnly) {
       return html`
-        <div class="save-sep"></div>
         <div class="save-label">Transfer files</div>
         <div class="save-ro">Not available — this server is read-only (started without -w).
           Reading a file is not a write, but ${'-w'} is what separates watching these terminals
-          from acting on the machine behind them. Downloading the pane's buffer above still
-          works: it only hands back what is already on your screen.</div>
+          from acting on the machine behind them.</div>
       `;
     }
     // The save half is still asking which directory it may use, and that one
@@ -2703,7 +2708,6 @@ class WebtmuxToolbar extends LitElement {
     const plan = this.uploadPick;
     const hint = transferHint(this.saveInfo);
     return html`
-      <div class="save-sep"></div>
       <div class="save-label">Transfer files</div>
       <div class="save-hint">${TRANSFER_BLURB}</div>
 
@@ -3145,7 +3149,7 @@ class WebtmuxToolbar extends LitElement {
     if (!this._formSheets) return null;
     const shown = this.toolsOpen || this.formsAlone;
     if (!shown) return null;
-    if (this.saveOpen) return 'save';
+    if (this.saveOpen) return this.saveMode === 'transfer' ? 'transfer' : 'save';
     if (this.historyOpen) return 'history';
     if (this.splitMenuOpen) return 'split';
     if (this.pinnedBarMenuOpen) return 'pinbar';
@@ -3157,7 +3161,7 @@ class WebtmuxToolbar extends LitElement {
 
   // Close every tool's form but `except` (a form is about to show alone).
   closeToolForms(except = null) {
-    if (except !== 'save' && this.saveOpen) { this.saveOpen = false; this.saveStatus = null; }
+    if (this.saveOpen && except !== (this.saveMode === 'transfer' ? 'transfer' : 'save')) { this.saveOpen = false; this.saveStatus = null; }
     if (except !== 'history' && this.historyOpen) this._closeHistoryMenu();
     if (except !== 'split' && this.splitMenuOpen) this.splitMenuOpen = false;
     if (except !== 'pinbar' && this.pinnedBarMenuOpen) this.pinnedBarMenuOpen = false;
@@ -3169,7 +3173,7 @@ class WebtmuxToolbar extends LitElement {
   // The surface's ×, a tap outside it, or Escape: close that form. Closing find gives
   // the keyboard back to the terminal (SplitManager.closeFind).
   _dismissForm(key) {
-    if (key === 'save') { this.saveOpen = false; this.saveStatus = null; }
+    if (key === 'save' || key === 'transfer') { this.saveOpen = false; this.saveStatus = null; }
     else if (key === 'history') this._closeHistoryMenu();
     else if (key === 'split') this.splitMenuOpen = false;
     else if (key === 'pinbar') this.pinnedBarMenuOpen = false;
@@ -3189,14 +3193,15 @@ class WebtmuxToolbar extends LitElement {
   _formTitle(key) {
     if (key === 'status') return 'Status';
     if (key === 'pinbar') return 'Pinned bar position';
-    const id = { save: 'tools.save', history: 'tools.history', split: 'tools.split', find: 'tools.find', clear: 'tools.clearRecents' }[key];
+    const id = { save: 'tools.saveBuffer', transfer: 'tools.transfer', history: 'tools.history', split: 'tools.split', find: 'tools.find', clear: 'tools.clearRecents' }[key];
     const l = toolDef(id)?.label;
     return String(typeof l === 'string' ? l : key).replace(/…$/, '');
   }
 
   _formBody(key) {
     switch (key) {
-      case 'save': return html`<div class="save-menu in-sheet ${this.readOnly ? '' : 'wide'}">${this._saveBody()}</div>`;
+      case 'save': return html`<div class="save-menu in-sheet ${this.readOnly ? '' : 'wide'}">${this._saveBody('buffer')}</div>`;
+      case 'transfer': return html`<div class="save-menu in-sheet wide">${this._saveBody('transfer')}</div>`;
       case 'history': return html`<div class="save-menu hist in-sheet">${this._historyBody()}</div>`;
       case 'split': return html`<div class="label-menu split-menu in-sheet">${this._splitBody()}</div>`;
       case 'pinbar': return html`<div class="label-menu split-menu pinbar-menu in-sheet" role="menu">${this._pinnedBarBody()}</div>`;
@@ -3229,14 +3234,14 @@ class WebtmuxToolbar extends LitElement {
     // menu hung: a popup there where the area is wide, a sheet where it is narrow.
     const anchor = key === 'status' && this._hostedStatus ? this._rowEndAnchor()
       : this.formsAlone ? null : this.renderRoot?.querySelector(`[data-tool="${{
-        save: 'tools.save', history: 'tools.history', split: 'tools.split', pinbar: 'tools.pinnedBar',
+        save: 'tools.saveBuffer', transfer: 'tools.transfer', history: 'tools.history', split: 'tools.split', pinbar: 'tools.pinnedBar',
       }[key] || ''}"]`) || null;
     this._formSheet.show({
       key,
       title: this._formTitle(key),
       content: this._formBody(key),
       anchor,
-      wantW: { save: 520, history: 380, split: 300, pinbar: 300, find: 480, clear: 340, status: 380 }[key] || 360,
+      wantW: { save: 520, transfer: 520, history: 380, split: 300, pinbar: 300, find: 480, clear: 340, status: 380 }[key] || 360,
     });
   }
 
@@ -4753,25 +4758,31 @@ class WebtmuxToolbar extends LitElement {
           @mouseleave=${() => this._tipLeave()}
           @click=${() => { this._tipLeave(); settings.run('tools.reader'); }}
         >≣</button>`;
-      case 'tools.save':
+      case 'tools.saveBuffer':
+      case 'tools.transfer': {
+        const xfer = id === 'tools.transfer';
+        const mode = xfer ? 'transfer' : 'buffer';
+        const mine = this.saveOpen && this.saveMode === mode;
         return html`
         <div class="save-wrap">
           <button
-            data-tool="tools.save"
-            class="tbtn ${this.saveOpen ? 'on' : ''}"
-            aria-label="Save pane buffer and transfer files"
-            @mouseenter=${(e) => this._tipEnter(e, `Save & transfer — the focused pane's buffer, and whole files.\n\n`
-              + `Save the whole scrollback (default) or just the visible screen: download it to your browser, copy it to the clipboard, or write it to a file on the machine tmux runs on.\n\n`
-              + `Transfer whole files and folders between this browser's machine and the machine tmux runs on — the thing you would otherwise open a second terminal and type scp for.\n\n`
-              + `Click for both (▾).`)}
+            data-tool=${id}
+            class="tbtn ${mine ? 'on' : ''}"
+            aria-label=${xfer ? 'Transfer files between the machines' : 'Save pane buffer'}
+            @mouseenter=${(e) => this._tipEnter(e, xfer
+              ? `Transfer Files — whole files and folders between this machine and the machine tmux runs on.\n\n`
+                + `The thing you would otherwise open a second terminal and type scp for.`
+              : `Save Buffer — the focused pane's buffer.\n\n`
+                + `Save the whole scrollback (default) or just the visible screen: download it, copy it to the clipboard, or write it to a file on the machine tmux runs on.`)}
             @mouseleave=${() => this._tipLeave()}
-            @click=${() => { this._tipLeave(); settings.run('tools.save'); }}
-          >⤓</button>
-          ${this.saveOpen && !this._formSheets ? html`
+            @click=${() => { this._tipLeave(); settings.run(id); }}
+          >${xfer ? '⇄' : '⤓'}</button>
+          ${mine && !this._formSheets ? html`
             <div class="save-backdrop" @click=${() => { this.saveOpen = false; this.saveStatus = null; }}></div>
-            <div class="save-menu ${this.readOnly ? '' : 'wide'}" @click=${(e) => e.stopPropagation()}>${this._saveBody()}</div>
+            <div class="save-menu ${this.readOnly && !xfer ? '' : 'wide'}" @click=${(e) => e.stopPropagation()}>${this._saveBody(mode)}</div>
           ` : ''}
         </div>`;
+      }
       case 'tools.history':
         return html`
         <div class="save-wrap">
@@ -4816,9 +4827,12 @@ class WebtmuxToolbar extends LitElement {
     }
   }
 
-  // Save & transfer's contents: in the tray's dropdown, or alone (_formBody).
-  _saveBody() {
+  // Save Buffer's ('buffer') or Transfer Files' ('transfer') contents: in the tray's
+  // dropdown, or alone (_formBody). One body, two halves.
+  _saveBody(mode = this.saveMode) {
+    const transfer = mode === 'transfer';
     return html`
+              ${transfer ? html`${this.readOnly ? '' : this._saveDirRow()}${this._transferSections()}` : html`
               ${this._saveScopeRow()}
               <div class="save-sep"></div>
               <div class="save-pair">
@@ -4847,7 +4861,7 @@ class WebtmuxToolbar extends LitElement {
                 </div>
                 ${this._saveHint()}
               `}
-              ${this._transferSections()}
+              `}
               ${this.saveStatus ? html`
                 <div class="save-status ${this.saveStatus.state}">${this.saveStatus.text}</div>
                 ${this.saveStatus.state === 'confirm' ? html`
@@ -5332,7 +5346,7 @@ class WebtmuxToolbar extends LitElement {
         class="tbtn fold ${this.toolsOpen ? 'on' : ''}"
         aria-label=${this.toolsOpen ? 'Fold the tools away' : 'More tools'}
         aria-expanded=${this.toolsOpen ? 'true' : 'false'}
-        @mouseenter=${(e) => this._tipEnter(e, `${this.toolsOpen ? 'Fold the tools away' : 'More tools'} — the keyboard shortcuts, the recents strip's options, find in the scrollback, split, Exposé, the scrollback reader, save & transfer, scrollback size, mouse & text, and showing or hiding pinned windows.\n\n`
+        @mouseenter=${(e) => this._tipEnter(e, `${this.toolsOpen ? 'Fold the tools away' : 'More tools'} — the keyboard shortcuts, the recents strip's options, find in the scrollback, split, Exposé, the scrollback reader, save buffer, transfer files, scrollback size, mouse & text, and showing or hiding pinned windows.\n\n`
           + 'Folded, the recents strip has their room.\n\n'
           + `Click to ${this.toolsOpen ? 'fold them away' : 'show them'} · split from the keyboard: ${chord('V')} · find: ${chord('S')}`)}
         @mouseleave=${() => this._tipLeave()}

@@ -53,7 +53,7 @@ const inToolbar = (page, fn, arg) => page.evaluate(({ src, a }) => {
 
   // ---- 1. the sections render -------------------------------------------------
   await inToolbar(page, `
-    const btn = [...root.querySelectorAll('.tbtn')].find(b => b.textContent.trim() === '⤓');
+    const btn = [...root.querySelectorAll('.tbtn')].find(b => b.textContent.trim() === '⇄');
     btn.click(); return true;
   `);
   await page.waitForTimeout(1200);

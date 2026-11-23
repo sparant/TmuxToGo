@@ -72,7 +72,7 @@ async function openSaveMenu() {
   const open = await toolbar((n, rr) => !!rr.querySelector('.save-menu'));
   if (!open) {
     await toolbar((n, rr) => {
-      rr.querySelector('button[aria-label="Save pane buffer and transfer files"]').click();
+      rr.querySelector('button[aria-label="Save pane buffer"]').click();
     });
   }
   await sleep(400);

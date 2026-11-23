@@ -1025,7 +1025,8 @@ export function createHostBridge({
           // The id, or { id, value } for an action with options (tools.split).
           const id = typeof args === 'string' ? args : isObj(args) ? args.id : undefined;
           if (!settings || typeof id !== 'string') return false;
-          return settings.run(id, isObj(args) ? args.value : undefined);
+          // `tools.save` ("Save & transfer") was split in two; an old caller gets Save Buffer.
+          return settings.run(id === 'tools.save' ? 'tools.saveBuffer' : id, isObj(args) ? args.value : undefined);
         }
         default:
           return false;

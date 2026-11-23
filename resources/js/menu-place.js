@@ -132,7 +132,7 @@ export function menuLayout({ area, anchor = null, rows = 1, wantW = MENU_W } = {
 
 // ---- a tool's form (tool-form.js) -----------------------------------------------
 //
-// A form (save & transfer, the scrollback buffer, find, the split chooser) opened
+// A form (Save Buffer, Transfer Files, the scrollback buffer, find, the split chooser) opened
 // without the toolbar's tray — a host listing the tools natively, or a touch screen —
 // is its own surface, laid out in the same AREA as an item menu: a sheet along the
 // bottom on a narrow area or when nothing anchors it (the host's menu is not in the

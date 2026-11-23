@@ -1,8 +1,8 @@
-// A tool's form as a surface of its own: Save & transfer, the scrollback buffer, find
+// A tool's form as a surface of its own: Save Buffer, Transfer Files, the scrollback buffer, find
 // in the scrollback, the split chooser — shown WITHOUT the toolbar's tray of buttons.
 //
 // Why (iPhone app, 2026-11-17): the app lists the page's tools natively (host bridge
-// *Settings*, group `tools`), and choosing "Scrollback buffer" or "Save and transfer"
+// *Settings*, group `tools`), and choosing "Scrollback buffer" or "Save Buffer" or "Transfer Files"
 // brought up the page's toolbar tray with the form hanging from it, "with no obvious
 // way to dismiss it". The tray's buttons are the same tools the app's menu lists, so
 // it is never needed there: the form alone is shown. On a touch screen without a host

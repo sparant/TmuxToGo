@@ -144,7 +144,7 @@ A tab flashes amber when its window has stopped working, and an arrow flashes wh
 - **⋯ More tools**, just left of NORMAL/COPY, folds the rest away, and the page always starts with them folded, so on a laptop the recents strip has the room. One click shows them and another folds them — the button stays where it is, so it toggles under a still pointer. The tools open to its left:
   - ⌨ the **keyboard shortcuts** list (`Ctrl+Option+K`) and **Recent ▾**, the strip's options, at the left end;
   - the **find** field (`Ctrl+Option+S`, which also puts the tools out), there whenever the focused pane is in copy mode or a reader is focused — see [Scrollback reader, find and marks](#scrollback-reader-find-and-marks);
-  - ⊞ split (or `Ctrl+Option+V` for the [split chooser](#split-views-not-tmux-panes)), Exposé, the ≣ **reader**, ⤓ save and transfer, ⛁ scrollback size, ◳ pin the focused window, 👁 **show / hide pinned windows** (`Ctrl+Option+H`, while any are pinned);
+  - ⊞ split (or `Ctrl+Option+V` for the [split chooser](#split-views-not-tmux-panes)), Exposé, the ≣ **reader**, ⤓ **Save Buffer**, ⇄ **Transfer Files**, ⛁ scrollback size, ◳ pin the focused window, 👁 **show / hide pinned windows** (`Ctrl+Option+H`, while any are pinned);
   - the 🖱 **mouse** menu: `click+drag:` (who gets a mouse press, the program or a text selection), `copymode on scroll:` (who gets the wheel), and the terminal's [theme, text size and font](#theme-text-size-and-font).
 - A hidden build-id chip (Ctrl+Alt+B, copies the build id when revealed).
 
@@ -2252,13 +2252,14 @@ same value are the same write and the same message.
 - *Tools* (group `tools`, actions only, for a native tools menu): `tools.shortcuts`,
   `tools.find` (the find field; `hostHandles: 'hostFind'`), `tools.split` (`options`: `row`,
   `col`, and once the page is split `rowSpan`, `colSpan`; without a value it opens the
-  page's chooser), `tools.expose` (`hostControl: 'expose'`), `tools.reader`, `tools.save`
-  and `tools.history` (each opens its form), `tools.togglePreview` (`hostControl:
+  page's chooser), `tools.expose` (`hostControl: 'expose'`), `tools.reader`, `tools.saveBuffer`
+  (Save Buffer…), `tools.transfer` (Transfer Files…) and `tools.history` (each opens its form;
+  the old `tools.save` still runs through `runAction` and means Save Buffer), `tools.togglePreview` (`hostControl:
   'pinned'`; `applies: false` with no pinned windows; the label follows the state, Show /
   Hide), `tools.clearRecents` (asks first; `applies: false` with the strip empty). Every
   tool has a `symbol` (`keyboard`, `magnifyingglass`, `rectangle.split.2x1`,
-  `square.grid.2x2`, `text.alignleft`, `square.and.arrow.down`, `clock.arrow.circlepath`,
-  `eye.slash` / `eye`, `xmark.circle`); `tools.find`, `tools.expose`, `tools.save` and
+  `square.grid.2x2`, `text.alignleft`, `square.and.arrow.down`, `arrow.left.arrow.right`, `clock.arrow.circlepath`,
+  `eye.slash` / `eye`, `xmark.circle`); `tools.find`, `tools.expose`, `tools.saveBuffer`, `tools.transfer` and
   `tools.history` have `on` (the field, Exposé, the form shown). `tools.pinnedBar` ("Pinned
   bar position") is listed only while the docked pinned bar is on screen beside the terminal
   (not the full-screen grid, not a panel region, not only corner boxes, not hidden or empty):

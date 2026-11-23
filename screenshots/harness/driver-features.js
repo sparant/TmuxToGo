@@ -159,9 +159,9 @@ const setSidebar = (collapsed, overlay) => page.evaluate(([c, o]) => {
 
   await shot('file-transfer', async () => {
     await setTools(true); await sleep(400);
-    await page.locator('webtmux-toolbar').getByText('⤓').first().click();
+    await page.locator('webtmux-toolbar').getByText("⇄").first().click();
     await sleep(1800);
-    await menuShot('file-transfer', 'button[aria-label="Save pane buffer and transfer files"]', '.save-menu');
+    await menuShot('file-transfer', 'button[aria-label="Transfer files between the machines"]', '.save-menu');
     await page.keyboard.press('Escape'); await page.mouse.click(300, 600); await sleep(600);
     await setTools(false);
   });

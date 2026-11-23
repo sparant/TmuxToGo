@@ -15,7 +15,7 @@ function fakeManager({ units = 1, previewCount = 0, recentTotal = 0 } = {}) {
     renderRoot: { querySelector: () => null },
     _toggleTools() { log.push('toggleTools'); this.toolsOpen = !this.toolsOpen; },
     openFind() { log.push('openFind'); this.toolsOpen = true; },
-    _toggleSaveMenu() { log.push(`save(tray ${this.toolsOpen})`); },
+    _toggleSaveMenu(mode) { this.saveMode = mode; log.push(`save-${mode}(tray ${this.toolsOpen})`); },
     _toggleHistoryMenu() { log.push(`history(tray ${this.toolsOpen})`); },
     _askClearRecents(anchor) { log.push(['ask', anchor === tb ? 'toolbar' : anchor]); },
   };
@@ -39,7 +39,7 @@ test('the tools, in the tray order, all actions with labels', () => {
   const { s } = make();
   const e = s.snapshot().entries;
   assert.deepEqual(e.map((x) => x.id), ['tools.shortcuts', 'tools.find', 'tools.split', 'tools.expose', 'tools.workQueue', 'tools.reader',
-    'tools.save', 'tools.history', 'tools.togglePreview', 'tools.clearRecents']);
+    'tools.saveBuffer', 'tools.transfer', 'tools.history', 'tools.togglePreview', 'tools.clearRecents']);
   assert.ok(e.every((x) => x.kind === 'action' && x.value === null && typeof x.label === 'string' && x.label));
   assert.deepEqual(s.groups, [{ id: 'tools', label: 'Tools' }]);
 });
@@ -53,8 +53,8 @@ test('each action calls what its tray button calls', () => {
 
 test('the forms open the tray first (find, save, scrollback buffer, the split chooser)', () => {
   const { s, log, tb } = make();
-  assert.equal(s.run('tools.save'), true);
-  assert.deepEqual(log, ['toggleTools', 'save(tray true)']);
+  assert.equal(s.run('tools.saveBuffer'), true);
+  assert.deepEqual(log, ['toggleTools', 'save-buffer(tray true)']);
   assert.equal(s.run('tools.history'), true);
   assert.deepEqual(log.slice(2), ['history(tray true)'], 'the tray is out already: not folded again');
   tb.toolsOpen = false;
@@ -108,6 +108,16 @@ test('clear asks in the page, at the control that asked or else at the toolbar',
   assert.deepEqual(log, [['ask', btn], ['ask', 'toolbar']]);
 });
 
+test('an old runAction tools.save opens Save Buffer', () => {
+  const { m, log, tb } = fakeManager({});
+  const s = createSettings({ groups: [toolsGroup], deps: { manager: m } });
+  const b = createHostBridge({ handler: { postMessage: () => {} }, settings: s, schedule: () => {} });
+  b.attach(m);
+  assert.equal(b.command('runAction', 'tools.save'), true);
+  assert.ok(log.some((x) => String(x).startsWith('save-buffer')), String(log));
+  assert.equal(s.has('tools.save'), false, 'the old id is no longer listed');
+});
+
 test("runAction's value form through the bridge", () => {
   const { m, log } = fakeManager({ units: 2 });
   const s = createSettings({ groups: [toolsGroup], deps: {} });
@@ -125,8 +135,9 @@ test("runAction's value form through the bridge", () => {
 
 test("the tray's buttons run the tools through the registry (one code path)", () => {
   const src = readFileSync(new URL('../resources/js/components/toolbar.js', import.meta.url), 'utf8');
-  for (const id of ['tools.shortcuts', 'tools.expose', 'tools.reader', 'tools.save', 'tools.history', 'tools.togglePreview', 'tools.clearRecents', 'tools.split']) {
-    assert.ok(src.includes(`settings.run('${id}'`), id);
+  for (const id of ['tools.shortcuts', 'tools.expose', 'tools.reader', 'tools.saveBuffer', 'tools.transfer', 'tools.history', 'tools.togglePreview', 'tools.clearRecents', 'tools.split']) {
+    // Save Buffer and Transfer Files share one tray case that runs its own id.
+    assert.ok(src.includes(`settings.run('${id}'`) || (id === 'tools.saveBuffer' || id === 'tools.transfer') && src.includes('settings.run(id)'), id);
   }
   for (const direct of ['shortcuts?.toggle()', 'expose?.toggle()', 'openReader?.()', 'toggleFocusedInPreview()', 'togglePreviewHidden()', 'splitAdd(']) {
     assert.equal(src.includes(direct), false, `no tray button calls ${direct} itself`);
@@ -140,7 +151,7 @@ test('each tool names a system symbol; Show / Hide follows the state', () => {
   const sym = () => Object.fromEntries(s.snapshot().entries.map((x) => [x.id, x.symbol]));
   assert.deepEqual(sym(), {
     'tools.shortcuts': 'keyboard', 'tools.find': 'magnifyingglass', 'tools.split': 'rectangle.split.2x1',
-    'tools.expose': 'square.grid.2x2', 'tools.workQueue': 'list.bullet.rectangle', 'tools.reader': 'text.alignleft', 'tools.save': 'square.and.arrow.down',
+    'tools.expose': 'square.grid.2x2', 'tools.workQueue': 'list.bullet.rectangle', 'tools.reader': 'text.alignleft', 'tools.saveBuffer': 'square.and.arrow.down', 'tools.transfer': 'arrow.left.arrow.right',
     'tools.history': 'clock.arrow.circlepath', 'tools.togglePreview': 'eye.slash',
     'tools.clearRecents': 'xmark.circle',
   });
@@ -157,14 +168,16 @@ test('hostControl: find, Exposé and the pinned toggle name the host button that
 test('on: find, Exposé, and the save and scrollback forms while shown; the others carry no mark', () => {
   const { s, m, tb } = make();
   const on = () => Object.fromEntries(s.snapshot().entries.filter((x) => 'on' in x).map((x) => [x.id, x.on]));
-  assert.deepEqual(on(), { 'tools.find': false, 'tools.expose': false, 'tools.workQueue': false, 'tools.save': false, 'tools.history': false });
+  assert.deepEqual(on(), { 'tools.find': false, 'tools.expose': false, 'tools.workQueue': false, 'tools.saveBuffer': false, 'tools.transfer': false, 'tools.history': false });
   m.expose.open = true;
-  tb.saveOpen = true;
-  assert.deepEqual(on(), { 'tools.find': false, 'tools.expose': true, 'tools.workQueue': false, 'tools.save': false, 'tools.history': false }, 'a form is shown only with the tray out');
+  tb.saveOpen = true; tb.saveMode = 'buffer';
+  assert.deepEqual(on(), { 'tools.find': false, 'tools.expose': true, 'tools.workQueue': false, 'tools.saveBuffer': false, 'tools.transfer': false, 'tools.history': false }, 'a form is shown only with the tray out');
   tb.toolsOpen = true;
-  assert.equal(on()['tools.save'], true);
+  assert.equal(on()['tools.saveBuffer'], true);
+  tb.saveMode = 'transfer';
+  assert.deepEqual([on()['tools.saveBuffer'], on()['tools.transfer']], [false, true], 'each tool marks only its own half');
   tb.saveOpen = false; tb.historyOpen = true;
-  assert.deepEqual(on(), { 'tools.find': false, 'tools.expose': true, 'tools.workQueue': false, 'tools.save': false, 'tools.history': true });
+  assert.deepEqual(on(), { 'tools.find': false, 'tools.expose': true, 'tools.workQueue': false, 'tools.saveBuffer': false, 'tools.transfer': false, 'tools.history': true });
   tb.findVisible = true;
   assert.equal(on()['tools.find'], true);
   tb.findVisible = false;
@@ -179,7 +192,7 @@ function aloneToolbar() {
   const { tb, log } = f;
   Object.assign(tb, {
     formsAlone: true, saveOpen: false, historyOpen: false, findOpen: false, clearAsk: false,
-    _toggleSaveMenu() { this.saveOpen = !this.saveOpen; log.push(`save ${this.saveOpen}`); },
+    _toggleSaveMenu(mode) { this.saveMode = mode; this.saveOpen = !this.saveOpen; log.push(`save ${this.saveOpen}`); },
     _toggleHistoryMenu() { this.historyOpen = !this.historyOpen; log.push(`history ${this.historyOpen}`); },
     openFind() { this.closeToolForms('find'); this.findOpen = true; log.push('openFind'); },
     closeFind() { this.findOpen = false; log.push('closeFind'); },
@@ -200,7 +213,7 @@ function aloneToolbar() {
 
 test('a host lists the tools: each form shows alone, never the tray; choosing it again closes it', () => {
   const { s, tb, log } = aloneToolbar();
-  for (const [id, flag] of [['tools.save', 'saveOpen'], ['tools.history', 'historyOpen'], ['tools.find', 'findOpen'], ['tools.split', 'splitMenuOpen']]) {
+  for (const [id, flag] of [['tools.saveBuffer', 'saveOpen'], ['tools.transfer', 'saveOpen'], ['tools.history', 'historyOpen'], ['tools.find', 'findOpen'], ['tools.split', 'splitMenuOpen']]) {
     assert.equal(s.run(id), true, id);
     assert.equal(tb[flag], true, `${id} shows its form`);
     if ('on' in s.entry(id)) assert.equal(s.entry(id).on, true, `${id}: on follows its form`);
