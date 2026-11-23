@@ -139,8 +139,16 @@ async function clickKill(P, rowSel, arg) {
 
 // Open a row's menu by its "⋯" (a hold on a clip now previews it, item 128), then choose an action.
 async function holdMenu(P, selFn, arg, action) {
-  const ok0 = await press(P, (rr, a) => eval(a.sel)(rr, a.arg)?.querySelector('.wt-more'), { sel: selFn.toString(), arg });
-  if (!ok0) return false;
+  // A filled row has a "⋯"; an EMPTY slot has none and keeps the touch hold for its menu.
+  const hasMore = await sb(P, (n, rr, a) => { eval(a.helpers); return !!eval(a.sel)(rr, a.arg)?.querySelector('.wt-more'); }, { sel: selFn.toString(), arg, helpers: HELPERS });
+  if (hasMore) {
+    const ok0 = await press(P, (rr, a) => eval(a.sel)(rr, a.arg)?.querySelector('.wt-more'), { sel: selFn.toString(), arg });
+    if (!ok0) return false;
+  } else {
+    const at = await where(P, selFn, arg);
+    if (!at) return false;
+    await holdAt(P.page, at.x, at.y, 750);
+  }
   const ok = await waitFor(() => P.page.evaluate((a) => {
     const l = document.querySelector('[data-wt-imenu]');
     return !!l?.shadowRoot?.querySelector(`.item[data-action="${a}"]`);
