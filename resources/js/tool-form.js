@@ -168,6 +168,12 @@ export class FormSheet {
       e.stopPropagation();
       if (this._key) this._onDismiss(this._key);
     });
+    // The scrim answers taps (the press outside is handled on the window, below). A
+    // browser that moves a tap onto the nearest element that answers one (Chrome's
+    // touch adjustment) otherwise moved a tap on the scrim beside the panel onto the
+    // panel, and the form stayed open. Under xterm 5 the terminal behind the scrim
+    // answered, which kept the tap where it was; xterm 6's does not.
+    layer.querySelector('.scrim').addEventListener('click', () => {});
     document.body.appendChild(el);
     this._layer = el;
     return el;

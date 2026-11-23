@@ -2614,6 +2614,10 @@ What the move changed, so that nothing else did:
   sends the arrows itself).
 - **Selection.** A change in row count (not only a reflow) now clears xterm's selection.
   This includes the reader's when its region changes height.
+- **Tool forms.** Their scrim answers taps itself now (`tool-form.js`). Chrome moves a tap onto the
+  nearest element that answers one, and the xterm 5 terminal behind the scrim used to be that
+  element. Without it, a tap on the scrim right beside a form was moved onto the form, and
+  the form stayed open.
 - **Built in now:** synchronized output (DEC mode 2026) is always honoured. It is driven by
   the program, with a 1 s safety flush.
 - **Embedded Assets**: Go 1.16+ embed directive
