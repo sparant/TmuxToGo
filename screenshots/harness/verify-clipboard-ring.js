@@ -14,6 +14,9 @@
 //   5. Pinned: reorder (drag), remove one, Clear Pinned;
 //   6. the size setting ("Entries kept" and the registry's Clipboard entries) resizes
 //      the ring in both browsers, and shrinking drops the highest slots;
+//   6b. hover (Chromium, mouse): a filled ring row, a pinned row and an empty slot each
+//      show their hint (the text up to HINT_CHARS, or the empty hint), the entries
+//      also preview, the empty slot does not, and moving away restores;
 //   7. touch: a hold on a row opens its menu (Pin, Next copy here, Clear; Pinned: Move
 //      up, Move down, Remove), and a tap on a slot's square moves the write slot.
 //
@@ -217,6 +220,70 @@ async function suite(type, engine, touch) {
       && opt('@wt_pin_order') === pinBufs()[0].replace('wt-pin-', ''), `${pinBufs()} ${opt('@wt_pin_order')}`);
   const bPin = await waitFor(async () => { const p = await pinRows(B); return p.length === 1 && p[0].text === 'R-2'; });
   check('the other browser shows the pin and the empty slot', bPin && JSON.stringify(await filled(B)) === JSON.stringify(['1:R-1', '3:R-3']));
+
+
+  // ---- 3b. hover: the hint and the preview ---------------------------------------------
+  if (!touch && engine === 'chromium') {
+    const HINT_CHARS = 600;
+    const tipText = () => sb(A, (n, rr) => { const t = rr.querySelector('.wt-tip'); return t && t.classList.contains('show') ? t.textContent : ''; });
+    const previewing = (id) => A.page.evaluate(async (bid) => {
+      const v = await import('/js/view-item.js');
+      const m = window.splitManager;
+      return { is: m.previewingItem(v.clipItem(bid, { text: '' })), cur: m._itemPreview?.id || '' };
+    }, id);
+    const idOf = (rowSel) => sb(A, (n, rr, a) => { eval(a.h); return eval(a.sel)(rr)?.dataset.buf || null; }, { h: HELPERS, sel: rowSel });
+    const hoverRow = async (selFn, arg) => {
+      const at = await where(A, selFn, arg);
+      await A.page.mouse.move(at.x, at.y - 3);
+      await A.page.mouse.move(at.x, at.y);
+      await sleep(1500);
+    };
+    const away = async () => { await A.page.mouse.move(5, 5); await sleep(1500); };
+    await away();
+    check('hover: nothing shown or previewed to start with', (await tipText()) === '' && !(await previewing('x')).cur.startsWith('clip'));
+
+    // A filled ring row: hint with its text, and a preview of that entry.
+    const ringId = await idOf('(rr) => slotBtn(rr, 1)');
+    await hoverRow((rr) => slotBtn(rr, 1));
+    let tip = await tipText();
+    check('hover: a filled ring row shows its hint, with its text', /R-1/.test(tip) && /clipboard/.test(tip), JSON.stringify(tip));
+    let pv = await previewing(ringId);
+    check('hover: …and previews that entry', pv.is === true && pv.cur.endsWith(ringId), JSON.stringify(pv));
+    await away();
+    check('hover: moving away takes the hint down', (await tipText()) === '', JSON.stringify(await tipText()));
+    pv = await previewing(ringId);
+    check('hover: …and ends the preview', pv.is === false, JSON.stringify(pv));
+
+    // A pinned row.
+    const pinId = await idOf('(rr) => pinRow(rr, 0).querySelector(".buf")');
+    await hoverRow((rr) => pinRow(rr, 0).querySelector('.buf'));
+    tip = await tipText();
+    check('hover: a pinned row shows its hint, with its text', /R-2/.test(tip) && /clipboard/.test(tip), JSON.stringify(tip));
+    pv = await previewing(pinId);
+    check('hover: …and previews that entry', pv.is === true && pv.cur.endsWith(pinId), JSON.stringify(pv));
+    await away();
+    check('hover: moving away restores (no hint, no preview)', (await tipText()) === '' && (await previewing(pinId)).is === false);
+
+    // An empty slot: the empty hint, and nothing to preview.
+    await hoverRow((rr) => slotBtn(rr, 9));
+    tip = await tipText();
+    check('hover: an empty slot shows the empty hint', /Slot 9 is empty/.test(tip), JSON.stringify(tip));
+    check('hover: …and previews nothing', !(await previewing('x')).cur.startsWith('clip') && (await A.page.evaluate(() => !window.splitManager._itemPreview)));
+    await away();
+
+    // A long entry: the hint carries the text only up to HINT_CHARS, then an ellipsis.
+    const long = 'L'.repeat(HINT_CHARS) + 'TAIL-BEYOND-LIMIT';
+    await store(A, (c, t) => { c.copy(t); }, long);
+    await sleep(700);
+    const longSlot = (await slotRows(A)).find((r) => r.text.startsWith('LLLL')).slot;
+    await hoverRow((rr, k) => slotBtn(rr, k), longSlot);
+    tip = await tipText();
+    check('hover: a long entry\'s hint holds its first 600 characters and an ellipsis, not the rest',
+      tip.includes('L'.repeat(HINT_CHARS)) && tip.includes('…') && !tip.includes('TAIL-BEYOND-LIMIT'), `${tip.length} chars`);
+    await away();
+    await store(A, (c) => { c.remove(c.focusId); });
+    await sleep(600);
+  }
 
   // ---- 4. clear one ----------------------------------------------------------------
   if (touch) await holdMenu(A, (rr) => slotBtn(rr, 1), null, 'clear');
