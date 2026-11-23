@@ -374,11 +374,15 @@ export class ReaderView {
       // frame late, which clamped a jump to row 1793 to row 0 until a private
       // call sized it here.)
       const buf = t.buffer.active;
-      if (this._afterLoad === 'line') {
+      // Closed while the copy was being written: the terminal is disposed, and
+      // xterm 6 scrolls through its renderer, which is gone (a scroll threw here).
+      if (this._closed) {
+        /* nothing to scroll */
+      } else if (this._afterLoad === 'line') {
         // Again once the scroll area has its new size, which can still clamp it.
         const top = this._restoreTop;
         t.scrollToLine(top);
-        requestAnimationFrame(() => { if (t.buffer.active.viewportY !== top) t.scrollToLine(top); });
+        requestAnimationFrame(() => { if (!this._closed && t.buffer.active.viewportY !== top) t.scrollToLine(top); });
       } else if (this._afterLoad === 'keep' && this._keep && !this._atEnd) {
         t.scrollToLine(keepPlace({
           ...this._keep,

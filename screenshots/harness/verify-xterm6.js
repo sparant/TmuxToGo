@@ -17,6 +17,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 600000).unref();
 let page, cdp, engine;
 let bad = 0, total = 0;
+const errors = [];
 const check = (n, ok, d = '') => { total++; if (!ok) bad++; console.log(`${ok ? 'PASS' : 'FAIL'}  [${engine}] ${n}${d ? ' — ' + d : ''}`); };
 const mgr = (fn, arg) => page.evaluate(([f, a]) => eval(f)(window.splitManager, a), [fn.toString(), arg]);
 const unit = (fn, arg) => mgr((m, [f, a]) => eval(f)(m.focusedUnit, a), [fn.toString(), arg]);
@@ -59,7 +60,7 @@ async function session(name) {
   });
   page = await ctx.newPage();
   cdp = name === 'chromium' ? await ctx.newCDPSession(page) : null;
-  page.on('pageerror', (e) => console.log('PAGE ERROR:', e.message));
+  page.on('pageerror', (e) => { errors.push(e.message); console.log('PAGE ERROR:', e.message); });
   await page.goto(URL, { waitUntil: 'domcontentloaded' });
   await sleep(4000);
   await mgr((m) => { m.sidebar.collapsed = true; });
@@ -144,6 +145,22 @@ async function session(name) {
       return bar ? { cls: bar.className, op: getComputedStyle(bar).opacity } : null;
     });
     check('…and the scrollbar stays shown once the scrolling stops', !!op && Number(op.op) === 1, JSON.stringify(op));
+
+    // ---- 5. a reader closed while its copy is being written ----------------------
+    // xterm 6 scrolls through its renderer, which a disposed terminal no longer has:
+    // the scroll after the write must not run once the reader is closed.
+    errors.length = 0;
+    const closed = await mgr((m) => {
+      const r = m.findReader, s = r?._shot;
+      if (!s) return false;
+      r._afterLoad = 'bottom';
+      r._applySnapshot(s.msg, s.info, s.binary);
+      m.closeView(r, { discard: true });
+      return r._closed === true;
+    });
+    await sleep(1500);
+    check('a reader closed mid-write is closed', closed);
+    check('…and its write ending throws nothing', errors.length === 0, errors.join(' | '));
   }
   await browser.close();
 }
