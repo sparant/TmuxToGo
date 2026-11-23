@@ -118,3 +118,11 @@ export function storedOther(section) {
   if (!isObj(section) || typeof section.window !== 'string' || !WINDOW_RE.test(section.window)) return null;
   return { window: section.window, session: typeof section.session === 'string' ? section.session : '' };
 }
+
+// A pick of a window another view holds: when that view is parked (the other terminal off,
+// or the main one under `replace`) it is not on screen, so the pick TRADES — the visible
+// view shows the window and the parked one takes the window that was showing — instead of
+// moving the focus to a view nobody can see. A holder on screen keeps the focus rule.
+export function isSwapPick({ holder = false, parked = false } = {}) {
+  return !!holder && !!parked;
+}

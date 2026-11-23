@@ -273,7 +273,8 @@ export class HoverPreview {
       : unit._targetWindowId || unit._restoreWindowId || unit.layout?.activeWindowId || null;
     // …and nor does one when another region shows it: that region throbs instead
     // (window-pick.js).
-    const holder = !!mgr._unitShowing?.(windowId, unit.previewOf ? null : unit);
+    const held = mgr._unitShowing?.(windowId, unit.previewOf ? null : unit);
+    const holder = !!held && !mgr._isParked?.(held);
     if (!hoverPlan({ shownHere: realId === windowId, holder, named: !!named }).draw) {
       this._engaged = true; this._dropActive(true); this._notify(); return;
     }

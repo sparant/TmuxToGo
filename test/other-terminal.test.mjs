@@ -241,3 +241,11 @@ test('state.mainWindow comes with the other terminal, from the page', async () =
   await tick();
   assert.equal('mainWindow' in h2.msgs[0].state, false);
 });
+
+import { isSwapPick } from '../resources/js/other-terminal.js';
+test('isSwapPick: only a window held by a parked view trades', () => {
+  assert.equal(isSwapPick({ holder: true, parked: true }), true);
+  assert.equal(isSwapPick({ holder: true, parked: false }), false);
+  assert.equal(isSwapPick({ holder: false, parked: false }), false);
+  assert.equal(isSwapPick(), false);
+});

@@ -109,7 +109,7 @@ import { installPreviewDismiss } from './preview-dismiss.js';
 import { pointerOrigin } from './pointer-origin.js';
 import { bindDoubleTap } from './double-tap.js';
 import {
-  OTHER_SECTION, INITIAL_OTHER, nextOtherState, otherPlacement, otherStartWindow, storedOther, normalizeOtherArgs,
+  OTHER_SECTION, INITIAL_OTHER, isSwapPick, nextOtherState, otherPlacement, otherStartWindow, storedOther, normalizeOtherArgs,
 } from './other-terminal.js';
 
 export class SplitManager {
@@ -1113,7 +1113,16 @@ export class SplitManager {
     // for the window the pane is leaving, and doing it afterwards would credit the
     // arriving window with an access it is about to get on its own.
     if (landing !== this.focusedUnit) this.focus(landing);
-    for (const m of plan.moves) this._placeWindowIn(this.units[m.index], m.windowId, m.session);
+    for (const m of plan.moves) {
+      const mu = this.units[m.index];
+      this._placeWindowIn(mu, m.windowId, m.session);
+      // The hidden other terminal takes the window that was showing: kept now (its pairing
+      // for a reopen), and not counted as a visit.
+      if (mu && this._isParked(mu)) {
+        mu._suppressAccessIds.add(m.windowId);
+        if (mu === this._other.unit) this._otherRemember(m.windowId, m.session || '');
+      }
+    }
     // The displaced region had no view to take in exchange — hand it the same
     // most-recently-used auto-pick a freshly split region gets, on its next layout.
     if (plan.vacate != null && this.units[plan.vacate]) {
@@ -4993,7 +5002,7 @@ export class SplitManager {
     const holder = this._unitShowing(id, u);
     // The other terminal's parked view holds it (not drawn): the two trade windows, so the
     // pick lands where the person is looking (other-terminal.js).
-    if (holder && this._isParked(holder)) { this.moveWindowTo(u, id, session); return; }
+    if (isSwapPick({ holder: !!holder, parked: !!holder && this._isParked(holder) })) { this.moveWindowTo(u, id, session); return; }
     if (pickPlan({ holder: !!holder }) === 'focus') { this.focus(holder); holder.terminal?.focus(); return; }
     // Shown in another view (another app window): never twice (_pickInOtherView).
     if (this._shownWindowId(u) !== id && this._pickInOtherView(id, u)) return;
@@ -5259,7 +5268,9 @@ export class SplitManager {
       // recency and make the order squirm under you. Suppress this hop's access-note
       // (and focus quietly); the window we finally land on is committed once in
       // _endMruCycle.
-      const holder = this.units.includes(c.unit) ? this._unitShowing(t.id, c.unit) : null;
+      let holder = this.units.includes(c.unit) ? this._unitShowing(t.id, c.unit) : null;
+      // A window the hidden other terminal holds is not on screen: it comes here (goToWindowIn trades).
+      if (holder && this._isParked(holder)) holder = null;
       if (holder) {
         c.landed = holder;
         this.hover.cancel();
@@ -5340,8 +5351,8 @@ export class SplitManager {
     const unit = this.focusedUnit;
     if (!id || !unit) return;
     const holder = this._unitShowing(id, unit);
-    if (holder) { this.hover.cancel(); this.focus(holder); return; }
-    if (this._shownWindowId(unit) !== id && this._pickInOtherView(id, unit)) return;
+    if (holder && !this._isParked(holder)) { this.hover.cancel(); this.focus(holder); return; }
+    if (!holder && this._shownWindowId(unit) !== id && this._pickInOtherView(id, unit)) return;
     this.hover.commit(id, session);
   }
 
@@ -5693,7 +5704,7 @@ export class SplitManager {
     if (kindOf(t) !== KIND.WINDOW) { this.pickItem(t); return; }
     // Shown in another view: focus that view, as a single tap onto it would.
     const holder = this.units.includes(c.unit) ? this._unitShowing(t.id, c.unit) : null;
-    if (holder) { this.hover.cancel(); this.focus(holder); return; }
+    if (holder && !this._isParked(holder)) { this.hover.cancel(); this.focus(holder); return; }
     if (this.units.includes(c.unit) && c.unit !== this.focusedUnit) this.focus(c.unit, { quiet: true });
     this.hover.commit(t.id, t.session);
   }
@@ -5901,8 +5912,9 @@ export class SplitManager {
     // and the focused view is left as it is (HoverPreview draws nothing).
     const id = this.hover.windowId;
     const pane = this._focusedPane();
-    const holder = id && this.units.length + this.readers.length > 1
+    let holder = id && this.units.length + this.readers.length > 1
       ? this._unitShowing(id, this._isReaderPane(pane) ? null : pane) : null;
+    if (holder && this._isParked(holder)) holder = null;
     for (const u of this.units) u.region.classList.toggle('holds-hovered', u === holder);
     if (this.toolbar) {
       this.toolbar.previewWindow = this.hover.windowId;
