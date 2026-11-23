@@ -660,7 +660,7 @@ async function sidebarBookPart(browser, errors) {
   await pushedValue(page, 'sidebar.tree', 'session');
   const n0 = (await calls(page)).length;
   const pressed = await pressSeg(page, 'sessionall');
-  const byPage = (await calls(page)).slice(n0).filter((c) => c.id === id);
+  const byPage = (await calls(page)).slice(n0).filter((c) => c.id === 'sidebar.tree');
   check(`${label}: a press on the page's session|all switch is pushed, through settings.set`,
     pressed && !!(await pushedValue(page, 'sidebar.tree', 'all')) && byPage.length === 1 && byPage[0].strict === false, JSON.stringify(byPage));
 

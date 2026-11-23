@@ -958,7 +958,7 @@ async function part7(browser, errors) {
   await page.evaluate(() => { const sb = window.splitManager.sidebar; if (sb.collapsed) sb.toggleCollapsed(); });
   await sleep(800);
   L = await look();
-  check(`${label}: out of the region float|mount and pin|auto are back`, L.switches === 2, String(L.switches));
+  check(`${label}: out of the region float|mount is back (pin|auto is folded into it)`, L.switches === 1, String(L.switches));
   await page.evaluate(() => { const sb = window.splitManager.sidebar; if (!sb.collapsed) sb.toggleCollapsed(); });
   await ctx.close();
 }
@@ -1027,8 +1027,8 @@ async function part8(browser, errors) {
       const dy = Math.abs(A.sw.cy - A.h3.cy);
       check(`${tag}: the switch is on the first heading's row ("${A.heading}"), centres ${dy.toFixed(1)} px apart`, dy <= 4 && A.sw.x > A.h3.x, JSON.stringify({ sw: A.sw, h3: A.h3 }));
       check(`${tag}: right-aligned inside the sidebar`, Math.abs(A.content.r - A.sw.r) <= 2 && A.sw.r <= A.host.r, `switch right ${Math.round(A.sw.r)}, content right ${Math.round(A.content.r)}`);
-      check(`${tag}: desktop size ${Math.round(A.sw.w)} px (desktop sidebar ${Math.round(desktopW.sw.w)}, its labels ${Math.round(A.natural)}), under half the row, ≥ 28 px tall`,
-        Math.abs(A.sw.w - desktopW.sw.w) <= 4 && A.sw.w >= A.natural - 1 && A.sw.w < A.content.w / 2 && A.sw.h >= 28, `${Math.round(A.sw.w)}x${Math.round(A.sw.h)} in ${Math.round(A.content.w)}`);
+      check(`${tag}: its natural size ${Math.round(A.sw.w)} px (desktop sidebar, now two switches wide: ${Math.round(desktopW.sw.w)}; its labels ${Math.round(A.natural)}), under half the row, ≥ 28 px tall`,
+        A.sw.w <= desktopW.sw.w + 4 && A.sw.w >= A.natural - 1 && A.sw.w < A.content.w / 2 && A.sw.h >= 28, `${Math.round(A.sw.w)}x${Math.round(A.sw.h)} in ${Math.round(A.content.w)}`);
       check(`${tag}: the heading is not clipped and clears the switch`, A.clipped === false && A.textR <= A.sw.x - 4 && A.h3.h >= 28, `heading text ends at x ${Math.round(A.textR)}, switch starts at x ${Math.round(A.sw.x)}`);
       const gain = B.row.y - A.row.y;
       check(`${tag}: the first window row is higher by about the removed row (before ${Math.round(B.row.y)} → after ${Math.round(A.row.y)}, ${Math.round(gain)} px)`,
