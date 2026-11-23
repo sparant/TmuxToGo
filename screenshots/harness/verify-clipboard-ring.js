@@ -265,10 +265,12 @@ async function suite(type, engine, touch) {
     check('hover: moving away restores (no hint, no preview)', (await tipText()) === '' && (await previewing(pinId)).is === false);
 
     // An empty slot: the empty hint, and nothing to preview.
+    const stale = (await previewing(ringId)).cur;
     await hoverRow((rr) => slotBtn(rr, 9));
     tip = await tipText();
     check('hover: an empty slot shows the empty hint', /Slot 9 is empty/.test(tip), JSON.stringify(tip));
-    check('hover: …and previews nothing', !(await previewing('x')).cur.startsWith('clip') && (await A.page.evaluate(() => !window.splitManager._itemPreview)));
+    pv = await previewing(ringId);
+    check('hover: …and previews nothing', pv.is === false && (await previewing(pinId)).is === false && pv.cur === stale, JSON.stringify({ pv, stale }));
     await away();
 
     // A long entry: the hint carries the text only up to HINT_CHARS, then an ellipsis.
