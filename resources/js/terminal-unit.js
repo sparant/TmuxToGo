@@ -1262,12 +1262,21 @@ export class TerminalUnit {
     });
   }
 
+  // A swipe never gives the pane the focus a tap would, so in a split the recents bar (and
+  // the sidebar, the find bar, the shortcuts) would stay on the pane that had it while this
+  // one changes window. The pane being moved becomes the focused one first: the layout that
+  // answers the select then lands as the visit of a focused pane, and the bar follows.
+  _focusForFeed() {
+    const m = this.manager;
+    if (m && m.focusedView !== this && !this.cover) this.onFocus?.(this);
+  }
+
   // The strip settled: show the real window (or just drop the strip when it is where it began).
   _swipeCommit(f, idx) {
     if (this._sf !== f) return;
     this._sf = null;
     const id = f.strip.windows[idx]?.id;
-    if (id && idx !== f.strip.start) this.selectWindow(id);   // paints its capture at once
+    if (id && idx !== f.strip.start) { this._focusForFeed(); this.selectWindow(id); }   // paints its capture at once
     f.strip.destroy();
   }
 
@@ -1291,6 +1300,7 @@ export class TerminalUnit {
       requestAnimationFrame(() => this._swipeBounce(0, true));
       return false;
     }
+    this._focusForFeed();
     this.selectWindow(ids[t.index]);
     return true;
   }
