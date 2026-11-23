@@ -206,6 +206,21 @@ function bufferIcon() {
     </svg>`;
 }
 
+function workQueueIcon() {
+  return html`
+    <svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true" focusable="false">
+      <g fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round">
+        <circle cx="3.6" cy="4.6" r="1.5"></circle>
+        <circle cx="3.6" cy="10" r="1.5"></circle>
+        <circle cx="3.6" cy="15.4" r="1.5"></circle>
+        <line x1="8" y1="4.6" x2="18" y2="4.6"></line>
+        <line x1="8" y1="10" x2="18" y2="10"></line>
+        <line x1="8" y1="15.4" x2="18" y2="15.4"></line>
+      </g>
+    </svg>
+  `;
+}
+
 function exposeIcon() {
   return html`
     <svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true" focusable="false">
@@ -319,6 +334,7 @@ const EXPOSE_TIP = 'Exposé — a thumbnail of every window across all sessions.
             + '\npinch back to 4, and pinch once more to close.' : '')
   + `\n\nShortcut: ${chord('F')}`;
 
+const WORK_QUEUE_TIP = 'Work Queue — the windows grouped by what they are doing:\nneeds you, stopped, busy but green, busy. Chips hide a group.';
 // The spinner's hover hint ends with what clicking it does. It is a separate
 // constant because the sentences ABOVE it are the link's own report, shared
 // verbatim with the menu (see _linkDetail) — only this tail belongs to the hint.
@@ -3078,7 +3094,7 @@ class WebtmuxToolbar extends LitElement {
     if (changed.has('hostProfile')) {
       const p = this.hostProfile;
       this.toggleAttribute('recents-only', p?.toolbar === 'recents');
-      for (const c of ['status', 'tools', 'mode', 'sidebar', 'expose', 'pinned']) {
+      for (const c of ['status', 'tools', 'mode', 'sidebar', 'expose', 'pinned', 'workQueue']) {
         this.toggleAttribute(`hosted-${c}`, !!p?.hostControls?.includes(c));
       }
     }
@@ -4720,6 +4736,14 @@ class WebtmuxToolbar extends LitElement {
           @mouseleave=${() => this._tipLeave()}
           @click=${() => { this._tipLeave(); settings.run('tools.expose'); }}
         >${exposeIcon()}</button>`;
+      case 'tools.workQueue':
+        return html`<button
+          class="tbtn icon"
+          aria-label="Work Queue — windows by what they are doing"
+          @mouseenter=${(e) => this._tipEnter(e, WORK_QUEUE_TIP)}
+          @mouseleave=${() => this._tipLeave()}
+          @click=${() => { this._tipLeave(); settings.run('tools.workQueue'); }}
+        >${workQueueIcon()}</button>`;
       case 'tools.reader':
         return html`
         <button

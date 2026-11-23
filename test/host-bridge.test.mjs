@@ -127,10 +127,10 @@ test('hello carries the version, every command and the state the toolbar drew', 
   assert.equal(h.msgs.length, 1);
   assert.deepEqual(h.msgs[0], {
     type: 'hello', bridge: 2,
-    commands: ['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw', 'setExpose', 'setPreviewShown', 'setLastUsed', 'reconnect', 'lastUsedStep', 'setSidebar', 'windowStep'],
-    features: ['profileEcho', 'statusOpen', 'sidebarMode', 'overlayState', 'lastUsedOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard'],
+    commands: ['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw', 'setExpose', 'setPreviewShown', 'setLastUsed', 'reconnect', 'lastUsedStep', 'setSidebar', 'windowStep', 'setWorkQueue'],
+    features: ['profileEcho', 'statusOpen', 'sidebarMode', 'overlayState', 'lastUsedOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue'],
     viewProfile: { platform: 'desktop', name: 'default', key: 'desktop-default' },
-    state: { copyMode: true, bufferCount: 3, sidebarOpen: true, toolsOpen: false, previewCount: 2, previewHidden: false, link: 'slow', panel: null, statusOpen: false, inputTarget: 'none', exposeOpen: false, lastUsedOpen: false, sidebarSection: 'all', reconnecting: false },
+    state: { copyMode: true, bufferCount: 3, sidebarOpen: true, toolsOpen: false, previewCount: 2, previewHidden: false, link: 'slow', panel: null, statusOpen: false, inputTarget: 'none', exposeOpen: false, workQueueOpen: false, lastUsedOpen: false, sidebarSection: 'all', reconnecting: false },
     profile: { toolbar: 'full', hostControls: [], insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null, blocked: [], hostInput: false, sidebar: 'saved', pins: 'saved', toolbarPlace: 'terminals', toolbarHidden: false, panelOverlay: false, panelFull: false, hardwareKeyboard: false, twoFingerSwipe: false, tapKeyboard: false, appearance: null },
     layout: null,
   });
@@ -265,7 +265,7 @@ test('with panels injected: profile, showPanel, attach and state.panel go to the
   assert.deepEqual(root.vars, {});
   assert.deepEqual(seen.applied.at(-1).panelRegion, region);
   assert.equal(h.msgs[0].type, 'hello');
-  assert.deepEqual(h.msgs[0].features, ['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard'], 'hello advertises the panel region (and the later additions)');
+  assert.deepEqual(h.msgs[0].features, ['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue'], 'hello advertises the panel region (and the later additions)');
   assert.equal(h.msgs[0].state.panel, 'none');
   assert.equal(b.command('showPanel', 'sidebar'), true);
   assert.equal(b.command('showPanel', { name: 'expose' }), true);
@@ -296,7 +296,7 @@ test('panelRegion and hinge are stored on the profile', () => {
 test('readState maps the toolbar to the fields', () => {
   assert.deepEqual(readState({ toolbar: { collapsed: true, linkState: 'lost', bufferCount: 1 } }), {
     copyMode: false, bufferCount: 1, sidebarOpen: false, toolsOpen: false, previewCount: 0, previewHidden: false, link: 'lost', panel: null, statusOpen: false,
-    inputTarget: 'none', exposeOpen: false, lastUsedOpen: false, sidebarSection: null, reconnecting: false,
+    inputTarget: 'none', exposeOpen: false, workQueueOpen: false, lastUsedOpen: false, sidebarSection: null, reconnecting: false,
   });
   assert.equal(readState({ toolbar: {}, lastUsedPanel: { overlayOpen: true } }).lastUsedOpen, true);
   assert.equal(readState({ toolbar: {}, expose: { open: true } }).exposeOpen, true);
@@ -322,7 +322,7 @@ test('changes in one frame are one state message, and only when something change
   assert.equal(h.msgs.length, 2);
   assert.deepEqual(h.msgs[1], {
     type: 'state',
-    state: { copyMode: true, bufferCount: 2, sidebarOpen: false, toolsOpen: false, previewCount: 1, previewHidden: true, link: 'live', panel: null, statusOpen: false, inputTarget: 'none', exposeOpen: false, lastUsedOpen: false, sidebarSection: null, reconnecting: false },
+    state: { copyMode: true, bufferCount: 2, sidebarOpen: false, toolsOpen: false, previewCount: 1, previewHidden: true, link: 'live', panel: null, statusOpen: false, inputTarget: 'none', exposeOpen: false, workQueueOpen: false, lastUsedOpen: false, sidebarSection: null, reconnecting: false },
   });
   // A render that changed nothing the host sees (the activity spinner) schedules nothing.
   set({ activity: 5 });
@@ -689,7 +689,7 @@ test('settings: a settings message follows hello at once, and getSettings equals
   assert.deepEqual(b.getSettings(), snap);
   const copy = b.getSettings();
   copy.entries.length = 0;
-  assert.equal(b.getSettings().entries.length, 6, 'a copy');
+  assert.equal(b.getSettings().entries.length, 10, 'a copy');
 });
 
 test('settings: setSetting writes through the registry, answers, and is pushed once on the next frame', async () => {

@@ -157,12 +157,23 @@ export const TOOLS = Object.freeze([
     {
       id: 'tools.expose', label: 'Exposé', kind: 'action', scope: 'device', symbol: 'square.grid.2x2',
       hostControl: 'expose',
-      on: (deps) => !!mOf(deps)?.expose?.open,
+      on: (deps) => !!(mOf(deps)?.expose?.open && mOf(deps).expose.mode !== 'queue'),
       help: 'Every window at once, live.',
       run: call((deps) => {
         const ex = mOf(deps)?.expose;
         if (typeof ex?.toggle !== 'function') return false;
         ex.toggle();
+      }),
+    },
+    {
+      id: 'tools.workQueue', label: 'Work Queue', kind: 'action', scope: 'device', symbol: 'list.bullet.rectangle',
+      hostControl: 'workQueue',
+      on: (deps) => !!(mOf(deps)?.expose?.open && mOf(deps).expose.mode === 'queue'),
+      help: 'Every window grouped by what it is doing: needs you, stopped, busy but green, busy.',
+      run: call((deps) => {
+        const ex = mOf(deps)?.expose;
+        if (typeof ex?.toggleQueue !== 'function') return false;
+        ex.toggleQueue();
       }),
     },
     {
@@ -287,12 +298,12 @@ export const TRAY_ONLY = Object.freeze({
 export const SURFACES = Object.freeze({
   // The toolbar's "⋯" tray, left to right (components/toolbar.js `_trayItem`).
   tray: Object.freeze([
-    'tools.shortcuts', 'tray.recent', 'tools.find', 'tray.findMarks', 'tools.split', 'tools.expose',
+    'tools.shortcuts', 'tray.recent', 'tools.find', 'tray.findMarks', 'tools.split', 'tools.expose', 'tools.workQueue',
     'tools.reader', 'tools.save', 'tools.history', 'tray.mouse', 'tools.togglePreview', 'tools.pinnedBar',
   ]),
   // A native host's tools menu: the registry's `tools` group, top to bottom.
   host: Object.freeze([
-    'tools.shortcuts', 'tools.find', 'tools.split', 'tools.expose', 'tools.reader',
+    'tools.shortcuts', 'tools.find', 'tools.split', 'tools.expose', 'tools.workQueue', 'tools.reader',
     'tools.save', 'tools.history', 'tools.togglePreview', 'tools.pinnedBar', 'tools.clearRecents',
   ]),
 });

@@ -38,7 +38,7 @@ const make = (o) => {
 test('the tools, in the tray order, all actions with labels', () => {
   const { s } = make();
   const e = s.snapshot().entries;
-  assert.deepEqual(e.map((x) => x.id), ['tools.shortcuts', 'tools.find', 'tools.split', 'tools.expose', 'tools.reader',
+  assert.deepEqual(e.map((x) => x.id), ['tools.shortcuts', 'tools.find', 'tools.split', 'tools.expose', 'tools.workQueue', 'tools.reader',
     'tools.save', 'tools.history', 'tools.togglePreview', 'tools.clearRecents']);
   assert.ok(e.every((x) => x.kind === 'action' && x.value === null && typeof x.label === 'string' && x.label));
   assert.deepEqual(s.groups, [{ id: 'tools', label: 'Tools' }]);
@@ -140,7 +140,7 @@ test('each tool names a system symbol; Show / Hide follows the state', () => {
   const sym = () => Object.fromEntries(s.snapshot().entries.map((x) => [x.id, x.symbol]));
   assert.deepEqual(sym(), {
     'tools.shortcuts': 'keyboard', 'tools.find': 'magnifyingglass', 'tools.split': 'rectangle.split.2x1',
-    'tools.expose': 'square.grid.2x2', 'tools.reader': 'text.alignleft', 'tools.save': 'square.and.arrow.down',
+    'tools.expose': 'square.grid.2x2', 'tools.workQueue': 'list.bullet.rectangle', 'tools.reader': 'text.alignleft', 'tools.save': 'square.and.arrow.down',
     'tools.history': 'clock.arrow.circlepath', 'tools.togglePreview': 'eye.slash',
     'tools.clearRecents': 'xmark.circle',
   });
@@ -151,20 +151,20 @@ test('each tool names a system symbol; Show / Hide follows the state', () => {
 test('hostControl: find, Exposé and the pinned toggle name the host button that stands for them', () => {
   const { s } = make();
   const hc = Object.fromEntries(s.snapshot().entries.filter((x) => x.hostControl).map((x) => [x.id, x.hostControl]));
-  assert.deepEqual(hc, { 'tools.find': 'find', 'tools.expose': 'expose', 'tools.togglePreview': 'pinned' });
+  assert.deepEqual(hc, { 'tools.find': 'find', 'tools.expose': 'expose', 'tools.workQueue': 'workQueue', 'tools.togglePreview': 'pinned' });
 });
 
 test('on: find, Exposé, and the save and scrollback forms while shown; the others carry no mark', () => {
   const { s, m, tb } = make();
   const on = () => Object.fromEntries(s.snapshot().entries.filter((x) => 'on' in x).map((x) => [x.id, x.on]));
-  assert.deepEqual(on(), { 'tools.find': false, 'tools.expose': false, 'tools.save': false, 'tools.history': false });
+  assert.deepEqual(on(), { 'tools.find': false, 'tools.expose': false, 'tools.workQueue': false, 'tools.save': false, 'tools.history': false });
   m.expose.open = true;
   tb.saveOpen = true;
-  assert.deepEqual(on(), { 'tools.find': false, 'tools.expose': true, 'tools.save': false, 'tools.history': false }, 'a form is shown only with the tray out');
+  assert.deepEqual(on(), { 'tools.find': false, 'tools.expose': true, 'tools.workQueue': false, 'tools.save': false, 'tools.history': false }, 'a form is shown only with the tray out');
   tb.toolsOpen = true;
   assert.equal(on()['tools.save'], true);
   tb.saveOpen = false; tb.historyOpen = true;
-  assert.deepEqual(on(), { 'tools.find': false, 'tools.expose': true, 'tools.save': false, 'tools.history': true });
+  assert.deepEqual(on(), { 'tools.find': false, 'tools.expose': true, 'tools.workQueue': false, 'tools.save': false, 'tools.history': true });
   tb.findVisible = true;
   assert.equal(on()['tools.find'], true);
   tb.findVisible = false;
