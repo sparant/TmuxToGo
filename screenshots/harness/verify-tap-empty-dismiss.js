@@ -41,20 +41,20 @@ const active = (page) => page.evaluate(() => window.splitManager.focusedUnit.lay
 const PANELS = [
   { name: 'Windows', open: ['setSidebar', { open: true, section: null }], close: ['setSidebar', { open: false }],
     isOpen: () => { const s = window.splitManager.sidebar; return !s.collapsed; }, host: () => window.splitManager.sidebar,
-    blank: ['sidebar-content', 'full-head', 'full-title', 'tree', 'session-info', 'mode-row', 'mode-toggles', 'session-tabs'],
+    blank: ['sidebar-content', 'full-head', 'tree', 'session-info', 'mode-row', 'mode-toggles', 'session-tabs'],
     row: '.window-tab[data-win]' },
   { name: 'Clipboard', open: ['setSidebar', { open: true, section: 'clipboard' }], close: ['setSidebar', { open: false }],
     isOpen: () => !window.splitManager.sidebar.collapsed, host: () => window.splitManager.sidebar,
-    blank: ['sidebar-content', 'full-head', 'full-title', 'clipboard', 'clip-h', 'section-empty', 'buffers'], row: null },
+    blank: ['sidebar-content', 'full-head', 'clipboard', 'clip-h', 'section-empty', 'buffers'], row: null },
   { name: 'Captures', open: ['setSidebar', { open: true, section: 'marks' }], close: ['setSidebar', { open: false }],
     isOpen: () => !window.splitManager.sidebar.collapsed, host: () => window.splitManager.sidebar,
-    blank: ['sidebar-content', 'full-head', 'full-title', 'marks', 'marks-h', 'mtree', 'mempty'], row: null },
+    blank: ['sidebar-content', 'full-head', 'marks', 'marks-h', 'mtree', 'mempty'], row: null },
   { name: 'Expose', open: ['setExpose', true], close: ['setExpose', false],
     isOpen: () => window.splitManager.expose.open, host: () => window.splitManager.expose,
-    blank: ['head', 'grid', 'title', 'spacer'], row: '.tile[data-window]', second: true },
+    blank: ['head', 'grid', 'spacer'], row: '.tile[data-window]', second: true },
   { name: 'Pinned', open: ['setPreviewShown', true], close: ['setPreviewShown', false],
     isOpen: () => window.splitManager.pip.fullOpen, host: () => window.splitManager.pip,
-    blank: ['bar', 'full-head', 'full-title', 'pages', 'tiles', 'dots'], row: '.ptile[data-window]', second: true },
+    blank: ['bar', 'full-head', 'pages', 'tiles', 'dots'], row: '.ptile[data-window]', second: true },
   { name: 'Last used', open: ['setLastUsed', true], close: ['setLastUsed', false],
     isOpen: () => window.splitManager.lastUsedPanel?.overlayOpen, host: () => window.splitManager.lastUsedPanel,
     blank: ['scrim', 'bar', 'pages', 'tiles', 'snaps', 'snap'], row: '.ptile[data-window]' },
@@ -75,6 +75,14 @@ const findBlank = (spec) => {
   for (let y = 4; y < innerHeight; y += 6) for (let x = 4; x < innerWidth; x += 6) {
     const el = deepTop(x, y);
     if (!el || !inside(el) || el.closest?.(ctl)) continue;
+    // A touch snaps to the nearest control within a finger's radius: the point and a ring
+    // of points 24px round it must all be off controls and inside the panel.
+    let clear = true;
+    for (const [dx, dy] of [[24, 0], [-24, 0], [0, 24], [0, -24], [17, 17], [-17, 17], [17, -17], [-17, -17]]) {
+      const n = deepTop(x + dx, y + dy);
+      if (!n || !inside(n) || n.closest?.(ctl)) { clear = false; break; }
+    }
+    if (!clear) continue;
     const cls = [...(el.classList || [])];
     if (el === host || spec.blank.some((c) => cls.includes(c))) hits.push({ x, y, cls: cls.join('.') || el.tagName });
   }

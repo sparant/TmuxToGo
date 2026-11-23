@@ -2141,7 +2141,7 @@ class WebtmuxExpose extends LitElement {
     e.stopPropagation();
     const act = emptyTapAction({
       pointerType: this._press.type, path: e.composedPath(), active: !this.region,
-      blanks: ['head', 'grid', 'title', 'spacer'],
+      blanks: ['head', 'grid', 'spacer'],
     });
     if (act === 'close') this.closeOverlay();
   }

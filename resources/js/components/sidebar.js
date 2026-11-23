@@ -1079,7 +1079,7 @@ class WebtmuxSidebar extends LitElement {
       if (!this.full || this.collapsed) return;
       const act = emptyTapAction({
         pointerType: this._press.type, path: e.composedPath(), host: this, active: !this.region,
-        blanks: ['sidebar-content', 'full-head', 'full-title', 'tree', 'session-info', 'mode-row', 'mode-toggles',
+        blanks: ['sidebar-content', 'full-head', 'tree', 'session-info', 'mode-row', 'mode-toggles',
           'section-empty', 'tree-empty', 'session-tabs', 'ro-note', 'clipboard', 'clip-h', 'buffers', 'marks', 'mtree',
           'mempty', 'note', 'csec-h', 'marks-h'],
       });

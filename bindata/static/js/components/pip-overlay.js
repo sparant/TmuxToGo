@@ -640,7 +640,7 @@ export class WebtmuxPip extends LitElement {
       if (!this.fullOpen || this.region) return;
       const act = emptyTapAction({
         pointerType: this._press.type, path: e.composedPath(), host: this,
-        blanks: ['bar', 'full-head', 'full-title', 'pages', 'tiles', 'dots'],
+        blanks: ['bar', 'full-head', 'pages', 'tiles', 'dots'],
       });
       if (act === 'close') this.setFullOpen(false);
     });
