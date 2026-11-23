@@ -95,7 +95,7 @@ async function main() {
   await longPress(await cellPoint(row, 4));
   check('a long-press selects the word', (await selection()) === 'SEL-LINE-ONE', JSON.stringify(await selection()));
   let b = await bubble();
-  check('the bubble offers Copy, Mark and Paste', !!b && b.actions.join() === 'copy,mark,paste', JSON.stringify(b));
+  check('the bubble offers Copy, Copy and Paste, and Mark (Copy and Paste replaces Paste on a selection, item 122)', !!b && b.actions.join() === 'copy,copypaste,mark', JSON.stringify(b));
   await tapSelector('.wt-touch-bubble button[data-action=mark]');
   await sleep(2500);
   let mt = await markTexts();
