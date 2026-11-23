@@ -6,6 +6,7 @@ import { SplitManager } from './split-manager.js';
 import { installKeyboardFollow } from './keyboard-follow.js';
 import { installHostBridge } from './host-bridge.js';
 import { settings } from './settings-registry.js';
+import { copyBuffers } from './copy-buffer-store.js';
 import { hostInput } from './host-input.js';
 import { applyThemeCss, loadTheme, loadWeight, WEIGHTS } from './term-theme.js';
 import { BUNDLED_FACE } from './font-family.js';
@@ -72,6 +73,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   window.splitManager = new SplitManager(app);
   // The settings registry's writers and actions reach the components through the
   // manager, host or no host (the bridge attaches it again, with the panel region).
-  settings.attach({ manager: window.splitManager });
+  settings.attach({ manager: window.splitManager, clipboard: copyBuffers });
   hostBridge?.attach(window.splitManager);
 });

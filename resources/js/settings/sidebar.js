@@ -36,6 +36,12 @@ const placementApplies = (which) => (deps) => {
   return reason ? { applies: false, reason } : { applies: true };
 };
 
+// The clipboard ring's size (components/sidebar-copy.js; copy-buffer-store.js owns
+// the ring and tells tmux, so every browser on the server shares the one number).
+export const CLIP_MIN = 5;
+export const CLIP_MAX = 50;
+const clip = (deps) => deps?.clipboard || null;
+
 export const sidebarGroup = Object.freeze({
   id: 'sidebar',
   label: 'Sidebar',
@@ -101,6 +107,26 @@ export const sidebarGroup = Object.freeze({
           sb.newSession();
           return true;
         },
+      },
+      {
+        id: 'sidebar.clipboardEntries',
+        label: 'Clipboard entries',
+        help: 'How many copies the Recent list keeps before the oldest is replaced (5 to 50). Pinned entries are kept apart and never count.',
+        kind: 'range',
+        scope: 'shared',
+        min: CLIP_MIN,
+        max: CLIP_MAX,
+        step: 1,
+        unit: 'entries',
+        read: (deps) => (Number.isFinite(clip(deps)?.size) ? clip(deps).size : null),
+        write: (deps, v) => {
+          const c = clip(deps);
+          if (typeof c?.setSize !== 'function') return false;
+          if (c.size === v) return true;
+          c.setSize(v);
+          return c.size === v;
+        },
+        applies: (deps) => (clip(deps) ? { applies: true } : { applies: false, reason: 'Not ready yet' }),
       },
     ];
   },

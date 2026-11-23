@@ -12,6 +12,12 @@ package webtty
 // already holds it — a tmux yank's own). "replace" names the buffer the panel is
 // reusing the slot of; it is deleted once the new one exists, so a copy after a
 // paste does not grow the list.
+//
+// The clipboard RING and PINNED list (pkg/tmux/ring.go) add ops to the same action
+// message: setSlot (slot, data, next), clearSlot (slot), clearRing, setNext (slot),
+// setSize (size), pin (slot, id: MOVES the slot's entry to the pinned entry id),
+// unpin (id: remove one pinned entry), clearPinned and orderPins (ids). Their state
+// rides the layout push as Layout.Ring.
 //	→ TmuxBuffers     {"token":N,"buffers":[{"name","created","size","data"}],
 //	                   "ref":{"name","created","size"},"error":"…"}
 //
@@ -35,6 +41,19 @@ type BufferController interface {
 	DeleteBuffer(name string) error
 }
 
+// RingController is the clipboard ring's half, optional like BufferController.
+type RingController interface {
+	SetSlot(slot int, text string, next int) (tmux.BufferRef, error)
+	ClearSlot(slot int) error
+	ClearRing() error
+	SetNext(slot int) error
+	SetSize(n int) error
+	PinSlot(slot int, id string) (tmux.BufferRef, error)
+	Unpin(id string) error
+	ClearPinned() error
+	OrderPins(ids []string) error
+}
+
 func (wt *WebTTY) bufferCtrl() BufferController {
 	if wt.tmuxCtrl == nil {
 		return nil
@@ -46,7 +65,7 @@ func (wt *WebTTY) bufferCtrl() BufferController {
 // At most this many buffers per request, and this many bytes of text per reply,
 // so one request cannot pin the connection on a huge transfer.
 const (
-	maxBuffersPerRequest = 25
+	maxBuffersPerRequest = 120
 	maxBufferReplyBytes  = 4 * 1024 * 1024
 )
 
@@ -56,11 +75,16 @@ type bufferRequest struct {
 }
 
 type bufferAction struct {
-	Token int64  `json:"token"`
-	Op    string `json:"op"`
-	Name    string `json:"name"`    // delete: the buffer
-	Data    string `json:"data"`    // set: base64 text
-	Replace string `json:"replace"` // set: the buffer whose slot this reuses
+	Token   int64    `json:"token"`
+	Op      string   `json:"op"`
+	Name    string   `json:"name"`    // delete: the buffer
+	Data    string   `json:"data"`    // set: base64 text
+	Replace string   `json:"replace"` // set: the buffer whose slot this reuses
+	Slot    int      `json:"slot"`    // ring ops: the 1-based slot
+	Next    int      `json:"next"`    // setSlot: the write slot after the copy (0: leave it)
+	Size    int      `json:"size"`    // setSize
+	ID      string   `json:"id"`      // pin, unpin: the pinned entry
+	IDs     []string `json:"ids"`     // orderPins
 }
 
 type bufferItem struct {
@@ -177,7 +201,9 @@ func (wt *WebTTY) handleBufferAction(payload []byte) error {
 			reply.Error = err.Error()
 		}
 	default:
-		reply.Error = "unknown buffer action"
+		if !wt.handleRingAction(bc, &act, &reply) {
+			reply.Error = "unknown buffer action"
+		}
 	}
 	if reply.Error != "" {
 		log.Printf("tmux buffer %s failed: %s", act.Op, reply.Error)
@@ -189,4 +215,59 @@ func (wt *WebTTY) handleBufferAction(payload []byte) error {
 		_ = wt.tmuxCtrl.RefreshLayout()
 	}
 	return wt.SendTmuxLayout()
+}
+
+// handleRingAction runs the ring and Pinned ops. False when the op is not one of
+// them. The controller may not offer them (a test fake): then the op fails plainly.
+func (wt *WebTTY) handleRingAction(bc BufferController, act *bufferAction, reply *bufferReply) bool {
+	rc, _ := bc.(RingController)
+	known := true
+	fail := func(err error) {
+		if err != nil {
+			reply.Error = err.Error()
+		}
+	}
+	switch act.Op {
+	case "setSlot", "clearSlot", "clearRing", "setNext", "setSize", "pin", "unpin", "clearPinned", "orderPins":
+		if rc == nil {
+			reply.Error = "clipboard ring unavailable"
+			return true
+		}
+	default:
+		return false
+	}
+	switch act.Op {
+	case "setSlot":
+		raw, err := base64.StdEncoding.DecodeString(act.Data)
+		if err != nil {
+			reply.Error = "invalid buffer data"
+			break
+		}
+		ref, err := rc.SetSlot(act.Slot, string(raw), act.Next)
+		if err == nil || ref.Name != "" {
+			reply.Ref = &ref
+		}
+		fail(err)
+	case "clearSlot":
+		fail(rc.ClearSlot(act.Slot))
+	case "clearRing":
+		fail(rc.ClearRing())
+	case "setNext":
+		fail(rc.SetNext(act.Slot))
+	case "setSize":
+		fail(rc.SetSize(act.Size))
+	case "pin":
+		ref, err := rc.PinSlot(act.Slot, act.ID)
+		if err == nil || ref.Name != "" {
+			reply.Ref = &ref
+		}
+		fail(err)
+	case "unpin":
+		fail(rc.Unpin(act.ID))
+	case "clearPinned":
+		fail(rc.ClearPinned())
+	case "orderPins":
+		fail(rc.OrderPins(act.IDs))
+	}
+	return known
 }

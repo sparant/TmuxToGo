@@ -271,7 +271,7 @@ async function touchPart(browser, label, opts, profile, full = false) {
   await sleep(1200);
   await openSidebar(page);
   // 10.
-  tmux('set-buffer', '-b', 'wtarm', 'tap-arm-buffer-row');
+  tmux('set-buffer', '-b', 'wt-clip-01', '--', 'tap-arm-buffer-row');
   await sleep(1200);
   const bufId = await page.evaluate(() => [...window.splitManager.sidebar.shadowRoot.querySelectorAll('.buf[data-buf]')].find((b) => b.textContent.includes('tap-arm-buffer-row'))?.dataset.buf);
   if (bufId) {

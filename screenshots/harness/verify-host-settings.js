@@ -574,10 +574,10 @@ async function sidebarDeskPart(browser, errors) {
   check(`${label}: the open sidebar makes current 'sidebar', pushed`, !!(await until(async () => (await lastSettings(page))?.current === 'sidebar')),
     JSON.stringify((await lastSettings(page))?.current));
   const snap = await lastSettings(page);
-  check(`${label}: the sidebar group: four settings and New session, all applying`,
+  check(`${label}: the sidebar group: four settings, New session and Clipboard entries, all applying`,
     JSON.stringify(snap?.entries?.filter((e) => e.group === 'sidebar').map((e) => [e.id, e.kind, e.scope, e.applies]))
     === JSON.stringify([['sidebar.tree', 'choice', 'shared', true], ['sidebar.overlay', 'choice', 'shared', true], ['sidebar.pinned', 'choice', 'shared', true],
-      ['sidebar.bottomBar', 'choice', 'device', true], ['sidebar.newSession', 'action', 'tmux', true]]), JSON.stringify(snap?.entries?.filter((e) => e.group === 'sidebar')));
+      ['sidebar.bottomBar', 'choice', 'device', true], ['sidebar.newSession', 'action', 'tmux', true], ['sidebar.clipboardEntries', 'range', 'shared', true]]), JSON.stringify(snap?.entries?.filter((e) => e.group === 'sidebar')));
   const v0 = await sbView(page);
   check(`${label}: every switch is drawn`, ['sessionall', 'floatmount', 'pinauto', 'sidebottom'].every((x) => v0.segs.includes(x)) && v0.hint, JSON.stringify(v0));
 

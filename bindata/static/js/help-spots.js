@@ -123,11 +123,13 @@ const SIDEBAR = {
     { id: 'sb.info', title: 'Footer', text: 'Session name and window count.', find: sb('.session-info') },
     { id: 'sb.cap', title: 'A capture', text: 'A scrollback reader’s copy of a window: hover previews it, click shows it, × deletes it. Beneath its window in the tree.', keys: [C('G', 'marks'), R(['↑', '↓'], 'preview'), R('⏎', 'keep')], find: sb('.cap-row') },
     { id: 'sb.mark', title: 'A mark', text: 'A marked line: hover previews it in a reader, click keeps it there, × forgets it. Beneath its capture or window.', keys: [C('M', 'mark a line'), R('⌫', 'forget')], find: sb('.mark-row:not(.cap-row)'), alt: sb('.marks-h') },
-    { id: 'sb.buf', title: 'A copy buffer', text: 'Click puts it on the clipboard; hover shows its text. Newest first, and shared with every browser on this tmux server — they are tmux’s own paste buffers. Always at the bottom.', keys: [C(['⇧', '='], 'clipboard'), R(['↑', '↓'], 'pick'), C(']', 'paste'), R([CMD, 'V'], 'paste')], find: sb('.clipboard .buf') },
+    { id: 'sb.buf', title: 'A clipboard entry', text: 'Click puts it on the clipboard; hover shows its text. Recent is a ring of numbered slots, shared with everything attached to this tmux server. Always at the bottom.', keys: [C(['⇧', '='], 'clipboard'), R(['↑', '↓'], 'pick'), C(']', 'paste'), R([CMD, 'V'], 'paste')], find: sb('.clipboard .ring-list .buf[data-buf]') },
     { id: 'sb.clip', title: 'Clipboard dot', text: 'Filled = this one is on the clipboard (or the browser refused — click to retry).', find: sb('.brow .clip') },
-    { id: 'sb.bkill', title: '× on a buffer (hover)', text: 'Removes the buffer.', keys: [R('⌫', 'same')], find: sb('.clipboard .buf .kill'), alt: sb('.clipboard .buf') },
-    { id: 'sb.badd', title: '+ buffer', text: 'An empty buffer; the next copy lands there.', find: sb('.clipboard .actions .mode-btn:not(.clear-btn)') },
-    { id: 'sb.bclear', title: 'Clear', text: 'Keeps only the focused buffer.', find: sb('.clipboard .clear-btn') },
+    { id: 'sb.next', title: 'Next copy goes here', text: 'The marked slot is where the next copy lands; then the mark moves on, so the oldest entry is replaced first. Tap a slot’s square to move it.', find: sb('.clipboard .wslot.on') },
+    { id: 'sb.bkill', title: '× on an entry (hover)', text: 'Clears the slot (a pinned entry is removed).', keys: [R('⌫', 'same')], find: sb('.clipboard .buf .kill'), alt: sb('.clipboard .buf[data-buf]') },
+    { id: 'sb.bpin', title: 'Pin', text: 'Moves the entry out of Recent into Pinned, where copies never replace it.', find: sb('.clipboard .bpin') },
+    { id: 'sb.pinned', title: 'A pinned entry', text: 'Kept apart from the ring: drag to reorder, × removes it, “Clear Pinned” removes them all.', find: sb('.clipboard .pinned-list .buf') },
+    { id: 'sb.bclear', title: 'Clear all', text: 'Empties Recent. Pinned entries stay.', find: sb('.clipboard .recent-h .clear-btn') },
   ],
 };
 

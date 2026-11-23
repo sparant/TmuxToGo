@@ -246,7 +246,7 @@ async function sweep(browser, cfg) {
   const wins = tmux('list-windows', '-t', 'dev', '-F', '#{window_id}').trim().split('\n');
   for (const id of wins) { await page.evaluate((id) => window.splitManager.goToWindow(id, 'dev'), id); await sleep(500); }
   await page.evaluate((ids) => { const m = window.splitManager; for (const id of ids) if (!m.pip.allWindowIds().includes(id)) m.pip.addWindow(id, {}); }, wins.slice(1, 3));
-  tmux('set-buffer', '-b', 'wtim', 'item-menu-buffer-row');
+  tmux('set-buffer', '-b', 'wt-clip-01', '--', 'item-menu-buffer-row');
   await sleep(800);
 
   const surfaces = [

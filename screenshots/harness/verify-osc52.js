@@ -43,7 +43,8 @@ const el = (tag) => (fn, arg) => page.evaluate(([t, f, a]) => {
 const copyPanel = el('webtmux-sidebar');   // its clipboard, at the bottom
 const toolbar = el('webtmux-toolbar');
 
-const rows = () => copyPanel((n, rr) => [...rr.querySelectorAll('.clipboard .btext')].map((e) => e.textContent.trim()));
+// The ring's filled rows' text (slot numbers and empty slots left out).
+const rows = () => copyPanel((n, rr) => [...rr.querySelectorAll('.clipboard .ring-list .btext:not(.bempty)')].map((e) => e.textContent.slice(e.querySelector('.bnum')?.textContent.length || 0).trim()));
 const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
 const setClipboardOption = () => tmux('show-options', '-g', '-q', '-v', 'set-clipboard');
 

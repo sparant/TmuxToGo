@@ -14,13 +14,43 @@ type fakeBuffers struct {
 	next  int
 	clock int64
 	calls [][]string
+	opts  map[string]string // server options, for the ring
 }
 
 func newFakeBuffers() *fakeBuffers { return &fakeBuffers{text: map[string]string{}} }
 
 func (f *fakeBuffers) run(args ...string) (string, error) {
+	// A command list (`a ; b ; c`): run each and join the output, as tmux does.
+	for i, a := range args {
+		if a == ";" {
+			first, err := f.run(args[:i]...)
+			if err != nil {
+				return first, err
+			}
+			rest, err := f.run(args[i+1:]...)
+			return first + rest, err
+		}
+	}
 	f.calls = append(f.calls, args)
+	if f.opts == nil {
+		f.opts = map[string]string{}
+	}
 	switch args[0] {
+	case "show-options":
+		if v, ok := f.opts[args[len(args)-1]]; ok {
+			return v + "\n", nil
+		}
+		return "", nil
+	case "set-option":
+		name := args[len(args)-1]
+		if args[1] == "-su" {
+			delete(f.opts, name)
+			return "", nil
+		}
+		f.opts[args[len(args)-2]] = name
+		return "", nil
+	case "display-message":
+		return args[len(args)-1] + "\n", nil
 	case "list-buffers":
 		var b strings.Builder
 		for _, r := range f.bufs {

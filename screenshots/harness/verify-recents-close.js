@@ -255,7 +255,7 @@ async function sidebarPart(browser) {
   check(`${L}: an armed session tab shows its ×`, ok44(sk), JSON.stringify(sk));
   await page.keyboard.press('Escape');
   await page.evaluate(() => { window.splitManager.sidebar.collapsed = false; });
-  tmux('set-buffer', '-b', 'wtrc', 'recents-close-buffer');
+  tmux('set-buffer', '-b', 'wt-clip-01', '--', 'recents-close-buffer');
   await sleep(1200);
   const bid = await page.evaluate(() => [...window.splitManager.sidebar.shadowRoot.querySelectorAll('.buf[data-buf]')].find((b) => b.textContent.includes('recents-close-buffer'))?.dataset.buf);
   if (bid) {

@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -289,6 +290,10 @@ type Controller struct {
 	// NewController; injectable so tests can drive the controller without a
 	// tmux server (see newControllerWithRunner).
 	run tmuxRunner
+
+	// ringMigrated: this controller has seen the clipboard ring's one-time
+	// migration done (ring.go MigrateRing), so a refresh need not ask again.
+	ringMigrated atomic.Bool
 
 	layoutCache *Layout
 	// serverID is Layout.ServerStart, resolved once and reused: a tmux server's
@@ -767,6 +772,14 @@ func (c *Controller) RefreshLayout() error {
 	// (see Layout.AllWindows).
 	if allOut, err := c.runTmux("list-windows", "-a", "-F", allWindowsFormat); err == nil {
 		layout.AllWorking, layout.AllWorkingSince, layout.AllActivity, layout.AllWindows = parseAllWindows(allOut, rows)
+	}
+
+	// The clipboard ring's shared state (size, write slot, pin order). Read BEFORE
+	// the @wt_state read below, which the state tests pin as the last show-options.
+	// A failure leaves Ring nil, and the browser keeps a local ring.
+	_ = c.MigrateRing()
+	if st, err := c.ReadRing(); err == nil {
+		layout.Ring = &st
 	}
 
 	// Shared UI visual-state blob (@wt_state SERVER-global option). Rides this push

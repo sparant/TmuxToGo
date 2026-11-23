@@ -3,12 +3,13 @@
 // the copy buffers. It used to be a second sidebar of its own; the rows, their
 // hints and their keys are the same, only the furniture went.
 //
-// THE CLIPBOARD. One row per copy buffer, exactly one of them FOCUSED, and the
-// focused one is what the system clipboard holds — so choosing a row is how you
-// choose what ⌘V will paste, in this app and in every other one. The rules that
-// decide when a copy appends a row instead of overwriting one live in
-// copy-buffers.js, where they can be tested; this file renders them and says, on
-// the row itself, what the next copy is about to do.
+// THE CLIPBOARD. Two lists: PINNED above (entries kept outside the ring: remove,
+// reorder, Clear Pinned) and RECENT below, the fixed-size RING of numbered slots
+// whose write slot (where the next copy lands) is marked and can be moved. At most
+// one entry is FOCUSED, and the focused one is what the system clipboard holds — so
+// choosing a row is how you choose what ⌘V will paste, in this app and in every
+// other one. The rules live in copy-buffers.js, where they can be tested; this file
+// renders them.
 //
 // CAPTURES AND MARKS, by window (mark-groups.js): each window's captures — the
 // buffers its readers read — with the marks set in them beneath, then the lines of
@@ -22,7 +23,10 @@
 import { html, css } from 'lit';
 import { MOD_KEYS } from '../os.js';
 import { copyBuffers } from '../copy-buffer-store.js';
-import { previewText, entryMeta, isEmptyEntry, PREVIEW_CHARS } from '../copy-buffers.js';
+import { settings } from '../settings-registry.js';
+import { CLIP_MIN, CLIP_MAX } from '../settings/sidebar.js';
+import { previewText, entryMeta, PREVIEW_CHARS } from '../copy-buffers.js';
+import { HOLD_MS, TAP_SLOP_PX } from '../tap-hover.js';
 import { KIND, clipItem, markItem } from '../view-item.js';
 import { markGroups } from '../mark-groups.js';
 import { CAPTURES_TITLE, capturesEmpty } from '../sidebar-sections.js';
@@ -228,6 +232,55 @@ export const SIDEBAR_COPY_CSS = css`
     .clipboard:focus .buf.focused { box-shadow: 0 0 0 1px var(--wt-c-4a9eff, #4a9eff); }
     /* The row a copy, a mark or a capture just landed in, while the panel shows it. */
     .peeked { box-shadow: 0 0 0 1px var(--wt-c-37d17a, #37d17a), 0 0 6px rgba(55, 209, 122, 0.6); }
+
+    /* The clipboard's two lists. */
+    .csec-h {
+      display: flex; align-items: baseline; gap: 8px;
+      color: var(--wt-c-cfd8f0, #cfd8f0); font-size: 11.5px; letter-spacing: 0.04em;
+      margin: 4px 0 4px 2px;
+    }
+    .csec-h .csec-n { color: var(--wt-c-666666, #666); font-size: 10.5px; }
+    .csec-h .csec-act {
+      margin-left: auto; background: none; border: none; cursor: pointer;
+      color: var(--wt-c-f3a7b4, #f3a7b4); font-size: 11px; padding: 0 2px;
+    }
+    .csec-h .csec-act:hover { color: var(--wt-c-ffffff, #fff); text-decoration: underline; }
+    .csec-h .csec-act[disabled] { opacity: 0.4; cursor: default; pointer-events: none; }
+    /* The write slot's marker: tap it to say "the next copy goes here". Filled on the
+       write slot, hollow elsewhere. */
+    .brow > .wslot {
+      flex: 0 0 auto; width: 16px; height: 16px; box-sizing: border-box; padding: 0;
+      display: inline-flex; align-items: center; justify-content: center;
+      background: none; border: 1px solid var(--wt-c-5a6a8a, #5a6a8a); border-radius: 3px;
+      color: transparent; font-size: 10px; line-height: 1; cursor: pointer;
+    }
+    .brow > .wslot:hover { border-color: var(--wt-c-4a9eff, #4a9eff); }
+    .brow > .wslot.on { background: var(--wt-c-4a9eff, #4a9eff); border-color: var(--wt-c-4a9eff, #4a9eff); color: var(--wt-c-ffffff, #fff); }
+    .bnum {
+      display: inline-block; min-width: 1.6em; margin-right: 4px; opacity: 0.6;
+      font-size: 10.5px; font-variant-numeric: tabular-nums;
+    }
+    .buf.slot-empty { opacity: 0.45; border-style: dashed; }
+    .buf.slot-empty:hover { opacity: 0.8; }
+    .brow > .bpin {
+      flex: 0 0 auto; align-self: stretch;
+      background: var(--wt-c-1a1a2e, #1a1a2e); color: var(--wt-c-99aabb, #9ab); border: 1px solid var(--wt-c-0f3460, #0f3460); border-radius: 4px;
+      padding: 0 8px; font-size: 12px; cursor: pointer;
+    }
+    .brow > .bpin:hover, .brow > .bpin:active { border-color: var(--wt-c-f0a742, #f0a742); color: var(--wt-c-ffffff, #fff); }
+    .brow > .bdrag {
+      flex: 0 0 auto; width: 14px; text-align: center; cursor: grab; color: var(--wt-c-5a6a8a, #5a6a8a);
+      user-select: none; -webkit-user-select: none; font-size: 13px;
+    }
+    .brow.pinned { border-left: 3px solid var(--wt-c-f0a742, #f0a742); padding-left: 3px; }
+    .csize { display: flex; align-items: center; gap: 8px; margin: 6px 2px 8px; color: var(--wt-c-888888, #888); font-size: 11.5px; }
+    .csize-in {
+      width: 56px; box-sizing: border-box; background: var(--wt-c-1a1a2e, #1a1a2e); color: var(--wt-c-cfd8f0, #cfd8f0);
+      border: 1px solid var(--wt-c-0f3460, #0f3460); border-radius: 4px; padding: 3px 6px; font-size: 12px;
+    }
+    .brow.dragging { opacity: 0.4; }
+    .brow.drop-before { box-shadow: 0 -2px 0 var(--wt-c-4a9eff, #4a9eff); }
+    .brow.drop-after { box-shadow: 0 2px 0 var(--wt-c-4a9eff, #4a9eff); }
 `;
 
 const ago = (t) => {
@@ -417,29 +470,116 @@ export class SidebarCopy {
     if (!this.host.collapsed) this.focusClipboard();
   }
 
-  addBuffer() {
-    copyBuffers.add();
-    this.focusClipboard();
+  // A ring row that is empty: choosing it says where the next copy goes.
+  selectSlot(slot) {
+    copyBuffers.setNext(slot);
+    if (!this.host.collapsed) this.focusClipboard();
   }
 
-  // A row's ×. No confirmation: unlike killing a window this ends no process, and
-  // Clear — which destroys several at once — is the one that asks.
+  // A row's ×: clear one slot, or remove one pinned entry. No confirmation: unlike
+  // killing a window this ends no process, and the Clear buttons — which destroy
+  // several at once — are the ones that ask.
   removeBuffer(id) {
     copyBuffers.remove(id);
     this.focusClipboard();
   }
 
-  // Clear asks first when it would destroy something. The kept entry is the
-  // focused one — the clipboard's — so the question can promise that ⌘V still
-  // pastes what it pasted a moment ago.
+  pinSlot(slot) {
+    copyBuffers.pin(slot);
+    this.focusClipboard();
+  }
+
+  // Clear all asks first when it would destroy something. Pinned is never touched,
+  // and the question says so.
   clearBuffers(anchor) {
-    const doomed = copyBuffers.length - 1;
+    const doomed = copyBuffers.entries.length - copyBuffers.pins.length;
     if (doomed <= 0) return;
     this.host._confirm.ask(anchor, {
-      message: `Clear ${doomed} buffer${doomed === 1 ? '' : 's'}?\nThe focused one stays, and so does the clipboard.`,
-      yes: 'Clear',
-      onConfirm: () => { copyBuffers.clear(); this.focusClipboard(); },
+      message: `Clear ${doomed === 1 ? 'the 1 entry' : `all ${doomed} entries`} in Recent?\nPinned entries stay.`,
+      yes: 'Clear all',
+      onConfirm: () => { copyBuffers.clearRing(); this.focusClipboard(); },
     });
+  }
+
+  // The "Entries kept" field: the setting, through the registry, like a host's.
+  setSizeFrom(input) {
+    const n = Math.round(Number(input.value));
+    if (Number.isFinite(n)) settings.set('sidebar.clipboardEntries', Math.max(CLIP_MIN, Math.min(CLIP_MAX, n)));
+    input.value = String(copyBuffers.size);
+  }
+
+  clearPinned(anchor) {
+    const n = copyBuffers.pins.length;
+    if (!n) return;
+    this.host._confirm.ask(anchor, {
+      message: `Remove ${n === 1 ? 'the pinned entry' : `all ${n} pinned entries`}?\nRecent is not touched.`,
+      yes: 'Clear Pinned',
+      onConfirm: () => { copyBuffers.clearPinned(); this.focusClipboard(); },
+    });
+  }
+
+  // Drag a pinned row onto another to reorder (a touch screen uses the row menu's
+  // Move up / Move down).
+  dragPin(e, id) {
+    this._dragId = id;
+    try { e.dataTransfer.setData('text/plain', id); e.dataTransfer.effectAllowed = 'move'; } catch (err) { /* synthetic event */ }
+  }
+
+  dropPin(e, overId) {
+    e.preventDefault();
+    const id = this._dragId;
+    this._dragId = '';
+    this.host.renderRoot?.querySelectorAll('.brow.drop-before, .brow.drop-after, .brow.dragging')
+      .forEach((n) => n.classList.remove('drop-before', 'drop-after', 'dragging'));
+    if (!id || id === overId) return;
+    const to = copyBuffers.pins.findIndex((p) => p.id === overId);
+    if (to !== -1) copyBuffers.movePin(id, to);
+    this.focusClipboard();
+  }
+
+  // A touch hold on a row opens its menu (the "⋯" is the same menu, tapped).
+  holdStart(e, open) {
+    if (e.pointerType !== 'touch') return;
+    this.holdCancel();
+    this._holdAt = { x: e.clientX, y: e.clientY };
+    const anchor = e.currentTarget;
+    this._holdTimer = setTimeout(() => { this._holdTimer = 0; this._held = true; open(anchor); }, HOLD_MS);
+  }
+
+  holdMove(e) {
+    if (!this._holdTimer || !this._holdAt) return;
+    if (Math.hypot(e.clientX - this._holdAt.x, e.clientY - this._holdAt.y) > TAP_SLOP_PX) this.holdCancel();
+  }
+
+  holdCancel() {
+    if (this._holdTimer) clearTimeout(this._holdTimer);
+    this._holdTimer = 0;
+  }
+
+  // The click that ends a hold must not also choose the row.
+  heldClick() {
+    const was = this._held;
+    this._held = false;
+    return was;
+  }
+
+  ringActions(slot, entry) {
+    const out = [];
+    if (entry) out.push({ key: 'pin', label: 'Pin', note: 'keep it outside the ring', run: () => this.pinSlot(slot) });
+    out.push({ key: 'next', label: 'Next copy here', note: `slot ${slot}`, run: () => this.selectSlot(slot) });
+    if (entry) out.push({ key: 'clear', label: 'Clear', danger: true, run: () => this.removeBuffer(entry.id) });
+    return out;
+  }
+
+  pinActions(pin) {
+    const i = copyBuffers.pins.findIndex((p) => p.id === pin.id);
+    const n = copyBuffers.pins.length;
+    const out = [];
+    if (i > 0) out.push({ key: 'up', label: 'Move up', run: () => copyBuffers.movePin(pin.id, i - 1) });
+    if (i < n - 1) out.push({ key: 'down', label: 'Move down', run: () => copyBuffers.movePin(pin.id, i + 1) });
+    out.push({ key: 'unpin', label: 'Move back to Recent', run: () => copyBuffers.unpin(pin.id) });
+    out.push({ key: 'remove', label: 'Remove', danger: true, run: () => this.removeBuffer(pin.id) });
+    return out;
   }
 
   // ---- captures and marks --------------------------------------------------------
@@ -592,29 +732,40 @@ export class SidebarCopy {
   // ---- the clipboard -------------------------------------------------------------
 
   renderClipboard() {
-    const entries = copyBuffers.entries;
+    const pins = copyBuffers.pins;
+    const slots = copyBuffers.slots;
+    const ringFilled = slots.filter(Boolean).length;
     return html`
       <h3 class="clip-h">Clipboard${this.host._peeking && this.host._peekTag === COPY_PEEK_TAG
         ? html`<span class="peek-tag">${this.host._peekTag}</span>` : ''}</h3>
       <div class="clipboard" tabindex="0">
-        <div class="buffers">
-          ${entries.map((e) => this.renderBuffer(e))}
-        </div>
-        <div class="actions">
-          <button
-            class="mode-btn"
-            @mouseenter=${(ev) => this.tip.enter(ev, 'Add an empty buffer and focus it.\nThe next copy lands there, so nothing you have already collected is touched.')}
-            @mouseleave=${() => this.tip.leave()}
-            @click=${() => { this.tip.leave(); this.addBuffer(); }}
-          >+ buffer</button>
-          <button
-            class="mode-btn clear-btn"
-            ?disabled=${copyBuffers.length < 2}
-            @mouseenter=${(ev) => this.tip.enter(ev, 'Remove every buffer except the focused one.\nThe clipboard is unchanged — the entry it holds is the one that stays.')}
+        ${pins.length ? html`
+          <div class="csec-h pinned-h">Pinned<span class="csec-n">${pins.length}</span>
+            <button class="csec-act clear-pins-btn" type="button"
+              @mouseenter=${(ev) => this.tip.enter(ev, 'Remove every pinned entry.\nRecent is not touched.')}
+              @mouseleave=${() => this.tip.leave()}
+              @click=${(ev) => { this.tip.leave(); this.clearPinned(ev.currentTarget); }}
+            >Clear Pinned</button></div>
+          <div class="buffers pinned-list">
+            ${pins.map((p) => this.renderPinned(p))}
+          </div>` : ''}
+        <div class="csec-h recent-h">Recent<span class="csec-n">${ringFilled} of ${slots.length}</span>
+          <button class="csec-act clear-btn" type="button"
+            ?disabled=${ringFilled < 1}
+            @mouseenter=${(ev) => this.tip.enter(ev, 'Empty every slot in Recent.\nPinned entries stay, and so does the clipboard.')}
             @mouseleave=${() => this.tip.leave()}
             @click=${(ev) => { this.tip.leave(); this.clearBuffers(ev.currentTarget); }}
-          >Clear</button>
+          >Clear all</button></div>
+        <div class="buffers ring-list">
+          ${slots.map((e, i) => this.renderSlot(i + 1, e))}
         </div>
+        <label class="csize">Entries kept
+          <input class="csize-in" type="number" inputmode="numeric" min=${CLIP_MIN} max=${CLIP_MAX} step="1"
+            .value=${String(copyBuffers.size)}
+            @change=${(e) => this.setSizeFrom(e.currentTarget)}
+            @keydown=${(e) => e.stopPropagation()}
+          />
+        </label>
         ${this.host.readOnly ? '' : html`<div class="actions">
           <button
             class="mode-btn paste-clip-btn"
@@ -625,8 +776,9 @@ export class SidebarCopy {
         </div>`}
       </div>
       <div class="note">
-        The focused buffer is the clipboard. Copy again before pasting to make a new
-        buffer. Copy after pasting replaces the buffer just used.
+        Every copy goes into the marked slot, then the mark moves on, so the oldest entry
+        is replaced first. Tap a slot's square to choose where the next copy goes. Pin an
+        entry to keep it: it moves out of Recent and is never replaced.
         ${keyHints() ? html`${kbd('⇧=')} brings the keyboard here.` : ''}
         ${this.host.readOnly ? html`<span class="ro-note">Read-only server (started without -w) — copying still works, but
           the copy-mode toggle and pasting into a pane do not.</span>` : ''}
@@ -634,88 +786,157 @@ export class SidebarCopy {
     `;
   }
 
-  // One buffer row. The dim second line answers the two questions a one-line
-  // preview cannot: how much is actually in there, and what the next copy will do
-  // to this entry — which is the one piece of this feature that is otherwise
-  // invisible until it has already happened.
-  renderBuffer(entry) {
-    const focused = entry.id === copyBuffers.focusId;
-    const empty = isEmptyEntry(entry);
-    const meta = entryMeta(entry.text);
-    // The focused row normally IS the system clipboard — but only if the browser
-    // accepted the write. It may not have: a copy that arrives from the terminal
-    // (tmux's yank, a program's "(c to copy)") happens with no user gesture behind
-    // it, and that is exactly the write browsers are allowed to refuse. Show the
-    // refusal on the row, where the fix — clicking it, which IS a gesture — is.
-    const blocked = focused && !empty && copyBuffers.clipboardOk === false;
+  // The clipboard marker dot of a row: green on the focused row, amber when the
+  // browser refused to put it there.
+  _clipDot(focused, blocked) {
+    return html`<span
+      class="clip ${blocked ? 'blocked' : (focused ? 'on' : '')}"
+      role="img"
+      aria-label=${blocked ? 'Held here, but the browser would not put it on the clipboard'
+        : focused ? 'On the clipboard' : 'Not on the clipboard'}
+      @mouseenter=${(e) => this.tip.enter(e, blocked
+        ? 'This entry is here, but the browser refused to put it on the system'
+          + ' clipboard — it only allows that when you have just clicked something.'
+          + ' Click this row to hand it over.'
+        : focused
+          ? 'This entry is on the system clipboard — it is what ⌘V/Ctrl+V pastes.'
+          : 'Click this row to put this entry on the clipboard.')}
+      @mouseleave=${() => this.tip.leave()}
+    ></span>`;
+  }
+
+  _pasteBtn(entry) {
+    return this.host.readOnly ? '' : html`<button
+      class="bpaste"
+      data-paste=${entry.id}
+      aria-label="Paste this entry into the focused pane"
+      @mouseenter=${(e) => this.tip.enter(e, 'Paste this entry into the focused pane.')}
+      @mouseleave=${() => this.tip.leave()}
+      @click=${(e) => { e.stopPropagation(); this.tip.leave(); this.mgr?.pasteBuffer(entry.id); }}
+    >Paste</button>`;
+  }
+
+  // One slot of the ring. A filled one is a row like any other, with its number, a pin
+  // button and the write-slot marker; an empty one is a faint "empty" row.
+  renderSlot(slot, entry) {
+    const writeHere = slot === copyBuffers.writeSlot;
+    const focused = !!entry && entry.id === copyBuffers.focusId;
+    const blocked = focused && copyBuffers.clipboardOk === false;
+    const menu = () => this.ringActions(slot, entry);
     return html`
-      <div class="brow">
-        <span
-          class="clip ${blocked ? 'blocked' : (focused ? 'on' : '')}"
-          role="img"
-          aria-label=${blocked ? 'Held here, but the browser would not put it on the clipboard'
-            : focused ? 'On the clipboard' : 'Not on the clipboard'}
-          @mouseenter=${(e) => this.tip.enter(e, blocked
-            ? 'This buffer is here, but the browser refused to put it on the system'
-              + ' clipboard — it only allows that when you have just clicked something.'
-              + ' Click this row to hand it over.'
-            : focused
-              ? 'This buffer is on the system clipboard — it is what ⌘V/Ctrl+V pastes.'
-              : 'Click this row to put this buffer on the clipboard.')}
-          @mouseleave=${() => this.tip.leave()}
-        ></span>
+      <div class="brow ring ${writeHere ? 'next' : ''}" data-slot=${slot}>
+        ${this._clipDot(focused, blocked)}
         <button
+          class="wslot ${writeHere ? 'on' : ''}"
+          type="button"
+          data-next=${slot}
+          aria-label=${writeHere ? `Next copy goes to slot ${slot}` : `Make slot ${slot} the next copy's slot`}
+          aria-pressed=${writeHere ? 'true' : 'false'}
+          @mouseenter=${(e) => this.tip.enter(e, writeHere ? `The next copy goes here (slot ${slot}).` : `Make slot ${slot} the slot the next copy goes to.`)}
+          @mouseleave=${() => this.tip.leave()}
+          @click=${(e) => { e.stopPropagation(); this.tip.leave(); this.selectSlot(slot); }}
+        >${writeHere ? '▸' : ''}</button>
+        ${entry ? html`<button
           class="buf has-more ${focused ? 'focused' : ''} ${entry.id === this.host._peekKey ? 'peeked' : ''}"
           data-buf=${entry.id}
-          @mouseenter=${(e) => { this.tip.enter(e, this.bufferHint(entry, focused)); if (!empty) this.mgr?.previewItem(clipItem(entry.id, { text: entry.text })); }}
+          data-slot-row=${slot}
+          @mouseenter=${(e) => { this.tip.enter(e, this.bufferHint(slot, entry, focused)); this.mgr?.previewItem(clipItem(entry.id, { text: entry.text })); }}
           @mouseleave=${() => { this.tip.leave(); this.mgr?.leaveItem(); }}
-          @click=${() => { this.tip.leave(); this.mgr?.endBufferPreview(); this.selectBuffer(entry.id); }}
+          @pointerdown=${(e) => this.holdStart(e, (a) => this.host.openRowMenu(a, previewText(entry.text, PREVIEW_CHARS), menu()))}
+          @pointermove=${(e) => this.holdMove(e)}
+          @pointerup=${() => this.holdCancel()}
+          @pointercancel=${() => this.holdCancel()}
+          @click=${() => { if (this.heldClick()) return; this.tip.leave(); this.mgr?.endBufferPreview(); this.selectBuffer(entry.id); }}
         >
-          <span class="btext ${empty ? 'bempty' : ''}">${empty ? 'empty — the next copy lands here' : previewText(entry.text, PREVIEW_CHARS)}</span>
-          <span class="bmeta">${this.metaLine(entry, focused, meta)}</span>
+          <span class="btext"><span class="bnum">${slot}</span>${previewText(entry.text, PREVIEW_CHARS)}</span>
+          <span class="bmeta">${this.metaLine(entry)}</span>
           <span
             class="kill"
-            aria-label="Remove this buffer"
-            title="Remove this buffer"
+            aria-label="Clear this slot"
+            title="Clear this slot"
             @click=${(e) => { e.stopPropagation(); this.tip.leave(); this.removeBuffer(entry.id); }}
-          >×</span>${this.host._more('Actions for this buffer', empty ? 'empty buffer' : previewText(entry.text, PREVIEW_CHARS), () => [
-            { key: 'remove', label: 'Remove this buffer', danger: true, run: () => this.removeBuffer(entry.id) },
-          ])}
-        </button>
-        ${empty || this.host.readOnly ? '' : html`<button
-          class="bpaste"
-          data-paste=${entry.id}
-          aria-label="Paste this buffer into the focused pane"
-          @mouseenter=${(e) => this.tip.enter(e, 'Paste this buffer into the focused pane.')}
+          >×</span>${this.host._more(`Actions for slot ${slot}`, previewText(entry.text, PREVIEW_CHARS), menu)}
+        </button>` : html`<button
+          class="buf slot-empty"
+          data-slot-row=${slot}
+          @mouseenter=${(e) => this.tip.enter(e, this.bufferHint(slot, null, false))}
           @mouseleave=${() => this.tip.leave()}
-          @click=${(e) => { e.stopPropagation(); this.tip.leave(); this.mgr?.pasteBuffer(entry.id); }}
-        >Paste</button>`}
+          @pointerdown=${(e) => this.holdStart(e, (a) => this.host.openRowMenu(a, `slot ${slot}`, menu()))}
+          @pointermove=${(e) => this.holdMove(e)}
+          @pointerup=${() => this.holdCancel()}
+          @pointercancel=${() => this.holdCancel()}
+          @click=${() => { if (this.heldClick()) return; this.tip.leave(); this.selectSlot(slot); }}
+        ><span class="btext bempty"><span class="bnum">${slot}</span>empty</span></button>`}
+        ${entry ? html`<button
+          class="bpin"
+          type="button"
+          data-pin=${slot}
+          aria-label="Pin this entry"
+          @mouseenter=${(e) => this.tip.enter(e, 'Pin this entry: it moves out of Recent and is kept.')}
+          @mouseleave=${() => this.tip.leave()}
+          @click=${(e) => { e.stopPropagation(); this.tip.leave(); this.pinSlot(slot); }}
+        >Pin</button>` : ''}
+        ${entry ? this._pasteBtn(entry) : ''}
       </div>
     `;
   }
 
-  // The dim line under a row's preview: size first (a fact), then what the next
-  // copy does to THIS row (a consequence), and only on the focused row — the
-  // append/overwrite rule is only ever about the focused buffer.
-  metaLine(entry, focused, meta) {
-    const size = meta.chars
-      ? (meta.whole ? '' : `${meta.lines} line${meta.lines === 1 ? '' : 's'} · ${meta.chars} chars`)
-      : '';
-    if (!focused) return size;
-    const next = isEmptyEntry(entry) || copyBuffers.spent
-      ? 'next copy replaces this'
-      : 'next copy adds a buffer';
-    return size ? `${size} · ${next}` : next;
+  renderPinned(pin) {
+    const focused = pin.id === copyBuffers.focusId;
+    const blocked = focused && copyBuffers.clipboardOk === false;
+    const menu = () => this.pinActions(pin);
+    return html`
+      <div class="brow pinned" data-pinned=${pin.id} draggable="true"
+        @dragstart=${(e) => { e.currentTarget.classList.add('dragging'); this.dragPin(e, pin.id); }}
+        @dragend=${(e) => { e.currentTarget.classList.remove('dragging'); }}
+        @dragover=${(e) => { if (this._dragId && this._dragId !== pin.id) { e.preventDefault(); e.currentTarget.classList.add('drop-before'); } }}
+        @dragleave=${(e) => e.currentTarget.classList.remove('drop-before')}
+        @drop=${(e) => this.dropPin(e, pin.id)}
+      >
+        ${this._clipDot(focused, blocked)}
+        <span class="bdrag" aria-label="Drag to reorder" title="Drag to reorder">⠿</span>
+        <button
+          class="buf has-more ${focused ? 'focused' : ''} ${pin.id === this.host._peekKey ? 'peeked' : ''}"
+          data-buf=${pin.id}
+          @mouseenter=${(e) => { this.tip.enter(e, this.bufferHint(0, pin, focused)); this.mgr?.previewItem(clipItem(pin.id, { text: pin.text })); }}
+          @mouseleave=${() => { this.tip.leave(); this.mgr?.leaveItem(); }}
+          @pointerdown=${(e) => this.holdStart(e, (a) => this.host.openRowMenu(a, previewText(pin.text, PREVIEW_CHARS), menu()))}
+          @pointermove=${(e) => this.holdMove(e)}
+          @pointerup=${() => this.holdCancel()}
+          @pointercancel=${() => this.holdCancel()}
+          @click=${() => { if (this.heldClick()) return; this.tip.leave(); this.mgr?.endBufferPreview(); this.selectBuffer(pin.id); }}
+        >
+          <span class="btext">${previewText(pin.text, PREVIEW_CHARS)}</span>
+          <span class="bmeta">${this.metaLine(pin)}</span>
+          <span
+            class="kill"
+            aria-label="Remove this pinned entry"
+            title="Remove this pinned entry"
+            @click=${(e) => { e.stopPropagation(); this.tip.leave(); this.removeBuffer(pin.id); }}
+          >×</span>${this.host._more('Actions for this pinned entry', previewText(pin.text, PREVIEW_CHARS), menu)}
+        </button>
+        ${this._pasteBtn(pin)}
+      </div>
+    `;
   }
 
-  bufferHint(entry, focused) {
-    if (isEmptyEntry(entry)) {
-      return 'An empty buffer.\nCopy something (⌘C / Ctrl+C, or a tmux copy) and it lands here.';
+  // The dim line under a row's preview: how big the entry is, when the preview is not
+  // all of it.
+  metaLine(entry) {
+    const meta = entryMeta(entry.text);
+    return meta.chars && !meta.whole ? `${meta.lines} line${meta.lines === 1 ? '' : 's'} · ${meta.chars} chars` : '';
+  }
+
+  bufferHint(slot, entry, focused) {
+    if (!entry) {
+      return slot === copyBuffers.writeSlot
+        ? `Slot ${slot} is empty and is where the next copy goes.`
+        : `Slot ${slot} is empty.\nClick to make it the slot the next copy goes to.`;
     }
     const meta = entryMeta(entry.text);
     const head = focused
       ? 'On the clipboard — ⌘V/Ctrl+V pastes this.'
-      : 'Click to put this buffer on the clipboard.';
+      : 'Click to put this entry on the clipboard.';
     const body = entry.text.length > HINT_CHARS
       ? entry.text.slice(0, HINT_CHARS) + '\n…'
       : entry.text;

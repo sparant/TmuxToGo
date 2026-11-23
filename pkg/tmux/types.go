@@ -106,6 +106,10 @@ type Layout struct {
 	// every push. null when list-buffers failed, [] when there are none, so a
 	// browser can tell "no clips" from "could not ask".
 	Buffers []BufferRef `json:"buffers"`
+	// Ring is the clipboard ring's shared state: its size, the write slot and the
+	// pinned ids in order (ring.go). Omitted when it could not be read, so an older
+	// page, or a browser that cannot tell, keeps a local ring.
+	Ring *RingState `json:"ring,omitempty"`
 	// ServerStart identifies the tmux SERVER instance this push came from (its
 	// `#{start_time}`, sanitized). It exists for one job: the browser keys its
 	// offline @wt_state cache by it.

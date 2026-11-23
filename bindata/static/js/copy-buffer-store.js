@@ -8,26 +8,28 @@
 // the machine has ONE clipboard, so a per-region ring would mean several lists
 // each claiming to describe it.
 //
-// WHICH STORE. The clips themselves are tmux's PASTE BUFFERS, so every browser
-// on the tmux server sees the same list, and so does plain tmux (paste-buffer,
-// choose-buffer). How the pieces move:
+// WHICH STORE. The ring's slots and the Pinned list are tmux's PASTE BUFFERS
+// (`wt-clip-<kk>`, `wt-pin-<id>`), with the write slot, the size and the pin order
+// in tmux server options, so every browser on the tmux server sees one ring, and so
+// does plain tmux. How the pieces move:
 //
-//   • the buffer LIST (names, times, sizes) rides every layout push
-//     (layout.buffers); the primary view hands it to syncList();
+//   • the buffer LIST (names, times, sizes) and the ring STATE ({size, next, pins})
+//     ride every layout push; the primary view hands both to syncList();
 //   • a buffer's TEXT is fetched only when the list shows one this tab does not
 //     have (TmuxBufferRequest) — content never rides the twice-a-second push;
-//   • a copy here is stored as a new tmux buffer (TmuxBufferAction "set"); a copy
-//     that reuses a pasted slot replaces that slot's buffer; × and Clear delete.
+//   • every change here (a copy, clear one/all, the write slot, the size, a pin, its
+//     order) is applied to the local ring at once and sent to tmux as a
+//     TmuxBufferAction. While one is in flight the layout push is not folded in, so
+//     a push that predates the write cannot undo it for a moment.
 //
-// What stays PER BROWSER: which entry is focused, whether it was pasted, and
-// whether this machine's clipboard took it — a phone and a laptop have different
-// clipboards. The ring is still saved per tab (ClientStore → sessionStorage) so a
-// reload paints at once and a read-only server, an old server, or a clip too big
-// to share (over 100 KB) keeps working locally.
+// What stays PER BROWSER: which entry is focused and whether this machine's
+// clipboard took it — a phone and a laptop have different clipboards. The ring is
+// still saved per tab (ClientStore → sessionStorage) so a reload paints at once, and
+// a read-only server, an old server (no ring state), or a clip too big to share
+// (over 100 KB) keeps working locally.
 import { clientStore } from './client-store.js';
 import { copyText } from './clipboard.js';
-import { CopyBuffers } from './copy-buffers.js';
-import { isCaptureName } from './capture-names.js';
+import { CopyBuffers, isSlotName, isPinName, pinName, slotName } from './copy-buffers.js';
 import { writeAuthority } from './write-guard.js';
 
 // Mirrors pkg/tmux/buffers.go: the biggest clip written into tmux (one argv
@@ -80,27 +82,27 @@ class CopyBufferStore {
     this._skip = new Set();      // name@created of buffers too large to read
     this._asking = new Set();    // name@created being fetched now
     this._pending = new Map();   // token -> resolve
-    this._doomed = new Set();    // buffers this tab is deleting: hidden until gone
+    this._state = null;          // the server's ring state {size, next, pins}; null = local only
+    this._inflight = 0;          // ring actions sent and not yet answered
     this._token = 0;
   }
 
   // ---- shared through tmux ------------------------------------------------------
 
-  // Every layout push on the primary view: tmux's buffer list, and the view to
-  // talk to tmux through. A list that is not an array (an older server) leaves
-  // the ring purely local, as it always was.
-  syncList(list, link) {
+  // Every layout push on the primary view: tmux's buffer list, the view to talk to
+  // tmux through, and the ring's shared state. A list that is not an array, or no
+  // state (an older server), leaves the ring purely local, as it always was.
+  syncList(list, link, state) {
     if (link) this._link = link;
     if (!Array.isArray(list)) return;
-    // Captures (the scrollback reader's copies, capture-names.js) are tmux buffers
-    // too, but they are not clips: the Captures panel lists them, this one never.
-    list = list.filter((r) => !isCaptureName(r.name));
+    this._state = state && typeof state === 'object' ? state : null;
+    // Captures (the scrollback reader's copies) and tmux's own buffers are not clips:
+    // only the ring's slots and the pinned entries are listed here.
+    list = list.filter((r) => isSlotName(r.name) || isPinName(r.name));
     const names = new Set(list.map((r) => r.name));
-    for (const n of [...this._doomed]) if (!names.has(n)) this._doomed.delete(n);
-    // A buffer this tab is deleting (×, Clear, or the slot a copy replaced) stays
-    // listed until tmux has done it; showing it meanwhile would flash it back in.
-    this._list = list.filter((r) => !this._doomed.has(r.name));
+    this._list = list;
     for (const n of [...this._texts.keys()]) if (!names.has(n)) this._texts.delete(n);
+    if (this._inflight > 0) return;
     this._fold();
     this._fetchMissing();
   }
@@ -128,14 +130,31 @@ class CopyBufferStore {
     });
   }
 
+  // Can this tab write the shared ring? Needs the server's ring state, a link, and
+  // write authority; otherwise every change stays local.
+  get shared() {
+    return !!(this._link && this._list && this._state && writeAuthority.permitWrite);
+  }
+
+  // Send one ring action and fold nothing in until tmux has answered it.
+  _act(body) {
+    if (!this.shared) return Promise.resolve(null);
+    this._inflight += 1;
+    return this._send('action', body).then((msg) => {
+      this._inflight -= 1;
+      return msg && !msg.error ? msg : null;
+    });
+  }
+
   // Ask for the text of every listed buffer the ring does not hold yet.
   _fetchMissing() {
     if (!this._list) return;
     const have = new Set(this.ring.entries.filter((e) => e.buf).map((e) => `${e.buf.name}@${e.buf.created}`));
+    const localPins = new Set(this.ring.pins.filter((p) => !p.buf).map((p) => pinName(p.id)));
     const want = [];
     for (const r of this._list) {
       const key = `${r.name}@${r.created}`;
-      if (have.has(key) || this._skip.has(key) || this._asking.has(key)) continue;
+      if (have.has(key) || this._skip.has(key) || this._asking.has(key) || localPins.has(r.name)) continue;
       const t = this._texts.get(r.name);
       if (t && t.created === r.created) continue;
       want.push(r);
@@ -157,10 +176,10 @@ class CopyBufferStore {
     });
   }
 
-  // Fold the list and the fetched text into the ring.
+  // Fold the list, the state and the fetched text into the ring.
   _fold() {
-    if (!this._list) return;
-    if (this.ring.sync(this._list, this._texts)) {
+    if (!this._list || !this._state) return;
+    if (this.ring.sync(this._list, this._texts, this._state)) {
       // Text the ring now holds needs no second copy here.
       for (const e of this.ring.entries) {
         const t = e.buf && this._texts.get(e.buf.name);
@@ -170,28 +189,22 @@ class CopyBufferStore {
     }
   }
 
-  // Store an entry's text in tmux. `replace` is the buffer whose slot it reuses.
-  _share(entry, replace = '') {
-    if (!entry?.text || !this._link || !this._list || !writeAuthority.permitWrite) return;
-    if (utf8.encode(entry.text).length > MAX_SHARED_BYTES) return;
+  // Store a ring entry's text in its slot and move the write slot on, in tmux. A
+  // clip over the argv cap cannot be stored: its slot is emptied there instead, so
+  // the tab keeps it as a local entry and no stale text comes back over it.
+  _shareSlot(entry) {
+    const slot = this.ring.slotOf(entry.id);
+    if (!slot || !this.shared) return;
+    const next = this.ring.writeSlot;
     const { id, text } = entry;
-    if (replace) this._doomed.add(replace);
-    this._send('action', { op: 'set', data: toB64(text), replace }).then((msg) => {
-      // A write that failed deleted nothing: let the old buffer show again.
-      if (replace && (!msg || msg.error)) this._doomed.delete(replace);
+    if (utf8.encode(text).length > MAX_SHARED_BYTES) {
+      delete entry.buf;
+      this._act({ op: 'clearSlot', slot }).then(() => this._act({ op: 'setNext', slot: next }));
+      return;
+    }
+    this._act({ op: 'setSlot', slot, data: toB64(text), next }).then((msg) => {
       if (msg?.ref && this.ring.bind(id, msg.ref, text)) this._changed('sync');
     });
-  }
-
-  _unshare(names) {
-    if (!this._link || !this._list || !writeAuthority.permitWrite) return;
-    for (const name of names) {
-      if (!name) continue;
-      this._doomed.add(name);
-      this._send('action', { op: 'delete', name }).then((msg) => {
-        if (!msg || msg.error) this._doomed.delete(name);
-      });
-    }
   }
 
   // Put `text` on the system clipboard and remember whether it worked. Every
@@ -250,71 +263,47 @@ class CopyBufferStore {
   }
 
   get entries() { return this.ring.entries; }
+  get slots() { return this.ring.slots; }
+  get pins() { return this.ring.pins; }
+  get size() { return this.ring.size; }
+  get writeSlot() { return this.ring.writeSlot; }
   get focusId() { return this.ring.focusId; }
   get focused() { return this.ring.focused; }
   get length() { return this.ring.length; }
   get pristine() { return this.ring.pristine; }
-  get spent() { return this.ring.spent; }
-  // How many entries actually hold something — what the toolbar counts. A ring
-  // resting at one empty entry reports 0, so the badge stays off until there is
-  // genuinely something to manage.
-  get filled() { return this.ring.entries.filter((e) => e.text).length; }
+  // How many entries hold something — what the toolbar counts. Nothing in the ring
+  // and nothing pinned reports 0, so the badge stays off until there is something.
+  get filled() { return this.ring.length; }
 
-  // A copy from anywhere in the app: ⌘C over an xterm selection, or tmux's own
-  // copy arriving as OSC 52. Lands in the ring AND on the system clipboard, so
-  // ⌘V (here or in any other app) pastes what was just copied — the ring changes
-  // which text that is, never whether it happens.
+  // A copy from anywhere in the app: ⌘C over an xterm selection, or tmux's own copy
+  // arriving as OSC 52. Lands in the ring's write slot AND on the system clipboard,
+  // so ⌘V (here or in any other app) pastes what was just copied.
   copy(text) {
     const before = this.ring.focused;
-    const oldBuf = before?.buf?.name || '';
-    const oldText = before?.text;
     const entry = this.ring.copy(text);
     if (!entry) return null;
     this._toClipboard(entry.text, 'copy');
-    this._afterCopy(entry, entry === before && oldText !== entry.text ? oldBuf : null);
+    // A re-copy of what is already focused made no new entry: nothing to store.
+    if (entry !== before) this._shareSlot(entry);
     this._changed('copy');
     return entry;
   }
 
-  // Share what a copy produced. `replaced` is the buffer of a slot the copy
-  // overwrote (null: it did not overwrite one). A re-copy of what an entry
-  // already holds (same text, still bound) needs no write.
-  _afterCopy(entry, replaced) {
-    if (replaced !== null) {
-      // The slot now holds other text: its old binding describes nothing.
-      delete entry.buf;
-      this._share(entry, replaced);
-    } else if (!entry.buf) {
-      this._share(entry);
-    }
-  }
-
   // A paste is about to happen with `text` — whatever the system clipboard just
-  // handed us. Two things are settled here:
-  //
-  //   ADOPTION. If the clipboard no longer matches the focused entry, something
-  //   outside webtmux copied (another tab, another app). That text is what the
-  //   user last copied and what is about to be pasted, so it belongs in the list:
-  //   without this the panel would confidently point at an entry that is NOT what
-  //   ⌘V just delivered, which is worse than not having a panel at all.
-  //
-  //   SPENDING. The focused slot is marked pasted, so the NEXT copy reuses it
-  //   rather than growing the list (see copy-buffers.js for the whole rule).
-  //
+  // handed us. If the clipboard no longer matches the focused entry, something
+  // outside webtmux copied (another tab, another app). That text is what the user
+  // last copied and what is about to be pasted, so it belongs in the ring: without
+  // this the panel would point at an entry that is NOT what ⌘V just delivered.
   // Adoption does not re-write the clipboard: the text came FROM it.
   pasted(text) {
     const s = String(text ?? '');
     if (s && s !== this.ring.text) {
       const before = this.ring.focused;
-      const oldBuf = before?.buf?.name || '';
-      const oldText = before?.text;
       const entry = this.ring.copy(s);
-      if (entry) this._afterCopy(entry, entry === before && oldText !== entry.text ? oldBuf : null);
+      if (entry && entry !== before) this._shareSlot(entry);
     }
-    this.ring.notePaste();
     // A paste is PROOF about the clipboard: the browser just handed us what it
-    // holds, and after adoption the focused entry is that text. Whatever an
-    // earlier refused write left the flag saying, it is settled now.
+    // holds, and after adoption the focused entry is that text.
     if (s) { this._clipboardFor = this.ring.text; this.clipboardOk = true; }
     this._changed('paste');
   }
@@ -330,11 +319,8 @@ class CopyBufferStore {
   }
 
   // ↑/↓ in the panel. Same commit as a click: the row you land on goes to the
-  // clipboard immediately, so there is no separate "and now press Enter" step to
-  // forget before switching to the window you meant to paste into.
+  // clipboard immediately. null = the arrow ran off the end, nothing moved.
   step(delta) {
-    // null = the arrow ran off the end of the list, so nothing moved and nothing
-    // is written to the clipboard or persisted.
     const entry = this.ring.step(delta);
     if (!entry) return null;
     if (entry.text) this._toClipboard(entry.text, 'step');
@@ -342,28 +328,104 @@ class CopyBufferStore {
     return entry;
   }
 
-  add() {
-    const entry = this.ring.add();
-    this._changed('add');
-    return entry;
-  }
-
+  // Clear one: a ring slot is emptied, a pinned entry removed.
   remove(id) {
-    const gone = this.ring.entries.find((e) => e.id === id);
-    if (gone?.buf) this._unshare([gone.buf.name]);
-    const entry = this.ring.remove(id);
-    // Removing the focused row moves the focus, and the focus is the clipboard.
-    if (entry?.text) this._toClipboard(entry.text, 'remove');
+    const slot = this.ring.slotOf(id);
+    if (slot) return this.clearSlot(slot);
+    if (this.ring.isPinned(id)) return this.removePin(id);
+    return null;
+  }
+
+  clearSlot(slot) {
+    const gone = this.ring.clearSlot(slot);
+    if (!gone) return null;
+    this._act({ op: 'clearSlot', slot });
     this._changed('remove');
+    return gone;
+  }
+
+  // Clear all: the ring only. Pinned is never touched.
+  clearRing() {
+    const gone = this.ring.clearRing();
+    if (!gone.length) return gone;
+    this._act({ op: 'clearRing' });
+    this._changed('clear');
+    return gone;
+  }
+  clear() { return this.clearRing(); }
+
+  // Move the write slot: where the next copy lands.
+  setNext(slot) {
+    if (!this.ring.setNext(slot)) return false;
+    this._act({ op: 'setNext', slot: this.ring.writeSlot });
+    this._changed('next');
+    return true;
+  }
+
+  // The ring's size (the "Clipboard entries" setting), clamped to 5–50.
+  setSize(n) {
+    const before = this.ring.size;
+    this.ring.resize(n);
+    if (this.ring.size === before) return this.ring.size;
+    this._act({ op: 'setSize', size: this.ring.size });
+    this._changed('size');
+    return this.ring.size;
+  }
+
+  // Pin a ring entry: it MOVES to Pinned and its slot empties.
+  pin(slot) {
+    const e = this.ring.slots[slot - 1];
+    const bound = !!e?.buf;
+    const pinned = this.ring.pin(slot);
+    if (!pinned) return null;
+    // Only an entry tmux holds can be moved there; a local one stays a local pin.
+    if (bound) {
+      this._act({ op: 'pin', slot, id: pinned.id }).then((msg) => {
+        if (msg?.ref && this.ring.bind(pinned.id, msg.ref, pinned.text)) this._changed('sync');
+      });
+    }
+    this._changed('pin');
+    return pinned;
+  }
+
+  // Take a pinned entry back into the ring's write slot.
+  unpin(id) {
+    const moved = this.ring.unpin(id);
+    if (!moved) return null;
+    const { entry, slot } = moved;
+    if (this.shared) {
+      const next = this.ring.writeSlot;
+      this._act({ op: 'setSlot', slot, data: toB64(entry.text), next }).then((msg) => {
+        if (msg?.ref && this.ring.bind(entry.id, msg.ref, entry.text)) this._changed('sync');
+        return this._act({ op: 'unpin', id });
+      });
+    }
+    this._changed('pin');
     return entry;
   }
 
-  clear() {
-    const keep = this.ring.focused;
-    this._unshare(this.ring.entries.filter((e) => e !== keep && e.buf).map((e) => e.buf.name));
-    const entry = this.ring.clear();
+  removePin(id) {
+    const gone = this.ring.removePin(id);
+    if (!gone) return null;
+    this._act({ op: 'unpin', id });
+    this._changed('remove');
+    return gone;
+  }
+
+  clearPinned() {
+    const gone = this.ring.clearPinned();
+    if (!gone.length) return gone;
+    this._act({ op: 'clearPinned' });
     this._changed('clear');
-    return entry;
+    return gone;
+  }
+
+  // Reorder Pinned (drag): move `id` to index `to`.
+  movePin(id, to) {
+    if (!this.ring.movePin(id, to)) return false;
+    this._act({ op: 'orderPins', ids: this.ring.pins.map((p) => p.id) });
+    this._changed('pin');
+    return true;
   }
 
   _changed(reason = '') {

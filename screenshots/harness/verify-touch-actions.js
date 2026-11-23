@@ -287,8 +287,8 @@ async function touchPart(browser) {
   check('touch windows list: a tap outside closes it, selecting nothing', !(await t.menu('sidebar')) && (await t.win()) === target.id);
 
   // -- clipboard --
-  tmux('set-buffer', '-b', 'wtta', 'touch-actions-alpha');
-  tmux('set-buffer', '-b', 'wttb', 'touch-actions-bravo');
+  tmux('set-buffer', '-b', 'wt-clip-01', '--', 'touch-actions-alpha');
+  tmux('set-buffer', '-b', 'wt-clip-02', '--', 'touch-actions-bravo');
   const bufRow = (text) => page.evaluate((txt) => {
     const r = document.querySelector('webtmux-sidebar').shadowRoot;
     const b = [...r.querySelectorAll('.clipboard .buf')].find((x) => x.textContent.includes(txt));

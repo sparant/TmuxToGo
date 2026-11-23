@@ -40,7 +40,7 @@ const make = ({ store = {}, storage = {}, sidebar = {} } = {}) => {
   return { s, stateStore, st, win, sb };
 };
 
-test('the five entries: ids, kinds, scopes, options', () => {
+test('the six entries: ids, kinds, scopes, options', () => {
   const { s } = make();
   const e = s.snapshot().entries;
   assert.deepEqual(e.map((x) => [x.id, x.kind, x.scope]), [
@@ -49,6 +49,7 @@ test('the five entries: ids, kinds, scopes, options', () => {
     ['sidebar.pinned', 'choice', 'shared'],
     ['sidebar.bottomBar', 'choice', 'device'],
     ['sidebar.newSession', 'action', 'tmux'],
+    ['sidebar.clipboardEntries', 'range', 'shared'],
   ]);
   assert.deepEqual(e.slice(0, 4).map((x) => x.options.map((o) => o.value)),
     [['session', 'all'], ['float', 'mount'], ['pin', 'auto'], ['side', 'bottom']]);
@@ -135,4 +136,27 @@ test("the sidebar's switches write only through the registry (one code path)", (
   const mc = readFileSync(new URL('../resources/js/components/mobile-controls.js', import.meta.url), 'utf8');
   assert.equal(/setBottomBar\(/.test(mc), false, "the bottom bar's Side button too");
   assert.ok(mc.includes("settings.set('sidebar.bottomBar', 'side')"));
+});
+
+test('Clipboard entries is a shared 5..50 range that resizes the clipboard ring', () => {
+  const { s } = make();
+  const sizes = [];
+  const clipboard = { size: 10, setSize(n) { sizes.push(n); this.size = Math.max(5, Math.min(50, n)); } };
+  s.attach({ clipboard });
+  const e = s.snapshot().entries.find((x) => x.id === 'sidebar.clipboardEntries');
+  assert.deepEqual([e.kind, e.scope, e.min, e.max, e.step, e.value], ['range', 'shared', 5, 50, 1, 10]);
+  assert.equal(s.set('sidebar.clipboardEntries', 25), true);
+  assert.deepEqual(sizes, [25]);
+  assert.equal(s.get('sidebar.clipboardEntries'), 25);
+  assert.equal(s.set('sidebar.clipboardEntries', 25), true);
+  assert.deepEqual(sizes, [25], 'the same value writes nothing');
+  assert.equal(s.set('sidebar.clipboardEntries', 4), false, 'below the range');
+  assert.equal(s.set('sidebar.clipboardEntries', 51), false, 'above the range');
+  assert.deepEqual(sizes, [25]);
+});
+
+test('Clipboard entries does not apply before the clipboard is attached', () => {
+  const { s } = make();
+  const e = s.snapshot().entries.find((x) => x.id === 'sidebar.clipboardEntries');
+  assert.equal(e.applies, false);
 });

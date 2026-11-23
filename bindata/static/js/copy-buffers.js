@@ -1,49 +1,58 @@
-// CopyBuffers — the ring of named-by-content copy buffers behind "copy several
-// things, then paste them one at a time".
+// CopyBuffers — the clipboard RING behind "copy several things, then paste them one
+// at a time", and the separate PINNED list beside it.
 //
 // THE PROBLEM. A system clipboard holds exactly one thing, so gathering three
-// snippets out of a scrollback means three round trips: copy, switch, paste,
-// switch back, copy, … Every intermediate copy destroys the last one, and the
-// destruction is silent — there is nothing on screen that says the text you
-// copied a minute ago is gone.
+// snippets out of a scrollback means three round trips. Every intermediate copy
+// destroys the last one, silently.
 //
-// THE MODEL. A LIST of buffers with exactly one FOCUSED entry, and one rule that
-// ties it to the machine's single clipboard:
+// THE MODEL (user, 2026-11-21). A ring of N slots (default 10, set in Settings):
+//
+//   • EVERY copy goes into the WRITE SLOT, and the write slot then moves to the next
+//     slot, wrapping round — so the OLDEST entry is overwritten first. There is no
+//     "was it pasted" rule any more: the ring's position is the whole rule.
+//   • The write slot can be moved by hand (setNext) to gather into a known place.
+//   • Clear one empties a slot; Clear all empties the ring and NEVER touches Pinned.
+//   • PINNED is a separate, open-ended list OUTSIDE the ring. Pinning MOVES an entry
+//     out of the ring (its slot empties), so the ring never skips a slot and Clear
+//     all never loses a pin. Pinned entries are never overwritten by copies; they
+//     are removed, cleared and reordered on their own.
+//
+// And one rule ties it to the machine's single clipboard, as it always did:
 //
 //     THE FOCUSED ENTRY IS WHAT THE SYSTEM CLIPBOARD HOLDS.
 //
 // Focusing an entry writes it to the clipboard (the store does that half — this
-// module is pure), so "copy/paste operate on the focused buffer" is not a second
-// clipboard fighting the real one: it is a way to CHOOSE what the real one holds.
-// ⌘V keeps working, in every app, with no webtmux involvement at all.
+// module is pure), so ⌘V keeps working in every app with no webtmux involvement.
 //
-// WHEN DOES A COPY APPEND RATHER THAN OVERWRITE? This is the whole design, and
-// it is answered by one flag — has the focused entry been PASTED since it was
-// filled?
+// SHARED. Slot k is the tmux paste buffer `wt-clip-<kk>` and a pinned entry the
+// buffer `wt-pin-<id>`; the write slot, the size and the pin order are tmux server
+// options, so every browser (and plain tmux) sees one ring. An entry BOUND to a
+// buffer carries `buf: {name, created}`; an unbound one is local to this tab (not
+// yet stored, too big to share, or the server is read-only/old). sync() reconciles
+// the ring with the server's list and ring state.
 //
-//   • not yet pasted  -> you are gathering. The next copy APPENDS a new entry and
-//     focuses it, so nothing you collected is destroyed.
-//   • already pasted  -> that entry has done its job. The next copy REUSES the
-//     slot, so the ordinary copy-paste-copy-paste rhythm never grows the list and
-//     the panel stays a single row for people who don't want this feature at all.
-//
-// That is why the list is not simply "the last N copies": a history would fill up
-// with junk from normal use, and the entry you cared about would scroll out of it.
-// Here the list only grows when you are demonstrably accumulating.
-//
-// SHARED. The entries are tmux's paste buffers, so every browser on the server
-// (and plain tmux's paste-buffer) sees the same clips. An entry BOUND to a buffer
-// carries `buf: {name, created}`; an unbound one is local to this tab (not yet
-// stored, too big to share, or the server is read-only). sync() reconciles the
-// ring with tmux's list. What stays per browser: which entry is focused, whether
-// it was pasted, and (in the store) whether this machine's clipboard took it.
-// The list is NEWEST FIRST — tmux's own order, and the only order every browser
-// can agree on.
-//
-// Import-free on purpose (like mru-order.js / work-alerts.js): the ring is where
-// every rule that can be got subtly wrong lives, so it has to load under
-// `node --test` without a DOM. The clipboard, persistence and the panel are all
-// somebody else's file — see copy-buffer-store.js and components/sidebar-copy.js.
+// Import-free on purpose (like mru-order.js / work-alerts.js): every rule that can
+// be got subtly wrong lives here, so it has to load under `node --test` without a
+// DOM. The clipboard, persistence and the panel are somebody else's file — see
+// copy-buffer-store.js and components/sidebar-copy.js.
+
+export const RING_DEFAULT = 10;
+export const RING_MIN = 5;
+export const RING_MAX = 50;
+
+// The tmux buffer names (pkg/tmux/ring.go has the server's half; they must agree).
+export const SLOT_PREFIX = 'wt-clip-';
+export const PIN_PREFIX = 'wt-pin-';
+export const slotName = (k) => SLOT_PREFIX + String(k).padStart(2, '0');
+export const pinName = (id) => PIN_PREFIX + id;
+export const isSlotName = (n) => typeof n === 'string' && /^wt-clip-\d{2}$/.test(n);
+export const isPinName = (n) => typeof n === 'string' && n.startsWith(PIN_PREFIX);
+
+export function clampSize(n) {
+  const v = Math.floor(Number(n));
+  if (!Number.isFinite(v)) return RING_DEFAULT;
+  return Math.max(RING_MIN, Math.min(RING_MAX, v));
+}
 
 // How much of an entry's text a row shows before it is cut with an ellipsis. Wide
 // enough to tell two shell commands apart, short enough that a row stays one line.
@@ -83,8 +92,7 @@ export function entryMeta(text, max = PREVIEW_CHARS) {
   return { lines, chars: s.length, whole };
 }
 
-// Is this entry still waiting to be filled? The list always holds at least one
-// entry, so the resting state of a ring nobody has used is a single empty one.
+// Is this entry empty (a ring slot nobody has filled)?
 export function isEmptyEntry(entry) {
   return !entry || !entry.text;
 }
@@ -95,34 +103,43 @@ function cleanBuf(b) {
   return { name: b.name, created: b.created };
 }
 
+const PIN_ID = /^[a-z0-9]{1,24}$/;
+
 export class CopyBuffers {
   // `init` is a toJSON() blob (or nothing, for a fresh ring). Anything malformed
   // reads as "a fresh ring" rather than throwing: this is restored from a browser
   // store on boot, and a bad blob must not take the whole page down with it.
   constructor(init = {}) {
-    const raw = (init && Array.isArray(init.entries)) ? init.entries : [];
     this._seq = Number.isFinite(init?.seq) && init.seq > 0 ? Math.floor(init.seq) : 0;
-    this._entries = [];
-    for (const e of raw) {
-      if (!e || typeof e.text !== 'string') continue;
-      const entry = { id: this._nextId(e.id), text: e.text };
-      const buf = cleanBuf(e.buf);
-      if (buf) entry.buf = buf;
-      this._entries.push(entry);
+    this._size = clampSize(init?.size ?? RING_DEFAULT);
+    this._slots = new Array(this._size).fill(null);
+    const raw = Array.isArray(init?.slots) ? init.slots : [];
+    for (let i = 0; i < this._size && i < raw.length; i++) {
+      const e = raw[i];
+      if (!e || typeof e.text !== 'string' || !e.text) continue;
+      this._slots[i] = this._make(e);
     }
-    if (!this._entries.length) this._entries.push({ id: this._nextId(), text: '' });
+    const nx = Math.floor(Number(init?.next));
+    this._next = Number.isFinite(nx) && nx >= 1 && nx <= this._size ? nx - 1 : 0;
+    this._pins = [];
+    for (const e of Array.isArray(init?.pins) ? init.pins : []) {
+      if (!e || typeof e.text !== 'string' || !e.text || !PIN_ID.test(String(e.id))) continue;
+      if (this._pins.some((p) => p.id === e.id)) continue;
+      this._pins.push(this._make(e, e.id));
+    }
     const wanted = typeof init?.focus === 'string' ? init.focus : '';
-    this._focus = this._entries.some((e) => e.id === wanted) ? wanted : this._entries[0].id;
-    // Has the focused entry already been pasted (so a copy may reuse its slot)?
-    // Deliberately NOT persisted: after a reload nobody can say whether the text
-    // still sitting there was used, and the safe answer — treat it as unspent, so
-    // the next copy appends — loses nothing, while the other one loses a buffer.
-    this._spent = false;
+    this._focus = this.entries.some((e) => e.id === wanted) ? wanted : '';
   }
 
-  // Ids are per-ring and stable across a reload (they key the DOM rows and the
-  // focus pointer). A restored id is honored so the persisted focus still resolves;
-  // the sequence is bumped past it so a new entry can never collide with an old one.
+  _make(e, id) {
+    const entry = { id: id || this._nextId(e.id), text: e.text };
+    const buf = cleanBuf(e.buf);
+    if (buf) entry.buf = buf;
+    return entry;
+  }
+
+  // Ids are per-ring and stable across a reload (they key the DOM rows and the focus
+  // pointer). A restored id is honored; the sequence is bumped past it.
   _nextId(restored = '') {
     const m = /^b(\d+)$/.exec(String(restored || ''));
     if (m) {
@@ -134,229 +151,306 @@ export class CopyBuffers {
     return 'b' + this._seq;
   }
 
-  get entries() { return this._entries; }
-  get focusId() { return this._focus; }
-  get focused() { return this._entries.find((e) => e.id === this._focus) || null; }
-  get length() { return this._entries.length; }
-  // The text a paste should deliver: whatever the focused entry holds.
-  get text() { return this.focused?.text || ''; }
-  // Is this ring in its resting state (one entry, nothing in it)? The panel uses
-  // it to grey out Clear, which would otherwise offer to destroy nothing.
-  get pristine() { return this._entries.length === 1 && isEmptyEntry(this._entries[0]); }
-
-  _indexOf(id) {
-    const i = this._entries.findIndex((e) => e.id === id);
-    return i === -1 ? this._entries.length - 1 : i;
+  // A fresh pinned id: letters and digits only (it becomes part of a buffer name).
+  _pinId() {
+    this._seq += 1;
+    return 'p' + Date.now().toString(36) + this._seq.toString(36) + Math.floor(Math.random() * 1296).toString(36);
   }
 
-  // Record a copy. Returns the entry it landed in, or null when there was nothing
-  // to record.
+  // ---- reading ---------------------------------------------------------------
+
+  get size() { return this._size; }
+  // The write slot, 1-based: where the next copy lands.
+  get writeSlot() { return this._next + 1; }
+  // Ring slots: index i is slot i+1; an empty slot is null.
+  get slots() { return this._slots; }
+  // The open-ended pinned list, in order.
+  get pins() { return this._pins; }
+  // Everything choosable, in the panel's order: Pinned first, then the filled slots.
+  get entries() { return [...this._pins, ...this._slots.filter(Boolean)]; }
+  get length() { return this.entries.length; }
+  get focusId() { return this._focus; }
+  get focused() { return this.entries.find((e) => e.id === this._focus) || null; }
+  // The text a paste should deliver: whatever the focused entry holds.
+  get text() { return this.focused?.text || ''; }
+  // Nothing in the ring and nothing pinned.
+  get pristine() { return !this._pins.length && !this._slots.some(Boolean); }
+  get ringCount() { return this._slots.filter(Boolean).length; }
+  // The slot (1-based) an entry sits in, or 0 (a pinned or unknown entry).
+  slotOf(id) { return this._slots.findIndex((e) => e && e.id === id) + 1; }
+  isPinned(id) { return this._pins.some((p) => p.id === id); }
+
+  // ---- the ring ----------------------------------------------------------------
+
+  // Record a copy: into the write slot, which then moves on (wrapping). Returns the
+  // entry it landed in, or null when there was nothing to record.
   //
-  // The DUPLICATE GUARD is not a nicety. One user-visible copy can reach here
-  // twice: ⌘C in the browser copies the xterm selection, and tmux's own copy (a
-  // mouse drag in copy mode, or `y`) arrives moments later as an OSC 52 sequence
-  // carrying the same text. Without the guard, half the copies in this app would
-  // silently produce two identical entries.
+  // The DUPLICATE GUARD is not a nicety. One user-visible copy can reach here twice:
+  // ⌘C copies the xterm selection, and tmux's own copy arrives moments later as an
+  // OSC 52 sequence carrying the same text. Without the guard half the copies would
+  // fill two slots. A re-copy of what is already focused is not new material.
   copy(raw) {
     const text = String(raw ?? '');
     if (!text) return null;
     const cur = this.focused;
-    if (cur && cur.text === text) {
-      // The same copy arriving twice — or a re-copy of what is already focused.
-      // Either way this is not new material, so the slot stops being spent (the
-      // user just asserted they want this text) but the list does not grow.
-      this._spent = false;
-      return cur;
-    }
-    if (cur && (isEmptyEntry(cur) || this._spent)) {
-      cur.text = text;
-      this._spent = false;
-      // It is the newest clip now, and the list is newest first.
-      this._entries.splice(this._entries.indexOf(cur), 1);
-      this._entries.unshift(cur);
-      return cur;
-    }
-    // Gathering: keep what is there and start a new entry at the TOP — newest
-    // first, the order tmux keeps its buffers in, so every browser agrees.
+    if (cur && cur.text === text) return cur;
+    const i = this._next;
     const entry = { id: this._nextId(), text };
-    this._entries.unshift(entry);
+    this._slots[i] = entry;
+    this._next = (i + 1) % this._size;
     this._focus = entry.id;
-    this._spent = false;
     return entry;
   }
 
-  // A paste happened from the focused entry: its slot is now reusable. This is the
-  // single input to the append-vs-overwrite rule at the top of this file.
-  notePaste() {
-    this._spent = true;
+  // Move the write slot (1-based). False when out of range.
+  setNext(slot) {
+    const k = Math.floor(Number(slot));
+    if (!Number.isFinite(k) || k < 1 || k > this._size) return false;
+    this._next = k - 1;
+    return true;
   }
 
-  // Has the focused slot been pasted from (so the next copy would reuse it)? Read
-  // by the panel to explain, on the row itself, what the next copy will do.
-  get spent() { return this._spent; }
+  // Empty one slot (Clear one). Returns the entry removed, or null.
+  clearSlot(slot) {
+    const k = Math.floor(Number(slot));
+    if (!Number.isFinite(k) || k < 1 || k > this._size) return null;
+    const e = this._slots[k - 1];
+    if (!e) return null;
+    this._slots[k - 1] = null;
+    if (e.id === this._focus) this._focus = '';
+    return e;
+  }
 
-  // Focus an entry. Deliberately clears `spent`: picking an entry out of the list
-  // by hand is a statement that it matters, and letting the next copy overwrite
-  // the thing you just reached for would be the one destructive surprise this
-  // whole feature exists to remove.
+  // Clear all: the ring empties, Pinned is never touched. Returns the entries removed.
+  clearRing() {
+    const gone = this._slots.filter(Boolean);
+    this._slots = new Array(this._size).fill(null);
+    if (gone.some((e) => e.id === this._focus)) this._focus = '';
+    return gone;
+  }
+  clear() { return this.clearRing(); }
+
+  // Change the ring's size (clamped). Shrinking drops the highest-numbered slots;
+  // the write slot wraps to 1 when it fell off the end. Returns the entries dropped.
+  resize(n) {
+    const size = clampSize(n);
+    if (size === this._size) return [];
+    const dropped = this._slots.slice(size).filter(Boolean);
+    const slots = this._slots.slice(0, size);
+    while (slots.length < size) slots.push(null);
+    this._slots = slots;
+    this._size = size;
+    if (this._next >= size) this._next = 0;
+    if (dropped.some((e) => e.id === this._focus)) this._focus = '';
+    return dropped;
+  }
+
+  // ---- pinned ------------------------------------------------------------------
+
+  // Pin a ring entry: it MOVES to the end of Pinned and its slot empties. Returns the
+  // pinned entry (a new id: it becomes a `wt-pin-<id>` buffer), or null for an empty
+  // slot. `id` may be given (tests, or to match a server answer).
+  pin(slot, id) {
+    const k = Math.floor(Number(slot));
+    if (!Number.isFinite(k) || k < 1 || k > this._size) return null;
+    const e = this._slots[k - 1];
+    if (!e) return null;
+    const pid = id && PIN_ID.test(id) && !this.isPinned(id) ? id : this._pinId();
+    const pinned = { id: pid, text: e.text };
+    this._slots[k - 1] = null;
+    this._pins.push(pinned);
+    if (e.id === this._focus) this._focus = pid;
+    return pinned;
+  }
+
+  // Take an entry out of Pinned and put it back in the ring's write slot (the way a
+  // copy would). Returns {entry, slot} or null.
+  unpin(id) {
+    const i = this._pins.findIndex((p) => p.id === id);
+    if (i === -1) return null;
+    const [p] = this._pins.splice(i, 1);
+    const slot = this._next + 1;
+    const entry = { id: this._nextId(), text: p.text };
+    this._slots[this._next] = entry;
+    this._next = (this._next + 1) % this._size;
+    if (p.id === this._focus) this._focus = entry.id;
+    return { entry, slot, from: p };
+  }
+
+  // Remove one pinned entry for good. Returns it, or null.
+  removePin(id) {
+    const i = this._pins.findIndex((p) => p.id === id);
+    if (i === -1) return null;
+    const [p] = this._pins.splice(i, 1);
+    if (p.id === this._focus) this._focus = '';
+    return p;
+  }
+
+  // Clear Pinned (the ring is never touched). Returns the entries removed.
+  clearPinned() {
+    const gone = this._pins;
+    this._pins = [];
+    if (gone.some((p) => p.id === this._focus)) this._focus = '';
+    return gone;
+  }
+
+  // Reorder Pinned: move `id` to index `to`. Returns whether the order changed.
+  movePin(id, to) {
+    const from = this._pins.findIndex((p) => p.id === id);
+    if (from === -1) return false;
+    const at = Math.max(0, Math.min(this._pins.length - 1, Math.floor(Number(to))));
+    if (!Number.isFinite(at) || at === from) return false;
+    const [p] = this._pins.splice(from, 1);
+    this._pins.splice(at, 0, p);
+    return true;
+  }
+
+  // ---- focus -------------------------------------------------------------------
+
+  // Focus an entry (the store then puts it on the clipboard).
   focus(id) {
-    if (!this._entries.some((e) => e.id === id)) return null;
+    if (!this.entries.some((e) => e.id === id)) return null;
     this._focus = id;
-    this._spent = false;
     return this.focused;
   }
 
-  // Step the focus by `delta` rows (↑/↓ in the panel). Clamped, not wrapped: the
-  // list is short and on screen, and wrapping from the last row round to the first
-  // would silently change what ⌘V pastes when an arrow key overshoots.
-  //
-  // A step off either end returns null and does nothing at all — not even the
-  // un-spending focus() does — so holding ↓ at the bottom of the list cannot
-  // quietly change what the next copy will do to the row you are sitting on.
+  // Step the focus by `delta` rows (↑/↓ in the panel). Clamped, not wrapped: wrapping
+  // from the last row round to the first would silently change what ⌘V pastes when an
+  // arrow key overshoots. A step off either end returns null and does nothing.
   step(delta) {
-    const i = this._indexOf(this._focus);
-    const next = Math.max(0, Math.min(this._entries.length - 1, i + delta));
+    const all = this.entries;
+    if (!all.length) return null;
+    const i = all.findIndex((e) => e.id === this._focus);
+    const next = i === -1 ? (delta < 0 ? all.length - 1 : 0) : Math.max(0, Math.min(all.length - 1, i + delta));
     if (next === i) return null;
-    return this.focus(this._entries[next].id);
+    return this.focus(all[next].id);
   }
 
-  // The "+" button: an empty entry, focused, waiting for the next copy. Adding a
-  // SECOND empty entry is refused — two blank rows are indistinguishable, and the
-  // one already focused is exactly what the button was going to produce.
-  add() {
-    const cur = this.focused;
-    if (cur && isEmptyEntry(cur)) return cur;
-    const entry = { id: this._nextId(), text: '' };
-    this._entries.unshift(entry);
-    this._focus = entry.id;
-    this._spent = false;
-    return entry;
+  // Remove one entry by id (⌫ on the focused row): a ring entry clears its slot, a
+  // pinned one is removed.
+  remove(id) {
+    const k = this.slotOf(id);
+    if (k) return this.clearSlot(k);
+    return this.removePin(id);
   }
 
-  // Tie an entry to the tmux buffer it was stored in (the store, when tmux
-  // answers a write). Returns false when the entry is gone or its text has moved
-  // on since the write was sent — then the binding would describe other text.
+  // ---- shared state ------------------------------------------------------------
+
+  // Tie an entry to the tmux buffer it was stored in (the store, when tmux answers a
+  // write). Returns false when the entry is gone or its text has moved on since the
+  // write was sent — then the binding would describe other text.
   bind(id, ref, text) {
-    const e = this._entries.find((x) => x.id === id);
+    const e = this.entries.find((x) => x.id === id);
     if (!e || e.text !== text) return false;
     const buf = cleanBuf(ref);
     if (!buf) return false;
-    // Another entry may already hold this buffer (the list arrived first and
-    // bound a twin); the one being bound now is the one the user is acting on.
-    for (const o of this._entries) if (o !== e && o.buf?.name === buf.name) delete o.buf;
+    for (const o of this.entries) if (o !== e && o.buf?.name === buf.name) delete o.buf;
     e.buf = buf;
     return true;
   }
 
-  // Reconcile with tmux's buffer list. `list` is [{name, created, size}], newest
-  // first; `texts` maps a buffer name to {created, text} for the buffers whose
-  // text has been fetched. Returns whether anything changed.
+  _shape() {
+    return JSON.stringify([this._size, this._next, this._slots.map((e) => e && [e.id, e.text, e.buf?.name, e.buf?.created]),
+      this._pins.map((e) => [e.id, e.text, e.buf?.name, e.buf?.created]), this._focus]);
+  }
+
+  // Reconcile with the server. `list` is [{name, created, size}]; `texts` maps a
+  // buffer name to {created, text} for buffers whose text has been fetched; `state`
+  // is the server's {size, next (1-based), pins: [ids]}. Returns whether anything
+  // changed. Without a `state` (an old server) the ring is purely local.
   //
-  //   • an entry whose buffer is gone (deleted in another browser, or trimmed by
-  //     tmux's buffer-limit) goes too — except the FOCUSED one, which stays as a
-  //     local entry: it is what this machine's clipboard holds;
-  //   • a buffer whose text changed (same name, new time) updates its entry once
-  //     the new text is in;
-  //   • a buffer no entry holds binds to a local entry with the same text (the
-  //     write this tab is waiting on), or becomes a new entry;
-  //   • order: local entries first (they are this tab's newest), then the bound
-  //     ones in tmux's order.
-  sync(list, texts) {
-    if (!Array.isArray(list)) return false;
-    const before = JSON.stringify(this._entries.map((e) => [e.id, e.text, e.buf?.name, e.buf?.created]));
+  //   • a slot whose buffer is gone empties (cleared elsewhere, or by plain tmux),
+  //     whether or not it was focused — the clipboard still holds its text, and a
+  //     clear in one browser means clear in all; a LOCAL entry (never stored) stays;
+  //   • a slot whose buffer is newer takes its text once that text is in (a local
+  //     entry with the same text just binds);
+  //   • Pinned follows the server's order; a local pin the server has not heard of
+  //     yet stays at the end, and a bound pin the server dropped goes.
+  sync(list, texts, state) {
+    if (!Array.isArray(list) || !state || typeof state !== 'object') return false;
+    const before = this._shape();
     const live = new Map();
-    list.forEach((r, i) => { if (r && typeof r.name === 'string') live.set(r.name, { ...r, rank: i }); });
+    for (const r of list) if (r && typeof r.name === 'string') live.set(r.name, r);
     const textOf = (r) => {
       const t = texts?.get?.(r.name);
       return t && t.created === r.created && typeof t.text === 'string' ? t.text : null;
     };
-    for (const e of [...this._entries]) {
-      if (!e.buf) continue;
-      const r = live.get(e.buf.name);
+    if (Number.isFinite(state.size)) this.resize(state.size);
+    const nx = Math.floor(Number(state.next));
+    if (Number.isFinite(nx) && nx >= 1 && nx <= this._size) this._next = nx - 1;
+
+    for (let i = 0; i < this._size; i++) {
+      const e = this._slots[i];
+      const r = live.get(slotName(i + 1));
       if (!r) {
-        if (e.id === this._focus) delete e.buf;
-        else this._entries.splice(this._entries.indexOf(e), 1);
+        if (e && e.buf) this._slots[i] = null;
         continue;
       }
-      if (r.created !== e.buf.created) {
+      if (e && e.buf && e.buf.name === r.name && e.buf.created === r.created) continue;
+      const t = textOf(r);
+      if (t === null) continue;
+      const buf = { name: r.name, created: r.created };
+      if (!t) { if (e && e.buf) this._slots[i] = null; continue; }
+      if (e && !e.buf && e.text === t) { e.buf = buf; continue; }
+      const fresh = { id: this._nextId(), text: t, buf };
+      this._slots[i] = fresh;
+      if (e && e.id === this._focus) this._focus = fresh.id;
+    }
+
+    const wanted = Array.isArray(state.pins) ? state.pins.filter((id) => PIN_ID.test(String(id))) : [];
+    const byId = new Map(this._pins.map((p) => [p.id, p]));
+    const next = [];
+    for (const id of wanted) {
+      const r = live.get(pinName(id));
+      const p = byId.get(id);
+      byId.delete(id);
+      if (!r) continue;
+      if (p) {
+        const buf = { name: r.name, created: r.created };
+        if (!p.buf) p.buf = buf;
+        else if (p.buf.created !== r.created) {
+          const t = textOf(r);
+          if (t !== null && t) { p.text = t; p.buf = buf; }
+        }
+        next.push(p);
+      } else {
         const t = textOf(r);
-        if (t !== null) { e.text = t; e.buf = { name: r.name, created: r.created }; }
+        if (t) next.push({ id, text: t, buf: { name: r.name, created: r.created } });
       }
     }
-    const held = new Set(this._entries.filter((e) => e.buf).map((e) => e.buf.name));
-    for (const r of live.values()) {
-      if (held.has(r.name)) continue;
-      const t = textOf(r);
-      if (t === null || !t) continue;
-      const twin = this._entries.find((e) => !e.buf && e.text === t);
-      if (twin) twin.buf = { name: r.name, created: r.created };
-      else this._entries.push({ id: this._nextId(), text: t, buf: { name: r.name, created: r.created } });
-      held.add(r.name);
-    }
-    const local = this._entries.filter((e) => !e.buf);
-    const bound = this._entries.filter((e) => e.buf).sort((a, b) => live.get(a.buf.name).rank - live.get(b.buf.name).rank);
-    this._entries = [...local, ...bound];
-    if (!this._entries.length) this._entries.push({ id: this._nextId(), text: '' });
-    if (!this._entries.some((e) => e.id === this._focus)) {
-      this._focus = this._entries[0].id;
-      this._spent = false;
-    }
-    return before !== JSON.stringify(this._entries.map((e) => [e.id, e.text, e.buf?.name, e.buf?.created]));
-  }
-
-  // Drop one entry (a row's ×). The list can never become empty — a ring with no
-  // entries has nowhere to put the next copy — so removing the last one leaves a
-  // fresh empty entry behind instead.
-  remove(id) {
-    const i = this._entries.findIndex((e) => e.id === id);
-    if (i === -1) return null;
-    this._entries.splice(i, 1);
-    if (!this._entries.length) this._entries.push({ id: this._nextId(), text: '' });
-    if (!this._entries.some((e) => e.id === this._focus)) {
-      // Focus the row that slid into the gap, or the last one if we removed the
-      // tail — the same place a list cursor lands anywhere else.
-      this._focus = this._entries[Math.min(i, this._entries.length - 1)].id;
-      this._spent = false;
-    }
-    return this.focused;
-  }
-
-  // The "clear" button: everything goes except the FOCUSED entry.
-  //
-  // Which one survives is not arbitrary. The focused entry is the one the system
-  // clipboard holds, so keeping it means clearing the list changes what is in the
-  // panel and nothing about what ⌘V will paste. Keeping "the newest" or "a fresh
-  // empty one" instead would leave the clipboard holding text that is no longer
-  // anywhere on screen — the exact desync this feature exists to prevent.
-  clear() {
-    const keep = this.focused || this._entries[0];
-    this._entries = [keep];
-    this._focus = keep.id;
-    return keep;
+    // What the server did not list: a local (unbound) pin stays; a bound one went.
+    for (const p of byId.values()) if (!p.buf) next.push(p);
+    this._pins = next;
+    if (this._focus && !this.entries.some((e) => e.id === this._focus)) this._focus = '';
+    return before !== this._shape();
   }
 
   // Persistable shape, within a character budget.
   //
   // Entries are dropped WHOLE. Truncating one to make it fit would leave a buffer
-  // that still looks complete in the panel and pastes half a command into a shell
-  // — a silent corruption of the one thing this module is trusted with. The
-  // focused entry is always kept, whatever its size, because it is what the
-  // clipboard holds; the rest are kept in list order while they fit.
+  // that still looks complete in the panel and pastes half a command into a shell.
+  // The focused entry is always kept, whatever its size, because it is what the
+  // clipboard holds; pinned entries come before ring slots; the rest are kept while
+  // they fit.
   toJSON({ budget = PERSIST_BUDGET } = {}) {
     const keep = new Set();
-    const focused = this.focused;
     let used = 0;
+    const focused = this.focused;
     if (focused) { keep.add(focused.id); used += focused.text.length; }
-    for (const e of this._entries) {
+    for (const e of [...this._pins, ...this._slots.filter(Boolean)]) {
       if (keep.has(e.id)) continue;
       if (used + e.text.length > budget) continue;
       keep.add(e.id);
       used += e.text.length;
     }
+    const out = (e) => (e.buf ? { id: e.id, text: e.text, buf: { ...e.buf } } : { id: e.id, text: e.text });
     return {
       seq: this._seq,
+      size: this._size,
+      next: this._next + 1,
       focus: this._focus,
-      entries: this._entries.filter((e) => keep.has(e.id)).map((e) => (e.buf ? { id: e.id, text: e.text, buf: { ...e.buf } } : { id: e.id, text: e.text })),
+      slots: this._slots.map((e) => (e && keep.has(e.id) ? out(e) : null)),
+      pins: this._pins.filter((e) => keep.has(e.id)).map(out),
     };
   }
 }

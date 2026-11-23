@@ -1,212 +1,311 @@
-// Unit tests for copy-buffers.js — the ring behind "copy several things, then
-// paste them one at a time". Run with:
+// Unit tests for copy-buffers.js — the clipboard RING (N slots, a write slot that
+// moves on and wraps) and the separate PINNED list. Run with:
 //
 //     node --test test/
 //
 // The module is import-free, so it loads cleanly under node.
-//
-// What is under test is one rule and everything that hangs off it: a copy APPENDS
-// while the focused buffer is unpasted and OVERWRITES once it has been used. Get
-// that backwards in either direction and the failure is silent — either the list
-// fills with junk from ordinary copy-paste, or a buffer you gathered is destroyed
-// by the next copy with nothing on screen to say so.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   CopyBuffers, previewText, entryMeta, isEmptyEntry, PREVIEW_CHARS, PERSIST_BUDGET,
+  slotName, pinName, isSlotName, isPinName, clampSize, RING_DEFAULT, RING_MIN, RING_MAX,
 } from '../resources/js/copy-buffers.js';
 
-const texts = (r) => r.entries.map((e) => e.text);
+const ring = (r) => r.slots.map((e) => (e ? e.text : null));
+const pins = (r) => r.pins.map((e) => e.text);
+const fill = (r, ...ts) => ts.forEach((t) => r.copy(t));
 
-test('a fresh ring is one empty focused buffer', () => {
+// ---- the ring -----------------------------------------------------------------
+
+test('a fresh ring has ten empty slots, the write slot on 1, nothing pinned', () => {
   const r = new CopyBuffers();
-  assert.equal(r.length, 1);
-  assert.equal(r.text, '');
-  assert.equal(r.focusId, r.entries[0].id);
+  assert.equal(RING_DEFAULT, 10);
+  assert.equal(r.size, 10);
+  assert.equal(r.writeSlot, 1);
+  assert.deepEqual(ring(r), new Array(10).fill(null));
+  assert.deepEqual(pins(r), []);
   assert.equal(r.pristine, true);
+  assert.equal(r.focused, null);
+  assert.equal(r.text, '');
 });
 
-test('the first copy fills the empty buffer rather than adding one', () => {
+test('a copy goes into the write slot, which then moves to the next', () => {
   const r = new CopyBuffers();
-  r.copy('alpha');
-  assert.deepEqual(texts(r), ['alpha']);
-  assert.equal(r.text, 'alpha');
+  const e = r.copy('alpha');
+  assert.equal(r.slotOf(e.id), 1);
+  assert.equal(r.writeSlot, 2);
+  r.copy('beta');
+  assert.deepEqual(ring(r).slice(0, 3), ['alpha', 'beta', null]);
+  assert.equal(r.writeSlot, 3);
+  assert.equal(r.text, 'beta');
   assert.equal(r.pristine, false);
 });
 
-test('gathering: copies without a paste in between accumulate, newest focused', () => {
+test('wrap-around: the write slot comes back to 1 and overwrites the OLDEST first', () => {
+  const r = new CopyBuffers({ size: 5 });
+  fill(r, 'a', 'b', 'c', 'd', 'e');
+  assert.equal(r.writeSlot, 1);
+  r.copy('f');
+  assert.deepEqual(ring(r), ['f', 'b', 'c', 'd', 'e']);
+  r.copy('g');
+  assert.deepEqual(ring(r), ['f', 'g', 'c', 'd', 'e']);
+  assert.equal(r.writeSlot, 3);
+});
+
+test('the same text arriving twice fills one slot, and an empty copy records nothing', () => {
   const r = new CopyBuffers();
   r.copy('alpha');
-  r.copy('beta');
-  r.copy('gamma');
-  // Newest first — tmux's order, so every browser on the server agrees.
-  assert.deepEqual(texts(r), ['gamma', 'beta', 'alpha']);
-  assert.equal(r.text, 'gamma');
-});
-
-test('ordinary copy-paste-copy-paste never grows the list', () => {
-  const r = new CopyBuffers();
-  for (const s of ['one', 'two', 'three']) {
-    r.copy(s);
-    r.notePaste();
-  }
-  assert.deepEqual(texts(r), ['three'], 'a spent buffer is reused, not kept');
-});
-
-test('a copy after a paste replaces the pasted buffer, which moves to the top as the newest', () => {
-  const r = new CopyBuffers();
-  r.copy('a'); r.copy('b');            // ['b', 'a']
-  r.focus(r.entries[1].id);            // 'a'
-  r.notePaste();
-  r.copy('a2');
-  assert.deepEqual(texts(r), ['a2', 'b']);
-});
-
-test('a copy after a paste replaces the buffer that was pasted, and only that one', () => {
-  const r = new CopyBuffers();
-  r.copy('keep-me');
-  r.copy('used');          // gathering: a second buffer
-  r.notePaste();           // …which is now spent
-  r.copy('replacement');
-  assert.deepEqual(texts(r), ['replacement', 'keep-me']);
-});
-
-test('the same text arriving twice is one buffer, not two', () => {
-  // Real cause: ⌘C copies the xterm selection AND tmux emits OSC 52 for the same
-  // copy moments later. Without this guard half the copies in the app double up.
-  const r = new CopyBuffers();
-  r.copy('dup');
-  r.copy('dup');
-  assert.deepEqual(texts(r), ['dup']);
-});
-
-test('re-copying the focused text un-spends it, so the next copy still appends', () => {
-  const r = new CopyBuffers();
-  r.copy('a');
-  r.notePaste();
-  r.copy('a');            // the user asserts they want this text again
-  r.copy('b');
-  assert.deepEqual(texts(r), ['b', 'a'], 'a re-copy must not license destroying it');
-});
-
-test('an empty copy records nothing', () => {
-  const r = new CopyBuffers();
+  r.copy('alpha');
+  assert.equal(r.ringCount, 1);
+  assert.equal(r.writeSlot, 2);
   assert.equal(r.copy(''), null);
   assert.equal(r.copy(null), null);
-  assert.equal(r.copy(undefined), null);
-  assert.equal(r.pristine, true);
+  assert.equal(r.ringCount, 1);
 });
 
-test('a new copy goes to the top, whichever buffer is focused', () => {
+test('clear one empties just that slot and leaves the write slot alone', () => {
   const r = new CopyBuffers();
-  r.copy('a');
-  r.copy('b');
+  fill(r, 'a', 'b', 'c');
+  const gone = r.clearSlot(2);
+  assert.equal(gone.text, 'b');
+  assert.deepEqual(ring(r).slice(0, 4), ['a', null, 'c', null]);
+  assert.equal(r.writeSlot, 4);
+  assert.equal(r.clearSlot(2), null, 'an empty slot has nothing to clear');
+  assert.equal(r.clearSlot(99), null);
+});
+
+test('clearing the focused entry leaves nothing focused', () => {
+  const r = new CopyBuffers();
+  fill(r, 'a', 'b');
+  assert.equal(r.text, 'b');
+  r.clearSlot(2);
+  assert.equal(r.focused, null);
+  assert.equal(r.text, '');
+});
+
+test('clear all empties the ring and returns what it held', () => {
+  const r = new CopyBuffers();
+  fill(r, 'a', 'b', 'c');
+  const gone = r.clearRing();
+  assert.deepEqual(gone.map((e) => e.text), ['a', 'b', 'c']);
+  assert.deepEqual(ring(r), new Array(10).fill(null));
+  assert.equal(r.size, 10);
+});
+
+test('moving the write slot: the next copy lands there, then it moves on', () => {
+  const r = new CopyBuffers();
+  fill(r, 'a', 'b');
+  assert.equal(r.setNext(7), true);
+  assert.equal(r.writeSlot, 7);
   r.copy('c');
-  r.focus(r.entries[2].id);   // back to 'a'
-  r.copy('a2');
-  assert.deepEqual(texts(r), ['a2', 'c', 'b', 'a']);
-  assert.equal(r.text, 'a2');
+  assert.equal(ring(r)[6], 'c');
+  assert.equal(r.writeSlot, 8);
+  assert.equal(r.setNext(0), false);
+  assert.equal(r.setNext(11), false);
+  assert.equal(r.setNext('x'), false);
+  assert.equal(r.writeSlot, 8, 'a refused move changes nothing');
 });
 
-test('focusing protects a buffer from the next copy', () => {
-  // Reaching for an entry by hand says it matters; letting the next copy land on
-  // top of the row you just picked is the one destructive surprise to avoid.
+test('moving the write slot onto a filled slot overwrites it', () => {
   const r = new CopyBuffers();
-  r.copy('wanted');
-  r.notePaste();                 // spent…
-  r.focus(r.entries[0].id);      // …but deliberately re-focused
-  r.copy('new');
-  assert.deepEqual(texts(r), ['new', 'wanted']);
+  fill(r, 'a', 'b', 'c');
+  r.setNext(1);
+  r.copy('z');
+  assert.deepEqual(ring(r).slice(0, 3), ['z', 'b', 'c']);
 });
 
-test('focus ignores an id that is not in the ring', () => {
+test('shrinking drops the highest slots and wraps the write slot', () => {
+  const r = new CopyBuffers();
+  for (let i = 1; i <= 10; i++) r.copy('t' + i);
+  assert.equal(r.writeSlot, 1);
+  r.setNext(9);
+  const dropped = r.resize(5);
+  assert.deepEqual(dropped.map((e) => e.text), ['t6', 't7', 't8', 't9', 't10']);
+  assert.deepEqual(ring(r), ['t1', 't2', 't3', 't4', 't5']);
+  assert.equal(r.size, 5);
+  assert.equal(r.writeSlot, 1, 'the write slot fell off the end, so it wraps to 1');
+});
+
+test('shrinking keeps a write slot that still fits; growing adds empty slots', () => {
+  const r = new CopyBuffers();
+  r.setNext(3);
+  r.resize(8);
+  assert.equal(r.writeSlot, 3);
+  r.resize(12);
+  assert.equal(r.size, 12);
+  assert.equal(r.slots.length, 12);
+  assert.equal(r.slots[11], null);
+  assert.deepEqual(r.resize(12), []);
+});
+
+test('the size is clamped to 5..50', () => {
+  assert.equal(RING_MIN, 5);
+  assert.equal(RING_MAX, 50);
+  assert.equal(clampSize(1), 5);
+  assert.equal(clampSize(500), 50);
+  assert.equal(clampSize('nope'), 10);
+  const r = new CopyBuffers();
+  r.resize(2);
+  assert.equal(r.size, 5);
+  r.resize(99);
+  assert.equal(r.size, 50);
+});
+
+test('a shrink that drops the focused entry leaves nothing focused', () => {
+  const r = new CopyBuffers();
+  r.setNext(9);
+  r.copy('far');
+  assert.equal(r.text, 'far');
+  r.resize(5);
+  assert.equal(r.focused, null);
+});
+
+// ---- pinned -------------------------------------------------------------------
+
+test('a pin MOVES the entry out of the ring and empties its slot', () => {
+  const r = new CopyBuffers();
+  fill(r, 'a', 'b', 'c');
+  const p = r.pin(2);
+  assert.equal(p.text, 'b');
+  assert.deepEqual(ring(r).slice(0, 3), ['a', null, 'c']);
+  assert.deepEqual(pins(r), ['b']);
+  assert.equal(r.slotOf(p.id), 0);
+  assert.equal(r.isPinned(p.id), true);
+  assert.equal(r.writeSlot, 4, 'the write slot does not move: the ring never skips a slot');
+  assert.equal(r.pin(2), null, 'an empty slot cannot be pinned');
+  assert.equal(r.pin(99), null);
+});
+
+test('pinning the focused entry keeps it focused, now as a pinned one', () => {
+  const r = new CopyBuffers();
+  fill(r, 'a', 'b');
+  const p = r.pin(2);
+  assert.equal(r.focusId, p.id);
+  assert.equal(r.text, 'b');
+});
+
+test('pinned entries are never overwritten by copies, however many go round', () => {
+  const r = new CopyBuffers({ size: 5 });
+  r.copy('keep');
+  r.pin(1);
+  for (let i = 0; i < 12; i++) r.copy('x' + i);
+  assert.deepEqual(pins(r), ['keep']);
+});
+
+test('clear all leaves Pinned untouched', () => {
+  const r = new CopyBuffers();
+  fill(r, 'a', 'b', 'c');
+  r.pin(1);
+  r.pin(3);
+  r.clearRing();
+  assert.deepEqual(pins(r), ['a', 'c']);
+  assert.equal(r.ringCount, 0);
+});
+
+test('remove one pinned entry', () => {
+  const r = new CopyBuffers();
+  fill(r, 'a', 'b', 'c');
+  const a = r.pin(1);
+  r.pin(2);
+  assert.equal(r.removePin(a.id).text, 'a');
+  assert.deepEqual(pins(r), ['b']);
+  assert.equal(r.removePin(a.id), null);
+  assert.equal(r.removePin('nope'), null);
+});
+
+test('clear Pinned empties it and leaves the ring alone', () => {
+  const r = new CopyBuffers();
+  fill(r, 'a', 'b', 'c');
+  r.pin(1);
+  r.pin(2);
+  const gone = r.clearPinned();
+  assert.equal(gone.length, 2);
+  assert.deepEqual(pins(r), []);
+  assert.deepEqual(ring(r).slice(0, 3), [null, null, 'c']);
+});
+
+test('reorder Pinned by moving one to an index', () => {
+  const r = new CopyBuffers();
+  fill(r, 'a', 'b', 'c');
+  const [a, b, c] = [r.pin(1), r.pin(2), r.pin(3)];
+  assert.deepEqual(pins(r), ['a', 'b', 'c']);
+  assert.equal(r.movePin(c.id, 0), true);
+  assert.deepEqual(pins(r), ['c', 'a', 'b']);
+  assert.equal(r.movePin(c.id, 0), false, 'already there');
+  assert.equal(r.movePin(a.id, 99), true, 'an index past the end clamps to the last place');
+  assert.deepEqual(pins(r), ['c', 'b', 'a']);
+  assert.equal(r.movePin('nope', 0), false);
+  assert.equal(b.text, 'b');
+});
+
+test('unpin puts the entry back in the write slot, like a copy', () => {
+  const r = new CopyBuffers();
+  fill(r, 'a', 'b');
+  const a = r.pin(1);
+  const back = r.unpin(a.id);
+  assert.equal(back.slot, 3);
+  assert.deepEqual(ring(r).slice(0, 4), [null, 'b', 'a', null]);
+  assert.deepEqual(pins(r), []);
+  assert.equal(r.writeSlot, 4);
+  assert.equal(r.unpin(a.id), null);
+});
+
+test('clearing the focused pinned entry leaves nothing focused', () => {
   const r = new CopyBuffers();
   r.copy('a');
-  const before = r.focusId;
+  r.pin(1);
+  r.clearPinned();
+  assert.equal(r.focused, null);
+});
+
+// ---- focus --------------------------------------------------------------------
+
+test('a copy focuses the entry it made, and focus can move to a pinned one', () => {
+  const r = new CopyBuffers();
+  fill(r, 'a', 'b');
+  const a = r.pin(1);
+  assert.equal(r.text, 'b');
+  r.focus(a.id);
+  assert.equal(r.text, 'a');
   assert.equal(r.focus('nope'), null);
-  assert.equal(r.focusId, before);
-});
-
-test('step clamps at both ends instead of wrapping', () => {
-  // Wrapping would silently change what ⌘V pastes when an arrow key overshoots.
-  const r = new CopyBuffers();
-  r.copy('a'); r.copy('b'); r.copy('c');   // ['c', 'b', 'a'], focused on 'c'
-  assert.equal(r.step(-1), null, 'already at the first row');
-  r.step(1); assert.equal(r.text, 'b');
-  r.step(1); assert.equal(r.text, 'a');
-  assert.equal(r.step(1), null, 'already at the last row');
-});
-
-test('"+" adds an empty focused buffer, and refuses to add a second one', () => {
-  const r = new CopyBuffers();
-  r.copy('a');
-  r.add();
-  assert.deepEqual(texts(r), ['', 'a']);
-  assert.equal(isEmptyEntry(r.focused), true);
-  r.add();
-  assert.deepEqual(texts(r), ['', 'a'], 'two blank rows are indistinguishable');
-});
-
-test('a copy into an added empty buffer fills it', () => {
-  const r = new CopyBuffers();
-  r.copy('a');
-  r.add();
-  r.copy('b');
-  assert.deepEqual(texts(r), ['b', 'a']);
-});
-
-test('removing a buffer moves the focus to the row that slid into the gap', () => {
-  const r = new CopyBuffers();
-  r.copy('a'); r.copy('b'); r.copy('c');   // ['c', 'b', 'a']
-  r.focus(r.entries[1].id);
-  r.remove(r.entries[1].id);
-  assert.deepEqual(texts(r), ['c', 'a']);
   assert.equal(r.text, 'a');
 });
 
-test('removing the last row focuses the new tail', () => {
+test('step walks Pinned then the ring and clamps at both ends', () => {
   const r = new CopyBuffers();
-  r.copy('a'); r.copy('b');               // ['b', 'a']
-  r.focus(r.entries[1].id);
-  r.remove(r.entries[1].id);
-  assert.deepEqual(texts(r), ['b']);
-  assert.equal(r.text, 'b');
-});
-
-test('removing a non-focused buffer leaves the focus where it was', () => {
-  const r = new CopyBuffers();
-  r.copy('a'); r.copy('b'); r.copy('c');   // ['c', 'b', 'a'], focused on 'c'
-  r.remove(r.entries[2].id);
-  assert.deepEqual(texts(r), ['c', 'b']);
+  fill(r, 'a', 'b', 'c');
+  r.pin(1);
+  // order: a (pinned), b, c
+  r.focus(r.entries[0].id);
+  assert.equal(r.step(-1), null);
+  assert.equal(r.step(1).text, 'b');
+  assert.equal(r.step(1).text, 'c');
+  assert.equal(r.step(1), null);
   assert.equal(r.text, 'c');
 });
 
-test('the ring can never become empty', () => {
+test('step with nothing focused starts at the top, or the bottom going up', () => {
   const r = new CopyBuffers();
-  r.copy('only');
-  r.remove(r.focusId);
-  assert.equal(r.length, 1);
-  assert.equal(r.pristine, true, 'a ring with nowhere to put the next copy is not a ring');
+  fill(r, 'a', 'b');
+  r.clearSlot(2);
+  assert.equal(r.focused, null);
+  assert.equal(r.step(1).text, 'a');
+  const e = new CopyBuffers();
+  assert.equal(e.step(1), null);
 });
 
-test('removing an unknown id changes nothing', () => {
+test('remove clears a ring slot or removes a pin, by id', () => {
   const r = new CopyBuffers();
-  r.copy('a');
+  fill(r, 'a', 'b');
+  const a = r.pin(1);
+  r.remove(r.entries.find((e) => e.text === 'b').id);
+  assert.equal(r.ringCount, 0);
+  r.remove(a.id);
+  assert.deepEqual(pins(r), []);
   assert.equal(r.remove('nope'), null);
-  assert.deepEqual(texts(r), ['a']);
 });
 
-test('clear keeps the FOCUSED buffer — the one the clipboard holds', () => {
-  const r = new CopyBuffers();
-  r.copy('a'); r.copy('b'); r.copy('c');
-  r.focus(r.entries[1].id);
-  r.clear();
-  assert.deepEqual(texts(r), ['b'], 'keeping any other one would desync the clipboard');
-  assert.equal(r.text, 'b');
-  assert.equal(r.focusId, r.entries[0].id);
-});
-
-// --- the row label ------------------------------------------------------------
+// ---- helpers ------------------------------------------------------------------
 
 test('the preview collapses whitespace so a multi-line copy is identifiable', () => {
   assert.equal(previewText('  git   status\n\n  # note '), 'git status # note');
@@ -235,54 +334,65 @@ test('the meta says how big a buffer is, and says nothing when the preview is al
 
 // --- persistence ---------------------------------------------------------------
 
-test('a ring survives a round trip through toJSON', () => {
-  const r = new CopyBuffers();
-  r.copy('a'); r.copy('b');
-  r.focus(r.entries[1].id);
-  const back = new CopyBuffers(r.toJSON());
-  assert.deepEqual(texts(back), ['b', 'a']);
-  assert.equal(back.text, 'a', 'the restored ring points at the same buffer');
+test('an empty entry is recognised', () => {
+  assert.equal(isEmptyEntry(null), true);
+  assert.equal(isEmptyEntry({ text: '' }), true);
+  assert.equal(isEmptyEntry({ text: 'x' }), false);
 });
 
-test('a restored ring treats its focused buffer as unpasted', () => {
-  // Nobody can say after a reload whether the text still sitting there was used.
-  // Assuming it was NOT loses nothing; assuming it was loses a buffer.
-  const r = new CopyBuffers();
-  r.copy('gathered');
-  r.notePaste();
-  const back = new CopyBuffers(r.toJSON());
-  back.copy('next');
-  assert.deepEqual(texts(back), ['next', 'gathered']);
+test('buffer names: two-digit slots and pin ids', () => {
+  assert.equal(slotName(3), 'wt-clip-03');
+  assert.equal(slotName(12), 'wt-clip-12');
+  assert.equal(pinName('abc1'), 'wt-pin-abc1');
+  assert.equal(isSlotName('wt-clip-07'), true);
+  assert.equal(isSlotName('wt-clip-7'), false);
+  assert.equal(isSlotName('buffer0'), false);
+  assert.equal(isPinName('wt-pin-x'), true);
+  assert.equal(isPinName('wt-clip-01'), false);
+});
+
+// ---- persistence --------------------------------------------------------------
+
+test('a ring survives a round trip through toJSON, pinned and write slot included', () => {
+  const r = new CopyBuffers({ size: 7 });
+  fill(r, 'a', 'b', 'c');
+  r.pin(1);
+  r.setNext(5);
+  const back = new CopyBuffers(JSON.parse(JSON.stringify(r.toJSON())));
+  assert.equal(back.size, 7);
+  assert.equal(back.writeSlot, 5);
+  assert.deepEqual(ring(back), ring(r));
+  assert.deepEqual(pins(back), ['a']);
+  assert.equal(back.focusId, r.focusId);
 });
 
 test('restored ids never collide with newly minted ones', () => {
   const r = new CopyBuffers();
-  r.copy('a'); r.copy('b'); r.copy('c');
+  fill(r, 'a', 'b');
   const back = new CopyBuffers(r.toJSON());
-  back.add();
-  const ids = back.entries.map((e) => e.id);
+  const e = back.copy('c');
+  const ids = back.entries.map((x) => x.id);
   assert.equal(new Set(ids).size, ids.length);
+  assert.ok(e.id);
 });
 
-test('an over-budget ring drops whole buffers, never half of one', () => {
+test('an over-budget ring drops whole entries, never half of one', () => {
   const r = new CopyBuffers();
-  r.copy('a'.repeat(100));
-  r.copy('b'.repeat(100));
-  r.copy('c'.repeat(100));
-  const kept = new CopyBuffers(r.toJSON({ budget: 250 })).entries;
-  // Two of the three fit; each kept one is intact. Half a buffer would still look
-  // complete in the panel and paste half a command into a shell.
-  assert.equal(kept.length, 2);
-  for (const e of kept) assert.equal(e.text.length, 100);
+  fill(r, 'a'.repeat(50), 'b'.repeat(50), 'c'.repeat(50));
+  const blob = r.toJSON({ budget: 120 });
+  const kept = blob.slots.filter(Boolean).map((e) => e.text);
+  assert.ok(kept.every((t) => t.length === 50));
+  assert.ok(kept.length < 3);
+  assert.ok(kept.includes('c'.repeat(50)), 'the focused entry is kept');
 });
 
-test('the focused buffer is persisted whatever its size — it is the clipboard', () => {
+test('pinned entries are kept before ring slots when the budget is short', () => {
   const r = new CopyBuffers();
-  r.copy('small');
-  r.copy('X'.repeat(500));
-  const blob = r.toJSON({ budget: 10 });
-  assert.deepEqual(blob.entries.map((e) => e.text.length), [500]);
-  assert.equal(blob.focus, r.focusId);
+  fill(r, 'p'.repeat(60), 'q'.repeat(60));
+  r.pin(1);
+  r.focus(r.slots[1].id);
+  const blob = r.toJSON({ budget: 130 });
+  assert.equal(blob.pins.length, 1);
 });
 
 test('the default budget is generous enough for ordinary use', () => {
@@ -290,95 +400,140 @@ test('the default budget is generous enough for ordinary use', () => {
 });
 
 test('a malformed blob reads as a fresh ring rather than throwing', () => {
-  // It is restored from a browser store on boot; a bad blob must not blank the page.
-  for (const junk of [undefined, null, 'nope', 42, {}, { entries: 'no' },
-                      { entries: [null, { text: 5 }] }, { entries: [], focus: 'gone' }]) {
-    const r = new CopyBuffers(junk);
-    assert.equal(r.length, 1);
+  for (const bad of [null, undefined, 5, 'x', [], { slots: 'no' }, { slots: [5, null, { text: 3 }], pins: [{ id: '!!', text: 'x' }, null], size: 'big', next: 99 }]) {
+    const r = new CopyBuffers(bad);
+    assert.equal(r.size, 10);
     assert.equal(r.pristine, true);
-    assert.equal(r.focusId, r.entries[0].id);
+    assert.equal(r.writeSlot, 1);
   }
 });
 
-test('a blob pointing at a focus that is not in its entries falls back to the first', () => {
-  const r = new CopyBuffers({ entries: [{ id: 'b1', text: 'a' }, { id: 'b2', text: 'b' }], focus: 'b9' });
-  assert.equal(r.focusId, 'b1');
+test('a blob pointing at a focus that is not in it focuses nothing', () => {
+  const r = new CopyBuffers({ slots: [{ id: 'b1', text: 'a' }], focus: 'b9' });
+  assert.equal(r.focused, null);
 });
 
-// --- shared through tmux's paste buffers -------------------------------------------
+// ---- sync with the server's ring ----------------------------------------------
 
-const ref = (name, created, size = 1) => ({ name, created, size });
-const known = (pairs) => new Map(pairs.map(([name, created, text]) => [name, { created, text }]));
-const bufs = (r) => r.entries.map((e) => e.buf?.name || '-');
-// A fresh tab keeps its focused empty "next copy goes here" row on top.
-const filled = (r) => r.entries.filter((e) => e.text).map((e) => e.text);
+const refs = (...pairs) => pairs.map(([name, created]) => ({ name, created, size: 1 }));
+const textMap = (o) => new Map(Object.entries(o).map(([k, [created, text]]) => [k, { created, text }]));
 
-test('sync: buffers from tmux become entries, newest first, without moving the focus', () => {
+test('sync: slots and pins from the server become entries, in the server\'s order', () => {
   const r = new CopyBuffers();
-  r.copy('mine');
-  const focus = r.focusId;
-  assert.equal(r.sync([ref('buffer1', 20), ref('buffer0', 10)], known([['buffer1', 20, 'b1'], ['buffer0', 10, 'b0']])), true);
-  assert.deepEqual(texts(r), ['mine', 'b1', 'b0'], 'the local, unshared entry first, then tmux order');
-  assert.equal(r.focusId, focus, 'another browser copying must not change what ⌘V pastes here');
+  const changed = r.sync(
+    refs([slotName(1), 5], [slotName(3), 6], [pinName('z9'), 7], [pinName('a1'), 8]),
+    textMap({ [slotName(1)]: [5, 'one'], [slotName(3)]: [6, 'three'], [pinName('z9')]: [7, 'zed'], [pinName('a1')]: [8, 'ay'] }),
+    { size: 10, next: 4, pins: ['a1', 'z9'] });
+  assert.equal(changed, true);
+  assert.deepEqual(ring(r).slice(0, 4), ['one', null, 'three', null]);
+  assert.deepEqual(pins(r), ['ay', 'zed']);
+  assert.equal(r.writeSlot, 4);
+  assert.deepEqual(r.pins.map((p) => p.id), ['a1', 'z9']);
+  assert.equal(r.sync(refs([slotName(1), 5]), textMap({}), { size: 10, next: 4, pins: [] }), true);
+});
+
+test('sync: the server size and write slot are adopted; a smaller size drops slots', () => {
+  const r = new CopyBuffers();
+  r.sync([], textMap({}), { size: 6, next: 5, pins: [] });
+  assert.equal(r.size, 6);
+  assert.equal(r.writeSlot, 5);
 });
 
 test('sync: a buffer whose text is not fetched yet is left out until it is', () => {
   const r = new CopyBuffers();
-  assert.equal(r.sync([ref('buffer0', 10)], known([])), false);
-  assert.equal(r.pristine, true);
-  r.sync([ref('buffer0', 10)], known([['buffer0', 10, 'late']]));
-  assert.deepEqual(texts(r), ['', 'late'], 'the fresh tab\'s empty row stays focused on top');
+  r.sync(refs([slotName(2), 1]), textMap({}), { size: 10, next: 1, pins: [] });
+  assert.equal(r.ringCount, 0);
+  r.sync(refs([slotName(2), 1]), textMap({ [slotName(2)]: [1, 'late'] }), { size: 10, next: 1, pins: [] });
+  assert.deepEqual(ring(r).slice(0, 3), [null, 'late', null]);
 });
 
 test("sync: this tab's own pending write binds to its buffer instead of doubling", () => {
   const r = new CopyBuffers();
-  r.copy('x');                                   // local, write in flight
-  r.sync([ref('buffer4', 30)], known([['buffer4', 30, 'x']]));
-  assert.deepEqual(texts(r), ['x']);
-  assert.deepEqual(bufs(r), ['buffer4']);
+  const e = r.copy('mine');
+  const first = r.slots[0];
+  assert.equal(first, e);
+  r.sync(refs([slotName(1), 4]), textMap({ [slotName(1)]: [4, 'mine'] }), { size: 10, next: 2, pins: [] });
+  assert.equal(r.slots[0].id, e.id, 'the same entry, now bound');
+  assert.deepEqual(r.slots[0].buf, { name: slotName(1), created: 4 });
+  assert.equal(r.ringCount, 1);
 });
 
-test('sync: a buffer deleted elsewhere goes, except the focused one, which stays local', () => {
+test('sync: a slot cleared elsewhere empties here, focused or not; a local entry stays', () => {
   const r = new CopyBuffers();
-  r.sync([ref('b2', 3), ref('b1', 2)], known([['b2', 3, 'two'], ['b1', 2, 'one']]));
-  r.focus(r.entries.find((e) => e.text === 'two').id);
-  r.sync([], known([]));
-  r.remove(r.entries.find((e) => !e.text).id);
-  assert.deepEqual(texts(r), ['two'], 'the clipboard still holds it');
-  assert.deepEqual(bufs(r), ['-']);
+  r.sync(refs([slotName(1), 1], [slotName(2), 2]), textMap({ [slotName(1)]: [1, 'one'], [slotName(2)]: [2, 'two'] }), { size: 10, next: 3, pins: [] });
+  r.focus(r.slots[1].id);
+  r.setNext(5);
+  r.copy('local-only');
+  r.slots[4].buf = undefined;
+  r.sync([], textMap({}), { size: 10, next: 6, pins: [] });
+  assert.deepEqual(ring(r).slice(0, 5), [null, null, null, null, 'local-only']);
+  assert.equal(r.focusId, r.slots[4].id, 'the copy made since is focused');
+  r.focus(r.slots[4].id);
+  r.clearSlot(5);
+  assert.equal(r.focused, null);
 });
 
-test('sync: a buffer that changed updates its entry once the new text is in', () => {
+test('sync: a slot that changed elsewhere takes the new text once it is in, keeping focus', () => {
   const r = new CopyBuffers();
-  r.sync([ref('b0', 1)], known([['b0', 1, 'old']]));
-  assert.equal(r.sync([ref('b0', 5)], known([['b0', 1, 'old']])), false, 'stale text is not applied');
-  r.sync([ref('b0', 5)], known([['b0', 5, 'new']]));
-  assert.deepEqual(filled(r), ['new']);
+  r.sync(refs([slotName(1), 1]), textMap({ [slotName(1)]: [1, 'old'] }), { size: 10, next: 2, pins: [] });
+  r.focus(r.slots[0].id);
+  r.sync(refs([slotName(1), 9]), textMap({}), { size: 10, next: 2, pins: [] });
+  assert.equal(r.text, 'old', 'waiting for the text');
+  r.sync(refs([slotName(1), 9]), textMap({ [slotName(1)]: [9, 'new'] }), { size: 10, next: 2, pins: [] });
+  assert.equal(r.text, 'new');
+  assert.equal(r.focused.text, 'new');
 });
 
-test('sync: an unusable list (old server, failed list) changes nothing', () => {
+test('sync: a local pin the server has not heard of stays; a bound pin it dropped goes', () => {
   const r = new CopyBuffers();
-  r.copy('keep');
-  assert.equal(r.sync(undefined, known([])), false);
-  assert.equal(r.sync(null, known([])), false);
-  assert.deepEqual(texts(r), ['keep']);
+  r.sync(refs([pinName('k1'), 1]), textMap({ [pinName('k1')]: [1, 'kept'] }), { size: 10, next: 1, pins: ['k1'] });
+  r.copy('local');
+  r.pin(1);
+  assert.deepEqual(pins(r), ['kept', 'local']);
+  r.sync([], textMap({}), { size: 10, next: 2, pins: [] });
+  assert.deepEqual(pins(r), ['local']);
+});
+
+test('sync: a pin the server now lists binds without a second fetch', () => {
+  const r = new CopyBuffers();
+  r.copy('x');
+  const p = r.pin(1);
+  r.sync(refs([pinName(p.id), 3]), textMap({}), { size: 10, next: 2, pins: [p.id] });
+  assert.deepEqual(r.pins[0].buf, { name: pinName(p.id), created: 3 });
+});
+
+test('sync: an unusable list or no ring state (old server) changes nothing', () => {
+  const r = new CopyBuffers();
+  r.copy('local');
+  assert.equal(r.sync(null, textMap({}), { size: 10, next: 1, pins: [] }), false);
+  assert.equal(r.sync([], textMap({}), null), false);
+  assert.equal(r.sync([], textMap({}), undefined), false);
+  assert.deepEqual(ring(r).slice(0, 1), ['local']);
 });
 
 test('bind ties an entry to the buffer its write landed in, unless its text moved on', () => {
   const r = new CopyBuffers();
-  const e = r.copy('sent');
-  assert.equal(r.bind(e.id, ref('buffer9', 7), 'sent'), true);
-  assert.deepEqual(bufs(r), ['buffer9']);
-  const f = r.copy('other');
-  assert.equal(r.bind(f.id, ref('buffer10', 8), 'not what it holds'), false);
-  assert.equal(r.bind('nope', ref('buffer11', 9), 'x'), false);
+  const e = r.copy('text');
+  assert.equal(r.bind(e.id, { name: slotName(1), created: 1 }, 'other'), false);
+  assert.equal(r.bind('nope', { name: slotName(1), created: 1 }, 'text'), false);
+  assert.equal(r.bind(e.id, { name: '', created: 1 }, 'text'), false);
+  assert.equal(r.bind(e.id, { name: slotName(1), created: 1 }, 'text'), true);
+  assert.deepEqual(e.buf, { name: slotName(1), created: 1 });
 });
 
 test('bindings survive a reload', () => {
   const r = new CopyBuffers();
-  const e = r.copy('kept');
-  r.bind(e.id, ref('buffer3', 4), 'kept');
+  const e = r.copy('text');
+  r.bind(e.id, { name: slotName(1), created: 1 }, 'text');
   const back = new CopyBuffers(r.toJSON());
-  assert.deepEqual(bufs(back), ['buffer3']);
-  assert.equal(new CopyBuffers({ entries: [{ id: 'b1', text: 'x', buf: { name: '', created: 1 } }] }).entries[0].buf, undefined, 'a malformed binding is dropped');
+  assert.deepEqual(back.slots[0].buf, { name: slotName(1), created: 1 });
+});
+
+test('sync: the focused entry goes with its cleared slot, leaving nothing focused', () => {
+  const r = new CopyBuffers();
+  r.sync(refs([slotName(2), 2]), textMap({ [slotName(2)]: [2, 'two'] }), { size: 10, next: 3, pins: [] });
+  r.focus(r.slots[1].id);
+  r.sync([], textMap({}), { size: 10, next: 3, pins: [] });
+  assert.equal(r.ringCount, 0);
+  assert.equal(r.focused, null);
 });

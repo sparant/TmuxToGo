@@ -2873,7 +2873,7 @@ export class SplitManager {
     else if (unit._returnCheck && !this._viewReturn.holding && unit.layout) { unit._returnCheck = false; this._runViewReturn(); }
     // The shared clips: tmux's paste-buffer list rides the same push, and the
     // primary view's connection carries the clip traffic (copy-buffer-store.js).
-    if (unit.primary) copyBuffers.syncList(unit.layout && unit.layout.buffers, unit);
+    if (unit.primary) copyBuffers.syncList(unit.layout && unit.layout.buffers, unit, unit.layout && unit.layout.ring);
     // …and the same list holds the captures (kept in tmux), the same push the marks.
     if (unit.primary) { this._syncMarks(unit); this._syncCaptures(unit); }
 
