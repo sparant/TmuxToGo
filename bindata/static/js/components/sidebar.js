@@ -42,6 +42,7 @@ import { sidebarForced, showsToggleHint, sidebarPlacement, showsPlacementSwitche
 import { panelFull, placeFull, FullPlacer } from '../full-panels.js';
 import { showsPart, sectionTitle, normalizeSection } from '../sidebar-sections.js';
 import { hostInput } from '../host-input.js';
+import { emptyTapAction, PressKind } from '../empty-tap.js';
 
 // How many renders revealWindow's "scroll this row into view" waits for its row to
 // appear. A cross-session reveal needs the new session's window list to arrive, which
@@ -1070,6 +1071,19 @@ class WebtmuxSidebar extends LitElement {
       // Window rows, session tabs and Captures rows: a tap selects at once, a touch-and-hold
       // is the hover (tap-hover.js selectsOnTap). The rest (+, buffers) keep tap to arm, tap to confirm.
       selectOnTap: selectsOnTap,
+    });
+    // A tap on empty space closes the full-screen panel (empty-tap.js), as its ×.
+    this._press = new PressKind();
+    this.addEventListener('pointerdown', (e) => this._press.note(e), true);
+    this.addEventListener('click', (e) => {
+      if (!this.full || this.collapsed) return;
+      const act = emptyTapAction({
+        pointerType: this._press.type, path: e.composedPath(), host: this, active: !this.region,
+        blanks: ['sidebar-content', 'full-head', 'full-title', 'tree', 'session-info', 'mode-row', 'mode-toggles',
+          'section-empty', 'tree-empty', 'session-tabs', 'ro-note', 'clipboard', 'clip-h', 'buffers', 'marks', 'mtree',
+          'mempty', 'note', 'csec-h', 'marks-h'],
+      });
+      if (act === 'close') this._closeFull();
     });
     // Collapsed is per-client viewport state (a reload restores YOUR collapse, it
     // must not leak to other browsers) → ClientStore, not the shared blob. With no
