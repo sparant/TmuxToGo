@@ -12,6 +12,7 @@
 //                             { type: 'find' }   (feature hostFind, profile hostFind)
 //                             { type: 'exposeFilter' }   (feature hostExposeFilter, profile hostExposeFilter)
 //                             { type: 'swipe', dir, where }   (feature twoFingerSwipe, profile twoFingerSwipe)
+//                             { type: 'raiseKeyboard' }   (feature tapKeyboard, profile tapKeyboard)
 //   app → page, after load    window.webtmuxHost.setProfile(p)
 //                             window.webtmuxHost.command(name, args) → true | false
 //                             window.webtmuxHost.getProfile() / getLayout()
@@ -134,7 +135,7 @@ export const TOOLBARS = Object.freeze(['full', 'recents']);
 // field sidebarSection; sidebar-sections.js), viewProfile (hello.viewProfile = { platform,
 // name, key }: which saved view profile this page reads and writes, view-profile.js;
 // always present). Not the host's layout `profile` above: that is hello.profile.
-export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe']);
+export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard']);
 // Where the toolbar row goes while a panel region is shown: TOOLBAR_PLACES (panel-region.js).
 export { TOOLBAR_PLACES };
 // Features that need the panel host.
@@ -211,6 +212,7 @@ export const DEFAULT_PROFILE = Object.freeze({
   panelFull: false,
   hardwareKeyboard: false,
   twoFingerSwipe: false,
+  tapKeyboard: false,
   appearance: null,
 });
 
@@ -309,6 +311,9 @@ function normalizeProfileV2(p) {
     // Two-finger swipes (two-finger-swipe.js; feature twoFingerSwipe): only `true` turns them
     // on. The host's Settings switch sends false.
     twoFingerSwipe: p.twoFingerSwipe === true,
+    // A tap on a terminal whose program asked for no mouse raises the host's keyboard
+    // (tap-keyboard.js; feature tapKeyboard): posted as { type: 'raiseKeyboard' }.
+    tapKeyboard: p.tapKeyboard === true,
     // The host's resolved light/dark ('dark' | 'light'; the app resolves "follow the
     // system" itself, live). While set it picks the theme group, over this page's own
     // Appearance pick (term-theme.js resolveGroup). null = the page decides.
@@ -1058,6 +1063,14 @@ export function createHostBridge({
       return true;
     },
 
+    // A tap on a terminal whose program asked for no mouse (feature tapKeyboard): posted as
+    // { type: 'raiseKeyboard' }, and true, only when the profile asks once hello has gone.
+    raiseKeyboardRequested() {
+      if (!announced || !profile.tapKeyboard) return false;
+      post({ type: 'raiseKeyboard' });
+      return true;
+    },
+
     // A page entry point to Exposé's filter (a tap on its header's phrase; feature
     // hostExposeFilter): posted to the host as { type: 'exposeFilter' }, and true, only when
     // the profile asks (hostExposeFilter) once hello has gone.
@@ -1194,6 +1207,9 @@ export function installHostBridge(win = globalThis) {
   });
   // The find the host drives changed: the state follows. A page entry point to find:
   // to the host when its profile asks (hostFind), and the page draws no field.
+  win.addEventListener?.('webtmux-host-raise-keyboard', (ev) => {
+    if (bridge.raiseKeyboardRequested()) ev.preventDefault?.();
+  });
   win.addEventListener?.('webtmux-host-swipe', (ev) => {
     if (bridge.swipeRequested(ev?.detail?.dir, ev?.detail?.where)) ev.preventDefault?.();
   });

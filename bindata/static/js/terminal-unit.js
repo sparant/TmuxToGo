@@ -54,6 +54,7 @@ import { applyActivity } from './layout-activity.js';
 import { probeVerdict, decisionApplies } from './wheel-probe.js';
 import { ownsKeyboard } from './keyboard-owner.js';
 import { bindTerminal } from './host-input.js';
+import { tapRaisesKeyboard } from './tap-keyboard.js';
 
 // The loading screen (index.html's first-paint block, window.__wtLoader), while it is
 // up: null once the first frame has been drawn, and always outside a browser page.
@@ -896,6 +897,10 @@ export class TerminalUnit {
         if (this._touchTap(e.changedTouches?.[0])) {
           if (e.cancelable) e.preventDefault();
           this._suppressMouseUntil = performance.now() + 700;
+        } else if (tapRaisesKeyboard({ tap: true, layout: this.layout, trackingMode: this.terminal?.modes?.mouseTrackingMode })) {
+          // The program asked for no mouse: the tap raises the host's keyboard (a plain
+          // browser has no host and does nothing here).
+          this.manager?.requestRaiseKeyboard?.();
         }
       }
       swipe.end();

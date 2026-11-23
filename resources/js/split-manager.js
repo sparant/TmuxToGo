@@ -3903,6 +3903,15 @@ export class SplitManager {
     return ev.defaultPrevented;
   }
 
+  // A tap that should raise the host's keyboard (tap-keyboard.js): true when the host took it.
+  requestRaiseKeyboard() {
+    const win = globalThis;
+    if (typeof win.dispatchEvent !== 'function' || typeof win.CustomEvent !== 'function') return false;
+    const ev = new win.CustomEvent('webtmux-host-raise-keyboard', { cancelable: true });
+    win.dispatchEvent(ev);
+    return ev.defaultPrevented;
+  }
+
   // The host's answer to a horizontal swipe on the terminal half of a split: step the
   // focused terminal's window, `dir` 'next' or 'prev', through the same step the feed
   // uses. True when it moved.
