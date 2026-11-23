@@ -1852,7 +1852,9 @@ class WebtmuxSidebar extends LitElement {
     } else {
       mgr?.hover?.cancel?.();
     }
-    this._tip.show(el, this._armTip(kind, a, b, el));
+    // A clip's preview is the card over the pane, with its own label: no hint under the row,
+    // where it would cover the clips the finger is about to slide onto.
+    if (kind !== 'b') this._tip.show(el, this._armTip(kind, a, b, el));
   }
 
   _onDisarm(key) {

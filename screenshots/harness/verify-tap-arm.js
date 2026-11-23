@@ -278,14 +278,10 @@ async function touchPart(browser, label, opts, profile, full = false) {
     const bSel = `.buf[data-buf="${bufId}"]`;
     p = await centre(page, bSel);
     await tap(cdp, p);
-    r = await until(page, bSel, (x) => x.armedSel && x.buf === bufId);
-    check(`${label}: a tap on a clipboard buffer arms it and shows its preview`, r.ms >= 0 && r.ms <= 300, `${r.ms} ms ${S(r.s)}`);
-    p = await centre(page, bSel);
-    await tap(cdp, p);
     await sleep(600);
     const focused = await page.evaluate((sel) => window.splitManager.sidebar.shadowRoot.querySelector(sel)?.classList.contains('focused'), bSel);
     s = await look(page, bSel);
-    check(`${label}: a second tap puts it on the clipboard (row focused); preview and arm gone`, focused && !s.arming && !s.buf, `${focused} ${S(s)}`);
+    check(`${label}: a tap on a clipboard buffer copies it at once (row focused); nothing armed`, focused && !s.arming && !s.buf, `${focused} ${S(s)}`);
   } else check(`${label}: the test buffer is listed`, false);
   // 11.
   await page.evaluate(() => {

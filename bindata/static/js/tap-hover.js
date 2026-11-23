@@ -101,8 +101,9 @@ export function selectTapAction({ current = '', tab = '', more = false } = {}) {
 }
 
 /** Which sidebar items a tap selects at once, with the hover (preview) a touch-and-hold:
- *  window rows ('w'), session tabs ('s'), and the Captures panel's rows — captures and
- *  marks ('m'). The rest ('+' entries, clipboard buffers) keep tap to arm, tap to confirm. */
+ *  window rows ('w'), session tabs ('s'), the Captures panel's rows — captures and
+ *  marks ('m') — and clipboard entries ('b': a tap copies it at once). Only the '+' entries
+ *  keep tap to arm, tap to confirm. */
 export function selectsOnTap(key = '') {
-  return key.startsWith('w\n') || key.startsWith('s\n') || key.startsWith('m\n');
+  return key.startsWith('w\n') || key.startsWith('s\n') || key.startsWith('m\n') || key.startsWith('b\n');
 }

@@ -37,6 +37,7 @@
 // One-sidebar illusion: there is a SINGLE <webtmux-sidebar> element, always in the
 // same spot, bound to whichever region is FOCUSED. Clicking a region's terminal
 // focuses it and the shared sidebar re-points to reflect/control that region.
+import { clipCardPlace } from './clip-card-place.js';
 import { TwoFingerSwipe } from './two-finger-swipe.js';
 import { TerminalUnit, MSG } from './terminal-unit.js';
 import { CaptureCache } from './capture-cache.js';
@@ -2580,7 +2581,7 @@ export class SplitManager {
     }
     // In the words of the input that showed it (as the window preview's label).
     p.label.textContent = pointerOrigin.last === 'touch'
-      ? 'copy buffer — select again to put it on the clipboard, tap anywhere else to dismiss'
+      ? 'copy buffer — lift to dismiss, slide to preview another; tap a row to copy it'
       : 'copy buffer — click its row to put it on the clipboard, move away to dismiss';
     p.id = id;
     // Over whatever the pane shows (a reader too), below its strip.
@@ -2588,10 +2589,34 @@ export class SplitManager {
     if (p.el.parentElement !== region) region.appendChild(p.el);
     const head = (pane.cover || pane).head;
     p.el.style.top = `${head?.offsetHeight || 0}px`;
+    this._dockBufferCard(p.el);
     p.pre.style.fontFamily = fontStack(loadFontFamily());
     p.pre.style.fontSize = `${loadFontSize() ?? FONT_SIZE_DEFAULT}px`;
     p.pre.textContent = entry.text;
     p.pre.scrollTop = 0;
+  }
+
+  // Under a finger, with the sidebar laid over most of the pane (a phone), the whole-pane
+  // card would sit on the list it is previewing. It then takes only the half of the screen
+  // the finger is NOT in (clip-card-place.js): a fixed card above the sidebar, the rows
+  // beside the finger staying visible. Otherwise the pane has room beside the list, and
+  // the card keeps the pane (unchanged, as for a mouse).
+  _dockBufferCard(el) {
+    const sb = this.sidebar;
+    const row = sb?.shadowRoot?.querySelector('.buf.armed');
+    const sr = sb?.getBoundingClientRect?.();
+    const pr = el.parentElement?.getBoundingClientRect?.();
+    const vw = globalThis.innerWidth || 0, vh = globalThis.innerHeight || 0;
+    const place = row && sr && pr ? clipCardPlace({
+      sidebar: { left: sr.left, right: sr.right }, pane: { left: pr.left, right: pr.right },
+      row: row.getBoundingClientRect(), vw, vh,
+    }) : null;
+    const st = el.style;
+    if (!place) { st.position = st.left = st.right = st.bottom = st.height = st.zIndex = ''; return; }
+    st.position = 'fixed';
+    st.left = '8px'; st.right = '8px'; st.zIndex = '100';
+    st.height = `${place.height}px`;
+    if (place.at === 'top') { st.top = '8px'; st.bottom = 'auto'; } else { st.top = 'auto'; st.bottom = '8px'; }
   }
 
   // ---- one preview, one pick, for every kind of item ---------------------------

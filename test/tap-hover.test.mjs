@@ -122,7 +122,7 @@ test('selectTapAction: a tap on an item always selects; elsewhere ends a hold', 
 });
 
 import { selectsOnTap } from '../resources/js/tap-hover.js';
-test('selectsOnTap: window rows, session tabs and Captures rows select on tap', () => {
-  for (const k of ['w\nmain\n@1', 's\nmain', 'm\nmk-3', 'm\ncap:2']) assert.equal(selectsOnTap(k), true, k);
-  for (const k of ['p\nnew', 'b\n4', '', undefined]) assert.equal(selectsOnTap(k), false, String(k));
+test('selectsOnTap: window rows, session tabs and Captures rows and clips select on tap', () => {
+  for (const k of ['w\nmain\n@1', 's\nmain', 'm\nmk-3', 'm\ncap:2', 'b\n4']) assert.equal(selectsOnTap(k), true, k);
+  for (const k of ['p\nnew', '', undefined]) assert.equal(selectsOnTap(k), false, String(k));
 });

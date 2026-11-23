@@ -17,7 +17,7 @@
 //   6b. hover (Chromium, mouse): a filled ring row, a pinned row and an empty slot each
 //      show their hint (the text up to HINT_CHARS, or the empty hint), the entries
 //      also preview, the empty slot does not, and moving away restores;
-//   7. touch: a hold on a row opens its menu (Pin, Next copy here, Clear; Pinned: Move
+//   7. touch: a row's \u22ef (a hold previews, item 128) opens its menu (Pin, Next copy here, Clear; Pinned: Move
 //      up, Move down, Remove), and a tap on a slot's square moves the write slot.
 //
 // Run in Chromium (mouse), Chromium with touch, and WebKit (mouse and touch). Run
@@ -137,11 +137,10 @@ async function clickKill(P, rowSel, arg) {
 }
 
 
-// Hold a row, then choose an action from its menu.
+// Open a row's menu by its "⋯" (a hold on a clip now previews it, item 128), then choose an action.
 async function holdMenu(P, selFn, arg, action) {
-  const at = await where(P, selFn, arg);
-  if (!at) return false;
-  await holdAt(P.page, at.x, at.y, 750);
+  const ok0 = await press(P, (rr, a) => eval(a.sel)(rr, a.arg)?.querySelector('.wt-more'), { sel: selFn.toString(), arg });
+  if (!ok0) return false;
   const ok = await waitFor(() => P.page.evaluate((a) => {
     const l = document.querySelector('[data-wt-imenu]');
     return !!l?.shadowRoot?.querySelector(`.item[data-action="${a}"]`);
@@ -198,10 +197,9 @@ async function suite(type, engine, touch) {
   check('…without moving its focus', (await slotRows(B)).every((r) => !r.focused));
 
   // ---- 3. pin moves a slot out of the ring ------------------------------------------
-  if (touch) check('hold a row: its menu offers Pin, Next copy here, Clear',
+  if (touch) check('tap a row\'s \u22ef: its menu offers Pin, Next copy here, Clear',
     await (async () => {
-      const at = await where(A, (rr) => slotBtn(rr, 2));
-      await holdAt(A.page, at.x, at.y, 750);
+      await press(A, (rr) => slotBtn(rr, 2)?.querySelector('.wt-more'));
       await waitFor(async () => (await menuActions(A)).length > 0, 3000);
       const acts = await menuActions(A);
       await A.page.evaluate(() => document.querySelector('[data-wt-imenu]').shadowRoot.querySelector('.close').click());
