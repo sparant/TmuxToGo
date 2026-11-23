@@ -2,7 +2,7 @@
 // rows and session tabs a single tap SELECTS at once and a ~450 ms touch-and-hold is the
 // hover ("armed": outline, preview, hint, grip, ×, pin) — the steps below that say
 // "hold" were "tap" when it was "single tap is like hover, and a second tap confirms"
-// (user, 2026-11-17). Clipboard buffers, marks and "+" entries keep tap to arm, tap to
+// (user, 2026-11-17). Clipboard buffers and "+" entries keep tap to arm, tap to
 // confirm.
 //
 // Real touches (CDP Input.dispatchTouchEvent) at phone size, in the iPhone app's closed

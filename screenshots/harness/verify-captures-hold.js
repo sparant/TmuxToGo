@@ -100,7 +100,10 @@ async function main() {
   check('a touch-and-hold previews the row (armed + previewing)', s.armed[0] === r2.id && s.preview === r2.id, JSON.stringify(s));
   // Slide across the others.
   let prevented = true;
-  for (const t of [r3, r1]) {
+  for (const want of [r3, r1]) {
+    // Re-measure: arming a row can scroll the list or resize rows, so the first
+    // measurement is stale by now.
+    const t = (await rowsOf()).find((r) => r.id === want.id) || want;
     for (let i = 1; i <= 4; i++) { prevented = (await move({ x: t.x, y: t.y + (i < 4 ? 8 - i : 0) })) && prevented; await sleep(30); }
     await sleep(300);
     s = await st();
