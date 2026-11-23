@@ -542,6 +542,7 @@ export function createHostBridge({
       try {
         manager.setViewsCap?.(profile.views === 'two');
         manager.setOtherRegion?.(panels ? panels.panel !== null : false);
+        manager.setHostKeyboard?.(profile.insets.bottom);
       } catch { /* the page must not break on a layout it cannot apply yet */ }
       scheduleState();
     }

@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  OTHER_ARRANGES, viewsCapped, normalizeOtherArgs, nextOtherState, otherPlacement, otherStartWindow, storedOther,
+  OTHER_ARRANGES, viewsCapped, normalizeOtherArgs, nextOtherState, otherPlacement, keyboardInsetUp, otherStartWindow, storedOther,
   INITIAL_OTHER,
 } from '../resources/js/other-terminal.js';
 import {
@@ -248,4 +248,27 @@ test('isSwapPick: only a window held by a parked view trades', () => {
   assert.equal(isSwapPick({ holder: true, parked: false }), false);
   assert.equal(isSwapPick({ holder: false, parked: false }), false);
   assert.equal(isSwapPick(), false);
+});
+
+test('keyboard up, stacked: only the focused view shows, the other parks; down: both', () => {
+  const st = { on: true, arrange: 'stacked', away: false };
+  assert.equal(otherPlacement(st, { keyboardUp: false }).tree, 'col');
+  assert.deepEqual(otherPlacement(st, { keyboardUp: true, focused: 'main' }),
+    { tree: 'main', panel: false, park: 'other', collapsed: true });
+  assert.deepEqual(otherPlacement(st, { keyboardUp: true, focused: 'other' }),
+    { tree: 'other', panel: false, park: 'main', collapsed: true });
+  // other arrangements and an off state are not touched by the keyboard
+  assert.equal(otherPlacement({ ...st, arrange: 'sideBySide' }, { keyboardUp: true }).tree, 'row');
+  assert.equal(otherPlacement({ ...st, arrange: 'replace' }, { keyboardUp: true, focused: 'main' }).tree, 'other');
+  assert.equal(otherPlacement({ ...st, on: false }, { keyboardUp: true, focused: 'other' }).tree, 'main');
+});
+
+test('the host keyboard is a bottom inset of 120 px or more, not a home indicator', () => {
+  assert.equal(keyboardInsetUp(0), false);
+  assert.equal(keyboardInsetUp(34), false);
+  assert.equal(keyboardInsetUp(119), false);
+  assert.equal(keyboardInsetUp(120), true);
+  assert.equal(keyboardInsetUp(336), true);
+  assert.equal(keyboardInsetUp(undefined), false);
+  assert.equal(keyboardInsetUp(NaN), false);
 });
