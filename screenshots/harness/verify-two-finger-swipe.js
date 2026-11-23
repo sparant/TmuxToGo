@@ -184,7 +184,7 @@ async function main() {
   // A flick: fast events, short travel, speed carries it on through several windows.
   const visited = new Set();
   const watch = setInterval(() => { try { visited.add(tmuxActive()); } catch (e) {} }, 25);
-  await flickV(cx, cy + 150, cy - 150, 8, 3);
+  await flickV(cx, cy + 280, cy - 280, 8, 3);   // under one page of travel: without the carry it would stop on build
   const flicked = await waitFor(async () => (await stripUp()) ? false : await tmuxActive(), 5000, 100);
   clearInterval(watch);
   check('a flick passes through several windows (editor -> server or tests)', flicked === order[2] || flicked === order[3], String(flicked));

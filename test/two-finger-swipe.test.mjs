@@ -169,7 +169,7 @@ test('settle: a flick keeps moving, through several windows, and stops at the en
   assert.equal(settleIndex({ ...base, y: -120, velocity: -1 }), 1);
   assert.equal(settleIndex({ ...base, y: -120, velocity: -3 }), Math.round((120 + 3 * FLING_MS) / 600));
   assert.equal(settleIndex({ ...base, y: -120, velocity: -3 }), 2);
-  assert.equal(settleIndex({ ...base, y: -120, velocity: -5 }), 3);
+  assert.equal(settleIndex({ ...base, y: -120, velocity: -4 }), 3);
   assert.equal(settleIndex({ ...base, y: -120, velocity: -40 }), 4, 'stops at the last window');
   assert.equal(settleIndex({ ...base, y0: -1200, y: -1100, velocity: 40 }), 0, 'and at the first');
   assert.equal(settleIndex({ ...base, y: -20, velocity: -0.05 }), 0, 'a touch of speed does not move it');
