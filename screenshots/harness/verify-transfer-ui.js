@@ -12,7 +12,8 @@
 //   3. does an upload actually put a file on the far machine?
 //   4. does a refusal land in the dropdown rather than navigating away?
 //
-// Run via screenshots/harness/run.sh with DRIVER=verify-transfer-ui.js.
+// Run via screenshots/harness/run.sh with DRIVER=verify-transfer-ui.js (run.sh hands it
+// to run-transfer.sh, which declares the shared directory this driver needs).
 const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');

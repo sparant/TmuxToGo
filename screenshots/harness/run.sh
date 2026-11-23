@@ -1,6 +1,13 @@
 #!/bin/bash
 # Runs inside mcr.microsoft.com/playwright:v1.48.0-jammy with /workspace/webtmux-shots at /src
 set -e
+
+# verify-transfer-ui.js needs a declared shared directory and its own tmux/server
+# boot (WEBTMUX_SAVE_DIR et al.), which this script does not provide, so verify-page.sh's
+# uniform `run.sh` + DRIVER call hands it to its dedicated runner.
+if [ "${DRIVER:-}" = "verify-transfer-ui.js" ]; then
+  exec bash /src/screenshots/harness/run-transfer.sh
+fi
 export DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8
 
 if ! command -v tmux >/dev/null; then
