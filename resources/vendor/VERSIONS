@@ -1,0 +1,33 @@
+# Built by scripts/vendor-libs.sh from scripts/vendor-libs.manifest. Do not edit.
+ESBUILD=0.25.12
+LIT=3.3.3
+LIT_HTML=3.3.2
+LIT_ELEMENT=4.2.2
+LIT_REACTIVE_ELEMENT=2.1.2
+XTERM=6.0.0
+XTERM_ADDON_FIT=0.11.0
+XTERM_ADDON_WEBGL=0.19.0
+XTERM_ADDON_UNICODE11=0.9.0
+TAILWIND=3.4.17
+# resolved: lit-html 3.3.2
+# resolved: lit-element 4.2.2
+# resolved: @lit/reactive-element 2.1.2
+# sha256:
+15e75460e11a4f063986f8b1008164dbf9b5049ac4fb6359c757a3491113abd8  addon-fit.js
+0bd26b81c0321b0e72cff51f87f77bd6d65124cc9b320e0660b53b5e0f4856fc  addon-unicode11.js
+f6082ca3093028a8dbd0b89cddb07b824a68262ff92bdfbdccfea2e93423e5b2  addon-webgl.js
+2e468574e4d17a4b7f7fdf3a1e596e1f8b93ed8923b19c5194312e4ad2ede480  lit-decorators.js
+32abaedaafcdd0216e4144ca253793af2f6c20e7a965fcfefaa4b7c9e14d2f66  lit-shared-V5CFYPK4.js
+22d63d1ff975cdff0a2a3d1a05ab3c7dcc52754450976d274d532786297bbe62  lit.js
+19e21f95b2b438944551e03a1c2f7e466c61099b4b004b0c126f8a39ea296067  xterm.js
+854a7c0fb70e8b1a083c16797ab827299fb18744f5ad34f227b48337e33293c6  xterm.css
+2287ce6f052c5d8a23188cc88f360d11851aca6b3cb26fb6a46fb9c3d739fc6f  tailwind.css
+45d31799d0db956cc3eb5469346abbd9b7025babc5ff29fab10d7095da992ef1  licenses/lit-element.LICENSE
+2b66f9390afde29edfe4314daff93f01fb182e1178053e228120178987e5db75  licenses/lit-html.LICENSE
+45d31799d0db956cc3eb5469346abbd9b7025babc5ff29fab10d7095da992ef1  licenses/lit-reactive-element.LICENSE
+45d31799d0db956cc3eb5469346abbd9b7025babc5ff29fab10d7095da992ef1  licenses/lit.LICENSE
+60e0b68c0f35c078eef3a5d29419d0b03ff84ec1df9c3f9d6e39a519a5ae7985  licenses/tailwindcss.LICENSE
+e256f01188af527e4d06d21d06fbf785ae9c50d4b328bf03cbe0ba7f0aa4228f  licenses/xterm-addon-fit.LICENSE
+e256f01188af527e4d06d21d06fbf785ae9c50d4b328bf03cbe0ba7f0aa4228f  licenses/xterm-addon-unicode11.LICENSE
+21b975c39532001d431dc3b2c29fbff691d83f370833a66b54698bda290fde0e  licenses/xterm-addon-webgl.LICENSE
+b569f629d00f2626a8100df2a1798210535621e42164dfd426a6fe5aac7b0ccd  licenses/xterm-xterm.LICENSE

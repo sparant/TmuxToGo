@@ -75,7 +75,7 @@ import {
   terminalContentBox, cropBox, fitTransform, CropTracker, sameBox,
 } from '../content-bounds.js';
 
-const XTERM_CSS = 'https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.min.css';
+const XTERM_CSS = new URL('../../vendor/xterm.css', import.meta.url).href;
 // This webtmux server's identity (its listen port, from config.js), which keys the
 // bar's persisted thickness — see "the bar's THICKNESS" in preview-slots.js.
 const INSTANCE = (typeof window !== 'undefined' && window.webtmux_instance) || '';

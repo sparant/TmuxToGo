@@ -134,9 +134,11 @@ check-toolchain:
 verify-assets:
 	@if ! diff -r resources/js bindata/static/js >/dev/null 2>&1 \
 	   || ! diff -r resources/fonts bindata/static/fonts >/dev/null 2>&1 \
+	   || ! diff -r resources/vendor bindata/static/vendor >/dev/null 2>&1 \
 	   || ! cmp -s resources/index.html bindata/static/index.html; then \
 		echo "bindata/static is out of sync with resources/:"; \
 		diff -r resources/js bindata/static/js | sed 's/^/  /' | head -20; \
+		diff -r resources/vendor bindata/static/vendor | sed 's/^/  /' | head -20; \
 		cmp -s resources/index.html bindata/static/index.html || echo "  index.html differs"; \
 		echo "Run 'make sync-assets' and commit the result — a commit must build the"; \
 		echo "same binary whether it is built with 'make build' or a bare 'go build'."; \
@@ -177,6 +179,7 @@ sync-assets: check-js
 	@cp -r resources/js/* bindata/static/js/
 	@cp resources/index.html bindata/static/index.html
 	@mkdir -p bindata/static/fonts && cp resources/fonts/* bindata/static/fonts/
+	@rm -rf bindata/static/vendor && cp -r resources/vendor bindata/static/vendor
 
 # Build for current platform
 build: sync-assets

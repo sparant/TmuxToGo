@@ -1,0 +1,18 @@
+# The libraries the interface loads, pinned to exact versions. This is the one
+# place a version lives: scripts/vendor-libs.sh reads it, bundles each library
+# into resources/vendor/, and records what it built in resources/vendor/VERSIONS.
+# lit was the floating "lit@3" on the CDN; 3.3.3 is what that resolved to on
+# 2026-11-23 (with @lit/reactive-element 2.1.2, lit-html 3.3.2, lit-element 4.2.2).
+ESBUILD=0.25.12
+LIT=3.3.3
+# lit's own dependencies, pinned too so a rebuild cannot drift to a newer patch release.
+LIT_HTML=3.3.2
+LIT_ELEMENT=4.2.2
+LIT_REACTIVE_ELEMENT=2.1.2
+XTERM=6.0.0
+XTERM_ADDON_FIT=0.11.0
+XTERM_ADDON_WEBGL=0.19.0
+XTERM_ADDON_UNICODE11=0.9.0
+# The Tailwind v3 CLI replaces the in-browser compiler (cdn.tailwindcss.com, which
+# serves 3.4.17 as of 2026-11-23). Same engine, same preflight, built ahead of time.
+TAILWIND=3.4.17

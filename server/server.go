@@ -315,6 +315,9 @@ func (server *Server) setupHandlers(ctx context.Context, cancel context.CancelFu
 	siteMux.Handle(pathPrefix+"favicon.ico", http.StripPrefix(pathPrefix, staticFileHandler))
 	siteMux.Handle(pathPrefix+"icon.svg", http.StripPrefix(pathPrefix, staticFileHandler))
 	siteMux.Handle(pathPrefix+"css/", http.StripPrefix(pathPrefix, staticFileHandler))
+	// The bundled libraries (resources/vendor, built by scripts/vendor-libs.sh): the
+	// import map and the xterm stylesheet links point here instead of at a CDN.
+	siteMux.Handle(pathPrefix+"vendor/", http.StripPrefix(pathPrefix, staticFileHandler))
 	siteMux.Handle(pathPrefix+"icon_192.png", http.StripPrefix(pathPrefix, staticFileHandler))
 	// The bundled terminal face (resources/fonts). Unlike the JS these may be
 	// cached: a stale copy of a font is harmless, and re-fetching it on every page

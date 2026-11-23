@@ -1,7 +1,7 @@
 // Verification driver: the first paint (index.html's first-paint block, #wt-loader).
 //
-// Every request for the page's code — its modules (/js/…), the CDN modules and
-// styles (jsdelivr, Tailwind) — is held until DELAY ms (default 3000) after the
+// Every request for the page's code — its modules (/js/…), the bundled libraries (/vendor/), Tailwind and
+// styles — is held until DELAY ms (default 3000) after the
 // navigation starts, as on a slow phone link. Then, for three stored themes (none,
 // so the default; classic, dark; linen, light):
 //   - at 300 ms the page has PAINTED (first-paint entry), a screen pixel is the
@@ -31,7 +31,7 @@ function check(name, ok, detail = '') {
 }
 setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 240000).unref();
 
-const HELD = /\/js\/|cdn\.jsdelivr\.net|cdn\.tailwindcss\.com/;
+const HELD = /\/js\/|\/vendor\/|cdn\.tailwindcss\.com/;
 
 // The first pixel of a PNG screenshot (filter bytes do not change pixel 0 of row 0).
 function firstPixel(png) {

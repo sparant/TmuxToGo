@@ -65,7 +65,7 @@ import {
   dotsPanScroll, TAP_PX,
 } from '../last-used.js';
 
-const XTERM_CSS = 'https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.min.css';
+const XTERM_CSS = new URL('../../vendor/xterm.css', import.meta.url).href;
 const DOTS_H = 28;   // the page-dots strip under the pages (also a slide-to-page strip)
 const PAD = 8;
 const GAP = 8;
