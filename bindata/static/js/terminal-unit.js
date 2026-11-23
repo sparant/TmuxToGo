@@ -1100,7 +1100,7 @@ export class TerminalUnit {
     if (this._extendSelectionTo(x, y) && this._selAnchor) this._touchAnchor = { ...this._selAnchor };
   }
 
-  // The finger lifted. Offer to copy what is selected (and to paste).
+  // The finger lifted. Offer to copy what is selected (to copy and paste it), or to paste when nothing is.
   _touchSelectEnd(x, y) {
     const offer = () => {
       const t = this.terminal;
@@ -1108,8 +1108,11 @@ export class TerminalUnit {
       const has = !!t?.getSelection?.();
       const items = [];
       if (has) items.push({ label: 'Copy', action: 'copy', onTap: () => this._touchCopy() });
+      // With a selection, Paste would paste the clipboard over what was just selected;
+      // offer to copy it and type that same text instead (no clipboard read-back).
+      if (has) items.push({ label: 'Copy and Paste', action: 'copypaste', onTap: () => this._touchCopyAndPaste() });
       if (has) items.push({ label: 'Mark', action: 'mark', onTap: () => this._touchMark() });
-      items.push({ label: 'Paste', action: 'paste', onTap: () => {
+      if (!has) items.push({ label: 'Paste', action: 'paste', onTap: () => {
         this._touchDismissSelection();
         globalThis.splitManager?.pasteFromClipboard?.(this);
       } });
@@ -1210,6 +1213,15 @@ export class TerminalUnit {
     copyBuffers.copy(text);
     this._touchDismissSelection();
     return 'Copied';
+  }
+
+  // [Copy and Paste]: Copy exactly as above, then type the same text into this pane.
+  _touchCopyAndPaste() {
+    const text = this.terminal?.getSelection?.() || '';
+    if (!text) return '';
+    const done = this._touchCopy();
+    globalThis.splitManager?.pasteSelection?.(text, this);
+    return done;
   }
 
   _touchDismissSelection() {

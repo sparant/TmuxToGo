@@ -2320,7 +2320,7 @@ Code: `resources/js/host-bridge.js`, the entry points in `split-manager.js` (`pa
   (`kind: "terminal"`) what the browser holds of it, which is the screen. Rows joined with
   `\n`, trailing spaces trimmed, empty rows at the end dropped. `null` with no view.
   For a pane's whole history, open a reader first (`runAction('tools.reader')`).
-- *`pasteToHost: true`* (profile): the page's paste actions — the touch bubble's Paste, the
+- *`pasteToHost: true`* (profile): the page's paste actions — the touch bubble's Paste and Copy and Paste, the
   bottom bar's, a clipboard entry's Paste in the sidebar, Ctrl/Cmd+V — do not paste; the page
   posts `{ "type": "paste", "text": "…" }` instead, so the host can show the text in its
   bar first. `text` is the entry's text for a clipboard entry, and `null` for the system

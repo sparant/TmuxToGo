@@ -1,5 +1,5 @@
 // Verification driver for copy and paste on a phone: long-press to select, the
-// floating [Copy] [Paste] bubble, Paste on each clipboard-list entry, the bottom
+// floating [Copy] [Copy and Paste] [Mark] bubble ([Paste] with no selection), Paste on each clipboard-list entry, the bottom
 // bar's Paste, the paste box when the clipboard cannot be read, and the
 // "Tap to copy" prompt for a copy that arrived from inside the terminal.
 //
@@ -124,13 +124,28 @@ async function main() {
   await longPress(await cellPoint(row, 4));
   check('a long-press selects the word under the finger', (await selection()) === 'HELLO-WORLD-123', JSON.stringify(await selection()));
   let b = await bubble();
-  check('the bubble offers Copy, Mark and Paste', !!b && b.actions.join() === 'copy,mark,paste', JSON.stringify(b));
+  check('with a selection the bubble offers Copy, Copy and Paste, Mark (no Paste)', !!b && b.actions.join() === 'copy,copypaste,mark' && /Copy and Paste/.test(b.text), JSON.stringify(b));
   check('a hold that never moved did not enter copy mode', (await inCopy()) === false);
   await tapSelector('.wt-touch-bubble button[data-action=copy]');
   check('Copy puts the selection on the clipboard', (await clip()) === 'HELLO-WORLD-123', JSON.stringify(await clip()));
   check('…and clears the selection', !(await selection()));
   await sleep(1000);
   check('…and the bubble goes', !(await bubble()));
+
+  // Copy and Paste: copies the selection (clipboard + copy buffers) and types it at the prompt.
+  await clearPrompt();
+  ls = await lines();
+  await longPress(await cellPoint(rowOf(ls, 'HELLO-WORLD-123'), 4));
+  check('a selection is made again for Copy and Paste', (await selection()) === 'HELLO-WORLD-123', JSON.stringify(await selection()));
+  await setClip('stale-clipboard');
+  await tapSelector('.wt-touch-bubble button[data-action=copypaste]');
+  await sleep(1000);
+  check('Copy and Paste puts the selection on the clipboard', (await clip()) === 'HELLO-WORLD-123', JSON.stringify(await clip()));
+  check('…and in the copy buffers', await page.evaluate(async () => (await import('./js/copy-buffer-store.js')).copyBuffers.entries.some((e) => e.text === 'HELLO-WORLD-123')));
+  check('…and types the selection at the prompt, not the old clipboard', (await promptLine()).includes('HELLO-WORLD-123') && !(await promptLine()).includes('stale'), JSON.stringify(await promptLine()));
+  check('…and clears the selection', !(await selection()));
+  await clearPrompt();
+  await sleep(500);
 
   // Hold then drag: a span, copy mode while dragging, out of it after Copy.
   const col = ls[row].indexOf('alpha');
@@ -168,6 +183,8 @@ async function main() {
   ls = await lines();
   const blankRow = Math.min(ls.length - 2, rowOf(ls, 'HELLO-WORLD-123') + 4);
   await longPress(await cellPoint(blankRow, 20));
+  b = await bubble();
+  check('with nothing selected the bubble offers only Paste', !!b && b.actions.join() === 'paste', JSON.stringify(b));
   await tapSelector('.wt-touch-bubble button[data-action=paste]');
   await sleep(800);
   check("the bubble's Paste types the clipboard at the prompt", (await promptLine()).includes('echo PASTED-ONE'), JSON.stringify(await promptLine()));

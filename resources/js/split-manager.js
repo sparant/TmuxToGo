@@ -519,6 +519,12 @@ export class SplitManager {
     }).catch(() => box());
   }
 
+  // Type text the user just selected and copied into `unit`: no clipboard read.
+  pasteSelection(text, unit = this.focusedUnit) {
+    if (this._pasteToHost(text)) return;
+    if (this.pasteText(text, unit)) copyBuffers.pasted(text);
+  }
+
   // A clipboard-list entry's Paste: that entry, typed into the focused pane. It
   // goes on the system clipboard too (focus does that, inside this tap), so the
   // list keeps meaning "the focused entry is the clipboard". On a narrow screen
