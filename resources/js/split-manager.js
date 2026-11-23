@@ -6112,7 +6112,7 @@ export class SplitManager {
     const main = this.units[0];
     if (!main) return;
     const o = this._other;
-    const focusedOther = !!other0 && this.focusedUnit === other0;
+    const focusedOther = !!o.unit && this.focusedUnit === o.unit;
     const place = otherPlacement(o, { regionActive: !!this._otherRegion, keyboardUp: !!this._otherKb, focused: focusedOther ? 'other' : 'main' });
     const want = place.tree !== 'main' || place.panel;
     if (want && !o.unit) this._otherCreate();
