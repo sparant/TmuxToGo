@@ -13,6 +13,8 @@ function check(name, ok, detail = '') { results.push(ok); console.log(`${ok ? 'P
 const Z = { top: 0, right: 0, bottom: 0, left: 0 };
 const phone = { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'sidebar'], hostInput: true, insets: Z, sidebar: 'floating', panelFull: true };
 const fakeHost = (p) => {
+  // No profile: a plain browser, no native host (a host would open on the terminal, item 114).
+  if (!p) return;
   window.__hostMsgs = [];
   window.webkit = { messageHandlers: { webtmuxHost: { postMessage: (m) => window.__hostMsgs.push(m) } } };
   if (p) window.__webtmuxHostInit = { v: 1, profile: p };
