@@ -467,6 +467,18 @@ async function partH(browser, errors) {
   check('away answers true and frees its window', (await cmd(page, 'otherTerminal', { on: false, away: true })) === true
     && (await page.evaluate(() => window.splitManager.units.length)) === 1);
   await sleep(1500);
+  // Make another window the most recent one not on screen, so landing on the handed window
+  // can only come from the start parameter.
+  const decoy = [W['dev:server'], W['dev:tests'], W['dev:build'], W['dev:editor']].find((id) => id !== handed.id && id !== main);
+  await goTo(page, decoy);
+  await until(async () => (await mainWin(page)) === decoy);
+  await sleep(800);
+  await goTo(page, main);
+  await until(async () => (await mainWin(page)) === main);
+  await sleep(800);
+  const pickNow = await page.evaluate(() => window.splitManager._pickWindowFor(null)?.id || null);
+  check('before the second window opens, the most recent window not on screen is another one (so the start decides)',
+    pickNow === decoy && decoy !== handed.id, JSON.stringify({ pickNow, decoy, handed: handed.id }));
   // The second app window: a view page started on the handed window.
   const b = await ctx.newPage();
   b.on('pageerror', (e) => errors.push(String(e)));
