@@ -167,7 +167,7 @@ export class TwoFingerSwipe {
 // swipe-strip.js.
 
 // How far a release keeps travelling: velocity (px/ms, from the events' timestamps) times this.
-export const FLING_MS = 250;
+export const FLING_MS = 400;
 // The animation to the snapped window: distance over speed, kept within these bounds, ms.
 export const SETTLE_MIN_MS = 180;
 export const SETTLE_MAX_MS = 600;
