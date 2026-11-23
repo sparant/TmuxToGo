@@ -942,7 +942,7 @@ async function part7(browser, errors) {
       hitSidebar: hit === sb,
       pad: rs.getPropertyValue('--wt-panel-pad-bottom').trim(),
       shadow: cs.boxShadow,
-      switches: [...sb.renderRoot.querySelectorAll('.mode-toggles .mode-btn')].filter((b) => /float|pin/.test(b.textContent)).length,
+      switches: [...sb.renderRoot.querySelectorAll('.mode-toggles .mode-btn')].filter((b) => /float/.test(b.textContent)).length,
       bodyBg: getComputedStyle(document.body).backgroundColor,
       termBg: (() => { const d = document.createElement('div'); d.style.background = 'var(--term-bg)'; document.body.appendChild(d); const c = getComputedStyle(d).backgroundColor; d.remove(); return c; })(),
     };

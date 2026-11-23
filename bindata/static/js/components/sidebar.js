@@ -1601,17 +1601,16 @@ class WebtmuxSidebar extends LitElement {
     if (this._captureInterval) { clearInterval(this._captureInterval); this._captureInterval = null; }
   }
 
-  // Neither runs while a host forces float + auto-hide (their buttons are not drawn).
+  // Does not run while a host forces float + auto-hide (the button is not drawn).
   // Through the settings registry (settings/sidebar.js), the one writer a host's
   // setSetting uses too; the store subscription brings the value back here.
   toggleOverlay() {
     if (sidebarForced(this.hostProfile, this.region)) return;
-    settings.set('sidebar.overlay', this.overlay ? 'mount' : 'float');
-  }
-
-  togglePin() {
-    if (sidebarForced(this.hostProfile, this.region)) return;
-    settings.set('sidebar.pinned', this.pinned ? 'auto' : 'pin');
+    // The two useful pairs are mount + pin and float + auto hide, so the choice also
+    // sets the closing default; Settings' "Closing" overrides it for the other two.
+    const toMount = this.overlay;
+    settings.set('sidebar.overlay', toMount ? 'mount' : 'float');
+    settings.set('sidebar.pinned', toMount ? 'pin' : 'auto');
   }
 
   // Pull the shared sidebar prefs (overlay/pinned) and the session order out of the
@@ -1665,8 +1664,8 @@ class WebtmuxSidebar extends LitElement {
     // the current one, so it reads as a state rather than as a command; the full
     // explanation lives in the shared hint (the same ~600ms tooltip the stoplight dots
     // use, so a hover here doesn't answer more slowly than a hover there).
-    // A host's `sidebar: 'floating'`: no keystroke hint, and no float|mount and
-    // pin|auto while those are forced — they would show a setting that does not apply.
+    // A host's `sidebar: 'floating'`: no keystroke hint, and no float|mount
+    // switch while those are forced — they would show a setting that does not apply.
     // No hint in the panel region either (hosted-sidebar.js).
     // Nor in the panel region, where they do nothing (the sidebar fills the panel);
     // the settings registry reports them applies: false there (placementReason).
@@ -1700,24 +1699,11 @@ class WebtmuxSidebar extends LitElement {
               + `▸ ${this.overlay ? 'float' : 'mount'} — ${this.overlay
                 ? 'floating OVER the terminal; the terminal keeps its full width'
                 : 'MOUNTED beside the terminal, which shrinks to make room'}\n`
-              + `Click for ${this.overlay ? 'mount' : 'float'}.`)}
+              + `Click for ${this.overlay ? 'mount (and stays open until closed)' : 'float (and closes after a click in the terminal or a pick)'}. Settings > Closing changes that on its own.`)}
             @mouseleave=${() => this._tip.leave()}
             @click=${this.toggleOverlay}
           >
             <span class=${this.overlay ? 'on' : ''}>float</span><span class=${this.overlay ? '' : 'on'}>mount</span>
-          </button>
-          <button
-            class="mode-btn seg"
-            aria-pressed=${this.pinned ? 'true' : 'false'}
-            @mouseenter=${(e) => this._tip.enter(e, 'What closes the panel.\n'
-              + `▸ ${this.pinned ? 'pinned' : 'auto hide'} — ${this.pinned
-                ? `it stays open when you click into the terminal or accept a window; only ✕ / ${chord('W')} / Escape close it`
-                : 'it closes when you click into the terminal, or press Enter to accept a window'}\n`
-              + `Click to ${this.pinned ? 'let it auto hide' : 'pin it open'}.`)}
-            @mouseleave=${() => this._tip.leave()}
-            @click=${this.togglePin}
-          >
-            <span class=${this.pinned ? 'on' : ''}>pin</span><span class=${this.pinned ? '' : 'on'}>auto</span>
           </button>`}
         </div>`}
       </div>

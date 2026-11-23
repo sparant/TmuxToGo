@@ -147,18 +147,12 @@ async function main() {
   await page.keyboard.press('Control+Alt+w');
   await sleep(700);
 
-  let pin = await sidebar((el, rr) => {
-    const b = [...rr.querySelectorAll('.mode-row .mode-btn.seg')].find((x) => x.textContent.includes('pin'));
-    return { text: b.querySelector('span.on').textContent.trim(), pinned: el.pinned };
-  });
-  if (pin.pinned) {   // start from auto-hide whatever the blob remembered
-    await sidebar((el, rr) => [...rr.querySelectorAll('.mode-row .mode-btn.seg')].find((x) => x.textContent.includes('pin')).click());
-    await sleep(300);
-    pin = await sidebar((el, rr) => {
-      const b = [...rr.querySelectorAll('.mode-row .mode-btn.seg')].find((x) => x.textContent.includes('pin'));
-      return { text: b.querySelector('span.on').textContent.trim(), pinned: el.pinned };
-    });
-  }
+  // The header no longer has a pin|auto switch (worklist 123): Settings' "Closing" entry
+  // is the override, so set it through the settings registry.
+  const setClosing = (v) => page.evaluate(async (val) => (await import('/js/settings-registry.js')).settings.set('sidebar.pinned', val), v);
+  await setClosing('auto');   // start from auto-hide whatever the blob remembered
+  await sleep(300);
+  const pin = await sidebar((el) => ({ text: el.pinned ? 'pin' : 'auto', pinned: el.pinned }));
   check('unpinned lights "auto"', pin.text === 'auto', pin.text);
 
   // Auto-hide: Enter still dismisses (the old behavior must not regress).
@@ -172,10 +166,9 @@ async function main() {
   // Now pin it.
   await page.keyboard.press('Control+Alt+w');
   await sleep(600);
-  await sidebar((el, rr) => [...rr.querySelectorAll('.mode-row .mode-btn.seg')].find((x) => x.textContent.includes('pin')).click());
+  await setClosing('pin');
   await sleep(400);
-  const pinnedText = await sidebar((el, rr) =>
-    [...rr.querySelectorAll('.mode-row .mode-btn.seg')].find((x) => x.textContent.includes('pin')).querySelector('span.on').textContent.trim());
+  const pinnedText = await sidebar((el) => (el.pinned ? 'pin' : 'auto'));
   check('pinned lights "pin"', pinnedText === 'pin', pinnedText);
 
   await page.keyboard.press('ArrowDown');

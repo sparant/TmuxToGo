@@ -825,7 +825,7 @@ async function lookUntil(page, pred, ms = 3000) {
   }
   return l;
 }
-const SWITCHES = (l) => l.segs.some((s) => s === 'floatmount') && l.segs.some((s) => s === 'pinauto');
+const SWITCHES = (l) => l.segs.some((s) => s === 'floatmount');
 const NO_SWITCHES = (l) => !l.segs.some((s) => /float|mount|pin|auto/.test(s)) && l.segs.length === 1;
 // Write the shared float/pin settings, as the page's own switches would.
 const saveSettings = (page, v) => page.evaluate(async (v) => {

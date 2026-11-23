@@ -444,7 +444,8 @@ const clearLights = () => {
     // the list — exactly the two rows this beat exists to show.
     await page.locator('webtmux-sidebar h3.clip-h').hover();
     await sleep(1600);
-    await page.locator('webtmux-sidebar .mode-row .mode-btn.seg', { hasText: 'pin' }).click();
+    // The header has no pin switch any more (worklist 123): pin through the Closing setting.
+    await page.evaluate(async () => (await import('/js/settings-registry.js')).settings.set('sidebar.pinned', 'pin'));
     await sleep(1200);
 
     await rows.nth(0).click();                  // buffer 1 -> the clipboard
@@ -464,9 +465,9 @@ const clearLights = () => {
     await sleep(2600);
   }, async () => {
     try { tmux(`send-keys -t scratch:shell C-u`); } catch {}
-    await page.evaluate(() => {
+    await page.evaluate(async () => {
       const cs = document.querySelector('webtmux-sidebar');
-      if (cs.pinned) cs.togglePin();            // pinned is SHARED state — don't leak it
+      if (cs.pinned) (await import('/js/settings-registry.js')).settings.set('sidebar.pinned', 'auto');   // pinned is SHARED state — don't leak it
       cs.collapsed = true;
     });
     await sleep(600);

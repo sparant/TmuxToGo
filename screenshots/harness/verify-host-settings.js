@@ -147,8 +147,7 @@ const BREAKS = {
   ]],
   push: ['/js/host-bridge.js', [["post({ type: 'settings', settings: snap });", '/* BREAK=push */']]],
   sidebar: ['/js/components/sidebar.js', [
-    ["settings.set('sidebar.overlay', this.overlay ? 'mount' : 'float');", "stateStore.patchSection('sidebar', { overlay: !this.overlay });"],
-    ["settings.set('sidebar.pinned', this.pinned ? 'auto' : 'pin');", "stateStore.patchSection('sidebar', { pinned: !this.pinned });"],
+    ["settings.set('sidebar.overlay', toMount ? 'mount' : 'float');", "stateStore.patchSection('sidebar', { overlay: toMount });"],
     ["settings.set('sidebar.tree', this.treeView ? 'session' : 'all');", "stateStore.patchSection('sidebar', { tree: !this.treeView });"],
     ["settings.set('sidebar.bottomBar', this.bottomBar ? 'side' : 'bottom');",
       "stateStore.patchSection('look', { 'webtmux-bottom-bar': this.bottomBar ? null : '1' }), window.dispatchEvent(new CustomEvent('webtmux-bottom-bar', { detail: { on: !this.bottomBar } }));"],
@@ -339,7 +338,7 @@ async function exposeClosedPart(browser, errors) {
     const n0 = (await calls(page)).length;
     await pressHeader(page, group, text);
     const pushedPage = await pushedValue(page, id, value);
-    const byPage = (await calls(page)).slice(n0);
+    const byPage = (await calls(page)).slice(n0).filter((c) => c.id === id);
     const storePage = await storeExpose(page);
     await cmd(page, 'setSetting', { id, value: reset });
     await pushedValue(page, id, reset);
@@ -509,7 +508,7 @@ async function noHostPart(browser, errors) {
 // ---- sidebar (subplan 03) ----------------------------------------------------------
 
 // The windows sidebar as drawn: its switches (segmented buttons, text squashed:
-// 'sessionall', 'floatmount', 'pinauto', 'sidebottom'), the hint, the rows.
+// 'sessionall', 'floatmount', 'sidebottom'), the hint, the rows.
 const sbView = (page) => page.evaluate(async () => {
   const look = (await import('/js/state-store.js')).stateStore.section('look');
   const sb = window.splitManager?.sidebar;
@@ -546,7 +545,7 @@ async function onePath(page, label, what, id, value, reset, press, readWrite) {
   const n0 = (await calls(page)).length;
   const pressed = await press();
   const pushedPage = await pushedValue(page, id, value);
-  const byPage = (await calls(page)).slice(n0);
+  const byPage = (await calls(page)).slice(n0).filter((c) => c.id === id);
   const wPage = await readWrite();
   await cmd(page, 'setSetting', { id, value: reset });
   await pushedValue(page, id, reset);
@@ -579,7 +578,7 @@ async function sidebarDeskPart(browser, errors) {
     === JSON.stringify([['sidebar.tree', 'choice', 'shared', true], ['sidebar.overlay', 'choice', 'shared', true], ['sidebar.pinned', 'choice', 'shared', true],
       ['sidebar.bottomBar', 'choice', 'device', true], ['sidebar.newSession', 'action', 'tmux', true], ['sidebar.clipboardEntries', 'range', 'shared', true]]), JSON.stringify(snap?.entries?.filter((e) => e.group === 'sidebar')));
   const v0 = await sbView(page);
-  check(`${label}: every switch is drawn`, ['sessionall', 'floatmount', 'pinauto', 'sidebottom'].every((x) => v0.segs.includes(x)) && v0.hint, JSON.stringify(v0));
+  check(`${label}: every switch is drawn`, ['sessionall', 'floatmount', 'sidebottom'].every((x) => v0.segs.includes(x)) && v0.hint, JSON.stringify(v0));
 
   // setSetting('sidebar.tree', 'all') lists every session with its windows.
   const okTree = await cmd(page, 'setSetting', { id: 'sidebar.tree', value: 'all' });
@@ -593,9 +592,18 @@ async function sidebarDeskPart(browser, errors) {
   const sec = () => storeSection(page, 'sidebar');
   await onePath(page, label, 'the session|all switch', 'sidebar.tree', 'all', 'session', () => pressSeg(page, 'sessionall'), sec);
   await onePath(page, label, 'the float|mount switch', 'sidebar.overlay', 'mount', 'float', () => pressSeg(page, 'floatmount'), sec);
-  await onePath(page, label, 'the pin|auto switch', 'sidebar.pinned', 'auto', 'pin', () => pressSeg(page, 'pinauto'), sec);
   const mounted = await sbView(page);
-  check(`${label}: … and the sidebar follows (mount, auto hide)`, !mounted.overlay && !mounted.pinned, JSON.stringify(mounted));
+  check(`${label}: … and the sidebar follows (mount)`, !mounted.overlay, JSON.stringify(mounted));
+  // The float|mount switch also sets the closing default: mount pins, float auto hides.
+  await cmd(page, 'setSetting', { id: 'sidebar.overlay', value: 'float' });
+  await cmd(page, 'setSetting', { id: 'sidebar.pinned', value: 'auto' });
+  await sleep(250);
+  await pressSeg(page, 'floatmount');
+  const mp = await until(async () => { const v = await sbView(page); return !v.overlay && v.pinned ? v : null; });
+  check(`${label}: the float|mount switch to mount also pins the panel`, !!mp, JSON.stringify(await sbView(page)));
+  await pressSeg(page, 'floatmount');
+  const fa = await until(async () => { const v = await sbView(page); return v.overlay && !v.pinned ? v : null; });
+  check(`${label}: … and back to float also sets auto hide`, !!fa, JSON.stringify(await sbView(page)));
   for (const [id, v] of [['sidebar.tree', 'session'], ['sidebar.overlay', 'float'], ['sidebar.pinned', 'pin']]) await cmd(page, 'setSetting', { id, value: v });
 
   // A change in a second device on the same view profile is pushed (a hosted page, as this
@@ -617,7 +625,7 @@ async function sidebarDeskPart(browser, errors) {
   await setProfile(page, DESK_HOST);
   await sleep(500);
   const back = await sbView(page);
-  check(`${label}: hostSettings [] draws every switch again`, ['sessionall', 'floatmount', 'pinauto', 'sidebottom'].every((x) => back.segs.includes(x)), JSON.stringify(back.segs));
+  check(`${label}: hostSettings [] draws every switch again`, ['sessionall', 'floatmount', 'sidebottom'].every((x) => back.segs.includes(x)), JSON.stringify(back.segs));
   await ctx.close();
 }
 
@@ -652,7 +660,7 @@ async function sidebarBookPart(browser, errors) {
   await pushedValue(page, 'sidebar.tree', 'session');
   const n0 = (await calls(page)).length;
   const pressed = await pressSeg(page, 'sessionall');
-  const byPage = (await calls(page)).slice(n0);
+  const byPage = (await calls(page)).slice(n0).filter((c) => c.id === id);
   check(`${label}: a press on the page's session|all switch is pushed, through settings.set`,
     pressed && !!(await pushedValue(page, 'sidebar.tree', 'all')) && byPage.length === 1 && byPage[0].strict === false, JSON.stringify(byPage));
 
@@ -718,7 +726,7 @@ async function sidebarNoHostPart(browser, errors) {
   await sleep(500);
   const v = await sbView(page);
   check(`${label}: every switch and the hint drawn as before`,
-    JSON.stringify(v.segs) === JSON.stringify(['sessionall', 'floatmount', 'pinauto', 'sidebottom']) && v.hint, JSON.stringify(v));
+    JSON.stringify(v.segs) === JSON.stringify(['sessionall', 'floatmount', 'sidebottom']) && v.hint, JSON.stringify(v));
   const ov0 = v.overlay;
   const n0 = (await calls(page)).length;
   await pressSeg(page, 'floatmount');

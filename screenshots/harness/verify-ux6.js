@@ -229,10 +229,10 @@ async function main() {
       closeInSidebar: [...rr.querySelectorAll('button')].some((b) => /Close this (view|region)/.test(b.textContent)),
     };
   });
-  check('all three panel toggles are in the row', pair.count === 3, `${pair.count} buttons`);
-  check('and they share one line', pair.count === 3 && pair.tops.every((t) => Math.abs(t - pair.tops[0]) < 2),
+  check('both panel toggles are in the row', pair.count === 2, `${pair.count} buttons`);
+  check('and they share one line', pair.count === 2 && pair.tops.every((t) => Math.abs(t - pair.tops[0]) < 2),
     JSON.stringify(pair.tops));
-  check('each names both options', pair.texts.join(' / ') === 'session|all / float|mount / pin|auto',
+  check('each names both options', pair.texts.join(' / ') === 'session|all / float|mount',
     pair.texts.join(' / '));
   check('and lights exactly one', pair.lit.every((n) => n === 1), JSON.stringify(pair.lit));
   check('the sidebar has no close-view button (the view header has it)', pair.closeInSidebar === false);
