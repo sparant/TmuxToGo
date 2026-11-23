@@ -13,7 +13,7 @@
 //     the menu then offers Unpin; Kill asks first (No keeps the window); a tap on the
 //     row's body arms the row and a second tap selects (tap-arm.js); a session tab's
 //     "⋯" offers Rename and Kill;
-//   • clipboard: a buffer row's "⋯" removes that buffer (from tmux too); a tap on a
+//   • clipboard: a ring row's "⋯" offers Pin, Next copy here and Clear (Clear empties the slot in tmux too); a tap on a
 //     row's body still focuses it;
 //   • Pinned bar tile: the "⋯" in the label, its 44 px target reaching up into the
 //     frame; the hover cluster never shows; Float in a corner, then (from the corner
@@ -303,11 +303,11 @@ async function touchPart(browser) {
     await tap(cdp, alpha.more);
     await sleep(400);
     menu = await t.menu('sidebar');
-    check('touch clipboard: menu "Remove this buffer"', !!menu && menu.includes('!Remove this buffer'), JSON.stringify(menu));
-    await tap(cdp, await t.item('sidebar', 'Remove this buffer'));
+    check('touch clipboard: the ring row\'s menu offers Pin, Next copy here and Clear', !!menu && menu.includes('Pin') && menu.includes('Next copy here') && menu.includes('!Clear'), JSON.stringify(menu));
+    await tap(cdp, await t.item('sidebar', 'Clear'));
     const gone = await until(() => bufRow('touch-actions-alpha'), (v) => !v, 4000);
     const inTmux = tmux('list-buffers', '-F', '#{buffer_sample}').includes('touch-actions-alpha');
-    check('touch clipboard: it removes the buffer, from tmux too', !gone && !inTmux);
+    check('touch clipboard: Clear empties the slot, in tmux too', !gone && !inTmux);
   }
   const bravo = await bufRow('touch-actions-bravo');
   if (bravo) { await tap(cdp, { x: bravo.left + 30, y: bravo.y }); await sleep(400); await tap(cdp, { x: bravo.left + 30, y: bravo.y }); }
