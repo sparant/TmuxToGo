@@ -120,3 +120,9 @@ test('selectTapAction: a tap on an item always selects; elsewhere ends a hold', 
   assert.equal(selectTapAction({ current: 'a', more: true }), 'cancel-pass');
   assert.equal(selectTapAction({ more: true }), 'pass');
 });
+
+import { selectsOnTap } from '../resources/js/tap-hover.js';
+test('selectsOnTap: window rows, session tabs and Captures rows select on tap', () => {
+  for (const k of ['w\nmain\n@1', 's\nmain', 'm\nmk-3', 'm\ncap:2']) assert.equal(selectsOnTap(k), true, k);
+  for (const k of ['p\nnew', 'b\n4', '', undefined]) assert.equal(selectsOnTap(k), false, String(k));
+});

@@ -20,6 +20,7 @@ import { Tip, TIP_CSS } from '../tooltip.js';
 import { ConfirmPopup, CONFIRM_CSS } from '../confirm-popup.js';
 import { ItemMenu, ITEM_MENU_CSS } from '../item-menu.js';
 import { TapArm } from '../tap-arm.js';
+import { selectsOnTap } from '../tap-hover.js';
 import { bindDoubleTap } from '../double-tap.js';
 import { bindGrip } from '../touch-drag.js';
 import { pointerOrigin } from '../pointer-origin.js';
@@ -1066,9 +1067,9 @@ class WebtmuxSidebar extends LitElement {
       onConfirm: (key, el) => this._onArmConfirm(key, el),
       onDisarm: (key) => this._onDisarm(key),
       elementFor: (key) => this._armEl(key),
-      // Window rows and session tabs: a tap selects at once, a touch-and-hold is the
-      // hover (tap-hover.js). The rest (+, buffers, marks) keep tap to arm, tap to confirm.
-      selectOnTap: (key) => key.startsWith('w\n') || key.startsWith('s\n'),
+      // Window rows, session tabs and Captures rows: a tap selects at once, a touch-and-hold
+      // is the hover (tap-hover.js selectsOnTap). The rest (+, buffers) keep tap to arm, tap to confirm.
+      selectOnTap: selectsOnTap,
     });
     // Collapsed is per-client viewport state (a reload restores YOUR collapse, it
     // must not leak to other browsers) → ClientStore, not the shared blob. With no
@@ -1923,7 +1924,7 @@ class WebtmuxSidebar extends LitElement {
     if (kind === 'w') return `${name}\n\nPreview — tap to switch${this.full ? ' (and close the list)' : ''}, ${off} · ${more} · drag the dots to move it`;
     if (kind === 's') return `session ${a}\n\nTap to switch to it, ${off} · × and "⋯" act on it · drag the dots to move it`;
     if (kind === 'p') return `${name}\n\nSelect again to open a new window with this command, ${off} · "⋯" to edit`;
-    if (kind === 'm') return `${name}\n\nPreview — select again to keep it, ${off} · × and "⋯" act on it`;
+    if (kind === 'm') return `${name}\n\nPreview — tap to keep it, ${off} · slide to preview the next · × and "⋯" act on it`;
     return `${name}\n\nPreview — select again to put it on the clipboard, ${off} · × and "⋯" act on it`;
   }
 
