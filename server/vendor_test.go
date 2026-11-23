@@ -34,7 +34,16 @@ func TestEveryVendoredLibraryIsServed(t *testing.T) {
 		r := httptest.NewRequest(http.MethodGet, "/box/"+p, nil)
 		r.Host = "127.0.0.1:4000"
 		w := httptest.NewRecorder()
-		h.ServeHTTP(w, r)
+		func() {
+			// A path with no route falls through to the index handler, which this bare
+			// server cannot render: that is a failure of the route, not a crash.
+			defer func() {
+				if e := recover(); e != nil {
+					t.Errorf("GET %s fell through to the index page handler: %v", p, e)
+				}
+			}()
+			h.ServeHTTP(w, r)
+		}()
 		if w.Code != http.StatusOK {
 			t.Errorf("GET %s: %d, want 200", p, w.Code)
 		}
