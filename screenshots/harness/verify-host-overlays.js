@@ -144,7 +144,9 @@ async function partA(browser, errors) {
 
   // On and off.
   check('A: setExpose(true) answers true', (await cmd(page, 'setExpose', true)) === true);
-  let s = await stateUntil(page, (st) => st.exposeOpen === true);
+  // Exposé reports its windows a moment after it opens (count 0, then the list); wait for the
+  // list so that report does not land in the "changes nothing" window below.
+  let s = await stateUntil(page, (st) => st.exposeOpen === true && st.exposeFilter?.count > 0);
   await sleep(400);
   let E = await exposeLook(page);
   check('A: Exposé is open on screen and the state says exposeOpen true', E.open && !!E.box && s?.exposeOpen === true, JSON.stringify({ box: E.box, s: s?.exposeOpen }));
