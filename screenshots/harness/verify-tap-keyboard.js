@@ -62,7 +62,9 @@ async function newPage(browser, arg, errors) {
   await sleep(3500);
   return { ctx, page };
 }
-const send = (text) => { tmux('send-keys', '-t', 'dev:tapkb', text, 'Enter'); };
+// A tap while the program tracks the mouse types mouse reports (\e[M...) into the shell's
+// line, so C-c first: the command runs from a clean prompt, not behind that junk.
+const send = (text) => { tmux('send-keys', '-t', 'dev:tapkb', 'C-c'); tmux('send-keys', '-t', 'dev:tapkb', text, 'Enter'); };
 
 async function flagged(browser, errors) {
   const { ctx, page } = await newPage(browser, { tapKeyboard: true }, errors);
