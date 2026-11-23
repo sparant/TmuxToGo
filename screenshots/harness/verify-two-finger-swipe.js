@@ -77,6 +77,17 @@ const pull = () => page.evaluate(() => {
   const m = /translateY\((-?[\d.]+)px\)/.exec(window.splitManager.focusedUnit.terminalEl.style.transform || '');
   return m ? parseFloat(m[1]) : 0;
 });
+const stripUp = () => page.evaluate(() => !!document.querySelector('.wt-feed'));
+// The strip's offset now: y (px), base (where its window sits at rest: -index*pageH of the live
+// window), last (the last window's rest position), null with no strip.
+const stripY = () => page.evaluate(() => {
+  const el = document.querySelector('.wt-feed-strip');
+  if (!el) return null;
+  const u = window.splitManager.focusedUnit;
+  const H = u.terminalEl.getBoundingClientRect().height;
+  const l = u.layout, i = l.windows.findIndex((w) => w.id === l.activeWindowId);
+  return { y: new DOMMatrix(getComputedStyle(el).transform).m42, base: -i * H, last: -(l.windows.length - 1) * H };
+});
 const selectWindow = async (name) => {
   tmux('select-window', '-t', `dev:${name}`);
   await waitFor(async () => (await activeName()) === name, 4000);
@@ -103,6 +114,12 @@ async function swipeV(cx, y0, y1, steps = 10, gap = 25) {
   for (let i = 1; i <= steps; i++) { await moveV(cx, y0 + ((y1 - y0) * i) / steps); await sleep(gap); }
   await up();
   await sleep(500);
+}
+// A fast swipe: `steps` moves `gap` ms apart, then the lift.
+async function flickV(cx, y0, y1, steps = 8, gap = 3) {
+  await down(cx, y0);
+  for (let i = 1; i <= steps; i++) { await moveV(cx, y0 + ((y1 - y0) * i) / steps); await sleep(gap); }
+  await up();
 }
 async function swipeH(cx0, cx1, y, steps = 10, gap = 25) {
   await down(cx0, y);
@@ -149,68 +166,66 @@ async function main() {
     !!hello && hello.features.includes('twoFingerSwipe') && hello.commands.includes('windowStep'));
   check('the profile echo carries twoFingerSwipe: true', hello?.profile?.twoFingerSwipe === true);
 
-  // 2. the feed in session order
+  // 2. the feed in session order: the strip settles, then the real window is selected
+  const settled = async (name, ms = 4000) => waitFor(async () => (await activeName()) === name && (await tmuxActive()) === name && !(await stripUp()), ms, 100);
   await selectWindow('build');
   await captures();
-  await swipeV(cx, cy + 90, cy - 90);          // 180 px up: one step (a step is H/3)
-  check('two fingers up: the next window in the session (build -> server)', (await activeName()) === order[2] && (await tmuxActive()) === order[2],
+  await swipeV(cx, cy + 90, cy - 90);          // 180 px up
+  check('two fingers up: the next window in the session (build -> server)', !!(await settled(order[2])),
     `${await activeName()} / tmux ${await tmuxActive()}`);
   await captures();
   await swipeV(cx, cy - 90, cy + 90);
-  check('two fingers down: the previous window (server -> build)', (await activeName()) === order[1], await activeName());
+  check('two fingers down: the previous window (server -> build)', !!(await settled(order[1])), await activeName());
   await captures();
-  await swipeV(cx, cy - 100, cy + 100 + 250, 14);   // far enough for two steps down
-  check('a longer swipe passes more than one window (build -> editor is the first; clamps there)', (await activeName()) === order[0], await activeName());
+  await swipeV(cx, cy - 100, cy + 100 + 250, 14);   // 450 px down
+  check('a longer swipe down lands on the first window (build -> editor; clamps there)', !!(await settled(order[0])), await activeName());
   await selectWindow('editor');
   await captures();
-  await swipeV(cx, 655, 25, 16);   // the terminal's height up: three steps
-  check('a swipe of the terminal\'s height steps three windows (editor -> tests)', (await activeName()) === order[3], await activeName());
+  // A flick: fast events, short travel, speed carries it on through several windows.
+  const visited = new Set();
+  const watch = setInterval(() => { try { visited.add(tmuxActive()); } catch (e) {} }, 25);
+  await flickV(cx, cy + 120, cy - 120, 8, 3);
+  const flicked = await waitFor(async () => (await stripUp()) ? false : await tmuxActive(), 5000, 100);
+  clearInterval(watch);
+  check('a flick passes through several windows (editor -> server or tests)', flicked === order[2] || flicked === order[3], String(flicked));
+  check('…and only the window it stopped on was selected in tmux', [...visited].every((n) => n === 'editor' || n === flicked), JSON.stringify([...visited]));
   check('no horizontal message came of vertical swipes', (await swipeMsgs()).length === 0);
 
-  // 3. previews while moving, the real window on rest and on lift
+  // 3. the strip follows the fingers 1:1, the real terminal waits
   await selectWindow('build');
   await captures();
   const startId = await activeId();
+  const screenBefore = await screenText();
   await down(cx, cy + 80);
   for (let i = 1; i <= 8; i++) { await moveV(cx, cy + 80 - i * 20); await sleep(10); }   // 160 px up
-  await sleep(60);   // under the rest time (300 ms)
-  const during = await screenText();
-  check('while moving: the terminal shows the passed window (server\'s log lines)', /INFO|WARN|DEBUG|ERROR/.test(during) && !/compile/.test(during.split('\n').slice(0, 3).join('')), JSON.stringify(during.slice(0, 80)));
-  check('…with tmux still on the window it started on', (await tmuxActive()) === 'build' && (await activeId()) === startId, await tmuxActive());
-  await waitFor(async () => (await tmuxActive()) === 'server', 2500, 50);
-  check('resting on it: the real window is selected with the fingers still down', (await tmuxActive()) === 'server', await tmuxActive());
+  await sleep(60);
+  const y1 = await stripY();
+  check('while moving: a strip of the windows is on screen and follows the fingers 1:1 (160 px)', y1 !== null && Math.abs(y1.y - y1.base - -160) <= 12, JSON.stringify(y1));
+  const pageTxt = await page.evaluate(() => [...document.querySelectorAll('.wt-feed-page')].map((p) => p.innerText.slice(0, 200)).join('|'));
+  check('…its pages show the windows\' captures (the server\'s log lines)', /INFO|WARN|DEBUG|ERROR/.test(pageTxt), JSON.stringify(pageTxt.slice(0, 80)));
+  check('…and the live terminal and tmux stay on the window it started on', (await tmuxActive()) === 'build' && (await activeId()) === startId && (await screenText()) === screenBefore, await tmuxActive());
+  await sleep(700);
+  check('…even with the fingers resting a while: nothing is selected until they lift and the strip settles', (await tmuxActive()) === 'build', await tmuxActive());
   await up();
-  await sleep(400);
-  check('the lift leaves it there', (await activeName()) === 'server', await activeName());
-  // a quick swipe: preview, then the lift selects at once
-  await selectWindow('build');
-  await captures();
-  await down(cx, cy + 80);
-  for (let i = 1; i <= 8; i++) { await moveV(cx, cy + 80 - i * 20); await sleep(10); }
-  await up();
-  await sleep(100);
-  check('lifting before it rests selects the window', await waitFor(async () => (await tmuxActive()) === 'server', 2000, 50) === true, await tmuxActive());
-  await sleep(600);
+  check('after the lift and the settle the real window is selected and the strip is gone', !!(await settled('server', 5000)), await tmuxActive());
 
   // 4. the bounce at the ends
   await selectWindow('tests');
   await captures();
   await down(cx, cy + 80);
   let maxPull = 0;
-  for (let i = 1; i <= 10; i++) { await moveV(cx, cy + 80 - i * 22); await sleep(25); maxPull = Math.min(maxPull, await pull()); }
-  check('at the last window, up pulls the terminal up (a damped overshoot)', maxPull < -3 && maxPull > -40, `${maxPull}px`);
+  for (let i = 1; i <= 10; i++) { await moveV(cx, cy + 80 - i * 22); await sleep(25); const sy = await stripY(); if (sy) maxPull = Math.min(maxPull, sy.y - sy.last); }
+  check('at the last window, up stretches the strip past its end (a damped overshoot)', maxPull < -3 && maxPull > -40, `${maxPull}px`);
   await up();
-  await sleep(500);
-  check('…it springs back and selects nothing', (await pull()) === 0 && (await tmuxActive()) === 'tests', `pull ${await pull()}, ${await tmuxActive()}`);
+  check('…it springs back and selects nothing', !!(await waitFor(async () => !(await stripUp()), 4000, 100)) && (await tmuxActive()) === 'tests', `${await tmuxActive()}`);
   await selectWindow('editor');
   await captures();
   await down(cx, cy - 80);
   maxPull = 0;
-  for (let i = 1; i <= 10; i++) { await moveV(cx, cy - 80 + i * 22); await sleep(25); maxPull = Math.max(maxPull, await pull()); }
-  check('at the first window, down pulls the terminal down', maxPull > 3 && maxPull < 40, `${maxPull}px`);
+  for (let i = 1; i <= 10; i++) { await moveV(cx, cy - 80 + i * 22); await sleep(25); const sy = await stripY(); if (sy) maxPull = Math.max(maxPull, sy.y); }
+  check('at the first window, down stretches the strip past its start', maxPull > 3 && maxPull < 40, `${maxPull}px`);
   await up();
-  await sleep(500);
-  check('…it springs back and selects nothing', (await pull()) === 0 && (await tmuxActive()) === 'editor', `pull ${await pull()}, ${await tmuxActive()}`);
+  check('…it springs back and selects nothing', !!(await waitFor(async () => !(await stripUp()), 4000, 100)) && (await tmuxActive()) === 'editor', `${await tmuxActive()}`);
 
   // 5. horizontal: to the host, nothing moves
   const before = await tmuxActive();
@@ -238,6 +253,27 @@ async function main() {
     sp.length === 1 && sp[0].dir === 'left' && sp[0].where === 'panel', JSON.stringify(sp));
   await page.evaluate((p) => window.webtmuxHost.setProfile(p), PROFILE);
   await sleep(600);
+
+  // 6b. Exposé (and the other panels over the terminal): swipes work there too
+  await selectWindow('build');
+  const nx = (await swipeMsgs()).length;
+  await page.evaluate(() => window.webtmuxHost.command('setExpose', true));
+  await waitFor(() => page.evaluate(() => !!window.splitManager.expose?.open), 4000);
+  await sleep(600);
+  await swipeH(cx + 70, cx - 70, cy);
+  await swipeH(cx - 70, cx + 70, cy);
+  const sx = (await swipeMsgs()).slice(nx);
+  check('over Exposé: a horizontal two-finger swipe is reported, left and right, where: panel',
+    sx.length === 2 && sx[0].dir === 'left' && sx[1].dir === 'right' && sx.every((m) => m.where === 'panel'), JSON.stringify(sx));
+  // one finger in the grid: a drag sends nothing
+  const ny = (await swipeMsgs()).length;
+  await send('touchStart', at(cx, cy + 100, 0, 1));
+  for (let i = 1; i <= 8; i++) { await send('touchMove', at(cx - i * 15, cy + 100, 0, 1)); await sleep(20); }
+  await send('touchEnd', []);
+  await sleep(300);
+  check('over Exposé: one finger sends no swipe', (await swipeMsgs()).length === ny);
+  await page.evaluate(() => window.webtmuxHost.command('setExpose', false));
+  await sleep(500);
 
   // 7. what stays as it was
   await selectWindow('build');

@@ -106,6 +106,19 @@ export class TwoFingerSwipe {
     return Math.abs(d) / dt >= FLICK_SPEED;
   }
 
+  // Signed px/ms along the locked axis over the last FLICK_WINDOW_MS of events (their own
+  // timestamps), 0 with too little to go on.
+  velocity() {
+    const s = this.samples;
+    if (s.length < 2 || !this.axis) return 0;
+    const end = s[s.length - 1];
+    let first = end;
+    for (let i = s.length - 2; i >= 0 && end.t - s[i].t <= FLICK_WINDOW_MS; i--) first = s[i];
+    const dt = end.t - first.t;
+    if (dt <= 0) return 0;
+    return ((this.axis === 'v' ? end.y - first.y : end.x - first.x)) / dt;
+  }
+
   _result(kind, size) {
     const m = this.last;
     const dx = m.x - this.m0.x, dy = m.y - this.m0.y;
@@ -115,7 +128,7 @@ export class TwoFingerSwipe {
     let steps = stepsFor(travel, v ? size.h : size.w);
     if (!steps && flick && Math.abs(travel) > 0) steps = Math.sign(travel);
     const dir = v ? (travel < 0 ? 'up' : 'down') : (travel < 0 ? 'left' : 'right');
-    return { kind, axis: this.axis, dir, steps, travel, flick };
+    return { kind, axis: this.axis, dir, steps, travel, flick, velocity: this.velocity() };
   }
 
   move(points, t = 0, size = { w: 1, h: 1 }) {
@@ -144,4 +157,48 @@ export class TwoFingerSwipe {
     this.reset();
     return out;
   }
+}
+
+// ---- the vertical feed as one tall page --------------------------------------------
+//
+// The session's windows are stacked on a strip, one page (the terminal's height) each. The
+// strip follows the fingers 1:1 (`y`, px, 0 = the first window at the top, -(n-1)*pageH = the
+// last), keeps moving after a flick, and snaps to a window. All pure here; the DOM is
+// swipe-strip.js.
+
+// How far a release keeps travelling: velocity (px/ms, from the events' timestamps) times this.
+export const FLING_MS = 250;
+// The animation to the snapped window: distance over speed, kept within these bounds, ms.
+export const SETTLE_MIN_MS = 180;
+export const SETTLE_MAX_MS = 600;
+
+// Where the strip is drawn for a raw position `y`: inside its ends as is, past them damped
+// (the overshoot springs back on release).
+export function rubber(y, count, pageH) {
+  const min = -Math.max(0, count - 1) * pageH;
+  if (y > 0) return overshoot(y);
+  if (y < min) return min + overshoot(y - min);
+  return y;
+}
+
+// The window the strip snaps to on release. `y0` is where the gesture began (a window's
+// position, or mid-travel when it caught a moving strip), `y` the raw position now and
+// `velocity` the release speed along y. The window nearest the projected rest wins; a drag
+// past COMMIT_PX that would land back where it began goes one window the way it was dragged.
+export function settleIndex({ y0, y, velocity = 0, pageH, count }) {
+  if (!(count > 0) || !(pageH > 0)) return 0;
+  const last = count - 1;
+  const clamp = (i) => Math.max(0, Math.min(last, i));
+  const start = clamp(Math.round(-y0 / pageH));
+  let idx = clamp(Math.round(-(y + velocity * FLING_MS) / pageH));
+  const moved = y - y0;
+  if (idx === start && Math.abs(moved) >= COMMIT_PX) idx = clamp(start + (moved < 0 ? 1 : -1));
+  return idx;
+}
+
+// How long the animation from `y` to the window at `idx` takes.
+export function settleMs(y, idx, pageH, velocity = 0) {
+  const dist = Math.abs(-idx * pageH - y);
+  const speed = Math.max(Math.abs(velocity), 0.8);
+  return Math.round(Math.max(SETTLE_MIN_MS, Math.min(SETTLE_MAX_MS, dist / speed)));
 }

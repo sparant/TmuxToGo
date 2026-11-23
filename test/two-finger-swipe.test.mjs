@@ -140,3 +140,62 @@ test('the overshoot is damped and capped', () => {
   assert.ok(overshoot(5000) <= BOUNCE_MAX_PX);
   assert.ok(overshoot(-100) < 0);
 });
+
+// ---- the feed as one tall page ------------------------------------------------
+
+import { rubber, settleIndex, settleMs, FLING_MS, SETTLE_MIN_MS, SETTLE_MAX_MS } from '../resources/js/two-finger-swipe.js';
+
+test('rubber: inside the ends as is, past them damped and capped', () => {
+  assert.equal(rubber(-300, 4, 600), -300);
+  assert.equal(rubber(0, 4, 600), 0);
+  assert.ok(rubber(200, 4, 600) > 0 && rubber(200, 4, 600) <= BOUNCE_MAX_PX);
+  const min = -3 * 600;
+  assert.ok(rubber(min - 200, 4, 600) < min && rubber(min - 200, 4, 600) >= min - BOUNCE_MAX_PX);
+  assert.equal(rubber(5, 1, 600) > 0, true, 'a single window bounces both ways');
+  assert.ok(rubber(-5, 1, 600) < 0);
+});
+
+test('settle: a slow drag snaps to the nearest window, a drag past 60 px still goes one', () => {
+  const base = { pageH: 600, count: 4 };
+  assert.equal(settleIndex({ ...base, y0: 0, y: -40 }), 0);
+  assert.equal(settleIndex({ ...base, y0: 0, y: -80 }), 1, 'past 60 px: one window');
+  assert.equal(settleIndex({ ...base, y0: -600, y: -600 + 80 }), 0);
+  assert.equal(settleIndex({ ...base, y0: 0, y: -350 }), 1, 'more than half a page');
+  assert.equal(settleIndex({ ...base, y0: 0, y: -910 }), 2, 'one and a half pages and then some');
+});
+
+test('settle: a flick keeps moving, through several windows, and stops at the ends', () => {
+  const base = { pageH: 600, count: 5, y0: 0 };
+  assert.equal(settleIndex({ ...base, y: -120, velocity: -3 }), 1);
+  assert.equal(settleIndex({ ...base, y: -120, velocity: -6 }), Math.round((120 + 6 * FLING_MS) / 600));
+  assert.equal(settleIndex({ ...base, y: -120, velocity: -6 }), 3);
+  assert.equal(settleIndex({ ...base, y: -120, velocity: -40 }), 4, 'stops at the last window');
+  assert.equal(settleIndex({ ...base, y0: -1200, y: -1100, velocity: 40 }), 0, 'and at the first');
+  assert.equal(settleIndex({ ...base, y: -20, velocity: -0.05 }), 0, 'a touch of speed does not move it');
+});
+
+test('settle: a strip caught mid-travel snaps from where it is', () => {
+  assert.equal(settleIndex({ pageH: 600, count: 4, y0: -250, y: -280 }), 0, 'nearest to y0 is window 0; 30 px is under the commit');
+  assert.equal(settleIndex({ pageH: 600, count: 4, y0: -450, y: -450 }), 1);
+});
+
+test('settle degenerate sizes', () => {
+  assert.equal(settleIndex({ y0: 0, y: -100, pageH: 0, count: 3 }), 0);
+  assert.equal(settleIndex({ y0: 0, y: -100, pageH: 600, count: 0 }), 0);
+  assert.equal(settleIndex({ y0: 0, y: -100, pageH: 600, count: 1 }), 0);
+});
+
+test('settleMs: distance over speed, bounded', () => {
+  assert.equal(settleMs(-600, 1, 600), SETTLE_MIN_MS);
+  assert.equal(settleMs(0, 3, 600, 0), SETTLE_MAX_MS);
+  const m = settleMs(-300, 1, 600, -1);
+  assert.ok(m >= SETTLE_MIN_MS && m <= SETTLE_MAX_MS);
+});
+
+test('the recognizer reports a velocity from the timestamps', () => {
+  const g = new TwoFingerSwipe();
+  g.start(two(100, 300), 0);
+  g.move(two(100, 270), 10, SIZE);
+  const r = g.move(two(100, 230), 20, SIZE);
+  assert.ok(Math.abs(r.velocity - -3.5) < 1e-9, String(r.velocity));   // (230 - 300) px over the 20 ms since the start
+});

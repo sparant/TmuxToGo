@@ -40,7 +40,8 @@ import { TouchScroll, FingerRoute } from './touch-scroll.js';
 import { LiveButton } from './back-to-live.js';
 import { CaptureButton } from './capture-button.js';
 import { TwoFingerGesture, PINCH_STEP_PX } from './terminal-pan.js';
-import { TwoFingerSwipe, stepsFor, feedTarget, feedStart, overshoot, REST_MS } from './two-finger-swipe.js';
+import { TwoFingerSwipe, feedTarget, feedStart, overshoot, REST_MS } from './two-finger-swipe.js';
+import { SwipeStrip } from './swipe-strip.js';
 import { PanView } from './pan-chip.js';
 import { HOLD_MS, movedPastSlop, wordAt, touchFlushBand } from './touch-select.js';
 import { touchBubble, isCoarsePointer } from './touch-bubble.js';
@@ -828,7 +829,7 @@ export class TerminalUnit {
         // cropped window to pan; a pinch stays a pinch.
         if (swipesOn() && pan.kind !== 'pinch') {
           const r = swiper.move(pts(e), e.timeStamp, swipeSize());
-          if (r?.kind === 'swipe' && r.axis === 'v') this._swipeFeedMove(r, swipeSize());
+          if (r?.kind === 'swipe' && r.axis === 'v') this._swipeFeedMove(r);
           return;
         }
         if (g?.kind === 'pan' && !this._pan?.panBy(g.dx, g.dy)) this._panPage(-g.dx, -g.dy);
@@ -905,7 +906,7 @@ export class TerminalUnit {
         // The lift ends a swipe (a cancelled touch abandons it).
         const r = swiper.end(swipeSize());
         if (r && e && e.type === 'touchend' && swipesOn()) {
-          if (r.axis === 'v') this._swipeFeedEnd(r, swipeSize());
+          if (r.axis === 'v') this._swipeFeedEnd(r);
           else if (r.steps) this.manager?.requestSwipe?.(r.dir, 'terminal');
         } else this._swipeAbort();
       }
@@ -1219,71 +1220,50 @@ export class TerminalUnit {
 
   // ---- two-finger swipes: the feed of windows -----------------------------------
   //
-  // Up is the next window and down the previous one, in the session's own (tmux's
-  // next/previous) order, one step per third of the terminal's height. Each window
-  // passed shows as its capture (paintOptimistic) over a held terminal; the real
-  // window is selected when the fingers rest (a display choice) or lift. At the first
-  // or last window the terminal is pulled a damped distance and springs back; nothing
-  // is selected for it.
-  _swipeFeedMove(r, size) {
+  // The session's windows are stacked on one tall strip drawn over the terminal
+  // (swipe-strip.js): it follows the two fingers 1:1, keeps moving after a flick and snaps
+  // to a window; at the first or last window it stretches a little and springs back. The live
+  // terminal is not touched meanwhile: once the strip has settled for REST_MS (a display
+  // choice) the window it stopped on is selected for real and the strip goes. A new swipe in
+  // that moment takes hold of the strip where it is, so flicks run through several windows
+  // without rendering each one. Up is the next window.
+  _swipeFeedMove(r) {
     let f = this._sf;
     if (!f) {
-      const { ids, from } = feedStart(this.layout?.windows, this.layout?.activeWindowId);
-      f = this._sf = { ids, sel: from, shown: from, base: 0, held: false, timer: null, none: from < 0 };
+      const windows = this.layout?.windows || [];
+      const start = windows.findIndex((w) => w.id === this.layout?.activeWindowId);
+      if (start < 0) { this._sf = { none: true }; return; }
+      f = this._sf = { none: false, strip: new SwipeStrip({ host: this.terminalEl, windows, cache: this.captureCache, live: this.terminal, start }), began: false, timer: null };
     }
     if (f.none) return;
-    const travel = r.travel - f.base;
-    // Up is next: negative travel counts forward.
-    const steps = -stepsFor(travel, size.h);
-    const t = feedTarget(f.ids.length, f.sel, steps);
-    this._swipeBounce(t.bounced !== 0 ? Math.sign(travel) * Math.max(0, Math.abs(travel) - 60) : 0);
     clearTimeout(f.timer); f.timer = null;
-    if (t.index !== f.shown) {
-      if (!f.held) { this.beginPreviewHold(); f.held = true; }
-      f.shown = t.index;
-      this.paintOptimistic(f.ids[t.index]);
-    }
-    // Resting on a window shows its real terminal; the finger is still down.
-    if (f.shown !== f.sel) {
-      f.timer = setTimeout(() => {
-        f.timer = null;
-        if (this._sf !== f || f.shown === f.sel) return;
-        this.selectWindow(f.ids[f.shown]);
-        this.endPreviewHold({ restore: false });
-        f.held = false; f.sel = f.shown; f.base = r.travel;
-      }, REST_MS);
-    }
+    if (!f.began) { f.strip.begin(); f.began = true; }
+    f.strip.move(r.travel);
   }
 
-  _swipeFeedEnd(r, size) {
+  _swipeFeedEnd(r) {
     const f = this._sf;
-    this._sf = null;
-    this._swipeBounce(0);
-    if (!f) return;
-    clearTimeout(f.timer);
-    if (f.none) return;
-    const travel = r.travel - f.base;
-    let steps = -stepsFor(travel, size.h);
-    if (!steps && r.flick && travel) steps = travel < 0 ? 1 : -1;
-    const t = feedTarget(f.ids.length, f.sel, steps);
-    if (t.index >= 0 && t.index !== f.sel) {
-      this.selectWindow(f.ids[t.index]);
-      if (f.held) this.endPreviewHold({ restore: false });
-    } else if (f.held) {
-      // Back where it was: the real terminal again.
-      this.paintOptimistic(f.ids[f.sel]);
-      this.endPreviewHold({ restore: true });
-    }
+    if (!f || f.none) { this._sf = null; return; }
+    f.began = false;
+    f.strip.release(r.velocity || 0, (idx) => {
+      f.timer = setTimeout(() => this._swipeCommit(f, idx), REST_MS);
+    });
   }
 
-  // The gesture was cancelled or never committed: give the real terminal back.
+  // The strip settled: show the real window (or just drop the strip when it is where it began).
+  _swipeCommit(f, idx) {
+    if (this._sf !== f) return;
+    this._sf = null;
+    const id = f.strip.windows[idx]?.id;
+    if (id && idx !== f.strip.start) this.selectWindow(id);   // paints its capture at once
+    f.strip.destroy();
+  }
+
+  // The gesture was cancelled or never committed: settle where the strip is.
   _swipeAbort() {
     const f = this._sf;
-    this._sf = null;
-    this._swipeBounce(0);
-    if (!f) return;
-    clearTimeout(f.timer);
-    if (f.held) { this.paintOptimistic(f.ids[f.sel]); this.endPreviewHold({ restore: true }); }
+    if (!f || f.none || !f.began) return;
+    this._swipeFeedEnd({ velocity: 0 });
   }
 
   // A window step asked by the host (or a swipe on the terminal half of a split):
@@ -2940,6 +2920,7 @@ export class TerminalUnit {
     try { this.highlights?.dispose(); } catch (e) {}
     try { this._unbindHostInput?.(); } catch (e) {}
     try { this._pan?.destroy(); } catch (e) {}
+    try { clearTimeout(this._sf?.timer); this._sf?.strip?.destroy(); } catch (e) {}
     try { this._releaseTouch?.(); } catch (e) {}
     try { this._selHandles?.destroy(); } catch (e) {}
     try { this._live?.destroy(); } catch (e) {}

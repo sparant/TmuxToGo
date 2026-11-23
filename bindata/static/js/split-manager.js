@@ -3897,12 +3897,19 @@ export class SplitManager {
     return typeof u?.stepWindow === 'function' && u.stepWindow(dir === 'next' ? 1 : -1) === true;
   }
 
-  // Is the point on the panel: inside the host's panel region (the other half of a
-  // split), or anywhere while a full-screen panel (windows list, pinned grid) is open?
-  // Never on a terminal: its own touch handling reports its swipes.
-  _swipePanelAt(x, y, target) {
+  // Is the touch on a panel: inside the host's panel region (the other half of a split), on
+  // a panel drawn over the terminal (Exposé, Last Used, the windows sidebar, Pinned), or
+  // anywhere while a full-screen panel is open? Never on a terminal: its own touch handling
+  // reports its swipes. `path` is the event's composedPath (the panels draw inside shadow roots).
+  _swipePanelAt(x, y, target, path = []) {
     if (target?.closest?.('.xterm, [data-wt-swipe-skip]')) return false;
     if ((this.sidebar?.full && !this.sidebar.collapsed) || this.pip?.fullOpen) return true;
+    const over = [];
+    if (this.expose?.open) over.push(this.expose);
+    if (this.lastUsedPanel?.overlayOpen) over.push(this.lastUsedPanel);
+    if (this.sidebar && !this.sidebar.collapsed) over.push(this.sidebar);
+    if (this.pip?.fullOpen) over.push(this.pip);
+    if (over.some((el) => path.includes(el))) return true;
     const r = this.swipeRegion;
     return !!r && x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height;
   }
@@ -3918,7 +3925,7 @@ export class SplitManager {
     doc.addEventListener('touchstart', (e) => {
       if (e.touches.length === 2 && this.swipeEnabled) {
         const p = pts(e);
-        if (this._swipePanelAt((p[0].x + p[1].x) / 2, (p[0].y + p[1].y) / 2, e.target)) { rec.start(p, e.timeStamp); return; }
+        if (this._swipePanelAt((p[0].x + p[1].x) / 2, (p[0].y + p[1].y) / 2, e.target, e.composedPath?.() || [])) { rec.start(p, e.timeStamp); return; }
       }
       rec.reset();
     }, { capture: true, passive: true });
