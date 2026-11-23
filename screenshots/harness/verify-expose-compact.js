@@ -144,7 +144,9 @@ async function newPage(browser, opts, profile, errors, { host = true, baseline =
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(String(e)));
   await page.goto(URL, { waitUntil: 'domcontentloaded' });
-  await sleep(3500);
+  // The page is ready when its window layout has arrived and Exposé exists; a fixed wait
+  // was shorter than a slow load and left window.splitManager.expose undefined.
+  await page.waitForFunction(() => window.splitManager?.expose && window.splitManager?.units?.[0]?.layout?.activeWindowId, null, { timeout: 30000 });
   return { ctx, page };
 }
 
