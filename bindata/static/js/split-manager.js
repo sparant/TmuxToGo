@@ -2768,6 +2768,12 @@ export class SplitManager {
   // hops, whose landing is committed once on release (_endMruCycle).
   focus(unit, { quiet = false } = {}) {
     if (!unit) return;
+    // Tapping into a terminal the feed has been through commits what it shows: the
+    // outlined tab goes solid and the visit is recorded below like any focus.
+    if (this.feedPreview && (this.feedPreview.unit === unit || this.feedPreview.unit === unit.cover)) {
+      unit._feedShown = null;
+      this.feedPreview = null;
+    }
     // Focusing a region is a deliberate act, so it settles any transient preview:
     // clicking INTO the region that is showing one is "yes, this window" (commit);
     // clicking anywhere else abandons the browse (restore). Same rule the sidebar's
@@ -4741,6 +4747,8 @@ export class SplitManager {
     // A reader focused over a live view hides its window: that window's tab is not
     // the active one, the reader's is.
     const readerFocused = this.readers.includes(this.focusedView);
+    const fp = this.feedPreview;
+    const feedHolds = !!fp && fp.unit === focused;
     const focusedItem = this.focusedItem();
     // A tab for an item that is not a window: a reader's capture, or a mark. It has
     // no work status of its own (it is a copy, not a running program) — its kind's
@@ -4773,7 +4781,8 @@ export class SplitManager {
         // cache's single label, or the two linked-window tabs would collapse to one.
         session: e.session || c?.sessionName || '',
         // Active only when the focused pane shows this window IN THIS entry's session.
-        active: !readerFocused && e.id === activeId && e.session === focusedSession,
+        // (not while the focused pane's feed has a window outlined: that one is pending)
+        active: !readerFocused && !feedHolds && e.id === activeId && e.session === focusedSession,
         elsewhere: occupied.has(e.id),
         // Self-reported work status from @wt_working: "1" working (green), "0" stopped
         // (red), "" unset (unfilled dot). Prefer the global map (correct across sessions)
@@ -4797,7 +4806,17 @@ export class SplitManager {
         alert: alertOf(alerts, e.session, e.id),
       };
     };
-    const tabs = this.visibleRecents();
+    let tabs = this.visibleRecents();
+    // A window the feed is on that has no tab yet (never visited) is drawn as one, last, for as
+    // long as the feed is on it: previewed, not a recents entry until the tap commits it.
+    if (fp && !tabs.some((e) => kindOf(e) === KIND.WINDOW && e.id === fp.id)) {
+      const meta = this._metaFor(fp.unit, fp.id);
+      const entry = { ...windowItem(fp.id, meta.session, meta), name: meta.name };
+      if (kindOf(entry) === KIND.WINDOW) delete entry.kind;
+      tabs = [...tabs, entry];
+    }
+    this.toolbar.feedWindow = fp ? fp.id : '';
+    this.toolbar.feedSession = fp ? fp.session : '';
     this.toolbar.recent = tabs.map(tabView);
     this.toolbar.stripPans = this.stripPans;
     // How many tabs are standing down for the preview. The toolbar needs the count
@@ -5891,6 +5910,15 @@ export class SplitManager {
   previewTarget() {
     const f = this.focusedView;
     return this._isReaderPane(f) ? f.previewHost() : this.focusedUnit;
+  }
+
+  // The two-finger feed of `unit` is looking at window `id` (null: it is not). Shown in the
+  // recents bar as previewed, with the visit left for the tap that commits it.
+  setFeedPreview(unit, id) {
+    const cur = this.feedPreview;
+    if (!id) { if (cur && cur.unit === unit) { this.feedPreview = null; this._refreshToolbar(); } return; }
+    this.feedPreview = { unit, id, session: this.logicalSession(unit) };
+    this._refreshToolbar();
   }
 
   // A hover preview appeared/moved/ended: repaint the switchers' "being previewed"

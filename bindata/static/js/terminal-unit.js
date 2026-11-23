@@ -1251,24 +1251,24 @@ export class TerminalUnit {
     clearTimeout(f.timer); f.timer = null;
     if (!f.began) { f.strip.begin(); f.began = true; }
     f.strip.move(r.travel);
+    this._feedViewing(f.strip.windows[f.strip.nearest()]?.id);
   }
 
   _swipeFeedEnd(r) {
     const f = this._sf;
     if (!f || f.none) { this._sf = null; return; }
     f.began = false;
-    f.strip.release(r.velocity || 0, (idx) => {
-      f.timer = setTimeout(() => this._swipeCommit(f, idx), REST_MS);
+    const idx = f.strip.release(r.velocity || 0, (i) => {
+      f.timer = setTimeout(() => this._swipeCommit(f, i), REST_MS);
     });
+    this._feedViewing(f.strip.windows[idx]?.id);
   }
 
-  // A swipe never gives the pane the focus a tap would, so in a split the recents bar (and
-  // the sidebar, the find bar, the shortcuts) would stay on the pane that had it while this
-  // one changes window. The pane being moved becomes the focused one first: the layout that
-  // answers the select then lands as the visit of a focused pane, and the bar follows.
-  _focusForFeed() {
-    const m = this.manager;
-    if (m && m.focusedView !== this && !this.cover) this.onFocus?.(this);
+  // The window the feed is on is shown in the recents bar as previewed (outlined, scrolled
+  // into view), not as current: it becomes current, and a visit, when the pane is tapped
+  // into (SplitManager.focus).
+  _feedViewing(id) {
+    if (id && id !== this._feedShown) { this._feedShown = id; this.manager?.setFeedPreview?.(this, id); }
   }
 
   // The strip settled: show the real window (or just drop the strip when it is where it began).
@@ -1276,7 +1276,7 @@ export class TerminalUnit {
     if (this._sf !== f) return;
     this._sf = null;
     const id = f.strip.windows[idx]?.id;
-    if (id && idx !== f.strip.start) { this._focusForFeed(); this.selectWindow(id); }   // paints its capture at once
+    if (id && idx !== f.strip.start) this.selectWindow(id, { feed: true });   // paints its capture at once
     f.strip.destroy();
   }
 
@@ -1300,7 +1300,6 @@ export class TerminalUnit {
       requestAnimationFrame(() => this._swipeBounce(0, true));
       return false;
     }
-    this._focusForFeed();
     this.selectWindow(ids[t.index]);
     return true;
   }
@@ -2955,7 +2954,11 @@ export class TerminalUnit {
     this.sendMessage(MSG.TmuxSelectPane, paneId);
   }
 
-  selectWindow(windowId) {
+  selectWindow(windowId, { feed = false } = {}) {
+    // Any other way of moving the pane ends the feed's pending preview; the feed's own
+    // select is no visit either (it is recorded when the pane is tapped into).
+    if (feed) this._suppressAccessIds.add(windowId);
+    else { this._feedShown = null; this.manager?.setFeedPreview?.(this, null); }
     this._pageNavAt = Date.now();   // the page moved this pane (SplitManager._swapOnTmuxSwitch)
     // The highlight belongs to the window being left. Dropped BEFORE the optimistic
     // paint below, so it never gets a frame over the new window's text — the layout
