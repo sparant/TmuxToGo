@@ -1984,7 +1984,7 @@ An app knows a page takes input when `hello.commands` has `key`, `text` and `pas
   something, a live terminal gets those bytes instead: Ctrl-^ (`0x1e`), Ctrl-/ (`0x1f`),
   Ctrl-? (`0x7f`), Ctrl-2 (`0x00`), and Alt with a character as Esc then the character (xterm
   drops it where the browser reports a Mac, as an iPad does). Not distinguishable, as from a
-  keyboard in this page (xterm.js 5.5 has no extended key reporting): Shift-Enter and
+  keyboard in this page (xterm.js 6.0 has no extended key reporting): Shift-Enter and
   Ctrl-Enter are Enter, Ctrl-Tab is Tab; Shift-Page Up/Down scroll nothing and send nothing.
   Alt-←/→ is Ctrl-←/→ on Linux and Windows clients and Esc b / Esc f on Apple ones
   (`arrow-keys.js`).
@@ -2583,7 +2583,39 @@ only when the launcher itself changed, and build them *after* `release-binaries`
 ### Tech Stack
 
 - **Backend**: Go, gorilla/websocket
-- **Frontend**: xterm.js, Lit.js, Tailwind CSS (CDN)
+- **Frontend**: xterm.js 6.0 (`@xterm/xterm@6.0.0`, with `addon-fit@0.11.0`,
+  `addon-webgl@0.19.0`, `addon-unicode11@0.9.0`), Lit.js, Tailwind CSS (CDN)
+
+#### xterm.js 6.0 (from 5.5)
+
+What the move changed, so that nothing else did:
+
+- **Scrolling.** xterm 6 replaced its browser-scrolled viewport with its own scroll area
+  (VS Code's), which takes the wheel but no touches. The reader, the one terminal with
+  history of its own, scrolls under a one-finger drag itself now (`reader-view.js`
+  `_bindTouchScroll`), one row per cell height, as xterm 5 did. Live terminals were never
+  scrolled by xterm (scrollback 0: tmux has the history; `touch-scroll.js`).
+- **Wheel to a program without the mouse.** xterm 6 sends one arrow per wheel event;
+  xterm 5 sent one per row travelled. The page sends them itself, counted the xterm 5
+  way (`wheel-arrows.js`), so a wheel notch or a swipe moves less, man or shell history as far
+  as before. Mouse reports (tmux `mouse on`, vim, Claude Code) are still xterm's. Its
+  trackpad damping (deltas under 50px count 0.3) applies to those reports now.
+- **Viewport.** `.xterm-viewport` is an empty layer under the screen that xterm 6 leaves black;
+  the page paints it the theme's colour (`--term-bg`), which is what shows in the padding.
+  Its native scrollbar is still hidden. The reader's scrollbar is xterm's own now
+  (`.xterm-scrollable-element > .scrollbar`), styled in `index.html`. It stays shown while
+  there is history to scroll.
+- **Options.** `overviewRulerWidth` became `overviewRuler: { width }` (the reader's mark
+  ticks). Its width now also sets the scrollbar's. The private `viewport.syncScrollArea()`
+  call the reader made after a load is gone: xterm 6 sizes its scroll range as the lines
+  are written.
+- **Gone, unused here:** the canvas renderer, `windowsMode`, `fastScrollModifier` (Alt is
+  the fast-scroll key), the Alt+arrow → Ctrl+arrow substitution (`arrow-keys.js` already
+  sends the arrows itself).
+- **Selection.** A change in row count (not only a reflow) now clears xterm's selection.
+  This includes the reader's when its region changes height.
+- **Built in now:** synchronized output (DEC mode 2026) is always honoured. It is driven by
+  the program, with a 1 s safety flush.
 - **Embedded Assets**: Go 1.16+ embed directive
 
 ## Credits

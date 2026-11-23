@@ -75,7 +75,7 @@ import {
   terminalContentBox, cropBox, fitTransform, CropTracker, sameBox,
 } from '../content-bounds.js';
 
-const XTERM_CSS = 'https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.min.css';
+const XTERM_CSS = 'https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.min.css';
 // This webtmux server's identity (its listen port, from config.js), which keys the
 // bar's persisted thickness — see "the bar's THICKNESS" in preview-slots.js.
 const INSTANCE = (typeof window !== 'undefined' && window.webtmux_instance) || '';
@@ -134,6 +134,10 @@ export class WebtmuxPip extends LitElement {
        a layer would be one stacking context, and the bar (below the sidebars) and the
        corner boxes (above the terminal) deliberately sit at different depths. */
     :host { display: contents; }
+
+    /* xterm 6 leaves its viewport layer (under the screen) black; xterm 5 painted
+       it the theme's background, which is what shows around the rows. */
+    .xterm .xterm-viewport { background-color: var(--term-bg); }
 
     /* ---- the docked BAR: a strip at terminal z-level (space is reserved by #app
        padding via the --wt-preview-* vars, so it never floats over content) --- */

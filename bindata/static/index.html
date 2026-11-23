@@ -170,7 +170,7 @@
   <!-- xterm.js styles. Loaded without holding up the first paint (media swap);
        webtmux.js waits for it before any terminal opens, as xterm measures with it. -->
   <link id="wt-xterm-css" rel="stylesheet" media="print" onload="this.media='all'" onerror="this.media='all'"
-        href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.min.css" />
+        href="https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.min.css" />
 
   <style>
     /* The bundled terminal face (font-family.js BUNDLED_FACE), served from the
@@ -314,6 +314,11 @@
        reserved width that did nothing; hidden, those columns go back to the terminal. */
     .xterm .xterm-viewport {
       scrollbar-width: none;              /* Firefox */
+      /* Since xterm 6 the viewport is an empty layer under the screen, and only
+         xterm's stylesheet colours it (black); xterm 5 painted it the theme's
+         background. It spans the terminal's padding, so it shows: keep it the
+         terminal's own colour. */
+      background-color: var(--term-bg);
     }
     .xterm .xterm-viewport::-webkit-scrollbar { display: none; }   /* Chrome, Safari */
     /* Column layout: the toolbar sits at the top, #app (the regions) fills the rest. */
@@ -472,9 +477,11 @@
       overflow-y: hidden;
     }
     .reader-term { height: 100%; }
-    .reader-term .xterm .xterm-viewport { scrollbar-width: thin; }
-    .reader-term .xterm .xterm-viewport::-webkit-scrollbar { display: block; width: 10px; }
-    .reader-term .xterm .xterm-viewport::-webkit-scrollbar-thumb { background: var(--wt-c-2c5a94, #2c5a94); border-radius: 5px; }
+    /* The reader's scrollbar (xterm 6 draws its own beside the screen): always
+       shown while there is somewhere to scroll, rather than fading out once the
+       pointer leaves, and in the reader's colour. */
+    .reader-term .xterm .xterm-scrollable-element > .scrollbar.invisible.fade { opacity: 1; pointer-events: auto; transition: none; }
+    .reader-term .xterm .xterm-scrollable-element > .scrollbar > .slider { background: var(--wt-c-2c5a94, #2c5a94); border-radius: 4px; }
     /* The header strip (components/region-head.js) only exists while split: a lone
        view looks exactly as it always did. */
     webtmux-region-head { display: none; }
@@ -695,10 +702,10 @@
     "imports": {
       "lit": "https://cdn.jsdelivr.net/npm/lit@3/+esm",
       "lit/decorators.js": "https://cdn.jsdelivr.net/npm/lit@3/decorators.js/+esm",
-      "@xterm/xterm": "https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/+esm",
-      "@xterm/addon-fit": "https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/+esm",
-      "@xterm/addon-webgl": "https://cdn.jsdelivr.net/npm/@xterm/addon-webgl@0.18.0/+esm",
-      "@xterm/addon-unicode11": "https://cdn.jsdelivr.net/npm/@xterm/addon-unicode11@0.8.0/+esm"
+      "@xterm/xterm": "https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/+esm",
+      "@xterm/addon-fit": "https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/+esm",
+      "@xterm/addon-webgl": "https://cdn.jsdelivr.net/npm/@xterm/addon-webgl@0.19.0/+esm",
+      "@xterm/addon-unicode11": "https://cdn.jsdelivr.net/npm/@xterm/addon-unicode11@0.9.0/+esm"
     }
   }
   </script>

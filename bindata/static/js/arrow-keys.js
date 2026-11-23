@@ -42,7 +42,8 @@ export function arrowSequence(ev, isMac = false) {
   // meta-b / meta-f (what "Use Option as Meta key" produces in Terminal.app and
   // iTerm2, and what Claude Code, bash and zsh bind backward-word/forward-word
   // to); elsewhere Alt+←/→ is conventionally delivered as Ctrl+←/→. Same
-  // substitution xterm.js makes internally, kept here because we bypass it.
+  // substitution xterm.js made internally until 6.0 (which dropped it); kept
+  // here because we bypass xterm for arrows anyway.
   if (mods === 2 && (final === 'C' || final === 'D')) {
     if (isMac) return final === 'C' ? '\x1bf' : '\x1bb';
     return '\x1b[1;5' + final;

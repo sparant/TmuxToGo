@@ -48,6 +48,7 @@ import { lookOptions } from './term-theme.js';
 import { READER_POLL_MS, terminalText, newsLabel, keepPlace, staleReason } from './scrollback-reader.js';
 import { MARK_CONTEXT, newMark, resolveMarks, logicalLines, capKey, seesMark, inPageCapture } from './scrollback-marks.js';
 import { bindTerminal } from './host-input.js';
+import { TouchScroll, TOUCH_STEP_PX } from './touch-scroll.js';
 
 // Room left beside the columns: the .xterm padding (8px a side, index.html) and
 // the vertical scrollbar, which the reader shows — unlike a live region, it has
@@ -165,14 +166,16 @@ export class ReaderView {
       allowProposedApi: true,
       ...lookOptions({ hideCursor: true }),
       scrollback: 1000,
-      // Marks show as ticks beside the scrollbar (paintMarks).
-      overviewRulerWidth: 8,
+      // Marks show as ticks beside the scrollbar (paintMarks). The width is also
+      // the scrollbar's: it sits in the SCROLLBAR_PX left beside the columns.
+      overviewRuler: { width: 8 },
     });
     try {
       this.terminal.loadAddon(new Unicode11Addon());
       this.terminal.unicode.activeVersion = '11';
     } catch (e) { /* default widths */ }
     this.terminal.open(this._termEl);
+    this._bindTouchScroll();
     // Under a native host's hostInput the page never focuses it by itself (host-input.js).
     this._unbindHostInput = bindTerminal(this.terminal);
     this._termEl.addEventListener('mousedown', (e) => this._notePoint(e));
@@ -216,6 +219,40 @@ export class ReaderView {
     this._resizeObs.observe(this._body);
     this._poll = setInterval(() => this._tick(), READER_POLL_MS);
     this.reload('bottom');
+  }
+
+  // A one-finger drag scrolls the copy, content following the finger. xterm 6
+  // dropped the touch scrolling xterm 5 did itself (its new scroll area takes
+  // only the wheel), so the reader does it, the way xterm 5 did: every cell
+  // height of travel is one row, and while the copy can move that way the move
+  // is the reader's; at either end it goes on to the page.
+  _bindTouchScroll() {
+    const el = this.terminal.element;
+    if (!el) return;
+    const swipe = new TouchScroll();
+    const onStart = (e) => {
+      const t = this.terminal;
+      const h = el.querySelector('.xterm-screen')?.getBoundingClientRect().height;
+      swipe.step = h && t.rows ? h / t.rows : TOUCH_STEP_PX;
+      swipe.start(e.touches[0].clientY, e.touches.length);
+    };
+    const onMove = (e) => {
+      if (!swipe.active) return;
+      const y = e.touches[0].clientY;
+      const dy = swipe.lastY - y;            // > 0: toward newer rows
+      const lines = swipe.move(y, e.touches.length);
+      if (!dy) return;
+      const buf = this.terminal.buffer.active;
+      if (dy < 0 ? buf.viewportY <= 0 : buf.viewportY >= buf.baseY) return;
+      if (lines) this.terminal.scrollLines(lines);
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    const onEnd = (e) => { if (!e.touches.length) swipe.end(); };
+    el.addEventListener('touchstart', onStart, { passive: true });
+    el.addEventListener('touchmove', onMove, { passive: false });
+    el.addEventListener('touchend', onEnd);
+    el.addEventListener('touchcancel', onEnd);
   }
 
   // Ask for a snapshot. 'bottom' lands on the newest line; 'keep' stays on the
@@ -331,12 +368,11 @@ export class ReaderView {
     this._writing = true;
     t.write('\x1b[?25l' + terminalText(text), () => {
       this._writing = false;
-      // xterm sizes its scrollbar's track for the new buffer on its next frame.
-      // Until then the browser holds the track at the old, short size, clamps
-      // any scroll to it — and xterm takes that clamped position back as the
-      // view's (measured: a jump to row 1793 ended at row 0). Size it now, so
-      // the scrolls below land where they are sent.
-      t._core?.viewport?.syncScrollArea?.(true);
+      // The scroll range grows with every line the write scrolled in, so by
+      // now it holds the whole buffer and the scrolls below land where they
+      // are sent. (Before xterm 6 the range was a browser scroll track sized a
+      // frame late, which clamped a jump to row 1793 to row 0 until a private
+      // call sized it here.)
       const buf = t.buffer.active;
       if (this._afterLoad === 'line') {
         // Again once the scroll area has its new size, which can still clamp it.

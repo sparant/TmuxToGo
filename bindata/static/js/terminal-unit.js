@@ -23,6 +23,7 @@ import { stateStore } from './state-store.js';
 import { viewProfile } from './view-profile.js';
 import { lookOptions } from './term-theme.js';
 import { arrowSequence } from './arrow-keys.js';
+import { WheelArrows, WHEEL_REPORTED, arrowRun } from './wheel-arrows.js';
 import { IS_MAC, chord } from './os.js';
 import { FONT_SIZE_DEFAULT, loadFontSize } from './font-size.js';
 import { fontStack, loadFontFamily } from './font-family.js';
@@ -955,10 +956,11 @@ export class TerminalUnit {
     // Mouse wheel for desktop scroll -> copy mode. The effective behavior ('app'
     // = let xterm forward the wheel to the program; 'buffer' = scroll tmux
     // history) depends on this.scrollMode — see _resolveWheel / _resolveScroll.
+    this._wheelArrows = new WheelArrows();
     this.terminal.attachCustomWheelEventHandler((event) => {
       const lines = Math.max(1, Math.floor(Math.abs(event.deltaY) / 50));
       if (this._resolveWheel(event, lines) === 'app') {
-        return true;   // don't hijack — xterm forwards to the app (or does nothing)
+        return this._appWheel(event);   // to the program: a mouse report, or arrows
       }
       // Buffer behavior: wheel-up enters copy mode (entering history); then the
       // tmux scroll follows the wheel direction. The scroll itself enters it
@@ -971,8 +973,31 @@ export class TerminalUnit {
         this._scrollBuffer(event.deltaY < 0, lines);
         return false; // Prevent default scroll
       }
-      return true; // not in copy mode + wheel-down => nothing to do, pass through
+      // Not in copy mode + wheel-down: nothing to scroll here, so it goes on to
+      // the program as any other wheel would.
+      return this._appWheel(event);
     });
+  }
+
+  // The wheel goes to the program. When the program takes mouse reports, xterm
+  // sends it one (true: hand it on). Otherwise it becomes arrow keys, counted as
+  // xterm 5 counted them (wheel-arrows.js) and sent from here: false, so xterm's
+  // own one-arrow-per-event conversion never runs.
+  _appWheel(event) {
+    const t = this.terminal;
+    if (WHEEL_REPORTED.has(t?.modes?.mouseTrackingMode)) return true;
+    const screen = this._xtermScreen();
+    const rowHeight = screen && t.rows ? screen.offsetHeight / t.rows : 0;
+    const n = this._wheelArrows.lines(event, rowHeight, {
+      scrollSensitivity: t.options.scrollSensitivity ?? 1,
+      fastScrollSensitivity: t.options.fastScrollSensitivity ?? 5,
+      rows: t.rows,
+    });
+    if (!n) return false;
+    t.input(arrowRun(n, !!t.modes?.applicationCursorKeysMode), true);
+    event.preventDefault();
+    event.stopPropagation();
+    return false;
   }
 
   // A finger tap that is not a plain click. Returns true when it was taken here.

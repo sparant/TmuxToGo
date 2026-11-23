@@ -56,7 +56,7 @@ const SLIDERS = html`<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" str
   <line x1="2" y1="4" x2="14" y2="4" /><line x1="2" y1="8" x2="14" y2="8" /><line x1="2" y1="12" x2="14" y2="12" />
   <circle cx="10.5" cy="4" r="1.7" fill="currentColor" /><circle cx="5.5" cy="8" r="1.7" fill="currentColor" /><circle cx="9" cy="12" r="1.7" fill="currentColor" />
 </svg>`;
-const XTERM_CSS = 'https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.min.css';
+const XTERM_CSS = 'https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.min.css';
 // After a scrub's lift, the click the browser may still send for the touch is not a pick.
 const SCRUB_SWALLOW_MS = 700;
 
@@ -299,6 +299,9 @@ class WebtmuxExpose extends LitElement {
     .tile-screen textarea {
       outline: none !important;
     }
+    /* xterm 6 leaves its viewport layer (under the screen) black; xterm 5 painted
+       it the theme's background, which is what shows around the rows. */
+    .xterm .xterm-viewport { background-color: var(--term-bg); }
     /* THE THUMBNAIL IS INERT. An xterm is a live control even when it can't be
        typed into: it grabs mousedown to focus its hidden textarea, and it runs its
        own text-selection service — so pressing on a tile started SELECTING the
