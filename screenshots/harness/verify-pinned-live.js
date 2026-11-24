@@ -96,6 +96,63 @@ async function seen(page, id, text) {
     }
     await ctx.close();
   }
+  // Two clients on one server. The desktop keeps the mounted docked bar open the whole
+  // time; a phone client connects, edits the shared pinned set (hide/show, unpin, pin,
+  // move to a corner and back, reorder) and disconnects. Every remote push re-applies the
+  // set on the desktop; its tiles must keep following what is typed into every pinned
+  // window after each step.
+  {
+    const third = T(`new-window -d -P -F '#{window_id}' -t dev: -n pinthird 'bash --norc'`);
+    const dctx = await browser.newContext({ ...PROFILES.desktop, httpCredentials: { username: 'wt', password: 'wt' } });
+    const desk = await dctx.newPage();
+    await desk.goto('http://localhost:8090/', { waitUntil: 'domcontentloaded' });
+    await desk.waitForFunction(() => window.splitManager?.focusedUnit?.layout, null, { timeout: 15000 });
+    await desk.evaluate(({ a, b }) => {
+      const pip = document.querySelector('webtmux-pip');
+      for (const w of [...pip._wins]) pip.removeWindow(w.windowId);
+      pip.addWindow(a, { index: 98, name: 'pinlive', session: 'dev' });
+      pip.addWindow(b, { index: 99, name: 'pinother', session: 'dev' });
+    }, { a: pinned, b: other });
+    const both = async (label) => {
+      for (const id of [pinned, other]) {
+        const mark = `LIVE${++n}z${Date.now() % 100000}`;
+        T(`send-keys -t ${id} -l 'echo ${mark}'`);
+        const ok = await seen(desk, id, mark);
+        check(`${label} [${id}]`, ok, ok ? '' : `tile stuck at: ${(await tileText(desk, id)).slice(-60)}`);
+      }
+    };
+    await both('two clients: desktop before phone connects');
+    const pctx = await browser.newContext({ ...PROFILES.phone, httpCredentials: { username: 'wt', password: 'wt' } });
+    const ph = await pctx.newPage();
+    await ph.goto('http://localhost:8090/', { waitUntil: 'domcontentloaded' });
+    await ph.waitForFunction(() => window.splitManager?.focusedUnit?.layout, null, { timeout: 15000 });
+    await both('two clients: phone connected');
+    const steps = [
+      ['phone hides the bar', (id) => { const p = document.querySelector('webtmux-pip'); p.setHidden(true); }],
+      ['phone shows the bar', () => { document.querySelector('webtmux-pip').setHidden(false); }],
+      ['phone unpins one', ({ b }) => { document.querySelector('webtmux-pip').removeWindow(b); }],
+      ['phone pins it again in a corner', ({ b }) => { document.querySelector('webtmux-pip').addWindow(b, { index: 99, name: 'pinother', session: 'dev' }, 'tl'); }],
+      ['phone moves it back to the bar', ({ b }) => { document.querySelector('webtmux-pip').setSlot(b, 'bar'); }],
+      ['phone pins a third window', ({ c }) => { document.querySelector('webtmux-pip').addWindow(c, { index: 100, name: 'pinthird', session: 'dev' }); }],
+      ['phone unpins all and pins one', ({ a, c }) => { const p = document.querySelector('webtmux-pip'); for (const w of [...p._wins]) p.removeWindow(w.windowId); p.addWindow(a, { index: 98, name: 'pinlive', session: 'dev' }); }],
+    ];
+    for (const [label, fn] of steps) {
+      await ph.evaluate(fn, { a: pinned, b: other, c: third });
+      // let the push reach the desktop, then restore the full set there if it differs
+      await desk.waitForFunction(() => true);
+      await desk.waitForTimeout(1500);
+      await desk.evaluate(({ a, b }) => {
+        const pip = document.querySelector('webtmux-pip');
+        pip.setHidden(false);
+        if (!pip._has(a)) pip.addWindow(a, { index: 98, name: 'pinlive', session: 'dev' });
+        if (!pip._has(b)) pip.addWindow(b, { index: 99, name: 'pinother', session: 'dev' });
+      }, { a: pinned, b: other });
+      await both(`two clients: ${label}`);
+    }
+    await pctx.close();
+    await both('two clients: phone disconnected');
+    await dctx.close();
+  }
   await browser.close();
   const bad = results.filter((r) => !r.ok).length;
   console.log(bad ? `${bad} FAILED` : 'ALL PASS');
