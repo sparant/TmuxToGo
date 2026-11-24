@@ -75,6 +75,10 @@ async function main() {
     const r = el.getBoundingClientRect();
     return { id: el.dataset.mark, x: Math.round(r.left + Math.min(60, r.width / 2)), y: Math.round(r.top + r.height / 2) };
   }));
+  // A hold near the list's edge scrolls it under the finger (by design, hold-scrub.js), so
+  // put the rows being scrubbed in the middle of the list, well clear of both edge zones.
+  await sb((n, rr) => { rr.querySelectorAll('.buf[data-mark]')[1]?.scrollIntoView({ block: 'center' }); });
+  await sleep(500);
   const rows = await rowsOf();
   check(`setup: Captures lists at least 3 rows (${rows.length})`, rows.length >= 3, JSON.stringify(rows.map((r) => r.id)));
   const hasCap = rows.some((r) => r.id.startsWith('cap:'));
