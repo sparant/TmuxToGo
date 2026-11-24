@@ -92,8 +92,14 @@ type supervisor struct {
 	// Over SSH the launcher owns the browser's port and pipes it to the
 	// current attempt's forward (see front.go); each browser connection lands
 	// on kick. Local mode has neither: cur stays empty and kick nil.
-	cur  atomic.Pointer[liveAttempt]
-	kick chan struct{}
+	cur atomic.Pointer[liveAttempt]
+	// frontHandler, when set, answers /_launcher/ requests on the front
+	// (services.go).
+	frontHandler http.Handler
+	services     *ServiceManager
+	// tmuxPath is the remote tmux for the services option read ("" = tmux).
+	tmuxPath string
+	kick     chan struct{}
 	// traffic counts what the front carries (see traffic.go), reported every
 	// trafficEvery; zero means defaultTrafficEvery, negative never.
 	traffic      traffic
@@ -222,6 +228,7 @@ func (s *supervisor) run(ctx context.Context) error {
 			s.pages.start()
 			defer s.pages.close()
 		}
+		defer s.startServices(frontCtx)()
 		go s.serveFront(frontCtx, l)
 		if every := s.trafficEvery; every >= 0 {
 			if every == 0 {

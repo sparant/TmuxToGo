@@ -159,6 +159,9 @@ func (s *supervisor) frontConn(ctx context.Context, c net.Conn) {
 		s.pages.serve(pc)
 		return
 	case routePipe:
+		if frontIntercept(s.frontHandler, c, buf[:n]) {
+			return // a launcher endpoint (services.go), not the browser knocking
+		}
 		s.kickNow()
 	}
 	s.pipeFront(ctx, pc)

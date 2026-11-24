@@ -325,7 +325,11 @@ func (a *execAttempt) ForwardCollision(stderrTail string) bool {
 
 // Start begins one attempt: ssh carrying the forward and the remote command.
 func (r *sshRunner) Start(ctx context.Context, spec launch.AttemptSpec) (launch.Attempt, error) {
-	return execStart(r.TunnelCommand, !r.local)(ctx, spec)
+	a, err := execStart(r.TunnelCommand, !r.local)(ctx, spec)
+	if err != nil || r.local {
+		return a, err
+	}
+	return serviceAttempt{Attempt: a, r: r}, nil
 }
 
 // Local reports that webtmux runs on this machine (or in its WSL).
