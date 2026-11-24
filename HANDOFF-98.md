@@ -1,4 +1,4 @@
-# HANDOFF — item 98, connection ladder (phases 0–2 done, 2026-11-23)
+# HANDOFF — item 98, connection ladder (phases 0–3 done, 2026-11-23)
 
 Plan: `/workspace/webtmux-ios/plan-connection-ladder.md` (app master). Worktrees:
 `/workspace/webtmux-ladder` (this repo, `feat/connection-ladder`, rebased on local-main 88fd6d5) and
@@ -66,8 +66,37 @@ Plan: `/workspace/webtmux-ios/plan-connection-ladder.md` (app master). Worktrees
 - item 13-02 (`feat/integrations-cli`) adds `Deps.AfterProbe` in `flow.go`; this branch does
   not touch `flow.go` or `cmd/`, so the rebase should be clean.
 
+## Phase 3 (page, hosted driven mode) — done, commit 4595354 (rebased on local-main 92692c4)
+
+- New `resources/js/ladder-bridge.js` (pure; `createLadderBridge`), `resources/js/link-driven.js`
+  (`setDriven/isDriven`, `onSocketClosed`, `createOutbox`). `bindata/static/js` identical.
+- `host-bridge.js` (kept in separate blocks so item 102's merge is mechanical): two imports, a
+  `LADDER_FEATURE` const after `BRIDGE_VERSION`, a `// ---- the connection ladder` block before
+  `scheduleState`, four methods (`hello/check/reconnect/socketClosed`) before `getProfile`, a
+  `hello.features.push('ladder'); hello.driven = true` only when driven, `isDriven()` guard in the
+  legacy `reconnect` command, `setDriven(init.driven === true)` + `onSocketClosed` wiring in
+  `installHostBridge`, three API lines before `command:`. `terminal-unit.js`: `isDriven()` guards in
+  onclose (report instead of retry timer), `_retryBurst`, `revive`; new `reopenNow`, `pingOnce`, outbox
+  flush on open. Messages: `helloResult`, `checkResult`, `reconnectResult` (all tagged `runId`),
+  `socketClosed { unit, primary }`. README § Host bridge documents it.
+- Driven is set by the host in `__webtmuxHostInit.driven`; hello/features only say so when driven.
+- `reconnectNow()` (split-manager's gone-window revival) is still on: it is a deliberate action,
+  not recovery.
+- Tests: `test/ladder-bridge.test.mjs`; driver `screenshots/harness/verify-ladder-bridge.js` (22
+  checks); run `node --test test/` (1627 pass).
+- Merge with `feat/view-description` (`/workspace/webtmux-view`, aff3baf): expected textual
+  conflicts are only the `FEATURES` line / test feature lists (they add `'view'`; mine adds nothing
+  there) and neighbouring inserts in `host-bridge.js`. After the merge add to the bridge object
+  `reconcileLiveFeeds() { reconcileFeeds(); }`: `afterReconnect` already calls
+  `bridge.reconcileLiveFeeds()` when present (plan 3.5 / 4.7), after a good `reconnectResult`.
+  Re-copy `resources/js` to `bindata/static/js` after resolving.
+- Detached run: `ladder-page-v1` (verify-page.sh with verify-host-bridge, verify-ladder-bridge,
+  verify-reconnect-restore, verify-reconnect-status, verify-link-health, verify-return-redraw,
+  verify-view-return). Marker `/workspace/.runs/ladder-page-v1.exit`.
+
 ## Next task
 
-Phase 3, task 3.1: `hello(runId)` and `check(runId)` in the page's `host-bridge.js`.
-Phase 4 will need a way to hand the supervisor the host's rungs 4–6 and its events
-(likely `Deps` fields); the `Foreground`/`NetworkChanged` shims still work as events until 5.2.
+Phase 4, task 4.1: bind the ladder in `go/mobile` (start/stop, `Event(kind)`, the `Rung` callback
+interface for rungs 4–6 with `Check/Rebuild/Cancel(runId)`, state and log listeners). The page side
+it calls is the Phase 3 API above. Phase 4 also needs a way to hand the supervisor the host's rungs
+4–6 and events (likely `Deps` fields); `Foreground`/`NetworkChanged` shims still work as events until 5.2.
