@@ -524,6 +524,10 @@ tmux set -w -t "$TMUX_PANE" -u @wt_working    # unset      — unfilled dot, "no
 
 That is the whole API: any script, agent hook, or build wrapper can write it, and every surface showing that window (recents tab, sidebar row, pinned tile, Exposé tile) updates within ~500 ms. A drop out of green flashes everywhere the window appears until you view it — viewing it once is enough, even for a window linked into several sessions.
 
+### Or let the launcher do it
+
+Instead of editing `~/.bashrc` and `~/.claude/settings.json` by hand, the integrations in [`integrations/`](integrations/README.md) do both, on this machine or any machine the launcher reaches: they detect what is missing, out of date or edited by you, show the change as a diff, and apply or remove it. They are plain `sh` scripts, so you can [write your own](integrations/README.md). Run them with `webtmux-launch integrations status|apply|update|remove` (see the launcher's help for what your build supports) or from the iPhone app's Settings. The hooks they install are the ones described below.
+
 ### Bash shells
 
 Source the bundled prompt hooks from `~/.bashrc`:
@@ -532,6 +536,8 @@ Source the bundled prompt hooks from `~/.bashrc`:
 [ -f /path/to/webtmux/install_stoplight_hooks_bash.sh ] && \
   source /path/to/webtmux/install_stoplight_hooks_bash.sh
 ```
+
+(That file sources `integrations/bash/files/hooks.sh`, the same code the launcher installs.)
 
 The hooks only activate inside tmux and are idempotent. They paint green when a command starts (bash `DEBUG` trap), red when the prompt returns (`PROMPT_COMMAND`), and leave the window red when the shell exits so it is never stranded green. `exit`/`logout` never paint green, and tab-completion doesn't trigger them. Every write is addressed to `$TMUX_PANE`, so a command that finishes while you are looking at another window reddens (and flashes) the window it actually ran in.
 
