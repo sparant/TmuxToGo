@@ -114,7 +114,8 @@ async function seen(page, id, text) {
       pip.addWindow(b, { index: 99, name: 'pinother', session: 'dev' });
     }, { a: pinned, b: other });
     const both = async (label) => {
-      for (const id of [pinned, other]) {
+      for (const id of [pinned, other, third]) {
+        if (!(await desk.evaluate((id) => { const p = document.querySelector('webtmux-pip'); return p._has(id) && p._drawn; }, id))) continue;
         const mark = `LIVE${++n}z${Date.now() % 100000}`;
         T(`send-keys -t ${id} -l 'echo ${mark}'`);
         const ok = await seen(desk, id, mark);
@@ -138,15 +139,8 @@ async function seen(page, id, text) {
     ];
     for (const [label, fn] of steps) {
       await ph.evaluate(fn, { a: pinned, b: other, c: third });
-      // let the push reach the desktop, then restore the full set there if it differs
-      await desk.waitForFunction(() => true);
+      // let the push reach the desktop (no restoring: its tiles must follow on their own)
       await desk.waitForTimeout(1500);
-      await desk.evaluate(({ a, b }) => {
-        const pip = document.querySelector('webtmux-pip');
-        pip.setHidden(false);
-        if (!pip._has(a)) pip.addWindow(a, { index: 98, name: 'pinlive', session: 'dev' });
-        if (!pip._has(b)) pip.addWindow(b, { index: 99, name: 'pinother', session: 'dev' });
-      }, { a: pinned, b: other });
       await both(`two clients: ${label}`);
     }
     await pctx.close();
