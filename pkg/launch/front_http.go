@@ -372,7 +372,10 @@ func (f *frontSession) proxy(req *http.Request) bool {
 	if _, ok := req.Header["User-Agent"]; !ok {
 		req.Header["User-Agent"] = []string{""} // Request.Write would add Go's
 	}
-	replayable := req.Body == http.NoBody
+	// Sent again on a fresh upstream only if it has no body and its method is
+	// idempotent: a bodyless POST, PUT or DELETE could act twice.
+	replayable := req.Body == http.NoBody &&
+		(req.Method == http.MethodGet || req.Method == http.MethodHead || req.Method == http.MethodOptions)
 	if req.Body != http.NoBody {
 		req.Body = flushingBody{ReadCloser: req.Body, src: f.br, w: f.upW}
 	}
@@ -404,8 +407,8 @@ func (f *frontSession) proxy(req *http.Request) bool {
 		}
 		// An upstream connection that died while idle (a tunnel bounce, an
 		// idle timeout) took a request it never answered: send it again on a
-		// fresh one, as net/http's Transport does — only a request with no
-		// body, only once, only if nothing came back.
+		// fresh one, as net/http's Transport does — only GET, HEAD or OPTIONS
+		// with no body, only once, only if nothing came back.
 		if try == 0 && reused && replayable && f.upRead.n == before {
 			f.dropUp()
 			if f.dial() {

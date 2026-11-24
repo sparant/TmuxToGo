@@ -385,8 +385,68 @@ func TestHTTPFrontClientClosesMidRequest(t *testing.T) {
 	}
 }
 
-// An upstream connection that died while idle is replaced: the next request
-// (no body) is sent again on a fresh one and answered.
+// oneShotUpstream answers one request per connection, then hangs up without
+// saying so (an idle upstream that dies). It counts connections and requests.
+func oneShotUpstream(t *testing.T) (port int, accepts, reqs *atomic.Int32) {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	accepts, reqs = new(atomic.Int32), new(atomic.Int32)
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			n := accepts.Add(1)
+			go func() {
+				defer c.Close()
+				req, err := http.ReadRequest(bufio.NewReader(c))
+				if err != nil {
+					return
+				}
+				reqs.Add(1)
+				body := fmt.Sprintf("conn %d %s", n, req.URL.Path)
+				fmt.Fprintf(c, "HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n%s", len(body), body)
+			}()
+		}
+	}()
+	return l.Addr().(*net.TCPAddr).Port, accepts, reqs
+}
+
+// A bodyless POST on an upstream that died while idle is not sent again (it
+// could act twice): the browser connection closes with no answer.
+func TestHTTPFrontDoesNotReplayAPost(t *testing.T) {
+	port, accepts, reqs := oneShotUpstream(t)
+	s := &supervisor{}
+	s.cur.Store(&liveAttempt{dialTo(port)})
+	addr, ended := startHTTPFront(t, s)
+	c, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	br := bufio.NewReader(c)
+	if _, b := roundTrip(t, c, br, "GET /one HTTP/1.1\r\nHost: x\r\n\r\n"); b != "conn 1 /one" {
+		t.Fatalf("first: %q", b)
+	}
+	time.Sleep(100 * time.Millisecond) // the upstream's close lands
+	_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+	io.WriteString(c, "POST /act HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\n\r\n")
+	if resp, err := http.ReadResponse(br, nil); err == nil {
+		t.Fatalf("a POST on a dead upstream got an answer: %d", resp.StatusCode)
+	}
+	waitFor(t, func() bool { return ended.Load() == 1 })
+	if a, r := accepts.Load(), reqs.Load(); a != 1 || r != 1 {
+		t.Fatalf("the POST was sent again: %d upstream connections, %d requests read", a, r)
+	}
+}
+
+// An upstream connection that died while idle is replaced: the next GET (no
+// body) is sent again on a fresh one and answered.
 func TestHTTPFrontReplaysOnADeadIdleUpstream(t *testing.T) {
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
