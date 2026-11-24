@@ -21,7 +21,24 @@ const tileText = (page, id) => page.evaluate((id) => {
   if (b) for (let i = 0; i < b.length; i++) s += b.getLine(i)?.translateToString(true) || '';
   return s;
 }, id);
+// What the tile has actually RENDERED (xterm's DOM rows), not just its buffer: xterm pauses
+// its renderer while it thinks the terminal is out of the viewport, and then the buffer
+// keeps moving under a tile that looks frozen.
+const tileShown = (page, id, text) => page.evaluate(({ id, text }) => {
+  const pip = document.querySelector('webtmux-pip');
+  const rec = pip._terms.get(id);
+  return !!rec && (rec.screen.querySelector('.xterm-rows')?.textContent || '').includes(text);
+}, { id, text });
 async function seen(page, id, text) {
+  try {
+    await page.waitForFunction(({ id, text }) => {
+      const rec = document.querySelector('webtmux-pip')._terms.get(id);
+      return !!rec && (rec.screen.querySelector('.xterm-rows')?.textContent || '').includes(text);
+    }, { id, text }, { timeout: 12000, polling: 100 });
+    return true;
+  } catch (e) { return false; }
+}
+async function seenBuffer(page, id, text) {
   try {
     await page.waitForFunction(({ id, text }) => {
       const b = document.querySelector('webtmux-pip')._terms.get(id)?.term?.buffer?.active; let s = '';
