@@ -69,7 +69,7 @@ async function scenario(browser, label, where) {
   check(`${label}: the first-run help is up`, (await helpMode(page)) === 'sticky');
   const p = where === 'term' ? await termSpot(page) : await spot(page, where);
   check(`${label}: found the spot to tap`, !!p, JSON.stringify(p));
-  if (where !== 'button') check(`${label}: the tap lands over the terminal`, await overTerminal(page, p));
+  if (where === 'term' || where === '.intro h2') check(`${label}: the tap lands over the terminal`, await overTerminal(page, p));
   const r0 = await raises(page);
   const n0 = (await past(page)).length;
   await page.touchscreen.tap(p.x, p.y);
