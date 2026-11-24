@@ -1,0 +1,20 @@
+name: feeds-reconnect-storm
+source: plan-connection-ladder.md task 4.7 (user 2026-11-23, from WORKLIST item 137: a reconnect left a pinned tile stopped, another doubled)
+break: no-feed-flight
+why: a socket close, a foreground return and a network change in quick succession must leave exactly one subscription per window and never two refreshes of one window in flight
+rungs: listener ssh remote page sockets
+feeds: @1 @2 @3
+at 0s event start
+# The sockets drop (the feeds with them) and the page says so: run R1 rebuilds rung 5 and
+# re-applies the three feeds; the server is slow, so each refresh takes 5 s.
+at 10s slow feed 5s
+at 10s kill 5
+at 10s event socket-closed 5
+# The person brings the app back while R1's refreshes are still in flight (R1 itself has ended).
+at 10300ms event foreground
+# 50 ms later the network path changes: R3 cancels R2. R3's sockets check gets no answer, so at
+# its deadline R3 rebuilds rung 5 and re-applies the feeds again while R1's are still running.
+at 10350ms hang check 5
+at 10350ms event network
+at 25s expect running
+end 30s

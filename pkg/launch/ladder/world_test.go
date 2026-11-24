@@ -98,6 +98,112 @@ type world struct {
 	hangNext map[wkey]int
 	blocked  []*wop
 	rebuilt  []int
+
+	// Live feeds (task 4.7, item 137): one key per window. The feed rung's
+	// rebuild (view when the replay has it, else sockets) re-applies every
+	// feed; each key has at most one refresh in flight (Flight), a newer
+	// run's refresh supersedes an older one's, and a refresh counts only
+	// if its sockets lived through it. Losing the feed rung (or one below)
+	// loses every subscription.
+	feeds    []string
+	feedRung int
+	feedLat  time.Duration
+	flight   Flight[string]
+	inflight map[string]*capture
+	captures map[string]int // refreshes in flight per key
+	subs     map[string]int // subscriptions per key
+	brk      Rule
+	feedViol []string
+}
+
+// capture is one feed refresh in flight.
+type capture struct {
+	run       RunID
+	key       string
+	epoch     int
+	cancelled bool
+}
+
+// defaultFeedLat is how long a feed refresh takes unless `slow feed` says.
+const defaultFeedLat = 200 * time.Millisecond
+
+// setFeeds declares the replay's feeds, all subscribed at the start.
+func (w *world) setFeeds(keys []string, rule Rule) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.feeds, w.brk, w.feedLat = keys, rule, defaultFeedLat
+	w.inflight, w.captures, w.subs = map[string]*capture{}, map[string]int{}, map[string]int{}
+	for i, n := range w.names {
+		if n == "sockets" && w.feedRung == 0 {
+			w.feedRung = i + 1
+		}
+		if n == "view" {
+			w.feedRung = i + 1
+		}
+	}
+	for _, k := range keys {
+		w.subs[k] = 1
+	}
+}
+
+// refreshFeeds re-applies every feed for run (w.mu held).
+func (w *world) refreshFeeds(run RunID) {
+	for _, k := range w.feeds {
+		if w.brk != BreakNoFeedFlight {
+			sup, ok := w.flight.Begin(k, run)
+			if !ok {
+				continue // an older run: the key is a newer run's
+			}
+			if old := w.inflight[k]; old != nil && sup != 0 {
+				old.cancelled = true // superseded: its answer is dropped
+				w.captures[k]--
+			}
+		}
+		c := &capture{run: run, key: k, epoch: w.epochBelow(w.feedRung)}
+		w.inflight[k] = c
+		w.captures[k]++
+		if w.captures[k] > 1 {
+			w.feedViol = append(w.feedViol, fmt.Sprintf("%s: %d refreshes of feed %s in flight (run %d)", fmtAt(w.clk), w.captures[k], k, run))
+		}
+		w.clk.AfterFunc(w.feedLat, func() { w.finishCapture(c) })
+	}
+}
+
+func (w *world) finishCapture(c *capture) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if c.cancelled {
+		return
+	}
+	w.captures[c.key]--
+	if w.inflight[c.key] == c {
+		delete(w.inflight, c.key)
+	}
+	counts := w.brk == BreakNoFeedFlight || w.flight.Finish(c.key, c.run)
+	if !counts || w.epochBelow(w.feedRung) != c.epoch {
+		return // superseded, or its sockets died under it
+	}
+	if w.brk == BreakNoFeedFlight {
+		w.subs[c.key]++
+	} else {
+		w.subs[c.key] = 1 // a refresh replaces the subscription
+	}
+}
+
+// feedViolations checks every feed has exactly one subscription at the end.
+func (w *world) feedViolations() []string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	out := append([]string(nil), w.feedViol...)
+	for _, k := range w.feeds {
+		switch n := w.subs[k]; {
+		case n == 0:
+			out = append(out, fmt.Sprintf("end: feed %s stopped (no subscription)", k))
+		case n > 1:
+			out = append(out, fmt.Sprintf("end: feed %s doubled (%d subscriptions)", k, n))
+		}
+	}
+	return out
 }
 
 func newWorld(clk *fakeClock, names []string) *world {
@@ -207,6 +313,9 @@ func (w *world) complete(o *wop) {
 			if w.epochBelow(r) == o.epoch {
 				w.alive[r], w.stale[r] = true, false
 				w.rebuilt = append(w.rebuilt, r)
+				if r == w.feedRung && len(w.feeds) > 0 {
+					w.refreshFeeds(o.run)
+				}
 			} // else doomed: came up on the old path, stays dead
 		}
 	}
@@ -298,6 +407,7 @@ type script struct {
 	file, name, source, why string
 	brk                     Rule
 	rungs                   []string
+	feeds                   []string
 	steps                   []step
 	end                     time.Duration
 }
@@ -334,6 +444,8 @@ func parseScript(path string) (*script, error) {
 				sc.brk = Rule(v)
 			case "rungs":
 				sc.rungs = strings.Fields(v)
+			case "feeds":
+				sc.feeds = strings.Fields(v)
 			default:
 				return nil, fmt.Errorf("%s:%d: unknown header %q", path, ln, k)
 			}
@@ -574,6 +686,11 @@ func (sc *script) apply(st step, h harness, w *world, obs *observer) error {
 			}
 			w.alive[r] = false
 			w.epoch[r]++
+			if r <= w.feedRung {
+				for k := range w.subs {
+					w.subs[k] = 0 // the sockets went, and the feeds with them
+				}
+			}
 			for _, f := range flags {
 				switch f {
 				case "stale":
@@ -587,7 +704,17 @@ func (sc *script) apply(st step, h harness, w *world, obs *observer) error {
 			}
 		}
 		w.mu.Unlock()
-	case "slow": // slow <op> <rung> <latency> [ignores-cancel]
+	case "slow": // slow <op> <rung> <latency> [ignores-cancel] | slow feed <latency>
+		if a[1] == "feed" {
+			d, err := time.ParseDuration(a[2])
+			if err != nil {
+				return bad(err)
+			}
+			w.mu.Lock()
+			w.feedLat = d
+			w.mu.Unlock()
+			break
+		}
 		op, err := parseOp(a[1])
 		if err != nil {
 			return bad(err)
@@ -645,6 +772,7 @@ func (sc *script) apply(st step, h harness, w *world, obs *observer) error {
 func runReplay(sc *script, useRunner bool, rule Rule) (violations []string, logs []string, err error) {
 	clk := newFakeClock()
 	w := newWorld(clk, sc.rungs)
+	w.setFeeds(sc.feeds, rule)
 	obs := &observer{w: w, clk: clk}
 	specs := specsFor(sc.rungs)
 	var h harness
@@ -686,5 +814,6 @@ func runReplay(sc *script, useRunner bool, rule Rule) (violations []string, logs
 	if s.Verified != n {
 		obs.violations = append(obs.violations, fmt.Sprintf("end t=%s: verified %d of %d rungs", sc.end, s.Verified, n))
 	}
+	obs.violations = append(obs.violations, w.feedViolations()...)
 	return obs.violations, obs.logs, nil
 }

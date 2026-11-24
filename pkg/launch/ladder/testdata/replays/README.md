@@ -32,10 +32,12 @@ Format (`#` starts a comment):
     break: <rule this replay guards>
     why: <one line>
     rungs: listener ssh remote page sockets
+    feeds: @1 @2 @3                        # optional: live feeds, one key per window (task 4.7)
     at <time> event <kind> [rung]          # start, foreground, network, dropped, socket-closed, nav-failed, retry, wake
     at <time> kill <rungs|all> [stale] [hang]   # stale: still reports live; hang: checks never answer
     at <time> up <rungs|all>
     at <time> slow <check|rebuild> <rung> <latency> [ignores-cancel]   # the next such op
+    at <time> slow feed <latency>          # feed refreshes from now on take this long
     at <time> hang <check|rebuild> <rung>  # the next such op never answers
     at <time> fail rebuild <rung> [xN]
     at <time> outage <rung> until <time>   # rebuilds of the rung fail until then
@@ -46,3 +48,11 @@ World model (see `world_test.go`): a check is ok when its rung and every rung
 below are alive (or the rung is dead but stale); a rebuild fails while a lower
 rung is dead; a rebuild during which a rung at or below it was killed comes up
 dead; a cancelled operation has no effect unless it ignores cancellation.
+
+Live feeds (`feeds:`, plan task 4.7, item 137): the feed rung's rebuild (`view`
+when the replay has it, else `sockets`) re-applies every feed; each key has at
+most one refresh in flight (`Flight`), a newer run's refresh supersedes an
+older one's, and a refresh counts only if its sockets lived through it. Losing
+the feed rung or one below loses every subscription. At the end each feed must
+have exactly one subscription (none: stopped; two: doubled), and two refreshes
+of one key in flight is a violation. `no-feed-flight` breaks the single flight.

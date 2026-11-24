@@ -33,8 +33,13 @@ const (
 	// BreakBackoffIgnoresEvents lets an event wait out a back-off instead of
 	// cancelling it: the 05:53 log.
 	BreakBackoffIgnoresEvents Rule = "backoff-ignores-events"
+	// BreakNoFeedFlight re-applies the live feeds (pinned tiles, thumbnails,
+	// previews) with no single flight per feed key: every re-apply adds a
+	// subscription and an older run's refresh still counts (item 137's
+	// doubled feeds). Only the replay world reads it; the ladder has no feeds.
+	BreakNoFeedFlight Rule = "no-feed-flight"
 )
 
 // Rules lists every breakable rule.
 var Rules = []Rule{BreakStaleResults, BreakNoRebuildAbove, BreakNoDeadline, BreakNoCancel,
-	BreakEventRung, BreakRestartGuard, BreakCoverEarly, BreakBackoffIgnoresEvents}
+	BreakEventRung, BreakRestartGuard, BreakCoverEarly, BreakBackoffIgnoresEvents, BreakNoFeedFlight}
