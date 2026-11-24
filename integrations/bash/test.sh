@@ -3,6 +3,11 @@
 # `verify` needs tmux (skipped without it).
 . "$(dirname "$0")/../testlib.sh"; wt_init bash
 BEGIN='# >>> webtmux stoplights >>>'
+real_tmux=0; command -v tmux >/dev/null 2>&1 && real_tmux=1
+if [ "$real_tmux" = 0 ]; then   # the manifest requires tmux: a stub satisfies it
+  mkdir -p "$WT_TMP/stub"; printf '#!/bin/sh\nexit 0\n' > "$WT_TMP/stub/tmux"; chmod +x "$WT_TMP/stub/tmux"
+  export PATH="$WT_TMP/stub:$PATH"
+fi
 
 printf 'export FOO=1\nalias ll="ls -l"\n' > "$HOME/.bashrc"
 cp "$HOME/.bashrc" "$WT_TMP/bashrc.orig"
@@ -72,7 +77,7 @@ printf '[ -f ~/.bashrc ] && . ~/.bashrc\n' > "$HOME/.bash_profile"
 wt_detect; check "a profile that sources .bashrc needs nothing" "$state" current
 wt_remove
 
-if command -v tmux >/dev/null 2>&1; then
+if [ "$real_tmux" = 1 ]; then
   echo "-- verify (private tmux server) --"
   rm -f "$HOME/.bash_profile"
   wt_apply

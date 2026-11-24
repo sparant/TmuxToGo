@@ -13,6 +13,7 @@
 #   wt_remove             run remove.sh, then delete WT_INT_DIR (as the runner does)
 #   wt_ship <version>     install the payload into WT_INT_DIR claiming <version>
 #   WT_TEST_VERSION       the carried version (default: the manifest's)
+#   WT_TEST_PATH          the PATH the scripts see (default: the caller's)
 #   ok/no/check <name> <got> <want>, wt_done
 
 WT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -23,6 +24,7 @@ check() { if [ "$2" = "$3" ]; then ok "$1"; else no "$1 (got '$2', want '$3')"; 
 
 wt_init() {
   WT_ID="$1"
+  WT_SH="$(command -v sh)"
   WT_INTDIR="$WT_ROOT/$WT_ID"
   WT_TMP="$(mktemp -d)"
   trap 'rm -rf "$WT_TMP"' EXIT
@@ -30,7 +32,7 @@ wt_init() {
   mkdir -p "$HOME"
   export WT_INT_DIR="$HOME/.local/share/webtmux/integrations/$WT_ID"
   export WT_INT_BACKUP="$HOME/.local/state/webtmux/backups/$WT_ID/test"
-  WT_VERSION="$(sed -n 's/^version:[[:space:]]*//p' "$WT_INTDIR/manifest" | head -n 1)"
+  WT_VERSION="$(wt_manifest version)"
   echo "== integrations/$WT_ID =="
 }
 
@@ -48,9 +50,16 @@ wt_ship() {
   printf '%s\n' "${1:-$(wt_carried)}" > "$WT_INT_DIR/VERSION"
 }
 
-# wt_run <script> <src> <dry>
+# manifest value of a key ("" when empty or absent)
+wt_manifest() { sed -n "s/^$1:[[:space:]]*//p" "$WT_INTDIR/manifest" | head -n 1; }
+
+# wt_run <script> <src> <dry>; detect.sh runs behind gate.sh, as in the runner.
 wt_run() {
-  out="$(WT_INT_SRC="$2" WT_INT_VERSION="$(wt_carried)" WT_INT_DRYRUN="$3" sh "$WT_INTDIR/$1.sh" 2>&1 </dev/null)"
+  local text
+  text="$([ "$1" = detect ] && cat "$WT_ROOT/gate.sh"; cat "$WT_INTDIR/$1.sh")"
+  out="$(WT_INT_SRC="$2" WT_INT_VERSION="$(wt_carried)" WT_INT_DRYRUN="$3" \
+    WT_INT_REQUIRES="$(wt_manifest requires)" WT_INT_APPLIES="$(wt_manifest applies)" \
+    env PATH="${WT_TEST_PATH:-$PATH}" "$WT_SH" -c "$text" 2>&1 </dev/null)"
   rc=$?
 }
 

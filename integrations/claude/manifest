@@ -1,0 +1,6 @@
+id: claude
+name: Claude Code stoplight hooks
+version: 1
+summary: Makes Claude Code report working, prompting and idle to the window's stoplight.
+requires: jq tmux claude
+applies: [ -d "$HOME" ]

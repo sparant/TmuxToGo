@@ -106,7 +106,7 @@ export GO386=sse2
 # convention (archivers, packagers). Same commit time as BUILD_TIME.
 export SOURCE_DATE_EPOCH ?= $(shell git log -1 --format=%ct 2>/dev/null || echo 0)
 
-.PHONY: all build clean test test-js test-hooks install cross-compile release help check-js docker-artifact launcher launcher-dev checksums release-binaries verify-assets check-toolchain docker-cross-compile release-from-commit verify-repro
+.PHONY: all build clean test test-js test-hooks test-integrations install cross-compile release help check-js docker-artifact launcher launcher-dev checksums release-binaries verify-assets check-toolchain docker-cross-compile release-from-commit verify-repro
 
 # Default target
 all: build
@@ -195,7 +195,7 @@ install:
 # exercise the bug-prone StateStore debounce/rev-conflict logic; skipped with a note
 # if node is absent (same policy as check-js), since state-store.js/client-store.js
 # have no imports.
-test: test-js test-hooks verify-assets
+test: test-js test-hooks test-integrations verify-assets
 	go test ./...
 	go vet ./...
 
@@ -214,6 +214,11 @@ test-js:
 # for node.
 test-hooks:
 	@bash test/stoplight-hooks.sh
+
+# Every integrations/<id>/test.sh, each against its own temp HOME. Skips pieces that
+# need tmux or jq where those are absent, and says so.
+test-integrations:
+	@bash test/integrations.sh
 
 # Build the release artifact in a pinned container — no local Go toolchain needed.
 # Emits builds/webtmux-<os>-<arch>. Cheap to re-run: BuildKit caches everything.
