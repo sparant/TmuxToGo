@@ -164,6 +164,41 @@ async function seenBuffer(page, id, text) {
     await both('two clients: phone disconnected');
     await dctx.close();
   }
+  // A tab that is frozen / backgrounded for a while (screen lock) while the window keeps
+  // printing, then comes back: the tile follows again without being poked.
+  {
+    const ctx = await browser.newContext({ ...PROFILES.desktop, httpCredentials: { username: 'wt', password: 'wt' } });
+    const page = await ctx.newPage();
+    await page.goto('http://localhost:8090/', { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => window.splitManager?.focusedUnit?.layout, null, { timeout: 15000 });
+    await page.evaluate((id) => {
+      const pip = document.querySelector('webtmux-pip');
+      for (const w of [...pip._wins]) pip.removeWindow(w.windowId);
+      pip.addWindow(id, { index: 99, name: 'pinlive', session: 'dev' });
+    }, pinned);
+    const cdp = await ctx.newCDPSession(page);
+    const typeAndSee2 = async (label) => {
+      const mark = `LIVE${++n}f${Date.now() % 100000}`;
+      T(`send-keys -t ${pinned} -l 'echo ${mark}'`);
+      check(label, await seen(page, pinned, mark));
+    };
+    await typeAndSee2('frozen tab, before');
+    await cdp.send('Page.setWebLifecycleState', { state: 'frozen' });
+    for (let i = 0; i < 3; i++) T(`send-keys -t ${pinned} -l 'while frozen ${i}'`);
+    await new Promise((r) => setTimeout(r, 4000));
+    await cdp.send('Page.setWebLifecycleState', { state: 'active' });
+    await typeAndSee2('frozen tab, after it is active again');
+    const other2 = await ctx.newPage();
+    await other2.goto('about:blank');
+    await other2.bringToFront();
+    const vs = await page.evaluate(() => document.visibilityState);
+    console.log('visibilityState with another tab in front:', vs);
+    T(`send-keys -t ${pinned} -l 'behind'`);
+    await new Promise((r) => setTimeout(r, 5000));
+    await page.bringToFront();
+    await typeAndSee2('another tab in front for a while, then back');
+    await ctx.close();
+  }
   await browser.close();
   const bad = results.filter((r) => !r.ok).length;
   console.log(bad ? `${bad} FAILED` : 'ALL PASS');
