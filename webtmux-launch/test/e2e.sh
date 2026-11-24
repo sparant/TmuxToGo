@@ -41,6 +41,19 @@ wt_pids() { rsh "pgrep '^webtmux' 2>/dev/null" | tr '\n' ' '; }
 wt_count() { wt_pids | wc -w; }
 wt_running() { [ "$(wt_count)" -gt 0 ]; }
 
+# hand_start <port> <path> [extra flags] — run the cached webtmux ($BIN, with
+# $ATT) by hand, so it is not one this launcher started (no launcher key).
+hand_start() { # <port> <path> [extra flags]
+  local port="$1" pathv="$2"; shift 2
+  rsh "setsid env WEBTMUX_SESSION=main $BIN -w -a 127.0.0.1 -p $port --url-path $pathv $* $ATT \
+       </dev/null >/tmp/webtmux-$port.log 2>&1 & disown; sleep 1" >/dev/null 2>&1
+  for _ in $(seq 20); do
+    rsh "pgrep -f -- '-p $port' >/dev/null" && return 0
+    sleep 0.5
+  done
+  return 1
+}
+
 # launch <logfile> <extra args…> — start the launcher in the background.
 # Every launcher line starts with a local timestamp (stamp.go); anchor on it.
 STAMP='^[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2} '
@@ -171,6 +184,7 @@ else
 fi
 reset_target
 
+if [ "${E2E_ONLY:-}" != fixes ]; then  # skipped by E2E_ONLY=fixes
 # ---------------------------------------------------------------------------
 step "3.14 end-to-end: probe → deploy → tunnel → readiness"
 # ---------------------------------------------------------------------------
@@ -417,12 +431,20 @@ else
 fi
 kill_launcher "$pid"
 
+fi
 # ---------------------------------------------------------------------------
 step "3.17 ETXTBSY non-regression"
 # ---------------------------------------------------------------------------
 reset_target
 pid=$(launch_bg /tmp/run5.log)
 wait_for /tmp/run5.log 'ready: http' 60
+kill_launcher "$pid"
+# A webtmux this launcher started is replaced or kept by build date (own.go), so
+# a dev build is never replaced and the second deploy would not happen. Run the
+# first build by hand instead: running, but not the launcher's own.
+BIN=$(rsh 'ls -t ~/.cache/webtmux/webtmux-* | head -1')
+ATT=$(rsh 'ls -t ~/.cache/webtmux/attach-*.sh | head -1')
+hand_start 8117 /etxtbsy/ --no-auth
 # A second build with a different sha, still a valid binary: appending to a Go
 # binary leaves it runnable (the extra bytes are past the image), which is
 # exactly the "different build" case the content-addressed path must handle.
@@ -436,9 +458,9 @@ if grep -qi 'ETXTBSY\|text file busy' /tmp/etxtbsy.log; then
 else
   ok "deploying a different build alongside a running one is fine (new sha, new path)"
 fi
-kill_launcher "$pid"
+rsh "pkill '^webtmux'; true" >/dev/null 2>&1
 COUNT=$(rsh 'ls ~/.cache/webtmux/webtmux-* 2>/dev/null | wc -l')
-[ "$COUNT" -ge 2 ] && ok "multiple builds coexist in the cache ($COUNT)" || no "only $COUNT build in the cache — the second deploy did not happen"
+[ "$COUNT" -ge 2 ] && ok "multiple builds coexist in the cache ($COUNT)" || { no "only $COUNT build in the cache — the second deploy did not happen"; rsh 'ls -la ~/.cache/webtmux' ; grep -v '^  ' /tmp/etxtbsy.log | tail -25; }
 
 # ---------------------------------------------------------------------------
 step "3.14a / 3.14b / 3.14c adopt mode"
@@ -448,16 +470,7 @@ reset_target
 pid=$(launch_bg /tmp/run6.log); wait_for /tmp/run6.log 'ready: http' 60; kill_launcher "$pid"
 BIN=$(rsh 'ls -t ~/.cache/webtmux/webtmux-* | head -1')
 ATT=$(rsh 'ls -t ~/.cache/webtmux/attach-*.sh | head -1')
-hand_start() { # <port> <path> [extra flags]
-  local port="$1" pathv="$2"; shift 2
-  rsh "setsid env WEBTMUX_SESSION=main $BIN -w -a 127.0.0.1 -p $port --url-path $pathv $* $ATT \
-       </dev/null >/tmp/webtmux-$port.log 2>&1 & disown; sleep 1" >/dev/null 2>&1
-  for _ in $(seq 20); do
-    rsh "pgrep -f -- '-p $port' >/dev/null" && return 0
-    sleep 0.5
-  done
-  return 1
-}
+if [ "${E2E_ONLY:-}" != fixes ]; then  # skipped by E2E_ONLY=fixes
 hand_start 8123 /handrolled/ --no-auth --reconnect
 ADOPT_PID=$(wt_pids | awk '{print $1}')
 if [ -n "$ADOPT_PID" ]; then ok "hand-started webtmux is running (pid $ADOPT_PID)"; else no "could not hand-start webtmux"; fi
@@ -533,6 +546,8 @@ out=$(timeout 40 "$LAUNCH" --no-browser "$TARGET" 2>&1 | head -20)
 echo "$out" | grep -q 'password this launcher cannot read' && ok "says the password is unrecoverable" || no "credential limits not reported: $out"
 rsh "pkill '^webtmux'; true" >/dev/null 2>&1
 
+fi
+if [ "${E2E_ONLY:-}" != fixes ]; then  # skipped by E2E_ONLY=fixes
 # ---------------------------------------------------------------------------
 step "3.15a attach vs create with an explicit --session"
 # ---------------------------------------------------------------------------
@@ -546,6 +561,7 @@ if wait_for /tmp/named.log 'ready: http' 60; then
 fi
 kill_launcher "$pid"
 
+fi
 # ---------------------------------------------------------------------------
 step "sign-in: no secret in argv, logs or the network; SSH is the way in"
 # ---------------------------------------------------------------------------
@@ -554,7 +570,7 @@ pid=$(launch_bg /tmp/auth.log --auth)
 if wait_signin /tmp/auth.log 60; then
   grep -q 'auth is no longer needed' /tmp/auth.log && ok "--auth is accepted and explained" || no "--auth not explained"
   US=$(url_from /tmp/auth.log)
-  case "$US" in */tmux/main@wtl-target/) ok "URL path names the session and host: $US" ;; *) no "unexpected URL path: $US" ;; esac
+  case "$US" in */tmux/main@"${TARGET#*@}"/) ok "URL path names the session and host: $US" ;; *) no "unexpected URL path: $US" ;; esac
   KEY=$(sed -nE 's/.*"auth_key": *"([0-9a-f]+)".*/\1/p' ~/.config/webtmux-launch/*.json | head -1)
   [ ${#KEY} = 64 ] && ok "a 256-bit key is saved for the target" || no "no key in the config"
   # Every process on the target, every user — the key must be in none of them.
@@ -594,6 +610,7 @@ else
 fi
 kill_launcher "$pid"
 
+if [ "${E2E_ONLY:-}" != fixes ]; then  # skipped by E2E_ONLY=fixes
 # ---------------------------------------------------------------------------
 step "sign-in: a target that refuses Unix-socket forwarding falls back to TCP"
 # ---------------------------------------------------------------------------
@@ -628,6 +645,7 @@ else
   skip "no NOSOCK_TARGET (run.sh starts one)"
 fi
 
+fi
 # ---------------------------------------------------------------------------
 step "connection priority order"
 # ---------------------------------------------------------------------------
@@ -642,13 +660,22 @@ if wait_for /tmp/prio-session.log 'ready: http' 60; then
 fi
 kill_launcher "$pid"
 
-# Step 3, several sessions and no --session: the choice `tmux attach` makes
-# (unattached first, then most recent activity) — no prompt, terminal or not.
-# "second" was created last, so it is the most recently used.
+# Step 3, several sessions and no --session. The launcher remembers the session
+# it last attached to on this server (cfg.LastSession) and that wins while it
+# still exists; the "onlyone" launch above recorded it.
 rsh 'tmux new-session -d -s second' >/dev/null 2>&1
 out=$(timeout 25 "$LAUNCH" --no-browser "$TARGET" < /dev/null 2>&1)
+if echo "$out" | grep -q 'attaching to existing session "onlyone" — the one last used with this server'; then
+  ok "several sessions: the remembered last session wins"
+else
+  no "remembered last session not preferred: $(echo "$out" | grep -E 'attaching|creating|session')"
+fi
+# With no memory, the choice `tmux attach` makes (unattached first, then most
+# recent activity) — no prompt, terminal or not. "second" was created last.
+rm -rf ~/.config/webtmux-launch
+out=$(timeout 25 "$LAUNCH" --no-browser "$TARGET" < /dev/null 2>&1)
 if echo "$out" | grep -q 'attaching to existing session "second" — the most recently used'; then
-  ok "several sessions: picks the most recently used, like tmux attach"
+  ok "several sessions, no memory: picks the most recently used, like tmux attach"
 else
   no "several sessions not resolved like tmux attach: $(echo "$out" | grep -E 'attaching|creating|session')"
 fi
@@ -693,6 +720,10 @@ else
 fi
 rm -rf "$BESIDE"
 
+if [ "${E2E_ONLY:-}" = fixes ]; then
+  printf '\n\033[1m%d passed, %d failed, %d skipped\033[0m\n' "$pass" "$fail" "$skipped"
+  [ "$fail" = 0 ]; exit
+fi
 # ---------------------------------------------------------------------------
 step "3.15f local-source tests"
 # ---------------------------------------------------------------------------
