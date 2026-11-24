@@ -61,6 +61,8 @@ chmod +x "$TMPDIR_T/agent-sim.sh" "$TMPDIR_T/fakeagent"
 # it). Copying the installer is the only way to control what sits next to it.
 mkdir -p "$TMPDIR_T/site/scripts"
 cp "$HOOKS" "$TMPDIR_T/site/install_stoplight_hooks_bash.sh"
+mkdir -p "$TMPDIR_T/site/integrations/bash"
+cp -R "$(dirname "$HOOKS")/integrations/bash/files" "$TMPDIR_T/site/integrations/bash/files"
 cat > "$TMPDIR_T/site/scripts/stoplight-delegates.env.sh" <<'SITE'
 export WT_STOPLIGHT_DELEGATES='*agent-sim.sh*:fakeagent'
 SITE
