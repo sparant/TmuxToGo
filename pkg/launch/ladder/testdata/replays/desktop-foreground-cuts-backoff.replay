@@ -1,0 +1,14 @@
+name: desktop-foreground-cuts-backoff
+source: webtmux pkg/launch/supervise_test.go TestForegroundReturnCutsAGrownBackoff (supervisor before the ladder)
+break: backoff-ignores-events
+why: re-dials failed while the network was not back and the back-off grew; the foreground return must try at once
+rungs: listener ssh remote
+# Changed on purpose: the Foreground shim halved its own back-off variable;
+# now the foreground is an event that cancels the ladder's back-off wait.
+at 0s event start
+at 10s kill 2 3
+at 10s outage 2 until 40s
+at 10s event dropped 2
+at 41s event foreground
+at 42s expect running
+end 120s

@@ -229,3 +229,45 @@ func TestRunnerStopCancelsTheRunInFlight(t *testing.T) {
 		t.Errorf("an event after stop started %s", s.Phase)
 	}
 }
+
+// blockRung blocks every operation until its context ends, and reports
+// whether that context ended by the operation's deadline.
+type blockRung struct {
+	spec  Spec
+	cause chan bool
+}
+
+func (b blockRung) Spec() Spec { return b.spec }
+func (b blockRung) Check(ctx context.Context, _ RunID) error {
+	<-ctx.Done()
+	b.cause <- DeadlineExpired(ctx)
+	return ctx.Err()
+}
+func (b blockRung) Rebuild(ctx context.Context, run RunID) error { return b.Check(ctx, run) }
+
+// An operation's context says whether its deadline ended it, or a newer run.
+func TestDeadlineExpiredTellsADeadlineFromASupersededRun(t *testing.T) {
+	b := blockRung{spec: Spec{Name: "x", CheckDeadline: 20 * time.Millisecond, RebuildDeadline: time.Hour}, cause: make(chan bool, 4)}
+	r := NewRunner(RunnerConfig{Rungs: []Rung{b}})
+	defer r.Stop()
+	r.Event(Event{Kind: EventStart})
+	select {
+	case byDeadline := <-b.cause:
+		if !byDeadline {
+			t.Fatal("a check ended at its deadline does not say so")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the check's deadline never ended it")
+	}
+	// The failed check's rebuild (deadline an hour) is superseded instead.
+	time.Sleep(20 * time.Millisecond)
+	r.Event(Event{Kind: EventRetry})
+	select {
+	case byDeadline := <-b.cause:
+		if byDeadline {
+			t.Fatal("an operation of a superseded run says its deadline expired")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the superseded rebuild was not cancelled")
+	}
+}

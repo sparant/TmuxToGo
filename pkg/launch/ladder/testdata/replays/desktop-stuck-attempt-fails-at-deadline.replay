@@ -1,0 +1,16 @@
+name: desktop-stuck-attempt-fails-at-deadline
+source: webtmux pkg/launch/supervise_test.go TestNetworkChangeRestartsAnAttemptStuckComingUp (desktop supervisor before the ladder)
+break: no-deadline
+why: an attempt dialled as the laptop woke hung in its setup until the ssh keep-alives gave up (46 s and 64 s gaps in the 2026-11-17 log)
+rungs: listener ssh remote
+# Changed on purpose: the old loop started a stuck attempt over on a timer of
+# its own (nudgeStuck after a network change). Now the rebuild that waits for
+# it fails at its deadline (rung 3: 20 s), the back-off follows, and the next
+# run rebuilds. An event meanwhile still restarts an attempt older than
+# nudgeStuck at once (the supervisor test keeps that part).
+at 0s event start
+at 10s kill 2 3
+at 10s hang rebuild 3
+at 10s event dropped 2
+at 32s expect running
+end 90s

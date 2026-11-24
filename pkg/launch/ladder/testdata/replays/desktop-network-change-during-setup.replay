@@ -1,0 +1,19 @@
+name: desktop-network-change-during-setup
+source: webtmux pkg/launch/supervise_test.go TestNetworkChangeSparesATunnelStillComingUp (desktop supervisor before the ladder)
+break: no-cancel
+why: a network change while the tunnel was still coming up was ignored (the attempt was spared); if the path really changed, the attempt came up on the old one
+rungs: listener ssh remote
+# Changed on purpose: the old loop spared an attempt not yet up from any
+# network change. Now the change cancels the run in flight and starts again
+# from rung 1. The desktop rung 3 rebuild still adopts an attempt that is
+# alive and younger than nudgeStuck, so a Wi-Fi join's address burst does not
+# restart a healthy tunnel (the supervisor test still passes); here the path
+# under it really died, which the old loop only noticed at the keep-alives.
+at 0s event start
+at 10s kill 2 3
+at 10s slow rebuild 3 5s
+at 10s event dropped 2
+at 12s kill 2
+at 12s event network
+at 14s expect running
+end 60s

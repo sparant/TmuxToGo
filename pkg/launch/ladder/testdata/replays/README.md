@@ -21,6 +21,10 @@ The original phone logs for items 0–97 (2026-11-18 to 11-20) were not kept in
 are reconstructed from the WORKLIST.md entries that quote them; the 18:38 one
 is from a collected log.
 
+The `desktop-*` replays are the desktop supervisor tests whose behaviour
+changed on purpose with the ladder (phase 2, task 2.5); each says in its
+comments what the old loop did and why. They use the desktop's three rungs.
+
 Format (`#` starts a comment):
 
     name: <id>
