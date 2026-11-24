@@ -15,6 +15,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"flag"
 	"fmt"
@@ -23,6 +24,7 @@ import (
 	"runtime"
 	"syscall"
 
+	"webtmux/pkg/integrations"
 	"webtmux/pkg/launch"
 )
 
@@ -40,6 +42,9 @@ var (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "integrations" {
+		os.Exit(integrationsCommand(os.Args[2:]))
+	}
 	launch.Version, launch.RepoOwner, launch.RepoName = Version, RepoOwner, RepoName
 	launch.DefaultWebtmuxVersion, launch.DefaultWebtmuxCommit, launch.DefaultSource =
 		DefaultWebtmuxVersion, DefaultWebtmuxCommit, DefaultSource
@@ -97,7 +102,13 @@ func runMain(o *launch.Options) int {
 }
 
 func run(ctx context.Context, o *launch.Options) error {
+	mode := integrationsMode(o.Integrations(), configDir())
 	return launch.Run(ctx, o, launch.Deps{
+		AfterProbe: func(ctx context.Context, t launch.Transport) {
+			ui := integrationsUI{Out: os.Stdout, Err: os.Stderr, In: bufio.NewReader(os.Stdin),
+				Interactive: stdinIsTerminal(), Answered: answeredPrompt}
+			launchPrompt(ctx, integrations.Default, t, ui, mode, "webtmux-launch "+Version)
+		},
 		UI:      consoleUI{defaultBrowser: o.DefaultBrowser()},
 		Env:     consoleEnv(),
 		Connect: func(d *launch.Deps) error { return chooseTransport(o, d) },
