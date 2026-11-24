@@ -1003,7 +1003,7 @@ async function toolbarDeskPart(browser, errors) {
       ['toolbar.recentMax', 'range', 'shared'], ['toolbar.recentShowSession', 'toggle', 'shared'], ['toolbar.recentTrimName', 'toggle', 'shared'],
       ['toolbar.showBuild', 'toggle', 'shared'], ['toolbar.saveDir', 'text', 'shared']]), JSON.stringify(snap?.entries?.filter((e) => e.group === 'toolbar')));
   const tools = snap?.entries?.filter((e) => e.group === 'tools') || [];
-  check(`${label}: the tools group: eleven actions in the tray's order, each labelled; split has its options`,
+  check(`${label}: the tools group: ten actions in the tray's order, each labelled; split has its options`,
     JSON.stringify(tools.map((e) => e.id)) === JSON.stringify(TOOL_IDS) && tools.every((e) => e.kind === 'action' && e.label)
     && JSON.stringify(entryIn(snap, 'tools.split')?.options?.map((o) => o.value)) === JSON.stringify(['row', 'col']),
     JSON.stringify(tools.map((e) => [e.id, e.label, e.applies])));
