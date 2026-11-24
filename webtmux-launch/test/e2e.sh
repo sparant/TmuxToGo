@@ -197,6 +197,18 @@ if wait_signin /tmp/run1.log 60; then
   [ "$code" = 200 ] && ok "the one-time login page signs in" || no "sign-in → $code"
   code=$(curl -s -o /tmp/body1.html -b /tmp/jar1 -w '%{http_code}' "$U")
   [ "$code" = 200 ] && ok "curl $U with the session cookie → 200" || no "curl $U with the session → $code"
+  # Item 106: the HTTP front answers /_launcher/ on any request of a kept-alive
+  # connection, between webtmux requests (curl reuses one connection here).
+  B=$(echo "$U" | grep -oE '^http://127\.0\.0\.1:[0-9]+')
+  rm -f /tmp/l106a.json /tmp/l106b.json
+  got=$(curl -s -b /tmp/jar1 -o /dev/null -o /tmp/l106a.json -o /tmp/l106b.json -o /dev/null \
+    -w '%{http_code}:%{num_connects} ' "$U" "$B/_launcher/" "$B/_launcher/services" "$U")
+  if [ "$got" = "200:1 200:0 200:0 200:0 " ] && grep -q '"launcher":true' /tmp/l106a.json \
+    && grep -q '^\[' /tmp/l106b.json; then
+    ok "one connection: webtmux, /_launcher/, /_launcher/services, webtmux ($got)"
+  else
+    no "launcher endpoints on a kept-alive connection: $got $(cat /tmp/l106a.json /tmp/l106b.json 2>&1)"
+  fi
   grep -q 'source: local ' /tmp/run1.log && ok "source line names the local build" || no "no source line"
   grep -q 'deployed: .*/\.cache/webtmux/webtmux-' /tmp/run1.log \
     && ok "content-addressed install path" || no "install path not content-addressed"

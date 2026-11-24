@@ -218,28 +218,13 @@ func TestServicesEndpointsThroughFront(t *testing.T) {
 	r := newRemoteSvc(t, func(w http.ResponseWriter, _ *http.Request) {})
 	svcs := []Service{{Name: "a", Port: 1}}
 	m := newMgr(t, r, &svcs)
-	h := m.Handler()
-
+	s := &supervisor{frontHandler: m.Handler()}
+	addr, _ := startHTTPFront(t, s)
 	for _, tc := range []struct{ path, want string }{
-		{servicesPath, `"name":"a"`}, {detectPath, `"port":3000`},
+		{servicesPath, `"name":"a"`}, {detectPath, `"port":3000`}, {"/_launcher/", `"launcher":true`},
 	} {
-		a, b := net.Pipe()
-		done := make(chan bool)
-		go func() {
-			req := "GET " + tc.path + " HTTP/1.1\r\nHost: x\r\n\r\n"
-			go b.Write([]byte(req))
-			head := make([]byte, 512)
-			n, _ := a.Read(head)
-			done <- frontIntercept(h, a, head[:n])
-		}()
-		resp, _ := io.ReadAll(b)
-		if !<-done || !strings.Contains(string(resp), "200 OK") || !strings.Contains(string(resp), tc.want) {
-			t.Fatalf("%s: %q", tc.path, resp)
+		if code, body := httpGet(t, "http://"+addr+tc.path); code != 200 || !strings.Contains(body, tc.want) {
+			t.Fatalf("%s: %d %q", tc.path, code, body)
 		}
-	}
-	// Anything else is left to be piped to webtmux.
-	a, _ := net.Pipe()
-	if frontIntercept(h, a, []byte("GET /index.html HTTP/1.1\r\n")) || frontIntercept(nil, a, []byte("GET /_launcher/services")) {
-		t.Fatal("took a connection it should not")
 	}
 }

@@ -159,12 +159,13 @@ func (s *supervisor) frontConn(ctx context.Context, c net.Conn) {
 		s.pages.serve(pc)
 		return
 	case routePipe:
-		if frontIntercept(s.frontHandler, c, buf[:n]) {
-			return // a launcher endpoint (services.go), not the browser knocking
-		}
-		s.kickNow()
+		// Request by request (front_http.go, item 106): /_launcher/ answered
+		// here on any request, the rest to webtmux; the first request for
+		// webtmux knocks.
+		s.serveBrowser(ctx, c, buf[:n])
+		return
 	}
-	s.pipeFront(ctx, pc)
+	s.pipeFront(ctx, pc) // routeQuiet: a registered page's terminal socket, no knock
 }
 
 // prefixedConn is a connection whose first bytes were already read.
@@ -248,29 +249,36 @@ func (s *supervisor) kickNow() {
 	}
 }
 
-// pipeFront connects c to the ssh forward, waiting up to frontHold for one
-// that accepts, then copies both ways until either side closes.
-func (s *supervisor) pipeFront(ctx context.Context, c net.Conn) {
-	defer c.Close()
-	var up net.Conn
-	for deadline := time.Now().Add(frontHold); up == nil; {
+// dialForward connects to the ssh forward, waiting up to frontHold for one
+// that accepts; nil if none did (or ctx ended).
+func (s *supervisor) dialForward(ctx context.Context) net.Conn {
+	for deadline := time.Now().Add(frontHold); ; {
 		if a := s.cur.Load(); a != nil {
 			dctx, cancel := context.WithTimeout(ctx, time.Second)
 			u, err := a.Dial(dctx)
 			cancel()
 			if err == nil {
-				up = u
-				break
+				return u
 			}
 		}
 		if time.Now().After(deadline) {
-			return
+			return nil
 		}
 		select {
 		case <-ctx.Done():
-			return
+			return nil
 		case <-time.After(250 * time.Millisecond):
 		}
+	}
+}
+
+// pipeFront connects c to the ssh forward (dialForward), then copies both
+// ways until either side closes. Used for a connection that is not HTTP/1.
+func (s *supervisor) pipeFront(ctx context.Context, c net.Conn) {
+	defer c.Close()
+	up := s.dialForward(ctx)
+	if up == nil {
+		return
 	}
 	defer up.Close()
 	counted := s.traffic.newConn()

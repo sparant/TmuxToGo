@@ -13,12 +13,10 @@ package launch
 //
 // The configuration lives in the tmux option @wt_services (JSON), so the
 // desktop and the phone share it. This file is additive: the rest of the
-// launcher knows only the hook in frontConn (frontIntercept) and the
+// launcher knows only frontHandler (answered by the HTTP front, front_http.go) and the
 // PortDialer interface in transport.go's spirit.
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -26,7 +24,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"regexp"
 	"sort"
 	"strconv"
@@ -460,37 +457,6 @@ func isNilSlice(v any) bool {
 		return s == nil
 	}
 	return false
-}
-
-// frontIntercept is the one hook the browser-facing front has: a connection
-// whose first request is for /_launcher/ is answered here, not piped to
-// webtmux. head is what was read of the connection so far. It reports whether
-// it took the connection (the caller then must not pipe it). Only GET requests
-// on the first request of a connection are seen; the page asks with a fresh
-// request each time and treats 404 as "no launcher", so a keep-alive
-// connection that started as webtmux traffic simply gets webtmux's 404 and the
-// page retries (see HANDOFF-106).
-func frontIntercept(h http.Handler, c net.Conn, head []byte) bool {
-	if h == nil || !bytes.HasPrefix(head, []byte("GET "+"/_launcher/")) {
-		return false
-	}
-	_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
-	req, err := http.ReadRequest(bufio.NewReader(io.MultiReader(bytes.NewReader(head), c)))
-	if err != nil {
-		return false
-	}
-	_ = c.SetReadDeadline(time.Time{})
-	if !strings.HasPrefix(req.URL.Path, "/_launcher/") {
-		return false
-	}
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	resp := rec.Result()
-	resp.Header.Set("Connection", "close")
-	resp.Close = true
-	_ = resp.Write(c)
-	c.Close()
-	return true
 }
 
 var errNoPortDialer = errors.New("the connection cannot open service channels")
