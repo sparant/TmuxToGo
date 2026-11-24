@@ -37,12 +37,12 @@ func (h hangAttempt) Dial(ctx context.Context) (net.Conn, error) {
 }
 
 type ladderRig struct {
-	t      *testing.T
-	f      *fakeTarget
-	s      *supervisor
-	out    *syncBuf
-	net    chan struct{}
-	hang   atomic.Bool
+	t        *testing.T
+	f        *fakeTarget
+	s        *supervisor
+	out      *syncBuf
+	net      chan struct{}
+	hang     atomic.Bool
 	listens  atomic.Int32
 	listenOK atomic.Bool
 }

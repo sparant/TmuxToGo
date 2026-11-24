@@ -116,7 +116,7 @@ type supervisor struct {
 	// The liveness pipe (see run); nil in adopt mode.
 	livePipe, livePipeW *os.File
 
-	mu     sync.Mutex
+	mu       sync.Mutex
 	curRec   *attemptRec // the current attempt (rungs.go)
 	fatalErr error
 
@@ -129,7 +129,8 @@ type supervisor struct {
 	// onState's own (the ladder calls it one state at a time).
 	seenRun, saidRun ladder.RunID
 	lastPhase        ladder.Phase
-	fromRunning      bool // the current run began with the ladder running
+	fromRunning      bool       // the current run began with the ladder running
+	healthMu         sync.Mutex // run's exit stops the health check too
 	healthStop       context.CancelFunc
 	runStart         atomic.Value // time.Time the last run began
 }
@@ -399,6 +400,8 @@ func (s *supervisor) sayRebuild(st ladder.State) {
 // hears of (Dropped(remote)). This is an event source, not a recovery: the
 // ladder decides what to rebuild.
 func (s *supervisor) startHealth() {
+	s.healthMu.Lock()
+	defer s.healthMu.Unlock()
 	if s.healthStop != nil {
 		return
 	}
@@ -430,6 +433,8 @@ func (s *supervisor) startHealth() {
 }
 
 func (s *supervisor) stopHealth() {
+	s.healthMu.Lock()
+	defer s.healthMu.Unlock()
 	if s.healthStop != nil {
 		s.healthStop()
 		s.healthStop = nil
@@ -513,4 +518,3 @@ func IsPortCollision(stderr string) bool {
 	return strings.Contains(s, "address already in use") ||
 		(strings.Contains(s, "bind") && strings.Contains(s, "in use"))
 }
-

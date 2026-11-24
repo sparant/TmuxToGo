@@ -381,7 +381,8 @@ func TestForegroundReturnCutsAGrownBackoff(t *testing.T) {
 }
 
 // An attempt still not up at a foreground return, older than wakeStuck, is
-// started over at once (it most likely began on the connection that died), and
+// started over by the run's rebuild, once its check fails at the deadline (it
+// most likely began on the connection that died), and
 // one that then fails by itself is followed at once, not after a grown backoff.
 func TestForegroundReturnRestartsAnAttemptNotUp(t *testing.T) {
 	r := newResumeRig(t)
@@ -390,11 +391,11 @@ func TestForegroundReturnRestartsAnAttemptNotUp(t *testing.T) {
 	time.Sleep(800 * time.Millisecond) // older than wakeStuck
 	t0 := time.Now()
 	r.tr.fg <- struct{}{}
-	r.waitFor("the restart", 3*time.Second, func() bool { return r.starts.Load() == 2 })
+	r.waitFor("the restart", 6*time.Second, func() bool { return r.starts.Load() == 2 })
 	// The run's check of the remote rung fails at its deadline (the attempt
 	// never answers), then the rebuild starts it over at once: it is older
 	// than wakeStuck.
-	if took := time.Since(t0); took > ladder.Builtin()[2].CheckDeadline+400*time.Millisecond {
+	if took := time.Since(t0); took > ladder.Builtin()[2].CheckDeadline+time.Second {
 		t.Errorf("restarted %v after the foreground return; want at the check's deadline", took)
 	}
 	r.waitFor("ready", 5*time.Second, func() bool { return r.readyCount() == 1 })

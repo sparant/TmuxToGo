@@ -563,7 +563,9 @@ func (r sshRung) Check(ctx context.Context, _ ladder.RunID) error      { return 
 func (r remoteRung) Check(ctx context.Context, _ ladder.RunID) error   { return r.s.checkRemote(ctx) }
 
 func (r listenerRung) Rebuild(ctx context.Context, _ ladder.RunID) error { return r.s.relisten(ctx) }
-func (r sshRung) Rebuild(ctx context.Context, run ladder.RunID) error    { return r.s.rebuildSSH(ctx, run) }
+func (r sshRung) Rebuild(ctx context.Context, run ladder.RunID) error {
+	return r.s.rebuildSSH(ctx, run)
+}
 func (r remoteRung) Rebuild(ctx context.Context, run ladder.RunID) error {
 	return r.s.rebuildRemote(ctx, run)
 }
