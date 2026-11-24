@@ -45,6 +45,10 @@ type Layout struct {
 	// tmux mode (copy-mode / view-mode) rather than normal input — the ground
 	// truth the toolbar uses to show/toggle copy mode. Read from #{pane_in_mode}.
 	ActivePaneInMode bool `json:"activePaneInMode"`
+	// ActivePaneMouse is true when the program in the active pane has asked tmux for mouse
+	// events (#{mouse_any_flag}); `set mouse on` does not set it. A tap raises the keyboard
+	// only when it is false.
+	ActivePaneMouse bool `json:"activePaneMouse"`
 	// AllWorking maps EVERY tmux window_id (across ALL sessions) to its @wt_working
 	// value ("1"/"0"/"2"/""), read once per refresh via `list-windows -a`. Windows above
 	// only covers the attached session `sess`, so a window living in another session
@@ -184,15 +188,16 @@ type Window struct {
 
 // Pane represents a tmux pane
 type Pane struct {
-	ID      string `json:"id"`
-	Index   int    `json:"index"`
-	Active  bool   `json:"active"`
-	InMode  bool   `json:"inMode"` // pane is in a tmux mode (copy-mode/view-mode)
-	Width   int    `json:"width"`
-	Height  int    `json:"height"`
-	Top     int    `json:"top"`
-	Left    int    `json:"left"`
-	Command string `json:"command"`
+	ID       string `json:"id"`
+	Index    int    `json:"index"`
+	Active   bool   `json:"active"`
+	InMode   bool   `json:"inMode"`   // pane is in a tmux mode (copy-mode/view-mode)
+	MouseAny bool   `json:"mouseAny"` // the pane program asked for mouse events (#{mouse_any_flag})
+	Width    int    `json:"width"`
+	Height   int    `json:"height"`
+	Top      int    `json:"top"`
+	Left     int    `json:"left"`
+	Command  string `json:"command"`
 	// Title is #{pane_title}, which any program sets at will — and Claude Code,
 	// like many TUIs, animates a spinner in it about once a second. It is not
 	// sent to the browser, which never read it: in the layout JSON it made the
