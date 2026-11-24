@@ -199,6 +199,43 @@ async function seenBuffer(page, id, text) {
     await typeAndSee2('another tab in front for a while, then back');
     await ctx.close();
   }
+  // xterm applies writes from its own queue, and a write callback that throws leaves the
+  // queue stuck for good: later writes are accepted and never shown. The tile then freezes
+  // while the hover preview (another terminal) stays live, until the bar is hidden and
+  // shown again (which rebuilds the terminals). Two ways to get there: the tile's own
+  // crop step throwing, and anything else leaving the queue stuck.
+  {
+    const ctx = await browser.newContext({ ...PROFILES.desktop, httpCredentials: { username: 'wt', password: 'wt' } });
+    const page = await ctx.newPage();
+    await page.goto('http://localhost:8090/', { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => window.splitManager?.focusedUnit?.layout, null, { timeout: 15000 });
+    await page.evaluate((id) => {
+      const pip = document.querySelector('webtmux-pip');
+      for (const w of [...pip._wins]) pip.removeWindow(w.windowId);
+      pip.addWindow(id, { index: 99, name: 'pinlive', session: 'dev' });
+    }, pinned);
+    const typeAndSee3 = async (label) => {
+      const mark = `LIVE${++n}w${Date.now() % 100000}`;
+      T(`send-keys -t ${pinned} -l 'echo ${mark}'`);
+      check(label, await seen(page, pinned, mark));
+    };
+    await typeAndSee3('wedge: before');
+    await page.evaluate(() => {
+      const pip = document.querySelector('webtmux-pip');
+      const orig = pip._recrop.bind(pip);
+      let left = 1;
+      pip._recrop = (id) => { if (left-- > 0) throw new Error('crop failed (test)'); return orig(id); };
+    });
+    await typeAndSee3('wedge: after the crop step threw once');
+    await typeAndSee3('wedge: and again');
+    await page.evaluate((id) => {
+      const rec = document.querySelector('webtmux-pip')._terms.get(id);
+      rec.term.write('x', () => { throw new Error('stuck queue (test)'); });
+    }, pinned);
+    await typeAndSee3('wedge: after the write queue was left stuck');
+    await typeAndSee3('wedge: and again after that');
+    await ctx.close();
+  }
   await browser.close();
   const bad = results.filter((r) => !r.ok).length;
   console.log(bad ? `${bad} FAILED` : 'ALL PASS');
