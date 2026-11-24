@@ -1,0 +1,5 @@
+# Item 137 handoff (pinned tiles stale, hover live)
+Baseline driver (fresh page, docked + floating, desktop + phone, shown/not shown) PASSES on local-main: simple typing does not reproduce.
+Mechanism found by reading: hide->show of the bar tears down and rebuilds each tile's xterm (_syncTiles/_teardownAll); the running bar only guarded `_terms.has(id)`, so a rec whose screen is no longer inside the live tile element kept painting a detached screen (tile frozen, hover preview = own terminal live). Also one tile throwing in _onCacheUpdate aborted the loop for the other tiles.
+Fix (pip-overlay.js, both copies): _ensureTerm rebuilds a rec whose screen left the tile; "unchanged" captures repaint such a tile; per-tile try/catch rebuilds a throwing terminal; _teardownTerm removes the screen div.
+NOT reproduced: the exact trigger (screen lock / ws drop / second client). Driver verify-pinned-live.js covers hide->show visibility and ws drop+reconnect on desktop. Not covered: two clients at once (phone connecting/disconnecting; remote 'pip' apply in 76ff7bd), page paused for a long period.
