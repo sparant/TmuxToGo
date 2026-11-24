@@ -71,6 +71,7 @@ import { edgeScroll } from '../hold-scrub.js';
 import { visiblePinnedIds } from '../pins-visible.js';
 import { xtermTheme, loadTheme } from '../term-theme.js';
 import { bindDoubleTap } from '../double-tap.js';
+import { emptyTapAction, PressKind } from '../empty-tap.js';
 import {
   terminalContentBox, cropBox, fitTransform, CropTracker, sameBox,
 } from '../content-bounds.js';
@@ -632,6 +633,17 @@ export class WebtmuxPip extends LitElement {
 
   constructor() {
     super();
+    // A tap on empty space closes the full-screen grid (empty-tap.js), as its ×.
+    this._press = new PressKind();
+    this.addEventListener('pointerdown', (e) => this._press.note(e), true);
+    this.addEventListener('click', (e) => {
+      if (!this.fullOpen || this.region) return;
+      const act = emptyTapAction({
+        pointerType: this._press.type, path: e.composedPath(), host: this,
+        blanks: ['bar', 'full-head', 'pages', 'tiles', 'dots'],
+      });
+      if (act === 'close') this.setFullOpen(false);
+    });
     this.mode = 'off';
     this.placement = 'normal';
     this.hostSettings = [];

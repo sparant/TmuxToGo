@@ -15,6 +15,7 @@
 // renders with correct cell geometry. Live xterm tiles are capped at N_MAX; the
 // overflow degrades to a plain-text <pre> (SGR stripped) so huge window counts
 // never exhaust renderer resources.
+import { emptyTapAction, PressKind } from '../empty-tap.js';
 import { LitElement, html, css, unsafeCSS } from 'lit';
 import { Terminal } from '@xterm/xterm';
 import { CaptureCache, placementKey } from '../capture-cache.js';
@@ -595,6 +596,8 @@ class WebtmuxExpose extends LitElement {
 
   constructor() {
     super();
+    this._press = new PressKind();
+    this.addEventListener('pointerdown', (e) => this._press.note(e), true);
     this.open = false;
     this.mode = 'windows';
     this._queueShown = readQueueShown();
@@ -711,13 +714,13 @@ class WebtmuxExpose extends LitElement {
     return html`
       <link rel="stylesheet" href=${XTERM_CSS} />
       <div class="backdrop ${compact ? 'compact' : ''}" @click=${this._onBackdrop}>
-        <div class="head ${compact ? 'compact' : ''} ${queue ? 'queue' : ''}" @click=${(e) => e.stopPropagation()}>${queue
+        <div class="head ${compact ? 'compact' : ''} ${queue ? 'queue' : ''}" @click=${this._onPanelClick}>${queue
           ? this._queueHead({ typing })
           : compact
             ? this._compactHead({ n, typing, hiding, shown })
             : this._plainHead({ n, status, typing, hiding, shown })}</div>
         ${compact && this._sheet && !queue ? this._optionsSheet(status) : ''}
-        <div class="grid ${queue ? 'queue' : ''}" @click=${(e) => e.stopPropagation()}></div>
+        <div class="grid ${queue ? 'queue' : ''}" @click=${this._onPanelClick}></div>
       </div>
       <!-- The shared hover hint (position:fixed, so it can sit last here). -->
       <div class="wt-tip"></div>
@@ -2129,6 +2132,18 @@ class WebtmuxExpose extends LitElement {
 
   _onBackdrop() {
     if (!this.region) this.closeOverlay();
+  }
+
+  // A click inside the head or the grid is theirs, not the backdrop's; except a finger's
+  // tap on their empty space (the head's bare part, the gaps between tiles), which
+  // dismisses like a tap on the backdrop (empty-tap.js).
+  _onPanelClick(e) {
+    e.stopPropagation();
+    const act = emptyTapAction({
+      pointerType: this._press.type, path: e.composedPath(), active: !this.region,
+      blanks: ['head', 'grid', 'spacer'],
+    });
+    if (act === 'close') this.closeOverlay();
   }
 }
 
