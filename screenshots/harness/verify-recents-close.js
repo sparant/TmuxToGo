@@ -260,7 +260,7 @@ async function sidebarPart(browser) {
   const bid = await page.evaluate(() => [...window.splitManager.sidebar.shadowRoot.querySelectorAll('.buf[data-buf]')].find((b) => b.textContent.includes('recents-close-buffer'))?.dataset.buf);
   if (bid) {
     const bSel = `.buf[data-buf="${bid}"]`;
-    await armAt(bSel, 70);
+    await armAt(bSel); // a tap now copies at once (item 128); the hold arms
     const bk = await ctl(`${bSel}.armed .kill`);
     check(`${L}: an armed clipboard buffer shows its ×`, ok44(bk), JSON.stringify(bk));
   } else check(`${L}: the test buffer is listed`, false);

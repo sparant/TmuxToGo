@@ -491,8 +491,14 @@ async function phonePart(browser) {
   await openSidebar();
   await clearTips(page);
   const sp = await centreOf(page, sidebarSwitch());
-  await tap(cdp, { x: sp.x, y: sp.y + 120 > PHONE.height ? sp.y - 60 : sp.y + 120 });
-  await sleep(1000);
+  // The touch may open a row's menu or close the sidebar (a tap on empty space, item 132);
+  // either would hide the switch. Escape, open the sidebar again, still over a second after
+  // the touch.
+  await tap(cdp, term);
+  await sleep(300);
+  await escape(page);
+  await openSidebar();
+  await sleep(450);
   await page.mouse.move(sp.x - 30, sp.y - 40);
   await page.mouse.move(sp.x, sp.y, { steps: 4 });
   const mt = await waitTip(page, 2000);
