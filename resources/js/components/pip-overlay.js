@@ -732,8 +732,19 @@ export class WebtmuxPip extends LitElement {
       const caps = (e && e.detail && e.detail.captures) || [];
       for (const c of caps) {
         if (!this._has(c.windowId)) continue;
-        if (c.unchanged && this._terms.has(c.windowId)) this._touch(c.windowId);
-        else this._paint(c.windowId);
+        // One tile throwing must not stop the others in this update, and a tile whose
+        // terminal is no longer inside its tile (a re-render replaced the element) is
+        // repainted even when the capture only says "unchanged".
+        try {
+          if (c.unchanged && this._termAttached(c.windowId)) this._touch(c.windowId);
+          else this._paint(c.windowId);
+        } catch (err) {
+          // A terminal that throws while painting is wedged: rebuild it from the
+          // cache next time rather than staying frozen (the way hide→show did).
+          console.error('pinned tile paint failed', c.windowId, err);
+          this._teardownTerm(c.windowId);
+          try { this._paint(c.windowId); } catch (e2) { this._teardownTerm(c.windowId); }
+        }
       }
     };
     // The hover-to-enlarge CSS resizes a corner box; re-letterbox the xterm inside it
@@ -2224,8 +2235,18 @@ export class WebtmuxPip extends LitElement {
     if (this._stale.has(id)) { this._stale.delete(id); this._setStaleUI(id, false); }
   }
 
+  // This window's terminal exists AND lives inside the tile now on screen. A tile
+  // element replaced behind its terminal's back leaves a rec writing to a detached
+  // screen: the tile looks frozen while the hover preview (its own terminal) is live.
+  _termAttached(id) {
+    const rec = this._terms.get(id);
+    const tile = this._tileEl(id);
+    return !!(rec && tile && tile.contains(rec.screen));
+  }
+
   _ensureTerm(id, tile, entry) {
     let rec = this._terms.get(id);
+    if (rec && !tile.contains(rec.screen)) { this._teardownTerm(id); rec = null; }
     if (rec) return rec;
     const screenHost = tile.querySelector('.screen-host');
     if (!screenHost) return null;
@@ -2474,7 +2495,11 @@ export class WebtmuxPip extends LitElement {
 
   _teardownTerm(id) {
     const rec = this._terms.get(id);
-    if (rec) { try { rec.term.dispose(); } catch (e) {} this._terms.delete(id); }
+    if (rec) {
+      try { rec.term.dispose(); } catch (e) {}
+      try { rec.screen?.remove(); } catch (e) {}
+      this._terms.delete(id);
+    }
   }
 
   _teardownAll() {

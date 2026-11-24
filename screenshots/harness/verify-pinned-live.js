@@ -62,6 +62,40 @@ async function seen(page, id, text) {
     }
     await ctx.close();
   }
+  // Desktop, mounted docked bar: after the tab is hidden and shown again, and after the
+  // websocket drops and reconnects, the tiles still follow what is typed.
+  {
+    const ctx = await browser.newContext({ ...PROFILES.desktop, httpCredentials: { username: 'wt', password: 'wt' } });
+    const page = await ctx.newPage();
+    await page.goto('http://localhost:8090/', { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => window.splitManager?.focusedUnit?.layout, null, { timeout: 15000 });
+    await page.evaluate((id) => {
+      const pip = document.querySelector('webtmux-pip');
+      for (const w of [...pip._wins]) pip.removeWindow(w.windowId);
+      pip.addWindow(id, { index: 99, name: 'pinlive', session: 'dev' });
+    }, pinned);
+    const typeAndSee = async (label) => {
+      const mark = `LIVE${++n}y${Date.now() % 100000}`;
+      T(`send-keys -t ${pinned} -l 'echo ${mark}'`);
+      check(label, await seen(page, pinned, mark));
+    };
+    await typeAndSee('desktop docked bar, before hide');
+    const vis = (v) => page.evaluate((v) => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v });
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => v === 'hidden' });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, v);
+    await vis('hidden');
+    T(`send-keys -t ${pinned} -l 'x'`);
+    await vis('visible');
+    await typeAndSee('desktop docked bar, after tab hidden then visible');
+    for (let i = 0; i < 2; i++) {
+      await page.evaluate(() => { for (const u of window.splitManager.units) { try { u.ws.close(); } catch (e) {} } });
+      await page.waitForFunction(() => window.splitManager.units.some((u) => u.isConnected()), null, { timeout: 60000 });
+      await typeAndSee(`desktop docked bar, after websocket drop and reconnect #${i + 1}`);
+    }
+    await ctx.close();
+  }
   await browser.close();
   const bad = results.filter((r) => !r.ok).length;
   console.log(bad ? `${bad} FAILED` : 'ALL PASS');
