@@ -31,6 +31,7 @@ import { helpSections } from '../help-spots.js';
 import { MOD_CHIPS, MOD_LABEL } from '../os.js';
 import { helpSpeaksTouch, helpShowsFirstRun } from '../phone-width.js';
 import { seenBefore, markSeen } from '../help-seen.js';
+import { TapEater, EATEN_TYPES } from '../tap-eater.js';
 
 const REFRESH_MS = 250;          // re-read the UI this often while up (it changes under us)
 const OUTLINE_PAD = 3;
@@ -260,9 +261,21 @@ class WebtmuxHelp extends LitElement {
     this._onKeyUp = (e) => this.hold.keyup(e);
     this._onPointerDown = (e) => {
       this.hold.pointerdown(e);
-      // A finger has no chord to tap: touching anywhere is the dismissal. The touch
-      // itself still goes through to whatever is under it, like every other event.
-      if (this.mode === 'sticky' && (e.pointerType === 'touch' || this._touch)) this._dismiss();
+      // A finger has no chord to tap: touching anywhere is the dismissal. That tap is
+      // spent on it: the rest of the touch (and the click made of it) never reaches
+      // the terminal underneath, where a tap would raise the keyboard.
+      if (this.mode === 'sticky' && (e.pointerType === 'touch' || this._touch)) {
+        this._eater.start(performance.now());
+        if (e.cancelable) e.preventDefault();
+        e.stopImmediatePropagation();
+        this._dismiss();
+      }
+    };
+    this._eater = new TapEater();
+    this._onEat = (e) => {
+      if (!this._eater.eats(e.type, performance.now())) return;
+      if (e.cancelable) e.preventDefault();
+      e.stopImmediatePropagation();
     };
     this._onPointerMove = (e) => {
       this.hold.pointermove(e);
@@ -283,6 +296,7 @@ class WebtmuxHelp extends LitElement {
     window.addEventListener('keyup', this._onKeyUp, true);
     window.addEventListener('pointerdown', this._onPointerDown, true);
     window.addEventListener('pointermove', this._onPointerMove, { capture: true, passive: true });
+    for (const t of EATEN_TYPES) window.addEventListener(t, this._onEat, { capture: true, passive: false });
     window.addEventListener('blur', this._onBlur);
     window.addEventListener('resize', this._onResize);
   }
@@ -293,6 +307,7 @@ class WebtmuxHelp extends LitElement {
     window.removeEventListener('keyup', this._onKeyUp, true);
     window.removeEventListener('pointerdown', this._onPointerDown, true);
     window.removeEventListener('pointermove', this._onPointerMove, true);
+    for (const t of EATEN_TYPES) window.removeEventListener(t, this._onEat, true);
     window.removeEventListener('blur', this._onBlur);
     window.removeEventListener('resize', this._onResize);
     clearInterval(this._tick);
