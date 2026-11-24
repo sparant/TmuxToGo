@@ -38,5 +38,6 @@ if [ "$dry" = 1 ]; then
 fi
 mkdir -p "$(dirname "$f")" "$WT_INT_BACKUP"
 if [ -f "$f" ]; then cp -p "$f" "$WT_INT_BACKUP/settings.json"; fi
-cp "$tmp" "$f.webtmux-new" && mv "$f.webtmux-new" "$f"
+if [ -L "$f" ]; then cat "$tmp" > "$f"   # a symlinked settings file keeps pointing where it did
+else cp -p "$f" "$f.webtmux-new" 2>/dev/null || :; cat "$tmp" > "$f.webtmux-new" && mv "$f.webtmux-new" "$f"; fi   # keeps the file's mode
 echo "updated $f"

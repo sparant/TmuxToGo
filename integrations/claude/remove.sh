@@ -18,5 +18,6 @@ jq '
 if jq -e --slurpfile a "$f" --slurpfile b "$tmp" -n '$a[0] == $b[0]' >/dev/null 2>&1; then echo "no changes"; exit 0; fi
 if [ "$dry" = 1 ]; then diff -u -L "$f" -L "$f (after)" "$f" "$tmp" || true; exit 0; fi
 mkdir -p "$WT_INT_BACKUP"; cp -p "$f" "$WT_INT_BACKUP/settings.json"
-cp "$tmp" "$f.webtmux-new" && mv "$f.webtmux-new" "$f"
+if [ -L "$f" ]; then cat "$tmp" > "$f"   # a symlinked settings file keeps pointing where it did
+else cp -p "$f" "$f.webtmux-new" 2>/dev/null || :; cat "$tmp" > "$f.webtmux-new" && mv "$f.webtmux-new" "$f"; fi   # keeps the file's mode
 echo "updated $f"

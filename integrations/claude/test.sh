@@ -72,6 +72,14 @@ case "$out" in *jq*) ok "and says which tool";; *) no "and says which tool ($out
 rm "$WT_TMP/nojq/claude"
 WT_TEST_PATH="$WT_TMP/nojq" wt_detect; check "without claude it is not-applicable" "$state" not-applicable
 
+# a symlinked settings file (dotfile managers) stays a symlink and keeps its mode
+mkdir -p "$WT_TMP/dot"; echo "$user" > "$WT_TMP/dot/s.json"; chmod 644 "$WT_TMP/dot/s.json"
+rm -f "$S"; ln -s "$WT_TMP/dot/s.json" "$S"
+wt_apply; [ -L "$S" ] && ok "apply keeps a symlinked settings file a symlink" || no "apply keeps a symlinked settings file a symlink"
+check "and writes through it" "$(jq -r '.hooks | has("Stop")' "$WT_TMP/dot/s.json")" true
+wt_remove; [ -L "$S" ] && ok "remove keeps the symlink" || no "remove keeps the symlink"
+rm -f "$S"; echo "$user" > "$S"
+
 wt_apply; wt_run verify "$WT_INT_DIR" 0; check "verify passes on an applied machine" "$rc" 0
 jq 'del(.hooks.Stop)' "$S" > "$WT_TMP/e" && cp "$WT_TMP/e" "$S"
 wt_run verify "$WT_INT_DIR" 0; [ "$rc" != 0 ] && ok "verify fails when a hook is gone" || no "verify fails when a hook is gone"
