@@ -261,11 +261,12 @@ class WebtmuxHelp extends LitElement {
     this._onKeyUp = (e) => this.hold.keyup(e);
     this._onPointerDown = (e) => {
       this.hold.pointerdown(e);
+      this._eater.pointerdown(e.pointerId);
       // A finger has no chord to tap: touching anywhere is the dismissal. That tap is
       // spent on it: the rest of the touch (and the click made of it) never reaches
       // the terminal underneath, where a tap would raise the keyboard.
       if (this.mode === 'sticky' && (e.pointerType === 'touch' || this._touch)) {
-        this._eater.start(performance.now());
+        this._eater.start(e.pointerId);
         if (e.cancelable) e.preventDefault();
         e.stopImmediatePropagation();
         this._dismiss();
@@ -273,7 +274,7 @@ class WebtmuxHelp extends LitElement {
     };
     this._eater = new TapEater();
     this._onEat = (e) => {
-      if (!this._eater.eats(e.type, performance.now())) return;
+      if (!this._eater.eats(e.type)) return;
       if (e.cancelable) e.preventDefault();
       e.stopImmediatePropagation();
     };

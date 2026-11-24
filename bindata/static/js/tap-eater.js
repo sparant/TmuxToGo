@@ -1,12 +1,17 @@
 // The tap that dismisses the first-run help ends at the help.
 //
 // The help closes on the touch's pointerdown (help-overlay.js), but the rest of that
-// touch — touchstart, touchend, the emulated mouse events and the click — would go on
-// to whatever is underneath, and a tap on a terminal raises the keyboard. So once a
-// pointerdown has dismissed the help, this swallows every event of that same touch:
-// while the finger is down, and for a short while after the lift (the emulated click).
+// touch — touchstart, touchmove, touchend, the emulated mouse events and the click —
+// would go on to whatever is underneath, and a tap on a terminal raises the keyboard.
+// So once a pointerdown has dismissed the help, this swallows every event of that same
+// touch. No clock: the swallow ends on the event sequence itself —
+//   - the click the touch produced (consumed, then done);
+//   - pointercancel / touchcancel (the touch was taken for a scroll or dropped);
+//   - the next touch or pointer starting: a pointerdown of another pointerId, or a second
+//     touchstart (the dismissing touch's own touchstart comes once, right after its
+//     pointerdown). Those events are not eaten: that is a new touch.
 //
-// Plain data and an injected clock, so it runs under node (test/tap-eater.test.mjs).
+// Plain data, so it runs under node (test/tap-eater.test.mjs).
 
 export const EATEN_TYPES = Object.freeze([
   'touchstart', 'touchmove', 'touchend', 'touchcancel',
@@ -14,20 +19,27 @@ export const EATEN_TYPES = Object.freeze([
   'mousedown', 'mouseup', 'click', 'dblclick', 'contextmenu',
 ]);
 
-const FINGER_UP = new Set(['touchend', 'touchcancel', 'pointerup', 'pointercancel']);
-export const AFTER_LIFT_MS = 600;   // the click the browser makes of a tap comes within this
-export const MAX_DOWN_MS = 10000;   // a lift that never reports does not eat input forever
-
 export class TapEater {
-  constructor() { this.until = 0; }
+  constructor() { this.armed = false; this.pointerId = null; this.touchSeen = false; }
 
   // A pointerdown dismissed the help: the rest of this touch is spent.
-  start(now) { this.until = now + MAX_DOWN_MS; }
+  start(pointerId) { this.armed = true; this.pointerId = pointerId; this.touchSeen = false; }
+
+  // Any pointerdown (call before start() for the dismissing one): a different pointer is a
+  // new touch, which ends the swallow.
+  pointerdown(pointerId) {
+    if (this.armed && pointerId !== this.pointerId) this.armed = false;
+  }
 
   // Should this event be swallowed? Call for every event of EATEN_TYPES.
-  eats(type, now) {
-    if (now >= this.until) return false;
-    if (FINGER_UP.has(type)) this.until = Math.min(this.until, now + AFTER_LIFT_MS);
+  eats(type) {
+    if (!this.armed) return false;
+    if (type === 'touchstart') {
+      if (this.touchSeen) { this.armed = false; return false; }   // a new touch
+      this.touchSeen = true;
+      return true;
+    }
+    if (type === 'click' || type === 'touchcancel' || type === 'pointercancel') this.armed = false;
     return true;
   }
 }
