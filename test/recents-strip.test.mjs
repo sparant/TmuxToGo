@@ -597,3 +597,52 @@ test('regions accept only our own drags, and can tell from `types` alone', () =>
 
 // ---- the window that replaces a closed one -------------------------------------------
 
+
+// ---- stripTrack: the track under the system's side strip ---------------------------
+import { stripTrack } from '../resources/js/recents-strip.js';
+
+test('stripTrack: no strip changes nothing', () => {
+  const bar = { x: 0, width: 300 };
+  assert.equal(stripTrack({ strip: null, bar, viewportWidth: 384 }), null);
+  assert.equal(stripTrack({ bar, viewportWidth: 384 }), null);
+  assert.equal(stripTrack({ strip: { side: 'right', width: 0 }, bar, viewportWidth: 384 }), null);
+  assert.equal(stripTrack({ strip: { side: 'top', width: 84 }, bar, viewportWidth: 384 }), null);
+  assert.equal(stripTrack({ strip: { side: 'right', width: NaN }, bar, viewportWidth: 384 }), null);
+  assert.equal(stripTrack(), null);
+});
+
+test('stripTrack: a full-width row beside a right strip extends to the screen edge', () => {
+  const t = stripTrack({ strip: { side: 'right', width: 84 }, bar: { x: 0, width: 300 }, viewportWidth: 384 });
+  assert.deepEqual(t, { side: 'right', extend: 84, spacer: 84 });
+});
+
+test('stripTrack: a left strip extends the left edge', () => {
+  const t = stripTrack({ strip: { side: 'left', width: 84 }, bar: { x: 84, width: 300 }, viewportWidth: 384 });
+  assert.deepEqual(t, { side: 'left', extend: 84, spacer: 84 });
+});
+
+test('stripTrack: a row that does not meet the strip is left alone (a half ending at the hinge)', () => {
+  assert.equal(stripTrack({ strip: { side: 'right', width: 84 }, bar: { x: 0, width: 200 }, viewportWidth: 800 }), null);
+  // the half that touches the strip extends
+  assert.ok(stripTrack({ strip: { side: 'right', width: 84 }, bar: { x: 410, width: 306 }, viewportWidth: 800 }));
+  // a row already at the edge has nothing to extend into
+  assert.equal(stripTrack({ strip: { side: 'right', width: 84 }, bar: { x: 0, width: 384 }, viewportWidth: 384 }), null);
+});
+
+test('stripTrack: a blocked rectangle in the row cuts the extension short; one outside the row does not', () => {
+  const base = { strip: { side: 'right', width: 84 }, bar: { x: 0, width: 300 }, viewportWidth: 384, row: { y: 0, height: 44 } };
+  const inRow = stripTrack({ ...base, blocked: [{ x: 340, y: 0, width: 44, height: 20 }] });
+  assert.deepEqual(inRow, { side: 'right', extend: 40, spacer: 40 });
+  assert.deepEqual(stripTrack({ ...base, blocked: [{ x: 340, y: 100, width: 44, height: 20 }] }), { side: 'right', extend: 84, spacer: 84 });
+  // right at the row's edge: nothing to extend into
+  assert.equal(stripTrack({ ...base, blocked: [{ x: 300, y: 0, width: 84, height: 20 }] }), null);
+  // a rectangle left of the row's edge is the layout's business, not the strip's
+  assert.equal(stripTrack({ ...base, blocked: [{ x: 100, y: 0, width: 50, height: 20 }] }).extend, 84);
+  // bad rectangles are ignored
+  assert.equal(stripTrack({ ...base, blocked: [null, { x: 'a' }, { x: 340, y: 0, width: 0, height: 5 }] }).extend, 84);
+});
+
+test('stripTrack: left side with a blocked rectangle', () => {
+  const t = stripTrack({ strip: { side: 'left', width: 84 }, bar: { x: 84, width: 300 }, viewportWidth: 384, row: { y: 0, height: 44 }, blocked: [{ x: 0, y: 0, width: 50, height: 30 }] });
+  assert.deepEqual(t, { side: 'left', extend: 34, spacer: 34 });
+});

@@ -545,3 +545,49 @@ export function carriesRecentDrag(dt) {
   if (!types) return false;
   return Array.prototype.includes.call(types, RECENT_DRAG_TYPE);
 }
+
+// ---- the track under the system's side strip ------------------------------------
+//
+// The native host reserves a vertical strip at one screen edge for its own buttons
+// (profile `barStrip`: { side, width }). Everything the page lays out stays inside the
+// safe width, but the recents TRACK may run on under that strip, to the screen edge.
+// stripTrack says how far, from numbers only:
+//
+//   strip          { side: 'left'|'right', width } as the host sent it, or null
+//   bar            the toolbar row's box { x, width } in the viewport
+//   viewportWidth  the viewport's width
+//   blocked        the host's blocked rectangles { x, y, width, height } (clock, icons)
+//   row            the toolbar row's vertical span { y, height }, to test them against
+//
+// The row meets the strip only when its outer edge on the strip's side lies on the
+// strip's inner edge (within a pixel): that is true of a full-width row and of the half
+// of a split that touches the strip, and false of a half that ends at the hinge. Then
+// the track extends by the gap to the screen edge, cut short at the nearest blocked
+// rectangle that overlaps the row inside the strip, so no tab is drawn under one.
+// `spacer` is the end room the track keeps (the same width), so the last tab can
+// scroll fully into the clear area. No strip, or a row that does not meet it, or no
+// room left: null, and the track is exactly what it was.
+export function stripTrack({ strip, bar, viewportWidth, blocked = [], row = null } = {}) {
+  const w = strip && Number.isFinite(strip.width) ? strip.width : 0;
+  const side = strip?.side;
+  if (!(w > 0) || (side !== 'left' && side !== 'right')) return null;
+  const x = Number(bar?.x), bw = Number(bar?.width), vw = Number(viewportWidth);
+  if (![x, bw, vw].every(Number.isFinite) || bw <= 0 || vw <= 0) return null;
+  const gap = side === 'right' ? vw - (x + bw) : x;
+  if (Math.abs(gap - w) > 1) return null;
+  let extend = gap;
+  const edge = side === 'right' ? x + bw : x;   // the row's outer edge, where the strip starts
+  for (const r of Array.isArray(blocked) ? blocked : []) {
+    if (!r || ![r.x, r.y, r.width, r.height].every(Number.isFinite) || r.width <= 0 || r.height <= 0) continue;
+    if (row && (r.y >= row.y + row.height || r.y + r.height <= row.y)) continue;   // not in the row
+    if (side === 'right') {
+      if (r.x + r.width <= edge) continue;                  // wholly inside the row, not the strip
+      extend = Math.min(extend, Math.max(0, r.x - edge));
+    } else {
+      if (r.x >= edge) continue;
+      extend = Math.min(extend, Math.max(0, edge - (r.x + r.width)));
+    }
+  }
+  if (!(extend > 0)) return null;
+  return { side, extend, spacer: extend };
+}

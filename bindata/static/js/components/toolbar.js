@@ -87,6 +87,7 @@ import {
 import {
   clampRecentsMax, fitTabCount, stripEdges, revealScroll, RECENTS_MIN, RECENTS_MAX,
   RECENT_DRAG_TYPE, recentDragPayload, parseRecentDrag,
+  stripTrack,
 } from '../recents-strip.js';
 import { labelPrefs, windowLabel, windowTitle } from '../window-label.js';
 import { KIND, kindOf, kindTraits, itemTitle } from '../view-item.js';
@@ -618,6 +619,17 @@ class WebtmuxToolbar extends LitElement {
       -webkit-mask-image: linear-gradient(to right, transparent 0, #000 18px, #000 calc(100% - 18px), transparent 100%);
       mask-image: linear-gradient(to right, transparent 0, #000 18px, #000 calc(100% - 18px), transparent 100%);
     }
+    /* THE TRACK UNDER THE SYSTEM'S SIDE STRIP (recents-strip.js stripTrack). A host that
+       reserves a vertical strip at a screen edge (profile barStrip) lets the track run
+       on under it, to that edge: the track takes the extension as negative margin (and
+       the row's own 8px padding with it), and an end spacer of the same width keeps room
+       so the last tab scrolls fully clear of the strip. Everything else in the row stays
+       where it was. --wt-strip-x is the extension; the attributes strip-left/right are
+       set only while the row meets the strip. */
+    :host([strip-right]) .tabs { margin-right: calc(-1 * var(--wt-strip-x, 0px) - 8px); }
+    :host([strip-right]) .tabs::after { content: ''; flex: 0 0 calc(var(--wt-strip-x, 0px) + 8px); }
+    :host([strip-left]) .tabs { margin-left: calc(-1 * var(--wt-strip-x, 0px) - 8px); }
+    :host([strip-left]) .tabs::before { content: ''; flex: 0 0 calc(var(--wt-strip-x, 0px) + 8px); }
     /* A phone-width panned strip: tighter tabs, so three or more are on screen at once
        on a ~370px strip (the closed foldable's) rather than two. Long names ellipsize;
        the full name is in the tab's hint and the sidebar. */
@@ -3098,6 +3110,7 @@ class WebtmuxToolbar extends LitElement {
     if (changed.has('hostProfile')) {
       const p = this.hostProfile;
       this.toggleAttribute('recents-only', p?.toolbar === 'recents');
+      this._applyStrip();
       for (const c of ['status', 'tools', 'mode', 'sidebar', 'expose', 'pinned', 'workQueue']) {
         this.toggleAttribute(`hosted-${c}`, !!p?.hostControls?.includes(c));
       }
@@ -4597,11 +4610,36 @@ class WebtmuxToolbar extends LitElement {
   // Idempotent and driven from updated() rather than firstUpdated() so a detach/attach
   // (or a first render with no strip to observe yet) re-arms it instead of silently
   // leaving the strip unfitted for the rest of the session.
+  // The track under the host's side strip: where the row sits against the strip, from the
+  // host's profile and the row's own box. Only the recents-only toolbar (the native host's)
+  // takes it, since the rest of a full toolbar's controls sit at the row's end. Sets the
+  // strip-left/strip-right attributes and --wt-strip-x only when they change, so the track's
+  // own resize (it grows by the extension) does not come back here as a new answer.
+  _applyStrip() {
+    const p = this.hostProfile;
+    let t = null;
+    if (p?.barStrip && p.toolbar === 'recents') {
+      const r = this.getBoundingClientRect();
+      const vw = globalThis.innerWidth || document.documentElement?.clientWidth || 0;
+      t = stripTrack({
+        strip: p.barStrip, bar: { x: r.left, width: r.width }, viewportWidth: vw,
+        blocked: p.blocked, row: { y: r.top, height: r.height },
+      });
+    }
+    const side = t?.side || '';
+    const x = t ? `${t.extend}px` : '';
+    if (this.hasAttribute('strip-left') !== (side === 'left')) this.toggleAttribute('strip-left', side === 'left');
+    if (this.hasAttribute('strip-right') !== (side === 'right')) this.toggleAttribute('strip-right', side === 'right');
+    if ((this.style.getPropertyValue('--wt-strip-x') || '') !== x) {
+      if (x) this.style.setProperty('--wt-strip-x', x); else this.style.removeProperty('--wt-strip-x');
+    }
+  }
+
   _observeStrip() {
     if (this._stripObserver || typeof ResizeObserver === 'undefined') return;
     const tabs = this.renderRoot?.querySelector('.tabs');
     if (!tabs) return;
-    const refit = () => { this._fitTools(); this._fitStrip(); };
+    const refit = () => { this._applyStrip(); this._fitTools(); this._fitStrip(); };
     this._stripObserver = new ResizeObserver(refit);
     this._stripObserver.observe(tabs);
     // …and the window itself: a rotation or a native host's new layout (the web view
