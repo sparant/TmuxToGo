@@ -140,16 +140,16 @@ grep -q 'Stoplights: bash is missing, claude is missing. \[a\]pply  \[s\]kip  \[
 rsh 'grep -q bash ~/.local/state/webtmux/integrations.json' && ok "n is recorded on the machine (Decline)" || no "n was not recorded"
 reset_target
 pty_launch s /tmp/prompt2.log
-grep -q 'Stoplights:' /tmp/prompt2.log && no "asked again after never" || ok "after n, a second launch does not prompt"
+grep -q 'toplights:' /tmp/prompt2.log && no "asked again after never" || ok "after n, a second launch does not prompt"
 # --integrations=off never prompts, even undeclined.
 rsh 'rm -rf ~/.local/state/webtmux; true' >/dev/null 2>&1
 reset_target
 pty_launch s /tmp/prompt3.log
-grep -q 'Stoplights:' /tmp/prompt3.log && ok "prompts again once the decline is gone" || no "no prompt after clearing state"
+grep -q 'toplights:' /tmp/prompt3.log && ok "prompts again once the decline is gone" || no "no prompt after clearing state"
 rsh 'rm -rf ~/.local/state/webtmux; true' >/dev/null 2>&1
 reset_target
 ( printf 's\n'; sleep 25 ) | timeout 40 script -qefc "$LAUNCH --no-browser --fresh --integrations=off $TARGET" /dev/null >/tmp/prompt4.log 2>&1
-grep -q 'Stoplights:' /tmp/prompt4.log && no "--integrations=off still prompted" || ok "--integrations=off never prompts"
+grep -q 'toplights:' /tmp/prompt4.log && no "--integrations=off still prompted" || ok "--integrations=off never prompts"
 reset_target
 
 }
