@@ -93,6 +93,11 @@ export class SwipeStrip {
     this.y0 = this.y;
   }
 
+  // The window the strip is nearest to now (clamped to the ends).
+  nearest() {
+    return Math.max(0, Math.min(this.windows.length - 1, Math.round(-this.y / this.pageH)));
+  }
+
   // The fingers have moved `travel` px (signed) since begin().
   move(travel) {
     this.y = this.y0 + travel;

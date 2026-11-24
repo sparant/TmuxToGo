@@ -92,6 +92,7 @@ const selectWindow = async (name) => {
   tmux('select-window', '-t', `dev:${name}`);
   await waitFor(async () => (await activeName()) === name, 4000);
   await sleep(200);
+  mruSnap = await mruNow();
 };
 const captures = async () => {
   await page.evaluate(() => window.splitManager.captureCache.request('all', true));
@@ -99,6 +100,41 @@ const captures = async () => {
     const m = window.splitManager; const c = m.captureCache;
     return (m.focusedUnit.layout.windows || []).every((w) => c.fresh(w.id));
   }), 4000);
+};
+
+// The recents bar after a feed (worklist 135). While the feed is on a window, and once it has
+// settled there, that window's tab is drawn previewed (outlined) and scrolled into view; it is
+// not current and the last-used order is as it was. Tapping into the terminal commits: the tab
+// is current (solid) and the order starts with the window.
+const mruNow = () => page.evaluate(() => [...window.splitManager.captureCache.accessed.entries()].sort((x, y) => y[1] - x[1]).map((e) => e[0]).join(' '));
+let mruSnap = '';
+const recentsNow = (unitIdx = 0) => page.evaluate((ui) => {
+  const m = window.splitManager, tb = document.querySelector('webtmux-toolbar');
+  const sr = tb.shadowRoot, tabs = sr.querySelector('.tabs');
+  const mru = [...m.captureCache.accessed.entries()].sort((x, y) => y[1] - x[1]).map((e) => e[0]);
+  const rtabs = [...sr.querySelectorAll('.rtab:not(.spare)')];
+  const pv = rtabs.findIndex((r) => r.querySelector('.tab.previewing'));
+  const solid = rtabs.filter((r) => r.querySelector('.tab.active')).length;
+  const cur = m.units[ui].layout.activeWindowId;
+  let inView = false;
+  if (pv >= 0) { const a = rtabs[pv].getBoundingClientRect(), b = tabs.getBoundingClientRect(); inView = a.left >= b.left - 1 && a.right <= b.right + 1; }
+  return { previewing: pv >= 0 && tb.recent[pv].id === cur, solid, inView, mru: mru.join(' '), mruTop: mru[0], cur, active: (tb.recent || []).filter((t) => t.active).map((t) => t.id) };
+}, unitIdx);
+const tapTerminal = async (unitIdx = 0) => {
+  const b = await page.evaluate((ui) => { const r = window.splitManager.units[ui].terminalEl.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }, unitIdx);
+  await page.touchscreen.tap(b.x, b.y);
+  await sleep(300);
+};
+const recentsFollow = async (label) => {
+  await sleep(150);
+  const rc = await recentsNow();
+  check(`${label}: the settled window's tab is previewed and in view, nothing is current, the last-used order is unchanged`,
+    rc.previewing && rc.inView && rc.solid === 0 && rc.mru === mruSnap, JSON.stringify(rc));
+  await tapTerminal();
+  const rt = await recentsNow();
+  check(`${label}: tapping into the terminal makes the tab current and the last-used order starts with it`,
+    !rt.previewing && rt.solid === 1 && rt.active[0] === rt.cur && rt.mruTop === rt.cur, JSON.stringify(rt));
+  mruSnap = rt.mru;
 };
 
 const at = (cx, y, d = 30, n = 2) => (n === 1 ? [{ x: cx, y, id: 1 }] : [{ x: cx - d, y, id: 1 }, { x: cx + d, y, id: 2 }]);
@@ -173,12 +209,15 @@ async function main() {
   await swipeV(cx, cy + 90, cy - 90);          // 180 px up
   check('two fingers up: the next window in the session (build -> server)', !!(await settled(order[2])),
     `${await activeName()} / tmux ${await tmuxActive()}`);
+  await recentsFollow('a swipe up');
   await captures();
   await swipeV(cx, cy - 90, cy + 90);
   check('two fingers down: the previous window (server -> build)', !!(await settled(order[1])), await activeName());
+  await recentsFollow('a swipe down');
   await captures();
   await swipeV(cx, cy - 100, cy + 100 + 250, 14);   // 450 px down
   check('a longer swipe down lands on the first window (build -> editor; clamps there)', !!(await settled(order[0])), await activeName());
+  await recentsFollow('a long swipe');
   await selectWindow('editor');
   await captures();
   // A flick: fast events, short travel, speed carries it on through several windows.
@@ -188,6 +227,7 @@ async function main() {
   const flicked = await waitFor(async () => (await stripUp()) ? false : await tmuxActive(), 5000, 100);
   clearInterval(watch);
   check('a flick passes through several windows (editor -> server or tests)', flicked === order[2] || flicked === order[3], String(flicked));
+  await recentsFollow('a flick');
   check('…and only the window it stopped on was selected in tmux', [...visited].every((n) => n === 'editor' || n === flicked), JSON.stringify([...visited]));
   check('no horizontal message came of vertical swipes', (await swipeMsgs()).length === 0);
 
@@ -306,6 +346,32 @@ async function main() {
   check('a large pinch still changes the text size, and moves no window', f1 !== f0 && (await tmuxActive()) === 'build', `${f0} -> ${f1}`);
   await page.evaluate((s) => window.splitManager.stepFontSize?.(s), f0 - f1);
   await sleep(500);
+
+  // 4b. in a split the feed moves the pane it was swiped on, and the recents bar follows that pane
+  await selectWindow('build');
+  await page.evaluate(() => window.splitManager.splitAdd());
+  await waitFor(() => page.evaluate(() => { const m = window.splitManager; return m.units.length === 2 && m.units.every((u) => u.layout?.windows?.length); }), 8000);
+  await sleep(600);
+  await page.evaluate(() => window.splitManager.focus(window.splitManager.units[0]));
+  await sleep(300);
+  mruSnap = await mruNow();
+  await captures();
+  const box2 = await page.evaluate(() => { const r = window.splitManager.units[1].terminalEl.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; });
+  const before2 = await page.evaluate(() => window.splitManager.units[1].layout.activeWindowId);
+  await swipeV(box2.x + box2.w / 2, box2.y + box2.h / 2 + 50, box2.y + box2.h / 2 - 50);
+  await waitFor(() => page.evaluate((b) => window.splitManager.units[1].layout.activeWindowId !== b && !document.querySelector('.wt-feed'), before2), 5000, 100);
+  await sleep(300);
+  const rs = await recentsNow(1);
+  const focusedStill = await page.evaluate(() => window.splitManager.focusedUnit === window.splitManager.units[0]);
+  check('a swipe in a split pane: that pane\'s window is previewed in the bar, the focus and the order stay put',
+    focusedStill && rs.previewing && rs.inView && rs.mru === mruSnap, JSON.stringify(rs));
+  await tapTerminal(1);
+  const rs2 = await recentsNow(1);
+  check('…and tapping into that pane makes its window current and first in the order',
+    rs2.solid === 1 && !rs2.previewing && rs2.mruTop === rs2.cur, JSON.stringify(rs2));
+  await page.evaluate(() => { const m = window.splitManager; if (m.units.length > 1) m.closeView(m.units[1], { quiet: true }); });
+  await sleep(600);
+  await selectWindow('build');
 
   // the switch off
   await page.evaluate((p) => window.webtmuxHost.setProfile(p), { ...PROFILE, twoFingerSwipe: false });

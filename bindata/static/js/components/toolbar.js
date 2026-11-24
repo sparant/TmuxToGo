@@ -401,6 +401,9 @@ class WebtmuxToolbar extends LitElement {
     previewWindow: { type: String },
     previewSession: { type: String },
     previewSource: { type: String },
+    // The window a two-finger feed is on (outlined, scrolled into view, not yet current).
+    feedWindow: { type: String },
+    feedSession: { type: String },
     // The reader or mark (a view item's id, view-item.js) the sidebar's or the
     // strip's preview is showing: its tab is marked as a window's is.
     previewItemId: { type: String },
@@ -2034,6 +2037,8 @@ class WebtmuxToolbar extends LitElement {
     this.previewWindow = ''; // window the shared hover preview is showing
     this.previewSession = '';
     this.previewSource = '';
+    this.feedWindow = '';
+    this.feedSession = '';
     this.paneWindow = '';
     this.paneSession = '';
     // Which recents tab the pointer is on, as this component last told the hover
@@ -3580,6 +3585,8 @@ class WebtmuxToolbar extends LitElement {
   _previewClass(w) {
     // The tab a finger tapped: its preview is held for the second tap (tap-hover.js).
     if (this._tapKey && this._tapKey === this._key(w)) return 'previewing tapped';
+    if (this.feedWindow && kindOf(w) === KIND.WINDOW && this.feedWindow === w.id
+        && (!this.feedSession || !w.session || w.session === this.feedSession)) return 'previewing';
     // A reader or a mark: its preview has one source at a time (previewItem).
     if (kindOf(w) !== KIND.WINDOW) {
       if (w.active || this.previewItemId !== w.id) return '';
@@ -4525,7 +4532,8 @@ class WebtmuxToolbar extends LitElement {
   // active tab changed (or the strip changed width) is the strip moved, and then by
   // as little as brings the whole tab into view.
   _revealActive(tabs) {
-    const i = this.recent.findIndex((w) => w.active);
+    const fi = this.feedWindow ? this.recent.findIndex((w) => w.id === this.feedWindow) : -1;
+    const i = fi >= 0 ? fi : this.recent.findIndex((w) => w.active);
     const el = i >= 0 ? tabs.querySelectorAll('.rtab:not(.spare)')[i] : null;
     const key = i >= 0 ? `${this._key(this.recent[i])}|${tabs.clientWidth}` : '';
     if (!el || key === this._revealedKey) return;
