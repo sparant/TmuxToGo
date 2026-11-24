@@ -84,6 +84,9 @@ type supervisor struct {
 	netWatch func(ctx context.Context, target string, woke func()) <-chan struct{}
 	// state hears the supervisor's progress (Deps.State); nil for none.
 	state stateFunc
+	// host is the front-end's part in the ladder (Deps.Ladder): rungs above
+	// 3, events, and listeners for the ladder's states and lines; nil none.
+	host *LadderHost
 	// advise words the advice in its errors (Deps.Advise); nil for the
 	// command line's.
 	advise advisor
@@ -250,11 +253,20 @@ func (s *supervisor) run(ctx context.Context) error {
 		})
 	}
 
-	s.runner = ladder.NewRunner(ladder.RunnerConfig{
-		Rungs:   []ladder.Rung{listenerRung{s}, sshRung{s}, remoteRung{s}},
-		OnState: s.onState,
-		OnLog:   func(line string) { fmt.Fprintf(s.out, "\r%s\n", line) },
-	})
+	rungs := []ladder.Rung{listenerRung{s}, sshRung{s}, remoteRung{s}}
+	var hostEvents <-chan ladder.Event
+	onState, onLog := s.onState, func(line string) { fmt.Fprintf(s.out, "\r%s\n", line) }
+	if h := s.host; h != nil {
+		rungs = append(rungs, h.Rungs...)
+		hostEvents = h.Events
+		if h.State != nil {
+			onState = func(st ladder.State) { s.onState(st); h.State(st) }
+		}
+		if h.Log != nil {
+			onLog = func(line string) { fmt.Fprintf(s.out, "\r%s\n", line); h.Log(line) }
+		}
+	}
+	s.runner = ladder.NewRunner(ladder.RunnerConfig{Rungs: rungs, OnState: onState, OnLog: onLog})
 	defer s.stopHealth()
 	s.runner.Event(ladder.Event{Kind: ladder.EventStart})
 	knockPending := false
@@ -279,6 +291,13 @@ func (s *supervisor) run(ctx context.Context) error {
 				prewarm.Prewarm(ctx)
 			}
 			s.event(ladder.EventForeground)
+		case ev := <-hostEvents:
+			// The front-end's own event (the app: a scene foreground, a network
+			// path change, Retry, a failed navigation, a page socket closed).
+			if ev.Kind == ladder.EventForeground && prewarm != nil {
+				prewarm.Prewarm(ctx)
+			}
+			s.hostEvent(ev)
 		case <-s.netReady:
 			if woke.Swap(false) {
 				s.event(ladder.EventWake)
@@ -320,6 +339,7 @@ func (s *supervisor) event(kind ladder.EventKind) {
 			ladder.EventNetwork:    "network changed",
 			ladder.EventWake:       "woke from sleep",
 			ladder.EventBrowser:    "the browser is waiting",
+			ladder.EventRetry:      "asked to reconnect",
 		}[kind]
 		if why != "" {
 			fmt.Fprintf(s.out, "\r%s; reconnecting now%s\n", why, strings.Repeat(" ", 16))
@@ -327,6 +347,18 @@ func (s *supervisor) event(kind ladder.EventKind) {
 		}
 	}
 	s.runner.Event(ladder.Event{Kind: kind})
+}
+
+// hostEvent starts a run for a front-end event; one that cuts a back-off
+// short says so, as event does. A rung-tagged event (the page's socket
+// closed: rung 5; a failed navigation: rung 4) keeps its rung, so a run
+// rebuilding that rung absorbs it.
+func (s *supervisor) hostEvent(ev ladder.Event) {
+	if ev.Rung == 0 {
+		s.event(ev.Kind)
+		return
+	}
+	s.runner.Event(ev)
 }
 
 func (s *supervisor) lastRunStart() time.Time {

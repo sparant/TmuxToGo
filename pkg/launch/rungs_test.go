@@ -56,7 +56,10 @@ func (r *ladderRig) listen(addr string) (net.Listener, error) {
 	return net.Listen("tcp", addr)
 }
 
-func newLadderRig(t *testing.T) *ladderRig {
+func newLadderRig(t *testing.T) *ladderRig { return newLadderRigWith(t, nil) }
+
+// newLadderRigWith is newLadderRig with a front-end's part in the ladder.
+func newLadderRigWith(t *testing.T, host *LadderHost) *ladderRig {
 	r := &ladderRig{t: t, f: newFakeTarget(t, probeNothingRunning), out: &syncBuf{}, net: make(chan struct{})}
 	r.listenOK.Store(true)
 	front := freePortForTest(t)
@@ -70,6 +73,7 @@ func newLadderRig(t *testing.T) *ladderRig {
 		healthEvery:  time.Hour, // these tests raise their own events
 		trafficEvery: -1,
 		frontListen:  r.listen,
+		host:         host,
 		start: func(ctx context.Context, spec AttemptSpec) (Attempt, error) {
 			a, err := r.f.Start(ctx, spec)
 			if err != nil {
