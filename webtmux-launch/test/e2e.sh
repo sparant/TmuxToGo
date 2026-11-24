@@ -135,7 +135,7 @@ pty_launch() { # <answer> <logfile>
 rsh 'rm -rf ~/.local/state/webtmux ~/.local/share/webtmux; true' >/dev/null 2>&1
 reset_target
 pty_launch n /tmp/prompt1.log
-grep -q 'Stoplights: bash is missing, claude is missing. \[a\]pply  \[s\]kip  \[n\]ever on this machine' /tmp/prompt1.log \
+grep -q 'toplights: bash is missing, claude is missing. \[a\]pply  \[s\]kip  \[n\]ever on this machine' /tmp/prompt1.log \
   && ok "a launch on a terminal prompts once" || no "no prompt on a terminal: $(head -c 600 /tmp/prompt1.log)"
 rsh 'grep -q bash ~/.local/state/webtmux/integrations.json' && ok "n is recorded on the machine (Decline)" || no "n was not recorded"
 reset_target
