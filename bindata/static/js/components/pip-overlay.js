@@ -736,6 +736,23 @@ export class WebtmuxPip extends LitElement {
         // terminal is no longer inside its tile (a re-render replaced the element) is
         // repainted even when the capture only says "unchanged".
         try {
+          // xterm applies writes from its own queue, and one write callback that
+          // throws leaves that queue stuck for good: every later write is accepted
+          // and never shown, so the tile freezes while the hover preview (another
+          // terminal) stays live. A write whose callback still has not run when two
+          // more captures have arrived for the tile is exactly that (a page in the
+          // background defers callbacks, so it is not judged there): rebuild the
+          // terminal from the cache.
+          const rec = this._terms.get(c.windowId);
+          if (rec) {
+            rec.stall = rec.pending > 0 && !document.hidden ? (rec.stall || 0) + 1 : 0;
+            if (rec.stall >= 2) {
+              console.error('pinned tile terminal stopped applying writes; rebuilding', c.windowId);
+              this._teardownTerm(c.windowId);
+              this._paint(c.windowId);
+              continue;
+            }
+          }
           if (c.unchanged && this._termAttached(c.windowId)) this._touch(c.windowId);
           else this._paint(c.windowId);
         } catch (err) {
@@ -2192,20 +2209,8 @@ export class WebtmuxPip extends LitElement {
     if (win && ownStale && rep.sessionName) win.session = rep.sessionName;
     const tile = this._tileEl(id);
     if (!tile) return;
-    let rec = this._ensureTerm(id, tile, entry);
+    const rec = this._ensureTerm(id, tile, entry);
     if (!rec) return;
-    // xterm applies writes from its own queue, and one write callback that throws
-    // leaves that queue stuck for good: every later write is accepted and never
-    // shown, so the tile freezes while the hover preview (a different terminal)
-    // stays live. Writes whose callback never ran by the time newer captures arrive
-    // mean exactly that (a page in the background defers callbacks, so it is not
-    // judged there): rebuild the terminal from the cache.
-    if ((rec.pending || 0) >= 2 && !document.hidden) {
-      console.error('pinned tile terminal stopped applying writes; rebuilding', id);
-      this._teardownTerm(id);
-      rec = this._ensureTerm(id, tile, entry);
-      if (!rec) return;
-    }
     if (entry.cols && entry.rows && (entry.cols !== rec.cols || entry.rows !== rec.rows)) {
       try { rec.term.resize(entry.cols, entry.rows); } catch (e) {}
       rec.cols = entry.cols; rec.rows = entry.rows;
