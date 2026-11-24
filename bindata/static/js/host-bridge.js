@@ -157,8 +157,11 @@ export const TOOLBARS = Object.freeze(['full', 'recents']);
 // { section }, setSidebar, showPanel's 'windows' / 'marks' / 'clipboard', the state
 // field sidebarSection; sidebar-sections.js), viewProfile (hello.viewProfile = { platform,
 // name, key }: which saved view profile this page reads and writes, view-profile.js;
-// always present). Not the host's layout `profile` above: that is hello.profile.
-export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue', 'view']);
+// always present), recentsStrip (the profile's `barStrip` { side, width }: the system's
+// side strip the recents track runs on under, to the screen edge; the --wt-host-strip-*
+// variables; recents-strip.js stripTrack). Not the host's layout `profile` above: that is
+// hello.profile.
+export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue', 'view', 'recentsStrip']);
 // Where the toolbar row goes while a panel region is shown: TOOLBAR_PLACES (panel-region.js).
 export { TOOLBAR_PLACES };
 // Features that need the panel host.
@@ -277,6 +280,8 @@ function rect(r) {
 // adds the field hostHandles: the named ones that are known, each once, in that order.
 export function normalizeProfile(p, settingsGroups = null, { views = false, compose = false, hostFind = false, hostExposeFilter = false, handles = null, twoViews = false } = {}) {
   const out = normalizeProfileV2(p);
+  const strip = barStrip(p);
+  if (strip) out.barStrip = strip;
   if (views) out.focusView = isObj(p) && p.focusView === true;
   // The host's instance id (scope of the one-window-one-view rule; view-identity.js
   // pageScope): kept when well formed, else null (the page then uses one scope per host).
@@ -296,6 +301,15 @@ export function normalizeProfile(p, settingsGroups = null, { views = false, comp
     out.hostHandles = handles.filter((h) => asked.includes(h));
   }
   return out;
+}
+
+// The host's occluded side strip: { side: 'left'|'right', width } with a positive finite
+// width, else nothing (the field is then absent, and the page draws as it always did).
+function barStrip(p) {
+  const b = isObj(p) ? p.barStrip : null;
+  if (!isObj(b) || (b.side !== 'left' && b.side !== 'right')) return null;
+  const width = num(b.width);
+  return width !== null && width > 0 ? { side: b.side, width } : null;
 }
 
 function normalizeProfileV2(p) {
@@ -558,6 +572,14 @@ export function createHostBridge({
     if (panels) panels.apply(profile);
     else if (root?.style?.setProperty) {
       for (const s of SIDES) root.style.setProperty(`--wt-host-inset-${s}`, `${profile.insets[s]}px`);
+    }
+    // The occluded side strip, for the recents track that runs on under it (toolbar.js).
+    // Set only while there is one, and taken away with it: no strip leaves the root as it was.
+    if (root?.style?.setProperty) {
+      for (const s of ['left', 'right']) {
+        if (profile.barStrip) root.style.setProperty(`--wt-host-strip-${s}`, `${profile.barStrip.side === s ? profile.barStrip.width : 0}px`);
+        else if (root.style.getPropertyValue?.(`--wt-host-strip-${s}`)) root.style.removeProperty?.(`--wt-host-strip-${s}`);
+      }
     }
     // Set before the components get the profile, so their re-render reads it (key-hints.js).
     try { root?.toggleAttribute?.('data-wt-hwkbd', profile.hardwareKeyboard === true); } catch { /* no DOM */ }
