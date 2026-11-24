@@ -77,14 +77,15 @@ const TOOLBAR = [
   {
     id: 'tools',
     title: 'Tools',
-    text: 'Copy mode, pinned windows, sidebar — and ⋯ for the rest: find, split, Exposé, reader, save & transfer, scrollback, mouse. Point here for each button.',
+    text: 'Copy mode, pinned windows, sidebar — and ⋯ for the rest: find, split, Exposé, reader, save buffer, transfer files, scrollback, mouse. Point here for each button.',
     find: tb('.sidebar-toggle'),
     details: [
-      { id: 'tools.fold', title: '⋯ More tools', text: 'Shows or folds away the shortcuts list, Recent ▾, find, split, Exposé, reader, save & transfer, scrollback, mouse, pin / unpin and pinned show / hide. Folded, the recents strip has their room.', keys: [C('S', 'find'), C('V', 'split chooser')], find: tb('.tbtn.fold') },
+      { id: 'tools.fold', title: '⋯ More tools', text: 'Shows or folds away the shortcuts list, Recent ▾, find, split, Exposé, reader, save buffer, transfer files, scrollback, mouse, pin / unpin and pinned show / hide. Folded, the recents strip has their room.', keys: [C('S', 'find'), C('V', 'split chooser')], find: tb('.tbtn.fold') },
       { id: 'tools.split', title: 'Split view', text: 'Split the focused view; ▾ picks the direction.', keys: [C('V', 'choose'), C('%', 'left | right'), C('"', 'top / bottom'), C('X', 'close focused')], find: tb('.split-wrap .tbtn') },
       { id: 'tools.reader', title: 'Scrollback reader', text: 'The focused pane’s whole history, read-only, in its place.', keys: [C('R', 'open')], find: tb('.tbtn[aria-label^="Scrollback reader"]') },
       { id: 'tools.expose', title: 'Exposé', text: 'Every window of every session as live tiles; type to filter.', keys: [C('F', 'open / close')].concat(IS_MAC ? [R('spread', 'trackpad: open')] : []), find: tb('.tbtn[aria-label^="Exposé"]') },
-      { id: 'tools.save', title: 'Save & transfer', text: 'Download the pane’s scrollback or screen, write it to a file there, or copy files/folders between the two machines.', find: tb('.tbtn[aria-label^="Save pane"]') },
+      { id: 'tools.saveBuffer', title: 'Save Buffer', text: 'Download the pane’s scrollback or screen, copy it, or write it to a file on the machine tmux runs on.', find: tb('.tbtn[aria-label^="Save pane"]') },
+      { id: 'tools.transfer', title: 'Transfer Files', text: 'Copy files and folders between this machine and the machine tmux runs on.', find: tb('.tbtn[aria-label^="Transfer files"]') },
       { id: 'tools.history', title: 'Scrollback', text: 'How full this window’s history is; resize it, set the default, clear it.', find: tb('.tbtn[aria-label="Scrollback buffer"]') },
       { id: 'tools.mouse', title: 'Mouse capture', text: 'Who gets a click+drag (the program, or a selection) and the scroll wheel.', find: tb('.mouse-wrap .tbtn') },
       { id: 'tools.find', title: 'Find in scrollback', text: 'One of the ⋯ tools: there in copy mode or a reader. Searches the whole history; ↑ ↓ step through matches, ▾ lists them all. ✎ keeps a find highlighted in its own colour, several at once.', keys: [C('S', 'open / close')], find: tb('.find') },

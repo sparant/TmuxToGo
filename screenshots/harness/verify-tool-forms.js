@@ -67,7 +67,8 @@ const CONFIGS = [
 ];
 // Each form: how the app opens it, and the tool whose `on` follows it (null: none).
 const FORMS = [
-  { key: 'save', open: ['runAction', 'tools.save'], tool: 'tools.save' },
+  { key: 'save', open: ['runAction', 'tools.saveBuffer'], tool: 'tools.saveBuffer' },
+  { key: 'transfer', open: ['runAction', 'tools.transfer'], tool: 'tools.transfer' },
   { key: 'history', open: ['runAction', 'tools.history'], tool: 'tools.history' },
   { key: 'find', open: ['runAction', 'tools.find'], tool: 'tools.find' },
   { key: 'split', open: ['runAction', 'tools.split'], tool: null },
@@ -131,7 +132,7 @@ const view = (page) => page.evaluate(() => {
     close: cb, closeOnTop: !!top && !!close && (top === close || close.contains(top)),
     area: { l: l + ins.left, t: t + ins.top, r: r - ins.right, b: b - ins.bottom }, blocked: p.blocked || [],
     toolsOpen: !!tb.toolsOpen, tray: !!R(trayEl), state: window.webtmuxHost?.getState?.() || null,
-    flags: { save: !!tb.saveOpen, history: !!tb.historyOpen, find: !!tb.findOpen, split: !!tb.splitMenuOpen, clear: !!tb.clearAsk, status: !!tb.linkMenuOpen },
+    flags: { save: !!tb.saveOpen && tb.saveMode !== 'transfer', transfer: !!tb.saveOpen && tb.saveMode === 'transfer', history: !!tb.historyOpen, find: !!tb.findOpen, split: !!tb.splitMenuOpen, clear: !!tb.clearAsk, status: !!tb.linkMenuOpen },
   };
 });
 const onOf = (page, id) => page.evaluate((i) => window.webtmuxHost?.getSettings?.()?.entries?.find((e) => e.id === i)?.on, id);
@@ -213,7 +214,7 @@ async function submitPart(browser) {
   // Save: a tap puts the keyboard in the field; Return saves the pane to a file.
   const target = '/root/work/tf-save.txt';
   try { fs.unlinkSync(target); } catch {}
-  await hostCmd(page, ['runAction', 'tools.save']);
+  await hostCmd(page, ['runAction', 'tools.saveBuffer']);
   await until(async () => (await view(page)).form === 'save');
   const fieldAt = await page.evaluate(() => {
     const el = document.querySelector('[data-wt-toolform]').shadowRoot.querySelector('.save-path');
@@ -294,7 +295,7 @@ async function unhostedTouchPart(browser) {
   const { ctx, page, errors } = await newPage(browser, [390, 664], null);
   await page.evaluate(() => { const tb = window.splitManager.toolbar; if (!tb.toolsOpen) tb._toggleTools(); });
   await sleep(500);
-  const btn = await page.evaluate(() => { const b = window.splitManager.toolbar.shadowRoot.querySelector('[data-tool="tools.save"]'); const r = b?.getBoundingClientRect(); return r && r.width ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; });
+  const btn = await page.evaluate(() => { const b = window.splitManager.toolbar.shadowRoot.querySelector('[data-tool="tools.saveBuffer"]'); const r = b?.getBoundingClientRect(); return r && r.width ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; });
   if (btn) await page.touchscreen.tap(btn.x, btn.y);
   const v = await until(async () => { const x = await view(page); return x.form === 'save' ? x : null; }) || await view(page);
   check('touch, no host: the tray\'s save opens the form as its own surface, wholly on screen', !!btn && v.form === 'save' && insideArea(v.panel, v.area)
@@ -310,7 +311,7 @@ async function desktopPart(browser) {
   const { ctx, page, errors } = await newPage(browser, [1400, 860], null, { touch: false });
   await page.evaluate(() => { const tb = window.splitManager.toolbar; if (!tb.toolsOpen) tb._toggleTools(); });
   await sleep(500);
-  for (const [tool, sel] of [['tools.save', '.save-menu:not(.hist)'], ['tools.history', '.save-menu.hist'], ['tools.split', '.split-menu']]) {
+  for (const [tool, sel] of [['tools.saveBuffer', '.save-menu:not(.hist)'], ['tools.transfer', '.save-menu:not(.hist)'], ['tools.history', '.save-menu.hist'], ['tools.split', '.split-menu']]) {
     await page.evaluate((t) => window.splitManager.toolbar.shadowRoot.querySelector(`[data-tool="${t}"]`)?.click(), tool);
     await sleep(500);
     const d = await page.evaluate((s) => {

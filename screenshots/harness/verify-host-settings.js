@@ -917,7 +917,7 @@ async function previewNoHostPart(browser, errors) {
 // ---- toolbar and tools (subplan 07) -------------------------------------------------
 
 const TOOL_IDS = ['tools.shortcuts', 'tools.find', 'tools.split', 'tools.expose', 'tools.workQueue', 'tools.reader',
-  'tools.save', 'tools.history', 'tools.togglePreview', 'tools.clearRecents'];
+  'tools.saveBuffer', 'tools.transfer', 'tools.history', 'tools.togglePreview', 'tools.clearRecents'];
 const runs = (page) => page.evaluate(() => window.__wtSettingsRuns || []);
 const tbView = (page) => page.evaluate(() => {
   const m = window.splitManager, tb = m.toolbar, sr0 = tb.shadowRoot;
@@ -1140,7 +1140,7 @@ async function toolbarClosedPart(browser, errors) {
   const label = 'toolbar-closed';
   const { ctx, page } = await newPage(browser, TOUCH(466, 678), { ...CLOSED, hostSettings: ['toolbar', 'tools'] }, errors);
   await visitWindows(page, 2);
-  for (const [id, sel] of [['tools.save', 'save'], ['tools.history', 'hist'], ['tools.find', 'find']]) {
+  for (const [id, sel] of [['tools.saveBuffer', 'save'], ['tools.transfer', 'save'], ['tools.history', 'hist'], ['tools.find', 'find']]) {
     await foldTray(page);
     const ok = await hostRun(page, id);
     const v = await until(async () => { const x = await tbView(page); return x[sel] ? x : null; }) || await tbView(page);

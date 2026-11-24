@@ -51,9 +51,22 @@ const inToolbar = (page, fn, arg) => page.evaluate(({ src, a }) => {
   await page.waitForSelector('webtmux-toolbar', { timeout: 20000 });
   await page.waitForTimeout(2500);
 
-  // ---- 1. the sections render -------------------------------------------------
+  // ---- 0. Save Buffer (the save half) keeps its controls ------------------------
+  // Save & transfer was split: the save controls live in Save Buffer's dropdown (⤓),
+  // the transfer sections in Transfer Files' (⇄).
   await inToolbar(page, `
     const btn = [...root.querySelectorAll('.tbtn')].find(b => b.textContent.trim() === '⤓');
+    btn.click(); return true;
+  `);
+  await page.waitForTimeout(1200);
+  const stillThere = await inToolbar(page, `
+    return !!root.querySelector('.save-scope') && !!root.querySelector('.save-item');
+  `);
+  check('the existing save controls survive', stillThere);
+
+  // ---- 1. the sections render -------------------------------------------------
+  await inToolbar(page, `
+    const btn = [...root.querySelectorAll('.tbtn')].find(b => b.textContent.trim() === '⇄');
     btn.click(); return true;
   `);
   await page.waitForTimeout(1200);
@@ -70,12 +83,6 @@ const inToolbar = (page, fn, arg) => page.evaluate(({ src, a }) => {
     /this browser[\s\S]*the machine tmux runs on/.test(headings[0] || ''), headings[0]);
   check('the download heading reads tmux -> browser',
     /the machine tmux runs on[\s\S]*this browser/.test(headings[1] || ''), headings[1]);
-
-  // The save half must still be there — a broken template would take it out too.
-  const stillThere = await inToolbar(page, `
-    return !!root.querySelector('.save-scope') && !!root.querySelector('.save-item');
-  `);
-  check('the existing save controls survive', stillThere);
 
   // The destination box should be prefilled with the directory webtmux can
   // actually reach, so a transfer is one word of typing away.

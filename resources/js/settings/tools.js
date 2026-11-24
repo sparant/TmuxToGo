@@ -19,7 +19,7 @@
 // Each tool runs the same function from either surface (the tray's buttons call
 // settings.run(id)), so a tap in the host's menu and a click in the page are one path.
 //
-// FORMS (`form`): find, the split chooser, save & transfer, the scrollback buffer and
+// FORMS (`form`): find, the split chooser, Save Buffer, Transfer Files, the scrollback buffer and
 // the clear question. In a page that draws its tray they hang from the tray as always
 // (desktop: unchanged). Where a host lists the tools (`tools` in its hostSettings,
 // toolbar.js `formsAlone`) the tray never opens: the form is shown ALONE, as its own
@@ -50,6 +50,14 @@ const alone = (tb) => !!tb?.formsAlone;
 // Where a form is about to show: alone, every other form closes first (one surface at
 // a time); with the tray, the tray goes out.
 const makeRoom = (tb, form) => { if (alone(tb)) tb.closeToolForms?.(form); else openTray(tb); };
+
+// Save Buffer and Transfer Files are the two halves of one form (toolbar `_saveBody`).
+const saveForm = (form, mode) => call((deps) => {
+  const tb = tbOf(deps);
+  if (typeof tb?._toggleSaveMenu !== 'function') return false;
+  if (!tb.saveOpen || tb.saveMode !== mode) makeRoom(tb, form);
+  tb._toggleSaveMenu(mode);
+});
 
 export const SPLITS = Object.freeze([
   { value: 'row', label: 'Left | right', dir: 'row', span: false },
@@ -186,16 +194,18 @@ export const TOOLS = Object.freeze([
       }),
     },
     {
-      id: 'tools.save', label: 'Save & transfer…', kind: 'action', scope: 'device', symbol: 'square.and.arrow.down',
+      id: 'tools.saveBuffer', label: 'Save Buffer…', kind: 'action', scope: 'device', symbol: 'square.and.arrow.down',
       form: 'save',
-      on: (deps) => !!(tbOf(deps)?.saveOpen && (tbOf(deps)?.toolsOpen || alone(tbOf(deps)))),
-      help: "Save the focused pane's buffer, or move files to and from the machine tmux runs on.",
-      run: call((deps) => {
-        const tb = tbOf(deps);
-        if (typeof tb?._toggleSaveMenu !== 'function') return false;
-        if (!tb.saveOpen) makeRoom(tb, 'save');
-        tb._toggleSaveMenu();
-      }),
+      on: (deps) => !!(tbOf(deps)?.saveOpen && tbOf(deps)?.saveMode === 'buffer' && (tbOf(deps)?.toolsOpen || alone(tbOf(deps)))),
+      help: "Save the focused pane's scrollback or screen: download it, copy it, or write it to a file on the machine tmux runs on.",
+      run: saveForm('save', 'buffer'),
+    },
+    {
+      id: 'tools.transfer', label: 'Transfer Files…', kind: 'action', scope: 'device', symbol: 'arrow.left.arrow.right',
+      form: 'transfer',
+      on: (deps) => !!(tbOf(deps)?.saveOpen && tbOf(deps)?.saveMode === 'transfer' && (tbOf(deps)?.toolsOpen || alone(tbOf(deps)))),
+      help: "Copy files and folders between this machine and the machine tmux runs on.",
+      run: saveForm('transfer', 'transfer'),
     },
     {
       id: 'tools.history', label: 'Scrollback buffer…', kind: 'action', scope: 'device', symbol: 'clock.arrow.circlepath',
@@ -299,12 +309,12 @@ export const SURFACES = Object.freeze({
   // The toolbar's "⋯" tray, left to right (components/toolbar.js `_trayItem`).
   tray: Object.freeze([
     'tools.shortcuts', 'tray.recent', 'tools.find', 'tray.findMarks', 'tools.split', 'tools.expose', 'tools.workQueue',
-    'tools.reader', 'tools.save', 'tools.history', 'tray.mouse', 'tools.togglePreview', 'tools.pinnedBar',
+    'tools.reader', 'tools.saveBuffer', 'tools.transfer', 'tools.history', 'tray.mouse', 'tools.togglePreview', 'tools.pinnedBar',
   ]),
   // A native host's tools menu: the registry's `tools` group, top to bottom.
   host: Object.freeze([
     'tools.shortcuts', 'tools.find', 'tools.split', 'tools.expose', 'tools.workQueue', 'tools.reader',
-    'tools.save', 'tools.history', 'tools.togglePreview', 'tools.pinnedBar', 'tools.clearRecents',
+    'tools.saveBuffer', 'tools.transfer', 'tools.history', 'tools.togglePreview', 'tools.pinnedBar', 'tools.clearRecents',
   ]),
 });
 
