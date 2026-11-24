@@ -1,0 +1,6 @@
+id: bash
+name: Bash stoplight hooks
+version: 1
+summary: Paints each tmux window green while a command runs and red at the prompt.
+requires: tmux
+applies: command -v bash >/dev/null 2>&1

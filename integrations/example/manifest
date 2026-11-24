@@ -1,0 +1,6 @@
+id: example
+name: Example greeting file
+version: 1
+summary: A toy integration that keeps ~/.webtmux-example in step with its payload.
+requires:
+applies: true
