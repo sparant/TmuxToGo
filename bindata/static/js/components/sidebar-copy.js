@@ -537,7 +537,8 @@ export class SidebarCopy {
     this.focusClipboard();
   }
 
-  // A touch hold on a row opens its menu (the "⋯" is the same menu, tapped).
+  // A touch hold on an empty slot opens its menu (the "⋯" is the same menu, tapped). Filled
+  // rows keep the hold for the preview (tap-arm.js); their menu is the "⋯".
   holdStart(e, open) {
     if (e.pointerType !== 'touch') return;
     this.holdCancel();
@@ -842,11 +843,7 @@ export class SidebarCopy {
           data-slot-row=${slot}
           @mouseenter=${(e) => { this.tip.enter(e, this.bufferHint(slot, entry, focused)); this.mgr?.previewItem(clipItem(entry.id, { text: entry.text })); }}
           @mouseleave=${() => { this.tip.leave(); this.mgr?.leaveItem(); }}
-          @pointerdown=${(e) => this.holdStart(e, (a) => this.host.openRowMenu(a, previewText(entry.text, PREVIEW_CHARS), menu()))}
-          @pointermove=${(e) => this.holdMove(e)}
-          @pointerup=${() => this.holdCancel()}
-          @pointercancel=${() => this.holdCancel()}
-          @click=${() => { if (this.heldClick()) return; this.tip.leave(); this.mgr?.endBufferPreview(); this.selectBuffer(entry.id); }}
+          @click=${() => { this.tip.leave(); this.mgr?.endBufferPreview(); this.selectBuffer(entry.id); }}
         >
           <span class="btext"><span class="bnum">${slot}</span>${previewText(entry.text, PREVIEW_CHARS)}</span>
           <span class="bmeta">${this.metaLine(entry)}</span>
@@ -900,11 +897,7 @@ export class SidebarCopy {
           data-buf=${pin.id}
           @mouseenter=${(e) => { this.tip.enter(e, this.bufferHint(0, pin, focused)); this.mgr?.previewItem(clipItem(pin.id, { text: pin.text })); }}
           @mouseleave=${() => { this.tip.leave(); this.mgr?.leaveItem(); }}
-          @pointerdown=${(e) => this.holdStart(e, (a) => this.host.openRowMenu(a, previewText(pin.text, PREVIEW_CHARS), menu()))}
-          @pointermove=${(e) => this.holdMove(e)}
-          @pointerup=${() => this.holdCancel()}
-          @pointercancel=${() => this.holdCancel()}
-          @click=${() => { if (this.heldClick()) return; this.tip.leave(); this.mgr?.endBufferPreview(); this.selectBuffer(pin.id); }}
+          @click=${() => { this.tip.leave(); this.mgr?.endBufferPreview(); this.selectBuffer(pin.id); }}
         >
           <span class="btext">${previewText(pin.text, PREVIEW_CHARS)}</span>
           <span class="bmeta">${this.metaLine(pin)}</span>
