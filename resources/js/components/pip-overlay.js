@@ -2472,6 +2472,25 @@ export class WebtmuxPip extends LitElement {
     }, POLL_MS);
   }
 
+  // Live feeds as the view declares them (view-feeds.js, plan-view-description.md 2.5): make
+  // the tile terminals exactly those of `ids`, keyed by window id. A terminal for a window not
+  // listed is released; one whose screen is no longer inside the tile now on screen (a re-render,
+  // a remote `pip` push or a reconnect replaced the element) is rebuilt from the capture cache.
+  // Idempotent: with every listed window bound to its live tile, it changes nothing.
+  reconcileFeed(ids) {
+    const want = new Set(Array.isArray(ids) ? ids : []);
+    for (const id of [...this._terms.keys()]) if (!want.has(id)) this._teardownTerm(id);
+    if (!this._on) return;
+    for (const id of want) {
+      if (!this._has(id)) continue;
+      const tile = this._tileEl(id);
+      if (!tile) continue;
+      const rec = this._terms.get(id);
+      if (rec && !tile.contains(rec.screen)) this._teardownTerm(id);
+      if (!this._terms.has(id)) this._paint(id);
+    }
+  }
+
   _teardownTerm(id) {
     const rec = this._terms.get(id);
     if (rec) { try { rec.term.dispose(); } catch (e) {} this._terms.delete(id); }

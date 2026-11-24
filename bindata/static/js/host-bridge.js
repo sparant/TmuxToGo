@@ -75,6 +75,16 @@
 // cancelable window event 'webtmux-host-paste' { detail: { text } }; the installed bridge
 // posts and cancels it when the profile asks, else the page pastes as before.
 //
+// The view (feature `view`, still bridge 2; view-apply.js, view-gate.js, view-feeds.js): the app's
+// scene, the page's part, as one message `window.webtmuxHost.view(v)` { rev, panels, recents,
+// pinnedBar, profile, feeds }. The page puts up exactly that (each panel draws its own inside),
+// idempotently, drops a view older than the one applied, and echoes the rev it applied as
+// state.viewRev. From the first view on the app is the one writer: a tap in the page that would
+// change a panel's frame posts { type: 'intent', intent, panel?, rev } instead (view-gate.js) and
+// waits for the next view. Without a view the page behaves as before; the desktop never gets one.
+// `feeds` says which live screens are wanted; applying reconciles the page's captures and tile
+// terminals to that set, keyed by window id (view-feeds.js).
+//
 // Version 2 adds input (host-input.js): the commands key, text and paste, the
 // profile flag hostInput and the state field inputTarget. Nothing version 1
 // defined changed. The DOM side of key delivery and focus tracking is injected as
@@ -91,6 +101,9 @@ import { themeEcho, loadTheme, THEME_KEY, APPEARANCE_KEY, DARK_THEME_KEY, LIGHT_
 import { setScrollHosted } from './scroll-default.js';
 import { createLookStorage } from './look-storage.js';
 import { viewProfile as pageViewProfile } from './view-profile.js';
+import { normalizeView, panelTarget, currentPanel, planPanel, profileFor } from './view-apply.js';
+import { createViewGate, installGate, wrapLastUsed } from './view-gate.js';
+import { createFeedReconciler } from './view-feeds.js';
 
 export const BRIDGE_VERSION = 2;
 
@@ -138,7 +151,7 @@ export const TOOLBARS = Object.freeze(['full', 'recents']);
 // field sidebarSection; sidebar-sections.js), viewProfile (hello.viewProfile = { platform,
 // name, key }: which saved view profile this page reads and writes, view-profile.js;
 // always present). Not the host's layout `profile` above: that is hello.profile.
-export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue']);
+export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue', 'view']);
 // Where the toolbar row goes while a panel region is shown: TOOLBAR_PLACES (panel-region.js).
 export { TOOLBAR_PLACES };
 // Features that need the panel host.
@@ -393,6 +406,25 @@ export function createHostBridge({
   vp = pageViewProfile, otherTerminal = false,
 }) {
   let manager = null;
+  // The view (feature `view`): the last rev applied (null before the first), the view as
+  // applied, the gate that turns the page's taps into intents once a view has been applied,
+  // and the reconciler of live feeds.
+  let viewRev = null;
+  let lastView = null;
+  const gate = createViewGate({ post: (m) => { try { handler.postMessage(m); } catch { /* a broken host must not break the page */ } } });
+  const feeds = createFeedReconciler({
+    ids: {
+      pinnedTiles: () => manager?.pip?.windowIds?.() ?? [],
+      exposeTiles: () => 'all',
+      sidebarThumbs: () => 'all',
+      recentsPreviews: () => [],
+      hoverPreview: () => [],
+    },
+    bind: {
+      pinnedTiles: (ids) => manager?.pip?.reconcileFeed?.(ids),
+    },
+    request: (ids, force) => manager?.captureCache?.request?.(ids, force),
+  });
   // The registry's group ids, or null without a registry (no hostSettings field then).
   const settingsGroups = settings ? settings.groups.map((g) => g.id) : null;
   // What a host may take over (an entry's `hostHandles`: the host does it natively, the
@@ -436,6 +468,7 @@ export function createHostBridge({
       try { f = typeof manager?.expose?.hostFilterState === 'function' ? manager.expose.hostFilterState() : null; } catch { f = null; }
       st.exposeFilter = isObj(f) ? copy(f) : null;
     }
+    if (viewRev !== null) st.viewRev = viewRev;
     return st;
   };
   // The init profile's hostInput holds from the start: the terminals are built (and
@@ -659,6 +692,64 @@ export function createHostBridge({
     flushSettings();
   };
 
+  // ---- the view (feature `view`) ----------------------------------------------------------
+
+  // Reconcile the live feeds to the declared set of the view as applied (none declared: leave
+  // them alone, an older app sends no `feeds`).
+  const reconcileFeeds = () => {
+    if (!lastView || !lastView.feeds) return;
+    feeds.reconcile(new Set(lastView.feeds));
+  };
+  // After the pinned bar has drawn (a remote push changes the set, then the bar re-renders).
+  const reconcileFeedsSoon = () => {
+    if (!lastView || !lastView.feeds || !manager) return;
+    const done = () => { try { reconcileFeeds(); } catch { /* a bar mid-teardown */ } };
+    const u = manager.pip?.updateComplete;
+    if (u && typeof u.then === 'function') u.then(done, done);
+    else done();
+  };
+
+  const regionNow = () => !!panels && panels.panel !== null;
+  const pinnedFullOpen = () => !!(manager?.pip?.full && manager.pip.placement === 'normal' && manager.pip.fullOpen);
+
+  // Put up exactly `v`, each panel's inside left to the panel. Idempotent: only a difference
+  // from what the page shows now runs a command, and every command is an explicit on/off form.
+  const applyView = (raw) => {
+    if (!manager) return false;
+    const v = normalizeView(raw);
+    if (!v) return false;
+    // A view older than the one applied is dropped (the same rev again is fine: a resend).
+    if (viewRev !== null && v.rev < viewRev) return false;
+    gate.setWriter(true, v.rev);
+    wrapLastUsed(gate, manager);
+    gate.run(() => {
+      // 1. The geometry the view asks for (the profile, the recents place, docked or floating).
+      const want = profileFor(v, profile);
+      if (want) {
+        const next = normalizeProfile(want, settingsGroups, profileOpts);
+        if (JSON.stringify(next) !== JSON.stringify(profile)) bridge.setProfile(want);
+      }
+      // 2. The one panel it shows.
+      const target = panelTarget(v);
+      if (target) {
+        const region = regionNow();
+        const cur = currentPanel({ state: readState(manager, panels, input), region, panel: panels ? panels.panel : null, pinnedFullOpen: pinnedFullOpen() });
+        for (const [name, args] of planPanel(cur, target, { region })) bridge.runCommand(name, args);
+      }
+      // 3. The pinned bar (docked or floating, outside a region and outside the full grid).
+      if (v.pinnedBar && v.pinnedBar.shown !== null && !regionNow() && !pinnedFullOpen() && !manager.pip?.full) {
+        const hidden = !!manager.toolbar?.previewHidden;
+        if (hidden === v.pinnedBar.shown) bridge.runCommand('setPreviewShown', v.pinnedBar.shown);
+      }
+      viewRev = v.rev;
+      lastView = v;
+      // 4. The live feeds.
+      reconcileFeeds();
+    });
+    scheduleState();
+    return true;
+  };
+
   const bridge = {
     version: BRIDGE_VERSION,
 
@@ -694,6 +785,29 @@ export function createHostBridge({
     attach(m) {
       manager = m;
       panels?.attach(m, () => { otherYields(); scheduleState(); });
+      // The view's gate and feeds (feature `view`): inert until the first view is applied.
+      installGate(gate, m, panels);
+      if (typeof m?.ensureLastUsedPanel === 'function' && !m.ensureLastUsedPanel.__viewGate) {
+        const ensure = m.ensureLastUsedPanel;
+        m.ensureLastUsedPanel = function ensureGated(...a) {
+          const el = ensure.apply(this, a);
+          wrapLastUsed(gate, m);
+          return el;
+        };
+        m.ensureLastUsedPanel.__viewGate = true;
+      }
+      // The pinned set changed (a tap, a remote `pip` push): the live feeds are reconciled again
+      // once the bar has drawn, so no tile stays bound to a replaced terminal.
+      if (m?.pip && !m.pip.onChange?.__viewFeeds) {
+        const prev = m.pip.onChange;
+        const chained = function onPipChange(...a) {
+          const r = typeof prev === 'function' ? prev.apply(this, a) : undefined;
+          reconcileFeedsSoon();
+          return r;
+        };
+        chained.__viewFeeds = true;
+        m.pip.onChange = chained;
+      }
       // The registry reads the manager (current, applies) and the panel region's
       // panel; any change it hears of is checked on the next frame.
       if (settings) {
@@ -744,7 +858,17 @@ export function createHostBridge({
 
     // Run a named command. Synchronous: true when the page knows the command and acted
     // on it, false for an unknown name, a bad argument, or before the page is up.
+    // Legacy commands run as the bridge's own changes: they are never turned into intents.
     command(name, args) {
+      return gate.run(() => bridge.runCommand(name, args));
+    },
+
+    // The app's view (feature `view`): see applyView. True when it was applied (also when it
+    // changed nothing), false for a stale or malformed one, or before the page is up.
+    view(v) { return applyView(v); },
+
+    // Run a named command, without the gate.
+    runCommand(name, args) {
       if (!manager) return false;
       const tb = manager.toolbar;
       switch (name) {
@@ -1250,6 +1374,7 @@ export function installHostBridge(win = globalThis) {
     getClips: () => bridge.getClips(),
     getClip: (id) => bridge.getClip(id),
     getViewText: () => bridge.getViewText(),
+    view: (v) => bridge.view(v),
   };
   try {
     Object.defineProperty(win, 'webtmuxHost', { value: Object.freeze(api), configurable: false, writable: false });

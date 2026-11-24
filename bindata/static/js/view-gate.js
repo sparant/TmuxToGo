@@ -1,0 +1,115 @@
+// Page taps while a `view` writer is present (plan-view-description.md 2.2): a tap that would
+// change a panel's frame sends an `intent` message to the app instead, and the app answers with
+// the next `view`. The desktop has no writer, so none of this is installed there.
+//
+//   page → app   { type: 'intent', intent: 'openPanel' | 'closePanel' | 'pick' | 'collapse',
+//                  panel?: <page panel name>, collapsed?: boolean, rev }
+//
+// `rev` is the last view applied, so the app can tell an intent made on an old view.
+//
+// The gate wraps the page's own entry points (Exposé's open and close, the sidebar's toggle,
+// the panel region's show, the pinned bar's hide, the Last used overlay) once, at attach. The
+// bridge's own changes run inside `run()` and pass straight through, and a call made inside
+// another gated call (Exposé closing because the region shows another panel) is part of that
+// call, not a tap of its own.
+export function createViewGate({ post }) {
+  let writer = false;
+  let applying = 0;
+  let depth = 0;
+  let rev = null;
+  const wrapped = new WeakMap();   // object -> Set of method names already wrapped
+
+  const gate = {
+    get writer() { return writer; },
+    get rev() { return rev; },
+    // A view has been applied: from now on a tap is an intent.
+    setWriter(on, r) { writer = on === true; if (Number.isInteger(r)) rev = r; },
+    // The bridge's own changes (applying a view, a legacy command).
+    run(fn) { applying++; try { return fn(); } finally { applying--; } },
+    // Wrap obj[name]. `intentFor` (called with the object as `this` and the arguments, before the
+    // call) returns the intent for a tap that would change something, or null for one that would
+    // not (it then runs as before). `answer` is what a suppressed call returns.
+    wrap(obj, name, intentFor, answer) {
+      if (!obj || typeof obj[name] !== 'function') return false;
+      let done = wrapped.get(obj);
+      if (!done) { done = new Set(); wrapped.set(obj, done); }
+      if (done.has(name)) return false;
+      done.add(name);
+      const orig = obj[name];
+      obj[name] = function gated(...args) {
+        if (!writer || applying > 0 || depth > 0) {
+          depth++;
+          try { return orig.apply(this, args); } finally { depth--; }
+        }
+        let intent = null;
+        try { intent = intentFor.apply(this, args); } catch { intent = null; }
+        if (!intent) {
+          depth++;
+          try { return orig.apply(this, args); } finally { depth--; }
+        }
+        try { post({ type: 'intent', ...intent, rev }); } catch { /* a broken host must not break the page */ }
+        return answer;
+      };
+      return true;
+    },
+  };
+  return gate;
+}
+
+// The page's panel name for an intent (the app's Choices.Panel(pageName:)).
+const SECTION = (s) => (s === 'windows' || s === 'marks' || s === 'clipboard' ? s : 'windows');
+
+// Wrap the page's entry points on `manager` (and the panel host). Safe to call again: each
+// method is wrapped once; lazily made parts (the Last used element) are wrapped when seen.
+export function installGate(gate, manager, panels) {
+  const ex = manager?.expose;
+  if (ex) {
+    gate.wrap(ex, 'openOverlay', function open(mode) {
+      const queue = mode === 'queue';
+      if (this.open && (this.mode === 'queue') === queue) return null;
+      return { intent: 'openPanel', panel: queue ? 'workQueue' : 'expose' };
+    }, undefined);
+    gate.wrap(ex, 'closeOverlay', function close() {
+      if (!this.open) return null;
+      return { intent: 'closePanel', panel: this.mode === 'queue' ? 'workQueue' : 'expose' };
+    }, undefined);
+  }
+  const sb = manager?.sidebar;
+  if (sb) {
+    gate.wrap(sb, 'toggleCollapsed', function toggle() {
+      const panel = SECTION(this.section);
+      return this.collapsed || this._peeking
+        ? { intent: 'openPanel', panel }
+        : { intent: 'closePanel', panel };
+    }, undefined);
+  }
+  if (panels) {
+    gate.wrap(panels, 'show', function show(name) {
+      if (name === this.panel) return null;
+      if (name === 'none') return { intent: 'closePanel' };
+      return { intent: 'pick', panel: name };
+    }, true);
+  }
+  const pip = manager?.pip;
+  if (pip) {
+    gate.wrap(pip, 'setHidden', function hide(h) {
+      return (!!h) === this._hidden ? null : { intent: h ? 'closePanel' : 'openPanel', panel: 'preview' };
+    }, undefined);
+    gate.wrap(pip, 'setFullOpen', function full(on) {
+      if (!this._fullOn || (!!on) === this._fullOpen) return null;
+      return { intent: on ? 'openPanel' : 'closePanel', panel: 'preview' };
+    }, true);
+  }
+  wrapLastUsed(gate, manager);
+}
+
+export function wrapLastUsed(gate, manager) {
+  const lu = manager?.lastUsedPanel;
+  if (!lu) return;
+  gate.wrap(lu, 'showOverlay', function show() {
+    return this.overlayOpen ? null : { intent: 'openPanel', panel: 'lastUsed' };
+  }, undefined);
+  gate.wrap(lu, 'hide', function hide() {
+    return this.overlayOpen ? { intent: 'closePanel', panel: 'lastUsed' } : null;
+  }, undefined);
+}
