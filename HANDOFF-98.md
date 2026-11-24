@@ -1,4 +1,4 @@
-# HANDOFF — item 98, connection ladder (phases 0–3 done, 2026-11-23)
+# HANDOFF — item 98, connection ladder (phases 0–3 done, phase 4 written, 2026-11-23)
 
 Plan: `/workspace/webtmux-ios/plan-connection-ladder.md` (app master). Worktrees:
 `/workspace/webtmux-ladder` (this repo, `feat/connection-ladder`, rebased on local-main 88fd6d5) and
@@ -94,9 +94,77 @@ Plan: `/workspace/webtmux-ios/plan-connection-ladder.md` (app master). Worktrees
   verify-reconnect-restore, verify-reconnect-status, verify-link-health, verify-return-redraw,
   verify-view-return). Marker `/workspace/.runs/ladder-page-v1.exit`.
 
+## Phase 4 (app integration) — written, VM runs owed (2026-11-23)
+
+Worktrees: this repo `feat/connection-ladder` rebased on local-main a5b27ae (7cdfe52, e62c25e on top
+of phase 3); app `/workspace/webtmux-ios-ladder` `feat/connection-ladder` rebased on master 8e66be3
+(239ac35 trial vendor, ddda678 go/mobile, 50fc1c6 Swift). Plan ticked on app master 5d740c1.
+
+- **Go, webtmux** (`go test ./pkg/launch/... ./webtmux-launch/` green): `Deps.Ladder *LadderHost`
+  (`Rungs` above 3, `Events <-chan ladder.Event`, `State`, `Log`), carried to the supervisor through
+  an unexported `Env.ladder` so `launch()`/`adopt()` signatures did not change (13-02 merge stays
+  clean). The supervisor appends the rungs, takes host events (a rung-tagged one keeps its rung so
+  a run rebuilding that rung absorbs it; foreground also prewarms), and tees states and lines to
+  the host. Tests: `host_ladder_test.go`. 4.7: `feeds-reconnect-storm.replay` + rule
+  `no-feed-flight` (world model: the feed rung's rebuild re-applies each window's feed through
+  `Flight`; README of replays documents `feeds:` and `slow feed`).
+- **Go, app** (`scripts/go-test.sh ./...` green; `-race` on the ladder tests): `go/mobile/ladder.go`
+  — `Session.UseLadder(PageRungs, LadderListener)` before Start; `Event(kind)` (foreground, network,
+  retry, nav-failed→rung 4, socket-closed→rung 5; non-blocking, folds into one waiting);
+  `RungDone(run, rung, rebuild, ok, detail) bool`; `PageRungs.Check/Rebuild(rung, run, deadlineMs)`,
+  `Cancel(run)` (only for a superseded or stopped run, never a deadline); `LadderState`. Rung specs
+  4–6: page 1 s/20 s, sockets 3 s/15 s, view 1 s/2 s. In ladder mode `Foreground`/`NetworkChanged`
+  are shims for `Event`, and `NetworkChanged` no longer abandons the connection (the SSH check decides).
+  The vendored copy is a TRIAL (239ac35, from e62c25e): redo with `scripts/export-webtmux.sh` after
+  this branch lands on local-main (5.2); export-webtmux refuses a non-local-main pin.
+- **Swift** (cannot compile here): `PageLadder.swift` (pure: answers by run id; `LadderLook` icon and
+  cover mapping), `LadderBridge.swift` (go/mobile callbacks → main actor; `WebLadderIO`; the
+  `StatusLook.ladder` builder), `Connection` ladder extension + hooks, `HostBridge` ladder block,
+  `WebController` ladder block + three delegate hooks, `PageCoverOverlay` ladder branch,
+  `StatusLook.lit` drawing, `--wt-ladder`. Linux: `scripts/linux-ladder-tests.sh` 15/15 (a broken drop
+  rule fails 8 of them).
+- **Decisions to confirm:** rung 4's rebuild loads with a fresh `Session.Login` (SignIn/Open are
+  only kept); a page without the bridge (release v0.5.0) or without `ladder` passes rungs 4–5 on its
+  hello/absence and link state, so the ladder works against the release page the plain UI target
+  runs; Retry/Check Connection while live are a `retry` event, not a new session.
+
+### Owed to the VM (in this order)
+
+1. `scripts/bind-ios.sh` (the framework gains `MobilePageRungsProtocol`, `MobileLadderListenerProtocol`,
+   `MobileLadderState`, `useLadder`, `event`, `rungDone`), then build; fix compile errors in
+   `LadderBridge.swift`, `Connection.swift` (extension), `HostBridge.swift`, `WebController.swift`,
+   `HostControls.swift`, `PageTheme.swift`, `ConnectionView.swift`.
+2. `ios test … -only-testing:WebtmuxTests/PageLadderTests -only-testing:WebtmuxTests/LadderLookTests
+   -only-testing:WebtmuxTests/ConnectionLadderTests -only-testing:WebtmuxTests/HostBridgeLadderTests
+   -only-testing:WebtmuxTests/DebugLaunchTests` (branch rule: touched classes only), plus
+   `HostBridgeTests`, `PageCoverTests`, `ReconnectStatusTests`, `ConnectionHealthTests`,
+   `PageRelinkTests` (unchanged behaviour with the ladder off).
+3. 4.2a: on the device bar, check the template rendering still shows the dim arcs of
+   `wifi` + `variableValue` (baked `.alwaysOriginal` image); if not, draw the parts ourselves.
+4. 4.4: `WTUI_LADDER=1 scripts/ui-tests.sh --only LadderUITests/testConnectAndTheStatusIconClimbs
+   --only LadderUITests/testBackgroundReturnKeepsThePage`, then `WTUI_LADDER=1` over ConnectUITests,
+   ReturnUITests, SplitLayoutUITests (the plain target runs the release page: for driven mode build
+   the app's bundled webtmux from this branch). No true NWPath change on the simulator: Check
+   Connection stands in; the device soak covers it.
+5. 4.6: `scripts/ui-tests.sh --only LadderUITests/testKilledRemoteWebtmuxRecovers --only
+   LadderUITests/testDroppedSSHRecovers --only LadderUITests/testSixtySecondsInTheBackgroundRecovers`
+   (new control route `/kill-webtmux`); read the first failing rung in the attached `ladder:` lines,
+   and whether rung 2's check pays its 2 s deadline after a suspend (plan risk).
+
+### Shared with item 102 (view-description, `/workspace/webtmux-ios-view`)
+
+Touched by both: `HostBridge.swift` (mine: `initScript(driven:)` + its two call sites, `onLadderPage()`
+after `hellos += 1` and after `presence = .absent`, a `case "helloResult", …` before `default:`, a
+`// MARK: the connection ladder` block before `// MARK: views off screen`; 102 adds `viewRev`,
+`onScene*`, `case "intent"`, `sendView` — different hunks, `sendView` sits just before the same MARK
+as my block, so expect one adjacent-insert conflict there), `WebController.swift` (mine: a ladder block
+at the end of the class and three delegate hooks; 102: `scene`, `wireScene`), `HostControls.swift`
+(mine: `StatusLook.lit`, the status icon branch, `value`; 102: 5 lines elsewhere). Not touched:
+`TerminalScreen.swift`. Rung 6 (view applied) is a passing stub in `WebLadderIO.checkView/applyView`;
+after 102 lands, wire it to `SceneHost`'s rev echo, and the page's `reconcileLiveFeeds() { reconcileFeeds(); }`.
+
 ## Next task
 
-Phase 4, task 4.1: bind the ladder in `go/mobile` (start/stop, `Event(kind)`, the `Rung` callback
-interface for rungs 4–6 with `Check/Rebuild/Cancel(runId)`, state and log listeners). The page side
-it calls is the Phase 3 API above. Phase 4 also needs a way to hand the supervisor the host's rungs
-4–6 and events (likely `Deps` fields); `Foreground`/`NetworkChanged` shims still work as events until 5.2.
+Phase 4 task 4.4 after the VM list above (1–3) passes; then 4.5 (fix what 4.4 finds, each
+behaviour fix with a replay or ladder unit case) and 4.6's runs. Phase 5 then deletes the old
+recovery and does the real vendor (5.2).
