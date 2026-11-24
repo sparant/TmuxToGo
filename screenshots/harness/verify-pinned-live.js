@@ -236,6 +236,38 @@ async function seenBuffer(page, id, text) {
     await typeAndSee3('wedge: and again after that');
     await ctx.close();
   }
+  // The same wedge in an Exposé tile (and the thumbnails of the other windows with it).
+  {
+    const ctx = await browser.newContext({ ...PROFILES.desktop, httpCredentials: { username: 'wt', password: 'wt' } });
+    const page = await ctx.newPage();
+    await page.goto('http://localhost:8090/', { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => window.splitManager?.focusedUnit?.layout, null, { timeout: 15000 });
+    await page.evaluate(() => window.splitManager.expose.openOverlay());
+    const exposeSeen = async (text) => {
+      try {
+        await page.waitForFunction(({ id, text }) => {
+          const rec = window.splitManager.expose._tiles.find((t) => t.entry && t.entry.windowId === id && t.term);
+          const b = rec?.term?.buffer?.active; let s = '';
+          if (b) for (let i = 0; i < b.length; i++) s += b.getLine(i)?.translateToString(true) || '';
+          return s.includes(text);
+        }, { id: pinned, text }, { timeout: 15000, polling: 100 });
+        return true;
+      } catch (e) { return false; }
+    };
+    const typeAndSeeX = async (label) => {
+      const mark = `LIVE${++n}e${Date.now() % 100000}`;
+      T(`send-keys -t ${pinned} -l 'echo ${mark}'`);
+      check(label, await exposeSeen(mark));
+    };
+    await typeAndSeeX('exposé tile: before');
+    await page.evaluate((id) => {
+      const rec = window.splitManager.expose._tiles.find((t) => t.entry && t.entry.windowId === id && t.term);
+      rec.term.write('x', () => { throw new Error('stuck queue (test)'); });
+    }, pinned);
+    await typeAndSeeX('exposé tile: after the write queue was left stuck');
+    await typeAndSeeX('exposé tile: and again after that');
+    await ctx.close();
+  }
   await browser.close();
   const bad = results.filter((r) => !r.ok).length;
   console.log(bad ? `${bad} FAILED` : 'ALL PASS');

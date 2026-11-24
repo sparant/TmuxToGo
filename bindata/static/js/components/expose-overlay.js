@@ -17,6 +17,7 @@
 // never exhaust renderer resources.
 import { LitElement, html, css, unsafeCSS } from 'lit';
 import { Terminal } from '@xterm/xterm';
+import { writeTracked, writesStuck } from '../term-write.js';
 import { CaptureCache, placementKey } from '../capture-cache.js';
 import { matchesWords, appendChar, backspace, phraseText } from '../search.js';
 import { stateStore } from '../state-store.js';
@@ -1504,7 +1505,7 @@ class WebtmuxExpose extends LitElement {
       rec.screen = screen;
       rec.term = this._makeTerm(entry);
       rec.term.open(screen);
-      rec.term.write(tileData(entry), () => this._recrop(rec));
+      writeTracked(rec, tileData(entry), () => this._recrop(rec), () => this._rebuildTerm(rec, entry));
       this._rescale(rec);
     } else {
       // Overflow: cheap plain-text preview (SGR stripped) — no renderer cost. Its
@@ -1624,6 +1625,13 @@ class WebtmuxExpose extends LitElement {
 
   // Repaint an existing tile with a fresh capture — no teardown.
   _updateTileContent(rec, entry) {
+    // A terminal whose write queue is stuck (term-write.js) is rebuilt, even when the
+    // capture itself is the screen already drawn.
+    if (rec.term && writesStuck(rec)) {
+      console.error('exposé tile terminal stopped applying writes; rebuilding', rec.key);
+      this._rebuildTerm(rec, entry);
+      return;
+    }
     // The hash covers the screen and the labels: the same one is already drawn.
     if (entry.hash && rec.drawnHash === entry.hash) return;
     rec.drawnHash = entry.hash;
@@ -1638,7 +1646,7 @@ class WebtmuxExpose extends LitElement {
       rec.term.write('\x1b[H\x1b[2J');
       // The crop is measured from the WRITE CALLBACK: xterm parses off a queue, so
       // the buffer is only this capture's screen once the write has been applied.
-      rec.term.write(tileData(entry), () => this._recrop(rec));
+      writeTracked(rec, tileData(entry), () => this._recrop(rec), () => this._rebuildTerm(rec, entry));
       this._rescale(rec);
     } else if (rec.pre) {
       rec.pre.textContent = trimBlankMargins(tileText(entry));
@@ -1647,6 +1655,20 @@ class WebtmuxExpose extends LitElement {
     rec.entry = entry;
     this._paintLabel(rec, entry);
     rec.tileEl?.setAttribute('aria-label', labelText(entry));
+  }
+
+  // Replace a tile's terminal with a fresh one holding this capture.
+  _rebuildTerm(rec, entry) {
+    if (!rec.screen || !rec.term) return;
+    try { rec.term.dispose(); } catch (e) {}
+    rec.screen.textContent = '';
+    rec.pending = 0; rec.stall = 0; rec.crop = null; rec.cropTracker = new CropTracker();
+    rec.cols = entry.cols; rec.rows = entry.rows;
+    rec.term = this._makeTerm(entry);
+    rec.term.open(rec.screen);
+    rec.drawnHash = entry.hash;
+    writeTracked(rec, tileData(entry), () => this._recrop(rec), () => {});
+    this._rescale(rec);
   }
 
   // A read-only xterm sized to the capture's cols×rows. No WebGL addon: many

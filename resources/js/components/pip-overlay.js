@@ -34,6 +34,7 @@
 // label update) never orphans a terminal.
 import { LitElement, html, css } from 'lit';
 import { Terminal } from '@xterm/xterm';
+import { writeTracked, writesStuck } from '../term-write.js';
 import { pinsForced, pinsOverlay } from '../hosted-pins.js';
 import { CaptureCache, placementKey } from '../capture-cache.js';
 import { chord } from '../os.js';
@@ -736,17 +737,10 @@ export class WebtmuxPip extends LitElement {
         // terminal is no longer inside its tile (a re-render replaced the element) is
         // repainted even when the capture only says "unchanged".
         try {
-          // xterm applies writes from its own queue, and one write callback that
-          // throws leaves that queue stuck for good: every later write is accepted
-          // and never shown, so the tile freezes while the hover preview (another
-          // terminal) stays live. A write whose callback still has not run when two
-          // more captures have arrived for the tile is exactly that (a page in the
-          // background defers callbacks, so it is not judged there): rebuild the
-          // terminal from the cache.
+          // A terminal whose write queue is stuck (term-write.js) is rebuilt.
           const rec = this._terms.get(c.windowId);
           if (rec) {
-            rec.stall = rec.pending > 0 && !document.hidden ? (rec.stall || 0) + 1 : 0;
-            if (rec.stall >= 2) {
+            if (writesStuck(rec)) {
               console.error('pinned tile terminal stopped applying writes; rebuilding', c.windowId);
               this._teardownTerm(c.windowId);
               this._paint(c.windowId);
@@ -2221,15 +2215,12 @@ export class WebtmuxPip extends LitElement {
     // has actually been applied. _rescale re-uses the last crop whenever it is
     // called for another reason (a resize, a transition ending), so the tile is
     // never left un-scaled waiting for this.
-    rec.pending = (rec.pending || 0) + 1;
-    rec.term.write(CaptureCache.decodeAnsi(entry), () => {
-      rec.pending = Math.max(0, (rec.pending || 0) - 1);
-      // Never let this throw: it runs inside xterm's write loop (see above).
-      try { if (this._terms.get(id) === rec) this._recrop(id); } catch (err) {
-        console.error('pinned tile crop failed', id, err);
-        this._teardownTerm(id);
-        queueMicrotask(() => { try { this._paint(id); } catch (e2) {} });
-      }
+    // Never throws, see term-write.js; a failed crop rebuilds the terminal.
+    writeTracked(rec, CaptureCache.decodeAnsi(entry), () => {
+      if (this._terms.get(id) === rec) this._recrop(id);
+    }, () => {
+      this._teardownTerm(id);
+      queueMicrotask(() => { try { this._paint(id); } catch (e) {} });
     });
     this._rescale(id);
 

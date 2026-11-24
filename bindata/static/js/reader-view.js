@@ -37,6 +37,7 @@
 // terminal's own rows (bufferText), so a match is shown by scrolling here
 // (reveal), never by sending anything to tmux — the live pane is left alone.
 // Pinned finds are drawn over it by the same HighlightLayer a live region uses.
+import { guarded } from './term-write.js';
 import { Terminal } from '@xterm/xterm';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { FitAddon } from '@xterm/addon-fit';
@@ -366,7 +367,7 @@ export class ReaderView {
     this._resizeCols(info.width || t.cols);
     // Hide the cursor: there is no prompt here to put it at.
     this._writing = true;
-    t.write('\x1b[?25l' + terminalText(text), () => {
+    t.write('\x1b[?25l' + terminalText(text), guarded(() => {
       this._writing = false;
       // The scroll range grows with every line the write scrolled in, so by
       // now it holds the whole buffer and the scrolls below land where they
@@ -400,7 +401,7 @@ export class ReaderView {
         if (!this.revealMark(id, { reread: false })) this._onMarkMissing?.(id);
       }
       this._onLoaded?.(this);
-    });
+    }));
     this._setStatus(info.dead ? 'pane exited' : '');
     this._paintNew();
   }
