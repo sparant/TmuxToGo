@@ -207,7 +207,8 @@ func (r *Runner) ctxFor(run RunID) context.Context {
 
 var errCancelled = errors.New("cancelled")
 
-// waiter is an operation waiting for the previous operation on its rung.
+// waiter is an operation waiting for the previous operation on its rung
+// (ctx nil: it has answered and only holds the slot until that one returns).
 type waiter struct {
 	ctx  context.Context
 	prev chan struct{}
@@ -216,7 +217,7 @@ type waiter struct {
 // stuck reports whether the waiter can only move on when something else
 // happens (tests' quiescence).
 func (w *waiter) stuck() bool {
-	if w.ctx.Err() != nil {
+	if w.ctx != nil && w.ctx.Err() != nil {
 		return false
 	}
 	select {
@@ -267,14 +268,6 @@ func (r *Runner) spawn(run RunID, rung int, op Op, deadline time.Duration) {
 			}
 		}
 		took := r.clock.Now().Sub(start)
-		r.mu.Lock()
-		if r.slots[rung] == mine {
-			delete(r.slots, rung)
-		}
-		delete(r.ops, k)
-		r.mu.Unlock()
-		cancel()
-		close(mine)
 		detail := ""
 		if err != nil {
 			detail = err.Error()
@@ -284,8 +277,32 @@ func (r *Runner) spawn(run RunID, rung int, op Op, deadline time.Duration) {
 		} else {
 			r.feed(RebuildResult{Run: run, Rung: rung, OK: err == nil, Detail: detail, Took: took})
 		}
+		if prev != nil {
+			// Gave up waiting: the rung is still busy with the older
+			// operation, so hand the slot on only once that one returns.
+			select {
+			case <-prev:
+			default:
+				w := &waiter{prev: prev}
+				r.mu.Lock()
+				r.waiters[w] = true
+				r.mu.Unlock()
+				<-prev
+				r.mu.Lock()
+				delete(r.waiters, w)
+				r.mu.Unlock()
+			}
+		}
 		r.mu.Lock()
-		r.finished++
+		if r.slots[rung] == mine {
+			delete(r.slots, rung)
+		}
+		delete(r.ops, k)
+		r.mu.Unlock()
+		cancel()
+		close(mine)
+		r.mu.Lock()
+		r.finished++ // last: tests count this goroutine busy until here
 		r.mu.Unlock()
 	}()
 }

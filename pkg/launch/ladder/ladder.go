@@ -130,8 +130,8 @@ type Input interface{ isInput() }
 
 // Event starts a run. Rung names the rung an event is about (Dropped(rung),
 // socket-closed is the page sockets rung); it never changes where the run
-// starts, but an event about a rung the run in flight is already rebuilding is
-// absorbed (it is that rebuild's own consequence).
+// starts, but an event about the rung the run in flight is rebuilding, or one
+// above it still to be rebuilt, is absorbed (that rebuild's own consequence).
 type Event struct {
 	Kind   EventKind
 	Rung   int
@@ -311,10 +311,11 @@ func (l *Ladder) event(ev Event, out []Action) []Action {
 	case PhaseStopped:
 		return out
 	case PhaseRebuilding:
-		// An event about a rung this run is already rebuilding (or above) is
-		// that rebuild's own consequence: the old connection closing.
-		if ev.Rung > 0 && l.from > 0 && ev.Rung >= l.from {
-			return append(out, Log{fmt.Sprintf("ladder: run %d absorbs %s %d (rebuilding from %d)", l.st.Run, ev.Kind, ev.Rung, l.from)})
+		// An event about the rung being rebuilt, or one above it still to be
+		// rebuilt, is that rebuild's own consequence (the old connection
+		// closing). A rung this run already rebuilt is new: its loss is real.
+		if ev.Rung > 0 && l.from > 0 && ev.Rung >= l.st.Rung {
+			return append(out, Log{fmt.Sprintf("ladder: run %d absorbs %s %d (rebuilding %d)", l.st.Run, ev.Kind, ev.Rung, l.st.Rung)})
 		}
 	case PhaseBackoff:
 		if l.cfg.breakRule == BreakBackoffIgnoresEvents {
