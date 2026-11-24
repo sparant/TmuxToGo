@@ -21,6 +21,7 @@ const (
 	EventNavFailed    EventKind = "nav-failed"    // a page navigation failed
 	EventRetry        EventKind = "retry"         // the user asked to reconnect
 	EventWake         EventKind = "wake"          // the machine woke from sleep
+	EventBrowser      EventKind = "browser"       // the desktop browser opened a connection to the launcher's port
 	EventBackoff      EventKind = "backoff"       // the back-off wait ended (raised by the ladder itself)
 )
 
@@ -499,10 +500,14 @@ func (l *Ladder) cancelBackoff(out []Action) []Action {
 // listener ok 1ms · 2 ssh ok 38ms · 3 remote FAIL timeout 3s → rebuild 3–5".
 func (l *Ladder) flushLog(tail string, out *[]Action) {
 	verb := ""
-	if l.from > 0 {
+	if l.from > 0 && len(l.segs) > 0 {
 		verb = "rebuilt "
 	}
-	line := fmt.Sprintf("ladder: run %d (%s) %s%s%s", l.st.Run, l.st.Reason, verb, strings.Join(l.segs, " · "), tail)
+	line := fmt.Sprintf("ladder: run %d (%s)", l.st.Run, l.st.Reason)
+	if len(l.segs) > 0 {
+		line += " " + verb + strings.Join(l.segs, " · ")
+	}
+	line += tail
 	l.segs = l.segs[:0]
 	*out = append(*out, Log{line})
 }

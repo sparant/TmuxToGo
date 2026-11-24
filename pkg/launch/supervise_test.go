@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"webtmux/pkg/launch/ladder"
 )
 
 // A forward that answered and then stops answering is declared dead after
@@ -166,8 +168,9 @@ func TestNetworkChangeSparesATunnelStillComingUp(t *testing.T) {
 // the same) while an attempt is still not up spares it for a while — the test
 // above — but not forever: an attempt dialled as the phone woke can hang in its
 // setup until the SSH keepalives give up (~45-60s; the 2026-11-17 phone log had
-// 46s and 64s gaps). Still not up nudgeStuck after it began, it is started over
-// at once, without a backoff. Without a nudge, a slow attempt is left alone.
+// 46s and 64s gaps). Still not up nudgeStuck after it began, the network
+// change's ladder run starts it over at once, without a backoff. Without a
+// nudge, a slow attempt is left alone (until its rebuild's deadline).
 func TestNetworkChangeRestartsAnAttemptStuckComingUp(t *testing.T) {
 	var serving atomic.Bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -223,21 +226,17 @@ func TestNetworkChangeRestartsAnAttemptStuckComingUp(t *testing.T) {
 		t.Errorf("the restart must say why:\n%s", out.String())
 	}
 
-	// Nudged early in a fresh attempt: spared until the bound, then started over.
-	time.Sleep(200 * time.Millisecond)
-	netCh <- struct{}{}
-	time.Sleep(500 * time.Millisecond)
-	if n := starts.Load(); n != 2 {
-		t.Fatalf("a young attempt was cut before the bound: %d starts; console:\n%s", n, out.String())
-	}
-	waitFor("the bounded restart", 3*time.Second, func() bool { return starts.Load() == 3 })
+	// (Before the ladder, an attempt nudged while still young was also started
+	// over once it reached the bound, on a timer of its own. Now it is adopted
+	// by the run's rebuild and fails at that rebuild's deadline instead:
+	// replay desktop-stuck-attempt-fails-at-deadline.)
 
 	// One that comes up within the bound is left alone.
 	netCh <- struct{}{}
 	serving.Store(true)
 	waitFor("ready", 5*time.Second, func() bool { return strings.Contains(out.String(), "ready: ") })
 	time.Sleep(2 * time.Second)
-	if n := starts.Load(); n != 3 {
+	if n := starts.Load(); n != 2 {
 		t.Fatalf("an attempt that came up within the bound was restarted: %d starts; console:\n%s", n, out.String())
 	}
 }
@@ -269,7 +268,7 @@ type resumeRig struct {
 	slowFail    atomic.Int32 // this attempt exits with an error after 1.5 s
 }
 
-func newResumeRig(t *testing.T) *resumeRig {
+func newResumeRig(t *testing.T, configure ...func(*supervisor)) *resumeRig {
 	r := &resumeRig{t: t, out: &syncBuf{}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if d := r.deadAttempt.Load(); d != 0 && d == r.starts.Load() {
@@ -285,7 +284,6 @@ func newResumeRig(t *testing.T) *resumeRig {
 		out:         r.out,
 		noBrowser:   true,
 		healthEvery: time.Hour,
-		quickCheck:  500 * time.Millisecond,
 		wakeStuck:   500 * time.Millisecond,
 		remoteCmd: func() string {
 			n := r.starts.Add(1)
@@ -297,6 +295,9 @@ func newResumeRig(t *testing.T) *resumeRig {
 			}
 			return "exec sleep 60"
 		},
+	}
+	for _, f := range configure {
+		f(r.s)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -335,8 +336,10 @@ func TestForegroundReturnReconnectsADeadUnreportedConnectionAtOnce(t *testing.T)
 	r.tr.fg <- struct{}{}
 	r.waitFor("ready again", 5*time.Second, func() bool { return r.readyCount() == 2 })
 	took := time.Since(t0)
-	// quickCheck (0.5 s) + a local start and the readiness poll.
-	if took > 2*time.Second {
+	// The remote rung's check deadline (3 s: a dead connection does not
+	// answer; before the ladder a 0.5 s quickCheck here) + a local start and
+	// the readiness poll.
+	if took > ladder.Builtin()[2].CheckDeadline+1500*time.Millisecond {
 		t.Errorf("ready again %v after the foreground return; want about one check plus one start\n%s", took, r.out.String())
 	}
 	if r.tr.prewarms.Load() != 1 {
@@ -388,8 +391,11 @@ func TestForegroundReturnRestartsAnAttemptNotUp(t *testing.T) {
 	t0 := time.Now()
 	r.tr.fg <- struct{}{}
 	r.waitFor("the restart", 3*time.Second, func() bool { return r.starts.Load() == 2 })
-	if took := time.Since(t0); took > 400*time.Millisecond {
-		t.Errorf("restarted %v after the foreground return; want at once", took)
+	// The run's check of the remote rung fails at its deadline (the attempt
+	// never answers), then the rebuild starts it over at once: it is older
+	// than wakeStuck.
+	if took := time.Since(t0); took > ladder.Builtin()[2].CheckDeadline+400*time.Millisecond {
+		t.Errorf("restarted %v after the foreground return; want at the check's deadline", took)
 	}
 	r.waitFor("ready", 5*time.Second, func() bool { return r.readyCount() == 1 })
 }
@@ -397,9 +403,9 @@ func TestForegroundReturnRestartsAnAttemptNotUp(t *testing.T) {
 // A network change during an attempt that then ends by itself: the next
 // attempt starts at once (the backoff is not resumed where it had grown).
 func TestNetworkChangeDuringAnAttemptResetsTheBackoff(t *testing.T) {
-	r := newResumeRig(t)
 	netCh := make(chan struct{}, 1)
-	r.s.netReady = netCh
+	// Set before run starts (setting it after was a data race).
+	r := newResumeRig(t, func(s *supervisor) { s.netReady = netCh })
 	r.failUntil.Store(2)   // attempts 1 and 2 fail at once: waits of 1 and 2 s
 	r.slowFail.Store(3)    // attempt 3 fails by itself after a second and a half
 	r.deadAttempt.Store(3) // and never answers meanwhile

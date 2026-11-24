@@ -69,7 +69,7 @@ type Runner struct {
 	draining bool
 	runs     map[RunID]runCtx
 	timers   map[opKey]Timer
-	ops      map[opKey]context.CancelFunc // each operation's own context
+	ops      map[opKey]context.CancelCauseFunc // each operation's own context
 	backoff  Timer
 	slots    map[int]chan struct{} // single flight: one operation per rung
 	waiters  map[*waiter]bool      // operations waiting for their rung's previous one
@@ -97,7 +97,7 @@ func NewRunner(cfg RunnerConfig) *Runner {
 		m:       New(Config{Rungs: specs, Backoff: cfg.Backoff, CoverDelay: cfg.CoverDelay, breakRule: cfg.breakRule}),
 		runs:    map[RunID]runCtx{},
 		timers:  map[opKey]Timer{},
-		ops:     map[opKey]context.CancelFunc{},
+		ops:     map[opKey]context.CancelCauseFunc{},
 		slots:   map[int]chan struct{}{},
 		waiters: map[*waiter]bool{},
 	}
@@ -138,7 +138,7 @@ func (r *Runner) feed(in Input) {
 			k := opKey{v.Run, v.Rung, v.Op}
 			delete(r.timers, k)
 			if cancel, ok := r.ops[k]; ok {
-				cancel()
+				cancel(ErrDeadline)
 			}
 		}
 		for _, a := range r.m.Step(in) {
@@ -207,6 +207,17 @@ func (r *Runner) ctxFor(run RunID) context.Context {
 
 var errCancelled = errors.New("cancelled")
 
+// ErrDeadline is the cause of an operation's context ended by its deadline
+// (as opposed to its run being superseded or stopped): see DeadlineExpired.
+var ErrDeadline = errors.New("deadline expired")
+
+// DeadlineExpired reports whether ctx, an operation's context, ended because
+// the operation's deadline expired. A rung uses it to tell "no answer in
+// time" (worth recording) from "superseded by a newer run" (not a verdict).
+func DeadlineExpired(ctx context.Context) bool {
+	return errors.Is(context.Cause(ctx), ErrDeadline)
+}
+
 // waiter is an operation waiting for the previous operation on its rung
 // (ctx nil: it has answered and only holds the slot until that one returns).
 type waiter struct {
@@ -232,7 +243,7 @@ func (w *waiter) stuck() bool {
 // at most one operation in flight: a newer one waits for the older (already
 // cancelled) one to return, or for its own run to end.
 func (r *Runner) spawn(run RunID, rung int, op Op, deadline time.Duration) {
-	ctx, cancel := context.WithCancel(r.ctxFor(run))
+	ctx, cancel := context.WithCancelCause(r.ctxFor(run))
 	k := opKey{run, rung, op}
 	r.ops[k] = cancel
 	if deadline > 0 {
@@ -299,7 +310,7 @@ func (r *Runner) spawn(run RunID, rung int, op Op, deadline time.Duration) {
 		}
 		delete(r.ops, k)
 		r.mu.Unlock()
-		cancel()
+		cancel(nil)
 		close(mine)
 		r.mu.Lock()
 		r.finished++ // last: tests count this goroutine busy until here

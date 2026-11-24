@@ -68,6 +68,7 @@ func (s *supervisor) serveFront(ctx context.Context, l net.Listener) {
 	var mu sync.Mutex // guards l between this loop and the closer below
 	stop := context.AfterFunc(ctx, func() { mu.Lock(); l.Close(); mu.Unlock() })
 	defer stop()
+	s.setFront(l)
 	addr := l.Addr().String()
 	for {
 		c, err := l.Accept()
@@ -86,15 +87,53 @@ func (s *supervisor) serveFront(ctx context.Context, l net.Listener) {
 			mu.Lock()
 			l = nl
 			mu.Unlock()
+			s.setFront(nl)
 			if ctx.Err() != nil { // ended between the listen and the swap
 				nl.Close()
 				return
 			}
 			continue
 		}
-		s.kickNow()
-		go s.pipeFront(ctx, c)
+		go s.frontConn(ctx, c)
 	}
+}
+
+// frontConn waits for c's first byte before it kicks the supervisor and pipes
+// c: the browser speaks first (HTTP), while the ladder's listener check
+// connects, sends nothing and closes — which must not count as the browser
+// knocking (that would start another run, whose check knocks again).
+func (s *supervisor) frontConn(ctx context.Context, c net.Conn) {
+	first := make([]byte, 1)
+	n, _ := c.Read(first)
+	if n == 0 {
+		c.Close()
+		return
+	}
+	s.kickNow()
+	s.pipeFront(ctx, &prefixedConn{Conn: c, pre: first[:n]})
+}
+
+// prefixedConn is a connection whose first bytes were already read.
+type prefixedConn struct {
+	net.Conn
+	pre []byte
+}
+
+func (p *prefixedConn) Read(b []byte) (int, error) {
+	if len(p.pre) > 0 {
+		n := copy(b, p.pre)
+		p.pre = p.pre[n:]
+		return n, nil
+	}
+	return p.Conn.Read(b)
+}
+
+// CloseWrite passes a half-close on (pipeFront ends a direction with it).
+func (p *prefixedConn) CloseWrite() error {
+	if hc, ok := p.Conn.(interface{ CloseWrite() error }); ok {
+		return hc.CloseWrite()
+	}
+	return p.Conn.Close()
 }
 
 // relisten backoff: quick enough that the page's own retry on resume finds the
