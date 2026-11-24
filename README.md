@@ -2571,6 +2571,26 @@ way to make another (feature `otherTerminal`; `resources/js/other-terminal.js`).
   send its last `mainWindow` back with `otherTerminal { window, session, on, arrange }`: a
   handed-back window is the other terminal's even while the closed page's claim lingers.
 
+**The view** (feature `view`, still `bridge: 2`). For a host that describes everything on screen
+as one value (the iPhone app's scene) and wants the page to put up its part exactly. The host calls
+`window.webtmuxHost.view(v)` with `{ rev, panels, recents, pinnedBar, profile, feeds }`: `panels`
+holds each panel's frame (`windows`, `clipboard`, `marks`, `pinned`, `expose`, `workQueue`,
+`lastUsed`: `shown`, `presentation`, `collapsed`, `section`), `recents` is where the recents bar is
+(`pageTop`, `panelTop`, `span`, `hidden`, `fullToolbar`), `pinnedBar` is `{ shown, docked }`,
+`profile` is the geometry part (as `setProfile`), and `feeds` names the live screens wanted
+(`pinnedTiles`, `exposeTiles`, `sidebarThumbs`, `recentsPreviews`, `hoverPreview`). Every field is
+optional; a missing one leaves that part alone. Each panel draws its own inside: the view never
+reaches into one. Applying is idempotent (the same view twice changes nothing, no state message),
+a view with a lower `rev` than the one applied is dropped (`view()` answers false), and the rev
+applied is echoed as `state.viewRev`. Applying `feeds` reconciles the page's capture requests and
+the pinned tiles' terminals to the declared set, keyed by window id, so a tile bound to a replaced
+terminal is rebuilt by the next view and by every change of the pinned set. From the first view on
+the host is the one writer: a tap in the page that would change a panel's frame posts
+`{ type: 'intent', intent, panel?, rev }` (`openPanel`, `closePanel`, `pick`; `panel` is a page
+panel name, `preview` for the pinned panel) instead of changing it, and the next view shows the
+result. The commands still work (they are the host's own changes). A page without a view, and the
+desktop, behave as before.
+
 **The version rule.** Versions are additive. A later version adds fields, commands and
 messages and raises `bridge`; it never renames or changes what an earlier one defined. The
 page ignores profile fields and commands it does not know (an unknown command answers
