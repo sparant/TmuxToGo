@@ -63,6 +63,8 @@ type Service struct {
 // ServiceInfo is what /_launcher/services returns for one service.
 type ServiceInfo struct {
 	Name      string `json:"name"`
+	Port      int    `json:"port"`
+	Path      string `json:"path,omitempty"`
 	URL       string `json:"url"`
 	Frameable bool   `json:"frameable"`
 	Alive     bool   `json:"alive"`
@@ -366,7 +368,7 @@ func (m *ServiceManager) List(ctx context.Context) ([]ServiceInfo, error) {
 	m.Sync(want)
 	out := make([]ServiceInfo, 0, len(want))
 	for _, s := range want {
-		info := ServiceInfo{Name: s.Name}
+		info := ServiceInfo{Name: s.Name, Port: s.Port, Path: s.Path}
 		if addr := m.Addr(s.Name); addr != "" {
 			info.URL = "http://" + addr + pathOrRoot(s.Path)
 			info.Alive, info.Frameable = m.probe(ctx, s, addr)

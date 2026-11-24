@@ -504,6 +504,16 @@ func (wt *WebTTY) handleTmuxMessage(msgType byte, payload []byte) error {
 
 	case TmuxSetServerSequences:
 		return wt.handleServerSequences(payload)
+	case TmuxSetServices:
+		list, err := validServices(payload)
+		if err != nil {
+			log.Printf("dropping @wt_services write: %v", err)
+			return nil
+		}
+		if err := wt.tmuxCtrl.SetGlobalOption(tmux.ServicesOption, list); err != nil {
+			log.Printf("%s write failed (ignored, pane kept): %v", tmux.ServicesOption, err)
+		}
+		return nil
 
 	case TmuxHistoryAction:
 		return wt.handleHistoryAction(payload)
@@ -1000,7 +1010,7 @@ func isTmuxMessage(msgType byte) bool {
 		TmuxSetState, TmuxRefresh, TmuxSettingsRequest, TmuxSettingsAction,
 		TmuxSetSessionCmds, TmuxFindRequest, TmuxFindReveal, TmuxReaderRequest,
 		TmuxPan, TmuxFitWindow, TmuxBufferRequest, TmuxBufferAction, TmuxMarksAction,
-		TmuxSetCommonState, TmuxSetAppRules, TmuxSetAppLayerRules, TmuxSetServerSequences:
+		TmuxSetCommonState, TmuxSetAppRules, TmuxSetAppLayerRules, TmuxSetServerSequences, TmuxSetServices:
 		return true
 	default:
 		return false
@@ -1068,4 +1078,51 @@ func (wt *WebTTY) handleServerSequences(payload []byte) error {
 		return nil
 	}
 	return wt.SendTmuxLayout()
+var serviceNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$`)
+
+// validServices checks a services payload and returns it in canonical form (the
+// rules pkg/launch.ParseServices applies when it reads the option back).
+func validServices(payload []byte) (string, error) {
+	if len(payload) > 16*1024 {
+		return "", fmt.Errorf("%d bytes (cap 16K)", len(payload))
+	}
+	var list []struct {
+		Name string `json:"name"`
+		Port int    `json:"port"`
+		Path string `json:"path,omitempty"`
+	}
+	if err := json.Unmarshal(payload, &list); err != nil {
+		return "", fmt.Errorf("not a services list: %v", err)
+	}
+	if len(list) > 64 {
+		return "", fmt.Errorf("%d entries (at most 64)", len(list))
+	}
+	seen := map[string]bool{}
+	for i := range list {
+		s := &list[i]
+		if !serviceNameRe.MatchString(s.Name) || seen[s.Name] {
+			return "", fmt.Errorf("bad or duplicate name %q", s.Name)
+		}
+		seen[s.Name] = true
+		if s.Port < 1 || s.Port > 65535 {
+			return "", fmt.Errorf("%s: bad port %d", s.Name, s.Port)
+		}
+		s.Path = strings.TrimSpace(s.Path)
+		if s.Path != "" && !strings.HasPrefix(s.Path, "/") {
+			s.Path = "/" + s.Path
+		}
+		for _, r := range s.Path {
+			if r <= ' ' || r == 0x7f {
+				return "", fmt.Errorf("%s: bad path", s.Name)
+			}
+		}
+	}
+	b, err := json.Marshal(list)
+	if err != nil {
+		return "", err
+	}
+	if string(b) == "null" {
+		b = []byte("[]")
+	}
+	return string(b), nil
 }

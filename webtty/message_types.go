@@ -279,4 +279,9 @@ const (
 	// Replace THIS SERVER's layer of key sequences (payload: {"sequences":[...],"groups":[...]};
 	// 64 KB cap). A write; every client sees it on the layout push (layout.serverSequences).
 	TmuxSetServerSequences = 'k'
+	// Replace the services list (item 106, payload: a JSON array of
+	// {"name","port","path"}, validated here) in the tmux SERVER-global option
+	// @wt_services. The launcher reads it over SSH and forwards each port; the
+	// page's Services group is the editor. Needs write access.
+	TmuxSetServices = 'l'
 )

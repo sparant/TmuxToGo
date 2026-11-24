@@ -145,6 +145,10 @@ func authorityOf(msgType byte) msgAuthority {
 	case TmuxSetServerSequences:
 		// Rewrites the server's sequences file, which every client of this server shows.
 		return authWrite
+	case TmuxSetServices:
+		// Rewrites @wt_services: which remote ports the launcher forwards to
+		// every client's browser.
+		return authWrite
 	case TmuxBufferAction:
 		// Writes or deletes a tmux paste buffer that every other client — and
 		// tmux's own paste — sees.

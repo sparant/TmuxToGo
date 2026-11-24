@@ -159,6 +159,9 @@ func TestServicesForwardOpenReopenClose(t *testing.T) {
 	if host != "127.0.0.1" {
 		t.Fatalf("bound to %q: must be 127.0.0.1 only", host)
 	}
+	if list[0].Port != 3000 || list[0].Path != "/x" {
+		t.Fatalf("config not echoed: %+v", list[0])
+	}
 	if list[0].URL != "http://"+addr+"/x" {
 		t.Fatalf("url %q", list[0].URL)
 	}
