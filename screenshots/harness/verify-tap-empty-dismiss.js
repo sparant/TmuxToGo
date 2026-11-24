@@ -51,6 +51,10 @@ const PANELS = [
     blank: ['sidebar-content', 'full-head', 'marks', 'marks-h', 'mtree', 'mempty'], row: null },
   { name: 'Expose', open: ['setExpose', true], close: ['setExpose', false],
     isOpen: () => window.splitManager.expose.open, host: () => window.splitManager.expose,
+    // The grid of every window fills the panel (8px gaps only): the empty-space scenarios
+    // run with the filter narrowed to one window, so the grid has real blank space below it.
+    prep: () => { const x = window.splitManager.expose; const e = x._visibleEntries()[0]; if (e) x._setSearch([`${e.index}:`]); },
+    unprep: () => { window.splitManager.expose._setSearch([]); },
     blank: ['head', 'grid', 'spacer'], row: '.tile[data-window]', second: true },
   { name: 'Pinned', open: ['setPreviewShown', true], close: ['setPreviewShown', false],
     isOpen: () => window.splitManager.pip.fullOpen, host: () => window.splitManager.pip,
@@ -162,6 +166,7 @@ async function until(fn, ms = 3000) {
     };
     // 1. tap on empty space closes.
     await open();
+    if (p.prep) { await page.evaluate(`(${p.prep})()`); await sleep(600); }
     const pt = await page.evaluate(`(${findBlank})({ host: ${p.host}, blank: ${JSON.stringify(p.blank)} })`);
     check(`${p.name}: an empty point exists`, !!pt, JSON.stringify(pt));
     if (pt) {
@@ -171,6 +176,7 @@ async function until(fn, ms = 3000) {
     }
     // 2. a drag from empty space leaves it open.
     await open();
+    if (p.prep) { await page.evaluate(`(${p.prep})()`); await sleep(600); }
     const pt2 = await page.evaluate(`(${findBlank})({ host: ${p.host}, blank: ${JSON.stringify(p.blank)} })`);
     if (pt2) {
       await drag(cdp, pt2.x, Math.min(pt2.y, VP.height - 90));
