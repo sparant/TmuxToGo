@@ -379,6 +379,8 @@ async function hostedRun(browser, label, opts, touch, errors) {
       c = await controls(page);
       await tap(page, cdp, c.mode);
       s = await stateUntil(page, (x) => x.copyMode === false, 5000);
+      // A tap can land while the pill is re-rendering after the enter (seen once in a loaded full run, not on local-main reruns): tap the redrawn pill once more.
+      if (s?.copyMode !== false) { c = await controls(page); await tap(page, cdp, c.mode); s = await stateUntil(page, (x) => x.copyMode === false, 5000); }
       check(`${label}, full: …the COPY pill leaves it and the state follows`, s?.copyMode === false, JSON.stringify(s));
       await tap(page, cdp, c.sidebar);
       s = await stateUntil(page, (x) => x.sidebarOpen === true);
