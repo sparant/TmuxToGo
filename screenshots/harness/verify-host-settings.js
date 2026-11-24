@@ -732,7 +732,7 @@ async function sidebarNoHostPart(browser, errors) {
   await pressSeg(page, 'floatmount');
   await sleep(300);
   const v2 = await sbView(page);
-  check(`${label}: the float|mount switch still works (through the registry)`, v2.overlay === !ov0 && (await calls(page)).length === n0 + 1, JSON.stringify({ ov0, now: v2.overlay }));
+  check(`${label}: the float|mount switch still works (through the registry: overlay and pinned, two sets)`, v2.overlay === !ov0 && (await calls(page)).length === n0 + 2, JSON.stringify({ ov0, now: v2.overlay }));
   await pressSeg(page, 'floatmount');
   await ctx.close();
 }
