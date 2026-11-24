@@ -1,0 +1,51 @@
+// Driven mode (plan-connection-ladder.md phase 3): a HOSTED page whose host runs the connection
+// ladder does not recover its own sockets. The host says so in its init object
+// (`__webtmuxHostInit.driven === true`); from then on a closed socket stays closed and is
+// reported (`socketClosed`), the page's own reconnect timers and bursts (retry timer, network
+// and wake bursts) and reviveAction stand down, and the host's `reconnect(runId)` reopens the
+// sockets. Never set without a host handler: the desktop page is unchanged.
+//
+// Kept apart from host-bridge.js so the view/intents work (item 102) merges mechanically.
+let driven = false;
+const closedListeners = new Set();
+
+export function setDriven(on) { driven = on === true; }
+export function isDriven() { return driven; }
+
+// Listeners hear every socket that closed while driven (the bridge posts `socketClosed`).
+export function onSocketClosed(fn) {
+  closedListeners.add(fn);
+  return () => closedListeners.delete(fn);
+}
+export function notifySocketClosed(unit, detail = {}) {
+  for (const fn of [...closedListeners]) {
+    try { fn(unit, detail); } catch { /* a listener must not break the socket's close */ }
+  }
+}
+
+// Keys typed while a socket is down (driven mode only): kept and sent once it opens, each sent
+// at most once. tmux is the source of truth, so a sent key is never replayed. Bounded: the
+// oldest go first.
+export const OUTBOX_MAX = 256;
+export function createOutbox(max = OUTBOX_MAX) {
+  const q = [];
+  return {
+    get size() { return q.length; },
+    push(payload) {
+      q.push(payload);
+      while (q.length > max) q.shift();
+    },
+    // Hand every kept payload to `send(payload)` in order, removing each before it is sent; stop
+    // (keeping the rest) when send returns false.
+    flush(send) {
+      let n = 0;
+      while (q.length) {
+        const p = q.shift();
+        if (send(p) === false) { q.unshift(p); break; }
+        n++;
+      }
+      return n;
+    },
+    clear() { q.length = 0; },
+  };
+}
