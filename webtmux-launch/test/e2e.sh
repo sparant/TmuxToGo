@@ -92,6 +92,75 @@ reset_target() {
   rm -rf ~/.config/webtmux-launch
 }
 
+integrations_suite() {
+# ---------------------------------------------------------------------------
+step "stoplight integrations: status, apply, and the launch prompt"
+# ---------------------------------------------------------------------------
+# The target has tmux, jq and a stub `claude` (Dockerfile.target), so bash and
+# claude both apply. Nothing is set up on it yet.
+reset_target
+rsh 'rm -rf ~/.local/state/webtmux ~/.local/share/webtmux ~/.bashrc ~/.claude; true' >/dev/null 2>&1
+out=$("$LAUNCH" integrations status --host "$TARGET" </dev/null 2>&1)
+if echo "$out" | grep -E '^bash +missing' >/dev/null && echo "$out" | grep -E '^claude +missing' >/dev/null; then
+  ok "integrations status: bash and claude are missing"
+else
+  no "status before apply: $out"
+fi
+out=$("$LAUNCH" integrations apply --dry-run --host "$TARGET" </dev/null 2>&1)
+echo "$out" | grep -q 'dry run: nothing changed' && ok "apply --dry-run shows the changes and makes none" || no "dry run: $out"
+rsh 'test ! -e ~/.local/share/webtmux/integrations' && ok "dry run left the machine alone" || no "dry run installed something"
+out=$("$LAUNCH" integrations apply --yes --host "$TARGET" </dev/null 2>&1)
+if echo "$out" | grep -q 'bash: applied' && echo "$out" | grep -q 'claude: applied'; then
+  ok "apply --yes sets up bash and claude"
+else
+  no "apply --yes: $out"
+fi
+out=$("$LAUNCH" integrations status --host "$TARGET" </dev/null 2>&1)
+if echo "$out" | grep -E '^bash +current +[0-9.]+ +[0-9.]+ +yes' >/dev/null && echo "$out" | grep -E '^claude +current +[0-9.]+ +[0-9.]+ +yes' >/dev/null; then
+  ok "status after apply: both current and verified"
+else
+  no "status after apply: $out"
+fi
+out=$("$LAUNCH" integrations remove --yes --host "$TARGET" </dev/null 2>&1)
+echo "$out" | grep -q 'bash: removed' && ok "remove --yes takes them out" || no "remove: $out"
+
+# The launch prompt needs a terminal: a pty from script(1), answers on its stdin.
+# Not a terminal (every launch above): no prompt at all.
+reset_target
+out=$(timeout 60 "$LAUNCH" --no-browser "$TARGET" </dev/null 2>&1 & p=$!; sleep 20; kill $p 2>/dev/null; wait $p 2>/dev/null)
+echo "$out" | grep -q 'Stoplights:' && no "prompted without a terminal" || ok "no prompt when stdin is not a terminal"
+pty_launch() { # <answer> <logfile>
+  ( printf '%s\n' "$1"; sleep 25 ) | timeout 40 script -qefc "$LAUNCH --no-browser --fresh $TARGET" /dev/null >"$2" 2>&1
+}
+rsh 'rm -rf ~/.local/state/webtmux ~/.local/share/webtmux; true' >/dev/null 2>&1
+reset_target
+pty_launch n /tmp/prompt1.log
+grep -q 'Stoplights: bash is missing, claude is missing. \[a\]pply  \[s\]kip  \[n\]ever on this machine' /tmp/prompt1.log \
+  && ok "a launch on a terminal prompts once" || no "no prompt on a terminal: $(head -c 600 /tmp/prompt1.log)"
+rsh 'grep -q bash ~/.local/state/webtmux/integrations.json' && ok "n is recorded on the machine (Decline)" || no "n was not recorded"
+reset_target
+pty_launch s /tmp/prompt2.log
+grep -q 'Stoplights:' /tmp/prompt2.log && no "asked again after never" || ok "after n, a second launch does not prompt"
+# --integrations=off never prompts, even undeclined.
+rsh 'rm -rf ~/.local/state/webtmux; true' >/dev/null 2>&1
+reset_target
+pty_launch s /tmp/prompt3.log
+grep -q 'Stoplights:' /tmp/prompt3.log && ok "prompts again once the decline is gone" || no "no prompt after clearing state"
+rsh 'rm -rf ~/.local/state/webtmux; true' >/dev/null 2>&1
+reset_target
+( printf 's\n'; sleep 25 ) | timeout 40 script -qefc "$LAUNCH --no-browser --fresh --integrations=off $TARGET" /dev/null >/tmp/prompt4.log 2>&1
+grep -q 'Stoplights:' /tmp/prompt4.log && no "--integrations=off still prompted" || ok "--integrations=off never prompts"
+reset_target
+
+}
+
+# E2E_ONLY=integrations runs just that section (~2 min) against a fresh rig.
+if [ "${E2E_ONLY:-}" = integrations ]; then
+  integrations_suite
+  printf '\n\033[1m%d passed, %d failed, %d skipped\033[0m\n' "$pass" "$fail" "$skipped"
+  [ "$fail" = 0 ]; exit
+fi
+
 # ---------------------------------------------------------------------------
 step "3.13 target reachable"
 # ---------------------------------------------------------------------------
@@ -819,6 +888,8 @@ else
 fi
 # --webtmux-binary deploys a local file with no network at all. Not deferred —
 # listed here only for continuity; it runs in 3.15f above.
+
+integrations_suite
 
 # ---------------------------------------------------------------------------
 if [ -d /keys ]; then mkdir -p /keys/logs && cp /tmp/*.log /keys/logs/ 2>/dev/null; fi

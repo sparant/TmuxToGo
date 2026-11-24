@@ -88,7 +88,7 @@ docker run --rm -v "$REPO":/src -v wtl-gomod:/go/pkg/mod -w /src wtl-client:test
          make cross-compile && make -C webtmux-launch dev' >/dev/null
 
 # NET_ADMIN lets 3.16c take the client's network down and up again.
-RUNARGS=(--rm --name "$CLIENT_C" --network "$NET" --cap-add NET_ADMIN
+RUNARGS=(--rm --name "$CLIENT_C" --network "$NET" --cap-add NET_ADMIN -e E2E_ONLY="${E2E_ONLY:-}"
          -v "$REPO":/src -v "$WORK":/keys -v wtl-gomod:/go/pkg/mod
          -e TARGET=dev@"$TARGET_C" -e NOSOCK_TARGET=dev@"$NOSOCK_C" -e SSH_KEY=/keys/id_ed25519 -e REPO=/src
          -e WEBTMUX_LAUNCH_SOURCE=/src/builds

@@ -45,6 +45,11 @@ type Deps struct {
 	// front-end's own terms; "" leaves it out (see Advice). nil is
 	// CommandLineAdvice, which names webtmux-launch and its flags.
 	Advise func(a Advice, arg string) string
+	// AfterProbe, if set, is called once the target has been probed and before
+	// the browser opens: the place for an optional question about the machine
+	// (the stoplight prompt). It must not fail the launch; it gets ctx so an
+	// interrupt ends it.
+	AfterProbe func(ctx context.Context, t Transport)
 }
 
 // Run launches webtmux on the target, or connects to one already running
@@ -115,6 +120,9 @@ func Run(ctx context.Context, o *Options, d Deps) error {
 		return err
 	}
 	o.platformHint = p.Platform
+	if d.AfterProbe != nil {
+		d.AfterProbe(ctx, ssh)
+	}
 	for _, line := range updates() {
 		fmt.Fprintln(out, line)
 	}

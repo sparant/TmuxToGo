@@ -57,6 +57,7 @@ type Options struct {
 	noUpdateCheck bool
 	trafficEvery  time.Duration
 	trafficLog    bool
+	integrations  string // "" (not given), "ask" or "off"
 
 	webtmuxVersion string
 	webtmuxSource  string
@@ -74,7 +75,7 @@ type Options struct {
 
 func usage(fs *flag.FlagSet) func() {
 	return func() {
-		fmt.Fprintf(fs.Output(), "usage: webtmux-launch [flags] [<ssh-target>] [-- tmux args…]\n\n")
+		fmt.Fprintf(fs.Output(), "usage: webtmux-launch [flags] [<ssh-target>] [-- tmux args…]\n       webtmux-launch integrations <status|apply|update|remove> [--host <ssh-target>] …\n\n")
 		fmt.Fprint(fs.Output(), `<ssh-target> is passed to ssh exactly as typed — anything ssh accepts works:
 
   linuxbox                         a host, or a ~/.ssh/config alias
@@ -127,6 +128,7 @@ func ParseArgs(argv []string, output io.Writer) (*Options, error) {
 	fs.BoolVar(&o.noUpdateCheck, "no-update-check", false, "do not ask GitHub whether a newer release exists (also $"+noUpdateCheckEnv+")")
 	fs.DurationVar(&o.trafficEvery, "traffic-every", defaultTrafficEvery, "over SSH, how often to print the browser's traffic through the tunnel (0: never)")
 	fs.BoolVar(&o.trafficLog, "traffic-log", false, "with each traffic line, rewrite ~/.cache/webtmux/logs/traffic-<port>.log on the target: the line's requests, one a line, with what each was for")
+	fs.StringVar(&o.integrations, "integrations", "", "stoplight integrations at launch: ask (offer to set up a machine that lacks them; the default) or off (also \"integrations\" in ~/.config/webtmux-launch/launcher.json); see 'webtmux-launch integrations'")
 	fs.StringVar(&o.webtmuxVersion, "webtmux-version", DefaultWebtmuxVersion, "release version to install, or \"latest\"")
 	fs.StringVar(&o.webtmuxSource, "webtmux-source", "", "directory of webtmux-<os>-<arch> builds to deploy from")
 	fs.StringVar(&o.webtmuxBinary, "webtmux-binary", "", "deploy this exact binary, whatever it is named")
@@ -153,6 +155,9 @@ func ParseArgs(argv []string, output io.Writer) (*Options, error) {
 	o.tmuxArgs = rest
 	if len(o.tmuxArgs) > 0 && o.tmuxArgs[0] == "--" {
 		o.tmuxArgs = o.tmuxArgs[1:]
+	}
+	if o.integrations != "" && o.integrations != "ask" && o.integrations != "off" {
+		return nil, fmt.Errorf("--integrations must be ask or off, not %q", o.integrations)
 	}
 	if o.fresh && o.adoptOnly {
 		return nil, fmt.Errorf("--fresh and --adopt-only contradict each other")
@@ -184,6 +189,9 @@ func (o *Options) ForceSSH() bool { return o.forceSSH }
 // LocalPort and RemotePort are --local-port and --remote-port, 0 when unset.
 func (o *Options) LocalPort() int  { return o.localPort }
 func (o *Options) RemotePort() int { return o.remotePort }
+
+// Integrations is --integrations: "ask", "off", or "" when not given.
+func (o *Options) Integrations() string { return o.integrations }
 
 // Verbose is --verbose.
 func (o *Options) Verbose() bool { return o.verbose }
