@@ -71,20 +71,28 @@ const findBlank = (spec) => {
   const host = spec.host();
   const inside = (el) => { for (let n = el; n; n = n.parentNode || n.host) if (n === host) return true; return false; };
   const ctl = 'button, input, select, a, .ptile, .tile, .window-tab, .session-tab, [role=button], .wt-more, .dot, .bpaste, .buffer, .mark';
-  const hits = [];
-  for (let y = 4; y < innerHeight; y += 6) for (let x = 4; x < innerWidth; x += 6) {
-    const el = deepTop(x, y);
-    if (!el || !inside(el) || el.closest?.(ctl)) continue;
-    // A touch snaps to the nearest control within a finger's radius: the point and a ring
-    // of points 24px round it must all be off controls and inside the panel.
-    let clear = true;
-    for (const [dx, dy] of [[24, 0], [-24, 0], [0, 24], [0, -24], [17, 17], [-17, 17], [17, -17], [-17, -17]]) {
-      const n = deepTop(x + dx, y + dy);
-      if (!n || !inside(n) || n.closest?.(ctl)) { clear = false; break; }
+  // A touch snaps to the nearest control within a finger's radius: the point and a ring of
+  // points R px round it must all be off controls and inside the panel. The widest ring
+  // that leaves a point wins (24, then 16, then 12 for a tight grid like Exposé's), on a
+  // grid fine enough to find a narrow gap.
+  let hits = [];
+  for (const [R, step] of [[24, 6], [16, 4], [12, 3]]) {
+    const r2 = Math.round(R * 0.7);
+    const ring = [[R, 0], [-R, 0], [0, R], [0, -R], [r2, r2], [-r2, r2], [r2, -r2], [-r2, -r2]];
+    hits = [];
+    for (let y = 4; y < innerHeight; y += step) for (let x = 4; x < innerWidth; x += step) {
+      const el = deepTop(x, y);
+      if (!el || !inside(el) || el.closest?.(ctl)) continue;
+      let clear = true;
+      for (const [dx, dy] of ring) {
+        const n = deepTop(x + dx, y + dy);
+        if (!n || !inside(n) || n.closest?.(ctl)) { clear = false; break; }
+      }
+      if (!clear) continue;
+      const cls = [...(el.classList || [])];
+      if (el === host || spec.blank.some((c) => cls.includes(c))) hits.push({ x, y, cls: cls.join('.') || el.tagName, R });
     }
-    if (!clear) continue;
-    const cls = [...(el.classList || [])];
-    if (el === host || spec.blank.some((c) => cls.includes(c))) hits.push({ x, y, cls: cls.join('.') || el.tagName });
+    if (hits.length) break;
   }
   // Prefer a point deep in the panel (away from edges) over one at a corner.
   hits.sort((a, b) => Math.abs(a.x - innerWidth / 2) + Math.abs(a.y - innerHeight / 2) - (Math.abs(b.x - innerWidth / 2) + Math.abs(b.y - innerHeight / 2)));
