@@ -161,7 +161,7 @@ export const TOOLBARS = Object.freeze(['full', 'recents']);
 // side strip the recents track runs on under, to the screen edge; the --wt-host-strip-*
 // variables; recents-strip.js stripTrack). Not the host's layout `profile` above: that is
 // hello.profile.
-export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue', 'view', 'recentsStrip']);
+export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue', 'view', 'recentsStrip', 'paneCommand']);
 // Where the toolbar row goes while a panel region is shown: TOOLBAR_PLACES (panel-region.js).
 export { TOOLBAR_PLACES };
 // Features that need the panel host.
@@ -364,6 +364,17 @@ const copy = (v) => (v == null ? null : JSON.parse(JSON.stringify(v)));
 // The state, read off the toolbar (what the page's own buttons show), the panel
 // region's `panel` off `panels` (panel-host.js) when there is one, and where typing
 // goes off `input` (version 2).
+export function activePaneCommand(layout) {
+  const w = layout && (layout.windows || []).find((x) => x.id === layout.activeWindowId);
+  const p = w && ((w.panes || []).find((x) => x.id === layout.activePaneId) || (w.panes || []).find((x) => x.active));
+  return typeof p?.command === 'string' ? p.command : null;
+}
+
+const paneCommandField = (manager) => {
+  const c = activePaneCommand(manager?.focusedView?.layout || manager?.focusedUnit?.layout);
+  return c === null ? {} : { activePaneCommand: c };
+};
+
 export function readState(manager, panels = null, input = null) {
   const tb = manager?.toolbar || {};
   const link = tb.linkState;
@@ -399,6 +410,9 @@ export function readState(manager, panels = null, input = null) {
     lastUsedOpen: !!manager?.lastUsedPanel?.overlayOpen,
     // Feature sidebarSections: which of the sidebar's sections is open — null while it
     // is closed, 'all' while it shows everything, else 'windows', 'marks' or 'clipboard'.
+    // Feature paneCommand: the focused terminal's active pane's foreground command
+    // (tmux's #{pane_current_command}); null with no tmux layout or an old server.
+    ...paneCommandField(manager),
     sidebarSection: sectionState(tb.collapsed === undefined ? !manager?.sidebar?.collapsed : !tb.collapsed, manager?.sidebar?.section),
   };
 }
