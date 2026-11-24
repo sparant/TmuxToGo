@@ -118,3 +118,85 @@ test('the pinned bar shown or hidden', async () => {
   b.view({ rev: 3, pinnedBar: { shown: true, docked: true } });
   assert.equal(pip._hidden, false);
 });
+
+// ---- one layout message (feature viewWithProfile, plan-view-description 6b.5) ---------------
+
+// A page whose toolbar records each profile it is given, in order with the panel commands.
+function makeOne() {
+  const m = make();
+  let hp = null;
+  Object.defineProperty(m.manager.toolbar, 'hostProfile', {
+    get() { return hp; },
+    set(v) { hp = v; m.calls.push(['profile', v?.insets?.bottom ?? null]); },
+    configurable: true,
+  });
+  return m;
+}
+const ONE = { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'sidebar'], insets: { top: 0, right: 0, bottom: 300, left: 0 } };
+
+test('hello lists viewWithProfile', async () => {
+  const { h, f } = make();
+  await flush(f);
+  assert.ok(FEATURES.includes('viewWithProfile'));
+  assert.ok(h.msgs.find((m) => m.type === 'hello').features.includes('viewWithProfile'));
+});
+
+test('one message: the profile and the panels are applied in the one call, then the one rev is echoed', async () => {
+  const { b, h, f, calls, ex } = makeOne();
+  await flush(f);
+  const n0 = calls.length;
+  const pending = h.msgs.length;
+  assert.equal(b.view({ rev: 4, profile: ONE, panels: panels({ expose: true }) }), true);
+  // Both happened inside view(), the profile first; no frame ran in between (the frame queue
+  // is only run by the test).
+  const during = calls.slice(n0).map((c) => c[0]);
+  assert.deepEqual(during.filter((c) => c === 'profile' || c === 'openExpose'), ['profile', 'openExpose']);
+  assert.equal(b.getProfile().insets.bottom, 300);
+  assert.equal(ex.open, true);
+  // The profile echo carries the rev; the state echo (next frame) says the rev too.
+  const echo = h.msgs.slice(pending).filter((m) => m.type === 'profile');
+  assert.equal(echo.length, 1);
+  assert.equal(echo[0].rev, 4);
+  assert.equal(echo[0].profile.insets.bottom, 300);
+  await flush(f);
+  const st = h.msgs.filter((m) => m.type === 'state').at(-1).state;
+  assert.equal(st.viewRev, 4);
+  assert.equal(st.exposeOpen, true);
+});
+
+test('one message is idempotent: the same view again applies nothing and echoes nothing new', async () => {
+  const { b, h, f, calls } = makeOne();
+  await flush(f);
+  b.view({ rev: 1, profile: ONE, panels: panels({ marks: true }) });
+  await flush(f);
+  const n = calls.length, m = h.msgs.length;
+  assert.equal(b.view({ rev: 1, profile: ONE, panels: panels({ marks: true }) }), true, 'a resend answers true (the acknowledgement)');
+  await flush(f);
+  assert.equal(calls.length, n, 'no command, no profile');
+  assert.equal(h.msgs.length, m, 'no profile echo, no state message');
+});
+
+test('one message: a stale rev is dropped whole, profile and panels', async () => {
+  const { b, h, f, ex } = makeOne();
+  await flush(f);
+  b.view({ rev: 6, profile: ONE, panels: panels({ expose: true }) });
+  const m = h.msgs.length;
+  assert.equal(b.view({ rev: 5, profile: { ...ONE, insets: { top: 0, right: 0, bottom: 0, left: 0 } }, panels: panels({}) }), false);
+  assert.equal(b.getProfile().insets.bottom, 300, 'the edges stay');
+  assert.equal(ex.open, true, 'the panels stay');
+  await flush(f);
+  assert.equal(h.msgs.slice(m).filter((x) => x.type === 'profile').length, 0, 'no echo of a dropped view');
+  assert.equal(h.msgs.filter((x) => x.type === 'state').at(-1).state.viewRev, 6);
+});
+
+test('an older app: setProfile and a view without profile work as before, the echo has no rev', async () => {
+  const { b, h, f, ex } = makeOne();
+  await flush(f);
+  assert.equal(b.setProfile(ONE), true);
+  const echo = h.msgs.filter((m) => m.type === 'profile').at(-1);
+  assert.equal(echo.rev, undefined);
+  assert.equal(echo.profile.insets.bottom, 300);
+  assert.equal(b.view({ rev: 1, panels: panels({ expose: true }) }), true);
+  assert.equal(ex.open, true);
+  assert.equal(b.getProfile().insets.bottom, 300, 'a view without profile leaves the edges');
+});

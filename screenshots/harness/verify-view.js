@@ -18,9 +18,18 @@
 //     what is typed after the bar is hidden and shown by views, and after its terminal was
 //     replaced behind its back (a remote `pip` push re-rendering the bar, a reconnect):
 //     resending the view rebinds the tile; applying the same view twice builds no terminal.
+//   • ONE LAYOUT MESSAGE (feature viewWithProfile, plan-view-description 6b.5): hello lists it; a
+//     view carrying the profile (a panel region coming, Windows in it) and the panels is applied
+//     in one step: a probe sampling every layout pass (ResizeObserver on #app) and every frame
+//     (requestAnimationFrame) sees the page go straight from the old layout to the new one, never
+//     the region with no panel (the edges new, the panels old); the same back; the profile echo
+//     carries the rev and state.viewRev says it; the same view again posts nothing; a stale rev
+//     moves nothing. CONTROL: the same change as two messages a frame apart (setProfile, then a
+//     view) IS seen in between by the probe, so the probe can see what it guards against.
 // BREAK=noview serves host-bridge.js whose view() applies nothing; BREAK=nogate one that never
-// installs the tap gate; BREAK=nofeeds one whose reconcile does not touch the tiles. Each must
-// fail (noview: everything; nogate: the intents; nofeeds: the live-feed cases).
+// installs the tap gate; BREAK=nofeeds one whose reconcile does not touch the tiles; BREAK=twostep
+// one that applies a view's profile two frames after its panels. Each must fail (noview:
+// everything; nogate: the intents; nofeeds: the live-feed cases; twostep: the one-step cases).
 //
 // Run exactly like run.sh does, with DRIVER=verify-view.js.
 const { chromium, webkit } = require('playwright');
@@ -86,6 +95,10 @@ async function newPage(browser, errors) {
   if (process.env.BREAK === 'noview') await swap('view(v) { return applyView(v); },', 'view(v) { return false; },');
   if (process.env.BREAK === 'nogate') await swap('installGate(gate, m, panels);', '');
   if (process.env.BREAK === 'nofeeds') await swap('pinnedTiles: (ids) => manager?.pip?.reconcileFeed?.(ids),', 'pinnedTiles: () => {},');
+  if (process.env.BREAK === 'twostep') {
+    await swap('if (JSON.stringify(next) !== JSON.stringify(profile)) setProfileNow(want, v.profile ? v.rev : null);',
+      'if (JSON.stringify(next) !== JSON.stringify(profile)) requestAnimationFrame(() => requestAnimationFrame(() => setProfileNow(want, v.profile ? v.rev : null)));');
+  }
   await ctx.addInitScript(fakeHost, HOSTED);
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(String(e)));
@@ -235,7 +248,90 @@ async function run(name, type, errors) {
   check(tag('no page error'), errors.length === 0, errors.join(' | '));
   tmux('kill-window', '-t', win);
   await ctx.close();
+  await oneMessage(browser, tag, errors);
   await browser.close();
+}
+
+// ---- one layout message (feature viewWithProfile, plan-view-description 6b.5) -------------------
+
+// The propped phone's halves on this 382x678 viewport: a panel region below a hinge.
+const REGION = { ...HOSTED, panelRegion: { x: 0, y: 360, width: 382, height: 318 }, hinge: { x: 0, y: 340, width: 382, height: 20 } };
+
+// Records each distinct layout the page reaches: #app's height and the panel the root says, at
+// every layout pass (ResizeObserver) and every frame (requestAnimationFrame). An in-between
+// layout (the region there and no panel in it, or a panel with no region) shows up as a state.
+const startProbe = (page) => page.evaluate(() => {
+  const app = document.getElementById('app');
+  const root = document.documentElement;
+  const snap = () => `${Math.round(app.getBoundingClientRect().height)}|${root.getAttribute('data-wt-panel') ?? 'null'}`;
+  window.__probe = [snap()];
+  const rec = () => { const st = snap(); if (st !== window.__probe.at(-1)) window.__probe.push(st); };
+  window.__probeRO?.disconnect();
+  window.__probeRO = new ResizeObserver(rec);
+  window.__probeRO.observe(app);
+  cancelAnimationFrame(window.__probeRaf);
+  const loop = () => { rec(); window.__probeRaf = requestAnimationFrame(loop); };
+  window.__probeRaf = requestAnimationFrame(loop);
+  return window.__probe[0];
+});
+const probe = (page) => page.evaluate(() => window.__probe.slice());
+const panelOf = (st) => st.split('|')[1];
+const heightOf = (st) => Number(st.split('|')[0]);
+
+async function oneMessage(browser, tag, errors) {
+  const { ctx, page } = await newPage(browser, errors);
+  const hello = (await msgs(page)).find((m) => m.type === 'hello');
+  check(tag('hello lists viewWithProfile'), !!hello?.features?.includes('viewWithProfile'), JSON.stringify(hello?.features));
+
+  // Into the split: the region comes and Windows shows in it, in one message.
+  const a = await startProbe(page);
+  const m0 = (await msgs(page)).length;
+  const ok = await view(page, { rev: 1, profile: REGION, panels: panels({ windows: true }) });
+  let s = await stateUntil(page, (st) => st.viewRev === 1 && st.panel && st.panel !== 'none');
+  await sleep(800);
+  let seen = await probe(page);
+  check(tag('one message into the split: applied, acknowledged as rev 1'), ok === true && s?.viewRev === 1, JSON.stringify(s));
+  check(tag('…straight from the old layout to the new one: no frame or layout pass in between'),
+    seen.length === 2 && seen[0] === a && panelOf(seen[1]) !== 'null' && panelOf(seen[1]) !== 'none' && heightOf(seen[1]) < heightOf(a),
+    JSON.stringify(seen));
+  const echo = (await msgs(page)).slice(m0).filter((m) => m.type === 'profile');
+  check(tag('…the profile echo carries the rev'), echo.length === 1 && echo[0].rev === 1 && echo[0].profile.panelRegion?.y === 360, JSON.stringify(echo));
+  const split = seen.at(-1);
+
+  // Idempotent: the same message again posts nothing and moves nothing.
+  const m1 = (await msgs(page)).length;
+  const again = await view(page, { rev: 1, profile: REGION, panels: panels({ windows: true }) });
+  await sleep(500);
+  check(tag('…the same message again answers true and posts nothing'), again === true && (await msgs(page)).length === m1 && (await probe(page)).length === 2,
+    JSON.stringify((await msgs(page)).slice(m1)));
+
+  // Out of the split: the region and the panel go together.
+  await startProbe(page);
+  await view(page, { rev: 2, profile: HOSTED, panels: panels({}) });
+  s = await stateUntil(page, (st) => st.viewRev === 2);
+  await sleep(800);
+  seen = await probe(page);
+  check(tag('one message out of the split: straight back, nothing in between'),
+    s?.viewRev === 2 && seen.length === 2 && seen[0] === split && seen[1] === a, JSON.stringify(seen));
+
+  // A stale rev moves nothing (the region does not come back).
+  const stale = await view(page, { rev: 1, profile: REGION, panels: panels({ windows: true }) });
+  await sleep(500);
+  check(tag('a stale message is dropped whole'), stale === false && (await probe(page)).length === 2 && (await lastState(page)).viewRev === 2,
+    JSON.stringify(await probe(page)));
+
+  // CONTROL: the same change as two messages a frame apart is seen in between.
+  await startProbe(page);
+  await page.evaluate((p) => window.webtmuxHost.setProfile(p), REGION);
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  await view(page, { rev: 3, panels: panels({ windows: true }) });
+  await stateUntil(page, (st) => st.viewRev === 3 && st.panel && st.panel !== 'none');
+  await sleep(800);
+  seen = await probe(page);
+  check(tag('CONTROL: two messages a frame apart show the region with no panel in between'),
+    seen.length >= 3 && seen.slice(1, -1).some((st) => panelOf(st) === 'none'), JSON.stringify(seen));
+  check(tag('no page error (one message)'), errors.length === 0, errors.join(' | '));
+  await ctx.close();
 }
 
 (async () => {

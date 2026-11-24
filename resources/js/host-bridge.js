@@ -82,6 +82,14 @@
 // state.viewRev. From the first view on the app is the one writer: a tap in the page that would
 // change a panel's frame posts { type: 'intent', intent, panel?, rev } instead (view-gate.js) and
 // waits for the next view. Without a view the page behaves as before; the desktop never gets one.
+// One layout message (feature `viewWithProfile`, still bridge 2; plan-view-description 6b.5): the
+// app's view carries the whole profile as `profile` (insets, region, hinge, strip, blocked, …)
+// and the page applies the profile and the panels in ONE synchronous step (one layout pass: no
+// frame where the panels are new and the edges old, or the reverse), then acknowledges the one
+// rev: view() answers true, state.viewRev says it, and the profile echo, when the profile moved,
+// carries it as { type: 'profile', profile, layout, rev }. A stale rev is dropped (false), the
+// same rev again changes nothing. An app that lists no such thing keeps sending setProfile and
+// a view without `profile`, which work as before.
 // `feeds` says which live screens are wanted; applying reconciles the page's captures and tile
 // terminals to that set, keyed by window id (view-feeds.js).
 //
@@ -161,7 +169,7 @@ export const TOOLBARS = Object.freeze(['full', 'recents']);
 // side strip the recents track runs on under, to the screen edge; the --wt-host-strip-*
 // variables; recents-strip.js stripTrack). Not the host's layout `profile` above: that is
 // hello.profile.
-export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue', 'view', 'recentsStrip', 'paneCommand']);
+export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue', 'view', 'recentsStrip', 'paneCommand', 'viewWithProfile']);
 // Where the toolbar row goes while a panel region is shown: TOOLBAR_PLACES (panel-region.js).
 export { TOOLBAR_PLACES };
 // Features that need the panel host.
@@ -765,6 +773,20 @@ export function createHostBridge({
     else done();
   };
 
+  // Replace the profile and echo it (never before hello, which carries the profile itself). `rev`:
+  // the view that carried it (one layout message), in the echo; null for setProfile.
+  const setProfileNow = (p, rev) => {
+    if (!isObj(p)) return false;
+    profile = normalizeProfile(p, settingsGroups, profileOpts);
+    applyProfile();
+    if (announced) {
+      const echo = { type: 'profile', profile: copy(profile), layout: layoutEcho() };
+      if (Number.isInteger(rev)) echo.rev = rev;
+      post(echo);
+    }
+    return true;
+  };
+
   const regionNow = () => !!panels && panels.panel !== null;
   const pinnedFullOpen = () => !!(manager?.pip?.full && manager.pip.placement === 'normal' && manager.pip.fullOpen);
 
@@ -778,12 +800,15 @@ export function createHostBridge({
     if (viewRev !== null && v.rev < viewRev) return false;
     gate.setWriter(true, v.rev);
     wrapLastUsed(gate, manager);
+    // One synchronous step (feature viewWithProfile): the profile, then the panels, the pinned
+    // bar and the feeds, all before the browser lays out or paints again, so no frame shows the
+    // one without the other.
     gate.run(() => {
       // 1. The geometry the view asks for (the profile, the recents place, docked or floating).
       const want = profileFor(v, profile);
       if (want) {
         const next = normalizeProfile(want, settingsGroups, profileOpts);
-        if (JSON.stringify(next) !== JSON.stringify(profile)) bridge.setProfile(want);
+        if (JSON.stringify(next) !== JSON.stringify(profile)) setProfileNow(want, v.profile ? v.rev : null);
       }
       // 2. The one panel it shows.
       const target = panelTarget(v);
@@ -913,14 +938,7 @@ export function createHostBridge({
     // Replace the profile. Missing fields go back to their defaults; unknown ones are
     // ignored. Never reloads the page. Returns false (and changes nothing) for a
     // non-object.
-    setProfile(p) {
-      if (!isObj(p)) return false;
-      profile = normalizeProfile(p, settingsGroups, profileOpts);
-      applyProfile();
-      // Echo what was applied (never before hello, which carries the profile itself).
-      if (announced) post({ type: 'profile', profile: copy(profile), layout: layoutEcho() });
-      return true;
-    },
+    setProfile(p) { return setProfileNow(p, null); },
 
     // Run a named command. Synchronous: true when the page knows the command and acted
     // on it, false for an unknown name, a bad argument, or before the page is up.

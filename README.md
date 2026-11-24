@@ -2607,6 +2607,15 @@ panel name, `preview` for the pinned panel) instead of changing it, and the next
 result. The commands still work (they are the host's own changes). A page without a view, and the
 desktop, behave as before.
 
+**One layout message** (feature `viewWithProfile`, still `bridge: 2`). The page applies a view's
+`profile` and its panels in one synchronous step: one layout pass, never a frame with the new
+panels and the old edges or the reverse. A host that sees the feature sends the whole profile
+inside every view instead of `setProfile`, one rev for both, and keeps one view in flight until it
+is acknowledged: `view()` answers true once applied (also for the same rev again), the rev is
+echoed as `state.viewRev`, and when the profile moved its echo carries it
+(`{ type: 'profile', profile, layout, rev }`). A host without it keeps `setProfile` and a view
+without `profile`; both still work.
+
 **The version rule.** Versions are additive. A later version adds fields, commands and
 messages and raises `bridge`; it never renames or changes what an earlier one defined. The
 page ignores profile fields and commands it does not know (an unknown command answers
