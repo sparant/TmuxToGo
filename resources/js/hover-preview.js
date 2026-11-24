@@ -45,6 +45,7 @@
 // delay is up the frame is normally already here and the preview opens instantly. If
 // it isn't, the region is left alone — showing its own live window, unheld and
 // unmarked — until the frame lands. Nothing is ever painted that we can't date.
+import { guarded } from './term-write.js';
 import { CaptureCache, placementKey } from './capture-cache.js';
 import { terminalContentBox, cropBox, CropTracker } from './content-bounds.js';
 import { hoverPlan } from './window-pick.js';
@@ -336,7 +337,7 @@ export class HoverPreview {
     // Crop from the write CALLBACK: xterm parses off a queue, so the ink is only
     // where this frame put it once the write has been applied. _fit has already
     // sized the region to the whole capture, so nothing is mis-scaled in between.
-    term.write(CaptureCache.decodeAnsi(entry), () => this._zoom(a, entry));
+    term.write(CaptureCache.decodeAnsi(entry), guarded(() => this._zoom(a, entry)));
   }
 
   // Scale the held region up to the part of the capture that has content in it,

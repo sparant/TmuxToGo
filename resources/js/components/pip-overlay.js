@@ -34,6 +34,7 @@
 // label update) never orphans a terminal.
 import { LitElement, html, css } from 'lit';
 import { Terminal } from '@xterm/xterm';
+import { writeTracked, writesStuck } from '../term-write.js';
 import { pinsForced, pinsOverlay } from '../hosted-pins.js';
 import { CaptureCache, placementKey } from '../capture-cache.js';
 import { chord } from '../os.js';
@@ -744,8 +745,29 @@ export class WebtmuxPip extends LitElement {
       const caps = (e && e.detail && e.detail.captures) || [];
       for (const c of caps) {
         if (!this._has(c.windowId)) continue;
-        if (c.unchanged && this._terms.has(c.windowId)) this._touch(c.windowId);
-        else this._paint(c.windowId);
+        // One tile throwing must not stop the others in this update, and a tile whose
+        // terminal is no longer inside its tile (a re-render replaced the element) is
+        // repainted even when the capture only says "unchanged".
+        try {
+          // A terminal whose write queue is stuck (term-write.js) is rebuilt.
+          const rec = this._terms.get(c.windowId);
+          if (rec) {
+            if (writesStuck(rec)) {
+              console.error('pinned tile terminal stopped applying writes; rebuilding', c.windowId);
+              this._teardownTerm(c.windowId);
+              this._paint(c.windowId);
+              continue;
+            }
+          }
+          if (c.unchanged && this._termAttached(c.windowId)) this._touch(c.windowId);
+          else this._paint(c.windowId);
+        } catch (err) {
+          // A terminal that throws while painting is wedged: rebuild it from the
+          // cache next time rather than staying frozen (the way hide→show did).
+          console.error('pinned tile paint failed', c.windowId, err);
+          this._teardownTerm(c.windowId);
+          try { this._paint(c.windowId); } catch (e2) { this._teardownTerm(c.windowId); }
+        }
       }
     };
     // The hover-to-enlarge CSS resizes a corner box; re-letterbox the xterm inside it
@@ -2205,7 +2227,13 @@ export class WebtmuxPip extends LitElement {
     // has actually been applied. _rescale re-uses the last crop whenever it is
     // called for another reason (a resize, a transition ending), so the tile is
     // never left un-scaled waiting for this.
-    rec.term.write(CaptureCache.decodeAnsi(entry), () => this._recrop(id));
+    // Never throws, see term-write.js; a failed crop rebuilds the terminal.
+    writeTracked(rec, CaptureCache.decodeAnsi(entry), () => {
+      if (this._terms.get(id) === rec) this._recrop(id);
+    }, () => {
+      this._teardownTerm(id);
+      queueMicrotask(() => { try { this._paint(id); } catch (e) {} });
+    });
     this._rescale(id);
 
     // Refresh label + session (rename/index can change on any capture). Keep the
@@ -2236,8 +2264,18 @@ export class WebtmuxPip extends LitElement {
     if (this._stale.has(id)) { this._stale.delete(id); this._setStaleUI(id, false); }
   }
 
+  // This window's terminal exists AND lives inside the tile now on screen. A tile
+  // element replaced behind its terminal's back leaves a rec writing to a detached
+  // screen: the tile looks frozen while the hover preview (its own terminal) is live.
+  _termAttached(id) {
+    const rec = this._terms.get(id);
+    const tile = this._tileEl(id);
+    return !!(rec && tile && tile.contains(rec.screen));
+  }
+
   _ensureTerm(id, tile, entry) {
     let rec = this._terms.get(id);
+    if (rec && !tile.contains(rec.screen)) { this._teardownTerm(id); rec = null; }
     if (rec) return rec;
     const screenHost = tile.querySelector('.screen-host');
     if (!screenHost) return null;
@@ -2486,7 +2524,11 @@ export class WebtmuxPip extends LitElement {
 
   _teardownTerm(id) {
     const rec = this._terms.get(id);
-    if (rec) { try { rec.term.dispose(); } catch (e) {} this._terms.delete(id); }
+    if (rec) {
+      try { rec.term.dispose(); } catch (e) {}
+      try { rec.screen?.remove(); } catch (e) {}
+      this._terms.delete(id);
+    }
   }
 
   _teardownAll() {
