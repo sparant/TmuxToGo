@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -133,5 +134,43 @@ func TestParseSSHConfigDump(t *testing.T) {
 	}
 	if _, _, proxied := parseSSHConfigDump([]byte("hostname box\nproxycommand nc %h %p\n")); !proxied {
 		t.Error("a ProxyCommand must count as proxied")
+	}
+}
+
+// pollWake calls notify for each wake the detector reports, and only then.
+func TestPollWakeFollowsTheDetector(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	var pending, fired atomic.Int32
+	go pollWake(ctx, 5*time.Millisecond, func() bool { return pending.Swap(0) > 0 }, func() { fired.Add(1) })
+	time.Sleep(50 * time.Millisecond)
+	if got := fired.Load(); got != 0 {
+		t.Fatalf("fired %d times with no wake", got)
+	}
+	pending.Store(1)
+	time.Sleep(50 * time.Millisecond)
+	if got := fired.Load(); got != 1 {
+		t.Fatalf("fired %d times for one wake, want 1", got)
+	}
+}
+
+// The OS detector reads the kernel where there is one, and reports no wake
+// while the machine stays awake.
+func TestWakeDetectorQuietWhileAwake(t *testing.T) {
+	woke, exact := newWakeDetector()
+	if woke == nil {
+		if runtime.GOOS == "linux" {
+			t.Fatal("linux has CLOCK_BOOTTIME; the detector must be available")
+		}
+		t.Skip("no OS wake source on " + runtime.GOOS)
+	}
+	if runtime.GOOS == "linux" && !exact {
+		t.Error("the linux detector is the kernel's own count and should be exact")
+	}
+	for i := 0; i < 20; i++ {
+		if woke() {
+			t.Fatal("reported a wake while awake")
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 }

@@ -11,7 +11,8 @@ package main
 // reachable again it reconnects at once.
 //
 // Sources, all feeding one signal:
-//   - waking from sleep (watchSleep): a laptop that slept on one Wi-Fi often
+//   - waking from sleep (wake_*.go, pollWake; watchSleep where the OS gives
+//     no word): a laptop that slept on one Wi-Fi often
 //     wakes on the same one, with the same addresses, so no address ever
 //     changes — yet every TCP connection it had is dead, and the backoff has
 //     grown while the machine napped. A wake counts as a change whatever the
@@ -60,6 +61,9 @@ const (
 	// stopped) in between.
 	sleepTickEvery = 2 * time.Second
 	sleepJump      = 8 * time.Second
+	// A suspend shorter than this, as the OS reports it, is not a wake worth
+	// a check (and below it the clock reads are noise).
+	wakeMinSuspend = time.Second
 )
 
 // watchNetwork returns a channel that receives each time the network changed
@@ -79,7 +83,7 @@ func watchNetwork(ctx context.Context, target string, woke func()) <-chan struct
 	go func() { _ = osNetEvents(ctx, notify) }()
 	go pollAddrs(ctx, netPollEvery, notify)
 	wake := make(chan struct{}, 1)
-	go watchSleep(ctx, sleepTickEvery, sleepJump, time.Now, func() {
+	onWake := func() {
 		if woke != nil {
 			woke()
 		}
@@ -87,7 +91,17 @@ func watchNetwork(ctx context.Context, target string, woke func()) <-chan struct
 		case wake <- struct{}{}:
 		default:
 		}
-	})
+	}
+	// The kernel's word for a wake where it gives one (wake_*.go); the
+	// wall-clock heuristic where it does not, or where the OS source is not
+	// confirmed yet.
+	detect, exact := newWakeDetector()
+	if detect != nil {
+		go pollWake(ctx, sleepTickEvery, detect, onWake)
+	}
+	if !exact {
+		go watchSleep(ctx, sleepTickEvery, sleepJump, time.Now, onWake)
+	}
 
 	out := make(chan struct{}, 1)
 	w := &netWatcher{reachable: sshReachability(target), fingerprint: addrFingerprint,
@@ -222,6 +236,22 @@ func routeOut(context.Context) bool {
 		}
 	}
 	return false
+}
+
+// pollWake asks the OS's wake detector every tick and calls notify after each
+// wake it reports. The tick only bounds how soon a wake is noticed; whether
+// one happened is the kernel's answer, not inferred from timing.
+func pollWake(ctx context.Context, every time.Duration, woke func() bool, notify func()) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(every):
+		}
+		if woke() {
+			notify()
+		}
+	}
 }
 
 // watchSleep calls notify after each sleep. It needs nothing from the OS: it
