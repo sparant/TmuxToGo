@@ -19,7 +19,7 @@ Branch `feat/stoplight-integrations` in `/workspace/webtmux-integrations` (from 
 7. Apply on `current` and `newer` runs nothing and returns `Result.Skipped`.
 
 ## Tests (all green)
-- `go build ./... && go vet ./... && go test ./...` in docker `golang:1.23.12` (jq copied in so the claude cases run): all ok, `pkg/integrations` 14 tests (fake transport, real `sh` on a temp HOME, bash and claude through the runner).
+- `go build ./... && go vet ./... && go test ./...` in docker `golang:1.23.12` (jq copied in so the claude cases run): all ok, `pkg/integrations` 13 tests (fake transport, real `sh` on a temp HOME, bash and claude through the runner).
 - `bash test/integrations.sh`: example 11, bash 28 (with tmux verify, in docker `wt-tmux-test`; 26 on this box where tmux is absent), claude 37. `test/stoplight-hooks.sh`: 11 passed.
 - This box has no `go` and no `tmux`. Go: `docker run golang:1.23.12 -v <worktree>:/src`. tmux: image `wt-tmux-test:latest`.
 
