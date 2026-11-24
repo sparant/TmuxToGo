@@ -295,9 +295,9 @@ async function exposeClosedPart(browser, errors) {
   const got = await page.evaluate(() => window.webtmuxHost.getSettings());
   check(`${label}: getSettings() equals the last settings message`, JSON.stringify(got) === JSON.stringify(await lastSettings(page)),
     JSON.stringify(got).slice(0, 200));
-  check(`${label}: the groups in order, and the expose group's four entries`,
+  check(`${label}: the groups in order, and the expose group's eight entries (four, then the Work Queue's four chips)`,
     JSON.stringify(got?.groups?.map((g) => g.id)) === JSON.stringify(GROUP_IDS)
-    && JSON.stringify(got?.entries?.filter((e) => e.group === 'expose').map((e) => e.id)) === JSON.stringify(['expose.statusFilter', 'expose.searchBuffers', 'expose.grid', 'expose.sort'])
+    && JSON.stringify(got?.entries?.filter((e) => e.group === 'expose').map((e) => e.id)) === JSON.stringify(['expose.statusFilter', 'expose.searchBuffers', 'expose.grid', 'expose.sort', 'expose.queueAttention', 'expose.queueIdle', 'expose.queueBackground', 'expose.queueWorking'])
     && got.groups.every((g) => typeof g.label === 'string' && g.label)
     && got.entries.every((e) => GROUP_IDS.includes(e.group) && e.id.startsWith(`${e.group}.`))
     && got.current === 'terminal', JSON.stringify({ groups: got?.groups, ids: got?.entries?.map((e) => e.id) }));
@@ -908,7 +908,7 @@ async function previewNoHostPart(browser, errors) {
 
 // ---- toolbar and tools (subplan 07) -------------------------------------------------
 
-const TOOL_IDS = ['tools.shortcuts', 'tools.find', 'tools.split', 'tools.expose', 'tools.reader',
+const TOOL_IDS = ['tools.shortcuts', 'tools.find', 'tools.split', 'tools.expose', 'tools.workQueue', 'tools.reader',
   'tools.save', 'tools.history', 'tools.togglePreview', 'tools.clearRecents'];
 const runs = (page) => page.evaluate(() => window.__wtSettingsRuns || []);
 const tbView = (page) => page.evaluate(() => {
@@ -1003,7 +1003,7 @@ async function toolbarDeskPart(browser, errors) {
       ['toolbar.recentMax', 'range', 'shared'], ['toolbar.recentShowSession', 'toggle', 'shared'], ['toolbar.recentTrimName', 'toggle', 'shared'],
       ['toolbar.showBuild', 'toggle', 'shared'], ['toolbar.saveDir', 'text', 'shared']]), JSON.stringify(snap?.entries?.filter((e) => e.group === 'toolbar')));
   const tools = snap?.entries?.filter((e) => e.group === 'tools') || [];
-  check(`${label}: the tools group: ten actions in the tray's order, each labelled; split has its options`,
+  check(`${label}: the tools group: eleven actions in the tray's order, each labelled; split has its options`,
     JSON.stringify(tools.map((e) => e.id)) === JSON.stringify(TOOL_IDS) && tools.every((e) => e.kind === 'action' && e.label)
     && JSON.stringify(entryIn(snap, 'tools.split')?.options?.map((o) => o.value)) === JSON.stringify(['row', 'col']),
     JSON.stringify(tools.map((e) => [e.id, e.label, e.applies])));
