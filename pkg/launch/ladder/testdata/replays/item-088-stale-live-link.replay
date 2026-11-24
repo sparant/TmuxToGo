@@ -1,0 +1,11 @@
+name: item-88-stale-live-link
+source: WORKLIST.md item 88 (log 21:56 UTC 2026-11-19)
+break: no-rebuild-above
+why: after the SSH drop and re-dial, the page's sockets on the replaced tunnel still reported live, so a recovery that trusts the rungs above left a dead terminal
+rungs: listener ssh remote page sockets
+at 0s event start
+at 60s kill 2 3
+at 60s kill 5 stale
+at 60s event dropped 2
+at 65s expect running
+end 120s

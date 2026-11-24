@@ -1,0 +1,9 @@
+name: item-39-blank-page-after-failed-connect
+source: WORKLIST.md item 39 (log 09:11 UTC 2026-11-19)
+break: no-deadline
+why: after a failed connect to another server the view was about:blank; the restart reached ready, the link read live with no page, and nothing loaded; a page that is not there never answers, so only a deadline turns it into a failure
+rungs: listener ssh remote page sockets
+at 0s kill 4 5 hang
+at 0s event retry
+at 5s expect running
+end 60s

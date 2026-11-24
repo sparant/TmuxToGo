@@ -1,0 +1,12 @@
+name: log-1120-0553-outage-then-foreground
+source: log 05:53 UTC 2026-11-20 (WORKLIST.md item 97): a 15 minute outage, then the foreground return
+break: backoff-ignores-events
+why: the re-dials backed off to 30 s during the outage; the foreground return must cut the wait and recover at once, not wait out the back-off
+rungs: listener ssh remote page sockets
+at 0s event start
+at 60s kill 2 3 4 5
+at 60s outage 2 until 958s
+at 60s event dropped 2
+at 960s event foreground
+at 962s expect running
+end 1100s

@@ -1,0 +1,15 @@
+name: item-62-restart-spent-in-background
+source: WORKLIST.md item 62 (17:21 and 17:43, 2026-11-19)
+break: restart-guard
+why: the one listener restart was spent on a reconnect in the background; iOS closed the fresh listener too, and at the foreground return the guard refused a second restart
+rungs: listener ssh remote page sockets
+at 0s event start
+# 17:21, in the background: the connection dropped and was rebuilt.
+at 60s kill all
+at 60s event dropped 2
+# iOS closes the fresh listener while the app stays in the background.
+at 70s kill 1
+# 17:43: back to the foreground.
+at 1380s event foreground
+at 1385s expect running
+end 1500s

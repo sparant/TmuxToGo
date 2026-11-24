@@ -1,0 +1,10 @@
+name: item-14-dead-listener-after-suspend
+source: WORKLIST.md item 14 (logs 04:00–04:12 UTC 2026-11-19)
+break: event-rung
+why: the launcher re-dialled on the SSH drop and said ready, but nobody checked the local listener, which iOS had closed while suspended; every reload was refused (-1004) until the user pressed Try Again
+rungs: listener ssh remote page sockets
+at 0s event start
+at 60s kill all
+at 61s event dropped 2
+at 70s expect running
+end 300s

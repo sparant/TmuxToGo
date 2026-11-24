@@ -1,0 +1,10 @@
+name: item-97-grey-screen-after-long-background
+source: WORKLIST.md item 97 (log 05:53 UTC 2026-11-20, build 200748)
+break: cover-early
+why: after a 15 minute outage the launcher came back and the cover was hidden on its ready, before the page was loaded; the load failed and a grey screen showed with nothing behind it
+rungs: listener ssh remote page sockets
+at 0s event start
+at 60s kill all
+at 960s event foreground
+at 965s expect running
+end 1100s
