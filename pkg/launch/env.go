@@ -29,6 +29,9 @@ type Env struct {
 	// URLs a target downloads from itself follow ReleaseURL too.
 	ReleaseURL string
 	ReleaseAPI string
+
+	// ladder is Deps.Ladder, carried to the supervisor (Run sets it).
+	ladder *LadderHost
 }
 
 // getenv is e.Getenv, reading empty when there is none.

@@ -1587,6 +1587,22 @@ the page will; the host can then watch `link` and `reconnecting`. Feature `overl
 an overlay*). Feature `lastUsedStep`: `lastUsedStep({ back | commit | cancel })` (see *Last
 used as a quick flip*).
 
+**Driven mode and the connection ladder** (feature `ladder`; `ladder-bridge.js`, `link-driven.js`).
+A host that runs the connection ladder (`pkg/launch/ladder`) puts `driven: true` in
+`__webtmuxHostInit`. The page then recovers nothing itself: a closed socket stays closed and
+is reported as `{ type: 'socketClosed', unit, primary }`, its own retry timer, network and wake
+bursts and revive are off, and the `reconnect` command answers `false`. The announce says
+`driven: true` and lists `ladder`. The host asks with `window.webtmuxHost.hello(runId)`,
+`check(runId, deadlineMs)` and `reconnect(runId, deadlineMs)`; each returns `true` and the page
+posts its answer tagged with the same run id (a newer run of the same kind supersedes the older,
+which never answers): `helloResult { webtmux, bridge, docId, driven, sockets }`, `checkResult
+{ ok, sockets: [{ unit, primary, ok, rttMs | reason }] }` (each open socket pings and must be
+answered within the deadline; one not open fails at once as `closed` or `connecting`) and
+`reconnectResult { ok, sockets }` (every socket reopened now; ok when all are open). Keys typed
+while a socket is down are kept (256 at most) and sent once it opens, each once and never
+replayed. Without `driven` (a hosted page that is not driven, and the desktop page) nothing
+changes: the page keeps its own reconnect.
+
 **Panel region.** For a screen split in two (an open foldable: terminals in one half, a
 panel in the other, a hinge between). Code: `resources/js/panel-region.js` (geometry),
 `resources/js/panel-host.js`.

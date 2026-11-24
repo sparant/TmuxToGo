@@ -1,0 +1,13 @@
+name: desktop-foreground-dead-unreported
+source: webtmux pkg/launch/supervise_test.go TestForegroundReturnReconnectsADeadUnreportedConnectionAtOnce (supervisor before the ladder)
+break: no-deadline
+why: back in the foreground with a connection that died while suspended and that nothing reported; it never answers, so only the check's deadline finds it
+rungs: listener ssh remote
+# Changed on purpose: the Foreground shim's quick check (2 s) and its own
+# bounce channel are gone; the foreground is an event, and the dead rung fails
+# at its check deadline (ssh 2 s, remote 3 s).
+at 0s event start
+at 10s kill 2 3 hang
+at 600s event foreground
+at 603s expect running
+end 700s

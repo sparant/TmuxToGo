@@ -1,0 +1,15 @@
+name: item-0-three-recoveries-race
+source: WORKLIST.md item 0 (logs 23:41:51, 2026-11-18)
+break: stale-results
+why: the old reload, PageRelink and the health check raced; an answer meant for one recovery was taken by another, so the cover came down over a page that was not live
+rungs: listener ssh remote page sockets
+at 0s event start
+# Back to the foreground: run 2's socket check is slow and does not stop when cancelled.
+at 10s slow check 5 3s ignores-cancel
+at 10s event foreground
+# Half a second later the listener and everything above are found dead (network change).
+at 10500ms kill all
+at 10500ms slow rebuild 5 3s
+at 10500ms event network
+# Run 2's late "sockets ok" (13.1 s) must not count for run 3's socket rebuild (until 14.7 s).
+end 60s

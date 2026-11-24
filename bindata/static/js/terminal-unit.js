@@ -49,6 +49,7 @@ import { SelectionHandles, boundaryCell } from './selection-handles.js';
 import { markLinesAt, screenRowOf } from './scrollback-marks.js';
 import { LinkHealth, LIVE, LOST } from './link-health.js';
 import { reviveAction, STUCK_CONNECTING_MS, REVIVE_PROBE_MS } from './link-status.js';
+import { isDriven, notifySocketClosed, createOutbox } from './link-driven.js';
 import { HighlightLayer } from './highlight-layer.js';
 import { applyActivity } from './layout-activity.js';
 import { probeVerdict, decisionApplies } from './wheel-probe.js';
@@ -2198,6 +2199,8 @@ export class TerminalUnit {
 
       // Tell server to expect base64 encoded input
       this.sendMessage(MSG.SetEncoding, 'base64');
+      // Driven mode: keys typed while the socket was down go now, each once (link-driven.js).
+      this._flushOutbox();
 
       // Send initial size and focus terminal — if this is the focused view. Every
       // view reconnects after a drop; the others must not take the keyboard from it.
@@ -2224,6 +2227,7 @@ export class TerminalUnit {
       if (this.onOpen) this.onOpen(this, { reconnect: !!this._everOpened });
       this._everOpened = true;
       if (this.onConnectionChange) this.onConnectionChange(this);
+      this._settleOpen({ ok: true });
     };
 
     this.ws.onmessage = (event) => {
@@ -2243,6 +2247,8 @@ export class TerminalUnit {
       this._stopLiveness();
       this.link.closed();
       this._linkState = LOST;
+      this._settleOpen({ ok: false, reason: 'closed' });
+      this._settlePings({ ok: false, reason: 'closed' });
       // Before the first frame: the loading screen says so and steps aside for the
       // page's own lost-connection state (the retry below goes on as ever).
       if (this.primary && firstPaint()) {
@@ -2259,7 +2265,11 @@ export class TerminalUnit {
       // reconnectInterval is null until the server's SetReconnect arrives: a socket
       // that dies before it (a tunnel killed seconds after a reopen) still retries;
       // only an explicit 0 (server without --reconnect) means never.
-      if (this.reconnectInterval !== 0) {
+      if (isDriven()) {
+        // The host's ladder recovers this socket (reconnect(runId)); the page keeps no timer.
+        this.restorePending = true;
+        notifySocketClosed(this);
+      } else if (this.reconnectInterval !== 0) {
         this.restorePending = true;
         if (this._reconnectTimer) clearTimeout(this._reconnectTimer);
         this._reconnectTimer = setTimeout(() => this.connect(), this._retryDelay());
@@ -2291,6 +2301,7 @@ export class TerminalUnit {
   // The network (or the machine) just came back: if this region lost its socket,
   // retry it now and keep retrying quickly for a while.
   _retryBurst() {
+    if (isDriven()) return;   // the host's ladder decides when to retry
     if (this.destroyed || !this._wasClosed || this.isConnected()) return;
     this._fastRetryUntil = Date.now() + FAST_RETRY_WINDOW_MS;
     this._fastRetryDelay = FAST_RETRY_FIRST_MS;
@@ -2313,7 +2324,7 @@ export class TerminalUnit {
   // what: retry a closed one at once (with a fast burst after), re-open one stuck
   // CONNECTING, re-open a mute one, ping an open one and re-open it if it stays silent.
   revive() {
-    if (this.destroyed) return;
+    if (this.destroyed || isDriven()) return;   // driven: reopenNow() answers the host's reconnect(runId)
     if (this._reviveTimer) { clearTimeout(this._reviveTimer); this._reviveTimer = null; }
     const now = Date.now();
     const ws = this.ws;
@@ -2359,6 +2370,52 @@ export class TerminalUnit {
       default:
         break;
     }
+  }
+
+  // Driven mode (the host's reconnect(runId)): open a fresh socket now whatever this one is
+  // doing, with no timer of the page's own. Resolves { ok: true } when it opens and
+  // { ok: false, reason } when it closes first.
+  reopenNow() {
+    if (this.destroyed) return Promise.resolve({ ok: false, reason: 'destroyed' });
+    return new Promise((resolve) => {
+      (this._openWaiters ||= []).push(resolve);
+      this._reopen();
+    });
+  }
+
+  _settleOpen(r) {
+    const w = this._openWaiters;
+    if (!w || !w.length) return;
+    this._openWaiters = [];
+    for (const f of w) f(r);
+  }
+
+  // Driven mode's check: one Ping down this socket, resolved by its Pong. A socket not open
+  // fails at once with why; the caller (ladder-bridge.js) owns the deadline.
+  pingOnce() {
+    if (this.destroyed) return Promise.resolve({ ok: false, reason: 'destroyed' });
+    const ws = this.ws;
+    if (!ws) return Promise.resolve({ ok: false, reason: 'none' });
+    if (ws.readyState === WebSocket.CONNECTING) return Promise.resolve({ ok: false, reason: 'connecting' });
+    if (ws.readyState !== WebSocket.OPEN) return Promise.resolve({ ok: false, reason: 'closed' });
+    return new Promise((resolve) => {
+      const at = Date.now();
+      (this._pingWaiters ||= []).push((r) => resolve(r.ok ? { ok: true, rttMs: Date.now() - at } : r));
+      this.probeLink();
+    });
+  }
+
+  _settlePings(r) {
+    const w = this._pingWaiters;
+    if (!w || !w.length) return;
+    this._pingWaiters = [];
+    for (const f of w) f(r);
+  }
+
+  _flushOutbox() {
+    const box = this._outbox;
+    if (!box || !box.size) return;
+    box.flush((p) => this.ws && this.ws.readyState === WebSocket.OPEN && this.sendMessage(MSG.Input, p) !== false);
   }
 
   // Abandon the current socket (stuck opening, or open and silent) and open a new one
@@ -2421,6 +2478,7 @@ export class TerminalUnit {
 
       case MSG.Pong:
         this._lastPongAt = Date.now();
+        this._settlePings({ ok: true });
         // Proof the server's input loop is still turning — see the liveness block
         // above. This is the ONLY frame that discharges an outstanding ask, and the
         // only one that measures the link's round trip.
@@ -2624,6 +2682,11 @@ export class TerminalUnit {
         this.link.asked(Date.now());
         this._judge();
       }
+      return true;
+    }
+    // Driven mode: a key typed while the socket is down is kept, and goes once it opens.
+    if (type === MSG.Input && isDriven() && !this.destroyed && payload) {
+      (this._outbox ||= createOutbox()).push(payload);
       return true;
     }
     console.warn('WebSocket not ready, state:', this.ws?.readyState);
@@ -2930,6 +2993,9 @@ export class TerminalUnit {
   // observers. Used by the split manager when a region is closed.
   destroy() {
     this.destroyed = true;
+    this._outbox?.clear();
+    this._settleOpen({ ok: false, reason: 'destroyed' });
+    this._settlePings({ ok: false, reason: 'destroyed' });
     this._stopLiveness();    // else a closed region keeps pinging a dead socket forever
     if (this._reconnectTimer) { clearTimeout(this._reconnectTimer); this._reconnectTimer = null; }
     if (this._reviveTimer) { clearTimeout(this._reviveTimer); this._reviveTimer = null; }

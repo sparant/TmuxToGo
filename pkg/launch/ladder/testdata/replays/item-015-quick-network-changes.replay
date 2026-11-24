@@ -1,0 +1,13 @@
+name: item-15-quick-network-changes
+source: WORKLIST.md item 15 (04:18 UTC 2026-11-19)
+break: no-cancel
+why: a second network change during the recovery of the first was ignored; the re-dial came up on the old path and the terminal sat on "connecting"
+rungs: listener ssh remote page sockets
+at 0s event start
+at 30s kill 2 3 5
+at 30s event network
+# 300 ms later, while the SSH re-dial is under way, the path changes again.
+at 30300ms kill 2
+at 30300ms event network
+at 32500ms expect running
+end 120s

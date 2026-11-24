@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"webtmux/pkg/launch/ladder"
 	"webtmux/pkg/launchauth"
 )
 
@@ -50,6 +51,29 @@ type Deps struct {
 	// (the stoplight prompt). It must not fail the launch; it gets ctx so an
 	// interrupt ends it.
 	AfterProbe func(ctx context.Context, t Transport)
+	// Ladder, if set, lets the front-end take part in the connection ladder
+	// (pkg/launch/ladder): its rungs go on top of the launcher's three, its
+	// events start runs, and it hears the ladder's states and lines. The
+	// iPhone app's page rungs and scene events (go/mobile); nil for the
+	// desktop, whose browser page has no bridge.
+	Ladder *LadderHost
+}
+
+// LadderHost is a front-end's part in the connection ladder (Deps.Ladder).
+type LadderHost struct {
+	// Rungs are rungs 4 and up, in order (the app's page document, page
+	// sockets and view applied). Their Check and Rebuild must return when
+	// their context ends; an answer that comes later is dropped by run id.
+	Rungs []ladder.Rung
+	// Events are what the front-end sees (foreground, network, the user's
+	// Retry, a failed navigation, a page socket closed): each starts a run
+	// from rung 1. Closing it is not needed; it is read until Run returns.
+	Events <-chan ladder.Event
+	// State, if set, hears every ladder state (the cover and the status
+	// icon), in order and one at a time. It must not block.
+	State func(ladder.State)
+	// Log, if set, hears each `ladder:` line (also printed to the console).
+	Log func(string)
 }
 
 // Run launches webtmux on the target, or connects to one already running
@@ -63,6 +87,7 @@ func Run(ctx context.Context, o *Options, d Deps) error {
 		return err
 	}
 	ui, env, state, adv := d.UI, d.Env, stateFunc(d.State), advisor(d.Advise)
+	env.ladder = d.Ladder // to the supervisor (launch and adopt take env)
 	// Validate an explicitly configured source BEFORE any SSH. Full resolution
 	// has to wait for the probe (the "beside the launcher" fallback needs the
 	// target's platform), but a typo'd directory should fail in milliseconds
@@ -483,6 +508,7 @@ func launch(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, stat
 	fmt.Fprint(out, withAdvice(fmt.Sprintf("sign-in: a one-time login (valid %v) opens with the browser; the session then lasts %d days.\n",
 		launchauth.LoginTTL, int(launchauth.SessionTTL.Hours()/24)),
 		"         ", adv.say(AdviceSignInAgain, loginTargetArg(o)), "\n"))
+	sup.host = env.ladder
 	sup.setTrafficLog(o.trafficLog)
 	state.emit(StateStarting, sup.url)
 	return sup.run(ctx)
@@ -710,6 +736,7 @@ func adopt(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, state
 	if sup.noBrowser && inst.needsCredential() && !inst.credentialRecoverable() {
 		fmt.Fprintln(out, "not opening a browser: that instance wants a password we cannot recover, and the URL would just 401")
 	}
+	sup.host = env.ladder
 	sup.setTrafficLog(o.trafficLog)
 	state.emit(StateStarting, sup.url)
 	return sup.run(ctx)

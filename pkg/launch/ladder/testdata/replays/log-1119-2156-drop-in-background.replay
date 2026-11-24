@@ -1,0 +1,15 @@
+name: log-1119-2156-drop-in-background
+source: log 21:56 UTC 2026-11-19 (WORKLIST.md item 88): a 3 s drop in the background, then the return; the user cancelled after 23 s
+break: no-rebuild-above
+why: the network was gone for 3 s, so the first re-dials fail and back off; when it returns the re-dial works, and the sockets of the old tunnel (still reporting live) must be rebuilt too
+rungs: listener ssh remote page sockets
+at 0s event start
+at 100s kill 2 3
+at 100s kill 5 stale
+at 100s outage 2 until 103s
+at 100s event dropped 2
+at 103s event network
+at 106s expect running
+at 140s event foreground
+at 141s expect running
+end 200s

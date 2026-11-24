@@ -104,8 +104,15 @@ import { viewProfile as pageViewProfile } from './view-profile.js';
 import { normalizeView, panelTarget, currentPanel, planPanel, profileFor } from './view-apply.js';
 import { createViewGate, installGate, wrapLastUsed } from './view-gate.js';
 import { createFeedReconciler } from './view-feeds.js';
+import { createLadderBridge } from './ladder-bridge.js';
+import { setDriven, isDriven, onSocketClosed } from './link-driven.js';
 
 export const BRIDGE_VERSION = 2;
+
+// Feature ladder: the page answers the host's connection ladder (ladder-bridge.js): hello(runId),
+// check(runId), reconnect(runId), and `socketClosed` messages. With `driven` in the init object
+// the page also recovers nothing on its own (link-driven.js). README § Host bridge.
+export const LADDER_FEATURE = 'ladder';
 
 // setWorkQueue (feature workQueue): the Work Queue (Exposé's tiles grouped by work status,
 // with a chip per group) on or off, explicitly; state.workQueueOpen says it is open, and
@@ -635,6 +642,17 @@ export function createHostBridge({
     post({ type: 'state', state });
   };
 
+  // ---- the connection ladder (feature `ladder`; ladder-bridge.js) ----------------------------
+  const ladder = createLadderBridge({
+    post: (m) => post(m),
+    units: () => (Array.isArray(manager?.units) ? manager.units : []),
+    bridgeVersion: BRIDGE_VERSION,
+    driven: isDriven,
+    // The sockets are back: the live feeds are re-asserted in the view's own reconcile, when
+    // the page has one (item 102's `reconcileLiveFeeds`); none, nothing to do.
+    afterReconnect: () => { if (typeof bridge.reconcileLiveFeeds === 'function') bridge.reconcileLiveFeeds(); },
+  });
+
   const scheduleState = () => {
     if (pending) return;
     pending = true;
@@ -677,6 +695,8 @@ export function createHostBridge({
     if (findOn) hello.features.push(HOST_FIND_FEATURE);
     if (exFilterOn) hello.features.push(HOST_EXPOSE_FILTER_FEATURE);
     if (otherOn) hello.features.push(OTHER_TERMINAL_FEATURE);
+    // Only a driven page says so (the app set `driven` in its init); the ladder's asks are there either way.
+    if (isDriven()) { hello.features.push(LADDER_FEATURE); hello.driven = true; }
     if (viewsOn) {
       hello.features.push(VIEWS_FEATURE, VIEW_RETURN_FEATURE, VIEW_AWAY_FEATURE, VIEW_SWAP_FEATURE);
       hello.view = typeof manager?.viewId === 'string' ? manager.viewId : null;
@@ -771,6 +791,16 @@ export function createHostBridge({
       }
       scheduleState();
     },
+
+    // The connection ladder's asks (feature `ladder`): each answers with a message tagged by runId.
+    hello(runId) { return ladder.hello(runId); },
+    check(runId, deadlineMs) { return ladder.check(runId, deadlineMs); },
+    reconnect(runId, deadlineMs) { return ladder.reconnect(runId, deadlineMs); },
+    socketClosed(unit) { ladder.socketClosed(unit); },
+
+    // After the ladder's sockets rung reconnects (afterReconnect above): re-assert the live feeds
+    // the view asked for (item 102's reconciler; item 98 plan 3.5 / 4.7).
+    reconcileLiveFeeds() { reconcileFeeds(); },
 
     // The profile as applied: sanitised, every field present (a copy).
     getProfile() { return copy(profile); },
@@ -1063,7 +1093,7 @@ export function createHostBridge({
           // launcher said `ready` after a drop). Every terminal's socket is made live now:
           // a closed one retried at once, one stuck opening or open but silent opened
           // again (TerminalUnit.revive). True when the page will.
-          if (typeof manager.reconnectAll !== 'function') return false;
+          if (isDriven() || typeof manager.reconnectAll !== 'function') return false;   // driven: reconnect(runId)
           manager.reconnectAll();
           return true;
         case 'windowStep':
@@ -1280,6 +1310,8 @@ export function installHostBridge(win = globalThis) {
   // Hosted: the page's edges a host keeps for itself (insets, a home indicator, room
   // beside its own controls) take the terminal's colour, not the toolbar's (index.html).
   try { win.document?.documentElement?.setAttribute('data-wt-hosted', ''); } catch { /* no DOM */ }
+  // Driven (link-driven.js): the host's ladder recovers the sockets, the page does not.
+  setDriven(win.__webtmuxHostInit?.driven === true);
   const bridge = createHostBridge({
     handler,
     init: win.__webtmuxHostInit,
@@ -1316,6 +1348,7 @@ export function installHostBridge(win = globalThis) {
     // The other terminal and the two-views cap (SplitManager otherTerminal, setViewsCap).
     otherTerminal: true,
   });
+  onSocketClosed((u) => bridge.socketClosed(u));
   // The other terminal changed (on, off, its window): the state follows.
   win.addEventListener?.('webtmux-other-terminal', () => bridge.overlayChanged());
   // A look applied (split-manager.js _applyLook: the menu, setSetting, the storage
@@ -1367,6 +1400,9 @@ export function installHostBridge(win = globalThis) {
   const api = {
     version: BRIDGE_VERSION,
     setProfile: (p) => bridge.setProfile(p),
+    hello: (runId) => bridge.hello(runId),
+    check: (runId, ms) => bridge.check(runId, ms),
+    reconnect: (runId, ms) => bridge.reconnect(runId, ms),
     command: (name, args) => bridge.command(name, args),
     getState: () => bridge.getState(),
     getProfile: () => bridge.getProfile(),

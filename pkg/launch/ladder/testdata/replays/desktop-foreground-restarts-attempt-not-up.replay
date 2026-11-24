@@ -1,0 +1,16 @@
+name: desktop-foreground-restarts-attempt-not-up
+source: webtmux pkg/launch/supervise_test.go TestForegroundReturnRestartsAnAttemptNotUp (supervisor before the ladder)
+break: no-cancel
+why: an attempt begun on the connection that died while suspended never comes up; the foreground return must not wait for it
+rungs: listener ssh remote
+# Changed on purpose: the Foreground shim armed its own wakeStuck timer. Now
+# the foreground cancels the run in flight; the new run's check of rung 3
+# fails, and its rebuild starts the attempt over (the desktop rung adopts an
+# attempt not up only while it is younger than wakeStuck).
+at 0s event start
+at 10s kill 2 3
+at 10s hang rebuild 3
+at 10s event dropped 2
+at 12s event foreground
+at 14s expect running
+end 60s

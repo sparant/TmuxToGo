@@ -1,0 +1,16 @@
+name: desktop-network-change-resets-backoff
+source: webtmux pkg/launch/supervise_test.go TestNetworkChangeDuringAnAttemptResetsTheBackoff (desktop supervisor before the ladder)
+break: backoff-ignores-events
+why: a network change during a grown back-off must try at once, not wait the back-off out
+rungs: listener ssh remote
+# Changed on purpose: the old loop marked an attempt "fresh" after a network
+# change and skipped the back-off when it then ended by itself. Now back-off
+# follows only a failed rebuild, and any event (here the network change)
+# cancels the wait and starts a run from rung 1 at once.
+at 0s event start
+at 10s kill 2 3
+at 10s outage 2 until 17s
+at 10s event dropped 2
+at 17500ms event network
+at 18500ms expect running
+end 60s
