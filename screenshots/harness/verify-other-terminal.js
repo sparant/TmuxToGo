@@ -392,6 +392,23 @@ async function partA(browser, name, errors) {
   await sleep(400);
   const f1 = (await look(page)).focused;
   check('a tap on each terminal focuses it', f0 === 0 && f1 === 1, `${f0}, ${f1}`);
+  // keyboard up (the host's bottom inset): only the focused terminal, filling the area above it
+  const area0 = L.area;
+  await setProfile(page, { ...PHONE, insets: { top: 0, right: 0, bottom: 300, left: 0 } });
+  await sleep(500);
+  L = await look(page);
+  const shown = L.units.map((u, i) => (u.hidden || u.parked ? -1 : i)).filter((i) => i >= 0);
+  check('keyboard up, stacked: only the focused terminal shows, the other parked', shown.length === 1 && shown[0] === L.focused && L.focused === 1,
+    JSON.stringify({ shown, focused: L.focused }));
+  const fr = L.units[shown[0]]?.rect;
+  check('…and it fills the area above the keyboard (about twice a half)', !!fr && near(fr.h, L.area.h) && near(fr.w, L.area.w) && L.area.h < area0.h - 200 && fr.h > (area0.h - 300) * 0.9,
+    JSON.stringify({ fr, area: L.area, area0 }));
+  await setProfile(page, { ...PHONE });
+  await sleep(500);
+  L = await look(page);
+  const [a2, b2] = L.units.map((u) => u.rect);
+  check('keyboard down: both are back, top and bottom, focus unchanged', !L.units[0].hidden && !L.units[1].hidden && a2.y < b2.y && near(a2.h, b2.h, 6) && L.focused === 1,
+    JSON.stringify({ a2, b2, focused: L.focused }));
   r = await cmdLook(page, { on: false });
   L = await look(page);
   check('stacked off: the main view fills the area, the other parked, focus on main',

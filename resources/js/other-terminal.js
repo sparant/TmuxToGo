@@ -86,9 +86,19 @@ export function nextOtherState(prev, a) {
 // view alone, or both stacked (col) or side by side (row); `panel` puts the other view in
 // the panel region; `park` is the view kept live and not drawn. `regionActive`: there is
 // a panel region now.
-export function otherPlacement(state, { regionActive = false } = {}) {
+//
+// `keyboardUp` (the host's bottom inset says its keyboard is up, keyboardInsetUp) with the
+// stacked arrangement: half a screen each above a keyboard is too small, so only the
+// `focused` view ('main' | 'other') is drawn, filling the area above it, and the other is
+// parked (`collapsed: true`); it is drawn again when the keyboard goes down.
+export function otherPlacement(state, { regionActive = false, keyboardUp = false, focused = 'main' } = {}) {
   const s = { ...INITIAL_OTHER, ...(isObj(state) ? state : {}) };
   if (!s.on || s.away) return { tree: 'main', panel: false, park: 'other' };
+  if (s.arrange === 'stacked' && keyboardUp) {
+    return focused === 'other'
+      ? { tree: 'other', panel: false, park: 'main', collapsed: true }
+      : { tree: 'main', panel: false, park: 'other', collapsed: true };
+  }
   switch (s.arrange) {
     case 'replace': return { tree: 'other', panel: false, park: 'main' };
     case 'stacked': return { tree: 'col', panel: false, park: null };
@@ -98,6 +108,13 @@ export function otherPlacement(state, { regionActive = false } = {}) {
       : { tree: 'main', panel: false, park: 'other' };
     default: return { tree: 'main', panel: false, park: 'other' };
   }
+}
+
+// Is the host's keyboard up, from the bottom inset it reports (a home indicator is far
+// less than a keyboard)? Same threshold as keyboard-follow.js's.
+export const KEYBOARD_INSET_MIN_PX = 120;
+export function keyboardInsetUp(bottom) {
+  return Number.isFinite(bottom) && bottom >= KEYBOARD_INSET_MIN_PX;
 }
 
 // The window the other terminal opens on: the one it showed last (`remembered`, from the

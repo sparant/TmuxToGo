@@ -109,7 +109,7 @@ import { installPreviewDismiss } from './preview-dismiss.js';
 import { pointerOrigin } from './pointer-origin.js';
 import { bindDoubleTap } from './double-tap.js';
 import {
-  OTHER_SECTION, INITIAL_OTHER, isSwapPick, nextOtherState, otherPlacement, otherStartWindow, storedOther, normalizeOtherArgs,
+  OTHER_SECTION, INITIAL_OTHER, isSwapPick, nextOtherState, otherPlacement, keyboardInsetUp, otherStartWindow, storedOther, normalizeOtherArgs,
 } from './other-terminal.js';
 
 export class SplitManager {
@@ -6058,6 +6058,15 @@ export class SplitManager {
     if (this._other.arrange === 'panel') this._otherApply();
   }
 
+  // The bridge: the profile's bottom inset (the host's keyboard shows as one). Stacked,
+  // only the focused view shows while it is up (otherPlacement).
+  setHostKeyboard(bottom) {
+    const up = keyboardInsetUp(bottom);
+    if (up === !!this._otherKb) return;
+    this._otherKb = up;
+    if (this._viewsCap && this._other.on && this._other.arrange === 'stacked') this._otherApply();
+  }
+
   // Bridge command otherTerminal { on?, arrange?, window?, session?, away? }. True when
   // the page took it; false for a bad argument, or when the page is not capped at two.
   otherTerminal(args) {
@@ -6112,7 +6121,8 @@ export class SplitManager {
     const main = this.units[0];
     if (!main) return;
     const o = this._other;
-    const place = otherPlacement(o, { regionActive: !!this._otherRegion });
+    const focusedOther = !!o.unit && this.focusedUnit === o.unit;
+    const place = otherPlacement(o, { regionActive: !!this._otherRegion, keyboardUp: !!this._otherKb, focused: focusedOther ? 'other' : 'main' });
     const want = place.tree !== 'main' || place.panel;
     if (want && !o.unit) this._otherCreate();
     const other = o.unit;
@@ -6131,7 +6141,8 @@ export class SplitManager {
     // Who has the focus: under `replace` the one shown; the other one when it has just
     // come on screen; the main one when the focused one went off screen.
     const shownNow = other && !this._isParked(other);
-    if (place.tree === 'other') { if (this.focusedUnit !== other) this.focus(other); }
+    if (place.collapsed) { /* the focused one stays focused */ }
+    else if (place.tree === 'other') { if (this.focusedUnit !== other) this.focus(other); }
     else if (shownNow && !visibleBefore) this.focus(other);
     else if (this._isParked(this.focusedUnit) || !this.units.includes(this.focusedUnit)) this.focus(main);
     this._refitSoon();
