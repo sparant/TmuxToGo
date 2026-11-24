@@ -33,6 +33,10 @@ test('the four entries: ids, kinds, scope, none inView (the compact header draws
     ['expose.searchBuffers', 'choice', 'shared', false],
     ['expose.grid', 'choice', 'shared', false],
     ['expose.sort', 'choice', 'shared', false],
+    ['expose.queueAttention', 'toggle', 'shared', false],
+    ['expose.queueIdle', 'toggle', 'shared', false],
+    ['expose.queueBackground', 'toggle', 'shared', false],
+    ['expose.queueWorking', 'toggle', 'shared', false],
   ]);
   assert.deepEqual(e[0].options.map((o) => o.value), STATUS_FILTERS.map((f) => f.id));
   assert.deepEqual(e[1].options.map((o) => o.value), [false, true]);
@@ -41,11 +45,11 @@ test('the four entries: ids, kinds, scope, none inView (the compact header draws
 });
 
 test('defaults read from an empty store, junk reads as the default', () => {
-  assert.deepEqual(make().s.snapshot().entries.map((x) => x.value), ['all', false, 3, 'session']);
+  assert.deepEqual(make().s.snapshot().entries.map((x) => x.value), ['all', false, 3, 'session', true, true, true, true]);
   const junk = make({ expose: { statusFilter: 'bogus', searchBuffers: 'yes', grid: 7, sort: 'x' } });
-  assert.deepEqual(junk.s.snapshot().entries.map((x) => x.value), ['all', false, 3, 'session']);
+  assert.deepEqual(junk.s.snapshot().entries.map((x) => x.value), ['all', false, 3, 'session', true, true, true, true]);
   const set = make({ expose: { statusFilter: 'attention', searchBuffers: true, grid: 2, sort: 'recent' } });
-  assert.deepEqual(set.s.snapshot().entries.map((x) => x.value), ['attention', true, 2, 'recent']);
+  assert.deepEqual(set.s.snapshot().entries.map((x) => x.value), ['attention', true, 2, 'recent', true, true, true, true]);
 });
 
 test('each entry writes its own field of the shared expose section, once', () => {

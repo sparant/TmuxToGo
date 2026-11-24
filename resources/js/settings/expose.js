@@ -8,6 +8,7 @@
 // filter and an options button (the user: "we only need the type filter visible"), so
 // a host that takes the group over draws Show too (the button opens its settings).
 import { STATUS_FILTERS, normalizeStatusFilter } from '../stoplight.js';
+import { WORK_QUEUE_GROUPS, normalizeQueueShown } from '../work-queue.js';
 import { GRID_SIZES, normalizeGrid, gridLabel } from '../expose-density.js';
 
 const section = (deps) => deps?.stateStore?.section?.('expose') || {};
@@ -28,6 +29,24 @@ export const readSort = (deps) => (section(deps).sort === 'recent' ? 'recent' : 
 export const readSearchBuffers = (deps) => section(deps).searchBuffers === true;
 export const readStatusFilter = (deps) => normalizeStatusFilter(section(deps).statusFilter);
 export const readGrid = (deps) => normalizeGrid(section(deps).grid);
+
+// The Work Queue's chips (components/expose-overlay.js, mode 'queue'): one toggle per
+// group, shown unless switched off. Stored as `queue<Id>: false` in the `expose` section.
+const queueField = (id) => `queue${id[0].toUpperCase()}${id.slice(1)}`;
+export const QUEUE_FIELDS = Object.freeze(Object.fromEntries(WORK_QUEUE_GROUPS.map((g) => [g.id, queueField(g.id)])));
+export const readQueueShown = (deps) => {
+  const sec = section(deps);
+  return normalizeQueueShown(Object.fromEntries(WORK_QUEUE_GROUPS.map((g) => [g.id, sec[queueField(g.id)] !== false])));
+};
+const queueEntry = (g) => ({
+  id: `expose.${queueField(g.id)}`,
+  label: `Work Queue: ${g.label}`,
+  help: `Show the windows that are ${g.hint} in the Work Queue.`,
+  kind: 'toggle',
+  scope: 'shared',
+  read: (deps) => readQueueShown(deps)[g.id],
+  write: (deps, v) => patch(deps, queueField(g.id), v, readQueueShown(deps)[g.id]),
+});
 
 export const exposeGroup = Object.freeze({
   id: 'expose',
@@ -72,5 +91,6 @@ export const exposeGroup = Object.freeze({
       read: readSort,
       write: (deps, v) => patch(deps, 'sort', v, readSort(deps)),
     },
+    ...WORK_QUEUE_GROUPS.map(queueEntry),
   ],
 });

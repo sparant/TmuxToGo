@@ -94,6 +94,9 @@ import { viewProfile as pageViewProfile } from './view-profile.js';
 
 export const BRIDGE_VERSION = 2;
 
+// setWorkQueue (feature workQueue): the Work Queue (Exposé's tiles grouped by work status,
+// with a chip per group) on or off, explicitly; state.workQueueOpen says it is open, and
+// state.exposeOpen is then false (one overlay, two modes).
 // setExpose and setPreviewShown (feature overlayState) are explicit on/off forms of
 // the Exposé chord and the preview's show/hide, with state.exposeOpen to match;
 // setLastUsed (feature lastUsedOverlay) the "Last used" tiles as an overlay outside a
@@ -107,10 +110,10 @@ export const BRIDGE_VERSION = 2;
 // being opened or retried.
 // setSidebar (feature sidebarSections): the windows sidebar open or closed, explicitly,
 // on one section ({ open, section }); toggleSidebar takes { section } too.
-export const COMMANDS = Object.freeze(['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw', 'setExpose', 'setPreviewShown', 'setLastUsed', 'reconnect', 'lastUsedStep', 'setSidebar', 'windowStep']);
+export const COMMANDS = Object.freeze(['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw', 'setExpose', 'setPreviewShown', 'setLastUsed', 'reconnect', 'lastUsedStep', 'setSidebar', 'windowStep', 'setWorkQueue']);
 // expose and pinned (feature viewControls): the tools tray's Exposé button and its
 // show/hide-pinned toggle, which only open views a host has its own buttons for.
-export const HOST_CONTROLS = Object.freeze(['status', 'tools', 'mode', 'sidebar', 'expose', 'pinned']);
+export const HOST_CONTROLS = Object.freeze(['status', 'tools', 'mode', 'sidebar', 'expose', 'pinned', 'workQueue']);
 export const PANELS = Object.freeze(['sidebar', 'windows', 'marks', 'clipboard', 'preview', 'expose', 'lastUsed', 'none']);
 export const TOOLBARS = Object.freeze(['full', 'recents']);
 // What `features` in hello lists: panelRegion (with a panel host),
@@ -135,7 +138,7 @@ export const TOOLBARS = Object.freeze(['full', 'recents']);
 // field sidebarSection; sidebar-sections.js), viewProfile (hello.viewProfile = { platform,
 // name, key }: which saved view profile this page reads and writes, view-profile.js;
 // always present). Not the host's layout `profile` above: that is hello.profile.
-export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard']);
+export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue']);
 // Where the toolbar row goes while a panel region is shown: TOOLBAR_PLACES (panel-region.js).
 export { TOOLBAR_PLACES };
 // Features that need the panel host.
@@ -353,7 +356,10 @@ export function readState(manager, panels = null, input = null) {
     inputTarget: typeof input?.target === 'function' ? input.target(manager) : (manager?.focusedView ? 'terminal' : 'none'),
     // Exposé is open (overlayState) — full screen, or as the panel region's panel —
     // by any route: setExpose, the chord, the toolbar; closed by Escape, a pick, a tap.
-    exposeOpen: !!manager?.expose?.open,
+    exposeOpen: !!manager?.expose?.open && manager.expose.mode !== 'queue',
+    // The Work Queue is open (feature workQueue; setWorkQueue, the toolbar, Tools) —
+    // full screen or as the panel region's panel; exposeOpen is false meanwhile.
+    workQueueOpen: !!manager?.expose?.open && manager.expose.mode === 'queue',
     // The "Last used" tiles are open as an overlay (lastUsedOverlay; in a panel region
     // they are the panel, state.panel 'lastUsed', and this stays false).
     lastUsedOpen: !!manager?.lastUsedPanel?.overlayOpen,
@@ -825,8 +831,19 @@ export function createHostBridge({
         case 'setExpose': {
           const ex = manager.expose;
           if (typeof args !== 'boolean' || typeof ex?.openOverlay !== 'function') return false;
-          if (args && !ex.open) ex.openOverlay();
-          else if (!args && ex.open) ex.closeOverlay();
+          // Asking for Exposé while the Work Queue is open switches to it; off closes
+          // only Exposé itself (the Work Queue has its own command).
+          if (args && (!ex.open || ex.mode === 'queue')) ex.openOverlay('windows');
+          else if (!args && ex.open && ex.mode !== 'queue') ex.closeOverlay();
+          return true;
+        }
+        // workQueue: the Work Queue on or off, explicitly (the second argument a
+        // boolean). Opens as an Exposé mode, in the panel region when there is one.
+        case 'setWorkQueue': {
+          const ex = manager.expose;
+          if (typeof args !== 'boolean' || typeof ex?.openOverlay !== 'function') return false;
+          if (args && (!ex.open || ex.mode !== 'queue')) ex.openOverlay('queue');
+          else if (!args && ex.open && ex.mode === 'queue') ex.closeOverlay();
           return true;
         }
         // The preview shown or hidden: the person's hidden flag, as the toolbar's

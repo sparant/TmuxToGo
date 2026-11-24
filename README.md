@@ -1378,7 +1378,7 @@ nothing version 1 defined. This page says `bridge: 2`.
     { "type": "hello", "bridge": 2,
       "commands": ["toggleSidebar", "toggleCopyMode", "toggleTools", "openStatus", "showPanel",
                    "key", "text", "paste", "setExpose", "setPreviewShown", "setLastUsed",
-                   "reconnect", "lastUsedStep", "setSidebar"],
+                   "reconnect", "lastUsedStep", "setSidebar", "setWorkQueue"],
       "features": ["panelRegion", "profileEcho", "statusOpen", "blocked", "sidebarMode",
                    "toolbarPlace", "panelLastUsed", "toolbarSpan", "toolbarHidden", "overlayState",
                    "lastUsedOverlay", "panelOverlay", "viewControls", "reconnect", "lastUsedStep",
@@ -1724,6 +1724,23 @@ instead of pressing the chords blind. Code: `resources/js/host-bridge.js`.
 - *`exposeOpen`* (state) says whether it is open; a state message follows every change,
   including the user closing Exposé in the page (Escape, a tile pick, a tap on the
   backdrop).
+- *Work Queue* (feature `workQueue`): Exposé's window tiles grouped by work status, in the
+  order Needs you (`attention`), Stopped (`idle`), Busy but green (`background`, the hollow
+  green) and Busy (`working`), with a row of four chips (one per group, with its count) that
+  hide or show a group; a window that reports no status is in no group. One overlay, two
+  modes. *`command('setWorkQueue', true | false)`* opens or closes it (in the panel region
+  when there is one); `true` when it is now as asked, `false` for an argument that is not a
+  boolean. `setWorkQueue(false)` leaves Exposé open and `setExpose(false)` leaves the Work
+  Queue open; `setExpose(true)` while the Work Queue is open switches it to Exposé, and the
+  other way round. *`workQueueOpen`* (state) says whether it is open (`exposeOpen` is then
+  `false`); a state message follows every change, including Escape, a tile pick and the ×.
+  hello lists the command `setWorkQueue` and the feature `workQueue`. The chips are four
+  shared toggles in the settings registry, group `expose`: `expose.queueAttention`,
+  `expose.queueIdle`, `expose.queueBackground`, `expose.queueWorking` (on = shown, the
+  default), so a host's settings sheet and `setSetting` reach them. Tools gains the action
+  `tools.workQueue` (symbol `list.bullet.rectangle`, `hostControl` `workQueue`, on while the
+  Work Queue is open); `hostControls` takes `workQueue`, which hides the page's own tray
+  button. On the desktop it is the Work Queue button beside Exposé in the toolbar's tools.
 - *`command('setPreviewShown', true | false)`* shows or hides the Pinned preview (the
   person's hidden flag, shared like the toolbar's show / hide; the windows are kept).
   `true` when done (also when it already was so). With nothing pinned (`previewCount: 0`)

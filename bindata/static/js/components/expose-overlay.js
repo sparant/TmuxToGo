@@ -21,6 +21,7 @@ import { CaptureCache, placementKey } from '../capture-cache.js';
 import { matchesWords, appendChar, backspace, phraseText } from '../search.js';
 import { stateStore } from '../state-store.js';
 import { settings } from '../settings-registry.js';
+import { WORK_QUEUE_GROUPS, normalizeQueueShown, groupQueue, queueEntries } from '../work-queue.js';
 import { xtermTheme, loadTheme } from '../term-theme.js';
 import { keyboardUp } from '../keyboard-follow.js';
 import { GRID_SIZES, DEFAULT_GRID, normalizeGrid, gridLabel, gridShape, keyboardCover } from '../expose-density.js';
@@ -87,6 +88,10 @@ class WebtmuxExpose extends LitElement {
     // Reactive so the header's segmented control re-renders when it changes — including
     // when another client changes it.
     _statusFilter: { state: true },
+    // 'windows' (Exposé) or 'queue' (the Work Queue: the same tiles grouped by work
+    // status, a chip per group to hide it; work-queue.js). Set by openOverlay(mode).
+    mode: { type: String, reflect: true },
+    _queueShown: { state: true },
     // The settings groups a native host draws itself (host bridge `hostSettings`).
     // With 'expose' in it the header is the compact one and its options button asks
     // the host to open its own settings on the group (README § Host bridge, Settings).
@@ -144,9 +149,9 @@ class WebtmuxExpose extends LitElement {
       padding: 10px 10px calc(10px + var(--wt-panel-pad-bottom, 0px) + var(--wt-ex-kbd, 0px));
     }
     :host([region]) .head { margin-bottom: 8px; gap: 10px; }
-    :host([region]) .grid { gap: 8px; }
-    :host([region][layout$='x2']) .grid { grid-auto-rows: max(110px, calc((var(--wt-panel-h, 100vh) - var(--wt-ex-chrome, 110px)) / 2)); }
-    :host([region][layout$='x3']) .grid { grid-auto-rows: max(90px, calc((var(--wt-panel-h, 100vh) - var(--wt-ex-chrome, 110px)) / 3)); }
+    :host([region]) .grid, :host([region]) .qgrid { gap: 8px; }
+    :host([region][layout$='x2']) .grid, :host([region][layout$='x2']) .qgrid { grid-auto-rows: max(110px, calc((var(--wt-panel-h, 100vh) - var(--wt-ex-chrome, 110px)) / 2)); }
+    :host([region][layout$='x3']) .grid, :host([region][layout$='x3']) .qgrid { grid-auto-rows: max(90px, calc((var(--wt-panel-h, 100vh) - var(--wt-ex-chrome, 110px)) / 3)); }
     .head {
       color: var(--wt-c-cfd8ff, #cfd8ff);
       font: 13px/1.4 Menlo, Monaco, monospace;
@@ -241,7 +246,7 @@ class WebtmuxExpose extends LitElement {
        and scroll as intended. min-height:0 keeps it the scroller. The column
        count and row height key off the reflected layout="<cols>x<rows>" attribute
        below (the density's N×N, or 3x2 / 2x3 for 3×3 in half the window). */
-    .grid {
+    .grid, .qgrid {
       flex: 1 1 auto;
       min-height: 0;
       overflow-y: auto;
@@ -256,10 +261,10 @@ class WebtmuxExpose extends LitElement {
        else in the overlay (search, sort, the live thumbnails) still works. */
     :host([readonly]) .tile { opacity: 0.55; }
 
-    :host([layout^='2x']) .grid { grid-template-columns: repeat(2, 1fr); }
-    :host([layout^='3x']) .grid { grid-template-columns: repeat(3, 1fr); }
-    :host([layout$='x2']) .grid { grid-auto-rows: max(200px, calc((100vh - 120px) / 2)); }
-    :host([layout$='x3']) .grid { grid-auto-rows: max(200px, calc((100vh - 120px) / 3)); }
+    :host([layout^='2x']) .grid, :host([layout^='2x']) .qgrid { grid-template-columns: repeat(2, 1fr); }
+    :host([layout^='3x']) .grid, :host([layout^='3x']) .qgrid { grid-template-columns: repeat(3, 1fr); }
+    :host([layout$='x2']) .grid, :host([layout$='x2']) .qgrid { grid-auto-rows: max(200px, calc((100vh - 120px) / 2)); }
+    :host([layout$='x3']) .grid, :host([layout$='x3']) .qgrid { grid-auto-rows: max(200px, calc((100vh - 120px) / 3)); }
     .tile {
       cursor: pointer;
       border: 2px solid transparent;
@@ -390,7 +395,31 @@ class WebtmuxExpose extends LitElement {
       padding: max(10px, var(--wt-blk-top, 0px), var(--wt-ex-clear-top, 0px)) max(10px, var(--wt-blk-right, 0px), var(--wt-ex-clear-right, 0px))
         calc(max(10px, var(--wt-blk-floor, 0px), var(--wt-ex-clear-bottom, 0px)) + var(--wt-ex-kbd, 0px)) max(10px, var(--wt-blk-left, 0px), var(--wt-ex-clear-left, 0px));
     }
-    .backdrop.compact .grid { gap: 8px; }
+    .backdrop.compact .grid, .backdrop.compact .qgrid { gap: 8px; }
+    /* Work Queue: the scroller holds the groups; each group's tiles are a grid of their own. */
+    .grid.queue { display: block; }
+    .qgrid { overflow: visible; flex: none; }
+    .qgroup { margin-bottom: 16px; }
+    .qhead {
+      display: flex; align-items: center; gap: 8px; margin: 0 0 8px;
+      color: var(--wt-c-cfd8ff, #cfd8ff); font: 600 13px/1.4 Menlo, Monaco, monospace;
+    }
+    .qhead .qn { font-weight: 400; opacity: 0.7; }
+    .qdot { width: 10px; height: 10px; border-radius: 50%; box-sizing: border-box; flex: none; }
+    .attention .qdot { background: #f5a623; }
+    .idle .qdot { background: #e5534b; }
+    .background .qdot { border: 2px solid #3fb950; background: transparent; }
+    .working .qdot { background: #3fb950; }
+    .head.queue { flex-wrap: wrap; gap: 8px; }
+    .qchips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .qchip {
+      display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
+      font: 12px/1 Menlo, Monaco, monospace; color: var(--wt-c-cfd8ff, #cfd8ff);
+      background: transparent; border: 1px solid var(--wt-c-0f3460, #0f3460); border-radius: 999px; padding: 6px 10px;
+    }
+    .qchip b { font-weight: 600; }
+    .qchip[aria-pressed='true'] { background: var(--wt-c-0f3460, #0f3460); }
+    .qchip[aria-pressed='false'] { opacity: 0.5; }
     .head.compact,
     :host([region]) .head.compact {
       flex-wrap: nowrap;
@@ -567,6 +596,8 @@ class WebtmuxExpose extends LitElement {
   constructor() {
     super();
     this.open = false;
+    this.mode = 'windows';
+    this._queueShown = readQueueShown();
     this.region = false;
     this.hostSettings = [];
     this.hostFilter = false;
@@ -647,6 +678,7 @@ class WebtmuxExpose extends LitElement {
       this._sort = readSort();
       this._searchBuffers = readSearchBuffers();
       this._statusFilter = readStatusFilter();
+      this._queueShown = readQueueShown();
       this._labelPrefs = labelPrefs(stateStore.section('toolbar'));
       this.density = settings.get('expose.grid');
       this.requestUpdate();
@@ -673,20 +705,52 @@ class WebtmuxExpose extends LitElement {
     const hiding = typing || status !== 'all';
     const shown = hiding ? this._visibleEntries().length : n;
     const compact = this._compact;
+    const queue = this.mode === 'queue';
     // One template either way, so the grid's node — filled imperatively with the
     // tiles — survives the header switching between full and compact.
     return html`
       <link rel="stylesheet" href=${XTERM_CSS} />
       <div class="backdrop ${compact ? 'compact' : ''}" @click=${this._onBackdrop}>
-        <div class="head ${compact ? 'compact' : ''}" @click=${(e) => e.stopPropagation()}>${compact
-          ? this._compactHead({ n, typing, hiding, shown })
-          : this._plainHead({ n, status, typing, hiding, shown })}</div>
-        ${compact && this._sheet ? this._optionsSheet(status) : ''}
-        <div class="grid" @click=${(e) => e.stopPropagation()}></div>
+        <div class="head ${compact ? 'compact' : ''} ${queue ? 'queue' : ''}" @click=${(e) => e.stopPropagation()}>${queue
+          ? this._queueHead({ typing })
+          : compact
+            ? this._compactHead({ n, typing, hiding, shown })
+            : this._plainHead({ n, status, typing, hiding, shown })}</div>
+        ${compact && this._sheet && !queue ? this._optionsSheet(status) : ''}
+        <div class="grid ${queue ? 'queue' : ''}" @click=${(e) => e.stopPropagation()}></div>
       </div>
       <!-- The shared hover hint (position:fixed, so it can sit last here). -->
       <div class="wt-tip"></div>
     `;
+  }
+
+  // The Work Queue's header: the title, one chip per group with its count (a tap hides
+  // or shows the group; the choice is the shared `expose.queue<Group>` setting), the
+  // type-ahead readout while typing, and the ×.
+  _queueHead({ typing }) {
+    const { counts } = groupQueue(this.cache ? this.cache.all(this._sort) : [], this._working, {});
+    const shown = normalizeQueueShown(this._queueShown);
+    return html`
+          <span class="title">Work Queue</span>
+          <span class="qchips" part="queue-chips">${WORK_QUEUE_GROUPS.map((g) => html`
+            <button class="qchip ${g.id}" type="button" data-group=${g.id} part="queue-chip"
+              aria-pressed=${shown[g.id] ? 'true' : 'false'}
+              aria-label=${`${g.label}: ${counts[g.id]} ${shown[g.id] ? 'shown' : 'hidden'}`}
+              @mouseenter=${(e) => this._tip.enter(e, `${g.label}: ${g.hint}\n\nTap to ${shown[g.id] ? 'hide' : 'show'} this group.\n\n${WORK_LEGEND}`)}
+              @mouseleave=${() => this._tip.leave()}
+              @click=${(e) => { e.stopPropagation(); this._toggleQueueGroup(g.id); }}
+            ><span class="qdot"></span>${g.label}<b>${counts[g.id]}</b></button>`)}</span>
+          ${typing ? html`<span class="filter" @click=${() => this._askHostFilter()}>filter: <b>${this._query}</b>${this.hostFilter ? '' : html`<span class="cur">▏</span>`}</span>` : ''}
+          <span class="spacer"></span>
+          ${this.region ? '' : html`<button class="ex-close" part="expose-close" type="button" aria-label="Close Work Queue"
+            @click=${(e) => { e.stopPropagation(); this._tip.leave(); this.closeOverlay(); }}>×</button>`}
+    `;
+  }
+
+  _toggleQueueGroup(id) {
+    const def = WORK_QUEUE_GROUPS.find((g) => g.id === id);
+    if (!def) return false;
+    return settings.set(`expose.queue${id[0].toUpperCase()}${id.slice(1)}`, !normalizeQueueShown(this._queueShown)[id]);
   }
 
   // The header in a browser (and in a host that has not taken the group over): the
@@ -893,6 +957,7 @@ class WebtmuxExpose extends LitElement {
   _fitRows() {
     const grid = this.renderRoot?.querySelector?.('.grid');
     if (!grid) return;
+    const groups = [...grid.querySelectorAll('.qgrid')];
     let want = '';
     if (this.open && this._compact && grid.clientHeight > 0) {
       const n = this._shape().rows;
@@ -900,8 +965,9 @@ class WebtmuxExpose extends LitElement {
       want = `${Math.max(COMPACT_MIN_ROW, Math.floor((grid.clientHeight - gap * (n - 1)) / n))}px`;
     }
     this._paintTilePan();
-    if (grid.style.gridAutoRows === want) return;
+    if (grid.style.gridAutoRows === want && groups.every((g) => g.style.gridAutoRows === want)) return;
     grid.style.gridAutoRows = want;
+    for (const g of groups) g.style.gridAutoRows = want;
     for (const rec of this._tiles) this._rescale(rec);
     this._paintTilePan();
   }
@@ -973,8 +1039,13 @@ class WebtmuxExpose extends LitElement {
 
   // ---- open / close lifecycle -------------------------------------------------
 
-  openOverlay() {
-    if (this.open) return;
+  // `mode`: 'queue' opens the Work Queue, 'windows' Exposé; left out, an open overlay
+  // stays as it is and a closed one opens as Exposé. Asking an open one for the other
+  // mode switches it in place.
+  openOverlay(mode) {
+    const m = mode === 'queue' ? 'queue' : mode === 'windows' ? 'windows' : null;
+    if (this.open) { if (m) this.setMode(m); return; }
+    this.mode = m || 'windows';
     this.open = true;
     // Exposé is its own full-screen browser; a hover preview left over from the
     // toolbar/sidebar underneath it would keep a region hostage behind the overlay.
@@ -1008,6 +1079,24 @@ class WebtmuxExpose extends LitElement {
     // Optional light poll so tiles stay live while the overlay is open.
     this._pollTimer = setInterval(() => this.cache?.request('all', false), 1500);
   }
+
+  setMode(mode) {
+    const m = mode === 'queue' ? 'queue' : 'windows';
+    if (!this.open || this.mode === m) return;
+    this.mode = m;
+    this._sheet = false;
+    this._announce();
+    this.updateComplete.then(() => { this._rebuild(); this._fitRows(); });
+  }
+
+  /** Open the Work Queue (also from Exposé), or close it when it is the one open. */
+  toggleQueue() {
+    if (this.open && this.mode === 'queue') this.closeOverlay();
+    else this.openOverlay('queue');
+  }
+
+  get queueOpen() { return this.open && this.mode === 'queue'; }
+  get exposeOpen() { return this.open && this.mode !== 'queue'; }
 
   closeOverlay() {
     if (!this.open) return;
@@ -1065,7 +1154,7 @@ class WebtmuxExpose extends LitElement {
   _announce() {
     this._hostFilterChanged();
     try {
-      window.dispatchEvent(new CustomEvent('webtmux-expose-open', { detail: { open: this.open } }));
+      window.dispatchEvent(new CustomEvent('webtmux-expose-open', { detail: { open: this.open, mode: this.mode } }));
     } catch (e) { /* no window */ }
   }
 
@@ -1185,6 +1274,7 @@ class WebtmuxExpose extends LitElement {
   // among them on the one recency scale.
   _statusEntries() {
     const all = this.cache ? this.cache.all(this._sort) : [];
+    if (this.mode === 'queue') return queueEntries(all, this._working, this._queueShown);
     if (this._statusFilter !== 'all') {
       return all.filter((e) => matchesStatus(this._working.get(e.windowId) || '', this._statusFilter));
     }
@@ -1245,9 +1335,23 @@ class WebtmuxExpose extends LitElement {
     this._disposeTiles();
 
     const entries = this._visibleEntries();
+    const queue = this.mode === 'queue';
     if (!entries.length) {
       const div = document.createElement('div');
       div.className = 'empty';
+      if (queue) {
+        const typing = this._searchWords.some((w) => w !== '');
+        const reporting = this.cache ? this.cache.all(this._sort).some((e) => this._working.get(e.windowId)) : false;
+        div.textContent = !(this.cache && this.cache.placementCount > 0) ? 'Capturing windows…'
+          : typing ? `No queued windows match “${this._query}”`
+          : reporting ? 'Every group with windows is hidden. Tap a chip to show it.'
+          : 'No window is reporting a work status';
+        grid.appendChild(div);
+        this._renderedKeys = [];
+        this._cursor = -1;
+        this._hostFilterChanged();
+        return;
+      }
       // Distinguish "nothing captured yet" from "something is excluding everything" —
       // and, when something is, say WHICH thing, because the status filter is a control
       // you can leave switched on and then forget while typing.
@@ -1274,13 +1378,34 @@ class WebtmuxExpose extends LitElement {
     }
 
     const currentKey = this._focusedPlacementKey();
+    // The Work Queue puts each group's tiles under its own header (the groups arrive
+    // in queue order, so `entries` is already the flat order the cursor walks).
+    const parents = new Map();
+    if (queue) {
+      for (const g of groupQueue(entries, this._working, {}).groups) {
+        const sec = document.createElement('section');
+        sec.className = `qgroup ${g.id}`;
+        sec.dataset.group = g.id;
+        const head = document.createElement('div');
+        head.className = 'qhead';
+        head.innerHTML = `<span class="qdot"></span><span class="qname"></span><b class="qn"></b>`;
+        head.querySelector('.qname').textContent = g.label;
+        head.querySelector('.qn').textContent = String(g.entries.length);
+        const qgrid = document.createElement('div');
+        qgrid.className = 'qgrid';
+        sec.append(head, qgrid);
+        grid.appendChild(sec);
+        for (const e of g.entries) parents.set(e, qgrid);
+      }
+    }
     entries.forEach((entry, i) => {
       const rec = this._buildTile(entry, i < N_MAX_TILES);
       if (rec.key === currentKey) rec.tileEl.classList.add('current');
       rec.tileEl.classList.toggle('elsewhere', !!this.manager?.inOtherView?.(entry.windowId));
-      grid.appendChild(rec.tileEl);
+      (parents.get(entry) || grid).appendChild(rec.tileEl);
       this._tiles.push(rec);
     });
+    if (queue) this._fitRows();
     this._renderedKeys = entries.map((e) => placementKey(e.sessionName, e.windowId));
     requestAnimationFrame(() => this._paintTilePan());
 
@@ -1299,6 +1424,7 @@ class WebtmuxExpose extends LitElement {
   // membership/order change (window opened/closed) falls back to a full rebuild.
   _refresh() {
     if (!this.open) return;
+    if (this.mode === 'queue') this.requestUpdate();   // the chips' counts follow the captures
     const entries = this._visibleEntries();
     const keys = entries.map((e) => placementKey(e.sessionName, e.windowId));
     const unchanged =
@@ -1465,7 +1591,7 @@ class WebtmuxExpose extends LitElement {
     // window that goes amber has to appear in the "Needs you" grid the moment it does,
     // which is the whole reason to sit in that view. _refresh rebuilds only when the
     // visible key list actually moved, so this costs nothing when it hasn't.
-    if (this.open && this._statusFilter !== 'all') {
+    if (this.open && (this._statusFilter !== 'all' || this.mode === 'queue')) {
       this._refresh();
       this.requestUpdate();   // the header's "N of M" counts filtered members too
     }
@@ -2062,6 +2188,11 @@ function readSort() {
 
 function readSearchBuffers() {
   return settings.get('expose.searchBuffers');
+}
+
+function readQueueShown() {
+  return normalizeQueueShown(Object.fromEntries(WORK_QUEUE_GROUPS.map((g) => [g.id,
+    settings.get(`expose.queue${g.id[0].toUpperCase()}${g.id.slice(1)}`) !== false])));
 }
 
 function readStatusFilter() {
