@@ -21,9 +21,22 @@
 //     false; with the full toolbar the tools tray has no split button;
 //   • ⌃⌥⏎, ⌃⌥%, ⌃⌥", ⌃⌥V (the chooser stays shut), ⌃⌥⌫ and ⌃⌥X make or close no view, with
 //     the other terminal off and with it on (stacked); a split-pick from the chooser, the
-//     path every split menu and drag ends in, makes none; no region head offers close;
+//     path every split menu and drag ends in, makes none (⌃⌥X with it on is part C's);
 //   • the desktop is unchanged: the same page with a profile without views gets the split
 //     button back and ⌃⌥⏎ splits (then the new view is closed with ⌃⌥X).
+//
+// Part C — closing one of the two by hand (worklist item 157; each browser, no view applied,
+// so the page does it itself; with a view it is the app's intent, test/view-apply.test.mjs):
+//   • side by side, each view's touch menu ("⋯") has no "Close this view" row: its header ×
+//     is labelled "Close this view" and closes that view;
+//   • the other one's menu × closes it: the other terminal goes off (state on false), the main
+//     terminal is alone on screen and keeps its window, the other is parked, no socket made;
+//   • on again, the main one's menu × closes it: the other terminal goes off and the main
+//     terminal now shows the window the other showed (the parked other takes the main's);
+//   • on again, ⌃⌥X closes the focused (other) one the same way;
+//   • with one view drawn (off) no head offers close (a menu's × only dismisses).
+// BREAK=close serves split-manager.js with the head's close of a live view doing nothing and
+// no promote: part C must fail.
 //
 // Part A — each arrangement, switching instant (each browser):
 //   • replace: on, the other view fills the split area and has the focus, the main view is
@@ -135,6 +148,10 @@ async function newPage(browser, opts, profile, errors) {
   }
   if (process.env.BREAK === 'mainwindow') {
     await swap('**/js/host-bridge.js', [['st.mainWindow = isObj(mw) ? copy(mw) : null;', 'st.mainWindow = null;']]);
+  }
+  if (process.env.BREAK === 'close') {
+    await swap('**/js/split-manager.js', [['if (this._viewsCap && this.units.includes(view)) return this.closeTwoView(view);', 'if (this._viewsCap && this.units.includes(view)) return false;'],
+      ['this.moveWindowTo(this.units[0], promoted.id, promoted.session);', '']]);
   }
   if (process.env.BREAK === 'other') {
     await swap('**/js/host-bridge.js', [["if (!otherOn || !isObj(args) || typeof manager.otherTerminal !== 'function'", 'if (true || !otherOn || !isObj(args)']]);
@@ -277,8 +294,8 @@ async function partN(browser, name, errors) {
   check("runAction('tools.split') answers false and makes no view",
     (await cmd(page, 'runAction', { id: 'tools.split', value: 'row' })) === false && (await look(page)).n === 1);
 
-  const tryAll = async (want, when) => {
-    for (const [keys, label] of chords) {
+  const tryAll = async (want, when, list = chords) => {
+    for (const [keys, label] of list) {
       await page.evaluate(() => window.splitManager.units[0].terminal.focus());
       await page.keyboard.press(keys);
       await sleep(250);
@@ -297,9 +314,8 @@ async function partN(browser, name, errors) {
   await cmd(page, 'otherTerminal', { on: true, arrange: 'stacked' });
   await until(() => page.evaluate(() => !!window.splitManager.units[1]?.isConnected?.()));
   await sleep(600);
-  await tryAll(2, 'with it on (stacked)');
-  const L = await look(page);
-  check('no region head offers close', L.units.every((u) => !u.closable && !u.closeBtn), JSON.stringify(L.units.map((u) => [u.closable, u.closeBtn])));
+  // ⌃⌥X with it on closes one of the two (part C).
+  await tryAll(2, 'with it on (stacked)', chords.filter(([k]) => k !== 'Control+Alt+KeyX'));
 
   // The full toolbar's tools tray, capped and not.
   const trayHasSplit = async () => {
@@ -329,6 +345,85 @@ async function partN(browser, name, errors) {
   await page.keyboard.press('Control+Alt+KeyX');
   const n2 = await until(async () => { const n = (await look(page)).n; return n === n0 ? n : null; }, 3000);
   check('without views: ⌃⌥X closes it again', n2 === n0, `${n2}`);
+  await ctx.close();
+}
+
+// ---- part C: closing one of the two by hand (item 157) ------------------------------
+
+async function partC(browser, name, errors) {
+  tag = `C/${name}: `;
+  const { ctx, page } = await newPage(browser, { viewport: { width: 678, height: 382 }, isMobile: true, hasTouch: true }, PHONE, errors);
+  await boot(page);
+  const on = async () => {
+    await cmd(page, 'otherTerminal', { on: true, arrange: 'sideBySide' });
+    await until(() => page.evaluate(() => {
+      const u = window.splitManager.units[1];
+      return !!u?.isConnected?.() && !!u.layout?.activeWindowId && u.layout.activeWindowId !== window.splitManager.units[0].layout?.activeWindowId;
+    }), 15000);
+    await sleep(600);   // the heads are painted on the next frame
+  };
+  // The view's touch menu: open it from its "⋯" and tap the header × (labelled "Close this
+  // view"). False when the menu has a close row, or its × is a plain dismiss.
+  const closeByHead = async (i) => {
+    const r = await page.evaluate((i) => {
+      const head = window.splitManager.units[i].head;
+      const more = head.renderRoot.querySelector('.wt-more');
+      if (!more) return { ok: false, why: 'no menu button' };
+      more.click();
+      const layer = head._itemMenu?.layer;
+      const root = layer?.shadowRoot;
+      const x = root?.querySelector('.panel .head .close');
+      const rows = [...(root?.querySelectorAll('.rows .item') || [])].map((b) => b.textContent.trim());
+      if (!x) return { ok: false, why: 'no menu', rows };
+      const label = x.getAttribute('aria-label');
+      if (rows.some((t) => /Close this view/.test(t))) return { ok: false, why: 'a close row', rows };
+      if (label !== 'Close this view') return { ok: false, why: `x labelled ${label}`, rows };
+      x.click();
+      return { ok: true, rows };
+    }, i);
+    if (!r.ok) console.log(`      menu: ${JSON.stringify(r)}`);
+    return r.ok;
+  };
+  const offAlone = async (why) => {
+    const s = await stateUntil(page, (st) => st.otherTerminal?.on === false, 5000);
+    check(`${why}: the other terminal is off (state)`, s?.otherTerminal?.on === false, JSON.stringify(s?.otherTerminal));
+    const L = await look(page);
+    const main = L.units[0];
+    check(`${why}: the main terminal alone fills the area`, !!main && !main.parked && main.inDoc
+      && near(main.rect.w, L.area.w, 4) && L.units.slice(1).every((u) => u.parked || !u.inDoc), JSON.stringify({ area: L.area, units: L.units.map((u) => [u.rect, u.parked]) }));
+    return L;
+  };
+
+  await on();
+  let L = await look(page);
+  check('side by side: both heads offer close', L.units.length === 2 && L.units.every((u) => u.closable), JSON.stringify(L.units.map((u) => u.closable)));
+  const mw = L.units[0].win;
+  const ow = L.units[1].win;
+  await keepWs(page);
+  const made = L.wsMade;
+  check("the other one's menu: no close row, its × closes the view", await closeByHead(1));
+  L = await offAlone('the other closed');
+  check('the other closed: the main terminal keeps its window', L.units[0].win === mw, JSON.stringify({ main: L.units[0].win, mw }));
+  check('the other closed: no socket made or replaced', L.wsMade === made && L.sameWs, JSON.stringify({ made, now: L.wsMade, same: L.sameWs }));
+  L = await look(page);
+  check('one view drawn: no head offers close', L.units.every((u) => !u.closable), JSON.stringify(L.units.map((u) => u.closable)));
+
+  await on();
+  const ow2 = await otherWin(page);
+  check('on again: the other terminal shows the window it had', ow2 === ow, JSON.stringify({ ow, ow2 }));
+  check("the main one's menu: no close row, its × closes the view", await closeByHead(0));
+  await offAlone('the main closed');
+  const promoted = await until(async () => ((await mainWin(page)) === ow2 ? ow2 : null), 8000);
+  check('the main closed: the main terminal now shows the window the other showed', promoted === ow2,
+    JSON.stringify({ main: await mainWin(page), want: ow2 }));
+  const traded = await until(async () => ((await otherWin(page)) === mw ? mw : null), 8000);
+  check("the main closed: the parked other terminal took the main one's window", traded === mw,
+    JSON.stringify({ other: await otherWin(page), want: mw }));
+
+  await on();
+  await page.evaluate(() => { const m = window.splitManager; m.focus(m.units[1]); m.units[1].terminal.focus(); });
+  await page.keyboard.press('Control+Alt+KeyX');
+  await offAlone('⌃⌥X on the other');
   await ctx.close();
 }
 
@@ -540,11 +635,13 @@ async function partH(browser, errors) {
   const cr = await chromium.launch();
   await partF(cr, errors);
   await partN(cr, 'chromium', errors);
+  await partC(cr, 'chromium', errors);
   await partA(cr, 'chromium', errors);
   await partH(cr, errors);
   await cr.close();
   const wk = await webkit.launch();
   await partN(wk, 'webkit', errors);
+  await partC(wk, 'webkit', errors);
   await partA(wk, 'webkit', errors);
   await wk.close();
   tag = '';

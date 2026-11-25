@@ -26,7 +26,7 @@
 //     layer of its own on <body>, over a dimming scrim, so no component's box, scroll
 //     area or stacking can clip or cover it.
 import { css } from 'lit';
-import { orderActions } from './item-actions.js';
+import { orderActions, headerX } from './item-actions.js';
 import { menuArea, menuLayout, ROW_H } from './menu-place.js';
 
 // The media query is item-actions.js TOUCH_MEDIA, written out (css`` takes no values).
@@ -242,18 +242,22 @@ export class ItemMenu {
    * `title` names the item. Each action's run(anchor) is called after the menu closes.
    * Opening again on the anchor that is open closes it instead (the "⋯" toggles).
    * An action: { key, label, run, danger?, checked?, disabled?, note?, icon? }.
+   * `closes` { label, run }: the header's × does that (closing the item itself, the phone's
+   * two terminals, worklist item 157) instead of only dismissing; a tap outside still only
+   * dismisses. Without it the × dismisses.
    */
-  show(anchor, { title = '', actions = [] } = {}) {
+  show(anchor, { title = '', actions = [], closes = null } = {}) {
     if (!anchor || typeof document === 'undefined') return false;
     if (this._anchor === anchor) { this.close(); return false; }
     this.close();
     const items = orderActions(actions);
-    if (!items.length) return false;
+    const xAct = headerX(closes).run ? closes : null;
+    if (!items.length && !xAct) return false;
     const layer = this._ensureLayer();
     this._anchor = anchor;
     this._items = items;
     anchor.classList?.add('open');
-    this._build(layer.shadowRoot, title, items, anchor);
+    this._build(layer.shadowRoot, title, items, anchor, xAct);
     layer.shadowRoot.querySelector('.layer').classList.add('show');
     layer.classList.add('show');
     this._marker()?.classList.add('show');
@@ -302,7 +306,7 @@ export class ItemMenu {
 
   // ---- internals ------------------------------------------------------------------
 
-  _build(root, title, items, anchor) {
+  _build(root, title, items, anchor, closes = null) {
     const panel = root.querySelector('.panel');
     panel.textContent = '';
     // No focus moves into the menu (see the header): a press inside keeps it where it was.
@@ -316,9 +320,15 @@ export class ItemMenu {
     const x = document.createElement('button');
     x.type = 'button';
     x.className = 'close';
-    x.setAttribute('aria-label', 'Close');
+    const hx = headerX(closes);
+    x.setAttribute('aria-label', hx.label);
+    if (hx.run) x.dataset.action = 'close-item';
     x.innerHTML = '<span>×</span>';
-    x.addEventListener('click', (e) => { e.stopPropagation(); this.close(); });
+    x.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.close();
+      hx.run?.(anchor);
+    });
     head.appendChild(x);
     panel.appendChild(head);
     const rows = document.createElement('div');

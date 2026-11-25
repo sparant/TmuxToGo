@@ -16,6 +16,8 @@
 // parks it rather than closing it, so turning it on again is instant too. `away` (the
 // host opened it in its other window, a second app instance) closes it here: that window
 // shows it now. `window` hands a window back to it (the second instance closed).
+// `promote` (with `on: false`) trades the two views' windows first: the main view closed by
+// hand while both are drawn (closeViewCommand, worklist item 157).
 //
 // Pure: no DOM, no store. Run under node (test/other-terminal.test.mjs).
 
@@ -33,7 +35,7 @@ export function viewsCapped(profile) {
   return isObj(profile) && profile.views === VIEWS_TWO;
 }
 
-// The command's argument made safe: { on?, arrange?, window?, session?, away? } with
+// The command's argument made safe: { on?, arrange?, window?, session?, away?, promote? } with
 // only the fields given, or null for anything malformed (a non-object, an unknown
 // arrange, a field of the wrong type, nothing at all).
 export function normalizeOtherArgs(args) {
@@ -58,6 +60,10 @@ export function normalizeOtherArgs(args) {
   if (args.away !== undefined) {
     if (typeof args.away !== 'boolean') return null;
     out.away = args.away;
+  }
+  if (args.promote !== undefined) {
+    if (typeof args.promote !== 'boolean') return null;
+    out.promote = args.promote;
   }
   return Object.keys(out).length ? out : null;
 }
@@ -108,6 +114,21 @@ export function otherPlacement(state, { regionActive = false, keyboardUp = false
       : { tree: 'main', panel: false, park: 'other' };
     default: return { tree: 'main', panel: false, park: 'other' };
   }
+}
+
+// Closing one of the two views by hand (worklist item 157: its head's "Close this view",
+// ⌃⌥X): only while both are drawn (`place`, from otherPlacement: side by side, stacked, or
+// the other one in the panel region). The remaining terminal is then the one on screen
+// alone, so it always amounts to the other terminal going off; closing the MAIN one first
+// trades their windows (`promote`), so the window the other terminal showed stays on screen,
+// in the main terminal, and the main one's window goes with the parked other terminal.
+// `which`: 'main' | 'other'. The otherTerminal command it amounts to, or null when that view
+// cannot be closed now (one view drawn: nothing to close it into).
+export const CLOSE_VIEW_INTENT = 'closeView';
+export function closeViewCommand(place, which) {
+  const both = isObj(place) && (place.tree === 'col' || place.tree === 'row' || (place.tree === 'main' && place.panel === true));
+  if (!both || (which !== 'main' && which !== 'other')) return null;
+  return which === 'main' ? { on: false, promote: true } : { on: false };
 }
 
 // Is the host's keyboard up, from the bottom inset it reports (a home indicator is far

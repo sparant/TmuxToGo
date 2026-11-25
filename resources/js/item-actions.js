@@ -84,3 +84,12 @@ export function tileActions(model, words, act) {
   out.push({ key: 'close', label: words.close, danger: true, run: () => act.close() });
   return orderActions(out);
 }
+
+// The item menu's header ×: it dismisses, unless the item gives `closes` { label, run } — then
+// it closes the item itself (the phone's two terminals, worklist item 157: the × of a view's
+// menu closes that view; a tap outside still only dismisses). { label, run } where run is null
+// for a plain dismiss.
+export function headerX(closes) {
+  if (closes && typeof closes.run === 'function') return { label: typeof closes.label === 'string' && closes.label ? closes.label : 'Close', run: closes.run };
+  return { label: 'Close', run: null };
+}

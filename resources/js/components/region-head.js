@@ -129,6 +129,12 @@ class WebtmuxRegionHead extends LitElement {
     fn();
   }
 
+  // The phone's two terminals (worklist item 157): while both are drawn the touch menu's ×
+  // closes this view (SplitManager.twoViewClosable / closeHead); there is no separate row.
+  _xClosesView() {
+    return !!this.closable && typeof this.manager?.twoViewClosable === 'function' && this.manager.twoViewClosable(this.unit);
+  }
+
   // Every button the strip draws, as menu actions (the touch "⋯"), in the same order
   // and the words of their labels.
   _actionList() {
@@ -138,7 +144,7 @@ class WebtmuxRegionHead extends LitElement {
       ...MOVES.filter(([dir]) => m[dir]).map(([dir, , words]) => ({
         key: `move-${dir}`, label: `Move this view ${words}`, run: () => this.manager?.moveRegion(this.unit, dir),
       })),
-      this.closable ? { key: 'close', label: 'Close this view', danger: true, run: () => this.manager?.closeView(this.unit) } : null,
+      this.closable && !this._xClosesView() ? { key: 'close', label: 'Close this view', danger: true, run: () => this.manager?.closeHead(this.unit) } : null,
     ].filter(Boolean);
   }
 
@@ -193,15 +199,19 @@ class WebtmuxRegionHead extends LitElement {
             ? 'Its pane closes, and the next view takes the focus (in the only pane left with a live view, the reader steps aside instead). The capture is kept: the sidebar lists it beneath its window, to show it again or delete it.'
             : 'The window keeps running — only the view goes, and the next view takes the focus.'}\n\nShortcut: ${chord('X')} closes the focused view.`)}
           @mouseleave=${() => this._tip.leave()}
-          @click=${() => this._act(() => this.manager?.closeView(this.unit))}
+          @click=${() => this._act(() => this.manager?.closeHead(this.unit))}
         >✕</button>` : ''}
       </span>
-      ${this._actionList().length ? html`<button
+      ${this._actionList().length || this._xClosesView() ? html`<button
         class="wt-more more"
         type="button"
         aria-label="Actions for this view"
         aria-haspopup="menu"
-        @click=${(e) => { this._tip.leave(); this._itemMenu.show(e.currentTarget, { title: this.label, actions: this._actionList() }); }}
+        @click=${(e) => { this._tip.leave(); this._itemMenu.show(e.currentTarget, {
+          title: this.label,
+          actions: this._actionList(),
+          closes: this._xClosesView() ? { label: 'Close this view', run: () => this.manager?.closeHead(this.unit) } : null,
+        }); }}
       >⋯</button>` : ''}
       <div class="wt-tip"></div>
       <div class="wt-imenu"></div>

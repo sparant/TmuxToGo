@@ -131,6 +131,39 @@ test('a call made inside a gated call is part of it', () => {
   assert.deepEqual(log.map((l) => l[0]), ['show', 'close']);
 });
 
+test('one of the two views closed by hand is a closeView intent with a writer, the page closes it without', () => {
+  const posts = [];
+  const gate = createViewGate({ post: (m) => posts.push(m) });
+  const main = { id: 'main' };
+  const other = { id: 'other' };
+  const closed = [];
+  const manager = {
+    units: [main, other],
+    both: true,
+    twoViewClosable(v) { return this.both && (v === main || v === other); },
+    closeTwoView(v) { if (!this.twoViewClosable(v)) return false; closed.push(v.id); return true; },
+  };
+  installGate(gate, manager, null);
+  assert.equal(manager.closeTwoView(main), true);
+  assert.deepEqual(closed, ['main']);
+  assert.deepEqual(posts, []);
+  gate.setWriter(true, 4);
+  assert.equal(manager.closeTwoView(main), true);
+  assert.deepEqual(posts.pop(), { type: 'intent', intent: 'closeView', view: 'main', rev: 4 });
+  manager.closeTwoView(other);
+  assert.deepEqual(posts.pop(), { type: 'intent', intent: 'closeView', view: 'other', rev: 4 });
+  assert.deepEqual(closed, ['main'], 'with a writer the page closes nothing itself');
+  // One view drawn: not a tap that changes anything (runs as before, answers false).
+  manager.both = false;
+  assert.equal(manager.closeTwoView(other), false);
+  assert.equal(posts.length, 0);
+  // The app's own command passes through.
+  manager.both = true;
+  gate.run(() => manager.closeTwoView(other));
+  assert.deepEqual(closed, ['main', 'other']);
+  assert.equal(posts.length, 0);
+});
+
 // ---- the feeds ---------------------------------------------------------------
 
 test('planFeeds and byWindow key by window id', () => {
