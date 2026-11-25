@@ -1,9 +1,9 @@
 // tmux's own options, as the toolbar's status menu ("tmux settings:") and the
 // scrollback form's "New windows" rows show them: the status line, a program's
-// copy to this browser's clipboard (`set-clipboard`), the rename hook, and the
-// history limit new windows get (`set-option -g history-limit`), plus the action
-// that also writes that limit into the tmux config file. All scope `tmux`: one
-// answer for the whole tmux server.
+// copy to this browser's clipboard (`set-clipboard`) and the rename hook. The history
+// limit new windows get (`set-option -g history-limit`) and the action that also writes
+// it into the tmux config file are `historyEntries`, listed under Terminal > Scrollback.
+// All scope `tmux`: one answer for the whole tmux server.
 //
 // They are not stored by the page: it asks tmux and draws the reply. So a writer
 // answers true when the command was SENT (manager.setTmuxStatusBar …), and the
@@ -28,26 +28,95 @@ const mOf = (deps) => deps?.manager || null;
 const set = (deps) => tbOf(deps)?.tmuxSettings || null;
 const info = (deps) => tbOf(deps)?.historyInfo || null;
 
+// Ask tmux now if nothing is known yet, and keep asking while something reads (one
+// watcher per group that reads tmux: this one and the terminal's Scrollback section).
+let sharedWatch = null;
+export function tmuxWatcher(env = {}) {
+  if (env.watch) return env.watch;
+  // In the page the two groups share one watcher (one poll); a test's env makes its own.
+  const prod = !env.setInterval && !env.doc;
+  if (prod && sharedWatch) return sharedWatch;
+  const w = makeWatcher(env);
+  if (prod) sharedWatch = w;
+  return w;
+}
+function makeWatcher(env) {
+  // (unref'd where there is such a thing — node — so a read never keeps a process up)
+  const every = env.setInterval ?? ((fn, ms) => { const t = globalThis.setInterval?.(fn, ms); t?.unref?.(); return t; });
+  const hidden = () => !!(env.doc ?? globalThis.document)?.hidden;
+  const watched = new WeakSet();   // the managers being polled
+  const ask = (m) => {
+    try { m.requestTmuxSettings?.(); m.requestHistoryInfo?.(); } catch { /* a request must not break a read */ }
+  };
+  return (deps) => {
+    const m = mOf(deps);
+    if (!m || !tbOf(deps)) return;
+    if (!watched.has(m)) {
+      watched.add(m);
+      every(() => { if (!hidden()) ask(m); }, TMUX_POLL_MS);
+      ask(m);
+    }
+  };
+}
+
+// The history limit new windows get, and writing it into the tmux config: Settings >
+// Terminal > Scrollback (settings/terminal.js lists them, under `terminal.`).
+export function historyEntries(env = {}) {
+  const watch = tmuxWatcher(env);
+  const historyApplies = (deps) => {
+    if (mOf(deps)?.readOnly) return { applies: false, reason: REASON_RO };
+    return info(deps) ? { applies: true } : { applies: false, reason: REASON_WAIT };
+  };
+  // A history action is sent when the toolbar shows its pending line.
+  const sentHistory = (deps) => tbOf(deps)?.historyStatus?.state === 'saving';
+  return [
+      {
+        id: 'terminal.historyLimit',
+        label: 'History for new windows',
+        help: 'Lines of scrollback every window created from now on keeps (set-option -g history-limit).',
+        kind: 'range',
+        scope: 'tmux',
+        section: 'Scrollback',
+        min: HISTORY_MIN,
+        max: HISTORY_MAX,
+        step: 1,
+        unit: 'lines',
+        read: (deps) => { watch(deps); const i = info(deps); return i && Number.isFinite(i.global) ? i.global : null; },
+        write: (deps, v) => {
+          if (info(deps)?.global === v) return true;
+          const m = mOf(deps);
+          if (typeof m?.setDefaultHistoryLimit !== 'function') return false;
+          m.setDefaultHistoryLimit(v);
+          return sentHistory(deps);
+        },
+        applies: historyApplies,
+      },
+      {
+        id: 'terminal.persistHistory',
+        label: 'Save the history default for future tmux servers',
+        help: 'Writes set -g history-limit into the tmux config file.',
+        kind: 'action',
+        scope: 'tmux',
+        section: 'Scrollback',
+        applies: historyApplies,
+        // The page's form passes the number typed there (ctx.limit); a host saves the
+        // default in force.
+        run: (deps, _value, ctx) => {
+          const m = mOf(deps);
+          const limit = Number.isFinite(ctx?.limit) ? ctx.limit : info(deps)?.global;
+          if (typeof m?.persistDefaultHistoryLimit !== 'function' || !Number.isFinite(limit)) return false;
+          m.persistDefaultHistoryLimit(limit);
+          return sentHistory(deps);
+        },
+      },
+  ];
+}
+
 export const tmuxGroup = Object.freeze({
   id: 'tmux',
   label: 'tmux',
   entries: (env = {}) => {
-    // (unref'd where there is such a thing — node — so a read never keeps a process up)
-    const every = env.setInterval ?? ((fn, ms) => { const t = globalThis.setInterval?.(fn, ms); t?.unref?.(); return t; });
-    const hidden = () => !!(env.doc ?? globalThis.document)?.hidden;
-    let watching = null;
-    // Ask tmux now if nothing is known yet, and keep asking while read.
-    const ask = (m) => {
-      try { m.requestTmuxSettings?.(); m.requestHistoryInfo?.(); } catch { /* a request must not break a read */ }
-    };
-    const watch = (deps) => {
-      const m = mOf(deps);
-      if (!m || !tbOf(deps)) return;
-      if (!watching) {
-        watching = every(() => { if (!hidden()) ask(m); }, TMUX_POLL_MS) || true;
-        ask(m);
-      }
-    };
+    const watch = tmuxWatcher(env);
     const readSetting = (key) => (deps) => {
       watch(deps);
       const s = set(deps);
@@ -73,12 +142,6 @@ export const tmuxGroup = Object.freeze({
       write: (deps, v) => (set(deps) && !!set(deps)[key] === v ? true : send(deps, method, v)),
       applies: applies(extra),
     });
-    const historyApplies = (deps) => {
-      if (mOf(deps)?.readOnly) return { applies: false, reason: REASON_RO };
-      return info(deps) ? { applies: true } : { applies: false, reason: REASON_WAIT };
-    };
-    // A history action is sent when the toolbar shows its pending line.
-    const sentHistory = (deps) => tbOf(deps)?.historyStatus?.state === 'saving';
     return [
       toggle('tmux.statusLine', 'on', 'setTmuxStatusBar', 'tmux status line',
         "tmux's own bar at the foot of each window. Changes the tmux server: every client attached to it, a terminal included."),
@@ -87,43 +150,6 @@ export const tmuxGroup = Object.freeze({
       toggle('tmux.renameForward', 'renameOn', 'setTmuxRenameForward', 'Run a command when a window is renamed',
         "tmux's after-rename-window hook: renaming a window that opted in also runs its command. Changes the tmux server: every client attached to it. Which windows opted in is listed in the desktop status menu.",
         (deps) => (set(deps)?.renameOn || set(deps)?.renameSaved ? { applies: true } : { applies: false, reason: REASON_NO_HOOK })),
-      {
-        id: 'tmux.historyLimit',
-        label: 'History for new windows',
-        help: 'Lines of scrollback every window created from now on keeps (set-option -g history-limit).',
-        kind: 'range',
-        scope: 'tmux',
-        min: HISTORY_MIN,
-        max: HISTORY_MAX,
-        step: 1,
-        unit: 'lines',
-        read: (deps) => { watch(deps); const i = info(deps); return i && Number.isFinite(i.global) ? i.global : null; },
-        write: (deps, v) => {
-          if (info(deps)?.global === v) return true;
-          const m = mOf(deps);
-          if (typeof m?.setDefaultHistoryLimit !== 'function') return false;
-          m.setDefaultHistoryLimit(v);
-          return sentHistory(deps);
-        },
-        applies: historyApplies,
-      },
-      {
-        id: 'tmux.persistHistory',
-        label: 'Save the history default for future tmux servers',
-        help: 'Writes set -g history-limit into the tmux config file.',
-        kind: 'action',
-        scope: 'tmux',
-        applies: historyApplies,
-        // The page's form passes the number typed there (ctx.limit); a host saves the
-        // default in force.
-        run: (deps, _value, ctx) => {
-          const m = mOf(deps);
-          const limit = Number.isFinite(ctx?.limit) ? ctx.limit : info(deps)?.global;
-          if (typeof m?.persistDefaultHistoryLimit !== 'function' || !Number.isFinite(limit)) return false;
-          m.persistDefaultHistoryLimit(limit);
-          return sentHistory(deps);
-        },
-      },
     ];
   },
 });

@@ -148,10 +148,22 @@ const setSidebar = (collapsed, overlay) => page.evaluate(([c, o]) => {
 
   await shot('scrollback-menu', async () => {
     await goTo('server'); // a rolling log, so the gauge has something to show
-    await setTools(true); await sleep(400);   // ⛁ is one of the tools folded behind ⋯
-    await page.locator('webtmux-toolbar').getByLabel('Scrollback buffer').click();
+    await setTools(true); await sleep(400);   // the scrollback settings are in the mouse & text menu, behind ⋯
+    await page.locator('webtmux-toolbar').getByLabel('Mouse capture').click();
+    await sleep(600);
+    await page.locator('webtmux-toolbar').locator('button[data-scrollback]').click();
     await sleep(1800);
-    await menuShot('scrollback-menu', 'button[aria-label="Scrollback buffer"]', '.save-menu');
+    // The form is a surface of its own: the clip is its panel, annotated at the menu's button.
+    const btn = await rectOf(page, 'webtmux-toolbar', '.mouse-wrap .tbtn');
+    const panel = await page.evaluate(() => {
+      const r = document.querySelector('[data-wt-toolform]').shadowRoot.querySelector('.panel').getBoundingClientRect();
+      return { x: r.left, y: r.top, width: r.width, height: r.height };
+    });
+    await annotate(page, [{ rect: btn, arrow: 'none' }]);
+    const x = Math.max(0, Math.min(btn.x, panel.x) - 12);
+    const right = Math.min(1600, Math.max(btn.x + btn.width, panel.x + panel.width) + 12);
+    await page.screenshot({ ...jpg('scrollback-menu'), clip: { x, y: 0, width: right - x, height: panel.y + panel.height + 12 } });
+    await clearAnnotations(page);
     await page.keyboard.press('Escape'); await page.mouse.click(300, 600); await sleep(600);
     await setTools(false);
     await goTo('editor');

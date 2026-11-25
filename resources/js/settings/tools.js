@@ -19,7 +19,7 @@
 // Each tool runs the same function from either surface (the tray's buttons call
 // settings.run(id)), so a tap in the host's menu and a click in the page are one path.
 //
-// FORMS (`form`): find, the split chooser, Save Buffer, Transfer Files, the scrollback buffer and
+// FORMS (`form`): find, the split chooser, Save Buffer, Transfer Files and
 // the clear question. In a page that draws its tray they hang from the tray as always
 // (desktop: unchanged). Where a host lists the tools (`tools` in its hostSettings,
 // toolbar.js `formsAlone`) the tray never opens: the form is shown ALONE, as its own
@@ -208,18 +208,6 @@ export const TOOLS = Object.freeze([
       run: saveForm('transfer', 'transfer'),
     },
     {
-      id: 'tools.history', label: 'Scrollback buffer…', kind: 'action', scope: 'device', symbol: 'clock.arrow.circlepath',
-      form: 'history',
-      on: (deps) => !!(tbOf(deps)?.historyOpen && (tbOf(deps)?.toolsOpen || alone(tbOf(deps)))),
-      help: "The focused window's history size, its default, and clearing it.",
-      run: call((deps) => {
-        const tb = tbOf(deps);
-        if (typeof tb?._toggleHistoryMenu !== 'function') return false;
-        if (!tb.historyOpen) makeRoom(tb, 'history');
-        tb._toggleHistoryMenu();
-      }),
-    },
-    {
       id: 'tools.togglePreview', kind: 'action', scope: 'shared',
       hostControl: 'pinned',
       symbol: (deps) => (tbOf(deps)?.previewHidden ? 'eye' : 'eye.slash'),
@@ -309,12 +297,12 @@ export const SURFACES = Object.freeze({
   // The toolbar's "⋯" tray, left to right (components/toolbar.js `_trayItem`).
   tray: Object.freeze([
     'tools.shortcuts', 'tray.recent', 'tools.find', 'tray.findMarks', 'tools.split', 'tools.expose', 'tools.workQueue',
-    'tools.reader', 'tools.saveBuffer', 'tools.transfer', 'tools.history', 'tray.mouse', 'tools.togglePreview', 'tools.pinnedBar',
+    'tools.reader', 'tools.saveBuffer', 'tools.transfer', 'tray.mouse', 'tools.togglePreview', 'tools.pinnedBar',
   ]),
   // A native host's tools menu: the registry's `tools` group, top to bottom.
   host: Object.freeze([
     'tools.shortcuts', 'tools.find', 'tools.split', 'tools.expose', 'tools.workQueue', 'tools.reader',
-    'tools.saveBuffer', 'tools.transfer', 'tools.history', 'tools.togglePreview', 'tools.pinnedBar', 'tools.clearRecents',
+    'tools.saveBuffer', 'tools.transfer', 'tools.togglePreview', 'tools.pinnedBar', 'tools.clearRecents',
   ]),
 });
 

@@ -1,4 +1,4 @@
-// The terminal's settings: who gets a click+drag and the scroll wheel (the shared
+// The terminal's settings (and its Scrollback section): who gets a click+drag and the scroll wheel (the shared
 // store's `renderer` section, every browser on this tmux server), and how this
 // view profile draws the text — theme, size, weight, letter spacing, font (the
 // profile's `look` section through look-storage.js: font-size.js for why) — plus the WebGL renderer (shared; read once
@@ -23,6 +23,8 @@ import {
 import { CANDIDATE_FACES, loadFontFamily } from '../font-family.js';
 import { lookStorage } from '../look-storage.js';
 import { defaultScrollMode } from '../scroll-default.js';
+import { historyEntries } from './tmux.js';
+import { scrollbackHint } from '../scrollback.js';
 
 // terminal-unit.js SCROLL_MODES (not importable here: it loads xterm); a test checks
 // the two lists agree.
@@ -266,6 +268,31 @@ export const terminalGroup = Object.freeze({
           return deps?.stateStore?.patchSection?.('renderer', { webgl: v }) === true;
         },
       },
+      // SECTION "Scrollback" (a host draws it under its own heading): this window's
+      // buffer (size, fill, resizing it, clearing it — the form), then what new windows
+      // get and saving that to the tmux config.
+      {
+        id: 'terminal.scrollbackWindow',
+        section: 'Scrollback',
+        label: 'This window\u2019s scrollback\u2026',
+        help: (deps) => scrollbackHint(tbOf(deps)?.historyInfo),
+        kind: 'action',
+        scope: 'tmux',
+        symbol: 'clock.arrow.circlepath',
+        // The action shows a form of its own: a host closes its settings to let it show.
+        opensForm: true,
+        form: 'history',
+        on: (deps) => !!tbOf(deps)?.historyOpen,
+        run: (deps) => {
+          const tb = tbOf(deps);
+          if (typeof tb?._toggleHistoryMenu !== 'function') return false;
+          // Alone, every other form closes first (one surface at a time).
+          tb.closeToolForms?.('history');
+          tb._toggleHistoryMenu();
+          return true;
+        },
+      },
+      ...historyEntries(env),
     ];
   },
 });

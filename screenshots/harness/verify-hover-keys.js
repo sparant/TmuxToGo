@@ -100,10 +100,10 @@ async function main() {
   await go(editor); await sleep(1500);
 
   // ---- 3. focus left on a toolbar button --------------------------------------
-  await page.locator('webtmux-toolbar').getByLabel('Scrollback buffer').click(); await sleep(600);
+  await page.locator('webtmux-toolbar').getByLabel('Mouse capture').click(); await sleep(600);
   await page.mouse.click(800, 600); await sleep(600);              // the backdrop closes it
   await page.evaluate(() => document.querySelector('webtmux-toolbar').shadowRoot
-    .querySelector('button[aria-label="Scrollback buffer"]').focus());
+    .querySelector('button[aria-label^="Mouse capture"]').focus());
   const focusHost = await page.evaluate(() => document.activeElement?.tagName);
   await page.mouse.move(tab.x, tab.y);
   await waitDrawn();

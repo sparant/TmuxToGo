@@ -1,5 +1,5 @@
-// Verification driver for the scrollback-buffer control: the toolbar's ⛁
-// dropdown now shows how big a window's buffer is and how much of it is used,
+// Verification driver for the scrollback settings (Settings > Terminal > Scrollback: the
+// "Mouse capture & text" menu's row opens a form of its own) — the form shows how big a window's buffer is and how much of it is used,
 // and can set the default for new windows, rebuild an existing window at a new
 // size, and clear it.
 //
@@ -45,9 +45,11 @@ function check(name, ok, detail = '') {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? ' — ' + detail : ''}`);
 }
 
+// `rr` is the form's own layer while it is shown (tool-form.js), else the toolbar's root.
 const toolbar = (fn, arg) => page.evaluate(([f, a]) => {
   const node = document.querySelector('webtmux-toolbar');
-  return eval(f)(node, node.shadowRoot, a);
+  const rr = node._formSheet?.open && node._formSheet.root ? node._formSheet.root : node.shadowRoot;
+  return eval(f)(node, rr, a);
 }, [fn.toString(), arg]);
 const mgr = (fn, arg) => page.evaluate(([f, a]) => eval(f)(window.splitManager, a), [fn.toString(), arg]);
 
@@ -62,13 +64,18 @@ const paneRows = (win) => tmux('list-panes', '-t', win, '-F',
 async function openMenu() {
   const open = await toolbar((n, rr) => !!rr.querySelector('.save-menu.hist'));
   if (!open) {
-    await toolbar((n, rr) => rr.querySelector('button[aria-label="Scrollback buffer"]').click());
+    // The way a person gets there: ⋯, the mouse & text menu, its Scrollback row.
+    await page.evaluate(() => { const n = document.querySelector('webtmux-toolbar'); if (!n.toolsOpen) n._toggleTools(); });
+    await sleep(400);
+    await page.evaluate(() => document.querySelector('webtmux-toolbar').shadowRoot.querySelector('.mouse-wrap .tbtn').click());
+    await sleep(400);
+    await page.evaluate(() => document.querySelector('webtmux-toolbar').shadowRoot.querySelector('button[data-scrollback]').click());
   }
   await sleep(600);
 }
 
 async function closeMenu() {
-  await toolbar((n, rr) => { rr.querySelector('.save-backdrop')?.click(); });
+  await toolbar((n) => { n._dismissForm('history'); });
   await sleep(300);
 }
 

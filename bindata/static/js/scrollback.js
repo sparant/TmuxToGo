@@ -74,6 +74,14 @@ export function formatBytes(n) {
 // commonest way to get there is to resize a window while something is running in
 // one of its panes. Reporting the largest (or the first) would hide exactly the
 // pane that is about to lose lines.
+// One line for a settings row about this window's scrollback: what it holds out of what
+// it keeps, or what it is for while the report has not come yet.
+export function scrollbackHint(info) {
+  const use = windowUsage(info?.panes);
+  if (!use.panes) return 'How full this window\u2019s history is; resize it or clear it.';
+  return `Holds ${formatLines(use.size)} of ${formatLines(use.limit)} lines${use.full ? ' \u2014 full' : ''}. Resize it or clear it.`;
+}
+
 export function windowUsage(panes) {
   const list = Array.isArray(panes) ? panes : [];
   if (!list.length) return { panes: 0, limit: 0, size: 0, bytes: 0, pct: 0, mixed: false, full: false };

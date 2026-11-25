@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createSettings } from '../resources/js/settings-registry.js';
+import { historyEntries, tmuxWatcher } from '../resources/js/settings/tmux.js';
 import { terminalGroup, SCROLL_MODES, FONT_OTHER, installedFaces } from '../resources/js/settings/terminal.js';
 import { MOUSE_MODES } from '../resources/js/mouse-mode.js';
 import { FONT_SIZE_KEY, FONT_SIZE_MIN, FONT_SIZE_MAX, FONT_SIZE_DEFAULT, saveFontSize } from '../resources/js/font-size.js';
@@ -52,9 +53,18 @@ const make = ({ store = {}, storage = {}, probe = PROBE, win = {} } = {}) => {
   return { stateStore, st, manager, s: createSettings({ groups: [group], deps: { stateStore, manager } }) };
 };
 
-test('the eleven entries: ids, kinds, scopes, limits', () => {
+test('the eleven entries, then the Scrollback section: ids, kinds, scopes, limits', () => {
   const { s } = make();
   const e = s.snapshot().entries;
+  // Settings > Terminal > Scrollback: this window's form, the default for new windows, saving it.
+  assert.deepEqual(e.slice(11).map((x) => [x.id, x.kind, x.scope, x.section]), [
+    ['terminal.scrollbackWindow', 'action', 'tmux', 'Scrollback'],
+    ['terminal.historyLimit', 'range', 'tmux', 'Scrollback'],
+    ['terminal.persistHistory', 'action', 'tmux', 'Scrollback'],
+  ]);
+  assert.equal(e.slice(0, 11).some((x) => 'section' in x), false, 'the rest of the group has no heading');
+  assert.equal(e[11].opensForm, true, 'a host closes its settings to let the form show');
+  e.length = 11;
   assert.deepEqual(e.map((x) => [x.id, x.kind, x.scope]), [
     ['terminal.mouseMode', 'choice', 'shared'], ['terminal.scrollMode', 'choice', 'shared'], ['terminal.appearance', 'choice', 'device'],
     ['terminal.darkTheme', 'choice', 'device'], ['terminal.lightTheme', 'choice', 'device'],
@@ -80,7 +90,7 @@ test("the scroll modes are terminal-unit.js's list", () => {
 test('defaults as the page reads them', () => {
   const { s } = make();
   assert.deepEqual(s.snapshot().entries.map((x) => x.value),
-    ['adaptive-probe', 'adaptive-probe', 'system', 'soft', 'cream', FONT_SIZE_DEFAULT, 'regular', 0, '', '', false]);
+    ['adaptive-probe', 'adaptive-probe', 'system', 'soft', 'cream', FONT_SIZE_DEFAULT, 'regular', 0, '', '', false, null, null, null]);
   assert.equal(make({ win: { webtmux_webgl: true } }).s.get('terminal.webgl'), true, "the server's --enable-webgl seeds it");
   assert.equal(make({ store: { renderer: { webgl: false } }, win: { webtmux_webgl: true } }).s.get('terminal.webgl'), false, 'a stored choice wins');
 });
@@ -164,4 +174,30 @@ test("the menu's controls write only through the registry (one code path); the s
   const sm = readFileSync(new URL('../resources/js/split-manager.js', import.meta.url), 'utf8');
   assert.equal((sm.match(/settings\.notify\(\)/g) || []).length >= 3, true, 'setFontSize, setFontFamily and the look notify');
   assert.ok(sm.includes("settings.set('terminal.fontSize'"), 'the size chords go through the registry');
+});
+
+test('the scrollback row opens the form (one at a time, again closes it) and says how full the window is', () => {
+  const { s, manager } = make();
+  const tb = manager.toolbar;
+  const log = [];
+  tb.historyOpen = false;
+  tb.closeToolForms = (except) => log.push(`close-others ${except}`);
+  tb._toggleHistoryMenu = () => { tb.historyOpen = !tb.historyOpen; log.push(`history ${tb.historyOpen}`); };
+  assert.match(s.entry('terminal.scrollbackWindow').help, /How full this window/, 'before the report: what it is for');
+  assert.equal(s.entry('terminal.scrollbackWindow').on, false);
+  assert.equal(s.run('terminal.scrollbackWindow'), true);
+  assert.deepEqual(log, ['close-others history', 'history true']);
+  assert.equal(s.entry('terminal.scrollbackWindow').on, true);
+  tb.historyInfo = { panes: [{ size: 1500, limit: 2000, bytes: 1 }] };
+  assert.match(s.entry('terminal.scrollbackWindow').help, /Holds 1,500 of 2,000 lines/);
+  assert.equal(s.run('terminal.scrollbackWindow'), true);
+  assert.equal(tb.historyOpen, false, 'again closes it');
+});
+
+test('the scrollback button is gone from the tools; the form is reached from the Terminal settings', () => {
+  const src = readFileSync(new URL('../resources/js/components/toolbar.js', import.meta.url), 'utf8');
+  assert.equal(src.includes("'tools.history'"), false);
+  assert.equal(src.includes('aria-label="Scrollback buffer"'), false);
+  assert.ok(src.includes("settings.run('terminal.scrollbackWindow')"), 'the mouse & text menu has the row');
+  assert.ok(src.includes("this._hostsGroup('terminal') ? '' : html`<div class=\"save-sep\">"), "a host that draws Terminal draws the new-windows rows");
 });

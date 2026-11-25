@@ -50,7 +50,7 @@ import {
 } from '../save-scope.js';
 import {
   HISTORY_PRESETS, parseLimit, formatLines, formatBytes, windowUsage, resizePlan,
-  configFileHint, workName,
+  configFileHint, workName, scrollbackHint,
 } from '../scrollback.js';
 import {
   THERE, TRANSFER_BLURB, UPLOAD_TITLE, DOWNLOAD_TITLE,
@@ -172,41 +172,6 @@ const SPLIT_TIP = [
 // because that is what makes a rectangle a window. Drawn rather than typed so it
 // doesn't depend on a font having a usable glyph — the same lesson as the
 // renderer's system-font fallback.
-// The scrollback button's hover hint. It leads with the fact the control exists
-// to expose — a pane's buffer size is fixed when the pane is made — because that
-// is the thing a person has no way to discover from the terminal in front of them.
-const SCROLLBACK_TIP = [
-  'Scrollback buffer — how many lines this window keeps, and how many it is holding.',
-  '',
-  'tmux fixes a pane\'s buffer size when the pane is created, so raising the limit',
-  'only affects NEW windows. Resizing one that already exists means rebuilding its',
-  'panes, which restarts them (the scrollback comes along). Both are in here, kept',
-  'apart \u2014 plus saving the default into your tmux config, so it survives a restart.',
-  '',
-  'Click for this window\'s sizes, resizing, and the default for new windows.',
-].join('\n');
-
-// The scrollback button's icon: a buffer with a fill level.
-//
-// Drawn rather than typed, for the reason the Exposé icon is — a glyph that
-// depends on the system font having it is a glyph that renders as a box on
-// somebody's machine. A container filled from the bottom says "how much of it is
-// used", which is the question this control exists to answer; the lines inside
-// the fill say the contents are text.
-function bufferIcon() {
-  return html`
-    <svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true" focusable="false">
-      <rect x="3.2" y="2.2" width="13.6" height="15.6" rx="1.8"
-            fill="none" stroke="currentColor" stroke-width="1.3"></rect>
-      <path d="M3.2 9.4 h13.6 V16 a1.8 1.8 0 0 1 -1.8 1.8 H5 a1.8 1.8 0 0 1 -1.8 -1.8 Z"
-            fill="currentColor" opacity="0.28"></path>
-      <g stroke="currentColor" stroke-width="1.1" stroke-linecap="round" opacity="0.85">
-        <line x1="6" y1="11.6" x2="14" y2="11.6"></line>
-        <line x1="6" y1="14" x2="11.6" y2="14"></line>
-      </g>
-    </svg>`;
-}
-
 function workQueueIcon() {
   return html`
     <svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true" focusable="false">
@@ -429,7 +394,7 @@ class WebtmuxToolbar extends LitElement {
     // The window (and session) of the split view under the pointer: its tab glows.
     paneWindow: { type: String },
     paneSession: { type: String },
-    // Scrollback-buffer dropdown: whether it's open, the server's last report
+    // Scrollback form (Settings > Terminal > Scrollback): whether it's open, the server's last report
     // (a tmux.HistoryReport plus an action outcome — see webtty/history.go), the
     // transient banner under it, and the pending "this rebuilds panes" question.
     // The report is what makes a pane's ACTUAL capacity visible, as opposed to
@@ -497,7 +462,7 @@ class WebtmuxToolbar extends LitElement {
     // "Pinned bar position" (tools.pinnedBar); its ▾ menu below.
     pinnedBarEdge: { type: String },
     pinnedBarMenuOpen: { type: Boolean },
-    // The folded tools (split, Exposé, reader, save buffer, transfer files, scrollback, mouse,
+    // The folded tools (split, Exposé, reader, save buffer, transfer files, mouse,
     // preview add) are on the toolbar. Folded away by default, every time the page
     // loads: on a laptop the room is the recents strip's.
     toolsOpen: { type: Boolean },
@@ -2056,7 +2021,7 @@ class WebtmuxToolbar extends LitElement {
     this.uploadOverwrite = false; // may an upload replace what is already there?
     this._xferDest = null;       // typed upload destination; null = use the prefill
     this._xferSrc = null;        // typed download source; null = untouched
-    this.historyOpen = false;    // scrollback-buffer dropdown open?
+    this.historyOpen = false;    // scrollback form open?
     this.findOpen = false;
     this.findMenuOpen = false;
     this._findDismissed = false;
@@ -2236,7 +2201,20 @@ class WebtmuxToolbar extends LitElement {
         ${this._textStyleRows()}
         ${this._fontFamilyRows()}
         ${this._profileRows()}
+        ${this._scrollbackRows()}
       </div>
+    `;
+  }
+
+  // Settings > Terminal > Scrollback: one row that opens the form (usage of this
+  // window, resizing it, the default for new windows, clearing it).
+  _scrollbackRows() {
+    return html`
+      <div class="mtitle">Scrollback:</div>
+      <button class="mitem" data-scrollback @click=${() => { this.mouseMenuOpen = false; settings.run('terminal.scrollbackWindow'); }}>
+        <span class="mark"></span>
+        <span class="mtext"><b>This window's scrollback…</b><span class="mhint">${scrollbackHint(this.historyInfo)}</span></span>
+      </button>
     `;
   }
 
@@ -2841,8 +2819,8 @@ class WebtmuxToolbar extends LitElement {
     const parsed = parseLimit(this._defaultValue());
     if (!parsed.ok) { this.historyStatus = { state: 'err', text: parsed.error }; return; }
     this.historyConfirm = null;
-    // Through the settings registry (settings/tmux.js tmux.historyLimit).
-    settings.set('tmux.historyLimit', parsed.value);
+    // Through the settings registry (settings/tmux.js historyEntries: terminal.historyLimit).
+    settings.set('terminal.historyLimit', parsed.value);
   }
 
   // …and make it stick across tmux restarts, by writing the config file. Reads the
@@ -2852,8 +2830,8 @@ class WebtmuxToolbar extends LitElement {
     const parsed = parseLimit(this._defaultValue());
     if (!parsed.ok) { this.historyStatus = { state: 'err', text: parsed.error }; return; }
     this.historyConfirm = null;
-    // tmux.persistHistory, with the number typed here.
-    settings.run('tmux.persistHistory', undefined, { limit: parsed.value });
+    // terminal.persistHistory, with the number typed here.
+    settings.run('terminal.persistHistory', undefined, { limit: parsed.value });
   }
 
   // Ask to rebuild. Never acts on the click: a rebuild kills what is running and
@@ -2944,14 +2922,7 @@ class WebtmuxToolbar extends LitElement {
     `;
   }
 
-  _historyMenu() {
-    return html`
-      <div class="save-backdrop" @click=${() => this._closeHistoryMenu()}></div>
-      <div class="save-menu hist" @click=${(e) => e.stopPropagation()}>${this._historyBody()}</div>
-    `;
-  }
-
-  // The scrollback form's contents: in the tray's dropdown, or alone (_formBody).
+  // The scrollback form's contents, in the form surface (_formBody): Settings > Terminal > Scrollback.
   _historyBody() {
     const info = this.historyInfo;
     const confirm = this.historyConfirm;
@@ -2985,7 +2956,7 @@ class WebtmuxToolbar extends LitElement {
             so this rebuilds the panes: the shells restart in place and the current
             scrollback is lost. Anything still running is killed.</div>
 
-          ${this._hostsGroup('tmux') ? '' : html`<div class="save-sep"></div>
+          ${this._hostsGroup('terminal') ? '' : html`<div class="save-sep"></div>
           <div class="save-label">New windows</div>
           <div class="save-row">
             <input
@@ -3159,11 +3130,12 @@ class WebtmuxToolbar extends LitElement {
   _sheetForm() {
     // A host's status button (status in hostControls): the connection, shown alone.
     if (this.linkMenuOpen && this._hostedStatus) return 'status';
+    // The scrollback form is a setting (Terminal), opened from the settings, never from the tray.
+    if (this.historyOpen) return 'history';
     if (!this._formSheets) return null;
     const shown = this.toolsOpen || this.formsAlone;
     if (!shown) return null;
     if (this.saveOpen) return this.saveMode === 'transfer' ? 'transfer' : 'save';
-    if (this.historyOpen) return 'history';
     if (this.splitMenuOpen) return 'split';
     if (this.pinnedBarMenuOpen) return 'pinbar';
     if (this.formsAlone && this.clearAsk) return 'clear';
@@ -3206,7 +3178,8 @@ class WebtmuxToolbar extends LitElement {
   _formTitle(key) {
     if (key === 'status') return 'Status';
     if (key === 'pinbar') return 'Pinned bar position';
-    const id = { save: 'tools.saveBuffer', transfer: 'tools.transfer', history: 'tools.history', split: 'tools.split', find: 'tools.find', clear: 'tools.clearRecents' }[key];
+    const id = { save: 'tools.saveBuffer', transfer: 'tools.transfer', split: 'tools.split', find: 'tools.find', clear: 'tools.clearRecents' }[key];
+    if (key === 'history') return 'Scrollback';
     const l = toolDef(id)?.label;
     return String(typeof l === 'string' ? l : key).replace(/…$/, '');
   }
@@ -3246,8 +3219,9 @@ class WebtmuxToolbar extends LitElement {
     // The hosted status hangs from the toolbar row's right end, where the hidden gear's
     // menu hung: a popup there where the area is wide, a sheet where it is narrow.
     const anchor = key === 'status' && this._hostedStatus ? this._rowEndAnchor()
+      : key === 'history' ? this.renderRoot?.querySelector('.mouse-wrap .tbtn') || null
       : this.formsAlone ? null : this.renderRoot?.querySelector(`[data-tool="${{
-        save: 'tools.saveBuffer', transfer: 'tools.transfer', history: 'tools.history', split: 'tools.split', pinbar: 'tools.pinnedBar',
+        save: 'tools.saveBuffer', transfer: 'tools.transfer', split: 'tools.split', pinbar: 'tools.pinnedBar',
       }[key] || ''}"]`) || null;
     this._formSheet.show({
       key,
@@ -4161,7 +4135,6 @@ class WebtmuxToolbar extends LitElement {
       this.mouseMenuOpen = false;
       this.labelMenuOpen = false;
       if (this.saveOpen) { this.saveOpen = false; this.saveStatus = null; }
-      if (this.historyOpen) this.historyOpen = false;
     }
   }
 
@@ -4251,7 +4224,8 @@ class WebtmuxToolbar extends LitElement {
   // 'toolbar' — the recents options' rows; 'tools' — the ⋯ button (its menu runs the
   // tools; command('toggleTools') still puts the tray out); 'terminal' — the "Mouse
   // capture & text" tool, which holds nothing but the terminal's settings; 'tmux' —
-  // the status menu's three tmux rows and the scrollback form's "New windows" rows.
+  // the status menu's three tmux rows; 'terminal' — the mouse & text menu, and the scrollback
+  // form's "New windows" rows.
   _hostsGroup(id) {
     return Array.isArray(this.hostSettings) && this.hostSettings.includes(id);
   }
@@ -4676,13 +4650,13 @@ class WebtmuxToolbar extends LitElement {
     }
   }
 
-  // The save and scrollback dropdowns hang right-aligned under their buttons. In the
+  // The save dropdown hangs right-aligned under its button. In the
   // tray on a narrow screen (a phone; a host's tools menu opens them with the tray)
   // the button can sit far enough from the right edge that the panel would run off
   // the LEFT edge: nudge it right just enough to stay on screen. Untouched when it
   // fits, which is every desktop width.
   _keepMenusOnScreen() {
-    if (!this.saveOpen && !this.historyOpen) return;
+    if (!this.saveOpen) return;
     for (const el of this.renderRoot?.querySelectorAll?.('.save-menu') || []) {
       el.style.right = '';
       const r = el.getBoundingClientRect();
@@ -4821,19 +4795,6 @@ class WebtmuxToolbar extends LitElement {
           ` : ''}
         </div>`;
       }
-      case 'tools.history':
-        return html`
-        <div class="save-wrap">
-          <button
-            data-tool="tools.history"
-            class="tbtn icon ${this.historyOpen ? 'on' : ''}"
-            aria-label="Scrollback buffer"
-            @mouseenter=${(e) => this._tipEnter(e, SCROLLBACK_TIP)}
-            @mouseleave=${() => this._tipLeave()}
-            @click=${() => { this._tipLeave(); settings.run('tools.history'); }}
-          >${bufferIcon()}</button>
-          ${this.historyOpen && !this._formSheets ? this._historyMenu() : ''}
-        </div>`;
       case 'tray.mouse':
         if (this._hostsGroup('terminal')) return '';
         return html`<div class="mouse-wrap">
@@ -4843,7 +4804,7 @@ class WebtmuxToolbar extends LitElement {
             @mouseenter=${(e) => this._tipEnter(e, mouseCaptureTooltip(
               normalizeMouse(this.mouseMode), normalizeScroll(this.scrollMode), this.fontSize, this._fontLabel(this.fontFamily)))}
             @mouseleave=${() => this._tipLeave()}
-            @click=${() => { this._tipLeave(); this.mouseMenuOpen = !this.mouseMenuOpen; }}
+            @click=${() => { this._tipLeave(); this.mouseMenuOpen = !this.mouseMenuOpen; if (this.mouseMenuOpen) this.manager?.requestHistoryInfo?.(); }}
           >🖱 ${modeName(MOUSE_META, normalizeMouse(this.mouseMode))}/${modeName(SCROLL_META, normalizeScroll(this.scrollMode))} ▾</button>
           ${this.mouseMenuOpen ? this._mouseMenu() : ''}
         </div>`;
@@ -5384,7 +5345,7 @@ class WebtmuxToolbar extends LitElement {
         class="tbtn fold ${this.toolsOpen ? 'on' : ''}"
         aria-label=${this.toolsOpen ? 'Fold the tools away' : 'More tools'}
         aria-expanded=${this.toolsOpen ? 'true' : 'false'}
-        @mouseenter=${(e) => this._tipEnter(e, `${this.toolsOpen ? 'Fold the tools away' : 'More tools'} — the keyboard shortcuts, the recents strip's options, find in the scrollback, split, Exposé, the scrollback reader, save buffer, transfer files, scrollback size, mouse & text, and showing or hiding pinned windows.\n\n`
+        @mouseenter=${(e) => this._tipEnter(e, `${this.toolsOpen ? 'Fold the tools away' : 'More tools'} — the keyboard shortcuts, the recents strip's options, find in the scrollback, split, Exposé, the scrollback reader, save buffer, transfer files, mouse & text (and the scrollback settings), and showing or hiding pinned windows.\n\n`
           + 'Folded, the recents strip has their room.\n\n'
           + `Click to ${this.toolsOpen ? 'fold them away' : 'show them'} · split from the keyboard: ${chord('V')} · find: ${chord('S')}`)}
         @mouseleave=${() => this._tipLeave()}
