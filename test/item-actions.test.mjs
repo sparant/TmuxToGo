@@ -6,7 +6,7 @@
 //     node --test test/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { orderActions, tileActions, barActions, BAR_EDGE_ORDER, TOUCH_MEDIA, TOUCH_TARGET } from '../resources/js/item-actions.js';
+import { orderActions, tileActions, barActions, BAR_EDGE_ORDER, TOUCH_MEDIA, TOUCH_TARGET, headerX } from '../resources/js/item-actions.js';
 import { tileControls } from '../resources/js/preview-slots.js';
 
 const run = () => {};
@@ -95,4 +95,14 @@ test("the pinned bar's menu offers Reset bar size only while the size is not the
   const out = barActions({ edge: 'bottom', sizeChanged: true }, act);
   assert.deepEqual(out.map((a) => a.key), ['edge-top', 'edge-bottom', 'edge-left', 'edge-right', 'size-reset', 'hide']);
   assert.equal(out[1].checked, true);
+});
+
+test("the menu's header x dismisses, or closes the item when it says so (item 157)", () => {
+  assert.deepEqual(headerX(null), { label: 'Close', run: null });
+  assert.deepEqual(headerX({ label: 'Close this view' }), { label: 'Close', run: null }, 'no run: a plain dismiss');
+  const run = () => 'closed';
+  const x = headerX({ label: 'Close this view', run });
+  assert.equal(x.label, 'Close this view');
+  assert.equal(x.run, run);
+  assert.equal(headerX({ run }).label, 'Close');
 });

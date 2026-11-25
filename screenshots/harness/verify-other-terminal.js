@@ -27,13 +27,14 @@
 //
 // Part C — closing one of the two by hand (worklist item 157; each browser, no view applied,
 // so the page does it itself; with a view it is the app's intent, test/view-apply.test.mjs):
-//   • side by side, both region heads offer "Close this view";
-//   • the other one's head closes it: the other terminal goes off (state on false), the main
+//   • side by side, each view's touch menu ("⋯") has no "Close this view" row: its header ×
+//     is labelled "Close this view" and closes that view;
+//   • the other one's menu × closes it: the other terminal goes off (state on false), the main
 //     terminal is alone on screen and keeps its window, the other is parked, no socket made;
-//   • on again, the main one's head closes it: the other terminal goes off and the main
+//   • on again, the main one's menu × closes it: the other terminal goes off and the main
 //     terminal now shows the window the other showed (the parked other takes the main's);
 //   • on again, ⌃⌥X closes the focused (other) one the same way;
-//   • with one view drawn (off) no head offers close.
+//   • with one view drawn (off) no head offers close (a menu's × only dismisses).
 // BREAK=close serves split-manager.js with the head's close of a live view doing nothing and
 // no promote: part C must fail.
 //
@@ -361,14 +362,28 @@ async function partC(browser, name, errors) {
     }), 15000);
     await sleep(600);   // the heads are painted on the next frame
   };
-  // The head's own "Close this view" (the touch menu's row and the ✕ run the same action).
-  const closeByHead = (i) => page.evaluate((i) => {
-    const head = window.splitManager.units[i].head;
-    const a = head._actionList().find((x) => x.key === 'close');
-    if (!a) return false;
-    a.run();
-    return true;
-  }, i);
+  // The view's touch menu: open it from its "⋯" and tap the header × (labelled "Close this
+  // view"). False when the menu has a close row, or its × is a plain dismiss.
+  const closeByHead = async (i) => {
+    const r = await page.evaluate((i) => {
+      const head = window.splitManager.units[i].head;
+      const more = head.renderRoot.querySelector('.wt-more');
+      if (!more) return { ok: false, why: 'no menu button' };
+      more.click();
+      const layer = head._itemMenu?.layer;
+      const root = layer?.shadowRoot;
+      const x = root?.querySelector('.panel .head .close');
+      const rows = [...(root?.querySelectorAll('.rows .item') || [])].map((b) => b.textContent.trim());
+      if (!x) return { ok: false, why: 'no menu', rows };
+      const label = x.getAttribute('aria-label');
+      if (rows.some((t) => /Close this view/.test(t))) return { ok: false, why: 'a close row', rows };
+      if (label !== 'Close this view') return { ok: false, why: `x labelled ${label}`, rows };
+      x.click();
+      return { ok: true, rows };
+    }, i);
+    if (!r.ok) console.log(`      menu: ${JSON.stringify(r)}`);
+    return r.ok;
+  };
   const offAlone = async (why) => {
     const s = await stateUntil(page, (st) => st.otherTerminal?.on === false, 5000);
     check(`${why}: the other terminal is off (state)`, s?.otherTerminal?.on === false, JSON.stringify(s?.otherTerminal));
@@ -386,7 +401,7 @@ async function partC(browser, name, errors) {
   const ow = L.units[1].win;
   await keepWs(page);
   const made = L.wsMade;
-  check("the other one's head offers and runs close", await closeByHead(1));
+  check("the other one's menu: no close row, its × closes the view", await closeByHead(1));
   L = await offAlone('the other closed');
   check('the other closed: the main terminal keeps its window', L.units[0].win === mw, JSON.stringify({ main: L.units[0].win, mw }));
   check('the other closed: no socket made or replaced', L.wsMade === made && L.sameWs, JSON.stringify({ made, now: L.wsMade, same: L.sameWs }));
@@ -396,7 +411,7 @@ async function partC(browser, name, errors) {
   await on();
   const ow2 = await otherWin(page);
   check('on again: the other terminal shows the window it had', ow2 === ow, JSON.stringify({ ow, ow2 }));
-  check("the main one's head offers and runs close", await closeByHead(0));
+  check("the main one's menu: no close row, its × closes the view", await closeByHead(0));
   await offAlone('the main closed');
   const promoted = await until(async () => ((await mainWin(page)) === ow2 ? ow2 : null), 8000);
   check('the main closed: the main terminal now shows the window the other showed', promoted === ow2,
