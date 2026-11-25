@@ -50,7 +50,7 @@ import {
 } from '../save-scope.js';
 import {
   HISTORY_PRESETS, parseLimit, formatLines, formatBytes, windowUsage, resizePlan,
-  configFileHint, workName, scrollbackHint,
+  configFileHint, workName, scrollbackHint, focusedWindow, windowTag, windowLimit,
 } from '../scrollback.js';
 import {
   THERE, TRANSFER_BLURB, UPLOAD_TITLE, DOWNLOAD_TITLE,
@@ -2807,7 +2807,26 @@ class WebtmuxToolbar extends LitElement {
   // someone is halfway through typing. `null` means untouched, which is what lets
   // the current value prefill them the moment the report lands.
   _resizeValue() {
-    return this._histResize ?? String(this.historyInfo?.default ?? '');
+    // This window's own limit (its panes), not the default new windows get.
+    const own = windowLimit(this.historyInfo, focusedWindow(this.manager));
+    return this._histResize ?? String(own ?? this.historyInfo?.default ?? '');
+  }
+
+  // A size chosen in the settings: the form comes up already asking, naming what the rebuild
+  // costs; nothing happens to the window until Rebuild is pressed. True when the question is up.
+  askWindowResize(limit) {
+    if (!this.historyOpen) {
+      this.closeToolForms?.('history');
+      this.historyOpen = true;
+      this.historyStatus = null;
+      this.historyConfirm = null;
+      this._histResize = null;
+      this._histDefault = null;
+      this.manager?.requestHistoryInfo?.();
+    }
+    this._histResize = String(limit);
+    this._askResize();
+    return !!this.historyConfirm || this.historyStatus?.state === 'ok';
   }
 
   _defaultValue() {
@@ -2927,7 +2946,7 @@ class WebtmuxToolbar extends LitElement {
     const info = this.historyInfo;
     const confirm = this.historyConfirm;
     return html`
-        <div class="save-label">This window's scrollback</div>
+        <div class="save-label">Scrollback \u2014 this terminal${windowTag(focusedWindow(this.manager)) ? html` (${windowTag(focusedWindow(this.manager))})` : ''}</div>
         ${this._historyUsage()}
 
         ${this.readOnly ? html`
@@ -2936,7 +2955,7 @@ class WebtmuxToolbar extends LitElement {
             them changes nothing; resizing or clearing one would.</div>
         ` : html`
           <div class="save-sep"></div>
-          <div class="save-label">Resize this window</div>
+          <div class="save-label">Resize this terminal's scrollback</div>
           <div class="save-row">
             <input
               class="save-path"
@@ -2957,7 +2976,7 @@ class WebtmuxToolbar extends LitElement {
             scrollback is lost. Anything still running is killed.</div>
 
           ${this._hostsGroup('terminal') ? '' : html`<div class="save-sep"></div>
-          <div class="save-label">New windows</div>
+          <div class="save-label">New windows start with (tmux's own setting, for every terminal)</div>
           <div class="save-row">
             <input
               class="save-path"

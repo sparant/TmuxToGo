@@ -18,6 +18,7 @@
 // TMUX_POLL_MS, as the status menu asks on every open.
 import { HISTORY_MIN, HISTORY_MAX } from '../scrollback.js';
 
+export const NEW_WINDOWS = 'New windows (tmux\u2019s own setting, not this terminal\u2019s)';
 export const TMUX_POLL_MS = 5000;
 export const REASON_WAIT = 'Waiting for tmux';
 export const REASON_RO = 'Read-only server';
@@ -72,11 +73,11 @@ export function historyEntries(env = {}) {
   return [
       {
         id: 'terminal.historyLimit',
-        label: 'History for new windows',
-        help: 'Lines of scrollback every window created from now on keeps (set-option -g history-limit).',
+        label: 'New windows start with',
+        help: 'Lines of scrollback every new window keeps, in any terminal, from now on (tmux\u2019s own history-limit). Windows that exist keep theirs.',
         kind: 'range',
         scope: 'tmux',
-        section: 'Scrollback',
+        section: NEW_WINDOWS,
         min: HISTORY_MIN,
         max: HISTORY_MAX,
         step: 1,
@@ -93,11 +94,11 @@ export function historyEntries(env = {}) {
       },
       {
         id: 'terminal.persistHistory',
-        label: 'Save the history default for future tmux servers',
+        label: 'Save \u201cNew windows start with\u201d for future tmux servers',
         help: 'Writes set -g history-limit into the tmux config file.',
         kind: 'action',
         scope: 'tmux',
-        section: 'Scrollback',
+        section: NEW_WINDOWS,
         applies: historyApplies,
         // The page's form passes the number typed there (ctx.limit); a host saves the
         // default in force.

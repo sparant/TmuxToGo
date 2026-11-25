@@ -58,7 +58,7 @@ export const CURRENTS = Object.freeze(['expose', 'sidebar', 'preview', 'terminal
 // The page's groups, in the order a host lists them. 03–07 each add one line.
 export const GROUPS = Object.freeze([exposeGroup, sidebarGroup, previewGroup, terminalGroup, tmuxGroup, toolbarGroup, toolsGroup, profileGroup]);
 
-const DYNAMIC_FIELDS = ['label', 'help', 'options', 'min', 'max', 'step', 'symbol'];
+const DYNAMIC_FIELDS = ['label', 'help', 'section', 'options', 'min', 'max', 'step', 'symbol'];
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const sameValue = (a, b) => a === b || (Number.isNaN(a) && Number.isNaN(b));
 
@@ -103,7 +103,7 @@ function checkDef(group, def) {
   if (def.kind === 'choice' && typeof def.options !== 'function' && (!Array.isArray(def.options) || !def.options.length)) throw new Error(`${where}: a choice needs options`);
   if (def.on !== undefined && (def.kind !== 'action' || typeof def.on !== 'function')) throw new Error(`${where}: on() is for an action`);
   if (def.symbol !== undefined && typeof def.symbol !== 'function' && typeof def.symbol !== 'string') throw new Error(`${where}: a symbol is a name`);
-  if (def.section !== undefined && (typeof def.section !== 'string' || !def.section)) throw new Error(`${where}: a section is a name`);
+  if (def.section !== undefined && typeof def.section !== 'function' && (typeof def.section !== 'string' || !def.section)) throw new Error(`${where}: a section is a name`);
   if (def.present !== undefined && typeof def.present !== 'function') throw new Error(`${where}: present() is a function`);
   return def;
 }

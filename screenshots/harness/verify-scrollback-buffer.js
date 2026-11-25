@@ -141,6 +141,10 @@ async function main() {
   const limitStr = rows[0].limit.toLocaleString();
   check('the panel names the pane\'s real capacity', text.includes(limitStr),
     `tmux says ${limitStr}; panel: ${text.slice(0, 120)}`);
+  check('the form says it is per terminal and names the window', /Scrollback — this terminal \(window \d+/.test(text), text.slice(0, 100));
+  check("the resize box starts at THIS window's own limit, not the default for new windows",
+    (await toolbar((n, rr) => rr.querySelector('.save-menu.hist .save-path')?.value)).replace(/\D/g, '') === String(rows[0].limit),
+    `tmux ${rows[0].limit}`);
   check('…and how much of it is used',
     text.includes(rows.reduce((a, p) => a + p.size, 0).toLocaleString()),
     `used=${rows.map((p) => p.size).join('+')}`);
@@ -208,7 +212,7 @@ async function main() {
   check('staged a 3-pane window for the rebuild', paneRows(win).length === 3,
     paneRows(win).map((p) => p.id).join(','));
   await openMenu();
-  await typeLimit('resize this window', 50000);
+  await typeLimit('resize this terminal', 50000);
   const asked = await confirmText();
   check('resize asks before it acts', asked.length > 0, asked.slice(0, 140));
   check('…and states that the panes are rebuilt', /rebuild/i.test(asked), asked.slice(0, 140));
@@ -317,7 +321,7 @@ async function main() {
     await sleep(1500);
   }
   await reopenMenu();
-  await typeLimit('resize this window', 100000);
+  await typeLimit('resize this terminal', 100000);
   const jobAsk = await confirmText();
   check('a launched window offers to start its command again',
     /LAUNCHED-ONCE|sleep 600|started again/i.test(jobAsk), jobAsk.slice(0, 200));

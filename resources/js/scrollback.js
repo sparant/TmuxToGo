@@ -54,6 +54,32 @@ export function parseLimit(text) {
   return { ok: true, value };
 }
 
+// The tmux window the focused terminal shows: { id, index, name }, or null. A scrollback
+// is a property of THIS window (tmux fixes it per pane), so the settings name it.
+export function focusedWindow(manager) {
+  const u = manager?.focusedUnit;
+  const id = u?.layout?.activeWindowId;
+  if (!id) return null;
+  const w = (u.layout.windows || []).find((x) => x.id === id);
+  return { id, index: w?.index ?? null, name: w?.name ?? '' };
+}
+
+// "window 3: ssh", or "" when the window is not known.
+export function windowTag(win) {
+  if (!win) return '';
+  const n = win.index == null ? '' : String(win.index);
+  const name = win.name ? String(win.name) : '';
+  return n && name ? `window ${n}: ${name}` : (n ? `window ${n}` : name);
+}
+
+// The lines this window's panes keep: the smallest limit among them (the pane that drops
+// lines first), or null until tmux has reported THIS window (`info.windowId`).
+export function windowLimit(info, win) {
+  if (!info || (win && info.windowId && info.windowId !== win.id)) return null;
+  const use = windowUsage(info.panes);
+  return use.panes ? use.limit : null;
+}
+
 export function formatLines(n) {
   return Number(n || 0).toLocaleString();
 }

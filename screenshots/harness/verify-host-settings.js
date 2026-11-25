@@ -1235,9 +1235,23 @@ async function terminalDeskPart(browser, errors) {
     JSON.stringify(snap?.entries?.filter((e) => e.group === 'terminal').map((e) => [e.id, e.scope])) === JSON.stringify([
       ['terminal.mouseMode', 'shared'], ['terminal.scrollMode', 'shared'], ['terminal.appearance', 'device'], ['terminal.darkTheme', 'device'], ['terminal.lightTheme', 'device'], ['terminal.fontSize', 'device'],
       ['terminal.fontWeight', 'device'], ['terminal.letterSpacing', 'device'], ['terminal.fontFamily', 'device'], ['terminal.fontCustom', 'device'],
-      ['terminal.webgl', 'shared'], ['terminal.scrollbackWindow', 'tmux'], ['terminal.historyLimit', 'tmux'], ['terminal.persistHistory', 'tmux']])
-    && snap.entries.filter((e) => e.group === 'terminal' && e.section === 'Scrollback').length === 3 && entryIn(snap, 'terminal.scrollbackWindow')?.opensForm === true,
+      ['terminal.webgl', 'shared'], ['terminal.scrollbackLines', 'tmux'], ['terminal.scrollbackWindow', 'tmux'], ['terminal.historyLimit', 'tmux'], ['terminal.persistHistory', 'tmux']])
+    && snap.entries.filter((e) => e.group === 'terminal' && e.section).length === 4 && entryIn(snap, 'terminal.scrollbackWindow')?.opensForm === true
+    && /^Scrollback — this terminal \(window \d+: /.test(entryIn(snap, 'terminal.scrollbackLines')?.section || ''),
     JSON.stringify(snap?.entries?.filter((e) => e.group === 'terminal').map((e) => e.id)));
+  // The scrollback is THIS tmux window's: read live from tmux (its panes' history-limit), not a stored value;
+  // choosing a size only asks (the window is rebuilt after a confirmation), and no shared state is written.
+  const winId = await page.evaluate(() => window.splitManager.focusedUnit.layout.activeWindowId);
+  const paneLimit = () => Math.min(...execFileSync('tmux', ['-S', SOCK, 'list-panes', '-t', winId, '-F', '#{history_limit}'], { encoding: 'utf8' }).trim().split('\n').map(Number));
+  const live = await until(async () => { const e = entryIn(await lastSettings(page), 'terminal.scrollbackLines'); return e && e.value != null ? e : null; }, 8000);
+  check(`${label}: terminal.scrollbackLines is the focused window's own history-limit, read live from tmux`, !!live && live.value === paneLimit(), JSON.stringify({ live: live?.value, tmux: paneLimit(), win: winId }));
+  const before = JSON.stringify(await storeSection(page, 'renderer'));
+  const target = live && live.value === 50000 ? 10000 : 50000;
+  const okAsk = await cmd(page, 'setSetting', { id: 'terminal.scrollbackLines', value: target });
+  const pending = await until(() => page.evaluate(() => !!window.splitManager.toolbar.historyConfirm), 4000);
+  check(`${label}: choosing a size puts the rebuild question up and changes nothing in tmux until it is confirmed`, okAsk === true && !!pending && paneLimit() === live?.value, JSON.stringify({ okAsk, pending, tmux: paneLimit() }));
+  check(`${label}: …and writes no shared state`, JSON.stringify(await storeSection(page, 'renderer')) === before);
+  await page.evaluate(() => { window.splitManager.toolbar._dismissForm('history'); });
   const fam = await until(async () => { const e = entryIn(await lastSettings(page), 'terminal.fontFamily'); return e && e.options.length >= 2 ? e : null; }, 5000);
   check(`${label}: the font choice lists Default, System and this browser's installed faces`,
     !!fam && fam.options[0].value === '' && fam.options[1].value === 'system', JSON.stringify(fam?.options));
