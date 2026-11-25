@@ -79,14 +79,23 @@ const beats = () => page.evaluate(() => [document, ...['webtmux-toolbar', 'webtm
     name: a.animationName,
     on: (a.effect?.target?.tagName || '').toLowerCase() + (a.effect?.pseudoElement || ''),
     t: Math.round(a.currentTime % 1800),
+    start: a.startTime,
     dur: a.effect.getComputedTiming().duration,
   })));
+// "Same beat" is the property that every glow is pinned to the document timeline's origin
+// (startTime 0, see syncGlows) with the same 900 ms cycle: then they share one clock and
+// one phase at any instant. Reading wall-clock phases and comparing them is a timing flake
+// under load, so the driver waits for the pinning to settle (state, not a sleep) and
+// checks the pin itself.
 async function checkBeat(label, min) {
-  const b = await beats();
-  const ts = b.map((x) => x.t);
-  const spread = ts.length ? Math.max(...ts) - Math.min(...ts) : 0;
+  const t0 = Date.now();
+  let b = await beats();
+  while (Date.now() - t0 < 8000 && !(b.length >= min && b.every((x) => x.start === 0))) {
+    await page.waitForTimeout(50);
+    b = await beats();
+  }
   check(`${label}: ${b.length} glows on screen`, b.length >= min, JSON.stringify(b));
-  check(`…all on the same beat`, spread <= 20 && b.every((x) => x.dur === 900), `spread ${spread}ms ${JSON.stringify(b)}`);
+  check(`…all on the same beat`, b.every((x) => x.start === 0 && x.dur === 900), JSON.stringify(b));
 }
 
 async function main() {
