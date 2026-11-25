@@ -64,6 +64,7 @@ test('a missing or broken profile is the full toolbar with nothing hosted', () =
   twoFingerSwipe: false,
   tapKeyboard: false,
   appearance: null,
+  fieldKeyboard: 0,
     });
   }
   assert.equal(DEFAULT_PROFILE.toolbar, 'full');
@@ -131,7 +132,7 @@ test('hello carries the version, every command and the state the toolbar drew', 
     features: ['profileEcho', 'statusOpen', 'sidebarMode', 'overlayState', 'lastUsedOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue', 'view', 'recentsStrip', 'paneCommand', 'viewWithProfile'],
     viewProfile: { platform: 'desktop', name: 'default', key: 'desktop-default' },
     state: { copyMode: true, bufferCount: 3, sidebarOpen: true, toolsOpen: false, previewCount: 2, previewHidden: false, link: 'slow', panel: null, statusOpen: false, inputTarget: 'none', exposeOpen: false, workQueueOpen: false, lastUsedOpen: false, sidebarSection: 'all', reconnecting: false },
-    profile: { toolbar: 'full', hostControls: [], insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null, blocked: [], hostInput: false, sidebar: 'saved', pins: 'saved', toolbarPlace: 'terminals', toolbarHidden: false, panelOverlay: false, panelFull: false, hardwareKeyboard: false, twoFingerSwipe: false, tapKeyboard: false, appearance: null },
+    profile: { toolbar: 'full', hostControls: [], insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null, blocked: [], hostInput: false, sidebar: 'saved', pins: 'saved', toolbarPlace: 'terminals', toolbarHidden: false, panelOverlay: false, panelFull: false, hardwareKeyboard: false, twoFingerSwipe: false, tapKeyboard: false, appearance: null, fieldKeyboard: 0 },
     layout: null,
   });
   assert.equal(BRIDGE_VERSION, 2);
@@ -454,6 +455,7 @@ const MESSY_APPLIED = {
   twoFingerSwipe: false,
   tapKeyboard: false,
   appearance: null,
+  fieldKeyboard: 0,
 };
 
 test('blocked: valid rectangles with a size are kept, in order, at most MAX_BLOCKED', () => {
@@ -1460,4 +1462,9 @@ test('readState carries the active pane command of the focused unit', () => {
   assert.equal(readState({ toolbar: {}, focusedView: { layout } }).activePaneCommand, 'claude');
   assert.equal('activePaneCommand' in readState({ toolbar: {} }), false);
   assert.equal('activePaneCommand' in readState({ toolbar: {}, focusedUnit: { layout: { windows: [] } } }), false);
+});
+
+test('fieldKeyboard: a positive finite number is kept, anything else is 0 (webtmux-ios item 152)', () => {
+  assert.equal(normalizeProfile({ fieldKeyboard: 291.5 }).fieldKeyboard, 291.5);
+  for (const v of [undefined, null, 0, -4, NaN, Infinity, '300', true]) assert.equal(normalizeProfile({ fieldKeyboard: v }).fieldKeyboard, 0);
 });
