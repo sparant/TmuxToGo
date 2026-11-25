@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   OTHER_ARRANGES, viewsCapped, normalizeOtherArgs, nextOtherState, otherPlacement, keyboardInsetUp, otherStartWindow, storedOther,
-  INITIAL_OTHER,
+  INITIAL_OTHER, closeViewCommand, CLOSE_VIEW_INTENT,
 } from '../resources/js/other-terminal.js';
 import {
   createHostBridge, normalizeProfile, OTHER_TERMINAL_FEATURE, OTHER_TERMINAL_COMMANDS, COMMANDS,
@@ -271,4 +271,40 @@ test('the host keyboard is a bottom inset of 120 px or more, not a home indicato
   assert.equal(keyboardInsetUp(336), true);
   assert.equal(keyboardInsetUp(undefined), false);
   assert.equal(keyboardInsetUp(NaN), false);
+});
+
+// ---- closing one of the two by hand (worklist item 157) ---------------------------
+
+test('promote is a boolean field of the argument', () => {
+  assert.deepEqual(normalizeOtherArgs({ on: false, promote: true }), { on: false, promote: true });
+  assert.equal(normalizeOtherArgs({ on: false, promote: 'yes' }), null);
+});
+
+test('a view closes by hand only while both are drawn; the main one promotes the other', () => {
+  assert.equal(CLOSE_VIEW_INTENT, 'closeView');
+  const side = otherPlacement({ on: true, arrange: 'sideBySide' });
+  const stacked = otherPlacement({ on: true, arrange: 'stacked' });
+  const panel = otherPlacement({ on: true, arrange: 'panel' }, { regionActive: true });
+  for (const place of [side, stacked, panel]) {
+    assert.deepEqual(closeViewCommand(place, 'other'), { on: false });
+    assert.deepEqual(closeViewCommand(place, 'main'), { on: false, promote: true });
+  }
+  // One view drawn: nothing to close it into.
+  for (const place of [
+    otherPlacement({ on: false, arrange: 'sideBySide' }),
+    otherPlacement({ on: true, arrange: 'replace' }),
+    otherPlacement({ on: true, arrange: 'stacked' }, { keyboardUp: true }),
+    otherPlacement({ on: true, arrange: 'panel' }, { regionActive: false }),
+    otherPlacement({ on: true, arrange: 'sideBySide', away: true }),
+  ]) {
+    assert.equal(closeViewCommand(place, 'main'), null, JSON.stringify(place));
+    assert.equal(closeViewCommand(place, 'other'), null, JSON.stringify(place));
+  }
+  assert.equal(closeViewCommand(side, 'reader'), null);
+  assert.equal(closeViewCommand(null, 'main'), null);
+});
+
+test('the state after a close: off, the arrangement kept', () => {
+  const s = nextOtherState({ on: true, arrange: 'sideBySide', away: false }, normalizeOtherArgs({ on: false, promote: true }));
+  assert.deepEqual(s, { on: false, arrange: 'sideBySide', away: false });
 });

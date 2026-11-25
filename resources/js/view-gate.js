@@ -4,6 +4,10 @@
 //
 //   page → app   { type: 'intent', intent: 'openPanel' | 'closePanel' | 'pick' | 'collapse',
 //                  panel?: <page panel name>, collapsed?: boolean, rev }
+//                { type: 'intent', intent: 'closeView', view: 'main' | 'other', rev }
+//                  one of the two views (profile `views: 'two'`) closed by hand while both are
+//                  drawn: the app turns the other terminal off (closing the main one, with
+//                  `promote`, so its window stays on screen in the main terminal; item 157)
 //
 // `rev` is the last view applied, so the app can tell an intent made on an old view.
 //
@@ -98,6 +102,14 @@ export function installGate(gate, manager, panels) {
     gate.wrap(pip, 'setFullOpen', function full(on) {
       if (!this._fullOn || (!!on) === this._fullOpen) return null;
       return { intent: on ? 'openPanel' : 'closePanel', panel: 'preview' };
+    }, true);
+  }
+  // One of the two views closed by hand (SplitManager.closeTwoView): the other terminal is the
+  // app's to turn off.
+  if (manager && typeof manager.closeTwoView === 'function') {
+    gate.wrap(manager, 'closeTwoView', function closeTwo(view) {
+      if (typeof this.twoViewClosable !== 'function' || !this.twoViewClosable(view)) return null;
+      return { intent: 'closeView', view: view === this.units?.[0] ? 'main' : 'other' };
     }, true);
   }
   wrapLastUsed(gate, manager);

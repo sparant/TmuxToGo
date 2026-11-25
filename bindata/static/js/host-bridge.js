@@ -200,7 +200,7 @@ export const VIEW_SWAP_FEATURE = 'viewSwap';
 export const VIEW_COMMANDS = Object.freeze(['setAway', 'viewsAway']);
 // With the other terminal (other-terminal.js): the profile field `views` ('two': the main
 // terminal and the other terminal, and no way to make another view), the command
-// otherTerminal { on?, arrange?, window?, session?, away? }, state.otherTerminal
+// otherTerminal { on?, arrange?, window?, session?, away?, promote? }, state.otherTerminal
 // { on, arrange, window, session, away } and state.mainWindow { window, session } (the main
 // terminal's window). A view page opened with ?view=<id>&start=@N starts on that window. README § Host bridge, "The other terminal".
 export const OTHER_TERMINAL_FEATURE = 'otherTerminal';

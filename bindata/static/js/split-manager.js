@@ -111,6 +111,7 @@ import { pointerOrigin } from './pointer-origin.js';
 import { bindDoubleTap } from './double-tap.js';
 import {
   OTHER_SECTION, INITIAL_OTHER, isSwapPick, nextOtherState, otherPlacement, keyboardInsetUp, otherStartWindow, storedOther, normalizeOtherArgs,
+  closeViewCommand,
 } from './other-terminal.js';
 
 export class SplitManager {
@@ -6066,9 +6067,19 @@ export class SplitManager {
   }
 
   closeFocused() {
-    // Two views at most: a live view is never closed by hand (a reader still is).
-    if (this._viewsCap && this.focusedView && !this.readers.includes(this.focusedView)) return;
+    // Two views at most: closing a live view turns the other terminal off (closeTwoView).
+    if (this._viewsCap && this.focusedView && !this.readers.includes(this.focusedView)) {
+      this.closeTwoView(this.focusedUnit);
+      return;
+    }
     if (this.focusedView) this.closeView(this.focusedView);
+  }
+
+  // A view's head closes it ("Close this view", its ✕). Two views at most (the phone), a live
+  // view's close is closeTwoView; anything else closes as on the desktop.
+  closeHead(view) {
+    if (this._viewsCap && this.units.includes(view)) return this.closeTwoView(view);
+    return this.closeView(view);
   }
 
   // ---- the other terminal (two views at most: the phone; other-terminal.js) --------
@@ -6120,12 +6131,48 @@ export class SplitManager {
     if (this._viewsCap && this._other.on && this._other.arrange === 'stacked') this._otherApply();
   }
 
-  // Bridge command otherTerminal { on?, arrange?, window?, session?, away? }. True when
-  // the page took it; false for a bad argument, or when the page is not capped at two.
+  // Where the two views are drawn now (other-terminal.js otherPlacement).
+  _otherPlace() {
+    const o = this._other;
+    const focusedOther = !!o.unit && this.focusedUnit === o.unit;
+    return otherPlacement(o, { regionActive: !!this._otherRegion, keyboardUp: !!this._otherKb, focused: focusedOther ? 'other' : 'main' });
+  }
+
+  // Which of the two a live view is ('main' | 'other'), or null.
+  _twoViewWhich(view) {
+    if (!view) return null;
+    if (view === this.units[0]) return 'main';
+    return view === this._other.unit ? 'other' : null;
+  }
+
+  // Can the person close this view now (both drawn)? The head offers it only then.
+  twoViewClosable(view) {
+    return !!this._viewsCap && !!closeViewCommand(this._otherPlace(), this._twoViewWhich(view));
+  }
+
+  // Close one of the two views by hand (worklist item 157): the remaining terminal is the one
+  // on screen alone; closing the main one leaves the other terminal's window in the main
+  // terminal (closeViewCommand). With the app writing the view this is an intent instead
+  // (view-gate.js `closeView`: the app turns the other terminal off, and its command does
+  // this); without it the page does it itself. True when something closed.
+  closeTwoView(view) {
+    const cmd = this._viewsCap ? closeViewCommand(this._otherPlace(), this._twoViewWhich(view)) : null;
+    if (!cmd) return false;
+    return this.otherTerminal(cmd);
+  }
+
+  // Bridge command otherTerminal { on?, arrange?, window?, session?, away?, promote? }. True
+  // when the page took it; false for a bad argument, or when the page is not capped at two.
+  // `promote` (with on false): the main terminal takes the window the other terminal showed,
+  // traded, before it goes off (closing the main view by hand, closeViewCommand).
   otherTerminal(args) {
     const a = normalizeOtherArgs(args);
     if (!a || !this._viewsCap || !this.units[0]) return false;
     const unit = this._other.unit;
+    // What the other terminal shows now, for a promote: read before it is parked.
+    const promoted = a.promote === true && a.on === false && unit && !this._isParked(unit) && this._shownWindowId(unit)
+      ? { id: this._shownWindowId(unit), session: unit._targetSession || this.logicalSession(unit) || '' }
+      : null;
     this._other = { ...nextOtherState(this._other, a), unit };
     // A window handed back (the host's other window closed): the other terminal's now.
     if (a.window) {
@@ -6139,6 +6186,11 @@ export class SplitManager {
     // Shown in the host's other window: nothing of it here, its window free for that one.
     if (a.away === true) this._otherDrop();
     this._otherApply();
+    // The main terminal takes the other's window; the parked other takes the main's (a trade,
+    // moveWindowTo with the holder parked), so reopening it shows the window the main had.
+    if (promoted && this._other.unit && this._isParked(this._other.unit)) {
+      this.moveWindowTo(this.units[0], promoted.id, promoted.session);
+    }
     this._otherChanged();
     return true;
   }
@@ -6174,8 +6226,7 @@ export class SplitManager {
     const main = this.units[0];
     if (!main) return;
     const o = this._other;
-    const focusedOther = !!o.unit && this.focusedUnit === o.unit;
-    const place = otherPlacement(o, { regionActive: !!this._otherRegion, keyboardUp: !!this._otherKb, focused: focusedOther ? 'other' : 'main' });
+    const place = this._otherPlace();
     const want = place.tree !== 'main' || place.panel;
     if (want && !o.unit) this._otherCreate();
     const other = o.unit;
@@ -6507,6 +6558,9 @@ export class SplitManager {
   _paintHead(unit) {
     const head = unit?.head;
     const reader = this.readers.includes(unit);
+    // Two views at most: whether it closes by hand follows what is drawn, one view included
+    // (the other terminal in the panel region is drawn outside the split's tree).
+    if (head && !reader && this._viewsCap) head.closable = this.twoViewClosable(unit);
     if (!head || (!reader && leaves(this.tree).length < 2)) return;
     // A reader's strip: its own title, the stoplight of the window it reads.
     const id = reader ? unit.windowId : unit.layout?.activeWindowId;
@@ -6516,8 +6570,9 @@ export class SplitManager {
     if (!reader) head.label = win ? windowTitle(this.logicalSession(unit), win.index, win.name) : '';
     // The last pane can't close (closeView), so a live view's strip doesn't offer
     // to; a reader's always can — in the last pane, that shows the window again.
-    // Two views at most (the phone): no live view closes by hand.
-    head.closable = reader || (!this._viewsCap && this.units.length > 1);
+    // Two views at most (the phone): a live view closes by hand while both are drawn, and
+    // the remaining one is then on screen alone (closeTwoView, worklist item 157).
+    head.closable = reader || (this._viewsCap ? this.twoViewClosable(unit) : this.units.length > 1);
     // The window's stoplight and time-in-state, from the same server-wide maps the
     // recents tabs read (falling back to this view's own session copy).
     const w = this._work;

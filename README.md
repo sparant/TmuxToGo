@@ -2563,9 +2563,16 @@ way to make another (feature `otherTerminal`; `resources/js/other-terminal.js`).
 
 - Profile field `views`: `'two'` caps the page at the two. While it is set the split tool
   is not in the tools tray nor in the settings snapshot (`runAction('tools.split')` answers
-  false), the region heads offer no close, and ⌃⌥⏎, ⌃⌥%, ⌃⌥", ⌃⌥V, ⌃⌥⌫ and ⌃⌥X make or
-  close no view (a reader still closes). A browser never sends it, so nothing changes there.
-- Command `otherTerminal { on?, arrange?, window?, session?, away? }` (only while capped):
+  false), and ⌃⌥⏎, ⌃⌥%, ⌃⌥", ⌃⌥V and ⌃⌥⌫ make no view. A browser never sends it, so
+  nothing changes there.
+- Closing one of the two by hand: while both are drawn (side by side, stacked, or the other in
+  the panel region) each region head offers "Close this view", and ⌃⌥X closes the focused
+  one. The remaining terminal is then on screen alone: the other terminal goes off, and
+  closing the main one first trades their windows, so the window the other terminal showed
+  stays on screen in the main terminal. With a view applied (below) the page changes nothing
+  and posts `{ type: 'intent', intent: 'closeView', view: 'main' | 'other', rev }`; the host
+  answers with `otherTerminal { on: false, promote? }`. Without one the page does it itself.
+- Command `otherTerminal { on?, arrange?, window?, session?, away?, promote? }` (only while capped):
   - `arrange`: `replace` (the other view fills the terminal area; the main view is parked,
     its socket live and not drawn, so switching is instant), `stacked` (top and bottom,
     half each), `sideBySide` (left and right) or `panel` (in the panel region; turning it on
@@ -2574,6 +2581,8 @@ way to make another (feature `otherTerminal`; `resources/js/other-terminal.js`).
   - `window` (+ `session`): a window handed back to it (the app's second window closed).
   - `away: true`: it is shown in the app's other window; it closes here and its window is
     free for that one. Any `on` or `window` ends being away.
+  - `promote: true` with `on: false`: the main terminal takes the window the other terminal
+    showed, and the parked other terminal takes the main one's (the main view closed by hand).
 - First use opens it on the most recent window not on screen; after that it opens on the
   window it showed last (kept in the view profile's blob, section `otherTerminal`) while
   that window is alive and no other view shows it.
@@ -2603,7 +2612,7 @@ the pinned tiles' terminals to the declared set, keyed by window id, so a tile b
 terminal is rebuilt by the next view and by every change of the pinned set. From the first view on
 the host is the one writer: a tap in the page that would change a panel's frame posts
 `{ type: 'intent', intent, panel?, rev }` (`openPanel`, `closePanel`, `pick`; `panel` is a page
-panel name, `preview` for the pinned panel) instead of changing it, and the next view shows the
+panel name, `preview` for the pinned panel; `closeView` with `view`, above) instead of changing it, and the next view shows the
 result. The commands still work (they are the host's own changes). A page without a view, and the
 desktop, behave as before.
 

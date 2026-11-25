@@ -138,7 +138,7 @@ class WebtmuxRegionHead extends LitElement {
       ...MOVES.filter(([dir]) => m[dir]).map(([dir, , words]) => ({
         key: `move-${dir}`, label: `Move this view ${words}`, run: () => this.manager?.moveRegion(this.unit, dir),
       })),
-      this.closable ? { key: 'close', label: 'Close this view', danger: true, run: () => this.manager?.closeView(this.unit) } : null,
+      this.closable ? { key: 'close', label: 'Close this view', danger: true, run: () => this.manager?.closeHead(this.unit) } : null,
     ].filter(Boolean);
   }
 
@@ -193,7 +193,7 @@ class WebtmuxRegionHead extends LitElement {
             ? 'Its pane closes, and the next view takes the focus (in the only pane left with a live view, the reader steps aside instead). The capture is kept: the sidebar lists it beneath its window, to show it again or delete it.'
             : 'The window keeps running — only the view goes, and the next view takes the focus.'}\n\nShortcut: ${chord('X')} closes the focused view.`)}
           @mouseleave=${() => this._tip.leave()}
-          @click=${() => this._act(() => this.manager?.closeView(this.unit))}
+          @click=${() => this._act(() => this.manager?.closeHead(this.unit))}
         >✕</button>` : ''}
       </span>
       ${this._actionList().length ? html`<button
