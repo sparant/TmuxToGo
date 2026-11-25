@@ -1,17 +1,17 @@
 // Verification driver: the Work Queue (resources/js/components/expose-overlay.js, mode
 // 'queue'; work-queue.js): Exposé's tiles grouped by work status and sorted Needs you,
-// Stopped, Busy but green, Busy, with a chip per group that hides or shows it.
+// Stopped, Busy but accepting input, Busy, No status, with a chip per group that hides or shows it.
 //
-// Four windows report a status (@wt_working: build 1 busy, server 3 busy but green,
-// tests 0 stopped, editor 2 needs you); window 0 reports nothing.
+// Four windows report a status (@wt_working: build 1 busy, server 3 busy but accepting input,
+// tests 0 stopped, editor 2 needs you); the other windows report nothing and are in No status.
 //
 // Part A — through the host bridge (feature workQueue), the closed phone's profile, 382×678:
 //   • hello lists the feature, the command setWorkQueue and the control name; state has
 //     workQueueOpen false;
 //   • setWorkQueue(true) answers true; a state message says workQueueOpen true and
-//     exposeOpen false; the groups on screen are attention, idle, background, working, in
-//     that order, with editor, tests, server, build in them, and the unreporting window is
-//     in none; four chips carry the counts;
+//     exposeOpen false; the groups on screen are attention, idle, background, working, none,
+//     in that order, with editor, tests, server, build in the first four, and the
+//     unreporting windows in none; five chips carry the counts;
 //   • a tap on the Stopped chip hides that group (aria-pressed false), the others keep
 //     their order; closing and reopening through the bridge keeps it hidden; a second tap
 //     brings it back, in its place;
@@ -43,7 +43,7 @@ setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 60
 
 const Z = { top: 0, right: 0, bottom: 0, left: 0 };
 const HOSTED = { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'sidebar'], insets: Z, hostInput: true, sidebar: 'floating' };
-const ORDER = ['attention', 'idle', 'background', 'working'];
+const ORDER = ['attention', 'idle', 'background', 'working', 'none'];
 const STATUS = { 'dev:build': '1', 'dev:server': '3', 'dev:tests': '0', 'dev:editor': '2' };
 const NAMES = { attention: 'editor', idle: 'tests', background: 'server', working: 'build' };
 
@@ -117,7 +117,7 @@ const qOrder = (L) => L.groups.map((g) => g.id);
 const hasName = (g, name) => g.tiles.some((t) => t.text.includes(name));
 const queueShapeOk = (L, skip = []) => ORDER.filter((id) => !skip.includes(id)).every((id, i) => {
   const g = L.groups[i];
-  return g && g.id === id && g.tiles.length === 1 && hasName(g, NAMES[id]);
+  return g && g.id === id && (id === 'none' ? g.tiles.length >= 1 : g.tiles.length === 1 && hasName(g, NAMES[id]));
 }) && L.groups.length === ORDER.length - skip.length;
 const tapChip = async (page, id) => {
   const L = await look(page);
@@ -134,7 +134,7 @@ const waitLook = async (page, pred, ms = 5000) => {
 const activeWindow = (page) => page.evaluate(() => window.splitManager.focusedUnit?.layout?.activeWindowId || null);
 const resetChips = (page) => page.evaluate(() => {
   const ex = window.splitManager.expose;
-  for (const id of ['attention', 'idle', 'background', 'working']) if (ex._queueShown?.[id] === false) ex._toggleQueueGroup(id);
+  for (const id of ORDER) if (ex._queueShown?.[id] === false) ex._toggleQueueGroup(id);
 });
 
 async function partA(browser, errors) {
@@ -150,28 +150,28 @@ async function partA(browser, errors) {
   check('A: setWorkQueue(true) answers true', (await cmd(page, 'setWorkQueue', true)) === true);
   let s = await stateUntil(page, (st) => st.workQueueOpen === true);
   check('A: the state says workQueueOpen true and exposeOpen false', s?.workQueueOpen === true && s?.exposeOpen === false, JSON.stringify(s));
-  let L = await waitLook(page, (l) => l.groups.length === 4 && l.chips.length === 4 && l.chips.every((c) => c.n === '1'));
-  check('A: the groups are Needs you, Stopped, Busy but green, Busy, each with its window',
-    L.open && L.mode === 'queue' && queueShapeOk(L) && L.groups.map((g) => g.head).join('|') === 'Needs you|Stopped|Busy but green|Busy',
+  let L = await waitLook(page, (l) => l.groups.length === ORDER.length && l.chips.length === ORDER.length && l.chips.every((c) => c.id === 'none' ? +c.n >= 1 : c.n === '1'));
+  check('A: the groups are Needs you, Stopped, Busy but accepting input, Busy, No status, each with its windows',
+    L.open && L.mode === 'queue' && queueShapeOk(L) && L.groups.map((g) => g.head).join('|') === 'Needs you|Stopped|Busy but accepting input|Busy|No status',
     JSON.stringify(L.groups.map((g) => [g.id, g.tiles.map((t) => t.text.slice(0, 20))])));
   const all = L.groups.flatMap((g) => g.tiles.map((t) => t.id));
-  check('A: the window that reports nothing is in no group, and no tile sits outside a group', L.plainTiles === 0 && new Set(all).size === all.length && all.length === 4, `${all.length} tiles, ${L.plainTiles} loose`);
-  check('A: four chips, each with its count, all on and on screen', L.chips.length === 4 && L.chips.every((c) => c.vis && c.pressed === 'true' && c.n === '1') && L.chips.map((c) => c.id).join() === ORDER.join(), JSON.stringify(L.chips));
+  check('A: the windows that report nothing are in No status, last, and no tile sits outside a group', L.plainTiles === 0 && new Set(all).size === all.length && all.length >= 5 && L.groups[4].tiles.length >= 1, `${all.length} tiles, ${L.plainTiles} loose`);
+  check('A: five chips, each with its count, all on and on screen', L.chips.length === ORDER.length && L.chips.every((c) => c.vis && c.pressed === 'true' && (c.id === 'none' ? +c.n >= 1 : c.n === '1')) && L.chips.map((c) => c.id).join() === ORDER.join(), JSON.stringify(L.chips));
   await page.screenshot({ path: '/src/screenshots/verify/work-queue-phone.png' });
 
   // A chip hides its group, and the choice is remembered across a reopen.
   check('A: the Stopped chip was tapped', await tapChip(page, 'idle'));
-  L = await waitLook(page, (l) => l.groups.length === 3);
+  L = await waitLook(page, (l) => l.groups.length === ORDER.length - 1);
   check('A: Stopped is hidden, the others keep their order, the chip shows it off but keeps its count',
     queueShapeOk(L, ['idle']) && L.chips.find((c) => c.id === 'idle')?.pressed === 'false' && L.chips.find((c) => c.id === 'idle')?.n === '1', JSON.stringify({ o: qOrder(L), c: L.chips }));
   await cmd(page, 'setWorkQueue', false);
   await stateUntil(page, (st) => st.workQueueOpen === false);
   await cmd(page, 'setWorkQueue', true);
   await stateUntil(page, (st) => st.workQueueOpen === true);
-  L = await waitLook(page, (l) => l.groups.length >= 3 && l.chips.length === 4);
+  L = await waitLook(page, (l) => l.groups.length >= 3 && l.chips.length === ORDER.length);
   check('A: reopened, Stopped is still hidden', queueShapeOk(L, ['idle']) && L.chips.find((c) => c.id === 'idle')?.pressed === 'false', JSON.stringify({ o: qOrder(L) }));
   await tapChip(page, 'idle');
-  L = await waitLook(page, (l) => l.groups.length === 4);
+  L = await waitLook(page, (l) => l.groups.length === ORDER.length);
   check('A: a second tap brings it back, in its place', queueShapeOk(L) && L.chips.every((c) => c.pressed === 'true'), JSON.stringify(qOrder(L)));
 
   // Closing.
@@ -182,14 +182,14 @@ async function partA(browser, errors) {
 
   await cmd(page, 'setWorkQueue', true);
   await stateUntil(page, (st) => st.workQueueOpen === true);
-  await waitLook(page, (l) => l.groups.length === 4);
+  await waitLook(page, (l) => l.groups.length === ORDER.length);
   await page.keyboard.press('Escape');
   s = await stateUntil(page, (st) => st.workQueueOpen === false);
   check('A: Escape closes it and pushes workQueueOpen false', !(await look(page)).open && s?.workQueueOpen === false, JSON.stringify(s));
 
   await cmd(page, 'setWorkQueue', true);
   await stateUntil(page, (st) => st.workQueueOpen === true);
-  await waitLook(page, (l) => l.groups.length === 4);
+  await waitLook(page, (l) => l.groups.length === ORDER.length);
   const xr = await page.evaluate(() => { const b = window.splitManager.expose.renderRoot.querySelector('.head .ex-close'); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
   if (xr) await page.touchscreen.tap(xr.x, xr.y);
   s = await stateUntil(page, (st) => st.workQueueOpen === false);
@@ -198,7 +198,7 @@ async function partA(browser, errors) {
   // A tile: the same pick as Exposé's.
   await cmd(page, 'setWorkQueue', true);
   await stateUntil(page, (st) => st.workQueueOpen === true);
-  L = await waitLook(page, (l) => l.groups.length === 4);
+  L = await waitLook(page, (l) => l.groups.length === ORDER.length);
   await sleep(800);
   const from = await activeWindow(page);
   const pos = await page.evaluate((from) => {
@@ -244,7 +244,7 @@ async function partB(browser, errors) {
   }
   check('B: the toolbar has a Work Queue button on the desktop', !!b, JSON.stringify(b));
   if (b) await page.mouse.click(b.x, b.y);
-  let L = await waitLook(page, (l) => l.groups.length === 4);
+  let L = await waitLook(page, (l) => l.groups.length === ORDER.length);
   check('B: the button opens the Work Queue: the groups in order', L.open && L.mode === 'queue' && queueShapeOk(L), JSON.stringify(qOrder(L)));
   await page.screenshot({ path: '/src/screenshots/verify/work-queue-desktop.png' });
   const c = L.chips.find((x) => x.id === 'working');
@@ -253,7 +253,7 @@ async function partB(browser, errors) {
   check('B: the Busy chip hides its group', queueShapeOk(L, ['working']) && L.chips.find((x) => x.id === 'working')?.pressed === 'false', JSON.stringify(qOrder(L)));
   const c2 = L.chips.find((x) => x.id === 'working');
   if (c2) await page.mouse.click(c2.x, c2.y);
-  L = await waitLook(page, (l) => l.groups.length === 4);
+  L = await waitLook(page, (l) => l.groups.length === ORDER.length);
   check('B: and brings it back', queueShapeOk(L), JSON.stringify(qOrder(L)));
   await page.keyboard.press('Escape');
   await sleep(400);

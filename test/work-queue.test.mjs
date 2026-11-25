@@ -13,43 +13,43 @@ const W = (id) => ({ windowId: id });
 const working = new Map([['@1', '1'], ['@2', '2'], ['@3', '0'], ['@4', '3'], ['@5', '2'], ['@6', '1'], ['@7', '']]);
 const all = ['@1', '@2', '@3', '@4', '@5', '@6', '@7', '@8'].map(W);
 
-test('the groups: needs you, stopped, busy but green, busy', () => {
+test('the groups: needs you, stopped, busy but accepting input, busy, no status', () => {
   assert.deepEqual(WORK_QUEUE_GROUPS.map((g) => [g.id, g.label]), [
-    ['attention', 'Needs you'], ['idle', 'Stopped'], ['background', 'Busy but green'], ['working', 'Busy'],
+    ['attention', 'Needs you'], ['idle', 'Stopped'], ['background', 'Busy but accepting input'], ['working', 'Busy'], ['none', 'No status'],
   ]);
-  assert.deepEqual(['2', '0', '3', '1', '', 'x'].map(queueGroupOf), ['attention', 'idle', 'background', 'working', '', '']);
+  assert.deepEqual(['2', '0', '3', '1', '', 'x'].map(queueGroupOf), ['attention', 'idle', 'background', 'working', 'none', '']);
 });
 
 test('windows are grouped in queue order, keeping their incoming order inside a group', () => {
   const { groups, counts } = groupQueue(all, working, {});
   assert.deepEqual(groups.map((g) => [g.id, g.entries.map((e) => e.windowId)]), [
-    ['attention', ['@2', '@5']], ['idle', ['@3']], ['background', ['@4']], ['working', ['@1', '@6']],
+    ['attention', ['@2', '@5']], ['idle', ['@3']], ['background', ['@4']], ['working', ['@1', '@6']], ['none', ['@7', '@8']],
   ]);
-  assert.deepEqual(counts, { attention: 2, idle: 1, background: 1, working: 2 });
-  assert.deepEqual(queueEntries(all, working).map((e) => e.windowId), ['@2', '@5', '@3', '@4', '@1', '@6'], 'silent windows are not queued');
+  assert.deepEqual(counts, { attention: 2, idle: 1, background: 1, working: 2, none: 2 });
+  assert.deepEqual(queueEntries(all, working).map((e) => e.windowId), ['@2', '@5', '@3', '@4', '@1', '@6', '@7', '@8'], 'silent windows are queued last, under No status');
 });
 
 test('a hidden group leaves the tiles but not its count; missing and junk read as shown', () => {
   const { groups, counts } = groupQueue(all, working, { idle: false, working: false });
-  assert.deepEqual(groups.map((g) => g.id), ['attention', 'background']);
+  assert.deepEqual(groups.map((g) => g.id), ['attention', 'background', 'none']);
   assert.equal(counts.idle, 1);
   assert.equal(counts.working, 2);
-  assert.deepEqual(normalizeQueueShown(null), { attention: true, idle: true, background: true, working: true });
+  assert.deepEqual(normalizeQueueShown(null), { attention: true, idle: true, background: true, working: true, none: true });
   assert.deepEqual(normalizeQueueShown({ idle: 'no', attention: 0 }), normalizeQueueShown({}));
-  assert.deepEqual(groupQueue(all, working, { attention: false, idle: false, background: false, working: false }).groups, []);
+  assert.deepEqual(groupQueue(all, working, { attention: false, idle: false, background: false, working: false, none: false }).groups, []);
   assert.deepEqual(groupQueue([], new Map(), {}).groups, []);
-  assert.deepEqual(groupQueue(null, null, undefined).counts, { attention: 0, idle: 0, background: 0, working: 0 });
+  assert.deepEqual(groupQueue(null, null, undefined).counts, { attention: 0, idle: 0, background: 0, working: 0, none: 0 });
 });
 
 test('toggleQueueGroup flips one chip only', () => {
   const a = toggleQueueGroup({}, 'idle');
-  assert.deepEqual(a, { attention: true, idle: false, background: true, working: true });
+  assert.deepEqual(a, { attention: true, idle: false, background: true, working: true, none: true });
   assert.deepEqual(toggleQueueGroup(a, 'idle'), normalizeQueueShown({}));
   assert.deepEqual(toggleQueueGroup(a, 'nope'), a);
-  assert.deepEqual(WORK_QUEUE_IDS, ['attention', 'idle', 'background', 'working']);
+  assert.deepEqual(WORK_QUEUE_IDS, ['attention', 'idle', 'background', 'working', 'none']);
 });
 
-test('the chips are four shared toggles in the expose section, shown by default', () => {
+test('the chips are five shared toggles in the expose section, shown by default', () => {
   const sec = {};
   const deps = { stateStore: { section: () => sec, patchSection: (n, p) => { assert.equal(n, 'expose'); Object.assign(sec, p); return true; } } };
   const entries = exposeGroup.entries().filter((e) => e.id.startsWith('expose.queue'));

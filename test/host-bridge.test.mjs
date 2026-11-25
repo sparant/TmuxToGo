@@ -689,7 +689,7 @@ test('settings: a settings message follows hello at once, and getSettings equals
   assert.deepEqual(b.getSettings(), snap);
   const copy = b.getSettings();
   copy.entries.length = 0;
-  assert.equal(b.getSettings().entries.length, 10, 'a copy');
+  assert.equal(b.getSettings().entries.length, 11, 'a copy');
 });
 
 test('settings: setSetting writes through the registry, answers, and is pushed once on the next frame', async () => {

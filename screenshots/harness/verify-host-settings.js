@@ -294,9 +294,9 @@ async function exposeClosedPart(browser, errors) {
   const got = await page.evaluate(() => window.webtmuxHost.getSettings());
   check(`${label}: getSettings() equals the last settings message`, JSON.stringify(got) === JSON.stringify(await lastSettings(page)),
     JSON.stringify(got).slice(0, 200));
-  check(`${label}: the groups in order, and the expose group's eight entries (four, then the Work Queue's four chips)`,
+  check(`${label}: the groups in order, and the expose group's nine entries (four, then the Work Queue's five chips)`,
     JSON.stringify(got?.groups?.map((g) => g.id)) === JSON.stringify(GROUP_IDS)
-    && JSON.stringify(got?.entries?.filter((e) => e.group === 'expose').map((e) => e.id)) === JSON.stringify(['expose.statusFilter', 'expose.searchBuffers', 'expose.grid', 'expose.sort', 'expose.queueAttention', 'expose.queueIdle', 'expose.queueBackground', 'expose.queueWorking'])
+    && JSON.stringify(got?.entries?.filter((e) => e.group === 'expose').map((e) => e.id)) === JSON.stringify(['expose.statusFilter', 'expose.searchBuffers', 'expose.grid', 'expose.sort', 'expose.queueAttention', 'expose.queueIdle', 'expose.queueBackground', 'expose.queueWorking', 'expose.queueNone'])
     && got.groups.every((g) => typeof g.label === 'string' && g.label)
     && got.entries.every((e) => GROUP_IDS.includes(e.group) && e.id.startsWith(`${e.group}.`))
     && got.current === 'terminal', JSON.stringify({ groups: got?.groups, ids: got?.entries?.map((e) => e.id) }));

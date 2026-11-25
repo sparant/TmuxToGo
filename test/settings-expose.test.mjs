@@ -25,7 +25,7 @@ const make = (init) => {
   return { stateStore, s: createSettings({ groups: [exposeGroup], deps: { stateStore } }) };
 };
 
-test('the four entries: ids, kinds, scope, none inView (the compact header draws only the filter)', () => {
+test('the nine entries: ids, kinds, scope, none inView (the compact header draws only the filter)', () => {
   const { s } = make();
   const e = s.snapshot().entries;
   assert.deepEqual(e.map((x) => [x.id, x.kind, x.scope, x.inView]), [
@@ -37,6 +37,7 @@ test('the four entries: ids, kinds, scope, none inView (the compact header draws
     ['expose.queueIdle', 'toggle', 'shared', false],
     ['expose.queueBackground', 'toggle', 'shared', false],
     ['expose.queueWorking', 'toggle', 'shared', false],
+    ['expose.queueNone', 'toggle', 'shared', false],
   ]);
   assert.deepEqual(e[0].options.map((o) => o.value), STATUS_FILTERS.map((f) => f.id));
   assert.deepEqual(e[1].options.map((o) => o.value), [false, true]);
@@ -45,11 +46,11 @@ test('the four entries: ids, kinds, scope, none inView (the compact header draws
 });
 
 test('defaults read from an empty store, junk reads as the default', () => {
-  assert.deepEqual(make().s.snapshot().entries.map((x) => x.value), ['all', false, 3, 'session', true, true, true, true]);
+  assert.deepEqual(make().s.snapshot().entries.map((x) => x.value), ['all', false, 3, 'session', true, true, true, true, true]);
   const junk = make({ expose: { statusFilter: 'bogus', searchBuffers: 'yes', grid: 7, sort: 'x' } });
-  assert.deepEqual(junk.s.snapshot().entries.map((x) => x.value), ['all', false, 3, 'session', true, true, true, true]);
+  assert.deepEqual(junk.s.snapshot().entries.map((x) => x.value), ['all', false, 3, 'session', true, true, true, true, true]);
   const set = make({ expose: { statusFilter: 'attention', searchBuffers: true, grid: 2, sort: 'recent' } });
-  assert.deepEqual(set.s.snapshot().entries.map((x) => x.value), ['attention', true, 2, 'recent', true, true, true, true]);
+  assert.deepEqual(set.s.snapshot().entries.map((x) => x.value), ['attention', true, 2, 'recent', true, true, true, true, true]);
 });
 
 test('each entry writes its own field of the shared expose section, once', () => {
