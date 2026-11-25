@@ -1245,12 +1245,12 @@ async function terminalDeskPart(browser, errors) {
   const paneLimit = () => Math.min(...execFileSync('tmux', ['-S', SOCK, 'list-panes', '-t', winId, '-F', '#{history_limit}'], { encoding: 'utf8' }).trim().split('\n').map(Number));
   const live = await until(async () => { const e = entryIn(await lastSettings(page), 'terminal.scrollbackLines'); return e && e.value != null ? e : null; }, 8000);
   check(`${label}: terminal.scrollbackLines is the focused window's own history-limit, read live from tmux`, !!live && live.value === paneLimit(), JSON.stringify({ live: live?.value, tmux: paneLimit(), win: winId }));
-  const before = JSON.stringify(await storeSection(page, 'renderer'));
+  const rendererBefore = JSON.stringify(await storeSection(page, 'renderer'));
   const target = live && live.value === 50000 ? 10000 : 50000;
   const okAsk = await cmd(page, 'setSetting', { id: 'terminal.scrollbackLines', value: target });
   const pending = await until(() => page.evaluate(() => !!window.splitManager.toolbar.historyConfirm), 4000);
   check(`${label}: choosing a size puts the rebuild question up and changes nothing in tmux until it is confirmed`, okAsk === true && !!pending && paneLimit() === live?.value, JSON.stringify({ okAsk, pending, tmux: paneLimit() }));
-  check(`${label}: …and writes no shared state`, JSON.stringify(await storeSection(page, 'renderer')) === before);
+  check(`${label}: …and writes no shared state`, JSON.stringify(await storeSection(page, 'renderer')) === rendererBefore);
   await page.evaluate(() => { window.splitManager.toolbar._dismissForm('history'); });
   const fam = await until(async () => { const e = entryIn(await lastSettings(page), 'terminal.fontFamily'); return e && e.options.length >= 2 ? e : null; }, 5000);
   check(`${label}: the font choice lists Default, System and this browser's installed faces`,
