@@ -75,7 +75,8 @@ import {
   sameItem, recencyKey, itemTitle,
 } from './view-item.js';
 import { DEFAULT_SAVE_SCOPE, normalizeScope, isScrollback, fetchingText } from './save-scope.js';
-import { FindSession, findMatches } from './scrollback-find.js';
+import { FindSession, findMatches, findScopeOf, staleAfterMs, FIND_SCOPE_SCREEN } from './scrollback-find.js';
+import { hostInput, deepActiveElement } from './host-input.js';
 import { ReaderView } from './reader-view.js';
 import { MarkStore, newMark } from './scrollback-marks.js';
 import { captureName, parseCaptureName, isCaptureName } from './capture-names.js';
@@ -621,8 +622,9 @@ export class SplitManager {
     // Route this unit's capture replies into the shared cache, and give the unit
     // read access for optimistic paint on window switch.
     unit.captureCache = this.captureCache;
-    // The floating Capture pill: focus this pane, then the reader chord's own path.
-    unit.onCaptureRequest = (u) => { this.focus(u); this.openReader(); };
+    // The floating Capture pill: focus this pane, the reader chord's own path, and a find in
+    // the capture at once (worklist item 164).
+    unit.onCaptureRequest = (u) => this.captureAndFind(u);
     unit.onCaptureData = (payload) => this.captureCache.ingest(payload);
     // Server-side "save pane buffer to file" outcome -> toolbar dropdown feedback,
     // and the pre-save "where would this land?" answer that goes with it.
@@ -3756,6 +3758,14 @@ export class SplitManager {
           return true;
         }
         const u = this.focusedUnit;
+        // A host's find on a live window searches its screen (item 164): read at once, here.
+        if (this._findScope === FIND_SCOPE_SCREEN) {
+          const text = u?.screenText?.();
+          if (text == null) return false;
+          const paneId = `screen:${this.units.indexOf(u)}`;
+          setTimeout(() => this.find.ingest({ token, paneId, text }), 0);
+          return true;
+        }
         const id = u?.layout?.activeWindowId;
         if (!u || !id || !u.sendFindRequest(id, token)) return false;
         // Same patience as the download: a deep history is a big fork and a big
@@ -3766,6 +3776,9 @@ export class SplitManager {
         return true;
       },
       reveal: (paneId, match, search) => {
+        // A match on screen is shown where it is: highlighted, with the bubble at the current
+        // one. Nothing scrolls, and the pane does not enter copy mode.
+        if (paneId.startsWith('screen:')) return;
         // A reader's match is shown by scrolling the reader; tmux is not told.
         if (paneId.startsWith('reader:')) {
           this.readers.find((r) => `reader:${r.id}` === paneId)?.reveal(match);
@@ -3778,6 +3791,7 @@ export class SplitManager {
         }
       },
       onChange: () => { this.syncActiveFind(); this.toolbar?.requestUpdate(); this._hostFindChanged(); this._syncFindBubble(); },
+      staleMs: () => staleAfterMs(this._findScope),
     });
     this._findKey = '';
     this._activeFind = [];
@@ -3862,8 +3876,9 @@ export class SplitManager {
   _syncFindTarget() {
     if (!this.find) return;
     const u = this.focusedUnit;
+    this._syncScreenFind();
     const key = this.findReader ? `reader:${this.findReader.id}`
-      : u ? `${this.units.indexOf(u)}|${u.layout?.activeWindowId || ''}` : '';
+      : u ? `${this.units.indexOf(u)}|${u.layout?.activeWindowId || ''}|${this._findScope}` : '';
     if (key === this._findKey) return;
     const had = this._findKey;
     this._findKey = key;
@@ -3906,6 +3921,36 @@ export class SplitManager {
 
   // The find's highlight and re-reads are live: the page's field is up, or a host drives it.
   get _findShown() { return !!this.toolbar?.findVisible || !!this._hostFind; }
+
+  // What the find searches now (scrollback-find.js findScopeOf, worklist item 164): a host's
+  // find on a live window, its screen; a reader, its whole capture; the page's own field, the
+  // live pane's whole history.
+  get _findScope() { return findScopeOf({ reader: !!this.findReader, host: !!this._hostFind }); }
+
+  // The focused live terminal shows its Capture pill while a host's find searches its screen
+  // (capture-button.js): the way to the whole scrollback. Every other terminal shows it only
+  // in copy mode.
+  _syncScreenFind() {
+    const on = this._findScope === FIND_SCOPE_SCREEN ? this.focusedUnit : null;
+    for (const u of this.units || []) {
+      const want = u === on;
+      if (!!u.screenFind !== want) { u.screenFind = want; u._capture?.render(); }
+    }
+  }
+
+  // The Capture pill (worklist item 164): the whole buffer captured into a reader, focused,
+  // and a find started in it at once: the host's field where a host draws find (it opens with
+  // the keyboard in it), else the page's own field. A find already open follows the focus
+  // into the reader (_syncFindTarget) and keeps its query.
+  captureAndFind(unit) {
+    if (unit) this.focus(unit);
+    const reader = this.openReader();
+    if (!reader) return null;
+    if (this._hostFind) { this._syncFindTarget(); this.requestFind(); return reader; }
+    if (this.requestFind()) return reader;
+    if (this.toolbar && !this.toolbar.findFocused()) settings.run('tools.find');
+    return reader;
+  }
 
   // A page entry point to find (⌃⌥S, the tools' Find): handed to a host that draws
   // find itself. True when the host took it (the window event was cancelled).
@@ -4018,10 +4063,19 @@ export class SplitManager {
     if (!this.find) return false;
     this._hostFindWired = true;
     if (this.toolbar?.findVisible) this.toolbar.closeFind();   // never the page's own field as well
+    // The host's field has the keyboard now: nothing of the page keeps the focus (a reader's
+    // input focused by a tap, a field), so the page never bids for the keyboard while the
+    // host's find holds it (item 164: the keyboard came and went over a reader).
+    if (hostInput.on) {
+      const doc = globalThis.document;
+      const el = deepActiveElement(doc);
+      if (el && el !== doc?.body && typeof el.blur === 'function') el.blur();
+    }
     if (!this._hostFind) {
       this._hostFind = true;
       this.find.invalidate();   // a fresh read of the pane as it is now
     }
+    this._syncFindTarget();
     this.syncActiveFind();
     this._hostFindChanged();
     return true;
@@ -4043,12 +4097,15 @@ export class SplitManager {
 
   hostFindClose() {
     if (!this._hostFind || !this.find) return false;
+    const scope = this._findScope;
     this._hostFind = false;
     this.find.load({ query: '' });
+    this._syncFindTarget();
     this.syncActiveFind();
-    // Back to the live screen: out of the copy mode the reveals entered.
+    // Back to the live screen: out of the copy mode the reveals entered (a find on screen
+    // entered none, and leaves a copy mode the person was in alone).
     const u = this.focusedUnit;
-    if (!this.findReader && u?.inCopyMode) u.exitCopyMode();
+    if (!this.findReader && scope !== FIND_SCOPE_SCREEN && u?.inCopyMode) u.exitCopyMode();
     this._hostFindChanged();
     return true;
   }
@@ -4060,6 +4117,9 @@ export class SplitManager {
     if (!f) return null;
     return {
       open: !!this._hostFind,
+      // 'screen' (a live window: what is on screen) or 'scrollback' (a reader's whole capture):
+      // what the host's field says it searches (item 164).
+      scope: findScopeOf({ reader: !!this.findReader, host: true }),
       query: f.query,
       caseSensitive: f.caseSensitive,
       regex: f.regex,

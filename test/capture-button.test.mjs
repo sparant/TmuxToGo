@@ -30,3 +30,7 @@ test('stays left of an overlay covering the top-right', () => {
   const q = capturePlace(box, { width: 80, covers: [{ left: 1070, top: 400, width: 330, height: 300 }] });
   assert.equal(q.left, 1400 - 80 - CAPTURE_GAP);
 });
+test('visible while a host find searches the screen (item 164), with room', () => {
+  assert.equal(captureVisible({ screenFind: true, width: 600, height: 300 }), true);
+  assert.equal(captureVisible({ screenFind: true, width: 40, height: 300 }), false);
+});

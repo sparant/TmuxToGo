@@ -473,7 +473,7 @@ export class TerminalUnit {
     // reader chord's path, so the tip names the chord.
     this._capture = new CaptureButton(this, {
       touch: () => isCoarsePointer() || !!globalThis.webtmuxHost,
-      tip: `Open this window's buffer as a read-only capture (${chord('R')})`,
+      tip: `Open this window's buffer as a read-only capture (${chord('R')}), and find in it`,
     });
     this.terminal.onResize(() => { this._live?.render(); this._capture?.render(); });
     const fitOnce = this.fitAddon.fit.bind(this.fitAddon);
@@ -1210,6 +1210,16 @@ export class TerminalUnit {
     const box = this._xtermScreen()?.getBoundingClientRect();
     if (!box) return null;
     return { row: buf.viewportY + r, x: box.left + ((match.col + 0.5) / t.cols) * box.width, y: this._yForRow(r) };
+  }
+
+  // What the terminal shows, one line per row (a host's find on screen searches it,
+  // worklist item 164; xterm keeps no scrollback here, so these rows are the screen).
+  screenText() {
+    const t = this.terminal;
+    if (!t?.buffer?.active) return null;
+    const rows = [];
+    for (let i = 0; i < t.rows; i++) rows.push(this._lineText(i));
+    return rows.join('\n');
   }
 
   // [Copy]: inside the tap, so the clipboard write is allowed.

@@ -12,6 +12,9 @@
 //   • ⌃⌥S (the page's own find chord) with profile hostFind posts { type: 'find' } and
 //     opens nothing in the page;
 //   • findClose clears the query and the pane is back on its live screen (out of copy mode).
+//   • worklist item 164: on a live window the find searches what is ON SCREEN (state.find.scope
+//     'screen'): a line only in the history is not found, and a match never puts the pane in
+//     copy mode (verify-host-find-reader.js has the reader and the Capture pill).
 //
 // BREAK=1 serves a stub host-bridge.js (no bridge): the driver must then fail.
 // Run exactly like run.sh does, with DRIVER=verify-host-find.js.
@@ -123,7 +126,19 @@ const inMode = () => { try { return tmux('display', '-p', '-t', 'dev:editor', '#
     JSON.stringify({ start, a, wrapped }));
   check('findPrev goes the other way (newer), wrapping at the newest', back === (start + 1) % 3, JSON.stringify({ start, back }));
   await sleep(600);
-  check('a reveal put the live pane in copy mode on the match', inMode() === '1', `pane_in_mode=${inMode()}`);
+  check('a find on screen leaves the live pane out of copy mode', inMode() === '0', `pane_in_mode=${inMode()}`);
+  f = await findState(page);
+  check('state.find.scope is screen on a live window', f?.scope === 'screen', JSON.stringify(f));
+  // A line only in the history (printed, then scrolled off by 80 more lines) is not on screen.
+  try {
+    tmux('send-keys', '-t', 'dev:editor', 'clear; echo HF""ONLYOLD; seq 1 80', 'Enter');
+  } catch { /* ignore */ }
+  await sleep(1200);
+  await cmd(page, 'findSet', { query: 'hfonlyold' });
+  f = await findUntil(page, (s) => s.query === 'hfonlyold' && !s.reading);
+  check('a line only in the history is not found on screen', f?.count === 0, JSON.stringify(f));
+  await cmd(page, 'findSet', { query: 'hfmark' });
+  await findUntil(page, (s) => s.query === 'hfmark' && !s.reading);
   pf = await pageFind(page);
   check('still no find field or tray of the page', !pf.findVisible && !pf.toolsOpen && !pf.field, JSON.stringify(pf));
 

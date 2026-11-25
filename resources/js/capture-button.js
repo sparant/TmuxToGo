@@ -1,6 +1,9 @@
-// The floating "Capture" pill shown over a terminal while it is in copy mode.
+// The floating "Capture" pill shown over a terminal while it is in copy mode, and while a
+// host's find searches its screen (worklist item 164: the find on a live window searches what
+// is on screen; the pill is the way to search the whole scrollback).
 // Tapping it opens the window's buffer as the read-only scrollback reader (the same
-// path as the reader chord), focused. One pill per pane in copy mode. The pure
+// path as the reader chord), focused, and starts a find in it at once (the host's find
+// field where a host draws find, else the page's own). One pill per pane. The pure
 // parts (when to show, where to put it) are import-safe under node
 // (test/capture-button.test.mjs).
 
@@ -9,9 +12,10 @@ export const CAPTURE_GAP = 8;        // from the terminal's top and right edges
 export const CAPTURE_MIN_H = 44;     // touch target height
 export const CAPTURE_MIN_W = 72;
 
-// Shown whenever this pane is in copy mode, and it is a live terminal with room.
-export function captureVisible({ inCopyMode = false, width = 0, height = 0 } = {}) {
-  return !!inCopyMode && width >= CAPTURE_MIN_W + 2 * CAPTURE_GAP && height >= CAPTURE_MIN_H + 2 * CAPTURE_GAP;
+// Shown whenever this pane is in copy mode or a host's find searches its screen, and it is a
+// live terminal with room.
+export function captureVisible({ inCopyMode = false, screenFind = false, width = 0, height = 0 } = {}) {
+  return (!!inCopyMode || !!screenFind) && width >= CAPTURE_MIN_W + 2 * CAPTURE_GAP && height >= CAPTURE_MIN_H + 2 * CAPTURE_GAP;
 }
 
 // Top-right of the terminal box {left, top, width, height} (the box is already clear
@@ -72,7 +76,7 @@ export class CaptureButton {
   render() {
     const unit = this.unit;
     const term = unit.terminalEl;
-    const show = term && captureVisible({ inCopyMode: unit.inCopyMode, width: term.offsetWidth, height: term.offsetHeight });
+    const show = term && captureVisible({ inCopyMode: unit.inCopyMode, screenFind: !!unit.screenFind, width: term.offsetWidth, height: term.offsetHeight });
     if (!show) { if (this.el) this.el.style.display = 'none'; clearInterval(this._tick); this._tick = null; return; }
     if (!this._build()) return;
     const touch = !!this.touch();
