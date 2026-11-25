@@ -75,6 +75,7 @@ async function newPage(browser, arg, errors) {
   const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts });
   return { ctx, page, touch };
 }
+const onWin = (page) => page.evaluate((id) => window.splitManager.focusedView.layout?.activeWindowId === id, tmux('display', '-p', '-t', WIN, '#{window_id}').trim());
 const working = (v) => (v === null ? tmux('set-option', '-wu', '-t', WIN, '@wt_working') : tmux('set-option', '-w', '-t', WIN, '@wt_working', v));
 
 async function flagged(browser, errors) {
@@ -84,8 +85,10 @@ async function flagged(browser, errors) {
   check('the applied profile carries cursorTap: true', h?.profile?.cursorTap === true);
 
   working(null);
-  let t = await until(async () => { const x = await target(page); return x && !x.accepting ? x : null; });
-  check('no status: the target is the cursor cell alone, enlarged to 44', !!t && t.rects.length === 1 && Math.round(t.rects[0].height) >= 44 - 1, JSON.stringify(t));
+  // The prompt a few rows down, away from the screen's edges (the target is clipped there).
+  tmux('send-keys', '-t', WIN, 'clear; printf "\\n\\n\\n\\n\\n\\n\\n\\n"', 'Enter');
+  let t = await until(async () => { const x = await target(page); return x && !x.accepting && x.cell.y > 120 ? x : null; });
+  check('no status: the target is the cursor cell alone, enlarged to 44', !!t && t.rects.length === 1 && Math.round(t.rects[0].height) >= 43 && Math.round(t.rects[0].width) >= 43, JSON.stringify(t));
   const c = centre(t.cell);
   let d = await delta(page, () => page.touchscreen.tap(c.x, c.y));
   check('a tap on the cursor posts one cursorTap and no raiseKeyboard', d.tap === 1 && d.raise === 0, JSON.stringify(d));
@@ -105,6 +108,7 @@ async function flagged(browser, errors) {
   check('a wobble of ~12 pt on the cursor stays a tap (cursorTap)', d.tap === 1 && d.raise === 0, JSON.stringify(d));
   check('the wobble scrolled nothing (no copy mode)', !copy);
 
+  check('still on the test window, the cursor where it was', (await onWin(page)) && JSON.stringify((await target(page))?.cell) === JSON.stringify(t.cell), JSON.stringify(await target(page)));
   // The line to the right of the cursor.
   const far = { x: Math.min(t.cell.x + 150, 370), y: c.y };
   check('a point far along the line is outside the cell target', far.x > t.rects[0].x + t.rects[0].width + 20);
