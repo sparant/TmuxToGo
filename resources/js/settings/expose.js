@@ -54,8 +54,8 @@ export const exposeGroup = Object.freeze({
   entries: () => [
     {
       id: 'expose.statusFilter',
-      label: 'Show',
-      help: 'Which windows Exposé shows, by what they are doing.',
+      label: 'Show based on Work Status',
+      help: 'The stoplight: red = out of work (waiting for work to do), yellow = needs an answer from you, green = working, hollow green = working in the background and free to take input. Exposé can show only the windows in one of these states.',
       kind: 'choice',
       scope: 'shared',
       options: STATUS_FILTERS.map((f) => ({ value: f.id, label: f.label })),
