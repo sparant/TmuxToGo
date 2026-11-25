@@ -60,7 +60,7 @@
 //     Show session and the tray's Exposé, shortcuts and Left | right; hostSettings
 //     ['toolbar']: no recents option rows (Clear stays), toggleTools works; ['toolbar',
 //     'tools']: no ⋯, toggleTools answers false and the tray stays in.
-//   toolbar-closed 466×678 touch, the host lists the tools: save, history and find each
+//   toolbar-closed 466×678 touch, the host lists the tools: save, the scrollback (a Terminal setting) and find each
 //     open their form alone (tool-form.js), on screen, the tray closed; clearRecents asks
 //     in a form of its own, on screen. (verify-tool-forms.js covers the forms in depth.)
 //   toolbar-no-host the ⋯ button, every recents row; the Exposé button works.
@@ -75,7 +75,7 @@
 //     arrive from tmux; statusLine on and off, pushed after the reply; a tmux
 //     set-option from outside is pushed (the page re-asks every 5 s); one code path for
 //     the status line and clipboard rows; historyLimit sets history-limit; hostSettings
-//     ['tmux'] drops the menu's tmux rows (the connection details stay) and the
+//     ['tmux'] drops the menu's tmux rows (the connection details stay), ['terminal'] the
 //     scrollback form's New windows rows; read-only: applies false, setSetting false.
 //   tmux-closed    466×678 touch: statusLine pushed; openStatus without the tmux rows.
 //   tmux-no-host   the rows drawn; the status line row works.
@@ -917,7 +917,7 @@ async function previewNoHostPart(browser, errors) {
 // ---- toolbar and tools (subplan 07) -------------------------------------------------
 
 const TOOL_IDS = ['tools.shortcuts', 'tools.find', 'tools.split', 'tools.expose', 'tools.workQueue', 'tools.reader',
-  'tools.saveBuffer', 'tools.transfer', 'tools.history', 'tools.togglePreview', 'tools.clearRecents'];
+  'tools.saveBuffer', 'tools.transfer', 'tools.togglePreview', 'tools.clearRecents'];
 const runs = (page) => page.evaluate(() => window.__wtSettingsRuns || []);
 const tbView = (page) => page.evaluate(() => {
   const m = window.splitManager, tb = m.toolbar, sr0 = tb.shadowRoot;
@@ -1140,7 +1140,7 @@ async function toolbarClosedPart(browser, errors) {
   const label = 'toolbar-closed';
   const { ctx, page } = await newPage(browser, TOUCH(466, 678), { ...CLOSED, hostSettings: ['toolbar', 'tools'] }, errors);
   await visitWindows(page, 2);
-  for (const [id, sel] of [['tools.saveBuffer', 'save'], ['tools.transfer', 'save'], ['tools.history', 'hist'], ['tools.find', 'find']]) {
+  for (const [id, sel] of [['tools.saveBuffer', 'save'], ['tools.transfer', 'save'], ['terminal.scrollbackWindow', 'hist'], ['tools.find', 'find']]) {
     await foldTray(page);
     const ok = await hostRun(page, id);
     const v = await until(async () => { const x = await tbView(page); return x[sel] ? x : null; }) || await tbView(page);
@@ -1231,11 +1231,27 @@ async function terminalDeskPart(browser, errors) {
   for (const [id, v] of [['terminal.mouseMode', 'adaptive-probe'], ['terminal.scrollMode', 'adaptive-probe']]) await cmd(page, 'setSetting', { id, value: v });
   await sleep(500);
   const snap = await lastSettings(page);
-  check(`${label}: the terminal group: eleven entries, mouse and scroll and WebGL shared, the look this browser's`,
+  check(`${label}: the terminal group: eleven entries, mouse and scroll and WebGL shared, the look this browser's, then the Scrollback section`,
     JSON.stringify(snap?.entries?.filter((e) => e.group === 'terminal').map((e) => [e.id, e.scope])) === JSON.stringify([
       ['terminal.mouseMode', 'shared'], ['terminal.scrollMode', 'shared'], ['terminal.appearance', 'device'], ['terminal.darkTheme', 'device'], ['terminal.lightTheme', 'device'], ['terminal.fontSize', 'device'],
       ['terminal.fontWeight', 'device'], ['terminal.letterSpacing', 'device'], ['terminal.fontFamily', 'device'], ['terminal.fontCustom', 'device'],
-      ['terminal.webgl', 'shared']]), JSON.stringify(snap?.entries?.filter((e) => e.group === 'terminal').map((e) => e.id)));
+      ['terminal.webgl', 'shared'], ['terminal.scrollbackLines', 'tmux'], ['terminal.scrollbackWindow', 'tmux'], ['terminal.historyLimit', 'tmux'], ['terminal.persistHistory', 'tmux']])
+    && snap.entries.filter((e) => e.group === 'terminal' && e.section).length === 4 && entryIn(snap, 'terminal.scrollbackWindow')?.opensForm === true
+    && /^Scrollback — this terminal \(window \d+: /.test(entryIn(snap, 'terminal.scrollbackLines')?.section || ''),
+    JSON.stringify(snap?.entries?.filter((e) => e.group === 'terminal').map((e) => e.id)));
+  // The scrollback is THIS tmux window's: read live from tmux (its panes' history-limit), not a stored value;
+  // choosing a size only asks (the window is rebuilt after a confirmation), and no shared state is written.
+  const winId = await page.evaluate(() => window.splitManager.focusedUnit.layout.activeWindowId);
+  const paneLimit = () => Math.min(...execFileSync('tmux', ['-S', SOCK, 'list-panes', '-t', winId, '-F', '#{history_limit}'], { encoding: 'utf8' }).trim().split('\n').map(Number));
+  const live = await until(async () => { const e = entryIn(await lastSettings(page), 'terminal.scrollbackLines'); return e && e.value != null ? e : null; }, 8000);
+  check(`${label}: terminal.scrollbackLines is the focused window's own history-limit, read live from tmux`, !!live && live.value === paneLimit(), JSON.stringify({ live: live?.value, tmux: paneLimit(), win: winId }));
+  const rendererBefore = JSON.stringify(await storeSection(page, 'renderer'));
+  const target = live && live.value === 50000 ? 10000 : 50000;
+  const okAsk = await cmd(page, 'setSetting', { id: 'terminal.scrollbackLines', value: target });
+  const pending = await until(() => page.evaluate(() => !!window.splitManager.toolbar.historyConfirm), 4000);
+  check(`${label}: choosing a size puts the rebuild question up and changes nothing in tmux until it is confirmed`, okAsk === true && !!pending && paneLimit() === live?.value, JSON.stringify({ okAsk, pending, tmux: paneLimit() }));
+  check(`${label}: …and writes no shared state`, JSON.stringify(await storeSection(page, 'renderer')) === rendererBefore);
+  await page.evaluate(() => { window.splitManager.toolbar._dismissForm('history'); });
   const fam = await until(async () => { const e = entryIn(await lastSettings(page), 'terminal.fontFamily'); return e && e.options.length >= 2 ? e : null; }, 5000);
   check(`${label}: the font choice lists Default, System and this browser's installed faces`,
     !!fam && fam.options[0].value === '' && fam.options[1].value === 'system', JSON.stringify(fam?.options));
@@ -1398,7 +1414,7 @@ const linkView = (page) => page.evaluate(() => {
   const menu = tb._q ? tb._q('.link-menu') : sr.querySelector('.link-menu');
   const titles = [...(menu?.querySelectorAll('.mtitle') || [])].map((t) => t.textContent.trim());
   const rows = [...(menu?.querySelectorAll('.mitem') || [])].map((b) => b.querySelector('b')?.textContent.trim() || '');
-  const hist = sr.querySelector('.save-menu.hist');
+  const hist = tb._q ? tb._q('.save-menu.hist') : sr.querySelector('.save-menu.hist');
   return {
     open: !!menu, titles, rows, conn: !!menu?.querySelector('.mstat'),
     histOpen: !!hist, newWindows: !![...(hist?.querySelectorAll('.save-label') || [])].find((l) => /New windows/.test(l.textContent)),
@@ -1425,12 +1441,12 @@ async function tmuxDeskPart(browser, errors) {
   const label = 'tmux-desk';
   const { ctx, page } = await newPage(browser, { viewport: { width: 1400, height: 860 } }, {}, errors);
   tmuxSet('status', 'off');
-  const known = await until(async () => { const s = await lastSettings(page); return valueIn(s, 'tmux.statusLine') === false && valueIn(s, 'tmux.historyLimit') > 0 ? s : null; }, 8000);
-  check(`${label}: the tmux group: three toggles, the history default, the persist action — values asked of tmux`,
-    !!known && JSON.stringify(known.entries.filter((e) => e.group === 'tmux').map((e) => [e.id, e.kind, e.scope, e.applies])) === JSON.stringify([
-      ['tmux.statusLine', 'toggle', 'tmux', true], ['tmux.clipboard', 'toggle', 'tmux', true], ['tmux.renameForward', 'toggle', 'tmux', entryIn(known, 'tmux.renameForward')?.applies],
-      ['tmux.historyLimit', 'range', 'tmux', true], ['tmux.persistHistory', 'action', 'tmux', true]]),
-    JSON.stringify((known || await lastSettings(page))?.entries?.filter((e) => e.group === 'tmux')));
+  const known = await until(async () => { const s = await lastSettings(page); return valueIn(s, 'tmux.statusLine') === false && valueIn(s, 'terminal.historyLimit') > 0 ? s : null; }, 8000);
+  check(`${label}: the tmux group: three toggles; Terminal > Scrollback: the history default, the persist action — values asked of tmux`,
+    !!known && JSON.stringify(known.entries.filter((e) => e.group === 'tmux' || ['terminal.historyLimit', 'terminal.persistHistory'].includes(e.id)).map((e) => [e.id, e.kind, e.scope, e.applies])) === JSON.stringify([
+      ['terminal.historyLimit', 'range', 'tmux', true], ['terminal.persistHistory', 'action', 'tmux', true],
+      ['tmux.statusLine', 'toggle', 'tmux', true], ['tmux.clipboard', 'toggle', 'tmux', true], ['tmux.renameForward', 'toggle', 'tmux', entryIn(known, 'tmux.renameForward')?.applies]]),
+    JSON.stringify((known || await lastSettings(page))?.entries?.filter((e) => e.group === 'tmux' || /^terminal\.(history|persist)/.test(e.id))));
 
   const okOn = await cmd(page, 'setSetting', { id: 'tmux.statusLine', value: true });
   const pushedOn = await pushedValue(page, 'tmux.statusLine', true, 5000);
@@ -1464,13 +1480,13 @@ async function tmuxDeskPart(browser, errors) {
   await closeLink(page);
 
   // The history default.
-  const h0 = valueIn(await lastSettings(page), 'tmux.historyLimit');
-  const okH = await cmd(page, 'setSetting', { id: 'tmux.historyLimit', value: 12345 });
-  const pushedH = await pushedValue(page, 'tmux.historyLimit', 12345, 12000);
-  check(`${label}: setSetting('tmux.historyLimit', 12345) sets tmux's history-limit and is pushed after the reply`,
-    okH === true && tmuxOpt('history-limit') === '12345' && !!pushedH, JSON.stringify({ okH, tmux: tmuxOpt('history-limit'), pushed: valueIn(await lastSettings(page), 'tmux.historyLimit') }));
-  await cmd(page, 'setSetting', { id: 'tmux.historyLimit', value: h0 });
-  await pushedValue(page, 'tmux.historyLimit', h0, 12000);
+  const h0 = valueIn(await lastSettings(page), 'terminal.historyLimit');
+  const okH = await cmd(page, 'setSetting', { id: 'terminal.historyLimit', value: 12345 });
+  const pushedH = await pushedValue(page, 'terminal.historyLimit', 12345, 12000);
+  check(`${label}: setSetting('terminal.historyLimit', 12345) sets tmux's history-limit and is pushed after the reply`,
+    okH === true && tmuxOpt('history-limit') === '12345' && !!pushedH, JSON.stringify({ okH, tmux: tmuxOpt('history-limit'), pushed: valueIn(await lastSettings(page), 'terminal.historyLimit') }));
+  await cmd(page, 'setSetting', { id: 'terminal.historyLimit', value: h0 });
+  await pushedValue(page, 'terminal.historyLimit', h0, 12000);
 
   // Taken over: the menu keeps the connection details, not the tmux rows; the
   // scrollback form loses its "New windows" rows.
@@ -1484,10 +1500,12 @@ async function tmuxDeskPart(browser, errors) {
     && !hv.rows.some((r) => ['tmux status line', 'copy from a program to this browser', 'run a command when a window is renamed'].includes(r)),
     JSON.stringify({ plain: plain.rows, hosted: hv }));
   await closeLink(page);
-  await hostRun(page, 'tools.history');
+  await setProfile(page, { hostSettings: ['tmux', 'terminal'] });
+  await sleep(400);
+  await hostRun(page, 'terminal.scrollbackWindow');
   await sleep(800);
   const hh = await linkView(page);
-  check(`${label}: hosted ['tmux'], the scrollback form has no "New windows" rows`, hh.histOpen && !hh.newWindows && !hh.persist, JSON.stringify(hh));
+  check(`${label}: hosted ['terminal'], the scrollback form has no "New windows" rows`, hh.histOpen && !hh.newWindows && !hh.persist, JSON.stringify(hh));
   await setProfile(page, {});
   await sleep(400);
   const back = await linkView(page);

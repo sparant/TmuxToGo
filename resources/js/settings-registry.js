@@ -19,6 +19,8 @@
 //                                   one of its `options` when it has them, or
 //                                   undefined; `ctx` from the page's own caller)
 //     applies?(deps) → { applies, reason },
+//     section? (a heading inside the group that a run of entries sit under: a host draws it),
+//     opensForm? (an action that shows a form of its own: a host closes its settings),
 //     symbol? (a system symbol name a native host may draw beside the label),
 //     on?(deps) → true | false   (an action that shows or hides something: true
 //                                  while it is shown, so a host can mark the item),
@@ -56,7 +58,7 @@ export const CURRENTS = Object.freeze(['expose', 'sidebar', 'preview', 'terminal
 // The page's groups, in the order a host lists them. 03–07 each add one line.
 export const GROUPS = Object.freeze([exposeGroup, sidebarGroup, previewGroup, terminalGroup, tmuxGroup, toolbarGroup, toolsGroup, profileGroup]);
 
-const DYNAMIC_FIELDS = ['label', 'help', 'options', 'min', 'max', 'step', 'symbol'];
+const DYNAMIC_FIELDS = ['label', 'help', 'section', 'options', 'min', 'max', 'step', 'symbol'];
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const sameValue = (a, b) => a === b || (Number.isNaN(a) && Number.isNaN(b));
 
@@ -101,6 +103,7 @@ function checkDef(group, def) {
   if (def.kind === 'choice' && typeof def.options !== 'function' && (!Array.isArray(def.options) || !def.options.length)) throw new Error(`${where}: a choice needs options`);
   if (def.on !== undefined && (def.kind !== 'action' || typeof def.on !== 'function')) throw new Error(`${where}: on() is for an action`);
   if (def.symbol !== undefined && typeof def.symbol !== 'function' && typeof def.symbol !== 'string') throw new Error(`${where}: a symbol is a name`);
+  if (def.section !== undefined && typeof def.section !== 'function' && (typeof def.section !== 'string' || !def.section)) throw new Error(`${where}: a section is a name`);
   if (def.present !== undefined && typeof def.present !== 'function') throw new Error(`${where}: present() is a function`);
   return def;
 }
@@ -188,6 +191,8 @@ export function createSettings({ groups = GROUPS, deps = {} } = {}) {
     if (!a.applies && a.reason) e.reason = a.reason;
     e.inView = def.inView === true;
     if (typeof def.symbol === 'string' && def.symbol) e.symbol = def.symbol;
+    if (typeof def.section === 'string' && def.section) e.section = def.section;
+    if (def.opensForm === true) e.opensForm = true;
     if (typeof def.hostControl === 'string' && def.hostControl) e.hostControl = def.hostControl;
     if (typeof def.hostHandles === 'string' && def.hostHandles) e.hostHandles = def.hostHandles;
     if (def.kind === 'action' && typeof def.on === 'function') {

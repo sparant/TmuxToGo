@@ -1,5 +1,5 @@
-// Verification driver for the scrollback-buffer control: the toolbar's ⛁
-// dropdown now shows how big a window's buffer is and how much of it is used,
+// Verification driver for the scrollback settings (Settings > Terminal > Scrollback: the
+// "Mouse capture & text" menu's row opens a form of its own) — the form shows how big a window's buffer is and how much of it is used,
 // and can set the default for new windows, rebuild an existing window at a new
 // size, and clear it.
 //
@@ -45,9 +45,11 @@ function check(name, ok, detail = '') {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? ' — ' + detail : ''}`);
 }
 
+// `rr` is the form's own layer while it is shown (tool-form.js), else the toolbar's root.
 const toolbar = (fn, arg) => page.evaluate(([f, a]) => {
   const node = document.querySelector('webtmux-toolbar');
-  return eval(f)(node, node.shadowRoot, a);
+  const rr = node._formSheet?.open && node._formSheet.root ? node._formSheet.root : node.shadowRoot;
+  return eval(f)(node, rr, a);
 }, [fn.toString(), arg]);
 const mgr = (fn, arg) => page.evaluate(([f, a]) => eval(f)(window.splitManager, a), [fn.toString(), arg]);
 
@@ -62,13 +64,18 @@ const paneRows = (win) => tmux('list-panes', '-t', win, '-F',
 async function openMenu() {
   const open = await toolbar((n, rr) => !!rr.querySelector('.save-menu.hist'));
   if (!open) {
-    await toolbar((n, rr) => rr.querySelector('button[aria-label="Scrollback buffer"]').click());
+    // The way a person gets there: ⋯, the mouse & text menu, its Scrollback row.
+    await page.evaluate(() => { const n = document.querySelector('webtmux-toolbar'); if (!n.toolsOpen) n._toggleTools(); });
+    await sleep(400);
+    await page.evaluate(() => document.querySelector('webtmux-toolbar').shadowRoot.querySelector('.mouse-wrap .tbtn').click());
+    await sleep(400);
+    await page.evaluate(() => document.querySelector('webtmux-toolbar').shadowRoot.querySelector('button[data-scrollback]').click());
   }
   await sleep(600);
 }
 
 async function closeMenu() {
-  await toolbar((n, rr) => { rr.querySelector('.save-backdrop')?.click(); });
+  await toolbar((n) => { n._dismissForm('history'); });
   await sleep(300);
 }
 
@@ -134,6 +141,10 @@ async function main() {
   const limitStr = rows[0].limit.toLocaleString();
   check('the panel names the pane\'s real capacity', text.includes(limitStr),
     `tmux says ${limitStr}; panel: ${text.slice(0, 120)}`);
+  check('the form says it is per terminal and names the window', /Scrollback — this terminal \(window \d+/.test(text), text.slice(0, 100));
+  check("the resize box starts at THIS window's own limit, not the default for new windows",
+    (await toolbar((n, rr) => rr.querySelector('.save-menu.hist .save-path')?.value)).replace(/\D/g, '') === String(rows[0].limit),
+    `tmux ${rows[0].limit}`);
   check('…and how much of it is used',
     text.includes(rows.reduce((a, p) => a + p.size, 0).toLocaleString()),
     `used=${rows.map((p) => p.size).join('+')}`);
@@ -201,7 +212,7 @@ async function main() {
   check('staged a 3-pane window for the rebuild', paneRows(win).length === 3,
     paneRows(win).map((p) => p.id).join(','));
   await openMenu();
-  await typeLimit('resize this window', 50000);
+  await typeLimit('resize this terminal', 50000);
   const asked = await confirmText();
   check('resize asks before it acts', asked.length > 0, asked.slice(0, 140));
   check('…and states that the panes are rebuilt', /rebuild/i.test(asked), asked.slice(0, 140));
@@ -310,7 +321,7 @@ async function main() {
     await sleep(1500);
   }
   await reopenMenu();
-  await typeLimit('resize this window', 100000);
+  await typeLimit('resize this terminal', 100000);
   const jobAsk = await confirmText();
   check('a launched window offers to start its command again',
     /LAUNCHED-ONCE|sleep 600|started again/i.test(jobAsk), jobAsk.slice(0, 200));

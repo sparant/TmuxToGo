@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createSettings } from '../resources/js/settings-registry.js';
-import { tmuxGroup, TMUX_POLL_MS, REASON_WAIT, REASON_RO, REASON_NO_HOOK } from '../resources/js/settings/tmux.js';
+import { tmuxGroup, historyEntries, tmuxWatcher, TMUX_POLL_MS, REASON_WAIT, REASON_RO, REASON_NO_HOOK } from '../resources/js/settings/tmux.js';
 import { HISTORY_MIN, HISTORY_MAX } from '../resources/js/scrollback.js';
 
 // A manager whose setters behave like the real ones: they mark the toolbar busy
@@ -30,8 +30,12 @@ const SET = { on: false, clipboardOn: true, renameOn: false, renameSaved: true }
 const make = (o = {}) => {
   const m = fakeManager(o);
   const timers = [];
-  const group = { ...tmuxGroup, entries: () => tmuxGroup.entries({ setInterval: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, doc: { hidden: false } }) };
-  return { m, timers, s: createSettings({ groups: [group], deps: { manager: m } }) };
+  const env = { setInterval: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, doc: { hidden: false } };
+  env.watch = tmuxWatcher(env);   // one poll for both groups, as in the page
+  const group = { ...tmuxGroup, entries: () => tmuxGroup.entries(env) };
+  // The history default lives under Terminal > Scrollback (`terminal.` ids).
+  const terminal = { id: 'terminal', label: 'Terminal', entries: () => historyEntries(env) };
+  return { m, timers, s: createSettings({ groups: [group, terminal], deps: { manager: m } }) };
 };
 
 test('the entries: three toggles, the history default (the page\'s bounds), the persist action; all tmux', () => {
@@ -39,7 +43,7 @@ test('the entries: three toggles, the history default (the page\'s bounds), the 
   const e = s.snapshot().entries;
   assert.deepEqual(e.map((x) => [x.id, x.kind, x.scope]), [
     ['tmux.statusLine', 'toggle', 'tmux'], ['tmux.clipboard', 'toggle', 'tmux'], ['tmux.renameForward', 'toggle', 'tmux'],
-    ['tmux.historyLimit', 'range', 'tmux'], ['tmux.persistHistory', 'action', 'tmux'],
+    ['terminal.historyLimit', 'range', 'tmux'], ['terminal.persistHistory', 'action', 'tmux'],
   ]);
   assert.deepEqual([e[3].min, e[3].max, e[3].step, e[3].unit], [HISTORY_MIN, HISTORY_MAX, 1, 'lines']);
   assert.deepEqual(e.map((x) => x.value), [false, true, false, 2000, null]);
@@ -83,15 +87,15 @@ test('a send the page refuses (read-only, a closed socket) answers false', () =>
   const { s, m } = make({ settings: SET, history: { global: 2000 }, sendOk: false });
   assert.equal(s.set('tmux.statusLine', true), false);
   assert.equal(m.toolbar.tmuxSettingsBusy, false);
-  assert.equal(s.set('tmux.historyLimit', 5000), false);
+  assert.equal(s.set('terminal.historyLimit', 5000), false);
 });
 
 test('the same value sends nothing; values outside the bounds are refused', () => {
   const { s, m } = make({ settings: SET, history: { global: 2000 } });
   assert.equal(s.set('tmux.statusLine', false), true);
-  assert.equal(s.set('tmux.historyLimit', 2000), true);
+  assert.equal(s.set('terminal.historyLimit', 2000), true);
   assert.equal(m.sent.length, 0);
-  for (const v of [-1, HISTORY_MAX + 1, 2.5, '5000']) assert.equal(s.set('tmux.historyLimit', v), false, String(v));
+  for (const v of [-1, HISTORY_MAX + 1, 2.5, '5000']) assert.equal(s.set('terminal.historyLimit', v), false, String(v));
 });
 
 test('read-only server: nothing applies, with the reason', () => {
@@ -107,16 +111,16 @@ test('the rename hook applies only once a rename command exists', () => {
 
 test('the history default and its persist action', () => {
   const { s, m } = make({ settings: SET, history: { global: 2000 } });
-  assert.equal(s.set('tmux.historyLimit', 50000), true);
-  assert.equal(s.run('tmux.persistHistory'), true, 'a host saves the default in force');
-  assert.equal(s.run('tmux.persistHistory', undefined, { limit: 10000 }), true, 'the page passes the number typed');
+  assert.equal(s.set('terminal.historyLimit', 50000), true);
+  assert.equal(s.run('terminal.persistHistory'), true, 'a host saves the default in force');
+  assert.equal(s.run('terminal.persistHistory', undefined, { limit: 10000 }), true, 'the page passes the number typed');
   assert.deepEqual(m.sent, [['history', 50000], ['persist', 2000], ['persist', 10000]]);
 });
 
 test("the menu's rows and the form's rows change tmux only through the registry (one code path)", () => {
   const src = readFileSync(new URL('../resources/js/components/toolbar.js', import.meta.url), 'utf8');
-  for (const id of ['tmux.statusLine', 'tmux.clipboard', 'tmux.renameForward', 'tmux.historyLimit']) assert.ok(src.includes(`settings.set('${id}'`), id);
-  assert.ok(src.includes("settings.run('tmux.persistHistory'"));
+  for (const id of ['tmux.statusLine', 'tmux.clipboard', 'tmux.renameForward', 'terminal.historyLimit']) assert.ok(src.includes(`settings.set('${id}'`), id);
+  assert.ok(src.includes("settings.run('terminal.persistHistory'"));
   for (const direct of ['setTmuxStatusBar', 'setTmuxClipboard', 'setDefaultHistoryLimit', 'persistDefaultHistoryLimit']) {
     assert.equal(src.includes(direct), false, `the toolbar does not call ${direct} itself`);
   }

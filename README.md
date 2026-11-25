@@ -428,11 +428,11 @@ The file you want is usually on the tmux machine — a build artifact, a log, a 
 - Every label names both machines in the direction the bytes go ("from this browser to the machine tmux runs on"), so you can't confuse an upload with a download and overwrite the good copy.
 - It works over the connection you already have open, so a session reached through ssh tunnels and jump hosts needs no extra setup. Paths go through the same rules and allowed directories as saving a buffer, and transfers need the server started with `-w`.
 
-### Scrollback buffer size
+### Scrollback settings
 
 <img src="screenshots/scrollback-menu.jpg" alt="The ⛁ button (ringed) and its menu: how many lines this window's buffer holds and has used, Resize this window, a New windows default with &quot;Also save it for future tmux servers&quot;, and Clear this window's scrollback" width="23%">
 
-- ⛁ (one of the toolbar's ⋯ tools) shows how many lines the focused window's panes can hold and are holding, with a gauge that turns amber once tmux starts dropping the oldest lines.
+- Settings > Terminal > Scrollback (in the toolbar, the ⋯ tools' "Mouse capture & text" menu, under *Scrollback:*) opens a form that shows how many lines the focused window's panes can hold and are holding, with a gauge that turns amber once tmux starts dropping the oldest lines.
 - **New windows** sets `history-limit` for windows created from now on (`set-option -g`), leaving existing ones alone. That lasts only as long as the tmux server, so **Also save it for future tmux servers** writes it into the config tmux actually loaded (`~/.config/tmux/tmux.conf` or `~/.tmux.conf`) and names the file. The write happens on the tmux machine, so it works when webtmux runs in a container.
 - **Resize this window** changes an existing window's buffer, which tmux has no command for. webtmux rebuilds the panes in place — same window, name, index and layout — **keeping the scrollback**, colours included. A running program can't be carried over: if tmux launched the window with a command (`#{pane_start_command}`), the new pane offers to restart it (ticked by default, naming the command); a program you typed at a prompt is killed, and the confirmation says so. To keep one, move it to a new pane with `reptyr` first.
 - **Clear** empties every pane's history in the window, leaving the screen and running programs alone.
@@ -2241,15 +2241,18 @@ same value are the same write and the same message.
   labelled "Other: <face>", while a face outside the list is in use) and `terminal.fontCustom`
   (`text`, at most 80: names any face; empty goes back to Default) — all `device`, this
   browser only; `terminal.webgl` (toggle, `shared`; read when a terminal starts, so it takes
-  effect when the page reloads). Picking `custom` in `terminal.fontFamily` only keeps the face
+  effect when the page reloads); then the section *Scrollback* (entries carry `section: 'Scrollback'`; a host draws a heading for
+  a run of entries with the same `section`): the action `terminal.scrollbackWindow` (*This window's scrollback…*, `scope: 'tmux'`, `opensForm: true`: it shows the
+  window's size, fill, resize and clear form alone, so a host closes its settings to let it show; `on` while shown; its `help`
+  says how full the window is), `terminal.historyLimit` (range 0–1,000,000 `lines`: what new windows get, `set-option -g
+  history-limit`; `scope: 'tmux'`) and the action `terminal.persistHistory` (also writes that default into the tmux config
+  file). Picking `custom` in `terminal.fontFamily` only keeps the face
   in use: a new one is named with `terminal.fontCustom`. With `terminal` in `hostSettings` the
   toolbar's "Mouse capture & text" tool, which holds only these, is not drawn.
 - *tmux* (group `tmux`, scope `tmux`: one answer for the whole tmux server): `tmux.statusLine`,
   `tmux.clipboard` (a program's copy reaches this browser: `set-clipboard`),
   `tmux.renameForward` (the `after-rename-window` hook; `applies: false` until a rename
-  command exists), `tmux.historyLimit` (range 0–1,000,000 `lines`: what new windows get,
-  `set-option -g history-limit`) and the action `tmux.persistHistory` (also writes that default
-  into the tmux config file). The page does not store these; it asks tmux. So `setSetting`
+  command exists), the history default is under *Terminal* (`terminal.historyLimit`). The page does not store these; it asks tmux. So `setSetting`
   answers `true` when the command was **sent**, and the new value arrives in a later `settings`
   message, when tmux replies; a change tmux refuses leaves the old value. Until tmux has
   answered, and while a change is awaiting its reply, the entries have `value: null` (before
@@ -2277,14 +2280,13 @@ same value are the same write and the same message.
   `tools.find` (the find field; `hostHandles: 'hostFind'`), `tools.split` (`options`: `row`,
   `col`, and once the page is split `rowSpan`, `colSpan`; without a value it opens the
   page's chooser), `tools.expose` (`hostControl: 'expose'`), `tools.reader`, `tools.saveBuffer`
-  (Save Buffer…), `tools.transfer` (Transfer Files…) and `tools.history` (each opens its form;
+  (Save Buffer…), `tools.transfer` (Transfer Files…) (each opens its form;
   the old `tools.save` still runs through `runAction` and means Save Buffer), `tools.togglePreview` (`hostControl:
   'pinned'`; `applies: false` with no pinned windows; the label follows the state, Show /
   Hide), `tools.clearRecents` (asks first; `applies: false` with the strip empty). Every
   tool has a `symbol` (`keyboard`, `magnifyingglass`, `rectangle.split.2x1`,
   `square.grid.2x2`, `text.alignleft`, `square.and.arrow.down`, `arrow.left.arrow.right`, `clock.arrow.circlepath`,
-  `eye.slash` / `eye`, `xmark.circle`); `tools.find`, `tools.expose`, `tools.saveBuffer`, `tools.transfer` and
-  `tools.history` have `on` (the field, Exposé, the form shown). `tools.pinnedBar` ("Pinned
+  `eye.slash` / `eye`, `xmark.circle`); `tools.find`, `tools.expose`, `tools.saveBuffer`, `tools.transfer` have `on` (the field, Exposé, the form shown). `tools.pinnedBar` ("Pinned
   bar position") is listed only while the docked pinned bar is on screen beside the terminal
   (not the full-screen grid, not a panel region, not only corner boxes, not hidden or empty):
   `options` `top`, `bottom`, `left`, `right` (labels *Move to …*, the current edge with `on:
@@ -2307,7 +2309,7 @@ same value are the same write and the same message.
   *Forms alone.* With `tools` in `hostSettings` the page's tray never comes out: the ⋯
   button is not drawn, `command('toggleTools')` answers `false`, and nothing the page does
   puts it out. A tool that needs a form (find, the split chooser without a value, save &
-  transfer, the scrollback buffer, the clear question when no page control asked) shows that
+  transfer, the clear question when no page control asked) shows that
   form alone, as its own surface laid out like an item menu (a sheet along the bottom on a
   narrow screen, always wholly inside the visible area, the keyboard and the host's insets
   and blocked rectangles excluded), with its title, a × (44 pt), a tap outside and Escape to

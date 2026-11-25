@@ -1,4 +1,4 @@
-// The terminal's settings: who gets a click+drag and the scroll wheel (the shared
+// The terminal's settings (and its Scrollback section): who gets a click+drag and the scroll wheel (the shared
 // store's `renderer` section, every browser on this tmux server), and how this
 // view profile draws the text — theme, size, weight, letter spacing, font (the
 // profile's `look` section through look-storage.js: font-size.js for why) — plus the WebGL renderer (shared; read once
@@ -23,6 +23,8 @@ import {
 import { CANDIDATE_FACES, loadFontFamily } from '../font-family.js';
 import { lookStorage } from '../look-storage.js';
 import { defaultScrollMode } from '../scroll-default.js';
+import { historyEntries, tmuxWatcher, REASON_RO, REASON_WAIT } from './tmux.js';
+import { scrollbackHint, focusedWindow, windowTag, windowLimit, HISTORY_PRESETS, formatLines } from '../scrollback.js';
 
 // terminal-unit.js SCROLL_MODES (not importable here: it loads xterm); a test checks
 // the two lists agree.
@@ -49,6 +51,7 @@ export const FONT_NAME_MAX = 80;   // font-family.js normalizeFontChoice's limit
 const renderer = (deps) => deps?.stateStore?.section?.('renderer') || {};
 const tbOf = (deps) => deps?.manager?.toolbar || null;
 const mOf = (deps) => deps?.manager || null;
+const info = (deps) => tbOf(deps)?.historyInfo || null;
 
 export const readMouse = (deps) => normalizeMouseMode(renderer(deps).mouseMode);
 export const readScroll = (deps) => normalizeScroll(renderer(deps).scrollMode);
@@ -65,6 +68,23 @@ export const terminalGroup = Object.freeze({
   label: 'Terminal',
   entries: (env = {}) => {
     const storage = () => env.storage ?? lookStorage;
+    const watch = tmuxWatcher(env);
+    // The section's heading names the terminal it is about.
+    const windowSection = (deps) => {
+      const t = windowTag(focusedWindow(mOf(deps)));
+      return `Scrollback \u2014 this terminal${t ? ` (${t})` : ''}`;
+    };
+    // Read live from tmux: polled while read, and asked again at once when the focused window
+    // is not the one the last report was about (the focus moved while the settings are open).
+    let askedFor = null;
+    const watchWindow = (deps) => {
+      watch(deps);
+      const w = focusedWindow(mOf(deps));
+      if (w && info(deps)?.windowId !== w.id && askedFor !== w.id) {
+        askedFor = w.id;
+        try { mOf(deps).requestHistoryInfo?.(); } catch { /* a request must not break a read */ }
+      } else if (w && info(deps)?.windowId === w.id) askedFor = null;
+    };
     const W = () => env.win ?? globalThis.window;
     const faces = (deps) => {
       const tb = tbOf(deps);
@@ -266,6 +286,62 @@ export const terminalGroup = Object.freeze({
           return deps?.stateStore?.patchSection?.('renderer', { webgl: v }) === true;
         },
       },
+      // SCROLLBACK, per terminal. tmux fixes a pane's history when the pane is made, so it is a
+      // property of the tmux window the focused terminal shows: read live from tmux for that
+      // window each time it is asked (never from a stored setting, a profile or the shared
+      // state), and applied to that window by rebuilding its panes (confirmed first). tmux
+      // itself keeps it: the panes' history-limit. Nothing here is stored by the app or the page.
+      {
+        id: 'terminal.scrollbackLines',
+        section: windowSection,
+        label: 'Lines this terminal keeps',
+        help: (deps) => {
+          const w = focusedWindow(mOf(deps));
+          return `Only ${windowTag(w) || 'the focused window'}; other terminals keep their own. Choosing a size rebuilds its panes (the shells restart, the history is lost) after you confirm.`;
+        },
+        kind: 'choice',
+        scope: 'tmux',
+        symbol: 'clock.arrow.circlepath',
+        opensForm: true,
+        options: (deps) => {
+          const cur = windowLimit(info(deps), focusedWindow(mOf(deps)));
+          const list = HISTORY_PRESETS.map((n) => ({ value: n, label: `${formatLines(n)} lines` }));
+          if (cur != null && !HISTORY_PRESETS.includes(cur)) list.push({ value: cur, label: `${formatLines(cur)} lines` });
+          return list.sort((x, y) => x.value - y.value);
+        },
+        read: (deps) => { watchWindow(deps); return windowLimit(info(deps), focusedWindow(mOf(deps))); },
+        write: (deps, v) => {
+          const tb = tbOf(deps);
+          if (typeof tb?.askWindowResize !== 'function') return false;
+          return tb.askWindowResize(v) === true;
+        },
+        applies: (deps) => {
+          if (mOf(deps)?.readOnly) return { applies: false, reason: REASON_RO };
+          return windowLimit(info(deps), focusedWindow(mOf(deps))) != null ? { applies: true } : { applies: false, reason: REASON_WAIT };
+        },
+      },
+      {
+        id: 'terminal.scrollbackWindow',
+        section: windowSection,
+        label: 'How full it is, exact size, clear\u2026',
+        help: (deps) => scrollbackHint(tbOf(deps)?.historyInfo),
+        kind: 'action',
+        scope: 'tmux',
+        symbol: 'clock.arrow.circlepath',
+        // The action shows a form of its own: a host closes its settings to let it show.
+        opensForm: true,
+        form: 'history',
+        on: (deps) => !!tbOf(deps)?.historyOpen,
+        run: (deps) => {
+          const tb = tbOf(deps);
+          if (typeof tb?._toggleHistoryMenu !== 'function') return false;
+          // Alone, every other form closes first (one surface at a time).
+          tb.closeToolForms?.('history');
+          tb._toggleHistoryMenu();
+          return true;
+        },
+      },
+      ...historyEntries(env),
     ];
   },
 });

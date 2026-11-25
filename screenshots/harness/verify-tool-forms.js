@@ -28,7 +28,7 @@
 // ⌃⌥S each post { type: 'find' } to the host and open nothing in the page.
 // UNHOSTED TOUCH (390×664, no host): the tray's save button opens the same surface
 // (the tray stays: it is the page's own menu there); × closes it.
-// DESKTOP (1400×860, no host): unchanged — the tray's save, scrollback and split open
+// DESKTOP (1400×860, no host): unchanged — the tray's save and split open
 // their dropdowns under their buttons in the toolbar, no surface; no pin button.
 //
 // BROWSER=webkit runs it under WebKit. BREAK=tray serves settings/tools.js putting the
@@ -69,7 +69,7 @@ const CONFIGS = [
 const FORMS = [
   { key: 'save', open: ['runAction', 'tools.saveBuffer'], tool: 'tools.saveBuffer' },
   { key: 'transfer', open: ['runAction', 'tools.transfer'], tool: 'tools.transfer' },
-  { key: 'history', open: ['runAction', 'tools.history'], tool: 'tools.history' },
+  { key: 'history', open: ['runAction', 'terminal.scrollbackWindow'], tool: 'terminal.scrollbackWindow' },
   { key: 'find', open: ['runAction', 'tools.find'], tool: 'tools.find' },
   { key: 'split', open: ['runAction', 'tools.split'], tool: null },
   { key: 'clear', open: ['runAction', 'tools.clearRecents'], tool: null },
@@ -234,11 +234,11 @@ async function submitPart(browser) {
   check(`${tag}: closing gives the keyboard back (inputTarget not field)`, !!(await until(async () => (await view(page)).state?.inputTarget !== 'field')),
     JSON.stringify((await view(page)).state?.inputTarget));
   // The scrollback buffer reads this window's history.
-  await hostCmd(page, ['runAction', 'tools.history']);
+  await hostCmd(page, ['runAction', 'terminal.scrollbackWindow']);
   const hist = await until(() => page.evaluate(() => !!window.splitManager.toolbar.historyInfo && !!document.querySelector('[data-wt-toolform]')
     .shadowRoot.querySelector('.save-menu.hist .save-label')), 6000);
   check(`${tag}: the scrollback form reads the window's history`, !!hist);
-  await hostCmd(page, ['runAction', 'tools.history']);
+  await hostCmd(page, ['runAction', 'terminal.scrollbackWindow']);
   // Find takes typed text.
   await hostCmd(page, ['runAction', 'tools.find']);
   await until(async () => (await view(page)).form === 'find');
@@ -311,7 +311,7 @@ async function desktopPart(browser) {
   const { ctx, page, errors } = await newPage(browser, [1400, 860], null, { touch: false });
   await page.evaluate(() => { const tb = window.splitManager.toolbar; if (!tb.toolsOpen) tb._toggleTools(); });
   await sleep(500);
-  for (const [tool, sel] of [['tools.saveBuffer', '.save-menu:not(.hist)'], ['tools.transfer', '.save-menu:not(.hist)'], ['tools.history', '.save-menu.hist'], ['tools.split', '.split-menu']]) {
+  for (const [tool, sel] of [['tools.saveBuffer', '.save-menu:not(.hist)'], ['tools.transfer', '.save-menu:not(.hist)'], ['tools.split', '.split-menu']]) {
     await page.evaluate((t) => window.splitManager.toolbar.shadowRoot.querySelector(`[data-tool="${t}"]`)?.click(), tool);
     await sleep(500);
     const d = await page.evaluate((s) => {
@@ -325,6 +325,15 @@ async function desktopPart(browser) {
     await page.evaluate((t) => window.splitManager.toolbar.shadowRoot.querySelector(`[data-tool="${t}"]`)?.click(), tool);
     await sleep(300);
   }
+  // The scrollback settings (Terminal): a row in the mouse & text menu opens the form as a surface of its own.
+  check('desktop: the tray has no scrollback button', !(await page.evaluate(() => !!window.splitManager.toolbar.shadowRoot.querySelector('[data-tool="tools.history"], button[aria-label="Scrollback buffer"]'))));
+  await page.evaluate(() => window.splitManager.toolbar.shadowRoot.querySelector('.mouse-wrap .tbtn')?.click());
+  await sleep(500);
+  await page.evaluate(() => window.splitManager.toolbar.shadowRoot.querySelector('button[data-scrollback]')?.click());
+  const hv = await until(async () => { const v = await view(page); return v.form === 'history' ? v : null; }, 6000);
+  check('desktop: Terminal settings > Scrollback opens the form as a surface of its own', !!hv && !!hv.flags.history && hv.title === 'Scrollback', JSON.stringify(hv && { form: hv.form, title: hv.title }));
+  await page.keyboard.press('Escape');
+  check('desktop: Escape closes it', !!(await until(async () => !(await view(page)).form)));
   check('desktop: no pin/unpin button in the tray', !(await page.evaluate(() => !!window.splitManager.toolbar.shadowRoot.querySelector('button[aria-label="Pin or unpin the focused window"]'))));
   check('desktop: no page errors', errors.length === 0, errors.join(' | '));
   await ctx.close();
