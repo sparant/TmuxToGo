@@ -214,7 +214,16 @@ async function open(ctx, errors) {
     const ctx = await context(browser, { viewport: { width: 720, height: 800 }, isMobile: true, hasTouch: true });
     const page = await open(ctx, errors);
     const cdp = await ctx.newCDPSession(page);
+    // 720 is wider than phone width, so the first-run help is up ('#wt-help'). A tap
+    // dismisses it and ends at the help (tap-eater.js): it must not reach the ☰ under it.
+    // Spend that tap first, so the taps below each do what they say.
+    const before = await panel(page);
+    check('720: the first-run help is up', (await state(page)).mode === 'sticky');
+    await tapTb(cdp, page, 'sidebar');
+    check('720: the tap that dismisses the help ends at the help (☰ under it untouched)',
+      (await state(page)).mode === null && (await panel(page)).collapsed === before.collapsed);
     if ((await panel(page)).collapsed === false) await tapTb(cdp, page, 'sidebar');
+    check('720: the next tap on ☰ reaches it (nothing left armed)', (await panel(page)).collapsed === true);
     await tapTb(cdp, page, 'fold');
     await pinFocused(page);
     let p = await panel(page);
