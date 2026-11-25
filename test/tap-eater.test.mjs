@@ -54,3 +54,20 @@ test('a touch with no click (scroll, cancel) leaves nothing armed', () => {
     assert.equal(e.eats('click'), false, cancel);
   }
 });
+
+// The sequence Chrome's touch emulation (CDP Input.dispatchTouchEvent, 720×800) gives
+// verify-phone-width.js: the dismissing touch's touchend is prevented, so it makes no
+// mouse events and no click — nothing of its own ends the swallow. The next touch (a new
+// pointerId) must pass whole, click included, and so must every touch after it.
+test('a dismissing touch with no click: every later touch passes whole', () => {
+  const e = new TapEater();
+  e.pointerdown(2);
+  e.start(2);
+  for (const t of ['touchstart', 'pointerup', 'touchend']) assert.equal(e.eats(t), true, t);
+  for (const id of [3, 4]) {
+    e.pointerdown(id);
+    for (const t of ['touchstart', 'pointerup', 'touchend', 'mousedown', 'mouseup', 'click']) {
+      assert.equal(e.eats(t), false, `${id} ${t}`);
+    }
+  }
+});
