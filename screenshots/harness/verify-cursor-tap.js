@@ -87,7 +87,16 @@ async function flagged(browser, errors) {
   working(null);
   // The prompt a few rows down, away from the screen's edges (the target is clipped there).
   tmux('send-keys', '-t', WIN, 'clear; printf "\\n\\n\\n\\n\\n\\n\\n\\n"', 'Enter');
-  let t = await until(async () => { const x = await target(page); return x && !x.accepting && x.cell.y > 120 ? x : null; });
+  // Settled: the prompt drawn after the blank lines (the cursor past the "$ ", so its target is
+  // not clipped at the left edge), the same twice.
+  let prev = '';
+  let t = await until(async () => {
+    const x = await target(page);
+    const k = JSON.stringify(x?.cell);
+    const ok = x && !x.accepting && x.cell.y > 120 && x.rects[0].width >= 43 && k === prev;
+    prev = k;
+    return ok ? x : null;
+  });
   check('no status: the target is the cursor cell alone, enlarged to 44', !!t && t.rects.length === 1 && Math.round(t.rects[0].height) >= 43 && Math.round(t.rects[0].width) >= 43, JSON.stringify(t));
   const c = centre(t.cell);
   let d = await delta(page, () => page.touchscreen.tap(c.x, c.y));
