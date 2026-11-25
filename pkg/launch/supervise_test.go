@@ -241,15 +241,13 @@ func TestNetworkChangeRestartsAnAttemptStuckComingUp(t *testing.T) {
 	}
 }
 
-// fgTransport is the test transport with a front-end that says when it came
-// back to the foreground (ForegroundSource) and can dial ahead (Prewarmer).
+// fgTransport is the test transport that can dial ahead (Prewarmer); the rig's
+// front-end says when it came back to the foreground (LadderHost.Events).
 type fgTransport struct {
 	*testTransport
-	fg       chan struct{}
 	prewarms atomic.Int32
 }
 
-func (f *fgTransport) Foreground() <-chan struct{} { return f.fg }
 func (f *fgTransport) Prewarm(ctx context.Context) { f.prewarms.Add(1) }
 
 // resumeRig runs a supervisor against an HTTP server standing in for webtmux.
@@ -261,6 +259,7 @@ type resumeRig struct {
 	t           *testing.T
 	s           *supervisor
 	tr          *fgTransport
+	events      chan ladder.Event // the front-end's events (LadderHost.Events)
 	out         *syncBuf
 	starts      atomic.Int32
 	deadAttempt atomic.Int32
@@ -277,7 +276,8 @@ func newResumeRig(t *testing.T, configure ...func(*supervisor)) *resumeRig {
 		}
 	}))
 	t.Cleanup(srv.Close)
-	r.tr = &fgTransport{testTransport: &testTransport{target: "localhost", local: true}, fg: make(chan struct{}, 1)}
+	r.tr = &fgTransport{testTransport: &testTransport{target: "localhost", local: true}}
+	r.events = make(chan ladder.Event, 1)
 	r.s = &supervisor{
 		ssh:         r.tr,
 		url:         srv.URL,
@@ -285,6 +285,7 @@ func newResumeRig(t *testing.T, configure ...func(*supervisor)) *resumeRig {
 		noBrowser:   true,
 		healthEvery: time.Hour,
 		wakeStuck:   500 * time.Millisecond,
+		host:        &LadderHost{Events: r.events},
 		remoteCmd: func() string {
 			n := r.starts.Add(1)
 			if n <= r.failUntil.Load() {
@@ -318,6 +319,9 @@ func (r *resumeRig) waitFor(what string, within time.Duration, ok func() bool) t
 	return time.Since(t0)
 }
 
+// foreground is the front-end's foreground event (the app back on screen).
+func (r *resumeRig) foreground() { r.events <- ladder.Event{Kind: ladder.EventForeground} }
+
 func (r *resumeRig) readyCount() int {
 	return strings.Count(r.out.String(), "ready: ") + strings.Count(r.out.String(), "reconnected: ")
 }
@@ -333,7 +337,7 @@ func TestForegroundReturnReconnectsADeadUnreportedConnectionAtOnce(t *testing.T)
 	r.deadAttempt.Store(r.starts.Load()) // died while suspended; nothing said so
 
 	t0 := time.Now()
-	r.tr.fg <- struct{}{}
+	r.foreground()
 	r.waitFor("ready again", 5*time.Second, func() bool { return r.readyCount() == 2 })
 	took := time.Since(t0)
 	// The remote rung's check deadline (3 s: a dead connection does not
@@ -355,7 +359,7 @@ func TestForegroundReturnReconnectsADeadUnreportedConnectionAtOnce(t *testing.T)
 	}
 
 	// A healthy connection at the next return is left alone.
-	r.tr.fg <- struct{}{}
+	r.foreground()
 	time.Sleep(1200 * time.Millisecond)
 	if n := r.starts.Load(); n != 2 {
 		t.Errorf("a connection that answers was restarted at a foreground return: %d starts\n%s", n, r.out.String())
@@ -370,7 +374,7 @@ func TestForegroundReturnCutsAGrownBackoff(t *testing.T) {
 	// Attempts 1-4 fail at once: waits of 1, 2 and 4 s, and then 8 s.
 	r.waitFor("the fourth failure", 15*time.Second, func() bool { return strings.Contains(r.out.String(), "next in 8s") })
 	t0 := time.Now()
-	r.tr.fg <- struct{}{}
+	r.foreground()
 	r.waitFor("ready", 5*time.Second, func() bool { return r.readyCount() == 1 })
 	if took := time.Since(t0); took > 1500*time.Millisecond {
 		t.Errorf("ready %v after the foreground return; the 8 s backoff was waited out\n%s", took, r.out.String())
@@ -390,7 +394,7 @@ func TestForegroundReturnRestartsAnAttemptNotUp(t *testing.T) {
 	r.waitFor("the first attempt", 5*time.Second, func() bool { return r.starts.Load() == 1 })
 	time.Sleep(800 * time.Millisecond) // older than wakeStuck
 	t0 := time.Now()
-	r.tr.fg <- struct{}{}
+	r.foreground()
 	r.waitFor("the restart", 6*time.Second, func() bool { return r.starts.Load() == 2 })
 	// The run's check of the remote rung fails at its deadline (the attempt
 	// never answers), then the rebuild starts it over at once: it is older

@@ -67,10 +67,6 @@ type supervisor struct {
 	// nudgeStuck bounds an attempt that has not come up when the network
 	// changes (netReady); zero means defaultNudgeStuck. Tests shorten it.
 	nudgeStuck time.Duration
-	// foreground fires when the host app came back to the foreground after
-	// being suspended (the iPhone app: Session.Foreground). run takes it from
-	// the transport (ForegroundSource) unless a test set it; nil for none.
-	foreground <-chan struct{}
 	// wakeStuck is how old an attempt still not up may be at a foreground
 	// return (or a wake) and still be waited for rather than started over.
 	// Zero means defaultWakeStuck; tests shorten it.
@@ -239,11 +235,6 @@ func (s *supervisor) run(ctx context.Context) error {
 	if s.start == nil {
 		s.start = s.ssh.Start
 	}
-	if s.foreground == nil {
-		if fs, ok := s.ssh.(ForegroundSource); ok {
-			s.foreground = fs.Foreground()
-		}
-	}
 	prewarm, _ := s.ssh.(Prewarmer)
 	var woke atomic.Bool // the next netReady follows a wake from sleep
 	if s.netReady == nil && !s.ssh.Local() && s.netWatch != nil {
@@ -281,21 +272,18 @@ func (s *supervisor) run(ctx context.Context) error {
 			s.runner.Stop()
 			s.retire(nil)
 			return err
-		case <-s.foreground:
-			if s.runner.State().Phase != ladder.PhaseBackoff {
-				fmt.Fprintf(s.out, "\rback in the foreground; checking the connection%s\n", strings.Repeat(" ", 10))
-			}
-			// A spare connection dialled while the ladder checks the current
-			// one, so a check that fails costs no dial of its own.
-			if prewarm != nil {
-				prewarm.Prewarm(ctx)
-			}
-			s.event(ladder.EventForeground)
 		case ev := <-hostEvents:
 			// The front-end's own event (the app: a scene foreground, a network
 			// path change, Retry, a failed navigation, a page socket closed).
-			if ev.Kind == ladder.EventForeground && prewarm != nil {
-				prewarm.Prewarm(ctx)
+			if ev.Kind == ladder.EventForeground {
+				if s.runner.State().Phase != ladder.PhaseBackoff {
+					fmt.Fprintf(s.out, "\rback in the foreground; checking the connection%s\n", strings.Repeat(" ", 10))
+				}
+				// A spare connection dialled while the ladder checks the current
+				// one, so a check that fails costs no dial of its own.
+				if prewarm != nil {
+					prewarm.Prewarm(ctx)
+				}
 			}
 			s.hostEvent(ev)
 		case <-s.netReady:
