@@ -132,10 +132,10 @@ const waitLook = async (page, pred, ms = 5000) => {
   return L;
 };
 const activeWindow = (page) => page.evaluate(() => window.splitManager.focusedUnit?.layout?.activeWindowId || null);
-const resetChips = (page) => page.evaluate(() => {
+const resetChips = (page) => page.evaluate((ids) => {
   const ex = window.splitManager.expose;
-  for (const id of ORDER) if (ex._queueShown?.[id] === false) ex._toggleQueueGroup(id);
-});
+  for (const id of ids) if (ex._queueShown?.[id] === false) ex._toggleQueueGroup(id);
+}, ORDER);
 
 async function partA(browser, errors) {
   const vp = { width: 382, height: 678 };
