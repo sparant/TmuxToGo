@@ -800,6 +800,13 @@ class WebtmuxSidebar extends LitElement {
 
     .plus-row .window-tab { flex: 0 1 auto; }
 
+    /* Same style as the Sessions / Windows headings, a little smaller; on its own line. */
+    .plus-row > h3.plus-head {
+      flex: 0 0 100%;
+      font-size: 13px;
+      margin: 4px 0 2px 0;
+    }
+
     /* The add-another button is quieter than the ones that DO something: it makes
        a menu entry, it does not start a window. */
     .plus-add {
@@ -2052,6 +2059,7 @@ class WebtmuxSidebar extends LitElement {
     const menu = this._menu(node.name);
     return html`
       <div class="wrow plus-row">
+        <h3 class="plus-head">Create New Windows</h3>
         <span class="work-gap" aria-hidden="true"></span>
         ${menu.map((entry, i) => this._editingCmd === this._cmdKey(node.name, i)
           ? html`
@@ -2086,7 +2094,7 @@ class WebtmuxSidebar extends LitElement {
           class="window-tab plus-add"
           title="Add another + to ${node.name}, with its own command"
           @click=${() => this.addCmd(node.name)}
-        >+\u2026</button>`}
+        >Add new start command</button>`}
       </div>
     `;
   }
