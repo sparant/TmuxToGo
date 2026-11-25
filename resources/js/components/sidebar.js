@@ -26,6 +26,7 @@ import { bindGrip } from '../touch-drag.js';
 import { pointerOrigin } from '../pointer-origin.js';
 import { clipItem as armClipItem } from '../view-item.js';
 import { trimPastedName } from '../paste-name.js';
+import { keyboardTop, renameLift } from '../rename-lift.js';
 import {
   menuFor, displayName, describe as describeEntry,
   withCmdAt, withoutIndex, withAppended, isDefaultMenu,
@@ -1255,6 +1256,8 @@ class WebtmuxSidebar extends LitElement {
   }
 
   updated(changedProperties) {
+    if ((changedProperties.has('editingWindow') || changedProperties.has('editingSession'))
+        && !this.editingWindow && !this.editingSession) this._stopRenameWatch();
     this._fitTimeCols();
     this._reapplyArm();
     // A layout push has landed: settle any pending-kill bars whose rows it no
@@ -3331,6 +3334,8 @@ class WebtmuxSidebar extends LitElement {
     this.updateComplete.then(() => {
       const input = this.renderRoot.querySelector('.window-edit');
       if (!input) return;
+      // Above where the keyboard will be BEFORE it comes up (item 152), then focus.
+      this._liftRename();
       input.focus();
       this._keepRenameInView();
       if (append) {
@@ -3421,7 +3426,7 @@ class WebtmuxSidebar extends LitElement {
     this.editingSession = sessionName;
     this.updateComplete.then(() => {
       const input = this.renderRoot.querySelector('.session-edit');
-      if (input) { input.focus(); this._keepRenameInView(); input.select(); }
+      if (input) { this._liftRename(); input.focus(); this._keepRenameInView(); input.select(); }
     });
   }
 
@@ -3434,6 +3439,7 @@ class WebtmuxSidebar extends LitElement {
       const el = this.renderRoot?.querySelector('.window-edit, .session-edit');
       if (!el) { this._stopRenameWatch(); return; }
       try { el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch { /* no layout */ }
+      this._liftRename();
     };
     show();
     if (this._renameWatch) return;
@@ -3448,7 +3454,56 @@ class WebtmuxSidebar extends LitElement {
     };
   }
 
-  _stopRenameWatch() { this._renameWatch?.(); }
+  _stopRenameWatch() { this._renameWatch?.(); this._unpadRename(); }
+
+  // The rename field above the keyboard's top (rename-lift.js, webtmux-ios item 152): the
+  // host's bottom inset now, the inset it will have once a field has the keyboard
+  // (profile.fieldKeyboard), and the visual viewport. The sidebar's scroll box is scrolled
+  // so the row's bottom sits above that line, with room added at the list's end when the
+  // row is too near it to scroll so far. Synchronous: called before the field takes focus,
+  // and again on every layout while the rename lasts (_keepRenameInView).
+  _liftRename() {
+    const el = this.renderRoot?.querySelector?.('.window-edit, .session-edit');
+    if (!el || typeof window === 'undefined') return;
+    let box = null;
+    for (let n = el.parentNode; n; n = n.parentNode || n.host) {
+      if (n.nodeType !== 1) continue;
+      const oy = getComputedStyle(n).overflowY;
+      if (oy === 'auto' || oy === 'scroll') { box = n; break; }
+    }
+    if (!box) return;
+    const vv = window.visualViewport;
+    const kbTop = keyboardTop({ viewportHeight: window.innerHeight, profile: this.hostProfile,
+                                visualBottom: vv ? vv.offsetTop + vv.height : null });
+    if (kbTop === null) return;
+    const b = box.getBoundingClientRect();
+    // The full-screen list's head stays at the top while the list scrolls: the row's top
+    // stays below it.
+    const head = box === this ? this.renderRoot.querySelector('.full-head') : null;
+    const top = head ? Math.max(b.top, head.getBoundingClientRect().bottom) : b.top;
+    const r = el.getBoundingClientRect();
+    const { scroll, pad } = renameLift({ row: { top: r.top, bottom: r.bottom }, kbTop,
+      box: { top, scrollTop: box.scrollTop, scrollHeight: box.scrollHeight, clientHeight: box.clientHeight } });
+    if (pad > 0) {
+      const st = this._renamePad?.el === box ? this._renamePad : null;
+      const base = st ? st.base : (parseFloat(getComputedStyle(box).paddingBottom) || 0);
+      const extra = (st ? st.extra : 0) + pad;
+      if (!st) this._renamePad = { el: box, base, prev: box.style.paddingBottom, prevTransition: box.style.transition };
+      this._renamePad.extra = extra;
+      box.style.transition = 'none';   // the room is there at once, not after the padding transition
+      box.style.paddingBottom = `${base + extra}px`;
+    }
+    if (scroll > 0) box.scrollTop += scroll;
+  }
+
+  // The rename has ended: the list's end loses the room added for it.
+  _unpadRename() {
+    const st = this._renamePad;
+    if (!st) return;
+    this._renamePad = null;
+    st.el.style.paddingBottom = st.prev;
+    st.el.style.transition = st.prevTransition;
+  }
 
   onSessionRenameKey(e, oldName) {
     if (e.key === 'Enter') {

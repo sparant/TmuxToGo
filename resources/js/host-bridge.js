@@ -248,6 +248,7 @@ export const DEFAULT_PROFILE = Object.freeze({
   twoFingerSwipe: false,
   tapKeyboard: false,
   appearance: null,
+  fieldKeyboard: 0,
 });
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -363,6 +364,11 @@ function normalizeProfileV2(p) {
     // system" itself, live). While set it picks the theme group, over this page's own
     // Appearance pick (term-theme.js resolveGroup). null = the page decides.
     appearance: p.appearance === 'dark' || p.appearance === 'light' ? p.appearance : null,
+    // The bottom inset the page will have once one of its fields (a rename) has the
+    // keyboard: the host's last measured keyboard in this pose; 0 = not known. The windows
+    // sidebar scrolls a row being renamed above it before the keyboard comes up
+    // (rename-lift.js). Positive finite numbers only.
+    fieldKeyboard: (() => { const v = num(p.fieldKeyboard); return v !== null && v > 0 ? v : 0; })(),
   };
 }
 
