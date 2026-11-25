@@ -13,11 +13,21 @@
 //                             { type: 'exposeFilter' }   (feature hostExposeFilter, profile hostExposeFilter)
 //                             { type: 'swipe', dir, where }   (feature twoFingerSwipe, profile twoFingerSwipe)
 //                             { type: 'raiseKeyboard' }   (feature tapKeyboard, profile tapKeyboard)
+//                             { type: 'cursorTap', x, y }   (feature cursorTap, profile cursorTap)
 //   app → page, after load    window.webtmuxHost.setProfile(p)
 //                             window.webtmuxHost.command(name, args) → true | false
 //                             window.webtmuxHost.getProfile() / getLayout()
 //                             window.webtmuxHost.getSettings()   (feature settings)
 //                             window.webtmuxHost.getClips() / getClip(id) / getViewText()   (feature compose)
+//                             window.webtmuxHost.getCursorTarget()   (feature cursorTap)
+//
+// Cursor tap (feature `cursorTap`, still bridge 2; cursor-tap.js, worklist item 167): with the
+// profile flag cursorTap, a tap on the cursor's tap target (the cursor's cell enlarged to 44 px,
+// plus the rest of its line while the window's stoplight accepts input) posts
+// { type: 'cursorTap', x, y } (the tap, in page coordinates: client + scroll) instead of
+// raiseKeyboard; the host raises its keyboard and shows its own edit menu with Paste there.
+// The page draws no menu for it. getCursorTarget() is the focused terminal's target now, in
+// page coordinates ({ cell, rects, accepting } or null), for the host's tests.
 //
 // Settings (feature `settings`, still bridge 2): the page's settings registry
 // (settings-registry.js), injected as `settings`. The commands setSetting and
@@ -169,7 +179,7 @@ export const TOOLBARS = Object.freeze(['full', 'recents']);
 // side strip the recents track runs on under, to the screen edge; the --wt-host-strip-*
 // variables; recents-strip.js stripTrack). Not the host's layout `profile` above: that is
 // hello.profile.
-export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue', 'view', 'recentsStrip', 'paneCommand', 'viewWithProfile']);
+export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue', 'view', 'recentsStrip', 'paneCommand', 'viewWithProfile', 'cursorTap']);
 // Where the toolbar row goes while a panel region is shown: TOOLBAR_PLACES (panel-region.js).
 export { TOOLBAR_PLACES };
 // Features that need the panel host.
@@ -247,6 +257,7 @@ export const DEFAULT_PROFILE = Object.freeze({
   hardwareKeyboard: false,
   twoFingerSwipe: false,
   tapKeyboard: false,
+  cursorTap: false,
   appearance: null,
   fieldKeyboard: 0,
 });
@@ -360,6 +371,9 @@ function normalizeProfileV2(p) {
     // A tap on a terminal whose program asked for no mouse raises the host's keyboard
     // (tap-keyboard.js; feature tapKeyboard): posted as { type: 'raiseKeyboard' }.
     tapKeyboard: p.tapKeyboard === true,
+    // A tap on the cursor's tap target asks the host for its keyboard and edit menu
+    // (cursor-tap.js; feature cursorTap): posted as { type: 'cursorTap', x, y }.
+    cursorTap: p.cursorTap === true,
     // The host's resolved light/dark ('dark' | 'light'; the app resolves "follow the
     // system" itself, live). While set it picks the theme group, over this page's own
     // Appearance pick (term-theme.js resolveGroup). null = the page decides.
@@ -621,6 +635,7 @@ export function createHostBridge({
       manager.swipeEnabled = profile.twoFingerSwipe === true;
       manager.swipeRegion = profile.panelRegion;
       if (manager.swipeEnabled) manager.wireSwipePanel?.();
+      manager.cursorTapEnabled = profile.cursorTap === true;
     }
     // The host's light/dark picks the theme group: re-apply the look when that moves the theme.
     setHostAppearance(profile.appearance);
@@ -1310,6 +1325,20 @@ export function createHostBridge({
       return true;
     },
 
+    // A tap on the cursor's tap target (feature cursorTap): posted as { type: 'cursorTap', x, y }
+    // (page coordinates), and true, only when the profile asks once hello has gone.
+    cursorTapRequested(x, y) {
+      if (!announced || !profile.cursorTap) return false;
+      if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) return false;
+      post({ type: 'cursorTap', x, y });
+      return true;
+    },
+
+    // The focused terminal's cursor tap target, page coordinates, or null (feature cursorTap).
+    getCursorTarget() {
+      try { return copy(manager?.hostCursorTarget?.() ?? null); } catch { return null; }
+    },
+
     // A page entry point to Exposé's filter (a tap on its header's phrase; feature
     // hostExposeFilter): posted to the host as { type: 'exposeFilter' }, and true, only when
     // the profile asks (hostExposeFilter) once hello has gone.
@@ -1452,6 +1481,9 @@ export function installHostBridge(win = globalThis) {
   win.addEventListener?.('webtmux-host-raise-keyboard', (ev) => {
     if (bridge.raiseKeyboardRequested()) ev.preventDefault?.();
   });
+  win.addEventListener?.('webtmux-host-cursor-tap', (ev) => {
+    if (bridge.cursorTapRequested(ev?.detail?.x, ev?.detail?.y)) ev.preventDefault?.();
+  });
   win.addEventListener?.('webtmux-host-swipe', (ev) => {
     if (bridge.swipeRequested(ev?.detail?.dir, ev?.detail?.where)) ev.preventDefault?.();
   });
@@ -1477,6 +1509,7 @@ export function installHostBridge(win = globalThis) {
     getClips: () => bridge.getClips(),
     getClip: (id) => bridge.getClip(id),
     getViewText: () => bridge.getViewText(),
+    getCursorTarget: () => bridge.getCursorTarget(),
     view: (v) => bridge.view(v),
   };
   try {

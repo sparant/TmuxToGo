@@ -61,6 +61,15 @@ export function isBusy(working) {
   return working === '1' || working === '3';
 }
 
+// Does this window ACCEPT INPUT now, by its own report? The Work Queue's groups that
+// a person can talk to: Needs you ('2', prompting), Stopped ('0', out of work) and Busy
+// but accepting input ('3', background). A live turn ('1') does not, and a window that
+// reports nothing ('') says nothing, so it does not either. The cursor's tap target
+// (cursor-tap.js) reaches along the prompt's line only while this is true.
+export function acceptsInput(working) {
+  return working === '0' || working === '2' || working === '3';
+}
+
 // The full colour key, appended to every stoplight's hover text. A dot is only
 // worth having if you can find out what it means from the dot itself, and hover
 // is the only place there's room to say it. Colour NAMES lead each line: the tooltip
