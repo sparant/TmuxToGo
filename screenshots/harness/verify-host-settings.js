@@ -1430,9 +1430,9 @@ async function tmuxDeskPart(browser, errors) {
   const known = await until(async () => { const s = await lastSettings(page); return valueIn(s, 'tmux.statusLine') === false && valueIn(s, 'terminal.historyLimit') > 0 ? s : null; }, 8000);
   check(`${label}: the tmux group: three toggles; Terminal > Scrollback: the history default, the persist action — values asked of tmux`,
     !!known && JSON.stringify(known.entries.filter((e) => e.group === 'tmux' || ['terminal.historyLimit', 'terminal.persistHistory'].includes(e.id)).map((e) => [e.id, e.kind, e.scope, e.applies])) === JSON.stringify([
-      ['tmux.statusLine', 'toggle', 'tmux', true], ['tmux.clipboard', 'toggle', 'tmux', true], ['tmux.renameForward', 'toggle', 'tmux', entryIn(known, 'tmux.renameForward')?.applies],
-      ['terminal.historyLimit', 'range', 'tmux', true], ['terminal.persistHistory', 'action', 'tmux', true]]),
-    JSON.stringify((known || await lastSettings(page))?.entries?.filter((e) => e.group === 'tmux')));
+      ['terminal.historyLimit', 'range', 'tmux', true], ['terminal.persistHistory', 'action', 'tmux', true],
+      ['tmux.statusLine', 'toggle', 'tmux', true], ['tmux.clipboard', 'toggle', 'tmux', true], ['tmux.renameForward', 'toggle', 'tmux', entryIn(known, 'tmux.renameForward')?.applies]]),
+    JSON.stringify((known || await lastSettings(page))?.entries?.filter((e) => e.group === 'tmux' || /^terminal\.(history|persist)/.test(e.id))));
 
   const okOn = await cmd(page, 'setSetting', { id: 'tmux.statusLine', value: true });
   const pushedOn = await pushedValue(page, 'tmux.statusLine', true, 5000);
