@@ -3952,6 +3952,16 @@ export class SplitManager {
     return typeof u?.stepWindow === 'function' && u.stepWindow(dir === 'next' ? 1 : -1) === true;
   }
 
+  // The host's arrow buttons (bridge command windowSwipe, worklist item 144): the focused
+  // terminal's feed moves one window as a vertical two-finger swipe does, with the same
+  // animation (TerminalUnit.swipeWindow). Not gated on swipeEnabled: the buttons are the
+  // host's own controls, shown whatever its swipe setting. True when it moved.
+  hostWindowSwipe(dir) {
+    if (dir !== 'next' && dir !== 'prev') return false;
+    const u = this.focusedUnit;
+    return typeof u?.swipeWindow === 'function' && u.swipeWindow(dir === 'next' ? 1 : -1) === true;
+  }
+
   // Is the touch on a panel: inside the host's panel region (the other half of a split), on
   // a panel drawn over the terminal (Exposé, Last Used, the windows sidebar, Pinned), or
   // anywhere while a full-screen panel is open? Never on a terminal: its own touch handling

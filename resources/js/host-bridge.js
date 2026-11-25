@@ -138,7 +138,7 @@ export const LADDER_FEATURE = 'ladder';
 // being opened or retried.
 // setSidebar (feature sidebarSections): the windows sidebar open or closed, explicitly,
 // on one section ({ open, section }); toggleSidebar takes { section } too.
-export const COMMANDS = Object.freeze(['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw', 'setExpose', 'setPreviewShown', 'setLastUsed', 'reconnect', 'lastUsedStep', 'setSidebar', 'windowStep', 'setWorkQueue']);
+export const COMMANDS = Object.freeze(['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw', 'setExpose', 'setPreviewShown', 'setLastUsed', 'reconnect', 'lastUsedStep', 'setSidebar', 'windowStep', 'setWorkQueue', 'windowSwipe']);
 // expose and pinned (feature viewControls): the tools tray's Exposé button and its
 // show/hide-pinned toggle, which only open views a host has its own buttons for.
 export const HOST_CONTROLS = Object.freeze(['status', 'tools', 'mode', 'sidebar', 'expose', 'pinned', 'workQueue']);
@@ -1155,6 +1155,12 @@ export function createHostBridge({
           // half of a split — step the focused terminal's window. { dir: 'next' | 'prev' }.
           if (!isObj(args) || typeof manager.hostWindowStep !== 'function') return false;
           return manager.hostWindowStep(args.dir) === true;
+        case 'windowSwipe':
+          // The host's arrow buttons (worklist item 144): the focused terminal's feed moves one
+          // window as a vertical two-finger swipe does, with its animation. { dir: 'next' | 'prev' }.
+          // True when it moved (at an end it bounces and answers false).
+          if (!isObj(args) || typeof manager.hostWindowSwipe !== 'function') return false;
+          return manager.hostWindowSwipe(args.dir) === true;
         case 'setAway':
           // Feature viewAway: this page's window went off screen (true) or came back
           // (false). True when the page took it.

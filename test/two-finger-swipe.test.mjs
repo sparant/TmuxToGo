@@ -143,7 +143,7 @@ test('the overshoot is damped and capped', () => {
 
 // ---- the feed as one tall page ------------------------------------------------
 
-import { rubber, settleIndex, settleMs, FLING_MS, SETTLE_MIN_MS, SETTLE_MAX_MS } from '../resources/js/two-finger-swipe.js';
+import { rubber, settleIndex, settleMs, stepFling, FLING_MS, SETTLE_MIN_MS, SETTLE_MAX_MS } from '../resources/js/two-finger-swipe.js';
 
 test('rubber: inside the ends as is, past them damped and capped', () => {
   assert.equal(rubber(-300, 4, 600), -300);
@@ -199,4 +199,27 @@ test('the recognizer reports a velocity from the timestamps', () => {
   g.move(two(100, 270), 10, SIZE);
   const r = g.move(two(100, 230), 20, SIZE);
   assert.ok(Math.abs(r.velocity - -3.5) < 1e-9, String(r.velocity));   // (230 - 300) px over the 20 ms since the start
+});
+
+test('stepFling: the host\'s arrow releases the strip as a flick that settles exactly one window on', () => {
+  const pageH = 600, count = 4;
+  // At rest on window 1: next is window 2, and settleIndex (y0 = y, as after begin()) agrees.
+  const n = stepFling({ y: -600, index: 1, delta: 1, pageH, count });
+  assert.deepEqual({ index: n.index, moved: n.moved }, { index: 2, moved: true });
+  assert.equal(settleIndex({ y0: -600, y: -600, velocity: n.velocity, pageH, count }), 2);
+  assert.equal(settleMs(-600, 2, pageH, n.velocity), FLING_MS, 'a page in the fling\'s time, as a flick');
+  const p = stepFling({ y: -600, index: 1, delta: -1, pageH, count });
+  assert.equal(p.index, 0);
+  assert.equal(settleIndex({ y0: -600, y: -600, velocity: p.velocity, pageH, count }), 0);
+  // Caught mid-way to window 2 (a second press): on to window 3 from where it is.
+  const m = stepFling({ y: -900, index: 2, delta: 1, pageH, count });
+  assert.equal(m.index, 3);
+  assert.equal(settleIndex({ y0: -900, y: -900, velocity: m.velocity, pageH, count }), 3);
+  // At an end it does not move; the speed only finishes the way to the window it was heading to.
+  const e = stepFling({ y: -1700, index: 3, delta: 1, pageH, count });
+  assert.deepEqual({ index: e.index, moved: e.moved }, { index: 3, moved: false });
+  assert.equal(settleIndex({ y0: -1700, y: -1700, velocity: e.velocity, pageH, count }), 3);
+  assert.equal(stepFling({ y: 0, index: 0, delta: -1, pageH, count }).moved, false);
+  assert.equal(stepFling({ y: 0, index: -1, delta: 1, pageH, count }), null);
+  assert.equal(stepFling({ y: 0, index: 0, delta: 1, pageH: 0, count }), null);
 });

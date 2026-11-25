@@ -17,6 +17,9 @@
 //      back) and selects nothing;
 //   5. horizontal swipes go to the host as { type: 'swipe', dir, where }, move no window;
 //      the host's answer windowStep steps the window;
+//  5b. the host's arrow buttons (windowSwipe, item 144) run the same strip, settle and commit
+//      as a swipe: tmux waits until the strip settles; two quick presses go two windows; at
+//      the last window it answers false; with the swipe switch off the arrows still work;
 //   6. a swipe in the panel region is reported with where 'panel';
 //   7. one finger is untouched (a drag scrolls, no swipe is sent), a diagonal does
 //      nothing, a pinch is still a pinch, and with the profile's switch off two fingers
@@ -282,6 +285,24 @@ async function main() {
   const atEnd = await page.evaluate(() => window.webtmuxHost.command('windowStep', { dir: 'prev' }));
   check('windowStep prev (back to editor), and at the first window it answers false', (await tmuxActive()) === order[0] && atEnd === false, `${await tmuxActive()} ${atEnd}`);
 
+  // 5b. the host's arrow buttons (windowSwipe, item 144): the swipe's own strip, not a jump
+  await captures();
+  const arrow = await page.evaluate(() => ({ ok: window.webtmuxHost.command('windowSwipe', { dir: 'next' }), strip: !!document.querySelector('.wt-feed') }));
+  check('the host\'s windowSwipe next runs the swipe\'s strip (the same animation as a swipe)', arrow.ok === true && arrow.strip, JSON.stringify(arrow));
+  check('…tmux still on the window it started on while the strip moves', (await tmuxActive()) === order[0], await tmuxActive());
+  check('…then the strip settles and the next window is selected (editor -> build)', !!(await settled(order[1])), `${await activeName()} / tmux ${await tmuxActive()}`);
+  await captures();
+  const twice = await page.evaluate(() => [window.webtmuxHost.command('windowSwipe', { dir: 'next' }), window.webtmuxHost.command('windowSwipe', { dir: 'next' })]);
+  check('two quick presses go two windows, the second from where the strip was heading (build -> tests)',
+    twice.every((x) => x === true) && !!(await settled(order[3])), `${JSON.stringify(twice)} ${await activeName()} / tmux ${await tmuxActive()}`);
+  const arrowEnd = await page.evaluate(() => window.webtmuxHost.command('windowSwipe', { dir: 'next' }));
+  check('at the last window windowSwipe next answers false and selects nothing',
+    arrowEnd === false && !!(await waitFor(async () => !(await stripUp()), 3000, 100)) && (await tmuxActive()) === order[3], `${arrowEnd} ${await tmuxActive()}`);
+  await captures();
+  await page.evaluate(() => window.webtmuxHost.command('windowSwipe', { dir: 'prev' }));
+  check('windowSwipe prev: the previous window (tests -> server)', !!(await settled(order[2])), await activeName());
+  await selectWindow('editor');
+
   // 6. a swipe in the panel region
   await page.evaluate((region) => window.webtmuxHost.setProfile(region), { ...PROFILE, panelRegion: { x: 0, y: 430, width: 390, height: 234 }, hinge: { x: 0, y: 410, width: 390, height: 20 } });
   await sleep(800);
@@ -382,6 +403,9 @@ async function main() {
   await swipeH(cx + 70, cx - 70, cy);
   check('with the switch off, two fingers move no window and send nothing', (await tmuxActive()) === 'build' && (await swipeMsgs()).length === n2, await tmuxActive());
   check('…and the profile echo says so', (await page.evaluate(() => window.webtmuxHost.getProfile().twoFingerSwipe)) === false);
+  const offArrow = await page.evaluate(() => window.webtmuxHost.command('windowSwipe', { dir: 'next' }));
+  check('…but the host\'s arrows (windowSwipe) still step the window: they are its own buttons (build -> server)',
+    offArrow === true && !!(await settled(order[2])), `${offArrow} ${await tmuxActive()}`);
 
   // a plain browser (no host) never gets swipes
   const ctx2 = await browser.newContext({ viewport: { width: 390, height: 664 }, isMobile: true, hasTouch: true, httpCredentials: { username: 'wt', password: 'wt' } });
