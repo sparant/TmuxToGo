@@ -1811,6 +1811,14 @@ bigger than the screen still pans (its crop), so the swipe does not take those. 
 - *`command('windowStep', { dir: 'next' | 'prev' })`* is the host's answer for the terminal
   half of a split: the focused terminal steps its window as the feed does (at an end it bounces
   and answers `false`). `true` when it moved.
+- *`command('windowSwipe', { dir: 'next' | 'prev' })`* is for the host's own arrow buttons
+  (the iPhone app's band, worklist item 144): the focused terminal's feed moves one window
+  exactly as a vertical swipe does: the same strip of captures, released as a flick that
+  settles one window on (`stepFling`), the real window selected when it rests. A press while
+  the strip still moves steps on from the window it is heading to. At an end it bounces and
+  answers `false`. Not tied to the profile's `twoFingerSwipe` switch. Listed in
+  `hello.commands`; the host shows its arrows only then. Code: `TerminalUnit.swipeWindow`,
+  `SplitManager.hostWindowSwipe`.
 
 **Last used as a quick flip** (feature `lastUsedStep`, still `bridge: 2`). For a host
 button whose current choice is *Last used*: a tap flips straight to the previous window, as

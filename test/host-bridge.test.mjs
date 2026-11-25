@@ -127,7 +127,7 @@ test('hello carries the version, every command and the state the toolbar drew', 
   assert.equal(h.msgs.length, 1);
   assert.deepEqual(h.msgs[0], {
     type: 'hello', bridge: 2,
-    commands: ['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw', 'setExpose', 'setPreviewShown', 'setLastUsed', 'reconnect', 'lastUsedStep', 'setSidebar', 'windowStep', 'setWorkQueue'],
+    commands: ['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw', 'setExpose', 'setPreviewShown', 'setLastUsed', 'reconnect', 'lastUsedStep', 'setSidebar', 'windowStep', 'setWorkQueue', 'windowSwipe'],
     features: ['profileEcho', 'statusOpen', 'sidebarMode', 'overlayState', 'lastUsedOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue', 'view', 'recentsStrip', 'paneCommand', 'viewWithProfile'],
     viewProfile: { platform: 'desktop', name: 'default', key: 'desktop-default' },
     state: { copyMode: true, bufferCount: 3, sidebarOpen: true, toolsOpen: false, previewCount: 2, previewHidden: false, link: 'slow', panel: null, statusOpen: false, inputTarget: 'none', exposeOpen: false, workQueueOpen: false, lastUsedOpen: false, sidebarSection: 'all', reconnecting: false },
@@ -1420,6 +1420,23 @@ test('swipes: windowStep asks the manager for the next or previous window', asyn
   assert.equal(b.command('windowStep', 'next'), false);
   assert.deepEqual(steps, ['next', 'prev', 'sideways']);
   assert.ok(h.msgs[0].commands.includes('windowStep'));
+});
+
+test('arrows: windowSwipe asks the manager for the swipe feed\'s next or previous window, whatever the swipe setting', async () => {
+  const h = recorder();
+  const { manager } = fakePage();
+  const steps = [];
+  manager.hostWindowSwipe = (dir) => { steps.push(dir); return dir === 'next' || dir === 'prev'; };
+  const b = createHostBridge({ handler: h, schedule: frames().schedule });   // twoFingerSwipe off
+  b.attach(manager);
+  await tick();
+  assert.equal(b.getProfile().twoFingerSwipe, false);
+  assert.equal(b.command('windowSwipe', { dir: 'next' }), true);
+  assert.equal(b.command('windowSwipe', { dir: 'prev' }), true);
+  assert.equal(b.command('windowSwipe', { dir: 'up' }), false);
+  assert.equal(b.command('windowSwipe', 'next'), false);
+  assert.deepEqual(steps, ['next', 'prev', 'up']);
+  assert.ok(h.msgs[0].commands.includes('windowSwipe'), 'hello lists it: the host shows its arrows only then');
 });
 
 // ---- barStrip: the system's side strip ----------------------------------------------

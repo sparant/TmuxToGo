@@ -40,7 +40,7 @@ import { TouchScroll, FingerRoute } from './touch-scroll.js';
 import { LiveButton } from './back-to-live.js';
 import { CaptureButton } from './capture-button.js';
 import { TwoFingerGesture, PINCH_STEP_PX } from './terminal-pan.js';
-import { TwoFingerSwipe, feedTarget, feedStart, overshoot, REST_MS } from './two-finger-swipe.js';
+import { TwoFingerSwipe, feedTarget, feedStart, overshoot, stepFling, REST_MS } from './two-finger-swipe.js';
 import { SwipeStrip } from './swipe-strip.js';
 import { PanView } from './pan-chip.js';
 import { HOLD_MS, movedPastSlop, wordAt, touchFlushBand } from './touch-select.js';
@@ -1300,14 +1300,35 @@ export class TerminalUnit {
     const { ids, from } = feedStart(this.layout?.windows, this.layout?.activeWindowId);
     if (from < 0) return false;
     const t = feedTarget(ids.length, from, delta);
-    if (t.bounced) {
-      this._swipeBounce(-Math.sign(delta) * 60);
-      // Released on the next frame, so the pull is drawn once before it springs back.
-      requestAnimationFrame(() => this._swipeBounce(0, true));
-      return false;
-    }
+    if (t.bounced) { this._swipeBounceOnce(delta); return false; }
     this.selectWindow(ids[t.index]);
     return true;
+  }
+
+  // A step asked by the host's arrow buttons (bridge command windowSwipe, worklist item 144):
+  // the feed moves one window exactly as a vertical two-finger flick does — the same strip,
+  // settle and commit (_swipeFeedMove, _swipeFeedEnd), only the release speed comes from
+  // stepFling instead of the fingers. A press while the strip still moves steps on from the
+  // window it is heading to. `delta` +1 the next window, -1 the previous. True when it moves;
+  // at an end it bounces (as stepWindow) and answers false.
+  swipeWindow(delta) {
+    if (!this._sf || this._sf.none) {
+      const { ids, from } = feedStart(this.layout?.windows, this.layout?.activeWindowId);
+      if (from < 0) return false;
+      if (feedTarget(ids.length, from, Math.sign(delta)).bounced) { this._swipeBounceOnce(delta); return false; }
+    }
+    this._swipeFeedMove({ travel: 0 });
+    const f = this._sf;
+    if (!f || f.none) { this._sf = null; return false; }
+    const step = stepFling({ y: f.strip.y, index: f.strip.index, delta, pageH: f.strip.pageH, count: f.strip.windows.length });
+    this._swipeFeedEnd({ velocity: step ? step.velocity : 0 });
+    return !!step?.moved;
+  }
+
+  // The pull at an end: drawn once, then it springs back on the next frame.
+  _swipeBounceOnce(delta) {
+    this._swipeBounce(-Math.sign(delta) * 60);
+    requestAnimationFrame(() => this._swipeBounce(0, true));
   }
 
   // Pull the terminal `px` along its swipe axis (display only); 0 lets it spring back.

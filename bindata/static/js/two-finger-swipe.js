@@ -202,3 +202,15 @@ export function settleMs(y, idx, pageH, velocity = 0) {
   const speed = Math.max(Math.abs(velocity), 0.8);
   return Math.round(Math.max(SETTLE_MIN_MS, Math.min(SETTLE_MAX_MS, dist / speed)));
 }
+
+// A step asked by the host (its arrow buttons, bridge command windowSwipe): the strip is
+// released as a flick that settles one window on, so the step animates exactly as a swipe
+// does (settleIndex, settleMs). `y` is the strip's position now (where begin() caught it),
+// `index` the window it rests on or is heading to, `delta` +1 the next window, -1 the
+// previous. Returns the window it lands on, the release speed whose projected rest is that
+// window, and `moved` (false at an end: the speed then only finishes the way to `index`).
+export function stepFling({ y, index, delta, pageH, count }) {
+  if (!(count > 0) || !(pageH > 0) || index < 0) return null;
+  const to = Math.max(0, Math.min(count - 1, index + Math.sign(delta || 0)));
+  return { index: to, velocity: (-to * pageH - y) / FLING_MS, moved: to !== index };
+}
