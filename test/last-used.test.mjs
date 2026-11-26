@@ -4,10 +4,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  PAGE_SIZE, HOLD_MS, lastUsedWindows, pageCount, clampPage, liveRange, tileBox, pageAt,
+  PAGE_SIZE, HOLD_MS, lastUsedWindows, lastUsedStops, isCaptureStop, captureStamp, captureTileName, captureTileRows, pageCount, clampPage, liveRange, tileBox, pageAt,
   mayReorder, slideIntent, FLICK_PX, dotsPanGain, dotsPanScroll, DOTS_TRAVEL,
 } from '../resources/js/last-used.js';
 import { buildMruOrder, mergeViewItems } from '../resources/js/mru-order.js';
+import { captureItem, markItem } from '../resources/js/view-item.js';
 import { tileGrid } from '../resources/js/panel-region.js';
 
 const W = (n) => Array.from({ length: n }, (_, i) => ({ id: `@${i + 1}`, session: 'main', index: i }));
@@ -32,6 +33,84 @@ test('the same order the switcher walks: most recent first, the current window p
   assert.deepEqual(lastUsedWindows(order).map((e) => e.id),
     ['@4', '@9', '@8', '@7', '@6', '@5', '@3', '@2', '@1', '@10'],
     'current first, then by recency, the never-visited @10 last');
+});
+
+// ---- captures in the list (item 181) ----------------------------------------------
+
+test('the panel\'s stops: windows and captures in walk order, marks and buffers left out', () => {
+  const order = [
+    { id: '@3', session: 'main' }, captureItem(1, { windowId: '@1', title: 'main — window 0: bash' }),
+    { id: '@1', session: 'main' }, markItem('m9', { windowId: '@1' }), { id: 'clip:4', kind: 'clip' },
+    { id: 'cap:2' }, { id: '@2', session: 'b' }, { id: '@1', session: 'b' }, { id: 'cap:1', kind: 'capture' },
+  ];
+  assert.deepEqual(lastUsedStops(order), [
+    { id: '@3', session: 'main' },
+    { id: 'cap:1', session: '', kind: 'capture' },
+    { id: '@1', session: 'main' },
+    { id: 'cap:2', session: '', kind: 'capture' },
+    { id: '@2', session: 'b' },
+  ]);
+  assert.deepEqual(lastUsedStops(null), []);
+  // A capture-kinded entry whose id is not a capture's is no stop.
+  assert.deepEqual(lastUsedStops([{ id: '@9', kind: 'capture' }]), []);
+  // lastUsedWindows itself is unchanged: windows only.
+  assert.deepEqual(lastUsedWindows(order).map((e) => e.id), ['@3', '@1', '@2']);
+  assert.ok(isCaptureStop({ id: 'cap:3' }));
+  assert.ok(!isCaptureStop({ id: '@3' }));
+});
+
+test('a capture opened or focused takes its place in recency order, like a window switch', () => {
+  // Visits on the one recency scale (CaptureCache.recencyOf): @1, @2, the capture of @1, @3.
+  const seq = new Map([['@1', 1], ['@2', 2], ['cap:7', 3], ['@3', 4]]);
+  const recency = (id) => seq.get(id) || 0;
+  const caps = [captureItem(7, { windowId: '@1' }), captureItem(8, { windowId: '@2' })];   // cap:8 never visited
+  const walk = buildMruOrder({ placements: W(4), accessed: seq, currentId: '@3', currentSession: 'main' });
+  const stops = lastUsedStops(mergeViewItems(walk, caps, recency, null)).map((e) => e.id);
+  assert.deepEqual(stops, ['@3', 'cap:7', '@2', '@1', '@4'], 'the visited capture between @3 and @2; the unvisited one absent');
+
+  // The capture focused (the focused view shows it): it is the current, first tile.
+  seq.set('cap:7', 5);
+  const walk2 = buildMruOrder({ placements: W(4), accessed: seq, currentId: '', currentSession: 'main' });
+  const stops2 = lastUsedStops(mergeViewItems(walk2, caps, recency, caps[0])).map((e) => e.id);
+  assert.deepEqual(stops2, ['cap:7', '@3', '@2', '@1', '@4']);
+
+  // Deleted: the walk lists only the captures the page holds, so it drops out.
+  const stops3 = lastUsedStops(mergeViewItems(walk, [caps[1]], recency, null)).map((e) => e.id);
+  assert.deepEqual(stops3, ['@3', '@2', '@1', '@4']);
+});
+
+test('the quick flip\'s picker order holds captures: landed on one, it reads first', () => {
+  const stops = [{ id: '@3', session: 'main' }, { id: 'cap:7', session: '', kind: 'capture' }, { id: '@2', session: 'main' }];
+  assert.deepEqual(stepOrder(stops, 'cap:7').map((e) => e.id), ['cap:7', '@3', '@2']);
+});
+
+test('a capture tile\'s name: "Capture of <session>:<index> <name> · <time>"', () => {
+  const now = new Date(2026, 10, 26, 15, 0, 0).getTime();
+  const at = new Date(2026, 10, 26, 14, 3, 22).getTime();
+  const stamp = captureStamp(at, now);
+  assert.match(stamp, /14.03.22|2.03.22/);
+  assert.ok(!/Nov/.test(stamp), 'today: the time alone');
+  assert.equal(captureTileName({ session: 'main', index: 2, name: 'build', at, now }), `Capture of main:2 build · ${stamp}`);
+  // The window gone: the reader's title.
+  assert.equal(captureTileName({ title: 'main — window 2: build', at, now }), `Capture of main — window 2: build · ${stamp}`);
+  // Not read yet: no time.
+  assert.equal(captureTileName({ session: 'w', index: 0, name: '', at: 0, now }), 'Capture of w:0');
+  // Another day: the date before the time.
+  const older = new Date(2026, 10, 20, 9, 0, 0).getTime();
+  assert.ok(captureStamp(older, now).length > stamp.length);
+  assert.equal(captureStamp(0, now), '');
+});
+
+test('a capture tile never shows a blank view of a capture with ink', () => {
+  // 3 lines of output, then 47 blank screen rows; a 10-row reader at the bottom.
+  const buf = ['$ make', 'ok', '$', ...Array(47).fill('')];
+  const at = (i) => buf[i];
+  assert.deepEqual(captureTileRows(at, 50, 40, 10), [0, 3], 'the rows ending at the last line with ink');
+  assert.deepEqual(captureTileRows(at, 50, 0, 10), [0, 10], 'a view with ink is kept');
+  const tall = Array.from({ length: 30 }, (_, i) => `l${i}`).concat(Array(20).fill(''));
+  assert.deepEqual(captureTileRows((i) => tall[i], 50, 40, 10), [20, 30]);
+  assert.deepEqual(captureTileRows(() => '', 50, 40, 10), [40, 50], 'all blank: the view as it is');
+  assert.deepEqual(captureTileRows(at, 0, 0, 10), [0, 0]);
 });
 
 test('pages of six', () => {

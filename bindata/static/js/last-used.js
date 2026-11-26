@@ -7,10 +7,13 @@
 // that order is built (navigateMru walks it, the switcher bar draws it): the server's
 // window directory ranked by access recency (captureCache.accessed, the shared
 // @wt_state recency), never-visited windows after in (session, index) order, a linked
-// window once, with the focused view's window pinned first. Readers and marks the
-// switcher also visits are left out here: the panel shows live window previews, and a
-// reader has no window to capture. So the panel's order is the switcher's with those
-// stops removed, the focused view's window first (marked as the current tile).
+// window once, with the focused view's window pinned first. The switcher also visits
+// readers (captures: a pane's scroll buffer read into a view) and marks. Captures are
+// tiles here too (item 181: "the captures never show up in the list"), drawn from the
+// reader's own copy and labelled "Capture of <session>:<index> <name> · <time>" with
+// the reader's ≣ for an index (lastUsedStops, captureTileName); marks stay out (a mark
+// is a line shown in a capture's reader). So the panel's order is the switcher's
+// without its marks, the focused view's window or capture first (the current tile).
 //
 // Kept import-free (like mru-order.js, view-item.js) so `node --test` loads it.
 
@@ -37,6 +40,70 @@ export function lastUsedWindows(order) {
     out.push({ id: e.id, session: typeof e.session === 'string' ? e.session : '' });
   }
   return out;
+}
+
+// The panel's stops from the switcher's walk: its windows (as lastUsedWindows) and its
+// captures ({ id: 'cap:N', session: '', kind: 'capture' }), in walk order, marks and
+// copy buffers left out. A capture that was deleted is not in the walk (the walk lists
+// only the captures this page still holds), so it drops out of the list by itself.
+export function lastUsedStops(order) {
+  const out = [];
+  const seen = new Set();
+  for (const e of Array.isArray(order) ? order : []) {
+    if (!e || typeof e.id !== 'string' || !e.id || seen.has(e.id)) continue;
+    const cap = e.kind === 'capture' || (!e.kind && e.id.startsWith('cap:'));
+    if (cap) {
+      if (!e.id.startsWith('cap:')) continue;
+      seen.add(e.id);
+      out.push({ id: e.id, session: '', kind: 'capture' });
+      continue;
+    }
+    if (lastUsedWindows([e]).length) {
+      seen.add(e.id);
+      out.push({ id: e.id, session: typeof e.session === 'string' ? e.session : '' });
+    }
+  }
+  return out;
+}
+
+export const isCaptureStop = (e) => !!e && typeof e.id === 'string' && e.id.startsWith('cap:');
+
+// When a capture was read, as the Captures panel says it (sidebar-copy.js renderCapture):
+// the time to the second, the date before it when not today; '' before it is read.
+export function captureStamp(at, now = Date.now()) {
+  const n = Number(at);
+  if (!Number.isFinite(n) || n <= 0) return '';
+  const when = new Date(n);
+  const today = when.toDateString() === new Date(now).toDateString();
+  return (today ? '' : when.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ')
+    + when.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+
+// A capture tile's name: "Capture of <session>:<index> <name> · <time>". The window's
+// parts come from the window directory (the capture's window); a capture of a window
+// that has gone keeps the title its reader was given ("main — window 2: bash").
+export function captureTileName({ session = '', index, name = '', title = '', at = 0, now = Date.now() } = {}) {
+  let of = '';
+  if (index != null && index !== '') of = `${session ? `${session}:` : ''}${index}${name ? ` ${name}` : ''}`;
+  else of = String(title || name || 'a window');
+  const stamp = captureStamp(at, now);
+  return `Capture of ${of}${stamp ? ` · ${stamp}` : ''}`;
+}
+
+// The rows a capture's tile shows: the reader's rows in view, unless they are all blank
+// (a window's capture ends in its screen's empty rows, and a reader smaller than the
+// window shows those at the bottom): then the `rows` rows that end at the last line
+// with ink. `line(i)` is buffer row i's text; [top, end) the rows.
+export function captureTileRows(line, length, viewTop, rows) {
+  const n = Math.max(0, Math.floor(length) || 0);
+  const r = Math.max(1, Math.floor(rows) || 1);
+  const top = Math.min(Math.max(0, Math.floor(viewTop) || 0), Math.max(0, n - 1));
+  const ink = (i) => String(line(i) ?? '').trim() !== '';
+  for (let i = top; i < Math.min(n, top + r); i++) if (ink(i)) return [top, Math.min(n, top + r)];
+  let last = Math.min(n, top + r) - 1;
+  while (last >= 0 && !ink(last)) last--;
+  if (last < 0) return [top, Math.min(n, top + r)];
+  return [Math.max(0, last + 1 - r), last + 1];
 }
 
 export function pageCount(n, size = PAGE_SIZE) {

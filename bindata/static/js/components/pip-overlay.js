@@ -795,7 +795,7 @@ export class WebtmuxPip extends LitElement {
     this._itemMenu.dispose();
     this._scrubEnd();
     this._teardownAll();
-    this.manager?.hover?.cancel();
+    this._tilePreviewEnd();
     if (this._pollTimer) { clearInterval(this._pollTimer); this._pollTimer = null; }
     this.cache?.removeEventListener('update', this._onCacheUpdate);
     this.mode = 'off';    // so _applySpace releases any reserved edge padding
@@ -1709,14 +1709,31 @@ export class WebtmuxPip extends LitElement {
     const w = this._win(id);
     if (!w) return;
     this._tip.enter({ currentTarget: tile }, this._tileTip(w), tileSide(w.slot, this.edge), { touch });
-    this.manager?.hover?.enter(id, w.session || '', null, SOURCE.TILE);
+    this._tilePreview(id, w);
   }
 
   // The preview controller applies its own leave grace, so sweeping from one tile to
   // the next tears nothing down.
   _tileLeave() {
     this._tip.leave();
+    this._tilePreviewLeave();
+  }
+
+  // What pointing at a tile previews, and how that preview ends: the tile's window in
+  // the shared preview here. A subclass whose tiles are not all windows (the Last used
+  // panel's capture tiles) answers for those itself.
+  _tilePreview(id, w) {
+    this.manager?.hover?.enter(id, w?.session || '', null, SOURCE.TILE);
+  }
+
+  _tilePreviewLeave() {
     this.manager?.hover?.leave();
+  }
+
+  // `fromTile`: end it only when a tile started it (a press's look that was not a pick).
+  _tilePreviewEnd({ fromTile = false } = {}) {
+    if (fromTile && this.manager?.hover?.source !== SOURCE.TILE) return;
+    this.manager?.hover?.cancel();
   }
 
   // The pointer came off a control inside the tile (the dot, a pin button) and is back
@@ -1881,7 +1898,7 @@ export class WebtmuxPip extends LitElement {
     // tile previews it after the usual enter delay. (A tap gets here too; its lift
     // selects, or ends this look — _scrubUp — so nothing it started outlives it.)
     const w = this._win(id);
-    if (w) this.manager?.hover?.enter(id, w.session || '', null, SOURCE.TILE);
+    if (w) this._tilePreview(id, w);
   }
 
   _scrubMove(e) {
@@ -1891,7 +1908,7 @@ export class WebtmuxPip extends LitElement {
     const started = s.g.move(e.clientX, e.clientY);
     if (s.g.state === 'panning') {          // a scroll: the browser has it
       this._scrubEnd();
-      this.manager?.hover?.leave();
+      this._tilePreviewLeave();
       return;
     }
     if (started) this._scrubStart();
@@ -1948,7 +1965,7 @@ export class WebtmuxPip extends LitElement {
       // and the touch's click goes where it falls, as before; the press's look ends.
       if (!act.id) {
         this._scrubSwallowClickUntil = 0;
-        if (this.manager?.hover?.source === SOURCE.TILE) this.manager.hover.cancel();
+        this._tilePreviewEnd({ fromTile: true });
         return;
       }
       cancelTapTail();
@@ -1958,7 +1975,7 @@ export class WebtmuxPip extends LitElement {
     if (act.kind === 'select') {
       this._activate(act.id);
     } else {
-      this.manager?.hover?.cancel();
+      this._tilePreviewEnd();
     }
   }
 
@@ -1968,7 +1985,7 @@ export class WebtmuxPip extends LitElement {
     if (!this._scrub) return;
     this._scrubEnd();
     this._tip.leave();
-    this.manager?.hover?.cancel();
+    this._tilePreviewEnd();
   }
 
   // Forget the scrub's bookkeeping. Leaves the preview alone — callers decide that.
