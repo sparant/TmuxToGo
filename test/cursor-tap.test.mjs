@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  CURSOR_TARGET_PX, CURSOR_TAP_SLOP_PX, cursorCell, cursorTarget, inTarget, stillCursorTap, toPage,
+  CURSOR_TARGET_PX, CURSOR_TAP_SLOP_PX, cursorCell, cursorTarget, inTarget, stillCursorTap, toPage, tapGoesTo,
 } from '../resources/js/cursor-tap.js';
 import { acceptsInput } from '../resources/js/stoplight.js';
 import { HOLD_SLOP_PX } from '../resources/js/touch-select.js';
@@ -86,4 +86,36 @@ test('toPage: moved by the page scroll and rounded, null stays null', () => {
   assert.equal(p.rects.length, 2);
   assert.equal(p.accepting, true);
   assert.equal(toPage(null), null);
+});
+
+test('tapGoesTo (item 174): with mouse tracking on, a tap on the target is a cursor tap, a tap off it the program\'s click', () => {
+  // Claude Code: ?1003 (any) with no tmux layout, and under tmux #{mouse_any_flag} = 1.
+  const cell = cursorCell({ ...geo, cursorX: 13, cursorY: 26 - 14, baseY: 0 });
+  const target = cursorTarget({ cell, box, accepting: false });
+  const c = { x: cell.x + cell.width / 2, y: cell.y + cell.height / 2 };
+  for (const mouse of [{ trackingMode: 'any' }, { trackingMode: 'drag' }, { trackingMode: 'vt200' },
+    { layout: { activePaneMouse: true }, trackingMode: 'none' }]) {
+    const on = tapGoesTo({ onTarget: inTarget(target, c.x, c.y), ...mouse });
+    assert.equal(on, 'cursorTap', `on the cursor: ${JSON.stringify(mouse)}`);
+    assert.equal(tapGoesTo({ onTarget: inTarget(target, c.x + 15, c.y - 15), ...mouse }), 'cursorTap', 'the enlarged edge too');
+    assert.equal(tapGoesTo({ onTarget: inTarget(target, c.x + 200, c.y + 100), ...mouse }), 'click', `off the cursor: ${JSON.stringify(mouse)}`);
+  }
+  // The line to the right joins only while accepting, mouse or not.
+  const far = { x: cell.x + 150, y: c.y };
+  assert.equal(tapGoesTo({ onTarget: inTarget(target, far.x, far.y), trackingMode: 'any' }), 'click');
+  const acc = cursorTarget({ cell, box, accepting: true });
+  assert.equal(tapGoesTo({ onTarget: inTarget(acc, far.x, far.y), trackingMode: 'any' }), 'cursorTap');
+  // A hidden cursor (?25l) has no target, so every tap is the program's click.
+  assert.equal(cursorCell({ ...geo, cursorX: 13, cursorY: 12, hidden: true }), null);
+  assert.equal(tapGoesTo({ onTarget: inTarget(null, c.x, c.y), trackingMode: 'any' }), 'click');
+  // tmux mouse on but the pane's program asked for none: xterm's mode is not read.
+  assert.equal(tapGoesTo({ onTarget: false, layout: { activePaneMouse: false }, trackingMode: 'any' }), 'keyboard');
+});
+
+test('tapGoesTo: without mouse tracking, on the target is a cursor tap and elsewhere raises the keyboard', () => {
+  assert.equal(tapGoesTo({ onTarget: true }), 'cursorTap');
+  assert.equal(tapGoesTo({ onTarget: false }), 'keyboard');
+  assert.equal(tapGoesTo({ onTarget: false, trackingMode: 'none' }), 'keyboard');
+  assert.equal(tapGoesTo(), 'keyboard');
+  assert.equal(tapGoesTo({ onTarget: 'yes', trackingMode: 'any' }), 'click', 'only true is on the target');
 });

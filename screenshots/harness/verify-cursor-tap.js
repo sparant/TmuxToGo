@@ -13,7 +13,12 @@
 //     the line joins the target only while the window accepts input;
 //   - a drag that starts on the cursor posts neither; a long press on the cursor selects
 //     (xterm has a selection) and posts no cursorTap;
-//   - without the profile flag a tap on the cursor is what it was: raiseKeyboard, no cursorTap.
+//   - without the profile flag a tap on the cursor is what it was: raiseKeyboard, no cursorTap;
+//   - item 174, a program with mouse tracking on (like Claude Code: it prints its input, parks
+//     the cursor after it and turns on ?1003/?1006): the target is still there; a tap on it
+//     posts cursorTap and sends the program no click; a tap off it posts nothing and is the
+//     program's click (its SGR report echoes on the pane); with the cursor hidden (?25l)
+//     there is no target and a tap where it was is the program's click.
 // Run exactly like run.sh does, with DRIVER=verify-cursor-tap.js.
 const { chromium } = require('playwright');
 const { execFileSync } = require('child_process');
@@ -164,6 +169,51 @@ async function flagged(browser, errors) {
   await ctx.close();
 }
 
+// A program that tracks the mouse and reads a line, its cursor parked after "hello world";
+// the tty echoes any mouse report it gets as ^[[<b;x;yM.
+async function mouseTracking(browser, errors) {
+  const { ctx, page } = await newPage(browser, { cursorTap: true }, errors);
+  working(null);
+  const run = (cmd) => { tmux('send-keys', '-t', WIN, 'C-c'); tmux('send-keys', '-t', WIN, cmd, 'Enter'); };
+  const reports = () => (tmux('capture-pane', '-p', '-t', WIN).match(/\[<\d+;\d+;\d+[Mm]/g) || []).length;
+  const mouseFlag = () => page.evaluate(() => window.splitManager.focusedView.layout?.activePaneMouse);
+  run(`clear; printf '\\n\\n\\n\\n\\n\\n\\n\\nhello world\\033[?1000h\\033[?1002h\\033[?1003h\\033[?1006h'; read x`);
+  let prev = '';
+  let t = await until(async () => {
+    if ((await mouseFlag()) !== true) return null;
+    const x = await target(page);
+    const k = JSON.stringify(x?.cell);
+    const ok = x && x.cell.y > 120 && x.cell.x > 60 && k === prev;
+    prev = k;
+    return ok ? x : null;
+  });
+  const tracking = await page.evaluate(() => window.splitManager.focusedView.terminal.modes.mouseTrackingMode);
+  check('mouse tracking on (the pane asked, xterm tracks): the cursor still has its target', !!t && (await mouseFlag()) === true && tracking !== 'none', `${tracking} ${JSON.stringify(t)}`);
+  const c = centre(t.cell);
+  let r0 = reports();
+  let d = await delta(page, () => page.touchscreen.tap(c.x, c.y));
+  check('mouse tracking on: a tap on the cursor posts one cursorTap and no raiseKeyboard', d.tap === 1 && d.raise === 0, JSON.stringify(d));
+  check('mouse tracking on: the cursor tap sends the program no click', reports() === r0, `${r0} -> ${reports()}`);
+  d = await delta(page, () => page.touchscreen.tap(c.x + 15, c.y - 15));
+  check('mouse tracking on: the enlarged edge is a cursor tap too', d.tap === 1 && d.raise === 0 && reports() === r0, JSON.stringify(d));
+  r0 = reports();
+  d = await delta(page, () => page.touchscreen.tap(c.x + 150, c.y + 100));
+  const got = await until(async () => reports() > r0, 3000);
+  check('mouse tracking on: a tap off the cursor posts nothing', d.tap === 0 && d.raise === 0, JSON.stringify(d));
+  check('mouse tracking on: a tap off the cursor is the program\'s click (its report echoes)', !!got, `${r0} -> ${reports()}`);
+
+  run(`clear; printf '\\n\\n\\n\\n\\n\\n\\n\\nhello world\\033[?1003h\\033[?1006h\\033[?25l'; read x`);
+  const gone = await until(async () => (await mouseFlag()) === true && (await page.evaluate(() => window.splitManager.focusedView.terminal._core?.coreService?.isCursorHidden === true)) && (await target(page)) === null);
+  check('mouse tracking on, cursor hidden (?25l): no target', !!gone);
+  r0 = reports();
+  d = await delta(page, () => page.touchscreen.tap(c.x, c.y));
+  const got2 = await until(async () => reports() > r0, 3000);
+  check('cursor hidden: a tap where it was is the program\'s click, not a cursor tap', d.tap === 0 && d.raise === 0 && !!got2, `${JSON.stringify(d)} ${r0} -> ${reports()}`);
+  run(`printf '\\033[?1003l\\033[?1006l\\033[?1002l\\033[?1000l\\033[?25h'; clear`);
+  await until(async () => (await mouseFlag()) === false);
+  await ctx.close();
+}
+
 async function unflagged(browser, errors) {
   const { ctx, page } = await newPage(browser, { cursorTap: false }, errors);
   const h = (await msgs(page)).find((m) => m.type === 'hello');
@@ -182,6 +232,7 @@ async function unflagged(browser, errors) {
   const errors = [];
   try {
     await flagged(browser, errors);
+    await mouseTracking(browser, errors);
     await unflagged(browser, errors);
   } finally {
     try { tmux('kill-window', '-t', WIN); } catch (e) { /* gone */ }
