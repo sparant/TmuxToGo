@@ -1097,7 +1097,7 @@ class WebtmuxSidebar extends LitElement {
     // must not leak to other browsers) → ClientStore, not the shared blob. With no
     // collapse of yours stored, a phone-width screen starts with the panel closed:
     // open, it would cover most of the terminal (phone-width.js).
-    this.collapsed = initialSidebarCollapsed(clientStore.section('sidebar').collapsed);
+    this.collapsed = initialSidebarCollapsed(clientStore.section('sidebar').collapsed);   // view-gate: the start, before any view
     // overlay (hover vs side-by-side) and pinned are shared sidebar prefs → the
     // shared StateStore. Read synchronously from its offline cache; a later remote
     // blob re-applies via the subscription below.
@@ -1115,7 +1115,7 @@ class WebtmuxSidebar extends LitElement {
     this.bottomBar = loadBottomBar();
     window.addEventListener(BOTTOM_BAR_EVENT, (e) => {
       this.bottomBar = !!e.detail?.on;
-      this.collapsed = this.bottomBar;
+      this.collapsed = this.bottomBar;   // view-gate: the desktop's bottom bar setting (no host draws it)
       this.requestUpdate();
     });
     // Per-window override of which "how long" reading the duration badge shows
@@ -1215,7 +1215,7 @@ class WebtmuxSidebar extends LitElement {
       if (hostFirstCollapse({ stored: clientStore.section('sidebar').collapsed, collapsed: this.collapsed,
                               region: this.region, peeking: this._peeking })) {
         this._quietCollapse = true;
-        this.collapsed = true;
+        this.collapsed = true;   // view-gate: a host's first profile, before its first view
       }
     }
     if (changed.has('hostProfile') || changed.has('region')) {
@@ -1440,7 +1440,23 @@ class WebtmuxSidebar extends LitElement {
   // same as clicking into it — so the peek becomes a real open panel.
   toggleCollapsed() {
     if (this._peeking) { this._promotePeek(); return; }
-    this.collapsed = !this.collapsed;
+    this.collapsed = !this.collapsed;   // view-gate: toggleCollapsed is gated
+  }
+
+  // The person's close of the panel (a pick that closes it, Enter, Escape, a tap into the
+  // terminal, the chord with the keyboard already in the list). While a native host's view
+  // decides which panel shows, the view gate turns this into the app's `closePanel` intent and
+  // nothing changes here: the app's next view closes it (view-gate.js; worklist item 177: a
+  // local close was undone by the next view, so the panel came back). Every close by a person
+  // goes through here, never through `collapsed` directly (test/view-gate-writes.test.mjs).
+  dismissPanel() {
+    this.collapsed = true;   // view-gate: dismissPanel is gated
+  }
+
+  // The person's open of the panel by a chord (rename, reveal, kill, a section's chord): the
+  // app's `openPanel` intent while its view decides, as dismissPanel.
+  revealPanel() {
+    this.collapsed = false;   // view-gate: revealPanel is gated
   }
 
   // ⌃⌥G ('marks') and ⌃⌥⇧= ('clip'): the panel with the keyboard in that list — or,
@@ -1450,11 +1466,11 @@ class WebtmuxSidebar extends LitElement {
     if (this._peeking) this._promotePeek();
     if (this.collapsed) {
       this._openTo = zone;
-      this.collapsed = false;
+      this.revealPanel();
       return;
     }
     if (this._copy.hasFocus(zone)) {
-      this.collapsed = true;
+      this.dismissPanel();
       try { this.unit?.manager?.focusedView?.focus?.(); } catch (e) { /* nothing focusable */ }
       return;
     }
@@ -1465,7 +1481,7 @@ class WebtmuxSidebar extends LitElement {
   // — the marks' and the clipboard's Escape. Pinned, the panel stays.
   dismissQuiet() {
     if (this.pinned && !this.region) { this.focusPanel(); return; }
-    if (!this.region) this.collapsed = true;   // in the panel region it stays
+    if (!this.region) this.dismissPanel();   // in the panel region it stays
     try { this.unit?.manager?.focusedView?.focus?.(); } catch (e) { /* nothing focusable */ }
   }
 
@@ -1513,7 +1529,7 @@ class WebtmuxSidebar extends LitElement {
     this._peeking = true;
     this._overlayOverride = { overlay: this.overlay };
     this.overlay = true;
-    this.collapsed = false;
+    this.collapsed = false;   // view-gate: a peek, only where no host draws the sidebar's button (peeksAlone)
     this._armPeekTimer();
     this._watchOutside();
   }
@@ -1549,7 +1565,7 @@ class WebtmuxSidebar extends LitElement {
   // Close a peek. The teardown lives in updated()'s collapse branch, which every
   // other way of shutting the panel also goes through.
   _endPeek() {
-    if (this._peeking) this.collapsed = true;
+    if (this._peeking) this.collapsed = true;   // view-gate: a peek's end (peeksAlone)
   }
 
   // Put the float/mount pref back. Also called when a PROMOTED peek is closed
@@ -2897,7 +2913,7 @@ class WebtmuxSidebar extends LitElement {
       return;
     }
     this._baseline = null;
-    this.collapsed = true;
+    this.dismissPanel();
     if (mgr?.hover.windowId) mgr.hover.commit();
     try { this.unit?.focus(); } catch (e) { try { this.unit?.terminal?.focus(); } catch (_) {} }
   }
@@ -2932,7 +2948,7 @@ class WebtmuxSidebar extends LitElement {
   dismissDiscard() {
     const b = this._baseline;
     this._baseline = null;
-    if (!this.region) this.collapsed = true;   // in the panel region it stays
+    if (!this.region) this.dismissPanel();   // in the panel region it stays
     // Drop the window preview outright — it never touched tmux, so "undo" is just
     // restoring the region. A session browse DID switch for real, so that still has
     // to be walked back (_revertTo).
@@ -3163,7 +3179,7 @@ class WebtmuxSidebar extends LitElement {
     const mgr = this.unit?.manager;
     this._resetSearch();
     this._baseline = null;
-    this.collapsed = true;
+    this.dismissPanel();
     if (windowId && mgr) mgr.hover.commit(windowId, session);
     else if (windowId) this.unit?.selectWindow(windowId);
     try { this.unit?.focus(); } catch (e) { try { this.unit?.terminal?.focus(); } catch (_) {} }
@@ -3240,7 +3256,7 @@ class WebtmuxSidebar extends LitElement {
     // Open FIRST: the collapsed -> open transition is what captures the baseline, and
     // it has to capture where you actually were, not where the session hop below has
     // already taken us. (Already open = the baseline from when you opened it stands.)
-    if (this.collapsed) this.collapsed = false;
+    if (this.collapsed) this.revealPanel();
     // A live filter could be hiding the very row we are about to point at, and the
     // arrow's whole promise is that it takes you to the window it was flashing about.
     this._resetSearch();
@@ -3609,7 +3625,7 @@ class WebtmuxSidebar extends LitElement {
     const win = (this.layout?.windows || []).find((w) => w.id === windowId);
     if (!win) return;
     const row = { ...win, session: win.session || this._ownSession() };
-    if (this.collapsed) this.collapsed = false;
+    if (this.collapsed) this.revealPanel();
     this.updateComplete.then(() => {
       const w = CSS.escape(windowId);
       const el = this.renderRoot?.querySelector(`[data-win="${w}"][data-sess="${CSS.escape(row.session)}"]`)

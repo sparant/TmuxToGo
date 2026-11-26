@@ -431,7 +431,7 @@ export class SidebarCopy {
   chooseMark(id, { keys = false } = {}) {
     this.markCursor = id;
     if (keys && !this.host.pinned && !this.host.region) {
-      this.host.collapsed = true;
+      this.host.dismissPanel();
       this.mgr?.chooseMark(id, { focus: true });
       return;
     }

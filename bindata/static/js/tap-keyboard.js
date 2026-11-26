@@ -22,3 +22,24 @@ export function programWantsMouse(layout, trackingMode) {
 export function tapRaisesKeyboard({ tap, taken = false, layout = null, trackingMode = 'none' } = {}) {
   return tap === true && !taken && !programWantsMouse(layout, trackingMode);
 }
+
+// What is left of a terminal tap after the click-into-the-terminal rule ran
+// (SplitManager._panelsAside, `closed`: it put a panel showing over the terminal away).
+// Worklist item 177 (user, 2026-11-26): "If tapping the terminal is a confirmation of
+// selection, then that same terminal tap should not be bringing up the keyboard." A tap that
+// closed a panel is 'spent': no keyboard, no cursor tap, no selection or copy-mode tap, no
+// click for the program. Otherwise 'terminal': the tap goes on as before (the next tap, with
+// no panel showing, raises the keyboard).
+export function tapAfterAside(closed) {
+  return closed === true ? 'spent' : 'terminal';
+}
+
+// The click-into-the-terminal rule (SplitManager._panelsAside): a sidebar showing over the
+// terminal (open, not pinned, not in a host's panel region) is put away through its
+// dismissPanel, which is the app's `closePanel` intent while the app writes the view
+// (view-gate.js) and the page's own close otherwise. True when the click closed one.
+export function panelsAside(sb) {
+  if (!sb || sb.collapsed || sb.pinned || sb.region) return false;
+  sb.dismissPanel();
+  return true;
+}
