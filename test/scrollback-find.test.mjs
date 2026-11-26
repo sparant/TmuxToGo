@@ -258,11 +258,9 @@ test('a re-read refreshes the matches but never moves the pane', () => {
 // screen (read again for every query); a reader, and the page's own field, the scrollback.
 import { findScopeOf, staleAfterMs, FIND_SCOPE_SCREEN, FIND_SCOPE_SCROLLBACK, BUFFER_STALE_MS as STALE, FindSession as Session } from '../resources/js/scrollback-find.js';
 
-test('find scope: a host find on a live window is the screen, a reader the scrollback', () => {
-  assert.equal(findScopeOf({ host: true }), FIND_SCOPE_SCREEN);
-  assert.equal(findScopeOf({ host: true, reader: true }), FIND_SCOPE_SCROLLBACK);
+test('find scope: a live window is the screen (host and page alike), a reader the scrollback', () => {
+  assert.equal(findScopeOf({}), FIND_SCOPE_SCREEN);
   assert.equal(findScopeOf({ reader: true }), FIND_SCOPE_SCROLLBACK);
-  assert.equal(findScopeOf({}), FIND_SCOPE_SCROLLBACK, "the page's own field keeps the whole history");
   assert.equal(staleAfterMs(FIND_SCOPE_SCREEN), 0);
   assert.equal(staleAfterMs(FIND_SCOPE_SCROLLBACK), STALE);
 });

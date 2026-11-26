@@ -33,18 +33,16 @@ export const REVEAL_DEBOUNCE_MS = 150;
 // typed a minute later sees the output that arrived in between.
 export const BUFFER_STALE_MS = 5000;
 
-// What a find searches (worklist item 164, the user on the phone): a host-driven find on a
-// live window searches what is ON SCREEN (the window's visible rows; the host's field says
-// "Find on screen"); a find in a reader searches the reader's whole captured buffer
-// ("Find in scrollback"). The page's own find field (a desktop browser) keeps searching the
-// live pane's whole tmux history, as it always has. The Capture button is the way from one
-// to the other: it captures the whole buffer into a reader and starts the find there.
+// What a find searches (worklist item 164, the user): a find on a live window searches what
+// is ON SCREEN (the window's visible rows; "Find on screen"), the page's own field and a
+// host's alike; a find in a reader searches the reader's whole captured buffer ("Find in
+// scrollback"). The Capture button is the way from one to the other: it captures the whole
+// buffer into a reader and starts the find there.
 export const FIND_SCOPE_SCREEN = 'screen';
 export const FIND_SCOPE_SCROLLBACK = 'scrollback';
 
-export function findScopeOf({ reader = false, host = false } = {}) {
-  if (reader) return FIND_SCOPE_SCROLLBACK;
-  return host ? FIND_SCOPE_SCREEN : FIND_SCOPE_SCROLLBACK;
+export function findScopeOf({ reader = false } = {}) {
+  return reader ? FIND_SCOPE_SCROLLBACK : FIND_SCOPE_SCREEN;
 }
 
 // How old a buffer may be before a changed query reads it again: the screen changes with

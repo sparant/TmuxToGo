@@ -1500,7 +1500,14 @@ class WebtmuxSidebar extends LitElement {
     this._peekTag = tag;
     this._lightRow(key);
     if (this.region) return;   // the panel region shows one panel, picked by the host
-    if (!peeksAlone(this.hostProfile)) return;   // the host's view decides what shows (item 164)
+    if (!peeksAlone(this.hostProfile)) {
+      // The host's view decides what shows (item 164): it is told, and says it briefly.
+      const win = globalThis;
+      if (tag && typeof win.dispatchEvent === 'function' && typeof win.CustomEvent === 'function') {
+        win.dispatchEvent(new win.CustomEvent('webtmux-host-peek', { cancelable: true, detail: { tag } }));
+      }
+      return;
+    }
     if (!this.collapsed && !this._peeking) return;   // already on screen for real
     if (this._peeking) { this._armPeekTimer(); return; }   // a second one re-arms it
     this._peeking = true;

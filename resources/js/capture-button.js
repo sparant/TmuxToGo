@@ -8,6 +8,9 @@
 // (test/capture-button.test.mjs).
 
 export const CAPTURE_LABEL = 'Capture';
+// While a find searches this screen the pill is the way to the whole buffer (item 164).
+export const CAPTURE_FIND_LABEL = 'Find in scrollback';
+export function captureLabel({ screenFind = false } = {}) { return screenFind ? CAPTURE_FIND_LABEL : CAPTURE_LABEL; }
 export const CAPTURE_GAP = 8;        // from the terminal's top and right edges
 export const CAPTURE_MIN_H = 44;     // touch target height
 export const CAPTURE_MIN_W = 72;
@@ -81,6 +84,8 @@ export class CaptureButton {
     if (!this._build()) return;
     const touch = !!this.touch();
     this.el.style.display = '';
+    const label = captureLabel({ screenFind: !!unit.screenFind });
+    if (this.el.textContent !== label) this.el.textContent = label;
     this.el.style.minWidth = `${CAPTURE_MIN_W}px`;
     // Overlays floating over the page (the sidebar overlay), in the host's coordinates.
     const hr = this._host().getBoundingClientRect();

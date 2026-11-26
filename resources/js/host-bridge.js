@@ -1331,6 +1331,15 @@ export function createHostBridge({
       return true;
     },
 
+    // Something landed in the sidebar while the host draws its button (a capture taken, a
+    // mark added; hosted-sidebar.js peeksAlone: the page does not slide its sidebar out): posted
+    // as { type: 'peek', tag } once hello has gone, so the host can say so briefly (item 164).
+    peekRequested(tag) {
+      if (!announced || typeof tag !== 'string' || !tag) return false;
+      post({ type: 'peek', tag });
+      return true;
+    },
+
     // A horizontal two-finger swipe the page does not act on (feature twoFingerSwipe):
     // posted as { type: 'swipe', dir: 'left' | 'right', where: 'terminal' | 'panel' }, and
     // true, only when the profile asks (twoFingerSwipe) once hello has gone.
@@ -1485,6 +1494,10 @@ export function installHostBridge(win = globalThis) {
   win.addEventListener?.('webtmux-expose-open', () => { pageSettings.notify(); bridge.overlayChanged(); });
   // The "Last used" overlay opening or closing (setLastUsed, a pick, Escape, a tap).
   win.addEventListener?.('webtmux-last-used-open', () => bridge.overlayChanged());
+  // The sidebar would have peeked (a capture, a mark) where the host draws its button.
+  win.addEventListener?.('webtmux-host-peek', (ev) => {
+    if (bridge.peekRequested(ev?.detail?.tag)) ev.preventDefault?.();
+  });
   // A page control asks for the host's settings on a group it draws (Exposé's
   // options button): post openSettings and tell the control it was handled.
   win.addEventListener?.('webtmux-open-settings', (ev) => {

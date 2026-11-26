@@ -63,3 +63,14 @@ test('no peek where the host draws the sidebar button (item 164: the view descri
   assert.equal(peeksAlone({ hostControls: ['status', 'tools'] }), true);
   assert.equal(peeksAlone({ hostControls: ['status', 'tools', 'mode', 'sidebar'] }), false);
 });
+import { createHostBridge as makeBridge } from '../resources/js/host-bridge.js';
+test('peekRequested posts { type: peek, tag } once hello has gone (item 164)', async () => {
+  const msgs = [];
+  const b = makeBridge({ handler: { postMessage: (m) => msgs.push(JSON.parse(JSON.stringify(m))) }, schedule: (fn) => setTimeout(fn, 0) });
+  assert.equal(b.peekRequested('buffer captured'), false, 'not before hello');
+  b.attach({ toolbar: { copyMode: false, collapsed: true, updateComplete: Promise.resolve(true) }, sidebar: { collapsed: true } });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(b.peekRequested('buffer captured'), true);
+  assert.deepEqual(msgs.filter((m) => m.type === 'peek'), [{ type: 'peek', tag: 'buffer captured' }]);
+  assert.equal(b.peekRequested(''), false);
+});

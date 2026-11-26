@@ -3352,8 +3352,8 @@ class WebtmuxToolbar extends LitElement {
           type="text"
           spellcheck="false"
           autocomplete="off"
-          placeholder=${inReader ? 'Find in the reader' : 'Find in scrollback'}
-          aria-label=${inReader ? 'Find in the scrollback reader' : "Find in the focused pane's scrollback"}
+          placeholder=${inReader ? 'Find in scrollback' : 'Find on screen'}
+          aria-label=${inReader ? 'Find in the scrollback reader' : "Find on the focused pane's screen"}
           .value=${f.query}
           @focus=${() => { this.findOpen = true; }}
           @input=${(e) => f.setQuery(e.target.value)}
@@ -3361,8 +3361,8 @@ class WebtmuxToolbar extends LitElement {
           @mouseenter=${(e) => this._tipEnter(e, (inReader
             ? `Find in the focused scrollback reader — its whole copy of the buffer.\n\n`
               + `Type to find; the reader scrolls to the newest match. The live pane is not moved.\n`
-            : `Find in the focused pane's scrollback — all of it, not just the screen.\n\n`
-              + `Type to find; the pane scrolls to the newest match and tmux highlights it.\n`)
+            : `Find on the focused pane's screen — what it shows now.\n\n`
+              + `Type to find; every match on screen is outlined. Capture (or ${chord('R')}) to search the whole scrollback.\n`)
             + `Enter / ↑ — the match above (older).  ⇧Enter / ↓ — the match below.\n`
             + `Esc — back to the terminal, left where the find put it.\n\n`
             + `▾ lists every match.\n\nShortcut: ${chord('S')}`)}
