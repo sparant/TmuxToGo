@@ -59,6 +59,7 @@ import {
   toShape, fromShape, shapeSignature, sizesOf, withSizes, setSizesAt, mapKeys,
 } from './split-tree.js';
 import { windowTitle } from './window-label.js';
+import { captureStamp, captureSource } from './capture-head.js';
 import { workBadge } from './stoplight.js';
 import { buildMruOrder, pickSplitWindow, pickSessionWindow, mergeViewItems } from './mru-order.js';
 import { lastUsedWindows, lastUsedStops, captureTileName, isCaptureStop, HOST_STEP_IDLE_MS, HOST_TRANSIT_MS, HOST_AIM_MS, stepIndex, stepOrder, hostStepGate } from './last-used.js';
@@ -1909,7 +1910,7 @@ export class SplitManager {
       paneId: target?.paneId || from?.paneId || '',
       title,
       send: (req) => this._readerSend(reader, req),
-      onLoaded: (r) => { this._readerLoaded(r); this._capturesChanged(); },
+      onLoaded: (r) => { this._readerLoaded(r); this._paintHead(r); this._capturesChanged(); },
       marks: this.marks,
       onMarkMissing: (markId) => this._markMissing(markId),
       bufferName,
@@ -6746,12 +6747,25 @@ export class SplitManager {
     // to; a reader's always can — in the last pane, that shows the window again.
     // Two views at most (the phone): a live view closes by hand while both are drawn, and
     // the remaining one is then on screen alone (closeTwoView, worklist item 157).
+    if (reader) {
+      // A capture is a frozen copy: its strip says when it was taken, not what the window
+      // it came from is doing now; the window's name brings that window into view
+      // (goToWindowIn — what the Windows sidebar does for a pick).
+      const owner = this.units.find((u) => (u.layout?.windows || []).some((w) => w.id === id));
+      const src = captureSource({ win, title: unit.title });
+      if (win && owner) src.run = () => this.goToWindowIn(unit.host || unit, id, this.logicalSession(owner));
+      const stamp = captureStamp(unit.capturedAt);
+      if (head.work) head.work = null;
+      if (head.stamp !== stamp) head.stamp = stamp;
+      if (head.source?.text !== src.text || head.source?.gone !== src.gone || head.source?.label !== src.label) head.source = src;
+      else head.source.run = src.run;
+    }
     head.closable = reader || (this._viewsCap ? this.twoViewClosable(unit) : this.units.length > 1);
     // The window's stoplight and time-in-state, from the same server-wide maps the
     // recents tabs read (falling back to this view's own session copy).
     const w = this._work;
     const pick = (map, own) => (map?.has(id) ? map.get(id) : (own || ''));
-    const work = win ? {
+    const work = win && !reader ? {
       working: pick(w?.workingById, win.working),
       since: pick(w?.workingSinceById, win.workingSince),
       activity: pick(w?.activityById, win.activity),

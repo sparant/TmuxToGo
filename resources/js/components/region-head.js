@@ -41,6 +41,11 @@ class WebtmuxRegionHead extends LitElement {
     label: { type: String },
     // The window's work status: { working, since, activity, badge } (null before a layout).
     work: { type: Object },
+    // A capture's strip: when it was taken (replaces the work status, which is the live
+    // window's and says nothing of a frozen copy) and its source window — { text, gone,
+    // hint, label, run }: a button that shows the window, or text and "(closed)".
+    stamp: { type: String },
+    source: { type: Object },
     // Which directions have a view to trade places with: { left, right, up, down }.
     moves: { type: Object },
     // The pointer is near the top of the view: show the controls.
@@ -71,6 +76,10 @@ class WebtmuxRegionHead extends LitElement {
     :host([focused]) { color: var(--wt-c-b8f1ff, #b8f1ff); }
     .work { display: flex; align-items: center; gap: 5px; flex: 0 0 auto; }
     ::slotted(*) { flex: 0 0 auto; }
+    .stamp { flex: 0 0 auto; white-space: nowrap; }
+    .closed { flex: 0 0 auto; font-style: italic; }
+    button.label { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+    button.label:hover, button.label:focus-visible { color: var(--wt-c-ffffff, #fff); text-decoration: underline dotted; }
     .label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .tools { flex: 0 0 auto; display: flex; align-items: center; gap: 4px; }
     .gap { width: 6px; }
@@ -107,6 +116,8 @@ class WebtmuxRegionHead extends LitElement {
     super();
     this.label = '';
     this.work = null;
+    this.stamp = '';
+    this.source = null;
     this.moves = {};
     this.near = false;
     this.focused = false;
@@ -165,11 +176,19 @@ class WebtmuxRegionHead extends LitElement {
         @mouseleave=${() => this._tip.leave()}
       >${badge}</span>` : ''}</span>` : ''}
       <slot name="lead"></slot>
-      <span
+      ${this.stamp ? html`<span class="stamp">${this.stamp}</span>` : ''}
+      ${this.source && !this.source.gone ? html`<button
+        class="label source"
+        type="button"
+        aria-label=${this.source.label}
+        @mouseenter=${(e) => this.label && this._tip.enter(e, this.label)}
+        @mouseleave=${() => this._tip.leave()}
+        @click=${() => this._act(() => this.source.run?.())}
+      >${this.source.text}</button>` : html`<span
         class="label"
         @mouseenter=${(e) => this.label && this._tip.enter(e, this.label)}
         @mouseleave=${() => this._tip.leave()}
-      >${this.label}</span>
+      >${this.label}</span>${this.source?.gone ? html`<span class="closed">${this.source.hint}</span>` : ''}`}
       <slot></slot>
       <span class="tools">
         ${(this.actions || []).map((a) => html`
