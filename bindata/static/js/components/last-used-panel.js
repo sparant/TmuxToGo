@@ -330,7 +330,9 @@ class WebtmuxLastUsed extends WebtmuxPip {
     if (!this._fixed && !force && !mayReorder({ shown: this._order, fresh, pressed: this._pressed, heldUntil: this._heldUntil })) {
       // Same order: names and indices may still have moved. (A changed order that is
       // held keeps the shown one whole.)
-      if (orderSig(fresh) === orderSig(this._order)) this._order = fresh;
+      // A capture's name and copy move with no change of order (its read lands after
+      // the tile was named: the time comes then), so its tile is refreshed here too.
+      if (orderSig(fresh) === orderSig(this._order)) { this._order = fresh; this._refreshCaptures(); }
       return;
     }
     this._order = fresh;
@@ -418,6 +420,19 @@ class WebtmuxLastUsed extends WebtmuxPip {
   }
 
   // ---- capture tiles (item 181) ----------------------------------------------------
+
+  // The capture tiles' names, times and copies from the shown order (a same-order push).
+  _refreshCaptures() {
+    const byId = new Map(this._order.map((e) => [e.id, e]));
+    for (const w of this._wins) {
+      const e = byId.get(w.windowId);
+      if (!e || !isCaptureStop(e)) continue;
+      if (w.name === e.name && w.capAt === e.at && w.capRows === e.rows) continue;
+      w.name = e.name; w.index = e.index; w.label = e.name; w.capAt = e.at; w.capRows = e.rows;
+      w.capDirty = false;
+      this._paint(w.windowId);
+    }
+  }
 
   // Its screen: the reader's copy as it is in view (ReaderView.thumbLines), written into
   // the tile's terminal as the Exposé draws a capture; its label the capture's name.

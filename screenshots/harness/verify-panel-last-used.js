@@ -403,7 +403,7 @@ async function run(browser, label, pose, visit, errors) {
   await sleep(HOLD_GUARD);
   const capWin = await page.evaluate(() => window.splitManager.focusedUnit.layout?.activeWindowId || '');
   const capKey = await page.evaluate(() => { const r = window.splitManager.openReader(); return r ? `cap:${r.id}` : ''; });
-  l = await lookUntil(page, (x) => x.order?.[0] === capKey && x.tiles[0]?.ink > 0 && x.tiles[0]?.current, 6000);
+  l = await lookUntil(page, (x) => x.order?.[0] === capKey && x.tiles[0]?.ink > 0 && x.tiles[0]?.current && / · \d/.test(x.tiles[0]?.name || ''), 6000);
   const ct = l.tiles.find((t) => t.id === capKey);
   const capWalk = await page.evaluate(() => window.splitManager.mruWalkOrder().order.filter((e) => !String(e.id).startsWith('mark:')).map((e) => e.id));
   check(`${label}: captures: an opened capture view is first in the list, the current tile`, !!capKey && l.item === capKey && l.order?.[0] === capKey && !!ct?.current,
