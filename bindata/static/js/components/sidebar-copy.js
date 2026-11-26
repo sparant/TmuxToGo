@@ -30,7 +30,8 @@ import { HOLD_MS, TAP_SLOP_PX } from '../tap-hover.js';
 import { KIND, clipItem, markItem } from '../view-item.js';
 import { markGroups } from '../mark-groups.js';
 import { CAPTURES_TITLE, capturesEmpty } from '../sidebar-sections.js';
-import { CLEAR_CAPTURES_LABEL, clearCapturesMessage, pickCloses, dismissPanel } from '../captures-panel.js';
+import { CLEAR_CAPTURES_LABEL, clearCapturesMessage, pickCloses, dismissPanel, filterCaptureGroups, cleanCaptureName } from '../captures-panel.js';
+import { matchesWords, appendChar, backspace, phraseText } from '../search.js';
 import { isCoarsePointer } from '../touch-bubble.js';
 import { keyHints, hardwareKeyboardAttached } from '../key-hints.js';
 
@@ -199,6 +200,9 @@ export const SIDEBAR_COPY_CSS = css`
     .mark-row.in-cap { margin-left: 14px; width: calc(100% - 14px); }
     .cap-icon { color: var(--wt-c-4a9eff, #4a9eff); }
     .mark-row.cap-row:not(.open) .btext { opacity: 0.75; }
+    /* A capture being named (item 187): the window rename's field, a row's width. */
+    .cap-edit { box-sizing: border-box; width: 100%; min-height: 32px; }
+    .mark-row.cap-row .btext.cap-named { font-weight: 600; }
     /* The capture that is the focused view: filled, as the Windows list fills its current
        window (item 183), in the reader's blue. */
     .mark-row.cap-row.current { background: var(--wt-c-4a9eff, #4a9eff); border-color: var(--wt-c-4a9eff, #4a9eff); color: var(--wt-c-ffffff, #fff); }
@@ -297,6 +301,9 @@ const ago = (t) => {
   return `${Math.floor(s / 86400)}d ago`;
 };
 
+// In a native host's web view (sidebar.js hostedPage): the filter's keys come from its keyboard.
+const hostedPage = () => { try { return document.documentElement.hasAttribute('data-wt-hosted'); } catch (e) { return false; } };
+
 const kbd = (key) => html`<kbd>${MOD_KEYS[0]}</kbd>+<kbd>${MOD_KEYS[1]}</kbd>+<kbd>${key}</kbd>`;
 
 // The rows, their keys and their sections, for one sidebar (`host`). The host
@@ -308,12 +315,18 @@ export class SidebarCopy {
     this.host = host;
     // The marks row the keyboard is on (a mark's id, or a capture's 'cap:N').
     this.markCursor = '';
+    // The Captures panel's type-to-filter phrase (item 187; the Windows list's, search.js).
+    this.capWords = [];
   }
 
   get mgr() { return this.host.unit?.manager || null; }
   get tip() { return this.host._tip; }
 
   groups() {
+    return filterCaptureGroups(this.allGroups(), this.capWords, matchesWords);
+  }
+
+  allGroups() {
     return markGroups(this.host.captures || [], this.host.marks || []);
   }
 
@@ -351,6 +364,8 @@ export class SidebarCopy {
 
   focusMarks() {
     this.host.updateComplete.then(() => {
+      // A capture being named keeps the keyboard in its field.
+      if (this.host.editingCapture) return;
       const order = this.markOrder();
       if (!order.length) {
         // Nothing to stand on: the section's own line says how to make a mark.
@@ -403,15 +418,29 @@ export class SidebarCopy {
       this.focusMarks();
     } else if (e.key === 'Enter') {
       if (i < 0) return;
+      this.capWords = [];
       this.chooseMark(this.markCursor, { keys: true });
+    } else if (e.key === 'Backspace' && this.capWords.length) {
+      // With a filter up, ⌫ rubs out its last character, as in the Windows list.
+      this.capWords = backspace(this.capWords);
+      this.host.requestUpdate();
+      this.focusMarks();
     } else if (e.key === 'Delete' || e.key === 'Backspace') {
       if (i < 0) return;
       this.markCursor = order[i + 1] || order[i - 1] || '';
       this.forget(order[i]);
       this.focusMarks();
     } else if (e.key === 'Escape') {
-      this.mgr?.endMarkPreview();
-      this.host.dismissQuiet();
+      // With a filter up, Esc clears the filter first; a second one closes, as in the Windows list.
+      if (this.capWords.length) {
+        this.clearFilter();
+        if (hostedPage()) this.host._handKeysBack?.();
+      } else {
+        this.mgr?.endMarkPreview();
+        this.host.dismissQuiet();
+      }
+    } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      this.typeahead(e.key);
     } else {
       return;
     }
@@ -455,6 +484,93 @@ export class SidebarCopy {
     }
     this.mgr?.chooseMark(id, { focus: false });
     this.focusMarks();
+  }
+
+  // ---- type-to-filter (item 187) -----------------------------------------------------
+
+  // A printable key: the phrase grows (search.js appendChar); a key that would leave no
+  // row is dropped, so the list never filters itself down to nothing; the first row left is
+  // the one the keyboard is on, previewed (as ↑/↓ do). Space starts another word.
+  typeahead(ch) {
+    const words = appendChar(this.capWords, ch);
+    if (ch !== ' ') {
+      const left = filterCaptureGroups(this.allGroups(), words, matchesWords);
+      const first = left.flatMap((g) => [...g.caps.flatMap((c) => [c.id, ...c.marks.map((m) => m.id)]), ...g.list.map((m) => m.id)])[0];
+      if (!first) return;
+      this.markCursor = first;
+      this.mgr?.previewItem(this.rowItem(first));
+    }
+    this.capWords = words;
+    this.host.requestUpdate();
+    this.focusMarks();
+  }
+
+  // Esc, the chip's ✕: every row again; the keyboard stays in the list.
+  clearFilter() {
+    if (!this.capWords.length) return;
+    this.capWords = [];
+    this.host.requestUpdate();
+    this.focusMarks();
+  }
+
+  // What the person has typed, while it narrows the list: the Windows list's chip.
+  filterChip() {
+    if (!this.capWords.length) return '';
+    return html`
+      <div class="filter-chip cap-filter">
+        <span class="fc-label">filter</span>
+        <span class="fc-text">${phraseText(this.capWords)}</span>
+        <span class="fc-hint">⌫ · Esc</span>
+        <button
+          class="fc-clear"
+          aria-label="Clear the filter"
+          title="Clear the filter"
+          @click=${() => this.clearFilter()}
+        >✕</button>
+      </div>
+    `;
+  }
+
+  // ---- naming a capture (item 187) ------------------------------------------------------
+
+  // Begin naming capture `key` inline: the Windows list's rename (double tap / double-click,
+  // or the row's ⋯ Rename) — the same field, lifted above the keyboard before it takes focus
+  // (sidebar.js _liftRename, item 152) and kept in view while the keyboard comes up.
+  startRename(key) {
+    const h = this.host;
+    if (h.readOnly || !(h.captures || []).some((c) => c.id === key)) return;
+    h.editingWindow = '';
+    h.editingSession = '';
+    h.editingCapture = key;
+    this.markCursor = key;
+    h.updateComplete.then(() => {
+      const input = h.renderRoot.querySelector('.cap-edit');
+      if (!input) return;
+      h._liftRename();
+      input.focus();
+      h._keepRenameInView();
+      input.select();
+    });
+  }
+
+  renameKey(e, key) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      this.commitRename(e, key);
+      this.focusMarks();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();          // not also the panel's Escape
+      this.host.editingCapture = '';
+      this.focusMarks();
+    }
+  }
+
+  // Enter or a blur: the name is kept; an empty one restores the default label.
+  commitRename(e, key) {
+    if (this.host.editingCapture !== key) return;   // already handled (blur after Enter)
+    this.host.editingCapture = '';
+    this.mgr?.renameCapture(key, cleanCaptureName(e.target.value));
   }
 
   // A row's × (and ⌫): a capture is deleted, a mark forgotten.
@@ -660,7 +776,8 @@ export class SidebarCopy {
           ? html`<span class="peek-tag">${this.host._peekTag}</span>` : ''}</h3>
       ${any ? html`
         ${keyHints() ? html`<div class="mkeys">${kbd('M')} marks a line · ${kbd('G')} comes here</div>` : ''}
-        ${placed && !groups.length ? html`<div class="mempty">Listed beneath their windows above.</div>` : ''}
+        ${this.filterChip()}
+        ${placed && !groups.length && !this.capWords.length ? html`<div class="mempty">Listed beneath their windows above.</div>` : ''}
         <div class="marks">${groups.map((g) => this.renderGroup(g))}</div>
         <div class="actions marks-actions">
           ${addMark}
@@ -712,6 +829,19 @@ export class SidebarCopy {
 
   // A reader's capture: when it was read, and whether its view is on screen.
   renderCapture(c) {
+    if (c.id === this.host.editingCapture) {
+      return html`
+        <input
+          class="window-edit cap-edit"
+          aria-label="Name this capture"
+          placeholder="Name this capture"
+          .value=${c.name || ''}
+          @keydown=${(e) => this.renameKey(e, c.id)}
+          @paste=${(e) => this.host.onNamePaste(e)}
+          @blur=${(e) => this.commitRename(e, c.id)}
+          @click=${(e) => e.stopPropagation()}
+        >`;
+    }
     const cursor = c.id === this.markCursor;
     const previewing = c.id === this.host.previewMarkId;
     const when = c.at ? new Date(c.at) : null;
@@ -727,15 +857,17 @@ export class SidebarCopy {
         @mouseenter=${(e) => { this.tip.enter(e, this.captureHint(c)); this.mgr?.previewItem(this.rowItem(c.id)); }}
         @mouseleave=${() => { this.tip.leave(); this.mgr?.leaveItem(); }}
         @click=${() => { this.tip.leave(); this.chooseMark(c.id); }}
+        @dblclick=${() => this.startRename(c.id)}
       >
-        <span class="btext"><span class="cap-icon">≣</span> captured ${stamp}</span>
-        <span class="bmeta">${c.open ? 'on screen' : 'closed'}${c.rows ? ` · ${c.rows} rows` : ''}</span>
+        <span class="btext ${c.name ? 'cap-named' : ''}"><span class="cap-icon">≣</span> ${c.name || `captured ${stamp}`}</span>
+        <span class="bmeta">${c.name ? `captured ${stamp} · ` : ''}${c.open ? 'on screen' : 'closed'}${c.rows ? ` · ${c.rows} rows` : ''}</span>
         <span
           class="kill"
           aria-label="Delete this capture"
           title="Delete this capture"
           @click=${(e) => { e.stopPropagation(); this.tip.leave(); this.mgr?.deleteCapture(c.id); this.focusMarks(); }}
-        >×</span>${this.host._more('Actions for this capture', `captured ${stamp}`, () => [
+        >×</span>${this.host._more('Actions for this capture', c.name || `captured ${stamp}`, () => [
+          ...(this.host.readOnly ? [] : [{ key: 'rename', label: 'Rename', run: () => this.startRename(c.id) }]),
           { key: 'delete', label: 'Delete this capture', danger: true, run: () => { this.mgr?.deleteCapture(c.id); this.focusMarks(); } },
         ])}
       </button>
@@ -752,7 +884,7 @@ export class SidebarCopy {
   }
 
   captureHint(c) {
-    return `${c.title || c.windowId}\nA capture of the buffer.\n\n`
+    return `${c.name ? `${c.name}\n` : ''}${c.title || c.windowId}\nA capture of the buffer.\n\n`
       + (c.open
         ? 'Its view is on screen. Closing the view keeps the capture here.\n'
         : 'Its view is closed. Point to look at it · click to show it again.\n')

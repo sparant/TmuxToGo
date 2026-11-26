@@ -48,3 +48,78 @@ export function dismissPanel(sb) {
 export function windowRowCurrent({ winId = '', activeWindow = '', focusedCapture = '' } = {}) {
   return !focusedCapture && !!winId && winId === activeWindow;
 }
+
+// ---- a capture's own name (item 187) ---------------------------------------------------
+//
+// Double tap (double-click) a capture row to name it, as a window row is renamed. The name is
+// kept with the capture: in the shared common state (state-store.js commonStore, which rides
+// the tmux server like the captures' buffers), under CAPTURE_NAMES, keyed by the capture's
+// tmux buffer name — so it survives a reload and shows in every browser and view that lists
+// the capture. It replaces the default label wherever a capture is labelled (the Captures
+// row, its Exposé and Last used tiles, the capture view's info bar); an empty name restores
+// the default. A capture with no buffer (a read-only connection's) keeps its name in the page.
+
+export const CAPTURE_NAMES = 'captureNames';
+export const CAPTURE_NAME_MAX = 80;
+
+// What a typed name becomes: control characters and runs of white space one space, trimmed,
+// at most CAPTURE_NAME_MAX characters. '' = no name (the default label).
+export function cleanCaptureName(s) {
+  // eslint-disable-next-line no-control-regex
+  const t = String(s ?? '').replace(/[\u0000-\u001f\u007f\s]+/g, ' ').trim();
+  return [...t].slice(0, CAPTURE_NAME_MAX).join('').trim();
+}
+
+// The name stored for buffer `bufferName` in the common state's section, or ''.
+export function captureNameOf(section, bufferName) {
+  if (!bufferName || !section || typeof section !== 'object') return '';
+  const v = section[bufferName];
+  return typeof v === 'string' ? cleanCaptureName(v) : '';
+}
+
+// The patch that names (or, with '', un-names) buffer `bufferName`: null clears the key.
+export function captureNamePatch(bufferName, name) {
+  const n = cleanCaptureName(name);
+  return { [bufferName]: n || null };
+}
+
+// The section without the entries no capture holds any more (`keep`: the buffer names tmux
+// lists, and those this page holds): the whole new section, or null when nothing would go.
+export function compactCaptureNames(section, keep) {
+  if (!section || typeof section !== 'object') return null;
+  const has = keep instanceof Set ? keep : new Set(keep || []);
+  const out = {};
+  let dropped = false;
+  for (const [k, v] of Object.entries(section)) {
+    if (typeof v === 'string' && v && has.has(k)) out[k] = v;
+    else dropped = true;
+  }
+  return dropped ? out : null;
+}
+
+// ---- the Captures panel's type-to-filter (item 187) -------------------------------------
+//
+// The Windows list's type-ahead (sidebar.js _typeahead, search.js): printable keys build a
+// phrase of words, a row matches when every word is in its text, a key that would match
+// nothing is dropped, ⌫ rubs out, Esc clears, the chip shows it. A capture's text is its
+// name, the title of the window it came from ("session — window N: name") and that window's
+// name now (`windowName`).
+
+export function captureHaystack(c = {}) {
+  return [c.name, c.title, c.windowName].filter((x) => typeof x === 'string' && x).join(' ');
+}
+
+// The groups (mark-groups.js markGroups) narrowed by `words` (search.js matchesWords): the
+// captures that match, with their marks; a window's own marks while its title matches; groups
+// left empty go. No words: the groups as they are.
+export function filterCaptureGroups(groups, words, matches) {
+  const terms = (words || []).filter((w) => w !== '');
+  if (!terms.length) return groups || [];
+  const out = [];
+  for (const g of groups || []) {
+    const caps = (g.caps || []).filter((c) => matches(captureHaystack(c), terms));
+    const list = matches(String(g.title || ''), terms) ? (g.list || []) : [];
+    if (caps.length || list.length) out.push({ ...g, caps, list });
+  }
+  return out;
+}

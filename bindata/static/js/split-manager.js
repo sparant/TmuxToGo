@@ -37,7 +37,7 @@
 // One-sidebar illusion: there is a SINGLE <webtmux-sidebar> element, always in the
 // same spot, bound to whichever region is FOCUSED. Clicking a region's terminal
 // focuses it and the shared sidebar re-points to reflect/control that region.
-import { clearAllCaptures } from './captures-panel.js';
+import { clearAllCaptures, CAPTURE_NAMES, captureNameOf, captureNamePatch, cleanCaptureName, compactCaptureNames } from './captures-panel.js';
 import { toPage } from './cursor-tap.js';
 import { panelsAside } from './tap-keyboard.js';
 import { clipCardPlace } from './clip-card-place.js';
@@ -1314,6 +1314,14 @@ export class SplitManager {
       setTimeout(() => { this._viewsQueued = false; this._refreshViews(); }, 0);
     });
     this._viewTimer = setInterval(() => this._viewTick(), VIEW_TICK_MS);
+    // A capture named in another browser (item 187): relabel it here, out of the subscriber.
+    this._capNamesSig = '';
+    commonStore.subscribe(() => {
+      const sig = JSON.stringify(commonStore.section(CAPTURE_NAMES));
+      if (sig === this._capNamesSig) return;
+      this._capNamesSig = sig;
+      setTimeout(() => this._captureNamesChanged(), 0);
+    });
   }
 
   // ---- independent views (view-identity.js) -------------------------------------
@@ -2002,6 +2010,7 @@ export class SplitManager {
     }
     this._capMissing = missing.slice(0, MAX_RESTORE);
     this._pumpCaptureRestore();
+    this._compactCaptureNames(refs);
   }
 
   // Read the next missing capture back, when none is being read.
@@ -2067,6 +2076,9 @@ export class SplitManager {
       // Its marks were found in it, and go with it — and so does its tmux buffer.
       this.marks.remove(this.marks.ofCapture(reader.capKey).map((m) => m.id));
       this._deleteCaptureBuffer(reader.bufferName);
+      if (reader.bufferName && captureNameOf(commonStore.section(CAPTURE_NAMES), reader.bufferName)) {
+        commonStore.patchSection(CAPTURE_NAMES, captureNamePatch(reader.bufferName, ''));
+      }
     }
     if (reader.host) this._reveal(reader.host);
     else if (this.readers.includes(reader)) { this._closeReaderPane(reader, { discard: true }); return; }
@@ -2078,6 +2090,63 @@ export class SplitManager {
   // The Captures panel's "Clear all captures" (item 183): every capture is deleted the way
   // its × deletes it, so an open capture view closes by the same path.
   clearCaptures() { return clearAllCaptures(this); }
+
+  // ---- a capture's own name (item 187, captures-panel.js) --------------------------
+
+  // The name the person gave capture view `r`, or '' (its default label). Kept in the common
+  // state under its tmux buffer's name, so every browser and view that lists it shows it; a
+  // capture with no buffer (a read-only connection's) keeps it on the reader.
+  captureName(r) {
+    if (!r) return '';
+    if (r.bufferName) return captureNameOf(commonStore.section(CAPTURE_NAMES), r.bufferName);
+    return cleanCaptureName(r.name || '');
+  }
+
+  // Name capture `key` ('cap:N'): an empty name restores the default label. Relabels its row,
+  // its tiles and its view's info bar.
+  renameCapture(key, name) {
+    const r = this._captureByKey(key);
+    if (!r) return false;
+    const n = cleanCaptureName(name);
+    if (r.bufferName) {
+      if (!writeAuthority.permitWrite) return false;
+      if (captureNameOf(commonStore.section(CAPTURE_NAMES), r.bufferName) !== n) {
+        commonStore.patchSection(CAPTURE_NAMES, captureNamePatch(r.bufferName, n));
+      }
+    } else {
+      r.name = n;
+    }
+    this._captureNamesChanged();
+    return true;
+  }
+
+  // The names changed (here, or in another browser): every place a capture is labelled.
+  _captureNamesChanged() {
+    this._capturesChanged();
+    try {
+      for (const r of this.readers) if (this.captures.includes(r)) this._paintHead(r);
+      this._refreshToolbar();
+      this.lastUsedPanel?.refreshOrder?.(true);
+      this.expose?._refresh?.();
+    } catch (e) { /* not drawn yet: the next paint labels it */ }
+  }
+
+  // The name now of the window capture `r` came from ('' when it has closed), for the
+  // Captures panel's filter.
+  _captureWindowName(r) {
+    const win = this.units.flatMap((u) => u.layout?.windows || []).find((w) => w.id === r.windowId)
+      || (this._placements || []).find((p) => p.id === r.windowId);
+    return win?.name || '';
+  }
+
+  // Names no capture holds any more go (tmux's buffer list, `refs`, and this page's
+  // captures say which are held): the section rewritten whole, only when one would go.
+  _compactCaptureNames(refs) {
+    if (!writeAuthority.permitWrite || !commonStore.loadedOnce) return;
+    const keep = new Set([...refs.keys(), ...this.captures.map((r) => r.bufferName).filter(Boolean)]);
+    const next = compactCaptureNames(commonStore.section(CAPTURE_NAMES), keep);
+    if (next) commonStore.patch({ [CAPTURE_NAMES]: next });
+  }
 
   _dropCapture(reader) {
     for (const [tok, r] of this._readerByToken) if (r === reader) this._readerByToken.delete(tok);
@@ -2098,6 +2167,8 @@ export class SplitManager {
       id: `cap:${r.id}`,
       windowId: r.windowId,
       title: r.title,
+      name: this.captureName(r),
+      windowName: this._captureWindowName(r),
       at: r.capturedAt || r._restoreAt,
       open: this.readers.includes(r),
       rows: r.rowCount,
@@ -3367,7 +3438,7 @@ export class SplitManager {
     if (this.captures.includes(view)) {
       const m = view.shownMark ? this.marks.get(view.shownMark) : null;
       if (m) return markItem(m.id, { windowId: m.windowId, title: m.title || view.title, text: m.text });
-      return captureItem(view.id, { windowId: view.windowId, title: view.title });
+      return captureItem(view.id, { windowId: view.windowId, title: view.title, name: this.captureName(view) });
     }
     const id = view.layout?.activeWindowId;
     return id ? windowItem(id, this.logicalSession(view), this._metaFor(view, id)) : null;
@@ -3405,7 +3476,7 @@ export class SplitManager {
     const it = this._itemOf(view);
     if (!it) return [];
     if (kindOf(it) !== KIND.MARK) return [it];
-    return [it, captureItem(view.id, { windowId: view.windowId, title: view.title })];
+    return [it, captureItem(view.id, { windowId: view.windowId, title: view.title, name: this.captureName(view) })];
   }
 
   // The Exposé's tiles for the items that are not windows: each drawn from a
@@ -3441,7 +3512,7 @@ export class SplitManager {
   // walk and the Exposé add to the windows.
   _otherItems() {
     const out = this.captures.filter((r) => r.capturedAt || r.rowCount)
-      .map((r) => captureItem(r.id, { windowId: r.windowId, title: r.title }));
+      .map((r) => captureItem(r.id, { windowId: r.windowId, title: r.title, name: this.captureName(r) }));
     for (const m of this.marks?.marks || []) out.push(markItem(m.id, { windowId: m.windowId, title: m.title, text: m.text }));
     return out;
   }
@@ -5518,7 +5589,7 @@ export class SplitManager {
     const place = dir.find((p) => r.title && String(r.title).startsWith(`${p.session} — `)) || dir[0];
     const name = captureTileName({
       session: place?.session || '', index: live?.index ?? place?.index, name: live?.name || place?.name || '',
-      title: r.title, at: r.capturedAt || r._restoreAt || 0,
+      title: r.title, at: r.capturedAt || r._restoreAt || 0, label: this.captureName(r),
     });
     return {
       id: key, session: '', kind: KIND.CAPTURE, index: kindTraits(KIND.CAPTURE).glyph, name,
@@ -6755,6 +6826,8 @@ export class SplitManager {
       const src = captureSource({ win, title: unit.title });
       if (win && owner) src.run = () => this.goToWindowIn(unit.host || unit, id, this.logicalSession(owner));
       const stamp = captureStamp(unit.capturedAt);
+      const named = this.captureName(unit);
+      if (head.name !== named) head.name = named;
       if (head.work) head.work = null;
       if (head.stamp !== stamp) head.stamp = stamp;
       if (head.source?.text !== src.text || head.source?.gone !== src.gone || head.source?.label !== src.label) head.source = src;
