@@ -62,7 +62,7 @@ import { windowTitle } from './window-label.js';
 import { captureStamp, captureSource } from './capture-head.js';
 import { workBadge } from './stoplight.js';
 import { buildMruOrder, pickSplitWindow, pickSessionWindow, mergeViewItems } from './mru-order.js';
-import { returnIsVisit, feedIsVisit, focusCommitsPreview } from './visit-rule.js';
+import { returnIsVisit, feedIsVisit, focusCommitsPreview, focusIsVisit } from './visit-rule.js';
 import { lastUsedWindows, lastUsedStops, captureTileName, isCaptureStop, HOST_STEP_IDLE_MS, HOST_TRANSIT_MS, HOST_AIM_MS, stepIndex, stepOrder, hostStepGate } from './last-used.js';
 import { SplitPersistence, readSplitState } from './split-state.js';
 import {
@@ -2868,7 +2868,8 @@ export class SplitManager {
       unit.focus();
       // A reader is visited as a window is: what it shows (its capture, or the mark
       // it was shown for) is remembered on the same surfaces.
-      if (!quiet) this.noteItemAccess(this._itemOf(unit));
+      const item = this._itemOf(unit);
+      if (!quiet && focusIsVisit({ shown: item?.id, seen: unit._seenItem })) this.noteItemAccess(item);
       else this._refreshToolbar();
       return;
     }
@@ -2884,7 +2885,11 @@ export class SplitManager {
     // preview-suppression so it can't swallow this or a later real access.
     unit._suppressAccessNext = false;
     const win = unit.layout?.activeWindowId;
-    if (win && !quiet) { unit._accessSeenId = win; this.noteAccess(win, this._metaFor(unit, win)); }
+    // Only what the view shows that is not yet a visit of it (a window the sidebar's
+    // browse or a swipe left there) is recorded; moving the focus to a view whose
+    // window already is — the other half of a split, the other terminal — is no switch
+    // and records nothing (item 188, user 2026-11-26).
+    if (win && !quiet && focusIsVisit({ shown: win, seen: unit._seenItem })) { unit._accessSeenId = win; this.noteAccess(win, this._metaFor(unit, win)); }
     else this._refreshToolbar();
     unit.terminal?.focus();
     // Which region is focused is per-client viewport state → ClientStore (a reload
@@ -3361,6 +3366,10 @@ export class SplitManager {
     this._commitFeedWindow(null, item);
     // Bump recency in the ONE store (also drives the Exposé sort + persists).
     this.captureCache.markAccessed(recencyKey(item), { local: !remembers(item, 'persist') });
+    // The views on screen showing it have had it as a visit (focusIsVisit).
+    // (A live view a reader covers shows the reader: revealed again, its window is a
+    // switch back, recorded on its focus.)
+    for (const v of this._allViews()) if (this._itemOf(v.cover || v)?.id === item.id) v._seenItem = item.id;
     if (!remembers(item, 'recents')) { this._refreshToolbar(); return; }
     const existing = this.recentItems.find(e => sameItem(e, item));
     if (existing) {

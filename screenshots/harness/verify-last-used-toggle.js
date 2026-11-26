@@ -23,12 +23,15 @@
 //   a Last used overlay tile (hosted), the host's step picker (flip then pick, hosted),
 //   capture views both ways (A a window and B a capture, and back), a capture opened
 //   and closed before the pick, a split with two terminals (the pick in the focused
-//   half, and a pick of the window the other half shows, which moves the focus there),
+//   half; the focus tapped into the other half and back; a pick of the window the other
+//   half shows, which only moves the focus there and records nothing),
 //   a reconnect of every terminal between the switch and the toggles, and (desktop) the
 //   terminal taking the keyboard back while the pointer rests on another window's row.
 //
 // BREAK=tapcommit serves split-manager.js committing a preview on any focus of its view
 // (not only a click): the resting-pointer case must fail.
+// BREAK=focus serves split-manager.js recording a focus move into a view as a visit
+// again: the split's focus cases must fail.
 // DEBUG188=1 prints the recorded visits (with where each came from) of a failing case.
 //
 // BREAK=feed serves the page without the record of a feed's settled window as it is left
@@ -78,6 +81,9 @@ async function breaks(ctx) {
   }
   if (process.env.BREAK === 'tapcommit') {
     await swapRoute(ctx, '**/js/split-manager.js', 'focusCommitsPreview({ here: true, tap })', 'true');
+  }
+  if (process.env.BREAK === 'focus') {
+    await swapRoute(ctx, '**/js/split-manager.js', 'focusIsVisit({ shown: win, seen: unit._seenItem })', 'true');
   }
   if (process.env.BREAK === 'return') {
     await swapRoute(ctx, '**/js/split-manager.js', 'if (returnIsVisit({ returnTo: unit._returnTo, id: newId }) === false) suppressed = true;', '');
@@ -137,7 +143,8 @@ async function session(browser, { hosted }) {
     // Already there: a switch to the same window is no switch (and no visit), so go
     // elsewhere first.
     if ((await shown()) === id && (await history())[0] !== id) {
-      const other = placements.find((x) => x.session === 'dev' && x.id !== id);
+      const busy = await page.evaluate(() => [...window.splitManager.occupiedWindowIds(window.splitManager.focusedUnit)]);
+      const other = placements.find((x) => x.session === 'dev' && x.id !== id && !busy.includes(x.id));
       await page.evaluate(([i, s]) => window.splitManager.goToWindow(i, s), [other.id, 'dev']);
       await shownUntil(other.id);
       await sleep(SETTLE);
@@ -445,9 +452,49 @@ async function session(browser, { hosted }) {
     check(`${L} split: two terminals, the left one focused`, (await page.evaluate(() => window.splitManager.units.length)) === 2 && !!right, nm(right));
     const free = [ed, bu, se, te].filter((id) => id !== right);
     await flipCase('split: a sidebar pick in the focused terminal', { a: free[0], b: free[1], route: () => viaSidebar(free[1]) });
-    await flipCase('split: a pick of the window the other terminal shows (the focus moves there)', {
-      a: async () => { await focusLeft(); await go(free[2]); return free[2]; }, b: right, route: () => viaRecents(right),
+    // Moving the focus between the halves is no switch (user, 2026-11-26): a tap into the
+    // other terminal and back records nothing, and the toggle still flips A <-> B.
+    const tapUnit = async (i) => {
+      // A point of the terminal that nothing else covers (a panel, a bar over a split half).
+      const pt = await page.evaluate((k) => {
+        const u = window.splitManager.units[k];
+        const r = u.terminalEl.getBoundingClientRect();
+        for (const fy of [0.5, 0.3, 0.7, 0.15, 0.85]) {
+          const p = { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height * fy) };
+          if (u.terminalEl.contains(document.elementFromPoint(p.x, p.y))) return p;
+        }
+        return null;
+      }, i);
+      await hit(pt);
+      await sleep(600);
+      // A tap the phone layout spends on something else first (raising the keyboard, a
+      // panel aside) leaves the focus: the region's own tap entry then, as a tap that lands.
+      if (!(await page.evaluate((k) => window.splitManager.focusedUnit === window.splitManager.units[k], i))) {
+        await page.evaluate((k) => window.splitManager.focusByTap(window.splitManager.units[k]), i);
+        await sleep(600);
+      }
+    };
+    await flipCase('split: the focus tapped into the other terminal and back after the pick', {
+      a: free[2], b: free[0], route: () => viaSidebar(free[0]),
+      after: async () => { await tapUnit(1); await tapUnit(0); },
     });
+    {
+      // A pick of the window the other terminal shows moves the focus there: no visit.
+      await focusLeft();
+      await sleep(SETTLE);
+      const before = (await history()).join();
+      await viaRecents(right);
+      await page.waitForFunction(() => window.splitManager.focusedUnit === window.splitManager.units[1], null, { timeout: 4000 }).catch(() => {});
+      await sleep(SETTLE);
+      const moved = await page.evaluate(() => window.splitManager.focusedUnit === window.splitManager.units[1]);
+      const after = (await history()).join();
+      check(`${L} split: picking the window the other terminal shows moves the focus there and records nothing`, moved && before === after,
+        `moved=${moved}; ${before.split(',').map(nm).join(' > ')} → ${after.split(',').map(nm).join(' > ')}`);
+      await tapUnit(0);
+      const back = await page.evaluate(() => window.splitManager.focusedUnit === window.splitManager.units[0]);
+      check(`${L} split: …nor does the tap back into the first terminal (which takes the focus)`, back && (await history()).join() === before,
+        `focused=${back}; ${await hist()}${process.env.DEBUG188 ? `\n${(await page.evaluate(() => window.__visits.slice(-6))).join('\n')}` : ''}`);
+    }
     await focusLeft();
     await sleep(SETTLE);
     await flipCase('split: a reconnect after the switch (both terminals reconnect)', { a: free[0], b: free[1], route: () => viaRecents(free[1]), after: reconnectAll });

@@ -56,6 +56,17 @@ export function focusCommitsPreview({ here = false, tap = false } = {}) {
   return !!(here && tap);
 }
 
+// A view focused (a click or tap into it, the focus moving between the halves of a split
+// or the two terminals): does the focus record what the view shows? Only when that is
+// not yet a visit of this view (`seen`: the item last recorded while this view showed
+// it) — a window the sidebar's arrow browse or a swipe left there, committed by the tap
+// into the pane. A view whose window already is a visit records nothing: moving the
+// focus is no switch of what a terminal shows (user, 2026-11-26), so the toggle keeps
+// going A <-> B of the windows the terminals were switched between.
+export function focusIsVisit({ shown = '', seen = '' } = {}) {
+  return !!shown && shown !== seen;
+}
+
 // The history as the toggle reads it, for tests and diagnostics: record `id` as the
 // newest visit in `accessed` (Map id -> seq), the one write CaptureCache.markAccessed
 // makes. Returns the new seq.

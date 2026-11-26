@@ -6,7 +6,7 @@
 // Run with: node --test test/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { returnIsVisit, feedIsVisit, focusCommitsPreview, recordVisit } from '../resources/js/visit-rule.js';
+import { returnIsVisit, feedIsVisit, focusCommitsPreview, focusIsVisit, recordVisit } from '../resources/js/visit-rule.js';
 import { buildMruOrder } from '../resources/js/mru-order.js';
 
 const placements = ['@1', '@2', '@3', '@4'].map((id, index) => ({ id, session: 'dev', index }));
@@ -113,4 +113,26 @@ test('a preview is committed by a click in its view, never by a focus that is no
   assert.equal(focusCommitsPreview({ here: true, tap: false }), false);
   // A click in another view: that view's own business (the preview here is cancelled).
   assert.equal(focusCommitsPreview({ here: false, tap: true }), false);
+});
+
+test('a focus move between views records nothing; a focus that commits a pending window does', () => {
+  // The other half of a split (or the other terminal) shows a window already recorded there.
+  assert.equal(focusIsVisit({ shown: '@2', seen: '@2' }), false);
+  // A window the sidebar's browse or a swipe left in the view, not yet a visit: the tap commits it.
+  assert.equal(focusIsVisit({ shown: '@3', seen: '@2' }), true);
+  // A capture view just opened (never recorded in this view).
+  assert.equal(focusIsVisit({ shown: 'cap:1', seen: undefined }), true);
+  assert.equal(focusIsVisit({ shown: '', seen: '' }), false);
+});
+
+test('split: focus into the other half and back, the toggle still flips A <-> B', () => {
+  // Left: @1 then @3 (picked). Right shows @2 (recorded when it landed, before).
+  const h = history();
+  for (const id of ['@4', '@2', '@1']) h.visit(id);
+  h.visit('@3');
+  const seen = { left: '@3', right: '@2' };
+  // Tap into the right half, then back into the left: neither is a visit.
+  if (focusIsVisit({ shown: '@2', seen: seen.right })) h.visit('@2');
+  if (focusIsVisit({ shown: '@3', seen: seen.left })) h.visit('@3');
+  assert.deepEqual([h.toggle(), h.toggle(), h.toggle()], ['@1', '@3', '@1']);
 });
