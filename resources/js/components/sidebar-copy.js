@@ -203,6 +203,7 @@ export const SIDEBAR_COPY_CSS = css`
     /* A capture being named (item 187): the window rename's field, a row's width. */
     .cap-edit { box-sizing: border-box; width: 100%; min-height: 32px; }
     .mark-row.cap-row .btext.cap-named { font-weight: 600; }
+    .capture-slot { visibility: hidden; pointer-events: none; }
     /* The capture that is the focused view: filled, as the Windows list fills its current
        window (item 183), in the reader's blue. */
     .mark-row.cap-row.current { background: var(--wt-c-4a9eff, #4a9eff); border-color: var(--wt-c-4a9eff, #4a9eff); color: var(--wt-c-ffffff, #fff); }
@@ -780,7 +781,7 @@ export class SidebarCopy {
         ${placed && !groups.length && !this.capWords.length ? html`<div class="mempty">Listed beneath their windows above.</div>` : ''}
         <div class="marks">${groups.map((g) => this.renderGroup(g))}</div>
         <div class="actions marks-actions">
-          ${addMark}
+          ${addMark || this.captureSlot()}
           ${clearCaps}
           ${n ? html`<button
             class="mode-btn clear-btn"
@@ -798,6 +799,14 @@ export class SidebarCopy {
         <div class="actions">${addMark}</div>
       `}
     `;
+  }
+
+  // While a capture is focused the panel offers no "Capture current window now" (item 183),
+  // but its room is kept: the first tap on a capture focuses it, and a list scrolled to its
+  // end that lost the button's row would slide every row under the finger before the second
+  // tap of a double tap (item 187: the rename's double tap landed on the row above).
+  captureSlot() {
+    return html`<button class="mode-btn capture-slot" tabindex="-1" aria-hidden="true" disabled>Capture current window now</button>`;
   }
 
   // inCap: listed under the capture it belongs to.

@@ -5,7 +5,10 @@
 // touch, the keyboard's height known (fieldKeyboard 300), the panel on its Captures (showPanel
 // 'marks'), fourteen captures:
 //   1. A double tap on the last capture row opens the name field, and at the moment it takes
-//      focus the field is above where the keyboard will be (as the window rename's is).
+//      focus the field is above where the keyboard will be (as the window rename's is). The
+//      list is scrolled to its end: the first tap focuses the capture, which hides "Capture
+//      current window now"; without its room kept (sidebar-copy.js captureSlot) the rows slid
+//      down under the finger and the second tap landed on the row above.
 //   2. Typing a name and Enter: the row shows the name (the time moves to its second line);
 //      it is kept in the common state under the capture's tmux buffer.
 //   3. The name labels the capture everywhere: its Exposé tile, its Last used tile and its
