@@ -59,7 +59,7 @@ import {
 import { windowTitle } from './window-label.js';
 import { workBadge } from './stoplight.js';
 import { buildMruOrder, pickSplitWindow, pickSessionWindow, mergeViewItems } from './mru-order.js';
-import { lastUsedWindows, HOST_STEP_IDLE_MS, HOST_TRANSIT_MS, HOST_AIM_MS, stepIndex, stepOrder, hostStepGate } from './last-used.js';
+import { lastUsedWindows, lastUsedStops, captureTileName, isCaptureStop, HOST_STEP_IDLE_MS, HOST_TRANSIT_MS, HOST_AIM_MS, stepIndex, stepOrder, hostStepGate } from './last-used.js';
 import { SplitPersistence, readSplitState } from './split-state.js';
 import {
   pageViewId, pageStartWindow, viewSection, viewSession, ViewBeats, otherViewWindows, anyLiveView, prunableSections,
@@ -5478,27 +5478,60 @@ export class SplitManager {
     return this.lastUsedPanel;
   }
 
-  // Its tiles: the walk's windows (last-used.js), each labelled from the same
-  // sources, in the same order, as the switcher bar's boxes (_mruItem).
+  // Its tiles: the walk's windows and captures (last-used.js lastUsedStops), each window
+  // labelled from the same sources, in the same order, as the switcher bar's boxes
+  // (_mruItem); a capture as "Capture of <session>:<index> <name> · <time>" with the
+  // reader's ≣ for its index (kind 'capture'). A capture no longer held is left out.
   // `order`: another walk to label (the host's quick flip's snapshot), else the live one.
   lastUsedWindows(order = null) {
-    return lastUsedWindows(order || this.mruWalkOrder().order).map((e) => {
+    return lastUsedStops(order || this.mruWalkOrder().order).map((e) => {
+      if (isCaptureStop(e)) return this._lastUsedCapture(e.id);
       const live = (this.focusedUnit?.layout?.windows || []).find((w) => w.id === e.id);
       const dir = (this._placements || []).find((p) => p.id === e.id && (!e.session || p.session === e.session))
         || (this._placements || []).find((p) => p.id === e.id);
       const cap = this.captureCache.get(e.id);
       const name = live?.name || dir?.name || cap?.name || 'bash';
       return { id: e.id, session: e.session, name, index: live?.index ?? dir?.index ?? cap?.index };
+    }).filter(Boolean);
+  }
+
+  // A capture's Last used tile entry, or null when this page no longer holds it.
+  _lastUsedCapture(key) {
+    const r = this._captureByKey(key);
+    if (!r) return null;
+    const dir = (this._placements || []).filter((p) => p.id === r.windowId);
+    const live = this.units.map((u) => (u.layout?.windows || []).find((w) => w.id === r.windowId)).find(Boolean);
+    const place = dir.find((p) => r.title && String(r.title).startsWith(`${p.session} — `)) || dir[0];
+    const name = captureTileName({
+      session: place?.session || '', index: live?.index ?? place?.index, name: live?.name || place?.name || '',
+      title: r.title, at: r.capturedAt || r._restoreAt || 0,
     });
+    return {
+      id: key, session: '', kind: KIND.CAPTURE, index: kindTraits(KIND.CAPTURE).glyph, name,
+      windowId: r.windowId, at: r.capturedAt || r._restoreAt || 0, rows: r.rowCount || 0,
+    };
   }
 
   // A tap on a "Last used" tile: the switcher bar's pick (_commitMruSwitcher), from
   // the focused view — a window another view shows focuses that view; anything else
   // comes to the focused view through the shared preview's commit, which records the
   // access, so the walk (and the panel) re-rank.
+  //
+  // A capture's tile reopens that capture view in the focused view (as its row in the
+  // Captures panel does, a visit), or focuses the view already showing it. One deleted
+  // meanwhile is dropped from the list instead.
   selectLastUsed(id, session = '') {
     const unit = this.focusedUnit;
     if (!id || !unit) return;
+    if (isCaptureStop({ id })) {
+      const item = { kind: KIND.CAPTURE, id };
+      if (!this._itemLive(item)) { this.hover.cancel(); this.lastUsedPanel?.refreshOrder?.(true); return; }
+      this.hover.cancel();
+      const view = this._viewsShowing(item)[0];
+      if (view && view !== this.focusedView && !this._markPreview) { this.focus(view); return; }
+      this.pickItem(item);
+      return;
+    }
     const holder = this._unitShowing(id, unit);
     if (holder && !this._isParked(holder)) { this.hover.cancel(); this.focus(holder); return; }
     if (!holder && this._shownWindowId(unit) !== id && this._pickInOtherView(id, unit)) return;
@@ -5579,9 +5612,13 @@ export class SplitManager {
     if (unit && id) this._hostAim = { unit, id, at: Date.now() };
   }
 
-  // The windows a host's flip or step may land on.
+  // The stops a host's flip or step may land on: windows no other view shows, and
+  // captures (item 181: the Last used list holds captures, so its quick flip walks
+  // them too). Marks are no stops (the picker shows no marks).
   _hostKeeps(e) {
-    return !!e && kindOf(e) === KIND.WINDOW && !this._otherViews?.has(e.id);
+    if (!e) return false;
+    if (kindOf(e) === KIND.CAPTURE || (!e.kind && isCaptureStop(e))) return this._itemLive({ kind: KIND.CAPTURE, id: e.id });
+    return kindOf(e) === KIND.WINDOW && !e.id.includes(':') && !this._otherViews?.has(e.id);
   }
 
   _hostFlip(seq = null) {
@@ -5627,9 +5664,9 @@ export class SplitManager {
     if (!c.picker) {
       // The picker's order: the flip's snapshot seen from where it landed, else the walk
       // from here; windows only, none another view shows. Held while stepping.
-      const landed = c.last && kindOf(c.last) === KIND.WINDOW ? c.last.id : '';
+      const landed = c.last && this._hostKeeps(c.last) ? c.last.id : '';
       const walk = c.last ? c.order : this.mruWalkOrder(this.focusedUnit, c.current || null).order;
-      const wins = lastUsedWindows(walk).filter((e, i) => i === 0 || this._hostKeeps(e));
+      const wins = lastUsedStops(walk).filter((e, i) => i === 0 || this._hostKeeps(e));
       c.list = this.lastUsedWindows(stepOrder(wins, landed));
       if (c.list.length < 2) { this._endHostLastUsed('cancel'); return false; }
       c.pick = -1;
@@ -5660,7 +5697,7 @@ export class SplitManager {
     clearTimeout(c.idle);
     this._mruCycle = null;   // first: the overlay's close hook then sees no flip open
     if (Number.isInteger(c.seq)) this._hostEnded = Math.max(this._hostEnded || 0, c.seq);
-    const landed = c.last && kindOf(c.last) === KIND.WINDOW ? c.last.id : '';
+    const landed = c.last && (kindOf(c.last) === KIND.WINDOW || kindOf(c.last) === KIND.CAPTURE) ? c.last.id : '';
     if (c.picker) {
       c.picker = false;
       const t = mode === 'commit' ? c.list?.[c.pick] : null;

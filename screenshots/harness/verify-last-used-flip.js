@@ -28,6 +28,10 @@
 //   8. A window another view shows is skipped by the flip.
 //   9. The page's own idle commit: a flip with no commit is recorded after 5 s.
 //  10. No picker step in a panel region (answers false), the flip still works there.
+//  11. Captures are stops (item 181: the Last used list holds them, so its quick flip
+//      walks them too): from a capture view the flip goes to the window before it, and
+//      the next flip comes back to the capture view; a picker step lists the capture's
+//      tile (marked as a capture). (Run before 10, without a panel region.)
 //
 // BREAK=flipnote serves split-manager.js with the flip's record cut out (_endHostLastUsed
 // never records where the flip landed): the flip-back checks must fail.
@@ -325,6 +329,46 @@ async function main() {
     const b = await activeUntil(start, 2500);
     check('9: …recorded: the next flip goes back', b === start && landed !== start, `${start} → ${landed} → ${b}`);
     await sleep(700);
+  }
+
+  // 11. captures are stops on the quick flip
+  {
+    const before = await active();
+    const capKey = await page.evaluate(() => { const r = window.splitManager.openReader(); return r ? `cap:${r.id}` : ''; });
+    const item = () => page.evaluate(() => window.splitManager.focusedItem()?.id || '');
+    async function itemUntil(want, ms = 4000) {
+      const t0 = Date.now();
+      let it = '';
+      while (Date.now() - t0 < ms) { it = await item(); if (it === want) return it; await sleep(100); }
+      return it;
+    }
+    const opened = await itemUntil(capKey);
+    await page.waitForFunction((k) => window.splitManager.lastUsedWindows().some((e) => e.id === k), capKey, { timeout: 4000 }).catch(() => {});
+    check('11: setup: a capture view is open and focused', !!capKey && opened === capKey, `${capKey} ${opened}`);
+    await taps(1);
+    const flipped = await itemUntil(before, 3000);
+    check('11: from the capture view the flip goes to the window before it', flipped === before, `${nameOf(flipped)} want ${nameOf(before)}`);
+    await sleep(900);
+    await taps(1);
+    const back = await itemUntil(capKey, 3000);
+    check('11: …and the next flip comes back to the capture view', back === capKey, `${back} want ${capKey}`);
+    await sleep(900);
+    // From the capture: flip (→ the window), then a step: the picker lists the capture.
+    await step(page, { back: 1 });
+    await sleep(TAP_GAP);
+    await step(page, { back: 2 });
+    await sleep(600);
+    const l = await look();
+    const tile = await page.evaluate((k) => {
+      const t = window.splitManager.lastUsedPanel?.shadowRoot?.querySelector(`.ptile[data-window="${k}"]`);
+      return t ? { capture: t.classList.contains('capture'), name: t.querySelector('.plabel .name')?.textContent || '' } : null;
+    }, capKey);
+    check('11: a picker step lists the capture second (where the flip came from), marked as a capture',
+      l.on && l.order[1] === capKey && !!tile?.capture && /^Capture of /.test(tile?.name || ''), JSON.stringify({ order: l.order.slice(0, 3), tile }));
+    await step(page, { cancel: true });
+    await sleep(900);
+    await page.evaluate((k) => window.splitManager.deleteCapture(k), capKey);
+    await sleep(900);
   }
 
   // 10. a panel region: no picker step; the flip works

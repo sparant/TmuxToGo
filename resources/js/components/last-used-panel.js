@@ -4,7 +4,13 @@
 //
 // WHAT IT SHOWS. The ⌃⌥L / ⌘⌥L switcher's order (SplitManager.mruWalkOrder, through
 // lastUsedWindows): newest first, the focused view's window first and marked current,
-// readers and marks left out. Six tiles a page in the grid tileGrid() picks for the
+// marks left out. CAPTURES (a reader's copy of a pane's scroll buffer) are tiles too, at
+// their place in the order (item 181): drawn from the reader's own copy (thumbLines, as
+// the Exposé's capture tiles are), marked as one (the reader's ≣ for an index, a
+// .capture tile with a "capture" tag on its frame) and named "Capture of
+// <session>:<index> <name> · <time>"; a tap reopens that capture view in the focused
+// view, pointing at one previews it (SplitManager.previewItem), and one deleted
+// meanwhile leaves the list. Six tiles a page in the grid tileGrid() picks for the
 // region's shape; further pages sit to the right, reached by a horizontal pan (a
 // scroll-snap scroller) or the page dots. Nothing scrolls vertically.
 //
@@ -61,7 +67,7 @@ import { BAR } from '../preview-slots.js';
 import { tileGrid } from '../panel-region.js';
 import { panAxis } from '../tile-scrub.js';
 import {
-  PAGE_SIZE, HOLD_MS, pageCount, clampPage, liveRange, tileBox, pageAt, mayReorder, slideIntent, orderSig,
+  isCaptureStop, PAGE_SIZE, HOLD_MS, pageCount, clampPage, liveRange, tileBox, pageAt, mayReorder, slideIntent, orderSig,
   dotsPanScroll, TAP_PX,
 } from '../last-used.js';
 
@@ -102,6 +108,15 @@ class WebtmuxLastUsed extends WebtmuxPip {
       display: block; padding: 0; overflow: visible;
     }
     .bar.lastused .ptile { position: absolute; touch-action: none; }
+    /* A capture's tile (item 181): the reader's ≣ for an index, in the accent colour,
+       and a "capture" tag on the frame, so it never reads as a live window. */
+    .bar.lastused .ptile.capture .plabel .idx { color: var(--wt-c-4fd6ff, #4fd6ff); }
+    .bar.lastused .ptile.capture .pframe { border-style: dashed; }
+    .bar.lastused .ptile .cap-tag {
+      position: absolute; top: 4px; right: 4px; z-index: 2; pointer-events: none;
+      padding: 1px 6px; border-radius: 8px; font: 11px/16px system-ui, sans-serif;
+      color: var(--wt-c-0a0c18, #0a0c18); background: var(--wt-c-4fd6ff, #4fd6ff);
+    }
     .dots {
       /* ${DOTS_H + PAD}px to the finger, the dots drawn in its lower ${DOTS_H}px: it takes
          the pages' bottom padding (the grid is measured as before, so the tiles keep
@@ -338,13 +353,26 @@ class WebtmuxLastUsed extends WebtmuxPip {
       if (!w) { w = this._entry(e.id, e, BAR); added.push(e.id); }
       w.at = a + k;
       if (e.session) w.session = e.session;
+      if (isCaptureStop(e)) {
+        w.kind = 'capture';
+        if (w.name !== e.name || w.capAt !== e.at || w.capRows !== e.rows) {
+          w.name = e.name; w.index = e.index; w.label = e.name; w.capAt = e.at; w.capRows = e.rows;
+          w.capDirty = true;
+        }
+      }
       return w;
     });
     const same = next.length === this._wins.length && next.every((w, i) => w === this._wins[i]);
     this._wins = next;
     if (!same) this._changed();
     else this.requestUpdate();
-    if (added.length) this.cache?.request(added, true);
+    for (const w of this._wins) {
+      if (w.kind !== 'capture' || !w.capDirty || !this._tileEl(w.windowId)) continue;
+      w.capDirty = false;
+      this._paint(w.windowId);
+    }
+    const live = added.filter((id) => !isCaptureStop({ id }));
+    if (live.length) this.cache?.request(live, true);
   }
 
   // ---- what WebtmuxPip does that this panel does not ---------------------------
@@ -357,6 +385,7 @@ class WebtmuxLastUsed extends WebtmuxPip {
   _paintControls() {}
 
   _tileTip(w) {
+    if (w?.kind === 'capture') return `${w.name || 'Capture'}\nTap to reopen this capture in the focused view`;
     const label = w?.label || '…';
     const title = w?.session ? `${w.session} — window ${label}` : `window ${label}`;
     return `${title}\nTap to show it in the focused view`;
@@ -388,8 +417,84 @@ class WebtmuxLastUsed extends WebtmuxPip {
     else if (intent === 'page-prev') this.goPage(this._page - 1);
   }
 
+  // ---- capture tiles (item 181) ----------------------------------------------------
+
+  // Its screen: the reader's copy as it is in view (ReaderView.thumbLines), written into
+  // the tile's terminal as the Exposé draws a capture; its label the capture's name.
+  _paint(id) {
+    if (!isCaptureStop({ id })) { super._paint(id); return; }
+    if (!this._on) return;
+    const tile = this._tileEl(id);
+    const w = this._win(id);
+    if (!tile || !w) return;
+    const shot = this.manager?._captureByKey?.(id)?.thumbLines?.() || null;
+    const cols = shot?.cols || 80;
+    const rows = shot?.rows || 24;
+    const rec = this._ensureTerm(id, tile, { cols, rows });
+    if (rec) {
+      if (cols !== rec.cols || rows !== rec.rows) {
+        try { rec.term.resize(cols, rows); } catch (e) { /* a terminal mid-teardown */ }
+        rec.cols = cols; rec.rows = rows;
+      }
+      const lines = shot?.lines || ['', `  ${w.name || 'Capture'}`];
+      rec.term.write('\x1b[H\x1b[2J' + lines.join('\r\n'));
+      this._rescale(id);
+    }
+    this._paintLabel(w, tile);
+    tile.classList.toggle('current', this.manager?.focusedItem?.()?.id === id);
+  }
+
+  _paintLabel(w, tileEl) {
+    const tile = tileEl || this._tileEl(w?.windowId);
+    if (!tile || w?.kind !== 'capture') { super._paintLabel(w, tileEl); return; }
+    tile.classList.add('capture');
+    tile.dataset.kind = 'capture';
+    const idxEl = tile.querySelector('.plabel .idx');
+    const nameEl = tile.querySelector('.plabel .name');
+    if (idxEl) idxEl.textContent = w.index || '≣';
+    if (nameEl) nameEl.textContent = w.name || 'Capture';
+    const frame = tile.querySelector('.pframe');
+    if (frame && !frame.querySelector('.cap-tag')) {
+      const tag = document.createElement('div');
+      tag.className = 'cap-tag';
+      tag.textContent = 'capture';
+      frame.appendChild(tag);
+    }
+  }
+
+  // A window tile is not the current one while the focused view shows a capture.
+  _touch(id, tile = this._tileEl(id)) {
+    super._touch(id, tile);
+    if (tile && this.manager?.focusedItem?.()?.kind === 'capture') tile.classList.remove('current');
+  }
+
+  // Pointing at a capture tile previews that capture in the focused view (the Captures
+  // panel's own preview, SplitManager.previewItem); a window tile the shared preview.
+  _tilePreview(id, w) {
+    if (isCaptureStop({ id })) {
+      this.manager?.hover?.leave?.();
+      this._capPrev = id;
+      this.manager?.previewItem?.({ kind: 'capture', id }, { source: 'tile' });
+      return;
+    }
+    if (this._capPrev) { this._capPrev = ''; this.manager?.endItemPreview?.(); }
+    super._tilePreview(id, w);
+  }
+
+  _tilePreviewLeave() {
+    if (this._capPrev) this.manager?.leaveItem?.();
+    super._tilePreviewLeave();
+  }
+
+  _tilePreviewEnd(opts = {}) {
+    if (this._capPrev) { this._capPrev = ''; this.manager?.endItemPreview?.(); }
+    super._tilePreviewEnd(opts);
+  }
+
   _activate(id) {
     if (!id || Date.now() < this._noClickUntil) return;
+    // A pick keeps a preview of what it picks (SplitManager.pickItem): no end of it here.
+    this._capPrev = '';
     const w = this._win(id);
     // A pick is the one touch that is DONE moving tiles: the window it switches to is
     // confirmed by the layout push (refresh), which must re-rank at once. The hold the

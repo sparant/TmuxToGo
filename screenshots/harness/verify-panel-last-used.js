@@ -27,6 +27,13 @@
 //   • showing the panel writes nothing to @wt_state (the blob before and after);
 //   • showPanel('expose') replaces it (its element leaves the page); without a region
 //     showPanel('lastUsed') answers false.
+//   • CAPTURES (item 181): opening a capture view (the scrollback reader) puts it first
+//     in the order, as the current tile, at its place in the ⌃⌥L walk; its tile is marked
+//     as a capture (.capture, the ≣ index, a "capture" tag), painted from the reader's
+//     copy and named "Capture of <session>:<index> <name> · <time>"; a window tapped
+//     after it ranks above it (the capture second); a tap on the capture's tile reopens
+//     that capture view in the focused view (first again); deleted, it leaves the list,
+//     and selecting its stale id does nothing.
 //
 // The dots strip (since the drag-pan): a tap on a dot jumps to its page; a press-and-
 // drag along the strip, started in its 36 px hit area above the visible dots, pans
@@ -35,7 +42,8 @@
 // BREAK=dotsdrag serves the panel with the drag's moves ignored: those checks must fail.
 //
 // BREAK=show serves panel-host.js with the panel never shown; BREAK=order serves
-// last-used.js with the walk reversed; BREAK=tap serves the panel with taps ignored.
+// last-used.js with the walk reversed; BREAK=tap serves the panel with taps ignored;
+// BREAK=captures serves last-used.js with capture stops dropped (the capture checks fail).
 // Each must fail checks. Run exactly like run.sh does, with
 // DRIVER=verify-panel-last-used.js.
 const { chromium } = require('playwright');
@@ -47,6 +55,8 @@ const SOCK = '/tmp/wt.sock';
 const OUT = '/src/screenshots/verify';
 const tmux = (...args) => execFileSync('tmux', ['-u', '-S', SOCK, ...args], { encoding: 'utf8' });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Past the panel's reorder hold after a touch (last-used.js HOLD_MS, 2500).
+const HOLD_GUARD = 2700;
 const results = [];
 function check(name, ok, detail = '') {
   results.push({ name, ok });
@@ -108,6 +118,8 @@ const look = (page) => page.evaluate(() => {
   const ae = document.activeElement;
   const base = {
     win: m.focusedUnit.layout?.activeWindowId || '',
+    item: m.focusedItem()?.id || '',
+    caps: m.captures.map((r) => `cap:${r.id}`),
     termHasKeys: !!ae && ae.classList.contains('xterm-helper-textarea'),
     walk: m.mruWalkOrder().order.filter((e) => !String(e.id).includes(':')).map((e) => e.id),
   };
@@ -125,6 +137,9 @@ const look = (page) => page.evaluate(() => {
       name: t.querySelector('.plabel .name')?.textContent || '',
       dot: !!t.querySelector('.plabel .pwork'),
       ink: (t.querySelector('.xterm-rows')?.textContent || '').trim().length,
+      capture: t.classList.contains('capture'),
+      idx: t.querySelector('.plabel .idx')?.textContent || '',
+      tag: t.querySelector('.cap-tag')?.textContent || '',
     };
   }).sort((a, b) => a.at - b.at);
   return {
@@ -168,7 +183,8 @@ async function newPage(browser, opts, profile, errors) {
     await route.fulfill({ response: res, body });
   });
   if (process.env.BREAK === 'show') await swap('**/js/panel-host.js', "manager?.ensureLastUsedPanel?.()?.show();", 'void 0;');
-  if (process.env.BREAK === 'order') await swap('**/js/last-used.js', '    out.push({ id: e.id,', '    out.unshift({ id: e.id,');
+  if (process.env.BREAK === 'order') await swap('**/js/last-used.js', '      out.push({ id: e.id, session: typeof', '      out.unshift({ id: e.id, session: typeof');
+  if (process.env.BREAK === 'captures') await swap('**/js/last-used.js', "      out.push({ id: e.id, session: '', kind: 'capture' });", '');
   if (process.env.BREAK === 'dotsdrag') await swap('**/js/components/last-used-panel.js', '  _dotsMove(e) {', '  _dotsMove(e) { return;');
   if (process.env.BREAK === 'tap') await swap('**/js/components/last-used-panel.js', "if (!id || Date.now() < this._noClickUntil) return;", 'return;');
   await ctx.addInitScript(fakeHost, profile);
@@ -381,6 +397,51 @@ async function run(browser, label, pose, visit, errors) {
   }));
   check(`${label}: …a recents-strip pick: the panel's current tile follows the layout's active window (${rp.lag} ms)`, !rp.none && rp.lag >= 0 && rp.lag <= 300, JSON.stringify(rp));
   check(`${label}: …the reordered tiles are the walk's again`, JSON.stringify(l.order) === JSON.stringify(l.walk));
+
+  // Captures (item 181). Open a capture view of the focused window (the reader chord's
+  // path), focused: it is a visit, so it is first in the list, the current tile.
+  await sleep(HOLD_GUARD);
+  const capWin = await page.evaluate(() => window.splitManager.focusedUnit.layout?.activeWindowId || '');
+  const capKey = await page.evaluate(() => { const r = window.splitManager.openReader(); return r ? `cap:${r.id}` : ''; });
+  l = await lookUntil(page, (x) => x.order?.[0] === capKey && x.tiles[0]?.ink > 0 && x.tiles[0]?.current, 6000);
+  const ct = l.tiles.find((t) => t.id === capKey);
+  const capWalk = await page.evaluate(() => window.splitManager.mruWalkOrder().order.filter((e) => !String(e.id).startsWith('mark:')).map((e) => e.id));
+  check(`${label}: captures: an opened capture view is first in the list, the current tile`, !!capKey && l.item === capKey && l.order?.[0] === capKey && !!ct?.current,
+    JSON.stringify({ capKey, item: l.item, order: l.order?.slice(0, 3), cur: ct?.current }));
+  check(`${label}: …the list is the ⌃⌥L walk with its captures`, JSON.stringify(l.order) === JSON.stringify(capWalk), `${l.order?.slice(0, 4)} / ${capWalk.slice(0, 4)}`);
+  check(`${label}: …its tile is marked as a capture (≣, the "capture" tag)`, !!ct?.capture && ct.idx === '≣' && ct.tag === 'capture', JSON.stringify(ct));
+  check(`${label}: …named "Capture of <session>:<index> <name> · <time>"`, /^Capture of \S+:\d+ \S+ · \d/.test(ct?.name || '')
+    && (ct?.name || '').includes(nameOf(capWin)), ct?.name);
+  check(`${label}: …painted from the reader's copy`, (ct?.ink || 0) > 0, `${ct?.ink}`);
+  await page.screenshot({ path: `${OUT}/panel-last-used-${label}-capture.png` });
+
+  // A window tapped after it ranks above it: the capture second.
+  await sleep(HOLD_GUARD);
+  const winTile = l.tiles.find((t) => t.visible && !t.capture && t.id !== capWin) || { id: '?', x: region.x + 40, y: region.y + 40, width: 100, height: 60 };
+  await touch(cdp, [centre(winTile)], 40);
+  l = await lookUntil(page, (x) => x.order?.[0] === winTile.id && x.order?.[1] === capKey && x.item === winTile.id, 4000);
+  check(`${label}: …a window picked after it ranks above it, the capture second`, l.order?.[0] === winTile.id && l.order?.[1] === capKey && l.item === winTile.id,
+    JSON.stringify({ item: l.item, order: l.order?.slice(0, 3) }));
+
+  // A tap on the capture's tile reopens that capture view in the focused view.
+  await sleep(HOLD_GUARD);
+  const capTile = l.tiles.find((t) => t.id === capKey);
+  if (capTile) await touch(cdp, [centre(capTile)], 40);
+  l = await lookUntil(page, (x) => x.item === capKey && x.order?.[0] === capKey, 4000);
+  check(`${label}: …a tap on the capture's tile reopens that capture view (first again)`, !!capTile && l.item === capKey && l.order?.[0] === capKey && l.order?.[1] === winTile.id,
+    JSON.stringify({ item: l.item, order: l.order?.slice(0, 3) }));
+
+  // Deleted, it leaves the list; its stale id selects nothing.
+  await page.evaluate((k) => window.splitManager.deleteCapture(k), capKey);
+  await sleep(HOLD_GUARD);
+  l = await lookUntil(page, (x) => !x.order?.includes(capKey) && !x.caps.includes(capKey), 4000);
+  check(`${label}: …deleted, the capture leaves the list`, !l.order?.includes(capKey) && !l.caps.includes(capKey) && !l.tiles.some((t) => t.id === capKey),
+    JSON.stringify(l.order?.slice(0, 3)));
+  const itemBefore = l.item;
+  await page.evaluate((k) => window.splitManager.selectLastUsed(k, ''), capKey);
+  await sleep(400);
+  l = await look(page);
+  check(`${label}: …selecting its stale id changes nothing`, l.item === itemBefore && !l.order?.includes(capKey), JSON.stringify({ before: itemBefore, item: l.item }));
 
   // Another panel replaces it; no region, false.
   check(`${label}: showPanel('expose') answers true`, (await cmd(page, 'showPanel', 'expose')) === true);
