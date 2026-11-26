@@ -55,7 +55,7 @@ import { applyActivity } from './layout-activity.js';
 import { probeVerdict, decisionApplies } from './wheel-probe.js';
 import { ownsKeyboard } from './keyboard-owner.js';
 import { bindTerminal } from './host-input.js';
-import { tapRaisesKeyboard } from './tap-keyboard.js';
+import { tapRaisesKeyboard, tapAfterAside } from './tap-keyboard.js';
 import { cursorCell, cursorTarget, inTarget, stillCursorTap } from './cursor-tap.js';
 import { acceptsInput } from './stoplight.js';
 
@@ -909,14 +909,20 @@ export class TerminalUnit {
       if (hold.tap && hold.timer && e && e.type === 'touchend' && e.touches.length === 0) {
         hold.tap = false;
         this.focus();
-        if (this.onTerminalMousedown) this.onTerminalMousedown();
+        // A tap that closed a panel over the terminal does only that (worklist item 177,
+        // tap-keyboard.js tapAfterAside): no keyboard, no cursor tap, and the program does
+        // not get it as a click.
+        const closed = this.onTerminalMousedown ? this.onTerminalMousedown() === true : false;
         // A tap with a selection up only dismisses it, and a tap in copy mode
         // selects the word under the finger instead of leaving the mode (touch
         // only: the mouse keeps its own behavior). Taking the tap here means the
         // emulated mouse events that follow it are swallowed — they would clear
         // the selection themselves or, with auto+, leave copy mode.
         const ct = e.changedTouches?.[0];
-        if (this._touchTap(ct)) {
+        if (tapAfterAside(closed) === 'spent') {
+          if (e.cancelable) e.preventDefault();
+          this._suppressMouseUntil = performance.now() + 700;
+        } else if (this._touchTap(ct)) {
           if (e.cancelable) e.preventDefault();
           this._suppressMouseUntil = performance.now() + 700;
         } else if (hold.inTarget && ct && this.manager?.requestCursorTap?.(ct.clientX, ct.clientY)) {

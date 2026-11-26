@@ -38,6 +38,7 @@
 // same spot, bound to whichever region is FOCUSED. Clicking a region's terminal
 // focuses it and the shared sidebar re-points to reflect/control that region.
 import { toPage } from './cursor-tap.js';
+import { panelsAside } from './tap-keyboard.js';
 import { clipCardPlace } from './clip-card-place.js';
 import { TwoFingerSwipe } from './two-finger-swipe.js';
 import { TerminalUnit, MSG } from './terminal-unit.js';
@@ -2099,10 +2100,13 @@ export class SplitManager {
   }
 
   // A click into a view puts the panel out of the way (unless pinned, or in a native
-  // host's panel region, which is beside the views rather than over them).
+  // host's panel region, which is beside the views rather than over them). True when the
+  // click closed one (worklist item 177): a tap that closes a panel does only that, so the
+  // terminal unit then neither raises the host's keyboard nor sends a cursor tap. While a
+  // host's view decides, the close is the app's `closePanel` intent (sidebar.dismissPanel,
+  // gated) and the page changes nothing until the app's next view.
   _panelsAside() {
-    const sb = this.sidebar;
-    if (sb && !sb.collapsed && !sb.pinned && !sb.region) sb.collapsed = true;
+    return panelsAside(this.sidebar);
   }
 
   // Readers' reads are server-global, so any connected unit can carry them.
@@ -6585,7 +6589,7 @@ export class SplitManager {
     const id = u?.layout?.activeWindowId;
     if (!id) return;
     const sb = this.sidebar;
-    if (sb.collapsed) sb.collapsed = false;
+    if (sb.collapsed) sb.revealPanel();
     sb.updateComplete.then(() => sb.startRename(id, { append: true }));
   }
 

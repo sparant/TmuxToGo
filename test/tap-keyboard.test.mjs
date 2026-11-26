@@ -23,3 +23,27 @@ test('a tap raises only when nothing took it and no mouse was asked for', () => 
   assert.equal(tapRaisesKeyboard({ tap: false, layout: { activePaneMouse: false } }), false, 'a drag or hold is not a tap');
   assert.equal(tapRaisesKeyboard({}), false);
 });
+
+// ---- a tap that closed a panel does only that (worklist item 177) ---------------------------
+import { tapAfterAside, panelsAside } from '../resources/js/tap-keyboard.js';
+
+test('a tap that closed a panel is spent; any other goes on to the terminal', () => {
+  assert.equal(tapAfterAside(true), 'spent');
+  assert.equal(tapAfterAside(false), 'terminal');
+  assert.equal(tapAfterAside(undefined), 'terminal');
+});
+
+test('panelsAside closes a sidebar over the terminal through dismissPanel, and says so', () => {
+  const sb = (o) => ({ collapsed: false, pinned: false, region: false, dismissed: 0, dismissPanel() { this.dismissed++; }, ...o });
+  const open = sb();
+  assert.equal(panelsAside(open), true);
+  assert.equal(open.dismissed, 1);
+  // Never by writing `collapsed` itself: while the app writes the view that is its intent.
+  assert.equal(open.collapsed, false);
+  for (const o of [{ collapsed: true }, { pinned: true }, { region: true }]) {
+    const s = sb(o);
+    assert.equal(panelsAside(s), false, JSON.stringify(o));
+    assert.equal(s.dismissed, 0);
+  }
+  assert.equal(panelsAside(null), false);
+});

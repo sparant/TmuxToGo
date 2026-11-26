@@ -223,3 +223,132 @@ test('the pinned bar\'s Float/Mount is the dockPinnedBar intent while the view d
   b.view({ rev: 8, panels: panels({}), pinnedBar: { shown: true, docked: false } });
   assert.equal(b.profile.pins, 'viewFloating');
 });
+
+// ---- worklist item 177: the person's close is the app's, and a closing tap is only that ----
+import { tapAfterAside, panelsAside } from '../resources/js/tap-keyboard.js';
+
+// A page whose sidebar has the person's close and open (sidebar.js dismissPanel, revealPanel),
+// shown or not by the view's windows panel, with `section` as setSidebar leaves it.
+function makeSidebar() {
+  const m = make();
+  const sb = m.sidebar;
+  sb.pinned = false; sb.region = false; sb._peeking = false;
+  // The toolbar follows the sidebar's collapse (split-manager.js, 'webtmux-sidebar-collapsed').
+  let v = sb.collapsed;
+  Object.defineProperty(sb, 'collapsed', {
+    get() { return v; },
+    set(x) { if (x !== v) m.seen.push(x); v = x; m.manager.toolbar.collapsed = x; },
+    configurable: true,
+  });
+  m.seen = [v];
+  sb.dismissPanel = function dismissPanel() { this.collapsed = true; };
+  sb.revealPanel = function revealPanel() { this.collapsed = false; };
+  // The gate wraps at attach: attach again now that the methods exist (each is wrapped once).
+  m.b.attach(m.manager);
+  return m;
+}
+
+test('once a view is applied the sidebar\'s dismissPanel and revealPanel are intents and change nothing', async () => {
+  const { b, h, f, sidebar } = makeSidebar();
+  await flush(f);
+  // Before the first view: the page's own close, as on the desktop.
+  sidebar.collapsed = false;
+  sidebar.dismissPanel();
+  assert.equal(sidebar.collapsed, true);
+  b.view({ rev: 4, panels: panels({ windows: true }) });
+  assert.equal(sidebar.collapsed, false);
+  sidebar.dismissPanel();
+  assert.equal(sidebar.collapsed, false, 'the app closes it, with its next view');
+  b.view({ rev: 5, panels: panels({}) });
+  assert.equal(sidebar.collapsed, true);
+  sidebar.revealPanel();
+  assert.equal(sidebar.collapsed, true);
+  const intents = h.msgs.filter((m) => m.type === 'intent').map(({ intent, panel, rev }) => ({ intent, panel, rev }));
+  assert.deepEqual(intents, [{ intent: 'closePanel', panel: 'windows', rev: 4 }, { intent: 'openPanel', panel: 'windows', rev: 5 }]);
+  // A close with nothing open, and an open of an open panel, ask nothing.
+  sidebar.dismissPanel();
+  b.view({ rev: 6, panels: panels({ windows: true }) });
+  sidebar.revealPanel();
+  assert.equal(h.msgs.filter((m) => m.type === 'intent').length, 2);
+});
+
+// The app, as far as this replay needs it (ChoiceTransitions): the windows panel chosen or not,
+// the keyboard wanted or not; each change is a new view (the keyboard moves the bottom inset).
+function fakeApp(b) {
+  const app = { rev: 10, windows: true, keyboard: false, seen: 0 };
+  app.write = () => {
+    app.rev++;
+    b.view({ rev: app.rev, panels: panels({ windows: app.windows }), profile: { tapKeyboard: true, insets: { top: 0, right: 0, bottom: app.keyboard ? 300 : 0, left: 0 } } });
+  };
+  // Answers every message the page posted since the last call, as SceneHost does.
+  app.answer = (h) => {
+    for (const m of h.msgs.slice(app.seen)) {
+      if (m.type === 'intent' && m.intent === 'closePanel') { app.windows = false; app.write(); }
+      if (m.type === 'raiseKeyboard' || m.type === 'cursorTap') { app.keyboard = true; app.write(); }
+    }
+    app.seen = h.msgs.length;
+  };
+  return app;
+}
+
+// The terminal tap as terminal-unit.js runs it: the click-into-the-terminal rule, then the
+// keyboard unless that tap closed a panel. `old`: the page before item 177 (the rule wrote
+// `collapsed` itself and the tap went on to raise the keyboard).
+function terminalTap(b, sidebar, { old = false } = {}) {
+  let closed;
+  if (old) {
+    closed = !sidebar.collapsed && !sidebar.pinned && !sidebar.region;
+    if (closed) sidebar.collapsed = true;
+    b.raiseKeyboardRequested();
+    return;
+  }
+  closed = panelsAside(sidebar);
+  if (tapAfterAside(closed) === 'terminal') b.raiseKeyboardRequested();
+}
+
+async function replay177({ old }) {
+  const m = makeSidebar();
+  await flush(m.f);
+  m.b.setProfile({ tapKeyboard: true });
+  const app = fakeApp(m.b);
+  app.write();
+  assert.equal(m.sidebar.collapsed, false, 'the Windows sidebar shows');
+  m.seen.length = 0; m.seen.push(m.sidebar.collapsed);   // every change the person could see, from here
+  const seen = m.seen;
+  terminalTap(m.b, m.sidebar, { old });
+  app.answer(m.h);
+  // Three more views (mirror updates): nothing comes back.
+  for (let i = 0; i < 3; i++) app.write();
+  return { seen, app, m };
+}
+
+test('item 177: a terminal tap over the Windows sidebar closes it once and raises no keyboard', async () => {
+  const { seen, app, m } = await replay177({ old: false });
+  assert.deepEqual(seen, [false, true], 'one stable change');
+  assert.equal(app.keyboard, false);
+  assert.equal(m.h.msgs.filter((x) => x.type === 'raiseKeyboard' || x.type === 'cursorTap').length, 0);
+  assert.equal(m.h.msgs.filter((x) => x.type === 'intent' && x.intent === 'closePanel').length, 1);
+  // The next tap, with no panel showing, raises the keyboard (item 113).
+  terminalTap(m.b, m.sidebar);
+  app.answer(m.h);
+  assert.equal(app.keyboard, true);
+  assert.deepEqual(seen, [false, true]);
+});
+
+test('item 177, the old page: the same tap closes the sidebar, raises the keyboard and the sidebar comes back', async () => {
+  const { seen, app } = await replay177({ old: true });
+  assert.deepEqual(seen, [false, true, false], 'goes away and comes right back');
+  assert.equal(app.keyboard, true);
+});
+
+test('item 177: a pick that closes the Windows list, then find, keeps it closed', async () => {
+  const m = makeSidebar();
+  await flush(m.f);
+  const app = fakeApp(m.b);
+  app.write();
+  m.sidebar.dismissPanel();   // the pick's close (sidebar.js _pickAndClose)
+  app.answer(m.h);
+  assert.equal(m.sidebar.collapsed, true);
+  app.keyboard = true; app.write();   // Find in window: the keyboard comes up, a new view
+  assert.equal(m.sidebar.collapsed, true, 'find never brings the Windows panel back');
+});
