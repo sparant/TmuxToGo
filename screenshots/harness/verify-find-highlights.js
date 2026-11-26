@@ -171,7 +171,10 @@ async function main() {
   await page.screenshot({ path: '/src/.scratch/hl-3-menu.png' });
   // The list under the pins must scroll, not squeeze: every row keeps a
   // readable height however many matches there are.
-  await clickIn('.pin-row .q');   // load "error": 45 matches
+  // A find on a live window searches the screen (item 164): put 30 more on it first.
+  tmux('send-keys', '-t', win, 'clear; for i in $(seq 1 30); do echo "more ERR""OR $i"; done', 'Enter');
+  await waitFor(async () => tmux('capture-pane', '-p', '-t', win).includes('more ERROR 30'));
+  await clickIn('.pin-row .q');   // load "error": 30 on screen
   await sleep(1200);
   const heights = await toolbar((n, rr) => [...rr.querySelectorAll('.find-row')].map((x) => x.getBoundingClientRect().height));
   check('a long match list scrolls instead of squeezing its rows',
