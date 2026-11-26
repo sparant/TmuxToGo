@@ -12,6 +12,19 @@ export const CAPTURE_LABEL = 'Capture current window now';
 // While a find searches this screen the pill is the way to the whole buffer (item 164).
 export const CAPTURE_FIND_LABEL = 'Find in capture';
 export function captureLabel({ screenFind = false } = {}) { return screenFind ? CAPTURE_FIND_LABEL : CAPTURE_LABEL; }
+// Narrow regions (item 192): the pill's visible label shortens so it does not cover the
+// terminal's top lines; the full wording stays the spoken name and tooltip. Decided by the
+// width of the terminal region, never the device.
+export const CAPTURE_SHORT_LABEL = 'Capture now';
+export const CAPTURE_FIND_SHORT_LABEL = 'Find';
+export const CAPTURE_FULL_MIN_W = 600;   // region at least this wide: the full label
+export const CAPTURE_SHORT_MIN_W = 260;  // narrower than this: the icon alone
+// What the pill shows: {mode: 'full'|'short'|'icon', text} ('' for the icon).
+export function captureShown({ screenFind = false, width = Infinity } = {}) {
+  if (width >= CAPTURE_FULL_MIN_W) return { mode: 'full', text: captureLabel({ screenFind }) };
+  if (width >= CAPTURE_SHORT_MIN_W) return { mode: 'short', text: screenFind ? CAPTURE_FIND_SHORT_LABEL : CAPTURE_SHORT_LABEL };
+  return { mode: 'icon', text: '' };
+}
 export const CAPTURE_GAP = 8;        // from the terminal's top and right edges
 export const CAPTURE_MIN_H = 44;     // touch target height
 export const CAPTURE_MIN_W = 72;
@@ -70,7 +83,6 @@ export class CaptureButton {
     const el = document.createElement('button');
     el.type = 'button';
     el.className = 'wt-capture-button';
-    el.textContent = CAPTURE_LABEL;
     el.title = this.tip;
     el.setAttribute('aria-label', `${CAPTURE_LABEL}. ${this.tip}`);
     Object.assign(el.style, {
@@ -98,12 +110,30 @@ export class CaptureButton {
     const touch = !!this.touch();
     this.el.style.display = '';
     const label = captureLabel({ screenFind: !!unit.screenFind });
-    if (this.el.textContent !== label) {
-      this.el.textContent = label;
-      // Its spoken name starts with what it reads.
-      this.el.setAttribute('aria-label', `${label}. ${this.tip}`);
+    const shown = captureShown({ screenFind: !!unit.screenFind, width: term.offsetWidth });
+    const key = `${shown.mode}|${shown.text}`;
+    if (this._key !== key) {
+      this._key = key;
+      if (shown.mode === 'icon') {
+        this.el.textContent = '';
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('width', '20'); svg.setAttribute('height', '20');
+        svg.setAttribute('aria-hidden', 'true'); svg.style.display = 'block';
+        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        path.setAttribute('d', 'M4 8h3l2-3h6l2 3h3v11H4z M12 10a3.5 3.5 0 1 0 0 7a3.5 3.5 0 0 0 0-7z');
+        path.setAttribute('fill', 'none'); path.setAttribute('stroke', 'currentColor');
+        path.setAttribute('stroke-width', '1.8'); path.setAttribute('stroke-linejoin', 'round');
+        svg.appendChild(path); this.el.appendChild(svg);
+      } else {
+        this.el.textContent = shown.text;
+      }
     }
-    this.el.style.minWidth = `${CAPTURE_MIN_W}px`;
+    // Its spoken name starts with the full wording, whatever shows.
+    const aria = `${label}. ${this.tip}`;
+    if (this.el.getAttribute('aria-label') !== aria) this.el.setAttribute('aria-label', aria);
+    this.el.dataset.mode = shown.mode;
+    this.el.style.minWidth = `${shown.mode === 'icon' ? CAPTURE_MIN_H : CAPTURE_MIN_W}px`;
+    this.el.style.padding = shown.mode === 'icon' ? '6px 10px' : '6px 14px';
     // Overlays floating over the page (the sidebar overlay), in the host's coordinates.
     const hr = this._host().getBoundingClientRect();
     const covers = [...document.querySelectorAll('webtmux-sidebar.overlay')].map((n) => n.getBoundingClientRect())
