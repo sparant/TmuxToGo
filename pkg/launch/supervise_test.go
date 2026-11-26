@@ -2,6 +2,7 @@ package launch
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -419,5 +420,29 @@ func TestNetworkChangeDuringAnAttemptResetsTheBackoff(t *testing.T) {
 	r.waitFor("ready", 6*time.Second, func() bool { return r.readyCount() == 1 })
 	if strings.Contains(r.out.String(), "next in 4s") {
 		t.Errorf("the attempt that ended after a network change was followed by the grown backoff:\n%s", r.out.String())
+	}
+}
+
+// A run from running that rebuilds only the page's rungs (4-6) reports
+// "reconnecting" but never passes rung 3's ready: reaching running again must
+// report ready (item 169).
+func TestPageOnlyRebuildBackToRunningReportsReady(t *testing.T) {
+	var kinds []string
+	s := &supervisor{out: &syncBuf{}, url: "http://x", noBrowser: true, healthEvery: time.Hour}
+	s.state = func(kind, detail string) { kinds = append(kinds, kind) }
+	defer s.stopHealth()
+	s.emit(StateReady, s.url) // run N reached running through rung 3
+	s.onState(ladder.State{Run: 1, Phase: ladder.PhaseRunning})
+	s.onState(ladder.State{Run: 2, Phase: ladder.PhaseChecking})
+	s.onState(ladder.State{Run: 2, Phase: ladder.PhaseRebuilding, Rung: 4})
+	s.onState(ladder.State{Run: 2, Phase: ladder.PhaseRunning})
+	want := []string{StateReady, StateReconnecting, StateReady}
+	if fmt.Sprint(kinds) != fmt.Sprint(want) {
+		t.Fatalf("states = %v, want %v", kinds, want)
+	}
+	// Running again with nothing pending reports nothing more.
+	s.onState(ladder.State{Run: 2, Phase: ladder.PhaseRunning})
+	if len(kinds) != 3 {
+		t.Fatalf("duplicate ready: %v", kinds)
 	}
 }
