@@ -9,6 +9,8 @@
 //   4. The tree: each window's captures and marks beneath its row; a window whose
 //      session is folded away has them listed below the tree instead.
 //   5. The clipboard is the last section in both views.
+//   6. Item 183: "Capture current window now" is offered only while a live window is
+//      focused; "Clear all captures" asks, then deletes every capture and closes its view.
 //
 // Run exactly like run.sh does, with DRIVER=verify-sidebar-marks.js.
 const { chromium } = require('playwright');
@@ -195,11 +197,46 @@ async function main() {
     await page.keyboard.press('ArrowDown'); await sleep(500);
   }
   const drawn = await side((n, rr) => [...rr.querySelectorAll('[data-mark]')].map((e) => e.dataset.mark));
-  check('the keys walk the rows in the order the tree draws them',
-    JSON.stringify(walk) === JSON.stringify(drawn.slice(0, 3)), JSON.stringify({ walk, drawn }));
+  // The keys start on the focused capture's row when a capture is focused (item 183), else the first.
+  const fc = await side((n) => n.focusedCapture);
+  const s0 = fc && drawn.includes(fc) ? drawn.indexOf(fc) : 0;
+  check('the keys walk the rows in the order the tree draws them, from the current capture',
+    JSON.stringify(walk) === JSON.stringify([...drawn, ...drawn].slice(s0, s0 + 3)), JSON.stringify({ walk, drawn, fc }));
   await page.keyboard.press('Escape'); await sleep(500);
 
   await side((n) => { if (n.treeView) n.toggleTree(); });
+
+  // ---- 6. Capture current window now; Clear all captures (item 183) --------------
+  await mgr((m) => m.openReader()); await sleep(1500);
+  await side((n) => { n.collapsed = false; }); await sleep(600);
+  let c6 = await side((n, rr) => ({
+    focusedCap: n.focusedCapture,
+    current: rr.querySelector('.cap-row.current')?.dataset.mark ?? null,
+    capBtn: rr.querySelector('.capture-btn')?.textContent.trim() ?? null,
+    clear: rr.querySelector('.clear-caps-btn')?.textContent.trim() ?? null,
+    caps: (n.captures || []).length,
+  }));
+  check('a capture view focused: no Capture button in the panel', !!c6.focusedCap && c6.capBtn === null, JSON.stringify(c6));
+  check('…and its row is the current one, as the Windows list fills its current window', !!c6.focusedCap && c6.current === c6.focusedCap, JSON.stringify(c6));
+  check('"Clear all captures" is offered while there are captures', c6.clear === 'Clear all captures' && c6.caps >= 2, JSON.stringify(c6));
+  // The live view under a capture: shown again, then focused (focus() on a covered view focuses its capture).
+  await mgr((m) => { m.showLiveView(m.units[0]); m.focus(m.units[0]); }); await sleep(600);
+  c6 = await side((n, rr) => ({ focusedCap: n.focusedCapture, capBtn: rr.querySelector('.capture-btn')?.textContent.trim() ?? null }));
+  check('a live window focused: the button reads "Capture current window now"', c6.focusedCap === '' && c6.capBtn === 'Capture current window now', JSON.stringify(c6));
+  await mgr((m) => { const r = m.captures.at(-1); m._showCapture(r); }); await sleep(800);
+  const openBefore = await mgr((m) => m.readers.length);
+  await side((n, rr) => rr.querySelector('.clear-caps-btn').click()); await sleep(400);
+  const asked6 = await side((n, rr) => rr.querySelector('.wt-confirm')?.textContent.trim() || '');
+  check('Clear all captures asks first', /Delete all \d+ captures\?/.test(asked6) && (await mgr((m) => m.captures.length)) >= 2, asked6);
+  await side((n, rr) => { [...rr.querySelectorAll('.wt-confirm button')].find((b) => /Clear all captures/.test(b.textContent))?.click(); });
+  await sleep(800);
+  c6 = await mgr((m) => ({ caps: m.captures.length, readers: m.readers.length, listed: (m.sidebar.captures || []).length,
+    clear: !!m.sidebar.shadowRoot.querySelector('.clear-caps-btn'), focusedLive: m.units.includes(m.focusedView) }));
+  check('…then every capture is deleted and its open view closes', openBefore >= 1 && c6.caps === 0 && c6.readers === 0 && c6.listed === 0,
+    JSON.stringify({ openBefore, ...c6 }));
+  check('…and the button goes with them; a live window has the focus', !c6.clear && c6.focusedLive, JSON.stringify(c6));
+  await page.screenshot({ path: `${OUT}/sidebar-captures-cleared.png` });
+
   await browser.close();
   const bad = results.filter((r) => !r.ok);
   console.log(`\n${results.length - bad.length}/${results.length} passed`);

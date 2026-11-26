@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { captureVisible, capturePlace, CAPTURE_GAP, CAPTURE_MIN_H } from '../resources/js/capture-button.js';
 
 test('visible only in copy mode with room', () => {
-  assert.equal(captureVisible({ inCopyMode: true, width: 600, height: 300 }), true);
-  assert.equal(captureVisible({ inCopyMode: false, width: 600, height: 300 }), false);
-  assert.equal(captureVisible({ inCopyMode: true, width: 40, height: 300 }), false);
-  assert.equal(captureVisible({ inCopyMode: true, width: 600, height: 20 }), false);
+  assert.equal(captureVisible({ focused: true, inCopyMode: true, width: 600, height: 300 }), true);
+  assert.equal(captureVisible({ focused: true, inCopyMode: false, width: 600, height: 300 }), false);
+  assert.equal(captureVisible({ focused: true, inCopyMode: true, width: 40, height: 300 }), false);
+  assert.equal(captureVisible({ focused: true, inCopyMode: true, width: 600, height: 20 }), false);
   assert.equal(captureVisible(), false);
 });
 test('top-right of the box, inset by the gap', () => {
@@ -31,11 +31,25 @@ test('stays left of an overlay covering the top-right', () => {
   assert.equal(q.left, 1400 - 80 - CAPTURE_GAP);
 });
 test('visible while a host find searches the screen (item 164), with room', () => {
-  assert.equal(captureVisible({ screenFind: true, width: 600, height: 300 }), true);
-  assert.equal(captureVisible({ screenFind: true, width: 40, height: 300 }), false);
+  assert.equal(captureVisible({ focused: true, screenFind: true, width: 600, height: 300 }), true);
+  assert.equal(captureVisible({ focused: true, screenFind: true, width: 40, height: 300 }), false);
 });
 import { captureLabel } from '../resources/js/capture-button.js';
 test('the pill reads "Find in capture" while a find searches the screen (item 164)', () => {
   assert.equal(captureLabel({ screenFind: true }), 'Find in capture');
-  assert.equal(captureLabel({}), 'Capture');
+  assert.equal(captureLabel({}), 'Capture current window now');
+});
+import { terminalFocused } from '../resources/js/capture-button.js';
+test('shown only while its live terminal is the focused view (item 183)', () => {
+  assert.equal(captureVisible({ focused: false, inCopyMode: true, width: 600, height: 300 }), false);
+  assert.equal(captureVisible({ focused: false, screenFind: true, width: 600, height: 300 }), false);
+  const unit = { cover: null };
+  const reader = { id: 1 };
+  assert.equal(terminalFocused(unit, unit), true);
+  // A capture view focused elsewhere, or shown over this pane (focused in its place).
+  assert.equal(terminalFocused(unit, reader), false);
+  assert.equal(terminalFocused({ cover: reader }, reader), false);
+  assert.equal(terminalFocused({ cover: reader }, null, { hasSplit: false }), false);
+  assert.equal(terminalFocused(unit, null, { hasSplit: false }), true);
+  assert.equal(terminalFocused(null, null), false);
 });

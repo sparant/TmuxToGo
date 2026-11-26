@@ -25,7 +25,7 @@ const pill = (p) => p.evaluate(() => {
   const m = /rgba?\(([^)]+)\)/.exec(getComputedStyle(b).backgroundColor);
   const parts = m ? m[1].split(',').map(Number) : [];
   return {
-    text: b.textContent, title: b.title, h: r.height,
+    text: b.textContent, title: b.title, aria: b.getAttribute('aria-label') || '', h: r.height,
     alpha: parts.length === 4 ? parts[3] : 1,
     inside: r.left >= t.left && r.right <= t.right && r.top >= t.top && r.bottom <= t.bottom,
     topRight: r.right > t.left + t.width / 2 && r.top < t.top + 40,
@@ -50,7 +50,8 @@ async function run(label, ctxOpts, tap) {
   check(`${label}: no button outside copy mode`, (await pill(p)) === null);
   await mgr(p, (m) => m.toggleCopyMode());
   const s = await until(() => pill(p));
-  check(`${label}: button visible in copy mode, text "Capture"`, !!s && s.text === 'Capture', JSON.stringify(s));
+  check(`${label}: button visible in copy mode, text "Capture current window now"`, !!s && s.text === 'Capture current window now', JSON.stringify(s));
+  check(`${label}: spoken name starts with the label (item 183)`, !!s && s.aria.startsWith('Capture current window now. '), s && s.aria);
   check(`${label}: translucent`, !!s && s.alpha < 1, s && String(s.alpha));
   check(`${label}: inside the pane, top-right`, !!s && s.inside && s.topRight);
   const hit = await p.evaluate(() => { const b = document.querySelector('.wt-capture-button').getBoundingClientRect(); const e = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return !!e && e.classList.contains('wt-capture-button'); });
@@ -65,15 +66,31 @@ async function run(label, ctxOpts, tap) {
   check(`${label}: a webtmux-cap-* buffer exists`, !!buf, JSON.stringify(caps()));
   const listed = await mgr(p, (m) => (m.sidebar?.captures || []).length);
   check(`${label}: capture listed`, listed >= 1, String(listed));
+  // Item 183: never while a capture view is the focused view, even with the live pane under
+  // it still in copy mode.
+  const hidden = await until(() => p.evaluate(() => {
+    const m = window.splitManager;
+    const all = [...document.querySelectorAll('.wt-capture-button')];
+    return m.readers.includes(m.focusedView) && all.every((b) => b.style.display === 'none')
+      ? { copy: m.units.map((u) => !!u.inCopyMode), n: all.length } : null;
+  }));
+  check(`${label}: no button while a capture view is focused (item 183)`, !!hidden, JSON.stringify(hidden));
   // back to the live view and out of copy mode: the button is gone
-  await mgr(p, (m) => m.focus(m.focusedUnit));
+  // The live view under a capture: shown again, then focused (focus() on a covered view focuses its capture).
+  await mgr(p, (m) => { m.showLiveView(m.focusedUnit); m.focus(m.focusedUnit); });
   await sleep(500);
   const still = await mgr(p, (m) => !!m.focusedUnit?.layout?.activePaneInMode);
   if (!still) await mgr(p, (m) => m.focusedUnit.enterCopyMode());
-  await until(() => pill(p));
+  const back = await until(() => pill(p));
+  check(`${label}: button back once the live window is focused again (item 183)`, !!back);
+  // The tap started a find; on the live view it searches tmux's copy mode, so it ends first.
+  const findWasOpen = await mgr(p, (m) => { const was = !!m._findShown; m.closeFind(); return was; });
+  console.log(`INFO  ${label}: find open before leaving copy mode: ${findWasOpen}`);
   await mgr(p, (m) => m.focusedUnit.exitCopyMode());
   const gone = await until(async () => (await pill(p)) === null);
-  check(`${label}: button gone after leaving copy mode`, !!gone);
+  const why = gone ? '' : JSON.stringify(await mgr(p, (m) => ({ copy: m.focusedUnit.inCopyMode, screenFind: !!m.focusedUnit.screenFind,
+    inMode: !!m.focusedUnit.layout?.activePaneInMode, find: !!m._findShown, focusedLive: m.units.includes(m.focusedView) })));
+  check(`${label}: button gone after leaving copy mode`, !!gone, why);
   await browser.close();
 }
 

@@ -1,4 +1,5 @@
 // Sidebar component with minimap
+import { windowRowCurrent } from '../captures-panel.js';
 import { LitElement, html, css, nothing } from 'lit';
 import { MOD_KEYS, chord } from '../os.js';
 import { matchesWords, appendChar, backspace, phraseText } from '../search.js';
@@ -166,6 +167,9 @@ class WebtmuxSidebar extends LitElement {
     captures: { type: Array },
     previewMarkId: { type: String },
     paneCapture: { type: String },
+    // The capture that is the focused view ('cap:N'), or '': its row is the current one, and
+    // the Captures panel's Capture, which takes the focused window, is not offered (item 183).
+    focusedCapture: { type: String },
     // Bumped by the copy-buffer ring's subscription to force a re-render. The ring
     // is a plain object outside lit's reactivity, and it MUTATES its entries in place
     // (a copy into a spent slot changes text without changing identity).
@@ -1180,6 +1184,7 @@ class WebtmuxSidebar extends LitElement {
     this.captures = [];
     this.previewMarkId = '';
     this.paneCapture = '';
+    this.focusedCapture = '';
     this.copyRev = 0;
     this._copy = new SidebarCopy(this);
     this._openTo = '';       // a list to put the keyboard in as the panel opens
@@ -1388,6 +1393,7 @@ class WebtmuxSidebar extends LitElement {
     // was and the terminal under the list keeps its size.
     if (this._openTo) this._copy.focusZone(this._openTo);
     else if (!this.region && !this._fullNoFocus) this.focusPanel();
+    if (this.section === 'marks') this._copy.revealCurrent();
     // …and starts warming capture buffers so window switches paint instantly.
     this._startCapturePoll();
   }
@@ -2421,8 +2427,11 @@ class WebtmuxSidebar extends LitElement {
   // Is this row the pane's current window? In the tree, only under the session the
   // pane is actually viewing it through — the same window's row under another
   // session is somewhere you can still go, not where you are.
+  // While a capture is the focused view the current item is that capture's row (sidebar-copy
+  // renderCapture), not the window of the pane under it: that window was the one last shown
+  // there, which read as the selection jumping to another window (item 183, desktop).
   _isActiveRow(win) {
-    if (win.id !== this.activeWindow) return false;
+    if (!windowRowCurrent({ winId: win.id, activeWindow: this.activeWindow, focusedCapture: this.focusedCapture })) return false;
     return !this.treeView || (win.session || '') === this._ownSession();
   }
 

@@ -7,7 +7,8 @@
 // parts (when to show, where to put it) are import-safe under node
 // (test/capture-button.test.mjs).
 
-export const CAPTURE_LABEL = 'Capture';
+// Says what a tap does (item 183): it captures the window you are looking at, at once.
+export const CAPTURE_LABEL = 'Capture current window now';
 // While a find searches this screen the pill is the way to the whole buffer (item 164).
 export const CAPTURE_FIND_LABEL = 'Find in capture';
 export function captureLabel({ screenFind = false } = {}) { return screenFind ? CAPTURE_FIND_LABEL : CAPTURE_LABEL; }
@@ -16,9 +17,19 @@ export const CAPTURE_MIN_H = 44;     // touch target height
 export const CAPTURE_MIN_W = 72;
 
 // Shown whenever this pane is in copy mode or a host's find searches its screen, and it is a
-// live terminal with room.
-export function captureVisible({ inCopyMode = false, screenFind = false, width = 0, height = 0 } = {}) {
-  return (!!inCopyMode || !!screenFind) && width >= CAPTURE_MIN_W + 2 * CAPTURE_GAP && height >= CAPTURE_MIN_H + 2 * CAPTURE_GAP;
+// live terminal with room, and that terminal is the focused view (item 183): never while a
+// capture view is focused, over this pane or anywhere else.
+export function captureVisible({ inCopyMode = false, screenFind = false, focused = false, width = 0, height = 0 } = {}) {
+  return !!focused && (!!inCopyMode || !!screenFind) && width >= CAPTURE_MIN_W + 2 * CAPTURE_GAP && height >= CAPTURE_MIN_H + 2 * CAPTURE_GAP;
+}
+
+// Whether `unit`, a live terminal, is the focused view. `focused`: the split's focused view
+// (a live terminal or a capture view); a capture shown over the unit's pane is focused in its
+// place, so a covered unit never is. With no split around it (`hasSplit` false) the one
+// terminal there is is focused.
+export function terminalFocused(unit, focused, { hasSplit = true } = {}) {
+  if (!unit || unit.cover) return false;
+  return hasSplit ? focused === unit : true;
 }
 
 // Top-right of the terminal box {left, top, width, height} (the box is already clear
@@ -61,7 +72,7 @@ export class CaptureButton {
     el.className = 'wt-capture-button';
     el.textContent = CAPTURE_LABEL;
     el.title = this.tip;
-    el.setAttribute('aria-label', this.tip);
+    el.setAttribute('aria-label', `${CAPTURE_LABEL}. ${this.tip}`);
     Object.assign(el.style, {
       position: 'absolute', zIndex: '8', padding: '6px 14px', border: '1px solid rgba(255,255,255,.28)',
       borderRadius: '18px', font: '600 14px/1.2 system-ui, -apple-system, sans-serif',
@@ -79,7 +90,9 @@ export class CaptureButton {
   render() {
     const unit = this.unit;
     const term = unit.terminalEl;
-    const show = term && captureVisible({ inCopyMode: unit.inCopyMode, screenFind: !!unit.screenFind, width: term.offsetWidth, height: term.offsetHeight });
+    const mgr = unit.manager;
+    const focused = terminalFocused(unit, mgr?.focusedView, { hasSplit: !!mgr });
+    const show = term && captureVisible({ inCopyMode: unit.inCopyMode, screenFind: !!unit.screenFind, focused, width: term.offsetWidth, height: term.offsetHeight });
     if (!show) { if (this.el) this.el.style.display = 'none'; clearInterval(this._tick); this._tick = null; return; }
     if (!this._build()) return;
     const touch = !!this.touch();
@@ -88,7 +101,7 @@ export class CaptureButton {
     if (this.el.textContent !== label) {
       this.el.textContent = label;
       // Its spoken name starts with what it reads.
-      this.el.setAttribute('aria-label', label === CAPTURE_LABEL ? this.tip : `${label}. ${this.tip}`);
+      this.el.setAttribute('aria-label', `${label}. ${this.tip}`);
     }
     this.el.style.minWidth = `${CAPTURE_MIN_W}px`;
     // Overlays floating over the page (the sidebar overlay), in the host's coordinates.
