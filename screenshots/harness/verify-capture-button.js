@@ -83,9 +83,14 @@ async function run(label, ctxOpts, tap) {
   if (!still) await mgr(p, (m) => m.focusedUnit.enterCopyMode());
   const back = await until(() => pill(p));
   check(`${label}: button back once the live window is focused again (item 183)`, !!back);
+  // The tap started a find; on the live view it searches tmux's copy mode, so it ends first.
+  const findWasOpen = await mgr(p, (m) => { const was = !!m._findShown; m.closeFind(); return was; });
+  console.log(`INFO  ${label}: find open before leaving copy mode: ${findWasOpen}`);
   await mgr(p, (m) => m.focusedUnit.exitCopyMode());
   const gone = await until(async () => (await pill(p)) === null);
-  check(`${label}: button gone after leaving copy mode`, !!gone);
+  const why = gone ? '' : JSON.stringify(await mgr(p, (m) => ({ copy: m.focusedUnit.inCopyMode, screenFind: !!m.focusedUnit.screenFind,
+    inMode: !!m.focusedUnit.layout?.activePaneInMode, find: !!m._findShown, focusedLive: m.units.includes(m.focusedView) })));
+  check(`${label}: button gone after leaving copy mode`, !!gone, why);
   await browser.close();
 }
 
