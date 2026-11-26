@@ -197,8 +197,11 @@ async function main() {
     await page.keyboard.press('ArrowDown'); await sleep(500);
   }
   const drawn = await side((n, rr) => [...rr.querySelectorAll('[data-mark]')].map((e) => e.dataset.mark));
-  check('the keys walk the rows in the order the tree draws them',
-    JSON.stringify(walk) === JSON.stringify(drawn.slice(0, 3)), JSON.stringify({ walk, drawn }));
+  // The keys start on the focused capture's row when a capture is focused (item 183), else the first.
+  const fc = await side((n) => n.focusedCapture);
+  const s0 = fc && drawn.includes(fc) ? drawn.indexOf(fc) : 0;
+  check('the keys walk the rows in the order the tree draws them, from the current capture',
+    JSON.stringify(walk) === JSON.stringify([...drawn, ...drawn].slice(s0, s0 + 3)), JSON.stringify({ walk, drawn, fc }));
   await page.keyboard.press('Escape'); await sleep(500);
 
   await side((n) => { if (n.treeView) n.toggleTree(); });
@@ -216,7 +219,8 @@ async function main() {
   check('a capture view focused: no Capture button in the panel', !!c6.focusedCap && c6.capBtn === null, JSON.stringify(c6));
   check('…and its row is the current one, as the Windows list fills its current window', !!c6.focusedCap && c6.current === c6.focusedCap, JSON.stringify(c6));
   check('"Clear all captures" is offered while there are captures', c6.clear === 'Clear all captures' && c6.caps >= 2, JSON.stringify(c6));
-  await mgr((m) => m.focus(m.units[0])); await sleep(600);
+  // The live view under a capture: shown again, then focused (focus() on a covered view focuses its capture).
+  await mgr((m) => { m.showLiveView(m.units[0]); m.focus(m.units[0]); }); await sleep(600);
   c6 = await side((n, rr) => ({ focusedCap: n.focusedCapture, capBtn: rr.querySelector('.capture-btn')?.textContent.trim() ?? null }));
   check('a live window focused: the button reads "Capture current window now"', c6.focusedCap === '' && c6.capBtn === 'Capture current window now', JSON.stringify(c6));
   await mgr((m) => { const r = m.captures.at(-1); m._showCapture(r); }); await sleep(800);

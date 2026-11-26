@@ -76,7 +76,8 @@ async function run(label, ctxOpts, tap) {
   }));
   check(`${label}: no button while a capture view is focused (item 183)`, !!hidden, JSON.stringify(hidden));
   // back to the live view and out of copy mode: the button is gone
-  await mgr(p, (m) => m.focus(m.focusedUnit));
+  // The live view under a capture: shown again, then focused (focus() on a covered view focuses its capture).
+  await mgr(p, (m) => { m.showLiveView(m.focusedUnit); m.focus(m.focusedUnit); });
   await sleep(500);
   const still = await mgr(p, (m) => !!m.focusedUnit?.layout?.activePaneInMode);
   if (!still) await mgr(p, (m) => m.focusedUnit.enterCopyMode());

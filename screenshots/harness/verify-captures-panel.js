@@ -131,7 +131,8 @@ async function twoCaptures(page) {
     }));
     check('5: desktop, a focused capture is the current row and no window row is lit',
       !!cur && JSON.stringify(cur.capCurrent) === JSON.stringify([capKey]) && cur.winActive.length === 0, JSON.stringify({ cur, capKey, ids }));
-    await mgr(page, (m) => m.focus(m.units[0]));
+    // The live view under a capture: shown again, then focused (focus() on a covered view focuses its capture).
+    await mgr(page, (m) => { m.showLiveView(m.units[0]); m.focus(m.units[0]); });
     const back = await until(() => page.evaluate(() => {
       const rr = window.splitManager.sidebar.shadowRoot;
       const a = [...rr.querySelectorAll('.window-tab.active')].map((e) => e.dataset.win);
