@@ -412,7 +412,19 @@ async function run(browser, label, pose, visit, errors) {
   check(`${label}: …its tile is marked as a capture (≣, the "capture" tag)`, !!ct?.capture && ct.idx === '≣' && ct.tag === 'capture', JSON.stringify(ct));
   check(`${label}: …named "Capture of <session>:<index> <name> · <time>"`, /^Capture of \S+:\d+ \S+ · \d/.test(ct?.name || '')
     && (ct?.name || '').includes(nameOf(capWin)), ct?.name);
-  check(`${label}: …painted from the reader's copy`, (ct?.ink || 0) > 0, `${ct?.ink}`);
+  const capDbg = (ct?.ink || 0) > 0 ? null : await page.evaluate((k) => {
+    const m = window.splitManager;
+    const el = m.lastUsedPanel;
+    const r = m._captureByKey(k);
+    const shot = el?._captureShot?.(k);
+    const rec = el?._terms?.get(k);
+    const b = rec?.term?.buffer?.active;
+    return {
+      read: !!r?.capturedAt, rows: r?.rowCount, shot: shot ? { n: shot.lines.length, ink: shot.lines.filter((x) => x.trim()).length, cols: shot.cols, rows: shot.rows } : null,
+      term: rec ? { cols: rec.term.cols, rows: rec.term.rows, first: b ? [0, 1, 2].map((i) => b.getLine(i)?.translateToString(true)) : null, attached: el._termAttached(k) } : null,
+    };
+  }, capKey);
+  check(`${label}: …painted from the reader's copy`, (ct?.ink || 0) > 0, `${ct?.ink} ${JSON.stringify(capDbg)}`);
   await page.screenshot({ path: `${OUT}/panel-last-used-${label}-capture.png` });
 
   // A window tapped after it ranks above it: the capture second.
