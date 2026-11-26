@@ -72,7 +72,7 @@ const FORMS = [
   { key: 'history', open: ['runAction', 'terminal.scrollbackWindow'], tool: 'terminal.scrollbackWindow' },
   { key: 'find', open: ['runAction', 'tools.find'], tool: 'tools.find' },
   { key: 'split', open: ['runAction', 'tools.split'], tool: null },
-  { key: 'clear', open: ['runAction', 'tools.clearRecents'], tool: null },
+  { key: 'clear', open: ['page', 'askClearRecentsAlone'], tool: null },
   { key: 'status', open: ['openStatus'], tool: null },
 ];
 const CLOSES = ['x', 'outside', 'escape', 'again'];
@@ -136,7 +136,10 @@ const view = (page) => page.evaluate(() => {
   };
 });
 const onOf = (page, id) => page.evaluate((i) => window.webtmuxHost?.getSettings?.()?.entries?.find((e) => e.id === i)?.on, id);
-const hostCmd = (page, args) => page.evaluate((a) => window.webtmuxHost.command(...a), args);
+const hostCmd = (page, args) => args[0] === 'page'
+  // Not a tool any more (the recents bar's own menu asks); the form alone is the toolbar's.
+  ? page.evaluate((m) => { window.splitManager.toolbar[m](); return true; }, args[1])
+  : page.evaluate((a) => window.webtmuxHost.command(...a), args);
 const until = async (fn, ms = 4000) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v || Date.now() > end) return v; await sleep(120); } };
 const insideArea = (b, a) => !!b && b.l >= a.l - 0.5 && b.t >= a.t - 0.5 && b.r <= a.r + 0.5 && b.b <= a.b + 0.5;
 const offBlocked = (b, bl) => bl.every((x) => !(b.l < x.x + x.width && x.x < b.r && b.t < x.y + x.height && x.y < b.b));
@@ -264,7 +267,7 @@ async function submitPart(browser) {
   await sleep(600);
   // Clear empties the strip.
   await visitWindows(page, 2);
-  await hostCmd(page, ['runAction', 'tools.clearRecents']);
+  await hostCmd(page, ['page', 'askClearRecentsAlone']);
   await until(async () => (await view(page)).form === 'clear');
   const yes = await page.evaluate(() => { const r = document.querySelector('[data-wt-toolform]').shadowRoot.querySelector('.clear-yes')?.getBoundingClientRect(); return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; });
   if (yes) await page.touchscreen.tap(yes.x, yes.y);

@@ -917,7 +917,7 @@ async function previewNoHostPart(browser, errors) {
 // ---- toolbar and tools (subplan 07) -------------------------------------------------
 
 const TOOL_IDS = ['tools.shortcuts', 'tools.find', 'tools.split', 'tools.expose', 'tools.workQueue', 'tools.reader',
-  'tools.saveBuffer', 'tools.transfer', 'tools.togglePreview', 'tools.clearRecents'];
+  'tools.saveBuffer', 'tools.transfer', 'tools.togglePreview'];
 const runs = (page) => page.evaluate(() => window.__wtSettingsRuns || []);
 const tbView = (page) => page.evaluate(() => {
   const m = window.splitManager, tb = m.toolbar, sr0 = tb.shadowRoot;
@@ -1083,13 +1083,7 @@ async function toolbarDeskPart(browser, errors) {
     (await hostRun(page, 'tools.find')) === true && !!(await until(async () => (await tbView(page)).find)), JSON.stringify((await tbView(page)).find));
   await page.keyboard.press('Escape');
   await foldTray(page);
-  const rt = (await tbView(page)).recentTotal;
-  check(`${label}: runAction('tools.clearRecents') asks in the page and clears nothing yet`,
-    rt > 0 && (await hostRun(page, 'tools.clearRecents')) === true && !!(await until(async () => (await tbView(page)).confirm)) && (await tbView(page)).recentTotal === rt,
-    JSON.stringify({ rt, v: await tbView(page) }));
-  await page.keyboard.press('Escape');
-  await page.evaluate(() => window.splitManager.toolbar._confirm?.close?.());
-  await sleep(300);
+  check(`${label}: tools.clearRecents is not a tool (the recents bar's own menu clears)`, (await hostRun(page, 'tools.clearRecents')) !== true);
 
   // One code path for the tray's buttons.
   await openTray(page);
@@ -1152,14 +1146,6 @@ async function toolbarClosedPart(browser, errors) {
     await until(async () => !(await tbView(page)).form);
   }
   await foldTray(page);
-  const rt = (await tbView(page)).recentTotal;
-  const okClear = await hostRun(page, 'tools.clearRecents');
-  const vc = await until(async () => { const x = await tbView(page); return x.form === 'clear' ? x : null; }) || await tbView(page);
-  check(`${label}: runAction('tools.clearRecents') asks in a form of its own, on screen`, rt > 0 && okClear === true && inside(vc.formBox, vc) && !vc.toolsOpen,
-    JSON.stringify({ rt, form: vc.form, box: vc.formBox }));
-  await sleep(200);
-  await page.keyboard.press('Escape');
-  await until(async () => !(await tbView(page)).form);
   const okMax = await cmd(page, 'setSetting', { id: 'toolbar.recentMax', value: 3 });
   check(`${label}: setSetting('toolbar.recentMax', 3) is pushed and the strip takes it`,
     okMax === true && !!(await pushedValue(page, 'toolbar.recentMax', 3)) && (await tbView(page)).recentMax === 3);

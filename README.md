@@ -2287,7 +2287,7 @@ same value are the same write and the same message.
   (Save Buffer…), `tools.transfer` (Transfer Files…) (each opens its form;
   the old `tools.save` still runs through `runAction` and means Save Buffer), `tools.togglePreview` (`hostControl:
   'pinned'`; `applies: false` with no pinned windows; the label follows the state, Show /
-  Hide), `tools.clearRecents` (asks first; `applies: false` with the strip empty). Every
+  Hide). (The strip's own ✕ and ⋯ menu clear it, asking first; it is not a tool.) Every
   tool has a `symbol` (`keyboard`, `magnifyingglass`, `rectangle.split.2x1`,
   `square.grid.2x2`, `text.alignleft`, `square.and.arrow.down`, `arrow.left.arrow.right`, `clock.arrow.circlepath`,
   `eye.slash` / `eye`, `xmark.circle`); `tools.find`, `tools.expose`, `tools.saveBuffer`, `tools.transfer` have `on` (the field, Exposé, the form shown). `tools.pinnedBar` ("Pinned
