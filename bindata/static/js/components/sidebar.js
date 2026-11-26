@@ -166,6 +166,9 @@ class WebtmuxSidebar extends LitElement {
     captures: { type: Array },
     previewMarkId: { type: String },
     paneCapture: { type: String },
+    // A capture view is the focused view: the Captures panel's Capture, which takes the
+    // focused window, is not offered (item 183).
+    captureFocused: { type: Boolean },
     // Bumped by the copy-buffer ring's subscription to force a re-render. The ring
     // is a plain object outside lit's reactivity, and it MUTATES its entries in place
     // (a copy into a spent slot changes text without changing identity).
@@ -1180,6 +1183,7 @@ class WebtmuxSidebar extends LitElement {
     this.captures = [];
     this.previewMarkId = '';
     this.paneCapture = '';
+    this.captureFocused = false;
     this.copyRev = 0;
     this._copy = new SidebarCopy(this);
     this._openTo = '';       // a list to put the keyboard in as the panel opens

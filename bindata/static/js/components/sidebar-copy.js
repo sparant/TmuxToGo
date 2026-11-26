@@ -30,6 +30,7 @@ import { HOLD_MS, TAP_SLOP_PX } from '../tap-hover.js';
 import { KIND, clipItem, markItem } from '../view-item.js';
 import { markGroups } from '../mark-groups.js';
 import { CAPTURES_TITLE, capturesEmpty } from '../sidebar-sections.js';
+import { CLEAR_CAPTURES_LABEL, clearCapturesMessage } from '../captures-clear.js';
 import { isCoarsePointer } from '../touch-bubble.js';
 import { keyHints, hardwareKeyboardAttached } from '../key-hints.js';
 
@@ -169,6 +170,7 @@ export const SIDEBAR_COPY_CSS = css`
        stays on the row itself. Clear is muted until there is something to clear. */
     .actions { display: flex; gap: 8px; }
     .actions .mode-btn { flex: 1 1 auto; }
+    .actions.marks-actions { flex-wrap: wrap; }
     .clear-btn { color: var(--wt-c-f3a7b4, #f3a7b4); }
     .clear-btn:hover { border-color: var(--wt-c-e94560, #e94560); }
     .clear-btn[disabled] {
@@ -455,6 +457,18 @@ export class SidebarCopy {
     });
   }
 
+  // Clear all captures (item 183): asks first, then every capture goes the way its × takes
+  // it (its marks and buffer too; an open capture view closes).
+  clearCaptures(anchor) {
+    const n = (this.host.captures || []).length;
+    if (!n) return;
+    this.host._confirm.ask(anchor, {
+      message: clearCapturesMessage(n),
+      yes: CLEAR_CAPTURES_LABEL,
+      onConfirm: () => { this.mgr?.clearCaptures(); this.focusMarks(); },
+    });
+  }
+
   selectBuffer(id) {
     if (id === copyBuffers.focusId) {
       // Clicking the row that is ALREADY focused re-attempts the clipboard write —
@@ -608,14 +622,22 @@ export class SidebarCopy {
   renderMarksSection(groups, { placed = 0, alone = false } = {}) {
     const n = (this.host.marks || []).length;
     const any = groups.length || placed;
+    const caps = (this.host.captures || []).length;
     // Capture: a copy of the focused window's buffer, listed here at once — the way to
     // take one without a keyboard. (Marks are set from the selection menu, or ⌃⌥M.)
-    const addMark = html`<button
+    // Offered only while a live window is focused, never a capture view (item 183).
+    const addMark = this.host.captureFocused ? '' : html`<button
       class="mode-btn capture-btn"
       @mouseenter=${(ev) => this.tip.enter(ev, 'Capture the focused window\'s buffer.\nIt is listed here: open it to read, search and mark its lines.')}
       @mouseleave=${() => this.tip.leave()}
       @click=${() => { this.tip.leave(); this.mgr?.captureHere(); }}
-    >Capture</button>`;
+    >Capture current window now</button>`;
+    const clearCaps = caps ? html`<button
+      class="mode-btn clear-btn clear-caps-btn"
+      @mouseenter=${(ev) => this.tip.enter(ev, 'Delete every capture, with its marks.\nOpen capture views close.')}
+      @mouseleave=${() => this.tip.leave()}
+      @click=${(ev) => { this.tip.leave(); this.clearCaptures(ev.currentTarget); }}
+    >${CLEAR_CAPTURES_LABEL}</button>` : '';
     return html`
       <h3 class="marks-h">${alone ? CAPTURES_TITLE : 'Marks'}${n ? html`<span class="mcount">${n}</span>` : ''}${
         this.host._peeking && this.host._peekTag && this.host._peekTag !== COPY_PEEK_TAG
@@ -624,8 +646,9 @@ export class SidebarCopy {
         ${keyHints() ? html`<div class="mkeys">${kbd('M')} marks a line · ${kbd('G')} comes here</div>` : ''}
         ${placed && !groups.length ? html`<div class="mempty">Listed beneath their windows above.</div>` : ''}
         <div class="marks">${groups.map((g) => this.renderGroup(g))}</div>
-        <div class="actions">
+        <div class="actions marks-actions">
           ${addMark}
+          ${clearCaps}
           ${n ? html`<button
             class="mode-btn clear-btn"
             @mouseenter=${(ev) => this.tip.enter(ev, 'Forget every mark, in every window.\nThe lines stay in the buffer; only the marks go.')}
