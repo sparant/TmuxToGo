@@ -41,3 +41,10 @@ export function dismissPanel(sb) {
   sb.toggleCollapsed?.();
   return true;
 }
+
+// One current item in the sidebar, the focused view's: a window row is the current one only
+// while no capture is the focused view (then the capture's row is; item 183, desktop: the
+// window of the pane under the capture lit instead, which read as the wrong window selected).
+export function windowRowCurrent({ winId = '', activeWindow = '', focusedCapture = '' } = {}) {
+  return !focusedCapture && !!winId && winId === activeWindow;
+}

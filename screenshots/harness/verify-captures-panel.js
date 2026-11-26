@@ -11,6 +11,9 @@
 //      no "Capture current window now" while a capture is focused; Clear all captures is there.
 //   4. A wide screen (no panelFull): a click on a row shows the capture and the panel stays,
 //      as a click on a window row does.
+//   5. Desktop: a capture of window A shown over a pane now on window B and focused: the
+//      capture's row is the current item and no window row is (it used to light B, the window
+//      last shown in that pane); focusing the live view again makes B current again.
 //
 // Run exactly like run.sh does, with DRIVER=verify-captures-panel.js.
 const { chromium } = require('playwright');
@@ -106,6 +109,35 @@ async function twoCaptures(page) {
     const v = await look(page);
     check('4: wide, a click shows the capture and the panel stays open, as for a window row', !!after && v.open && !v.full,
       JSON.stringify({ open: v.open, full: v.full }));
+
+    // ---- 5 ----
+    const wins = await mgr(page, (m) => m.focusedUnit.layout.windows.map((w) => w.id));
+    if (wins.length < 2) await mgr(page, (m) => m.focusedUnit.newWindow?.());
+    const ids = await until(() => mgr(page, (m) => { const w = m.focusedUnit.layout.windows.map((x) => x.id); return w.length >= 2 ? w : null; }));
+    const sessN = await mgr(page, (m) => m.logicalSession(m.focusedUnit));
+    await mgr(page, (m) => m.clearCaptures());
+    await mgr(page, (m, a) => m.goToWindow(a.id, a.s), { id: ids[0], s: sessN });
+    await until(() => mgr(page, (m, id) => m.focusedUnit.layout.activeWindowId === id, ids[0]));
+    await mgr(page, (m) => { m.captureHere(); });
+    const capKey = await until(() => mgr(page, (m) => (m.captures.length === 1 && m.captures[0].capturedAt ? `cap:${m.captures[0].id}` : '')));
+    await mgr(page, (m, a) => m.goToWindow(a.id, a.s), { id: ids[1], s: sessN });
+    await until(() => mgr(page, (m, id) => m.focusedUnit.layout.activeWindowId === id, ids[1]));
+    await mgr(page, (m, k) => m.chooseMark(k, { focus: true }), capKey);
+    const cur = await until(() => page.evaluate(() => {
+      const m = window.splitManager, rr = m.sidebar.shadowRoot;
+      if (!m.readers.includes(m.focusedView)) return null;
+      return { capCurrent: [...rr.querySelectorAll('.cap-row.current')].map((e) => e.dataset.mark),
+        winActive: [...rr.querySelectorAll('.window-tab.active')].map((e) => e.dataset.win) };
+    }));
+    check('5: desktop, a focused capture is the current row and no window row is lit',
+      !!cur && JSON.stringify(cur.capCurrent) === JSON.stringify([capKey]) && cur.winActive.length === 0, JSON.stringify({ cur, capKey, ids }));
+    await mgr(page, (m) => m.focus(m.units[0]));
+    const back = await until(() => page.evaluate(() => {
+      const rr = window.splitManager.sidebar.shadowRoot;
+      const a = [...rr.querySelectorAll('.window-tab.active')].map((e) => e.dataset.win);
+      return a.length ? { a, cap: rr.querySelectorAll('.cap-row.current').length } : null;
+    }));
+    check('5: …the live view focused again, its window is current and the capture is not', !!back && back.a.includes(ids[1]) && back.cap === 0, JSON.stringify(back));
     await mgr(page, (m) => m.clearCaptures());
     await ctx.close();
   }

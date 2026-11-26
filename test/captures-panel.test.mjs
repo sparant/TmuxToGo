@@ -65,3 +65,11 @@ test('hosted, the Captures panel\'s pick-close is the app\'s closePanel intent a
   dismissPanel(sb);
   assert.equal(sb.collapsed, true);
 });
+
+import { windowRowCurrent } from '../resources/js/captures-panel.js';
+test('a focused capture is the current item, not the window of the pane under it (item 183)', () => {
+  assert.equal(windowRowCurrent({ winId: '@3', activeWindow: '@3' }), true);
+  assert.equal(windowRowCurrent({ winId: '@3', activeWindow: '@3', focusedCapture: 'cap:2' }), false);
+  assert.equal(windowRowCurrent({ winId: '@4', activeWindow: '@3' }), false);
+  assert.equal(windowRowCurrent({}), false);
+});

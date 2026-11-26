@@ -1,4 +1,5 @@
 // Sidebar component with minimap
+import { windowRowCurrent } from '../captures-panel.js';
 import { LitElement, html, css, nothing } from 'lit';
 import { MOD_KEYS, chord } from '../os.js';
 import { matchesWords, appendChar, backspace, phraseText } from '../search.js';
@@ -2426,8 +2427,11 @@ class WebtmuxSidebar extends LitElement {
   // Is this row the pane's current window? In the tree, only under the session the
   // pane is actually viewing it through — the same window's row under another
   // session is somewhere you can still go, not where you are.
+  // While a capture is the focused view the current item is that capture's row (sidebar-copy
+  // renderCapture), not the window of the pane under it: that window was the one last shown
+  // there, which read as the selection jumping to another window (item 183, desktop).
   _isActiveRow(win) {
-    if (win.id !== this.activeWindow) return false;
+    if (!windowRowCurrent({ winId: win.id, activeWindow: this.activeWindow, focusedCapture: this.focusedCapture })) return false;
     return !this.treeView || (win.session || '') === this._ownSession();
   }
 
