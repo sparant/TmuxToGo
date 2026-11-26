@@ -90,6 +90,22 @@ export function captureTileName({ session = '', index, name = '', title = '', at
   return `Capture of ${of}${stamp ? ` · ${stamp}` : ''}`;
 }
 
+// The rows a capture's tile shows: the reader's rows in view, unless they are all blank
+// (a window's capture ends in its screen's empty rows, and a reader smaller than the
+// window shows those at the bottom): then the `rows` rows that end at the last line
+// with ink. `line(i)` is buffer row i's text; [top, end) the rows.
+export function captureTileRows(line, length, viewTop, rows) {
+  const n = Math.max(0, Math.floor(length) || 0);
+  const r = Math.max(1, Math.floor(rows) || 1);
+  const top = Math.min(Math.max(0, Math.floor(viewTop) || 0), Math.max(0, n - 1));
+  const ink = (i) => String(line(i) ?? '').trim() !== '';
+  for (let i = top; i < Math.min(n, top + r); i++) if (ink(i)) return [top, Math.min(n, top + r)];
+  let last = Math.min(n, top + r) - 1;
+  while (last >= 0 && !ink(last)) last--;
+  if (last < 0) return [top, Math.min(n, top + r)];
+  return [Math.max(0, last + 1 - r), last + 1];
+}
+
 export function pageCount(n, size = PAGE_SIZE) {
   return Math.max(1, Math.ceil(Math.max(0, n) / size));
 }

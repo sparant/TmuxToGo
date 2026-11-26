@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  PAGE_SIZE, HOLD_MS, lastUsedWindows, lastUsedStops, isCaptureStop, captureStamp, captureTileName, pageCount, clampPage, liveRange, tileBox, pageAt,
+  PAGE_SIZE, HOLD_MS, lastUsedWindows, lastUsedStops, isCaptureStop, captureStamp, captureTileName, captureTileRows, pageCount, clampPage, liveRange, tileBox, pageAt,
   mayReorder, slideIntent, FLICK_PX, dotsPanGain, dotsPanScroll, DOTS_TRAVEL,
 } from '../resources/js/last-used.js';
 import { buildMruOrder, mergeViewItems } from '../resources/js/mru-order.js';
@@ -99,6 +99,18 @@ test('a capture tile\'s name: "Capture of <session>:<index> <name> · <time>"', 
   const older = new Date(2026, 10, 20, 9, 0, 0).getTime();
   assert.ok(captureStamp(older, now).length > stamp.length);
   assert.equal(captureStamp(0, now), '');
+});
+
+test('a capture tile never shows a blank view of a capture with ink', () => {
+  // 3 lines of output, then 47 blank screen rows; a 10-row reader at the bottom.
+  const buf = ['$ make', 'ok', '$', ...Array(47).fill('')];
+  const at = (i) => buf[i];
+  assert.deepEqual(captureTileRows(at, 50, 40, 10), [0, 3], 'the rows ending at the last line with ink');
+  assert.deepEqual(captureTileRows(at, 50, 0, 10), [0, 10], 'a view with ink is kept');
+  const tall = Array.from({ length: 30 }, (_, i) => `l${i}`).concat(Array(20).fill(''));
+  assert.deepEqual(captureTileRows((i) => tall[i], 50, 40, 10), [20, 30]);
+  assert.deepEqual(captureTileRows(() => '', 50, 40, 10), [40, 50], 'all blank: the view as it is');
+  assert.deepEqual(captureTileRows(at, 0, 0, 10), [0, 0]);
 });
 
 test('pages of six', () => {

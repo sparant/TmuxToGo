@@ -67,7 +67,7 @@ import { BAR } from '../preview-slots.js';
 import { tileGrid } from '../panel-region.js';
 import { panAxis } from '../tile-scrub.js';
 import {
-  isCaptureStop, PAGE_SIZE, HOLD_MS, pageCount, clampPage, liveRange, tileBox, pageAt, mayReorder, slideIntent, orderSig,
+  isCaptureStop, captureTileRows, PAGE_SIZE, HOLD_MS, pageCount, clampPage, liveRange, tileBox, pageAt, mayReorder, slideIntent, orderSig,
   dotsPanScroll, TAP_PX,
 } from '../last-used.js';
 
@@ -442,7 +442,7 @@ class WebtmuxLastUsed extends WebtmuxPip {
     const tile = this._tileEl(id);
     const w = this._win(id);
     if (!tile || !w) return;
-    const shot = this.manager?._captureByKey?.(id)?.thumbLines?.() || null;
+    const shot = this._captureShot(id);
     const cols = shot?.cols || 80;
     const rows = shot?.rows || 24;
     const rec = this._ensureTerm(id, tile, { cols, rows });
@@ -457,6 +457,20 @@ class WebtmuxLastUsed extends WebtmuxPip {
     }
     this._paintLabel(w, tile);
     tile.classList.toggle('current', this.manager?.focusedItem?.()?.id === id);
+  }
+
+  // The reader's rows for the tile (last-used.js captureTileRows: never a blank view of
+  // a capture that has ink), or its thumbLines; null before it is read.
+  _captureShot(id) {
+    const r = this.manager?._captureByKey?.(id);
+    const t = r?.terminal;
+    const buf = t?.buffer?.active;
+    if (!r || !buf || !(r.capturedAt || r.rowCount)) return r?.thumbLines?.() || null;
+    const text = (i) => buf.getLine(i)?.translateToString(true) || '';
+    const [a, b] = captureTileRows(text, buf.length, buf.viewportY, t.rows);
+    const lines = [];
+    for (let i = a; i < b; i++) lines.push(text(i));
+    return { lines, cols: t.cols, rows: t.rows };
   }
 
   _paintLabel(w, tileEl) {
