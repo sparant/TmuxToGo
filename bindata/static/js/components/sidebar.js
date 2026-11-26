@@ -166,9 +166,9 @@ class WebtmuxSidebar extends LitElement {
     captures: { type: Array },
     previewMarkId: { type: String },
     paneCapture: { type: String },
-    // A capture view is the focused view: the Captures panel's Capture, which takes the
-    // focused window, is not offered (item 183).
-    captureFocused: { type: Boolean },
+    // The capture that is the focused view ('cap:N'), or '': its row is the current one, and
+    // the Captures panel's Capture, which takes the focused window, is not offered (item 183).
+    focusedCapture: { type: String },
     // Bumped by the copy-buffer ring's subscription to force a re-render. The ring
     // is a plain object outside lit's reactivity, and it MUTATES its entries in place
     // (a copy into a spent slot changes text without changing identity).
@@ -1183,7 +1183,7 @@ class WebtmuxSidebar extends LitElement {
     this.captures = [];
     this.previewMarkId = '';
     this.paneCapture = '';
-    this.captureFocused = false;
+    this.focusedCapture = '';
     this.copyRev = 0;
     this._copy = new SidebarCopy(this);
     this._openTo = '';       // a list to put the keyboard in as the panel opens
@@ -1392,6 +1392,7 @@ class WebtmuxSidebar extends LitElement {
     // was and the terminal under the list keeps its size.
     if (this._openTo) this._copy.focusZone(this._openTo);
     else if (!this.region && !this._fullNoFocus) this.focusPanel();
+    if (this.section === 'marks') this._copy.revealCurrent();
     // …and starts warming capture buffers so window switches paint instantly.
     this._startCapturePoll();
   }

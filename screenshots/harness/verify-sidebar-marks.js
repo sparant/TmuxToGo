@@ -207,16 +207,18 @@ async function main() {
   await mgr((m) => m.openReader()); await sleep(1500);
   await side((n) => { n.collapsed = false; }); await sleep(600);
   let c6 = await side((n, rr) => ({
-    focusedCap: n.captureFocused,
+    focusedCap: n.focusedCapture,
+    current: rr.querySelector('.cap-row.current')?.dataset.mark ?? null,
     capBtn: rr.querySelector('.capture-btn')?.textContent.trim() ?? null,
     clear: rr.querySelector('.clear-caps-btn')?.textContent.trim() ?? null,
     caps: (n.captures || []).length,
   }));
-  check('a capture view focused: no Capture button in the panel', c6.focusedCap === true && c6.capBtn === null, JSON.stringify(c6));
+  check('a capture view focused: no Capture button in the panel', !!c6.focusedCap && c6.capBtn === null, JSON.stringify(c6));
+  check('…and its row is the current one, as the Windows list fills its current window', !!c6.focusedCap && c6.current === c6.focusedCap, JSON.stringify(c6));
   check('"Clear all captures" is offered while there are captures', c6.clear === 'Clear all captures' && c6.caps >= 2, JSON.stringify(c6));
   await mgr((m) => m.focus(m.units[0])); await sleep(600);
-  c6 = await side((n, rr) => ({ focusedCap: n.captureFocused, capBtn: rr.querySelector('.capture-btn')?.textContent.trim() ?? null }));
-  check('a live window focused: the button reads "Capture current window now"', c6.focusedCap === false && c6.capBtn === 'Capture current window now', JSON.stringify(c6));
+  c6 = await side((n, rr) => ({ focusedCap: n.focusedCapture, capBtn: rr.querySelector('.capture-btn')?.textContent.trim() ?? null }));
+  check('a live window focused: the button reads "Capture current window now"', c6.focusedCap === '' && c6.capBtn === 'Capture current window now', JSON.stringify(c6));
   await mgr((m) => { const r = m.captures.at(-1); m._showCapture(r); }); await sleep(800);
   const openBefore = await mgr((m) => m.readers.length);
   await side((n, rr) => rr.querySelector('.clear-caps-btn').click()); await sleep(400);

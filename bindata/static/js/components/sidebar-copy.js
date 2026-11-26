@@ -30,7 +30,7 @@ import { HOLD_MS, TAP_SLOP_PX } from '../tap-hover.js';
 import { KIND, clipItem, markItem } from '../view-item.js';
 import { markGroups } from '../mark-groups.js';
 import { CAPTURES_TITLE, capturesEmpty } from '../sidebar-sections.js';
-import { CLEAR_CAPTURES_LABEL, clearCapturesMessage } from '../captures-clear.js';
+import { CLEAR_CAPTURES_LABEL, clearCapturesMessage, pickCloses, dismissPanel } from '../captures-panel.js';
 import { isCoarsePointer } from '../touch-bubble.js';
 import { keyHints, hardwareKeyboardAttached } from '../key-hints.js';
 
@@ -199,6 +199,10 @@ export const SIDEBAR_COPY_CSS = css`
     .mark-row.in-cap { margin-left: 14px; width: calc(100% - 14px); }
     .cap-icon { color: var(--wt-c-4a9eff, #4a9eff); }
     .mark-row.cap-row:not(.open) .btext { opacity: 0.75; }
+    /* The capture that is the focused view: filled, as the Windows list fills its current
+       window (item 183), in the reader's blue. */
+    .mark-row.cap-row.current { background: var(--wt-c-4a9eff, #4a9eff); border-color: var(--wt-c-4a9eff, #4a9eff); color: var(--wt-c-ffffff, #fff); }
+    .mark-row.cap-row.current .bmeta, .mark-row.cap-row.current .cap-icon { color: var(--wt-c-ffffff, #fff); }
     /* The row the keyboard is on: the row itself has it. */
     .mark-row:focus, .mark-row:focus-visible { outline: none; }
     .mark-row.cursor:focus { border-color: var(--wt-c-4a9eff, #4a9eff); border-left-color: var(--wt-c-f0a742, #f0a742); color: var(--wt-c-ffffff, #fff); }
@@ -354,13 +358,23 @@ export class SidebarCopy {
         this.host.focusPanel();
         return;
       }
-      if (!order.includes(this.markCursor)) this.markCursor = order[0];
+      if (!order.includes(this.markCursor)) this.markCursor = order.includes(this.host.focusedCapture) ? this.host.focusedCapture : order[0];
       this.host.requestUpdate();
       this.host.updateComplete.then(() => {
         const el = this.host.renderRoot.querySelector(`[data-mark="${CSS.escape(this.markCursor)}"]`);
         el?.focus({ preventScroll: true });
         el?.scrollIntoView({ block: 'nearest' });
       });
+    });
+  }
+
+  // The panel opened on its Captures: the current capture's row in view, as the Windows list
+  // shows its current window (item 183). Nothing is focused here: the open decides that.
+  revealCurrent() {
+    const k = this.host.focusedCapture;
+    if (!k) return;
+    this.host.updateComplete.then(() => {
+      try { this.host.renderRoot.querySelector(`[data-mark="${CSS.escape(k)}"]`)?.scrollIntoView({ block: 'nearest' }); } catch (e) { /* no layout */ }
     });
   }
 
@@ -427,13 +441,15 @@ export class SidebarCopy {
 
   // ---- actions -----------------------------------------------------------------
 
-  // Keep a mark on screen. From the keyboard (⏎) it is where you are going: the
-  // reader takes the keyboard and the panel closes, unless pinned. A click keeps
-  // going here, as a click on a window row does.
+  // Keep a mark or capture on screen. As the Windows sidebar's pick (item 183,
+  // captures-panel.js pickCloses): a tap or click closes the list full screen, Enter unless
+  // pinned or in the panel region; closing, the capture (or the mark's reader) takes the
+  // keyboard. Otherwise the panel stays and the keyboard keeps going here.
   chooseMark(id, { keys = false } = {}) {
     this.markCursor = id;
-    if (keys && !this.host.pinned && !this.host.region) {
-      this.host.collapsed = true;
+    const h = this.host;
+    if (pickCloses({ keys, full: !!h.full, pinned: !!h.pinned, region: !!h.region })) {
+      dismissPanel(h);
       this.mgr?.chooseMark(id, { focus: true });
       return;
     }
@@ -626,7 +642,7 @@ export class SidebarCopy {
     // Capture: a copy of the focused window's buffer, listed here at once — the way to
     // take one without a keyboard. (Marks are set from the selection menu, or ⌃⌥M.)
     // Offered only while a live window is focused, never a capture view (item 183).
-    const addMark = this.host.captureFocused ? '' : html`<button
+    const addMark = this.host.focusedCapture ? '' : html`<button
       class="mode-btn capture-btn"
       @mouseenter=${(ev) => this.tip.enter(ev, 'Capture the focused window\'s buffer.\nIt is listed here: open it to read, search and mark its lines.')}
       @mouseleave=${() => this.tip.leave()}
@@ -705,7 +721,7 @@ export class SidebarCopy {
         + when.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
     return html`
       <button
-        class="buf has-more mark-row cap-row ${cursor ? 'cursor' : ''} ${previewing ? 'previewing' : ''} ${c.open ? 'open' : ''} ${c.id === this.host.paneCapture ? 'wt-preview-glow' : ''} ${c.id === this.host._peekKey ? 'peeked' : ''}"
+        class="buf has-more mark-row cap-row ${cursor ? 'cursor' : ''} ${previewing ? 'previewing' : ''} ${c.open ? 'open' : ''} ${c.id === this.host.focusedCapture ? 'current' : ''} ${c.id === this.host.paneCapture ? 'wt-preview-glow' : ''} ${c.id === this.host._peekKey ? 'peeked' : ''}"
         tabindex="-1"
         data-mark=${c.id}
         @mouseenter=${(e) => { this.tip.enter(e, this.captureHint(c)); this.mgr?.previewItem(this.rowItem(c.id)); }}

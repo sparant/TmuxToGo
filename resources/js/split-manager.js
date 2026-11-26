@@ -37,7 +37,7 @@
 // One-sidebar illusion: there is a SINGLE <webtmux-sidebar> element, always in the
 // same spot, bound to whichever region is FOCUSED. Clicking a region's terminal
 // focuses it and the shared sidebar re-points to reflect/control that region.
-import { clearAllCaptures } from './captures-clear.js';
+import { clearAllCaptures } from './captures-panel.js';
 import { toPage } from './cursor-tap.js';
 import { clipCardPlace } from './clip-card-place.js';
 import { TwoFingerSwipe } from './two-finger-swipe.js';
@@ -2901,7 +2901,7 @@ export class SplitManager {
       v._capture?.render();
     }
     // The Captures panel's Capture takes the focused window: none while a capture is focused.
-    if (this.sidebar) this.sidebar.captureFocused = !!f && this.readers.includes(f);
+    if (this.sidebar) this.sidebar.focusedCapture = f && this.readers.includes(f) ? `cap:${f.id}` : '';
     if (this._pointed) this._paintPointed();
   }
 
