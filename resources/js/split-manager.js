@@ -6703,7 +6703,7 @@ export class SplitManager {
       // (goToWindowIn — what the Windows sidebar does for a pick).
       const owner = this.units.find((u) => (u.layout?.windows || []).some((w) => w.id === id));
       const src = captureSource({ win, title: unit.title });
-      if (win && owner) src.run = () => this.goToWindowIn(unit, id, this.logicalSession(owner));
+      if (win && owner) src.run = () => this.goToWindowIn(unit.host || unit, id, this.logicalSession(owner));
       const stamp = captureStamp(unit.capturedAt);
       if (head.work) head.work = null;
       if (head.stamp !== stamp) head.stamp = stamp;

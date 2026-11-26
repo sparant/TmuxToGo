@@ -50,7 +50,7 @@ const mgr = (p, fn, arg) => p.evaluate(([f, a]) => eval(f)(window.splitManager, 
     const h = window.splitManager.focusedView.head;
     (h.shadowRoot || h).querySelector('button.label.source').click();
   });
-  const shown = await until(() => mgr(p, (m) => !m.readers.includes(m.focusedView) && m.focusedUnit.layout.activeWindowId), 8000);
+  const shown = await until(() => mgr(p, (m) => !m.focusedUnit.cover && m.focusedUnit.layout.activeWindowId), 8000);
   check('clicking the name shows the source window', shown === shellId, String(shown));
   await browser.close();
   const bad = results.filter((x) => !x).length;
