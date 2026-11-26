@@ -84,7 +84,16 @@ export function createPanelHost({ win = globalThis } = {}) {
   let notify = () => {};
 
   const active = () => !!layout?.active;
-  const viewport = () => ({ width: win.innerWidth || 0, height: win.innerHeight || 0 });
+  // The layout viewport (the root's client size), falling back to innerWidth/innerHeight where
+  // the root reports none (tests, no root). The inner size is the visual viewport, which iOS
+  // WebKit could still give at the old size when `resize` fired after the web view grew (the
+  // app's w4-vp-ui4: 466x642 in a 466x678 web view, 466 wide in a 678 wide one after a rotation).
+  const viewport = () => {
+    const cw = root?.clientWidth || 0, ch = root?.clientHeight || 0;
+    return cw > 0 && ch > 0 ? { width: cw, height: ch } : { width: win.innerWidth || 0, height: win.innerHeight || 0 };
+  };
+  // Told after a relayout for a resize (the bridge echoes the new viewport to the host).
+  let onResized = () => {};
 
   const ensureHostEl = () => {
     if (hostEl || !doc?.body) return hostEl;
@@ -269,7 +278,10 @@ export function createPanelHost({ win = globalThis } = {}) {
   };
 
   if (win.addEventListener) {
-    win.addEventListener('resize', () => { if (profile) relayout(); });
+    const resized = () => { if (profile) { relayout(); onResized(); } };
+    win.addEventListener('resize', resized);
+    // The visual viewport can follow the window's resize later (FIXES-B in the app, fixb-ui3).
+    win.visualViewport?.addEventListener?.('resize', resized);
     win.addEventListener('webtmux-sidebar-collapsed', onSidebar);
     win.addEventListener('webtmux-expose-open', onExpose);
     win.addEventListener('webtmux-preview-wanted', onPreviewWanted);
@@ -302,6 +314,8 @@ export function createPanelHost({ win = globalThis } = {}) {
     },
 
     get panel() { return panelState(active(), shown); },
+    // Called after each relayout for a resize of the window or the visual viewport.
+    set onResized(fn) { onResized = typeof fn === 'function' ? fn : () => {}; },
     get layout() { return layout; },
 
     // The geometry the page computed for the host (the bridge's `layout` object):

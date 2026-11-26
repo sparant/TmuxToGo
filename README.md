@@ -1459,6 +1459,10 @@ nothing version 1 defined. This page says `bridge: 2`.
     and the layout the page made of it, the same shapes as in `hello`.
     `{ "type": "profile", "profile": { … }, "layout": { … } }`. Before `hello` there is no
     `profile` message: `hello` carries the profile.
+    Also after the page lays out again for a resize (the window, or its visual viewport
+    catching up) when the layout's `viewport` differs from the last one sent: the same shape
+    with `"reason": "viewport"` (and `rev`, the view already applied, under one layout
+    message). Nothing new was applied: it tells the new viewport, it acknowledges nothing.
   - `find` (feature `hostFind`, profile `hostFind: true`), when the user asks the page to
     find (⌃⌥S, the tools' Find): `{ "type": "find" }`. Open the host's find field. See *Find
     driven by the host*.

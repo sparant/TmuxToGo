@@ -7,6 +7,8 @@
 //                             { type: 'hello', bridge: 2, commands: [...], features: [...], state }
 //                             { type: 'state', state }   (on change, one per frame)
 //                             { type: 'profile', profile, layout }   (after each setProfile)
+//                             { type: 'profile', profile, layout, reason: 'viewport' [, rev] }
+//                               (after a relayout for a resize: the new viewport, nothing new applied)
 //                             { type: 'openSettings', group }   (feature openSettings)
 //                             { type: 'paste', text }   (feature compose, profile pasteToHost)
 //                             { type: 'find' }   (feature hostFind, profile hostFind)
@@ -552,6 +554,9 @@ export function createHostBridge({
   };
 
   const layoutEcho = () => (panels ? copy(panels.echo) : null);
+  // The viewport of the last layout the host was told (hello, a profile echo).
+  let echoedViewport = null;
+  const vpKey = (l) => (l?.viewport ? `${l.viewport.width}x${l.viewport.height}` : null);
 
   const post = (msg) => {
     try { handler.postMessage(msg); } catch { /* a broken host must not break the page */ }
@@ -772,6 +777,7 @@ export function createHostBridge({
     // The profile as applied (profileEcho), and the geometry the page made of it.
     hello.profile = copy(profile);
     hello.layout = layoutEcho();
+    echoedViewport = vpKey(hello.layout);
     post(hello);
     // The settings follow hello at once, then on every change (flush).
     flushSettings();
@@ -803,10 +809,28 @@ export function createHostBridge({
     if (announced) {
       const echo = { type: 'profile', profile: copy(profile), layout: layoutEcho() };
       if (Number.isInteger(rev)) echo.rev = rev;
+      echoedViewport = vpKey(echo.layout);
       post(echo);
     }
     return true;
   };
+
+  // The page laid out again for a resize (the window, or the visual viewport catching up): the
+  // host is told the new viewport with the profile it already applied. Not a new
+  // acknowledgement: `rev` is the view already applied (if any), `reason` is 'viewport'. Without
+  // it a host that resent an unchanged profile for the new size got nothing (an unchanged
+  // profile is not applied again), and its idea of the page's layout stayed at the old size.
+  const echoViewport = () => {
+    if (!announced) return;
+    const layout = layoutEcho();
+    const key = vpKey(layout);
+    if (!key || key === echoedViewport) return;
+    echoedViewport = key;
+    const echo = { type: 'profile', profile: copy(profile), layout, reason: 'viewport' };
+    if (Number.isInteger(viewRev)) echo.rev = viewRev;
+    post(echo);
+  };
+  if (panels && typeof panels === 'object') panels.onResized = echoViewport;
 
   const regionNow = () => !!panels && panels.panel !== null;
   const pinnedFullOpen = () => !!(manager?.pip?.full && manager.pip.placement === 'normal' && manager.pip.fullOpen);
