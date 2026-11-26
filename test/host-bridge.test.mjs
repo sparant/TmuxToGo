@@ -63,6 +63,7 @@ test('a missing or broken profile is the full toolbar with nothing hosted', () =
   hardwareKeyboard: false,
   twoFingerSwipe: false,
   tapKeyboard: false,
+  cursorTap: false,
   appearance: null,
   fieldKeyboard: 0,
     });
@@ -129,10 +130,10 @@ test('hello carries the version, every command and the state the toolbar drew', 
   assert.deepEqual(h.msgs[0], {
     type: 'hello', bridge: 2,
     commands: ['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw', 'setExpose', 'setPreviewShown', 'setLastUsed', 'reconnect', 'lastUsedStep', 'setSidebar', 'windowStep', 'setWorkQueue', 'windowSwipe'],
-    features: ['profileEcho', 'statusOpen', 'sidebarMode', 'overlayState', 'lastUsedOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue', 'view', 'recentsStrip', 'paneCommand', 'viewWithProfile'],
+    features: ['profileEcho', 'statusOpen', 'sidebarMode', 'overlayState', 'lastUsedOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue', 'view', 'recentsStrip', 'paneCommand', 'viewWithProfile', 'cursorTap'],
     viewProfile: { platform: 'desktop', name: 'default', key: 'desktop-default' },
     state: { copyMode: true, bufferCount: 3, sidebarOpen: true, toolsOpen: false, previewCount: 2, previewHidden: false, link: 'slow', panel: null, statusOpen: false, inputTarget: 'none', exposeOpen: false, workQueueOpen: false, lastUsedOpen: false, sidebarSection: 'all', reconnecting: false },
-    profile: { toolbar: 'full', hostControls: [], insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null, blocked: [], hostInput: false, sidebar: 'saved', pins: 'saved', toolbarPlace: 'terminals', toolbarHidden: false, panelOverlay: false, panelFull: false, hardwareKeyboard: false, twoFingerSwipe: false, tapKeyboard: false, appearance: null, fieldKeyboard: 0 },
+    profile: { toolbar: 'full', hostControls: [], insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null, blocked: [], hostInput: false, sidebar: 'saved', pins: 'saved', toolbarPlace: 'terminals', toolbarHidden: false, panelOverlay: false, panelFull: false, hardwareKeyboard: false, twoFingerSwipe: false, tapKeyboard: false, cursorTap: false, appearance: null, fieldKeyboard: 0 },
     layout: null,
   });
   assert.equal(BRIDGE_VERSION, 2);
@@ -266,7 +267,7 @@ test('with panels injected: profile, showPanel, attach and state.panel go to the
   assert.deepEqual(root.vars, {});
   assert.deepEqual(seen.applied.at(-1).panelRegion, region);
   assert.equal(h.msgs[0].type, 'hello');
-  assert.deepEqual(h.msgs[0].features, ['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue', 'view', 'recentsStrip', 'paneCommand', 'viewWithProfile'], 'hello advertises the panel region (and the later additions)');
+  assert.deepEqual(h.msgs[0].features, ['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue', 'view', 'recentsStrip', 'paneCommand', 'viewWithProfile', 'cursorTap'], 'hello advertises the panel region (and the later additions)');
   assert.equal(h.msgs[0].state.panel, 'none');
   assert.equal(b.command('showPanel', 'sidebar'), true);
   assert.equal(b.command('showPanel', { name: 'expose' }), true);
@@ -454,6 +455,7 @@ const MESSY_APPLIED = {
   hardwareKeyboard: false,
   twoFingerSwipe: false,
   tapKeyboard: false,
+  cursorTap: false,
   appearance: null,
   fieldKeyboard: 0,
 };
@@ -1406,6 +1408,37 @@ test('tapKeyboard: raiseKeyboard is posted only when the profile asks, after hel
   assert.deepEqual(h.msgs.slice(n), [{ type: 'raiseKeyboard' }]);
   b.setProfile({ tapKeyboard: 'yes' });
   assert.equal(b.getProfile().tapKeyboard, false, 'only true turns it on');
+});
+
+test('cursorTap: posted only when the profile asks, after hello; the manager follows the flag; getCursorTarget copies', async () => {
+  const h = recorder();
+  const { manager } = fakePage();
+  const target = { cell: { x: 10, y: 20, width: 8, height: 16 }, rects: [{ x: -8, y: 6, width: 44, height: 44 }], accepting: false };
+  manager.hostCursorTarget = () => target;
+  const b = createHostBridge({ handler: h, schedule: frames().schedule });
+  assert.equal(b.cursorTapRequested(10, 20), false, 'before hello: nothing');
+  b.attach(manager);
+  await tick();
+  assert.ok(h.msgs[0].features.includes('cursorTap'));
+  assert.equal(h.msgs[0].profile.cursorTap, false);
+  assert.equal(manager.cursorTapEnabled, false, 'the manager is told the flag (off)');
+  assert.equal(b.cursorTapRequested(10, 20), false, 'the profile did not ask');
+  b.setProfile({ cursorTap: true });
+  assert.equal(b.getProfile().cursorTap, true);
+  assert.equal(manager.cursorTapEnabled, true, 'the manager is told the flag (on)');
+  const n = h.msgs.length;
+  assert.equal(b.cursorTapRequested(12.5, 300), true);
+  assert.deepEqual(h.msgs.slice(n), [{ type: 'cursorTap', x: 12.5, y: 300 }]);
+  assert.equal(b.cursorTapRequested(NaN, 3), false, 'a point that is no point posts nothing');
+  assert.equal(b.cursorTapRequested('1', 3), false);
+  const got = b.getCursorTarget();
+  assert.deepEqual(got, target);
+  assert.notEqual(got, target, 'a copy, never the page\'s own object');
+  manager.hostCursorTarget = () => { throw new Error('no terminal'); };
+  assert.equal(b.getCursorTarget(), null, 'a failing read is null');
+  b.setProfile({ cursorTap: 'yes' });
+  assert.equal(b.getProfile().cursorTap, false, 'only true turns it on');
+  assert.equal(manager.cursorTapEnabled, false);
 });
 
 test('swipes: windowStep asks the manager for the next or previous window', async () => {

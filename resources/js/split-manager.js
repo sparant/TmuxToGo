@@ -37,6 +37,7 @@
 // One-sidebar illusion: there is a SINGLE <webtmux-sidebar> element, always in the
 // same spot, bound to whichever region is FOCUSED. Clicking a region's terminal
 // focuses it and the shared sidebar re-points to reflect/control that region.
+import { toPage } from './cursor-tap.js';
 import { clipCardPlace } from './clip-card-place.js';
 import { TwoFingerSwipe } from './two-finger-swipe.js';
 import { TerminalUnit, MSG } from './terminal-unit.js';
@@ -3987,6 +3988,29 @@ export class SplitManager {
     const ev = new win.CustomEvent('webtmux-host-raise-keyboard', { cancelable: true });
     win.dispatchEvent(ev);
     return ev.defaultPrevented;
+  }
+
+  // A tap on the cursor's tap target (cursor-tap.js; feature cursorTap): the host raises its
+  // keyboard and shows its edit menu with Paste there. (x, y) is the tap in client
+  // coordinates; the host is told page coordinates. True when the host took it.
+  // `cursorTapEnabled` is set by the bridge from the profile; a plain browser never has it.
+  requestCursorTap(x, y) {
+    const win = globalThis;
+    if (!this.cursorTapEnabled || typeof win.dispatchEvent !== 'function' || typeof win.CustomEvent !== 'function') return false;
+    const sx = Number(win.scrollX) || 0, sy = Number(win.scrollY) || 0;
+    const ev = new win.CustomEvent('webtmux-host-cursor-tap', { cancelable: true,
+      detail: { x: Math.round((x + sx) * 10) / 10, y: Math.round((y + sy) * 10) / 10 } });
+    win.dispatchEvent(ev);
+    return ev.defaultPrevented;
+  }
+
+  // The focused terminal's cursor tap target in page coordinates (cursor-tap.js toPage), or
+  // null: the bridge's getCursorTarget(), what the host's UI tests find the cursor by.
+  hostCursorTarget() {
+    const u = this.focusedUnit;
+    const win = globalThis;
+    const t = typeof u?.cursorTargetNow === 'function' ? u.cursorTargetNow() : null;
+    return toPage(t, Number(win.scrollX) || 0, Number(win.scrollY) || 0);
   }
 
   // The host's answer to a horizontal swipe on the terminal half of a split: step the

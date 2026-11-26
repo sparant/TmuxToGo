@@ -56,6 +56,8 @@ import { probeVerdict, decisionApplies } from './wheel-probe.js';
 import { ownsKeyboard } from './keyboard-owner.js';
 import { bindTerminal } from './host-input.js';
 import { tapRaisesKeyboard } from './tap-keyboard.js';
+import { cursorCell, cursorTarget, inTarget, stillCursorTap } from './cursor-tap.js';
+import { acceptsInput } from './stoplight.js';
 
 // The loading screen (index.html's first-paint block, window.__wtLoader), while it is
 // up: null once the first frame has been drawn, and always outside a browser page.
@@ -754,8 +756,10 @@ export class TerminalUnit {
     // the clipboard in Safari. A hold that never moves selects the word under it.
     // `tap`: this touch is still a tap — one finger that has not moved past the
     // slop and has not become a hold.
+    // `inTarget`: the touch went down on the cursor's tap target (cursor-tap.js; only while
+    // the host asked for cursor taps): a bigger wobble stays a tap and scrolls nothing.
     const hold = { timer: null, x0: 0, y0: 0, active: false, moved: false, tap: false,
-                   lastX: 0, lastY: 0, edgeTimer: null, edgeDir: 0, anchor: null };
+                   lastX: 0, lastY: 0, edgeTimer: null, edgeDir: 0, anchor: null, inTarget: false };
     const cancelHold = () => { clearTimeout(hold.timer); hold.timer = null; };
     const stopEdge = () => { clearInterval(hold.edgeTimer); hold.edgeTimer = null; hold.edgeDir = 0; };
 
@@ -780,6 +784,7 @@ export class TerminalUnit {
       route.cancel();
       untrack();
       hold.tap = false;
+      hold.inTarget = false;
       if (wasHolding) {
         hold.active = false;
         this._touchHolding = false;
@@ -806,6 +811,7 @@ export class TerminalUnit {
       touchBubble.hide();
       hold.x0 = hold.lastX = t.clientX; hold.y0 = hold.lastY = t.clientY;
       hold.active = false; hold.moved = false; hold.tap = true;
+      hold.inTarget = this.manager?.cursorTapEnabled === true && inTarget(this.cursorTargetNow(), t.clientX, t.clientY);
       hold.timer = setTimeout(() => {
         hold.timer = null;
         if (this._touchSelectStart(hold.x0, hold.y0)) {
@@ -867,10 +873,15 @@ export class TerminalUnit {
         }
         return;
       }
-      if (hold.tap && movedPastSlop(hold.x0, hold.y0, t.clientX, t.clientY)) {
+      if (hold.tap && (hold.inTarget ? !stillCursorTap(hold.x0, hold.y0, t.clientX, t.clientY)
+        : movedPastSlop(hold.x0, hold.y0, t.clientX, t.clientY))) {
         hold.tap = false;
         cancelHold();
+        // Past the cursor target's wobble: a real drag, which scrolls from here on.
+        if (hold.inTarget) swipe.start(t.clientY, 1);
       }
+      // A wobble on the cursor's target scrolls nothing (it would enter tmux copy mode).
+      if (hold.inTarget && hold.tap) return;
       if (!swipe.active) return;
       const lines = swipe.move(t.clientY, e.touches.length);
       if (!swipe.active) return;
@@ -895,7 +906,13 @@ export class TerminalUnit {
         // only: the mouse keeps its own behavior). Taking the tap here means the
         // emulated mouse events that follow it are swallowed — they would clear
         // the selection themselves or, with auto+, leave copy mode.
-        if (this._touchTap(e.changedTouches?.[0])) {
+        const ct = e.changedTouches?.[0];
+        if (this._touchTap(ct)) {
+          if (e.cancelable) e.preventDefault();
+          this._suppressMouseUntil = performance.now() + 700;
+        } else if (hold.inTarget && ct && this.manager?.requestCursorTap?.(ct.clientX, ct.clientY)) {
+          // A tap on the cursor (cursor-tap.js): the host raises its keyboard and shows its
+          // edit menu with Paste there. The emulated click is the program's no more.
           if (e.cancelable) e.preventDefault();
           this._suppressMouseUntil = performance.now() + 700;
         } else if (tapRaisesKeyboard({ tap: true, layout: this.layout, trackingMode: this.terminal?.modes?.mouseTrackingMode })) {
@@ -907,6 +924,7 @@ export class TerminalUnit {
       swipe.end();
       cancelHold();
       stopEdge();
+      if (!e || e.touches.length === 0) hold.inTarget = false;
       if (!e || e.touches.length < 2) {
         pan.end(); this._pan?.endPan();
         // The lift ends a swipe (a cancelled touch abandons it).
@@ -1062,6 +1080,32 @@ export class TerminalUnit {
     if (p && (pc < 0 || pr < 0 || pc >= p.width || pr >= p.height)) return true;   // another pane
     this.sendMessage(MSG.TmuxCopyTap, `${pc},${pr}`);
     return true;
+  }
+
+  // The cursor's tap target now (cursor-tap.js), in client coordinates, or null: none while
+  // a selection is up, in copy mode, while the program asked for the mouse (the tap is its
+  // click), or with the cursor off the shown screen. The line to the cursor's right joins
+  // it while the window's stoplight says it accepts input; it ends at the active pane's edge.
+  cursorTargetNow() {
+    const t = this.terminal;
+    if (!t || this.inCopyMode || t.hasSelection?.()) return null;
+    if (!tapRaisesKeyboard({ tap: true, layout: this.layout, trackingMode: t.modes?.mouseTrackingMode })) return null;
+    const el = this._xtermScreen?.();
+    if (!el) return null;
+    const box = el.getBoundingClientRect();
+    const b = t.buffer?.active;
+    let hidden = false;
+    try { hidden = t._core?.coreService?.isCursorHidden === true; } catch (e) { /* no core */ }
+    const cell = cursorCell({ box, cols: t.cols, rows: t.rows, cursorX: b?.cursorX, cursorY: b?.cursorY,
+      baseY: b?.baseY, viewportY: b?.viewportY, hidden });
+    if (!cell) return null;
+    const l = this.layout;
+    const id = l?.activeWindowId;
+    const w = id ? (l.windows || []).find((x) => x.id === id) : null;
+    const working = l?.allWorking && id && Object.prototype.hasOwnProperty.call(l.allWorking, id) ? l.allWorking[id] : (w?.working || '');
+    const p = w && ((w.panes || []).find((x) => x.id === l.activePaneId) || (w.panes || []).find((x) => x.active));
+    const right = p && t.cols ? box.left + ((p.left || 0) + p.width) * (box.width / t.cols) : null;
+    return cursorTarget({ cell, box, accepting: acceptsInput(working), right });
   }
 
   // ---- long-press selection (touch) -------------------------------------------
