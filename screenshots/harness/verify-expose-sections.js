@@ -7,7 +7,7 @@
 //   • the headings are the Work Queue's (same font and colour);
 //   • two captures of dev:build follow dev:build in capture order, one of dev:editor
 //     follows dev:editor;
-//   • a capture of a window that is gone sits in a last "Captures" section;
+//   • a capture of a window that is gone (still shown in a view) sits in a last "Captures" section;
 //   • the type-ahead hides the sections it empties (no empty heading);
 //   • sorted by last access: no sections, the tiles straight in the grid.
 //
@@ -78,7 +78,9 @@ const capsReady = (n) => until(() => mgr((m) => m.exposeItems().filter((e) => e.
   const c1 = await capture(build, 'dev 1: build');
   const c2 = await capture(editor, 'dev 0: editor');
   const c3 = await capture(build, 'dev 1: build (again)');
-  const c4 = await capture(doomed, 'scratch: doomed');
+  // A parked capture of a closed window is dropped (SplitManager._pruneMarks); one a view
+  // still shows stays, so this one is shown in the focused view.
+  const c4 = await mgr((m, id) => m.openReader({ windowId: id, title: 'scratch: doomed' })?.id, doomed);
   await capsReady(4);
   tmux('kill-window', '-t', doomed);
   await until(() => mgr((m, id) => m.captureCache.all('session').some((e) => e.windowId === id), doomed), (v) => !v);
