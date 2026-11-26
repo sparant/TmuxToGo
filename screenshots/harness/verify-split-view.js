@@ -349,21 +349,35 @@ async function main() {
   await page.mouse.move(800, 880);
   await sleep(500);
 
-  // ---- 5b. ⌃⌥L counts view switches and focuses the view holding a window ----------
+  // ---- 5b. a click into another view is no visit; ⌃⌥L flips the switches -----------
+  // (item 188, user 2026-11-26: moving the focus between views never enters the Last
+  // used history, only switching which window a view shows does.)
+  const recency = () => mgr((m) => [...m.captureCache.accessed.entries()].sort((x, y) => y[1] - x[1]).map((e) => e[0]).join(' '));
+  const r5 = await recency();
   await clickView(1);
   const p5d = await panes();
-  await tapMru();
-  check('⌃⌥L after switching views goes back to the previous view', (await focusedIdx()) === 0, `focused ${await focusedIdx()}`);
-  check('…without changing any view\'s window', JSON.stringify(await panes()) === JSON.stringify(p5d), `${p5d.join(' ')} -> ${(await panes()).join(' ')}`);
-  await tapMru();
-  check('…and again flips back', (await focusedIdx()) === 1, `focused ${await focusedIdx()}`);
-  const fresh5 = await visitFresh();
+  check('a click into another view records no visit', (await recency()) === r5 && (await focusedIdx()) === 1, `${r5} -> ${await recency()}`);
+  // In view 1: a switch away from its window and back, then a fresh window: the history
+  // reads fresh, view 1's window, … — ⌃⌥L goes to view 1's window, in view 1.
+  const w1 = p5d[1];
+  const away = await visitFresh();
   await sleep(600);
+  await mgr(async (m, id) => {
+    const pl = (m._placements || []).find((x) => x.id === id);
+    m.goToWindow(id, pl?.session || '');
+    for (let i = 0; i < 30 && m.focusedUnit?.layout?.activeWindowId !== id; i++) await new Promise((r) => setTimeout(r, 200));
+  }, w1);
+  await sleep(1600);
+  const fresh5 = await visitFresh();
+  await sleep(1600);
   await tapMru();
   const p5e = await panes();
-  check('a window no view shows still loads into the focused view',
-    !!fresh5 && p5e[1] === p5d[1] && p5e[0] === p5d[0] && p5e[2] === p5d[2] && (await focusedIdx()) === 1,
+  check('a window no view shows still loads into the focused view (⌃⌥L back to view 1\'s window)',
+    !!away && !!fresh5 && p5e[1] === w1 && p5e[0] === p5d[0] && p5e[2] === p5d[2] && (await focusedIdx()) === 1,
     `${fresh5} ${p5d.join(' ')} -> ${p5e.join(' ')}`);
+  await tapMru();
+  check('…and again flips to the fresh window, in the same view', (await panes())[1] === fresh5 && (await focusedIdx()) === 1, (await panes()).join(' '));
+  await tapMru();
 
   // ---- 6. drop a tab on a view ---------------------------------------------------
   const tabs = await mgr((m) => (m.toolbar.recent || []).map((e) => e.id));

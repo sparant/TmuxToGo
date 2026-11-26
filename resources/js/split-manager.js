@@ -5409,10 +5409,11 @@ export class SplitManager {
   // capturing. See mru-order.js.
   //
   // Windows other views show are stops on the walk too, and landing on one moves the
-  // FOCUS to that view rather than pulling the window into this one: focusing a view
-  // is an access (focus() notes it), so "last" after switching views is the view you
-  // came from, and the chord flips between them like tmux's last-pane. Anything not on
-  // screen loads into the view the walk started in (c.unit), which takes the focus back.
+  // FOCUS to that view rather than pulling the window into this one. Moving the focus
+  // between views is no visit (item 188: focus() records only what a view shows that is
+  // not yet a visit of it), so the walk is the windows the views were switched between.
+  // Anything not on screen loads into the view the walk started in (c.unit), which takes
+  // the focus back.
   //
   // `keep` (the host's quick flip, hostLastUsedStep): a filter on the stops after the
   // first, applied when a walk starts. Answers false when there is nowhere to go.
