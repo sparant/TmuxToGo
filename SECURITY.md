@@ -1,0 +1,178 @@
+# Security
+
+This file is for people reviewing webtmux and the webtmux iPhone app before
+trusting them with an SSH login. The iPhone app is a thin wrapper: everything
+that touches SSH, keys or the host lives in this repository, where it can be
+read and tested, and the app carries a pinned, unmodified copy of it.
+
+Report a vulnerability privately to the maintainer (GitHub: open a private
+security advisory on this repository) rather than in a public issue.
+
+## Where the code is
+
+| What | Path in this repository |
+| --- | --- |
+| SSH transport for the iPhone app (golang.org/x/crypto/ssh): host-key pinning and trust on first use, keepalives, sessions, port and Unix-socket forwarding | `pkg/launch/sshx/sshx.go` |
+| Client key generation (ed25519 from `crypto/rand`) and key parsing | `pkg/launch/sshx/keys.go` |
+| In-process SSH server the transport is tested against | `pkg/launch/sshx/sshtest/` |
+| The launcher: probe, install of webtmux on the host, start or adopt, tunnel, supervision, reconnect ladder | `pkg/launch/` |
+| One-time browser login and session cookie | `pkg/launchauth/` |
+| Connection diagnostics log, with the redaction applied to every line | `pkg/launch/connlog/` |
+| Shell integrations (bash, Claude Code hooks) installed on request, and the JSON the app gets back | `pkg/integrations/`, `integrations/` |
+| The desktop launcher, over the system `ssh` binary instead | `webtmux-launch/`, `pkg/launch/transport.go` |
+
+The app's own Go code (in the app repository, `go/mobile`) is gomobile glue:
+it turns the calls above into functions Swift can call and passes events back.
+It holds no SSH, key or install logic of its own.
+
+## Threat model
+
+What is protected:
+
+- The SSH client key. It is made on the phone and never leaves it. Only its
+  public half is shown, for the person to add to the host's `authorized_keys`.
+- The host's identity. The first connect to a server shows the host key's
+  SHA-256 fingerprint and connects only if the person accepts it; the key is
+  then pinned for that server. A later connect whose host key differs from the
+  pin fails (`sshx.HostKeyMismatchError`) and is never re-pinned silently. The
+  pin is forgotten only when the person forgets it or edits the server's host
+  or port.
+- The web sign-in password (for a webtmux that uses HTTP basic or digest
+  auth) and the launcher's per-server login key (see below).
+- The terminal. Its content and what the person types are never written to
+  any log.
+
+What webtmux trusts:
+
+- The host the person connects to, once its key is accepted. The person's
+  account there runs webtmux and tmux; anything on that host with the same
+  account can already reach the terminal, so the app does not try to defend
+  against it.
+- The network is not trusted. Everything goes inside the SSH connection; on
+  the phone the page is served from a listener on `127.0.0.1` only.
+
+Known limits:
+
+- Another app on the same phone can connect to the `127.0.0.1` port while a
+  connection is up. What it reaches is webtmux's own sign-in: without the
+  one-time login token or the session cookie (both held only by the app's web
+  view) it gets no terminal.
+- Trust on first use: a first connect over a network an attacker controls is
+  only as safe as the person's check of the fingerprint.
+- A compromised host controls the page the app shows. The page-to-app bridge
+  below is built so that such a page still cannot reach the phone's secrets or
+  steer the SSH connection anywhere.
+
+## What the app stores, and where
+
+| Item | Where | Protection |
+| --- | --- | --- |
+| SSH client private key (OpenSSH PEM, ed25519) | Keychain, generic password, service `com.sparant.webtmux`, account `ssh-client-key` | `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`: readable after the first unlock since boot, never synced to iCloud, never restored to another device |
+| Web sign-in user name and password, one per server | Keychain, same service, account `web-basic-auth.<server id>` | same |
+| Saved servers: name, host, port, user, local port, pinned host key | UserDefaults (`targets.v1`) | app sandbox; no secret (a host key is public) |
+| Launcher state per server, including the login key that signs webtmux's one-time login tokens and session cookies (`auth_key`) | a 0600 file under the app's Application Support directory (`pkg/launch/config.go`) | app sandbox with iOS's default data protection; not in the Keychain |
+| Downloaded webtmux releases and their pinned checksums | the app's Caches directory | app sandbox; checked by sha256 before every install |
+| Connection diagnostics log | in memory (newest 2000 events, 30 minutes); written to the host, in `~/.local/state/webtmux/client-logs/`, after a connect when the person has it on | `connlog.Clean` strips login lines, tokens and PEM blocks from every line; callers never pass typed text, keys, passwords or terminal content |
+
+The private key and the password are read from the Keychain only to start a
+connection (the key) or to answer an HTTP auth challenge from the page's own
+`127.0.0.1` origin (the password). Neither is logged, sent to the page or put
+on any command line.
+
+## The page-to-app bridge
+
+The app shows the webtmux page in a web view. The page can post messages to
+the app on two script-message channels, and to nothing else: `webtmuxHost`
+(the host bridge, documented in README.md § Host bridge) and `wtios` (a socket
+and viewport watcher the app itself injects). Every message is a JSON
+dictionary; the app reads only the fields named below and ignores any other
+type.
+
+None of these messages reaches the Keychain, the SSH key, the host key pin,
+the saved servers or the Go session's configuration, and none carries a host,
+command or credential to the SSH side. The only effect any of them has on the
+connection is the one listed for `socketClosed`, `helloResult`, `checkResult`,
+`reconnectResult` and the `wtios` socket events: they feed the reconnect
+ladder, which can make the app check or rebuild the existing connection to the
+same server with the same pinned key — the same thing a network change does.
+
+The app's unit test `BridgeMessagesTests` pins these two lists against the app's
+source and against this file: adding a message type to the app without adding
+it here fails the test.
+
+Accepted on `webtmuxHost`:
+
+<!-- bridge-messages:webtmuxHost -->
+| Message | What the app does with it |
+| --- | --- |
+| `hello` | Records the page's bridge version, commands, features and state; sends the page its layout profile |
+| `settings` | Adopts the page's settings registry, to draw the app's own Settings screens |
+| `openSettings` | Opens the app's Settings at a group |
+| `find` | Opens the app's find field |
+| `peek` | Shows a short note for a known tag |
+| `swipe` | A two-finger swipe direction, handled like the app's own swipe |
+| `raiseKeyboard` | Raises the keyboard |
+| `cursorTap` | A tap at a point on the terminal's cursor |
+| `exposeFilter` | Opens the app's Exposé filter field |
+| `paste` | Text the person pasted in the page, into the app's compose field (not sent anywhere else) |
+| `state` | The page's state (panel, input target, link, ...), for the app's view |
+| `profile` | The page's echo of the layout profile it applied |
+| `focusView` | Brings another view's window forward |
+| `intent` | A tap that would change a panel, for the app to decide |
+| `theme` | The page's colours |
+| `ready` | The terminal is drawn: the loading cover goes |
+| `loading` | The page's loading screen is up, with its background colour |
+| `helloResult` | Answer to the reconnect ladder's hello check |
+| `checkResult` | Answer to the reconnect ladder's socket check |
+| `reconnectResult` | Answer to the reconnect ladder's socket rebuild |
+| `socketClosed` | A terminal socket closed: a reconnect-ladder event |
+<!-- /bridge-messages -->
+
+Accepted on `wtios` (field `ev`):
+
+<!-- bridge-messages:wtios -->
+| Event | What the app does with it |
+| --- | --- |
+| `viewport` | The page's viewport size after a resize, for layout |
+| `open` | A terminal socket opened: counted for the reconnect ladder |
+| `close` | A terminal socket closed: a reconnect-ladder event unless the page closed it itself |
+<!-- /bridge-messages -->
+
+In the other direction the app calls the page's `window.webtmuxHost`
+functions (profile, view, commands, settings, reading the copy buffers or the
+visible text for the compose field); those carry layout and terminal-input
+data only.
+
+## Installing webtmux on the host over SSH
+
+When the host has no webtmux, the launcher installs one over the same SSH
+connection (`pkg/launch/deploy.go`, `source.go`, `bundle.go`):
+
+- The binary for the host's platform comes from the app's bundle (developer
+  builds carry webtmux built from the pinned commit, with a manifest of sha256
+  sums) or, otherwise, from the pinned webtmux GitHub release, checked against
+  the release's `SHA256SUMS`. A release whose files no longer match the sums
+  the launcher saw the first time is refused as republished.
+- The install path on the host is named after the binary's sha256
+  (`~/.cache/webtmux/webtmux-<sha256[:12]>`); the host checks the sum again
+  after the transfer and deletes a file that does not match.
+- webtmux is started under the person's own account. The per-server login key
+  goes to it on the SSH session's stdin, never on a command line; webtmux
+  listens on a Unix socket in a 0700 directory (or `127.0.0.1` where the SSH
+  server refuses socket forwarding) and only the session cookie bought with a
+  one-time login token opens it.
+- Installing tmux, when the person asks, runs the host's package manager; a
+  sudo password, when one is needed, goes to `sudo -S` on stdin and nowhere
+  else (`pkg/launch/install.go`).
+
+## Each app release names its webtmux commit
+
+The app repository's `WEBTMUX_PIN` file names the webtmux commit every build
+uses. `scripts/export-webtmux.sh` copies that commit's `pkg/launch`,
+`pkg/launchauth`, `pkg/integrations`, `integrations/`, `go.mod`, `LICENSE` and
+this file into the app's `go/third_party/webtmux`, records the commit in
+`EXPORTED_FROM`, and refuses to overwrite a copy that was edited by hand
+(`--check` verifies the copy against a fresh export). The bundled webtmux
+binaries and the page are built from the same commit, and a test keeps the
+commit the app reports in its connection log equal to `WEBTMUX_PIN`. To review
+a release, check out the webtmux commit its `WEBTMUX_PIN` names.
