@@ -3823,6 +3823,7 @@ export class SplitManager {
   // Drawn while the field is up: the field is what says "a find is going on".
   // Closed (×, or Esc back to a normal-mode prompt), the marks go with it.
   syncActiveFind() {
+    this._syncScreenFind();
     const f = this.find;
     const visible = this._findShown;
     const u = this.focusedUnit;
@@ -3926,13 +3927,13 @@ export class SplitManager {
   // What the find searches now (scrollback-find.js findScopeOf, worklist item 164): a host's
   // find on a live window, its screen; a reader, its whole capture; the page's own field, the
   // live pane's whole history.
-  get _findScope() { return findScopeOf({ reader: !!this.findReader, host: !!this._hostFind }); }
+  get _findScope() { return findScopeOf({ reader: !!this.findReader }); }
 
-  // The focused live terminal shows its Capture pill while a host's find searches its screen
-  // (capture-button.js): the way to the whole scrollback. Every other terminal shows it only
-  // in copy mode.
+  // The focused live terminal shows its Capture pill, reading "Find in scrollback", while a find
+  // searches its screen (capture-button.js): the way to the whole scrollback. Every other
+  // terminal shows it only in copy mode.
   _syncScreenFind() {
-    const on = this._findScope === FIND_SCOPE_SCREEN ? this.focusedUnit : null;
+    const on = this._findShown && this._findScope === FIND_SCOPE_SCREEN ? this.focusedUnit : null;
     for (const u of this.units || []) {
       const want = u === on;
       if (!!u.screenFind !== want) { u.screenFind = want; u._capture?.render(); }
@@ -4143,7 +4144,7 @@ export class SplitManager {
       open: !!this._hostFind,
       // 'screen' (a live window: what is on screen) or 'scrollback' (a reader's whole capture):
       // what the host's field says it searches (item 164).
-      scope: findScopeOf({ reader: !!this.findReader, host: true }),
+      scope: findScopeOf({ reader: !!this.findReader }),
       query: f.query,
       caseSensitive: f.caseSensitive,
       regex: f.regex,

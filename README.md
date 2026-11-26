@@ -2410,8 +2410,15 @@ entry points in `split-manager.js` (`hostFindOpen`, `hostFindSet`, `hostFindStep
   host-driven find is open.
 - *The Capture pill* (floating over a live pane in copy mode, and over the focused pane while
   a host-driven find searches its screen) captures the window's whole buffer into a reader,
-  focuses it, and asks the host for its find (the `find` message): the find then searches the
+  focuses it, and asks the host for its find (the `find` message; it reads "Find in scrollback"
+  while a find is open): the find then searches the
   capture (`scope` turns to `scrollback`), keeping a query already typed.
+- *`peek` message.* Where the host draws the sidebar's button the sidebar does not slide out by
+  itself when something lands in it (a capture taken, a mark added); the page posts
+  `{ "type": "peek", "tag": "buffer captured" | "marked" }` instead, and the host says so briefly.
+- *The page's own find field* follows the same rule: on a live pane it searches the screen ("Find
+  on screen"), in a reader the whole capture; while the field is up the Capture pill reads "Find in
+  scrollback".
 - *Focus.* While a host-driven find is open nothing of the page keeps the DOM focus
   (`findOpen` blurs it): the host's field has the keyboard, and the page never bids for it.
 - *`state.find`*: `{ "open": true, "scope": "screen", "query": "make", "caseSensitive": false, "regex": false,
