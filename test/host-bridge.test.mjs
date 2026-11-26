@@ -552,6 +552,34 @@ test('with the panel host: hello and the profile message carry the layout the pa
   assert.deepEqual(h.msgs[0].features, [...FEATURES]);
 });
 
+test('a relayout for a resize echoes the new viewport once, marked viewport, acknowledging nothing new', async () => {
+  const h = recorder();
+  const { manager } = fakePage();
+  const win = hostWin(466, 642);
+  const listeners = {};
+  win.addEventListener = (t, fn) => { (listeners[t] ||= []).push(fn); };
+  const fire = (t) => { for (const fn of listeners[t] || []) fn({}); };
+  const b = createHostBridge({ handler: h, schedule: frames().schedule, panels: createPanelHost({ win }) });
+  b.attach(manager);
+  await tick();
+  b.setProfile({ toolbar: 'recents' });
+  const n = h.msgs.length;
+  assert.deepEqual(h.msgs.at(-1).layout.viewport, { width: 466, height: 642 });
+  fire('resize');                                          // the same size: nothing to tell
+  assert.equal(h.msgs.length, n);
+  win.innerHeight = 678;                                   // the web view grew (hello's placement)
+  fire('resize');
+  const m = h.msgs.at(-1);
+  assert.equal(h.msgs.length, n + 1);
+  assert.equal(m.type, 'profile');
+  assert.equal(m.reason, 'viewport');
+  assert.equal(m.rev, undefined, 'no view applied: no rev');
+  assert.deepEqual(m.layout.viewport, { width: 466, height: 678 });
+  assert.deepEqual(m.profile, b.getProfile(), 'the profile already applied');
+  fire('resize');
+  assert.equal(h.msgs.length, n + 1, 'once per viewport');
+});
+
 // ---- statusOpen (feature statusOpen) ---------------------------------------------
 
 test('state.statusOpen follows the status menu by every route, coalesced and never repeated', async () => {

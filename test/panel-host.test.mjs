@@ -201,6 +201,37 @@ test('a viewport resize recomputes the layout with insets alone (no region, no b
   assert.equal(ph.echo.toolbar.width, 466);
 });
 
+test('the layout viewport (the root\'s client size) wins over a stale inner size', () => {
+  // iOS WebKit after a rotation (the app's w4-vp-ui4): resize fired with innerWidth still the
+  // portrait width while the root was already laid out at the landscape size.
+  const { win } = fakeWin(466, 678);
+  const ph = createPanelHost({ win });
+  ph.apply({ ...NONE, insets: { top: 0, right: 0, bottom: 34, left: 84 } });
+  win.innerWidth = 466; win.innerHeight = 466;
+  win.document.documentElement.clientWidth = 678;
+  win.document.documentElement.clientHeight = 466;
+  win.fire('resize');
+  assert.deepEqual(ph.echo.viewport, { width: 678, height: 466 });
+  assert.equal(ph.echo.terminal.width, 678 - 84);
+});
+
+test('the visual viewport\'s resize relayouts too and tells the bridge', () => {
+  const { win } = fakeWin(466, 642);
+  const vvListeners = [];
+  win.visualViewport = { addEventListener: (t, fn) => { if (t === 'resize') vvListeners.push(fn); } };
+  const ph = createPanelHost({ win });
+  let told = 0;
+  ph.onResized = () => { told++; };
+  ph.apply({ ...NONE, insets: { top: 0, right: 84, bottom: 34, left: 0 } });
+  assert.deepEqual(ph.echo.viewport, { width: 466, height: 642 });
+  win.innerHeight = 678;
+  for (const fn of vvListeners) fn({});
+  assert.deepEqual(ph.echo.viewport, { width: 466, height: 678 });
+  assert.equal(told, 1);
+  win.fire('resize');
+  assert.equal(told, 2);
+});
+
 test('without a profile a resize does nothing', () => {
   const { win, vars } = fakeWin(382, 678);
   createPanelHost({ win });
