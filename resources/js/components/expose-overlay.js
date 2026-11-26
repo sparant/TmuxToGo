@@ -1314,6 +1314,20 @@ class WebtmuxExpose extends LitElement {
     return [...out, ...rest];
   }
 
+  // The tiles in the order this overlay lists them, for the host's arrows and the two-finger
+  // swipe (worklist item 191, swipe-order.js): `queue` the Work Queue's groups in order, else
+  // Exposé's sort as it is (by session in its sections, or by last access), narrowed by the
+  // work-status filter as the grid is. The type-ahead filter is a search, not an order: left out.
+  // Works whether the overlay is open or not.
+  stepEntries(queue = false) {
+    const all = this.cache ? this.cache.all(this._sort) : [];
+    if (queue) return queueEntries(all, this._working, this._queueShown);
+    if (this._statusFilter !== 'all') {
+      return all.filter((e) => matchesStatus(this._working.get(e.windowId) || '', this._statusFilter));
+    }
+    return this._sort !== 'recent' ? sectionEntries(all, this._items(), all) : all;
+  }
+
   // The tiles for view items that are not windows: { item, windowId: item id,
   // sessionName: '', index: glyph, name, cols, rows, lines, recency }.
   _items() {

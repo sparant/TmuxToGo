@@ -947,7 +947,7 @@ export class TerminalUnit {
         // The lift ends a swipe (a cancelled touch abandons it).
         const r = swiper.end(swipeSize());
         if (r && e && e.type === 'touchend' && swipesOn()) {
-          if (r.axis === 'v') this._swipeFeedEnd(r);
+          if (r.axis === 'v') { this._swipeFeedEnd(r); if (r.steps) this.manager?.swipeStepped?.(this); }
           else if (r.steps) this.manager?.requestSwipe?.(r.dir, 'terminal');
         } else this._swipeAbort();
       }
@@ -1320,8 +1320,8 @@ export class TerminalUnit {
   _swipeFeedMove(r) {
     let f = this._sf;
     if (!f) {
-      const windows = this.layout?.windows || [];
-      const start = windows.findIndex((w) => w.id === this.layout?.activeWindowId);
+      // The windows in the order the host named (item 191, SplitManager.swipeFeed), else tmux's.
+      const { windows, start } = this._feedList();
       if (start < 0) { this._sf = { none: true }; return; }
       f = this._sf = { none: false, strip: new SwipeStrip({ host: this.terminalEl, windows, cache: this.captureCache, live: this.terminal, start }), began: false, timer: null };
     }
@@ -1353,8 +1353,30 @@ export class TerminalUnit {
   _swipeCommit(f, idx) {
     if (this._sf !== f) return;
     this._sf = null;
-    const id = f.strip.windows[idx]?.id;
-    if (id && idx !== f.strip.start) this.selectWindow(id, { feed: true });   // paints its capture at once
+    const w = f.strip.windows[idx];
+    const id = w?.id;
+    // A stop of the host's order may be in another session (item 191): the manager hops there.
+    if (id && idx !== f.strip.start) {
+      if (typeof this.manager?.feedSelect === 'function') this.manager.feedSelect(this, w);
+      else this.selectWindow(id, { feed: true });   // paints its capture at once
+    }
+    f.strip.destroy();
+  }
+
+  // The feed's windows and where this view's window is in them: the host's order (item 191,
+  // SplitManager.swipeFeed), or tmux's order in this session.
+  _feedList() {
+    if (typeof this.manager?.swipeFeed === 'function') return this.manager.swipeFeed(this);
+    const windows = this.layout?.windows || [];
+    return { windows, start: windows.findIndex((w) => w.id === this.layout?.activeWindowId) };
+  }
+
+  // Drop the feed's strip where it is, committing nothing (the host's Go back, item 191).
+  dropFeed() {
+    const f = this._sf;
+    this._sf = null;
+    if (!f || f.none) return;
+    clearTimeout(f.timer);
     f.strip.destroy();
   }
 
@@ -1385,9 +1407,9 @@ export class TerminalUnit {
   // at an end it bounces (as stepWindow) and answers false.
   swipeWindow(delta) {
     if (!this._sf || this._sf.none) {
-      const { ids, from } = feedStart(this.layout?.windows, this.layout?.activeWindowId);
-      if (from < 0) return false;
-      if (feedTarget(ids.length, from, Math.sign(delta)).bounced) { this._swipeBounceOnce(delta); return false; }
+      const { windows, start } = this._feedList();
+      if (start < 0) return false;
+      if (feedTarget(windows.length, start, Math.sign(delta)).bounced) { this._swipeBounceOnce(delta); return false; }
     }
     this._swipeFeedMove({ travel: 0 });
     const f = this._sf;

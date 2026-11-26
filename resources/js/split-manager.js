@@ -114,6 +114,7 @@ import { SOURCE, syncGlows } from './preview-glow.js';
 import { installPreviewDismiss } from './preview-dismiss.js';
 import { pointerOrigin } from './pointer-origin.js';
 import { bindDoubleTap } from './double-tap.js';
+import { normalizeSwipeOrder, swipeStops, stripStops, runFor } from './swipe-order.js';
 import {
   OTHER_SECTION, INITIAL_OTHER, isSwapPick, nextOtherState, otherPlacement, keyboardInsetUp, otherStartWindow, storedOther, normalizeOtherArgs,
   closeViewCommand,
@@ -4045,6 +4046,98 @@ export class SplitManager {
     if (dir !== 'next' && dir !== 'prev') return false;
     const u = this.focusedUnit;
     return typeof u?.swipeWindow === 'function' && u.swipeWindow(dir === 'next' ? 1 : -1) === true;
+  }
+
+  // ---- the swipe order (worklist item 191) ------------------------------------------
+  //
+  // The host's description names the order the arrows and the vertical two-finger swipe step in
+  // (view.swipeOrder: the selector panel the person used last). Without a host that names one,
+  // the feed walks tmux's order as before and keeps no run.
+
+  // The order the host's view named, null without one (host-bridge.js applyView).
+  setSwipeOrder(order) {
+    const o = normalizeSwipeOrder(order);
+    if (o === this.swipeOrder) return;
+    this.swipeOrder = o;
+    // A new order ends the run: the next step takes its list afresh, from the window then shown.
+    this._swipeRun = null;
+  }
+
+  // The stops for the order now, from what this page holds (swipe-order.js swipeStops).
+  _swipeSources(unit) {
+    const session = this.logicalSession(unit);
+    const src = { session, windows: unit?.layout?.windows || [] };
+    const o = this.swipeOrder;
+    if (o === 'expose' || o === 'workQueue') {
+      src[o] = typeof this.expose?.stepEntries === 'function'
+        ? this.expose.stepEntries(o === 'workQueue') : this.captureCache.all('session');
+    } else if (o === 'pinned') {
+      src.pinned = typeof this.pip?.pinnedOrder === 'function' ? this.pip.pinnedOrder() : [];
+    } else if (o === 'lastUsed') {
+      src.lastUsed = this.lastUsedWindows();
+    }
+    return src;
+  }
+
+  // The feed's windows for `unit` and where its window is in them: { windows, start }. In tmux's
+  // order without a host's order; with one, the run's stops (taken at its first step and kept
+  // until the host ends the run, swipeRunEnd, or names another order).
+  swipeFeed(unit) {
+    const current = { id: unit?.layout?.activeWindowId || '', session: this.logicalSession(unit) };
+    if (!this.swipeOrder || unit !== this.focusedUnit) {
+      const windows = unit?.layout?.windows || [];
+      return { windows, start: windows.findIndex((w) => w.id === current.id) };
+    }
+    const fresh = () => swipeStops(this.swipeOrder, this._swipeSources(unit), current.id);
+    this._swipeRun = runFor(this._swipeRun, this.swipeOrder, current, fresh);
+    const live = unit.layout?.windows || [];
+    const { list, start } = stripStops(this._swipeRun.stops, current);
+    // Names from the live list where the stop has none (a pinned id).
+    const windows = list.map((s) => ({ ...s, name: s.name || live.find((w) => w.id === s.id)?.name || '' }));
+    return { windows, start };
+  }
+
+  // The feed settled on `stop` ({ id, session }): it is shown in `unit` as the feed shows a
+  // window (no visit until the pane is tapped into, item 188). A stop of another session hops the
+  // pane there first.
+  feedSelect(unit, stop) {
+    if (!unit || !stop?.id) return;
+    const session = this.logicalSession(unit);
+    if (!stop.session || stop.session === session) {
+      unit.selectWindow(stop.id, { feed: true });
+      return;
+    }
+    unit._suppressAccessIds?.add(stop.id);
+    this._placeWindowIn(unit, stop.id, stop.session);
+  }
+
+  // The host's Go back (bridge command windowSwipeBack, item 191): the focused terminal returns to
+  // the window it showed before this run's first step, and the run ends. A strip still moving is
+  // dropped first. False with no run, or when it is there already.
+  hostSwipeBack() {
+    const run = this._swipeRun;
+    this._swipeRun = null;
+    const u = this.focusedUnit;
+    if (!run?.origin?.id || !u) return false;
+    if (typeof u.dropFeed === 'function') u.dropFeed();
+    if (u.layout?.activeWindowId === run.origin.id && (!run.origin.session || run.origin.session === this.logicalSession(u))) return false;
+    this.goToWindowIn(u, run.origin.id, run.origin.session);
+    return true;
+  }
+
+  // The host's stepping is over (bridge command swipeRunEnd, item 191): the next step starts a
+  // new run. True.
+  hostSwipeRunEnd() {
+    this._swipeRun = null;
+    return true;
+  }
+
+  // A vertical two-finger swipe moved the focused terminal's feed: the host shows its stepping
+  // items (bridge swipeStepRequested, feature swipeOrder).
+  swipeStepped(unit) {
+    const win = globalThis;
+    if (unit !== this.focusedUnit || typeof win.dispatchEvent !== 'function' || typeof win.CustomEvent !== 'function') return;
+    win.dispatchEvent(new win.CustomEvent('webtmux-host-swipe-step'));
   }
 
   // Is the touch on a panel: inside the host's panel region (the other half of a split), on

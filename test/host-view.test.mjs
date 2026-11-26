@@ -352,3 +352,29 @@ test('item 177: a pick that closes the Windows list, then find, keeps it closed'
   app.keyboard = true; app.write();   // Find in window: the keyboard comes up, a new view
   assert.equal(m.sidebar.collapsed, true, 'find never brings the Windows panel back');
 });
+
+// ---- item 191: the swipe order the host names, its Go back and the run's end --------
+test('swipeOrder: the view names the order to the manager; an unknown one is ignored; the commands reach it', async () => {
+  const { b, h, f, manager } = make();
+  const got = [];
+  manager.setSwipeOrder = (o) => got.push(o);
+  let back = 0, ended = 0;
+  manager.hostSwipeBack = () => { back += 1; return true; };
+  manager.hostSwipeRunEnd = () => { ended += 1; return true; };
+  await flush(f);
+  assert.ok(h.msgs.find((m) => m.type === 'hello').features.includes('swipeOrder'));
+  b.view({ rev: 1, panels: panels({}), swipeOrder: 'lastUsed' });
+  b.view({ rev: 2, panels: panels({}), swipeOrder: 'sideways' });
+  b.view({ rev: 3, panels: panels({}), swipeOrder: 'expose' });
+  assert.deepEqual(got, ['lastUsed', 'expose'], 'each view names it; an unknown order changes nothing');
+  assert.equal(b.command('windowSwipeBack'), true);
+  assert.equal(b.command('swipeRunEnd'), true);
+  assert.deepEqual([back, ended], [1, 1]);
+});
+
+test('swipeStep: a vertical swipe that stepped is posted to the host once hello has gone', async () => {
+  const { b, h, f } = make();
+  await flush(f);
+  assert.equal(b.swipeStepRequested(), true);
+  assert.deepEqual(h.msgs.filter((m) => m.type === 'swipeStep'), [{ type: 'swipeStep' }]);
+});

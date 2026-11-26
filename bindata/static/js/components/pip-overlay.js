@@ -821,6 +821,9 @@ export class WebtmuxPip extends LitElement {
   windowIds() { return this._drawn ? this._wins.map((w) => w.windowId) : []; }
   // Every window in the set, drawn or tucked away (the sidebar's pins).
   allWindowIds() { return this._wins.map((w) => w.windowId); }
+  // The pinned windows in their pinned order, drawn or not (worklist item 191: the host's arrows
+  // and the two-finger swipe step in it once Pinned was the panel used last).
+  pinnedOrder() { return this._wins.map((w) => ({ id: w.windowId, session: w.session || '', name: w.name || '' })); }
 
   // The pinned windows whose tile is ON SCREEN right now (pins-visible.js): the ones
   // the recents strip leaves out. The bar and each corner box are measured as drawn.
