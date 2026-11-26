@@ -126,6 +126,19 @@ test('outbox: keys kept while down go once each, in order, never twice; bounded'
   assert.equal(o.size, 2);
 });
 
+test('outbox: a terminal reply made while the socket is down is never kept; the keys are (w4-full-ui)', () => {
+  // The host's reconnect reopened the socket while xterm still had the old client's device
+  // attributes query to parse: its reply and a key typed meanwhile both wait for the new socket.
+  const o = createOutbox();
+  assert.equal(o.push('\x1b[>0;276;0c', { reply: true }), false);
+  assert.equal(o.push('e'), true);
+  assert.equal(o.push('\x1b[?1;2c', { reply: true }), false);
+  assert.equal(o.push('\x1b[A'), true);   // an arrow key is a key, whatever it looks like
+  const sent = [];
+  o.flush((p) => { sent.push(p); });   // the new socket opened
+  assert.deepEqual(sent, ['e', '\x1b[A']);
+});
+
 test('driven mode is a flag the host sets; socket-closed listeners hear it and one that throws is harmless', () => {
   assert.equal(isDriven(), false);
   setDriven(true); assert.equal(isDriven(), true);

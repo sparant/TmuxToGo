@@ -679,7 +679,16 @@ export class TerminalUnit {
     this.terminal.onCursorMove(() => { if (this._pan?.larger) this._pan.render(); });
     this.terminal.onResize(() => this._pan?.render());
 
+    // xterm fires onUserInput just before onData for what the person (or the host's input)
+    // typed, and not for its own replies to the server's queries: those are marked, so a
+    // reply is never kept across a socket reopen (link-driven.js createOutbox).
+    this._userInputNext = false;
+    const core = this.terminal._core?.coreService;
+    const tellsUserInput = typeof core?.onUserInput === 'function';
+    if (tellsUserInput) core.onUserInput(() => { this._userInputNext = true; });
     this.terminal.onData((data) => {
+      const reply = tellsUserInput && !this._userInputNext;
+      this._userInputNext = false;
       // While a hover preview borrows this terminal, the screen shows ANOTHER
       // window but keyboard focus (and this handler) still belong to the region's
       // real, hidden one. Sending would type into a window the user can't see —
@@ -693,8 +702,8 @@ export class TerminalUnit {
       // In copy mode a keystroke is ambiguous: a command, or someone typing at a
       // pane they forgot was scrolled up. The arbiter decides (see copy-mode.js) and
       // owns the send when it takes the keys.
-      if (this.inCopyMode && this._copyArbiter.handle(data)) return;
-      this.sendInput(data);
+      if (!reply && this.inCopyMode && this._copyArbiter.handle(data)) return;
+      this.sendInput(data, { reply });
     });
 
     // Drag handles at the ends of a selection (selection-handles.js).
@@ -2730,7 +2739,7 @@ export class TerminalUnit {
   // dropped keystroke or resize is corrected by the next one — but the shared
   // StateStore cannot: a persisted change handed to a closed socket is simply gone,
   // and the store has to know to keep holding it rather than mark it written.
-  sendMessage(type, payload = '') {
+  sendMessage(type, payload = '', { reply = false } = {}) {
     // A size still settling goes first, so tmux has it before what follows.
     if (type !== MSG.ResizeTerminal) this._resizeSettle?.flush();
     // A server without `-w` drops mutating messages at its own gate
@@ -2761,8 +2770,7 @@ export class TerminalUnit {
     }
     // Driven mode: a key typed while the socket is down is kept, and goes once it opens.
     if (type === MSG.Input && isDriven() && !this.destroyed && payload) {
-      (this._outbox ||= createOutbox()).push(payload);
-      return true;
+      return (this._outbox ||= createOutbox()).push(payload, { reply });
     }
     console.warn('WebSocket not ready, state:', this.ws?.readyState);
     return false;
@@ -2862,7 +2870,9 @@ export class TerminalUnit {
   // chunk the RAW bytes: each chunk is independently base64-encoded and decoded
   // server-side, and concatenating them in order reproduces the original input.
   // CHUNK is well under the server bufferSize even after base64's 4/3 growth.
-  sendInput(data) {
+  // `reply`: xterm's answer to a query from the server, not typed input (never kept while the
+  // socket is down: createOutbox).
+  sendInput(data, { reply = false } = {}) {
     const bytes = this.encoder.encode(data);
     if (bytes.length === 0) { this.sendMessage(MSG.Input, ''); return; }
     const CHUNK = 8192;
@@ -2871,7 +2881,7 @@ export class TerminalUnit {
       // Build the binary string without spread (avoids the arg-count / stack limit).
       let binary = '';
       for (let i = 0; i < slice.length; i++) binary += String.fromCharCode(slice[i]);
-      this.sendMessage(MSG.Input, btoa(binary));
+      this.sendMessage(MSG.Input, btoa(binary), { reply });
     }
   }
 
