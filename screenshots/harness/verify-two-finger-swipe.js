@@ -406,7 +406,7 @@ async function main() {
   await captures();
   await page.evaluate(() => {
     const c = window.splitManager.captureCache;
-    c.__req = c.request; c.request = () => {};            // nothing refreshes them meanwhile
+    c.__req = c.request; c.__ing = c.ingest; c.request = () => {}; c.ingest = () => {};   // nothing refreshes them meanwhile
     for (const e of c.byWindow.values()) e.capturedAt = Math.floor(Date.now() / 1000) - 120;
   });
   await down(cx, cy + 60);
@@ -421,7 +421,7 @@ async function main() {
   check('a neighbour page shows its capture (not only its name) when the capture is over 10 s old',
     !!pages && nb.length >= 2 && nb.every((q) => q.xterm && !q.label), JSON.stringify(pages));
   await waitFor(async () => !(await stripUp()), 4000);
-  await page.evaluate(() => { const c = window.splitManager.captureCache; c.request = c.__req; });
+  await page.evaluate(() => { const c = window.splitManager.captureCache; c.request = c.__req; c.ingest = c.__ing; });
   await selectWindow('build');
 
   // the switch off
