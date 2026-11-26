@@ -100,9 +100,15 @@ async function main() {
   check(`[mouse ${mouse}] swipe up scrolls toward newer`,
     parseInt(back, 10) > n1, `row 0 ${JSON.stringify(after)} -> ${JSON.stringify(back)}`);
 
-  // A tap is still a tap: it focuses the terminal (keyboard on a phone).
+  // A tap is still a tap: it focuses the terminal (keyboard on a phone). The swipes left the
+  // pane in copy mode, so the Capture pill is up at the terminal's top right, and since item
+  // 183 its label ("Capture current window now") reaches past the middle: tap mid-screen,
+  // clear of it (a tap on the pill is a capture, not this test).
   await unit((u) => u.terminal.blur?.());
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: box.y + 40 }] });
+  const tapY = box.y + box.height * 0.5;
+  const under = await page.evaluate(([px, py]) => document.elementFromPoint(px, py)?.className || '', [x, tapY]);
+  check(`[mouse ${mouse}] the tap lands on the terminal, not on an overlay`, /xterm/.test(String(under)), String(under));
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: tapY }] });
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await sleep(500);
   const focused = await page.evaluate(() => document.activeElement?.className || '');
