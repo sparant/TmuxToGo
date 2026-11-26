@@ -638,7 +638,7 @@ export class SidebarCopy {
         <div class="actions">${addMark}</div>
       ` : html`
         <div class="mempty">${keyHints() ? html`No marks yet. ${kbd('M')} marks the line the cursor is on — or, in a
-          scrollback reader (≣), the line you clicked (<kbd>m</kbd> there too).` : 'No marks yet. Select text and tap Mark to mark its line — or, in a scrollback reader (≣), ⚑ marks the line you tapped.'}</div>
+          capture (≣), the line you clicked (<kbd>m</kbd> there too).` : 'No marks yet. Select text and tap Mark to mark its line — or, in a capture (≣), ⚑ marks the line you tapped.'}</div>
         <div class="actions">${addMark}</div>
       `}
     `;
@@ -713,7 +713,7 @@ export class SidebarCopy {
   }
 
   captureHint(c) {
-    return `${c.title || c.windowId}\nA scrollback reader's copy of the buffer.\n\n`
+    return `${c.title || c.windowId}\nA capture of the buffer.\n\n`
       + (c.open
         ? 'Its view is on screen. Closing the view keeps the capture here.\n'
         : 'Its view is closed. Point to look at it · click to show it again.\n')
@@ -726,7 +726,7 @@ export class SidebarCopy {
         ? 'Point to preview it in its capture · click to keep it there · × forgets it.\n'
           + 'It is a mark of the capture above it: found there however the pane has changed since, '
           + 'and deleted with it.'
-        : 'Point to preview it in a reader of its window · click to keep it there · × forgets it.\n'
+        : 'Point to preview it in a capture of its window · click to keep it there · × forgets it.\n'
           + 'The mark stays until its line has left the buffer.');
   }
 

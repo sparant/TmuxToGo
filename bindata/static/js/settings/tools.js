@@ -110,7 +110,7 @@ export const TOOLS = Object.freeze([
       }),
     },
     {
-      id: 'tools.find', label: 'Find in the scrollback', kind: 'action', scope: 'device', symbol: 'magnifyingglass',
+      id: 'tools.find', label: 'Find in capture', kind: 'action', scope: 'device', symbol: 'magnifyingglass',
       form: 'find',
       // HANDLED BY THE HOST when it has `hostFind` (the iPhone app's own find field,
       // profile `hostFind: true`): splitManager.requestFind() asks the host (it posts
@@ -185,7 +185,7 @@ export const TOOLS = Object.freeze([
       }),
     },
     {
-      id: 'tools.reader', label: 'Scrollback reader', kind: 'action', scope: 'device', symbol: 'text.alignleft',
+      id: 'tools.reader', label: 'Capture and View', kind: 'action', scope: 'device', symbol: 'text.alignleft',
       help: "Read the focused pane's history in its place.",
       run: call((deps) => {
         const m = mOf(deps);

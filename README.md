@@ -8,7 +8,7 @@ A web-based terminal with tmux-specific features. Access your tmux sessions from
   - Perfect for working with AI coding agents - know exactly when they are done/need input
   - **setup required for feature to work**
 - **Your tmux muscle memory carries straight over.** Shortcuts use the same key as tmux, with `Ctrl+Option` in place of the `Ctrl+B` prefix — `Ctrl+Option+W` ⇄ `Ctrl+B, w`. [Full list](#keyboard-navigation--discoverability).
-- [Read, search and mark a window's whole scrollback](#scrollback-reader-find-and-marks) - a read-only reader beside the live pane, find over tmux's history with pinned highlights, and marks that stay with their lines.
+- [Read, search and mark a window's whole scrollback](#captures-find-and-marks) - a read-only capture beside the live pane, find over tmux's history with pinned highlights, and marks that stay with their lines.
 - [Copy several things and paste them one at a time](#copy-buffers) - a list of copy buffers at the bottom of the sidebar, one of which is the clipboard, that only grows when you are actually gathering.
 - [A program's "press c to copy" reaches YOUR clipboard](#a-programs-press-c-to-copy-reaches-your-clipboard) - the login URL a CLI offers on the tmux machine lands on the clipboard of the machine you are sitting at, which stock tmux silently drops.
 - Take advantage of modern UI - Use Drag and Drop, [Previews on hover](#hover-previews) etc to manage your tmux state.
@@ -114,7 +114,7 @@ A UI replacement for tmux Prefix+W: create, delete, reorder and move windows and
 
 - Session and window order persists.
 - **side | bottom**, at the foot of the sidebar, swaps it for a bar along the bottom of the page: window tabs plus touch-sized tmux keys (^B, split, new window), on a row of its own rather than over the terminal. Its **Side** button comes back. The choice is kept per browser.
-- **Below the windows** the sidebar lists every scrollback reader's capture and every mark, grouped by window and whatever session you are looking at; in the all-windows view each window's go beneath its row instead. The [clipboard](#copy-buffers) is always the last section. See [Scrollback reader, find and marks](#scrollback-reader-find-and-marks).
+- **Below the windows** the sidebar lists every capture and every mark, grouped by window and whatever session you are looking at; in the all-windows view each window's go beneath its row instead. The [clipboard](#copy-buffers) is always the last section. See [Captures, find and marks](#captures-find-and-marks).
 
 ### Toolbar and Recent Tabs
 
@@ -127,8 +127,8 @@ A tab flashes amber when its window has stopped working, and an arrow flashes wh
 ![The strip in motion: a tab flashes amber when its window prompts, the attention arrow flashes for a red window with no tab, and viewing the window stops its flash](screenshots/toolbar-alerts.gif)
 
 - Up to 5 (configurable) most-recently-used window tabs.
-  - `Ctrl+Option+N`/`P` step through them. `Ctrl+Option+L` flips to the last window; tap `L` again while holding for an alt-tab **switcher bar** of every recent window, reader and mark, centred on the view it previews in (⏎ switches, Esc puts the view back).
-  - Readers and marks you visit get tabs too, marked ≣ and ⚑.
+  - `Ctrl+Option+N`/`P` step through them. `Ctrl+Option+L` flips to the last window; tap `L` again while holding for an alt-tab **switcher bar** of every recent window, capture and mark, centred on the view it previews in (⏎ switches, Esc puts the view back).
+  - Captures and marks you visit get tabs too, marked ≣ and ⚑.
   - In split view, `Ctrl+Option+L` counts focusing a view as a visit. A window another view already shows is reached by moving the focus to that view, so the chord flips between two views just as it flips between two windows.
   - Windows beyond the tab count wait in line, and the next one slides in when a slot frees up. With a mouse the strip never scrolls sideways: tabs that don't fit a narrow browser wait in line too. On a touch screen (and in the native app) the strip keeps every tab and pans instead — swipe it sideways for the ones past the edge, which fades on the side with more.
   - A pinned window has no tab while its tile is on screen — the docked bar or its corner box showing, the split's panel half showing Pinned, the full-screen Pinned grid open — since it is one click away there. When the pinned windows are not on screen (hidden, the panel half showing another panel, the grid closed) they keep their tabs like any other window; the tab comes back in its old place.
@@ -143,8 +143,8 @@ A tab flashes amber when its window has stopped working, and an arrow flashes wh
 - Folded, the toolbar is just the status gear, the recents tabs, ⋯, and at the right edge, from the edge in: ☰ the **sidebar** and the **NORMAL/COPY** pill — the focused pane's mode, flipped with a click (`Ctrl+Option+[`), with a count once the [clipboard](#copy-buffers) holds more than one buffer.
 - **⋯ More tools**, just left of NORMAL/COPY, folds the rest away, and the page always starts with them folded, so on a laptop the recents strip has the room. One click shows them and another folds them — the button stays where it is, so it toggles under a still pointer. The tools open to its left:
   - ⌨ the **keyboard shortcuts** list (`Ctrl+Option+K`) and **Recent ▾**, the strip's options, at the left end;
-  - the **find** field (`Ctrl+Option+S`, which also puts the tools out), there whenever the focused pane is in copy mode or a reader is focused — see [Scrollback reader, find and marks](#scrollback-reader-find-and-marks);
-  - ⊞ split (or `Ctrl+Option+V` for the [split chooser](#split-views-not-tmux-panes)), Exposé, the ≣ **reader**, ⤓ **Save Buffer**, ⇄ **Transfer Files**, ⛁ scrollback size, ◳ pin the focused window, 👁 **show / hide pinned windows** (`Ctrl+Option+H`, while any are pinned);
+  - the **find** field (`Ctrl+Option+S`, which also puts the tools out), there whenever the focused pane is in copy mode or a capture is focused — see [Captures, find and marks](#captures-find-and-marks);
+  - ⊞ split (or `Ctrl+Option+V` for the [split chooser](#split-views-not-tmux-panes)), Exposé, the ≣ **Capture and View**, ⤓ **Save Buffer**, ⇄ **Transfer Files**, ⛁ scrollback size, ◳ pin the focused window, 👁 **show / hide pinned windows** (`Ctrl+Option+H`, while any are pinned);
   - the 🖱 **mouse** menu: `click+drag:` (who gets a mouse press, the program or a text selection), `copymode on scroll:` (who gets the wheel), and the terminal's [theme, text size and font](#theme-text-size-and-font).
 - A hidden build-id chip (Ctrl+Alt+B, copies the build id when revealed).
 
@@ -189,7 +189,7 @@ A Mac-style Exposé of every window, 9 (or 4) at a time. Filter by name, scroll 
   terminal — lifting only ends the look.
 - Type to filter by name, optionally searching captured window content too.
 - Linked windows appear once; sort by session or recency.
-- Scrollback readers and marks you have visited get tiles too, after the windows.
+- Captures and marks you have visited get tiles too, after the windows.
 
 ### Pinned Windows and Picture-in-Picture
 
@@ -221,7 +221,7 @@ Keep an eye on specific windows while you work in others, and jump to them quick
 
 ### Hover Previews
 
-- Pointing at any window — recents tab, sidebar row, pinned tile, a box in the ⌃⌥L switcher — previews it full-size in the focused view, instantly. Readers, marks and copy buffers preview the same way.
+- Pointing at any window — recents tab, sidebar row, pinned tile, a box in the ⌃⌥L switcher — previews it full-size in the focused view, instantly. Captures, marks and copy buffers preview the same way.
 
 ![Hover preview replayed: pointing at a recents tab paints that window full-size in the real terminal, marked as temporary; moving away restores the original view](screenshots/hover-preview.gif)
 
@@ -274,7 +274,7 @@ The keys mirror tmux's (`%`, `"`, `O`, `;`, `X`), but with Ctrl+Alt they act on 
 - **Closing a view never kills a window, and closing a window never closes a view.** The view moves on to the most recently used window no other view shows instead, and re-attaches by itself if the window was its session's last.
 - **Resize** by dragging a divider; double-click one to share the space either side 50/50. Sizes are remembered per browser; the arrangement is shared like the rest of the UI.
 - A new view opens on the most recently used window that isn't on screen. Drag a recents tab onto a view to put its window there.
-- A view can show a [scrollback reader](#scrollback-reader-find-and-marks) instead of a live window.
+- A view can show a [capture](#captures-find-and-marks) instead of a live window.
 
 ![Three views: left | right, with the right one split top / bottom, the pointer near the top of the bottom-right view showing its move and close controls](screenshots/split-views.jpg)
 
@@ -383,18 +383,18 @@ A program on the tmux machine — a CLI printing a login URL or a token — can 
 - Starting a selection enters copy mode for you; in `auto+`, clicking away leaves it again.
 - **Shift-click moves the far end of the selection you have**, so an overshoot is one click to fix. Shift-drag keeps moving that end, and works over mouse-grabbing programs too. With nothing selected, shift-drag forces a new selection.
 
-### Scrollback reader, find and marks
+### Captures, find and marks
 
 tmux keeps a window's history; the browser only ever has its screen. These read the whole history and work with it, without putting the live pane into copy mode.
 
-![The scrollback reader: a read-only view of a pane's whole history in the pane's place, the find bar matching in it with pinned highlights, and the sidebar listing the window's capture and marks beneath its row](screenshots/scrollback-reader.jpg)
+![A capture: a read-only view of a pane's whole history in the pane's place, the find bar matching in it with pinned highlights, and the sidebar listing the window's capture and marks beneath its row](screenshots/scrollback-reader.jpg)
 
-- **Reader** (`Ctrl+Option+R`, or ≣ among the toolbar's ⋯ tools): a read-only copy of the focused pane's whole history, shown in the pane's place at the same size. Split (`Ctrl+Option+Enter`) to read there while you keep typing in the live pane.
+- **Capture and View** (`Ctrl+Option+R`, or ≣ among the toolbar's ⋯ tools): a read-only capture of the focused pane's whole history, shown in the pane's place at the same size. Split (`Ctrl+Option+Enter`) to read there while you keep typing in the live pane.
   - It is a snapshot: new output shows as a count in its header. Click the count to read again at the end, or ↻ to read again where you are; **↶ undo** puts back the copy a re-read replaced.
   - ↑ ↓ PgUp PgDn Home End move. `Ctrl+Option+D`, or the view's ✕, closes it; the capture is kept in the sidebar, beneath its window, to show again or delete.
-  - A reader is what a view shows, as a window is: it has a recents tab, a stop in the ⌃⌥L switcher and a tile in Exposé.
-- **Find** (`Ctrl+Option+S`): searches the focused pane's whole buffer, not just the screen. ⏎ / ↑ for older matches, ⇧⏎ / ↓ for newer; the pane scrolls there and tmux highlights the match. **Aa** matches case, **.\*** takes a regex, **▾** lists every match, and **✎** pins a find in its own colour — up to six at once, in every view, in normal mode too. The field is one of the toolbar's ⋯ tools (⌃⌥S puts them out); with them out, it is always there in a reader.
-- **Marks** (`Ctrl+Option+M`): mark the line the cursor is on, or in a reader the line you click (`m`; `[` / `]` step between them). A mark stays with its window until its line leaves the buffer, and a mark set on a live pane belongs to the capture taken then, so it is found however the pane has changed since.
+  - A capture is what a view shows, as a window is: it has a recents tab, a stop in the ⌃⌥L switcher and a tile in Exposé.
+- **Find** (`Ctrl+Option+S`): searches the focused pane's whole buffer, not just the screen. ⏎ / ↑ for older matches, ⇧⏎ / ↓ for newer; the pane scrolls there and tmux highlights the match. **Aa** matches case, **.\*** takes a regex, **▾** lists every match, and **✎** pins a find in its own colour — up to six at once, in every view, in normal mode too. The field is one of the toolbar's ⋯ tools (⌃⌥S puts them out); with them out, it is always there in a capture.
+- **Marks** (`Ctrl+Option+M`): mark the line the cursor is on, or in a capture the line you click (`m`; `[` / `]` step between them). A mark stays with its window until its line leaves the buffer, and a mark set on a live pane belongs to the capture taken then, so it is found however the pane has changed since.
   - The sidebar lists every mark by window (`Ctrl+Option+G` puts the keyboard there): ↑ ↓ preview one in the focused view, ⏎ keeps it, ⌫ forgets it.
   - Setting a mark, or reading a pane, floats the sidebar in for a moment with the new row lit, without taking the keyboard.
 
@@ -481,13 +481,13 @@ The file you want is usually on the tmux machine — a build artifact, a log, a 
   | `]` | paste the focused copy buffer | `]` |
   | `⇧=` | the sidebar's clipboard (copy buffers) | `=` |
   | `S` | find in the scrollback | — |
-  | `R` | scrollback reader of the focused view | — |
+  | `R` | Capture and View of the focused view | — |
   | `M` / `G` | mark a line / the sidebar's marks | — |
   | `=` / `−` | bigger / smaller text | — |
   | `?` (Shift optional) | the help overlay, up without holding | `?` |
   | `K` | this shortcuts list | — |
   | `I` / `⇧I` / `H` | pinned: pin to the bar / float in a corner / hide | — |
-  | `D` | drop the window from recents; in a reader, close it | — |
+  | `D` | drop the window from recents; in a capture, close it | — |
   | `B` | show / hide the build-id chip | — |
 - Consistent custom tooltips everywhere; confirmations appear as a small popup next to the control you clicked, and only an explicit "Yes" acts.
 
@@ -2409,22 +2409,22 @@ entry points in `split-manager.js` (`hostFindOpen`, `hostFindSet`, `hostFindStep
 - *`command('findClose')`* ends it: the query and its highlight are cleared. `false` when no
   host-driven find is open.
 - *The Capture pill* (floating over a live pane in copy mode, and over the focused pane while
-  a host-driven find searches its screen) captures the window's whole buffer into a reader,
-  focuses it, and asks the host for its find (the `find` message; it reads "Find in scrollback"
+  a host-driven find searches its screen) captures the window's whole buffer into a capture view,
+  focuses it, and asks the host for its find (the `find` message; it reads "Find in capture"
   while a find is open): the find then searches the
   capture (`scope` turns to `scrollback`), keeping a query already typed.
 - *`peek` message.* Where the host draws the sidebar's button the sidebar does not slide out by
   itself when something lands in it (a capture taken, a mark added); the page posts
   `{ "type": "peek", "tag": "buffer captured" | "marked" }` instead, and the host says so briefly.
 - *The page's own find field* follows the same rule: on a live pane it searches the screen ("Find
-  on screen"), in a reader the whole capture; while the field is up the Capture pill reads "Find in
-  scrollback".
+  on screen"), in a capture the whole capture; while the field is up the Capture pill reads "Find in
+  capture".
 - *Focus.* While a host-driven find is open nothing of the page keeps the DOM focus
   (`findOpen` blurs it): the host's field has the keyboard, and the page never bids for it.
 - *`state.find`*: `{ "open": true, "scope": "screen", "query": "make", "caseSensitive": false, "regex": false,
   "count": 9, "index": 2, "truncated": false, "reading": false, "error": "" }`. `scope` is
   what a find searches now, also while closed: `screen` (a live pane) or `scrollback` (a
-  focused reader); the host's field says which ("Find on screen", "Find in scrollback"). `index` is
+  focused capture); the host's field says which ("Find on screen", "Find in capture"). `index` is
   0-based (`-1`: no current match; show "3 of 9" as `index + 1` of `count`, "9+" when
   `truncated`); `reading` while the buffer is being read; `error` is text to show for a
   regex that does not compile, or a buffer that could not be read. Sent with the state, at

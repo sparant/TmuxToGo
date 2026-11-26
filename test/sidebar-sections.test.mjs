@@ -108,7 +108,7 @@ test('the marks section alone is Captures: heading and empty state, touch names 
     assert.match(t, /^No captures yet\./);
     assert.match(t, /Capture copies/, 'how to capture');
     assert.match(t, /Mark/, 'Mark is in the selection menu');
-    assert.match(t, /scrollback reader \(≣\)/);
+    assert.match(t, /capture \(≣\)/);
     assert.match(t, /⚑/, 'how to mark');
   }
   assert.doesNotMatch(touch, /Ctrl|Alt|⌃|⌥/, 'no keyboard chord on touch');

@@ -12,7 +12,7 @@
 //   5. Regex mode matches a pattern.
 //   6. The ▾ list holds every match.
 //   7. Every visible match carries the find's outline.
-//   8. The pill reads "Find in scrollback" while the field is up; a click opens a focused reader of
+//   8. The pill reads "Find in capture" while the field is up; a click opens a focused reader of
 //      the whole buffer and the find follows into it: the scrolled-off line is found there.
 //   9. × hides the field and takes the outlines with it.
 //
@@ -190,7 +190,7 @@ async function main() {
     const b = [...document.querySelectorAll('.wt-capture-button')].find((x) => x.style.display !== 'none' && x.offsetParent);
     return b ? b.textContent : null;
   }), 'pill');
-  check('the pill reads "Find in scrollback" while the field is up', pill === 'Find in scrollback', String(pill));
+  check('the pill reads "Find in capture" while the field is up', pill === 'Find in capture', String(pill));
   await page.click('.wt-capture-button');
   await waitFor(() => mgr((m) => !!m.findReader), 'reader');
   check('a click opens a focused reader', await mgr((m) => !!m.findReader));
@@ -199,7 +199,7 @@ async function main() {
   st = await waitFor(async () => { const s = await findState(); return /of 11$/.test(s.count) ? s : null; }, 'scrollback', 10000);
   check('the find follows into the reader: the scrolled-off line is found', !!st, JSON.stringify(await findState()));
   const ph2 = await toolbar((n, rr) => rr.querySelector('.find-q')?.placeholder);
-  check('…and says it finds in the scrollback', ph2 === 'Find in scrollback', ph2);
+  check('…and says it finds in the capture', ph2 === 'Find in capture', ph2);
   await page.screenshot({ path: '/src/.scratch/find-2-reader.png' });
   await mgr((m) => { for (const r of [...m.readers]) if (r.host) m.showLiveView(r.host); m.focus(m.focusedUnit); });
 
