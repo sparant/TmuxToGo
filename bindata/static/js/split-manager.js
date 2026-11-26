@@ -62,6 +62,7 @@ import { windowTitle } from './window-label.js';
 import { captureStamp, captureSource } from './capture-head.js';
 import { workBadge } from './stoplight.js';
 import { buildMruOrder, pickSplitWindow, pickSessionWindow, mergeViewItems } from './mru-order.js';
+import { returnIsVisit, feedIsVisit, focusCommitsPreview } from './visit-rule.js';
 import { lastUsedWindows, lastUsedStops, captureTileName, isCaptureStop, HOST_STEP_IDLE_MS, HOST_TRANSIT_MS, HOST_AIM_MS, stepIndex, stepOrder, hostStepGate } from './last-used.js';
 import { SplitPersistence, readSplitState } from './split-state.js';
 import {
@@ -2814,11 +2815,15 @@ export class SplitManager {
   //
   // quiet: move the focus without recording an access — the MRU walk's mid-walk
   // hops, whose landing is committed once on release (_endMruCycle).
-  focus(unit, { quiet = false } = {}) {
+  // tap: the focus is a click in the region (focusByTap), which commits a preview there.
+  focus(unit, { quiet = false, tap = false } = {}) {
     if (!unit) return;
     // Tapping into a terminal the feed has been through commits what it shows: the
     // outlined tab goes solid and the visit is recorded below like any focus.
+    // A quiet focus (a walk's hop) records nothing of its own, so the window is recorded
+    // as it is left (_commitFeedWindow).
     if (this.feedPreview && (this.feedPreview.unit === unit || this.feedPreview.unit === unit.cover)) {
+      if (quiet) this._commitFeedWindow(this.feedPreview.unit);
       unit._feedShown = null;
       this.feedPreview = null;
     }
@@ -2827,11 +2832,18 @@ export class SplitManager {
     // clicking anywhere else abandons the browse (restore). Same rule the sidebar's
     // keyboard browse always had — click-away accepted what you were looking at.
     // (A window previewed in a reader pane is drawn by a host of the reader's own.)
+    // Only a CLICK commits (`tap`, focusByTap): the region focused any other way — the
+    // terminal taking the keyboard back as a capture view closes, a view closed beside
+    // it, a walk's hop — leaves the preview as it is. A preview the pointer happened to
+    // be resting on was committed that way, a switch nobody made, which then sat
+    // between the two views the Last used toggle flips (item 188).
     if (this.hover.windowId) {
       const held = this.hover.activeUnit;
       if (held && (held === unit || held.previewOf === unit)) {
-        this.hover.commit();
-        if (!this._allViews().includes(unit)) return;   // the reader pane got a live view
+        if (focusCommitsPreview({ here: true, tap })) {
+          this.hover.commit();
+          if (!this._allViews().includes(unit)) return;   // the reader pane got a live view
+        }
       } else this.hover.cancel();
     }
     if (unit.cover) unit = unit.cover;
@@ -3019,12 +3031,18 @@ export class SplitManager {
       const step = hopStep(unit._navSuppress, { id: newId, session: landSession, ttl: HOP_GUARD_MS });
       if (!step.count) suppressed = true;
       if (!step.keep) unit._navSuppress = null;
+      // A reconnect's way back to the window this view showed before the drop is no
+      // visit (TerminalUnit._rememberOrRestore): the view never left it.
+      if (returnIsVisit({ returnTo: unit._returnTo, id: newId }) === false) suppressed = true;
       // A pane showing a reader is not showing its window: no visit either.
       if (!suppressed && !unit.cover) this.noteAccess(newId, this._metaFor(unit, newId));
       // Any region landing on a new window changes the saved layout — including the
       // primary, whose view is now restored too (primaryWindowId + primarySession).
       this._persistSplitState();
     }
+
+    // The reconnect's return ends with the first layout that is not its parked one.
+    if (unit._returnTo && !unit._parkedWindowId) unit._returnTo = null;
 
     // A pane can change SESSION without changing window: a window LINKED into two
     // sessions, viewed through the other one. The saved view is a pair, so that hop
@@ -3339,6 +3357,8 @@ export class SplitManager {
   // takes one. A kind that does not persist keeps its recency in this page only.
   noteItemAccess(item) {
     if (!item?.id) return;
+    // A window a feed settled on and left un-tapped is what was being seen until now.
+    this._commitFeedWindow(null, item);
     // Bump recency in the ONE store (also drives the Exposé sort + persists).
     this.captureCache.markAccessed(recencyKey(item), { local: !remembers(item, 'persist') });
     if (!remembers(item, 'recents')) { this._refreshToolbar(); return; }
@@ -6106,6 +6126,30 @@ export class SplitManager {
 
   // The two-finger feed of `unit` is looking at window `id` (null: it is not). Shown in the
   // recents bar as previewed, with the visit left for the tap that commits it.
+  // The window a terminal's two-finger feed (or the host's arrow buttons) settled on is a
+  // visit waiting for the tap into the pane (outlined in the recents bar meanwhile). Left by
+  // any committed switch — a pick, a capture opened over it, the Last used toggle — it is
+  // the visit it was: recorded here, BEFORE the switch's own landing, so the toggle comes
+  // back to it (item 188: viewing A, swipe to B; the toggle goes to A and then to B, never
+  // a third). Only a window the pane really shows counts: the strip settled, its select
+  // landed and no reader covers it. A window the strip passed, or still moves over, never
+  // does. `unit`: only that pane's feed (null: whichever has one); `except`: the item being
+  // recorded, which is the feed's own window when the tap commits it.
+  _commitFeedWindow(unit = null, except = null) {
+    const fp = this.feedPreview;
+    if (!fp || (unit && fp.unit !== unit)) return false;
+    const u = fp.unit;
+    if (!this.units.includes(u)) return false;
+    if (!feedIsVisit({
+      feed: fp, shown: u.layout?.activeWindowId || '', moving: !!(u._sf && !u._sf.none), covered: !!u.cover,
+      except: except && kindOf(except) === KIND.WINDOW ? except.id : '',
+    })) return false;
+    this.feedPreview = null;
+    u._feedShown = null;
+    this.noteAccess(fp.id, this._metaFor(u, fp.id));
+    return true;
+  }
+
   setFeedPreview(unit, id) {
     const cur = this.feedPreview;
     if (!id) { if (cur && cur.unit === unit) { this.feedPreview = null; this._refreshToolbar(); } return; }
@@ -6294,7 +6338,7 @@ export class SplitManager {
   // A tap in a view's region focuses it. While the app writes the view and both terminals show,
   // the view gate turns a tap on the terminal without the focus into the app's `focus` intent
   // (view-gate.js), and the next view's `focus` moves it (focusTerminal).
-  focusByTap(view) { this.focus(view); }
+  focusByTap(view) { this.focus(view, { tap: true }); }
 
   // For the bridge (view.focus): which of the two terminals has the focus while both are drawn,
   // 'main' or 'other'; null with one terminal on screen.
