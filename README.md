@@ -2656,7 +2656,9 @@ the focus while both show posts `{ type: 'intent', intent: 'focus', terminal, re
 view's `pinnedBar.docked` decides docked or floating outright (profile `pins: 'viewDocked' |
 'viewFloating'`, the saved Float/Mount value is left alone); the bar's Float/Mount control (its
 button, its menu, the tools, Settings) stays and posts `{ type: 'intent', intent: 'dockPinnedBar',
-docked, rev }`, and the next view carries the answer.
+docked, rev }`, and the next view carries the answer. With the other terminal, the state carries
+`pinsSaved: 'float' | 'mount'` (the person's saved Float/Mount for the docked bar), so a host that keeps
+the dock as its own choice can take it once as the first value.
 
 **One layout message** (feature `viewWithProfile`, still `bridge: 2`). The page applies a view's
 `profile` and its panels in one synchronous step: one layout pass, never a frame with the new

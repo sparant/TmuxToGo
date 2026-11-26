@@ -376,3 +376,21 @@ test('the focus: the view moves it, a tap on the other terminal is an intent whi
   m.focusByTap('main');
   assert.equal(h.msgs.filter((x) => x.type === 'intent').length, 1);
 });
+
+test('state.pinsSaved reports the saved Float/Mount with the other terminal, once the pip says', async () => {
+  const h = recorder();
+  const { m } = fakeManager();
+  m.pip = { savedFloat: true };
+  createHostBridge({ handler: h, otherTerminal: true, init: { profile: { views: 'two' } } }).attach(m);
+  await tick();
+  assert.equal(h.msgs[0].state.pinsSaved, 'float');
+  const h2 = recorder();
+  const { m: m2 } = fakeManager();
+  createHostBridge({ handler: h2, otherTerminal: true, init: { profile: { views: 'two' } } }).attach(m2);
+  await tick();
+  assert.equal(h2.msgs[0].state.pinsSaved, null, 'no pip yet: not said');
+  const h3 = recorder();
+  createHostBridge({ handler: h3 }).attach(fakeManager().m);
+  await tick();
+  assert.equal('pinsSaved' in h3.msgs[0].state, false, 'the desktop: no field');
+});

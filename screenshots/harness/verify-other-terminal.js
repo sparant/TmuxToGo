@@ -71,7 +71,7 @@
 // host-bridge.js answering false to otherTerminal: parts F and A must fail.
 // Part V — the app's view carries the other terminal, the focus and the pinned bar's dock
 // (HANDOFF-press.md in the iPhone app; Chromium and WebKit, the closed phone, views 'two'):
-//   • hello lists viewOtherTerminal and viewFocus;
+//   • hello lists viewOtherTerminal and viewFocus, and its state the saved Float/Mount (pinsSaved);
 //   • a view with otherTerminal { shown, arrange: 'stacked' } puts it up with no command;
 //   • a tap (mousedown) in the other terminal's region posts { intent: 'focus', terminal:
 //     'other', rev } and the focus stays on the main one; the next view's focus: 'other' moves it;
@@ -652,6 +652,7 @@ async function partV(browser, name, errors) {
   const hello = (await msgs(page)).find((m) => m.type === 'hello');
   check('hello lists viewOtherTerminal and viewFocus', !!hello && hello.features.includes('viewOtherTerminal') && hello.features.includes('viewFocus'),
     JSON.stringify(hello?.features));
+  check("hello's state says the saved Float/Mount (pinsSaved)", ['float', 'mount'].includes(hello?.state?.pinsSaved), JSON.stringify(hello?.state?.pinsSaved));
   const view = (v) => page.evaluate((v) => window.webtmuxHost.view(v), v);
   const intents = async () => (await msgs(page)).filter((m) => m.type === 'intent');
   const base = (rev, extra) => ({ rev, panels: VPANELS, pinnedBar: { shown: true, docked: true }, otherTerminal: { shown: true, arrange: 'stacked', rect: null }, focus: 'main', ...extra });

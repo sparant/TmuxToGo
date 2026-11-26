@@ -35,7 +35,7 @@
 import { LitElement, html, css } from 'lit';
 import { Terminal } from '@xterm/xterm';
 import { writeTracked, writesStuck } from '../term-write.js';
-import { pinsForced, pinsFloat } from '../hosted-pins.js';
+import { pinsForced, pinsFloat, pinsOverlay } from '../hosted-pins.js';
 import { CaptureCache, placementKey } from '../capture-cache.js';
 import { chord } from '../os.js';
 import { stateStore } from '../state-store.js';
@@ -870,6 +870,11 @@ export class WebtmuxPip extends LitElement {
   // `pins: 'floating'`, or as the app's view says (`viewDocked`/`viewFloating`, hosted-pins.js).
   get barFloating() {
     return pinsFloat(stateStore.section('pip'), this.hostProfile);
+  }
+  // The person's saved float|mount alone (no host forcing, no view): the bridge reports it once
+  // (state.pinsSaved) so the app can take it as the first choice it keeps.
+  get savedFloat() {
+    return pinsOverlay(stateStore.section('pip'), false);
   }
   // The float|mount value is written through here, which re-lays the bar out.
   setBarOverlay(v) {

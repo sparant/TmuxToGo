@@ -518,6 +518,14 @@ export function createHostBridge({
       try { v = views(manager); } catch { v = null; }
       st.views = isObj(v) ? copy(v) : null;
     }
+    // The docked pinned bar's saved Float/Mount ('float' | 'mount'), with the other terminal (the
+    // phone page): the app takes it once as the first pinned-bar choice it keeps across
+    // connections; the view decides afterwards.
+    if (otherOn) {
+      let f = null;
+      try { f = manager?.pip?.savedFloat; } catch { f = null; }
+      st.pinsSaved = typeof f === 'boolean' ? (f ? 'float' : 'mount') : null;
+    }
     // Feature hostFind: the find in scrollback as the host draws it.
     if (findOn) {
       let f = null;
