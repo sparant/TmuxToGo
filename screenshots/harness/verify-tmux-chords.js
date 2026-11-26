@@ -27,7 +27,7 @@ const mgr = (fn, arg) => page.evaluate(([f, a]) => eval(f)(window.splitManager, 
 const press = async (k, ms = 900) => { await page.keyboard.press(`Control+Alt+${k}`); await sleep(ms); };
 const expose = () => page.evaluate(() => {
   const n = document.querySelector('webtmux-expose');
-  const tile = n.shadowRoot.querySelector('.grid > *');
+  const tile = n.shadowRoot.querySelector('.grid .tile');
   return { open: n.open, grid: n.density, w: tile ? Math.round(tile.getBoundingClientRect().width) : null };
 });
 const clickGrid = (label) => page.evaluate((l) => {

@@ -42,6 +42,10 @@ const dom = (page) => page.evaluate(() => {
     ask: vis(sr?.querySelector('.filter-ask')),
     tiles: [...(sr?.querySelectorAll('.grid .tile') || [])].filter(vis).length,
     askText: sr?.querySelector('.filter-ask')?.textContent || '',
+    // Sorted by session (the default) the tiles are in a titled section per session (item 180).
+    heads: [...(sr?.querySelectorAll('.grid > .qgroup') || [])].map((g) => g.querySelector('.qname')?.textContent || ''),
+    loose: sr?.querySelectorAll('.grid > .tile').length || 0,
+    compact: !!sr?.querySelector('.backdrop.compact'),
   };
 });
 async function until(fn, pred, ms = 6000) {
@@ -92,6 +96,7 @@ async function open(browser, profile, errors) {
   d = await until(() => dom(page), (v) => v.tiles === 1);
   s = await until(() => st(page), (v) => v?.exposeFilter?.query === 'serv' && v.exposeFilter.count === 1);
   check('tiles filter live: one tile for "serv"', d.tiles === 1 && d.askText.includes('serv'), JSON.stringify(d));
+  check('…in its session\'s section alone: the emptied sections are not drawn', JSON.stringify(d.heads) === '["dev"]' && d.loose === 0, JSON.stringify(d));
   check('state reports query, count and the highlighted window', s?.exposeFilter?.query === 'serv' && s.exposeFilter.count === 1
     && s.exposeFilter.index === 0 && /^@\d+$/.test(s.exposeFilter.window), JSON.stringify(s?.exposeFilter));
   check('a bad argument answers false', await cmd(page, 'exposeFilterSet', { query: 5 }) === false);
@@ -99,6 +104,7 @@ async function open(browser, profile, errors) {
   await cmd(page, 'exposeFilterSet', { query: '' });
   d = await until(() => dom(page), (v) => v.tiles === all);
   check('an empty phrase shows every tile again', d.tiles === all, JSON.stringify(d));
+  check('compact Exposé: a titled section per session, dev, ops, scratch', d.compact && JSON.stringify(d.heads) === '["dev","ops","scratch"]' && d.loose === 0, JSON.stringify(d));
   // The app sends exposeFilterSet on every keystroke: the tiles shrink live, and the ones left
   // are real tiles (not squashed into a strip), the phrase readout following the text.
   const tileHs = () => page.evaluate(() => [...(document.querySelector('webtmux-expose')?.shadowRoot?.querySelectorAll('.grid .tile') || [])]
