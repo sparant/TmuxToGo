@@ -101,12 +101,14 @@ const look = (page) => page.evaluate(() => {
   const vis = (el) => { const b = el.getBoundingClientRect(); return b.width > 0 && b.height > 0; };
   return {
     open: ex.open, mode: ex.mode,
-    groups: [...root.querySelectorAll('.qgroup')].map((g) => ({
+    groups: [...root.querySelectorAll('.qgroup[data-group]')].map((g) => ({
       id: g.dataset.group,
       head: g.querySelector('.qhead .qname')?.textContent,
       tiles: [...g.querySelectorAll('.tile')].map((t) => ({ text: t.textContent, id: t.dataset.window })),
     })),
     plainTiles: root.querySelectorAll('.grid > .tile').length,
+    // Exposé sorted by session: the tiles in a titled section per session (item 180).
+    sessionTiles: root.querySelectorAll('.grid > .qgroup.session .tile').length,
     chips: [...root.querySelectorAll('.qchip')].map((c) => {
       const b = c.getBoundingClientRect();
       return { id: c.dataset.group, pressed: c.getAttribute('aria-pressed'), n: c.querySelector('b')?.textContent, x: b.left + b.width / 2, y: b.top + b.height / 2, vis: vis(c) };
@@ -218,8 +220,8 @@ async function partA(browser, errors) {
   check('A: setExpose(false) with the Work Queue open leaves it open', (await cmd(page, 'setExpose', false)) === true && (await look(page)).mode === 'queue' && (await look(page)).open);
   check('A: setExpose(true) switches to Exposé', (await cmd(page, 'setExpose', true)) === true);
   s = await stateUntil(page, (st) => st.exposeOpen === true);
-  L = await waitLook(page, (l) => l.mode === 'windows' && l.plainTiles > 0);
-  check('A: Exposé shows its tiles loose, and the state says exposeOpen true and workQueueOpen false', L.mode === 'windows' && L.groups.length === 0 && L.plainTiles >= 4 && s?.exposeOpen === true && s?.workQueueOpen === false, JSON.stringify({ L: L.plainTiles, s }));
+  L = await waitLook(page, (l) => l.mode === 'windows' && l.sessionTiles > 0);
+  check('A: Exposé shows its tiles in session sections (no work groups), and the state says exposeOpen true and workQueueOpen false', L.mode === 'windows' && L.groups.length === 0 && L.plainTiles === 0 && L.sessionTiles >= 4 && s?.exposeOpen === true && s?.workQueueOpen === false, JSON.stringify({ L: [L.plainTiles, L.sessionTiles], s }));
   await cmd(page, 'setExpose', false);
   await stateUntil(page, (st) => st.exposeOpen === false);
   await resetChips(page);

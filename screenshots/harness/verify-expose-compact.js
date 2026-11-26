@@ -189,6 +189,8 @@ const view = (page) => page.evaluate(() => {
     const h = Math.max(0, Math.min(r.bottom, gr.b) - Math.max(r.top, gr.y));
     area += h * r.width;
   }
+  const sec0 = sr?.querySelector('.grid > .qgroup .qgrid');
+  const headH0 = sec0 ? Math.round(sec0.getBoundingClientRect().top - sec0.parentElement.getBoundingClientRect().top) : 0;
   const fullRows = gr ? new Set(tiles.filter((t) => t.getBoundingClientRect().bottom <= gr.b + 1).map((t) => t.offsetTop)).size : 0;
   const headKids = head ? [...head.children].filter(vis).map((c) => c.className || c.tagName.toLowerCase()) : [];
   const headAll = head ? [...head.children].map((c) => c.className) : [];
@@ -205,7 +207,7 @@ const view = (page) => page.evaluate(() => {
     dot: vis(sr?.querySelector('.opts .dot')),
     sheet: vis(sheet), sheetRect: R(sheet),
     sheetLabels: [...(sheet?.querySelectorAll('.sort .lbl') || [])].map((l) => l.textContent.trim()),
-    tiles: tiles.length, perRow, tileH, tileW, area: Math.round(area), fullRows,
+    tiles: tiles.length, perRow, tileH, tileW, area: Math.round(area), fullRows, headH0,
     keys: tiles.map((t) => t.dataset.key),
     autoRows: grid?.style.gridAutoRows || '',
     query: ex?._query ?? null,
@@ -243,7 +245,9 @@ const rowsFill = (v) => {
   // N equal rows (gap 8) fill the grid's height to within a few px; N is the layout's
   // rows (3×3 adapts to 3x2 / 2x3 in a half), the density when there is no layout.
   const n = v.layout ? Number(v.layout.split('x')[1]) : v.density;
-  return v.grid && v.tileH > 0 && Math.abs(n * v.tileH + (n - 1) * 8 - v.grid.h) <= n + 2;
+  // Sorted by session the tiles are in titled sections (item 180): the first heading
+  // shares the first screen with the N rows.
+  return v.grid && v.tileH > 0 && Math.abs(n * v.tileH + (n - 1) * 8 + v.headH0 - v.grid.h) <= n + 2;
 };
 
 // ---------------------------------------------------------------------------------

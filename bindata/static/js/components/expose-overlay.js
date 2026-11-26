@@ -967,7 +967,10 @@ class WebtmuxExpose extends LitElement {
     if (this.open && this._compact && grid.clientHeight > 0) {
       const n = this._shape().rows;
       const gap = parseFloat(getComputedStyle(grid).rowGap) || 0;
-      want = `${Math.max(COMPACT_MIN_ROW, Math.floor((grid.clientHeight - gap * (n - 1)) / n))}px`;
+      // In sections (the Work Queue, Exposé by session) the first heading shares the
+      // first screen, so it shows that heading and N whole rows.
+      const h0 = groups.length ? groups[0].getBoundingClientRect().top - groups[0].parentElement.getBoundingClientRect().top : 0;
+      want = `${Math.max(COMPACT_MIN_ROW, Math.floor((grid.clientHeight - h0 - gap * (n - 1)) / n))}px`;
     }
     this._paintTilePan();
     if (grid.style.gridAutoRows === want && groups.every((g) => g.style.gridAutoRows === want)) return;
