@@ -355,24 +355,14 @@ class WebtmuxLastUsed extends WebtmuxPip {
       if (!w) { w = this._entry(e.id, e, BAR); added.push(e.id); }
       w.at = a + k;
       if (e.session) w.session = e.session;
-      if (isCaptureStop(e)) {
-        w.kind = 'capture';
-        if (w.name !== e.name || w.capAt !== e.at || w.capRows !== e.rows) {
-          w.name = e.name; w.index = e.index; w.label = e.name; w.capAt = e.at; w.capRows = e.rows;
-          w.capDirty = true;
-        }
-      }
+      if (isCaptureStop(e)) w.kind = 'capture';   // named and painted by _refreshCaptures
       return w;
     });
     const same = next.length === this._wins.length && next.every((w, i) => w === this._wins[i]);
     this._wins = next;
     if (!same) this._changed();
     else this.requestUpdate();
-    for (const w of this._wins) {
-      if (w.kind !== 'capture' || !w.capDirty || !this._tileEl(w.windowId)) continue;
-      w.capDirty = false;
-      this._paint(w.windowId);
-    }
+    this._refreshCaptures();
     const live = added.filter((id) => !isCaptureStop({ id }));
     if (live.length) this.cache?.request(live, true);
   }
@@ -422,16 +412,22 @@ class WebtmuxLastUsed extends WebtmuxPip {
   // ---- capture tiles (item 181) ----------------------------------------------------
 
   // The capture tiles' names, times and copies from the shown order (a same-order push).
+  // A tile is repainted when what it would show differs from what it shows (capSig): the
+  // reader's copy is written after its read is stamped, so the stamp alone is not enough.
   _refreshCaptures() {
     const byId = new Map(this._order.map((e) => [e.id, e]));
     for (const w of this._wins) {
       const e = byId.get(w.windowId);
-      if (!e || !isCaptureStop(e)) continue;
-      if (w.name === e.name && w.capAt === e.at && w.capRows === e.rows) continue;
-      w.name = e.name; w.index = e.index; w.label = e.name; w.capAt = e.at; w.capRows = e.rows;
-      w.capDirty = false;
-      this._paint(w.windowId);
+      if (!e || !isCaptureStop(e) || !this._tileEl(w.windowId)) continue;
+      const named = w.name === e.name;
+      if (!named) { w.name = e.name; w.index = e.index; w.label = e.name; }
+      w.capAt = e.at; w.capRows = e.rows;
+      if (!named || this._shotSig(this._captureShot(w.windowId)) !== w.capSig) this._paint(w.windowId);
     }
+  }
+
+  _shotSig(shot) {
+    return shot ? `${shot.cols}x${shot.rows}\n${shot.lines.join('\n')}` : '';
   }
 
   // Its screen: the reader's copy as it is in view (ReaderView.thumbLines), written into
@@ -452,6 +448,7 @@ class WebtmuxLastUsed extends WebtmuxPip {
         rec.cols = cols; rec.rows = rows;
       }
       const lines = shot?.lines || ['', `  ${w.name || 'Capture'}`];
+      w.capSig = this._shotSig(shot);
       rec.term.write('\x1b[H\x1b[2J' + lines.join('\r\n'));
       this._rescale(id);
     }
