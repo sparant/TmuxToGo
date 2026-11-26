@@ -5,6 +5,7 @@
 // settled (terminal-unit.js commits it); the maths is two-finger-swipe.js.
 import { Terminal } from '@xterm/xterm';
 import { CaptureCache } from './capture-cache.js';
+import { chooseEntry, entryKey, needsDraw } from './strip-entry.js';
 import { rubber, settleIndex, settleMs } from './two-finger-swipe.js';
 
 export class SwipeStrip {
@@ -43,6 +44,11 @@ export class SwipeStrip {
     this._draw(this.y, 0);
     this._fill();
     this._onEnd = null;
+    if (cache?.addEventListener) {
+      this._capListener = () => this._onCapture();
+      cache.addEventListener('update', this._capListener);
+    }
+    this._request();
   }
 
   // The windows' pages near the viewport get their picture (xterm is the cost).
@@ -51,20 +57,53 @@ export class SwipeStrip {
     for (let i = Math.max(0, first); i <= Math.min(this.windows.length - 1, last); i++) {
       const p = this.pages.get(i);
       if (!p || p.term) continue;
-      const entry = this.cache?.fresh(this.windows[i].id);
       p.term = true;
-      if (!entry) { this._label(p.el, this.windows[i].name); continue; }
-      const term = new Terminal({
+      this._paint(i);
+    }
+  }
+
+  // Draw window i's page from its latest capture of any age (a label only when it has none).
+  _paint(i) {
+    const p = this.pages.get(i), w = this.windows[i];
+    const entry = chooseEntry(this.cache, w.id);
+    if (!entry) { if (!p.labelEl) p.labelEl = this._label(p.el, w.name); return; }
+    if (!needsDraw(p.key, entry)) return;
+    if (p.labelEl) { p.labelEl.remove(); p.labelEl = null; }
+    if (!p.xterm) {
+      p.xterm = new Terminal({
         cols: this.live.cols, rows: this.live.rows,
         fontSize: this.live.options.fontSize, fontFamily: this.live.options.fontFamily,
         theme: this.live.options.theme, scrollback: 0, disableStdin: true,
         cursorStyle: 'bar', cursorInactiveStyle: 'none', allowProposedApi: true,
       });
-      term.open(p.el);
-      term.write('\x1b[H\x1b[2J');
-      term.write(CaptureCache.decodeAnsi(entry));
-      p.term = term;
+      p.xterm.open(p.el);
+      p.tag = this._tag(p.el, w.name);
     }
+    p.xterm.write('\x1b[H\x1b[2J');
+    p.xterm.write(CaptureCache.decodeAnsi(entry));
+    p.key = entryKey(entry);
+  }
+
+  // A capture arrived: redraw the pages already drawn that now have a newer one.
+  _onCapture() {
+    for (const [i, p] of this.pages) if (p.term) this._paint(i);
+  }
+
+  // Pages near the viewport ask for fresh captures (the cache's own debounce and hashes apply).
+  _request() {
+    const c = Math.round(-this.y / this.pageH);
+    const ids = [];
+    for (let i = Math.max(0, c - 2); i <= Math.min(this.windows.length - 1, c + 2); i++) ids.push(this.windows[i].id);
+    try { this.cache?.request(ids); } catch (e) {}
+  }
+
+  _tag(el, text) {
+    const d = document.createElement('div');
+    d.textContent = text || '';
+    d.style.cssText = 'position:absolute;right:4px;top:2px;max-width:60%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;'
+      + 'pointer-events:none;z-index:2;font:10px monospace;color:#ccc;background:rgba(0,0,0,.45);padding:0 4px;border-radius:3px;opacity:.7;';
+    el.appendChild(d);
+    return d;
   }
 
   _label(el, text) {
@@ -72,6 +111,7 @@ export class SwipeStrip {
     d.textContent = text || '';
     d.style.cssText = 'position:absolute;left:0;right:0;top:45%;text-align:center;opacity:.5;font:14px monospace;color:#999;';
     el.appendChild(d);
+    return d;
   }
 
   _draw(y, ms, ease = 'cubic-bezier(.2,.8,.2,1)') {
@@ -141,7 +181,8 @@ export class SwipeStrip {
 
   destroy() {
     this._clearEnd();
-    for (const p of this.pages.values()) { try { p.term?.dispose?.(); } catch (e) {} }
+    if (this._capListener) this.cache.removeEventListener('update', this._capListener);
+    for (const p of this.pages.values()) { try { p.xterm?.dispose?.(); } catch (e) {} }
     this.el.remove();
   }
 }

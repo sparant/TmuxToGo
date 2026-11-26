@@ -27,6 +27,9 @@
 //
 //   DRIVER=verify-two-finger-swipe.js           the checks
 //   DRIVER=verify-two-finger-swipe.js BREAK=1   the recognizer never recognizes: must FAIL.
+//   DRIVER=verify-two-finger-swipe.js BREAK=fresh   the strip reads only fresh captures (old behaviour): check 8 must FAIL.
+//   8. (item 194) a strip's neighbour pages show the window's latest capture whatever its age
+//      (older than 10 s here), not only its name.
 // Run exactly like run.sh does.
 const { chromium } = require('playwright');
 const { execFileSync } = require('child_process');
@@ -34,6 +37,7 @@ const { execFileSync } = require('child_process');
 const URL = 'http://localhost:8090/';
 const SOCK = '/tmp/wt.sock';
 const BREAK = process.env.BREAK === '1';
+const BREAK_FRESH = process.env.BREAK === 'fresh';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const tmux = (...a) => execFileSync('tmux', ['-u', '-S', SOCK, ...a], { encoding: 'utf8' });
 setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 600000).unref();
@@ -185,6 +189,9 @@ async function newPage(browser, profile) {
       const m = await import('/js/two-finger-swipe.js');
       m.TwoFingerSwipe.prototype.start = function () { this.state = 'dead'; };
     });
+  }
+  if (BREAK_FRESH) {
+    await p.evaluate(() => { const c = window.splitManager.captureCache; c.get = (id) => c.fresh(id); });
   }
   return { ctx, p };
 }
@@ -392,6 +399,29 @@ async function main() {
     rs2.solid === 1 && !rs2.previewing && rs2.mruTop === rs2.cur, JSON.stringify(rs2));
   await page.evaluate(() => { const m = window.splitManager; if (m.units.length > 1) m.closeView(m.units[1], { quiet: true }); });
   await sleep(600);
+  await selectWindow('build');
+
+  // 8. (item 194) neighbour pages show the latest capture whatever its age
+  await selectWindow('build');
+  await captures();
+  await page.evaluate(() => {
+    const c = window.splitManager.captureCache;
+    c.__req = c.request; c.request = () => {};            // nothing refreshes them meanwhile
+    for (const e of c.byWindow.values()) e.capturedAt = Math.floor(Date.now() / 1000) - 120;
+  });
+  await down(cx, cy + 60);
+  for (let i = 1; i <= 4; i++) { await moveV(cx, cy + 60 - i * 10); await sleep(25); }
+  const pages = await waitFor(() => page.evaluate(() => {
+    const ps = [...document.querySelectorAll('.wt-feed-page')];
+    return ps.length ? ps.map((p) => ({ w: p.dataset.window, xterm: !!p.querySelector('.xterm'), label: !![...p.children].find((d) => d.style.top === '45%') })) : null;
+  }), 3000);
+  await up();
+  const act = await activeId();
+  const nb = (pages || []).filter((q) => q.w !== act);
+  check('a neighbour page shows its capture (not only its name) when the capture is over 10 s old',
+    !!pages && nb.length >= 2 && nb.every((q) => q.xterm && !q.label), JSON.stringify(pages));
+  await waitFor(async () => !(await stripUp()), 4000);
+  await page.evaluate(() => { const c = window.splitManager.captureCache; c.request = c.__req; });
   await selectWindow('build');
 
   // the switch off
