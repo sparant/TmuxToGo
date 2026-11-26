@@ -183,7 +183,7 @@ async function mouseTracking(browser, errors) {
     if ((await mouseFlag()) !== true) return null;
     const x = await target(page);
     const k = JSON.stringify(x?.cell);
-    const ok = x && x.cell.y > 120 && x.cell.x > 60 && k === prev;
+    const ok = x && x.cell.y > 120 && x.cell.x > 30 && k === prev;
     prev = k;
     return ok ? x : null;
   });

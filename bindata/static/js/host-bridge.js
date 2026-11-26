@@ -28,6 +28,8 @@
 // plus the rest of its line while the window's stoplight accepts input) posts
 // { type: 'cursorTap', x, y } (the tap, in page coordinates: client + scroll) instead of
 // raiseKeyboard; the host raises its keyboard and shows its own edit menu with Paste there.
+// It holds also while the program has mouse tracking on (item 174); that tap is not sent on
+// as the program's click, and taps off the target stay its clicks.
 // The page draws no menu for it. getCursorTarget() is the focused terminal's target now, in
 // page coordinates ({ cell, rects, accepting } or null), for the host's tests.
 //
