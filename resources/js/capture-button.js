@@ -85,7 +85,11 @@ export class CaptureButton {
     const touch = !!this.touch();
     this.el.style.display = '';
     const label = captureLabel({ screenFind: !!unit.screenFind });
-    if (this.el.textContent !== label) this.el.textContent = label;
+    if (this.el.textContent !== label) {
+      this.el.textContent = label;
+      // Its spoken name starts with what it reads.
+      this.el.setAttribute('aria-label', label === CAPTURE_LABEL ? this.tip : `${label}. ${this.tip}`);
+    }
     this.el.style.minWidth = `${CAPTURE_MIN_W}px`;
     // Overlays floating over the page (the sidebar overlay), in the host's coordinates.
     const hr = this._host().getBoundingClientRect();
