@@ -14,7 +14,16 @@
 // Paste: { type: 'cursorTap', x, y } in page coordinates. Without a host that asked, the
 // target is not used and the tap is what it always was.
 //
+// The target holds while the program has mouse tracking on too (item 174: Claude Code turns
+// on ?1000/?1002/?1003/?1006 and parks the real cursor after the typed input): a tap on the
+// target is a cursor tap and NOT also the program's click (a click on its own cursor does
+// nothing a program needs; sending both would place a click under the edit menu). A tap
+// anywhere else stays the program's click, as before. A hidden cursor (?25l) has no target,
+// mouse or not.
+//
 // Pure (no DOM): the terminal unit hands in its geometry; node tests load it.
+
+import { programWantsMouse } from './tap-keyboard.js';
 
 export const CURSOR_TARGET_PX = 44;
 // Larger than the 10 px a tap allows elsewhere (touch-select.js HOLD_SLOP_PX) and below a
@@ -80,4 +89,16 @@ export function toPage(target, scrollX = 0, scrollY = 0) {
   const r1 = (v) => Math.round(v * 10) / 10;
   const mv = (r) => ({ x: r1(r.x + scrollX), y: r1(r.y + scrollY), width: r1(r.width), height: r1(r.height) });
   return { cell: mv(target.cell), rects: target.rects.map(mv), accepting: target.accepting };
+}
+
+// Where a plain finger tap (one no selection or copy mode took) goes:
+//   'cursorTap' — it landed on the cursor's tap target: the host's keyboard and edit menu,
+//                 whether or not the program asked for the mouse (no click is sent then);
+//   'click'     — elsewhere, and the program asked for the mouse: the tap is its click;
+//   'keyboard'  — elsewhere, and it did not: the tap raises the host's keyboard.
+//   onTarget: inTarget(target, x, y) where the touch went down (false without the feature);
+//   layout, trackingMode: as tap-keyboard.js programWantsMouse reads them.
+export function tapGoesTo({ onTarget = false, layout = null, trackingMode = 'none' } = {}) {
+  if (onTarget === true) return 'cursorTap';
+  return programWantsMouse(layout, trackingMode) ? 'click' : 'keyboard';
 }

@@ -56,7 +56,7 @@ import { probeVerdict, decisionApplies } from './wheel-probe.js';
 import { ownsKeyboard } from './keyboard-owner.js';
 import { bindTerminal } from './host-input.js';
 import { tapRaisesKeyboard } from './tap-keyboard.js';
-import { cursorCell, cursorTarget, inTarget, stillCursorTap } from './cursor-tap.js';
+import { cursorCell, cursorTarget, inTarget, stillCursorTap, tapGoesTo } from './cursor-tap.js';
 import { acceptsInput } from './stoplight.js';
 
 // The loading screen (index.html's first-paint block, window.__wtLoader), while it is
@@ -919,9 +919,11 @@ export class TerminalUnit {
         if (this._touchTap(ct)) {
           if (e.cancelable) e.preventDefault();
           this._suppressMouseUntil = performance.now() + 700;
-        } else if (hold.inTarget && ct && this.manager?.requestCursorTap?.(ct.clientX, ct.clientY)) {
+        } else if (ct && tapGoesTo({ onTarget: hold.inTarget, layout: this.layout, trackingMode: this.terminal?.modes?.mouseTrackingMode }) === 'cursorTap'
+          && this.manager?.requestCursorTap?.(ct.clientX, ct.clientY)) {
           // A tap on the cursor (cursor-tap.js): the host raises its keyboard and shows its
-          // edit menu with Paste there. The emulated click is the program's no more.
+          // edit menu with Paste there, also over a program that asked for the mouse. The
+          // emulated click is the program's no more (it is not sent on as a click either).
           if (e.cancelable) e.preventDefault();
           this._suppressMouseUntil = performance.now() + 700;
         } else if (tapRaisesKeyboard({ tap: true, layout: this.layout, trackingMode: this.terminal?.modes?.mouseTrackingMode })) {
@@ -1092,13 +1094,14 @@ export class TerminalUnit {
   }
 
   // The cursor's tap target now (cursor-tap.js), in client coordinates, or null: none while
-  // a selection is up, in copy mode, while the program asked for the mouse (the tap is its
-  // click), or with the cursor off the shown screen. The line to the cursor's right joins
-  // it while the window's stoplight says it accepts input; it ends at the active pane's edge.
+  // a selection is up, in copy mode, with the cursor hidden by the program (?25l) or off the
+  // shown screen. A program that asked for the mouse keeps it (item 174: Claude Code parks
+  // the cursor after its input and tracks the mouse); only taps off the target are its clicks.
+  // The line to the cursor's right joins it while the window's stoplight says it accepts
+  // input; it ends at the active pane's edge.
   cursorTargetNow() {
     const t = this.terminal;
     if (!t || this.inCopyMode || t.hasSelection?.()) return null;
-    if (!tapRaisesKeyboard({ tap: true, layout: this.layout, trackingMode: t.modes?.mouseTrackingMode })) return null;
     const el = this._xtermScreen?.();
     if (!el) return null;
     const box = el.getBoundingClientRect();
