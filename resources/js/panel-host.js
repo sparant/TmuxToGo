@@ -167,12 +167,12 @@ export function createPanelHost({ win = globalThis } = {}) {
   // Put the panels in the placements that `shown` asks for.
   const place = () => {
     const { sb, ex, pip } = parts();
-    if (sb && !isSidebar(shown) && !sb.collapsed) sb.collapsed = true;
+    if (sb && !isSidebar(shown) && !sb.collapsed) sb.collapsed = true;   // view-gate: place() follows show(), which is gated
     if (ex && shown !== 'expose' && ex.open) ex.closeOverlay();
     if (pip) pip.placement = shown === 'preview' ? 'region' : 'parked';
     if (isSidebar(shown) && sb) {
       sb.setSection?.(regionSection(shown));
-      if (sb.collapsed) sb.collapsed = false;
+      if (sb.collapsed) sb.collapsed = false;   // view-gate: place() follows show(), which is gated
     }
     if (shown === 'expose' && ex && !ex.open) ex.openOverlay();
     // A hidden preview is drawn in the region without being un-hidden (pip-overlay.js
@@ -201,7 +201,7 @@ export function createPanelHost({ win = globalThis } = {}) {
       sidebarCollapsed: sb ? !!sb.collapsed && !sb._peeking : true,
       exposeOpen: !!ex?.open,
     };
-    if (sb?._peeking) sb.collapsed = true;   // a peek is a notice, not a placement
+    if (sb?._peeking) sb.collapsed = true;   // a peek is a notice, not a placement // view-gate: a peek, not the view panel
     if (ex?.open) ex.closeOverlay();
     if (sb) sb.region = true;
     if (ex) ex.region = true;
@@ -223,7 +223,7 @@ export function createPanelHost({ win = globalThis } = {}) {
     placeLastUsed();
     if (sb) {
       sb.region = false;
-      sb.collapsed = was ? was.sidebarCollapsed : sb.collapsed;
+      sb.collapsed = was ? was.sidebarCollapsed : sb.collapsed;   // view-gate: the region leaving with the profile; a view's panels apply after it in the same step
     }
     if (was?.exposeOpen) ex?.openOverlay();
     paintHost();

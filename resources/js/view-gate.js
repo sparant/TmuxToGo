@@ -18,7 +18,14 @@
 //
 // `rev` is the last view applied, so the app can tell an intent made on an old view.
 //
+// A tap on the terminal while a panel that a terminal tap closes is showing (the sidebar
+// floating over the terminal, not pinned, not in the panel region) is that close and nothing
+// else (worklist item 177, user 2026-11-26): `closePanel` for the panel, and no
+// `raiseKeyboard`, no `cursorTap` for that tap (SplitManager._panelsAside returns true and
+// the terminal unit stops there). The next tap, with no panel showing, raises the keyboard.
+//
 // The gate wraps the page's own entry points (Exposé's open and close, the sidebar's toggle,
+// its dismissPanel and revealPanel,
 // the panel region's show, the pinned bar's hide, the Last used overlay) once, at attach. The
 // bridge's own changes run inside `run()` and pass straight through, and a call made inside
 // another gated call (Exposé closing because the region shows another panel) is part of that
@@ -94,6 +101,18 @@ export function installGate(gate, manager, panels) {
       return this.collapsed || this._peeking
         ? { intent: 'openPanel', panel }
         : { intent: 'closePanel', panel };
+    }, undefined);
+    // The person's close and open other than the toggle (a pick that closes the list, Enter,
+    // Escape, a tap into the terminal, a chord): the app's, as the toggle (worklist item 177:
+    // a close made here was undone by the app's next view, so the panel came back). A peek is
+    // the page's own notice, not the view's panel: it closes here as before.
+    gate.wrap(sb, 'dismissPanel', function dismiss() {
+      if (this.collapsed || this._peeking) return null;
+      return { intent: 'closePanel', panel: SECTION(this.section) };
+    }, undefined);
+    gate.wrap(sb, 'revealPanel', function reveal() {
+      if (!this.collapsed && !this._peeking) return null;
+      return { intent: 'openPanel', panel: SECTION(this.section) };
     }, undefined);
   }
   if (panels) {
