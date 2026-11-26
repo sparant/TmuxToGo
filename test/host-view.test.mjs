@@ -19,6 +19,9 @@ function page() {
   const pip = { _hidden: false, count: 1, full: false, placement: 'normal', fullOpen: false, reconciled: [], updateComplete: Promise.resolve(),
     setHidden(h) { calls.push(['setHidden', h]); this._hidden = !!h; toolbar.previewHidden = !!h; },
     windowIds() { return ['@1', '@2']; },
+    hostProfile: null, overlay: false,
+    setBarOverlay(v) { this.overlay = !!v; },
+    get barFloating() { return this.hostProfile?.pins === 'viewFloating' || (this.hostProfile?.pins !== 'viewDocked' && this.overlay); },
     reconcileFeed(ids) { this.reconciled.push(ids); },
     onChange() {} };
   const manager = { toolbar, expose: ex, sidebar, pip, captureCache: { request: (ids, f) => calls.push(['request', ids, f]) } };
@@ -199,4 +202,24 @@ test('an older app: setProfile and a view without profile work as before, the ec
   assert.equal(b.view({ rev: 1, panels: panels({ expose: true }) }), true);
   assert.equal(ex.open, true);
   assert.equal(b.getProfile().insets.bottom, 300, 'a view without profile leaves the edges');
+});
+
+test('the pinned bar\'s Float/Mount is the dockPinnedBar intent while the view decides it', async () => {
+  const { b, h, f, pip } = make();
+  await flush(f);
+  // before any view: the saved value is written as before
+  pip.setBarOverlay(true);
+  assert.equal(pip.overlay, true);
+  pip.overlay = false;
+  b.view({ rev: 7, panels: panels({}), pinnedBar: { shown: true, docked: true } });
+  assert.equal(b.profile.pins, 'viewDocked');
+  pip.hostProfile = b.profile;   // the page hands the profile to the pip
+  pip.setBarOverlay(true);
+  assert.equal(pip.overlay, false, 'the press changed nothing');
+  assert.deepEqual(h.msgs.filter((m) => m.type === 'intent').at(-1), { type: 'intent', intent: 'dockPinnedBar', docked: false, rev: 7 });
+  const n = h.msgs.filter((m) => m.type === 'intent').length;
+  pip.setBarOverlay(false);
+  assert.equal(h.msgs.filter((m) => m.type === 'intent').length, n, 'already docked: no intent');
+  b.view({ rev: 8, panels: panels({}), pinnedBar: { shown: true, docked: false } });
+  assert.equal(b.profile.pins, 'viewFloating');
 });

@@ -2646,6 +2646,18 @@ panel name, `preview` for the pinned panel; `closeView` with `view`, above) inst
 result. The commands still work (they are the host's own changes). A page without a view, and the
 desktop, behave as before.
 
+**The other terminal, the focus and the pinned bar in the view** (features `viewOtherTerminal`,
+`viewFocus`, listed with `otherTerminal`). The view may carry `otherTerminal: { shown, arrange,
+rect }` (`arrange` as the command's; `rect` null while the page lays the two out) and `focus:
+'main' | 'other'`. The page applies the first like a panel (it runs its own `otherTerminal` command
+when the page differs; a host that sees the feature sends no separate command for it) and moves the
+focus to the named terminal while both show. From the first view on, a tap on the terminal without
+the focus while both show posts `{ type: 'intent', intent: 'focus', terminal, rev }` instead. The
+view's `pinnedBar.docked` decides docked or floating outright (profile `pins: 'viewDocked' |
+'viewFloating'`, the saved Float/Mount value is left alone); the bar's Float/Mount control (its
+button, its menu, the tools, Settings) stays and posts `{ type: 'intent', intent: 'dockPinnedBar',
+docked, rev }`, and the next view carries the answer.
+
 **One layout message** (feature `viewWithProfile`, still `bridge: 2`). The page applies a view's
 `profile` and its panels in one synchronous step: one layout pass, never a frame with the new
 panels and the old edges or the reverse. A host that sees the feature sends the whole profile

@@ -1,13 +1,34 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PINS_MODES, pinsForced, pinsOverlay } from '../resources/js/hosted-pins.js';
+import { PINS_MODES, pinsForced, pinsOverlay, pinsByView, pinsFloat } from '../resources/js/hosted-pins.js';
 import { previewGroup, readPlacement } from '../resources/js/settings/preview.js';
 import { barActions } from '../resources/js/item-actions.js';
 
 test('modes and forcing', () => {
-  assert.deepEqual([...PINS_MODES], ['saved', 'floating']);
+  assert.deepEqual([...PINS_MODES], ['saved', 'floating', 'viewDocked', 'viewFloating']);
   assert.equal(pinsForced({ pins: 'floating' }), true);
   for (const p of [null, {}, { pins: 'saved' }, { pins: 'float' }]) assert.equal(pinsForced(p), false);
+});
+test('the app\'s view decides docked or floating, and the control stays', () => {
+  for (const p of [{ pins: 'viewDocked' }, { pins: 'viewFloating' }]) { assert.equal(pinsByView(p), true); assert.equal(pinsForced(p), false); }
+  for (const p of [null, {}, { pins: 'saved' }, { pins: 'floating' }]) assert.equal(pinsByView(p), false);
+  assert.equal(pinsFloat({ barOverlay: true }, { pins: 'viewDocked' }), false, 'the view mounts it whatever was saved');
+  assert.equal(pinsFloat({ barOverlay: false }, { pins: 'viewFloating' }), true);
+  assert.equal(pinsFloat({ barOverlay: true }, { pins: 'saved' }), true);
+  assert.equal(pinsFloat({}, { pins: 'floating' }), true);
+  assert.equal(pinsFloat({}, null), false);
+});
+test('under the view the placement entry reads the view and leaves the saved value alone', () => {
+  const sec = { barOverlay: false };
+  const calls = [];
+  const d = deps(sec, { pins: 'viewFloating' }, { setBarOverlay: (v) => calls.push(v) });
+  assert.equal(readPlacement(d), 'float');
+  assert.equal(entry().applies(d).applies, true, 'the control is offered');
+  assert.equal(entry().write(d, 'float'), true);
+  assert.deepEqual(calls, [], 'already floating: nothing to ask');
+  assert.equal(entry().write(d, 'mount'), true);
+  assert.deepEqual(calls, [false], 'the pip is asked (its setBarOverlay is gated into the intent)');
+  assert.equal(sec.barOverlay, false);
 });
 test('mount by default, float when saved or forced', () => {
   assert.equal(pinsOverlay({}, false), false);

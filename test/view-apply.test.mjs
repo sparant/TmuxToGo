@@ -1,7 +1,7 @@
 // The view's pure parts (resources/js/view-apply.js, view-gate.js, view-feeds.js).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeView, panelTarget, currentPanel, planPanel, profileFor, VIEW_PANELS } from '../resources/js/view-apply.js';
+import { normalizeView, panelTarget, currentPanel, planPanel, profileFor, planOther, planFocus, VIEW_PANELS } from '../resources/js/view-apply.js';
 import { createViewGate, installGate } from '../resources/js/view-gate.js';
 import { createFeedReconciler, planFeeds, byWindow } from '../resources/js/view-feeds.js';
 
@@ -64,8 +64,8 @@ test('profileFor lays the recents place and docked-or-floating over the profile'
   assert.deepEqual(profileFor(normalizeView({ rev: 1, recents: 'panelTop' }), cur),
     { toolbar: 'recents', toolbarPlace: 'panel', toolbarHidden: false });
   assert.equal(profileFor(normalizeView({ rev: 1, recents: 'hidden' }), cur).toolbarHidden, true);
-  assert.equal(profileFor(normalizeView({ rev: 1, pinnedBar: { docked: false } }), cur).pins, 'floating');
-  assert.equal(profileFor(normalizeView({ rev: 1, pinnedBar: { docked: true } }), cur).pins, 'saved');
+  assert.equal(profileFor(normalizeView({ rev: 1, pinnedBar: { docked: false } }), cur).pins, 'viewFloating');
+  assert.equal(profileFor(normalizeView({ rev: 1, pinnedBar: { docked: true } }), cur).pins, 'viewDocked');
   assert.equal(profileFor(normalizeView({ rev: 1, profile: { toolbar: 'full' } }), cur).toolbar, 'full');
 });
 
@@ -197,4 +197,38 @@ test('the reconciler is idempotent and rebinds on every call', () => {
   assert.deepEqual(reqs.at(-1), ['all', false]);
   r.reconcile(['exposeTiles']);
   assert.equal(reqs.filter((q) => q[0] === 'all').length, 1);
+});
+
+test('the other terminal and the focus: normalized only when the view carries them', () => {
+  const plain = normalizeView({ rev: 1 });
+  assert.equal('otherTerminal' in plain, false);
+  assert.equal('focus' in plain, false);
+  const v = normalizeView({ rev: 2, otherTerminal: { shown: true, arrange: 'stacked', rect: null }, focus: 'other' });
+  assert.deepEqual(v.otherTerminal, { shown: true, arrange: 'stacked', rect: null });
+  assert.equal(v.focus, 'other');
+  assert.equal(normalizeView({ rev: 3, otherTerminal: { shown: true, arrange: 'bogus' } }).otherTerminal.arrange, 'replace');
+  assert.deepEqual(normalizeView({ rev: 3, otherTerminal: { shown: false, rect: { x: 1, y: 2, w: 3, h: 4 } } }).otherTerminal.rect, { x: 1, y: 2, w: 3, h: 4 });
+  assert.equal('otherTerminal' in normalizeView({ rev: 4, otherTerminal: { arrange: 'panel' } }), false, 'no shown: not a frame');
+  assert.equal('focus' in normalizeView({ rev: 4, focus: 'left' }), false);
+});
+
+test('planOther: the command that takes the page to the view, idempotent', () => {
+  const on = (arrange) => ({ shown: true, arrange, rect: null });
+  const off = { shown: false, arrange: 'replace', rect: null };
+  assert.deepEqual(planOther({ on: false, arrange: 'replace' }, on('stacked')), { on: true, arrange: 'stacked' });
+  assert.equal(planOther({ on: true, arrange: 'stacked' }, on('stacked')), null);
+  assert.deepEqual(planOther({ on: true, arrange: 'stacked' }, on('sideBySide')), { on: true, arrange: 'sideBySide' });
+  assert.deepEqual(planOther({ on: true, arrange: 'panel' }, off), { on: false });
+  assert.equal(planOther({ on: false, arrange: 'panel' }, off), null);
+  assert.equal(planOther(null, off), null);
+  assert.equal(planOther({ on: true, away: true, arrange: 'replace' }, off), null, 'shown in the other window: not this page\'s');
+  assert.equal(planOther({ on: false }, undefined), null);
+});
+
+test('planFocus: only while both show, only a change', () => {
+  assert.equal(planFocus('other', 'main'), 'other');
+  assert.equal(planFocus('main', 'other'), 'main');
+  assert.equal(planFocus('main', 'main'), null);
+  assert.equal(planFocus('other', null), null, 'one terminal on screen');
+  assert.equal(planFocus(undefined, 'main'), null);
 });

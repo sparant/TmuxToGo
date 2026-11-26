@@ -12,7 +12,7 @@
 //
 // Edge and size do not apply while the preview is the panel region's panel: it is
 // drawn there as a grid, with no bar.
-import { pinsForced, pinsOverlay, PINS_FORCED_REASON } from '../hosted-pins.js';
+import { pinsForced, pinsOverlay, pinsByView, pinsFloat, PINS_FORCED_REASON } from '../hosted-pins.js';
 import {
   EDGES, CORNERS, BAR_THICK_MIN, BAR_THICK_MAX_FRAC, barAxis, barThickFor, withBarThick,
 } from '../preview-slots.js';
@@ -41,8 +41,9 @@ export const readHidden = (deps) => {
 
 export const PLACEMENT_OPTIONS = Object.freeze([{ value: 'float', label: 'Float' }, { value: 'mount', label: 'Mount' }]);
 const profileOf = (deps) => deps?.manager?.pip?.hostProfile || deps?.manager?.sidebar?.hostProfile || null;
-// float|mount of the docked bar (hosted-pins.js): the saved value, or float when a host forces it.
-export const readPlacement = (deps) => (pinsOverlay(section(deps), pinsForced(profileOf(deps))) ? 'float' : 'mount');
+// float|mount of the docked bar (hosted-pins.js): the saved value, float when a host forces it, or
+// what the app's view says (pinsByView).
+export const readPlacement = (deps) => (pinsFloat(section(deps), profileOf(deps)) ? 'float' : 'mount');
 
 const inRegion = (deps) => pipOf(deps)?.placement === 'region';
 const regionApplies = (deps) => (inRegion(deps) ? { applies: false, reason: 'Shown as a grid in the panel' } : { applies: true });
@@ -87,7 +88,9 @@ export const previewGroup = Object.freeze({
         write: (deps, v) => {
           if (v !== 'float' && v !== 'mount') return false;
           const pip = pipOf(deps);
-          const saved = pinsOverlay(section(deps), false) ? 'float' : 'mount';
+          // Under the app's view the bar is as the view says: a change is the app's to make (the
+          // pip's setBarOverlay is gated into the dockPinnedBar intent, view-gate.js).
+          const saved = pinsByView(profileOf(deps)) ? readPlacement(deps) : (pinsOverlay(section(deps), false) ? 'float' : 'mount');
           if (typeof pip?.setBarOverlay === 'function') { if (saved !== v) pip.setBarOverlay(v === 'float'); return true; }
           if (saved === v) return true;
           return deps?.stateStore?.patchSection?.('pip', { barOverlay: v === 'float' }) === true;

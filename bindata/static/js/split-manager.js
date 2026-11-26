@@ -701,7 +701,7 @@ export class SplitManager {
   // region (even outside the terminal) focuses it.
   _adoptView(view) {
     view.head.unit = view;
-    view.region.addEventListener('mousedown', () => this.focus(view), true);
+    view.region.addEventListener('mousedown', () => this.focusByTap(view), true);
     view.region.addEventListener('mouseenter', () => this._pointPane(this._paneOf(view)));
     view.region.addEventListener('mouseleave', (e) => {
       // Into a reader shown over this pane is still this pane.
@@ -6238,6 +6238,35 @@ export class SplitManager {
     if (!view) return null;
     if (view === this.units[0]) return 'main';
     return view === this._other.unit ? 'other' : null;
+  }
+
+  // A tap in a view's region focuses it. While the app writes the view and both terminals show,
+  // the view gate turns a tap on the terminal without the focus into the app's `focus` intent
+  // (view-gate.js), and the next view's `focus` moves it (focusTerminal).
+  focusByTap(view) { this.focus(view); }
+
+  // For the bridge (view.focus): which of the two terminals has the focus while both are drawn,
+  // 'main' or 'other'; null with one terminal on screen.
+  focusedTerminal() {
+    const o = this._other;
+    if (!o.unit || !o.on || o.away || this._isParked(o.unit) || this._isParked(this.units[0])) return null;
+    return this.focusedUnit === o.unit ? 'other' : 'main';
+  }
+
+  // Which terminal a view belongs to ('main' | 'other'; a reader counts as its pane), or null.
+  terminalOf(view) {
+    const v = this.readers.includes(view) ? view.host : view;
+    return this._twoViewWhich(v);
+  }
+
+  // The view's focus (feature viewFocus): the named terminal takes the focus. True when it moved.
+  focusTerminal(which) {
+    const now = this.focusedTerminal();
+    if (!now || now === which || (which !== 'main' && which !== 'other')) return false;
+    const u = which === 'other' ? this._other.unit : this.units[0];
+    if (!u) return false;
+    this.focus(u);
+    return true;
   }
 
   // Can the person close this view now (both drawn)? The head offers it only then.

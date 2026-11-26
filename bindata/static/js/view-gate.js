@@ -4,6 +4,13 @@
 //
 //   page → app   { type: 'intent', intent: 'openPanel' | 'closePanel' | 'pick' | 'collapse',
 //                  panel?: <page panel name>, collapsed?: boolean, rev }
+//                { type: 'intent', intent: 'dockPinnedBar', docked: boolean, rev }
+//                  the pinned bar's Float/Mount control (any route: its button, its menu, the
+//                  tools, Settings) while the view decides it (profile pins viewDocked or
+//                  viewFloating); the next view's pinnedBar.docked carries the answer
+//                { type: 'intent', intent: 'focus', terminal: 'main' | 'other', rev }
+//                  a tap on the terminal without the focus while both show (SplitManager
+//                  focusByTap); the next view's focus moves it
 //                { type: 'intent', intent: 'closeView', view: 'main' | 'other', rev }
 //                  one of the two views (profile `views: 'two'`) closed by hand while both are
 //                  drawn: the app turns the other terminal off (closing the main one, with
@@ -16,6 +23,8 @@
 // bridge's own changes run inside `run()` and pass straight through, and a call made inside
 // another gated call (Exposé closing because the region shows another panel) is part of that
 // call, not a tap of its own.
+import { pinsByView } from './hosted-pins.js';
+
 export function createViewGate({ post }) {
   let writer = false;
   let applying = 0;
@@ -103,6 +112,23 @@ export function installGate(gate, manager, panels) {
       if (!this._fullOn || (!!on) === this._fullOpen) return null;
       return { intent: on ? 'openPanel' : 'closePanel', panel: 'preview' };
     }, true);
+    // Float or mount: the app's while its view decides it (a page without that writes the saved
+    // value as before).
+    gate.wrap(pip, 'setBarOverlay', function dock(float) {
+      if (!pinsByView(this.hostProfile) || (!!float) === !!this.barFloating) return null;
+      return { intent: 'dockPinnedBar', docked: !float };
+    }, undefined);
+  }
+  // A tap on the terminal without the focus while both terminals show: the app's (the view's
+  // `focus`). With one terminal, or on the focused one, the tap focuses as before.
+  if (manager && typeof manager.focusByTap === 'function') {
+    gate.wrap(manager, 'focusByTap', function tap(view) {
+      if (typeof this.terminalOf !== 'function' || typeof this.focusedTerminal !== 'function') return null;
+      const now = this.focusedTerminal();
+      const which = this.terminalOf(view);
+      if (!now || !which || which === now) return null;
+      return { intent: 'focus', terminal: which };
+    }, undefined);
   }
   // One of the two views closed by hand (SplitManager.closeTwoView): the other terminal is the
   // app's to turn off.

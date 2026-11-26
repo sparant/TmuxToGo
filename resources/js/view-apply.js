@@ -8,6 +8,11 @@
 //                 { shown, presentation, collapsed, section } },   ViewScene.panels, frames only
 //     recents: 'pageTop'|'panelTop'|'span'|'hidden'|'fullToolbar',
 //     pinnedBar: { shown, docked },
+//     otherTerminal: { shown, arrange: 'replace'|'stacked'|'sideBySide'|'panel', rect: null },
+//                                 the other terminal as the app's description has it (feature
+//                                 viewOtherTerminal): applied like a panel; rect is null while the
+//                                 page lays the two out inside the region
+//     focus: 'main'|'other',       the terminal with the focus while both show (feature viewFocus)
 //     profile: { …the geometry part (insets, region, hinge, blocked, toolbar, host controls) },
 //     feeds: ['pinnedTiles'|'exposeTiles'|'sidebarThumbs'|'recentsPreviews'|'hoverPreview', …] }
 // Every field is optional: a view without a field leaves that part as it is. The whole view is
@@ -17,6 +22,9 @@
 export const VIEW_PANELS = Object.freeze(['windows', 'clipboard', 'marks', 'pinned', 'expose', 'workQueue', 'lastUsed']);
 export const RECENTS = Object.freeze(['pageTop', 'panelTop', 'span', 'hidden', 'fullToolbar']);
 export const FEED_KINDS = Object.freeze(['pinnedTiles', 'exposeTiles', 'sidebarThumbs', 'recentsPreviews', 'hoverPreview']);
+export const FOCUS_TERMINALS = Object.freeze(['main', 'other']);
+import { OTHER_ARRANGES } from './other-terminal.js';
+
 const SIDEBAR = ['windows', 'clipboard', 'marks'];
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -46,7 +54,37 @@ export function normalizeView(v) {
   }
   if (isObj(v.profile)) out.profile = v.profile;
   if (Array.isArray(v.feeds)) out.feeds = FEED_KINDS.filter((k) => v.feeds.includes(k));
+  // Only present when the view carries them, so a view from an older app normalizes as before.
+  if (isObj(v.otherTerminal) && typeof v.otherTerminal.shown === 'boolean') {
+    const r = v.otherTerminal.rect;
+    const rect = isObj(r) && ['x', 'y', 'w', 'h'].every((k) => Number.isFinite(r[k])) ? { x: r.x, y: r.y, w: r.w, h: r.h } : null;
+    out.otherTerminal = {
+      shown: v.otherTerminal.shown,
+      arrange: OTHER_ARRANGES.includes(v.otherTerminal.arrange) ? v.otherTerminal.arrange : 'replace',
+      rect,
+    };
+  }
+  if (FOCUS_TERMINALS.includes(v.focus)) out.focus = v.focus;
   return out;
+}
+
+// The `otherTerminal` command's argument that takes the page from `cur` (SplitManager
+// otherTerminalState: { on, arrange, away }) to the view's `want`; null when it is already there
+// (or the other terminal is shown in another window: that is the app's other window's).
+export function planOther(cur, want) {
+  if (!want) return null;
+  if (cur?.away) return null;
+  const on = !!cur?.on;
+  if (!want.shown) return on ? { on: false } : null;
+  if (on && cur.arrange === want.arrange) return null;
+  return { on: true, arrange: want.arrange };
+}
+
+// The terminal to focus for the view's `focus`, or null: nothing to do (no focus in the view, one
+// terminal showing (`now` null), or that one has it already).
+export function planFocus(want, now) {
+  if (!FOCUS_TERMINALS.includes(want) || !FOCUS_TERMINALS.includes(now)) return null;
+  return want === now ? null : want;
 }
 
 // The one panel the view shows, as { kind, section }: kind 'none' | 'sidebar' | 'expose' |
@@ -147,6 +185,7 @@ export function profileFor(view, current) {
   if (!view || (!view.profile && !view.recents && view.pinnedBar?.docked == null)) return null;
   const out = { ...(view.profile || current || {}) };
   if (view.recents) Object.assign(out, RECENTS_PROFILE[view.recents]);
-  if (view.pinnedBar && view.pinnedBar.docked !== null) out.pins = view.pinnedBar.docked ? 'saved' : 'floating';
+  // The app's view decides (hosted-pins.js pinsByView): the person's Float/Mount asks the app.
+  if (view.pinnedBar && view.pinnedBar.docked !== null) out.pins = view.pinnedBar.docked ? 'viewDocked' : 'viewFloating';
   return out;
 }

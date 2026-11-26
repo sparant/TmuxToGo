@@ -9,6 +9,7 @@ import {
 } from '../resources/js/other-terminal.js';
 import {
   createHostBridge, normalizeProfile, OTHER_TERMINAL_FEATURE, OTHER_TERMINAL_COMMANDS, COMMANDS,
+  VIEW_OTHER_TERMINAL_FEATURE, VIEW_FOCUS_FEATURE,
 } from '../resources/js/host-bridge.js';
 
 // ---- the pure part --------------------------------------------------------------
@@ -307,4 +308,71 @@ test('a view closes by hand only while both are drawn; the main one promotes the
 test('the state after a close: off, the arrangement kept', () => {
   const s = nextOtherState({ on: true, arrange: 'sideBySide', away: false }, normalizeOtherArgs({ on: false, promote: true }));
   assert.deepEqual(s, { on: false, arrange: 'sideBySide', away: false });
+});
+
+// ---- the view carries the other terminal and the focus (HANDOFF-press.md, feat/press-transitions) ----
+
+const panelsOff = () => Object.fromEntries(['windows', 'clipboard', 'marks', 'pinned', 'expose', 'workQueue', 'lastUsed'].map((id) => [id, { shown: false }]));
+
+function twoManager() {
+  const { m, calls } = fakeManager();
+  m.focused = 'main';
+  m.focusedTerminal = function () { return this.other.on ? this.focused : null; };
+  m.focusTerminal = function (w) { calls.push(['focus', w]); this.focused = w; return true; };
+  m.terminalOf = (view) => view;   // the fake's views are named by their terminal
+  m.focusByTap = function (view) { calls.push(['tap', view]); this.focused = view; };
+  return { m, calls };
+}
+
+test('hello lists viewOtherTerminal and viewFocus only with the other terminal', async () => {
+  const h = recorder();
+  createHostBridge({ handler: h, otherTerminal: true, init: { profile: { views: 'two' } } }).attach(fakeManager().m);
+  await tick();
+  assert.ok(h.msgs[0].features.includes(VIEW_OTHER_TERMINAL_FEATURE));
+  assert.ok(h.msgs[0].features.includes(VIEW_FOCUS_FEATURE));
+  const h2 = recorder();
+  createHostBridge({ handler: h2 }).attach(fakeManager().m);
+  await tick();
+  assert.equal(h2.msgs[0].features.includes(VIEW_OTHER_TERMINAL_FEATURE), false);
+});
+
+test('a view puts the other terminal up as its description says; the same view again sends nothing', () => {
+  const { m, calls } = twoManager();
+  const b = createHostBridge({ handler: recorder(), otherTerminal: true, init: { profile: { views: 'two' } } });
+  b.attach(m);
+  assert.equal(b.view({ rev: 1, panels: panelsOff(), otherTerminal: { shown: true, arrange: 'stacked', rect: null } }), true);
+  assert.deepEqual(calls.filter((c) => c[0] === 'other').map((c) => c[1]), [{ on: true, arrange: 'stacked' }]);
+  b.view({ rev: 2, panels: panelsOff(), otherTerminal: { shown: true, arrange: 'stacked', rect: null } });
+  assert.equal(calls.filter((c) => c[0] === 'other').length, 1, 'idempotent');
+  b.view({ rev: 3, panels: panelsOff(), otherTerminal: { shown: false, arrange: 'replace', rect: null } });
+  assert.deepEqual(calls.filter((c) => c[0] === 'other').at(-1)[1], { on: false });
+  // a view from an older app (no otherTerminal) leaves it alone
+  m.other.on = true;
+  b.view({ rev: 4, panels: panelsOff() });
+  assert.equal(m.other.on, true);
+});
+
+test('the focus: the view moves it, a tap on the other terminal is an intent while both show', () => {
+  const { m, calls } = twoManager();
+  const h = recorder();
+  const b = createHostBridge({ handler: h, otherTerminal: true, init: { profile: { views: 'two' } } });
+  b.attach(m);
+  // before any view: a tap focuses as before
+  m.other.on = true;
+  m.focusByTap('other');
+  assert.equal(m.focused, 'other');
+  m.focused = 'main';
+  b.view({ rev: 5, panels: panelsOff(), otherTerminal: { shown: true, arrange: 'stacked', rect: null }, focus: 'main' });
+  assert.equal(calls.filter((c) => c[0] === 'focus').length, 0, 'already there');
+  m.focusByTap('other');
+  assert.equal(m.focused, 'main', 'the tap changed nothing');
+  assert.deepEqual(h.msgs.filter((x) => x.type === 'intent'), [{ type: 'intent', intent: 'focus', terminal: 'other', rev: 5 }]);
+  m.focusByTap('main');
+  assert.equal(h.msgs.filter((x) => x.type === 'intent').length, 1, 'a tap on the focused one is no intent');
+  b.view({ rev: 6, panels: panelsOff(), otherTerminal: { shown: true, arrange: 'stacked', rect: null }, focus: 'other' });
+  assert.equal(m.focused, 'other');
+  // one terminal on screen: a tap focuses as before, no intent
+  m.other.on = false;
+  m.focusByTap('main');
+  assert.equal(h.msgs.filter((x) => x.type === 'intent').length, 1);
 });

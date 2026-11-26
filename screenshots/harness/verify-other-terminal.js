@@ -69,6 +69,17 @@
 // BREAK=cap serves the page with the two-views cap ignored (host-bridge.js does not pass
 // it on, split-manager.js does not read it at boot): part N must fail. BREAK=other serves
 // host-bridge.js answering false to otherTerminal: parts F and A must fail.
+// Part V — the app's view carries the other terminal, the focus and the pinned bar's dock
+// (HANDOFF-press.md in the iPhone app; Chromium and WebKit, the closed phone, views 'two'):
+//   • hello lists viewOtherTerminal and viewFocus;
+//   • a view with otherTerminal { shown, arrange: 'stacked' } puts it up with no command;
+//   • a tap (mousedown) in the other terminal's region posts { intent: 'focus', terminal:
+//     'other', rev } and the focus stays on the main one; the next view's focus: 'other' moves it;
+//   • the pinned bar's Float (its setBarOverlay, where every Float/Mount route ends) posts
+//     { intent: 'dockPinnedBar', docked: false, rev } and the bar stays mounted; the next view's
+//     pinnedBar.docked false floats it, the saved Float/Mount value untouched;
+//   • a view with otherTerminal shown false parks it again.
+// BREAK=viewother serves host-bridge.js without the view's other terminal: part V must fail.
 // Run exactly like run.sh does, with DRIVER=verify-other-terminal.js.
 const { chromium, webkit } = require('playwright');
 const { execFileSync } = require('child_process');
@@ -152,6 +163,9 @@ async function newPage(browser, opts, profile, errors) {
   if (process.env.BREAK === 'close') {
     await swap('**/js/split-manager.js', [['if (this._viewsCap && this.units.includes(view)) return this.closeTwoView(view);', 'if (this._viewsCap && this.units.includes(view)) return false;'],
       ['this.moveWindowTo(this.units[0], promoted.id, promoted.session);', '']]);
+  }
+  if (process.env.BREAK === 'viewother') {
+    await swap('**/js/host-bridge.js', [['if (otherOn && v.otherTerminal && profile.views', 'if (false && otherOn && v.otherTerminal && profile.views']]);
   }
   if (process.env.BREAK === 'other') {
     await swap('**/js/host-bridge.js', [["if (!otherOn || !isObj(args) || typeof manager.otherTerminal !== 'function'", 'if (true || !otherOn || !isObj(args)']]);
@@ -627,6 +641,56 @@ async function partH(browser, errors) {
   await ctx.close();
 }
 
+// ---- part V: the view carries the other terminal, the focus and the pinned bar's dock ----------
+
+const VPANELS = Object.fromEntries(['windows', 'clipboard', 'marks', 'pinned', 'expose', 'workQueue', 'lastUsed'].map((id) => [id, { shown: false }]));
+
+async function partV(browser, name, errors) {
+  tag = `V/${name}: `;
+  const { ctx, page } = await newPage(browser, { viewport: { width: 382, height: 678 }, isMobile: true, hasTouch: true }, PHONE, errors);
+  await boot(page);
+  const hello = (await msgs(page)).find((m) => m.type === 'hello');
+  check('hello lists viewOtherTerminal and viewFocus', !!hello && hello.features.includes('viewOtherTerminal') && hello.features.includes('viewFocus'),
+    JSON.stringify(hello?.features));
+  const view = (v) => page.evaluate((v) => window.webtmuxHost.view(v), v);
+  const intents = async () => (await msgs(page)).filter((m) => m.type === 'intent');
+  const base = (rev, extra) => ({ rev, panels: VPANELS, pinnedBar: { shown: true, docked: true }, otherTerminal: { shown: true, arrange: 'stacked', rect: null }, focus: 'main', ...extra });
+  const commandsBefore = (await msgs(page)).length;
+  await view(base(1));
+  const up = await until(() => page.evaluate(() => {
+    const u = window.splitManager.units[1];
+    return !!u?.isConnected?.() && !!u.layout?.activeWindowId;
+  }), 15000);
+  let s = await stateUntil(page, (x) => x.otherTerminal?.on === true && x.viewRev === 1, 8000);
+  check('a view with otherTerminal stacked puts it up (no command)', !!up && s?.otherTerminal?.on === true && s.otherTerminal.arrange === 'stacked',
+    JSON.stringify({ up, other: s?.otherTerminal, viewRev: s?.viewRev, n: commandsBefore }));
+  const n0 = (await intents()).length;
+  await page.evaluate(() => window.splitManager.units[1].region.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })));
+  let it = await intents();
+  let f = await page.evaluate(() => window.splitManager.focusedTerminal());
+  check('a tap on the other terminal posts the focus intent and the focus stays',
+    it.length === n0 + 1 && it.at(-1).intent === 'focus' && it.at(-1).terminal === 'other' && it.at(-1).rev === 1 && f === 'main',
+    JSON.stringify({ it: it.slice(n0), f }));
+  await view(base(2, { focus: 'other' }));
+  f = await until(() => page.evaluate(() => (window.splitManager.focusedTerminal() === 'other' ? 'other' : null)), 3000);
+  check("the view's focus moves it to the other terminal", f === 'other');
+  const n1 = (await intents()).length;
+  const before = await page.evaluate(() => ({ floating: !!window.splitManager.pip?.barFloating, saved: window.splitManager.pip ? JSON.stringify(window.splitManager.pip.hostProfile?.pins) : null }));
+  await page.evaluate(() => window.splitManager.pip?.setBarOverlay(true));
+  it = await intents();
+  const mid = await page.evaluate(() => !!window.splitManager.pip?.barFloating);
+  check("the pinned bar's Float posts dockPinnedBar and the bar stays mounted",
+    before.floating === false && it.length === n1 + 1 && it.at(-1).intent === 'dockPinnedBar' && it.at(-1).docked === false && mid === false,
+    JSON.stringify({ before, it: it.slice(n1), mid }));
+  await view(base(3, { focus: 'other', pinnedBar: { shown: true, docked: false } }));
+  const fl = await until(() => page.evaluate(() => !!window.splitManager.pip?.barFloating), 3000);
+  check("the view's docked false floats it", fl === true);
+  await view(base(4, { otherTerminal: { shown: false, arrange: 'replace', rect: null } }));
+  s = await stateUntil(page, (x) => x.otherTerminal?.on === false && x.viewRev === 4, 8000);
+  check('a view with otherTerminal off parks it', s?.otherTerminal?.on === false, JSON.stringify(s?.otherTerminal));
+  await ctx.close();
+}
+
 (async () => {
   require('fs').mkdirSync('/src/screenshots/verify', { recursive: true });
   if (process.env.BREAK) console.log(`BREAK=${process.env.BREAK}`);
@@ -638,11 +702,13 @@ async function partH(browser, errors) {
   await partC(cr, 'chromium', errors);
   await partA(cr, 'chromium', errors);
   await partH(cr, errors);
+  await partV(cr, 'chromium', errors);
   await cr.close();
   const wk = await webkit.launch();
   await partN(wk, 'webkit', errors);
   await partC(wk, 'webkit', errors);
   await partA(wk, 'webkit', errors);
+  await partV(wk, 'webkit', errors);
   await wk.close();
   tag = '';
   check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));

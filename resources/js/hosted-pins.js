@@ -15,10 +15,23 @@
 //
 // Dependency-free, so it is unit-tested under node (test/hosted-pins.test.mjs).
 
-export const PINS_MODES = Object.freeze(['saved', 'floating']);
+export const PINS_MODES = Object.freeze(['saved', 'floating', 'viewDocked', 'viewFloating']);
 
 // Float is forced by the profile.
 export const pinsForced = (profile) => profile?.pins === 'floating';
+
+// The app's view decides docked or floating (`view.pinnedBar.docked`, view-apply.js profileFor):
+// 'viewDocked' mounts the bar, 'viewFloating' floats it, whatever the saved value says, and the
+// Float/Mount control stays: a press asks the app (`{intent: 'dockPinnedBar', docked}`,
+// view-gate.js) and the next view carries the answer.
+export const pinsByView = (profile) => profile?.pins === 'viewDocked' || profile?.pins === 'viewFloating';
+
+// The docked bar floats now: forced, or as the view says, else the saved value.
+export const pinsFloat = (saved, profile) => {
+  if (pinsForced(profile) || profile?.pins === 'viewFloating') return true;
+  if (profile?.pins === 'viewDocked') return false;
+  return pinsOverlay(saved, false);
+};
 
 // The saved value is the shared 'pip' section's `barOverlay`: float only when it is true
 // (mount by default, unlike the sidebar, so a desktop keeps its layout).

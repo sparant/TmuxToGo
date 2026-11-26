@@ -121,7 +121,7 @@ import { themeEcho, loadTheme, THEME_KEY, APPEARANCE_KEY, DARK_THEME_KEY, LIGHT_
 import { setScrollHosted } from './scroll-default.js';
 import { createLookStorage } from './look-storage.js';
 import { viewProfile as pageViewProfile } from './view-profile.js';
-import { normalizeView, panelTarget, currentPanel, planPanel, profileFor } from './view-apply.js';
+import { normalizeView, panelTarget, currentPanel, planPanel, profileFor, planOther, planFocus } from './view-apply.js';
 import { createViewGate, installGate, wrapLastUsed } from './view-gate.js';
 import { createFeedReconciler } from './view-feeds.js';
 import { createLadderBridge } from './ladder-bridge.js';
@@ -216,6 +216,12 @@ export const VIEW_COMMANDS = Object.freeze(['setAway', 'viewsAway']);
 // { on, arrange, window, session, away } and state.mainWindow { window, session } (the main
 // terminal's window). A view page opened with ?view=<id>&start=@N starts on that window. README § Host bridge, "The other terminal".
 export const OTHER_TERMINAL_FEATURE = 'otherTerminal';
+// With the other terminal, the view carries it: view.otherTerminal { shown, arrange, rect } is
+// applied like a panel (the app then sends no otherTerminal command for it), and view.focus
+// names the terminal with the focus while both show (a tap on the other one is the `focus`
+// intent, view-gate.js).
+export const VIEW_OTHER_TERMINAL_FEATURE = 'viewOtherTerminal';
+export const VIEW_FOCUS_FEATURE = 'viewFocus';
 export const OTHER_TERMINAL_COMMANDS = Object.freeze(['otherTerminal']);
 // With a compose source: the feature and its command (getClips, getClip, getViewText,
 // profile.pasteToHost and the `paste` message come with it).
@@ -764,7 +770,7 @@ export function createHostBridge({
     if (composeOn) hello.features.push(COMPOSE_FEATURE);
     if (findOn) hello.features.push(HOST_FIND_FEATURE);
     if (exFilterOn) hello.features.push(HOST_EXPOSE_FILTER_FEATURE);
-    if (otherOn) hello.features.push(OTHER_TERMINAL_FEATURE);
+    if (otherOn) hello.features.push(OTHER_TERMINAL_FEATURE, VIEW_OTHER_TERMINAL_FEATURE, VIEW_FOCUS_FEATURE);
     // Only a driven page says so (the app set `driven` in its init); the ladder's asks are there either way.
     if (isDriven()) { hello.features.push(LADDER_FEATURE); hello.driven = true; }
     if (viewsOn) {
@@ -867,9 +873,23 @@ export function createHostBridge({
         const hidden = !!manager.toolbar?.previewHidden;
         if (hidden === v.pinnedBar.shown) bridge.runCommand('setPreviewShown', v.pinnedBar.shown);
       }
+      // 4. The other terminal, as the app's description has it (feature viewOtherTerminal).
+      if (otherOn && v.otherTerminal && profile.views === 'two' && typeof manager.otherTerminalState === 'function') {
+        let cur = null;
+        try { cur = manager.otherTerminalState(); } catch { cur = null; }
+        const args = planOther(cur, v.otherTerminal);
+        if (args) bridge.runCommand('otherTerminal', args);
+      }
+      // 5. Which terminal has the focus while both show (feature viewFocus).
+      if (otherOn && v.focus && typeof manager.focusTerminal === 'function') {
+        let now = null;
+        try { now = manager.focusedTerminal?.() ?? null; } catch { now = null; }
+        const want = planFocus(v.focus, now);
+        if (want) manager.focusTerminal(want);
+      }
       viewRev = v.rev;
       lastView = v;
-      // 4. The live feeds.
+      // 6. The live feeds.
       reconcileFeeds();
     });
     scheduleState();

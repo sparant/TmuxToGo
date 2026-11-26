@@ -35,7 +35,7 @@
 import { LitElement, html, css } from 'lit';
 import { Terminal } from '@xterm/xterm';
 import { writeTracked, writesStuck } from '../term-write.js';
-import { pinsForced, pinsOverlay } from '../hosted-pins.js';
+import { pinsForced, pinsFloat } from '../hosted-pins.js';
 import { CaptureCache, placementKey } from '../capture-cache.js';
 import { chord } from '../os.js';
 import { stateStore } from '../state-store.js';
@@ -866,10 +866,10 @@ export class WebtmuxPip extends LitElement {
     return this.fullOpen || this._wins.some((w) => w.slot === BAR);
   }
   // The docked bar floats over the terminals (they keep their size) rather than being
-  // mounted beside them: the saved float|mount (`pip.barOverlay`), or forced by a host's
-  // `pins: 'floating'` (hosted-pins.js).
+  // mounted beside them: the saved float|mount (`pip.barOverlay`), forced by a host's
+  // `pins: 'floating'`, or as the app's view says (`viewDocked`/`viewFloating`, hosted-pins.js).
   get barFloating() {
-    return pinsOverlay(stateStore.section('pip'), pinsForced(this.hostProfile));
+    return pinsFloat(stateStore.section('pip'), this.hostProfile);
   }
   // The float|mount value is written through here, which re-lays the bar out.
   setBarOverlay(v) {
