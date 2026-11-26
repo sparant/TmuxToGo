@@ -24,6 +24,7 @@ import { matchesWords, appendChar, backspace, phraseText } from '../search.js';
 import { stateStore } from '../state-store.js';
 import { settings } from '../settings-registry.js';
 import { WORK_QUEUE_GROUPS, normalizeQueueShown, groupQueue, queueEntries } from '../work-queue.js';
+import { sessionSections, sectionEntries, isItemEntry, CAPTURES_SECTION } from '../expose-sections.js';
 import { xtermTheme, loadTheme } from '../term-theme.js';
 import { keyboardUp } from '../keyboard-follow.js';
 import { GRID_SIZES, DEFAULT_GRID, normalizeGrid, gridLabel, gridShape, keyboardCover } from '../expose-density.js';
@@ -721,7 +722,7 @@ class WebtmuxExpose extends LitElement {
             ? this._compactHead({ n, typing, hiding, shown })
             : this._plainHead({ n, status, typing, hiding, shown })}</div>
         ${compact && this._sheet && !queue ? this._optionsSheet(status) : ''}
-        <div class="grid ${queue ? 'queue' : ''}" @click=${this._onPanelClick}></div>
+        <div class="grid ${queue || this._sectioned() ? 'queue' : ''}" @click=${this._onPanelClick}></div>
       </div>
       <!-- The shared hover hint (position:fixed, so it can sit last here). -->
       <div class="wt-tip"></div>
@@ -1257,7 +1258,7 @@ class WebtmuxExpose extends LitElement {
     const terms = this._searchWords.filter((w) => w !== '');
     if (!terms.length) return all;
     const withBuffers = this._searchBuffers;
-    return all.filter((e) => {
+    const hits = all.filter((e) => {
       let hay = `${e.sessionName} ${e.index}: ${e.name}`;
       // Opt-in: also fold in the captured pane content so a syllable can match
       // anything visible in the window (memoized per capture to keep per-keystroke
@@ -1265,6 +1266,21 @@ class WebtmuxExpose extends LitElement {
       if (withBuffers) hay += ' ' + entrySearchText(e);
       return matchesWords(hay, terms);
     });
+    return this._sectioned() ? this._sectionsOf(hits).flatMap((s) => s.entries) : hits;
+  }
+
+  // Exposé sorted by session/name draws each session in its own titled section, and a
+  // capture or mark right after the window it came from (expose-sections.js). The Work
+  // Queue has its own groups; sorted by last access there are none.
+  _sectioned() {
+    return this.mode !== 'queue' && this._sort !== 'recent';
+  }
+
+  // The sections of a list of tiles (windows in session order plus view items). The
+  // cache's whole window list places an item whose window a filter hides.
+  _sectionsOf(entries) {
+    const known = this.cache ? this.cache.all('session') : [];
+    return sessionSections(entries.filter((e) => !isItemEntry(e)), entries.filter(isItemEntry), known);
   }
 
   // Every cached placement in sort order, narrowed by the work-status filter alone.
@@ -1274,8 +1290,8 @@ class WebtmuxExpose extends LitElement {
   //
   // The other view items (readers, marks) have no work status — they are copies,
   // not running programs — so they are tiles only while the filter shows everything.
-  // Sorted by session they follow the windows; by last access they take their place
-  // among them on the one recency scale.
+  // Sorted by session each follows the window it came from (_sectioned); by last access
+  // they take their place among the windows on the one recency scale.
   _statusEntries() {
     const all = this.cache ? this.cache.all(this._sort) : [];
     if (this.mode === 'queue') return queueEntries(all, this._working, this._queueShown);
@@ -1283,8 +1299,8 @@ class WebtmuxExpose extends LitElement {
       return all.filter((e) => matchesStatus(this._working.get(e.windowId) || '', this._statusFilter));
     }
     const items = this._items();
+    if (this._sectioned()) return sectionEntries(all, items, all);
     if (!items.length) return all;
-    if (this._sort !== 'recent') return [...all, ...items];
     const seq = (e) => this.cache?.accessed?.get(e.windowId) || 0;
     const rest = [...items].sort((a, b) => b.recency - a.recency);
     const out = [];
@@ -1385,6 +1401,24 @@ class WebtmuxExpose extends LitElement {
     // The Work Queue puts each group's tiles under its own header (the groups arrive
     // in queue order, so `entries` is already the flat order the cursor walks).
     const parents = new Map();
+    if (this._sectioned()) {
+      for (const g of this._sectionsOf(entries)) {
+        const sec = document.createElement('section');
+        const gone = g.id === CAPTURES_SECTION.id;
+        sec.className = `qgroup ${gone ? 'captures' : 'session'}`;
+        if (!gone) sec.dataset.session = g.id;
+        const head = document.createElement('div');
+        head.className = 'qhead';
+        head.innerHTML = `<span class="qname"></span><b class="qn"></b>`;
+        head.querySelector('.qname').textContent = g.label;
+        head.querySelector('.qn').textContent = String(g.entries.length);
+        const qgrid = document.createElement('div');
+        qgrid.className = 'qgrid';
+        sec.append(head, qgrid);
+        grid.appendChild(sec);
+        for (const e of g.entries) parents.set(e, qgrid);
+      }
+    }
     if (queue) {
       for (const g of groupQueue(entries, this._working, {}).groups) {
         const sec = document.createElement('section');
@@ -1409,7 +1443,7 @@ class WebtmuxExpose extends LitElement {
       (parents.get(entry) || grid).appendChild(rec.tileEl);
       this._tiles.push(rec);
     });
-    if (queue) this._fitRows();
+    if (queue || this._sectioned()) this._fitRows();
     this._renderedKeys = entries.map((e) => placementKey(e.sessionName, e.windowId));
     requestAnimationFrame(() => this._paintTilePan());
 
@@ -2171,6 +2205,13 @@ class WebtmuxExpose extends LitElement {
 
 // How many tiles fit per grid row (for up/down arrow nav) — derived from the DOM.
 function colsPerRow(tiles) {
+  // Tiles in sections (the Work Queue, Exposé by session): a first section of one tile
+  // says nothing about the row; every section's grid has the same columns.
+  const sec = tiles[0]?.parentElement;
+  if (sec?.classList?.contains('qgrid') && typeof getComputedStyle === 'function') {
+    const n = getComputedStyle(sec).gridTemplateColumns.split(' ').filter(Boolean).length;
+    if (n > 0) return n;
+  }
   if (tiles.length < 2) return 1;
   const top0 = tiles[0].offsetTop;
   let n = 0;
