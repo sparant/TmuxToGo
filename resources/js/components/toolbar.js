@@ -3197,8 +3197,9 @@ class WebtmuxToolbar extends LitElement {
   _formTitle(key) {
     if (key === 'status') return 'Status';
     if (key === 'pinbar') return 'Pinned bar position';
-    const id = { save: 'tools.saveBuffer', transfer: 'tools.transfer', split: 'tools.split', find: 'tools.find', clear: 'tools.clearRecents' }[key];
+    const id = { save: 'tools.saveBuffer', transfer: 'tools.transfer', split: 'tools.split', find: 'tools.find' }[key];
     if (key === 'history') return 'Scrollback';
+    if (key === 'clear') return 'Clear the recents strip';
     const l = toolDef(id)?.label;
     return String(typeof l === 'string' ? l : key).replace(/…$/, '');
   }
@@ -4289,7 +4290,7 @@ class WebtmuxToolbar extends LitElement {
         <button
           class="mitem danger"
           ?disabled=${!this.recentTotal}
-          @click=${(e) => { this.labelMenuOpen = false; settings.run('tools.clearRecents', undefined, { anchor: e.currentTarget }); }}
+          @click=${(e) => { this.labelMenuOpen = false; this._clearRecentsFrom(e.currentTarget); }}
         ><span class="mark"></span>Clear the strip${this.recentTotal ? ` (${this.recentTotal})` : ''}…</button>
         ${this._hostsGroup('toolbar') ? '' : html`<div class="mtitle">Labels — tabs and pinned tiles</div>
         <button class="mitem" @click=${() => this._setLabelPref('showSession', !this.showSession)}>
@@ -4342,7 +4343,7 @@ class WebtmuxToolbar extends LitElement {
           + `.\n\nThis is the one that empties it: × on a tab frees a slot, and the next window in line immediately takes it.`
           + `\n\nNothing is closed or killed — the windows keep running and the split regions keep their views.`)}
         @mouseleave=${() => this._tipLeave()}
-        @click=${(e) => { this._tipLeave(); settings.run('tools.clearRecents', undefined, { anchor: e.currentTarget }); }}
+        @click=${(e) => { this._tipLeave(); this._clearRecentsFrom(e.currentTarget); }}
       >✕</button>
     `;
   }
@@ -4355,6 +4356,15 @@ class WebtmuxToolbar extends LitElement {
   // confusion this affordance answers: a strip that "won't empty" is a strip with a
   // queue behind it, and saying so here is the only place the queue is ever named at
   // the moment it matters.
+  // The strip's own ✕ and ⋯ menus ask here (no longer a tools-menu entry). Asked with
+  // no anchor, alone on screen: a form of its own; else at the control that asked.
+  _clearRecentsFrom(anchor) {
+    if (!this.recentTotal) return false;
+    if (!anchor && this.formsAlone) { this.closeToolForms?.('clear'); this.askClearRecentsAlone(); return true; }
+    this._askClearRecents(anchor || this.renderRoot?.querySelector?.('.label-clear') || this);
+    return true;
+  }
+
   _askClearRecents(anchor) {
     const n = this.recentTotal;
     if (!n || !anchor) return;
@@ -4483,7 +4493,7 @@ class WebtmuxToolbar extends LitElement {
       title: 'Recent tabs',
       actions: [
         { key: 'clear', label: 'Clear the recents strip…', note: 'nothing is closed — the windows keep running', danger: true,
-          run: (a) => settings.run('tools.clearRecents', undefined, { anchor: a }) },
+          run: (a) => this._clearRecentsFrom(a) },
       ],
     });
   }

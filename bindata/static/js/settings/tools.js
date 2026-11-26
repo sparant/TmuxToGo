@@ -245,27 +245,6 @@ export const TOOLS = Object.freeze([
         return previewWrite(deps, 'preview.edge', value);
       }),
     },
-    {
-      id: 'tools.clearRecents', label: 'Clear the recents strip…', kind: 'action', scope: 'shared', symbol: 'xmark.circle',
-      form: 'clear',
-      help: 'Asks first. The windows keep running; only the strip forgets them.',
-      applies: (deps) => (tbOf(deps)?.recentTotal ? { applies: true } : { applies: false, reason: 'The strip is empty' }),
-      // `ctx.anchor`: the control that asked (the page's ✕ or menu item); the
-      // question is anchored there, else at the strip's own ✕, else the toolbar.
-      // Asked from a host's list (no page control asked, the tray never out) the
-      // question is a form of its own, like the others (toolbar.js).
-      run: call((deps, _value, ctx) => {
-        const tb = tbOf(deps);
-        if (typeof tb?._askClearRecents !== 'function') return false;
-        if (!ctx?.anchor && alone(tb) && typeof tb.askClearRecentsAlone === 'function') {
-          tb.closeToolForms?.('clear');
-          tb.askClearRecentsAlone();
-          return true;
-        }
-        const anchor = ctx?.anchor || tb.renderRoot?.querySelector?.('.label-clear') || tb;
-        tb._askClearRecents(anchor);
-      }),
-    },
 ].map((t) => Object.freeze({ kind: 'action', ...t })));
 
 const byId = new Map(TOOLS.map((t) => [t.id, t]));
@@ -279,7 +258,7 @@ export const toolDef = (id) => byId.get(id);
 // button (the clear ✕ sits beside the strip's options).
 export const TRAY_ONLY = Object.freeze({
   'tray.recent': Object.freeze({
-    holds: ['tools.clearRecents'],
+    holds: [],
     why: "The strip's options (group `toolbar`: tabs kept, labels) — a host draws them in its settings.",
   }),
   'tray.findMarks': Object.freeze({
@@ -302,7 +281,7 @@ export const SURFACES = Object.freeze({
   // A native host's tools menu: the registry's `tools` group, top to bottom.
   host: Object.freeze([
     'tools.shortcuts', 'tools.find', 'tools.split', 'tools.expose', 'tools.workQueue', 'tools.reader',
-    'tools.saveBuffer', 'tools.transfer', 'tools.togglePreview', 'tools.pinnedBar', 'tools.clearRecents',
+    'tools.saveBuffer', 'tools.transfer', 'tools.togglePreview', 'tools.pinnedBar',
   ]),
 });
 

@@ -38,7 +38,8 @@ test('the tools, in the tray order, all actions with labels', () => {
   const { s } = make();
   const e = s.snapshot().entries;
   assert.deepEqual(e.map((x) => x.id), ['tools.shortcuts', 'tools.find', 'tools.split', 'tools.expose', 'tools.workQueue', 'tools.reader',
-    'tools.saveBuffer', 'tools.transfer', 'tools.togglePreview', 'tools.clearRecents']);
+    'tools.saveBuffer', 'tools.transfer', 'tools.togglePreview']);
+  assert.equal(s.has('tools.clearRecents'), false, 'clearing the strip is the recents bar\'s own ⋯ menu, not a tool');
   assert.equal(s.has('tools.history'), false, 'the scrollback is a setting now (Terminal > Scrollback), not a tool');
   assert.ok(e.every((x) => x.kind === 'action' && x.value === null && typeof x.label === 'string' && x.label));
   assert.deepEqual(s.groups, [{ id: 'tools', label: 'Tools' }]);
@@ -82,13 +83,10 @@ test('applies: show/hide needs a window in the preview; clear needs a remembered
   const { s, tb, log } = make();
   const e = Object.fromEntries(s.snapshot().entries.map((x) => [x.id, x]));
   assert.deepEqual([e['tools.togglePreview'].applies, e['tools.togglePreview'].reason], [false, 'No pinned windows']);
-  assert.deepEqual([e['tools.clearRecents'].applies, e['tools.clearRecents'].reason], [false, 'The strip is empty']);
   assert.equal(s.run('tools.togglePreview'), false);
-  assert.equal(s.run('tools.clearRecents'), false);
   assert.equal(log.length, 0);
   tb.previewCount = 2; tb.recentTotal = 4;
   assert.equal(s.entry('tools.togglePreview').applies, true);
-  assert.equal(s.entry('tools.clearRecents').applies, true);
 });
 
 test('labels follow the state: add or remove, show or hide', () => {
@@ -96,14 +94,6 @@ test('labels follow the state: add or remove, show or hide', () => {
   assert.equal(s.entry('tools.togglePreview').label, 'Hide pinned windows');
   tb.previewHidden = true;
   assert.equal(s.entry('tools.togglePreview').label, 'Show pinned windows');
-});
-
-test('clear asks in the page, at the control that asked or else at the toolbar', () => {
-  const { s, log } = make({ recentTotal: 2 });
-  const btn = { id: 'x-button' };
-  assert.equal(s.run('tools.clearRecents', undefined, { anchor: btn }), true);
-  assert.equal(s.run('tools.clearRecents'), true);
-  assert.deepEqual(log, [['ask', btn], ['ask', 'toolbar']]);
 });
 
 test('an old runAction tools.save opens Save Buffer', () => {
@@ -133,7 +123,7 @@ test("runAction's value form through the bridge", () => {
 
 test("the tray's buttons run the tools through the registry (one code path)", () => {
   const src = readFileSync(new URL('../resources/js/components/toolbar.js', import.meta.url), 'utf8');
-  for (const id of ['tools.shortcuts', 'tools.expose', 'tools.reader', 'tools.saveBuffer', 'tools.transfer', 'tools.togglePreview', 'tools.clearRecents', 'tools.split']) {
+  for (const id of ['tools.shortcuts', 'tools.expose', 'tools.reader', 'tools.saveBuffer', 'tools.transfer', 'tools.togglePreview', 'tools.split']) {
     // Save Buffer and Transfer Files share one tray case that runs its own id.
     assert.ok(src.includes(`settings.run('${id}'`) || (id === 'tools.saveBuffer' || id === 'tools.transfer') && src.includes('settings.run(id)'), id);
   }
@@ -151,7 +141,6 @@ test('each tool names a system symbol; Show / Hide follows the state', () => {
     'tools.shortcuts': 'keyboard', 'tools.find': 'magnifyingglass', 'tools.split': 'rectangle.split.2x1',
     'tools.expose': 'square.grid.2x2', 'tools.workQueue': 'list.bullet.rectangle', 'tools.reader': 'text.alignleft', 'tools.saveBuffer': 'square.and.arrow.down', 'tools.transfer': 'arrow.left.arrow.right',
     'tools.togglePreview': 'eye.slash',
-    'tools.clearRecents': 'xmark.circle',
   });
   tb.previewHidden = true;
   assert.equal(sym()['tools.togglePreview'], 'eye');
@@ -225,16 +214,6 @@ test('a host lists the tools: each form shows alone, never the tray; choosing it
   assert.equal(log.includes('toggleTools'), false);
 });
 
-test('a host lists the tools: clearing the strip asks in a form of its own, not at a page control', () => {
-  const { s, tb, log } = aloneToolbar();
-  assert.equal(s.run('tools.clearRecents'), true);
-  assert.equal(tb.clearAsk, true);
-  assert.equal(log.some((x) => Array.isArray(x) && x[0] === 'ask'), false);
-  // From the page's own ✕ (a control asked): anchored there, as always.
-  assert.equal(s.run('tools.clearRecents', undefined, { anchor: { id: 'x' } }), true);
-  assert.deepEqual(log.at(-1), ['ask', { id: 'x' }]);
-});
-
 test('hostHandles: find is handled by the host when it has hostFind; the page opens nothing then', () => {
   const { m, tb, log } = fakeManager();
   let takes = false, answer = true;
@@ -291,7 +270,7 @@ test('Pinned bar position: absent unless the docked bar is on screen, and refuse
   assert.deepEqual(pip.calls, []);
   pip.barDocked = true;
   const ids = s.snapshot().entries.map((e) => e.id);
-  assert.equal(ids.indexOf('tools.pinnedBar'), ids.indexOf('tools.clearRecents') - 1, 'after the pinned tools, before clearing the strip');
+  assert.equal(ids.indexOf('tools.pinnedBar'), ids.length - 1, 'last in the host list');
   const rev = s.snapshot().rev;
   pip.barDocked = false;
   assert.ok(s.snapshot().rev > rev, 'its going is a change a host is pushed');
