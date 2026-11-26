@@ -352,3 +352,22 @@ test('item 177: a pick that closes the Windows list, then find, keeps it closed'
   app.keyboard = true; app.write();   // Find in window: the keyboard comes up, a new view
   assert.equal(m.sidebar.collapsed, true, 'find never brings the Windows panel back');
 });
+
+test('under a view Escape over the full-screen pinned grid posts an intent instead of closing it', async () => {
+  const h = recorder(); const f = frames(); const p = page();
+  const pip = p.manager.pip;
+  pip._fullOn = true; pip._fullOpen = true; pip.fullOpen = true;
+  pip.setFullOpen = function setFullOpen(o) { this._fullOpen = !!o; this.fullOpen = !!o; return true; };
+  const b = createHostBridge({ handler: h, schedule: f.schedule });
+  b.attach(p.manager);
+  await flush(f);
+  // before a view the key closes it as before
+  assert.equal(b.command('key', { key: 'Escape' }), true);
+  assert.equal(pip.fullOpen, false);
+  assert.equal(h.msgs.filter((m) => m.type === 'intent').length, 0);
+  pip._fullOpen = true; pip.fullOpen = true;
+  b.view({ rev: 9, panels: panels({}) });
+  assert.equal(b.command('key', { key: 'Escape' }), true);
+  assert.equal(pip.fullOpen, true, 'the app closes it, not the page');
+  assert.deepEqual(h.msgs.filter((m) => m.type === 'intent').at(-1), { type: 'intent', intent: 'closePanel', panel: 'preview', rev: 9 });
+});
