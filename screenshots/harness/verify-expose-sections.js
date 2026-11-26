@@ -67,7 +67,8 @@ const capsReady = (n) => until(() => mgr((m) => m.exposeItems().filter((e) => e.
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   await page.goto(URL, { waitUntil: 'domcontentloaded' });
-  await until(() => mgr((m) => !!m.focusedUnit?.layout?.activeWindowId), (v) => v, 15000);
+  // Until the page has made its manager and the view has its window (m is undefined before).
+  await until(() => mgr((m) => !!m?.focusedUnit?.layout?.activeWindowId), (v) => v, 15000);
   await mgr((m) => { m.sidebar.collapsed = true; });
 
   // Captures: two of dev:build, one of dev:editor, one of a window that then closes.
