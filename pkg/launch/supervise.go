@@ -80,6 +80,8 @@ type supervisor struct {
 	netWatch func(ctx context.Context, target string, woke func()) <-chan struct{}
 	// state hears the supervisor's progress (Deps.State); nil for none.
 	state stateFunc
+	// lastState is the kind of the last state reported through emit.
+	lastState atomic.Value
 	// host is the front-end's part in the ladder (Deps.Ladder): rungs above
 	// 3, events, and listeners for the ladder's states and lines; nil none.
 	host *LadderHost
@@ -266,7 +268,7 @@ func (s *supervisor) run(ctx context.Context) error {
 		case <-ctx.Done():
 			s.runner.Stop()
 			s.retire(nil) // going away with the context anyway; its end is no news
-			s.state.emit(StateStopped, "")
+			s.emit(StateStopped, "")
 			return nil // Ctrl-C
 		case err := <-s.fatal:
 			s.runner.Stop()
@@ -331,7 +333,7 @@ func (s *supervisor) event(kind ladder.EventKind) {
 		}[kind]
 		if why != "" {
 			fmt.Fprintf(s.out, "\r%s; reconnecting now%s\n", why, strings.Repeat(" ", 16))
-			s.state.emit(StateReconnecting, why)
+			s.emit(StateReconnecting, why)
 		}
 	}
 	s.runner.Event(ladder.Event{Kind: kind})
@@ -382,16 +384,30 @@ func (s *supervisor) onState(st ladder.State) {
 		// whether it is working on it.
 		secs := int(st.Backoff.Round(time.Second) / time.Second)
 		fmt.Fprintf(s.out, "\rreconnecting… attempt %d, next in %ds        ", st.Failures, secs)
-		s.state.emit(StateReconnecting, fmt.Sprintf("attempt %d, next in %ds", st.Failures, secs))
+		s.emit(StateReconnecting, fmt.Sprintf("attempt %d, next in %ds", st.Failures, secs))
+	}
+	if st.Phase == ladder.PhaseRunning {
+		// A run that rebuilt only the page's rungs (4-6) never passes rung 3's
+		// ready; whatever it reported before (reconnecting, ended), the
+		// connection is up now.
+		if k, _ := s.lastState.Load().(string); k == StateReconnecting || k == StateEnded {
+			s.emit(StateReady, s.url)
+		}
 	}
 	s.lastPhase = st.Phase
+}
+
+// emit reports a state to the front-end and remembers its kind.
+func (s *supervisor) emit(kind, detail string) {
+	s.lastState.Store(kind)
+	s.state.emit(kind, detail)
 }
 
 // sayRebuild words the first rebuild of a run: a connection that was up and
 // failed its check after an event.
 func (s *supervisor) sayRebuild(st ladder.State) {
 	if !s.fromRunning {
-		s.state.emit(StateReconnecting, "connecting")
+		s.emit(StateReconnecting, "connecting")
 		return
 	}
 	var line, why string
@@ -410,7 +426,7 @@ func (s *supervisor) sayRebuild(st ladder.State) {
 	if line != "" {
 		fmt.Fprintf(s.out, "\r%s\n", line)
 	}
-	s.state.emit(StateReconnecting, why)
+	s.emit(StateReconnecting, why)
 }
 
 // startHealth checks the tunnel every healthEvery while the ladder is
@@ -447,7 +463,7 @@ func (s *supervisor) startHealth() {
 		} else {
 			fmt.Fprintf(s.out, "\rtunnel stopped answering; reconnecting\n")
 		}
-		s.state.emit(StateEnded, "stopped answering")
+		s.emit(StateEnded, "stopped answering")
 		s.runner.Event(ladder.Event{Kind: ladder.EventDropped, Rung: 3, Detail: "stopped answering"})
 	}()
 }

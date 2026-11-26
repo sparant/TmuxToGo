@@ -278,13 +278,13 @@ func (s *supervisor) sayRestart(reason ladder.EventKind) {
 	switch reason {
 	case ladder.EventNetwork:
 		fmt.Fprintf(s.out, "\rnetwork changed and the connection was still not up; connecting again now\n")
-		s.state.emit(StateReconnecting, "network changed")
+		s.emit(StateReconnecting, "network changed")
 	case ladder.EventForeground:
 		fmt.Fprintf(s.out, "\rback in the foreground and the connection did not answer; reconnecting now\n")
-		s.state.emit(StateReconnecting, "back in the foreground")
+		s.emit(StateReconnecting, "back in the foreground")
 	case ladder.EventWake:
 		fmt.Fprintf(s.out, "\rwoke from sleep and the connection was still not up; connecting again now\n")
-		s.state.emit(StateReconnecting, "woke from sleep")
+		s.emit(StateReconnecting, "woke from sleep")
 	}
 }
 
@@ -387,7 +387,7 @@ func (s *supervisor) watchEnd(a *attemptRec) {
 	} else {
 		fmt.Fprintf(s.out, "\rconnection ended: %v\n", a.err)
 	}
-	s.state.emit(StateEnded, fmt.Sprint(a.err))
+	s.emit(StateEnded, fmt.Sprint(a.err))
 	s.runner.Event(ladder.Event{Kind: ladder.EventDropped, Rung: 2, Detail: err.Error()})
 }
 
@@ -417,7 +417,7 @@ func (s *supervisor) readPostMortem(a *attemptRec) error {
 	}
 	if s.onPortCollision != nil && IsPortCollision(tail) && alive < 10*time.Second {
 		if p := s.onPortCollision(); p > 0 {
-			s.state.emit(StateReconnecting, fmt.Sprintf("port %d was taken; retrying on %d", s.remote, p))
+			s.emit(StateReconnecting, fmt.Sprintf("port %d was taken; retrying on %d", s.remote, p))
 			if s.ssh.Local() {
 				fmt.Fprintf(s.out, "port %d was taken; retrying on %d\n", s.remote, p)
 				s.local = p
@@ -503,7 +503,7 @@ func (s *supervisor) ready(a *attemptRec) {
 	a.up.Store(true)
 	if s.opened.CompareAndSwap(false, true) {
 		fmt.Fprintf(s.out, "ready: %s\n", s.url)
-		s.state.emit(StateReady, s.url)
+		s.emit(StateReady, s.url)
 		switch {
 		case s.signIn != nil:
 			if err := s.signIn(); err != nil {
@@ -517,7 +517,7 @@ func (s *supervisor) ready(a *attemptRec) {
 		return
 	}
 	fmt.Fprintf(s.out, "\rreconnected: %s        \n", s.url)
-	s.state.emit(StateReady, s.url)
+	s.emit(StateReady, s.url)
 }
 
 // fail hands a fatal error to run (the first one wins).
