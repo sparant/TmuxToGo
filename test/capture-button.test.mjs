@@ -35,8 +35,8 @@ test('visible while a host find searches the screen (item 164), with room', () =
   assert.equal(captureVisible({ focused: true, screenFind: true, width: 40, height: 300 }), false);
 });
 import { captureLabel } from '../resources/js/capture-button.js';
-test('the pill reads "Find in scrollback" while a find searches the screen (item 164)', () => {
-  assert.equal(captureLabel({ screenFind: true }), 'Find in scrollback');
+test('the pill reads "Find in capture" while a find searches the screen (item 164)', () => {
+  assert.equal(captureLabel({ screenFind: true }), 'Find in capture');
   assert.equal(captureLabel({}), 'Capture current window now');
 });
 import { terminalFocused } from '../resources/js/capture-button.js';

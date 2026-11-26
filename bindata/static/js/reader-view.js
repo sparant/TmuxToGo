@@ -132,7 +132,7 @@ export class ReaderView {
       glyph: '⚑',
       label: 'Mark this line',
       tip: 'Mark the line you clicked (or the top line in view), or unmark it.\n\n'
-        + 'A mark stays with the window until its line leaves the buffer, reader open or not. '
+        + 'A mark stays with the window until its line leaves the buffer, capture open or not. '
         + '[ and ] step between marks here; the marks in the sidebar (⌃⌥G) preview and jump to any of them.\n\n'
         + 'Keys: m here; ⌃⌥M in any view.',
       run: () => this.markHere(),

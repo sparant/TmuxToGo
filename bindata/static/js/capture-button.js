@@ -10,7 +10,7 @@
 // Says what a tap does (item 183): it captures the window you are looking at, at once.
 export const CAPTURE_LABEL = 'Capture current window now';
 // While a find searches this screen the pill is the way to the whole buffer (item 164).
-export const CAPTURE_FIND_LABEL = 'Find in scrollback';
+export const CAPTURE_FIND_LABEL = 'Find in capture';
 export function captureLabel({ screenFind = false } = {}) { return screenFind ? CAPTURE_FIND_LABEL : CAPTURE_LABEL; }
 export const CAPTURE_GAP = 8;        // from the terminal's top and right edges
 export const CAPTURE_MIN_H = 44;     // touch target height

@@ -66,7 +66,7 @@ func (wt *WebTTY) handleReaderRequest(payload []byte) error {
 	}
 	out := readerOutcome{Token: req.Token, Text: req.Text && !req.Mark, Mark: req.Mark}
 	if wt.captureProvider == nil {
-		out.Error = "the scrollback reader is unavailable (not a tmux session)"
+		out.Error = "the capture is unavailable (not a tmux session)"
 		return wt.sendReader(out)
 	}
 	storer, _ := wt.captureProvider.(captureStorer)

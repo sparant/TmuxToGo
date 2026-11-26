@@ -57,7 +57,7 @@ export const VIEW_KINDS = Object.freeze({
     persist: true, recents: true, mru: true, expose: true, copyMode: true,
   }),
   [KIND.CAPTURE]: Object.freeze({
-    prefix: 'cap:', glyph: '≣', noun: 'scrollback reader',
+    prefix: 'cap:', glyph: '≣', noun: 'capture',
     persist: false, recents: true, mru: true, expose: true, copyMode: false,
   }),
   [KIND.MARK]: Object.freeze({

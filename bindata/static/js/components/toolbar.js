@@ -281,16 +281,16 @@ function spinIcon() {
 // who already knew to open it. Mac-only, matching the gesture's own gating in
 // SplitManager (a ctrl+wheel on other platforms is still page zoom).
 // The scrollback reader button (reader-view.js).
-const READER_TIP = `Scrollback reader (${chord('R')}) — a second, read-only view of the focused pane's whole history, `
+const READER_TIP = `Capture and View (${chord('R')}) — a second, read-only view: a capture of the focused pane's whole history, `
   + 'shown in its place, at the same size. To see both, split (⌃⌥Enter): the new pane '
-  + 'opens on the window the reader was read from, so you can read there while you keep typing '
+  + 'opens on the window the capture was taken from, so you can read there while you keep typing '
   + 'in the live pane; the live pane never goes into copy mode.\n\n'
   + 'It is a snapshot: new output shows as a count in its header — click the count to '
   + 'read again at the end, or ↻ to read again where you are.\n\n'
-  + 'A reader is what a pane shows, as a window is: pick a window while it is focused and the window '
+  + 'A capture is what a pane shows, as a window is: pick a window while it is focused and the window '
   + 'takes its place; pick a capture in the sidebar, beneath its window, '
   + `(${chord('G')}) and it takes the focused pane's place. What a pane showed before is kept — `
-  + 'a window in the sidebar and recents, a reader in that list, which shows it again or deletes it.\n\n'
+  + 'a window in the sidebar and recents, a capture in that list, which shows it again or deletes it.\n\n'
   + 'Keys there: ↑ ↓ PgUp PgDn Home End to move; m marks (or unmarks) the line you clicked, '
   + `[ and ] step between marks; the sidebar's marks (${chord('G')}) reach all of them.\n\n`
   + `Like any view, it has the keyboard while it is focused; click another view (or ${chord('O')}) to type there.`;
@@ -3352,15 +3352,15 @@ class WebtmuxToolbar extends LitElement {
           type="text"
           spellcheck="false"
           autocomplete="off"
-          placeholder=${inReader ? 'Find in scrollback' : 'Find on screen'}
-          aria-label=${inReader ? 'Find in the scrollback reader' : "Find on the focused pane's screen"}
+          placeholder=${inReader ? 'Find in capture' : 'Find on screen'}
+          aria-label=${inReader ? 'Find in the capture' : "Find on the focused pane's screen"}
           .value=${f.query}
           @focus=${() => { this.findOpen = true; }}
           @input=${(e) => f.setQuery(e.target.value)}
           @keydown=${(e) => this._onFindKey(e)}
           @mouseenter=${(e) => this._tipEnter(e, (inReader
-            ? `Find in the focused scrollback reader — its whole copy of the buffer.\n\n`
-              + `Type to find; the reader scrolls to the newest match. The live pane is not moved.\n`
+            ? `Find in the focused capture — its whole copy of the buffer.\n\n`
+              + `Type to find; the capture scrolls to the newest match. The live pane is not moved.\n`
             : `Find on the focused pane's screen — what it shows now.\n\n`
               + `Type to find; every match on screen is outlined. Capture (or ${chord('R')}) to search the whole scrollback.\n`)
             + `Enter / ↑ — the match above (older).  ⇧Enter / ↓ — the match below.\n`
@@ -4784,7 +4784,7 @@ class WebtmuxToolbar extends LitElement {
         return html`
         <button
           class="tbtn"
-          aria-label="Scrollback reader — read the focused pane's history in its place"
+          aria-label="Capture and View — read the focused pane's history in its place"
           @mouseenter=${(e) => this._tipEnter(e, READER_TIP)}
           @mouseleave=${() => this._tipLeave()}
           @click=${() => { this._tipLeave(); settings.run('tools.reader'); }}
@@ -5364,7 +5364,7 @@ class WebtmuxToolbar extends LitElement {
         class="tbtn fold ${this.toolsOpen ? 'on' : ''}"
         aria-label=${this.toolsOpen ? 'Fold the tools away' : 'More tools'}
         aria-expanded=${this.toolsOpen ? 'true' : 'false'}
-        @mouseenter=${(e) => this._tipEnter(e, `${this.toolsOpen ? 'Fold the tools away' : 'More tools'} — the keyboard shortcuts, the recents strip's options, find in the scrollback, split, Exposé, the scrollback reader, save buffer, transfer files, mouse & text (and the scrollback settings), and showing or hiding pinned windows.\n\n`
+        @mouseenter=${(e) => this._tipEnter(e, `${this.toolsOpen ? 'Fold the tools away' : 'More tools'} — the keyboard shortcuts, the recents strip's options, find in the capture, split, Exposé, Capture and View, save buffer, transfer files, mouse & text (and the scrollback settings), and showing or hiding pinned windows.\n\n`
           + 'Folded, the recents strip has their room.\n\n'
           + `Click to ${this.toolsOpen ? 'fold them away' : 'show them'} · split from the keyboard: ${chord('V')} · find: ${chord('S')}`)}
         @mouseleave=${() => this._tipLeave()}
