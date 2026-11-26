@@ -33,6 +33,26 @@ export const REVEAL_DEBOUNCE_MS = 150;
 // typed a minute later sees the output that arrived in between.
 export const BUFFER_STALE_MS = 5000;
 
+// What a find searches (worklist item 164, the user on the phone): a host-driven find on a
+// live window searches what is ON SCREEN (the window's visible rows; the host's field says
+// "Find on screen"); a find in a reader searches the reader's whole captured buffer
+// ("Find in scrollback"). The page's own find field (a desktop browser) keeps searching the
+// live pane's whole tmux history, as it always has. The Capture button is the way from one
+// to the other: it captures the whole buffer into a reader and starts the find there.
+export const FIND_SCOPE_SCREEN = 'screen';
+export const FIND_SCOPE_SCROLLBACK = 'scrollback';
+
+export function findScopeOf({ reader = false, host = false } = {}) {
+  if (reader) return FIND_SCOPE_SCROLLBACK;
+  return host ? FIND_SCOPE_SCREEN : FIND_SCOPE_SCROLLBACK;
+}
+
+// How old a buffer may be before a changed query reads it again: the screen changes with
+// every line printed and costs nothing to read, so it is read again for every query.
+export function staleAfterMs(scope) {
+  return scope === FIND_SCOPE_SCREEN ? 0 : BUFFER_STALE_MS;
+}
+
 const RE_SPECIAL = /[.*+?^${}()|[\]\\]/g;
 // POSIX extended regex specials — what tmux's search-forward compiles.
 const ERE_SPECIAL = /[.*+?^${}()|[\]\\]/g;
@@ -167,12 +187,14 @@ export function distanceLabel(line, totalLines) {
 // matched by token, so a slow answer to an abandoned read is dropped.
 export class FindSession {
   constructor({ requestBuffer, reveal, onChange,
+                staleMs = () => BUFFER_STALE_MS,
                 now = () => Date.now(),
                 setTimer = (fn, ms) => setTimeout(fn, ms),
                 clearTimer = (id) => clearTimeout(id) } = {}) {
     this._requestBuffer = requestBuffer;
     this._reveal = reveal;
     this._onChange = onChange;
+    this._staleMs = staleMs;
     this._now = now;
     this._setTimer = setTimer;
     this._clearTimer = clearTimer;
@@ -272,7 +294,7 @@ export class FindSession {
   }
 
   _requery() {
-    const stale = !this.buffer || this._now() - this.buffer.at > BUFFER_STALE_MS;
+    const stale = !this.buffer || this._now() - this.buffer.at > this._staleMs();
     if (this.query && stale) {
       if (this._pending) this._revealOnRead = true;
       else this._read(true);

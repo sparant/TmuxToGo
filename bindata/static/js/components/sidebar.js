@@ -39,7 +39,7 @@ import { keyHints } from '../key-hints.js';
 import { BOTTOM_BAR_EVENT, loadBottomBar } from '../bottom-bar.js';
 import { settings } from '../settings-registry.js';
 import { initialSidebarCollapsed, hostFirstCollapse } from '../phone-width.js';
-import { sidebarForced, showsToggleHint, sidebarPlacement, showsPlacementSwitches } from '../hosted-sidebar.js';
+import { sidebarForced, showsToggleHint, sidebarPlacement, showsPlacementSwitches, peeksAlone } from '../hosted-sidebar.js';
 import { panelFull, placeFull, FullPlacer } from '../full-panels.js';
 import { showsPart, sectionTitle, normalizeSection } from '../sidebar-sections.js';
 import { hostInput } from '../host-input.js';
@@ -1500,6 +1500,7 @@ class WebtmuxSidebar extends LitElement {
     this._peekTag = tag;
     this._lightRow(key);
     if (this.region) return;   // the panel region shows one panel, picked by the host
+    if (!peeksAlone(this.hostProfile)) return;   // the host's view decides what shows (item 164)
     if (!this.collapsed && !this._peeking) return;   // already on screen for real
     if (this._peeking) { this._armPeekTimer(); return; }   // a second one re-arms it
     this._peeking = true;

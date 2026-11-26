@@ -2392,19 +2392,28 @@ entry points in `split-manager.js` (`hostFindOpen`, `hostFindSet`, `hostFindStep
   stays closed. `true` when started (also when already open).
 - *`command('findSet', { query, caseSensitive, regex })`* sets the search: `query` a string
   (`''` clears the matches and their highlight), the options only `true` to turn them on.
-  The pane's whole buffer is read (again when older than 5 s), every match is counted and
-  highlighted, and the newest match at or above the last one shown is revealed (debounced,
-  150 ms): tmux's copy mode scrolls to it in a live pane, a reader scrolls itself. Matches are
+  What is searched depends on the focused view (`state.find.scope`, worklist item 164): a
+  live pane's *screen* (its visible rows, read again for every query; the current match is
+  marked where it is, nothing scrolls and the pane does not enter copy mode), or a reader's
+  whole captured buffer (*scrollback*; the reader scrolls to the newest match at or above the
+  last one shown, debounced 150 ms). Every match is counted and highlighted. Matches are
   shown inside the terminal area the profile leaves (above the host's keyboard and bar: the
   host's `insets`). `false` before `findOpen`, or for an argument without a string `query`.
 - *`command('findNext')`* goes to the next older match (up; the page's own ⏎) and
   *`command('findPrev')`* to the next newer one (⇧⏎); both wrap at the ends. `false` with no
   match or before `findOpen`.
-- *`command('findClose')`* ends it: the query and its highlight are cleared and a live pane
-  leaves the copy mode the reveals entered, back to its live screen. `false` when no
+- *`command('findClose')`* ends it: the query and its highlight are cleared. `false` when no
   host-driven find is open.
-- *`state.find`*: `{ "open": true, "query": "make", "caseSensitive": false, "regex": false,
-  "count": 9, "index": 2, "truncated": false, "reading": false, "error": "" }`. `index` is
+- *The Capture pill* (floating over a live pane in copy mode, and over the focused pane while
+  a host-driven find searches its screen) captures the window's whole buffer into a reader,
+  focuses it, and asks the host for its find (the `find` message): the find then searches the
+  capture (`scope` turns to `scrollback`), keeping a query already typed.
+- *Focus.* While a host-driven find is open nothing of the page keeps the DOM focus
+  (`findOpen` blurs it): the host's field has the keyboard, and the page never bids for it.
+- *`state.find`*: `{ "open": true, "scope": "screen", "query": "make", "caseSensitive": false, "regex": false,
+  "count": 9, "index": 2, "truncated": false, "reading": false, "error": "" }`. `scope` is
+  what a find searches now, also while closed: `screen` (a live pane) or `scrollback` (a
+  focused reader); the host's field says which ("Find on screen", "Find in scrollback"). `index` is
   0-based (`-1`: no current match; show "3 of 9" as `index + 1` of `count`, "9+" when
   `truncated`); `reading` while the buffer is being read; `error` is text to show for a
   regex that does not compile, or a buffer that could not be read. Sent with the state, at

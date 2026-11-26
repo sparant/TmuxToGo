@@ -253,3 +253,34 @@ test('a re-read refreshes the matches but never moves the pane', () => {
   h.advance(REVEAL_DEBOUNCE_MS);
   assert.equal(h.reveals.length, 2);
 });
+
+// Worklist item 164: what a find searches. A host's find on a live window searches the
+// screen (read again for every query); a reader, and the page's own field, the scrollback.
+import { findScopeOf, staleAfterMs, FIND_SCOPE_SCREEN, FIND_SCOPE_SCROLLBACK, BUFFER_STALE_MS as STALE, FindSession as Session } from '../resources/js/scrollback-find.js';
+
+test('find scope: a host find on a live window is the screen, a reader the scrollback', () => {
+  assert.equal(findScopeOf({ host: true }), FIND_SCOPE_SCREEN);
+  assert.equal(findScopeOf({ host: true, reader: true }), FIND_SCOPE_SCROLLBACK);
+  assert.equal(findScopeOf({ reader: true }), FIND_SCOPE_SCROLLBACK);
+  assert.equal(findScopeOf({}), FIND_SCOPE_SCROLLBACK, "the page's own field keeps the whole history");
+  assert.equal(staleAfterMs(FIND_SCOPE_SCREEN), 0);
+  assert.equal(staleAfterMs(FIND_SCOPE_SCROLLBACK), STALE);
+});
+
+test('a screen find reads the screen again for every query change', () => {
+  let now = 1000;
+  const reads = [];
+  const s = new Session({
+    requestBuffer: (t) => { reads.push(t); return true; },
+    reveal: () => {}, onChange: () => {},
+    staleMs: () => staleAfterMs(FIND_SCOPE_SCREEN),
+    now: () => now, setTimer: () => 0, clearTimer: () => {},
+  });
+  s.setQuery('a');
+  s.ingest({ token: reads.at(-1), paneId: 'screen:0', text: 'abc\nxyz' });
+  now += 1;
+  s.setQuery('ab');
+  assert.equal(reads.length, 2, 'the second query read the screen again');
+  s.ingest({ token: reads.at(-1), paneId: 'screen:0', text: 'abc\nabd' });
+  assert.equal(s.matches.length, 2);
+});

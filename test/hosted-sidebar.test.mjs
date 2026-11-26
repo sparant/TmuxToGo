@@ -54,3 +54,12 @@ test('float|mount and pin|auto are drawn except when forced or in the panel regi
   assert.equal(showsPlacementSwitches(BUTTONS_ONLY, true), false, 'in the region they do nothing');
   assert.equal(showsPlacementSwitches(FLOATING, true), false);
 });
+
+import { peeksAlone } from '../resources/js/hosted-sidebar.js';
+
+test('no peek where the host draws the sidebar button (item 164: the view description decides)', () => {
+  assert.equal(peeksAlone(null), true);
+  assert.equal(peeksAlone({}), true);
+  assert.equal(peeksAlone({ hostControls: ['status', 'tools'] }), true);
+  assert.equal(peeksAlone({ hostControls: ['status', 'tools', 'mode', 'sidebar'] }), false);
+});

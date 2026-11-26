@@ -32,6 +32,16 @@ export function sidebarForced(profile, inRegion = false) {
   return (profile?.sidebar === 'floating' || profile?.panelFull === true) && !inRegion;
 }
 
+// The sidebar may peek by itself (a capture taken, a mark added: it slides out over the
+// terminals for a moment, and a touch on it opens it for real): not where a host draws the
+// sidebar's button (hostControls 'sidebar'). There the host's view description decides which
+// panel shows (DESIGN-view-description.md in the iPhone app: no panel drawn outside it), and
+// a peek over the phone's only terminal took the taps meant for a reader and the keyboard's
+// input target with them (worklist item 164). The row the thing landed in is still lit.
+export function peeksAlone(profile) {
+  return !profile?.hostControls?.includes('sidebar');
+}
+
 // The ⌃⌥W hint is drawn: not with 'floating' or the full-screen panels, not in the
 // panel region.
 export function showsToggleHint(profile, inRegion = false) {
