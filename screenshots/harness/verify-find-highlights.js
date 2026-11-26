@@ -172,7 +172,7 @@ async function main() {
   // The list under the pins must scroll, not squeeze: every row keeps a
   // readable height however many matches there are.
   // A find on a live window searches the screen (item 164): put 30 more on it first.
-  tmux('send-keys', '-t', win, 'clear; for i in $(seq 1 30); do echo "more ERR""OR $i"; done', 'Enter');
+  tmux('send-keys', '-t', win, 'for i in $(seq 1 30); do echo "more ERR""OR $i wa""rn"; done', 'Enter');
   await waitFor(async () => tmux('capture-pane', '-p', '-t', win).includes('more ERROR 30'));
   await clickIn('.pin-row .q');   // load "error": 30 on screen
   await sleep(1200);
