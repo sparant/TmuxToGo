@@ -2674,8 +2674,11 @@ rect }` (`arrange` as the command's; `rect` null while the page lays the two out
 'main' | 'other'`. The page applies the first like a panel (it runs its own `otherTerminal` command
 when the page differs; a host that sees the feature sends no separate command for it) and moves the
 focus to the named terminal while both show. From the first view on, a tap on the terminal without
-the focus while both show posts `{ type: 'intent', intent: 'focus', terminal, rev }` instead. The
-view's `pinnedBar.docked` decides docked or floating outright (profile `pins: 'viewDocked' |
+the focus while both show posts `{ type: 'intent', intent: 'focus', terminal, rev }` instead, and
+that tap is the focus move only: no `raiseKeyboard`, no `cursorTap`, no click for the program (worklist
+item 217; a tap on the terminal that has the focus raises the keyboard as before). While both show
+the focused one wears the focus frame, also with the other one in a book split's panel region
+(item 216). The view's `pinnedBar.docked` decides docked or floating outright (profile `pins: 'viewDocked' |
 'viewFloating'`, the saved Float/Mount value is left alone); the bar's Float/Mount control (its
 button, its menu, the tools, Settings) stays and posts `{ type: 'intent', intent: 'dockPinnedBar',
 docked, rev }`, and the next view carries the answer. With the other terminal, the state carries

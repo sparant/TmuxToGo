@@ -921,7 +921,11 @@ export class TerminalUnit {
       // browser emulates from the tap: that click is unreliable (a jitter, a hold
       // timer, a DOM change under the finger can all lose it), and a tap that only
       // sometimes moves the focus between split views is worse than none.
-      if (hold.tap && hold.timer && e && e.type === 'touchend' && e.touches.length === 0) {
+      if (hold.tap && hold.timer && e && e.type === 'touchend' && e.touches.length === 0 && this._focusTapOnly(e)) {
+        // A tap on the terminal without the focus while both terminals show: that focus move
+        // and nothing else (worklist item 217, tap-keyboard.js tapMovesFocus).
+        hold.tap = false;
+      } else if (hold.tap && hold.timer && e && e.type === 'touchend' && e.touches.length === 0) {
         hold.tap = false;
         this.focus();
         // A tap that closed a panel over the terminal does only that (worklist item 177,
@@ -3060,6 +3064,22 @@ export class TerminalUnit {
     if (ownsKeyboard({ self: this, focused: this.manager?.focusedView, covered: !!this.cover })) {
       this.terminal?.focus();
     }
+  }
+
+  // A finger tap that only moves the focus (worklist item 217, user 2026-11-27): with both
+  // terminals drawn, a tap on the one without the focus is decided first as that focus move
+  // (tap-keyboard.js tapMovesFocus) and goes through focusByTap, which is the app's `focus`
+  // intent while it writes the view (view-gate.js) and the page's own focus otherwise. No
+  // keyboard, no cursor tap, no closing of a panel, and the program gets no click: the emulated
+  // mouse events that follow the tap are swallowed. True when the tap was that.
+  _focusTapOnly(e) {
+    const m = this.manager;
+    if (!m || typeof m.tapMovesFocus !== 'function' || typeof m.focusByTap !== 'function') return false;
+    if (m.tapMovesFocus(this) !== true) return false;
+    m.focusByTap(this);
+    if (e?.cancelable) e.preventDefault();
+    this._suppressMouseUntil = performance.now() + 700;
+    return true;
   }
 
   // Give this unit keyboard focus. In the split, SplitManager overrides/augments

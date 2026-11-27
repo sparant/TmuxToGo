@@ -39,7 +39,7 @@
 // focuses it and the shared sidebar re-points to reflect/control that region.
 import { clearAllCaptures, CAPTURE_NAMES, captureNameOf, captureNamePatch, cleanCaptureName, compactCaptureNames } from './captures-panel.js';
 import { toPage } from './cursor-tap.js';
-import { panelsAside } from './tap-keyboard.js';
+import { panelsAside, tapMovesFocus } from './tap-keyboard.js';
 import { clipCardPlace } from './clip-card-place.js';
 import { TwoFingerSwipe } from './two-finger-swipe.js';
 import { TerminalUnit, MSG } from './terminal-unit.js';
@@ -6409,6 +6409,23 @@ export class SplitManager {
     sb.previewSession = this.hover?.session || '';
     sb.previewSource = this.hover?.source || '';
     this._pushElsewhere();
+    if (unit === this.focusedUnit) this._revealCurrentIfMoved();
+  }
+
+  // The terminal in front changed (a swipe step, a chord, a command, a tap elsewhere): each
+  // open panel scrolls its entry for it into view — the one hook for the Windows list,
+  // Captures, Exposé, the Work Queue, Pinned and Last used (reveal-in-view.js, item 218). A
+  // panel whose entry shows already does not move.
+  _revealCurrentIfMoved() {
+    const key = `${this.focusedUnit?.layout?.activeWindowId || ''}\n${this.focusedItem?.()?.id || ''}`;
+    if (key === this._revealedKey) return;
+    this._revealedKey = key;
+    const run = () => {
+      for (const el of [this.sidebar, this.expose, this.pip, this.lastUsedPanel]) {
+        try { el?.revealCurrent?.(); } catch (e) { /* presentation only */ }
+      }
+    };
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run); else run();
   }
 
   // Tell the shared sidebar which windows other views are showing, so it can mark
@@ -6540,6 +6557,15 @@ export class SplitManager {
   // the view gate turns a tap on the terminal without the focus into the app's `focus` intent
   // (view-gate.js), and the next view's `focus` moves it (focusTerminal).
   focusByTap(view) { this.focus(view, { tap: true }); }
+
+  // Is a finger tap on this view a focus move only (worklist item 217; tap-keyboard.js
+  // tapMovesFocus)? Both terminals drawn and the tap on the one without the focus. The terminal
+  // unit then calls focusByTap alone: no keyboard, no cursor tap, no click for the program.
+  tapMovesFocus(view) {
+    let focused = null, tapped = null;
+    try { focused = this.focusedTerminal(); tapped = this.terminalOf(view); } catch { return false; }
+    return tapMovesFocus({ focused, tapped });
+  }
 
   // For the bridge (view.focus): which of the two terminals has the focus while both are drawn,
   // 'main' or 'other'; null with one terminal on screen.
@@ -6932,6 +6958,10 @@ export class SplitManager {
   // look (no focus outline, no divider, no header — a reader keeps its own).
   _syncSplitClass() {
     this.container.classList.toggle('split-active', leaves(this.tree).length > 1);
+    // Both terminals drawn with the other one OUTSIDE the tree (a book split's panel region,
+    // #wt-other-panel, a child of body): the focus frame shows there too (worklist item 216).
+    // Only the frame: the views' heads, dividers and the rest of split-active stay as they are.
+    globalThis.document?.body?.classList.toggle('wt-two-drawn', !!this._otherPanel && !!this.tree && leaves(this.tree).length === 1);
   }
 
   // Draw the tree: one .split-node per split (a flex row or column), the .region

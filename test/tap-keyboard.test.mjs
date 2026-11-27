@@ -47,3 +47,20 @@ test('panelsAside closes a sidebar over the terminal through dismissPanel, and s
   }
   assert.equal(panelsAside(null), false);
 });
+
+// Item 217 (user, 2026-11-27): a tap on the terminal without the focus only moves the focus.
+import { tapMovesFocus } from '../resources/js/tap-keyboard.js';
+
+test('a tap on the other terminal while both show moves the focus only', () => {
+  assert.equal(tapMovesFocus({ focused: 'main', tapped: 'other' }), true);
+  assert.equal(tapMovesFocus({ focused: 'other', tapped: 'main' }), true);
+});
+
+test('a tap on the focused terminal, or with one terminal on screen, goes on as before', () => {
+  assert.equal(tapMovesFocus({ focused: 'main', tapped: 'main' }), false);
+  assert.equal(tapMovesFocus({ focused: 'other', tapped: 'other' }), false);
+  assert.equal(tapMovesFocus({ focused: null, tapped: 'main' }), false, 'one terminal drawn');
+  assert.equal(tapMovesFocus({ focused: 'main', tapped: null }), false, 'not one of the two (a desktop split view)');
+  assert.equal(tapMovesFocus({}), false);
+  assert.equal(tapMovesFocus({ focused: 'x', tapped: 'other' }), false);
+});

@@ -78,7 +78,13 @@
 //   • the pinned bar's Float (its setBarOverlay, where every Float/Mount route ends) posts
 //     { intent: 'dockPinnedBar', docked: false, rev } and the bar stays mounted; the next view's
 //     pinnedBar.docked false floats it, the saved Float/Mount value untouched;
-//   • a view with otherTerminal shown false parks it again.
+//   • a view with otherTerminal shown false parks it again;
+//   • item 217: a finger tap on the terminal without the focus posts the focus intent only (no
+//     raiseKeyboard, no cursorTap); a finger tap on the focused one raises the keyboard, no intent.
+// Part A's panel arrangement (item 216): the focus frame is on the focused terminal only, the
+// other one in the panel region included, and follows a tap.
+// BREAK=focustap serves terminal-unit.js without the focus-only tap: part V must fail.
+// BREAK=ring serves index.html without the panel region's focus frame: part A must fail.
 // BREAK=viewother serves host-bridge.js without the view's other terminal: part V must fail.
 // Run exactly like run.sh does, with DRIVER=verify-other-terminal.js.
 const { chromium, webkit } = require('playwright');
@@ -167,6 +173,12 @@ async function newPage(browser, opts, profile, errors) {
   if (process.env.BREAK === 'viewother') {
     await swap('**/js/host-bridge.js', [['if (otherOn && v.otherTerminal && profile.views', 'if (false && otherOn && v.otherTerminal && profile.views']]);
   }
+  if (process.env.BREAK === 'focustap') {
+    await swap('**/js/terminal-unit.js', [["e.touches.length === 0 && this._focusTapOnly(e)) {", "e.touches.length === 0 && false) {"]]);
+  }
+  if (process.env.BREAK === 'ring') {
+    await swap('**/', [['body.wt-two-drawn .region.focused::before {', 'body.wt-two-drawn-off .region.focused::before {']]);
+  }
   if (process.env.BREAK === 'other') {
     await swap('**/js/host-bridge.js', [["if (!otherOn || !isObj(args) || typeof manager.otherTerminal !== 'function'", 'if (true || !otherOn || !isObj(args)']]);
   }
@@ -193,6 +205,9 @@ const look = (page) => page.evaluate(() => {
     win: u.layout?.activeWindowId || null,
     closable: !!u.head?.closable,
     closeBtn: !!u.head?.renderRoot?.querySelector('.tbtn.close'),
+    // The focus frame (index.html, `.region.focused::before`): 'solid' while it is drawn. Only a
+    // generated frame counts (content set), so a rule giving every ::before a border does not.
+    ring: ((cs) => (cs.content && cs.content !== 'none' && cs.content !== 'normal' ? cs.borderTopStyle : 'none'))(getComputedStyle(u.region, '::before')),
   }));
   return {
     n: m.units.length,
@@ -557,6 +572,21 @@ async function partA(browser, name, errors) {
     && near(L.units[1].rect.w, panelBox.w) && near(L.units[1].rect.h, panelBox.h) && panelBox.y >= 40 && s?.panel === 'none',
     JSON.stringify({ other: L.units[1].rect, panelBox, panel: s?.panel }));
   check('panel: the main view stays on the terminal side', L.units[0].rect.x + L.units[0].rect.w <= 552 && !L.units[0].hidden, JSON.stringify(L.units[0].rect));
+  // Item 216: both terminals on screen, so the focus frame shows on the focused one (and only
+  // there), also with the other one in the panel region outside the split's tree.
+  const ringOn = (Lx) => Lx.units.map((u) => u.ring === 'solid');
+  check('panel: the focus frame is drawn on the focused terminal only (item 216)',
+    L.focused >= 0 && ringOn(L).filter(Boolean).length === 1 && ringOn(L)[L.focused] === true, JSON.stringify({ focused: L.focused, rings: L.units.map((u) => u.ring) }));
+  {
+    // A tap on the terminal without the focus moves it there, and the frame follows.
+    const to = L.focused === 1 ? 0 : 1;
+    const t = L.units[to].rect;
+    await page.touchscreen.tap(t.x + t.w / 2, t.y + t.h / 2);
+    const moved = await until(async () => { const x = await look(page); return x.focused === to ? x : null; }, 3000);
+    check('panel: a tap on the other terminal moves the focus and the frame with it (item 216)',
+      !!moved && ringOn(moved).filter(Boolean).length === 1 && ringOn(moved)[to] === true,
+      JSON.stringify({ to, focused: moved?.focused, rings: moved?.units.map((u) => u.ring) }));
+  }
   await cmd(page, 'showPanel', 'windows');
   s = await stateUntil(page, (st) => st.otherTerminal?.on === false && st.panel === 'windows');
   L = await look(page);
@@ -647,7 +677,7 @@ const VPANELS = Object.fromEntries(['windows', 'clipboard', 'marks', 'pinned', '
 
 async function partV(browser, name, errors) {
   tag = `V/${name}: `;
-  const { ctx, page } = await newPage(browser, { viewport: { width: 382, height: 678 }, isMobile: true, hasTouch: true }, PHONE, errors);
+  const { ctx, page } = await newPage(browser, { viewport: { width: 382, height: 678 }, isMobile: true, hasTouch: true }, { ...PHONE, tapKeyboard: true }, errors);
   await boot(page);
   const hello = (await msgs(page)).find((m) => m.type === 'hello');
   check('hello lists viewOtherTerminal and viewFocus', !!hello && hello.features.includes('viewOtherTerminal') && hello.features.includes('viewFocus'),
@@ -672,9 +702,29 @@ async function partV(browser, name, errors) {
   check('a tap on the other terminal posts the focus intent and the focus stays',
     it.length === n0 + 1 && it.at(-1).intent === 'focus' && it.at(-1).terminal === 'other' && it.at(-1).rev === 1 && f === 'main',
     JSON.stringify({ it: it.slice(n0), f }));
+  // Item 217: a finger tap on the terminal without the focus is that focus move only: the
+  // focus intent, no raiseKeyboard and no cursorTap, and the focus stays until the view moves it.
+  const otherRect = await page.evaluate(() => { const b = window.splitManager.units[1].region.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; });
+  const all0 = (await msgs(page)).length;
+  await page.touchscreen.tap(otherRect.x, otherRect.y);
+  await sleep(400);
+  let after = (await msgs(page)).slice(all0);
+  f = await page.evaluate(() => window.splitManager.focusedTerminal());
+  const focusIntents = after.filter((m) => m.type === 'intent' && m.intent === 'focus');
+  check('a finger tap on the other terminal posts only the focus intent: no raiseKeyboard, no cursorTap (item 217)',
+    focusIntents.length === 1 && focusIntents[0].terminal === 'other' && !after.some((m) => m.type === 'raiseKeyboard' || m.type === 'cursorTap') && f === 'main',
+    JSON.stringify({ msgs: after.map((m) => m.type + (m.intent ? `:${m.intent}` : '')), f }));
   await view(base(2, { focus: 'other' }));
   f = await until(() => page.evaluate(() => (window.splitManager.focusedTerminal() === 'other' ? 'other' : null)), 3000);
   check("the view's focus moves it to the other terminal", f === 'other');
+  // …and a tap on the terminal that has the focus raises the keyboard as before, with no intent.
+  const all1 = (await msgs(page)).length;
+  await page.touchscreen.tap(otherRect.x, otherRect.y);
+  await until(async () => (await msgs(page)).slice(all1).some((m) => m.type === 'raiseKeyboard'), 3000);
+  after = (await msgs(page)).slice(all1);
+  check('a finger tap on the focused terminal raises the keyboard and posts no focus intent (item 217)',
+    after.some((m) => m.type === 'raiseKeyboard') && !after.some((m) => m.type === 'intent' && m.intent === 'focus'),
+    JSON.stringify(after.map((m) => m.type + (m.intent ? `:${m.intent}` : ''))));
   const n1 = (await intents()).length;
   const before = await page.evaluate(() => ({ floating: !!window.splitManager.pip?.barFloating, saved: window.splitManager.pip ? JSON.stringify(window.splitManager.pip.hostProfile?.pins) : null }));
   await page.evaluate(() => window.splitManager.pip?.setBarOverlay(true));

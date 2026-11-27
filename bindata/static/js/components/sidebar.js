@@ -1,5 +1,6 @@
 // Sidebar component with minimap
 import { windowRowCurrent } from '../captures-panel.js';
+import { revealInView } from '../reveal-in-view.js';
 import { LitElement, html, css, nothing } from 'lit';
 import { MOD_KEYS, chord } from '../os.js';
 import { matchesWords, appendChar, backspace, phraseText } from '../search.js';
@@ -3322,6 +3323,18 @@ class WebtmuxSidebar extends LitElement {
       this._revealRow = '';
       this._revealSess = '';
       try { el.scrollIntoView({ block: 'nearest' }); } catch (e) { /* cosmetic only */ }
+    });
+  }
+
+  // The terminal in front changed by anything but a tap here (swipe arrows, a chord, a
+  // command): bring its row (or, on the Captures section, its capture) into view. Smooth,
+  // nearest edge, no move when it shows already (reveal-in-view.js, item 218).
+  revealCurrent() {
+    if (this.collapsed) return;
+    if (this.section === 'marks') { this._copy.revealCurrent(); return; }
+    this.updateComplete.then(() => {
+      const row = this.renderRoot?.querySelector('.window-tab.active');
+      if (row) revealInView(row);
     });
   }
 
