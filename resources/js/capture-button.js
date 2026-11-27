@@ -115,15 +115,11 @@ export class CaptureButton {
     if (this._key !== key) {
       this._key = key;
       if (shown.mode === 'icon') {
-        this.el.textContent = '';
-        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-        svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('width', '20'); svg.setAttribute('height', '20');
-        svg.setAttribute('aria-hidden', 'true'); svg.style.display = 'block';
-        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-        path.setAttribute('d', 'M4 8h3l2-3h6l2 3h3v11H4z M12 10a3.5 3.5 0 1 0 0 7a3.5 3.5 0 0 0 0-7z');
-        path.setAttribute('fill', 'none'); path.setAttribute('stroke', 'currentColor');
-        path.setAttribute('stroke-width', '1.8'); path.setAttribute('stroke-linejoin', 'round');
-        svg.appendChild(path); this.el.appendChild(svg);
+        // Static markup: the HTML parser puts <svg> in its namespace, so no namespace
+        // address appears in the module (no-remote-libs forbids http literals).
+        this.el.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" style="display:block">'
+          + '<path d="M4 8h3l2-3h6l2 3h3v11H4z M12 10a3.5 3.5 0 1 0 0 7a3.5 3.5 0 0 0 0-7z" fill="none"'
+          + ' stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>';
       } else {
         this.el.textContent = shown.text;
       }
