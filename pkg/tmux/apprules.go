@@ -155,6 +155,8 @@ func (s *RulesStore) Set(in []Rule) (string, error) {
 	}
 	blob, _ := json.Marshal(clean)
 	if s.path != "" {
+		fileMu.Lock()
+		defer fileMu.Unlock()
 		doc := map[string]json.RawMessage{}
 		if b, err := os.ReadFile(s.path); err == nil {
 			_ = json.Unmarshal(b, &doc)

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   BRIDGE_VERSION, COMMANDS, DEFAULT_PROFILE, normalizeProfile, readState, findHandler,
-  createHostBridge, installHostBridge, FEATURES, MAX_BLOCKED, activePaneApp, appRulesArg,
+  createHostBridge, installHostBridge, FEATURES, MAX_BLOCKED, activePaneApp, appRulesArg, serverSequencesLayer,
 } from '../resources/js/host-bridge.js';
 import { createPanelHost } from '../resources/js/panel-host.js';
 
@@ -129,8 +129,8 @@ test('hello carries the version, every command and the state the toolbar drew', 
   assert.equal(h.msgs.length, 1);
   assert.deepEqual(h.msgs[0], {
     type: 'hello', bridge: 2,
-    commands: ['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw', 'setExpose', 'setPreviewShown', 'setLastUsed', 'reconnect', 'lastUsedStep', 'setSidebar', 'windowStep', 'setWorkQueue', 'windowSwipe', 'windowSwipeBack', 'swipeRunEnd', 'setAppRules'],
-    features: ['profileEcho', 'statusOpen', 'sidebarMode', 'overlayState', 'lastUsedOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue', 'view', 'recentsStrip', 'paneCommand', 'viewWithProfile', 'cursorTap', 'swipeOrder', 'paneApp'],
+    commands: ['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw', 'setExpose', 'setPreviewShown', 'setLastUsed', 'reconnect', 'lastUsedStep', 'setSidebar', 'windowStep', 'setWorkQueue', 'windowSwipe', 'windowSwipeBack', 'swipeRunEnd', 'setAppRules', 'setServerSequences'],
+    features: ['profileEcho', 'statusOpen', 'sidebarMode', 'overlayState', 'lastUsedOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue', 'view', 'recentsStrip', 'paneCommand', 'viewWithProfile', 'cursorTap', 'swipeOrder', 'paneApp', 'serverSequences'],
     viewProfile: { platform: 'desktop', name: 'default', key: 'desktop-default' },
     state: { copyMode: true, bufferCount: 3, sidebarOpen: true, toolsOpen: false, previewCount: 2, previewHidden: false, link: 'slow', panel: null, statusOpen: false, inputTarget: 'none', exposeOpen: false, workQueueOpen: false, lastUsedOpen: false, sidebarSection: 'all', reconnecting: false },
     profile: { toolbar: 'full', hostControls: [], insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null, blocked: [], hostInput: false, sidebar: 'saved', pins: 'saved', toolbarPlace: 'terminals', toolbarHidden: false, panelOverlay: false, panelFull: false, hardwareKeyboard: false, twoFingerSwipe: false, tapKeyboard: false, cursorTap: false, appearance: null, fieldKeyboard: 0 },
@@ -267,7 +267,7 @@ test('with panels injected: profile, showPanel, attach and state.panel go to the
   assert.deepEqual(root.vars, {});
   assert.deepEqual(seen.applied.at(-1).panelRegion, region);
   assert.equal(h.msgs[0].type, 'hello');
-  assert.deepEqual(h.msgs[0].features, ['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue', 'view', 'recentsStrip', 'paneCommand', 'viewWithProfile', 'cursorTap', 'swipeOrder', 'paneApp'], 'hello advertises the panel region (and the later additions)');
+  assert.deepEqual(h.msgs[0].features, ['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue', 'view', 'recentsStrip', 'paneCommand', 'viewWithProfile', 'cursorTap', 'swipeOrder', 'paneApp', 'serverSequences'], 'hello advertises the panel region (and the later additions)');
   assert.equal(h.msgs[0].state.panel, 'none');
   assert.equal(b.command('showPanel', 'sidebar'), true);
   assert.equal(b.command('showPanel', { name: 'expose' }), true);
@@ -1561,6 +1561,26 @@ test('setAppRules: shape-checked, then handed to the manager by scope (feature p
   assert.equal(b.command('setAppRules', { scope: 'app', rules: [] }), true);
   assert.equal(b.command('setAppRules', { scope: 'app', rules: 'no' }), false);
   assert.deepEqual(got, [['server', [{ match: 'a', key: 'k' }]], ['app', []]]);
+});
+
+test('serverSequences: state field from the layout, setServerSequences hands a checked layer to the manager', async () => {
+  assert.ok(FEATURES.includes('serverSequences'));
+  const layer = { sequences: [{ id: 'a', name: 'x', steps: [{ text: 'q' }] }], groups: [{ id: 'g', name: 'G', apps: ['vim'], members: ['a'] }] };
+  assert.deepEqual(readState({ toolbar: {}, focusedUnit: { layout: { serverSequences: layer } } }).serverSequences, layer);
+  assert.deepEqual(readState({ toolbar: {}, focusedView: { layout: { serverSequences: { sequences: [] } } } }).serverSequences, { sequences: [], groups: [] });
+  assert.equal('serverSequences' in readState({ toolbar: {} }), false);
+  assert.equal('serverSequences' in readState({ toolbar: {}, focusedUnit: { layout: { serverSequences: { sequences: 'no' } } } }), false);
+  for (const bad of [null, 'x', [], { sequences: [1] }, { groups: {} }, { sequences: Array(501).fill({}) }]) assert.equal(serverSequencesLayer(bad), null);
+  const h = recorder();
+  const { manager } = fakePage({});
+  const got = [];
+  manager.hostSetServerSequences = (l) => { got.push(l); return true; };
+  const b = createHostBridge({ handler: h, schedule: frames().schedule });
+  b.attach(manager);
+  await tick();
+  assert.equal(b.command('setServerSequences', layer), true);
+  assert.equal(b.command('setServerSequences', { sequences: 'no' }), false);
+  assert.deepEqual(got, [layer]);
 });
 
 test('fieldKeyboard: a positive finite number is kept, anything else is 0 (webtmux-ios item 152)', () => {

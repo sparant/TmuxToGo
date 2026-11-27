@@ -135,6 +135,9 @@ export const MSG = {
   // {match, key, label}. See pkg/tmux/apprules.go.
   TmuxSetAppRules: 'i',
   TmuxSetAppLayerRules: 'j',
+  // This server's layer of key sequences (a write): {sequences, groups}. Comes back on the
+  // layout push as layout.serverSequences. See pkg/tmux/seqstore.go.
+  TmuxSetServerSequences: 'k',
 
   // Output (server -> client)
   Output: '1',

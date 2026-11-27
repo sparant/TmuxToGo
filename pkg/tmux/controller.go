@@ -779,6 +779,7 @@ func (c *Controller) RefreshLayout() error {
 
 	// The app in the active pane (key + label only; see app.go).
 	c.recogniseActive(layout)
+	layout.ServerSequences = ServerSequences.Current()
 
 	// Global @wt_working across ALL sessions, keyed by window_id, plus the window
 	// DIRECTORY those ids refer to. The per-session Windows list above only covers

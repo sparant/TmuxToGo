@@ -4244,6 +4244,14 @@ export class SplitManager {
     return !!unit && unit.sendMessage(MSG.TmuxSetAppRules, JSON.stringify(rules)) !== false;
   }
 
+  // The host's layer of sequences for this server (bridge command setServerSequences, feature
+  // serverSequences): `layer` is { sequences, groups } already shape-checked by the bridge. A
+  // write; the focused view sends it and every client gets it back on the layout push. True when sent.
+  hostSetServerSequences(layer) {
+    const unit = this.focusedUnit && this.focusedUnit.isConnected() ? this.focusedUnit : this.units.find((u) => u.isConnected());
+    return !!unit && unit.sendMessage(MSG.TmuxSetServerSequences, JSON.stringify(layer)) !== false;
+  }
+
   // The host's stepping is over (bridge command swipeRunEnd, item 191): the next step starts a
   // new run. True.
   hostSwipeRunEnd() {

@@ -502,6 +502,9 @@ func (wt *WebTTY) handleTmuxMessage(msgType byte, payload []byte) error {
 	case TmuxSetAppRules, TmuxSetAppLayerRules:
 		return wt.handleAppRules(msgType, payload)
 
+	case TmuxSetServerSequences:
+		return wt.handleServerSequences(payload)
+
 	case TmuxHistoryAction:
 		return wt.handleHistoryAction(payload)
 
@@ -997,7 +1000,7 @@ func isTmuxMessage(msgType byte) bool {
 		TmuxSetState, TmuxRefresh, TmuxSettingsRequest, TmuxSettingsAction,
 		TmuxSetSessionCmds, TmuxFindRequest, TmuxFindReveal, TmuxReaderRequest,
 		TmuxPan, TmuxFitWindow, TmuxBufferRequest, TmuxBufferAction, TmuxMarksAction,
-		TmuxSetCommonState, TmuxSetAppRules, TmuxSetAppLayerRules:
+		TmuxSetCommonState, TmuxSetAppRules, TmuxSetAppLayerRules, TmuxSetServerSequences:
 		return true
 	default:
 		return false
@@ -1043,6 +1046,25 @@ func (wt *WebTTY) handleAppRules(msgType byte, payload []byte) error {
 	}
 	if err != nil {
 		wt.sendTmuxError(fmt.Errorf("app rules refused: %v", err))
+		return nil
+	}
+	return wt.SendTmuxLayout()
+}
+
+// handleServerSequences replaces this server's layer of sequences. A bad payload is refused
+// with the reason as a TmuxError and the old layer stays; it never closes the connection.
+// The sequences are text the person wrote: nothing here logs them.
+func (wt *WebTTY) handleServerSequences(payload []byte) error {
+	seqs, groups, err := tmux.ParseServerSequences(payload)
+	if err == nil {
+		if c, ok := wt.tmuxCtrl.(interface {
+			SetServerSequences(seqs, groups json.RawMessage) error
+		}); ok {
+			err = c.SetServerSequences(seqs, groups)
+		}
+	}
+	if err != nil {
+		wt.sendTmuxError(fmt.Errorf("server sequences refused: %v", err))
 		return nil
 	}
 	return wt.SendTmuxLayout()

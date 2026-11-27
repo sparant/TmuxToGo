@@ -157,9 +157,12 @@ export const LADDER_FEATURE = 'ladder';
 // 'app' is the host's own layer, tried after the server's. The server refuses a bad
 // regular expression with a tmux error. State field `activeApp` { key, label } is what the
 // server recognised (only a key and a label ever cross: never a command line).
+// setServerSequences (feature serverSequences): `{ sequences, groups }` replaces this server's layer
+// of key sequences (saved on the server, a write; every device sees it). State field
+// `serverSequences` is that layer, sent at hello and whenever it changes.
 // setSidebar (feature sidebarSections): the windows sidebar open or closed, explicitly,
 // on one section ({ open, section }); toggleSidebar takes { section } too.
-export const COMMANDS = Object.freeze(['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw', 'setExpose', 'setPreviewShown', 'setLastUsed', 'reconnect', 'lastUsedStep', 'setSidebar', 'windowStep', 'setWorkQueue', 'windowSwipe', 'windowSwipeBack', 'swipeRunEnd', 'setAppRules']);
+export const COMMANDS = Object.freeze(['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw', 'setExpose', 'setPreviewShown', 'setLastUsed', 'reconnect', 'lastUsedStep', 'setSidebar', 'windowStep', 'setWorkQueue', 'windowSwipe', 'windowSwipeBack', 'swipeRunEnd', 'setAppRules', 'setServerSequences']);
 // expose and pinned (feature viewControls): the tools tray's Exposé button and its
 // show/hide-pinned toggle, which only open views a host has its own buttons for.
 export const HOST_CONTROLS = Object.freeze(['status', 'tools', 'mode', 'sidebar', 'expose', 'pinned', 'workQueue']);
@@ -190,7 +193,7 @@ export const TOOLBARS = Object.freeze(['full', 'recents']);
 // side strip the recents track runs on under, to the screen edge; the --wt-host-strip-*
 // variables; recents-strip.js stripTrack). Not the host's layout `profile` above: that is
 // hello.profile.
-export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue', 'view', 'recentsStrip', 'paneCommand', 'viewWithProfile', 'cursorTap', 'swipeOrder', 'paneApp']);
+export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue', 'view', 'recentsStrip', 'paneCommand', 'viewWithProfile', 'cursorTap', 'swipeOrder', 'paneApp', 'serverSequences']);
 // Where the toolbar row goes while a panel region is shown: TOOLBAR_PLACES (panel-region.js).
 export { TOOLBAR_PLACES };
 // Features that need the panel host.
@@ -434,6 +437,22 @@ const paneAppField = (manager) => {
   return a === null ? {} : { activeApp: a };
 };
 
+// Feature serverSequences: this server's layer of key sequences, { sequences, groups }, as the
+// server keeps it (the host's own JSON; only the two arrays of objects cross).
+export function serverSequencesLayer(raw) {
+  if (!isObj(raw)) return null;
+  const objs = (a) => Array.isArray(a) && a.every(isObj);
+  const sequences = raw.sequences === undefined ? [] : raw.sequences;
+  const groups = raw.groups === undefined ? [] : raw.groups;
+  if (!objs(sequences) || !objs(groups) || sequences.length > 500 || groups.length > 200) return null;
+  return { sequences, groups };
+}
+
+const serverSequencesField = (manager) => {
+  const l = serverSequencesLayer(manager?.focusedView?.layout?.serverSequences || manager?.focusedUnit?.layout?.serverSequences);
+  return l === null ? {} : { serverSequences: l };
+};
+
 // setAppRules' argument: [{ match, key, label }], at most 200, strings only. Null when
 // malformed (the server checks the expressions themselves).
 export function appRulesArg(args) {
@@ -489,6 +508,8 @@ export function readState(manager, panels = null, input = null) {
     ...paneCommandField(manager),
     // Feature paneApp: { key, label } of the app the server recognised (never an argv).
     ...paneAppField(manager),
+    // Feature serverSequences: { sequences, groups }, this server's layer shared by every device.
+    ...serverSequencesField(manager),
     sidebarSection: sectionState(tb.collapsed === undefined ? !manager?.sidebar?.collapsed : !tb.collapsed, manager?.sidebar?.section),
   };
 }
@@ -1288,6 +1309,12 @@ export function createHostBridge({
           const a = appRulesArg(args);
           if (!a || typeof manager.hostSetAppRules !== 'function') return false;
           return manager.hostSetAppRules(a.scope, a.rules) === true;
+        }
+        case 'setServerSequences': {
+          // Feature serverSequences: replace this server's layer ({ sequences, groups }; a write).
+          const l = serverSequencesLayer(args);
+          if (!l || typeof manager.hostSetServerSequences !== 'function') return false;
+          return manager.hostSetServerSequences(l) === true;
         }
         case 'swipeRunEnd':
           // Feature swipeOrder (item 191): the host's stepping is over; the next step starts a new

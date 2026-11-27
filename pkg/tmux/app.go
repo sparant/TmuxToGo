@@ -1,6 +1,9 @@
 package tmux
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 // Controller glue for app recognition (appkey.go, foreground.go, apprules.go).
 
@@ -85,4 +88,10 @@ func (c *Controller) recogniseActive(layout *Layout) {
 			}
 		}
 	}
+}
+
+// SetServerSequences replaces this server's layer of sequences (the sequences file's
+// "sequences" and "groups" keys). Every client sees it on its next layout push.
+func (c *Controller) SetServerSequences(seqs, groups json.RawMessage) error {
+	return ServerSequences.Set(seqs, groups)
 }

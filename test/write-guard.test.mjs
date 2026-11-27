@@ -61,6 +61,8 @@ const MUTATING = {
   fitWindow: 'c',
   // This server's app-recognition rules: rewrites a file and @wt_app_rules for every client.
   setAppRules: 'i',
+  // This server's layer of key sequences: rewrites the sequences file every client shows.
+  setServerSequences: 'k',
 };
 
 const VIEWING = {

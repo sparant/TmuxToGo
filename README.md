@@ -1354,6 +1354,13 @@ tmux option `@wt_app_rules` is only the live copy), then **the app's layer**, pa
 `{ scope: 'server', rules }` replaces this server's rules (needs `-w`); a bad expression is refused with the
 reason as a tmux error.
 
+**This server's key sequences** (feature `serverSequences`). One layer of sequences and groups shared by every
+device that connects, kept in the same file under the keys `sequences` and `groups` (other keys, `appRules`
+included, are preserved). The page's state carries it as `serverSequences: { sequences, groups }` (the
+app's own JSON; absent when none are saved), at hello and whenever it changes, and every connected client
+sees an edit on its next layout push. `setServerSequences({ sequences, groups })` replaces the layer (needs
+`-w`; at most 64 KB, 500 sequences, 200 groups).
+
 **Hosted, the page's edges take the terminal's colour.** With the host's handler the
 page marks itself (`html[data-wt-hosted]`) and its background — what shows in the
 host's insets, beside a blocked rectangle or over a home indicator — is the terminal's

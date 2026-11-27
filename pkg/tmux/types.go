@@ -52,6 +52,9 @@ type Layout struct {
 	// ActivePaneApp is the app recognised in the active pane (app.go): only a key and
 	// a label, never an argv. Omitted when nothing is known.
 	ActivePaneApp *AppInfo `json:"activePaneApp,omitempty"`
+	// ServerSequences is this server's layer of key sequences ({"sequences":[...],"groups":[...]}),
+	// kept in the sequences file (seqstore.go) and shared by every client. Omitted when none.
+	ServerSequences json.RawMessage `json:"serverSequences,omitempty"`
 	// AllWorking maps EVERY tmux window_id (across ALL sessions) to its @wt_working
 	// value ("1"/"0"/"2"/""), read once per refresh via `list-windows -a`. Windows above
 	// only covers the attached session `sess`, so a window living in another session

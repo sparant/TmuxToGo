@@ -276,4 +276,7 @@ const (
 	// Give THIS CONNECTION the app layer of recognition rules (same payload). Held in
 	// memory, written nowhere: the connected app's own rules, tried after the server's.
 	TmuxSetAppLayerRules = 'j'
+	// Replace THIS SERVER's layer of key sequences (payload: {"sequences":[...],"groups":[...]};
+	// 64 KB cap). A write; every client sees it on the layout push (layout.serverSequences).
+	TmuxSetServerSequences = 'k'
 )
