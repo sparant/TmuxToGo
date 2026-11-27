@@ -53,3 +53,12 @@ test('shown only while its live terminal is the focused view (item 183)', () => 
   assert.equal(terminalFocused(unit, null, { hasSplit: false }), true);
   assert.equal(terminalFocused(null, null), false);
 });
+import { captureShown } from '../resources/js/capture-button.js';
+test('the visible label follows the terminal region width (item 192)', () => {
+  assert.deepEqual(captureShown({ width: 1200 }), { mode: 'full', text: 'Capture current window now' });
+  assert.deepEqual(captureShown({ width: 600, screenFind: true }), { mode: 'full', text: 'Find in capture' });
+  assert.deepEqual(captureShown({ width: 390 }), { mode: 'short', text: 'Capture now' });
+  assert.deepEqual(captureShown({ width: 599, screenFind: true }), { mode: 'short', text: 'Find' });
+  assert.deepEqual(captureShown({ width: 259 }), { mode: 'icon', text: '' });
+  assert.equal(captureLabel({}), 'Capture current window now');
+});
