@@ -111,6 +111,7 @@ Accepted on `webtmuxHost`:
 | `find` | Opens the app's find field |
 | `peek` | Shows a short note for a known tag |
 | `swipe` | A two-finger swipe direction, handled like the app's own swipe |
+| `swipeStep` | A vertical two-finger swipe: step the focused terminal in the current swipe order (feature swipeOrder) |
 | `raiseKeyboard` | Raises the keyboard |
 | `cursorTap` | A tap at a point on the terminal's cursor |
 | `exposeFilter` | Opens the app's Exposé filter field |
