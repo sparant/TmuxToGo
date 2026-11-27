@@ -20,6 +20,7 @@
 //
 // The sidebar (components/sidebar.js) owns the data — marks, captures, the preview,
 // the peek — and hands its keys here when the keyboard is on one of these rows.
+import { revealInView } from '../reveal-in-view.js';
 import { html, css } from 'lit';
 import { MOD_KEYS } from '../os.js';
 import { copyBuffers } from '../copy-buffer-store.js';
@@ -390,7 +391,7 @@ export class SidebarCopy {
     const k = this.host.focusedCapture;
     if (!k) return;
     this.host.updateComplete.then(() => {
-      try { this.host.renderRoot.querySelector(`[data-mark="${CSS.escape(k)}"]`)?.scrollIntoView({ block: 'nearest' }); } catch (e) { /* no layout */ }
+      try { revealInView(this.host.renderRoot.querySelector(`[data-mark="${CSS.escape(k)}"]`)); } catch (e) { /* no layout */ }
     });
   }
 

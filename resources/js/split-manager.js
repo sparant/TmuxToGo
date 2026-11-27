@@ -6382,6 +6382,23 @@ export class SplitManager {
     sb.previewSession = this.hover?.session || '';
     sb.previewSource = this.hover?.source || '';
     this._pushElsewhere();
+    if (unit === this.focusedUnit) this._revealCurrentIfMoved();
+  }
+
+  // The terminal in front changed (a swipe step, a chord, a command, a tap elsewhere): each
+  // open panel scrolls its entry for it into view — the one hook for the Windows list,
+  // Captures, Exposé, the Work Queue, Pinned and Last used (reveal-in-view.js, item 218). A
+  // panel whose entry shows already does not move.
+  _revealCurrentIfMoved() {
+    const key = `${this.focusedUnit?.layout?.activeWindowId || ''}\n${this.focusedItem?.()?.id || ''}`;
+    if (key === this._revealedKey) return;
+    this._revealedKey = key;
+    const run = () => {
+      for (const el of [this.sidebar, this.expose, this.pip, this.lastUsedPanel]) {
+        try { el?.revealCurrent?.(); } catch (e) { /* presentation only */ }
+      }
+    };
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run); else run();
   }
 
   // Tell the shared sidebar which windows other views are showing, so it can mark
