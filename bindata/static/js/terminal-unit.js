@@ -58,6 +58,7 @@ import { bindTerminal } from './host-input.js';
 import { tapRaisesKeyboard, tapAfterAside } from './tap-keyboard.js';
 import { cursorCell, cursorTarget, inTarget, stillCursorTap, tapGoesTo } from './cursor-tap.js';
 import { acceptsInput } from './stoplight.js';
+import { LandingHold, landingPending } from './landing-hold.js';
 
 // The loading screen (index.html's first-paint block, window.__wtLoader), while it is
 // up: null once the first frame has been drawn, and always outside a browser page.
@@ -385,6 +386,12 @@ export class TerminalUnit {
     // the preview, and replayed when the region is handed back.
     this._previewHold = false;
     this._previewBuf = [];
+    // Landing hold (landing-hold.js, item 190): while this terminal is on its way to the
+    // window it should show after a connect, its screen is hidden, so the window the attach
+    // parked it on is never seen. Pings and Pongs are counted per socket for its end.
+    this._land = new LandingHold();
+    this._pingsSent = 0;
+    this._pongsSeen = 0;
 
     this.init();
   }
@@ -2273,6 +2280,10 @@ export class TerminalUnit {
     this.ws.onopen = () => {
       if (this.ws !== ws) return;
       if (this.primary) firstPaint()?.setPhase('tmux');
+      // This socket's first layout decides whether the terminal is held (landing-hold.js).
+      this._land.opened();
+      this._pingsSent = 0;
+      this._pongsSeen = 0;
       // Send auth token + this unit's chosen tmux session (grouped split region,
       // or '' for the shared base). The server threads Session into the pty env
       // and its per-connection layout controller.
@@ -2563,14 +2574,21 @@ export class TerminalUnit {
         }
         // Held for a hover preview? Park the bytes rather than painting them over
         // the preview (and rather than dropping them — they replay on release).
+        // A landing in flight (landing-hold.js): the bytes are the parked window's, or the
+        // target's arriving under the hidden screen; either way the loading screen stays
+        // until the landing ends (_landingChanged).
+        this._land.output();
+        const landing = this._land.hidden;
         if (this._previewHold) this._holdOutput(bytes);
-        else this.terminal.write(bytes, this.primary && firstPaint() ? finishFirstPaint : undefined);
+        else this.terminal.write(bytes, this.primary && firstPaint() && !landing ? finishFirstPaint : undefined);
         // (Held: the preview is what is drawn, so that counts as the first frame.)
-        if (this._previewHold && this.primary) finishFirstPaint();
+        if (this._previewHold && this.primary && !landing) finishFirstPaint();
         break;
 
       case MSG.Pong:
         this._lastPongAt = Date.now();
+        this._pongsSeen += 1;
+        this._landingChanged(this._land.pong(this._pongsSeen));
         this._settlePings({ ok: true });
         // Proof the server's input loop is still turning — see the liveness block
         // above. This is the ONLY frame that discharges an outstanding ask, and the
@@ -2618,6 +2636,10 @@ export class TerminalUnit {
         this._syncCopyModeFromLayout();
         this._rememberOrRestore();
         this.dispatchLayoutUpdate();
+        // Every landing decision for this layout is made by now (the reconnect's above, the
+        // owner's restore / split / view landing in dispatchLayoutUpdate): held until the
+        // terminal shows where it is going (landing-hold.js).
+        this._landingChanged(this._land.layout({ pending: this._landingPending() }));
         break;
 
       case MSG.TmuxViewInfo:
@@ -3142,6 +3164,7 @@ export class TerminalUnit {
     // (Access recency is recorded by SplitManager on the resulting layout change,
     // so arrow-browse suppression applies uniformly — see noteAccess.)
     this.sendMessage(MSG.TmuxSelectWindow, windowId);
+    this._armLanding();
   }
 
   // Blit the target window's cached capture into this unit's xterm immediately,
@@ -3240,6 +3263,7 @@ export class TerminalUnit {
     // (fresh grouped web-* session), so no pane ever couples with the console or
     // another pane — cross-session navigation is safe for every pane.
     this.sendMessage(MSG.TmuxSwitchSession, sessionName);
+    this._armLanding();
   }
 
   // Is this unit's ws currently usable for sending a request?
@@ -3278,6 +3302,7 @@ export class TerminalUnit {
 
     if (this.link.dueProbe(now) && this.isConnected()) {
       this.link.probeSent(now);
+      this._pingsSent += 1;
       // Straight down the socket rather than through sendMessage: a Ping is not an ask
       // (the prober books it as one itself), and it must not tick the activity spinner —
       // a spinner that advanced on its own heartbeat would say "webtmux is driving tmux"
@@ -3312,8 +3337,56 @@ export class TerminalUnit {
   probeLink() {
     if (this.destroyed || !this.isConnected()) return;
     this.link.probeSent(Date.now());
+    this._pingsSent += 1;
     try { this.ws.send(MSG.Ping); } catch (e) { /* the close handler will deal with it */ }
     this._judge();
+  }
+
+  // ----- landing hold (landing-hold.js, item 190) ---------------------------------
+  // Is this terminal on its way to another view (a landing the page sent and the layout
+  // does not show yet)?
+  _landingPending() {
+    const l = this.layout;
+    if (!l) return false;
+    return landingPending({
+      activeWindowId: l.activeWindowId,
+      session: l.sessionBase || l.sessionName || '',
+      targetWindowId: this._targetWindowId,
+      targetSession: this._targetSession,
+    });
+  }
+
+  // A landing command went down while held: a Ping after it bounds the wait (its Pong comes
+  // after the layout that answers the command, landed or not).
+  _armLanding() {
+    if (!this._land.hidden || !this.isConnected()) return;
+    this.probeLink();
+    this._land.armed(this._pingsSent);
+  }
+
+  // The hold's answer: hide the screen now, or show it once what has arrived is drawn.
+  _landingChanged(change) {
+    if (!change) return;
+    const el = this.terminalEl;
+    if (change === 'hold') {
+      if (el) el.style.visibility = 'hidden';
+      if (el) el.dataset.landing = '1';
+      this._armLanding();
+      return;
+    }
+    // Released: everything received is parsed first (an empty write's callback), and the
+    // screen is shown in the frame after xterm's render of it, so the first frame seen is
+    // the window landed on. The page's loading screen goes with it (the primary), if output
+    // has come; otherwise on the first output, as always.
+    const show = () => {
+      if (this.destroyed || this._land.hidden) return;
+      if (el) { el.style.visibility = ''; delete el.dataset.landing; }
+    };
+    const done = () => {
+      if (globalThis.requestAnimationFrame) globalThis.requestAnimationFrame(show); else show();
+      if (this.primary && firstPaint() && this._land.outputSeen) finishFirstPaint();
+    };
+    if (this.terminal) this.terminal.write('', done); else done();
   }
 
   noteHidden() {

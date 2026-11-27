@@ -1,0 +1,87 @@
+// LandingHold — a terminal is not shown while it is on its way to the window it should
+// show (item 190, user 2026-11-26: "The terminal we expect to come up should be the only one
+// that comes up").
+//
+// THE DETOUR THIS STOPS. Every connect (a page load, a socket's reconnect) attaches a tmux
+// client, and a fresh attach shows its session's CURRENT window: for the primary view the
+// shared base session's, which another client may have moved; for a split region or the
+// other terminal, its group's. The view this terminal should show (a saved view, a
+// reconnect's remembered one, a split's start window, a view's landing) is only put back by
+// the select-window / switch-client the page sends once the first layout says where the
+// attach parked. Until that landed, the parked window was painted — and on a page load the
+// loading screen (and with it the app's cover, which ends on the page's `ready`) went on that
+// first output. So a return visited one or more other windows before it settled.
+//
+// THE RULE. The server sends a connection's first layout BEFORE any of its output
+// (webtty.go sendInitializeMessage runs before the pty is read), so the first layout of a
+// socket always says, before anything is painted, whether the terminal must move:
+//   • not moving (the attach parked it on its view): nothing is held;
+//   • moving: the terminal's screen is hidden (the page's loading screen stays, for the
+//     primary) until a layout shows the target, or — a landing that cannot complete (the
+//     window went meanwhile) — until the Pong of a Ping sent after the last landing command
+//     (the server answers every tmux command with a layout, in order, before that Pong).
+// Events only, no timers. Output before any layout means a server without tmux: nothing is
+// ever held. A later navigation by the person is never held: only a socket's first landing.
+//
+// Pure (no DOM) so `node --test` pins it; terminal-unit.js does the hiding.
+
+// Is a terminal on its way to another view? The view it is going to is the claim the page
+// set when it sent the landing (TerminalUnit _targetWindowId / _targetSession).
+export function landingPending({ activeWindowId = null, session = '', targetWindowId = null, targetSession = null } = {}) {
+  if (targetWindowId && targetWindowId !== activeWindowId) return true;
+  if (targetSession && targetSession !== session) return true;
+  return false;
+}
+
+export class LandingHold {
+  constructor() {
+    this.phase = 'idle';    // 'idle' | 'await' (socket open, no layout yet) | 'landing'
+    this.outputSeen = false;
+    this._expect = 0;       // the Pong count that ends a landing that cannot complete
+  }
+
+  // The terminal's screen is hidden.
+  get hidden() { return this.phase === 'landing'; }
+
+  // A socket opened: its first layout decides.
+  opened() {
+    this.phase = 'await';
+    this.outputSeen = false;
+    this._expect = 0;
+  }
+
+  // Output arrived. Before any layout: no tmux on this server, never held.
+  output() {
+    this.outputSeen = true;
+    if (this.phase === 'await') this.phase = 'idle';
+  }
+
+  // A layout was handled (the owner made its landing decisions on it).
+  // -> 'hold' (hide now), 'release' (show now), or null (no change).
+  layout({ pending = false } = {}) {
+    if (this.phase === 'await') {
+      this.phase = pending ? 'landing' : 'idle';
+      return pending ? 'hold' : null;
+    }
+    if (this.phase === 'landing' && !pending) return this._release();
+    return null;
+  }
+
+  // A landing command went down while landing, followed by a Ping, the `pingIndex`-th sent on
+  // this socket. Its Pong is the latest a layout answering the command can come.
+  armed(pingIndex) {
+    if (this.phase === 'landing') this._expect = pingIndex;
+  }
+
+  // The `pongIndex`-th Pong on this socket arrived.
+  pong(pongIndex) {
+    if (this.phase === 'landing' && this._expect > 0 && pongIndex >= this._expect) return this._release();
+    return null;
+  }
+
+  _release() {
+    this.phase = 'idle';
+    this._expect = 0;
+    return 'release';
+  }
+}

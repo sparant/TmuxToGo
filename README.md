@@ -1369,7 +1369,9 @@ nothing version 1 defined. This page says `bridge: 2`.
     can keep its own connecting screen up until this arrives, and colour its web view
     with `background`. A page from before it (or a host that ignores it) loses nothing.
   - `ready` (feature `ready`), once per page load, when the terminal has drawn its first
-    frame and the page's loading screen leaves: `{ "type": "ready", "t": 2310 }` (`t` is ms
+    frame of the window it is meant to show and the page's loading screen leaves (a terminal
+    the attach parked on another window is held hidden until its landing shows its own:
+    `landing-hold.js`, so the first window drawn is the expected one): `{ "type": "ready", "t": 2310 }` (`t` is ms
     since the navigation started). This is the positive signal that terminal content is on
     screen; it is sent from the same inline block as `loading`, so it can arrive before
     `hello`. A host that covers the web view while the page loads (the iPhone app's
