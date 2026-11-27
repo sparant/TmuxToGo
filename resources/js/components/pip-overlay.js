@@ -66,6 +66,7 @@ import { cancelTapTail } from '../preview-dismiss.js';
 import { fullBox, fullBoxInputs, placeFull, FullPlacer } from '../full-panels.js';
 import { pinnedGrid, pageKeeping } from '../pinned-grid.js';
 import { pageCount, clampPage, tileBox, pageAt, dotsPanScroll, TAP_PX } from '../last-used.js';
+import { revealInView, pageOfIndex } from '../reveal-in-view.js';
 import { pointerOrigin } from '../pointer-origin.js';
 import { bindGrip } from '../touch-drag.js';
 import { edgeScroll } from '../hold-scrub.js';
@@ -1118,6 +1119,26 @@ export class WebtmuxPip extends LitElement {
     this._grid = g;
     this._pageW = g.pageW;
     this._page = page;
+  }
+
+  // The id of the terminal whose tile is the current one, and the ids of the tiles in
+  // order (the Last used panel overrides both): what revealCurrent looks for.
+  _currentId() { return this.manager?.focusedUnit?.layout?.activeWindowId || ''; }
+  _orderIds() { return this._wins.map((w) => w.windowId); }
+
+  // The terminal in front changed from outside the panel (swipe arrows, a chord): the page
+  // of the grid that holds its tile is turned to, or its tile scrolled into view (item 218).
+  revealCurrent() {
+    const id = this._currentId();
+    const i = id ? this._orderIds().indexOf(id) : -1;
+    if (i < 0) return;
+    if (this._scroller()) {
+      const p = pageOfIndex(i, this._pagerSize());
+      if (p !== this._page) this.goPage(p);
+      return;
+    }
+    const tile = this._tileEl(id);
+    if (tile) revealInView(tile);
   }
 
   goPage(p) {

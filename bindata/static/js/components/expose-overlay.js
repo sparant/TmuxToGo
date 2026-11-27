@@ -46,6 +46,7 @@ import { cancelTapTail } from '../preview-dismiss.js';
 import { Tip, TIP_CSS } from '../tooltip.js';
 import { READ_ONLY_NOTICE } from '../write-guard.js';
 import { KIND, kindOfId } from '../view-item.js';
+import { revealInView } from '../reveal-in-view.js';
 import {
   terminalContentBox, cropBox, fitTransform, CropTracker, sameBox, trimBlankMargins,
 } from '../content-bounds.js';
@@ -1348,6 +1349,15 @@ class WebtmuxExpose extends LitElement {
       ? this.manager.logicalSession(u)
       : (u.layout?.sessionBase || u.layout?.sessionName || '');
     return placementKey(sess, id);
+  }
+
+  // The terminal in front changed from outside the panel (swipe arrows, a chord): its tile
+  // (in Exposé and in the Work Queue alike) is brought into view (item 218).
+  revealCurrent() {
+    if (!this.open) return;
+    const key = this._focusedPlacementKey();
+    const rec = key ? this._tiles.find((r) => r.key === key) : null;
+    if (rec?.tileEl) revealInView(rec.tileEl);
   }
 
   _disposeTiles() {
