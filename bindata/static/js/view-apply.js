@@ -13,6 +13,9 @@
 //                                 viewOtherTerminal): applied like a panel; rect is null while the
 //                                 page lays the two out inside the region
 //     focus: 'main'|'other',       the terminal with the focus while both show (feature viewFocus)
+//     swipeOrder: 'windows'|'expose'|'pinned'|'lastUsed'|'workQueue',
+//                                 the order the arrows and the vertical two-finger swipe step in
+//                                 (feature swipeOrder, item 191; swipe-order.js)
 //     profile: { …the geometry part (insets, region, hinge, blocked, toolbar, host controls) },
 //     feeds: ['pinnedTiles'|'exposeTiles'|'sidebarThumbs'|'recentsPreviews'|'hoverPreview', …] }
 // Every field is optional: a view without a field leaves that part as it is. The whole view is
@@ -24,6 +27,7 @@ export const RECENTS = Object.freeze(['pageTop', 'panelTop', 'span', 'hidden', '
 export const FEED_KINDS = Object.freeze(['pinnedTiles', 'exposeTiles', 'sidebarThumbs', 'recentsPreviews', 'hoverPreview']);
 export const FOCUS_TERMINALS = Object.freeze(['main', 'other']);
 import { OTHER_ARRANGES } from './other-terminal.js';
+import { normalizeSwipeOrder } from './swipe-order.js';
 
 const SIDEBAR = ['windows', 'clipboard', 'marks'];
 
@@ -65,6 +69,8 @@ export function normalizeView(v) {
     };
   }
   if (FOCUS_TERMINALS.includes(v.focus)) out.focus = v.focus;
+  const so = normalizeSwipeOrder(v.swipeOrder);
+  if (so) out.swipeOrder = so;
   return out;
 }
 

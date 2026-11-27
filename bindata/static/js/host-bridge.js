@@ -14,6 +14,7 @@
 //                             { type: 'find' }   (feature hostFind, profile hostFind)
 //                             { type: 'exposeFilter' }   (feature hostExposeFilter, profile hostExposeFilter)
 //                             { type: 'swipe', dir, where }   (feature twoFingerSwipe, profile twoFingerSwipe)
+//                             { type: 'swipeStep' }   (feature swipeOrder: a vertical swipe stepped the terminal)
 //                             { type: 'raiseKeyboard' }   (feature tapKeyboard, profile tapKeyboard)
 //                             { type: 'cursorTap', x, y }   (feature cursorTap, profile cursorTap)
 //   app → page, after load    window.webtmuxHost.setProfile(p)
@@ -152,7 +153,7 @@ export const LADDER_FEATURE = 'ladder';
 // being opened or retried.
 // setSidebar (feature sidebarSections): the windows sidebar open or closed, explicitly,
 // on one section ({ open, section }); toggleSidebar takes { section } too.
-export const COMMANDS = Object.freeze(['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw', 'setExpose', 'setPreviewShown', 'setLastUsed', 'reconnect', 'lastUsedStep', 'setSidebar', 'windowStep', 'setWorkQueue', 'windowSwipe']);
+export const COMMANDS = Object.freeze(['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw', 'setExpose', 'setPreviewShown', 'setLastUsed', 'reconnect', 'lastUsedStep', 'setSidebar', 'windowStep', 'setWorkQueue', 'windowSwipe', 'windowSwipeBack', 'swipeRunEnd']);
 // expose and pinned (feature viewControls): the tools tray's Exposé button and its
 // show/hide-pinned toggle, which only open views a host has its own buttons for.
 export const HOST_CONTROLS = Object.freeze(['status', 'tools', 'mode', 'sidebar', 'expose', 'pinned', 'workQueue']);
@@ -183,7 +184,7 @@ export const TOOLBARS = Object.freeze(['full', 'recents']);
 // side strip the recents track runs on under, to the screen edge; the --wt-host-strip-*
 // variables; recents-strip.js stripTrack). Not the host's layout `profile` above: that is
 // hello.profile.
-export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue', 'view', 'recentsStrip', 'paneCommand', 'viewWithProfile', 'cursorTap']);
+export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue', 'view', 'recentsStrip', 'paneCommand', 'viewWithProfile', 'cursorTap', 'swipeOrder']);
 // Where the toolbar row goes while a panel region is shown: TOOLBAR_PLACES (panel-region.js).
 export { TOOLBAR_PLACES };
 // Features that need the panel host.
@@ -899,9 +900,11 @@ export function createHostBridge({
         const want = planFocus(v.focus, now);
         if (want) manager.focusTerminal(want);
       }
+      // 6. The order the arrows and the two-finger swipe step in (feature swipeOrder, item 191).
+      if (v.swipeOrder && typeof manager.setSwipeOrder === 'function') manager.setSwipeOrder(v.swipeOrder);
       viewRev = v.rev;
       lastView = v;
-      // 6. The live feeds.
+      // 7. The live feeds.
       reconcileFeeds();
     });
     scheduleState();
@@ -1238,6 +1241,16 @@ export function createHostBridge({
           // True when it moved (at an end it bounces and answers false).
           if (!isObj(args) || typeof manager.hostWindowSwipe !== 'function') return false;
           return manager.hostWindowSwipe(args.dir) === true;
+        case 'windowSwipeBack':
+          // Feature swipeOrder (item 191): the host's Go back. The focused terminal returns to the
+          // window it showed before this stepping run began, and the run ends. True when it moved.
+          if (typeof manager.hostSwipeBack !== 'function') return false;
+          return manager.hostSwipeBack() === true;
+        case 'swipeRunEnd':
+          // Feature swipeOrder (item 191): the host's stepping is over; the next step starts a new
+          // run (a new origin for Go back, the order's list taken afresh).
+          if (typeof manager.hostSwipeRunEnd !== 'function') return false;
+          return manager.hostSwipeRunEnd() === true;
         case 'setAway':
           // Feature viewAway: this page's window went off screen (true) or came back
           // (false). True when the page took it.
@@ -1369,6 +1382,15 @@ export function createHostBridge({
     peekRequested(tag) {
       if (!announced || typeof tag !== 'string' || !tag) return false;
       post({ type: 'peek', tag });
+      return true;
+    },
+
+    // A vertical two-finger swipe stepped the focused terminal (feature swipeOrder, item 191):
+    // posted as { type: 'swipeStep' } once hello has gone, so the host shows its stepping items
+    // (the swipe-order note, Go back).
+    swipeStepRequested() {
+      if (!announced) return false;
+      post({ type: 'swipeStep' });
       return true;
     },
 
@@ -1553,6 +1575,7 @@ export function installHostBridge(win = globalThis) {
   win.addEventListener?.('webtmux-host-cursor-tap', (ev) => {
     if (bridge.cursorTapRequested(ev?.detail?.x, ev?.detail?.y)) ev.preventDefault?.();
   });
+  win.addEventListener?.('webtmux-host-swipe-step', () => bridge.swipeStepRequested());
   win.addEventListener?.('webtmux-host-swipe', (ev) => {
     if (bridge.swipeRequested(ev?.detail?.dir, ev?.detail?.where)) ev.preventDefault?.();
   });
