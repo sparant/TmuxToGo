@@ -10,7 +10,9 @@
 //                  viewFloating); the next view's pinnedBar.docked carries the answer
 //                { type: 'intent', intent: 'focus', terminal: 'main' | 'other', rev }
 //                  a tap on the terminal without the focus while both show (SplitManager
-//                  focusByTap); the next view's focus moves it
+//                  focusByTap); the next view's focus moves it. A finger tap that is this
+//                  intent posts nothing else: no raiseKeyboard, no cursorTap (item 217,
+//                  TerminalUnit._focusTapOnly)
 //                { type: 'intent', intent: 'closeView', view: 'main' | 'other', rev }
 //                  one of the two views (profile `views: 'two'`) closed by hand while both are
 //                  drawn: the app turns the other terminal off (closing the main one, with

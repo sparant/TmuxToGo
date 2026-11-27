@@ -496,8 +496,12 @@
        halo), in cyan rather than the overlay's amber so the two never read as the
        same thing. A pseudo-element over the region rather than a border, so it costs
        the terminal no columns and never resizes the tmux pane as focus moves. Only
-       while split, so a lone view looks exactly as before. */
-    #app.split-active .region.focused::before {
+       while split, so a lone view looks exactly as before. Also while the other terminal
+       is drawn in a book split's panel region (body.wt-two-drawn: outside the split tree
+       and outside #app, worklist item 216): two terminals on screen, so the frame says
+       which one has the focus there too. */
+    #app.split-active .region.focused::before,
+    body.wt-two-drawn .region.focused::before {
       content: '';
       position: absolute;
       inset: 1px;

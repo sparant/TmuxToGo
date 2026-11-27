@@ -43,3 +43,18 @@ export function panelsAside(sb) {
   sb.dismissPanel();
   return true;
 }
+
+// A terminal tap whose purpose is moving the focus (worklist item 217, user 2026-11-27): with
+// both terminals drawn (the phone's two views: side by side, stacked, the other one in a book
+// split's panel region), a tap on the terminal WITHOUT the focus only moves the focus there: no
+// keyboard, no cursor tap, no selection or copy-mode tap, no click for the program. A tap on the
+// terminal that has the focus goes on as before (it raises the keyboard). `focused`: the
+// terminal with the focus while both show ('main' | 'other'), null with one on screen
+// (SplitManager.focusedTerminal); `tapped`: the terminal the tap landed on, or null
+// (SplitManager.terminalOf). Decided before the tap-raises-keyboard path, so the focus move is
+// one named transition: the page's own focus without a host writing the view, the app's
+// `focus` intent while it does (view-gate.js wraps focusByTap).
+export function tapMovesFocus({ focused = null, tapped = null } = {}) {
+  const two = (t) => t === 'main' || t === 'other';
+  return two(focused) && two(tapped) && focused !== tapped;
+}
