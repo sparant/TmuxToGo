@@ -55,6 +55,15 @@ export function dragSelection({ which, fixed, point, max = Infinity }) {
   return { start, end, holding: p < fixed ? 'start' : p > fixed ? 'end' : which };
 }
 
+// The fixed end of a handle drag after one edge-scroll step `dir` (-1 older, +1 newer).
+// A live view's history is tmux's: a scroll repaints the same rows with other text, so
+// the fixed end moves a row to stay on its text. A capture's copy has real scrollback
+// (`keepsRows`): a scroll moves the view, the text keeps its rows, and the end stays.
+export function edgeFixed({ fixed, dir, cols, max = Infinity, keepsRows = false }) {
+  if (keepsRows || !dir) return fixed;
+  return Math.max(0, Math.min(max, fixed + (dir < 0 ? cols : -cols)));
+}
+
 // Which end of a selection moves when handle `which` is grabbed: the other is fixed.
 export function fixedEnd(which, sel, cols) {
   return which === 'start' ? offsetOf(sel.end, cols) : offsetOf(sel.start, cols);
@@ -255,8 +264,7 @@ export class SelectionHandles {
       if (dir) d.edgeTimer = setInterval(() => {
         const t = this.unit.terminal, max = (t.buffer?.active?.length || t.rows) * t.cols;
         this.unit._scrollBuffer?.(dir < 0, 1);
-        // The buffer moved a row under the fixed end: it follows the text.
-        d.fixed = Math.max(0, Math.min(max, d.fixed + (dir < 0 ? t.cols : -t.cols)));
+        d.fixed = edgeFixed({ fixed: d.fixed, dir, cols: t.cols, max, keepsRows: !!this.unit.scrollKeepsRows });
         setTimeout(() => this._apply(), 40);
       }, 150);
     }

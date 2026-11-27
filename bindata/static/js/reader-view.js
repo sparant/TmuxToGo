@@ -50,6 +50,7 @@ import { READER_POLL_MS, terminalText, newsLabel, keepPlace, staleReason } from 
 import { MARK_CONTEXT, newMark, resolveMarks, logicalLines, capKey, seesMark, inPageCapture } from './scrollback-marks.js';
 import { bindTerminal } from './host-input.js';
 import { TouchScroll, TOUCH_STEP_PX } from './touch-scroll.js';
+import { CaptureSelect } from './capture-select.js';
 
 // Room left beside the columns: the .xterm padding (8px a side, index.html) and
 // the vertical scrollbar, which the reader shows — unlike a live region, it has
@@ -177,6 +178,8 @@ export class ReaderView {
     } catch (e) { /* default widths */ }
     this.terminal.open(this._termEl);
     this._bindTouchScroll();
+    // Hold to select, the handles and the Copy / Mark bubble, as in a live view (item 204).
+    this._select = new CaptureSelect(this, { onHold: () => this._swipe?.end() });
     // Under a native host's hostInput the page never focuses it by itself (host-input.js).
     this._unbindHostInput = bindTerminal(this.terminal);
     this._termEl.addEventListener('mousedown', (e) => this._notePoint(e));
@@ -231,6 +234,7 @@ export class ReaderView {
     const el = this.terminal.element;
     if (!el) return;
     const swipe = new TouchScroll();
+    this._swipe = swipe;
     const onStart = (e) => {
       const t = this.terminal;
       const h = el.querySelector('.xterm-screen')?.getBoundingClientRect().height;
@@ -238,7 +242,8 @@ export class ReaderView {
       swipe.start(e.touches[0].clientY, e.touches.length);
     };
     const onMove = (e) => {
-      if (!swipe.active) return;
+      // A hold that selects owns its finger: it drags the selection, it does not scroll.
+      if (!swipe.active || this._select?.holding) return;
       const y = e.touches[0].clientY;
       const dy = swipe.lastY - y;            // > 0: toward newer rows
       const lines = swipe.move(y, e.touches.length);
@@ -665,20 +670,21 @@ export class ReaderView {
     return { x: box.left + ((match.col + 0.5) / t.cols) * box.width, y: box.top + ((r + 0.5) / t.rows) * box.height };
   }
 
-  // Mark the current line — or unmark it, when it is marked.
+  // Mark the current line — or unmark it, when it is marked. Says which ('marked',
+  // 'removed'), or '' when nothing could be marked.
   markHere() {
-    if (!this.terminal || !this._loaded || !this.marks) return;
+    if (!this.terminal || !this._loaded || !this.marks) return '';
     const row = this._currentRow();
     const { lines, starts } = this._logical();
     let i = starts.length - 1;
     while (i > 0 && starts[i] > row) i--;
-    if (i < 0) return;
+    if (i < 0) return '';
     const start = starts[i];
     const here = [...this._markRows].filter(([, r]) => r === start).map(([id]) => id);
     if (here.length) {
       this.marks.remove(here);
       this._say('mark removed');
-      return;
+      return 'removed';
     }
     this.marks.add(newMark({
       windowId: this.windowId,
@@ -689,6 +695,7 @@ export class ReaderView {
     }));
     this._pointRow = start;
     this._say('marked');
+    return 'marked';
   }
 
   // The next mark below the current line (dir +1), or above it (-1).
@@ -736,6 +743,8 @@ export class ReaderView {
   // and the place you were reading stay, and the polling stops until it is shown.
   park() {
     this.parked = true;
+    this._select?.clear();
+    this._select?.reset();
     this._pendingMark = null;
   }
 
@@ -809,6 +818,7 @@ export class ReaderView {
     this._resizeObs?.disconnect();
     this.highlights?.dispose();
     for (const d of this._marks) d.dispose();
+    this._select?.destroy();
     this._unbindHostInput?.();
     this.terminal?.dispose();
   }
