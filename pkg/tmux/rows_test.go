@@ -63,14 +63,14 @@ func TestParseWindowRowsSkipsShortRows(t *testing.T) {
 }
 
 func TestParsePaneRows(t *testing.T) {
-	panes := parsePaneRows("%0|0|1|0|0|80|24|0|0|bash|~/src\n%1|1|0|1|1|80|12|24|0|nvim|main.go\n")
+	panes := parsePaneRows("%0|0|1|0|0|80|24|0|0|4242|/dev/pts/3|bash|~/src\n%1|1|0|1|1|80|12|24|0|4300|/dev/pts/4|nvim|main.go\n")
 	if len(panes) != 2 {
 		t.Fatalf("want 2 panes, got %+v", panes)
 	}
 	p := panes[0]
 	if p.ID != "%0" || p.Index != 0 || !p.Active || p.InMode ||
 		p.Width != 80 || p.Height != 24 || p.Top != 0 || p.Left != 0 ||
-		p.Command != "bash" || p.Title != "~/src" {
+		p.Command != "bash" || p.Title != "~/src" || p.PID != 4242 || p.TTY != "/dev/pts/3" {
 		t.Errorf("bad pane: %+v", p)
 	}
 	if panes[0].MouseAny || !panes[1].MouseAny {
@@ -85,7 +85,7 @@ func TestParsePaneRowsTitleWithSeparators(t *testing.T) {
 	// pane_title is whatever the running program last wrote with an OSC escape —
 	// a shell prompt title routinely carries '|'. It takes the LAST slot, so the
 	// geometry the split layout is drawn from can't be shifted by it.
-	panes := parsePaneRows("%2|0|1|0|0|100|30|0|0|zsh|user@host: ~/w | tmux | 3 jobs\n")
+	panes := parsePaneRows("%2|0|1|0|0|100|30|0|0|1|/dev/pts/1|zsh|user@host: ~/w | tmux | 3 jobs\n")
 	if len(panes) != 1 {
 		t.Fatalf("want 1 pane, got %+v", panes)
 	}
@@ -97,7 +97,7 @@ func TestParsePaneRowsTitleWithSeparators(t *testing.T) {
 }
 
 func TestParsePaneRowsSkipsShortRows(t *testing.T) {
-	panes := parsePaneRows("%0|0|1|0|0|80|24\n%1|0|1|0|0|80|24|0|0|bash|t\n")
+	panes := parsePaneRows("%0|0|1|0|0|80|24\n%1|0|1|0|0|80|24|0|0|7|/dev/pts/0|bash|t\n")
 	if len(panes) != 1 || panes[0].ID != "%1" {
 		t.Errorf("want only the well-formed row, got %+v", panes)
 	}

@@ -200,11 +200,12 @@ func parseWindowRows(out string) []Window {
 // "a|b" — can still bleed into the title, but never into the geometry the layout is
 // computed from.
 const panesSep = "|"
-const panesFields = 11
+const panesFields = 13
 
 var panesFormat = strings.Join([]string{
 	"#{pane_id}", "#{pane_index}", "#{pane_active}", "#{pane_in_mode}", "#{mouse_any_flag}",
 	"#{pane_width}", "#{pane_height}", "#{pane_top}", "#{pane_left}",
+	"#{pane_pid}", "#{pane_tty}",
 	"#{pane_current_command}", "#{pane_title}",
 }, panesSep)
 
@@ -224,6 +225,7 @@ func parsePaneRows(out string) []Pane {
 		height, _ := strconv.Atoi(f[6])
 		top, _ := strconv.Atoi(f[7])
 		left, _ := strconv.Atoi(f[8])
+		pid, _ := strconv.Atoi(f[9])
 		panes = append(panes, Pane{
 			ID:       f[0],
 			Index:    idx,
@@ -234,8 +236,10 @@ func parsePaneRows(out string) []Pane {
 			Height:   height,
 			Top:      top,
 			Left:     left,
-			Command:  f[9],
-			Title:    f[10],
+			PID:      pid,
+			TTY:      f[10],
+			Command:  f[11],
+			Title:    f[12],
 		})
 	}
 	return panes
@@ -286,6 +290,15 @@ type Controller struct {
 	// layoutMu already follows.
 	identMu sync.Mutex
 	id      identState
+
+	// App recognition (app.go). Touched only by the layout poll except appLayer,
+	// which SetAppLayerRules writes under layoutMu.
+	appMu       sync.Mutex // guards appProbe, optionRead, mirroredGen
+	appProbe    *AppProbe
+	appLayer    []Rule
+	appLayerGen uint64
+	optionRead  time.Time
+	mirroredGen uint64
 
 	// run executes a tmux subcommand. Bound to the controller's socket in
 	// NewController; injectable so tests can drive the controller without a
@@ -763,6 +776,9 @@ func (c *Controller) RefreshLayout() error {
 
 		layout.Windows = append(layout.Windows, win)
 	}
+
+	// The app in the active pane (key + label only; see app.go).
+	c.recogniseActive(layout)
 
 	// Global @wt_working across ALL sessions, keyed by window_id, plus the window
 	// DIRECTORY those ids refer to. The per-session Windows list above only covers

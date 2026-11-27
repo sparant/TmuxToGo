@@ -32,6 +32,7 @@ export const MSG_FIND_REQUEST = 'Y';
 export const MSG_READER_REQUEST = 'a';
 export const MSG_PAN = 'b';
 export const MSG_BUFFER_REQUEST = 'd';
+export const MSG_APP_LAYER_RULES = 'j';
 
 // Everything a read-only connection may send: it changes nothing another client
 // can observe. Note what is NOT here — selecting a window moves the window every
@@ -61,6 +62,9 @@ export const VIEW_ONLY = new Set([
   // Reading the shared clips' text (tmux paste buffers). Writing or deleting one
   // (MSG 'e') changes every browser's list and tmux's own paste, so it is a write.
   MSG_BUFFER_REQUEST,
+  // The app layer of app-recognition rules: held in this connection's own memory on the
+  // server, written nowhere. The SERVER's rules (MSG 'i') rewrite a file and are a write.
+  MSG_APP_LAYER_RULES,
 ]);
 
 // Does this message type need `-w`? Unknown types fail CLOSED, matching the

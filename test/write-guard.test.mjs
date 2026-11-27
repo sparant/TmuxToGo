@@ -22,7 +22,7 @@ import {
   writeAuthority, requiresWrite, VIEW_ONLY, READ_ONLY_NOTICE, MSG_READER_REQUEST,
   MSG_INPUT, MSG_PING, MSG_RESIZE, MSG_SET_ENCODING,
   MSG_CAPTURE_REQUEST, MSG_SAVE_INFO_REQUEST, MSG_HISTORY_INFO_REQUEST, MSG_REFRESH,
-  MSG_FIND_REQUEST, MSG_PAN, MSG_BUFFER_REQUEST,
+  MSG_FIND_REQUEST, MSG_PAN, MSG_BUFFER_REQUEST, MSG_APP_LAYER_RULES,
 } from '../resources/js/write-guard.js';
 import { StateStore } from '../resources/js/state-store.js';
 
@@ -59,6 +59,8 @@ const MUTATING = {
   findReveal: 'Z',
   // Fit to phone: resizes a window the other computer is looking at too.
   fitWindow: 'c',
+  // This server's app-recognition rules: rewrites a file and @wt_app_rules for every client.
+  setAppRules: 'i',
 };
 
 const VIEWING = {
@@ -79,6 +81,8 @@ const VIEWING = {
   pan: MSG_PAN,
   // Reads the shared clips' text (tmux paste buffers) into this browser.
   bufferRequest: MSG_BUFFER_REQUEST,
+  // The app layer of recognition rules: this connection's memory on the server, nothing shared.
+  appLayerRules: MSG_APP_LAYER_RULES,
 };
 
 test('every mutating message type requires -w', () => {

@@ -94,6 +94,10 @@ func authorityOf(msgType byte) msgAuthority {
 	case TmuxBufferRequest:
 		// Reads clip text, as TmuxScrollbackRequest reads pane text.
 		return authView
+	case TmuxSetAppLayerRules:
+		// Rules held in this connection's own memory (nothing is written, nothing
+		// shared moves): they only change what THIS connection is told the app is.
+		return authView
 	case TmuxPan:
 		// Pans THIS connection's own tmux client (`refresh-client -t <our tty>`):
 		// the crop is per client, so no other client's screen moves, and the
@@ -133,6 +137,10 @@ func authorityOf(msgType byte) msgAuthority {
 		return authWrite
 	case TmuxSetCommonState:
 		// Rewrites @wt_common_state, which every other client adopts.
+		return authWrite
+	case TmuxSetAppRules:
+		// Rewrites the server's rules file and @wt_app_rules, which every client of
+		// this server then recognises apps by.
 		return authWrite
 	case TmuxBufferAction:
 		// Writes or deletes a tmux paste buffer that every other client — and

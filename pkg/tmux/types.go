@@ -49,6 +49,9 @@ type Layout struct {
 	// events (#{mouse_any_flag}); `set mouse on` does not set it. A tap raises the keyboard
 	// only when it is false.
 	ActivePaneMouse bool `json:"activePaneMouse"`
+	// ActivePaneApp is the app recognised in the active pane (app.go): only a key and
+	// a label, never an argv. Omitted when nothing is known.
+	ActivePaneApp *AppInfo `json:"activePaneApp,omitempty"`
 	// AllWorking maps EVERY tmux window_id (across ALL sessions) to its @wt_working
 	// value ("1"/"0"/"2"/""), read once per refresh via `list-windows -a`. Windows above
 	// only covers the attached session `sess`, so a window living in another session
@@ -198,6 +201,10 @@ type Pane struct {
 	Top      int    `json:"top"`
 	Left     int    `json:"left"`
 	Command  string `json:"command"`
+	// PID and TTY (#{pane_pid}, #{pane_tty}) feed the foreground probe (foreground.go).
+	// Machine fields: never sent to the browser.
+	PID int    `json:"-"`
+	TTY string `json:"-"`
 	// Title is #{pane_title}, which any program sets at will — and Claude Code,
 	// like many TUIs, animates a spinner in it about once a second. It is not
 	// sent to the browser, which never read it: in the layout JSON it made the

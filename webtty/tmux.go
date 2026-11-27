@@ -499,6 +499,9 @@ func (wt *WebTTY) handleTmuxMessage(msgType byte, payload []byte) error {
 		}
 		return nil
 
+	case TmuxSetAppRules, TmuxSetAppLayerRules:
+		return wt.handleAppRules(msgType, payload)
+
 	case TmuxHistoryAction:
 		return wt.handleHistoryAction(payload)
 
@@ -994,7 +997,7 @@ func isTmuxMessage(msgType byte) bool {
 		TmuxSetState, TmuxRefresh, TmuxSettingsRequest, TmuxSettingsAction,
 		TmuxSetSessionCmds, TmuxFindRequest, TmuxFindReveal, TmuxReaderRequest,
 		TmuxPan, TmuxFitWindow, TmuxBufferRequest, TmuxBufferAction, TmuxMarksAction,
-		TmuxSetCommonState:
+		TmuxSetCommonState, TmuxSetAppRules, TmuxSetAppLayerRules:
 		return true
 	default:
 		return false
@@ -1014,4 +1017,33 @@ func stateRev(raw string) int64 {
 		return 0
 	}
 	return int64(b.Rev)
+}
+
+// handleAppRules takes a rules array for the server (TmuxSetAppRules) or for this
+// connection (TmuxSetAppLayerRules). A bad rule is refused with the reason as a
+// TmuxError and the old rules stay; it never returns an error (that would close the
+// connection). The rules are text the person wrote: nothing here logs them.
+func (wt *WebTTY) handleAppRules(msgType byte, payload []byte) error {
+	if len(payload) > 16*1024 {
+		wt.sendTmuxError(fmt.Errorf("app rules are too big (%d bytes, at most 16 KB)", len(payload)))
+		return nil
+	}
+	var rules []tmux.Rule
+	if err := json.Unmarshal(payload, &rules); err != nil {
+		wt.sendTmuxError(fmt.Errorf("app rules: not a JSON array of {match,key,label}"))
+		return nil
+	}
+	var err error
+	if msgType == TmuxSetAppRules {
+		if c, ok := wt.tmuxCtrl.(interface{ SetServerAppRules([]tmux.Rule) error }); ok {
+			err = c.SetServerAppRules(rules)
+		}
+	} else if c, ok := wt.tmuxCtrl.(interface{ SetAppLayerRules([]tmux.Rule) error }); ok {
+		err = c.SetAppLayerRules(rules)
+	}
+	if err != nil {
+		wt.sendTmuxError(fmt.Errorf("app rules refused: %v", err))
+		return nil
+	}
+	return wt.SendTmuxLayout()
 }

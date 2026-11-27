@@ -68,6 +68,8 @@ func TestReadOnlyAllowsExactlyTheViewingMessages(t *testing.T) {
 		// Pans THIS connection's own client's crop of a bigger window
 		// (`refresh-client -t <our tty>`); nobody else's screen moves.
 		{"pan our own client", TmuxPan},
+		// The app layer of recognition rules lives in this connection's memory.
+		{"set this connection's app rules", TmuxSetAppLayerRules},
 		// Reads tmux paste buffers' text for the clipboard panel, as the
 		// scrollback read above reads pane text.
 		{"read shared clips", TmuxBufferRequest},
@@ -107,6 +109,7 @@ func TestReadOnlyAllowsExactlyTheViewingMessages(t *testing.T) {
 		{"save pane to a file on the server", TmuxSavePaneFile},
 		{"rewrite the shared @wt_state", TmuxSetState},
 		{"rewrite the common @wt_common_state", TmuxSetCommonState},
+		{"rewrite the server's app rules", TmuxSetAppRules},
 		{"resize/clear a scrollback buffer", TmuxHistoryAction},
 		// A server-global tmux option: tmux has no per-client `status`, so this
 		// hides the status line for every client on the server, terminals included.

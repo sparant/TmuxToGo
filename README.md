@@ -1341,6 +1341,19 @@ needs no change to get its own arrangement; `name` is `default` unless the user 
 another (or the host's init sets `viewProfile: { name }`). It is not the layout `profile`
 above: that stays `hello.profile`.
 
+**Which app runs in the focused terminal** (feature `paneApp`). The server reads the foreground
+process of the active pane's tty (`/proc` on Linux, one `ps -t` elsewhere), unwraps `docker run/exec`,
+`ssh host cmd`, `sudo`, `sh -c`, `env`/`nice`/`timeout`, `npx`/`uvx`, `python script.py` and the like, and
+sends the page only `activePaneApp: { key, label }` (never an argv). The page's state carries it as
+`activeApp: { key, label }`; absent when the server is older. Rules, in order (first match wins), then
+built-in recognition: **this server's rules** in `~/.config/webtmux/sequences.json` (or
+`$WEBTMUX_SEQUENCES_FILE`), key `appRules`: `{"appRules":[{"match":"^ssh .*prod","key":"ssh-prod","label":"prod"}]}`
+(`match` is a Go/RE2 regular expression on the argv joined by spaces, tried at every unwrapping level; the
+tmux option `@wt_app_rules` is only the live copy), then **the app's layer**, passed with the command
+`setAppRules({ scope: 'app', rules })` (kept per connection, re-sent on reconnect). `setAppRules(rules)` or
+`{ scope: 'server', rules }` replaces this server's rules (needs `-w`); a bad expression is refused with the
+reason as a tmux error.
+
 **Hosted, the page's edges take the terminal's colour.** With the host's handler the
 page marks itself (`html[data-wt-hosted]`) and its background — what shows in the
 host's insets, beside a blocked rectangle or over a home indicator — is the terminal's

@@ -151,9 +151,15 @@ export const LADDER_FEATURE = 'ladder';
 // reconnect (feature reconnect): the host's tunnel is back; every terminal's socket is
 // made live now (SplitManager.reconnectAll), and state.reconnecting says while one is
 // being opened or retried.
+// setAppRules (feature paneApp): recognition rules for the app running in the focused
+// terminal. `{ scope: 'server' | 'app', rules: [{ match, key, label }] }` (a bare array is
+// the server's): 'server' replaces this server's rules (saved on the server, a write);
+// 'app' is the host's own layer, tried after the server's. The server refuses a bad
+// regular expression with a tmux error. State field `activeApp` { key, label } is what the
+// server recognised (only a key and a label ever cross: never a command line).
 // setSidebar (feature sidebarSections): the windows sidebar open or closed, explicitly,
 // on one section ({ open, section }); toggleSidebar takes { section } too.
-export const COMMANDS = Object.freeze(['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw', 'setExpose', 'setPreviewShown', 'setLastUsed', 'reconnect', 'lastUsedStep', 'setSidebar', 'windowStep', 'setWorkQueue', 'windowSwipe', 'windowSwipeBack', 'swipeRunEnd']);
+export const COMMANDS = Object.freeze(['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw', 'setExpose', 'setPreviewShown', 'setLastUsed', 'reconnect', 'lastUsedStep', 'setSidebar', 'windowStep', 'setWorkQueue', 'windowSwipe', 'windowSwipeBack', 'swipeRunEnd', 'setAppRules']);
 // expose and pinned (feature viewControls): the tools tray's Exposé button and its
 // show/hide-pinned toggle, which only open views a host has its own buttons for.
 export const HOST_CONTROLS = Object.freeze(['status', 'tools', 'mode', 'sidebar', 'expose', 'pinned', 'workQueue']);
@@ -184,7 +190,7 @@ export const TOOLBARS = Object.freeze(['full', 'recents']);
 // side strip the recents track runs on under, to the screen edge; the --wt-host-strip-*
 // variables; recents-strip.js stripTrack). Not the host's layout `profile` above: that is
 // hello.profile.
-export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue', 'view', 'recentsStrip', 'paneCommand', 'viewWithProfile', 'cursorTap', 'swipeOrder']);
+export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue', 'view', 'recentsStrip', 'paneCommand', 'viewWithProfile', 'cursorTap', 'swipeOrder', 'paneApp']);
 // Where the toolbar row goes while a panel region is shown: TOOLBAR_PLACES (panel-region.js).
 export { TOOLBAR_PLACES };
 // Features that need the panel host.
@@ -414,6 +420,35 @@ const paneCommandField = (manager) => {
   return c === null ? {} : { activePaneCommand: c };
 };
 
+// Feature paneApp: the app the server recognised in the focused terminal's active pane.
+// Only a key and a short label; anything else on the layout field is dropped.
+export function activePaneApp(layout) {
+  const a = layout && layout.activePaneApp;
+  if (!a || typeof a.key !== 'string' || !a.key || a.key.length > 40) return null;
+  const label = typeof a.label === 'string' && a.label ? a.label.slice(0, 40) : a.key;
+  return { key: a.key, label };
+}
+
+const paneAppField = (manager) => {
+  const a = activePaneApp(manager?.focusedView?.layout || manager?.focusedUnit?.layout);
+  return a === null ? {} : { activeApp: a };
+};
+
+// setAppRules' argument: [{ match, key, label }], at most 200, strings only. Null when
+// malformed (the server checks the expressions themselves).
+export function appRulesArg(args) {
+  const scope = Array.isArray(args) ? 'server' : isObj(args) ? args.scope : null;
+  const list = Array.isArray(args) ? args : isObj(args) ? args.rules : null;
+  if ((scope !== 'server' && scope !== 'app') || !Array.isArray(list) || list.length > 200) return null;
+  const rules = [];
+  for (const r of list) {
+    if (!isObj(r) || typeof r.match !== 'string' || typeof r.key !== 'string') return null;
+    if (r.label !== undefined && typeof r.label !== 'string') return null;
+    rules.push({ match: r.match, key: r.key, ...(r.label ? { label: r.label } : {}) });
+  }
+  return { scope, rules };
+}
+
 export function readState(manager, panels = null, input = null) {
   const tb = manager?.toolbar || {};
   const link = tb.linkState;
@@ -452,6 +487,8 @@ export function readState(manager, panels = null, input = null) {
     // Feature paneCommand: the focused terminal's active pane's foreground command
     // (tmux's #{pane_current_command}); null with no tmux layout or an old server.
     ...paneCommandField(manager),
+    // Feature paneApp: { key, label } of the app the server recognised (never an argv).
+    ...paneAppField(manager),
     sidebarSection: sectionState(tb.collapsed === undefined ? !manager?.sidebar?.collapsed : !tb.collapsed, manager?.sidebar?.section),
   };
 }
@@ -1246,6 +1283,12 @@ export function createHostBridge({
           // window it showed before this stepping run began, and the run ends. True when it moved.
           if (typeof manager.hostSwipeBack !== 'function') return false;
           return manager.hostSwipeBack() === true;
+        case 'setAppRules': {
+          // Feature paneApp: recognition rules (see the header). True when sent.
+          const a = appRulesArg(args);
+          if (!a || typeof manager.hostSetAppRules !== 'function') return false;
+          return manager.hostSetAppRules(a.scope, a.rules) === true;
+        }
         case 'swipeRunEnd':
           // Feature swipeOrder (item 191): the host's stepping is over; the next step starts a new
           // run (a new origin for Go back, the order's list taken afresh).

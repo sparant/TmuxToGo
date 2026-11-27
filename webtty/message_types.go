@@ -268,4 +268,12 @@ const (
 	// pane-relative cells). With a copy-mode selection up the tap only clears it;
 	// without one it selects the word under the finger. Never leaves copy mode.
 	TmuxCopyTap = 'h'
+	// Replace THIS SERVER's app-recognition rules (payload: a JSON array of
+	// {"match","key","label"}; 16 KB cap). Validated (a bad regular expression or key
+	// is refused with the reason, as a TmuxError); written to the rules file and to the
+	// tmux option @wt_app_rules, which is only its live copy. See pkg/tmux/apprules.go.
+	TmuxSetAppRules = 'i'
+	// Give THIS CONNECTION the app layer of recognition rules (same payload). Held in
+	// memory, written nowhere: the connected app's own rules, tried after the server's.
+	TmuxSetAppLayerRules = 'j'
 )
