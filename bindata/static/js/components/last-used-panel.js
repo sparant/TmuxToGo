@@ -226,6 +226,9 @@ class WebtmuxLastUsed extends WebtmuxPip {
     if (was && this._fixed) this.refreshOrder(true);
   }
 
+  _currentId() { return this.manager?.focusedItem?.()?.id || ''; }
+  _orderIds() { return this._order.map((e) => e.id); }
+
   // A host's step highlights this window's tile (and shows its page); '' clears it.
   stepHighlight(id) {
     this._stepId = typeof id === 'string' ? id : '';
