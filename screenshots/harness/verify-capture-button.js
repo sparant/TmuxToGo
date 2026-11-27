@@ -25,7 +25,7 @@ const pill = (p) => p.evaluate(() => {
   const m = /rgba?\(([^)]+)\)/.exec(getComputedStyle(b).backgroundColor);
   const parts = m ? m[1].split(',').map(Number) : [];
   return {
-    text: b.textContent, title: b.title, aria: b.getAttribute('aria-label') || '', h: r.height,
+    text: b.textContent, title: b.title, aria: b.getAttribute('aria-label') || '', h: r.height, w: r.width, paneW: t.width,
     alpha: parts.length === 4 ? parts[3] : 1,
     inside: r.left >= t.left && r.right <= t.right && r.top >= t.top && r.bottom <= t.bottom,
     topRight: r.right > t.left + t.width / 2 && r.top < t.top + 40,
@@ -50,7 +50,10 @@ async function run(label, ctxOpts, tap) {
   check(`${label}: no button outside copy mode`, (await pill(p)) === null);
   await mgr(p, (m) => m.toggleCopyMode());
   const s = await until(() => pill(p));
-  check(`${label}: button visible in copy mode, text "Capture current window now"`, !!s && s.text === 'Capture current window now', JSON.stringify(s));
+  // Item 192: the full label where the terminal region is wide (>= 600 px), "Capture now" on a phone width.
+  const wantText = s && s.paneW >= 600 ? 'Capture current window now' : 'Capture now';
+  check(`${label}: button visible in copy mode, text "${wantText}"`, !!s && s.text === wantText, JSON.stringify(s));
+  if (label === 'touch') check(`${label}: the phone pill stays narrow (item 192)`, !!s && s.w < 140, s && String(s.w));
   check(`${label}: spoken name starts with the label (item 183)`, !!s && s.aria.startsWith('Capture current window now. '), s && s.aria);
   check(`${label}: translucent`, !!s && s.alpha < 1, s && String(s.alpha));
   check(`${label}: inside the pane, top-right`, !!s && s.inside && s.topRight);
