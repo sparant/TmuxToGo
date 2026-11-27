@@ -87,6 +87,8 @@ class WebtmuxSidebar extends LitElement {
     editingWindow: { type: String },
     // Session name currently being renamed inline ('' = none). Parity with editingWindow.
     editingSession: { type: String },
+    // The capture ('cap:N') being named inline ('' = none; item 187, sidebar-copy.js).
+    editingCapture: { type: String },
     // Which new-window menu entry is open for editing, as "<session>\0<index>"
     // ('' = none). Keyed by both halves because the tree view draws a plus row
     // under every session. State, not a property: nothing outside sets it.
@@ -1135,6 +1137,7 @@ class WebtmuxSidebar extends LitElement {
     this.editingWindow = '';
     // Session name currently being renamed inline ('' = none).
     this.editingSession = '';
+    this.editingCapture = '';
     this._editingCmd = '';
     // Set when an entry is added, so its editor opens once the layout carrying it
     // arrives — the add and the edit cannot be the same render.
@@ -1268,8 +1271,8 @@ class WebtmuxSidebar extends LitElement {
   }
 
   updated(changedProperties) {
-    if ((changedProperties.has('editingWindow') || changedProperties.has('editingSession'))
-        && !this.editingWindow && !this.editingSession) this._stopRenameWatch();
+    if ((changedProperties.has('editingWindow') || changedProperties.has('editingSession') || changedProperties.has('editingCapture'))
+        && !this.editingWindow && !this.editingSession && !this.editingCapture) this._stopRenameWatch();
     this._fitTimeCols();
     this._reapplyArm();
     // A layout push has landed: settle any pending-kill bars whose rows it no
@@ -1418,6 +1421,7 @@ class WebtmuxSidebar extends LitElement {
       if (!n?.classList) continue;
       if (n.classList.contains('window-tab') && n.dataset.win) return { key: `w\n${n.dataset.win}`, run: () => this.startRename(n.dataset.win) };
       if (n.classList.contains('session-tab') && n.dataset.sname) return { key: `s\n${n.dataset.sname}`, run: () => this.startSessionRename(n.dataset.sname) };
+      if (n.classList.contains('cap-row') && n.dataset.mark) return { key: `c\n${n.dataset.mark}`, run: () => this._copy.startRename(n.dataset.mark) };
     }
     return null;
   }
@@ -2710,10 +2714,12 @@ class WebtmuxSidebar extends LitElement {
     const zone = this._copy.zoneOf(e);
     if (zone === 'marks') { this._copy.marksKey(e); return; }
     if (zone === 'clip') { this._copy.clipKey(e); return; }
-    // Don't hijack arrows while renaming a window/session inline (caret movement).
-    if (this.editingWindow || this.editingSession) return;
+    // Don't hijack arrows while renaming a window/session/capture inline (caret movement).
+    if (this.editingWindow || this.editingSession || this.editingCapture) return;
     const tag = e.target?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+    // The Captures panel alone (the host's Captures): its keys, its type-to-filter (item 187).
+    if (this.section === 'marks') { this._copy.marksKey(e); return; }
 
     // The arrows walk the rows that are ON SCREEN — so with a filter up they walk
     // the matches, and the filter survives. They used to clear it first, from when
@@ -2839,6 +2845,7 @@ class WebtmuxSidebar extends LitElement {
 
   _resetSearch() {
     this._searchWords = [];
+    if (this._copy) this._copy.capWords = [];
   }
 
   // The rows the keyboard walks, top to bottom, exactly as rendered: this session's

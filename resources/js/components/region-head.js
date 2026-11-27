@@ -46,6 +46,8 @@ class WebtmuxRegionHead extends LitElement {
     // hint, label, run }: a button that shows the window, or text and "(closed)".
     stamp: { type: String },
     source: { type: Object },
+    // A capture's own name (item 187): drawn first, before the time and the window.
+    name: { type: String },
     // Which directions have a view to trade places with: { left, right, up, down }.
     moves: { type: Object },
     // The pointer is near the top of the view: show the controls.
@@ -77,6 +79,7 @@ class WebtmuxRegionHead extends LitElement {
     .work { display: flex; align-items: center; gap: 5px; flex: 0 0 auto; }
     ::slotted(*) { flex: 0 0 auto; }
     .stamp { flex: 0 0 auto; white-space: nowrap; }
+    .cap-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--wt-c-ffffff, #fff); }
     .closed { flex: 0 0 auto; font-style: italic; }
     button.label { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
     button.label:hover, button.label:focus-visible { color: var(--wt-c-ffffff, #fff); text-decoration: underline dotted; }
@@ -118,6 +121,7 @@ class WebtmuxRegionHead extends LitElement {
     this.work = null;
     this.stamp = '';
     this.source = null;
+    this.name = '';
     this.moves = {};
     this.near = false;
     this.focused = false;
@@ -176,6 +180,7 @@ class WebtmuxRegionHead extends LitElement {
         @mouseleave=${() => this._tip.leave()}
       >${badge}</span>` : ''}</span>` : ''}
       <slot name="lead"></slot>
+      ${this.name ? html`<span class="cap-name">${this.name}</span>` : ''}
       ${this.stamp ? html`<span class="stamp">${this.stamp}</span>` : ''}
       ${this.source && !this.source.gone ? html`<button
         class="label source"

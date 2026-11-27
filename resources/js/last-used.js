@@ -82,7 +82,12 @@ export function captureStamp(at, now = Date.now()) {
 // A capture tile's name: "Capture of <session>:<index> <name> · <time>". The window's
 // parts come from the window directory (the capture's window); a capture of a window
 // that has gone keeps the title its reader was given ("main — window 2: bash").
-export function captureTileName({ session = '', index, name = '', title = '', at = 0, now = Date.now() } = {}) {
+// `label`: the name the person gave the capture (item 187), in place of "Capture of …".
+export function captureTileName({ session = '', index, name = '', title = '', at = 0, now = Date.now(), label = '' } = {}) {
+  if (label) {
+    const stamp = captureStamp(at, now);
+    return `${label}${stamp ? ` · ${stamp}` : ''}`;
+  }
   let of = '';
   if (index != null && index !== '') of = `${session ? `${session}:` : ''}${index}${name ? ` ${name}` : ''}`;
   else of = String(title || name || 'a window');

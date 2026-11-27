@@ -73,3 +73,71 @@ test('a focused capture is the current item, not the window of the pane under it
   assert.equal(windowRowCurrent({ winId: '@4', activeWindow: '@3' }), false);
   assert.equal(windowRowCurrent({}), false);
 });
+
+// ---- item 187: a capture's name, and the panel's type-to-filter -------------------------
+import {
+  CAPTURE_NAMES, CAPTURE_NAME_MAX, cleanCaptureName, captureNameOf, captureNamePatch,
+  compactCaptureNames, captureHaystack, filterCaptureGroups,
+} from '../resources/js/captures-panel.js';
+import { matchesWords } from '../resources/js/search.js';
+import { markGroups } from '../resources/js/mark-groups.js';
+import { captureTileName } from '../resources/js/last-used.js';
+import { captureItem } from '../resources/js/view-item.js';
+
+test('a typed name is cleaned: white space folded, trimmed, capped', () => {
+  assert.equal(cleanCaptureName('  build \n log\t'), 'build log');
+  assert.equal(cleanCaptureName(''), '');
+  assert.equal(cleanCaptureName(null), '');
+  assert.equal(cleanCaptureName('x'.repeat(200)).length, CAPTURE_NAME_MAX);
+});
+
+test('names are kept by buffer name; an empty name clears the key', () => {
+  assert.equal(CAPTURE_NAMES, 'captureNames');
+  const sec = { 'webtmux-cap-w1-1731942000123-a': 'deploy', 'webtmux-cap-w2-1731942000124-b': null };
+  assert.equal(captureNameOf(sec, 'webtmux-cap-w1-1731942000123-a'), 'deploy');
+  assert.equal(captureNameOf(sec, 'webtmux-cap-w2-1731942000124-b'), '');
+  assert.equal(captureNameOf(sec, ''), '');
+  assert.equal(captureNameOf(undefined, 'x'), '');
+  assert.deepEqual(captureNamePatch('b1', ' deploy '), { b1: 'deploy' });
+  assert.deepEqual(captureNamePatch('b1', '   '), { b1: null });
+});
+
+test('names no capture holds go; nothing to drop leaves the section alone', () => {
+  const sec = { a: 'one', b: 'two', c: null };
+  assert.deepEqual(compactCaptureNames(sec, new Set(['a', 'b'])), { a: 'one', b: 'two' });
+  assert.deepEqual(compactCaptureNames({ a: 'one' }, ['a']), null);
+  assert.deepEqual(compactCaptureNames(sec, []), {});
+  assert.equal(compactCaptureNames(null, []), null);
+});
+
+test('the name replaces the default label on the Last used tile and the view item', () => {
+  const at = new Date(2026, 10, 26, 9, 5, 7).getTime();
+  const now = new Date(2026, 10, 26, 12, 0, 0).getTime();
+  assert.match(captureTileName({ session: 'main', index: 2, name: 'bash', at, now }), /^Capture of main:2 bash · /);
+  const named = captureTileName({ session: 'main', index: 2, name: 'bash', at, now, label: 'before deploy' });
+  assert.match(named, /^before deploy · /);
+  assert.doesNotMatch(named, /Capture of/);
+  assert.equal(captureItem(4, { windowId: '@1', title: 'main — window 2: bash', name: 'before deploy' }).name, 'before deploy');
+  assert.equal(captureItem(4, { windowId: '@1', title: 'main — window 2: bash' }).name, 'main — window 2: bash');
+});
+
+test('the filter matches a capture by its name and by its window, keeping a match\'s marks', () => {
+  const caps = [
+    { id: 'cap:1', key: 'k1', windowId: '@1', title: 'main — window 1: build', name: 'green run', windowName: 'build', at: 1 },
+    { id: 'cap:2', key: 'k2', windowId: '@1', title: 'main — window 1: build', name: '', windowName: 'build', at: 2 },
+    { id: 'cap:3', key: 'k3', windowId: '@2', title: 'main — window 2: logs', name: '', windowName: 'tail-logs', at: 3 },
+  ];
+  const marks = [
+    { id: 'm1', windowId: '@1', title: 'main — window 1: build', cap: 'k1', text: 'ok', at: 4 },
+    { id: 'm2', windowId: '@2', title: 'main — window 2: logs', cap: '', text: 'error', at: 5 },
+  ];
+  const groups = markGroups(caps, marks, 10);
+  const ids = (gs) => gs.flatMap((g) => [...g.caps.flatMap((c) => [c.id, ...c.marks.map((m) => m.id)]), ...g.list.map((m) => m.id)]);
+  assert.deepEqual(filterCaptureGroups(groups, [], matchesWords), groups, 'no phrase: everything');
+  assert.deepEqual(ids(filterCaptureGroups(groups, ['gre', 'run'], matchesWords)).sort(), ['cap:1', 'm1'], 'by name, with its mark');
+  assert.deepEqual(ids(filterCaptureGroups(groups, ['build'], matchesWords)).sort(), ['cap:1', 'cap:2', 'm1'], 'by window');
+  assert.deepEqual(ids(filterCaptureGroups(groups, ['tail'], matchesWords)), ['cap:3'], 'by the window\'s name now');
+  assert.deepEqual(ids(filterCaptureGroups(groups, ['logs'], matchesWords)).sort(), ['cap:3', 'm2'], 'the window\'s own marks follow its title');
+  assert.deepEqual(filterCaptureGroups(groups, ['zzz'], matchesWords), []);
+  assert.equal(captureHaystack({ name: 'n', title: 't', windowName: 'w' }), 'n t w');
+});

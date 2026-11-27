@@ -107,11 +107,12 @@ export function windowItem(id, session = '', { index, name } = {}) {
   return { kind: KIND.WINDOW, id: String(id || ''), session: String(session || ''), index, name: name || 'bash' };
 }
 
-// A capture: reader `readerId` of this page, read from window `windowId`.
-export function captureItem(readerId, { windowId = '', title = '' } = {}) {
+// A capture: reader `readerId` of this page, read from window `windowId`. `name`: the name
+// the person gave it (item 187), which labels it in place of its window's title.
+export function captureItem(readerId, { windowId = '', title = '', name = '' } = {}) {
   return {
     kind: KIND.CAPTURE, id: `${VIEW_KINDS.capture.prefix}${readerId}`, session: '',
-    index: VIEW_KINDS.capture.glyph, name: String(title || windowId || 'capture'), windowId: String(windowId || ''),
+    index: VIEW_KINDS.capture.glyph, name: String(name || title || windowId || 'capture'), windowId: String(windowId || ''),
   };
 }
 
