@@ -613,11 +613,13 @@ export function createHostBridge({
     sidebarOpen: !!(manager?.sidebar?.full && !manager.sidebar.collapsed),
     pinnedOpen: !!manager?.pip?.fullOpen,
   });
+  // The host's key is the person's: run as a tap, not as the bridge's own change, so under a
+  // view Escape posts a closePanel intent and the app (the one writer) closes the panel.
   const fullKey = (init) => {
     const where = fullKeyTarget(fullOpenNow(), init);
-    if (where === 'sidebar') return manager.sidebar.hostKey?.(init) === true;
+    if (where === 'sidebar') return gate.asTap(() => manager.sidebar.hostKey?.(init) === true);
     if (where === 'pinned') {
-      if (pinnedKeyAction(init) === 'close') manager.pip.setFullOpen(false);
+      if (pinnedKeyAction(init) === 'close') gate.asTap(() => manager.pip.setFullOpen(false));
       return true;
     }
     return null;

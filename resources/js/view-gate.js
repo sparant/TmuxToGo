@@ -46,6 +46,13 @@ export function createViewGate({ post }) {
     setWriter(on, r) { writer = on === true; if (Number.isInteger(r)) rev = r; },
     // The bridge's own changes (applying a view, a legacy command).
     run(fn) { applying++; try { return fn(); } finally { applying--; } },
+    // A person's own act that arrives as a bridge command (a host key, Escape over a full-screen
+    // panel): it runs as a tap, so under a view it posts an intent instead of changing the panel.
+    asTap(fn) {
+      const a = applying, d = depth;
+      applying = 0; depth = 0;
+      try { return fn(); } finally { applying = a; depth = d; }
+    },
     // Wrap obj[name]. `intentFor` (called with the object as `this` and the arguments, before the
     // call) returns the intent for a tap that would change something, or null for one that would
     // not (it then runs as before). `answer` is what a suppressed call returns.
