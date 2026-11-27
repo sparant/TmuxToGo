@@ -2968,6 +2968,11 @@ export class TerminalUnit {
         // so for one poll the region "shows" the parked window. Left unmarked, that
         // counts as having looked at it and cancels its flash.
         this._parkedWindowId = plan.park;
+        // …and the window it goes back to was this view's before the drop: coming back
+        // to it is no visit either (SplitManager._onUnitLayout). In a split every view
+        // reconnects, and each landing recorded anew put the other view's window above
+        // the one the Last used toggle should go back to (item 188).
+        this._returnTo = plan.select || null;
         // Claim the view we are on our way to, the same way a live switch does.
         // SplitManager saves a region's view from these when they are set, so a
         // persist triggered by this parked layout (the session half of the view
@@ -3122,8 +3127,9 @@ export class TerminalUnit {
   selectWindow(windowId, { feed = false } = {}) {
     // Any other way of moving the pane ends the feed's pending preview; the feed's own
     // select is no visit either (it is recorded when the pane is tapped into).
+    // Moving on from a window the feed settled on records it first (it was being seen).
     if (feed) this._suppressAccessIds.add(windowId);
-    else { this._feedShown = null; this.manager?.setFeedPreview?.(this, null); }
+    else { this.manager?._commitFeedWindow?.(this); this._feedShown = null; this.manager?.setFeedPreview?.(this, null); }
     this._pageNavAt = Date.now();   // the page moved this pane (SplitManager._swapOnTmuxSwitch)
     // The highlight belongs to the window being left. Dropped BEFORE the optimistic
     // paint below, so it never gets a frame over the new window's text — the layout
