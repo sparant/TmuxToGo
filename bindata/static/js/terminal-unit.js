@@ -130,6 +130,14 @@ export const MSG = {
   // as layout.common). See commonStore in state-store.js.
   TmuxSetCommonState: 'g',
   TmuxCopyTap: 'h',
+  // App recognition rules: this server's (a write: file + @wt_app_rules) and this
+  // connection's app layer (view-only; memory). Payload: a JSON array of
+  // {match, key, label}. See pkg/tmux/apprules.go.
+  TmuxSetAppRules: 'i',
+  TmuxSetAppLayerRules: 'j',
+  // This server's layer of key sequences (a write): {sequences, groups}. Comes back on the
+  // layout push as layout.serverSequences. See pkg/tmux/seqstore.go.
+  TmuxSetServerSequences: 'k',
 
   // Output (server -> client)
   Output: '1',
@@ -2325,6 +2333,9 @@ export class TerminalUnit {
 
       // Tell server to expect base64 encoded input
       this.sendMessage(MSG.SetEncoding, 'base64');
+      // The app layer of recognition rules lives in this connection's memory on the
+      // server: a new socket is given it again (SplitManager.hostSetAppRules).
+      if (this.appLayerRules) this.sendMessage(MSG.TmuxSetAppLayerRules, JSON.stringify(this.appLayerRules));
       // Driven mode: keys typed while the socket was down go now, each once (link-driven.js).
       this._flushOutbox();
 

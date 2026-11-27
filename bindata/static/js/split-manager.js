@@ -4225,6 +4225,33 @@ export class SplitManager {
     return true;
   }
 
+  // The host's app-recognition rules (bridge command setAppRules, feature paneApp).
+  // scope 'server': this server's rules, saved on the server (a write; the focused view
+  // sends them). scope 'app': the app's own layer, kept here and given to every
+  // connection now and on each reconnect (view-only on the server). `rules` is an array
+  // of { match, key, label } already shape-checked by the bridge; the server validates
+  // the regular expressions and answers a bad one with a tmux error. True when sent.
+  hostSetAppRules(scope, rules) {
+    if (scope === 'app') {
+      let sent = false;
+      for (const u of this.units) {
+        u.appLayerRules = rules;
+        if (u.isConnected()) sent = u.sendMessage(MSG.TmuxSetAppLayerRules, JSON.stringify(rules)) !== false || sent;
+      }
+      return sent || this.units.length > 0;
+    }
+    const unit = this.focusedUnit && this.focusedUnit.isConnected() ? this.focusedUnit : this.units.find((u) => u.isConnected());
+    return !!unit && unit.sendMessage(MSG.TmuxSetAppRules, JSON.stringify(rules)) !== false;
+  }
+
+  // The host's layer of sequences for this server (bridge command setServerSequences, feature
+  // serverSequences): `layer` is { sequences, groups } already shape-checked by the bridge. A
+  // write; the focused view sends it and every client gets it back on the layout push. True when sent.
+  hostSetServerSequences(layer) {
+    const unit = this.focusedUnit && this.focusedUnit.isConnected() ? this.focusedUnit : this.units.find((u) => u.isConnected());
+    return !!unit && unit.sendMessage(MSG.TmuxSetServerSequences, JSON.stringify(layer)) !== false;
+  }
+
   // The host's stepping is over (bridge command swipeRunEnd, item 191): the next step starts a
   // new run. True.
   hostSwipeRunEnd() {
