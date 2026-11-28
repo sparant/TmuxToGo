@@ -111,6 +111,7 @@ import { copyBuffers } from './copy-buffer-store.js';
 import { copyTextLater } from './clipboard.js';
 import { touchBubble, findBubble, isCoarsePointer } from './touch-bubble.js';
 import { openPasteBox } from './paste-box.js';
+import { readClipboardForPaste, uploadPastedImage, pastedPathText } from './image-paste.js';
 import { SOURCE, syncGlows } from './preview-glow.js';
 import { installPreviewDismiss } from './preview-dismiss.js';
 import { pointerOrigin } from './pointer-origin.js';
@@ -520,12 +521,38 @@ export class SplitManager {
     const box = () => openPasteBox((text) => {
       if (this.pasteText(text, unit)) copyBuffers.pasted(text);
     });
-    const read = globalThis.navigator?.clipboard?.readText;
-    if (!read) { box(); return; }
-    globalThis.navigator.clipboard.readText().then((text) => {
+    const cb = globalThis.navigator?.clipboard;
+    if (!cb?.readText && !cb?.read) { box(); return; }
+    readClipboardForPaste().then(({ text, image }) => {
+      if (image) { this.pasteImages([image], unit); return; }
       if (!text) { this.showNotice('The clipboard is empty.'); return; }
       if (this.pasteText(text, unit)) copyBuffers.pasted(text);
     }).catch(() => box());
+  }
+
+  // Paste IMAGES (a clipboard screenshot, a dropped picture) into `unit`: each is
+  // uploaded to the machine tmux runs on and its PATH is pasted, bracketed, which
+  // is what Claude Code turns into an [Image #N] (image-paste.js,
+  // webtty/pasteimage.go). One at a time, in order, so N images give N paths in
+  // the order they were given. True when at least one went in.
+  async pasteImages(images, unit = this.focusedUnit) {
+    const list = Array.from(images || []);
+    if (!list.length || !unit?.terminal) return false;
+    if (this.readOnly) { this.showNotice('Read-only server — pasting into a pane is off.'); return false; }
+    if (unit.inCopyMode) unit.exitCopyMode();
+    const win = unit.layout?.activeWindowId || '';
+    let pasted = 0;
+    for (const image of list) {
+      try {
+        const path = await uploadPastedImage(image, { base: this._transferBase(), win });
+        unit.terminal.paste(pastedPathText(path));
+        pasted++;
+      } catch (e) {
+        this.showNotice(e?.message || String(e));
+        break;
+      }
+    }
+    return pasted > 0;
   }
 
   // Type text the user just selected and copied into `unit`: no clipboard read.
