@@ -477,9 +477,22 @@ func (server *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		// one tmux server (webtmux-launch runs one per port). The shared @wt_state blob
 		// keys per-instance UI settings by it — today the preview bar's thickness.
 		"var webtmux_instance = '" + instanceID(server.options.Port) + "';",
+		// webtmux_launch_token is the launcher socket's sign-in (webtmux-launch's
+		// <prefix>__launch, README § Launcher socket), derived from the launch key;
+		// '' without --launcher-auth. config.js is behind the session cookie then,
+		// so only a signed-in page reads it. base64url: nothing to escape.
+		"var webtmux_launch_token = '" + server.launchToken() + "';",
 	}
 
 	w.Write([]byte(strings.Join(lines, "\n")))
+}
+
+// launchToken is the launch key's page socket token, or "" without one.
+func (server *Server) launchToken() string {
+	if !server.options.LauncherAuth || server.options.LaunchKey == nil {
+		return ""
+	}
+	return server.options.LaunchKey.PageSocketToken()
 }
 
 // instanceID is the per-instance key served as webtmux_instance: the listen port,
