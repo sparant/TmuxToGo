@@ -45,6 +45,8 @@ import { TwoFingerSwipe } from './two-finger-swipe.js';
 import { TerminalUnit, MSG } from './terminal-unit.js';
 import { CaptureCache } from './capture-cache.js';
 import { linkSummary } from './link-status.js';
+import { createPageRecovery, recoveryWords, PAUSED, TRYING, WAITING } from './page-recovery.js';
+import { isDriven } from './link-driven.js';
 import { HoverPreview } from './hover-preview.js';
 import { WorkAlerts, AlertsPersistence, hiddenAlerts, alertOf } from './work-alerts.js';
 import {
@@ -350,6 +352,7 @@ export class SplitManager {
     });
 
     this._installControls();
+    this._startRecovery();
     this._watchPageLiveness();
 
     // The primary/shared region (session '' => base 'services'). An independent view's
@@ -636,6 +639,8 @@ export class SplitManager {
     unit.onTmuxActivity = () => this.pulseTmuxActivity();
     // …and losing/regaining the socket recolors it — see _refreshConnection.
     unit.onConnectionChange = () => { this._refreshConnection(); this._reviveClosedViews(); };
+    // …and so does the page's one recovery (page-recovery.js): closes, opens, mute verdicts.
+    unit.onRecovery = (kind, u) => this._recoveryEvent(kind, u);
     // A returning view's check waits for the primary socket to be current (ViewReturn);
     // any region's reconnect is a return.
     unit.onOpen = (u, { reconnect }) => this._onUnitOpen(u, reconnect);
@@ -6280,11 +6285,60 @@ export class SplitManager {
     this.toolbar.disconnected = s.link === 'lost';
   }
 
-  // The host bridge's `reconnect`: the host's tunnel to the server is back, so every
-  // region makes its socket a live one now (TerminalUnit.revive) instead of waiting out
-  // a retry timer, or sitting on a socket the tunnel's restart left open but dead.
+  // The page's ONE recovery for its sockets (page-recovery.js) when no host drives the
+  // page: every close, mute verdict, open and page-level wake feeds it, and it owns the
+  // single timer. A driven page never feeds it: the host's ladder recovers those.
+  _startRecovery() {
+    this._recoveryTimer = null;
+    this._recovery = createPageRecovery({
+      reopen: (units) => { for (const u of units) if (!u.destroyed) u.reopenNow?.(); },
+      arm: (ms, token) => {
+        if (this._recoveryTimer) clearTimeout(this._recoveryTimer);
+        this._recoveryTimer = setTimeout(() => { this._recoveryTimer = null; this._recovery.timer(token, Date.now()); }, ms);
+      },
+      disarm: () => { if (this._recoveryTimer) { clearTimeout(this._recoveryTimer); this._recoveryTimer = null; } },
+      changed: (st) => this._recoveryChanged(st),
+    });
+  }
+
+  _recoveryEvent(kind, u) {
+    if (isDriven() || !this._recovery) return;
+    const now = Date.now();
+    switch (kind) {
+      case 'closed': this._recovery.socketClosed(u, now); break;
+      case 'mute': this._recovery.socketMute(u, now); break;
+      case 'opened': this._recovery.socketOpened(u, now); break;
+      case 'forget': this._recovery.forget(u, now); break;
+      case 'cap': this._recovery.setCap(u.reconnectInterval); break;
+      default: break;
+    }
+  }
+
+  // Is this region being retried (for its colour)? While the recovery tries or waits, yes;
+  // paused only because the tab is hidden counts as retrying too (it restarts on show).
+  recoveryRetrying(u) {
+    if (!this._recovery || isDriven()) return false;
+    const st = this._recovery.state();
+    if (st.phase === TRYING || st.phase === WAITING) return true;
+    return st.phase === PAUSED && st.hidden && !st.offline;
+  }
+
+  _recoveryChanged(st) {
+    if (this.toolbar) this.toolbar.recovery = st;
+    // The loading screen says it in the same words.
+    const w = recoveryWords(st, Date.now());
+    const primary = this.units.find((u) => u.primary);
+    if (w && primary) primary.showRecoveryWords?.(st.phase === 'stopped' ? w.head : w.body);
+    this._refreshConnection();
+  }
+
+  // The user's Reconnect now, and the host bridge's `reconnect` command (a hosted page that is
+  // not driven): the recovery starts again at attempt 1 for whatever is down, and an open
+  // socket is asked (a silent one is judged mute and reopened).
   reconnectAll() {
-    for (const u of this.units) u.revive?.();
+    if (isDriven()) return;
+    for (const u of this.units) u.probeOpen?.();
+    this._recovery?.retry(Date.now());
     this._refreshConnection();
   }
 
@@ -6306,22 +6360,27 @@ export class SplitManager {
   // scheduled beat, which is exactly the delay you saw.
   _watchPageLiveness() {
     const wake = () => { for (const u of this.units) u.noteWake?.(); };
+    const rec = () => (isDriven() ? null : this._recovery);
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') { this._beginViewReturn(); wake(); this.repairViews(); }
-      else for (const u of this.units) u.noteHidden?.();
+      if (document.visibilityState === 'visible') { this._beginViewReturn(); wake(); this.repairViews(); rec()?.visible(Date.now()); }
+      else { for (const u of this.units) u.noteHidden?.(); rec()?.hidden(Date.now()); }
     });
     // A hosted page going away for good (its window closed, the app loading another
     // page in its place): it holds nothing from now on (setAway), told at once. A plain
     // browser tab keeps the heartbeat's own lapse rule.
     window.addEventListener('pagehide', () => { if (this.hosted) this.setAway(true); });
     // Back from the back/forward cache: the same "what you see may be stale".
-    window.addEventListener('pageshow', (e) => { if (e.persisted) { this._beginViewReturn(); wake(); this.repairViews(); } });
+    window.addEventListener('pageshow', (e) => { if (e.persisted) { this._beginViewReturn(); wake(); this.repairViews(); rec()?.pageshow(Date.now()); } });
     // focus as well as visibilitychange: an unfocused-but-visible window (another app
     // on top, a second monitor) never fires visibilitychange, and coming back to it is
-    // the same "I have been away" signal.
+    // the same "I have been away" signal. It refreshes what the link knows; it is not a
+    // recovery trigger (it fires too often to restart a back-off).
     window.addEventListener('focus', wake);
-    window.addEventListener('online', () => { for (const u of this.units) u.noteOnline?.(true); });
-    window.addEventListener('offline', () => { for (const u of this.units) u.noteOnline?.(false); });
+    window.addEventListener('online', () => { for (const u of this.units) u.noteOnline?.(true); rec()?.online(Date.now()); });
+    window.addEventListener('offline', () => { for (const u of this.units) u.noteOnline?.(false); rec()?.offline(Date.now()); });
+    // Born into a hidden tab or an offline browser: start from what is true now.
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') this._recovery?.hidden(Date.now());
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) this._recovery?.offline(Date.now());
   }
 
   // The page is on screen again (a hidden tab shown, a host app's kept web view shown

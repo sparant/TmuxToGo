@@ -1,9 +1,9 @@
 // Driven mode (plan-connection-ladder.md phase 3): a HOSTED page whose host runs the connection
 // ladder does not recover its own sockets. The host says so in its init object
 // (`__webtmuxHostInit.driven === true`); from then on a closed socket stays closed and is
-// reported (`socketClosed`), the page's own reconnect timers and bursts (retry timer, network
-// and wake bursts) and reviveAction stand down, and the host's `reconnect(runId)` reopens the
-// sockets. Never set without a host handler: the desktop page is unchanged.
+// reported (`socketClosed`), the page's own recovery (page-recovery.js, the one bounded back-off a
+// page runs for itself when nothing drives it) never starts, and the host's `reconnect(runId)`
+// reopens the sockets. Never set without a host handler.
 //
 // Kept apart from host-bridge.js so the view/intents work (item 102) merges mechanically.
 let driven = false;
@@ -23,7 +23,7 @@ export function notifySocketClosed(unit, detail = {}) {
   }
 }
 
-// Keys typed while a socket is down (driven mode only): kept and sent once it opens, each sent
+// Keys typed while a socket is down (every mode): kept and sent once it opens, each sent
 // at most once. tmux is the source of truth, so a sent key is never replayed. Bounded: the
 // oldest go first.
 //

@@ -33,6 +33,7 @@ import { keyHints } from '../key-hints.js';
 import { stateStore } from '../state-store.js';
 import { settings } from '../settings-registry.js';
 import { viewProfile } from '../view-profile.js';
+import { recoveryWords } from '../page-recovery.js';
 import { workClass, workLabel, workTip, workBadgeTip, workBadge, workBadgeModes, nextBadgeMode } from '../stoplight.js';
 import { ALERT_CSS, alertClass, alertTip } from '../alert-flash.js';
 import { GLOW_CSS, SOURCE, glows } from '../preview-glow.js';
@@ -489,6 +490,8 @@ class WebtmuxToolbar extends LitElement {
     // opening — the page working on it. Drawn orange and pulsing, where `lost` (red)
     // is kept for what nobody is retrying. retryingRegions counts them.
     linkRetrying: { type: Boolean },
+    // The page's recovery state (page-recovery.js): { phase, attempt, max, nextAt, ... }, for the words.
+    recovery: { type: Object },
     retryingRegions: { type: Number },
     // The spinner's THIRD job: it is the button that opens the link menu — the
     // connection in longhand, and the tmux settings that have nowhere else to live.
@@ -5005,11 +5008,21 @@ class WebtmuxToolbar extends LitElement {
   // white-space: pre-line and the tooltip renders them as-is.
   _linkDetail() {
     const kind = this._linkClass();
+    // While the page recovers on its own it says which attempt, and when the next is
+    // (page-recovery.js recoveryWords); when it has given up it says so.
+    const words = recoveryWords(this.recovery, Date.now());
     if (kind === 'reconnecting') {
       const first = !(this.lostRegions || 0);
-      return { kind, head: first ? 'Connecting to tmux…' : 'Reconnecting to tmux…', body: this._retryTip() };
+      const body = this._retryTip();
+      if (words && this.recovery.phase !== 'paused') return { kind, head: words.head, body: `${words.body}\n\n${body}` };
+      return { kind, head: first ? 'Connecting to tmux…' : 'Reconnecting to tmux…', body };
     }
-    if (kind === 'lost') return { kind, head: 'Connection to tmux lost', body: this._lostTip() };
+    if (kind === 'lost') {
+      if (words && (this.recovery.phase === 'stopped' || this.recovery.phase === 'paused')) {
+        return { kind, head: words.head, body: `${words.body}\n\n${this._lostTip()}` };
+      }
+      return { kind, head: 'Connection to tmux lost', body: this._lostTip() };
+    }
     if (kind === 'slow') return { kind, head: 'tmux is answering slowly', body: this._slowTip() };
     // A host that draws its own status button (the iPhone app) opens this menu from it:
     // there is no spinner to talk about, only the icon the person pressed.

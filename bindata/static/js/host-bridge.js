@@ -1284,7 +1284,7 @@ export function createHostBridge({
           // Feature reconnect: the host's tunnel to the server is back (the iPhone app's
           // launcher said `ready` after a drop). Every terminal's socket is made live now:
           // a closed one retried at once, one stuck opening or open but silent opened
-          // again (TerminalUnit.revive). True when the page will.
+          // again (SplitManager.reconnectAll: recovery restarts). True when the page will.
           if (isDriven() || typeof manager.reconnectAll !== 'function') return false;   // driven: reconnect(runId)
           manager.reconnectAll();
           return true;
