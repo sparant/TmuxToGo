@@ -334,6 +334,9 @@ func (server *Server) setupHandlers(ctx context.Context, cancel context.CancelFu
 	// own token check and would leave these two open.
 	siteMux.HandleFunc(pathPrefix+"transfer/download", server.handleTransferDownload)
 	siteMux.HandleFunc(pathPrefix+"transfer/upload", server.handleTransferUpload)
+	// Image paste (server/handler_pasteimage.go): the clipboard image becomes a
+	// file on the machine tmux runs on, and its path is what gets pasted.
+	siteMux.HandleFunc(pathPrefix+"paste/image", server.handlePasteImage)
 
 	siteHandler := http.Handler(siteMux)
 

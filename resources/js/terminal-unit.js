@@ -6,6 +6,7 @@
 // of these side by side, each driving its OWN grouped session + sidebar. A unit
 // is keyed to a `sessionName` (empty = the shared base / primary region) and a
 // pair of DOM elements: the div xterm opens into, and its sidebar component.
+import { readClipboardForPaste, imagesFromDataTransfer, dragHasFiles } from './image-paste.js';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 // @xterm/addon-webgl is NOT imported here — see the renderer block in init().
@@ -437,6 +438,35 @@ export class TerminalUnit {
     if (!truth && this._copyArbiter?.held) this._copyArbiter.flush('typing');
   }
 
+  // Images into this terminal by the browser's OWN paste (Edit ▸ Paste, a context
+  // menu) and by dropping image files on it — the Ctrl/Cmd+V key path is in the
+  // key handler. Text pastes and non-image drops are left alone (xterm handles
+  // text; a dropped non-image has nowhere to go). Capture phase, so this sees the
+  // paste before xterm's textarea handler, which would ignore it.
+  _bindImagePaste(el) {
+    if (!el?.addEventListener) return;
+    const paste = (images) => globalThis.splitManager?.pasteImages?.(images, this);
+    el.addEventListener('paste', (e) => {
+      const images = imagesFromDataTransfer(e.clipboardData);
+      if (!images.length) return;
+      e.preventDefault();
+      e.stopPropagation();
+      paste(images);
+    }, true);
+    el.addEventListener('dragover', (e) => {
+      if (!dragHasFiles(e.dataTransfer)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+    });
+    el.addEventListener('drop', (e) => {
+      if (!dragHasFiles(e.dataTransfer)) return;
+      e.preventDefault();
+      const images = imagesFromDataTransfer(e.dataTransfer);
+      if (images.length) paste(images);
+      else globalThis.splitManager?.showNotice?.('Only images (PNG, JPEG, GIF, WebP) can be dropped on a terminal.');
+    });
+  }
+
   init() {
     // Create terminal
     this.terminal = new Terminal({
@@ -506,6 +536,7 @@ export class TerminalUnit {
     // Open terminal
     const container = this.terminalEl;
     this.terminal.open(container);
+    this._bindImagePaste(container);
     // A native host that supplies the keyboard (host bridge hostInput): the page
     // then never focuses this terminal by itself (host-input.js).
     this._unbindHostInput = bindTerminal(this.terminal);
@@ -626,7 +657,11 @@ export class TerminalUnit {
         // server exits the mode idempotently (`copy-mode -q`), which matters because
         // this flag is only ever as fresh as the last layout push.
         if (this.inCopyMode) this.exitCopyMode();
-        navigator.clipboard.readText().then(text => {
+        // read(), not readText(), where the browser has it: a clipboard holding
+        // only an IMAGE (a screenshot) is pasted as an uploaded file's path, which
+        // is how Claude Code takes an image through a terminal (image-paste.js).
+        readClipboardForPaste().then(({ text, image }) => {
+          if (image) { globalThis.splitManager?.pasteImages?.([image], this); return; }
           // sendInput, not a hand-rolled frame: it chunks. A paste sent as ONE
           // Input message overflowed the server's per-message read buffer above
           // ~96KB of text, which drops the WebSocket and takes the pane's tmux

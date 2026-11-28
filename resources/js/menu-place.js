@@ -72,14 +72,19 @@ export function largestFree(area, blocked = []) {
  *  minus `insets`, minus `blocked`, minus `margin`. */
 export function menuArea({ viewport, visual = null, insets = null, blocked = [], margin = MENU_MARGIN } = {}) {
   const vw = fin(viewport?.width), vh = fin(viewport?.height);
-  let a = rect(0, 0, vw, vh);
+  // The host's insets are measured from the layout viewport's edges (a native host keeps clear
+  // of its own keyboard by a bottom inset from the window's bottom): taken from the layout
+  // viewport first, then cut by the visual viewport. Taken from the visual viewport instead,
+  // a keyboard that both shrinks the visual viewport and is in the bottom inset counted twice:
+  // the iPhone app's closed portrait with its keyboard up left a 28 pt strip, the form's field
+  // clipped out of it, and a tap on the field fell on the scrim and closed the form.
+  const ins = insets || {};
+  let a = rect(Math.max(0, fin(ins.left)), Math.max(0, fin(ins.top)),
+    vw - Math.max(0, fin(ins.right)), vh - Math.max(0, fin(ins.bottom)));
   if (visual && visual.width > 0 && visual.height > 0) {
     const l = fin(visual.left), t = fin(visual.top);
     a = rect(Math.max(a.left, l), Math.max(a.top, t), Math.min(a.right, l + visual.width), Math.min(a.bottom, t + visual.height));
   }
-  const ins = insets || {};
-  a = rect(a.left + Math.max(0, fin(ins.left)), a.top + Math.max(0, fin(ins.top)),
-    a.right - Math.max(0, fin(ins.right)), a.bottom - Math.max(0, fin(ins.bottom)));
   a = largestFree(a, blocked);
   const m = Math.min(margin, a.width / 4, a.height / 4);
   return rect(a.left + m, a.top + m, a.right - m, a.bottom - m);
