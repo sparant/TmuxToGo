@@ -77,3 +77,10 @@ test('menuLayout: no anchor (it scrolled away) is a sheet', () => {
   const area = menuArea({ viewport: { width: 1280, height: 800 } });
   assert.equal(menuLayout({ area, anchor: null, rows: 2 }).mode, 'sheet');
 });
+
+test('menuArea: a keyboard both in the visual viewport and the bottom inset counts once', () => {
+  // The iPhone app's closed portrait with its keyboard up (2026-11-27): layout 466x678, the
+  // visual viewport 466x361, the app's insets 0/84/317/0 (the bottom one is the same keyboard).
+  const a = menuArea({ viewport: { width: 466, height: 678 }, visual: { left: 0, top: 0, width: 466, height: 361 }, insets: { top: 0, right: 84, bottom: 317, left: 0 } });
+  assert.deepEqual([a.left, a.top, a.right, a.bottom], [8, 8, 374, 353]);
+});
