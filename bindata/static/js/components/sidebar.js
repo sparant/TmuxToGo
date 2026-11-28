@@ -35,8 +35,7 @@ import {
 } from '../newcmd-menu.js';
 import { copyBuffers } from '../copy-buffer-store.js';
 import { placeGroups, rowKeyOf } from '../mark-groups.js';
-import { SidebarCopy, SIDEBAR_COPY_CSS, COPY_PEEK_TAG } from './sidebar-copy.js';
-import { isCoarsePointer } from '../touch-bubble.js';
+import { SidebarCopy, SIDEBAR_COPY_CSS } from './sidebar-copy.js';
 import { keyHints } from '../key-hints.js';
 import { BOTTOM_BAR_EVENT, loadBottomBar } from '../bottom-bar.js';
 import { settings } from '../settings-registry.js';
@@ -1200,14 +1199,9 @@ class WebtmuxSidebar extends LitElement {
     this._peekGlowTimer = null; // …to unlighting the row
     this._onOutside = null;     // the "anything else you do ends it" listener
     this._overlayOverride = null;  // the float/mount pref a peek is standing on
-    this._unsubscribeCopy = copyBuffers.subscribe((reason) => {
-      this.copyRev++;
-      // A copy is the one change that happens somewhere else — in a pane, with this
-      // panel shut — so it is the one worth showing you.
-      // Not on a touch screen: there the panel covers the whole terminal, and the
-      // copy was confirmed where it was made (the bubble says "Copied").
-      if (reason === 'copy' && !isCoarsePointer()) this.peek({ tag: COPY_PEEK_TAG, key: copyBuffers.focusId });
-    });
+    // A copy does NOT peek the panel or move its highlight: the clipboard ring is
+    // there when you open it, and the copy was confirmed where it was made.
+    this._unsubscribeCopy = copyBuffers.subscribe(() => { this.copyRev++; });
 
     // The TerminalUnit that owns this sidebar sets `this.unit = <unit>` when it
     // binds, and pushes layout/activePane/activeWindow onto us directly (scoped —
@@ -1503,7 +1497,7 @@ class WebtmuxSidebar extends LitElement {
 
   // ---- auto-peek ---------------------------------------------------------------
   //
-  // A copy, a mark or a capture happens in a VIEW, and the list it lands in is
+  // A mark or a capture happens in a VIEW, and the list it lands in is
   // here. So it shows you the list for a moment, with the row it landed in lit.
   //
   // Four things make it a notice rather than an interruption:
@@ -1521,8 +1515,8 @@ class WebtmuxSidebar extends LitElement {
   //   ANYTHING ELSE YOU DO ENDS IT EARLY. A keystroke, a click, a scroll, a touch —
   //   anywhere but in the panel — and it goes immediately.
   //
-  // tag: what just happened, shown on the heading of its section ('a copy just
-  // landed', 'marked', 'buffer captured'). key: the row it landed in.
+  // tag: what just happened, shown on the heading of its section ('marked',
+  // 'buffer captured'). key: the row it landed in.
   peek({ tag = '', key = '' } = {}) {
     this._peekTag = tag;
     this._lightRow(key);

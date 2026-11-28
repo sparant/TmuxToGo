@@ -1991,7 +1991,7 @@ region, the floating or mounted sidebar). Code: `resources/js/sidebar-sections.j
   before: opening shows everything.
 - *`setSidebar({ open, section })`*: explicitly open on a section (none: everything) or
   closed; `true` when it now is as asked (also when it already was). The panel shown for a
-  moment after a copy or a mark (a peek) counts as closed: opening makes it a real
+  moment after a mark or a capture (a peek) counts as closed: opening makes it a real
   opening, closing shuts it.
 - *In a panel region*: `showPanel` takes `windows`, `marks` and `clipboard` (and
   `sidebar`, everything); `state.panel` says which; both commands above act on the
