@@ -1,0 +1,16 @@
+name: desktop-page-gone
+source: plan-desktop-page-recovery-225.md (webtmux-ios) Lane B, task B.4; WORKLIST item 225
+break: silent-page-fails-rung
+why: a tab that freezes mid-check is dropped from the launcher's registry; it does not fail rung 4, and the ladder reaches running
+rungs: listener ssh remote page-sockets
+# A background tab is frozen (or discarded) by the browser: its launcher socket
+# stays open but nothing answers. A network change starts a run; rung 4's check
+# waits for that page until just before its deadline, then drops it (its
+# launcher socket is closed; the thawed tab falls to page mode and re-probes)
+# and passes with no pages left. Broken, the silent page fails the rung, its
+# reconnect is never answered either, and the ladder backs off for ever.
+at 0s event start
+at 10s kill 4 gone
+at 10s event network
+at 15s expect running
+end 60s

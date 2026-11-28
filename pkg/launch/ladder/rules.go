@@ -38,8 +38,23 @@ const (
 	// subscription and an older run's refresh still counts (item 137's
 	// doubled feeds). Only the replay world reads it; the ladder has no feeds.
 	BreakNoFeedFlight Rule = "no-feed-flight"
+	// BreakSocketClosedIgnored ignores a page's socket-closed event: the
+	// desktop before item 225, whose page retried on its own timers and whose
+	// ladder never heard a page socket close while the tunnel was healthy.
+	BreakSocketClosedIgnored Rule = "socket-closed-ignored"
+	// BreakPageRebuildNoBackoff starts the next run at once after a failed
+	// rebuild of a page rung (above 3): the page's reopen loop with no
+	// back-off of the ladder's (a server that accepts and drops, an auth
+	// refusal), item 225.
+	BreakPageRebuildNoBackoff Rule = "page-rebuild-no-backoff"
+	// BreakSilentPageFailsRung lets a desktop page that never answers (a frozen
+	// or discarded tab) fail the page-sockets rung instead of being dropped
+	// from the registry, holding the ladder in back-off for ever (item 225).
+	// Only the replay world reads it; the ladder has no registry.
+	BreakSilentPageFailsRung Rule = "silent-page-fails-rung"
 )
 
 // Rules lists every breakable rule.
 var Rules = []Rule{BreakStaleResults, BreakNoRebuildAbove, BreakNoDeadline, BreakNoCancel,
-	BreakEventRung, BreakRestartGuard, BreakCoverEarly, BreakBackoffIgnoresEvents, BreakNoFeedFlight}
+	BreakEventRung, BreakRestartGuard, BreakCoverEarly, BreakBackoffIgnoresEvents, BreakNoFeedFlight,
+	BreakSocketClosedIgnored, BreakPageRebuildNoBackoff, BreakSilentPageFailsRung}

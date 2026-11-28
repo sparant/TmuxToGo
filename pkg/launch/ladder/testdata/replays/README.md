@@ -23,7 +23,9 @@ is from a collected log.
 
 The `desktop-*` replays are the desktop supervisor tests whose behaviour
 changed on purpose with the ladder (phase 2, task 2.5); each says in its
-comments what the old loop did and why. They use the desktop's three rungs.
+comments what the old loop did and why. They use the desktop's three rungs, except the `desktop-page-*` ones (item 225),
+which add the desktop's rung 4, `page-sockets`: the browser pages registered on
+webtmux-launch's launcher socket (pkg/launch/pages.go).
 
 Format (`#` starts a comment):
 
@@ -34,7 +36,8 @@ Format (`#` starts a comment):
     rungs: listener ssh remote page sockets
     feeds: @1 @2 @3                        # optional: live feeds, one key per window (task 4.7)
     at <time> event <kind> [rung]          # start, foreground, network, dropped, socket-closed, nav-failed, retry, wake
-    at <time> kill <rungs|all> [stale] [hang]   # stale: still reports live; hang: checks never answer
+    at <time> kill <rungs|all> [stale] [hang] [gone]   # stale: still reports live; hang: checks never answer;
+                                           # gone: a frozen desktop page (page-sockets drops it just before its deadline)
     at <time> up <rungs|all>
     at <time> slow <check|rebuild> <rung> <latency> [ignores-cancel]   # the next such op
     at <time> slow feed <latency>          # feed refreshes from now on take this long
@@ -42,6 +45,7 @@ Format (`#` starts a comment):
     at <time> fail rebuild <rung> [xN]
     at <time> outage <rung> until <time>   # rebuilds of the rung fail until then
     at <time> expect running
+    at <time> expect rebuilds <rung> at-most <n>   # rebuilds started so far (no tight loop)
     end <time>
 
 World model (see `world_test.go`): a check is ok when its rung and every rung
