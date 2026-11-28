@@ -1816,7 +1816,7 @@ class WebtmuxExpose extends LitElement {
       const it = this._items().find((e) => e.windowId === windowId);
       if (it) this.manager?.pickItem?.(it.item);
       if (!this.region) this.closeOverlay();
-      else this._keys = false;   // the pick went to a view; so do the keys
+      else { this._keys = false; this.regionPicked(); }   // the pick went to a view; so do the keys
       return;
     }
     // A read-only server refuses select-window (it moves the shared console), so
@@ -1837,8 +1837,13 @@ class WebtmuxExpose extends LitElement {
     // In the panel region it stays, beside the window it just switched to, which now
     // has the keys (goToWindow focused it).
     if (!this.region) this.closeOverlay();
-    else this._keys = false;
+    else { this._keys = false; this.regionPicked(); }
   }
+
+  // A tile was picked in the panel region (the half beside the terminals). The panel stays, but a
+  // host that writes the view is told (view gate: `windowPicked`), because it may have a find in
+  // progress over Exposé that a pick ends (the app decides; a no-op for any other host).
+  regionPicked() {}
 
   // ---- scrubbing the compact tiles with a finger ---------------------------------
   //

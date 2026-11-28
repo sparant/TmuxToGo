@@ -232,3 +232,24 @@ test('planFocus: only while both show, only a change', () => {
   assert.equal(planFocus('other', null), null, 'one terminal on screen');
   assert.equal(planFocus(undefined, 'main'), null);
 });
+
+test('a tile picked in the panel region is a windowPicked intent with a writer, nothing without (item 226)', () => {
+  const posts = [];
+  const gate = createViewGate({ post: (m) => posts.push(m) });
+  const { manager, panelHost } = fakeManager();
+  let ran = 0;
+  manager.expose.regionPicked = function () { ran++; };
+  manager.expose.region = true;
+  installGate(gate, manager, panelHost);
+  manager.expose.open = true;
+  manager.expose.regionPicked();   // no writer: runs as before
+  assert.equal(ran, 1);
+  assert.deepEqual(posts, []);
+  gate.setWriter(true, 9);
+  manager.expose.regionPicked();
+  assert.deepEqual(posts.pop(), { type: 'intent', intent: 'windowPicked', panel: 'expose', rev: 9 });
+  assert.equal(ran, 1);
+  manager.expose.region = false;   // the overlay closes itself on a pick: no intent
+  manager.expose.regionPicked();
+  assert.equal(posts.length, 0);
+});

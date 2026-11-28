@@ -13,6 +13,9 @@
 //                  focusByTap); the next view's focus moves it. A finger tap that is this
 //                  intent posts nothing else: no raiseKeyboard, no cursorTap (item 217,
 //                  TerminalUnit._focusTapOnly)
+//                { type: 'intent', intent: 'windowPicked', panel: 'expose', rev }
+//                  a tile picked in Exposé shown as the panel region (it stays): the app ends a find
+//                  over it (the bar's Find Windows) like a close, and does nothing otherwise
 //                { type: 'intent', intent: 'closeView', view: 'main' | 'other', rev }
 //                  one of the two views (profile `views: 'two'`) closed by hand while both are
 //                  drawn: the app turns the other terminal off (closing the main one, with
@@ -101,6 +104,11 @@ export function installGate(gate, manager, panels) {
     gate.wrap(ex, 'closeOverlay', function close() {
       if (!this.open) return null;
       return { intent: 'closePanel', panel: this.mode === 'queue' ? 'workQueue' : 'expose' };
+    }, undefined);
+    // A tile picked in the panel region: Exposé stays beside the window, and the app is told
+    // (it ends a find over Exposé with the pick; otherwise it changes nothing).
+    gate.wrap(ex, 'regionPicked', function picked() {
+      return this.open && this.region ? { intent: 'windowPicked', panel: 'expose' } : null;
     }, undefined);
   }
   const sb = manager?.sidebar;
