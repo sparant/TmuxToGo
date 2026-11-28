@@ -11,11 +11,14 @@
 //   1. connected is GREEN on the spinner, in every theme
 //   2. the tunnel down: the spinner is ORANGE and PULSING (no pulse with reduced motion),
 //      and the bridge says reconnecting: true (link stays 'lost', as hosts always read it)
-//   3. the tunnel back: left alone the page waits out its timer; told `reconnect`, every
-//      region is live again within 3 s
-//   4. a socket the tunnel left open but dead: `reconnect` pings it, gets no answer and
-//      opens a new one
-//   5. a mute socket nobody retries is RED and steady (not pulsing)
+//   3. the tunnel back: left alone the page is in its bounded back-off (page-recovery.js:
+//      "attempt k of N", one timer); told `reconnect`, every region is live again within 3 s
+//      [AMENDED ON PURPOSE, plan-desktop-page-recovery-225: this step used to say "left
+//      alone the page waits out its per-socket timer"; that timer is gone]
+//   4. a socket the tunnel left open but dead: `reconnect` pings it; the silence is judged
+//      mute (link-health, 8 s) and the page opens a new socket by itself
+//   5. a mute socket is reopened automatically (it used to be RED, retried by nobody); the
+//      steady RED with a Reconnect now button is now a browser that is offline
 //   6. the three hues hold in every theme (light themes draw them darker)
 //
 // Run like run.sh does, with DRIVER=verify-reconnect-status.js (the default
@@ -123,8 +126,15 @@ async function waitFor(pred, ms, every = 100) {
   await page.evaluate(() => { window.__tunnelDown = false; });
   await sleep(Math.max(0, 3500 - (Date.now() - downAt)));
   const waiting = await spin();
-  check('tunnel back, page not told: still waiting out its retry timer',
-    waiting.connected === false && waiting.cls === 'reconnecting', JSON.stringify(waiting));
+  const backoff = await page.evaluate(() => {
+    const st = window.webtmux.manager._recovery.state();
+    const d = document.querySelector('webtmux-toolbar')._linkDetail();
+    return { phase: st.phase, attempt: st.attempt, max: st.max, text: d.head + ' ' + d.body };
+  });
+  check('tunnel back, page not told: it is in its bounded back-off, not retrying per socket',
+    waiting.connected === false && waiting.cls === 'reconnecting' && backoff.phase === 'waiting'
+      && backoff.attempt >= 2 && backoff.attempt <= backoff.max, JSON.stringify({ waiting, backoff: { ...backoff, text: undefined } }));
+  check('…and the link menu says which attempt', /attempt \d+ of 8/.test(backoff.text), backoff.text.slice(0, 70));
   const told = await page.evaluate(() => {
     const units = window.webtmux.manager.units;
     const before = units.map((u) => u.ws);
@@ -156,8 +166,8 @@ async function waitFor(pred, ms, every = 100) {
   const replaced = await waitFor(() => page.evaluate(() => {
     const u = window.webtmux.manager.units[0];
     return u.ws !== window.__deadWs && u.isConnected();
-  }), 7000);
-  check('an open but silent socket is replaced after reconnect (ping unanswered)',
+  }), 16000);
+  check('an open but silent socket is replaced after reconnect (ping unanswered, judged mute)',
     before === 1 && replaced !== null, replaced === null ? 'never replaced' : `${replaced} ms`);
   const healthy = await waitFor(async () => (await spin()).cls === '', 3000);
   check('…and the spinner is green again', healthy !== null, JSON.stringify(await spin()));
@@ -172,15 +182,24 @@ async function waitFor(pred, ms, every = 100) {
   });
   check('a socket that answers the ping is kept', kept === true);
 
-  // ---- 5. mute with nobody retrying: red, steady --------------------------------
+  // ---- 5. a mute socket is reopened by itself; offline is red and steady ---------------
   await page.evaluate(() => {
+    window.__muteWs = window.webtmux.manager.units[0].ws;
     for (const u of window.webtmux.manager.units) { u.ws.send = () => {}; u.ws.onmessage = () => {}; }
   });
   await page.click('.xterm-screen').catch(() => {});
   await page.keyboard.type('x');
+  const autoOpened = await waitFor(() => page.evaluate(() => {
+    const u = window.webtmux.manager.units[0];
+    return u.ws !== window.__muteWs && u.isConnected();
+  }), 25000, 250);
+  check('a mute socket is reopened automatically (nobody presses Reconnect now)', autoOpened !== null,
+    autoOpened === null ? 'never' : `${autoOpened} ms`);
+  await waitFor(async () => (await spin()).cls === '', 5000);
+  await ctx.setOffline(true);
   await waitFor(async () => (await spin()).cls === 'lost', 14000, 250);
   const red = await spin();
-  check('mute, nobody retrying: the spinner is red', red.cls === 'lost' && isRed(red.color), JSON.stringify(red));
+  check('offline, nothing retrying: the spinner is red', red.cls === 'lost' && isRed(red.color), JSON.stringify(red));
   check('…and steady (only reconnecting pulses)', red.anim === 'none', red.anim);
   const menuHasButton = await page.evaluate(async () => {
     const el = document.querySelector('webtmux-toolbar');
@@ -194,6 +213,7 @@ async function waitFor(pred, ms, every = 100) {
   });
   check('the menu offers Reconnect now, its dot red', menuHasButton.button && isRed(menuHasButton.dot), JSON.stringify(menuHasButton));
   await page.screenshot({ path: `${OUT}/reconnect-status-red.png`, clip: { x: 0, y: 0, width: 300, height: 44 } });
+  await ctx.setOffline(false);
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.webtmux?.manager?.units?.[0]?.isConnected?.(), null, { timeout: 20000 });
   await sleep(1000);
