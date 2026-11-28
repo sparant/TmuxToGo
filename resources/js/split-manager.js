@@ -576,7 +576,7 @@ export class SplitManager {
 
   // A copy made INSIDE the terminal (tmux's own yank, a program's "c to copy")
   // arrives with no tap behind it, and Safari refuses to put it on the
-  // clipboard. On a desktop the clipboard row's amber dot covers that; on
+  // clipboard. On a desktop the sidebar peeks open on the amber row; on
   // a phone, say so where it can be fixed in one tap.
   _watchRefusedCopies() {
     copyBuffers.subscribe((reason) => {

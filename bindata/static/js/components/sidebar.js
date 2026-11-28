@@ -35,7 +35,8 @@ import {
 } from '../newcmd-menu.js';
 import { copyBuffers } from '../copy-buffer-store.js';
 import { placeGroups, rowKeyOf } from '../mark-groups.js';
-import { SidebarCopy, SIDEBAR_COPY_CSS } from './sidebar-copy.js';
+import { SidebarCopy, SIDEBAR_COPY_CSS, COPY_REFUSED_PEEK_TAG } from './sidebar-copy.js';
+import { isCoarsePointer } from '../touch-bubble.js';
 import { keyHints } from '../key-hints.js';
 import { BOTTOM_BAR_EVENT, loadBottomBar } from '../bottom-bar.js';
 import { settings } from '../settings-registry.js';
@@ -1199,9 +1200,19 @@ class WebtmuxSidebar extends LitElement {
     this._peekGlowTimer = null; // …to unlighting the row
     this._onOutside = null;     // the "anything else you do ends it" listener
     this._overlayOverride = null;  // the float/mount pref a peek is standing on
-    // A copy does NOT peek the panel or move its highlight: the clipboard ring is
-    // there when you open it, and the copy was confirmed where it was made.
-    this._unsubscribeCopy = copyBuffers.subscribe(() => { this.copyRev++; });
+    this._unsubscribeCopy = copyBuffers.subscribe((reason) => {
+      this.copyRev++;
+      // A copy that reached the clipboard does NOT peek the panel or move its
+      // highlight: the ring is there when you open it. One the browser REFUSED
+      // (tmux's own yank in Safari has no gesture behind it) does, because the
+      // amber row is the only sign ⌘V will not paste it — and the place to fix it.
+      // The store reports the refusal as a second 'copy' with clipboardOk false
+      // (its first notice is optimistic). Not on a touch screen: there the panel
+      // covers the terminal, and split-manager.js shows a bubble instead.
+      if (reason === 'copy' && copyBuffers.clipboardOk === false && !isCoarsePointer()) {
+        this.peek({ tag: COPY_REFUSED_PEEK_TAG, key: copyBuffers.focusId });
+      }
+    });
 
     // The TerminalUnit that owns this sidebar sets `this.unit = <unit>` when it
     // binds, and pushes layout/activePane/activeWindow onto us directly (scoped —
@@ -1497,7 +1508,7 @@ class WebtmuxSidebar extends LitElement {
 
   // ---- auto-peek ---------------------------------------------------------------
   //
-  // A mark or a capture happens in a VIEW, and the list it lands in is
+  // A mark, a capture or a refused copy happens in a VIEW, and the list it lands in is
   // here. So it shows you the list for a moment, with the row it landed in lit.
   //
   // Four things make it a notice rather than an interruption:
@@ -1516,7 +1527,7 @@ class WebtmuxSidebar extends LitElement {
   //   anywhere but in the panel — and it goes immediately.
   //
   // tag: what just happened, shown on the heading of its section ('marked',
-  // 'buffer captured'). key: the row it landed in.
+  // 'buffer captured', 'not on the clipboard'). key: the row it landed in.
   peek({ tag = '', key = '' } = {}) {
     this._peekTag = tag;
     this._lightRow(key);

@@ -42,8 +42,12 @@ import { keyHints, hardwareKeyboardAttached } from '../key-hints.js';
 // screen is not a hint.
 const HINT_CHARS = 600;
 
+// The peek tag a copy the browser refused to put on the clipboard wears on the
+// clipboard's heading (sidebar.js peeks only for those copies).
+export const COPY_REFUSED_PEEK_TAG = 'not on the clipboard';
+
 export const SIDEBAR_COPY_CSS = css`
-    /* Shown only while the panel is here BECAUSE of a mark or capture (sidebar.js peek()).
+    /* Shown only while the panel is here BECAUSE of a mark, capture or refused copy (sidebar.js peek()).
        Without it a panel that appeared on its own is a panel that appeared for no
        reason — and the reader has no way to tell it from one they opened and forgot. */
     .peek-tag {
@@ -771,7 +775,7 @@ export class SidebarCopy {
     >${CLEAR_CAPTURES_LABEL}</button>` : '';
     return html`
       <h3 class="marks-h">${alone ? CAPTURES_TITLE : 'Marks'}${n ? html`<span class="mcount">${n}</span>` : ''}${
-        this.host._peeking && this.host._peekTag
+        this.host._peeking && this.host._peekTag && this.host._peekTag !== COPY_REFUSED_PEEK_TAG
           ? html`<span class="peek-tag">${this.host._peekTag}</span>` : ''}</h3>
       ${any ? html`
         ${keyHints() ? html`<div class="mkeys">${kbd('M')} marks a line · ${kbd('G')} comes here</div>` : ''}
@@ -915,7 +919,8 @@ export class SidebarCopy {
     const slots = copyBuffers.slots;
     const ringFilled = slots.filter(Boolean).length;
     return html`
-      <h3 class="clip-h">Clipboard</h3>
+      <h3 class="clip-h">Clipboard${this.host._peeking && this.host._peekTag === COPY_REFUSED_PEEK_TAG
+        ? html`<span class="peek-tag">${this.host._peekTag}</span>` : ''}</h3>
       <div class="clipboard" tabindex="0">
         ${pins.length ? html`
           <div class="csec-h pinned-h">Pinned<span class="csec-n">${pins.length}</span>
