@@ -289,6 +289,54 @@ async function barPart(browser, errors) {
   await ctx.close();
 }
 
+
+// Edge step: a scrub on a strip that scrolls turns ONE page when the finger enters
+// the strip's end zone (tile-scrub.js edge), the tile then under the finger previews,
+// and staying in the zone does not step again.
+async function edgePart(browser, errors) {
+  const opts = { viewport: { width: 300, height: 800 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true };
+  const { ctx, page } = await newPage(browser, opts, undefined, errors);
+  await page.goto(URL, { waitUntil: 'domcontentloaded' });
+  await sleep(3500);
+  const cdp = await ctx.newCDPSession(page);
+  await instrument(page);
+  await page.evaluate(() => { window.splitManager.sidebar.collapsed = true; });
+  const { ids } = await setup(page, false);
+  const geo = () => page.evaluate(() => {
+    const pip = window.splitManager.pip, sr = pip.shadowRoot;
+    const box = pip._scroller() || sr.querySelector('.bar .tiles');
+    const r = box.getBoundingClientRect();
+    return { l: r.left, r: r.right, t: r.top, b: r.bottom, sl: box.scrollLeft, max: box.scrollWidth - box.clientWidth };
+  });
+  let g = await geo();
+  check('edge: the strip scrolls sideways (more tiles than fit)', g.max > 1, JSON.stringify(g));
+  const y = Math.round((g.t + g.b) / 2);
+  const first = await tileCentre(page, ids[0]);
+  await down(cdp, { x: first.x, y });
+  await sleep(450);
+  await slide(cdp, { x: first.x, y }, { x: Math.round(g.r - 8), y }, 12);
+  await sleep(1200);
+  let g2 = await geo();
+  check('edge: entering the right edge zone turned one page', g2.sl > g.sl + 1, JSON.stringify({ g, g2 }));
+  const after = g2.sl;
+  await sleep(1500);
+  g2 = await geo();
+  check('edge: staying in the zone does not step again (no timer)', Math.abs(g2.sl - after) < 2, `${after} -> ${g2.sl}`);
+  const s = await look(page);
+  check('edge: the scrub went on — a tile is ringed and previewing', s.ringed.length <= 1 && s.starts >= 1, JSON.stringify(s));
+  if (g2.sl > 1) {
+    const mid = Math.round((g.l + g.r) / 2);
+    await slide(cdp, { x: Math.round(g.r - 8), y }, { x: mid, y }, 6);
+    await slide(cdp, { x: mid, y }, { x: Math.round(g.l + 8), y }, 8);
+    await sleep(1200);
+    const g3 = await geo();
+    check('edge: left edge zone turns a page back', g3.sl < g2.sl - 1, `${g2.sl} -> ${g3.sl}`);
+  }
+  await up(cdp);
+  await page.evaluate(() => { const m = window.splitManager; for (const id of [...m.pip.windowIds()]) m.pip.removeWindow(id); });
+  await ctx.close();
+}
+
 async function mousePart(browser, errors) {
   const { ctx, page } = await newPage(browser, { viewport: { width: 1600, height: 900 } }, undefined, errors);
   await page.goto(URL, { waitUntil: 'domcontentloaded' });
@@ -314,6 +362,7 @@ async function main() {
   await regionPart(browser, 'book', POSES.book, errors);
   await regionPart(browser, 'laptop', POSES.laptop, errors);
   await barPart(browser, errors);
+  await edgePart(browser, errors);
   await mousePart(browser, errors);
   check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
   await browser.close();
