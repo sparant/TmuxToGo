@@ -55,3 +55,9 @@ test('no page module opens or closes the sidebar outside the gate', () => {
   }
   assert.deepEqual(found, [], 'use sidebar.dismissPanel() / revealPanel() (gated), or say why with // view-gate:');
 });
+
+test('Exposé tells a host of a pick made in the panel region, on every pick path (item 226)', () => {
+  const src = readFileSync(join(ROOT, 'components/expose-overlay.js'), 'utf8');
+  const body = src.slice(src.indexOf('  _selectWindow('), src.indexOf('// ---- scrubbing the compact tiles'));
+  assert.equal((body.match(/this\.regionPicked\(\)/g) || []).length, 2);
+});
