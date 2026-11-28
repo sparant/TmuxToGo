@@ -57,7 +57,18 @@ type Deps struct {
 	// iPhone app's page rungs and scene events (go/mobile); nil for the
 	// desktop, whose browser page has no bridge.
 	Ladder *LadderHost
+	// PageSockets turns on the launcher socket and the desktop's rung 4,
+	// "page-sockets" (pages.go, README § Launcher socket): the browser page
+	// opens a WebSocket to the launcher itself and becomes the ladder's rung,
+	// so its sockets recover on the ladder's one back-off. webtmux-launch sets
+	// it. It is off whenever Ladder is set (the app's page rungs 4–6 own its
+	// pages, and its launcher never serves the launcher socket), in local mode
+	// (no front) and in adopt mode (no launch key to sign the page in with).
+	PageSockets bool
 }
+
+// pageSocketsOn says whether the supervisor gets the launcher socket.
+func (d Deps) pageSocketsOn() bool { return d.PageSockets && d.Ladder == nil }
 
 // LadderHost is a front-end's part in the connection ladder (Deps.Ladder).
 type LadderHost struct {
@@ -88,6 +99,7 @@ func Run(ctx context.Context, o *Options, d Deps) error {
 	}
 	ui, env, state, adv := d.UI, d.Env, stateFunc(d.State), advisor(d.Advise)
 	env.ladder = d.Ladder // to the supervisor (launch and adopt take env)
+	env.pageSockets = d.pageSocketsOn()
 	// Validate an explicitly configured source BEFORE any SSH. Full resolution
 	// has to wait for the probe (the "beside the launcher" fallback needs the
 	// target's platform), but a typo'd directory should fail in milliseconds
@@ -509,6 +521,11 @@ func launch(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, stat
 		launchauth.LoginTTL, int(launchauth.SessionTTL.Hours()/24)),
 		"         ", adv.say(AdviceSignInAgain, loginTargetArg(o)), "\n"))
 	sup.host = env.ladder
+	if env.pageSockets && env.ladder == nil && !ssh.Local() {
+		if k, err := launchauth.ParseKey(cfg.AuthKey); err == nil {
+			sup.pages = newPageHub(k.PageSocketToken(), cfg.LocalPort, cfg.urlPath(), out)
+		}
+	}
 	sup.setTrafficLog(o.trafficLog)
 	state.emit(StateStarting, sup.url)
 	return sup.run(ctx)

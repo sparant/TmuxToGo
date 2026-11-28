@@ -21,6 +21,21 @@ package launch
 // The connection itself is held, not refused, while the tunnel comes back, so
 // the page's own retry usually succeeds on its first try.
 //
+// One connection is not passed on (item 225): the launcher socket, a WebSocket
+// to `<url prefix>__launch` that a page opens to the launcher itself (see
+// pages.go). A WebSocket handshake is never sent on a pooled keep-alive
+// connection, so its request line is always the first bytes of a fresh TCP
+// connection, and the front routes on those bytes without parsing HTTP
+// streams. A connection is decided by its first read unless what it has sent
+// so far could still be `GET <prefix>__launch` or `GET <prefix>ws?`; only such
+// a connection reads on, up to the end of its request target, at most
+// frontLineMax bytes and frontLineWait. Every byte read is passed on unchanged
+// when the connection is not the launcher socket's. A terminal socket marked
+// `ws?lp=<page id>` by a page registered on the launcher socket goes down the
+// tunnel without knocking: that page reports through its launcher socket. With
+// no launcher socket (the app's launcher, adopt mode) nothing is routed here
+// and every connection is piped and knocks, as before.
+//
 // Local mode keeps its direct bind: webtmux is the listener there, there is
 // no tunnel to go stale, and nothing to put in between.
 
@@ -43,6 +58,12 @@ const (
 	// mid retry-burst, against a server that refuses at once, must not turn
 	// the backoff into a tight loop.
 	kickGap = 2 * time.Second
+	// frontLineMax bounds how much of a request the front reads to route it.
+	frontLineMax = 2048
+	// frontLineWait bounds the wait for the rest of a request line that so far
+	// could be the launcher socket's (or a marked terminal socket's); no other
+	// connection waits at all.
+	defaultFrontLineWait = 2 * time.Second
 )
 
 // listenFront binds the browser's port.
@@ -98,19 +119,49 @@ func (s *supervisor) serveFront(ctx context.Context, l net.Listener) {
 	}
 }
 
-// frontConn waits for c's first byte before it kicks the supervisor and pipes
+// frontConn waits for c's first bytes before it kicks the supervisor and pipes
 // c: the browser speaks first (HTTP), while the ladder's listener check
 // connects, sends nothing and closes — which must not count as the browser
-// knocking (that would start another run, whose check knocks again).
+// knocking (that would start another run, whose check knocks again). The first
+// read has no deadline, as before; see route for the few that read on.
 func (s *supervisor) frontConn(ctx context.Context, c net.Conn) {
-	first := make([]byte, 1)
-	n, _ := c.Read(first)
+	buf := make([]byte, frontLineMax)
+	n, _ := c.Read(buf)
 	if n == 0 {
 		c.Close()
 		return
 	}
-	s.kickNow()
-	s.pipeFront(ctx, &prefixedConn{Conn: c, pre: first[:n]})
+	r := s.pages.route(buf[:n])
+	if r == routeMore {
+		wait := s.frontLineWait
+		if wait <= 0 {
+			wait = defaultFrontLineWait
+		}
+		_ = c.SetReadDeadline(time.Now().Add(wait))
+		for r == routeMore && n < len(buf) {
+			m, err := c.Read(buf[n:])
+			n += m
+			if m > 0 {
+				r = s.pages.route(buf[:n])
+			}
+			if err != nil {
+				break
+			}
+		}
+		_ = c.SetReadDeadline(time.Time{})
+		if r == routeMore {
+			r = routePipe // too long, too slow or ended: passed on as it came, as before
+		}
+	}
+	pc := &prefixedConn{Conn: c, pre: buf[:n]}
+	switch r {
+	case routeLaunch:
+		s.pages.serve(pc)
+		return
+	case routePipe:
+		s.kickNow()
+	}
+	s.pipeFront(ctx, pc)
 }
 
 // prefixedConn is a connection whose first bytes were already read.

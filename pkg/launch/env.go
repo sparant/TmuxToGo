@@ -32,6 +32,8 @@ type Env struct {
 
 	// ladder is Deps.Ladder, carried to the supervisor (Run sets it).
 	ladder *LadderHost
+	// pageSockets is Deps.pageSocketsOn, carried to launch (Run sets it).
+	pageSockets bool
 }
 
 // getenv is e.Getenv, reading empty when there is none.
