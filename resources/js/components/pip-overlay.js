@@ -69,7 +69,6 @@ import { pageCount, clampPage, tileBox, pageAt, dotsPanScroll, TAP_PX } from '..
 import { revealInView, pageOfIndex } from '../reveal-in-view.js';
 import { pointerOrigin } from '../pointer-origin.js';
 import { bindGrip } from '../touch-drag.js';
-import { edgeScroll } from '../hold-scrub.js';
 import { visiblePinnedIds } from '../pins-visible.js';
 import { xtermTheme, loadTheme } from '../term-theme.js';
 import { bindDoubleTap } from '../double-tap.js';
@@ -1905,7 +1904,7 @@ export class WebtmuxPip extends LitElement {
     g.down(e.clientX, e.clientY, performance.now());
     const s = {
       g, pointerId: e.pointerId, over: '', host: tile?.parentElement || null, x: e.clientX, y: e.clientY,
-      dragTile, stopScroll: null,
+      dragTile, paging: false, pagingGuard: null,
       timer: setTimeout(() => {
         s.timer = null;
         if (this._scrub === s && g.hold(performance.now())) this._scrubStart();
@@ -1936,7 +1935,7 @@ export class WebtmuxPip extends LitElement {
       return;
     }
     if (started) this._scrubStart();
-    else if (s.g.scrubbing) this._scrubOver(this._tileUnder(e.clientX, e.clientY));
+    else if (s.g.scrubbing) { this._scrubOver(this._tileUnder(e.clientX, e.clientY)); this._scrubEdge(); }
   }
 
   // The press became a scrub: mark the tiles and preview what's under the finger.
@@ -1945,16 +1944,57 @@ export class WebtmuxPip extends LitElement {
     if (!s) return;
     s.host?.classList.add('scrubbing');
     this._scrubOver(this._tileUnder(s.x, s.y));
-    // Near the edge of the tiles' scroll box the finger scrolls it, so tiles beyond the
-    // visible ones come into the scrub.
-    if (!s.stopScroll && s.g.axis) {
-      const axis = s.g.axis;
-      s.stopScroll = edgeScroll({
-        axis,
-        box: () => (this._paged && s.host?.dataset?.slot === 'bar' ? this._scroller() : s.host),
-        point: () => ({ x: s.x, y: s.y }),
-        moved: () => { if (this._scrub === s) this._scrubOver(this._tileUnder(s.x, s.y)); },
-      });
+    // The finger reaching either end of the tiles' scroll box turns one page of tiles
+    // (tile-scrub.js edge): checked on each move, and now for the finger already there.
+    this._scrubEdge();
+  }
+
+  // Ask the rules whether the finger at (s.x, s.y) has entered an edge zone and, if so,
+  // scroll the strip one page. The scrub goes on: the tile now under the finger is
+  // previewed once the scroll has settled (scrollend, or the last scroll event when
+  // the browser has no scrollend) — never on a timer.
+  _scrubEdge() {
+    const s = this._scrub;
+    if (!s || !s.g.axis || s.paging) return;
+    const box = this._paged && s.host?.dataset?.slot === 'bar' ? this._scroller() : s.host;
+    if (!box) return;
+    const x = s.g.axis === 'x';
+    const r = box.getBoundingClientRect();
+    const first = s.host?.querySelector?.('.ptile') || this.renderRoot?.querySelector('.ptile');
+    const fr = first?.getBoundingClientRect();
+    const act = s.g.edge(x ? s.x : s.y, {
+      lo: x ? r.left : r.top, hi: x ? r.right : r.bottom,
+      scroll: x ? box.scrollLeft : box.scrollTop,
+      scrollMax: x ? box.scrollWidth - box.clientWidth : box.scrollHeight - box.clientHeight,
+      tileSize: fr ? (x ? fr.width : fr.height) : 0,
+      snaps: (getComputedStyle(box).scrollSnapType || 'none') !== 'none' && !/^none/.test(getComputedStyle(box).scrollSnapType),
+    });
+    if (!act) return;
+    s.paging = true;
+    const done = () => {
+      box.removeEventListener('scrollend', done);
+      clearTimeout(s.pagingGuard);
+      s.paging = false;
+      if (this._scrub === s) {
+        this._scrubOver(this._tileUnder(s.x, s.y));
+        this._scrubEdge();
+      }
+    };
+    if ('onscrollend' in box) {
+      box.addEventListener('scrollend', done);
+      // Safety only: a scroll that cannot move fires no scrollend.
+      s.pagingGuard = setTimeout(done, 1500);
+    }
+    const d = act.dir * act.by;
+    box.scrollBy({ [x ? 'left' : 'top']: d, behavior: 'smooth' });
+    if (!('onscrollend' in box)) {
+      let last = box[x ? 'scrollLeft' : 'scrollTop'];
+      const poll = () => {
+        const now = box[x ? 'scrollLeft' : 'scrollTop'];
+        if (now === last) return done();
+        last = now; requestAnimationFrame(poll);
+      };
+      requestAnimationFrame(poll);
     }
   }
 
@@ -2019,7 +2059,7 @@ export class WebtmuxPip extends LitElement {
     this._scrub = null;
     if (s.timer) clearTimeout(s.timer);
     s.g.end();
-    s.stopScroll?.();
+    if (s.pagingGuard) clearTimeout(s.pagingGuard);
     if (s.dragTile) s.dragTile.draggable = true;
     window.removeEventListener('pointermove', s.move, true);
     window.removeEventListener('pointerup', s.up, true);

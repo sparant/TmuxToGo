@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   TileScrub, SCRUB_SLOP_PX, SCRUB_HOLD_MS, LIFT_SELECTS,
-  tileAtPoint, panAxis, tileTouchAction, liftAction,
+  tileAtPoint, panAxis, edgeZoneAt, pageStepSize, EDGE_ZONE_MAX_PX, tileTouchAction, liftAction,
 } from '../resources/js/tile-scrub.js';
 
 // A 2×2 grid of 100×60 tiles with an 8 px gap, as the panel region lays them out.
@@ -146,4 +146,57 @@ test('TileScrub: end() stops it, and a new down() starts clean', () => {
   g.down(0, 0, 0);
   assert.equal(g.state, 'pressed');
   assert.equal(g.moved, false);
+});
+
+// ---- edge page step ----
+const BOX = { lo: 0, hi: 400, scroll: 400, scrollMax: 1200, tileSize: 100, snaps: true };
+const scrubbing = (axis = 'x') => { const g = new TileScrub({ axis }); g.down(200, 50, 0); g.hold(SCRUB_HOLD_MS); return g; };
+
+test('edge zone: clamped fraction of a tile, shrinks on a tiny strip', () => {
+  assert.equal(edgeZoneAt(10, 0, 400, 100), 'start');
+  assert.equal(edgeZoneAt(390, 0, 400, 100), 'end');
+  assert.equal(edgeZoneAt(200, 0, 400, 100), '');
+  assert.equal(edgeZoneAt(EDGE_ZONE_MAX_PX + 1, 0, 400, 1000), '');   // huge tile: clamped
+  assert.equal(edgeZoneAt(100, 0, 100, 0), 'end');                    // zones never cross the middle
+});
+
+test('pageStepSize: visible extent, whole tiles when snapping', () => {
+  assert.equal(pageStepSize({ extent: 450, tileSize: 100, snaps: true }), 400);
+  assert.equal(pageStepSize({ extent: 450, tileSize: 100, snaps: false }), 450);
+  assert.equal(pageStepSize({ extent: 50, tileSize: 100, snaps: true }), 100);
+});
+
+test('edge: entering a zone steps one page that way, once', () => {
+  const g = scrubbing();
+  assert.equal(g.edge(200, BOX), null);
+  assert.deepEqual(g.edge(395, BOX), { kind: 'page', dir: 1, by: 400 });
+  assert.equal(g.edge(398, BOX), null);          // still inside: no repeat, no timer
+  assert.equal(g.edge(200, BOX), null);          // left
+  assert.deepEqual(g.edge(5, BOX), { kind: 'page', dir: -1, by: 400 });
+  assert.deepEqual(g.edge(390, BOX), { kind: 'page', dir: 1, by: 400 });  // crossed straight over
+});
+
+test('edge: no step past either end, and the step is trimmed to the room left', () => {
+  const g = scrubbing();
+  assert.equal(g.edge(395, { ...BOX, scroll: 1200 }), null);               // at the end
+  g.edge(200, BOX);
+  assert.equal(g.edge(5, { ...BOX, scroll: 0 }), null);                   // at the start
+  g.edge(200, BOX);
+  assert.deepEqual(g.edge(395, { ...BOX, scroll: 600 }), { kind: 'page', dir: 1, by: 400 });
+  g.edge(200, BOX);
+  assert.deepEqual(g.edge(395, { ...BOX, scroll: 1000 }), { kind: 'page', dir: 1, by: 200 });
+});
+
+test('edge: a zone entered at an end does not step when room appears under the finger', () => {
+  const g = scrubbing();
+  assert.equal(g.edge(395, { ...BOX, scroll: 1200 }), null);
+  assert.equal(g.edge(395, { ...BOX, scroll: 400 }), null);
+});
+
+test('edge: only while scrubbing a strip that scrolls', () => {
+  const g = new TileScrub({ axis: 'x' }); g.down(200, 50, 0);
+  assert.equal(g.edge(395, BOX), null);          // pressed
+  assert.equal(scrubbing('').edge(395, BOX), null);  // nothing scrolls
+  const v = scrubbing('y');
+  assert.deepEqual(v.edge(395, BOX), { kind: 'page', dir: 1, by: 400 });  // vertical: pos is y
 });

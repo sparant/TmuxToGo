@@ -54,6 +54,37 @@ export const SCRUB_HOLD_MS = 300;
 // would. Lifting outside every tile, or a cancelled touch, always just ends it.
 export const LIFT_SELECTS = false;
 
+// EDGE PAGE STEP. While scrubbing a strip that scrolls, the finger entering an edge
+// zone at either end of the strip (along the scroll axis) asks for ONE page step that
+// way; the binding scrolls the strip and the scrub goes on over the tiles now there.
+// The zone is a fraction of a tile, clamped to a pixel range. No timers: to step again
+// the finger must leave the zone and come back in; at an end of the strip there is no
+// step (the zone is still entered, so scrolling back does not step by itself).
+export const EDGE_ZONE_TILE_FRACTION = 0.4;
+export const EDGE_ZONE_MIN_PX = 20;
+export const EDGE_ZONE_MAX_PX = 40;
+
+export function edgeZoneSize(tileSize = 0) {
+  const z = tileSize * EDGE_ZONE_TILE_FRACTION;
+  return Math.min(EDGE_ZONE_MAX_PX, Math.max(EDGE_ZONE_MIN_PX, z));
+}
+
+// How far one page step scrolls: the strip's visible extent, snapped down to whole
+// tiles (at least one) when the strip snaps and the tile size is known.
+export function pageStepSize({ extent = 0, tileSize = 0, snaps = false } = {}) {
+  if (snaps && tileSize > 0) return Math.max(1, Math.floor(extent / tileSize + 1e-6)) * tileSize;
+  return extent;
+}
+
+// The zone the coordinate is in: 'start', 'end' or ''. `lo`/`hi` are the strip's
+// client edges along the axis.
+export function edgeZoneAt(pos, lo, hi, tileSize = 0) {
+  const z = Math.min(edgeZoneSize(tileSize), (hi - lo) / 2);
+  if (pos < lo + z) return 'start';
+  if (pos > hi - z) return 'end';
+  return '';
+}
+
 // The tile under a point, from the tiles' client rectangles ({ id, left, top, right,
 // bottom }). Hit-tested on rectangles rather than elementFromPoint so a hint or glow
 // drawn over the tiles, or the finger's own implicit capture, can't change the answer.
@@ -108,6 +139,7 @@ export class TileScrub {
     this.holdMs = holdMs;
     this.axis = axis;          // the tiles' scroll axis ('' = they all fit)
     this.state = 'idle';       // idle | pressed | scrubbing | panning
+    this.zone = '';            // the edge zone the finger is in ('' | 'start' | 'end')
     this.moved = false;        // the finger has been past the slop at some point
     this.x0 = 0; this.y0 = 0; this.t0 = 0;
   }
@@ -143,5 +175,22 @@ export class TileScrub {
     return true;
   }
 
-  end() { this.state = 'idle'; }
+  // The finger is at client coordinate `pos` along the scroll axis while scrubbing.
+  // `box` = { lo, hi, scroll, scrollMax, tileSize, snaps }. Returns
+  //   { kind: 'page', dir: -1 | 1, by }   scroll the strip by dir*by px, or null.
+  // Fires once per entry into a zone (see EDGE PAGE STEP above).
+  edge(pos, box) {
+    if (this.state !== 'scrubbing' || !this.axis || !box) return null;
+    const zone = edgeZoneAt(pos, box.lo, box.hi, box.tileSize);
+    const entered = zone && zone !== this.zone;
+    this.zone = zone;
+    if (!entered) return null;
+    const dir = zone === 'start' ? -1 : 1;
+    const room = dir < 0 ? box.scroll : box.scrollMax - box.scroll;
+    if (room <= 1) return null;
+    const by = Math.min(room, pageStepSize({ extent: box.hi - box.lo, tileSize: box.tileSize, snaps: box.snaps }));
+    return { kind: 'page', dir, by };
+  }
+
+  end() { this.state = 'idle'; this.zone = ''; }
 }
