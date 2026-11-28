@@ -12,7 +12,7 @@
 //     keys arrive once (tmux shows exactly one result line), and a check is ok again;
 //   • the legacy `reconnect` command is refused while driven.
 // And not driven (a hosted page without the flag) and with no host at all: a closed socket is
-// reopened by the page's own timer as before (desktop unchanged), and neither says driven.
+// reopened by the page's own recovery (page-recovery.js, attempt 1 at once), and neither says driven.
 //
 // Run exactly like run.sh does, with DRIVER=verify-ladder-bridge.js (server's reconnect is 10 s).
 const { chromium } = require('playwright');
@@ -126,11 +126,13 @@ async function notDriven(browser, label, arg) {
   const { ctx, page, errors } = await open(browser, arg);
   const hello = (await msgs(page)).find((m) => m.type === 'hello');
   if (arg.handler) check(`${label}: hello does not say driven`, hello && !('driven' in hello) && !hello.features.includes('ladder'));
-  await page.evaluate(() => { window.splitManager.units[0].ws.close(); });
-  await sleep(500);
-  const gone = (await socketsOpen(page))[0] !== 1;
-  const back = await until(async () => (await socketsOpen(page))[0] === 1, 20000);
-  check(`${label}: a closed socket is reopened by the page's own timer`, gone && back);
+  // [AMENDED ON PURPOSE, plan-desktop-page-recovery-225: the page's own recovery makes attempt 1
+  // at once, so the socket is no longer seen closed for a timer's length; it must be a NEW
+  // socket, open again.]
+  await page.evaluate(() => { window.__oldWs = window.splitManager.units[0].ws; window.splitManager.units[0].ws.close(); });
+  const back = await until(async () => (await socketsOpen(page))[0] === 1
+    && await page.evaluate(() => window.splitManager.units[0].ws !== window.__oldWs), 20000);
+  check(`${label}: a closed socket is reopened by the page's own recovery`, back);
   check(`${label}: no socketClosed message`, !(await msgs(page)).some((m) => m.type === 'socketClosed'));
   check(`${label}: no page errors`, errors.length === 0, errors.slice(0, 3).join(' | '));
   await ctx.close();

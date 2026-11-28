@@ -123,8 +123,15 @@ async function waitFor(pred, ms, every = 100) {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
 
   // ---- 3. the tunnel comes back: reconnect brings it back now -------------------
+  // Wait for the page to be inside a long wait of its bounded back-off (attempt >= 3: 4 s or
+  // more), then bring the tunnel back: the next attempt is not yet due, so "left alone" is
+  // still waiting when we look. (The first attempt is immediate, so a fixed sleep is not a
+  // reliable way to land inside a wait.)
+  await waitFor(() => page.evaluate(() => {
+    const st = window.webtmux.manager._recovery.state();
+    return st.phase === 'waiting' && st.attempt >= 3;
+  }), 20000, 50);
   await page.evaluate(() => { window.__tunnelDown = false; });
-  await sleep(Math.max(0, 3500 - (Date.now() - downAt)));
   const waiting = await spin();
   const backoff = await page.evaluate(() => {
     const st = window.webtmux.manager._recovery.state();
