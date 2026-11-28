@@ -131,6 +131,19 @@ func (k Key) MintLogin(now time.Time, ttl time.Duration) (string, error) {
 	return k.mint("login", now.Add(ttl))
 }
 
+// PageSocketToken is the launcher socket's sign-in (webtmux-launch's
+// `<prefix>__launch`, README § Launcher socket): a fixed token per key,
+// HMAC-SHA256 under its own derived key ("page-socket"), base64url. webtmux
+// serves it in config.js only to a signed-in page (config.js sits behind the
+// session cookie, which is SameSite=Strict, so a cross-site <script> include
+// gets the 401 instead); the page presents it as `?t=` on the launcher socket,
+// and the launcher, which holds the same key, compares it. It is never a
+// cookie or a login token (another purpose), and it carries no expiry: it
+// lives exactly as long as the key, like the session it stands for.
+func (k Key) PageSocketToken() string {
+	return k.sign("page-socket", "v1")
+}
+
 // MintSession is the cookie value a redeemed login token is exchanged for.
 func (k Key) MintSession(now time.Time) (string, error) {
 	return k.mint("session", now.Add(SessionTTL))

@@ -96,3 +96,16 @@ func TestKeyRoundTrip(t *testing.T) {
 		t.Fatal("cookie names should differ per key")
 	}
 }
+
+func TestPageSocketTokenIsPerKeyAndPurpose(t *testing.T) {
+	k1, k2 := mustKey(t), mustKey(t)
+	if a, b := k1.PageSocketToken(), k1.PageSocketToken(); a != b || len(a) != 43 {
+		t.Fatalf("token not stable or wrong length: %q %q", a, b)
+	}
+	if k1.PageSocketToken() == k2.PageSocketToken() {
+		t.Fatal("two keys give one token")
+	}
+	if k1.ValidSession(k1.PageSocketToken(), time.Now()) {
+		t.Fatal("the page socket token passes as a session")
+	}
+}

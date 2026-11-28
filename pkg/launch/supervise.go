@@ -102,6 +102,12 @@ type supervisor struct {
 	// is at trafficLogWhere; setTrafficLog sets both. Tests replace it.
 	trafficLogTo    func(ctx context.Context, content []byte) error
 	trafficLogWhere string
+	// pages is the launcher socket's registry and the desktop's rung 4
+	// (pages.go); nil without one (Deps.PageSockets unset, a front-end ladder,
+	// local or adopt mode). frontLineWait bounds the front's wait for the rest
+	// of a request line it routes on (front.go); zero means the default.
+	pages         *pageHub
+	frontLineWait time.Duration
 	// frontListen listens on the browser's address again after its listener
 	// was taken away (front.go relistenFront); nil means net.Listen. Tests
 	// replace it.
@@ -212,6 +218,10 @@ func (s *supervisor) run(ctx context.Context) error {
 		frontCtx, stopFront := context.WithCancel(ctx)
 		defer stopFront()
 		s.kick = make(chan struct{}, 1)
+		if s.pages != nil && s.host == nil {
+			s.pages.start()
+			defer s.pages.close()
+		}
 		go s.serveFront(frontCtx, l)
 		if every := s.trafficEvery; every >= 0 {
 			if every == 0 {
@@ -259,6 +269,18 @@ func (s *supervisor) run(ctx context.Context) error {
 			onLog = func(line string) { fmt.Fprintf(s.out, "\r%s\n", line); h.Log(line) }
 		}
 	}
+	if p := s.pages; p != nil && s.host == nil && !s.ssh.Local() {
+		// The desktop's rung 4: the pages on the launcher socket (pages.go).
+		// Only with no front-end ladder: the app brings its own page rungs.
+		rungs = append(rungs, pageSocketsRung{p})
+		names := make([]string, len(rungs))
+		for i, r := range rungs {
+			names[i] = r.Spec().Name
+		}
+		p.bind(names, len(rungs), s.kickNow)
+		hostEvents = p.events
+		onState = func(st ladder.State) { s.onState(st); p.state(st) }
+	}
 	s.runner = ladder.NewRunner(ladder.RunnerConfig{Rungs: rungs, OnState: onState, OnLog: onLog})
 	defer s.stopHealth()
 	s.runner.Event(ladder.Event{Kind: ladder.EventStart})
@@ -275,6 +297,9 @@ func (s *supervisor) run(ctx context.Context) error {
 			s.retire(nil)
 			return err
 		case ev := <-hostEvents:
+			if s.absorbPageEvent(ev) {
+				continue
+			}
 			// The front-end's own event (the app: a scene foreground, a network
 			// path change, Retry, a failed navigation, a page socket closed).
 			if ev.Kind == ladder.EventForeground {
@@ -319,6 +344,19 @@ func (s *supervisor) run(ctx context.Context) error {
 			}
 		}
 	}
+}
+
+// absorbPageEvent drops a desktop page's socket-closed while the ladder backs
+// off: back-off follows a failed rebuild of a rung at or below the page
+// sockets, so the run at its end rebuilds them anyway, and a page whose reopen
+// failed closing its socket late must not cut the ladder's one back-off short
+// (desktop-page-reopen-fails). The app's events are left alone.
+func (s *supervisor) absorbPageEvent(ev ladder.Event) bool {
+	if s.host != nil || ev.Kind != ladder.EventSocketClosed || s.runner.State().Phase != ladder.PhaseBackoff {
+		return false
+	}
+	fmt.Fprintf(s.out, "\rladder: back-off absorbs %s %d (%s)\n", ev.Kind, ev.Rung, ev.Detail)
+	return true
 }
 
 // event starts a ladder run for kind; one that cuts a back-off short says so.
@@ -420,6 +458,12 @@ func (s *supervisor) sayRebuild(st ladder.State) {
 		line, why = "back in the foreground and the connection did not answer; reconnecting now", "back in the foreground"
 	case ladder.EventWake:
 		line, why = "woke from sleep and the connection did not answer; reconnecting now", "woke from sleep"
+	case ladder.EventSocketClosed:
+		if st.Rung > 3 {
+			line, why = "the browser's terminal connection closed; reconnecting it", "the terminal connection closed"
+		} else {
+			line, why = "the browser's terminal connection closed and the tunnel was not answering; reconnecting now", "the terminal connection closed"
+		}
 	default:
 		why = "reconnecting now"
 	}

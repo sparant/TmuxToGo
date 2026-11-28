@@ -114,6 +114,9 @@ func run(ctx context.Context, o *launch.Options) error {
 		Connect: func(d *launch.Deps) error { return chooseTransport(o, d) },
 		// The advice names this command and its flags.
 		Advise: launch.CommandLineAdvice,
+		// The browser page joins the connection ladder as rung 4 through the
+		// launcher socket (README § Launcher socket).
+		PageSockets: true,
 	})
 }
 

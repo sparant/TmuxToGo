@@ -31,8 +31,8 @@ import (
 
 // Default latencies and specs by rung name.
 var (
-	checkLat   = map[string]time.Duration{"listener": time.Millisecond, "ssh": 40 * time.Millisecond, "remote": 60 * time.Millisecond, "page": 5 * time.Millisecond, "sockets": 30 * time.Millisecond, "view": 5 * time.Millisecond}
-	rebuildLat = map[string]time.Duration{"listener": 10 * time.Millisecond, "ssh": 400 * time.Millisecond, "remote": 300 * time.Millisecond, "page": 500 * time.Millisecond, "sockets": 100 * time.Millisecond, "view": 20 * time.Millisecond}
+	checkLat   = map[string]time.Duration{"listener": time.Millisecond, "ssh": 40 * time.Millisecond, "remote": 60 * time.Millisecond, "page": 5 * time.Millisecond, "sockets": 30 * time.Millisecond, "view": 5 * time.Millisecond, "page-sockets": 30 * time.Millisecond}
+	rebuildLat = map[string]time.Duration{"listener": 10 * time.Millisecond, "ssh": 400 * time.Millisecond, "remote": 300 * time.Millisecond, "page": 500 * time.Millisecond, "sockets": 100 * time.Millisecond, "view": 20 * time.Millisecond, "page-sockets": 100 * time.Millisecond}
 )
 
 // hostSpecs are the app's page rungs as the tests model them.
@@ -40,7 +40,14 @@ var hostSpecs = map[string]Spec{
 	"page":    {Name: "page", CheckDeadline: time.Second, RebuildDeadline: 10 * time.Second, Cover: "Loading…"},
 	"sockets": {Name: "sockets", CheckDeadline: 3 * time.Second, RebuildDeadline: 5 * time.Second, Cover: "Reconnecting the terminal…"},
 	"view":    {Name: "view", CheckDeadline: time.Second, RebuildDeadline: 2 * time.Second, Cover: "Loading…"},
+	// The desktop's rung 4 (item 225): the pages on the launcher socket.
+	"page-sockets": PageSockets(),
 }
+
+// pageSilentMargin is how long before the rung's own deadline the desktop
+// page-sockets rung stops waiting for a silent page and drops it (pkg/launch
+// pages.go: pageWaitMargin).
+const pageSilentMargin = 500 * time.Millisecond
 
 func specsFor(names []string) []Spec {
 	b := map[string]Spec{}
@@ -91,6 +98,8 @@ type world struct {
 	alive    []bool // index 1..n
 	stale    []bool
 	hang     []bool
+	gone     []bool // a desktop page that froze: registered, never answers (page-sockets)
+	tries    []int  // rebuilds started per rung
 	failNext []int
 	outage   []time.Duration
 	epoch    []int
@@ -209,12 +218,21 @@ func (w *world) feedViolations() []string {
 func newWorld(clk *fakeClock, names []string) *world {
 	n := len(names)
 	w := &world{clk: clk, names: names, alive: make([]bool, n+1), stale: make([]bool, n+1), hang: make([]bool, n+1),
-		failNext: make([]int, n+1), outage: make([]time.Duration, n+1), epoch: make([]int, n+1),
+		gone: make([]bool, n+1), tries: make([]int, n+1), failNext: make([]int, n+1), outage: make([]time.Duration, n+1), epoch: make([]int, n+1),
 		slow: map[wkey]slowSpec{}, hangNext: map[wkey]int{}}
 	for i := 1; i <= n; i++ {
 		w.alive[i] = true
 	}
 	return w
+}
+
+// spec returns rung r's deadline for op.
+func (w *world) spec(r int, op Op) time.Duration {
+	s := specsFor([]string{w.names[r-1]})[0]
+	if op == OpRebuild {
+		return s.RebuildDeadline
+	}
+	return s.CheckDeadline
 }
 
 func (w *world) lowerAlive(r int) bool {
@@ -259,10 +277,27 @@ func (w *world) start(run RunID, rung int, op Op, ctx context.Context, deliver f
 		w.hangNext[k]--
 		hangs = true
 	}
+	if op == OpRebuild {
+		w.tries[rung]++
+	}
 	if op == OpCheck {
 		o.checkOK = (w.alive[rung] && w.lowerAlive(rung)) || (w.stale[rung] && !w.alive[rung])
 		if !w.alive[rung] && !w.stale[rung] && w.hang[rung] {
 			hangs = true
+		}
+	}
+	if w.gone[rung] {
+		// The desktop page-sockets rung with a frozen tab registered: it waits
+		// for the page until just before its own deadline, then drops it from
+		// the registry and answers for the pages left (none: ok). Broken, the
+		// silent page fails the rung: the operation never answers.
+		if w.brk == BreakSilentPageFailsRung {
+			hangs = true
+		} else {
+			lat = w.spec(rung, op) - pageSilentMargin
+			if op == OpCheck {
+				o.checkOK = w.lowerAlive(rung)
+			}
 		}
 	}
 	o.epoch = w.epochBelow(rung)
@@ -295,6 +330,9 @@ func (w *world) complete(o *wop) {
 	w.remove(o)
 	ok, detail := o.checkOK, ""
 	if o.op == OpCheck {
+		if w.gone[o.rung] && ok {
+			w.gone[o.rung], w.alive[o.rung] = false, true // dropped: no pages left
+		}
 		if !ok {
 			detail = "refused"
 		}
@@ -310,6 +348,7 @@ func (w *world) complete(o *wop) {
 			ok, detail = false, "refused (a lower rung is dead)"
 		default:
 			ok = true
+			w.gone[r] = false // a silent page was dropped from the registry
 			if w.epochBelow(r) == o.epoch {
 				w.alive[r], w.stale[r] = true, false
 				w.rebuilt = append(w.rebuilt, r)
@@ -697,6 +736,8 @@ func (sc *script) apply(st step, h harness, w *world, obs *observer) error {
 					w.stale[r] = true
 				case "hang":
 					w.hang[r] = true
+				case "gone":
+					w.gone[r] = true
 				default:
 					w.mu.Unlock()
 					return bad(fmt.Errorf("unknown flag %q", f))
@@ -754,7 +795,24 @@ func (sc *script) apply(st step, h harness, w *world, obs *observer) error {
 		w.mu.Lock()
 		w.outage[r] = d
 		w.mu.Unlock()
-	case "expect": // expect running
+	case "expect": // expect running | expect rebuilds <rung> at-most <n>
+		if a[1] == "rebuilds" {
+			if len(a) != 5 || a[3] != "at-most" {
+				return bad(fmt.Errorf("expect rebuilds <rung> at-most <n>"))
+			}
+			r, err1 := strconv.Atoi(a[2])
+			max, err2 := strconv.Atoi(a[4])
+			if err1 != nil || err2 != nil || r < 1 || r > n {
+				return bad(fmt.Errorf("expect rebuilds <rung> at-most <n>"))
+			}
+			w.mu.Lock()
+			got := w.tries[r]
+			w.mu.Unlock()
+			if got > max {
+				obs.violations = append(obs.violations, fmt.Sprintf("t=%s: rung %d rebuilt %d times, at most %d expected (a tight loop, no back-off)", st.at, r, got, max))
+			}
+			break
+		}
 		if a[1] != "running" {
 			return bad(fmt.Errorf("unknown expectation %q", a[1]))
 		}

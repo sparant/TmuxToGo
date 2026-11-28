@@ -57,6 +57,16 @@ func Builtin() []Spec {
 	}
 }
 
+// PageSockets is the desktop launcher's one host rung, rung 4 (webtmux-launch
+// with its launcher socket; pkg/launch pages.go): the browser pages registered
+// on the launcher socket. Check asks each page to ping its terminal sockets;
+// rebuild asks the pages that failed to reopen theirs. The app's page sockets
+// are its rung 5 (go/mobile), after its page-document rung; the desktop has no
+// document rung, because it cannot load a browser page.
+func PageSockets() Spec {
+	return Spec{Name: "page-sockets", CheckDeadline: 3 * time.Second, RebuildDeadline: 15 * time.Second, Cover: "Reconnecting the terminal…"}
+}
+
 // Backoff is the wait after a failed rebuild: Base, doubled per consecutive
 // failed rebuild, capped at Max.
 type Backoff struct{ Base, Max time.Duration }
@@ -323,6 +333,9 @@ func (l *Ladder) event(ev Event, out []Action) []Action {
 			return out
 		}
 	}
+	if l.cfg.breakRule == BreakSocketClosedIgnored && ev.Kind == EventSocketClosed {
+		return append(out, Log{fmt.Sprintf("ladder: %s %d not the ladder's (broken)", ev.Kind, ev.Rung)})
+	}
 	if l.cfg.breakRule == BreakNoCancel && l.inFlight() {
 		return append(out, Log{fmt.Sprintf("ladder: run %d spared; %s ignored", l.st.Run, ev.Kind)})
 	}
@@ -422,6 +435,9 @@ func (l *Ladder) result(run RunID, rung int, op Op, ok bool, detail string, took
 	if !ok {
 		l.st.Failures++
 		d := l.cfg.Backoff.Delay(l.st.Failures)
+		if l.cfg.breakRule == BreakPageRebuildNoBackoff && rung > 3 {
+			d = 0 // broken: the page retries at once, on its own
+		}
 		l.flushLog(fmt.Sprintf(" → back-off %s", fmtDur(d)), &out)
 		out = l.endRun(out)
 		l.bseq++
