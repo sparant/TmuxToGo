@@ -168,8 +168,17 @@ function installGate() {
   check('…and the page still arms no timer', (await fl(() => window.__fl.timers)) === 0);
 
   // ---- 7. the launcher socket closing: page mode at once ------------------------------
-  await fl(() => window.__fl.sockets[0].end());
-  const own = await waitFor(() => fl(() => window.webtmux.manager._recovery.state().phase !== 'live'), 3000, 20);
+  // The page's attempt on localhost can open the socket and return to `live` between two polls,
+  // so record the transitions (and the sockets opened) from inside the page instead of sampling.
+  await fl(() => {
+    const m = window.webtmux.manager;
+    window.__fl.phases = [];
+    window.__fl.openedBefore = window.__fl.opened.length;
+    const orig = m._recoveryChanged.bind(m);
+    m._recoveryChanged = (st) => { window.__fl.phases.push(st.phase + ':' + st.attempt); return orig(st); };
+    window.__fl.sockets[0].end();
+  });
+  const own = await waitFor(() => fl(() => window.__fl.phases.some((p) => p === 'trying:1')), 3000, 20);
   check('the launcher socket closing: the page\'s own attempts start at once', own !== null);
   check('…and they recover the socket', await waitFor(() => fl(() => window.webtmux.manager.units.every((u) => u.isConnected())), 10000) !== null);
   await ctx.close();
