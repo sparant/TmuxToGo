@@ -922,6 +922,7 @@ export function createHostBridge({
     if (viewRev !== null && v.rev < viewRev) return false;
     gate.setWriter(true, v.rev);
     panels?.setViewWriter?.(true);
+    manager.pip?.setViewWriter?.(true);
     wrapLastUsed(gate, manager);
     // One synchronous step (feature viewWithProfile): the profile, then the panels, the pinned
     // bar and the feeds, all before the browser lays out or paints again, so no frame shows the

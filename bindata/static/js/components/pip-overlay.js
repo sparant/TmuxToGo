@@ -952,7 +952,9 @@ export class WebtmuxPip extends LitElement {
   addWindow(id, meta = {}, slot = BAR) {
     if (!id || this._has(id)) return;
     this._wins = placeWindow([...this._wins, this._entry(id, meta, slot)], id, slot);
-    this._hidden = false;              // adding always reveals
+    // Adding reveals — unless a host's view is the writer of what shows (item 102 R1): then a
+    // window pinned (or restored from the shared store) leaves the hidden flag to the view.
+    if (!this._viewWriter) this._hidden = false;   // view-gate: adding reveals only without a view writer
     this._ensurePolling();
     this.cache?.request([id], true);   // prime a capture immediately
     this._changed();
@@ -1019,6 +1021,9 @@ export class WebtmuxPip extends LitElement {
     if (slot === BAR) this.setSlot(id, corner);
     else this.addWindow(id, meta, corner);
   }
+
+  // A host view is applied: the app writes whether the preview shows (host-bridge.js applyView).
+  setViewWriter(on) { this._viewWriter = !!on; }
 
   // Hide/show the whole preview WITHOUT forgetting the set.
   setHidden(h) {
@@ -2728,7 +2733,9 @@ export class WebtmuxPip extends LitElement {
   _applyPersisted(pip) {
     const want = winsFromState(pip);
     const wantIds = new Set(want.map((w) => w.windowId));
-    const hidden = !!(pip && pip.hidden);
+    // Under a view writer another tab's hidden flag is not the view's: the set and its places
+    // are adopted, the flag is left as the view has it.
+    const hidden = this._viewWriter ? this._hidden : !!(pip && pip.hidden);
     // Already showing exactly this (set, placements, order, hidden)? Then nothing to
     // do — the live sync calls this on every remote push, most of them about other
     // sections of the blob.
