@@ -20,6 +20,7 @@
 // Import-light and DOM-free so `node --test` loads it (split-manager.js imports lit and
 // cannot); split-manager.js does the wiring.
 import { pickSplitWindow } from './mru-order.js';
+import { toRef, tmuxIdOf } from './item-ref.js';
 
 // The page address parameter a native host sets when it opens a secondary view:
 // `/?view=<id>`.
@@ -112,11 +113,12 @@ export function layoutSections(state) {
 }
 
 // The windows a layout section shows: the primary region's and every extra region's.
-// The blob is untrusted, so anything that is not a window id is skipped.
+// The blob is untrusted, so anything that is not a window id is skipped. Stored ids are
+// item refs ('tmux:@3', item 106) or legacy bare ids; both come back bare.
 export function windowsOf(section) {
   const s = section && typeof section === 'object' ? section : {};
   const ids = [];
-  const add = (v) => { if (typeof v === 'string' && v && !ids.includes(v)) ids.push(v); };
+  const add = (v) => { const id = tmuxIdOf(v); if (id && !ids.includes(id)) ids.push(id); };
   add(s.primaryWindowId);
   if (Array.isArray(s.regions)) for (const r of s.regions) add(r && typeof r === 'object' ? r.windowId : null);
   return ids;
@@ -443,25 +445,27 @@ export function planViewSwap({
   let found = false;
   let takeSession = null;
   const patch = {};
-  if (sec.primaryWindowId === take) {
+  // `take` and `give` are bare ids; the section holds refs (or legacy bare ids).
+  const giveRef = toRef(give) ?? give;
+  if (tmuxIdOf(sec.primaryWindowId) === take) {
     found = true;
     takeSession = typeof sec.primarySession === 'string' ? sec.primarySession : null;
-    patch.primaryWindowId = give;
+    patch.primaryWindowId = giveRef;
     patch.primarySession = giveSession || null;
   }
   if (Array.isArray(sec.regions)) {
     let changed = false;
     const regions = sec.regions.map((r) => {
-      if (!r || typeof r !== 'object' || r.windowId !== take) return r;
+      if (!r || typeof r !== 'object' || tmuxIdOf(r.windowId) !== take) return r;
       changed = true;
       if (!found) takeSession = typeof r.session === 'string' ? r.session : null;
       found = true;
-      return { ...r, windowId: give, session: giveSession || null };
+      return { ...r, windowId: giveRef, session: giveSession || null };
     });
     if (changed) patch.regions = regions;
   }
   if (!found) return null;
-  patch[SWAP_FIELD] = { n, take, give, by: by ?? null, at: now };
+  patch[SWAP_FIELD] = { n, take: toRef(take) ?? take, give: giveRef, by: by ?? null, at: now };
   return { section, patch, takeSession, owner: parseViewId(owner) ?? null };
 }
 
@@ -516,10 +520,12 @@ export function awayTargets(ids, self = null) {
 }
 
 // Does a view or layout section show window `id`: as primary or in a region.
+// A live view holds bare ids, a stored section item refs (item 106): compared bare.
 export function swapShows(v, id) {
-  if (!v || !id) return false;
-  if (v.primaryWindowId === id) return true;
-  return Array.isArray(v.regions) && v.regions.some((r) => r && r.windowId === id);
+  const want = tmuxIdOf(id);
+  if (!v || !want) return false;
+  if (tmuxIdOf(v.primaryWindowId) === want) return true;
+  return Array.isArray(v.regions) && v.regions.some((r) => r && tmuxIdOf(r.windowId) === want);
 }
 
 // What a page that made a swap does with the store as it is now (no clock, no delay):

@@ -67,7 +67,7 @@ import { workBadge } from './stoplight.js';
 import { buildMruOrder, pickSplitWindow, pickSessionWindow, mergeViewItems } from './mru-order.js';
 import { returnIsVisit, feedIsVisit, focusCommitsPreview, focusIsVisit } from './visit-rule.js';
 import { lastUsedWindows, lastUsedStops, captureTileName, isCaptureStop, HOST_STEP_IDLE_MS, HOST_TRANSIT_MS, HOST_AIM_MS, stepIndex, stepOrder, hostStepGate } from './last-used.js';
-import { SplitPersistence, readSplitState } from './split-state.js';
+import { SplitPersistence, readSplitState, storedView } from './split-state.js';
 import {
   pageViewId, pageStartWindow, viewSection, viewSession, ViewBeats, otherViewWindows, anyLiveView, prunableSections,
   pickViewStart, freeWindowCount, viewOfSection,
@@ -1629,12 +1629,7 @@ export class SplitManager {
       if (!again) { this._swapPending = null; return; }
       if (!stateStore.patchSection(again.section, again.patch)) return;
     }
-    stateStore.patchSection(this._split.sectionName, {
-      regions: v.regions.map((r) => ({ windowId: r.windowId || null, session: r.session || null })),
-      primaryWindowId: v.primaryWindowId || null,
-      primarySession: v.primarySession || null,
-      tree: v.tree ?? null,
-    });
+    stateStore.patchSection(this._split.sectionName, storedView(v));
   }
 
   // Bridge command setAway: the host's window for this page went off screen (true) or

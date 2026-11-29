@@ -32,7 +32,7 @@ test('both sections reverted (A@1 B@0 as before the pick): re-applied, ends A@0 
   const r = run((s) => ({ [A]: sec('@1'), [B]: sec('@0') }), 5);
   assert.equal(r.step, 'done');
   assert.equal(r.state[A].primaryWindowId, '@0');
-  assert.equal(r.state[B].primaryWindowId, '@1');
+  assert.equal(r.state[B].primaryWindowId, 'tmux:@1');   // stored as an item ref (item 106)
 });
 
 test('only the swapper claim lost: repaired without touching the other view', () => {
