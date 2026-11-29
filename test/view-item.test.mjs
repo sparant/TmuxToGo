@@ -56,9 +56,11 @@ test('a mark stores its windowId as a ref; an unknown-kind ref is not a window',
   assert.equal(st.windowId, 'tmux:@2');
   assert.equal(sanitizeItem(st).windowId, '@2');
   assert.equal(kindOfId('tmux:@4'), KIND.WINDOW);
-  assert.equal(kindOfId('service:grafana'), '');
+  assert.equal(kindOfId('logs:sys'), '');
+  assert.equal(kindOfId('service:grafana'), KIND.SERVICE);   // a known kind since phase 3
   assert.equal(kindOfId('@4'), KIND.WINDOW);
-  assert.equal(sanitizeItem({ id: 'service:grafana', index: 1, name: 'g', session: '' }), null);
+  assert.equal(sanitizeItem({ id: 'logs:sys', index: 1, name: 'g', session: '' }), null);
+  assert.equal(sanitizeItem({ id: 'service:grafana', kind: 'service', name: 'grafana', session: '' }).kind, KIND.SERVICE);
 });
 
 test('sanitizeItem keeps a mark, drops unknown kinds and mislabelled ids', () => {
@@ -99,7 +101,7 @@ test('the strip restores a mixed list; only the persisting kinds are written', (
 });
 
 test('the strip carries entries of a kind it does not know through restore and persist', () => {
-  const svc = { id: 'service:grafana', kind: 'service', index: '◎', name: 'grafana', session: '' };
+  const svc = { id: 'logs:sys', kind: 'logs', index: '◎', name: 'sys', session: '' };
   const store = {
     loadedOnce: true, data: { recentTabs: { windows: [{ id: '@1', index: 1, name: 'a', session: 's' }, svc] } },
     section(n) { return this.data[n] || {}; },
@@ -108,7 +110,7 @@ test('the strip carries entries of a kind it does not know through restore and p
   const p = new RecentsPersistence(store);
   assert.deepEqual(p.restore().map((e) => e.id), ['@1']);
   assert.equal(p.persist([{ id: '@2', index: 2, name: 'b', session: 's' }, { id: '@1', index: 1, name: 'a', session: 's' }]), true);
-  assert.deepEqual(store.data.recentTabs.windows.map((e) => e.id), ['tmux:@2', 'tmux:@1', 'service:grafana']);
+  assert.deepEqual(store.data.recentTabs.windows.map((e) => e.id), ['tmux:@2', 'tmux:@1', 'logs:sys']);
 });
 
 test('adopting another client\'s strip keeps this page\'s captures where they were', () => {

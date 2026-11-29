@@ -47,3 +47,37 @@ test('add, edit, remove; stale service refs drop', () => {
   assert.deepEqual(S.removeService(l, 'a'), []);
   assert.deepEqual(S.liveServiceRefs(['tmux:@1', 'service:a', 'service:gone'], [{ name: 'a' }]), ['tmux:@1', 'service:a']);
 });
+
+test('ServicesModel: token on the query, emits on change, writes whole lists with message payloads', async () => {
+  const urls = [];
+  let list = [{ name: 'nb', port: 8888, path: '/lab', url: 'http://127.0.0.1:5/lab', alive: true, frameable: true }];
+  const fetchFn = async (u) => { urls.push(u); return { ok: true, status: 200, json: async () => (u.includes('detect') ? [{ port: 8888 }, { port: 3000 }] : list) }; };
+  const sent = [];
+  const m = new S.ServicesModel({ fetch: fetchFn, token: 'a b', send: (p) => { sent.push(p); return true; } });
+  let n = 0;
+  m.subscribe(() => n++);
+  await m.refresh();
+  assert.equal(urls[0], '/_launcher/services?t=a%20b');
+  assert.equal(m.launcher, true);
+  assert.equal(n, 1);
+  await m.refresh();
+  assert.equal(n, 1, 'unchanged: no emit');
+  assert.equal(m.items()[0].ref, 'service:nb');
+  assert.equal(m.add({ name: 'web', port: 3000 }), true);
+  assert.deepEqual(JSON.parse(sent[0]), [{ name: 'nb', port: 8888, path: '/lab' }, { name: 'web', port: 3000 }]);
+  m.edit('nb', { name: 'nb', port: 9999, path: '' });
+  assert.deepEqual(JSON.parse(sent[1]), [{ name: 'nb', port: 9999 }]);
+  m.remove('nb');
+  assert.equal(sent[2], '[]');
+  assert.throws(() => m.add({ name: 'bad name', port: 1 }));
+  assert.deepEqual(await m.detect(), [{ port: 3000 }]);
+  assert.equal(urls.at(-1), '/_launcher/services/detect?t=a%20b');
+});
+
+test('ServicesModel: no launcher shows no items', async () => {
+  const m = new S.ServicesModel({ fetch: async () => ({ ok: false, status: 404, json: async () => null }) });
+  await m.refresh();
+  assert.equal(m.launcher, false);
+  assert.deepEqual(m.items(), []);
+  assert.equal(S.withToken('/x', ''), '/x');
+});

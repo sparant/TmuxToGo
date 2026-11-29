@@ -11,6 +11,12 @@ import { SERVICE, format, parse } from './item-ref.js';
 export const SERVICES_URL = '/_launcher/services';
 export const DETECT_URL = '/_launcher/services/detect';
 
+// The launcher answers /_launcher/* only with the page socket's token when it has one
+// (webtmux_launch_token from config.js): `?t=<token>`.
+export function withToken(url, token) {
+  return token ? `${url}?t=${encodeURIComponent(token)}` : url;
+}
+
 // queryServices(fetch) -> {launcher:boolean, services:[...]}. Never throws.
 export async function queryServices(fetchFn, url = SERVICES_URL) {
   try {
@@ -85,4 +91,60 @@ export function liveServiceRefs(refs, services) {
     const p = parse(r);
     return p?.kind !== SERVICE || names.has(p.id);
   });
+}
+
+// ServicesModel: the page's one copy of the list, shared by the Services group, the
+// kind's ops in the SplitManager and the Exposé. DOM-free: `fetch` and `send` (the
+// TmuxSetServices message, 'l') are given. `launcher` stays false until the launcher
+// answers, so nothing shows in a plain browser.
+export class ServicesModel {
+  constructor({ fetch: fetchFn, token = '', send = () => false } = {}) {
+    this._fetch = fetchFn;
+    this.token = token || '';
+    this._send = send;
+    this.launcher = false;
+    this.services = [];
+    this.detected = [];
+    this.error = '';
+    this._subs = new Set();
+    this._sig = '';
+  }
+
+  subscribe(fn) { this._subs.add(fn); return () => this._subs.delete(fn); }
+  _emit() { for (const fn of this._subs) { try { fn(this); } catch (e) { /* one listener's fault */ } } }
+
+  // Ask the launcher again. Emits only when what it said changed. Returns the model.
+  async refresh() {
+    if (!this._fetch) return this;
+    const r = await queryServices(this._fetch, withToken(SERVICES_URL, this.token));
+    const sig = JSON.stringify([r.launcher, r.services]);
+    this.launcher = r.launcher;
+    this.services = r.services;
+    if (sig !== this._sig) { this._sig = sig; this._emit(); }
+    return this;
+  }
+
+  byName(name) { return this.services.find((s) => s.name === name) || null; }
+  items() { return this.launcher ? serviceItems(this.services) : []; }
+
+  // The editable list: what @wt_services holds ({name, port, path}).
+  editable() { return this.services.map((s) => ({ name: s.name, port: s.port, path: s.path || '' })); }
+
+  // Write a whole list (TmuxSetServices). Throws on a bad entry (editPayload) before
+  // anything is sent; false when no connection could send it.
+  write(list) {
+    const payload = editPayload(list);
+    this.error = '';
+    return this._send(payload) !== false;
+  }
+  add(svc) { return this.write(addService(this.editable(), svc)); }
+  edit(name, svc) { return this.write(editService(this.editable(), name, svc)); }
+  remove(name) { return this.write(removeService(this.editable(), name)); }
+
+  async detect() {
+    if (!this._fetch) return [];
+    this.detected = await detectPorts(this._fetch, this.services, withToken(DETECT_URL, this.token));
+    this._emit();
+    return this.detected;
+  }
 }
