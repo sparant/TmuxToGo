@@ -72,7 +72,7 @@ import {
   pageViewId, pageStartWindow, viewSection, viewSession, ViewBeats, otherViewWindows, anyLiveView, prunableSections,
   pickViewStart, freeWindowCount, viewOfSection,
   ViewReturn, viewBeatStep, planViewReturn, pageScope, inScope,
-  sectionAway, planViewSwap, mergeOwnView, incomingSwap, awayTargets, swapToken, parseViewId,
+  sectionAway, planViewSwap, swapStep, mergeOwnView, incomingSwap, awayTargets, swapToken, parseViewId,
 } from './view-identity.js';
 import { resolveRestoreView, planRestoreLanding, bootIsVisit } from './restore-view.js';
 import { findHandler } from './host-bridge.js';
@@ -1608,18 +1608,27 @@ export class SplitManager {
     };
   }
 
+  // Idempotent and order-independent: no timer. The trade is kept until the store shows it
+  // whole: the other section carries this swap's mark (or a newer one: superseded) AND this
+  // page's own section claims `take` (as the live view does). A lost half is re-applied on
+  // the next state, whenever that is. Dropped when it no longer applies: the other view moved
+  // on, or this page's view no longer shows `take`.
   _confirmSwap(state, now = Date.now()) {
     const p = this._swapPending;
     if (!p) return;
-    if (now - p.at > SWAP_KEEP_MS) { this._swapPending = null; return; }
-    if (state?.[p.section]?.swap?.n === p.n) return;
-    const again = planViewSwap({
-      state, owner: p.owner, take: p.take, give: p.give, giveSession: p.giveSession, by: this.viewId, now, n: p.n,
-    });
-    // The other view no longer shows the window (it moved on by itself): nothing to keep.
-    if (!again) { this._swapPending = null; return; }
-    if (!stateStore.patchSection(again.section, again.patch)) return;
     const v = this._splitView();
+    const step = swapStep({ state, pending: p, own: this._split.sectionName, view: v });
+    if (step === 'drop') { this._swapPending = null; return; }
+    if (step === 'done') { this._swapPending = null; return; }
+    const markOk = step === 'own';
+    if (!markOk) {
+      const again = planViewSwap({
+        state, owner: p.owner, take: p.take, give: p.give, giveSession: p.giveSession, by: this.viewId, now, n: p.n,
+      });
+      // The other view no longer shows the window (it moved on by itself): nothing to keep.
+      if (!again) { this._swapPending = null; return; }
+      if (!stateStore.patchSection(again.section, again.patch)) return;
+    }
     stateStore.patchSection(this._split.sectionName, {
       regions: v.regions.map((r) => ({ windowId: r.windowId || null, session: r.session || null })),
       primaryWindowId: v.primaryWindowId || null,
@@ -7564,7 +7573,6 @@ const HOP_GUARD_MS = 5000;
 const VIEW_TICK_MS = 5000;
 // How long a trade of windows with another view is kept against a blob written over it
 // (_confirmSwap).
-const SWAP_KEEP_MS = 6000;
 const SHOWN_IN_OTHER_VIEW = 'Shown in another view.';
 
 // The guard for a view hopping to window `id` in `session`.
@@ -7617,3 +7625,4 @@ function downloadText(filename, text) {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
+

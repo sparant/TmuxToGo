@@ -468,12 +468,27 @@ export function planViewSwap({
 // A named view's own section, merged when its pending writes meet another page's blob
 // (StateStore rule 5): its own copy wins (it is the section's writer), except over a
 // swap it has not seen yet — another view rewrote it to trade windows, and putting the
-// old windows back would claim the traded window twice.
-export function mergeOwnView(_base, mine, theirs) {
+// old windows back would claim the traded window twice — and except over an `away` mark
+// it has not seen yet (viewsAway from another window while this page was suspended):
+// its heartbeat, built before it read the mark, would clear it and claim the window
+// the marker then took, and the page would never run the return check the mark asks
+// for. The mark stands until the page reads it; its return check, then its next beat,
+// clear it as before. `base` is the section as the server held it before these edits:
+// a mark already there was seen (the page clears it on purpose after its check).
+export function mergeOwnView(base, mine, theirs) {
   const t = theirs && theirs[SWAP_FIELD];
   const m = mine && mine[SWAP_FIELD];
   if (t && t.n && (!m || m.n !== t.n)) return theirs;
+  if (unseenAway(base, mine, theirs)) return theirs;
   return mine;
+}
+
+// Does `theirs` carry an away mark that the edits `mine` (made over `base`) never saw?
+export function unseenAway(base, mine, theirs) {
+  const ta = Number(theirs && theirs[AWAY_FIELD]) || 0;
+  if (!(ta > 0) || !sectionAway(theirs)) return false;
+  if (ta === (Number(base && base[AWAY_FIELD]) || 0)) return false;
+  return ta > (Number(mine && mine[AWAY_FIELD]) || 0);
 }
 
 // A swap mark this page has not followed yet: the mark, or null. `last`: the token of
@@ -498,4 +513,28 @@ export function awayTargets(ids, self = null) {
     if (!out.includes(v)) out.push(v);
   }
   return out;
+}
+
+// Does a view or layout section show window `id`: as primary or in a region.
+export function swapShows(v, id) {
+  if (!v || !id) return false;
+  if (v.primaryWindowId === id) return true;
+  return Array.isArray(v.regions) && v.regions.some((r) => r && r.windowId === id);
+}
+
+// What a page that made a swap does with the store as it is now (no clock, no delay):
+// 'drop'  - it no longer applies (this view left `take`, or the other view's section carries
+//           a newer swap mark);
+// 'done'  - the store shows the trade whole (the other section has the mark, this one claims take);
+// 'own'   - the other half is in, only this page's own section lost its claim;
+// 'both'  - the other section lacks the mark (lost to another writer's blob): write both again.
+// Pure of the order the two views' writes reached the store in.
+export function swapStep({ state, pending, own, view }) {
+  if (!swapShows(view, pending.take)) return 'drop';
+  const mark = state && state[pending.section] && state[pending.section][SWAP_FIELD];
+  if (mark && mark.n !== pending.n && Number(mark.at) > pending.at) return 'drop';
+  const markOk = !!mark && mark.n === pending.n;
+  const ownOk = swapShows(state && state[own], pending.take);
+  if (markOk && ownOk) return 'done';
+  return markOk ? 'own' : 'both';
 }

@@ -1,0 +1,62 @@
+== slot 1 busy: slot 2
+== node
+# pass 1848
+# fail 0
+== go
+fatal: not a git repository: /workspace/webtmux/.git/worktrees/webtmux-w10-107
+ok  	webtmux/backend/localcommand	0.105s
+?   	webtmux/pkg/launch/sshx/sshtest	[no test files]
+?   	webtmux/pkg/randomstring	[no test files]
+?   	webtmux/webtmux-launch/test/wsclient	[no test files]
+ok  	webtmux/pkg/integrations	0.743s
+ok  	webtmux/pkg/launch	57.050s
+ok  	webtmux/pkg/launch/connlog	0.014s
+ok  	webtmux/pkg/launch/ladder	0.059s
+ok  	webtmux/pkg/launch/sshx	6.409s
+ok  	webtmux/pkg/launchauth	0.001s
+ok  	webtmux/pkg/tmux	2.318s
+ok  	webtmux/server	0.012s
+ok  	webtmux/utils	0.001s
+ok  	webtmux/webtmux-launch	1.591s
+ok  	webtmux/webtty	2.309s
+== build
+fatal: not a git repository: /workspace/webtmux/.git/worktrees/webtmux-w10-107
+go: downloading github.com/urfave/cli/v3 v3.10.1
+go: downloading github.com/creack/pty v1.1.24
+go: downloading github.com/gorilla/websocket v1.5.3
+== verify-view-swap
+PASS  B's page closed (pagehide): its windows free within 2 s — 304 ms
+PASS  no window claimed by two views at any sampled instant (615 samples) — 0 unreadable; 82 while the console shared one; []
+
+46/46 passed
+== verify-view-swap
+PASS  B's page closed (pagehide): its windows free within 2 s — 304 ms
+PASS  no window claimed by two views at any sampled instant (618 samples) — 0 unreadable; 89 while the console shared one; []
+
+46/46 passed
+== verify-view-swap
+PASS  B's page closed (pagehide): its windows free within 2 s — 305 ms
+PASS  no window claimed by two views at any sampled instant (618 samples) — 0 unreadable; 89 while the console shared one; []
+
+46/46 passed
+== verify-view-swap
+PASS  B's page closed (pagehide): its windows free within 2 s — 302 ms
+PASS  no window claimed by two views at any sampled instant (618 samples) — 0 unreadable; 89 while the console shared one; []
+
+46/46 passed
+== verify-view-swap
+PASS  B's page closed (pagehide): its windows free within 2 s — 305 ms
+PASS  no window claimed by two views at any sampled instant (603 samples) — 0 unreadable; 75 while the console shared one; []
+
+46/46 passed
+== verify-split-view
+PASS  …leaving the other view's window on screen — @7 vs @7
+PASS  one view left: no header, no frame
+
+51/51 passed
+== verify-host-bridge
+PASS  wide, no field: the float switch floats it and saves that — {"open":true,"overlay":true,"pinned":false,"fixed":true,"width":330,"hint":true,"segs":["sessionall","floatmount"],"cols":153,"rows":42,"termW":1400,"saved":{"overlay":true,"pinned":false}}
+PASS  no page errors
+
+185/185 passed
+?? HANDOFF-107.md
