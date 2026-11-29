@@ -116,7 +116,11 @@ export class ServicesModel {
   // Ask the launcher again. Emits only when what it said changed. Returns the model.
   async refresh() {
     if (!this._fetch) return this;
+    // Queries overlap (the poll, an edit's re-asks): only the latest one started may land,
+    // or an answer from before an edit could replace the one after it.
+    const seq = (this._seq = (this._seq || 0) + 1);
     const r = await queryServices(this._fetch, withToken(SERVICES_URL, this.token));
+    if (seq !== this._seq) return this;
     const sig = JSON.stringify([r.launcher, r.services]);
     this.launcher = r.launcher;
     this.services = r.services;

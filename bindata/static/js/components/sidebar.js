@@ -44,6 +44,7 @@ import { initialSidebarCollapsed, hostFirstCollapse } from '../phone-width.js';
 import { sidebarForced, showsToggleHint, sidebarPlacement, showsPlacementSwitches, peeksAlone } from '../hosted-sidebar.js';
 import { panelFull, placeFull, FullPlacer } from '../full-panels.js';
 import { showsPart, sectionTitle, normalizeSection } from '../sidebar-sections.js';
+import { renderServicesGroup } from './services-group.js';
 import { hostInput } from '../host-input.js';
 import { emptyTapAction, PressKind } from '../empty-tap.js';
 
@@ -1826,6 +1827,7 @@ class WebtmuxSidebar extends LitElement {
       ${this._fullHead()}
       ${this._shows('windows') ? this.modeRow() : ''}
       ${this._shows('windows') ? (this.treeView ? this.renderTree() : this.renderSessionView()) : ''}
+      ${this._shows('windows') ? renderServicesGroup(this) : ''}
       ${this.section === 'marks' ? this._copy.renderMarksSection(this._copy.groups(), { alone: true }) : ''}
       ${this.section === 'clipboard' ? this._clipboardEmpty() : ''}
       ${this._shows('clipboard') ? this._copy.renderClipboard() : ''}

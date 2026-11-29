@@ -81,3 +81,17 @@ test('ServicesModel: no launcher shows no items', async () => {
   assert.deepEqual(m.items(), []);
   assert.equal(S.withToken('/x', ''), '/x');
 });
+
+test('ServicesModel: an older answer arriving after a newer one is dropped', async () => {
+  const pending = [];
+  const fetchFn = () => new Promise((res) => pending.push(res));
+  const m = new S.ServicesModel({ fetch: fetchFn });
+  const a = m.refresh();
+  const b = m.refresh();
+  const answer = (list) => ({ ok: true, status: 200, json: async () => list });
+  pending[1](answer([{ name: 'new', url: 'u' }]));
+  await b;
+  pending[0](answer([{ name: 'old', url: 'u' }]));
+  await a;
+  assert.deepEqual(m.services.map((s) => s.name), ['new']);
+});
