@@ -281,9 +281,10 @@ async function partF(browser, errors) {
   check('moved to tests: state.otherTerminal says so', s?.otherTerminal?.window === W['dev:tests'], JSON.stringify(s?.otherTerminal));
   const kept = await until(() => {
     const raw = tmux('show-options', '-gqv', stateOption({ hosted: true }));
-    try { return JSON.parse(raw)?.otherTerminal?.window === W['dev:tests'] ? raw : null; } catch { return null; }
+    // Stored as its item ref ('tmux:@N', item 106).
+    try { return JSON.parse(raw)?.otherTerminal?.window === `tmux:${W['dev:tests']}` ? raw : null; } catch { return null; }
   });
-  check('…and the view profile blob in tmux keeps it (section otherTerminal)', !!kept);
+  check('…and the view profile blob in tmux keeps it as an item ref (section otherTerminal)', !!kept);
   // The main terminal makes server the most recent window not on screen.
   await page.evaluate(() => window.splitManager.focus(window.splitManager.units[0]));
   for (const name of ['dev:server', 'dev:editor']) {
