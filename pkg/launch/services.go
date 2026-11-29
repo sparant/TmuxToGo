@@ -374,6 +374,25 @@ func (m *ServiceManager) List(ctx context.Context) ([]ServiceInfo, error) {
 	return out, nil
 }
 
+// Recheck is the SSH rung's hook (item 106 task 5.1): after the connection
+// came back, the option is read again, the listeners are synced (a dead one is
+// listened on again) and every service that does not answer through the new
+// connection gets one line on out. The forwards need nothing else: their
+// channels open on the current attempt.
+func (m *ServiceManager) Recheck(out io.Writer) {
+	ctx, cancel := context.WithTimeout(m.ctx, 10*time.Second)
+	defer cancel()
+	list, err := m.List(ctx)
+	if err != nil || out == nil {
+		return
+	}
+	for _, s := range list {
+		if !s.Alive {
+			fmt.Fprintf(out, "\rservice: %s (port %d) not answering after the reconnect\n", s.Name, s.Port)
+		}
+	}
+}
+
 func pathOrRoot(p string) string {
 	if p == "" {
 		return "/"

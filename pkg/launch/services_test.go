@@ -1,6 +1,7 @@
 package launch
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"net"
@@ -228,5 +229,28 @@ func TestServicesEndpointsThroughFront(t *testing.T) {
 		if code, body := httpGet(t, "http://"+addr+tc.path); code != 200 || !strings.Contains(body, tc.want) {
 			t.Fatalf("%s: %d %q", tc.path, code, body)
 		}
+	}
+}
+
+// After a reconnect (the SSH rung, task 5.1) the forwards are re-synced and a
+// service that does not answer through the new connection gets one line.
+func TestServicesRecheckAfterReconnect(t *testing.T) {
+	r := newRemoteSvc(t, func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "hi") })
+	svcs := []Service{{Name: "app", Port: 3000}, {Name: "down", Port: 3001}}
+	m := newMgr(t, r, &svcs)
+	var out bytes.Buffer
+	r.fail.Store(false)
+	m.Recheck(&out)
+	if m.Addr("app") == "" || m.Addr("down") == "" {
+		t.Fatal("recheck did not open the listeners")
+	}
+	if out.Len() != 0 {
+		t.Fatalf("lines while every service answers: %q", out.String())
+	}
+	r.fail.Store(true)
+	m.Recheck(&out)
+	if got := out.String(); !strings.Contains(got, "service: app (port 3000) not answering") ||
+		!strings.Contains(got, "service: down (port 3001) not answering") {
+		t.Fatalf("lines %q", got)
 	}
 }
