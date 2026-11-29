@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import {
   BRIDGE_VERSION, COMMANDS, DEFAULT_PROFILE, normalizeProfile, readState, findHandler,
   createHostBridge, installHostBridge, FEATURES, MAX_BLOCKED, activePaneApp, appRulesArg, serverSequencesLayer,
+  appTraceArg, sequenceGroupsArg, sequenceGroupsLayer,
 } from '../resources/js/host-bridge.js';
 import { createPanelHost } from '../resources/js/panel-host.js';
 
@@ -129,8 +130,8 @@ test('hello carries the version, every command and the state the toolbar drew', 
   assert.equal(h.msgs.length, 1);
   assert.deepEqual(h.msgs[0], {
     type: 'hello', bridge: 2,
-    commands: ['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw', 'setExpose', 'setPreviewShown', 'setLastUsed', 'reconnect', 'lastUsedStep', 'setSidebar', 'windowStep', 'setWorkQueue', 'windowSwipe', 'windowSwipeBack', 'swipeRunEnd', 'setAppRules', 'setServerSequences'],
-    features: ['profileEcho', 'statusOpen', 'sidebarMode', 'overlayState', 'lastUsedOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue', 'view', 'recentsStrip', 'paneCommand', 'viewWithProfile', 'cursorTap', 'swipeOrder', 'paneApp', 'serverSequences'],
+    commands: ['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw', 'setExpose', 'setPreviewShown', 'setLastUsed', 'reconnect', 'lastUsedStep', 'setSidebar', 'windowStep', 'setWorkQueue', 'windowSwipe', 'windowSwipeBack', 'swipeRunEnd', 'setAppRules', 'setServerSequences', 'appTrace', 'setSequenceGroups'],
+    features: ['profileEcho', 'statusOpen', 'sidebarMode', 'overlayState', 'lastUsedOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue', 'view', 'recentsStrip', 'paneCommand', 'viewWithProfile', 'cursorTap', 'swipeOrder', 'paneApp', 'serverSequences', 'appTrace', 'sequenceGroups'],
     viewProfile: { platform: 'desktop', name: 'default', key: 'desktop-default' },
     state: { copyMode: true, bufferCount: 3, sidebarOpen: true, toolsOpen: false, previewCount: 2, previewHidden: false, link: 'slow', panel: null, statusOpen: false, inputTarget: 'none', exposeOpen: false, workQueueOpen: false, lastUsedOpen: false, sidebarSection: 'all', reconnecting: false },
     profile: { toolbar: 'full', hostControls: [], insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: null, hinge: null, blocked: [], hostInput: false, sidebar: 'saved', pins: 'saved', toolbarPlace: 'terminals', toolbarHidden: false, panelOverlay: false, panelFull: false, hardwareKeyboard: false, twoFingerSwipe: false, tapKeyboard: false, cursorTap: false, appearance: null, fieldKeyboard: 0 },
@@ -267,7 +268,7 @@ test('with panels injected: profile, showPanel, attach and state.panel go to the
   assert.deepEqual(root.vars, {});
   assert.deepEqual(seen.applied.at(-1).panelRegion, region);
   assert.equal(h.msgs[0].type, 'hello');
-  assert.deepEqual(h.msgs[0].features, ['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue', 'view', 'recentsStrip', 'paneCommand', 'viewWithProfile', 'cursorTap', 'swipeOrder', 'paneApp', 'serverSequences'], 'hello advertises the panel region (and the later additions)');
+  assert.deepEqual(h.msgs[0].features, ['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue', 'view', 'recentsStrip', 'paneCommand', 'viewWithProfile', 'cursorTap', 'swipeOrder', 'paneApp', 'serverSequences', 'appTrace', 'sequenceGroups'], 'hello advertises the panel region (and the later additions)');
   assert.equal(h.msgs[0].state.panel, 'none');
   assert.equal(b.command('showPanel', 'sidebar'), true);
   assert.equal(b.command('showPanel', { name: 'expose' }), true);
@@ -1581,6 +1582,93 @@ test('serverSequences: state field from the layout, setServerSequences hands a c
   assert.equal(b.command('setServerSequences', layer), true);
   assert.equal(b.command('setServerSequences', { sequences: 'no' }), false);
   assert.deepEqual(got, [layer]);
+});
+
+// ---- item 232: the trace and the server's applications ----------------------------------
+
+const TRACE_SECRET = 'SECRET-MARKER-41aa';
+
+test('appTrace: forwarded to the manager shape-checked; the answer is posted once, for an id asked, and kept nowhere', async () => {
+  assert.ok(FEATURES.includes('appTrace') && COMMANDS.includes('appTrace'));
+  const h = recorder();
+  const { manager } = fakePage({});
+  const asked = [];
+  let sink = null;
+  manager.hostAppTrace = (req, s) => { asked.push(req); sink = s; return true; };
+  const b = createHostBridge({ handler: h, schedule: frames().schedule });
+  b.attach(manager);
+  await tick();
+  const mine = [{ key: 'sleepy', name: 'Sleepy', match: ['^sleep 6'], groups: ['g1'], extra: 1 }];
+  assert.equal(b.command('appTrace', { id: 't1', mine }), true);
+  assert.deepEqual(asked, [{ id: 't1', mine: [{ key: 'sleepy', name: 'Sleepy', match: ['^sleep 6'], groups: ['g1'] }] }]);
+  const trace = { levels: [{ depth: 0, line: `nice -n 5 sleep 600 ${TRACE_SECRET}`, peeled: '', tried: [] }], result: { key: 'sleep', label: 'sleep', via: 'default', level: 1 } };
+  const n0 = h.msgs.length;
+  sink({ id: 't1', trace });
+  sink({ id: 't1', trace });          // a second answer for the same id: dropped
+  sink({ id: 'other', trace });       // an id never asked: dropped
+  sink({ id: 1, trace });             // 1 is not '1'
+  const posted = h.msgs.slice(n0).filter((m) => m.type === 'appTrace');
+  assert.deepEqual(posted, [{ type: 'appTrace', id: 't1', trace }]);
+  // An error answer is posted as such.
+  assert.equal(b.command('appTrace', { id: 7, mine: [], server: [{ key: 's', match: ['('] }] }), true);
+  assert.deepEqual(asked[1], { id: 7, mine: [], server: [{ key: 's', match: ['('] }] });
+  sink({ id: 7, error: 'no active pane' });
+  assert.deepEqual(h.msgs.filter((m) => m.type === 'appTrace').pop(), { type: 'appTrace', id: 7, error: 'no active pane' });
+  // Kept nowhere: no state, no later message, getState carries no command line.
+  await tick();
+  for (const m of h.msgs.filter((x) => x.type !== 'appTrace')) assert.equal(JSON.stringify(m).includes(TRACE_SECRET), false, m.type);
+  assert.equal(JSON.stringify(b.getState()).includes(TRACE_SECRET), false);
+  // Refused when the manager could not send it (read-only): false, and its id is not pending.
+  manager.hostAppTrace = (req, s) => { sink = s; return false; };
+  assert.equal(b.command('appTrace', { id: 'ro', mine: [] }), false);
+  sink({ id: 'ro', trace });
+  assert.equal(h.msgs.filter((m) => m.type === 'appTrace' && m.id === 'ro').length, 0);
+});
+
+test('appTrace and setSequenceGroups refuse bad arguments', async () => {
+  const app = (o) => ({ key: 'k', match: ['a'], ...o });
+  for (const bad of [null, 'x', [], {}, { id: '' }, { id: 'x'.repeat(65) }, { id: NaN }, { id: {} }, { id: 'a', mine: 'no' },
+    { id: 'a', mine: [app({ key: '' })] }, { id: 'a', mine: [app({ match: [1] })] }, { id: 'a', mine: [app({ match: 'a' })] },
+    { id: 'a', mine: [app({ name: 5 })] }, { id: 'a', mine: [app({ groups: {} })] }, { id: 'a', mine: Array(201).fill(app()) },
+    { id: 'a', mine: Array(101).fill(app({ match: ['a', 'b', 'c', 'd', 'e'] })) }, { id: 'a', mine: [], server: 'x' },
+    { id: 'a', mine: [app({ match: ['x'.repeat(501)] })] }]) {
+    assert.equal(appTraceArg(bad), null, JSON.stringify(bad).slice(0, 80));
+  }
+  assert.deepEqual(appTraceArg({ id: 3 }), { id: 3, mine: [] });
+  for (const bad of [null, [], { groups: 'x' }, { groups: [1] }, { groups: Array(201).fill({}) }, { applications: [{ key: 7 }] }]) {
+    assert.equal(sequenceGroupsArg(bad), null, JSON.stringify(bad).slice(0, 80));
+  }
+  assert.deepEqual(sequenceGroupsArg({ groups: [{ id: 'g' }], applications: [{ key: 'vim', match: ['^vim'] }] }),
+    { groups: [{ id: 'g' }], applications: [{ key: 'vim', match: ['^vim'] }] });
+  const h = recorder();
+  const { manager } = fakePage({});
+  let calls = 0;
+  manager.hostAppTrace = () => { calls++; return true; };
+  manager.hostSetSequenceGroups = () => { calls++; return true; };
+  const b = createHostBridge({ handler: h, schedule: frames().schedule });
+  b.attach(manager);
+  await tick();
+  assert.equal(b.command('appTrace', { id: '', mine: [] }), false);
+  assert.equal(b.command('setSequenceGroups', { groups: 5 }), false);
+  assert.equal(calls, 0);
+  assert.equal(b.command('setSequenceGroups', { groups: [], applications: [] }), true);
+  assert.equal(calls, 1);
+});
+
+test('sequenceGroups state field and activeApp.gen; no command line in the state', () => {
+  assert.ok(FEATURES.includes('sequenceGroups') && COMMANDS.includes('setSequenceGroups'));
+  const sg = { applications: [{ key: 'vim', name: 'Vim', match: ['^vim'], groups: ['g'] }], groups: [{ id: 'g', name: 'tmux', allApps: true, sequences: [] }] };
+  assert.deepEqual(readState({ toolbar: {}, focusedUnit: { layout: { sequenceGroups: sg } } }).sequenceGroups, sg);
+  // groups absent (never written): absent in the state too, so the host migrates
+  assert.deepEqual(readState({ toolbar: {}, focusedView: { layout: { sequenceGroups: { applications: [] } } } }).sequenceGroups, { applications: [] });
+  assert.equal('sequenceGroups' in readState({ toolbar: {} }), false);
+  for (const bad of [null, [], { applications: 'x' }, { applications: [], groups: [1] }]) assert.equal(sequenceGroupsLayer(bad), null);
+  // gen rides activeApp; nothing argv-shaped does
+  const layout = { activePaneApp: { key: 'sleep', label: 'sleep', gen: 3, argv: ['nice', TRACE_SECRET], line: TRACE_SECRET }, sequenceGroups: sg };
+  const st = readState({ toolbar: {}, focusedUnit: { layout } });
+  assert.deepEqual(st.activeApp, { key: 'sleep', label: 'sleep', gen: 3 });
+  assert.equal(JSON.stringify(st).includes(TRACE_SECRET), false);
+  for (const g of [-1, 1.5, '2', null]) assert.deepEqual(activePaneApp({ activePaneApp: { key: 'a', gen: g } }), { key: 'a', label: 'a' });
 });
 
 test('fieldKeyboard: a positive finite number is kept, anything else is 0 (webtmux-ios item 152)', () => {

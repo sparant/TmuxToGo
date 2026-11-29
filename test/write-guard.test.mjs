@@ -63,6 +63,11 @@ const MUTATING = {
   setAppRules: 'i',
   // This server's layer of key sequences: rewrites the sequences file every client shows.
   setServerSequences: 'k',
+  // Asks for the active pane's command line (the trace): it changes nothing, but a command
+  // line can hold a secret, so only a connection that may write is shown it (item 232).
+  appTraceRequest: 'l',
+  // This server's applications and groups: rewrites the sequences file and @wt_app_rules.
+  setSequenceGroups: 'm',
 };
 
 const VIEWING = {

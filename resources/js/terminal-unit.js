@@ -138,6 +138,12 @@ export const MSG = {
   // This server's layer of key sequences (a write): {sequences, groups}. Comes back on the
   // layout push as layout.serverSequences. See pkg/tmux/seqstore.go.
   TmuxSetServerSequences: 'k',
+  // The match trace of the active pane's command line, asked for by the host's editor
+  // (bridge command appTrace; needs -w): {id, mine, server?}. Answered by TmuxAppTrace.
+  // And this server's applications and the host's groups (a write): {groups, applications};
+  // back on the layout push as layout.sequenceGroups. See pkg/tmux/apptrace.go, applications.go.
+  TmuxAppTraceRequest: 'l',
+  TmuxSetSequenceGroups: 'm',
 
   // Output (server -> client)
   Output: '1',
@@ -182,6 +188,9 @@ export const MSG = {
   // window is (pan-chip.js).
   TmuxViewInfo: 'K',
   TmuxBuffers: 'L',
+  // The answer to a TmuxAppTraceRequest: {id, trace} or {id, error}. It carries a command
+  // line, so it goes straight to the host and is kept nowhere (SplitManager.onAppTrace).
+  TmuxAppTrace: 'M',
 };
 
 // Scroll-wheel behavior. Cycled by the sidebar button through all four:
@@ -2744,6 +2753,16 @@ export class TerminalUnit {
           this.onTmuxSettings?.(JSON.parse(payload));
         } catch (e) {
           console.warn('Bad tmux settings:', e);
+        }
+        break;
+
+      case MSG.TmuxAppTrace:
+        // A trace for the host's editor: handed on, never kept, never logged (a bad frame
+        // is dropped without printing it: it would hold a command line).
+        try {
+          this.onAppTrace?.(JSON.parse(payload));
+        } catch {
+          console.warn('Bad app trace frame');
         }
         break;
 

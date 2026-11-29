@@ -677,6 +677,8 @@ export class SplitManager {
     unit.onFindData = (payload) => this.onFindData(payload);
     // …and for the scrollback readers.
     unit.onReaderData = (payload) => this.onReaderData(payload);
+    // A trace for the host's editor (bridge command appTrace): handed to the bridge, kept nowhere.
+    unit.onAppTrace = (payload) => this.onAppTrace(payload);
     // Pinned finds are drawn over every region; this one draws them too.
     unit.pinSet = this.pins;
     // …and the find in progress, when this is the region it is searching.
@@ -4292,6 +4294,32 @@ export class SplitManager {
   hostSetServerSequences(layer) {
     const unit = this.focusedUnit && this.focusedUnit.isConnected() ? this.focusedUnit : this.units.find((u) => u.isConnected());
     return !!unit && unit.sendMessage(MSG.TmuxSetServerSequences, JSON.stringify(layer)) !== false;
+  }
+
+  // The host's applications and groups for this server (bridge command setSequenceGroups,
+  // feature sequenceGroups): `layer` is { groups, applications } already shape-checked by the
+  // bridge. A write; the focused view sends it, every client gets it back on the layout push
+  // (layout.sequenceGroups). True when sent.
+  hostSetSequenceGroups(layer) {
+    const unit = this.focusedUnit && this.focusedUnit.isConnected() ? this.focusedUnit : this.units.find((u) => u.isConnected());
+    return !!unit && unit.sendMessage(MSG.TmuxSetSequenceGroups, JSON.stringify(layer)) !== false;
+  }
+
+  // The host's editor asks for the match trace of the focused terminal's command line (bridge
+  // command appTrace, feature appTrace): `req` is { id, mine, server? } already shape-checked by
+  // the bridge; the reply goes to `sink` (the bridge, which posts it to the host). The focused
+  // view asks (a write: a read-only server refuses it, and so does sendMessage). Nothing here
+  // keeps a reply. True when sent.
+  hostAppTrace(req, sink) {
+    const unit = this.focusedUnit && this.focusedUnit.isConnected() ? this.focusedUnit : null;
+    if (!unit) return false;
+    this._appTraceSink = typeof sink === 'function' ? sink : null;
+    return unit.sendMessage(MSG.TmuxAppTraceRequest, JSON.stringify(req)) !== false;
+  }
+
+  // A TmuxAppTrace frame from any view: to the bridge's sink, as is.
+  onAppTrace(payload) {
+    try { this._appTraceSink?.(payload); } catch { /* the host's problem, not the page's */ }
   }
 
   // The host's stepping is over (bridge command swipeRunEnd, item 191): the next step starts a
