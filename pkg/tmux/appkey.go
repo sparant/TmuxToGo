@@ -16,9 +16,14 @@ import (
 // package, script or host name. Nothing here logs.
 
 // AppInfo is what leaves the server: the app's key and its label.
+//
+// Gen (set by the probe, foreground.go) is a counter that rises when the foreground
+// command line changes; it says nothing about the line itself (not even its hash), and
+// tells an open editor when to ask for a fresh trace (TmuxAppTraceRequest).
 type AppInfo struct {
 	Key   string `json:"key"`
 	Label string `json:"label"`
+	Gen   uint64 `json:"gen,omitempty"`
 }
 
 // Rule is one recognition rule: a regular expression (RE2) on the argv joined by
@@ -27,6 +32,11 @@ type Rule struct {
 	Match string `json:"match"`
 	Key   string `json:"key"`
 	Label string `json:"label,omitempty"`
+	// Ref names the pattern in the editor's terms (layer, application key, index) for
+	// the trace; Draft marks a pattern the person is still typing: compiled leniently
+	// by Trace (a bad one is reported, not refused). Neither is ever written out.
+	Ref   *RuleRef `json:"-"`
+	Draft bool     `json:"-"`
 	re    *regexp.Regexp
 }
 
@@ -71,34 +81,11 @@ func CompileRules(in []Rule) ([]Rule, error) {
 // level of unwrapping (the person's server rules first, then any rules the caller
 // passes after them), then the built-in recognition. At most four levels of
 // wrappers are unwrapped; what is left is the default (the program's basename).
+//
+// It is the result of Trace (apptrace.go): one code path, so what the editor's trace
+// shows is what recognition does.
 func AppKey(argv []string, rules []Rule) AppInfo {
-	cur := stripEnv(argv)
-	for depth := 0; ; depth++ {
-		if len(cur) == 0 {
-			return AppInfo{Key: "shell", Label: "shell"}
-		}
-		joined := strings.Join(cur, " ")
-		for _, r := range rules {
-			if r.re != nil && r.re.MatchString(joined) {
-				label := r.Label
-				if label == "" {
-					label = r.Key
-				}
-				return AppInfo{Key: r.Key, Label: label}
-			}
-		}
-		if depth >= maxUnwrap {
-			return plainApp(progName(cur[0]))
-		}
-		res, next := unwrapStep(cur)
-		if res != nil {
-			return *res
-		}
-		if len(stripEnv(next)) == 0 {
-			return plainApp(progName(cur[0])) // a wrapper with nothing wrapped
-		}
-		cur = stripEnv(next)
-	}
+	return Trace(argv, rules).Result.Info()
 }
 
 var shellNames = map[string]bool{"bash": true, "zsh": true, "sh": true, "fish": true, "dash": true,
