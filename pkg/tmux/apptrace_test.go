@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 )
 
 // appKeyBefore is AppKey as it was before the trace (item 195), kept here so the rewrite
@@ -142,5 +143,48 @@ func TestTraceCutsLongLines(t *testing.T) {
 	n := len([]rune(l.Line))
 	if s := l.Tried[0].Span; s[0] != 4 || s[1] != n {
 		t.Errorf("span %v, cut line runes %d", s, n)
+	}
+}
+
+// Argv reads fresh every time and leaves the recognition cache alone; Gen rises only
+// when the command line changes.
+func TestAppProbeArgvFreshAndGen(t *testing.T) {
+	root := t.TempDir()
+	writeProc(t, root, 100, 100, 300, "zsh", "-zsh")
+	writeProc(t, root, 300, 300, 300, "vim", "vim", "a")
+	ap := &AppProbe{probe: fgProbe{procRoot: root}, now: time.Now, recheck: time.Hour}
+	pane := Pane{ID: "%1", PID: 100, TTY: "/dev/pts/3", Command: "vim"}
+	first := ap.Recognise(pane, nil, 1)
+	if first.Gen != 1 {
+		t.Fatalf("gen %d", first.Gen)
+	}
+	probes, info := ap.probes, ap.info
+	a, src := ap.Argv(pane)
+	if src != "proc" || strings.Join(a, " ") != "vim a" {
+		t.Errorf("argv %q %s", a, src)
+	}
+	// The argv changes under the same foreground group: Argv sees it at once, the cache does not.
+	writeProc(t, root, 300, 300, 300, "vim", "vim", "b")
+	if a, _ := ap.Argv(pane); strings.Join(a, " ") != "vim b" {
+		t.Errorf("not fresh: %q", a)
+	}
+	if ap.probes != probes || ap.info != info {
+		t.Error("Argv touched the cache")
+	}
+	// Same line again (a rules change re-probes): same gen. A new line: gen rises.
+	if g := ap.Recognise(pane, nil, 2).Gen; g != 2 {
+		t.Errorf("new line: gen %d", g) // "vim b" differs from "vim a"
+	}
+	if g := ap.Recognise(pane, nil, 3).Gen; g != 2 {
+		t.Errorf("same line: gen %d", g)
+	}
+	// ps, then the name.
+	ps := &AppProbe{probe: fgProbe{ps: func(string) (string, error) { return " 9 9 9 htop -d 5\n", nil }}}
+	if a, src := ps.Argv(Pane{TTY: "/dev/ttys1", Command: "htop"}); src != "ps" || a[0] != "htop" {
+		t.Errorf("ps: %q %s", a, src)
+	}
+	none := &AppProbe{probe: fgProbe{procRoot: t.TempDir()}}
+	if a, src := none.Argv(Pane{PID: 5, Command: "less"}); src != "name" || len(a) != 1 || a[0] != "less" {
+		t.Errorf("name: %q %s", a, src)
 	}
 }

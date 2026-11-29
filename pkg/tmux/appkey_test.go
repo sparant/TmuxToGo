@@ -378,7 +378,7 @@ func TestLayoutNeverCarriesArgv(t *testing.T) {
 	if strings.Contains(string(blob), secretMarker) {
 		t.Errorf("layout JSON holds the secret: %s", blob)
 	}
-	if !strings.Contains(string(blob), `"activePaneApp":{"key":"mysql","label":"mysql"}`) {
+	if !strings.Contains(string(blob), `"activePaneApp":{"key":"mysql","label":"mysql","gen":1}`) {
 		t.Errorf("no activePaneApp in %s", blob)
 	}
 	if strings.Contains(string(blob), "pane_pid") || strings.Contains(string(blob), "/dev/pts") {
