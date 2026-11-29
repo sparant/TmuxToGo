@@ -21,13 +21,13 @@ test('onclose arms no timer and reports to the recovery', () => {
   const body = unit.slice(i, j);
   assert.ok(!/setTimeout/.test(body), 'no timer in onclose');
   assert.match(body, /onRecovery\('closed'/);
-  assert.match(body, /isDriven\(\)/, 'driven pages keep the host owning recovery');
+  assert.match(body, /standsDown\(\)/, 'driven and launcher-owned pages keep the host or launcher owning recovery');
 });
 
 test('a driven page never feeds the recovery', () => {
-  assert.match(mgr, /_recoveryEvent\(kind, u\) \{\s*if \(isDriven\(\)/);
+  assert.match(mgr, /_recoveryEvent\(kind, u\) \{\s*if \(standsDown\(\)/);
   assert.match(mgr, /reconnectAll\(\) \{\s*if \(isDriven\(\)\) return;/);
-  assert.match(mgr, /const rec = \(\) => \(isDriven\(\) \? null : this\._recovery\)/);
+  assert.match(mgr, /const rec = \(\) => \(standsDown\(\) \? null : this\._recovery\)/);
 });
 
 test('page events feed the recovery once per page, focus does not', () => {

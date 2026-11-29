@@ -219,3 +219,17 @@ test('words: attempt k of N with the time to the next try', () => {
   assert.match(w.body, /next try in 2 s/);
   assert.equal(recoveryWords({ phase: 'live' }), null);
 });
+
+test('launcher handover: forgotten while launcher-owned, handed back down, attempt 1 starts at once', () => {
+  const reopened = [];
+  const r = createPageRecovery({ reopen: (us) => reopened.push(...us) });
+  const u = {};
+  r.socketClosed(u, 1000); r.socketOpened(u, 1100);          // an earlier success
+  r.forget(u, 2000);                                          // launcher took over (nothing down)
+  r.socketClosed(u, 5000); r.forget(u, 5001);                 // closed while launcher-owned, forgotten
+  assert.equal(r.state().phase, 'live');
+  r.socketClosed(u, 90000);                                   // launcher socket ended: handed back
+  assert.equal(r.state().phase, 'trying');
+  assert.equal(r.state().attempt, 1);
+  assert.deepEqual(reopened.slice(-1), [u]);
+});

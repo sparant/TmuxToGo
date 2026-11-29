@@ -34,6 +34,7 @@ import { stateStore } from '../state-store.js';
 import { settings } from '../settings-registry.js';
 import { viewProfile } from '../view-profile.js';
 import { recoveryWords } from '../page-recovery.js';
+import { currentLauncher } from '../launcher-boot.js';
 import { workClass, workLabel, workTip, workBadgeTip, workBadge, workBadgeModes, nextBadgeMode } from '../stoplight.js';
 import { ALERT_CSS, alertClass, alertTip } from '../alert-flash.js';
 import { GLOW_CSS, SOURCE, glows } from '../preview-glow.js';
@@ -492,6 +493,7 @@ class WebtmuxToolbar extends LitElement {
     linkRetrying: { type: Boolean },
     // The page's recovery state (page-recovery.js): { phase, attempt, max, nextAt, ... }, for the words.
     recovery: { type: Object },
+    ladder: { type: Object },
     retryingRegions: { type: Number },
     // The spinner's THIRD job: it is the button that opens the link menu — the
     // connection in longhand, and the tmux settings that have nowhere else to live.
@@ -5011,6 +5013,9 @@ class WebtmuxToolbar extends LitElement {
     // While the page recovers on its own it says which attempt, and when the next is
     // (page-recovery.js recoveryWords); when it has given up it says so.
     const words = recoveryWords(this.recovery, Date.now());
+    // Through the desktop launcher its ladder's state is the one to show (launcher-link.js).
+    const lw = this.ladder && kind !== 'live' && kind !== 'slow' ? (currentLauncher()?.words() || null) : null;
+    if (lw) return { kind, head: lw.head, body: lw.body };
     if (kind === 'reconnecting') {
       const first = !(this.lostRegions || 0);
       const body = this._retryTip();

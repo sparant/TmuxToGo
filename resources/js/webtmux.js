@@ -5,6 +5,7 @@
 import { SplitManager } from './split-manager.js';
 import { installKeyboardFollow } from './keyboard-follow.js';
 import { installHostBridge } from './host-bridge.js';
+import { installLauncher } from './launcher-boot.js';
 import { settings } from './settings-registry.js';
 import { copyBuffers } from './copy-buffer-store.js';
 import { hostInput } from './host-input.js';
@@ -75,4 +76,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   // manager, host or no host (the bridge attaches it again, with the panel region).
   settings.attach({ manager: window.splitManager, clipboard: copyBuffers });
   hostBridge?.attach(window.splitManager);
+  // Through webtmux-launch the launcher's ladder may own recovery (launcher-link.js); probes once.
+  installLauncher({ manager: window.splitManager, hosted: !!hostBridge });
 });

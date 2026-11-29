@@ -46,7 +46,8 @@ import { TerminalUnit, MSG } from './terminal-unit.js';
 import { CaptureCache } from './capture-cache.js';
 import { linkSummary } from './link-status.js';
 import { createPageRecovery, recoveryWords, PAUSED, TRYING, WAITING } from './page-recovery.js';
-import { isDriven } from './link-driven.js';
+import { isDriven, isLauncherOwned, standsDown } from './link-driven.js';
+import { currentLauncher } from './launcher-boot.js';
 import { HoverPreview } from './hover-preview.js';
 import { WorkAlerts, AlertsPersistence, hiddenAlerts, alertOf } from './work-alerts.js';
 import {
@@ -6302,8 +6303,10 @@ export class SplitManager {
   }
 
   _recoveryEvent(kind, u) {
-    if (isDriven() || !this._recovery) return;
+    if (standsDown() || !this._recovery) return;
     const now = Date.now();
+    // A page-mode attempt that opens a socket is a named event that may find a launcher.
+    if (kind === 'opened' && this._recovery.state().phase !== 'live') currentLauncher()?.pageSocketOpened();
     switch (kind) {
       case 'closed': this._recovery.socketClosed(u, now); break;
       case 'mute': this._recovery.socketMute(u, now); break;
@@ -6317,6 +6320,7 @@ export class SplitManager {
   // Is this region being retried (for its colour)? While the recovery tries or waits, yes;
   // paused only because the tab is hidden counts as retrying too (it restarts on show).
   recoveryRetrying(u) {
+    if (isLauncherOwned()) return !!currentLauncher()?.words()?.retrying;
     if (!this._recovery || isDriven()) return false;
     const st = this._recovery.state();
     if (st.phase === TRYING || st.phase === WAITING) return true;
@@ -6337,8 +6341,35 @@ export class SplitManager {
   // socket is asked (a silent one is judged mute and reopened).
   reconnectAll() {
     if (isDriven()) return;
+    if (isLauncherOwned()) {   // the launcher's ladder owns it: ask for a run at once
+      currentLauncher()?.retry();
+      return;
+    }
     for (const u of this.units) u.probeOpen?.();
     this._recovery?.retry(Date.now());
+    this._refreshConnection();
+  }
+
+  // The owner of recovery changed (launcher-link.js): `launcher` — the page's own recovery stands
+  // down and forgets what it was retrying; `page` — the launcher socket ended, so anything down
+  // is the page's to bring back, now.
+  _launcherOwner(owner) {
+    const now = Date.now();
+    if (owner === 'launcher') {
+      for (const u of this.units) this._recovery?.forget(u, now);
+    } else {
+      for (const u of this.units) if (!u.destroyed && !u.isConnected()) this._recovery?.socketClosed(u, now);
+    }
+    this._launcherChanged();
+  }
+
+  // The ladder's state changed (a `state` message) or the owner did: draw it.
+  _launcherChanged() {
+    const l = currentLauncher();
+    const w = isLauncherOwned() ? l?.words() : null;
+    if (this.toolbar) this.toolbar.ladder = w || null;
+    const primary = this.units.find((u) => u.primary);
+    if (w && primary) primary.showRecoveryWords?.(w.stopped ? w.head : w.body);
     this._refreshConnection();
   }
 
@@ -6360,7 +6391,7 @@ export class SplitManager {
   // scheduled beat, which is exactly the delay you saw.
   _watchPageLiveness() {
     const wake = () => { for (const u of this.units) u.noteWake?.(); };
-    const rec = () => (isDriven() ? null : this._recovery);
+    const rec = () => (standsDown() ? null : this._recovery);
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') { this._beginViewReturn(); wake(); this.repairViews(); rec()?.visible(Date.now()); }
       else { for (const u of this.units) u.noteHidden?.(); rec()?.hidden(Date.now()); }
