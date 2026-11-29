@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -130,7 +131,7 @@ func TestHTTPFrontKeepAliveMixesLauncherAndWebtmux(t *testing.T) {
 	}
 	defer c.Close()
 	br := bufio.NewReader(c)
-	host := "Host: 127.0.0.1:8090\r\n"
+	host := "Host: " + addr + "\r\n"
 
 	steps := []struct{ raw, want string }{
 		{"GET /index.html HTTP/1.1\r\n" + host + "\r\n", "webtmux GET /index.html 0"},
@@ -159,8 +160,8 @@ func TestHTTPFrontKeepAliveMixesLauncherAndWebtmux(t *testing.T) {
 		t.Fatalf("webtmux saw %d connections for one browser connection, want 1", n)
 	}
 	want := []string{
-		"GET /index.html 127.0.0.1:8090", "GET /js/a.js?v=1%2F2 127.0.0.1:8090",
-		"POST /api 127.0.0.1:8090", "GET /last 127.0.0.1:8090",
+		"GET /index.html " + addr, "GET /js/a.js?v=1%2F2 " + addr,
+		"POST /api " + addr, "GET /last " + addr,
 	}
 	if got := u.requests(); strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("webtmux saw %q, want %q", got, want)
@@ -183,7 +184,7 @@ func TestHTTPFrontKnocksOnlyForWebtmux(t *testing.T) {
 	c, _ = net.Dial("tcp", addr)
 	defer c.Close()
 	br := bufio.NewReader(c)
-	roundTrip(t, c, br, "GET /_launcher/services HTTP/1.1\r\nHost: x\r\n\r\n")
+	roundTrip(t, c, br, "GET /_launcher/services HTTP/1.1\r\nHost: "+addr+"\r\n\r\n")
 	if len(s.kick) != 0 || u.conns.Load() != 0 {
 		t.Fatalf("knocks %d, webtmux connections %d before any webtmux request", len(s.kick), u.conns.Load())
 	}
@@ -417,9 +418,10 @@ func oneShotUpstream(t *testing.T) (port int, accepts, reqs *atomic.Int32) {
 	return l.Addr().(*net.TCPAddr).Port, accepts, reqs
 }
 
-// A bodyless POST on an upstream that died while idle is not sent again (it
-// could act twice): the browser connection closes with no answer.
-func TestHTTPFrontDoesNotReplayAPost(t *testing.T) {
+// An upstream connection that hangs up while idle hangs up the browser's
+// connection too (a half-close, as the byte pipe did): the browser's own retry
+// then opens a fresh connection, and nothing is ever sent twice by the front.
+func TestHTTPFrontPassesAnIdleUpstreamsHangUpOn(t *testing.T) {
 	port, accepts, reqs := oneShotUpstream(t)
 	s := &supervisor{}
 	s.cur.Store(&liveAttempt{dialTo(port)})
@@ -433,46 +435,50 @@ func TestHTTPFrontDoesNotReplayAPost(t *testing.T) {
 	if _, b := roundTrip(t, c, br, "GET /one HTTP/1.1\r\nHost: x\r\n\r\n"); b != "conn 1 /one" {
 		t.Fatalf("first: %q", b)
 	}
-	time.Sleep(100 * time.Millisecond) // the upstream's close lands
 	_ = c.SetDeadline(time.Now().Add(5 * time.Second))
-	io.WriteString(c, "POST /act HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\n\r\n")
-	if resp, err := http.ReadResponse(br, nil); err == nil {
-		t.Fatalf("a POST on a dead upstream got an answer: %d", resp.StatusCode)
+	if _, err := br.ReadByte(); !errors.Is(err, io.EOF) {
+		t.Fatalf("the browser did not see webtmux's hang-up: %v", err)
 	}
+	c.Close()
 	waitFor(t, func() bool { return ended.Load() == 1 })
 	if a, r := accepts.Load(), reqs.Load(); a != 1 || r != 1 {
-		t.Fatalf("the POST was sent again: %d upstream connections, %d requests read", a, r)
+		t.Fatalf("%d upstream connections, %d requests read, want 1 and 1", a, r)
 	}
 }
 
-// An upstream connection that died while idle is replaced: the next GET (no
-// body) is sent again on a fresh one and answered.
-func TestHTTPFrontReplaysOnADeadIdleUpstream(t *testing.T) {
+// Every byte webtmux gets is the browser's: header case, order, a missing
+// Host, odd spacing and chunk extensions are passed on untouched, and so is
+// every byte back.
+func TestHTTPFrontPassesWebtmuxBytesUnchanged(t *testing.T) {
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer l.Close()
-	var accepts atomic.Int32
+	got := make(chan []byte, 1)
+	answer := "HTTP/1.1 200 OK\r\nx-odd-case:  1\r\nContent-Length: 2\r\n\r\nok"
+	reqs := "GET /a HTTP/1.1\r\nhost: 127.0.0.1\r\nX-lower:   spaced \r\n\r\n" +
+		"POST /b HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n3;ext=1\r\nabc\r\n0\r\nTrailer-X: y\r\n\r\n"
 	go func() {
-		for {
-			c, err := l.Accept()
-			if err != nil {
-				return
-			}
-			n := accepts.Add(1)
-			go func() { // answers one request per connection, then hangs up without saying so
-				defer c.Close()
-				req, err := http.ReadRequest(bufio.NewReader(c))
-				if err != nil {
-					return
-				}
-				body := fmt.Sprintf("conn %d %s", n, req.URL.Path)
-				fmt.Fprintf(c, "HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n%s", len(body), body)
-			}()
+		c, err := l.Accept()
+		if err != nil {
+			return
 		}
+		defer c.Close()
+		var all []byte
+		buf := make([]byte, 4096)
+		for len(all) < len(reqs) {
+			n, err := c.Read(buf)
+			all = append(all, buf[:n]...)
+			if err != nil {
+				break
+			}
+		}
+		io.WriteString(c, answer)
+		io.WriteString(c, answer)
+		got <- all
 	}()
-	s := &supervisor{}
+	s := &supervisor{kick: make(chan struct{}, 8)}
 	s.cur.Store(&liveAttempt{dialTo(l.Addr().(*net.TCPAddr).Port)})
 	addr, _ := startHTTPFront(t, s)
 	c, err := net.Dial("tcp", addr)
@@ -480,13 +486,72 @@ func TestHTTPFrontReplaysOnADeadIdleUpstream(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	br := bufio.NewReader(c)
-	if _, b := roundTrip(t, c, br, "GET /one HTTP/1.1\r\nHost: x\r\n\r\n"); b != "conn 1 /one" {
-		t.Fatalf("first: %q", b)
+	_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+	io.WriteString(c, reqs)
+	back := make([]byte, 2*len(answer))
+	if _, err := io.ReadFull(c, back); err != nil || string(back) != answer+answer {
+		t.Fatalf("back %q %v", back, err)
 	}
-	time.Sleep(100 * time.Millisecond) // the upstream's close lands
-	if _, b := roundTrip(t, c, br, "GET /two HTTP/1.1\r\nHost: x\r\n\r\n"); b != "conn 2 /two" {
-		t.Fatalf("second: %q", b)
+	if b := <-got; string(b) != reqs {
+		t.Fatalf("webtmux got %q, want %q", b, reqs)
+	}
+}
+
+// The launcher answers only requests that name it on 127.0.0.1 or localhost
+// at the front's port (DNS rebinding), and, when it has a page socket token,
+// carry it; a refused request is a 403 that never reaches webtmux.
+func TestHTTPFrontLauncherChecksHostAndSignIn(t *testing.T) {
+	u := newUpstream(t, func(w http.ResponseWriter, r *http.Request) {})
+	s, addr, _ := frontFor(t, u)
+	s.pages = &pageHub{token: testPageToken}
+	_, port, _ := net.SplitHostPort(addr)
+	cases := []struct {
+		raw  string
+		want int
+	}{
+		{"GET /_launcher/services HTTP/1.1\r\nHost: evil.example:" + port + "\r\n\r\n", 403},
+		{"GET /_launcher/services HTTP/1.1\r\nHost: 127.0.0.1:1\r\n\r\n", 403},
+		{"GET /_launcher/services HTTP/1.1\r\nHost: " + addr + "\r\n\r\n", 403},
+		{"GET /_launcher/services?t=wrong HTTP/1.1\r\nHost: " + addr + "\r\n\r\n", 403},
+		{"GET /_launcher/services?t=" + testPageToken + " HTTP/1.1\r\nHost: " + addr + "\r\n\r\n", 200},
+		{"GET /_launcher/services HTTP/1.1\r\nHost: localhost:" + port + "\r\nX-Webtmux-Launch-Token: " + testPageToken + "\r\n\r\n", 200},
+	}
+	c, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	br := bufio.NewReader(c)
+	for i, tc := range cases {
+		if resp, body := roundTrip(t, c, br, tc.raw); resp.StatusCode != tc.want {
+			t.Fatalf("case %d: %d %q, want %d", i, resp.StatusCode, body, tc.want)
+		}
+	}
+	if n := u.conns.Load(); n != 0 {
+		t.Fatalf("webtmux saw %d connections", n)
+	}
+}
+
+func TestJudgeHead(t *testing.T) {
+	for in, want := range map[string]headVerdict{
+		"G":                     verdictMore,
+		"GET":                   verdictMore,
+		"GET /":                 verdictMore,
+		"GET /_launch":          verdictMore,
+		"GET /_launcher":        verdictMore,
+		"GET /_launcher/":       verdictLauncher,
+		"GET /_launcher?x":      verdictLauncher,
+		"GET /_launcher ":       verdictLauncher,
+		"GET /_launchers":       verdictWebtmux,
+		"GET /t":                verdictWebtmux,
+		"GET /tmux/x/__lau":     verdictWebtmux,
+		"POST /_launcher/x":     verdictLauncher,
+		"GETGETGETGETGETGETGET": verdictWebtmux,
+		"GET\r\n":               verdictWebtmux,
+	} {
+		if got := judgeHead([]byte(in)); got != want {
+			t.Errorf("judgeHead(%q) = %d, want %d", in, got, want)
+		}
 	}
 }
 

@@ -1,64 +1,55 @@
 package launch
 
-// The front speaks HTTP (item 106).
+// The front answers the launcher's own requests (item 106).
 //
 // The page asks the launcher things — is there a launcher, which services does
 // it carry (/_launcher/services, /_launcher/services/detect) — on whatever
 // connection the browser picks, and browsers keep connections alive: the
 // question can be the tenth request of a connection that began as webtmux
-// traffic. A byte pipe could only answer a connection's first request. So each
-// browser connection is read request by request:
+// traffic. So a connection the front passes on (route: routePipe) is followed
+// request by request, while its bytes still reach webtmux exactly as they came:
 //
-//   - a request for /_launcher/... is answered here, on that connection, which
-//     stays open for the next request;
-//   - any other request goes to webtmux over this browser connection's own
-//     upstream connection (dialled on its first such request, held up to
-//     frontHold while the tunnel comes back, as before), and its response
-//     comes back the same way;
-//   - a response 101 Switching Protocols (the WebSocket handshake) turns the
-//     connection into the byte pipe it always was, both ways, until either
-//     side closes.
+//   - each request head is judged as it arrives. As soon as its first bytes
+//     cannot start `<method> /_launcher`, it is webtmux's: the connection's one
+//     upstream connection is dialled (once, knocking, held up to frontHold as
+//     before) and the head is passed on byte for byte as it is read, even a
+//     line that stops short. Its body follows byte for byte, framed by its own
+//     Content-Length or chunks (copied raw, chunk lines included);
+//   - a /_launcher/ request is read whole and answered here, on the browser
+//     connection, which stays open for the next request; nothing of it
+//     reaches webtmux;
+//   - a request that asks for an upgrade (the WebSocket handshake), a head
+//     this cannot parse, or one over maxRequestHead turns the rest of the
+//     connection, browser to webtmux, into the byte pipe it always was;
+//   - webtmux's side is a plain byte copy back to the browser, untouched and
+//     unparsed, ended as the pipe ended it (a half-close passed on).
 //
-// Why a loop over net/http's parsers and not httputil.ReverseProxy:
-// ReverseProxy needs an http.Server in front and an http.Transport behind. The
-// Transport pools upstream connections across browser connections and dials
-// on its own schedule; the launcher relies on one upstream connection per
-// browser connection (the traffic report's per-connection parsers and ids, the
-// hold while the tunnel comes back, the knock that health-checks the forward,
-// a browser's close reaching webtmux as a close). The Server rewrites what it
-// relays (its own Date, re-chunking, 400s and timeouts of its own) and answers
-// the WebSocket handshake through Hijack. Restoring the one-to-one mapping
-// would take a Transport per connection, more machinery than this loop. The
-// parsing and framing are still the standard library's: http.ReadRequest,
-// Request.Write, http.ReadResponse, Response.Write. Nothing here splits HTTP
-// by hand.
+// Browsers send the next request on a connection only once the previous
+// response has arrived (they do not pipeline), so a launcher answer never
+// lands inside a webtmux response; the two writers to the browser are
+// serialised (wmu) all the same.
 //
-// What is kept from the byte pipe: Host, Origin, cookies and the request
-// target reach webtmux as the browser sent them (the target byte for byte);
-// the launcher acts on a connection only after its first byte (the ladder's
-// listener check connects and closes without one); the first request for
-// webtmux knocks (kickNow), a /_launcher/ request does not; the traffic report
-// counts webtmux's requests and responses only; a browser's half-close reaches
-// webtmux as a half-close. A connection whose first bytes are not an HTTP/1
-// request line is piped as before.
-//
-// What the parsers normalise: header names are canonicalised (Sec-Websocket-Key),
-// framing headers are rewritten by Response.Write/Request.Write (a POST's
-// empty answer may gain Content-Length: 0), and an Expect: 100-continue is
-// answered here (no browser sends one; curl does).
+// What is kept from the byte pipe: every byte webtmux gets or sends is the
+// browser's or its own, unchanged (Host, Origin, cookies, header case,
+// framing); the launcher acts on a connection only after its first byte (the
+// ladder's listener check connects and closes without one); the first request
+// for webtmux knocks (kickNow), a /_launcher/ request does not; the traffic
+// report counts webtmux's bytes only; a close on either side reaches the other
+// as a half-close. A connection whose first bytes are not an HTTP/1 request
+// line is piped as before.
 
 import (
 	"bufio"
-	"crypto/subtle"
 	"bytes"
 	"context"
+	"crypto/subtle"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
+	"net/http/httputil"
 	"strconv"
 	"strings"
 	"sync"
@@ -67,6 +58,8 @@ import (
 const (
 	// launcherPrefix is the launcher's own path space on the front.
 	launcherPrefix = "/_launcher/"
+	// launcherTarget is what a launcher request's target starts with.
+	launcherTarget = "/_launcher"
 	// presencePath answers {"launcher":true}: the page's "is there a launcher".
 	presencePath = launcherPrefix
 	// maxRequestHead bounds one request head (net/http's default is 1 MiB).
@@ -74,11 +67,13 @@ const (
 	// maxLauncherBody is the most of a /_launcher/ request body read and
 	// dropped to keep the connection; more, and the connection closes.
 	maxLauncherBody = 64 << 10
+	// maxMethod bounds a request method token.
+	maxMethod = 20
 )
 
 // launcherPath says whether p is the launcher's own.
 func launcherPath(p string) bool {
-	return p == "/_launcher" || strings.HasPrefix(p, launcherPrefix)
+	return p == launcherTarget || strings.HasPrefix(p, launcherPrefix)
 }
 
 // looksLikeHTTP says whether head (the first bytes read) can start an HTTP/1
@@ -92,11 +87,44 @@ func looksLikeHTTP(head []byte) bool {
 		switch {
 		case b == ' ':
 			return i > 0
-		case b < 'A' || b > 'Z' || i >= 20:
+		case b < 'A' || b > 'Z' || i >= maxMethod:
 			return false
 		}
 	}
 	return len(head) > 0
+}
+
+// headVerdict is whose a request is, judged from its first bytes.
+type headVerdict int
+
+const (
+	verdictMore     headVerdict = iota // could still be either
+	verdictWebtmux                     // cannot be the launcher's
+	verdictLauncher                    // `<method> /_launcher` then `/`, `?` or a space
+)
+
+// judgeHead judges a request head read so far (leading blank lines dropped).
+func judgeHead(b []byte) headVerdict {
+	sp := bytes.IndexByte(b, ' ')
+	if sp < 0 {
+		if len(b) > maxMethod || bytes.ContainsAny(b, "\r\n") {
+			return verdictWebtmux
+		}
+		return verdictMore
+	}
+	t := b[sp+1:]
+	n := min(len(t), len(launcherTarget))
+	if string(t[:n]) != launcherTarget[:n] {
+		return verdictWebtmux
+	}
+	if len(t) <= len(launcherTarget) {
+		return verdictMore
+	}
+	switch t[len(launcherTarget)] {
+	case '/', '?', ' ':
+		return verdictLauncher
+	}
+	return verdictWebtmux
 }
 
 // launcherHandler answers /_launcher/...: presence here, the rest by
@@ -150,111 +178,6 @@ func launcherAllowed(r *http.Request, port int, token string) string {
 	return ""
 }
 
-// headLimit is an io.Reader under the browser's bufio.Reader that bounds a
-// request head and nothing else (net/http's server does the same).
-type headLimit struct {
-	r      io.Reader
-	n      int64
-	capped bool
-}
-
-func (l *headLimit) Read(p []byte) (int, error) {
-	if !l.capped {
-		return l.r.Read(p)
-	}
-	if l.n <= 0 {
-		return 0, errHeadTooBig
-	}
-	if int64(len(p)) > l.n {
-		p = p[:l.n]
-	}
-	n, err := l.r.Read(p)
-	l.n -= int64(n)
-	return n, err
-}
-
-var errHeadTooBig = errors.New("request head too big")
-
-// frontSession is one browser connection through the HTTP front.
-type frontSession struct {
-	s   *supervisor
-	ctx context.Context
-	c   net.Conn
-	lim *headLimit
-	br  *bufio.Reader // the browser's bytes
-	raw *bufio.Writer // to the browser, not counted (the launcher's answers)
-	cw  *bufio.Writer // to the browser, counted as webtmux's
-	h   http.Handler
-
-	counted *trafficConn
-	up      net.Conn
-	upBr    *bufio.Reader
-	upW     *bufio.Writer // to webtmux, counted as the browser's
-	upRead  countingReader
-	served  int // responses read on up
-}
-
-// countingReader counts what it reads.
-type countingReader struct {
-	r io.Reader
-	n int64
-}
-
-func (c *countingReader) Read(p []byte) (int, error) {
-	n, err := c.r.Read(p)
-	c.n += int64(n)
-	return n, err
-}
-
-// serveBrowser serves browser connection c, whose first bytes head were read.
-func (s *supervisor) serveBrowser(ctx context.Context, c net.Conn, head []byte) {
-	if !looksLikeHTTP(head) {
-		s.kickNow()
-		s.pipeFront(ctx, &prefixedConn{Conn: c, pre: head})
-		return
-	}
-	defer c.Close()
-	lim := &headLimit{r: &prefixedConn{Conn: c, pre: head}}
-	f := &frontSession{
-		s: s, ctx: ctx, c: c, lim: lim,
-		br:  bufio.NewReaderSize(lim, 32<<10),
-		raw: bufio.NewWriterSize(c, 32<<10),
-		h:   s.launcherHandler(frontPort(c)),
-	}
-	f.counted = s.traffic.newConn()
-	f.cw = bufio.NewWriterSize(trafficWriter{c, &s.traffic, f.counted, false}, 32<<10)
-	defer f.dropUp()
-	stop := context.AfterFunc(ctx, func() { c.Close() })
-	defer stop()
-	for {
-		lim.capped, lim.n = true, maxRequestHead
-		req, err := http.ReadRequest(f.br)
-		lim.capped = false
-		if err != nil {
-			if !errors.Is(err, io.EOF) && !isNetErr(err) {
-				// Bytes it cannot follow on a live connection: say so and close.
-				code := http.StatusBadRequest
-				if errors.Is(err, errHeadTooBig) {
-					code = http.StatusRequestHeaderFieldsTooLarge
-				}
-				fmt.Fprintf(f.raw, "HTTP/1.1 %d %s\r\nConnection: close\r\nContent-Length: 0\r\n\r\n", code, http.StatusText(code))
-				_ = f.raw.Flush()
-			}
-			return
-		}
-		req = req.WithContext(ctx)
-		var keep bool
-		if launcherPath(req.URL.Path) {
-			keep = f.answerLauncher(req)
-		} else {
-			keep = f.proxy(req)
-		}
-		if !keep {
-			return
-		}
-	}
-}
-
 // frontPort is the port c reached (the front's), 0 when unknown.
 func frontPort(c net.Conn) int {
 	if a, ok := c.LocalAddr().(*net.TCPAddr); ok {
@@ -263,256 +186,398 @@ func frontPort(c net.Conn) int {
 	return 0
 }
 
-func isNetErr(err error) bool {
-	var ne net.Error
-	return errors.As(err, &ne) || errors.Is(err, net.ErrClosed) || errors.Is(err, io.ErrUnexpectedEOF)
+// frontSession is one browser connection through the front.
+type frontSession struct {
+	s   *supervisor
+	ctx context.Context
+	c   net.Conn
+	br  *bufio.Reader // the browser's bytes
+	h   http.Handler  // the launcher's answers
+
+	wmu sync.Mutex // writes to the browser: launcher answers and webtmux's copy
+
+	upMu    sync.Mutex // guards up against the context's closer
+	up      net.Conn
+	upW     *bufio.Writer // to webtmux, counted as the browser's
+	upDone  chan struct{} // closed once webtmux's side has ended
+	counted *trafficConn
 }
 
-// continue100 answers an Expect: 100-continue itself and drops the header, so
-// neither side waits for the other.
-func (f *frontSession) continue100(req *http.Request, w *bufio.Writer) {
-	if !strings.EqualFold(req.Header.Get("Expect"), "100-continue") {
+// step is what follows one request.
+type step int
+
+const (
+	stepNext  step = iota // read the next request
+	stepEnded             // the browser ended its side: pass it on, let webtmux finish
+	stepAbort             // close both sides now
+)
+
+// serveBrowser serves browser connection c, whose first bytes head were read.
+func (s *supervisor) serveBrowser(ctx context.Context, c net.Conn, head []byte) {
+	if !looksLikeHTTP(head) {
+		s.kickNow()
+		s.pipeFront(ctx, &prefixedConn{Conn: c, pre: head})
 		return
 	}
-	req.Header.Del("Expect")
-	if req.Body != http.NoBody {
-		_, _ = io.WriteString(w, "HTTP/1.1 100 Continue\r\n\r\n")
-		_ = w.Flush()
+	f := &frontSession{
+		s: s, ctx: ctx, c: c,
+		br: bufio.NewReaderSize(&prefixedConn{Conn: c, pre: head}, 32<<10),
+		h:  s.launcherHandler(frontPort(c)),
+	}
+	stop := context.AfterFunc(ctx, func() {
+		c.Close()
+		f.upMu.Lock()
+		if f.up != nil {
+			f.up.Close()
+		}
+		f.upMu.Unlock()
+	})
+	defer stop()
+	st := stepNext
+	for st == stepNext {
+		st = f.request()
+	}
+	f.finish(st)
+}
+
+// finish ends the connection: after the browser's end, webtmux gets a
+// half-close and its answer is let through to its end, as the pipe did.
+func (f *frontSession) finish(st step) {
+	if f.up == nil {
+		f.c.Close()
+		return
+	}
+	if st == stepEnded && f.upW.Flush() == nil {
+		halfClose(f.up)
+	} else {
+		f.c.Close()
+		f.up.Close()
+	}
+	<-f.upDone
+	f.c.Close()
+	f.up.Close()
+}
+
+// dial gets this connection its upstream connection to webtmux (once),
+// knocking first: the forward is health-checked, a backoff is cut short.
+func (f *frontSession) dial() bool {
+	if f.up != nil {
+		select {
+		case <-f.upDone:
+			return false // webtmux hung up; the browser was told by a half-close
+		default:
+			return true
+		}
+	}
+	f.s.kickNow()
+	up := f.s.dialForward(f.ctx)
+	if up == nil {
+		return false // the tunnel did not come back within frontHold
+	}
+	f.counted = f.s.traffic.newConn()
+	f.upW = bufio.NewWriterSize(trafficWriter{up, &f.s.traffic, f.counted, true}, 32<<10)
+	f.upDone = make(chan struct{})
+	f.upMu.Lock()
+	f.up = up
+	f.upMu.Unlock()
+	if f.ctx.Err() != nil {
+		up.Close()
+	}
+	go f.copyDown(up)
+	return true
+}
+
+// copyDown copies webtmux's bytes to the browser until webtmux ends its side,
+// which the browser then gets as a half-close.
+func (f *frontSession) copyDown(up net.Conn) {
+	defer close(f.upDone)
+	if _, err := io.Copy(trafficWriter{lockedWriter{f}, &f.s.traffic, f.counted, false}, up); err != nil {
+		f.c.Close()
+		up.Close()
+		return
+	}
+	f.wmu.Lock()
+	halfClose(f.c)
+	f.wmu.Unlock()
+}
+
+// lockedWriter writes to the browser under wmu.
+type lockedWriter struct{ f *frontSession }
+
+func (w lockedWriter) Write(p []byte) (int, error) {
+	w.f.wmu.Lock()
+	defer w.f.wmu.Unlock()
+	return w.f.c.Write(p)
+}
+
+// flushIfIdle sends what is buffered for webtmux before a read that would
+// wait for the browser, so nothing the browser sent sits in the buffer.
+func (f *frontSession) flushIfIdle() error {
+	if f.up != nil && f.br.Buffered() == 0 {
+		return f.upW.Flush()
+	}
+	return nil
+}
+
+// request reads one request and serves it.
+func (f *frontSession) request() step {
+	var head []byte
+	verdict := verdictMore
+	for {
+		if verdict == verdictWebtmux {
+			if f.flushIfIdle() != nil {
+				return stepAbort
+			}
+		}
+		b, err := f.br.ReadByte()
+		if err != nil {
+			if verdict == verdictWebtmux || (errors.Is(err, io.EOF) && len(bytes.TrimLeft(head, "\r\n")) == 0) {
+				return stepEnded
+			}
+			return stepAbort // a launcher request cut short
+		}
+		head = append(head, b)
+		if verdict == verdictWebtmux {
+			if f.upW.WriteByte(b) != nil {
+				return stepAbort
+			}
+		}
+		lead := bytes.TrimLeft(head, "\r\n")
+		if len(lead) == 0 {
+			continue // blank lines between requests
+		}
+		if verdict == verdictMore {
+			if verdict = judgeHead(lead); verdict == verdictWebtmux {
+				if !f.dial() {
+					return stepAbort
+				}
+				if _, err := f.upW.Write(head); err != nil {
+					return stepAbort
+				}
+			}
+		}
+		if bytes.HasSuffix(lead, []byte("\r\n\r\n")) || bytes.HasSuffix(lead, []byte("\n\n")) {
+			break
+		}
+		if len(head) > maxRequestHead {
+			if verdict == verdictWebtmux {
+				return f.pipeRest()
+			}
+			f.answerStatus(http.StatusRequestHeaderFieldsTooLarge)
+			return stepAbort
+		}
+	}
+	req, perr := http.ReadRequest(bufio.NewReader(bytes.NewReader(head)))
+	if verdict == verdictLauncher && perr == nil && launcherPath(req.URL.Path) {
+		return f.answerLauncher(req)
+	}
+	if verdict != verdictWebtmux { // a whole head held back: send it now
+		if verdict == verdictLauncher && perr != nil {
+			f.answerStatus(http.StatusBadRequest)
+			return stepAbort
+		}
+		if !f.dial() {
+			return stepAbort
+		}
+		if _, err := f.upW.Write(head); err != nil {
+			return stepAbort
+		}
+	}
+	switch {
+	case perr != nil, isUpgrade(req):
+		// Bytes webtmux judges itself, or a protocol change: a pipe from here.
+		return f.pipeRest()
+	case chunked(req.TransferEncoding):
+		if f.copyChunked() != nil {
+			return stepAbort
+		}
+	case req.ContentLength > 0:
+		if f.copyN(req.ContentLength) != nil {
+			return stepAbort
+		}
+	}
+	if f.upW.Flush() != nil {
+		return stepAbort
+	}
+	return stepNext
+}
+
+func isUpgrade(req *http.Request) bool {
+	if req.Header.Get("Upgrade") == "" {
+		return false
+	}
+	for _, v := range req.Header.Values("Connection") {
+		for _, t := range strings.Split(v, ",") {
+			if strings.EqualFold(strings.TrimSpace(t), "upgrade") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func chunked(te []string) bool {
+	return len(te) > 0 && strings.EqualFold(te[len(te)-1], "chunked")
+}
+
+// pipeRest passes the rest of the browser's bytes to webtmux as they come.
+func (f *frontSession) pipeRest() step {
+	if !f.dial() {
+		return stepAbort
+	}
+	buf := make([]byte, 32<<10)
+	for {
+		if f.flushIfIdle() != nil {
+			return stepAbort
+		}
+		n, err := f.br.Read(buf)
+		if n > 0 {
+			if _, werr := f.upW.Write(buf[:n]); werr != nil {
+				return stepAbort
+			}
+		}
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				return stepEnded
+			}
+			return stepAbort
+		}
 	}
 }
 
-// answerLauncher serves req with the launcher's handler and reports whether
-// the connection stays open.
-func (f *frontSession) answerLauncher(req *http.Request) bool {
-	f.continue100(req, f.raw)
+// copyN passes n body bytes to webtmux as they come.
+func (f *frontSession) copyN(n int64) error {
+	buf := make([]byte, 32<<10)
+	for n > 0 {
+		if err := f.flushIfIdle(); err != nil {
+			return err
+		}
+		m := int64(len(buf))
+		if m > n {
+			m = n
+		}
+		k, err := f.br.Read(buf[:m])
+		if k > 0 {
+			if _, werr := f.upW.Write(buf[:k]); werr != nil {
+				return werr
+			}
+			n -= int64(k)
+		}
+		if err != nil && n > 0 {
+			return err
+		}
+	}
+	return nil
+}
+
+// line reads one line of chunk framing (with its line end) as it came.
+func (f *frontSession) line() ([]byte, error) {
+	if err := f.flushIfIdle(); err != nil {
+		return nil, err
+	}
+	l, err := f.br.ReadSlice('\n')
+	if err != nil {
+		return nil, err
+	}
+	if _, err := f.upW.Write(l); err != nil {
+		return nil, err
+	}
+	return l, nil
+}
+
+// copyChunked passes a chunked body to webtmux byte for byte: each size line,
+// its data and line end, the last chunk and the trailers.
+func (f *frontSession) copyChunked() error {
+	for {
+		l, err := f.line()
+		if err != nil {
+			return err
+		}
+		sz := strings.TrimSpace(string(l))
+		if i := strings.IndexByte(sz, ';'); i >= 0 {
+			sz = strings.TrimSpace(sz[:i])
+		}
+		size, err := strconv.ParseInt(sz, 16, 64)
+		if err != nil || size < 0 {
+			return fmt.Errorf("bad chunk size %q", sz)
+		}
+		if size == 0 {
+			for { // trailers, up to the blank line
+				t, err := f.line()
+				if err != nil {
+					return err
+				}
+				if s := string(t); s == "\r\n" || s == "\n" {
+					return nil
+				}
+			}
+		}
+		if err := f.copyN(size); err != nil {
+			return err
+		}
+		if _, err := f.line(); err != nil { // the chunk's own line end
+			return err
+		}
+	}
+}
+
+// answerStatus answers a bodyless status and asks to close.
+func (f *frontSession) answerStatus(code int) {
+	f.wmu.Lock()
+	defer f.wmu.Unlock()
+	fmt.Fprintf(f.c, "HTTP/1.1 %d %s\r\nConnection: close\r\nContent-Length: 0\r\n\r\n", code, http.StatusText(code))
+}
+
+// answerLauncher serves req with the launcher's handler.
+func (f *frontSession) answerLauncher(req *http.Request) step {
+	req = req.WithContext(f.ctx)
+	if strings.EqualFold(req.Header.Get("Expect"), "100-continue") {
+		f.wmu.Lock()
+		_, err := io.WriteString(f.c, "HTTP/1.1 100 Continue\r\n\r\n")
+		f.wmu.Unlock()
+		if err != nil {
+			return stepAbort
+		}
+		req.Header.Del("Expect")
+	}
+	var body io.Reader = http.NoBody
+	switch {
+	case chunked(req.TransferEncoding):
+		body = httputil.NewChunkedReader(f.br)
+	case req.ContentLength > 0:
+		body = io.LimitReader(f.br, req.ContentLength)
+	}
+	// The body is read and dropped (the endpoints only GET), up to a bound, so
+	// the next request starts where it should.
+	n, err := io.CopyN(io.Discard, body, maxLauncherBody+1)
+	clean := n <= maxLauncherBody && (err == nil || errors.Is(err, io.EOF))
+	req.Body = http.NoBody
 	rec := httptest.NewRecorder()
 	f.h.ServeHTTP(rec, req)
-	// Read what is left of the body so the next request starts where it should.
-	n, _ := io.CopyN(io.Discard, req.Body, maxLauncherBody+1)
-	clean := n <= maxLauncherBody && req.Body.Close() == nil
 	resp := rec.Result()
-	body := rec.Body.Bytes()
-	resp.Body = io.NopCloser(bytes.NewReader(body))
-	resp.ContentLength = int64(len(body))
-	resp.Header.Set("Content-Length", strconv.Itoa(len(body)))
+	b := rec.Body.Bytes()
+	resp.Body = io.NopCloser(bytes.NewReader(b))
+	resp.ContentLength = int64(len(b))
+	resp.Header.Set("Content-Length", strconv.Itoa(len(b)))
 	resp.Request = req
 	resp.Close = req.Close || !clean
 	if resp.Close {
 		resp.Header.Set("Connection", "close")
 	}
-	if err := resp.Write(f.raw); err != nil {
-		return false
+	var out bytes.Buffer
+	if err := resp.Write(&out); err != nil {
+		return stepAbort
 	}
-	return f.raw.Flush() == nil && !resp.Close
-}
-
-// dial gets this connection an upstream connection to webtmux, knocking first
-// (the forward is health-checked, a backoff is cut short).
-func (f *frontSession) dial() bool {
-	f.s.kickNow()
-	up := f.s.dialForward(f.ctx)
-	if up == nil {
-		return false
-	}
-	f.up = up
-	f.upRead = countingReader{r: up}
-	f.upBr = bufio.NewReaderSize(&f.upRead, 32<<10)
-	f.upW = bufio.NewWriterSize(trafficWriter{up, &f.s.traffic, f.counted, true}, 32<<10)
-	f.served = 0
-	return true
-}
-
-func (f *frontSession) dropUp() {
-	if f.up != nil {
-		f.up.Close()
-		f.up = nil
-	}
-}
-
-// flushingBody flushes w whenever reading on would wait for the network, so
-// a streamed body reaches the other side as it comes, without a write per
-// header line or chunk.
-type flushingBody struct {
-	io.ReadCloser
-	src *bufio.Reader
-	w   *bufio.Writer
-}
-
-// noReadFrom is a bufio.Writer without ReadFrom: Request.Write and
-// Response.Write copy a body with io.Copy, and bufio.Writer.ReadFrom reads
-// into its own buffer, which a flushingBody flushing that same writer from
-// inside the Read would corrupt. It keeps WriteByte, so Request.Write adds no
-// buffer of its own.
-type noReadFrom struct{ w *bufio.Writer }
-
-func (n noReadFrom) Write(p []byte) (int, error)       { return n.w.Write(p) }
-func (n noReadFrom) WriteByte(c byte) error            { return n.w.WriteByte(c) }
-func (n noReadFrom) WriteString(s string) (int, error) { return n.w.WriteString(s) }
-
-func (b flushingBody) Read(p []byte) (int, error) {
-	if b.src.Buffered() == 0 {
-		if err := b.w.Flush(); err != nil {
-			return 0, err
-		}
-	}
-	return b.ReadCloser.Read(p)
-}
-
-// proxy sends req to webtmux and its response back; it reports whether the
-// browser connection stays open.
-func (f *frontSession) proxy(req *http.Request) bool {
-	if f.up == nil && !f.dial() {
-		return false // the tunnel did not come back within frontHold
-	}
-	f.continue100(req, f.cw)
-	// The request target exactly as the browser wrote it.
-	if !strings.HasPrefix(req.RequestURI, "//") && req.RequestURI != "*" {
-		req.URL = &url.URL{Opaque: req.RequestURI}
-	}
-	if _, ok := req.Header["User-Agent"]; !ok {
-		req.Header["User-Agent"] = []string{""} // Request.Write would add Go's
-	}
-	// Sent again on a fresh upstream only if it has no body and its method is
-	// idempotent: a bodyless POST, PUT or DELETE could act twice.
-	replayable := req.Body == http.NoBody &&
-		(req.Method == http.MethodGet || req.Method == http.MethodHead || req.Method == http.MethodOptions)
-	if req.Body != http.NoBody {
-		req.Body = flushingBody{ReadCloser: req.Body, src: f.br, w: f.upW}
-	}
-
-	var resp *http.Response
-	var watch chan error
-	for try := 0; ; try++ {
-		reused := f.served > 0
-		before := f.upRead.n
-		if err := req.Write(noReadFrom{f.upW}); err != nil {
-			return false
-		}
-		if err := f.upW.Flush(); err != nil {
-			if try == 0 && reused && replayable {
-				f.dropUp()
-				if f.dial() {
-					continue
-				}
-			}
-			return false
-		}
-		if watch == nil {
-			watch = f.watchBrowser()
-		}
-		var err error
-		resp, err = f.readFinal(req)
-		if err == nil {
-			break
-		}
-		// An upstream connection that died while idle (a tunnel bounce, an
-		// idle timeout) took a request it never answered: send it again on a
-		// fresh one, as net/http's Transport does — only GET, HEAD or OPTIONS
-		// with no body, only once, only if nothing came back.
-		if try == 0 && reused && replayable && f.upRead.n == before {
-			f.dropUp()
-			if f.dial() {
-				continue
-			}
-		}
-		return false
-	}
-	f.served++
-
-	if resp.StatusCode == http.StatusSwitchingProtocols {
-		if err := resp.Write(f.cw); err != nil || f.cw.Flush() != nil {
-			return false
-		}
-		f.pipeUpgraded(watch)
-		return false
-	}
-	resp.Body = flushingBody{ReadCloser: resp.Body, src: f.upBr, w: f.cw}
-	err := resp.Write(noReadFrom{f.cw})
-	if err == nil {
-		err = f.cw.Flush()
-	}
-	resp.Body.Close()
+	f.wmu.Lock()
+	_, err = f.c.Write(out.Bytes())
+	f.wmu.Unlock()
 	if err != nil {
-		return false
+		return stepAbort
 	}
 	if resp.Close {
-		f.dropUp()
+		return stepEnded
 	}
-	// The next request is read only once the watcher has let go of the
-	// browser's reader; it returns when the browser sends again or closes.
-	if <-watch != nil {
-		return false
-	}
-	return !resp.Close && !req.Close
-}
-
-// readFinal reads webtmux's answer to req, passing interim 1xx answers (not
-// 101) on to the browser.
-func (f *frontSession) readFinal(req *http.Request) (*http.Response, error) {
-	for {
-		resp, err := http.ReadResponse(f.upBr, req)
-		if err != nil {
-			return nil, err
-		}
-		if resp.StatusCode >= 200 || resp.StatusCode == http.StatusSwitchingProtocols {
-			return resp, nil
-		}
-		if err := resp.Write(f.cw); err != nil {
-			return nil, err
-		}
-		if err := f.cw.Flush(); err != nil {
-			return nil, err
-		}
-	}
-}
-
-// watchBrowser waits, while webtmux answers, for the browser to send again or
-// close. A close is passed on to webtmux as a half-close at once, as the byte
-// pipe did, so a request whose browser went away ends there too. Its result
-// arrives once; until then the browser's reader is the watcher's.
-func (f *frontSession) watchBrowser() chan error {
-	ch := make(chan error, 1)
-	up := f.up
-	go func() {
-		_, err := f.br.Peek(1)
-		if err != nil {
-			if hc, ok := up.(interface{ CloseWrite() error }); ok {
-				_ = hc.CloseWrite()
-			}
-		}
-		ch <- err
-	}()
-	return ch
-}
-
-// pipeUpgraded copies both ways after a 101, starting with what each side's
-// reader already holds, counted as before.
-func (f *frontSession) pipeUpgraded(watch chan error) {
-	c, up := f.c, f.up
-	var wg sync.WaitGroup
-	wg.Add(2)
-	go func() { // the browser to webtmux, once the watcher lets go
-		defer wg.Done()
-		if <-watch != nil {
-			return // the watcher passed the close on already
-		}
-		if _, err := io.Copy(trafficWriter{up, &f.s.traffic, f.counted, true}, f.br); err != nil {
-			c.Close()
-			up.Close()
-			return
-		}
-		halfClose(up)
-	}()
-	go func() { // webtmux to the browser
-		defer wg.Done()
-		if _, err := io.Copy(trafficWriter{c, &f.s.traffic, f.counted, false}, f.upBr); err != nil {
-			c.Close()
-			up.Close()
-			return
-		}
-		halfClose(c)
-	}()
-	wg.Wait()
+	return stepNext
 }
 
 func halfClose(c net.Conn) {

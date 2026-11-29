@@ -29,6 +29,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -231,10 +232,12 @@ type frameInfo struct {
 }
 
 type serviceForward struct {
-	svc    Service
+	svc    Service // guarded by ServiceManager.mu (a path change rewrites it)
+	port   int     // the remote port; a new port is a new forward
 	l      net.Listener
 	cancel context.CancelFunc
 	addr   string
+	dead   atomic.Bool // the listener stopped accepting
 }
 
 // frameTTL bounds how long a frameability answer is reused.
@@ -271,7 +274,7 @@ func (m *ServiceManager) Sync(want []Service) {
 			continue // reported as not alive: List shows it without a url
 		}
 		fctx, cancel := context.WithCancel(m.ctx)
-		f := &serviceForward{svc: s, l: l, cancel: cancel, addr: l.Addr().String()}
+		f := &serviceForward{svc: s, port: s.Port, l: l, cancel: cancel, addr: l.Addr().String()}
 		m.fwd[s.Name] = f
 		go m.serve(fctx, f)
 	}
@@ -283,14 +286,9 @@ func (m *ServiceManager) Sync(want []Service) {
 	}
 }
 
-func (f *serviceForward) alive() bool {
-	c, err := net.DialTimeout("tcp", f.addr, time.Second)
-	if err != nil {
-		return false
-	}
-	c.Close()
-	return true
-}
+// alive says whether the listener still accepts (no connection is made to
+// find out: one would open a channel to the service).
+func (f *serviceForward) alive() bool { return !f.dead.Load() }
 
 func (f *serviceForward) close() { f.cancel(); f.l.Close() }
 
@@ -309,6 +307,7 @@ func (m *ServiceManager) Addr(name string) string {
 
 func (m *ServiceManager) serve(ctx context.Context, f *serviceForward) {
 	context.AfterFunc(ctx, func() { f.l.Close() })
+	defer f.dead.Store(true)
 	for {
 		c, err := f.l.Accept()
 		if err != nil {
@@ -321,7 +320,7 @@ func (m *ServiceManager) serve(ctx context.Context, f *serviceForward) {
 			}
 			return // Sync re-listens on the next pass (alive() fails)
 		}
-		go m.pipe(ctx, c, f.svc.Port)
+		go m.pipe(ctx, c, f.port)
 	}
 }
 

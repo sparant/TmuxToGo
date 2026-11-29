@@ -1078,6 +1078,8 @@ func (wt *WebTTY) handleServerSequences(payload []byte) error {
 		return nil
 	}
 	return wt.SendTmuxLayout()
+}
+
 var serviceNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$`)
 
 // validServices checks a services payload and returns it in canonical form (the

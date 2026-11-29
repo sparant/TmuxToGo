@@ -174,8 +174,10 @@ func TestServicesForwardOpenReopenClose(t *testing.T) {
 
 	// The listener dies under us: the next List listens again.
 	m.mu.Lock()
-	m.fwd["app"].l.Close()
+	dying := m.fwd["app"]
+	dying.l.Close()
 	m.mu.Unlock()
+	waitFor(t, dying.dead.Load) // its accept loop has ended
 	list, _ = m.List(context.Background())
 	if !list[0].Alive {
 		t.Fatalf("not reopened: %+v", list)
