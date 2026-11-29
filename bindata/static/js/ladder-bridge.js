@@ -9,7 +9,8 @@
 //   reconnect(runId, ms) → { type: 'reconnectResult', runId, ok, sockets: [...] }
 //                       every socket is reopened now (no timers of the page's own) and the result
 //                       says when each is open; a socket that closes while opening fails it.
-//   socketClosed      → { type: 'socketClosed', unit, primary } for each socket that closed while driven.
+//   socketClosed      → { type: 'socketClosed', unit, primary[, mute] } for each socket that closed while driven
+//                       (or launcher-owned: the same bridge, posting over the launcher socket instead).
 //
 // A newer hello/check/reconnect supersedes an older of its kind: the older never answers (the
 // host drops a stale run id anyway). The deadlines are the host's operation deadlines passed in
@@ -63,10 +64,14 @@ export function createLadderBridge({
       return true;
     },
     // A socket closed while driven (terminal-unit.js via link-driven.js).
-    socketClosed(unit) {
+    // Over the launcher socket (a second transport) the message also says whether the socket
+    // was judged mute (open but not answering) rather than closed.
+    socketClosed(unit, detail = {}) {
       const list = units();
       const i = list.indexOf(unit);
-      post({ type: 'socketClosed', unit: i, primary: !!unit?.primary });
+      const m = { type: 'socketClosed', unit: i, primary: !!unit?.primary };
+      if (detail && detail.mute) m.mute = true;
+      post(m);
     },
   };
 }

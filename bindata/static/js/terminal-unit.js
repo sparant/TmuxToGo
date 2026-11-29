@@ -49,7 +49,8 @@ import { touchBubble, isCoarsePointer } from './touch-bubble.js';
 import { SelectionHandles, boundaryCell } from './selection-handles.js';
 import { markLinesAt, screenRowOf } from './scrollback-marks.js';
 import { LinkHealth, LIVE, LOST } from './link-health.js';
-import { isDriven, notifySocketClosed, createOutbox } from './link-driven.js';
+import { isDriven, isLauncherOwned, standsDown, notifySocketClosed, createOutbox } from './link-driven.js';
+import { launcherLpUrl } from './launcher-boot.js';
 import { HighlightLayer } from './highlight-layer.js';
 import { applyActivity } from './layout-activity.js';
 import { probeVerdict, decisionApplies } from './wheel-probe.js';
@@ -2311,7 +2312,7 @@ export class TerminalUnit {
     // fragment onto the front of the new one's first chunk.
     this._osc52 = new Osc52Stream();
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${protocol}//${window.location.host}${window.location.pathname}ws`;
+    const wsUrl = launcherLpUrl(`${protocol}//${window.location.host}${window.location.pathname}ws`);
 
     // A socket that is replaced (a retry racing an attempt, a reopen) must not leave its
     // handlers live: its late close would schedule a second retry, mark the new open
@@ -2425,11 +2426,11 @@ export class TerminalUnit {
       // Who brings it back: the host's ladder when driven (reconnect(runId)); otherwise the
       // page's one recovery (page-recovery.js), which the owner hears of below. No timer here.
       this.restorePending = true;
-      if (isDriven()) notifySocketClosed(this);
+      if (standsDown()) notifySocketClosed(this);
       // Told before the owner decides: a closed socket with a retry coming is
       // "reconnecting", one the recovery has given up on is lost (link-status.js).
       if (this.onConnectionChange) this.onConnectionChange(this);
-      if (!isDriven() && this.onRecovery) this.onRecovery('closed', this);
+      if (!standsDown() && this.onRecovery) this.onRecovery('closed', this);
     };
 
     this.ws.onerror = (error) => {
@@ -3315,7 +3316,10 @@ export class TerminalUnit {
       this._linkState = state;
       if (this.onConnectionChange) this.onConnectionChange(this);
       // An open socket that stopped answering: nobody else retries it (page-recovery.js).
-      if (state === LOST && this.onRecovery && !isDriven() && this.isMute()) this.onRecovery('mute', this);
+      if (state === LOST && this.isMute()) {
+        if (isLauncherOwned()) notifySocketClosed(this, { mute: true });   // the launcher's ladder reopens it
+        else if (this.onRecovery && !isDriven()) this.onRecovery('mute', this);
+      }
     }
 
     const at = this.link.nextEventAt(now);

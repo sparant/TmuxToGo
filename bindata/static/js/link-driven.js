@@ -12,6 +12,16 @@ const closedListeners = new Set();
 export function setDriven(on) { driven = on === true; }
 export function isDriven() { return driven; }
 
+// Launcher-owned (launcher-link.js): the desktop launcher's ladder recovers this page's sockets
+// (its rung 4), so the page keeps no recovery of its own and reports closes up its launcher
+// socket instead. Set and cleared by launcher-link.js only, on the named owner changes.
+let launcherOwned = false;
+export function setLauncherOwned(on) { launcherOwned = on === true; }
+export function isLauncherOwned() { return launcherOwned; }
+// True when something else (the host app, or the launcher) recovers the sockets: the page's own
+// bounded recovery (page-recovery.js) stands down.
+export function standsDown() { return driven || launcherOwned; }
+
 // Listeners hear every socket that closed while driven (the bridge posts `socketClosed`).
 export function onSocketClosed(fn) {
   closedListeners.add(fn);
