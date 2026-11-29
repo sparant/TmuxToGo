@@ -1,33 +1,53 @@
-# HANDOFF-106 (2026-11-29, feat/remote-services-2 on local-main c3ce969) — READ THIS SECTION FIRST
+# HANDOFF-106 (2026-11-29 evening, feat/remote-services-2 rebased on local-main e5d846e) — READ THIS SECTION FIRST
 
-Worktree /workspace/webtmux-services2. The old branch feat/remote-services (worktree /workspace/webtmux-services) is
-superseded; everything below the line is its history (2026-11-23).
+Worktree /workspace/webtmux-services2. Not landed (do not land before the runs below are read).
 
-Done on this branch (Go all green, offline docker `go test ./...`; pkg/launch `-race -count=3` green):
-- Cherry-picked 1.1, 2.1, 2.2, server action, page model (services.js/item-ref.js/items.js), 2.4.
-- Front reconciled with lane B (225b): `frontConn` keeps lane B's routing (routeLaunch -> launcher socket,
-  routeQuiet -> pipe without a knock); routePipe -> `serveBrowser` (front_http.go, REWRITTEN): heads judged as they
-  arrive (`judgeHead`), webtmux's bytes passed on byte for byte (no re-serialisation; bodies by their own framing,
-  chunk lines raw), webtmux's side a plain copy back, its hang-up passed on as a half-close (the replay logic is gone:
-  the browser retries, as with the pipe). Lane B's tests untouched and green.
-- /_launcher/ now checks Host (127.0.0.1|localhost:<front port>) and, when the launcher has a page socket token,
-  `?t=` or `X-Webtmux-Launch-Token` (the page has `webtmux_launch_token` from config.js). e2e 3.14 updated.
-- TmuxSetServices moved to 'l' ('i' = TmuxSetAppRules on local-main). The page's sender must use 'l'.
-- Service forwards: liveness no longer dials its own listener; port fixed per forward (race fix).
-- 2.3 launcher side: sshx attempt implements launch.PortDialer (direct-tcpip, loopback only) + test.
-  The gomobile Session API (go/mobile in webtmux-ios) is NOT done — phase 4.
-- 5.1: `ServiceManager.Recheck` runs on every reconnect (supervisor.ready): re-sync + "service: X not answering".
+## Done this session (third agent)
+- Rebased onto local-main e5d846e (107 view-swap fix, 228, 102r1, 225c, 138). One conflict (split-manager
+  `_confirmSwap`): 107's swapStep flow kept, its own-section write now `storedView(v)` (item refs). 107's
+  `swapShows` compares through `tmuxIdOf` (a live view holds bare ids, a stored section refs); its test
+  `view-swap-converge` expects the stored `tmux:@1`. 107 did not touch the verify-view-swap/other-terminal/
+  view-profiles drivers, so phase 1's driver changes stand as they were. node 1901/0, Go `./...` all ok
+  (offline docker), `make verify-assets` ok.
+- Phase 3 (page), commits b5a6a70, f5b5f0a, a5221d8, 9920d8b:
+  - view-item.js: KIND.SERVICE ('service:<name>', glyph ◍; persist, recents, mru, expose). serviceItem().
+  - services.js: `withToken` (`?t=` + webtmux_launch_token on every /_launcher query), `ServicesModel`
+    (refresh/emit, whole-list writes over MSG 'l' = TmuxSetServices, detect; only the latest query lands).
+  - service-frames.js (new): ServiceFrames on SplitManager (`mgr.services`): polls every 30 s; pick = iframe
+    cover over the focused pane (strip: name, ↗ open in a tab, × close; service keeps running) when frameable,
+    else `window.open(url,'_blank','noopener')`; either is a visit (noteItemAccess). A window picked into that
+    pane closes the cover (goToWindowIn). Removed/unframeable services close their covers.
+  - split-manager: SERVICE kind ops; `_itemOf` (cover = the view's item); `_otherItems` adds configured
+    services (Exposé tiles via `_serviceShot`, ⌃⌥L walk); Last used stops (last-used.js isServiceStop/isItemStop,
+    last-used-panel draws them like captures, tap = pickItem); `_standingDown()` hides service tabs while no
+    launcher answers (entries kept, never pruned until the launcher has said the service is gone).
+  - components/services-group.js (new) + sidebar.js: Services group under the Windows list: rows (dot =
+    answering, click shows it), ✎ edit, × remove, + Add service form (name/port/path, errors inline), Detect
+    (ports not yet configured, "+ Add" prefills). Hidden without a launcher; no editors on a read-only server.
+  - screenshots/harness/verify-services.js: fake launcher endpoint (page.route) answering from the real
+    @wt_services the page wrote, two stub services (18181 frameable, 18182 XFO DENY). 32/32 on the branch;
+    on local-main it fails at once (`manager.services` undefined), log /workspace/.runs/p106-svc-base.log.
+- NOT done in phase 3: **Pinned** for service items (task 3.2's Pinned). The pin bar / Pinned grid
+  (pip-overlay.js) is built around live window terminals (capture cache, polling, `dropWindows` by the window
+  directory); service entries in the 'pip' section are carried (phase 1 foreignWins) but not drawn. Needs a
+  non-terminal tile path in pip-overlay `_buildTile/_paint/_syncTiles` and a pin action for the focused service.
 
-NOT done / next steps:
-1. Phase 1.2/1.3 (page stores keyed by item ref, verify-item-ref-migration.js): a subagent started it; see
-   HANDOFF-106-phase1.md if it exists (WIP), else start from scratch with the brief in plan Phase 1.
-2. Phase 3 page UI: services.js must send the token (`?t=` + webtmux_launch_token) and use message 'l';
-   Services group in the Windows sidebar (add/edit/remove/Detect), service kind in Recents/Pinned/Exposé/Last Used,
-   desktop iframe region when frameable else Open; verify-services.js (must fail without the change); sync-assets.
-3. Runs to redo after the restart: launcher e2e `run-detached.sh w10-106-e2e -- env WTL_RIG=w10106 bash
-   webtmux-launch/test/run.sh` (was at 3.17 with no FAIL when the restart came); page verify (w10-106-verify) was
-   never launched — launch it after phase 1/3 with the drivers + verify-host-bridge/split-view/view-items.
-4. Phase 4 (app service regions, gomobile API, 1.4 app item refs), phase 6.
+## Runs launched at the end (do not edit the worktree until both have finished)
+- `p106-verify`: full page verify, every driver in screenshots/harness/verify-*.js (162, incl.
+  verify-item-ref-migration and verify-services): /workspace/.runs/p106-verify.{log,exit}. Takes hours.
+- `p106-e2e`: launcher e2e (`WTL_RIG=w10106 bash webtmux-launch/test/run.sh`): /workspace/.runs/p106-e2e.{log,exit}.
+Read both, fix any failures on this branch, then plan 3.5's landing (page + launcher on local-main).
+
+## Phase 4 (app) needs
+- 1.4 app item refs (the app's own stores of window ids, if any, read `tmux:@N` and bare).
+- gomobile Session API in webtmux-ios go/mobile: expose the ServiceManager list/detect (the sshx attempt
+  already implements launch.PortDialer) so the app gets `[{name,url,frameable,alive}]` without HTTP.
+- Host bridge: the page must tell the app when a service item is picked (today `ServiceFrames.open` treats a
+  hosted page like the desktop: `displayMode(s, {hosted:false})`); add a bridge command (e.g. `openService
+  {name,url}`) and switch `open()` to it when `mgr.hosted`; the scene gets a `service(url)` region content kind
+  (WKWebView), Close closes the tab only; snapshots back to the page for Exposé/Last used tiles
+  (`_serviceShot` is the hook). Pinned on the phone comes with the pip work above.
+- The Services group's editors work hosted as-is (same server action).
 
 ---
 
