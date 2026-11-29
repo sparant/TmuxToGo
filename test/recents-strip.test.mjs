@@ -206,7 +206,7 @@ test('persist works normally once restore has run', () => {
   p.restore();
 
   assert.equal(p.persist([entry('@7')]), true, 'a real change is written');
-  assert.deepEqual(store.section('recentTabs').windows.map((e) => e.id), ['@7']);
+  assert.deepEqual(store.section('recentTabs').windows.map((e) => e.id), ['tmux:@7']);
 });
 
 test('an unchanged strip is not rewritten (the 500ms-refresh write guard)', () => {
@@ -233,7 +233,7 @@ test('persist only writes the durable fields', () => {
   p.persist([entry('@1', { active: true, disabled: false, working: '1' })]);
 
   assert.deepEqual(store.section('recentTabs').windows, [
-    { id: '@1', index: 1, name: '@1', session: 'services' },
+    { id: 'tmux:@1', index: 1, name: '@1', session: 'services' },
   ]);
 });
 
@@ -305,7 +305,7 @@ test('a persist the store swallows is retried, not remembered as published', () 
 
   assert.equal(swallowed, false, 'the mid-apply write is refused');
   assert.equal(p.persist([entry('@1')]), true, 'and the same change is written on the retry');
-  assert.deepEqual(store.section('recentTabs').windows.map((e) => e.id), ['@1']);
+  assert.deepEqual(store.section('recentTabs').windows.map((e) => e.id), ['tmux:@1']);
 });
 
 test('a prune during an adopt converges in one round trip', async () => {
@@ -327,7 +327,7 @@ test('a prune during an adopt converges in one round trip', async () => {
   // tab and persists. This is the write that used to be swallowed.
   assert.equal(p.persist(adopted.filter((e) => e.id !== '@dead')), true);
   await delay(500);
-  assert.deepEqual(JSON.parse(wire).recentTabs.windows.map((e) => e.id), ['@1'],
+  assert.deepEqual(JSON.parse(wire).recentTabs.windows.map((e) => e.id), ['tmux:@1'],
     'the prune reaches tmux');
 
   // …and the echo of it does not resurrect the dead tab.

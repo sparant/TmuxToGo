@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mergeRecency, mergeRecentTabs } from '../resources/js/section-merge.js';
 import { StateStore } from '../resources/js/state-store.js';
+import { fromRef } from '../resources/js/item-ref.js';
 
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 const tab = (id, session = 'dev') => ({ id, session, index: 0, name: id });
@@ -56,27 +57,46 @@ test('tabs: an added entry already in the remote is not doubled', () => {
 
 // ---- mergeRecency -------------------------------------------------------------------
 
+// Recency is written keyed by item refs ('tmux:@1', item 106); read back bare.
+const win = (out) => new Map(out.windows.map(([k, v]) => [fromRef(k), v]));
+
+test('recency: a bare base and a ref mine are the same window, not a conflict', () => {
+  const base = { seq: 5, windows: [['@1', 3], ['@2', 5]] };
+  const mine = { seq: 6, windows: [['tmux:@1', 3], ['tmux:@2', 6]] };
+  const out = mergeRecency(base, mine, base);
+  assert.deepEqual(out.windows, [['tmux:@1', 3], ['tmux:@2', 6]]);
+  assert.equal(out.windows.length, 2, 'no duplicate entry per window');
+});
+
+test('recents tabs: a bare base and a ref mine are the same entries', () => {
+  const base = { windows: [{ id: '@1', session: 's' }, { id: '@2', session: 's' }] };
+  const mine = { windows: [{ id: 'tmux:@1', session: 's' }, { id: 'tmux:@2', session: 's' }] };
+  const remote = { windows: [{ id: '@1', session: 's' }, { id: '@2', session: 's' }, { id: '@3', session: 's' }] };
+  const out = mergeRecentTabs(base, mine, remote);
+  assert.deepEqual(out.windows.map((e) => fromRef(e.id)), ['@1', '@2', '@3']);
+});
+
 test('recency: accesses on both sides are both kept, seq the highest', () => {
   const base = { seq: 10, windows: [['@1', 9], ['@2', 10]] };
   const mine = { seq: 11, windows: [['@1', 9], ['@2', 10], ['@5', 11]] };
   const remote = { seq: 11, windows: [['@1', 9], ['@2', 10], ['@6', 11]] };
   const out = mergeRecency(base, mine, remote);
-  assert.deepEqual(new Map(out.windows), new Map([['@1', 9], ['@2', 10], ['@5', 11], ['@6', 11]]));
+  assert.deepEqual(win(out), new Map([['@1', 9], ['@2', 10], ['@5', 11], ['@6', 11]]));
   assert.equal(out.seq, 11);
 });
 
 test('recency: a re-access raises the seq; an older remote one does not lower it', () => {
   const base = { seq: 5, windows: [['@1', 3]] };
   const mine = { seq: 6, windows: [['@1', 6]] };
-  assert.equal(new Map(mergeRecency(base, mine, { seq: 5, windows: [['@1', 4]] }).windows).get('@1'), 6);
-  assert.equal(new Map(mergeRecency(base, mine, { seq: 8, windows: [['@1', 8]] }).windows).get('@1'), 8);
+  assert.equal(win(mergeRecency(base, mine, { seq: 5, windows: [['@1', 4]] })).get('@1'), 6);
+  assert.equal(win(mergeRecency(base, mine, { seq: 8, windows: [['@1', 8]] })).get('@1'), 8);
 });
 
 test('recency: our forget comes out unless the remote used it since', () => {
   const base = { seq: 5, windows: [['@1', 3], ['@2', 5]] };
   const mine = { seq: 5, windows: [['@2', 5]] };
-  assert.equal(new Map(mergeRecency(base, mine, base).windows).has('@1'), false);
-  assert.equal(new Map(mergeRecency(base, mine, { seq: 7, windows: [['@1', 7], ['@2', 5]] }).windows).get('@1'), 7);
+  assert.equal(win(mergeRecency(base, mine, base)).has('@1'), false);
+  assert.equal(win(mergeRecency(base, mine, { seq: 7, windows: [['@1', 7], ['@2', 5]] })).get('@1'), 7);
 });
 
 test('recency: a window we used loses its tombstone', () => {
