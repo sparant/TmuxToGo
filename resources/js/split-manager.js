@@ -120,6 +120,7 @@ import { installPreviewDismiss } from './preview-dismiss.js';
 import { pointerOrigin } from './pointer-origin.js';
 import { bindDoubleTap } from './double-tap.js';
 import { normalizeSwipeOrder, swipeStops, stripStops, runFor } from './swipe-order.js';
+import { tmuxIdOf } from './item-ref.js';
 import {
   OTHER_SECTION, INITIAL_OTHER, isSwapPick, nextOtherState, otherPlacement, keyboardInsetUp, otherStartWindow, storedOther, otherSectionPatch, normalizeOtherArgs,
   closeViewCommand,
@@ -1756,8 +1757,10 @@ export class SplitManager {
     const saved = readSplitState(stateStore.section(this._split.sectionName));
     if (saved.primaryWindowId) return { id: saved.primaryWindowId, session: saved.primarySession || '' };
     const others = otherViewWindows(stateStore.state, { self: this._split.sectionName, scope: this.viewScope });
+    // Stored as item refs ('tmux:@3', item 106) or legacy bare ids: tmux windows only, bare.
     const recents = (stateStore.section('recentTabs').windows || [])
-      .filter((e) => e && typeof e.id === 'string' && e.id.startsWith('@') && !e.kind);
+      .filter((e) => e && !e.kind && tmuxIdOf(e.id))
+      .map((e) => ({ ...e, id: tmuxIdOf(e.id) }));
     const pick = pickViewStart({ recents, accessed: this.captureCache.accessed, occupied: [...others.keys()] });
     return pick ? { id: pick.id, session: pick.session || '' } : null;
   }
@@ -3710,7 +3713,8 @@ export class SplitManager {
     for (const map of [this.captureCache.accessed, this.captureCache.localAccessed]) {
       for (const id of [...map.keys()]) {
         const kind = kindOfId(id);
-        if (kind !== KIND.WINDOW && !this._itemLive({ id, kind })) this.captureCache.forgetAccessed(id);
+        // '' = an item kind this page does not know (item 106): not this page's to forget.
+        if (kind && kind !== KIND.WINDOW && !this._itemLive({ id, kind })) this.captureCache.forgetAccessed(id);
       }
     }
   }
