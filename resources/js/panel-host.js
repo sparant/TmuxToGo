@@ -271,8 +271,11 @@ export function createPanelHost({ win = globalThis } = {}) {
 
   // A window added to the preview, or the preview shown, while it is parked: that
   // is asking to see it.
+  // Not while the app writes the view (item 227): it chose the panel, and a window pinned
+  // meanwhile must not bring Pinned back over it.
+  let viewWriter = false;
   const onPreviewWanted = () => {
-    if (!active() || !manager || shown === 'preview') return;
+    if (viewWriter || !active() || !manager || shown === 'preview') return;
     setShown('preview');
     place();
   };
@@ -288,6 +291,9 @@ export function createPanelHost({ win = globalThis } = {}) {
   }
 
   return {
+    // A host view is applied: the app is the single writer of the panel (view-gate.js).
+    setViewWriter(on) { viewWriter = !!on; },
+
     // The profile changed (host-bridge.js normalizeProfile's shape).
     apply(p) {
       profile = p;

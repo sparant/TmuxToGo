@@ -38,3 +38,9 @@ export const pinsFloat = (saved, profile) => {
 export const pinsOverlay = (saved, forced) => forced === true || saved?.barOverlay === true;
 
 export const PINS_FORCED_REASON = 'Always floats on this screen';
+
+// Float implies auto-hide (worklist item 228): a pick from the floating docked bar closes it.
+// Not in the panel region or any placement but 'normal'; not when the host forces float with
+// its own rules (`pins: 'floating'`) — the app's view saying float (`viewFloating`) does count.
+export const pinsAutoHides = (placement, floating, profile) =>
+  placement === 'normal' && floating === true && !pinsForced(profile);
