@@ -101,6 +101,11 @@ const (
 	// the text of the tmux paste buffers asked for, or the buffer a write landed
 	// in. The buffer LIST rides the layout (Layout.Buffers).
 	TmuxBuffers = 'L'
+	// Answer to a TmuxAppTraceRequest (JSON: {"id":…,"trace":{…}} or {"id":…,"error":"…"};
+	// pkg/tmux/apptrace.go). THE ONE FRAME THAT CARRIES A COMMAND LINE: the active pane's
+	// argv, read fresh, traced level by level. Sent only to the connection that asked,
+	// only as this answer; never in the layout, never logged.
+	TmuxAppTrace = 'M'
 )
 
 // Tmux input message types (client -> server)
@@ -279,4 +284,15 @@ const (
 	// Replace THIS SERVER's layer of key sequences (payload: {"sequences":[...],"groups":[...]};
 	// 64 KB cap). A write; every client sees it on the layout push (layout.serverSequences).
 	TmuxSetServerSequences = 'k'
+	// Ask for the match trace of the active pane's command line (payload JSON: {"id":…,
+	// "mine":[application…],"server":[application…]?}; 16 KB cap). mine is the app's own
+	// applications as the editor holds them now, drafts included; server, when present,
+	// replaces this server's saved applications for this one answer. The reply is a
+	// TmuxAppTrace. Needs -w: it reads a command line, which can hold a secret.
+	TmuxAppTraceRequest = 'l'
+	// Replace THIS SERVER's applications and the app's groups (payload JSON: {"groups":[…],
+	// "applications":[…]}; 64 KB cap). A write: the sequences file's "applications",
+	// "seqGroups" and the "appRules" mirror, and @wt_app_rules; every client sees it on the
+	// layout push (layout.sequenceGroups). See pkg/tmux/applications.go.
+	TmuxSetSequenceGroups = 'm'
 )
