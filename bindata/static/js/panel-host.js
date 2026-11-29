@@ -82,6 +82,12 @@ export function createPanelHost({ win = globalThis } = {}) {
   let saved = null;      // the panels' state from before the region came
   let hostEl = null;
   let notify = () => {};
+  // A host view is applied (setViewWriter): the app is the single writer of which panel shows
+  // and where (worklist item 102 R1, view-gate.js). The page's own events and the profile
+  // changing then move no panel: the listeners below do nothing, enter() adopts what the view
+  // has up instead of placing, and leave() restores nothing. Every change comes from the app's
+  // view (inside gate.run) or from a gated entry point that posts an intent.
+  let viewWriter = false;
 
   const active = () => !!layout?.active;
   // The layout viewport (the root's client size), falling back to innerWidth/innerHeight where
@@ -202,12 +208,21 @@ export function createPanelHost({ win = globalThis } = {}) {
       exposeOpen: !!ex?.open,
     };
     if (sb?._peeking) sb.collapsed = true;   // a peek is a notice, not a placement // view-gate: a peek, not the view panel
-    if (ex?.open) ex.closeOverlay();
+    // Under a view writer the region coming moves no panel: the view's panels apply after the
+    // profile in the same step, and `shown` follows what is up. Without one, as before.
+    if (ex?.open && !viewWriter) ex.closeOverlay();
     if (sb) sb.region = true;
     if (ex) ex.region = true;
-    shown = 'none';
-    place();
-    if (pip) pip.placement = 'parked';
+    if (viewWriter) {
+      shown = ex?.open ? 'expose'
+        : sb && !sb.collapsed && !sb._peeking ? (['windows', 'marks', 'clipboard'].includes(sb.section) ? sb.section : 'sidebar')
+        : 'none';
+      placeLastUsed();
+    } else {
+      shown = 'none';
+      place();
+    }
+    if (pip) pip.placement = shown === 'preview' ? 'region' : 'parked';   // view-gate: geometry follows the profile; the preview is never `shown` here
     paintHost();
     notify();
   };
@@ -217,15 +232,16 @@ export function createPanelHost({ win = globalThis } = {}) {
     const was = saved;
     saved = null;
     shown = null;
-    if (ex?.open) ex.closeOverlay();
+    if (ex?.open && !viewWriter) ex.closeOverlay();
     if (ex) ex.region = false;
-    if (pip) pip.placement = 'normal';
+    if (pip) pip.placement = 'normal';   // view-gate: geometry follows the profile
     placeLastUsed();
     if (sb) {
       sb.region = false;
-      sb.collapsed = was ? was.sidebarCollapsed : sb.collapsed;   // view-gate: the region leaving with the profile; a view's panels apply after it in the same step
+      // Not under a view writer: what is open after the region is the view's to say.
+      if (!viewWriter) sb.collapsed = was ? was.sidebarCollapsed : sb.collapsed;   // view-gate: the region leaving with the profile; no view writer here
     }
-    if (was?.exposeOpen) ex?.openOverlay();
+    if (was?.exposeOpen && !viewWriter) ex?.openOverlay();
     paintHost();
     notify();
   };
@@ -255,7 +271,7 @@ export function createPanelHost({ win = globalThis } = {}) {
   // ---- the page changed what is open, by its own controls -----------------------
 
   const onSidebar = (e) => {
-    if (!active() || !manager) return;
+    if (viewWriter || !active() || !manager) return;   // view-gate: the view decides the panel; the page's own events follow it
     const collapsed = !!e?.detail?.collapsed;
     if (e?.detail?.peek) return;
     if (!collapsed && !isSidebar(shown)) { setShown('sidebar'); place(); }
@@ -263,7 +279,7 @@ export function createPanelHost({ win = globalThis } = {}) {
   };
 
   const onExpose = (e) => {
-    if (!active() || !manager) return;
+    if (viewWriter || !active() || !manager) return;   // view-gate: as onSidebar
     const open = !!e?.detail?.open;
     if (open && shown !== 'expose') { setShown('expose'); place(); }
     else if (!open && shown === 'expose') setShown('none');
@@ -273,7 +289,6 @@ export function createPanelHost({ win = globalThis } = {}) {
   // is asking to see it.
   // Not while the app writes the view (item 227): it chose the panel, and a window pinned
   // meanwhile must not bring Pinned back over it.
-  let viewWriter = false;
   const onPreviewWanted = () => {
     if (viewWriter || !active() || !manager || shown === 'preview') return;
     setShown('preview');
