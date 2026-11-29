@@ -468,12 +468,27 @@ export function planViewSwap({
 // A named view's own section, merged when its pending writes meet another page's blob
 // (StateStore rule 5): its own copy wins (it is the section's writer), except over a
 // swap it has not seen yet — another view rewrote it to trade windows, and putting the
-// old windows back would claim the traded window twice.
-export function mergeOwnView(_base, mine, theirs) {
+// old windows back would claim the traded window twice — and except over an `away` mark
+// it has not seen yet (viewsAway from another window while this page was suspended):
+// its heartbeat, built before it read the mark, would clear it and claim the window
+// the marker then took, and the page would never run the return check the mark asks
+// for. The mark stands until the page reads it; its return check, then its next beat,
+// clear it as before. `base` is the section as the server held it before these edits:
+// a mark already there was seen (the page clears it on purpose after its check).
+export function mergeOwnView(base, mine, theirs) {
   const t = theirs && theirs[SWAP_FIELD];
   const m = mine && mine[SWAP_FIELD];
   if (t && t.n && (!m || m.n !== t.n)) return theirs;
+  if (unseenAway(base, mine, theirs)) return theirs;
   return mine;
+}
+
+// Does `theirs` carry an away mark that the edits `mine` (made over `base`) never saw?
+export function unseenAway(base, mine, theirs) {
+  const ta = Number(theirs && theirs[AWAY_FIELD]) || 0;
+  if (!(ta > 0) || !sectionAway(theirs)) return false;
+  if (ta === (Number(base && base[AWAY_FIELD]) || 0)) return false;
+  return ta > (Number(mine && mine[AWAY_FIELD]) || 0);
 }
 
 // A swap mark this page has not followed yet: the mark, or null. `last`: the token of
