@@ -199,10 +199,14 @@ if wait_signin /tmp/run1.log 60; then
   [ "$code" = 200 ] && ok "curl $U with the session cookie → 200" || no "curl $U with the session → $code"
   # Item 106: the HTTP front answers /_launcher/ on any request of a kept-alive
   # connection, between webtmux requests (curl reuses one connection here).
+  # The launcher's endpoints take the page socket token webtmux serves its page.
   B=$(echo "$U" | grep -oE '^http://127\.0\.0\.1:[0-9]+')
+  TOK=$(curl -s -b /tmp/jar1 "${U%/}/config.js" | sed -n "s/.*webtmux_launch_token = '\([^']*\)'.*/\1/p")
+  code=$(curl -s -o /dev/null -w '%{http_code}' "$B/_launcher/services")
+  [ "$code" = 403 ] && ok "/_launcher/services without the token → 403" || no "/_launcher/services without the token → $code (want 403)"
   rm -f /tmp/l106a.json /tmp/l106b.json
   got=$(curl -s -b /tmp/jar1 -o /dev/null -o /tmp/l106a.json -o /tmp/l106b.json -o /dev/null \
-    -w '%{http_code}:%{num_connects} ' "$U" "$B/_launcher/" "$B/_launcher/services" "$U")
+    -w '%{http_code}:%{num_connects} ' "$U" "$B/_launcher/?t=$TOK" "$B/_launcher/services?t=$TOK" "$U")
   if [ "$got" = "200:1 200:0 200:0 200:0 " ] && grep -q '"launcher":true' /tmp/l106a.json \
     && grep -q '^\[' /tmp/l106b.json; then
     ok "one connection: webtmux, /_launcher/, /_launcher/services, webtmux ($got)"
