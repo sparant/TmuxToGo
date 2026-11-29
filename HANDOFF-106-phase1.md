@@ -1,4 +1,45 @@
-# HANDOFF — item 106 phase 1 (tasks 1.2, 1.3, page side) — STOPPED EARLY (container restart)
+# HANDOFF — item 106 phase 1 (tasks 1.2, 1.3, page side) — DONE on feat/remote-services-2 (2026-11-29)
+
+Worktree `/workspace/webtmux-services2`, branch `feat/remote-services-2` (not merged into local-main).
+
+## Done (2026-11-29, second agent)
+All of steps 1–11 below, as planned: internal code keeps bare tmux ids; every store converts at its boundary.
+- `view-item.js`: `kindOfId` ('tmux:' -> window, unknown `kind:` -> ''), `sanitizeItem` reads refs (id, windowId),
+  `storedItem` writes refs. `recents-strip.js`: `foreignRecents`, RecentsPersistence carries unknown-kind entries.
+- `section-merge.js`: recency and recents-tab keys compared as refs (bare base vs ref mine is no conflict).
+- `capture-cache.js`: `readRecencySection` / `storedRecencyPairs` ('recent').
+- `preview-slots.js`: `winsFromState` reads refs (tmux only), `storedWins`/`foreignWins`; pip-overlay `_persist` uses it.
+- `other-terminal.js`: `storedOther` reads refs, `otherSectionPatch` writes them (split-manager `_otherRemember`).
+- `split-state.js`: `readSplitState` via `tmuxIdOf`, exported `storedView` writes refs (also used by `_confirmSwap`).
+- `view-identity.js`: `windowsOf`, `planViewSwap` read both forms, write refs (swap mark take/give too).
+- `swipe-order.js`: 'tmux:@N' is a stop. split-manager: `_viewBootWindow` reads refs; `_pruneDeletedItems` keeps kind ''.
+- Node tests updated/added per store: 1850 -> 1864, 0 fail. bindata synced, `make verify-assets` passes
+  (sync-assets' vendor rm hits a permission error; vendor is unchanged, js copied).
+- Driver `screenshots/harness/verify-item-ref-migration.js` (A: legacy blob read + ref write, service entries kept;
+  B: ref blob read). Drivers updated for the stored ref form: verify-other-terminal (otherTerminal blob check),
+  verify-view-swap (store primaryWindowId comparisons), verify-view-profiles (pins in the option).
+
+## Run results
+- Baseline 408018a + new driver: verify-item-ref-migration 10 FAILED (A writes bare ids, B refs unread) — as required.
+  Log `/workspace/.runs/w10-106-verify.log` (BASELINE section).
+- Branch, same log (BRANCH section): node 1864/0, go all ok, verify-item-ref-migration ALL PASS, host-bridge 185/185,
+  split-view 51/51, view-items 28/28, preview-pin 14/14, panel-last-used 107/107, recents-strip 16/16, recents-sync,
+  recents-pins 15/15, recents-queue 14/14, recents-hosted 44/44, pip-sync, other-terminal-swap 12/12,
+  last-used-toggle 45/45, mru-switcher 31/31; other-terminal 157/158 (raw blob check expected bare) -> driver fixed,
+  rerun 158/158 (`/workspace/.runs/w10-106-verify2.log`).
+- `/workspace/.runs/w10-106-verify3.log`: view-swap 46/46, view-profiles 43/43, views 35/35, primary-views 16/16,
+  pinned-place 39/39, pinned-float 17/17.
+
+## Remaining
+- 1.4 (app item refs) and 1.5 (the FULL verify-page with every driver + the migration driver) not run here; other drivers
+  that read the raw @wt_state window ids may still expect bare ids (grep the harness for `show-options` users).
+- Compatibility note: an older page build reading a blob this build wrote sees 'tmux:@N' as an unknown window (accepted by
+  the plan: stores migrate on read, everything writes `kind:id`). Not in scope: ClientStore (per-tab), marks store,
+  Windows sidebar (session names), Exposé settings.
+
+---
+
+# (original WIP notes, first agent)
 
 Worktree `/workspace/webtmux-services2`, branch `feat/remote-services-2`.
 
