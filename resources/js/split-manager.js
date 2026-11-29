@@ -121,7 +121,7 @@ import { pointerOrigin } from './pointer-origin.js';
 import { bindDoubleTap } from './double-tap.js';
 import { normalizeSwipeOrder, swipeStops, stripStops, runFor } from './swipe-order.js';
 import {
-  OTHER_SECTION, INITIAL_OTHER, isSwapPick, nextOtherState, otherPlacement, keyboardInsetUp, otherStartWindow, storedOther, normalizeOtherArgs,
+  OTHER_SECTION, INITIAL_OTHER, isSwapPick, nextOtherState, otherPlacement, keyboardInsetUp, otherStartWindow, storedOther, otherSectionPatch, normalizeOtherArgs,
   closeViewCommand,
 } from './other-terminal.js';
 
@@ -6905,7 +6905,7 @@ export class SplitManager {
     this._other.session = session || '';
     if (same && storedOther(stateStore.section(OTHER_SECTION))?.window === id) return;
     if (this.readOnly || !stateStore.loadedOnce || this.viewId) return;
-    stateStore.patchSection(OTHER_SECTION, { window: id, session: session || '' });
+    stateStore.patchSection(OTHER_SECTION, otherSectionPatch(id, session));
   }
 
   // A layout of the other terminal: the window it shows now is the one it keeps.
