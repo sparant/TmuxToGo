@@ -642,7 +642,7 @@ func (c *Controller) Start() error {
 	// about the same moment this runs, so we must NOT race in and create a
 	// *standalone* session of the same name (it would not be grouped with the
 	// base). Poll has-session for up to ~2s; only if it never appears do we fall
-	// back to creating one (the base-session bootstrap when webtmux starts first).
+	// back to creating one — and only on a server that is already running.
 	name := c.ident().sessionName
 	exists := false
 	for i := 0; i < 20; i++ {
@@ -660,6 +660,17 @@ func (c *Controller) Start() error {
 		// fail with an unrelated "unknown option" message.
 		if strings.HasPrefix(name, "-") {
 			return fmt.Errorf("refusing to create tmux session %q: a leading '-' cannot be passed to new-session -s", name)
+		}
+		// Create a SESSION, never a SERVER. With no server on the socket,
+		// `new-session` would start one here, in webtmux's own process tree. When
+		// webtmux runs in a container that bind-mounts the host's tmux socket
+		// directory, that server takes over the host's socket path: every host
+		// `tmux new-window` from then on spawns its shell inside the container
+		// (no docker, /bin/sh, cwd /). attach-web.sh already refuses for the same
+		// reason; this is the controller's half. list-sessions fails exactly when
+		// nothing answers on the socket.
+		if _, lsErr := c.runTmux("list-sessions"); lsErr != nil {
+			return fmt.Errorf("no tmux server is running; refusing to start one to create session %q (start tmux where it belongs first): %w", name, lsErr)
 		}
 		if _, createErr := c.runTmux("new-session", "-d", "-s", name); createErr != nil {
 			return fmt.Errorf("failed to create tmux session %s: %w", name, createErr)

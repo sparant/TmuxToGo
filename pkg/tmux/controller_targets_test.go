@@ -262,6 +262,37 @@ func TestStartRefusesALeadingDashSessionName(t *testing.T) {
 	}
 }
 
+// With no tmux server on the socket, Start must not bootstrap one: new-session
+// would start a server inside webtmux's own process tree (a container, in the
+// host-socket deployment) and hijack the host's socket path, so every later host
+// `tmux new-window` spawns its shell inside the container.
+func TestStartRefusesToStartATmuxServer(t *testing.T) {
+	noServer := errors.New("no server running on /host-tmux/default")
+	f := &fakeServer{fail: map[string]error{"has-session": noServer, "list-sessions": noServer}}
+	c := newControllerWithRunner("services", false, "", f.run)
+	err := c.Start()
+	if err == nil {
+		t.Fatal("Start must refuse when no tmux server is running")
+	}
+	if !strings.Contains(err.Error(), "no tmux server is running") {
+		t.Errorf("unhelpful error: %v", err)
+	}
+	if f.count("new-session") != 0 {
+		t.Errorf("no session (and so no server) should have been created: %v", f.calls)
+	}
+}
+
+// A running server that lacks the session still gets it created: the guard is
+// against starting a server, not against the base-session bootstrap.
+func TestStartCreatesAMissingSessionOnARunningServer(t *testing.T) {
+	f := &fakeServer{fail: map[string]error{"has-session": errors.New("can't find session: services")}}
+	c := newControllerWithRunner("services", false, "", f.run)
+	_ = c.Start() // the fake's layout refresh may fail; only the create matters here
+	if f.count("new-session") != 1 {
+		t.Errorf("want one new-session on a live server, got calls: %v", f.calls)
+	}
+}
+
 // A sweep, so a command added later can't quietly reintroduce a prefix target:
 // after driving the whole mutating surface, no recorded `-t` may name a session
 // in bare form. Legitimate shapes are the exact prefixes (`=`), tmux's own object
