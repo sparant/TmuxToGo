@@ -458,3 +458,18 @@ test('panelOverlay: the panel moves to the rectangle, the terminals keep their i
   assert.equal(reopened, 0, 'Exposé was never closed or reopened');
   assert.deepEqual(ph.echo.terminal, { x: 0, y: 44, width: 669, height: 427 });
 });
+
+test('item 227: a window pinned while the app writes the view does not bring Pinned back', () => {
+  const { win } = fakeWin();
+  const ph = createPanelHost({ win });
+  const m = fakeManager(win);
+  ph.apply(BOOK);
+  ph.attach(m, () => {});
+  ph.setViewWriter(true);
+  win.fire('webtmux-preview-wanted');
+  assert.notEqual(ph.panel, 'preview');
+  assert.notEqual(m.pip.placement, 'region');
+  ph.setViewWriter(false);
+  win.fire('webtmux-preview-wanted');
+  assert.equal(ph.panel, 'preview');
+});
