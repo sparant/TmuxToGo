@@ -43,3 +43,22 @@ test('registry: tmux and service kinds', () => {
   register('log', { icon: 'list', title: () => 'x', alive: () => true, close: 'close-tab' });
   assert.ok(kindSpec('log:1'));
 });
+
+test('store boundary: toRef writes kind:id, fromRef reads both forms back', () => {
+  assert.equal(R.toRef('@12'), 'tmux:@12');
+  assert.equal(R.toRef('tmux:@12'), 'tmux:@12');
+  assert.equal(R.toRef('service:grafana'), 'service:grafana');
+  assert.equal(R.toRef('mark:abc'), 'mark:abc');
+  for (const bad of ['', null, undefined, 7, '@', 'junk']) assert.equal(R.toRef(bad), null, String(bad));
+  assert.equal(R.fromRef('tmux:@12'), '@12');
+  assert.equal(R.fromRef('@12'), '@12');
+  assert.equal(R.fromRef('service:grafana'), 'service:grafana');
+  assert.equal(R.fromRef('junk'), null);
+  // round trip
+  for (const id of ['@1', '@99', 'cap:3', 'mark:x', 'service:a']) assert.equal(R.fromRef(R.toRef(id)), id);
+  assert.equal(R.tmuxIdOf('tmux:@3'), '@3');
+  assert.equal(R.tmuxIdOf('@3'), '@3');
+  assert.equal(R.tmuxIdOf('service:a'), null);
+  assert.equal(R.tmuxIdOf('tmux:x'), null);
+  assert.equal(R.tmuxIdOf(null), null);
+});
