@@ -67,7 +67,7 @@ import { workBadge } from './stoplight.js';
 import { buildMruOrder, pickSplitWindow, pickSessionWindow, mergeViewItems } from './mru-order.js';
 import { returnIsVisit, feedIsVisit, focusCommitsPreview, focusIsVisit } from './visit-rule.js';
 import { lastUsedWindows, lastUsedStops, captureTileName, isCaptureStop, HOST_STEP_IDLE_MS, HOST_TRANSIT_MS, HOST_AIM_MS, stepIndex, stepOrder, hostStepGate } from './last-used.js';
-import { SplitPersistence, readSplitState } from './split-state.js';
+import { SplitPersistence, readSplitState, storedView } from './split-state.js';
 import {
   pageViewId, pageStartWindow, viewSection, viewSession, ViewBeats, otherViewWindows, anyLiveView, prunableSections,
   pickViewStart, freeWindowCount, viewOfSection,
@@ -120,8 +120,9 @@ import { installPreviewDismiss } from './preview-dismiss.js';
 import { pointerOrigin } from './pointer-origin.js';
 import { bindDoubleTap } from './double-tap.js';
 import { normalizeSwipeOrder, swipeStops, stripStops, runFor } from './swipe-order.js';
+import { tmuxIdOf } from './item-ref.js';
 import {
-  OTHER_SECTION, INITIAL_OTHER, isSwapPick, nextOtherState, otherPlacement, keyboardInsetUp, otherStartWindow, storedOther, normalizeOtherArgs,
+  OTHER_SECTION, INITIAL_OTHER, isSwapPick, nextOtherState, otherPlacement, keyboardInsetUp, otherStartWindow, storedOther, otherSectionPatch, normalizeOtherArgs,
   closeViewCommand,
 } from './other-terminal.js';
 
@@ -1629,12 +1630,7 @@ export class SplitManager {
       if (!again) { this._swapPending = null; return; }
       if (!stateStore.patchSection(again.section, again.patch)) return;
     }
-    stateStore.patchSection(this._split.sectionName, {
-      regions: v.regions.map((r) => ({ windowId: r.windowId || null, session: r.session || null })),
-      primaryWindowId: v.primaryWindowId || null,
-      primarySession: v.primarySession || null,
-      tree: v.tree ?? null,
-    });
+    stateStore.patchSection(this._split.sectionName, storedView(v));
   }
 
   // Bridge command setAway: the host's window for this page went off screen (true) or
@@ -1761,8 +1757,10 @@ export class SplitManager {
     const saved = readSplitState(stateStore.section(this._split.sectionName));
     if (saved.primaryWindowId) return { id: saved.primaryWindowId, session: saved.primarySession || '' };
     const others = otherViewWindows(stateStore.state, { self: this._split.sectionName, scope: this.viewScope });
+    // Stored as item refs ('tmux:@3', item 106) or legacy bare ids: tmux windows only, bare.
     const recents = (stateStore.section('recentTabs').windows || [])
-      .filter((e) => e && typeof e.id === 'string' && e.id.startsWith('@') && !e.kind);
+      .filter((e) => e && !e.kind && tmuxIdOf(e.id))
+      .map((e) => ({ ...e, id: tmuxIdOf(e.id) }));
     const pick = pickViewStart({ recents, accessed: this.captureCache.accessed, occupied: [...others.keys()] });
     return pick ? { id: pick.id, session: pick.session || '' } : null;
   }
@@ -3715,7 +3713,8 @@ export class SplitManager {
     for (const map of [this.captureCache.accessed, this.captureCache.localAccessed]) {
       for (const id of [...map.keys()]) {
         const kind = kindOfId(id);
-        if (kind !== KIND.WINDOW && !this._itemLive({ id, kind })) this.captureCache.forgetAccessed(id);
+        // '' = an item kind this page does not know (item 106): not this page's to forget.
+        if (kind && kind !== KIND.WINDOW && !this._itemLive({ id, kind })) this.captureCache.forgetAccessed(id);
       }
     }
   }
@@ -6905,7 +6904,7 @@ export class SplitManager {
     this._other.session = session || '';
     if (same && storedOther(stateStore.section(OTHER_SECTION))?.window === id) return;
     if (this.readOnly || !stateStore.loadedOnce || this.viewId) return;
-    stateStore.patchSection(OTHER_SECTION, { window: id, session: session || '' });
+    stateStore.patchSection(OTHER_SECTION, otherSectionPatch(id, session));
   }
 
   // A layout of the other terminal: the window it shows now is the one it keeps.

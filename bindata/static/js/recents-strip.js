@@ -22,7 +22,8 @@
 // under the test harness.
 
 import { mergeRecentTabs } from './section-merge.js';
-import { sanitizeItem, storedItem, placeKey, kindOf, remembers } from './view-item.js';
+import { sanitizeItem, storedItem, placeKey, kindOf, kindOfId, remembers } from './view-item.js';
+import { parse as parseRef } from './item-ref.js';
 
 // Tab slots the strip DRAWS, by default. The strip is a glance-able switcher, not a
 // history: past ~5 the tabs stop being distinguishable at a glance and the Exposé is
@@ -233,6 +234,25 @@ export function recentsSignature(list) {
 // capture lives in one page, so it never leaves it.
 export function persistableRecents(list) {
   return (Array.isArray(list) ? list : []).filter((e) => remembers(e, 'persist'));
+}
+
+// Stored entries of an item kind this page does not show (an item ref such as
+// 'service:grafana', written by a page that knows that kind). They are not
+// this page's to drop: RecentsPersistence carries them through and writes them back
+// after its own entries, so a page that does not know a kind never erases it.
+export function foreignRecents(raw, max = RECENTS_HISTORY_MAX) {
+  if (!Array.isArray(raw)) return [];
+  const out = [], seen = new Set();
+  for (const e of raw) {
+    if (!e || typeof e !== 'object' || typeof e.id !== 'string') continue;
+    if (!parseRef(e.id) || kindOfId(e.id) !== '') continue;
+    const key = placeKey(e);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(e);
+    if (out.length >= max) break;
+  }
+  return out;
 }
 
 // Another client's strip, with this page's own entries (the kinds that do not
@@ -452,6 +472,7 @@ export class RecentsPersistence {
     this.max = Math.max(1, Math.floor(Number(max) || RECENTS_HISTORY_MAX));
     this._sig = null;
     this._restored = false;
+    this._foreign = [];   // entries of kinds this page does not know (foreignRecents)
     // Two browsers visiting windows at the same moment each write the whole strip;
     // merge them rather than letting the later write erase the other's visit.
     store.registerMerge?.(section, mergeRecentTabs);
@@ -459,7 +480,9 @@ export class RecentsPersistence {
 
   // Read the persisted strip. Until this has run, persist() is inert.
   restore() {
-    const list = sanitizeRecents(this.store.section(this.sectionName).windows, this.max);
+    const raw = this.store.section(this.sectionName).windows;
+    this._foreign = foreignRecents(raw, this.max);
+    const list = sanitizeRecents(raw, this.max);
     this._sig = recentsSignature(list);
     this._restored = true;
     return list;
@@ -488,7 +511,7 @@ export class RecentsPersistence {
     const kept = persistableRecents(list);
     const sig = recentsSignature(kept);
     if (sig === this._sig) return false;    // unchanged: do not bump the blob's rev
-    const ok = this.store.patchSection(this.sectionName, { windows: kept.map(storedItem) });
+    const ok = this.store.patchSection(this.sectionName, { windows: kept.map(storedItem).concat(this._foreign) });
     if (ok) this._sig = sig;
     return ok;
   }
@@ -497,7 +520,9 @@ export class RecentsPersistence {
   // blob still matches what we hold (the echo of our own write, or an unrelated
   // section changing) so the caller can skip a pointless re-render.
   adopt() {
-    const list = sanitizeRecents(this.store.section(this.sectionName).windows, this.max);
+    const raw = this.store.section(this.sectionName).windows;
+    this._foreign = foreignRecents(raw, this.max);
+    const list = sanitizeRecents(raw, this.max);
     const sig = recentsSignature(list);
     if (sig === this._sig) return null;
     this._sig = sig;

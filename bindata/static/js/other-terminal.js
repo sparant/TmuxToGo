@@ -21,6 +21,8 @@
 //
 // Pure: no DOM, no store. Run under node (test/other-terminal.test.mjs).
 
+import { toRef, tmuxIdOf } from './item-ref.js';
+
 export const OTHER_ARRANGES = Object.freeze(['replace', 'stacked', 'sideBySide', 'panel']);
 export const VIEWS_TWO = 'two';
 // The shared-store section (in the view profile's blob, @wt_state_<profile>) that keeps
@@ -151,10 +153,19 @@ export function otherStartWindow({ remembered = null, live = null, occupied = nu
   return null;
 }
 
-// What the store keeps of it: { window, session } (only those).
+// What the store keeps of it: { window, session } (only those). The window is stored as
+// its item ref ('tmux:@3', item 106: otherSectionPatch) and read back bare; a legacy
+// bare '@3' reads the same. Anything that is not a tmux window is no window to open.
 export function storedOther(section) {
-  if (!isObj(section) || typeof section.window !== 'string' || !WINDOW_RE.test(section.window)) return null;
-  return { window: section.window, session: typeof section.session === 'string' ? section.session : '' };
+  if (!isObj(section) || typeof section.window !== 'string') return null;
+  const id = tmuxIdOf(section.window);
+  if (!id || !WINDOW_RE.test(id)) return null;
+  return { window: id, session: typeof section.session === 'string' ? section.session : '' };
+}
+
+// The patch that remembers window `id` (bare) in session `session`.
+export function otherSectionPatch(id, session = '') {
+  return { window: toRef(id) ?? id, session: session || '' };
 }
 
 // A pick of a window another view holds: when that view is parked (the other terminal off,

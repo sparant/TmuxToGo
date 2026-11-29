@@ -15,7 +15,14 @@
 // the other. Pure — see test/section-merge.test.mjs. StateStore.registerMerge wires
 // them in.
 
+import { toRef } from './item-ref.js';
+
 const list = (sec, field) => (sec && Array.isArray(sec[field]) ? sec[field] : []);
+
+// Ids are compared as item refs (item 106): a base written before refs holds '@3'
+// where ours holds 'tmux:@3', and that is the same window, not a conflict.
+const ref = (id) => toRef(id) ?? id;
+const refPairs = (l) => l.filter((p) => Array.isArray(p)).map(([id, v]) => [ref(id), v]);
 
 // ---- last-used order: { seq, windows: [[id, seq], …], gone: [[id, at], …] } ------
 //
@@ -24,9 +31,9 @@ const list = (sec, field) => (sec && Array.isArray(sec[field]) ? sec[field] : []
 // go in unless the remote already has that id at least as recent; our forgets (an id
 // we dropped) come out unless the remote touched it since.
 export function mergeRecency(base, mine, remote) {
-  const B = new Map(list(base, 'windows'));
-  const M = new Map(list(mine, 'windows'));
-  const R = new Map(list(remote, 'windows'));
+  const B = new Map(refPairs(list(base, 'windows')));
+  const M = new Map(refPairs(list(mine, 'windows')));
+  const R = new Map(refPairs(list(remote, 'windows')));
   const accessed = new Set();
   for (const [id, s] of M) {
     if (B.get(id) === s) continue;
@@ -35,9 +42,9 @@ export function mergeRecency(base, mine, remote) {
   }
   for (const [id, s] of B) if (!M.has(id) && R.get(id) === s) R.delete(id);
 
-  const G = new Map(list(remote, 'gone'));
-  const BG = new Map(list(base, 'gone'));
-  const MG = new Map(list(mine, 'gone'));
+  const G = new Map(refPairs(list(remote, 'gone')));
+  const BG = new Map(refPairs(list(base, 'gone')));
+  const MG = new Map(refPairs(list(mine, 'gone')));
   for (const [id, at] of MG) if (!BG.has(id) && !G.has(id)) G.set(id, at);
   for (const id of BG.keys()) if (!MG.has(id)) G.delete(id);
   for (const id of accessed) G.delete(id);          // we just used it: it is alive
@@ -55,7 +62,7 @@ export function mergeRecency(base, mine, remote) {
 // wins outright (so a reorder or a × is kept exactly). If both did, the remote list
 // is the frame: our removals come out of it, and entries we added go in after the
 // nearest entry that preceded them in ours (the front when none did).
-const entryKey = (e) => `${e.kind || 'window'}|${e.id}|${e.session || ''}`;
+const entryKey = (e) => `${e.kind || 'window'}|${ref(e.id)}|${e.session || ''}`;
 const keysOf = (l) => l.map(entryKey).join('\n');
 
 export function mergeRecentTabs(base, mine, remote) {

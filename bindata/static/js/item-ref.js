@@ -59,3 +59,37 @@ export function migrateKeys(obj) {
   }
   return out;
 }
+
+// ---- the store boundary -----------------------------------------------------
+//
+// Inside the page a tmux window is still named by its bare id ('@12': the layout
+// push, tmux commands and the app's messages all use it). Every store that persists
+// a window writes the ref (`toRef`) and reads back through `fromRef`, so what is
+// stored is always `kind:id` and a bare id stored before is read as the same window.
+// Refs of other kinds pass through both unchanged, so a list holding a
+// `service:<name>` keeps it.
+
+const BARE_TMUX = (s) => typeof s === 'string' && s.length > 1 && s[0] === '@' && !s.includes(':');
+
+// '@12' -> 'tmux:@12'; any other well-formed ref as it is; unreadable -> null.
+export function toRef(id) {
+  if (BARE_TMUX(id)) return `${TMUX}:${id}`;
+  return parse(id) ? id : null;
+}
+
+// 'tmux:@12' and '@12' -> '@12' (the page's own name for the window); a ref of any
+// other kind as it is; unreadable -> null.
+export function fromRef(ref) {
+  if (BARE_TMUX(ref)) return ref;
+  const p = parse(ref);
+  if (!p) return null;
+  return p.kind === TMUX ? p.id : ref;
+}
+
+// The bare tmux window id a stored value names, or null when it names anything else
+// (another kind, or nothing readable). For places that need a tmux window.
+export function tmuxIdOf(ref) {
+  if (BARE_TMUX(ref)) return ref;
+  const p = parse(ref);
+  return p && p.kind === TMUX && BARE_TMUX(p.id) ? p.id : null;
+}
