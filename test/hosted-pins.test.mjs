@@ -67,3 +67,14 @@ test('bar menu offers the other placement unless forced', () => {
   assert.ok(labels({ float: true }).includes('Mount beside the terminal'));
   assert.ok(!labels({ floatForced: true }).some((l) => /terminal/.test(l)));
 });
+
+import { pinsAutoHides } from '../resources/js/hosted-pins.js';
+import { test as t228 } from 'node:test';
+import assert228 from 'node:assert/strict';
+t228('item 228: a pick closes the floating bar only; mount, region, forced float keep it', () => {
+  assert228.equal(pinsAutoHides('normal', true, null), true);
+  assert228.equal(pinsAutoHides('normal', true, { pins: 'viewFloating' }), true);
+  assert228.equal(pinsAutoHides('normal', false, null), false);
+  assert228.equal(pinsAutoHides('region', true, null), false);
+  assert228.equal(pinsAutoHides('normal', true, { pins: 'floating' }), false);
+});

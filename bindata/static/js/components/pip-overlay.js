@@ -35,7 +35,7 @@
 import { LitElement, html, css } from 'lit';
 import { Terminal } from '@xterm/xterm';
 import { writeTracked, writesStuck } from '../term-write.js';
-import { pinsForced, pinsFloat, pinsOverlay } from '../hosted-pins.js';
+import { pinsForced, pinsFloat, pinsOverlay, pinsAutoHides } from '../hosted-pins.js';
 import { CaptureCache, placementKey } from '../capture-cache.js';
 import { chord } from '../os.js';
 import { stateStore } from '../state-store.js';
@@ -2488,6 +2488,10 @@ export class WebtmuxPip extends LitElement {
     this.manager?.hover.commit(id, win?.session || '');
     // Full screen it is a picker: the pick closes it.
     if (this._fullOn) this.setFullOpen(false);
+    // Float implies auto-hide (worklist 228, as the Windows sidebar's Float, item 123): a pick
+    // from the docked bar closes it while it floats; Mount keeps it open. Never in the panel
+    // region (Pinned owns that area), full screen, a corner box, or where a host forces float.
+    else if (win && win.slot === BAR && pinsAutoHides(this.placement, this.barFloating, this.hostProfile)) this.setHidden(true);   // view-gate: setHidden is gated (closePanel)
   }
 
   // ---- working stoplight -------------------------------------------------------
