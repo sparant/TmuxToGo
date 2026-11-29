@@ -317,10 +317,14 @@ step "3.16 / 3.16a resilience and reconnect cost"
 before=$(grep -o '+ ssh ' /tmp/run4.log | wc -l)
 rsh 'pkill -f "sshd: dev@" || pkill -x webtmux' >/dev/null 2>&1
 t0=$(date +%s%N)
-if wait_for /tmp/run4.log 'reconnecting' 30; then
-  ok "supervisor noticed the drop and backed off"
+# The ladder (item 98) reconnects at once on a dropped ssh: the console shows a
+# "ladder: run N (dropped)" line and "reconnected:", and "reconnecting…" only
+# appears if the rebuild fails and the ladder backs off.
+if wait_for /tmp/run4.log 'reconnecting|\(dropped\)' 30; then
+  ok "supervisor noticed the drop and reconnected"
 else
   no "no reconnect attempt after the connection died"
+  tail -n 25 /tmp/run4.log | sed 's/^/    | /'
 fi
 if wait_for /tmp/run4.log 'ready: http' 60 || curl -s -o /dev/null -w '' "$U4"; then
   for _ in $(seq 60); do
