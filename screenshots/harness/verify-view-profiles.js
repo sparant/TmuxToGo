@@ -274,7 +274,7 @@ const stillFor = async (page, before, ms = 3500) => {
     }));
 
     // The persisted blobs agree with what the pages hold, and the old option never moved.
-    const pinsOf = (o) => { try { return (JSON.parse(option(o)).pip.wins || []).map((w) => w.id || w.windowId || w).sort().join(','); } catch (e) { return 'unreadable'; } };
+    const pinsOf = (o) => { try { return (JSON.parse(option(o)).pip.wins || []).map((w) => String(w.id || w.windowId || w).replace(/^tmux:/, '')).sort().join(','); } catch (e) { return 'unreadable'; } };
     check('tmux: desktop-default has A\'s three pins, iphone-default has C\'s, desktop-work has the first two',
       pinsOf(optA) === a1.a.pins && pinsOf(optC) === c1.c.pins && pinsOf(optD) === d0.pins,
       JSON.stringify({ a: pinsOf(optA), c: pinsOf(optC), d: pinsOf(optD) }));
@@ -346,7 +346,7 @@ const stillFor = async (page, before, ms = 3500) => {
     check('F (a second page of the same browser) reloads onto desktop-work-2 by itself', r.ok, JSON.stringify(r.f));
     await mgr(E.page, (m, id) => m.pip.addWindow(id, {}), W0);
     await sleep(3500);
-    const pinsIn = (o) => { try { return (JSON.parse(option(o)).pip.wins || []).map((w) => w.id || w.windowId || w).sort(); } catch (e) { return ['unreadable']; } };
+    const pinsIn = (o) => { try { return (JSON.parse(option(o)).pip.wins || []).map((w) => String(w.id || w.windowId || w).replace(/^tmux:/, '')).sort(); } catch (e) { return ['unreadable']; } };
     check('a pin added now is in desktop-work-2 and not in desktop-default', pinsIn(optW2).includes(W0) && !pinsIn(optA).includes(W0), JSON.stringify({ w2: pinsIn(optW2), def: pinsIn(optA) }));
     r = await until(async () => { const v = await optionNames(E.page); return { ok: v.includes('default') && v.includes('work-2'), v }; }, 8000);
     check('the registry snapshot lists default and work-2', r.ok && r.v[0] === 'default', JSON.stringify(r.v));
