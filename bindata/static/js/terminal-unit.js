@@ -138,6 +138,9 @@ export const MSG = {
   // This server's layer of key sequences (a write): {sequences, groups}. Comes back on the
   // layout push as layout.serverSequences. See pkg/tmux/seqstore.go.
   TmuxSetServerSequences: 'k',
+  // The remote services list (item 106, a write): a JSON array of {name, port, path?},
+  // stored in @wt_services; the launcher forwards each port. See services.js.
+  TmuxSetServices: 'l',
 
   // Output (server -> client)
   Output: '1',

@@ -6,6 +6,8 @@
 //   capture  a read-only copy of a pane's scrollback (a ReaderView — scrollback-reader.js)
 //   mark     a marked line, shown in a reader of its pane (scrollback-marks.js)
 //   clip     a copy buffer (copy-buffer-store.js) — PREVIEW ONLY, never remembered
+//   service  a web service on the remote machine, forwarded by the launcher (item 106,
+//            services.js): an iframe over a pane on the desktop, else a browser tab
 //
 // Every surface that remembers "something you looked at" — the recents strip, the
 // ⌃⌥L last-viewed walk and its switcher, the Exposé, the hover preview — holds a list
@@ -43,6 +45,7 @@ export const KIND = Object.freeze({
   CAPTURE: 'capture',
   MARK: 'mark',
   CLIP: 'clip',
+  SERVICE: 'service',
 });
 
 // Where each kind may be remembered or shown.
@@ -73,6 +76,12 @@ export const VIEW_KINDS = Object.freeze({
   [KIND.CLIP]: Object.freeze({
     prefix: 'clip:', glyph: '⎘', noun: 'copy buffer',
     persist: false, recents: false, mru: false, expose: false, copyMode: false,
+  }),
+  // A service (item 106): its id is its item ref, 'service:<name>'; shared by every
+  // browser (the list is the server's @wt_services), so it persists.
+  [KIND.SERVICE]: Object.freeze({
+    prefix: 'service:', glyph: '◍', noun: 'service',
+    persist: true, recents: true, mru: true, expose: true, copyMode: false,
   }),
 });
 
@@ -140,6 +149,17 @@ export function clipItem(bufferId, { text = '' } = {}) {
     kind: KIND.CLIP, id: `${VIEW_KINDS.clip.prefix}${bufferId}`, session: '',
     index: VIEW_KINDS.clip.glyph, name: String(text || '').split('\n')[0] || 'copy buffer',
   };
+}
+
+// A service, by its name in @wt_services.
+export function serviceItem(name, { url = '' } = {}) {
+  return {
+    kind: KIND.SERVICE, id: `${VIEW_KINDS.service.prefix}${name}`, session: '',
+    index: VIEW_KINDS.service.glyph, name: String(name || 'service'), title: String(url || ''),
+  };
+}
+export function serviceNameOf(item) {
+  return kindOf(item) === KIND.SERVICE ? item.id.slice(VIEW_KINDS.service.prefix.length) : '';
 }
 
 // The kind's own id inside an item id: the reader's 'cap:N' key is what the copy
