@@ -499,3 +499,27 @@ export function awayTargets(ids, self = null) {
   }
   return out;
 }
+
+// Does a view or layout section show window `id`: as primary or in a region.
+export function swapShows(v, id) {
+  if (!v || !id) return false;
+  if (v.primaryWindowId === id) return true;
+  return Array.isArray(v.regions) && v.regions.some((r) => r && r.windowId === id);
+}
+
+// What a page that made a swap does with the store as it is now (no clock, no delay):
+// 'drop'  - it no longer applies (this view left `take`, or the other view's section carries
+//           a newer swap mark);
+// 'done'  - the store shows the trade whole (the other section has the mark, this one claims take);
+// 'own'   - the other half is in, only this page's own section lost its claim;
+// 'both'  - the other section lacks the mark (lost to another writer's blob): write both again.
+// Pure of the order the two views' writes reached the store in.
+export function swapStep({ state, pending, own, view }) {
+  if (!swapShows(view, pending.take)) return 'drop';
+  const mark = state && state[pending.section] && state[pending.section][SWAP_FIELD];
+  if (mark && mark.n !== pending.n && Number(mark.at) > pending.at) return 'drop';
+  const markOk = !!mark && mark.n === pending.n;
+  const ownOk = swapShows(state && state[own], pending.take);
+  if (markOk && ownOk) return 'done';
+  return markOk ? 'own' : 'both';
+}
