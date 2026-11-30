@@ -1,3 +1,26 @@
+# HANDOFF-106 (2026-11-30, fourth agent): merged local-main e24392d, message letter 'n', verify failures sorted — READ FIRST
+
+- Merged local-main e24392d (item 232 phase 1) into feat/remote-services-2 (merge 14f3a2c). 232 took 'l'
+  (TmuxAppTraceRequest) and 'm' (TmuxSetSequenceGroups); **TmuxSetServices is now 'n'** on both sides
+  (webtty/message_types.go, terminal-unit.js MSG, service-frames.js MSG_SET_SERVICES; write-guard test lists
+  'n' as mutating). Input letters checked unique; 231/233 branches use nothing past 'm'. host-bridge.js
+  auto-merged (106 never touched it); verify-host-bridge 192/192 on the merge.
+- Failures of p106-verify / p106-verify-2, each rerun on a clean e5d846e checkout (/workspace/webtmux-lm-check,
+  runs p106-lm-base, p106-lm-base2):
+  - 106's (stale drivers, fixed): verify-item-ref-migration (A/B "no strip entry is ... the service": phase 3 keeps
+    a service entry in the durable strip, no tab without a launcher; now checks visibleRecents) 1aa02ce;
+    verify-reconnect-no-detour "its view is saved on the server" (regex read bare @N, the blob holds tmux:@N) f9bdf27.
+  - Fail the same on local-main (not 106): copypeek (16), hold-scrub (8), link-health (2), first-paint (1),
+    image-paste (/tmp/wt-img.sock missing), touch-copy ("a refused read opens the paste box"), ux5 (5),
+    split-window-close (1, want @9 got @0), reconnect-no-detour "the region sent its landing" (1).
+  - Flaky: find-highlights (14/16 once, 16/16 on the branch before and after, and on the base).
+- p106-fix-1 (node 1904/0, Go ./... ok, the drivers above + services, host-bridge, recents-strip, state-sync): only
+  the base's reconnect-no-detour "landing" check fails. `make verify-assets` ok. e2e p106-e2e-2 105/0/4 skipped.
+- Full verify on the merge: run `p106-full-1` (/workspace/.runs/p106-full-1.{log,exit}); expected red only on the
+  local-main failures listed above. Read it before landing.
+
+---
+
 # HANDOFF-106 (2026-11-29 evening, feat/remote-services-2 rebased on local-main e5d846e) — READ THIS SECTION FIRST
 
 Worktree /workspace/webtmux-services2. Not landed (do not land before the runs below are read).
