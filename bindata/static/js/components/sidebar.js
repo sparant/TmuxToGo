@@ -385,7 +385,7 @@ class WebtmuxSidebar extends LitElement {
     .window-tabs > .tgrid { width: 100%; }
     .tgrid .tg-cell { display: flex; align-items: center; }
     .tgrid .tg-cell > .wrow { flex: 1 1 auto; min-width: 0; height: 100%; box-sizing: border-box; position: relative; }
-    .tgrid .tg-head { text-transform: uppercase; letter-spacing: 1px; font-size: 11px; color: var(--wt-c-8fa3d8, #8fa3d8); }
+    .tgrid .tg-head { text-transform: uppercase; letter-spacing: 1px; font-size: 11px; color: var(--wt-c-8aa4cc, #8aa4cc); }
 
     /* One row of the window list = the stoplight dot + the tab, side by side. The
        dot lives OUTSIDE the tab button for the same reason it does in the recents

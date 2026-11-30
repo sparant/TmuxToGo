@@ -86,13 +86,17 @@ async function main() {
   check('config.js names this instance by its port', m.instance === '8090', String(m.instance));
   check('the bar starts at the default 200px', m.h === 200 && m.reserved[1] === '200px', JSON.stringify(m));
   check('…with a grip on its inner edge', !!m.grip && Math.abs(m.grip.y - (900 - 200)) <= 4, JSON.stringify(m.grip));
+  const tile0 = { w: m.tileW, h: m.tileH };
 
   // 1+2. drag the bottom bar's top edge up by 120px
   await drag(0, -120);
   m = await measure();
   check('dragging the grip up grows a bottom bar', m.h === 320, `h=${m.h}`);
   check('…and the reserved edge follows', m.reserved[1] === '320px', JSON.stringify(m.reserved));
-  check('…and its tiles scale with it (1.5× wide)', Math.abs(m.tileW - 480) <= 2, `tileW=${m.tileW}`);
+  // The bar's tiles fill its thickness less the page dots' band (the tile grid, item 233),
+  // so 120 px more bar is 120 px more tile height, the aspect kept: at least 1.5× wide.
+  check('…and its tiles scale with it (1.5× wide)', tile0.w > 0 && m.tileW >= 1.5 * tile0.w - 2 && Math.abs(m.tileH - tile0.h - 120) <= 2,
+    `tileW ${tile0.w} → ${m.tileW}, tileH ${tile0.h} → ${m.tileH}`);
 
   // 3. side axis keeps its own size
   await mgr((m2) => m2.pip.setEdge('left'));

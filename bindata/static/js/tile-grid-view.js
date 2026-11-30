@@ -69,7 +69,7 @@ export const TILE_GRID_CSS_TEXT = `
   .tg-cell, .tg-head { position: absolute; box-sizing: border-box; }
   .tg-head {
     display: flex; align-items: center; padding: 0 6px; overflow: hidden; white-space: nowrap;
-    font-size: 12px; color: var(--wt-c-8fa3d8, #8fa3d8); text-overflow: ellipsis;
+    font-size: 12px; color: var(--wt-c-8aa4cc, #8aa4cc); text-overflow: ellipsis;
   }
   .tg-head.tg-cont::after { content: ' (cont.)'; opacity: 0.6; margin-left: 4px; }
   .tg-cell.tg-over { outline: 2px solid var(--wt-c-4fd6ff, #4fd6ff); outline-offset: -2px; }
