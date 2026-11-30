@@ -293,7 +293,7 @@ async function timeline(browser, stored) {
       return { loader: !!l, aside: !!l?.classList.contains('wt-loader-aside'), error: l?.querySelector('.wt-loader-error').textContent || '', main: l?.querySelector('.wt-loader-main').textContent || '', toolbarShows: !!hit && hit.tagName === 'WEBTMUX-TOOLBAR' };
     });
     await w.page.screenshot({ path: '/src/screenshots/first-paint-socket.png' }).catch(() => {});
-    check('socket closed: the loader says so', ws.loader && /closed the connection/.test(ws.error), JSON.stringify(ws.error));
+    check('socket closed: the loader says so', ws.loader && /Reconnecting — attempt \d+ of \d+/.test(ws.error), JSON.stringify(ws.error));
     check('socket closed: it steps aside and the toolbar (link state) shows', ws.aside && ws.toolbarShows, JSON.stringify(ws));
     check('socket closed: no `ready` (nothing was drawn)', !(await w.page.evaluate(() => window.__hostMsgs)).includes('ready'));
     await w.ctx.close();

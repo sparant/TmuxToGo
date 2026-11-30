@@ -80,6 +80,7 @@ async function inkShot(name) {
 // exactly what a readyState check cannot see.
 const goMute = () => page.evaluate(() => {
   for (const u of window.webtmux.manager.units) {
+    u._muteWs = u.ws;
     u._realSend = u.ws.send.bind(u.ws);
     u._realOnMessage = u.ws.onmessage;
     u.ws.send = () => {};
@@ -89,6 +90,8 @@ const goMute = () => page.evaluate(() => {
 
 const goLive = () => page.evaluate(() => {
   for (const u of window.webtmux.manager.units) {
+    // Only the socket that was muted: the page has since opened a fresh one in its place.
+    if (u._muteWs !== u.ws) continue;
     if (u._realSend) u.ws.send = u._realSend;
     if (u._realOnMessage) u.ws.onmessage = u._realOnMessage;
   }
@@ -157,19 +160,36 @@ async function main() {
   check('a link that answers again goes straight back to normal',
     recovered.cls === '' && recovered.linkState === 'live', JSON.stringify(recovered));
 
-  // ---- 4. amber escalates to red at the stall deadline ------------------------
+  // ---- 4. amber escalates to lost at the stall deadline, and the page reopens it ----------
+  // [AMENDED ON PURPOSE, plan-desktop-page-recovery-225] A mute socket used to stay RED
+  // ("nobody retries it"). The page now reopens it by itself (page-recovery.js) the moment
+  // link-health judges it lost, so the red is no longer standing to be read: the judgement
+  // is checked at the unit, and the fresh socket is what the page does about it. The steady
+  // red with a Reconnect now button is an offline browser (verify-reconnect-status.js).
+  await page.evaluate(() => { window.__lostSeen = null; window.__muteWss = window.webtmux.manager.units.map((u) => u.ws); });
+  await page.evaluate(() => {
+    for (const u of window.webtmux.manager.units) {
+      const was = u.onRecovery;
+      u.onRecovery = (kind, unit) => { if (kind === 'mute') window.__lostSeen = { mute: unit.isMute(), open: unit.ws.readyState === WebSocket.OPEN }; return was && was.call(u, kind, unit); };
+    }
+  });
   await goMute();
   await page.keyboard.type('x');
-  await sleep(10_000);                     // STALL_MS is 8s, measured from the ask
-  const red = await spinState();
-  check('an ask that is never answered ends up red',
-    red.cls === 'lost' && red.linkState === 'lost' && red.mute >= 1, JSON.stringify(red));
-  check('…and it is reported as MUTE rather than closed, so the tooltip says reload',
-    red.closed === 0, JSON.stringify(red));
-  await inkShot('lost');
-  const lostTip = await toolbar((el) => el._lostTip());
-  check('the red tooltip still tells a mute link to reload rather than wait',
-    /stopped answering/.test(lostTip) && /Reload/.test(lostTip), lostTip.slice(0, 60) + '…');
+  let reopened = null;
+  for (let i = 0; i < 60 && reopened === null; i++) {
+    await sleep(500);
+    if (await page.evaluate(() => window.webtmux.manager.units.every((u, k) => u.ws !== window.__muteWss[k] && u.isConnected()))) reopened = i * 500;
+  }
+  const seen = await page.evaluate(() => window.__lostSeen);
+  check('an ask that is never answered is judged lost, as a MUTE (not closed) socket that was still OPEN',
+    !!seen && seen.mute === true && seen.open === true, JSON.stringify(seen));
+  check('…and the page opens a fresh socket by itself (STALL_MS is 8s, measured from the ask)',
+    reopened !== null && reopened >= 6000, reopened === null ? 'never reopened' : `${reopened} ms`);
+  const healed0 = await spinState();
+  check('…after which the spinner is not left red', healed0.cls !== 'lost', JSON.stringify(healed0));
+  // The fresh socket has not been asked anything yet: ask once, so step 5's "last probe" exists.
+  await page.keyboard.type(' ');
+  await sleep(2000);
 
   // ---- 5. coming back to a tab that died while you were away ------------------
   // The original complaint, reproduced: the link is mute and the page has been away.
@@ -203,20 +223,24 @@ async function main() {
     away.link.sinceProbe > IDLE_PROBE_MS && away.link.due === false,
     JSON.stringify({ before: hiddenAt.link, after: away.link }));
 
+  await page.evaluate(() => { window.__muteWss = window.webtmux.manager.units.map((u) => u.ws); });
   const wokeAt = Date.now();
   await page.evaluate(() => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
     document.dispatchEvent(new Event('visibilitychange'));
   });
   // Poll rather than sleep: the number we care about is HOW LONG it took.
+  // [AMENDED ON PURPOSE, plan-desktop-page-recovery-225] The judged link is reopened by
+  // the page at once, so "coloured" can be the spinner or a fresh socket already opened.
   let coloured = null;
   for (let i = 0; i < 60; i++) {
     const s = await spinState();
-    if (s.cls) { coloured = { ...s, ms: Date.now() - wokeAt }; break; }
+    const fresh = await page.evaluate(() => window.webtmux.manager.units.some((u, k) => u.ws !== window.__muteWss[k]));
+    if (s.cls || fresh) { coloured = { ...s, fresh, ms: Date.now() - wokeAt }; break; }
     await sleep(250);
   }
-  check('coming back to a dead link colours the spinner in under 4s',
-    !!coloured && coloured.ms < 4000, coloured ? `${coloured.ms}ms -> ${coloured.cls}` : 'never coloured');
+  check('coming back to a dead link is noticed in under 4s (the spinner colours, or the page has reopened it)',
+    !!coloured && coloured.ms < 4000, coloured ? `${coloured.ms}ms -> ${coloured.cls || 'reopened'}` : 'never coloured');
 
   fs.writeFileSync(`${OUT}/link-health-results.json`, JSON.stringify(results, null, 2));
   const failed = results.filter((r) => !r.ok);
