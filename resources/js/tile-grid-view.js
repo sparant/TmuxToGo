@@ -684,7 +684,9 @@ export class TileGridView {
   _onClick(e) {
     if (e.pointerType && e.pointerType !== 'mouse') return;
     if (this.now() < (this._swallowClickUntil || 0)) return;
-    const id = this.tileAt(e.clientX, e.clientY);
+    // A click with no pointer behind it (detail 0: assistive activation of a tile's button,
+    // element.click()) has no position to hit-test: the cell it was sent to is the tile.
+    const id = e.detail === 0 ? this._cellIdOf(e) : this.tileAt(e.clientX, e.clientY);
     if (!id) return;
     const mode = this._gesture.tapMode(id);
     if (mode === 'select') { this.adapter.select?.(id, { mouse: true }); return; }
@@ -693,6 +695,17 @@ export class TileGridView {
     if (act === 'confirm') { if (this.adapter.confirm) this.adapter.confirm(id); else this.adapter.select?.(id, { mouse: true }); }
     else this.adapter.arm?.(id);
     this._paintMarks();
+  }
+
+  // The id of the cell an event was sent to ('' none).
+  _cellIdOf(e) {
+    const path = e.composedPath ? e.composedPath() : [e.target];
+    for (const n of path) {
+      if (n === this.scroller) break;
+      const id = n?.classList?.contains?.('tg-cell') ? n.dataset?.id : '';
+      if (id && this._cells.get(id) === n) return id;
+    }
+    return '';
   }
 
   // ---- the dots -----------------------------------------------------------------------

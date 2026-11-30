@@ -1487,7 +1487,13 @@ class WebtmuxExpose extends LitElement {
     if (!view) return;
     view.layout();
     const keys = this._renderedKeys;
-    if (!keys.length) { this._hostFilterChanged(); return; }
+    if (!keys.length) { this._laidKeys = ''; this._hostFilterChanged(); return; }
+    // The same tiles (a rebuild for a store change, a refresh): the page stays where it is,
+    // as a scroll position does — a reveal of the current window (item 218) is not undone.
+    const sig = keys.join('\n');
+    const same = sig === this._laidKeys && view.cursor && keys.includes(view.cursor);
+    this._laidKeys = sig;
+    if (same) { this._paintCursor(); return; }
     let key = this._cursorKey && keys.includes(this._cursorKey) ? this._cursorKey : null;
     if (!key && keys.includes(this._currentKey)) key = this._currentKey;
     view.setCursor(key || keys[0]);

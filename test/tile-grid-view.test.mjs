@@ -345,6 +345,10 @@ test('view: a mouse hovers to preview and clicks to select; Exposé hovers only 
   assert.deepEqual(h.log[h.log.length - 1], ['leave']);
   h.v.scroller.dispatch('click', { pointerType: 'mouse', clientX: p.x, clientY: p.y });
   assert.deepEqual(h.log[h.log.length - 1], ['select', '@2']);
+  // Assistive activation (element.click(): detail 0, no position): the cell it was sent to.
+  const cell = h.v._cells.get('@4');
+  h.v.scroller.dispatch('click', { detail: 0, clientX: 0, clientY: 0, composedPath: () => [cell.children[0] || cell, cell, h.v.strip, h.v.scroller] });
+  assert.deepEqual(h.log[h.log.length - 1], ['select', '@4']);
 
   let place = 'full';
   const e = harness({ kind: 'expose', adapterOver: { placement: () => place } });
