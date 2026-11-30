@@ -113,18 +113,33 @@ function READ({ acc, kind }) {
     return null;
   };
   let root, tiles = [], dots = [], heads = [], host = null, scroller = null, ids = (t) => t.dataset.window, secOf = () => '', edge = null;
+  // A surface on the shared tile grid (tile-grid-view.js): its scroller, its cells' items in
+  // reading order, its dots.
+  const grid = (g, item = (c) => c.firstElementChild || c) => {
+    scroller = g.querySelector('.tg-scroller');
+    tiles = [...g.querySelectorAll('.tg-cell')].map(item).filter(Boolean).sort((a, b) => Number(a.dataset.at) - Number(b.dataset.at));
+    dots = [...g.querySelectorAll('.tg-dot')];
+  };
   if (acc === 'pinned') {
     host = m.pip; root = host.shadowRoot;
     const bar = root.querySelector('.bar'); edge = bar?.getAttribute('edge') || null;
-    scroller = root.querySelector('.bar.paged .pages') || root.querySelector('.bar .tiles[data-slot="bar"]');
-    tiles = [...root.querySelectorAll('.bar .tiles[data-slot="bar"] .ptile')].sort((a, b) => Number(a.dataset.at) - Number(b.dataset.at));
-    dots = [...root.querySelectorAll('.bar .dot')];
+    const g = root.querySelector('.bar .tg-host');
+    if (g) grid(g, (c) => c.querySelector('.ptile'));
+    else {
+      scroller = root.querySelector('.bar.paged .pages') || root.querySelector('.bar .tiles[data-slot="bar"]');
+      tiles = [...root.querySelectorAll('.bar .tiles[data-slot="bar"] .ptile')].sort((a, b) => Number(a.dataset.at) - Number(b.dataset.at));
+      dots = [...root.querySelectorAll('.bar .dot')];
+    }
   } else if (acc === 'last') {
     host = m.lastUsedPanel; root = host?.shadowRoot;
     if (!root) return { ok: false };
-    scroller = root.querySelector('.pages');
-    tiles = [...root.querySelectorAll('.ptile')].sort((a, b) => Number(a.dataset.at) - Number(b.dataset.at));
-    dots = [...root.querySelectorAll('.dot')];
+    const g = root.querySelector('.tg-host');
+    if (g) grid(g, (c) => c.querySelector('.ptile'));
+    else {
+      scroller = root.querySelector('.pages');
+      tiles = [...root.querySelectorAll('.ptile')].sort((a, b) => Number(a.dataset.at) - Number(b.dataset.at));
+      dots = [...root.querySelectorAll('.dot')];
+    }
   } else if (acc === 'expose') {
     host = m.expose; root = host.renderRoot;
     if (!host.open) return { ok: false };
@@ -159,7 +174,7 @@ function READ({ acc, kind }) {
   const scroll = scroller ? (axis === 'y' ? scroller.scrollTop : scroller.scrollLeft) : 0;
   const inBox = (b) => box && b.x + b.w / 2 >= box.left - 1 && b.x + b.w / 2 <= box.right + 1 && b.y + b.h / 2 >= box.top - 1 && b.y + b.h / 2 <= box.bottom + 1;
   const T = tiles.map((t, i) => { const b = R(t.getBoundingClientRect()); return { i, id: ids(t), sec: secOf(t), ...b, vis: b.w > 0 && inBox(b), glow: t.classList.contains('wt-preview-glow') || t.classList.contains('wt-preview-glow-ring') }; });
-  const D = dots.map((d) => { const b = R(d.getBoundingClientRect()); return { x: Math.round(b.x + b.w / 2), y: Math.round(b.y + b.h / 2), w: b.w, on: d.classList.contains('on') }; }).filter((d) => d.w > 0);
+  const D = dots.map((d) => { const b = R(d.getBoundingClientRect()); return { x: Math.round(b.x + b.w / 2), y: Math.round(b.y + b.h / 2), w: b.w, on: d.classList.contains('on') || d.classList.contains('tg-on') }; }).filter((d) => d.w > 0);
   const H = heads.map((h) => { const b = R(h.getBoundingClientRect()); return { text: h.textContent.trim(), ...b, vis: b.w > 0 && inBox(b) }; }).filter((h) => h.w > 0);
   return {
     ok: true, edge, axis, extent, total, scroll,
@@ -220,8 +235,8 @@ function helpers(page, cdp) {
       const m = window.splitManager;
       const sc = (() => {
         let root;
-        if (acc === 'pinned') root = m.pip.shadowRoot.querySelector('.bar.paged .pages') || m.pip.shadowRoot.querySelector('.bar .tiles[data-slot="bar"]');
-        else if (acc === 'last') root = m.lastUsedPanel.shadowRoot.querySelector('.pages');
+        if (acc === 'pinned') root = m.pip.shadowRoot.querySelector('.bar .tg-scroller') || m.pip.shadowRoot.querySelector('.bar.paged .pages') || m.pip.shadowRoot.querySelector('.bar .tiles[data-slot="bar"]');
+        else if (acc === 'last') root = m.lastUsedPanel.shadowRoot.querySelector('.tg-scroller') || m.lastUsedPanel.shadowRoot.querySelector('.pages');
         else if (acc === 'recents') root = m.toolbar.shadowRoot.querySelector('.tabs');
         if (root) return root;
         const first = acc === 'expose' ? m.expose.renderRoot.querySelector('.tile') : m.sidebar.shadowRoot.querySelector('.window-tabs .wrow:not(.plus-row) > .window-tab');
@@ -239,8 +254,8 @@ function helpers(page, cdp) {
     const m = window.splitManager;
     let root; const q = (sel) => [...root.querySelectorAll(sel)];
     let tiles = [], dots = [], heads = [], scroller = null;
-    if (acc === 'pinned') { root = m.pip.shadowRoot; tiles = q('.bar .tiles[data-slot="bar"] .ptile'); dots = q('.bar .dot'); scroller = root.querySelector('.bar.paged .pages') || root.querySelector('.bar .tiles[data-slot="bar"]'); }
-    else if (acc === 'last') { root = m.lastUsedPanel.shadowRoot; tiles = q('.ptile'); dots = q('.dot'); scroller = root.querySelector('.pages'); }
+    if (acc === 'pinned') { root = m.pip.shadowRoot; tiles = q('.bar .tiles[data-slot="bar"] .ptile, .bar .tg-cell .ptile'); dots = q('.bar .dot, .bar .tg-dot'); scroller = root.querySelector('.bar .tg-scroller') || root.querySelector('.bar.paged .pages') || root.querySelector('.bar .tiles[data-slot="bar"]'); }
+    else if (acc === 'last') { root = m.lastUsedPanel.shadowRoot; tiles = q('.ptile'); dots = q('.dot, .tg-dot'); scroller = root.querySelector('.tg-scroller') || root.querySelector('.pages'); }
     else if (acc === 'expose') { root = m.expose.renderRoot; tiles = q('.grid .tile, .qgrid .tile'); heads = q('.qhead'); dots = q('.dot'); }
     else if (acc === 'sidebar') { root = m.sidebar.shadowRoot; tiles = q('.window-tabs .wrow:not(.plus-row) > .window-tab'); heads = q('.session-tab'); dots = q('.dot'); }
     else if (acc === 'recents') { root = m.toolbar.shadowRoot; tiles = q('.rtab:not(.spare) .tab'); scroller = root.querySelector('.tabs'); dots = q('.dot'); }
@@ -250,7 +265,8 @@ function helpers(page, cdp) {
     if (how === 'nosnap' && scroller) set(scroller, { 'scroll-snap-type': 'none' });
     if (how === 'nodots') dots.forEach((d) => set(d, { display: 'none' }));
     if (how === 'noheads') heads.forEach((e) => set(e, { display: 'none' }));
-    if (how === 'notap') tiles.forEach((t) => set(t, { 'pointer-events': 'none' }));
+    // A tile-grid surface hit-tests by its layout model, so its scroller takes no pointer too.
+    if (how === 'notap') { tiles.forEach((t) => set(t, { 'pointer-events': 'none' })); if (scroller?.classList.contains('tg-scroller')) set(scroller, { 'pointer-events': 'none' }); }
     if (how === 'noscroll' && scroller) set(scroller, { overflow: 'clip' });
     return { tiles: tiles.length, dots: dots.length, heads: heads.length, scroller: !!scroller };
   }, { acc: S.acc, kind: S.kind, how });

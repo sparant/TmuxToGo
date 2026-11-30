@@ -29,8 +29,10 @@ runSurfaces('paging', async (h, S) => {
     let x = await h.settle(S);
     report(S.id, 'dot-jump', x.page === r.dots.length - 1 && x.aligned && x.dots[x.page]?.on === true, `page ${x.page}/${r.dots.length}, aligned ${x.aligned}, lit ${x.dots.findIndex((d) => d.on)}`);
     await h.goPage(S, 0);
-    const st = x.strip; // the finger moving toward the first dot brings later pages in
-    const a = { x: st.x + st.w * 0.8, y: st.y + st.h / 2 }, b = { x: st.x + st.w * 0.1, y: a.y };
+    const st = x.strip; // the finger moving toward the first dot brings later pages in (along the strip: under x pages, beside y pages)
+    const tall = st.h > st.w;
+    const a = tall ? { x: st.x + st.w / 2, y: st.y + st.h * 0.8 } : { x: st.x + st.w * 0.8, y: st.y + st.h / 2 };
+    const b = tall ? { x: a.x, y: st.y + st.h * 0.1 } : { x: st.x + st.w * 0.1, y: a.y };
     await h.down(a); await sleep(50);
     await h.slide(a, b, 16, 25);
     await h.up();

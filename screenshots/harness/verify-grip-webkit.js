@@ -250,7 +250,7 @@ async function tilePart(browser) {
   await sleep(4000);
   await page.evaluate((ids) => { const m = window.splitManager; for (const id of ids) if (!m.pip.allWindowIds().includes(id)) m.pip.addWindow(id, {}); m.pip.setHidden?.(false); }, order().slice(1, 3));
   await sleep(1500);
-  const bar = () => page.evaluate(() => [...window.splitManager.pip.shadowRoot.querySelectorAll('.tiles[data-slot="bar"] .ptile')].map((t) => t.dataset.window));
+  const bar = () => page.evaluate(() => [...window.splitManager.pip.shadowRoot.querySelectorAll('.bar .tg-cell .ptile')].sort((a, b) => Number(a.dataset.at) - Number(b.dataset.at)).map((t) => t.dataset.window));
   const b0 = await bar();
   const j = await page.evaluate((id) => {
     const t = window.splitManager.pip.shadowRoot.querySelector(`.ptile[data-window="${id}"]`);

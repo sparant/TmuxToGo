@@ -1,5 +1,5 @@
-// Verification driver: scrubbing the preview tiles with a finger (tile-scrub.js,
-// pip-overlay.js _scrubDown…). Real touches, sent through Chrome's own input pipeline
+// Verification driver: scrubbing the preview tiles with a finger (the shared tile grid,
+// tile-grid-view.js, that the bar and the region's grid are; tile-grid.js Gesture). Real touches, sent through Chrome's own input pipeline
 // (CDP Input.dispatchTouchEvent), so touch-action, pointer events, pointercancel on a
 // pan and the tap → click synthesis are Chrome's, not ours.
 //
@@ -24,7 +24,7 @@
 // Plus, on a desktop (mouse) page: hovering a tile still previews it, leaving ends it,
 // and no scrub marks appear.
 //
-// BREAK=scrub serves pip-overlay.js with the scrub's pointerdown ignored: steps 1–3
+// BREAK=scrub serves tile-grid-view.js with the scrub's start ignored: steps 1–3
 // must fail while the tap (4) and the mouse hover still pass. BREAK=lift serves
 // tile-scrub.js with LIFT_SELECTS true (the "lift selects" flip): steps 2 and 3b must
 // fail (the lift commits) while 1, 3 and the tap's own selection pass.
@@ -66,9 +66,9 @@ const fakeHost = (profile) => {
 async function newPage(browser, opts, profile, errors) {
   const ctx = await browser.newContext({ httpCredentials: { username: 'wt', password: 'wt' }, ...opts });
   if (process.env.BREAK === 'scrub') {
-    await ctx.route('**/js/components/pip-overlay.js', async (route) => {
+    await ctx.route('**/js/tile-grid-view.js', async (route) => {
       const res = await route.fetch();
-      const body = (await res.text()).replace('_scrubDown(e, id) {', '_scrubDown(e, id) { return;');
+      const body = (await res.text()).replace('  _scrubStart() {', '  _scrubStart() { return;');
       await route.fulfill({ response: res, body });
     });
   }
@@ -87,31 +87,36 @@ async function newPage(browser, opts, profile, errors) {
   return { ctx, page };
 }
 
-// Instrument the live page: wrap HoverPreview.commit and the overlay's _scrubStart.
+// Instrument the live page: wrap HoverPreview.commit and the tile grid's _scrubStart
+// (on its prototype: the grid is remade when the bar becomes the region's grid).
 const instrument = (page) => page.evaluate(() => {
   const m = window.splitManager;
   const c = m.hover.commit.bind(m.hover);
   m.hover.commit = (...a) => { window.__commits.push(a[0] || m.hover.windowId); return c(...a); };
-  const s = m.pip._scrubStart.bind(m.pip);
-  m.pip._scrubStart = (...a) => { window.__scrubStarts++; return s(...a); };
+  const P = m.pip._view && Object.getPrototypeOf(m.pip._view);
+  if (P && !P.__countsScrubs) {
+    P.__countsScrubs = true;
+    const s = P._scrubStart;
+    P._scrubStart = function (...a) { window.__scrubStarts++; return s.apply(this, a); };
+  }
 });
 
 const look = (page) => page.evaluate(() => {
   const m = window.splitManager;
   const u = m.focusedUnit;
   const tiles = m.pip.shadowRoot;
-  const host = tiles.querySelector('.bar .tiles');
+  const host = tiles.querySelector('.bar .tg-scroller');
   return {
     previewing: m.hover._active?.windowId || '',
     target: m.hover.windowId,
     held: !!m.hover.activeUnit && m.hover.activeUnit === u && u.region.classList.contains('previewing'),
     win: u.layout?.activeWindowId || '',
-    ringed: [...tiles.querySelectorAll('.ptile.scrub-over')].map((t) => t.dataset.window),
+    ringed: [...tiles.querySelectorAll('.tg-cell.tg-over .ptile')].map((t) => t.dataset.window),
     commits: [...window.__commits],
     starts: window.__scrubStarts,
     scrollY: window.scrollY, scrollX: window.scrollX,
     tilesScroll: host ? [host.scrollLeft, host.scrollTop] : null,
-    touch: host ? getComputedStyle(host.querySelector('.ptile') || host).touchAction : '',
+    touch: host ? getComputedStyle(host).touchAction : '',
     selection: String(window.getSelection?.() || ''),
   };
 });
@@ -304,7 +309,7 @@ async function edgePart(browser, errors) {
   const { ids } = await setup(page, false);
   const geo = () => page.evaluate(() => {
     const pip = window.splitManager.pip, sr = pip.shadowRoot;
-    const box = pip._scroller() || sr.querySelector('.bar .tiles');
+    const box = sr.querySelector('.bar .tg-scroller');
     const r = box.getBoundingClientRect();
     return { l: r.left, r: r.right, t: r.top, b: r.bottom, sl: box.scrollLeft, max: box.scrollWidth - box.clientWidth };
   });

@@ -143,7 +143,8 @@ const tap = async (env, x, y) => {
 const order = () => tmux('list-windows', '-t', 'dev', '-F', '#{window_id}').trim().split('\n');
 const allWins = () => tmux('list-windows', '-a', '-F', '#{window_id}').trim().split('\n').filter((v, i, a) => a.indexOf(v) === i);
 const pinOrder = (page) => page.evaluate(() => window.splitManager.pip._wins.map((w) => w.windowId));
-const barOrder = (page) => page.evaluate(() => [...window.splitManager.pip.shadowRoot.querySelectorAll('.tiles[data-slot="bar"] .ptile')].map((t) => t.dataset.window));
+// The bar's tiles in their order (the shared tile grid's cells, tile-grid-view.js).
+const barOrder = (page) => page.evaluate(() => [...window.splitManager.pip.shadowRoot.querySelectorAll('.bar .tg-cell .ptile')].sort((a, b) => Number(a.dataset.at) - Number(b.dataset.at)).map((t) => t.dataset.window));
 async function pinSome(page, ids) {
   await page.evaluate((ids) => { const m = window.splitManager; for (const id of [...m.pip.allWindowIds()]) m.pip.removeWindow(id); for (const id of ids) m.pip.addWindow(id, {}); m.pip.setHidden?.(false); }, ids);
   await sleep(1500);
@@ -172,7 +173,7 @@ async function barPart(browser) {
   const fid = b0[1];
   await page.evaluate((id) => window.splitManager.pip.setSlot(id, 'tr'), fid);
   await sleep(1200);
-  await gripDrag(env, 'pip', `.pipbox .ptile[data-window="${fid}"] .wt-grip`, (r) => { const b = r.querySelector('.bar .tiles').getBoundingClientRect(); return { x: Math.round(b.left + 40), y: Math.round(b.top + b.height / 2) }; });
+  await gripDrag(env, 'pip', `.pipbox .ptile[data-window="${fid}"] .wt-grip`, (r) => { const b = r.querySelector('.bar .tg-scroller').getBoundingClientRect(); return { x: Math.round(b.left + 40), y: Math.round(b.top + b.height / 2) }; });
   await sleep(1200);
   const slot = await page.evaluate((id) => window.splitManager.pip.slotOf(id), fid);
   check(`${ENGINE}: a tile floated in a corner, dragged by its grip into the bar, docks there`, slot === 'bar', `slot=${slot}`);
@@ -191,23 +192,25 @@ async function gridPart(browser, tag, vp, profile, open) {
   await sleep(1500);
   const info = await page.evaluate(() => ({ page: window.splitManager.pip.page, pages: window.splitManager.pip.pages }));
   const p0 = await pinOrder(page);
-  // Within the page: the first tile's grip dropped just after the third tile.
-  await gripDrag(env, 'pip', `.ptile[data-window="${p0[0]}"] .wt-grip`, `(r) => { const t = r.querySelector('.ptile[data-window="${p0[2]}"]').getBoundingClientRect(); return { x: Math.round(t.right - 8), y: Math.round(t.top + t.height / 2) }; }`);
+  // Within the page: the first tile's grip dropped on the third tile's far half (inside
+  // the tile: its last pixels can be the pages' end zone, where a drag turns the page).
+  await gripDrag(env, 'pip', `.ptile[data-window="${p0[0]}"] .wt-grip`, `(r) => { const t = r.querySelector('.ptile[data-window="${p0[2]}"]').getBoundingClientRect(); return { x: Math.round(t.right - t.width / 4), y: Math.round(t.top + t.height / 2) }; }`);
   await sleep(1200);
   const p1 = await pinOrder(page);
   check(`${ENGINE}: ${tag} — a grip drag within the page reorders the pins`, p1.indexOf(p0[0]) === 2, `${p0} → ${p1} (${JSON.stringify(info)})`);
   if (info.pages > 1) {
-    // Across pages: held at the right edge, the page turns; dropped on the next page.
+    // Across pages: held at the trailing end of the pages (the right edge sideways, the
+    // bottom when they go down), the page turns once; dropped on the next page.
     await page.evaluate(() => window.splitManager.pip.goPage(0));
     await sleep(800);
     const q0 = await pinOrder(page);
     const before = await page.evaluate(() => window.splitManager.pip.page);
-    await gripDrag(env, 'pip', `.ptile[data-window="${q0[0]}"] .wt-grip`, (r) => { const b = r.querySelector('.bar.paged .pages').getBoundingClientRect(); return { x: Math.round(b.right - 6), y: Math.round(b.top + b.height / 2) }; }, { hold: 1500 });
+    await gripDrag(env, 'pip', `.ptile[data-window="${q0[0]}"] .wt-grip`, (r) => { const b = r.querySelector('.bar.paged .tg-scroller').getBoundingClientRect(); return r.host._grid?.axis === 'y' ? { x: Math.round(b.left + b.width / 2), y: Math.round(b.bottom - 6) } : { x: Math.round(b.right - 6), y: Math.round(b.top + b.height / 2) }; }, { hold: 1500 });
     await sleep(1200);
-    const after = await page.evaluate(() => ({ page: window.splitManager.pip.page, dot: [...window.splitManager.pip.shadowRoot.querySelectorAll('.dot')].findIndex((d) => d.classList.contains('on')) }));
+    const after = await page.evaluate(() => ({ page: window.splitManager.pip.page, dot: [...window.splitManager.pip.shadowRoot.querySelectorAll('.tg-dot')].findIndex((d) => d.classList.contains('tg-on')) }));
     const q1 = await pinOrder(page);
-    const size = await page.evaluate(() => window.splitManager.pip._pagerSize());
-    check(`${ENGINE}: ${tag} — a drag held at the right edge turns the page (the dots follow) and the pin lands on the next page`,
+    const size = await page.evaluate(() => window.splitManager.pip._grid?.size || 1);
+    check(`${ENGINE}: ${tag} — a drag held at the end of the pages turns the page (the dots follow) and the pin lands on the next page`,
       after.page > before && after.dot === after.page && q1.indexOf(q0[0]) >= size, `page ${before}→${after.page} dot ${after.dot}; ${q0} → ${q1} (page size ${size})`);
   } else check(`${ENGINE}: ${tag} — more than one page to test across`, false, JSON.stringify(info));
   check(`${ENGINE}: ${tag} — no page errors`, errors.length === 0, errors.join(' | '));

@@ -292,9 +292,9 @@ async function pinnedPart(browser) {
   const wins = order();
   await page.evaluate((ids) => { const m = window.splitManager; for (const id of ids) if (!m.pip.allWindowIds().includes(id)) m.pip.addWindow(id, {}); m.pip.setHidden?.(false); }, wins.slice(1, 4));
   await sleep(1500);
-  const bar = () => page.evaluate(() => [...window.splitManager.pip.shadowRoot.querySelectorAll('.tiles[data-slot="bar"] .ptile')].map((t) => t.dataset.window));
+  const bar = () => page.evaluate(() => [...window.splitManager.pip.shadowRoot.querySelectorAll('.bar .tg-cell .ptile')].sort((a, b) => Number(a.dataset.at) - Number(b.dataset.at)).map((t) => t.dataset.window));
   const before = await bar();
-  if (process.env.DEBUG) console.log('DEBUG tiles', JSON.stringify(await page.evaluate(() => [...window.splitManager.pip.shadowRoot.querySelectorAll('.tiles[data-slot="bar"] .ptile')].map((t) => { const r = t.getBoundingClientRect(); const g = t.querySelector('.wt-grip')?.getBoundingClientRect(); return [t.dataset.window, Math.round(r.left), Math.round(r.right), Math.round(r.top), g && Math.round(g.left), g && Math.round(g.top)]; }).concat([window.splitManager.pip.edge]))));
+  if (process.env.DEBUG) console.log('DEBUG tiles', JSON.stringify(await page.evaluate(() => [...window.splitManager.pip.shadowRoot.querySelectorAll('.bar .tg-cell .ptile')].sort((a, b) => Number(a.dataset.at) - Number(b.dataset.at)).map((t) => { const r = t.getBoundingClientRect(); const g = t.querySelector('.wt-grip')?.getBoundingClientRect(); return [t.dataset.window, Math.round(r.left), Math.round(r.right), Math.round(r.top), g && Math.round(g.left), g && Math.round(g.top)]; }).concat([window.splitManager.pip.edge]))));
   const g1 = await box(page, 'pip', `.ptile[data-window="${before[0]}"] .wt-grip`);
   const t2 = await box(page, 'pip', `.ptile[data-window="${before[1]}"]`);
   check(`${label}: each tile shows a grip`, !!g1 && g1.w >= 36, JSON.stringify(g1));
@@ -311,7 +311,7 @@ async function pinnedPart(browser) {
   await page.evaluate((id) => window.splitManager.pip.setSlot(id, 'tr'), fid);
   await sleep(1200);
   const gc = await box(page, 'pip', `.pipbox .ptile[data-window="${fid}"] .wt-grip`);
-  const barBox = await page.evaluate(() => { const b = window.splitManager.pip.shadowRoot.querySelector('.bar .tiles').getBoundingClientRect(); return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) }; });
+  const barBox = await page.evaluate(() => { const b = window.splitManager.pip.shadowRoot.querySelector('.bar .tg-scroller').getBoundingClientRect(); return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) }; });
   if (gc) await drag(cdp, { x: gc.x, y: gc.y }, barBox, { hold: 300 });
   await sleep(1200);
   const slot = await page.evaluate((id) => window.splitManager.pip.slotOf(id), fid);
