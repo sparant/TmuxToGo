@@ -25,6 +25,11 @@ import (
 type fgProbe struct {
 	procRoot string
 	ps       func(tty string) (string, error)
+	// tmux runs one tmux subcommand on the tmux server's own socket (nil disables
+	// the "tmux" source). The server may live in another PID namespace (webtmux in a
+	// container, tmux on the host), so `run-shell` reads there what /proc and ps here
+	// cannot.
+	tmux func(args ...string) (string, error)
 }
 
 func defaultProbe() fgProbe {
@@ -187,6 +192,92 @@ func (p fgProbe) psArgv(tty string) ([]string, int, error) {
 	return a, t, nil
 }
 
+// tmuxArgvTimeout bounds one run-shell read; tmuxArgvCap caps its output (as maxTraceLine).
+const (
+	tmuxArgvTimeout = 3 * time.Second
+	tmuxArgvCap     = 4096
+)
+
+// tmuxArgvScript is the shell text run-shell executes on the tmux server's side. The
+// only thing interpolated is pid, and only when it is a plain decimal pid (anything
+// else yields ok=false and nothing is run). It finds the pane's foreground process
+// group (tpgid, which is its leader's pid) and prints "P" then the leader's
+// /proc cmdline with NULs mapped to newlines (exact, but for an argument holding a
+// newline), or "S" then `ps -o args=` (words joined by ps) where /proc is absent.
+// No '#' (tmux would expand formats in it) and no '%'.
+func tmuxArgvScript(pid string) (string, bool) {
+	if !decimalPID(pid) {
+		return "", false
+	}
+	return `t=$(ps -o tpgid= -p ` + pid + ` | tr -d " "); ` +
+		`case "$t" in ""|*[!0-9]*|0|-1) exit 0;; esac; ` +
+		`{ if [ -r /proc/$t/cmdline ]; then printf "P\n"; tr "\000" "\n" < /proc/$t/cmdline; ` +
+		`else printf "S\n"; ps -o args= -p $t; fi; } | head -c ` + strconv.Itoa(tmuxArgvCap) + `; exit 0`, true
+}
+
+// decimalPID: 1-9 ASCII digits, not starting with 0.
+func decimalPID(s string) bool {
+	if len(s) == 0 || len(s) > 9 || s[0] == '0' {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// parseTmuxArgv reads tmuxArgvScript's output.
+func parseTmuxArgv(out string) []string {
+	kind, rest, _ := strings.Cut(out, "\n")
+	rest = strings.TrimRight(rest, "\n")
+	if rest == "" {
+		return nil
+	}
+	switch kind {
+	case "P":
+		return strings.Split(rest, "\n")
+	case "S":
+		return strings.Fields(rest)
+	}
+	return nil
+}
+
+// tmuxArgv is the third source: the argv read by the tmux server through run-shell,
+// for panes whose processes this PID namespace cannot see. Bounded by a timeout
+// (the call is abandoned, not waited for) and a 4 KB output cap.
+func (p fgProbe) tmuxArgv(panePID int) ([]string, error) {
+	if p.tmux == nil || panePID <= 0 {
+		return nil, fmt.Errorf("no tmux source")
+	}
+	script, ok := tmuxArgvScript(strconv.Itoa(panePID))
+	if !ok {
+		return nil, fmt.Errorf("bad pid")
+	}
+	type res struct {
+		out string
+		err error
+	}
+	ch := make(chan res, 1)
+	go func() {
+		o, e := p.tmux("run-shell", script)
+		ch <- res{o, e}
+	}()
+	select {
+	case r := <-ch:
+		if r.err != nil {
+			return nil, r.err
+		}
+		if a := parseTmuxArgv(r.out); len(a) > 0 {
+			return a, nil
+		}
+		return nil, fmt.Errorf("tmux read nothing")
+	case <-time.After(tmuxArgvTimeout):
+		return nil, fmt.Errorf("tmux read timed out")
+	}
+}
+
 // fgKey is what the cache is keyed by.
 type fgKey struct {
 	paneID  string
@@ -258,6 +349,9 @@ func (a *AppProbe) Recognise(p Pane, rules []Rule, gen uint64) AppInfo {
 	if len(argv) == 0 {
 		argv, _, _ = a.probe.psArgv(p.TTY)
 	}
+	if len(argv) == 0 {
+		argv, _ = a.probe.tmuxArgv(p.PID)
+	}
 	a.probes++
 	if len(argv) == 0 {
 		argv = []string{p.Command}
@@ -275,7 +369,8 @@ func (a *AppProbe) Recognise(p Pane, rules []Rule, gen uint64) AppInfo {
 
 // Argv reads the pane's foreground argv NOW, for a trace (apptrace.go): never from the
 // cache and never into it. source says where it came from: "proc" (/proc, exact), "ps"
-// (`ps -t`, words joined by ps) or "name" (the pane's command name, when neither could
+// (`ps -t`, words joined by ps), "tmux" (read by the tmux server's run-shell, for a
+// server in another PID namespace) or "name" (the pane's command name, when neither could
 // be read). The caller drops the argv once it has answered.
 func (a *AppProbe) Argv(p Pane) ([]string, string) {
 	a.mu.Lock()
@@ -290,6 +385,9 @@ func (a *AppProbe) Argv(p Pane) ([]string, string) {
 	}
 	if argv, _, _ := probe.psArgv(p.TTY); len(argv) > 0 {
 		return argv, "ps"
+	}
+	if argv, _ := probe.tmuxArgv(p.PID); len(argv) > 0 {
+		return argv, "tmux"
 	}
 	if p.Command == "" {
 		return nil, "name"

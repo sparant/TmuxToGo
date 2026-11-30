@@ -69,7 +69,7 @@ type TraceError struct {
 	Message string   `json:"message"`
 }
 
-// AppTrace is the whole trace. Source (where the argv came from: "proc", "ps" or
+// AppTrace is the whole trace. Source (where the argv came from: "proc", "ps", "tmux" or
 // "name", the pane's command name when no process table could be read) is set by the
 // caller that probed it.
 type AppTrace struct {
