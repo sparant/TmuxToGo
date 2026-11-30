@@ -205,6 +205,9 @@ export const SIDEBAR_COPY_CSS = css`
     /* A capture being named (item 187): the window rename's field, a row's width. */
     .cap-edit { box-sizing: border-box; width: 100%; min-height: 32px; }
     .mark-row.cap-row .btext.cap-named { font-weight: 600; }
+    .mark-row.cap-row .cpin { display: inline-block; margin-left: 6px; padding: 0 5px; border: 1px solid var(--wt-c-555555, #555); border-radius: 3px; font-size: 11px; line-height: 16px; color: var(--wt-c-aaaaaa, #aaa); cursor: pointer; }
+    .mark-row.cap-row .cpin.on { border-color: var(--wt-c-4a9eff, #4a9eff); color: var(--wt-c-4a9eff, #4a9eff); }
+    .mark-row.cap-row.current .cpin { color: var(--wt-c-ffffff, #fff); border-color: var(--wt-c-ffffff, #fff); }
     .capture-slot { visibility: hidden; pointer-events: none; }
     /* The capture that is the focused view: filled, as the Windows list fills its current
        window (item 183), in the reader's blue. */
@@ -871,7 +874,7 @@ export class SidebarCopy {
         @dblclick=${() => this.startRename(c.id)}
       >
         <span class="btext ${c.name ? 'cap-named' : ''}"><span class="cap-icon">≣</span> ${c.name || `captured ${stamp}`}</span>
-        <span class="bmeta">${c.name ? `captured ${stamp} · ` : ''}${c.open ? 'on screen' : 'closed'}${c.rows ? ` · ${c.rows} rows` : ''}</span>
+        <span class="bmeta">${c.name ? `captured ${stamp} · ` : ''}${c.open ? 'on screen' : 'closed'}${c.rows ? ` · ${c.rows} rows` : ''}${this.capPin(c)}</span>
         <span
           class="kill"
           aria-label="Delete this capture"
@@ -879,10 +882,31 @@ export class SidebarCopy {
           @click=${(e) => { e.stopPropagation(); this.tip.leave(); this.mgr?.deleteCapture(c.id); this.focusMarks(); }}
         >×</span>${this.host._more('Actions for this capture', c.name || `captured ${stamp}`, () => [
           ...(this.host.readOnly ? [] : [{ key: 'rename', label: 'Rename', run: () => this.startRename(c.id) }]),
+          ...(this.host.readOnly || c.pinned == null ? [] : [{ key: 'pin', label: c.pinned ? 'Unpin' : 'Pin (always keep)', run: () => this.mgr?.pinCapture(c.id, !c.pinned) }]),
           { key: 'delete', label: 'Delete this capture', danger: true, run: () => { this.mgr?.deleteCapture(c.id); this.focusMarks(); } },
         ])}
       </button>
     `;
+  }
+
+  // A capture row's pin (the captures' ring, item 231): a pinned capture is always kept;
+  // the others are the newest N by their windows' last use. Offered only when the server
+  // keeps the ring (c.pinned is null otherwise) and this connection may write.
+  capPin(c) {
+    if (c.pinned == null || this.host.readOnly) return '';
+    const tip = c.pinned
+      ? 'Pinned: always kept.\nUnpin to let it go once newer captures pass the limit.'
+      : 'Pin this capture to always keep it.\nUnpinned captures are kept up to the limit, those of the windows you used last first.';
+    return html`<span
+      class="cpin ${c.pinned ? 'on' : ''}"
+      role="button"
+      aria-label=${c.pinned ? 'Unpin this capture' : 'Pin this capture'}
+      aria-pressed=${c.pinned ? 'true' : 'false'}
+      data-cap-pin=${c.id}
+      @mouseenter=${(e) => this.tip.enter(e, tip)}
+      @mouseleave=${() => this.tip.leave()}
+      @click=${(e) => { e.stopPropagation(); this.tip.leave(); this.mgr?.pinCapture(c.id, !c.pinned); }}
+    >${c.pinned ? 'Pinned' : 'Pin'}</span>`;
   }
 
   // The view item (view-item.js) a captures-and-marks row stands for: a capture

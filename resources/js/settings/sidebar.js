@@ -14,6 +14,7 @@
 import { loadBottomBar, setBottomBar } from '../bottom-bar.js';
 import { lookStorage } from '../look-storage.js';
 import { placementReason } from '../hosted-sidebar.js';
+import { CAP_RING_MIN, CAP_RING_MAX } from '../capture-ring.js';
 
 const section = (deps) => deps?.stateStore?.section?.('sidebar') || {};
 const bar = (deps) => deps?.manager?.sidebar || null;
@@ -41,6 +42,10 @@ const placementApplies = (which) => (deps) => {
 export const CLIP_MIN = 5;
 export const CLIP_MAX = 50;
 const clip = (deps) => deps?.clipboard || null;
+
+// The captures' ring's limit (item 231, capture-ring.js): the server keeps it in tmux
+// and prunes to it, so every browser on the server shares the one number.
+const capMgr = (deps) => (deps?.manager?.capRing ? deps.manager : null);
 
 export const sidebarGroup = Object.freeze({
   id: 'sidebar',
@@ -127,6 +132,25 @@ export const sidebarGroup = Object.freeze({
           return c.size === v;
         },
         applies: (deps) => (clip(deps) ? { applies: true } : { applies: false, reason: 'Not ready yet' }),
+      },
+      {
+        id: 'sidebar.captureEntries',
+        label: 'Captures kept',
+        help: 'How many captures are kept before older ones go (1 to 50): those of the windows you used least recently go first. Pinned captures are kept apart and never count.',
+        kind: 'range',
+        scope: 'shared',
+        min: CAP_RING_MIN,
+        max: CAP_RING_MAX,
+        step: 1,
+        unit: 'captures',
+        read: (deps) => capMgr(deps)?.capRing.size ?? null,
+        write: (deps, v) => {
+          const m = capMgr(deps);
+          if (typeof m?.setCaptureLimit !== 'function') return false;
+          if (m.capRing.size === v) return true;
+          return m.setCaptureLimit(v) === true;
+        },
+        applies: (deps) => (capMgr(deps) ? { applies: true } : { applies: false, reason: 'Not ready yet' }),
       },
     ];
   },
