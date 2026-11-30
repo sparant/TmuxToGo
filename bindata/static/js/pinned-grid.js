@@ -21,48 +21,19 @@
 //
 // Dependency-free but for its two pure imports, so `node --test` loads it
 // (test/pinned-grid.test.mjs).
-import { gridShape } from './expose-density.js';
-import { pageCount, clampPage } from './last-used.js';
-
-export const GAP = 8;
-export const PAD = 8;
-// The dots strip under the pages (as the Last used panel's): 28 px, plus its padding.
-export const DOTS_H = 28;
-// The grid Exposé's adaptive rule gives at its 3×3 setting.
-const ADAPTIVE = 3;
-
-// The columns × rows (and tiles per page) for an area: `box` is the area's
-// { width, height } and the window's { viewWidth, viewHeight }, CSS px.
-export function pinnedShape(box = {}) {
-  const { cols, rows } = gridShape(ADAPTIVE, box);
-  return { cols, rows, size: cols * rows };
-}
-
-// The page grid for an area: the shape, and each cell's fixed size. `width`/`height`
-// are the pages' box (the area less a head, if any); the dots strip comes off the
-// height. Returns what last-used.js tileBox takes, plus the page size.
 //
-// A SHORT AREA (the keyboard up: the closed phone in landscape leaves about 130 px under
-// the head, the fold's lower half under 100) cannot give the shape's rows a legible
-// height: the rows are cut to as many as keep a tile at least MIN_TILE_H tall (at least
-// one row), the columns kept, so the page holds fewer cells and the rest go on further
-// pages — never squashed tiles (whose label and "⋯" lost their 44 px target).
-export const MIN_TILE_H = 72;
+// Item 233: the rules live in tile-grid.js now (pageGrid is the one grid rule for every
+// tile surface); this module keeps its names and numbers by delegating.
+import { pageGrid, pinnedShape, pageKeeping, pageCount, GAP, PAD, DOTS_H, MIN_TILE_H } from './tile-grid.js';
+
+export { GAP, PAD, DOTS_H, MIN_TILE_H, pinnedShape, pageKeeping, pageCount };
+
+// The page grid for an area: the shape (Exposé's adaptive 3×3 by the area), each cell's
+// fixed size, the dots strip off the height. A SHORT AREA (the keyboard up) cuts the
+// rows to as many as keep a tile at least MIN_TILE_H tall (at least one row), the columns
+// kept, so the page holds fewer cells and the rest go on further pages — never squashed
+// tiles. Returns what tileBox takes, plus the page size.
 export function pinnedGrid({ width = 0, height = 0, viewWidth = 0, viewHeight = 0, dots = DOTS_H + PAD } = {}) {
-  const s = pinnedShape({ width, height, viewWidth, viewHeight });
-  const pageH = Math.max(0, height - dots);
-  const fit = Math.floor((pageH - 2 * PAD + GAP) / (MIN_TILE_H + GAP));
-  const rows = Math.max(1, Math.min(s.rows, fit));
-  const tileW = Math.max(0, Math.floor((width - 2 * PAD - (s.cols - 1) * GAP) / s.cols));
-  const tileH = Math.max(0, Math.floor((pageH - 2 * PAD - (rows - 1) * GAP) / rows));
-  return { cols: s.cols, rows, size: s.cols * rows, tileW, tileH, pageW: width, pageH, gap: GAP, pad: PAD };
+  const g = pageGrid({ flow: 'x', shape: 'adaptive', grid: 3, dotsBand: dots }, { width, height, viewWidth, viewHeight });
+  return { cols: g.cols, rows: g.rows, size: g.size, tileW: g.tileW, tileH: g.tileH, pageW: g.pageW, pageH: g.pageH, gap: g.gap, pad: g.pad };
 }
-
-// After a re-grid (a rotation, a resize, another area): the page that keeps the tile
-// that was first on the shown page in view.
-export function pageKeeping(page, oldSize, newSize, n) {
-  const first = Math.max(0, Math.floor(Number(page) || 0)) * Math.max(1, oldSize || 1);
-  return clampPage(Math.floor(first / Math.max(1, newSize || 1)), n, Math.max(1, newSize || 1));
-}
-
-export { pageCount };

@@ -34,42 +34,32 @@
 // one the strip always had.
 //
 // Pure and DOM-free so `node --test` loads it (test/tap-hover.test.mjs).
+//
+// Item 233: the rules live in tile-grid.js now (one press classifier for every surface);
+// re-exported here. The strip and the sidebar keep their 450 ms HOLD_MS until they move
+// onto tile-grid-view.js, which uses the one hold time (300 ms, the user's Q3 answer).
+import { classifyPress as classify } from './tile-grid.js';
+export {
+  TAP_SLOP_PX, TAP_MAX_MS, isTap, stripTapAction, outsideAction, selectTapAction, selectsOnTap,
+} from './tile-grid.js';
 
 // How far a finger may drift and still be tapping, in CSS px.
-export const TAP_SLOP_PX = 10;
 // A press held longer than this is a hold (iOS starts a drag of a draggable tab), not
 // a tap.
-export const TAP_MAX_MS = 600;
 
 /** Was this touch a tap? `dx`/`dy` the largest drift seen, `ms` how long it was down,
  *  `scrolled` how far the strip moved under it, `fingers` the most fingers seen. */
-export function isTap({ dx = 0, dy = 0, ms = 0, scrolled = 0, fingers = 1 } = {}) {
-  if (fingers !== 1) return false;
-  if (Math.abs(dx) > TAP_SLOP_PX || Math.abs(dy) > TAP_SLOP_PX) return false;
-  if (Math.abs(scrolled) >= 1) return false;
-  return ms <= TAP_MAX_MS;
-}
 
 /** What a tap on the strip does, given the key of the tab being previewed by tap
  *  (`current`, '' for none) and what the tap landed on: `tab` (that tab's key), or
  *  `more` (the strip's "⋯"), or neither (the strip between tabs).
  *  → 'hover' (preview `tab`) | 'commit' (switch to `tab`) | 'cancel' (end the preview,
  *  spend the tap) | 'cancel-pass' (end the preview, let the tap through) | 'pass'. */
-export function stripTapAction({ current = '', tab = '', more = false } = {}) {
-  if (more) return current ? 'cancel-pass' : 'pass';
-  if (tab) return tab === current ? 'commit' : 'hover';
-  return current ? 'cancel' : 'pass';
-}
 
 /** What a press that lands OUTSIDE the strip's tabs does while a tab is previewed by
  *  tap: nothing when none is; else end the preview, and spend the press when it is a
  *  finger's (a mouse's press is the user's own business). `more`: the press is on the
  *  strip's "⋯" (outside the tabs in a fitted strip), which keeps working. */
-export function outsideAction({ current = '', pointerType = '', isPrimary = true, more = false } = {}) {
-  if (!current) return 'pass';
-  if (more || pointerType !== 'touch' || !isPrimary) return 'cancel-pass';
-  return 'cancel';
-}
 
 // ---- Select on tap, hover on hold (the recents strip and the windows list) -----------
 //
@@ -84,26 +74,15 @@ export const HOLD_MS = 450;
 /** What a press is. `dx`/`dy` the largest drift seen, `ms` how long it was down (so
  *  far), `scrolled` how far the list moved under it, `fingers` the most fingers seen.
  *  → 'move' (a pan, a pinch, a scroll) | 'hold' (still, down for HOLD_MS) | 'tap'. */
-export function classifyPress({ dx = 0, dy = 0, ms = 0, scrolled = 0, fingers = 1 } = {}) {
-  if (fingers !== 1) return 'move';
-  if (Math.abs(dx) > TAP_SLOP_PX || Math.abs(dy) > TAP_SLOP_PX) return 'move';
-  if (Math.abs(scrolled) >= 1) return 'move';
-  return ms >= HOLD_MS ? 'hold' : 'tap';
+export function classifyPress(press = {}) {
+  return classify({ holdMs: HOLD_MS, ...press });
 }
 
 /** What a finished TAP does on a select-on-tap surface. Like stripTapAction, except a
  *  tap on an item always selects it ('commit'), held or not; the strip between items,
  *  or anywhere else, still ends a hold and is spent. */
-export function selectTapAction({ current = '', tab = '', more = false } = {}) {
-  if (more) return current ? 'cancel-pass' : 'pass';
-  if (tab) return 'commit';
-  return current ? 'cancel' : 'pass';
-}
 
 /** Which sidebar items a tap selects at once, with the hover (preview) a touch-and-hold:
  *  window rows ('w'), session tabs ('s'), the Captures panel's rows — captures and
  *  marks ('m') — and clipboard entries ('b': a tap copies it at once). Only the '+' entries
  *  keep tap to arm, tap to confirm. */
-export function selectsOnTap(key = '') {
-  return key.startsWith('w\n') || key.startsWith('s\n') || key.startsWith('m\n') || key.startsWith('b\n');
-}

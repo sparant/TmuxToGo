@@ -261,24 +261,9 @@ export const TOOLBAR_VARS = Object.freeze(Object.keys(toolbarVars({ width: 0, he
   toolbar: { x: 0, y: 0, width: 0, height: 0 }, panel: null,
 })));
 
-// A grid for `n` tiles in a w×h box: the column count whose tiles come out biggest
-// at the given aspect (width / height), with `gap` px between tiles. Tiles never get
-// shorter than `minH`: past that the grid scrolls (rows beyond the box).
-export function tileGrid(n, w, h, { aspect = 1.6, gap = 8, minH = 90 } = {}) {
-  const count = Math.max(1, Math.floor(n) || 0);
-  let best = null;
-  for (let cols = 1; cols <= count; cols++) {
-    const rows = Math.ceil(count / cols);
-    const tw = (w - gap * (cols - 1)) / cols;
-    const th = (h - gap * (rows - 1)) / rows;
-    if (tw <= 0 || th <= 0) continue;
-    // The size of the biggest picture of that aspect that fits the cell.
-    const scale = Math.min(tw / aspect, th);
-    if (!best || scale > best.scale + 1e-9) best = { cols, rows, scale, tileW: tw, tileH: th };
-  }
-  if (!best) return { cols: 1, rows: count, tileW: Math.max(0, w), tileH: minH };
-  return { cols: best.cols, rows: best.rows, tileW: best.tileW, tileH: Math.max(minH, best.tileH) };
-}
+// A grid for `n` tiles in a w×h box: the column count whose tiles come out biggest at
+// the given aspect (tile-grid.js tileGrid, item 233: the one grid module).
+export { tileGrid } from './tile-grid.js';
 
 // What the bridge's state reports as `panel`: null with no region, 'none' with a
 // region showing nothing, otherwise the panel's name.

@@ -25,25 +25,10 @@ export function edgeSpeed(pos, lo, hi, zone = EDGE_ZONE_PX, max = EDGE_MAX_PX) {
   return 0;
 }
 
-/** The path from `el` up through its ancestors, crossing shadow roots (what an event's
- *  composedPath() would hold for a touch on `el`). */
-export function pathFrom(el) {
-  const out = [];
-  for (let n = el; n; n = n.parentNode || n.host) out.push(n);
-  return out;
-}
-
-/** The nearest ancestor of `el` that scrolls along `axis` ('x' | 'y'), or null. */
-export function scrollParent(el, axis = 'y', win = globalThis.window) {
-  for (let n = el?.parentNode || el?.host; n; n = n.parentNode || n.host) {
-    if (n.nodeType !== 1) continue;
-    const over = axis === 'y' ? n.scrollHeight - n.clientHeight : n.scrollWidth - n.clientWidth;
-    if (over <= 1) continue;
-    const ov = win?.getComputedStyle?.(n)?.[axis === 'y' ? 'overflowY' : 'overflowX'];
-    if (ov === 'auto' || ov === 'scroll') return n;
-  }
-  return null;
-}
+// pathFrom and scrollParent: tile-grid.js (item 233), re-exported. edgeSpeed and
+// edgeScroll stay here only until the surfaces that use them move onto the module's
+// edge page step (item 233, phases 6–8); then they go.
+export { pathFrom, scrollParent } from './tile-grid.js';
 
 /** Near the edge of a scroll box a finger that is still down scrolls it, a frame at a
  *  time (the scrub's auto-scroll for Exposé, the Pinned and Last used tiles; tap-arm.js

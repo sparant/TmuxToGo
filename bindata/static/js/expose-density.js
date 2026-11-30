@@ -8,18 +8,19 @@
 //
 // The value is the N of the N×N block. Dependency-free and pure so it unit-tests
 // without a browser — see test/expose-density.test.mjs.
+//
+// Item 233: the shape rules below now live in tile-grid.js (one grid rule for every tile
+// surface); this module re-exports them and keeps the option's label.
+import { ADAPTIVE_GRIDS } from './tile-grid.js';
+export {
+  GRID_SIZES, DEFAULT_GRID, normalizeGrid, HALF_BELOW, SMALL_SHORT, SMALL_LONG, HALF_SMALL_SHORT,
+  HALF_SMALL_AREA, ADAPTIVE_GRIDS, KBD_WIDE, KBD_ONE_ROW, keyboardCover, isHalfBox, isSmallBox, gridShape,
+} from './tile-grid.js';
 
 // Grid sizes the header offers, smallest block first.
-export const GRID_SIZES = [2, 3];
 
 // 3×3: nine windows at a glance is what Exposé is for; 2×2 is the opt-in for
 // reading tiles on a small screen.
-export const DEFAULT_GRID = 3;
-
-/** A stored grid size, or the default for anything we don't offer. */
-export function normalizeGrid(value) {
-  return GRID_SIZES.includes(value) ? value : DEFAULT_GRID;
-}
 
 // 3×3 is ADAPTIVE: nine tiles are too small to read in half a screen (the fold's
 // panel half, a host's panel region; the user, 2026-11-17) and on a phone-sized
@@ -40,14 +41,8 @@ export function normalizeGrid(value) {
 //   3. otherwise 3×3.
 // A box not measured yet adapts to nothing; a window not measured makes no half.
 // Every other grid size is its N×N as stored. The stored value stays 3.
-export const HALF_BELOW = 0.6;
-export const SMALL_SHORT = 500;
-export const SMALL_LONG = 1000;
-export const HALF_SMALL_SHORT = 400;
-export const HALF_SMALL_AREA = 220000;
 
 // The sizes whose layout adapts to a half box (the option label says so).
-export const ADAPTIVE_GRIDS = [3];
 
 /** The option's label: "2×2", "3×3 (adaptive)". */
 export function gridLabel(n) {
@@ -62,58 +57,4 @@ export function gridLabel(n) {
 // KBD_WIDE (700) px or wider, else 2; rows are 2, or 1 when under KBD_ONE_ROW (240) px
 // is visible. The closed phone gets 2×2, the open window 3×2 (not 3×3). A fixed grid
 // (2×2) keeps its columns and only loses rows when they would be hidden.
-export const KBD_WIDE = 700;
-export const KBD_ONE_ROW = 240;
 
-/**
- * How much of Exposé's box the keyboard hides, counted ONCE. `boxBottom`/`boxHeight` are the
- * box's layout-viewport bottom and height, `kbdTop` the keyboard's top in the same
- * coordinates (visualViewport offsetTop + height), `padBottom` the box's bottom padding
- * WITHOUT any keyboard allowance (a host that lifted or inset the page already clears the
- * keyboard through it). `overlap` is the keyboard's overlap with the box; `extra` is the
- * padding still to add (0 when the existing padding already clears the keyboard); `covered`
- * is what the grid is laid out around (the overlap when it still bites, else 0).
- */
-export function keyboardCover({ boxBottom = 0, boxHeight = 0, kbdTop = 0, padBottom = 0 } = {}) {
-  const overlap = Math.min(Math.max(0, boxBottom - kbdTop), Math.max(0, boxHeight));
-  const extra = Math.max(0, overlap - Math.max(0, padBottom));
-  return { overlap, extra, covered: extra > 0 ? overlap : 0 };
-}
-
-const positive = (v) => Number.isFinite(v) && v > 0;
-
-/** True when a box of width × height is a "half" of a viewWidth × viewHeight window. */
-export function isHalfBox({ width = 0, height = 0, viewWidth = 0, viewHeight = 0 } = {}) {
-  if (!positive(width) || !positive(height) || !positive(viewWidth) || !positive(viewHeight)) return false;
-  return width * height < HALF_BELOW * viewWidth * viewHeight;
-}
-
-/** True when the box is phone-small (rule 1 above): 3×3 lays out as 2×2. */
-export function isSmallBox(box = {}) {
-  const { width = 0, height = 0 } = box;
-  if (!positive(width) || !positive(height)) return false;
-  const short = Math.min(width, height), long = Math.max(width, height);
-  if (isHalfBox(box)) return short < HALF_SMALL_SHORT && width * height < HALF_SMALL_AREA;
-  return short < SMALL_SHORT && long < SMALL_LONG;
-}
-
-/**
- * The columns × rows Exposé lays out for a stored grid size in a measured box.
- * `box` is { width, height, viewWidth, viewHeight } in CSS px.
- */
-export function gridShape(grid, box = {}) {
-  const n = normalizeGrid(grid);
-  const covered = positive(box.covered) ? box.covered : 0;
-  if (covered > 0 && positive(box.height) && positive(box.width)) {
-    const base = gridShape(grid, { ...box, covered: 0 });
-    const vis = box.height - covered;
-    const rows = Math.min(base.rows, vis < KBD_ONE_ROW ? 1 : 2);
-    if (!ADAPTIVE_GRIDS.includes(n)) return { cols: base.cols, rows };
-    return { cols: Math.min(base.cols, box.width >= KBD_WIDE ? 3 : 2), rows };
-  }
-  if (ADAPTIVE_GRIDS.includes(n) && isSmallBox(box)) return { cols: 2, rows: 2 };
-  if (ADAPTIVE_GRIDS.includes(n) && isHalfBox(box)) {
-    return box.height > box.width ? { cols: 2, rows: 3 } : { cols: 3, rows: 2 };
-  }
-  return { cols: n, rows: n };
-}
