@@ -6,7 +6,6 @@ module.exports = {
   layout: {
   },
   paging: {
-    'recents': ['snaps', 'dots-while-panning', 'swipe-lands-on-a-page'],
   },
   headers: {
   },
@@ -15,12 +14,9 @@ module.exports = {
   hover: {
   },
   scrub: {
-    'recents': ['hold-previews', 'slide-follows', 'lift-restores'],
   },
   edge: {
-    'recents': ['zone-entry-one-page', 'reentry-steps-again', 'leading-zone-steps-back', 'none-past-the-end'],
   },
   keys: {
-    'recents': ['arrows-then-enter-select', 'arrows-cross-pages', 'pagedown-turns-a-page', 'pageup-turns-back'],
   },
 };

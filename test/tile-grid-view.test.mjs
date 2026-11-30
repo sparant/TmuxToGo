@@ -566,3 +566,39 @@ test('view: a list\'s scrub looks at the nearest row in the room under its last 
   e.down(e.at('w\n@1')); e.advance(HOLD_MS); e.move({ x: e.at('w\n@1').x, y: 660 });
   assert.equal(e.kinds().includes('leave'), true);
 });
+
+test('view: the recents strip — pages of tabs in DOM order, dots only while it moves, a hidden lead / trail', () => {
+  const items = Array.from({ length: 8 }, (_, i) => ({ id: `t${i}` }));
+  const h = harness({ kind: 'recents', box: { width: 366, height: 44 }, view: { width: 382, height: 678 }, sections: [{ key: '', title: '', items }] });
+  const { v, host } = h;
+  assert.equal(v.axis, 'x');
+  assert.equal(v.grid.cols, 3);
+  assert.equal(v.pages.length, 3);
+  assert.equal(host.dataset.dots, 'moving');
+  assert.equal(v.dots.children.length, 3, 'the dots are drawn …');
+  assert.equal(host.classList.contains('tg-moving'), false, '… and hidden at rest');
+  // a finger sliding the strip shows them; they go once it settles with no finger
+  const sc = v.scroller;
+  sc.dispatch('touchstart', { touches: [{ clientX: 100, clientY: 20 }] });
+  sc.dispatch('touchmove', { touches: [{ clientX: 80, clientY: 20 }] });
+  assert.equal(host.classList.contains('tg-moving'), true);
+  sc.scrollLeft = 120; sc.dispatch('scroll');
+  sc.dispatch('touchend', { touches: [] });
+  assert.equal(host.classList.contains('tg-moving'), true, 'still scrolling');
+  h.flush();
+  assert.equal(host.classList.contains('tg-moving'), false, 'settled');
+  // a reorder moves the cells into reading order
+  h.setSections([{ key: '', title: '', items: [items[3], ...items.filter((x) => x !== items[3])] }]);
+  v.layout();
+  assert.deepEqual(v.strip.children.filter((c) => c.classList.contains('tg-cell')).map((c) => c.dataset.id).slice(0, 3), ['t3', 't0', 't1']);
+  // a hidden trail (the track under a host's side strip): the pages are the width
+  // between, the strip keeps room so the last page lands clear of it
+  const t = harness({ kind: 'recents', box: { width: 366 + 92, height: 44 }, sections: [{ key: '', title: '', items }], adapterOver: { box: () => ({ trail: 92 }) } });
+  assert.equal(t.v.grid.pageW, 366);
+  assert.equal(parseFloat(t.v.strip.style.width), 3 * 366 + 92);
+  assert.equal(t.v._edgeRect().right, 366);
+  const l = harness({ kind: 'recents', box: { width: 366 + 92, height: 44 }, sections: [{ key: '', title: '', items }], adapterOver: { box: () => ({ lead: 92 }) } });
+  assert.equal(parseFloat(l.v.cell('t0').style.left), 92 + 4, 'the first tab clear of the lead');
+  assert.equal(l.v.tileAt(92 + 10, 20), 't0');
+  assert.equal(l.v._edgeRect().left, 92);
+});

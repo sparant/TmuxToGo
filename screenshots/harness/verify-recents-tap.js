@@ -31,8 +31,8 @@
 // Desktop (mouse, no touch): hovering a tab previews after the dwell and shows the
 // hint; a click switches at once — unchanged.
 //
-// BREAK=1 serves toolbar.js without the strip's touchend handler (the old mouse-only
-// strip): steps 1–3 must FAIL (Chrome switches on the tap's click).
+// BREAK=1 serves toolbar.js with the strip's select (_stripSelect, what a tap on a tab
+// does through the tile grid or TapItems) doing nothing: the tap checks must FAIL.
 // Run exactly like run.sh does, with DRIVER=verify-recents-tap.js.
 const { chromium } = require('playwright');
 const { execFileSync } = require('child_process');
@@ -75,9 +75,9 @@ async function newPage(browser, opts, profile) {
     await ctx.route('**/js/components/toolbar.js', async (route) => {
       const res = await route.fetch();
       let body = await res.text();
-      const a = '@touchend=${{ handleEvent: (e) => this._onStripTouchEnd(e), passive: false }}';
+      const a = '  _stripSelect(key) {\n';
       if (!body.includes(a)) console.log('BREAK: replacement did not apply');
-      body = body.split(a).join('');
+      body = body.split(a).join(a + '    return;\n');
       await route.fulfill({ response: res, body });
     });
   }

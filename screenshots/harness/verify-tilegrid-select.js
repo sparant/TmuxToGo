@@ -6,6 +6,9 @@ const { runSurfaces, report, sleep, centre } = require('./tilegrid-surfaces.js')
 
 runSurfaces('select', async (h, S, ctx) => {
   let r = await h.readUntil(S, (x) => x.tiles.length >= 6, 5000);
+  // From the first page (the strip opens on the page of the window you are on).
+  await h.goPage(S, 0);
+  r = await h.read(S);
   const vis = r.tiles.filter((t) => t.vis && t.id && t.id !== ctx.home);
   const target = vis[1] || vis[0];
   // a swipe along the flow axis is a pan, not a choice

@@ -136,6 +136,13 @@ test('pageGrid bar / tabs: one line along the flow', () => {
   assert.deepEqual([side.axis, side.cols, side.tileW, side.tileH], ['y', 1, 160, 100]);
   const tabs = pageGrid({ role: 'bar', flow: 'x', shape: 'tabs', tabW: 120, dots: false }, { width: 500, height: 40 });
   assert.deepEqual([tabs.rows, tabs.tileW, tabs.cols], [1, 120, Math.floor((500 - 16 + 8) / 128)]);
+  // tabMin: as many tabs of at least tabMin as fit share the page's width (the strip).
+  const strip = pageGrid({ ...SURFACES.recents }, { width: 366, height: 44 });
+  assert.deepEqual([strip.axis, strip.rows, strip.cols, strip.tileW, strip.tileH, strip.dotsBand], ['x', 1, 3, 116, 36, 0]);
+  const used = strip.cols * strip.tileW + (strip.cols - 1) * strip.gap + 2 * strip.pad;
+  assert.ok(used <= 366 && used > 366 - strip.cols, `the tabs fill the page (${used} of 366)`);
+  const narrow = pageGrid({ ...SURFACES.recents }, { width: 150, height: 44 });
+  assert.deepEqual([narrow.cols, narrow.tileW], [1, 142]);
 });
 
 test('pageGrid: tile size is the same for 1 item or N (the box alone decides)', () => {
@@ -430,7 +437,10 @@ test('SURFACES: the plan\'s table with the user\'s answers', () => {
     assert.equal(SURFACES[k].flick, true, `${k} (Q6)`);
     assert.equal(SURFACES[k].holdMs, 300, k);
   }
-  assert.equal(SURFACES.recents.dots, 'pans', 'Q2: the strip only while it pans');
+  assert.equal(SURFACES.recents.dots, 'moving', 'Q2: the strip\'s dots only while it moves');
+  assert.equal(SURFACES.recents.pages, true);
+  assert.equal(SURFACES.recents.tap, 'select-or-arm');
+  assert.equal(SURFACES.recents.flick, false, 'the strip pans natively');
   assert.equal(SURFACES.sidebar.holdLift, 'keep');
   assert.equal(SURFACES.recents.holdLift, 'keep');
   assert.equal(SURFACES.pinnedGrid.holdLift, 'restore');

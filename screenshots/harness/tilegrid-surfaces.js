@@ -40,7 +40,7 @@ const URL = 'http://localhost:8090/';
 const SOCK = '/tmp/wt.sock';
 const tmux = (...args) => execFileSync('tmux', ['-u', '-S', SOCK, ...args], { encoding: 'utf8' });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const HOLD = 380; // past the 300 ms hold of the plan (Q3), under the 450 ms the strip and the sidebar use today
+const HOLD = 380; // past the one 300 ms hold of the plan (Q3)
 const N_WINDOWS = 22; // enough for three pages everywhere (Exposé shows 24 tiles at most)
 
 const Z = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -186,12 +186,23 @@ function READ({ acc, kind }) {
       dots = [...g.querySelectorAll('.tg-dot')];
     }
   } else if (acc === 'recents') {
+    // The panned strip: a tile grid of tabs (phase 8), its scroller still `.tabs`. The
+    // tabs are its cells' tab buttons in order (the "⋯" cell is not one); a tab's id is
+    // its entry's window, by the cell's key. The dots show only while it moves.
     host = m.toolbar; root = host.shadowRoot;
-    scroller = root.querySelector('.tabs');
-    const els = [...root.querySelectorAll('.rtab:not(.spare)')];
-    tiles = els.map((e) => e.querySelector('.tab') || e);
-    ids = (t) => host.recent?.[els.indexOf(t.closest('.rtab') || t)]?.id || '';
-    dots = [...root.querySelectorAll('.dot')];
+    const g = root.querySelector('.tabs-grid.tg-host');
+    if (g) {
+      scroller = g.querySelector('.tg-scroller');
+      const cells = [...g.querySelectorAll('.tg-cell')].filter((c) => c.querySelector('.rtab .tab'));
+      tiles = cells.map((c) => c.querySelector('.rtab .tab'));
+      ids = (t) => host.recent?.find((w) => `${w.session} ${w.id}` === t.closest('.tg-cell')?.dataset.id)?.id || '';
+      dots = [...g.querySelectorAll('.tg-dot')];
+    } else {
+      scroller = root.querySelector('.tabs');
+      const els = [...root.querySelectorAll('.rtab:not(.spare)')];
+      tiles = els.map((e) => e.querySelector('.tab') || e);
+      ids = (t) => host.recent?.[els.indexOf(t.closest('.rtab') || t)]?.id || '';
+    }
   }
   if (!tiles.length) return { ok: false, tiles: [] };
   if (!scroller) scroller = scrollerFrom(tiles[0]);
@@ -269,7 +280,7 @@ function helpers(page, cdp) {
         if (acc === 'pinned') root = m.pip.shadowRoot.querySelector('.bar .tg-scroller') || m.pip.shadowRoot.querySelector('.bar.paged .pages') || m.pip.shadowRoot.querySelector('.bar .tiles[data-slot="bar"]');
         else if (acc === 'last') root = m.lastUsedPanel.shadowRoot.querySelector('.tg-scroller') || m.lastUsedPanel.shadowRoot.querySelector('.pages');
         else if (acc === 'expose') root = m.expose.renderRoot.querySelector('.grid .tg-scroller');
-        else if (acc === 'recents') root = m.toolbar.shadowRoot.querySelector('.tabs');
+        else if (acc === 'recents') root = m.toolbar.shadowRoot.querySelector('.tabs-grid .tg-scroller') || m.toolbar.shadowRoot.querySelector('.tabs');
         else if (acc === 'sidebar') root = m.sidebar.shadowRoot.querySelector('.window-tabs .tg-scroller');
         if (root) return root;
         const first = acc === 'expose' ? m.expose.renderRoot.querySelector('.tile') : m.sidebar.shadowRoot.querySelector('.window-tabs .wrow:not(.plus-row) > .window-tab');
@@ -291,7 +302,7 @@ function helpers(page, cdp) {
     else if (acc === 'last') { root = m.lastUsedPanel.shadowRoot; tiles = q('.ptile'); dots = q('.dot, .tg-dot'); scroller = root.querySelector('.tg-scroller') || root.querySelector('.pages'); }
     else if (acc === 'expose') { root = m.expose.renderRoot; tiles = q('.grid .tile, .qgrid .tile'); heads = q('.qhead'); dots = q('.dot, .tg-dot'); scroller = root.querySelector('.grid .tg-scroller'); }
     else if (acc === 'sidebar') { root = m.sidebar.shadowRoot; tiles = q('.window-tabs .tg-cell'); heads = q('.window-tabs .tg-head'); dots = q('.window-tabs .tg-dot'); scroller = root.querySelector('.window-tabs .tg-scroller'); }
-    else if (acc === 'recents') { root = m.toolbar.shadowRoot; tiles = q('.rtab:not(.spare) .tab'); scroller = root.querySelector('.tabs'); dots = q('.dot'); }
+    else if (acc === 'recents') { root = m.toolbar.shadowRoot; tiles = q('.rtab:not(.spare) .tab'); scroller = root.querySelector('.tabs-grid .tg-scroller') || root.querySelector('.tabs'); dots = q('.tabs-grid .tg-dot'); }
     if (!scroller && tiles[0]) for (let e = tiles[0]; e; e = e.parentNode || e.host) { if (e.nodeType === 1 && /auto|scroll/.test(getComputedStyle(e).overflowY + getComputedStyle(e).overflowX) && (e.scrollHeight > e.clientHeight + 2 || e.scrollWidth > e.clientWidth + 2)) { scroller = e; break; } }
     const set = (el, css) => { for (const [k, v] of Object.entries(css)) el.style.setProperty(k, v, 'important'); };
     if (how === 'size') tiles.forEach((t, i) => { if (i % 2) set(t, { width: '40px', height: '40px', 'min-width': '0', 'min-height': '0', 'max-width': '40px' }); });

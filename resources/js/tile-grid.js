@@ -613,10 +613,13 @@ export const ROW_H = 44;
 //                        of n per page, Last used's 6), 'rows' (one column of `rowH` rows,
 //                        or `cols` columns), { cols, rows } (fixed), 'bar' (one line
 //                        along the flow, tiles sized by the bar's thickness and
-//                        `aspect`), 'tabs' (one line of `tabW`-long tabs);
+//                        `aspect`), 'tabs' (one line of `tabW`-long tabs, or of
+//                        `tabMin` or more sharing the page's width);
 //   grid                 2 | 3 for 'adaptive' (Exposé's density setting);
 //   dots                 true (default) when the surface pages: the strip comes off the
 //                        height (x flow, dots under) or the width (y flow, dots beside);
+//                        'moving': no band (the dots are drawn over the pages while they
+//                        move);
 //   dotsBand             the strip's thickness (DOTS_BAND); dotsBandY beside y pages;
 //   headerH              a header band reserved at the top of every page (0 = none);
 //   gap, pad, minTileH, rowH.
@@ -629,7 +632,9 @@ export function pageGrid(settings = {}, box = {}) {
   const pad = settings.pad ?? PAD;
   const minTileH = settings.minTileH ?? MIN_TILE_H;
   const headerH = Math.max(0, settings.headerH || 0);
-  const dots = settings.dots !== false;
+  // dots 'moving' (the recents strip, Q2): drawn over the pages' foot only while they
+  // move, so they take no band.
+  const dots = settings.dots !== false && settings.dots !== 'moving';
   // `dotsBandY`: the band beside y pages, where it costs every tile its width (a surface
   // whose labels need the width keeps it narrow); defaults to `dotsBand`.
   const dotsBand = !dots ? 0 : axis === 'y' && settings.dotsBandY != null ? settings.dotsBandY : (settings.dotsBand ?? DOTS_BAND);
@@ -651,8 +656,14 @@ export function pageGrid(settings = {}, box = {}) {
     if (axis === 'x') {
       rows = 1;
       tileH = Math.max(0, Math.floor(innerH));
-      tileW = shape === 'tabs' ? (settings.tabW ?? 140) : Math.max(0, Math.round(tileH * aspect));
-      cols = Math.max(1, Math.floor((innerW + gap) / (tileW + gap)));
+      if (shape === 'tabs' && settings.tabMin > 0) {
+        // `tabMin`: as many tabs of at least tabMin px as fit, sharing the page's width.
+        cols = Math.max(1, Math.floor((innerW + gap) / (settings.tabMin + gap)));
+        tileW = Math.max(0, Math.floor((innerW - (cols - 1) * gap) / cols));
+      } else {
+        tileW = shape === 'tabs' ? (settings.tabW ?? 140) : Math.max(0, Math.round(tileH * aspect));
+        cols = Math.max(1, Math.floor((innerW + gap) / (tileW + gap)));
+      }
     } else {
       cols = 1;
       tileW = Math.max(0, Math.floor(innerW));
@@ -924,8 +935,9 @@ export function cursorMove(key, cursor, pages, grid = {}) {
 //   flow       'auto' (long side, Q1) | 'x' | 'y'
 //   shape      see pageGrid
 //   headers    true when the surface's sections have titles (repeated per page)
-//   pages      false = one continuous strip (the strip unless it pans; Q2)
-//   dots       true where pages are (Q2: also the sidebar; the strip only while it pans)
+//   pages      false = one continuous strip (no surface today)
+//   dots       true where pages are (Q2: also the sidebar); 'moving' (the strip): shown
+//              only while the strip moves, over its foot
 //   tap        'select' | 'arm-confirm' | 'select-or-arm'
 //   holdLift   'restore' (tiles) | 'keep' (lists) — Q3
 //   hover      a mouse's hover previews (Q4: Exposé only in the panel region)
@@ -944,7 +956,15 @@ export const SURFACES = Object.freeze({
   lastUsed: Object.freeze({ ...TILE, ...PANEL, shape: Object.freeze({ size: DEFAULT_PAGE_SIZE }), headers: false }),
   expose: Object.freeze({ ...TILE, ...PANEL, shape: 'adaptive', headers: true, hover: 'region' }),
   workQueue: Object.freeze({ ...TILE, ...PANEL, shape: 'adaptive', headers: true, hover: 'region' }),
-  recents: Object.freeze({ ...TILE, role: 'bar', flow: 'x', shape: 'tabs', headers: false, pages: 'pans', dots: 'pans', tap: 'select-or-arm', holdLift: 'keep', flick: false, wheel: true, keys: false }),
+  // The recents strip while it pans (a touch screen, a native host; phase 8): one line of
+  // tabs of at least tabMin px sharing each page's width; the pages snap, the browser
+  // pans them (no flick), the dots show only while the strip moves (Q2); a tap selects,
+  // a hold is the tab's hover and a still lift keeps it (Q3), a held finger slides it
+  // (to the nearest tab: the room around the tabs is the edge zone). The tabs' own
+  // buttons take a mouse's hover and click; the cells stay in reading order in the DOM
+  // (the strip's own code and the drop line read the tabs in order); keys on the window
+  // while nothing else has them (the adapter's keysOn).
+  recents: Object.freeze({ ...TILE, role: 'bar', flow: 'x', shape: 'tabs', tabMin: 104, gap: 4, pad: 4, headers: false, pages: true, dots: 'moving', tap: 'select-or-arm', holdLift: 'keep', flick: false, wheel: true, keys: true, keyTarget: 'window', hover: false, clicks: false, scrubNearest: true, domOrder: true }),
   // The Windows sidebar's list (phase 7): rows of ROW_H, two columns of at least 240 px
   // where they fit; it sits in a scrolling column, so one page leaves a vertical slide to
   // that column (outerPan). The rows' own buttons take a mouse's hover and click.

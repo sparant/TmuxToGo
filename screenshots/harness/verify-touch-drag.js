@@ -274,12 +274,19 @@ async function stripPart(browser) {
   const cur1 = await page.evaluate(() => window.splitManager.focusedUnit.layout.activeWindowId);
   check(`${label}: dragging a held tab's grip onto the terminal puts that window in the view`, cur1 === target, `${cur0} → ${cur1}, wanted ${target}`);
   // 8. pan: no drag.
-  await page.evaluate(() => { window.__drags = 0; window.splitManager.toolbar.shadowRoot.querySelector('.tabs').scrollLeft = 0; });
-  const t0 = await tabAt((await ids())[1]);
-  await drag(cdp, t0, { x: Math.max(5, t0.x - 150), y: t0.y });
-  await sleep(500);
+  // The strip pages (item 233): a pan across most of it lands on the next page.
+  const pan = await page.evaluate(() => {
+    window.__drags = 0;
+    const t = window.splitManager.toolbar.shadowRoot.querySelector('.tabs');
+    t.scrollLeft = 0;
+    const b = t.getBoundingClientRect();
+    return { a: { x: Math.round(b.right - 20), y: Math.round(b.top + b.height / 2) }, b: { x: Math.round(b.left + 10), y: Math.round(b.top + b.height / 2) }, pages: t.scrollWidth > t.clientWidth + 1 };
+  });
+  await sleep(300);
+  await drag(cdp, pan.a, pan.b);
+  await sleep(800);
   const sl = await page.evaluate(() => window.splitManager.toolbar.shadowRoot.querySelector('.tabs').scrollLeft);
-  check(`${label}: a horizontal pan pans the strip and never starts a drag`, (await drags(page)) === 0 && sl > 0, `${await drags(page)} dragstarts, scrollLeft ${sl}`);
+  check(`${label}: a horizontal pan pans the strip and never starts a drag`, (await drags(page)) === 0 && pan.pages && sl > 0, `${await drags(page)} dragstarts, scrollLeft ${sl}, more than one page ${pan.pages}`);
   check(`${label}: no page errors`, errors.length === 0, errors.join(' | '));
   await ctx.close();
 }

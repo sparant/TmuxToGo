@@ -345,7 +345,7 @@ async function run(name, type) {
     await sleep(900);
     const sl1 = await page.evaluate(() => window.splitManager.toolbar.shadowRoot.querySelector('.tabs').scrollLeft);
     s = await state(page);
-    check(`${L}: holding near the strip's end scrolls it gently (${sl0} -> ${sl1}) and hovers tabs beyond`, sl1 > sl0 + 20 && s.tapKey !== '' && s.tapped !== idsT[1], JSON.stringify(s));
+    check(`${L}: holding near the strip's end turns a page (${sl0} -> ${sl1}) and hovers tabs beyond`, sl1 > sl0 + 20 && s.tapKey !== '' && s.tapped !== idsT[1], JSON.stringify(s));
     await page.evaluate(({ x, y }) => window.__up(x, y), { x: rEdge - 4, y: ps[1].y });
     await sleep(400);
     s = await state(page);

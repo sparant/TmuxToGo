@@ -13,6 +13,8 @@ async function until(h, S, pred, ms = 1800) {
 
 runSurfaces('scrub', async (h, S, ctx) => {
   await h.readUntil(S, (x) => x.tiles.length >= 6, 5000);
+  // From the first page (the strip opens on the page of the window you are on).
+  await h.goPage(S, 0);
   const dismiss = h.dismiss;
   // fresh each time: the strip reorders by recency as windows are touched
   const pick = async () => {

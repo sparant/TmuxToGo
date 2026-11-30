@@ -18,6 +18,9 @@
 //     laidOut() (after every layout: a surface re-fits what it drew in the cells),
 //     anchor() → id (the item a re-grid keeps in view; default: the first shown),
 //   });
+//   box() may also give `lead` / `trail`: px at the start / end of an x-flow container
+//   that something drawn over it hides (the recents track under a host's side strip):
+//   the pages are the width between, and the scroll still lands each one there.
 //   view.layout();   // after a frame from the app's view, a resize, new items
 //   view.dragEdge(x, y) / view.dragEnd();   // a drag held over it steps pages at the ends
 //   view.destroy();
@@ -84,6 +87,13 @@ export const TILE_GRID_CSS_TEXT = `
   }
   .tg-dot::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--wt-c-2c5a94, #2c5a94); }
   .tg-dot.tg-on::before { background: var(--wt-c-4fd6ff, #4fd6ff); }
+  .tg-host[data-dots='moving'] .tg-dots {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 8px; gap: 2px;
+    pointer-events: none; display: none;
+  }
+  .tg-host[data-dots='moving'].tg-moving .tg-dots:not(:empty) { display: flex; }
+  .tg-host[data-dots='moving'] .tg-dot { width: 8px; height: 8px; }
+  .tg-host[data-dots='moving'] .tg-dot::before { width: 5px; height: 5px; }
 `;
 
 const FIELD = /^(INPUT|TEXTAREA|SELECT)$/;
@@ -140,6 +150,11 @@ export class TileGridView {
       this._style = st;
     }
     this.scroller = this._el('div', 'tg-scroller');
+    // `scrollerClass`: the surface's own name for its scroller (the recents strip's
+    // `.tabs`, which its code and drivers read).
+    if (this.settings.scrollerClass) this.scroller.classList.add(this.settings.scrollerClass);
+    // dots 'moving': shown only while the pages move (tg-moving), over their foot.
+    if (this.settings.dots === 'moving') h.dataset.dots = 'moving';
     this.strip = this._el('div', 'tg-strip');
     this.scroller.appendChild(this.strip);
     this.dots = this._el('div', 'tg-dots');
@@ -165,7 +180,11 @@ export class TileGridView {
     on(this.scroller, 'wheel', (e) => this._onWheel(e), { passive: false });
     // A scrub keeps the finger: the browser must not start a pan under it (a pan would
     // cancel the pointer). Only a cancelled touchmove stops one; a pointermove cannot.
-    on(this.scroller, 'touchmove', (e) => { if (this._press?.g.scrubbing && e.cancelable) e.preventDefault(); }, { passive: false });
+    on(this.scroller, 'touchmove', (e) => { if (this._press?.g.scrubbing && e.cancelable) e.preventDefault(); this._fingerMove(e); }, { passive: false });
+    // A finger on the pages, for the dots that show only while they move.
+    on(this.scroller, 'touchstart', (e) => this._fingerDown(e), { passive: true });
+    on(this.scroller, 'touchend', (e) => this._fingerUp(e), { passive: true });
+    on(this.scroller, 'touchcancel', (e) => this._fingerUp(e), { passive: true });
     // A long press on a cell raises no system menu: the hold is the grid's.
     on(this.scroller, 'contextmenu', (e) => { if (this.now() - (this._touchAt ?? -Infinity) < 1500 && this.tileAt(e.clientX, e.clientY)) e.preventDefault?.(); });
     on(this.dots, 'pointerdown', (e) => this._dotsDown(e));
@@ -200,9 +219,11 @@ export class TileGridView {
   _box() {
     const r = this.host.getBoundingClientRect();
     const de = this.doc?.documentElement;
-    const extra = this.adapter.box?.() || {};
+    const { lead = 0, trail = 0, ...extra } = this.adapter.box?.() || {};
+    this._lead = Math.max(0, lead || 0);
+    this._trail = Math.max(0, trail || 0);
     return {
-      width: r.width, height: r.height,
+      width: Math.max(0, r.width - this._lead - this._trail), height: r.height,
       viewWidth: de?.clientWidth || this.win?.innerWidth || 0,
       viewHeight: de?.clientHeight || this.win?.innerHeight || 0,
       ...extra,
@@ -252,8 +273,16 @@ export class TileGridView {
     this.adapter.laidOut?.();
   }
 
+  // A page's scroll offset (where its snap point is) …
   _pageOffset(p) {
     return this.axis === 'x' ? { x: p * this.grid.pageW, y: 0 } : { x: 0, y: p * this.grid.pageH };
+  }
+
+  // … and where its cells start: past the hidden lead of an x flow (box().lead).
+  _cellOffset(p) {
+    const o = this._pageOffset(p);
+    if (this.axis === 'x') o.x += this._lead || 0;
+    return o;
   }
 
   _draw() {
@@ -263,7 +292,7 @@ export class TileGridView {
     if (this.settings.pages !== false) h.dataset.paged = ''; else delete h.dataset.paged;
     h.style.setProperty('--tg-dots-band', `${g.dotsBand}px`);
     const st = this.strip.style;
-    st.width = `${g.axis === 'x' ? n * g.pageW : g.pageW}px`;
+    st.width = `${g.axis === 'x' ? n * g.pageW + (this._lead || 0) + (this._trail || 0) : g.pageW}px`;
     st.height = `${g.axis === 'y' ? n * g.pageH : g.pageH}px`;
     // Snap points are kept (and only moved when the grid moved): a snap point removed
     // under a smooth scroll ends that scroll where it is. Header bands are rebuilt; cells
@@ -281,7 +310,7 @@ export class TileGridView {
     this._heads = [];
     const seen = new Set();
     for (const page of this.pages) {
-      const o = this._pageOffset(page.index);
+      const o = this._cellOffset(page.index);
       for (const it of page.items) {
         if (it.kind === 'header') {
           const el = this._el('div', `tg-head${it.cont ? ' tg-cont' : ''}`);
@@ -315,13 +344,19 @@ export class TileGridView {
       this._cells.delete(id);
       this.adapter.removed?.(id, el);
     }
+    // `domOrder`: the cells in reading order in the DOM too (a surface whose own code
+    // reads its items in document order), moved only when an order changed.
+    if (this.settings.domOrder) {
+      const want = pageTiles(this.pages).map((t) => this._cells.get(t.id)).filter(Boolean);
+      const have = this.strip.children ? [...this.strip.children].filter((c) => c.classList.contains('tg-cell')) : [];
+      if (want.some((el, i) => have[i] !== el)) for (const el of want) this.strip.appendChild(el);
+    }
     this._drawDots();
     this._paintTouch();
   }
 
   _drawDots() {
-    const showDots = this.settings.dots && this.settings.pages !== false
-      && (this.settings.dots !== 'pans' || this.settings.touch !== false);
+    const showDots = this.settings.dots && this.settings.pages !== false;
     const model = showDots ? dotsModel(this.pages.length, this.page) : [];
     while (this.dots.firstChild) this.dots.removeChild(this.dots.firstChild);
     for (const d of model) {
@@ -389,6 +424,7 @@ export class TileGridView {
   // A scroll moved: settle by `scrollend`, or by the position standing still for two
   // frames (engines without scrollend). No timer.
   _onScroll() {
+    if (this.paged) this._moving(true);
     if (this._dotsDrag?.moved) return;
     if (this._settling) return;
     this._settling = true;
@@ -406,6 +442,7 @@ export class TileGridView {
 
   _settled() {
     this._settling = false;
+    if (!this._finger) this._moving(false);
     if (this._dotsDrag?.moved) return;
     const p = pageAt(this._scrollPos(), this.pageExtent, this.pages.length, 1);
     if (p !== this.page) { this.page = p; this._drawDots(); this._announcePage(); }
@@ -431,6 +468,27 @@ export class TileGridView {
     this.raf(tick);
   }
 
+  // Dots 'moving': on while a finger slides the pages or they scroll, off once they
+  // settle with no finger down. A state, not a timer.
+  _moving(on) {
+    if (this.settings.dots !== 'moving') return;
+    this.host.classList.toggle('tg-moving', !!on && this.paged);
+  }
+  _fingerDown(e) {
+    const t = e.touches?.[0];
+    if (t && e.touches.length === 1) this._finger = { x: t.clientX, y: t.clientY };
+  }
+  _fingerMove(e) {
+    const f = this._finger, t = e.touches?.[0];
+    if (!f || !t || f.moved) return;
+    if (Math.hypot(t.clientX - f.x, t.clientY - f.y) > TAP_PX) { f.moved = true; this._moving(true); }
+  }
+  _fingerUp(e) {
+    if (e.touches?.length) return;
+    this._finger = null;
+    if (!this._settling) this._moving(false);
+  }
+
   _onWheel(e) {
     if (this.settings.wheel === false || this.axis !== 'x') return;   // y flow: the native wheel
     const d = wheelPan(e, 'x');
@@ -440,6 +498,12 @@ export class TileGridView {
   }
 
   // ---- hit testing --------------------------------------------------------------------
+
+  // Where the edge zones are: the scroller less the hidden lead and trail (box()).
+  _edgeRect() {
+    const r = this._scrollerRect();
+    return this.axis === 'x' ? { ...r, left: r.left + (this._lead || 0), right: r.right - (this._trail || 0) } : r;
+  }
 
   // The scroller's client rectangle: the container less the dots band.
   _scrollerRect() {
@@ -459,7 +523,7 @@ export class TileGridView {
     const r = this._scrollerRect();
     if (x < r.left || x >= r.right || y < r.top || y >= r.bottom) return '';
     const sx = this.scroller.scrollLeft || 0, sy = this.scroller.scrollTop || 0;
-    const o = this._pageOffset(this.page);
+    const o = this._cellOffset(this.page);
     let best = '', bd = Infinity;
     for (const it of this.pages[this.page]?.items || []) {
       if (it.kind !== 'tile') continue;
@@ -483,7 +547,7 @@ export class TileGridView {
     const rects = [];
     for (const page of this.pages) {
       if (Math.abs(page.index - this.page) > 1) continue;
-      const o = this._pageOffset(page.index);
+      const o = this._cellOffset(page.index);
       for (const it of page.items) {
         if (it.kind !== 'tile') continue;
         const left = r.left + o.x + it.x - sx, top = r.top + o.y + it.y - sy;
@@ -584,7 +648,7 @@ export class TileGridView {
   _edge() {
     const p = this._press;
     if (!p || p.paging || !p.g.edgeAxis) return;
-    const r = this._scrollerRect();
+    const r = this._edgeRect();
     const x = this.axis === 'x';
     const sc = this.scroller;
     const act = p.g.edge(x ? p.x : p.y, {
@@ -691,7 +755,7 @@ export class TileGridView {
   // at the far side of an outer tile must not turn the page under it.
   dragEdge(x, y) {
     if (this.pages.length < 2) return false;
-    const r = this._scrollerRect();
+    const r = this._edgeRect();
     const ax = this.axis === 'x';
     const sc = this.scroller;
     this._dragStep = this._dragStep || new EdgeStep();
@@ -915,6 +979,9 @@ export class TileGridView {
     this._paintMarks();
     this.adapter.onCursor?.(this.cursor);
   }
+
+  // The cell drawn for item `id` (null when none is).
+  cell(id) { return this._cells.get(id) || null; }
 
   // Turn to the page holding `id` (the current window changed from outside). `smooth`
   // false turns at once (a caller about to measure the cell).
