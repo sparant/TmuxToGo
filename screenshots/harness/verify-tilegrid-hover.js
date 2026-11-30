@@ -1,8 +1,8 @@
 // Verification driver (item 233, phase 3): HOVER — a real mouse over a tile previews its window
 // (Exposé full screen is the one that does not: Q4), moving to another tile retargets, the tile
 // the pointer is on does not glow (the SOURCE rule), leaving restores the view. Mouse poses:
-// the desktop window with the region (book surfaces) and without (closed surfaces). BREAK=notap
-// makes the tiles take no pointer. PENDING: tilegrid-pending.js. Run like run.sh does,
+// the desktop window with the region (book surfaces) and without (closed surfaces). BREAK=nohover
+// turns HoverPreview.enter off. PENDING: tilegrid-pending.js. Run like run.sh does,
 // DRIVER=verify-tilegrid-hover.js.
 const { runSurfaces, report, sleep, centre } = require('./tilegrid-surfaces.js');
 

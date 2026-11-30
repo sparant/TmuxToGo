@@ -181,6 +181,7 @@ const BREAKS = {
   noheads: 'the headers are hidden (headers)',
   notap: 'tiles take no pointer (select, hover, scrub)',
   noscroll: 'the scroller cannot scroll (edge, paging)',
+  nohover: 'HoverPreview.enter does nothing (hover)',
   nokeys: 'key presses are swallowed before the page sees them (keys)',
 };
 
@@ -282,6 +283,10 @@ async function newContext(browser, poseName, errors, { touch = true } = {}) {
   if (process.env.BREAK === 'nokeys') {
     await ctx.addInitScript(() => { for (const t of ['keydown', 'keyup', 'keypress']) window.addEventListener(t, (e) => { e.stopImmediatePropagation(); e.stopPropagation(); }, true); });
   }
+  if (process.env.BREAK === 'nohover') {
+    // every way a preview starts goes through the page's HoverPreview: it starts none
+    await ctx.addInitScript(() => { const t = setInterval(() => { const h = window.splitManager?.hover; if (h) { h.enter = () => {}; clearInterval(t); } }, 20); });
+  }
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(String(e)));
   await page.goto(URL, { waitUntil: 'domcontentloaded' });
@@ -335,8 +340,8 @@ async function runSurfaces(driver, body, opts = {}) {
         const r = await h.readUntil(S, (x) => x.tiles.length >= 4, 7000);
         if (!r.ok || r.tiles.length < 4) { report(S.id, 'opens', false, `tiles: ${r.tiles?.length ?? 0}`); continue; }
         await sleep(500);
-        if (process.env.BREAK && process.env.BREAK !== 'nokeys') await h.sabotage(S, process.env.BREAK);
-        h.reopen = async () => { await S.setup(h); await h.readUntil(S, (x) => x.tiles.length >= 4, 5000); if (process.env.BREAK && process.env.BREAK !== 'nokeys') await h.sabotage(S, process.env.BREAK); };
+        if (process.env.BREAK && !['nokeys', 'nohover'].includes(process.env.BREAK)) await h.sabotage(S, process.env.BREAK);
+        h.reopen = async () => { await S.setup(h); await h.readUntil(S, (x) => x.tiles.length >= 4, 5000); if (process.env.BREAK && !['nokeys', 'nohover'].includes(process.env.BREAK)) await h.sabotage(S, process.env.BREAK); };
         await body(h, S, { home, pose: POSES[poseName], poseName });
       } catch (e) {
         report(S.id, 'driver', false, String(e && e.stack || e).split('\n').slice(0, 3).join(' | '));
