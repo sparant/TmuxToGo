@@ -18,6 +18,9 @@ package webtty
 // setSize (size), pin (slot, id: MOVES the slot's entry to the pinned entry id),
 // unpin (id: remove one pinned entry), clearPinned and orderPins (ids). Their state
 // rides the layout push as Layout.Ring.
+//
+// The captures' ring (pkg/tmux/capring.go, item 231) adds capPin (name), capUnpin
+// (name) and capSize (size); its state rides Layout.Ring too (capSize, capPins).
 //	→ TmuxBuffers     {"token":N,"buffers":[{"name","created","size","data"}],
 //	                   "ref":{"name","created","size"},"error":"…"}
 //
@@ -52,6 +55,13 @@ type RingController interface {
 	Unpin(id string) error
 	ClearPinned() error
 	OrderPins(ids []string) error
+}
+
+// CapRingController is the captures' ring's half, optional like RingController.
+type CapRingController interface {
+	PinCapture(name string) error
+	UnpinCapture(name string) error
+	SetCapSize(n int) error
 }
 
 func (wt *WebTTY) bufferCtrl() BufferController {
@@ -198,6 +208,22 @@ func (wt *WebTTY) handleBufferAction(payload []byte) error {
 		}
 	case "delete":
 		if err := bc.DeleteBuffer(act.Name); err != nil {
+			reply.Error = err.Error()
+		}
+	case "capPin", "capUnpin", "capSize":
+		cc, _ := bc.(CapRingController)
+		var err error
+		switch {
+		case cc == nil:
+			reply.Error = "capture ring unavailable"
+		case act.Op == "capPin":
+			err = cc.PinCapture(act.Name)
+		case act.Op == "capUnpin":
+			err = cc.UnpinCapture(act.Name)
+		default:
+			err = cc.SetCapSize(act.Size)
+		}
+		if err != nil {
 			reply.Error = err.Error()
 		}
 	default:
