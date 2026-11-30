@@ -52,7 +52,8 @@ test('the bump is made in openReader for a new stored capture, never a preview o
   const calls = src.match(/captureCache\.markAccessed\(/g) || [];
   assert.equal(calls.length, 2, 'noteItemAccess and the capture bump are the only writers');
   assert.match(src, /if \(bufferName && !restore && !preview && windowNeedsBump\(this\.captureCache\?\.accessed, id\)\)/);
-  const hold = readFileSync(new URL('../resources/js/hold-scrub.js', import.meta.url), 'utf8');
+  // item 233: the hold and the scrub live in the one tile grid module (hold-scrub.js is gone).
+  const hold = ['tile-grid.js', 'tile-grid-view.js'].map((f) => readFileSync(new URL('../resources/js/' + f, import.meta.url), 'utf8'));
   const hover = readFileSync(new URL('../resources/js/hover-preview.js', import.meta.url), 'utf8');
-  for (const s of [hold, hover]) assert.equal(/markAccessed|noteItemAccess|noteAccess\(/.test(s), false);
+  for (const s of [...hold, hover]) assert.equal(/markAccessed|noteItemAccess|noteAccess\(/.test(s), false);
 });
