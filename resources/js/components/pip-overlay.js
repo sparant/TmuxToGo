@@ -44,7 +44,7 @@ import {
   paintWorkClass, workLabel, workTip, workBadge, workBadgeTip, workBadgeModes, nextBadgeMode,
 } from '../stoplight.js';
 import { STOPLIGHT_CSS } from '../stoplight-dot.js';
-import { TILE_LABEL_CSS } from '../tile-label.js';
+import { TILE_LABEL_CSS, TILE_GRID_CSS } from '../tile-label.js';
 import { ALERT_CSS, alertClass, alertTip } from '../alert-flash.js';
 import { GLOW_CSS, SOURCE, glows } from '../preview-glow.js';
 import { alertOf } from '../work-alerts.js';
@@ -64,9 +64,8 @@ import {
 } from '../tile-scrub.js';
 import { cancelTapTail } from '../preview-dismiss.js';
 import { fullBox, fullBoxInputs, placeFull, FullPlacer } from '../full-panels.js';
-import { pinnedGrid, pageKeeping } from '../pinned-grid.js';
-import { pageCount, clampPage, tileBox, pageAt, dotsPanScroll, TAP_PX } from '../last-used.js';
-import { revealInView, pageOfIndex } from '../reveal-in-view.js';
+import { TileGridView } from '../tile-grid-view.js';
+import { surfaceSettings } from '../tile-grid.js';
 import { pointerOrigin } from '../pointer-origin.js';
 import { bindGrip } from '../touch-drag.js';
 import { visiblePinnedIds } from '../pins-visible.js';
@@ -82,8 +81,6 @@ const XTERM_CSS = new URL('../../vendor/xterm.css', import.meta.url).href;
 // bar's persisted thickness — see "the bar's THICKNESS" in preview-slots.js.
 const INSTANCE = (typeof window !== 'undefined' && window.webtmux_instance) || '';
 // The paged grid's drag page turn: how close to the left/right edge, and how long held.
-const PAGE_EDGE_PX = 36;
-const PAGE_DWELL_MS = 550;
 const POLL_MS = 1500;      // keep previews live (server coalesces to 500ms)
 const STALE_MS = 5000;     // no fresh capture for this long => the window is gone
 
@@ -113,9 +110,6 @@ export class WebtmuxPip extends LitElement {
     // while OPENED (_fullOpen, this tab's alone; setFullOpen).
     full: { type: Boolean },
     _fullOpen: { state: true },
-    // The page shown of a paged grid (the region, full screen; pinned-grid.js), and the
-    // Last used panel's (components/last-used-panel.js), which shares the pager.
-    _page: { state: true },
     _wins: { state: true },     // [{windowId, session, label, index, name, slot}]
     _hidden: { state: true },   // true = tucked away (set kept, nothing drawn)
     _stale: { state: true },    // Set<windowId> of windows whose captures stopped
@@ -205,40 +199,6 @@ export class WebtmuxPip extends LitElement {
       border-width: 0; flex-direction: column; z-index: 190;
       background: var(--wt-c-10142a, #10142a);
     }
-    /* The PAGED grid (the region and full screen; pinned-grid.js): fixed tiles from a
-       fixed grid, pages side by side in a sideways scroller that snaps to them, the
-       page dots under it — the Last used panel's pager, which these rules serve too.
-       Elsewhere (the bar) the scroller is no box at all and the dots are not drawn. */
-    .pages { display: contents; }
-    .snaps, .dots { display: none; }
-    .bar.paged .pages {
-      display: block; position: relative; flex: 1 1 auto; min-height: 0;
-      overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory;
-      overscroll-behavior: contain; scrollbar-width: none;
-    }
-    .bar.paged .pages::-webkit-scrollbar { display: none; }
-    .bar.paged .pages.panning { scroll-snap-type: none; scroll-behavior: auto; }
-    .bar.paged .snaps { display: flex; position: absolute; top: 0; left: 0; height: 100%; pointer-events: none; }
-    .bar.paged .snap { flex: 0 0 auto; height: 100%; scroll-snap-align: start; }
-    .bar.paged .tiles {
-      position: absolute; top: 0; left: 0; height: 100%;
-      display: block; padding: 0; overflow: visible;
-    }
-    .bar.paged .ptile { position: absolute; }
-    .bar.paged .dots {
-      box-sizing: border-box; flex: 0 0 36px; padding-top: 8px;
-      display: flex; align-items: center; justify-content: center; gap: 4px;
-      touch-action: none;
-    }
-    .bar.paged .dot {
-      width: 18px; height: 18px; padding: 0; border: none; background: none; cursor: pointer;
-      display: flex; align-items: center; justify-content: center;
-    }
-    .bar.paged .dot::before {
-      content: ''; width: 7px; height: 7px; border-radius: 50%;
-      background: var(--wt-c-2c5a94, #2c5a94);
-    }
-    .bar.paged .dot.on::before { background: var(--wt-c-4fd6ff, #4fd6ff); }
     .bar[edge='full'] .tbtn.corner, .bar[edge='full'] .tbtn.tobar { display: none; }
     .full-head {
       flex: 0 0 auto;
@@ -630,7 +590,24 @@ export class WebtmuxPip extends LitElement {
     :host(:not(webtmux-last-used)) .plabel .name { order: -1; flex: 0 0 100%; }
     :host(:not(webtmux-last-used)) .plabel .wt-more { margin: -3px -9px -4px auto; }
     :host(:not(webtmux-last-used)) .plabel .wt-grip { margin: -3px 2px -4px -9px; }
-  `, TILE_LABEL_CSS, STOPLIGHT_CSS, ALERT_CSS, GLOW_CSS, TIP_CSS, ITEM_MENU_CSS];
+
+    /* ---- the tile grid (tile-grid-view.js): the bar's tiles, the region's and the full
+       screen's, in fixed pages along the long side with the dots beside them. The
+       module draws .tg-scroller > .tg-strip > .tg-cell inside .tgrid; each cell holds
+       its window's .ptile, filling it. */
+    .tgrid { flex: 1 1 auto; min-width: 0; min-height: 0; }
+    .bar .tg-cell > .ptile {
+      position: absolute; inset: 0; width: auto; height: auto; flex: none; margin: 0;
+      touch-action: auto;
+    }
+    .tg-over > .ptile::after {
+      content: ''; position: absolute; inset: 0; z-index: 4; pointer-events: none;
+      border: 2px solid var(--wt-c-4a9eff, #4a9eff); border-radius: inherit;
+      box-shadow: inset 0 0 12px rgba(var(--wt-c-4a9eff-rgb, 74, 158, 255), 0.45);
+    }
+    .tg-cell.tg-over { outline: none; }
+    .tg-scrubbing .tbtn { opacity: 0 !important; pointer-events: none !important; }
+  `, TILE_LABEL_CSS, STOPLIGHT_CSS, ALERT_CSS, GLOW_CSS, TIP_CSS, ITEM_MENU_CSS, TILE_GRID_CSS];
 
   constructor() {
     super();
@@ -641,7 +618,7 @@ export class WebtmuxPip extends LitElement {
       if (!this.fullOpen || this.region) return;
       const act = emptyTapAction({
         pointerType: this._press.type, path: e.composedPath(), host: this,
-        blanks: ['bar', 'full-head', 'pages', 'tiles', 'dots'],
+        blanks: ['bar', 'full-head', 'tgrid', 'tg-scroller', 'tg-strip', 'tg-dots', 'tiles'],
       });
       if (act === 'close') this.setFullOpen(false);
     });
@@ -702,9 +679,8 @@ export class WebtmuxPip extends LitElement {
     this._wins = [];        // [{windowId, session, label, index, name, slot}]
     this._hidden = false;
     this.full = false;      // a host's panelFull (full-panels.js)
-    this._page = 0;         // the paged grid's page (pinned-grid.js)
-    this._grid = null;      // …its grid (pinnedGrid), measured in willUpdate
-    this._pageW = 0;
+    this._view = null;      // the tile grid of the bar / region / full screen (tile-grid-view.js)
+    this._viewKind = '';
     this._fullOpen = false; // …and the full-screen grid opened (this tab only)
     this._on = false;          // derived in willUpdate: is anything actually drawn?
     this._restoring = false;   // applying a persisted set — writes are suppressed
@@ -716,8 +692,9 @@ export class WebtmuxPip extends LitElement {
     this._focusedWinId = null; // set by SplitManager: the window the focused pane shows
     this._dragId = '';         // window id of the tile being dragged (see _onTileDragStart)
     this._dropIndex = -1;      // insertion gap in the bar under the pointer, -1 = none
-    // The finger scrubbing across the tiles, null when none (see _scrubDown), and
-    // until when a click that follows a scrub's own commit is swallowed.
+    // The finger scrubbing across a CORNER box's tile, null when none (see _scrubDown),
+    // and until when a click that follows a scrub's own commit is swallowed. The grid's
+    // tiles are the tile grid's (tile-grid-view.js).
     this._scrub = null;
     this._scrubSwallowClickUntil = 0;
     this._terms = new Map(); // windowId -> {term, screen, cols, rows}
@@ -795,6 +772,8 @@ export class WebtmuxPip extends LitElement {
     this._itemMenu.dispose();
     this._scrubEnd();
     this._teardownAll();
+    this._view?.destroy();
+    this._view = null;
     this._tilePreviewEnd();
     if (this._pollTimer) { clearInterval(this._pollTimer); this._pollTimer = null; }
     this.cache?.removeEventListener('update', this._onCacheUpdate);
@@ -972,7 +951,7 @@ export class WebtmuxPip extends LitElement {
   regionResized() {
     if (this.placement !== 'region') return;
     this.requestUpdate();
-    this.updateComplete.then(() => { this._rescaleAll(); this._scrollToPage(false); });
+    this.updateComplete.then(() => { this._view?.layout(); this._rescaleAll(); });
   }
 
   // Remove a window from the preview.
@@ -1084,161 +1063,125 @@ export class WebtmuxPip extends LitElement {
     // is correct this frame, and so _syncTiles knows whether to build or tear down.
     this._on = this._drawn && this._wins.length > 0 && this.placement !== 'parked';
     this.mode = this._on ? 'on' : 'off';
-    if (this._paged) this._measurePaged();
   }
 
-  // ---- the paged grid (pinned-grid.js) and the pager the Last used panel shares --
+  // ---- the tile grid (tile-grid-view.js), which the Last used panel shares ----------
+  //
+  // The bar's tiles, and every window in the panel region and full screen, are cells of
+  // one TileGridView: fixed pages along the long side (the bar: along its edge), the dots
+  // beside them, the hold-and-slide scrub, the mouse's hover, tap to select, the edge
+  // page step, the flick (the grid), the wheel and the keyboard cursor. The view owns the
+  // cells; each cell holds its window's .ptile (built and painted here, as before). The
+  // shown page is page-local, as a scroll position (DESIGN § 1, item 233 Q5).
 
-  // The pinned windows are laid out in pages: in the panel region, and full screen.
+  // The pinned windows are laid out in pages of a grid: in the panel region, and full screen.
   get _paged() { return this.placement === 'region' || (this._on && this._fullOn); }
 
-  // The pager's three hooks (the Last used panel has its own): how many items, how many
-  // a page holds, and what follows a page change.
-  _pagerCount() { return this._wins.length; }
-  _pagerSize() { return this._grid?.size || 1; }
-  _pageMoved() { this.requestUpdate(); }
+  // Which settings the grid takes now ('grid' | 'bar'; the Last used panel: 'lastUsed').
+  _gridKind() { return this._paged ? 'grid' : 'bar'; }
+  _gridSettings(kind) {
+    const keys = { keyTarget: 'window' };
+    if (kind === 'grid') return surfaceSettings('pinnedGrid', { dotsBand: 36, ...keys });
+    return surfaceSettings('pinnedBar', { aspect: 1.5, ...keys });
+  }
+  // The grid's items, in order: { id, at } (`at` the tile's place, for the harness).
+  _gridItems() {
+    if (!this._on) return [];
+    const ws = this._paged ? this._wins : barWins(this._wins);
+    return ws.map((w, i) => ({ id: w.windowId, at: i }));
+  }
 
-  get page() { return this._page; }
-  get pages() { return pageCount(this._pagerCount(), this._pagerSize()); }
-
-  // The grid for the area the panel owns now (fixed tiles; pinned-grid.js), keeping the
-  // first tile of the shown page in view when the grid changes (a rotation).
-  _measurePaged() {
-    let w = 0, h = 0;
-    if (this._fullOn) {
-      const b = this._fullBox();
-      w = b.width;
-      h = b.height - 49;   // the head and its rule
-    } else {
-      const rs = document.documentElement.style;
-      w = parseFloat(rs.getPropertyValue('--wt-panel-w')) || 0;
-      h = (parseFloat(rs.getPropertyValue('--wt-panel-h')) || 0) - (parseFloat(rs.getPropertyValue('--wt-panel-pad-bottom')) || 0);
+  // The view on the .tgrid container of this render, made (or remade, when the kind of
+  // grid changed: its tiles are rebuilt in the new cells) as needed.
+  _ensureGrid() {
+    const host = this.renderRoot?.querySelector('.tgrid') || null;
+    const kind = this._gridKind();
+    if (this._view && (this._view.host !== host || this._viewKind !== kind)) {
+      this._view.destroy();
+      this._view = null;
     }
-    const root = document.documentElement;
-    const g = pinnedGrid({ width: w, height: h, viewWidth: root.clientWidth || window.innerWidth, viewHeight: root.clientHeight || window.innerHeight });
-    const old = this._grid;
-    const n = this._wins.length;
-    const page = old && old.size !== g.size ? pageKeeping(this._page, old.size, g.size, n) : clampPage(this._page, n, g.size);
-    if (!old || old.pageW !== g.pageW || old.size !== g.size || page !== this._page) this._needScroll = true;
-    this._grid = g;
-    this._pageW = g.pageW;
-    this._page = page;
+    if (!host || this._view) return this._view;
+    this._viewKind = kind;
+    this._view = new TileGridView(host, this._gridSettings(kind), this._gridAdapter());
+    // A drag held over the grid turns its pages itself (dragEdge), never scrolls it.
+    this._view.scroller.setAttribute('data-drag-noscroll', '');
+    return this._view;
   }
 
-  // The id of the terminal whose tile is the current one, and the ids of the tiles in
-  // order (the Last used panel overrides both): what revealCurrent looks for.
-  _currentId() { return this.manager?.focusedUnit?.layout?.activeWindowId || ''; }
-  _orderIds() { return this._wins.map((w) => w.windowId); }
-
-  // The terminal in front changed from outside the panel (swipe arrows, a chord): the page
-  // of the grid that holds its tile is turned to, or its tile scrolled into view (item 218).
-  revealCurrent() {
-    const id = this._currentId();
-    const i = id ? this._orderIds().indexOf(id) : -1;
-    if (i < 0) return;
-    if (this._scroller()) {
-      const p = pageOfIndex(i, this._pagerSize());
-      if (p !== this._page) this.goPage(p);
-      return;
-    }
-    const tile = this._tileEl(id);
-    if (tile) revealInView(tile);
-  }
-
-  goPage(p) {
-    const q = clampPage(p, this._pagerCount(), this._pagerSize());
-    if (q !== this._page) {
-      this._page = q;
-      this._pageMoved();
-    }
-    this._scrollToPage(true);
-  }
-
-  _scroller() { return this.renderRoot?.querySelector('.bar.paged .pages') || null; }
-
-  _scrollToPage(smooth) {
-    const sc = this._scroller();
-    if (!sc || !this._pageW) return;
-    const left = this._page * this._pageW;
-    if (Math.abs(sc.scrollLeft - left) < 1) return;
-    try { sc.scrollTo({ left, behavior: smooth ? 'smooth' : 'auto' }); } catch (e) { sc.scrollLeft = left; }
-  }
-
-  _onScroll() {
-    if (this._scrollTimer) clearTimeout(this._scrollTimer);
-    this._scrollTimer = setTimeout(() => {
-      this._scrollTimer = null;
-      const sc = this._scroller();
-      if (!sc) return;
-      const p = pageAt(sc.scrollLeft, this._pageW, this._pagerCount(), this._pagerSize());
-      if (p !== this._page) { this._page = p; this._pageMoved(); }
-    }, 120);
-  }
-
-  // A press-and-drag on the dots row pans the pages (last-used.js dotsPanScroll); past
-  // TAP_PX it is a drag (the strip takes the pointer, snapping is off, the shown page's
-  // dot follows), and the release snaps to the nearest page. Less is a tap: the dot's
-  // own click jumps to its page.
-  _dotsDown(e) {
-    const sc = this._scroller();
-    this._dotsSlide = {
-      id: e.pointerId, x: e.clientX, start: sc ? sc.scrollLeft : 0, moved: false,
-      w: e.currentTarget?.getBoundingClientRect?.().width || this._pageW, el: e.currentTarget,
+  _gridAdapter() {
+    const tileOf = (id) => this._tileEl(id);
+    return {
+      items: () => this._gridItems(),
+      render: (item, cell) => this._renderCell(item, cell),
+      removed: (id, cell) => { if (cell.querySelector('.ptile')) this._teardownTerm(id); },
+      preview: {
+        // A press starts the preview's clock (no hint: a tap's lift may select);
+        // a scrub or a mouse names the tile too.
+        enter: (id, how = {}) => {
+          const tile = tileOf(id);
+          const w = this._win(id);
+          if (!tile || !w) return;
+          if (how.press) { this._tilePreview(id, w); return; }
+          this._tileEnter(tile, id, { touch: !!how.touch });
+        },
+        leave: () => this._tileLeave(),
+        cancel: () => { this._tip.leave(); this._tilePreviewEnd(); },
+      },
+      select: (id) => { this._tip.leave(); this._activate(id); },
+      placement: () => this.placement,
+      // The grip is the drag's; the tile's own controls keep their taps.
+      ignorePress: (e) => !!e.target?.closest?.('.wt-grip'),
+      controlPress: (e) => !!e.target?.closest?.('.tbtn, .work-age, .wt-more'),
+      keysOn: () => this._keysOn(),
+      onPage: (page, live) => this._gridPage(page, live),
+      laidOut: () => this._rescaleAll(),
     };
   }
-  // A click on the strip between the dots does nothing (a dot's own click jumps), but
-  // the listener makes the strip a tap target of its own: without one the browser's
-  // touch adjustment hands a touch near its top edge to the tile label just above.
-  _dotsClick() {}
 
-  _dotsMove(e) {
-    const s = this._dotsSlide;
-    if (!s || e.pointerId !== s.id) return;
-    const dx = e.clientX - s.x;
-    const sc = this._scroller();
-    if (!sc) return;
-    if (!s.moved) {
-      if (Math.abs(dx) <= TAP_PX) return;
-      s.moved = true;
-      try { s.el?.setPointerCapture?.(e.pointerId); } catch (err) { /* not capturable */ }
-      sc.classList.add('panning');
+  // A cell of the grid: its window's tile, built in it once (and painted by _syncTiles).
+  _renderCell(item, cell) {
+    const w = this._win(item.id);
+    let tile = cell.querySelector('.ptile');
+    if (!w) {
+      if (tile) { this._teardownTerm(item.id); tile.remove(); }
+      return;
     }
-    const n = this._pagerCount(), size = this._pagerSize();
-    sc.scrollLeft = dotsPanScroll({ startScroll: s.start, dx, pageW: this._pageW, n, stripW: s.w, size });
-    const p = pageAt(sc.scrollLeft, this._pageW, n, size);
-    if (p !== this._page) { this._page = p; this._pageMoved(); }
-  }
-  _dotsUp(e) {
-    const s = this._dotsSlide;
-    if (!s || (e && e.pointerId !== s.id)) return;
-    this._dotsSlide = null;
-    if (!s.moved) return;
-    this._noClickUntil = Date.now() + 400;
-    const sc = this._scroller();
-    const p = sc ? pageAt(sc.scrollLeft, this._pageW, this._pagerCount(), this._pagerSize()) : this._page;
-    sc?.classList.remove('panning');
-    this.goPage(p);
+    if (!tile) { tile = this._buildTile(w); cell.appendChild(tile); }
+    tile.dataset.at = String(item.at);
   }
 
-  _dotClick(i, e) {
-    e.stopPropagation();
-    if (Date.now() < (this._noClickUntil || 0)) return;
-    this.goPage(i);
+  // A page change (the Last used panel keeps only the live pages' tiles).
+  _gridPage() {}
+
+  // The keyboard cursor takes keys on the window only while this grid is what is looked
+  // at: not under Exposé, nor beside a Last used panel or overlay that is up.
+  _keysOn() {
+    if (!this._on) return false;
+    const m = this.manager;
+    if (m?.expose?.open) return false;
+    const lu = m?.lastUsedPanel;
+    if (lu && lu !== this && lu.active) return false;
+    if (this._fullOn && !this._fullOpen) return false;
+    return true;
   }
 
-  // The dots strip: one dot per page, the shown one lit; none for a single page.
-  _dotsStrip(pages) {
-    return html`<div class="dots" role="tablist" aria-label="Pages"
-      @click=${this._dotsClick}
-      @pointerdown=${this._dotsDown} @pointermove=${this._dotsMove}
-      @pointerup=${this._dotsUp} @pointercancel=${this._dotsUp}
-    >${pages > 1 ? Array.from({ length: pages }, (_, i) => html`<button
-        class="dot ${i === this._page ? 'on' : ''}" role="tab"
-        aria-selected=${i === this._page ? 'true' : 'false'}
-        aria-label=${`Page ${i + 1} of ${pages}`}
-        @click=${(e) => this._dotClick(i, e)}
-      ></button>`) : ''}</div>`;
+  get page() { return this._view?.page || 0; }
+  get pages() { return this._view?.pages.length || 0; }
+  // The grid now (the harness reads cols, rows, tileW, tileH, pageW, pageH, axis).
+  get _grid() { return this._view?.grid || null; }
+
+  // The id of the terminal whose tile is the current one (the Last used panel overrides
+  // it): what revealCurrent looks for.
+  _currentId() { return this.manager?.focusedUnit?.layout?.activeWindowId || ''; }
+
+  // The terminal in front changed from outside the panel (swipe arrows, a chord): the page
+  // of the grid that holds its tile is turned to (item 218).
+  revealCurrent() {
+    const id = this._currentId();
+    if (id) this._view?.reveal(id);
   }
+
+  goPage(p) { this._view?.goPage(p); }
 
   updated(changed) {
     // What is on screen may have changed (the bar hidden or shown, a corner box, the
@@ -1268,8 +1211,6 @@ export class WebtmuxPip extends LitElement {
     // A control the pointer was resting on may have just gone (bar hidden, window
     // unpinned): it never gets a mouseleave, so take its hint down here.
     this._tip.prune();
-    // A new grid (a rotation, another area) or a page kept in view: show that page.
-    if (this._needScroll && this._paged) { this._needScroll = false; this._scrollToPage(false); }
   }
 
   // Both surfaces are rendered UNCONDITIONALLY and shown with a class, rather than
@@ -1286,9 +1227,6 @@ export class WebtmuxPip extends LitElement {
     const bar = this._on ? (grid ? this._wins : barWins(this._wins)) : [];
     const corners = this._on && !grid ? cornerOccupancy(this._wins) : new Map();
     const style = `--bar-thick: ${this._thick}px`;
-    // The paged grid (pinned-grid.js): pages of fixed tiles side by side, the dots under.
-    const pages = grid ? pageCount(bar.length, this._pagerSize()) : 1;
-    const pagesW = grid ? `width: ${pages * (this._pageW || 0)}px` : '';
     const empty = !this._wins.length
       ? `No pinned windows yet. ${chord('I')} on a window, or the pin button, pins the one you are looking at.`
       : 'Pinned windows are hidden. Show them again from the toolbar.';
@@ -1305,11 +1243,7 @@ export class WebtmuxPip extends LitElement {
         ${bar.length && !grid ? this._barChrome() : ''}
         ${full ? this._fullHead() : ''}
         ${region && !bar.length ? html`<div class="empty">${empty}</div>` : ''}
-        <div class="pages" data-drag-noscroll @scroll=${this._onScroll}>
-          <div class="snaps" style=${pagesW}>${grid ? Array.from({ length: pages }, () => html`<div class="snap" style="width: ${this._pageW || 0}px"></div>`) : ''}</div>
-          <div class="tiles" data-slot="bar" style=${pagesW}></div>
-        </div>
-        ${grid ? this._dotsStrip(pages) : ''}
+        <div class="tgrid" @pointerdown=${this._gridPointerDown}></div>
         ${bar.length && !grid ? html`<div
           class="grip ${this._resize ? 'active' : ''}"
           aria-label="Resize pinned bar"
@@ -1527,11 +1461,14 @@ export class WebtmuxPip extends LitElement {
     // would then hand back that orphaned rec and never re-attach it to the fresh
     // tile — leaving every preview blank. Tearing down here forces a clean
     // rebuild+repaint from the cache when the preview returns.
+    // The corner boxes' containers; the bar's tiles (and the grid's) are the tile grid's.
     const hosts = new Map();
-    for (const el of this.renderRoot?.querySelectorAll('.tiles') || []) hosts.set(el.dataset.slot, el);
+    for (const el of this.renderRoot?.querySelectorAll('.pipbox .tiles') || []) hosts.set(el.dataset.slot, el);
+    const view = this._ensureGrid();
     if (!this._on) {
       this._teardownAll();
       for (const el of hosts.values()) el.textContent = '';
+      view?.layout();
       return;
     }
 
@@ -1539,14 +1476,17 @@ export class WebtmuxPip extends LitElement {
     // in its new container rather than re-parented: an xterm carries measurement state
     // tied to where it is laid out, and the capture cache still holds this window's last
     // screen, so a fresh tile repaints from it in the same frame it is created.
-    // In the panel region every window is drawn in the bar's grid, whatever its slot.
-    const slotOf = (w) => (this.placement === 'region' || this._fullOn ? BAR : w.slot);
+    // In the panel region every window is drawn in the grid, whatever its slot.
+    const slotOf = (w) => (this._paged ? BAR : w.slot);
     for (const [slot, host] of hosts) {
       for (const el of [...host.children]) {
         const w = this._wins.find((x) => x.windowId === el.dataset.window);
         if (!w || slotOf(w) !== slot) { this._teardownTerm(el.dataset.window); el.remove(); }
       }
     }
+    // The grid: its cells follow the set (a window gone or moved to a corner loses its
+    // cell and its terminal; one new or back in the bar gets a cell and a tile).
+    view?.layout();
     // …and sweep any terminal whose tile is no longer in the tree at all (a corner box
     // that went away takes its container's children with it, without passing through the
     // loop above).
@@ -1554,7 +1494,7 @@ export class WebtmuxPip extends LitElement {
       if (!this._tileEl(id)) this._teardownTerm(id);
     }
 
-    // Add / reorder tiles to match the set order within each surface.
+    // Add tiles to the corner boxes.
     for (const [slot, host] of hosts) {
       const want = this._wins.filter((w) => slotOf(w) === slot);
       want.forEach((w, i) => {
@@ -1576,32 +1516,34 @@ export class WebtmuxPip extends LitElement {
       this._paintControls(w);
       this._paintWork(w.windowId);
     }
-    this._placePaged();
     this._paintDrag();
     this._paintTilePan();
   }
 
-  // The paged grid's tiles at their fixed boxes (last-used.js tileBox); out of it, the
-  // boxes cleared so the bar lays them out itself.
-  _placePaged() {
-    const host = this.renderRoot?.querySelector('.bar .tiles[data-slot="bar"]');
-    if (!host) return;
-    const g = this._paged ? this._grid : null;
-    this._wins.forEach((w, i) => {
-      const el = this._tileEl(w.windowId);
-      if (!el || el.parentElement !== host) return;
-      if (g) {
-        const b = tileBox(w.at ?? i, g, g.size || this._pagerSize());
-        el.style.left = `${b.x}px`;
-        el.style.top = `${b.y}px`;
-        el.style.width = `${b.width}px`;
-        el.style.height = `${b.height}px`;
-        el.dataset.at = String(w.at ?? i);
-      } else if (el.dataset.at !== undefined) {
-        for (const k of ['left', 'top', 'width', 'height']) el.style.removeProperty(k);
-        delete el.dataset.at;
-      }
-    });
+  // The grid's tiles in their order (the bar's order, or the whole set's in the grid).
+  _gridTiles() {
+    const v = this._view;
+    if (!v) return [];
+    return v.tiles.map((t) => this._tileEl(t.id)).filter(Boolean);
+  }
+
+  // A finger down on a tile of the grid: the tile is not draggable for the length of the
+  // touch. A hold on its body is the scrub's, never the platform's drag-and-drop (iOS
+  // lifts a draggable on a long press); only the grip drags a finger (touch-drag.js, which
+  // pumps the drag events itself).
+  _gridPointerDown(e) {
+    if (e.pointerType !== 'touch') return;
+    const tile = e.composedPath?.().find((n) => n?.classList?.contains?.('ptile'));
+    if (!tile || !tile.draggable || e.target?.closest?.('.wt-grip')) return;
+    tile.draggable = false;
+    const back = (ev) => {
+      if (ev.pointerId !== e.pointerId) return;
+      tile.draggable = true;
+      window.removeEventListener('pointerup', back, true);
+      window.removeEventListener('pointercancel', back, true);
+    };
+    window.addEventListener('pointerup', back, true);
+    window.addEventListener('pointercancel', back, true);
   }
 
   _buildTile(w) {
@@ -1630,22 +1572,26 @@ export class WebtmuxPip extends LitElement {
     // a tap sends is not one — on WebKit no mouseleave follows it until something
     // else is tapped, so a preview it started stayed up (the 2026-11-17 report). A
     // finger previews by scrubbing, below.
+    // In the grid (the bar, the region, full screen) the tile grid hovers, scrubs and
+    // selects for the tile (tile-grid-view.js); these are a corner box's.
     const id = w.windowId;
-    tile.addEventListener('mouseenter', (e) => { if (pointerOrigin.hoverAllowed(e)) this._tileEnter(tile, id); });
-    tile.addEventListener('mouseleave', (e) => { if (pointerOrigin.hoverAllowed(e)) this._tileLeave(); });
+    const inGrid = () => !!tile.closest('.tg-cell');
+    tile.addEventListener('mouseenter', (e) => { if (!inGrid() && pointerOrigin.hoverAllowed(e)) this._tileEnter(tile, id); });
+    tile.addEventListener('mouseleave', (e) => { if (!inGrid() && pointerOrigin.hoverAllowed(e)) this._tileLeave(); });
 
     // A finger has no hover: it SCRUBS instead — down on a tile, slide across the
     // others, each previews as you cross it; lifting ends the look (see _scrubDown
     // and tile-scrub.js LIFT_SELECTS). Selecting stays a quick tap, anywhere on the
     // tile (the label strip too), acted on at the lift (_scrubUp). Touch only: a
     // mouse keeps the hover above, untouched.
-    tile.addEventListener('pointerdown', (e) => this._scrubDown(e, id));
+    tile.addEventListener('pointerdown', (e) => { if (!inGrid()) this._scrubDown(e, id); });
     // Once a scrub has the finger, a move along the tiles' scroll axis must not
     // scroll them out from under it (touch-action can't change mid-touch).
-    tile.addEventListener('touchmove', (e) => { if (this._scrub?.g.scrubbing && e.cancelable) e.preventDefault(); },
+    const scrubbing = () => (inGrid() ? !!this._view?.pressing?.scrubbing : !!this._scrub?.g.scrubbing);
+    tile.addEventListener('touchmove', (e) => { if (scrubbing() && e.cancelable) e.preventDefault(); },
       { passive: false });
     // The platform long-press menu would interrupt a press-and-hold scrub.
-    tile.addEventListener('contextmenu', (e) => { if (this._scrub) e.preventDefault(); });
+    tile.addEventListener('contextmenu', (e) => { if (inGrid() ? this._view?.pressing : this._scrub) e.preventDefault(); });
     // A finger's lift has had its say (a tap selected, a scrub ended the preview or,
     // with LIFT_SELECTS on, committed): a click the browser still sends for the touch
     // must not act a second time.
@@ -1658,7 +1604,7 @@ export class WebtmuxPip extends LitElement {
     // the shared Tip (_tileEnter), which answers as fast as the recents tab's does.
     const frame = document.createElement('div');
     frame.className = 'pframe';
-    frame.addEventListener('click', () => { this._tip.leave(); this._activate(id); });
+    frame.addEventListener('click', () => { if (inGrid()) return; this._tip.leave(); this._activate(id); });
     tile.appendChild(frame);
 
     const host = document.createElement('div');
@@ -1909,7 +1855,7 @@ export class WebtmuxPip extends LitElement {
     g.down(e.clientX, e.clientY, performance.now());
     const s = {
       g, pointerId: e.pointerId, over: '', host: tile?.parentElement || null, x: e.clientX, y: e.clientY,
-      dragTile, paging: false, pagingGuard: null,
+      dragTile,
       timer: setTimeout(() => {
         s.timer = null;
         if (this._scrub === s && g.hold(performance.now())) this._scrubStart();
@@ -1940,7 +1886,7 @@ export class WebtmuxPip extends LitElement {
       return;
     }
     if (started) this._scrubStart();
-    else if (s.g.scrubbing) { this._scrubOver(this._tileUnder(e.clientX, e.clientY)); this._scrubEdge(); }
+    else if (s.g.scrubbing) this._scrubOver(this._tileUnder(e.clientX, e.clientY));
   }
 
   // The press became a scrub: mark the tiles and preview what's under the finger.
@@ -1949,58 +1895,6 @@ export class WebtmuxPip extends LitElement {
     if (!s) return;
     s.host?.classList.add('scrubbing');
     this._scrubOver(this._tileUnder(s.x, s.y));
-    // The finger reaching either end of the tiles' scroll box turns one page of tiles
-    // (tile-scrub.js edge): checked on each move, and now for the finger already there.
-    this._scrubEdge();
-  }
-
-  // Ask the rules whether the finger at (s.x, s.y) has entered an edge zone and, if so,
-  // scroll the strip one page. The scrub goes on: the tile now under the finger is
-  // previewed once the scroll has settled (scrollend, or the last scroll event when
-  // the browser has no scrollend) — never on a timer.
-  _scrubEdge() {
-    const s = this._scrub;
-    if (!s || !s.g.axis || s.paging) return;
-    const box = this._paged && s.host?.dataset?.slot === 'bar' ? this._scroller() : s.host;
-    if (!box) return;
-    const x = s.g.axis === 'x';
-    const r = box.getBoundingClientRect();
-    const first = s.host?.querySelector?.('.ptile') || this.renderRoot?.querySelector('.ptile');
-    const fr = first?.getBoundingClientRect();
-    const act = s.g.edge(x ? s.x : s.y, {
-      lo: x ? r.left : r.top, hi: x ? r.right : r.bottom,
-      scroll: x ? box.scrollLeft : box.scrollTop,
-      scrollMax: x ? box.scrollWidth - box.clientWidth : box.scrollHeight - box.clientHeight,
-      tileSize: fr ? (x ? fr.width : fr.height) : 0,
-      snaps: (getComputedStyle(box).scrollSnapType || 'none') !== 'none' && !/^none/.test(getComputedStyle(box).scrollSnapType),
-    });
-    if (!act) return;
-    s.paging = true;
-    const done = () => {
-      box.removeEventListener('scrollend', done);
-      clearTimeout(s.pagingGuard);
-      s.paging = false;
-      if (this._scrub === s) {
-        this._scrubOver(this._tileUnder(s.x, s.y));
-        this._scrubEdge();
-      }
-    };
-    if ('onscrollend' in box) {
-      box.addEventListener('scrollend', done);
-      // Safety only: a scroll that cannot move fires no scrollend.
-      s.pagingGuard = setTimeout(done, 1500);
-    }
-    const d = act.dir * act.by;
-    box.scrollBy({ [x ? 'left' : 'top']: d, behavior: 'smooth' });
-    if (!('onscrollend' in box)) {
-      let last = box[x ? 'scrollLeft' : 'scrollTop'];
-      const poll = () => {
-        const now = box[x ? 'scrollLeft' : 'scrollTop'];
-        if (now === last) return done();
-        last = now; requestAnimationFrame(poll);
-      };
-      requestAnimationFrame(poll);
-    }
   }
 
   // The finger is over tile `id` ('' = between / outside the tiles).
@@ -2064,7 +1958,6 @@ export class WebtmuxPip extends LitElement {
     this._scrub = null;
     if (s.timer) clearTimeout(s.timer);
     s.g.end();
-    if (s.pagingGuard) clearTimeout(s.pagingGuard);
     if (s.dragTile) s.dragTile.draggable = true;
     window.removeEventListener('pointermove', s.move, true);
     window.removeEventListener('pointerup', s.up, true);
@@ -2086,22 +1979,13 @@ export class WebtmuxPip extends LitElement {
     return tileAtPoint(rects, x, y);
   }
 
-  // In the paged grid the tiles pan with the pages' scroller (sideways, when there is
-  // more than one page): a sideways swipe on a tile turns the page, a held or other
-  // slide is the scrub.
-  _panOf(host) {
-    if (host && this._paged && host.dataset?.slot === 'bar') {
-      const sc = this._scroller();
-      return sc ? panAxis(sc) : '';
-    }
-    return host ? panAxis(host) : '';
-  }
+  _panOf(host) { return host ? panAxis(host) : ''; }
 
-  // Give each tile container the touch-action its overflow calls for (tile-scrub.js
-  // tileTouchAction). Re-run whenever tiles or sizes may have changed — touch-action
-  // is read when a touch starts, so it has to be right before the finger lands.
+  // Give each corner box's container the touch-action its overflow calls for
+  // (tile-scrub.js tileTouchAction; the grid sets its own). Re-run whenever tiles or
+  // sizes may have changed — touch-action is read when a touch starts.
   _paintTilePan() {
-    for (const host of this.renderRoot?.querySelectorAll('.tiles') || []) {
+    for (const host of this.renderRoot?.querySelectorAll('.pipbox .tiles') || []) {
       const v = tileTouchAction(this._panOf(host));
       if (host.style.getPropertyValue('--tile-touch') !== v) host.style.setProperty('--tile-touch', v);
     }
@@ -2130,6 +2014,11 @@ export class WebtmuxPip extends LitElement {
       if (this._scrub.g.moved) { e.preventDefault(); return; }
       this._scrubEnd();
     }
+    const press = this._view?.pressing;
+    if (press) {
+      if (press.moved) { e.preventDefault(); return; }
+      this._view.cancelPress();
+    }
     this._dragId = w.windowId;
     this._dropIndex = -1;
     this._tip.leave();
@@ -2148,7 +2037,7 @@ export class WebtmuxPip extends LitElement {
   }
 
   _endDrag() {
-    this._pageTurn(0);
+    this._view?.dragEnd();
     if (!this._dragId && this._dropIndex < 0) return;
     this._dragId = '';
     this._dropIndex = -1;
@@ -2160,30 +2049,10 @@ export class WebtmuxPip extends LitElement {
     try { e.dataTransfer.dropEffect = 'move'; } catch (_) {}
     const idx = this._dropIndexAt(e);
     if (idx !== this._dropIndex) this._dropIndex = idx;
-    // In the paged grid, a drag held at the left or right edge turns the page after a
-    // short dwell, so a pin can move between pages; the dots follow.
-    if (this._paged) {
-      const sc = this._scroller()?.getBoundingClientRect();
-      const edge = sc ? Math.min(PAGE_EDGE_PX, sc.width / 6) : 0;
-      this._pageTurn(!sc ? 0 : e.clientX < sc.left + edge ? -1 : e.clientX > sc.right - edge ? 1 : 0);
-    }
-  }
-
-  // Arm (dir ±1) or cancel (0) the drag's page turn. Turning again needs another dwell.
-  _pageTurn(dir) {
-    if (dir === (this._turnDir || 0)) return;
-    clearTimeout(this._turnTimer);
-    this._turnTimer = null;
-    this._turnDir = dir;
-    if (!dir) return;
-    const turn = () => {
-      if (this._turnDir !== dir || !this._dragId) return;
-      const before = this._page;
-      this.goPage(this._page + dir);
-      if (this._page === before) return;
-      this._turnTimer = setTimeout(turn, PAGE_DWELL_MS);   // still held there: on to the next
-    };
-    this._turnTimer = setTimeout(turn, PAGE_DWELL_MS);
+    // A drag reaching either end of the grid's flow turns one page per entry into the
+    // end zone (tile-grid.js EdgeStep, the scrub's rule; no dwell timer), so a pin can
+    // move between pages; the dots follow.
+    this._view?.dragEdge(e.clientX, e.clientY);
   }
 
   // Only clear the line when the pointer truly leaves the bar — dragleave also fires
@@ -2200,7 +2069,7 @@ export class WebtmuxPip extends LitElement {
     const id = this._dragId || this._dtWindow(e);
     // The grid is measured again at the drop: a page that turned under the drag has
     // moved every tile since the last dragover.
-    const gap = this._paged || this._dropIndex < 0 ? this._dropIndexAt(e) : this._dropIndex;
+    const gap = this._view?.pages.length > 1 || this._paged || this._dropIndex < 0 ? this._dropIndexAt(e) : this._dropIndex;
     this._endDrag();
     if (!id) return;
     const next = this._paged ? moveInSet(this._wins, id, gap) : dropInBar(this._wins, id, gap);
@@ -2217,17 +2086,16 @@ export class WebtmuxPip extends LitElement {
   // is a column, and a reorder that read the wrong coordinate would land every drop in
   // the same place.
   _dropIndexAt(e) {
-    const host = this.renderRoot?.querySelector('.tiles[data-slot="bar"]');
-    const tiles = [...(host?.children || [])];
+    const tiles = this._gridTiles();
     // The paged grid is two-dimensional: the gap is before or after the tile nearest
     // the pointer, by which half of it the pointer is in. Only tiles on screen count
     // (the pages beside the one shown are laid out off to the side).
     if (this._paged) {
-      const sc = this._scroller()?.getBoundingClientRect();
+      const sc = this._view?.scroller?.getBoundingClientRect();
       let best = -1, bestD = Infinity, after = false;
       tiles.forEach((t, i) => {
         const r = t.getBoundingClientRect();
-        if (sc && (r.right <= sc.left || r.left >= sc.right)) return;
+        if (sc && (r.right <= sc.left || r.left >= sc.right || r.bottom <= sc.top || r.top >= sc.bottom)) return;
         const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
         const dx = Math.max(r.left - e.clientX, 0, e.clientX - r.right);
         const dy = Math.max(r.top - e.clientY, 0, e.clientY - r.bottom);
@@ -2258,8 +2126,7 @@ export class WebtmuxPip extends LitElement {
   // which gap the drop would land in. Run from _syncTiles, so the reactive drag state
   // reaches the tiles through the same reconcile every other tile property does.
   _paintDrag() {
-    const host = this.renderRoot?.querySelector('.tiles[data-slot="bar"]');
-    const bar = [...(host?.children || [])];
+    const bar = this._gridTiles();
     for (const el of this.renderRoot?.querySelectorAll('.ptile') || []) {
       el.classList.toggle('dragging', !!this._dragId && el.dataset.window === this._dragId);
       el.classList.remove('drop-before', 'drop-end');
