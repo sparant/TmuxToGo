@@ -12,8 +12,13 @@
 //     preview: { enter(id, how), leave(), cancel() },   // the surface's preview entry
 //     select(id), arm(id), confirm(id), disarm(), keep(id),
 //     onPage(page, liveIds), onCursor(id), escape(), placement() → 'region' | …,
+//     ignorePress(e) (not the grid's press: a drag grip), controlPress(e) (a cell's own
+//     control: its tap is the control's, a hold or slide the grid's), box(),
+//     keysOn() → bool (keys on the window: is this surface on top),
+//     laidOut() (after every layout: a surface re-fits what it drew in the cells),
 //   });
 //   view.layout();   // after a frame from the app's view, a resize, new items
+//   view.dragEdge(x, y) / view.dragEnd();   // a drag held over it steps pages at the ends
 //   view.destroy();
 //
 // THE RULES live in tile-grid.js; this file only measures, draws and listens. What it
@@ -33,7 +38,7 @@
 // re-laid while the finger is down).
 import {
   pageGrid, paginate, flatSections, pageTiles, pageOf, pageKeepingIn, liveIds, pageAt,
-  Gesture, tileAtPoint, tileTouchAction, dotsModel, dotsPanScroll, cursorMove, wheelPan,
+  Gesture, EdgeStep, tileAtPoint, tileTouchAction, dotsModel, dotsPanScroll, cursorMove, wheelPan,
   TAP_PX, HOLD_MS,
 } from './tile-grid.js';
 import { cancelTapTail } from './preview-dismiss.js';
@@ -140,7 +145,9 @@ export class TileGridView {
     this.dots.setAttribute('aria-label', 'Pages');
     h.appendChild(this.scroller);
     h.appendChild(this.dots);
-    if (this.settings.keys && h.tabIndex < 0) h.tabIndex = 0;
+    // Keys on the container need it focusable; keys taken on the window must not make it
+    // focusable (a tap would take the focus, and the software keyboard, off the terminal).
+    if (this.settings.keys && this.settings.keyTarget !== 'window' && h.tabIndex < 0) h.tabIndex = 0;
   }
 
   _listen() {
@@ -213,8 +220,11 @@ export class TileGridView {
     const s = { ...this.settings, headerH: titled ? (this.settings.headerH ?? 28) : 0 };
     const grid = pageGrid(s, box);
     const pages = paginate(sections, grid, { headerH: s.headerH });
-    const oldPages = this.pages;
-    const page = oldPages.length ? pageKeepingIn(oldPages, this.page, pages) : 0;
+    const oldPages = this.pages, old = this.grid;
+    // The same grid (new items, a reorder): the page stays, as a scroll position does. A
+    // new grid (a rotation, another area): the tile first on the shown page stays in view.
+    const sameGrid = old && old.axis === grid.axis && old.cols === grid.cols && old.rows === grid.rows;
+    const page = !oldPages.length ? 0 : sameGrid ? this.page : pageKeepingIn(oldPages, this.page, pages);
     const moved = !this.grid || this.grid.axis !== grid.axis || this.grid.pageW !== grid.pageW
       || this.grid.pageH !== grid.pageH || page !== this.page;
     this.grid = grid;
@@ -225,6 +235,7 @@ export class TileGridView {
     if (this.cursor && pageOf(pages, this.cursor) < 0) this.cursor = '';
     this._paintMarks();
     this._announcePage(true);
+    this.adapter.laidOut?.();
   }
 
   _pageOffset(p) {
@@ -240,16 +251,20 @@ export class TileGridView {
     const st = this.strip.style;
     st.width = `${g.axis === 'x' ? n * g.pageW : g.pageW}px`;
     st.height = `${g.axis === 'y' ? n * g.pageH : g.pageH}px`;
-    // Snap points and header bands are rebuilt; cells are kept by id.
+    // Snap points are kept (and only moved when the grid moved): a snap point removed
+    // under a smooth scroll ends that scroll where it is. Header bands are rebuilt; cells
+    // are kept by id.
+    this._snaps = this._snaps || [];
+    while (this._snaps.length > n) this._snaps.pop().remove();
+    for (let p = 0; p < n; p++) {
+      let snap = this._snaps[p];
+      if (!snap) { snap = this._el('div', 'tg-snap'); this.strip.appendChild(snap); this._snaps.push(snap); }
+      const o = this._pageOffset(p);
+      const css = { left: `${o.x}px`, top: `${o.y}px`, width: `${g.pageW}px`, height: `${g.pageH}px` };
+      for (const k in css) if (snap.style[k] !== css[k]) snap.style[k] = css[k];
+    }
     for (const el of this._heads) el.remove();
     this._heads = [];
-    for (let p = 0; p < n; p++) {
-      const snap = this._el('div', 'tg-snap');
-      const o = this._pageOffset(p);
-      Object.assign(snap.style, { left: `${o.x}px`, top: `${o.y}px`, width: `${g.pageW}px`, height: `${g.pageH}px` });
-      this.strip.appendChild(snap);
-      this._heads.push(snap);
-    }
     const seen = new Set();
     for (const page of this.pages) {
       const o = this._pageOffset(page.index);
@@ -275,7 +290,8 @@ export class TileGridView {
           this.strip.appendChild(el);
         }
         el.dataset.page = String(page.index);
-        Object.assign(el.style, { left: `${o.x + it.x}px`, top: `${o.y + it.y}px`, width: `${it.width}px`, height: `${it.height}px` });
+        const css = { left: `${o.x + it.x}px`, top: `${o.y + it.y}px`, width: `${it.width}px`, height: `${it.height}px` };
+        for (const k in css) if (el.style[k] !== css[k]) el.style[k] = css[k];
         this.adapter.render?.(it.item, el, { fresh, page: page.index });
       }
     }
@@ -446,8 +462,11 @@ export class TileGridView {
 
   _onDown(e) {
     if (e.pointerType === 'mouse' || e.isPrimary === false) return;
-    if (this.adapter.ignorePress?.(e)) return;           // the cell's own controls
+    if (this.adapter.ignorePress?.(e)) return;           // not the grid's at all (a drag grip)
     this._endPress();
+    // On one of the cell's own controls (a button, a badge): a tap is the control's (its
+    // click is left alone), a hold, a slide or a flick still the grid's.
+    const ctl = !!this.adapter.controlPress?.(e);
     const id = this.tileAt(e.clientX, e.clientY);
     // A machine for today's axes; the armed item survives between touches.
     const g = new Gesture(this._gestureSettings(this.panAxis));
@@ -455,7 +474,7 @@ export class TileGridView {
     this._gesture = g;
     g.down(e.clientX, e.clientY, this.now());
     const p = {
-      g, pointerId: e.pointerId, id, over: '', lookId: '', x: e.clientX, y: e.clientY, paging: false, looked: false,
+      g, pointerId: e.pointerId, id, ctl, over: '', lookId: '', x: e.clientX, y: e.clientY, paging: false, looked: false,
       timer: this.setTimer(() => {
         p.timer = null;
         if (this._press === p && g.hold(this.now())) this._scrubStart();
@@ -470,7 +489,7 @@ export class TileGridView {
     this.win.addEventListener('pointercancel', p.cancel, true);
     // Tiles: the press starts the preview's clock, as a mouse's arrival would (the lift
     // of a tap selects or ends it). Lists: the look starts at the hold.
-    if (id && this._pressPreviews()) { p.looked = true; p.lookId = id; this.adapter.preview?.enter?.(id, { touch: true, press: true }); }
+    if (id && !ctl && this._pressPreviews()) { p.looked = true; p.lookId = id; this.adapter.preview?.enter?.(id, { touch: true, press: true }); }
   }
 
   _pressPreviews() { return this.settings.pressPreviews ?? (this.settings.holdLift || 'restore') === 'restore'; }
@@ -479,7 +498,7 @@ export class TileGridView {
     const p = this._press;
     if (!p) return;
     p.x = e.clientX; p.y = e.clientY;
-    const started = p.g.move(e.clientX, e.clientY);
+    const started = p.g.move(e.clientX, e.clientY, this.now());
     if (p.g.state === 'panning') {          // a scroll: the browser has it
       const looked = p.looked;
       this._endPress();
@@ -543,6 +562,7 @@ export class TileGridView {
     const act = p.g.lift(over, this.now(), e.clientX, e.clientY);
     const looked = p.looked;
     this._endPress();
+    if (wasTap && p.ctl) return;                 // the control's tap: its own click acts
     // A click the browser still sends for this touch (after a hold or a slide) is not a
     // mouse's click: a time stamp, not a timer.
     this._swallowClickUntil = this.now() + 700;
@@ -601,6 +621,34 @@ export class TileGridView {
     if (this._pagingWait) this._pagingWait = null;
     this._paintMarks();
   }
+
+  // The touch now down, for a surface that has to know (a platform drag starting from a
+  // long press gives way to a scrub that already moved): { moved, scrubbing } or null.
+  get pressing() { const p = this._press; return p ? { moved: !!p.g.moved, scrubbing: p.g.scrubbing } : null; }
+  // Drop the touch now down without acting on it (a drag took it over).
+  cancelPress() { this._endPress(); }
+
+  // ---- a drag held over the grid -------------------------------------------------------
+  //
+  // An HTML drag (or touch-drag.js's pumped one) moving over the grid: one page per entry
+  // into an end zone of the flow (tile-grid.js EdgeStep), the scrub's rule. No dwell timer.
+  dragEdge(x, y) {
+    if (this.pages.length < 2) return false;
+    const r = this._scrollerRect();
+    const ax = this.axis === 'x';
+    const sc = this.scroller;
+    this._dragStep = this._dragStep || new EdgeStep();
+    const act = this._dragStep.step(ax ? x : y, {
+      lo: ax ? r.left : r.top, hi: ax ? r.right : r.bottom,
+      scroll: this._scrollPos(),
+      scrollMax: ax ? sc.scrollWidth - sc.clientWidth : sc.scrollHeight - sc.clientHeight,
+      tileSize: this.pageExtent, snaps: true,
+    });
+    if (!act) return false;
+    this.goPage(this.page + act.dir);
+    return true;
+  }
+  dragEnd() { this._dragStep = null; }
 
   // Forget an armed / kept item (Escape, the surface closing, a preview ended elsewhere).
   disarm() { this._gesture.disarm(); this._paintMarks(); }
@@ -699,8 +747,20 @@ export class TileGridView {
 
   _onKey(e) {
     if (this._typing(e) || e.altKey || e.ctrlKey || e.metaKey) return;
+    // Keys taken on the window: only while this surface is the one on top (the adapter says).
+    if (this.adapter.keysOn && !this.adapter.keysOn()) return;
+    if (!this.tiles.length) return;
     if (NAV_KEYS.has(e.key)) {
-      const r = cursorMove(e.key, this.cursor, this.pages, this.grid);
+      // The cursor walks from the shown page: with none yet, or one left on a page since
+      // scrolled away from, it starts at the shown page's first tile (an arrow first
+      // only shows it there; PageUp/PageDown turn from the shown page).
+      let cur = this.cursor;
+      if (!cur || pageOf(this.pages, cur) !== this.page) {
+        cur = pageTiles(this.pages, this.page)[0]?.id || '';
+        if (!cur) return;
+        if (e.key.startsWith('Arrow')) { e.preventDefault?.(); this.setCursor(cur); return; }
+      }
+      const r = cursorMove(e.key, cur, this.pages, this.grid);
       if (!r.id) return;
       e.preventDefault?.();
       this.setCursor(r.id);

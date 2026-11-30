@@ -139,6 +139,11 @@ export class EdgeStep {
 // along than across, within FLICK_MS. (last-used.js slideIntent is the x case.)
 export const FLICK_PX = 40;
 export const FLICK_MS = 300;
+// …or, however long the slide took, a release still moving fast along the flow: at least
+// FLICK_SPEED px/ms over the last FLICK_WINDOW_MS of moves, lifted within FLICK_WINDOW_MS
+// of the last (a look slides slower than this, or stops before it lifts).
+export const FLICK_SPEED = 0.6;
+export const FLICK_WINDOW_MS = 100;
 export const TAP_PX = 10;
 export function flickIntent({ dx = 0, dy = 0, ms = 0, axis = 'x' } = {}) {
   const along = axis === 'y' ? dy : dx;
@@ -205,6 +210,7 @@ export class Gesture {
     this.armedId = '';        // the armed / kept item between touches
     this.x0 = 0; this.y0 = 0; this.t0 = 0;
     this.x = 0; this.y = 0;
+    this._trail = [];         // recent [x, y, t] of the finger (the flick's release speed)
     this._edge = new EdgeStep();
   }
 
@@ -217,13 +223,19 @@ export class Gesture {
     this.held = false;
     this.x0 = x; this.y0 = y; this.t0 = t;
     this.x = x; this.y = y;
+    this._trail = [[x, y, t]];
     this._edge.reset(); this.zone = '';
   }
 
-  // Returns true when THIS move turned the press into a scrub.
-  move(x, y) {
+  // Returns true when THIS move turned the press into a scrub. `t` (optional) feeds the
+  // flick's release speed.
+  move(x, y, t) {
     if (this.state === 'idle' || this.state === 'panning') return false;
     this.x = x; this.y = y;
+    if (Number.isFinite(t)) {
+      this._trail.push([x, y, t]);
+      while (this._trail.length > 2 && t - this._trail[1][2] >= FLICK_WINDOW_MS) this._trail.shift();
+    }
     const dx = x - this.x0;
     const dy = y - this.y0;
     if (Math.hypot(dx, dy) <= this.slop) return false;
@@ -275,8 +287,8 @@ export class Gesture {
     this.end();
     if (state === 'idle' || state === 'panning') return { kind: 'none' };
     if (state === 'scrubbing') {
-      if (this.flick && !held && t - this.t0 <= FLICK_MS) {
-        const f = flickIntent({ dx: x - this.x0, dy: y - this.y0, ms: t - this.t0, axis: this.flowAxis });
+      if (this.flick && !held) {
+        const f = this.flickAt(x, y, t);
         if (f === 'page-next' || f === 'page-prev') {
           this.armedId = '';
           return { kind: 'page', dir: f === 'page-next' ? 1 : -1 };
@@ -306,6 +318,28 @@ export class Gesture {
     }
     this.armedId = overId;
     return { kind: 'arm', id: overId };
+  }
+
+  // Was the slide lifted at (x, y, t) a flick along the flow? Quick overall (flickIntent),
+  // or long but released fast: the last FLICK_WINDOW_MS moved FLICK_SPEED px/ms along the
+  // flow, the same way as the whole slide (which is FLICK_PX along and mostly along).
+  flickAt(x, y, t) {
+    const dx = x - this.x0, dy = y - this.y0;
+    const quick = flickIntent({ dx, dy, ms: t - this.t0, axis: this.flowAxis });
+    if (quick !== 'slide' || t - this.t0 <= FLICK_MS) return quick;
+    const ax = this.flowAxis === 'y';
+    const along = ax ? dy : dx, across = ax ? dx : dy;
+    if (Math.abs(along) < FLICK_PX || Math.abs(along) < 1.5 * Math.abs(across)) return 'slide';
+    // The speed of the last moves before the release (the finger stops moving a moment
+    // before it lifts), and only when it lifted right after them.
+    const last = this._trail[this._trail.length - 1];
+    if (!last || t - last[2] > FLICK_WINDOW_MS) return 'slide';
+    const from = this._trail.find((p) => last[2] - p[2] <= FLICK_WINDOW_MS);
+    if (!from || from === last) return 'slide';
+    const ms = Math.max(1, last[2] - from[2]);
+    const recent = (ax ? last[1] - from[1] : last[0] - from[0]);
+    if (Math.sign(recent) !== Math.sign(along) || Math.abs(recent) / ms < FLICK_SPEED) return 'slide';
+    return along < 0 ? 'page-next' : 'page-prev';
   }
 
   // Forget any armed item (Escape, the surface closed, a preview cancelled elsewhere).
@@ -875,7 +909,9 @@ export function cursorMove(key, cursor, pages, grid = {}) {
 const TILE = { tap: 'select', holdLift: 'restore', hover: true, holdMs: HOLD_MS, liftSelects: LIFT_SELECTS };
 const PANEL = { role: 'panel', flow: 'auto', pages: true, dots: true, flick: true, wheel: true, keys: true };
 export const SURFACES = Object.freeze({
-  pinnedBar: Object.freeze({ ...TILE, role: 'bar', flow: 'auto', shape: 'bar', headers: false, pages: false, dots: false, flick: false, wheel: true, keys: false }),
+  // The docked bar pages too ("fixed pages with dots everywhere"; phase 4): one line of
+  // tiles along its edge, a thin dot band, the browser's own pan along it (no flick).
+  pinnedBar: Object.freeze({ ...TILE, role: 'bar', flow: 'auto', shape: 'bar', headers: false, pages: true, dots: true, dotsBand: 20, flick: false, wheel: true, keys: true }),
   pinnedGrid: Object.freeze({ ...TILE, ...PANEL, shape: 'adaptive', headers: false }),
   lastUsed: Object.freeze({ ...TILE, ...PANEL, shape: Object.freeze({ size: DEFAULT_PAGE_SIZE }), headers: false }),
   expose: Object.freeze({ ...TILE, ...PANEL, shape: 'adaptive', headers: true, hover: 'region' }),

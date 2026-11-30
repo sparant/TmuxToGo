@@ -415,6 +415,9 @@ test('SURFACES: the plan\'s table with the user\'s answers', () => {
   assert.equal(SURFACES.expose.hover, 'region', 'Q4: hover previews in the panel region only');
   assert.equal(SURFACES.expose.headers, true);
   assert.equal(SURFACES.pinnedBar.headers, false);
+  assert.equal(SURFACES.pinnedBar.pages, true, 'the docked bar pages too (phase 4)');
+  assert.equal(SURFACES.pinnedBar.dots, true);
+  assert.equal(SURFACES.pinnedBar.flick, false, 'the bar pans natively');
   assert.equal(SURFACES.sidebar.flow, 'y');
   assert.equal(SURFACES.recents.flow, 'x');
   assert.deepEqual(SURFACES.lastUsed.shape, { size: 6 });

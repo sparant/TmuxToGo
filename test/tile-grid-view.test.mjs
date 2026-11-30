@@ -240,6 +240,79 @@ test('view: a fast flick along the flow turns a page (Q6)', () => {
   assert.equal(h.kinds().includes('select'), false);
 });
 
+test('view: a long slide released fast still flicks; one that stops before the lift does not', () => {
+  const h = harness();
+  const a = h.at('@0');
+  h.down(a);
+  for (let i = 1; i <= 8; i++) { h.advance(45); h.move({ x: a.x, y: a.y - 35 * i }); }
+  h.advance(40);
+  h.up({ x: a.x, y: a.y - 280 });
+  assert.equal(h.v.page, 1, '360 ms in all, but still moving at 0.8 px/ms when lifted');
+  h.v.goPage(0, false);
+  const b = h.at('@0');
+  h.down(b);
+  for (let i = 1; i <= 8; i++) { h.advance(45); h.move({ x: b.x, y: b.y - 35 * i }); }
+  h.advance(200);
+  h.up({ x: b.x, y: b.y - 280 });
+  assert.equal(h.v.page, 0, 'the finger stopped 200 ms before it lifted: a look, not a flick');
+});
+
+test('view: the keys walk from the shown page; a drag held at an end steps one page per entry', () => {
+  const h = harness({ box: { width: 585, height: 421 }, view: { width: 585, height: 852 } });
+  const { v, host } = h;
+  const key = (k) => host.dispatch('keydown', { key: k, target: host });
+  key('ArrowRight');
+  key('ArrowRight');
+  assert.equal(v.cursor, '@1');
+  v.goPage(2, false);
+  key('PageUp');
+  assert.equal(v.page, 1, 'PageUp turns back from the page shown, not from the cursor\'s');
+  v.goPage(0, false);
+  key('PageDown');
+  assert.equal(v.page, 1);
+  // The drag: entering the trailing zone steps once; staying steps no more; leaving and
+  // re-entering steps again; nothing past the last page.
+  v.goPage(0, false);
+  const r = v._scrollerRect();
+  const y = (r.top + r.bottom) / 2;
+  assert.equal(v.dragEdge(r.right - 5, y), true);
+  assert.equal(v.page, 1);
+  assert.equal(v.dragEdge(r.right - 4, y), false);
+  v.dragEdge((r.left + r.right) / 2, y);
+  v.dragEdge(r.right - 5, y);
+  assert.equal(v.page, 2);
+  v.dragEdge((r.left + r.right) / 2, y);
+  v.dragEdge(r.right - 5, y);
+  assert.equal(v.page, Math.min(3, v.pages.length - 1));
+  v.dragEnd();
+  assert.equal(v._dragStep, null);
+});
+
+test('view: a tap on a cell\'s own control is the control\'s; a flick from it still turns the page', () => {
+  const h = harness({ adapterOver: { controlPress: () => true } });
+  const a = h.at('@0');
+  h.down(a);
+  h.advance(60);
+  h.up(a);
+  assert.equal(h.kinds().includes('select'), false);
+  assert.equal(h.kinds().includes('enter'), false, 'no press preview from a control');
+  assert.equal(h.tails, 0, 'its click is left alone');
+  h.down(a);
+  h.advance(80);
+  h.move({ x: a.x, y: a.y - 70 });
+  h.up({ x: a.x, y: a.y - 70 });
+  assert.equal(h.v.page, 1);
+});
+
+test('view: new items in the same grid keep the shown page', () => {
+  const h = harness();
+  h.v.goPage(1, false);
+  h.setSections([{ key: 'main', title: 'main', items: Array.from({ length: 9 }, (_, i) => ({ id: `@${i}` })) },
+    { key: 'work', title: 'work', items: [{ id: '@w0' }] }]);
+  h.v.layout();
+  assert.equal(h.v.page, 1);
+});
+
 test('view: lists keep the hover after a still hold, and arm then confirm the "+" items', () => {
   const sections = [{ key: 's', title: 'main', items: [{ id: 'w\n@1' }, { id: 'w\n@2' }, { id: '+\nnew' }] }];
   const h = harness({ kind: 'sidebar', sections, box: { width: 300, height: 600 }, view: { width: 900, height: 600 } });
