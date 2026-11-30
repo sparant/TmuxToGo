@@ -115,7 +115,8 @@ async function waitFor(pred, ms = 15000, every = 200) {
 
 const savedPrimary = () => {
   const out = tmux('show-options', '-g');
-  const ids = [...out.matchAll(/primaryWindowId\\*":\\*"(@\d+)/g)].map((m) => m[1]);
+  // Stored as an item ref ('tmux:@12', item 106) or, written before, bare ('@12').
+  const ids = [...out.matchAll(/primaryWindowId\\*":\\*"(?:tmux:)?(@\d+)/g)].map((m) => m[1]);
   return ids;
 };
 
