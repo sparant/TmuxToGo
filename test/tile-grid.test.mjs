@@ -114,6 +114,16 @@ test('pageGrid rows: fixed-height rows fill the page, header band reserved', () 
   assert.equal(two.tileW, Math.floor((600 - 16 - 8) / 2));
 });
 
+test('pageGrid bar / tabs: one line along the flow', () => {
+  const bar = pageGrid({ role: 'bar', shape: 'bar', dots: false }, { width: 900, height: 116 });
+  assert.deepEqual([bar.axis, bar.rows, bar.tileH, bar.tileW], ['x', 1, 100, 160]);
+  assert.equal(bar.cols, Math.floor((900 - 16 + 8) / 168));
+  const side = pageGrid({ role: 'bar', shape: 'bar', dots: false }, { width: 176, height: 700 });
+  assert.deepEqual([side.axis, side.cols, side.tileW, side.tileH], ['y', 1, 160, 100]);
+  const tabs = pageGrid({ role: 'bar', flow: 'x', shape: 'tabs', tabW: 120, dots: false }, { width: 500, height: 40 });
+  assert.deepEqual([tabs.rows, tabs.tileW, tabs.cols], [1, 120, Math.floor((500 - 16 + 8) / 128)]);
+});
+
 test('pageGrid: tile size is the same for 1 item or N (the box alone decides)', () => {
   const a = pageGrid({}, POSES.book), b = pageGrid({}, POSES.book);
   assert.deepEqual(a, b);
@@ -430,4 +440,12 @@ test('the old modules re-export tile-grid.js (one copy of each rule)', async () 
   assert.equal(region.tileGrid, tg.tileGrid);
   assert.equal(holdScrub.pathFrom, tg.pathFrom);
   assert.equal(holdScrub.scrollParent, tg.scrollParent);
+});
+
+test('Gesture edgeAxis: a flick surface (axis \'\') still steps pages at the edge', () => {
+  const g = new Gesture({ axis: '', edgeAxis: 'y', flick: true });
+  g.down(200, 200, 0);
+  assert.equal(g.move(200, 260), true, 'no native pan: the move scrubs at once');
+  assert.deepEqual(g.edge(395, BOX), { kind: 'page', dir: 1, by: 400 });
+  assert.equal(new tileScrub.TileScrub({ axis: '' }).edgeAxis, '', 'TileScrub: edge axis = pan axis');
 });

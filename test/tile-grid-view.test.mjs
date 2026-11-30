@@ -1,0 +1,334 @@
+// tile-grid-view.js under node: the DOM binding driven through a small fake DOM (just
+// what the binding touches: elements, classes, styles, listeners, a host rectangle and
+// a scroller), with the hold timer, the clock and requestAnimationFrame in the test's
+// hands. The real-browser checks are the phase-3 drivers (screenshots/harness/
+// verify-tilegrid-*.js) against every surface and the fixture surface
+// (screenshots/harness/tilegrid-fixture.js). Item 233, phase 2.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { TileGridView, TILE_GRID_CSS_TEXT } from '../resources/js/tile-grid-view.js';
+import { surfaceSettings, HOLD_MS } from '../resources/js/tile-grid.js';
+import { selectsOnTap } from '../resources/js/tap-hover.js';
+
+// ---- a fake DOM ------------------------------------------------------------------
+class ClassList {
+  constructor(el) { this.el = el; this.set = new Set(); }
+  add(...c) { c.forEach((x) => this.set.add(x)); }
+  remove(...c) { c.forEach((x) => this.set.delete(x)); }
+  toggle(c, on) { const v = on ?? !this.set.has(c); if (v) this.set.add(c); else this.set.delete(c); return v; }
+  contains(c) { return this.set.has(c); }
+}
+class Listeners {
+  constructor() { this.map = new Map(); }
+  addEventListener(t, f) { if (!this.map.has(t)) this.map.set(t, new Set()); this.map.get(t).add(f); }
+  removeEventListener(t, f) { this.map.get(t)?.delete(f); }
+  dispatch(t, ev = {}) { const e = { type: t, cancelable: true, preventDefault() { this.defaultPrevented = true; }, stopPropagation() {}, ...ev }; for (const f of [...(this.map.get(t) || [])]) f(e); return e; }
+  count(t) { return this.map.get(t)?.size || 0; }
+}
+class El extends Listeners {
+  constructor(tag) {
+    super();
+    this.tagName = tag.toUpperCase();
+    this.children = [];
+    this.parentNode = null;
+    this.classList = new ClassList(this);
+    const props = {};
+    this.style = Object.assign(props, {
+      setProperty(k, v) { props[k] = v; }, getPropertyValue(k) { return props[k] || ''; },
+    });
+    this.dataset = {};
+    this.attrs = {};
+    this.textContent = '';
+    this.tabIndex = -1;
+    this.scrollLeft = 0; this.scrollTop = 0;
+  }
+  set className(v) { this.classList.set = new Set(String(v).split(/\s+/).filter(Boolean)); }
+  get className() { return [...this.classList.set].join(' '); }
+  get firstChild() { return this.children[0] || null; }
+  appendChild(c) { c.parentNode?.removeChild(c); c.parentNode = this; this.children.push(c); return c; }
+  removeChild(c) { this.children = this.children.filter((x) => x !== c); c.parentNode = null; return c; }
+  remove() { this.parentNode?.removeChild(this); }
+  setAttribute(k, v) { this.attrs[k] = String(v); }
+  getAttribute(k) { return this.attrs[k] ?? null; }
+  closest(sel) { const c = sel.replace(/^\./, ''); for (let n = this; n; n = n.parentNode) if (n.classList?.contains(c)) return n; return null; }
+  getBoundingClientRect() { return this.rect || { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }; }
+  find(cls) { const out = []; const walk = (n) => { for (const c of n.children) { if (c.classList.contains(cls)) out.push(c); walk(c); } }; walk(this); return out; }
+}
+
+function harness({ kind = 'fixture', box = { width: 382, height: 678 }, view = { width: 382, height: 678 }, sections, over = {}, adapterOver = {} } = {}) {
+  const doc = { createElement: (t) => new El(t), documentElement: { clientWidth: view.width, clientHeight: view.height } };
+  const win = new Listeners();
+  let now = 1000;
+  const timers = [];
+  const frames = [];
+  const log = [];
+  const host = new El('div');
+  host.ownerDocument = doc;
+  const setBox = (b) => { host.rect = { left: 0, top: 0, right: b.width, bottom: b.height, width: b.width, height: b.height }; };
+  setBox(box);
+  let secs = sections || [
+    { key: 'main', title: 'main', items: Array.from({ length: 7 }, (_, i) => ({ id: `@${i}` })) },
+    { key: 'work', title: 'work', items: Array.from({ length: 3 }, (_, i) => ({ id: `@w${i}` })) },
+  ];
+  const adapter = {
+    sections: () => secs,
+    render: (item, el, { fresh }) => { if (fresh) el.textContent = item.id; },
+    preview: {
+      enter: (id, how) => log.push(['enter', id, how]),
+      leave: () => log.push(['leave']),
+      cancel: () => log.push(['cancel']),
+    },
+    select: (id) => log.push(['select', id]),
+    arm: (id) => log.push(['arm', id]),
+    confirm: (id) => log.push(['confirm', id]),
+    disarm: () => log.push(['disarm']),
+    keep: (id) => log.push(['keep', id]),
+    onPage: (p, live) => log.push(['page', p, live.length]),
+    onCursor: (id) => log.push(['cursor', id]),
+    escape: () => { log.push(['escape']); return true; },
+    ...adapterOver,
+  };
+  let tails = 0;
+  const v = new TileGridView(host, surfaceSettings(kind, { noResizeObserver: true, ...over }), adapter, {
+    win, doc, now: () => now,
+    raf: (f) => frames.push(f),
+    setTimeout: (f, ms) => { const t = { f, at: now + ms, on: true }; timers.push(t); return t; },
+    clearTimeout: (t) => { if (t) t.on = false; },
+    cancelTapTail: () => { tails++; },
+  });
+  // The scroller's sizes, as a browser would report them, and its scrolling.
+  const sc = v.scroller;
+  Object.defineProperty(sc, 'clientWidth', { get: () => { const r = v._scrollerRect(); return r.right - r.left; } });
+  Object.defineProperty(sc, 'clientHeight', { get: () => { const r = v._scrollerRect(); return r.bottom - r.top; } });
+  Object.defineProperty(sc, 'scrollWidth', { get: () => parseFloat(v.strip.style.width) || 0 });
+  Object.defineProperty(sc, 'scrollHeight', { get: () => parseFloat(v.strip.style.height) || 0 });
+  sc.scrollTo = ({ left, top }) => {
+    if (left != null) sc.scrollLeft = Math.max(0, Math.min(left, sc.scrollWidth - sc.clientWidth));
+    if (top != null) sc.scrollTop = Math.max(0, Math.min(top, sc.scrollHeight - sc.clientHeight));
+    sc.dispatch('scroll');
+  };
+  const api = {
+    v, host, win, log, timers, frames,
+    get tails() { return tails; },
+    setSections(s) { secs = s; },
+    setBox,
+    advance(ms) { now += ms; for (const t of timers) if (t.on && t.at <= now) { t.on = false; t.f(); } },
+    flush(max = 50) { for (let i = 0; i < max && frames.length; i++) frames.shift()(); },
+    // The client point at the middle of tile `id`.
+    at(id) {
+      const t = v.tiles.find((x) => x.id === id);
+      const o = v._pageOffset(t.page);
+      const r = v._scrollerRect();
+      return { x: r.left + o.x + t.x + t.width / 2 - sc.scrollLeft, y: r.top + o.y + t.y + t.height / 2 - sc.scrollTop };
+    },
+    down(p, type = 'touch') { sc.dispatch('pointerdown', { pointerId: 1, pointerType: type, isPrimary: true, clientX: p.x, clientY: p.y }); },
+    move(p) { win.dispatch('pointermove', { pointerId: 1, pointerType: 'touch', clientX: p.x, clientY: p.y }); },
+    up(p) { win.dispatch('pointerup', { pointerId: 1, pointerType: 'touch', clientX: p.x, clientY: p.y }); },
+    kinds() { return log.map((x) => x[0]); },
+  };
+  return api;
+}
+
+// ---- layout --------------------------------------------------------------------
+
+test('view: the closed phone flows down with headers repeated, the dots beside', () => {
+  const h = harness();
+  const { v, host } = h;
+  assert.equal(host.dataset.flow, 'y');
+  assert.equal(v.grid.cols, 2);
+  assert.equal(v.cursor, '');
+  assert.ok(v.pages.length >= 3, `pages ${v.pages.length}`);
+  const heads = v.strip.find('tg-head');
+  // Every page starts with a header; continued ones are marked.
+  for (const p of v.pages) assert.equal(p.items[0].kind, 'header');
+  assert.ok(heads.some((x) => x.classList.contains('tg-cont')));
+  assert.equal(v.strip.find('tg-cell').length, 10);
+  assert.equal(v.dots.children.length, v.pages.length);
+  assert.equal(v.dots.children[0].classList.contains('tg-on'), true);
+  assert.equal(v.scroller.style.touchAction, 'none', 'the flick owns the moves on a paged panel (Q6)');
+  assert.equal(parseFloat(v.strip.style.height), v.pages.length * v.grid.pageH);
+  assert.ok(TILE_GRID_CSS_TEXT.includes('.tg-dots'));
+});
+
+test('view: a wide panel half pages sideways; one page needs no dots', () => {
+  const h = harness({ box: { width: 585, height: 421 }, view: { width: 585, height: 852 } });
+  assert.equal(h.host.dataset.flow, 'x');
+  assert.equal(parseFloat(h.v.strip.style.width), h.v.pages.length * 585);
+  const one = harness({ box: { width: 585, height: 421 }, view: { width: 585, height: 852 }, sections: [{ key: '', items: [{ id: 'a' }] }] });
+  assert.equal(one.v.pages.length, 1);
+  assert.equal(one.v.dots.children.length, 0);
+  assert.equal(one.v.strip.find('tg-head').length, 0, 'a flat list has no header band');
+});
+
+test('view: cells are kept by id across a layout (live tiles keep their element)', () => {
+  const h = harness();
+  const el = h.v._cells.get('@3');
+  h.setSections([{ key: 'main', title: 'main', items: ['@9', '@3'].map((id) => ({ id })) }]);
+  h.v.layout();
+  assert.equal(h.v._cells.get('@3'), el);
+  assert.equal(h.v._cells.has('@0'), false);
+  assert.equal(h.v.strip.find('tg-cell').length, 2);
+});
+
+test('view: a re-grid keeps the first tile of the shown page in view', () => {
+  const h = harness();
+  h.v.goPage(2, false);
+  const first = h.v.tiles.find((t) => t.page === 2).id;
+  h.setBox({ width: 1400, height: 900 });
+  h.v.layout();
+  assert.equal(h.v.pages[h.v.page].items.some((it) => it.id === first), true);
+});
+
+// ---- touch ---------------------------------------------------------------------
+
+test('view: a tap selects at the lift and cancels the tap\'s tail', () => {
+  const h = harness();
+  const p = h.at('@1');
+  h.down(p);
+  assert.deepEqual(h.log[h.log.length - 1].slice(0, 2), ['enter', '@1'], 'the press starts the look (tiles)');
+  h.up(p);
+  assert.deepEqual(h.log[h.log.length - 1], ['select', '@1']);
+  assert.equal(h.tails, 1);
+  assert.equal(h.win.count('pointermove'), 0, 'the window listeners are gone');
+});
+
+test('view: hold, slide, lift — previews follow the finger, the lift only ends the look', () => {
+  const h = harness();
+  h.down(h.at('@0'));
+  h.advance(HOLD_MS);
+  h.move(h.at('@1'));
+  h.move(h.at('@3'));
+  h.up(h.at('@3'));
+  const enters = h.log.filter((x) => x[0] === 'enter').map((x) => x[1]);
+  assert.deepEqual(enters, ['@0', '@1', '@3']);
+  assert.equal(h.kinds().includes('select'), false);
+  assert.equal(h.log[h.log.length - 1][0], 'cancel');
+  assert.equal(h.host.classList.contains('tg-scrubbing'), false);
+});
+
+test('view: the edge zone turns one page per entry, settled by rAF stillness', () => {
+  const h = harness();
+  const { v } = h;
+  h.down(h.at('@0'));
+  h.advance(HOLD_MS);
+  const r = v._scrollerRect();
+  const bottom = { x: 100, y: r.bottom - 5 };
+  h.move(bottom);
+  assert.equal(v.scroller.scrollTop, v.grid.pageH, 'one page');
+  h.flush();
+  assert.equal(v.page, 1);
+  h.move({ x: 100, y: r.bottom - 3 });
+  h.flush();
+  assert.equal(v.page, 1, 'still in the zone: no second step, no timer');
+  h.move({ x: 100, y: 300 });
+  h.move(bottom);
+  h.flush();
+  assert.equal(v.page, 2, 'leave and re-enter: another page');
+  assert.ok(h.log.some((x) => x[0] === 'page' && x[1] === 2));
+  h.up({ x: 100, y: 300 });
+  assert.equal(h.timers.filter((t) => t.on).length, 0, 'no timer left behind');
+});
+
+test('view: a fast flick along the flow turns a page (Q6)', () => {
+  const h = harness();
+  const a = h.at('@0');
+  h.down(a);
+  h.advance(80);
+  h.move({ x: a.x + 2, y: a.y - 70 });
+  h.up({ x: a.x + 2, y: a.y - 70 });
+  assert.equal(h.v.page, 1);
+  assert.equal(h.kinds().includes('select'), false);
+});
+
+test('view: lists keep the hover after a still hold, and arm then confirm the "+" items', () => {
+  const sections = [{ key: 's', title: 'main', items: [{ id: 'w\n@1' }, { id: 'w\n@2' }, { id: '+\nnew' }] }];
+  const h = harness({ kind: 'sidebar', sections, box: { width: 300, height: 600 }, view: { width: 900, height: 600 } });
+  assert.equal(h.v.grid.cols, 1);
+  h.down(h.at('w\n@1'));
+  assert.equal(h.kinds().includes('enter'), false, 'a list looks at the hold, not the press');
+  h.advance(HOLD_MS);
+  h.up(h.at('w\n@1'));
+  assert.deepEqual(h.log.slice(-2).map((x) => x.slice(0, 2)), [['enter', 'w\n@1'], ['keep', 'w\n@1']]);
+  assert.equal(h.v.armed, 'w\n@1');
+  h.log.length = 0;
+  h.down(h.at('+\nnew')); h.up(h.at('+\nnew'));
+  assert.deepEqual(h.log.map((x) => x.slice(0, 2)), [['enter', '+\nnew'], ['arm', '+\nnew']]);
+  h.log.length = 0;
+  h.down(h.at('+\nnew')); h.up(h.at('+\nnew'));
+  assert.deepEqual(h.log, [['confirm', '+\nnew']]);
+  h.down(h.at('w\n@2')); h.up(h.at('w\n@2'));
+  assert.deepEqual(h.log[h.log.length - 1], ['select', 'w\n@2']);
+  assert.equal(selectsOnTap('w\n@2'), true);
+});
+
+// ---- mouse ---------------------------------------------------------------------
+
+test('view: a mouse hovers to preview and clicks to select; Exposé hovers only in the region (Q4)', () => {
+  const h = harness();
+  const p = h.at('@2');
+  h.v.scroller.dispatch('pointermove', { pointerType: 'mouse', clientX: p.x, clientY: p.y });
+  assert.deepEqual(h.log[h.log.length - 1].slice(0, 2), ['enter', '@2']);
+  h.v.scroller.dispatch('pointerleave', { pointerType: 'mouse' });
+  assert.deepEqual(h.log[h.log.length - 1], ['leave']);
+  h.v.scroller.dispatch('click', { pointerType: 'mouse', clientX: p.x, clientY: p.y });
+  assert.deepEqual(h.log[h.log.length - 1], ['select', '@2']);
+
+  let place = 'full';
+  const e = harness({ kind: 'expose', adapterOver: { placement: () => place } });
+  const q = e.at('@2');
+  e.v.scroller.dispatch('pointermove', { pointerType: 'mouse', clientX: q.x, clientY: q.y });
+  assert.equal(e.kinds().includes('enter'), false, 'full screen: no hover preview');
+  place = 'region';
+  e.v.scroller.dispatch('pointermove', { pointerType: 'mouse', clientX: q.x + 1, clientY: q.y });
+  assert.deepEqual(e.log[e.log.length - 1].slice(0, 2), ['enter', '@2']);
+});
+
+// ---- dots ----------------------------------------------------------------------
+
+test('view: a dot tap jumps; a drag along the dots pans and snaps', () => {
+  const h = harness();
+  const { v } = h;
+  const dot = v.dots.children[2];
+  v.dots.dispatch('click', { target: dot });
+  assert.equal(v.page, 2);
+  assert.equal(v.scroller.scrollTop, 2 * v.grid.pageH);
+  v.dots.rect = { left: 346, top: 0, right: 382, bottom: 678, width: 36, height: 678 };
+  v.dots.dispatch('pointerdown', { pointerId: 7, clientX: 360, clientY: 60 });
+  v.dots.dispatch('pointermove', { pointerId: 7, clientX: 360, clientY: 600 });
+  assert.equal(v.scroller.classList.contains('tg-panning'), true);
+  assert.equal(v.page, 0, 'dragging toward the end brings earlier pages (as dragging the pages would)');
+  v.dots.dispatch('pointerup', { pointerId: 7, clientX: 360, clientY: 600 });
+  assert.equal(v.scroller.classList.contains('tg-panning'), false);
+  v.dots.dispatch('click', { target: v.dots.children[1] });
+  assert.equal(v.page, 0, 'the drag\'s own click is swallowed');
+});
+
+// ---- keyboard ------------------------------------------------------------------
+
+test('view: arrows move one cursor through the pages, the page follows; Enter selects', () => {
+  const h = harness({ box: { width: 585, height: 421 }, view: { width: 585, height: 852 } });
+  const { v, host } = h;
+  const key = (k, target = host) => host.dispatch('keydown', { key: k, target });
+  key('ArrowRight');
+  assert.equal(v.cursor, '@0');
+  key('PageDown');
+  assert.equal(v.page, 1);
+  assert.equal(v.pages[1].items.some((it) => it.id === v.cursor), true);
+  key('Enter');
+  assert.deepEqual(h.log[h.log.length - 1], ['select', v.cursor]);
+  const before = v.cursor;
+  key('ArrowRight', { tagName: 'INPUT' });
+  assert.equal(v.cursor, before, 'off while a field types');
+  key('Escape');
+  assert.deepEqual(h.log[h.log.length - 1], ['escape']);
+  assert.equal(v._cells.get(v.cursor).classList.contains('tg-cursor'), true);
+});
+
+test('view: destroy removes every listener it added', () => {
+  const h = harness();
+  h.down(h.at('@0'));
+  h.v.destroy();
+  assert.equal(h.win.count('pointermove'), 0);
+  assert.equal(h.v.scroller.count('pointerdown'), 0);
+  assert.equal(h.host.classList.contains('tg-host'), false);
+});

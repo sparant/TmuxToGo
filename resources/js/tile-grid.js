@@ -169,8 +169,11 @@ export function slideIntent({ dx = 0, dy = 0, ms = 0 }) {
 //
 // Settings:
 //   holdMs, slop        the one hold time and slop (defaults HOLD_MS, SLOP_PX);
-//   axis                the container's pan axis now ('' = everything fits);
-//   flowAxis            the pages' axis (for a flick; defaults to axis);
+//   axis                the container's NATIVE pan axis now ('' = the scrub owns every
+//                       move: everything fits, or the flick turns the pages);
+//   edgeAxis            the axis the edge zones step along (defaults to axis; a flick
+//                       surface passes its pages' axis here with axis '');
+//   flowAxis            the pages' axis (for a flick; defaults to edgeAxis, then axis);
 //   tap                 'select' | 'arm-confirm' | 'select-or-arm' (per item: selectsOnTap);
 //   selectsOnTap(id)    for 'select-or-arm' (default: every item selects);
 //   holdLift            'restore' (tiles: the preview was the look, it ends) | 'keep'
@@ -182,13 +185,14 @@ export function slideIntent({ dx = 0, dy = 0, ms = 0 }) {
 // edge() on every scrubbing move. Nothing here waits.
 export class Gesture {
   constructor({
-    slop = SLOP_PX, holdMs = HOLD_MS, axis = '', flowAxis = '', tap = 'select',
+    slop = SLOP_PX, holdMs = HOLD_MS, axis = '', edgeAxis, flowAxis = '', tap = 'select',
     selectsOnTap = null, holdLift = 'restore', liftSelects = LIFT_SELECTS, flick = false,
   } = {}) {
     this.slop = slop;
     this.holdMs = holdMs;
     this.axis = axis;
-    this.flowAxis = flowAxis || axis || 'x';
+    this.edgeAxis = edgeAxis ?? axis;
+    this.flowAxis = flowAxis || this.edgeAxis || axis || 'x';
     this.tap = tap;
     this.selectsOnTap = typeof selectsOnTap === 'function' ? selectsOnTap : null;
     this.holdLift = holdLift;
@@ -242,7 +246,7 @@ export class Gesture {
 
   // The finger at `pos` along the pan axis while scrubbing; see EdgeStep.
   edge(pos, box) {
-    if (this.state !== 'scrubbing' || !this.axis || !box) return null;
+    if (this.state !== 'scrubbing' || !this.edgeAxis || !box) return null;
     const act = this._edge.step(pos, box);
     this.zone = this._edge.zone;
     return act;
@@ -573,7 +577,9 @@ export const ROW_H = 44;
 //                        3, keyboard cover, then the MIN_TILE_H row cut — the two
 //                        keyboard-up rules folded into one), { size: n } (best-aspect fit
 //                        of n per page, Last used's 6), 'rows' (one column of `rowH` rows,
-//                        or `cols` columns), { cols, rows } (fixed);
+//                        or `cols` columns), { cols, rows } (fixed), 'bar' (one line
+//                        along the flow, tiles sized by the bar's thickness and
+//                        `aspect`), 'tabs' (one line of `tabW`-long tabs);
 //   grid                 2 | 3 for 'adaptive' (Exposé's density setting);
 //   dots                 true (default) when the surface pages: the strip comes off the
 //                        height (x flow, dots under) or the width (y flow, dots beside);
@@ -602,7 +608,22 @@ export function pageGrid(settings = {}, box = {}) {
   const innerH = visH - 2 * pad - (headerH ? headerH + gap : 0);
   const shape = settings.shape ?? 'adaptive';
   let cols, rows, tileW, tileH;
-  if (shape === 'rows') {
+  if (shape === 'bar' || shape === 'tabs') {
+    // One line along the flow: the Pinned bar's tiles (the bar's thickness and the tile
+    // aspect give the size) or the recents strip's tabs (a fixed tab length).
+    const aspect = settings.aspect ?? 1.6;
+    if (axis === 'x') {
+      rows = 1;
+      tileH = Math.max(0, Math.floor(innerH));
+      tileW = shape === 'tabs' ? (settings.tabW ?? 140) : Math.max(0, Math.round(tileH * aspect));
+      cols = Math.max(1, Math.floor((innerW + gap) / (tileW + gap)));
+    } else {
+      cols = 1;
+      tileW = Math.max(0, Math.floor(innerW));
+      tileH = shape === 'tabs' ? (settings.rowH ?? ROW_H) : Math.max(0, Math.round(tileW / aspect));
+      rows = Math.max(1, Math.floor((innerH + gap) / (tileH + gap)));
+    }
+  } else if (shape === 'rows') {
     const rowH = settings.rowH ?? ROW_H;
     cols = Math.max(1, settings.cols || 1);
     rows = Math.max(1, Math.floor((innerH + gap) / (rowH + gap)));
@@ -860,7 +881,7 @@ export const SURFACES = Object.freeze({
   expose: Object.freeze({ ...TILE, ...PANEL, shape: 'adaptive', headers: true, hover: 'region' }),
   workQueue: Object.freeze({ ...TILE, ...PANEL, shape: 'adaptive', headers: true, hover: 'region' }),
   recents: Object.freeze({ ...TILE, role: 'bar', flow: 'x', shape: 'tabs', headers: false, pages: 'pans', dots: 'pans', tap: 'select-or-arm', holdLift: 'keep', flick: false, wheel: true, keys: false }),
-  sidebar: Object.freeze({ ...TILE, ...PANEL, flow: 'y', shape: 'rows', headers: true, tap: 'select-or-arm', holdLift: 'keep', flick: true }),
+  sidebar: Object.freeze({ ...TILE, ...PANEL, flow: 'y', shape: 'rows', headers: true, tap: 'select-or-arm', selectsOnTap, holdLift: 'keep', flick: true }),
   // A test surface for the binding (screenshots/harness/tilegrid-fixture.js).
   fixture: Object.freeze({ ...TILE, ...PANEL, shape: 'adaptive', headers: true }),
 });

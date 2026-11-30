@@ -1,0 +1,734 @@
+// tile-grid-view — the DOM binding of tile-grid.js (item 233). A surface attaches it to
+// its container with a settings object (tile-grid.js SURFACES) and a small adapter, and
+// gets every browsing behaviour from one place: fixed pages along the container's long
+// side, the dot guide (tap to jump, drag to pan), section headers repeated per page, the
+// hold-and-slide scrub, the mouse's hover preview, tap to select (or arm then confirm),
+// the edge page step, the flick, the wheel and the keyboard cursor.
+//
+//   const view = new TileGridView(hostEl, surfaceSettings('expose'), {
+//     sections() { return [{ key, title, items: [{ id, ... }] }]; }  // or items()
+//     render(item, el, { fresh }) { ... }         // fill a cell (fresh: just created)
+//     renderHeader(section, el, { cont }) { ... } // optional; default: the title text
+//     preview: { enter(id, how), leave(), cancel() },   // the surface's preview entry
+//     select(id), arm(id), confirm(id), disarm(), keep(id),
+//     onPage(page, liveIds), onCursor(id), escape(), placement() → 'region' | …,
+//   });
+//   view.layout();   // after a frame from the app's view, a resize, new items
+//   view.destroy();
+//
+// THE RULES live in tile-grid.js; this file only measures, draws and listens. What it
+// draws inside the container — the shown page, the cursor, a scrub — is page-local, as
+// a scroll position is (DESIGN-view-description.md § 1, item 233 Q5): no choice, no
+// message to the app. The container's frame comes from the app's view as before.
+//
+// TIMERS: one — the hold. A hold is time by definition and changes no choice (the plan's
+// trade-offs). The edge step is a state (tile-grid.js EdgeStep), a page settles on
+// `scrollend` or a requestAnimationFrame stillness check, never on a safety timer.
+// (preview-dismiss.js cancelTapTail keeps its own one-shot guard for the tap's tail.)
+//
+// Hit-testing uses the layout model (the cells' page positions and the scroll offset),
+// not each cell's client rectangle, so a glow drawn over the tiles, the finger's implicit
+// capture or a cell re-laid mid-scrub cannot change the answer. Pointer Events only; the
+// move/up/cancel listeners of a touch go on the window (the cell it landed on may be
+// re-laid while the finger is down).
+import {
+  pageGrid, paginate, flatSections, pageTiles, pageOf, pageKeepingIn, liveIds, pageAt,
+  Gesture, tileAtPoint, tileTouchAction, dotsModel, dotsPanScroll, cursorMove, wheelPan,
+  TAP_PX, HOLD_MS,
+} from './tile-grid.js';
+import { cancelTapTail } from './preview-dismiss.js';
+
+// The binding's styles, scoped by the .tg- classes. A plain string so the module loads
+// without lit (and under node); a lit surface adopts it with unsafeCSS(TILE_GRID_CSS_TEXT)
+// (tile-label.js TILE_GRID_CSS), a plain page gets it injected (`injectStyle`).
+export const TILE_GRID_CSS_TEXT = `
+  .tg-host { position: relative; display: flex; overflow: hidden; box-sizing: border-box; }
+  .tg-host[data-flow='x'] { flex-direction: column; }
+  .tg-host[data-flow='y'] { flex-direction: row; }
+  .tg-scroller {
+    position: relative; flex: 1 1 auto; min-width: 0; min-height: 0;
+    overscroll-behavior: contain; scrollbar-width: none;
+  }
+  .tg-scroller::-webkit-scrollbar { display: none; }
+  .tg-host[data-flow='x'] .tg-scroller { overflow-x: auto; overflow-y: hidden; }
+  .tg-host[data-flow='y'] .tg-scroller { overflow-y: auto; overflow-x: hidden; }
+  .tg-host[data-flow='x'][data-paged] .tg-scroller { scroll-snap-type: x mandatory; }
+  .tg-host[data-flow='y'][data-paged] .tg-scroller { scroll-snap-type: y mandatory; }
+  .tg-scroller.tg-panning { scroll-snap-type: none !important; scroll-behavior: auto; }
+  .tg-strip { position: relative; }
+  .tg-snap { position: absolute; scroll-snap-align: start; pointer-events: none; }
+  .tg-cell, .tg-head { position: absolute; box-sizing: border-box; }
+  .tg-head {
+    display: flex; align-items: center; padding: 0 6px; overflow: hidden; white-space: nowrap;
+    font-size: 12px; color: var(--wt-c-8fa3d8, #8fa3d8); text-overflow: ellipsis;
+  }
+  .tg-head.tg-cont::after { content: ' (cont.)'; opacity: 0.6; margin-left: 4px; }
+  .tg-cell.tg-over { outline: 2px solid var(--wt-c-4fd6ff, #4fd6ff); outline-offset: -2px; }
+  .tg-cell.tg-cursor { outline: 2px solid var(--wt-c-4a9eff, #4a9eff); outline-offset: -2px; }
+  .tg-cell.tg-armed { outline: 2px dashed var(--wt-c-4fd6ff, #4fd6ff); outline-offset: -2px; }
+  .tg-dots {
+    box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 4px;
+    touch-action: none; flex: 0 0 var(--tg-dots-band, 36px);
+  }
+  .tg-host[data-flow='y'] .tg-dots { flex-direction: column; }
+  .tg-dots:empty { display: none; }
+  .tg-dot {
+    width: 18px; height: 18px; padding: 0; border: none; background: none; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .tg-dot::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--wt-c-2c5a94, #2c5a94); }
+  .tg-dot.tg-on::before { background: var(--wt-c-4fd6ff, #4fd6ff); }
+`;
+
+const FIELD = /^(INPUT|TEXTAREA|SELECT)$/;
+const NAV_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End']);
+
+export class TileGridView {
+  // `env` (tests): { win, doc, now, raf, setTimeout, clearTimeout, cancelTapTail }.
+  constructor(host, settings = {}, adapter = {}, env = {}) {
+    this.host = host;
+    this.settings = { holdMs: HOLD_MS, ...settings };
+    this.adapter = adapter;
+    const g = globalThis;
+    this.win = env.win || g.window;
+    this.doc = env.doc || host.ownerDocument || g.document;
+    this.now = env.now || (() => (g.performance ? g.performance.now() : Date.now()));
+    this.raf = env.raf || ((f) => (this.win?.requestAnimationFrame ? this.win.requestAnimationFrame(f) : g.setTimeout(f, 16)));
+    this.setTimer = env.setTimeout || ((f, ms) => g.setTimeout(f, ms));
+    this.clearTimer = env.clearTimeout || ((t) => g.clearTimeout(t));
+    this.cancelTapTail = env.cancelTapTail || cancelTapTail;
+
+    this.grid = null;
+    this.pages = [];
+    this.page = 0;
+    this.cursor = '';
+    this._cells = new Map();     // id → cell element (kept across layouts: live tiles stay)
+    this._heads = [];
+    this._press = null;          // the touch now down
+    this._dotsDrag = null;
+    this._hoverId = '';
+    this._settling = false;
+    this._gesture = new Gesture(this._gestureSettings(''));   // keeps the armed item between touches
+
+    this._build();
+    this._listen();
+    this.layout();
+  }
+
+  // ---- building ---------------------------------------------------------------------
+
+  _el(tag, cls) {
+    const el = this.doc.createElement(tag);
+    if (cls) el.className = cls;
+    return el;
+  }
+
+  _build() {
+    const h = this.host;
+    h.classList.add('tg-host');
+    if (this.settings.injectStyle) {
+      const st = this._el('style');
+      st.textContent = TILE_GRID_CSS_TEXT;
+      h.appendChild(st);
+      this._style = st;
+    }
+    this.scroller = this._el('div', 'tg-scroller');
+    this.strip = this._el('div', 'tg-strip');
+    this.scroller.appendChild(this.strip);
+    this.dots = this._el('div', 'tg-dots');
+    this.dots.setAttribute('role', 'tablist');
+    this.dots.setAttribute('aria-label', 'Pages');
+    h.appendChild(this.scroller);
+    h.appendChild(this.dots);
+    if (this.settings.keys && h.tabIndex < 0) h.tabIndex = 0;
+  }
+
+  _listen() {
+    const on = (el, type, fn, opts) => { el.addEventListener(type, fn, opts); this._offs.push(() => el.removeEventListener(type, fn, opts)); };
+    this._offs = [];
+    on(this.scroller, 'pointerdown', (e) => this._onDown(e));
+    on(this.scroller, 'pointermove', (e) => this._onHoverMove(e));
+    on(this.scroller, 'pointerleave', (e) => this._onHoverLeave(e));
+    on(this.scroller, 'click', (e) => this._onClick(e));
+    on(this.scroller, 'scroll', () => this._onScroll());
+    on(this.scroller, 'scrollend', () => this._settled());
+    on(this.scroller, 'wheel', (e) => this._onWheel(e), { passive: false });
+    on(this.dots, 'pointerdown', (e) => this._dotsDown(e));
+    on(this.dots, 'pointermove', (e) => this._dotsMove(e));
+    on(this.dots, 'pointerup', (e) => this._dotsUp(e));
+    on(this.dots, 'pointercancel', (e) => this._dotsUp(e));
+    on(this.dots, 'click', (e) => this._dotClick(e));
+    if (this.settings.keys) on(this.settings.keyTarget === 'window' ? this.win : this.host, 'keydown', (e) => this._onKey(e));
+    const RO = this.win?.ResizeObserver || globalThis.ResizeObserver;
+    if (RO && !this.settings.noResizeObserver) {
+      this._ro = new RO(() => this.layout());
+      this._ro.observe(this.host);
+    }
+  }
+
+  destroy() {
+    this._endPress();
+    for (const off of this._offs || []) off();
+    this._offs = [];
+    this._ro?.disconnect?.();
+    this.scroller.remove?.();
+    this.dots.remove?.();
+    this._style?.remove?.();
+    this.host.classList.remove('tg-host');
+    this._cells.clear();
+  }
+
+  // ---- layout -------------------------------------------------------------------------
+
+  // The container's box, the window and the keyboard: what pageGrid takes.
+  _box() {
+    const r = this.host.getBoundingClientRect();
+    const de = this.doc?.documentElement;
+    const extra = this.adapter.box?.() || {};
+    return {
+      width: r.width, height: r.height,
+      viewWidth: de?.clientWidth || this.win?.innerWidth || 0,
+      viewHeight: de?.clientHeight || this.win?.innerHeight || 0,
+      ...extra,
+    };
+  }
+
+  _sections() {
+    if (this.adapter.sections) return this.adapter.sections() || [];
+    return flatSections(this.adapter.items?.() || []);
+  }
+
+  get axis() { return this.grid?.axis || 'y'; }
+  get pageExtent() { return this.axis === 'x' ? this.grid?.pageW || 0 : this.grid?.pageH || 0; }
+  get paged() { return this.settings.pages !== false && this.pages.length > 1; }
+  get tiles() { return pageTiles(this.pages); }
+
+  // Measure, paginate and draw. A re-grid keeps the tile first on the shown page in view.
+  layout() {
+    const box = this._box();
+    let sections = this._sections();
+    const heads = this.settings.headers !== false;
+    if (!heads) sections = sections.map((x) => ({ ...x, title: '' }));
+    const titled = heads && sections.some((x) => x && x.title);
+    const s = { ...this.settings, headerH: titled ? (this.settings.headerH ?? 28) : 0 };
+    const grid = pageGrid(s, box);
+    const pages = paginate(sections, grid, { headerH: s.headerH });
+    const oldPages = this.pages;
+    const page = oldPages.length ? pageKeepingIn(oldPages, this.page, pages) : 0;
+    const moved = !this.grid || this.grid.axis !== grid.axis || this.grid.pageW !== grid.pageW
+      || this.grid.pageH !== grid.pageH || page !== this.page;
+    this.grid = grid;
+    this.pages = pages;
+    this.page = Math.min(page, Math.max(0, pages.length - 1));
+    this._draw();
+    if (moved) this._scrollToPage(false);
+    if (this.cursor && pageOf(pages, this.cursor) < 0) this.cursor = '';
+    this._paintMarks();
+    this._announcePage(true);
+  }
+
+  _pageOffset(p) {
+    return this.axis === 'x' ? { x: p * this.grid.pageW, y: 0 } : { x: 0, y: p * this.grid.pageH };
+  }
+
+  _draw() {
+    const g = this.grid, n = Math.max(1, this.pages.length);
+    const h = this.host;
+    h.dataset.flow = g.axis;
+    if (this.settings.pages !== false) h.dataset.paged = ''; else delete h.dataset.paged;
+    h.style.setProperty('--tg-dots-band', `${g.dotsBand}px`);
+    const st = this.strip.style;
+    st.width = `${g.axis === 'x' ? n * g.pageW : g.pageW}px`;
+    st.height = `${g.axis === 'y' ? n * g.pageH : g.pageH}px`;
+    // Snap points and header bands are rebuilt; cells are kept by id.
+    for (const el of this._heads) el.remove();
+    this._heads = [];
+    for (let p = 0; p < n; p++) {
+      const snap = this._el('div', 'tg-snap');
+      const o = this._pageOffset(p);
+      Object.assign(snap.style, { left: `${o.x}px`, top: `${o.y}px`, width: `${g.pageW}px`, height: `${g.pageH}px` });
+      this.strip.appendChild(snap);
+      this._heads.push(snap);
+    }
+    const seen = new Set();
+    for (const page of this.pages) {
+      const o = this._pageOffset(page.index);
+      for (const it of page.items) {
+        if (it.kind === 'header') {
+          const el = this._el('div', `tg-head${it.cont ? ' tg-cont' : ''}`);
+          el.dataset.section = String(it.section ?? '');
+          el.dataset.page = String(page.index);
+          Object.assign(el.style, { left: `${o.x + g.pad}px`, top: `${o.y + it.y}px`, width: `${g.pageW - 2 * g.pad}px`, height: `${it.height}px` });
+          if (this.adapter.renderHeader) this.adapter.renderHeader({ key: it.section, title: it.title }, el, { cont: it.cont, page: page.index });
+          else el.textContent = it.title || '';
+          this.strip.appendChild(el);
+          this._heads.push(el);
+          continue;
+        }
+        seen.add(it.id);
+        let el = this._cells.get(it.id);
+        const fresh = !el;
+        if (fresh) {
+          el = this._el('div', 'tg-cell');
+          el.dataset.id = it.id;
+          this._cells.set(it.id, el);
+          this.strip.appendChild(el);
+        }
+        el.dataset.page = String(page.index);
+        Object.assign(el.style, { left: `${o.x + it.x}px`, top: `${o.y + it.y}px`, width: `${it.width}px`, height: `${it.height}px` });
+        this.adapter.render?.(it.item, el, { fresh, page: page.index });
+      }
+    }
+    for (const [id, el] of this._cells) {
+      if (seen.has(id)) continue;
+      el.remove();
+      this._cells.delete(id);
+      this.adapter.removed?.(id, el);
+    }
+    this._drawDots();
+    this._paintTouch();
+  }
+
+  _drawDots() {
+    const showDots = this.settings.dots && this.settings.pages !== false
+      && (this.settings.dots !== 'pans' || this.settings.touch !== false);
+    const model = showDots ? dotsModel(this.pages.length, this.page) : [];
+    while (this.dots.firstChild) this.dots.removeChild(this.dots.firstChild);
+    for (const d of model) {
+      const b = this._el('button', `tg-dot${d.on ? ' tg-on' : ''}`);
+      b.dataset.index = String(d.index);
+      b.setAttribute('role', 'tab');
+      b.setAttribute('aria-selected', d.on ? 'true' : 'false');
+      b.setAttribute('aria-label', d.label);
+      this.dots.appendChild(b);
+    }
+  }
+
+  // The container's pan axis now ('' when one page holds everything), and the matching
+  // touch-action — read when a touch starts, so it is set before the finger lands.
+  // With the flick on (Q6), the scrub owns every move on the tiles (a slow slide looks,
+  // a fast one turns the page, the dots and the edge zones turn it too) and the browser
+  // pans nothing; with it off, a slide along the flow is the browser's own pan.
+  get panAxis() { return this.pages.length > 1 && !this.settings.flick ? this.axis : ''; }
+  get edgeAxis() { return this.pages.length > 1 ? this.axis : ''; }
+  _paintTouch() {
+    const v = tileTouchAction(this.panAxis);
+    if (this.scroller.style.touchAction !== v) this.scroller.style.touchAction = v;
+  }
+
+  _paintMarks() {
+    for (const [id, el] of this._cells) {
+      el.classList.toggle('tg-cursor', !!this.cursor && id === this.cursor);
+      el.classList.toggle('tg-armed', !!this._gesture.armed && id === this._gesture.armed);
+      el.classList.toggle('tg-over', !!this._press && this._press.over === id);
+    }
+  }
+
+  // ---- pages --------------------------------------------------------------------------
+
+  _scrollPos() { return this.axis === 'x' ? this.scroller.scrollLeft : this.scroller.scrollTop; }
+
+  _scrollToPage(smooth) {
+    const at = this.page * this.pageExtent;
+    if (Math.abs(this._scrollPos() - at) < 1) return;
+    const key = this.axis === 'x' ? 'left' : 'top';
+    try { this.scroller.scrollTo({ [key]: at, behavior: smooth ? 'smooth' : 'auto' }); }
+    catch (e) { this.scroller[this.axis === 'x' ? 'scrollLeft' : 'scrollTop'] = at; }
+  }
+
+  goPage(p, smooth = true) {
+    const q = Math.min(Math.max(0, p | 0), Math.max(0, this.pages.length - 1));
+    const changed = q !== this.page;
+    this.page = q;
+    this._scrollToPage(smooth);
+    if (changed) { this._drawDots(); this._announcePage(); }
+  }
+
+  _announcePage(quiet = false) {
+    const key = `${this.page}/${this.pages.length}`;
+    if (quiet && key === this._announced) return;
+    this._announced = key;
+    this.adapter.onPage?.(this.page, liveIds(this.pages, this.page));
+  }
+
+  // A scroll moved: settle by `scrollend`, or by the position standing still for two
+  // frames (engines without scrollend). No timer.
+  _onScroll() {
+    if (this._dotsDrag?.moved) return;
+    if (this._settling) return;
+    this._settling = true;
+    let last = this._scrollPos(), still = 0;
+    const tick = () => {
+      if (!this._settling) return;
+      const now = this._scrollPos();
+      still = now === last ? still + 1 : 0;
+      last = now;
+      if (still >= 2) this._settled();
+      else this.raf(tick);
+    };
+    this.raf(tick);
+  }
+
+  _settled() {
+    this._settling = false;
+    if (this._dotsDrag?.moved) return;
+    const p = pageAt(this._scrollPos(), this.pageExtent, this.pages.length, 1);
+    if (p !== this.page) { this.page = p; this._drawDots(); this._announcePage(); }
+    const w = this._pagingWait;
+    if (w) { this._pagingWait = null; w(); }
+  }
+
+  // Wait for the scroll the edge step started: scrollend, or rAF stillness after it
+  // moved (or once it has stood still for a few frames without moving: it could not).
+  _afterScroll(done) {
+    this._pagingWait = done;
+    if ('onscrollend' in this.scroller) return;
+    const start = this._scrollPos();
+    let last = start, still = 0;
+    const tick = () => {
+      if (this._pagingWait !== done) return;
+      const now = this._scrollPos();
+      still = now === last ? still + 1 : 0;
+      last = now;
+      if ((now !== start && still >= 2) || (now === start && still >= 6)) this._settled();
+      else this.raf(tick);
+    };
+    this.raf(tick);
+  }
+
+  _onWheel(e) {
+    if (this.settings.wheel === false || this.axis !== 'x') return;   // y flow: the native wheel
+    const d = wheelPan(e, 'x');
+    if (!d) return;
+    if (e.cancelable) e.preventDefault();
+    this.scroller.scrollLeft += d;
+  }
+
+  // ---- hit testing --------------------------------------------------------------------
+
+  // The scroller's client rectangle: the container less the dots band.
+  _scrollerRect() {
+    const r = this.host.getBoundingClientRect();
+    const band = this.dots.firstChild ? this.grid.dotsBand : 0;
+    return this.axis === 'x'
+      ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom - band }
+      : { left: r.left, top: r.top, right: r.right - band, bottom: r.bottom };
+  }
+
+  // The tile under a client point, from the layout model.
+  tileAt(x, y) {
+    const r = this._scrollerRect();
+    if (x < r.left || x >= r.right || y < r.top || y >= r.bottom) return '';
+    const sx = this.scroller.scrollLeft || 0, sy = this.scroller.scrollTop || 0;
+    const rects = [];
+    for (const page of this.pages) {
+      if (Math.abs(page.index - this.page) > 1) continue;
+      const o = this._pageOffset(page.index);
+      for (const it of page.items) {
+        if (it.kind !== 'tile') continue;
+        const left = r.left + o.x + it.x - sx, top = r.top + o.y + it.y - sy;
+        rects.push({ id: it.id, left, top, right: left + it.width, bottom: top + it.height });
+      }
+    }
+    return tileAtPoint(rects, x, y);
+  }
+
+  // ---- the press (touch and pen) ------------------------------------------------------
+
+  _gestureSettings(axis) {
+    const s = this.settings;
+    return {
+      holdMs: s.holdMs, axis, edgeAxis: this.edgeAxis, flowAxis: this.grid?.axis || 'x', tap: s.tap || 'select',
+      selectsOnTap: s.selectsOnTap, holdLift: s.holdLift || 'restore', liftSelects: !!s.liftSelects,
+      flick: !!s.flick && this.pages.length > 1,
+    };
+  }
+
+  _onDown(e) {
+    if (e.pointerType === 'mouse' || e.isPrimary === false) return;
+    if (this.adapter.ignorePress?.(e)) return;           // the cell's own controls
+    this._endPress();
+    const id = this.tileAt(e.clientX, e.clientY);
+    // A machine for today's axes; the armed item survives between touches.
+    const g = new Gesture(this._gestureSettings(this.panAxis));
+    g.armedId = this._gesture.armedId;
+    this._gesture = g;
+    g.down(e.clientX, e.clientY, this.now());
+    const p = {
+      g, pointerId: e.pointerId, id, over: '', lookId: '', x: e.clientX, y: e.clientY, paging: false, looked: false,
+      timer: this.setTimer(() => {
+        p.timer = null;
+        if (this._press === p && g.hold(this.now())) this._scrubStart();
+      }, g.holdMs),
+      move: (ev) => { if (ev.pointerId === p.pointerId) this._onMove(ev); },
+      up: (ev) => { if (ev.pointerId === p.pointerId) this._onUp(ev); },
+      cancel: (ev) => { if (ev.pointerId === p.pointerId) this._onCancel(); },
+    };
+    this._press = p;
+    this.win.addEventListener('pointermove', p.move, true);
+    this.win.addEventListener('pointerup', p.up, true);
+    this.win.addEventListener('pointercancel', p.cancel, true);
+    // Tiles: the press starts the preview's clock, as a mouse's arrival would (the lift
+    // of a tap selects or ends it). Lists: the look starts at the hold.
+    if (id && this._pressPreviews()) { p.looked = true; p.lookId = id; this.adapter.preview?.enter?.(id, { touch: true, press: true }); }
+  }
+
+  _pressPreviews() { return this.settings.pressPreviews ?? (this.settings.holdLift || 'restore') === 'restore'; }
+
+  _onMove(e) {
+    const p = this._press;
+    if (!p) return;
+    p.x = e.clientX; p.y = e.clientY;
+    const started = p.g.move(e.clientX, e.clientY);
+    if (p.g.state === 'panning') {          // a scroll: the browser has it
+      const looked = p.looked;
+      this._endPress();
+      if (looked) this.adapter.preview?.leave?.();
+      return;
+    }
+    if (started) { this._scrubStart(); return; }
+    if (p.g.scrubbing) {
+      if (e.cancelable) e.preventDefault();  // the scrub keeps the finger
+      this._over(this.tileAt(p.x, p.y));
+      this._edge();
+    }
+  }
+
+  _scrubStart() {
+    const p = this._press;
+    if (!p) return;
+    this.host.classList.add('tg-scrubbing');
+    this._over(this.tileAt(p.x, p.y), { immediate: p.g.held });
+    this._edge();
+  }
+
+  _over(id, { immediate = false } = {}) {
+    const p = this._press;
+    if (!p || p.over === id) return;
+    p.over = id;
+    if (id === p.lookId) { this._paintMarks(); return; }   // already the one looked at
+    p.lookId = id;
+    if (id) { p.looked = true; this.adapter.preview?.enter?.(id, { touch: true, scrub: true, immediate }); }
+    else this.adapter.preview?.leave?.();
+    this._paintMarks();
+  }
+
+  // The finger at either end of the flow axis: one page per entry (tile-grid.js EdgeStep).
+  _edge() {
+    const p = this._press;
+    if (!p || p.paging || !p.g.edgeAxis) return;
+    const r = this._scrollerRect();
+    const x = this.axis === 'x';
+    const sc = this.scroller;
+    const act = p.g.edge(x ? p.x : p.y, {
+      lo: x ? r.left : r.top, hi: x ? r.right : r.bottom,
+      scroll: this._scrollPos(),
+      scrollMax: x ? sc.scrollWidth - sc.clientWidth : sc.scrollHeight - sc.clientHeight,
+      tileSize: this.pageExtent, snaps: true,
+    });
+    if (!act) return;
+    p.paging = true;
+    this._afterScroll(() => {
+      p.paging = false;
+      if (this._press === p) { this._over(this.tileAt(p.x, p.y)); this._edge(); }
+    });
+    this.goPage(this.page + act.dir);
+  }
+
+  _onUp(e) {
+    const p = this._press;
+    if (!p) return;
+    const over = this.tileAt(e.clientX, e.clientY);
+    const wasTap = p.g.state === 'pressed';
+    const act = p.g.lift(over, this.now(), e.clientX, e.clientY);
+    const looked = p.looked;
+    this._endPress();
+    // A click the browser still sends for this touch (after a hold or a slide) is not a
+    // mouse's click: a time stamp, not a timer.
+    this._swallowClickUntil = this.now() + 700;
+    const pv = this.adapter.preview || {};
+    switch (act.kind) {
+      case 'select':
+        if (wasTap) this.cancelTapTail();
+        this.adapter.select?.(act.id, { touch: true });
+        break;
+      case 'arm':
+        this.cancelTapTail();
+        pv.enter?.(act.id, { touch: true, immediate: true });
+        this.adapter.arm?.(act.id);
+        break;
+      case 'confirm':
+        this.cancelTapTail();
+        if (this.adapter.confirm) this.adapter.confirm(act.id); else this.adapter.select?.(act.id, { touch: true });
+        break;
+      case 'disarm':
+        this.cancelTapTail();
+        this.adapter.disarm?.();
+        pv.cancel?.();
+        break;
+      case 'keep':
+        this.adapter.keep?.(act.id);
+        break;
+      case 'page':
+        if (looked) pv.cancel?.();
+        this.goPage(this.page + act.dir);
+        break;
+      default:                                   // 'restore', or a tap on nothing
+        if (looked) pv.cancel?.();
+        break;
+    }
+    this._paintMarks();
+  }
+
+  _onCancel() {
+    const p = this._press;
+    if (!p) return;
+    const looked = p.looked;
+    this._endPress();
+    if (looked) this.adapter.preview?.cancel?.();
+  }
+
+  _endPress() {
+    const p = this._press;
+    if (!p) return;
+    this._press = null;
+    if (p.timer) this.clearTimer(p.timer);
+    if (p.g.state !== 'idle') p.g.end();
+    this.win.removeEventListener('pointermove', p.move, true);
+    this.win.removeEventListener('pointerup', p.up, true);
+    this.win.removeEventListener('pointercancel', p.cancel, true);
+    this.host.classList.remove('tg-scrubbing');
+    if (this._pagingWait) this._pagingWait = null;
+    this._paintMarks();
+  }
+
+  // Forget an armed / kept item (Escape, the surface closing, a preview ended elsewhere).
+  disarm() { this._gesture.disarm(); this._paintMarks(); }
+  get armed() { return this._gesture.armed; }
+
+  // ---- the mouse ----------------------------------------------------------------------
+
+  _hoverOn() {
+    const h = this.settings.hover;
+    if (h === 'region') return this.adapter.placement?.() === 'region';
+    return h !== false;
+  }
+
+  _onHoverMove(e) {
+    if (e.pointerType !== 'mouse' || this._press) return;
+    const id = this._hoverOn() ? this.tileAt(e.clientX, e.clientY) : '';
+    if (id === this._hoverId) return;
+    this._hoverId = id;
+    if (id) this.adapter.preview?.enter?.(id, { mouse: true });
+    else this.adapter.preview?.leave?.();
+  }
+
+  _onHoverLeave(e) {
+    if (e.pointerType !== 'mouse' || !this._hoverId) return;
+    this._hoverId = '';
+    this.adapter.preview?.leave?.();
+  }
+
+  // A mouse click selects (touch taps were acted at the lift and their click cancelled).
+  _onClick(e) {
+    if (e.pointerType && e.pointerType !== 'mouse') return;
+    if (this.now() < (this._swallowClickUntil || 0)) return;
+    const id = this.tileAt(e.clientX, e.clientY);
+    if (!id) return;
+    const mode = this._gesture.tapMode(id);
+    if (mode === 'select') { this.adapter.select?.(id, { mouse: true }); return; }
+    const act = this._gesture.armed === id ? 'confirm' : 'arm';
+    this._gesture.armedId = act === 'arm' ? id : '';
+    if (act === 'confirm') { if (this.adapter.confirm) this.adapter.confirm(id); else this.adapter.select?.(id, { mouse: true }); }
+    else this.adapter.arm?.(id);
+    this._paintMarks();
+  }
+
+  // ---- the dots -----------------------------------------------------------------------
+
+  _dotsDown(e) {
+    const r = this.dots.getBoundingClientRect?.() || { width: 0, height: 0 };
+    const x = this.axis === 'x';
+    this._dotsDrag = {
+      id: e.pointerId, at: x ? e.clientX : e.clientY, start: this._scrollPos(), moved: false,
+      len: (x ? r.width : r.height) || this.pageExtent,
+    };
+  }
+
+  _dotsMove(e) {
+    const d = this._dotsDrag;
+    if (!d || e.pointerId !== d.id) return;
+    const delta = (this.axis === 'x' ? e.clientX : e.clientY) - d.at;
+    if (!d.moved) {
+      if (Math.abs(delta) <= TAP_PX) return;
+      d.moved = true;
+      try { this.dots.setPointerCapture?.(e.pointerId); } catch (err) { /* not capturable */ }
+      this.scroller.classList.add('tg-panning');
+    }
+    const s = dotsPanScroll({ startScroll: d.start, dx: delta, pageW: this.pageExtent, n: this.pages.length, stripW: d.len, size: 1 });
+    this.scroller[this.axis === 'x' ? 'scrollLeft' : 'scrollTop'] = s;
+    const p = pageAt(s, this.pageExtent, this.pages.length, 1);
+    if (p !== this.page) { this.page = p; this._drawDots(); this._announcePage(); }
+  }
+
+  _dotsUp(e) {
+    const d = this._dotsDrag;
+    if (!d || (e && e.pointerId !== d.id)) return;
+    this._dotsDrag = null;
+    if (!d.moved) return;
+    this._dotsSwallowClick = true;
+    this.scroller.classList.remove('tg-panning');
+    this.goPage(pageAt(this._scrollPos(), this.pageExtent, this.pages.length, 1));
+  }
+
+  _dotClick(e) {
+    if (this._dotsSwallowClick) { this._dotsSwallowClick = false; return; }
+    const b = e.target?.closest ? e.target.closest('.tg-dot') : e.target;
+    const i = b?.dataset?.index;
+    if (i == null) return;
+    e.stopPropagation?.();
+    this.goPage(Number(i));
+  }
+
+  // ---- the keyboard -------------------------------------------------------------------
+
+  _typing(e) {
+    const t = e.composedPath ? e.composedPath()[0] : e.target;
+    return !!t && (FIELD.test(t.tagName || '') || t.isContentEditable);
+  }
+
+  _onKey(e) {
+    if (this._typing(e) || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (NAV_KEYS.has(e.key)) {
+      const r = cursorMove(e.key, this.cursor, this.pages, this.grid);
+      if (!r.id) return;
+      e.preventDefault?.();
+      this.setCursor(r.id);
+      return;
+    }
+    if (e.key === 'Enter' && this.cursor) {
+      e.preventDefault?.();
+      this.adapter.select?.(this.cursor, { key: true });
+      return;
+    }
+    if (e.key === 'Escape') {
+      if (this._gesture.armed) { this.disarm(); this.adapter.disarm?.(); this.adapter.preview?.cancel?.(); e.preventDefault?.(); return; }
+      if (this.adapter.escape?.(e)) e.preventDefault?.();
+    }
+  }
+
+  // Move the cursor (the page follows).
+  setCursor(id) {
+    this.cursor = id || '';
+    const p = pageOf(this.pages, this.cursor);
+    if (p >= 0 && p !== this.page) this.goPage(p);
+    this._paintMarks();
+    this.adapter.onCursor?.(this.cursor);
+  }
+
+  // Turn to the page holding `id` (the current window changed from outside).
+  reveal(id) {
+    const p = pageOf(this.pages, id);
+    if (p >= 0 && p !== this.page) this.goPage(p);
+  }
+}
