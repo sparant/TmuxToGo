@@ -59,13 +59,9 @@ import {
   dragThick, BAR_THICK_DEFAULT,
 } from '../preview-slots.js';
 import { labelPrefs, windowLabel } from '../window-label.js';
-import {
-  TileScrub, SCRUB_HOLD_MS, tileAtPoint, panAxis, tileTouchAction, liftAction,
-} from '../tile-scrub.js';
-import { cancelTapTail } from '../preview-dismiss.js';
 import { placeFull, FullPlacer } from '../full-panels.js';
-import { TileGridView } from '../tile-grid-view.js';
-import { surfaceSettings } from '../tile-grid.js';
+import { TileGridView, TapItems } from '../tile-grid-view.js';
+import { surfaceSettings, tileAtPoint, panAxis, tileTouchAction } from '../tile-grid.js';
 import { pointerOrigin } from '../pointer-origin.js';
 import { bindGrip } from '../touch-drag.js';
 import { visiblePinnedIds } from '../pins-visible.js';
@@ -176,7 +172,7 @@ export class WebtmuxPip extends LitElement {
     }
 
     /* In a native host's panel region (placement 'region'): the region's rectangle,
-       every previewed window in the paged grid (pinned-grid.js), no dock or
+       every previewed window in the paged grid (tile-grid-view.js), no dock or
        hide controls, no grip. */
     .bar[edge='region'] {
       left: var(--wt-panel-x, 0px); top: var(--wt-panel-y, 0px);
@@ -338,7 +334,7 @@ export class WebtmuxPip extends LitElement {
     .ptile.elsewhere { border-style: dotted; }
     .pipbox .ptile.current { border: none; }
 
-    /* ---- scrubbing with a finger (tile-scrub.js) ------------------------------
+    /* ---- scrubbing with a finger (tile-grid-view.js) ---------------------------
        A finger down on a tile and slid across the others previews the window under
        it, as hovering does with a mouse. --tile-touch is set per container by
        _paintTilePan: none while every tile fits (each move is the scrub's), the
@@ -692,11 +688,10 @@ export class WebtmuxPip extends LitElement {
     this._focusedWinId = null; // set by SplitManager: the window the focused pane shows
     this._dragId = '';         // window id of the tile being dragged (see _onTileDragStart)
     this._dropIndex = -1;      // insertion gap in the bar under the pointer, -1 = none
-    // The finger scrubbing across a CORNER box's tile, null when none (see _scrubDown),
-    // and until when a click that follows a scrub's own commit is swallowed. The grid's
-    // tiles are the tile grid's (tile-grid-view.js).
-    this._scrub = null;
-    this._scrubSwallowClickUntil = 0;
+    // A finger on a CORNER box's tile: the tile grid's press rules for tiles it does not
+    // lay out (tile-grid-view.js TapItems, holdLift 'restore'; _cornerTaps). The grid's
+    // tiles are the tile grid's own.
+    this._cornerTaps = new TapItems(this._cornerAdapter(), { holdLift: 'restore' });
     this._terms = new Map(); // windowId -> {term, screen, cols, rows}
     // A theme change (SplitManager._applyLook) recolours the tiles already made.
     this._onLook = () => { const t = xtermTheme(loadTheme()); for (const r of this._terms.values()) r.term.options.theme = t; };
@@ -756,6 +751,7 @@ export class WebtmuxPip extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
+    this._cornerTaps.attach(this.renderRoot);
     window.addEventListener('webtmux-look', this._onLook);
     // A double tap on the resize grip resets the bar's size, as a double-click does.
     this._unDoubleTap?.();
@@ -770,7 +766,7 @@ export class WebtmuxPip extends LitElement {
     window.removeEventListener('webtmux-look', this._onLook);
     this._tip.dispose();
     this._itemMenu.dispose();
-    this._scrubEnd();
+    this._cornerTaps.detach();
     this._teardownAll();
     this._view?.destroy();
     this._view = null;
@@ -1578,25 +1574,10 @@ export class WebtmuxPip extends LitElement {
     tile.addEventListener('mouseenter', (e) => { if (!inGrid() && pointerOrigin.hoverAllowed(e)) this._tileEnter(tile, id); });
     tile.addEventListener('mouseleave', (e) => { if (!inGrid() && pointerOrigin.hoverAllowed(e)) this._tileLeave(); });
 
-    // A finger has no hover: it SCRUBS instead — down on a tile, slide across the
-    // others, each previews as you cross it; lifting ends the look (see _scrubDown
-    // and tile-scrub.js LIFT_SELECTS). Selecting stays a quick tap, anywhere on the
-    // tile (the label strip too), acted on at the lift (_scrubUp). Touch only: a
-    // mouse keeps the hover above, untouched.
-    tile.addEventListener('pointerdown', (e) => { if (!inGrid()) this._scrubDown(e, id); });
-    // Once a scrub has the finger, a move along the tiles' scroll axis must not
-    // scroll them out from under it (touch-action can't change mid-touch).
-    const scrubbing = () => (inGrid() ? !!this._view?.pressing?.scrubbing : !!this._scrub?.g.scrubbing);
-    tile.addEventListener('touchmove', (e) => { if (scrubbing() && e.cancelable) e.preventDefault(); },
-      { passive: false });
-    // The platform long-press menu would interrupt a press-and-hold scrub.
-    tile.addEventListener('contextmenu', (e) => { if (inGrid() ? this._view?.pressing : this._scrub) e.preventDefault(); });
-    // A finger's lift has had its say (a tap selected, a scrub ended the preview or,
-    // with LIFT_SELECTS on, committed): a click the browser still sends for the touch
-    // must not act a second time.
-    tile.addEventListener('click', (e) => {
-      if (performance.now() < this._scrubSwallowClickUntil) { e.stopPropagation(); e.preventDefault(); }
-    }, true);
+    // A finger has no hover: it SCRUBS instead (_cornerTaps, attached to the root):
+    // down on a tile, slide across the others, each previews as you cross it; lifting
+    // ends the look. Selecting stays a quick tap, anywhere on the tile (the label strip
+    // too), acted on at the lift. Touch only: a mouse keeps the hover above.
 
     // No native `title` on the frame any more: it took about a second to appear and
     // carried the stoplight key for a dot that isn't in the frame. The tile's hint is
@@ -1674,7 +1655,7 @@ export class WebtmuxPip extends LitElement {
   // faces the middle of the screen (tileSide), because below a tile in a bottom bar is
   // off screen.
 
-  // `touch` is set only by a scrub (_scrubOver): the deliberate press-and-hold / slide
+  // `touch` is set only by a scrub (_cornerAdapter, the grid's adapter): the deliberate press-and-hold / slide
   // that is a finger's form of hovering, so its hint may open under the finger. A
   // mouseenter — real, or the compat one a tap fires — goes through the shared rule
   // (pointer-origin.js) and a tap never opens it.
@@ -1831,143 +1812,46 @@ export class WebtmuxPip extends LitElement {
 
   // ---- scrubbing with a finger ------------------------------------------------------
   //
-  // The touch form of hovering the tiles (tile-scrub.js has the rules). Everything it
-  // shows goes through the same calls the mouse hover makes (_tileEnter / _tileLeave
-  // → HoverPreview), so the enter delay, the prefetch settle and the one capture per
+  // The touch form of hovering a corner box's tile, through the tile grid's press rules
+  // (tile-grid-view.js TapItems with holdLift 'restore'). Everything it shows goes
+  // through the same calls the mouse hover makes (_tileEnter / _tileLeave →
+  // HoverPreview), so the enter delay, the prefetch settle and the one capture per
   // window in flight hold for a scrub as they do for a mouse sweep.
-  //
-  // The move/up/cancel listeners go on the window, not the tile: the tile the finger
-  // landed on can be re-laid (a poll reorders, a window closes) mid-scrub, and its
-  // implicit pointer capture goes with it.
-
-  _scrubDown(e, id) {
-    if (e.pointerType !== 'touch' || !e.isPrimary) return;
-    // The tile's own controls (pin/close buttons, the time badge) keep their taps.
-    if (e.target?.closest?.('.tbtn, .work-age, .wt-more')) return;
-    this._scrubEnd();
-    const tile = this._tileEl(id);
-    // A finger's hold on the tile's BODY is the scrub's, never the platform's drag-and-
-    // drop (iOS lifts a draggable on a long press): the tile is not draggable for the
-    // length of the touch. Only the grip drags a finger (touch-drag.js; its own press
-    // never reaches here), and it pumps the drag events itself.
-    const dragTile = tile && tile.draggable ? tile : null;
-    if (dragTile) dragTile.draggable = false;
-    const g = new TileScrub({ axis: tile ? this._panOf(tile.parentElement) : '' });
-    g.down(e.clientX, e.clientY, performance.now());
-    const s = {
-      g, pointerId: e.pointerId, over: '', host: tile?.parentElement || null, x: e.clientX, y: e.clientY,
-      dragTile,
-      timer: setTimeout(() => {
-        s.timer = null;
-        if (this._scrub === s && g.hold(performance.now())) this._scrubStart();
-      }, SCRUB_HOLD_MS),
-      move: (ev) => { if (ev.pointerId === s.pointerId) this._scrubMove(ev); },
-      up: (ev) => { if (ev.pointerId === s.pointerId) this._scrubUp(ev); },
-      cancel: (ev) => { if (ev.pointerId === s.pointerId) this._scrubCancel(); },
+  _cornerAdapter() {
+    const corner = (path) => path.find((n) => n?.classList?.contains('ptile') && !n.closest?.('.tg-cell')) || null;
+    return {
+      item: (path) => { const t = corner(path); return t ? { key: t.dataset.window, el: t } : null; },
+      ignore: (path) => path.some((n) => n?.classList?.contains('tg-host') || n?.classList?.contains('wt-grip')),
+      control: (path) => path.some((n) => n?.classList?.contains('tbtn') || n?.classList?.contains('work-age') || n?.classList?.contains('wt-more')),
+      tileAt: (x, y) => this._tileUnder(x, y),
+      panAxis: (key) => this._panOf(this._tileEl(key)?.parentElement),
+      preview: {
+        enter: (id, how = {}) => {
+          const w = this._win(id);
+          if (!w) return;
+          if (how.press) { this._tilePreview(id, w); return; }
+          const tile = this._tileEl(id);
+          if (tile) this._tileEnter(tile, id, { touch: true });
+        },
+        leave: () => this._tileLeave(),
+        cancel: () => { this._tip.leave(); this._tilePreviewEnd({ fromTile: true }); },
+      },
+      select: (id) => { this._tip.leave(); this._activate(id); },
+      // A finger's hold on the tile's body is the scrub's, never the platform's drag (iOS
+      // lifts a draggable on a long press): no corner tile is draggable while it is down.
+      pressing: (on) => {
+        for (const t of this.renderRoot?.querySelectorAll('.pipbox .ptile') || []) {
+          if (on && t.draggable) { t.draggable = false; t._wtDrag = true; } else if (!on && t._wtDrag) { t.draggable = true; t._wtDrag = false; }
+        }
+      },
+      over: (key) => {
+        for (const t of this.renderRoot?.querySelectorAll('.pipbox .ptile.scrub-over') || []) t.classList.remove('scrub-over');
+        if (key) this._tileEl(key)?.classList.add('scrub-over');
+      },
     };
-    this._scrub = s;
-    window.addEventListener('pointermove', s.move, true);
-    window.addEventListener('pointerup', s.up, true);
-    window.addEventListener('pointercancel', s.cancel, true);
-    // Start the preview's clock now, as the mouse's arrival would: a finger held on a
-    // tile previews it after the usual enter delay. (A tap gets here too; its lift
-    // selects, or ends this look — _scrubUp — so nothing it started outlives it.)
-    const w = this._win(id);
-    if (w) this._tilePreview(id, w);
   }
 
-  _scrubMove(e) {
-    const s = this._scrub;
-    if (!s) return;
-    s.x = e.clientX; s.y = e.clientY;
-    const started = s.g.move(e.clientX, e.clientY);
-    if (s.g.state === 'panning') {          // a scroll: the browser has it
-      this._scrubEnd();
-      this._tilePreviewLeave();
-      return;
-    }
-    if (started) this._scrubStart();
-    else if (s.g.scrubbing) this._scrubOver(this._tileUnder(e.clientX, e.clientY));
-  }
-
-  // The press became a scrub: mark the tiles and preview what's under the finger.
-  _scrubStart() {
-    const s = this._scrub;
-    if (!s) return;
-    s.host?.classList.add('scrubbing');
-    this._scrubOver(this._tileUnder(s.x, s.y));
-  }
-
-  // The finger is over tile `id` ('' = between / outside the tiles).
-  _scrubOver(id) {
-    const s = this._scrub;
-    if (!s || s.over === id) return;
-    if (s.over) this._tileEl(s.over)?.classList.remove('scrub-over');
-    s.over = id;
-    const tile = id ? this._tileEl(id) : null;
-    if (tile) {
-      tile.classList.add('scrub-over');
-      this._tileEnter(tile, id, { touch: true });
-    } else {
-      this._tileLeave();         // with the controller's leave grace, as a mouse gets
-    }
-  }
-
-  _scrubUp(e) {
-    const s = this._scrub;
-    if (!s) return;
-    const act = liftAction({ scrubbing: s.g.scrubbing, overId: this._tileUnder(e.clientX, e.clientY) });
-    this._scrubEnd();
-    this._tip.leave();
-    this._scrubSwallowClickUntil = performance.now() + 700;
-    if (act.kind === 'tap') {
-      // A tap selects the tile under the finger here, at the lift, rather than in the
-      // frame's click: the label strip has no click of its own, and a click WebKit
-      // withholds (or sends to a :hover it then leaves stuck) must not decide whether
-      // the press's preview ends. The touch's compat events and click are cancelled.
-      // Lifted where no tile is on top (an edge, something drawn over it): no pick,
-      // and the touch's click goes where it falls, as before; the press's look ends.
-      if (!act.id) {
-        this._scrubSwallowClickUntil = 0;
-        this._tilePreviewEnd({ fromTile: true });
-        return;
-      }
-      cancelTapTail();
-      this._activate(act.id);
-      return;
-    }
-    if (act.kind === 'select') {
-      this._activate(act.id);
-    } else {
-      this._tilePreviewEnd();
-    }
-  }
-
-  // The touch was taken away (the browser started a scroll, or the page lost it):
-  // the preview ends and the region shows what it did before.
-  _scrubCancel() {
-    if (!this._scrub) return;
-    this._scrubEnd();
-    this._tip.leave();
-    this._tilePreviewEnd();
-  }
-
-  // Forget the scrub's bookkeeping. Leaves the preview alone — callers decide that.
-  _scrubEnd() {
-    const s = this._scrub;
-    if (!s) return;
-    this._scrub = null;
-    if (s.timer) clearTimeout(s.timer);
-    s.g.end();
-    if (s.dragTile) s.dragTile.draggable = true;
-    window.removeEventListener('pointermove', s.move, true);
-    window.removeEventListener('pointerup', s.up, true);
-    window.removeEventListener('pointercancel', s.cancel, true);
-    s.host?.classList.remove('scrubbing');
-    if (s.over) this._tileEl(s.over)?.classList.remove('scrub-over');
-  }
-
-  // The tile under a client point, by the tiles' rectangles (tile-scrub.js) — but
+  // The tile under a client point, by the tiles' rectangles (tile-grid.js) — but
   // only where the preview is what's on top: a tile covered by something else (the
   // floating sidebar, a menu) is not under the finger.
   _tileUnder(x, y) {
@@ -1983,7 +1867,7 @@ export class WebtmuxPip extends LitElement {
   _panOf(host) { return host ? panAxis(host) : ''; }
 
   // Give each corner box's container the touch-action its overflow calls for
-  // (tile-scrub.js tileTouchAction; the grid sets its own). Re-run whenever tiles or
+  // (tile-grid.js tileTouchAction; the grid sets its own). Re-run whenever tiles or
   // sizes may have changed — touch-action is read when a touch starts.
   _paintTilePan() {
     for (const host of this.renderRoot?.querySelectorAll('.pipbox .tiles') || []) {
@@ -2010,15 +1894,12 @@ export class WebtmuxPip extends LitElement {
     // finger's grip drag (touch-drag.js) and a mouse alike; only a parked surface does not.
     if (this.placement === 'parked') { e.preventDefault(); return; }
     // A finger that has already slid is scrubbing, and keeps it; a long press with
-    // a still finger is the drag's (tile-scrub.js), so the scrub gives way.
-    if (this._scrub) {
-      if (this._scrub.g.moved) { e.preventDefault(); return; }
-      this._scrubEnd();
-    }
-    const press = this._view?.pressing;
-    if (press) {
+    // a still finger is the drag's, so the scrub gives way.
+    for (const b of [this._view, this._cornerTaps]) {
+      const press = b?.pressing;
+      if (!press) continue;
       if (press.moved) { e.preventDefault(); return; }
-      this._view.cancelPress();
+      b.cancelPress();
     }
     this._dragId = w.windowId;
     this._dropIndex = -1;

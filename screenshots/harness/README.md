@@ -426,3 +426,36 @@ Pieces:
 
 The driver navigates via Exposé's type-to-filter, so it observes real UI state
 (the filter persists across close/reopen by design — see `exposeState()`).
+
+## The tile-grid behaviour drivers (item 233)
+
+Every surface that shows windows as tiles or rows and lets a person browse them (the
+Pinned bar, grid and full screen, Last used, Exposé, the Work Queue, the Windows sidebar
+and the recents strip) runs on one module, `resources/js/tile-grid.js` (the rules) and
+`resources/js/tile-grid-view.js` (the DOM binding). Eight drivers ask the same question of
+every surface in every pose, through `tilegrid-surfaces.js` (the surfaces, the poses, the
+in-page reader and the `BREAK=` sabotage switches):
+
+- `verify-tilegrid-layout.js` — the flow axis (the long side; bars along their edge), the
+  tiles inside the container, one tile size;
+- `verify-tilegrid-paging.js` — fixed pages that snap, a dot per page (the strip: only
+  while it moves), a dot tap jumps, a drag along the dots pans, a swipe lands on a page;
+- `verify-tilegrid-headers.js` — section headers repeated at the top of every page;
+  none on bars;
+- `verify-tilegrid-select.js` — a swipe selects nothing, a tap selects and its compat
+  click is cancelled;
+- `verify-tilegrid-hover.js` — a mouse previews, retargets and restores (Exposé full
+  screen does not preview);
+- `verify-tilegrid-scrub.js` — nothing before the hold, the hold previews, a slide
+  follows, the lift restores; a still hold then lift ends the look on tiles, keeps it on
+  lists;
+- `verify-tilegrid-edge.js` — the edge zone turns one page per entry, re-entry steps
+  again, the leading zone steps back, none past the end;
+- `verify-tilegrid-keys.js` — arrows walk the cursor across pages, Enter selects,
+  PageDown / PageUp turn a page.
+
+`SURFACES=a,b` runs only those surfaces. `tilegrid-pending.js` lists surfaces that do not
+match yet; it is empty, and a check listed there that passes fails the run, so the list
+cannot go stale. `test/tile-grid-one-module.test.mjs` keeps a second copy (an edge
+auto-scroll, another press machine or scrub binding, page dots drawn by a surface) out of
+the rest of the page.

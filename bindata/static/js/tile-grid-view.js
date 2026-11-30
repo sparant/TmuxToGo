@@ -1008,6 +1008,16 @@ export class TileGridView {
 //     disarmAll(), outsideKeeps(path),
 //   });
 //   taps.attach(root); taps.detach();
+//
+// With `holdLift: 'restore'` the items are TILES laid out by the surface (the Pinned
+// corner boxes, one tile each): a press starts the tile's preview (the clock, as a
+// mouse's arrival would), a tap selects, a hold or a slide across the pan axis scrubs
+// from tile to tile, and the lift ends the look — the grid's tile rules. Adapter:
+//   item(path), control(path) (the tile's own controls: not a press at all), ignore(path),
+//   tileAt(x, y) → key ('' none: the tile under a point, on top), panAxis(key) → 'x'|'y'|'',
+//   preview: { enter(key, how), leave(), cancel() }, select(key),
+//   pressing(on) (a touch is down: a surface lifts its platform drag for it),
+//   over(key) (the tile a scrub is on, '' none).
 export class TapItems {
   constructor(adapter = {}, settings = {}, env = {}) {
     this.adapter = adapter;
@@ -1030,6 +1040,10 @@ export class TapItems {
   }
 
   get armed() { return !!this.key; }
+  // The touch now down ({ moved, scrubbing } or null), and dropping it unacted (a drag
+  // took it over), as TileGridView's.
+  get pressing() { const p = this._press; return p ? { moved: !!p.g.moved, scrubbing: !!p.held } : null; }
+  cancelPress() { this._end(); }
 
   attach(root) {
     if (!root || this._root === root) return;
@@ -1079,6 +1093,7 @@ export class TapItems {
     if (e.pointerType === 'mouse' || e.isPrimary === false) return;
     const path = e.composedPath?.() || [];
     if (this.adapter.ignore?.(path)) return;
+    if (this.settings.holdLift === 'restore') { this._downTile(e, path); return; }
     this._end();
     this._touchAt = this.now();
     const hit = this.adapter.item?.(path) || null;
@@ -1112,6 +1127,7 @@ export class TapItems {
   _move(e) {
     const p = this._press;
     if (!p) return;
+    if (p.tile) { this._moveTile(e); return; }
     if (p.held) {
       // The held finger scrubs: the select-on-tap item under it is the armed one.
       if (p.control) return;
@@ -1130,6 +1146,7 @@ export class TapItems {
   _up(e) {
     const p = this._press;
     if (!p) return;
+    if (p.tile) { this._upTile(e); return; }
     this._end();
     // The lift of a hold: the item stays armed (its hover); of a scrub, it goes.
     if (p.held) { this.cancelTapTail(); if (p.scrubbed) this.disarm(); return; }
@@ -1156,10 +1173,78 @@ export class TapItems {
     this.cancelTapTail();
   }
 
+  // ---- tiles (holdLift 'restore') ---------------------------------------------------
+
+  _downTile(e, path) {
+    if (this.adapter.control?.(path)) return;        // the tile's own controls keep their taps
+    const hit = this.adapter.item?.(path) || null;
+    if (!hit) return;
+    this._end();
+    this._touchAt = this.now();
+    const g = new Gesture({ holdMs: this.settings.holdMs, axis: this.adapter.panAxis?.(hit.key) || '', tap: 'select', holdLift: 'restore' });
+    g.down(e.clientX, e.clientY, this.now());
+    const p = {
+      g, tile: true, pointerId: e.pointerId, key: hit.key, over: '', held: false, x: e.clientX, y: e.clientY,
+      timer: this.setTimer(() => {
+        p.timer = 0;
+        if (this._press === p && g.hold(this.now())) this._scrubTile();
+      }, g.holdMs),
+      move: (ev) => { if (ev.pointerId === p.pointerId) this._move(ev); },
+      up: (ev) => { if (ev.pointerId === p.pointerId) this._up(ev); },
+      cancel: (ev) => { if (ev.pointerId === p.pointerId) { this._end(); this.adapter.preview?.cancel?.(); } },
+    };
+    this._press = p;
+    this.adapter.pressing?.(true);
+    this.win.addEventListener('pointermove', p.move, true);
+    this.win.addEventListener('pointerup', p.up, true);
+    this.win.addEventListener('pointercancel', p.cancel, true);
+    // The press starts the preview's clock, as a mouse's arrival would.
+    this.adapter.preview?.enter?.(hit.key, { touch: true, press: true });
+  }
+
+  _moveTile(e) {
+    const p = this._press;
+    p.x = e.clientX; p.y = e.clientY;
+    const started = p.g.move(e.clientX, e.clientY, this.now());
+    if (p.g.state === 'panning') { this._end(); this.adapter.preview?.leave?.(); return; }
+    if (started) this._scrubTile();
+    else if (p.g.scrubbing) this._overTile(this.adapter.tileAt?.(p.x, p.y) || '');
+  }
+
+  _scrubTile() {
+    const p = this._press;
+    if (!p) return;
+    p.held = true;                                  // the scrub keeps the finger
+    this._overTile(this.adapter.tileAt?.(p.x, p.y) || '');
+  }
+
+  _overTile(key) {
+    const p = this._press;
+    if (!p || p.over === key) return;
+    p.over = key;
+    this.adapter.over?.(key);
+    if (key) this.adapter.preview?.enter?.(key, { touch: true, scrub: true });
+    else this.adapter.preview?.leave?.();
+  }
+
+  _upTile(e) {
+    const p = this._press;
+    const tap = p.g.state === 'pressed';
+    this._end();
+    if (!tap) { this.cancelTapTail(); this.adapter.preview?.cancel?.(); return; }
+    // A tap selects the tile under the finger at the lift; off every tile the press's
+    // look ends and the touch's click goes where it falls.
+    const key = this.adapter.tileAt?.(e.clientX, e.clientY) || '';
+    if (!key) { this.adapter.preview?.cancel?.(); return; }
+    this.adapter.select?.(key);
+    this.cancelTapTail();
+  }
+
   _end() {
     const p = this._press;
     if (!p) return;
     this._press = null;
+    if (p.tile) { p.g.end(); if (p.over) this.adapter.over?.(''); this.adapter.pressing?.(false); }
     if (p.timer) this.clearTimer(p.timer);
     this.win.removeEventListener('pointermove', p.move, true);
     this.win.removeEventListener('pointerup', p.up, true);

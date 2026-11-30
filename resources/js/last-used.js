@@ -15,14 +15,8 @@
 // is a line shown in a capture's reader). So the panel's order is the switcher's
 // without its marks, the focused view's window or capture first (the current tile).
 //
-// Its one import is the pure tile-grid.js, so `node --test` loads it.
-//
-// Item 233: the page arithmetic (pageCount … dotsPanScroll, slideIntent) lives in
-// tile-grid.js now, shared by every paged surface; re-exported here under the old names.
-export {
-  pageCount, clampPage, liveRange, tileBox, pageAt, DOTS_TRAVEL, dotsPanGain, dotsPanScroll,
-  FLICK_PX, FLICK_MS, TAP_PX, slideIntent,
-} from './tile-grid.js';
+// Pure (no imports), so `node --test` loads it. The page arithmetic (pageCount …
+// dotsPanScroll, slideIntent) is tile-grid.js's, shared by every paged surface (item 233).
 
 // Tiles per page: the user asked for "the last 6 windows", more by panning.
 export const PAGE_SIZE = 6;

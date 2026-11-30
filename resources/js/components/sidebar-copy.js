@@ -27,7 +27,7 @@ import { copyBuffers } from '../copy-buffer-store.js';
 import { settings } from '../settings-registry.js';
 import { CLIP_MIN, CLIP_MAX } from '../settings/sidebar.js';
 import { previewText, entryMeta, PREVIEW_CHARS } from '../copy-buffers.js';
-import { HOLD_MS, TAP_SLOP_PX } from '../tap-hover.js';
+import { HOLD_MS, TAP_SLOP_PX } from '../tile-grid.js';
 import { KIND, clipItem, markItem } from '../view-item.js';
 import { markGroups } from '../mark-groups.js';
 import { CAPTURES_TITLE, capturesEmpty } from '../sidebar-sections.js';

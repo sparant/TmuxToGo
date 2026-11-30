@@ -2,7 +2,7 @@
 //
 // A double tap is two taps of ONE finger, the second starting within DOUBLE_TAP_MS of the
 // first one's lift and within DOUBLE_TAP_PX of where it landed, on the same item, with no
-// hold (HOLD_MS, tap-hover.js) and no drag (TAP_SLOP_PX) in either. Nothing here delays a
+// hold (HOLD_MS, tile-grid.js: the one hold time) and no drag (TAP_SLOP_PX) in either. Nothing here delays a
 // tap: the first tap does what it always did, at once, and the helper only watches; the
 // second one calls `run`. It never calls preventDefault, so it changes nothing about how
 // the taps are handled by anyone else; listen AFTER the owner of the touch (the sidebar's TapItems, tile-grid-view.js) so
@@ -15,7 +15,7 @@
 // The state machine (DoubleTapTracker) is pure, so `node --test` loads it
 // (test/double-tap.test.mjs).
 
-import { HOLD_MS, TAP_SLOP_PX } from './tap-hover.js';
+import { HOLD_MS, TAP_SLOP_PX } from './tile-grid.js';
 
 export const DOUBLE_TAP_MS = 300;
 export const DOUBLE_TAP_PX = 20;

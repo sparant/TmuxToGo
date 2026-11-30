@@ -58,9 +58,9 @@
 import { html, css } from 'lit';
 import { WebtmuxPip } from './pip-overlay.js';
 import { BAR } from '../preview-slots.js';
-import { surfaceSettings } from '../tile-grid.js';
+import { surfaceSettings, liveRange } from '../tile-grid.js';
 import {
-  isCaptureStop, captureTileRows, PAGE_SIZE, HOLD_MS, liveRange, mayReorder, orderSig,
+  isCaptureStop, captureTileRows, PAGE_SIZE, HOLD_MS, mayReorder, orderSig,
 } from '../last-used.js';
 
 const XTERM_CSS = new URL('../../vendor/xterm.css', import.meta.url).href;

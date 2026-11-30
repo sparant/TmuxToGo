@@ -139,7 +139,7 @@ export class HoverPreview {
   // engaged, later calls switch instantly. `session` is the logical session the
   // target belongs to (a linked window can be reached through several). `source`
   // names the surface pointing (preview-glow.js SOURCE). `immediate` skips the first
-  // pause: a recents tab TAPPED to preview it (tap-hover.js) — a finger that has
+  // pause: a recents tab HELD to preview it (tile-grid-view.js) — a finger that has
   // already chosen is not sweeping past anything.
   enter(windowId, session = '', unit = null, source = '', { immediate = false } = {}) {
     if (!windowId) return;

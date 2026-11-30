@@ -7,22 +7,22 @@
 // (test/tile-grid.test.mjs). The DOM half is tile-grid-view.js (TileGridView), which a
 // surface attaches to its container with a settings object and a small adapter.
 //
-// What lives here (each part says which old module it came from; those modules re-export
-// from here until item 233's phase 9 deletes the copies):
+// What lives here (each part says which old module it came from; those copies are gone,
+// item 233 phase 9; test/tile-grid-one-module.test.mjs keeps it so):
 //
 //   • the grid shape: Exposé's adaptive N×N and its keyboard-up rule (expose-density.js),
 //     the best-aspect fit for a fixed count (panel-region.js tileGrid), the Pinned grid's
-//     fixed cells and MIN_TILE_H row cut (pinned-grid.js) — and pageGrid(), which folds
+//     fixed cells and MIN_TILE_H row cut (pinned-grid.js, gone) — and pageGrid(), which folds
 //     them into one call that also takes the flow axis, the dots and a header band;
 //   • the flow: flowAxis() — along the container's LONG side (user, 2026-11-29, Q1);
 //   • pages: the page arithmetic (last-used.js pageCount … dotsPanScroll), paginate()
-//     with a section's header repeated at the top of every page it reaches, pageKeeping;
+//     with a section's header repeated at the top of every page it reaches, pageKeepingIn;
 //   • the dots: dotsModel / dotAt, and the dots-drag pan (dotsPanGain / dotsPanScroll);
 //   • the press: Gesture — tap / hold / scrub / pan, ONE hold time (300 ms, Q3), the
 //     still-hold-then-lift rule per surface kind, tap modes (select, arm then confirm),
 //     the optional flick (Q6) — and EdgeStep, the item-222 edge rule (enter the zone at
 //     either end of the flow axis: one page; leave and re-enter for another; no timers)
-//     used by the scrub and by a drag alike (tile-scrub.js, tap-hover.js);
+//     used by the scrub and by a drag alike (tile-scrub.js, tap-hover.js, hold-scrub.js);
 //   • the keyboard: cursorMove() — arrows through the pages, PageUp/PageDown, Home/End;
 //   • the per-surface defaults (SURFACES) from the plan's settings table and the user's
 //     answers (Q1–Q7, 2026-11-29).
@@ -43,10 +43,6 @@ export const HOLD_MS = 300;
 // THE LIFT RULE (user, 2026-11-16): a scrub only looks; lifting ends the look. true would
 // make a lift over a tile at the end of a scrub select it.
 export const LIFT_SELECTS = false;
-
-// Old names (tile-scrub.js).
-export const SCRUB_SLOP_PX = SLOP_PX;
-export const SCRUB_HOLD_MS = HOLD_MS;
 
 // EDGE PAGE STEP (item 222). The zone is a fraction of a tile, clamped to a pixel range.
 export const EDGE_ZONE_TILE_FRACTION = 0.4;
@@ -97,16 +93,6 @@ export function tileTouchAction(axis) {
   if (axis === 'x') return 'pan-x';
   if (axis === 'y') return 'pan-y';
   return 'none';
-}
-
-// What lifting the finger does on a TILE surface (tile-scrub.js's rule):
-//   { kind: 'tap', id }  not a scrub: select `id` ('' = nothing; the look ends);
-//   { kind: 'select', id }  liftSelects and over a tile;
-//   { kind: 'restore' }  end the look.
-export function liftAction({ scrubbing, overId = '', liftSelects = LIFT_SELECTS }) {
-  if (!scrubbing) return { kind: 'tap', id: overId || '' };
-  if (overId && liftSelects) return { kind: 'select', id: overId };
-  return { kind: 'restore' };
 }
 
 // ---- edge step: a state, not a timer ---------------------------------------------------
@@ -204,7 +190,7 @@ export class Gesture {
     this.liftSelects = liftSelects;
     this.flick = !!flick;
     this.state = 'idle';
-    this.zone = '';           // kept in step with the EdgeStep (tile-scrub.js callers read it)
+    this.zone = '';           // kept in step with the EdgeStep
     this.moved = false;       // been past the slop at some point
     this.held = false;        // became a scrub by the hold (not by moving)
     this.armedId = '';        // the armed / kept item between touches
@@ -348,48 +334,16 @@ export class Gesture {
   end() { this.state = 'idle'; this.zone = ''; this._edge.reset(); }
 }
 
-// The old name: tile-scrub.js's machine is this one with the tile defaults.
-export { Gesture as TileScrub };
-
 // =========================================================================================
-// Lists' tap rules (tap-hover.js): the recents strip and the Windows sidebar
+// Lists' tap rules: the Windows sidebar's items (and the recents strip's, all select)
 // =========================================================================================
 
 export const TAP_SLOP_PX = SLOP_PX;
-export const TAP_MAX_MS = 600;
-
-export function isTap({ dx = 0, dy = 0, ms = 0, scrolled = 0, fingers = 1 } = {}) {
-  if (fingers !== 1) return false;
-  if (Math.abs(dx) > TAP_SLOP_PX || Math.abs(dy) > TAP_SLOP_PX) return false;
-  if (Math.abs(scrolled) >= 1) return false;
-  return ms <= TAP_MAX_MS;
-}
-
-export function stripTapAction({ current = '', tab = '', more = false } = {}) {
-  if (more) return current ? 'cancel-pass' : 'pass';
-  if (tab) return tab === current ? 'commit' : 'hover';
-  return current ? 'cancel' : 'pass';
-}
 
 export function outsideAction({ current = '', pointerType = '', isPrimary = true, more = false } = {}) {
   if (!current) return 'pass';
   if (more || pointerType !== 'touch' || !isPrimary) return 'cancel-pass';
   return 'cancel';
-}
-
-// 'move' | 'hold' | 'tap'. `holdMs`: the surface's hold time (HOLD_MS by default; the
-// strip and the sidebar keep their own until they move onto TileGridView).
-export function classifyPress({ dx = 0, dy = 0, ms = 0, scrolled = 0, fingers = 1, holdMs = HOLD_MS } = {}) {
-  if (fingers !== 1) return 'move';
-  if (Math.abs(dx) > TAP_SLOP_PX || Math.abs(dy) > TAP_SLOP_PX) return 'move';
-  if (Math.abs(scrolled) >= 1) return 'move';
-  return ms >= holdMs ? 'hold' : 'tap';
-}
-
-export function selectTapAction({ current = '', tab = '', more = false } = {}) {
-  if (more) return current ? 'cancel-pass' : 'pass';
-  if (tab) return 'commit';
-  return current ? 'cancel' : 'pass';
 }
 
 // Which sidebar items a tap selects at once: window rows ('w'), session tabs ('s'),
@@ -399,7 +353,7 @@ export function selectsOnTap(key = '') {
 }
 
 // =========================================================================================
-// DOM-shaped helpers that touch only what they are given (hold-scrub.js)
+// A DOM-shaped helper that touches only what it is given
 // =========================================================================================
 
 /** The path from `el` up through its ancestors, crossing shadow roots. */
@@ -407,18 +361,6 @@ export function pathFrom(el) {
   const out = [];
   for (let n = el; n; n = n.parentNode || n.host) out.push(n);
   return out;
-}
-
-/** The nearest ancestor of `el` that scrolls along `axis` ('x' | 'y'), or null. */
-export function scrollParent(el, axis = 'y', win = globalThis.window) {
-  for (let n = el?.parentNode || el?.host; n; n = n.parentNode || n.host) {
-    if (n.nodeType !== 1) continue;
-    const over = axis === 'y' ? n.scrollHeight - n.clientHeight : n.scrollWidth - n.clientWidth;
-    if (over <= 1) continue;
-    const ov = win?.getComputedStyle?.(n)?.[axis === 'y' ? 'overflowY' : 'overflowX'];
-    if (ov === 'auto' || ov === 'scroll') return n;
-  }
-  return null;
 }
 
 // =========================================================================================
@@ -559,24 +501,13 @@ export function dotsPanScroll({ startScroll = 0, dx = 0, pageW, n, stripW, size 
 }
 
 // =========================================================================================
-// The Pinned grid (pinned-grid.js): fixed cells, MIN_TILE_H row cut
+// The Pinned grid's numbers: fixed cells, the MIN_TILE_H row cut
 // =========================================================================================
 
 export const GAP = 8;
 export const PAD = 8;
 export const DOTS_H = 28;
 export const MIN_TILE_H = 72;
-
-export function pinnedShape(box = {}) {
-  const { cols, rows } = gridShape(3, box);
-  return { cols, rows, size: cols * rows };
-}
-
-// The page that keeps the tile that was first on the shown page in view after a re-grid.
-export function pageKeeping(page, oldSize, newSize, n) {
-  const first = Math.max(0, Math.floor(Number(page) || 0)) * Math.max(1, oldSize || 1);
-  return clampPage(Math.floor(first / Math.max(1, newSize || 1)), n, Math.max(1, newSize || 1));
-}
 
 // =========================================================================================
 // The flow, the page grid, pagination
@@ -806,7 +737,7 @@ export function pageOf(pages, id) {
 }
 
 // After a re-grid (a rotation, a resize, a new frame from the app): the new page that
-// keeps the tile first on the old shown page in view (the old pageKeeping, for sections).
+// keeps the tile first on the old shown page in view.
 export function pageKeepingIn(oldPages, page, newPages) {
   const first = pageTiles(oldPages, page)[0];
   const i = first ? pageOf(newPages, first.id) : -1;

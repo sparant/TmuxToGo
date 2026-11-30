@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TileGridView, TILE_GRID_CSS_TEXT } from '../resources/js/tile-grid-view.js';
 import { surfaceSettings, HOLD_MS } from '../resources/js/tile-grid.js';
-import { selectsOnTap } from '../resources/js/tap-hover.js';
+import { selectsOnTap } from '../resources/js/tile-grid.js';
 
 // ---- a fake DOM ------------------------------------------------------------------
 class ClassList {
@@ -601,4 +601,55 @@ test('view: the recents strip — pages of tabs in DOM order, dots only while it
   assert.equal(parseFloat(l.v.cell('t0').style.left), 92 + 4, 'the first tab clear of the lead');
   assert.equal(l.v.tileAt(92 + 10, 20), 't0');
   assert.equal(l.v._edgeRect().left, 92);
+});
+
+test('TapItems (holdLift restore: the corner tiles): a press starts the look, a tap selects, a hold or a slide scrubs, the lift ends it', async () => {
+  const { TapItems } = await import('../resources/js/tile-grid-view.js');
+  const win = new Listeners();
+  let now = 0;
+  const timers = [];
+  const log = [];
+  const tiles = { a: { k: 'a' }, b: { k: 'b' } };
+  const at = (x) => (x < 100 ? 'a' : x < 200 ? 'b' : '');
+  const root = new Listeners();
+  const t = new TapItems({
+    item: (path) => { const n = path.find((x) => x && tiles[x.k]); return n ? { key: n.k, el: n } : null; },
+    control: (path) => path.includes('ctl'),
+    tileAt: (x) => at(x),
+    preview: { enter: (k, how) => log.push(['enter', k, how.press ? 'press' : 'scrub']), leave: () => log.push(['leave']), cancel: () => log.push(['cancel']) },
+    select: (k) => log.push(['select', k]),
+    pressing: (on) => log.push(['pressing', on]),
+    over: (k) => log.push(['over', k]),
+  }, { holdLift: 'restore' }, {
+    win, now: () => now,
+    setTimeout: (f, ms) => { const x = { f, at: now + ms, on: true }; timers.push(x); return x; },
+    clearTimeout: (x) => { if (x) x.on = false; },
+    cancelTapTail: () => log.push(['tail']),
+    spendTouch: () => {},
+  });
+  t.attach(root);
+  const advance = (ms) => { now += ms; for (const x of timers) if (x.on && x.at <= now) { x.on = false; x.f(); } };
+  const down = (path, x = 50) => root.dispatch('pointerdown', { pointerType: 'touch', isPrimary: true, pointerId: 1, clientX: x, clientY: 10, composedPath: () => path });
+  const move = (x) => win.dispatch('pointermove', { pointerId: 1, clientX: x, clientY: 10 });
+  const up = (x = 50) => win.dispatch('pointerup', { pointerId: 1, clientX: x, clientY: 10 });
+
+  down([tiles.a]); up();
+  assert.deepEqual(log, [['pressing', true], ['enter', 'a', 'press'], ['pressing', false], ['select', 'a'], ['tail']]);
+  log.length = 0;
+  down([tiles.a]); advance(HOLD_MS);
+  assert.equal(t.pressing.scrubbing, true);
+  move(150); up(150);
+  assert.deepEqual(log.filter((x) => x[0] !== 'pressing'), [
+    ['enter', 'a', 'press'], ['over', 'a'], ['enter', 'a', 'scrub'], ['over', 'b'], ['enter', 'b', 'scrub'], ['over', ''], ['tail'], ['cancel'],
+  ], 'the hold scrubs, the slide follows, the lift ends the look and selects nothing');
+  log.length = 0;
+  down([tiles.a]); move(50); move(150);   // a slide (no pan axis) scrubs at once
+  assert.equal(t.pressing.scrubbing, true);
+  up(150);
+  assert.equal(log.some((x) => x[0] === 'select'), false);
+  log.length = 0;
+  down(['ctl', tiles.a]);
+  assert.deepEqual(log, [], 'a tile\'s own control keeps its tap');
+  down([tiles.a]); up(300);
+  assert.deepEqual(log.slice(-2), [['pressing', false], ['cancel']], 'a tap lifted off every tile only ends the look');
 });

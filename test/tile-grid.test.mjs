@@ -9,15 +9,8 @@ import {
   flowAxis, pageGrid, paginate, flatSections, pageTiles, pageOf, pageKeepingIn, liveIds,
   Gesture, EdgeStep, HOLD_MS, SLOP_PX, flickIntent, cursorMove, dotsModel, dotAt, wheelPan,
   SURFACES, surfaceSettings, DOTS_BAND, HEADER_H, MIN_TILE_H, tileBox, pageAt, tileGrid,
-  gridShape, classifyPress, listExtent,
+  gridShape, listExtent, selectsOnTap, slideIntent,
 } from '../resources/js/tile-grid.js';
-import { pinnedGrid } from '../resources/js/pinned-grid.js';
-import * as tileScrub from '../resources/js/tile-scrub.js';
-import * as tapHover from '../resources/js/tap-hover.js';
-import * as lastUsed from '../resources/js/last-used.js';
-import * as expose from '../resources/js/expose-density.js';
-import * as region from '../resources/js/panel-region.js';
-import * as holdScrub from '../resources/js/hold-scrub.js';
 
 // The audit's pose boxes (plan-artifacts/tile-grid-233/audit.md): the surface's box and
 // the window it is in.
@@ -51,14 +44,6 @@ test('flowAxis: a set flow wins; a tie or an unmeasured box goes by role', () =>
 });
 
 // ---- the page grid ----------------------------------------------------------------
-
-test('pageGrid adaptive with dots under reproduces pinnedGrid in every pose', () => {
-  for (const [name, b] of Object.entries(POSES)) {
-    const g = pageGrid({ flow: 'x', shape: 'adaptive' }, b);
-    const p = pinnedGrid(b);
-    for (const k of ['cols', 'rows', 'size', 'tileW', 'tileH', 'pageW', 'pageH', 'gap', 'pad']) assert.equal(g[k], p[k], `${name} ${k}`);
-  }
-});
 
 test('pageGrid adaptive: the shape is Exposé\'s by the area, the cells fixed', () => {
   assert.deepEqual([pageGrid({}, POSES.closed).cols, pageGrid({}, POSES.closed).rows], [2, 2]);
@@ -267,8 +252,6 @@ test('Gesture: one hold time (300 ms) and slop', () => {
   assert.equal(g.hold(299), false);
   assert.equal(g.hold(300), true);
   assert.equal(g.scrubbing, true);
-  assert.equal(classifyPress({ ms: 300 }), 'hold');
-  assert.equal(tapHover.classifyPress({ ms: 300 }), 'tap', 'the strip keeps 450 until it moves onto the module');
 });
 
 test('Gesture tap modes: select, arm-confirm, select-or-arm per item', () => {
@@ -291,7 +274,7 @@ test('Gesture tap modes: select, arm-confirm, select-or-arm per item', () => {
   a.down(0, 0, 400);
   assert.deepEqual(a.lift('', 410), { kind: 'disarm' });
 
-  const m = new Gesture({ tap: 'select-or-arm', selectsOnTap: tapHover.selectsOnTap });
+  const m = new Gesture({ tap: 'select-or-arm', selectsOnTap });
   m.down(0, 0, 0);
   assert.deepEqual(m.lift('w\n@1', 10), { kind: 'select', id: 'w\n@1' });
   m.down(0, 0, 100);
@@ -302,7 +285,7 @@ test('Gesture still hold then lift: tiles end the look (restore), lists keep it 
   const tiles = new Gesture({ holdLift: 'restore' });
   tiles.down(0, 0, 0); tiles.hold(300);
   assert.deepEqual(tiles.lift('@1', 400), { kind: 'restore' });
-  const list = new Gesture({ holdLift: 'keep', tap: 'select-or-arm', selectsOnTap: tapHover.selectsOnTap });
+  const list = new Gesture({ holdLift: 'keep', tap: 'select-or-arm', selectsOnTap });
   list.down(0, 0, 0); list.hold(300);
   assert.deepEqual(list.lift('w\n@1', 400), { kind: 'keep', id: 'w\n@1' });
   assert.equal(list.armed, 'w\n@1');
@@ -347,7 +330,7 @@ test('Gesture flick: a fast slide along the flow axis turns a page (Q6), when on
   off.down(200, 100, 0); off.move(140, 102);
   assert.deepEqual(off.lift('@2', 100, 140, 102), { kind: 'restore' });
   assert.equal(flickIntent({ dx: 0, dy: -60, ms: 100, axis: 'y' }), 'page-next');
-  assert.equal(lastUsed.slideIntent({ dx: -60, dy: 0, ms: 100 }), 'page-next');
+  assert.equal(slideIntent({ dx: -60, dy: 0, ms: 100 }), 'page-next');
 });
 
 // The edge step on both axes: a scroller 400 px long, pages of 400, 1600 of content.
@@ -459,30 +442,12 @@ test('SURFACES: the plan\'s table with the user\'s answers', () => {
   assert.equal(HEADER_H, 28);
 });
 
-// ---- the old modules re-export the same functions --------------------------
-
-test('the old modules re-export tile-grid.js (one copy of each rule)', async () => {
-  const tg = await import('../resources/js/tile-grid.js');
-  assert.equal(tileScrub.TileScrub, tg.Gesture);
-  assert.equal(tileScrub.edgeZoneAt, tg.edgeZoneAt);
-  assert.equal(tileScrub.liftAction, tg.liftAction);
-  assert.equal(tapHover.selectsOnTap, tg.selectsOnTap);
-  assert.equal(tapHover.isTap, tg.isTap);
-  assert.equal(lastUsed.pageCount, tg.pageCount);
-  assert.equal(lastUsed.dotsPanScroll, tg.dotsPanScroll);
-  assert.equal(expose.gridShape, tg.gridShape);
-  assert.equal(expose.keyboardCover, tg.keyboardCover);
-  assert.equal(region.tileGrid, tg.tileGrid);
-  assert.equal(holdScrub.pathFrom, tg.pathFrom);
-  assert.equal(holdScrub.scrollParent, tg.scrollParent);
-});
-
 test('Gesture edgeAxis: a flick surface (axis \'\') still steps pages at the edge', () => {
   const g = new Gesture({ axis: '', edgeAxis: 'y', flick: true });
   g.down(200, 200, 0);
   assert.equal(g.move(200, 260), true, 'no native pan: the move scrubs at once');
   assert.deepEqual(g.edge(395, BOX), { kind: 'page', dir: 1, by: 400 });
-  assert.equal(new tileScrub.TileScrub({ axis: '' }).edgeAxis, '', 'TileScrub: edge axis = pan axis');
+  assert.equal(new Gesture({ axis: '' }).edgeAxis, '', 'no edgeAxis: the edge axis is the pan axis');
 });
 
 // ---- the Windows sidebar's list (phase 7) -----------------------------------------

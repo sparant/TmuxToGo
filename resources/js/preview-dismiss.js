@@ -4,7 +4,7 @@
 // The report (iPhone app, 2026-11-17): "tapping on the pinned can preview. tapping not
 // on a thumbnail should dismiss the preview". A preview (hover-preview.js: a window's
 // screen borrowed into a terminal region) is a pointer's thing — a mouse that rests on
-// a tile, or a finger scrubbing the tiles, which ends it on lift (tile-scrub.js). On a
+// a tile, or a finger scrubbing the tiles, which ends it on lift (tile-grid.js Gesture). On a
 // touch screen nothing should be left showing once the finger is up, but WebKit makes
 // that hard to guarantee: after a tap it sends the compat mouse events (mouseenter
 // among them) and then leaves `:hover` on the tapped element, so no mouseleave comes
@@ -23,7 +23,7 @@
 //     showing ANOTHER window's screen, so whatever the finger was aimed at is not
 //     what the terminal really has there;
 //   • a preview a recents tab or a sidebar item opened by a TAP is that surface's own
-//     (tap-hover.js, the tile grid's press rules); for the strip: a
+//     (the tile grid's press rules, tile-grid-view.js); for the strip: a
 //     tap on its tab commits it, a tap on another tab moves it, and the strip ends it
 //     on a tap elsewhere with this same spendTouch;
 //   • Escape ends a preview too (split-manager.js keydown, unchanged);
@@ -73,7 +73,7 @@ export function onThumbnail(path) {
  *  or 'pass' (let it through untouched). */
 export function dismissAction({ pointerType = '', isPrimary = true, showing = false, thumb = false, owned = false } = {}) {
   if (pointerType !== 'touch' || !isPrimary) return 'pass';
-  // A preview the recents strip opened by a tap (tap-hover.js) is the strip's to end:
+  // A preview the recents strip opened by a hold (tile-grid-view.js) is the strip's to end:
   // a second tap on its tab commits it, and the strip spends a tap elsewhere itself.
   if (owned) return 'pass';
   if (!showing || thumb) return 'pass';
