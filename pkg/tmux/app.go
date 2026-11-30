@@ -74,7 +74,6 @@ func (c *Controller) probeNow() *AppProbe {
 	defer c.appMu.Unlock()
 	if c.appProbe == nil {
 		c.appProbe = NewAppProbe()
-		c.appProbe.probe.tmux = c.runTmux // same socket as every other command
 	}
 	return c.appProbe
 }
