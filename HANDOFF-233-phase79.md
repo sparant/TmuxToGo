@@ -143,3 +143,126 @@ covers:
   - `verify-touch-no-tips` (fixed here, see above);
   - `verify-item-menu` tile part (driver fixed here);
   - `verify-ux5`, four spinner/connection checks, not touched by this item.
+
+
+## Phase 8: the recents strip on the module (a72e82a)
+
+**Strip (`components/toolbar.js`)**
+
+- While the strip pans (a touch screen, a native host), it is a `TileGridView` on a stable
+  `.tabs-grid` (`_syncStripGrid`, after every render). Its scroller keeps the name `.tabs`
+  (`scrollerClass`), so the strip's own code and the drivers still find it.
+  - Fixed pages of tabs of one width: as many tabs of at least 104 px (`tabMin`) as fill a page.
+  - The pages snap; the browser pans them (no flick).
+  - Dots show only while the strip moves (Q2): `dots: 'moving'`, drawn over the pages' foot,
+    no band.
+  - The "⋯" is a cell after the last tab (Enter on it opens its menu).
+  - Each cell is drawn with lit `render()` from `_recentTab`; the cells stay in reading order in
+    the DOM (`domOrder`), which the strip's code and the drop line rely on.
+- The press (the grid adapter, `_stripAdapter`):
+  - a tap selects (`_stripSelect` → `_tapCommit`);
+  - a hold is the tab's hover (preview, mark, hint, × and grip: `_tapHover`), and a still lift
+    keeps it (Q3);
+  - a held finger slides it from tab to tab (`scrubNearest`), and the edge zone turns one page;
+  - the × and the "⋯" are `controlPress` (their taps are theirs); the grip is `ignorePress`
+    (its drag untouched);
+  - a press outside or Escape disarms (the grid's `_watchOutside`); the "⋯" menu disarms first.
+- The armed tab keeps its cell: its dot and badge give way to the grip and the ×
+  (`.rtab.armed`).
+- Keys on the window (arrows across pages, PageUp/PageDown, Enter, Escape clears the cursor)
+  while nothing else has them (`_stripKeysOn`: no focus, no overlay, no sidebar list in the region
+  or full screen).
+- A drag held at either end of the strip turns a page (`dragEdge` from `_onStripDragOver`).
+- The track under a host's side strip (item 118) stays: the part under the strip is kept out of
+  the pages (`_stripInset` → `box().lead / trail`), so every page lands clear of it.
+- `_revealActive` turns to the active tab's page (`reveal`) when the active tab or the width
+  changes.
+- The fitted strip of a mouse screen keeps its cap, queue and width probe. A finger there goes
+  through `TapItems` (`_taps`).
+- Gone: `_onStripTouchStart/Move/End`, `_onStripHold`, `_stripScrubTo`, `_stripScrollLoop`
+  (edgeSpeed), the `classifyPress` / `selectTapAction` use, `_armTapOutside`, `_stripTouch`,
+  `_stripDownAt`, `_onStripWheel`, the reveal-by-scroll and the `_fadeStart/_fadeEnd` states (the
+  fade classes go on the scroller). `_tapEnd` makes both bindings forget.
+
+**Module**
+
+- `tile-grid-view.js`: `scrollerClass`; `domOrder`; dots `'moving'` (on while a finger slides
+  the pages or they scroll, off once settled with no finger: a state, not a timer);
+  `box().lead / trail` (a hidden part of an x flow: pages are the width between, cells start
+  past the lead, the strip keeps room after the last page, the edge zones are the visible
+  edges); `cell(id)`.
+- `tile-grid.js`: `pageGrid` `'tabs'` takes `tabMin`; dots `'moving'` takes no band;
+  `SURFACES.recents` (above).
+
+**PENDING:** empty (every recents row gone).
+
+**Drivers changed (harness)**
+
+- `tilegrid-surfaces.js`: the strip reads its grid (`.tabs-grid .tg-scroller`, the cells' tab
+  buttons, `.tg-dot`); `goPage` and `sabotage` too.
+- `verify-tilegrid-select.js`, `verify-tilegrid-scrub.js`: start from the first page (the strip
+  opens on the page of the window you are on, often its last).
+- `verify-recents-tap.js`: `BREAK=1` cuts `_stripSelect`.
+- `verify-hold-scrub.js`: the strip's edge check says "turns a page".
+- `verify-touch-drag.js`: the pan crosses most of the strip (a page turn).
+- `verify-last-used-toggle.js`: turns to a tab's page via the grid (a `scrollIntoView` under
+  snap could land a page short).
+- `verify-touch-actions.js`: the "⋯" is inside the scroller (in its cell).
+
+**Node:** `tile-grid.test.mjs` covers `tabMin` and the recents settings;
+`tile-grid-view.test.mjs` covers the strip (pages, `domOrder`, the moving dots, lead / trail).
+
+**Runs:** the 8 tilegrid drivers on every surface (layout 43, paging 77, headers 25, select 39,
+hover 33, scrub, edge, keys: all green), and every driver that reads `.rtab` / `.tabs` (36,
+`/workspace/.runs/p8b-*`, `p8c-*`, `p8d-*`, `p8f`), green after the fixes above.
+
+## Phase 9.1: one module (663549e, f4e5fb3)
+
+- Pinned's corner boxes move onto the module: `TapItems` takes `holdLift: 'restore'` for tiles
+  the surface lays out itself (a press starts the preview's clock, a tap selects at the lift, a
+  hold or a slide across the pan axis scrubs from tile to tile, the lift ends the look;
+  `pressing` / `cancelPress` as `TileGridView`'s). `pip-overlay.js` `_cornerAdapter` replaces
+  `_scrubDown` and friends (TileScrub, the hold timer, the window listeners, the click swallow).
+- `touch-drag.js`: a finger's drag no longer auto-scrolls frame by frame (edgeSpeed and its rAF
+  loop): the edge turns one page per entry (`EdgeStep`); a tile grid steps its own pages from its
+  dragover (`dragEdge`).
+- Deleted: `tile-scrub.js`, `hold-scrub.js` (edgeSpeed, edgeScroll), `tap-hover.js` (450 ms
+  HOLD_MS, classifyPress, selectTapAction), `pinned-grid.js` and their tests; `last-used.js`'s
+  pager re-exports; in `tile-grid.js` the dead classifyPress, selectTapAction, stripTapAction,
+  isTap, liftAction, the TileScrub and SCRUB_* aliases, pinnedShape, pageKeeping, scrollParent.
+  `double-tap.js` and the clipboard's empty-slot hold use the one hold time (300 ms).
+- Both rAF edge loops are gone (tap-arm.js's in phase 7, the strip's here); the two dots renders
+  went in phases 4–5; the second section builder in phase 6.
+- `test/tile-grid-one-module.test.mjs`: no edge auto-scroll, second press machine, surface scrub
+  binding or page dots markup outside `tile-grid*.js`, checked on a fixture first (each rule
+  fires); and the old copies are gone. `tile-grid-view.test.mjs` covers the tile `TapItems`.
+- The harness README lists the eight tile-grid drivers. `make verify-assets` clean.
+- f4e5fb3 (found by the full pre-run): the header bands used #8fa3d8, which no light theme
+  maps (1.6–2:1 on the light themes, `verify-chrome-themes`, a phase-7 regression); now #8aa4cc.
+  `verify-preview-bar-resize` checks that the docked bar's tiles grow with it (they fill its
+  thickness less the dots band since phase 4), not a fixed 480 px.
+
+**Merge:** local-main 8b0b0b9 (item 240's driver updates) merged as 0497110. The
+`verify-hold-scrub.js` conflict keeps both: local-main's `measure()` (rows re-read from the top
+after each switch) and the grid adaptations.
+
+## Phase 9.2: full verify
+
+- Pre-run: all 167 drivers over the 5 persistent containers (`/workspace/.runs/p9b-*`). Four
+  failed: the two above (fixed, `p9d-*` green), `verify-terminal-stall` (green on rerun: a
+  timing flake under load) and `verify-image-paste` (expected).
+- Official: `p233-p9-1` (`/workspace/.runs/p233-p9-verify.sh`, `verify-page-slot.sh` with 166
+  drivers: every `verify-*.js` but `verify-image-paste.js`, which fails under the generic runner
+  on every branch). EXIT: see `/workspace/.runs/p233-p9-1.exit`.
+- Timing-sensitive under parallel load (green alone): `verify-hold-scrub` chromium "a quick drag
+  (no hold) still scrolls the list" and the WebKit "a hold on a row / tab" checks.
+
+## Plan ledger (for `/workspace/webtmux-ios/plan-tile-grid-233.md`; not edited here)
+
+- Tick 7.1 and 7.2 (402151c; p233-p7-1 EXIT=0).
+- Tick 8.1 and 8.2 (a72e82a; the strip drivers above green).
+- Tick 9.1 (663549e, f4e5fb3).
+- Tick 9.2 when `p233-p9-1` is EXIT=0.
+- Tick 1.x–6.x too (done per HANDOFF-233-phase6.md and the earlier handoffs, never ticked).
+- Status line: phases 0–9.2 done; 9.3 (the real iOS Safari probe) and 9.4 (land the page) are
+  the user's; 10 (app pin, trial) open.
