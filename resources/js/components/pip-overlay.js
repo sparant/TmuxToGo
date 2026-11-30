@@ -1625,7 +1625,7 @@ export class WebtmuxPip extends LitElement {
     work.setAttribute('role', 'img');
     work.addEventListener('mouseenter', () => this._tip.enter({ currentTarget: work },
       workTip(this._working.get(id) || '', this._since.get(id), this._activity.get(id))));
-    work.addEventListener('mouseleave', () => this._tileHint(tile, id));
+    work.addEventListener('mouseleave', (e) => this._tileHint(tile, id, e));
     // Time in this state, right after the dot as on the recents tab (_paintAge fills
     // it; hidden while there is no reading). Click cycles the reading, like the tab's.
     const age = document.createElement('span');
@@ -1633,7 +1633,7 @@ export class WebtmuxPip extends LitElement {
     age.hidden = true;
     age.addEventListener('mouseenter', () => this._tip.enter({ currentTarget: age },
       workBadgeTip(this._since.get(id), this._activity.get(id), undefined, this._badgeMode.get(id))));
-    age.addEventListener('mouseleave', () => this._tileHint(tile, id));
+    age.addEventListener('mouseleave', (e) => this._tileHint(tile, id, e));
     age.addEventListener('click', (e) => { e.stopPropagation(); this._cycleBadgeMode(id); });
     const idx = document.createElement('span');
     idx.className = 'idx';
@@ -1709,9 +1709,11 @@ export class WebtmuxPip extends LitElement {
 
   // The pointer came off a control inside the tile (the dot, a pin button) and is back
   // on the tile itself: say the tile's own hint again.
-  _tileHint(tile, id) {
+  // Only when the pointer is still on the tile: leaving the control and the tile at once
+  // (onto the terminal) is the tile's leave, and the grid's pointerleave comes first.
+  _tileHint(tile, id, e) {
     const w = this._win(id);
-    if (!w) { this._tip.leave(); return; }
+    if (!w || (e && !tile.contains(e.relatedTarget))) { this._tip.leave(); return; }
     this._tip.enter({ currentTarget: tile }, this._tileTip(w), tileSide(w.slot, this.edge));
   }
 
@@ -1742,7 +1744,7 @@ export class WebtmuxPip extends LitElement {
       b.textContent = glyph;
       b.setAttribute('aria-label', title);
       b.addEventListener('mouseenter', () => this._tip.enter({ currentTarget: b }, title));
-      b.addEventListener('mouseleave', () => this._tileHint(tile, w.windowId));
+      b.addEventListener('mouseleave', (e) => this._tileHint(tile, w.windowId, e));
       b.addEventListener('click', (e) => { e.stopPropagation(); this._tip.leave(); fn(); });
       ctl.appendChild(b);
       return b;
