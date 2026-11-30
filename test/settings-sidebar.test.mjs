@@ -40,7 +40,7 @@ const make = ({ store = {}, storage = {}, sidebar = {} } = {}) => {
   return { s, stateStore, st, win, sb };
 };
 
-test('the six entries: ids, kinds, scopes, options', () => {
+test('the seven entries: ids, kinds, scopes, options', () => {
   const { s } = make();
   const e = s.snapshot().entries;
   assert.deepEqual(e.map((x) => [x.id, x.kind, x.scope]), [
@@ -50,6 +50,7 @@ test('the six entries: ids, kinds, scopes, options', () => {
     ['sidebar.bottomBar', 'choice', 'device'],
     ['sidebar.newSession', 'action', 'tmux'],
     ['sidebar.clipboardEntries', 'range', 'shared'],
+    ['sidebar.captureEntries', 'range', 'shared'],
   ]);
   assert.deepEqual(e.slice(0, 4).map((x) => x.options.map((o) => o.value)),
     [['session', 'all'], ['float', 'mount'], ['pin', 'auto'], ['side', 'bottom']]);
@@ -159,4 +160,24 @@ test('Clipboard entries does not apply before the clipboard is attached', () => 
   const { s } = make();
   const e = s.snapshot().entries.find((x) => x.id === 'sidebar.clipboardEntries');
   assert.equal(e.applies, false);
+});
+
+test('Captures kept is a shared 1..50 range that asks the server for the new limit (item 231)', () => {
+  const sent = [];
+  const capRing = { size: 10, pins: new Set() };
+  const { s } = make({ sidebar: {} });
+  const e0 = s.snapshot().entries.find((x) => x.id === 'sidebar.captureEntries');
+  assert.equal(e0.applies, false, 'not before the server sent a ring');
+  const s2 = createSettings({
+    groups: [{ ...sidebarGroup, entries: () => sidebarGroup.entries({}) }],
+    deps: { manager: { sidebar: {}, capRing, setCaptureLimit(n) { sent.push(n); return true; } } },
+  });
+  const e = s2.snapshot().entries.find((x) => x.id === 'sidebar.captureEntries');
+  assert.deepEqual([e.kind, e.scope, e.min, e.max, e.step, e.value, e.applies], ['range', 'shared', 1, 50, 1, 10, true]);
+  assert.equal(s2.set('sidebar.captureEntries', 10), true);
+  assert.deepEqual(sent, [], 'the same value sends nothing');
+  assert.equal(s2.set('sidebar.captureEntries', 3), true);
+  assert.deepEqual(sent, [3]);
+  assert.equal(s2.set('sidebar.captureEntries', 0), false, 'below the range');
+  assert.equal(s2.set('sidebar.captureEntries', 51), false, 'above the range');
 });

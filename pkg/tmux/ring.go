@@ -49,6 +49,9 @@ type RingState struct {
 	Size int      `json:"size"`
 	Next int      `json:"next"` // 1-based write slot
 	Pins []string `json:"pins"` // pinned ids, in order
+	// The captures' ring (capring.go): its limit and the pinned captures' buffer names.
+	CapSize int      `json:"capSize"`
+	CapPins []string `json:"capPins"`
 }
 
 // SlotBufferName is the paste buffer of ring slot k.
@@ -88,13 +91,16 @@ func parseRingState(size, next, order string) RingState {
 	return st
 }
 
-// ringOptionsArgs is the command list that reads the three options, each followed
-// by a marker line (no option value can contain it), as the layout read does.
+// ringOptionsArgs is the command list that reads the ring's options and the
+// captures' ring's (capring.go), each followed by a marker line (no option value
+// can contain it), as the layout read does.
 func ringOptionsArgs() []string {
 	return []string{
 		"show-options", "-sqv", clipSizeOption, ";", "display-message", "-p", layoutSplit, ";",
 		"show-options", "-sqv", clipNextOption, ";", "display-message", "-p", layoutSplit, ";",
-		"show-options", "-sqv", pinOrderOption,
+		"show-options", "-sqv", pinOrderOption, ";", "display-message", "-p", layoutSplit, ";",
+		"show-options", "-sqv", capSizeOption, ";", "display-message", "-p", layoutSplit, ";",
+		"show-options", "-sqv", capPinsOption,
 	}
 }
 
@@ -105,10 +111,12 @@ func (c *Controller) ReadRing() (RingState, error) {
 		return RingState{}, err
 	}
 	parts := strings.Split(out, layoutSplit+"\n")
-	for len(parts) < 3 {
+	for len(parts) < 5 {
 		parts = append(parts, "")
 	}
-	return parseRingState(parts[0], parts[1], parts[2]), nil
+	st := parseRingState(parts[0], parts[1], parts[2])
+	parseCapRing(&st, parts[3], parts[4])
+	return st, nil
 }
 
 func (c *Controller) setOption(name, value string) error {

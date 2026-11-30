@@ -89,6 +89,7 @@ import { hostInput, deepActiveElement } from './host-input.js';
 import { ReaderView } from './reader-view.js';
 import { MarkStore, newMark } from './scrollback-marks.js';
 import { captureName, parseCaptureName, isCaptureName } from './capture-names.js';
+import { capRingOf, capRingChanged, pinAction, sizeAction, windowNeedsBump } from './capture-ring.js';
 import { PinSet, pinRegExp, MAX_PINS, activeMatchers } from './find-highlights.js';
 import {
   ACTION_DEFAULT, ACTION_PERSIST, ACTION_RESIZE, ACTION_CLEAR, actionBanner, formatBytes,
@@ -1962,6 +1963,12 @@ export class SplitManager {
     if (!host && !shelf) return null;
     const { region, head } = this._newRegion('region reader-region');
     const bufferName = restore || (writeAuthority.permitWrite ? this._newCaptureName(id, win?.name || '') : '');
+    // Making a capture is a use of its window: the captures' ring ranks by it (item 231).
+    // Recorded only when another window leads the last-used order, so a capture of the
+    // window being viewed writes nothing and the Last used history keeps its order.
+    if (bufferName && !restore && !preview && windowNeedsBump(this.captureCache?.accessed, id)) {
+      this.captureCache.markAccessed(id);
+    }
     const reader = new ReaderView({
       region,
       head,
@@ -2062,6 +2069,13 @@ export class SplitManager {
     this._capMissing = missing.slice(0, MAX_RESTORE);
     this._pumpCaptureRestore();
     this._compactCaptureNames(refs);
+    // The captures' ring (item 231, capture-ring.js): its limit and pins, owned by the server.
+    const ring = capRingOf(unit.layout.ring);
+    if (capRingChanged(this.capRing || null, ring)) {
+      this.capRing = ring;
+      this._capturesChanged();
+      try { settings.notify(); } catch { /* the registry is optional */ }
+    }
   }
 
   // Read the next missing capture back, when none is being read.
@@ -2078,6 +2092,30 @@ export class SplitManager {
   }
 
   // Delete a capture's tmux buffer (a forget). Hidden from restores meanwhile.
+  // ---- the captures' ring (item 231, capture-ring.js) -------------------------------
+
+  // Pin capture `key` ('cap:N'), or unpin it: a pinned capture never drops out of the ring.
+  // The pin is the server's (a tmux option); the row shows it once the layout says so.
+  pinCapture(key, pin = true) {
+    const r = this._captureByKey(key);
+    if (!r?.bufferName || !this.capRing) return false;
+    return this._sendCapRing(pinAction(r.bufferName, pin));
+  }
+
+  // The "Captures kept" setting: the server prunes to it at once.
+  setCaptureLimit(n) {
+    if (!this.capRing) return false;
+    return this._sendCapRing(sizeAction(n));
+  }
+
+  _sendCapRing(act) {
+    if (!writeAuthority.permitWrite) return false;
+    const unit = this.units.find((u) => u.primary && u.isConnected?.()) || this.units.find((u) => u.isConnected?.());
+    if (!unit) return false;
+    unit.sendBufferMessage('action', act);
+    return true;
+  }
+
   _deleteCaptureBuffer(name) {
     if (!name || !writeAuthority.permitWrite) return;
     const unit = this.units.find((u) => u.primary && u.isConnected?.()) || this.units.find((u) => u.isConnected?.());
@@ -2224,6 +2262,8 @@ export class SplitManager {
       open: this.readers.includes(r),
       rows: r.rowCount,
       key: r.capKey,
+      // The captures' ring (item 231): null = no ring on this server (no pin offered).
+      pinned: this.capRing && r.bufferName ? this.capRing.pins.has(r.bufferName) : null,
     }));
   }
 

@@ -39,6 +39,11 @@ type captureStorer interface {
 	ReaderRestore(name string) (tmux.ReaderShot, error)
 }
 
+// capturePruner applies the captures' ring (pkg/tmux/capring.go). Optional.
+type capturePruner interface {
+	PruneCaptures(made string) ([]string, error)
+}
+
 // handleReaderRequest serves the scrollback reader (pkg/tmux/reader.go).
 //
 // A snapshot is the same unbounded `capture-pane -S -` as a save or a find, so
@@ -143,6 +148,14 @@ func (wt *WebTTY) handleReaderRequest(payload []byte) error {
 		// A capture just kept in tmux: tell every browser's list now, not on the
 		// next poll.
 		if stored && wt.tmuxCtrl != nil {
+			// The captures' ring (item 231): the server alone prunes, as a capture is kept.
+			if p, ok := wt.tmuxCtrl.(capturePruner); ok {
+				if gone, err := p.PruneCaptures(req.Store); err != nil {
+					log.Printf("capture ring prune failed: %v", err)
+				} else if len(gone) > 0 {
+					log.Printf("capture ring: dropped %d capture(s) over the limit", len(gone))
+				}
+			}
 			_ = wt.tmuxCtrl.RefreshLayout()
 			_ = wt.SendTmuxLayout()
 		}
