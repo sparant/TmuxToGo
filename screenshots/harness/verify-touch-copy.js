@@ -213,7 +213,7 @@ async function main() {
   await clearPrompt();
 
   // …and the paste box when the clipboard cannot be read.
-  await page.evaluate(() => { navigator.clipboard.readText = () => Promise.reject(new Error('denied')); });
+  await page.evaluate(() => { navigator.clipboard.read = () => Promise.reject(new Error('denied')); navigator.clipboard.readText = () => Promise.reject(new Error('denied')); });  // read() first (image-paste.js), then readText()
   await tapSelector('webtmux-mobile-controls button.paste-btn');
   await sleep(400);
   check('a refused read opens the paste box', await page.locator('.wt-paste-box').count() === 1);

@@ -50,6 +50,17 @@ async function main() {
     httpCredentials: { username: 'wt', password: 'wt' },
   });
   fs.mkdirSync(OUT, { recursive: true });
+  await ctx.addInitScript(() => {
+    window.__tunnelDown = false;
+    const W = window.WebSocket;
+    function Gate(url, protocols) {
+      const u = window.__tunnelDown ? 'ws://127.0.0.1:9/' : url;
+      return protocols === undefined ? new W(u) : new W(u, protocols);
+    }
+    Gate.prototype = W.prototype;
+    Object.setPrototypeOf(Gate, W);
+    window.WebSocket = Gate;
+  });
   await ctx.addInitScript(require('./unfold-tools.js'));   // Recent ▾ is one of the ⋯ tools
   page = await ctx.newPage();
   page.on('pageerror', (e) => console.log('PAGE ERROR:', e.message));
@@ -262,22 +273,26 @@ async function main() {
   // Nobody interacts here, so this is the PASSIVE path: the idle probe goes out after
   // IDLE_PROBE_MS of silence and the stall deadline runs from there (see link-health.js
   // — an interaction gets an answer far sooner, which verify-link-health.js covers).
-  await sleep(17000);
-  const stall = await toolbar((el, rr) => ({
-    lost: rr.querySelector('.spin').classList.contains('lost'),
-    disconnected: el.disconnected,
-    stalled: el.stalledRegions,
-    closed: el.lostRegions,
-    open: window.webtmux.manager.units.every((u) => u.ws.readyState === WebSocket.OPEN),
-  }));
-  check('a mute-but-open connection turns the spinner red',
-    stall.lost === true && stall.stalled >= 1, JSON.stringify(stall));
-  check('…and it really was still an OPEN socket (what readyState alone misses)',
-    stall.open === true, `open=${stall.open}`);
-  const stallTip = await toolbar((el) => el._lostTip());
-  check('the stall tooltip says to reload rather than to wait',
-    /stopped answering/.test(stallTip) && /Reload/.test(stallTip) && !/keeps retrying/.test(stallTip),
-    stallTip.slice(0, 60) + '…');
+  // [AMENDED ON PURPOSE, plan-desktop-page-recovery-225] This used to read the steady RED
+  // of a mute socket "nobody retries". The page now reopens a socket that stopped answering
+  // by itself (page-recovery.js), so the red is no longer standing to be read (it stays
+  // only for an offline browser). What is checked instead: the socket was OPEN and mute,
+  // link-health judged it, and the page opened a fresh one without being asked.
+  const muteOpen = await toolbar(() => {
+    window.__muteWss = window.webtmux.manager.units.map((u) => u.ws);
+    return window.webtmux.manager.units.every((u) => u.ws.readyState === WebSocket.OPEN);
+  });
+  check('the swallowed connection really is an OPEN socket (what readyState alone misses)',
+    muteOpen === true, `open=${muteOpen}`);
+  let reopened = null;
+  for (let i = 0; i < 100 && reopened === null; i++) {
+    await sleep(500);
+    if (await toolbar(() => window.webtmux.manager.units.every((u, k) => u.ws !== window.__muteWss[k] && u.isConnected()))) reopened = i * 500;
+  }
+  check('a mute-but-open connection is judged mute and reopened by the page itself',
+    reopened !== null, reopened === null ? 'never reopened' : `${reopened} ms`);
+  const stall = await toolbar((el, rr) => ({ lost: rr.querySelector('.spin').classList.contains('lost'), stalled: el.stalledRegions }));
+  check('…and the spinner is not left red', stall.lost === false, JSON.stringify(stall));
 
   await page.reload({ waitUntil: 'domcontentloaded' });
   await sleep(4000);
@@ -287,7 +302,10 @@ async function main() {
   // ---- 4b. the closed socket -------------------------------------------------
   // Drop every region's socket from underneath the page, exactly as a dead tmux
   // (or a restarted server) would.
+  // New sockets go to a dead port while the "tunnel" is down: page recovery reopens a
+  // dropped socket at once, so without the gate the drop is over before it is read.
   await page.evaluate(() => {
+    window.__tunnelDown = true;
     const mgr = window.webtmux?.manager;
     for (const u of mgr.units) u.ws.close();
   });
@@ -326,6 +344,7 @@ async function main() {
   });
   await page.screenshot({ path: OUT + '/verify-ux5-ink-lost.png', clip: spinBox });
 
+  await page.evaluate(() => { window.__tunnelDown = false; });
   // It must clear itself when the retry loop gets back in. The server's --reconnect
   // interval is 10s by default, so this waits well past one attempt.
   await sleep(26000);

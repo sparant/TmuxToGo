@@ -122,6 +122,14 @@ async function main() {
     httpCredentials: { username: 'wt', password: 'wt' },
     permissions: ['clipboard-read', 'clipboard-write'],
   });
+  // A copy only peeks the panel when the browser REFUSED the system-clipboard write
+  // (sidebar.js, b30237b); one that lands does not (cc3370a). Headless Chromium accepts
+  // every write (writeText, and execCommand as clipboard.js's fallback), so refuse both:
+  // every copy here is then a refused one, as tmux's own yank is in desktop Safari.
+  await ctx.addInitScript(() => {
+    navigator.clipboard.writeText = () => Promise.reject(new Error('refused'));
+    document.execCommand = () => false;
+  });
   page = await ctx.newPage();
   page.on('pageerror', (e) => console.log('PAGE ERROR:', e.message));
   await page.goto(URL, { waitUntil: 'domcontentloaded' });

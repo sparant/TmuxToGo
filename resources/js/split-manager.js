@@ -3240,7 +3240,14 @@ export class SplitManager {
     const session = this.logicalSession(unit);
     const prev = unit._lastView;
     if (cur) unit._lastView = { id: cur, session };
-    if (!prev?.id || !cur || cur === prev.id || prev.session !== session) return;
+    if (!prev?.id || !cur || cur === prev.id) return;
+    // A different session is a hop that leaves its old window list behind legitimately,
+    // unless the window itself is gone from the whole server: the last window of its session
+    // died with it and the page's recovery re-attached the view before any other directory
+    // could say so (it parked on the base's current window).
+    const all = lay.allWindows || [];
+    const vanished = all.length > 0 && !all.some((w) => w.id === prev.id);
+    if (prev.session !== session && !vanished) return;
     if (unit._targetWindowId && unit._targetWindowId === cur) return;
     if ((lay.windows || []).some((w) => w.id === prev.id)) return;
     const next = this._pickWindowFor(unit, prev);
