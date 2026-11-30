@@ -43,8 +43,9 @@ const dom = (page) => page.evaluate(() => {
     tiles: [...(sr?.querySelectorAll('.grid .tile') || [])].filter(vis).length,
     askText: sr?.querySelector('.filter-ask')?.textContent || '',
     // Sorted by session (the default) the tiles are in a titled section per session (item 180).
-    heads: [...(sr?.querySelectorAll('.grid > .qgroup') || [])].map((g) => g.querySelector('.qname')?.textContent || ''),
-    loose: sr?.querySelectorAll('.grid > .tile').length || 0,
+    // The shared tile grid: a section's first header band (repeats are .tg-cont).
+    heads: [...(sr?.querySelectorAll('.grid .tg-head:not(.tg-cont)') || [])].map((h) => h.querySelector('.qname')?.textContent || ''),
+    loose: [...(sr?.querySelectorAll('.grid .tg-cell') || [])].filter((c) => !c.dataset.section).length,
     compact: !!sr?.querySelector('.backdrop.compact'),
   };
 });

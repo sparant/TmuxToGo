@@ -99,16 +99,23 @@ const look = (page) => page.evaluate(() => {
   const ex = window.splitManager.expose;
   const root = ex.renderRoot;
   const vis = (el) => { const b = el.getBoundingClientRect(); return b.width > 0 && b.height > 0; };
+  // The shared tile grid (tile-grid-view.js): a group is its first header band (not a
+  // repeat), its tiles the cells of its section key in reading order.
+  const g = root.querySelector('.grid .tg-host');
+  const at = (c) => Number(c.querySelector('.tile')?.dataset.at);
+  const cells = [...(g?.querySelectorAll('.tg-cell') || [])].sort((a, b) => at(a) - at(b));
+  const heads = [...(g?.querySelectorAll('.tg-head:not(.tg-cont)') || [])];
+  const tilesOf = (h) => cells.filter((c) => c.dataset.section === h.dataset.section).map((c) => c.querySelector('.tile')).filter(Boolean);
   return {
     open: ex.open, mode: ex.mode,
-    groups: [...root.querySelectorAll('.qgroup[data-group]')].map((g) => ({
-      id: g.dataset.group,
-      head: g.querySelector('.qhead .qname')?.textContent,
-      tiles: [...g.querySelectorAll('.tile')].map((t) => ({ text: t.textContent, id: t.dataset.window })),
+    groups: heads.filter((h) => h.dataset.group).map((h) => ({
+      id: h.dataset.group,
+      head: h.querySelector('.qname')?.textContent,
+      tiles: tilesOf(h).map((t) => ({ text: t.textContent, id: t.dataset.window })),
     })),
-    plainTiles: root.querySelectorAll('.grid > .tile').length,
+    plainTiles: cells.filter((c) => !heads.some((h) => h.dataset.section === c.dataset.section)).length,
     // Exposé sorted by session: the tiles in a titled section per session (item 180).
-    sessionTiles: root.querySelectorAll('.grid > .qgroup.session .tile').length,
+    sessionTiles: heads.filter((h) => h.classList.contains('session')).reduce((n, h) => n + tilesOf(h).length, 0),
     chips: [...root.querySelectorAll('.qchip')].map((c) => {
       const b = c.getBoundingClientRect();
       return { id: c.dataset.group, pressed: c.getAttribute('aria-pressed'), n: c.querySelector('b')?.textContent, x: b.left + b.width / 2, y: b.top + b.height / 2, vis: vis(c) };

@@ -143,10 +143,23 @@ function READ({ acc, kind }) {
   } else if (acc === 'expose') {
     host = m.expose; root = host.renderRoot;
     if (!host.open) return { ok: false };
-    tiles = [...root.querySelectorAll('.grid .tile, .qgrid .tile')];
-    heads = [...root.querySelectorAll('.qhead')];
-    secOf = (t) => t.closest('.qgroup')?.querySelector('.qhead')?.textContent.trim() || '';
-    dots = [...root.querySelectorAll('.dot')];
+    const g = root.querySelector('.grid .tg-host');
+    if (g) {
+      // The tile grid: a tile's section is its cell's; the header of that section on the
+      // tile's page is the one that must head it.
+      grid(g, (c) => c.querySelector('.tile'));
+      heads = [...g.querySelectorAll('.tg-head')];
+      secOf = (t) => {
+        const c = t.closest('.tg-cell');
+        const h = c && heads.find((e) => e.dataset.section === c.dataset.section && e.dataset.page === c.dataset.page);
+        return h ? h.textContent.trim() : (c?.dataset.section || '');
+      };
+    } else {
+      tiles = [...root.querySelectorAll('.grid .tile, .qgrid .tile')];
+      heads = [...root.querySelectorAll('.qhead')];
+      secOf = (t) => t.closest('.qgroup')?.querySelector('.qhead')?.textContent.trim() || '';
+      dots = [...root.querySelectorAll('.dot')];
+    }
   } else if (acc === 'sidebar') {
     host = m.sidebar; root = host.shadowRoot;
     tiles = [...root.querySelectorAll('.window-tabs .wrow:not(.plus-row) > .window-tab')].filter((e) => e.getBoundingClientRect().width > 0);
@@ -237,6 +250,7 @@ function helpers(page, cdp) {
         let root;
         if (acc === 'pinned') root = m.pip.shadowRoot.querySelector('.bar .tg-scroller') || m.pip.shadowRoot.querySelector('.bar.paged .pages') || m.pip.shadowRoot.querySelector('.bar .tiles[data-slot="bar"]');
         else if (acc === 'last') root = m.lastUsedPanel.shadowRoot.querySelector('.tg-scroller') || m.lastUsedPanel.shadowRoot.querySelector('.pages');
+        else if (acc === 'expose') root = m.expose.renderRoot.querySelector('.grid .tg-scroller');
         else if (acc === 'recents') root = m.toolbar.shadowRoot.querySelector('.tabs');
         if (root) return root;
         const first = acc === 'expose' ? m.expose.renderRoot.querySelector('.tile') : m.sidebar.shadowRoot.querySelector('.window-tabs .wrow:not(.plus-row) > .window-tab');
@@ -256,7 +270,7 @@ function helpers(page, cdp) {
     let tiles = [], dots = [], heads = [], scroller = null;
     if (acc === 'pinned') { root = m.pip.shadowRoot; tiles = q('.bar .tiles[data-slot="bar"] .ptile, .bar .tg-cell .ptile'); dots = q('.bar .dot, .bar .tg-dot'); scroller = root.querySelector('.bar .tg-scroller') || root.querySelector('.bar.paged .pages') || root.querySelector('.bar .tiles[data-slot="bar"]'); }
     else if (acc === 'last') { root = m.lastUsedPanel.shadowRoot; tiles = q('.ptile'); dots = q('.dot, .tg-dot'); scroller = root.querySelector('.tg-scroller') || root.querySelector('.pages'); }
-    else if (acc === 'expose') { root = m.expose.renderRoot; tiles = q('.grid .tile, .qgrid .tile'); heads = q('.qhead'); dots = q('.dot'); }
+    else if (acc === 'expose') { root = m.expose.renderRoot; tiles = q('.grid .tile, .qgrid .tile'); heads = q('.qhead'); dots = q('.dot, .tg-dot'); scroller = root.querySelector('.grid .tg-scroller'); }
     else if (acc === 'sidebar') { root = m.sidebar.shadowRoot; tiles = q('.window-tabs .wrow:not(.plus-row) > .window-tab'); heads = q('.session-tab'); dots = q('.dot'); }
     else if (acc === 'recents') { root = m.toolbar.shadowRoot; tiles = q('.rtab:not(.spare) .tab'); scroller = root.querySelector('.tabs'); dots = q('.dot'); }
     if (!scroller && tiles[0]) for (let e = tiles[0]; e; e = e.parentNode || e.host) { if (e.nodeType === 1 && /auto|scroll/.test(getComputedStyle(e).overflowY + getComputedStyle(e).overflowX) && (e.scrollHeight > e.clientHeight + 2 || e.scrollWidth > e.clientWidth + 2)) { scroller = e; break; } }

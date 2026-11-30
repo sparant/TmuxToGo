@@ -68,6 +68,20 @@ test('pageGrid adaptive: the shape is Exposé\'s by the area, the cells fixed', 
   assert.deepEqual([pageGrid({ grid: 2 }, POSES.desktop).cols, pageGrid({ grid: 2 }, POSES.desktop).rows], [2, 2]);
 });
 
+test('pageGrid adaptive: shapeBox reads the shape from another box (Exposé\'s whole overlay)', () => {
+  // The propped region less Exposé's header: the container alone reads as a small half (2×2);
+  // the overlay's box (585×421) is Exposé's 3×2, as before.
+  const inner = { width: 565, height: 367, viewWidth: 669, viewHeight: 951 };
+  assert.deepEqual([pageGrid({}, inner).cols, pageGrid({}, inner).rows], [2, 2]);
+  const g = pageGrid({}, { ...inner, shapeBox: { width: 585, height: 421 } });
+  assert.deepEqual([g.cols, g.rows], [3, 2]);
+  assert.equal(g.pageW, 565, 'the pages are the container\'s');
+  // The keyboard picked through the shape box takes no room off the pages again.
+  const kb = pageGrid({ flow: 'x' }, { ...POSES.desktop, shapeBox: { ...POSES.desktop, covered: 400 } });
+  assert.deepEqual([kb.cols, kb.rows], [3, 2]);
+  assert.ok(kb.pad * 2 + kb.rows * kb.tileH + (kb.rows - 1) * kb.gap > kb.pageH - 400, 'the whole page is used');
+});
+
 test('pageGrid: y flow puts the dots beside the pages (the width loses the band)', () => {
   const g = pageGrid({ role: 'panel' }, POSES.closed);
   assert.equal(g.axis, 'y');

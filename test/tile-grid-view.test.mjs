@@ -397,6 +397,22 @@ test('view: arrows move one cursor through the pages, the page follows; Enter se
   assert.equal(v._cells.get(v.cursor).classList.contains('tg-cursor'), true);
 });
 
+test('view: a surface that forwards its keys (keyTarget adapter, Exposé) gets no listener; navKey walks the pages', () => {
+  const h = harness({ kind: 'expose', box: { width: 585, height: 421 }, view: { width: 585, height: 852 }, over: { keyTarget: 'adapter' } });
+  const { v, host, win } = h;
+  assert.equal(host.count('keydown') + win.count('keydown'), 0, 'no key listener of its own');
+  assert.equal(host.tabIndex, -1, 'not focusable: the surface keeps the focus where it is');
+  host.dispatch('keydown', { key: 'ArrowRight', target: host });
+  assert.equal(v.cursor, '', 'keys reach it only through navKey');
+  assert.equal(v.navKey('Enter'), false, 'Enter is the surface\'s');
+  assert.equal(v.navKey('ArrowRight'), true);
+  assert.equal(v.cursor, '@0', 'the first arrow shows the cursor on the shown page');
+  assert.equal(v.navKey('PageDown'), true);
+  assert.equal(v.page, 1);
+  assert.equal(v.pages[1].items.some((it) => it.id === v.cursor), true, 'the page follows the cursor');
+  assert.deepEqual(h.log[h.log.length - 1], ['cursor', v.cursor]);
+});
+
 test('view: destroy removes every listener it added', () => {
   const h = harness();
   h.down(h.at('@0'));

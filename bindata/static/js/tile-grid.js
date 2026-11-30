@@ -675,7 +675,14 @@ export function pageGrid(settings = {}, box = {}) {
   } else {
     // 'adaptive': the shape from the box Exposé measures (the area, not the page), the
     // keyboard rule through `covered`, then rows cut to keep MIN_TILE_H.
-    const s = gridShape(settings.grid ?? 3, { width, height, viewWidth: box.viewWidth, viewHeight: box.viewHeight, covered });
+    // `shapeBox` ({ width, height, viewWidth, viewHeight, covered }): the box the shape is
+    // read from when it is not the container's — Exposé's whole overlay (its header
+    // included), which it pads clear of the keyboard itself, so the keyboard-up shape is
+    // picked without taking the keyboard's room off the pages again.
+    const sb = box.shapeBox && positive(box.shapeBox.width) && positive(box.shapeBox.height) ? box.shapeBox : null;
+    const s = gridShape(settings.grid ?? 3, sb
+      ? { viewWidth: box.viewWidth, viewHeight: box.viewHeight, ...sb }
+      : { width, height, viewWidth: box.viewWidth, viewHeight: box.viewHeight, covered });
     cols = s.cols;
     const fit = Math.floor((innerH + gap) / (minTileH + gap));
     rows = Math.max(1, Math.min(s.rows, fit));

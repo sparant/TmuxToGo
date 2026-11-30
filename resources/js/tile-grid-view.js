@@ -147,7 +147,8 @@ export class TileGridView {
     h.appendChild(this.dots);
     // Keys on the container need it focusable; keys taken on the window must not make it
     // focusable (a tap would take the focus, and the software keyboard, off the terminal).
-    if (this.settings.keys && this.settings.keyTarget !== 'window' && h.tabIndex < 0) h.tabIndex = 0;
+    // A surface that forwards its keys itself (keyTarget 'adapter': navKey) gets neither.
+    if (this.settings.keys && !['window', 'adapter'].includes(this.settings.keyTarget) && h.tabIndex < 0) h.tabIndex = 0;
   }
 
   _listen() {
@@ -165,7 +166,7 @@ export class TileGridView {
     on(this.dots, 'pointerup', (e) => this._dotsUp(e));
     on(this.dots, 'pointercancel', (e) => this._dotsUp(e));
     on(this.dots, 'click', (e) => this._dotClick(e));
-    if (this.settings.keys) on(this.settings.keyTarget === 'window' ? this.win : this.host, 'keydown', (e) => this._onKey(e));
+    if (this.settings.keys && this.settings.keyTarget !== 'adapter') on(this.settings.keyTarget === 'window' ? this.win : this.host, 'keydown', (e) => this._onKey(e));
     const RO = this.win?.ResizeObserver || globalThis.ResizeObserver;
     if (RO && !this.settings.noResizeObserver) {
       this._ro = new RO(() => this.layout());
@@ -755,19 +756,7 @@ export class TileGridView {
     if (this.adapter.keysOn && !this.adapter.keysOn()) return;
     if (!this.tiles.length) return;
     if (NAV_KEYS.has(e.key)) {
-      // The cursor walks from the shown page: with none yet, or one left on a page since
-      // scrolled away from, it starts at the shown page's first tile (an arrow first
-      // only shows it there; PageUp/PageDown turn from the shown page).
-      let cur = this.cursor;
-      if (!cur || pageOf(this.pages, cur) !== this.page) {
-        cur = pageTiles(this.pages, this.page)[0]?.id || '';
-        if (!cur) return;
-        if (e.key.startsWith('Arrow')) { e.preventDefault?.(); this.setCursor(cur); return; }
-      }
-      const r = cursorMove(e.key, cur, this.pages, this.grid);
-      if (!r.id) return;
-      e.preventDefault?.();
-      this.setCursor(r.id);
+      if (this.navKey(e.key)) e.preventDefault?.();
       return;
     }
     if (e.key === 'Enter' && this.cursor) {
@@ -779,6 +768,27 @@ export class TileGridView {
       if (this._gesture.armed) { this.disarm(); this.adapter.disarm?.(); this.adapter.preview?.cancel?.(); e.preventDefault?.(); return; }
       if (this.adapter.escape?.(e)) e.preventDefault?.();
     }
+  }
+
+  // One navigation key (arrows, PageUp/PageDown, Home/End): the cursor moves, the page
+  // follows. True when it was one. A surface with its own key handler (keyTarget
+  // 'adapter': Exposé's type-ahead and filter field) forwards these here.
+  //
+  // The cursor walks from the shown page: with none yet, or one left on a page since
+  // scrolled away from, it starts at the shown page's first tile (an arrow first only
+  // shows it there; PageUp/PageDown turn from the shown page).
+  navKey(key) {
+    if (!NAV_KEYS.has(key) || !this.tiles.length) return false;
+    let cur = this.cursor;
+    if (!cur || pageOf(this.pages, cur) !== this.page) {
+      cur = pageTiles(this.pages, this.page)[0]?.id || '';
+      if (!cur) return false;
+      if (key.startsWith('Arrow')) { this.setCursor(cur); return true; }
+    }
+    const r = cursorMove(key, cur, this.pages, this.grid);
+    if (!r.id) return false;
+    this.setCursor(r.id);
+    return true;
   }
 
   // Move the cursor (the page follows).
