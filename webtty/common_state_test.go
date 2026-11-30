@@ -44,3 +44,45 @@ func TestSetCommonStateDropsOversizeAndInvalid(t *testing.T) {
 		t.Fatalf("a blob exactly at the cap must be written: %v %v", err, c.wrote)
 	}
 }
+
+func TestSetServicesWritesItsOptionCanonically(t *testing.T) {
+	wt, err := New(&recordMaster{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &plainCtrl{}
+	wt.SetTmuxController(c)
+	if err := wt.handleTmuxMessage(TmuxSetServices, []byte(` [ {"name":"nb","port":8888,"path":"lab"} ] `)); err != nil {
+		t.Fatal(err)
+	}
+	if len(c.wrote) != 1 || c.wrote[0] != "@wt_services" {
+		t.Fatalf("wrote %v", c.wrote)
+	}
+}
+
+func TestSetServicesDropsBadLists(t *testing.T) {
+	wt, err := New(&recordMaster{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &plainCtrl{}
+	wt.SetTmuxController(c)
+	for name, p := range map[string]string{
+		"not json": `{nope`, "bad name": `[{"name":"a b","port":1}]`, "port 0": `[{"name":"a","port":0}]`,
+		"duplicate": `[{"name":"a","port":1},{"name":"a","port":2}]`, "path with space": `[{"name":"a","port":1,"path":"/x y"}]`,
+		"over the cap": `[{"name":"a","port":1,"path":"/` + strings.Repeat("a", 16*1024) + `"}]`,
+	} {
+		if err := wt.handleTmuxMessage(TmuxSetServices, []byte(p)); err != nil {
+			t.Fatalf("%s: must log and drop: %v", name, err)
+		}
+	}
+	if len(c.wrote) != 0 {
+		t.Fatalf("bad payloads were written: %v", c.wrote)
+	}
+	if got, err := validServices([]byte(`[]`)); err != nil || got != "[]" {
+		t.Fatalf("empty list: %q %v", got, err)
+	}
+	if got, _ := validServices([]byte(`[{"name":"nb","port":8888,"path":"lab"}]`)); got != `[{"name":"nb","port":8888,"path":"/lab"}]` {
+		t.Fatalf("canonical form: %q", got)
+	}
+}

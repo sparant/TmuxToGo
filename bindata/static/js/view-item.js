@@ -6,6 +6,8 @@
 //   capture  a read-only copy of a pane's scrollback (a ReaderView — scrollback-reader.js)
 //   mark     a marked line, shown in a reader of its pane (scrollback-marks.js)
 //   clip     a copy buffer (copy-buffer-store.js) — PREVIEW ONLY, never remembered
+//   service  a web service on the remote machine, forwarded by the launcher (item 106,
+//            services.js): an iframe over a pane on the desktop, else a browser tab
 //
 // Every surface that remembers "something you looked at" — the recents strip, the
 // ⌃⌥L last-viewed walk and its switcher, the Exposé, the hover preview — holds a list
@@ -30,13 +32,20 @@
 //   name     the label's long part: a window's name, a capture's title, a mark's line.
 //   windowId the window a capture or mark was taken from (absent for a window).
 //
-// Kept import-free (like recents-strip.js, mru-order.js) so `node --test` loads it.
+// STORED IDS ARE ITEM REFS (item 106, item-ref.js): a window is stored as 'tmux:@3'
+// and its capture's or mark's windowId likewise; inside the page it stays '@3'.
+// storedItem writes the ref, sanitizeItem reads either form back to the bare id.
+//
+// Kept import-light (only item-ref.js, itself import-free) so `node --test` loads it.
+
+import { toRef, fromRef } from './item-ref.js';
 
 export const KIND = Object.freeze({
   WINDOW: 'window',
   CAPTURE: 'capture',
   MARK: 'mark',
   CLIP: 'clip',
+  SERVICE: 'service',
 });
 
 // Where each kind may be remembered or shown.
@@ -68,6 +77,12 @@ export const VIEW_KINDS = Object.freeze({
     prefix: 'clip:', glyph: '⎘', noun: 'copy buffer',
     persist: false, recents: false, mru: false, expose: false, copyMode: false,
   }),
+  // A service (item 106): its id is its item ref, 'service:<name>'; shared by every
+  // browser (the list is the server's @wt_services), so it persists.
+  [KIND.SERVICE]: Object.freeze({
+    prefix: 'service:', glyph: '◍', noun: 'service',
+    persist: true, recents: true, mru: true, expose: true, copyMode: false,
+  }),
 });
 
 // A kind's traits; an unknown kind gets none of them (remembered nowhere).
@@ -83,10 +98,14 @@ export function kindOf(item) {
   return KIND.WINDOW;
 }
 
-// The kind an id names, by its prefix.
+// The kind an id names, by its prefix. A 'tmux:' ref is a window; any other
+// colon-prefixed id of a kind this page does not know (an item ref such as
+// 'service:grafana') is '' — it is not a window.
 export function kindOfId(id) {
   if (typeof id !== 'string' || !id) return '';
   for (const [kind, t] of Object.entries(VIEW_KINDS)) if (t.prefix && id.startsWith(t.prefix)) return kind;
+  if (id.startsWith('tmux:')) return KIND.WINDOW;
+  if (/^[a-z][a-z0-9_-]*:/.test(id)) return '';
   return KIND.WINDOW;
 }
 
@@ -130,6 +149,17 @@ export function clipItem(bufferId, { text = '' } = {}) {
     kind: KIND.CLIP, id: `${VIEW_KINDS.clip.prefix}${bufferId}`, session: '',
     index: VIEW_KINDS.clip.glyph, name: String(text || '').split('\n')[0] || 'copy buffer',
   };
+}
+
+// A service, by its name in @wt_services.
+export function serviceItem(name, { url = '' } = {}) {
+  return {
+    kind: KIND.SERVICE, id: `${VIEW_KINDS.service.prefix}${name}`, session: '',
+    index: VIEW_KINDS.service.glyph, name: String(name || 'service'), title: String(url || ''),
+  };
+}
+export function serviceNameOf(item) {
+  return kindOf(item) === KIND.SERVICE ? item.id.slice(VIEW_KINDS.service.prefix.length) : '';
 }
 
 // The kind's own id inside an item id: the reader's 'cap:N' key is what the copy
@@ -183,6 +213,12 @@ export function sanitizeItem(raw) {
   if (!raw || typeof raw !== 'object') return null;
   if (typeof raw.id !== 'string' || !raw.id) return null;
   const kind = kindOf(raw);
+  // A window is stored as its ref ('tmux:@3'); read it back as the bare id.
+  if (kind === KIND.WINDOW) {
+    const id = fromRef(raw.id);
+    if (!id || id.includes(':')) return null;
+    raw = { ...raw, id };
+  }
   if (!VIEW_KINDS[kind]) return null;
   // The id must carry its kind's prefix, so ids never collide across kinds.
   if (kindOfId(raw.id) !== kind) return null;
@@ -195,20 +231,21 @@ export function sanitizeItem(raw) {
   if (kind !== KIND.WINDOW) {
     out.kind = kind;
     if (out.index === undefined) out.index = kindTraits(kind).glyph;
-    out.windowId = typeof raw.windowId === 'string' ? raw.windowId : '';
+    out.windowId = typeof raw.windowId === 'string' ? (fromRef(raw.windowId) ?? raw.windowId) : '';
     if (typeof raw.title === 'string' && raw.title) out.title = raw.title;
   }
   return out;
 }
 
-// The stored form: only what sanitizeItem reads back, and no `kind` on a window, so
-// a window entry is byte-for-byte what it was before kinds existed.
+// The stored form: only what sanitizeItem reads back, and no `kind` on a window. A
+// window's id (and a capture's or mark's windowId) is written as its item ref.
 export function storedItem(item) {
   const kind = kindOf(item);
-  const out = { id: item.id, index: item.index, name: item.name, session: item.session || '' };
+  const id = kind === KIND.WINDOW ? (toRef(item.id) ?? item.id) : item.id;
+  const out = { id, index: item.index, name: item.name, session: item.session || '' };
   if (kind !== KIND.WINDOW) {
     out.kind = kind;
-    out.windowId = item.windowId || '';
+    out.windowId = item.windowId ? (toRef(item.windowId) ?? item.windowId) : '';
     if (item.title) out.title = item.title;
   }
   return out;

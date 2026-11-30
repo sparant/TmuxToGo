@@ -20,6 +20,8 @@ export const SWIPE_ORDERS = Object.freeze(['windows', 'expose', 'pinned', 'lastU
 export const normalizeSwipeOrder = (v) => (SWIPE_ORDERS.includes(v) ? v : null);
 
 const isWindowId = (id) => typeof id === 'string' && id !== '' && !id.includes(':');
+// A 'tmux:@3' item ref (item 106) is that window; other kinds stay no stop.
+const bare = (id) => (typeof id === 'string' && id.startsWith('tmux:') ? id.slice(5) : id);
 
 // An entry from any of the sources as a stop, null for one that is no window.
 //   layout windows   { id, name, index }
@@ -27,9 +29,9 @@ const isWindowId = (id) => typeof id === 'string' && id !== '' && !id.includes('
 //   Last Used        { id, session, name, kind? }                    (kind 'capture': a capture)
 //   pinned           { id, session?, name? } or a bare id
 function stop(e, session = '') {
-  if (typeof e === 'string') return isWindowId(e) ? { id: e, session, name: '' } : null;
+  if (typeof e === 'string') return isWindowId(bare(e)) ? { id: bare(e), session, name: '' } : null;
   if (!e || typeof e !== 'object' || e.item || (e.kind && e.kind !== 'window')) return null;
-  const id = e.windowId ?? e.id;
+  const id = bare(e.windowId ?? e.id);
   if (!isWindowId(id)) return null;
   const s = e.sessionName ?? e.session;
   return { id, session: typeof s === 'string' && s ? s : session, name: typeof e.name === 'string' ? e.name : '' };

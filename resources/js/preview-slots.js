@@ -19,6 +19,8 @@
 // One more thing belongs to a bar tile beyond its surface: its POSITION. The bar draws
 // its tiles in set order, so that order is the user's to arrange — see dropInBar, and
 // PREVIEW_DRAG_TYPE for the gesture that drives it.
+
+import { toRef, tmuxIdOf, parse as parseRef } from './item-ref.js';
 export const BAR = 'bar';
 export const CORNERS = ['tl', 'tr', 'bl', 'br'];
 export const SLOTS = [BAR, ...CORNERS];
@@ -250,14 +252,34 @@ export function carriesPreviewDrag(dt) {
 // count, so the honest upgrade is to reproduce what the user was LOOKING AT: a lone
 // window was a corner box at the shared `pip.corner`, and any larger set was the bar.
 // Blobs that already carry slots are just normalized.
+//
+// Each entry's windowId is stored as an item ref ('tmux:@3', item 106) and read back
+// bare; a legacy bare id reads the same. Entries of another kind (pip-overlay's
+// _persist carries them through: foreignWins) are not this page's to show.
 export function winsFromState(pip) {
-  const raw = Array.isArray(pip && pip.wins) ? pip.wins.filter((w) => w && w.windowId) : [];
+  const raw = (Array.isArray(pip && pip.wins) ? pip.wins : [])
+    .filter((w) => w && w.windowId && tmuxIdOf(w.windowId))
+    .map((w) => ({ ...w, windowId: tmuxIdOf(w.windowId) }));
   const legacy = raw.length > 0 && raw.every((w) => !w.slot);
   if (legacy && raw.length === 1) {
     const c = CORNERS.includes(pip && pip.corner) ? pip.corner : 'tr';
     return [{ ...raw[0], slot: c }];
   }
   return normalizeWins(raw);
+}
+
+// The stored form of the preview set (pip-overlay _persist): windowIds as item refs,
+// followed by the stored entries of kinds this page does not show, kept as they were.
+export function storedWins(wins, pip) {
+  const own = (wins || []).map((w) => ({
+    windowId: toRef(w.windowId) ?? w.windowId, session: w.session, index: w.index, name: w.name, slot: w.slot,
+  }));
+  return own.concat(foreignWins(pip));
+}
+
+export function foreignWins(pip) {
+  return (Array.isArray(pip && pip.wins) ? pip.wins : [])
+    .filter((w) => w && typeof w.windowId === 'string' && parseRef(w.windowId) && !tmuxIdOf(w.windowId));
 }
 
 // ---- the bar's THICKNESS (drag-resizable) -----------------------------------------

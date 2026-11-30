@@ -340,7 +340,7 @@ test('a returning view, end to end: no `at` written until the check, then the be
   const T = 1_000_000;
   tick(T);
   assert.equal(state['split@b'].at, T);
-  assert.equal(state['split@b'].primaryWindowId, '@1');
+  assert.equal(state['split@b'].primaryWindowId, 'tmux:@1');
   // Off screen for five minutes (no ticks). A took @1 meanwhile. B comes back: the
   // first tick after the gap starts the return and writes nothing.
   const back = T + 5 * 60000;
@@ -358,7 +358,7 @@ test('a returning view, end to end: no `at` written until the check, then the be
   ret.done(back + 21000);
   tick(back + 25000);
   assert.equal(state['split@b'].at, back + 25000);
-  assert.equal(state['split@b'].primaryWindowId, '@2', 'the beat claims the window it moved to, not the taken one');
+  assert.equal(state['split@b'].primaryWindowId, 'tmux:@2', 'the beat claims the window it moved to, not the taken one');
 });
 
 // ---- scope: one app instance (the primary view is never refused) ------------------
@@ -445,12 +445,12 @@ test('planViewSwap: the other view takes the window this one shows; one patch, a
   const p = planViewSwap({ state, owner: 'b', take: '@6', give: '@1', giveSession: 'dev', by: null, now: 50, n: 'x1' });
   assert.equal(p.section, 'split@b');
   assert.equal(p.takeSession, 'ops', 'this view lands in the session the other showed it in');
-  assert.deepEqual(p.patch.regions, [{ windowId: '@1', session: 'dev' }]);
+  assert.deepEqual(p.patch.regions, [{ windowId: 'tmux:@1', session: 'dev' }], 'written as an item ref');
   assert.equal(p.patch.primaryWindowId, undefined, 'its main window is left as it was');
-  assert.deepEqual(p.patch.swap, { n: 'x1', take: '@6', give: '@1', by: null, at: 50 });
+  assert.deepEqual(p.patch.swap, { n: 'x1', take: 'tmux:@6', give: 'tmux:@1', by: null, at: 50 });
   const q = planViewSwap({ state, owner: null, take: '@1', give: '@6', giveSession: 'ops', by: 'b', now: 60, n: 'x2' });
   assert.equal(q.section, 'split');
-  assert.equal(q.patch.primaryWindowId, '@6');
+  assert.equal(q.patch.primaryWindowId, 'tmux:@6');
   assert.equal(q.patch.primarySession, 'ops');
   assert.equal(q.takeSession, 'dev');
   assert.equal(planViewSwap({ state, owner: 'old', take: '@7', give: '@1' }), null, 'a view whose pages cannot follow: no trade');
@@ -512,4 +512,14 @@ test('SplitPersistence.beat: extra fields go with the heartbeat', () => {
   assert.equal(sections['split@b'].away, 0);
   assert.equal(sections['split@b'].at, 50);
   assert.equal(sectionAway(sections['split@b']), false);
+});
+
+// ---- item refs (item 106) -------------------------------------------------------
+test('windowsOf and planViewSwap read stored refs and legacy bare ids alike', () => {
+  assert.deepEqual(windowsOf({ primaryWindowId: 'tmux:@1', regions: [{ windowId: '@2' }, { windowId: 'service:g' }] }), ['@1', '@2']);
+  const state = { 'split@b': { primaryWindowId: 'tmux:@5', regions: [{ windowId: '@6', session: 'x' }], swaps: 1, at: 1 } };
+  const p = planViewSwap({ state, owner: 'b', take: '@5', give: '@1', n: 'n1', now: 1 });
+  assert.equal(p.patch.primaryWindowId, 'tmux:@1');
+  const q = planViewSwap({ state, owner: 'b', take: '@6', give: '@1', n: 'n2', now: 1 });
+  assert.deepEqual(q.patch.regions, [{ windowId: 'tmux:@1', session: null }]);
 });

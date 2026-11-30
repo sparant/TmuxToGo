@@ -59,6 +59,12 @@ export function lastUsedStops(order) {
       out.push({ id: e.id, session: '', kind: 'capture' });
       continue;
     }
+    if (e.kind === 'service' || (!e.kind && isServiceStop(e))) {
+      if (!isServiceStop(e)) continue;
+      seen.add(e.id);
+      out.push({ id: e.id, session: '', kind: 'service' });
+      continue;
+    }
     if (lastUsedWindows([e]).length) {
       seen.add(e.id);
       out.push({ id: e.id, session: typeof e.session === 'string' ? e.session : '' });
@@ -68,6 +74,10 @@ export function lastUsedStops(order) {
 }
 
 export const isCaptureStop = (e) => !!e && typeof e.id === 'string' && e.id.startsWith('cap:');
+// A service's stop (item 106): 'service:<name>'.
+export const isServiceStop = (e) => !!e && typeof e.id === 'string' && e.id.startsWith('service:');
+// A stop that is not a live window: drawn from the item's own copy, not a window capture.
+export const isItemStop = (e) => isCaptureStop(e) || isServiceStop(e);
 
 // When a capture was read, as the Captures panel says it (sidebar-copy.js renderCapture):
 // the time to the second, the date before it when not today; '' before it is read.

@@ -1,0 +1,154 @@
+// Services on the remote machine as tabs (item 106): the page's model, DOM-free.
+//
+// The launcher answers /_launcher/services ([{name, port, path, url, frameable,
+// alive}]) and /_launcher/services/detect ([{port}]); a 404 (or a network error)
+// means "no launcher", which hides the feature. Edits go to the server as a whole
+// list (TmuxSetServices) and come back through the next query.
+//
+// Import-light on purpose so `node --test` loads it.
+import { SERVICE, format, parse } from './item-ref.js';
+
+export const SERVICES_URL = '/_launcher/services';
+export const DETECT_URL = '/_launcher/services/detect';
+
+// The launcher answers /_launcher/* only with the page socket's token when it has one
+// (webtmux_launch_token from config.js): `?t=<token>`.
+export function withToken(url, token) {
+  return token ? `${url}?t=${encodeURIComponent(token)}` : url;
+}
+
+// queryServices(fetch) -> {launcher:boolean, services:[...]}. Never throws.
+export async function queryServices(fetchFn, url = SERVICES_URL) {
+  try {
+    const r = await fetchFn(url, { cache: 'no-store' });
+    if (!r.ok) return { launcher: false, services: [] };
+    const list = await r.json();
+    return { launcher: true, services: Array.isArray(list) ? list.filter(validInfo) : [] };
+  } catch {
+    return { launcher: false, services: [] };
+  }
+}
+
+export async function detectPorts(fetchFn, configured = [], url = DETECT_URL) {
+  try {
+    const r = await fetchFn(url, { cache: 'no-store' });
+    if (!r.ok) return [];
+    const have = new Set(configured.map((s) => s.port));
+    return (await r.json()).filter((p) => Number.isInteger(p?.port) && !have.has(p.port));
+  } catch {
+    return [];
+  }
+}
+
+const validInfo = (s) => s && typeof s.name === 'string' && s.name && typeof s.url === 'string';
+
+// The items a service list contributes to Recents, Pinned, Exposé, Last Used and
+// the Windows list's Services group: {ref, kind, name, alive, frameable, url}.
+export function serviceItems(services) {
+  return services.map((s) => ({
+    ref: format(SERVICE, s.name), kind: SERVICE, name: s.name,
+    alive: s.alive === true, frameable: s.frameable === true, url: s.url,
+    port: s.port, path: s.path || '',
+  }));
+}
+
+// How a service item is displayed: hosted in the app (the scene lays out a native
+// web view), else an iframe when the launcher says it can be framed, else "open"
+// in a normal browser tab at its local address.
+export function displayMode(item, { hosted = false } = {}) {
+  if (!item || !item.url) return 'unavailable';
+  if (hosted) return 'native';
+  return item.frameable ? 'iframe' : 'open';
+}
+
+// The payload for TmuxSetServices from the editable list; throws on a bad entry.
+export function editPayload(list) {
+  const seen = new Set();
+  const out = list.map((s) => {
+    const name = String(s.name ?? '').trim();
+    const port = Number(s.port);
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/.test(name)) throw new Error(`bad name: ${name}`);
+    if (seen.has(name)) throw new Error(`duplicate name: ${name}`);
+    seen.add(name);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`bad port: ${s.port}`);
+    const e = { name, port };
+    const path = String(s.path ?? '').trim();
+    if (path) e.path = path.startsWith('/') ? path : `/${path}`;
+    return e;
+  });
+  return JSON.stringify(out);
+}
+
+export const addService = (list, svc) => [...list, svc];
+export const removeService = (list, name) => list.filter((s) => s.name !== name);
+export const editService = (list, name, svc) => list.map((s) => (s.name === name ? svc : s));
+
+// Items of a mixed list that are services still configured; a stale service ref
+// (removed on another device) is dropped by the lists on the next query.
+export function liveServiceRefs(refs, services) {
+  const names = new Set(services.map((s) => s.name));
+  return refs.filter((r) => {
+    const p = parse(r);
+    return p?.kind !== SERVICE || names.has(p.id);
+  });
+}
+
+// ServicesModel: the page's one copy of the list, shared by the Services group, the
+// kind's ops in the SplitManager and the Exposé. DOM-free: `fetch` and `send` (the
+// TmuxSetServices message, 'n') are given. `launcher` stays false until the launcher
+// answers, so nothing shows in a plain browser.
+export class ServicesModel {
+  constructor({ fetch: fetchFn, token = '', send = () => false } = {}) {
+    this._fetch = fetchFn;
+    this.token = token || '';
+    this._send = send;
+    this.launcher = false;
+    this.services = [];
+    this.detected = [];
+    this.error = '';
+    this._subs = new Set();
+    this._sig = '';
+  }
+
+  subscribe(fn) { this._subs.add(fn); return () => this._subs.delete(fn); }
+  _emit() { for (const fn of this._subs) { try { fn(this); } catch (e) { /* one listener's fault */ } } }
+
+  // Ask the launcher again. Emits only when what it said changed. Returns the model.
+  async refresh() {
+    if (!this._fetch) return this;
+    // Queries overlap (the poll, an edit's re-asks): only the latest one started may land,
+    // or an answer from before an edit could replace the one after it.
+    const seq = (this._seq = (this._seq || 0) + 1);
+    const r = await queryServices(this._fetch, withToken(SERVICES_URL, this.token));
+    if (seq !== this._seq) return this;
+    const sig = JSON.stringify([r.launcher, r.services]);
+    this.launcher = r.launcher;
+    this.services = r.services;
+    if (sig !== this._sig) { this._sig = sig; this._emit(); }
+    return this;
+  }
+
+  byName(name) { return this.services.find((s) => s.name === name) || null; }
+  items() { return this.launcher ? serviceItems(this.services) : []; }
+
+  // The editable list: what @wt_services holds ({name, port, path}).
+  editable() { return this.services.map((s) => ({ name: s.name, port: s.port, path: s.path || '' })); }
+
+  // Write a whole list (TmuxSetServices). Throws on a bad entry (editPayload) before
+  // anything is sent; false when no connection could send it.
+  write(list) {
+    const payload = editPayload(list);
+    this.error = '';
+    return this._send(payload) !== false;
+  }
+  add(svc) { return this.write(addService(this.editable(), svc)); }
+  edit(name, svc) { return this.write(editService(this.editable(), name, svc)); }
+  remove(name) { return this.write(removeService(this.editable(), name)); }
+
+  async detect() {
+    if (!this._fetch) return [];
+    this.detected = await detectPorts(this._fetch, this.services, withToken(DETECT_URL, this.token));
+    this._emit();
+    return this.detected;
+  }
+}

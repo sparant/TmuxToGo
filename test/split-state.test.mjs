@@ -107,3 +107,23 @@ test('malformed entries degrade to "no saved view", never to a crash', () => {
     { windowId: '@4', session: null },   // a bad session degrades to "current session"
   ], 'each bad entry becomes an auto-pick, and a bad session never poisons a good window');
 });
+
+// ---- item refs (item 106) -------------------------------------------------------
+import { storedView as storedViewRef } from '../resources/js/split-state.js';
+
+test('a view is stored with item refs and read back bare; legacy bare ids read the same', () => {
+  const v = { regions: [{ windowId: '@3', session: 'a' }, { windowId: null, session: null }], primaryWindowId: '@1', primarySession: 'a', tree: null };
+  const st = storedViewRef(v);
+  assert.deepEqual(st.regions, [{ windowId: 'tmux:@3', session: 'a' }, { windowId: null, session: null }]);
+  assert.equal(st.primaryWindowId, 'tmux:@1');
+  const back = readSplitState(st);
+  assert.deepEqual(back.regions, v.regions);
+  assert.equal(back.primaryWindowId, '@1');
+  assert.equal(readSplitState({ primaryWindowId: '@2', regions: [{ windowId: '@4' }] }).regions[0].windowId, '@4');
+});
+
+test('a stored region naming another kind restores no window (but stays a region)', () => {
+  const back = readSplitState({ primaryWindowId: 'service:g', regions: [{ windowId: 'service:g', session: null }] });
+  assert.equal(back.primaryWindowId, null);
+  assert.deepEqual(back.regions, [{ windowId: null, session: null }]);
+});

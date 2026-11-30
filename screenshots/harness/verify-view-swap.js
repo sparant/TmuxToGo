@@ -149,6 +149,7 @@ async function storeUntil(pred, ms = 6000) {
   }
   return { ok: false, v, ms: Date.now() - t0 };
 }
+const bare = (id) => (typeof id === 'string' ? id.replace(/^tmux:/, '') : id);
 function claims(blob, now) {
   const by = new Map();
   for (const name of Object.keys(blob || {})) {
@@ -159,7 +160,8 @@ function claims(blob, now) {
     const away = Number(s.away) || 0;
     if (away > 0 && away >= at) continue;          // away: holds nothing
     if (at && now - at > STALE + 1500) continue;    // stale: holds nothing
-    const ids = [s.primaryWindowId, ...(Array.isArray(s.regions) ? s.regions.map((r) => r && r.windowId) : [])].filter(Boolean);
+    // Stored as item refs ('tmux:@N', item 106); compared bare.
+    const ids = [s.primaryWindowId, ...(Array.isArray(s.regions) ? s.regions.map((r) => r && r.windowId) : [])].filter(Boolean).map(bare);
     for (const id of new Set(ids)) by.set(id, [...(by.get(id) || []), name]);
   }
   return [...by].filter(([, names]) => names.length > 1);
@@ -215,7 +217,7 @@ async function main() {
     const sentA = (await msgs(A.page)).slice(nA).filter((m) => m.type === 'focusView');
     check(`…no focusView posted and no "Shown in another view" notice${tag}`, sentA.length === 0 && !/another view/i.test(await notice(A.page)),
       `${JSON.stringify(sentA)} "${await notice(A.page)}"`);
-    const st = await storeUntil((x) => x.split?.primaryWindowId === b.wins[0] && x['split@b2']?.primaryWindowId === a.wins[0], 4000);
+    const st = await storeUntil((x) => bare(x.split?.primaryWindowId) === b.wins[0] && bare(x['split@b2']?.primaryWindowId) === a.wins[0], 4000);
     check(`…and the store says the same${tag}`, st.ok, JSON.stringify({ A: st.v.split?.primaryWindowId, B: st.v['split@b2']?.primaryWindowId }));
 
     // swap B→A: the Last used pick
@@ -274,7 +276,7 @@ async function main() {
     mark(`round ${round}: the console moves the base session back, onto ${free.id}`);
     try { execFileSync('tmux', ['-S', SOCK, 'select-window', '-t', `${a.base}:${free.id}`]); } catch { /* checked below */ }
     await until(() => view(A.page), (x) => x.live[0] === free.id, 6000);
-    const back = await storeUntil((x) => x.split?.primaryWindowId === free.id, 8000);
+    const back = await storeUntil((x) => bare(x.split?.primaryWindowId) === free.id, 8000);
     span.to = Date.now();
     mark(`round ${round}: the store has the primary view on ${free.id} again`);
     check(`…and the store has the primary view on a window of its own again${tag}`, back.ok, `${back.ms} ms; ${back.v.split?.primaryWindowId}`);

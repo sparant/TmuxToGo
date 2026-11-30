@@ -89,13 +89,13 @@ test('a cold-cache browser cannot erase the split another browser arranged', asy
   bs.markTouched();
   assert.equal(bs.persist(view(adopted.regions, '@7', 'services')), true);
   await delay(500);
-  assert.deepEqual(tmux.state.split.regions.map((r) => r.windowId), ['@5', '@6'],
+  assert.deepEqual(tmux.state.split.regions.map((r) => r.windowId), ['tmux:@5', 'tmux:@6'],
     "B's first navigation preserves the regions it adopted");
-  assert.equal(tmux.state.split.primaryWindowId, '@7', 'and records where B actually went');
+  assert.equal(tmux.state.split.primaryWindowId, 'tmux:@7', 'and records where B actually went');
 
   // …and A sees B's navigation without losing its own regions.
   tmux.push(a);
-  assert.deepEqual(a.section('split').regions.map((r) => r.windowId), ['@5', '@6']);
+  assert.deepEqual(a.section('split').regions.map((r) => r.windowId), ['tmux:@5', 'tmux:@6']);
 });
 
 test('a browser the user HAS touched keeps its own split instead of adopting', () => {
@@ -206,7 +206,7 @@ test('mirror(): a local change still in the debounce is not reverted by a remote
   assert.equal(bs.persist(view([{ windowId: '@3', session: 's' }], '@1', 's')), true);
   tmux.push(b);
   assert.equal(bs.mirror(), null, "B keeps its own pending split, it is not 'changed' back");
-  assert.deepEqual(b.section('split').regions.map((r) => r.windowId), ['@3']);
+  assert.deepEqual(b.section('split').regions.map((r) => r.windowId), ['tmux:@3']);
 });
 
 test('mirror() is inert before restore()', () => {
@@ -232,9 +232,9 @@ test('views: a secondary view writes only its own section, and its heartbeat res
   bs.restore();
   assert.equal(bs.beat(view([{ windowId: '@3', session: 'dev' }], '@2', 'dev'), 1000, { full: true }), true);
   await delay(450);
-  assert.deepEqual(tmux.state['split@b'].primaryWindowId, '@2');
+  assert.deepEqual(tmux.state['split@b'].primaryWindowId, 'tmux:@2');
   assert.equal(tmux.state['split@b'].at, 1000);
-  assert.deepEqual(tmux.state.split.primaryWindowId, '@1', 'the shared layout is untouched');
+  assert.deepEqual(tmux.state.split.primaryWindowId, 'tmux:@1', 'the shared layout is untouched');
 
   // A writes from a blob that predates B's section (it never saw it): last writer wins
   // and B's section is gone from the server.
@@ -245,8 +245,8 @@ test('views: a secondary view writes only its own section, and its heartbeat res
   // B's next beat puts the whole view back.
   bs.beat(view([{ windowId: '@3', session: 'dev' }], '@2', 'dev'), 2000, { full: true });
   await delay(450);
-  assert.equal(tmux.state['split@b'].primaryWindowId, '@2');
-  assert.deepEqual(tmux.state['split@b'].regions, [{ windowId: '@3', session: 'dev' }]);
+  assert.equal(tmux.state['split@b'].primaryWindowId, 'tmux:@2');
+  assert.deepEqual(tmux.state['split@b'].regions, [{ windowId: 'tmux:@3', session: 'dev' }]);
   assert.equal(tmux.state.sidebar.pinned, true, 'A\'s change kept');
 
   // The shared layout's own heartbeat stamps `at` only, and changes nothing a mirror reads.
@@ -256,7 +256,7 @@ test('views: a secondary view writes only its own section, and its heartbeat res
   await delay(450);
   tmux.push(a);
   assert.equal(tmux.state.split.at, 3000);
-  assert.equal(tmux.state.split.primaryWindowId, '@1');
+  assert.equal(tmux.state.split.primaryWindowId, 'tmux:@1');
   assert.equal(as.mirror(), null, 'nothing to mirror');
   assert.ok(before);
 });

@@ -1,0 +1,97 @@
+// The services page model (resources/js/services.js). Run with: node --test test/
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as S from '../resources/js/services.js';
+
+const resp = (status, body) => async () => ({ ok: status < 400, status, json: async () => body });
+
+test('no launcher: a 404 or a network error hides the feature', async () => {
+  assert.deepEqual(await S.queryServices(resp(404)), { launcher: false, services: [] });
+  assert.deepEqual(await S.queryServices(async () => { throw new Error('x'); }), { launcher: false, services: [] });
+  assert.deepEqual(await S.detectPorts(resp(404)), []);
+});
+
+test('with a launcher: the list, junk entries dropped', async () => {
+  const r = await S.queryServices(resp(200, [{ name: 'a', url: 'http://127.0.0.1:1/', alive: true }, { nope: 1 }, null]));
+  assert.equal(r.launcher, true);
+  assert.equal(r.services.length, 1);
+  assert.deepEqual(await S.queryServices(resp(200, [])), { launcher: true, services: [] });
+});
+
+test('detect leaves out configured ports', async () => {
+  const d = await S.detectPorts(resp(200, [{ port: 3000 }, { port: 8888 }, { port: 'x' }]), [{ port: 3000 }]);
+  assert.deepEqual(d, [{ port: 8888 }]);
+});
+
+test('items and display modes', () => {
+  const [it] = S.serviceItems([{ name: 'nb', port: 8888, url: 'http://127.0.0.1:5/', alive: true, frameable: true }]);
+  assert.equal(it.ref, 'service:nb');
+  assert.equal(S.displayMode(it), 'iframe');
+  assert.equal(S.displayMode({ ...it, frameable: false }), 'open');
+  assert.equal(S.displayMode(it, { hosted: true }), 'native');
+  assert.equal(S.displayMode({ ...it, url: '' }), 'unavailable');
+});
+
+test('edit payload: canonical, validated', () => {
+  assert.equal(S.editPayload([{ name: ' nb ', port: '8888', path: 'lab' }, { name: 'g', port: 3000 }]),
+    '[{"name":"nb","port":8888,"path":"/lab"},{"name":"g","port":3000}]');
+  for (const bad of [[{ name: 'a b', port: 1 }], [{ name: 'a', port: 0 }], [{ name: 'a', port: 1.5 }],
+    [{ name: 'a', port: 1 }, { name: 'a', port: 2 }]]) assert.throws(() => S.editPayload(bad));
+  assert.equal(S.editPayload([]), '[]');
+});
+
+test('add, edit, remove; stale service refs drop', () => {
+  let l = S.addService([], { name: 'a', port: 1 });
+  l = S.editService(l, 'a', { name: 'a', port: 2 });
+  assert.equal(l[0].port, 2);
+  assert.deepEqual(S.removeService(l, 'a'), []);
+  assert.deepEqual(S.liveServiceRefs(['tmux:@1', 'service:a', 'service:gone'], [{ name: 'a' }]), ['tmux:@1', 'service:a']);
+});
+
+test('ServicesModel: token on the query, emits on change, writes whole lists with message payloads', async () => {
+  const urls = [];
+  let list = [{ name: 'nb', port: 8888, path: '/lab', url: 'http://127.0.0.1:5/lab', alive: true, frameable: true }];
+  const fetchFn = async (u) => { urls.push(u); return { ok: true, status: 200, json: async () => (u.includes('detect') ? [{ port: 8888 }, { port: 3000 }] : list) }; };
+  const sent = [];
+  const m = new S.ServicesModel({ fetch: fetchFn, token: 'a b', send: (p) => { sent.push(p); return true; } });
+  let n = 0;
+  m.subscribe(() => n++);
+  await m.refresh();
+  assert.equal(urls[0], '/_launcher/services?t=a%20b');
+  assert.equal(m.launcher, true);
+  assert.equal(n, 1);
+  await m.refresh();
+  assert.equal(n, 1, 'unchanged: no emit');
+  assert.equal(m.items()[0].ref, 'service:nb');
+  assert.equal(m.add({ name: 'web', port: 3000 }), true);
+  assert.deepEqual(JSON.parse(sent[0]), [{ name: 'nb', port: 8888, path: '/lab' }, { name: 'web', port: 3000 }]);
+  m.edit('nb', { name: 'nb', port: 9999, path: '' });
+  assert.deepEqual(JSON.parse(sent[1]), [{ name: 'nb', port: 9999 }]);
+  m.remove('nb');
+  assert.equal(sent[2], '[]');
+  assert.throws(() => m.add({ name: 'bad name', port: 1 }));
+  assert.deepEqual(await m.detect(), [{ port: 3000 }]);
+  assert.equal(urls.at(-1), '/_launcher/services/detect?t=a%20b');
+});
+
+test('ServicesModel: no launcher shows no items', async () => {
+  const m = new S.ServicesModel({ fetch: async () => ({ ok: false, status: 404, json: async () => null }) });
+  await m.refresh();
+  assert.equal(m.launcher, false);
+  assert.deepEqual(m.items(), []);
+  assert.equal(S.withToken('/x', ''), '/x');
+});
+
+test('ServicesModel: an older answer arriving after a newer one is dropped', async () => {
+  const pending = [];
+  const fetchFn = () => new Promise((res) => pending.push(res));
+  const m = new S.ServicesModel({ fetch: fetchFn });
+  const a = m.refresh();
+  const b = m.refresh();
+  const answer = (list) => ({ ok: true, status: 200, json: async () => list });
+  pending[1](answer([{ name: 'new', url: 'u' }]));
+  await b;
+  pending[0](answer([{ name: 'old', url: 'u' }]));
+  await a;
+  assert.deepEqual(m.services.map((s) => s.name), ['new']);
+});

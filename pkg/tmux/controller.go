@@ -389,6 +389,9 @@ const StateOptionDefault = "@wt_state"
 // CommonStateOption is the option holding the blob shared by all view profiles.
 const CommonStateOption = "@wt_common_state"
 
+// ServicesOption is the option holding the remote services list (item 106).
+const ServicesOption = "@wt_services"
+
 // stateOptionPrefix starts the per-profile option names (@wt_state_<key>).
 const stateOptionPrefix = "@wt_state_"
 

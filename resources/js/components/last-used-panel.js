@@ -60,7 +60,7 @@ import { WebtmuxPip } from './pip-overlay.js';
 import { BAR } from '../preview-slots.js';
 import { surfaceSettings, liveRange } from '../tile-grid.js';
 import {
-  isCaptureStop, captureTileRows, PAGE_SIZE, HOLD_MS, mayReorder, orderSig,
+  isCaptureStop, isItemStop, isServiceStop, captureTileRows, PAGE_SIZE, HOLD_MS, mayReorder, orderSig,
 } from '../last-used.js';
 
 const XTERM_CSS = new URL('../../vendor/xterm.css', import.meta.url).href;
@@ -294,7 +294,7 @@ class WebtmuxLastUsed extends WebtmuxPip {
       if (!w) { w = this._entry(e.id, e, BAR); added.push(e.id); }
       w.at = a + k;
       if (e.session) w.session = e.session;
-      if (isCaptureStop(e)) w.kind = 'capture';   // named and painted by _refreshCaptures
+      if (isItemStop(e)) w.kind = isCaptureStop(e) ? 'capture' : 'service';   // named and painted by _refreshCaptures
       return w;
     });
     const same = next.length === this._wins.length && next.every((w, i) => w === this._wins[i]);
@@ -302,7 +302,7 @@ class WebtmuxLastUsed extends WebtmuxPip {
     if (!same) this._changed();
     else this.requestUpdate();
     this._refreshCaptures();
-    const live = added.filter((id) => !isCaptureStop({ id }));
+    const live = added.filter((id) => !isItemStop({ id }));
     if (live.length) this.cache?.request(live, true);
   }
 
@@ -317,6 +317,7 @@ class WebtmuxLastUsed extends WebtmuxPip {
 
   _tileTip(w) {
     if (w?.kind === 'capture') return `${w.name || 'Capture'}\nTap to reopen this capture in the focused view`;
+    if (w?.kind === 'service') return `${w.name || 'Service'}\nTap to open this service`;
     const label = w?.label || '…';
     const title = w?.session ? `${w.session} — window ${label}` : `window ${label}`;
     return `${title}\nTap to show it in the focused view`;
@@ -339,7 +340,7 @@ class WebtmuxLastUsed extends WebtmuxPip {
     const byId = new Map(this._order.map((e) => [e.id, e]));
     for (const w of this._wins) {
       const e = byId.get(w.windowId);
-      if (!e || !isCaptureStop(e) || !this._tileEl(w.windowId)) continue;
+      if (!e || !isItemStop(e) || !this._tileEl(w.windowId)) continue;
       const named = w.name === e.name;
       if (!named) { w.name = e.name; w.index = e.index; w.label = e.name; }
       w.capAt = e.at; w.capRows = e.rows;
@@ -354,7 +355,7 @@ class WebtmuxLastUsed extends WebtmuxPip {
   // Its screen: the reader's copy as it is in view (ReaderView.thumbLines), written into
   // the tile's terminal as the Exposé draws a capture; its label the capture's name.
   _paint(id) {
-    if (!isCaptureStop({ id })) { super._paint(id); return; }
+    if (!isItemStop({ id })) { super._paint(id); return; }
     if (!this._on) return;
     const tile = this._tileEl(id);
     const w = this._win(id);
@@ -380,6 +381,8 @@ class WebtmuxLastUsed extends WebtmuxPip {
   // The reader's rows for the tile (last-used.js captureTileRows: never a blank view of
   // a capture that has ink), or its thumbLines; null before it is read.
   _captureShot(id) {
+    // A service's tile (item 106): its name, address and how it opens (SplitManager._serviceShot).
+    if (isServiceStop({ id })) return this.manager?._serviceShot?.({ id }) || null;
     const r = this.manager?._captureByKey?.(id);
     const t = r?.terminal;
     const buf = t?.buffer?.active;
@@ -418,6 +421,7 @@ class WebtmuxLastUsed extends WebtmuxPip {
   // Pointing at a capture tile previews that capture in the focused view (the Captures
   // panel's own preview, SplitManager.previewItem); a window tile the shared preview.
   _tilePreview(id, w) {
+    if (isServiceStop({ id })) return;   // a service has no preview: a tap shows it
     if (isCaptureStop({ id })) {
       this.manager?.hover?.leave?.();
       this._capPrev = id;

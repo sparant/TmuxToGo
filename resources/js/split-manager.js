@@ -66,8 +66,8 @@ import { captureStamp, captureSource } from './capture-head.js';
 import { workBadge } from './stoplight.js';
 import { buildMruOrder, pickSplitWindow, pickSessionWindow, mergeViewItems } from './mru-order.js';
 import { returnIsVisit, feedIsVisit, focusCommitsPreview, focusIsVisit } from './visit-rule.js';
-import { lastUsedWindows, lastUsedStops, captureTileName, isCaptureStop, HOST_STEP_IDLE_MS, HOST_TRANSIT_MS, HOST_AIM_MS, stepIndex, stepOrder, hostStepGate } from './last-used.js';
-import { SplitPersistence, readSplitState } from './split-state.js';
+import { lastUsedWindows, lastUsedStops, captureTileName, isCaptureStop, isServiceStop, HOST_STEP_IDLE_MS, HOST_TRANSIT_MS, HOST_AIM_MS, stepIndex, stepOrder, hostStepGate } from './last-used.js';
+import { SplitPersistence, readSplitState, storedView } from './split-state.js';
 import {
   pageViewId, pageStartWindow, viewSection, viewSession, ViewBeats, otherViewWindows, anyLiveView, prunableSections,
   pickViewStart, freeWindowCount, viewOfSection,
@@ -82,6 +82,7 @@ import {
   KIND, kindOf, kindOfId, kindTraits, remembers, windowItem, captureItem, markItem, clipItem, markIdOf, clipIdOf,
   sameItem, recencyKey, itemTitle,
 } from './view-item.js';
+import { ServiceFrames } from './service-frames.js';
 import { DEFAULT_SAVE_SCOPE, normalizeScope, isScrollback, fetchingText } from './save-scope.js';
 import { FindSession, findMatches, findScopeOf, staleAfterMs, FIND_SCOPE_SCREEN } from './scrollback-find.js';
 import { hostInput, deepActiveElement } from './host-input.js';
@@ -120,8 +121,9 @@ import { installPreviewDismiss } from './preview-dismiss.js';
 import { pointerOrigin } from './pointer-origin.js';
 import { bindDoubleTap } from './double-tap.js';
 import { normalizeSwipeOrder, swipeStops, stripStops, runFor } from './swipe-order.js';
+import { tmuxIdOf } from './item-ref.js';
 import {
-  OTHER_SECTION, INITIAL_OTHER, isSwapPick, nextOtherState, otherPlacement, keyboardInsetUp, otherStartWindow, storedOther, normalizeOtherArgs,
+  OTHER_SECTION, INITIAL_OTHER, isSwapPick, nextOtherState, otherPlacement, keyboardInsetUp, otherStartWindow, storedOther, otherSectionPatch, normalizeOtherArgs,
   closeViewCommand,
 } from './other-terminal.js';
 
@@ -185,6 +187,12 @@ export class SplitManager {
     this.expose.cache = this.captureCache;
     this.expose.manager = this;
     this.container.appendChild(this.expose);
+
+    // Services on the remote machine (item 106, service-frames.js): asked of the launcher
+    // now and every SERVICES_POLL_MS; nothing shows until it answers.
+    this.services = new ServiceFrames(this);
+    this.sidebar.services = this.services;
+    this.services.start();
 
     // The keyboard-shortcuts overlay (hidden until opened via Ctrl+Alt+K or the
     // sidebar's "Keyboard shortcuts" button — makes the hotkeys discoverable).
@@ -1631,12 +1639,7 @@ export class SplitManager {
       if (!again) { this._swapPending = null; return; }
       if (!stateStore.patchSection(again.section, again.patch)) return;
     }
-    stateStore.patchSection(this._split.sectionName, {
-      regions: v.regions.map((r) => ({ windowId: r.windowId || null, session: r.session || null })),
-      primaryWindowId: v.primaryWindowId || null,
-      primarySession: v.primarySession || null,
-      tree: v.tree ?? null,
-    });
+    stateStore.patchSection(this._split.sectionName, storedView(v));
   }
 
   // Bridge command setAway: the host's window for this page went off screen (true) or
@@ -1763,8 +1766,10 @@ export class SplitManager {
     const saved = readSplitState(stateStore.section(this._split.sectionName));
     if (saved.primaryWindowId) return { id: saved.primaryWindowId, session: saved.primarySession || '' };
     const others = otherViewWindows(stateStore.state, { self: this._split.sectionName, scope: this.viewScope });
+    // Stored as item refs ('tmux:@3', item 106) or legacy bare ids: tmux windows only, bare.
     const recents = (stateStore.section('recentTabs').windows || [])
-      .filter((e) => e && typeof e.id === 'string' && e.id.startsWith('@') && !e.kind);
+      .filter((e) => e && !e.kind && tmuxIdOf(e.id))
+      .map((e) => ({ ...e, id: tmuxIdOf(e.id) }));
     const pick = pickViewStart({ recents, accessed: this.captureCache.accessed, occupied: [...others.keys()] });
     return pick ? { id: pick.id, session: pick.session || '' } : null;
   }
@@ -2818,6 +2823,17 @@ export class SplitManager {
           showQuiet: () => {},   // preview only: never a stop on the walk
           live: (it) => copyBuffers.entries.some((e) => `${e.id}` === clipIdOf(it)),
         },
+        // A service (item 106): no hover preview; a pick shows it (service-frames.js).
+        // Until the launcher has answered, an entry is kept (not this page's to forget).
+        [KIND.SERVICE]: {
+          preview: () => {},
+          leave: () => {},
+          end: () => {},
+          previewing: () => false,
+          pick: (it) => this.services.open(it),
+          showQuiet: (it) => this.services.open(it, { quiet: true }),
+          live: (it) => !this.services.launcher || this.services.live(it),
+        },
       };
     }
     return this._ops[kindOf(item)] || null;
@@ -3516,6 +3532,7 @@ export class SplitManager {
   // or the mark it was shown for (reader.shownMark), which is then what the view is.
   _itemOf(view) {
     if (!view) return null;
+    if (view.serviceCover) return this.services.itemOf(view);
     if (this.captures.includes(view)) {
       const m = view.shownMark ? this.marks.get(view.shownMark) : null;
       if (m) return markItem(m.id, { windowId: m.windowId, title: m.title || view.title, text: m.text });
@@ -3560,6 +3577,14 @@ export class SplitManager {
     return [it, captureItem(view.id, { windowId: view.windowId, title: view.title, name: this.captureName(view) })];
   }
 
+  // A service's tile copy (Exposé, Last used): its name, address and how it opens.
+  _serviceShot(item) {
+    const s = this.services?.info(item);
+    if (!s) return null;
+    const how = this.services.mode(item) === 'iframe' ? 'opens here' : 'opens in a new tab';
+    return { cols: 40, rows: 8, lines: ['', `  ◍ ${s.name}`, '', `  ${s.url || ''}`, `  ${s.alive ? 'answering' : 'not answering'} · ${how}`] };
+  }
+
   // The Exposé's tiles for the items that are not windows: each drawn from a
   // reader's copy — a capture's rows in view, or the rows around a mark in a reader
   // that holds it; a mark no reader in this page holds shows its line alone.
@@ -3568,6 +3593,7 @@ export class SplitManager {
       const kind = kindOf(item);
       let shot = null;
       if (kind === KIND.CAPTURE) shot = this._captureByKey(item.id)?.thumbLines() || null;
+      else if (kind === KIND.SERVICE) shot = this._serviceShot(item);
       else {
         const id = markIdOf(item);
         const m = this.marks.get(id);
@@ -3595,6 +3621,8 @@ export class SplitManager {
     const out = this.captures.filter((r) => r.capturedAt || r.rowCount)
       .map((r) => captureItem(r.id, { windowId: r.windowId, title: r.title, name: this.captureName(r) }));
     for (const m of this.marks?.marks || []) out.push(markItem(m.id, { windowId: m.windowId, title: m.title, text: m.text }));
+    // Every configured service (none without a launcher): an Exposé tile and a stop.
+    out.push(...(this.services?.items() || []));
     return out;
   }
 
@@ -3622,13 +3650,23 @@ export class SplitManager {
   // durable list (persistence, the MRU walk's extra candidates, removeRecent) keeps
   // using this.recentItems, which is longer.
   visibleRecents() {
-    return visibleRecents(this.recentItems, this.previewedWindowIds(), this.recentsCap());
+    return visibleRecents(this.recentItems, this._standingDown(), this.recentsCap());
+  }
+
+  // The entries that have no tab now: what the preview shows, and service items while
+  // no launcher answers (item 106: hidden, not forgotten).
+  _standingDown() {
+    const ids = this.previewedWindowIds();
+    if (this.services?.launcher) return ids;
+    const out = new Set(ids);
+    for (const e of this.recentItems) if (kindOf(e) === KIND.SERVICE) out.add(e.id);
+    return out;
   }
 
   // The entries queued behind the tabs, nearest first. Only the toolbar's explanatory
   // text needs these; nothing renders them.
   offStripRecents() {
-    return offStripRecents(this.recentItems, this.previewedWindowIds(), this.recentsCap());
+    return offStripRecents(this.recentItems, this._standingDown(), this.recentsCap());
   }
 
   // How many tabs the strip actually draws: the user's cap, or what fits, whichever
@@ -3644,7 +3682,7 @@ export class SplitManager {
   // tabs fit, and how to rank entries by access recency.
   _recentsCapOpts() {
     return {
-      previewed: this.previewedWindowIds(),
+      previewed: this._standingDown(),
       max: this.recentsCap(),
       recency: (e) => this.captureCache.accessed.get(e.id) ?? 0,
     };
@@ -3724,7 +3762,8 @@ export class SplitManager {
     for (const map of [this.captureCache.accessed, this.captureCache.localAccessed]) {
       for (const id of [...map.keys()]) {
         const kind = kindOfId(id);
-        if (kind !== KIND.WINDOW && !this._itemLive({ id, kind })) this.captureCache.forgetAccessed(id);
+        // '' = an item kind this page does not know (item 106): not this page's to forget.
+        if (kind && kind !== KIND.WINDOW && !this._itemLive({ id, kind })) this.captureCache.forgetAccessed(id);
       }
     }
   }
@@ -5449,6 +5488,8 @@ export class SplitManager {
     if (this._isReaderPane(pane)) { this._windowIntoReaderPane(pane, id, session); return; }
     const u = pane;
     if (!u) return;
+    // A window picked into a pane showing a service closes the service's tab there.
+    if (u.serviceCover) this.services.close(u);
     // Any real navigation ends an in-progress browse. Reached from commit() this is
     // already a no-op (commit clears the preview before calling us); it matters for
     // the switchers that navigate outright — Exposé, ⌃⌥P/N, the MRU walk — which
@@ -5798,6 +5839,10 @@ export class SplitManager {
   lastUsedWindows(order = null) {
     return lastUsedStops(order || this.mruWalkOrder().order).map((e) => {
       if (isCaptureStop(e)) return this._lastUsedCapture(e.id);
+      if (isServiceStop(e)) {
+        const s = this.services?.info(e);
+        return s ? { id: e.id, session: '', kind: KIND.SERVICE, index: kindTraits(KIND.SERVICE).glyph, name: s.name } : null;
+      }
       const live = (this.focusedUnit?.layout?.windows || []).find((w) => w.id === e.id);
       const dir = (this._placements || []).find((p) => p.id === e.id && (!e.session || p.session === e.session))
         || (this._placements || []).find((p) => p.id === e.id);
@@ -5835,6 +5880,11 @@ export class SplitManager {
   selectLastUsed(id, session = '') {
     const unit = this.focusedUnit;
     if (!id || !unit) return;
+    if (isServiceStop({ id })) {
+      this.hover.cancel();
+      this.pickItem({ kind: KIND.SERVICE, id, session: '', name: id.slice('service:'.length) });
+      return;
+    }
     if (isCaptureStop({ id })) {
       const item = { kind: KIND.CAPTURE, id };
       if (!this._itemLive(item)) { this.hover.cancel(); this.lastUsedPanel?.refreshOrder?.(true); return; }
@@ -5930,6 +5980,7 @@ export class SplitManager {
   _hostKeeps(e) {
     if (!e) return false;
     if (kindOf(e) === KIND.CAPTURE || (!e.kind && isCaptureStop(e))) return this._itemLive({ kind: KIND.CAPTURE, id: e.id });
+    if (kindOf(e) === KIND.SERVICE) return !!this.services?.launcher && this._itemLive(e);
     return kindOf(e) === KIND.WINDOW && !e.id.includes(':') && !this._otherViews?.has(e.id);
   }
 
@@ -6264,7 +6315,7 @@ export class SplitManager {
   // dropping a tab in a new place must not promote or demote anything.
   reorderRecent(entry, toIndex) {
     const next = reorderVisibleRecents(this.recentItems, {
-      previewed: this.previewedWindowIds(), entry, toIndex, max: this.recentsMax,
+      previewed: this._standingDown(), entry, toIndex, max: this.recentsMax,
     });
     if (!next) return;
     this.recentItems = next;
@@ -6940,7 +6991,7 @@ export class SplitManager {
     this._other.session = session || '';
     if (same && storedOther(stateStore.section(OTHER_SECTION))?.window === id) return;
     if (this.readOnly || !stateStore.loadedOnce || this.viewId) return;
-    stateStore.patchSection(OTHER_SECTION, { window: id, session: session || '' });
+    stateStore.patchSection(OTHER_SECTION, otherSectionPatch(id, session));
   }
 
   // A layout of the other terminal: the window it shows now is the one it keeps.

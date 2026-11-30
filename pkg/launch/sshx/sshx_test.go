@@ -325,6 +325,39 @@ func TestAttemptDial(t *testing.T) {
 	}
 }
 
+// A service's forward (item 106) is a direct-tcpip channel on the attempt's
+// connection, to the remote's loopback only.
+func TestAttemptDialRemote(t *testing.T) {
+	svc := echoServer(t, "tcp", "127.0.0.1:0")
+	_, tr := fixture(t, nil)
+	ctx := ctxT(t)
+	a, err := tr.Start(ctx, launch.AttemptSpec{ForwardTo: "127.0.0.1:1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pd, ok := a.(launch.PortDialer)
+	if !ok {
+		t.Fatal("the attempt is not a launch.PortDialer")
+	}
+	c, err := pd.DialRemote(ctx, svc.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	io.WriteString(c, "svc")
+	c.(interface{ CloseWrite() error }).CloseWrite()
+	if b, err := io.ReadAll(c); err != nil || string(b) != "svc" {
+		t.Fatalf("echo = %q, %v", b, err)
+	}
+	c.Close()
+	if _, err := pd.DialRemote(ctx, "10.0.0.1:80"); err == nil {
+		t.Fatal("a channel to another machine was opened")
+	}
+	a.Kill()
+	if _, err := pd.DialRemote(ctx, svc.Addr().String()); err == nil {
+		t.Fatal("DialRemote after Kill succeeded")
+	}
+}
+
 // With no remote command, the attempt ends with the connection.
 func TestAttemptNoRemoteEndsWithConnection(t *testing.T) {
 	srv, tr := fixture(t, nil)

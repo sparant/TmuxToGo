@@ -16,7 +16,7 @@
 // nothing accumulates forever either.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pruneRecency, RECENCY_TTL_MS, RECENCY_CAP } from '../resources/js/capture-cache.js';
+import { pruneRecency, RECENCY_TTL_MS, RECENCY_CAP, readRecencySection, storedRecencyPairs } from '../resources/js/capture-cache.js';
 
 const map = (...pairs) => new Map(pairs);
 
@@ -123,4 +123,25 @@ test('a view item that is not a window is never tombstoned against the directory
   assert.equal(res.changed, false);
   assert.equal(res.accessed.get('mark:abc'), 2);
   assert.equal(res.gone.has('mark:abc'), false);
+});
+
+// ---- item refs (item 106) -------------------------------------------------------
+
+test('the recent section is stored keyed by item refs and read back by the page ids', () => {
+  const stored = storedRecencyPairs(new Map([['@3', 7], ['mark:k', 8]]));
+  assert.deepEqual(stored, [['tmux:@3', 7], ['mark:k', 8]]);
+  const back = readRecencySection({ seq: 8, windows: stored, gone: [['tmux:@3', 1000]] });
+  assert.deepEqual([...back.map], [['@3', 7], ['mark:k', 8]]);
+  assert.deepEqual([...back.gone], [['@3', 1000]]);
+});
+
+test('a legacy bare id reads as the same window; both forms collapse to the higher seq', () => {
+  const back = readRecencySection({ seq: 9, windows: [['@3', 4], ['tmux:@3', 9], ['service:g', 2], [42, 1]] });
+  assert.deepEqual([...back.map], [['@3', 9], ['service:g', 2]]);
+});
+
+test('pruneRecency leaves an item of an unknown kind alone (it is not a window)', () => {
+  const res = pruneRecency({ accessed: new Map([['service:g', 2], ['@1', 1]]), gone: new Map(), liveIds: ['@1'] });
+  assert.equal(res.accessed.get('service:g'), 2);
+  assert.equal(res.changed, false);
 });

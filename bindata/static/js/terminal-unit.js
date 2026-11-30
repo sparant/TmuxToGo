@@ -144,6 +144,9 @@ export const MSG = {
   // back on the layout push as layout.sequenceGroups. See pkg/tmux/apptrace.go, applications.go.
   TmuxAppTraceRequest: 'l',
   TmuxSetSequenceGroups: 'm',
+  // The remote services list (item 106, a write): a JSON array of {name, port, path?},
+  // stored in @wt_services; the launcher forwards each port. See services.js.
+  TmuxSetServices: 'n',
 
   // Output (server -> client)
   Output: '1',

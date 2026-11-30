@@ -54,7 +54,7 @@ import { tileActions, barActions } from '../item-actions.js';
 import {
   BAR, CORNERS, EDGES, CORNER_GLYPH, CORNER_NAME, EDGE_GLYPH, EDGE_NAME,
   PREVIEW_DRAG_TYPE, normalizeSlot, cornerOccupancy, freeCorner, placeWindow,
-  tileControls, winsFromState, barWins, dropInBar, moveInSet, previewDragPayload, parsePreviewDrag,
+  tileControls, winsFromState, storedWins, barWins, dropInBar, moveInSet, previewDragPayload, parsePreviewDrag,
   carriesPreviewDrag, tileSide, tileTip, barAxis, clampBarThick, barThickFor, withBarThick,
   dragThick, BAR_THICK_DEFAULT,
 } from '../preview-slots.js';
@@ -2441,9 +2441,8 @@ export class WebtmuxPip extends LitElement {
   _persist() {
     if (this._restoring) return false;
     if (!stateStore.loadedOnce) return false;
-    const wins = this._wins.map((w) => ({
-      windowId: w.windowId, session: w.session, index: w.index, name: w.name, slot: w.slot,
-    }));
+    // windowIds as item refs; stored entries of other kinds are carried through.
+    const wins = storedWins(this._wins, stateStore.section('pip'));
     return stateStore.patchSection('pip', { wins, hidden: this._hidden });
   }
 

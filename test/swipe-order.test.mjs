@@ -87,3 +87,8 @@ test('a run keeps its list and origin while its order holds, and starts afresh f
   const r3 = runFor(r2, 'expose', { id: '@3', session: 'dev' }, fresh);
   assert.deepEqual([r3.order, r3.origin.id, made], ['expose', '@3', 2]);
 });
+
+test('a tmux item ref is a stop (bare); another kind is none (item 106)', () => {
+  const stops = swipeStops('pinned', { pinned: ['tmux:@3', 'service:g', { id: 'tmux:@4', session: 's' }] });
+  assert.deepEqual(stops.map((s) => s.id).filter((id) => id === '@3' || id === '@4' || id.includes(':')), ['@3', '@4']);
+});

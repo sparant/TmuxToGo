@@ -295,4 +295,9 @@ const (
 	// "seqGroups" and the "appRules" mirror, and @wt_app_rules; every client sees it on the
 	// layout push (layout.sequenceGroups). See pkg/tmux/applications.go.
 	TmuxSetSequenceGroups = 'm'
+	// Replace the services list (item 106, payload: a JSON array of
+	// {"name","port","path"}, validated here) in the tmux SERVER-global option
+	// @wt_services. The launcher reads it over SSH and forwards each port; the
+	// page's Services group is the editor. Needs write access.
+	TmuxSetServices = 'n'
 )

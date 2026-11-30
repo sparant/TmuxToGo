@@ -10,6 +10,7 @@
 import { isWindowId } from './view-item.js';
 import { stateStore } from './state-store.js';
 import { mergeRecency } from './section-merge.js';
+import { toRef, fromRef } from './item-ref.js';
 
 export class CaptureCache extends EventTarget {
   // sendFn(windows, force, have) transmits a capture request over some connected
@@ -381,19 +382,46 @@ export function pruneRecency({
 // tmux @wt_state blob). Stale ids (a tmux server restart reusing @N) are harmless:
 // all() only ranks windows currently present in the capture set.
 function loadAccess() {
-  const rec = stateStore.section('recent');
+  return readRecencySection(stateStore.section('recent'));
+}
+
+// The 'recent' section stores item refs ('tmux:@3', 'mark:k'; item 106); the page
+// keys its maps by its own ids ('@3'). A legacy bare '@3' reads as the same window;
+// if both forms are present the more recent seq (the later tombstone) wins.
+// Unreadable keys are dropped. Pure: exported for the node tests.
+export function readRecencySection(rec) {
+  const pairs = (l, pick) => {
+    const m = new Map();
+    for (const p of Array.isArray(l) ? l : []) {
+      if (!Array.isArray(p)) continue;
+      const id = fromRef(p[0]);
+      if (!id) continue;
+      m.set(id, m.has(id) ? pick(m.get(id), p[1]) : p[1]);
+    }
+    return m;
+  };
   return {
-    seq: Number(rec.seq) || 0,
-    map: new Map(rec.windows || []),
-    gone: new Map(rec.gone || []),
+    seq: Number(rec && rec.seq) || 0,
+    map: pairs(rec && rec.windows, (a, b) => Math.max(Number(a) || 0, Number(b) || 0)),
+    gone: pairs(rec && rec.gone, (a, b) => Math.max(Number(a) || 0, Number(b) || 0)),
   };
 }
 
+// …and the stored form of the page's maps: every key as its item ref.
+export function storedRecencyPairs(map) {
+  const out = [];
+  for (const [id, v] of map || []) {
+    const r = toRef(id);
+    if (r) out.push([r, v]);
+  }
+  return out;
+}
+
 function saveAccess(seq, map, gone) {
-  const patch = { seq, windows: [...map] };
+  const patch = { seq, windows: storedRecencyPairs(map) };
   // Absent rather than empty when there is nothing to remember, so the common case
   // doesn't add a key to a blob that rides every layout push.
-  if (gone && gone.size) patch.gone = [...gone];
+  if (gone && gone.size) patch.gone = storedRecencyPairs(gone);
   else if (stateStore.section('recent').gone) patch.gone = [];
   stateStore.patchSection('recent', patch);
 }

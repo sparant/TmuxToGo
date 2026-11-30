@@ -26,9 +26,18 @@
 // the reader is total: anything malformed degrades to "no saved view", which the
 // caller already handles as "leave that region on its default".
 
+import { toRef, tmuxIdOf } from './item-ref.js';
+
 function str(v) {
   return typeof v === 'string' && v ? v : null;
 }
+
+// A stored window: written as its item ref ('tmux:@3', item 106), read back bare; a
+// legacy bare '@3' reads the same. A ref of another kind is no window to restore.
+function win(v) {
+  return typeof v === 'string' && v ? tmuxIdOf(v) : null;
+}
+const ref = (v) => (v ? (toRef(v) ?? v) : null);
 
 // -> { regions: Array<{windowId: string|null, session: string|null}>,
 //      primaryWindowId: string|null, primarySession: string|null,
@@ -44,7 +53,7 @@ export function readSplitState(section) {
   const regions = Array.isArray(s.regions)
     ? s.regions.map((r) => {
       if (!r || typeof r !== 'object') return { windowId: null, session: null };
-      return { windowId: str(r.windowId), session: str(r.session) };
+      return { windowId: win(r.windowId), session: str(r.session) };
     })
     : [];
   // Absent on every blob written before the primary's window was persisted. null
@@ -62,7 +71,7 @@ export function readSplitState(section) {
   // anything it can't read becomes that same flat row.
   return {
     regions,
-    primaryWindowId: str(s.primaryWindowId),
+    primaryWindowId: win(s.primaryWindowId),
     primarySession: str(s.primarySession),
     tree: s.tree === undefined ? null : s.tree,
   };
@@ -83,13 +92,14 @@ export function splitSignature(view) {
   ]);
 }
 
-// What a section stores for a view (persist and beat write the same shape).
-function storedView(view) {
+// What a section stores for a view (persist, beat and the swap's confirm write the same
+// shape). Window ids as item refs.
+export function storedView(view) {
   const v = view || {};
   return {
     regions: (Array.isArray(v.regions) ? v.regions : [])
-      .map((r) => ({ windowId: (r && r.windowId) || null, session: (r && r.session) || null })),
-    primaryWindowId: v.primaryWindowId || null,
+      .map((r) => ({ windowId: ref(r && r.windowId), session: (r && r.session) || null })),
+    primaryWindowId: ref(v.primaryWindowId),
     primarySession: v.primarySession || null,
     tree: v.tree ?? null,
   };

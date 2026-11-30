@@ -154,6 +154,10 @@ func authorityOf(msgType byte) msgAuthority {
 		// hold a secret (`mysql -p…`, a token in an env word). Only a connection that may
 		// write is shown it (user decision, item 232 Q7): a read-only viewer is refused.
 		return authWrite
+	case TmuxSetServices:
+		// Rewrites @wt_services: which remote ports the launcher forwards to
+		// every client's browser.
+		return authWrite
 	case TmuxBufferAction:
 		// Writes or deletes a tmux paste buffer that every other client — and
 		// tmux's own paste — sees.

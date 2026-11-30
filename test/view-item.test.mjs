@@ -43,11 +43,24 @@ test('identity is (session, id): a linked window is two items, a mark one', () =
   assert.notEqual(placeKey(markItem('q')), placeKey(captureItem('q')));
 });
 
-test('a stored window entry is what it was before kinds existed', () => {
+test('a window is stored as its item ref and read back bare; a legacy bare entry still reads', () => {
   const w = windowItem('@3', 'svc', { index: 2, name: 'vim' });
-  assert.deepEqual(storedItem(w), { id: '@3', index: 2, name: 'vim', session: 'svc' });
+  assert.deepEqual(storedItem(w), { id: 'tmux:@3', index: 2, name: 'vim', session: 'svc' });
+  assert.deepEqual(sanitizeItem(storedItem(w)), { id: '@3', index: 2, name: 'vim', session: 'svc' });
   assert.deepEqual(sanitizeItem({ id: '@3', index: 2, name: 'vim', session: 'svc' }),
     { id: '@3', index: 2, name: 'vim', session: 'svc' });
+});
+
+test('a mark stores its windowId as a ref; an unknown-kind ref is not a window', () => {
+  const st = storedItem(markItem('k1', { windowId: '@2', text: 'x' }));
+  assert.equal(st.windowId, 'tmux:@2');
+  assert.equal(sanitizeItem(st).windowId, '@2');
+  assert.equal(kindOfId('tmux:@4'), KIND.WINDOW);
+  assert.equal(kindOfId('logs:sys'), '');
+  assert.equal(kindOfId('service:grafana'), KIND.SERVICE);   // a known kind since phase 3
+  assert.equal(kindOfId('@4'), KIND.WINDOW);
+  assert.equal(sanitizeItem({ id: 'logs:sys', index: 1, name: 'g', session: '' }), null);
+  assert.equal(sanitizeItem({ id: 'service:grafana', kind: 'service', name: 'grafana', session: '' }).kind, KIND.SERVICE);
 });
 
 test('sanitizeItem keeps a mark, drops unknown kinds and mislabelled ids', () => {
@@ -82,9 +95,22 @@ test('the strip restores a mixed list; only the persisting kinds are written', (
   const p = new RecentsPersistence(store);
   p.restore();
   assert.equal(p.persist(list), true);
-  assert.deepEqual(store.data.recentTabs.windows.map((e) => e.id), ['@1', 'mark:m']);
+  assert.deepEqual(store.data.recentTabs.windows.map((e) => e.id), ['tmux:@1', 'mark:m']);
   // A capture coming or going is no change to the blob.
   assert.equal(p.persist(list.filter((e) => e.id !== 'cap:2')), false);
+});
+
+test('the strip carries entries of a kind it does not know through restore and persist', () => {
+  const svc = { id: 'logs:sys', kind: 'logs', index: '◎', name: 'sys', session: '' };
+  const store = {
+    loadedOnce: true, data: { recentTabs: { windows: [{ id: '@1', index: 1, name: 'a', session: 's' }, svc] } },
+    section(n) { return this.data[n] || {}; },
+    patchSection(n, v) { this.data[n] = { ...this.data[n], ...v }; return true; },
+  };
+  const p = new RecentsPersistence(store);
+  assert.deepEqual(p.restore().map((e) => e.id), ['@1']);
+  assert.equal(p.persist([{ id: '@2', index: 2, name: 'b', session: 's' }, { id: '@1', index: 1, name: 'a', session: 's' }]), true);
+  assert.deepEqual(store.data.recentTabs.windows.map((e) => e.id), ['tmux:@2', 'tmux:@1', 'logs:sys']);
 });
 
 test('adopting another client\'s strip keeps this page\'s captures where they were', () => {

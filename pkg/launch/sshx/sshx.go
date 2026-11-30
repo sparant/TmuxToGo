@@ -968,6 +968,39 @@ func (a *attempt) Dial(ctx context.Context) (net.Conn, error) {
 	return nc, err
 }
 
+// DialRemote opens a direct-tcpip channel to hostport on the remote over this
+// attempt's SSH connection (launch.PortDialer: a service's forward, item 106).
+// Only loopback targets are dialled: a forward reaches what the remote itself
+// serves, never another machine.
+func (a *attempt) DialRemote(ctx context.Context, hostport string) (net.Conn, error) {
+	host, _, err := net.SplitHostPort(hostport)
+	if err != nil {
+		return nil, err
+	}
+	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
+		return nil, fmt.Errorf("a service channel goes to the remote's loopback only, not %q", host)
+	}
+	select {
+	case <-a.ready:
+	case <-a.ended:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	select {
+	case <-a.ended:
+		return nil, errors.New("this connection attempt has ended")
+	default:
+	}
+	if a.c == nil {
+		return nil, errors.New("not connected")
+	}
+	nc, err := a.c.c.DialContext(ctx, "tcp", hostport)
+	if err != nil {
+		a.t.trace("tunnel", "#%d channel to the service at %s failed: %v", a.n, hostport, err)
+	}
+	return nc, err
+}
+
 // Wait blocks until the attempt has ended, and says why.
 func (a *attempt) Wait() error {
 	<-a.ended

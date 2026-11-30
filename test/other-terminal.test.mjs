@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  OTHER_ARRANGES, viewsCapped, normalizeOtherArgs, nextOtherState, otherPlacement, keyboardInsetUp, otherStartWindow, storedOther,
+  OTHER_ARRANGES, viewsCapped, normalizeOtherArgs, nextOtherState, otherPlacement, keyboardInsetUp, otherStartWindow, storedOther, otherSectionPatch,
   INITIAL_OTHER, closeViewCommand, CLOSE_VIEW_INTENT,
 } from '../resources/js/other-terminal.js';
 import {
@@ -83,6 +83,12 @@ test('what the store keeps', () => {
   assert.deepEqual(storedOther({ window: '@4', session: 'dev', junk: 1 }), { window: '@4', session: 'dev' });
   assert.deepEqual(storedOther({ window: '@4' }), { window: '@4', session: '' });
   for (const bad of [null, {}, { window: 4 }, { window: 'x' }]) assert.equal(storedOther(bad), null);
+});
+
+test('the other terminal remembers its window as an item ref (item 106)', () => {
+  assert.deepEqual(otherSectionPatch('@4', 'dev'), { window: 'tmux:@4', session: 'dev' });
+  assert.deepEqual(storedOther(otherSectionPatch('@4', 'dev')), { window: '@4', session: 'dev' });
+  assert.equal(storedOther({ window: 'service:g' }), null);
 });
 
 // ---- the bridge -------------------------------------------------------------------

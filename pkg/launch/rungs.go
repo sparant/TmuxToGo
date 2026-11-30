@@ -518,6 +518,9 @@ func (s *supervisor) ready(a *attemptRec) {
 	}
 	fmt.Fprintf(s.out, "\rreconnected: %s        \n", s.url)
 	s.emit(StateReady, s.url)
+	if m := s.services; m != nil {
+		go m.Recheck(s.out)
+	}
 }
 
 // fail hands a fatal error to run (the first one wins).

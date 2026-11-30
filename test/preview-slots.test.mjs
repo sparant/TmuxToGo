@@ -318,3 +318,20 @@ test('moveInSet: the paged grid reorders the whole set by insertion gap, keeping
   assert.equal(moveInSet(w, '@1', NaN), null);
   assert.equal(moveInSet(w, '@2', 0)[0].slot, 'tr', 'a corner window keeps its corner');
 });
+
+// ---- item refs (item 106) -------------------------------------------------------
+import { storedWins } from '../resources/js/preview-slots.js';
+
+test('the preview set stores windowIds as item refs and reads either form back bare', () => {
+  const stored = storedWins([{ windowId: '@3', session: 's', index: 1, name: 'a', slot: 'bar' }], {});
+  assert.equal(stored[0].windowId, 'tmux:@3');
+  const back = winsFromState({ wins: [...stored, { windowId: '@4', slot: 'tl' }] });
+  assert.deepEqual(back.map((w) => [w.windowId, w.slot]), [['@3', 'bar'], ['@4', 'tl']]);
+});
+
+test('a stored preview entry of another kind is not shown but is written back', () => {
+  const pip = { wins: [{ windowId: 'service:g', slot: 'bar' }, { windowId: 'tmux:@1', slot: 'bar' }] };
+  assert.deepEqual(winsFromState(pip).map((w) => w.windowId), ['@1']);
+  const out = storedWins([{ windowId: '@2', slot: 'bar' }], pip);
+  assert.deepEqual(out.map((w) => w.windowId), ['tmux:@2', 'service:g']);
+});

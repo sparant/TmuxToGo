@@ -452,6 +452,7 @@ func launch(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, stat
 		local:        cfg.LocalPort,
 		remote:       cfg.RemotePort,
 		forwardTo:    func() string { return cfg.forwardTo(dep) },
+		tmuxPath:     p.TmuxPath,
 		url:          cfg.url(),
 		out:          out,
 		noBrowser:    o.noBrowser,
