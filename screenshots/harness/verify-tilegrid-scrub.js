@@ -31,6 +31,7 @@ runSurfaces('scrub', async (h, S, ctx) => {
   await h.down(ca); await sleep(HOLD);
   x = await h.read(S);
   report(S.id, 'hold-previews', x.preview === a.id, `preview ${x.preview || '(none)'} at ${HOLD} ms, want ${a.id}`);
+  await sleep(200); // past the longest hold in use (450 ms): the steps below start from a held finger on every surface
   if (b) {
     await h.slide(ca, cb, 8, 30);
     x = await until(h, S, (y) => y.preview === b.id);

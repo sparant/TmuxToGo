@@ -10,7 +10,7 @@ module.exports = {
     'expose-propped': ['axis'],
   },
   paging: {
-    'pinned-bar': ['snaps', 'dots', 'dot-jump', 'dot-drag'],
+    'pinned-bar': ['snaps', 'dots', 'dot-jump', 'dot-drag', 'swipe-lands-on-a-page'],
     'expose-full': ['snaps', 'dots', 'dot-jump', 'dot-drag', 'swipe-lands-on-a-page'],
     'recents': ['snaps', 'dots-while-panning', 'swipe-lands-on-a-page'],
     'last-book': ['swipe-lands-on-a-page'],
