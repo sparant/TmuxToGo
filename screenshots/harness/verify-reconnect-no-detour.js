@@ -50,6 +50,19 @@ function markWindow(name, mark) {
 function recorder() {
   window.__seen = [];
   window.__sent = [];
+  // New sockets go to a dead port while __tunnelDown: the page now reopens a dropped
+  // socket at once (page-recovery.js), so a step that wants the region's grouped session
+  // reaped BEFORE the new attach (the attach then parks elsewhere) has to hold that
+  // reopen back.
+  window.__tunnelDown = false;
+  const W = window.WebSocket;
+  function Gate(url, protocols) {
+    const u = window.__tunnelDown ? 'ws://127.0.0.1:9/' : url;
+    return protocols === undefined ? new W(u) : new W(u, protocols);
+  }
+  Gate.prototype = W.prototype;
+  Object.setPrototypeOf(Gate, W);
+  window.WebSocket = Gate;
   // A link slower than a frame, as a phone's is: a socket's landing (its first window move,
   // sent on the first layout, before any output) reaches the server only after the attach's
   // own output has arrived here and had two frames to show. Everything sent after it on that
@@ -183,13 +196,14 @@ const savedPrimary = () => {
   // grouped session (destroy-unattached), so the new attach makes a fresh one, parked on a
   // window of the group other than the region's (its landing below proves it moved).
   const regionSession = await page.evaluate(() => window.splitManager.units[1].sessionName);
-  await page.evaluate(() => { window.splitManager.units[1].ws.close(); return true; });
+  await page.evaluate(() => { window.__tunnelDown = true; window.__oldLayout = window.splitManager.units[1].layout; window.splitManager.units[1].ws.close(); return true; });
   const reaped = await waitFor(() => !tmux('list-sessions', '-F', '#{session_name}').split('\n').includes(regionSession));
   check('the region\'s grouped session went with its socket', reaped, regionSession);
-  await page.evaluate(() => window.splitManager.units[1].reconnectNow());
+  await page.evaluate(() => { window.__tunnelDown = false; window.splitManager.units[1].reconnectNow(); });
   const back = await waitFor(() => page.evaluate((id) => {
     const u = window.splitManager.units[1];
-    return u.isConnected() && u.layout?.activeWindowId === id && !u.terminalEl?.dataset.landing;
+    // A layout of the NEW attach: the old one, kept while the socket was down, also names this window.
+    return u.isConnected() && u.layout !== window.__oldLayout && u.layout?.activeWindowId === id && !u.terminalEl?.dataset.landing;
   }, splitWantId), 20000);
   check('the region reconnects onto its window', back && mark0);
   // A frame or two for the reveal.

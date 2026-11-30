@@ -143,9 +143,16 @@ async function run(name, type) {
 
     // ---- sidebar ----
     const others = ids.filter((id) => id !== home);
-    const vis = [];
-    for (const id of others) { const p = await rowPt(page, id); if (p && p.y > 80 && p.y < 560) vis.push({ id, p }); }
-    const [r1, r2, r3, r4] = vis.sort((a, b) => a.p.y - b.p.y);
+    // The panel reveals the current window's row when the selection moves (item 218), which
+    // scrolls the list: rows are measured where they stand now, from the top, each time.
+    const measure = async () => {
+      await page.evaluate(() => { const n = window.__scr && window.__scr(); if (n) n.scrollTop = 0; });
+      await sleep(300);
+      const vis = [];
+      for (const id of others) { const p = await rowPt(page, id); if (p && p.y > 80 && p.y < 560) vis.push({ id, p }); }
+      return vis.sort((a, b) => a.p.y - b.p.y);
+    };
+    let [r1, r2, r3, r4] = await measure();
     const hold = async (p) => { await page.evaluate(({ x, y }) => window.__down(x, y), p); await sleep(650); };
 
     // Tap still switches.
@@ -157,6 +164,7 @@ async function run(name, type) {
     check(`${L}: a tap on a row still switches to it`, s.cur === r1.id, JSON.stringify(s));
     await page.evaluate((id) => window.splitManager.goToWindow(id, 'dev'), home);
     await sleep(1000);
+    [r1, r2, r3, r4] = await measure();
 
     // A move before the hold is not a scrub.
     const [q1, q2] = [r2, r3];
@@ -170,6 +178,7 @@ async function run(name, type) {
     check(`${L}: moving before the hold is left to the browser (touchmove not cancelled, nothing armed)`, !prevEarly && !prevEarly2 && !s.armedWin && s.cur === home, JSON.stringify({ prevEarly, prevEarly2, ...s }));
 
     // Hold r1 then slide down across r2, r3, r4.
+    [r1, r2, r3, r4] = await measure();
     const seen = [];
     await hold(r1.p);
     await sleep(250);
