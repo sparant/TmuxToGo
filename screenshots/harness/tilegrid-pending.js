@@ -36,9 +36,9 @@ module.exports = {
     'queue-book': ['hover-previews', 'retargets'],
   },
   scrub: {
-    'recents': ['hold-previews', 'slide-follows'],
+    'recents': ['hold-previews', 'slide-follows', 'lift-restores'],
     'sidebar-book': ['hold-previews'],
-    'sidebar-propped': ['hold-previews', 'slide-follows'],
+    'sidebar-propped': ['hold-previews'],
   },
   edge: {
     'pinned-bar': ['none-past-the-end'],
