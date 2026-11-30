@@ -3,7 +3,8 @@
 //
 // A window is stored as 'tmux:@3' everywhere the shared state names one; a blob written
 // before (bare '@3') reads as the same window; entries of a kind this page does not know
-// ('service:grafana') are neither shown nor dropped. Covered stores: the recents strip
+// ('service:grafana': phase 3 knows the kind, but with no launcher answering it has no
+// tab) are neither shown nor dropped. Covered stores: the recents strip
 // ('recentTabs'), the last-used recency ('recent'), the preview / Pinned set ('pip') and
 // the split view ('split').
 //
@@ -56,6 +57,9 @@ async function open(browser) {
 
 const seen = (mgr) => mgr((m) => ({
   recents: m.recentItems.map((e) => e.id),
+  // The strip as drawn: a service entry stays in the durable list (phase 3 knows the kind)
+  // but has no tab while no launcher answers (SplitManager._standingDown).
+  tabs: m.visibleRecents().map((e) => e.id),
   pip: m.pip._wins.map((w) => `${w.windowId}@${w.slot}`),
   panes: m.units.map((u) => u._targetWindowId || u.layout?.activeWindowId || null),
   accessed: Object.fromEntries([...m.captureCache.accessed]),
@@ -81,7 +85,8 @@ async function main() {
   let A = await open(browser);
   let s = await seen(A.mgr);
   check('A: the legacy strip reads as its windows, bare', s.recents.includes(w1.id) && s.recents.includes(w2.id), JSON.stringify(s.recents));
-  check('A: no strip entry is a ref or the service', s.recents.every((id) => !id.startsWith('tmux:') && id !== SVC), JSON.stringify(s.recents));
+  check('A: no strip entry is a ref', s.recents.every((id) => !id.startsWith('tmux:')), JSON.stringify(s.recents));
+  check('A: the service entry is kept but has no tab without a launcher', s.recents.includes(SVC) && !s.tabs.includes(SVC), JSON.stringify(s.tabs));
   check('A: the legacy preview set reads (the service entry is not shown)', JSON.stringify(s.pip) === JSON.stringify([`${w3.id}@bar`]), JSON.stringify(s.pip));
   check('A: both split regions restore their windows', s.panes.length === 2 && s.panes[0] === w1.id && s.panes[1] === w2.id, JSON.stringify(s.panes));
   check('A: the legacy recency reads', s.accessed[w1.id] >= 9 && s.accessed[w2.id] >= 8, JSON.stringify(s.accessed));
@@ -124,7 +129,8 @@ async function main() {
   s = await seen(B.mgr);
   const strip = s.recents.filter((id) => id === w1.id || id === w2.id);
   check('B: the ref strip reads back as its windows, in order', JSON.stringify(strip) === JSON.stringify([w2.id, w1.id]), JSON.stringify(s.recents));
-  check('B: no strip entry is a ref or the service', s.recents.every((id) => !id.startsWith('tmux:') && id !== SVC), JSON.stringify(s.recents));
+  check('B: no strip entry is a ref', s.recents.every((id) => !id.startsWith('tmux:')), JSON.stringify(s.recents));
+  check('B: the service entry is kept but has no tab without a launcher', s.recents.includes(SVC) && !s.tabs.includes(SVC), JSON.stringify(s.tabs));
   check('B: the ref preview set reads (a corner)', JSON.stringify(s.pip) === JSON.stringify([`${w4.id}@tr`]), JSON.stringify(s.pip));
   check('B: the primary region restores its ref window', s.panes.length === 1 && s.panes[0] === w3.id, JSON.stringify(s.panes));
   check('B: the ref recency reads', s.accessed[w2.id] >= 29 && s.accessed[w1.id] >= 28 && !(R(w2.id) in s.accessed), JSON.stringify(s.accessed));
