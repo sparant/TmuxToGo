@@ -10,33 +10,20 @@
 // is neither discoverable nor reliable inside the app.
 //
 // So the handlers are not forked: a finger on an item's GRIP (a handle the item shows
-// on a touch screen — on an armed row or tab, tap-arm.js / tap-hover.js; on every
+// on a touch screen — on an armed row or tab, tile-grid-view.js; on every
 // pinned tile) PUMPS those same events. dragstart on the item, then, as the finger
 // moves, dragenter / dragleave / dragover on whatever is under it, and drop + dragend
 // when it lifts — each a MouseEvent carrying the finger's coordinates and one shared
 // DataTransfer stand-in, so every handler reads its private type and its payload as it
 // does from a mouse. Only the grip takes the touch (touch-action: none on it alone), so
-// the list still scrolls and the strip still pans everywhere else. Near the edge of the
-// list or strip under the finger it scrolls that way (edgeSpeed). A second finger, or
+// the list still scrolls and the strip still pans everywhere else. At the edge of the
+// list under the finger it turns a page that way, once per entry into the edge zone (the
+// tile grid's edge rule, tile-grid.js EdgeStep; a tile grid steps its own pages from its
+// dragover, tile-grid-view.js dragEdge). A second finger, or
 // Escape, cancels: dragleave and dragend, no drop. A ghost of the item follows the
 // finger; each surface draws its own drop indicator, as for a mouse.
 //
-// The arithmetic (edgeSpeed) is pure and tested (test/touch-drag.test.mjs).
-
-// How close to a scrolling box's edge the finger must be to scroll it, and how fast at
-// the very edge (px per frame).
-export const EDGE_ZONE = 44;
-export const EDGE_MAX = 16;
-
-/** Scroll speed for a finger at `pos` in a box spanning [start, end): negative near the
- *  start, positive near the end, 0 in the middle; ramps up to EDGE_MAX at the edge. */
-export function edgeSpeed(pos, start, end, zone = EDGE_ZONE, max = EDGE_MAX) {
-  if (!(end > start)) return 0;
-  const z = Math.min(zone, (end - start) / 3);
-  if (pos < start + z) return -Math.ceil(max * Math.min(1, (start + z - pos) / z));
-  if (pos > end - z) return Math.ceil(max * Math.min(1, (pos - (end - z)) / z));
-  return 0;
-}
+import { EdgeStep } from './tile-grid.js';
 
 // A DataTransfer for synthetic events: the parts the app's handlers use.
 export function makeTransfer() {
@@ -79,8 +66,9 @@ export function deepTop(x, y) {
 function scroller(el) {
   for (let n = el; n; n = n.parentNode || n.host) {
     if (n.nodeType !== 1) continue;
-    // A box that turns its own pages under a drag (the pinned grid) is not scrolled.
-    if (n.hasAttribute?.('data-drag-noscroll')) return null;
+    // A box that turns its own pages under a drag (a tile grid, its dragEdge) is not
+    // scrolled here.
+    if (n.hasAttribute?.('data-drag-noscroll') || n.classList?.contains('tg-scroller')) return null;
     const cs = getComputedStyle(n);
     const y = /(auto|scroll)/.test(cs.overflowY) && n.scrollHeight > n.clientHeight + 1;
     const x = /(auto|scroll)/.test(cs.overflowX) && n.scrollWidth > n.clientWidth + 1;
@@ -123,8 +111,8 @@ export function startTouchDrag(source, down, { onEnd = () => {} } = {}) {
 
   let over = null;          // element under the finger
   let accepted = false;     // did its last dragover accept the drop?
-  let raf = 0;
   let done = false;
+  const edge = { el: null, x: new EdgeStep(), y: new EdgeStep() };
 
   const hover = () => {
     const t = deepTop(x, y);
@@ -139,26 +127,31 @@ export function startTouchDrag(source, down, { onEnd = () => {} } = {}) {
     accepted = ev.defaultPrevented;
   };
 
-  // Scroll the box under the finger while it rests near its edge.
-  const tick = () => {
-    raf = 0;
-    if (done) return;
+  // The box under the finger, at an end of its scroll: one page per entry into the
+  // edge zone (EdgeStep: leave and come back for another; no timer).
+  const edgeStep = () => {
     const s = over && scroller(over);
+    if (!s || s.el !== edge.el) { edge.el = s ? s.el : null; edge.x.reset(); edge.y.reset(); }
     if (!s) return;
     const b = s.el.getBoundingClientRect();
-    const vy = s.y ? edgeSpeed(y, b.top, b.bottom) : 0;
-    const vx = s.x ? edgeSpeed(x, b.left, b.right) : 0;
-    if (!vx && !vy) return;
-    const was = [s.el.scrollLeft, s.el.scrollTop];
-    s.el.scrollLeft += vx; s.el.scrollTop += vy;
-    if (s.el.scrollLeft !== was[0] || s.el.scrollTop !== was[1]) hover();
-    raf = requestAnimationFrame(tick);
+    let moved = false;
+    for (const ax of ['x', 'y']) {
+      if (!s[ax]) continue;
+      const X = ax === 'x';
+      const act = edge[ax].step(X ? x : y, {
+        lo: X ? b.left : b.top, hi: X ? b.right : b.bottom,
+        scroll: X ? s.el.scrollLeft : s.el.scrollTop,
+        scrollMax: X ? s.el.scrollWidth - s.el.clientWidth : s.el.scrollHeight - s.el.clientHeight,
+        tileSize: 0, snaps: false,
+      });
+      if (act) { s.el[X ? 'scrollLeft' : 'scrollTop'] += act.dir * act.by; moved = true; }
+    }
+    if (moved) hover();
   };
 
   const finish = (drop) => {
     if (done) return;
     done = true;
-    if (raf) cancelAnimationFrame(raf);
     remove();
     ghost.remove();
     let dropped = false;
@@ -186,7 +179,7 @@ export function startTouchDrag(source, down, { onEnd = () => {} } = {}) {
     x = cx; y = cy;
     place();
     hover();
-    if (!raf) raf = requestAnimationFrame(tick);
+    edgeStep();
   };
   const find = (list) => { for (const t of list || []) if (t.identifier === touchId) return t; return null; };
   const onMove = (e) => {

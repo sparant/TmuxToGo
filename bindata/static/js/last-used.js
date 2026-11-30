@@ -15,7 +15,8 @@
 // is a line shown in a capture's reader). So the panel's order is the switcher's
 // without its marks, the focused view's window or capture first (the current tile).
 //
-// Kept import-free (like mru-order.js, view-item.js) so `node --test` loads it.
+// Pure (no imports), so `node --test` loads it. The page arithmetic (pageCount …
+// dotsPanScroll, slideIntent) is tile-grid.js's, shared by every paged surface (item 233).
 
 // Tiles per page: the user asked for "the last 6 windows", more by panning.
 export const PAGE_SIZE = 6;
@@ -111,46 +112,7 @@ export function captureTileRows(line, length, viewTop, rows) {
   return [Math.max(0, last + 1 - r), last + 1];
 }
 
-export function pageCount(n, size = PAGE_SIZE) {
-  return Math.max(1, Math.ceil(Math.max(0, n) / size));
-}
-
-export function clampPage(page, n, size = PAGE_SIZE) {
-  const p = Math.floor(Number(page) || 0);
-  return Math.min(Math.max(0, p), pageCount(n, size) - 1);
-}
-
-// The indices whose tiles exist (and are polled): the page shown and its neighbours,
-// so a swipe slides onto tiles that are already painted. [start, end).
-export function liveRange(page, n, size = PAGE_SIZE) {
-  const p = clampPage(page, n, size);
-  return [Math.max(0, (p - 1) * size), Math.min(n, (p + 2) * size)];
-}
-
-// Where tile `i` goes: pages side by side, each laid out row-major in the grid that
-// tileGrid() picked for one page (`cols` × `rows`), the page's own padding inside it.
-// `pageW` is the page's width (the scroller's), `tileW`/`tileH` a cell's size.
-export function tileBox(i, { cols, rows, tileW, tileH, pageW, gap = 8, pad = 8 }, size = PAGE_SIZE) {
-  const page = Math.floor(i / size);
-  const k = i % size;
-  const c = cols > 0 ? k % cols : 0;
-  const r = cols > 0 ? Math.floor(k / cols) : k;
-  return {
-    page,
-    row: Math.min(r, Math.max(0, rows - 1)),
-    col: c,
-    x: page * pageW + pad + c * (tileW + gap),
-    y: pad + r * (tileH + gap),
-    width: tileW,
-    height: tileH,
-  };
-}
-
-// The page a scroll position shows (the nearest snap point).
-export function pageAt(scrollLeft, pageW, n, size = PAGE_SIZE) {
-  if (!(pageW > 0)) return 0;
-  return clampPage(Math.round(scrollLeft / pageW), n, size);
-}
+// (Page arithmetic: tile-grid.js, re-exported above.)
 
 export const orderSig = (list) => (list || []).map((e) => `${e.id}@${e.session || ''}`).join(' ');
 
@@ -162,45 +124,8 @@ export function mayReorder({ shown, fresh, pressed = false, heldUntil = 0, now =
   return !pressed && now >= heldUntil;
 }
 
-// A press-and-drag along the page-dots strip PANS the pages continuously, as dragging
-// the pages themselves would: the finger going left brings later pages in. So that one
-// drag across the strip can reach every page, the pages move `dotsPanGain` px per px of
-// finger: never less than 1 (the pages follow the finger), and enough that a drag over
-// DOTS_TRAVEL of the strip's width goes from the first page to the last. The scroll is
-// clamped to the pages; on release it snaps to the nearest page (pageAt).
-export const DOTS_TRAVEL = 0.75;
-export function dotsPanGain({ pageW, n, stripW, size = PAGE_SIZE }) {
-  const max = (pageCount(n, size) - 1) * Math.max(0, pageW || 0);
-  if (!(stripW > 0) || max <= 0) return 1;
-  return Math.max(1, max / (DOTS_TRAVEL * stripW));
-}
-export function dotsPanScroll({ startScroll = 0, dx = 0, pageW, n, stripW, size = PAGE_SIZE }) {
-  const max = (pageCount(n, size) - 1) * Math.max(0, pageW || 0);
-  const s = startScroll - dx * dotsPanGain({ pageW, n, stripW, size });
-  return Math.min(max, Math.max(0, s));
-}
-
-// What a finger slide that STARTED ON A TILE means. Drags along the page-dots strip
-// pan the pages (above), and the gutters between tiles are the scroller's own native
-// pan (scroll-snap); neither reaches this.
-//
-//   'page-next' / 'page-prev'  a fast horizontal flick: ≥ FLICK_PX across, mostly
-//                              horizontal, within FLICK_MS — turns the page.
-//   'tap'                      barely moved — the tile's click selects the window.
-//   'slide'                    anything else: a slow or held slide over tiles. Turns
-//                              no page; it is the preview's scrub (tile-scrub.js:
-//                              the window under the finger is previewed, lifting
-//                              ends the look).
-export const FLICK_PX = 40;
-export const FLICK_MS = 300;
-export const TAP_PX = 10;
-export function slideIntent({ dx = 0, dy = 0, ms = 0 }) {
-  const ax = Math.abs(dx);
-  const ay = Math.abs(dy);
-  if (ax <= TAP_PX && ay <= TAP_PX) return 'tap';
-  if (ax >= FLICK_PX && ax >= 1.5 * ay && ms <= FLICK_MS) return dx < 0 ? 'page-next' : 'page-prev';
-  return 'slide';
-}
+// The dots drag (dotsPanGain / dotsPanScroll) and the flick (slideIntent) are in
+// tile-grid.js, re-exported above.
 
 // ---- the host's quick flip (bridge command lastUsedStep, feature lastUsedStep) ----
 //

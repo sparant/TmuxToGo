@@ -1,0 +1,655 @@
+// tile-grid-view.js under node: the DOM binding driven through a small fake DOM (just
+// what the binding touches: elements, classes, styles, listeners, a host rectangle and
+// a scroller), with the hold timer, the clock and requestAnimationFrame in the test's
+// hands. The real-browser checks are the phase-3 drivers (screenshots/harness/
+// verify-tilegrid-*.js) against every surface and the fixture surface
+// (screenshots/harness/tilegrid-fixture.js). Item 233, phase 2.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { TileGridView, TILE_GRID_CSS_TEXT } from '../resources/js/tile-grid-view.js';
+import { surfaceSettings, HOLD_MS } from '../resources/js/tile-grid.js';
+import { selectsOnTap } from '../resources/js/tile-grid.js';
+
+// ---- a fake DOM ------------------------------------------------------------------
+class ClassList {
+  constructor(el) { this.el = el; this.set = new Set(); }
+  add(...c) { c.forEach((x) => this.set.add(x)); }
+  remove(...c) { c.forEach((x) => this.set.delete(x)); }
+  toggle(c, on) { const v = on ?? !this.set.has(c); if (v) this.set.add(c); else this.set.delete(c); return v; }
+  contains(c) { return this.set.has(c); }
+}
+class Listeners {
+  constructor() { this.map = new Map(); }
+  addEventListener(t, f) { if (!this.map.has(t)) this.map.set(t, new Set()); this.map.get(t).add(f); }
+  removeEventListener(t, f) { this.map.get(t)?.delete(f); }
+  dispatch(t, ev = {}) { const e = { type: t, cancelable: true, preventDefault() { this.defaultPrevented = true; }, stopPropagation() {}, ...ev }; for (const f of [...(this.map.get(t) || [])]) f(e); return e; }
+  count(t) { return this.map.get(t)?.size || 0; }
+}
+class El extends Listeners {
+  constructor(tag) {
+    super();
+    this.tagName = tag.toUpperCase();
+    this.children = [];
+    this.parentNode = null;
+    this.classList = new ClassList(this);
+    const props = {};
+    this.style = Object.assign(props, {
+      setProperty(k, v) { props[k] = v; }, getPropertyValue(k) { return props[k] || ''; },
+    });
+    this.dataset = {};
+    this.attrs = {};
+    this.textContent = '';
+    this.tabIndex = -1;
+    this.scrollLeft = 0; this.scrollTop = 0;
+  }
+  set className(v) { this.classList.set = new Set(String(v).split(/\s+/).filter(Boolean)); }
+  get className() { return [...this.classList.set].join(' '); }
+  get firstChild() { return this.children[0] || null; }
+  appendChild(c) { c.parentNode?.removeChild(c); c.parentNode = this; this.children.push(c); return c; }
+  removeChild(c) { this.children = this.children.filter((x) => x !== c); c.parentNode = null; return c; }
+  remove() { this.parentNode?.removeChild(this); }
+  setAttribute(k, v) { this.attrs[k] = String(v); }
+  getAttribute(k) { return this.attrs[k] ?? null; }
+  closest(sel) { const c = sel.replace(/^\./, ''); for (let n = this; n; n = n.parentNode) if (n.classList?.contains(c)) return n; return null; }
+  getBoundingClientRect() { return this.rect || { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }; }
+  find(cls) { const out = []; const walk = (n) => { for (const c of n.children) { if (c.classList.contains(cls)) out.push(c); walk(c); } }; walk(this); return out; }
+}
+
+function harness({ kind = 'fixture', box = { width: 382, height: 678 }, view = { width: 382, height: 678 }, sections, over = {}, adapterOver = {} } = {}) {
+  const doc = { createElement: (t) => new El(t), documentElement: { clientWidth: view.width, clientHeight: view.height } };
+  const win = new Listeners();
+  let now = 1000;
+  const timers = [];
+  const frames = [];
+  const log = [];
+  const host = new El('div');
+  host.ownerDocument = doc;
+  const setBox = (b) => { host.rect = { left: 0, top: 0, right: b.width, bottom: b.height, width: b.width, height: b.height }; };
+  setBox(box);
+  let secs = sections || [
+    { key: 'main', title: 'main', items: Array.from({ length: 7 }, (_, i) => ({ id: `@${i}` })) },
+    { key: 'work', title: 'work', items: Array.from({ length: 3 }, (_, i) => ({ id: `@w${i}` })) },
+  ];
+  const adapter = {
+    sections: () => secs,
+    render: (item, el, { fresh }) => { if (fresh) el.textContent = item.id; },
+    preview: {
+      enter: (id, how) => log.push(['enter', id, how]),
+      leave: () => log.push(['leave']),
+      cancel: () => log.push(['cancel']),
+    },
+    select: (id) => log.push(['select', id]),
+    arm: (id) => log.push(['arm', id]),
+    confirm: (id) => log.push(['confirm', id]),
+    disarm: () => log.push(['disarm']),
+    keep: (id) => log.push(['keep', id]),
+    onPage: (p, live) => log.push(['page', p, live.length]),
+    onCursor: (id) => log.push(['cursor', id]),
+    escape: () => { log.push(['escape']); return true; },
+    ...adapterOver,
+  };
+  let tails = 0;
+  const v = new TileGridView(host, surfaceSettings(kind, { noResizeObserver: true, ...over }), adapter, {
+    win, doc, now: () => now,
+    raf: (f) => frames.push(f),
+    setTimeout: (f, ms) => { const t = { f, at: now + ms, on: true }; timers.push(t); return t; },
+    clearTimeout: (t) => { if (t) t.on = false; },
+    cancelTapTail: () => { tails++; },
+  });
+  // The scroller's sizes, as a browser would report them, and its scrolling.
+  const sc = v.scroller;
+  Object.defineProperty(sc, 'clientWidth', { get: () => { const r = v._scrollerRect(); return r.right - r.left; } });
+  Object.defineProperty(sc, 'clientHeight', { get: () => { const r = v._scrollerRect(); return r.bottom - r.top; } });
+  Object.defineProperty(sc, 'scrollWidth', { get: () => parseFloat(v.strip.style.width) || 0 });
+  Object.defineProperty(sc, 'scrollHeight', { get: () => parseFloat(v.strip.style.height) || 0 });
+  sc.scrollTo = ({ left, top }) => {
+    if (left != null) sc.scrollLeft = Math.max(0, Math.min(left, sc.scrollWidth - sc.clientWidth));
+    if (top != null) sc.scrollTop = Math.max(0, Math.min(top, sc.scrollHeight - sc.clientHeight));
+    sc.dispatch('scroll');
+  };
+  const api = {
+    v, host, win, log, timers, frames,
+    get tails() { return tails; },
+    setSections(s) { secs = s; },
+    setBox,
+    advance(ms) { now += ms; for (const t of timers) if (t.on && t.at <= now) { t.on = false; t.f(); } },
+    flush(max = 50) { for (let i = 0; i < max && frames.length; i++) frames.shift()(); },
+    // The client point at the middle of tile `id`.
+    at(id) {
+      const t = v.tiles.find((x) => x.id === id);
+      const o = v._pageOffset(t.page);
+      const r = v._scrollerRect();
+      return { x: r.left + o.x + t.x + t.width / 2 - sc.scrollLeft, y: r.top + o.y + t.y + t.height / 2 - sc.scrollTop };
+    },
+    down(p, type = 'touch') { sc.dispatch('pointerdown', { pointerId: 1, pointerType: type, isPrimary: true, clientX: p.x, clientY: p.y }); },
+    move(p) { win.dispatch('pointermove', { pointerId: 1, pointerType: 'touch', clientX: p.x, clientY: p.y }); },
+    up(p) { win.dispatch('pointerup', { pointerId: 1, pointerType: 'touch', clientX: p.x, clientY: p.y }); },
+    kinds() { return log.map((x) => x[0]); },
+  };
+  return api;
+}
+
+// ---- layout --------------------------------------------------------------------
+
+test('view: the closed phone flows down with headers repeated, the dots beside', () => {
+  const h = harness();
+  const { v, host } = h;
+  assert.equal(host.dataset.flow, 'y');
+  assert.equal(v.grid.cols, 2);
+  assert.equal(v.cursor, '');
+  assert.ok(v.pages.length >= 3, `pages ${v.pages.length}`);
+  const heads = v.strip.find('tg-head');
+  // Every page starts with a header; continued ones are marked.
+  for (const p of v.pages) assert.equal(p.items[0].kind, 'header');
+  assert.ok(heads.some((x) => x.classList.contains('tg-cont')));
+  assert.equal(v.strip.find('tg-cell').length, 10);
+  assert.equal(v.dots.children.length, v.pages.length);
+  assert.equal(v.dots.children[0].classList.contains('tg-on'), true);
+  assert.equal(v.scroller.style.touchAction, 'none', 'the flick owns the moves on a paged panel (Q6)');
+  assert.equal(parseFloat(v.strip.style.height), v.pages.length * v.grid.pageH);
+  assert.ok(TILE_GRID_CSS_TEXT.includes('.tg-dots'));
+});
+
+test('view: a wide panel half pages sideways; one page needs no dots', () => {
+  const h = harness({ box: { width: 585, height: 421 }, view: { width: 585, height: 852 } });
+  assert.equal(h.host.dataset.flow, 'x');
+  assert.equal(parseFloat(h.v.strip.style.width), h.v.pages.length * 585);
+  const one = harness({ box: { width: 585, height: 421 }, view: { width: 585, height: 852 }, sections: [{ key: '', items: [{ id: 'a' }] }] });
+  assert.equal(one.v.pages.length, 1);
+  assert.equal(one.v.dots.children.length, 0);
+  assert.equal(one.v.strip.find('tg-head').length, 0, 'a flat list has no header band');
+});
+
+test('view: cells are kept by id across a layout (live tiles keep their element)', () => {
+  const h = harness();
+  const el = h.v._cells.get('@3');
+  h.setSections([{ key: 'main', title: 'main', items: ['@9', '@3'].map((id) => ({ id })) }]);
+  h.v.layout();
+  assert.equal(h.v._cells.get('@3'), el);
+  assert.equal(h.v._cells.has('@0'), false);
+  assert.equal(h.v.strip.find('tg-cell').length, 2);
+});
+
+test('view: a re-grid keeps the first tile of the shown page in view', () => {
+  const h = harness();
+  h.v.goPage(2, false);
+  const first = h.v.tiles.find((t) => t.page === 2).id;
+  h.setBox({ width: 1400, height: 900 });
+  h.v.layout();
+  assert.equal(h.v.pages[h.v.page].items.some((it) => it.id === first), true);
+});
+
+// ---- touch ---------------------------------------------------------------------
+
+test('view: a tap selects at the lift and cancels the tap\'s tail', () => {
+  const h = harness();
+  const p = h.at('@1');
+  h.down(p);
+  assert.deepEqual(h.log[h.log.length - 1].slice(0, 2), ['enter', '@1'], 'the press starts the look (tiles)');
+  h.up(p);
+  assert.deepEqual(h.log[h.log.length - 1], ['select', '@1']);
+  assert.equal(h.tails, 1);
+  assert.equal(h.win.count('pointermove'), 0, 'the window listeners are gone');
+});
+
+test('view: hold, slide, lift — previews follow the finger, the lift only ends the look', () => {
+  const h = harness();
+  h.down(h.at('@0'));
+  h.advance(HOLD_MS);
+  h.move(h.at('@1'));
+  h.move(h.at('@3'));
+  h.up(h.at('@3'));
+  const enters = h.log.filter((x) => x[0] === 'enter');
+  // The press starts @0's preview clock; the hold names it (its hint); the slide follows.
+  assert.deepEqual(enters.map((x) => x[1]), ['@0', '@0', '@1', '@3']);
+  assert.equal(enters[0][2].press, true);
+  assert.equal(enters[1][2].scrub, true);
+  assert.equal(h.kinds().includes('select'), false);
+  assert.equal(h.log[h.log.length - 1][0], 'cancel');
+  assert.equal(h.host.classList.contains('tg-scrubbing'), false);
+});
+
+test('view: the edge zone turns one page per entry, settled by rAF stillness', () => {
+  const h = harness();
+  const { v } = h;
+  h.down(h.at('@0'));
+  h.advance(HOLD_MS);
+  const r = v._scrollerRect();
+  const bottom = { x: 100, y: r.bottom - 5 };
+  h.move(bottom);
+  assert.equal(v.scroller.scrollTop, v.grid.pageH, 'one page');
+  h.flush();
+  assert.equal(v.page, 1);
+  h.move({ x: 100, y: r.bottom - 3 });
+  h.flush();
+  assert.equal(v.page, 1, 'still in the zone: no second step, no timer');
+  h.move({ x: 100, y: 300 });
+  h.move(bottom);
+  h.flush();
+  assert.equal(v.page, 2, 'leave and re-enter: another page');
+  assert.ok(h.log.some((x) => x[0] === 'page' && x[1] === 2));
+  h.up({ x: 100, y: 300 });
+  assert.equal(h.timers.filter((t) => t.on).length, 0, 'no timer left behind');
+});
+
+test('view: a fast flick along the flow turns a page (Q6)', () => {
+  const h = harness();
+  const a = h.at('@0');
+  h.down(a);
+  h.advance(80);
+  h.move({ x: a.x + 2, y: a.y - 70 });
+  h.up({ x: a.x + 2, y: a.y - 70 });
+  assert.equal(h.v.page, 1);
+  assert.equal(h.kinds().includes('select'), false);
+});
+
+test('view: a long slide released fast still flicks; one that stops before the lift does not', () => {
+  const h = harness();
+  const a = h.at('@0');
+  h.down(a);
+  for (let i = 1; i <= 8; i++) { h.advance(45); h.move({ x: a.x, y: a.y - 35 * i }); }
+  h.advance(40);
+  h.up({ x: a.x, y: a.y - 280 });
+  assert.equal(h.v.page, 1, '360 ms in all, but still moving at 0.8 px/ms when lifted');
+  h.v.goPage(0, false);
+  const b = h.at('@0');
+  h.down(b);
+  for (let i = 1; i <= 8; i++) { h.advance(45); h.move({ x: b.x, y: b.y - 35 * i }); }
+  h.advance(200);
+  h.up({ x: b.x, y: b.y - 280 });
+  assert.equal(h.v.page, 0, 'the finger stopped 200 ms before it lifted: a look, not a flick');
+});
+
+test('view: the keys walk from the shown page; a drag held at an end steps one page per entry', () => {
+  const h = harness({ box: { width: 585, height: 421 }, view: { width: 585, height: 852 } });
+  const { v, host } = h;
+  const key = (k) => host.dispatch('keydown', { key: k, target: host });
+  key('ArrowRight');
+  key('ArrowRight');
+  assert.equal(v.cursor, '@1');
+  v.goPage(2, false);
+  key('PageUp');
+  assert.equal(v.page, 1, 'PageUp turns back from the page shown, not from the cursor\'s');
+  v.goPage(0, false);
+  key('PageDown');
+  assert.equal(v.page, 1);
+  // The drag: entering the trailing zone steps once; staying steps no more; leaving and
+  // re-entering steps again; nothing past the last page.
+  v.goPage(0, false);
+  const r = v._scrollerRect();
+  const y = (r.top + r.bottom) / 2;
+  assert.equal(v.dragEdge(r.right - 5, y), true);
+  assert.equal(v.page, 1);
+  assert.equal(v.dragEdge(r.right - 4, y), false);
+  v.dragEdge((r.left + r.right) / 2, y);
+  v.dragEdge(r.right - 5, y);
+  assert.equal(v.page, 2);
+  v.dragEdge((r.left + r.right) / 2, y);
+  v.dragEdge(r.right - 5, y);
+  assert.equal(v.page, Math.min(3, v.pages.length - 1));
+  v.dragEnd();
+  assert.equal(v._dragStep, null);
+});
+
+test('view: a tap on a cell\'s own control is the control\'s; a flick from it still turns the page', () => {
+  const h = harness({ adapterOver: { controlPress: () => true } });
+  const a = h.at('@0');
+  h.down(a);
+  h.advance(60);
+  h.up(a);
+  assert.equal(h.kinds().includes('select'), false);
+  assert.equal(h.kinds().includes('enter'), false, 'no press preview from a control');
+  assert.equal(h.tails, 0, 'its click is left alone');
+  h.down(a);
+  h.advance(80);
+  h.move({ x: a.x, y: a.y - 70 });
+  h.up({ x: a.x, y: a.y - 70 });
+  assert.equal(h.v.page, 1);
+});
+
+test('view: new items in the same grid keep the shown page', () => {
+  const h = harness();
+  h.v.goPage(1, false);
+  h.setSections([{ key: 'main', title: 'main', items: Array.from({ length: 9 }, (_, i) => ({ id: `@${i}` })) },
+    { key: 'work', title: 'work', items: [{ id: '@w0' }] }]);
+  h.v.layout();
+  assert.equal(h.v.page, 1);
+});
+
+test('view: lists keep the hover after a still hold, and arm then confirm the "+" items', () => {
+  const sections = [{ key: 's', title: 'main', items: [{ id: 'w\n@1' }, { id: 'w\n@2' }, { id: '+\nnew' }] }];
+  const h = harness({ kind: 'sidebar', sections, box: { width: 300, height: 600 }, view: { width: 900, height: 600 } });
+  assert.equal(h.v.grid.cols, 1);
+  h.down(h.at('w\n@1'));
+  assert.equal(h.kinds().includes('enter'), false, 'a list looks at the hold, not the press');
+  h.advance(HOLD_MS);
+  h.up(h.at('w\n@1'));
+  assert.deepEqual(h.log.slice(-2).map((x) => x.slice(0, 2)), [['enter', 'w\n@1'], ['keep', 'w\n@1']]);
+  assert.equal(h.v.armed, 'w\n@1');
+  h.log.length = 0;
+  h.down(h.at('+\nnew')); h.up(h.at('+\nnew'));
+  assert.deepEqual(h.log.map((x) => x.slice(0, 2)), [['enter', '+\nnew'], ['arm', '+\nnew']]);
+  h.log.length = 0;
+  h.down(h.at('+\nnew')); h.up(h.at('+\nnew'));
+  assert.deepEqual(h.log, [['confirm', '+\nnew']]);
+  h.down(h.at('w\n@2')); h.up(h.at('w\n@2'));
+  assert.deepEqual(h.log[h.log.length - 1], ['select', 'w\n@2']);
+  assert.equal(selectsOnTap('w\n@2'), true);
+});
+
+// ---- mouse ---------------------------------------------------------------------
+
+test('view: a mouse hovers to preview and clicks to select; Exposé hovers only in the region (Q4)', () => {
+  const h = harness();
+  const p = h.at('@2');
+  h.v.scroller.dispatch('pointermove', { pointerType: 'mouse', clientX: p.x, clientY: p.y });
+  assert.deepEqual(h.log[h.log.length - 1].slice(0, 2), ['enter', '@2']);
+  h.v.scroller.dispatch('pointerleave', { pointerType: 'mouse' });
+  assert.deepEqual(h.log[h.log.length - 1], ['leave']);
+  h.v.scroller.dispatch('click', { pointerType: 'mouse', clientX: p.x, clientY: p.y });
+  assert.deepEqual(h.log[h.log.length - 1], ['select', '@2']);
+  // Assistive activation (element.click(): detail 0, no position): the cell it was sent to.
+  const cell = h.v._cells.get('@4');
+  h.v.scroller.dispatch('click', { detail: 0, clientX: 0, clientY: 0, composedPath: () => [cell.children[0] || cell, cell, h.v.strip, h.v.scroller] });
+  assert.deepEqual(h.log[h.log.length - 1], ['select', '@4']);
+
+  let place = 'full';
+  const e = harness({ kind: 'expose', adapterOver: { placement: () => place } });
+  const q = e.at('@2');
+  e.v.scroller.dispatch('pointermove', { pointerType: 'mouse', clientX: q.x, clientY: q.y });
+  assert.equal(e.kinds().includes('enter'), false, 'full screen: no hover preview');
+  place = 'region';
+  e.v.scroller.dispatch('pointermove', { pointerType: 'mouse', clientX: q.x + 1, clientY: q.y });
+  assert.deepEqual(e.log[e.log.length - 1].slice(0, 2), ['enter', '@2']);
+});
+
+// ---- dots ----------------------------------------------------------------------
+
+test('view: a dot tap jumps; a drag along the dots pans and snaps', () => {
+  const h = harness();
+  const { v } = h;
+  const dot = v.dots.children[2];
+  v.dots.dispatch('click', { target: dot });
+  assert.equal(v.page, 2);
+  assert.equal(v.scroller.scrollTop, 2 * v.grid.pageH);
+  v.dots.rect = { left: 346, top: 0, right: 382, bottom: 678, width: 36, height: 678 };
+  v.dots.dispatch('pointerdown', { pointerId: 7, clientX: 360, clientY: 60 });
+  v.dots.dispatch('pointermove', { pointerId: 7, clientX: 360, clientY: 600 });
+  assert.equal(v.scroller.classList.contains('tg-panning'), true);
+  assert.equal(v.page, 0, 'dragging toward the end brings earlier pages (as dragging the pages would)');
+  v.dots.dispatch('pointerup', { pointerId: 7, clientX: 360, clientY: 600 });
+  assert.equal(v.scroller.classList.contains('tg-panning'), false);
+  v.dots.dispatch('click', { target: v.dots.children[1] });
+  assert.equal(v.page, 0, 'the drag\'s own click is swallowed');
+});
+
+// ---- keyboard ------------------------------------------------------------------
+
+test('view: arrows move one cursor through the pages, the page follows; Enter selects', () => {
+  const h = harness({ box: { width: 585, height: 421 }, view: { width: 585, height: 852 } });
+  const { v, host } = h;
+  const key = (k, target = host) => host.dispatch('keydown', { key: k, target });
+  key('ArrowRight');
+  assert.equal(v.cursor, '@0');
+  key('PageDown');
+  assert.equal(v.page, 1);
+  assert.equal(v.pages[1].items.some((it) => it.id === v.cursor), true);
+  key('Enter');
+  assert.deepEqual(h.log[h.log.length - 1], ['select', v.cursor]);
+  const before = v.cursor;
+  key('ArrowRight', { tagName: 'INPUT' });
+  assert.equal(v.cursor, before, 'off while a field types');
+  key('Escape');
+  assert.deepEqual(h.log[h.log.length - 1], ['escape']);
+  assert.equal(v._cells.get(v.cursor).classList.contains('tg-cursor'), true);
+});
+
+test('view: a surface that forwards its keys (keyTarget adapter, Exposé) gets no listener; navKey walks the pages', () => {
+  const h = harness({ kind: 'expose', box: { width: 585, height: 421 }, view: { width: 585, height: 852 }, over: { keyTarget: 'adapter' } });
+  const { v, host, win } = h;
+  assert.equal(host.count('keydown') + win.count('keydown'), 0, 'no key listener of its own');
+  assert.equal(host.tabIndex, -1, 'not focusable: the surface keeps the focus where it is');
+  host.dispatch('keydown', { key: 'ArrowRight', target: host });
+  assert.equal(v.cursor, '', 'keys reach it only through navKey');
+  assert.equal(v.navKey('Enter'), false, 'Enter is the surface\'s');
+  assert.equal(v.navKey('ArrowRight'), true);
+  assert.equal(v.cursor, '@0', 'the first arrow shows the cursor on the shown page');
+  assert.equal(v.navKey('PageDown'), true);
+  assert.equal(v.page, 1);
+  assert.equal(v.pages[1].items.some((it) => it.id === v.cursor), true, 'the page follows the cursor');
+  assert.deepEqual(h.log[h.log.length - 1], ['cursor', v.cursor]);
+});
+
+test('view: destroy removes every listener it added', () => {
+  const h = harness();
+  h.down(h.at('@0'));
+  h.v.destroy();
+  assert.equal(h.win.count('pointermove'), 0);
+  assert.equal(h.v.scroller.count('pointerdown'), 0);
+  assert.equal(h.host.classList.contains('tg-host'), false);
+});
+
+// ---- the Windows sidebar's list and its other items (phase 7) ----------------------
+
+test('view: an armed item is disarmed by a press outside (a finger\'s is spent) or Escape; presses around the grid are left to it', () => {
+  const sections = [{ key: 's', title: 'main', items: [{ id: 'p\nmain\n0' }, { id: 'w\n@2' }] }];
+  const around = { host: null };
+  const spent = [];
+  const h = harness({ kind: 'sidebar', sections, box: { width: 300, height: 600 }, adapterOver: { outsideRoot: () => around } });
+  h.v.spendTouch = (id) => spent.push(id);
+  h.down(h.at('p\nmain\n0')); h.up(h.at('p\nmain\n0'));
+  assert.equal(h.v.armed, 'p\nmain\n0');
+  h.log.length = 0;
+  h.win.dispatch('pointerdown', { pointerType: 'touch', isPrimary: true, pointerId: 7, composedPath: () => [around] });
+  assert.equal(h.v.armed, 'p\nmain\n0', 'a press around the grid is its own items\' to decide');
+  h.win.dispatch('pointerdown', { pointerType: 'touch', isPrimary: true, pointerId: 8, composedPath: () => [{}] });
+  assert.equal(h.v.armed, '');
+  assert.deepEqual(h.kinds(), ['disarm', 'cancel']);
+  assert.deepEqual(spent, [8]);
+  assert.equal(h.win.count('pointerdown'), 0, 'the outside watch goes with the arm');
+  h.down(h.at('p\nmain\n0')); h.up(h.at('p\nmain\n0'));
+  h.log.length = 0;
+  h.win.dispatch('keydown', { key: 'Escape' });
+  assert.equal(h.v.armed, '');
+  assert.deepEqual(h.kinds(), ['disarm', 'cancel']);
+});
+
+test('view: a list on one page leaves a slide to the column around it (outerPan); its rows keep their own mouse clicks', () => {
+  const few = [{ key: 's', title: 'main', items: [{ id: 'w\n@1' }, { id: 'w\n@2' }] }];
+  const h = harness({ kind: 'sidebar', sections: few, box: { width: 300, height: 600 } });
+  assert.equal(h.v.pages.length, 1);
+  assert.equal(h.v.scroller.style.touchAction, 'pan-y');
+  h.v.scroller.dispatch('click', { pointerType: 'mouse', detail: 1, clientX: h.at('w\n@1').x, clientY: h.at('w\n@1').y });
+  assert.equal(h.kinds().includes('select'), false, 'clicks: false — the row\'s own button takes it');
+  const many = [{ key: 's', title: 'main', items: Array.from({ length: 30 }, (_, i) => ({ id: `w\n@${i}` })) }];
+  const m = harness({ kind: 'sidebar', sections: many, box: { width: 300, height: 600 } });
+  assert.ok(m.v.pages.length > 1);
+  assert.equal(m.v.scroller.style.touchAction, 'none', 'paged with the flick: the grid owns the moves');
+});
+
+test('view: after a hold the browser\'s click for the touch is cancelled; a tap is acted on before its tail is', () => {
+  const sections = [{ key: 's', title: 'main', items: [{ id: 'w\n@1' }, { id: 'w\n@2' }] }];
+  const order = [];
+  const h = harness({ kind: 'sidebar', sections, box: { width: 300, height: 600 }, adapterOver: { select: (id) => order.push(['select', id]) } });
+  h.v.cancelTapTail = () => order.push(['tail']);
+  h.down(h.at('w\n@2')); h.up(h.at('w\n@2'));
+  assert.deepEqual(order, [['select', 'w\n@2'], ['tail']]);
+  order.length = 0;
+  h.down(h.at('w\n@1')); h.advance(HOLD_MS); h.up(h.at('w\n@1'));
+  assert.deepEqual(order, [['tail']]);
+});
+
+test('TapItems: a tap selects, a hold arms and its lift keeps it, a held slide moves it, a tap on nothing disarms; "+"-like items arm then confirm', async () => {
+  const { TapItems } = await import('../resources/js/tile-grid-view.js');
+  const win = new Listeners();
+  let now = 0;
+  const timers = [];
+  const log = [];
+  const els = { 'w\n1': { k: 'w\n1' }, 'w\n2': { k: 'w\n2' }, 'p\n0': { k: 'p\n0' } };
+  let under = 'w\n2';
+  const root = new Listeners();
+  root.elementFromPoint = () => ({ k: under, parentNode: null });
+  const t = new TapItems({
+    item: (path) => { const n = path.find((x) => x && els[x.k]); return n ? { key: n.k, el: els[n.k] } : null; },
+    control: (path) => path.includes('ctl'),
+    elementFor: (k) => els[k] || null,
+    selectsOnTap: (k) => k.startsWith('w\n'),
+    arm: (k) => log.push(['arm', k]),
+    confirm: (k) => log.push(['confirm', k]),
+    disarm: (k) => log.push(['disarm', k]),
+  }, {}, {
+    win, now: () => now,
+    setTimeout: (f, ms) => { const x = { f, at: now + ms, on: true }; timers.push(x); return x; },
+    clearTimeout: (x) => { if (x) x.on = false; },
+    cancelTapTail: () => log.push(['tail']),
+    spendTouch: () => {},
+  });
+  t.attach(root);
+  const advance = (ms) => { now += ms; for (const x of timers) if (x.on && x.at <= now) { x.on = false; x.f(); } };
+  const down = (k, x = 10, y = 10) => root.dispatch('pointerdown', { pointerType: 'touch', isPrimary: true, pointerId: 1, clientX: x, clientY: y, composedPath: () => [els[k] || {}] });
+  const move = (x, y) => win.dispatch('pointermove', { pointerId: 1, clientX: x, clientY: y });
+  const up = (x = 10, y = 10) => win.dispatch('pointerup', { pointerId: 1, clientX: x, clientY: y });
+
+  down('w\n1'); up();
+  assert.deepEqual(log, [['confirm', 'w\n1'], ['tail']]);
+  log.length = 0;
+  down('w\n1'); advance(HOLD_MS); up();
+  assert.deepEqual(log, [['arm', 'w\n1'], ['tail']]);
+  assert.equal(t.key, 'w\n1', 'a still hold keeps the hover');
+  log.length = 0;
+  down('w\n1'); advance(HOLD_MS); move(10, 60);
+  assert.equal(t.key, 'w\n2', 'the held finger slides the arm');
+  up(10, 60);
+  assert.deepEqual(log.map((x) => x[0]), ['arm', 'arm', 'tail', 'disarm'], 'a slide\'s lift lets it go');
+  log.length = 0;
+  down('p\n0'); up();
+  assert.deepEqual(log, [['arm', 'p\n0'], ['tail']]);
+  log.length = 0;
+  down('p\n0'); up();
+  assert.deepEqual(log.map((x) => x[0]), ['disarm', 'confirm', 'tail']);
+  log.length = 0;
+  down('p\n0'); up(); log.length = 0;
+  root.dispatch('pointerdown', { pointerType: 'touch', isPrimary: true, pointerId: 1, clientX: 5, clientY: 5, composedPath: () => [{}] }); up(5, 5);
+  assert.deepEqual(log, [['tail'], ['disarm', 'p\n0']]);
+  log.length = 0;
+  down('w\n1'); move(10, 40); up(10, 40);
+  assert.deepEqual(log, [], 'a slide before the hold is a scroll: nothing');
+  t.detach();
+  assert.equal(root.count('pointerdown'), 0);
+});
+
+test('view: a re-grid keeps the adapter\'s anchor in view (the row being renamed), else the first shown tile', () => {
+  let anchor = '@w2';
+  const h = harness({ adapterOver: { anchor: () => anchor } });
+  const { v } = h;
+  assert.equal(v.page, 0);
+  h.setBox({ width: 382, height: 300 });     // the keyboard arrives: fewer rows a page
+  v.layout();
+  assert.equal(v.page, v.pages.findIndex((p) => p.items.some((it) => it.id === '@w2')));
+  assert.ok(v.page > 0);
+  anchor = '';
+  h.setBox({ width: 382, height: 678 });
+  v.layout();
+  assert.equal(v.pages[v.page].items.some((it) => it.id === '@w2'), true, 'no anchor: the first shown tile (@w2) stays');
+});
+
+test('view: a list\'s scrub looks at the nearest row in the room under its last one (scrubNearest)', () => {
+  const sections = [{ key: 's', title: 'main', items: [{ id: 'w\n@1' }, { id: 'w\n@2' }] }];
+  const h = harness({ kind: 'sidebar', sections, box: { width: 300, height: 600 } });
+  h.down(h.at('w\n@1')); h.advance(HOLD_MS);
+  const below = { x: h.at('w\n@2').x, y: 500 };
+  assert.equal(h.v.tileAt(below.x, below.y), '');
+  h.move(below);
+  assert.deepEqual(h.log.filter((x) => x[0] === 'enter').map((x) => x[1]), ['w\n@1', 'w\n@2']);
+  assert.equal(h.kinds().includes('leave'), false);
+  const e = harness({ sections });   // a tile surface: off the tiles the look ends
+  e.down(e.at('w\n@1')); e.advance(HOLD_MS); e.move({ x: e.at('w\n@1').x, y: 660 });
+  assert.equal(e.kinds().includes('leave'), true);
+});
+
+test('view: the recents strip — pages of tabs in DOM order, dots only while it moves, a hidden lead / trail', () => {
+  const items = Array.from({ length: 8 }, (_, i) => ({ id: `t${i}` }));
+  const h = harness({ kind: 'recents', box: { width: 366, height: 44 }, view: { width: 382, height: 678 }, sections: [{ key: '', title: '', items }] });
+  const { v, host } = h;
+  assert.equal(v.axis, 'x');
+  assert.equal(v.grid.cols, 3);
+  assert.equal(v.pages.length, 3);
+  assert.equal(host.dataset.dots, 'moving');
+  assert.equal(v.dots.children.length, 3, 'the dots are drawn …');
+  assert.equal(host.classList.contains('tg-moving'), false, '… and hidden at rest');
+  // a finger sliding the strip shows them; they go once it settles with no finger
+  const sc = v.scroller;
+  sc.dispatch('touchstart', { touches: [{ clientX: 100, clientY: 20 }] });
+  sc.dispatch('touchmove', { touches: [{ clientX: 80, clientY: 20 }] });
+  assert.equal(host.classList.contains('tg-moving'), true);
+  sc.scrollLeft = 120; sc.dispatch('scroll');
+  sc.dispatch('touchend', { touches: [] });
+  assert.equal(host.classList.contains('tg-moving'), true, 'still scrolling');
+  h.flush();
+  assert.equal(host.classList.contains('tg-moving'), false, 'settled');
+  // a reorder moves the cells into reading order
+  h.setSections([{ key: '', title: '', items: [items[3], ...items.filter((x) => x !== items[3])] }]);
+  v.layout();
+  assert.deepEqual(v.strip.children.filter((c) => c.classList.contains('tg-cell')).map((c) => c.dataset.id).slice(0, 3), ['t3', 't0', 't1']);
+  // a hidden trail (the track under a host's side strip): the pages are the width
+  // between, the strip keeps room so the last page lands clear of it
+  const t = harness({ kind: 'recents', box: { width: 366 + 92, height: 44 }, sections: [{ key: '', title: '', items }], adapterOver: { box: () => ({ trail: 92 }) } });
+  assert.equal(t.v.grid.pageW, 366);
+  assert.equal(parseFloat(t.v.strip.style.width), 3 * 366 + 92);
+  assert.equal(t.v._edgeRect().right, 366);
+  const l = harness({ kind: 'recents', box: { width: 366 + 92, height: 44 }, sections: [{ key: '', title: '', items }], adapterOver: { box: () => ({ lead: 92 }) } });
+  assert.equal(parseFloat(l.v.cell('t0').style.left), 92 + 4, 'the first tab clear of the lead');
+  assert.equal(l.v.tileAt(92 + 10, 20), 't0');
+  assert.equal(l.v._edgeRect().left, 92);
+});
+
+test('TapItems (holdLift restore: the corner tiles): a press starts the look, a tap selects, a hold or a slide scrubs, the lift ends it', async () => {
+  const { TapItems } = await import('../resources/js/tile-grid-view.js');
+  const win = new Listeners();
+  let now = 0;
+  const timers = [];
+  const log = [];
+  const tiles = { a: { k: 'a' }, b: { k: 'b' } };
+  const at = (x) => (x < 100 ? 'a' : x < 200 ? 'b' : '');
+  const root = new Listeners();
+  const t = new TapItems({
+    item: (path) => { const n = path.find((x) => x && tiles[x.k]); return n ? { key: n.k, el: n } : null; },
+    control: (path) => path.includes('ctl'),
+    tileAt: (x) => at(x),
+    preview: { enter: (k, how) => log.push(['enter', k, how.press ? 'press' : 'scrub']), leave: () => log.push(['leave']), cancel: () => log.push(['cancel']) },
+    select: (k) => log.push(['select', k]),
+    pressing: (on) => log.push(['pressing', on]),
+    over: (k) => log.push(['over', k]),
+  }, { holdLift: 'restore' }, {
+    win, now: () => now,
+    setTimeout: (f, ms) => { const x = { f, at: now + ms, on: true }; timers.push(x); return x; },
+    clearTimeout: (x) => { if (x) x.on = false; },
+    cancelTapTail: () => log.push(['tail']),
+    spendTouch: () => {},
+  });
+  t.attach(root);
+  const advance = (ms) => { now += ms; for (const x of timers) if (x.on && x.at <= now) { x.on = false; x.f(); } };
+  const down = (path, x = 50) => root.dispatch('pointerdown', { pointerType: 'touch', isPrimary: true, pointerId: 1, clientX: x, clientY: 10, composedPath: () => path });
+  const move = (x) => win.dispatch('pointermove', { pointerId: 1, clientX: x, clientY: 10 });
+  const up = (x = 50) => win.dispatch('pointerup', { pointerId: 1, clientX: x, clientY: 10 });
+
+  down([tiles.a]); up();
+  assert.deepEqual(log, [['pressing', true], ['enter', 'a', 'press'], ['pressing', false], ['select', 'a'], ['tail']]);
+  log.length = 0;
+  down([tiles.a]); advance(HOLD_MS);
+  assert.equal(t.pressing.scrubbing, true);
+  move(150); up(150);
+  assert.deepEqual(log.filter((x) => x[0] !== 'pressing'), [
+    ['enter', 'a', 'press'], ['over', 'a'], ['enter', 'a', 'scrub'], ['over', 'b'], ['enter', 'b', 'scrub'], ['over', ''], ['tail'], ['cancel'],
+  ], 'the hold scrubs, the slide follows, the lift ends the look and selects nothing');
+  log.length = 0;
+  down([tiles.a]); move(50); move(150);   // a slide (no pan axis) scrubs at once
+  assert.equal(t.pressing.scrubbing, true);
+  up(150);
+  assert.equal(log.some((x) => x[0] === 'select'), false);
+  log.length = 0;
+  down(['ctl', tiles.a]);
+  assert.deepEqual(log, [], 'a tile\'s own control keeps its tap');
+  down([tiles.a]); up(300);
+  assert.deepEqual(log.slice(-2), [['pressing', false], ['cancel']], 'a tap lifted off every tile only ends the look');
+});

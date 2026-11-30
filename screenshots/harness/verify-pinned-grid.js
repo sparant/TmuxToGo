@@ -1,7 +1,10 @@
-// Verification driver: the Pinned panel's paged grid (resources/js/pinned-grid.js; the
-// pager in components/pip-overlay.js, shared with the Last used panel) — wherever the
-// Pinned view owns an area: the full-screen grid on the closed phone (host profile
-// panelFull) and a native host's panel region (the fold's half).
+// Verification driver: the Pinned panel's paged grid (the shared tile grid,
+// resources/js/tile-grid-view.js, with surfaceSettings('pinnedGrid'), on
+// components/pip-overlay.js) — wherever the Pinned view owns an area: the full-screen
+// grid on the closed phone (host profile panelFull) and a native host's panel region
+// (the fold's half). The pages follow the area's long side (item 233 Q1): down on the
+// portrait phone and the book half (the dots beside), sideways in landscape and the
+// propped half (the dots under); every swipe and dots drag below is along them.
 //
 // With a fake native host and touch:
 //   • closed portrait 382×678 (full screen): 1, 4, 5 and 9 pins — 2×2 per page, the
@@ -11,8 +14,8 @@
 //   • closed landscape 678×382: 5 pins, 2×2, two pages;
 //   • the book pose's half (a region 464×669 beside the fold, window 951×669): 7 pins,
 //     2×3, two pages; the propped half (669×540 under the fold, window 669×1100): 3×2;
-//   • a sideways swipe on a tile turns the page (and selects nothing); a tap on a dot
-//     jumps; a drag along the dots pans and snaps; the lit dot follows;
+//   • a swipe along the pages on a tile turns the page (and selects nothing); a tap on a
+//     dot jumps; a drag along the dots pans and snaps; the lit dot follows;
 //   • a tap on a tile selects its window (and closes the full-screen grid, sending no
 //     stray press or click to what was under it); a hold on a
 //     tile previews its window; the tile's "⋯" opens its menu;
@@ -20,7 +23,7 @@
 //     pin first on the shown page in view;
 //   • the docked bar is unchanged: without panelFull and no region, a shown preview is
 //     still the bar along its edge, not paged.
-// BREAK=shape serves pinned-grid.js with a 1×1 page whatever the area: the shape,
+// BREAK=shape serves tile-grid.js with a 1×1 page whatever the area: the shape,
 // page and dot checks must then fail.
 //
 // Run exactly like run.sh does, with DRIVER=verify-pinned-grid.js.
@@ -55,9 +58,9 @@ const setProfile = (page, p) => page.evaluate((p) => window.webtmuxHost?.setProf
 async function newPage(browser, vp, profile, errors) {
   const ctx = await browser.newContext({ httpCredentials: { username: 'wt', password: 'wt' }, viewport: vp, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
   if (process.env.BREAK === 'shape') {
-    await ctx.route('**/js/pinned-grid.js', async (route) => {
+    await ctx.route('**/js/tile-grid.js', async (route) => {
       const res = await route.fetch();
-      const body = (await res.text()).replace('const { cols, rows } = gridShape(ADAPTIVE, box);', 'const { cols, rows } = { cols: 1, rows: 1 };');
+      const body = (await res.text()).replace('    cols = s.cols;\n', '    cols = 1; s.rows = 1;\n');
       await route.fulfill({ response: res, body });
     });
   }
@@ -83,19 +86,22 @@ const look = (page) => page.evaluate(() => {
   const pip = window.splitManager.pip;
   const sr = pip.shadowRoot;
   const bar = sr.querySelector('.bar');
-  const sc = sr.querySelector('.bar.paged .pages');
+  const sc = sr.querySelector('.bar.paged .tg-scroller');
   const box = sc ? R(sc.getBoundingClientRect()) : null;
-  const tiles = [...sr.querySelectorAll('.bar .tiles[data-slot="bar"] .ptile')].map((t) => {
+  const axis = pip._grid?.axis || 'x';
+  const tiles = [...sr.querySelectorAll('.bar .tg-cell .ptile')].map((t) => {
     const b = R(t.getBoundingClientRect());
-    return { id: t.dataset.window, at: Number(t.dataset.at), ...b, visible: !!box && b.x >= box.x - 1 && b.x + b.width <= box.x + box.width + 1 };
+    return { id: t.dataset.window, at: Number(t.dataset.at), ...b, visible: !!box && b.x >= box.x - 1 && b.x + b.width <= box.x + box.width + 1 && b.y >= box.y - 1 && b.y + b.height <= box.y + box.height + 1 };
   }).sort((a, b) => a.at - b.at);
-  const dots = [...sr.querySelectorAll('.bar.paged .dot')].map((d) => { const r = d.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), on: d.classList.contains('on') }; });
-  const strip = sr.querySelector('.bar.paged .dots')?.getBoundingClientRect();
+  const dots = [...sr.querySelectorAll('.bar.paged .tg-dot')].map((d) => { const r = d.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), on: d.classList.contains('tg-on') }; });
+  const strip = sr.querySelector('.bar.paged .tg-dots')?.getBoundingClientRect();
   return {
     paged: bar.classList.contains('paged'), edge: bar.getAttribute('edge'), on: bar.classList.contains('on'),
     box, tiles, dots, strip: strip ? R(strip) : null, page: pip.page, pages: pip.pages,
     grid: pip._grid ? { cols: pip._grid.cols, rows: pip._grid.rows, tileW: pip._grid.tileW, tileH: pip._grid.tileH } : null,
-    scrollLeft: sc ? Math.round(sc.scrollLeft) : null, pageW: pip._pageW,
+    // The scroll along the pages' axis, and a page's extent along it.
+    axis, scrollLeft: sc ? Math.round(axis === 'x' ? sc.scrollLeft : sc.scrollTop) : null,
+    pageW: pip._grid ? (axis === 'x' ? pip._grid.pageW : pip._grid.pageH) : 0,
     win: window.splitManager.focusedUnit.layout?.activeWindowId || '', fullOpen: pip.fullOpen,
   };
 });
@@ -155,9 +161,11 @@ async function closedCase(browser, errors) {
   let l = await lookUntil(page, (x) => x.tiles.length === 9, 3000);
   const t3 = l.tiles.find((t) => t.at === 3);
   const from = l.win;
-  await touch(cdp, line({ x: t3.x + t3.width / 2, y: t3.y + t3.height / 2 }, { x: t3.x + t3.width / 2 - 220, y: t3.y + t3.height / 2 }, 8), 20);
+  const c3 = { x: t3.x + t3.width / 2, y: t3.y + t3.height / 2 };
+  check('closed portrait: the pages go down (the long side), the dots beside them', l.axis === 'y' && !!l.strip && l.strip.height > l.strip.width, JSON.stringify({ axis: l.axis, strip: l.strip }));
+  await touch(cdp, line(c3, l.axis === 'x' ? { x: c3.x - 220, y: c3.y } : { x: c3.x, y: c3.y - 220 }, 8), 20);
   l = await lookUntil(page, (x) => x.page === 1 && Math.abs(x.scrollLeft - x.pageW) <= 2, 3000);
-  check('a sideways swipe on a tile turns to page 2, the second dot lit, nothing selected, the grid still open',
+  check('a swipe along the pages on a tile turns to page 2, the second dot lit, nothing selected, the grid still open',
     l.page === 1 && Math.abs(l.scrollLeft - l.pageW) <= 2 && l.dots[1]?.on && l.win === from && l.fullOpen,
     JSON.stringify({ page: l.page, sl: l.scrollLeft, w: l.pageW, dots: l.dots.map((d) => d.on), win: l.win, from }));
   const p2 = l.tiles.filter((t) => t.visible).map((t) => t.at);
@@ -167,8 +175,11 @@ async function closedCase(browser, errors) {
   check('a tap on the third dot jumps to page 3 (pin 9 alone, at the first cell)', l.page === 2 && l.tiles.filter((t) => t.visible).map((t) => t.at).join() === '8', JSON.stringify({ page: l.page, vis: l.tiles.filter((t) => t.visible).map((t) => t.at) }));
   {
     const s = l.strip;
-    // The finger going right brings earlier pages in.
-    await touch(cdp, line({ x: s.x + s.width * 0.1, y: s.y + s.height / 2 }, { x: s.x + s.width * 0.8, y: s.y + s.height / 2 }, 16), 25);
+    // The finger going toward the last dot brings earlier pages in (along the strip).
+    const tall = s.height > s.width;
+    await touch(cdp, tall
+      ? line({ x: s.x + s.width / 2, y: s.y + s.height * 0.1 }, { x: s.x + s.width / 2, y: s.y + s.height * 0.8 }, 16)
+      : line({ x: s.x + s.width * 0.1, y: s.y + s.height / 2 }, { x: s.x + s.width * 0.8, y: s.y + s.height / 2 }, 16), 25);
     l = await lookUntil(page, (x) => Math.abs(x.scrollLeft - x.page * x.pageW) <= 2, 3000);
     check('a drag along the dots pans back and snaps to a page, the lit dot following', l.page < 2 && Math.abs(l.scrollLeft - l.page * l.pageW) <= 2 && l.dots[l.page]?.on,
       JSON.stringify({ page: l.page, sl: l.scrollLeft, dots: l.dots.map((d) => d.on) }));

@@ -2,8 +2,10 @@
 // components/last-used-panel.js, last-used.js, panel-host.js), driven through the host
 // bridge the way the iPhone app drives it, at touch, in both region shapes:
 //
-//   • book    720×1100, region in the bottom half (wide);
-//   • laptop 1100×720, region in the right half (tall).
+//   • book    720×1100, region in the bottom half (wide: the pages go sideways);
+//   • laptop 1100×720, region in the right half (tall: the pages go down, the dots beside).
+// The paging is the shared tile grid's (tile-grid-view.js): every scroll, flick and dots
+// drag below is along the region's long side.
 //
 // The tmux server gets 12 more windows (session `more`, never visited) so there are 21
 // windows and four pages; then nine windows are visited in a known order. Checks:
@@ -126,13 +128,15 @@ const look = (page) => page.evaluate(() => {
   if (!el || !el.isConnected) return { ...base, on: false, tiles: [], order: [], grid: null, bar: null };
   const sr = el.shadowRoot;
   const bar = sr.querySelector('.bar');
-  const sc = sr.querySelector('.pages');
+  // The shared tile grid (tile-grid-view.js): pages along the region's long side.
+  const sc = sr.querySelector('.tg-scroller');
   const scr = sc.getBoundingClientRect();
+  const axis = el._grid?.axis || 'x';
   const tiles = [...sr.querySelectorAll('.ptile')].map((t) => {
     const r = t.getBoundingClientRect();
     return {
       id: t.dataset.window, at: Number(t.dataset.at), ...R(r),
-      visible: r.left >= scr.left - 1 && r.right <= scr.right + 1,
+      visible: r.left >= scr.left - 1 && r.right <= scr.right + 1 && r.top >= scr.top - 1 && r.bottom <= scr.bottom + 1,
       current: t.classList.contains('current'),
       name: t.querySelector('.plabel .name')?.textContent || '',
       dot: !!t.querySelector('.plabel .pwork'),
@@ -147,10 +151,11 @@ const look = (page) => page.evaluate(() => {
     bar: R(bar.getBoundingClientRect()),
     order: el.order, page: el.page, pages: el.pages,
     grid: el._grid ? { cols: el._grid.cols, rows: el._grid.rows } : null,
-    tiles,
-    vScroll: sc.scrollHeight > sc.clientHeight + 1,
-    scrollLeft: Math.round(sc.scrollLeft), pageW: el._pageW,
-    dots: sr.querySelectorAll('.dot').length,
+    tiles, axis,
+    // Scrolling across the flow (none), and the scroll and page extent along it.
+    vScroll: axis === 'x' ? sc.scrollHeight > sc.clientHeight + 1 : sc.scrollWidth > sc.clientWidth + 1,
+    scrollLeft: Math.round(axis === 'x' ? sc.scrollLeft : sc.scrollTop), pageW: axis === 'x' ? el._grid?.pageW : el._grid?.pageH,
+    dots: sr.querySelectorAll('.tg-dot').length,
   };
 });
 async function lookUntil(page, pred, ms = 4000) {
@@ -185,8 +190,8 @@ async function newPage(browser, opts, profile, errors) {
   if (process.env.BREAK === 'show') await swap('**/js/panel-host.js', "manager?.ensureLastUsedPanel?.()?.show();", 'void 0;');
   if (process.env.BREAK === 'order') await swap('**/js/last-used.js', '      out.push({ id: e.id, session: typeof', '      out.unshift({ id: e.id, session: typeof');
   if (process.env.BREAK === 'captures') await swap('**/js/last-used.js', "      out.push({ id: e.id, session: '', kind: 'capture' });", '');
-  if (process.env.BREAK === 'dotsdrag') await swap('**/js/components/last-used-panel.js', '  _dotsMove(e) {', '  _dotsMove(e) { return;');
-  if (process.env.BREAK === 'tap') await swap('**/js/components/last-used-panel.js', "if (!id || Date.now() < this._noClickUntil) return;", 'return;');
+  if (process.env.BREAK === 'dotsdrag') await swap('**/js/tile-grid-view.js', '  _dotsMove(e) {', '  _dotsMove(e) { return;');
+  if (process.env.BREAK === 'tap') await swap('**/js/components/last-used-panel.js', '  _activate(id) {\n    if (!id) return;', '  _activate(id) {\n    return;');
   await ctx.addInitScript(fakeHost, profile);
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(String(e)));
@@ -238,19 +243,21 @@ async function run(browser, label, pose, visit, errors) {
   check(`${label}: six tiles on the first page, in walk order`, first.length === 6 && first.every((t, i) => t.at === i && t.id === expected[i]),
     first.map((t) => `${t.at}:${nameOf(t.id)}`).join(','));
   // The page grid is tileGrid()'s pick for one page of six in the region (less the
-  // dots row and the padding), computed here from the page's own module.
-  const want = await page.evaluate(async ([w, h]) => {
+  // dots band — under x pages, beside y pages — and the padding), computed here from the
+  // page's own module.
+  check(`${label}: the pages follow the region's long side`, l.axis === (region.width > region.height ? 'x' : 'y'), `${l.axis} for ${region.width}×${region.height}`);
+  const want = await page.evaluate(async ([w, h, ax]) => {
     const { tileGrid } = await import('/js/panel-region.js');
-    const g = tileGrid(6, w - 16, h - 28 - 16, { gap: 8 });
+    const g = ax === 'x' ? tileGrid(6, w - 16, h - 36 - 16, { gap: 8 }) : tileGrid(6, w - 36 - 16, h - 16, { gap: 8 });
     return { cols: g.cols, rows: g.rows };
-  }, [region.width, region.height]);
+  }, [region.width, region.height, l.axis]);
   check(`${label}: the page is tileGrid's grid for the region`, !!l.grid && l.grid.cols === want.cols && l.grid.rows === want.rows
     && l.grid.cols * l.grid.rows >= 6, `${JSON.stringify(l.grid)} want ${JSON.stringify(want)}`);
   check(`${label}: tiles inside the region, row-major`, first.length === 6 && first.every((t) => inside(t, region))
     && first[1].x > first[0].x && first[l.grid?.cols]?.y > first[0].y, JSON.stringify(first.slice(0, 3)));
   check(`${label}: each tile paints a live capture, its name and its dot`, first.every((t) => t.ink > 0 && t.name && t.name !== '…' && t.dot),
     JSON.stringify(first.map((t) => [t.name, t.ink, t.dot])));
-  check(`${label}: no vertical scrolling; four pages, four dots`, !l.vScroll && l.pages === 4 && l.dots === 4, JSON.stringify({ v: l.vScroll, pages: l.pages, dots: l.dots }));
+  check(`${label}: no scrolling across the flow; four pages, four dots`, !l.vScroll && l.pages === 4 && l.dots === 4, JSON.stringify({ v: l.vScroll, pages: l.pages, dots: l.dots }));
   check(`${label}: only the page and its neighbour have tiles (12)`, l.tiles.length === 12, `${l.tiles.length}`);
   await page.screenshot({ path: `${OUT}/panel-last-used-${label}.png` });
   await sleep(1200);
@@ -281,8 +288,8 @@ async function run(browser, label, pose, visit, errors) {
   check(`${label}: …lifting ends the look: nothing selected, no page turned`, l.page === 0 && l.scrollLeft === 0 && l.win === expected[0] && !pvAfter,
     JSON.stringify({ page: l.page, sl: l.scrollLeft, win: nameOf(l.win), pv: pvAfter }));
 
-  // A fast flick on a tile: the next page.
-  await touch(cdp, line(centre(t3), { x: centre(t3).x - 160, y: centre(t3).y }, 4), 25);
+  // A fast flick on a tile (along the flow): the next page.
+  await touch(cdp, line(centre(t3), l.axis === 'x' ? { x: centre(t3).x - 160, y: centre(t3).y } : { x: centre(t3).x, y: centre(t3).y - 160 }, 4), 25);
   l = await lookUntil(page, (x) => x.page === 1 && Math.abs(x.scrollLeft - x.pageW) <= 2, 3000);
   const second = l.tiles.filter((t) => t.visible);
   check(`${label}: a flick on a tile shows the next page`, l.page === 1 && Math.abs(l.scrollLeft - l.pageW) <= 2
@@ -295,33 +302,35 @@ async function run(browser, label, pose, visit, errors) {
   // The dots strip: a tap on a dot jumps to its page; a press-and-drag pans the pages
   // continuously, the lit dot following, and snaps on release.
   const dotAt = (i) => page.evaluate((i) => {
-    const d = window.splitManager.lastUsedPanel?.shadowRoot?.querySelectorAll('.dot')[i];
+    const d = window.splitManager.lastUsedPanel?.shadowRoot?.querySelectorAll('.tg-dot')[i];
     if (!d) return { x: 5, y: 5 };
     const r = d.getBoundingClientRect();
     return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
   }, i);
-  const litDot = () => page.evaluate(() => [...(window.splitManager.lastUsedPanel?.shadowRoot?.querySelectorAll('.dot') || [])].findIndex((d) => d.classList.contains('on')));
+  const litDot = () => page.evaluate(() => [...(window.splitManager.lastUsedPanel?.shadowRoot?.querySelectorAll('.tg-dot') || [])].findIndex((d) => d.classList.contains('tg-on')));
   await touch(cdp, [await dotAt(0)], 40);
   l = await lookUntil(page, (x) => x.page === 0 && x.scrollLeft <= 1, 3000);
   check(`${label}: a tap on the first dot jumps to the first page`, l.page === 0 && l.scrollLeft <= 1, JSON.stringify({ page: l.page, sl: l.scrollLeft }));
-  const strip = await page.evaluate(() => {
-    const dots = window.splitManager.lastUsedPanel?.shadowRoot?.querySelector('.dots');
+  const strip = await page.evaluate((ax) => {
+    const dots = window.splitManager.lastUsedPanel?.shadowRoot?.querySelector('.tg-dots');
     const r = dots.getBoundingClientRect();
-    // 3 px from the strip's top: above the visible dots, inside its 36 px hit area.
-    const x = Math.round(r.left + r.width * 0.9), y = Math.round(r.top + 3);
+    // 3 px in from the strip's edge by the pages: off the visible dots, inside its hit band;
+    // near its far end along the strip.
+    const x = ax === 'x' ? Math.round(r.left + r.width * 0.9) : Math.round(r.left + 3);
+    const y = ax === 'x' ? Math.round(r.top + 3) : Math.round(r.top + r.height * 0.9);
     const hit = window.splitManager.lastUsedPanel.shadowRoot.elementFromPoint(x, y);
     return { x, y, h: Math.round(r.height), w: Math.round(r.width), hit: hit ? `${hit.tagName}.${hit.className}` : null };
-  });
-  check(`${label}: the dots strip takes touches over at least 36 px`, strip.h >= 36 && /dots/.test(strip.hit || ''), JSON.stringify(strip));
+  }, l.axis);
+  check(`${label}: the dots strip takes touches over at least 36 px`, (l.axis === 'x' ? strip.h : strip.w) >= 36 && /dots/.test(strip.hit || ''), JSON.stringify(strip));
   {
     const steps = 24;
-    const pts = line(strip, { x: strip.x - Math.round(strip.w * 0.8), y: strip.y }, steps);
+    const pts = line(strip, l.axis === 'x' ? { x: strip.x - Math.round(strip.w * 0.8), y: strip.y } : { x: strip.x, y: strip.y - Math.round(strip.h * 0.8) }, steps);
     const seen = [];
     const lit = [];
     let between = false;
     await page.evaluate(() => {
       window.__dotsEv = [];
-      const d = window.splitManager.lastUsedPanel.shadowRoot.querySelector('.dots');
+      const d = window.splitManager.lastUsedPanel.shadowRoot.querySelector('.tg-dots');
       window.addEventListener('pointerdown', (e) => { const n = e.composedPath()[0]; window.__dotsEv.push(`win-down:${n?.tagName}.${n?.className}@${Math.round(e.clientX)},${Math.round(e.clientY)}`); }, true);
       for (const t of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'lostpointercapture']) d.addEventListener(t, (e) => { if (window.__dotsEv.length < 12) window.__dotsEv.push(`${t}@${Math.round(e.clientX)},${Math.round(e.clientY)}`); });
     });
@@ -352,7 +361,7 @@ async function run(browser, label, pose, visit, errors) {
 
   // A page dot: back to the first page.
   const dot = await page.evaluate(() => {
-    const d = window.splitManager.lastUsedPanel?.shadowRoot?.querySelectorAll('.dot')[0];
+    const d = window.splitManager.lastUsedPanel?.shadowRoot?.querySelectorAll('.tg-dot')[0];
     if (!d) return { x: 5, y: 5 };
     const r = d.getBoundingClientRect();
     return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };

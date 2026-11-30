@@ -148,8 +148,10 @@ async function main() {
   await side((n) => n.toggleTree()); await sleep(900);
   const tree = await side((n, rr, w) => {
     const under = (id, sess) => {
+      // The tree lists a window's group after its session's list grid, named for the row
+      // (item 233: the rows are cells of a paged grid).
       const tab = rr.querySelector(`.window-tab[data-win="${id}"][data-sess="${sess}"]`);
-      const box = tab?.closest('.wrow')?.nextElementSibling;
+      const box = tab && rr.querySelector(`.mtree[data-win="${id}"][data-sess="${sess}"]`);
       return box?.classList.contains('mtree') ? [...box.querySelectorAll('[data-mark]')].map((e) => e.dataset.mark) : null;
     };
     return {

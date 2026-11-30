@@ -414,7 +414,7 @@ async function hostedPart(browser) {
     if (!tabs || !more) return null;
     tabs.scrollLeft = tabs.scrollWidth;
     const a = tabs.getBoundingClientRect(), b = more.getBoundingClientRect();
-    return { inside: more.parentElement === tabs, pans: document.querySelector('webtmux-toolbar').stripPans, w: Math.round(b.width), h: Math.round(b.height),
+    return { inside: tabs.contains(more), pans: document.querySelector('webtmux-toolbar').stripPans, w: Math.round(b.width), h: Math.round(b.height),
       whole: b.left >= a.left - 1 && b.right <= a.right + 1, x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) };
   });
   await sleep(300);

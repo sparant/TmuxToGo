@@ -248,7 +248,10 @@ async function session(browser, { hosted }) {
       // middle can be on it.
       const el = window.splitManager.toolbar.shadowRoot.querySelectorAll('.rtab:not(.spare)')[k]?.querySelector('.tab .wname');
       if (!el) return null;
-      el.scrollIntoView({ inline: 'nearest' });
+      // The panned strip pages (item 233): turn to the tab's page; a fitted one shows it.
+      const cell = el.closest('.tg-cell');
+      if (cell) window.splitManager.toolbar._grid?.reveal(cell.dataset.id, false);
+      else el.scrollIntoView({ inline: 'nearest' });
       const r = el.getBoundingClientRect();
       return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
     }, i);

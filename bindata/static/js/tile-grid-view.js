@@ -1,0 +1,1286 @@
+// tile-grid-view — the DOM binding of tile-grid.js (item 233). A surface attaches it to
+// its container with a settings object (tile-grid.js SURFACES) and a small adapter, and
+// gets every browsing behaviour from one place: fixed pages along the container's long
+// side, the dot guide (tap to jump, drag to pan), section headers repeated per page, the
+// hold-and-slide scrub, the mouse's hover preview, tap to select (or arm then confirm),
+// the edge page step, the flick, the wheel and the keyboard cursor.
+//
+//   const view = new TileGridView(hostEl, surfaceSettings('expose'), {
+//     sections() { return [{ key, title, items: [{ id, ... }] }]; }  // or items()
+//     render(item, el, { fresh }) { ... }         // fill a cell (fresh: just created)
+//     renderHeader(section, el, { cont }) { ... } // optional; default: the title text
+//     preview: { enter(id, how), leave(), cancel() },   // the surface's preview entry
+//     select(id), arm(id), confirm(id), disarm(), keep(id),
+//     onPage(page, liveIds), onCursor(id), escape(), placement() → 'region' | …,
+//     ignorePress(e) (not the grid's press: a drag grip), controlPress(e) (a cell's own
+//     control: its tap is the control's, a hold or slide the grid's), box(),
+//     keysOn() → bool (keys on the window: is this surface on top),
+//     laidOut() (after every layout: a surface re-fits what it drew in the cells),
+//     anchor() → id (the item a re-grid keeps in view; default: the first shown),
+//   });
+//   box() may also give `lead` / `trail`: px at the start / end of an x-flow container
+//   that something drawn over it hides (the recents track under a host's side strip):
+//   the pages are the width between, and the scroll still lands each one there.
+//   view.layout();   // after a frame from the app's view, a resize, new items
+//   view.dragEdge(x, y) / view.dragEnd();   // a drag held over it steps pages at the ends
+//   view.destroy();
+//
+// THE RULES live in tile-grid.js; this file only measures, draws and listens. What it
+// draws inside the container — the shown page, the cursor, a scrub — is page-local, as
+// a scroll position is (DESIGN-view-description.md § 1, item 233 Q5): no choice, no
+// message to the app. The container's frame comes from the app's view as before.
+//
+// TIMERS: one — the hold. A hold is time by definition and changes no choice (the plan's
+// trade-offs). The edge step is a state (tile-grid.js EdgeStep), a page settles on
+// `scrollend` or a requestAnimationFrame stillness check, never on a safety timer.
+// (preview-dismiss.js cancelTapTail keeps its own one-shot guard for the tap's tail.)
+//
+// Hit-testing uses the layout model (the cells' page positions and the scroll offset),
+// not each cell's client rectangle, so a glow drawn over the tiles, the finger's implicit
+// capture or a cell re-laid mid-scrub cannot change the answer. Pointer Events only; the
+// move/up/cancel listeners of a touch go on the window (the cell it landed on may be
+// re-laid while the finger is down).
+import {
+  pageGrid, paginate, flatSections, pageTiles, pageOf, pageKeepingIn, liveIds, pageAt,
+  Gesture, EdgeStep, tileAtPoint, tileTouchAction, dotsModel, dotsPanScroll, cursorMove, wheelPan, pathFrom,
+  TAP_PX, HOLD_MS, outsideAction,
+} from './tile-grid.js';
+import { cancelTapTail, spendTouch } from './preview-dismiss.js';
+
+// The binding's styles, scoped by the .tg- classes. A plain string so the module loads
+// without lit (and under node); a lit surface adopts it with unsafeCSS(TILE_GRID_CSS_TEXT)
+// (tile-label.js TILE_GRID_CSS), a plain page gets it injected (`injectStyle`).
+export const TILE_GRID_CSS_TEXT = `
+  .tg-host { position: relative; display: flex; overflow: hidden; box-sizing: border-box; }
+  .tg-host[data-flow='x'] { flex-direction: column; }
+  .tg-host[data-flow='y'] { flex-direction: row; }
+  .tg-scroller {
+    position: relative; flex: 1 1 auto; min-width: 0; min-height: 0;
+    overscroll-behavior: contain; scrollbar-width: none;
+  }
+  .tg-scroller::-webkit-scrollbar { display: none; }
+  .tg-host[data-flow='x'] .tg-scroller { overflow-x: auto; overflow-y: hidden; }
+  .tg-host[data-flow='y'] .tg-scroller { overflow-y: auto; overflow-x: hidden; }
+  .tg-host[data-flow='x'][data-paged] .tg-scroller { scroll-snap-type: x mandatory; }
+  .tg-host[data-flow='y'][data-paged] .tg-scroller { scroll-snap-type: y mandatory; }
+  .tg-scroller.tg-panning { scroll-snap-type: none !important; scroll-behavior: auto; }
+  .tg-strip { position: relative; }
+  .tg-snap { position: absolute; scroll-snap-align: start; pointer-events: none; }
+  .tg-cell, .tg-head { position: absolute; box-sizing: border-box; }
+  .tg-head {
+    display: flex; align-items: center; padding: 0 6px; overflow: hidden; white-space: nowrap;
+    font-size: 12px; color: var(--wt-c-8aa4cc, #8aa4cc); text-overflow: ellipsis;
+  }
+  .tg-head.tg-cont::after { content: ' (cont.)'; opacity: 0.6; margin-left: 4px; }
+  .tg-cell.tg-over { outline: 2px solid var(--wt-c-4fd6ff, #4fd6ff); outline-offset: -2px; }
+  .tg-cell.tg-cursor { outline: 2px solid var(--wt-c-4a9eff, #4a9eff); outline-offset: -2px; }
+  .tg-cell.tg-armed { outline: 2px dashed var(--wt-c-4fd6ff, #4fd6ff); outline-offset: -2px; }
+  .tg-dots {
+    box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 4px;
+    touch-action: none; flex: 0 0 var(--tg-dots-band, 36px);
+  }
+  .tg-host[data-flow='y'] .tg-dots { flex-direction: column; }
+  .tg-dots:empty { display: none; }
+  .tg-dot {
+    width: 18px; height: 18px; padding: 0; border: none; background: none; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .tg-dot::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--wt-c-2c5a94, #2c5a94); }
+  .tg-dot.tg-on::before { background: var(--wt-c-4fd6ff, #4fd6ff); }
+  .tg-host[data-dots='moving'] .tg-dots {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 8px; gap: 2px;
+    pointer-events: none; display: none;
+  }
+  .tg-host[data-dots='moving'].tg-moving .tg-dots:not(:empty) { display: flex; }
+  .tg-host[data-dots='moving'] .tg-dot { width: 8px; height: 8px; }
+  .tg-host[data-dots='moving'] .tg-dot::before { width: 5px; height: 5px; }
+`;
+
+const FIELD = /^(INPUT|TEXTAREA|SELECT)$/;
+const NAV_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End']);
+
+export class TileGridView {
+  // `env` (tests): { win, doc, now, raf, setTimeout, clearTimeout, cancelTapTail }.
+  constructor(host, settings = {}, adapter = {}, env = {}) {
+    this.host = host;
+    this.settings = { holdMs: HOLD_MS, ...settings };
+    this.adapter = adapter;
+    const g = globalThis;
+    this.win = env.win || g.window;
+    this.doc = env.doc || host.ownerDocument || g.document;
+    this.now = env.now || (() => (g.performance ? g.performance.now() : Date.now()));
+    this.raf = env.raf || ((f) => (this.win?.requestAnimationFrame ? this.win.requestAnimationFrame(f) : g.setTimeout(f, 16)));
+    this.setTimer = env.setTimeout || ((f, ms) => g.setTimeout(f, ms));
+    this.clearTimer = env.clearTimeout || ((t) => g.clearTimeout(t));
+    this.cancelTapTail = env.cancelTapTail || cancelTapTail;
+    this.spendTouch = env.spendTouch || spendTouch;
+
+    this.grid = null;
+    this.pages = [];
+    this.page = 0;
+    this.cursor = '';
+    this._cells = new Map();     // id → cell element (kept across layouts: live tiles stay)
+    this._heads = [];
+    this._press = null;          // the touch now down
+    this._dotsDrag = null;
+    this._hoverId = '';
+    this._settling = false;
+    this._gesture = new Gesture(this._gestureSettings(''));   // keeps the armed item between touches
+
+    this._build();
+    this._listen();
+    this.layout();
+  }
+
+  // ---- building ---------------------------------------------------------------------
+
+  _el(tag, cls) {
+    const el = this.doc.createElement(tag);
+    if (cls) el.className = cls;
+    return el;
+  }
+
+  _build() {
+    const h = this.host;
+    h.classList.add('tg-host');
+    if (this.settings.injectStyle) {
+      const st = this._el('style');
+      st.textContent = TILE_GRID_CSS_TEXT;
+      h.appendChild(st);
+      this._style = st;
+    }
+    this.scroller = this._el('div', 'tg-scroller');
+    // `scrollerClass`: the surface's own name for its scroller (the recents strip's
+    // `.tabs`, which its code and drivers read).
+    if (this.settings.scrollerClass) this.scroller.classList.add(this.settings.scrollerClass);
+    // dots 'moving': shown only while the pages move (tg-moving), over their foot.
+    if (this.settings.dots === 'moving') h.dataset.dots = 'moving';
+    this.strip = this._el('div', 'tg-strip');
+    this.scroller.appendChild(this.strip);
+    this.dots = this._el('div', 'tg-dots');
+    this.dots.setAttribute('role', 'tablist');
+    this.dots.setAttribute('aria-label', 'Pages');
+    h.appendChild(this.scroller);
+    h.appendChild(this.dots);
+    // Keys on the container need it focusable; keys taken on the window must not make it
+    // focusable (a tap would take the focus, and the software keyboard, off the terminal).
+    // A surface that forwards its keys itself (keyTarget 'adapter': navKey) gets neither.
+    if (this.settings.keys && !['window', 'adapter'].includes(this.settings.keyTarget) && h.tabIndex < 0) h.tabIndex = 0;
+  }
+
+  _listen() {
+    const on = (el, type, fn, opts) => { el.addEventListener(type, fn, opts); this._offs.push(() => el.removeEventListener(type, fn, opts)); };
+    this._offs = [];
+    on(this.scroller, 'pointerdown', (e) => this._onDown(e));
+    on(this.scroller, 'pointermove', (e) => this._onHoverMove(e));
+    on(this.scroller, 'pointerleave', (e) => this._onHoverLeave(e));
+    on(this.scroller, 'click', (e) => this._onClick(e));
+    on(this.scroller, 'scroll', () => this._onScroll());
+    on(this.scroller, 'scrollend', () => this._settled());
+    on(this.scroller, 'wheel', (e) => this._onWheel(e), { passive: false });
+    // A scrub keeps the finger: the browser must not start a pan under it (a pan would
+    // cancel the pointer). Only a cancelled touchmove stops one; a pointermove cannot.
+    on(this.scroller, 'touchmove', (e) => { if (this._press?.g.scrubbing && e.cancelable) e.preventDefault(); this._fingerMove(e); }, { passive: false });
+    // A finger on the pages, for the dots that show only while they move.
+    on(this.scroller, 'touchstart', (e) => this._fingerDown(e), { passive: true });
+    on(this.scroller, 'touchend', (e) => this._fingerUp(e), { passive: true });
+    on(this.scroller, 'touchcancel', (e) => this._fingerUp(e), { passive: true });
+    // A long press on a cell raises no system menu: the hold is the grid's.
+    on(this.scroller, 'contextmenu', (e) => { if (this.now() - (this._touchAt ?? -Infinity) < 1500 && this.tileAt(e.clientX, e.clientY)) e.preventDefault?.(); });
+    on(this.dots, 'pointerdown', (e) => this._dotsDown(e));
+    on(this.dots, 'pointermove', (e) => this._dotsMove(e));
+    on(this.dots, 'pointerup', (e) => this._dotsUp(e));
+    on(this.dots, 'pointercancel', (e) => this._dotsUp(e));
+    on(this.dots, 'click', (e) => this._dotClick(e));
+    if (this.settings.keys && this.settings.keyTarget !== 'adapter') on(this.settings.keyTarget === 'window' ? this.win : this.host, 'keydown', (e) => this._onKey(e));
+    const RO = this.win?.ResizeObserver || globalThis.ResizeObserver;
+    if (RO && !this.settings.noResizeObserver) {
+      this._ro = new RO(() => this.layout());
+      this._ro.observe(this.host);
+    }
+  }
+
+  destroy() {
+    this._endPress();
+    this._watchOutside(false);
+    for (const off of this._offs || []) off();
+    this._offs = [];
+    this._ro?.disconnect?.();
+    this.scroller.remove?.();
+    this.dots.remove?.();
+    this._style?.remove?.();
+    this.host.classList.remove('tg-host');
+    this._cells.clear();
+  }
+
+  // ---- layout -------------------------------------------------------------------------
+
+  // The container's box, the window and the keyboard: what pageGrid takes.
+  _box() {
+    const r = this.host.getBoundingClientRect();
+    const de = this.doc?.documentElement;
+    const { lead = 0, trail = 0, ...extra } = this.adapter.box?.() || {};
+    this._lead = Math.max(0, lead || 0);
+    this._trail = Math.max(0, trail || 0);
+    return {
+      width: Math.max(0, r.width - this._lead - this._trail), height: r.height,
+      viewWidth: de?.clientWidth || this.win?.innerWidth || 0,
+      viewHeight: de?.clientHeight || this.win?.innerHeight || 0,
+      ...extra,
+    };
+  }
+
+  _sections() {
+    if (this.adapter.sections) return this.adapter.sections() || [];
+    return flatSections(this.adapter.items?.() || []);
+  }
+
+  get axis() { return this.grid?.axis || 'y'; }
+  get pageExtent() { return this.axis === 'x' ? this.grid?.pageW || 0 : this.grid?.pageH || 0; }
+  get paged() { return this.settings.pages !== false && this.pages.length > 1; }
+  get tiles() { return pageTiles(this.pages); }
+
+  // Measure, paginate and draw. A re-grid keeps the tile first on the shown page in view.
+  layout() {
+    const box = this._box();
+    let sections = this._sections();
+    const heads = this.settings.headers !== false;
+    if (!heads) sections = sections.map((x) => ({ ...x, title: '' }));
+    const titled = heads && sections.some((x) => x && x.title);
+    const s = { ...this.settings, headerH: titled ? (this.settings.headerH ?? 28) : 0 };
+    const grid = pageGrid(s, box);
+    const pages = paginate(sections, grid, { headerH: s.headerH });
+    const oldPages = this.pages, old = this.grid;
+    // The same grid (new items, a reorder): the page stays, as a scroll position does. A
+    // new grid (a rotation, another area): the tile first on the shown page stays in view.
+    const sameGrid = old && old.axis === grid.axis && old.cols === grid.cols && old.rows === grid.rows;
+    // The adapter's `anchor()` (the row being renamed, say) stays in view over a re-grid;
+    // else the tile first on the shown page does.
+    const anchor = !sameGrid && oldPages.length ? this.adapter.anchor?.() : '';
+    const anchored = anchor ? pageOf(pages, anchor) : -1;
+    const page = !oldPages.length ? 0 : sameGrid ? this.page
+      : anchored >= 0 ? anchored : pageKeepingIn(oldPages, this.page, pages);
+    const moved = !this.grid || this.grid.axis !== grid.axis || this.grid.pageW !== grid.pageW
+      || this.grid.pageH !== grid.pageH || page !== this.page;
+    this.grid = grid;
+    this.pages = pages;
+    this.page = Math.min(page, Math.max(0, pages.length - 1));
+    this._draw();
+    if (moved) this._scrollToPage(false);
+    if (this.cursor && pageOf(pages, this.cursor) < 0) this.cursor = '';
+    this._paintMarks();
+    this._announcePage(true);
+    this.adapter.laidOut?.();
+  }
+
+  // A page's scroll offset (where its snap point is) …
+  _pageOffset(p) {
+    return this.axis === 'x' ? { x: p * this.grid.pageW, y: 0 } : { x: 0, y: p * this.grid.pageH };
+  }
+
+  // … and where its cells start: past the hidden lead of an x flow (box().lead).
+  _cellOffset(p) {
+    const o = this._pageOffset(p);
+    if (this.axis === 'x') o.x += this._lead || 0;
+    return o;
+  }
+
+  _draw() {
+    const g = this.grid, n = Math.max(1, this.pages.length);
+    const h = this.host;
+    h.dataset.flow = g.axis;
+    if (this.settings.pages !== false) h.dataset.paged = ''; else delete h.dataset.paged;
+    h.style.setProperty('--tg-dots-band', `${g.dotsBand}px`);
+    const st = this.strip.style;
+    st.width = `${g.axis === 'x' ? n * g.pageW + (this._lead || 0) + (this._trail || 0) : g.pageW}px`;
+    st.height = `${g.axis === 'y' ? n * g.pageH : g.pageH}px`;
+    // Snap points are kept (and only moved when the grid moved): a snap point removed
+    // under a smooth scroll ends that scroll where it is. Header bands are rebuilt; cells
+    // are kept by id.
+    this._snaps = this._snaps || [];
+    while (this._snaps.length > n) this._snaps.pop().remove();
+    for (let p = 0; p < n; p++) {
+      let snap = this._snaps[p];
+      if (!snap) { snap = this._el('div', 'tg-snap'); this.strip.appendChild(snap); this._snaps.push(snap); }
+      const o = this._pageOffset(p);
+      const css = { left: `${o.x}px`, top: `${o.y}px`, width: `${g.pageW}px`, height: `${g.pageH}px` };
+      for (const k in css) if (snap.style[k] !== css[k]) snap.style[k] = css[k];
+    }
+    for (const el of this._heads) el.remove();
+    this._heads = [];
+    const seen = new Set();
+    for (const page of this.pages) {
+      const o = this._cellOffset(page.index);
+      for (const it of page.items) {
+        if (it.kind === 'header') {
+          const el = this._el('div', `tg-head${it.cont ? ' tg-cont' : ''}`);
+          el.dataset.section = String(it.section ?? '');
+          el.dataset.page = String(page.index);
+          Object.assign(el.style, { left: `${o.x + g.pad}px`, top: `${o.y + it.y}px`, width: `${g.pageW - 2 * g.pad}px`, height: `${it.height}px` });
+          if (this.adapter.renderHeader) this.adapter.renderHeader({ key: it.section, title: it.title }, el, { cont: it.cont, page: page.index });
+          else el.textContent = it.title || '';
+          this.strip.appendChild(el);
+          this._heads.push(el);
+          continue;
+        }
+        seen.add(it.id);
+        let el = this._cells.get(it.id);
+        const fresh = !el;
+        if (fresh) {
+          el = this._el('div', 'tg-cell');
+          el.dataset.id = it.id;
+          this._cells.set(it.id, el);
+          this.strip.appendChild(el);
+        }
+        el.dataset.page = String(page.index);
+        const css = { left: `${o.x + it.x}px`, top: `${o.y + it.y}px`, width: `${it.width}px`, height: `${it.height}px` };
+        for (const k in css) if (el.style[k] !== css[k]) el.style[k] = css[k];
+        this.adapter.render?.(it.item, el, { fresh, page: page.index });
+      }
+    }
+    for (const [id, el] of this._cells) {
+      if (seen.has(id)) continue;
+      el.remove();
+      this._cells.delete(id);
+      this.adapter.removed?.(id, el);
+    }
+    // `domOrder`: the cells in reading order in the DOM too (a surface whose own code
+    // reads its items in document order), moved only when an order changed.
+    if (this.settings.domOrder) {
+      const want = pageTiles(this.pages).map((t) => this._cells.get(t.id)).filter(Boolean);
+      const have = this.strip.children ? [...this.strip.children].filter((c) => c.classList.contains('tg-cell')) : [];
+      if (want.some((el, i) => have[i] !== el)) for (const el of want) this.strip.appendChild(el);
+    }
+    this._drawDots();
+    this._paintTouch();
+  }
+
+  _drawDots() {
+    const showDots = this.settings.dots && this.settings.pages !== false;
+    const model = showDots ? dotsModel(this.pages.length, this.page) : [];
+    while (this.dots.firstChild) this.dots.removeChild(this.dots.firstChild);
+    for (const d of model) {
+      const b = this._el('button', `tg-dot${d.on ? ' tg-on' : ''}`);
+      b.dataset.index = String(d.index);
+      b.setAttribute('role', 'tab');
+      b.setAttribute('aria-selected', d.on ? 'true' : 'false');
+      b.setAttribute('aria-label', d.label);
+      this.dots.appendChild(b);
+    }
+  }
+
+  // The container's pan axis now ('' when one page holds everything), and the matching
+  // touch-action — read when a touch starts, so it is set before the finger lands.
+  // With the flick on (Q6), the scrub owns every move on the tiles (a slow slide looks,
+  // a fast one turns the page, the dots and the edge zones turn it too) and the browser
+  // pans nothing; with it off, a slide along the flow is the browser's own pan.
+  // `outerPan` ('x' | 'y'): a grid inside a scrolling column (the Windows sidebar's list)
+  // that fits on one page leaves a slide along that axis to the column's own scroll.
+  get panAxis() {
+    if (this.pages.length > 1) return this.settings.flick ? '' : this.axis;
+    return this.settings.outerPan || '';
+  }
+  get edgeAxis() { return this.pages.length > 1 ? this.axis : ''; }
+  _paintTouch() {
+    const v = tileTouchAction(this.panAxis);
+    if (this.scroller.style.touchAction !== v) this.scroller.style.touchAction = v;
+  }
+
+  _paintMarks() {
+    for (const [id, el] of this._cells) {
+      el.classList.toggle('tg-cursor', !!this.cursor && id === this.cursor);
+      el.classList.toggle('tg-armed', !!this._gesture.armed && id === this._gesture.armed);
+      el.classList.toggle('tg-over', !!this._press && this._press.over === id);
+    }
+  }
+
+  // ---- pages --------------------------------------------------------------------------
+
+  _scrollPos() { return this.axis === 'x' ? this.scroller.scrollLeft : this.scroller.scrollTop; }
+
+  _scrollToPage(smooth) {
+    const at = this.page * this.pageExtent;
+    if (Math.abs(this._scrollPos() - at) < 1) return;
+    const key = this.axis === 'x' ? 'left' : 'top';
+    try { this.scroller.scrollTo({ [key]: at, behavior: smooth ? 'smooth' : 'auto' }); }
+    catch (e) { this.scroller[this.axis === 'x' ? 'scrollLeft' : 'scrollTop'] = at; }
+  }
+
+  goPage(p, smooth = true) {
+    const q = Math.min(Math.max(0, p | 0), Math.max(0, this.pages.length - 1));
+    const changed = q !== this.page;
+    this.page = q;
+    this._scrollToPage(smooth);
+    if (changed) { this._drawDots(); this._announcePage(); }
+  }
+
+  _announcePage(quiet = false) {
+    const key = `${this.page}/${this.pages.length}`;
+    if (quiet && key === this._announced) return;
+    this._announced = key;
+    this.adapter.onPage?.(this.page, liveIds(this.pages, this.page));
+  }
+
+  // A scroll moved: settle by `scrollend`, or by the position standing still for two
+  // frames (engines without scrollend). No timer.
+  _onScroll() {
+    if (this.paged) this._moving(true);
+    if (this._dotsDrag?.moved) return;
+    if (this._settling) return;
+    this._settling = true;
+    let last = this._scrollPos(), still = 0;
+    const tick = () => {
+      if (!this._settling) return;
+      const now = this._scrollPos();
+      still = now === last ? still + 1 : 0;
+      last = now;
+      if (still >= 2) this._settled();
+      else this.raf(tick);
+    };
+    this.raf(tick);
+  }
+
+  _settled() {
+    this._settling = false;
+    if (!this._finger) this._moving(false);
+    if (this._dotsDrag?.moved) return;
+    const p = pageAt(this._scrollPos(), this.pageExtent, this.pages.length, 1);
+    if (p !== this.page) { this.page = p; this._drawDots(); this._announcePage(); }
+    const w = this._pagingWait;
+    if (w) { this._pagingWait = null; w(); }
+  }
+
+  // Wait for the scroll the edge step started: scrollend, or rAF stillness after it
+  // moved (or once it has stood still for a few frames without moving: it could not).
+  _afterScroll(done) {
+    this._pagingWait = done;
+    if ('onscrollend' in this.scroller) return;
+    const start = this._scrollPos();
+    let last = start, still = 0;
+    const tick = () => {
+      if (this._pagingWait !== done) return;
+      const now = this._scrollPos();
+      still = now === last ? still + 1 : 0;
+      last = now;
+      if ((now !== start && still >= 2) || (now === start && still >= 6)) this._settled();
+      else this.raf(tick);
+    };
+    this.raf(tick);
+  }
+
+  // Dots 'moving': on while a finger slides the pages or they scroll, off once they
+  // settle with no finger down. A state, not a timer.
+  _moving(on) {
+    if (this.settings.dots !== 'moving') return;
+    this.host.classList.toggle('tg-moving', !!on && this.paged);
+  }
+  _fingerDown(e) {
+    const t = e.touches?.[0];
+    if (t && e.touches.length === 1) this._finger = { x: t.clientX, y: t.clientY };
+  }
+  _fingerMove(e) {
+    const f = this._finger, t = e.touches?.[0];
+    if (!f || !t || f.moved) return;
+    if (Math.hypot(t.clientX - f.x, t.clientY - f.y) > TAP_PX) { f.moved = true; this._moving(true); }
+  }
+  _fingerUp(e) {
+    if (e.touches?.length) return;
+    this._finger = null;
+    if (!this._settling) this._moving(false);
+  }
+
+  _onWheel(e) {
+    if (this.settings.wheel === false || this.axis !== 'x') return;   // y flow: the native wheel
+    const d = wheelPan(e, 'x');
+    if (!d) return;
+    if (e.cancelable) e.preventDefault();
+    this.scroller.scrollLeft += d;
+  }
+
+  // ---- hit testing --------------------------------------------------------------------
+
+  // Where the edge zones are: the scroller less the hidden lead and trail (box()).
+  _edgeRect() {
+    const r = this._scrollerRect();
+    return this.axis === 'x' ? { ...r, left: r.left + (this._lead || 0), right: r.right - (this._trail || 0) } : r;
+  }
+
+  // The scroller's client rectangle: the container less the dots band.
+  _scrollerRect() {
+    const r = this.host.getBoundingClientRect();
+    const band = this.dots.firstChild ? this.grid.dotsBand : 0;
+    return this.axis === 'x'
+      ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom - band }
+      : { left: r.left, top: r.top, right: r.right - band, bottom: r.bottom };
+  }
+
+  // The tile on the shown page nearest a client point inside the pages ('' outside them):
+  // a list's scrub keeps a row under the finger in the gaps and the room under its last
+  // row (where the edge zone is), so the look does not drop out at the edge.
+  tileNear(x, y) {
+    const hit = this.tileAt(x, y);
+    if (hit) return hit;
+    const r = this._scrollerRect();
+    if (x < r.left || x >= r.right || y < r.top || y >= r.bottom) return '';
+    const sx = this.scroller.scrollLeft || 0, sy = this.scroller.scrollTop || 0;
+    const o = this._cellOffset(this.page);
+    let best = '', bd = Infinity;
+    for (const it of this.pages[this.page]?.items || []) {
+      if (it.kind !== 'tile') continue;
+      const left = r.left + o.x + it.x - sx, top = r.top + o.y + it.y - sy;
+      const dx = Math.max(left - x, 0, x - (left + it.width));
+      const dy = Math.max(top - y, 0, y - (top + it.height));
+      const d = dx * dx + dy * dy;
+      if (d < bd) { bd = d; best = it.id; }
+    }
+    return best;
+  }
+
+  // The tile a scrubbing finger looks at: under it, or (scrubNearest: lists) the nearest.
+  _scrubTile(x, y) { return this.settings.scrubNearest ? this.tileNear(x, y) : this.tileAt(x, y); }
+
+  // The tile under a client point, from the layout model.
+  tileAt(x, y) {
+    const r = this._scrollerRect();
+    if (x < r.left || x >= r.right || y < r.top || y >= r.bottom) return '';
+    const sx = this.scroller.scrollLeft || 0, sy = this.scroller.scrollTop || 0;
+    const rects = [];
+    for (const page of this.pages) {
+      if (Math.abs(page.index - this.page) > 1) continue;
+      const o = this._cellOffset(page.index);
+      for (const it of page.items) {
+        if (it.kind !== 'tile') continue;
+        const left = r.left + o.x + it.x - sx, top = r.top + o.y + it.y - sy;
+        rects.push({ id: it.id, left, top, right: left + it.width, bottom: top + it.height });
+      }
+    }
+    return tileAtPoint(rects, x, y);
+  }
+
+  // ---- the press (touch and pen) ------------------------------------------------------
+
+  _gestureSettings(axis) {
+    const s = this.settings;
+    return {
+      holdMs: s.holdMs, axis, edgeAxis: this.edgeAxis, flowAxis: this.grid?.axis || 'x', tap: s.tap || 'select',
+      selectsOnTap: s.selectsOnTap, holdLift: s.holdLift || 'restore', liftSelects: !!s.liftSelects,
+      flick: !!s.flick && this.pages.length > 1,
+    };
+  }
+
+  _onDown(e) {
+    if (e.pointerType === 'mouse' || e.isPrimary === false) return;
+    if (this.adapter.ignorePress?.(e)) return;           // not the grid's at all (a drag grip)
+    this._endPress();
+    this._touchAt = this.now();
+    // On one of the cell's own controls (a button, a badge): a tap is the control's (its
+    // click is left alone), a hold, a slide or a flick still the grid's.
+    const ctl = !!this.adapter.controlPress?.(e);
+    const id = this.tileAt(e.clientX, e.clientY);
+    // A machine for today's axes; the armed item survives between touches.
+    const g = new Gesture(this._gestureSettings(this.panAxis));
+    g.armedId = this._gesture.armedId;
+    this._gesture = g;
+    g.down(e.clientX, e.clientY, this.now());
+    const p = {
+      g, pointerId: e.pointerId, id, ctl, over: '', lookId: '', x: e.clientX, y: e.clientY, paging: false, looked: false,
+      timer: this.setTimer(() => {
+        p.timer = null;
+        if (this._press === p && g.hold(this.now())) this._scrubStart();
+      }, g.holdMs),
+      move: (ev) => { if (ev.pointerId === p.pointerId) this._onMove(ev); },
+      up: (ev) => { if (ev.pointerId === p.pointerId) this._onUp(ev); },
+      cancel: (ev) => { if (ev.pointerId === p.pointerId) this._onCancel(); },
+    };
+    this._press = p;
+    this.win.addEventListener('pointermove', p.move, true);
+    this.win.addEventListener('pointerup', p.up, true);
+    this.win.addEventListener('pointercancel', p.cancel, true);
+    // Tiles: the press starts the preview's clock, as a mouse's arrival would (the lift
+    // of a tap selects or ends it). Lists: the look starts at the hold.
+    if (id && !ctl && this._pressPreviews()) { p.looked = true; p.lookId = id; p.pressLook = true; this.adapter.preview?.enter?.(id, { touch: true, press: true }); }
+  }
+
+  _pressPreviews() { return this.settings.pressPreviews ?? (this.settings.holdLift || 'restore') === 'restore'; }
+
+  _onMove(e) {
+    const p = this._press;
+    if (!p) return;
+    p.x = e.clientX; p.y = e.clientY;
+    const started = p.g.move(e.clientX, e.clientY, this.now());
+    if (p.g.state === 'panning') {          // a scroll: the browser has it
+      const looked = p.looked;
+      this._endPress();
+      if (looked) this.adapter.preview?.leave?.();
+      return;
+    }
+    if (started) { this._scrubStart(); return; }
+    if (p.g.scrubbing) {
+      if (e.cancelable) e.preventDefault();  // the scrub keeps the finger
+      this._over(this._scrubTile(p.x, p.y));
+      this._edge();
+    }
+  }
+
+  _scrubStart() {
+    const p = this._press;
+    if (!p) return;
+    this.host.classList.add('tg-scrubbing');
+    this._over(this._scrubTile(p.x, p.y), { immediate: p.g.held });
+    this._edge();
+  }
+
+  _over(id, { immediate = false } = {}) {
+    const p = this._press;
+    if (!p || p.over === id) return;
+    p.over = id;
+    // Already the one looked at — unless that look was only the press's (the preview's
+    // clock, no hint): the hold or the slide names it now.
+    if (id === p.lookId && !p.pressLook) { this._paintMarks(); return; }
+    p.lookId = id;
+    p.pressLook = false;
+    if (id) { p.looked = true; this.adapter.preview?.enter?.(id, { touch: true, scrub: true, immediate }); }
+    else this.adapter.preview?.leave?.();
+    this._paintMarks();
+  }
+
+  // The finger at either end of the flow axis: one page per entry (tile-grid.js EdgeStep).
+  _edge() {
+    const p = this._press;
+    if (!p || p.paging || !p.g.edgeAxis) return;
+    const r = this._edgeRect();
+    const x = this.axis === 'x';
+    const sc = this.scroller;
+    const act = p.g.edge(x ? p.x : p.y, {
+      lo: x ? r.left : r.top, hi: x ? r.right : r.bottom,
+      scroll: this._scrollPos(),
+      scrollMax: x ? sc.scrollWidth - sc.clientWidth : sc.scrollHeight - sc.clientHeight,
+      tileSize: this.pageExtent, snaps: true,
+    });
+    if (!act) return;
+    p.paging = true;
+    this._afterScroll(() => {
+      p.paging = false;
+      if (this._press === p) { this._over(this._scrubTile(p.x, p.y)); this._edge(); }
+    });
+    this.goPage(this.page + act.dir);
+  }
+
+  _onUp(e) {
+    const p = this._press;
+    if (!p) return;
+    const over = this.tileAt(e.clientX, e.clientY);
+    const wasTap = p.g.state === 'pressed';
+    const act = p.g.lift(over, this.now(), e.clientX, e.clientY);
+    const looked = p.looked;
+    this._endPress();
+    if (wasTap && p.ctl) return;                 // the control's tap: its own click acts
+    // After a hold or a slide the browser may still click what is under the finger (a
+    // cell's own button): that click is not the person's.
+    if (!wasTap) this.cancelTapTail();
+    // A click the browser still sends for this touch (after a hold or a slide) is not a
+    // mouse's click: a time stamp, not a timer.
+    this._swallowClickUntil = this.now() + 700;
+    const pv = this.adapter.preview || {};
+    // A tap the grid acted on: the browser's compat mouse events and click for it are
+    // cancelled (cancelTapTail) AFTER the act, so a surface whose act is its cell's own
+    // click (`el.click()`) is not eaten by the cancel.
+    switch (act.kind) {
+      case 'select':
+        this.adapter.select?.(act.id, { touch: true });
+        if (wasTap) this.cancelTapTail();
+        break;
+      case 'arm':
+        pv.enter?.(act.id, { touch: true, immediate: true });
+        this.adapter.arm?.(act.id);
+        this.cancelTapTail();
+        break;
+      case 'confirm':
+        if (this.adapter.confirm) this.adapter.confirm(act.id); else this.adapter.select?.(act.id, { touch: true });
+        this.cancelTapTail();
+        break;
+      case 'disarm':
+        this.adapter.disarm?.();
+        pv.cancel?.();
+        this.cancelTapTail();
+        break;
+      case 'keep':
+        this.adapter.keep?.(act.id);
+        break;
+      case 'page':
+        if (looked) pv.cancel?.();
+        this.goPage(this.page + act.dir);
+        break;
+      default:                                   // 'restore', or a tap on nothing
+        if (looked) pv.cancel?.();
+        break;
+    }
+    this._paintMarks();
+    this._watchOutside(!!this._gesture.armed);
+  }
+
+  _onCancel() {
+    const p = this._press;
+    if (!p) return;
+    const looked = p.looked;
+    this._endPress();
+    if (looked) this.adapter.preview?.cancel?.();
+  }
+
+  _endPress() {
+    const p = this._press;
+    if (!p) return;
+    this._press = null;
+    if (p.timer) this.clearTimer(p.timer);
+    if (p.g.state !== 'idle') p.g.end();
+    this.win.removeEventListener('pointermove', p.move, true);
+    this.win.removeEventListener('pointerup', p.up, true);
+    this.win.removeEventListener('pointercancel', p.cancel, true);
+    this.host.classList.remove('tg-scrubbing');
+    if (this._pagingWait) this._pagingWait = null;
+    this._paintMarks();
+  }
+
+  // The touch now down, for a surface that has to know (a platform drag starting from a
+  // long press gives way to a scrub that already moved): { moved, scrubbing } or null.
+  get pressing() { const p = this._press; return p ? { moved: !!p.g.moved, scrubbing: p.g.scrubbing } : null; }
+  // Drop the touch now down without acting on it (a drag took it over).
+  cancelPress() { this._endPress(); }
+
+  // ---- a drag held over the grid -------------------------------------------------------
+  //
+  // An HTML drag (or touch-drag.js's pumped one) moving over the grid: one page per entry
+  // into an end zone of the flow (tile-grid.js EdgeStep), the scrub's rule. No dwell timer,
+  // so the zone is the narrowest one (EDGE_ZONE_MIN_PX, the box's very edge): a drop aimed
+  // at the far side of an outer tile must not turn the page under it.
+  dragEdge(x, y) {
+    if (this.pages.length < 2) return false;
+    const r = this._edgeRect();
+    const ax = this.axis === 'x';
+    const sc = this.scroller;
+    this._dragStep = this._dragStep || new EdgeStep();
+    const act = this._dragStep.step(ax ? x : y, {
+      lo: ax ? r.left : r.top, hi: ax ? r.right : r.bottom,
+      scroll: this._scrollPos(),
+      scrollMax: ax ? sc.scrollWidth - sc.clientWidth : sc.scrollHeight - sc.clientHeight,
+      tileSize: 0, snaps: false,
+    });
+    if (!act) return false;
+    this.goPage(this.page + act.dir);
+    return true;
+  }
+  dragEnd() { this._dragStep = null; }
+
+  // Forget an armed / kept item (Escape, the surface closing, a preview ended elsewhere).
+  // No adapter call: the caller is the one that knows.
+  disarm() { this._gesture.disarm(); this._paintMarks(); this._watchOutside(false); }
+
+  // While an item is armed: a press outside the grid disarms it, and a finger's press
+  // there is spent (it does nothing else); Escape disarms. Presses inside the grid are
+  // the grid's own to decide. The adapter's `outsideRoot()` (a surface around the grid,
+  // whose other items decide for themselves) and `outsideKeeps(path)` (a menu of the
+  // armed item, drawn elsewhere) are not outside.
+  _watchOutside(on) {
+    const w = this.win;
+    if (!w) return;
+    if (on && !this._outside) {
+      const down = (e) => this._outsidePress(e);
+      const key = (e) => {
+        if (e.key !== 'Escape' || !this._gesture.armed) return;
+        this._disarmAll();
+        e.preventDefault?.();
+        e.stopPropagation?.();
+      };
+      w.addEventListener('pointerdown', down, true);
+      w.addEventListener('keydown', key, true);
+      this._outside = () => { w.removeEventListener('pointerdown', down, true); w.removeEventListener('keydown', key, true); };
+    } else if (!on && this._outside) {
+      this._outside();
+      this._outside = null;
+    }
+  }
+
+  _disarmAll() {
+    this.disarm();
+    this.adapter.disarm?.();
+    this.adapter.preview?.cancel?.();
+  }
+
+  _outsidePress(e) {
+    if (!this._gesture.armed) { this._watchOutside(false); return; }
+    const path = e.composedPath ? e.composedPath() : [];
+    if (path.includes(this.host)) return;
+    const around = this.adapter.outsideRoot?.();
+    if (around && (path.includes(around) || (around.host && path.includes(around.host)))) return;
+    if (this.adapter.outsideKeeps?.(path)) return;
+    const act = outsideAction({ current: this._gesture.armed, pointerType: e.pointerType, isPrimary: e.isPrimary });
+    if (act === 'pass') return;
+    this._disarmAll();
+    if (act !== 'cancel') return;
+    e.stopPropagation?.();
+    if (e.cancelable) e.preventDefault();
+    this.spendTouch(e.pointerId);
+  }
+  get armed() { return this._gesture.armed; }
+
+  // ---- the mouse ----------------------------------------------------------------------
+
+  _hoverOn() {
+    const h = this.settings.hover;
+    if (h === 'region') return this.adapter.placement?.() === 'region';
+    return h !== false;
+  }
+
+  _onHoverMove(e) {
+    if (e.pointerType !== 'mouse' || this._press) return;
+    const id = this._hoverOn() ? this.tileAt(e.clientX, e.clientY) : '';
+    if (id === this._hoverId) return;
+    this._hoverId = id;
+    if (id) this.adapter.preview?.enter?.(id, { mouse: true });
+    else this.adapter.preview?.leave?.();
+  }
+
+  _onHoverLeave(e) {
+    if (e.pointerType !== 'mouse' || !this._hoverId) return;
+    this._hoverId = '';
+    this.adapter.preview?.leave?.();
+  }
+
+  // A mouse click selects (touch taps were acted at the lift and their click cancelled).
+  _onClick(e) {
+    if (this.settings.clicks === false) return;   // the cells' own controls take a mouse's click
+    if (e.pointerType && e.pointerType !== 'mouse') return;
+    if (this.now() < (this._swallowClickUntil || 0)) return;
+    // A click with no pointer behind it (detail 0: assistive activation of a tile's button,
+    // element.click()) has no position to hit-test: the cell it was sent to is the tile.
+    const id = e.detail === 0 ? this._cellIdOf(e) : this.tileAt(e.clientX, e.clientY);
+    if (!id) return;
+    const mode = this._gesture.tapMode(id);
+    if (mode === 'select') { this.adapter.select?.(id, { mouse: true }); return; }
+    const act = this._gesture.armed === id ? 'confirm' : 'arm';
+    this._gesture.armedId = act === 'arm' ? id : '';
+    if (act === 'confirm') { if (this.adapter.confirm) this.adapter.confirm(id); else this.adapter.select?.(id, { mouse: true }); }
+    else this.adapter.arm?.(id);
+    this._paintMarks();
+  }
+
+  // The id of the cell an event was sent to ('' none).
+  _cellIdOf(e) {
+    const path = e.composedPath ? e.composedPath() : [e.target];
+    for (const n of path) {
+      if (n === this.scroller) break;
+      const id = n?.classList?.contains?.('tg-cell') ? n.dataset?.id : '';
+      if (id && this._cells.get(id) === n) return id;
+    }
+    return '';
+  }
+
+  // ---- the dots -----------------------------------------------------------------------
+
+  _dotsDown(e) {
+    const r = this.dots.getBoundingClientRect?.() || { width: 0, height: 0 };
+    const x = this.axis === 'x';
+    this._dotsDrag = {
+      id: e.pointerId, at: x ? e.clientX : e.clientY, start: this._scrollPos(), moved: false,
+      len: (x ? r.width : r.height) || this.pageExtent,
+    };
+  }
+
+  _dotsMove(e) {
+    const d = this._dotsDrag;
+    if (!d || e.pointerId !== d.id) return;
+    const delta = (this.axis === 'x' ? e.clientX : e.clientY) - d.at;
+    if (!d.moved) {
+      if (Math.abs(delta) <= TAP_PX) return;
+      d.moved = true;
+      try { this.dots.setPointerCapture?.(e.pointerId); } catch (err) { /* not capturable */ }
+      this.scroller.classList.add('tg-panning');
+    }
+    const s = dotsPanScroll({ startScroll: d.start, dx: delta, pageW: this.pageExtent, n: this.pages.length, stripW: d.len, size: 1 });
+    this.scroller[this.axis === 'x' ? 'scrollLeft' : 'scrollTop'] = s;
+    const p = pageAt(s, this.pageExtent, this.pages.length, 1);
+    if (p !== this.page) { this.page = p; this._drawDots(); this._announcePage(); }
+  }
+
+  _dotsUp(e) {
+    const d = this._dotsDrag;
+    if (!d || (e && e.pointerId !== d.id)) return;
+    this._dotsDrag = null;
+    if (!d.moved) return;
+    // The click the browser may still send for the drag (a time stamp, not a timer: a
+    // flag would swallow the next real tap when no click comes).
+    this._dotsSwallowUntil = this.now() + 400;
+    this.scroller.classList.remove('tg-panning');
+    this.goPage(pageAt(this._scrollPos(), this.pageExtent, this.pages.length, 1));
+  }
+
+  _dotClick(e) {
+    if (this.now() < (this._dotsSwallowUntil || 0)) return;
+    const b = e.target?.closest ? e.target.closest('.tg-dot') : e.target;
+    const i = b?.dataset?.index;
+    if (i == null) return;
+    e.stopPropagation?.();
+    this.goPage(Number(i));
+  }
+
+  // ---- the keyboard -------------------------------------------------------------------
+
+  _typing(e) {
+    const t = e.composedPath ? e.composedPath()[0] : e.target;
+    return !!t && (FIELD.test(t.tagName || '') || t.isContentEditable);
+  }
+
+  _onKey(e) {
+    if (this._typing(e) || e.altKey || e.ctrlKey || e.metaKey) return;
+    // Keys taken on the window: only while this surface is the one on top (the adapter says).
+    if (this.adapter.keysOn && !this.adapter.keysOn()) return;
+    if (!this.tiles.length) return;
+    if (NAV_KEYS.has(e.key)) {
+      if (this.navKey(e.key)) e.preventDefault?.();
+      return;
+    }
+    if (e.key === 'Enter' && this.cursor) {
+      e.preventDefault?.();
+      this.adapter.select?.(this.cursor, { key: true });
+      return;
+    }
+    if (e.key === 'Escape') {
+      if (this._gesture.armed) { this.disarm(); this.adapter.disarm?.(); this.adapter.preview?.cancel?.(); e.preventDefault?.(); return; }
+      if (this.adapter.escape?.(e)) e.preventDefault?.();
+    }
+  }
+
+  // One navigation key (arrows, PageUp/PageDown, Home/End): the cursor moves, the page
+  // follows. True when it was one. A surface with its own key handler (keyTarget
+  // 'adapter': Exposé's type-ahead and filter field) forwards these here.
+  //
+  // The cursor walks from the shown page: with none yet, or one left on a page since
+  // scrolled away from, it starts at the shown page's first tile (an arrow first only
+  // shows it there; PageUp/PageDown turn from the shown page).
+  navKey(key) {
+    if (!NAV_KEYS.has(key) || !this.tiles.length) return false;
+    let cur = this.cursor;
+    if (!cur || pageOf(this.pages, cur) !== this.page) {
+      cur = pageTiles(this.pages, this.page)[0]?.id || '';
+      if (!cur) return false;
+      if (key.startsWith('Arrow')) { this.setCursor(cur); return true; }
+    }
+    const r = cursorMove(key, cur, this.pages, this.grid);
+    if (!r.id) return false;
+    this.setCursor(r.id);
+    return true;
+  }
+
+  // Move the cursor (the page follows).
+  setCursor(id) {
+    this.cursor = id || '';
+    const p = pageOf(this.pages, this.cursor);
+    if (p >= 0 && p !== this.page) this.goPage(p);
+    this._paintMarks();
+    this.adapter.onCursor?.(this.cursor);
+  }
+
+  // The cell drawn for item `id` (null when none is).
+  cell(id) { return this._cells.get(id) || null; }
+
+  // Turn to the page holding `id` (the current window changed from outside). `smooth`
+  // false turns at once (a caller about to measure the cell).
+  reveal(id, smooth = true) {
+    const p = pageOf(this.pages, id);
+    if (p >= 0 && p !== this.page) this.goPage(p, smooth);
+  }
+}
+
+// ---- items the grid does not lay out ----------------------------------------------------
+//
+// TapItems: the same press rules (tile-grid.js Gesture: one hold time, select-or-arm, a
+// still hold keeps the hover, a held finger scrubs) for a surface's items that are not
+// cells of a grid: the Windows sidebar's session tabs, clipboard entries, captures and
+// marks. They stay where the surface draws them, so the item under a finger is found
+// from the DOM (`adapter.item(path)`), and nothing pages. Pointer Events, as the grid.
+//
+//   const taps = new TapItems({
+//     item(path) → { key, el } | null,  control(path) → bool (an item's own control),
+//     ignore(path) → bool (not ours: a grid's cells, a field, a drag grip),
+//     elementFor(key) → el (after a re-render), selectsOnTap(key),
+//     arm(key, el), confirm(key, el), disarm(key),
+//     anyArmed() → bool (the surface has an item armed by another binding),
+//     disarmAll(), outsideKeeps(path),
+//   });
+//   taps.attach(root); taps.detach();
+//
+// With `holdLift: 'restore'` the items are TILES laid out by the surface (the Pinned
+// corner boxes, one tile each): a press starts the tile's preview (the clock, as a
+// mouse's arrival would), a tap selects, a hold or a slide across the pan axis scrubs
+// from tile to tile, and the lift ends the look — the grid's tile rules. Adapter:
+//   item(path), control(path) (the tile's own controls: not a press at all), ignore(path),
+//   tileAt(x, y) → key ('' none: the tile under a point, on top), panAxis(key) → 'x'|'y'|'',
+//   preview: { enter(key, how), leave(), cancel() }, select(key),
+//   pressing(on) (a touch is down: a surface lifts its platform drag for it),
+//   over(key) (the tile a scrub is on, '' none).
+export class TapItems {
+  constructor(adapter = {}, settings = {}, env = {}) {
+    this.adapter = adapter;
+    this.settings = { holdMs: HOLD_MS, holdLift: 'keep', ...settings };
+    const g = globalThis;
+    this.win = env.win || g.window;
+    this.now = env.now || (() => (g.performance ? g.performance.now() : Date.now()));
+    this.setTimer = env.setTimeout || ((f, ms) => g.setTimeout(f, ms));
+    this.clearTimer = env.clearTimeout || ((t) => g.clearTimeout(t));
+    this.cancelTapTail = env.cancelTapTail || cancelTapTail;
+    this.spendTouch = env.spendTouch || spendTouch;
+    this.key = '';
+    this._press = null;
+    this._root = null;
+    this._onDown = (e) => this._down(e);
+    this._onTouchMove = (e) => { if (this._press?.held && e.cancelable) e.preventDefault(); };
+    this._onCtx = (e) => {
+      if (this.now() - (this._touchAt ?? -Infinity) < 1500 && this.adapter.item?.(e.composedPath?.() || [])) e.preventDefault();
+    };
+  }
+
+  get armed() { return !!this.key; }
+  // The touch now down ({ moved, scrubbing } or null), and dropping it unacted (a drag
+  // took it over), as TileGridView's.
+  get pressing() { const p = this._press; return p ? { moved: !!p.g.moved, scrubbing: !!p.held } : null; }
+  cancelPress() { this._end(); }
+
+  attach(root) {
+    if (!root || this._root === root) return;
+    this.detach();
+    this._root = root;
+    root.addEventListener('pointerdown', this._onDown);
+    root.addEventListener('touchmove', this._onTouchMove, { passive: false });
+    root.addEventListener('contextmenu', this._onCtx);
+  }
+
+  detach() {
+    const r = this._root;
+    if (r) {
+      r.removeEventListener('pointerdown', this._onDown);
+      r.removeEventListener('touchmove', this._onTouchMove, { passive: false });
+      r.removeEventListener('contextmenu', this._onCtx);
+    }
+    this._root = null;
+    this._end();
+    this.disarm();
+  }
+
+  // Arm `key` (its element `el`): the adapter shows its hover.
+  arm(key, el) {
+    this.key = key;
+    this._watch(true);
+    this.adapter.arm?.(key, el);
+  }
+
+  // Disarm, telling the adapter.
+  disarm() {
+    const k = this.key;
+    if (!k) return;
+    this.forget();
+    this.adapter.disarm?.(k);
+  }
+
+  // Forget the armed item without telling anyone (another binding armed one).
+  forget() { this.key = ''; this._watch(false); }
+
+  _tapMode(key) {
+    const s = this.adapter.selectsOnTap;
+    return !s || s(key) ? 'select' : 'arm-confirm';
+  }
+
+  _down(e) {
+    if (e.pointerType === 'mouse' || e.isPrimary === false) return;
+    const path = e.composedPath?.() || [];
+    if (this.adapter.ignore?.(path)) return;
+    if (this.settings.holdLift === 'restore') { this._downTile(e, path); return; }
+    this._end();
+    this._touchAt = this.now();
+    const hit = this.adapter.item?.(path) || null;
+    const g = new Gesture({ holdMs: this.settings.holdMs, axis: '', tap: 'select-or-arm', selectsOnTap: (k) => this._tapMode(k) === 'select', holdLift: 'keep' });
+    g.armedId = this.key;
+    g.down(e.clientX, e.clientY, this.now());
+    const p = {
+      g, pointerId: e.pointerId, key: hit?.key || '', control: !!this.adapter.control?.(path), held: false, scrubbed: false,
+      timer: 0,
+      move: (ev) => { if (ev.pointerId === p.pointerId) this._move(ev); },
+      up: (ev) => { if (ev.pointerId === p.pointerId) this._up(ev); },
+      cancel: (ev) => { if (ev.pointerId === p.pointerId) { const s = p.scrubbed; this._end(); if (s) this.disarm(); } },
+    };
+    // A hold arms a select-on-tap item (its hover); the rest arm on a tap.
+    if (p.key && !p.control && this._tapMode(p.key) === 'select') {
+      p.timer = this.setTimer(() => {
+        p.timer = 0;
+        if (this._press !== p || !g.hold(this.now())) return;
+        const el = this.adapter.elementFor?.(p.key);
+        if (!el) return;
+        p.held = true;
+        this.arm(p.key, el);
+      }, g.holdMs);
+    }
+    this._press = p;
+    this.win.addEventListener('pointermove', p.move, true);
+    this.win.addEventListener('pointerup', p.up, true);
+    this.win.addEventListener('pointercancel', p.cancel, true);
+  }
+
+  _move(e) {
+    const p = this._press;
+    if (!p) return;
+    if (p.tile) { this._moveTile(e); return; }
+    if (p.held) {
+      // The held finger scrubs: the select-on-tap item under it is the armed one.
+      if (p.control) return;
+      const doc = this._root?.elementFromPoint ? this._root : this.win.document;
+      const at = doc?.elementFromPoint?.(e.clientX, e.clientY);
+      const hit = at ? this.adapter.item?.(pathFrom(at)) : null;
+      if (!hit || hit.key === this.key || this._tapMode(hit.key) !== 'select') return;
+      const el = this.adapter.elementFor?.(hit.key) || hit.el;
+      if (el) { p.scrubbed = true; this.arm(hit.key, el); }
+      return;
+    }
+    p.g.move(e.clientX, e.clientY, this.now());
+    if (p.g.moved) this._end();                    // a scroll or a slide: not a tap, no hold
+  }
+
+  _up(e) {
+    const p = this._press;
+    if (!p) return;
+    if (p.tile) { this._upTile(e); return; }
+    this._end();
+    // The lift of a hold: the item stays armed (its hover); of a scrub, it goes.
+    if (p.held) { this.cancelTapTail(); if (p.scrubbed) this.disarm(); return; }
+    if (p.g.state !== 'pressed') return;
+    if (p.control) {
+      // The control acts as it always has; a control of ANOTHER item disarms this one.
+      if (this.key && p.key && p.key !== this.key) this.disarm();
+      return;
+    }
+    if (!p.key) {
+      // A tap on nothing: it disarms whatever is armed here, and does nothing else.
+      if (this.key || this.adapter.anyArmed?.()) { this.cancelTapTail(); this.disarm(); this.adapter.disarmAll?.(); }
+      return;
+    }
+    const act = p.g.lift(p.key, this.now(), e.clientX, e.clientY);
+    const el = this.adapter.elementFor?.(p.key);
+    if (!el) { this.disarm(); return; }
+    // The act first, then the tap's tail cancelled (a confirm is the item's own click).
+    if (act.kind === 'select' || act.kind === 'confirm') {
+      this.disarm();
+      this.adapter.disarmAll?.();
+      this.adapter.confirm?.(p.key, el);
+    } else if (act.kind === 'arm') { this.adapter.disarmAll?.(); this.arm(p.key, el); }
+    this.cancelTapTail();
+  }
+
+  // ---- tiles (holdLift 'restore') ---------------------------------------------------
+
+  _downTile(e, path) {
+    if (this.adapter.control?.(path)) return;        // the tile's own controls keep their taps
+    const hit = this.adapter.item?.(path) || null;
+    if (!hit) return;
+    this._end();
+    this._touchAt = this.now();
+    const g = new Gesture({ holdMs: this.settings.holdMs, axis: this.adapter.panAxis?.(hit.key) || '', tap: 'select', holdLift: 'restore' });
+    g.down(e.clientX, e.clientY, this.now());
+    const p = {
+      g, tile: true, pointerId: e.pointerId, key: hit.key, over: '', held: false, x: e.clientX, y: e.clientY,
+      timer: this.setTimer(() => {
+        p.timer = 0;
+        if (this._press === p && g.hold(this.now())) this._scrubTile();
+      }, g.holdMs),
+      move: (ev) => { if (ev.pointerId === p.pointerId) this._move(ev); },
+      up: (ev) => { if (ev.pointerId === p.pointerId) this._up(ev); },
+      cancel: (ev) => { if (ev.pointerId === p.pointerId) { this._end(); this.adapter.preview?.cancel?.(); } },
+    };
+    this._press = p;
+    this.adapter.pressing?.(true);
+    this.win.addEventListener('pointermove', p.move, true);
+    this.win.addEventListener('pointerup', p.up, true);
+    this.win.addEventListener('pointercancel', p.cancel, true);
+    // The press starts the preview's clock, as a mouse's arrival would.
+    this.adapter.preview?.enter?.(hit.key, { touch: true, press: true });
+  }
+
+  _moveTile(e) {
+    const p = this._press;
+    p.x = e.clientX; p.y = e.clientY;
+    const started = p.g.move(e.clientX, e.clientY, this.now());
+    if (p.g.state === 'panning') { this._end(); this.adapter.preview?.leave?.(); return; }
+    if (started) this._scrubTile();
+    else if (p.g.scrubbing) this._overTile(this.adapter.tileAt?.(p.x, p.y) || '');
+  }
+
+  _scrubTile() {
+    const p = this._press;
+    if (!p) return;
+    p.held = true;                                  // the scrub keeps the finger
+    this._overTile(this.adapter.tileAt?.(p.x, p.y) || '');
+  }
+
+  _overTile(key) {
+    const p = this._press;
+    if (!p || p.over === key) return;
+    p.over = key;
+    this.adapter.over?.(key);
+    if (key) this.adapter.preview?.enter?.(key, { touch: true, scrub: true });
+    else this.adapter.preview?.leave?.();
+  }
+
+  _upTile(e) {
+    const p = this._press;
+    const tap = p.g.state === 'pressed';
+    this._end();
+    if (!tap) { this.cancelTapTail(); this.adapter.preview?.cancel?.(); return; }
+    // A tap selects the tile under the finger at the lift; off every tile the press's
+    // look ends and the touch's click goes where it falls.
+    const key = this.adapter.tileAt?.(e.clientX, e.clientY) || '';
+    if (!key) { this.adapter.preview?.cancel?.(); return; }
+    this.adapter.select?.(key);
+    this.cancelTapTail();
+  }
+
+  _end() {
+    const p = this._press;
+    if (!p) return;
+    this._press = null;
+    if (p.tile) { p.g.end(); if (p.over) this.adapter.over?.(''); this.adapter.pressing?.(false); }
+    if (p.timer) this.clearTimer(p.timer);
+    this.win.removeEventListener('pointermove', p.move, true);
+    this.win.removeEventListener('pointerup', p.up, true);
+    this.win.removeEventListener('pointercancel', p.cancel, true);
+  }
+
+  // While armed: a press outside the root disarms (a finger's press is spent); Escape too.
+  _watch(on) {
+    const w = this.win;
+    if (!w) return;
+    if (on && !this._off) {
+      const down = (e) => {
+        const path = e.composedPath?.() || [];
+        const r = this._root;
+        if (r && (path.includes(r) || (r.host && path.includes(r.host)))) return;
+        if (this.adapter.outsideKeeps?.(path)) return;
+        const act = outsideAction({ current: this.key, pointerType: e.pointerType, isPrimary: e.isPrimary });
+        if (act === 'pass') return;
+        this.disarm();
+        if (act !== 'cancel') return;
+        e.stopPropagation();
+        if (e.cancelable) e.preventDefault();
+        this.spendTouch(e.pointerId);
+      };
+      const key = (e) => {
+        if (e.key !== 'Escape' || !this.key) return;
+        this.disarm();
+        e.preventDefault();
+        e.stopPropagation();
+      };
+      w.addEventListener('pointerdown', down, true);
+      w.addEventListener('keydown', key, true);
+      this._off = () => { w.removeEventListener('pointerdown', down, true); w.removeEventListener('keydown', key, true); };
+    } else if (!on && this._off) {
+      this._off();
+      this._off = null;
+    }
+  }
+}

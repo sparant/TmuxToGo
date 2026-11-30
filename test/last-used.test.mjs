@@ -4,9 +4,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  PAGE_SIZE, HOLD_MS, lastUsedWindows, lastUsedStops, isCaptureStop, captureStamp, captureTileName, captureTileRows, pageCount, clampPage, liveRange, tileBox, pageAt,
-  mayReorder, slideIntent, FLICK_PX, dotsPanGain, dotsPanScroll, DOTS_TRAVEL,
+  PAGE_SIZE, HOLD_MS, lastUsedWindows, lastUsedStops, isCaptureStop, captureStamp, captureTileName, captureTileRows,
+  mayReorder,
 } from '../resources/js/last-used.js';
+import {
+  pageCount, clampPage, liveRange, tileBox, pageAt, slideIntent, FLICK_PX, dotsPanGain, dotsPanScroll, DOTS_TRAVEL,
+} from '../resources/js/tile-grid.js';
 import { buildMruOrder, mergeViewItems } from '../resources/js/mru-order.js';
 import { captureItem, markItem } from '../resources/js/view-item.js';
 import { tileGrid } from '../resources/js/panel-region.js';

@@ -240,19 +240,21 @@ const luLook = (page) => page.evaluate(() => {
   };
   if (!el || !el.isConnected) return { ...base, on: false, tiles: [], order: [] };
   const sr = el.shadowRoot;
-  const sc = sr.querySelector('.pages');
+  // The shared tile grid (tile-grid-view.js): its pages follow the box's long side.
+  const sc = sr.querySelector('.tg-scroller');
   const scr = sc.getBoundingClientRect();
+  const axis = el._grid?.axis || 'x';
   const tiles = [...sr.querySelectorAll('.ptile')].map((t) => {
     const r = t.getBoundingClientRect();
-    return { id: t.dataset.window, at: Number(t.dataset.at), ...R(r), visible: r.left >= scr.left - 1 && r.right <= scr.right + 1 };
+    return { id: t.dataset.window, at: Number(t.dataset.at), ...R(r), visible: r.left >= scr.left - 1 && r.right <= scr.right + 1 && r.top >= scr.top - 1 && r.bottom <= scr.bottom + 1 };
   }).sort((a, b) => a.at - b.at);
-  const dots = [...sr.querySelectorAll('.dot')].map((d) => { const r = d.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+  const dots = [...sr.querySelectorAll('.tg-dot')].map((d) => { const r = d.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
   return {
     ...base, on: true, overlay: el.hasAttribute('overlay'),
     bar: R(sr.querySelector('.bar').getBoundingClientRect()),
     order: el.order, page: el.page, pages: el.pages,
     grid: el._grid ? { cols: el._grid.cols, rows: el._grid.rows } : null,
-    tiles, dots, vScroll: sc.scrollHeight > sc.clientHeight + 1,
+    tiles, dots, axis, vScroll: axis === 'x' ? sc.scrollHeight > sc.clientHeight + 1 : sc.scrollWidth > sc.clientWidth + 1,
   };
 });
 async function luUntil(page, pred, ms = 4000) {
@@ -309,7 +311,7 @@ async function partB(browser, label, vp, insets, visit, errors) {
   check(`${label}: six tiles on the first page in a grid, each inside the box and at least 90 px tall`,
     first.length === 6 && first.every((t, i) => t.at === i && t.id === l.order[i] && inside(t, box) && t.height >= 90) && l.grid.cols * l.grid.rows >= 6,
     JSON.stringify({ grid: l.grid, tiles: first.map((t) => [t.id, t.x, t.y, t.width, t.height]) }));
-  check(`${label}: nothing scrolls vertically; one dot per page`, !l.vScroll && l.dots.length === l.pages && l.pages === Math.ceil(l.order.length / 6),
+  check(`${label}: nothing scrolls across the pages; one dot per page`, !l.vScroll && l.dots.length === l.pages && l.pages === Math.ceil(l.order.length / 6),
     JSON.stringify({ v: l.vScroll, dots: l.dots.length, pages: l.pages, n: l.order.length }));
   // hostInput: the terminal takes keys without DOM focus; inputTarget says where they go.
   check(`${label}: the keyboard stays in the terminal (inputTarget terminal)`, (await lastState(page))?.inputTarget === 'terminal', JSON.stringify(await lastState(page)));
@@ -325,19 +327,21 @@ async function partB(browser, label, vp, insets, visit, errors) {
   {
     const cdp = await ctx.newCDPSession(page);
     const st0 = await page.evaluate(() => {
-      const r = window.splitManager.lastUsedPanel.shadowRoot.querySelector('.dots').getBoundingClientRect();
-      return { x: Math.round(r.left + r.width * 0.8), y: Math.round(r.top + r.height / 2), w: Math.round(r.width), h: Math.round(r.height) };
+      const r = window.splitManager.lastUsedPanel.shadowRoot.querySelector('.tg-dots').getBoundingClientRect();
+      // Near the far end along the strip (under x pages, beside y pages).
+      const tall = r.height > r.width;
+      return { tall, x: Math.round(tall ? r.left + r.width / 2 : r.left + r.width * 0.8), y: Math.round(tall ? r.top + r.height * 0.8 : r.top + r.height / 2), w: Math.round(r.width), h: Math.round(r.height) };
     });
     const steps = 12;
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: st0.x, y: st0.y }] });
     for (let i = 1; i <= steps; i++) {
       await sleep(40);
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: Math.round(st0.x - st0.w * 0.7 * i / steps), y: st0.y }] });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [st0.tall ? { x: st0.x, y: Math.round(st0.y - st0.h * 0.7 * i / steps) } : { x: Math.round(st0.x - st0.w * 0.7 * i / steps), y: st0.y }] });
     }
     await sleep(40);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     const l4 = await luUntil(page, (x) => x.page === 1 && x.tiles.some((t) => t.visible && t.at === 6));
-    check(`${label}: a drag along the dots strip pans to the next page and snaps; the overlay stays`, l4.page === 1 && l4.on && st0.h >= 36,
+    check(`${label}: a drag along the dots strip pans to the next page and snaps; the overlay stays`, l4.page === 1 && l4.on && (st0.tall ? st0.w : st0.h) >= 36,
       JSON.stringify({ page: l4.page, on: l4.on, strip: st0 }));
     await sleep(600);   // past the drag's click guard
     const d0 = l4.dots[0];

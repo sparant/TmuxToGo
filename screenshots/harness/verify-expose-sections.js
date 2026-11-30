@@ -34,19 +34,25 @@ async function until(fn, pred, ms = 8000) {
   while (Date.now() - t0 < ms) { v = await fn(); if (pred(v)) return v; await sleep(150); }
   return v;
 }
-// Exposé as drawn: its sections (heading, count, tiles) and any tile outside a section.
+// Exposé as drawn: its sections (heading, count, tiles) and any tile outside a section. The
+// tiles are cells of the shared tile grid (tile-grid-view.js): a section is its first header
+// band (not a repeat, .tg-cont) and the cells of its section key, in reading order.
 const look = () => mgr((m) => {
   const root = m.expose.renderRoot;
+  const g = root.querySelector('.grid .tg-host');
+  const at = (c) => Number(c.querySelector('.tile')?.dataset.at);
+  const cells = [...(g?.querySelectorAll('.tg-cell') || [])].sort((a, b) => at(a) - at(b));
+  const heads = [...(g?.querySelectorAll('.tg-head:not(.tg-cont)') || [])];
   return {
     open: m.expose.open,
-    sections: [...root.querySelectorAll('.grid > .qgroup')].map((g) => ({
-      cls: g.className,
-      head: g.querySelector('.qhead .qname')?.textContent,
-      n: g.querySelector('.qhead .qn')?.textContent,
-      tiles: [...g.querySelectorAll('.tile')].map((t) => t.dataset.window),
+    sections: heads.map((h) => ({
+      cls: h.className,
+      head: h.querySelector('.qname')?.textContent,
+      n: h.querySelector('.qn')?.textContent,
+      tiles: cells.filter((c) => c.dataset.section === h.dataset.section).map((c) => c.querySelector('.tile')?.dataset.window),
     })),
-    loose: root.querySelectorAll('.grid > .tile').length,
-    tiles: root.querySelectorAll('.grid .tile').length,
+    loose: cells.filter((c) => !heads.some((h) => h.dataset.section === c.dataset.section)).length,
+    tiles: cells.length,
   };
 });
 const winId = (t) => tmux('display', '-p', '-t', t, '#{window_id}');
@@ -103,7 +109,7 @@ const capsReady = (n) => until(() => mgr((m) => m.exposeItems().filter((e) => e.
   check('the closed window\'s capture is in the last section, "Captures"',
     last?.head === 'Captures' && /\bcaptures\b/.test(last.cls) && last.tiles.length === 1 && last.tiles[0] === `cap:${c4}`, JSON.stringify(last));
   const style = await mgr((m) => {
-    const h = m.expose.renderRoot.querySelector('.qgroup.session .qhead');
+    const h = m.expose.renderRoot.querySelector('.qhead.session');
     const cs = h ? getComputedStyle(h) : null;
     return cs ? { w: cs.fontWeight, c: cs.color, f: cs.fontFamily } : null;
   });

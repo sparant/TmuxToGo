@@ -274,12 +274,19 @@ async function stripPart(browser) {
   const cur1 = await page.evaluate(() => window.splitManager.focusedUnit.layout.activeWindowId);
   check(`${label}: dragging a held tab's grip onto the terminal puts that window in the view`, cur1 === target, `${cur0} → ${cur1}, wanted ${target}`);
   // 8. pan: no drag.
-  await page.evaluate(() => { window.__drags = 0; window.splitManager.toolbar.shadowRoot.querySelector('.tabs').scrollLeft = 0; });
-  const t0 = await tabAt((await ids())[1]);
-  await drag(cdp, t0, { x: Math.max(5, t0.x - 150), y: t0.y });
-  await sleep(500);
+  // The strip pages (item 233): a pan across most of it lands on the next page.
+  const pan = await page.evaluate(() => {
+    window.__drags = 0;
+    const t = window.splitManager.toolbar.shadowRoot.querySelector('.tabs');
+    t.scrollLeft = 0;
+    const b = t.getBoundingClientRect();
+    return { a: { x: Math.round(b.right - 20), y: Math.round(b.top + b.height / 2) }, b: { x: Math.round(b.left + 10), y: Math.round(b.top + b.height / 2) }, pages: t.scrollWidth > t.clientWidth + 1 };
+  });
+  await sleep(300);
+  await drag(cdp, pan.a, pan.b);
+  await sleep(800);
   const sl = await page.evaluate(() => window.splitManager.toolbar.shadowRoot.querySelector('.tabs').scrollLeft);
-  check(`${label}: a horizontal pan pans the strip and never starts a drag`, (await drags(page)) === 0 && sl > 0, `${await drags(page)} dragstarts, scrollLeft ${sl}`);
+  check(`${label}: a horizontal pan pans the strip and never starts a drag`, (await drags(page)) === 0 && pan.pages && sl > 0, `${await drags(page)} dragstarts, scrollLeft ${sl}, more than one page ${pan.pages}`);
   check(`${label}: no page errors`, errors.length === 0, errors.join(' | '));
   await ctx.close();
 }
@@ -292,9 +299,9 @@ async function pinnedPart(browser) {
   const wins = order();
   await page.evaluate((ids) => { const m = window.splitManager; for (const id of ids) if (!m.pip.allWindowIds().includes(id)) m.pip.addWindow(id, {}); m.pip.setHidden?.(false); }, wins.slice(1, 4));
   await sleep(1500);
-  const bar = () => page.evaluate(() => [...window.splitManager.pip.shadowRoot.querySelectorAll('.tiles[data-slot="bar"] .ptile')].map((t) => t.dataset.window));
+  const bar = () => page.evaluate(() => [...window.splitManager.pip.shadowRoot.querySelectorAll('.bar .tg-cell .ptile')].sort((a, b) => Number(a.dataset.at) - Number(b.dataset.at)).map((t) => t.dataset.window));
   const before = await bar();
-  if (process.env.DEBUG) console.log('DEBUG tiles', JSON.stringify(await page.evaluate(() => [...window.splitManager.pip.shadowRoot.querySelectorAll('.tiles[data-slot="bar"] .ptile')].map((t) => { const r = t.getBoundingClientRect(); const g = t.querySelector('.wt-grip')?.getBoundingClientRect(); return [t.dataset.window, Math.round(r.left), Math.round(r.right), Math.round(r.top), g && Math.round(g.left), g && Math.round(g.top)]; }).concat([window.splitManager.pip.edge]))));
+  if (process.env.DEBUG) console.log('DEBUG tiles', JSON.stringify(await page.evaluate(() => [...window.splitManager.pip.shadowRoot.querySelectorAll('.bar .tg-cell .ptile')].sort((a, b) => Number(a.dataset.at) - Number(b.dataset.at)).map((t) => { const r = t.getBoundingClientRect(); const g = t.querySelector('.wt-grip')?.getBoundingClientRect(); return [t.dataset.window, Math.round(r.left), Math.round(r.right), Math.round(r.top), g && Math.round(g.left), g && Math.round(g.top)]; }).concat([window.splitManager.pip.edge]))));
   const g1 = await box(page, 'pip', `.ptile[data-window="${before[0]}"] .wt-grip`);
   const t2 = await box(page, 'pip', `.ptile[data-window="${before[1]}"]`);
   check(`${label}: each tile shows a grip`, !!g1 && g1.w >= 36, JSON.stringify(g1));
@@ -311,7 +318,7 @@ async function pinnedPart(browser) {
   await page.evaluate((id) => window.splitManager.pip.setSlot(id, 'tr'), fid);
   await sleep(1200);
   const gc = await box(page, 'pip', `.pipbox .ptile[data-window="${fid}"] .wt-grip`);
-  const barBox = await page.evaluate(() => { const b = window.splitManager.pip.shadowRoot.querySelector('.bar .tiles').getBoundingClientRect(); return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) }; });
+  const barBox = await page.evaluate(() => { const b = window.splitManager.pip.shadowRoot.querySelector('.bar .tg-scroller').getBoundingClientRect(); return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) }; });
   if (gc) await drag(cdp, { x: gc.x, y: gc.y }, barBox, { hold: 300 });
   await sleep(1200);
   const slot = await page.evaluate((id) => window.splitManager.pip.slotOf(id), fid);

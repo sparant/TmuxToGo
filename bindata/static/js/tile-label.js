@@ -11,7 +11,8 @@
 // pinned one: .plabel > .pwork.stoplight, .idx, .name.
 //
 // The name is windowLabel() (window-label.js), shaped by the Recent ▾ "Labels" toggles.
-import { css } from 'lit';
+import { css, unsafeCSS } from 'lit';
+import { TILE_GRID_CSS_TEXT } from './tile-grid-view.js';
 
 export const TILE_LABEL_CSS = css`
     .plabel {
@@ -30,3 +31,7 @@ export const TILE_LABEL_CSS = css`
 
 // The tiles' font, as the Pinned bar sets it on its container.
 export const TILE_FONT = 'Menlo, Monaco, "Courier New", monospace';
+
+// The tile grid's own rules (tile-grid-view.js, item 233: pages, dots, header bands, the
+// scrub and cursor marks), beside the label strip's, for a lit surface's `static styles`.
+export const TILE_GRID_CSS = unsafeCSS(TILE_GRID_CSS_TEXT);

@@ -27,7 +27,7 @@
 // Hovering a recent tab does NOT pop a thumbnail here any more: it asks the shared
 // HoverPreview to show that window in a real terminal region (see hover-preview.js),
 // which is bigger, in place, and the same behavior every other switcher now has.
-import { LitElement, html, css, svg } from 'lit';
+import { LitElement, html, css, svg, render as litRender } from 'lit';
 import { chord, IS_MAC } from '../os.js';
 import { keyHints } from '../key-hints.js';
 import { stateStore } from '../state-store.js';
@@ -41,9 +41,9 @@ import { GLOW_CSS, SOURCE, glows } from '../preview-glow.js';
 import { STOPLIGHT_CSS } from '../stoplight-dot.js';
 import { Tip, TIP_CSS } from '../tooltip.js';
 import { pointerOrigin } from '../pointer-origin.js';
-import { edgeSpeed } from '../hold-scrub.js';
-import { classifyPress, selectTapAction, outsideAction, HOLD_MS, TAP_SLOP_PX } from '../tap-hover.js';
-import { spendTouch } from '../preview-dismiss.js';
+import { TileGridView, TapItems } from '../tile-grid-view.js';
+import { surfaceSettings } from '../tile-grid.js';
+import { TILE_GRID_CSS } from '../tile-label.js';
 import { bindGrip } from '../touch-drag.js';
 import { saveHint } from '../save-target.js';
 import {
@@ -70,6 +70,10 @@ import { PIN_COLORS, MAX_PINS } from '../find-highlights.js';
 // The least gap a dropdown keeps from the window's left edge (_keepMenusOnScreen).
 const MENU_EDGE = 4;
 const ITEM_LABEL_MAX = 28;
+// The panned strip's tile grid (tile-grid.js SURFACES.recents, item 233): its scroller
+// keeps the strip's name, `.tabs`. The "⋯" after the tabs is a cell of its own.
+const STRIP_GRID = surfaceSettings('recents', { scrollerClass: 'tabs' });
+const STRIP_MORE = '\u0000more';
 const FIND_ROW_H = 22;
 const FIND_LIST_MAX_H = 560;
 const FIND_OVERSCAN = 8;
@@ -87,7 +91,7 @@ import {
   loadTheme, loadWeight, loadSpacing,
 } from '../term-theme.js';
 import {
-  clampRecentsMax, fitTabCount, stripEdges, revealScroll, RECENTS_MIN, RECENTS_MAX,
+  clampRecentsMax, fitTabCount, stripEdges, RECENTS_MIN, RECENTS_MAX,
   RECENT_DRAG_TYPE, recentDragPayload, parseRecentDrag,
   stripTrack,
 } from '../recents-strip.js';
@@ -451,9 +455,6 @@ class WebtmuxToolbar extends LitElement {
     // The strip PANS rather than fits (recents-strip.js stripPans: a touch-only screen,
     // or the native app). Reflected as [pans], which the strip's scrolling CSS keys on.
     stripPans: { type: Boolean, reflect: true, attribute: 'pans' },
-    // Which ends of a panned strip have tabs past them (the edge fade).
-    _fadeStart: { state: true },
-    _fadeEnd: { state: true },
     // The split button's ▾ menu (left | right, or top / bottom).
     splitMenuOpen: { type: Boolean },
     // The clear-the-strip question asked from a host's tools list, shown as a form of
@@ -561,22 +562,24 @@ class WebtmuxToolbar extends LitElement {
     }
     /* …EXCEPT on touch (:host([pans]), recents-strip.js stripPans). A phone has room for
        two or three tabs, and fitting there left a one-tab switcher; a finger pans a row
-       for free. So the strip draws every tab the cap allows and scrolls sideways: a
-       one-finger horizontal pan moves it (native scrolling, with momentum), vertical
-       pans and the overscroll at either end go nowhere (never the page or the
-       terminal), no scrollbar is drawn, and a faint fade marks the end with more.
-       A tap still clicks (the browser cancels the click of a touch that panned), and
-       a still long-press is still the tab's own drag (draggable), which a moving
-       finger never starts. */
-    :host([pans]) .tabs {
-      overflow-x: auto;
-      overflow-y: hidden;
-      touch-action: pan-x;
-      overscroll-behavior: contain;
-      -webkit-overflow-scrolling: touch;
-      scrollbar-width: none;
-    }
-    :host([pans]) .tabs::-webkit-scrollbar { display: none; }
+       for free. So the strip draws every tab the cap allows, in fixed PAGES of tabs
+       (the shared tile grid, tile-grid-view.js, item 233): .tabs-grid is the grid's
+       container and its scroller keeps the name .tabs. A one-finger horizontal pan
+       turns the pages (native scrolling, snapped), the dots show while it moves, and
+       a faint fade marks the end with more. Every tab of a page has one width. */
+    .tabs-grid { position: relative; flex: 1 1 auto; min-width: 0; align-self: stretch; }
+    .tabs-grid .tabs { display: block; gap: 0; overflow-y: hidden; -webkit-overflow-scrolling: touch; }
+    .tabs-grid .tg-cell { display: flex; align-items: center; }
+    .tabs-grid .rtab { flex: 1 1 auto; min-width: 0; width: 100%; }
+    .tabs-grid .rtab .tab { flex: 1 1 auto; min-width: 0; overflow: hidden; }
+    .tabs-grid .rtab .wname { min-width: 0; }
+    .tabs-grid .rtab .wt-grip, .tabs-grid .rtab .tap-close { min-width: 30px; }
+    /* The armed tab keeps its cell: its grip and × take the room of its dot and badge
+       (the hint beside it says both), and its button gives the rest to the name. */
+    .tabs-grid .rtab.armed { gap: 3px; }
+    .tabs-grid .rtab.armed .work, .tabs-grid .rtab.armed .work-age { display: none; }
+    .tabs-grid .rtab .tab { padding-left: 8px; padding-right: 8px; }
+    .tabs-grid .strip-more { margin: 0 auto; }
     :host([pans]) .tabs.fade-start {
       -webkit-mask-image: linear-gradient(to right, transparent 0, #000 18px);
       mask-image: linear-gradient(to right, transparent 0, #000 18px);
@@ -592,14 +595,13 @@ class WebtmuxToolbar extends LitElement {
     /* THE TRACK UNDER THE SYSTEM'S SIDE STRIP (recents-strip.js stripTrack). A host that
        reserves a vertical strip at a screen edge (profile barStrip) lets the track run
        on under it, to that edge: the track takes the extension as negative margin (and
-       the row's own 8px padding with it), and an end spacer of the same width keeps room
-       so the last tab scrolls fully clear of the strip. Everything else in the row stays
+       the row's own 8px padding with it), and the grid keeps that part out of its pages
+       (_stripInset: box().lead / trail), so every page's tabs, the last one's too, land
+       clear of the strip. Everything else in the row stays
        where it was. --wt-strip-x is the extension; the attributes strip-left/right are
        set only while the row meets the strip. */
-    :host([strip-right]) .tabs { margin-right: calc(-1 * var(--wt-strip-x, 0px) - 8px); }
-    :host([strip-right]) .tabs::after { content: ''; flex: 0 0 calc(var(--wt-strip-x, 0px) + 8px); }
-    :host([strip-left]) .tabs { margin-left: calc(-1 * var(--wt-strip-x, 0px) - 8px); }
-    :host([strip-left]) .tabs::before { content: ''; flex: 0 0 calc(var(--wt-strip-x, 0px) + 8px); }
+    :host([strip-right]) .tabs-grid { margin-right: calc(-1 * var(--wt-strip-x, 0px) - 8px); }
+    :host([strip-left]) .tabs-grid { margin-left: calc(-1 * var(--wt-strip-x, 0px) - 8px); }
     /* A phone-width panned strip: tighter tabs, so three or more are on screen at once
        on a ~370px strip (the closed foldable's) rather than two. Long names ellipsize;
        the full name is in the tab's hint and the sidebar. */
@@ -793,7 +795,7 @@ class WebtmuxToolbar extends LitElement {
        not filled: the preview is transient and nothing has been committed yet, so it
        must not look like the selected tab. */
     .tab.previewing { border-style: dashed; border-color: var(--wt-c-4fd6ff, #4fd6ff); color: var(--wt-c-ffffff, #fff); }
-    /* …and the tab a finger TAPPED to preview it (tap-hover.js): the same dashed edge,
+    /* …and the tab a finger TAPPED to preview it (the tile grid's hold, tile-grid-view.js): the same dashed edge,
        made unmistakable — a tinted fill and a ring — because on a touch screen it is
        the only sign that the strip is holding a preview for a second tap to take. */
     /* The tapped tab's drag handle (touch-drag.js): only it takes the finger for a drag,
@@ -1939,7 +1941,7 @@ class WebtmuxToolbar extends LitElement {
          strip's drop), no callout, no text selection. */
       .rtab, .rtab .tab { -webkit-user-drag: none; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
     }
-  `, STOPLIGHT_CSS, ALERT_CSS, GLOW_CSS, TIP_CSS, CONFIRM_CSS, ITEM_MENU_CSS];
+  `, STOPLIGHT_CSS, ALERT_CSS, GLOW_CSS, TIP_CSS, CONFIRM_CSS, ITEM_MENU_CSS, TILE_GRID_CSS];
 
   constructor() {
     super();
@@ -2048,14 +2050,31 @@ class WebtmuxToolbar extends LitElement {
     // for a window already on screen), and it is what _syncTabHover compares the
     // strip against after a re-render. See "hovering a tab that changed underneath".
     this._hoverKey = '';
-    // The tab a finger tapped to preview it ('' for none) — tap-hover.js. While set,
-    // the strip holds that preview: a second tap on it commits, a tap elsewhere or
-    // Escape cancels. _tapAt is when the strip last spent a tap (a stray click after
-    // it is that tap's); _stripTouch the touch in progress on the strip.
+    // The tab a finger armed ('' for none): a hold's hover (preview, mark, hint, × and
+    // grip), held until a tap on it switches, or a tap elsewhere or Escape ends it. The
+    // press rules are the tile grid's (tile-grid-view.js): the panned strip is a
+    // TileGridView (_grid, _syncStripGrid), the fitted one's tabs take a finger through
+    // TapItems (_taps); both arm, keep, confirm and disarm through _tapHover /
+    // _tapCommit / _tapCancel. _tapAt is when the strip last spent a tap (a stray click
+    // after it is that tap's).
     this._tapKey = '';
     this._tapAt = -Infinity;
-    this._stripTouch = null;
-    this._stripDownAt = -Infinity;
+    this._grid = null;
+    this._taps = new TapItems({
+      item: (path) => {
+        const rtab = path.find((n) => n?.classList?.contains('rtab') && !n.classList.contains('spare'));
+        const w = rtab ? this._entryOfTab(rtab) : null;
+        return w ? { key: this._key(w), el: rtab } : null;
+      },
+      control: (path) => path.some((n) => n?.classList?.contains('tap-close') || n?.classList?.contains('strip-more')),
+      ignore: (path) => path.some((n) => n?.classList?.contains('wt-grip')),
+      elementFor: (key) => this._tabEl(key),
+      arm: (key, el) => { const w = this._entry(key); if (w) { this._tapAt = performance.now(); this._tapHover(el, w); } },
+      confirm: (key) => this._stripSelect(key),
+      disarm: () => this._tapCancel(),
+      // The fitted strip's "⋯" sits after the tabs: it still opens (and ends the hover).
+      outsideKeeps: (path) => path.some((n) => n?.classList?.contains('strip-more')),
+    });
     this.labelMenuOpen = false;
     this.dragKey = '';
     this.dropIndex = -1;
@@ -3058,6 +3077,9 @@ class WebtmuxToolbar extends LitElement {
       this._onWinResize = null;
     }
     this._tapEnd();
+    this._grid?.destroy();
+    this._grid = null;
+    this._taps.detach();
     this.manager?.hover?.cancel();
   }
 
@@ -3616,7 +3638,7 @@ class WebtmuxToolbar extends LitElement {
   // The preview marking for one tab: dashed for the tab the preview came from, the
   // glow for a tab standing for a window previewed from somewhere else.
   _previewClass(w) {
-    // The tab a finger tapped: its preview is held for the second tap (tap-hover.js).
+    // The tab a finger tapped: its preview is held for the second tap (tile-grid-view.js).
     if (this._tapKey && this._tapKey === this._key(w)) return 'previewing tapped';
     if (this.feedWindow && kindOf(w) === KIND.WINDOW && this.feedWindow === w.id
         && (!this.feedSession || !w.session || w.session === this.feedSession)) return 'previewing';
@@ -3700,7 +3722,7 @@ class WebtmuxToolbar extends LitElement {
     // on every drop-indicator re-render.
     if (this.dragKey) return;
     // Nor while a tap holds a preview: that is the finger's, not the pointer's, and
-    // a touch screen's :hover says nothing about it (tap-hover.js).
+    // a touch screen's :hover says nothing about it (pointer-origin.js).
     if (this._tapKey) return;
     const tabs = this.renderRoot?.querySelector('.tabs');
     if (!tabs) return;
@@ -3726,171 +3748,23 @@ class WebtmuxToolbar extends LitElement {
     if (age?.matches(':hover')) this._tipEnter({ currentTarget: age }, workBadgeTip(w.workingSince, w.activity, undefined, this._badgeMode.get(w.id)));
   }
 
-  // ---- tap to hover (touch) ------------------------------------------------------
+  // ---- select on tap, hover on hold (touch) --------------------------------------
   //
-  // A finger has no hover, so on a touch screen a tap IS the hover: it previews the
-  // tab's window and shows its hint at once, and holds both until the next tap — on
-  // the same tab to switch, on another to move the preview, anywhere else (or
-  // Escape) to go back. Nothing switches by itself. The rules are tap-hover.js; this
-  // is the DOM half. The strip listens to the touch itself and cancels the touchend
-  // of every tap it acts on, so the browser sends neither the compat mouse events
-  // (the mouseenter that used to start a dwell) nor the click (the switch that used
-  // to follow the dwell on iOS).
+  // A finger has no hover: a tap on a tab switches to it at once, and a touch-and-hold
+  // is the hover — it previews the tab's window and shows its hint at once, and holds
+  // both (the tab armed) until the next tap: on that tab to switch, on another to switch
+  // there, anywhere else (or Escape) to go back. A finger still down after the hold
+  // slides the hover from tab to tab; its lift ends the look. Nothing switches by
+  // itself. The press rules are the tile grid's (tile-grid-view.js, item 233): the
+  // panned strip is a TileGridView, the fitted one's tabs take a finger through
+  // TapItems; both cancel the tail of every tap they act on, so the browser sends
+  // neither the compat mouse events nor the click.
 
   // Is a tap holding a preview? (preview-dismiss.js leaves that preview to us.)
   tapHovering() { return !!this._tapKey; }
 
   // A click that follows a tap the strip already acted on is that tap's.
   _tapSpent() { return performance.now() - this._tapAt < 800; }
-
-  _onStripTouchStart(e) {
-    const tabs = e.currentTarget;
-    if (e.touches.length !== 1) {
-      if (this._stripTouch) this._stripTouch.fingers = Math.max(this._stripTouch.fingers, e.touches.length);
-      return;
-    }
-    const t = e.touches[0];
-    const path = e.composedPath?.() || [];
-    // The tapped tab's grip is a drag (touch-drag.js), never a tap.
-    if (path.some((n) => n?.classList?.contains('wt-grip'))) { this._stripTouch = null; return; }
-    const rtab = path.find((n) => n?.classList?.contains('rtab') && !n.classList.contains('spare'));
-    const els = [...tabs.querySelectorAll('.rtab:not(.spare)')];
-    const i = rtab ? els.indexOf(rtab) : -1;
-    this._stripTouch = {
-      close: path.some((n) => n?.classList?.contains('tap-close')),
-      x: t.clientX, y: t.clientY, dx: 0, dy: 0, fingers: 1,
-      at: performance.now(), scroll: tabs.scrollLeft,
-      key: i >= 0 && this.recent[i] ? this._key(this.recent[i]) : '',
-      more: path.some((n) => n?.classList?.contains('strip-more')),
-      held: false, timer: 0,
-    };
-    // A still finger held down is the hover (select-on-tap, hover-on-hold: tap-hover.js).
-    const s = this._stripTouch;
-    if (s.key && !s.more && !s.close) {
-      s.timer = setTimeout(() => this._onStripHold(s, tabs), HOLD_MS);
-    }
-  }
-
-  // The finger has stayed put for HOLD_MS: show the tab's hover (preview, hint, × and
-  // grip) and mark the touch held, so its lift selects nothing.
-  _onStripHold(s, tabs) {
-    s.timer = 0;
-    if (this._stripTouch !== s) return;
-    if (classifyPress({ dx: s.dx, dy: s.dy, ms: HOLD_MS, scrolled: tabs.scrollLeft - s.scroll, fingers: s.fingers }) !== 'hold') return;
-    const i = this.recent.findIndex((w) => this._key(w) === s.key);
-    if (i < 0) return;
-    s.held = true;
-    this._tapAt = performance.now();
-    this._tapHover(tabs.querySelectorAll('.rtab:not(.spare)')[i], this.recent[i]);
-  }
-
-  _onStripTouchMove(e) {
-    const s = this._stripTouch;
-    if (!s) return;
-    s.fingers = Math.max(s.fingers, e.touches.length);
-    const t = e.touches[0];
-    if (!t) return;
-    s.dx = Math.max(s.dx, Math.abs(t.clientX - s.x));
-    s.dy = Math.max(s.dy, Math.abs(t.clientY - s.y));
-    // A hold's finger scrubs the strip's tabs (hold-scrub.js): the strip does not pan.
-    if (s.held) {
-      if (e.cancelable) e.preventDefault();
-      s.cx = t.clientX; s.cy = t.clientY;
-      this._stripScrubTo(s);
-      this._stripScrollLoop(s, e.currentTarget);
-      return;
-    }
-    if (s.timer && (s.dx > TAP_SLOP_PX || s.dy > TAP_SLOP_PX || s.fingers > 1)) { clearTimeout(s.timer); s.timer = 0; }
-  }
-
-  // Hover the tab under a scrubbing finger.
-  _stripScrubTo(s) {
-    const at = this.renderRoot?.elementFromPoint?.(s.cx, s.cy);
-    const rtab = at?.closest?.('.rtab:not(.spare)');
-    if (!rtab) return;
-    const tabs = rtab.parentNode;
-    const i = [...tabs.querySelectorAll('.rtab:not(.spare)')].indexOf(rtab);
-    const w = i >= 0 ? this.recent[i] : null;
-    if (!w || this._key(w) === this._tapKey) return;
-    s.scrubbed = true;
-    this._tapAt = performance.now();
-    this._tapHover(rtab, w, { scrub: true });
-  }
-
-  // Near the strip's end a scrubbing finger scrolls it, a frame at a time.
-  _stripScrollLoop(s, tabs) {
-    if (s.scrolling || !this.stripPans) return;
-    s.scrolling = true;
-    const raf = globalThis.requestAnimationFrame || ((f) => setTimeout(f, 16));
-    const tick = () => {
-      if (this._stripTouch !== s || !s.scrolling) return;
-      const b = tabs.getBoundingClientRect();
-      const v = edgeSpeed(s.cx, b.left, b.right);
-      if (v) {
-        const was = tabs.scrollLeft;
-        tabs.scrollLeft = was + v;
-        if (tabs.scrollLeft !== was) this._stripScrubTo(s);
-      }
-      raf(tick);
-    };
-    raf(tick);
-  }
-
-  _onStripTouchEnd(e) {
-    const s = this._stripTouch;
-    if (!s || e.touches.length) return;
-    this._stripTouch = null;
-    clearTimeout(s.timer);
-    // The lift of a hold: the hover is up, and the lift does nothing else.
-    // The lift of a scrub also ends the preview (as Exposé's scrub does) and selects nothing.
-    s.scrolling = false;
-    if (s.held) {
-      if (e.cancelable) e.preventDefault();
-      this._tapAt = performance.now();
-      if (s.scrubbed) this._tapCancel();
-      return;
-    }
-    const t = e.changedTouches?.[0];
-    if (t) {
-      s.dx = Math.max(s.dx, Math.abs(t.clientX - s.x));
-      s.dy = Math.max(s.dy, Math.abs(t.clientY - s.y));
-    }
-    const tabs = e.currentTarget;
-    const press = classifyPress({ dx: s.dx, dy: s.dy, ms: performance.now() - s.at, scrolled: tabs.scrollLeft - s.scroll, fingers: s.fingers });
-    if (press === 'hold' && s.key && !s.more && !s.close) {
-      // A hold whose timer was late: it is the hover all the same.
-      const hi = this.recent.findIndex((w) => this._key(w) === s.key);
-      if (hi >= 0) {
-        if (e.cancelable) e.preventDefault();
-        this._tapAt = performance.now();
-        this._tapHover(tabs.querySelectorAll('.rtab:not(.spare)')[hi], this.recent[hi]);
-        return;
-      }
-    }
-    if (press !== 'tap') { this._retipSoon(); return; }   // a pan, a pinch or a long hold: none of ours
-    // A press something else already spent (an open menu or question closing on it,
-    // a preview dismissal) stopped its pointerdown at the window: not ours either.
-    if (!(this._stripDownAt >= s.at - 300)) return;
-    // The armed tab's ×: take that tab out of Recent, and nothing else (no switch).
-    if (s.close && s.key && s.key === this._tapKey) {
-      if (e.cancelable) e.preventDefault();
-      this._tapAt = performance.now();
-      const w = this.recent.find((x) => this._key(x) === s.key);
-      if (w) this._tapClose(w);
-      return;
-    }
-    const act = selectTapAction({ current: this._tapKey, tab: s.key, more: s.more });
-    if (act === 'pass') return;
-    if (act === 'cancel-pass') { this._tapCancel(); return; }   // the "⋯" still opens
-    // Ours: no compat mouse events, no click, no focus.
-    if (e.cancelable) e.preventDefault();
-    this._tapAt = performance.now();
-    if (act === 'cancel') { this._tapCancel(); return; }
-    const i = this.recent.findIndex((w) => this._key(w) === s.key);
-    const w = i >= 0 ? this.recent[i] : null;
-    if (!w) return;
-    this._tapCommit(w);   // select on tap; the hover is a hold's (tap-hover.js)
-  }
 
   // The tapped tab's grip: a finger on it drags the tab exactly as a mouse does
   // (touch-drag.js) — along the strip to reorder, onto a view to put the window there.
@@ -3902,10 +3776,7 @@ class WebtmuxToolbar extends LitElement {
       if (g._wtGrip) continue;
       g._wtGrip = bindGrip(g, () => g.closest('.rtab'), {
         // A tap on the grip is a tap on the tapped tab: it switches.
-        tap: () => {
-          const w = this.recent.find((x) => this._key(x) === this._tapKey);
-          if (w) { this._tapAt = performance.now(); this._tapCommit(w); }
-        },
+        tap: () => { if (this._tapKey) this._stripSelect(this._tapKey); },
         // The tapped tab (and so its grip) stays drawn for the length of the drag: the
         // drag's own start ends the preview, which would otherwise let the tap go.
         start: () => { this._tipLeave(); this._gripDragging = true; },
@@ -3914,32 +3785,112 @@ class WebtmuxToolbar extends LitElement {
     }
   }
 
+  // The entry a tab stands for, by key or by its element (tabs are drawn in order).
+  _entry(key) { return this.recent.find((w) => this._key(w) === key) || null; }
+  _entryOfTab(rtab) {
+    const els = [...(this.renderRoot?.querySelectorAll('.tabs .rtab:not(.spare)') || [])];
+    const i = els.indexOf(rtab);
+    return i >= 0 ? this.recent[i] || null : null;
+  }
+  _tabEl(key) {
+    if (this._grid) return this._grid.cell(key)?.querySelector('.rtab') || null;
+    const i = this.recent.findIndex((w) => this._key(w) === key);
+    return i >= 0 ? this.renderRoot?.querySelectorAll('.tabs .rtab:not(.spare)')[i] || null : null;
+  }
+
+  // A tap on a tab (or a held one, or Enter on the cursor's): switch to its window.
+  _stripSelect(key) {
+    const w = this._entry(key);
+    if (!w) return;
+    this._tapAt = performance.now();
+    this._tapCommit(w);
+  }
+
+  // The panned strip as a tile grid (item 233): kept after every render while the strip
+  // pans, its cells drawn from _recentTab; the fitted strip's tabs take a finger
+  // through TapItems instead.
+  _syncStripGrid() {
+    const host = this.stripPans ? this.renderRoot?.querySelector('.tabs-grid') : null;
+    if (this._grid && this._grid.host !== host) { this._grid.destroy(); this._grid = null; this._revealedKey = ''; }
+    if (host && !this._grid) {
+      this._grid = new TileGridView(host, STRIP_GRID, this._stripAdapter());
+      this._grid.scroller.addEventListener('scroll', () => { this._stripEdges(); this._retipSoon(); }, { passive: true });
+    }
+    this._grid?.layout();
+    const tabs = this.stripPans ? null : this.renderRoot?.querySelector('.tabs');
+    if (tabs) this._taps.attach(tabs);
+    else if (this._taps._root) this._taps.detach();
+  }
+
+  _stripAdapter() {
+    const path = (ev) => ev.composedPath?.() || [];
+    const has = (ev, ...cls) => path(ev).some((n) => cls.some((c) => n?.classList?.contains(c)));
+    return {
+      items: () => [
+        ...this.recent.map((w, i) => ({ id: this._key(w), w, i })),
+        ...(this.recent.length ? [{ id: STRIP_MORE, more: true }] : []),
+      ],
+      render: (item, cell) => litRender(item.more ? this._stripMore() : this._recentTab(item.w, item.i), cell, { host: this }),
+      preview: {
+        // A hold, or the held finger sliding onto a tab: that tab's hover (armed).
+        enter: (id, how = {}) => {
+          const w = this._entry(id);
+          if (!w || how.mouse) return;
+          this._tapAt = performance.now();
+          this._tapHover(this._tabEl(id), w, { scrub: !!how.scrub && !how.immediate });
+        },
+        // Off the tabs the held finger keeps the last one (as the list scrubs do).
+        leave: () => {},
+        cancel: () => this._tapCancel(),
+      },
+      select: (id) => (id === STRIP_MORE ? this._stripMenu(this._grid?.cell(id)?.querySelector('.strip-more')) : this._stripSelect(id)),
+      keep: () => { this._tapAt = performance.now(); },
+      disarm: () => this._tapCancel(),
+      // The grip drags (touch-drag.js); the armed tab's × and the "⋯" take their taps.
+      ignorePress: (ev) => has(ev, 'wt-grip'),
+      controlPress: (ev) => has(ev, 'tap-close', 'strip-more'),
+      keysOn: () => this._stripKeysOn(),
+      escape: () => { if (!this._grid?.cursor) return false; this._grid.setCursor(''); return true; },
+      box: () => this._stripInset(),
+    };
+  }
+
+  // Keys on the window go to the panned strip only while nothing else has them: no
+  // field or view focused, no overlay, no list in the panel region or full screen.
+  _stripKeysOn() {
+    if (!this.stripPans) return false;
+    const a = document.activeElement;
+    if (a && a !== document.body && a !== document.documentElement) return false;
+    const m = this.manager;
+    if (m?.expose?.open || m?.lastUsedPanel?.active || m?.splitChooser?.open || m?.shortcuts?.open) return false;
+    const sb = m?.sidebar;
+    return !(sb && !sb.collapsed && (sb.region || sb.full));
+  }
+
+  // The track under the host's side strip (_applyStrip): the part of the strip that
+  // runs on under it is hidden, so the pages are the width before it.
+  _stripInset() {
+    const x = parseFloat(this.style.getPropertyValue('--wt-strip-x')) || 0;
+    if (!x) return {};
+    if (this.hasAttribute('strip-left')) return { lead: x + 8 };
+    if (this.hasAttribute('strip-right')) return { trail: x + 8 };
+    return {};
+  }
+
   // Preview `w` now and hint it, and hold both.
   _tapHover(el, w, { scrub = false } = {}) {
     const key = this._key(w);
     this._tapKey = key;
     this._hoverKey = key;
-    this._armTapOutside();
     this.manager?.previewItem?.(w, { source: SOURCE.RECENTS, immediate: true });
     if (el) this._tip.show(el, this._tabTip(w, { touch: true }));
     this.requestUpdate();
-    // The armed tab grows a grip and a × (drawn on this render): bring all of it on
-    // screen in a panned strip, so the × is never left past the edge.
+    // The armed tab grows a grip and a × (drawn on this render, inside its cell): the
+    // hint goes back beside the tab as drawn.
     this.updateComplete.then(() => {
-      if (this._tapKey !== key) return;
-      const tabs = this.renderRoot?.querySelector('.tabs');
-      const rtab = tabs?.querySelector('.tab.tapped')?.closest('.rtab');
-      if (!tabs || !rtab || !this.stripPans || scrub) return;
-      const box = tabs.getBoundingClientRect();
-      const r = rtab.getBoundingClientRect();
-      const left = r.left - box.left + tabs.scrollLeft;
-      // Wider than the strip (a phone browser's narrow strip): its trailing end — the
-      // × — is what must show; the body still shows a part to tap again.
-      const next = r.width + 12 > tabs.clientWidth
-        ? Math.max(0, left + r.width + 6 - tabs.clientWidth)
-        : revealScroll({ left, right: left + r.width, scrollLeft: tabs.scrollLeft, width: tabs.clientWidth, pad: 6 });
-      if (Math.abs(next - tabs.scrollLeft) >= 1) tabs.scrollLeft = next;
-      if (el?.isConnected) this._tip.show(el, this._tabTip(w, { touch: true }));
+      if (this._tapKey !== key || scrub) return;
+      const at = this._tabEl(key);
+      if (at?.isConnected) this._tip.show(at, this._tabTip(w, { touch: true }));
     });
   }
 
@@ -3971,42 +3922,9 @@ class WebtmuxToolbar extends LitElement {
     this._tapKey = '';
     this._hoverKey = '';
     clearTimeout(this._retipTimer);
-    if (this._onTapOutside) {
-      globalThis.removeEventListener?.('pointerdown', this._onTapOutside, { capture: true });
-      globalThis.removeEventListener?.('keydown', this._onTapKey, { capture: true });
-      this._onTapOutside = null;
-      this._onTapKey = null;
-    }
-  }
-
-  // While a tap holds a preview: a press anywhere off the strip's tabs ends it (and a
-  // finger's press is spent on that — it neither focuses nor clicks what it landed
-  // on), and so does Escape. Window capture, so nothing under the press sees it first.
-  _armTapOutside() {
-    if (this._onTapOutside) return;
-    this._onTapOutside = (e) => {
-      const path = e.composedPath?.() || [];
-      const tabs = this.renderRoot?.querySelector('.tabs');
-      if (tabs && path.includes(tabs)) return;   // the strip's own touch handlers decide
-      const act = outsideAction({
-        current: this._tapKey, pointerType: e.pointerType, isPrimary: e.isPrimary,
-        more: path.some((n) => n?.classList?.contains('strip-more')),
-      });
-      if (act === 'pass') return;
-      this._tapCancel();
-      if (act !== 'cancel') return;
-      e.stopPropagation();
-      if (e.cancelable) e.preventDefault();
-      spendTouch(e.pointerId);
-    };
-    this._onTapKey = (e) => {
-      if (e.key !== 'Escape' || !this._tapKey) return;
-      this._tapCancel();
-      e.preventDefault();
-      e.stopPropagation();
-    };
-    globalThis.addEventListener?.('pointerdown', this._onTapOutside, { capture: true });
-    globalThis.addEventListener?.('keydown', this._onTapKey, { capture: true });
+    // The binding that armed it forgets it too (no call back here).
+    this._grid?.disarm();
+    this._taps?.forget();
   }
 
   // After a render: a held tap whose tab is gone, or whose preview something else
@@ -4026,7 +3944,7 @@ class WebtmuxToolbar extends LitElement {
     if (!this._tapKey) return;
     clearTimeout(this._retipTimer);
     this._retipTimer = setTimeout(() => {
-      if (!this._tapKey || this._stripTouch) return;
+      if (!this._tapKey || this._grid?.pressing) return;
       const tabs = this.renderRoot?.querySelector('.tabs');
       const i = this.recent.findIndex((x) => this._key(x) === this._tapKey);
       const el = i >= 0 ? tabs?.querySelectorAll('.rtab:not(.spare)')[i] : null;
@@ -4086,6 +4004,7 @@ class WebtmuxToolbar extends LitElement {
   _onTabDragEnd() {
     this.dragKey = '';
     this.dropIndex = -1;
+    this._grid?.dragEnd();
     this.manager?.noteRecentDrag?.(false);
   }
 
@@ -4095,6 +4014,8 @@ class WebtmuxToolbar extends LitElement {
     if (!this.dragKey) return;
     e.preventDefault();
     try { e.dataTransfer.dropEffect = 'move'; } catch (_) {}
+    // Held at either end of the panned strip: one page per entry (tile-grid-view.js).
+    this._grid?.dragEdge(e.clientX, e.clientY);
     const idx = this._dropIndexAt(e.clientX);
     if (idx !== this.dropIndex) this.dropIndex = idx;
   }
@@ -4102,7 +4023,7 @@ class WebtmuxToolbar extends LitElement {
   // Only clear the line when the pointer truly leaves the strip — dragleave also
   // fires when crossing between child tabs, where relatedTarget is still inside.
   _onStripDragLeave(e) {
-    if (!e.currentTarget.contains(e.relatedTarget)) this.dropIndex = -1;
+    if (!e.currentTarget.contains(e.relatedTarget)) { this.dropIndex = -1; this._grid?.dragEnd(); }
   }
 
   _onStripDrop(e) {
@@ -4430,7 +4351,7 @@ class WebtmuxToolbar extends LitElement {
     const cyclable = workBadgeModes(w.workingSince, w.activity).length > 1;
     return html`
           <span
-            class="rtab ${spare ? 'spare' : ''} ${!spare && this.dragKey === key ? 'dragging' : ''} ${!spare && this.dragKey && this.dropIndex === i ? 'drop-before' : ''} ${!spare && this.dragKey && last && this.dropIndex === this.recent.length ? 'drop-end' : ''}"
+            class="rtab ${spare ? 'spare' : ''} ${!spare && this._tapKey === key ? 'armed' : ''} ${!spare && this.dragKey === key ? 'dragging' : ''} ${!spare && this.dragKey && this.dropIndex === i ? 'drop-before' : ''} ${!spare && this.dragKey && last && this.dropIndex === this.recent.length ? 'drop-end' : ''}"
             aria-hidden=${spare ? 'true' : 'false'}
             draggable=${spare ? 'false' : 'true'}
             @dragstart=${(e) => this._onTabDragStart(e, w)}
@@ -4474,7 +4395,7 @@ class WebtmuxToolbar extends LitElement {
 
   // The strip's touch menu (the "⋯" after the tabs; item-actions.js): the strip's
   // Clear, which asks first as it does from the Recent ▾ menu. One tab comes out by
-  // the × its tap shows on it (tap-hover.js), so the menu no longer lists the tabs.
+  // the × its hold shows on it, so the menu no longer lists the tabs.
   // Where the "⋯" sits: after the last tab INSIDE a panned strip (it scrolls with the
   // tabs, so on the narrowest phone it costs no tab its place on screen: a pan to the
   // end, where the fade points, shows it), after the strip in a fitted one (which
@@ -4491,6 +4412,8 @@ class WebtmuxToolbar extends LitElement {
   }
 
   _stripMenu(anchor) {
+    // An armed tab lets go: the "⋯" ends its hover and still opens.
+    this._tapCancel();
     this._tipLeave();
     // A single tab comes out of Recent by its own × (tap the tab: its × shows on it);
     // what has no other home on a touch screen is clearing the whole strip.
@@ -4526,7 +4449,7 @@ class WebtmuxToolbar extends LitElement {
     if (!tabs || !this.manager) return;
     // A panned strip draws the whole cap and is never fitted (stripCap): only its edge
     // fade and the active tab's place on screen follow the width.
-    if (this.stripPans) { this._revealActive(tabs); this._stripEdges(); return; }
+    if (this.stripPans) { this._revealActive(); this._stripEdges(); return; }
     // Not while the MOUSE is on the strip. A hovered tab reveals its × and so grows
     // by ~18px, and re-fitting against that would drop the last tab the moment you
     // reached for one — then put it back when you left. The measurement resumes on the
@@ -4561,41 +4484,24 @@ class WebtmuxToolbar extends LitElement {
 
   // The edge fade of a panned strip: which ends have tabs past them.
   _stripEdges() {
-    if (!this.stripPans) return;
-    const tabs = this.renderRoot?.querySelector('.tabs');
+    const tabs = this.stripPans ? this._grid?.scroller : null;
     if (!tabs) return;
     const e = stripEdges(tabs);
-    if (e.start !== !!this._fadeStart) this._fadeStart = e.start;
-    if (e.end !== !!this._fadeEnd) this._fadeEnd = e.end;
+    tabs.classList.toggle('fade-start', e.start);
+    tabs.classList.toggle('fade-end', e.end);
   }
 
   // Keep the active tab on screen in a panned strip — after a switch, and when the
   // strip is first drawn — without undoing a pan the user made since: only when the
-  // active tab changed (or the strip changed width) is the strip moved, and then by
-  // as little as brings the whole tab into view.
-  _revealActive(tabs) {
+  // active tab changed (or the strip changed width) does the strip turn to its page.
+  _revealActive() {
     const fi = this.feedWindow ? this.recent.findIndex((w) => w.id === this.feedWindow) : -1;
     const i = fi >= 0 ? fi : this.recent.findIndex((w) => w.active);
-    const el = i >= 0 ? tabs.querySelectorAll('.rtab:not(.spare)')[i] : null;
-    const key = i >= 0 ? `${this._key(this.recent[i])}|${tabs.clientWidth}` : '';
-    if (!el || key === this._revealedKey) return;
+    const g = this._grid;
+    const key = i >= 0 && g ? `${this._key(this.recent[i])}|${g.host.clientWidth}` : '';
+    if (!key || key === this._revealedKey) return;
     this._revealedKey = key;
-    const box = tabs.getBoundingClientRect();
-    const r = el.getBoundingClientRect();
-    const left = r.left - box.left + tabs.scrollLeft;
-    const next = revealScroll({ left, right: left + r.width, scrollLeft: tabs.scrollLeft, width: tabs.clientWidth, pad: 18 });
-    if (Math.abs(next - tabs.scrollLeft) >= 1) tabs.scrollLeft = next;
-  }
-
-  // A mouse wheel over a panned strip that overflows (an iPad with a trackpad, the
-  // app on a Mac): a vertical wheel scrolls it sideways. A horizontal one is native.
-  _onStripWheel(e) {
-    if (!this.stripPans || e.ctrlKey) return;
-    const tabs = e.currentTarget;
-    if (tabs.scrollWidth <= tabs.clientWidth + 1) return;
-    if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
-    tabs.scrollLeft += e.deltaY;
-    e.preventDefault();
+    g.reveal(this._key(this.recent[i]), false);
   }
 
   // The flex gap between tabs, read from the stylesheet rather than repeated here so
@@ -4701,6 +4607,7 @@ class WebtmuxToolbar extends LitElement {
   updated(changed) {
     // The host bridge's state watch (host-bridge.js); unset without a host.
     this.onHostUpdate?.(changed);
+    this._syncStripGrid();
     this._observeStrip();
     this._fitTools();
     this._fitStrip();
@@ -5359,25 +5266,21 @@ class WebtmuxToolbar extends LitElement {
         >READ-ONLY</span>
       ` : ''}
       ${this.notice ? html`<div class="notice" title=${this.notice}>${this.notice}</div>` : ''}
-      <div
-        class="tabs ${this.recent.length === 1 && !this.stripPans ? 'solo' : ''} ${this.stripPans && this._fadeStart ? 'fade-start' : ''} ${this.stripPans && this._fadeEnd ? 'fade-end' : ''}"
-        @scroll=${() => { this._stripEdges(); this._retipSoon(); }}
-        @wheel=${(e) => this._onStripWheel(e)}
-        @pointerdown=${(e) => { if (e.pointerType === 'touch') this._stripDownAt = performance.now(); }}
-        @touchstart=${{ handleEvent: (e) => this._onStripTouchStart(e), passive: true }}
-        @touchmove=${{ handleEvent: (e) => this._onStripTouchMove(e), passive: false }}
-        @touchend=${{ handleEvent: (e) => this._onStripTouchEnd(e), passive: false }}
-        @touchcancel=${() => { clearTimeout(this._stripTouch?.timer); const sc = this._stripTouch?.scrubbed; if (this._stripTouch) this._stripTouch.scrolling = false; this._stripTouch = null; if (sc) this._tapCancel(); this._retipSoon(); }}
-        @contextmenu=${(e) => { if (performance.now() - this._stripDownAt < 1500) e.preventDefault(); }}
+      ${this.stripPans ? html`<div
+        class="tabs-grid"
+        @dragover=${(e) => this._onStripDragOver(e)}
+        @dragleave=${(e) => this._onStripDragLeave(e)}
+        @drop=${(e) => this._onStripDrop(e)}
+      ></div>` : html`<div
+        class="tabs ${this.recent.length === 1 ? 'solo' : ''}"
+        @scroll=${() => this._retipSoon()}
         @dragover=${(e) => this._onStripDragOver(e)}
         @dragleave=${(e) => this._onStripDragLeave(e)}
         @drop=${(e) => this._onStripDrop(e)}
       >
         ${this.recent.map((w, i) => this._recentTab(w, i))}
-        ${this.recentNext && !this.stripPans ? this._recentTab(this.recentNext, -1, true) : ''}
-        ${this.stripPans ? this._stripMore() : ''}
-      </div>
-      ${this.stripPans ? '' : this._stripMore()}
+        ${this.recentNext ? this._recentTab(this.recentNext, -1, true) : ''}
+      </div>${this._stripMore()}`}
       ${this._overflowArrow()}
       <div class="wt-tip"></div>
       <div class="wt-confirm"></div>

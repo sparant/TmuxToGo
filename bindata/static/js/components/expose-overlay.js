@@ -35,18 +35,14 @@ import {
   STATUS_FILTERS, normalizeStatusFilter, matchesStatus,
 } from '../stoplight.js';
 import { STOPLIGHT_CSS } from '../stoplight-dot.js';
-import { TILE_LABEL_CSS, TILE_FONT } from '../tile-label.js';
+import { TILE_LABEL_CSS, TILE_FONT, TILE_GRID_CSS } from '../tile-label.js';
 import { labelPrefs, windowLabel } from '../window-label.js';
 import { SOURCE } from '../preview-glow.js';
-import {
-  TileScrub, SCRUB_HOLD_MS, tileAtPoint, panAxis, tileTouchAction, liftAction,
-} from '../tile-scrub.js';
-import { edgeScroll } from '../hold-scrub.js';
-import { cancelTapTail } from '../preview-dismiss.js';
+import { TileGridView } from '../tile-grid-view.js';
+import { surfaceSettings, flatSections } from '../tile-grid.js';
 import { Tip, TIP_CSS } from '../tooltip.js';
 import { READ_ONLY_NOTICE } from '../write-guard.js';
 import { KIND, kindOfId } from '../view-item.js';
-import { revealInView } from '../reveal-in-view.js';
 import {
   terminalContentBox, cropBox, fitTransform, CropTracker, sameBox, trimBlankMargins,
 } from '../content-bounds.js';
@@ -54,16 +50,14 @@ import {
 const N_MAX_TILES = 24;
 // How far the header's × target reaches above its drawn box (.ex-close::before).
 const EX_CLOSE_SLOP = 8;
-// The compact header's tile rows never get shorter than this (CSS px); more rows scroll.
-const COMPACT_MIN_ROW = 80;
+// Navigation keys: the shared tile grid's cursor (tile-grid-view.js navKey).
+const NAV_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End']);
 // The options button's glyph: three sliders.
 const SLIDERS = html`<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
   <line x1="2" y1="4" x2="14" y2="4" /><line x1="2" y1="8" x2="14" y2="8" /><line x1="2" y1="12" x2="14" y2="12" />
   <circle cx="10.5" cy="4" r="1.7" fill="currentColor" /><circle cx="5.5" cy="8" r="1.7" fill="currentColor" /><circle cx="9" cy="12" r="1.7" fill="currentColor" />
 </svg>`;
 const XTERM_CSS = new URL('../../vendor/xterm.css', import.meta.url).href;
-// After a scrub's lift, the click the browser may still send for the touch is not a pick.
-const SCRUB_SWALLOW_MS = 700;
 
 class WebtmuxExpose extends LitElement {
   static properties = {
@@ -72,13 +66,13 @@ class WebtmuxExpose extends LitElement {
     // over the whole page, and it stays open — picking a tile, or tapping a terminal,
     // does not close it — and it takes keys only after it is tapped.
     region: { type: Boolean, reflect: true },
-    // How many tiles are visible at once, as an N×N block: 2 => 2×2 (4),
-    // 3 => 3×3 (9). Reflected so the grid CSS above can key off it. Overflow
-    // still scrolls — this only controls how many fit on screen at once.
+    // How many tiles a page holds, as an N×N block: 2 => 2×2 (4), 3 => 3×3 (9).
+    // The rest are on further pages (the shared tile grid, tile-grid-view.js).
     density: { type: Number, reflect: true },
-    // What the grid lays out, "<cols>x<rows>" (expose-density.js gridShape): the
-    // density's N×N block, except 3×3 in half the window, which is 3x2 (a wide half)
-    // or 2x3 (a tall half). Reflected; the grid CSS keys off it. Set in willUpdate.
+    // What a page lays out, "<cols>x<rows>" (tile-grid.js pageGrid, shape 'adaptive':
+    // the density's N×N block, except 3×3 in half the window, which is 3x2 (a wide half)
+    // or 2x3 (a tall half), and fewer rows with the keyboard up). Reflected. Set in
+    // willUpdate from the grid as drawn.
     layout: { type: String, reflect: true },
     _sort: { state: true }, // 'session' | 'recent'
     // The live type-ahead filter phrase (display form, e.g. "cla 2"). Reactive so
@@ -112,6 +106,8 @@ class WebtmuxExpose extends LitElement {
     _coarse: { state: true },
     // The compact header's options sheet is open (the four option rows, in the box).
     _sheet: { state: true },
+    // Why there are no tiles ('' while there are): drawn in place of the grid.
+    _empty: { state: true },
   };
 
   // TIP_CSS is appended so a tile's stoplight hint matches the strip's and the
@@ -153,9 +149,6 @@ class WebtmuxExpose extends LitElement {
       padding: 10px 10px calc(10px + var(--wt-panel-pad-bottom, 0px) + var(--wt-ex-kbd, 0px));
     }
     :host([region]) .head { margin-bottom: 8px; gap: 10px; }
-    :host([region]) .grid, :host([region]) .qgrid { gap: 8px; }
-    :host([region][layout$='x2']) .grid, :host([region][layout$='x2']) .qgrid { grid-auto-rows: max(110px, calc((var(--wt-panel-h, 100vh) - var(--wt-ex-chrome, 110px)) / 2)); }
-    :host([region][layout$='x3']) .grid, :host([region][layout$='x3']) .qgrid { grid-auto-rows: max(90px, calc((var(--wt-panel-h, 100vh) - var(--wt-ex-chrome, 110px)) / 3)); }
     .head {
       color: var(--wt-c-cfd8ff, #cfd8ff);
       font: 13px/1.4 Menlo, Monaco, monospace;
@@ -240,36 +233,29 @@ class WebtmuxExpose extends LitElement {
       background: var(--wt-c-0f3460, #0f3460);
       color: var(--wt-c-eaf0ff, #eaf0ff);
     }
-    /* The grid shows an N×N block at once (density: 2 => 2×2 = 4, 3 => 3×3 = 9)
-       and scrolls vertically for the rest. grid-auto-rows is an EXPLICIT
-       viewport-based height so exactly N rows fill the screen. This is
-       deliberate: the grid is a flex item with overflow-y:auto, so its flex
-       min-height collapses to 0 and, with *auto* rows, the browser distributes
-       the shrunken height across ALL rows (squashing 37 tiles into one screen).
-       A fixed row track can't be distributed away, so the extra rows overflow
-       and scroll as intended. min-height:0 keeps it the scroller. The column
-       count and row height key off the reflected layout="<cols>x<rows>" attribute
-       below (the density's N×N, or 3x2 / 2x3 for 3×3 in half the window). */
-    .grid, .qgrid {
+    /* The tiles: the shared tile grid (tile-grid-view.js) on .tgrid, which Lit never
+       fills. Fixed pages of the density's N×N block (3x2 / 2x3 in half the window)
+       along the box's long side, the dots beside them, a session's or a group's header
+       repeated on every page it reaches. Each cell holds one .tile. */
+    .grid {
       flex: 1 1 auto;
       min-height: 0;
-      overflow-y: auto;
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      grid-auto-rows: max(200px, calc((100vh - 120px) / 3));
-      gap: 16px;
-      align-content: start;
+      display: flex;
+      flex-direction: column;
+      position: relative;
     }
+    .tgrid { flex: 1 1 auto; min-width: 0; min-height: 0; }
+    .grid.is-empty .tgrid { display: none; }
+    .tg-cell > .tile { width: 100%; height: 100%; box-sizing: border-box; }
+    /* The tile draws the cursor and the scrub ring itself (.tile.cursor, below). */
+    .tgrid .tg-cell.tg-cursor, .tgrid .tg-cell.tg-over { outline: none; }
     /* Read-only server: the tiles are a gallery, not a switcher — clicking one
        would ask tmux to select a window, which is refused. Dim them; everything
        else in the overlay (search, sort, the live thumbnails) still works. */
     :host([readonly]) .tile { opacity: 0.55; }
 
-    :host([layout^='2x']) .grid, :host([layout^='2x']) .qgrid { grid-template-columns: repeat(2, 1fr); }
-    :host([layout^='3x']) .grid, :host([layout^='3x']) .qgrid { grid-template-columns: repeat(3, 1fr); }
-    :host([layout$='x2']) .grid, :host([layout$='x2']) .qgrid { grid-auto-rows: max(200px, calc((100vh - 120px) / 2)); }
-    :host([layout$='x3']) .grid, :host([layout$='x3']) .qgrid { grid-auto-rows: max(200px, calc((100vh - 120px) / 3)); }
     .tile {
+      position: relative;
       cursor: pointer;
       border: 2px solid transparent;
       border-radius: 8px;
@@ -392,20 +378,16 @@ class WebtmuxExpose extends LitElement {
     }
     /* Compact (expose-compact.js: the panel region, a small box, a finger, or a host
        that draws the settings): ONE row, the filter field and the options button; the
-       option rows are in the sheet behind the button, and the tile rows share the
-       height left under the header (_fitRows sets grid-auto-rows from the grid's
-       measured height). */
+       option rows are in the sheet behind the button, and the pages take the height
+       left under the header. */
     :host(:not([region])) .backdrop.compact {
       padding: max(10px, var(--wt-blk-top, 0px), var(--wt-ex-clear-top, 0px)) max(10px, var(--wt-blk-right, 0px), var(--wt-ex-clear-right, 0px))
         calc(max(10px, var(--wt-blk-floor, 0px), var(--wt-ex-clear-bottom, 0px)) + var(--wt-ex-kbd, 0px)) max(10px, var(--wt-blk-left, 0px), var(--wt-ex-clear-left, 0px));
     }
-    .backdrop.compact .grid, .backdrop.compact .qgrid { gap: 8px; }
-    /* Work Queue: the scroller holds the groups; each group's tiles are a grid of their own. */
-    .grid.queue { display: block; }
-    .qgrid { overflow: visible; flex: none; }
-    .qgroup { margin-bottom: 16px; }
-    .qhead {
-      display: flex; align-items: center; gap: 8px; margin: 0 0 8px;
+    /* A section's header band (the Work Queue's group, Exposé's session): a .tg-head of
+       the tile grid, drawn again at the top of every page the section reaches. */
+    .tg-head.qhead {
+      display: flex; align-items: center; gap: 8px; padding: 0 2px;
       color: var(--wt-c-cfd8ff, #cfd8ff); font: 600 13px/1.4 Menlo, Monaco, monospace;
     }
     .qhead .qn { font-weight: 400; opacity: 0.7; }
@@ -570,7 +552,6 @@ class WebtmuxExpose extends LitElement {
       border-radius: 6px;
       box-sizing: border-box;
       transition: none;
-      touch-action: var(--tile-touch, none);
       -webkit-touch-callout: none;
     }
     :host([compact-tiles]) .tile.cursor {
@@ -584,8 +565,8 @@ class WebtmuxExpose extends LitElement {
     :host(:not([compact-tiles])) .plabel { display: none; }
     :host([compact-tiles]) .plabel { font-family: ${unsafeCSS(TILE_FONT)}; }
     .tile.item .plabel .idx { color: var(--wt-c-f0a742, #f0a742); }
-    /* The tile under a scrubbing finger (tile-scrub.js): the Pinned tiles' ring. */
-    .tile.scrub-over::after {
+    /* The tile under a scrubbing finger (the grid's .tg-over): the Pinned tiles' ring. */
+    .tg-over > .tile::after {
       content: ''; position: absolute; inset: 0; z-index: 4; pointer-events: none;
       border: 2px solid var(--wt-c-4a9eff, #4a9eff); border-radius: inherit;
       box-shadow: inset 0 0 12px rgba(var(--wt-c-4a9eff-rgb, 74, 158, 255), 0.45);
@@ -595,7 +576,7 @@ class WebtmuxExpose extends LitElement {
       font: 14px Menlo, Monaco, monospace;
       margin: auto;
     }
-  `, TILE_LABEL_CSS, STOPLIGHT_CSS, TIP_CSS];
+  `, TILE_LABEL_CSS, STOPLIGHT_CSS, TIP_CSS, TILE_GRID_CSS];
 
   constructor() {
     super();
@@ -638,10 +619,14 @@ class WebtmuxExpose extends LitElement {
     this._swallowTimer = null;
     this._ro = null;
     // The compact tiles' label is the Pinned tiles' (tile-label.js), named per the
-    // Recent ▾ "Labels" toggles; a finger scrubs them as it scrubs those (tile-scrub.js).
+    // Recent ▾ "Labels" toggles.
     this._labelPrefs = labelPrefs(stateStore.section('toolbar'));
-    this._scrub = null;
-    this._scrubSwallowClickUntil = 0;
+    // The shared tile grid (tile-grid-view.js) on .tgrid, made while open; its sections
+    // (_gridSections) and each section's header facts by key (_secByKey).
+    this._view = null;
+    this._gridSections = [];
+    this._secByKey = new Map();
+    this._empty = '';
     // A finger or a mouse arriving (a trackpad on an iPad) changes the header.
     try {
       this._coarseMq = globalThis.matchMedia?.('(pointer: coarse)') || null;
@@ -652,13 +637,13 @@ class WebtmuxExpose extends LitElement {
     this.density = settings.get('expose.grid');
     this.cache = null; // shared CaptureCache — set by SplitManager
     this.manager = null; // SplitManager — set by SplitManager
-    this._tiles = []; // { term? } live xterm instances, for disposal
+    this._recs = new Map(); // placement key -> tile record (its .tile, its xterm), for disposal
     this._working = new Map(); // window id -> @wt_working, pushed by the SplitManager
     this._tip = new Tip(this); // shared hover hint — see tooltip.js
-    this._cursor = -1; // keyboard-highlighted tile index
     // Cursor + render tracking are keyed by PLACEMENT ("session windowId"), not
     // window id, so a window linked into two sessions has a distinct, individually
-    // navigable tile per session and the cursor never conflates them.
+    // navigable tile per session and the cursor never conflates them. The cursor is
+    // the tile grid's (its id is the placement key); this remembers it across a close.
     this._cursorKey = null; // placement key under the cursor — survives refresh/rebuild
     this._renderedKeys = []; // placement keys in current tile order
     this._sort = readSort(); // 'session' | 'recent' (persisted)
@@ -723,7 +708,10 @@ class WebtmuxExpose extends LitElement {
             ? this._compactHead({ n, typing, hiding, shown })
             : this._plainHead({ n, status, typing, hiding, shown })}</div>
         ${compact && this._sheet && !queue ? this._optionsSheet(status) : ''}
-        <div class="grid ${queue || this._sectioned() ? 'queue' : ''}" @click=${this._onPanelClick}></div>
+        <div class="grid ${this._empty ? 'is-empty' : ''}" @click=${this._onPanelClick}>
+          <div class="tgrid"></div>
+          ${this._empty ? html`<div class="empty">${this._empty}</div>` : ''}
+        </div>
       </div>
       <!-- The shared hover hint (position:fixed, so it can sit last here). -->
       <div class="wt-tip"></div>
@@ -958,38 +946,6 @@ class WebtmuxExpose extends LitElement {
     e.preventDefault();
   }
 
-  // The compact header's tile rows: N rows share the grid's measured height (what the
-  // header leaves), never below COMPACT_MIN_ROW. The full header keeps its CSS rows.
-  _fitRows() {
-    const grid = this.renderRoot?.querySelector?.('.grid');
-    if (!grid) return;
-    const groups = [...grid.querySelectorAll('.qgrid')];
-    let want = '';
-    if (this.open && this._compact && grid.clientHeight > 0) {
-      const n = this._shape().rows;
-      const gap = parseFloat(getComputedStyle(grid).rowGap) || 0;
-      // In sections (the Work Queue, Exposé by session) the first heading shares the
-      // first screen, so it shows that heading and N whole rows.
-      const h0 = groups.length ? groups[0].getBoundingClientRect().top - groups[0].parentElement.getBoundingClientRect().top : 0;
-      want = `${Math.max(COMPACT_MIN_ROW, Math.floor((grid.clientHeight - h0 - gap * (n - 1)) / n))}px`;
-    }
-    this._paintTilePan();
-    if (grid.style.gridAutoRows === want && groups.every((g) => g.style.gridAutoRows === want)) return;
-    grid.style.gridAutoRows = want;
-    for (const g of groups) g.style.gridAutoRows = want;
-    for (const rec of this._tiles) this._rescale(rec);
-    this._paintTilePan();
-  }
-
-  // The compact tiles' touch-action (tile-scrub.js tileTouchAction): none while every
-  // tile fits (each move on a tile is the scrub's), pan-y while the grid scrolls.
-  _paintTilePan() {
-    const grid = this.renderRoot?.querySelector?.('.grid');
-    if (!grid) return;
-    const want = tileTouchAction(panAxis(grid));
-    if (grid.style.getPropertyValue('--tile-touch') !== want) grid.style.setProperty('--tile-touch', want);
-  }
-
   // Under the header, whatever its height.
   _placeSheet() {
     const sheet = this.renderRoot?.querySelector?.('.sheet');
@@ -1001,20 +957,19 @@ class WebtmuxExpose extends LitElement {
 
   firstUpdated() {
     const backdrop = this.renderRoot?.querySelector?.('.backdrop');
-    const grid = this.renderRoot?.querySelector?.('.grid');
     backdrop?.addEventListener('click', (e) => this._onSwallow(e), true);
     if (typeof ResizeObserver !== 'function' || !backdrop) return;
+    // The backdrop's box decides the header (expose-compact.js); the tile grid watches
+    // its own container.
     this._ro = new ResizeObserver(() => {
       const r = backdrop.getBoundingClientRect();
       if (r.width > 0 && r.height > 0) {
         const w = Math.round(r.width), h = Math.round(r.height);
         if (w !== this._box.w || h !== this._box.h) this._box = { w, h };
       }
-      this._fitRows();
       if (this._sheet) this._placeSheet();
     });
     this._ro.observe(backdrop);
-    if (grid) this._ro.observe(grid);
   }
 
   // How much of the backdrop's bottom the software keyboard covers (visualViewport
@@ -1039,7 +994,8 @@ class WebtmuxExpose extends LitElement {
     this._kbd = covered;
     this._kbdPad = extra;
     backdrop?.style.setProperty('--wt-ex-kbd', `${extra}px`);
-    requestAnimationFrame(() => { this._fitRows(); for (const rec of this._tiles) this._rescale(rec); });
+    // The keyboard-up shape (fewer rows) and the padded box: lay the pages out again.
+    requestAnimationFrame(() => { this._view?.layout(); for (const rec of this._tiles) this._rescale(rec); });
   }
 
   _filterField() {
@@ -1095,7 +1051,7 @@ class WebtmuxExpose extends LitElement {
     this.mode = m;
     this._sheet = false;
     this._announce();
-    this.updateComplete.then(() => { this._rebuild(); this._fitRows(); });
+    this.updateComplete.then(() => this._rebuild());
   }
 
   /** Open the Work Queue (also from Exposé), or close it when it is the one open. */
@@ -1109,7 +1065,7 @@ class WebtmuxExpose extends LitElement {
 
   closeOverlay() {
     if (!this.open) return;
-    if (this._scrub) { this._scrubEnd(); this._endScrubPreview(); }
+    if (this._view?.pressing) { this._view.cancelPress(); this._endScrubPreview(); }
     this.open = false;
     this.cache?.removeEventListener('update', this._onCacheUpdate);
     window.removeEventListener('keydown', this._onKey, true);
@@ -1128,7 +1084,6 @@ class WebtmuxExpose extends LitElement {
       this._pollTimer = null;
     }
     this._disposeTiles();
-    this._cursor = -1;
     this._sheet = false;
   }
 
@@ -1169,6 +1124,8 @@ class WebtmuxExpose extends LitElement {
 
   updated(changed) {
     if (changed.has('region') && this.open) this._placeClear();
+    // The overlay's box (or the keyboard over it) decides the page's shape.
+    if ((changed.has('_box') || changed.has('_kbd')) && this.open) this._view?.layout();
     // Into or out of the region: every tile's frame changed size.
     // So did a host taking the settings over or giving them back (the header's height).
     // And the layout (3×3 adapting to a half box, or back).
@@ -1177,8 +1134,7 @@ class WebtmuxExpose extends LitElement {
         || (changed.has('hostSettings') && changed.get('hostSettings') !== undefined)) && this.open) {
       requestAnimationFrame(() => { for (const rec of this._tiles) this._rescale(rec); });
     }
-    // The compact header's rows follow the grid's height and the grid size; the sheet
-    // sits under the header, and goes with the compact header.
+    // The sheet sits under the header, and goes with the compact header.
     const compact = this._compact;
     // The page's sheet goes with the compact header, and when a host takes the group
     // over (its own settings replace it; a press after that asks the host first).
@@ -1190,16 +1146,17 @@ class WebtmuxExpose extends LitElement {
     // The compact header goes with the compact tiles (the Pinned tiles' look).
     if (compact !== this.hasAttribute('compact-tiles')) {
       this.toggleAttribute('compact-tiles', compact);
-      if (!compact && this._scrub) { this._scrubEnd(); this._endScrubPreview(); }
-      if (this.open) requestAnimationFrame(() => { for (const rec of this._tiles) this._rescale(rec); this._paintTilePan(); });
+      if (this.open) requestAnimationFrame(() => { for (const rec of this._tiles) this._rescale(rec); });
     }
-    this._fitRows();
     if (this._sheet) this._placeSheet();
   }
 
-  // The grid's columns × rows for the stored size in Exposé's measured box (the
-  // backdrop: the viewport, or the panel region) against the window (expose-density.js).
+  // The page's columns × rows: the tile grid's as drawn; before it is drawn, the
+  // stored size in Exposé's measured box (the backdrop: the viewport, or the panel
+  // region) against the window (expose-density.js).
   _shape() {
+    const g = this._view?.grid;
+    if (g && g.cols > 0 && g.rows > 0) return { cols: g.cols, rows: g.rows };
     return gridShape(normalizeGrid(this.density), {
       width: this._box?.w || 0, height: this._box?.h || 0, covered: this._kbd || 0,
       viewWidth: Math.round(globalThis.innerWidth || 0), viewHeight: Math.round(globalThis.innerHeight || 0),
@@ -1241,9 +1198,7 @@ class WebtmuxExpose extends LitElement {
     // Back in the page after a move: watch the box again (firstUpdated set it up once).
     if (this._ro) {
       const backdrop = this.renderRoot?.querySelector?.('.backdrop');
-      const grid = this.renderRoot?.querySelector?.('.grid');
       if (backdrop) this._ro.observe(backdrop);
-      if (grid) this._ro.observe(grid);
     }
   }
 
@@ -1356,131 +1311,214 @@ class WebtmuxExpose extends LitElement {
   revealCurrent() {
     if (!this.open) return;
     const key = this._focusedPlacementKey();
-    const rec = key ? this._tiles.find((r) => r.key === key) : null;
-    if (rec?.tileEl) revealInView(rec.tileEl);
+    if (key) this._view?.reveal(key);
+  }
+
+  // The tile records in the grid's order.
+  get _tiles() { return [...this._recs.values()]; }
+
+  _disposeRec(rec) {
+    if (rec?.term) {
+      try { rec.term.dispose(); } catch (e) {}
+    }
   }
 
   _disposeTiles() {
-    for (const t of this._tiles) {
-      if (t.term) {
-        try {
-          t.term.dispose();
-        } catch (e) {}
-      }
-    }
-    this._tiles = [];
-    const grid = this.renderRoot?.querySelector('.grid');
-    if (grid) grid.textContent = '';
+    for (const rec of this._recs.values()) this._disposeRec(rec);
+    this._recs.clear();
+    this._view?.destroy();
+    this._view = null;
+    this._gridSections = [];
+    this._secByKey = new Map();
   }
 
-  // Full teardown + build. Used on open, sort change, or a membership change.
-  // Restores the cursor to the SAME window it was on (by id), so it never jumps.
+  // ---- the tile grid (tile-grid-view.js) ----------------------------------------
+  //
+  // Every tile is a cell of one TileGridView on .tgrid: fixed pages along the box's long
+  // side with the dots beside them, the session's (or the Work Queue group's) header
+  // repeated on every page it reaches, the hold-and-slide scrub, the mouse's hover
+  // preview in the panel region (Q4), tap to select, the edge page step, the flick, the
+  // wheel and the keyboard cursor. The view owns the cells; each holds its .tile (built
+  // and painted here, as before). The shown page and the cursor are page-local, as a
+  // scroll position is (DESIGN § 1, item 233 Q5).
+
+  _gridSettings() {
+    return surfaceSettings(this.mode === 'queue' ? 'workQueue' : 'expose', {
+      grid: normalizeGrid(this.density),
+      // The keys come through _handleKey (the type-ahead, the filter field, the region's
+      // tap-to-take-keys rule), which forwards the navigation keys to navKey.
+      keyTarget: 'adapter',
+      // Beside down-going pages the band costs each tile its width: kept narrow there.
+      dotsBandY: 22,
+    });
+  }
+
+  // The view on .tgrid, made (or remade, after Lit replaced the node) as needed.
+  _ensureGrid() {
+    const host = this.renderRoot?.querySelector?.('.tgrid') || null;
+    if (this._view && this._view.host !== host) { this._view.destroy(); this._view = null; }
+    if (!host) return null;
+    if (this._view) { Object.assign(this._view.settings, this._gridSettings()); return this._view; }
+    this._view = new TileGridView(host, this._gridSettings(), this._gridAdapter());
+    return this._view;
+  }
+
+  _gridAdapter() {
+    return {
+      sections: () => this._gridSections,
+      render: (item, cell) => this._renderCell(item, cell),
+      renderHeader: (sec, el) => this._renderHead(sec, el),
+      removed: (id) => { this._disposeRec(this._recs.get(id)); this._recs.delete(id); },
+      preview: {
+        enter: (id) => this._scrubLook(id),
+        // With the preview's leave grace, as a mouse gets; a view item's preview ends.
+        leave: () => { if (this._scrubItem) this._endScrubPreview(); else this.manager?.hover?.leave?.(); },
+        cancel: () => this._endScrubPreview(),
+      },
+      select: (id) => { const rec = this._recs.get(id); if (rec) this._selectWindow(rec.windowId, rec.session); },
+      placement: () => (this.region ? 'region' : 'full'),
+      // The press that closed the options sheet is spent on that.
+      ignorePress: () => !!this._swallowClick,
+      onCursor: (id) => { this._cursorKey = id || null; this._paintCursor(); },
+      // The shape is read from the whole overlay (the backdrop: the viewport, or the panel
+      // region) against the window, as before (expose-density.js gridShape).
+      box: () => ({
+        shapeBox: {
+          width: this._box?.w || 0, height: this._box?.h || 0, covered: this._kbd || 0,
+          viewWidth: Math.round(globalThis.innerWidth || 0), viewHeight: Math.round(globalThis.innerHeight || 0),
+        },
+      }),
+      laidOut: () => {
+        for (const rec of this._recs.values()) this._rescale(rec);
+        this._paintCursor();
+        const { cols, rows } = this._shape();
+        if (this.layout !== `${cols}x${rows}`) this.requestUpdate();
+      },
+    };
+  }
+
+  // The grid's sections from the visible entries: Exposé by session (a session per
+  // section, captures after their window, expose-sections.js), the Work Queue's status
+  // groups (work-queue.js), or one untitled list (sorted by last access). ONE builder:
+  // the grid draws every header band.
+  _sectionsFor(entries) {
+    let at = 0;
+    const item = (e) => {
+      const i = at++;
+      return { id: placementKey(e.sessionName, e.windowId), entry: e, at: i, live: i < N_MAX_TILES };
+    };
+    const secs = [];
+    const facts = new Map();
+    const add = (key, title, f, list) => {
+      const items = list.map(item);
+      for (const it of items) it.section = key;
+      secs.push({ key, title, items });
+      facts.set(key, { ...f, title, count: list.length });
+    };
+    if (this.mode === 'queue') {
+      for (const g of groupQueue(entries, this._working, {}).groups) add(`q:${g.id}`, g.label, { group: g.id }, g.entries);
+    } else if (this._sectioned()) {
+      for (const g of this._sectionsOf(entries)) {
+        const captures = g.id === CAPTURES_SECTION.id;
+        add(`s:${g.id}`, g.label, { session: captures ? '' : g.id, captures }, g.entries);
+      }
+    } else {
+      return { sections: flatSections(entries.map(item)), facts };
+    }
+    return { sections: secs, facts };
+  }
+
+  // A header band: the group's dot (the Work Queue), the name and the count.
+  _renderHead(sec, el) {
+    const f = this._secByKey.get(sec.key) || { title: sec.title || '', count: 0 };
+    el.classList.add('qhead');
+    if (f.group) { el.classList.add(f.group); el.dataset.group = f.group; }
+    else if (f.captures) el.classList.add('captures');
+    else if (f.session) { el.classList.add('session'); el.dataset.sessionName = f.session; }
+    el.innerHTML = `${f.group ? '<span class="qdot"></span>' : ''}<span class="qname"></span><b class="qn"></b>`;
+    el.querySelector('.qname').textContent = f.title;
+    el.querySelector('.qn').textContent = String(f.count);
+  }
+
+  // A cell: its placement's tile, built in it once (a live xterm for the first
+  // N_MAX_TILES, a plain-text picture after them).
+  _renderCell(item, cell) {
+    let rec = this._recs.get(item.id);
+    if (rec && (!!rec.term !== !!item.live || rec.tileEl.parentNode !== cell)) {
+      this._disposeRec(rec);
+      rec.tileEl.remove();
+      rec = null;
+    }
+    if (!rec) {
+      rec = this._buildTile(item.entry, item.live);
+      this._recs.set(item.id, rec);
+      cell.appendChild(rec.tileEl);
+    } else if (rec.entry !== item.entry) {
+      this._updateTileContent(rec, item.entry);
+    }
+    rec.tileEl.dataset.at = String(item.at);
+    cell.dataset.section = item.section || '';
+    rec.tileEl.classList.toggle('current', rec.key === this._currentKey);
+    rec.tileEl.classList.toggle('elsewhere', !!this.manager?.inOtherView?.(item.entry.windowId));
+  }
+
+  // Lay the tiles out again (on open, a sort or filter change, a membership change),
+  // keeping the tiles that stay. The cursor stays on the SAME placement it was on; else
+  // the current window's tile, else the first.
   _rebuild() {
     if (!this.open) return;
-    const grid = this.renderRoot?.querySelector('.grid');
-    if (!grid) return;
-    this._disposeTiles();
-
     const entries = this._visibleEntries();
-    const queue = this.mode === 'queue';
-    if (!entries.length) {
-      const div = document.createElement('div');
-      div.className = 'empty';
-      if (queue) {
-        const typing = this._searchWords.some((w) => w !== '');
-        const reporting = this.cache ? this.cache.all(this._sort).some((e) => this._working.get(e.windowId)) : false;
-        div.textContent = !(this.cache && this.cache.placementCount > 0) ? 'Capturing windows…'
-          : typing ? `No queued windows match “${this._query}”`
-          : reporting ? 'Every group with windows is hidden. Tap a chip to show it.'
-          : 'No window is reporting a work status';
-        grid.appendChild(div);
-        this._renderedKeys = [];
-        this._cursor = -1;
-        this._hostFilterChanged();
-        return;
-      }
-      // Distinguish "nothing captured yet" from "something is excluding everything" —
-      // and, when something is, say WHICH thing, because the status filter is a control
-      // you can leave switched on and then forget while typing.
-      const typing = this._searchWords.some((w) => w !== '');
-      const status = normalizeStatusFilter(this._statusFilter);
-      const label = (STATUS_FILTERS.find((f) => f.id === status) || {}).label;
-      const anyCached = this.cache && this.cache.placementCount > 0;
-      if (!anyCached) {
-        div.textContent = 'Capturing windows…';
-      } else if (typing && status !== 'all') {
-        div.textContent = `No “${label}” windows match “${this._query}”`;
-      } else if (typing) {
-        div.textContent = `No windows match “${this._query}”`;
-      } else if (status !== 'all') {
-        div.textContent = `No windows are “${label}” right now`;
-      } else {
-        div.textContent = 'Capturing windows…';
-      }
-      grid.appendChild(div);
-      this._renderedKeys = [];
-      this._cursor = -1;
-      this._hostFilterChanged();
-      return;
-    }
-
-    const currentKey = this._focusedPlacementKey();
-    // The Work Queue puts each group's tiles under its own header (the groups arrive
-    // in queue order, so `entries` is already the flat order the cursor walks).
-    const parents = new Map();
-    if (this._sectioned()) {
-      for (const g of this._sectionsOf(entries)) {
-        const sec = document.createElement('section');
-        const gone = g.id === CAPTURES_SECTION.id;
-        sec.className = `qgroup ${gone ? 'captures' : 'session'}`;
-        if (!gone) sec.dataset.session = g.id;
-        const head = document.createElement('div');
-        head.className = 'qhead';
-        head.innerHTML = `<span class="qname"></span><b class="qn"></b>`;
-        head.querySelector('.qname').textContent = g.label;
-        head.querySelector('.qn').textContent = String(g.entries.length);
-        const qgrid = document.createElement('div');
-        qgrid.className = 'qgrid';
-        sec.append(head, qgrid);
-        grid.appendChild(sec);
-        for (const e of g.entries) parents.set(e, qgrid);
-      }
-    }
-    if (queue) {
-      for (const g of groupQueue(entries, this._working, {}).groups) {
-        const sec = document.createElement('section');
-        sec.className = `qgroup ${g.id}`;
-        sec.dataset.group = g.id;
-        const head = document.createElement('div');
-        head.className = 'qhead';
-        head.innerHTML = `<span class="qdot"></span><span class="qname"></span><b class="qn"></b>`;
-        head.querySelector('.qname').textContent = g.label;
-        head.querySelector('.qn').textContent = String(g.entries.length);
-        const qgrid = document.createElement('div');
-        qgrid.className = 'qgrid';
-        sec.append(head, qgrid);
-        grid.appendChild(sec);
-        for (const e of g.entries) parents.set(e, qgrid);
-      }
-    }
-    entries.forEach((entry, i) => {
-      const rec = this._buildTile(entry, i < N_MAX_TILES);
-      if (rec.key === currentKey) rec.tileEl.classList.add('current');
-      rec.tileEl.classList.toggle('elsewhere', !!this.manager?.inOtherView?.(entry.windowId));
-      (parents.get(entry) || grid).appendChild(rec.tileEl);
-      this._tiles.push(rec);
-    });
-    if (queue || this._sectioned()) this._fitRows();
+    const empty = entries.length ? '' : this._emptyText();
+    // The grid comes back from hidden (no tiles before): lay it out once it is drawn.
+    const shown = !!this._empty && !empty;
+    this._empty = empty;
+    this._currentKey = this._focusedPlacementKey();
+    const { sections, facts } = this._sectionsFor(entries);
+    this._gridSections = entries.length ? sections : [];
+    this._secByKey = facts;
     this._renderedKeys = entries.map((e) => placementKey(e.sessionName, e.windowId));
-    requestAnimationFrame(() => this._paintTilePan());
+    if (shown) { this.updateComplete.then(() => this._layoutGrid()); return; }
+    this._layoutGrid();
+  }
 
-    // Keep the highlight on the same placement across a rebuild; fall back to the
-    // current window's tile, then the first tile.
-    let idx = this._cursorKey ? this._renderedKeys.indexOf(this._cursorKey) : -1;
-    if (idx < 0) idx = this._renderedKeys.indexOf(currentKey);
-    if (idx < 0) idx = 0;
-    this._cursor = idx;
-    this._paintCursor();
+  _layoutGrid() {
+    if (!this.open) return;
+    const view = this._ensureGrid();
+    if (!view) return;
+    view.layout();
+    const keys = this._renderedKeys;
+    if (!keys.length) { this._laidKeys = ''; this._hostFilterChanged(); return; }
+    // The same tiles (a rebuild for a store change, a refresh): the page stays where it is,
+    // as a scroll position does — a reveal of the current window (item 218) is not undone.
+    const sig = keys.join('\n');
+    const same = sig === this._laidKeys && view.cursor && keys.includes(view.cursor);
+    this._laidKeys = sig;
+    if (same) { this._paintCursor(); return; }
+    let key = this._cursorKey && keys.includes(this._cursorKey) ? this._cursorKey : null;
+    if (!key && keys.includes(this._currentKey)) key = this._currentKey;
+    view.setCursor(key || keys[0]);
+  }
+
+  // Why there are no tiles. Distinguish "nothing captured yet" from "something is
+  // excluding everything" — and, when something is, say WHICH thing, because the status
+  // filter is a control you can leave switched on and then forget while typing.
+  _emptyText() {
+    const typing = this._searchWords.some((w) => w !== '');
+    const anyCached = this.cache && this.cache.placementCount > 0;
+    if (this.mode === 'queue') {
+      const reporting = this.cache ? this.cache.all(this._sort).some((e) => this._working.get(e.windowId)) : false;
+      return !anyCached ? 'Capturing windows…'
+        : typing ? `No queued windows match “${this._query}”`
+        : reporting ? 'Every group with windows is hidden. Tap a chip to show it.'
+        : 'No window is reporting a work status';
+    }
+    const status = normalizeStatusFilter(this._statusFilter);
+    const label = (STATUS_FILTERS.find((f) => f.id === status) || {}).label;
+    if (!anyCached) return 'Capturing windows…';
+    if (typing && status !== 'all') return `No “${label}” windows match “${this._query}”`;
+    if (typing) return `No windows match “${this._query}”`;
+    if (status !== 'all') return `No windows are “${label}” right now`;
+    return 'Capturing windows…';
   }
 
   // Called on every capture refresh. If the window set + order is unchanged,
@@ -1500,9 +1538,9 @@ class WebtmuxExpose extends LitElement {
     }
 
     const currentKey = this._focusedPlacementKey();
-    const byKey = new Map(this._tiles.map((r) => [r.key, r]));
+    this._currentKey = currentKey;
     for (const entry of entries) {
-      const rec = byKey.get(placementKey(entry.sessionName, entry.windowId));
+      const rec = this._recs.get(placementKey(entry.sessionName, entry.windowId));
       if (!rec) continue;
       this._updateTileContent(rec, entry);
       rec.tileEl.classList.toggle('current', rec.key === currentKey);
@@ -1616,24 +1654,15 @@ class WebtmuxExpose extends LitElement {
     tile.setAttribute('role', 'button');
     tile.setAttribute('aria-label', labelText(entry));
 
-    tile.addEventListener('click', (e) => {
-      // A scrub's lift has had its say: the click the browser may still send is not a pick.
-      if (now() < this._scrubSwallowClickUntil) { e.stopPropagation(); e.preventDefault(); return; }
-      this._selectWindow(entry.windowId, entry.sessionName);
-    });
-    // A finger in the compact view SCRUBS the tiles, as on the Pinned and Last used
-    // tiles: hold or slide and the window under the finger previews; lifting only ends
-    // the look. A quick tap stays a pick — acted on at the lift (_scrubUp), with the
-    // click above as the pick for a mouse, a pen, or a finger on the full header.
-    tile.addEventListener('pointerdown', (e) => this._scrubDown(e, key));
-    tile.addEventListener('touchmove', (e) => { if (this._scrub?.g.scrubbing && e.cancelable) e.preventDefault(); },
-      { passive: false });
-    tile.addEventListener('contextmenu', (e) => { if (this._scrub) e.preventDefault(); });
+    // A tap, a click, a hold-and-slide, the edge step and the mouse's hover are the tile
+    // grid's (tile-grid-view.js): a quick tap picks at the lift, a hold or a slide
+    // previews the window under the finger, lifting picks nothing.
+    tile.addEventListener('contextmenu', (e) => { if (this._view?.pressing) e.preventDefault(); });
     // Mouse and keyboard drive the SAME selector: entering a tile with the pointer
     // moves the cursor onto it, exactly as an arrow key would. mouseenter (not
     // mousemove) fires only when the pointer crosses INTO a tile, so a resting mouse
     // never fights the keyboard — arrow-navigating away from a hovered tile sticks.
-    tile.addEventListener('mouseenter', () => this._cursorToTile(tile));
+    tile.addEventListener('mouseenter', () => this._cursorToTile(key));
     this._paintWork(rec);
     return rec;
   }
@@ -1845,145 +1874,15 @@ class WebtmuxExpose extends LitElement {
   // progress over Exposé that a pick ends (the app decides; a no-op for any other host).
   regionPicked() {}
 
-  // ---- scrubbing the compact tiles with a finger ---------------------------------
+  // ---- the preview a finger or the mouse starts here -----------------------------
   //
-  // The Pinned tiles' gesture (pip-overlay.js _scrubDown and friends; the rules are
-  // tile-scrub.js): a finger down on a tile previews it after the hover's enter delay;
-  // held SCRUB_HOLD_MS, or slid past SCRUB_SLOP_PX, it becomes a scrub and the window
-  // under the finger is previewed as it moves; lifting ends the look and never picks
-  // (LIFT_SELECTS). A quick tap is the tile's click: a pick. A swipe along the grid's
-  // scroll axis scrolls. The preview is the shared HoverPreview — a capture painted
-  // in the focused terminal, tmux never switches — or, for a reader's or a mark's
-  // tile, the item preview the recents strip uses.
-
-  get _compactTiles() {
-    return this.hasAttribute('compact-tiles');
-  }
+  // The tile grid's preview entry (its adapter's preview.enter / leave / cancel): the
+  // shared HoverPreview — a capture painted in the focused terminal, tmux never
+  // switches — or, for a reader's or a mark's tile, the item preview the recents strip
+  // uses.
 
   _recByKey(key) {
-    return this._tiles.find((r) => r.key === key) || null;
-  }
-
-  _scrubDown(e, key) {
-    if (e.pointerType !== 'touch' || !e.isPrimary || !this._compactTiles) return;
-    if (this._swallowClick) return;   // that press closed the options sheet
-    this._scrubEnd();
-    const grid = this.renderRoot?.querySelector?.('.grid');
-    const g = new TileScrub({ axis: grid ? panAxis(grid) : '' });
-    g.down(e.clientX, e.clientY, now());
-    const s = {
-      g, pointerId: e.pointerId, over: '', x: e.clientX, y: e.clientY,
-      timer: setTimeout(() => {
-        s.timer = null;
-        if (this._scrub === s && g.hold(now())) this._scrubStart();
-      }, SCRUB_HOLD_MS),
-      move: (ev) => { if (ev.pointerId === s.pointerId) this._scrubMove(ev); },
-      up: (ev) => { if (ev.pointerId === s.pointerId) this._scrubUp(ev); },
-      cancel: (ev) => { if (ev.pointerId === s.pointerId) this._scrubCancel(); },
-    };
-    this._scrub = s;
-    window.addEventListener('pointermove', s.move, true);
-    window.addEventListener('pointerup', s.up, true);
-    window.addEventListener('pointercancel', s.cancel, true);
-    // The preview's clock starts now, as on the Pinned tiles: a finger held on a tile
-    // previews it after the enter delay; a tap's lift picks it (or ends this look).
-    this._scrubLook(key);
-  }
-
-  _scrubMove(e) {
-    const s = this._scrub;
-    if (!s) return;
-    s.x = e.clientX; s.y = e.clientY;
-    const started = s.g.move(e.clientX, e.clientY);
-    if (s.g.state === 'panning') {          // a scroll: the browser has it
-      this._scrubEnd();
-      this._endScrubPreview();
-      return;
-    }
-    if (started) this._scrubStart();
-    else if (s.g.scrubbing) this._scrubOver(this._tileUnder(e.clientX, e.clientY));
-  }
-
-  _scrubStart() {
-    const s = this._scrub;
-    if (!s) return;
-    this._scrubOver(this._tileUnder(s.x, s.y));
-    // Near the grid's top/bottom edge the finger scrolls it, so tiles beyond the visible
-    // ones come into the scrub.
-    if (!s.stopScroll && s.g.axis === 'y') {
-      s.stopScroll = edgeScroll({
-        axis: 'y',
-        box: () => this.renderRoot?.querySelector?.('.grid'),
-        point: () => ({ x: s.x, y: s.y }),
-        moved: () => { if (this._scrub === s) this._scrubOver(this._tileUnder(s.x, s.y)); },
-      });
-    }
-  }
-
-  // The finger is over the tile `key` ('' = between / outside the tiles).
-  _scrubOver(key) {
-    const s = this._scrub;
-    if (!s || s.over === key) return;
-    if (s.over) this._recByKey(s.over)?.tileEl.classList.remove('scrub-over');
-    s.over = key;
-    const rec = key ? this._recByKey(key) : null;
-    if (rec) {
-      rec.tileEl.classList.add('scrub-over');
-      this._scrubLook(key);
-    } else {
-      this.manager?.hover?.leave?.();   // with the preview's leave grace, as a mouse gets
-    }
-  }
-
-  _scrubUp(e) {
-    const s = this._scrub;
-    if (!s) return;
-    const act = liftAction({ scrubbing: s.g.scrubbing, overId: this._tileUnder(e.clientX, e.clientY) });
-    this._scrubEnd();
-    this._scrubSwallowClickUntil = now() + SCRUB_SWALLOW_MS;
-    if (act.kind === 'tap') {
-      // A tap picks the tile under the finger here, as its click would — not left to
-      // the click, which WebKit may withhold, leaving the press's preview up (the
-      // Pinned tiles' rule, pip-overlay.js _scrubUp). Its compat events and click are
-      // cancelled: a pick that closes Exposé must not click what was under it.
-      // Lifted where no tile is on top: no pick, and the touch's click goes where it
-      // falls (the backdrop's closes Exposé), as before; the press's look ends.
-      const rec = act.id ? this._recByKey(act.id) : null;
-      if (!rec) {
-        this._scrubSwallowClickUntil = 0;
-        this._endScrubPreview();
-        return;
-      }
-      cancelTapTail();
-      this._selectWindow(rec.windowId, rec.session);
-      return;
-    }
-    if (act.kind === 'select') {
-      const rec = this._recByKey(act.id);
-      if (rec) this._selectWindow(rec.windowId, rec.session);
-    } else {
-      this._endScrubPreview();
-    }
-  }
-
-  _scrubCancel() {
-    if (!this._scrub) return;
-    this._scrubEnd();
-    this._endScrubPreview();
-  }
-
-  // Forget the scrub's bookkeeping. Leaves the preview alone — callers decide that.
-  _scrubEnd() {
-    const s = this._scrub;
-    if (!s) return;
-    this._scrub = null;
-    if (s.timer) clearTimeout(s.timer);
-    s.g.end();
-    s.stopScroll?.();
-    window.removeEventListener('pointermove', s.move, true);
-    window.removeEventListener('pointerup', s.up, true);
-    window.removeEventListener('pointercancel', s.cancel, true);
-    if (s.over) this._recByKey(s.over)?.tileEl.classList.remove('scrub-over');
+    return this._recs.get(key) || null;
   }
 
   // Preview the tile `key`'s window (or view item).
@@ -2012,36 +1911,41 @@ class WebtmuxExpose extends LitElement {
     if (m.hover && m.hover.source === SOURCE.EXPOSE && m.hover.windowId) m.hover.cancel();
   }
 
-  // The tile under a client point, by the tiles' rectangles — only where Exposé is
-  // what is on top.
-  _tileUnder(x, y) {
-    const top = document.elementFromPoint(x, y);
-    if (top && top !== this && !this.contains(top)) return '';
-    const rects = this._tiles.map((r) => {
-      const b = r.tileEl.getBoundingClientRect();
-      return { id: r.key, left: b.left, top: b.top, right: b.right, bottom: b.bottom };
-    });
-    return tileAtPoint(rects, x, y);
+  // The cursor's placement key ('' none) and its index in the grid's order (-1 none).
+  get _cursorId() {
+    const id = this._view?.cursor || '';
+    return id && this._recs.has(id) ? id : '';
   }
 
-  _tileEls() {
-    return [...(this.renderRoot?.querySelectorAll('.tile') || [])];
+  get _cursorIndex() {
+    const id = this._cursorId;
+    return id ? this._renderedKeys.indexOf(id) : -1;
   }
 
+  // The cursor's tile record, or the first tile's (Enter in the field, the host's accept).
+  _cursorOrFirst() {
+    return this._recs.get(this._cursorId) || this._recs.get(this._renderedKeys[0]) || null;
+  }
+
+  // The cursor drawn on its tile (the grid moved its page already).
   _paintCursor() {
-    const tiles = this._tileEls();
-    tiles.forEach((t, i) => t.classList.toggle('cursor', i === this._cursor));
-    const cur = tiles[this._cursor];
-    // Remember WHICH placement is highlighted so the cursor survives a rebuild.
-    this._cursorKey = cur ? cur.dataset.key : null;
-    if (cur) cur.scrollIntoView({ block: 'nearest' });
+    const id = this._cursorId;
+    for (const rec of this._recs.values()) rec.tileEl.classList.toggle('cursor', rec.key === id);
     this._hostFilterChanged();
   }
 
   _handleKey(e) {
     if (!this.open) return;
-    // In the panel region the terminals keep the keys until Exposé is tapped.
-    if (this.region && !this._keys) return;
+    const mods = e.ctrlKey || e.metaKey || e.altKey;
+    // In the panel region the terminals keep the keys until Exposé is tapped — except the
+    // tile grid's own keys (arrows, PageUp/PageDown, Home/End, Enter) while no field or
+    // terminal holds the focus, as every tile grid in a region takes them (Pinned, Last
+    // used: tile-grid-view.js keyTarget 'window').
+    if (this.region && !this._keys) {
+      const t = e.composedPath?.()[0] || e.target;
+      const typing = !!t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || '') || t.isContentEditable);
+      if (typing || mods || !(NAV_KEYS.has(e.key) || e.key === 'Enter')) return;
+    }
     // The options sheet closes on Escape before anything else does.
     if (this._sheet && e.key === 'Escape') {
       this._closeSheet();
@@ -2049,7 +1953,6 @@ class WebtmuxExpose extends LitElement {
       e.stopPropagation();
       return;
     }
-    const tiles = this._tileEls();
     // The compact header's filter field types for itself; from it only Escape (clear, then hand
     // the keys back), Enter and the up/down moves are Exposé's.
     const field = this._filterField();
@@ -2066,11 +1969,11 @@ class WebtmuxExpose extends LitElement {
         if (filtered && hosted) leave();
         else if (!filtered) { field.blur(); if (this.region) { this._keys = false; this.manager?.focusedView?.focus?.(); } else this.closeOverlay(); }
       } else if (e.key === 'Enter') {
-        const t = tiles[this._cursor] || tiles[0];
-        if (t) { field.blur(); this._selectWindow(t.dataset.window, t.dataset.session); }
+        const rec = this._cursorOrFirst();
+        if (rec) { field.blur(); this._selectWindow(rec.windowId, rec.session); }
         else if (hosted) leave();
       } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-        this._moveCursor(e.key === 'ArrowDown' ? colsPerRow(tiles) : -colsPerRow(tiles), tiles);
+        this._view?.navKey(e.key);
       } else {
         return; // the field's own editing
       }
@@ -2086,17 +1989,14 @@ class WebtmuxExpose extends LitElement {
       else if (this.region) { this._keys = false; this.manager?.focusedView?.focus?.(); }
       else this.closeOverlay();
     } else if (e.key === 'Enter') {
-      const t = tiles[this._cursor];
-      if (t) this._selectWindow(t.dataset.window, t.dataset.session);
-    } else if (e.key === 'ArrowRight') {
-      this._moveCursor(1, tiles);
-    } else if (e.key === 'ArrowLeft') {
-      this._moveCursor(-1, tiles);
-    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      this._moveCursor(e.key === 'ArrowDown' ? colsPerRow(tiles) : -colsPerRow(tiles), tiles);
+      const rec = this._recs.get(this._cursorId);
+      if (rec) this._selectWindow(rec.windowId, rec.session);
+    } else if (NAV_KEYS.has(e.key) && !mods) {
+      // One cursor through the pages, the page following (tile-grid.js cursorMove).
+      if (!this._view?.navKey(e.key)) return;
     } else if (e.key === 'Backspace') {
       this._setSearch(backspace(this._searchWords));
-    } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    } else if (e.key.length === 1 && !mods) {
       // Type-ahead filter: printable char grows the phrase (space = new word),
       // using the SAME word-substring algorithm as the sidebar.
       this._setSearch(appendChar(this._searchWords, e.key));
@@ -2153,24 +2053,22 @@ class WebtmuxExpose extends LitElement {
 
   // Move the highlighted tile: the grid's next / previous (+1 / -1), or a row (+n / -n).
   hostFilterMove(delta) {
-    const tiles = this._tileEls();
-    if (!this.open || !tiles.length) return false;
-    this._moveCursor(delta, tiles);
+    if (!this.open || !this._renderedKeys.length) return false;
+    this._moveCursor(delta);
     this._hostFilterChanged();
     return true;
   }
 
+  // A row: the page's columns (the grid's cols), across pages in reading order.
   hostFilterMoveRow(dir) {
-    const tiles = this._tileEls();
-    return this.hostFilterMove(dir * colsPerRow(tiles));
+    return this.hostFilterMove(dir * (this._view?.grid?.cols || 1));
   }
 
   // Switch to the highlighted tile (the first one when none is highlighted).
   hostFilterAccept() {
-    const tiles = this._tileEls();
-    const t = this.open ? (tiles[this._cursor] || tiles[0]) : null;
-    if (!t) return false;
-    this._selectWindow(t.dataset.window, t.dataset.session);
+    const rec = this.open ? this._cursorOrFirst() : null;
+    if (!rec) return false;
+    this._selectWindow(rec.windowId, rec.session);
     return true;
   }
 
@@ -2187,8 +2085,7 @@ class WebtmuxExpose extends LitElement {
   // { open, query, count, index, window } — count is the tiles the filter leaves,
   // index the highlighted one (-1 none), window its tmux window id ('' none).
   hostFilterState() {
-    const tiles = this._tileEls();
-    const cur = this.open ? tiles[this._cursor] : null;
+    const cur = this.open ? this._recs.get(this._cursorId) || null : null;
     const typing = this._searchWords.some((w) => w !== '');
     const status = normalizeStatusFilter(this._statusFilter);
     const n = (this.cache ? this.cache.placementCount : 0) + this._items().length;
@@ -2196,26 +2093,25 @@ class WebtmuxExpose extends LitElement {
       open: !!this.open,
       query: this._query,
       count: this.open ? (typing || status !== 'all' ? this._visibleEntries().length : n) : 0,
-      index: cur ? this._cursor : -1,
-      window: cur ? (cur.dataset.window || '') : '',
+      index: cur ? this._cursorIndex : -1,
+      window: cur ? (cur.windowId || '') : '',
     };
   }
 
-  _moveCursor(delta, tiles) {
-    if (!tiles.length) return;
-    if (this._cursor < 0) this._cursor = 0;
-    else this._cursor = Math.max(0, Math.min(tiles.length - 1, this._cursor + delta));
-    this._paintCursor();
+  // Move the cursor by `delta` tiles in the grid's order (the page follows).
+  _moveCursor(delta) {
+    const keys = this._renderedKeys;
+    if (!keys.length || !this._view) return;
+    const i = this._cursorIndex;
+    const next = i < 0 ? 0 : Math.max(0, Math.min(keys.length - 1, i + delta));
+    this._view.setCursor(keys[next]);
   }
 
-  // Move the shared selector onto a tile the mouse just entered. Index is looked up
-  // live from the DOM so it stays correct across rebuilds/refreshes; a no-op if the
-  // cursor is already there (avoids needless repaints on re-entry).
-  _cursorToTile(tile) {
-    const i = this._tileEls().indexOf(tile);
-    if (i < 0 || i === this._cursor) return;
-    this._cursor = i;
-    this._paintCursor();
+  // Move the shared selector onto a tile the mouse just entered; a no-op if the cursor
+  // is already there (avoids needless repaints on re-entry).
+  _cursorToTile(key) {
+    if (!this._view || key === this._cursorId || !this._recs.has(key)) return;
+    this._view.setCursor(key);
   }
 
   _onBackdrop() {
@@ -2229,29 +2125,10 @@ class WebtmuxExpose extends LitElement {
     e.stopPropagation();
     const act = emptyTapAction({
       pointerType: this._press.type, path: e.composedPath(), active: !this.region,
-      blanks: ['head', 'grid', 'spacer'],
+      blanks: ['head', 'grid', 'spacer', 'tgrid', 'tg-scroller', 'tg-strip', 'tg-dots'],
     });
     if (act === 'close') this.closeOverlay();
   }
-}
-
-// How many tiles fit per grid row (for up/down arrow nav) — derived from the DOM.
-function colsPerRow(tiles) {
-  // Tiles in sections (the Work Queue, Exposé by session): a first section of one tile
-  // says nothing about the row; every section's grid has the same columns.
-  const sec = tiles[0]?.parentElement;
-  if (sec?.classList?.contains('qgrid') && typeof getComputedStyle === 'function') {
-    const n = getComputedStyle(sec).gridTemplateColumns.split(' ').filter(Boolean).length;
-    if (n > 0) return n;
-  }
-  if (tiles.length < 2) return 1;
-  const top0 = tiles[0].offsetTop;
-  let n = 0;
-  for (const t of tiles) {
-    if (t.offsetTop !== top0) break;
-    n++;
-  }
-  return Math.max(1, n);
 }
 
 function decodeUtf8(b64) {
@@ -2281,10 +2158,6 @@ function tileText(entry) {
 function labelText(entry) {
   const where = entry.item ? (entry.title || '') : (entry.sessionName || '');
   return `${entry.index}: ${entry.name}${where ? `, ${where}` : ''}`;
-}
-
-function now() {
-  return globalThis.performance?.now?.() ?? Date.now();
 }
 
 function labelHtml(entry) {

@@ -1,7 +1,7 @@
 // Sidebar component with minimap
 import { windowRowCurrent } from '../captures-panel.js';
 import { revealInView } from '../reveal-in-view.js';
-import { LitElement, html, css, nothing } from 'lit';
+import { LitElement, html, css, nothing, render as litRender } from 'lit';
 import { MOD_KEYS, chord } from '../os.js';
 import { matchesWords, appendChar, backspace, phraseText } from '../search.js';
 import {
@@ -21,8 +21,9 @@ import { alertOf } from '../work-alerts.js';
 import { Tip, TIP_CSS } from '../tooltip.js';
 import { ConfirmPopup, CONFIRM_CSS } from '../confirm-popup.js';
 import { ItemMenu, ITEM_MENU_CSS } from '../item-menu.js';
-import { TapArm } from '../tap-arm.js';
-import { selectsOnTap } from '../tap-hover.js';
+import { TileGridView, TapItems } from '../tile-grid-view.js';
+import { surfaceSettings, listExtent, selectsOnTap, ROW_H } from '../tile-grid.js';
+import { TILE_GRID_CSS } from '../tile-label.js';
 import { bindDoubleTap } from '../double-tap.js';
 import { bindGrip } from '../touch-drag.js';
 import { pointerOrigin } from '../pointer-origin.js';
@@ -61,6 +62,20 @@ const PEEK_MS = 3200;
 
 // In a native host's web view (host-bridge.js marks <html data-wt-hosted>).
 const hostedPage = () => { try { return document.documentElement.hasAttribute('data-wt-hosted'); } catch (e) { return false; } };
+
+// A press on one of an item's own controls (its "⋯", ×, pin, time badge, paste, the drag
+// grip, a field): the control's tap, not the item's.
+const ROW_CONTROLS = ['wt-more', 'kill', 'pin', 'work-age', 'bpaste', 'wt-grip'];
+function isRowControl(path) {
+  return path.some((n) => n?.classList && (ROW_CONTROLS.some((c) => n.classList.contains(c)) || n.tagName === 'INPUT'));
+}
+// An item's "⋯" menu (item-menu.js) is drawn in a layer on <body>: a press in it is the
+// menu's, and the item stays armed through it.
+const inItemMenu = (path) => path.some((n) => n?.hasAttribute?.('data-wt-imenu'));
+// The "Add new start command" entry selects on a tap like the rows (it arms nothing).
+const sidebarSelectsOnTap = (key) => selectsOnTap(key) || key.startsWith('a\n');
+// The list grids' settings (tile-grid.js SURFACES.sidebar).
+const GRID_SETTINGS = surfaceSettings('sidebar', { selectsOnTap: sidebarSelectsOnTap });
 
 class WebtmuxSidebar extends LitElement {
   static properties = {
@@ -357,14 +372,20 @@ class WebtmuxSidebar extends LitElement {
       margin: 0 0 12px 0;
     }
 
-    /* A straight vertical list (one window per row) so it's obvious ↑/↓ walk it. */
+    /* The window list: a paged tile grid of rows (tile-grid-view.js, item 233) — one
+       column, or two of at least 240px where the list is wide enough (the panel region,
+       full screen; tile-grid.js SURFACES.sidebar colMin): across then down, so it reads
+       like text. Its height is set by
+       _sizeGrid; the grid draws the session's header on every page, and dots beside the
+       pages when there is more than one. */
     .window-tabs {
-      display: flex;
-      flex-direction: column;
-      align-items: stretch;
-      gap: 4px;
+      display: block;
       margin-bottom: 16px;
     }
+    .window-tabs > .tgrid { width: 100%; }
+    .tgrid .tg-cell { display: flex; align-items: center; }
+    .tgrid .tg-cell > .wrow { flex: 1 1 auto; min-width: 0; height: 100%; box-sizing: border-box; position: relative; }
+    .tgrid .tg-head { text-transform: uppercase; letter-spacing: 1px; font-size: 11px; color: var(--wt-c-8aa4cc, #8aa4cc); }
 
     /* One row of the window list = the stoplight dot + the tab, side by side. The
        dot lives OUTSIDE the tab button for the same reason it does in the recents
@@ -380,46 +401,11 @@ class WebtmuxSidebar extends LitElement {
     }
     .wrow > .window-tab,
     .wrow > .window-edit { flex: 1 1 auto; min-width: 0; }
-    /* The time badge's slot is as wide as the widest time CURRENTLY shown in its
-       column (tabular figures), the same for every row of that column, so the tabs'
-       right edges line up and no row wastes more room than it must. One-column list:
-       the list is a CSS grid (dot | tab | time) and each row a subgrid on the same
-       tracks, so the browser sizes the time track to its widest cell (a row without a
-       time leaves an empty cell). The two-up grids (panel region, full screen) put one
-       row per cell, which cannot share tracks: _fitTimeCols() measures there. */
-    :host(:not(.wt-panel-region):not(.wt-full)) .window-tabs {
-      display: grid;
-      grid-template-columns: auto minmax(0, 1fr) max-content;
-      gap: 4px 6px;
-    }
-    :host(:not(.wt-panel-region):not(.wt-full)) .window-tabs > .wrow:not(.plus-row) {
-      display: grid;
-      grid-column: 1 / -1;
-      grid-template-columns: subgrid;
-      column-gap: inherit;
-    }
-    :host(:not(.wt-panel-region):not(.wt-full)) .window-tabs > :not(.wrow),
-    :host(:not(.wt-panel-region):not(.wt-full)) .window-tabs > .plus-row { grid-column: 1 / -1; }
-    :host(:not(.wt-panel-region):not(.wt-full)) .window-tabs > .wrow > .killbar-row { grid-column: 1 / -1; }
+    /* The time badge's slot: as wide as the widest time CURRENTLY shown in its column
+       (tabular figures), the same for every row of that column, so the tabs' right edges
+       line up (_fitTimeCols, below). */
     .wrow > .work-age { flex: 0 0 auto; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-    :host(.wt-full) .window-tabs .wrow > .work-age { min-width: var(--tw, 0px); }
 
-    /* In a native host's panel region the sidebar can be far wider than a sidebar
-       (the bottom half of a foldable propped on a table): there each session's list
-       flows into as many columns of at least WIN_COL_MIN (260px) as fit, at most two
-       — decided by the list's own width, not by any pose. Across then down: window
-       0 on the left, 1 on the right, 2 under 0, and so on, so the list reads like
-       text and DOM order (↑/↓ browse, type-ahead, the drop line) is window order.
-       The track's minimum is the larger of 260px and half the list, which is what
-       caps it at two. The "+" row spans both columns, under them. One column when
-       narrower. */
-    :host(.wt-panel-region) .window-tabs {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(max(260px, calc((100% - 16px) / 2)), 1fr));
-      column-gap: 16px;
-      row-gap: 4px;
-      align-items: start;
-    }
     /* The session|all switch (the only one drawn in the region) rides the first
        heading's line instead of taking a row: right-aligned at its natural size, the
        heading kept left and vertically centred against it. The row has no height of
@@ -449,23 +435,23 @@ class WebtmuxSidebar extends LitElement {
       padding-right: 118px;
       box-sizing: border-box;
     }
-    :host(.wt-panel-region) .window-tabs > * { min-width: 0; }
-    /* Equal boxes: every row reserves the same room for its time badge (drawn in it,
-       right-aligned, whether or not the row has one), so no tab is wider than its
-       neighbour; the name stays on ONE line with an ellipsis. The whole name is in the
-       row's hover card / touch-hold hint. */
-    :host(.wt-panel-region) .window-tabs .wrow { position: relative; padding-right: var(--tw, 0px); }
-    :host(.wt-panel-region) .window-tabs .wrow > .window-tab {
+    /* Equal boxes: every row of a column reserves the same room for its time badge
+       (drawn in it, right-aligned, whether or not the row has one: _fitTimeCols), so the
+       tabs' right edges line up; the name stays on ONE line with an ellipsis. The whole
+       name is in the row's hover card / touch-hold hint. */
+    .window-tabs .wrow { padding-right: var(--tw, 0px); }
+    .window-tabs .wrow > .window-tab {
       flex: 1 1 0;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
-    :host(.wt-panel-region) .window-tabs .wrow > .work-age {
+    .window-tabs .wrow > .work-age {
       position: absolute; right: 0; top: 50%; transform: translateY(-50%);
       width: var(--tw, auto); text-align: right;
     }
-    :host(.wt-panel-region) .window-tabs > .plus-row { grid-column: 1 / -1; }
+    /* A pending kill's bar runs along the row's foot, inside its cell. */
+    .window-tabs .wrow > .killbar-row { position: absolute; left: var(--dotcol, 14px); right: 0; bottom: 0; }
 
     /* Full screen (a host's panelFull, full-panels.js: the closed phone): the whole
        box inside the host's insets, the toolbar row too, opaque, over everything the
@@ -539,15 +525,6 @@ class WebtmuxSidebar extends LitElement {
     .full-close:active { background: var(--wt-c-0f3460, #0f3460); }
     /* Comfortable rows, and two to a line row-wise when the list is wide enough (the
        closed Duo in landscape), as in the panel region. */
-    :host(.wt-full) .window-tabs {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(max(260px, calc((100% - 16px) / 2)), 1fr));
-      column-gap: 16px;
-      row-gap: 4px;
-      align-items: start;
-    }
-    :host(.wt-full) .window-tabs > * { min-width: 0; }
-    :host(.wt-full) .window-tabs > .plus-row { grid-column: 1 / -1; }
     :host(.wt-full) .window-tab { min-height: 44px; }
     .window-tab, .session-tab { touch-action: manipulation; }   /* a double tap renames, never zooms */
     /* One section alone under the full-screen heading (sidebar-sections.js): its own
@@ -1026,7 +1003,7 @@ class WebtmuxSidebar extends LitElement {
     /* Six dots, drawn — never a font glyph (touch-drag.js GRIP_DOTS_CSS). */
     .wt-grip::after { content: ''; display: block; width: 10px; height: 16px; background-image: radial-gradient(circle, currentColor 1.7px, transparent 2.1px); background-size: 5px 5.334px; background-repeat: repeat; }
     .window-tab.armed, .session-tab.armed { position: relative; padding-left: 50px !important; }
-    /* An item a finger tapped (tap-arm.js): its hover, held for the second tap. */
+    /* An item a finger armed (a hold, or a tap on a "+"): its hover, held for the next tap. */
     .armed {
       outline: 2px dashed var(--wt-c-4fd6ff, #4fd6ff) !important;
       outline-offset: -2px;
@@ -1046,7 +1023,7 @@ class WebtmuxSidebar extends LitElement {
       .buf.has-more { padding-top: 6px; padding-bottom: 6px; }
       .buf.has-more:hover { padding-right: 48px; }
       .window-tab.has-more.has-pin { padding-right: 66px; }
-      /* An ARMED item (tap-arm.js) shows its hover controls at touch size, as a mouse
+      /* An ARMED item shows its hover controls at touch size, as a mouse
          hover does — a window row its pin and ×, a session tab, buffer, mark or capture
          its × — each a 44 px target between the name and the "⋯". Rename and the rest
          stay in the "⋯". */
@@ -1062,7 +1039,7 @@ class WebtmuxSidebar extends LitElement {
       .window-tab.armed .kill, .session-tab.armed .kill, .buf.armed .kill { right: 44px; font-size: 22px; }
       .window-tab.armed .pin svg { width: 18px; height: 18px; }
     }
-  `, STOPLIGHT_CSS, ALERT_CSS, GLOW_CSS, TIP_CSS, CONFIRM_CSS, SIDEBAR_COPY_CSS, ITEM_MENU_CSS];
+  `, STOPLIGHT_CSS, ALERT_CSS, GLOW_CSS, TIP_CSS, CONFIRM_CSS, SIDEBAR_COPY_CSS, ITEM_MENU_CSS, TILE_GRID_CSS];
 
   constructor() {
     super();
@@ -1072,20 +1049,26 @@ class WebtmuxSidebar extends LitElement {
     this._tip = new Tip(this);  // shared hover hint — see tooltip.js
     this._confirm = new ConfirmPopup(this);  // kill confirmations — see confirm-popup.js
     this._itemMenu = new ItemMenu(this);  // a row's actions on a touch screen — item-menu.js
-    // A tap arms an item (its hover, on a touch screen); a second tap confirms — tap-arm.js.
-    this._tapArm = new TapArm({
+    // Touch (tile-grid-view.js, item 233): the window lists are paged tile grids (one per
+    // session list, _syncGrids), and the items around them (session tabs, clipboard
+    // entries, captures and marks) take the same press rules through TapItems. On window
+    // rows, session tabs, captures and clipboard entries a tap selects at once and a
+    // touch-and-hold is the hover (armed), which a held finger slides from item to item;
+    // the "+" entries keep tap to arm, tap to confirm.
+    this._grids = new Map();       // session name → { host, node, plus, view }
+    this._gridSpecs = new Map();   // session name → { node, plus } of the render under way
+    this._taps = new TapItems({
       item: (path) => this._armItem(path),
-      control: (path) => path.some((n) => n?.classList && (n.classList.contains('wt-more') || n.classList.contains('kill')
-        || n.classList.contains('pin') || n.classList.contains('work-age') || n.classList.contains('bpaste')
-        || n.classList.contains('wt-grip')
-        || n.tagName === 'INPUT')),
-      onArm: (key, el) => this._onArm(key, el),
-      onConfirm: (key, el) => this._onArmConfirm(key, el),
-      onDisarm: (key) => this._onDisarm(key),
+      control: (path) => isRowControl(path),
+      ignore: (path) => path.some((n) => n?.classList?.contains('tg-host')),
       elementFor: (key) => this._armEl(key),
-      // Window rows, session tabs and Captures rows: a tap selects at once, a touch-and-hold
-      // is the hover (tap-hover.js selectsOnTap). The rest (+, buffers) keep tap to arm, tap to confirm.
-      selectOnTap: selectsOnTap,
+      selectsOnTap: sidebarSelectsOnTap,
+      arm: (key, el) => this._onArm(key, el, this._taps),
+      confirm: (key, el) => this._onArmConfirm(key, el),
+      disarm: (key) => this._onDisarm(key),
+      anyArmed: () => !!this._armedKey,
+      disarmAll: () => this._disarmAll(),
+      outsideKeeps: (path) => inItemMenu(path),
     });
     // A tap on empty space closes the full-screen panel (empty-tap.js), as its ×.
     this._press = new PressKind();
@@ -1252,33 +1235,33 @@ class WebtmuxSidebar extends LitElement {
     this.pinned = pinned;
   }
 
-  // Two-up grids (panel region, full screen): one row per grid cell, so the rows
-  // cannot share a CSS track. Per visual column (rows with the same left edge) the
-  // time slot is the widest time now shown there, set as --tw on each row. Runs on
-  // every render (times tick, rows come and go) and on every resize.
+  // The list's rows are grid cells (item 233), so they cannot share a CSS track. Per
+  // visual column (cells with the same left edge, on every page) the time slot is the
+  // widest time now shown there, set as --tw on each row. Runs on every render (times
+  // tick, rows come and go) and on every resize.
   _fitTimeCols() {
-    const cl = this.classList;
-    if (!cl.contains('wt-panel-region') && !cl.contains('wt-full')) return;
     for (const list of this.shadowRoot.querySelectorAll('.window-tabs')) {
-      const rows = [...list.querySelectorAll(':scope > .wrow:not(.plus-row)')];
+      const rows = [...list.querySelectorAll('.tg-cell > .wrow:not(.plus-row)')];
       for (const r of rows) r.style.removeProperty('--tw');
       const cols = new Map();
       for (const r of rows) {
         const age = r.querySelector(':scope > .work-age');
         const w = age ? Math.ceil(age.getBoundingClientRect().width) : 0;
-        const k = Math.round(r.offsetLeft);
+        const k = Math.round((r.parentElement || r).offsetLeft);
         const c = cols.get(k) || { w: 0, rows: [] };
         c.w = Math.max(c.w, w);
         c.rows.push(r);
         cols.set(k, c);
       }
-      for (const c of cols.values()) for (const r of c.rows) r.style.setProperty('--tw', c.w + 'px');
+      // The slot keeps a 6px gap from the tab when it has a time to show.
+      for (const c of cols.values()) for (const r of c.rows) r.style.setProperty('--tw', (c.w ? c.w + 6 : 0) + 'px');
     }
   }
 
   updated(changedProperties) {
     if ((changedProperties.has('editingWindow') || changedProperties.has('editingSession') || changedProperties.has('editingCapture'))
         && !this.editingWindow && !this.editingSession && !this.editingCapture) this._stopRenameWatch();
+    this._syncGrids();
     this._fitTimeCols();
     this._reapplyArm();
     // A layout push has landed: settle any pending-kill bars whose rows it no
@@ -1408,10 +1391,16 @@ class WebtmuxSidebar extends LitElement {
   }
 
   firstUpdated() {
-    try { new ResizeObserver(() => this._fitTimeCols()).observe(this); } catch (e) { /* no observer: renders still refit */ }
+    // A resize refits the time slots and re-sizes the list grids (their room is the panel's).
+    try {
+      new ResizeObserver(() => {
+        for (const g of this._grids.values()) this._sizeGrid(g);
+        this._fitTimeCols();
+      }).observe(this);
+    } catch (e) { /* no observer: renders still refit */ }
     this._publishSidebarWidth();
-    this._tapArm.attach(this.renderRoot);
-    // Bound AFTER the tap arm: the second tap's own click has run when the rename opens.
+    this._taps.attach(this.renderRoot);
+    // Bound AFTER the tap items: the second tap's own click has run when the rename opens.
     this._unDoubleTap = bindDoubleTap(this.renderRoot, (path) => this._doubleTapItem(path));
   }
 
@@ -1636,7 +1625,9 @@ class WebtmuxSidebar extends LitElement {
     super.disconnectedCallback();
     this._stopRenameWatch?.();
     this._fullPlacer?.stop();
-    this._tapArm.detach();
+    this._taps.detach();
+    for (const e of this._grids.values()) e.view.destroy();
+    this._grids.clear();
     this._unDoubleTap?.();
     this._unsubscribeCopy?.();
     this._clearPeekTimer();
@@ -1843,17 +1834,18 @@ class WebtmuxSidebar extends LitElement {
     `;
   }
 
-  // ---- tap to arm (touch) — tap-arm.js -------------------------------------------
+  // ---- tap to arm (touch) — tile-grid-view.js (the list grids, TapItems) -----------
   //
-  // On a touch screen a tap on a window row, a session tab, a "+" entry, a clipboard
-  // buffer, a mark or a capture is its hover: the item is outlined, its preview shows
-  // at once (a window in the focused view, a buffer or mark over it), its hint says
-  // what a second tap does, and all of it stays. A second tap on it runs its click
-  // (switch; in the full-screen list, switch and close). Its "⋯", pin and × act as
-  // before; a tap anywhere else or Escape puts it back.
+  // On a touch screen a window row, a session tab, a clipboard buffer, a mark or a
+  // capture selects on a tap; a touch-and-hold is its hover (armed): the item is
+  // outlined, its preview shows at once (a window in the focused view, a buffer or mark
+  // over it), its hint says what a tap does, and all of it stays; a held finger slides
+  // the hover from item to item, and its lift lets it go. A "+" entry arms on a tap and
+  // runs on a second. Its "⋯", pin and × act as before; a tap anywhere else or Escape
+  // puts it back. One armed item in the panel (_armedKey), whichever binding armed it.
 
   // Is a tap holding an item armed? (preview-dismiss.js leaves its preview to us.)
-  tapArming() { return this._tapArm.armed; }
+  tapArming() { return !!this._armedKey; }
 
   // The armable item a touch landed on, as { key, el }.
   _armItem(path) {
@@ -1869,6 +1861,7 @@ class WebtmuxSidebar extends LitElement {
     if (n.classList.contains('window-tab') && n.dataset.win) return `w\n${n.dataset.sess || ''}\n${n.dataset.win}`;
     if (n.classList.contains('session-tab') && n.dataset.sname) return `s\n${n.dataset.sname}`;
     if (n.dataset.plus) return `p\n${n.dataset.plus}`;
+    if (n.dataset.add) return `a\n${n.dataset.add}`;
     if (n.classList.contains('buf') && n.dataset.mark) return `m\n${n.dataset.mark}`;
     if (n.classList.contains('buf') && n.dataset.buf) return `b\n${n.dataset.buf}`;
     return '';
@@ -1876,14 +1869,17 @@ class WebtmuxSidebar extends LitElement {
 
   // The element for a key now (a render may have replaced it).
   _armEl(key) {
-    for (const el of this.renderRoot?.querySelectorAll('[data-win], [data-sname], [data-plus], [data-mark], [data-buf]') || []) {
+    for (const el of this.renderRoot?.querySelectorAll('[data-win], [data-sname], [data-plus], [data-add], [data-mark], [data-buf]') || []) {
       if (this._armKeyOf(el) === key) return el;
     }
     return null;
   }
 
-  _onArm(key, el) {
+  _onArm(key, el, from = null) {
     this._armedKey = key;
+    // One armed item in the whole panel: the other bindings forget theirs.
+    if (from !== this._taps) this._taps.forget();
+    for (const e of this._grids.values()) if (e.view !== from) e.view.disarm();
     for (const x of this.renderRoot.querySelectorAll('.armed')) x.classList.remove('armed');
     this._removeGrips();
     el.classList.add('armed');
@@ -1918,6 +1914,19 @@ class WebtmuxSidebar extends LitElement {
     else mgr?.endItemPreview?.();
   }
 
+  // Disarm whatever is armed, in every binding, and end its hover.
+  _disarmAll() {
+    const k = this._armedKey;
+    this._forgetArm();
+    if (k) this._onDisarm(k);
+  }
+
+  // The bindings forget the armed item (its hover is handled by the caller).
+  _forgetArm() {
+    this._taps.forget();
+    for (const e of this._grids.values()) e.view.disarm();
+  }
+
   _onArmConfirm(key, el) {
     this._onDisarmVisual();
     const kind = key.split('\n')[0];
@@ -1937,9 +1946,9 @@ class WebtmuxSidebar extends LitElement {
   // is gone.
   _reapplyArm() {
     const key = this._armedKey;
-    if (!key || !this._tapArm.armed) return;
+    if (!key) return;
     const el = this._armEl(key);
-    if (!el) { this._tapArm.disarm(); return; }
+    if (!el) { this._disarmAll(); return; }
     if (!el.classList.contains('armed')) el.classList.add('armed');
     this._addGrip(el, key.split('\n')[0]);
   }
@@ -1954,9 +1963,9 @@ class WebtmuxSidebar extends LitElement {
     g.setAttribute('aria-label', 'Drag to move');
     bindGrip(g, el, {
       // A tap on the grip is a tap on the armed item: it confirms.
-      tap: () => { const key = this._armedKey; if (!key) return; this._tapArm.disarm(); this._onArmConfirm(key, el); },
+      tap: () => { const key = this._armedKey; if (!key) return; this._forgetArm(); this._onArmConfirm(key, el); },
       start: () => { this._tip.leave(); this._touchDrag = true; },
-      onEnd: () => { this._touchDrag = null; this._tapArm.disarm(); this._removeGrips(); },
+      onEnd: () => { this._touchDrag = null; this._disarmAll(); this._removeGrips(); },
     });
     el.prepend(g);
   }
@@ -1975,6 +1984,7 @@ class WebtmuxSidebar extends LitElement {
     const off = 'tap anywhere else to dismiss';
     if (kind === 'w') return `${name}\n\nPreview — tap to switch${this.full ? ' (and close the list)' : ''}, ${off} · ${more} · drag the dots to move it`;
     if (kind === 's') return `session ${a}\n\nTap to switch to it, ${off} · × and "⋯" act on it · drag the dots to move it`;
+    if (kind === 'a') return name;
     if (kind === 'p') return `${name}\n\nSelect again to open a new window with this command, ${off} · "⋯" to edit`;
     if (kind === 'm') return `${name}\n\nPreview — tap to keep it, ${off} · slide to preview the next · × and "⋯" act on it`;
     return `${name}\n\nPreview — select again to put it on the clipboard, ${off} · × and "⋯" act on it`;
@@ -2098,48 +2108,50 @@ class WebtmuxSidebar extends LitElement {
   //
   // The menu lives on the tmux session (@wt_newcmds), so it is shared by every
   // client, outlives the tab, and can be declared by scripts/stack.sh.
-  renderPlusRow(node) {
+  // The "+" entries are cells of the list's grid, in its "Create New Windows" section
+  // (the section's header is the old row's heading): one per command, then "Add new
+  // start command".
+  _plusEntry(node, i) {
     const menu = this._menu(node.name);
-    return html`
-      <div class="wrow plus-row">
-        <h3 class="plus-head">Create New Windows</h3>
-        <span class="work-gap" aria-hidden="true"></span>
-        ${menu.map((entry, i) => this._editingCmd === this._cmdKey(node.name, i)
-          ? html`
-            <input
-              class="cmd-edit"
-              .value=${entry.cmd}
-              placeholder="command to run in the new window \u2014 empty for a plain shell"
-              @keydown=${(e) => this.onCmdKey(e, node.name, i)}
-              @blur=${(e) => this.commitCmd(e, node.name, i)}
-              @click=${(e) => e.stopPropagation()}
-            >`
-          : html`
-          <button
-            class="window-tab ${this._dropLine(node, node.windows.length) ? 'drop-before' : ''} ${this.readOnly ? '' : 'has-more'}"
-            data-plus=${`${node.name}\n${i}`}
-            title=${describeEntry(entry, node.name)}
-            @click=${() => this.newWindow(node.name, i)}
-            @dblclick=${() => this.startCmdEdit(node.name, i)}
-          >+ ${displayName(entry)}${this.readOnly || menu.length < 2 ? '' : html`<span
-              class="kill"
-              aria-label="Remove this + from ${node.name}"
-              title="Remove this + (does not touch any window)"
-              @click=${(e) => { e.stopPropagation(); this.removeCmd(node.name, i); }}
-            >\u00d7</span>`}${this.readOnly ? '' : this._more(`Actions for + ${displayName(entry)}`, `+ ${displayName(entry)}`, () => [
-              { key: 'edit', label: 'Edit command', run: () => this.startCmdEdit(node.name, i) },
-              menu.length < 2 ? null
-                : { key: 'remove', label: 'Remove this +', note: 'does not touch any window', danger: true, run: () => this.removeCmd(node.name, i) },
-            ])}</button>
-        `)}
-        ${this.readOnly ? '' : html`
-        <button
-          class="window-tab plus-add"
-          title="Add another + to ${node.name}, with its own command"
-          @click=${() => this.addCmd(node.name)}
-        >Add new start command</button>`}
-      </div>
-    `;
+    const entry = menu[i];
+    if (!entry) return nothing;
+    return html`<div class="wrow plus-row">${this._editingCmd === this._cmdKey(node.name, i)
+      ? html`
+        <input
+          class="cmd-edit"
+          .value=${entry.cmd}
+          placeholder="command to run in the new window \u2014 empty for a plain shell"
+          @keydown=${(e) => this.onCmdKey(e, node.name, i)}
+          @blur=${(e) => this.commitCmd(e, node.name, i)}
+          @click=${(e) => e.stopPropagation()}
+        >`
+      : html`
+      <button
+        class="window-tab ${this._dropLine(node, node.windows.length) && i === 0 ? 'drop-before' : ''} ${this.readOnly ? '' : 'has-more'}"
+        data-plus=${`${node.name}\n${i}`}
+        title=${describeEntry(entry, node.name)}
+        @click=${() => this.newWindow(node.name, i)}
+        @dblclick=${() => this.startCmdEdit(node.name, i)}
+      >+ ${displayName(entry)}${this.readOnly || menu.length < 2 ? '' : html`<span
+          class="kill"
+          aria-label="Remove this + from ${node.name}"
+          title="Remove this + (does not touch any window)"
+          @click=${(e) => { e.stopPropagation(); this.removeCmd(node.name, i); }}
+        >\u00d7</span>`}${this.readOnly ? '' : this._more(`Actions for + ${displayName(entry)}`, `+ ${displayName(entry)}`, () => [
+          { key: 'edit', label: 'Edit command', run: () => this.startCmdEdit(node.name, i) },
+          menu.length < 2 ? null
+            : { key: 'remove', label: 'Remove this +', note: 'does not touch any window', danger: true, run: () => this.removeCmd(node.name, i) },
+        ])}</button>`}</div>`;
+  }
+
+  _plusAdd(node) {
+    if (this.readOnly) return nothing;
+    return html`<div class="wrow plus-row"><button
+      class="window-tab plus-add"
+      data-add=${node.name}
+      title="Add another + to ${node.name}, with its own command"
+      @click=${() => this.addCmd(node.name)}
+    >Add new start command</button></div>`;
   }
 
   // This session's menu, from the layout push. menuFor supplies the single plain
@@ -2325,8 +2337,14 @@ class WebtmuxSidebar extends LitElement {
   // `plus` adds the "new window" row — under EVERY session in the tree, each
   // creating its window in the session it sits under (the pane stays where it is;
   // adding a window to a session you are looking at is not a reason to go there).
+  //
+  // The rows are the cells of a paged tile grid (tile-grid-view.js, item 233): `.tgrid`
+  // is stable and lit never fills it; _syncGrids() lays the rows out in it after each
+  // render, drawing each cell with renderWindowRow / the "+" entries. In the tree, the
+  // captures and marks of the session's windows follow its grid.
   renderWindowList(node, { plus = false, indent = false } = {}) {
     const linking = !!this.draggingWindow && this.dragOverSession === node.name;
+    this._gridSpecs.set(node.name, { node, plus });
     return html`
       <div
         class="window-tabs ${indent ? 'tree-wins' : ''} ${linking ? 'link-into' : ''}"
@@ -2334,11 +2352,154 @@ class WebtmuxSidebar extends LitElement {
         @dragover=${(e) => this.onWinListDragOver(e, node)}
         @dragleave=${(e) => this.onWinListDragLeave(e)}
         @drop=${(e) => this.onWinListDrop(e, node)}
-      >
-        ${node.windows.map((win, i) => this.renderWindowRow(win, i, node))}
-        ${plus ? this.renderPlusRow(node) : ''}
-      </div>
+      ><div class="tgrid" data-sess=${node.name}></div></div>
+      ${this._placed ? node.windows.map((win) => this._placedGroup(win, node)) : ''}
     `;
+  }
+
+  // ---- the list grids (tile-grid-view.js) ------------------------------------------
+
+  // After a render: one TileGridView per window list drawn, fed the list that render
+  // drew; a list no longer drawn lets its grid go.
+  _syncGrids() {
+    const seen = new Set();
+    for (const host of this.renderRoot?.querySelectorAll('.window-tabs > .tgrid') || []) {
+      const key = host.dataset.sess || '';
+      const spec = this._gridSpecs.get(key);
+      if (!spec) continue;
+      seen.add(key);
+      let e = this._grids.get(key);
+      if (e && e.host !== host) { e.view.destroy(); e = null; }
+      const fresh = !e;
+      if (fresh) {
+        e = { host, node: spec.node, plus: spec.plus, view: null };
+        this._grids.set(key, e);
+        e.view = new TileGridView(host, GRID_SETTINGS, this._gridAdapter(e));
+      }
+      e.node = spec.node;
+      e.plus = spec.plus;
+      this._sizeGrid(e);
+      e.view.layout();
+      // A list just drawn opens on the page of the row you are on.
+      if (fresh) {
+        const cur = spec.node.windows.find((w) => this._isActiveRow(w));
+        if (cur) e.view.reveal(`w\n${cur.session || ''}\n${cur.id}`, false);
+      }
+    }
+    for (const [k, e] of this._grids) if (!seen.has(k)) { e.view.destroy(); this._grids.delete(k); }
+    this._gridSpecs.clear();
+  }
+
+  // The list's sections: its session's windows, then (with `plus`) the "+" entries.
+  _gridSections(e) {
+    const { node, plus } = e;
+    const out = [{
+      key: node.name, title: node.name,
+      items: node.windows.map((win, i) => ({ id: `w\n${win.session || ''}\n${win.id}`, kind: 'w', win, i })),
+    }];
+    if (plus) {
+      const items = this._menu(node.name).map((entry, i) => ({ id: `p\n${node.name}\n${i}`, kind: 'p', i }));
+      if (!this.readOnly) items.push({ id: `a\n${node.name}`, kind: 'a' });
+      out.push({ key: '+', title: 'Create New Windows', items });
+    }
+    return out;
+  }
+
+  // A grid's height: what its rows need (one page), at most the room from its top to
+  // the bottom of the panel's scrolling box (then it pages, with dots), and never less
+  // than a few rows.
+  _sizeGrid(e) {
+    const host = e.host;
+    // While a name is being edited the list holds still: the keyboard arriving shrinks
+    // the panel, and a re-grid would move the row out from under the field, which the
+    // panel's own scroll keeps in view (_liftRename, _keepRenameInView).
+    if ((this.editingWindow || this._editingCmd) && host.style.height) return;
+    const width = host.getBoundingClientRect().width;
+    if (!(width > 0)) return;
+    const need = listExtent(GRID_SETTINGS, width, this._gridSections(e), { headerH: GRID_SETTINGS.headerH });
+    let sc = null;
+    for (let n = host.parentNode || host.host; n; n = n.parentNode || n.host) {
+      if (n.nodeType !== 1) continue;
+      if (/auto|scroll/.test(getComputedStyle(n).overflowY)) { sc = n; break; }
+    }
+    // The box's VISIBLE height (never more than the window: a box that grows with its
+    // content would otherwise make room for any list), and the list's offset in it.
+    const vh = window.innerHeight || 600;
+    const b = sc ? sc.getBoundingClientRect() : { top: 0, bottom: vh };
+    const view = Math.max(0, Math.min(b.bottom, vh) - Math.max(b.top, 0));
+    const top = host.getBoundingClientRect().top - b.top + (sc ? sc.scrollTop : 0);
+    const room = view - top - 8;
+    const min = Math.min(need, 3 * ROW_H + GRID_SETTINGS.headerH + 32);
+    const h = Math.max(min, Math.min(need, Math.max(room, Math.round(view * 0.6))));
+    const css = `${Math.max(0, Math.round(h))}px`;
+    if (host.style.height !== css) host.style.height = css;
+  }
+
+  _gridAdapter(e) {
+    return {
+      sections: () => this._gridSections(e),
+      render: (item, cell) => {
+        cell.dataset.section = item.kind === 'w' ? e.node.name : '+';
+        litRender(this._gridCell(e, item), cell, { host: this });
+      },
+      renderHeader: (sec, el) => {
+        el.textContent = sec.title || '';
+        el.classList.toggle('plus-head', sec.key === '+');
+        el.classList.toggle('sess-head', sec.key !== '+');
+      },
+      preview: {
+        // The finger's look (a hold, a scrub): the item's hover, as an armed item.
+        enter: (id, how = {}) => { if (how.mouse) return; const el = this._armEl(id); if (el) this._onArm(id, el, e.view); },
+        leave: () => this._disarmAll(),
+        cancel: () => this._disarmAll(),
+      },
+      select: (id) => this._gridConfirm(id),
+      confirm: (id) => this._gridConfirm(id),
+      disarm: () => { const k = this._armedKey; this._forgetArm(); if (k) this._onDisarm(k); },
+      ignorePress: (ev) => (ev.composedPath?.() || []).some((n) => n?.classList?.contains('wt-grip') || /^(INPUT|TEXTAREA)$/.test(n?.tagName || '')),
+      controlPress: (ev) => isRowControl(ev.composedPath?.() || []),
+      outsideRoot: () => this.renderRoot,
+      outsideKeeps: (path) => inItemMenu(path),
+      keysOn: () => this._gridKeysOn(e),
+      // A re-grid (the keyboard arriving shrinks the panel) keeps the row being renamed in
+      // view, else the armed one, else the one you are on.
+      anchor: () => {
+        const row = (pred) => e.node.windows.find(pred);
+        const w = (this.editingWindow && row((x) => x.id === this.editingWindow)) || row((x) => this._isActiveRow(x));
+        const armed = this._armedKey && e.view.pages.some((p) => p.items.some((it) => it.id === this._armedKey)) ? this._armedKey : '';
+        if (this.editingWindow && w) return `w\n${w.session || ''}\n${w.id}`;
+        return armed || (w ? `w\n${w.session || ''}\n${w.id}` : '');
+      },
+    };
+  }
+
+  // A tap on a row (or Enter on the cursor's, a second tap on an armed "+"): what a click
+  // on it always did.
+  _gridConfirm(id) {
+    const el = this._armEl(id);
+    this._forgetArm();
+    if (!el) { const k = this._armedKey; if (k) this._onDisarm(k); return; }
+    this._onArmConfirm(id, el);
+  }
+
+  // The grid's keys (arrows walk the rows across pages, PageUp/PageDown, Enter) are taken
+  // on the window while the list fills a panel (the region, full screen) and nothing in
+  // the panel holds the focus (the panel's own keys then: onKeyDown). One grid: the one of
+  // the session this view shows, else the first.
+  _gridKeysOn(e) {
+    if (this.collapsed || !(this.region || this.full)) return false;
+    if (this.shadowRoot?.activeElement) return false;
+    const m = this.unit?.manager;
+    if (m?.expose?.open || m?.lastUsedPanel?.active) return false;
+    const own = this._grids.get(this._ownSession());
+    return e === (own || this._grids.values().next().value);
+  }
+
+  // One cell of a list grid.
+  _gridCell(e, item) {
+    if (item.kind === 'w') return this.renderWindowRow(item.win, item.i, e.node);
+    if (item.kind === 'p') return this._plusEntry(e.node, item.i);
+    return this._plusAdd(e.node);
   }
 
   // One window row: the stoplight dot + the tab (or the inline rename input). `win`
@@ -2375,7 +2536,7 @@ class WebtmuxSidebar extends LitElement {
           class="window-tab has-kill has-pin has-more ${this._isActiveRow(win) ? 'active' : ''} ${elsewhere ? 'elsewhere' : ''} ${this._isDraggingRow(win) ? 'dragging' : ''} ${this._dropLine(node, i) ? 'drop-before' : ''} ${this._isPaneRow(win) ? 'wt-preview-glow' : (!this._isActiveRow(win) && this._isPreviewRow(win) ? (this.previewSource === SOURCE.SIDEBAR ? 'previewing' : 'wt-preview-glow') : '')} ${alertClass(this._alert(win))}"
           draggable="true"
           @mouseenter=${(e) => { if (pointerOrigin.hoverAllowed(e)) this.previewWindowRow(win.id, win.session); }}
-          @mouseleave=${() => { if (!this._tapArm.armed) this.endPreview(); }}
+          @mouseleave=${() => { if (!this._armedKey) this.endPreview(); }}
           @click=${() => this.selectWindow(win.id, win.session)}
           @dblclick=${() => this.startRename(win.id)}
           @dragstart=${(e) => this.onDragStart(e, win.id, win.session)}
@@ -2404,14 +2565,13 @@ class WebtmuxSidebar extends LitElement {
           <span class="killbar-label">${killing.label} — killing…</span>
         </span>` : ''}
       </div>
-      ${this._placedGroup(win, node)}
     `;
   }
 
   // In the tree: the window's captures and marks, beneath its row.
   _placedGroup(win, node) {
     const g = this._placed?.get(rowKeyOf(win.id, win.session || node.name));
-    return g ? this._copy.renderTreeGroup(g) : '';
+    return g ? this._copy.renderTreeGroup(g, { win: win.id, sess: win.session || node.name }) : '';
   }
 
   // What the user has typed, shown for as long as it is narrowing the list — in
@@ -2523,6 +2683,8 @@ class WebtmuxSidebar extends LitElement {
   onWinListDragOver(e, node) {
     if (!this.draggingWindow) return;                 // only during a window drag
     e.preventDefault();
+    // Held at either end of a paged list: one page per entry (tile-grid-view.js dragEdge).
+    this._grids.get(node.name)?.view.dragEdge(e.clientX, e.clientY);
     if (this._dragIsForeign(node)) {
       // Not this session's window — dropping it here links it in. Same highlight
       // and same dropEffect as its session tab, because it is the same action.
@@ -2591,7 +2753,9 @@ class WebtmuxSidebar extends LitElement {
   // over or above — and below every row of the column is the end of the list.
   _dropIndexAt(y, container, x) {
     const scope = container || this.renderRoot;
-    const rows = [...scope.querySelectorAll('.window-tab[data-widx]')];
+    // In reading order (a grid's cells are not in it: they keep their DOM place).
+    const rows = [...scope.querySelectorAll('.window-tab[data-widx]')]
+      .sort((a, b) => Number(a.dataset.widx) - Number(b.dataset.widx));
     const left = (el) => Math.round((el.parentElement || el).getBoundingClientRect().left);
     let col = null;
     if (Number.isFinite(x) && rows.length) {
@@ -2614,6 +2778,7 @@ class WebtmuxSidebar extends LitElement {
   }
 
   onDragEnd() {
+    for (const e of this._grids.values()) e.view.dragEnd();
     this.draggingWindow = '';
     this.draggingWindowSession = '';
     this.dropIndex = -1;
@@ -3327,8 +3492,19 @@ class WebtmuxSidebar extends LitElement {
       if (!el || this._revealRow !== id) return;
       this._revealRow = '';
       this._revealSess = '';
-      try { el.scrollIntoView({ block: 'nearest' }); } catch (e) { /* cosmetic only */ }
+      this._showRow(el);
     });
+  }
+
+  // Bring a row into view: in a list grid, turn to its page and bring the grid in view;
+  // anything else scrolls itself into view (nearest edge).
+  // The page turns at once, so the cell is in its grid's view when the panel's own scroll
+  // brings it in (reveal-in-view.js: the nearest edge, no move when it shows already).
+  _showRow(el, { smooth = false } = {}) {
+    const cell = el?.closest?.('.tg-cell');
+    const e = cell && [...this._grids.values()].find((g) => g.host.contains(cell));
+    if (e) e.view.reveal(cell.dataset.id, false);
+    revealInView(e ? cell : el, { smooth });
   }
 
   // The terminal in front changed by anything but a tap here (swipe arrows, a chord, a
@@ -3339,7 +3515,7 @@ class WebtmuxSidebar extends LitElement {
     if (this.section === 'marks') { this._copy.revealCurrent(); return; }
     this.updateComplete.then(() => {
       const row = this.renderRoot?.querySelector('.window-tab.active');
-      if (row) revealInView(row);
+      if (row) this._showRow(row, { smooth: true });
     });
   }
 
@@ -3357,7 +3533,7 @@ class WebtmuxSidebar extends LitElement {
       || rr.querySelector(`.window-tab[data-win="${id}"]`)
       || (sess && this._isCollapsed(sess) ? this._sessionHeaderEl(sess) : null);
     if (!row) return;
-    try { row.scrollIntoView({ block: 'nearest' }); } catch (e) { /* cosmetic only */ }
+    this._showRow(row);
   }
 
   // The tree's header button for a session, or null (default view / not rendered).
@@ -3534,6 +3710,8 @@ class WebtmuxSidebar extends LitElement {
     let box = null;
     for (let n = el.parentNode; n; n = n.parentNode || n.host) {
       if (n.nodeType !== 1) continue;
+      // A list grid's pages are not the box to lift in: the panel's own scroll is.
+      if (n.classList?.contains('tg-scroller')) continue;
       const oy = getComputedStyle(n).overflowY;
       if (oy === 'auto' || oy === 'scroll') { box = n; break; }
     }

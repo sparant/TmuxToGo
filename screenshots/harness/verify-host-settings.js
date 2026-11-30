@@ -227,8 +227,14 @@ const exposeView = (page) => page.evaluate(() => {
   const hr = head?.getBoundingClientRect();
   const vis = (el) => !!el && el.getBoundingClientRect().width > 0;
   const tiles = [...(sr?.querySelectorAll('.tile') || [])].filter(vis);
-  const top0 = tiles[0]?.offsetTop;
-  const perRow = tiles.filter((t) => t.offsetTop === top0).length;
+  // Per row on the shown page of the tile grid: cells are placed absolutely, so rows are read
+  // from the cells' rectangles (reading order, data-at), only the page in view.
+  const sc = sr?.querySelector('.grid .tg-scroller')?.getBoundingClientRect();
+  const box = (t) => (t.closest('.tg-cell') || t).getBoundingClientRect();
+  const shown = tiles.filter((t) => { const b = box(t); return !sc || (b.left >= sc.left - 1 && b.right <= sc.right + 1 && b.top >= sc.top - 1 && b.bottom <= sc.bottom + 1); })
+    .sort((a, b) => Number(a.dataset.at) - Number(b.dataset.at));
+  const top0 = shown[0] ? Math.round(box(shown[0]).top) : 0;
+  const perRow = shown.filter((t) => Math.abs(Math.round(box(t).top) - top0) <= 1).length;
   const labels = [...(sr?.querySelectorAll('.head .sort .lbl') || [])].filter(vis).map((l) => l.textContent.trim());
   const chip = sr?.querySelector('.show-chip');
   const field = sr?.querySelector('.filter-field');

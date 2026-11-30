@@ -1,6 +1,6 @@
 // Verification driver: a hold on a Pinned tile's BODY scrubs (never turns into the
-// platform's drag-and-drop; only the grip drags), and Exposé's scrub scrolls its grid
-// at the edge (hold-scrub.js edgeScroll). Real touches through Chrome's input pipeline
+// platform's drag-and-drop; only the grip drags), and Exposé's scrub turns its page
+// at the edge (the tile grid's edge step). Real touches through Chrome's input pipeline
 // (CDP Input.dispatchTouchEvent). Run exactly like run.sh does, with
 // DRIVER=verify-pinned-expose-scrub.js.
 //
@@ -9,12 +9,12 @@
 //        region previews B, then C; no dragstart fired, the tile was not draggable while
 //        the finger was down (and is again after); lifting switches nothing;
 //     2. a drag from the GRIP still reorders the bar (A ends up after C).
-//   expose (panel region, ten more windows so the grid scrolls):
-//     3. hold on a tile in the bottom visible row, slide to the grid's bottom edge and
-//        keep the finger there: the grid scrolls and a tile that was below the fold is
-//        the one previewed; lifting picks nothing.
+//   expose (panel region, ten more windows so it has more than one page):
+//     3. hold on the last tile of the shown page, slide to the end of the flow and keep
+//        the finger there: exactly one page turns (the tile grid's edge step) and a tile
+//        of the next page is the one previewed; lifting picks nothing.
 // BREAK=drag serves pip-overlay.js with the tile left draggable during a touch (step 1
-// must fail); BREAK=edge serves expose-overlay.js with no edge scroll (step 3 fails).
+// must fail); BREAK=edge serves tile-grid-view.js with no edge step (step 3 fails).
 const { chromium } = require('playwright');
 const { execFileSync } = require('child_process');
 
@@ -37,7 +37,7 @@ const fakeHost = (profile) => {
 };
 const BREAKS = {
   drag: ['/js/components/pip-overlay.js', [['if (dragTile) dragTile.draggable = false;', '']]],
-  edge: ['/js/components/expose-overlay.js', [['if (!s.stopScroll && s.g.axis === \'y\') {', 'if (false) {']]],
+  edge: ['/js/tile-grid-view.js', [['if (!p || p.paging || !p.g.edgeAxis) return;', 'return;']]],
 };
 async function newPage(browser, opts, profile, errors) {
   const ctx = await browser.newContext({ httpCredentials: { username: 'wt', password: 'wt' }, ...opts });
@@ -148,6 +148,9 @@ async function gripDrag(page, ctx, ids) {
 }
 
 // ---- expose ----
+// Exposé is pages of the shared tile grid (tile-grid-view.js): a finger held at the end of the
+// flow turns ONE page (the item-222 rule, tile-grid.js EdgeStep), and the tile under it on the
+// new page is the one previewed.
 async function exposePart(browser, errors) {
   for (let i = 0; i < 10; i++) { try { tmux('new-window', '-d', '-t', 'dev:', '-n', `edge${i}`); } catch (e) { /* ignore */ } }
   const profile = { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'sidebar'], hostInput: true,
@@ -157,43 +160,50 @@ async function exposePart(browser, errors) {
   const cdp = await ctx.newCDPSession(page);
   await page.evaluate(() => window.webtmuxHost?.command('showPanel', 'expose'));
   await sleep(2500);
-  const info = await page.evaluate(() => {
-    const ex = window.splitManager.expose, g = ex.shadowRoot.querySelector('.grid');
-    const gr = g.getBoundingClientRect();
-    const home = window.splitManager.focusedUnit.layout.activeWindowId;
-    const tiles = [...g.querySelectorAll('.tile')].filter((t) => t.dataset.window.startsWith('@'));
-    const wholly = (t) => { const r = t.getBoundingClientRect(); return r.top >= gr.top - 1 && r.bottom <= gr.bottom + 1; };
-    return { region: ex.region, compact: ex.hasAttribute('compact-tiles'), scrolls: g.scrollHeight - g.clientHeight, top: g.scrollTop,
-      bottom: gr.bottom, left: gr.left, right: gr.right, n: tiles.length, home,
-      visible: tiles.filter(wholly).map((t) => t.dataset.window) };
+  const read = () => page.evaluate(() => {
+    const m = window.splitManager, ex = m.expose, host = ex.shadowRoot.querySelector('.grid .tg-host');
+    const sc = host?.querySelector('.tg-scroller');
+    if (!sc) return { ok: false };
+    const ax = host.dataset.flow === 'x' ? 'x' : 'y';
+    const gr = sc.getBoundingClientRect();
+    const extent = ax === 'x' ? sc.clientWidth : sc.clientHeight;
+    const pos = ax === 'x' ? sc.scrollLeft : sc.scrollTop;
+    const tiles = [...sc.querySelectorAll('.tg-cell .tile')].filter((t) => t.dataset.window.startsWith('@'));
+    const wholly = (t) => { const r = t.getBoundingClientRect(); return r.top >= gr.top - 1 && r.bottom <= gr.bottom + 1 && r.left >= gr.left - 1 && r.right <= gr.right + 1; };
+    return { ok: true, region: ex.region, compact: ex.hasAttribute('compact-tiles'), axis: ax, extent, pos,
+      pages: Math.round((ax === 'x' ? sc.scrollWidth : sc.scrollHeight) / Math.max(1, extent)),
+      box: { left: gr.left, top: gr.top, right: gr.right, bottom: gr.bottom }, n: tiles.length,
+      home: m.focusedUnit.layout.activeWindowId,
+      visible: tiles.filter(wholly).map((t) => t.dataset.window),
+      previewing: m.hover._active?.windowId || m.hover.windowId || '',
+      ringed: [...sc.querySelectorAll('.tg-over > .tile')].map((t) => t.dataset.window) };
   });
-  check('expose: in the panel region, compact tiles, and the grid scrolls', info.region && info.compact && info.scrolls > 20, JSON.stringify(info));
+  const info = await read();
+  check('expose: in the panel region, compact tiles, and more than one page', info.ok && info.region && info.compact && info.pages >= 2 && info.pos === 0, JSON.stringify(info));
+  if (!info.ok) { await ctx.close(); return; }
+  // The tile last on the shown page; the finger slides from it to the end of the flow.
   const startTile = await page.evaluate((vis) => {
-    const g = window.splitManager.expose.shadowRoot.querySelector('.grid');
-    const tiles = vis.map((id) => g.querySelector(`.tile[data-window="${id}"]`));
-    const last = tiles[tiles.length - 1];
-    const r = last.getBoundingClientRect();
-    return { id: last.dataset.window, x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+    const sc = window.splitManager.expose.shadowRoot.querySelector('.grid .tg-scroller');
+    const t = sc.querySelector(`.tile[data-window="${vis[vis.length - 1]}"]`);
+    const r = t.getBoundingClientRect();
+    return { id: t.dataset.window, x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
   }, info.visible);
+  const end = info.axis === 'x' ? { x: Math.round(info.box.right - 6), y: startTile.y } : { x: startTile.x, y: Math.round(info.box.bottom - 6) };
   await down(cdp, startTile);
   await sleep(600);
-  await slide(cdp, startTile, { x: startTile.x, y: info.bottom - 10 }, 8);
+  await slide(cdp, startTile, end, 8);
   // Keep the finger there, noting every window previewed (or ringed) on the way.
   const seen = new Set();
   let s = null;
   for (let i = 0; i < 25; i++) {
-    s = await page.evaluate(() => {
-      const m = window.splitManager, g = m.expose.shadowRoot.querySelector('.grid');
-      return { top: g.scrollTop, previewing: m.hover._active?.windowId || m.hover.windowId || '',
-        ringed: [...g.querySelectorAll('.tile.scrub-over')].map((t) => t.dataset.window) };
-    });
+    s = await read();
     if (s.previewing) seen.add(s.previewing);
     for (const r of s.ringed) seen.add(r);
     await sleep(100);
   }
   s.seen = [...seen];
-  check('expose: finger held at the bottom edge — the grid scrolled', s.top > info.top + 20, JSON.stringify({ s, info: info.top }));
-  check('expose: …and a tile that was below the fold is the one previewed', s.seen.some((id) => !info.visible.includes(id)), JSON.stringify({ s, visible: info.visible }));
+  check('expose: finger held at the end of the flow — exactly one page turned (no continuous scroll)', Math.abs(s.pos - info.extent) <= 2, JSON.stringify({ pos: s.pos, extent: info.extent, axis: info.axis }));
+  check('expose: …and a tile from the next page is the one previewed', s.seen.some((id) => !info.visible.includes(id)), JSON.stringify({ seen: s.seen, visible: info.visible }));
   await up(cdp);
   await sleep(1200);
   const e = await page.evaluate(() => ({ win: window.splitManager.focusedUnit.layout.activeWindowId, held: !!window.splitManager.hover.activeUnit }));

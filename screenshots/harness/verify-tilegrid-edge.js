@@ -1,0 +1,53 @@
+// Verification driver (item 233, phase 3): EDGE PAN — a hold-and-slide into the flow end's zone
+// turns exactly one page, staying in the zone steps no more (no timer), leaving and re-entering
+// steps again, the leading zone steps back, none past the last page. Both axes (the poses make
+// panels tall and wide). Real CDP touches. BREAK=noscroll stops the scroller. PENDING:
+// tilegrid-pending.js. Run like run.sh does, DRIVER=verify-tilegrid-edge.js.
+const { runSurfaces, report, sleep, centre, HOLD } = require('./tilegrid-surfaces.js');
+
+runSurfaces('edge', async (h, S, ctx) => {
+  let r = await h.readUntil(S, (x) => x.tiles.length >= 6, 5000);
+  const pages = r.pages;
+  report(S.id, 'three-pages', pages >= 3 && !!r.axis, `pages ${pages}, axis ${r.axis}`);
+  if (!r.axis || pages < 2) return;
+  const ax = r.axis;
+  const B = r.box;
+  const along = (p, v) => (ax === 'x' ? { x: v, y: p.y } : { x: p.x, y: v });
+  const lo = (ax === 'x' ? B.x : B.y), len = (ax === 'x' ? B.w : B.h);
+  const Zend = lo + len - 6, Zstart = lo + 6, Zmid = lo + len / 2;
+  const pick = async () => { const x = await h.readUntil(S, (y) => y.tiles.some((t) => t.vis), 2500); const t = x.tiles && x.tiles.filter((y) => y.vis)[0]; return t ? centre(t) : null; };
+  const pg = async () => h.settle(S, 3000);
+
+  await h.goPage(S, 0);
+  const p0 = await pick();
+  if (!p0) { report(S.id, 'zone-entry-one-page', false, 'no tile on page 1'); return; }
+  await h.down(p0); await sleep(HOLD);
+  await h.slide(p0, along(p0, Zend), 10, 30);
+  let x = await pg();
+  report(S.id, 'zone-entry-one-page', x.page === 1 && x.aligned, `page ${x.page}, aligned ${x.aligned}, scroll ${x.scroll}/${x.extent}`);
+  const keep = x.scroll;
+  await sleep(1000);
+  x = await h.read(S);
+  report(S.id, 'staying-steps-no-more', x.scroll === keep, `scroll ${keep} → ${x.scroll}`);
+  const here = { x: ax === 'x' ? Zend : p0.x, y: ax === 'y' ? Zend : p0.y };
+  await h.slide(here, along(here, Zmid), 6, 30);
+  await h.slide(along(here, Zmid), along(here, Zend), 6, 30);
+  x = await pg();
+  report(S.id, 'reentry-steps-again', x.page === 2 && x.aligned, `page ${x.page}, aligned ${x.aligned}`);
+  await h.slide(here, along(here, Zmid), 6, 30);
+  await h.slide(along(here, Zmid), along(here, Zstart), 6, 30);
+  x = await pg();
+  report(S.id, 'leading-zone-steps-back', x.page === 1 && x.aligned, `page ${x.page}, aligned ${x.aligned}`);
+  await h.up();
+  await h.dismiss();
+
+  await h.goPage(S, pages - 1);
+  const p1 = await pick();
+  if (!p1) { report(S.id, 'none-past-the-end', false, 'no tile on the last page'); return; }
+  await h.down(p1); await sleep(HOLD);
+  await h.slide(p1, along(p1, Zend), 10, 30);
+  x = await pg();
+  report(S.id, 'none-past-the-end', x.page === pages - 1 && x.aligned, `page ${x.page} of ${pages}, aligned ${x.aligned}`);
+  await h.up();
+  await h.dismiss();
+});

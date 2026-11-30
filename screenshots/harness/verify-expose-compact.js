@@ -174,24 +174,36 @@ const view = (page) => page.evaluate(() => {
   const R = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), b: Math.round(r.bottom), r: Math.round(r.right) }; };
   const vis = (el) => !!el && el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0 && getComputedStyle(el).visibility !== 'hidden';
   const head = sr?.querySelector('.head');
-  const grid = sr?.querySelector('.grid');
+  // The tiles are pages of the shared tile grid (tile-grid-view.js): the "grid" measured is
+  // the page (the grid's scroller), the tiles those on the shown page.
+  const grid = sr?.querySelector('.grid .tg-scroller') || sr?.querySelector('.grid');
   const gr = R(grid);
-  const tiles = [...(sr?.querySelectorAll('.grid .tile') || [])].filter(vis);
-  const top0 = tiles[0]?.offsetTop;
-  const perRow = tiles.filter((t) => t.offsetTop === top0).length;
+  // Placed by its cell: the full view's cursor tile is drawn lifted and scaled a little.
+  const box = (t) => (t.closest('.tg-cell') || t).getBoundingClientRect();
+  const onPage = (t) => { const r = box(t); return !gr || (r.left >= gr.x - 1 && r.right <= gr.r + 1 && r.top >= gr.y - 1 && r.bottom <= gr.b + 1); };
+  const top = (t) => Math.round(box(t).top);
+  // In reading order (data-at): the grid keeps a tile's cell across a reorder, so the DOM
+  // order is not the order drawn.
+  const tiles = [...(sr?.querySelectorAll('.grid .tile') || [])].filter(vis).filter(onPage)
+    .sort((a, b) => Number(a.dataset.at) - Number(b.dataset.at));
+  const top0 = tiles[0] ? top(tiles[0]) : 0;
+  const perRow = tiles.filter((t) => Math.abs(top(t) - top0) <= 1).length;
   // Layout size (offsetHeight): the cursor tile is drawn scaled up a little.
   const tileH = tiles[0] ? tiles[0].offsetHeight : 0;
   const tileW = tiles[0] ? tiles[0].offsetWidth : 0;
-  // The tile area visible without scrolling (each tile clipped to the grid's box).
+  // The tile area visible without paging (each tile clipped to the page's box).
   let area = 0;
   if (gr) for (const t of tiles) {
-    const r = t.getBoundingClientRect();
+    const r = box(t);
     const h = Math.max(0, Math.min(r.bottom, gr.b) - Math.max(r.top, gr.y));
-    area += h * r.width;
+    const w = Math.max(0, Math.min(r.right, gr.r) - Math.max(r.left, gr.x));
+    area += h * w;
   }
-  const sec0 = sr?.querySelector('.grid > .qgroup .qgrid');
-  const headH0 = sec0 ? Math.round(sec0.getBoundingClientRect().top - sec0.parentElement.getBoundingClientRect().top) : 0;
-  const fullRows = gr ? new Set(tiles.filter((t) => t.getBoundingClientRect().bottom <= gr.b + 1).map((t) => t.offsetTop)).size : 0;
+  // The page's room that is not rows of tiles: the band above the first row (the page's
+  // pad, and a section's header with sections) and the pad under the last row.
+  const PAD = 8;
+  const headH0 = tiles[0] && gr ? top0 - gr.y + PAD : 0;
+  const fullRows = gr ? new Set(tiles.filter((t) => box(t).bottom <= gr.b + 1).map(top)).size : 0;
   const headKids = head ? [...head.children].filter(vis).map((c) => c.className || c.tagName.toLowerCase()) : [];
   const headAll = head ? [...head.children].map((c) => c.className) : [];
   const sheet = sr?.querySelector('.sheet');
@@ -199,7 +211,8 @@ const view = (page) => page.evaluate(() => {
   const tip = sr?.querySelector('.wt-tip');
   return {
     open: !!ex?.open, region: !!ex?.region, density: ex?.density, layout: ex?.getAttribute('layout') || null, compact: !!head?.classList.contains('compact'),
-    head: R(head), backdrop: R(sr?.querySelector('.backdrop')), grid: gr, headKids, headAll,
+    // area0: the whole tile area (the pages and their dots), under the header.
+    head: R(head), backdrop: R(sr?.querySelector('.backdrop')), grid: gr, area0: R(sr?.querySelector('.grid')), headKids, headAll,
     labels: [...(sr?.querySelectorAll('.head .sort .lbl') || [])].filter(vis).map((l) => l.textContent.trim()),
     keyHint: [...(sr?.querySelectorAll('.head kbd') || [])].some(vis),
     field: vis(sr?.querySelector('.head .filter-field')), opts: vis(opts), optsRect: R(opts),
@@ -208,8 +221,8 @@ const view = (page) => page.evaluate(() => {
     sheet: vis(sheet), sheetRect: R(sheet),
     sheetLabels: [...(sheet?.querySelectorAll('.sort .lbl') || [])].map((l) => l.textContent.trim()),
     tiles: tiles.length, perRow, tileH, tileW, area: Math.round(area), fullRows, headH0,
-    keys: tiles.map((t) => t.dataset.key),
-    autoRows: grid?.style.gridAutoRows || '',
+    // Every tile (on any page), in reading order.
+    keys: [...(sr?.querySelectorAll('.grid .tile') || [])].sort((a, b) => Number(a.dataset.at) - Number(b.dataset.at)).map((t) => t.dataset.key),
     query: ex?._query ?? null,
     tip: !!tip && tip.classList.contains('show') && getComputedStyle(tip).opacity !== '0' && getComputedStyle(tip).display !== 'none',
   };
@@ -267,8 +280,8 @@ async function regionPart(browser, errors) {
     onlyFieldAndButton(v) && v.field && v.opts, JSON.stringify({ kids: v.headKids, labels: v.labels, keyHint: v.keyHint }));
   check(`${label}: the button is named "Exposé options", id and part expose-options`,
     v.optsName === 'Exposé options' && v.optsId === 'expose-options' && v.optsPart === 'expose-options', JSON.stringify([v.optsName, v.optsId, v.optsPart]));
-  check(`${label}: ${v.layout} rows of tiles fill the grid (tile ${v.tileW}×${v.tileH}, grid ${v.grid?.h}px, rows ${v.autoRows})`,
-    rowsFill(v) && v.grid.b >= reg.b - 12, JSON.stringify({ tileH: v.tileH, grid: v.grid, reg }));
+  check(`${label}: ${v.layout} rows of tiles fill the grid (tile ${v.tileW}×${v.tileH}, page ${v.grid?.h}px)`,
+    rowsFill(v) && v.area0.b >= reg.b - 12, JSON.stringify({ tileH: v.tileH, headH0: v.headH0, perRow: v.perRow, grid: v.grid, area0: v.area0, reg }));
   check(`${label}: 3×3 (adaptive) in this wide half lays out 3 columns × 2 rows (layout ${v.layout}, ${v.perRow} per row)`,
     v.density === 3 && v.layout === '3x2' && v.perRow === 3 && rowsFill(v), JSON.stringify({ density: v.density, layout: v.layout, perRow: v.perRow }));
   const before = await fullHeaderView(page);
@@ -314,10 +327,10 @@ async function regionPart(browser, errors) {
       // From 3×3 (adaptive), which is 3x2 in this wide half: 2 rows either way, so
       // the tiles get wider, not taller.
       check(`${label}: Grid 2×2 in the sheet: 2 tiles per row, wider (${v0.tileW}→${v1.tileW}px), rows still fill the grid, sheet still open`,
-        v0.perRow === 3 && v1.perRow === 2 && v1.tileW > v0.tileW && v1.tileH >= v0.tileH && rowsFill(v1) && v1.sheet, JSON.stringify({ v0: [v0.perRow, v0.tileH], v1: [v1.perRow, v1.tileH, v1.autoRows], sheet: v1.sheet }));
+        v0.perRow === 3 && v1.perRow === 2 && v1.tileW > v0.tileW && v1.tileH >= v0.tileH && rowsFill(v1) && v1.sheet, JSON.stringify({ v0: [v0.perRow, v0.tileH], v1: [v1.perRow, v1.tileH], sheet: v1.sheet }));
     } else {
       check(`${label}: Sort in the sheet rebuilds the tiles behind the open sheet (${JSON.stringify(v0.keys.slice(0, 3))} → ${JSON.stringify(v1.keys.slice(0, 3))})`,
-        rebuilds >= 1 && v1.sheet && v1.tiles === v0.tiles, JSON.stringify({ rebuilds, sheet: v1.sheet }));
+        rebuilds >= 1 && v1.sheet && v1.keys.length === v0.keys.length, JSON.stringify({ rebuilds, sheet: v1.sheet, n: [v0.keys.length, v1.keys.length] }));
     }
     await cmd(page, 'setSetting', { id, value: reset });
     await sleep(400);
@@ -360,8 +373,10 @@ async function regionPart(browser, errors) {
   const target = await page.evaluate(() => {
     const sr = window.splitManager.expose.shadowRoot;
     const sh = sr.querySelector('.sheet').getBoundingClientRect();
+    const g = (sr.querySelector('.grid .tg-scroller') || sr.querySelector('.grid')).getBoundingClientRect();
     for (const t of sr.querySelectorAll('.grid .tile')) {
       const r = t.getBoundingClientRect();
+      if (r.left < g.left - 1 || r.right > g.right + 1) continue;   // another page of the tile grid
       const x = r.left + 10, y = r.top + 10;
       if (r.height > 20 && (x < sh.left || x > sh.right || y > sh.bottom)) return { x, y };
     }
@@ -541,7 +556,10 @@ async function cameraPart(browser, errors) {
       const sr = window.splitManager.expose.shadowRoot;
       const R = (el) => { const b = el.getBoundingClientRect(); return { x: b.left, y: b.top, width: b.width, height: b.height, what: el.className || el.tagName }; };
       const head = [...sr.querySelectorAll('.head > *')].filter((e) => e.getBoundingClientRect().width > 0).map(R);
-      const tiles = [...sr.querySelectorAll('.grid .tile')].filter((e) => e.getBoundingClientRect().width > 0);
+      // The tiles on the shown page of the tile grid (the next page sits beside it).
+      const g = (sr.querySelector('.grid .tg-scroller') || sr.querySelector('.grid')).getBoundingClientRect();
+      const onPage = (e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.left >= g.left - 1 && b.right <= g.right + 1 && b.top >= g.top - 1 && b.bottom <= g.bottom + 1; };
+      const tiles = [...sr.querySelectorAll('.grid .tile')].filter(onPage);
       const top0 = tiles[0]?.getBoundingClientRect().top;
       const row = tiles.filter((t) => Math.abs(t.getBoundingClientRect().top - top0) < 1).map(R);
       return { head, row, open: window.splitManager.expose.open };
@@ -594,7 +612,7 @@ async function phonePart(browser, errors) {
   const before = await fullHeaderView(page);
   check(`${label}: taller tiles and more tile area than the full header (header ${before.head?.h}→${v.head?.h}px, tile height ${before.tileH}→${v.tileH}px, visible tile area ${before.area}→${v.area}px², whole rows ${before.fullRows}→${v.fullRows})`,
     v.area > before.area && v.head.h < before.head.h && v.fullRows >= before.fullRows,
-    JSON.stringify({ before: [before.head?.h, before.tileH, before.area, before.fullRows], after: [v.head?.h, v.tileH, v.area, v.fullRows] }));
+    JSON.stringify({ before: [before.head?.h, before.tileH, before.area, before.fullRows, before.layout, before.grid], after: [v.head?.h, v.tileH, v.area, v.fullRows, v.layout, v.grid] }));
   await page.locator('webtmux-expose .opts').tap();
   await sleep(500);
   const s = await view(page);
@@ -643,7 +661,7 @@ async function deskPart(browser, errors) {
   check(`${label}: … with the same parts as before: title, count, type hint, key hints, spacer, Show, Search, Grid, Sort`,
     JSON.stringify(v.headAll) === JSON.stringify(['title', '', 'typehint', '', 'spacer', 'sort', 'sort', 'sort', 'sort'])
     && JSON.stringify(v.labels) === JSON.stringify(['Show', 'Search', 'Grid', 'Sort']) && v.keyHint, JSON.stringify(v.headAll));
-  check(`${label}: tile rows from the CSS as before (no measured rows)`, v.autoRows === '', v.autoRows);
+  check(`${label}: the full header's tiles are pages of the tile grid too: ${v.layout} rows fill the page (tile ${v.tileW}×${v.tileH})`, rowsFill(v), JSON.stringify({ tileH: v.tileH, grid: v.grid, headH0: v.headH0 }));
   check(`${label}: over the whole window 3×3 stays 3×3 (layout ${v.layout}, ${v.perRow} per row)`,
     v.layout === '3x3' && v.perRow === 3, JSON.stringify({ layout: v.layout, perRow: v.perRow }));
   if (process.env.EXPOSE_BASELINE) {
@@ -724,7 +742,8 @@ const state = (page) => page.evaluate(() => {
     previewing: m.hover._active?.windowId || '', target: m.hover.windowId, source: m.hover.source,
     held: !!m.hover.activeUnit && m.hover.activeUnit === u,
     win: u.layout?.activeWindowId || '', sess: u.layout?.sessionName || '',
-    ringed: [...m.expose.shadowRoot.querySelectorAll('.grid .tile.scrub-over')].map((t) => t.dataset.window),
+    // The tile under a scrubbing finger: its tile-grid cell is .tg-over.
+    ringed: [...m.expose.shadowRoot.querySelectorAll('.grid .tg-over > .tile')].map((t) => t.dataset.window),
     picks: window.__picks || 0,
   };
 });
@@ -735,9 +754,12 @@ async function waitState(page, pred, ms = 5000) {
   return s;
 }
 const exTileAt = (page, id) => page.evaluate((id) => {
-  const t = window.splitManager.expose.shadowRoot.querySelector(`.grid .tile[data-window="${id}"]`);
+  const ex = window.splitManager.expose;
+  const t = ex.shadowRoot.querySelector(`.grid .tile[data-window="${id}"]`);
   if (!t) return null;
-  t.scrollIntoView({ block: 'nearest' });
+  // Turn to the tile's page of the tile grid (at once: no smooth scroll to wait for).
+  const pg = t.closest('.tg-cell')?.dataset.page;
+  if (pg != null && ex._view) ex._view.goPage(Number(pg), false);
   const r = t.getBoundingClientRect();
   return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
 }, id);
@@ -750,12 +772,13 @@ const countPicks = (page) => page.evaluate(() => {
   m.__picksWrapped = true;
 });
 // Windows the focused view is not showing, by name where there is one.
-// visible: only tiles wholly inside the grid's box without scrolling, so a scrub across
-// them never scrolls the grid under the finger (3×3 (adaptive) shows 3×2 in a half).
+// visible: only tiles wholly on the shown page, so a scrub across them never turns the
+// page under the finger (3×3 (adaptive) shows 3×2 in a half).
 const others = (page, names, visible = false) => page.evaluate(([names, visible]) => {
   const m = window.splitManager, home = m.focusedUnit.layout.activeWindowId;
-  const g = m.expose.shadowRoot.querySelector('.grid').getBoundingClientRect();
-  const inView = (t) => { const r = t.getBoundingClientRect(); return r.top >= g.top - 1 && r.bottom <= g.bottom + 1; };
+  const sr = m.expose.shadowRoot;
+  const g = (sr.querySelector('.grid .tg-scroller') || sr.querySelector('.grid')).getBoundingClientRect();
+  const inView = (t) => { const r = t.getBoundingClientRect(); return r.top >= g.top - 1 && r.bottom <= g.bottom + 1 && r.left >= g.left - 1 && r.right <= g.right + 1; };
   const tiles = [...m.expose.shadowRoot.querySelectorAll('.grid .tile')].filter((t) => t.dataset.window.startsWith('@')
     && !m.units.some((u) => u.layout?.activeWindowId === t.dataset.window) && (!visible || inView(t)));
   const out = [];
@@ -836,7 +859,7 @@ async function tilesPart(browser, errors) {
   check(`${label}: tiles are buttons named in full ("${L.names[0]}")`, L.roles && L.names.every((n) => n && /^\S+: .+, /.test(n)), JSON.stringify(L.names.slice(0, 3)));
   await page.screenshot({ path: `${SHOTS}/expose-tiles-region.png`, clip: { x: 0, y: 496, width: 585, height: 421 } });
 
-  await page.evaluate(() => { window.splitManager.expose.shadowRoot.querySelector('.grid').scrollTop = 0; });
+  await page.evaluate(() => { window.splitManager.expose._view?.goPage(0, false); });
   const { home, ids } = await others(page, ['tests', 'shell', 'server'], true);
   const [A, B, C] = ids;
   let s = await state(page);

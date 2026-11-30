@@ -47,8 +47,8 @@ const pip = (fn, arg) => page.evaluate(([f, a]) => {
 // The claim, read off the LIVE DOM rather than off the property bag: the bar's tiles in
 // the order they are DRAWN, plus the marks a drag paints on them.
 const drawn = () => pip((el, rr) => {
-  const host = rr.querySelector('.tiles[data-slot="bar"]');
-  const tiles = [...(host?.children || [])];
+  // The bar's tiles in their drawn order (the tile grid's cells, by their place).
+  const tiles = [...rr.querySelectorAll('.bar .tg-cell .ptile')].sort((a, b) => Number(a.dataset.at) - Number(b.dataset.at));
   return {
     edge: el.edge,
     bar: tiles.map((t) => t.dataset.window),
@@ -78,8 +78,7 @@ async function dragTileToGap(id, gap, { drop = true } = {}) {
     const el = document.querySelector('webtmux-pip');
     const rr = el.shadowRoot;
     const bar = rr.querySelector('.bar');
-    const host = rr.querySelector('.tiles[data-slot="bar"]');
-    const tiles = [...(host?.children || [])];
+    const tiles = [...rr.querySelectorAll('.bar .tg-cell .ptile')].sort((a, b) => Number(a.dataset.at) - Number(b.dataset.at));
     const src = rr.querySelector(`.ptile[data-window="${wid}"]`);
     if (!src) return { ok: false, why: 'no tile' };
     const vertical = el.edge === 'left' || el.edge === 'right';

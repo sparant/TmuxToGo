@@ -31,17 +31,16 @@ const fingerInit = () => {
     Object.defineProperty(ev, 'changedTouches', { value: [t] });
     return ev;
   };
-  const ptr = (el, type) => {
-    const pd = new Event(type, { bubbles: true, cancelable: true, composed: true });
-    Object.defineProperties(pd, { pointerType: { value: 'touch' }, pointerId: { value: 91 }, isPrimary: { value: true } });
-    el.dispatchEvent(pd);
-  };
-  window.__down = (x, y) => { const el = deep(x, y); window.__fing = { el }; ptr(el, 'pointerdown'); el.dispatchEvent(mk('touchstart', x, y, false, el)); };
-  window.__move = (x, y) => { const ev = mk('touchmove', x, y, false, window.__fing.el); window.__fing.el.dispatchEvent(ev); return ev.defaultPrevented; };
+  // The finger's pointer events carry its position: the press rules (tile-grid-view.js
+  // TapItems, item 233) read Pointer Events.
+  const ptr = (el, type, x, y) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, composed: true, pointerType: 'touch', pointerId: 91, isPrimary: true, clientX: x, clientY: y }));
+  window.__down = (x, y) => { const el = deep(x, y); window.__fing = { el }; ptr(el, 'pointerdown', x, y); el.dispatchEvent(mk('touchstart', x, y, false, el)); };
+  window.__move = (x, y) => { const el = window.__fing.el; ptr(el, 'pointermove', x, y); const ev = mk('touchmove', x, y, false, el); el.dispatchEvent(ev); return ev.defaultPrevented; };
   window.__up = (x, y) => {
     const el = window.__fing.el;
+    ptr(el, 'pointerup', x, y);
     const ev = mk('touchend', x, y, true, el);
-    el.dispatchEvent(ev); ptr(el, 'pointerup');
+    el.dispatchEvent(ev);
     window.__fing = null;
     return ev.defaultPrevented;
   };
