@@ -631,7 +631,9 @@ export class TileGridView {
   // ---- a drag held over the grid -------------------------------------------------------
   //
   // An HTML drag (or touch-drag.js's pumped one) moving over the grid: one page per entry
-  // into an end zone of the flow (tile-grid.js EdgeStep), the scrub's rule. No dwell timer.
+  // into an end zone of the flow (tile-grid.js EdgeStep), the scrub's rule. No dwell timer,
+  // so the zone is the narrowest one (EDGE_ZONE_MIN_PX, the box's very edge): a drop aimed
+  // at the far side of an outer tile must not turn the page under it.
   dragEdge(x, y) {
     if (this.pages.length < 2) return false;
     const r = this._scrollerRect();
@@ -642,7 +644,7 @@ export class TileGridView {
       lo: ax ? r.left : r.top, hi: ax ? r.right : r.bottom,
       scroll: this._scrollPos(),
       scrollMax: ax ? sc.scrollWidth - sc.clientWidth : sc.scrollHeight - sc.clientHeight,
-      tileSize: this.pageExtent, snaps: true,
+      tileSize: 0, snaps: false,
     });
     if (!act) return false;
     this.goPage(this.page + act.dir);
@@ -724,13 +726,15 @@ export class TileGridView {
     if (!d || (e && e.pointerId !== d.id)) return;
     this._dotsDrag = null;
     if (!d.moved) return;
-    this._dotsSwallowClick = true;
+    // The click the browser may still send for the drag (a time stamp, not a timer: a
+    // flag would swallow the next real tap when no click comes).
+    this._dotsSwallowUntil = this.now() + 400;
     this.scroller.classList.remove('tg-panning');
     this.goPage(pageAt(this._scrollPos(), this.pageExtent, this.pages.length, 1));
   }
 
   _dotClick(e) {
-    if (this._dotsSwallowClick) { this._dotsSwallowClick = false; return; }
+    if (this.now() < (this._dotsSwallowUntil || 0)) return;
     const b = e.target?.closest ? e.target.closest('.tg-dot') : e.target;
     const i = b?.dataset?.index;
     if (i == null) return;

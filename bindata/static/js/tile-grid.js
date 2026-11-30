@@ -142,7 +142,7 @@ export const FLICK_MS = 300;
 // …or, however long the slide took, a release still moving fast along the flow: at least
 // FLICK_SPEED px/ms over the last FLICK_WINDOW_MS of moves, lifted within FLICK_WINDOW_MS
 // of the last (a look slides slower than this, or stops before it lifts).
-export const FLICK_SPEED = 0.6;
+export const FLICK_SPEED = 0.4;
 export const FLICK_WINDOW_MS = 100;
 export const TAP_PX = 10;
 export function flickIntent({ dx = 0, dy = 0, ms = 0, axis = 'x' } = {}) {

@@ -63,7 +63,7 @@ import {
   TileScrub, SCRUB_HOLD_MS, tileAtPoint, panAxis, tileTouchAction, liftAction,
 } from '../tile-scrub.js';
 import { cancelTapTail } from '../preview-dismiss.js';
-import { fullBox, fullBoxInputs, placeFull, FullPlacer } from '../full-panels.js';
+import { placeFull, FullPlacer } from '../full-panels.js';
 import { TileGridView } from '../tile-grid-view.js';
 import { surfaceSettings } from '../tile-grid.js';
 import { pointerOrigin } from '../pointer-origin.js';
@@ -1303,9 +1303,6 @@ export class WebtmuxPip extends LitElement {
     `;
   }
 
-  // The full-screen box (full-panels.js fullBox: the page's layout size inside the
-  // profile's insets, clear of its blocked rectangles).
-  _fullBox() { return fullBox(fullBoxInputs(document)); }
 
   // Bar controls: dock-to-edge buttons + a hide toggle, in a compact cluster at the
   // start of the bar (buttons aligned along the bar's cross-axis). These are the BAR's

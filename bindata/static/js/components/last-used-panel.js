@@ -64,7 +64,6 @@ import {
 } from '../last-used.js';
 
 const XTERM_CSS = new URL('../../vendor/xterm.css', import.meta.url).href;
-const DOTS_H = 28;   // the page-dots band (also a slide-to-page strip)
 
 class WebtmuxLastUsed extends WebtmuxPip {
   static properties = {
@@ -464,7 +463,7 @@ class WebtmuxLastUsed extends WebtmuxPip {
   // makes the tiles of the pages around it (only those exist and are polled).
 
   _gridKind() { return 'lastUsed'; }
-  _gridSettings() { return surfaceSettings('lastUsed', { dotsBand: DOTS_H, keyTarget: 'window' }); }
+  _gridSettings() { return surfaceSettings('lastUsed', { keyTarget: 'window' }); }
   _gridItems() { return this.active ? this._order.map((e, i) => ({ id: e.id, at: i })) : []; }
   _gridPage() { this._applyLive(); }
   _keysOn() { return this.active && !this.manager?.expose?.open; }
