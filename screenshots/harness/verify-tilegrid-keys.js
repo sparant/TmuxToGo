@@ -31,6 +31,7 @@ runSurfaces('keys', async (h, S, ctx) => {
   await press('PageDown');
   x = await h.settle(S, 2500);
   report(S.id, 'pagedown-turns-a-page', x.page === 1 && x.aligned, `page ${x.page}, aligned ${x.aligned}`);
+  await h.goPage(S, 1);
   await press('PageUp');
   x = await h.settle(S, 2500);
   report(S.id, 'pageup-turns-back', x.page === 0 && x.aligned, `page ${x.page}, aligned ${x.aligned}`);
