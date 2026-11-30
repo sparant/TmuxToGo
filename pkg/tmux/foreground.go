@@ -3,6 +3,7 @@ package tmux
 import (
 	"bytes"
 	"fmt"
+	"hash/fnv"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -210,6 +211,21 @@ type AppProbe struct {
 	info    AppInfo
 	valid   bool
 	probes  int // argv reads, for tests
+	// gen rises when the foreground command line's hash changes (AppInfo.Gen). The hash
+	// stays here: it is never sent (a short secret's hash can be guessed back).
+	gen      uint64
+	lineHash uint64
+	hashed   bool
+}
+
+// argvHash is a hash of an argv, compared only within this process.
+func argvHash(argv []string) uint64 {
+	h := fnv.New64a()
+	for _, a := range argv {
+		h.Write([]byte(a))
+		h.Write([]byte{0})
+	}
+	return h.Sum64()
 }
 
 func NewAppProbe() *AppProbe {
@@ -246,8 +262,37 @@ func (a *AppProbe) Recognise(p Pane, rules []Rule, gen uint64) AppInfo {
 	if len(argv) == 0 {
 		argv = []string{p.Command}
 	}
+	if h := argvHash(argv); !a.hashed || h != a.lineHash {
+		a.gen++
+		a.lineHash, a.hashed = h, true
+	}
 	a.info = AppKey(argv, rules)
+	a.info.Gen = a.gen
 	argv = nil
 	a.key, a.last, a.valid = k, now, true
 	return a.info
+}
+
+// Argv reads the pane's foreground argv NOW, for a trace (apptrace.go): never from the
+// cache and never into it. source says where it came from: "proc" (/proc, exact), "ps"
+// (`ps -t`, words joined by ps) or "name" (the pane's command name, when neither could
+// be read). The caller drops the argv once it has answered.
+func (a *AppProbe) Argv(p Pane) ([]string, string) {
+	a.mu.Lock()
+	probe := a.probe
+	a.mu.Unlock()
+	if p.PID > 0 {
+		if t, err := probe.tpgid(p.PID); err == nil {
+			if argv, _ := probe.leaderArgv(t); len(argv) > 0 {
+				return argv, "proc"
+			}
+		}
+	}
+	if argv, _, _ := probe.psArgv(p.TTY); len(argv) > 0 {
+		return argv, "ps"
+	}
+	if p.Command == "" {
+		return nil, "name"
+	}
+	return []string{p.Command}, "name"
 }

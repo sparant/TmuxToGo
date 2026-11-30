@@ -67,6 +67,10 @@ export const VIEW_ONLY = new Set([
   MSG_APP_LAYER_RULES,
 ]);
 
+// Not here, though nothing is written: the trace request (MSG 'l', item 232) answers with the
+// active pane's command line, which can hold a secret; only a connection that may write
+// is shown it, as on the server (webtty/authority.go).
+
 // Does this message type need `-w`? Unknown types fail CLOSED, matching the
 // server: a control nobody classified should do nothing, not everything.
 export function requiresWrite(type) {

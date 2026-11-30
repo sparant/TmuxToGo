@@ -122,6 +122,11 @@ func TestReadOnlyAllowsExactlyTheViewingMessages(t *testing.T) {
 		{"set a session's new-window menu", TmuxSetSessionCmds},
 		// Resizes a window the other computer is looking at too.
 		{"fit the window to this client", TmuxFitWindow},
+		// The server's applications and groups: the sequences file and @wt_app_rules.
+		{"rewrite the server's applications and groups", TmuxSetSequenceGroups},
+		// Writes nothing, but answers with a command line, which can hold a secret
+		// (item 232 Q7: only a connection that may write is shown it).
+		{"read the active pane's command line (trace)", TmuxAppTraceRequest},
 	}
 	for _, tc := range write {
 		if !requiresWrite(tc.msg) {

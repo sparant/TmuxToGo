@@ -17,6 +17,8 @@
 //                             { type: 'swipeStep' }   (feature swipeOrder: a vertical swipe stepped the terminal)
 //                             { type: 'raiseKeyboard' }   (feature tapKeyboard, profile tapKeyboard)
 //                             { type: 'cursorTap', x, y }   (feature cursorTap, profile cursorTap)
+//                             { type: 'appTrace', id, trace } or { type: 'appTrace', id, error }
+//                               (feature appTrace: the answer to the host's appTrace command, once)
 //   app → page, after load    window.webtmuxHost.setProfile(p)
 //                             window.webtmuxHost.command(name, args) → true | false
 //                             window.webtmuxHost.getProfile() / getLayout()
@@ -160,9 +162,21 @@ export const LADDER_FEATURE = 'ladder';
 // setServerSequences (feature serverSequences): `{ sequences, groups }` replaces this server's layer
 // of key sequences (saved on the server, a write; every device sees it). State field
 // `serverSequences` is that layer, sent at hello and whenever it changes.
+// activeApp.gen (feature appTrace) is a counter that rises when the focused terminal's command
+// line changes (never the line, nor its hash): the host's open editor asks for a new trace then.
+// appTrace (feature appTrace, item 232): `{ id, mine: [application], server?: [application] }`,
+// an application being `{ key, name?, match: [string], groups? }`, asks the server for the
+// match trace of the focused terminal's command line: mine is the host's own applications as
+// its editor holds them now (drafts included), server (optional) the server's for this answer
+// only. A write (a read-only server, and this page for it, refuses: false). The answer is
+// posted ONCE as { type: 'appTrace', id, trace } (or { …, error }) and kept nowhere: it is the
+// only message that carries a command line, and the page itself never asks.
+// setSequenceGroups (feature sequenceGroups): `{ groups, applications }` replaces this server's
+// applications and the host's groups (saved on the server, a write; every device sees them).
+// State field `sequenceGroups` is `{ applications, groups? }` (groups absent: never written).
 // setSidebar (feature sidebarSections): the windows sidebar open or closed, explicitly,
 // on one section ({ open, section }); toggleSidebar takes { section } too.
-export const COMMANDS = Object.freeze(['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw', 'setExpose', 'setPreviewShown', 'setLastUsed', 'reconnect', 'lastUsedStep', 'setSidebar', 'windowStep', 'setWorkQueue', 'windowSwipe', 'windowSwipeBack', 'swipeRunEnd', 'setAppRules', 'setServerSequences']);
+export const COMMANDS = Object.freeze(['toggleSidebar', 'toggleCopyMode', 'toggleTools', 'openStatus', 'showPanel', 'key', 'text', 'paste', 'redraw', 'setExpose', 'setPreviewShown', 'setLastUsed', 'reconnect', 'lastUsedStep', 'setSidebar', 'windowStep', 'setWorkQueue', 'windowSwipe', 'windowSwipeBack', 'swipeRunEnd', 'setAppRules', 'setServerSequences', 'appTrace', 'setSequenceGroups']);
 // expose and pinned (feature viewControls): the tools tray's Exposé button and its
 // show/hide-pinned toggle, which only open views a host has its own buttons for.
 export const HOST_CONTROLS = Object.freeze(['status', 'tools', 'mode', 'sidebar', 'expose', 'pinned', 'workQueue']);
@@ -193,7 +207,7 @@ export const TOOLBARS = Object.freeze(['full', 'recents']);
 // side strip the recents track runs on under, to the screen edge; the --wt-host-strip-*
 // variables; recents-strip.js stripTrack). Not the host's layout `profile` above: that is
 // hello.profile.
-export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue', 'view', 'recentsStrip', 'paneCommand', 'viewWithProfile', 'cursorTap', 'swipeOrder', 'paneApp', 'serverSequences']);
+export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue', 'view', 'recentsStrip', 'paneCommand', 'viewWithProfile', 'cursorTap', 'swipeOrder', 'paneApp', 'serverSequences', 'appTrace', 'sequenceGroups']);
 // Where the toolbar row goes while a panel region is shown: TOOLBAR_PLACES (panel-region.js).
 export { TOOLBAR_PLACES };
 // Features that need the panel host.
@@ -429,7 +443,8 @@ export function activePaneApp(layout) {
   const a = layout && layout.activePaneApp;
   if (!a || typeof a.key !== 'string' || !a.key || a.key.length > 40) return null;
   const label = typeof a.label === 'string' && a.label ? a.label.slice(0, 40) : a.key;
-  return { key: a.key, label };
+  // Feature appTrace: gen, a counter (never the command line).
+  return Number.isSafeInteger(a.gen) && a.gen >= 0 ? { key: a.key, label, gen: a.gen } : { key: a.key, label };
 }
 
 const paneAppField = (manager) => {
@@ -451,6 +466,62 @@ export function serverSequencesLayer(raw) {
 const serverSequencesField = (manager) => {
   const l = serverSequencesLayer(manager?.focusedView?.layout?.serverSequences || manager?.focusedUnit?.layout?.serverSequences);
   return l === null ? {} : { serverSequences: l };
+};
+
+// An application as the host's editor and the server's file hold it: { key, name?, match,
+// groups? }; null when malformed. Patterns are checked by the server (a draft's error is
+// part of the trace).
+function applicationArg(a) {
+  if (!isObj(a) || typeof a.key !== 'string' || !a.key || a.key.length > 40) return null;
+  if (a.name !== undefined && typeof a.name !== 'string') return null;
+  const match = a.match === undefined ? [] : a.match;
+  if (!Array.isArray(match) || !match.every((m) => typeof m === 'string' && m.length <= 500)) return null;
+  if (a.groups !== undefined && !Array.isArray(a.groups)) return null;
+  return { key: a.key, ...(a.name ? { name: a.name } : {}), match, ...(a.groups ? { groups: a.groups } : {}) };
+}
+
+// A list of applications: at most 200, 500 patterns in all.
+function applicationsArg(list) {
+  if (!Array.isArray(list) || list.length > 200) return null;
+  const out = list.map(applicationArg);
+  if (out.some((a) => a === null) || out.reduce((n, a) => n + a.match.length, 0) > 500) return null;
+  return out;
+}
+
+// appTrace's argument: { id (a string of at most 64, or a finite number), mine, server? }.
+export function appTraceArg(args) {
+  if (!isObj(args)) return null;
+  const { id } = args;
+  if (!((typeof id === 'string' && id.length > 0 && id.length <= 64) || (typeof id === 'number' && Number.isFinite(id)))) return null;
+  const mine = applicationsArg(args.mine === undefined ? [] : args.mine);
+  const server = args.server === undefined ? undefined : applicationsArg(args.server);
+  if (!mine || server === null) return null;
+  return server ? { id, mine, server } : { id, mine };
+}
+
+// setSequenceGroups' argument: { groups: [object], applications }, at most 200 groups.
+export function sequenceGroupsArg(args) {
+  if (!isObj(args)) return null;
+  const groups = args.groups === undefined ? [] : args.groups;
+  if (!Array.isArray(groups) || groups.length > 200 || !groups.every(isObj)) return null;
+  const applications = applicationsArg(args.applications === undefined ? [] : args.applications);
+  return applications ? { groups, applications } : null;
+}
+
+// Feature sequenceGroups: the state field from layout.sequenceGroups — { applications, groups? }
+// (groups only once written), as the server keeps them.
+export function sequenceGroupsLayer(raw) {
+  if (!isObj(raw)) return null;
+  const applications = applicationsArg(raw.applications === undefined ? [] : raw.applications);
+  if (!applications) return null;
+  if (raw.groups === undefined) return { applications };
+  if (!Array.isArray(raw.groups) || raw.groups.length > 200 || !raw.groups.every(isObj)) return null;
+  return { applications, groups: raw.groups };
+}
+
+const sequenceGroupsField = (manager) => {
+  const l = sequenceGroupsLayer(manager?.focusedView?.layout?.sequenceGroups || manager?.focusedUnit?.layout?.sequenceGroups);
+  return l === null ? {} : { sequenceGroups: l };
 };
 
 // setAppRules' argument: [{ match, key, label }], at most 200, strings only. Null when
@@ -510,6 +581,8 @@ export function readState(manager, panels = null, input = null) {
     ...paneAppField(manager),
     // Feature serverSequences: { sequences, groups }, this server's layer shared by every device.
     ...serverSequencesField(manager),
+    // Feature sequenceGroups: { applications, groups? }, this server's applications and groups.
+    ...sequenceGroupsField(manager),
     sidebarSection: sectionState(tb.collapsed === undefined ? !manager?.sidebar?.collapsed : !tb.collapsed, manager?.sidebar?.section),
   };
 }
@@ -635,6 +708,18 @@ export function createHostBridge({
 
   const post = (msg) => {
     try { handler.postMessage(msg); } catch { /* a broken host must not break the page */ }
+  };
+
+  // Feature appTrace: the ids of trace requests sent and not yet answered (ids only: no
+  // trace is ever kept). An answer is posted once, for an id asked; anything else is dropped.
+  const tracePending = new Set();
+  const traceKey = (id) => `${typeof id}:${id}`;
+  const traceReply = (r) => {
+    if (!isObj(r)) return;
+    const k = traceKey(r.id);
+    if (!tracePending.delete(k)) return;
+    if (isObj(r.trace)) post({ type: 'appTrace', id: r.id, trace: r.trace });
+    else post({ type: 'appTrace', id: r.id, error: typeof r.error === 'string' && r.error ? r.error : 'no trace' });
   };
 
   // The full-screen panels (full-panels.js) are on as last applied.
@@ -1317,6 +1402,24 @@ export function createHostBridge({
           const l = serverSequencesLayer(args);
           if (!l || typeof manager.hostSetServerSequences !== 'function') return false;
           return manager.hostSetServerSequences(l) === true;
+        }
+        case 'appTrace': {
+          // Feature appTrace: ask for the focused terminal's trace; the answer is posted once
+          // (traceReply). True when sent.
+          const a = appTraceArg(args);
+          if (!a || typeof manager.hostAppTrace !== 'function') return false;
+          const k = traceKey(a.id);
+          tracePending.add(k);
+          while (tracePending.size > 16) tracePending.delete(tracePending.values().next().value);
+          const sent = manager.hostAppTrace(a, traceReply) === true;
+          if (!sent) tracePending.delete(k);
+          return sent;
+        }
+        case 'setSequenceGroups': {
+          // Feature sequenceGroups: replace this server's applications and groups (a write).
+          const l = sequenceGroupsArg(args);
+          if (!l || typeof manager.hostSetSequenceGroups !== 'function') return false;
+          return manager.hostSetSequenceGroups(l) === true;
         }
         case 'swipeRunEnd':
           // Feature swipeOrder (item 191): the host's stepping is over; the next step starts a new

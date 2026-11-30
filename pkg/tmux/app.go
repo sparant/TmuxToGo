@@ -2,6 +2,7 @@ package tmux
 
 import (
 	"encoding/json"
+	"errors"
 	"time"
 )
 
@@ -67,14 +68,70 @@ func (c *Controller) appRulesNow() ([]Rule, uint64) {
 	return all, gen<<20 | egen
 }
 
-// recogniseActive fills layout.ActivePaneApp for the active pane of the active window.
-func (c *Controller) recogniseActive(layout *Layout) {
+// probeNow is this controller's probe, made on first use.
+func (c *Controller) probeNow() *AppProbe {
 	c.appMu.Lock()
+	defer c.appMu.Unlock()
 	if c.appProbe == nil {
 		c.appProbe = NewAppProbe()
 	}
-	probe := c.appProbe
-	c.appMu.Unlock()
+	return c.appProbe
+}
+
+// ErrNoActivePane: a trace was asked for with no active pane in the layout.
+var ErrNoActivePane = errors.New("no active pane")
+
+// AppTrace answers one trace request (TmuxAppTraceRequest): the active pane's argv read
+// fresh, traced against this server's applications (or, when hasServer, the server
+// applications the editor sent instead, for this answer only) and then the app's own
+// (mine), both as drafts where they came from the editor. The argv lives only in the
+// returned trace; nothing is cached, stored or logged.
+func (c *Controller) AppTrace(mine, server []Application, hasServer bool) (AppTrace, error) {
+	l := c.GetLayout()
+	var pane *Pane
+	if l != nil {
+		for wi := range l.Windows {
+			w := &l.Windows[wi]
+			if w.ID != l.ActiveWinID {
+				continue
+			}
+			for pi := range w.Panes {
+				if w.Panes[pi].ID == l.ActivePaneID {
+					pane = &w.Panes[pi]
+				}
+			}
+		}
+	}
+	if pane == nil {
+		return AppTrace{}, ErrNoActivePane
+	}
+	argv, source := c.probeNow().Argv(*pane)
+	var rules []Rule
+	if hasServer {
+		rules = DraftRules(server, "server")
+	} else {
+		rules, _ = ServerRules.Current()
+	}
+	rules = append(append([]Rule(nil), rules...), DraftRules(mine, "mine")...)
+	t := Trace(argv, rules)
+	t.Source = source
+	return t, nil
+}
+
+// SetSequenceGroups replaces this server's applications and the app's groups (the
+// sequences file's "applications" and "seqGroups", with the "appRules" mirror) and
+// refreshes the option's live copy.
+func (c *Controller) SetSequenceGroups(apps []Application, groups json.RawMessage) error {
+	blob, err := ServerRules.SetApplications(apps, groups)
+	if err != nil {
+		return err
+	}
+	return c.SetGlobalOption(AppRulesOption, blob)
+}
+
+// recogniseActive fills layout.ActivePaneApp for the active pane of the active window.
+func (c *Controller) recogniseActive(layout *Layout) {
+	probe := c.probeNow()
 	for _, w := range layout.Windows {
 		if w.ID != layout.ActiveWinID {
 			continue

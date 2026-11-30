@@ -72,6 +72,7 @@ Known limits:
 | Saved servers: name, host, port, user, local port, pinned host key | UserDefaults (`targets.v1`) | app sandbox; no secret (a host key is public) |
 | Launcher state per server, including the login key that signs webtmux's one-time login tokens and session cookies (`auth_key`) | a 0600 file under the app's Application Support directory (`pkg/launch/config.go`) | app sandbox with iOS's default data protection; not in the Keychain |
 | Downloaded webtmux releases and their pinned checksums | the app's Caches directory | app sandbox; checked by sha256 before every install |
+| The focused terminal's command line and its match trace (item 232) | in memory only: the sequence editor's view state while it is open, from the `appTrace` answer | never saved, never in the connection log or the scene log; asked for only by the open editor, answered only to a connection that may write (`-w`), never logged by webtmux |
 | Connection diagnostics log | in memory (newest 2000 events, 30 minutes); written to the host, in `~/.local/state/webtmux/client-logs/`, after a connect when the person has it on | `connlog.Clean` strips login lines, tokens and PEM blocks from every line; callers never pass typed text, keys, passwords or terminal content |
 
 The private key and the password are read from the Keychain only to start a
@@ -127,6 +128,7 @@ Accepted on `webtmuxHost`:
 | `checkResult` | Answer to the reconnect ladder's socket check |
 | `reconnectResult` | Answer to the reconnect ladder's socket rebuild |
 | `socketClosed` | A terminal socket closed: a reconnect-ladder event |
+| `appTrace` | The answer to the editor's own `appTrace` command: the focused terminal's command line and match trace, shown in the open sequence editor and dropped when it closes (feature appTrace) |
 <!-- /bridge-messages -->
 
 Accepted on `wtios` (field `ev`):

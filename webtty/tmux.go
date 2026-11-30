@@ -515,6 +515,12 @@ func (wt *WebTTY) handleTmuxMessage(msgType byte, payload []byte) error {
 		}
 		return nil
 
+	case TmuxSetSequenceGroups:
+		return wt.handleSequenceGroups(payload)
+
+	case TmuxAppTraceRequest:
+		return wt.handleAppTrace(payload)
+
 	case TmuxHistoryAction:
 		return wt.handleHistoryAction(payload)
 
@@ -1010,7 +1016,8 @@ func isTmuxMessage(msgType byte) bool {
 		TmuxSetState, TmuxRefresh, TmuxSettingsRequest, TmuxSettingsAction,
 		TmuxSetSessionCmds, TmuxFindRequest, TmuxFindReveal, TmuxReaderRequest,
 		TmuxPan, TmuxFitWindow, TmuxBufferRequest, TmuxBufferAction, TmuxMarksAction,
-		TmuxSetCommonState, TmuxSetAppRules, TmuxSetAppLayerRules, TmuxSetServerSequences, TmuxSetServices:
+		TmuxSetCommonState, TmuxSetAppRules, TmuxSetAppLayerRules, TmuxSetServerSequences,
+		TmuxSetSequenceGroups, TmuxAppTraceRequest, TmuxSetServices:
 		return true
 	default:
 		return false
@@ -1127,4 +1134,110 @@ func validServices(payload []byte) (string, error) {
 		b = []byte("[]")
 	}
 	return string(b), nil
+}
+
+// handleSequenceGroups replaces this server's applications and the app's groups. A bad
+// payload is refused with the reason as a TmuxError and the old ones stay; it never
+// closes the connection. Text the person wrote: nothing here logs it.
+func (wt *WebTTY) handleSequenceGroups(payload []byte) error {
+	apps, groups, err := tmux.ParseSequenceGroups(payload)
+	if err == nil {
+		if c, ok := wt.tmuxCtrl.(interface {
+			SetSequenceGroups(apps []tmux.Application, groups json.RawMessage) error
+		}); ok {
+			err = c.SetSequenceGroups(apps, groups)
+		}
+	}
+	if err != nil {
+		wt.sendTmuxError(fmt.Errorf("groups and applications refused: %v", err))
+		return nil
+	}
+	return wt.SendTmuxLayout()
+}
+
+// maxAppTraceRequest caps a TmuxAppTraceRequest payload.
+const maxAppTraceRequest = 16 * 1024
+
+// appTraceReply is a TmuxAppTrace frame's payload.
+type appTraceReply struct {
+	ID    json.RawMessage `json:"id"`
+	Trace *tmux.AppTrace  `json:"trace,omitempty"`
+	Error string          `json:"error,omitempty"`
+}
+
+// handleAppTrace answers one trace request with the active pane's command line traced
+// (pkg/tmux/apptrace.go). It reaches here only on a connection that may write (the gate
+// in handleMasterReadEvent; authority.go). PRIVACY: the trace holds the command line; it
+// goes only into this one reply, and NOTHING HERE LOGS — not the trace, not the request
+// (the person's patterns), not a failure's detail. A refusal (too big, malformed, no
+// active pane) is answered with the request's id and a reason, so the editor's request
+// in flight ends.
+func (wt *WebTTY) handleAppTrace(payload []byte) error {
+	var req struct {
+		ID     json.RawMessage     `json:"id"`
+		Mine   []tmux.Application  `json:"mine"`
+		Server *[]tmux.Application `json:"server"`
+	}
+	reply := appTraceReply{ID: json.RawMessage("null")}
+	if len(payload) > maxAppTraceRequest {
+		var head struct {
+			ID json.RawMessage `json:"id"`
+		}
+		if json.Unmarshal(payload, &head) == nil && validTraceID(head.ID) {
+			reply.ID = head.ID
+		}
+		reply.Error = fmt.Sprintf("trace request is too big (%d bytes, at most 16 KB)", len(payload))
+		return wt.sendAppTrace(reply)
+	}
+	if err := json.Unmarshal(payload, &req); err != nil || !validTraceID(req.ID) {
+		reply.Error = "trace request: not a JSON object {id, mine, server}"
+		if err == nil && len(req.ID) > 0 && validTraceID(req.ID) {
+			reply.ID = req.ID
+		}
+		return wt.sendAppTrace(reply)
+	}
+	reply.ID = req.ID
+	var server []tmux.Application
+	if req.Server != nil {
+		server = *req.Server
+	}
+	if err := tmux.ParseTraceApplications(append(append([]tmux.Application(nil), req.Mine...), server...)); err != nil {
+		reply.Error = "trace request: " + err.Error()
+		return wt.sendAppTrace(reply)
+	}
+	c, ok := wt.tmuxCtrl.(interface {
+		AppTrace(mine, server []tmux.Application, hasServer bool) (tmux.AppTrace, error)
+	})
+	if !ok {
+		reply.Error = "this server cannot trace"
+		return wt.sendAppTrace(reply)
+	}
+	t, err := c.AppTrace(req.Mine, server, req.Server != nil)
+	if err != nil {
+		reply.Error = err.Error()
+		return wt.sendAppTrace(reply)
+	}
+	reply.Trace = &t
+	return wt.sendAppTrace(reply)
+}
+
+// validTraceID: a request id is a short string or a number.
+func validTraceID(raw json.RawMessage) bool {
+	var v any
+	if len(raw) == 0 || len(raw) > 66 || json.Unmarshal(raw, &v) != nil {
+		return false
+	}
+	switch v.(type) {
+	case string, float64:
+		return true
+	}
+	return false
+}
+
+func (wt *WebTTY) sendAppTrace(r appTraceReply) error {
+	data, err := json.Marshal(r)
+	if err != nil {
+		return nil // nothing to say that would not be a log of the trace
+	}
+	return wt.masterWrite(append([]byte{TmuxAppTrace}, data...))
 }

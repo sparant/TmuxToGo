@@ -3,7 +3,7 @@
 //
 // Offline: the real page against a real plain webtmux. The LAUNCHER's HTTP endpoint is
 // faked with page.route: /_launcher/services answers from the tmux option @wt_services as
-// the page's own edits wrote it (through the real server action, TmuxSetServices 'l'), so
+// the page's own edits wrote it (through the real server action, TmuxSetServices 'n'), so
 // add / edit / remove are a real round trip through tmux. Two stub services run in this
 // process: one that may be framed (port 18181) and one that refuses framing (18182,
 // X-Frame-Options: DENY; the fake launcher says frameable:false for it, as the launcher's

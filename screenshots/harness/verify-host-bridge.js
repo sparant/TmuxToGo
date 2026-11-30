@@ -53,11 +53,23 @@
 //     landscape): mounted and pinned as saved, the switches and the hint drawn, a tap
 //     in the terminal leaves it open, and the float switch still works.
 //
+// The match trace (item 232; features appTrace and sequenceGroups), on a window running
+// `timeout 600 sleep 600` (timeout forks and waits, so the foreground leader's argv keeps
+// both words; `nice` would exec sleep and leave only `sleep 600` to read):
+//
+//   • appTrace with no patterns answers once, for its id, with two levels (the full line,
+//     then `sleep 600` with timeout peeled) and the application `sleep`;
+//   • a draft `^sleep 6` matches at level 1, span [0, 7], and the result is the draft's;
+//   • a draft that does not compile comes back as an error and the same result as with none;
+//   • no state message (nor hello) carries the command line; activeApp has a gen.
+//
 // BREAK=1 serves a stub host-bridge.js (no bridge): the driver must then fail.
 // BREAK=echo / BREAK=status / BREAK=blocked serve the page with that one addition cut
 // out (no profile echo; statusOpen always false; blocked rectangles ignored): the
 // checks for it must then fail. BREAK=sidebar serves hosted-sidebar.js with the
 // forcing cut out (sidebarForced always false): the sidebarMode checks must then fail.
+// BREAK=trace serves host-bridge.js with the appTrace command cut out: the trace checks must
+// then fail.
 // BREAK=stripmore draws the strip's touch "⋯" under the camera: the camera checks with
 // tabs must then fail.
 // Run exactly like run.sh does, with DRIVER=verify-host-bridge.js.
@@ -212,6 +224,7 @@ async function newPage(browser, opts, init, errors) {
     status: ['**/js/host-bridge.js', [['statusOpen: !!tb.linkMenuOpen,', 'statusOpen: false,']]],
     blocked: ['**/js/panel-host.js', [['blocked = blockedLayout(viewport(), layout, profile?.blocked);', 'blocked = blockedLayout(viewport(), layout, []);']]],
     sidebar: ['**/js/hosted-sidebar.js', [["return (profile?.sidebar === 'floating' || profile?.panelFull === true) && !inRegion;", 'return false;']]],
+    trace: ['**/js/host-bridge.js', [["case 'appTrace': {", "case 'appTraceCut': {"]]],
     stripmore: ['**/js/components/toolbar.js', [['.strip-more {\n', '.strip-more {\n      position: fixed; left: 400px; top: 20px; z-index: 99;\n']]],
   }[process.env.BREAK];
   if (cut) {
@@ -1053,6 +1066,63 @@ async function blockedNoneRun(browser, errors) {
   await ctx.close();
 }
 
+// ---- the match trace (item 232) -----------------------------------------------------
+
+async function traceRun(browser, errors) {
+  const label = 'trace';
+  try { tmux('kill-window', '-t', 'dev:trace'); } catch { /* not there */ }
+  tmux('new-window', '-d', '-t', 'dev', '-n', 'trace', 'timeout', '600', 'sleep', '600');
+  const { ctx, page } = await newPage(browser, { viewport: { width: 402, height: 874 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
+    { fn: fakeHost, arg: CLOSED }, errors);
+  await page.goto(URL, { waitUntil: 'domcontentloaded' });
+  await sleep(3500);
+  tmux('select-window', '-t', 'dev:trace');
+  const st = await stateUntil(page, (x) => x.activeApp?.key === 'sleep', 10000);
+  const hello = (await msgs(page)).find((x) => x.m.type === 'hello')?.m;
+  check(`${label}: hello lists appTrace and sequenceGroups, and the commands`, !!hello && hello.features.includes('appTrace')
+    && hello.features.includes('sequenceGroups') && hello.commands.includes('appTrace') && hello.commands.includes('setSequenceGroups'));
+  check(`${label}: the state says sleep runs, with a gen`, st?.activeApp?.key === 'sleep' && Number.isInteger(st?.activeApp?.gen), JSON.stringify(st?.activeApp));
+
+  // Asks for a trace and waits for its answer (or 6 s).
+  const ask = async (id, mine) => {
+    const sent = await cmd(page, 'appTrace', { id, mine });
+    const t0 = Date.now();
+    let got = [];
+    while (Date.now() - t0 < 6000) {
+      got = (await msgs(page)).filter((x) => x.m.type === 'appTrace' && x.m.id === id).map((x) => x.m);
+      if (got.length) break;
+      await sleep(100);
+    }
+    await sleep(300); // a second answer would have arrived by now
+    got = (await msgs(page)).filter((x) => x.m.type === 'appTrace' && x.m.id === id).map((x) => x.m);
+    return { sent, got, tr: got[0]?.trace };
+  };
+  const a = await ask('t1', []);
+  const lv = a.tr?.levels || [];
+  check(`${label}: appTrace is accepted and answered exactly once, for its id`, a.sent === true && a.got.length === 1, JSON.stringify(a.got).slice(0, 200));
+  check(`${label}: two levels — the full line, then sleep 600 with timeout peeled — and the application sleep`,
+    lv.length === 2 && lv[0].line === 'timeout 600 sleep 600' && lv[1].line === 'sleep 600' && lv[1].peeled === 'timeout'
+    && a.tr?.result?.key === 'sleep' && a.tr?.result?.level === 1 && a.tr?.source === 'proc', JSON.stringify(a.tr));
+
+  const d = await ask('t2', [{ key: 'sleepy', name: 'Sleepy', match: ['^sleep 6'] }]);
+  const win = (d.tr?.levels?.[1]?.tried || []).find((x) => x.wins);
+  check(`${label}: a draft ^sleep 6 matches at level 1, span [0, 7], and gives the result`,
+    d.tr?.result?.key === 'sleepy' && d.tr?.result?.level === 1 && d.tr?.result?.via === 'rule' && win?.app === 'sleepy'
+    && JSON.stringify(win?.span) === '[0,7]' && (d.tr?.levels?.[0]?.tried || []).every((x) => !x.span), JSON.stringify(d.tr));
+
+  const e = await ask('t3', [{ key: 'bad', match: ['('] }]);
+  check(`${label}: a draft that does not compile is an error in place, and the result is unchanged`,
+    (e.tr?.errors || []).length === 1 && /missing closing \)/.test(e.tr.errors[0].message) && e.tr?.result?.key === a.tr?.result?.key
+    && e.tr?.result?.via === a.tr?.result?.via, JSON.stringify(e.tr));
+
+  const states = (await msgs(page)).filter((x) => x.m.type === 'state' || x.m.type === 'hello').map((x) => JSON.stringify(x.m.state));
+  const getState = JSON.stringify(await page.evaluate(() => window.webtmuxHost.getState()));
+  check(`${label}: no state message, hello or getState carries the command line`,
+    states.length > 0 && ![...states, getState].some((j) => j.includes('sleep 600') || j.includes('timeout 600')), `${states.length} states`);
+  await ctx.close();
+  try { tmux('kill-window', '-t', 'dev:trace'); } catch { /* ignore */ }
+}
+
 (async () => {
   require('fs').mkdirSync('/src/screenshots/verify', { recursive: true });
   const browser = await chromium.launch();
@@ -1068,6 +1138,7 @@ async function blockedNoneRun(browser, errors) {
   await copyFocusRun(browser, errors);
   await sidebarModeRun(browser, 'phone', { viewport: { width: 402, height: 874 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }, true, 'floating', errors);
   await sidebarModeRun(browser, 'wide', { viewport: { width: 1400, height: 860 } }, false, 'saved', errors);
+  await traceRun(browser, errors);
   check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
   await browser.close();
   const bad = results.filter((r) => !r.ok);

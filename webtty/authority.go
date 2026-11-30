@@ -145,6 +145,15 @@ func authorityOf(msgType byte) msgAuthority {
 	case TmuxSetServerSequences:
 		// Rewrites the server's sequences file, which every client of this server shows.
 		return authWrite
+	case TmuxSetSequenceGroups:
+		// Rewrites the server's applications and groups (the sequences file and
+		// @wt_app_rules), which every client recognises apps by and shows.
+		return authWrite
+	case TmuxAppTraceRequest:
+		// Changes nothing, but answers with the active pane's COMMAND LINE, which can
+		// hold a secret (`mysql -p…`, a token in an env word). Only a connection that may
+		// write is shown it (user decision, item 232 Q7): a read-only viewer is refused.
+		return authWrite
 	case TmuxSetServices:
 		// Rewrites @wt_services: which remote ports the launcher forwards to
 		// every client's browser.

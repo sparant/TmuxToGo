@@ -47,9 +47,9 @@ export class ServiceFrames {
     this.mgr = mgr;
     this.win = win;
     const send = (payload) => {
-      const MSG_L = 'l';   // TmuxSetServices (terminal-unit.js MSG)
+      const MSG_SET_SERVICES = 'n';   // TmuxSetServices (terminal-unit.js MSG)
       const u = mgr.focusedUnit?.isConnected?.() ? mgr.focusedUnit : (mgr.units || []).find((x) => x.isConnected?.());
-      return !!u && u.sendMessage(MSG_L, payload) !== false;
+      return !!u && u.sendMessage(MSG_SET_SERVICES, payload) !== false;
     };
     this.model = model || new ServicesModel({
       fetch: typeof win.fetch === 'function' ? win.fetch.bind(win) : null,

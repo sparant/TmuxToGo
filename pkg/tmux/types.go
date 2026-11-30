@@ -55,6 +55,10 @@ type Layout struct {
 	// ServerSequences is this server's layer of key sequences ({"sequences":[...],"groups":[...]}),
 	// kept in the sequences file (seqstore.go) and shared by every client. Omitted when none.
 	ServerSequences json.RawMessage `json:"serverSequences,omitempty"`
+	// SequenceGroups is this server's applications and the app's groups (item 232):
+	// {"applications":[…],"groups":[…]} ("groups" only once written; applications.go).
+	// Omitted when there is neither.
+	SequenceGroups json.RawMessage `json:"sequenceGroups,omitempty"`
 	// AllWorking maps EVERY tmux window_id (across ALL sessions) to its @wt_working
 	// value ("1"/"0"/"2"/""), read once per refresh via `list-windows -a`. Windows above
 	// only covers the attached session `sess`, so a window living in another session

@@ -1451,7 +1451,29 @@ built-in recognition: **this server's rules** in `~/.config/webtmux/sequences.js
 tmux option `@wt_app_rules` is only the live copy), then **the app's layer**, passed with the command
 `setAppRules({ scope: 'app', rules })` (kept per connection, re-sent on reconnect). `setAppRules(rules)` or
 `{ scope: 'server', rules }` replaces this server's rules (needs `-w`); a bad expression is refused with the
-reason as a tmux error.
+reason as a tmux error. `activeApp.gen` (feature `appTrace`) is a counter that rises when the command line
+changes; it says nothing about the line (not even a hash).
+
+**Applications and groups** (feature `sequenceGroups`, item 232). The same file holds `applications`
+(`[{ key, name, match: [regex…], groups: [...] }]`) and `seqGroups` (the app's groups, kept as written).
+The recognition rules are derived from the applications (one per pattern, the name as the label, in
+application order) and `appRules` is rewritten as their mirror on every write, so an older webtmux and
+`@wt_app_rules` keep working; a file with only `appRules` is read as applications (one per key, patterns
+in rule order) and written in the new shape at the next write. `setAppRules` writes through to the
+applications (their groups kept). The page's state carries `sequenceGroups: { applications, groups }`
+(`groups` absent until written), and `setSequenceGroups({ groups, applications })` replaces both (needs
+`-w`; 64 KB, 200 groups, 200 applications, 500 patterns in all; a bad pattern is refused with the reason).
+
+**The match trace** (feature `appTrace`, item 232). The command `appTrace({ id, mine, server? })` asks the
+server for the focused terminal's command line and how recognition read it: one level per line tried (the
+full line, then after each wrapper peeled, at most five, each cut to 4 KB), the winning pattern and every
+draft pattern's match span (runes) at each level, a draft that does not compile as an error in place, and
+the result (`{ key, label, via: 'rule' | 'builtin' | 'default', level, ruleRef }`). `mine` is the host's
+applications as its editor holds them (drafts included), `server` (optional) replaces this server's for that
+one answer. The answer is posted once as `{ type: 'appTrace', id, trace }` (or `{ type: 'appTrace', id,
+error }`) and kept nowhere. **It is the only thing that carries a command line**: the server reads the argv
+fresh for it, sends it only to the connection that asked, never in the layout or the state, and never logs
+it; a server without `-w` refuses the request (a command line can hold a secret). The page itself never asks.
 
 **This server's key sequences** (feature `serverSequences`). One layer of sequences and groups shared by every
 device that connects, kept in the same file under the keys `sequences` and `groups` (other keys, `appRules`

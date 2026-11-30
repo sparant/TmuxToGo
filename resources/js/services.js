@@ -95,7 +95,7 @@ export function liveServiceRefs(refs, services) {
 
 // ServicesModel: the page's one copy of the list, shared by the Services group, the
 // kind's ops in the SplitManager and the Exposé. DOM-free: `fetch` and `send` (the
-// TmuxSetServices message, 'l') are given. `launcher` stays false until the launcher
+// TmuxSetServices message, 'n') are given. `launcher` stays false until the launcher
 // answers, so nothing shows in a plain browser.
 export class ServicesModel {
   constructor({ fetch: fetchFn, token = '', send = () => false } = {}) {
