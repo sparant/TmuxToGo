@@ -5,7 +5,7 @@
 // hold (HOLD_MS, tap-hover.js) and no drag (TAP_SLOP_PX) in either. Nothing here delays a
 // tap: the first tap does what it always did, at once, and the helper only watches; the
 // second one calls `run`. It never calls preventDefault, so it changes nothing about how
-// the taps are handled by anyone else; listen AFTER the owner of the touch (tap-arm.js) so
+// the taps are handled by anyone else; listen AFTER the owner of the touch (the sidebar's TapItems, tile-grid-view.js) so
 // the second tap's own action has already run when `run` does. A mouse sends no touch
 // events: its dblclick handlers are untouched.
 //

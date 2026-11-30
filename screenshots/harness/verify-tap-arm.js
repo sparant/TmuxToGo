@@ -1,4 +1,4 @@
-// Verification driver: the windows sidebar on touch (tap-arm.js). 2026-11-18: on window
+// Verification driver: the windows sidebar on touch (the tile grid's press rules, item 233). 2026-11-18: on window
 // rows and session tabs a single tap SELECTS at once and a ~450 ms touch-and-hold is the
 // hover ("armed": outline, preview, hint, grip, ×, pin) — the steps below that say
 // "hold" were "tap" when it was "single tap is like hover, and a second tap confirms"
@@ -27,7 +27,7 @@
 //  11. the recents strip's "⋯" menu closes on Escape.
 // Desktop (mouse): hovering a row previews after the dwell; a click switches at once;
 // no row is ever armed.
-// BREAK=1 serves sidebar.js without the TapArm attach: the arm checks must fail.
+// BREAK=1 serves sidebar.js with _onArm returning at once: the arm checks must fail.
 // Run exactly like run.sh does, with DRIVER=verify-tap-arm.js.
 const { chromium } = require('playwright');
 const { execFileSync } = require('child_process');
@@ -57,9 +57,11 @@ async function newPage(browser, opts, profile) {
     await ctx.route('**/js/components/sidebar.js', async (route) => {
       const res = await route.fetch();
       let body = await res.text();
-      const a = 'this._tapArm.attach(this.renderRoot);';
+      // Nothing arms: the panel's one arm entry point (the grids' hold and the tap items
+      // both go through it) returns at once.
+      const a = '_onArm(key, el, from = null) {';
       if (!body.includes(a)) console.log('BREAK: replacement did not apply');
-      body = body.split(a).join('');
+      body = body.split(a).join(a + ' return;');
       await route.fulfill({ response: res, body });
     });
   }

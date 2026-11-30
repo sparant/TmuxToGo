@@ -10,7 +10,7 @@
 // is neither discoverable nor reliable inside the app.
 //
 // So the handlers are not forked: a finger on an item's GRIP (a handle the item shows
-// on a touch screen — on an armed row or tab, tap-arm.js / tap-hover.js; on every
+// on a touch screen — on an armed row or tab, tile-grid-view.js / tap-hover.js; on every
 // pinned tile) PUMPS those same events. dragstart on the item, then, as the finger
 // moves, dragenter / dragleave / dragover on whatever is under it, and drop + dragend
 // when it lifts — each a MouseEvent carrying the finger's coordinates and one shared

@@ -7,12 +7,8 @@ module.exports = {
   },
   paging: {
     'recents': ['snaps', 'dots-while-panning', 'swipe-lands-on-a-page'],
-    'sidebar-book': ['snaps', 'dots', 'dot-jump', 'dot-drag', 'swipe-lands-on-a-page'],
-    'sidebar-propped': ['snaps', 'dots', 'dot-jump', 'dot-drag', 'swipe-lands-on-a-page'],
   },
   headers: {
-    'sidebar-book': ['header-repeated-per-page'],
-    'sidebar-propped': ['header-repeated-per-page'],
   },
   select: {
   },
@@ -20,17 +16,11 @@ module.exports = {
   },
   scrub: {
     'recents': ['hold-previews', 'slide-follows', 'lift-restores'],
-    'sidebar-book': ['hold-previews'],
-    'sidebar-propped': ['hold-previews'],
   },
   edge: {
     'recents': ['zone-entry-one-page', 'reentry-steps-again', 'leading-zone-steps-back', 'none-past-the-end'],
-    'sidebar-book': ['zone-entry-one-page', 'reentry-steps-again', 'leading-zone-steps-back', 'none-past-the-end'],
-    'sidebar-propped': ['zone-entry-one-page', 'reentry-steps-again', 'leading-zone-steps-back', 'none-past-the-end'],
   },
   keys: {
     'recents': ['arrows-then-enter-select', 'arrows-cross-pages', 'pagedown-turns-a-page', 'pageup-turns-back'],
-    'sidebar-book': ['arrows-then-enter-select', 'arrows-cross-pages', 'pagedown-turns-a-page', 'pageup-turns-back'],
-    'sidebar-propped': ['arrows-then-enter-select', 'arrows-cross-pages', 'pagedown-turns-a-page', 'pageup-turns-back'],
   },
 };

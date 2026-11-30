@@ -23,7 +23,7 @@
 //     showing ANOTHER window's screen, so whatever the finger was aimed at is not
 //     what the terminal really has there;
 //   • a preview a recents tab or a sidebar item opened by a TAP is that surface's own
-//     (tap-hover.js, tap-arm.js); for the strip: a
+//     (tap-hover.js, the tile grid's press rules); for the strip: a
 //     tap on its tab commits it, a tap on another tab moves it, and the strip ends it
 //     on a tap elsewhere with this same spendTouch;
 //   • Escape ends a preview too (split-manager.js keydown, unchanged);

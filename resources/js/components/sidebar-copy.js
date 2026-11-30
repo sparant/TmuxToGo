@@ -687,7 +687,7 @@ export class SidebarCopy {
   }
 
   // A touch hold on an empty slot opens its menu (the "⋯" is the same menu, tapped). Filled
-  // rows keep the hold for the preview (tap-arm.js); their menu is the "⋯".
+  // rows keep the hold for the preview (tile-grid-view.js TapItems); their menu is the "⋯".
   holdStart(e, open) {
     if (e.pointerType !== 'touch') return;
     this.holdCancel();
@@ -745,8 +745,10 @@ export class SidebarCopy {
   }
 
   // In the tree, beneath a window's row.
-  renderTreeGroup(g) {
-    return html`<div class="mtree">${this.renderGroup(g, { title: false })}</div>`;
+  // `win` / `sess`: the window row it belongs to (the tree lists it after that session's
+  // list grid, item 233, so the row is named on it).
+  renderTreeGroup(g, { win = '', sess = '' } = {}) {
+    return html`<div class="mtree" data-win=${win} data-sess=${sess}>${this.renderGroup(g, { title: false })}</div>`;
   }
 
   // The section below the windows: `groups` are the windows' captures and marks to

@@ -514,7 +514,8 @@ const placed = (page, which, camera) => page.evaluate(([which, camera]) => {
   const el = which === 'sidebar' ? window.splitManager.sidebar : pip.shadowRoot.querySelector('.bar');
   const r = el.getBoundingClientRect();
   const cs = getComputedStyle(el);
-  const scroller = which === 'sidebar' ? el : el.querySelector('.tiles');
+  // Pinned's grid is the shared tile grid since item 233 (its scroller), else the old strip.
+  const scroller = which === 'sidebar' ? el : (el.querySelector('.tg-scroller') || el.querySelector('.tiles'));
   let under = [];
   if (camera) {
     for (let y = camera.y + 1; y < camera.y + camera.height; y += 3) {

@@ -105,7 +105,15 @@ const helpers = () => {
     more(kind) {
       const m = window.splitManager;
       let el = null;
-      const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).display !== 'none'; };
+      // On a tile grid's shown page (item 233: the grid pages; a cell on another page is
+      // clipped away, and the grid, not scrollIntoView, turns its pages).
+      const shown = (e) => {
+        const g = e.closest('.tg-scroller');
+        if (!g) return true;
+        const r = e.getBoundingClientRect(), b = g.getBoundingClientRect();
+        return r.left >= b.left - 1 && r.right <= b.right + 1 && r.top >= b.top - 1 && r.bottom <= b.bottom + 1;
+      };
+      const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).display !== 'none' && shown(e); };
       if (kind.startsWith('row')) {
         const all = [...m.sidebar.shadowRoot.querySelectorAll('.window-tab .row-more')].filter(vis);
         el = kind === 'row-first' ? all[0] : kind === 'row-last' ? all[all.length - 1] : all[Math.floor(all.length / 2)];
@@ -122,7 +130,12 @@ const helpers = () => {
         el = [...(m.pip?.shadowRoot?.querySelectorAll('.ptile .wt-more') || [])].find(vis);
       }
       if (!el) return null;
-      if (kind !== 'strip') el.scrollIntoView({ block: 'center', inline: 'nearest' });
+      // A grid cell (fully on its shown page) is brought in by its outer scroll only.
+      if (kind !== 'strip') {
+        const cell = el.closest('.tg-cell');
+        if (cell) cell.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        else el.scrollIntoView({ block: 'center', inline: 'nearest' });
+      }
       const r = el.getBoundingClientRect();
       const x = Math.round(r.left + r.width / 2), y = Math.round(r.top + r.height / 2);
       const top = deepTop(x, y);

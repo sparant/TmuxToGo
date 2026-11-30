@@ -1,11 +1,12 @@
 // Verification driver: touch-and-hold then slide scrubs the windows sidebar (vertical) and
-// the recents strip (horizontal) — hold-scrub.js, tap-arm.js, toolbar.js.
+// the recents strip (horizontal) — the shared tile grid (tile-grid-view.js, item 233) and
+// toolbar.js.
 //
-// Once a still hold (HOLD_MS 450) has shown an entry's hover, the finger that is still
-// down no longer pans the list: the entry under it becomes the hovered one (outline,
-// preview, hint), entry after entry; lifting ends the scrub WITHOUT switching and the
-// preview goes (as Exposé's scrub does). Before the hold a quick drag still scrolls the
-// list (real touches, Chromium) and a tap still switches.
+// Once a still hold (HOLD_MS) has shown an entry's hover, the finger that is still down
+// no longer pans the list: the entry under it becomes the hovered one (outline, preview,
+// hint), entry after entry; lifting ends the scrub WITHOUT switching and the preview goes
+// (as Exposé's scrub does). At the list's end the edge zone turns one page. A quick drag
+// still moves the list (real touches, Chromium: a page turn) and a tap still switches.
 //
 // Both engines (Chromium, WebKit) with touch on, hosted profile, a long windows list and a
 // full recents strip. The finger is made in the page (touchstart/move/end events carrying
@@ -50,22 +51,27 @@ const fingerInit = () => {
     Object.defineProperty(ev, 'changedTouches', { value: [t] });
     return ev;
   };
+  // The finger's pointer events carry its position (the tile grid's press reads them,
+  // item 233), its touch events the touches (the strip's own handlers).
+  const pe = (type, x, y) => new PointerEvent(type, { bubbles: true, cancelable: true, composed: true, pointerType: 'touch', pointerId: 91, isPrimary: true, clientX: x, clientY: y });
   window.__down = (x, y) => {
     const el = deep(x, y);
     window.__fing = { el };
-    const pd = new Event('pointerdown', { bubbles: true, cancelable: true, composed: true });
-    Object.defineProperties(pd, { pointerType: { value: 'touch' }, pointerId: { value: 91 }, isPrimary: { value: true } });
-    el.dispatchEvent(pd);
+    el.dispatchEvent(pe('pointerdown', x, y));
     el.dispatchEvent(mk('touchstart', x, y, false, el));
   };
-  window.__move = (x, y) => { const ev = mk('touchmove', x, y, false, window.__fing.el); window.__fing.el.dispatchEvent(ev); return ev.defaultPrevented; };
+  window.__move = (x, y) => {
+    const el = window.__fing.el;
+    el.dispatchEvent(pe('pointermove', x, y));
+    const ev = mk('touchmove', x, y, false, el);
+    el.dispatchEvent(ev);
+    return ev.defaultPrevented;
+  };
   window.__up = (x, y) => {
     const el = window.__fing.el;
+    el.dispatchEvent(pe('pointerup', x, y));
     const ev = mk('touchend', x, y, true, el);
     el.dispatchEvent(ev);
-    const pu = new Event('pointerup', { bubbles: true, cancelable: true, composed: true });
-    Object.defineProperties(pu, { pointerType: { value: 'touch' }, pointerId: { value: 91 }, isPrimary: { value: true } });
-    el.dispatchEvent(pu);
     window.__fing = null;
     return ev.defaultPrevented;
   };
@@ -89,6 +95,9 @@ const rowPt = (page, id) => page.evaluate((id) => {
   const el = window.splitManager.sidebar.shadowRoot.querySelector(`.window-tab[data-win="${id}"]`);
   if (!el) return null;
   const r = el.getBoundingClientRect();
+  // A row on another page of the list's grid is clipped away (item 233): not shown.
+  const g = el.closest('.tg-scroller')?.getBoundingClientRect();
+  if (g && (r.top < g.top - 1 || r.bottom > g.bottom + 1)) return null;
   return { x: Math.round(r.left + Math.min(60, r.width / 2)), y: Math.round(r.top + r.height / 2), h: Math.round(r.height) };
 }, id);
 const tabPt = (page, i) => page.evaluate((i) => {
@@ -145,7 +154,7 @@ async function run(name, type) {
     const others = ids.filter((id) => id !== home);
     const vis = [];
     for (const id of others) { const p = await rowPt(page, id); if (p && p.y > 80 && p.y < 560) vis.push({ id, p }); }
-    const [r1, r2, r3, r4] = vis.sort((a, b) => a.p.y - b.p.y);
+    let [r1, r2, r3, r4] = vis.sort((a, b) => a.p.y - b.p.y);
     const hold = async (p) => { await page.evaluate(({ x, y }) => window.__down(x, y), p); await sleep(650); };
 
     // Tap still switches.
@@ -158,7 +167,9 @@ async function run(name, type) {
     await page.evaluate((id) => window.splitManager.goToWindow(id, 'dev'), home);
     await sleep(1000);
 
-    // A move before the hold is not a scrub.
+    // A move before the hold selects nothing and leaves nothing armed. (The sidebar's list
+    // pages with the flick, item 233 Q6: a slow slide is a look that ends at the lift, a
+    // fast one turns a page; one page leaves the slide to the column's own scroll.)
     const [q1, q2] = [r2, r3];
     await page.evaluate(({ x, y }) => window.__down(x, y), q1.p);
     const prevEarly = await page.evaluate(({ x, y }) => window.__move(x, y), { x: q1.p.x, y: q1.p.y + 40 });
@@ -167,8 +178,14 @@ async function run(name, type) {
     await page.evaluate(({ x, y }) => window.__up(x, y), { x: q1.p.x, y: q1.p.y + 80 });
     await sleep(300);
     s = await state(page);
-    check(`${L}: moving before the hold is left to the browser (touchmove not cancelled, nothing armed)`, !prevEarly && !prevEarly2 && !s.armedWin && s.cur === home, JSON.stringify({ prevEarly, prevEarly2, ...s }));
+    check(`${L}: moving before the hold selects nothing and leaves nothing armed`, !s.armedWin && s.cur === home, JSON.stringify({ prevEarly, prevEarly2, ...s }));
 
+    // The rows on the list's page now (its rows page, item 233: a switch shows the page of
+    // the row you are on).
+    await sleep(500);   // a smooth reveal of the row you are on has settled
+    vis.length = 0;
+    for (const id of others) { const p = await rowPt(page, id); if (p && p.y > 80 && p.y < 560) vis.push({ id, p }); }
+    [r1, r2, r3, r4] = vis.sort((a, b) => a.p.y - b.p.y);
     // Hold r1 then slide down across r2, r3, r4.
     const seen = [];
     await hold(r1.p);
@@ -211,7 +228,8 @@ async function run(name, type) {
     await sleep(900);
     const mid = await scrollTop(page);
     s = await state(page);
-    check(`${L}: holding near the bottom edge scrolls the list gently (${before} -> ${mid}) and hovers rows beyond`, mid > before + 20 && !!s.armedWin && s.armedWin !== r4.id, JSON.stringify(s));
+    // The list pages: the edge zone turns one page (item 233), it no longer scrolls on.
+    check(`${L}: holding near the bottom edge turns the list a page (${before} -> ${mid}) and hovers rows beyond`, mid > before + 20 && !!s.armedWin && s.armedWin !== r4.id, JSON.stringify(s));
     await page.evaluate(({ x, y }) => window.__up(x, y), { x: lastP.x, y: edgeY });
     await sleep(400);
     s = await state(page);

@@ -161,12 +161,30 @@ function READ({ acc, kind }) {
       dots = [...root.querySelectorAll('.dot')];
     }
   } else if (acc === 'sidebar') {
+    // The session's window list: a tile grid of rows (phase 7). Its window rows are the
+    // tiles (not the "+" entries); a row's section header is the band of its cell's
+    // section on the row's page.
     host = m.sidebar; root = host.shadowRoot;
-    tiles = [...root.querySelectorAll('.window-tabs .wrow:not(.plus-row) > .window-tab')].filter((e) => e.getBoundingClientRect().width > 0);
-    ids = (t) => t.dataset.win;
-    heads = [...root.querySelectorAll('.session-tab.active')].filter((e) => e.getBoundingClientRect().width > 0);
-    secOf = () => heads[0]?.textContent.trim() || '';
-    dots = [...root.querySelectorAll('.dot')];
+    const g = root.querySelector('.window-tabs .tg-host');
+    if (g) {
+      scroller = g.querySelector('.tg-scroller');
+      // Every cell is a tile (the "+" entries too: they page with the rows); only the
+      // window rows have an id. Reading order from the cells' places.
+      const at = (c) => [Number(c.dataset.page), parseFloat(c.style.top) || 0, parseFloat(c.style.left) || 0];
+      const cmp = (a, b) => { const x = at(a), y = at(b); return x[0] - y[0] || x[1] - y[1] || x[2] - y[2]; };
+      // The cells are the tiles (a row's button leaves room for its time slot; a "+"
+      // entry's is its own size); a row's id and glow are its button's.
+      const cells = [...g.querySelectorAll('.tg-cell')].filter((c) => c.querySelector('.window-tab'));
+      tiles = cells.sort(cmp);
+      ids = (t) => t.querySelector('.window-tab')?.dataset.win || '';
+      heads = [...g.querySelectorAll('.tg-head')];
+      secOf = (t) => {
+        const c = t.closest('.tg-cell');
+        const h = c && heads.find((e) => e.dataset.section === c.dataset.section && e.dataset.page === c.dataset.page);
+        return h ? h.textContent.trim() : (c?.dataset.section || '');
+      };
+      dots = [...g.querySelectorAll('.tg-dot')];
+    }
   } else if (acc === 'recents') {
     host = m.toolbar; root = host.shadowRoot;
     scroller = root.querySelector('.tabs');
@@ -186,7 +204,7 @@ function READ({ acc, kind }) {
   const total = scroller ? (axis === 'y' ? scroller.scrollHeight : scroller.scrollWidth) : 0;
   const scroll = scroller ? (axis === 'y' ? scroller.scrollTop : scroller.scrollLeft) : 0;
   const inBox = (b) => box && b.x + b.w / 2 >= box.left - 1 && b.x + b.w / 2 <= box.right + 1 && b.y + b.h / 2 >= box.top - 1 && b.y + b.h / 2 <= box.bottom + 1;
-  const T = tiles.map((t, i) => { const b = R(t.getBoundingClientRect()); return { i, id: ids(t), sec: secOf(t), ...b, vis: b.w > 0 && inBox(b), glow: t.classList.contains('wt-preview-glow') || t.classList.contains('wt-preview-glow-ring') }; });
+  const T = tiles.map((t, i) => { const b = R(t.getBoundingClientRect()); return { i, id: ids(t), sec: secOf(t), ...b, vis: b.w > 0 && inBox(b), glow: t.classList.contains('wt-preview-glow') || t.classList.contains('wt-preview-glow-ring') || (acc === 'sidebar' && !!t.querySelector('.wt-preview-glow, .wt-preview-glow-ring')) }; });
   const D = dots.map((d) => { const b = R(d.getBoundingClientRect()); return { x: Math.round(b.x + b.w / 2), y: Math.round(b.y + b.h / 2), w: b.w, on: d.classList.contains('on') || d.classList.contains('tg-on') }; }).filter((d) => d.w > 0);
   const H = heads.map((h) => { const b = R(h.getBoundingClientRect()); return { text: h.textContent.trim(), ...b, vis: b.w > 0 && inBox(b) }; }).filter((h) => h.w > 0);
   return {
@@ -252,6 +270,7 @@ function helpers(page, cdp) {
         else if (acc === 'last') root = m.lastUsedPanel.shadowRoot.querySelector('.tg-scroller') || m.lastUsedPanel.shadowRoot.querySelector('.pages');
         else if (acc === 'expose') root = m.expose.renderRoot.querySelector('.grid .tg-scroller');
         else if (acc === 'recents') root = m.toolbar.shadowRoot.querySelector('.tabs');
+        else if (acc === 'sidebar') root = m.sidebar.shadowRoot.querySelector('.window-tabs .tg-scroller');
         if (root) return root;
         const first = acc === 'expose' ? m.expose.renderRoot.querySelector('.tile') : m.sidebar.shadowRoot.querySelector('.window-tabs .wrow:not(.plus-row) > .window-tab');
         for (let e = first; e; e = e.parentNode || e.host) { if (e.nodeType === 1 && (e.scrollHeight - e.clientHeight > 2 || e.scrollWidth - e.clientWidth > 2) && /auto|scroll/.test(getComputedStyle(e).overflowY + getComputedStyle(e).overflowX)) return e; }
@@ -271,7 +290,7 @@ function helpers(page, cdp) {
     if (acc === 'pinned') { root = m.pip.shadowRoot; tiles = q('.bar .tiles[data-slot="bar"] .ptile, .bar .tg-cell .ptile'); dots = q('.bar .dot, .bar .tg-dot'); scroller = root.querySelector('.bar .tg-scroller') || root.querySelector('.bar.paged .pages') || root.querySelector('.bar .tiles[data-slot="bar"]'); }
     else if (acc === 'last') { root = m.lastUsedPanel.shadowRoot; tiles = q('.ptile'); dots = q('.dot, .tg-dot'); scroller = root.querySelector('.tg-scroller') || root.querySelector('.pages'); }
     else if (acc === 'expose') { root = m.expose.renderRoot; tiles = q('.grid .tile, .qgrid .tile'); heads = q('.qhead'); dots = q('.dot, .tg-dot'); scroller = root.querySelector('.grid .tg-scroller'); }
-    else if (acc === 'sidebar') { root = m.sidebar.shadowRoot; tiles = q('.window-tabs .wrow:not(.plus-row) > .window-tab'); heads = q('.session-tab'); dots = q('.dot'); }
+    else if (acc === 'sidebar') { root = m.sidebar.shadowRoot; tiles = q('.window-tabs .tg-cell'); heads = q('.window-tabs .tg-head'); dots = q('.window-tabs .tg-dot'); scroller = root.querySelector('.window-tabs .tg-scroller'); }
     else if (acc === 'recents') { root = m.toolbar.shadowRoot; tiles = q('.rtab:not(.spare) .tab'); scroller = root.querySelector('.tabs'); dots = q('.dot'); }
     if (!scroller && tiles[0]) for (let e = tiles[0]; e; e = e.parentNode || e.host) { if (e.nodeType === 1 && /auto|scroll/.test(getComputedStyle(e).overflowY + getComputedStyle(e).overflowX) && (e.scrollHeight > e.clientHeight + 2 || e.scrollWidth > e.clientWidth + 2)) { scroller = e; break; } }
     const set = (el, css) => { for (const [k, v] of Object.entries(css)) el.style.setProperty(k, v, 'important'); };

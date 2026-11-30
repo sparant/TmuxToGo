@@ -56,22 +56,23 @@ const storedMenu = (sess) => {
 };
 
 // What the plus row is showing right now.
+// The "+" entries are cells of the window list's grid (item 233): one .plus-row each.
 const plusRow = () => sidebar((n, rr) => {
-  const row = rr.querySelector('.plus-row');
-  if (!row) return null;
+  const rows = [...rr.querySelectorAll('.plus-row')];
+  if (!rows.length) return null;
+  const q = (sel) => rows.flatMap((r) => [...r.querySelectorAll(sel)]);
   return {
-    buttons: [...row.querySelectorAll('button.window-tab')]
+    buttons: q('button.window-tab')
       .filter((b) => !b.classList.contains('plus-add'))
       .map((b) => ({ text: b.textContent.replace(/[×⋯]/g, '').trim(), title: b.title })),
-    hasAdd: !!row.querySelector('.plus-add'),
-    editing: !!row.querySelector('.cmd-edit'),
-    editValue: row.querySelector('.cmd-edit')?.value ?? null,
+    hasAdd: q('.plus-add').length > 0,
+    editing: q('.cmd-edit').length > 0,
+    editValue: q('.cmd-edit')[0]?.value ?? null,
   };
 });
 
 const clickPlus = (i) => sidebar((n, rr, idx) => {
-  const row = rr.querySelector('.plus-row');
-  const btns = [...row.querySelectorAll('button.window-tab')].filter((b) => !b.classList.contains('plus-add'));
+  const btns = [...rr.querySelectorAll('.plus-row button.window-tab')].filter((b) => !b.classList.contains('plus-add'));
   btns[idx].click();
 }, i);
 

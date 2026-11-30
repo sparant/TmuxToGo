@@ -199,8 +199,11 @@ test('view: hold, slide, lift — previews follow the finger, the lift only ends
   h.move(h.at('@1'));
   h.move(h.at('@3'));
   h.up(h.at('@3'));
-  const enters = h.log.filter((x) => x[0] === 'enter').map((x) => x[1]);
-  assert.deepEqual(enters, ['@0', '@1', '@3']);
+  const enters = h.log.filter((x) => x[0] === 'enter');
+  // The press starts @0's preview clock; the hold names it (its hint); the slide follows.
+  assert.deepEqual(enters.map((x) => x[1]), ['@0', '@0', '@1', '@3']);
+  assert.equal(enters[0][2].press, true);
+  assert.equal(enters[1][2].scrub, true);
   assert.equal(h.kinds().includes('select'), false);
   assert.equal(h.log[h.log.length - 1][0], 'cancel');
   assert.equal(h.host.classList.contains('tg-scrubbing'), false);
@@ -424,4 +427,142 @@ test('view: destroy removes every listener it added', () => {
   assert.equal(h.win.count('pointermove'), 0);
   assert.equal(h.v.scroller.count('pointerdown'), 0);
   assert.equal(h.host.classList.contains('tg-host'), false);
+});
+
+// ---- the Windows sidebar's list and its other items (phase 7) ----------------------
+
+test('view: an armed item is disarmed by a press outside (a finger\'s is spent) or Escape; presses around the grid are left to it', () => {
+  const sections = [{ key: 's', title: 'main', items: [{ id: 'p\nmain\n0' }, { id: 'w\n@2' }] }];
+  const around = { host: null };
+  const spent = [];
+  const h = harness({ kind: 'sidebar', sections, box: { width: 300, height: 600 }, adapterOver: { outsideRoot: () => around } });
+  h.v.spendTouch = (id) => spent.push(id);
+  h.down(h.at('p\nmain\n0')); h.up(h.at('p\nmain\n0'));
+  assert.equal(h.v.armed, 'p\nmain\n0');
+  h.log.length = 0;
+  h.win.dispatch('pointerdown', { pointerType: 'touch', isPrimary: true, pointerId: 7, composedPath: () => [around] });
+  assert.equal(h.v.armed, 'p\nmain\n0', 'a press around the grid is its own items\' to decide');
+  h.win.dispatch('pointerdown', { pointerType: 'touch', isPrimary: true, pointerId: 8, composedPath: () => [{}] });
+  assert.equal(h.v.armed, '');
+  assert.deepEqual(h.kinds(), ['disarm', 'cancel']);
+  assert.deepEqual(spent, [8]);
+  assert.equal(h.win.count('pointerdown'), 0, 'the outside watch goes with the arm');
+  h.down(h.at('p\nmain\n0')); h.up(h.at('p\nmain\n0'));
+  h.log.length = 0;
+  h.win.dispatch('keydown', { key: 'Escape' });
+  assert.equal(h.v.armed, '');
+  assert.deepEqual(h.kinds(), ['disarm', 'cancel']);
+});
+
+test('view: a list on one page leaves a slide to the column around it (outerPan); its rows keep their own mouse clicks', () => {
+  const few = [{ key: 's', title: 'main', items: [{ id: 'w\n@1' }, { id: 'w\n@2' }] }];
+  const h = harness({ kind: 'sidebar', sections: few, box: { width: 300, height: 600 } });
+  assert.equal(h.v.pages.length, 1);
+  assert.equal(h.v.scroller.style.touchAction, 'pan-y');
+  h.v.scroller.dispatch('click', { pointerType: 'mouse', detail: 1, clientX: h.at('w\n@1').x, clientY: h.at('w\n@1').y });
+  assert.equal(h.kinds().includes('select'), false, 'clicks: false — the row\'s own button takes it');
+  const many = [{ key: 's', title: 'main', items: Array.from({ length: 30 }, (_, i) => ({ id: `w\n@${i}` })) }];
+  const m = harness({ kind: 'sidebar', sections: many, box: { width: 300, height: 600 } });
+  assert.ok(m.v.pages.length > 1);
+  assert.equal(m.v.scroller.style.touchAction, 'none', 'paged with the flick: the grid owns the moves');
+});
+
+test('view: after a hold the browser\'s click for the touch is cancelled; a tap is acted on before its tail is', () => {
+  const sections = [{ key: 's', title: 'main', items: [{ id: 'w\n@1' }, { id: 'w\n@2' }] }];
+  const order = [];
+  const h = harness({ kind: 'sidebar', sections, box: { width: 300, height: 600 }, adapterOver: { select: (id) => order.push(['select', id]) } });
+  h.v.cancelTapTail = () => order.push(['tail']);
+  h.down(h.at('w\n@2')); h.up(h.at('w\n@2'));
+  assert.deepEqual(order, [['select', 'w\n@2'], ['tail']]);
+  order.length = 0;
+  h.down(h.at('w\n@1')); h.advance(HOLD_MS); h.up(h.at('w\n@1'));
+  assert.deepEqual(order, [['tail']]);
+});
+
+test('TapItems: a tap selects, a hold arms and its lift keeps it, a held slide moves it, a tap on nothing disarms; "+"-like items arm then confirm', async () => {
+  const { TapItems } = await import('../resources/js/tile-grid-view.js');
+  const win = new Listeners();
+  let now = 0;
+  const timers = [];
+  const log = [];
+  const els = { 'w\n1': { k: 'w\n1' }, 'w\n2': { k: 'w\n2' }, 'p\n0': { k: 'p\n0' } };
+  let under = 'w\n2';
+  const root = new Listeners();
+  root.elementFromPoint = () => ({ k: under, parentNode: null });
+  const t = new TapItems({
+    item: (path) => { const n = path.find((x) => x && els[x.k]); return n ? { key: n.k, el: els[n.k] } : null; },
+    control: (path) => path.includes('ctl'),
+    elementFor: (k) => els[k] || null,
+    selectsOnTap: (k) => k.startsWith('w\n'),
+    arm: (k) => log.push(['arm', k]),
+    confirm: (k) => log.push(['confirm', k]),
+    disarm: (k) => log.push(['disarm', k]),
+  }, {}, {
+    win, now: () => now,
+    setTimeout: (f, ms) => { const x = { f, at: now + ms, on: true }; timers.push(x); return x; },
+    clearTimeout: (x) => { if (x) x.on = false; },
+    cancelTapTail: () => log.push(['tail']),
+    spendTouch: () => {},
+  });
+  t.attach(root);
+  const advance = (ms) => { now += ms; for (const x of timers) if (x.on && x.at <= now) { x.on = false; x.f(); } };
+  const down = (k, x = 10, y = 10) => root.dispatch('pointerdown', { pointerType: 'touch', isPrimary: true, pointerId: 1, clientX: x, clientY: y, composedPath: () => [els[k] || {}] });
+  const move = (x, y) => win.dispatch('pointermove', { pointerId: 1, clientX: x, clientY: y });
+  const up = (x = 10, y = 10) => win.dispatch('pointerup', { pointerId: 1, clientX: x, clientY: y });
+
+  down('w\n1'); up();
+  assert.deepEqual(log, [['confirm', 'w\n1'], ['tail']]);
+  log.length = 0;
+  down('w\n1'); advance(HOLD_MS); up();
+  assert.deepEqual(log, [['arm', 'w\n1'], ['tail']]);
+  assert.equal(t.key, 'w\n1', 'a still hold keeps the hover');
+  log.length = 0;
+  down('w\n1'); advance(HOLD_MS); move(10, 60);
+  assert.equal(t.key, 'w\n2', 'the held finger slides the arm');
+  up(10, 60);
+  assert.deepEqual(log.map((x) => x[0]), ['arm', 'arm', 'tail', 'disarm'], 'a slide\'s lift lets it go');
+  log.length = 0;
+  down('p\n0'); up();
+  assert.deepEqual(log, [['arm', 'p\n0'], ['tail']]);
+  log.length = 0;
+  down('p\n0'); up();
+  assert.deepEqual(log.map((x) => x[0]), ['disarm', 'confirm', 'tail']);
+  log.length = 0;
+  down('p\n0'); up(); log.length = 0;
+  root.dispatch('pointerdown', { pointerType: 'touch', isPrimary: true, pointerId: 1, clientX: 5, clientY: 5, composedPath: () => [{}] }); up(5, 5);
+  assert.deepEqual(log, [['tail'], ['disarm', 'p\n0']]);
+  log.length = 0;
+  down('w\n1'); move(10, 40); up(10, 40);
+  assert.deepEqual(log, [], 'a slide before the hold is a scroll: nothing');
+  t.detach();
+  assert.equal(root.count('pointerdown'), 0);
+});
+
+test('view: a re-grid keeps the adapter\'s anchor in view (the row being renamed), else the first shown tile', () => {
+  let anchor = '@w2';
+  const h = harness({ adapterOver: { anchor: () => anchor } });
+  const { v } = h;
+  assert.equal(v.page, 0);
+  h.setBox({ width: 382, height: 300 });     // the keyboard arrives: fewer rows a page
+  v.layout();
+  assert.equal(v.page, v.pages.findIndex((p) => p.items.some((it) => it.id === '@w2')));
+  assert.ok(v.page > 0);
+  anchor = '';
+  h.setBox({ width: 382, height: 678 });
+  v.layout();
+  assert.equal(v.pages[v.page].items.some((it) => it.id === '@w2'), true, 'no anchor: the first shown tile (@w2) stays');
+});
+
+test('view: a list\'s scrub looks at the nearest row in the room under its last one (scrubNearest)', () => {
+  const sections = [{ key: 's', title: 'main', items: [{ id: 'w\n@1' }, { id: 'w\n@2' }] }];
+  const h = harness({ kind: 'sidebar', sections, box: { width: 300, height: 600 } });
+  h.down(h.at('w\n@1')); h.advance(HOLD_MS);
+  const below = { x: h.at('w\n@2').x, y: 500 };
+  assert.equal(h.v.tileAt(below.x, below.y), '');
+  h.move(below);
+  assert.deepEqual(h.log.filter((x) => x[0] === 'enter').map((x) => x[1]), ['w\n@1', 'w\n@2']);
+  assert.equal(h.kinds().includes('leave'), false);
+  const e = harness({ sections });   // a tile surface: off the tiles the look ends
+  e.down(e.at('w\n@1')); e.advance(HOLD_MS); e.move({ x: e.at('w\n@1').x, y: 660 });
+  assert.equal(e.kinds().includes('leave'), true);
 });

@@ -9,7 +9,7 @@ import {
   flowAxis, pageGrid, paginate, flatSections, pageTiles, pageOf, pageKeepingIn, liveIds,
   Gesture, EdgeStep, HOLD_MS, SLOP_PX, flickIntent, cursorMove, dotsModel, dotAt, wheelPan,
   SURFACES, surfaceSettings, DOTS_BAND, HEADER_H, MIN_TILE_H, tileBox, pageAt, tileGrid,
-  gridShape, classifyPress,
+  gridShape, classifyPress, listExtent,
 } from '../resources/js/tile-grid.js';
 import { pinnedGrid } from '../resources/js/pinned-grid.js';
 import * as tileScrub from '../resources/js/tile-scrub.js';
@@ -473,4 +473,24 @@ test('Gesture edgeAxis: a flick surface (axis \'\') still steps pages at the edg
   assert.equal(g.move(200, 260), true, 'no native pan: the move scrubs at once');
   assert.deepEqual(g.edge(395, BOX), { kind: 'page', dir: 1, by: 400 });
   assert.equal(new tileScrub.TileScrub({ axis: '' }).edgeAxis, '', 'TileScrub: edge axis = pan axis');
+});
+
+// ---- the Windows sidebar's list (phase 7) -----------------------------------------
+
+test('pageGrid rows: colMin gives two columns where they fit, at most cols', () => {
+  const s = surfaceSettings('sidebar');
+  assert.equal(pageGrid(s, { width: 620, height: 600 }).cols, 2);
+  assert.equal(pageGrid(s, { width: 440, height: 600 }).cols, 1);
+  assert.equal(pageGrid({ ...s, cols: 1 }, { width: 900, height: 600 }).cols, 1);
+  assert.equal(pageGrid({ shape: 'rows', cols: 2 }, { width: 100, height: 600 }).cols, 2, 'no colMin: cols as given');
+});
+
+test('listExtent: the height one page needs for every row, header band included', () => {
+  const s = surfaceSettings('sidebar');
+  const secs = [{ key: 'dev', title: 'dev', items: ['a', 'b', 'c', 'd', 'e'] }];
+  // pad 8, header 24 + gap 8, five rows of 44 with four gaps of 8, pad 8
+  assert.equal(listExtent(s, 300, secs, { headerH: 24 }), 8 + 24 + 8 + 5 * 44 + 4 * 8 + 8);
+  // two columns: three rows
+  assert.equal(listExtent(s, 620, secs, { headerH: 24 }), 8 + 24 + 8 + 3 * 44 + 2 * 8 + 8);
+  assert.equal(listExtent(s, 300, [], { headerH: 24 }), 0);
 });

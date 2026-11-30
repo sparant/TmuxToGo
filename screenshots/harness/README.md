@@ -307,7 +307,7 @@ Pieces:
   hosted beside the camera, closed, in the fold's bottom half, across both halves, and a
   phone browser; an armed sidebar row shows its pin and ×, a session tab and a buffer
   their ×; screenshots verify/recents-armed-*.png; BREAK=1 hides the × and fails),
-  `verify-tap-arm.js` (tap to arm in the windows sidebar, tap-arm.js: real CDP taps,
+  `verify-tap-arm.js` (tap to arm in the windows sidebar, the tile grid's press rules: real CDP taps,
   hosted closed, hosted full-screen list and a phone browser — a tap on a row arms it,
   previews its window and shows its hint within 300 ms, still up 3 s later with no
   switch; another row moves it; a second tap switches (and closes the full-screen list);

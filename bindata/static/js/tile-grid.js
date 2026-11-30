@@ -660,8 +660,13 @@ export function pageGrid(settings = {}, box = {}) {
       rows = Math.max(1, Math.floor((innerH + gap) / (tileH + gap)));
     }
   } else if (shape === 'rows') {
+    // `colMin`: as many columns of at least colMin px as fit, at most `cols` (the
+    // sidebar's two-up list in a wide panel region, one column in a narrow one).
     const rowH = settings.rowH ?? ROW_H;
-    cols = Math.max(1, settings.cols || 1);
+    const maxCols = Math.max(1, settings.cols || 1);
+    cols = settings.colMin > 0
+      ? Math.min(maxCols, Math.max(1, Math.floor((innerW + gap) / (settings.colMin + gap))))
+      : maxCols;
     rows = Math.max(1, Math.floor((innerH + gap) / (rowH + gap)));
     tileW = Math.max(0, Math.floor((innerW - (cols - 1) * gap) / cols));
     tileH = rowH;
@@ -756,6 +761,18 @@ export function paginate(sections, grid, { headerH } = {}) {
     }
   }
   return pages;
+}
+
+// The height a y-flow list needs to show every item on one page, at `width` (a surface
+// whose container has no height of its own — the Windows sidebar's list inside a
+// scrolling column — sizes it to min(this, the room it has): one page when all fit,
+// pages and dots when not). `headerH` as layout() would pass it.
+export function listExtent(settings = {}, width = 0, sections = [], { headerH } = {}) {
+  const g = pageGrid({ ...settings, flow: 'y', headerH }, { width, height: 1e7 });
+  const pages = paginate(sections, g, { headerH });
+  let bottom = 0;
+  for (const p of pages) for (const it of p.items) bottom = Math.max(bottom, it.y + it.height);
+  return bottom ? Math.ceil(bottom + g.pad) : 0;
 }
 
 // A flat list as one untitled section.
@@ -915,6 +932,8 @@ export function cursorMove(key, cursor, pages, grid = {}) {
 //   flick      a fast slide turns a page (Q6: on for every paged panel)
 //   wheel      the wheel turns pages along the flow (Q2)
 //   keys       the keyboard cursor (arrows, PageUp/PageDown, Enter, Escape)
+//   scrubNearest  a scrub over the room between or under the items looks at the nearest
+//              (lists: fixed rows leave room under the last one, where the edge zone is)
 const TILE = { tap: 'select', holdLift: 'restore', hover: true, holdMs: HOLD_MS, liftSelects: LIFT_SELECTS };
 const PANEL = { role: 'panel', flow: 'auto', pages: true, dots: true, flick: true, wheel: true, keys: true };
 export const SURFACES = Object.freeze({
@@ -926,7 +945,10 @@ export const SURFACES = Object.freeze({
   expose: Object.freeze({ ...TILE, ...PANEL, shape: 'adaptive', headers: true, hover: 'region' }),
   workQueue: Object.freeze({ ...TILE, ...PANEL, shape: 'adaptive', headers: true, hover: 'region' }),
   recents: Object.freeze({ ...TILE, role: 'bar', flow: 'x', shape: 'tabs', headers: false, pages: 'pans', dots: 'pans', tap: 'select-or-arm', holdLift: 'keep', flick: false, wheel: true, keys: false }),
-  sidebar: Object.freeze({ ...TILE, ...PANEL, flow: 'y', shape: 'rows', headers: true, tap: 'select-or-arm', selectsOnTap, holdLift: 'keep', flick: true }),
+  // The Windows sidebar's list (phase 7): rows of ROW_H, two columns of at least 240 px
+  // where they fit; it sits in a scrolling column, so one page leaves a vertical slide to
+  // that column (outerPan). The rows' own buttons take a mouse's hover and click.
+  sidebar: Object.freeze({ ...TILE, ...PANEL, flow: 'y', shape: 'rows', cols: 2, colMin: 240, dotsBandY: 22, headerH: 24, headers: true, tap: 'select-or-arm', selectsOnTap, holdLift: 'keep', flick: true, outerPan: 'y', hover: false, clicks: false, keyTarget: 'window', scrubNearest: true }),
   // A test surface for the binding (screenshots/harness/tilegrid-fixture.js).
   fixture: Object.freeze({ ...TILE, ...PANEL, shape: 'adaptive', headers: true }),
 });
