@@ -617,7 +617,7 @@ export const ROW_H = 44;
 //   grid                 2 | 3 for 'adaptive' (Exposé's density setting);
 //   dots                 true (default) when the surface pages: the strip comes off the
 //                        height (x flow, dots under) or the width (y flow, dots beside);
-//   dotsBand             the strip's thickness (DOTS_BAND);
+//   dotsBand             the strip's thickness (DOTS_BAND); dotsBandY beside y pages;
 //   headerH              a header band reserved at the top of every page (0 = none);
 //   gap, pad, minTileH, rowH.
 //
@@ -630,7 +630,9 @@ export function pageGrid(settings = {}, box = {}) {
   const minTileH = settings.minTileH ?? MIN_TILE_H;
   const headerH = Math.max(0, settings.headerH || 0);
   const dots = settings.dots !== false;
-  const dotsBand = dots ? (settings.dotsBand ?? DOTS_BAND) : 0;
+  // `dotsBandY`: the band beside y pages, where it costs every tile its width (a surface
+  // whose labels need the width keeps it narrow); defaults to `dotsBand`.
+  const dotsBand = !dots ? 0 : axis === 'y' && settings.dotsBandY != null ? settings.dotsBandY : (settings.dotsBand ?? DOTS_BAND);
   const width = Math.max(0, Number(box.width) || 0);
   const height = Math.max(0, Number(box.height) || 0);
   const covered = positive(box.covered) ? box.covered : 0;

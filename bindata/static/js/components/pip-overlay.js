@@ -1081,7 +1081,9 @@ export class WebtmuxPip extends LitElement {
   _gridKind() { return this._paged ? 'grid' : 'bar'; }
   _gridSettings(kind) {
     const keys = { keyTarget: 'window' };
-    if (kind === 'grid') return surfaceSettings('pinnedGrid', { dotsBand: 36, ...keys });
+    // Beside down-going pages the band costs each tile its width: kept narrow there, so a
+    // two-column phone grid still shows a 20-character name on its own line.
+    if (kind === 'grid') return surfaceSettings('pinnedGrid', { dotsBand: 36, dotsBandY: 22, ...keys });
     return surfaceSettings('pinnedBar', { aspect: 1.5, ...keys });
   }
   // The grid's items, in order: { id, at } (`at` the tile's place, for the harness).

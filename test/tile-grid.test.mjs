@@ -401,6 +401,14 @@ test('cursorMove through sections: rows of a section, headers skipped', () => {
 
 // ---- per-surface defaults ---------------------------------------------------
 
+test('pageGrid: dotsBandY narrows the band beside y pages only', () => {
+  const y = pageGrid({ shape: 'adaptive', dotsBand: 36, dotsBandY: 22 }, { width: 382, height: 629, viewWidth: 382, viewHeight: 678 });
+  assert.equal(y.axis, 'y');
+  assert.equal(y.pageW, 360);
+  const x = pageGrid({ shape: 'adaptive', dotsBand: 36, dotsBandY: 22 }, { width: 678, height: 333, viewWidth: 678, viewHeight: 382 });
+  assert.equal(x.pageH, 297);
+});
+
 test('SURFACES: the plan\'s table with the user\'s answers', () => {
   for (const k of ['pinnedGrid', 'lastUsed', 'expose', 'workQueue', 'sidebar']) {
     assert.equal(SURFACES[k].pages, true, k);
