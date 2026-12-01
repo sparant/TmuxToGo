@@ -12,7 +12,9 @@ runSurfaces('layout', async (h, S) => {
   const want = S.axis === 'edge' ? (['top', 'bottom'].includes(r.edge) ? 'x' : 'y') : S.axis === 'long' ? (r.box.w > r.box.h ? 'x' : 'y') : S.axis;
   report(S.id, 'axis', r.axis === want, `measured ${r.axis}, want ${want} (box ${r.box.w}×${r.box.h}, edge ${r.edge}, pages ${r.pages})`);
   const vis = r.tiles.filter((t) => t.vis);
-  report(S.id, 'on-page', vis.length >= (S.kind === 'bar' ? 1 : 2) && vis.every((t) => t.x >= r.box.x - 1 && t.x + t.w <= r.box.x + r.box.w + 1 && t.y >= r.box.y - 1 && t.y + t.h <= r.box.y + r.box.h + 1),
+  // A continuous list (the sidebar, item 251) runs on past the column's ends: across the flow only.
+  const inside = (t) => t.x >= r.box.x - 1 && t.x + t.w <= r.box.x + r.box.w + 1 && (S.flow === 'continuous' || (t.y >= r.box.y - 1 && t.y + t.h <= r.box.y + r.box.h + 1));
+  report(S.id, 'on-page', vis.length >= (S.kind === 'bar' ? 1 : 2) && vis.every(inside),
     JSON.stringify(vis.slice(0, 3).map((t) => [t.x, t.y, t.w, t.h])) + ` box ${JSON.stringify(r.box)}`);
   const all = r.tiles.filter((t) => t.w > 0);
   const t0 = all[0];

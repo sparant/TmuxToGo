@@ -20,8 +20,8 @@
 //     its label and dot; nothing scrolls vertically;
 //   • only the page and its neighbours have tiles (12 on page 1, 18 on page 2);
 //   • a held slow slide on a tile is the preview's scrub (the window under the finger is
-//     previewed; lifting ends it, selects nothing, turns no page); a fast flick on a
-//     tile shows the next page; a drag along the dots strip pans the pages (below); a
+//     previewed; lifting ends it, selects nothing, turns no page); a fast swipe on a
+//     tile moves the pages freely (item 252) and a dot squares its page; a drag along the dots strip pans the pages (below); a
 //     page dot goes to its page;
 //   • with toolbarPlace 'panel' the panel sits under the toolbar row in the region;
 //   • a tap on a tile selects that window in the terminal; the panel stays, the tapped
@@ -39,8 +39,8 @@
 //
 // The dots strip (since the drag-pan): a tap on a dot jumps to its page; a press-and-
 // drag along the strip, started in its 36 px hit area above the visible dots, pans
-// through every page in turn (the lit dot following, the pages between snap points
-// while dragging), snaps to the last page on release and selects nothing.
+// through every page in turn (the lit dot following, the pages between page boundaries
+// while dragging), rests on the last page on release and selects nothing.
 // BREAK=dotsdrag serves the panel with the drag's moves ignored: those checks must fail.
 //
 // BREAK=show serves panel-host.js with the panel never shown; BREAK=order serves
@@ -288,11 +288,17 @@ async function run(browser, label, pose, visit, errors) {
   check(`${label}: …lifting ends the look: nothing selected, no page turned`, l.page === 0 && l.scrollLeft === 0 && l.win === expected[0] && !pvAfter,
     JSON.stringify({ page: l.page, sl: l.scrollLeft, win: nameOf(l.win), pv: pvAfter }));
 
-  // A fast flick on a tile (along the flow): the next page.
+  // A fast swipe on a tile (along the flow) moves the pages freely (item 252: no flick, no snap);
+  // the second dot then squares page 2.
   await touch(cdp, line(centre(t3), l.axis === 'x' ? { x: centre(t3).x - 160, y: centre(t3).y } : { x: centre(t3).x, y: centre(t3).y - 160 }, 4), 25);
+  await sleep(1200);
+  l = await look(page);
+  check(`${label}: a swipe on a tile moves the pages (free)`, l.scrollLeft > 20, JSON.stringify({ page: l.page, sl: l.scrollLeft, w: l.pageW }));
+  const d1 = await page.evaluate(() => { const r = window.splitManager.lastUsedPanel.shadowRoot.querySelectorAll('.tg-dot')[1]?.getBoundingClientRect(); return r ? { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) } : null; });
+  if (d1) await touch(cdp, [d1], 40);
   l = await lookUntil(page, (x) => x.page === 1 && Math.abs(x.scrollLeft - x.pageW) <= 2, 3000);
   const second = l.tiles.filter((t) => t.visible);
-  check(`${label}: a flick on a tile shows the next page`, l.page === 1 && Math.abs(l.scrollLeft - l.pageW) <= 2
+  check(`${label}: the second dot shows the next page`, l.page === 1 && Math.abs(l.scrollLeft - l.pageW) <= 2
     && second.length === 6 && second.every((t, i) => t.at === 6 + i && t.id === expected[6 + i]),
   JSON.stringify({ page: l.page, sl: l.scrollLeft, w: l.pageW, ats: second.map((t) => t.at) }));
   check(`${label}: …and did not select anything`, l.win === expected[0], `${nameOf(l.win)}`);
@@ -351,7 +357,7 @@ async function run(browser, label, pose, visit, errors) {
       JSON.stringify(seen) === JSON.stringify([0, 1, 2, 3]) && JSON.stringify(lit) === JSON.stringify([0, 1, 2, 3]), JSON.stringify({ seen, lit, ev: await page.evaluate(() => window.__dotsEv) }));
     check(`${label}: …continuously (the pages sit between snap points during the drag)`, between);
     l = await lookUntil(page, (x) => x.page === 3 && Math.abs(x.scrollLeft - 3 * x.pageW) <= 2, 3000);
-    check(`${label}: …and the release snaps to the last page`, l.page === 3 && Math.abs(l.scrollLeft - 3 * l.pageW) <= 2, JSON.stringify({ page: l.page, sl: l.scrollLeft }));
+    check(`${label}: …and the release rests on the last page (the drag ran to the end)`, l.page === 3 && Math.abs(l.scrollLeft - 3 * l.pageW) <= 2, JSON.stringify({ page: l.page, sl: l.scrollLeft }));
     check(`${label}: …and selected nothing`, l.win === expected[0], `${nameOf(l.win)}`);
   }
   await sleep(600);   // past the drag's click guard

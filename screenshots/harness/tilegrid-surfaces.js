@@ -59,35 +59,38 @@ const MOUSE_POSE = { closed: 'deskfull', book: 'desk' };
 // axis: 'edge' (bars: along the docked edge), 'long' (the container's long side), 'x' / 'y' fixed.
 // holdLift: what a still hold then lift does (Q3): 'restore' ends the preview, 'keep' leaves it.
 // hover: 'preview' a mouse previews the tile, 'none' it does not (Exposé full screen, Q4).
-// dots: 'always' | 'panning' (the strip, Q2: only while it pans).
+// dots: 'always' | 'panning' (the strip, Q2: only while it pans) | 'none' (the sidebar, item 251).
+// flow: 'free' the pages scroll freely and rest part way, the dots light the nearest page (item
+//       252); 'snap' the pages snap (the strip); 'continuous' no pages at all, the list runs on in
+//       the panel's own scrolling column (the Windows sidebar, item 251).
 // size: 'both' every tile one size, 'height' rows/tabs of one height.
 const SURFACES = [
-  { id: 'pinned-bar', pose: 'closed', kind: 'bar', acc: 'pinned', axis: 'edge', headers: false, dots: 'always', size: 'both', holdLift: 'restore', hover: 'preview', pin: true,
+  { id: 'pinned-bar', flow: 'free', pose: 'closed', kind: 'bar', acc: 'pinned', axis: 'edge', headers: false, dots: 'always', size: 'both', holdLift: 'restore', hover: 'preview', pin: true,
     setup: (h) => h.cmd('setPreviewShown', true), teardown: (h) => h.cmd('setPreviewShown', false) },
-  { id: 'pinned-full', pose: 'closed', kind: 'panel', acc: 'pinned', axis: 'long', headers: false, dots: 'always', size: 'both', holdLift: 'restore', hover: 'preview', pin: true,
+  { id: 'pinned-full', flow: 'free', pose: 'closed', kind: 'panel', acc: 'pinned', axis: 'long', headers: false, dots: 'always', size: 'both', holdLift: 'restore', hover: 'preview', pin: true,
     setup: async (h) => { await h.setProfile(FULL); await sleep(300); await h.cmd('setPreviewShown', true); },
     teardown: async (h) => { await h.cmd('setPreviewShown', false); await h.setProfile(BASE); await sleep(300); } },
-  { id: 'pinned-book', pose: 'book', kind: 'panel', acc: 'pinned', axis: 'long', headers: false, dots: 'always', size: 'both', holdLift: 'restore', hover: 'preview', pin: true,
+  { id: 'pinned-book', flow: 'free', pose: 'book', kind: 'panel', acc: 'pinned', axis: 'long', headers: false, dots: 'always', size: 'both', holdLift: 'restore', hover: 'preview', pin: true,
     setup: (h) => h.cmd('setPreviewShown', true), teardown: (h) => h.cmd('showPanel', 'none') },
-  { id: 'pinned-propped', pose: 'propped', kind: 'panel', acc: 'pinned', axis: 'long', headers: false, dots: 'always', size: 'both', holdLift: 'restore', hover: 'preview', pin: true,
+  { id: 'pinned-propped', flow: 'free', pose: 'propped', kind: 'panel', acc: 'pinned', axis: 'long', headers: false, dots: 'always', size: 'both', holdLift: 'restore', hover: 'preview', pin: true,
     setup: (h) => h.cmd('setPreviewShown', true), teardown: (h) => h.cmd('showPanel', 'none') },
-  { id: 'last-book', pose: 'book', kind: 'panel', acc: 'last', axis: 'long', headers: false, dots: 'always', size: 'both', holdLift: 'restore', hover: 'preview',
+  { id: 'last-book', flow: 'free', pose: 'book', kind: 'panel', acc: 'last', axis: 'long', headers: false, dots: 'always', size: 'both', holdLift: 'restore', hover: 'preview',
     setup: (h) => h.cmd('showPanel', 'lastUsed'), teardown: (h) => h.cmd('showPanel', 'none') },
-  { id: 'last-propped', pose: 'propped', kind: 'panel', acc: 'last', axis: 'long', headers: false, dots: 'always', size: 'both', holdLift: 'restore', hover: 'preview',
+  { id: 'last-propped', flow: 'free', pose: 'propped', kind: 'panel', acc: 'last', axis: 'long', headers: false, dots: 'always', size: 'both', holdLift: 'restore', hover: 'preview',
     setup: (h) => h.cmd('showPanel', 'lastUsed'), teardown: (h) => h.cmd('showPanel', 'none') },
-  { id: 'expose-full', pose: 'closed', kind: 'panel', acc: 'expose', axis: 'long', headers: true, dots: 'always', size: 'both', holdLift: 'restore', hover: 'none',
+  { id: 'expose-full', flow: 'free', pose: 'closed', kind: 'panel', acc: 'expose', axis: 'long', headers: true, dots: 'always', size: 'both', holdLift: 'restore', hover: 'none',
     setup: (h) => h.cmd('setExpose', true), teardown: (h) => h.cmd('setExpose', false) },
-  { id: 'expose-book', pose: 'book', kind: 'panel', acc: 'expose', axis: 'long', headers: true, dots: 'always', size: 'both', holdLift: 'restore', hover: 'preview',
+  { id: 'expose-book', flow: 'free', pose: 'book', kind: 'panel', acc: 'expose', axis: 'long', headers: true, dots: 'always', size: 'both', holdLift: 'restore', hover: 'preview',
     setup: (h) => h.cmd('showPanel', 'expose'), teardown: (h) => h.cmd('showPanel', 'none') },
-  { id: 'expose-propped', pose: 'propped', kind: 'panel', acc: 'expose', axis: 'long', headers: true, dots: 'always', size: 'both', holdLift: 'restore', hover: 'preview',
+  { id: 'expose-propped', flow: 'free', pose: 'propped', kind: 'panel', acc: 'expose', axis: 'long', headers: true, dots: 'always', size: 'both', holdLift: 'restore', hover: 'preview',
     setup: (h) => h.cmd('showPanel', 'expose'), teardown: (h) => h.cmd('showPanel', 'none') },
-  { id: 'queue-book', pose: 'book', kind: 'panel', acc: 'expose', axis: 'long', headers: true, dots: 'always', size: 'both', holdLift: 'restore', hover: 'preview',
+  { id: 'queue-book', flow: 'free', pose: 'book', kind: 'panel', acc: 'expose', axis: 'long', headers: true, dots: 'always', size: 'both', holdLift: 'restore', hover: 'preview',
     setup: (h) => h.cmd('setWorkQueue', true), teardown: (h) => h.cmd('setWorkQueue', false) },
-  { id: 'sidebar-book', pose: 'book', kind: 'panel', acc: 'sidebar', axis: 'y', headers: true, dots: 'always', size: 'height', holdLift: 'keep', hover: 'preview',
+  { id: 'sidebar-book', flow: 'continuous', pose: 'book', kind: 'panel', acc: 'sidebar', axis: 'y', headers: true, dots: 'always', size: 'height', holdLift: 'keep', hover: 'preview',
     setup: (h) => h.cmd('showPanel', 'sidebar'), teardown: (h) => h.cmd('showPanel', 'none') },
-  { id: 'sidebar-propped', pose: 'propped', kind: 'panel', acc: 'sidebar', axis: 'y', headers: true, dots: 'always', size: 'height', holdLift: 'keep', hover: 'preview',
+  { id: 'sidebar-propped', flow: 'continuous', pose: 'propped', kind: 'panel', acc: 'sidebar', axis: 'y', headers: true, dots: 'always', size: 'height', holdLift: 'keep', hover: 'preview',
     setup: (h) => h.cmd('showPanel', 'sidebar'), teardown: (h) => h.cmd('showPanel', 'none') },
-  { id: 'recents', pose: 'closed', kind: 'bar', acc: 'recents', axis: 'x', headers: false, dots: 'panning', size: 'height', holdLift: 'keep', hover: 'preview', recents: true,
+  { id: 'recents', flow: 'snap', pose: 'closed', kind: 'bar', acc: 'recents', axis: 'x', headers: false, dots: 'panning', size: 'height', holdLift: 'keep', hover: 'preview', recents: true,
     setup: async () => {}, teardown: async () => {} },
 ];
 
@@ -167,7 +170,9 @@ function READ({ acc, kind }) {
     host = m.sidebar; root = host.shadowRoot;
     const g = root.querySelector('.window-tabs .tg-host');
     if (g) {
-      scroller = g.querySelector('.tg-scroller');
+      // No pages (item 251): the list runs on in the panel's scrolling column, which is
+      // then the scroller the checks read.
+      scroller = g.hasAttribute('data-paged') ? g.querySelector('.tg-scroller') : scrollerFrom(g.parentNode || g);
       // Every cell is a tile (the "+" entries too: they page with the rows); only the
       // window rows have an id. Reading order from the cells' places.
       const at = (c) => [Number(c.dataset.page), parseFloat(c.style.top) || 0, parseFloat(c.style.left) || 0];
@@ -281,7 +286,12 @@ function helpers(page, cdp) {
         else if (acc === 'last') root = m.lastUsedPanel.shadowRoot.querySelector('.tg-scroller') || m.lastUsedPanel.shadowRoot.querySelector('.pages');
         else if (acc === 'expose') root = m.expose.renderRoot.querySelector('.grid .tg-scroller');
         else if (acc === 'recents') root = m.toolbar.shadowRoot.querySelector('.tabs-grid .tg-scroller') || m.toolbar.shadowRoot.querySelector('.tabs');
-        else if (acc === 'sidebar') root = m.sidebar.shadowRoot.querySelector('.window-tabs .tg-scroller');
+        else if (acc === 'sidebar') {
+          // No pages (item 251): the panel's scrolling column around the list.
+          const g = m.sidebar.shadowRoot.querySelector('.window-tabs .tg-host');
+          if (g && g.hasAttribute('data-paged')) root = g.querySelector('.tg-scroller');
+          else for (let e = g && g.parentNode; e; e = e.parentNode || e.host) { if (e.nodeType === 1 && /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 2) { root = e; break; } }
+        }
         if (root) return root;
         const first = acc === 'expose' ? m.expose.renderRoot.querySelector('.tile') : m.sidebar.shadowRoot.querySelector('.window-tabs .wrow:not(.plus-row) > .window-tab');
         for (let e = first; e; e = e.parentNode || e.host) { if (e.nodeType === 1 && (e.scrollHeight - e.clientHeight > 2 || e.scrollWidth - e.clientWidth > 2) && /auto|scroll/.test(getComputedStyle(e).overflowY + getComputedStyle(e).overflowX)) return e; }
@@ -301,7 +311,7 @@ function helpers(page, cdp) {
     if (acc === 'pinned') { root = m.pip.shadowRoot; tiles = q('.bar .tiles[data-slot="bar"] .ptile, .bar .tg-cell .ptile'); dots = q('.bar .dot, .bar .tg-dot'); scroller = root.querySelector('.bar .tg-scroller') || root.querySelector('.bar.paged .pages') || root.querySelector('.bar .tiles[data-slot="bar"]'); }
     else if (acc === 'last') { root = m.lastUsedPanel.shadowRoot; tiles = q('.ptile'); dots = q('.dot, .tg-dot'); scroller = root.querySelector('.tg-scroller') || root.querySelector('.pages'); }
     else if (acc === 'expose') { root = m.expose.renderRoot; tiles = q('.grid .tile, .qgrid .tile'); heads = q('.qhead'); dots = q('.dot, .tg-dot'); scroller = root.querySelector('.grid .tg-scroller'); }
-    else if (acc === 'sidebar') { root = m.sidebar.shadowRoot; tiles = q('.window-tabs .tg-cell'); heads = q('.window-tabs .tg-head'); dots = q('.window-tabs .tg-dot'); scroller = root.querySelector('.window-tabs .tg-scroller'); }
+    else if (acc === 'sidebar') { root = m.sidebar.shadowRoot; tiles = q('.window-tabs .tg-cell'); heads = q('.window-tabs .tg-head'); dots = q('.window-tabs .tg-dot'); const g = root.querySelector('.window-tabs .tg-host'); scroller = g && g.hasAttribute('data-paged') ? g.querySelector('.tg-scroller') : null; }
     else if (acc === 'recents') { root = m.toolbar.shadowRoot; tiles = q('.rtab:not(.spare) .tab'); scroller = root.querySelector('.tabs-grid .tg-scroller') || root.querySelector('.tabs'); dots = q('.tabs-grid .tg-dot'); }
     if (!scroller && tiles[0]) for (let e = tiles[0]; e; e = e.parentNode || e.host) { if (e.nodeType === 1 && /auto|scroll/.test(getComputedStyle(e).overflowY + getComputedStyle(e).overflowX) && (e.scrollHeight > e.clientHeight + 2 || e.scrollWidth > e.clientWidth + 2)) { scroller = e; break; } }
     const set = (el, css) => { for (const [k, v] of Object.entries(css)) el.style.setProperty(k, v, 'important'); };

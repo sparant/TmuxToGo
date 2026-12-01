@@ -23,6 +23,22 @@ runSurfaces('keys', async (h, S, ctx) => {
   await h.goPage(S, 0);
 
   const perPage = Math.max(2, r.tiles.filter((t) => t.vis).length);
+  if (S.flow === 'continuous') {
+    // No pages (item 251): the arrows walk past the rows on screen and the column brings the
+    // cursor's row in.
+    await press(key, perPage + 2);
+    await sleep(700);
+    const cur = await h.page.evaluate(() => {
+      const c = window.splitManager.sidebar.shadowRoot.querySelector('.window-tabs .tg-cell.tg-cursor');
+      const r = c?.getBoundingClientRect();
+      return r ? { y: r.top, h: r.height } : null;
+    });
+    const x = await h.read(S);
+    report(S.id, 'arrows-bring-the-row-in', !!cur && x.scroll > 0 && cur.y >= x.box.y - 1 && cur.y + cur.h <= x.box.y + x.box.h + 1,
+      `${perPage + 2} presses: cursor ${JSON.stringify(cur)}, column ${JSON.stringify(x.box)}, scroll ${x.scroll}`);
+    await h.page.keyboard.press('Escape');
+    return;
+  }
   await press(key, perPage + 2);
   let x = await h.settle(S, 2500);
   report(S.id, 'arrows-cross-pages', x.page >= 1 && x.aligned, `${perPage + 2} presses: page ${x.page}, aligned ${x.aligned}`);

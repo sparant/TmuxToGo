@@ -1,12 +1,38 @@
 // Verification driver (item 233, phase 3): EDGE PAN — a hold-and-slide into the flow end's zone
 // turns exactly one page, staying in the zone steps no more (no timer), leaving and re-entering
 // steps again, the leading zone steps back, none past the last page. Both axes (the poses make
-// panels tall and wide). Real CDP touches. BREAK=noscroll stops the scroller. PENDING:
+// panels tall and wide). Free pages (item 252) resting part way step to the boundary ahead (never
+// past a part of a page); the sidebar (no pages, item 251) steps nothing. Real CDP touches. BREAK=noscroll stops the scroller. PENDING:
 // tilegrid-pending.js. Run like run.sh does, DRIVER=verify-tilegrid-edge.js.
 const { runSurfaces, report, sleep, centre, HOLD } = require('./tilegrid-surfaces.js');
 
 runSurfaces('edge', async (h, S, ctx) => {
   let r = await h.readUntil(S, (x) => x.tiles.length >= 6, 5000);
+  if (S.flow === 'continuous') {
+    // No pages (item 251): a held slide into the end zone of the column's visible box scrolls the
+    // column on by that box less a row, once per entry; the leading zone scrolls it back.
+    await h.goPage(S, 0);
+    const t = r.tiles.filter((y) => y.vis)[0];
+    const p = centre(t), B0 = r.box;
+    const bottom = Math.min(B0.y + B0.h, ctx.pose.vp.height) - 6;
+    await h.down(p); await sleep(HOLD);
+    await h.slide(p, { x: p.x, y: bottom }, 10, 30);
+    await sleep(500);
+    let x = await h.read(S);
+    report(S.id, 'end-zone-scrolls-the-column-on', x.scroll > 0.4 * B0.h, `column scroll 0 → ${x.scroll} (box ${B0.h})`);
+    const once = x.scroll;
+    await sleep(800);
+    x = await h.read(S);
+    report(S.id, 'staying-steps-no-more', x.scroll === once, `scroll ${once} → ${x.scroll}`);
+    await h.slide({ x: p.x, y: bottom }, { x: p.x, y: B0.y + B0.h / 2 }, 6, 30);
+    await h.slide({ x: p.x, y: B0.y + B0.h / 2 }, { x: p.x, y: Math.max(B0.y, 0) + 6 }, 6, 30);
+    await sleep(500);
+    x = await h.read(S);
+    report(S.id, 'leading-zone-scrolls-back', x.scroll < once, `scroll ${once} → ${x.scroll}`);
+    await h.up();
+    await h.dismiss();
+    return;
+  }
   const pages = r.pages;
   report(S.id, 'three-pages', pages >= 3 && !!r.axis, `pages ${pages}, axis ${r.axis}`);
   if (!r.axis || pages < 2) return;
@@ -40,6 +66,19 @@ runSurfaces('edge', async (h, S, ctx) => {
   report(S.id, 'leading-zone-steps-back', x.page === 1 && x.aligned, `page ${x.page}, aligned ${x.aligned}`);
   await h.up();
   await h.dismiss();
+
+  if (S.flow === 'free') {
+    // Resting part way (0.6 of page 1, nearest page 1): the end zone steps to page 1's boundary
+    // ahead — page 1, not past it to page 2.
+    await h.goPage(S, 0.6);
+    const pp = await pick();
+    await h.down(pp); await sleep(HOLD);
+    await h.slide(pp, along(pp, Zend), 10, 30);
+    x = await pg();
+    report(S.id, 'part-way-steps-to-the-boundary-ahead', x.page === 1 && x.aligned, `from 0.6: page ${x.page}, aligned ${x.aligned}, scroll ${x.scroll}/${x.extent}`);
+    await h.up();
+    await h.dismiss();
+  }
 
   await h.goPage(S, pages - 1);
   const p1 = await pick();

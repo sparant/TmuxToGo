@@ -397,7 +397,12 @@ export class TileGridView {
     if (this.pages.length > 1) return this.settings.flick ? '' : this.axis;
     return this.settings.outerPan || '';
   }
-  get edgeAxis() { return this.pages.length > 1 ? this.axis : ''; }
+  // The edge zones: along the pages; a grid with no pages in a scrolling column (pages:
+  // false + outerPan, the Windows sidebar, item 251) steps that column instead.
+  get edgeAxis() {
+    if (this.pages.length > 1) return this.axis;
+    return this.settings.pages === false && this.settings.outerPan ? this.settings.outerPan : '';
+  }
   _paintTouch() {
     const v = tileTouchAction(this.panAxis);
     if (this.scroller.style.touchAction !== v) this.scroller.style.touchAction = v;
@@ -418,6 +423,10 @@ export class TileGridView {
   _scrollToPage(smooth) {
     const at = this.page * this.pageExtent;
     if (Math.abs(this._scrollPos() - at) < 1) return;
+    // A scroll WE started: the shown page is already its target, so the dots do not walk
+    // back through the pages it passes (free pages, _onScroll) and a key pressed during it
+    // walks from the target page. Cleared when it settles.
+    this._goingTo = this.page;
     const key = this.axis === 'x' ? 'left' : 'top';
     try { this.scroller.scrollTo({ [key]: at, behavior: smooth ? 'smooth' : 'auto' }); }
     catch (e) { this.scroller[this.axis === 'x' ? 'scrollLeft' : 'scrollTop'] = at; }
@@ -450,8 +459,10 @@ export class TileGridView {
   _onScroll() {
     if (this.paged) this._moving(true);
     if (this._dotsDrag?.moved) return;
-    // Free pages (snap: false): the dots follow the scroll as it moves (the nearest page).
-    if (!this.snaps) this._nearest();
+    // Free pages (snap: false): the dots follow the scroll as it moves (the nearest page);
+    // not while a scroll we started is on its way to its page.
+    if (this._finger) this._goingTo = null;      // a finger took the scroll over
+    if (!this.snaps && this._goingTo == null) this._nearest();
     if (this._settling) return;
     this._settling = true;
     let last = this._scrollPos(), still = 0;
@@ -468,6 +479,7 @@ export class TileGridView {
 
   _settled() {
     this._settling = false;
+    this._goingTo = null;
     if (!this._finger) this._moving(false);
     if (this._dotsDrag?.moved) return;
     this._nearest();
@@ -679,6 +691,7 @@ export class TileGridView {
   _edge() {
     const p = this._press;
     if (!p || p.paging || !p.g.edgeAxis) return;
+    if (this.settings.pages === false) { this._edgeOuter(p); return; }
     const r = this._edgeRect();
     const x = this.axis === 'x';
     const sc = this.scroller;
@@ -695,6 +708,43 @@ export class TileGridView {
       if (this._press === p) { this._over(this._scrubTile(p.x, p.y)); this._edge(); }
     });
     this._step(act.dir);
+  }
+
+  // The scrolling column a grid with no pages runs on in (adapter.outer(), else the nearest
+  // ancestor that scrolls along outerPan).
+  _outerScroller() {
+    if (this.adapter.outer) return this.adapter.outer() || null;
+    const cs = this.win?.getComputedStyle?.bind(this.win);
+    if (!cs) return null;
+    const y = this.settings.outerPan !== 'x';
+    for (let n = this.host.parentNode || this.host.host; n; n = n.parentNode || n.host) {
+      if (n.nodeType !== 1) continue;
+      const st = cs(n);
+      if (y ? /auto|scroll/.test(st.overflowY) && n.scrollHeight > n.clientHeight + 1
+        : /auto|scroll/.test(st.overflowX) && n.scrollWidth > n.clientWidth + 1) return n;
+    }
+    return null;
+  }
+
+  // The held finger at an end of the column's VISIBLE box (no pages): one step per entry
+  // (EdgeStep, no timer) of the box's length less a row — the row at the edge stays in sight
+  // — at once, and the row now under the finger is looked at.
+  _edgeOuter(p) {
+    const o = this._outerScroller();
+    if (!o) return;
+    const ax = this.settings.outerPan === 'x';
+    const r = o.getBoundingClientRect();
+    const vw = this.win?.innerWidth || Infinity, vh = this.win?.innerHeight || Infinity;
+    const lo = ax ? Math.max(r.left, 0) : Math.max(r.top, 0);
+    const hi = ax ? Math.min(r.right, vw) : Math.min(r.bottom, vh);
+    const scroll = ax ? o.scrollLeft : o.scrollTop;
+    const max = ax ? o.scrollWidth - o.clientWidth : o.scrollHeight - o.clientHeight;
+    const act = p.g.edge(ax ? p.x : p.y, { lo, hi, scroll, scrollMax: max, tileSize: 0, snaps: false });
+    if (!act) return;
+    const row = this.grid ? (ax ? this.grid.tileW : this.grid.tileH) + this.grid.gap : 0;
+    const by = Math.max(row, hi - lo - row);
+    o[ax ? 'scrollLeft' : 'scrollTop'] = Math.min(max, Math.max(0, scroll + act.dir * by));
+    this._over(this._scrubTile(p.x, p.y));
   }
 
   _onUp(e) {

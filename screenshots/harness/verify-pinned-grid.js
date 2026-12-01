@@ -14,8 +14,9 @@
 //   • closed landscape 678×382: 5 pins, 2×2, two pages;
 //   • the book pose's half (a region 464×669 beside the fold, window 951×669): 7 pins,
 //     2×3, two pages; the propped half (669×540 under the fold, window 669×1100): 3×2;
-//   • a swipe along the pages on a tile turns the page (and selects nothing); a tap on a
-//     dot jumps; a drag along the dots pans and snaps; the lit dot follows;
+//   • a swipe along the pages on a tile moves them freely, no snap (item 252), and selects
+//     nothing; the lit dot is the nearest page; a tap on a dot squares its page; a drag
+//     along the dots pans and stays where it is let go;
 //   • a tap on a tile selects its window (and closes the full-screen grid, sending no
 //     stray press or click to what was under it); a hold on a
 //     tile previews its window; the tile's "⋯" opens its menu;
@@ -164,10 +165,16 @@ async function closedCase(browser, errors) {
   const c3 = { x: t3.x + t3.width / 2, y: t3.y + t3.height / 2 };
   check('closed portrait: the pages go down (the long side), the dots beside them', l.axis === 'y' && !!l.strip && l.strip.height > l.strip.width, JSON.stringify({ axis: l.axis, strip: l.strip }));
   await touch(cdp, line(c3, l.axis === 'x' ? { x: c3.x - 220, y: c3.y } : { x: c3.x, y: c3.y - 220 }, 8), 20);
-  l = await lookUntil(page, (x) => x.page === 1 && Math.abs(x.scrollLeft - x.pageW) <= 2, 3000);
-  check('a swipe along the pages on a tile turns to page 2, the second dot lit, nothing selected, the grid still open',
-    l.page === 1 && Math.abs(l.scrollLeft - l.pageW) <= 2 && l.dots[1]?.on && l.win === from && l.fullOpen,
+  await sleep(1200);
+  l = await look(page);
+  const near = Math.min(l.dots.length - 1, Math.round(l.scrollLeft / l.pageW));
+  check('a swipe along the pages on a tile moves them (free, item 252), the nearest page\'s dot lit, nothing selected, the grid still open',
+    l.scrollLeft > 20 && l.page === near && l.dots[near]?.on && l.win === from && l.fullOpen,
     JSON.stringify({ page: l.page, sl: l.scrollLeft, w: l.pageW, dots: l.dots.map((d) => d.on), win: l.win, from }));
+  await touch(cdp, [{ x: l.dots[1].x, y: l.dots[1].y }], 40);
+  l = await lookUntil(page, (x) => x.page === 1 && Math.abs(x.scrollLeft - x.pageW) <= 2, 3000);
+  check('a tap on the second dot squares page 2', l.page === 1 && Math.abs(l.scrollLeft - l.pageW) <= 2 && l.dots[1]?.on,
+    JSON.stringify({ page: l.page, sl: l.scrollLeft, w: l.pageW }));
   const p2 = l.tiles.filter((t) => t.visible).map((t) => t.at);
   check('…page 2 shows pins 5–8', JSON.stringify(p2) === JSON.stringify([4, 5, 6, 7]), JSON.stringify(p2));
   await touch(cdp, [{ x: l.dots[2].x, y: l.dots[2].y }], 40);
@@ -180,8 +187,10 @@ async function closedCase(browser, errors) {
     await touch(cdp, tall
       ? line({ x: s.x + s.width / 2, y: s.y + s.height * 0.1 }, { x: s.x + s.width / 2, y: s.y + s.height * 0.8 }, 16)
       : line({ x: s.x + s.width * 0.1, y: s.y + s.height / 2 }, { x: s.x + s.width * 0.8, y: s.y + s.height / 2 }, 16), 25);
-    l = await lookUntil(page, (x) => Math.abs(x.scrollLeft - x.page * x.pageW) <= 2, 3000);
-    check('a drag along the dots pans back and snaps to a page, the lit dot following', l.page < 2 && Math.abs(l.scrollLeft - l.page * l.pageW) <= 2 && l.dots[l.page]?.on,
+    await sleep(800);
+    l = await look(page);
+    const nd = Math.round(l.scrollLeft / l.pageW);
+    check('a drag along the dots pans back and stays where it is let go (free, item 252), the nearest page\'s dot lit', l.scrollLeft < 2 * l.pageW - 2 && l.page === nd && l.dots[nd]?.on,
       JSON.stringify({ page: l.page, sl: l.scrollLeft, dots: l.dots.map((d) => d.on) }));
   }
   await sleep(500);

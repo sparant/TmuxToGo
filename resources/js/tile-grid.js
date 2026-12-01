@@ -942,7 +942,11 @@ export const SURFACES = Object.freeze({
   // that column (outerPan). The rows' own buttons take a mouse's hover and click.
   // Item 251 (user, 2026-12-01): "I preferred the continuous flow for the windows side bar
   // specifically": no pages, no snap, no dots — the whole list, and the column scrolls.
-  sidebar: Object.freeze({ ...TILE, ...PANEL, pages: false, dots: false, flow: 'y', shape: 'rows', cols: 2, colMin: 240, dotsBandY: 22, headerH: 24, headers: true, tap: 'select-or-arm', selectsOnTap, holdLift: 'keep', flick: true, outerPan: 'y', hover: false, clicks: false, keyTarget: 'window', scrubNearest: true }),
+  // "I can't swipe to scroll it because it tends to think I'm hovering on an item": wave 12's
+  // paged list took every move (flick: the grid owned the moves, touch-action none). Now a
+  // vertical slide past the slop before the hold is the column's native scroll (outerPan,
+  // touch-action pan-y) and ends the press, its hold timer with it — as before item 233.
+  sidebar: Object.freeze({ ...TILE, ...PANEL, pages: false, dots: false, flow: 'y', shape: 'rows', cols: 2, colMin: 240, dotsBandY: 22, headerH: 24, headers: true, tap: 'select-or-arm', selectsOnTap, holdLift: 'keep', flick: false, outerPan: 'y', hover: false, clicks: false, keyTarget: 'window', scrubNearest: true }),
   // A test surface for the binding (screenshots/harness/tilegrid-fixture.js).
   fixture: Object.freeze({ ...TILE, ...PANEL, shape: 'adaptive', headers: true }),
 });

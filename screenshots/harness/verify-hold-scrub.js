@@ -5,8 +5,9 @@
 // Once a still hold (HOLD_MS) has shown an entry's hover, the finger that is still down
 // no longer pans the list: the entry under it becomes the hovered one (outline, preview,
 // hint), entry after entry; lifting ends the scrub WITHOUT switching and the preview goes
-// (as Exposé's scrub does). At the list's end the edge zone turns one page. A quick drag
-// still moves the list (real touches, Chromium: a page turn) and a tap still switches.
+// (as Exposé's scrub does). At the list's end the edge zone scrolls the panel's column on
+// (the list has no pages, item 251). A quick drag still moves the list (real touches) and a
+// tap still switches.
 //
 // Both engines (Chromium, WebKit) with touch on, hosted profile, a long windows list and a
 // full recents strip. The finger is made in the page (touchstart/move/end events carrying
@@ -234,8 +235,10 @@ async function run(name, type) {
     await sleep(900);
     const mid = await scrollTop(page);
     s = await state(page);
-    // The list pages: the edge zone turns one page (item 233), it no longer scrolls on.
-    check(`${L}: holding near the bottom edge turns the list a page (${before} -> ${mid}) and hovers rows beyond`, mid > before + 20 && !!s.armedWin && s.armedWin !== r4.id, JSON.stringify(s));
+    // The list has no pages (item 251): entering the column's edge zone scrolls the column on by
+    // its visible height less a row, once per entry (no timer), and the row now under the finger
+    // is hovered.
+    check(`${L}: holding near the bottom edge scrolls the list on (${before} -> ${mid}) and hovers rows beyond`, mid > before + 20 && !!s.armedWin && s.armedWin !== r4.id, JSON.stringify(s));
     await page.evaluate(({ x, y }) => window.__up(x, y), { x: lastP.x, y: edgeY });
     await sleep(400);
     s = await state(page);

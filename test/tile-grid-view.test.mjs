@@ -478,6 +478,63 @@ test('view: a list on one page leaves a slide to the column around it (outerPan)
   assert.equal(m.v.strip.find('tg-head').length, 1, 'one header: nothing repeats');
 });
 
+test('view (item 251): a held slide into the column\'s end zone scrolls the column on, one entry one step', () => {
+  const many = [{ key: 's', title: 'main', items: Array.from({ length: 30 }, (_, i) => ({ id: `w\n@${i}` })) }];
+  const col = { scrollTop: 0, scrollHeight: 2000, clientHeight: 400, getBoundingClientRect: () => ({ left: 0, top: 0, right: 300, bottom: 400 }) };
+  const h = harness({ kind: 'sidebar', sections: many, box: { width: 300, height: 1400 }, adapterOver: { outer: () => col } });
+  const { v } = h;
+  // the list is taller than the column: the host's rectangle moves with the column's scroll
+  const place = () => h.setBox({ width: 300, height: 1400 });
+  place();
+  const a = h.at('w\n@1');
+  h.down(a); h.advance(HOLD_MS);
+  assert.equal(v._press.g.scrubbing, true);
+  h.move({ x: a.x, y: 395 });
+  const row = v.grid.tileH + v.grid.gap;
+  assert.equal(col.scrollTop, 400 - row, 'one view less a row');
+  h.move({ x: a.x, y: 396 });
+  assert.equal(col.scrollTop, 400 - row, 'still in the zone: no second step');
+  h.move({ x: a.x, y: 200 }); h.move({ x: a.x, y: 395 });
+  assert.equal(col.scrollTop, 2 * (400 - row), 'leave and re-enter: another');
+  h.move({ x: a.x, y: 200 }); h.move({ x: a.x, y: 5 });
+  assert.equal(col.scrollTop, 400 - row, 'the top zone steps back');
+  h.up({ x: a.x, y: 5 });
+  assert.equal(v.pages.length, 1);
+});
+
+test('view (item 252): a key pressed while a page turn is on its way walks from the target page', () => {
+  const h = harness({ box: { width: 585, height: 421 }, view: { width: 585, height: 852 } });
+  const { v, host } = h;
+  const key = (k) => host.dispatch('keydown', { key: k, target: host });
+  v.goPage(1);                              // smooth: the fake scrolls at once and fires 'scroll'
+  assert.equal(v.page, 1);
+  v.scroller.scrollLeft = Math.round(0.2 * v.pageExtent);   // as if still on its way
+  v.scroller.dispatch('scroll');
+  assert.equal(v.page, 1, 'the dots stay on the target while our scroll moves');
+  v.scroller.dispatch('scrollend');
+  assert.equal(v.page, 0, 'settled: the nearest page');
+  key('PageDown');
+  assert.equal(v.page, 1);
+});
+
+test('view (item 251): a vertical swipe from a sidebar row is the column\'s scroll — no hold, no look, no choice', () => {
+  const many = [{ key: 's', title: 'main', items: Array.from({ length: 30 }, (_, i) => ({ id: `w\n@${i}` })) }];
+  const h = harness({ kind: 'sidebar', sections: many, box: { width: 300, height: 1400 } });
+  assert.equal(h.v.scroller.style.touchAction, 'pan-y');
+  h.log.length = 0;                     // the first layout's page announcement
+  const a = h.at('w\n@3');
+  h.down(a);
+  assert.deepEqual(h.log, [], 'a list\'s press starts no look');
+  h.advance(120);
+  h.move({ x: a.x + 1, y: a.y - 14 });   // past the slop, along the column, before the hold
+  assert.equal(h.v._press, null, 'the press is over: the browser scrolls');
+  h.advance(HOLD_MS);
+  assert.equal(h.timers.filter((t) => t.on).length, 0, 'its hold timer went with it');
+  h.up({ x: a.x, y: a.y - 160 });
+  assert.deepEqual(h.log, [], 'nothing looked at, armed, kept or selected');
+  assert.equal(h.v.armed, '');
+});
+
 // ---- item 252: the pages flow freely ------------------------------------------------
 
 test('view (item 252): free pages rest part way, the dots light the nearest page, a dot aligns', () => {
