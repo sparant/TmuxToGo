@@ -421,17 +421,16 @@ test('SURFACES: the plan\'s table with the user\'s answers', () => {
     assert.equal(SURFACES[k].flick, false, `${k} (item 252: the browser's pan, no flick)`);
     assert.equal(SURFACES[k].holdMs, 300, k);
   }
-  // Item 251: the Windows sidebar flows continuously.
-  assert.equal(SURFACES.sidebar.pages, false);
-  assert.equal(SURFACES.sidebar.dots, false);
-  assert.equal(SURFACES.sidebar.holdMs, 300);
+  // Item 251, second pass (user, 2026-12-01: "i used to see the entire window name and now i
+  // see fixed width and ... after that"): the Windows sidebar is off the tile grid again
+  // (its own list, tap-arm.js).
+  assert.equal(SURFACES.sidebar, undefined);
   assert.equal(SURFACES.recents.snap, true, 'the strip still snaps');
   assert.equal(SURFACES.pinnedBar.snap, false, 'the bar flows as the panels do');
   assert.equal(SURFACES.recents.dots, 'moving', 'Q2: the strip\'s dots only while it moves');
   assert.equal(SURFACES.recents.pages, true);
   assert.equal(SURFACES.recents.tap, 'select-or-arm');
   assert.equal(SURFACES.recents.flick, false, 'the strip pans natively');
-  assert.equal(SURFACES.sidebar.holdLift, 'keep');
   assert.equal(SURFACES.recents.holdLift, 'keep');
   assert.equal(SURFACES.pinnedGrid.holdLift, 'restore');
   assert.equal(SURFACES.expose.hover, 'region', 'Q4: hover previews in the panel region only');
@@ -440,7 +439,6 @@ test('SURFACES: the plan\'s table with the user\'s answers', () => {
   assert.equal(SURFACES.pinnedBar.pages, true, 'the docked bar pages too (phase 4)');
   assert.equal(SURFACES.pinnedBar.dots, true);
   assert.equal(SURFACES.pinnedBar.flick, false, 'the bar pans natively');
-  assert.equal(SURFACES.sidebar.flow, 'y');
   assert.equal(SURFACES.recents.flow, 'x');
   assert.deepEqual(SURFACES.lastUsed.shape, { size: 6 });
   const s = surfaceSettings('expose', { grid: 2 });
@@ -457,10 +455,13 @@ test('Gesture edgeAxis: a flick surface (axis \'\') still steps pages at the edg
   assert.equal(new Gesture({ axis: '' }).edgeAxis, '', 'no edgeAxis: the edge axis is the pan axis');
 });
 
-// ---- the Windows sidebar's list (phase 7) -----------------------------------------
+// ---- a continuous list of rows (the Windows sidebar's settings under item 233 phase 7,
+// 402151c, until item 251's second pass took the sidebar off the grid; the binding keeps
+// the shape) ----------------------------------------------------------------------------
+const ROWS_LIST = { ...SURFACES.fixture, pages: false, dots: false, flow: 'y', shape: 'rows', cols: 2, colMin: 240, dotsBandY: 22, headerH: 24, headers: true, tap: 'select-or-arm', holdLift: 'keep', flick: false, outerPan: 'y', hover: false, clicks: false, keyTarget: 'window', scrubNearest: true };
 
 test('pageGrid rows: colMin gives two columns where they fit, at most cols', () => {
-  const s = surfaceSettings('sidebar');
+  const s = ROWS_LIST;
   assert.equal(pageGrid(s, { width: 620, height: 600 }).cols, 2);
   assert.equal(pageGrid(s, { width: 440, height: 600 }).cols, 1);
   assert.equal(pageGrid({ ...s, cols: 1 }, { width: 900, height: 600 }).cols, 1);
@@ -468,7 +469,7 @@ test('pageGrid rows: colMin gives two columns where they fit, at most cols', () 
 });
 
 test('listExtent: the height one page needs for every row, header band included', () => {
-  const s = surfaceSettings('sidebar');
+  const s = ROWS_LIST;
   const secs = [{ key: 'dev', title: 'dev', items: ['a', 'b', 'c', 'd', 'e'] }];
   // pad 8, header 24 + gap 8, five rows of 44 with four gaps of 8, pad 8
   assert.equal(listExtent(s, 300, secs, { headerH: 24 }), 8 + 24 + 8 + 5 * 44 + 4 * 8 + 8);

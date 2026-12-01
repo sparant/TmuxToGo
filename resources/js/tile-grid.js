@@ -1,6 +1,7 @@
 // tile-grid — ONE set of rules for every surface that shows windows as tiles or rows and
 // lets a person browse them (item 233): the Pinned bar and paged grid, Last used, Exposé,
-// the Work Queue, the recents strip and the Windows sidebar. The user (2026-11-29): "build
+// the Work Queue and the recents strip (the Windows sidebar left it again: item 251,
+// second pass, see SURFACES). The user (2026-11-29): "build
 // it once … so a fix or improvement in one helps all. Not copies per surface."
 //
 // This file is the PURE half: no DOM, no timers, no imports, so `node --test` loads it
@@ -898,8 +899,8 @@ export function cursorMove(key, cursor, pages, grid = {}) {
 //   flow       'auto' (long side, Q1) | 'x' | 'y'
 //   shape      see pageGrid
 //   headers    true when the surface's sections have titles (repeated per page)
-//   pages      false = one continuous list, no pages (the Windows sidebar, item 251: the
-//              user prefers its continuous flow; it sits in a scrolling column)
+//   pages      false = one continuous list, no pages, in a scrolling column (no surface
+//              uses it since item 251's second pass took the Windows sidebar off the grid)
 //   snap       false = the pages scroll freely: a pan stops where it stops, part way
 //              between pages too, and the dots light the nearest page (item 252: every
 //              paged panel and the Pinned bar); true = the pages snap (the recents strip)
@@ -937,16 +938,14 @@ export const SURFACES = Object.freeze({
   // (the strip's own code and the drop line read the tabs in order); keys on the window
   // while nothing else has them (the adapter's keysOn).
   recents: Object.freeze({ ...TILE, role: 'bar', flow: 'x', shape: 'tabs', tabMin: 104, tailW: 44, gap: 4, pad: 4, headers: false, pages: true, snap: true, dots: 'moving', tap: 'select-or-arm', holdLift: 'keep', flick: false, wheel: true, keys: true, keyTarget: 'window', hover: false, clicks: false, scrubNearest: true, domOrder: true }),
-  // The Windows sidebar's list (phase 7): rows of ROW_H, two columns of at least 240 px
-  // where they fit; it sits in a scrolling column, so one page leaves a vertical slide to
-  // that column (outerPan). The rows' own buttons take a mouse's hover and click.
-  // Item 251 (user, 2026-12-01): "I preferred the continuous flow for the windows side bar
-  // specifically": no pages, no snap, no dots — the whole list, and the column scrolls.
-  // "I can't swipe to scroll it because it tends to think I'm hovering on an item": wave 12's
-  // paged list took every move (flick: the grid owned the moves, touch-action none). Now a
-  // vertical slide past the slop before the hold is the column's native scroll (outerPan,
-  // touch-action pan-y) and ends the press, its hold timer with it — as before item 233.
-  sidebar: Object.freeze({ ...TILE, ...PANEL, pages: false, dots: false, flow: 'y', shape: 'rows', cols: 2, colMin: 240, dotsBandY: 22, headerH: 24, headers: true, tap: 'select-or-arm', selectsOnTap, holdLift: 'keep', flick: false, outerPan: 'y', hover: false, clicks: false, keyTarget: 'window', scrubNearest: true }),
+  // The Windows sidebar is NOT on the tile grid (item 251, second pass). The user
+  // (2026-12-01): "did something change in the desktop version of the windows sidebar? i used
+  // to see the entire window name and now i see fixed width and ... after that ... it was
+  // really working fine. i thought we had restored the windows sidebar to be the version we
+  // liked." Item 233 phase 7 (402151c) had put its list here (rows of ROW_H in up to two
+  // columns of at least 240 px, fixed-width cells, names cut); the sidebar's own continuous
+  // list and its TapArm binding (tap-arm.js) are back. `shape: 'rows'`, `pages: false` and
+  // `outerPan` stay as settings of the binding (test/tile-grid-view.test.mjs ROWS_LIST).
   // A test surface for the binding (screenshots/harness/tilegrid-fixture.js).
   fixture: Object.freeze({ ...TILE, ...PANEL, shape: 'adaptive', headers: true }),
 });

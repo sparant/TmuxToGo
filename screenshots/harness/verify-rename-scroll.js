@@ -46,17 +46,13 @@ async function part(engine, L) {
   const inView = (q) => q && q.top >= q.hTop - 1 && q.bottom <= q.hBottom + 1;
   const pg = page;
   const run = ev;
-  // a row near the bottom of the scroll box: the lowest row the list's grid shows (its rows
-  // page, item 233)
+  // scroll so a row sits near the bottom of the scroll box
   const p = await run((m) => {
-    const host = m.sidebar, tabs = [...host.shadowRoot.querySelectorAll('.window-tab[data-win]')];
+    const host = m.sidebar, tabs = host.shadowRoot.querySelectorAll('.window-tab');
+    const t = tabs[Math.min(20, tabs.length - 1)];
     host.scrollTop = 0;
-    const hr = host.getBoundingClientRect();
-    const shown = (t) => {
-      const r = t.getBoundingClientRect(), g = t.closest('.tg-scroller')?.getBoundingClientRect() || hr;
-      return r.width > 0 && r.top >= Math.max(hr.top, g.top) - 1 && r.bottom <= Math.min(hr.bottom, g.bottom, innerHeight) + 1;
-    };
-    const t = tabs.filter(shown).sort((a, b) => b.getBoundingClientRect().bottom - a.getBoundingClientRect().bottom)[0] || tabs[0];
+    const hr = host.getBoundingClientRect(), tr = t.getBoundingClientRect();
+    host.scrollTop = tr.bottom - (hr.bottom - 4);
     const r = t.getBoundingClientRect();
     return { x: Math.round(r.left + 40), y: Math.round(r.top + r.height / 2), n: tabs.length };
   });

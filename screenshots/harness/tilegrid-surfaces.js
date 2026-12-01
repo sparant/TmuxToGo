@@ -15,9 +15,13 @@
 //   expose-book    Exposé in the region                         book
 //   expose-propped Exposé in the region                         propped
 //   queue-book     Work Queue in the region                     book
-//   sidebar-book   Windows sidebar in the region                book
-//   sidebar-propped Windows sidebar in the region               propped
 //   recents        Recents strip (touch pans)                   closed
+//
+// The Windows sidebar is not a tile-grid surface any more (item 251, second pass, user
+// 2026-12-01: "i used to see the entire window name and now i see fixed width and ... after
+// that"): its own list is checked by verify-grid-flow.js, verify-sidebar-full-names.js,
+// verify-sidebar-sections-overlap.js, verify-hold-scrub.js and verify-tap-arm.js. The
+// 'sidebar' accessor branches below are unused.
 //
 // The target behaviour is the plan's (plan-tile-grid-233.md, Solution + the user's answers):
 // flow along the long side (panels) / along the edge (bars), one tile size, fixed pages that snap
@@ -59,10 +63,10 @@ const MOUSE_POSE = { closed: 'deskfull', book: 'desk' };
 // axis: 'edge' (bars: along the docked edge), 'long' (the container's long side), 'x' / 'y' fixed.
 // holdLift: what a still hold then lift does (Q3): 'restore' ends the preview, 'keep' leaves it.
 // hover: 'preview' a mouse previews the tile, 'none' it does not (Exposé full screen, Q4).
-// dots: 'always' | 'panning' (the strip, Q2: only while it pans) | 'none' (the sidebar, item 251).
+// dots: 'always' | 'panning' (the strip, Q2: only while it pans) | 'none'.
 // flow: 'free' the pages scroll freely and rest part way, the dots light the nearest page (item
 //       252); 'snap' the pages snap (the strip); 'continuous' no pages at all, the list runs on in
-//       the panel's own scrolling column (the Windows sidebar, item 251).
+//       the panel's own scrolling column (no surface since item 251's second pass).
 // size: 'both' every tile one size, 'height' rows/tabs of one height.
 const SURFACES = [
   { id: 'pinned-bar', flow: 'free', pose: 'closed', kind: 'bar', acc: 'pinned', axis: 'edge', headers: false, dots: 'always', size: 'both', holdLift: 'restore', hover: 'preview', pin: true,
@@ -86,10 +90,6 @@ const SURFACES = [
     setup: (h) => h.cmd('showPanel', 'expose'), teardown: (h) => h.cmd('showPanel', 'none') },
   { id: 'queue-book', flow: 'free', pose: 'book', kind: 'panel', acc: 'expose', axis: 'long', headers: true, dots: 'always', size: 'both', holdLift: 'restore', hover: 'preview',
     setup: (h) => h.cmd('setWorkQueue', true), teardown: (h) => h.cmd('setWorkQueue', false) },
-  { id: 'sidebar-book', flow: 'continuous', pose: 'book', kind: 'panel', acc: 'sidebar', axis: 'y', headers: true, dots: 'always', size: 'height', holdLift: 'keep', hover: 'preview',
-    setup: (h) => h.cmd('showPanel', 'sidebar'), teardown: (h) => h.cmd('showPanel', 'none') },
-  { id: 'sidebar-propped', flow: 'continuous', pose: 'propped', kind: 'panel', acc: 'sidebar', axis: 'y', headers: true, dots: 'always', size: 'height', holdLift: 'keep', hover: 'preview',
-    setup: (h) => h.cmd('showPanel', 'sidebar'), teardown: (h) => h.cmd('showPanel', 'none') },
   { id: 'recents', flow: 'snap', pose: 'closed', kind: 'bar', acc: 'recents', axis: 'x', headers: false, dots: 'panning', size: 'height', holdLift: 'keep', hover: 'preview', recents: true,
     setup: async () => {}, teardown: async () => {} },
 ];

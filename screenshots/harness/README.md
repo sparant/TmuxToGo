@@ -307,7 +307,7 @@ Pieces:
   hosted beside the camera, closed, in the fold's bottom half, across both halves, and a
   phone browser; an armed sidebar row shows its pin and ×, a session tab and a buffer
   their ×; screenshots verify/recents-armed-*.png; BREAK=1 hides the × and fails),
-  `verify-tap-arm.js` (tap to arm in the windows sidebar, the tile grid's press rules: real CDP taps,
+  `verify-tap-arm.js` (tap to arm in the windows sidebar, tap-arm.js: real CDP taps,
   hosted closed, hosted full-screen list and a phone browser — a tap on a row arms it,
   previews its window and shows its hint within 300 ms, still up 3 s later with no
   switch; another row moves it; a second tap switches (and closes the full-screen list);
@@ -430,8 +430,8 @@ The driver navigates via Exposé's type-to-filter, so it observes real UI state
 ## The tile-grid behaviour drivers (item 233)
 
 Every surface that shows windows as tiles or rows and lets a person browse them (the
-Pinned bar, grid and full screen, Last used, Exposé, the Work Queue, the Windows sidebar
-and the recents strip) runs on one module, `resources/js/tile-grid.js` (the rules) and
+Pinned bar, grid and full screen, Last used, Exposé, the Work Queue and the recents strip)
+runs on one module, `resources/js/tile-grid.js` (the rules) and
 `resources/js/tile-grid-view.js` (the DOM binding). Eight drivers ask the same question of
 every surface in every pose, through `tilegrid-surfaces.js` (the surfaces, the poses, the
 in-page reader and the `BREAK=` sabotage switches):
@@ -459,3 +459,14 @@ match yet; it is empty, and a check listed there that passes fails the run, so t
 cannot go stale. `test/tile-grid-one-module.test.mjs` keeps a second copy (an edge
 auto-scroll, another press machine or scrub binding, page dots drawn by a surface) out of
 the rest of the page.
+
+The Windows sidebar is not on the tile grid (item 251, second pass, user 2026-12-01: "i used
+to see the entire window name and now i see fixed width and ... after that"): its own list
+and `resources/js/tap-arm.js` are back. Its drivers: `verify-sidebar-list.js` (desktop: the
+sidebar's own list, a long name shown in full, rows as wide as the list; touch, closed and
+book: a swipe on a row scrolls the list and hovers, arms or selects nothing, quick and slow;
+a hold hovers; a tap switches; BREAK=grid draws 402151c's cut cells and fails),
+`verify-sidebar-sections-overlap.js` (desktop, 26 windows in one session, captures and
+clipboard entries, session view and tree: the Windows, Captures and Clipboard sections do
+not overlap and come in that order, no "(cont.)" header, each heading takes a click),
+`verify-hold-scrub.js` and `verify-tap-arm.js`.

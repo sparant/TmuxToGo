@@ -1,12 +1,12 @@
 // Verification driver: touch-and-hold then slide scrubs the windows sidebar (vertical) and
-// the recents strip (horizontal) — the shared tile grid (tile-grid-view.js, item 233) and
-// toolbar.js.
+// the recents strip (horizontal) — the sidebar's own TapArm (tap-arm.js; off the tile grid
+// again, item 251 second pass) and the strip's tile grid (tile-grid-view.js, item 233).
 //
 // Once a still hold (HOLD_MS) has shown an entry's hover, the finger that is still down
 // no longer pans the list: the entry under it becomes the hovered one (outline, preview,
 // hint), entry after entry; lifting ends the scrub WITHOUT switching and the preview goes
-// (as Exposé's scrub does). At the list's end the edge zone scrolls the panel's column on
-// (the list has no pages, item 251). A quick drag still moves the list (real touches) and a
+// (as Exposé's scrub does). At the list's end the edge zone scrolls the list on, once per
+// entry into the zone (no timer). A quick drag still moves the list (real touches) and a
 // tap still switches.
 //
 // Both engines (Chromium, WebKit) with touch on, hosted profile, a long windows list and a
@@ -176,9 +176,8 @@ async function run(name, type) {
     await sleep(1000);
     [r1, r2, r3, r4] = await measure();
 
-    // A move before the hold selects nothing and leaves nothing armed. (The sidebar's list
-    // pages with the flick, item 233 Q6: a slow slide is a look that ends at the lift, a
-    // fast one turns a page; one page leaves the slide to the column's own scroll.)
+    // A move before the hold is not a scrub: the list's own scroll (item 251, second pass:
+    // the pre-233 list and its TapArm are back, so the touchmove is left to the browser).
     const [q1, q2] = [r2, r3];
     await page.evaluate(({ x, y }) => window.__down(x, y), q1.p);
     const prevEarly = await page.evaluate(({ x, y }) => window.__move(x, y), { x: q1.p.x, y: q1.p.y + 40 });
@@ -187,7 +186,7 @@ async function run(name, type) {
     await page.evaluate(({ x, y }) => window.__up(x, y), { x: q1.p.x, y: q1.p.y + 80 });
     await sleep(300);
     s = await state(page);
-    check(`${L}: moving before the hold selects nothing and leaves nothing armed`, !s.armedWin && s.cur === home, JSON.stringify({ prevEarly, prevEarly2, ...s }));
+    check(`${L}: moving before the hold is left to the browser (touchmove not cancelled, nothing armed)`, !prevEarly && !prevEarly2 && !s.armedWin && s.cur === home, JSON.stringify({ prevEarly, prevEarly2, ...s }));
 
     // The rows on the list's first page now (its rows page, item 233: a switch shows the
     // page of the row you are on; measure() turns back to the top).
@@ -235,9 +234,8 @@ async function run(name, type) {
     await sleep(900);
     const mid = await scrollTop(page);
     s = await state(page);
-    // The list has no pages (item 251): entering the column's edge zone scrolls the column on by
-    // its visible height less a row, once per entry (no timer), and the row now under the finger
-    // is hovered.
+    // Entering the list's edge zone scrolls it on by its visible height less a row, once per
+    // entry (tap-arm.js listEdgeStep, no timer), and the row now under the finger is hovered.
     check(`${L}: holding near the bottom edge scrolls the list on (${before} -> ${mid}) and hovers rows beyond`, mid > before + 20 && !!s.armedWin && s.armedWin !== r4.id, JSON.stringify(s));
     await page.evaluate(({ x, y }) => window.__up(x, y), { x: lastP.x, y: edgeY });
     await sleep(400);

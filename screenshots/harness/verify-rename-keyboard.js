@@ -11,8 +11,8 @@
 //     the rename and the room added at the list's end goes.
 //   Part B — the host does not know it yet (no fieldKeyboard): when the keyboard's layout
 //     arrives (insets.bottom 300) the row is scrolled above it.
-//   Part C — the lowest row with the sidebar scrolled to its end (no room left to scroll):
-//     room is added and it too sits above the keyboard at focus.
+//   Part C — the last row of the list (no room left to scroll): room is added and it too
+//     sits above the keyboard at focus.
 // BREAK=nolift serves rename-lift.js with keyboardTop() always null: parts A and C must fail.
 //
 // Run exactly like run.sh does, with DRIVER=verify-rename-keyboard.js.
@@ -51,19 +51,16 @@ async function until(fn, pred, ms = 4000) {
   return v;
 }
 
-// Pick a low row: the lowest row the list's grid shows (its rows page, item 233) with the
-// sidebar at its top ('low'), or scrolled to its end ('last': no room left to scroll).
-// Record the field's box when it takes focus, and return the row's centre.
+// Scroll the sidebar so row `which` ('low' = about row 20, 'last' = the last) sits just
+// above the bottom of the list's box, record the field's box when it takes focus, and
+// return the row's centre.
 const placeRow = (page, which) => page.evaluate((which) => {
   const sb = window.splitManager.sidebar, sr = sb.shadowRoot;
   const tabs = [...sr.querySelectorAll('.window-tab[data-win]')];
-  sb.scrollTop = which === 'last' ? sb.scrollHeight : 0;
+  const t = which === 'last' ? tabs[tabs.length - 1] : tabs[Math.min(20, tabs.length - 1)];
+  sb.scrollTop = 0;
   const hb = sb.getBoundingClientRect();
-  const shown = (t) => {
-    const r = t.getBoundingClientRect(), g = t.closest('.tg-scroller')?.getBoundingClientRect() || hb;
-    return r.width > 0 && r.top >= Math.max(hb.top, g.top) - 1 && r.bottom <= Math.min(hb.bottom, g.bottom, innerHeight) + 1;
-  };
-  const t = tabs.filter(shown).sort((a, b) => b.getBoundingClientRect().bottom - a.getBoundingClientRect().bottom)[0] || tabs[0];
+  sb.scrollTop = which === 'last' ? sb.scrollHeight : t.getBoundingClientRect().bottom - (hb.bottom - 6);
   const r = t.getBoundingClientRect();
   window.__atFocus = null;
   if (!window.__focusHook) {

@@ -8,7 +8,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TileGridView, TILE_GRID_CSS_TEXT } from '../resources/js/tile-grid-view.js';
 import { surfaceSettings, HOLD_MS } from '../resources/js/tile-grid.js';
+
 import { selectsOnTap } from '../resources/js/tile-grid.js';
+
+// A continuous list of rows: the Windows sidebar's settings under item 233 phase 7 (402151c)
+// until item 251's second pass took the sidebar off the tile grid (user, 2026-12-01: "i used
+// to see the entire window name and now i see fixed width and ... after that"). No surface
+// uses it now; the binding keeps the shape (rows, pages: false, outerPan, select-or-arm with
+// a kept hold), so its tests stay, as kind 'rows-list'.
+const ROWS_LIST = { pages: false, dots: false, flow: 'y', shape: 'rows', cols: 2, colMin: 240, dotsBandY: 22, headerH: 24, headers: true, tap: 'select-or-arm', selectsOnTap, holdLift: 'keep', flick: false, outerPan: 'y', hover: false, clicks: false, keyTarget: 'window', scrubNearest: true };
 
 // ---- a fake DOM ------------------------------------------------------------------
 class ClassList {
@@ -89,7 +97,7 @@ function harness({ kind = 'fixture', box = { width: 382, height: 678 }, view = {
     ...adapterOver,
   };
   let tails = 0;
-  const v = new TileGridView(host, surfaceSettings(kind, { noResizeObserver: true, ...over }), adapter, {
+  const v = new TileGridView(host, surfaceSettings(kind, { ...(kind === 'rows-list' ? ROWS_LIST : {}), noResizeObserver: true, ...over }), adapter, {
     win, doc, now: () => now,
     raf: (f) => frames.push(f),
     setTimeout: (f, ms) => { const t = { f, at: now + ms, on: true }; timers.push(t); return t; },
@@ -321,7 +329,7 @@ test('view: new items in the same grid keep the shown page', () => {
 
 test('view: lists keep the hover after a still hold, and arm then confirm the "+" items', () => {
   const sections = [{ key: 's', title: 'main', items: [{ id: 'w\n@1' }, { id: 'w\n@2' }, { id: '+\nnew' }] }];
-  const h = harness({ kind: 'sidebar', sections, box: { width: 300, height: 600 }, view: { width: 900, height: 600 } });
+  const h = harness({ kind: 'rows-list', sections, box: { width: 300, height: 600 }, view: { width: 900, height: 600 } });
   assert.equal(h.v.grid.cols, 1);
   h.down(h.at('w\n@1'));
   assert.equal(h.kinds().includes('enter'), false, 'a list looks at the hold, not the press');
@@ -438,7 +446,7 @@ test('view: an armed item is disarmed by a press outside (a finger\'s is spent) 
   const sections = [{ key: 's', title: 'main', items: [{ id: 'p\nmain\n0' }, { id: 'w\n@2' }] }];
   const around = { host: null };
   const spent = [];
-  const h = harness({ kind: 'sidebar', sections, box: { width: 300, height: 600 }, adapterOver: { outsideRoot: () => around } });
+  const h = harness({ kind: 'rows-list', sections, box: { width: 300, height: 600 }, adapterOver: { outsideRoot: () => around } });
   h.v.spendTouch = (id) => spent.push(id);
   h.down(h.at('p\nmain\n0')); h.up(h.at('p\nmain\n0'));
   assert.equal(h.v.armed, 'p\nmain\n0');
@@ -459,7 +467,7 @@ test('view: an armed item is disarmed by a press outside (a finger\'s is spent) 
 
 test('view: a list on one page leaves a slide to the column around it (outerPan); its rows keep their own mouse clicks', () => {
   const few = [{ key: 's', title: 'main', items: [{ id: 'w\n@1' }, { id: 'w\n@2' }] }];
-  const h = harness({ kind: 'sidebar', sections: few, box: { width: 300, height: 600 } });
+  const h = harness({ kind: 'rows-list', sections: few, box: { width: 300, height: 600 } });
   assert.equal(h.v.pages.length, 1);
   assert.equal(h.v.scroller.style.touchAction, 'pan-y');
   h.v.scroller.dispatch('click', { pointerType: 'mouse', detail: 1, clientX: h.at('w\n@1').x, clientY: h.at('w\n@1').y });
@@ -467,7 +475,7 @@ test('view: a list on one page leaves a slide to the column around it (outerPan)
   // Item 251: a long list is still ONE page (no pages, no dots, no snap): it runs on in the
   // column, which takes the vertical slide.
   const many = [{ key: 's', title: 'main', items: Array.from({ length: 30 }, (_, i) => ({ id: `w\n@${i}` })) }];
-  const m = harness({ kind: 'sidebar', sections: many, box: { width: 300, height: 600 } });
+  const m = harness({ kind: 'rows-list', sections: many, box: { width: 300, height: 600 } });
   assert.equal(m.v.pages.length, 1);
   assert.equal(m.v.dots.children.length, 0);
   assert.equal('paged' in m.host.dataset, false);
@@ -481,7 +489,7 @@ test('view: a list on one page leaves a slide to the column around it (outerPan)
 test('view (item 251): a held slide into the column\'s end zone scrolls the column on, one entry one step', () => {
   const many = [{ key: 's', title: 'main', items: Array.from({ length: 30 }, (_, i) => ({ id: `w\n@${i}` })) }];
   const col = { scrollTop: 0, scrollHeight: 2000, clientHeight: 400, getBoundingClientRect: () => ({ left: 0, top: 0, right: 300, bottom: 400 }) };
-  const h = harness({ kind: 'sidebar', sections: many, box: { width: 300, height: 1400 }, adapterOver: { outer: () => col } });
+  const h = harness({ kind: 'rows-list', sections: many, box: { width: 300, height: 1400 }, adapterOver: { outer: () => col } });
   const { v } = h;
   // the list is taller than the column: the host's rectangle moves with the column's scroll
   const place = () => h.setBox({ width: 300, height: 1400 });
@@ -519,7 +527,7 @@ test('view (item 252): a key pressed while a page turn is on its way walks from 
 
 test('view (item 251): a vertical swipe from a sidebar row is the column\'s scroll — no hold, no look, no choice', () => {
   const many = [{ key: 's', title: 'main', items: Array.from({ length: 30 }, (_, i) => ({ id: `w\n@${i}` })) }];
-  const h = harness({ kind: 'sidebar', sections: many, box: { width: 300, height: 1400 } });
+  const h = harness({ kind: 'rows-list', sections: many, box: { width: 300, height: 1400 } });
   assert.equal(h.v.scroller.style.touchAction, 'pan-y');
   h.log.length = 0;                     // the first layout's page announcement
   const a = h.at('w\n@3');
@@ -613,7 +621,7 @@ test('view: the recents strip still snaps; its tabs share the whole strip when t
 test('view: after a hold the browser\'s click for the touch is cancelled; a tap is acted on before its tail is', () => {
   const sections = [{ key: 's', title: 'main', items: [{ id: 'w\n@1' }, { id: 'w\n@2' }] }];
   const order = [];
-  const h = harness({ kind: 'sidebar', sections, box: { width: 300, height: 600 }, adapterOver: { select: (id) => order.push(['select', id]) } });
+  const h = harness({ kind: 'rows-list', sections, box: { width: 300, height: 600 }, adapterOver: { select: (id) => order.push(['select', id]) } });
   h.v.cancelTapTail = () => order.push(['tail']);
   h.down(h.at('w\n@2')); h.up(h.at('w\n@2'));
   assert.deepEqual(order, [['select', 'w\n@2'], ['tail']]);
@@ -698,7 +706,7 @@ test('view: a re-grid keeps the adapter\'s anchor in view (the row being renamed
 
 test('view: a list\'s scrub looks at the nearest row in the room under its last one (scrubNearest)', () => {
   const sections = [{ key: 's', title: 'main', items: [{ id: 'w\n@1' }, { id: 'w\n@2' }] }];
-  const h = harness({ kind: 'sidebar', sections, box: { width: 300, height: 600 } });
+  const h = harness({ kind: 'rows-list', sections, box: { width: 300, height: 600 } });
   h.down(h.at('w\n@1')); h.advance(HOLD_MS);
   const below = { x: h.at('w\n@2').x, y: 500 };
   assert.equal(h.v.tileAt(below.x, below.y), '');

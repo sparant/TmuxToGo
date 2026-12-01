@@ -756,11 +756,7 @@ const listLook = () => {
     const rows = [...l.querySelectorAll('.window-tab[data-widx]')].map((b) => ({
       ...R(b.parentElement.getBoundingClientRect()), text: b.textContent.trim().split(/\s+/)[0], active: b.classList.contains('active'),
     }));
-    // The list is a paged grid with the session's header band on top (item 233): its rows
-    // start a gap (8 px) under that band.
-    const head = l.querySelector('.tg-head:not(.tg-cont)');
-    const top = head ? Math.round(head.getBoundingClientRect().bottom + 8) : Math.round(l.getBoundingClientRect().top);
-    return { sess: l.dataset.sess, rows, rect: R(l.getBoundingClientRect()), top, sw: l.scrollWidth, cw: l.clientWidth };
+    return { sess: l.dataset.sess, rows, rect: R(l.getBoundingClientRect()), sw: l.scrollWidth, cw: l.clientWidth };
   });
   let scroller = null;
   for (let el = sb.renderRoot.querySelector('.window-tabs'); el && el !== sb.renderRoot; el = el.parentElement || el.parentNode?.host) {
@@ -842,9 +838,8 @@ async function part5(browser, errors) {
         await sleep(600);
         const F = await page.evaluate(listLook);
         const shown = F.lists.flatMap((l) => l.rows);
-        const list = F.lists.find((l) => l.rows.length);
-        const host = list ? { ...list.rect, y: list.top } : null;
-        check(`${c.label}: a filter leaving one row shows it at the list's top left (inside its spine)`, shown.length === 1 && !!host && shown[0].x >= host.x && shown[0].x - host.x <= 12 + 8 /* the grid's pad */ && Math.abs(shown[0].y - host.y) <= 2,
+        const host = F.lists.find((l) => l.rows.length)?.rect;
+        check(`${c.label}: a filter leaving one row shows it at the list's top left (inside its spine)`, shown.length === 1 && !!host && shown[0].x >= host.x && shown[0].x - host.x <= 12 && Math.abs(shown[0].y - host.y) <= 2,
           JSON.stringify({ shown, host }));
         await page.screenshot({ path: '/src/screenshots/verify/panel-propped-two-columns-filtered.png' });
       }

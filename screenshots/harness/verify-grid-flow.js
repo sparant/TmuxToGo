@@ -1,10 +1,9 @@
-// Verification driver (items 251 and 252): how the tile grids flow.
+// Verification driver (item 252): how the tile grids flow.
 //
-// 251 (user, 2026-12-01): "The windows sidebar is paged now. I preferred the continuous flow for
-// the windows side bar specifically." The sidebar's list has no pages, no snap and no dots: every
-// row is laid out once and the panel's own column scrolls it, resting wherever it is left. And
-// ("I can't swipe to scroll it because it tends to think I'm hovering on an item") a swipe that
-// starts on a row scrolls the column at once and hovers, arms or chooses nothing.
+// 251 (the Windows sidebar) is not here any more: its second pass took the sidebar off the tile
+// grid (user, 2026-12-01: "i used to see the entire window name and now i see fixed width and ...
+// after that"), so its swipe checks (a swipe on a row scrolls the list and hovers, arms or chooses
+// nothing, quick and slow) are verify-sidebar-list.js's, on the sidebar's own list.
 //
 // 252 (user, 2026-12-01): "For the other expose/pins/last used etc. keep the pages - and small
 // page indicator buttons - but allow them to continuously flow the view. So we can sit on partial
@@ -13,13 +12,12 @@
 // and a tile on a part-shown page takes a tap.
 //
 // Surfaces and poses are tilegrid-surfaces.js's. Real CDP touches. BREAK=snap serves
-// tile-grid.js with every surface snapping and paged again (the sidebar too): the rest and
-// no-pages checks must fail. Run exactly like run.sh does, with DRIVER=verify-grid-flow.js.
+// tile-grid.js with every surface snapping again: the rest checks must fail. Run exactly like run.sh does, with DRIVER=verify-grid-flow.js.
 const { runSurfaces, report, sleep, centre } = require('./tilegrid-surfaces.js');
 
-const IDS = ['expose-full', 'pinned-book', 'last-propped', 'queue-book', 'sidebar-book', 'sidebar-propped'];
+const IDS = ['expose-full', 'pinned-book', 'last-propped', 'queue-book'];
 
-// BREAK=snap: tile-grid.js as wave 12 had it (snap and flick on, the sidebar paged with dots).
+// BREAK=snap: tile-grid.js as wave 12 had it (snap and flick on).
 if (process.env.BREAK === 'snap') {
   const { chromium } = require('playwright');
   const orig = chromium.launch.bind(chromium);
@@ -33,8 +31,6 @@ if (process.env.BREAK === 'snap') {
         let body = await res.text();
         for (const [x, y] of [
           ["pages: true, snap: false, dots: true, flick: false, wheel: true, keys: true };", 'pages: true, snap: true, dots: true, flick: true, wheel: true, keys: true };'],
-          ['...PANEL, pages: false, dots: false,', '...PANEL,'],
-          ["holdLift: 'keep', flick: false, outerPan: 'y',", "holdLift: 'keep', flick: true, outerPan: 'y',"],
         ]) { if (!body.includes(x)) console.log(`BREAK: replacement did not apply: ${x}`); body = body.replace(x, y); }
         await route.fulfill({ response: res, body });
       });
@@ -91,82 +87,6 @@ async function free(h, S, ctx) {
   await h.goPage(S, 0);
 }
 
-async function continuous(h, S, ctx) {
-  const r = await h.readUntil(S, (x) => x.tiles.length >= 6, 5000);
-  const g = await h.page.evaluate(() => {
-    const host = window.splitManager.sidebar.shadowRoot.querySelector('.window-tabs .tg-host');
-    const sc = host?.querySelector('.tg-scroller');
-    return host ? {
-      paged: host.hasAttribute('data-paged'),
-      dots: host.querySelectorAll('.tg-dot').length,
-      pages: [...new Set([...host.querySelectorAll('.tg-cell')].map((c) => c.dataset.page))],
-      snap: getComputedStyle(sc).scrollSnapType,
-      inner: sc.scrollHeight - sc.clientHeight,
-    } : null;
-  });
-  report(S.id, 'no-pages-no-dots', !!g && !g.paged && g.dots === 0 && g.pages.length === 1, JSON.stringify(g));
-  report(S.id, 'no-snap', !!g && /^none/.test(g.snap) && /^none/.test(r.snap || 'none'), `grid ${g && g.snap}, column ${r.snap}`);
-  report(S.id, 'the-column-scrolls-the-list', !!g && g.inner <= 1 && r.axis === 'y' && r.total > r.extent,
-    `grid inner overflow ${g && g.inner}, column ${r.extent}/${r.total}, axis ${r.axis}`);
-  // Rest at a row's middle: it stays.
-  let x = await h.goPage(S, 0);
-  const off = Math.round(0.37 * 44 + 44);
-  await h.page.evaluate((off) => {
-    const host = window.splitManager.sidebar.shadowRoot.querySelector('.window-tabs .tg-host');
-    for (let e = host.parentNode; e; e = e.parentNode || e.host) {
-      if (e.nodeType === 1 && /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 2) { e.scrollTop = off; return; }
-    }
-  }, off);
-  await sleep(1000);
-  x = await h.read(S);
-  report(S.id, 'rests-where-left', Math.abs(x.scroll - off) <= 1, `scroll ${x.scroll}, set ${off}`);
-  // A slow finger pan of the column stops where the finger stopped.
-  await h.goPage(S, 0);
-  const t = x.tiles.filter((y) => y.vis)[1] || x.tiles.filter((y) => y.vis)[0];
-  const c = centre(t);
-  await h.down(c); await sleep(40);
-  await h.slide(c, { x: c.x, y: c.y - 70 }, 10, 30);
-  await sleep(250);
-  await h.up();
-  const s1 = await h.settle(S);
-  await sleep(800);
-  const s2 = await h.read(S);
-  report(S.id, 'slow-pan-rests', s1.scroll > 20 && s2.scroll === s1.scroll, `scroll ${s1.scroll} → ${s2.scroll}`);
-  // The user (2026-12-01): "I can't swipe to scroll it because it tends to think I'm hovering on an
-  // item." A swipe that starts on a row scrolls the list at once and is never a hover, arm, scrub
-  // or choice — at a quick pace and at a slow one (the finger resting 150 ms first, under the hold).
-  const quiet = () => h.page.evaluate(() => {
-    const m = window.splitManager, sb = m.sidebar;
-    return { armed: sb._armedKey || '', hover: m.hover?.windowId || '', preview: m.hover?._active?.windowId || '',
-      outline: sb.shadowRoot.querySelectorAll('.window-tabs .tg-cell.tg-armed, .window-tabs .tg-cell.tg-over, .window-tabs .tapped, .window-tabs .armed').length,
-      win: m.focusedUnit?.layout?.activeWindowId || '' };
-  });
-  for (const [label, rest, steps, stepMs] of [['quick', 30, 8, 16], ['slow', 150, 14, 30]]) {
-    await h.goPage(S, 0);
-    await h.dismiss();
-    const y0 = await h.read(S);
-    const row = y0.tiles.filter((t) => t.vis && t.id && t.id !== ctx.home)[2] || y0.tiles.filter((t) => t.vis)[0];
-    const a = centre(row);
-    const seen = [];
-    await h.down(a); await sleep(rest);
-    for (let i = 1; i <= steps; i++) {
-      await h.moveTo({ x: a.x + 2, y: a.y - (160 * i) / steps });
-      await sleep(stepMs);
-      if (i === Math.ceil(steps / 2) || i === steps) seen.push(await quiet());
-    }
-    await h.up();
-    await sleep(700);
-    const after = await quiet();
-    const y1 = await h.read(S);
-    const calm = [...seen, after].every((q) => !q.armed && !q.hover && !q.preview && !q.outline);
-    report(S.id, `swipe-on-a-row-scrolls-${label}`, y1.scroll > 40, `column scroll ${y0.scroll} → ${y1.scroll}`);
-    report(S.id, `swipe-on-a-row-hovers-nothing-${label}`, calm && after.win === ctx.home,
-      `during ${JSON.stringify(seen)}, after ${JSON.stringify(after)}, home ${ctx.home}`);
-  }
-  await h.goPage(S, 0);
-}
-
 runSurfaces('flow', async (h, S, ctx) => {
-  if (S.flow === 'continuous') await continuous(h, S, ctx);
-  else await free(h, S, ctx);
+  await free(h, S, ctx);
 }, { surfaces: (S) => IDS.includes(S.id) });
