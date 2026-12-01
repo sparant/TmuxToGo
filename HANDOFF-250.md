@@ -224,3 +224,6 @@ New ones worth adding (real WKWebView touch, which the page drivers cannot prove
   - The other 17 drivers are pending. Read `/workspace/.runs/g250-vp.log` once
     `/workspace/.runs/g250-vp.exit` exists. Every one of them passed in the scratch batches, except
     tilegrid-edge `last-*`, which was fixed after them and passed in a targeted debug run.
+
+## Formal verify (lead, 2026-12-01)
+`g250-vp` (worklist-tools/verify-page.sh, prebuilt image) finished EXIT=0: node, go, build and all 20 drivers green, including verify-recents-share 14/14, verify-grid-flow 42/42, verify-tilegrid-edge 82/82 and the pinned bar 19/19.
