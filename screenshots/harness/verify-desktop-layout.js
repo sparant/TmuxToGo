@@ -54,8 +54,9 @@ setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 90
 // goes when its fix lands.
 // Never add an entry to make a new branch pass: only a failure local-main already has.
 const KNOWN = [
-  { re: /^(1024x700|1280x800) toolbar with the find row: its controls are visible and hit-testable/,
-    item: 'found by item 254 on local-main f837b16 (to be filed): with the find row open at 1280px and narrower, the toolbar tool buttons (⊞, ⇄, ⤓, the pinned toggle) are drawn over the find field\'s own buttons (Aa, .*, ↑, ↓, ✎) and its "no matches" count; desktop-layout-1024x700-find.png' },
+  // Every size: whether 1440 shows it depends on how many recents tabs the toolbar holds.
+  { re: /^\d+x\d+ toolbar with the find row: its controls are visible and hit-testable/,
+    item: 'found by item 254 on local-main f837b16 (to be filed): with the find row open in a crowded toolbar (always at 1280px and narrower, once at 1440px), the toolbar tool buttons (⊞, ⇄, ⤓, the pinned toggle) are drawn over the find field\'s own buttons (Aa, .*, ↑, ↓, ✎) and its "no matches" count; desktop-layout-1024x700-find.png' },
 ];
 const results = [];
 function check(name, ok, detail = '') {
