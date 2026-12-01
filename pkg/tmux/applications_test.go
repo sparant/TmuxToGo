@@ -43,7 +43,7 @@ func TestApplicationsFileKeepsOtherKeys(t *testing.T) {
 	groups := json.RawMessage(`[{"id":"g1","name":"tmux","allApps":true,"sequences":[{"id":"s9"}]}]`)
 	apps := []Application{
 		{Key: "vim", Name: "Vim", Match: []string{`^n?vim\b`, `^vi$`}, Groups: json.RawMessage(`["g1"]`)},
-		{Key: "claude", Match: []string{}, Groups: json.RawMessage(`["g1"]`)},
+		{Key: "claude", Match: []string{}, Groups: json.RawMessage(`["g1"]`), Suggestions: boolPtr(true)},
 	}
 	blob, err := s.SetApplications(apps, groups)
 	if err != nil {
@@ -303,5 +303,49 @@ func TestAppTraceSecretOnlyInReply(t *testing.T) {
 	empty := newControllerWithRunner("services", false, "", f.run)
 	if _, err := empty.AppTrace(nil, nil, false); err != ErrNoActivePane {
 		t.Errorf("no layout: %v", err)
+	}
+}
+
+func boolPtr(b bool) *bool { return &b }
+
+// Item 236: "Suggestions in compose" is the app's per-application setting; the server keeps it
+// as written (true, false, or absent) and hands it back with the layer.
+func TestApplicationsKeepSuggestions(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sequences.json")
+	s := NewRulesStore(path)
+	apps := []Application{
+		{Key: "claude", Match: []string{}, Suggestions: boolPtr(true)},
+		{Key: "vim", Match: []string{`^vim`}, Suggestions: boolPtr(false)},
+		{Key: "ssh", Match: []string{}},
+	}
+	if _, err := s.SetApplications(apps, json.RawMessage(`[]`)); err != nil {
+		t.Fatal(err)
+	}
+	s2 := NewRulesStore(path)
+	var layer struct {
+		Applications []map[string]any `json:"applications"`
+	}
+	if err := json.Unmarshal(s2.SequenceGroupsLayer(), &layer); err != nil {
+		t.Fatal(err)
+	}
+	if len(layer.Applications) != 3 {
+		t.Fatalf("applications: %s", s2.SequenceGroupsLayer())
+	}
+	if v, ok := layer.Applications[0]["suggestions"].(bool); !ok || !v {
+		t.Errorf("claude: %v", layer.Applications[0])
+	}
+	if v, ok := layer.Applications[1]["suggestions"].(bool); !ok || v {
+		t.Errorf("vim: %v", layer.Applications[1])
+	}
+	if _, ok := layer.Applications[2]["suggestions"]; ok {
+		t.Errorf("ssh never had it, none is written: %v", layer.Applications[2])
+	}
+	// The old rule-only write (setAppRules) keeps it on an application it rewrites.
+	rules := RulesFromApplications(apps, "server")
+	got := mergeRules(apps, rules)
+	for _, a := range got {
+		if a.Key == "vim" && (a.Suggestions == nil || *a.Suggestions) {
+			t.Errorf("vim lost it through mergeRules: %+v", a)
+		}
 	}
 }

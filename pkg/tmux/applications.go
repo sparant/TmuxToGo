@@ -37,6 +37,10 @@ type Application struct {
 	Name   string          `json:"name,omitempty"`
 	Match  []string        `json:"match"`
 	Groups json.RawMessage `json:"groups,omitempty"`
+	// Suggestions is the app's "Suggestions in compose" for this application (item 236). The
+	// server only keeps it: nil when the record never had it (the app reads that as off, except
+	// for claude).
+	Suggestions *bool `json:"suggestions,omitempty"`
 }
 
 func (a Application) label() string {
@@ -169,6 +173,7 @@ func mergeRules(old []Application, rules []Rule) []Application {
 		named[fresh[i].Key] = true
 		if o, ok := byKey[fresh[i].Key]; ok {
 			fresh[i].Groups = o.Groups
+			fresh[i].Suggestions = o.Suggestions
 			if fresh[i].Name == "" {
 				fresh[i].Name = o.Name
 			}
