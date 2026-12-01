@@ -468,7 +468,7 @@ const serverSequencesField = (manager) => {
   return l === null ? {} : { serverSequences: l };
 };
 
-// An application as the host's editor and the server's file hold it: { key, name?, match,
+// An application as the host's editor and the server's file hold it: { key, name?, match, suggestions?,
 // groups? }; null when malformed. Patterns are checked by the server (a draft's error is
 // part of the trace).
 function applicationArg(a) {
@@ -477,7 +477,14 @@ function applicationArg(a) {
   const match = a.match === undefined ? [] : a.match;
   if (!Array.isArray(match) || !match.every((m) => typeof m === 'string' && m.length <= 500)) return null;
   if (a.groups !== undefined && !Array.isArray(a.groups)) return null;
-  return { key: a.key, ...(a.name ? { name: a.name } : {}), match, ...(a.groups ? { groups: a.groups } : {}) };
+  if (a.suggestions !== undefined && typeof a.suggestions !== 'boolean') return null;
+  return {
+    key: a.key,
+    ...(a.name ? { name: a.name } : {}),
+    match,
+    ...(a.groups ? { groups: a.groups } : {}),
+    ...(a.suggestions !== undefined ? { suggestions: a.suggestions } : {}),
+  };
 }
 
 // A list of applications: at most 200, 500 patterns in all.

@@ -1640,6 +1640,11 @@ test('appTrace and setSequenceGroups refuse bad arguments', async () => {
   }
   assert.deepEqual(sequenceGroupsArg({ groups: [{ id: 'g' }], applications: [{ key: 'vim', match: ['^vim'] }] }),
     { groups: [{ id: 'g' }], applications: [{ key: 'vim', match: ['^vim'] }] });
+  // Item 236: an application's "Suggestions in compose" is kept as a boolean, anything else is malformed.
+  assert.deepEqual(sequenceGroupsArg({ groups: [], applications: [{ key: 'claude', match: [], suggestions: true }, { key: 'vim', suggestions: false }] }),
+    { groups: [], applications: [{ key: 'claude', match: [], suggestions: true }, { key: 'vim', match: [], suggestions: false }] });
+  for (const bad of ['yes', 1, null]) assert.equal(sequenceGroupsArg({ groups: [], applications: [{ key: 'vim', suggestions: bad }] }), null, String(bad));
+  assert.deepEqual(sequenceGroupsLayer({ applications: [{ key: 'claude', suggestions: true }] }), { applications: [{ key: 'claude', match: [], suggestions: true }] });
   const h = recorder();
   const { manager } = fakePage({});
   let calls = 0;
