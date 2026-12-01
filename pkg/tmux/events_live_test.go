@@ -204,6 +204,18 @@ func TestLiveWatcherCarriesEachChangeToTheClient(t *testing.T) {
 	})
 	t.Logf("program change (%s -> %s) reached the layout in %v", before.Key, r.ctrl.GetLayout().ActivePaneApp.Key, d)
 
+	// A shared option written by another process (no nudge here) reaches the
+	// layout through the wt-state subscription.
+	t0 = time.Now()
+	r.ext("set-option", "-g", StateOptionDefault, `{"rev":7,"x":"from-elsewhere"}`)
+	d = r.await(t, "state option", t0, func(l *Layout) bool { return strings.Contains(string(l.State), "from-elsewhere") })
+	t.Logf("an outside @wt_state write reached the layout in %v", d)
+	// …and @wt_working, which the stoplight hooks set.
+	t0 = time.Now()
+	r.ext("set-option", "-w", "-t", other, "@wt_working", "2")
+	d = r.await(t, "@wt_working", t0, func(l *Layout) bool { return l.AllWorking[other] == "2" })
+	t.Logf("an outside @wt_working write reached the layout in %v", d)
+
 	// new window, close
 	t0 = time.Now()
 	out, err := r.ext("new-window", "-d", "-t", "live", "-P", "-F", "#{window_id}")
@@ -293,5 +305,44 @@ func TestLiveSwitchLatency(t *testing.T) {
 	t.Logf("LATENCY events:      mean %v p50 %v max %v | refresh %v", em.Round(time.Millisecond), p50e.Round(time.Millisecond), emax.Round(time.Millisecond), er.Round(time.Millisecond))
 	if em > pm {
 		t.Fatalf("event-driven switches are slower than the poll: %v > %v", em, pm)
+	}
+}
+
+// A split region's connection views its window through a web-* grouped session
+// armed with destroy-unattached. The control client must sit on the group's base
+// session instead: tmux destroys the shadow when the region's client leaves, and
+// tmux 3.3a crashes if a control client is still on it.
+func TestLiveControlClientNeverSitsOnAShadowSession(t *testing.T) {
+	r := startLiveRig(t, true, time.Hour)
+	if _, err := r.ext("new-session", "-d", "-t", "live", "-s", "web-h246"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.ext("set-option", "-t", "web-h246", "destroy-unattached", "off"); err != nil {
+		t.Fatal(err)
+	}
+	region := newControllerWithRunner("web-h246", true, "live", func(args ...string) (string, error) {
+		return runTmuxOn(r.socket, args...)
+	})
+	region.socket = r.socket
+	if err := region.Start(); err != nil {
+		t.Fatal(err)
+	}
+	w := NewLayoutWatcher(region, func() {})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { w.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+	r.waitControl(t, 2)
+	out, _ := r.ext("list-clients", "-F", "#{client_control_mode} #{client_session}")
+	if strings.Contains(out, "1 web-h246") {
+		t.Fatalf("a control client sits on the shadow session:\n%s", out)
+	}
+	// The shadow is destroyed (its real client left): the server survives.
+	if _, err := r.ext("kill-session", "-t", "=web-h246"); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if _, err := r.ext("list-sessions"); err != nil {
+		t.Fatalf("tmux server died: %v", err)
 	}
 }

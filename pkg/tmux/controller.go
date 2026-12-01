@@ -1795,6 +1795,12 @@ func (c *Controller) RenameSession(oldName, newName string) error {
 // value passes as a single argv element (exec, no shell), so no escaping is needed.
 func (c *Controller) SetGlobalOption(key, val string) error {
 	_, err := c.runTmux("set-option", "-g", key, val)
+	if err == nil {
+		// Every connection in this process carries the shared options in its
+		// layout; tell their watchers now rather than at tmux's next once-a-second
+		// subscription check (events.go).
+		NudgeWatchers()
+	}
 	return err
 }
 

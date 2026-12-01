@@ -372,3 +372,20 @@ func TestRecognitionRunsOnlyWhenThePaneProgramChanges(t *testing.T) {
 		t.Fatalf("a window switch recognised %d times in all, want 4", n)
 	}
 }
+
+func TestAnOptionWriteRefreshesEveryWatcherAtOnce(t *testing.T) {
+	a := newWatchRig(t, time.Hour, true)
+	b := newWatchRig(t, time.Hour, true)
+	a.conn(t)
+	b.conn(t)
+	a.waitSend(t)
+	b.waitSend(t)
+	time.Sleep(30 * time.Millisecond)
+	a.drainSends()
+	b.drainSends()
+	if err := a.ctrl.SetGlobalOption(StateOptionDefault, `{"rev":2}`); err != nil {
+		t.Fatal(err)
+	}
+	a.waitSend(t) // the writer's own client
+	b.waitSend(t) // and another connection in this process
+}

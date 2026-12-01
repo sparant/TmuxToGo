@@ -277,12 +277,56 @@ type LayoutWatcher struct {
 
 	start controlStarter
 
+	// checkedID / checkedOK cache target's destroy-unattached check (Run's
+	// goroutine only).
+	checkedID string
+	checkedOK bool
+
 	// Counters, for tests and the latency measurements.
 	EventRefreshes  atomic.Int64
 	SafetyRefreshes atomic.Int64
 	PollRefreshes   atomic.Int64
 	Attaches        atomic.Int64
 	onRefresh       func(reason string)
+}
+
+// watchers is every running LayoutWatcher's nudge channel in this process.
+var watchers struct {
+	mu  sync.Mutex
+	set map[chan struct{}]struct{}
+}
+
+// NudgeWatchers asks every layout watcher in this process to refresh now. A
+// write to a shared option (UI state, application rules) is announced to tmux
+// clients only by the subscriptions, which tmux checks once a second; the
+// connection that wrote it, and every other connection here, should not wait
+// that long when this process already knows.
+func NudgeWatchers() {
+	watchers.mu.Lock()
+	defer watchers.mu.Unlock()
+	for ch := range watchers.set {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
+}
+
+func addWatcher() chan struct{} {
+	ch := make(chan struct{}, 1)
+	watchers.mu.Lock()
+	if watchers.set == nil {
+		watchers.set = map[chan struct{}]struct{}{}
+	}
+	watchers.set[ch] = struct{}{}
+	watchers.mu.Unlock()
+	return ch
+}
+
+func removeWatcher(ch chan struct{}) {
+	watchers.mu.Lock()
+	delete(watchers.set, ch)
+	watchers.mu.Unlock()
 }
 
 // DefaultSafety is the safety refresh period.
@@ -314,6 +358,51 @@ func (w *LayoutWatcher) refresh(reason string) {
 	}
 }
 
+// target is the session the control client sits on: the connection's LOGICAL
+// session (Layout.SessionBase), never a webtmux web-* grouped shadow.
+//
+// A shadow is armed with destroy-unattached, and a control client does not count
+// as attached: tmux destroys the shadow when the region's real client leaves,
+// with the control client still on it, and tmux 3.3a then crashes (seen on every
+// page reload in the split-view verify: "server exited unexpectedly", the whole
+// server and every session gone). A shadow shares its group's windows, so the
+// base session is notified of the same %layout-change and subscribes to the same
+// panes. A session the user armed with destroy-unattached is refused for the same
+// reason; that connection polls instead.
+func (w *LayoutWatcher) target() (string, bool) {
+	l := w.ctrl.GetLayout()
+	if l == nil {
+		return "", false
+	}
+	name := l.SessionBase
+	if name == "" {
+		name = l.SessionName
+	}
+	if isWebShadowName(name) {
+		return "", false
+	}
+	id := ""
+	for _, s := range l.Sessions {
+		if s.Name == name {
+			id = s.ID
+		}
+	}
+	if id == "" && l.SessionName == name {
+		id = l.SessionID
+	}
+	if !sessionIDPattern.MatchString(id) {
+		return "", false
+	}
+	if id != w.checkedID {
+		// The effective value, inherited from -g included: "1"/"on" (3.3) or
+		// "on"/"keep-last"/"keep-group" (3.4+) all destroy an unattached session.
+		out, err := w.ctrl.runTmux("display-message", "-t", id, "-p", "#{destroy-unattached}")
+		v := strings.TrimSpace(out)
+		w.checkedID, w.checkedOK = id, err == nil && (v == "" || v == "0" || v == "off")
+	}
+	return id, w.checkedOK
+}
+
 // Run watches until ctx is done.
 func (w *LayoutWatcher) Run(ctx context.Context) {
 	var (
@@ -331,6 +420,9 @@ func (w *LayoutWatcher) Run(ctx context.Context) {
 			conn.Close()
 		}
 	}()
+
+	nudge := addWatcher()
+	defer removeWatcher(nudge)
 
 	safety := time.NewTimer(w.Safety)
 	defer safety.Stop()
@@ -358,12 +450,18 @@ func (w *LayoutWatcher) Run(ctx context.Context) {
 		if conn == nil {
 			return
 		}
-		l := w.ctrl.GetLayout()
-		if l == nil || l.SessionID == attached || !sessionIDPattern.MatchString(l.SessionID) {
+		id, ok := w.target()
+		if !ok {
+			// Nowhere safe to sit (see target): leave rather than stay on a
+			// session that no longer describes this connection.
+			drop()
 			return
 		}
-		if err := conn.Send("switch-client -t '" + l.SessionID + "'"); err == nil {
-			attached = l.SessionID
+		if id == attached {
+			return
+		}
+		if err := conn.Send("switch-client -t '" + id + "'"); err == nil {
+			attached = id
 		}
 	}
 	doRefresh := func(reason string) {
@@ -380,9 +478,9 @@ func (w *LayoutWatcher) Run(ctx context.Context) {
 
 	for {
 		if conn == nil && w.start != nil && failures < 5 && !time.Now().Before(retryAt) {
-			if l := w.ctrl.GetLayout(); l != nil && sessionIDPattern.MatchString(l.SessionID) {
-				if c, err := w.start(l.SessionID); err == nil {
-					conn, lines, attached, heard = c, c.Lines(), l.SessionID, false
+			if id, ok := w.target(); ok {
+				if c, err := w.start(id); err == nil {
+					conn, lines, attached, heard = c, c.Lines(), id, false
 					parser = NoteParser{}
 					w.Attaches.Add(1)
 					for _, s := range w.ctrl.subscriptions() {
@@ -426,6 +524,10 @@ func (w *LayoutWatcher) Run(ctx context.Context) {
 				}
 			case NoteExit:
 				drop()
+				debounce = time.After(w.Debounce)
+			}
+		case <-nudge:
+			if debounce == nil {
 				debounce = time.After(w.Debounce)
 			}
 		case <-debounce:
