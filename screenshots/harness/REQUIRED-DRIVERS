@@ -1,0 +1,5 @@
+# Drivers every page change must pass. worklist-tools/verify-page.sh (webtmux-ios) runs each of
+# these in addition to the drivers named on its command line, and fails "REQUIRED DRIVER MISSING"
+# when one listed here is not in the tree. One driver per line, each with its reason after "#".
+# Never remove a line to make a run pass: fix the page, or the driver, and say why.
+verify-desktop-layout.js  # whole desktop screens with realistic data: sections apart, content in its box, headers hit-testable, scrolling isolated, full sidebar names (item 254: wave 13's sidebar overlap passed every driver)

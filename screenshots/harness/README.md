@@ -459,3 +459,17 @@ match yet; it is empty, and a check listed there that passes fails the run, so t
 cannot go stale. `test/tile-grid-one-module.test.mjs` keeps a second copy (an edge
 auto-scroll, another press machine or scrub binding, page dots drawn by a surface) out of
 the rest of the page.
+
+## Desktop layout invariants (required on every page change)
+
+`verify-desktop-layout.js` (item 254) opens every desktop surface — the sidebar with every section,
+the toolbar and find row, Pinned (bar and region grid), Exposé and the Work Queue, Last used, a split
+view, the shortcuts and help overlays — at 1024×700, 1280×800, 1440×900, 1920×1080 and a 1180×820
+panel region, with realistic data, and asserts generic geometry from `layout-invariants.js`: sibling
+sections never intersect, content stays in its section box (declared overlays listed with reasons),
+headers are hit-testable, scrolling one section moves no other, nothing is off-screen, sidebar names
+show in full. It proves itself first (an injected overlap must be reported, else "layout check is
+blind"). Its surfaces are `desktop-layout-surfaces.js`, which `test/desktop-layout-coverage.test.mjs`
+holds every component in `resources/js/components/` to. It is listed in `REQUIRED-DRIVERS`, which the
+app repo's `verify-page.sh` always runs. `ONLY=sidebar,expose`, `SIZES=1440x900` and `REGION=0` narrow
+a run while you work.
