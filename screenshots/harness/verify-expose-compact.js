@@ -882,17 +882,21 @@ async function tilesPart(browser, errors) {
   s = await state(page);
   check(`${label}: lifting ends the look — no preview, nothing picked, the view and tmux on ${home}, Exposé open`,
     !s.previewing && !s.held && !s.target && s.picks === 0 && s.win === home && tmuxWin(sess0) === tmux0 && s.open && s.ringed.length === 0, JSON.stringify(s));
-  // A slide with no hold.
+  // A slide with no hold: across the pages' flow it is a look at once; along it, the pages'
+  // own pan (item 252: they scroll freely, no flick) and no look.
   const pa = await exTileAt(page, A);
+  const flowAx = await page.evaluate(() => window.splitManager.expose._view?.axis || 'y');
+  const along = flowAx === 'x' ? Math.abs(pb.x - pa.x) >= Math.abs(pb.y - pa.y) : Math.abs(pb.y - pa.y) >= Math.abs(pb.x - pa.x);
   await tDown(cdp, pa);
   await sleep(60);
   await tSlide(cdp, pa, pb);
-  s = await waitState(page, (x) => x.previewing === B && x.held);
+  s = along ? (await sleep(500), await state(page)) : await waitState(page, (x) => x.previewing === B && x.held);
   const slid = s;
   await tUp(cdp);
   await sleep(1200);
   s = await state(page);
-  check(`${label}: a slide from A onto B previews B at once, and its lift picks nothing`, slid.previewing === B && !s.previewing && s.picks === 0 && s.win === home, JSON.stringify({ slid, s }));
+  if (along) check(`${label}: a slide from A to B along the flow pans, previews nothing, and its lift picks nothing`, !slid.previewing && !s.previewing && s.picks === 0 && s.win === home, JSON.stringify({ slid, s }));
+  else check(`${label}: a slide from A onto B (across the flow) previews B at once, and its lift picks nothing`, slid.previewing === B && !s.previewing && s.picks === 0 && s.win === home, JSON.stringify({ slid, s }));
 
   // ---- a quick tap picks, Exposé stays ----
   await page.touchscreen.tap(pa.x, pa.y);
