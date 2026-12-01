@@ -227,3 +227,144 @@ New ones worth adding (real WKWebView touch, which the page drivers cannot prove
 
 ## Formal verify (lead, 2026-12-01)
 `g250-vp` (worklist-tools/verify-page.sh, prebuilt image) finished EXIT=0: node, go, build and all 20 drivers green, including verify-recents-share 14/14, verify-grid-flow 42/42, verify-tilegrid-edge 82/82 and the pinned bar 19/19.
+
+## 251 second pass (2026-12-01): the Windows sidebar is its own list again
+
+**Why.** The user: "did something change in the desktop version of the windows sidebar? i used to
+see the entire window name and now i see fixed width and ... after that ... i thought we had
+restored the windows sidebar to be the version we liked." A second report, on wave 13's page
+9c59f34: "the windows 'claude-editors (cont.)' was flowing into the captures and clipboard
+sections making everything unusable as it's all overlapped."
+
+**Cause.** `402151c` (item 233 phase 7) put the sidebar's window lists on the tile grid. Rows
+became fixed cells in up to 2 columns of `colMin` 240 px, with the names ellipsized. On the
+desktop the grid's pages, and their repeated "(cont.)" header, drew past the Windows section
+over Captures and Clipboard. The first pass of 251 (`73916e3`, `c829923`) only took the paging
+off. That ended the overlap but kept the cut cells.
+
+Commits: `b2b66f2` (code, tests, drivers) and the commit after it (this section).
+
+### What was restored (pre-402151c, from `402151c^`)
+
+- `resources/js/components/sidebar.js`: the whole file as it was at `402151c^`. That brings back
+  the `.window-tabs > .wrow` list (the desktop's one-column subgrid list with full,
+  wrapping names; the panel region's own 1–2 column CSS grid as before), `renderPlusRow`, and
+  `TapArm` for every touch item in the panel (rows, session tabs, "+", clipboard entries,
+  captures and marks), as before 233. No sidebar code uses `TileGridView` or `TapItems` any more.
+- `resources/js/tap-arm.js` (deleted by 402151c) is back, with two changes:
+  - **The list rules.** The rules it took from `tap-hover.js` / `hold-scrub.js` (deleted by 233
+    phase 9.1) are now in the file: `isTap`, `stripTapAction`, `classifyPress`,
+    `selectTapAction` and `scrollParent`. The hold time is `LIST_HOLD_MS` = **450 ms**, the
+    pre-233 list's (open question 1 above: it was 300 under 233).
+  - **The edge scroll.** The frame-by-frame rAF edge auto-scroll is replaced by
+    `listEdgeStep`. It makes one step per entry into the edge zone (tile-grid.js `EdgeStep`),
+    and the step is the visible box less a row. There is no timer (DESIGN: nothing changes the
+    view on a timer).
+- `test/tap-arm.test.mjs` is back, with 3 new tests: a swipe from a row is not
+  preventDefaulted and arms nothing; 450 ms; `listEdgeStep`.
+- Drivers back at `402151c^`: `verify-tap-arm.js`, `verify-panel-region.js`,
+  `verify-rename-keyboard.js`, `verify-rename-scroll.js`, `verify-sidebar-marks.js`.
+- `verify-hold-scrub.js`: the stronger pre-233 check is back ("moving before the hold is left to
+  the browser (touchmove not cancelled, nothing armed)"). The later changes (item 240, the
+  recents strip) are kept.
+
+### Later sidebar changes, checked one by one
+
+`git diff 402151c HEAD -- resources/js/components/sidebar.js` is 19 lines:
+
+- **a5221d8, Services group (106):** re-applied. It was on a parallel branch, so it was *not*
+  in `402151c^`. The import plus `${this._shows('windows') ? renderServicesGroup(this) : ''}`.
+- **f4e5fb3, header colour:** not needed. It changed only the grid's `.tgrid .tg-head`; the old
+  list's headers already use `#8aa4cc`.
+- **73916e3, `_sizeGrid` pages:false / `onCursor`:** 233 grid plumbing. Dropped with the grid.
+- **`sidebar-copy.js`:** left as it is at HEAD. That keeps the 231 capture pin and the
+  `renderTreeGroup({win, sess})` signature, whose defaults keep the old call working.
+
+### Tile grid
+
+- `SURFACES.sidebar` is removed from `tile-grid.js`, with a comment citing the user's 12-01
+  words. `selectsOnTap` stays: the sidebar imports it.
+- The binding's `shape: 'rows'`, `pages: false`, `outerPan` and `_edgeOuter` stay as settings.
+  No surface uses them now. They are tested as `ROWS_LIST` in `test/tile-grid-view.test.mjs`
+  and `test/tile-grid.test.mjs` (the former `kind: 'sidebar'` tests).
+- `test/tile-grid-one-module.test.mjs`:
+  - It exempts **only** `tap-arm.js`, and only from the "a second press machine" rule. The head
+    comment quotes the user's 12-01 words.
+  - Every other rule still applies to tap-arm.js, including the no-edge-auto-scroll rule.
+  - "The old copies are gone" no longer lists tap-arm.js.
+  - A new test checks that tap-arm.js is imported by `components/sidebar.js` alone.
+- `tilegrid-surfaces.js` no longer has the `sidebar-book` / `sidebar-propped` surfaces, so the 8
+  tile-grid drivers no longer cover the sidebar.
+- `verify-grid-flow.js` now covers 252 only. Its sidebar swipe checks moved to
+  `verify-sidebar-list.js`, on the restored list.
+- 250 (recents) and 252 (Exposé / Pinned / Last used) are untouched.
+
+### New drivers
+
+- **`verify-sidebar-list.js`** (19 checks):
+  - Desktop 1280×800: the sidebar's own list (no `.tg-*`, no "(cont.)"). A 52-character name
+    is shown in full: it wraps to 2 lines, and nothing in the row is clipped or ellipsized. The
+    rows are as wide as the list.
+  - Touch, closed floating and book region:
+    - A quick and a slow swipe from a row scroll the list, and hover, arm or select nothing.
+    - A hold arms the row; a tap then switches to it.
+  - `BREAK=grid` (402151c's 240 px ellipsized cells, plus touch-action none) fails 5: the full
+    name, and all 4 swipe-scrolls.
+- **`verify-sidebar-sections-overlap.js`** (39 checks):
+  - Setup: desktop 1280×800 and 1280×640, a session of 26 windows plus dev / ops / scratch, 5
+    captures and 3 clipboard buffers, in the session view and the tree.
+  - Each section's box is the union of its parts, each clipped by its overflow ancestors.
+  - The Windows, Captures and Clipboard boxes do not intersect, and they come in that order.
+  - There is no "(cont.)".
+  - Each heading, scrolled into view, is what `elementFromPoint` hits.
+
+### Tests
+
+- **node:** `node --test test/` 1954 pass, 0 fail.
+- **Restored tree, scratch runs in the prebuilt image:**
+  - verify-sidebar-list 19/19, verify-sidebar-sections-overlap 39/39.
+  - verify-tap-arm 53/53, verify-hold-scrub 49/49.
+  - A 31-driver batch (`g251b-b3`, results below): the touched sidebar drivers, the 8
+    tile-grid drivers, grid-flow, recents-share, phone-width and chrome-themes.
+- **Against the old pages** (git archive copies in `/workspace/webtmux-251cmp/<sha>`, the same
+  new drivers):
+  - **9c59f34:** overlap fails 9 of 39. In the session view at 1280×800, the Windows box runs
+    to y 2312 over Captures (838–1300) and Clipboard (1318–1967). A click on the Captures and on
+    the Clipboard heading hits a `window-tab`. There are 2–4 "(cont.)" headers. sidebar-list
+    fails 11 of 19 (cut names; every swipe arms and previews and does not scroll).
+  - **b55aec1 (first pass):** overlap 39/39, since the first pass's pages:false already ended
+    it. sidebar-list fails 3 (the name cut 430 > 245 px with an ellipsis, cells not
+    full width).
+- **Formal run:** `g251b-vp`, `worklist-tools/verify-page.sh` with node, go, build and 20 drivers (the sidebar ones, grid-flow, recents-share, 5 tile-grid drivers, and the restored panel-region, rename, marks, item-menu, newcmd, captures/clips-hold and services drivers). Marker `/workspace/.runs/g251b-vp.exit`, log `/workspace/.runs/g251b-vp.log`. It was still running at hand-off: read the log once the marker exists.
+
+### iOS UI tests owed (not run from this lane)
+
+Re-run, since the sidebar's list and touch binding changed back:
+- `PhoneBuildUITests/testATapOnASidebarRowLeavesTheKeyboardDown`
+- `PhoneBuildUITests/testFullWindowsByTapAndByPopout`
+- `PhoneBuildUITests/testFindWindowsFiltersInTheComposeBar`
+- `TapConfirmsUITests/testAPickInTheWindowsListThenFindKeepsTheListClosed`
+- `TapConfirmsUITests/testATerminalTapOverTheFloatingSidebarClosesItOnlyAndStaysClosed`
+- `RenameKeyboardUITests/testBookLowestWindowRowTakesATapAboveTheBand`
+- `SplitEntryKeyboardUITests/testSidebarShowingKeepsKeyboardDownFromClosed`
+- `SplitEntryKeyboardUITests/testSidebarShowingKeepsKeyboardDownFromOpen`
+
+New, worth adding (real WKWebView touch):
+- `SidebarFlowUITests/testASwipeOnAWindowRowScrollsTheListAndArmsNothing` (closed and book)
+- `SidebarFlowUITests/testAHoldOnARowStillHoversIt` (450 ms)
+- `SidebarFlowUITests/testAHeldFingerAtTheListEdgeStepsTheListOnce`
+
+The 250 / 252 tests listed above are unchanged by this pass.
+
+### Open
+
+- **Hold time.** It is 450 ms for the sidebar (pre-233) against 300 ms on the tile grid (Q3).
+  It is one constant, `LIST_HOLD_MS` in tap-arm.js.
+- **The edge.** Before 233 a held finger at the list's end scrolled it continuously. Now it is
+  one step per entry into the zone, because of the no-timers rule. The pre-233 feel is otherwise
+  kept.
+- **Panel-region names.** In the book/propped panel region the names are on one line with an
+  ellipsis. That is the pre-233 design (8fc9ab7, `verify-sidebar-grid`), and the user's
+  complaint was about the desktop. Say if the region should wrap too.
+- **Cleanup.** `/workspace/webtmux-251cmp/` holds the two comparison trees. It can be deleted
+  (rm -rf is not allowed from this lane).
