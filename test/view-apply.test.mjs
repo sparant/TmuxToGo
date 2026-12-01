@@ -253,3 +253,16 @@ test('a tile picked in the panel region is a windowPicked intent with a writer, 
   manager.expose.regionPicked();
   assert.equal(posts.length, 0);
 });
+
+test('toolsTray: kept only as a boolean; planTray toggles only on a known difference', async () => {
+  const { planTray } = await import('../resources/js/view-apply.js');
+  assert.equal(normalizeView({ rev: 1, toolsTray: true }).toolsTray, true);
+  assert.equal(normalizeView({ rev: 1, toolsTray: false }).toolsTray, false);
+  assert.equal('toolsTray' in normalizeView({ rev: 1 }), false);
+  assert.equal('toolsTray' in normalizeView({ rev: 1, toolsTray: 'yes' }), false);
+  assert.equal(planTray(true, false), true);
+  assert.equal(planTray(false, true), true);
+  assert.equal(planTray(true, true), false);
+  assert.equal(planTray(undefined, false), false);
+  assert.equal(planTray(true, null), false);
+});

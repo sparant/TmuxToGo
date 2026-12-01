@@ -397,3 +397,40 @@ test('swipeStep: a vertical swipe that stepped is posted to the host once hello 
   assert.equal(b.swipeStepRequested(), true);
   assert.deepEqual(h.msgs.filter((m) => m.type === 'swipeStep'), [{ type: 'swipeStep' }]);
 });
+
+// 6b.9 (a): the tools tray is the app's while its view carries `toolsTray` (feature viewToolsTray).
+test('viewToolsTray: the view puts the tray out or back; the page\'s own toggle is an intent', async () => {
+  const h = recorder(); const f = frames(); const p = page();
+  const manager = p.manager;
+  const tb = manager.toolbar;
+  tb._toggleTools = function () { this.toolsOpen = !this.toolsOpen; };
+  const b = createHostBridge({ handler: h, schedule: f.schedule });
+  b.attach(manager);
+  assert.ok(FEATURES.includes('viewToolsTray'));
+  await flush(f);
+  assert.ok(h.msgs.find((m) => m.type === 'hello').features.includes('viewToolsTray'));
+  // an older app: a view without the field leaves the tray, and the page's toggle still works itself
+  b.view({ rev: 1, panels: panels({}) });
+  assert.equal(tb.toolsOpen, false);
+  tb._toggleTools(); assert.equal(tb.toolsOpen, true);
+  tb._toggleTools(); assert.equal(tb.toolsOpen, false);
+  assert.equal(h.msgs.filter((m) => m.type === 'intent').length, 0);
+  // a view that carries it
+  b.view({ rev: 2, panels: panels({}), toolsTray: true });
+  assert.equal(tb.toolsOpen, true);
+  b.view({ rev: 2, panels: panels({}), toolsTray: true });   // idempotent
+  assert.equal(tb.toolsOpen, true);
+  tb._toggleTools();   // the tray's own close: an intent, and nothing changes yet
+  assert.equal(tb.toolsOpen, true);
+  assert.deepEqual(h.msgs.filter((m) => m.type === 'intent').pop(), { type: 'intent', intent: 'toolsTray', open: false, rev: 2 });
+  b.view({ rev: 3, panels: panels({}), toolsTray: false });
+  assert.equal(tb.toolsOpen, false);
+  tb._toggleTools();   // opened by the page itself: an intent as well
+  assert.equal(tb.toolsOpen, false);
+  assert.deepEqual(h.msgs.filter((m) => m.type === 'intent').pop(), { type: 'intent', intent: 'toolsTray', open: true, rev: 3 });
+  // the toggleTools command (an older app) is the bridge's own change, never an intent
+  const n = h.msgs.filter((m) => m.type === 'intent').length;
+  assert.equal(b.command('toggleTools'), true);
+  assert.equal(tb.toolsOpen, true);
+  assert.equal(h.msgs.filter((m) => m.type === 'intent').length, n);
+});
