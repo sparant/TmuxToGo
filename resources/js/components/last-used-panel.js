@@ -129,6 +129,7 @@ class WebtmuxLastUsed extends WebtmuxPip {
       if (!this._pressed) return;
       this._pressed = false;
       this._heldUntil = Date.now() + HOLD_MS;
+      if (this.active && this._view) this._applyLive();   // drop what the press kept
     };
   }
 
@@ -283,9 +284,15 @@ class WebtmuxLastUsed extends WebtmuxPip {
 
   // The windows whose tiles exist: the page shown and its neighbours (liveRange, by the
   // grid's page size; the grid pages a flat list in order).
+  //
+  // While a finger is down none is dropped (only added): the tile a touch started on must
+  // stay in the page, or the touch's moves land on a detached node, no listener cancels
+  // them, and the free pages (item 252) pan under a held scrub. The release trims them.
   _applyLive() {
     const v = this._view;
-    const [a, b] = liveRange(v?.page || 0, this._order.length, v?.grid?.size || PAGE_SIZE);
+    let [a, b] = liveRange(v?.page || 0, this._order.length, v?.grid?.size || PAGE_SIZE);
+    if (this._pressed && this._live) { a = Math.min(a, this._live[0]); b = Math.max(b, this._live[1]); }
+    this._live = [a, b];
     const want = this._order.slice(a, b);
     const prev = new Map(this._wins.map((w) => [w.windowId, w]));
     const added = [];
