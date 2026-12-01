@@ -131,6 +131,9 @@ import { createViewGate, installGate, wrapLastUsed } from './view-gate.js';
 import { createFeedReconciler } from './view-feeds.js';
 import { createLadderBridge } from './ladder-bridge.js';
 import { setDriven, isDriven, onSocketClosed } from './link-driven.js';
+import { findKeep, FIND_KEEP_FEATURE } from './find-keep.js';
+// The focused terminals' resizes seen (xterm's onResize, terminal-unit.js): state.findKeep.resizes.
+let termResizes = 0;
 
 export const BRIDGE_VERSION = 2;
 
@@ -287,6 +290,7 @@ export const DEFAULT_PROFILE = Object.freeze({
   toolbarPlace: 'terminals',
   toolbarHidden: false,
   panelOverlay: false,
+  findKeepsSize: false,
   panelFull: false,
   hardwareKeyboard: false,
   twoFingerSwipe: false,
@@ -394,6 +398,9 @@ function normalizeProfileV2(p) {
     toolbarHidden: p.toolbarHidden === true,
     // The panelRegion is drawn over the terminals, which keep the layout they had.
     panelOverlay: p.panelOverlay === true,
+    // Find keeps the terminal's size (find-keep.js): the terminals keep the layout they had
+    // before the flag; the insets are then only what the host covers. Only `true` turns it on.
+    findKeepsSize: p.findKeepsSize === true,
     // Outside a panel region the windows sidebar and the pinned windows open full
     // screen over the terminal (full-panels.js). Only `true` turns it on.
     panelFull: p.panelFull === true,
@@ -666,6 +673,12 @@ export function createHostBridge({
       try { f = typeof manager?.hostFindState === 'function' ? manager.hostFindState() : null; } catch { f = null; }
       st.find = isObj(f) ? copy(f) : null;
     }
+    // Feature findKeepsSize: the size kept, the pan, whether the current match is shown, and
+    // the focused terminal's cols x rows with a count of its resizes (webtmux-ios item 245).
+    if (findOn && panels) {
+      const t = manager?.focusedUnit?.terminal;
+      st.findKeep = { ...findKeep.state(), cols: t?.cols ?? 0, rows: t?.rows ?? 0, resizes: termResizes };
+    }
     // Feature otherTerminal: the other terminal (other-terminal.js).
     if (otherOn) {
       let o = null;
@@ -925,6 +938,8 @@ export function createHostBridge({
     }
     if (composeOn) hello.features.push(COMPOSE_FEATURE);
     if (findOn) hello.features.push(HOST_FIND_FEATURE);
+    // Find keeps the terminal's size (find-keep.js): the host's find, and a panel host to keep it.
+    if (findOn && panels) hello.features.push(FIND_KEEP_FEATURE);
     if (exFilterOn) hello.features.push(HOST_EXPOSE_FILTER_FEATURE);
     if (otherOn) hello.features.push(OTHER_TERMINAL_FEATURE, VIEW_OTHER_TERMINAL_FEATURE, VIEW_FOCUS_FEATURE);
     // Only a driven page says so (the app set `driven` in its init); the ladder's asks are there either way.
@@ -1755,6 +1770,9 @@ export function installHostBridge(win = globalThis) {
     if (bridge.swipeRequested(ev?.detail?.dir, ev?.detail?.where)) ev.preventDefault?.();
   });
   win.addEventListener?.('webtmux-host-find', () => bridge.findChanged());
+  // Find keeps the terminal's size: the pan and the focused terminal's size are in the state.
+  findKeep.onChange = () => bridge.findChanged();
+  win.addEventListener?.('webtmux-term-resized', () => { termResizes += 1; bridge.findChanged(); });
   win.addEventListener?.('webtmux-host-expose-filter', () => bridge.exposeFilterChanged());
   win.addEventListener?.('webtmux-host-expose-filter-request', (ev) => {
     if (bridge.exposeFilterRequested()) ev.preventDefault?.();

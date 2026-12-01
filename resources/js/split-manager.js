@@ -121,6 +121,7 @@ import { SOURCE, syncGlows } from './preview-glow.js';
 import { installPreviewDismiss } from './preview-dismiss.js';
 import { pointerOrigin } from './pointer-origin.js';
 import { bindDoubleTap } from './double-tap.js';
+import { findKeep } from './find-keep.js';
 import { normalizeSwipeOrder, swipeStops, stripStops, runFor } from './swipe-order.js';
 import { tmuxIdOf } from './item-ref.js';
 import {
@@ -2518,8 +2519,16 @@ export class SplitManager {
     this._fbKey = key;
     clearTimeout(this._fbTimer);
     this._fbAt = '';
-    if (!key) { findBubble.hide(); return; }
+    if (!key) { findBubble.hide(); this._fbRevealed = ''; return; }
     this._placeFindBubble(key, 0);
+  }
+
+  // Half a row of the focused terminal (CSS px), for revealing a match's row.
+  _findRowHalf() {
+    const u = this.focusedUnit;
+    const rows = u?.terminal?.rows || 0;
+    const h = u?._xtermScreen?.()?.getBoundingClientRect?.().height || 0;
+    return rows > 0 && h > 0 ? h / rows / 2 : 10;
   }
 
   _placeFindBubble(key, attempt) {
@@ -2529,7 +2538,17 @@ export class SplitManager {
       const reader = this.findReader;
       return cur && (reader ? reader.findPoint(cur) : this.find.buffer && this.focusedUnit?.findPoint?.(this.find.buffer.lines, cur));
     };
-    const p = locate();
+    let p = locate();
+    // Find keeps the terminal's size (find-keep.js): a new current match is first brought
+    // out from under the host's keyboard and find bar, once (a drag afterwards is the person's).
+    if (p && findKeep.on && this._fbRevealed !== key) {
+      this._fbRevealed = key;
+      const half = this._findRowHalf();
+      if (findKeep.reveal(p.y - half, p.y + half)) p = locate() || p;
+    } else if (p && findKeep.on) {
+      const half = this._findRowHalf();
+      findKeep.noteShown(p.y - half, p.y + half);
+    }
     // The screen may still show the match where it was before tmux scrolled: look
     // again a few times, and move the bubble if the row moved.
     if (attempt < 8) this._fbTimer = setTimeout(() => this._placeFindBubble(key, attempt + 1), 200);
@@ -4039,6 +4058,16 @@ export class SplitManager {
       onChange: () => { this.syncActiveFind(); this.toolbar?.requestUpdate(); this._hostFindChanged(); this._syncFindBubble(); },
       staleMs: () => staleAfterMs(this._findScope),
     });
+    // Find keeps the terminal's size (find-keep.js): a drag that pans ends whatever the
+    // terminals' own touch handling began (a hold-select, a scroll, a tap).
+    findKeep.onDragStart = () => { for (const u of this.units || []) u.cancelTouchGesture?.(); };
+    // The size kept from now (the host's profile came after the match): the current match is
+    // brought into view then, once.
+    findKeep.onKeep = () => {
+      if (!this._fbKey) return;
+      this._fbRevealed = '';
+      this._placeFindBubble(this._fbKey, 8);
+    };
     this._findKey = '';
     this._activeFind = [];
     this._activeFindKey = '';
@@ -4514,6 +4543,7 @@ export class SplitManager {
     if (!this._hostFind || !this.find) return false;
     const scope = this._findScope;
     this._hostFind = false;
+    findKeep.reset();   // back where the terminal was; the host's next view re-fits it
     this.find.load({ query: '' });
     this._syncFindTarget();
     this.syncActiveFind();

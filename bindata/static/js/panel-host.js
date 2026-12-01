@@ -61,6 +61,7 @@ import {
   regionLayout, layoutVars, panelState, blockedLayout, blockedVars, BLOCKED_VARS, toolbarVars, TOOLBAR_VARS,
 } from './panel-region.js';
 import { REGION_SIDEBAR_NAMES, regionSection } from './sidebar-sections.js';
+import { findKeep } from './find-keep.js';
 
 // 'windows', 'marks', 'clipboard' (feature sidebarSections): the sidebar with that one
 // section (sidebar-sections.js); 'sidebar' is the sidebar with everything.
@@ -257,13 +258,19 @@ export function createPanelHost({ win = globalThis } = {}) {
   const relayout = () => {
     const vp = viewport();
     const over = profile?.panelOverlay === true;
-    const keep = over && kept && kept.w === vp.width && kept.h === vp.height ? kept : null;
-    layout = regionLayout(vp, profile, { keep });
+    // Find keeps the terminal's size (feature findKeepsSize, find-keep.js): the terminals keep
+    // the layout they had before the flag, whatever the insets now say is covered.
+    const findKeeps = profile?.findKeepsSize === true;
+    const keep = (over || findKeeps) && kept && kept.w === vp.width && kept.h === vp.height ? kept : null;
+    layout = regionLayout(vp, profile, { keep: over ? keep : null });
+    if (findKeeps && keep) layout = { ...layout, terminal: { ...keep.terminal }, chrome: { ...keep.chrome } };
     // With the toolbar in the region the terminal side has no toolbar row to flow.
     // Nor with the toolbar hidden. Over the terminals: theirs, as it was.
     if (keep) blocked = keep.blocked;
     else blocked = blockedLayout(vp, layout, profile?.blocked, layout.toolbar || profile?.toolbarHidden ? { toolbarH: 0 } : undefined);
-    if (!over) kept = { w: vp.width, h: vp.height, terminal: layout.terminal, chrome: layout.chrome, blocked };
+    if (!over && !findKeeps) kept = { w: vp.width, h: vp.height, terminal: layout.terminal, chrome: layout.chrome, blocked };
+    // The kept box and the covered edges; the flag off resets the pan in this same step.
+    findKeep.apply({ keep: findKeeps && !!keep, terminal: blocked?.terminal || layout.terminal, viewport: vp, insets: profile?.insets });
     writeVars();
     sync();
   };

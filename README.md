@@ -1544,7 +1544,8 @@ nothing version 1 defined. This page says `bridge: 2`.
                    "panelRegion": null, "hinge": null,
                    "blocked": [{ "x": 382, "y": 0, "width": 84, "height": 82 }],
                    "hostInput": true, "sidebar": "floating", "toolbarPlace": "terminals",
-                   "toolbarHidden": false, "panelOverlay": false, "panelFull": false },
+                   "toolbarHidden": false, "panelOverlay": false, "findKeepsSize": false,
+                   "panelFull": false },
       "layout": { "viewport": { "width": 466, "height": 562 },
                   "toolbar": { "x": 0, "y": 0, "width": 382, "height": 82 },
                   "terminal": { "x": 0, "y": 82, "width": 466, "height": 480 },
@@ -1667,6 +1668,7 @@ overlay; in a panel region they are the panel instead, `panel: "lastUsed"`, and 
 | `hostHandles` | array of capability names from the tools' `hostHandles` | `[]` | feature `hostHandles`: the host does those natively; running the tool hands it over instead (see *Settings*, "Handled by the host") |
 | `toolbarPlace` | `terminals`, `panel`, `span` | `terminals` | `panel`: with a usable `panelRegion`, the toolbar row is the top of the region and the terminals get their side whole (see *Toolbar in the region*); `span` (feature `toolbarSpan`): with a usable `panelRegion` beside the terminals, the row spans the whole width above both (see *Toolbar across the split*) |
 | `panelOverlay` | `true`, `false` | `false` | feature `panelOverlay`: `true` draws the `panelRegion` over the terminals, which keep the layout they had (see *Panel over the terminals*) |
+| `findKeepsSize` | `true`, `false` | `false` | feature `findKeepsSize`: `true` keeps the terminals' layout from before the flag while the host's find is open; the insets are then only what the host covers (see *Find driven by the host*) |
 | `panelFull` | `true`, `false` | `false` | feature `panelFull`: outside a panel region the windows sidebar and the pinned windows open full screen over the terminal, which keeps its size (see *Full-screen panels*) |
 | `toolbarHidden` | `true`, `false` | `false` | feature `toolbarHidden`: `true` draws no toolbar row and keeps no room for it, wherever `toolbarPlace` would put it (see *Toolbar hidden*) |
 
@@ -2551,6 +2553,18 @@ entry points in `split-manager.js` (`hostFindOpen`, `hostFindSet`, `hostFindStep
   match or before `findOpen`.
 - *`command('findClose')`* ends it: the query and its highlight are cleared. `false` when no
   host-driven find is open.
+- *Find keeps the terminal's size* (feature `findKeepsSize`, listed with `hostFind` when the page
+  has a panel host; code `resources/js/find-keep.js`, `panel-host.js`). While the host's find is
+  open the host sends the profile with `findKeepsSize: true`: the terminals keep the layout they
+  had before the flag (as with `panelOverlay`), so nothing re-fits and tmux gets no new size,
+  while the `insets` keep saying what the host covers (its keyboard and bar). The terminals are
+  shown bigger than the part left uncovered and are panned under it: each new current match is
+  brought into the uncovered part, and a one-finger drag over the terminals pans them (no input
+  to the program, no selection, no scroll while the flag is on). The profile without the flag
+  re-fits to its insets and resets the pan in that one step. `state.findKeep` is
+  `{ on, panX, panY, inView, cols, rows, resizes }`: the pan, whether the current match was shown
+  (`null` before one), the focused terminal's size and how many times it was resized. For the
+  iPhone app's order (enter cover first, leave vacate first) see webtmux-ios item 245.
 - *The Capture pill* (floating over a live pane in copy mode, and over the focused pane while
   a host-driven find searches its screen) captures the window's whole buffer into a capture view,
   focuses it, and asks the host for its find (the `find` message; it reads "Find in capture"
