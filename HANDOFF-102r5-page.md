@@ -6,3 +6,4 @@ Branch feat/view-tools-tray-102r5 (from local-main f837b16). Names match the app
 - Tests: view-apply, host-view (full flow incl. older app), view-gate-writes (no `.toolsOpen =` outside toolbar.js; gate wraps `_toggleTools`; runCommand caller count 5), host-bridge feature lists. node: 1878 pass. JS mirrored to bindata/static/js.
 - Driver: screenshots/harness/verify-view-tools-tray.js (new, Chromium+WebKit, 22 checks) and verify-host-bridge.js (192) via run r5tray-verify: all pass. BREAK=nogate not run.
 - Notes: toolbar.js line numbers in the app handoff are stale (`_toggleTools` is ~4152). I ran `git config --global --add safe.directory` once (the repo needed it).
+- BREAK=nogate checked by the lead 2026-11-30 (run r5tray-break): 16/22, the intent checks fail as they should.
