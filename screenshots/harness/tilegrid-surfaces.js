@@ -149,6 +149,10 @@ function READ({ acc, kind }) {
       // tile's page is the one that must head it.
       grid(g, (c) => c.querySelector('.tile'));
       heads = [...g.querySelectorAll('.tg-head')];
+      // A short box lifts the heading opening the shown page into the header row (item 249):
+      // it heads that page from above it.
+      const lifted = root.querySelector('.head .page-head');
+      if (lifted) heads.push(lifted);
       secOf = (t) => {
         const c = t.closest('.tg-cell');
         const h = c && heads.find((e) => e.dataset.section === c.dataset.section && e.dataset.page === c.dataset.page);
@@ -217,7 +221,7 @@ function READ({ acc, kind }) {
   const inBox = (b) => box && b.x + b.w / 2 >= box.left - 1 && b.x + b.w / 2 <= box.right + 1 && b.y + b.h / 2 >= box.top - 1 && b.y + b.h / 2 <= box.bottom + 1;
   const T = tiles.map((t, i) => { const b = R(t.getBoundingClientRect()); return { i, id: ids(t), sec: secOf(t), ...b, vis: b.w > 0 && inBox(b), glow: t.classList.contains('wt-preview-glow') || t.classList.contains('wt-preview-glow-ring') || (acc === 'sidebar' && !!t.querySelector('.wt-preview-glow, .wt-preview-glow-ring')) }; });
   const D = dots.map((d) => { const b = R(d.getBoundingClientRect()); return { x: Math.round(b.x + b.w / 2), y: Math.round(b.y + b.h / 2), w: b.w, on: d.classList.contains('on') || d.classList.contains('tg-on') }; }).filter((d) => d.w > 0);
-  const H = heads.map((h) => { const b = R(h.getBoundingClientRect()); return { text: h.textContent.trim(), ...b, vis: b.w > 0 && inBox(b) }; }).filter((h) => h.w > 0);
+  const H = heads.map((h) => { const b = R(h.getBoundingClientRect()); const lifted = h.classList.contains('page-head'); return { text: h.textContent.trim(), ...b, lifted, vis: b.w > 0 && (lifted || inBox(b)) }; }).filter((h) => h.w > 0);
   return {
     ok: true, edge, axis, extent, total, scroll,
     pages: extent ? Math.max(1, Math.ceil(total / extent - 0.02)) : 1,

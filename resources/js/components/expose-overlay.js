@@ -28,7 +28,7 @@ import { sessionSections, sectionEntries, isItemEntry, CAPTURES_SECTION } from '
 import { xtermTheme, loadTheme } from '../term-theme.js';
 import { keyboardUp } from '../keyboard-follow.js';
 import { GRID_SIZES, DEFAULT_GRID, normalizeGrid, gridLabel, gridShape, keyboardCover } from '../expose-density.js';
-import { exposeCompact, exposeNonDefault, EXPOSE_DEFAULTS } from '../expose-compact.js';
+import { exposeCompact, exposeHeadRow, exposeNonDefault, EXPOSE_DEFAULTS } from '../expose-compact.js';
 import { fullBox } from '../full-panels.js';
 import {
   paintWorkClass, workLabel, workTip, WORK_LEGEND,
@@ -108,6 +108,9 @@ class WebtmuxExpose extends LitElement {
     _sheet: { state: true },
     // Why there are no tiles ('' while there are): drawn in place of the grid.
     _empty: { state: true },
+    // The session heading lifted into the head row ({ key, title, count, session, … }), or
+    // null (_syncPageHead, item 249).
+    _pageHead: { state: true },
   };
 
   // TIP_CSS is appended so a tile's stoplight hint matches the strip's and the
@@ -441,6 +444,18 @@ class WebtmuxExpose extends LitElement {
       padding: 3px 4px;
     }
     .head.compact .filter-ask.empty { color: var(--wt-c-5b6690, #5b6690); font-style: italic; }
+    /* The head row (item 249): the filter field and the page's session name share the
+       room the field had alone, each about half; the name ellipsizes, its count stays. */
+    .head.compact.headrow .filter-field,
+    .head.compact.headrow .filter-ask { flex: 1 1 0; width: auto; }
+    .head.compact .page-head {
+      flex: 1 1 0; min-width: 0; overflow: hidden;
+      display: flex; align-items: center; gap: 8px; padding: 0 2px;
+      color: var(--wt-c-cfd8ff, #cfd8ff); font: 600 13px/1.4 Menlo, Monaco, monospace;
+    }
+    .head.compact .page-head .qname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .head.compact .page-head .qn { flex: none; }
+    .head.compact .page-head.tg-cont .qname::after { content: ' (cont.)'; opacity: 0.6; }
     .head.compact .filter-field:focus { border-color: var(--wt-c-4a9eff, #4a9eff); }
     .head.compact .count {
       flex: 0 0 auto;
@@ -627,6 +642,7 @@ class WebtmuxExpose extends LitElement {
     this._gridSections = [];
     this._secByKey = new Map();
     this._empty = '';
+    this._pageHead = null;
     // A finger or a mouse arriving (a trackpad on an iPad) changes the header.
     try {
       this._coarseMq = globalThis.matchMedia?.('(pointer: coarse)') || null;
@@ -702,7 +718,7 @@ class WebtmuxExpose extends LitElement {
     return html`
       <link rel="stylesheet" href=${XTERM_CSS} />
       <div class="backdrop ${compact ? 'compact' : ''}" @click=${this._onBackdrop}>
-        <div class="head ${compact ? 'compact' : ''} ${queue ? 'queue' : ''}" @click=${this._onPanelClick}>${queue
+        <div class="head ${compact ? 'compact' : ''} ${queue ? 'queue' : ''} ${compact && !queue && this._headRow && this._pageHead ? 'headrow' : ''}" @click=${this._onPanelClick}>${queue
           ? this._queueHead({ typing })
           : compact
             ? this._compactHead({ n, typing, hiding, shown })
@@ -843,6 +859,24 @@ class WebtmuxExpose extends LitElement {
     });
   }
 
+  // The head row (expose-compact.js exposeHeadRow, item 249): a short box's compact header
+  // carries the session name of the page shown, and the filter field takes half the room.
+  // Exposé's own sections only (the Work Queue's header is its chips).
+  get _headRow() {
+    return this.mode !== 'queue' && exposeHeadRow({ compact: this._compact, width: this._box?.w, height: this._box?.h });
+  }
+
+  // The heading lifted off the page shown (TileGridView.pageHead), with its facts; drawn
+  // again when it changes (a page turn, a filter, a re-grid).
+  _syncPageHead() {
+    const head = this._headRow ? this._view?.pageHead?.() || null : null;
+    const f = head ? this._secByKey.get(head.section) : null;
+    const next = f ? { key: head.section, title: f.title, count: f.count, session: f.session || '', captures: !!f.captures, cont: !!head.cont, page: this._view.page } : null;
+    const was = this._pageHead;
+    if (JSON.stringify(was || null) === JSON.stringify(next)) return;
+    this._pageHead = next;
+  }
+
   // The option names not at their defaults (the options button's dot).
   _nonDefault() {
     return exposeNonDefault({
@@ -870,8 +904,17 @@ class WebtmuxExpose extends LitElement {
             autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
             enterkeyhint="go" aria-label="Filter windows"
             .value=${this._query} @input=${(e) => this._setSearch(wordsOf(e.target.value))} />`;
+    // The head row (item 249): the page's session name beside the field, the two sharing
+    // the room the field had (.head.headrow: each about half).
+    const ph = this._headRow ? this._pageHead : null;
+    const pageHead = ph
+      ? html`<span class="page-head qhead ${ph.session ? 'session' : ''} ${ph.captures ? 'captures' : ''} ${ph.cont ? 'tg-cont' : ''}"
+            part="expose-page-head" data-session-name=${ph.session} data-section=${ph.key} data-page=${ph.page}
+            ><span class="qname">${ph.title}</span><b class="qn">${ph.count}</b></span>`
+      : '';
     return html`
           ${field}
+          ${pageHead}
           <span class="count" aria-label=${`${count} views`}>${count}</span>
           <button class="opts" id="expose-options" part="expose-options" type="button"
             aria-label="Exposé options" aria-haspopup="dialog" aria-expanded=${this._sheet ? 'true' : 'false'}
@@ -1125,7 +1168,8 @@ class WebtmuxExpose extends LitElement {
   updated(changed) {
     if (changed.has('region') && this.open) this._placeClear();
     // The overlay's box (or the keyboard over it) decides the page's shape.
-    if ((changed.has('_box') || changed.has('_kbd')) && this.open) this._view?.layout();
+    // _ensureGrid: the box decides the head row, so the grid's liftHead follows it.
+    if ((changed.has('_box') || changed.has('_kbd')) && this.open) this._ensureGrid()?.layout();
     // Into or out of the region: every tile's frame changed size.
     // So did a host taking the settings over or giving them back (the header's height).
     // And the layout (3×3 adapting to a half box, or back).
@@ -1350,6 +1394,8 @@ class WebtmuxExpose extends LitElement {
       keyTarget: 'adapter',
       // Beside down-going pages the band costs each tile its width: kept narrow there.
       dotsBandY: 22,
+      // A short box: the heading opening a page goes up into the head row (item 249).
+      liftHead: this._headRow,
     });
   }
 
@@ -1388,7 +1434,9 @@ class WebtmuxExpose extends LitElement {
           viewWidth: Math.round(globalThis.innerWidth || 0), viewHeight: Math.round(globalThis.innerHeight || 0),
         },
       }),
+      onPage: () => this._syncPageHead(),
       laidOut: () => {
+        this._syncPageHead();
         for (const rec of this._recs.values()) this._rescale(rec);
         this._paintCursor();
         const { cols, rows } = this._shape();

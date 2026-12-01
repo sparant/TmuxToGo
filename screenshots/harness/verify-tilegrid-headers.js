@@ -22,7 +22,7 @@ runSurfaces('headers', async (h, S) => {
     const full = await h.read(S);
     for (const sec of sections(full)) {
       const first = full.tiles.filter((t) => t.vis && t.sec === sec).sort((a, b) => a[flow] - b[flow])[0];
-      const head = full.heads.find((e) => e.text === sec && e.vis && e[flow] <= first[flow] + 1);
+      const head = full.heads.find((e) => e.text === sec && e.vis && (e.lifted || e[flow] <= first[flow] + 1));
       if (!head) bad.push(`p${k + 1}:${sec}`);
     }
   }

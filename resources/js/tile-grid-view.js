@@ -239,6 +239,8 @@ export class TileGridView {
   get pageExtent() { return this.axis === 'x' ? this.grid?.pageW || 0 : this.grid?.pageH || 0; }
   get paged() { return this.settings.pages !== false && this.pages.length > 1; }
   get tiles() { return pageTiles(this.pages); }
+  // The header lifted off page `p` (settings.liftHead): { section, title, cont } or null.
+  pageHead(p = this.page) { return this.pages[p]?.head || null; }
 
   // Measure, paginate and draw. A re-grid keeps the tile first on the shown page in view.
   layout() {
@@ -248,8 +250,11 @@ export class TileGridView {
     if (!heads) sections = sections.map((x) => ({ ...x, title: '' }));
     const titled = heads && sections.some((x) => x && x.title);
     const s = { ...this.settings, headerH: titled ? (this.settings.headerH ?? 28) : 0 };
-    const grid = pageGrid(s, box);
-    const pages = paginate(sections, grid, { headerH: s.headerH });
+    // `liftHead` (item 249): the header opening a page goes to the surface's own header row
+    // (pageHead), so no band comes off the page; a section starting lower still draws one.
+    const lift = titled && this.settings.liftHead === true;
+    const grid = pageGrid(lift ? { ...s, headerH: 0 } : s, box);
+    const pages = paginate(sections, grid, { headerH: s.headerH, liftHead: lift });
     const oldPages = this.pages, old = this.grid;
     // The same grid (new items, a reorder): the page stays, as a scroll position does. A
     // new grid (a rotation, another area): the tile first on the shown page stays in view.
