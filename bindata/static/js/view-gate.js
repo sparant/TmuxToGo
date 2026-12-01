@@ -16,6 +16,11 @@
 //                { type: 'intent', intent: 'windowPicked', panel: 'expose', rev }
 //                  a tile picked in Exposé shown as the panel region (it stays): the app ends a find
 //                  over it (the bar's Find Windows) like a close, and does nothing otherwise
+//                { type: 'intent', intent: 'toolsTray', open: boolean, rev }
+//                  the toolbar's own tray put out or back by the page (its tools button, its close,
+//                  the tray folding when the sidebar opens) while the applied view carries
+//                  `toolsTray` (feature viewToolsTray); the next view's toolsTray carries the
+//                  answer. Under a view without the field the page toggles it itself, as before.
 //                { type: 'intent', intent: 'closeView', view: 'main' | 'other', rev }
 //                  one of the two views (profile `views: 'two'`) closed by hand while both are
 //                  drawn: the app turns the other terminal off (closing the main one, with
@@ -42,11 +47,15 @@ export function createViewGate({ post }) {
   let applying = 0;
   let depth = 0;
   let rev = null;
+  let tray = false;
   const wrapped = new WeakMap();   // object -> Set of method names already wrapped
 
   const gate = {
     get writer() { return writer; },
     get rev() { return rev; },
+    // The applied view carries `toolsTray`: the tray is the app's to put out or back.
+    get tray() { return tray; },
+    setTray(on) { tray = on === true; },
     // A view has been applied: from now on a tap is an intent.
     setWriter(on, r) { writer = on === true; if (Number.isInteger(r)) rev = r; },
     // The bridge's own changes (applying a view, a legacy command).
@@ -164,6 +173,13 @@ export function installGate(gate, manager, panels) {
       const which = this.terminalOf(view);
       if (!now || !which || which === now) return null;
       return { intent: 'focus', terminal: which };
+    }, undefined);
+  }
+  // The toolbar's tray of tools: the app's while the applied view carries `toolsTray`.
+  const tb = manager?.toolbar;
+  if (tb && typeof tb._toggleTools === 'function') {
+    gate.wrap(tb, '_toggleTools', function tray() {
+      return gate.tray ? { intent: 'toolsTray', open: !this.toolsOpen } : null;
     }, undefined);
   }
   // One of the two views closed by hand (SplitManager.closeTwoView): the other terminal is the

@@ -213,7 +213,7 @@ test('the legacy toggleSidebar / setSidebar commands and the sidebar\'s setSecti
   // command() and the view's own steps (inside gate.run).
   assert.match(b, /command\(name, args\) \{\s*return gate\.run\(\(\) => bridge\.runCommand\(name, args\)\);/);
   const callers = b.split('\n').filter((l) => /\bbridge\.runCommand\(|\.runCommand\(/.test(l.replace(/\/\/.*$/, '')));
-  assert.equal(callers.length, 4, callers.join('\n'));   // command(), and three inside applyView's gate.run
+  assert.equal(callers.length, 5, callers.join('\n'));   // command(), and four inside applyView's gate.run (the tools tray too)
   // sidebar.js has no placement of its own: setSection is a bare setter, called by the bridge
   // (above) and the panel host (after a gated show, or not at all under a writer).
   const sidebar = src('components/sidebar.js');
@@ -224,4 +224,21 @@ test('the legacy toggleSidebar / setSidebar commands and the sidebar\'s setSecti
     if (/\.setSection\??\.?\(/.test(src(name).replace(/\/\/.*$/gm, ''))) callersOf.push(name);
   }
   assert.deepEqual(callersOf.sort(), ['host-bridge.js', 'panel-host.js']);
+});
+
+test('the toolbar tray is put out or back only through _toggleTools (gated: toolsTray intent)', () => {
+  // toolbar.js's own writes of toolsOpen are folds that follow the host's profile, or the find
+  // field's own open; everything else goes through the gated _toggleTools.
+  const found = [];
+  for (const p of files(ROOT)) {
+    const name = relative(ROOT, p).split('\\').join('/');
+    if (APPLIER.has(name)) continue;
+    readFileSync(p, 'utf8').split('\n').forEach((line, i) => {
+      const code = line.replace(/\/\/.*$/, '');
+      if (/\.toolsOpen\s*=(?!=)/.test(code) && !name.endsWith('components/toolbar.js')) found.push(`${name}:${i + 1}`);
+    });
+  }
+  assert.deepEqual(found, [], 'use toolbar._toggleTools() (gated)');
+  const gate = readFileSync(join(ROOT, 'view-gate.js'), 'utf8');
+  assert.match(gate, /wrap\(tb, '_toggleTools'/);
 });

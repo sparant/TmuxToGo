@@ -16,6 +16,9 @@
 //     swipeOrder: 'windows'|'expose'|'pinned'|'lastUsed'|'workQueue',
 //                                 the order the arrows and the vertical two-finger swipe step in
 //                                 (feature swipeOrder, item 191; swipe-order.js)
+//     toolsTray: bool,             the page's own tray of tools out (feature viewToolsTray; the page's own
+//                                 close is the `toolsTray` intent, view-gate.js). A view without it
+//                                 (an older app) leaves the tray to the toggleTools command
 //     profile: { …the geometry part (insets, region, hinge, blocked, toolbar, host controls) },
 //     feeds: ['pinnedTiles'|'exposeTiles'|'sidebarThumbs'|'recentsPreviews'|'hoverPreview', …] }
 // Every field is optional: a view without a field leaves that part as it is. The whole view is
@@ -71,6 +74,7 @@ export function normalizeView(v) {
   if (FOCUS_TERMINALS.includes(v.focus)) out.focus = v.focus;
   const so = normalizeSwipeOrder(v.swipeOrder);
   if (so) out.swipeOrder = so;
+  if (typeof v.toolsTray === 'boolean') out.toolsTray = v.toolsTray;
   return out;
 }
 
@@ -91,6 +95,13 @@ export function planOther(cur, want) {
 export function planFocus(want, now) {
   if (!FOCUS_TERMINALS.includes(want) || !FOCUS_TERMINALS.includes(now)) return null;
   return want === now ? null : want;
+}
+
+// Whether the tray of tools must be toggled to match the view's `toolsTray`: false when the view
+// has none (an older app), or the tray is already as asked or its state is unknown.
+export function planTray(want, now) {
+  if (typeof want !== 'boolean' || typeof now !== 'boolean') return false;
+  return want !== now;
 }
 
 // The one panel the view shows, as { kind, section }: kind 'none' | 'sidebar' | 'expose' |

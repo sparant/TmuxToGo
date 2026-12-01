@@ -126,7 +126,7 @@ import { themeEcho, loadTheme, THEME_KEY, APPEARANCE_KEY, DARK_THEME_KEY, LIGHT_
 import { setScrollHosted } from './scroll-default.js';
 import { createLookStorage } from './look-storage.js';
 import { viewProfile as pageViewProfile } from './view-profile.js';
-import { normalizeView, panelTarget, currentPanel, planPanel, profileFor, planOther, planFocus } from './view-apply.js';
+import { normalizeView, panelTarget, currentPanel, planPanel, profileFor, planOther, planFocus, planTray } from './view-apply.js';
 import { createViewGate, installGate, wrapLastUsed } from './view-gate.js';
 import { createFeedReconciler } from './view-feeds.js';
 import { createLadderBridge } from './ladder-bridge.js';
@@ -210,7 +210,7 @@ export const TOOLBARS = Object.freeze(['full', 'recents']);
 // side strip the recents track runs on under, to the screen edge; the --wt-host-strip-*
 // variables; recents-strip.js stripTrack). Not the host's layout `profile` above: that is
 // hello.profile.
-export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue', 'view', 'recentsStrip', 'paneCommand', 'viewWithProfile', 'cursorTap', 'swipeOrder', 'paneApp', 'serverSequences', 'appTrace', 'sequenceGroups']);
+export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue', 'view', 'recentsStrip', 'paneCommand', 'viewWithProfile', 'cursorTap', 'swipeOrder', 'paneApp', 'serverSequences', 'appTrace', 'sequenceGroups', 'viewToolsTray']);
 // Where the toolbar row goes while a panel region is shown: TOOLBAR_PLACES (panel-region.js).
 export { TOOLBAR_PLACES };
 // Features that need the panel host.
@@ -1069,6 +1069,13 @@ export function createHostBridge({
       }
       // 6. The order the arrows and the two-finger swipe step in (feature swipeOrder, item 191).
       if (v.swipeOrder && typeof manager.setSwipeOrder === 'function') manager.setSwipeOrder(v.swipeOrder);
+      // 6b. The page's tray of tools (feature viewToolsTray): only a view that carries it; an older
+      // app's view leaves the tray to the toggleTools command (and the page's own toggle).
+      gate.setTray(typeof v.toolsTray === 'boolean');
+      if (typeof v.toolsTray === 'boolean' && !profile.toolbarHidden && !manager.toolbar?.formsAlone
+          && planTray(v.toolsTray, typeof manager.toolbar?.toolsOpen === 'boolean' ? !!manager.toolbar.toolsOpen : null)) {
+        bridge.runCommand('toggleTools');
+      }
       viewRev = v.rev;
       lastView = v;
       // 7. The live feeds.
