@@ -724,6 +724,12 @@ export class TerminalUnit {
     // The chip keeps off the cursor's rows, and follows the terminal's size.
     this.terminal.onCursorMove(() => { if (this._pan?.larger) this._pan.render(); });
     this.terminal.onResize(() => this._pan?.render());
+    // The focused terminal's cols x rows go in the host's state (find keeps the terminal's
+    // size, find-keep.js; webtmux-ios item 245): a host's test waits on it.
+    this.terminal.onResize(() => {
+      if (this.manager?.focusedUnit && this.manager.focusedUnit !== this) return;
+      try { globalThis.dispatchEvent?.(new globalThis.Event('webtmux-term-resized')); } catch { /* no window */ }
+    });
 
     // xterm fires onUserInput just before onData for what the person (or the host's input)
     // typed, and not for its own replies to the server's queries: those are marked, so a

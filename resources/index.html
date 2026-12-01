@@ -337,6 +337,14 @@
          outermost and the bar's gap opens between it and the terminal. */
       padding: var(--wt-preview-top) 0 var(--wt-preview-bottom) var(--wt-preview-left);
     }
+    /* Find keeps the terminal's size (host profile findKeepsSize; js/find-keep.js): the
+       terminals keep their box under the host's keyboard and find bar, and are moved (the
+       current match brought into view, a drag) by the pan. */
+    html[data-wt-find-keep] .split-root {
+      transform: translate(var(--wt-find-pan-x, 0px), var(--wt-find-pan-y, 0px));
+    }
+    /* …and stay inside their own box: never over the toolbar row above them. */
+    html[data-wt-find-keep] #app { overflow: hidden; }
     /* A native host's blocked rectangles (js/panel-region.js blockedLayout; set by
        js/panel-host.js only while one touches the terminal side): the toolbar row
        flows beside them, #app — and the bottom bar under it — is cut back to the
