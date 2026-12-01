@@ -129,20 +129,31 @@ const matchY = (page) => page.evaluate(() => {
 
   // Stepping: each current match is brought out from under the cover.
   const openBottom = 874 - KB.bottom;
+  // The terminals are drawn only inside #app (overflow hidden while kept): a row panned above
+  // its top is under the toolbar row, not shown, whatever the insets leave uncovered.
+  const appTop = await page.evaluate(() => document.getElementById('app').getBoundingClientRect().top);
   const shown = async (label) => {
     // A new current match is revealed by the find bubble's placement (once per match).
     const st = await until(page, (x) => x.findKeep?.inView === true);
     const y = await matchY(page);
-    check(`${label}: the match is shown above the cover (state.findKeep.inView, its row above the inset)`,
-      st?.findKeep?.inView === true && y !== null && y < openBottom && y > 0, JSON.stringify({ findKeep: st?.findKeep, y, openBottom }));
+    check(`${label}: the match is shown above the cover and below the toolbar row (state.findKeep.inView, its row inside #app above the inset)`,
+      st?.findKeep?.inView === true && y !== null && y < openBottom && y > appTop, JSON.stringify({ findKeep: st?.findKeep, y, openBottom, appTop }));
     return st?.findKeep?.panY;
   };
   const pan1 = await shown('the first match');
-  check('the terminal is panned up to show it', Number.isFinite(pan1) && pan1 < 0, `panY=${pan1}`);
   await cmd(page, 'findNext');
   await sleep(300);
   const pan2 = await shown('after findNext');
   check('the other match moved the pan', Number.isFinite(pan2) && pan2 !== pan1, JSON.stringify({ pan1, pan2 }));
+  // The covered (bottom) match pans up; the top-row match brings the terminal all the way back
+  // down (pan 0): the row above the uncovered part is the toolbar's, not open (the VM's
+  // FindKeepsSizeUITests/testSteppingBringsEachMatchIntoView saw pans [-81, -40, -81]).
+  check('the covered match panned the terminal up, the top match brought it back to 0',
+    [pan1, pan2].some((p) => p < 0) && [pan1, pan2].includes(0), JSON.stringify({ pan1, pan2 }));
+  await cmd(page, 'findNext');
+  await sleep(300);
+  const pan3 = await shown('stepping wraps');
+  check('stepping wraps to the first match\'s pan', pan3 === pan1, JSON.stringify({ pan1, pan2, pan3 }));
   t = await term(page);
   check('stepping resized nothing', JSON.stringify(t) === JSON.stringify(t0), JSON.stringify({ before: t0, after: t }));
 

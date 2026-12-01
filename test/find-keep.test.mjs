@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  panBounds, clampPan, openBox, revealPan, spanInView, dragPan, createFindKeep, FIND_KEEP_FEATURE,
+  panBounds, clampPan, openBox, visibleBox, revealPan, spanInView, dragPan, createFindKeep, FIND_KEEP_FEATURE,
 } from '../resources/js/find-keep.js';
 import { normalizeProfile } from '../resources/js/host-bridge.js';
 
@@ -46,6 +46,22 @@ test('reveal: a covered row comes up into the open part by the least pan', () =>
   assert.ok(back.y > -300 && back.y <= 0);
   // The last row clamps at the bound.
   assert.equal(revealPan({ top: 760, bottom: 780, pan: { x: 0, y: 0 }, open, bounds }).y, -346);
+});
+
+test('the visible part stops at the terminals\' own box: a top-row match brings the pan back to 0', () => {
+  // The viewport's top 44 px are the toolbar row: no inset covers them, but #app clips the
+  // terminals there (the VM saw the top match stop at pan -40, its row under the toolbar).
+  const open = visibleBox(openBox(VP, COVER), TERM);
+  assert.deepEqual(open, { x: 0, y: 44, width: 400, height: 376 });
+  const bounds = panBounds(TERM, open);
+  assert.deepEqual(bounds, { minX: 0, maxX: 0, minY: 420 - 766, maxY: 0 });
+  // Row 0 (44..60 unpanned) drawn after a pan of -326: back to 0, and shown there.
+  const p = revealPan({ top: 44 - 326, bottom: 60 - 326, pan: { x: 0, y: -326 }, open, bounds });
+  assert.equal(p.y, 0);
+  assert.ok(spanInView(44, 60, open));
+  // A row under the toolbar is not shown.
+  assert.equal(spanInView(19, 35, open), false);
+  assert.equal(visibleBox(open, null), open);
 });
 
 test('a drag adds the finger travel to the pan it started from, clamped', () => {

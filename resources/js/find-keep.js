@@ -51,6 +51,17 @@ export function openBox(viewport, insets) {
   return { x: s('left'), y: s('top'), width: Math.max(0, W - s('left') - s('right')), height: Math.max(0, H - s('top') - s('bottom')) };
 }
 
+// The part of the uncovered box the terminals can be seen in: they are drawn only inside their
+// own kept box (#app clips them while kept, index.html), so a row panned above it is under the
+// toolbar row, not shown, even where no inset covers the viewport. `open` ∩ `term`.
+export function visibleBox(open, term) {
+  if (!open || !term) return open || null;
+  const x0 = Math.max(fin(open.x), fin(term.x)), y0 = Math.max(fin(open.y), fin(term.y));
+  const x1 = Math.min(fin(open.x) + fin(open.width), fin(term.x) + fin(term.width));
+  const y1 = Math.min(fin(open.y) + fin(open.height), fin(term.y) + fin(term.height));
+  return { x: x0, y: y0, width: Math.max(0, x1 - x0), height: Math.max(0, y1 - y0) };
+}
+
 // The least pan that shows the vertical span [top, bottom) (viewport coordinates as drawn now,
 // i.e. with `pan` applied) inside the open box, clamped to the bounds.
 export function revealPan({ top, bottom, pan, open, bounds, pad = REVEAL_PAD_PX }) {
@@ -158,7 +169,7 @@ export function createFindKeep({ win = globalThis } = {}) {
       const was = on;
       on = !!keep && !!terminal;
       term = on ? { ...terminal } : null;
-      open = on ? openBox(viewport, insets) : null;
+      open = on ? visibleBox(openBox(viewport, insets), term) : null;
       if (!on) { pan = { x: 0, y: 0 }; inView = null; drag.id = null; drag.active = false; }
       else pan = clampPan(pan, bounds());
       paint();
