@@ -10,6 +10,8 @@ if [ "${DRIVER:-}" = "verify-transfer-ui.js" ]; then
 fi
 export DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8
 
+# verify-page.sh runs this in the prebuilt webtmux-verify image (worklist-tools/verify-image.sh in webtmux-ios),
+# which already has tmux/htop/pygments and /tmp/pw: these guards then skip every install (no network).
 if ! command -v tmux >/dev/null; then
   apt-get update -qq && apt-get install -y -qq tmux htop python3-pygments >/dev/null
 fi
