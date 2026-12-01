@@ -77,7 +77,11 @@ export function createPanelHost({ win = globalThis } = {}) {
   let blockedOn = false; // its variables are on the root
   let toolbarOn = false; // the toolbar-in-region variables are on the root
   let hiddenOn = false;  // the toolbar is hidden (html[data-wt-toolbar-hidden])
-  let kept = null;       // the terminals' layout without panelOverlay: { w, h, terminal, chrome, blocked }
+  let kept = null;       // the terminals' layout without panelOverlay: { w, h, terminal, chrome, blocked, rowHidden }
+  // The toolbar row left out now: the profile's `toolbarHidden`, except while Find keeps the
+  // terminal's size, when the row stays as it was before the flag (it is part of the terminals'
+  // layout: the closed phone hides it while typing, and the find raises the keyboard).
+  let rowHidden = false;
   let manager = null;
   let shown = null;      // 'none' | 'sidebar' | 'preview' | 'expose' while active; null otherwise
   let saved = null;      // the panels' state from before the region came
@@ -149,7 +153,7 @@ export function createPanelHost({ win = globalThis } = {}) {
     }
     // The toolbar hidden: no row anywhere, so nothing hangs under one. Shown again,
     // --wt-toolbar-h goes back to whoever set it above, or to index.html's 44px.
-    if (profile?.toolbarHidden) {
+    if (rowHidden) {
       root.style.setProperty('--wt-toolbar-h', '0px');
       root.setAttribute?.('data-wt-toolbar-hidden', '');
       hiddenOn = true;
@@ -264,11 +268,13 @@ export function createPanelHost({ win = globalThis } = {}) {
     const keep = (over || findKeeps) && kept && kept.w === vp.width && kept.h === vp.height ? kept : null;
     layout = regionLayout(vp, profile, { keep: over ? keep : null });
     if (findKeeps && keep) layout = { ...layout, terminal: { ...keep.terminal }, chrome: { ...keep.chrome } };
+    // The toolbar row too, while Find keeps the size: hiding or showing it would re-fit the terminals.
+    rowHidden = findKeeps && keep ? keep.rowHidden : profile?.toolbarHidden === true;
     // With the toolbar in the region the terminal side has no toolbar row to flow.
     // Nor with the toolbar hidden. Over the terminals: theirs, as it was.
     if (keep) blocked = keep.blocked;
-    else blocked = blockedLayout(vp, layout, profile?.blocked, layout.toolbar || profile?.toolbarHidden ? { toolbarH: 0 } : undefined);
-    if (!over && !findKeeps) kept = { w: vp.width, h: vp.height, terminal: layout.terminal, chrome: layout.chrome, blocked };
+    else blocked = blockedLayout(vp, layout, profile?.blocked, layout.toolbar || rowHidden ? { toolbarH: 0 } : undefined);
+    if (!over && !findKeeps) kept = { w: vp.width, h: vp.height, terminal: layout.terminal, chrome: layout.chrome, blocked, rowHidden };
     // The kept box and the covered edges; the flag off resets the pan in this same step.
     findKeep.apply({ keep: findKeeps && !!keep, terminal: blocked?.terminal || layout.terminal, viewport: vp, insets: profile?.insets });
     writeVars();
@@ -354,7 +360,7 @@ export function createPanelHost({ win = globalThis } = {}) {
       const vp = viewport();
       return {
         viewport: { width: vp.width, height: vp.height },
-        toolbar: profile?.toolbarHidden ? null : r(layout.toolbar || blocked.toolbar),
+        toolbar: rowHidden ? null : r(layout.toolbar || blocked.toolbar),
         terminal: r(blocked.terminal),
         panel: r(layout.panel),
         hinge: r(layout.hinge),

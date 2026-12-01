@@ -5,8 +5,9 @@
 //
 //   • hello lists findKeepsSize; state.findKeep says off, with the terminal's cols and rows;
 //   • two marker lines, on the top row and low under the cover; findOpen, findSet; then the profile with the
-//     keyboard's bottom inset AND findKeepsSize (the app's cover-first entry, one message):
-//     the terminal keeps its cols, rows and box, tmux gets no new size, no resize is counted;
+//     keyboard's bottom inset, the toolbar row hidden (the closed phone typing) AND findKeepsSize
+//     (the app's cover-first entry, one message): the terminal keeps its cols, rows and box and the
+//     toolbar row, tmux gets no new size, no resize is counted;
 //   • each current match (the first, then after findNext) is brought out from under the
 //     covered bottom: state.findKeep.inView, the pan below 0, the match's row above the inset;
 //   • a one-finger drag over the terminal pans it (the pan follows the finger, clamped), and
@@ -115,11 +116,13 @@ const matchY = (page) => page.evaluate(() => {
 
   // The app's cover-first entry: the keyboard's inset and the flag in one profile.
   check('setProfile with the keyboard\'s inset and findKeepsSize answers true',
-    await setProfile(page, { ...PROFILE, insets: KB, findKeepsSize: true }) === true);
+    await setProfile(page, { ...PROFILE, insets: KB, toolbarHidden: true, findKeepsSize: true }) === true);
   await sleep(900);
   let t = await term(page);
   check('the terminal kept its cols, rows and box', JSON.stringify(t) === JSON.stringify(t0), JSON.stringify({ before: t0, after: t }));
   check('tmux got no new size', clients() === c0, JSON.stringify({ before: c0, after: clients() }));
+  const rowKept = await page.evaluate(() => !document.documentElement.hasAttribute('data-wt-toolbar-hidden'));
+  check('the toolbar row stays while the size is kept (toolbarHidden waits for the exit)', rowKept);
   s = await until(page, (x) => x.findKeep?.on === true);
   check('state.findKeep is on; no resize counted', s?.findKeep?.on === true && s.findKeep.resizes === resizes0,
     JSON.stringify({ resizes0, now: s?.findKeep }));
@@ -173,11 +176,11 @@ const matchY = (page) => page.evaluate(() => {
 
   // Leaving Find with the keyboard staying up: the terminal fits above it, in that one step.
   await cmd(page, 'findOpen');
-  await setProfile(page, { ...PROFILE, insets: KB, findKeepsSize: true });
+  await setProfile(page, { ...PROFILE, insets: KB, toolbarHidden: true, findKeepsSize: true });
   await sleep(600);
   check('back in Find: kept again', JSON.stringify(await term(page)) === JSON.stringify(t0));
   await cmd(page, 'findClose');
-  await setProfile(page, { ...PROFILE, insets: KB });
+  await setProfile(page, { ...PROFILE, insets: KB, toolbarHidden: true });
   await sleep(900);
   t = await term(page);
   check('left with the keyboard up: fewer rows, the same cols', t.rows < t0.rows && t.cols === t0.cols, JSON.stringify({ before: t0, after: t }));
