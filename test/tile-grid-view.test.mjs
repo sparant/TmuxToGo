@@ -145,7 +145,9 @@ test('view: the closed phone flows down with headers repeated, the dots beside',
   assert.equal(v.strip.find('tg-cell').length, 10);
   assert.equal(v.dots.children.length, v.pages.length);
   assert.equal(v.dots.children[0].classList.contains('tg-on'), true);
-  assert.equal(v.scroller.style.touchAction, 'none', 'the flick owns the moves on a paged panel (Q6)');
+  assert.equal(v.scroller.style.touchAction, 'pan-y', 'free pages (item 252): the browser pans them, no flick');
+  assert.equal('paged' in host.dataset, true);
+  assert.equal('snap' in host.dataset, false, 'item 252: the pages do not snap');
   assert.equal(parseFloat(v.strip.style.height), v.pages.length * v.grid.pageH);
   assert.ok(TILE_GRID_CSS_TEXT.includes('.tg-dots'));
 });
@@ -232,8 +234,9 @@ test('view: the edge zone turns one page per entry, settled by rAF stillness', (
   assert.equal(h.timers.filter((t) => t.on).length, 0, 'no timer left behind');
 });
 
-test('view: a fast flick along the flow turns a page (Q6)', () => {
-  const h = harness();
+// The flick stays a setting (off on every surface since item 252); these keep it working.
+test('view: a fast flick along the flow turns a page (Q6, flick: true)', () => {
+  const h = harness({ over: { flick: true } });
   const a = h.at('@0');
   h.down(a);
   h.advance(80);
@@ -244,7 +247,7 @@ test('view: a fast flick along the flow turns a page (Q6)', () => {
 });
 
 test('view: a long slide released fast still flicks; one that stops before the lift does not', () => {
-  const h = harness();
+  const h = harness({ over: { flick: true } });
   const a = h.at('@0');
   h.down(a);
   for (let i = 1; i <= 8; i++) { h.advance(45); h.move({ x: a.x, y: a.y - 35 * i }); }
@@ -292,7 +295,7 @@ test('view: the keys walk from the shown page; a drag held at an end steps one p
 });
 
 test('view: a tap on a cell\'s own control is the control\'s; a flick from it still turns the page', () => {
-  const h = harness({ adapterOver: { controlPress: () => true } });
+  const h = harness({ over: { flick: true }, adapterOver: { controlPress: () => true } });
   const a = h.at('@0');
   h.down(a);
   h.advance(60);
@@ -461,10 +464,93 @@ test('view: a list on one page leaves a slide to the column around it (outerPan)
   assert.equal(h.v.scroller.style.touchAction, 'pan-y');
   h.v.scroller.dispatch('click', { pointerType: 'mouse', detail: 1, clientX: h.at('w\n@1').x, clientY: h.at('w\n@1').y });
   assert.equal(h.kinds().includes('select'), false, 'clicks: false — the row\'s own button takes it');
+  // Item 251: a long list is still ONE page (no pages, no dots, no snap): it runs on in the
+  // column, which takes the vertical slide.
   const many = [{ key: 's', title: 'main', items: Array.from({ length: 30 }, (_, i) => ({ id: `w\n@${i}` })) }];
   const m = harness({ kind: 'sidebar', sections: many, box: { width: 300, height: 600 } });
-  assert.ok(m.v.pages.length > 1);
-  assert.equal(m.v.scroller.style.touchAction, 'none', 'paged with the flick: the grid owns the moves');
+  assert.equal(m.v.pages.length, 1);
+  assert.equal(m.v.dots.children.length, 0);
+  assert.equal('paged' in m.host.dataset, false);
+  assert.equal('snap' in m.host.dataset, false);
+  assert.equal(m.v.scroller.style.touchAction, 'pan-y', 'the column pans');
+  const last = m.v.tiles[m.v.tiles.length - 1];
+  assert.ok(parseFloat(m.v.strip.style.height) >= last.y + last.height, 'the strip holds every row');
+  assert.equal(m.v.strip.find('tg-head').length, 1, 'one header: nothing repeats');
+});
+
+// ---- item 252: the pages flow freely ------------------------------------------------
+
+test('view (item 252): free pages rest part way, the dots light the nearest page, a dot aligns', () => {
+  const h = harness();
+  const { v } = h;
+  const ext = v.pageExtent;
+  assert.ok(v.pages.length >= 3);
+  v.scroller.scrollTop = Math.round(1.4 * ext);
+  v.scroller.dispatch('scroll');
+  assert.equal(v.page, 1, 'the dots follow while it moves');
+  h.flush();
+  v.scroller.dispatch('scrollend');
+  assert.equal(v.scroller.scrollTop, Math.round(1.4 * ext), 'no snap: it stays where it stopped');
+  assert.equal(v.page, 1);
+  assert.equal(v.dots.children[1].classList.contains('tg-on'), true);
+  v.scroller.scrollTop = Math.round(1.6 * ext);
+  v.scroller.dispatch('scroll');
+  v.scroller.dispatch('scrollend');
+  assert.equal(v.page, 2, 'nearest page');
+  assert.equal(v.dots.children[2].classList.contains('tg-on'), true);
+  // a tap on the lit dot brings its page square
+  v.dots.dispatch('click', { target: v.dots.children[2] });
+  assert.equal(v.scroller.scrollTop, 2 * ext);
+  // a re-layout of the same grid keeps a part-way rest
+  v.scroller.scrollTop = Math.round(0.7 * ext);
+  v.scroller.dispatch('scroll'); v.scroller.dispatch('scrollend');
+  v.layout();
+  assert.equal(v.scroller.scrollTop, Math.round(0.7 * ext));
+});
+
+test('view (item 252): from part way, the edge zone and a held drag step to the boundary ahead', () => {
+  const h = harness({ box: { width: 585, height: 421 }, view: { width: 585, height: 852 } });
+  const { v } = h;
+  const ext = v.pageExtent;
+  assert.equal(v.axis, 'x');
+  v.scroller.scrollLeft = Math.round(0.6 * ext);
+  v.scroller.dispatch('scroll'); v.scroller.dispatch('scrollend');
+  assert.equal(v.page, 1, 'nearest');
+  const r = v._scrollerRect();
+  const y = (r.top + r.bottom) / 2;
+  assert.equal(v.dragEdge(r.right - 5, y), true);
+  assert.equal(v.scroller.scrollLeft, ext, 'to page 1, not past it to page 2');
+  v.dragEnd();
+  v.scroller.scrollLeft = Math.round(1.6 * ext);
+  v.scroller.dispatch('scroll'); v.scroller.dispatch('scrollend');
+  assert.equal(v.dragEdge(r.left + 5, y), true);
+  assert.equal(v.scroller.scrollLeft, ext, 'back: the boundary behind');
+  v.dragEnd();
+});
+
+test('view (item 252): a dots drag on free pages stays where it is let go', () => {
+  const h = harness();
+  const { v } = h;
+  v.dots.getBoundingClientRect = () => ({ width: 22, height: 600 });
+  v.dots.dispatch('pointerdown', { pointerId: 7, clientX: 370, clientY: 500 });
+  v.dots.dispatch('pointermove', { pointerId: 7, clientX: 370, clientY: 420 });
+  const at = v.scroller.scrollTop;
+  assert.ok(at > 0);
+  v.dots.dispatch('pointerup', { pointerId: 7, clientX: 370, clientY: 420 });
+  assert.equal(v.scroller.scrollTop, at);
+});
+
+test('view: the recents strip still snaps; its tabs share the whole strip when they all fit (item 250)', () => {
+  const items = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'more' }];
+  const h = harness({ kind: 'recents', box: { width: 684, height: 40 }, sections: [{ key: '', items }] });
+  const { v, host } = h;
+  assert.equal('snap' in host.dataset, true);
+  assert.equal(v.pages.length, 1);
+  const t = v.tiles;
+  assert.equal(t[3].width, 44, 'the "⋯" keeps its own width');
+  assert.ok(t[0].width > 200, `tab ${t[0].width}`);
+  assert.ok(t[3].x + t[3].width <= 684 - 4 + 0.5, 'inside the strip');
+  assert.ok(t[3].x + t[3].width >= 684 - 4 - 3, 'reaching its end');
 });
 
 test('view: after a hold the browser\'s click for the touch is cancelled; a tap is acted on before its tail is', () => {

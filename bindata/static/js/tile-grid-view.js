@@ -1,7 +1,8 @@
 // tile-grid-view — the DOM binding of tile-grid.js (item 233). A surface attaches it to
 // its container with a settings object (tile-grid.js SURFACES) and a small adapter, and
 // gets every browsing behaviour from one place: fixed pages along the container's long
-// side, the dot guide (tap to jump, drag to pan), section headers repeated per page, the
+// side (snapped, or flowing freely with `snap: false`, item 252; or none at all with
+// `pages: false`, item 251), the dot guide (tap to jump, drag to pan), section headers repeated per page, the
 // hold-and-slide scrub, the mouse's hover preview, tap to select (or arm then confirm),
 // the edge page step, the flick, the wheel and the keyboard cursor.
 //
@@ -41,7 +42,7 @@
 // move/up/cancel listeners of a touch go on the window (the cell it landed on may be
 // re-laid while the finger is down).
 import {
-  pageGrid, paginate, flatSections, pageTiles, pageOf, pageKeepingIn, liveIds, pageAt,
+  pageGrid, paginate, flatSections, pageTiles, pageOf, pageKeepingIn, liveIds, pageAt, pageStep, flowAxis,
   Gesture, EdgeStep, tileAtPoint, tileTouchAction, dotsModel, dotsPanScroll, cursorMove, wheelPan, pathFrom,
   TAP_PX, HOLD_MS, outsideAction,
 } from './tile-grid.js';
@@ -61,8 +62,8 @@ export const TILE_GRID_CSS_TEXT = `
   .tg-scroller::-webkit-scrollbar { display: none; }
   .tg-host[data-flow='x'] .tg-scroller { overflow-x: auto; overflow-y: hidden; }
   .tg-host[data-flow='y'] .tg-scroller { overflow-y: auto; overflow-x: hidden; }
-  .tg-host[data-flow='x'][data-paged] .tg-scroller { scroll-snap-type: x mandatory; }
-  .tg-host[data-flow='y'][data-paged] .tg-scroller { scroll-snap-type: y mandatory; }
+  .tg-host[data-flow='x'][data-snap] .tg-scroller { scroll-snap-type: x mandatory; }
+  .tg-host[data-flow='y'][data-snap] .tg-scroller { scroll-snap-type: y mandatory; }
   .tg-scroller.tg-panning { scroll-snap-type: none !important; scroll-behavior: auto; }
   .tg-strip { position: relative; }
   .tg-snap { position: absolute; scroll-snap-align: start; pointer-events: none; }
@@ -238,6 +239,8 @@ export class TileGridView {
   get axis() { return this.grid?.axis || 'y'; }
   get pageExtent() { return this.axis === 'x' ? this.grid?.pageW || 0 : this.grid?.pageH || 0; }
   get paged() { return this.settings.pages !== false && this.pages.length > 1; }
+  // The pages snap (the recents strip) or flow freely (snap: false, item 252).
+  get snaps() { return this.settings.pages !== false && this.settings.snap !== false; }
   get tiles() { return pageTiles(this.pages); }
 
   // Measure, paginate and draw. A re-grid keeps the tile first on the shown page in view.
@@ -247,9 +250,22 @@ export class TileGridView {
     const heads = this.settings.headers !== false;
     if (!heads) sections = sections.map((x) => ({ ...x, title: '' }));
     const titled = heads && sections.some((x) => x && x.title);
-    const s = { ...this.settings, headerH: titled ? (this.settings.headerH ?? 28) : 0 };
-    const grid = pageGrid(s, box);
+    // `count`: how many items there are (a 'tabs' strip shares its width among fewer
+    // items than fit, item 250).
+    const count = sections.reduce((a, x) => a + (Array.isArray(x?.items) ? x.items.length : 0), 0);
+    const s = { ...this.settings, headerH: titled ? (this.settings.headerH ?? 28) : 0, count };
+    // pages: false (item 251): ONE page as long as its content along the flow (at least
+    // the container): no page breaks, no repeated headers, no dots.
+    const flat = this.settings.pages === false;
+    const flatAxis = flat ? flowAxis(s, box) : '';
+    const grid = pageGrid(s, flat ? { ...box, [flatAxis === 'x' ? 'width' : 'height']: 1e7 } : box);
     const pages = paginate(sections, grid, { headerH: s.headerH });
+    if (flat) {
+      let end = 0;
+      for (const p of pages) for (const it of p.items) end = Math.max(end, flatAxis === 'x' ? it.x + it.width : it.y + it.height);
+      if (flatAxis === 'x') grid.pageW = Math.max(box.width, Math.ceil(end + grid.pad));
+      else grid.pageH = Math.max(box.height, Math.ceil(end + grid.pad));
+    }
     const oldPages = this.pages, old = this.grid;
     // The same grid (new items, a reorder): the page stays, as a scroll position does. A
     // new grid (a rotation, another area): the tile first on the shown page stays in view.
@@ -290,6 +306,7 @@ export class TileGridView {
     const h = this.host;
     h.dataset.flow = g.axis;
     if (this.settings.pages !== false) h.dataset.paged = ''; else delete h.dataset.paged;
+    if (this.snaps) h.dataset.snap = ''; else delete h.dataset.snap;
     h.style.setProperty('--tg-dots-band', `${g.dotsBand}px`);
     const st = this.strip.style;
     st.width = `${g.axis === 'x' ? n * g.pageW + (this._lead || 0) + (this._trail || 0) : g.pageW}px`;
@@ -406,6 +423,13 @@ export class TileGridView {
     catch (e) { this.scroller[this.axis === 'x' ? 'scrollLeft' : 'scrollTop'] = at; }
   }
 
+  // One page step in direction `dir` from where the pages are now: the boundary ahead
+  // (tile-grid.js pageStep), so from part way between pages (snap: false) a step finishes
+  // the page it is on rather than skipping past it.
+  _step(dir, smooth = true) {
+    this.goPage(pageStep(this._scrollPos(), this.pageExtent, dir, this.pages.length), smooth);
+  }
+
   goPage(p, smooth = true) {
     const q = Math.min(Math.max(0, p | 0), Math.max(0, this.pages.length - 1));
     const changed = q !== this.page;
@@ -426,6 +450,8 @@ export class TileGridView {
   _onScroll() {
     if (this.paged) this._moving(true);
     if (this._dotsDrag?.moved) return;
+    // Free pages (snap: false): the dots follow the scroll as it moves (the nearest page).
+    if (!this.snaps) this._nearest();
     if (this._settling) return;
     this._settling = true;
     let last = this._scrollPos(), still = 0;
@@ -444,10 +470,15 @@ export class TileGridView {
     this._settling = false;
     if (!this._finger) this._moving(false);
     if (this._dotsDrag?.moved) return;
-    const p = pageAt(this._scrollPos(), this.pageExtent, this.pages.length, 1);
-    if (p !== this.page) { this.page = p; this._drawDots(); this._announcePage(); }
+    this._nearest();
     const w = this._pagingWait;
     if (w) { this._pagingWait = null; w(); }
+  }
+
+  // The shown page is the nearest one to the scroll position (its dot lit).
+  _nearest() {
+    const p = pageAt(this._scrollPos(), this.pageExtent, this.pages.length, 1);
+    if (p !== this.page) { this.page = p; this._drawDots(); this._announcePage(); }
   }
 
   // Wait for the scroll the edge step started: scrollend, or rAF stillness after it
@@ -663,7 +694,7 @@ export class TileGridView {
       p.paging = false;
       if (this._press === p) { this._over(this._scrubTile(p.x, p.y)); this._edge(); }
     });
-    this.goPage(this.page + act.dir);
+    this._step(act.dir);
   }
 
   _onUp(e) {
@@ -709,7 +740,7 @@ export class TileGridView {
         break;
       case 'page':
         if (looked) pv.cancel?.();
-        this.goPage(this.page + act.dir);
+        this._step(act.dir);
         break;
       default:                                   // 'restore', or a tap on nothing
         if (looked) pv.cancel?.();
@@ -766,7 +797,7 @@ export class TileGridView {
       tileSize: 0, snaps: false,
     });
     if (!act) return false;
-    this.goPage(this.page + act.dir);
+    this._step(act.dir);
     return true;
   }
   dragEnd() { this._dragStep = null; }
@@ -911,7 +942,9 @@ export class TileGridView {
     // flag would swallow the next real tap when no click comes).
     this._dotsSwallowUntil = this.now() + 400;
     this.scroller.classList.remove('tg-panning');
-    this.goPage(pageAt(this._scrollPos(), this.pageExtent, this.pages.length, 1));
+    // Snapped pages land on the nearest page; free ones stay where the drag left them.
+    if (this.snaps) this.goPage(pageAt(this._scrollPos(), this.pageExtent, this.pages.length, 1));
+    else this._nearest();
   }
 
   _dotClick(e) {
@@ -975,7 +1008,8 @@ export class TileGridView {
   setCursor(id) {
     this.cursor = id || '';
     const p = pageOf(this.pages, this.cursor);
-    if (p >= 0 && p !== this.page) this.goPage(p);
+    // The cursor's page in full view (free pages may rest part way: goPage aligns it).
+    if (p >= 0) this.goPage(p);
     this._paintMarks();
     this.adapter.onCursor?.(this.cursor);
   }

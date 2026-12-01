@@ -66,9 +66,14 @@ export function deepTop(x, y) {
 function scroller(el) {
   for (let n = el; n; n = n.parentNode || n.host) {
     if (n.nodeType !== 1) continue;
-    // A box that turns its own pages under a drag (a tile grid, its dragEdge) is not
-    // scrolled here.
-    if (n.hasAttribute?.('data-drag-noscroll') || n.classList?.contains('tg-scroller')) return null;
+    // A box that turns its own pages under a drag (a paged tile grid, its dragEdge) is
+    // not scrolled here. A grid with no pages (the Windows sidebar's list, item 251) is
+    // passed through: the column it flows on in scrolls under the drag.
+    if (n.hasAttribute?.('data-drag-noscroll')) return null;
+    if (n.classList?.contains('tg-scroller')) {
+      if ((n.parentNode || n.host)?.hasAttribute?.('data-paged')) return null;
+      continue;
+    }
     const cs = getComputedStyle(n);
     const y = /(auto|scroll)/.test(cs.overflowY) && n.scrollHeight > n.clientHeight + 1;
     const x = /(auto|scroll)/.test(cs.overflowX) && n.scrollWidth > n.clientWidth + 1;

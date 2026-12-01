@@ -478,11 +478,23 @@ export function tileBox(i, { cols, rows, tileW, tileH, pageW, pageH = 0, gap = 8
   };
 }
 
-// The page a scroll position shows (the nearest snap point). `pageExtent`: the page's
-// width (x flow) or height (y flow).
+// The page a scroll position shows (the nearest page boundary: the snap point where the
+// pages snap, the page the dots light where they flow freely, item 252). `pageExtent`: the
+// page's width (x flow) or height (y flow).
 export function pageAt(scroll, pageExtent, n, size = DEFAULT_PAGE_SIZE) {
   if (!(pageExtent > 0)) return 0;
   return clampPage(Math.round(scroll / pageExtent), n, size);
+}
+
+// ONE PAGE STEP from a scroll position (the edge zone, a drag held at an end, a flick):
+// the next page boundary in direction `dir` (+1 / -1), clamped to the `count` pages. From
+// a boundary that is the neighbouring page; from part way between two pages (free scrolling,
+// item 252) it is the boundary ahead, so a step never skips a part of a page.
+export function pageStep(scroll, pageExtent, dir, count) {
+  if (!(pageExtent > 0)) return 0;
+  const at = scroll / pageExtent;
+  const k = dir > 0 ? Math.floor(at + 1e-3) + 1 : Math.ceil(at - 1e-3) - 1;
+  return Math.min(Math.max(0, k), Math.max(0, (count | 0) - 1));
 }
 
 // The dots drag: the pages move `dotsPanGain` px per px of finger along the strip, so
@@ -545,7 +557,11 @@ export const ROW_H = 44;
 //                        or `cols` columns), { cols, rows } (fixed), 'bar' (one line
 //                        along the flow, tiles sized by the bar's thickness and
 //                        `aspect`), 'tabs' (one line of `tabW`-long tabs, or of
-//                        `tabMin` or more sharing the page's width);
+//                        `tabMin` or more sharing the page's width — and, given the
+//                        item `count`, when every item fits on one page the drawn
+//                        items share the WHOLE width, never a page's worth of empty
+//                        cells (item 250); `tailW`: the last item is a control that
+//                        is that wide (the strip's "⋯"), returned as `lastW`);
 //   grid                 2 | 3 for 'adaptive' (Exposé's density setting);
 //   dots                 true (default) when the surface pages: the strip comes off the
 //                        height (x flow, dots under) or the width (y flow, dots beside);
@@ -556,7 +572,8 @@ export const ROW_H = 44;
 //   gap, pad, minTileH, rowH.
 //
 // Returns { axis, cols, rows, size, tileW, tileH, pageW, pageH, gap, pad, headerH,
-// dotsBand } — pageW/pageH the page's box (the scroller's), tile sizes whole px.
+// dotsBand, lastW } — pageW/pageH the page's box (the scroller's), tile sizes whole px;
+// lastW (0 = none) the last item's own width ('tabs' with tailW, all on one page).
 export function pageGrid(settings = {}, box = {}) {
   const axis = flowAxis(settings, box);
   const gap = settings.gap ?? GAP;
@@ -579,7 +596,7 @@ export function pageGrid(settings = {}, box = {}) {
   const innerW = pageW - 2 * pad;
   const innerH = visH - 2 * pad - (headerH ? headerH + gap : 0);
   const shape = settings.shape ?? 'adaptive';
-  let cols, rows, tileW, tileH;
+  let cols, rows, tileW, tileH, lastW = 0;
   if (shape === 'bar' || shape === 'tabs') {
     // One line along the flow: the Pinned bar's tiles (the bar's thickness and the tile
     // aspect give the size) or the recents strip's tabs (a fixed tab length).
@@ -591,6 +608,19 @@ export function pageGrid(settings = {}, box = {}) {
         // `tabMin`: as many tabs of at least tabMin px as fit, sharing the page's width.
         cols = Math.max(1, Math.floor((innerW + gap) / (settings.tabMin + gap)));
         tileW = Math.max(0, Math.floor((innerW - (cols - 1) * gap) / cols));
+        // Item 250: fewer items than fit (the cap at 3 on a wide bar) — the drawn ones
+        // share the whole width; a page of cells left empty made 3 tabs as narrow as 6.
+        // The tail (`tailW`, the "⋯") keeps its own width when it fits on that page too.
+        const count = Math.max(0, settings.count | 0);
+        const tailW = count > 0 && settings.tailW > 0 ? settings.tailW : 0;
+        const tabs = count - (tailW ? 1 : 0);
+        if (count > 0 && tabs * (settings.tabMin + gap) + (tailW ? tailW : -gap) <= innerW + 1e-6) {
+          cols = count;
+          if (tabs > 0) {
+            tileW = Math.max(0, Math.floor((innerW - (tailW ? tailW + gap : 0) - (tabs - 1) * gap) / tabs));
+            lastW = tailW;
+          } else tileW = tailW;
+        }
       } else {
         tileW = shape === 'tabs' ? (settings.tabW ?? 140) : Math.max(0, Math.round(tileH * aspect));
         cols = Math.max(1, Math.floor((innerW + gap) / (tileW + gap)));
@@ -636,7 +666,7 @@ export function pageGrid(settings = {}, box = {}) {
     tileW = Math.max(0, Math.floor((innerW - (cols - 1) * gap) / cols));
     tileH = Math.max(0, Math.floor((innerH - (rows - 1) * gap) / rows));
   }
-  return { axis, cols, rows, size: cols * rows, tileW, tileH, pageW, pageH, gap, pad, headerH, dotsBand };
+  return { axis, cols, rows, size: cols * rows, tileW, tileH, pageW, pageH, gap, pad, headerH, dotsBand, lastW };
 }
 
 // PAGINATE: sections of items into fixed pages, keeping tiles whole.
@@ -666,6 +696,8 @@ export function paginate(sections, grid, { headerH } = {}) {
   const tileH = grid.tileH || 0, tileW = grid.tileW || 0;
   const limit = Math.max(0, (grid.pageH || 0) - pad);      // content may run to here
   const pages = [];
+  // `grid.lastW`: the very last item is drawn that wide (pageGrid 'tabs' with tailW).
+  const lastN = grid.lastW > 0 ? list.reduce((a, s) => a + s.items.length, 0) - 1 : -1;
   let page = null, y = 0, rowsOnPage = 0, n = 0;
   const newPage = () => {
     page = { index: pages.length, items: [] };
@@ -695,7 +727,7 @@ export function paginate(sections, grid, { headerH } = {}) {
         if (!it) break;
         page.items.push({
           kind: 'tile', id: it.id, item: it, section: s.key ?? s.title, row: rowsOnPage, col: c,
-          x: pad + c * (tileW + gap), y, width: tileW, height: tileH, n: n++,
+          x: pad + c * (tileW + gap), y, width: n === lastN ? grid.lastW : tileW, height: tileH, n: n++,
         });
       }
       y += tileH + gap;
@@ -775,7 +807,7 @@ export function dotAt(pos, lo, hi, count, dotSize = 18, dotGap = 4) {
 }
 
 // The mouse wheel along the flow axis (Q2: on a desktop the wheel turns pages): the
-// scroll to apply along the axis. Native snapping settles the page.
+// scroll to apply along the axis. Native snapping settles the page where the pages snap.
 export function wheelPan({ deltaX = 0, deltaY = 0 } = {}, axis = 'y') {
   if (axis === 'x') return Math.abs(deltaX) > Math.abs(deltaY) ? deltaX : deltaY;
   return deltaY;
@@ -866,40 +898,51 @@ export function cursorMove(key, cursor, pages, grid = {}) {
 //   flow       'auto' (long side, Q1) | 'x' | 'y'
 //   shape      see pageGrid
 //   headers    true when the surface's sections have titles (repeated per page)
-//   pages      false = one continuous strip (no surface today)
-//   dots       true where pages are (Q2: also the sidebar); 'moving' (the strip): shown
+//   pages      false = one continuous list, no pages (the Windows sidebar, item 251: the
+//              user prefers its continuous flow; it sits in a scrolling column)
+//   snap       false = the pages scroll freely: a pan stops where it stops, part way
+//              between pages too, and the dots light the nearest page (item 252: every
+//              paged panel and the Pinned bar); true = the pages snap (the recents strip)
+//   dots       true where pages are; 'moving' (the strip): shown
 //              only while the strip moves, over its foot
 //   tap        'select' | 'arm-confirm' | 'select-or-arm'
 //   holdLift   'restore' (tiles) | 'keep' (lists) — Q3
 //   hover      a mouse's hover previews (Q4: Exposé only in the panel region)
-//   flick      a fast slide turns a page (Q6: on for every paged panel)
+//   flick      a fast slide turns a page (Q6; off since item 252: the pages flow
+//              freely, the browser's own pan and momentum move them)
 //   wheel      the wheel turns pages along the flow (Q2)
 //   keys       the keyboard cursor (arrows, PageUp/PageDown, Enter, Escape)
 //   scrubNearest  a scrub over the room between or under the items looks at the nearest
 //              (lists: fixed rows leave room under the last one, where the edge zone is)
 const TILE = { tap: 'select', holdLift: 'restore', hover: true, holdMs: HOLD_MS, liftSelects: LIFT_SELECTS };
-const PANEL = { role: 'panel', flow: 'auto', pages: true, dots: true, flick: true, wheel: true, keys: true };
+// Item 252 (user, 2026-12-01): "keep the pages - and small page indicator buttons - but allow
+// them to continuously flow the view. So we can sit on partial pages": no snap, no flick.
+const PANEL = { role: 'panel', flow: 'auto', pages: true, snap: false, dots: true, flick: false, wheel: true, keys: true };
 export const SURFACES = Object.freeze({
   // The docked bar pages too ("fixed pages with dots everywhere"; phase 4): one line of
-  // tiles along its edge, a thin dot band, the browser's own pan along it (no flick).
-  pinnedBar: Object.freeze({ ...TILE, role: 'bar', flow: 'auto', shape: 'bar', headers: false, pages: true, dots: true, dotsBand: 20, flick: false, wheel: true, keys: true }),
+  // tiles along its edge, a thin dot band, the browser's own pan along it (no flick),
+  // flowing freely as the panels do (item 252).
+  pinnedBar: Object.freeze({ ...TILE, role: 'bar', flow: 'auto', shape: 'bar', headers: false, pages: true, snap: false, dots: true, dotsBand: 20, flick: false, wheel: true, keys: true }),
   pinnedGrid: Object.freeze({ ...TILE, ...PANEL, shape: 'adaptive', headers: false }),
   lastUsed: Object.freeze({ ...TILE, ...PANEL, shape: Object.freeze({ size: DEFAULT_PAGE_SIZE }), headers: false }),
   expose: Object.freeze({ ...TILE, ...PANEL, shape: 'adaptive', headers: true, hover: 'region' }),
   workQueue: Object.freeze({ ...TILE, ...PANEL, shape: 'adaptive', headers: true, hover: 'region' }),
   // The recents strip while it pans (a touch screen, a native host; phase 8): one line of
-  // tabs of at least tabMin px sharing each page's width; the pages snap, the browser
+  // tabs of at least tabMin px sharing each page's width — or, when all of them and the
+  // "⋯" (tailW) fit, sharing the whole strip (item 250); the pages snap, the browser
   // pans them (no flick), the dots show only while the strip moves (Q2); a tap selects,
   // a hold is the tab's hover and a still lift keeps it (Q3), a held finger slides it
   // (to the nearest tab: the room around the tabs is the edge zone). The tabs' own
   // buttons take a mouse's hover and click; the cells stay in reading order in the DOM
   // (the strip's own code and the drop line read the tabs in order); keys on the window
   // while nothing else has them (the adapter's keysOn).
-  recents: Object.freeze({ ...TILE, role: 'bar', flow: 'x', shape: 'tabs', tabMin: 104, gap: 4, pad: 4, headers: false, pages: true, dots: 'moving', tap: 'select-or-arm', holdLift: 'keep', flick: false, wheel: true, keys: true, keyTarget: 'window', hover: false, clicks: false, scrubNearest: true, domOrder: true }),
+  recents: Object.freeze({ ...TILE, role: 'bar', flow: 'x', shape: 'tabs', tabMin: 104, tailW: 44, gap: 4, pad: 4, headers: false, pages: true, snap: true, dots: 'moving', tap: 'select-or-arm', holdLift: 'keep', flick: false, wheel: true, keys: true, keyTarget: 'window', hover: false, clicks: false, scrubNearest: true, domOrder: true }),
   // The Windows sidebar's list (phase 7): rows of ROW_H, two columns of at least 240 px
   // where they fit; it sits in a scrolling column, so one page leaves a vertical slide to
   // that column (outerPan). The rows' own buttons take a mouse's hover and click.
-  sidebar: Object.freeze({ ...TILE, ...PANEL, flow: 'y', shape: 'rows', cols: 2, colMin: 240, dotsBandY: 22, headerH: 24, headers: true, tap: 'select-or-arm', selectsOnTap, holdLift: 'keep', flick: true, outerPan: 'y', hover: false, clicks: false, keyTarget: 'window', scrubNearest: true }),
+  // Item 251 (user, 2026-12-01): "I preferred the continuous flow for the windows side bar
+  // specifically": no pages, no snap, no dots — the whole list, and the column scrolls.
+  sidebar: Object.freeze({ ...TILE, ...PANEL, pages: false, dots: false, flow: 'y', shape: 'rows', cols: 2, colMin: 240, dotsBandY: 22, headerH: 24, headers: true, tap: 'select-or-arm', selectsOnTap, holdLift: 'keep', flick: true, outerPan: 'y', hover: false, clicks: false, keyTarget: 'window', scrubNearest: true }),
   // A test surface for the binding (screenshots/harness/tilegrid-fixture.js).
   fixture: Object.freeze({ ...TILE, ...PANEL, shape: 'adaptive', headers: true }),
 });

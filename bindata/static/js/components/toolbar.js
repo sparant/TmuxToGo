@@ -610,6 +610,9 @@ class WebtmuxToolbar extends LitElement {
       :host([pans]) .rtab { gap: 3px; }
       :host([pans]) .tab { padding: 5px 8px; font-size: 13px; gap: 4px; }
       :host([pans]) .tab .wname { max-width: 11ch; }
+      /* …but not on the grid's tabs: their cell is the bound (item 250: the tabs share
+         the whole strip when they all fit, and a long name gets that room). */
+      :host([pans]) .tabs-grid .tab .wname { max-width: none; }
     }
     /* The width probe: the next window in line, rendered for its WIDTH alone. Taken out
        of the flow (absolute) so it costs no space, hidden so it is never seen, and inert

@@ -2407,9 +2407,10 @@ class WebtmuxSidebar extends LitElement {
     return out;
   }
 
-  // A grid's height: what its rows need (one page), at most the room from its top to
-  // the bottom of the panel's scrolling box (then it pages, with dots), and never less
-  // than a few rows.
+  // A grid's height: what its rows need. The list flows on in the panel's own scrolling
+  // column (item 251: no pages, GRID_SETTINGS.pages false). A paged list (pages not false)
+  // would be at most the room from its top to the bottom of that box, then page with dots,
+  // and never less than a few rows.
   _sizeGrid(e) {
     const host = e.host;
     // While a name is being edited the list holds still: the keyboard arriving shrinks
@@ -2419,6 +2420,11 @@ class WebtmuxSidebar extends LitElement {
     const width = host.getBoundingClientRect().width;
     if (!(width > 0)) return;
     const need = listExtent(GRID_SETTINGS, width, this._gridSections(e), { headerH: GRID_SETTINGS.headerH });
+    if (GRID_SETTINGS.pages === false) {
+      const css = `${Math.max(0, Math.round(need))}px`;
+      if (host.style.height !== css) host.style.height = css;
+      return;
+    }
     let sc = null;
     for (let n = host.parentNode || host.host; n; n = n.parentNode || n.host) {
       if (n.nodeType !== 1) continue;
@@ -2463,6 +2469,9 @@ class WebtmuxSidebar extends LitElement {
       outsideRoot: () => this.renderRoot,
       outsideKeeps: (path) => inItemMenu(path),
       keysOn: () => this._gridKeysOn(e),
+      // The keyboard cursor's row in view: the list flows on in the panel's column (item
+      // 251), whose own scroll brings the row in (nearest edge, no move when it shows).
+      onCursor: (id) => { const c = id && e.view?.cell(id); if (c) revealInView(c); },
       // A re-grid (the keyboard arriving shrinks the panel) keeps the row being renamed in
       // view, else the armed one, else the one you are on.
       anchor: () => {

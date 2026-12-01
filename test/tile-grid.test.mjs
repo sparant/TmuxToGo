@@ -9,7 +9,7 @@ import {
   flowAxis, pageGrid, paginate, flatSections, pageTiles, pageOf, pageKeepingIn, liveIds,
   Gesture, EdgeStep, HOLD_MS, SLOP_PX, flickIntent, cursorMove, dotsModel, dotAt, wheelPan,
   SURFACES, surfaceSettings, DOTS_BAND, HEADER_H, MIN_TILE_H, tileBox, pageAt, tileGrid,
-  gridShape, listExtent, selectsOnTap, slideIntent,
+  gridShape, listExtent, selectsOnTap, slideIntent, pageStep,
 } from '../resources/js/tile-grid.js';
 
 // The audit's pose boxes (plan-artifacts/tile-grid-233/audit.md): the surface's box and
@@ -414,12 +414,19 @@ test('pageGrid: dotsBandY narrows the band beside y pages only', () => {
 });
 
 test('SURFACES: the plan\'s table with the user\'s answers', () => {
-  for (const k of ['pinnedGrid', 'lastUsed', 'expose', 'workQueue', 'sidebar']) {
+  for (const k of ['pinnedGrid', 'lastUsed', 'expose', 'workQueue']) {
     assert.equal(SURFACES[k].pages, true, k);
-    assert.equal(SURFACES[k].dots, true, `${k} (Q2: the sidebar too)`);
-    assert.equal(SURFACES[k].flick, true, `${k} (Q6)`);
+    assert.equal(SURFACES[k].dots, true, `${k} (Q2)`);
+    assert.equal(SURFACES[k].snap, false, `${k} (item 252: free pages)`);
+    assert.equal(SURFACES[k].flick, false, `${k} (item 252: the browser's pan, no flick)`);
     assert.equal(SURFACES[k].holdMs, 300, k);
   }
+  // Item 251: the Windows sidebar flows continuously.
+  assert.equal(SURFACES.sidebar.pages, false);
+  assert.equal(SURFACES.sidebar.dots, false);
+  assert.equal(SURFACES.sidebar.holdMs, 300);
+  assert.equal(SURFACES.recents.snap, true, 'the strip still snaps');
+  assert.equal(SURFACES.pinnedBar.snap, false, 'the bar flows as the panels do');
   assert.equal(SURFACES.recents.dots, 'moving', 'Q2: the strip\'s dots only while it moves');
   assert.equal(SURFACES.recents.pages, true);
   assert.equal(SURFACES.recents.tap, 'select-or-arm');
@@ -468,4 +475,53 @@ test('listExtent: the height one page needs for every row, header band included'
   // two columns: three rows
   assert.equal(listExtent(s, 620, secs, { headerH: 24 }), 8 + 24 + 8 + 3 * 44 + 2 * 8 + 8);
   assert.equal(listExtent(s, 300, [], { headerH: 24 }), 0);
+});
+
+// ---- items 250 and 252 -----------------------------------------------------------------
+
+test('pageStep (item 252): from a boundary the neighbour, from part way the boundary ahead', () => {
+  assert.equal(pageStep(0, 100, 1, 4), 1);
+  assert.equal(pageStep(100, 100, -1, 4), 0);
+  assert.equal(pageStep(140, 100, 1, 4), 2);
+  assert.equal(pageStep(140, 100, -1, 4), 1);
+  assert.equal(pageStep(160, 100, 1, 4), 2, 'nearest is 2, but the step finishes page 1 → 2 only');
+  assert.equal(pageStep(160, 100, -1, 4), 1);
+  assert.equal(pageStep(300, 100, 1, 4), 3, 'none past the last page');
+  assert.equal(pageStep(0, 100, -1, 4), 0);
+  assert.equal(pageStep(99.95, 100, 1, 4), 2, 'a hair short of a boundary counts as on it');
+  assert.equal(pageStep(50, 0, 1, 4), 0);
+});
+
+test('pageGrid tabs (item 250): fewer items than fit share the whole strip; the tail keeps its width', () => {
+  const s = surfaceSettings('recents');
+  const box = { width: 684, height: 40 };
+  // the wave 12 bug: 3 tabs + "⋯" on a 684 px strip were laid out as 6 cells of 109 px
+  const old = pageGrid({ ...s, count: 0 }, box);
+  assert.equal(old.cols, 6);
+  const g = pageGrid({ ...s, count: 4 }, box);
+  assert.equal(g.cols, 4);
+  assert.equal(g.lastW, 44);
+  assert.equal(g.tileW, Math.floor((684 - 8 - 44 - 4 - 2 * 4) / 3));
+  const pages = paginate(flatSections(['a', 'b', 'c', 'more']), g);
+  assert.equal(pages.length, 1);
+  const t = pageTiles(pages);
+  assert.equal(t[3].width, 44);
+  assert.equal(t[3].x, 4 + 3 * (g.tileW + 4));
+  assert.ok(t[3].x + t[3].width <= 684 - 4);
+  // more than fit: pages of tabMin-or-wider cells, as before (no lastW)
+  const many = pageGrid({ ...s, count: 10 }, box);
+  assert.equal(many.cols, 6);
+  assert.equal(many.lastW, 0);
+  // 3 tabs on a 354 px phone strip: they fit, the "⋯" does not — a page of 3 tabs, the "⋯" next
+  const phone = pageGrid({ ...s, count: 4 }, { width: 354, height: 40 });
+  assert.equal(phone.cols, 3);
+  assert.equal(phone.lastW, 0);
+  // no tail: the items alone share the width
+  const plain = pageGrid({ ...s, tailW: 0, count: 2 }, box);
+  assert.equal(plain.cols, 2);
+  assert.equal(plain.tileW, Math.floor((684 - 8 - 4) / 2));
+  // only the tail
+  const solo = pageGrid({ ...s, count: 1 }, box);
+  assert.equal(solo.cols, 1);
+  assert.equal(solo.tileW, 44);
 });
