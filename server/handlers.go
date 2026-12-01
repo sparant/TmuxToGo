@@ -10,10 +10,10 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 	"sync/atomic"
-	"time"
 
 	"github.com/gorilla/websocket"
 
@@ -330,8 +330,8 @@ func (server *Server) processWSConn(ctx context.Context, conn *websocket.Conn, h
 			// pointer across all connections) so Exposé / optimistic paint read a
 			// single deduped capture per window.
 			tty.SetCaptureProvider(server.captureStore)
-			// Poll for layout changes and broadcast updates for THIS session.
-			// The poller gets a PER-CONNECTION context, not ctx (server lifetime):
+			// Watch for layout changes and send updates for THIS session.
+			// The watcher gets a PER-CONNECTION context, not ctx (server lifetime):
 			// on the server ctx every disconnect would leave the goroutine polling
 			// — and, via selfHeal/regroupOnto, MUTATING tmux — forever, forking
 			// half a dozen tmux commands per tick on behalf of a dead connection.
@@ -346,34 +346,29 @@ func (server *Server) processWSConn(ctx context.Context, conn *websocket.Conn, h
 	return err
 }
 
-// handleTmuxEvents polls the given per-connection controller for tmux layout
-// changes and sends updates to that connection's client.
+// handleTmuxEvents keeps this connection's layout current and sends its client
+// what changed. Refreshes follow tmux's own control-mode notifications, with a
+// slow safety refresh (pkg/tmux/events.go); WEBTMUX_LAYOUT_EVENTS=0 restores the
+// fixed 500 ms poll, which is also what runs while no control client can attach.
 func (server *Server) handleTmuxEvents(ctx context.Context, tty *webtty.WebTTY, ctrl *tmux.Controller) {
 	if ctrl == nil {
 		return
 	}
-
-	// Poll for layout changes every 500ms
-	ticker := time.NewTicker(500 * time.Millisecond)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			ctrl.RefreshLayout()
-			// Sends only what changed since this client's last layout: the whole
-			// layout, just the activity clocks that moved, or nothing.
-			if err := tty.SendTmuxLayoutChanges(); err != nil {
-				log.Printf("Failed to send tmux layout: %v", err)
-			}
-			// The client's view of its window rode the same refresh.
-			if err := tty.SendTmuxViewChanges(false); err != nil {
-				log.Printf("Failed to send tmux view: %v", err)
-			}
+	w := tmux.NewLayoutWatcher(ctrl, func() {
+		// Sends only what changed since this client's last layout: the whole
+		// layout, just the activity clocks that moved, or nothing.
+		if err := tty.SendTmuxLayoutChanges(); err != nil {
+			log.Printf("Failed to send tmux layout: %v", err)
 		}
+		// The client's view of its window rode the same refresh.
+		if err := tty.SendTmuxViewChanges(false); err != nil {
+			log.Printf("Failed to send tmux view: %v", err)
+		}
+	})
+	if os.Getenv("WEBTMUX_LAYOUT_EVENTS") == "0" {
+		w.DisableEvents()
 	}
+	w.Run(ctx)
 }
 
 func (server *Server) handleIndex(w http.ResponseWriter, r *http.Request) {

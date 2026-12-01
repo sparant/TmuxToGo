@@ -304,6 +304,18 @@ type Controller struct {
 	// NewController; injectable so tests can drive the controller without a
 	// tmux server (see newControllerWithRunner).
 	run tmuxRunner
+	// socket is the tmux socket run is bound to ("" for tmux's default); the
+	// layout watcher's control client attaches through it (events.go).
+	socket string
+
+	// recog is the last app recognition (recogniseActive): it runs again only when
+	// the active pane, its pid, its command or the rules change, or a trace asked.
+	recogMu    sync.Mutex
+	recogKey   recogKey
+	recogInfo  AppInfo
+	recogValid bool
+	recogForce atomic.Bool
+	recognised atomic.Int64 // recognitions run, for tests
 
 	// ringMigrated: this controller has seen the clipboard ring's one-time
 	// migration done (ring.go MigrateRing), so a refresh need not ask again.
@@ -358,9 +370,11 @@ func (c *Controller) setIdent(f func(*identState)) {
 // the real host server rather than the container's empty default socket. follow=
 // true (grouped split panes) tracks the pane's tmux client wherever it roams.
 func NewController(sessionName string, socket string, follow bool, groupBase string) (*Controller, error) {
-	return newControllerWithRunner(sessionName, follow, groupBase, func(args ...string) (string, error) {
+	c := newControllerWithRunner(sessionName, follow, groupBase, func(args ...string) (string, error) {
 		return runTmuxOn(socket, args...)
-	}), nil
+	})
+	c.socket = socket
+	return c, nil
 }
 
 // newControllerWithRunner is the test seam: the same controller with an injected
@@ -580,9 +594,15 @@ func (c *Controller) regroupOnto(base string) error {
 	return nil
 }
 
-// clientCount returns how many tmux clients are attached to the given session.
+// noControlTTY prints a client's tty, or an empty line for a control-mode client:
+// every connection's layout watcher keeps one attached to the session it views
+// (events.go), and counting it would make selfHeal see every split as coupled.
+const noControlTTY = "#{?client_control_mode,,#{client_tty}}"
+
+// clientCount returns how many tmux clients (control-mode ones not counted) are
+// attached to the given session.
 func (c *Controller) clientCount(session string) int {
-	out, err := c.runTmux("list-clients", "-t", exactSession(session), "-F", "#{client_tty}")
+	out, err := c.runTmux("list-clients", "-t", exactSession(session), "-F", noControlTTY)
 	if err != nil {
 		return 0
 	}
@@ -624,7 +644,7 @@ func (c *Controller) session() string {
 // exactly one client (the pane's pty), so we read it off the base session before
 // the client ever roams away. Cached once found.
 func (c *Controller) discoverClient() {
-	out, err := c.runTmux("list-clients", "-t", exactSession(c.ident().baseSession), "-F", "#{client_tty}")
+	out, err := c.runTmux("list-clients", "-t", exactSession(c.ident().baseSession), "-F", noControlTTY)
 	if err != nil {
 		return
 	}

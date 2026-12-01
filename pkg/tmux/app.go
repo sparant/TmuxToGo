@@ -106,6 +106,9 @@ func (c *Controller) AppTrace(mine, server []Application, hasServer bool) (AppTr
 		return AppTrace{}, ErrNoActivePane
 	}
 	argv, source := c.probeNow().Argv(*pane)
+	// The editor is looking: the next refresh recognises afresh rather than
+	// reusing the last answer.
+	c.recogForce.Store(true)
 	var rules []Rule
 	if hasServer {
 		rules = DraftRules(server, "server")
@@ -129,20 +132,46 @@ func (c *Controller) SetSequenceGroups(apps []Application, groups json.RawMessag
 	return c.SetGlobalOption(AppRulesOption, blob)
 }
 
+// recogKey is what a recognition depends on that a refresh can see.
+type recogKey struct {
+	paneID  string
+	pid     int
+	command string
+	rules   uint64
+}
+
 // recogniseActive fills layout.ActivePaneApp for the active pane of the active window.
+//
+// It recognises (AppProbe.Recognise: one /proc read in the normal case, the argv
+// only when that changed) only when the active pane, its pid, its command or the
+// rules in force differ from the last time, or a trace asked for it (AppTrace).
+// Otherwise the last answer is reused: a refresh is not a reason to look again
+// (item 246), and the layout watcher's wt-panes subscription refreshes as soon as
+// a pane's command or pid changes.
 func (c *Controller) recogniseActive(layout *Layout) {
-	probe := c.probeNow()
 	for _, w := range layout.Windows {
 		if w.ID != layout.ActiveWinID {
 			continue
 		}
 		for _, p := range w.Panes {
-			if p.ID == layout.ActivePaneID {
-				rules, gen := c.appRulesNow()
-				info := probe.Recognise(p, rules, gen)
+			if p.ID != layout.ActivePaneID {
+				continue
+			}
+			rules, gen := c.appRulesNow()
+			k := recogKey{paneID: p.ID, pid: p.PID, command: p.Command, rules: gen}
+			force := c.recogForce.Swap(false)
+			c.recogMu.Lock()
+			defer c.recogMu.Unlock()
+			if c.recogValid && c.recogKey == k && !force {
+				info := c.recogInfo
 				layout.ActivePaneApp = &info
 				return
 			}
+			info := c.probeNow().Recognise(p, rules, gen)
+			c.recognised.Add(1)
+			c.recogKey, c.recogInfo, c.recogValid = k, info, true
+			layout.ActivePaneApp = &info
+			return
 		}
 	}
 }

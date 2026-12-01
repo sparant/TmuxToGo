@@ -69,6 +69,12 @@ var formatVar = regexp.MustCompile(`#\{[^}]*\}`)
 // renderFormat expands a tmux -F/-p format string against one row's variables.
 // An unknown variable expands to "" — exactly what tmux does for an unset one.
 func renderFormat(format string, vars map[string]string) string {
+	// The one conditional the controller sends (noControlTTY), resolved by hand.
+	if vars["client_control_mode"] == "1" {
+		format = strings.ReplaceAll(format, noControlTTY, "")
+	} else {
+		format = strings.ReplaceAll(format, noControlTTY, "#{client_tty}")
+	}
 	return formatVar.ReplaceAllStringFunc(format, func(m string) string {
 		return vars[strings.TrimSuffix(strings.TrimPrefix(m, "#{"), "}")]
 	})
