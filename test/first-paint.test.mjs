@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { THEMES, THEME_DEFAULT, THEME_KEY } from '../resources/js/term-theme.js';
+import { THEMES, THEME_DEFAULT, THEME_KEY, DARK_THEMES, LIGHT_THEMES } from '../resources/js/term-theme.js';
 
 const html = readFileSync(new URL('../resources/index.html', import.meta.url), 'utf8');
 
@@ -30,6 +30,13 @@ test('the inline theme table is term-theme.js THEMES (background, foreground) ex
   assert.deepEqual(JSON.parse(m[1]), want,
     'index.html first-paint table is out of date with term-theme.js; replace its line with:\n' +
     `      var THEMES = ${JSON.stringify(want)};`);
+});
+
+test('the inline theme groups are term-theme.js DARK_THEMES and LIGHT_THEMES', () => {
+  const s = inlineScript();
+  const list = (a) => '[' + a.map((n) => `'${n}'`).join(', ') + ']';
+  assert.ok(s.includes(`var DARK_THEMES = ${list(DARK_THEMES)};`), 'replace the line with: var DARK_THEMES = ' + list(DARK_THEMES) + ';');
+  assert.ok(s.includes(`var LIGHT_THEMES = ${list(LIGHT_THEMES)};`), 'replace the line with: var LIGHT_THEMES = ' + list(LIGHT_THEMES) + ';');
 });
 
 test('the inline storage key and default are term-theme.js THEME_KEY and THEME_DEFAULT', () => {
@@ -128,6 +135,7 @@ test('appearance picks the group: system follows the OS, a host overrides, legac
   assert.equal(page({ systemDark: true, local: { 'webtmux-appearance': 'light', 'webtmux-theme-light': 'parchment' } }).props['--term-bg'], bg('parchment'));
   assert.equal(page({ systemDark: true, hostAppearance: 'light' }).props['--term-bg'], bg('cream'), 'the host wins over the OS');
   assert.equal(page({ systemDark: false, hostAppearance: 'dark', local: { 'webtmux-theme-dark': 'classic' } }).props['--term-bg'], bg('classic'));
+  assert.equal(page({ systemDark: true, local: { 'webtmux-theme-dark': 'powershell' } }).props['--term-bg'], bg('powershell'));
   assert.equal(page({ systemDark: false, stored: 'linen' }).win.__wtLoader.theme, 'linen', 'legacy light theme');
   assert.equal(page({ systemDark: true, stored: 'linen' }).win.__wtLoader.theme, 'soft', 'legacy light theme, dark OS');
 });

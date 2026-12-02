@@ -154,7 +154,7 @@ async function main() {
     weights: [...rr.querySelectorAll('.mouse-menu [data-weight]')].map((b) => b.dataset.weight),
     spacing: rr.querySelector('.mouse-menu .mnum.spacing')?.textContent,
   }));
-  check('the 🖱 menu offers every theme, soft (dark) and cream (light) ticked', JSON.stringify(rows.themes) === '["soft*","webtmux","classic","light","cream*","linen","parchment"]', JSON.stringify(rows.themes));
+  check('the 🖱 menu offers every theme, soft (dark) and cream (light) ticked', JSON.stringify(rows.themes) === '["soft*","webtmux","classic","powershell","light","cream*","linen","parchment"]', JSON.stringify(rows.themes));
   check('…and Regular / Light weight and a letter-spacing stepper', rows.weights.join() === 'regular,light' && rows.spacing === '0', JSON.stringify(rows));
 
   check('picking Always light', await clickRow('.mouse-menu [data-appearance="light"]'));
@@ -179,6 +179,17 @@ async function main() {
   u = await unitInfo();
   await shot('classic');
   check('classic is green on black', u.bg === '#000000' && u.fg === '#33ff66' && u.contrast === 1, `${u.bg} ${u.fg}`);
+  // PowerShell (item 262): the classic console's navy, listed with the dark themes; the
+  // toolbar follows it with its own navy bar.
+  check('picking the PowerShell theme', await clickRow('.mouse-menu [data-theme="powershell"]'));
+  await page.waitForFunction(() => document.documentElement.dataset.termTheme === 'powershell'
+    && getComputedStyle(document.querySelector('webtmux-toolbar')).backgroundColor === 'rgb(10, 49, 101)', null, { timeout: 5000 }).catch(() => {});
+  u = await unitInfo();
+  const psBar = await page.evaluate(() => getComputedStyle(document.querySelector('webtmux-toolbar')).backgroundColor);
+  await shot('powershell');
+  check('powershell is light text on navy, in xterm and the page colours', u.bg === '#012456' && u.fg === '#eeedf0' && u.contrast === 1 && u.cssBg === '#012456', `${u.bg} ${u.fg} ${u.cssBg}`);
+  check('…and the toolbar draws its navy bar (#0a3165)', psBar === 'rgb(10, 49, 101)', psBar);
+  check('powershell is kept as the dark theme', (await page.evaluate(async () => (await import('/js/state-store.js')).stateStore.section('look')['webtmux-theme-dark'] ?? null)) === 'powershell');
   await clickRow('.mouse-menu [data-theme="soft"]');
   await clickRow('.mouse-menu [data-appearance="system"]');
   u = await unitInfo();
