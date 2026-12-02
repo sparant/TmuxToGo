@@ -470,3 +470,17 @@ a hold hovers; a tap switches; BREAK=grid draws 402151c's cut cells and fails),
 clipboard entries, session view and tree: the Windows, Captures and Clipboard sections do
 not overlap and come in that order, no "(cont.)" header, each heading takes a click),
 `verify-hold-scrub.js` and `verify-tap-arm.js`.
+
+## Desktop layout invariants (required on every page change)
+
+`verify-desktop-layout.js` (item 254) opens every desktop surface — the sidebar with every section,
+the toolbar and find row, Pinned (bar and region grid), Exposé and the Work Queue, Last used, a split
+view, the shortcuts and help overlays — at 1024×700, 1280×800, 1440×900, 1920×1080 and a 1180×820
+panel region, with realistic data, and asserts generic geometry from `layout-invariants.js`: sibling
+sections never intersect, content stays in its section box (declared overlays listed with reasons),
+headers are hit-testable, scrolling one section moves no other, nothing is off-screen, sidebar names
+show in full. It proves itself first (an injected overlap must be reported, else "layout check is
+blind"). Its surfaces are `desktop-layout-surfaces.js`, which `test/desktop-layout-coverage.test.mjs`
+holds every component in `resources/js/components/` to. It is listed in `REQUIRED-DRIVERS`, which the
+app repo's `verify-page.sh` always runs. `ONLY=sidebar,expose`, `SIZES=1440x900` and `REGION=0` narrow
+a run while you work.
