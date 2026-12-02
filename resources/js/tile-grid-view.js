@@ -46,7 +46,7 @@
 import {
   pageGrid, paginate, flatSections, pageTiles, pageOf, pageKeepingIn, liveIds, pageAt, pageStep, flowAxis,
   Gesture, EdgeStep, tileAtPoint, tileTouchAction, dotsModel, dotsPanScroll, cursorMove, wheelPan, pathFrom,
-  TAP_PX, HOLD_MS, outsideAction,
+  TAP_PX, HOLD_MS, outsideAction, DOTS_COMPACT_BAND, DOTS_REACH,
 } from './tile-grid.js';
 import { cancelTapTail, spendTouch } from './preview-dismiss.js';
 
@@ -90,6 +90,22 @@ export const TILE_GRID_CSS_TEXT = `
   }
   .tg-dot::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--wt-c-2c5a94, #2c5a94); }
   .tg-dot.tg-on::before { background: var(--wt-c-4fd6ff, #4fd6ff); }
+  /* The compact dots (item 260, tile-grid.js dotsCompact): a short box's thin strip with
+     smaller dots, one after another with no gaps; each dot's hit area reaches DOTS_REACH
+     into the pages' edge (::after), so the target stays DOTS_COMPACT_BAND + DOTS_REACH.
+     The host isolates, so the raised dots stay inside the grid (over its tiles' edge,
+     never over a surface's sheet or menu). */
+  .tg-host[data-dots-compact] { isolation: isolate; }
+  .tg-host[data-dots-compact] .tg-dots { gap: 0; position: relative; z-index: 6; }
+  .tg-host[data-dots-compact] .tg-dot { position: relative; width: ${DOTS_COMPACT_BAND}px; height: 100%; }
+  .tg-host[data-flow='y'][data-dots-compact] .tg-dot { width: 100%; height: ${DOTS_COMPACT_BAND}px; }
+  .tg-host[data-dots-compact] .tg-dot::before { width: 5px; height: 5px; }
+  .tg-host[data-dots-compact] .tg-dot::after {
+    content: ''; position: absolute; left: 0; right: 0; bottom: 100%; height: ${DOTS_REACH}px;
+  }
+  .tg-host[data-flow='y'][data-dots-compact] .tg-dot::after {
+    left: auto; right: 100%; top: 0; bottom: 0; width: ${DOTS_REACH}px; height: auto;
+  }
   .tg-host[data-dots='moving'] .tg-dots {
     position: absolute; left: 0; right: 0; bottom: 0; height: 8px; gap: 2px;
     pointer-events: none; display: none;
@@ -337,6 +353,8 @@ export class TileGridView {
     if (this.settings.pages !== false) h.dataset.paged = ''; else delete h.dataset.paged;
     if (this.snaps) h.dataset.snap = ''; else delete h.dataset.snap;
     h.style.setProperty('--tg-dots-band', `${g.dotsBand}px`);
+    // A short box's compact strip (item 260): smaller dots, the target reaching the pages.
+    if (g.dotsCompact) h.dataset.dotsCompact = ''; else delete h.dataset.dotsCompact;
     const st = this.strip.style;
     st.width = `${g.axis === 'x' ? n * g.pageW + (this._lead || 0) + (this._trail || 0) : g.pageW}px`;
     st.height = `${g.axis === 'y' ? n * g.pageH : g.pageH}px`;

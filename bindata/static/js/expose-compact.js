@@ -20,6 +20,7 @@
 //
 // Pure, so it runs under node (test/expose-compact.test.mjs).
 import { DEFAULT_GRID } from './expose-density.js';
+import { shortBox, SHORT_BELOW_HEIGHT, SHORT_MIN_WIDTH } from './short-box.js';
 
 export const COMPACT_BELOW_HEIGHT = 600;
 export const COMPACT_BELOW_WIDTH = 700;
@@ -42,17 +43,14 @@ export function exposeCompact({ region = false, hosted = false, coarse = false, 
 // gets the heading's band back for tiles. A tall box (a phone held upright, full screen)
 // has the room and keeps the heading on the page. Too narrow a box (less than
 // HEAD_ROW_MIN_WIDTH) keeps the full-width field, so it stays wide enough to type in.
-// Decided by the box, which follows the pose and the width, never by the device.
-export const HEAD_ROW_BELOW_HEIGHT = COMPACT_BELOW_HEIGHT;
-export const HEAD_ROW_MIN_WIDTH = 320;
+// Decided by the box, which follows the pose and the width, never by the device: the shared
+// short-box rule (short-box.js), which the page dots use too (item 260).
+export const HEAD_ROW_BELOW_HEIGHT = SHORT_BELOW_HEIGHT;
+export const HEAD_ROW_MIN_WIDTH = SHORT_MIN_WIDTH;
 
 /** True when the compact header carries the page's session name (and the filter goes half). */
 export function exposeHeadRow({ compact = false, width = 0, height = 0 } = {}) {
-  if (!compact) return false;
-  const w = Number.isFinite(width) && width > 0 ? width : null;
-  const h = Number.isFinite(height) && height > 0 ? height : null;
-  if (w === null || h === null) return false;
-  return h < HEAD_ROW_BELOW_HEIGHT && w >= HEAD_ROW_MIN_WIDTH;
+  return !!compact && shortBox({ width, height });
 }
 
 // "Default" is what Exposé shows with nothing stored in the shared `expose` section:

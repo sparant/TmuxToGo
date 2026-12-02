@@ -4,7 +4,8 @@
 // second pass, see SURFACES). The user (2026-11-29): "build
 // it once … so a fix or improvement in one helps all. Not copies per surface."
 //
-// This file is the PURE half: no DOM, no timers, no imports, so `node --test` loads it
+// This file is the PURE half: no DOM, no timers, no imports but the import-free short-box
+// rule (short-box.js, item 260), so `node --test` loads it
 // (test/tile-grid.test.mjs). The DOM half is tile-grid-view.js (TileGridView), which a
 // surface attaches to its container with a settings object and a small adapter.
 //
@@ -30,6 +31,8 @@
 //
 // The shown page, the cursor and the scrub are PAGE-LOCAL state, as a scroll position is
 // (DESIGN-view-description.md § 1; user Q5): nothing here is a choice or a message.
+
+import { shortBox } from './short-box.js';
 
 // =========================================================================================
 // The press: slop, the one hold time, the lift rule, the edge zone
@@ -547,6 +550,31 @@ export function flowAxis(settings = {}, box = {}) {
 
 // The dots strip's thickness (the finger's band; the dots drawn in its inner DOTS_H).
 export const DOTS_BAND = DOTS_H + PAD;
+
+// THE COMPACT DOTS (item 260, user 2026-12-01: "in expose and last used and pinned etc. propped
+// up split view. can we have the area that shows the page we are on be smaller? it takes up
+// too much vertical space in a constrained area"). Where the surface's box is short (the
+// shared short-box rule, short-box.js: under 600 px high and at least 320 wide, the rule of
+// Exposé's head row, item 249) the strip is DOTS_COMPACT_BAND thick (smaller dots) and the
+// tiles get the rest. The finger's target does not shrink with it: each dot's hit area
+// reaches DOTS_REACH px further, into the pages' edge (over the page's PAD and a few px of
+// the nearest row's edge, across the dots only), so a dot is still a DOTS_COMPACT_BAND +
+// DOTS_REACH (30 px) target and a drag along them still pans (tile-grid-view.js CSS).
+//
+// The surface's box: `box.surfaceBox` when the surface gives one (the Pinned grid and Last
+// used: their panel, header included), else `box.shapeBox` (Exposé and the Work Queue: the
+// whole overlay, the box its header reads), else for a bar (always thin; the docked Pinned
+// bar) the page's window (viewWidth × viewHeight), else the grid's own container.
+// `settings.dotsCompact`: true / false forces it (a test, a surface that opts out).
+export const DOTS_COMPACT_BAND = 14;
+export const DOTS_REACH = 16;
+export function dotsCompact(settings = {}, box = {}) {
+  if (settings.dotsCompact === true || settings.dotsCompact === false) return settings.dotsCompact;
+  const sb = box.surfaceBox && positive(box.surfaceBox.width) && positive(box.surfaceBox.height) ? box.surfaceBox : box.shapeBox;
+  if (sb && positive(sb.width) && positive(sb.height)) return shortBox(sb);
+  if (settings.role === 'bar') return shortBox({ width: Number(box.viewWidth) || 0, height: Number(box.viewHeight) || 0 });
+  return shortBox({ width: Number(box.width) || 0, height: Number(box.height) || 0 });
+}
 // A section header band's height (the Work Queue's group head, Exposé's session head).
 export const HEADER_H = 28;
 // A list row's height (the Windows sidebar's rows).
@@ -576,11 +604,13 @@ export const ROW_H = 44;
 //                        'moving': no band (the dots are drawn over the pages while they
 //                        move);
 //   dotsBand             the strip's thickness (DOTS_BAND); dotsBandY beside y pages;
+//                        DOTS_COMPACT_BAND at most where the surface's box is short
+//                        (dotsCompact, item 260);
 //   headerH              a header band reserved at the top of every page (0 = none);
 //   gap, pad, minTileH, rowH.
 //
 // Returns { axis, cols, rows, size, tileW, tileH, pageW, pageH, gap, pad, headerH,
-// dotsBand, lastW } — pageW/pageH the page's box (the scroller's), tile sizes whole px;
+// dotsBand, dotsCompact, lastW } — pageW/pageH the page's box (the scroller's), tile sizes whole px;
 // lastW (0 = none) the last item's own width ('tabs' with tailW, all on one page).
 export function pageGrid(settings = {}, box = {}) {
   const axis = flowAxis(settings, box);
@@ -593,7 +623,10 @@ export function pageGrid(settings = {}, box = {}) {
   const dots = settings.dots !== false && settings.dots !== 'moving';
   // `dotsBandY`: the band beside y pages, where it costs every tile its width (a surface
   // whose labels need the width keeps it narrow); defaults to `dotsBand`.
-  const dotsBand = !dots ? 0 : axis === 'y' && settings.dotsBandY != null ? settings.dotsBandY : (settings.dotsBand ?? DOTS_BAND);
+  const fullBand = !dots ? 0 : axis === 'y' && settings.dotsBandY != null ? settings.dotsBandY : (settings.dotsBand ?? DOTS_BAND);
+  // Item 260: a short box draws the compact strip (never thicker than the surface's own).
+  const dotsSmall = fullBand > 0 && dotsCompact(settings, box);
+  const dotsBand = dotsSmall ? Math.min(fullBand, DOTS_COMPACT_BAND) : fullBand;
   const width = Math.max(0, Number(box.width) || 0);
   const height = Math.max(0, Number(box.height) || 0);
   const covered = positive(box.covered) ? box.covered : 0;
@@ -674,7 +707,7 @@ export function pageGrid(settings = {}, box = {}) {
     tileW = Math.max(0, Math.floor((innerW - (cols - 1) * gap) / cols));
     tileH = Math.max(0, Math.floor((innerH - (rows - 1) * gap) / rows));
   }
-  return { axis, cols, rows, size: cols * rows, tileW, tileH, pageW, pageH, gap, pad, headerH, dotsBand, lastW };
+  return { axis, cols, rows, size: cols * rows, tileW, tileH, pageW, pageH, gap, pad, headerH, dotsBand, dotsCompact: dotsSmall, lastW };
 }
 
 // PAGINATE: sections of items into fixed pages, keeping tiles whole.

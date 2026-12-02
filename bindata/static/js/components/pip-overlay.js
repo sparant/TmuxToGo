@@ -1131,6 +1131,14 @@ export class WebtmuxPip extends LitElement {
       ignorePress: (e) => !!e.target?.closest?.('.wt-grip'),
       controlPress: (e) => !!e.target?.closest?.('.tbtn, .work-age, .wt-more'),
       keysOn: () => this._keysOn(),
+      // The panel's box (the region, full screen, the Last used overlay), which decides the
+      // compact page dots (tile-grid.js dotsCompact, item 260); the docked bar reads the
+      // window instead (it is always thin).
+      box: () => {
+        if (!this._paged && this._gridKind() !== 'lastUsed') return {};
+        const r = this.renderRoot?.querySelector?.('.bar')?.getBoundingClientRect?.();
+        return r && r.width > 0 && r.height > 0 ? { surfaceBox: { width: Math.round(r.width), height: Math.round(r.height) } } : {};
+      },
       onPage: (page, live) => this._gridPage(page, live),
       laidOut: () => this._rescaleAll(),
     };

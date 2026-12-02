@@ -38,7 +38,9 @@
 //     and selecting its stale id does nothing.
 //
 // The dots strip (since the drag-pan): a tap on a dot jumps to its page; a press-and-
-// drag along the strip, started in its 36 px hit area above the visible dots, pans
+// drag along the strip, started in its hit area above the visible dots (36 px; in a short
+// region the compact strip, item 260: 14 px, each dot's target reaching 16 px into the
+// pages, so a dot still takes touches over 30 px), pans
 // through every page in turn (the lit dot following, the pages between page boundaries
 // while dragging), rests on the last page on release and selects nothing.
 // BREAK=dotsdrag serves the panel with the drag's moves ignored: those checks must fail.
@@ -248,8 +250,12 @@ async function run(browser, label, pose, visit, errors) {
   check(`${label}: the pages follow the region's long side`, l.axis === (region.width > region.height ? 'x' : 'y'), `${l.axis} for ${region.width}×${region.height}`);
   const want = await page.evaluate(async ([w, h, ax]) => {
     const { tileGrid } = await import('/js/panel-region.js');
-    const g = ax === 'x' ? tileGrid(6, w - 16, h - 36 - 16, { gap: 8 }) : tileGrid(6, w - 36 - 16, h - 16, { gap: 8 });
-    return { cols: g.cols, rows: g.rows };
+    // The band: 36, or the compact strip where the region is short (item 260).
+    const { shortBox } = await import('/js/short-box.js');
+    const { DOTS_BAND, DOTS_COMPACT_BAND } = await import('/js/tile-grid.js');
+    const band = shortBox({ width: w, height: h }) ? DOTS_COMPACT_BAND : DOTS_BAND;
+    const g = ax === 'x' ? tileGrid(6, w - 16, h - band - 16, { gap: 8 }) : tileGrid(6, w - band - 16, h - 16, { gap: 8 });
+    return { cols: g.cols, rows: g.rows, band };
   }, [region.width, region.height, l.axis]);
   check(`${label}: the page is tileGrid's grid for the region`, !!l.grid && l.grid.cols === want.cols && l.grid.rows === want.rows
     && l.grid.cols * l.grid.rows >= 6, `${JSON.stringify(l.grid)} want ${JSON.stringify(want)}`);
@@ -325,9 +331,21 @@ async function run(browser, label, pose, visit, errors) {
     const x = ax === 'x' ? Math.round(r.left + r.width * 0.9) : Math.round(r.left + 3);
     const y = ax === 'x' ? Math.round(r.top + 3) : Math.round(r.top + r.height * 0.9);
     const hit = window.splitManager.lastUsedPanel.shadowRoot.elementFromPoint(x, y);
-    return { x, y, h: Math.round(r.height), w: Math.round(r.width), hit: hit ? `${hit.tagName}.${hit.className}` : null };
+    // The first dot's target: from its far edge in the strip to where touches stop going to it.
+    const sr = window.splitManager.lastUsedPanel.shadowRoot;
+    const d0 = sr.querySelector('.tg-dot').getBoundingClientRect();
+    let reach = 0;
+    for (let k = 0; k < 60; k++) {
+      const px = ax === 'x' ? Math.round(d0.left + d0.width / 2) : Math.round(d0.right - 1 - k);
+      const py = ax === 'x' ? Math.round(d0.bottom - 1 - k) : Math.round(d0.top + d0.height / 2);
+      if (!sr.elementFromPoint(px, py)?.closest?.('.tg-dot')) break;
+      reach = k + 1;
+    }
+    return { x, y, h: Math.round(r.height), w: Math.round(r.width), reach, hit: hit ? `${hit.tagName}.${hit.className}` : null };
   }, l.axis);
-  check(`${label}: the dots strip takes touches over at least 36 px`, (l.axis === 'x' ? strip.h : strip.w) >= 36 && /dots/.test(strip.hit || ''), JSON.stringify(strip));
+  const thick = l.axis === 'x' ? strip.h : strip.w;
+  check(`${label}: the dots strip is ${want.band} px (${want.band < 36 ? 'compact: a short region' : 'roomy'}) and takes touches`, Math.abs(thick - want.band) <= 1 && /dots/.test(strip.hit || ''), JSON.stringify(strip));
+  if (want.band < 36) check(`${label}: a compact dot takes touches over at least 30 px (its reach into the pages)`, strip.reach >= 30, JSON.stringify(strip));
   {
     const steps = 24;
     const pts = line(strip, l.axis === 'x' ? { x: strip.x - Math.round(strip.w * 0.8), y: strip.y } : { x: strip.x, y: strip.y - Math.round(strip.h * 0.8) }, steps);
