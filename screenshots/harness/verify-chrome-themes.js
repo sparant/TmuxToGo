@@ -1,6 +1,6 @@
 // Verification driver for the themed page chrome (toolbar, sidebar, menus, overlays).
 //
-// For each theme (webtmux, soft, classic, light, ...) it walks a fixed set of UI states and:
+// For each theme (webtmux, soft, classic, powershell, light, ...) it walks a fixed set of UI states and:
 //  - in webtmux, dumps every element's computed colours to
 //    screenshots/chrome-styles-<build>.json (BUILD env, default "branch"), so a run
 //    on local-main and a run on the branch can be compared: webtmux must be
@@ -108,7 +108,7 @@ async function main() {
   const browser = await chromium.launch();
   const dump = {};
   // webtmux is the former Classic (the baseline compared with local-main); the new classic is green on black.
-  const themes = BUILD === 'base' ? ['webtmux'] : ['webtmux', 'soft', 'classic', 'light', 'cream', 'linen', 'parchment'];
+  const themes = BUILD === 'base' ? ['webtmux'] : ['webtmux', 'soft', 'classic', 'powershell', 'light', 'cream', 'linen', 'parchment'];
   for (const theme of themes) {
     for (const [state, open] of Object.entries(STATES)) {
       const ctx = await browser.newContext({ viewport: { width: 1100, height: 620 }, deviceScaleFactor: 1, httpCredentials: { username: 'wt', password: 'wt' } });
@@ -120,14 +120,15 @@ async function main() {
       // context here is desktop-default, so the first context's migrated theme would win
       // over the next contexts' localStorage. Pick it through the page as the menu does.
       await p.evaluate((t) => { const m = window.splitManager; m.setAppearance(['light', 'cream', 'linen', 'parchment'].includes(t) ? 'light' : 'dark'); m.setTermTheme(t); }, theme);
-      await sleep(1200);
+      // Wait for the theme to land (the page marks it on <html>), not a fixed time.
+      await p.waitForFunction((t) => document.documentElement.dataset.termTheme === t, theme, { timeout: 5000 }).catch(() => {});
       await open(p);
       await sleep(700);
       if (theme === 'webtmux') {
         dump[state] = await p.evaluate(dumpStyles);
       } else {
         const bar = await p.evaluate(() => getComputedStyle(document.querySelector('webtmux-toolbar')).backgroundColor);
-        if (state === 'bar') check(`${theme}: the toolbar takes the theme's bar colour`, bar === ({ soft: 'rgb(42, 40, 38)', classic: 'rgb(36, 40, 37)', light: 'rgb(230, 228, 222)', cream: 'rgb(236, 230, 218)', linen: 'rgb(229, 220, 203)', parchment: 'rgb(221, 207, 182)' })[theme], bar);
+        if (state === 'bar') check(`${theme}: the toolbar takes the theme's bar colour`, bar === ({ soft: 'rgb(42, 40, 38)', classic: 'rgb(36, 40, 37)', powershell: 'rgb(10, 49, 101)', light: 'rgb(230, 228, 222)', cream: 'rgb(236, 230, 218)', linen: 'rgb(229, 220, 203)', parchment: 'rgb(221, 207, 182)' })[theme], bar);
         const bad = await p.evaluate(lowContrast);
         check(`${theme}/${state}: no low-contrast text`, bad.length === 0, bad.length ? '\n    ' + bad.slice(0, 12).join('\n    ') + (bad.length > 12 ? `\n    …${bad.length - 12} more` : '') : '');
       }

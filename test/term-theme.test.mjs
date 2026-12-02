@@ -47,8 +47,8 @@ test('classic is green on black with a full palette', () => {
   assert.ok(luminance(t.brightBlack) > 0.15, 'dim text stays readable');
 });
 
-test('groups: dark soft/webtmux/classic, light light/cream/linen/parchment; defaults soft and cream', () => {
-  assert.deepEqual(DARK_THEMES, ['soft', 'webtmux', 'classic']);
+test('groups: dark soft/webtmux/classic/powershell, light light/cream/linen/parchment; defaults soft and cream', () => {
+  assert.deepEqual(DARK_THEMES, ['soft', 'webtmux', 'classic', 'powershell']);
   assert.deepEqual(LIGHT_THEMES, ['light', 'cream', 'linen', 'parchment']);
   assert.equal(DARK_THEME_DEFAULT, 'soft');
   assert.equal(LIGHT_THEME_DEFAULT, 'cream');
@@ -314,4 +314,96 @@ test('applyThemeCss marks light themes and publishes the palette for dim text', 
   assert.equal(props['--term-ansi-8'], THEMES.cream.xterm.brightBlack);
   applyThemeCss('soft', root);
   assert.equal('termLight' in root.dataset, false);
+});
+
+// ---- PowerShell (item 262) ------------------------------------------------------
+
+const PALETTE = ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white',
+  'brightBlack', 'brightRed', 'brightGreen', 'brightYellow', 'brightBlue', 'brightMagenta', 'brightCyan', 'brightWhite'];
+
+test('every theme but webtmux (xterm\'s stock palette) defines the terminal colours and all 16 ANSI colours', () => {
+  for (const n of THEME_ORDER) {
+    const x = THEMES[n].xterm;
+    for (const k of ['background', 'foreground', 'cursor', 'selectionBackground']) assert.ok(x[k], `${n} ${k}`);
+    if (n === 'webtmux') continue;
+    for (const k of ['cursorAccent', ...PALETTE]) assert.match(x[k], /^#[0-9a-f]{6}$/, `${n} ${k}`);
+  }
+});
+
+test('powershell: the classic console\'s navy, a dark theme listed after the other dark ones', () => {
+  const t = xtermTheme('powershell');
+  assert.equal(THEMES.powershell.name, 'PowerShell');
+  assert.equal(THEMES.powershell.group, 'dark');
+  assert.equal(t.background, '#012456');
+  assert.equal(t.foreground, '#eeedf0');
+  assert.equal(t.cursorAccent, t.background);
+  assert.equal(DARK_THEMES.at(-1), 'powershell');
+  assert.equal(isDarkBackground(t.background), true);
+  assert.equal(themeEcho('powershell').dark, true);
+  // Campbell's colours that read on navy are kept as they are.
+  for (const [k, v] of Object.entries({ yellow: '#c19c00', cyan: '#3a96dd', white: '#cccccc', brightGreen: '#16c60c',
+    brightYellow: '#f9f1a5', brightCyan: '#61d6d6', brightWhite: '#f2f2f2', black: '#0c0c0c' })) assert.equal(t[k], v, k);
+});
+
+// Contrast of text colours on the theme background. WCAG 4.5:1 for every colour an app
+// writes text in. Documented exceptions: `black` (a background colour, and the text on
+// light fills, never text on the terminal background) in every dark theme. Themes from
+// before item 262 that are under 4.5 on some colours are listed with the floor they keep
+// so they cannot get worse; new themes must meet 4.5.
+const TEXT_KEYS = ['foreground', ...PALETTE.filter((k) => k !== 'black')];
+const KNOWN_LOW = {
+  // soft and classic are tuned by eye for a dark grey / black page; their dims sit lower.
+  soft: { brightBlack: 3.1 },
+  classic: { brightBlack: 4.2 },
+};
+
+test('powershell: every text colour reads at 4.5:1 or more on the navy background', () => {
+  const x = THEMES.powershell.xterm;
+  for (const k of TEXT_KEYS) {
+    const r = contrast(x[k], x.background);
+    assert.ok(r >= 4.5, `powershell ${k} ${x[k]} is ${r.toFixed(2)}:1`);
+  }
+  // the lifted pairs stay ordered: a bright colour is lighter than its normal one
+  for (const k of ['red', 'green', 'blue', 'magenta', 'cyan', 'white']) {
+    const b = 'bright' + k[0].toUpperCase() + k.slice(1);
+    assert.ok(luminance(x[b]) > luminance(x[k]), `${b} is lighter than ${k}`);
+  }
+});
+
+test('dark themes: text colours on the background meet 4.5:1, except the documented ones', () => {
+  for (const n of DARK_THEMES) {
+    if (n === 'webtmux') continue;   // xterm's stock palette, by design unchanged
+    const x = THEMES[n].xterm;
+    for (const k of TEXT_KEYS) {
+      const floor = KNOWN_LOW[n]?.[k] ?? 4.5;
+      const r = contrast(x[k], x.background);
+      assert.ok(r >= floor, `${n} ${k} ${x[k]} is ${r.toFixed(2)}:1 (needs ${floor})`);
+    }
+  }
+});
+
+test('powershell chrome: navy bars a step lighter than the terminal, gold highlight, readable tabs and accent', () => {
+  const m = CHROME.powershell;
+  assert.deepEqual(Object.keys(m).sort(), Object.keys(CHROME.soft).sort(), 'maps every colour soft maps');
+  const bg = THEMES.powershell.xterm.background;
+  const bar = m['16213e'];
+  const [r, g, b] = hexRgb(bar);
+  assert.ok(b > g && g > r, 'the bar is navy: ' + bar);
+  assert.ok(luminance(bar) > luminance(bg) && contrast(bar, bg) < 1.5, 'a step lighter than the terminal: ' + bar);
+  const [hr, hg, hb] = hexRgb(m['4a9eff']);
+  assert.ok(hr > hb && hg > hb, 'the highlight is gold: ' + m['4a9eff']);
+  assert.ok(contrast(m['4a9eff'], bar) >= 3, 'the highlight reads on the bar');
+  assert.ok(contrast('#dddddd', m['1a1a2e']) >= 4.5, 'tab text on a tab');
+  // The accent is both a fill under white text (active window row) and heading text on the
+  // bars (Sessions, Windows): the original #e94560 carries white at 3.6:1.
+  assert.ok(contrast('#ffffff', m['e94560']) >= 3.6, 'white text on the accent');
+  assert.ok(contrast(m['e94560'], bar) >= 3, 'the accent as heading text on the bar');
+  // The highlight is a fill under white text too (the active session tab), at soft's level.
+  assert.ok(contrast('#ffffff', m['4a9eff']) >= contrast('#ffffff', CHROME.soft['4a9eff']) - 0.05, 'white text on the highlight');
+  assert.equal(m['e8eefc'], THEMES.powershell.xterm.foreground);
+  // light text entries stay light, so text on the bars reads
+  for (const k of ['c7d1e8', 'cfd8f0', 'dfe6f5', '9fb0d8']) assert.ok(contrast(m[k], bar) >= 4.5, `${k} ${m[k]} on the bar`);
+  const props = {};
+  applyChromeCss('powershell', { style: { setProperty: (k, v) => { props[k] = v; }, removeProperty: (k) => { delete props[k]; } } });
+  assert.equal(props['--wt-c-16213e'], bar);
 });

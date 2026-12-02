@@ -18,9 +18,11 @@
 //   webtmux — the old look (called classic until 2026-11-19): #eaeaea on #000000 with
 //             xterm's stock palette.
 //   classic — a green-screen terminal: phosphor green #33ff66 on #000000.
+//   powershell — the classic Windows console: #eeedf0 on navy #012456, the console's
+//             own palette with the colours that vanish on navy lifted to 4.5:1.
 //
 // Themes are divided into two GROUPS, each with its own default:
-//   dark  — soft (default), webtmux, classic
+//   dark  — soft (default), webtmux, classic, powershell
 //   light — light, cream (default: the second lightest), linen, parchment
 // and an APPEARANCE picks the group: dark, light, or system (Follow OS, the default).
 // The look section holds three values: appearance, darkTheme and lightTheme. The effective
@@ -246,10 +248,47 @@ export const THEMES = {
       brightWhite: '#e8fff0',
     },
   },
+
+  powershell: {
+    name: 'PowerShell',
+    hint: 'light text on navy blue, like the classic Windows console',
+    // Background #012456 and foreground #eeedf0 are the classic console's. The ANSI
+    // colours start from the Windows console's own (Campbell) palette; the ones that
+    // vanish on navy are lifted, same hue, to at least 4.5:1 on the background (the
+    // unit test checks it): red #c50f1f -> #f25563, green #13a10e -> #16a811,
+    // blue #0037da -> #5d86ff, magenta #881798 -> #d456e5, brightBlack #767676 ->
+    // #8e8e8e, and the bright ones above them stay brighter (brightRed #ff8a92,
+    // brightBlue #8fb0ff, brightMagenta #f08ef5). yellow, cyan, white and the other
+    // brights are Campbell's. black stays #0c0c0c: it is a background colour (and the
+    // text drawn on light fills), not text on navy.
+    xterm: {
+      background: '#012456',
+      foreground: '#eeedf0',
+      cursor: '#eeedf0',
+      cursorAccent: '#012456',
+      selectionBackground: 'rgba(238, 237, 240, 0.3)',
+      black: '#0c0c0c',
+      red: '#f25563',
+      green: '#16a811',
+      yellow: '#c19c00',
+      blue: '#5d86ff',
+      magenta: '#d456e5',
+      cyan: '#3a96dd',
+      white: '#cccccc',
+      brightBlack: '#8e8e8e',
+      brightRed: '#ff8a92',
+      brightGreen: '#16c60c',
+      brightYellow: '#f9f1a5',
+      brightBlue: '#8fb0ff',
+      brightMagenta: '#f08ef5',
+      brightCyan: '#61d6d6',
+      brightWhite: '#f2f2f2',
+    },
+  },
 };
 
 // Which group a theme belongs to; the order is the settings' order.
-export const DARK_THEMES = ['soft', 'webtmux', 'classic'];
+export const DARK_THEMES = ['soft', 'webtmux', 'classic', 'powershell'];
 export const LIGHT_THEMES = ['light', 'cream', 'linen', 'parchment'];
 for (const n of DARK_THEMES) THEMES[n].group = 'dark';
 for (const n of LIGHT_THEMES) THEMES[n].group = 'light';
@@ -474,6 +513,7 @@ export function applyThemeCss(name, root = globalThis.document?.documentElement)
 //           (dark text, light surfaces), the highlight is a dark amber, status
 //           fills keep their hue, and their dark tints / light text are inverted.
 //   classic — soft's map recoloured green (greenChrome below).
+//   powershell — soft's map recoloured navy, gold highlight (navyChrome below).
 //   cream, linen, parchment — derived from light: its warm greys get a sand tint (constant chroma,
 //           so darker surfaces do not turn yellow) and the text a brown cast;
 //           amber highlight and status colours are light's.
@@ -687,6 +727,51 @@ function greenChrome(src) {
   return out;
 }
 CHROME.classic = greenChrome(CHROME.soft);
+
+// PowerShell's chrome: soft's map recoloured navy around the #012456 terminal. Each
+// colour soft maps keeps soft's lightness (soft's pairs are the legible ones) and takes
+// the PowerShell blue hue (214°): dark surfaces get the original colour's saturation
+// plus a navy boost and are lifted a little, so the bars read as a step lighter than the
+// terminal; light text stays a pale blue-white. The bright blue highlights become a
+// console gold (soft's amber turned to 44° at the amber's luminance, so white text on it
+// reads as on soft's), the accent a crimson that carries white text at 4:1 and reads as
+// heading text on the bars at 3:1, neutral greys stay soft's, and soft's off-white text is the
+// theme's foreground. Status colours soft does not list keep their original values.
+function navyChrome(src, { accent, foreground }) {
+  const rgbOf = (v) => (v.startsWith('#') ? [1, 3, 5].map((i) => parseInt(v.slice(i, i + 2), 16)) : v.split(',').map(Number));
+  const hsl = ([r, g, b]) => {
+    [r, g, b] = [r, g, b].map((x) => x / 255);
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2;
+    if (mx === mn) return [0, 0, l];
+    const d = mx - mn, s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
+    const h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return [h * 60, s, l];
+  };
+  const fromHsl = ([h, s, l]) => [0, 8, 4].map((n) => {
+    const k = (n + h / 30) % 12, a = s * Math.min(l, 1 - l);
+    return Math.round((l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))) * 255);
+  });
+  const hex = (v) => '#' + v.map((c) => c.toString(16).padStart(2, '0')).join('');
+  const out = {};
+  for (const [k, v] of Object.entries(src)) {
+    const base = k.replace(/-rgb$/, '');
+    const [, s, l] = hsl(rgbOf('#' + base));
+    const soft = rgbOf(v), [, ss, ls] = hsl(soft);
+    let px;
+    if (base === 'e94560') px = rgbOf(accent);
+    else if (base === 'e8eefc') px = rgbOf(foreground);
+    else if (s < 0.08) px = soft;
+    else if (s > 0.55 && l > 0.45 && l < 0.85) {
+      // gold at soft's amber's luminance, so white text on it and it on the bars keep soft's contrast
+      let lg = ls; px = fromHsl([44, ss, lg]);
+      while (luminance(hex(px)) > luminance(hex(soft)) + 0.002 && lg > 0) { lg -= 0.005; px = fromHsl([44, ss, lg]); }
+    }
+    else px = fromHsl([214, ls < 0.3 ? Math.min(0.9, s + 0.35) : Math.min(s, 0.5), ls < 0.3 ? ls * 1.25 + 0.02 : ls]);
+    out[k] = k.endsWith('-rgb') ? px.join(', ') : hex(px);
+  }
+  return out;
+}
+CHROME.powershell = navyChrome(CHROME.soft, { accent: '#d94d5e', foreground: THEMES.powershell.xterm.foreground });
 
 const CHROME_KEYS = [...new Set(Object.values(CHROME).flatMap((m) => Object.keys(m)))];
 
