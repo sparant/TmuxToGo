@@ -1034,3 +1034,71 @@ test('the dots: a re-layout keeps the buttons and moves the lit one', () => {
   assert.equal(v.dots.children[0].classList.contains('tg-on'), false);
   assert.equal(v.dots.children[1].getAttribute('aria-selected'), 'true');
 });
+
+// Item 263: a dot tap turns the page at the press's own lift, not on the browser's click. A
+// touch that lands while the browser still carries a fast swipe's fling gets no click
+// (Chromium spends the tap on stopping the fling): the tap must not depend on it.
+test('the dots (item 263): a tap turns the page at its lift; its click, if it comes, is spent', () => {
+  const h = harness();
+  const { v } = h;
+  const dot = v.dots.children[2];
+  v.dots.dispatch('pointerdown', { pointerId: 3, pointerType: 'touch', clientX: 360, clientY: 300, target: dot });
+  v.dots.dispatch('pointerup', { pointerId: 3, pointerType: 'touch', clientX: 360, clientY: 300, target: dot });
+  assert.equal(v.page, 2, 'the lift turned the page, no click needed');
+  let stopped = false;
+  v.goPage(0, false);
+  v.dots.dispatch('click', { detail: 1, target: dot, stopPropagation() { stopped = true; } });
+  assert.equal(v.page, 0, 'the press\'s own click does not act again');
+  assert.equal(stopped, true, 'and goes no further (a surface\'s own tap-to-close)');
+});
+
+test('the dots (item 263): a tap whose click never came swallows nothing after it', () => {
+  const h = harness();
+  const { v } = h;
+  const tapDot = (i, id) => {
+    const b = v.dots.children[i];
+    v.dots.dispatch('pointerdown', { pointerId: id, pointerType: 'touch', clientX: 360, clientY: 300, target: b });
+    v.dots.dispatch('pointerup', { pointerId: id, pointerType: 'touch', clientX: 360, clientY: 300, target: b });
+  };
+  tapDot(2, 4);                       // the browser sends no click for it
+  assert.equal(v.page, 2);
+  // Enter on a focused dot: a click with no pointer behind it is its own activation.
+  v.dots.dispatch('click', { detail: 0, target: v.dots.children[1] });
+  assert.equal(v.page, 1);
+  // A drag, then (its click never comes) a tap: the tap acts, its click is spent.
+  v.dots.rect = { left: 346, top: 0, right: 382, bottom: 678, width: 36, height: 678 };
+  v.dots.dispatch('pointerdown', { pointerId: 5, clientX: 360, clientY: 60 });
+  v.dots.dispatch('pointermove', { pointerId: 5, clientX: 360, clientY: 600 });
+  v.dots.dispatch('pointerup', { pointerId: 5, clientX: 360, clientY: 600 });
+  tapDot(2, 6);
+  assert.equal(v.page, 2, 'a tap right after a drag turns the page (no time window)');
+  // A press that ends in a cancel (the browser took the touch) turns nothing.
+  const b0 = v.dots.children[0];
+  v.dots.dispatch('pointerdown', { pointerId: 7, pointerType: 'touch', clientX: 360, clientY: 300, target: b0 });
+  v.dots.dispatch('pointercancel', { pointerId: 7, pointerType: 'touch', target: b0 });
+  assert.equal(v.page, 2);
+});
+
+// Item 263: a re-grid keeps the tile the shown page was CHOSEN by, through every re-grid until
+// the page is turned again. A pose change arrives as two re-grids (the window's size, then the
+// app's region); keeping each in-between grid's own first tile drifted to the wrong page.
+test('view (item 263): a round trip through a grid that holds everything comes back to the chosen page', () => {
+  const secs = [{ key: 'p', title: '', items: Array.from({ length: 9 }, (_, i) => ({ id: `@${i}` })) }];
+  const h = harness({ sections: secs });
+  const { v } = h;
+  assert.ok(v.pages.length >= 2);
+  v.goPage(1, false);
+  const chosen = v.tiles.find((t) => t.page === 1).id;
+  h.setBox({ width: 669, height: 540 });
+  v.layout();
+  assert.equal(v.pages.length, 1, 'the in-between grid holds every tile on one page');
+  h.setBox({ width: 382, height: 678 });
+  v.layout();
+  assert.equal(v.page, 1, 'back on the page that was chosen');
+  assert.equal(v.pages[v.page].items.some((it) => it.id === chosen), true);
+  // Turning the page chooses again: the next round trip keeps the new page.
+  v.goPage(0, false);
+  h.setBox({ width: 669, height: 540 }); v.layout();
+  h.setBox({ width: 382, height: 678 }); v.layout();
+  assert.equal(v.page, 0);
+});

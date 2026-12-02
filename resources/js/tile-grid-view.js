@@ -164,6 +164,8 @@ export class TileGridView {
     this._heads = [];
     this._press = null;          // the touch now down
     this._dotsDrag = null;
+    this._dotsPressed = '';      // the last dots press acted at its lift ('tap' | 'drag'): its click is spent
+    this._keep = '';             // the tile the shown page was chosen by (re-grids keep it in view)
     this._hoverId = '';
     this._settling = false;
     this._gesture = new Gesture(this._gestureSettings(''));   // keeps the armed item between touches
@@ -319,13 +321,21 @@ export class TileGridView {
     // else the tile first on the shown page does.
     const anchor = !sameGrid && oldPages.length ? this.adapter.anchor?.() : '';
     const anchored = anchor ? pageOf(pages, anchor) : -1;
+    // Else the tile the shown page was CHOSEN by (item 263): the first on it when a dot, a
+    // swipe, a key or a reveal turned to it, kept through every re-grid until the page is
+    // turned again. Re-anchoring on each grid's own first tile drifted: a pose change comes
+    // as two re-grids (the window's size, then the app's new region), and the in-between
+    // grid's page started earlier, so the second re-grid kept the wrong tile (pin 7 lost).
+    const kept = !sameGrid && anchored < 0 && this._keep && pageOf(oldPages, this._keep) === this.page ? pageOf(pages, this._keep) : -1;
     const page = !oldPages.length ? 0 : sameGrid ? this.page
-      : anchored >= 0 ? anchored : pageKeepingIn(oldPages, this.page, pages);
+      : anchored >= 0 ? anchored : kept >= 0 ? kept : pageKeepingIn(oldPages, this.page, pages);
     const moved = !this.grid || this.grid.axis !== grid.axis || this.grid.pageW !== grid.pageW
       || this.grid.pageH !== grid.pageH || page !== this.page;
     this.grid = grid;
     this.pages = pages;
     this.page = Math.min(page, Math.max(0, pages.length - 1));
+    // The kept tile stays while it is still on the shown page; else that page's first is.
+    if (!this._keep || pageOf(pages, this._keep) !== this.page) this._keep = this._firstOn(this.page);
     this._draw();
     if (moved) this._scrollToPage(false);
     if (this.cursor && pageOf(pages, this.cursor) < 0) this.cursor = '';
@@ -492,10 +502,17 @@ export class TileGridView {
     this.goPage(pageStep(this._scrollPos(), this.pageExtent, dir, this.pages.length), smooth);
   }
 
+  // The first tile on page `p` (the tile a turn to that page is kept by).
+  _firstOn(p) { return pageTiles(this.pages, p)[0]?.id || ''; }
+
+  // The page was turned (a dot, a swipe, a key, a reveal): the turn's page is kept by its
+  // first tile from now on.
+  _turned(p) { this.page = p; this._keep = this._firstOn(p); }
+
   goPage(p, smooth = true) {
     const q = Math.min(Math.max(0, p | 0), Math.max(0, this.pages.length - 1));
     const changed = q !== this.page;
-    this.page = q;
+    if (changed || pageOf(this.pages, this._keep) !== q) this._turned(q);
     this._scrollToPage(smooth);
     if (changed) { this._drawDots(); this._announcePage(); }
   }
@@ -543,7 +560,7 @@ export class TileGridView {
   // The shown page is the nearest one to the scroll position (its dot lit).
   _nearest() {
     const p = pageAt(this._scrollPos(), this.pageExtent, this.pages.length, 1);
-    if (p !== this.page) { this.page = p; this._drawDots(); this._announcePage(); }
+    if (p !== this.page) { this._turned(p); this._drawDots(); this._announcePage(); }
   }
 
   // Wait for the scroll the edge step started: scrollend, or rAF stillness after it
@@ -1011,6 +1028,7 @@ export class TileGridView {
   // ---- the dots -----------------------------------------------------------------------
 
   _dotsDown(e) {
+    this._dotsPressed = '';      // a new press: the last one's click can no longer come
     const r = this.dots.getBoundingClientRect?.() || { width: 0, height: 0 };
     const x = this.axis === 'x';
     this._dotsDrag = {
@@ -1032,17 +1050,31 @@ export class TileGridView {
     const s = dotsPanScroll({ startScroll: d.start, dx: delta, pageW: this.pageExtent, n: this.pages.length, stripW: d.len, size: 1 });
     this.scroller[this.axis === 'x' ? 'scrollLeft' : 'scrollTop'] = s;
     const p = pageAt(s, this.pageExtent, this.pages.length, 1);
-    if (p !== this.page) { this.page = p; this._drawDots(); this._announcePage(); }
+    if (p !== this.page) { this._turned(p); this._drawDots(); this._announcePage(); }
   }
 
+  // A dot press that did not move is the tap: it turns the page at its LIFT (item 263), on
+  // the press's own pointerup, not on the click the browser may or may not send after it.
+  // A touch that lands while the browser still carries the fling of a fast swipe just before
+  // (a drag along the dots, a flick) gets no click at all: Chromium spends that tap on
+  // stopping the fling, so a dot tapped within ~300 ms of a fast drag did nothing.
+  // The press's click, when it comes, is spent: `_dotsPressed` names the press that acted
+  // and the next press clears it, so a click that never came swallows nothing later.
   _dotsUp(e) {
     const d = this._dotsDrag;
     if (!d || (e && e.pointerId !== d.id)) return;
     this._dotsDrag = null;
-    if (!d.moved) return;
-    // The click the browser may still send for the drag (a time stamp, not a timer: a
-    // flag would swallow the next real tap when no click comes).
-    this._dotsSwallowUntil = this.now() + 400;
+    if (!d.moved) {
+      if (e?.type !== 'pointerup' || (e.pointerType === 'mouse' && e.button > 0)) return;
+      const b = e.target?.closest ? e.target.closest('.tg-dot') : null;
+      const i = b?.dataset?.index;
+      if (i == null || b.parentNode !== this.dots) return;
+      this._dotsPressed = 'tap';
+      this.goPage(Number(i));
+      return;
+    }
+    // The drag's click, if the browser sends one, is not a tap.
+    this._dotsPressed = 'drag';
     this.scroller.classList.remove('tg-panning');
     // Snapped pages land on the nearest page; free ones stay where the drag left them.
     if (this.snaps) this.goPage(pageAt(this._scrollPos(), this.pageExtent, this.pages.length, 1));
@@ -1050,7 +1082,15 @@ export class TileGridView {
   }
 
   _dotClick(e) {
-    if (this.now() < (this._dotsSwallowUntil || 0)) return;
+    // The click of a press that acted at its lift (a tap) or dragged. A click with no
+    // pointer behind it (detail 0: Enter or Space on a focused dot, assistive activation)
+    // is its own activation.
+    const spent = this._dotsPressed;
+    if (spent && e.detail !== 0) {
+      this._dotsPressed = '';
+      if (spent === 'tap') e.stopPropagation?.();
+      return;
+    }
     const b = e.target?.closest ? e.target.closest('.tg-dot') : e.target;
     const i = b?.dataset?.index;
     if (i == null) return;

@@ -284,8 +284,12 @@ async function regionCase(browser, errors) {
   // 9 pins, page 2 (pins 7–9), then the propped pose: 3×2, still on the page with pin 7.
   await pinN(page, 9);
   l = await lookUntil(page, (x) => x.tiles.length === 9, 3000);
+  // The tap at once after the re-pin, and its result checked before the pose change (item 263:
+  // a lost or undone tap showed up only one step later, as "kept pin 7 in view").
   await touch(cdp, [{ x: l.dots[1].x, y: l.dots[1].y }], 40);
-  await lookUntil(page, (x) => x.page === 1 && Math.abs(x.scrollLeft - x.pageW) <= 2, 3000);
+  l = await lookUntil(page, (x) => x.page === 1 && Math.abs(x.scrollLeft - x.pageW) <= 2, 3000);
+  check('book half, 9 pins: a tap on dot 2 right after pinning turns to page 2 (pins 7–9)', l.page === 1 && Math.abs(l.scrollLeft - l.pageW) <= 2,
+    JSON.stringify({ page: l.page, scroll: l.scrollLeft, pageW: l.pageW }));
   await page.setViewportSize(PROPPED.vp);
   await setProfile(page, PROPPED.profile);
   await cmd(page, 'showPanel', 'preview');
