@@ -29,10 +29,6 @@ chmod +x /src/screenshots/harness/*.sh /src/webtmux-test
 # verify-guards' confinement checks cannot fail. (The npm install above used to
 # leave us in /tmp/pw by accident, which is why only a FIRST run passed.)
 mkdir -p /root/work && cd /root/work
-bash /src/screenshots/harness/boot-tmux.sh
-
-pkill -f webtmux-test 2>/dev/null || true
-sleep 1
 
 # WT_PERMIT_WRITE=0 boots the server WITHOUT -w — the read-only mode the
 # write-authority guards exist for. Any other value (default) keeps -w, which is
@@ -61,16 +57,35 @@ wait_up() {
   return 1
 }
 
-start_server
-if ! wait_up; then
-  echo "server died on first boot (known gotcha), retrying"; tail -5 /tmp/webtmux.log
+# One run: a fresh tmux server (boot-tmux.sh kills the last one), a fresh webtmux, the driver.
+one_run() {
+  bash /src/screenshots/harness/boot-tmux.sh
+  pkill -f webtmux-test 2>/dev/null || true
+  sleep 1
   start_server
-  wait_up || { echo "server failed twice"; tail -20 /tmp/webtmux.log; exit 1; }
-fi
-echo "webtmux up on :8090"
+  if ! wait_up; then
+    echo "server died on first boot (known gotcha), retrying"; tail -5 /tmp/webtmux.log
+    start_server
+    wait_up || { echo "server failed twice"; tail -20 /tmp/webtmux.log; exit 1; }
+  fi
+  echo "webtmux up on :8090"
+  mkdir -p /src/screenshots
+  local rc=0
+  NODE_PATH=/tmp/pw/node_modules node -r /src/screenshots/harness/default-dark.js "/src/screenshots/harness/${DRIVER:-driver.js}" || rc=$?
+  pkill -f webtmux-test 2>/dev/null || true
+  return $rc
+}
 
-mkdir -p /src/screenshots
-NODE_PATH=/tmp/pw/node_modules node -r /src/screenshots/harness/default-dark.js "/src/screenshots/harness/${DRIVER:-driver.js}"
-rc=$?
-pkill -f webtmux-test 2>/dev/null || true
-exit $rc
+# REPEAT=N (item 258): the whole run N times in a row, each from a fresh tmux and server, to
+# prove a driver is deterministic (a flaky driver trains people to rerun until green). Every
+# repeat runs; the exit is non-zero if any failed, and the last line counts them.
+REPEAT="${REPEAT:-1}"
+case "$REPEAT" in ''|*[!0-9]*|0) echo "REPEAT must be a positive integer (got '$REPEAT')"; exit 2;; esac
+if [ "$REPEAT" = 1 ]; then one_run; exit $?; fi
+green=0
+for i in $(seq 1 "$REPEAT"); do
+  echo "== REPEAT $i/$REPEAT ${DRIVER:-driver.js}"
+  if one_run; then green=$((green + 1)); echo "== REPEAT $i/$REPEAT green"; else echo "FAIL  REPEAT $i/$REPEAT ${DRIVER:-driver.js} exited non-zero"; fi
+done
+echo "REPEAT ${DRIVER:-driver.js}: $green/$REPEAT green"
+[ "$green" = "$REPEAT" ]

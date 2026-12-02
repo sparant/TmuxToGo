@@ -12,13 +12,25 @@
 // full recents strip. The finger is made in the page (touchstart/move/end events carrying
 // touches, as verify-grip-webkit.js does) so both engines run the same steps; Chromium
 // also gets real CDP touches for the pan-before-hold and tap checks.
-// Run exactly like run.sh does, with DRIVER=verify-hold-scrub.js.
+// Run exactly like run.sh does, with DRIVER=verify-hold-scrub.js (REPEAT=N runs it N times).
+//
+// WAITS (item 258): every step waits for the state its check reads (the hold armed, the row
+// or tab under the finger hovered, the list or strip scrolled and standing still for two
+// frames, the switch landed), never for a time. A fixed sleep once let a move reach the page
+// before the hold had fired, and the strip read the slide as a pan (0 -> 0, nothing hovered).
+// The only times left are the gesture's own shape: the finger's step pace (30 ms between
+// moves) and "a pan held past every hold time arms nothing" (a negative needs a duration).
+// A wait that runs out is not a FAIL by itself: the check after it reads the state and fails
+// with it.
 const { chromium, webkit } = require('playwright');
 const { execFileSync } = require('child_process');
 
 const URL = 'http://localhost:8090/';
 const SOCK = '/tmp/wt.sock';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Longer than every hold time a list or strip uses (tile-grid.js HOLD_MS 300, tap-arm.js
+// LIST_HOLD_MS 450): only for "moved first, then waited: still nothing armed".
+const PAST_HOLD_MS = 700;
 const tmux = (...a) => execFileSync('tmux', ['-S', SOCK, ...a], { encoding: 'utf8' });
 setTimeout(() => { console.log('FAIL  driver timed out'); process.exit(3); }, 900000).unref();
 const results = [];
@@ -38,6 +50,10 @@ const fakeHost = (profile) => {
 const fingerInit = () => {
   window.__scr = () => { for (let n = window.splitManager.sidebar.shadowRoot.querySelector('.window-tab'); n; n = n.parentNode || n.host) { if (n.nodeType === 1 && n.scrollHeight - n.clientHeight > 1 && /auto|scroll/.test(getComputedStyle(n).overflowY)) return n; } return null; };
   window.__fing = null;
+  // n animation frames.
+  window.__frames = (n = 2) => new Promise((r) => { const f = () => (--n <= 0 ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); });
+  // A tap: down and up in one task, so no hold timer can fire between them.
+  window.__tap = (x, y) => { window.__down(x, y); return window.__up(x, y); };
   const deep = (x, y) => {
     let el = document.elementFromPoint(x, y);
     while (el && el.shadowRoot) { const i = el.shadowRoot.elementFromPoint(x, y); if (!i || i === el) break; el = i; }
@@ -89,8 +105,32 @@ const state = (page) => page.evaluate(() => {
     tapped: tapped ? tb.recent[[...tb.shadowRoot.querySelectorAll('.rtab:not(.spare)')].indexOf(tapped)]?.id || '' : '',
     tapKey: tb._tapKey || '',
     scrollTop: Math.round(sb.shadowRoot.querySelector('.window-tab')?.closest('*')?.scrollTop || 0),
+    // What the waits read: the list's and the strip's scroll, a hold that has fired, the
+    // sidebar shown, the window count, the recents.
+    list: window.__scr ? Math.round(window.__scr()?.scrollTop ?? -1) : -1,
+    strip: Math.round(tb.shadowRoot.querySelector('.tabs')?.scrollLeft || 0),
+    stripPress: tb._grid?.pressing ? (tb._grid.pressing.scrubbing ? 'scrub' : 'press') : '',
+    collapsed: !!sb.collapsed,
+    nwin: m.focusedUnit?.layout?.windows?.length || 0,
+    nrecent: tb.recent?.length || 0,
   };
 });
+// Wait until `pred(state)` holds (and, with still, the whole state is the same on two frames
+// in a row: scrolls and re-grids have landed). Returns the last state; the check reads it.
+async function until(page, pred, { still = false, timeout = 10000 } = {}) {
+  const end = Date.now() + timeout;
+  let s = await state(page), same = 0, prev = '';
+  for (;;) {
+    const k = JSON.stringify(s);
+    same = k === prev ? same + 1 : 0;
+    prev = k;
+    if (pred(s) && (!still || same >= 2)) return s;
+    if (Date.now() > end) { console.log(`  (wait ran out after ${timeout} ms: ${k})`); return s; }
+    await page.evaluate(() => window.__frames(1));
+    s = await state(page);
+  }
+}
+const any = () => true;
 const rowPt = (page, id) => page.evaluate((id) => {
   const el = window.splitManager.sidebar.shadowRoot.querySelector(`.window-tab[data-win="${id}"]`);
   if (!el) return null;
@@ -132,21 +172,21 @@ async function run(name, type) {
     const errors = [];
     page.on('pageerror', (e) => errors.push(String(e)));
     await page.goto(URL, { waitUntil: 'domcontentloaded' });
-    await sleep(3500);
+    await page.waitForFunction(() => window.splitManager?.focusedUnit?.layout?.windows?.length >= 1 && window.splitManager.sidebar && window.splitManager.toolbar, null, { timeout: 30000 });
+    const n0 = await page.evaluate(() => window.splitManager.focusedUnit.layout.windows.length);
     // A long list: many windows.
     for (let i = 0; i < 24; i++) tmux('new-window', '-d', '-t', 'dev');
-    await sleep(2500);
+    await until(page, (x) => x.nwin >= n0 + 24, { timeout: 20000 });
     const ids = await page.evaluate(() => window.splitManager.focusedUnit.layout.windows.map((w) => w.id));
     check(`${L}: a long windows list (${ids.length} windows)`, ids.length >= 20);
     // Fill the recents strip by visiting windows.
-    for (const id of ids.slice(0, 14)) { await page.evaluate((id) => window.splitManager.goToWindow(id, 'dev'), id); await sleep(250); }
-    await sleep(800);
-    const home = (await state(page)).cur;
+    for (const id of ids.slice(0, 14)) { await page.evaluate((id) => window.splitManager.goToWindow(id, 'dev'), id); await until(page, (x) => x.cur === id); }
+    const home = (await until(page, any, { still: true })).cur;
     await page.evaluate(() => {
       const m = window.splitManager;
       if (m.sidebar.collapsed) { if (window.webtmuxHost) window.webtmuxHost.command('toggleSidebar'); else m.sidebar.collapsed = false; }
     });
-    await sleep(900);
+    await until(page, (x) => !x.collapsed && x.list >= 0, { still: true });
     const sc = await sbScroller(page);
     check(`${L}: the sidebar list scrolls (overflow ${sc?.over})`, !!sc && sc.over > 50, JSON.stringify(sc));
 
@@ -156,23 +196,22 @@ async function run(name, type) {
     // scrolls the list: rows are measured where they stand now, from the top, each time.
     const measure = async () => {
       await page.evaluate(() => { const n = window.__scr && window.__scr(); if (n) n.scrollTop = 0; });
-      await sleep(300);
+      await until(page, (x) => x.list <= 0 && !x.armedWin, { still: true });
       const vis = [];
       for (const id of others) { const p = await rowPt(page, id); if (p && p.y > 80 && p.y < 560) vis.push({ id, p }); }
       return vis.sort((a, b) => a.p.y - b.p.y);
     };
     let [r1, r2, r3, r4] = await measure();
-    const hold = async (p) => { await page.evaluate(({ x, y }) => window.__down(x, y), p); await sleep(650); };
+    // A still hold: down, then wait for the row under the finger to be armed (the hold
+    // fired), so no move can reach the page before it.
+    const hold = async (p, id) => { await page.evaluate(({ x, y }) => window.__down(x, y), p); return until(page, (x) => x.armedWin === id && x.hover === id); };
 
     // Tap still switches.
-    await page.evaluate(({ x, y }) => { window.__down(x, y); }, r1.p);
-    await sleep(80);
-    await page.evaluate(({ x, y }) => window.__up(x, y), r1.p);
-    await sleep(900);
-    let s = await state(page);
+    await page.evaluate(({ x, y }) => window.__tap(x, y), r1.p);
+    let s = await until(page, (x) => x.cur === r1.id);
     check(`${L}: a tap on a row still switches to it`, s.cur === r1.id, JSON.stringify(s));
     await page.evaluate((id) => window.splitManager.goToWindow(id, 'dev'), home);
-    await sleep(1000);
+    await until(page, (x) => x.cur === home, { still: true });
     [r1, r2, r3, r4] = await measure();
 
     // A move before the hold selects nothing and leaves nothing armed. (The sidebar's list
@@ -181,22 +220,19 @@ async function run(name, type) {
     const [q1, q2] = [r2, r3];
     await page.evaluate(({ x, y }) => window.__down(x, y), q1.p);
     const prevEarly = await page.evaluate(({ x, y }) => window.__move(x, y), { x: q1.p.x, y: q1.p.y + 40 });
-    await sleep(700);
+    await sleep(PAST_HOLD_MS);   // the negative: past every hold time, still nothing armed
     const prevEarly2 = await page.evaluate(({ x, y }) => window.__move(x, y), { x: q1.p.x, y: q1.p.y + 80 });
     await page.evaluate(({ x, y }) => window.__up(x, y), { x: q1.p.x, y: q1.p.y + 80 });
-    await sleep(300);
-    s = await state(page);
+    s = await until(page, any, { still: true });
     check(`${L}: moving before the hold selects nothing and leaves nothing armed`, !s.armedWin && s.cur === home, JSON.stringify({ prevEarly, prevEarly2, ...s }));
 
     // The rows on the list's first page now (its rows page, item 233: a switch shows the
     // page of the row you are on; measure() turns back to the top).
-    await sleep(500);   // a smooth reveal of the row you are on has settled
-    // Hold r1 then slide down across r2, r3, r4.
+    // Hold r1 then slide down across r2, r3, r4 (measure() waits for the list to stand still:
+    // a smooth reveal of the row you are on has landed).
     [r1, r2, r3, r4] = await measure();
     const seen = [];
-    await hold(r1.p);
-    await sleep(250);
-    s = await state(page);
+    s = await hold(r1.p, r1.id);
     check(`${L}: a hold on a row arms it and previews its window`, s.armedWin === r1.id && s.hover === r1.id, JSON.stringify(s));
     const targets = [r2, r3, r4];
     let allPrevented = true;
@@ -208,15 +244,13 @@ async function run(name, type) {
         allPrevented = allPrevented && pr;
         await sleep(30);
       }
-      await sleep(250);
-      s = await state(page);
+      s = await until(page, (x) => x.armedWin === t.id && x.hover === t.id && x.armedN === 1);
       seen.push(s);
       check(`${L}: sliding onto the next row hovers it (outline, preview follows)`, s.armedWin === t.id && s.hover === t.id && s.armedN === 1, JSON.stringify(s));
     }
     check(`${L}: the held finger's moves are cancelled (no panning)`, allPrevented);
     const lift = await page.evaluate(({ x, y }) => window.__up(x, y), r4.p);
-    await sleep(500);
-    s = await state(page);
+    s = await until(page, (x) => !x.armedWin && !x.hover, { still: true });
     check(`${L}: lifting ends the scrub without switching, and the preview is dismissed`, s.cur === home && !s.armedWin && !s.hover, JSON.stringify({ lift, ...s }));
 
     // Edge auto-scroll: hold on the last visible row, slide to the list's bottom edge.
@@ -227,56 +261,53 @@ async function run(name, type) {
       const r = n.getBoundingClientRect();
       return { top: r.top, bottom: r.bottom };
     });
-    await page.evaluate(({ x, y }) => window.__down(x, y), lastP);
-    await sleep(650);
+    await hold(lastP, r4.id);
     const edgeY = Math.min(box.bottom - 6, 670);
     for (let i = 1; i <= 6; i++) { await page.evaluate(({ x, y }) => window.__move(x, y), { x: lastP.x, y: lastP.y + ((edgeY - lastP.y) * i) / 6 }); await sleep(30); }
-    await sleep(900);
+    // The edge step has scrolled the list, the scroll has landed and the row now under the
+    // finger is hovered.
+    s = await until(page, (x) => x.list > before + 20 && !!x.armedWin && x.armedWin !== r4.id, { still: true });
     const mid = await scrollTop(page);
-    s = await state(page);
     // The list pages: the edge zone turns one page (item 233), it no longer scrolls on.
     check(`${L}: holding near the bottom edge turns the list a page (${before} -> ${mid}) and hovers rows beyond`, mid > before + 20 && !!s.armedWin && s.armedWin !== r4.id, JSON.stringify(s));
     await page.evaluate(({ x, y }) => window.__up(x, y), { x: lastP.x, y: edgeY });
-    await sleep(400);
-    s = await state(page);
+    s = await until(page, (x) => !x.armedWin, { still: true });
     check(`${L}: lifting after an edge scroll switches nothing`, s.cur === home && !s.armedWin, JSON.stringify(s));
 
     // Real touches on Chromium: a quick drag still scrolls, a tap still switches.
     if (name === 'chromium') {
       const cdp = await ctx.newCDPSession(page);
       await page.evaluate(() => { window.__scr().scrollTop = 0; });
-      await sleep(200);
+      await until(page, (x) => x.list === 0, { still: true });
       const a = await rowPt(page, ids.filter((x) => x !== home)[3]);
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: a.x, y: a.y }] });
       for (let i = 1; i <= 10; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: a.x, y: a.y - i * 25 }] }); await sleep(16); }
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-      await sleep(600);
+      // The pan (or the page it turned) has landed: the list stands still.
+      s = await until(page, (x) => x.list > 40, { still: true });
       const after = await scrollTop(page);
-      s = await state(page);
       check(`${L}: a quick drag (no hold) still scrolls the list (real touches: 0 -> ${after})`, after > 40 && !s.armedWin && s.cur === home, JSON.stringify(s));
       // Real hold + slide.
       await page.evaluate(() => { window.__scr().scrollTop = 0; });
-      await sleep(200);
+      await until(page, (x) => x.list === 0, { still: true });
       const v2 = [];
       for (const id of others) { const p = await rowPt(page, id); if (p && p.y > 80 && p.y < 560) v2.push({ id, p }); }
       v2.sort((x, y) => x.p.y - y.p.y);
       const [h1, , , h4] = v2;
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: h1.p.x, y: h1.p.y }] });
-      await sleep(650);
+      await until(page, (x) => x.armedWin === h1.id);   // the hold fired before any move
       for (let i = 1; i <= 8; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: h1.p.x, y: h1.p.y + ((h4.p.y - h1.p.y) * i) / 8 }] }); await sleep(30); }
-      await sleep(300);
-      s = await state(page);
+      s = await until(page, (x) => x.armedWin === h4.id && x.hover === h4.id, { still: true });
       const t2 = await scrollTop(page);
       check(`${L}: real touch hold + slide hovers the row under the finger and does not pan`, s.armedWin === h4.id && s.hover === h4.id && t2 === 0, JSON.stringify({ ...s, t2 }));
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-      await sleep(500);
-      s = await state(page);
+      s = await until(page, (x) => !x.armedWin, { still: true });
       check(`${L}: real touch lift switches nothing`, s.cur === home && !s.armedWin, JSON.stringify(s));
     }
 
     // ---- recents strip (horizontal) ----
     await page.evaluate(() => { const m = window.splitManager; if (!m.sidebar.collapsed) { if (window.webtmuxHost) window.webtmuxHost.command('toggleSidebar'); else m.sidebar.collapsed = true; } });
-    await sleep(900);
+    await until(page, (x) => x.collapsed, { still: true });
     const strip = await page.evaluate(() => {
       const t = window.splitManager.toolbar;
       const tabs = t.shadowRoot.querySelector('.tabs');
@@ -291,16 +322,13 @@ async function run(name, type) {
     const tapPt = await tabPt(page, 2);
     const keyAt = (i) => page.evaluate((i) => window.splitManager.toolbar.recent[i].id, i);
     const tapId = await keyAt(2);
-    await page.evaluate(({ x, y }) => window.__down(x, y), tapPt);
-    await sleep(80);
-    await page.evaluate(({ x, y }) => window.__up(x, y), tapPt);
-    await sleep(900);
-    s = await state(page);
+    await page.evaluate(({ x, y }) => window.__tap(x, y), tapPt);
+    s = await until(page, (x) => x.cur === tapId);
     check(`${L}: a tap on a recents tab still switches`, s.cur === tapId, JSON.stringify(s));
     await page.evaluate((id) => window.splitManager.goToWindow(id, 'dev'), cur0);
-    await sleep(900);
+    await until(page, (x) => x.cur === cur0, { still: true });
     await page.evaluate(() => { window.splitManager.toolbar.shadowRoot.querySelector('.tabs').scrollLeft = 0; });
-    await sleep(300);
+    await until(page, (x) => x.strip === 0, { still: true });
     // Hold tab 1, slide right across 3 tabs.
     const home2 = (await state(page)).cur;
     const ps = [];
@@ -309,9 +337,9 @@ async function run(name, type) {
     for (let i = 0; i < 5; i++) idsT.push(await keyAt(i));
     // Skip the current window's tab as a target (it may be hovered like any tab, still fine).
     await page.evaluate(({ x, y }) => window.__down(x, y), ps[0]);
-    await sleep(650);
-    await sleep(200);
-    s = await state(page);
+    // The strip's press shows the tab's hover at once (the preview's clock); the HOLD is the
+    // grid's gesture turning into a scrub: wait for that, not a time.
+    s = await until(page, (x) => x.stripPress === 'scrub' && x.tapped === idsT[0]);
     check(`${L}: a hold on a recents tab shows its hover`, s.tapKey !== '' && s.tapped === idsT[0], JSON.stringify(s));
     let prevAll = true;
     let from = ps[0];
@@ -325,36 +353,36 @@ async function run(name, type) {
         await sleep(30);
       }
       from = to;
-      await sleep(250);
-      s = await state(page);
       const under = await keyAt(k);
+      s = await until(page, (x) => x.tapped === under && x.hover === under);
       check(`${L}: sliding onto the next tab hovers it (preview follows)`, s.tapped === under && s.hover === under, JSON.stringify({ ...s, under }));
     }
     check(`${L}: the held finger's moves on the strip are cancelled (no panning)`, prevAll);
     await page.evaluate(({ x, y }) => window.__up(x, y), from);
-    await sleep(500);
-    s = await state(page);
+    s = await until(page, (x) => !x.tapKey && !x.hover, { still: true });
     check(`${L}: lifting the strip scrub switches nothing and dismisses the preview`, s.cur === home2 && !s.tapKey && !s.hover, JSON.stringify(s));
     // Move before the hold on the strip is not cancelled.
     await page.evaluate(({ x, y }) => window.__down(x, y), ps[1]);
     const pe = await page.evaluate(({ x, y }) => window.__move(x, y), { x: ps[1].x - 40, y: ps[1].y });
     await page.evaluate(({ x, y }) => window.__up(x, y), { x: ps[1].x - 40, y: ps[1].y });
-    await sleep(300);
-    s = await state(page);
+    s = await until(page, (x) => !x.stripPress, { still: true });
     check(`${L}: a move before the hold on the strip is left to the browser`, !pe && !s.tapKey && s.cur === home2, JSON.stringify({ pe, ...s }));
     // Edge scroll on the strip.
     const sl0 = await page.evaluate(() => window.splitManager.toolbar.shadowRoot.querySelector('.tabs').scrollLeft);
     const rEdge = await page.evaluate(() => window.splitManager.toolbar.shadowRoot.querySelector('.tabs').getBoundingClientRect().right);
     await page.evaluate(({ x, y }) => window.__down(x, y), ps[1]);
-    await sleep(650);
+    // The hold has fired (a scrub) before the finger slides: a move that reaches the strip
+    // while the press is still a press is read as a pan (tile-grid.js Gesture.move), which
+    // is what the 0 -> 0 failure of item 258 was.
+    const held = await until(page, (x) => x.stripPress === 'scrub');
     for (let i = 1; i <= 6; i++) { await page.evaluate(({ x, y }) => window.__move(x, y), { x: ps[1].x + ((rEdge - 4 - ps[1].x) * i) / 6, y: ps[1].y }); await sleep(30); }
-    await sleep(900);
+    // The edge step turned a page, the scroll landed, and the tab under the finger is hovered.
+    s = await until(page, (x) => x.strip > sl0 + 20 && x.tapKey !== '' && x.tapped !== idsT[1], { still: true });
     const sl1 = await page.evaluate(() => window.splitManager.toolbar.shadowRoot.querySelector('.tabs').scrollLeft);
-    s = await state(page);
+    if (held.stripPress !== 'scrub') console.log(`  (the strip's hold never fired: ${JSON.stringify(held)})`);
     check(`${L}: holding near the strip's end turns a page (${sl0} -> ${sl1}) and hovers tabs beyond`, sl1 > sl0 + 20 && s.tapKey !== '' && s.tapped !== idsT[1], JSON.stringify(s));
     await page.evaluate(({ x, y }) => window.__up(x, y), { x: rEdge - 4, y: ps[1].y });
-    await sleep(400);
-    s = await state(page);
+    s = await until(page, (x) => !x.tapKey, { still: true });
     check(`${L}: lifting after the strip's edge scroll switches nothing`, s.cur === home2 && !s.tapKey, JSON.stringify(s));
     check(`${L}: no page errors`, errors.length === 0, errors.join(' | '));
     await ctx.close();
