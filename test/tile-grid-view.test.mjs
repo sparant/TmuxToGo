@@ -1020,3 +1020,17 @@ test('item 259: TapItems (restore: tiles) — stale timers never scrub; a move p
   fire(d);
   assert.deepEqual(k.log.slice(n), [], 'run anyway, the timer adds nothing');
 });
+
+// Item 260: a re-layout keeps the dot buttons (a click between a press and its lift must find
+// the same button), updating which one is lit.
+test('the dots: a re-layout keeps the buttons and moves the lit one', () => {
+  const { v } = harness();
+  const before = [...v.dots.children];
+  assert.ok(before.length > 1);
+  v.goPage(1, false);
+  v.layout();
+  assert.deepEqual([...v.dots.children], before, 'the same buttons');
+  assert.equal(v.dots.children[1].classList.contains('tg-on'), true);
+  assert.equal(v.dots.children[0].classList.contains('tg-on'), false);
+  assert.equal(v.dots.children[1].getAttribute('aria-selected'), 'true');
+});

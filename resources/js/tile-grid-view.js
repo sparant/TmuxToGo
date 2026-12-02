@@ -422,15 +422,21 @@ export class TileGridView {
   _drawDots() {
     const showDots = this.settings.dots && this.settings.pages !== false;
     const model = showDots ? dotsModel(this.pages.length, this.page) : [];
-    while (this.dots.firstChild) this.dots.removeChild(this.dots.firstChild);
-    for (const d of model) {
-      const b = this._el('button', `tg-dot${d.on ? ' tg-on' : ''}`);
-      b.dataset.index = String(d.index);
-      b.setAttribute('role', 'tab');
-      b.setAttribute('aria-selected', d.on ? 'true' : 'false');
-      b.setAttribute('aria-label', d.label);
-      this.dots.appendChild(b);
-    }
+    // The buttons are kept and updated in place (item 260): a re-layout between a finger's
+    // press and its click (Last used re-lays on every release, the Work Queue on a poll)
+    // must not replace the dot under it, or the browser sends the click nowhere and the
+    // tap is lost.
+    while (this.dots.children.length > model.length) this.dots.removeChild(this.dots.children[this.dots.children.length - 1]);
+    model.forEach((d, i) => {
+      let b = this.dots.children[i];
+      if (!b) { b = this._el('button', 'tg-dot'); b.setAttribute('role', 'tab'); this.dots.appendChild(b); }
+      b.classList.toggle('tg-on', !!d.on);
+      const idx = String(d.index);
+      if (b.dataset.index !== idx) b.dataset.index = idx;
+      const sel = d.on ? 'true' : 'false';
+      if (b.getAttribute('aria-selected') !== sel) b.setAttribute('aria-selected', sel);
+      if (b.getAttribute('aria-label') !== d.label) b.setAttribute('aria-label', d.label);
+    });
   }
 
   // The container's pan axis now ('' when one page holds everything), and the matching

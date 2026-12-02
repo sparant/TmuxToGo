@@ -184,9 +184,7 @@ async function surface(page, cdp, poseName, pose, S) {
   // A tap on the last dot: the last page.
   const last = r.dots.length - 1;
   const ld = r.dots[last];
-  if (process.env.DEBUG) await page.evaluate(() => { window.__ev = []; for (const t of ['pointerdown', 'pointerup', 'click', 'touchstart', 'touchend']) window.addEventListener(t, (e) => { const n = e.composedPath()[0]; window.__ev.push(`${t}:${n?.tagName}.${typeof n?.className === 'string' ? n.className : ''}@${Math.round(e.clientX ?? e.touches?.[0]?.clientX ?? -1)},${Math.round(e.clientY ?? -1)}${e.defaultPrevented ? ' prevented' : ''}`); }, true); });
   await tap(cdp, { x: ld.x + ld.w / 2, y: ld.y + ld.h / 2 });
-  if (process.env.DEBUG) console.log(`DEBUG ${L} tap ${Math.round(ld.x + ld.w / 2)},${Math.round(ld.y + ld.h / 2)} dots ${JSON.stringify(r.dots.map((d) => [Math.round(d.x), Math.round(d.y), Math.round(d.w), Math.round(d.h)]))} ev ${JSON.stringify(await page.evaluate(() => window.__ev))}`);
   let r2 = await until(async () => { const x = await read(page, S.id); return x.page === last && Math.abs(x.scroll - last * x.extent) <= 2 ? x : null; }) || await read(page, S.id);
   check(`${L}: a tap on the last dot goes to the last page`, r2.page === last && Math.abs(r2.scroll - last * r2.extent) <= 2, `page ${r2.page}/${last}, scroll ${Math.round(r2.scroll)} of ${Math.round(last * r2.extent)}`);
 
