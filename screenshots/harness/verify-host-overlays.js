@@ -330,7 +330,10 @@ async function partB(browser, label, vp, insets, visit, errors) {
       const r = window.splitManager.lastUsedPanel.shadowRoot.querySelector('.tg-dots').getBoundingClientRect();
       // Near the far end along the strip (under x pages, beside y pages).
       const tall = r.height > r.width;
-      return { tall, x: Math.round(tall ? r.left + r.width / 2 : r.left + r.width * 0.8), y: Math.round(tall ? r.top + r.height * 0.8 : r.top + r.height / 2), w: Math.round(r.width), h: Math.round(r.height) };
+      // A short overlay draws the compact strip (item 260): 14 px, its dots' targets reaching
+      // into the pages; otherwise today's 36.
+      const compact = window.splitManager.lastUsedPanel.shadowRoot.querySelector('.tg-host')?.hasAttribute('data-dots-compact') || false;
+      return { tall, compact, x: Math.round(tall ? r.left + r.width / 2 : r.left + r.width * 0.8), y: Math.round(tall ? r.top + r.height * 0.8 : r.top + r.height / 2), w: Math.round(r.width), h: Math.round(r.height) };
     });
     const steps = 12;
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: st0.x, y: st0.y }] });
@@ -341,7 +344,7 @@ async function partB(browser, label, vp, insets, visit, errors) {
     await sleep(40);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     const l4 = await luUntil(page, (x) => x.page === 1 && x.tiles.some((t) => t.visible && t.at === 6));
-    check(`${label}: a drag along the dots strip pans to the next page and snaps; the overlay stays`, l4.page === 1 && l4.on && (st0.tall ? st0.w : st0.h) >= 36,
+    check(`${label}: a drag along the dots strip pans to the next page and snaps; the overlay stays`, l4.page === 1 && l4.on && (st0.tall ? st0.w : st0.h) >= (st0.compact ? 14 : 36),
       JSON.stringify({ page: l4.page, on: l4.on, strip: st0 }));
     await sleep(600);   // past the drag's click guard
     const d0 = l4.dots[0];
