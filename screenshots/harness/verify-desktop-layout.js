@@ -148,14 +148,48 @@ async function newPage(browser, vp, profile = null) {
   return { ctx, page, errors };
 }
 
-// Wait until the page has drawn what it was just told: the sidebar's render and two frames
-// (a ResizeObserver's re-grid lands before the next paint).
+// Wait until the page has drawn what it was just told and stopped moving: every component's
+// render done, then the same layout (the boxes the checks read: the sidebar's blocks and
+// headers, the toolbar, the regions, the pinned bar) on two animation frames in a row. A
+// ResizeObserver's re-grid or a smooth scroll lands between frames, so one frame is not
+// enough (item 258: a fixed two frames once measured a half-drawn page). State, not time: the
+// loop ends when the layout holds still; the bound only stops a page that never does, and the
+// checks after it then report what they see.
 const settle = (page) => page.evaluate(async () => {
   const m = window.splitManager;
-  for (const el of [m.sidebar, m.toolbar, m.pip, m.expose, m.lastUsedPanel]) { try { await el?.updateComplete; } catch (e) { /* none */ } }
-  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-  for (const el of [m.sidebar, m.toolbar, m.pip, m.expose, m.lastUsedPanel]) { try { await el?.updateComplete; } catch (e) { /* none */ } }
+  const els = () => [m.sidebar, m.toolbar, m.pip, m.expose, m.lastUsedPanel];
+  const done = async () => { for (const el of els()) { try { await el?.updateComplete; } catch (e) { /* none */ } } };
+  const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
+  const box = (e) => { if (!e) return '-'; const b = e.getBoundingClientRect(); return `${Math.round(b.x)},${Math.round(b.y)},${Math.round(b.width)},${Math.round(b.height)}`; };
+  const sig = () => {
+    const sr = m.sidebar?.shadowRoot, content = sr?.querySelector('.sidebar-content');
+    const parts = [m.sidebar?.collapsed ? 'c' : 'o', m.sidebar?.layout ? 'L' : 'connecting', box(m.sidebar), box(m.toolbar)];
+    if (content) for (const k of content.children) parts.push(`${k.tagName}:${box(k)}:${k.scrollTop | 0}`);
+    if (sr) parts.push(`h${sr.querySelectorAll('h3').length}`, `b${sr.querySelectorAll('.tg-head').length}`, `w${sr.querySelectorAll('.window-tab[data-win]').length}`);
+    for (const rg of document.querySelectorAll('.split-root .region')) parts.push(box(rg));
+    parts.push(box(m.pip?.shadowRoot?.querySelector('.bar')));
+    return parts.join('|');
+  };
+  await done();
+  let last = sig(), still = 0;
+  for (let i = 0; i < 240 && still < 2; i++) {
+    await frame();
+    await done();
+    const now = sig();
+    still = now === last ? still + 1 : 0;
+    last = now;
+  }
 });
+
+// The sidebar has its tmux layout and has drawn it: a freshly focused view (a split's new
+// region) shows "Connecting..." under a lone "tmux" heading until its own socket's first
+// layout arrives (sidebar.js render(), !this.layout). Item 258: the split-view header check
+// once measured exactly that and saw one header.
+const sidebarDrawn = () => {
+  const m = window.splitManager, sb = m.sidebar;
+  if (!sb || sb.collapsed) return true;   // a closed sidebar: the checks report it
+  return !!(m.focusedUnit?.layout && sb.layout && !sb.isUpdatePending && sb.shadowRoot?.querySelector('.window-tab[data-win]'));
+};
 
 // Captures, a mark, clipboard entries and pins: what a desktop that has been used carries.
 async function seedPage(page) {
@@ -185,6 +219,7 @@ async function seedPage(page) {
 // The sidebar's sections: the visible blocks of its column, in order, named by the header
 // above them.
 async function sidebarSections(page, label, { names = false, scroll = true } = {}) {
+  await waitOr(page, `${label}: the sidebar has its layout and draws its window rows`, sidebarDrawn);
   await settle(page);
   const r = await page.evaluate(([OVERLAYS]) => {
     const li = window.__li, sb = window.splitManager.sidebar, sr = sb.shadowRoot;
@@ -455,6 +490,14 @@ async function desktopSize(browser, vp) {
   if (want('split')) {
     await page.evaluate(() => window.splitManager.splitAdd());
     await waitOr(page, `${tag}: a split adds a second region`, () => document.querySelectorAll('.split-root .region').length >= 2);
+    // The new region is focused and has its own socket: wait for every view's first layout
+    // (and the sidebar's redraw from it), not a time.
+    await waitOr(page, `${tag}: every split region is connected (its layout arrived) and the sidebar redrew from it`,
+      () => {
+        const m = window.splitManager, sb = m.sidebar;
+        return (m.units || []).length >= 2 && m.units.every((u) => u.layout) && !!m.focusedUnit?.layout
+          && !!sb.layout && !sb.isUpdatePending && !!sb.shadowRoot?.querySelector('.window-tab[data-win]');
+      });
     await pageChecks(page, `${tag} split view + sidebar`);
     await sidebarSections(page, `${tag} sidebar beside a split view`, { scroll: false });
   }

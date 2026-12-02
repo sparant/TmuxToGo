@@ -158,3 +158,100 @@ held), `split-chooser.js` (transient popup at the pointer; popup-place tests).
   intended.
 - `/workspace/.runs/wt254-250copy` (a copy of webtmux-250 for the read-only run) and
   `/workspace/.runs/wt254-drv` (exploration scripts, run wrappers) can be deleted.
+
+## 258: the two flaky drivers wait on state; REPEAT=N; a page bug found
+
+Item 258 (WORKLIST): `verify-hold-scrub.js` "holding near the strip's end turns a page (0 -> 0)"
+(webkit, w14-vp) and the required `verify-desktop-layout.js` "1920x1080 sidebar beside a split view:
+every sidebar section header is visible and hit-testable (tmux) — []" (w14-hs2) failed on an unchanged
+tree. Commits on this branch: 952c34b, 505e4cc. App branch (`/workspace/webtmux-ios-254`): see below.
+
+### Causes
+
+- **desktop-layout, split view (driver race).** `splitAdd()` focuses the new region, whose own socket
+  has not delivered a layout yet; until it does the sidebar renders its `!this.layout` branch:
+  `<h3>tmux</h3>` + "Connecting...". The driver waited only for two `.region`s, then `settle()` (render
+  + two fixed frames), so it sometimes measured exactly that: one header ("tmux"), `hits.length < 3`,
+  empty miss list. Fix: wait until every unit has its layout and the sidebar has its layout, no pending
+  render and window rows; `sidebarSections()` always waits for that (`sidebarDrawn`); `settle()` now
+  loops until the measured layout signature (sidebar blocks and their scroll, header/band/row counts,
+  toolbar, regions, pinned bar) is the same on two consecutive frames (bounded at 240 frames). Waits that
+  pass add no check, so counts are unchanged (235 on wave 14).
+- **hold-scrub, strip edge: a PAGE BUG, not only a driver race.** `tile-grid-view.js` arms the hold
+  with `setTimeout(…, holdMs)` and the callback calls `g.hold(this.now())`; `Gesture.hold(t)` refuses
+  when `t - t0 < holdMs` and nothing re-arms the timer. WebKit fires timers before `performance.now()`
+  has advanced by the delay: a probe (`/workspace/webtmux-w14-258/screenshots/harness/probe-timer.js`,
+  60 × `setTimeout(300)`) measured 5/60 early in WebKit (min 299.9999999999982 ms; its clock is
+  coarsened to 1 ms) and 0/60 in Chromium. So about 1 hold in 12 on WebKit (iPhone Safari, the app's
+  WKWebView) never happens: the press stays `pressed`, and the slide that follows is read as a pan
+  (`Gesture.move`: past the slop along the pan axis while still `pressed` → `panning`). That is exactly
+  the w14-vp state (strip 0 -> 0, nothing hovered, nothing armed). It hits every TileGridView/TapItems
+  hold (three sites: `g.hold(this.now())` in TileGridView `_onDown`, TapItems, and the third binding),
+  i.e. the recents strip on wave 14, and also the sidebar list on this branch (tile grid; wave 14's
+  sidebar is TapArm, which passes the constant `HOLD_MS` and is not affected).
+  Suggested page fix (new item, not made here; page code is out of this lane): treat the timer firing as
+  the hold, `g.hold(Math.max(this.now(), g.t0 + g.holdMs))` at the three sites (or re-arm for the
+  remainder when early), with a tile-grid-view unit test whose injected `setTimeout` fires the callback
+  while the injected `now()` reads `t0 + holdMs - 0.0001`. The driver does NOT work around it: it now
+  waits for the strip's gesture to be a scrub (`toolbar._grid.pressing.scrubbing`) and has two named
+  checks ("a hold on a recents tab becomes a scrub…", "a hold near the strip's start becomes a scrub
+  before the slide"); a press still a press is reported as `PAGE BUG (item 258): the hold timer fired
+  early…`, so it is never read as a flake.
+- **hold-scrub, driver timing generally.** Every other fixed sleep is now a wait for the state its check
+  reads (`until(page, pred, { still })`: the predicate holds and, with `still`, the whole state is the
+  same on two consecutive frames): page loaded, 24 windows arrived, each visit landed, sidebar
+  open/closed, list/strip scrolled to 0 and still, hold armed, row/tab under the finger hovered, edge
+  scroll landed and the row/tab beyond hovered, lift cleared. Taps are down+up in one task
+  (`window.__tap`), so no hold timer can fire between them. What stays timed is the gesture's own shape:
+  the finger's 30 ms step pace, and `PAST_HOLD_MS` (700) for "moved first, waited past every hold time,
+  still nothing armed" (a negative needs a duration). Chromium's real-touch quick drag is now one
+  ordered CDP burst: paced 16 ms apart it once arrived too slowly (four containers in parallel) to be a
+  flick on this branch's paged list (0 -> 0).
+
+### REPEAT=N
+
+- Page harness `screenshots/harness/run.sh`: `REPEAT=N` runs boot-tmux + server + driver N times, each
+  from a fresh tmux server and webtmux, prints `== REPEAT i/N` per run and `REPEAT <driver>: k/N green`
+  last; non-zero if any failed. `REPEAT` unset or 1: unchanged behaviour.
+- App `worklist-tools/verify-page.sh` (`/workspace/webtmux-ios-254`, commit 79b5709) passes
+  `REPEAT` into the driver container: `REPEAT=10 verify-page.sh <tree> <driver>…` (each driver,
+  required ones included, 10 times). Also there: bare `grep -q` conditions → `command grep -q` in
+  `verify-image-selftest.sh` and `verify-page-required-selftest.sh` (the new lint). The page branch has
+  no worklist-tools-style shell files (its `grep -q` uses are in integrations/, test/ and harness
+  runners that run in bash inside docker; left alone).
+
+### Wave 14 (integ/wave14-page)
+
+`run.sh` and `verify-desktop-layout.js` merge from this branch unchanged (wave 14 has not touched them
+since 9fe35ca). `verify-hold-scrub.js` conflicts (item 251's second pass edited its sidebar half): the
+resolved file is this branch's version with 251's four sidebar hunks kept, i.e. exactly
+`/workspace/webtmux-w14-258/screenshots/harness/verify-hold-scrub.js`. Patch against 8436500:
+`/workspace/.runs/w258-wave14-hold-scrub.patch`; its difference from this branch's file (the 251 hunks
+only: header comment, "moving before the hold is left to the browser (touchmove not cancelled…)"
+check, "scrolls the list on" edge check): `/workspace/.runs/w258-wave14-vs-254-hold-scrub.diff`.
+
+### Proof runs (REPEAT=10)
+
+Trees: this worktree; `/workspace/webtmux-w14-258` (a .git-less copy of `/workspace/webtmux-w14` at
+8436500 with the three harness files above); `/workspace/webtmux-254-258fix` and
+`/workspace/webtmux-w14-258fix` (the same plus the suggested page fix in resources/ and bindata/, rebuilt
+webtmux-test) to show the driver is green once the page bug is fixed.
+
+| run | tree | what | result |
+|---|---|---|---|
+| `w258-vp-254` | this worktree | `REPEAT=10 verify-page.sh` hold-scrub + required desktop-layout | still running when this was written: read `/workspace/.runs/w258-vp-254.exit` / `.log` |
+| `w258-vp-w14` | webtmux-w14-258 | same | still running when this was written: read `/workspace/.runs/w258-vp-w14.exit` / `.log` |
+| `w258-fix-254-hs` | webtmux-254-258fix | hold-scrub × 10 | EXIT=0, `REPEAT verify-hold-scrub.js: 10/10 green` (51/51 each) |
+| `w258-fix-w14-hs` | webtmux-w14-258fix | hold-scrub × 10 | EXIT=0, `REPEAT verify-hold-scrub.js: 10/10 green` (51/51 each) |
+
+Earlier single runs (`w258-*-1`, four in parallel, before 505e4cc): desktop-layout on wave 14 235/235;
+on this branch 259/273 (the known 14); hold-scrub on unfixed wave 14 failed only on the strip hold
+(press stuck in `press` 10 s: the page bug), and on this branch only on the paced quick drag (fixed by
+the burst). Expected: desktop-layout 10/10 green on wave 14, and on this branch the same 14 wave-13 failures in
+every repeat (by design until 250/251); hold-scrub 10/10 on the fixed copies; on unfixed trees any
+hold-scrub failure must be the named `PAGE BUG (item 258)` (webkit) and nothing else.
+
+Owed: file the page bug as an item (fix + unit test above) and land it before (or with) 254 on wave 14,
+else the required-adjacent hold-scrub stays red about one run in six on WebKit. The copies
+`/workspace/webtmux-w14-258`, `/workspace/webtmux-w14-258fix`, `/workspace/webtmux-254-258fix` and
+`/workspace/.runs/w258-*` can be deleted afterwards.
