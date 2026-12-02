@@ -131,6 +131,10 @@ async function until(page, pred, { still = false, timeout = 10000 } = {}) {
   }
 }
 const any = () => true;
+// A press still a press long after the hold time: the grid's hold timer fired and its
+// Gesture.hold(now) refused it (WebKit fires a timer before performance.now() reaches it), and
+// nothing re-arms it. Item 258's page finding; named in the failure so it is not read as a flake.
+const HOLD_STUCK = (s) => (s.stripPress === 'press' ? ' — PAGE BUG (item 258): the hold timer fired early and the press never became a scrub (tile-grid-view.js g.hold(this.now()))' : '');
 const rowPt = (page, id) => page.evaluate((id) => {
   const el = window.splitManager.sidebar.shadowRoot.querySelector(`.window-tab[data-win="${id}"]`);
   if (!el) return null;
@@ -280,9 +284,13 @@ async function run(name, type) {
       await page.evaluate(() => { window.__scr().scrollTop = 0; });
       await until(page, (x) => x.list === 0, { still: true });
       const a = await rowPt(page, ids.filter((x) => x !== home)[3]);
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: a.x, y: a.y }] });
-      for (let i = 1; i <= 10; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: a.x, y: a.y - i * 25 }] }); await sleep(16); }
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      // A quick drag is speed by definition (a paged list reads it as a flick): the moves and
+      // the lift go out as one burst, in order, so a loaded machine's round trips cannot slow
+      // it into a look (paced 16 ms apart, it once arrived too slowly to be a flick: 0 -> 0).
+      const burst = [cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: a.x, y: a.y }] })];
+      for (let i = 1; i <= 10; i++) burst.push(cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: a.x, y: a.y - i * 25 }] }));
+      burst.push(cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }));
+      await Promise.all(burst);
       // The pan (or the page it turned) has landed: the list stands still.
       s = await until(page, (x) => x.list > 40, { still: true });
       const after = await scrollTop(page);
@@ -340,7 +348,7 @@ async function run(name, type) {
     // The strip's press shows the tab's hover at once (the preview's clock); the HOLD is the
     // grid's gesture turning into a scrub: wait for that, not a time.
     s = await until(page, (x) => x.stripPress === 'scrub' && x.tapped === idsT[0]);
-    check(`${L}: a hold on a recents tab shows its hover`, s.tapKey !== '' && s.tapped === idsT[0], JSON.stringify(s));
+    check(`${L}: a hold on a recents tab becomes a scrub and shows its hover`, s.stripPress === 'scrub' && s.tapKey !== '' && s.tapped === idsT[0], JSON.stringify(s) + HOLD_STUCK(s));
     let prevAll = true;
     let from = ps[0];
     for (const k of [1, 2]) {
@@ -375,11 +383,11 @@ async function run(name, type) {
     // while the press is still a press is read as a pan (tile-grid.js Gesture.move), which
     // is what the 0 -> 0 failure of item 258 was.
     const held = await until(page, (x) => x.stripPress === 'scrub');
+    check(`${L}: a hold near the strip's start becomes a scrub before the slide`, held.stripPress === 'scrub', JSON.stringify(held) + HOLD_STUCK(held));
     for (let i = 1; i <= 6; i++) { await page.evaluate(({ x, y }) => window.__move(x, y), { x: ps[1].x + ((rEdge - 4 - ps[1].x) * i) / 6, y: ps[1].y }); await sleep(30); }
     // The edge step turned a page, the scroll landed, and the tab under the finger is hovered.
     s = await until(page, (x) => x.strip > sl0 + 20 && x.tapKey !== '' && x.tapped !== idsT[1], { still: true });
     const sl1 = await page.evaluate(() => window.splitManager.toolbar.shadowRoot.querySelector('.tabs').scrollLeft);
-    if (held.stripPress !== 'scrub') console.log(`  (the strip's hold never fired: ${JSON.stringify(held)})`);
     check(`${L}: holding near the strip's end turns a page (${sl0} -> ${sl1}) and hovers tabs beyond`, sl1 > sl0 + 20 && s.tapKey !== '' && s.tapped !== idsT[1], JSON.stringify(s));
     await page.evaluate(({ x, y }) => window.__up(x, y), { x: rEdge - 4, y: ps[1].y });
     s = await until(page, (x) => !x.tapKey, { still: true });
