@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import {
   flowAxis, pageGrid, paginate, flatSections, pageTiles, pageOf, pageKeepingIn, liveIds,
   Gesture, EdgeStep, HOLD_MS, SLOP_PX, flickIntent, cursorMove, dotsModel, dotAt, wheelPan,
-  SURFACES, surfaceSettings, DOTS_BAND, HEADER_H, MIN_TILE_H, tileBox, pageAt, tileGrid,
+  SURFACES, surfaceSettings, DOTS_BAND, DOTS_COMPACT_BAND, DOTS_REACH, dotsCompact, HEADER_H, MIN_TILE_H, tileBox, pageAt, tileGrid,
   gridShape, listExtent, selectsOnTap, slideIntent, pageStep,
 } from '../resources/js/tile-grid.js';
 
@@ -75,7 +75,8 @@ test('pageGrid: y flow puts the dots beside the pages (the width loses the band)
   const x = pageGrid({ role: 'panel' }, POSES.propped);
   assert.equal(x.axis, 'x');
   assert.equal(x.pageW, 585);
-  assert.equal(x.pageH, 421 - DOTS_BAND);
+  // The propped panel half is a short box: the compact strip (item 260).
+  assert.equal(x.pageH, 421 - DOTS_COMPACT_BAND);
   const none = pageGrid({ role: 'panel', dots: false }, POSES.closed);
   assert.equal(none.pageW, 382);
 });
@@ -97,7 +98,7 @@ test('pageGrid { size: 6 } with Last used\'s 28 px strip reproduces its _measure
   for (const [name, b] of Object.entries(POSES)) {
     const w = b.width, h = b.height;
     const t = tileGrid(6, w - 16, h - 28 - 16, { gap: 8 });
-    const g = pageGrid({ flow: 'x', shape: { size: 6 }, dotsBand: 28 }, b);
+    const g = pageGrid({ flow: 'x', shape: { size: 6 }, dotsBand: 28, dotsCompact: false }, b);
     assert.deepEqual([g.cols, g.rows, g.tileW, g.tileH, g.pageW], [t.cols, t.rows, Math.floor(t.tileW), Math.floor(t.tileH), w], name);
   }
 });
@@ -449,8 +450,79 @@ test('pageGrid: dotsBandY narrows the band beside y pages only', () => {
   const y = pageGrid({ shape: 'adaptive', dotsBand: 36, dotsBandY: 22 }, { width: 382, height: 629, viewWidth: 382, viewHeight: 678 });
   assert.equal(y.axis, 'y');
   assert.equal(y.pageW, 360);
-  const x = pageGrid({ shape: 'adaptive', dotsBand: 36, dotsBandY: 22 }, { width: 678, height: 333, viewWidth: 678, viewHeight: 382 });
+  const x = pageGrid({ shape: 'adaptive', dotsBand: 36, dotsBandY: 22, dotsCompact: false }, { width: 678, height: 333, viewWidth: 678, viewHeight: 382 });
   assert.equal(x.pageH, 297);
+});
+
+// ---- the compact dots (item 260) --------------------------------------------
+
+test('compact dots: sizes (12–16 px band, a 30 px finger target with the reach)', () => {
+  assert.ok(DOTS_COMPACT_BAND >= 12 && DOTS_COMPACT_BAND <= 16, `${DOTS_COMPACT_BAND}`);
+  assert.equal(DOTS_BAND, 36, 'a roomy box keeps today\'s band');
+  assert.ok(DOTS_COMPACT_BAND + DOTS_REACH >= 30, 'the target stays a finger\'s');
+});
+
+test('compact dots: a short box (under 600 high, at least 320 wide) — the same rule as the head row', () => {
+  assert.equal(dotsCompact({}, POSES.propped), true, 'the propped panel half 585×421');
+  assert.equal(dotsCompact({}, POSES.closedLand), true, 'a phone on its side');
+  assert.equal(dotsCompact({}, POSES.closed), false, 'a phone upright: tall');
+  assert.equal(dotsCompact({}, POSES.desktop), false);
+  assert.equal(dotsCompact({}, POSES.desktopRegion), false);
+  assert.equal(dotsCompact({}, { width: 1400, height: 599 }), true, 'by the height');
+  assert.equal(dotsCompact({}, { width: 1400, height: 600 }), false, '600 itself is not short');
+  assert.equal(dotsCompact({}, { width: 319, height: 400 }), false, 'a sliver under 320 wide');
+  assert.equal(dotsCompact({}, { width: 320, height: 400 }), true);
+  assert.equal(dotsCompact({}, { width: 0, height: 0 }), false, 'not measured yet');
+});
+
+test('compact dots: the surface\'s box decides — the shape box (Exposé\'s overlay), a bar\'s window', () => {
+  // Exposé's grid container is short under a tall header, but the overlay is roomy.
+  assert.equal(dotsCompact({}, { width: 1280, height: 560, shapeBox: { width: 1280, height: 800 } }), false);
+  // The overlay in the propped panel half.
+  assert.equal(dotsCompact({}, { width: 585, height: 381, shapeBox: { width: 585, height: 421 } }), true);
+  // A bar is always thin: it reads the page's window.
+  assert.equal(dotsCompact({ role: 'bar' }, { width: 1200, height: 96, viewWidth: 1280, viewHeight: 800 }), false);
+  assert.equal(dotsCompact({ role: 'bar' }, { width: 800, height: 96, viewWidth: 844, viewHeight: 390 }), true);
+  // The Pinned grid / Last used panel (surfaceBox) over the container, and over a shape box.
+  assert.equal(dotsCompact({}, { width: 382, height: 560, surfaceBox: { width: 382, height: 678 } }), false, 'an upright phone\'s full-screen panel');
+  assert.equal(dotsCompact({}, { width: 585, height: 380, surfaceBox: { width: 585, height: 421 }, shapeBox: { width: 1400, height: 900 } }), true);
+  // Forced either way.
+  assert.equal(dotsCompact({ dotsCompact: false }, POSES.propped), false);
+  assert.equal(dotsCompact({ dotsCompact: true }, POSES.desktop), true);
+});
+
+test('compact dots: pageGrid gives the tiles the height, per surface', () => {
+  const PROPPED = { ...POSES.propped, shapeBox: { width: 585, height: 421 } };
+  for (const [kind, over, full] of [
+    ['expose', { dotsBandY: 22 }, DOTS_BAND], ['workQueue', { dotsBandY: 22 }, DOTS_BAND],
+    ['lastUsed', {}, DOTS_BAND], ['pinnedGrid', { dotsBand: 36, dotsBandY: 22 }, 36],
+  ]) {
+    const s = surfaceSettings(kind, over);
+    const box = kind === 'expose' || kind === 'workQueue' ? PROPPED : POSES.propped;
+    const small = pageGrid(s, box);
+    assert.equal(small.axis, 'x', kind);
+    assert.equal(small.dotsCompact, true, kind);
+    assert.equal(small.dotsBand, DOTS_COMPACT_BAND, kind);
+    assert.equal(small.pageH, 421 - DOTS_COMPACT_BAND, kind);
+    const roomy = pageGrid(s, POSES.desktop);
+    assert.equal(roomy.dotsCompact, false, kind);
+    assert.equal(roomy.dotsBand, full, `${kind}: a roomy box keeps today's band`);
+    const before = pageGrid({ ...s, dotsCompact: false }, box);
+    assert.equal(small.pageH - before.pageH, full - DOTS_COMPACT_BAND, `${kind}: the tiles' page gained the band's difference`);
+    assert.ok(small.tileH >= before.tileH, `${kind}: tiles no shorter (${small.tileH} vs ${before.tileH})`);
+  }
+  // Beside y pages in a short box: never wider than the surface's own narrow band.
+  const y = pageGrid(surfaceSettings('expose', { dotsBandY: 22, flow: 'y' }), { width: 400, height: 500 });
+  assert.equal(y.dotsBand, DOTS_COMPACT_BAND);
+  assert.equal(y.pageW, 400 - DOTS_COMPACT_BAND);
+  // The Pinned bar (20 px) in a short window: compact too; in a roomy one: its 20.
+  const bar = pageGrid(surfaceSettings('pinnedBar'), { width: 800, height: 96, viewWidth: 844, viewHeight: 390 });
+  assert.equal(bar.dotsBand, DOTS_COMPACT_BAND);
+  const barRoomy = pageGrid(surfaceSettings('pinnedBar'), { width: 1200, height: 96, viewWidth: 1280, viewHeight: 800 });
+  assert.equal(barRoomy.dotsBand, 20);
+  // No dots, no band, compact or not.
+  assert.equal(pageGrid({ dots: false }, POSES.propped).dotsBand, 0);
+  assert.equal(pageGrid({ dots: 'moving' }, POSES.propped).dotsCompact, false);
 });
 
 test('SURFACES: the plan\'s table with the user\'s answers', () => {
