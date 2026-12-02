@@ -32,7 +32,9 @@
 // message to the app. The container's frame comes from the app's view as before.
 //
 // TIMERS: one — the hold. A hold is time by definition and changes no choice (the plan's
-// trade-offs). The edge step is a state (tile-grid.js EdgeStep), a page settles on
+// trade-offs). The timer firing IS the hold (holdAt): WebKit runs a setTimeout(f, 300)
+// callback when performance.now() has advanced 299.99… ms, and a "not yet" there would
+// never be retried (item 259). The edge step is a state (tile-grid.js EdgeStep), a page settles on
 // `scrollend` or a requestAnimationFrame stillness check, never on a safety timer.
 // (preview-dismiss.js cancelTapTail keeps its own one-shot guard for the tap's tail.)
 //
@@ -99,6 +101,12 @@ export const TILE_GRID_CSS_TEXT = `
 
 const FIELD = /^(INPUT|TEXTAREA|SELECT)$/;
 const NAV_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End']);
+
+// The time a hold timer's callback hands Gesture.hold: its clock, but never short of the
+// hold time. The timer firing is the hold; browsers may run it a hair before their own
+// clock says holdMs passed (WebKit: 299.9999999999982 ms for 300), and Gesture.hold's "not
+// yet" would leave the press a press with nothing to retry it (item 259).
+export function holdAt(g, now) { return Math.max(now, g.t0 + g.holdMs); }
 
 export class TileGridView {
   // `env` (tests): { win, doc, now, raf, setTimeout, clearTimeout, cancelTapTail }.
@@ -634,7 +642,7 @@ export class TileGridView {
       g, pointerId: e.pointerId, id, ctl, over: '', lookId: '', x: e.clientX, y: e.clientY, paging: false, looked: false,
       timer: this.setTimer(() => {
         p.timer = null;
-        if (this._press === p && g.hold(this.now())) this._scrubStart();
+        if (this._press === p && g.hold(holdAt(g, this.now()))) this._scrubStart();
       }, g.holdMs),
       move: (ev) => { if (ev.pointerId === p.pointerId) this._onMove(ev); },
       up: (ev) => { if (ev.pointerId === p.pointerId) this._onUp(ev); },
@@ -1200,7 +1208,7 @@ export class TapItems {
     if (p.key && !p.control && this._tapMode(p.key) === 'select') {
       p.timer = this.setTimer(() => {
         p.timer = 0;
-        if (this._press !== p || !g.hold(this.now())) return;
+        if (this._press !== p || !g.hold(holdAt(g, this.now()))) return;
         const el = this.adapter.elementFor?.(p.key);
         if (!el) return;
         p.held = true;
@@ -1276,7 +1284,7 @@ export class TapItems {
       g, tile: true, pointerId: e.pointerId, key: hit.key, over: '', held: false, x: e.clientX, y: e.clientY,
       timer: this.setTimer(() => {
         p.timer = 0;
-        if (this._press === p && g.hold(this.now())) this._scrubTile();
+        if (this._press === p && g.hold(holdAt(g, this.now()))) this._scrubTile();
       }, g.holdMs),
       move: (ev) => { if (ev.pointerId === p.pointerId) this._move(ev); },
       up: (ev) => { if (ev.pointerId === p.pointerId) this._up(ev); },

@@ -804,3 +804,97 @@ test('TapItems (holdLift restore: the corner tiles): a press starts the look, a 
   down([tiles.a]); up(300);
   assert.deepEqual(log.slice(-2), [['pressing', false], ['cancel']], 'a tap lifted off every tile only ends the look');
 });
+
+// ---- item 259: the hold timer may fire early by the page's own clock ---------------
+// WebKit (iPhone Safari, the app's WKWebView) runs a setTimeout(f, 300) callback when
+// performance.now() has advanced 299.9999999999982 ms (item 258's probe: 5 of 60 early, its
+// clock coarsened to 1 ms). The timer firing IS the hold: Gesture.hold must not refuse it
+// as "not yet" (nothing would re-arm, the press stays a press, the slide reads as a pan).
+// Each binding's timer here runs its callback with now() a hair before t0 + holdMs.
+const EARLY = 0.0001;
+function fireEarly(timers, setNow) {
+  for (const t of timers) if (t.on) { t.on = false; setNow(t.at - EARLY); t.f(); }
+}
+
+test('item 259: TileGridView — a hold timer that fires early by the clock still holds (scrub, then the slide follows)', () => {
+  const h = harness();
+  const p0 = h.at('@0');
+  h.down(p0);
+  // The harness's clock is private: advance to just short of the hold, then fire.
+  h.advance(HOLD_MS - EARLY);
+  assert.equal(h.timers.filter((t) => t.on).length, 1, 'the hold timer is still pending');
+  for (const t of h.timers) if (t.on) { t.on = false; t.f(); }
+  assert.equal(h.host.classList.contains('tg-scrubbing'), true, 'the early timer is the hold: a scrub');
+  h.move(h.at('@1'));
+  const enters = h.log.filter((x) => x[0] === 'enter');
+  assert.deepEqual(enters.map((x) => x[1]), ['@0', '@0', '@1'], 'the slide is a scrub, not a pan');
+  h.up(h.at('@1'));
+  assert.equal(h.kinds().includes('select'), false);
+});
+
+test('item 259: TapItems (keep) — an early hold timer arms the item and its lift keeps it', async () => {
+  const { TapItems } = await import('../resources/js/tile-grid-view.js');
+  const win = new Listeners();
+  let now = 0;
+  const timers = [];
+  const log = [];
+  const els = { 'w\n1': { k: 'w\n1' } };
+  const root = new Listeners();
+  root.elementFromPoint = () => ({ k: 'w\n1', parentNode: null });
+  const t = new TapItems({
+    item: (path) => { const n = path.find((x) => x && els[x.k]); return n ? { key: n.k, el: els[n.k] } : null; },
+    control: () => false,
+    elementFor: (k) => els[k] || null,
+    selectsOnTap: () => true,
+    arm: (k) => log.push(['arm', k]),
+    confirm: (k) => log.push(['confirm', k]),
+    disarm: (k) => log.push(['disarm', k]),
+  }, {}, {
+    win, now: () => now,
+    setTimeout: (f, ms) => { const x = { f, at: now + ms, on: true }; timers.push(x); return x; },
+    clearTimeout: (x) => { if (x) x.on = false; },
+    cancelTapTail: () => log.push(['tail']),
+    spendTouch: () => {},
+  });
+  t.attach(root);
+  root.dispatch('pointerdown', { pointerType: 'touch', isPrimary: true, pointerId: 1, clientX: 10, clientY: 10, composedPath: () => [els['w\n1']] });
+  fireEarly(timers, (v) => { now = v; });
+  assert.deepEqual(log, [['arm', 'w\n1']], 'the early timer is the hold: armed');
+  now = HOLD_MS + 50;
+  win.dispatch('pointerup', { pointerId: 1, clientX: 10, clientY: 10 });
+  assert.equal(t.key, 'w\n1', 'a still hold keeps the hover');
+  assert.equal(log.some((x) => x[0] === 'confirm'), false, 'not read as a tap');
+});
+
+test('item 259: TapItems (restore: tiles) — an early hold timer scrubs', async () => {
+  const { TapItems } = await import('../resources/js/tile-grid-view.js');
+  const win = new Listeners();
+  let now = 0;
+  const timers = [];
+  const log = [];
+  const tiles = { a: { k: 'a' }, b: { k: 'b' } };
+  const root = new Listeners();
+  const t = new TapItems({
+    item: (path) => { const n = path.find((x) => x && tiles[x.k]); return n ? { key: n.k, el: n } : null; },
+    control: () => false,
+    tileAt: (x) => (x < 100 ? 'a' : x < 200 ? 'b' : ''),
+    preview: { enter: (k, how) => log.push(['enter', k, how.press ? 'press' : 'scrub']), leave: () => {}, cancel: () => log.push(['cancel']) },
+    select: (k) => log.push(['select', k]),
+    pressing: () => {},
+    over: () => {},
+  }, { holdLift: 'restore' }, {
+    win, now: () => now,
+    setTimeout: (f, ms) => { const x = { f, at: now + ms, on: true }; timers.push(x); return x; },
+    clearTimeout: (x) => { if (x) x.on = false; },
+    cancelTapTail: () => {},
+    spendTouch: () => {},
+  });
+  t.attach(root);
+  root.dispatch('pointerdown', { pointerType: 'touch', isPrimary: true, pointerId: 1, clientX: 50, clientY: 10, composedPath: () => [tiles.a] });
+  fireEarly(timers, (v) => { now = v; });
+  assert.equal(t.pressing?.scrubbing, true, 'the early timer is the hold: a scrub');
+  win.dispatch('pointermove', { pointerId: 1, clientX: 150, clientY: 10 });
+  win.dispatch('pointerup', { pointerId: 1, clientX: 150, clientY: 10 });
+  assert.equal(log.some((x) => x[0] === 'select'), false, 'the scrub selects nothing');
+  assert.deepEqual(log.filter((x) => x[0] === 'enter').map((x) => x[1]), ['a', 'a', 'b']);
+});
