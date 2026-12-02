@@ -242,6 +242,8 @@ export class TileGridView {
   // The pages snap (the recents strip) or flow freely (snap: false, item 252).
   get snaps() { return this.settings.pages !== false && this.settings.snap !== false; }
   get tiles() { return pageTiles(this.pages); }
+  // The header lifted off page `p` (settings.liftHead): { section, title, cont } or null.
+  pageHead(p = this.page) { return this.pages[p]?.head || null; }
 
   // Measure, paginate and draw. A re-grid keeps the tile first on the shown page in view.
   layout() {
@@ -258,8 +260,11 @@ export class TileGridView {
     // the container): no page breaks, no repeated headers, no dots.
     const flat = this.settings.pages === false;
     const flatAxis = flat ? flowAxis(s, box) : '';
-    const grid = pageGrid(s, flat ? { ...box, [flatAxis === 'x' ? 'width' : 'height']: 1e7 } : box);
-    const pages = paginate(sections, grid, { headerH: s.headerH });
+    // `liftHead` (item 249): the header opening a page goes to the surface's own header row
+    // (pageHead), so no band comes off the page; a section starting lower still draws one.
+    const lift = titled && this.settings.liftHead === true;
+    const grid = pageGrid(lift ? { ...s, headerH: 0 } : s, flat ? { ...box, [flatAxis === 'x' ? 'width' : 'height']: 1e7 } : box);
+    const pages = paginate(sections, grid, { headerH: s.headerH, liftHead: lift });
     if (flat) {
       let end = 0;
       for (const p of pages) for (const it of p.items) end = Math.max(end, flatAxis === 'x' ? it.x + it.width : it.y + it.height);

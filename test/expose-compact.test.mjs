@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   exposeCompact, exposeNonDefault, EXPOSE_DEFAULTS, COMPACT_BELOW_HEIGHT, COMPACT_BELOW_WIDTH,
+  exposeHeadRow, HEAD_ROW_BELOW_HEIGHT, HEAD_ROW_MIN_WIDTH,
 } from '../resources/js/expose-compact.js';
 
 test('thresholds: compact below 600 px high or 700 px wide', () => {
@@ -60,4 +61,16 @@ test('the dot: each option off its default is named, in a fixed order', () => {
 
 test('the dot compares exactly (a stored "3" is not the default 3)', () => {
   assert.deepEqual(exposeNonDefault({ grid: '3' }), ['grid']);
+});
+
+test('head row (item 249): a short compact box carries the session name; a tall or narrow one does not', () => {
+  assert.equal(HEAD_ROW_BELOW_HEIGHT, 600);
+  assert.equal(HEAD_ROW_MIN_WIDTH, 320);
+  assert.equal(exposeHeadRow({ compact: true, width: 520, height: 300 }), true, "a propped split's panel region (portrait)");
+  assert.equal(exposeHeadRow({ compact: true, width: 585, height: 421 }), true, "the fold's panel half");
+  assert.equal(exposeHeadRow({ compact: true, width: 800, height: 360 }), true, 'a phone on its side');
+  assert.equal(exposeHeadRow({ compact: true, width: 382, height: 678 }), false, 'a phone held upright has the room');
+  assert.equal(exposeHeadRow({ compact: true, width: 300, height: 400 }), false, 'too narrow: the field keeps its width');
+  assert.equal(exposeHeadRow({ compact: false, width: 900, height: 500 }), false, 'the full header is not touched');
+  assert.equal(exposeHeadRow({ compact: true, width: 0, height: 0 }), false, 'a box not measured yet does not count');
 });

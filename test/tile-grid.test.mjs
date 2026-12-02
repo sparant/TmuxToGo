@@ -188,6 +188,32 @@ test('paginate: an empty section is dropped; a header never ends a page alone', 
   assert.equal(pages[1].items[0].cont, false);
 });
 
+test('paginate liftHead (item 249): the header opening a page goes to page.head, taking no room', () => {
+  // Three rows fit with no band: 8 + 3 * 60 + 2 * 8 + 8.
+  const g = { ...GRID, headerH: 0, pageH: 16 + 3 * 60 + 2 * 8 };
+  const pages = paginate([{ key: 'main', title: 'main', items: ids(16) }], g, { headerH: 28, liftHead: true });
+  assert.equal(pages.length, 3);
+  for (const [i, p] of pages.entries()) {
+    assert.deepEqual(p.head, { section: 'main', title: 'main', cont: i > 0 }, `page ${i} carries its heading`);
+    assert.ok(p.items.every((it) => it.kind === 'tile'), 'no band drawn on the page');
+    assert.equal(p.items[0].y, 8, 'tiles start at the page top');
+  }
+  assert.deepEqual(pages.map((p) => p.items.length), [6, 6, 4]);
+  // Without the lift the same sections draw a band per page and keep page.head unset.
+  const plain = paginate([{ key: 'main', title: 'main', items: ids(4) }], { ...GRID, headerH: 28, pageH: 400 });
+  assert.equal(plain[0].head, undefined);
+  assert.equal(plain[0].items[0].kind, 'header');
+});
+
+test('paginate liftHead: a section starting lower on a page still draws its band there', () => {
+  const g = { ...GRID, headerH: 0, pageH: 400 };
+  const pages = paginate([{ key: 'a', title: 'a', items: ids(1, 'a') }, { key: 'b', title: 'b', items: ids(3, 'b') }], g, { headerH: 28, liftHead: true });
+  assert.equal(pages.length, 1);
+  assert.deepEqual(pages[0].head, { section: 'a', title: 'a', cont: false });
+  assert.deepEqual(pages[0].items.map((it) => it.kind + (it.kind === 'tile' ? it.col : '')), ['tile0', 'header', 'tile0', 'tile1', 'tile0']);
+  assert.equal(pages[0].items[1].section, 'b');
+});
+
 test('paginate: two short sections share a page, each with its own header, new row each', () => {
   const g = { ...GRID, headerH: 28, pageH: 400 };
   const pages = paginate([{ key: 'a', title: 'a', items: ids(1, 'a') }, { key: 'b', title: 'b', items: ids(3, 'b') }], g);

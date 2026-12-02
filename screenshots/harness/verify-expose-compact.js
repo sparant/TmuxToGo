@@ -252,7 +252,9 @@ async function fullHeaderView(page) {
 }
 const inside = (a, b) => !!a && !!b && a.x >= b.x - 1 && a.y >= b.y - 1 && a.r <= b.r + 1 && a.b <= b.b + 1;
 // Full screen adds the × (a panel region's Exposé stays, so it has none).
-const onlyFieldAndButton = (v) => JSON.stringify(v.headKids) === JSON.stringify(['filter-field', 'count', 'opts', ...(v.region ? [] : ['ex-close'])])
+// A short box's head row also carries the shown page's session name (item 249,
+// verify-expose-headrow.js): it is the tiles' heading, not an option.
+const onlyFieldAndButton = (v) => JSON.stringify(v.headKids.filter((k) => !/^page-head\b/.test(k))) === JSON.stringify(['filter-field', 'count', 'opts', ...(v.region ? [] : ['ex-close'])])
   && v.labels.length === 0 && !v.keyHint;
 const rowsFill = (v) => {
   // N equal rows (gap 8) fill the grid's height to within a few px; N is the layout's

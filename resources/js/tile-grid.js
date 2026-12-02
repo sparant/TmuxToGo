@@ -684,11 +684,16 @@ export function pageGrid(settings = {}, box = {}) {
 // its first row). Every page holds at least one row, so a box too small still makes
 // progress.
 //
-// Returns [{ index, items: [{ kind: 'header', section, title, cont, y, height }
+// `liftHead` (item 249, Exposé where its box is short): the header that OPENS a page is not
+// drawn in the page and takes none of its room; the page carries it as `head` ({ section,
+// title, cont }) for the surface to show in its own header row. A section that starts
+// lower on a page still draws its band there.
+//
+// Returns [{ index, head?, items: [{ kind: 'header', section, title, cont, y, height }
 //                         | { kind: 'tile', id, item, section, row, col, x, y, width, height, n }] }]
 // with x/y the cell's offset inside the page (the binding adds the page's own offset), and
 // `n` the tile's index in reading order over every page.
-export function paginate(sections, grid, { headerH } = {}) {
+export function paginate(sections, grid, { headerH, liftHead = false } = {}) {
   const list = (Array.isArray(sections) ? sections : []).filter((s) => s && Array.isArray(s.items) && s.items.length);
   const titled = list.some((s) => s.title != null && s.title !== '');
   const hH = headerH ?? (grid.headerH || (titled ? HEADER_H : 0));
@@ -712,6 +717,10 @@ export function paginate(sections, grid, { headerH } = {}) {
     const ids = s.items.map((it) => (typeof it === 'string' ? { id: it } : it));
     const rowsInSection = Math.ceil(ids.length / cols);
     const head = (cont) => {
+      if (liftHead && !page.items.length) {
+        page.head = { section: s.key ?? s.title, title: s.title, cont };
+        return;
+      }
       page.items.push({ kind: 'header', section: s.key ?? s.title, title: s.title, cont, y, height: hH });
       y += hH + gap;
     };
