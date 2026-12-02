@@ -132,10 +132,11 @@ async function until(page, pred, { still = false, timeout = 10000 } = {}) {
   }
 }
 const any = () => true;
-// A press still a press long after the hold time: the grid's hold timer fired and its
-// Gesture.hold(now) refused it (WebKit fires a timer before performance.now() reaches it), and
-// nothing re-arms it. Item 258's page finding; named in the failure so it is not read as a flake.
-const HOLD_STUCK = (s) => (s.stripPress === 'press' ? ' — PAGE BUG (item 258): the hold timer fired early and the press never became a scrub (tile-grid-view.js g.hold(this.now()))' : '');
+// A press still a press long after the hold time: the grid's hold timer did not turn it into
+// a scrub. Item 258 found it (Gesture.hold re-checked a second clock that WebKit's early timer
+// had not reached); item 259 made the timer's firing the hold, guarded by the press's state
+// (tile-grid-view.js bindHold). Named in the failure so it is never read as a flake.
+const HOLD_STUCK = (s) => (s.stripPress === 'press' ? ' — PAGE BUG (items 258/259): the hold timer fired and the press never became a scrub (tile-grid-view.js bindHold / Gesture.hold)' : '');
 const rowPt = (page, id) => page.evaluate((id) => {
   const el = window.splitManager.sidebar.shadowRoot.querySelector(`.window-tab[data-win="${id}"]`);
   if (!el) return null;

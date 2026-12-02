@@ -275,9 +275,23 @@ test('Gesture: one hold time (300 ms) and slop', () => {
   assert.equal(SLOP_PX, 10);
   const g = new Gesture();
   g.down(0, 0, 0);
-  assert.equal(g.hold(299), false);
-  assert.equal(g.hold(300), true);
+  assert.equal(g.hold(), true, 'the timer firing is the hold: no clock re-check (item 259)');
   assert.equal(g.scrubbing, true);
+});
+
+test('Gesture.hold (item 259): only a press still pressed becomes a scrub', () => {
+  const lifted = new Gesture(); lifted.down(0, 0, 0); lifted.lift('', 10);
+  assert.equal(lifted.hold(), false, 'after the lift');
+  const panned = new Gesture({ axis: 'y' }); panned.down(0, 0, 0); panned.move(0, 40, 50);
+  assert.equal(panned.state, 'panning');
+  assert.equal(panned.hold(), false, 'after a pan');
+  const slid = new Gesture(); slid.down(0, 0, 0); slid.move(40, 0, 50);
+  assert.equal(slid.scrubbing, true);
+  assert.equal(slid.held, false);
+  assert.equal(slid.hold(), false, 'a slide already scrubs: the hold adds nothing');
+  assert.equal(slid.held, false);
+  const ended = new Gesture(); ended.down(0, 0, 0); ended.end();
+  assert.equal(ended.hold(), false, 'after a cancel');
 });
 
 test('Gesture tap modes: select, arm-confirm, select-or-arm per item', () => {
@@ -309,20 +323,20 @@ test('Gesture tap modes: select, arm-confirm, select-or-arm per item', () => {
 
 test('Gesture still hold then lift: tiles end the look (restore), lists keep it (Q3)', () => {
   const tiles = new Gesture({ holdLift: 'restore' });
-  tiles.down(0, 0, 0); tiles.hold(300);
+  tiles.down(0, 0, 0); tiles.hold();
   assert.deepEqual(tiles.lift('@1', 400), { kind: 'restore' });
   const list = new Gesture({ holdLift: 'keep', tap: 'select-or-arm', selectsOnTap });
-  list.down(0, 0, 0); list.hold(300);
+  list.down(0, 0, 0); list.hold();
   assert.deepEqual(list.lift('w\n@1', 400), { kind: 'keep', id: 'w\n@1' });
   assert.equal(list.armed, 'w\n@1');
   // The next tap: on it selects; elsewhere disarms.
   list.down(0, 0, 500);
   assert.deepEqual(list.lift('w\n@1', 510), { kind: 'select', id: 'w\n@1' });
-  list.down(0, 0, 600); list.hold(900); list.lift('w\n@2', 950);
+  list.down(0, 0, 600); list.hold(); list.lift('w\n@2', 950);
   list.down(0, 0, 1000);
   assert.deepEqual(list.lift('', 1010), { kind: 'disarm' });
   // A hold that then slid is a scrub: its lift restores on lists too.
-  list.down(0, 0, 2000); list.hold(2300); list.move(0, 80);
+  list.down(0, 0, 2000); list.hold(); list.move(0, 80);
   assert.deepEqual(list.lift('w\n@3', 2400), { kind: 'restore' });
   // The lift rule switch.
   const sel = new Gesture({ liftSelects: true });
@@ -364,7 +378,7 @@ const BOX = { lo: 0, hi: 400, scroll: 400, scrollMax: 1200, tileSize: 400, snaps
 for (const axis of ['x', 'y']) {
   test(`Gesture edge (${axis}): one page per zone entry, none at the end, re-entry steps again`, () => {
     const g = new Gesture({ axis });
-    g.down(200, 200, 0); g.hold(300);
+    g.down(200, 200, 0); g.hold();
     assert.equal(g.edge(200, BOX), null);
     assert.deepEqual(g.edge(395, BOX), { kind: 'page', dir: 1, by: 400 });
     assert.equal(g.edge(398, BOX), null, 'still in the zone: no repeat, no timer');

@@ -32,9 +32,9 @@
 // message to the app. The container's frame comes from the app's view as before.
 //
 // TIMERS: one — the hold. A hold is time by definition and changes no choice (the plan's
-// trade-offs). The timer firing IS the hold (holdAt): WebKit runs a setTimeout(f, 300)
-// callback when performance.now() has advanced 299.99… ms, and a "not yet" there would
-// never be retried (item 259). The edge step is a state (tile-grid.js EdgeStep), a page settles on
+// trade-offs). The timer firing IS the hold, decided by state alone (bindHold, item 259):
+// no second clock reading second-guesses it (WebKit runs a setTimeout(f, 300) callback when
+// its performance.now() says 299.99… ms); a stale timer is stopped by the press's state. The edge step is a state (tile-grid.js EdgeStep), a page settles on
 // `scrollend` or a requestAnimationFrame stillness check, never on a safety timer.
 // (preview-dismiss.js cancelTapTail keeps its own one-shot guard for the tap's tail.)
 //
@@ -102,11 +102,27 @@ export const TILE_GRID_CSS_TEXT = `
 const FIELD = /^(INPUT|TEXTAREA|SELECT)$/;
 const NAV_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End']);
 
-// The time a hold timer's callback hands Gesture.hold: its clock, but never short of the
-// hold time. The timer firing is the hold; browsers may run it a hair before their own
-// clock says holdMs passed (WebKit: 299.9999999999982 ms for 300), and Gesture.hold's "not
-// yet" would leave the press a press with nothing to retry it (item 259).
-export function holdAt(g, now) { return Math.max(now, g.t0 + g.holdMs); }
+// The hold timer of press `p` (item 259). Its firing is the hold: one signal, no clock read
+// against it. What it must never do is act for a press that is over, so state decides, not
+// time: each press gets a sequence number, the callback acts only while `owner._press` is
+// still that press, with that number, still 'pressed' (not lifted, cancelled, scrubbing or
+// panning); and the binding clears the timer at the lift, a cancel, a move past the slop and
+// the next press (clearHold). `fire()` runs when the hold turned the press into a scrub.
+export function bindHold(owner, p, fire) {
+  const seq = p.seq = (owner._pressSeq = (owner._pressSeq || 0) + 1);
+  p.timer = owner.setTimer(() => {
+    p.timer = 0;
+    const live = owner._press;
+    if (live !== p || live.seq !== seq || p.g.state !== 'pressed') return;
+    if (p.g.hold()) fire();
+  }, p.g.holdMs);
+}
+
+// Stop press `p`'s hold timer (the lift, a cancel, a move past the slop, the next press).
+export function clearHold(owner, p) {
+  if (p?.timer) owner.clearTimer(p.timer);
+  if (p) p.timer = 0;
+}
 
 export class TileGridView {
   // `env` (tests): { win, doc, now, raf, setTimeout, clearTimeout, cancelTapTail }.
@@ -640,15 +656,13 @@ export class TileGridView {
     g.down(e.clientX, e.clientY, this.now());
     const p = {
       g, pointerId: e.pointerId, id, ctl, over: '', lookId: '', x: e.clientX, y: e.clientY, paging: false, looked: false,
-      timer: this.setTimer(() => {
-        p.timer = null;
-        if (this._press === p && g.hold(holdAt(g, this.now()))) this._scrubStart();
-      }, g.holdMs),
+      seq: 0, timer: 0,
       move: (ev) => { if (ev.pointerId === p.pointerId) this._onMove(ev); },
       up: (ev) => { if (ev.pointerId === p.pointerId) this._onUp(ev); },
       cancel: (ev) => { if (ev.pointerId === p.pointerId) this._onCancel(); },
     };
     this._press = p;
+    bindHold(this, p, () => this._scrubStart());
     this.win.addEventListener('pointermove', p.move, true);
     this.win.addEventListener('pointerup', p.up, true);
     this.win.addEventListener('pointercancel', p.cancel, true);
@@ -664,6 +678,7 @@ export class TileGridView {
     if (!p) return;
     p.x = e.clientX; p.y = e.clientY;
     const started = p.g.move(e.clientX, e.clientY, this.now());
+    if (p.g.moved) clearHold(this, p);      // past the slop: no hold for this press
     if (p.g.state === 'panning') {          // a scroll: the browser has it
       const looked = p.looked;
       this._endPress();
@@ -825,7 +840,7 @@ export class TileGridView {
     const p = this._press;
     if (!p) return;
     this._press = null;
-    if (p.timer) this.clearTimer(p.timer);
+    clearHold(this, p);
     if (p.g.state !== 'idle') p.g.end();
     this.win.removeEventListener('pointermove', p.move, true);
     this.win.removeEventListener('pointerup', p.up, true);
@@ -1199,23 +1214,21 @@ export class TapItems {
     g.down(e.clientX, e.clientY, this.now());
     const p = {
       g, pointerId: e.pointerId, key: hit?.key || '', control: !!this.adapter.control?.(path), held: false, scrubbed: false,
-      timer: 0,
+      seq: 0, timer: 0,
       move: (ev) => { if (ev.pointerId === p.pointerId) this._move(ev); },
       up: (ev) => { if (ev.pointerId === p.pointerId) this._up(ev); },
       cancel: (ev) => { if (ev.pointerId === p.pointerId) { const s = p.scrubbed; this._end(); if (s) this.disarm(); } },
     };
+    this._press = p;
     // A hold arms a select-on-tap item (its hover); the rest arm on a tap.
     if (p.key && !p.control && this._tapMode(p.key) === 'select') {
-      p.timer = this.setTimer(() => {
-        p.timer = 0;
-        if (this._press !== p || !g.hold(holdAt(g, this.now()))) return;
+      bindHold(this, p, () => {
         const el = this.adapter.elementFor?.(p.key);
         if (!el) return;
         p.held = true;
         this.arm(p.key, el);
-      }, g.holdMs);
+      });
     }
-    this._press = p;
     this.win.addEventListener('pointermove', p.move, true);
     this.win.addEventListener('pointerup', p.up, true);
     this.win.addEventListener('pointercancel', p.cancel, true);
@@ -1282,15 +1295,13 @@ export class TapItems {
     g.down(e.clientX, e.clientY, this.now());
     const p = {
       g, tile: true, pointerId: e.pointerId, key: hit.key, over: '', held: false, x: e.clientX, y: e.clientY,
-      timer: this.setTimer(() => {
-        p.timer = 0;
-        if (this._press === p && g.hold(holdAt(g, this.now()))) this._scrubTile();
-      }, g.holdMs),
+      seq: 0, timer: 0,
       move: (ev) => { if (ev.pointerId === p.pointerId) this._move(ev); },
       up: (ev) => { if (ev.pointerId === p.pointerId) this._up(ev); },
       cancel: (ev) => { if (ev.pointerId === p.pointerId) { this._end(); this.adapter.preview?.cancel?.(); } },
     };
     this._press = p;
+    bindHold(this, p, () => this._scrubTile());
     this.adapter.pressing?.(true);
     this.win.addEventListener('pointermove', p.move, true);
     this.win.addEventListener('pointerup', p.up, true);
@@ -1303,6 +1314,7 @@ export class TapItems {
     const p = this._press;
     p.x = e.clientX; p.y = e.clientY;
     const started = p.g.move(e.clientX, e.clientY, this.now());
+    if (p.g.moved) clearHold(this, p);      // past the slop: no hold for this press
     if (p.g.state === 'panning') { this._end(); this.adapter.preview?.leave?.(); return; }
     if (started) this._scrubTile();
     else if (p.g.scrubbing) this._overTile(this.adapter.tileAt?.(p.x, p.y) || '');
@@ -1342,7 +1354,7 @@ export class TapItems {
     if (!p) return;
     this._press = null;
     if (p.tile) { p.g.end(); if (p.over) this.adapter.over?.(''); this.adapter.pressing?.(false); }
-    if (p.timer) this.clearTimer(p.timer);
+    clearHold(this, p);
     this.win.removeEventListener('pointermove', p.move, true);
     this.win.removeEventListener('pointerup', p.up, true);
     this.win.removeEventListener('pointercancel', p.cancel, true);

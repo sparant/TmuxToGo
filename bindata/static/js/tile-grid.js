@@ -173,7 +173,7 @@ export function slideIntent({ dx = 0, dy = 0, ms = 0 }) {
 //   liftSelects         the lift rule (LIFT_SELECTS);
 //   flick               a fast slide along flowAxis turns a page (Q6).
 //
-// The binding calls down() / move() / hold() (when its one timer fires) / lift(), and
+// The binding calls down() / move() / hold() (when its one timer fires: the hold, item 259) / lift(), and
 // edge() on every scrubbing move. Nothing here waits.
 export class Gesture {
   constructor({
@@ -235,9 +235,16 @@ export class Gesture {
     return true;
   }
 
-  // The hold timer fired at time t. Returns true when it turned the press into a scrub.
-  hold(t) {
-    if (this.state !== 'pressed' || t - this.t0 < this.holdMs) return false;
+  // The binding's hold timer fired for this press: that firing IS the hold, the one signal
+  // that holdMs passed. No second clock reading decides it (item 259: WebKit runs a
+  // setTimeout(f, 300) callback when its own performance.now() says 299.99… ms, and a
+  // re-check against that clock dropped about one hold in twelve on the iPhone). A stale
+  // timer is the binding's to stop, by state: it clears the timer at the lift, a cancel, a
+  // move past the slop and the next press, and fires it only for the same live press
+  // (bindHold in tile-grid-view.js). Here: only a press still 'pressed' becomes a scrub.
+  // Returns true when it turned the press into a scrub.
+  hold() {
+    if (this.state !== 'pressed') return false;
     this.state = 'scrubbing';
     this.held = true;
     return true;

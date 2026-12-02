@@ -110,9 +110,15 @@ export class TapArm {
    * @param {(key: string) => Element|null} o.elementFor  the item's element now (after a re-render)
    * @param {(key: string) => boolean} [o.selectOnTap]  items for which a tap selects at once and
    *   the arm (hover) is a touch-and-hold instead (tap-hover.js selectTapAction)
+   * @param {{setTimeout?, clearTimeout?, now?}} [o.env]  the hold timer and the clock (tests)
    */
   constructor(o) {
     this.o = o;
+    const env = o.env || {};
+    this._setTimer = env.setTimeout || ((f, ms) => setTimeout(f, ms));
+    this._clearTimer = env.clearTimeout || ((t) => clearTimeout(t));
+    this._now = env.now || (() => performance.now());
+    this._seq = 0;                 // press sequence: the hold timer acts only for its own press
     this.key = '';
     this._touch = null;
     this._downAt = -Infinity;
@@ -121,15 +127,15 @@ export class TapArm {
     this._onMove = (e) => this._move(e);
     this._onEnd = (e) => this._end(e);
     this._onCancelTouch = () => {
-      clearTimeout(this._touch?.timer);
+      this._clearHold(this._touch);
       const scrubbed = this._touch?.scrubbed;
       this._touch = null;
       if (scrubbed) this.disarm();
     };
-    this._onDown = (e) => { if (e.pointerType === 'touch') this._downAt = performance.now(); };
+    this._onDown = (e) => { if (e.pointerType === 'touch') this._downAt = this._now(); };
     this._onOutside = (e) => this._outside(e);
     // A long press may raise the system menu: not on an item a hold arms.
-    this._onCtx = (e) => { if (performance.now() - this._downAt < 1500 && this.o.item(e.composedPath?.() || [])) e.preventDefault(); };
+    this._onCtx = (e) => { if (this._now() - this._downAt < 1500 && this.o.item(e.composedPath?.() || [])) e.preventDefault(); };
     this._onKey = (e) => {
       if (e.key !== 'Escape' || !this.key) return;
       this.disarm();
@@ -197,28 +203,40 @@ export class TapArm {
 
   _start(e) {
     if (e.touches.length !== 1) {
-      if (this._touch) this._touch.fingers = Math.max(this._touch.fingers, e.touches.length);
+      // A second finger: a pinch, never a hold.
+      if (this._touch) { this._touch.fingers = Math.max(this._touch.fingers, e.touches.length); this._clearHold(this._touch); }
       return;
     }
+    this._clearHold(this._touch);  // a new press: the previous one's timer goes
     const t = e.touches[0];
     const path = e.composedPath?.() || [];
     const hit = this.o.item(path);
     this._touch = {
-      x: t.clientX, y: t.clientY, dx: 0, dy: 0, fingers: 1, at: performance.now(),
-      key: hit?.key || '', control: this.o.control(path), held: false, timer: 0,
+      x: t.clientX, y: t.clientY, dx: 0, dy: 0, fingers: 1, at: this._now(),
+      key: hit?.key || '', control: this.o.control(path), held: false, timer: 0, seq: ++this._seq,
     };
     const s = this._touch;
     if (s.key && !s.control && this.o.selectOnTap?.(s.key)) {
-      s.timer = setTimeout(() => this._hold(s), HOLD_MS);
+      const seq = s.seq;
+      s.timer = this._setTimer(() => this._hold(s, seq), HOLD_MS);
     }
   }
 
-  // A still finger has stayed down for HOLD_MS on a select-on-tap item: arm it (its
-  // hover), and let the lift do nothing else.
-  _hold(s) {
+  _clearHold(s) {
+    if (s?.timer) this._clearTimer(s.timer);
+    if (s) s.timer = 0;
+  }
+
+  // The hold timer fired: a still finger has stayed down for HOLD_MS on a select-on-tap
+  // item. The firing IS the hold (item 259: no clock reading second-guesses it); state
+  // decides whether it still applies: the same live press (its sequence number), one finger,
+  // within the slop, not held yet. The timer is also cleared at the lift, a cancel, a move
+  // past the slop, a second finger and the next press. Arm it (its hover), and let the lift
+  // do nothing else.
+  _hold(s, seq) {
     s.timer = 0;
-    if (this._touch !== s) return;
-    if (classifyPress({ dx: s.dx, dy: s.dy, ms: HOLD_MS, fingers: s.fingers }) !== 'hold') return;
+    if (this._touch !== s || s.seq !== seq || s.held) return;
+    if (s.fingers !== 1 || s.dx > TAP_SLOP_PX || s.dy > TAP_SLOP_PX) return;
     const el = this.o.elementFor(s.key);
     if (!el) return;
     s.held = true;
@@ -273,14 +291,14 @@ export class TapArm {
       this._edgeScroll(s);
       return;
     }
-    if (s.timer && (s.dx > TAP_SLOP_PX || s.dy > TAP_SLOP_PX || s.fingers > 1)) { clearTimeout(s.timer); s.timer = 0; }
+    if (s.timer && (s.dx > TAP_SLOP_PX || s.dy > TAP_SLOP_PX || s.fingers > 1)) this._clearHold(s);
   }
 
   _end(e) {
     const s = this._touch;
     if (!s || e.touches.length) return;
     this._touch = null;
-    clearTimeout(s.timer);
+    this._clearHold(s);
     // The lift of a hold: the item is armed, and the lift does nothing else. The lift
     // of a scrub also lets the preview go.
     if (s.held) { if (e.cancelable) e.preventDefault(); if (s.scrubbed) this.disarm(); return; }
@@ -290,14 +308,10 @@ export class TapArm {
       s.dy = Math.max(s.dy, Math.abs(t.clientY - s.y));
     }
     const select = !!(s.key && this.o.selectOnTap?.(s.key));
-    const press = classifyPress({ dx: s.dx, dy: s.dy, ms: performance.now() - s.at, fingers: s.fingers });
-    if (select && press === 'hold' && !s.control) {
-      // A hold whose timer was late is the hover all the same.
-      const el = this.o.elementFor(s.key);
-      if (el) { if (e.cancelable) e.preventDefault(); this.arm(s.key, el); }
-      return;
-    }
-    if (select ? press !== 'tap' : !isTap({ dx: s.dx, dy: s.dy, ms: performance.now() - s.at, fingers: s.fingers })) return;
+    // A select-on-tap item's hold is its timer's firing (s.held, above), never this lift's
+    // clock (item 259: one signal): lifted before the timer fired, a still press is a tap.
+    const press = classifyPress({ dx: s.dx, dy: s.dy, ms: 0, fingers: s.fingers });
+    if (select ? press !== 'tap' : !isTap({ dx: s.dx, dy: s.dy, ms: this._now() - s.at, fingers: s.fingers })) return;
     // A press something else already spent (an open menu closing on it) is not ours.
     if (!(this._downAt >= s.at - 300)) return;
     if (s.control) {

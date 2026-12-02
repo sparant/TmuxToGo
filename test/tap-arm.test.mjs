@@ -204,3 +204,92 @@ test('listEdgeStep: one step per entry into an end zone, the visible box less a 
   const e2 = new EdgeStep();
   assert.equal(listEdgeStep(e2, 495, { ...box, scrollTop: 1000 }), null, 'no step at the end');
 });
+
+// ---- item 259: the hold timer's firing is the hold; state, not time, stops a stale one ----
+// WebKit runs a setTimeout(f, 450) callback when its performance.now() may still read a hair
+// under 450 ms. The firing is the one signal: no clock decides a hold, neither in the
+// callback nor at the lift. A timer of a lifted, cancelled or previous press, or of a press
+// that moved past the slop or got a second finger, never arms.
+function fakeEnv() {
+  let now = 0;
+  const timers = [];
+  return {
+    timers,
+    setNow: (v) => { now = v; },
+    env: {
+      now: () => now,
+      setTimeout: (f, ms) => { const t = { f, at: now + ms, on: true }; timers.push(t); return t; },
+      clearTimeout: (t) => { if (t) t.on = false; },
+    },
+  };
+}
+const liveT = (timers) => timers.filter((t) => t.on);
+const fireT = (t) => { t.on = false; t.f(); };   // runs even a cleared one (already queued)
+const endEv = (y = 10) => ({ touches: [], changedTouches: [{ clientX: 10, clientY: y }], cancelable: true, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } });
+
+test('item 259: an early-firing hold timer arms (the clock is not asked)', () => {
+  const f = fakeEnv();
+  const { arm, handlers, els, log } = setup({ ...selA, env: f.env });
+  handlers.pointerdown({ pointerType: 'touch' });
+  handlers.touchstart({ touches: [{ clientX: 10, clientY: 10 }], composedPath: () => ['a'] });
+  f.setNow(449.9999999999982);
+  fireT(liveT(f.timers)[0]);
+  assert.equal(arm.key, 'a', 'the timer firing is the hold');
+  f.setNow(500);
+  const ev = endEv();
+  handlers.touchend(ev);
+  assert.equal(ev.defaultPrevented, true);
+  assert.equal(els.a.clicks, 0);
+  assert.deepEqual(log, ['arm a']);
+});
+
+test('item 259: lifted before the timer fired, a still press is a tap, however long the clock says', () => {
+  const f = fakeEnv();
+  const { arm, handlers, els } = setup({ ...selA, env: f.env });
+  handlers.pointerdown({ pointerType: 'touch' });
+  handlers.touchstart({ touches: [{ clientX: 10, clientY: 10 }], composedPath: () => ['a'] });
+  f.setNow(520);                     // the clock is past the hold time, the timer has not run
+  handlers.touchend(endEv());
+  assert.equal(arm.key, '', 'no hold without the timer');
+  assert.equal(els.a.clicks, 1, 'a tap selects');
+  assert.equal(liveT(f.timers).length, 0, 'the lift cleared the timer');
+});
+
+test('item 259: stale hold timers (lifted, cancelled, previous press, moved, two fingers) never arm', () => {
+  const f = fakeEnv();
+  const { arm, handlers, log } = setup({ ...selA, env: f.env });
+  const start = (k = 'a') => { handlers.pointerdown({ pointerType: 'touch' }); handlers.touchstart({ touches: [{ clientX: 10, clientY: 10 }], composedPath: () => [k] }); return liveT(f.timers)[0]; };
+  // Lifted.
+  let t = start(); handlers.touchend(endEv());
+  assert.equal(t.on, false, 'the lift clears it');
+  log.length = 0; fireT(t);
+  assert.equal(arm.key, ''); assert.deepEqual(log, [], 'lifted: nothing');
+  // Cancelled.
+  t = start(); handlers.touchcancel();
+  assert.equal(t.on, false, 'the cancel clears it');
+  fireT(t);
+  assert.equal(arm.key, '', 'cancelled: nothing');
+  // Previous press (a new touchstart without its end, as after a lost touchend).
+  t = start('a');
+  const t2 = start('b');
+  assert.equal(t.on, false, 'the next press clears it');
+  fireT(t);
+  assert.equal(arm.key, '', 'the old timer does not arm');
+  assert.equal(t2, undefined, 'b is not select-on-tap: no timer of its own');
+  handlers.touchend(endEv());
+  assert.equal(arm.key, 'b', 'b\'s own tap arms b (arm-confirm), as before');
+  arm.disarm();
+  // Moved past the slop.
+  t = start();
+  handlers.touchmove({ touches: [{ clientX: 10, clientY: 40 }] });
+  assert.equal(t.on, false, 'the move past the slop clears it');
+  fireT(t);
+  assert.equal(arm.key, '', 'moved: nothing');
+  handlers.touchend(endEv(40));
+  // A second finger.
+  t = start();
+  handlers.touchstart({ touches: [{ clientX: 10, clientY: 10 }, { clientX: 60, clientY: 10 }], composedPath: () => ['a'] });
+  assert.equal(t.on, false, 'a second finger clears it');
+  fireT(t);
+  assert.equal(arm.key, '', 'pinch: nothing');
+});

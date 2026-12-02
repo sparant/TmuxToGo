@@ -805,40 +805,89 @@ test('TapItems (holdLift restore: the corner tiles): a press starts the look, a 
   assert.deepEqual(log.slice(-2), [['pressing', false], ['cancel']], 'a tap lifted off every tile only ends the look');
 });
 
-// ---- item 259: the hold timer may fire early by the page's own clock ---------------
-// WebKit (iPhone Safari, the app's WKWebView) runs a setTimeout(f, 300) callback when
-// performance.now() has advanced 299.9999999999982 ms (item 258's probe: 5 of 60 early, its
-// clock coarsened to 1 ms). The timer firing IS the hold: Gesture.hold must not refuse it
-// as "not yet" (nothing would re-arm, the press stays a press, the slide reads as a pan).
-// Each binding's timer here runs its callback with now() a hair before t0 + holdMs.
+// ---- item 259: the hold timer's firing is the hold; state, not time, stops a stale one ----
+// WebKit (iPhone Safari, the app's WKWebView) runs a setTimeout(f, 300) callback when its
+// performance.now() has advanced 299.9999999999982 ms (item 258's probe: 5 of 60 early). The
+// firing is the one signal: no clock reading may refuse it. What a hold must never do is act
+// for a press that is over: a timer of a lifted, cancelled or previous press, or of a press
+// that moved past the slop, is stopped by state (bindHold / clearHold).
 const EARLY = 0.0001;
-function fireEarly(timers, setNow) {
-  for (const t of timers) if (t.on) { t.on = false; setNow(t.at - EARLY); t.f(); }
-}
+// Run timer `t`'s callback even when it was cleared (a callback already queued when the press
+// ended still runs once): the guard must be state, not the clear alone.
+const fire = (t) => { t.on = false; t.f(); };
+const live = (timers) => timers.filter((t) => t.on);
 
 test('item 259: TileGridView — a hold timer that fires early by the clock still holds (scrub, then the slide follows)', () => {
   const h = harness();
-  const p0 = h.at('@0');
-  h.down(p0);
-  // The harness's clock is private: advance to just short of the hold, then fire.
+  h.down(h.at('@0'));
   h.advance(HOLD_MS - EARLY);
-  assert.equal(h.timers.filter((t) => t.on).length, 1, 'the hold timer is still pending');
-  for (const t of h.timers) if (t.on) { t.on = false; t.f(); }
+  assert.equal(live(h.timers).length, 1, 'the hold timer is still pending');
+  fire(live(h.timers)[0]);
   assert.equal(h.host.classList.contains('tg-scrubbing'), true, 'the early timer is the hold: a scrub');
   h.move(h.at('@1'));
-  const enters = h.log.filter((x) => x[0] === 'enter');
-  assert.deepEqual(enters.map((x) => x[1]), ['@0', '@0', '@1'], 'the slide is a scrub, not a pan');
+  assert.deepEqual(h.log.filter((x) => x[0] === 'enter').map((x) => x[1]), ['@0', '@0', '@1'], 'the slide is a scrub, not a pan');
   h.up(h.at('@1'));
   assert.equal(h.kinds().includes('select'), false);
 });
 
-test('item 259: TapItems (keep) — an early hold timer arms the item and its lift keeps it', async () => {
-  const { TapItems } = await import('../resources/js/tile-grid-view.js');
+test('item 259: TileGridView — a timer of a lifted, cancelled or previous press never holds', () => {
+  const h = harness();
+  const p0 = h.at('@0'), p1 = h.at('@1');
+  // Lifted (a tap): its timer is cleared, and run anyway it does nothing.
+  h.down(p0);
+  const tapT = live(h.timers)[0];
+  h.up(p0);
+  assert.equal(tapT.on, false, 'the lift clears the timer');
+  const n = h.log.length;
+  fire(tapT);
+  assert.equal(h.host.classList.contains('tg-scrubbing'), false);
+  assert.deepEqual(h.log.slice(n), [], 'nothing after the lift');
+  // Cancelled.
+  h.down(p0);
+  const cT = live(h.timers)[0];
+  h.win.dispatch('pointercancel', { pointerId: 1, pointerType: 'touch' });
+  assert.equal(cT.on, false, 'the cancel clears the timer');
+  const m = h.log.length;
+  fire(cT);
+  assert.deepEqual(h.log.slice(m), [], 'nothing after the cancel');
+  // Previous press: the next press clears it; run anyway it does not hold the new press.
+  h.down(p0);
+  const oldT = live(h.timers)[0];
+  h.down(p1);                         // a new press (its own pointerdown) before the old timer
+  assert.equal(oldT.on, false, 'the next press clears the previous timer');
+  const newT = live(h.timers)[0];
+  fire(oldT);
+  assert.equal(h.host.classList.contains('tg-scrubbing'), false, 'the old timer does not hold the new press');
+  assert.equal(h.v._press.g.state, 'pressed');
+  fire(newT);
+  assert.equal(h.host.classList.contains('tg-scrubbing'), true, 'the new press\'s own timer holds it');
+});
+
+test('item 259: TileGridView — a move past the slop before the timer cancels it', () => {
+  const h = harness();
+  const p0 = h.at('@0');
+  h.down(p0);
+  const t = live(h.timers)[0];
+  h.move({ x: p0.x + 30, y: p0.y });  // across the pan axis: a slide-scrub, not a hold
+  assert.equal(t.on, false, 'the move past the slop cleared the timer');
+  assert.equal(h.v._press.g.held, false);
+  fire(t);
+  assert.equal(h.v._press.g.held, false, 'run anyway, the timer adds no hold');
+  h.up({ x: p0.x + 30, y: p0.y });
+  // Along the pan axis: a pan, and the press ends with its timer.
+  h.down(p0);
+  const t2 = live(h.timers)[0];
+  h.move({ x: p0.x, y: p0.y + 30 });
+  assert.equal(t2.on, false);
+  assert.equal(h.v._press, null, 'a pan ends the press');
+});
+
+function tapItemsKeep(TapItems) {
   const win = new Listeners();
   let now = 0;
   const timers = [];
   const log = [];
-  const els = { 'w\n1': { k: 'w\n1' } };
+  const els = { 'w\n1': { k: 'w\n1' }, 'w\n2': { k: 'w\n2' } };
   const root = new Listeners();
   root.elementFromPoint = () => ({ k: 'w\n1', parentNode: null });
   const t = new TapItems({
@@ -857,17 +906,53 @@ test('item 259: TapItems (keep) — an early hold timer arms the item and its li
     spendTouch: () => {},
   });
   t.attach(root);
-  root.dispatch('pointerdown', { pointerType: 'touch', isPrimary: true, pointerId: 1, clientX: 10, clientY: 10, composedPath: () => [els['w\n1']] });
-  fireEarly(timers, (v) => { now = v; });
-  assert.deepEqual(log, [['arm', 'w\n1']], 'the early timer is the hold: armed');
-  now = HOLD_MS + 50;
-  win.dispatch('pointerup', { pointerId: 1, clientX: 10, clientY: 10 });
-  assert.equal(t.key, 'w\n1', 'a still hold keeps the hover');
-  assert.equal(log.some((x) => x[0] === 'confirm'), false, 'not read as a tap');
+  return {
+    t, log, timers, win,
+    setNow: (v) => { now = v; },
+    down: (k, x = 10, y = 10) => root.dispatch('pointerdown', { pointerType: 'touch', isPrimary: true, pointerId: 1, clientX: x, clientY: y, composedPath: () => [els[k]] }),
+    move: (x, y) => win.dispatch('pointermove', { pointerId: 1, clientX: x, clientY: y }),
+    up: (x = 10, y = 10) => win.dispatch('pointerup', { pointerId: 1, clientX: x, clientY: y }),
+    cancel: () => win.dispatch('pointercancel', { pointerId: 1 }),
+  };
+}
+
+test('item 259: TapItems (keep) — an early hold timer arms the item and its lift keeps it', async () => {
+  const { TapItems } = await import('../resources/js/tile-grid-view.js');
+  const k = tapItemsKeep(TapItems);
+  k.down('w\n1');
+  k.setNow(HOLD_MS - EARLY);
+  fire(live(k.timers)[0]);
+  assert.deepEqual(k.log, [['arm', 'w\n1']], 'the early timer is the hold: armed');
+  k.setNow(HOLD_MS + 50);
+  k.up();
+  assert.equal(k.t.key, 'w\n1', 'a still hold keeps the hover');
+  assert.equal(k.log.some((x) => x[0] === 'confirm'), false, 'not read as a tap');
 });
 
-test('item 259: TapItems (restore: tiles) — an early hold timer scrubs', async () => {
+test('item 259: TapItems (keep) — stale timers (lifted, cancelled, previous press, moved) never arm', async () => {
   const { TapItems } = await import('../resources/js/tile-grid-view.js');
+  const k = tapItemsKeep(TapItems);
+  k.down('w\n1'); const a = live(k.timers)[0]; k.up();
+  assert.equal(a.on, false, 'the lift clears it');
+  k.log.length = 0; fire(a);
+  assert.deepEqual(k.log, [], 'lifted: nothing');
+  k.down('w\n1'); const b = live(k.timers)[0]; k.cancel();
+  assert.equal(b.on, false, 'the cancel clears it');
+  fire(b);
+  assert.deepEqual(k.log, [], 'cancelled: nothing');
+  k.down('w\n1'); const c = live(k.timers)[0]; k.down('w\n2');
+  assert.equal(c.on, false, 'the next press clears it');
+  fire(c);
+  assert.deepEqual(k.log, [], 'previous press: nothing');
+  k.up();
+  k.log.length = 0;
+  k.down('w\n1'); const d = live(k.timers)[0]; k.move(10, 60);
+  assert.equal(d.on, false, 'a move past the slop clears it');
+  fire(d);
+  assert.equal(k.log.some((x) => x[0] === 'arm'), false, 'moved: nothing');
+});
+
+function tapItemsTiles(TapItems) {
   const win = new Listeners();
   let now = 0;
   const timers = [];
@@ -890,11 +975,48 @@ test('item 259: TapItems (restore: tiles) — an early hold timer scrubs', async
     spendTouch: () => {},
   });
   t.attach(root);
-  root.dispatch('pointerdown', { pointerType: 'touch', isPrimary: true, pointerId: 1, clientX: 50, clientY: 10, composedPath: () => [tiles.a] });
-  fireEarly(timers, (v) => { now = v; });
-  assert.equal(t.pressing?.scrubbing, true, 'the early timer is the hold: a scrub');
-  win.dispatch('pointermove', { pointerId: 1, clientX: 150, clientY: 10 });
-  win.dispatch('pointerup', { pointerId: 1, clientX: 150, clientY: 10 });
-  assert.equal(log.some((x) => x[0] === 'select'), false, 'the scrub selects nothing');
-  assert.deepEqual(log.filter((x) => x[0] === 'enter').map((x) => x[1]), ['a', 'a', 'b']);
+  return {
+    t, log, timers, tiles,
+    setNow: (v) => { now = v; },
+    down: (key, x = 50) => root.dispatch('pointerdown', { pointerType: 'touch', isPrimary: true, pointerId: 1, clientX: x, clientY: 10, composedPath: () => [tiles[key]] }),
+    move: (x) => win.dispatch('pointermove', { pointerId: 1, clientX: x, clientY: 10 }),
+    up: (x = 50) => win.dispatch('pointerup', { pointerId: 1, clientX: x, clientY: 10 }),
+    cancel: () => win.dispatch('pointercancel', { pointerId: 1 }),
+  };
+}
+
+test('item 259: TapItems (restore: tiles) — an early hold timer scrubs', async () => {
+  const { TapItems } = await import('../resources/js/tile-grid-view.js');
+  const k = tapItemsTiles(TapItems);
+  k.down('a');
+  k.setNow(HOLD_MS - EARLY);
+  fire(live(k.timers)[0]);
+  assert.equal(k.t.pressing?.scrubbing, true, 'the early timer is the hold: a scrub');
+  k.move(150); k.up(150);
+  assert.equal(k.log.some((x) => x[0] === 'select'), false, 'the scrub selects nothing');
+  assert.deepEqual(k.log.filter((x) => x[0] === 'enter').map((x) => x[1]), ['a', 'a', 'b']);
+});
+
+test('item 259: TapItems (restore: tiles) — stale timers never scrub; a move past the slop cancels', async () => {
+  const { TapItems } = await import('../resources/js/tile-grid-view.js');
+  const k = tapItemsTiles(TapItems);
+  k.down('a'); const a = live(k.timers)[0]; k.up();
+  assert.equal(a.on, false);
+  k.log.length = 0; fire(a);
+  assert.deepEqual(k.log, [], 'lifted: nothing');
+  k.down('a'); const b = live(k.timers)[0]; k.cancel();
+  assert.equal(b.on, false);
+  k.log.length = 0; fire(b);
+  assert.deepEqual(k.log, [], 'cancelled: nothing');
+  k.down('a'); const c = live(k.timers)[0]; k.down('b', 150);
+  assert.equal(c.on, false, 'the next press clears it');
+  fire(c);
+  assert.equal(k.t.pressing?.scrubbing, false, 'the old timer does not scrub the new press');
+  k.up(150);
+  k.down('a'); const d = live(k.timers)[0]; k.move(80);
+  assert.equal(d.on, false, 'a move past the slop clears it');
+  assert.equal(k.t.pressing?.scrubbing, true, 'the slide scrubs (no pan axis)');
+  const n = k.log.length;
+  fire(d);
+  assert.deepEqual(k.log.slice(n), [], 'run anyway, the timer adds nothing');
 });
