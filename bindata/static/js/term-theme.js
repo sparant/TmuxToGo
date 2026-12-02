@@ -733,8 +733,9 @@ CHROME.classic = greenChrome(CHROME.soft);
 // the PowerShell blue hue (214°): dark surfaces get the original colour's saturation
 // plus a navy boost and are lifted a little, so the bars read as a step lighter than the
 // terminal; light text stays a pale blue-white. The bright blue highlights become a
-// console gold (soft's amber turned to 44°), the accent a muted crimson that carries
-// white text at 5:1, neutral greys stay soft's, and soft's off-white text is the
+// console gold (soft's amber turned to 44° at the amber's luminance, so white text on it
+// reads as on soft's), the accent a crimson that carries white text at 4:1 and reads as
+// heading text on the bars at 3:1, neutral greys stay soft's, and soft's off-white text is the
 // theme's foreground. Status colours soft does not list keep their original values.
 function navyChrome(src, { accent, foreground }) {
   const rgbOf = (v) => (v.startsWith('#') ? [1, 3, 5].map((i) => parseInt(v.slice(i, i + 2), 16)) : v.split(',').map(Number));
@@ -760,13 +761,17 @@ function navyChrome(src, { accent, foreground }) {
     if (base === 'e94560') px = rgbOf(accent);
     else if (base === 'e8eefc') px = rgbOf(foreground);
     else if (s < 0.08) px = soft;
-    else if (s > 0.55 && l > 0.45 && l < 0.85) px = fromHsl([44, ss, ls]);
+    else if (s > 0.55 && l > 0.45 && l < 0.85) {
+      // gold at soft's amber's luminance, so white text on it and it on the bars keep soft's contrast
+      let lg = ls; px = fromHsl([44, ss, lg]);
+      while (luminance(hex(px)) > luminance(hex(soft)) + 0.002 && lg > 0) { lg -= 0.005; px = fromHsl([44, ss, lg]); }
+    }
     else px = fromHsl([214, ls < 0.3 ? Math.min(0.9, s + 0.35) : Math.min(s, 0.5), ls < 0.3 ? ls * 1.25 + 0.02 : ls]);
     out[k] = k.endsWith('-rgb') ? px.join(', ') : hex(px);
   }
   return out;
 }
-CHROME.powershell = navyChrome(CHROME.soft, { accent: '#c43e4c', foreground: THEMES.powershell.xterm.foreground });
+CHROME.powershell = navyChrome(CHROME.soft, { accent: '#d94d5e', foreground: THEMES.powershell.xterm.foreground });
 
 const CHROME_KEYS = [...new Set(Object.values(CHROME).flatMap((m) => Object.keys(m)))];
 

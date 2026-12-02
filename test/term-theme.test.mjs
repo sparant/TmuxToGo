@@ -394,7 +394,12 @@ test('powershell chrome: navy bars a step lighter than the terminal, gold highli
   assert.ok(hr > hb && hg > hb, 'the highlight is gold: ' + m['4a9eff']);
   assert.ok(contrast(m['4a9eff'], bar) >= 3, 'the highlight reads on the bar');
   assert.ok(contrast('#dddddd', m['1a1a2e']) >= 4.5, 'tab text on a tab');
-  assert.ok(contrast('#ffffff', m['e94560']) >= 4.5, 'white text on the accent');
+  // The accent is both a fill under white text (active window row) and heading text on the
+  // bars (Sessions, Windows): the original #e94560 carries white at 3.6:1.
+  assert.ok(contrast('#ffffff', m['e94560']) >= 3.6, 'white text on the accent');
+  assert.ok(contrast(m['e94560'], bar) >= 3, 'the accent as heading text on the bar');
+  // The highlight is a fill under white text too (the active session tab), at soft's level.
+  assert.ok(contrast('#ffffff', m['4a9eff']) >= contrast('#ffffff', CHROME.soft['4a9eff']) - 0.05, 'white text on the highlight');
   assert.equal(m['e8eefc'], THEMES.powershell.xterm.foreground);
   // light text entries stay light, so text on the bars reads
   for (const k of ['c7d1e8', 'cfd8f0', 'dfe6f5', '9fb0d8']) assert.ok(contrast(m[k], bar) >= 4.5, `${k} ${m[k]} on the bar`);
