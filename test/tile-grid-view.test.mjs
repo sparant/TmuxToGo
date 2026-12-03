@@ -882,6 +882,68 @@ test('item 259: TileGridView — a move past the slop before the timer cancels i
   assert.equal(h.v._press, null, 'a pan ends the press');
 });
 
+// Item 274 (user, 2026-12-03: "The recents bar used to support tap drag on the phone to move the
+// recents bar and pan it around. It now immediately starts the hover/preview mode."): item 250
+// made the strip's tabs share a strip they fit, so it was one page, pan axis '' (touch-action
+// none), and every move past the slop became a scrub — the tab under the finger previewed.
+for (const [label, box] of [['one page (the tabs share the strip)', { width: 684, height: 40 }], ['several pages', { width: 300, height: 40 }]]) {
+  test(`item 274: the recents strip, ${label} — a drag before the hold looks at nothing; a still hold does`, () => {
+    const items = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'more' }];
+    const h = harness({ kind: 'recents', box, sections: [{ key: '', items }] });
+    const looks = () => h.log.filter((x) => ['enter', 'arm', 'keep', 'select'].includes(x[0]));
+    h.log.length = 0;
+    // Along the strip, across it: the press is over at the first move past the slop.
+    for (const [dx, dy] of [[-30, 0], [-4, 25]]) {
+      const a = h.at('b');
+      h.down(a);
+      h.advance(60);
+      h.move({ x: a.x + dx, y: a.y + dy });
+      assert.equal(h.v._press, null, `${dx},${dy}: the press is over (the browser has it)`);
+      assert.equal(live(h.timers).length, 0, 'its hold timer went with it');
+      h.advance(HOLD_MS * 2);           // the finger then held still: no hold for that press
+      h.up({ x: a.x + dx, y: a.y + dy });
+      assert.deepEqual(looks(), [], 'nothing previewed, armed, kept or selected');
+      assert.equal(h.v.host.classList.contains('tg-scrubbing'), false);
+    }
+    // A still press of the hold time: the tab's hover, kept at the lift.
+    const b = h.at('b');
+    h.down(b);
+    h.move({ x: b.x + 4, y: b.y + 3 });  // inside the slop
+    h.advance(HOLD_MS);
+    assert.deepEqual(looks().map((x) => x.slice(0, 2)), [['enter', 'b']], 'the hold looks at b');
+    h.up(b);
+    assert.deepEqual(looks().map((x) => x.slice(0, 2)), [['enter', 'b'], ['keep', 'b']]);
+    // A tap still selects.
+    h.log.length = 0;
+    const t = h.at('a');
+    h.down(t);
+    h.advance(80);
+    h.up(t);
+    assert.deepEqual(looks().map((x) => x.slice(0, 2)), [['select', 'a']]);
+  });
+}
+
+test('item 274: the docked Pinned bar that fits — a drag ends the press\'s look, no scrub; the panels keep the slide-to-look', () => {
+  const items = [{ id: 'p1' }, { id: 'p2' }];
+  const h = harness({ kind: 'pinnedBar', box: { width: 900, height: 120 }, sections: [{ key: '', items }] });
+  assert.equal(h.v.pages.length, 1);
+  h.log.length = 0;
+  const a = h.at('p1');
+  h.down(a);                             // tiles: the press starts the preview's clock
+  h.move({ x: a.x + 40, y: a.y });
+  assert.equal(h.v._press, null);
+  assert.deepEqual(h.kinds(), ['enter', 'leave'], 'the press\'s look ends; no scrub look');
+  h.advance(HOLD_MS * 2);
+  assert.deepEqual(h.kinds(), ['enter', 'leave']);
+  // A panel (the fixture) on one page still slides to look at once (233).
+  const f = harness({ sections: [{ key: '', items: [{ id: 'x' }, { id: 'y' }] }] });
+  f.log.length = 0;
+  const x = f.at('x');
+  f.down(x);
+  f.move({ x: x.x, y: x.y + 40 });
+  assert.equal(f.v._press?.g.scrubbing, true);
+});
+
 function tapItemsKeep(TapItems) {
   const win = new Listeners();
   let now = 0;

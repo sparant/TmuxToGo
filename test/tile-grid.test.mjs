@@ -356,6 +356,34 @@ test('Gesture pan vs scrub by the axis (as TileScrub)', () => {
   assert.equal(y.move(140, 102), true, 'across the y axis scrubs at once');
 });
 
+test('Gesture slideScrubs false (the bars, item 274): a move past the slop before the hold is a pan, never a look', () => {
+  // Along, across, and on a bar that fits (axis ''): the press is over, no scrub.
+  for (const [axis, dx, dy] of [['x', 30, 2], ['x', 4, 30], ['', 30, 0], ['', 0, 30]]) {
+    const g = new Gesture({ axis, slideScrubs: false });
+    g.down(100, 100, 0);
+    assert.equal(g.move(100 + dx, 100 + dy, 40), false, `${axis || "''"} ${dx},${dy}: no scrub`);
+    assert.equal(g.state, 'panning');
+    assert.equal(g.hold(), false, 'moved: no hold can start for this press');
+    assert.deepEqual(g.lift('@1', 400), { kind: 'none' }, 'and the lift does nothing');
+  }
+  // Within the slop it is still a press: the hold scrubs, and a slide after it follows.
+  const g = new Gesture({ axis: 'x', slideScrubs: false });
+  g.down(100, 100, 0);
+  assert.equal(g.move(106, 104, 100), false);
+  assert.equal(g.state, 'pressed');
+  assert.equal(g.hold(), true);
+  g.move(180, 100, 400);
+  assert.equal(g.state, 'scrubbing', 'after the hold the finger slides the look');
+  // A tap is a tap.
+  const t = new Gesture({ slideScrubs: false, tap: 'select' });
+  t.down(0, 0, 0);
+  assert.deepEqual(t.lift('@2', 80), { kind: 'select', id: '@2' });
+  // The panels keep 233's slide-to-look (default).
+  const p = new Gesture({ axis: '' });
+  p.down(0, 0, 0);
+  assert.equal(p.move(30, 0, 40), true);
+});
+
 test('Gesture flick: a fast slide along the flow axis turns a page (Q6), when on', () => {
   const g = new Gesture({ axis: '', flowAxis: 'x', flick: true });
   g.down(200, 100, 0); g.move(140, 102);
@@ -551,6 +579,10 @@ test('SURFACES: the plan\'s table with the user\'s answers', () => {
   assert.equal(SURFACES.pinnedBar.pages, true, 'the docked bar pages too (phase 4)');
   assert.equal(SURFACES.pinnedBar.dots, true);
   assert.equal(SURFACES.pinnedBar.flick, false, 'the bar pans natively');
+  // Item 274 (user, 2026-12-03): on the bars a drag pans; only a still hold looks.
+  assert.equal(SURFACES.recents.slideScrubs, false, 'the strip: a drag never previews');
+  assert.equal(SURFACES.pinnedBar.slideScrubs, false, 'the docked bar: a drag never previews');
+  for (const k of ['pinnedGrid', 'lastUsed', 'expose', 'workQueue']) assert.notEqual(SURFACES[k].slideScrubs, false, `${k} keeps the slide-to-look`);
   assert.equal(SURFACES.recents.flow, 'x');
   assert.deepEqual(SURFACES.lastUsed.shape, { size: 6 });
   const s = surfaceSettings('expose', { grid: 2 });
