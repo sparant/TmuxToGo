@@ -443,7 +443,8 @@ func (wt *WebTTY) handleTmuxMessage(msgType byte, payload []byte) error {
 		// Persist the shared UI visual-state blob into the tmux global option
 		// @wt_state. The payload is the raw JSON blob; it round-trips back to every
 		// client on the next layout push (argv, so no shell escaping). No layout
-		// resend here — the 500ms poll picks up the change and pushes it.
+		// resend here: SetGlobalOption nudges every connection's layout watcher,
+		// which refreshes and pushes it (pkg/tmux/events.go).
 		//
 		// Validate BEFORE writing: the read side silently drops a non-JSON value
 		// (controller RefreshLayout json.Valid check), so accepting one here would
