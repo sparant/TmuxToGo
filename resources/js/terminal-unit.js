@@ -52,11 +52,13 @@ import { LinkHealth, LIVE, LOST } from './link-health.js';
 import { isDriven, isLauncherOwned, standsDown, notifySocketClosed, createOutbox } from './link-driven.js';
 import { launcherLpUrl } from './launcher-boot.js';
 import { HighlightLayer } from './highlight-layer.js';
+import { ProseLayer } from './prose-layer.js';
+import { proseMode } from './prose-mode.js';
 import { applyActivity } from './layout-activity.js';
 import { probeVerdict, decisionApplies } from './wheel-probe.js';
 import { ownsKeyboard } from './keyboard-owner.js';
 import { bindTerminal } from './host-input.js';
-import { tapRaisesKeyboard, tapAfterAside } from './tap-keyboard.js';
+import { tapRaisesKeyboard, tapAfterAside, programWantsMouse } from './tap-keyboard.js';
 import { cursorCell, cursorTarget, inTarget, stillCursorTap, tapGoesTo } from './cursor-tap.js';
 import { acceptsInput } from './stoplight.js';
 import { LandingHold, landingPending } from './landing-hold.js';
@@ -408,6 +410,25 @@ export class TerminalUnit {
   // happen on every entry into copy mode — rearming the keystroke arbiter — can't be
   // forgotten at any of the half-dozen places that set it (wheel, drag-select, touch,
   // the probe, the toolbar pill, the server's mode push).
+  // The prose layer's screen-wide gate inputs (prose-classify.js screenGate): copy mode,
+  // and the active pane's alternate screen, mouse request and program, from tmux's layout
+  // (xterm's own modes describe tmux's client, not the pane). No layout yet: the mouse
+  // answer falls back to xterm's mode, which under tmux keeps the screen monospace.
+  _proseGate() {
+    const l = this.layout;
+    const w = l && (l.windows || []).find((x) => x.id === l.activeWindowId);
+    const panes = w?.panes || [];
+    const p = panes.find((x) => x.id === l?.activePaneId) || panes.find((x) => x.active);
+    return {
+      copyMode: !!this._inCopyMode || !!l?.activePaneInMode,
+      altScreen: l?.activePaneAltScreen === true,
+      mouse: programWantsMouse(l, this.terminal?.modes?.mouseTrackingMode),
+      multiPane: panes.length > 1,
+      app: typeof l?.activePaneApp?.key === 'string' ? l.activePaneApp.key : null,
+      command: typeof p?.command === 'string' ? p.command : null,
+    };
+  }
+
   get inCopyMode() { return this._inCopyMode; }
   set inCopyMode(v) {
     const on = !!v;
@@ -415,6 +436,7 @@ export class TerminalUnit {
     this._inCopyMode = on;
     this._live?.render();
     this._capture?.render();
+    this.prose?.refresh();
     // When this was last decided here. _syncCopyModeFromLayout uses it to tell a
     // layout that hasn't caught up yet from one that is correcting us.
     this._modeSetAt = Date.now();
@@ -583,6 +605,14 @@ export class TerminalUnit {
     const wantsWebgl = rendererPrefs.webgl === undefined
       ? (typeof window !== 'undefined' && window.webtmux_webgl === true)
       : rendererPrefs.webgl === true;
+    this._wantsWebgl = wantsWebgl;
+    // The prose font (item 278, prose-layer.js): prose rows in the system UI font while
+    // Terminal > Text is Smart. DOM renderer only; the gate is the active pane's program.
+    this.prose = new ProseLayer(this.terminal, {
+      mode: proseMode,
+      webgl: () => !!this._wantsWebgl || !!this._webgl,
+      gate: () => this._proseGate(),
+    });
     if (wantsWebgl) {
       import('@xterm/addon-webgl')
         .then(({ WebglAddon }) => { this._webgl = new WebglAddon(); this.terminal.loadAddon(this._webgl); })
@@ -2634,6 +2664,7 @@ export class TerminalUnit {
 
       case MSG.TmuxLayoutUpdate:
         this.layout = JSON.parse(payload);
+        this.prose?.refresh();
         // A different window is on screen now, so any highlight is over text that is
         // no longer there — see viewLeftItsWindow.
         if (this._noteShownWindow()) this._dropSelection();
@@ -3160,6 +3191,7 @@ export class TerminalUnit {
     this._resizeSettle?.reset();
     if (this.ws) { try { this.ws.onclose = null; this.ws.close(); } catch (e) {} }
     try { this.highlights?.dispose(); } catch (e) {}
+    try { this.prose?.dispose(); } catch (e) {}
     try { this._unbindHostInput?.(); } catch (e) {}
     try { this._pan?.destroy(); } catch (e) {}
     try { clearTimeout(this._sf?.timer); this._sf?.strip?.destroy(); } catch (e) {}

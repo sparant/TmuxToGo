@@ -101,6 +101,7 @@ import { ConfirmPopup, CONFIRM_CSS } from '../confirm-popup.js';
 import { ItemMenu, ITEM_MENU_CSS } from '../item-menu.js';
 import { FormSheet } from '../tool-form.js';
 import { SURFACES, toolDef } from '../settings/tools.js';
+import { proseMode, WEBGL_REASON } from '../prose-mode.js';
 
 // Recent-tab label shape (LABEL_DEFAULTS, trimWindowName, windowLabel) lives in
 // window-label.js — the preview's tiles are labelled by the same prefs.
@@ -345,6 +346,8 @@ class WebtmuxToolbar extends LitElement {
     previewCount: { type: Number },
     previewHidden: { type: Boolean },
     previewHasFocused: { type: Boolean },
+    // Terminal > Text, 'mono' | 'smart' (prose-mode.js, item 278): read from proseMode.
+    proseText: { type: String },
     // Whether the build-id chip on the far left is shown. Hidden by default;
     // toggled by Ctrl+Alt+B (see the shortcuts overlay). Persisted per browser.
     showBuild: { type: Boolean },
@@ -1988,6 +1991,9 @@ class WebtmuxToolbar extends LitElement {
     // every region and there is nothing for the manager to decide.
     this.bufferCount = copyBuffers.filled;
     this._unsubCopy = copyBuffers.subscribe(() => { this.bufferCount = copyBuffers.filled; });
+    this.proseText = proseMode.get();
+    // Never unsubscribed: one toolbar for the page's life, and a re-attached one must still hear it.
+    this._unsubProse = proseMode.subscribe(() => { this.proseText = proseMode.get(); });
     this.previewCount = 0;        // windows currently in the preview (SplitManager sets)
     this.previewHidden = false;   // preview tucked away (SplitManager sets)
     this.previewHasFocused = false; // focused window is in the preview (SplitManager sets)
@@ -2352,7 +2358,20 @@ class WebtmuxToolbar extends LitElement {
         <span class="mtext"><b>${title}</b><span class="mhint">${hint}</span></span>
       </button>
     `;
+    // Terminal > Text (item 278): Smart is off with the WebGL renderer, and says why.
+    const webgl = !!this.manager?.units?.some((u) => u._wantsWebgl || u._webgl);
+    const text = this.proseText === 'smart' ? 'smart' : 'mono';
+    const textRow = (key, title, hint) => html`
+      <button class="mitem" data-text=${key} ?disabled=${key === 'smart' && webgl} @click=${() => settings.set('terminal.text', key)}>
+        <span class="mark">${text === key ? '✓' : ''}</span>
+        <span class="mtext"><b>${title}</b><span class="mhint">${hint}</span></span>
+      </button>
+    `;
     return html`
+      <div class="mtitle">text (${chord('T')}):</div>
+      ${textRow('mono', 'Monospace', 'every line in the terminal font')}
+      ${textRow('smart', 'Smart', 'prose in the system font; tables, boxes and full-screen programs stay monospace')}
+      ${webgl ? html`<div class="mprev">${WEBGL_REASON}</div>` : ''}
       <div class="mtitle">text weight:</div>
       ${weightRow('regular', 'Regular', 'the usual weight')}
       ${weightRow('light', 'Light', 'thinner strokes; best on a high-resolution screen')}
@@ -4763,6 +4782,19 @@ class WebtmuxToolbar extends LitElement {
             @click=${() => { this._tipLeave(); settings.run('tools.togglePreview'); }}
           >${this.previewHidden ? '🙈' : '👁'}</button>
         `;
+      case 'tools.proseText': {
+        const smart = this.proseText === 'smart';
+        return html`
+          <button
+            data-tool="tools.proseText"
+            class="tbtn ${smart ? 'on' : ''}"
+            aria-label=${smart ? 'Text: Smart — switch to Monospace' : 'Text: Monospace — switch to Smart'}
+            aria-pressed=${smart ? 'true' : 'false'}
+            @mouseenter=${(e) => this._tipEnter(e, `Text: ${smart ? 'Smart' : 'Monospace'}.\n\nSmart draws prose (answers, messages, logs) in the system font and keeps monospace where alignment matters: tables, boxes, columns, full-screen programs. Every piece of text still starts on its column; copying is unchanged.\n\nClick for ${smart ? 'Monospace' : 'Smart'}.\n\nShortcut: ${chord('T')}`)}
+            @mouseleave=${() => this._tipLeave()}
+            @click=${() => { this._tipLeave(); settings.run('tools.proseText'); }}
+          >Aa</button>`;
+      }
       case 'tools.pinnedBar':
         return this._pinnedBarTool();
       default:

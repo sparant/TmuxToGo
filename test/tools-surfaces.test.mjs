@@ -94,7 +94,7 @@ test('the check fires on drift (fixtures): a tool missing from a surface, an und
   assert.deepEqual(mirrorProblems({
     ...REAL,
     surfaces: { ...SURFACES, host: SURFACES.host.filter((x) => x !== 'tools.reader') },
-    excluded: { ...EXCLUDED, host: { 'tools.reader': 'A host has its own reader, so it is left out here.' } },
+    excluded: { ...EXCLUDED, host: { ...EXCLUDED.host, 'tools.reader': 'A host has its own reader, so it is left out here.' } },
   }), [], 'the same, with a named exclusion: fine');
   const strayCase = TOOLBAR.replace("      case 'tools.reader':", "      case 'tools.newButton':\n        return '';\n      case 'tools.reader':");
   assert.ok(mirrorProblems({ ...REAL, src: strayCase }).some((x) => x.includes('tools.newButton')), 'a tray item nobody declared');

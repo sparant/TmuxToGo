@@ -109,6 +109,7 @@ import { BOTTOM_BAR_KEY, BOTTOM_BAR_EVENT, loadBottomBar } from './bottom-bar.js
 import { FONT_SIZE_KEY } from './font-size.js';
 import { FONT_FAMILY_KEY } from './font-family.js';
 import { settings } from './settings-registry.js';
+import { proseMode, WEBGL_REASON } from './prose-mode.js';
 import { windowGoneTest } from './window-gone.js';
 import { clientStore } from './client-store.js';
 import { READ_ONLY_NOTICE, writeAuthority } from './write-guard.js';
@@ -417,6 +418,23 @@ export class SplitManager {
   // Is this connection read-only? Read by the surfaces that build their controls
   // imperatively (Exposé tiles) rather than from a template.
   get readOnly() { return !!this._readOnly; }
+
+  // ---- the prose font (item 278) ------------------------------------------------
+  // Terminal > Text: 'mono' | 'smart' (prose-mode.js). Every terminal's ProseLayer hears
+  // the change from proseMode itself; Off clears their layers at once.
+  proseText() { return proseMode.get(); }
+
+  setProseText(mode) {
+    if (!proseMode.set(mode)) return false;
+    try { settings.notify(); } catch { /* the registry is optional */ }
+    const webgl = this.units.some((u) => u._wantsWebgl || u._webgl);
+    this.showNotice(mode === 'smart'
+      ? (webgl ? `Text: Smart — ${WEBGL_REASON}` : 'Text: Smart — prose in the system font, monospace where alignment matters')
+      : 'Text: Monospace');
+    return true;
+  }
+
+  toggleProseText() { return this.setProseText(proseMode.get() === 'smart' ? 'mono' : 'smart'); }
 
   // One transient line in the toolbar. Used for the read-only refusal and for the
   // controller's "refuse, don't guess" errors (TmuxError) — the two cases where an
@@ -7635,6 +7653,9 @@ export class SplitManager {
           break;
         case 'KeyS':                                   // find in the scrollback (s = search)
           this.toggleFind();
+          break;
+        case 'KeyT':                                   // the prose font: Text Monospace ⇄ Smart (t = text)
+          if (!ev.repeat) this.toggleProseText();
           break;
         case 'KeyR':                                   // a scrollback reader of the focused view (r = read)
           if (!ev.repeat) this.openReader();           // from a reader: a fresh copy of its pane, in its place

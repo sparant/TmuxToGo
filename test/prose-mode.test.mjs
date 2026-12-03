@@ -1,0 +1,73 @@
+// The prose font's switch (item 278): prose-mode.js, the Terminal > Text setting and the Tools entry.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createProseMode, urlProse, PROSE_KEY, WEBGL_REASON } from '../resources/js/prose-mode.js';
+import { createSettings } from '../resources/js/settings-registry.js';
+import { terminalGroup } from '../resources/js/settings/terminal.js';
+import { toolDef, SURFACES, EXCLUDED } from '../resources/js/settings/tools.js';
+
+function fakeStorage(init = {}) {
+  const m = new Map(Object.entries(init));
+  return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k), m };
+}
+const fakeStore = (state = {}) => ({ section: (n) => state[n] || {}, patchSection: () => true });
+
+test('Monospace by default; a choice is stored, Monospace stores nothing', () => {
+  const st = fakeStorage();
+  const pm = createProseMode({ storage: st, search: '' });
+  assert.equal(pm.get(), 'mono');
+  const heard = [];
+  pm.subscribe((m) => heard.push(m));
+  assert.equal(pm.set('smart'), true);
+  assert.equal(st.m.get(PROSE_KEY), 'smart');
+  assert.equal(pm.toggle(), true);
+  assert.equal(pm.get(), 'mono');
+  assert.equal(st.m.has(PROSE_KEY), false);
+  assert.deepEqual(heard, ['smart', 'mono']);
+  assert.equal(pm.set('serif'), false, 'an unknown mode is refused');
+});
+
+test('?prose=1 / ?prose=0 override for the page; choosing ends the override', () => {
+  assert.equal(urlProse('?prose=1'), 'smart');
+  assert.equal(urlProse('?a=b&prose=0'), 'mono');
+  assert.equal(urlProse('?prose=maybe'), null);
+  const st = fakeStorage({ [PROSE_KEY]: 'smart' });
+  const pm = createProseMode({ storage: st, search: '?prose=0' });
+  assert.equal(pm.get(), 'mono');
+  assert.equal(pm.overridden(), true);
+  assert.equal(st.m.get(PROSE_KEY), 'smart', 'the flag stores nothing');
+  pm.set('smart');
+  assert.equal(pm.overridden(), false);
+  assert.equal(pm.get(), 'smart');
+});
+
+test('Terminal > Text: a choice through the manager, and off with WebGL with the reason', () => {
+  const pm = createProseMode({ storage: fakeStorage(), search: '' });
+  const calls = [];
+  const manager = { setProseText(v) { calls.push(v); pm.set(v); } };
+  const group = (win) => ({ ...terminalGroup, entries: () => terminalGroup.entries({ storage: fakeStorage(), win, proseMode: pm }) });
+  const s = createSettings({ groups: [group({})], deps: { stateStore: fakeStore(), manager } });
+  assert.equal(s.get('terminal.text'), 'mono');
+  assert.equal(s.set('terminal.text', 'smart'), true);
+  assert.deepEqual(calls, ['smart']);
+  assert.equal(s.get('terminal.text'), 'smart');
+  const entry = s.snapshot().entries.find((e) => e.id === 'terminal.text');
+  assert.notEqual(entry.applies, false);
+  const gl = createSettings({ groups: [group({ webtmux_webgl: true })], deps: { stateStore: fakeStore(), manager } });
+  const glEntry = gl.snapshot().entries.find((e) => e.id === 'terminal.text');
+  assert.equal(glEntry.applies, false);
+  assert.equal(glEntry.reason, WEBGL_REASON);
+});
+
+test('the Tools entry toggles through the manager; tray only (the phone gets it in phase 4)', () => {
+  const t = toolDef('tools.proseText');
+  let mode = 'mono';
+  const deps = { manager: { proseText: () => mode, toggleProseText() { mode = mode === 'smart' ? 'mono' : 'smart'; } } };
+  assert.equal(t.on(deps), false);
+  assert.equal(t.run(deps), true);
+  assert.equal(mode, 'smart');
+  assert.equal(t.on(deps), true);
+  assert.match(t.label(deps), /Smart/);
+  assert.ok(SURFACES.tray.includes('tools.proseText'));
+  assert.ok(!SURFACES.host.includes('tools.proseText') && EXCLUDED.host['tools.proseText']);
+});

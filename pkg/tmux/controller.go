@@ -200,10 +200,11 @@ func parseWindowRows(out string) []Window {
 // "a|b" — can still bleed into the title, but never into the geometry the layout is
 // computed from.
 const panesSep = "|"
-const panesFields = 13
+const panesFields = 14
 
 var panesFormat = strings.Join([]string{
 	"#{pane_id}", "#{pane_index}", "#{pane_active}", "#{pane_in_mode}", "#{mouse_any_flag}",
+	"#{alternate_on}",
 	"#{pane_width}", "#{pane_height}", "#{pane_top}", "#{pane_left}",
 	"#{pane_pid}", "#{pane_tty}",
 	"#{pane_current_command}", "#{pane_title}",
@@ -221,25 +222,26 @@ func parsePaneRows(out string) []Pane {
 			continue
 		}
 		idx, _ := strconv.Atoi(f[1])
-		width, _ := strconv.Atoi(f[5])
-		height, _ := strconv.Atoi(f[6])
-		top, _ := strconv.Atoi(f[7])
-		left, _ := strconv.Atoi(f[8])
-		pid, _ := strconv.Atoi(f[9])
+		width, _ := strconv.Atoi(f[6])
+		height, _ := strconv.Atoi(f[7])
+		top, _ := strconv.Atoi(f[8])
+		left, _ := strconv.Atoi(f[9])
+		pid, _ := strconv.Atoi(f[10])
 		panes = append(panes, Pane{
-			ID:       f[0],
-			Index:    idx,
-			Active:   f[2] == "1",
-			InMode:   f[3] == "1",
-			MouseAny: f[4] == "1",
-			Width:    width,
-			Height:   height,
-			Top:      top,
-			Left:     left,
-			PID:      pid,
-			TTY:      f[10],
-			Command:  f[11],
-			Title:    f[12],
+			ID:        f[0],
+			Index:     idx,
+			Active:    f[2] == "1",
+			InMode:    f[3] == "1",
+			MouseAny:  f[4] == "1",
+			AltScreen: f[5] == "1",
+			Width:     width,
+			Height:    height,
+			Top:       top,
+			Left:      left,
+			PID:       pid,
+			TTY:       f[11],
+			Command:   f[12],
+			Title:     f[13],
 		})
 	}
 	return panes
@@ -805,6 +807,7 @@ func (c *Controller) RefreshLayout() error {
 				layout.ActivePaneID = pane.ID
 				layout.ActivePaneInMode = pane.InMode
 				layout.ActivePaneMouse = pane.MouseAny
+				layout.ActivePaneAltScreen = pane.AltScreen
 			}
 		}
 
