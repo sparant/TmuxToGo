@@ -159,7 +159,15 @@ export function planPanel(cur, want, { region = false } = {}) {
         break;
       case 'lastUsed': ops.push(['showPanel', 'lastUsed']); break;
       case 'pinned': ops.push(['showPanel', 'preview']); break;
-      case 'workQueue': ops.push(['setWorkQueue', true]); break;
+      case 'workQueue':
+        // The Work Queue is Exposé in its queue mode. setWorkQueue opens it (in the region's
+        // placement), but the region's panel is set by showPanel alone: under a view writer
+        // the page's own Exposé event moves no panel (panel-host.js onExpose, item 227), so
+        // without showPanel('expose') the sidebar, the preview or Last used stays the panel,
+        // drawn over the queue (item 269). From Exposé it is the panel already: a mode switch.
+        ops.push(['setWorkQueue', true]);
+        if (cur.kind !== 'expose') ops.push(['showPanel', 'expose']);
+        break;
       default: break;
     }
     return ops;
