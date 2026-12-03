@@ -1417,6 +1417,8 @@ class WebtmuxExpose extends LitElement {
       removed: (id) => { this._disposeRec(this._recs.get(id)); this._recs.delete(id); },
       preview: {
         enter: (id, how = {}) => this._scrubLook(id, how),
+        // A press asks for the tile's window capture; nothing shows before the hold (277).
+        prime: (id) => { const rec = this._recByKey(id); if (rec && !rec.entry?.item) this.manager?.hover?.prime?.(rec.windowId); },
         // With the preview's leave grace, as a mouse gets; a view item's preview ends.
         leave: () => { if (this._scrubItem) this._endScrubPreview(); else this.manager?.hover?.leave?.(); },
         cancel: () => this._endScrubPreview(),

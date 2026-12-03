@@ -1117,13 +1117,13 @@ export class WebtmuxPip extends LitElement {
       render: (item, cell) => this._renderCell(item, cell),
       removed: (id, cell) => { if (cell.querySelector('.ptile')) this._teardownTerm(id); },
       preview: {
-        // A press starts the preview's clock (no hint: a tap's lift may select);
-        // a scrub or a mouse names the tile too.
+        // A press only asks for the capture (prime: nothing shows before the hold, item
+        // 277); a scrub or a mouse names the tile and previews it.
+        prime: (id) => this._tilePrime(id),
         enter: (id, how = {}) => {
           const tile = tileOf(id);
           const w = this._win(id);
           if (!tile || !w) return;
-          if (how.press) { this._tilePreview(id, w); return; }
           // A scrub's look (preview mode, after the hold) is immediate: no dwell (item 277).
           this._tileEnter(tile, id, { touch: !!how.touch, immediate: !!how.immediate });
         },
@@ -1689,6 +1689,12 @@ export class WebtmuxPip extends LitElement {
   // What pointing at a tile previews, and how that preview ends: the tile's window in
   // the shared preview here. A subclass whose tiles are not all windows (the Last used
   // panel's capture tiles) answers for those itself.
+  // A finger landed on tile `id`: ask for what its preview will draw, show nothing (item 277).
+  // A subclass whose tiles are not all windows answers for those itself.
+  _tilePrime(id) {
+    if (this._win(id)) this.manager?.hover?.prime?.(id);
+  }
+
   // `immediate`: no enter dwell (a scrub's look in preview mode, item 277).
   _tilePreview(id, w, { immediate = false } = {}) {
     this.manager?.hover?.enter(id, w?.session || '', null, SOURCE.TILE, { immediate });
@@ -1840,10 +1846,10 @@ export class WebtmuxPip extends LitElement {
       tileAt: (x, y) => this._tileUnder(x, y),
       panAxis: (key) => this._panOf(this._tileEl(key)?.parentElement),
       preview: {
+        prime: (id) => this._tilePrime(id),
         enter: (id, how = {}) => {
           const w = this._win(id);
           if (!w) return;
-          if (how.press) { this._tilePreview(id, w); return; }
           const tile = this._tileEl(id);
           if (tile) this._tileEnter(tile, id, { touch: true, immediate: !!how.immediate });
         },

@@ -12,7 +12,9 @@
 //     sections() { return [{ key, title, items: [{ id, ... }] }]; }  // or items()
 //     render(item, el, { fresh }) { ... }         // fill a cell (fresh: just created)
 //     renderHeader(section, el, { cont }) { ... } // optional; default: the title text
-//     preview: { enter(id, how), leave(), cancel() },   // the surface's preview entry
+//     preview: { enter(id, how), leave(), cancel(), prime(id) },   // the surface's preview entry
+//                                                 // (prime: a touch landed on the tile — ask
+//                                                 // for its capture, show nothing yet)
 //     select(id), arm(id), confirm(id), disarm(), keep(id),
 //     onPage(page, liveIds), onCursor(id), escape(), placement() → 'region' | …,
 //     ignorePress(e) (not the grid's press: a drag grip), controlPress(e) (a cell's own
@@ -743,12 +745,14 @@ export class TileGridView {
     this.win.addEventListener('pointermove', p.move, true);
     this.win.addEventListener('pointerup', p.up, true);
     this.win.addEventListener('pointercancel', p.cancel, true);
-    // Tiles: the press starts the preview's clock, as a mouse's arrival would (the lift
-    // of a tap selects or ends it). Lists: the look starts at the hold.
-    if (id && !ctl && this._pressPreviews()) { p.looked = true; p.lookId = id; p.pressLook = true; this.adapter.preview?.enter?.(id, { touch: true, press: true }); }
+    // Tiles: the press asks for the tile's capture (prime), so the hold's look draws at once;
+    // it shows NOTHING before the hold (item 277: "There should be a pause before beginning to
+    // show previews on a tap hold" — a preview that came up at the enter dwell, before the
+    // hold, then let the lift be a tap that switched). Lists: nothing to fetch.
+    if (id && !ctl && this._pressPrimes()) this.adapter.preview?.prime?.(id);
   }
 
-  _pressPreviews() { return this.settings.pressPreviews ?? (this.settings.holdLift || 'restore') === 'restore'; }
+  _pressPrimes() { return (this.settings.holdLift || 'restore') === 'restore'; }
 
   _onMove(e) {
     const p = this._press;
@@ -788,11 +792,8 @@ export class TileGridView {
     const p = this._press;
     if (!p || p.over === id) return;
     p.over = id;
-    // Already the one looked at — unless that look was only the press's (the preview's
-    // clock, no hint): the hold or the slide names it now.
-    if (id === p.lookId && !p.pressLook) { this._paintMarks(); return; }
+    if (id === p.lookId) { this._paintMarks(); return; }
     p.lookId = id;
-    p.pressLook = false;
     if (id) { p.looked = true; this.adapter.preview?.enter?.(id, { touch: true, scrub: true, immediate: true, start }); }
     else this.adapter.preview?.leave?.();
     this._paintMarks();
@@ -1409,8 +1410,8 @@ export class TapItems {
     this.win.addEventListener('pointermove', p.move, true);
     this.win.addEventListener('pointerup', p.up, true);
     this.win.addEventListener('pointercancel', p.cancel, true);
-    // The press starts the preview's clock, as a mouse's arrival would.
-    this.adapter.preview?.enter?.(hit.key, { touch: true, press: true });
+    // The press asks for the tile's capture; nothing shows before the hold (item 277).
+    this.adapter.preview?.prime?.(hit.key);
   }
 
   _moveTile(e) {

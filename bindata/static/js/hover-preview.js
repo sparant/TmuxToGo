@@ -173,6 +173,14 @@ export class HoverPreview {
     }, ENTER_DELAY_MS);
   }
 
+  // A finger landed on `windowId`'s tile: ask for its capture now and show nothing. If the
+  // press becomes a hold within REQUEST_TRUST_MS, enter() reuses this request (_ask), so the
+  // hold's preview draws as soon as the frame is in rather than a round trip later (item
+  // 277: nothing previews before the hold, and the hold's look is not slowed by that).
+  prime(windowId) {
+    if (windowId) this._ask(windowId);
+  }
+
   // Stop pointing at a target. Deliberately does NOT tear down at once: the grace
   // window lets the pointer cross a gap onto the next tab/row without the preview
   // blinking out and re-pausing. Ending the hover for real (leaving the whole strip)
