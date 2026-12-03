@@ -1,3 +1,69 @@
+# HANDOFF-106 (2026-12-02, fifth agent): on local-main b8ad780, Pinned holds services (3.2 done), page green — READ FIRST
+
+## State
+- feat/remote-services-2 had ALREADY landed: wave 12 merged it into integ/wave12-page (f20d698), now in local-main.
+  So "merge local-main" was a fast-forward f599569 -> b8ad780 (waves 12–15: tile grid 233, sidebar list 251,
+  scroll-free grids 252, desktop layout check 254 ...). No conflicts. Phases 1.2, 1.3, 3.1, 3.3, 3.4 were in
+  that landing. The Services group is in the desktop-layout `sidebar` surface already (services-group.js) and
+  verify-desktop-layout.js fakes the launcher with 2 services.
+- Done now (not landed: this branch is local-main + 2 commits):
+  - 8489e90 **3.2 Pinned for services**: preview-slots `winsFromState/storedWins/foreignWins(pip, {services})`
+    own `service:<name>` entries only while a launcher answers (otherwise carried untouched, as before);
+    pip-overlay draws a service tile from `SplitManager._serviceShot` (name, address, answering, how it opens;
+    class `svc`, no stoplight, no capture polling, no hover preview), a tap = `pickItem` (iframe cover or browser
+    tab), `servicesChanged()` (called from ServiceFrames._changed) re-adopts the stored set when a launcher comes
+    or goes and repaints service tiles; `reconcileFeed` keeps/paints service terminals. split-manager: pin keys
+    (⌃⌥I, ⌃⌥⇧I) and the toolbar's pin state act on the service shown over the focused pane (`_focusedService`);
+    `webtmux-preview-pin` refuses a service without a launcher; `_pruneDeletedPreview` drops a pinned service
+    only when the launcher says it is gone (`_itemLive`). services-group: a pin button per service row
+    (sidebar's pin icon, `aria-pressed` from `previewIds`). Unit tests in test/preview-slots.test.mjs.
+  - b54d59c verify-services.js 32 -> 45 checks (section 7 Pinned, section 8 launcher gone/back with the
+    pinned entry carried through a pin edit); verify-desktop-layout seeds a pinned service.
+- NOTE for anyone running verify-page.sh: it ends with `git checkout -- screenshots`, which WIPES uncommitted
+  driver edits. Commit driver changes before a run.
+
+## Runs (all /workspace/.runs/<name>.{log,exit})
+- w16-106-e2e: launcher e2e (WTL_RIG=w16106) on b8ad780: 105 passed, 0 failed, 4 skipped. EXIT=0.
+- w16-106-go: `go test ./...` (golang:1.23.12) on b8ad780: all ok. node: 1990/1990 after the change.
+- w16-106-verify-svc3 (verify-page-slot, committed b54d59c): node 1990/0, go ok, verify-services 45/45,
+  item-ref-migration ALL PASS, pinned-grid 26/26, pins-reorder 40/40, state-sync 13/13, sidebar-list 19/19,
+  host-bridge 192/192, pinned-expose-scrub 17/17, desktop-layout (required) 235/235. EXIT=0.
+- w16-106-verify-full: full page verify, every driver (launched at the end; hours). Not read yet. Known
+  local-main flakes/failures are in the sections below and in WORKLIST; judge failures against a clean
+  local-main rerun of the same driver before calling them 106's.
+
+## What a desktop user can try (needs the launcher: `webtmux-launch <host>`, page from this branch)
+1. Open the Windows sidebar: a Services group appears under the windows (only through the launcher).
+2. + Add service: name `grafana`, port `3000` (path optional) -> Save. Or Detect -> "+ Add" on a listed port.
+3. Click the row: a frameable service draws over the focused pane (strip: ↗ open in a browser tab, × close);
+   a service that refuses framing opens in a new browser tab. It joins Recents, Exposé, Last used, ⌃⌥L.
+4. Pin icon on the row (or ⌃⌥I while it is shown): a tile in the pinned bar; click the tile to show it.
+5. ✎ edits, × removes (stops forwarding; the remote service keeps running).
+
+## What phase 4 (app) needs from the page
+- Hosted display: `ServiceFrames.open/mode` call `displayMode(s, {hosted:false})` even when hosted. Add a
+  page -> app message `{ type: 'openService', name, url, frameable }` (feature `services`, listed in hello's
+  features) and use it in `open()` when `mgr.hosted` (no iframe cover, no window.open); the app's scene shows a
+  `service(url)` region (WKWebView), Close closes only the view. The page still records the visit
+  (`noteItemAccess(serviceItem(name,{url}))`), so Recents/Exposé/Last used/Pinned work unchanged.
+- App -> page: the bridge has no pick command today; add `openService { name }` -> `mgr.pickItem({kind:'service', id:'service:'+name, session:'', name})`, and
+  optionally `serviceSnapshot { name, png }` so Exposé/Last used/Pinned tiles show the app's snapshot
+  (hook: `SplitManager._serviceShot` returns text lines today; tiles are xterms, so a picture needs an <img> path
+  in pip-overlay `_paintService`, last-used-panel `_captureShot`, expose-overlay).
+- State fields for the app: the hello/state blob has no services yet. Add `state.services = [{name, url,
+  frameable, alive}]` (from ServicesModel.services) and `state.launcher = bool`, and `state.focusedItem`
+  (`service:<name>` when a service is shown) so the app can label the region. Ids are item refs: windows
+  `tmux:@N` (bare `@N` still read), services `service:<name>`; the 'pip' set stores both.
+- Launcher side: the app's launcher (gomobile, webtmux-ios go/mobile) must answer `/_launcher/services` and
+  `/_launcher/services/detect` on its front (pkg/launch Handler; the sshx attempt is a PortDialer), or expose
+  ServiceManager list/detect in the Session API (task 2.3, app half). Without it the page shows no services
+  hosted (the group hides, stored entries are kept).
+- Edits: the Services group's add/edit/remove/Detect work hosted as-is (server action 'n', TmuxSetServices).
+- App-side 1.4: the app's own stores of window ids (Last used steps, Exposé filter, other terminal) must read
+  `tmux:@N` and bare `@N`, and keep `service:<name>` entries.
+
+---
+
 # HANDOFF-106 (2026-11-30, fourth agent): merged local-main e24392d, message letter 'n', verify failures sorted — READ FIRST
 
 - Merged local-main e24392d (item 232 phase 1) into feat/remote-services-2 (merge 14f3a2c). 232 took 'l'
