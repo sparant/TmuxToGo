@@ -9,6 +9,8 @@
 // previews on a tap hold. But once showing previews they should be able to scroll and pan the page
 // to continue to show previews without additional hold." And: "Without additional pause time I
 // mean." So, on EVERY surface (the panels and the bars alike):
+//   nothing-before-the-hold  a still finger shows nothing until the hold (read at 240 ms: past the
+//                            preview's 220 ms enter dwell, before the 300 ms hold);
 //   drag-along-before-hold   a quick drag along the flow before the hold scrolls the surface (when
 //                            it has pages to scroll) and never previews — not while it moves, not
 //                            when the finger then stays still past the hold time, not at the lift;
@@ -44,9 +46,11 @@ runSurfaces('scrub', async (h, S, ctx) => {
   };
   let { a, b, ca, cb } = await pick();
 
-  await h.down(ca); await sleep(150);
+  // Item 277: nothing shows until the hold itself (300 ms) — read just before it, past the
+  // preview's enter dwell (220 ms), which once showed the press's tile before the hold.
+  await h.down(ca); await sleep(240);
   let x = await h.read(S);
-  report(S.id, 'nothing-before-the-hold', !x.preview, `preview ${x.preview || '(none)'} at 150 ms`);
+  report(S.id, 'nothing-before-the-hold', !x.preview, `preview ${x.preview || '(none)'} at 240 ms`);
   await h.cancel(); await sleep(400);
 
   // ---- item 277: a drag before the hold scrolls (along) or does nothing (across); never a look ----
@@ -56,20 +60,25 @@ runSurfaces('scrub', async (h, S, ctx) => {
     const ax = r0.axis || (S.axis === 'x' ? 'x' : 'y');
     const len = r0.box ? (ax === 'x' ? r0.box.w : r0.box.h) : 200;
     const by = Math.max(60, Math.min(220, Math.round(len * 0.45)));
-    // Along: the finger goes back along the flow (the pages come forward), in six quick moves.
-    const to = ax === 'x' ? { x: p.ca.x - by, y: p.ca.y } : { x: p.ca.x, y: p.ca.y - by };
+    // Along: from the visible tile farthest along the flow, the finger goes back along it (the
+    // pages come forward) in six quick moves, staying on screen.
+    const far = p.vis.reduce((m, t) => (ax === 'x' ? t.x > m.x : t.y > m.y) ? t : m, p.vis[0]);
+    const st = centre(far);
+    const lo = r0.box ? Math.max(ax === 'x' ? r0.box.x : r0.box.y, 0) + 8 : 8;
+    const to = ax === 'x' ? { x: Math.max(lo, st.x - by), y: st.y } : { x: st.x, y: Math.max(lo, st.y - by) };
     const seen = [];
-    await h.down(p.ca); await sleep(30);
-    for (let i = 1; i <= 6; i++) { await h.moveTo({ x: p.ca.x + ((to.x - p.ca.x) * i) / 6, y: p.ca.y + ((to.y - p.ca.y) * i) / 6 }); seen.push(await shown(h)); await sleep(16); }
+    await h.down(st); await sleep(30);
+    for (let i = 1; i <= 6; i++) { await h.moveTo({ x: st.x + ((to.x - st.x) * i) / 6, y: st.y + ((to.y - st.y) * i) / 6 }); seen.push(await shown(h)); await sleep(16); }
     await sleep(HOLD + 400);            // then held still past every hold time: still no look
     seen.push(await shown(h));
+    const held = await h.read(S);       // the finger still down: a snapping strip has not snapped back yet
     await h.up(); await sleep(500);
     seen.push(await shown(h));
     let r1 = await h.settle(S);
-    const scrolled = r1.scroll > r0.scroll + 5;
+    const scrolled = Math.max(held.scroll, r1.scroll) > r0.scroll + 5;
     const canScroll = r0.pages > 1 && r0.scroll < (r0.total - r0.extent) - 5;
     report(S.id, 'drag-along-before-hold-scrolls-no-preview', seen.every((v) => !v) && (scrolled || !canScroll) && r1.win === ctx.home,
-      `previews seen ${JSON.stringify(seen.filter(Boolean))}; scroll ${r0.scroll} → ${r1.scroll} (pages ${r0.pages}, can scroll ${canScroll}); window ${r1.win}, home ${ctx.home}`);
+      `previews seen ${JSON.stringify(seen.filter(Boolean))}; scroll ${r0.scroll} → ${held.scroll} (finger down) → ${r1.scroll} (pages ${r0.pages}, can scroll ${canScroll}); window ${r1.win}, home ${ctx.home}`);
     await dismiss();
     await h.goPage(S, 0);
 

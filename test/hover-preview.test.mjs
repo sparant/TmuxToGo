@@ -545,3 +545,21 @@ test('the region says which input started the preview: a hold (immediate) or a m
   await settle(300);
   assert.equal(a.region.dataset.previewHow, 'mouse');
 });
+
+// Item 277: a finger landing on a tile primes its capture and shows nothing; the hold's
+// immediate look reuses that request (one capture), so it is not a round trip late.
+test('prime asks for the capture and shows nothing; the hold\'s immediate enter reuses that request (item 277)', async (t) => {
+  const a = fakeUnit('@1');
+  const cache = fakeCache({ autoReply: false });
+  const mgr = fakeManager([a], a, cache);
+  const hp = controller(mgr, t);
+  hp.prime('@9');
+  assert.equal(cache.requests.length, 1, 'the capture is asked for at the press');
+  assert.equal(hp.windowId, '', 'nothing is pointed at');
+  await settle();
+  assert.equal(a.held, false, 'and nothing is shown, however long the press waits');
+  cache.deliver('@9');                    // the frame lands before the hold
+  hp.enter('@9', '', null, '', { immediate: true });
+  assert.equal(cache.requests.length, 1, 'the hold reuses the press\'s request');
+  assert.equal(a.held, true, 'and draws at once from the frame the press asked for');
+});

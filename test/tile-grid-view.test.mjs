@@ -83,6 +83,7 @@ function harness({ kind = 'fixture', box = { width: 382, height: 678 }, view = {
     render: (item, el, { fresh }) => { if (fresh) el.textContent = item.id; },
     preview: {
       enter: (id, how) => log.push(['enter', id, how]),
+      prime: (id) => log.push(['prime', id]),
       leave: () => log.push(['leave']),
       cancel: () => log.push(['cancel']),
     },
@@ -195,7 +196,7 @@ test('view: a tap selects at the lift and cancels the tap\'s tail', () => {
   const h = harness();
   const p = h.at('@1');
   h.down(p);
-  assert.deepEqual(h.log[h.log.length - 1].slice(0, 2), ['enter', '@1'], 'the press starts the look (tiles)');
+  assert.deepEqual(h.log.filter((x) => ['prime', 'enter'].includes(x[0])), [['prime', '@1']], 'the press asks for the capture and shows nothing (item 277)');
   h.up(p);
   assert.deepEqual(h.log[h.log.length - 1], ['select', '@1']);
   assert.equal(h.tails, 1);
@@ -210,11 +211,11 @@ test('view: hold, slide, lift — previews follow the finger, the lift only ends
   h.move(h.at('@3'));
   h.up(h.at('@3'));
   const enters = h.log.filter((x) => x[0] === 'enter');
-  // The press starts @0's preview clock; the hold names it (its hint); the slide follows.
-  assert.deepEqual(enters.map((x) => x[1]), ['@0', '@0', '@1', '@3']);
-  assert.equal(enters[0][2].press, true);
-  assert.equal(enters[1][2].scrub, true);
-  assert.ok(enters.slice(1).every((x) => x[2].immediate === true), 'preview mode: every look immediate (item 277)');
+  // The press primes @0 (no look); the hold looks at it; the slide follows.
+  assert.deepEqual(h.log.find((x) => x[0] === 'prime'), ['prime', '@0']);
+  assert.deepEqual(enters.map((x) => x[1]), ['@0', '@1', '@3']);
+  assert.equal(enters[0][2].scrub, true);
+  assert.ok(enters.every((x) => x[2].immediate === true), 'preview mode: every look immediate (item 277)');
   assert.equal(h.kinds().includes('select'), false);
   assert.equal(h.log[h.log.length - 1][0], 'cancel');
   assert.equal(h.host.classList.contains('tg-scrubbing'), false);
@@ -269,8 +270,7 @@ for (const [label, opts] of [
       assert.equal(h.kinds().includes('select'), false, 'nothing selected');
       assert.equal(h.kinds().includes('keep'), false, 'nothing kept');
       assert.equal(h.host.classList.contains('tg-scrubbing'), false);
-      const press = h.log.filter((x) => x[0] === 'enter');
-      if (press.length) assert.equal(h.log[h.log.length - 1][0], 'leave', 'the press\'s own look (its clock) is left');
+      assert.deepEqual(h.log.filter((x) => x[0] === 'enter'), [], 'no look at all: the press only primed (tiles)');
     }
   });
 }
@@ -796,7 +796,7 @@ test('view: the recents strip — pages of tabs in DOM order, dots only while it
   assert.equal(l.v._edgeRect().left, 92);
 });
 
-test('TapItems (holdLift restore: the corner tiles): a press starts the look, a tap selects, a hold scrubs (a slide before it does not, item 277), the lift ends it', async () => {
+test('TapItems (holdLift restore: the corner tiles): a press primes (no look), a tap selects, a hold scrubs (a slide before it does not, item 277), the lift ends it', async () => {
   const { TapItems } = await import('../resources/js/tile-grid-view.js');
   const win = new Listeners();
   let now = 0;
@@ -809,7 +809,7 @@ test('TapItems (holdLift restore: the corner tiles): a press starts the look, a 
     item: (path) => { const n = path.find((x) => x && tiles[x.k]); return n ? { key: n.k, el: n } : null; },
     control: (path) => path.includes('ctl'),
     tileAt: (x) => at(x),
-    preview: { enter: (k, how) => log.push(['enter', k, how.press ? 'press' : 'scrub']), leave: () => log.push(['leave']), cancel: () => log.push(['cancel']) },
+    preview: { enter: (k, how) => log.push(['enter', k, how.press ? 'press' : 'scrub']), prime: (k) => log.push(['prime', k]), leave: () => log.push(['leave']), cancel: () => log.push(['cancel']) },
     select: (k) => log.push(['select', k]),
     pressing: (on) => log.push(['pressing', on]),
     over: (k) => log.push(['over', k]),
@@ -827,13 +827,13 @@ test('TapItems (holdLift restore: the corner tiles): a press starts the look, a 
   const up = (x = 50) => win.dispatch('pointerup', { pointerId: 1, clientX: x, clientY: 10 });
 
   down([tiles.a]); up();
-  assert.deepEqual(log, [['pressing', true], ['enter', 'a', 'press'], ['pressing', false], ['select', 'a'], ['tail']]);
+  assert.deepEqual(log, [['pressing', true], ['prime', 'a'], ['pressing', false], ['select', 'a'], ['tail']], 'the press primes, shows nothing (277)');
   log.length = 0;
   down([tiles.a]); advance(HOLD_MS);
   assert.equal(t.pressing.scrubbing, true);
   move(150); up(150);
   assert.deepEqual(log.filter((x) => x[0] !== 'pressing'), [
-    ['enter', 'a', 'press'], ['over', 'a'], ['enter', 'a', 'scrub'], ['over', 'b'], ['enter', 'b', 'scrub'], ['over', ''], ['tail'], ['cancel'],
+    ['prime', 'a'], ['over', 'a'], ['enter', 'a', 'scrub'], ['over', 'b'], ['enter', 'b', 'scrub'], ['over', ''], ['tail'], ['cancel'],
   ], 'the hold scrubs, the slide follows, the lift ends the look and selects nothing');
   log.length = 0;
   down([tiles.a]); move(50); move(150);   // a slide before the hold: the press is over (item 277)
@@ -841,8 +841,7 @@ test('TapItems (holdLift restore: the corner tiles): a press starts the look, a 
   advance(HOLD_MS * 2);
   up(150);
   assert.equal(log.some((x) => x[0] === 'select'), false);
-  assert.equal(log.some((x) => x[0] === 'enter' && x[2] === 'scrub'), false, 'no scrub look');
-  assert.equal(log[log.length - 1][0], 'leave', 'the press\'s look is left');
+  assert.equal(log.some((x) => x[0] === 'enter'), false, 'no look at all');
   log.length = 0;
   down(['ctl', tiles.a]);
   assert.deepEqual(log, [], 'a tile\'s own control keeps its tap');
@@ -870,7 +869,7 @@ test('item 259: TileGridView — a hold timer that fires early by the clock stil
   fire(live(h.timers)[0]);
   assert.equal(h.host.classList.contains('tg-scrubbing'), true, 'the early timer is the hold: a scrub');
   h.move(h.at('@1'));
-  assert.deepEqual(h.log.filter((x) => x[0] === 'enter').map((x) => x[1]), ['@0', '@0', '@1'], 'the slide is a scrub, not a pan');
+  assert.deepEqual(h.log.filter((x) => x[0] === 'enter').map((x) => x[1]), ['@0', '@1'], 'the slide is a scrub, not a pan');
   h.up(h.at('@1'));
   assert.equal(h.kinds().includes('select'), false);
 });
@@ -968,7 +967,7 @@ for (const [label, box] of [['one page (the tabs share the strip)', { width: 684
   });
 }
 
-test('item 274: the docked Pinned bar that fits — a drag ends the press\'s look, no scrub; item 277: a panel that fits too', () => {
+test('item 274: the docked Pinned bar that fits — a drag looks at nothing, no scrub; item 277: a panel that fits too', () => {
   const items = [{ id: 'p1' }, { id: 'p2' }];
   const h = harness({ kind: 'pinnedBar', box: { width: 900, height: 120 }, sections: [{ key: '', items }] });
   assert.equal(h.v.pages.length, 1);
@@ -977,9 +976,9 @@ test('item 274: the docked Pinned bar that fits — a drag ends the press\'s loo
   h.down(a);                             // tiles: the press starts the preview's clock
   h.move({ x: a.x + 40, y: a.y });
   assert.equal(h.v._press, null);
-  assert.deepEqual(h.kinds(), ['enter', 'leave'], 'the press\'s look ends; no scrub look');
+  assert.deepEqual(h.kinds(), ['prime'], 'no look (the press only primed)');
   h.advance(HOLD_MS * 2);
-  assert.deepEqual(h.kinds(), ['enter', 'leave']);
+  assert.deepEqual(h.kinds(), ['prime']);
   // Item 277: a panel (the fixture) on one page no longer slides to look at once (233's rule):
   // the same as the bar.
   const f = harness({ sections: [{ key: '', items: [{ id: 'x' }, { id: 'y' }] }] });
@@ -988,7 +987,7 @@ test('item 274: the docked Pinned bar that fits — a drag ends the press\'s loo
   f.down(x);
   f.move({ x: x.x, y: x.y + 40 });
   assert.equal(f.v._press, null);
-  assert.deepEqual(f.kinds(), ['enter', 'leave']);
+  assert.deepEqual(f.kinds(), ['prime']);
 });
 
 function tapItemsKeep(TapItems) {
@@ -1103,7 +1102,7 @@ test('item 259: TapItems (restore: tiles) — an early hold timer scrubs', async
   assert.equal(k.t.pressing?.scrubbing, true, 'the early timer is the hold: a scrub');
   k.move(150); k.up(150);
   assert.equal(k.log.some((x) => x[0] === 'select'), false, 'the scrub selects nothing');
-  assert.deepEqual(k.log.filter((x) => x[0] === 'enter').map((x) => x[1]), ['a', 'a', 'b']);
+  assert.deepEqual(k.log.filter((x) => x[0] === 'enter').map((x) => x[1]), ['a', 'b']);
 });
 
 test('item 259: TapItems (restore: tiles) — stale timers never scrub; a move past the slop cancels', async () => {
