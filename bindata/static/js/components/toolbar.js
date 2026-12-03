@@ -3840,7 +3840,7 @@ class WebtmuxToolbar extends LitElement {
           const w = this._entry(id);
           if (!w || how.mouse) return;
           this._tapAt = performance.now();
-          this._tapHover(this._tabEl(id), w, { scrub: !!how.scrub && !how.immediate });
+          this._tapHover(this._tabEl(id), w, { scrub: !!how.scrub && !how.start });
         },
         // Off the tabs the held finger keeps the last one (as the list scrubs do).
         leave: () => {},

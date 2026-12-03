@@ -427,16 +427,16 @@ class WebtmuxLastUsed extends WebtmuxPip {
 
   // Pointing at a capture tile previews that capture in the focused view (the Captures
   // panel's own preview, SplitManager.previewItem); a window tile the shared preview.
-  _tilePreview(id, w) {
+  _tilePreview(id, w, { immediate = false } = {}) {
     if (isServiceStop({ id })) return;   // a service has no preview: a tap shows it
     if (isCaptureStop({ id })) {
       this.manager?.hover?.leave?.();
       this._capPrev = id;
-      this.manager?.previewItem?.({ kind: 'capture', id }, { source: 'tile' });
+      this.manager?.previewItem?.({ kind: 'capture', id }, { source: 'tile', immediate });
       return;
     }
     if (this._capPrev) { this._capPrev = ''; this.manager?.endItemPreview?.(); }
-    super._tilePreview(id, w);
+    super._tilePreview(id, w, { immediate });
   }
 
   _tilePreviewLeave() {

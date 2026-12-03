@@ -17,7 +17,8 @@ const { runSurfaces, report, sleep, centre } = require('./tilegrid-surfaces.js')
 
 const IDS = ['expose-full', 'pinned-book', 'last-propped', 'queue-book'];
 
-// BREAK=snap: tile-grid.js as wave 12 had it (snap and flick on).
+// BREAK=snap: tile-grid.js with the panels snapping again, as wave 12 had them (its flick is gone
+// since item 277: a move before the hold pans on every surface).
 if (process.env.BREAK === 'snap') {
   const { chromium } = require('playwright');
   const orig = chromium.launch.bind(chromium);
@@ -30,7 +31,7 @@ if (process.env.BREAK === 'snap') {
         const res = await route.fetch();
         let body = await res.text();
         for (const [x, y] of [
-          ["pages: true, snap: false, dots: true, flick: false, wheel: true, keys: true };", 'pages: true, snap: true, dots: true, flick: true, wheel: true, keys: true };'],
+          ["pages: true, snap: false, dots: true, wheel: true, keys: true };", 'pages: true, snap: true, dots: true, wheel: true, keys: true };'],
         ]) { if (!body.includes(x)) console.log(`BREAK: replacement did not apply: ${x}`); body = body.replace(x, y); }
         await route.fulfill({ response: res, body });
       });

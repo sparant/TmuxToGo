@@ -1124,7 +1124,8 @@ export class WebtmuxPip extends LitElement {
           const w = this._win(id);
           if (!tile || !w) return;
           if (how.press) { this._tilePreview(id, w); return; }
-          this._tileEnter(tile, id, { touch: !!how.touch });
+          // A scrub's look (preview mode, after the hold) is immediate: no dwell (item 277).
+          this._tileEnter(tile, id, { touch: !!how.touch, immediate: !!how.immediate });
         },
         leave: () => this._tileLeave(),
         cancel: () => { this._tip.leave(); this._tilePreviewEnd(); },
@@ -1671,11 +1672,11 @@ export class WebtmuxPip extends LitElement {
   // that is a finger's form of hovering, so its hint may open under the finger. A
   // mouseenter — real, or the compat one a tap fires — goes through the shared rule
   // (pointer-origin.js) and a tap never opens it.
-  _tileEnter(tile, id, { touch = false } = {}) {
+  _tileEnter(tile, id, { touch = false, immediate = false } = {}) {
     const w = this._win(id);
     if (!w) return;
     this._tip.enter({ currentTarget: tile }, this._tileTip(w), tileSide(w.slot, this.edge), { touch });
-    this._tilePreview(id, w);
+    this._tilePreview(id, w, { immediate });
   }
 
   // The preview controller applies its own leave grace, so sweeping from one tile to
@@ -1688,8 +1689,9 @@ export class WebtmuxPip extends LitElement {
   // What pointing at a tile previews, and how that preview ends: the tile's window in
   // the shared preview here. A subclass whose tiles are not all windows (the Last used
   // panel's capture tiles) answers for those itself.
-  _tilePreview(id, w) {
-    this.manager?.hover?.enter(id, w?.session || '', null, SOURCE.TILE);
+  // `immediate`: no enter dwell (a scrub's look in preview mode, item 277).
+  _tilePreview(id, w, { immediate = false } = {}) {
+    this.manager?.hover?.enter(id, w?.session || '', null, SOURCE.TILE, { immediate });
   }
 
   _tilePreviewLeave() {
@@ -1843,7 +1845,7 @@ export class WebtmuxPip extends LitElement {
           if (!w) return;
           if (how.press) { this._tilePreview(id, w); return; }
           const tile = this._tileEl(id);
-          if (tile) this._tileEnter(tile, id, { touch: true });
+          if (tile) this._tileEnter(tile, id, { touch: true, immediate: !!how.immediate });
         },
         leave: () => this._tileLeave(),
         cancel: () => { this._tip.leave(); this._tilePreviewEnd({ fromTile: true }); },
