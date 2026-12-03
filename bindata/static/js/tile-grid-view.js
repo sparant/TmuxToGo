@@ -165,7 +165,10 @@ export class TileGridView {
     this._press = null;          // the touch now down
     this._dotsDrag = null;
     this._dotsPressed = '';      // the last dots press acted at its lift ('tap' | 'drag'): its click is spent
-    this._keep = '';             // the tile the shown page was chosen by (re-grids keep it in view)
+    // The tile the shown page was chosen by (re-grids keep it in view). `settings.keep`: the
+    // chosen tile of the view this one replaces (a surface that remakes its grid, the pinned
+    // bar ↔ the region's grid, item 276): the first grid with tiles opens on its page.
+    this._keep = typeof settings.keep === 'string' ? settings.keep : '';
     this._hoverId = '';
     this._settling = false;
     this._gesture = new Gesture(this._gestureSettings(''));   // keeps the armed item between touches
@@ -327,15 +330,21 @@ export class TileGridView {
     // as two re-grids (the window's size, then the app's new region), and the in-between
     // grid's page started earlier, so the second re-grid kept the wrong tile (pin 7 lost).
     const kept = !sameGrid && anchored < 0 && this._keep && pageOf(oldPages, this._keep) === this.page ? pageOf(pages, this._keep) : -1;
-    const page = !oldPages.length ? 0 : sameGrid ? this.page
+    // A grid with no tiles before it (the first, or one that was empty: a hidden panel, a
+    // view remade for another kind of grid) opens on the chosen tile's page (item 276), else
+    // on page 0.
+    const fresh = !pageTiles(oldPages).length;
+    const reopened = fresh && this._keep ? pageOf(pages, this._keep) : -1;
+    const page = fresh ? Math.max(0, reopened) : sameGrid ? this.page
       : anchored >= 0 ? anchored : kept >= 0 ? kept : pageKeepingIn(oldPages, this.page, pages);
     const moved = !this.grid || this.grid.axis !== grid.axis || this.grid.pageW !== grid.pageW
       || this.grid.pageH !== grid.pageH || page !== this.page;
     this.grid = grid;
     this.pages = pages;
     this.page = Math.min(page, Math.max(0, pages.length - 1));
-    // The kept tile stays while it is still on the shown page; else that page's first is.
-    if (!this._keep || pageOf(pages, this._keep) !== this.page) this._keep = this._firstOn(this.page);
+    // The kept tile stays while it is still on the shown page; else that page's first is. A
+    // grid with no tiles keeps it for when they come back (item 276).
+    if (pageTiles(pages).length && (!this._keep || pageOf(pages, this._keep) !== this.page)) this._keep = this._firstOn(this.page);
     this._draw();
     if (moved) this._scrollToPage(false);
     if (this.cursor && pageOf(pages, this.cursor) < 0) this.cursor = '';
@@ -501,6 +510,10 @@ export class TileGridView {
   _step(dir, smooth = true) {
     this.goPage(pageStep(this._scrollPos(), this.pageExtent, dir, this.pages.length), smooth);
   }
+
+  // The tile the shown page was chosen by: what a view that replaces this one opens on
+  // (settings.keep, item 276).
+  get chosen() { return this._keep; }
 
   // The first tile on page `p` (the tile a turn to that page is kept by).
   _firstOn(p) { return pageTiles(this.pages, p)[0]?.id || ''; }

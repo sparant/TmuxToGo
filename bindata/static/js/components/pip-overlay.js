@@ -1094,13 +1094,17 @@ export class WebtmuxPip extends LitElement {
   _ensureGrid() {
     const host = this.renderRoot?.querySelector('.tgrid') || null;
     const kind = this._gridKind();
+    // The page a person chose outlives the view: a pose change through closed makes the
+    // region's grid the docked bar and back (item 276), so the new view opens on the page of
+    // the tile the last one's page was chosen by (`chosen`, tile-grid-view.js).
     if (this._view && (this._view.host !== host || this._viewKind !== kind)) {
+      this._chosen = this._view.chosen;
       this._view.destroy();
       this._view = null;
     }
     if (!host || this._view) return this._view;
     this._viewKind = kind;
-    this._view = new TileGridView(host, this._gridSettings(kind), this._gridAdapter());
+    this._view = new TileGridView(host, { ...this._gridSettings(kind), keep: this._chosen || '' }, this._gridAdapter());
     // A drag held over the grid turns its pages itself (dragEdge), never scrolls it.
     this._view.scroller.setAttribute('data-drag-noscroll', '');
     return this._view;
