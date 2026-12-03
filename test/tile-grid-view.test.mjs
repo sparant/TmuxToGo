@@ -1164,3 +1164,41 @@ test('view (item 263): a round trip through a grid that holds everything comes b
   h.setBox({ width: 382, height: 678 }); v.layout();
   assert.equal(v.page, 0);
 });
+
+// Item 276: the chosen page outlives the view. The app's book → propped pose goes through closed
+// (the control helper never turns a partly folded Duo), where Pinned is the docked bar: the pinned
+// overlay remakes its TileGridView for the bar and again for the region's grid, and each new view
+// opened on page 0. A view made with `keep` (its predecessor's `chosen`) opens on that tile's page.
+test('view (item 276): a view made with keep opens on the chosen tile\'s page; its chosen is passed on', () => {
+  const secs = [{ key: 'p', title: '', items: Array.from({ length: 9 }, (_, i) => ({ id: `@${i}` })) }];
+  const a = harness({ sections: secs });
+  assert.ok(a.v.pages.length >= 3);
+  a.v.goPage(2, false);
+  const chosen = a.v.chosen;
+  assert.equal(chosen, a.v.tiles.find((t) => t.page === 2).id, 'chosen: the first tile of the page turned to');
+  // The next view (another kind of grid, another box) opens where that tile is.
+  const b = harness({ sections: secs, box: { width: 669, height: 300 }, over: { keep: chosen } });
+  assert.equal(b.v.pages[b.v.page].items.some((it) => it.id === chosen), true, 'the new view shows the chosen tile');
+  assert.ok(b.v.page > 0);
+  assert.equal(b.v.chosen, chosen, 'and passes the same tile on');
+  // A view whose items lack the tile opens on page 0.
+  const c = harness({ sections: secs, over: { keep: '@nope' } });
+  assert.equal(c.v.page, 0);
+});
+
+test('view (item 276): a grid that goes empty keeps the chosen tile for when its tiles come back', () => {
+  const nine = [{ key: 'p', title: '', items: Array.from({ length: 9 }, (_, i) => ({ id: `@${i}` })) }];
+  const h = harness({ sections: nine });
+  const { v } = h;
+  v.goPage(2, false);
+  const chosen = v.chosen;
+  h.setSections([{ key: 'p', title: '', items: [] }]);
+  h.setBox({ width: 0, height: 0 });
+  v.layout();
+  assert.equal(v.chosen, chosen, 'an empty grid forgets nothing');
+  h.setSections(nine);
+  h.setBox({ width: 382, height: 678 });
+  v.layout();
+  assert.equal(v.pages[v.page].items.some((it) => it.id === chosen), true, 'back on the chosen page');
+  assert.ok(v.page > 0);
+});
