@@ -434,3 +434,84 @@ test('viewToolsTray: the view puts the tray out or back; the page\'s own toggle 
   assert.equal(tb.toolsOpen, true);
   assert.equal(h.msgs.filter((m) => m.type === 'intent').length, n);
 });
+
+// ---- item 269: the Work Queue in a panel region, opened by the view ---------------------
+
+import { createPanelHost } from '../resources/js/panel-host.js';
+
+// A window as panel-host.js reads it, its listeners fired by hand like the page's own events.
+function regionWin(width = 669, height = 951) {
+  const listeners = {};
+  return {
+    innerWidth: width, innerHeight: height,
+    document: { body: { appendChild() {} }, createElement: (tag) => ({ tag }),
+      documentElement: { style: { setProperty() {}, removeProperty() {} }, setAttribute() {}, removeAttribute() {} } },
+    addEventListener: (t, fn) => { (listeners[t] ||= []).push(fn); },
+    fire: (t, detail) => { for (const fn of listeners[t] || []) fn({ detail }); },
+  };
+}
+const BOOK = { insets: { top: 0, right: 0, bottom: 0, left: 0 }, panelRegion: { x: 0, y: 481, width: 669, height: 470 }, hinge: { x: 0, y: 471, width: 669, height: 10 } };
+
+// The bridge on the real panel host in a region, its sidebar and Exposé announcing themselves the
+// way the page's components do, and the Last used panel and preview as panel-host.js drives them.
+function makeRegion() {
+  const win = regionWin();
+  const h = recorder(); const f = frames(); const p = page();
+  const { ex, sidebar, pip, manager } = p;
+  sidebar.collapsed = true; sidebar.region = false; sidebar._peeking = false;
+  // The real sidebar's collapse is reflected on the toolbar (state.sidebarOpen) and announced.
+  let col = true;
+  Object.defineProperty(sidebar, 'collapsed', { get: () => col, set: (v) => { col = !!v; manager.toolbar.collapsed = col; win.fire('webtmux-sidebar-collapsed', { collapsed: col }); }, configurable: true });
+  ex.region = false;
+  const open0 = ex.openOverlay, close0 = ex.closeOverlay;
+  ex.openOverlay = function (m) { if (this.open) { this.mode = m === 'queue' ? 'queue' : m === 'windows' ? 'windows' : this.mode; } else open0.call(this, m); win.fire('webtmux-expose-open', { open: true, mode: this.mode }); };
+  ex.closeOverlay = function () { if (!this.open) return; close0.call(this); win.fire('webtmux-expose-open', { open: false }); };
+  const lu = { shown: false, show() { this.shown = true; }, hide() { this.shown = false; }, overlayOpen: false };
+  manager.ensureLastUsedPanel = () => { manager.lastUsedPanel = lu; return lu; };
+  const ph = createPanelHost({ win });
+  const b = createHostBridge({ handler: h, schedule: f.schedule, panels: ph });
+  b.attach(manager);
+  b.setProfile(BOOK);
+  return { b, h, f, ph, ex, sidebar, pip, lu, manager };
+}
+
+for (const [from, shown] of [
+  ['windows', { windows: true }],
+  ['marks', { marks: true }],
+  ['pinned', { pinned: { presentation: 'region' } }],
+  ['expose', { expose: true }],
+  ['lastUsed', { lastUsed: true }],
+  ['nothing', {}],
+]) {
+  test(`item 269: in a region the view's Work Queue replaces ${from}: queue open, sidebar closed, Exposé the panel`, async () => {
+    const { b, h, f, ph, ex, sidebar, pip, lu } = makeRegion();
+    await flush(f);
+    const P = (s) => Object.fromEntries(VIEW_PANELS.map((id) => [id, typeof s[id] === 'object' ? { shown: true, ...s[id] } : { shown: !!s[id] }]));
+    assert.equal(b.view({ rev: 1, panels: P(shown) }), true);
+    assert.equal(b.view({ rev: 2, panels: P({ workQueue: true }) }), true);
+    assert.equal(ex.open && ex.mode, 'queue', 'the queue is open');
+    assert.equal(ph.panel, 'expose', 'the region\'s panel is Exposé (the queue is its mode)');
+    assert.equal(sidebar.collapsed, true, 'the Windows list is not drawn over the queue');
+    assert.equal(pip.placement, 'parked', 'the preview is out of the region');
+    assert.equal(lu.shown, false, 'Last used is out of the region');
+    await flush(f);
+    const st = h.msgs.filter((m) => m.type === 'state').at(-1).state;
+    assert.equal(st.workQueueOpen, true);
+    assert.equal(st.sidebarOpen, false);
+    assert.equal(st.panel, 'expose');
+    // Leaving the queue for another panel.
+    assert.equal(b.view({ rev: 3, panels: P({ windows: true }) }), true);
+    assert.equal(ex.open, false, 'the queue closed');
+    assert.equal(sidebar.collapsed, false);
+    assert.equal(ph.panel, 'windows');
+    assert.equal(b.view({ rev: 4, panels: P({ workQueue: true }) }), true);
+    assert.equal(b.view({ rev: 5, panels: P({ expose: true }) }), true);
+    assert.equal(ex.open && ex.mode, 'windows');
+    assert.equal(ph.panel, 'expose');
+    assert.equal(sidebar.collapsed, true);
+    assert.equal(b.view({ rev: 6, panels: P({ workQueue: true }) }), true);
+    assert.equal(b.view({ rev: 7, panels: P({}) }), true);
+    assert.equal(ex.open, false);
+    assert.equal(ph.panel, 'none');
+  });
+}

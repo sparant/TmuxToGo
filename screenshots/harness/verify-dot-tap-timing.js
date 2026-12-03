@@ -23,6 +23,12 @@
 //   • a tap on the last dot the moment the dots are drawn turns to the last page;
 //   • a tap on a dot right after a fast drag along the dots (the fling still on) turns to it;
 //   • Pinned: a tap right after a re-pin (a re-layout with new items) turns to its page.
+// And (item 269) the Work Queue opened THROUGH THE VIEW, as the app does it (a view writer and a
+// region): propped, the panel half showing Windows, the view then shows the Work Queue. The
+// sidebar must close (state sidebarOpen false, the region's panel Exposé), a dot must be the
+// topmost element under its own centre, and a tap on it turns the page; then the view's Windows
+// again closes the queue and brings the list back. Before the fix the Windows list stayed drawn
+// over the queue and the tap landed on the sidebar.
 // And once: the book half (Pinned, 9 pins, pages down): dot 2 → page 2 (pins 7–9); then the
 // window goes to the propped size, the grid re-lays for it (state), then the app's propped
 // region arrives: pin 7 is still in view.
@@ -156,6 +162,49 @@ async function surface(page, cdp, poseName, S) {
   await S.close(c);
 }
 
+// Item 269: the queue opened by the app's view in the propped panel half showing Windows.
+const VIEW_PANELS = ['windows', 'clipboard', 'marks', 'pinned', 'expose', 'workQueue', 'lastUsed'];
+const viewPanels = (on) => Object.fromEntries(VIEW_PANELS.map((id) => [id, { shown: id === on }]));
+async function viewQueueCase(browser, errors) {
+  const pose = POSES.propped;
+  const { ctx, page, cdp } = await newPage(browser, pose.vp, pose.profile, errors);
+  try {
+    const L = 'item 269 propped, by the view';
+    let rev = 0;
+    const view = (on) => page.evaluate((v) => window.webtmuxHost.view(v), { rev: ++rev, panels: viewPanels(on) });
+    const st = () => page.evaluate(() => {
+      const m = window.splitManager, ex = m.expose;
+      // What the app is told (the last state message), and the page's own sidebar.
+      const last = [...window.__hostMsgs].reverse().find((x) => x.type === 'state' || x.type === 'hello');
+      const hs = last?.state || {};
+      return { sidebarOpen: !m.sidebar.collapsed && hs.sidebarOpen === true, panel: hs.panel, wq: ex.open && ex.mode === 'queue' && hs.workQueueOpen === true };
+    });
+    await pinIds(page, []);
+    check(`${L}: the view's Windows is applied`, await view('windows') === true);
+    let s = await until(async () => { const x = await st(); return x.sidebarOpen && x.panel === 'windows' ? x : null; }) || await st();
+    check(`${L}: the panel half shows Windows`, s.sidebarOpen && s.panel === 'windows', JSON.stringify(s));
+    await view('workQueue');
+    s = await until(async () => { const x = await st(); return x.wq && !x.sidebarOpen && x.panel === 'expose' ? x : null; }) || await st();
+    check(`${L}: Windows → Work Queue: the queue open, the sidebar closed, Exposé the region's panel`, s.wq && !s.sidebarOpen && s.panel === 'expose', JSON.stringify(s));
+    let r = await until(async () => { const x = await read(page, 'queue'); return x.ok ? x : null; }, 8000) || await read(page, 'queue');
+    if (!r.ok) { check(`${L}: the queue has pages and dots`, false, JSON.stringify(r)); return; }
+    const want = r.page === r.dots.length - 1 ? 0 : r.dots.length - 1;
+    const top = await page.evaluate((p) => {
+      const host = window.splitManager.expose._view.host;
+      let el = document.elementFromPoint(p.x, p.y);
+      while (el?.shadowRoot) { const inner = el.shadowRoot.elementFromPoint(p.x, p.y); if (!inner || inner === el) break; el = inner; }
+      return { dot: !!el?.closest?.('.tg-dot') && host.contains(el), at: el ? `${el.tagName.toLowerCase()}.${String(el.className || '').split(' ')[0]}` : null };
+    }, r.dots[want]);
+    check(`${L}: the queue's dot ${want + 1} is on top under its own centre`, top.dot, `topmost ${top.at}`);
+    await tap(cdp, r.dots[want]);
+    const r2 = await until(async () => { const x = await read(page, 'queue'); return at(x, want) ? x : null; }) || await read(page, 'queue');
+    check(`${L}: a tap on dot ${want + 1} turns the queue to it`, at(r2, want), `page ${r2.page}/${want}, scroll ${Math.round(r2.scroll)}`);
+    await view('windows');
+    s = await until(async () => { const x = await st(); return !x.wq && x.sidebarOpen && x.panel === 'windows' ? x : null; }) || await st();
+    check(`${L}: Work Queue → Windows: the queue closed, the list back`, !s.wq && s.sidebarOpen && s.panel === 'windows', JSON.stringify(s));
+  } finally { await ctx.close(); }
+}
+
 // The book half → propped, in two steps as the app makes it: the window's size first (the grid
 // re-lays for it), then the app's region.
 async function poseCase(browser, errors) {
@@ -204,6 +253,7 @@ async function poseCase(browser, errors) {
     } catch (e) { check(`${poseName}: driver`, false, String(e && e.stack || e).split('\n').slice(0, 3).join(' | ')); }
     await ctx?.close();
   }
+  try { await viewQueueCase(browser, errors); } catch (e) { check('item 269 view case: driver', false, String(e && e.stack || e).split('\n').slice(0, 3).join(' | ')); }
   try { await poseCase(browser, errors); } catch (e) { check('pose case: driver', false, String(e && e.stack || e).split('\n').slice(0, 3).join(' | ')); }
   await browser.close();
   check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));

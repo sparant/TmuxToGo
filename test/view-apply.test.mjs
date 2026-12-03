@@ -266,3 +266,34 @@ test('toolsTray: kept only as a boolean; planTray toggles only on a known differ
   assert.equal(planTray(undefined, false), false);
   assert.equal(planTray(true, null), false);
 });
+
+// Item 269: in a panel region the Work Queue is Exposé in its queue mode, and the region's panel
+// is set by showPanel only (panel-host.js: under a view writer the page's own Exposé event moves
+// no panel). So opening the queue there over any other panel opens it AND makes Exposé the
+// region's panel, which takes the sidebar, the preview and Last used out of the region.
+test('planPanel in a region: any panel → the Work Queue opens it and makes it the region\'s panel', () => {
+  const wq = { kind: 'workQueue', section: null };
+  const R = { region: true };
+  const open = [['setWorkQueue', true], ['showPanel', 'expose']];
+  for (const cur of [
+    { kind: 'sidebar', section: 'windows' },
+    { kind: 'sidebar', section: 'marks' },
+    { kind: 'sidebar', section: 'clipboard' },
+    { kind: 'pinned', section: null },
+    { kind: 'lastUsed', section: null },
+    { kind: 'none', section: null },   // nothing, or the other terminal in the panel half
+  ]) assert.deepEqual(planPanel(cur, wq, R), open, `${cur.kind}/${cur.section} → workQueue`);
+  // From Exposé the region's panel is Exposé already: the queue is a mode switch in place.
+  assert.deepEqual(planPanel({ kind: 'expose', section: null }, wq, R), [['setWorkQueue', true]]);
+  assert.deepEqual(planPanel(wq, wq, R), []);
+});
+
+test('planPanel in a region: the Work Queue → any other panel', () => {
+  const wq = { kind: 'workQueue', section: null };
+  const R = { region: true };
+  assert.deepEqual(planPanel(wq, { kind: 'sidebar', section: 'windows' }, R), [['showPanel', 'windows']]);
+  assert.deepEqual(planPanel(wq, { kind: 'pinned', section: null }, R), [['showPanel', 'preview']]);
+  assert.deepEqual(planPanel(wq, { kind: 'lastUsed', section: null }, R), [['showPanel', 'lastUsed']]);
+  assert.deepEqual(planPanel(wq, { kind: 'none', section: null }, R), [['showPanel', 'none']]);
+  assert.deepEqual(planPanel(wq, { kind: 'expose', section: null }, R), [['setExpose', true]]);
+});
