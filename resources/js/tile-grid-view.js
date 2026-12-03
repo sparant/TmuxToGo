@@ -677,7 +677,7 @@ export class TileGridView {
     return {
       holdMs: s.holdMs, axis, edgeAxis: this.edgeAxis, flowAxis: this.grid?.axis || 'x', tap: s.tap || 'select',
       selectsOnTap: s.selectsOnTap, holdLift: s.holdLift || 'restore', liftSelects: !!s.liftSelects,
-      flick: !!s.flick && this.pages.length > 1,
+      flick: !!s.flick && this.pages.length > 1, slideScrubs: s.slideScrubs !== false,
     };
   }
 

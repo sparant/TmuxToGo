@@ -174,7 +174,13 @@ export function slideIntent({ dx = 0, dy = 0, ms = 0 }) {
 //   holdLift            'restore' (tiles: the preview was the look, it ends) | 'keep'
 //                       (lists: no thumbnail to look at, the hover stays up) — Q3;
 //   liftSelects         the lift rule (LIFT_SELECTS);
-//   flick               a fast slide along flowAxis turns a page (Q6).
+//   flick               a fast slide along flowAxis turns a page (Q6);
+//   slideScrubs         true (default: the panels) = a slide across the pan axis, or any
+//                       slide when axis is '', is a scrub at once (233); false (the bars:
+//                       the recents strip and the docked Pinned bar, item 274) = only a
+//                       still hold starts a look: a move past the slop before it is the
+//                       browser's pan (along) or nothing (across, or a bar that fits), and
+//                       ends the press — "a drag pans; a hold after a continued pause".
 //
 // The binding calls down() / move() / hold() (when its one timer fires: the hold, item 259) / lift(), and
 // edge() on every scrubbing move. Nothing here waits.
@@ -182,6 +188,7 @@ export class Gesture {
   constructor({
     slop = SLOP_PX, holdMs = HOLD_MS, axis = '', edgeAxis, flowAxis = '', tap = 'select',
     selectsOnTap = null, holdLift = 'restore', liftSelects = LIFT_SELECTS, flick = false,
+    slideScrubs = true,
   } = {}) {
     this.slop = slop;
     this.holdMs = holdMs;
@@ -193,6 +200,7 @@ export class Gesture {
     this.holdLift = holdLift;
     this.liftSelects = liftSelects;
     this.flick = !!flick;
+    this.slideScrubs = slideScrubs !== false;
     this.state = 'idle';
     this.zone = '';           // kept in step with the EdgeStep
     this.moved = false;       // been past the slop at some point
@@ -231,6 +239,10 @@ export class Gesture {
     if (Math.hypot(dx, dy) <= this.slop) return false;
     this.moved = true;
     if (this.state !== 'pressed') return false;
+    // A bar (slideScrubs false, item 274): before the hold, a move past the slop is never a
+    // look — along the bar the browser pans it, across it (or on a bar that fits, touch-action
+    // none) nothing; the press is over and no hold can start for it.
+    if (!this.slideScrubs) { this.state = 'panning'; return false; }
     const along = this.axis === 'x' ? Math.abs(dx) >= Math.abs(dy)
       : this.axis === 'y' ? Math.abs(dy) >= Math.abs(dx) : false;
     if (along) { this.state = 'panning'; return false; }
@@ -960,6 +972,8 @@ export function cursorMove(key, cursor, pages, grid = {}) {
 //   hover      a mouse's hover previews (Q4: Exposé only in the panel region)
 //   flick      a fast slide turns a page (Q6; off since item 252: the pages flow
 //              freely, the browser's own pan and momentum move them)
+//   slideScrubs  false on the bars (item 274): a drag pans, only a still hold looks
+//              (Gesture slideScrubs); the panels keep the slide-to-look (233)
 //   wheel      the wheel turns pages along the flow (Q2)
 //   keys       the keyboard cursor (arrows, PageUp/PageDown, Enter, Escape)
 //   scrubNearest  a scrub over the room between or under the items looks at the nearest
@@ -972,7 +986,7 @@ export const SURFACES = Object.freeze({
   // The docked bar pages too ("fixed pages with dots everywhere"; phase 4): one line of
   // tiles along its edge, a thin dot band, the browser's own pan along it (no flick),
   // flowing freely as the panels do (item 252).
-  pinnedBar: Object.freeze({ ...TILE, role: 'bar', flow: 'auto', shape: 'bar', headers: false, pages: true, snap: false, dots: true, dotsBand: 20, flick: false, wheel: true, keys: true }),
+  pinnedBar: Object.freeze({ ...TILE, role: 'bar', flow: 'auto', shape: 'bar', headers: false, pages: true, snap: false, dots: true, dotsBand: 20, flick: false, slideScrubs: false, wheel: true, keys: true }),
   pinnedGrid: Object.freeze({ ...TILE, ...PANEL, shape: 'adaptive', headers: false }),
   lastUsed: Object.freeze({ ...TILE, ...PANEL, shape: Object.freeze({ size: DEFAULT_PAGE_SIZE }), headers: false }),
   expose: Object.freeze({ ...TILE, ...PANEL, shape: 'adaptive', headers: true, hover: 'region' }),
@@ -986,7 +1000,7 @@ export const SURFACES = Object.freeze({
   // buttons take a mouse's hover and click; the cells stay in reading order in the DOM
   // (the strip's own code and the drop line read the tabs in order); keys on the window
   // while nothing else has them (the adapter's keysOn).
-  recents: Object.freeze({ ...TILE, role: 'bar', flow: 'x', shape: 'tabs', tabMin: 104, tailW: 44, gap: 4, pad: 4, headers: false, pages: true, snap: true, dots: 'moving', tap: 'select-or-arm', holdLift: 'keep', flick: false, wheel: true, keys: true, keyTarget: 'window', hover: false, clicks: false, scrubNearest: true, domOrder: true }),
+  recents: Object.freeze({ ...TILE, role: 'bar', flow: 'x', shape: 'tabs', tabMin: 104, tailW: 44, gap: 4, pad: 4, headers: false, pages: true, snap: true, dots: 'moving', tap: 'select-or-arm', holdLift: 'keep', flick: false, slideScrubs: false, wheel: true, keys: true, keyTarget: 'window', hover: false, clicks: false, scrubNearest: true, domOrder: true }),
   // The Windows sidebar is NOT on the tile grid (item 251, second pass). The user
   // (2026-12-01): "did something change in the desktop version of the windows sidebar? i used
   // to see the entire window name and now i see fixed width and ... after that ... it was
