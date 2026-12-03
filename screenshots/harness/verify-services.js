@@ -18,7 +18,11 @@
 //      tab, an Exposé tile, a stop on the last-used walk and in Last used
 //   5. × closes the tab and the service keeps running; a window picked there closes it too
 //   6. a service that cannot be framed opens in a new browser tab (no iframe)
-//   7. the launcher going away hides it all again
+//   7. Pinned: a service row's pin puts it in the pinned bar as a named tile (stored as its
+//      item ref in the shared 'pip' set); a tap on the tile shows it; ⌃⌥I over a shown
+//      service unpins it
+//   8. the launcher going away hides it all again (a pinned service's tile too, its stored
+//      entry kept); its return brings the tile back
 const { chromium } = require('playwright');
 const http = require('http');
 const { execFileSync } = require('child_process');
@@ -37,6 +41,9 @@ async function waitFor(pred, ms, every = 100) {
   return null;
 }
 const tmux = (...a) => execFileSync('tmux', ['-u', '-S', '/tmp/wt.sock', ...a], { encoding: 'utf8' }).trim();
+const { stateOption } = require('./state-option.js');
+const STATE = stateOption({ hosted: false });
+const pipWins = () => { try { return (JSON.parse(tmux('show-options', '-gqv', STATE) || '{}').pip?.wins || []).map((w) => w.windowId); } catch (e) { return []; } };
 const option = () => { try { return tmux('show-options', '-gqv', '@wt_services'); } catch (e) { return ''; } };
 
 function stub(port, headers) {
@@ -256,7 +263,34 @@ const ping = (port) => new Promise((resolve) => {
   check('…with no iframe', await ev(() => !document.querySelector('.service-cover')));
   check('…and it is a visit too (recents tab)', await ev(() => window.webtmux.manager.toolbar.recent.some((t) => t.id === 'service:web')));
 
-  // ---- 7. the launcher goes away -------------------------------------------------------------
+  // ---- 7. Pinned ---------------------------------------------------------------------------
+  const pipTile = (id) => ev((id) => {
+    const t = window.webtmux.manager.pip.shadowRoot?.querySelector(`.ptile[data-window="${id}"]`);
+    return t ? { name: t.querySelector('.plabel .name')?.textContent || '', svc: t.classList.contains('svc'),
+      text: [...t.querySelectorAll('.xterm-rows > div')].map((r) => r.textContent).join('\n') } : null;
+  }, id);
+  await sbClick('.svc-row[data-service="nb"] .svc-pin');
+  check('a service row\'s pin pins it', await waitFor(() => ev(() => window.webtmux.manager.pip.hasWindow('service:nb')), 3000) !== null);
+  check('…the row\'s pin shows it is pinned', await waitFor(() => ev(() => document.querySelector('webtmux-sidebar').shadowRoot
+    .querySelector('.svc-row[data-service="nb"] .svc-pin')?.getAttribute('aria-pressed') === 'true'), 3000) !== null);
+  await ev(() => { const p = window.webtmux.manager.pip; if (p.hidden) p.setHidden(false); });
+  const tileOk = await waitFor(async () => { const t = await pipTile('service:nb'); return t && t.svc && t.name.includes('nb') && t.text.includes('127.0.0.1:18181'); }, 4000);
+  check('…a tile in the pinned bar with its name and address', tileOk !== null, JSON.stringify(await pipTile('service:nb')));
+  check('…stored as its item ref in the shared pinned set', await waitFor(() => pipWins().includes('service:nb'), 4000) !== null, JSON.stringify(pipWins()));
+  check('…and not asked of the capture cache (a service has no screen)',
+    await ev(() => !window.webtmux.manager.captureCache.get?.('service:nb')));
+  await ev(() => window.webtmux.manager.pip._activate('service:nb'));
+  check('a tap on the pinned tile shows the service (iframe over the focused pane)',
+    await waitFor(() => ev(() => window.webtmux.manager.focusedUnit.region.querySelector('.service-cover')?.dataset.service === 'nb'), 3000) !== null);
+  check('…and the pin button says the shown service is pinned', await ev(() => window.webtmux.manager.toolbar.previewHasFocused === true));
+  await ev(() => window.webtmux.manager.toggleFocusedInPreview());
+  check('⌃⌥I over the shown service unpins it', await waitFor(() => ev(() => !window.webtmux.manager.pip.hasWindow('service:nb')), 3000) !== null);
+  check('…and it leaves the shared pinned set', await waitFor(() => !pipWins().includes('service:nb'), 4000) !== null, JSON.stringify(pipWins()));
+  await ev(() => window.webtmux.manager.toggleFocusedInPreview());
+  check('⌃⌥I over the shown service pins it again', await waitFor(() => ev(() => window.webtmux.manager.pip.hasWindow('service:nb')), 3000) !== null);
+  await ev(() => window.webtmux.manager.focusedUnit.region.querySelector('.service-cover .svc-close').click());
+
+  // ---- 8. the launcher goes away -------------------------------------------------------------
   launcher.on = false;
   await ev(() => window.webtmux.manager.services.model.refresh());
   await ev(() => window.webtmux.manager._refreshToolbar());
@@ -270,6 +304,17 @@ const ping = (port) => new Promise((resolve) => {
   check('launcher gone: no service tiles or stops',
     await ev(() => !window.webtmux.manager.exposeItems().some((e) => e.item.kind === 'service')
       && !window.webtmux.manager.mruWalkOrder().order.some((e) => e.kind === 'service')));
+  check('launcher gone: the pinned service\'s tile goes', await waitFor(async () => !(await pipTile('service:nb'))
+    && !(await ev(() => window.webtmux.manager.pip.hasWindow('service:nb'))), 3000) !== null);
+  // Any pin edit now writes the set again: the service entry must ride along untouched.
+  await ev(() => { const m = window.webtmux.manager; m.pip.addWindow(m.focusedUnit.layout.activeWindowId, {}); });
+  await sleep(1200);
+  check('…its stored entry is kept for the launcher\'s return (carried through a pin edit)', pipWins().includes('service:nb'), JSON.stringify(pipWins()));
+  launcher.on = true;
+  await ev(() => window.webtmux.manager.services.model.refresh());
+  check('launcher back: the pinned service\'s tile returns',
+    await waitFor(async () => { const t = await pipTile('service:nb'); return t && t.text.includes('127.0.0.1:18181'); }, 4000) !== null);
+  await ev(() => { const m = window.webtmux.manager; for (const id of [...m.pip.allWindowIds()]) m.pip.removeWindow(id); });
 
   void mgr; void s1; void s2;
   const failed = results.filter((r) => !r.ok);

@@ -24,7 +24,7 @@
 // desktop serves), and a tablet-ish 1180×820 with a host panel region (Last used, Pinned grid,
 // Work Queue, Exposé and the sidebar in a region). Data: 6 sessions, 50+ windows with long
 // names (the attached session 13, "claude-editors" 24 — enough to page), 2 captures, a mark,
-// clipboard entries, 3 pinned windows, 2 services from a faked launcher.
+// clipboard entries, 3 pinned windows and a pinned service, 2 services from a faked launcher.
 //
 // Every run PROVES ITSELF first (selfProof): in a fresh page it injects a deliberate overlap
 // (one sidebar section pulled up over the previous one, and one section's content let out of
@@ -210,6 +210,10 @@ async function seedPage(page) {
     const m = window.splitManager, l = m.focusedUnit.layout;
     for (const w of l.windows.slice(2, 5)) if (!m.pip.allWindowIds().includes(w.id)) m.pip.addWindow(w.id, { index: w.index, name: w.name, session: l.sessionName });
     await m.services?.model?.refresh?.();
+    // …and a pinned service (item 106): a tile drawn from its name and address, beside the windows'.
+    if (m.services?.launcher && !m.pip.allWindowIds().includes('service:grafana-dashboards-staging')) {
+      m.pip.addWindow('service:grafana-dashboards-staging', { index: '◍', name: 'grafana-dashboards-staging', session: '' });
+    }
   });
   await settle(page);
 }
