@@ -247,6 +247,10 @@ export class TileGridView {
   }
 
   destroy() {
+    // A destroyed view chooses nothing: a scroll its scroller still reports (its box gone, a
+    // settle still ticking) must not turn its page, which the next view opens on (item 276).
+    this._dead = true;
+    this._settling = false;
     this._endPress();
     this._watchOutside(false);
     for (const off of this._offs || []) off();
@@ -351,6 +355,9 @@ export class TileGridView {
     this._paintMarks();
     this._announcePage(true);
     this.adapter.laidOut?.();
+    // The scroller's box this grid was laid out for (item 276): a scroll that comes while the
+    // box differs is the browser clamping to a box the next re-grid has not seen yet.
+    this._laidFor = this._scrollerBox();
   }
 
   // A page's scroll offset (where its snap point is) …
@@ -570,8 +577,24 @@ export class TileGridView {
     if (w) { this._pagingWait = null; w(); }
   }
 
+  // The scroller's box now (its client size: what the browser clamps the scroll to).
+  _scrollerBox() { return `${this.scroller.clientWidth}x${this.scroller.clientHeight}`; }
+
+  // The grid no longer fits its scroller (a resize the ResizeObserver has not laid out yet)
+  // or the view is destroyed: a scroll now is not a person choosing a page (item 276). The
+  // browser clamped the scroll to the new box (a wider bar's last page ends sooner), and
+  // turning to where it landed re-chose the page by a tile the person never chose. So the
+  // grid is re-laid for the box first (what the ResizeObserver would do next: it keeps the
+  // chosen tile's page and scrolls there), then the nearest page is read; a destroyed view,
+  // or one whose box is gone, does nothing.
+  _stale() { return this._dead || (this._laidFor != null && this._scrollerBox() !== this._laidFor); }
+
   // The shown page is the nearest one to the scroll position (its dot lit).
   _nearest() {
+    if (this._stale()) {
+      if (this._dead || !(this.scroller.clientWidth > 0 && this.scroller.clientHeight > 0)) return;
+      this.layout();
+    }
     const p = pageAt(this._scrollPos(), this.pageExtent, this.pages.length, 1);
     if (p !== this.page) { this._turned(p); this._drawDots(); this._announcePage(); }
   }

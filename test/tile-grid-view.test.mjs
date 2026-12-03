@@ -1202,3 +1202,27 @@ test('view (item 276): a grid that goes empty keeps the chosen tile for when its
   assert.equal(v.pages[v.page].items.some((it) => it.id === chosen), true, 'back on the chosen page');
   assert.ok(v.page > 0);
 });
+
+// Item 276: a box that grows before the grid is re-laid lets the browser clamp the scroll (a
+// wider bar's last page ends sooner). That scroll is not a person turning the page: the view
+// re-lays for the box and keeps the chosen tile, it does not turn to where the clamp landed.
+test('view (item 276): a scroll clamped by a grown box before the re-grid keeps the chosen page', () => {
+  const nine = [{ key: 'p', title: '', items: Array.from({ length: 9 }, (_, i) => ({ id: `@${i}` })) }];
+  const h = harness({ sections: nine, box: { width: 300, height: 200 } });
+  const { v } = h;
+  const last = v.pages.length - 1;
+  assert.ok(last >= 2, `pages ${v.pages.length}`);
+  v.goPage(last, false);
+  const chosen = v.chosen;
+  const x = v.axis === 'x';
+  // The box grows along the flow; the strip is still the old grid's, so the browser clamps.
+  h.setBox(x ? { width: 520, height: 200 } : { width: 300, height: 380 });
+  const sc = v.scroller;
+  const max = x ? sc.scrollWidth - sc.clientWidth : sc.scrollHeight - sc.clientHeight;
+  if (x) sc.scrollLeft = Math.min(sc.scrollLeft, max); else sc.scrollTop = Math.min(sc.scrollTop, max);
+  sc.dispatch('scroll');
+  h.flush();
+  sc.dispatch('scrollend');
+  assert.equal(v.pages[v.page].items.some((it) => it.id === chosen), true, `the chosen tile ${chosen} is on the shown page ${v.page}`);
+  assert.equal(v.chosen, chosen, 'still chosen by the same tile');
+});
