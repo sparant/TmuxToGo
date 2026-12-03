@@ -129,6 +129,8 @@ Accepted on `webtmuxHost`:
 | `reconnectResult` | Answer to the reconnect ladder's socket rebuild |
 | `socketClosed` | A terminal socket closed: a reconnect-ladder event |
 | `appTrace` | The answer to the editor's own `appTrace` command: the focused terminal's command line and match trace, shown in the open sequence editor and dropped when it closes (feature appTrace) |
+| `openService` | Shows a remote service the person picked (its name and its forward's `http://127.0.0.1:<port>/` address from the launcher) in the app's own service region; the app loads only a loopback address there (feature services) |
+| `closeService` | A window picked in the page: the app's service region closes (the service keeps running; feature services) |
 <!-- /bridge-messages -->
 
 Accepted on `wtios` (field `ev`):

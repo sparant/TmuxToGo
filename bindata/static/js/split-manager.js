@@ -5566,6 +5566,8 @@ export class SplitManager {
     if (!u) return;
     // A window picked into a pane showing a service closes the service's tab there.
     if (u.serviceCover) this.services.close(u);
+    // Hosted, the service is the app's region: it closes on a window picked in the page.
+    else this.services?.closeHosted?.();
     // Any real navigation ends an in-progress browse. Reached from commit() this is
     // already a no-op (commit clears the preview before calling us); it matters for
     // the switchers that navigate outright — Exposé, ⌃⌥P/N, the MRU walk — which

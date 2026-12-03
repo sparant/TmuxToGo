@@ -1,0 +1,125 @@
+// Item 106 phase 4: remote services when an app hosts the page (host-bridge.js feature
+// `services`, service-frames.js host display). A service picked in the page posts
+// openService and draws nothing; a window picked afterwards posts closeService; the app's
+// command openService { name } picks it as the page's lists do; state carries services,
+// launcher and focusedItem. Run with: node --test test/
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHostBridge, SERVICES_FEATURE, SERVICES_COMMANDS, servicesState } from '../resources/js/host-bridge.js';
+import { ServiceFrames } from '../resources/js/service-frames.js';
+
+const tick = () => new Promise((r) => setTimeout(r, 0));
+const recorder = () => {
+  const msgs = [];
+  return { msgs, postMessage: (m) => msgs.push(JSON.parse(JSON.stringify(m))) };
+};
+
+function stubModel(services, launcher = true) {
+  const subs = new Set();
+  return {
+    services, launcher,
+    byName(n) { return this.services.find((s) => s.name === n) || null; },
+    items() { return []; },
+    subscribe(fn) { subs.add(fn); return () => subs.delete(fn); },
+    refresh() {},
+    emit() { for (const f of subs) f(); },
+  };
+}
+
+function fakeManager({ hosted = true, services = [{ name: 'grafana', url: 'http://127.0.0.1:40123/', frameable: false, alive: true }], launcher = true } = {}) {
+  const opened = [];
+  const visits = [];
+  const m = {
+    hosted,
+    toolbar: { copyMode: false, collapsed: true, updateComplete: Promise.resolve(true) },
+    sidebar: { collapsed: true },
+    focusedView: { id: 'v1' },
+    focusedUnit: null,
+    units: [],
+    visits,
+    opened,
+    noteItemAccess(it) { visits.push(it.id); },
+    _itemOf(v) { return v ? { kind: 'tmux', id: '@3' } : null; },
+    pickItem(it) { m.services.open(it); },
+  };
+  const win = { open: (u) => opened.push(u) };
+  m.services = new ServiceFrames(m, { win, model: stubModel(services, launcher) });
+  return m;
+}
+
+async function hostedPage(opts) {
+  const h = recorder();
+  const m = fakeManager(opts);
+  const b = createHostBridge({ handler: h, schedule: (fn) => setTimeout(fn, 0) });
+  b.attach(m);
+  await tick();
+  return { h, m, b };
+}
+
+test('hello lists the services feature and openService; state carries services, launcher, focusedItem', async () => {
+  const { h } = await hostedPage();
+  const hello = h.msgs.find((x) => x.type === 'hello');
+  assert.ok(hello.features.includes(SERVICES_FEATURE));
+  for (const c of SERVICES_COMMANDS) assert.ok(hello.commands.includes(c));
+  assert.deepEqual(hello.state.services, [{ name: 'grafana', url: 'http://127.0.0.1:40123/', frameable: false, alive: true }]);
+  assert.equal(hello.state.launcher, true);
+  assert.equal(hello.state.focusedItem, 'tmux:@3');
+});
+
+test('a manager without services: no feature, no command, no fields', async () => {
+  const h = recorder();
+  const m = fakeManager();
+  delete m.services;
+  createHostBridge({ handler: h, schedule: (fn) => setTimeout(fn, 0) }).attach(m);
+  await tick();
+  const hello = h.msgs.find((x) => x.type === 'hello');
+  assert.ok(!hello.features.includes(SERVICES_FEATURE));
+  assert.ok(!hello.commands.includes('openService'));
+  assert.equal(hello.state.services, undefined);
+});
+
+test('hosted: a service pick posts openService, draws no cover, opens no tab, and is a visit', async () => {
+  const { h, m, b } = await hostedPage();
+  assert.equal(b.command('openService', { name: 'grafana' }), true);
+  const msg = h.msgs.find((x) => x.type === 'openService');
+  assert.deepEqual(msg, { type: 'openService', name: 'grafana', url: 'http://127.0.0.1:40123/', frameable: false });
+  assert.deepEqual(m.opened, [], 'no browser tab');
+  assert.deepEqual(m.visits, ['service:grafana']);
+  // A window picked in the page: the app's region closes, once.
+  assert.equal(m.services.closeHosted(), true);
+  assert.equal(m.services.closeHosted(), false);
+  assert.equal(h.msgs.filter((x) => x.type === 'closeService').length, 1);
+});
+
+test('openService refuses an unknown name, a bad argument, and no launcher', async () => {
+  const { h, b } = await hostedPage();
+  assert.equal(b.command('openService', { name: 'nope' }), false);
+  assert.equal(b.command('openService', {}), false);
+  assert.equal(b.command('openService', 'grafana'), false);
+  const off = await hostedPage({ launcher: false });
+  assert.equal(off.b.command('openService', { name: 'grafana' }), false);
+  assert.deepEqual(off.h.msgs.find((x) => x.type === 'hello').state.services, []);
+  assert.equal(h.msgs.filter((x) => x.type === 'openService').length, 0);
+});
+
+test('not hosted (desktop): the bridge host is ignored; an unframeable service opens a browser tab', async () => {
+  const { h, m } = await hostedPage({ hosted: false });
+  m.services.open({ kind: 'service', id: 'service:grafana' });
+  assert.deepEqual(m.opened, ['http://127.0.0.1:40123/']);
+  assert.equal(h.msgs.filter((x) => x.type === 'openService').length, 0);
+  assert.equal(m.services.closeHosted(), false);
+});
+
+test('a services change is a new state message', async () => {
+  const { h, m } = await hostedPage();
+  m.services.model.services = [];
+  m.services.model.emit();
+  await tick(); await tick();
+  const st = [...h.msgs].reverse().find((x) => x.type === 'state')?.state;
+  assert.deepEqual(st?.services, []);
+});
+
+test('servicesState with no launcher lists nothing', () => {
+  const m = fakeManager({ launcher: false });
+  assert.deepEqual(servicesState(m), { services: [], launcher: false, focusedItem: 'tmux:@3' });
+});
