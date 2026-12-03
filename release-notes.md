@@ -1,4 +1,4 @@
-# webtmux v0.6.0 — phones, themes and shared state
+# webtmux v1.0.0 — phones, themes and shared state
 
 webtmux puts your tmux sessions in a browser: every window visible at a glance,
 stoplights that show which windows are working, which are waiting on you and
@@ -410,7 +410,7 @@ needed. From a laptop:
 
 ```bash
 curl -fsSL -o webtmux-launch \
-  https://github.com/sparant/webtmux/releases/download/v0.6.0/webtmux-launch-darwin-arm64
+  https://github.com/sparant/webtmux/releases/download/v1.0.0/webtmux-launch-darwin-arm64
 chmod +x webtmux-launch
 ./webtmux-launch linuxbox
 ```
@@ -419,7 +419,7 @@ Or run webtmux directly on the tmux machine:
 
 ```bash
 curl -fsSL -o webtmux \
-  https://github.com/sparant/webtmux/releases/download/v0.6.0/webtmux-linux-amd64
+  https://github.com/sparant/webtmux/releases/download/v1.0.0/webtmux-linux-amd64
 chmod +x webtmux
 ./webtmux -w tmux new-session -A -s main
 ```
@@ -431,13 +431,13 @@ pass `--tls` or `--allow-insecure-http`. Reach it from another machine through
 Checksums:
 
 ```bash
-curl -fsSL -O https://github.com/sparant/webtmux/releases/download/v0.6.0/SHA256SUMS
-curl -fsSL -O https://github.com/sparant/webtmux/releases/download/v0.6.0/SHA256SUMS.launcher
+curl -fsSL -O https://github.com/sparant/webtmux/releases/download/v1.0.0/SHA256SUMS
+curl -fsSL -O https://github.com/sparant/webtmux/releases/download/v1.0.0/SHA256SUMS.launcher
 sha256sum --check --ignore-missing SHA256SUMS SHA256SUMS.launcher
 ```
 
-Reproducible from the tag: `make release-from-commit REF=v0.6.0`, and
-`make verify-repro REF=v0.6.0` to prove it.
+Reproducible from the tag: `make release-from-commit REF=v1.0.0`, and
+`make verify-repro REF=v1.0.0` to prove it.
 
 ## Upgrading from v0.5.0
 
