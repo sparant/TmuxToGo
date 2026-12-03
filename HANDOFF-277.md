@@ -93,7 +93,22 @@ toolbar}.js` (prime and immediate), mirrored to `bindata/static/js`. Drivers:
 
 ## Runs
 
-(filled in below)
+- Node: `node --test test/` 2011/0 on 7768221. The new tests on the base code: 11 fail.
+- `v277-before2`, base code with the final drivers (`/workspace/webtmux-277-before`): **33 FAIL**.
+  - tilegrid-scrub 68/86. nothing-before-the-hold fails on the 9 panel and bar tile surfaces (the
+    press look at 220 ms); drag-across-before-hold fails on the 9 panels (233's slide-to-look).
+  - tilegrid-edge 77/87. after-turn-looks-on-first-move fails on all 10 tile surfaces: after the
+    turn the look waited for the enter dwell.
+  - preview-scrub 63/67. book and laptop step 0: a slide with no hold previewed and scrubbed.
+  - recents-drag 42/43. D: the still press's lift switched to the tile its press look showed.
+- `v277-after2`, 7768221 (`/workspace/webtmux-277-after`): **all pass**. tilegrid-scrub 86/86,
+  tilegrid-edge 87/87, preview-scrub 67/67, recents-drag 43/43.
+- An earlier after-run (`v277-after`, before the prime commit) once failed recents in tilegrid-edge:
+  the strip started 3 pages on, at page 4. It did not recur in `v277-after2`. Watch for it.
+- `v277-vp`: `verify-page.sh` with 39 named drivers (every verify-tilegrid-*, verify-recents-*,
+  verify-pinned-*, preview-scrub, hold-scrub, sidebar-list, grid-flow, touch-drag, captures-hold,
+  clips-hold, pip-tile-tip, panel-last-used, work-queue, expose-compact) plus the required
+  verify-desktop-layout. Marker `/workspace/.runs/v277-vp.exit`, log `/workspace/.runs/v277-vp.log`.
 
 ## Owed: app UI tests on the phone simulator
 
