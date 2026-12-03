@@ -44,6 +44,8 @@ function palette256(theme) {
   return p;
 }
 
+const boldWeight = (w) => { const n = Number(w); return Number.isFinite(n) && n >= 600 ? n : 600; };
+
 function ensureStyle() {
   if (typeof document === 'undefined' || document.getElementById(STYLE_ID)) return;
   const s = document.createElement('style');
@@ -282,7 +284,7 @@ export class ProseLayer {
         else segs.push({ a, t: cells[x] });
       }
       const styled = segs.map((s) => ({ ...s, css: this._css(s.a, pal) }));
-      const fontOf = (css, family) => `${css.italic ? 'italic ' : ''}${css.bold ? (o.fontWeightBold || 'bold') : (o.fontWeight || 'normal')} ${o.fontSize}px ${family}`;
+      const fontOf = (css, family) => `${css.italic ? 'italic ' : ''}${css.bold ? boldWeight(o.fontWeightBold) : (o.fontWeight || 'normal')} ${o.fontSize}px ${family}`;
       let fit = { mode: 'mono' };
       if (i !== ci) {
         let w = 0;
@@ -320,7 +322,10 @@ export class ProseLayer {
     const o = this._term.options;
     const s = document.createElement('span');
     s.textContent = css.invis ? text.replace(/\S/g, ' ') : text;
-    let st = `color:${css.color};font-weight:${css.bold ? (o.fontWeightBold || 'bold') : (o.fontWeight || 'normal')};`;
+    // Bold in the system font is at least 600: a terminal's bold weight (often 500 with a
+    // light look) is lost on system faces that have only regular and bold.
+    const bold = family ? (o.fontWeightBold || 'bold') : boldWeight(o.fontWeightBold);
+    let st = `color:${css.color};font-weight:${css.bold ? bold : (o.fontWeight || 'normal')};`;
     if (family) st += `font-family:${family};`;
     if (css.italic) st += 'font-style:italic;';
     if (css.dim) st += 'opacity:0.5;';

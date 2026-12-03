@@ -33,7 +33,8 @@
 //
 // Surfaces come from desktop-layout-surfaces.js (the registry the coverage lint
 // test/desktop-layout-coverage.test.mjs holds every component in resources/js/components to).
-// ONLY=<surface,...> runs a subset; SIZES=1024x700,... picks sizes (none: no desktop sizes);
+// PROSE=1 runs every scenario with the prose font's Smart text (item 278; the default run
+// checks Smart on and off at each size in proseChecks). ONLY=<surface,...> runs a subset; SIZES=1024x700,... picks sizes (none: no desktop sizes);
 // REGION=0 skips the tablet region pose. Run like run.sh does, with
 // DRIVER=verify-desktop-layout.js. Required on every page change (REQUIRED-DRIVERS).
 const { chromium } = require('playwright');
@@ -139,7 +140,8 @@ async function newPage(browser, vp, profile = null) {
     return route.fulfill({ status: 200, contentType: 'application/json',
       body: JSON.stringify(list.map((s) => ({ name: s.name, port: s.port, path: '', url: `http://127.0.0.1:${s.port}/`, frameable: true, alive: true }))) });
   });
-  await page.goto(URL, { waitUntil: 'domcontentloaded' });
+  // PROSE=1: the whole run with Terminal > Text Smart (item 278), through the page's URL flag.
+  await page.goto(process.env.PROSE === '1' ? `${URL}?prose=1` : URL, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.splitManager?.focusedUnit?.layout?.windows?.length > 3 && window.splitManager.sidebar?.layout, null, { timeout: 30000 });
   // On the attached session (dev), whatever the shared state said.
   await page.evaluate(() => { const m = window.splitManager; if (m.focusedUnit.layout.sessionName !== 'dev') [...m.sidebar.shadowRoot.querySelectorAll('.session-tab')].find((e) => /^dev\b/.test(e.textContent.trim()))?.click(); });
@@ -470,6 +472,7 @@ async function desktopSize(browser, vp) {
     await pageChecks(page, `${tag} find open`);
     await page.screenshot({ path: `${SHOTS}/desktop-layout-${tag}-find.png` });
     await page.evaluate(() => window.splitManager.closeFind());
+    await proseChecks(page, tag);
   }
   if (want('pinned')) {
     await page.evaluate(() => { const p = window.splitManager.pip; if (p.looksHidden) window.splitManager.togglePreviewHidden(); });
@@ -519,6 +522,33 @@ async function desktopSize(browser, vp) {
   }
   check(`${tag}: no page errors`, errors.length === 0, errors.slice(0, 3).join(' | '));
   await ctx.close();
+}
+
+// The prose font (item 278): with Terminal > Text Smart, the layer's rows paint inside the
+// terminal that owns them and the page's boxes stay apart with the ⋯ tray (its Aa switch)
+// out; Monospace again leaves no layer row and no hidden xterm row.
+async function proseChecks(page, tag) {
+  const pane = await page.evaluate(() => window.splitManager.focusedUnit?.layout?.activePaneId);
+  if (pane) tmux('send-keys', '-t', pane, "clear; printf 'A sentence of prose for the layer, drawn in the system font.\\n\\n  Indented prose  with an anchored run.\\n'", 'Enter');
+  await page.evaluate(() => { window.splitManager.setProseText('smart'); window.splitManager.toolbar.toolsOpen = true; });
+  await waitOr(page, `${tag}: Smart draws prose rows`, () => document.querySelectorAll('.wt-prose-row').length > 0);
+  const r = await page.evaluate(() => {
+    const li = window.__li;
+    const screens = [...document.querySelectorAll('.xterm-screen')];
+    const out = screens.flatMap((sc) => [...sc.querySelectorAll('.wt-prose-run, .wt-prose-cell')].filter((e) => {
+      const a = e.getBoundingClientRect(), b = sc.getBoundingClientRect();
+      return a.left < b.left - 1 || a.right > b.right + 1 || a.top < b.top - 1 || a.bottom > b.bottom + 1;
+    }).map((e) => li.describe(e)));
+    const btn = window.splitManager.toolbar.renderRoot.querySelector('[data-tool="tools.proseText"]');
+    return { out: out.slice(0, 4), rows: document.querySelectorAll('.wt-prose-row').length, btn: !!btn && li.onScreen(btn), hit: btn ? li.hit(btn).ok : false };
+  });
+  check(`${tag} Smart: the prose layer paints inside its terminal (${r.rows} rows)`, r.out.length === 0, J(r.out));
+  check(`${tag} Smart: the tray's Aa switch is on screen and hit-testable`, r.btn && r.hit, J(r));
+  await pageChecks(page, `${tag} Smart text, tools tray out`);
+  await page.screenshot({ path: `${SHOTS}/desktop-layout-${tag}-prose.png` });
+  await page.evaluate(() => { window.splitManager.setProseText('mono'); window.splitManager.toolbar.toolsOpen = false; });
+  const left = await page.evaluate(() => document.querySelectorAll('.wt-prose-row, .wt-prose-hide').length);
+  check(`${tag} Monospace again: nothing of the layer is left`, left === 0, `${left}`);
 }
 
 // The tablet-ish pose: a host's panel region beside the terminal (mouse, no touch).

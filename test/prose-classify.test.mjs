@@ -84,6 +84,8 @@ test('runs: indentation and multi-space gaps anchor each run at its column', () 
   assert.deepEqual(b.map((x) => [x.start, x.text]), [[0, '⏺'], [2, 'I read the renderer setup.']], 'a list marker is its own run');
   const n = splitRuns(toCells('12. twelfth item'));
   assert.deepEqual(n.map((x) => [x.start, x.text]), [[0, '12.'], [4, 'twelfth item']]);
+  assert.deepEqual(splitRuns(toCells('One sentence.  Another one.')).map((x) => x.text), ['One sentence.  Another one.'],
+    "a sentence-end double space does not split the run");
   assert.deepEqual(splitRuns(toCells('   ')), []);
   assert.deepEqual(splitRuns(toCells('trailing   ')).map((x) => [x.start, x.end]), [[0, 8]]);
 });
@@ -101,12 +103,13 @@ test('squeeze up to 12%, else monospace', () => {
 });
 
 test('the run holding the cursor', () => {
-  const r = splitRuns(toCells('$ git commit  -m'));
-  assert.deepEqual(r.map((x) => [x.start, x.end]), [[0, 12], [14, 16]]);
+  const r = splitRuns(toCells('$ git commit   -m'));
+  assert.deepEqual(r.map((x) => [x.start, x.end]), [[0, 12], [15, 17]]);
   assert.equal(cursorRun(r, 3), 0);
   assert.equal(cursorRun(r, 12), 0, 'right after the text: still that run');
-  assert.equal(cursorRun(r, 13), -1, 'in a gap: none');
-  assert.equal(cursorRun(r, 16), 1);
+  assert.equal(cursorRun(r, 13), 0, "after a prompt's space: still that run");
+  assert.equal(cursorRun(r, 14), -1, 'in a gap: none');
+  assert.equal(cursorRun(r, 17), 1);
   assert.equal(cursorRun(r, -1), -1);
 });
 

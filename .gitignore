@@ -35,3 +35,4 @@ Thumbs.db
 # the two binaries it compares. Inside the repo for the same reason as above —
 # the daemon only bind-mounts paths under the workspace. Removed on success.
 /.repro-check/
+/.scratch-prose/

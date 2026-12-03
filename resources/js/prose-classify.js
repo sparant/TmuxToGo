@@ -126,8 +126,8 @@ export function classifyRows(rows, { wide = [] } = {}) {
 const MARKER = /^(?:[-*+•·◦‣▪●○◆◇⏺⎿>✓✗✔✘→]|\d{1,3}[.)])$/u;
 
 // Anchored runs of a prose row: [{ start, end, text }] — `start` its first column, `end`
-// one past its last non-space column. Split at gaps of 2+ spaces, after the indentation,
-// and after a leading list marker.
+// one past its last non-space column. Split at gaps of 2+ spaces (but not a double space
+// after a sentence end), after the indentation, and after a leading list marker.
 export function splitRuns(cells) {
   const runs = [];
   const n = cells.length;
@@ -140,7 +140,10 @@ export function splitRuns(cells) {
       if (cells[j] !== ' ') { lastText = j; j++; continue; }
       let k = j;
       while (k < n && cells[k] === ' ') k++;
-      if (k - j >= 2 || k >= n) break;
+      if (k >= n) break;
+      // A typist's double space after a sentence end is not alignment: the run goes on.
+      const sentence = k - j === 2 && /[.!?]/.test(cells[j - 1]);
+      if (k - j >= 2 && !sentence) break;
       j = k;
     }
     runs.push({ start: i, end: lastText + 1, text: cells.slice(i, lastText + 1).join('') });
@@ -173,10 +176,11 @@ export function fitRun(width, cells, cellWidth, maxSqueeze = SQUEEZE_MAX) {
   return scale >= 1 - maxSqueeze ? { mode: 'prose', scale } : { mode: 'mono' };
 }
 
-// The index of the run the cursor is in or right after (typing at its end), or -1.
+// The index of the run the cursor is in or just after (typing at its end, or after the
+// space that follows a prompt), or -1.
 export function cursorRun(runs, x) {
   if (!Number.isInteger(x) || x < 0) return -1;
-  return runs.findIndex((r) => x >= r.start && x <= r.end);
+  return runs.findIndex((r) => x >= r.start && x <= r.end + 1);
 }
 
 // ---- step 1: the screen-wide gate ---------------------------------------------------

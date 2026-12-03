@@ -4783,6 +4783,7 @@ class WebtmuxToolbar extends LitElement {
           >${this.previewHidden ? '🙈' : '👁'}</button>
         `;
       case 'tools.proseText': {
+        // Not in the host's list (EXCLUDED.host), so not a registry entry: the tool's own run().
         const smart = this.proseText === 'smart';
         return html`
           <button
@@ -4792,7 +4793,7 @@ class WebtmuxToolbar extends LitElement {
             aria-pressed=${smart ? 'true' : 'false'}
             @mouseenter=${(e) => this._tipEnter(e, `Text: ${smart ? 'Smart' : 'Monospace'}.\n\nSmart draws prose (answers, messages, logs) in the system font and keeps monospace where alignment matters: tables, boxes, columns, full-screen programs. Every piece of text still starts on its column; copying is unchanged.\n\nClick for ${smart ? 'Monospace' : 'Smart'}.\n\nShortcut: ${chord('T')}`)}
             @mouseleave=${() => this._tipLeave()}
-            @click=${() => { this._tipLeave(); settings.run('tools.proseText'); }}
+            @click=${() => { this._tipLeave(); toolDef('tools.proseText').run({ manager: this.manager }); }}
           >Aa</button>`;
       }
       case 'tools.pinnedBar':
