@@ -22,6 +22,8 @@ export const SERVICES_STYLE = `
   .services-group .svc-dot.up { background: var(--wt-c-3fb950, #3fb950); }
   .services-group .svc-port { color: var(--wt-c-888888, #888); font-size: 12px; }
   .services-group .svc-act { background: none; border: 0; color: var(--wt-c-aaaaaa, #aaa); cursor: pointer; font-size: 14px; }
+  .services-group .svc-pin { opacity: 0.55; }
+  .services-group .svc-pin.on { opacity: 1; color: var(--wt-c-4a9eff, #4a9eff); }
   .services-group .svc-form { display: grid; grid-template-columns: auto 1fr; gap: 4px 6px; margin: 4px 0; font-size: 13px; }
   .services-group .svc-form input { min-width: 0; }
   .services-group .svc-form .svc-buttons { grid-column: 1 / -1; display: flex; gap: 6px; }
@@ -94,6 +96,19 @@ function form(host, d) {
     </div>`;
 }
 
+// Pin a service to Pinned (or unpin it), as a window row's pin does: the SplitManager
+// owns Pinned, so this only asks (webtmux-preview-pin); host.previewIds says which are in.
+function pinButton(name, on) {
+  const label = on ? `Unpin ${name}` : `Pin ${name} to the pinned bar`;
+  const ask = () => window.dispatchEvent(new CustomEvent('webtmux-preview-pin', {
+    detail: { windowId: `service:${name}`, session: '', index: '◍', name },
+  }));
+  return html`<button class="svc-act svc-pin ${on ? 'on' : ''}" type="button" aria-pressed=${on ? 'true' : 'false'}
+    aria-label=${label} title=${label} @click=${ask}><svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path
+      d="M5.5 1.5h5l-.8 4.2 2.8 2.6v1.2H8.6V15l-.6.5-.6-.5V9.5H4.5V8.3l2.8-2.6z"
+      fill=${on ? 'currentColor' : 'none'} stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg></button>`;
+}
+
 export function renderServicesGroup(host) {
   const sf = host.services;
   if (!sf || !sf.launcher) return '';
@@ -112,6 +127,7 @@ export function renderServicesGroup(host) {
           <span class="svc-dot ${s.alive ? 'up' : ''}" title=${s.alive ? 'Answering' : 'Not answering'}></span>
           <button class="svc-pick" type="button" title=${`${s.url}\n${s.frameable ? 'Opens in this view' : 'Opens in a new browser tab'}`}
             @click=${() => pick(s)}>◍ ${s.name} <span class="svc-port">:${s.port}${s.path || ''}</span></button>
+          ${pinButton(s.name, (host.previewIds || []).includes(`service:${s.name}`))}
           ${ro ? '' : html`
             <button class="svc-act svc-edit" type="button" aria-label=${`Edit ${s.name}`} title="Edit" @click=${() => editService(host, s.name)}>✎</button>
             <button class="svc-act svc-remove" type="button" aria-label=${`Remove ${s.name}`} title="Remove (stops forwarding it; the service keeps running)"

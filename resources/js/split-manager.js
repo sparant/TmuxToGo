@@ -240,6 +240,8 @@ export class SplitManager {
     window.addEventListener('webtmux-preview-pin', (e) => {
       const d = e.detail || {};
       if (!d.windowId) return;
+      // A service (item 106) is pinned only where a launcher answers for it.
+      if (kindOfId(d.windowId) === KIND.SERVICE && !this.services?.launcher) return;
       this.pip.toggleWindow(d.windowId, { index: d.index, name: d.name, session: d.session });
     });
     this.container.appendChild(this.pip);
@@ -3796,7 +3798,10 @@ export class SplitManager {
   _pruneDeletedPreview() {
     if (!this.pip?.count || !stateStore.loadedOnce) return;
     const gone = this._windowGoneTest();
-    if (gone) this.pip.dropWindows(gone);
+    // A pinned service (item 106) goes when the launcher has said it is not configured
+    // any more (_itemLive), never by the window test.
+    const svcGone = (id) => !this._itemLive({ id, kind: KIND.SERVICE });
+    this.pip.dropWindows((id, session) => (kindOfId(id) === KIND.SERVICE ? svcGone(id) : !!gone && gone(id, session)));
   }
 
   // THE "has this window closed?" test (window-gone.js), fed from every view that has
@@ -5436,7 +5441,8 @@ export class SplitManager {
     // Under a host's panelFull (full-panels.js) "hidden" is "the full-screen grid is
     // not open"; else the person's hidden flag.
     this.toolbar.previewHidden = !!(this.pip?.looksHidden ?? this.pip?.hidden);
-    this.toolbar.previewHasFocused = !!(activeId && this.pip?.hasWindow(activeId));
+    const focusSvc = this._focusedService();
+    this.toolbar.previewHasFocused = focusSvc ? !!this.pip?.hasWindow(focusSvc.id) : !!(activeId && this.pip?.hasWindow(activeId));
     // The docked bar beside the terminal: the tray's "Pinned bar position" (touch).
     this.toolbar.pinnedBarEdge = this.pip?.barDocked ? (this.pip.edge || '') : '';
     if (!this.toolbar.pinnedBarEdge) this.toolbar.pinnedBarMenuOpen = false;
@@ -7202,6 +7208,8 @@ export class SplitManager {
   toggleFocusedInPreview() {
     if (!this.pip) return;
     const u = this.focusedUnit;
+    const svc = this._focusedService();
+    if (svc) { this.pip.toggleWindow(svc.id, { index: svc.index, name: svc.name, session: '' }); return; }
     const id = u?.layout?.activeWindowId;
     if (!id) return;   // nothing to preview yet (no layout) — no-op
     this.pip.toggleWindow(id, this._metaFor(u, id));
@@ -7214,9 +7222,17 @@ export class SplitManager {
   toggleFocusedPip() {
     if (!this.pip) return;
     const u = this.focusedUnit;
+    const svc = this._focusedService();
+    if (svc) { this.pip.togglePip(svc.id, { index: svc.index, name: svc.name, session: '' }); return; }
     const id = u?.layout?.activeWindowId;
     if (!id) return;
     this.pip.togglePip(id, this._metaFor(u, id));
+  }
+
+  // The service shown over the focused view (item 106), or null: what the pin keys pin then.
+  _focusedService() {
+    const it = this.focusedUnit?.serviceCover ? this.services?.itemOf(this.focusedUnit) : null;
+    return it && this.services?.launcher ? it : null;
   }
 
   // Tell the sidebar which windows the preview holds, for its rows' pins.

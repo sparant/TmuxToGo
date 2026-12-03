@@ -179,6 +179,7 @@ export class ServiceFrames {
     }
     try {
       this.mgr.sidebar?.requestUpdate?.();
+      this.mgr.pip?.servicesChanged?.();
       this.mgr._pruneDeletedItems?.();
       this.mgr._refreshToolbar?.();
       this.mgr.expose?._refresh?.();
