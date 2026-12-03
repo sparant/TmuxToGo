@@ -141,29 +141,6 @@ const tap = async (cdp, p) => {
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 };
 
-// The grid has settled: its layouts counted (view.layout wrapped once), and no new one, no page
-// change and no scroll across reads spanning QUIET_MS. Last used re-lays when its order arrives
-// and after a press's reorder hold; the Work Queue on its poll: a re-layout soon after opening
-// can put the page back (see HANDOFF-260.md), so the taps wait for a quiet grid.
-const QUIET_MS = 1200;
-async function quiet(page, id, ms = 8000) {
-  const probe = () => page.evaluate((id) => {
-    const m = window.splitManager;
-    const owner = id === 'expose' || id === 'queue' ? m.expose : id === 'lastUsed' ? m.lastUsedPanel : m.pip;
-    const v = owner._view;
-    if (!v.__counted) { const f = v.layout.bind(v); v.__n = 0; v.layout = (...a) => { v.__n++; return f(...a); }; v.__counted = true; }
-    return `${v.__n}|${v.page}|${Math.round(v.axis === 'x' ? v.scroller.scrollLeft : v.scroller.scrollTop)}`;
-  }, id);
-  const t0 = Date.now();
-  let last = await probe(), since = Date.now();
-  while (Date.now() - t0 < ms) {
-    await sleep(100);
-    const now = await probe();
-    if (now !== last) { last = now; since = Date.now(); } else if (Date.now() - since >= QUIET_MS) return true;
-  }
-  return false;
-}
-
 async function surface(page, cdp, poseName, pose, S) {
   const c = (n, a) => page.evaluate(([n, a]) => window.webtmuxHost?.command(n, a), [n, a]);
   const L = `${poseName} ${S.id}`;
@@ -204,8 +181,9 @@ async function surface(page, cdp, poseName, pose, S) {
     r = await until(async () => { const x = await read(page, S.id); return x.band === 14 && x.page === 0 ? x : null; }) || await read(page, S.id);
   }
 
-  // A tap on the last dot: the last page.
-  await quiet(page, S.id);
+  // A tap on the last dot: the last page. At once, with no wait for the grid to go quiet
+  // (item 263: a dot tap lands at any moment; the drag along the dots just before, on the
+  // previous surface, used to leave a fling that ate this tap's click).
   r = await read(page, S.id);
   const last = r.dots.length - 1;
   const ld = r.dots[last];
@@ -232,8 +210,6 @@ async function surface(page, cdp, poseName, pose, S) {
     owner._view.goPage(0, false);
   }, S.id);
   r = await until(async () => { const x = await read(page, S.id); return x.page === 0 && x.scroll <= 1 ? x : null; }) || await read(page, S.id);
-  await quiet(page, S.id);
-  r = await read(page, S.id);
   const s = r.strip;
   // Compact: start in the reach above the last dot; roomy: in the band near its far end.
   const ld2 = r.dots[r.dots.length - 1];
