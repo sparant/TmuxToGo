@@ -1,3 +1,35 @@
+# HANDOFF-106 (2026-12-03, sixth agent): phase 4 page half done (32d7357) — READ FIRST
+
+## State
+- 32d7357 on feat/remote-services-2 (not landed): host bridge feature `services` (resources/js/host-bridge.js,
+  service-frames.js, split-manager.js; mirrored to bindata). When an app hosts the page (`mgr.hosted` and the
+  bridge set `services.host`), `ServiceFrames.open()` posts `{type:'openService', name, url, frameable}` and
+  draws no iframe / opens no tab (the visit is still recorded, so Recents/Exposé/Last used/Pinned work); a window
+  picked in the page afterwards posts `{type:'closeService'}` (once per open; `closeHosted()` from the window-pick
+  path where the desktop closes its cover). Bridge command `openService {name}` = `pickItem(serviceItem)`
+  (false for an unknown name, bad args, no launcher). hello lists feature `services` and command `openService`
+  only when the manager has services. State: `services [{name,url,frameable,alive}]` (empty without a
+  launcher), `launcher`, `focusedItem` (item ref of the focused view: `tmux:@N`, capture...; hosted, a service is
+  never "shown" in the page, the app knows its own region). SECURITY.md lists `openService` / `closeService`.
+- Not done: `serviceSnapshot` (app snapshots in tiles) — optional, the tiles show name/address.
+- The app side (Swift, Go test, pin 32d7357) is in /workspace/webtmux-ios-106 (feat/services-app-106): see its
+  HANDOFF-106-app.md. The app's Go launcher already answered /_launcher/services and /detect through launch.Run
+  (startServices); new Go test TestServicesThroughTheAppConnection proves it (forward on 127.0.0.1 only).
+- Owed at landing: the app's go/third_party/webtmux export (and its SECURITY.md, read by BridgeMessagesTests)
+  can only be refreshed once this branch is on local-main (`scripts/export-webtmux.sh` refuses otherwise).
+
+## Runs
+- s106-vp1 (`verify-page.sh` with services, host-bridge, state-sync, item-ref-migration, pinned-grid +
+  REQUIRED desktop-layout, VERIFY_NETWORK=none) on 32d7357: EXIT=0. node 1997/0 (7 new in
+  test/host-services.test.mjs), go ./... ok, verify-services 45/45, host-bridge 192/192, state-sync 13/13,
+  item-ref-migration ALL PASS, pinned-grid 26/26, desktop-layout 235/235.
+
+## Next
+- Phase 3.5's full page verify (w16-106-verify-full was never read) before landing; then land page + launcher on
+  local-main, re-export into the app, re-pin the app to the landed commit.
+
+---
+
 # HANDOFF-106 (2026-12-02, fifth agent): on local-main b8ad780, Pinned holds services (3.2 done), page green — READ FIRST
 
 ## State
