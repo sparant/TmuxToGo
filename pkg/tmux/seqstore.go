@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
 	"sync"
 	"time"
 )
@@ -69,7 +68,7 @@ func (s *SequencesStore) Current() json.RawMessage {
 	if s.path == "" {
 		return s.cur
 	}
-	fi, err := os.Stat(s.path)
+	fi, readPath, err := statSettings(s.path)
 	if err != nil {
 		if s.seen && !s.mtime.IsZero() {
 			s.mtime, s.size, s.cur = time.Time{}, 0, nil
@@ -81,7 +80,7 @@ func (s *SequencesStore) Current() json.RawMessage {
 		return s.cur
 	}
 	s.seen, s.mtime, s.size = true, fi.ModTime(), fi.Size()
-	if b, err := os.ReadFile(s.path); err == nil {
+	if b, err := os.ReadFile(readPath); err == nil {
 		doc := map[string]json.RawMessage{}
 		if json.Unmarshal(b, &doc) == nil {
 			s.cur = layerFrom(doc)
@@ -131,27 +130,11 @@ func (s *SequencesStore) Set(seqs, groups json.RawMessage) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.path != "" {
-		fileMu.Lock()
-		defer fileMu.Unlock()
-		doc := map[string]json.RawMessage{}
-		if b, err := os.ReadFile(s.path); err == nil {
-			_ = json.Unmarshal(b, &doc)
-		}
-		doc["sequences"], doc["groups"] = seqs, groups
-		out, _ := json.MarshalIndent(doc, "", "  ")
-		if err := os.MkdirAll(filepath.Dir(s.path), 0o755); err != nil {
+		fi, err := writeFileKeys(s.path, map[string]json.RawMessage{"sequences": seqs, "groups": groups})
+		if err != nil {
 			return err
 		}
-		tmp := s.path + ".tmp"
-		if err := os.WriteFile(tmp, append(out, '\n'), 0o600); err != nil {
-			return err
-		}
-		if err := os.Rename(tmp, s.path); err != nil {
-			return err
-		}
-		if fi, err := os.Stat(s.path); err == nil {
-			s.mtime, s.size, s.seen = fi.ModTime(), fi.Size(), true
-		}
+		s.mtime, s.size, s.seen = fi.ModTime(), fi.Size(), true
 	}
 	s.cur = layerFrom(map[string]json.RawMessage{"sequences": seqs, "groups": groups})
 	return nil

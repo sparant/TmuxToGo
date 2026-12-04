@@ -511,7 +511,14 @@ func (wt *WebTTY) handleTmuxMessage(msgType byte, payload []byte) error {
 			log.Printf("dropping @wt_services write: %v", err)
 			return nil
 		}
-		if err := wt.tmuxCtrl.SetGlobalOption(tmux.ServicesOption, list); err != nil {
+		// The settings file first, then the live copy (Controller.SetServices); a controller
+		// without a settings file (a test double) writes the option alone.
+		if c, ok := wt.tmuxCtrl.(interface{ SetServices(list string) error }); ok {
+			err = c.SetServices(list)
+		} else {
+			err = wt.tmuxCtrl.SetGlobalOption(tmux.ServicesOption, list)
+		}
+		if err != nil {
 			log.Printf("%s write failed (ignored, pane kept): %v", tmux.ServicesOption, err)
 		}
 		return nil

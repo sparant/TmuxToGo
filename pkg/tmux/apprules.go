@@ -13,7 +13,8 @@ import (
 // webtmux's built-in recognition (appkey.go):
 //
 //  1. This server's rules: the person's own, in a file (default
-//     ~/.config/webtmux/sequences.json, key "appRules", or $WEBTMUX_SEQUENCES_FILE).
+//     ~/.config/webtmux/settings.json, key "appRules", or $WEBTMUX_SETTINGS_FILE;
+//     machinesettings.go).
 //     The tmux global option @wt_app_rules is only the LIVE COPY of them (a bare
 //     JSON array), written whenever the file's rules change and read back only
 //     when there is no file.
@@ -32,16 +33,7 @@ import (
 const AppRulesOption = "@wt_app_rules"
 
 // RulesFile is the server rules' file path.
-func RulesFile() string {
-	if p := os.Getenv("WEBTMUX_SEQUENCES_FILE"); p != "" {
-		return p
-	}
-	h, err := os.UserHomeDir()
-	if err != nil {
-		return ""
-	}
-	return filepath.Join(h, ".config", "webtmux", "sequences.json")
-}
+func RulesFile() string { return SettingsFile() }
 
 // RulesStore is the server-rules layer: file first, then the option's live copy. It
 // holds the applications (applications.go) and the rules derived from them, and the
@@ -133,7 +125,7 @@ func (s *RulesStore) refresh() {
 	if s.path == "" {
 		return
 	}
-	fi, err := os.Stat(s.path)
+	fi, readPath, err := statSettings(s.path)
 	if err != nil {
 		if s.seen && !s.mtime.IsZero() { // the file went away
 			s.mtime, s.size = time.Time{}, 0
@@ -146,7 +138,7 @@ func (s *RulesStore) refresh() {
 		return
 	}
 	s.seen, s.mtime, s.size = true, fi.ModTime(), fi.Size()
-	if b, err := os.ReadFile(s.path); err == nil {
+	if b, err := os.ReadFile(readPath); err == nil {
 		if apps, groups, err := parseRulesDoc(b); err == nil {
 			s.set(apps, groups)
 			s.live = ""
@@ -280,8 +272,10 @@ func writeFileKeys(path string, keys map[string]json.RawMessage) (os.FileInfo, e
 	fileMu.Lock()
 	defer fileMu.Unlock()
 	doc := map[string]json.RawMessage{}
-	if b, err := os.ReadFile(path); err == nil {
-		_ = json.Unmarshal(b, &doc)
+	if _, readPath, err := statSettings(path); err == nil {
+		if b, err := os.ReadFile(readPath); err == nil {
+			_ = json.Unmarshal(b, &doc)
+		}
 	}
 	for k, v := range keys {
 		doc[k] = v

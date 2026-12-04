@@ -302,6 +302,10 @@ type Controller struct {
 	appLayerGen uint64
 	optionRead  time.Time
 	mirroredGen uint64
+	// svcGen/svcSeen/svcRead: the services live copy's mirror state (machinesettings.go).
+	svcGen  uint64
+	svcSeen bool
+	svcRead time.Time
 
 	// run executes a tmux subcommand. Bound to the controller's socket in
 	// NewController; injectable so tests can drive the controller without a

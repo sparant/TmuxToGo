@@ -41,6 +41,9 @@ type Application struct {
 	// server only keeps it: nil when the record never had it (the app reads that as off, except
 	// for claude).
 	Suggestions *bool `json:"suggestions,omitempty"`
+	// Prose is the application's auto-prose-font choice (item 288). Only stored and round-tripped
+	// as written; nothing reads it yet.
+	Prose json.RawMessage `json:"prose,omitempty"`
 }
 
 func (a Application) label() string {

@@ -1445,8 +1445,10 @@ process of the active pane's tty (`/proc` on Linux, one `ps -t` elsewhere), unwr
 `ssh host cmd`, `sudo`, `sh -c`, `env`/`nice`/`timeout`, `npx`/`uvx`, `python script.py` and the like, and
 sends the page only `activePaneApp: { key, label }` (never an argv). The page's state carries it as
 `activeApp: { key, label }`; absent when the server is older. Rules, in order (first match wins), then
-built-in recognition: **this server's rules** in `~/.config/webtmux/sequences.json` (or
-`$WEBTMUX_SEQUENCES_FILE`), key `appRules`: `{"appRules":[{"match":"^ssh .*prod","key":"ssh-prod","label":"prod"}]}`
+built-in recognition: **this server's rules** in `~/.config/webtmux/settings.json` (or
+`$WEBTMUX_SETTINGS_FILE`; `$WEBTMUX_SEQUENCES_FILE` still works; a `sequences.json` beside an absent
+`settings.json` is read and migrated at the next write; the same file holds `services`, whose live copy is
+`@wt_services`, and a per-application `prose` kept as written), key `appRules`: `{"appRules":[{"match":"^ssh .*prod","key":"ssh-prod","label":"prod"}]}`
 (`match` is a Go/RE2 regular expression on the argv joined by spaces, tried at every unwrapping level; the
 tmux option `@wt_app_rules` is only the live copy), then **the app's layer**, passed with the command
 `setAppRules({ scope: 'app', rules })` (kept per connection, re-sent on reconnect). `setAppRules(rules)` or

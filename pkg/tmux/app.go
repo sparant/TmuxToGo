@@ -43,6 +43,7 @@ func (c *Controller) SetServerAppRules(in []Rule) error {
 func (c *Controller) appRulesNow() ([]Rule, uint64) {
 	c.appMu.Lock()
 	defer c.appMu.Unlock()
+	c.mirrorServices()
 	srv, gen := ServerRules.Current()
 	// No file: the option is the source. Read it at most every 5 s.
 	if !ServerRules.HasFile() && time.Since(c.optionRead) > 5*time.Second {
