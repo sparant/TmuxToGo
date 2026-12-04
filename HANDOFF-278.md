@@ -36,11 +36,12 @@ integ/wave16-page bcf940e, with fix/app-detect-container-279 merged in), worktre
    Every other run **flows** after the run before it (gaps as friendly spaces); a quoted `─` or
    `│ text │` in a sentence lines up with nothing, so it flows inline in the terminal font. A run too
    wide for its cells is monospace (no squeeze).
-3. **Exceptions (monospace)**: **the block being typed in** — from the cursor's row up and down to a
-   blank line or a rule line (60%+ box drawing, e.g. Claude's input box borders), exclusive, in the
-   cursor's pane (just the cursor row when it is blank) — so typing never makes a line jump (user,
-   2026-12-03, after trying the drawn cursor); copy mode makes the pane monospace (until step 5: then
-   only rectangle selection, with a glide); the screen-wide gate switch (off).
+3. **Exceptions (monospace)**: **what is being typed** — inside a frame (rule lines, 60%+ box
+   drawing, within 30 rows above and below the cursor) the frame's interior (Claude's input box);
+   otherwise the cursor's input line and the rows it wraps onto (a filled last cell continues),
+   never the output above (user, 2026-12-03: the first "up to a blank line" block swallowed a
+   docker build's output); copy mode makes the pane monospace (until step 5: then only rectangle
+   selection, with a glide); the screen-wide gate switch (off).
 
 In the layer: a pinned text run and the runs flowing after it are one span (a chain); pinned
 drawing/art runs are drawn cell by cell at their cells. Removed with the simplification: table
@@ -82,6 +83,7 @@ Before/after screenshots: `.scratch-prose/before-simplify/` and `.scratch-prose/
 - 6aae03c rule 3 gains the block being typed in; the layer-drawn cursor is removed.
 - 4cfc835 prose-classify.js points at the standing design `/workspace/webtmux-ios/DESIGN-prose-font.md`
   (update it in the same commit as any behaviour change; new decisions also go in the plan's log).
+- (next commit) what is being typed = frame interior or input line + wrapped rows.
 - verify-page at 4cfc835: run `v278b-vp4` (snapshot clone `.scratch-prose/vp-s4`, marker
   `/workspace/.runs/v278b-vp4.exit`, log `/workspace/.runs/v278b-vp4.log`).
 

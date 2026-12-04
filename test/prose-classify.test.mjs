@@ -103,27 +103,37 @@ test('a run drawn wider than its cells is monospace (no squeeze)', () => {
 });
 
 // ---- rule 3: the block being typed in, the selection, the gate ----------------------
-test('rule 3: the block being typed in is monospace — the cursor row out to a blank or rule line', () => {
-  const r = rows('A sentence of prose.\n\nfirst typed line\n$ git status\n\nafter');
-  const p = screenPlan(r, { cursor: { x: 12, y: 3 } });
-  for (const y of [2, 3]) assert.deepEqual([p[y].runs.length, p[y].why], [0, ['typing block']], `row ${y}`);
-  assert.ok(prose(p[0].runs).length && prose(p[5].runs).length, 'past the blank lines: prose');
-  assert.ok(prose(screenPlan(r)[3].runs).length, 'no cursor: prose');
-  // Claude's input box: the prompt between its two rules is the block; the lines outside stay prose.
+test('rule 3: what is being typed is monospace — the input line and its wrapped rows, or a frame interior', () => {
+  // Build output above a prompt stays under the normal rules (user: a docker build's output went
+  // all monospace with the earlier "up to a blank line" block).
+  const W = 30;
+  const r = pad(rows('Step 1/4 : FROM golang\n ---> 1a2b3c\nStep 2/4 : RUN go build\n$ make it'), W);
+  const p = screenPlan(r, { cursor: { x: 9, y: 3 } });
+  assert.deepEqual([p[3].runs.length, p[3].why], [0, ['typing block']]);
+  for (const y of [0, 2]) assert.ok(prose(p[y].runs).length, `build output row ${y} keeps its runs`);
+  // A long command wrapped over three rows (each full to the last cell) is all typing block.
+  const long = toCells('$ ' + 'x'.repeat(W * 2 + 5));
+  const wrapped = [toCells('output line').concat(Array(W - 11).fill(' ')), long.slice(0, W), long.slice(W, 2 * W), long.slice(2 * W).concat(Array(3 * W - long.length).fill(' '))];
+  const q = screenPlan(wrapped, { cursor: { x: 7, y: 3 } });
+  assert.deepEqual([1, 2, 3].map((y) => q[y].why), [['typing block'], ['typing block'], ['typing block']]);
+  assert.ok(prose(q[0].runs).length, 'the output above is not the block');
+  assert.deepEqual(typingBlock(wrapped, 1), [1, 3], 'from any of its rows');
+  // Claude's input box: a two-line input between its rules is the block; the rules and the status outside are not.
   const L = fixture('claude-bottom');
-  const P = screenPlan(L, { cursor: { x: 40, y: 3 } });
-  assert.deepEqual(P[3].why, ['typing block']);
-  for (const y of [1, 2, 4, 5]) assert.ok(P[y].runs.length > 0, `row ${y} keeps its runs`);
+  const box = [...L.slice(0, 3), toCells('❯ first line of the input'.padEnd(168)), toCells('  second line'.padEnd(168)), ...L.slice(4)];
+  const P = screenPlan(box, { cursor: { x: 13, y: 4 } });
+  assert.deepEqual([3, 4].map((y) => P[y].why), [['typing block'], ['typing block']]);
+  for (const y of [1, 2, 5, 6, 9]) assert.ok(P[y].runs.length > 0 && !P[y].why.includes('typing block'), `row ${y} is outside the box`);
   assert.ok(isRuleLine(L[2]) && isRuleLine(L[4]) && !isRuleLine(L[3]));
-  assert.deepEqual(typingBlock(rows('a\nb\n\nc'), 1), [0, 1]);
-  assert.deepEqual(typingBlock(rows('a\nb\n\nc'), 2), [2, 2], 'a blank cursor row: only itself');
+  assert.ok(prose(screenPlan(r)[3].runs).length, 'no cursor: prose');
   assert.equal(typingBlock(rows('a'), 5), null);
 });
 
 test('rule 3: typing "word␣␣" then "x" changes nothing — the block is monospace both times', () => {
   const a = screenPlan([toCells('above'.padEnd(40)), toCells('$ word  '.padEnd(40))], { cursor: { x: 8, y: 1 } });
   const b = screenPlan([toCells('above'.padEnd(40)), toCells('$ word  x'.padEnd(40))], { cursor: { x: 9, y: 1 } });
-  assert.deepEqual([a[0].runs.length, a[1].runs.length, b[0].runs.length, b[1].runs.length], [0, 0, 0, 0]);
+  assert.deepEqual([a[1].runs.length, b[1].runs.length], [0, 0], 'the typed line is monospace both times');
+  assert.ok(a[0].runs.length && b[0].runs.length, 'the line above is not being typed');
 });
 
 test('rule 3 per pane: the cursor in one pane leaves the other pane prose; a selection; a gate', () => {

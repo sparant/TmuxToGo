@@ -19,9 +19,9 @@
 //      the start does not; or the line's last run, after a wide gap or indentation, in the right
 //      half and ending near the right edge) it is RIGHT-anchored. Every other run FLOWS: it follows the run before it, its gap drawn
 //      as friendly-font spaces. A run drawn too wide for its cells is drawn monospace instead.
-//   3. EXCEPTIONS (monospace). The block being typed in (user, 2026-12-03: typing must never make
-//      a line jump): from the cursor's row up and down to a blank line or a rule line (60%+ box
-//      drawing, e.g. Claude's input box borders), exclusive, in the cursor's pane. tmux's
+//   3. EXCEPTIONS (monospace). What is being typed (user, 2026-12-03: typing must never make a
+//      line jump): inside a frame (rule lines above and below the cursor) its interior, else the
+//      cursor's input line and the rows it wraps onto (typingBlock), in the cursor's pane. tmux's
 //      rectangle selection (until phase 2's copy-mode step lands, all of copy mode). And the
 //      screen-wide gate switch (off by default) for full-screen programs.
 
@@ -104,9 +104,13 @@ export function fitRun(width, cells, cellWidth) {
   return !(width > 0) || width <= cells * cellWidth + 0.5 ? { mode: 'prose' } : { mode: 'mono' };
 }
 
-// Rule 3: the rows of the block being typed in, in a region's lines (cells): [from, to] around
-// row `cy` out to a blank line or a rule line (60%+ of its characters box drawing), exclusive
-// (just the cursor row when it is blank itself); null without a cursor row.
+// Rule 3: the rows being typed in, in a region's lines (cells), around cursor row `cy`: inside a
+// frame (a rule line — 60%+ of its characters box drawing — within FRAME rows above AND below,
+// the cursor row not itself a rule) the frame's interior (Claude's input box); otherwise the
+// cursor's input line and the rows it wraps onto (a row whose last cell is filled continues on
+// the next: tmux redraws its client by cursor positioning, so xterm's isWrapped is not used),
+// never the output above it (user, 2026-12-03). [from, to], or null without a cursor row.
+export const FRAME = 30;
 export const isRuleLine = (cells) => {
   const t = cells.join('').replace(/\s/g, '');
   const d = (t.match(/[\u2500-\u257F]/g) || []).length;
@@ -114,11 +118,15 @@ export const isRuleLine = (cells) => {
 };
 export function typingBlock(lines, cy) {
   if (!Number.isInteger(cy) || cy < 0 || cy >= lines.length) return null;
-  const stop = (i) => !lines[i].join('').trim() || isRuleLine(lines[i]);
+  const rule = (i) => isRuleLine(lines[i]);
+  let up = -1; let down = -1;
+  for (let i = cy - 1; i >= 0 && i >= cy - FRAME; i--) if (rule(i)) { up = i; break; }
+  for (let i = cy + 1; i < lines.length && i <= cy + FRAME; i++) if (rule(i)) { down = i; break; }
+  if (up >= 0 && down >= 0 && !rule(cy)) return [up + 1, down - 1];
+  const full = (i) => { const r = lines[i]; return r.length > 0 && r[r.length - 1] !== ' '; };
   let from = cy; let to = cy;
-  if (stop(cy)) return [cy, cy];          // a blank cursor row: nothing around it is being typed
-  while (from > 0 && !stop(from - 1)) from--;
-  while (to < lines.length - 1 && !stop(to + 1)) to++;
+  while (from > 0 && full(from - 1)) from--;
+  while (to < lines.length - 1 && full(to)) to++;
   return [from, to];
 }
 

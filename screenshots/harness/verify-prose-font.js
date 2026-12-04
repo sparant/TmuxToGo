@@ -447,7 +447,7 @@ async function main() {
   // inverse, minimumContrastRatio). On cream (contrast floor 4.5) the dark-on-black text must
   // be readable.
   const SAMPLES = ['dark text on a black cell', 'an inverse run', 'a bold run', 'a dim run'];
-  // (A blank line after it: the prompt's block, being typed in, is monospace.)
+  // (A blank line after it, so the prompt row below, being typed in, is apart from it.)
   fs.writeFileSync('/tmp/prose-colours.txt', `Plain prose with ${E}[40mdark text on a black cell${E}[0m in it, then ${E}[7man inverse run${E}[0m, ${E}[1ma bold run${E}[0m and ${E}[2ma dim run${E}[0m too.\n\n`);
   const parse = (c) => (c || '').match(/[\d.]+/g)?.slice(0, 3).map(Number) || null;
   const lum = ([r, g, b]) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
@@ -499,7 +499,7 @@ async function main() {
   });
   paintSample();
 
-  // ---- typing never makes a line jump: the block being typed in is monospace (rule 3) ----
+  // ---- typing never makes a line jump: what is being typed is monospace (rule 3) ----
   // (user, 2026-12-03, after trying a drawn cursor: "go back to the line with the cursor always
   // monospace — except not just the line but the block"). "word␣␣" then "x" at a prompt under
   // the sample (a blank line between): the prompt row is xterm's own both times; the sample's
