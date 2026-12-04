@@ -127,6 +127,9 @@ const STEPS = [
   { live: 12 }, { live: 10 }, { live: 13 }, { live: 17 }, { live: 20 }, { live: 15 },
   { load: 11 }, { load: 17 },
   { raw: 12.5 }, { raw: 15.3 }, { raw: 17.75 },
+  // The user's report (2026-12-03): "when I pinch it back to the smaller size it aligns again".
+  // From the start size to a bigger (fractional) one and back: aligned at both.
+  { live: 14 }, { raw: 18.5 }, { live: 14 },
 ];
 const SIZE_RUNS = [
   { name: 'desktop', ctx: { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 }, host: false },
