@@ -215,6 +215,49 @@ Page commits on this branch: 286cdf2 (feature), 64ac86a (verify-host-bridge expe
   (its fold-466 expected profile lacked the new `proseText: false`; fixed 64ac86a, re-run 193/193).
 - **Host:** the user updates `trial/next` by merging this branch; the phone's trial build bundles this commit too.
 
+## Phone alignment report (2026-12-03): "aligning things after a bunch of spaces" works on desktop, not in the app
+
+Commits (page, newest last): 65c3050 + 4eea1fa (readout `ProseLayer.alignment()` / `alignmentLine()`, driver
+`verify-prose-align.js`, fixture `screenshots/harness/fixtures/prose-align-narrow.txt`), cf0bfa8 (fix: pinned runs,
+right-anchored ends and monospace cells at xterm's real cell edges, `_cellLefts` from its row spans; glide and mouse
+knots too), 2b86bda (readout: friendly font measured vs drawn, each row's anchors), d855079 + 4161404 (scaled-terminal
+safety; d855079 alone is broken, take 4161404). App (`/workspace/webtmux-ios-prose`): 3eae383 (page probe
+`proseAlign=`, control helper `/pane-run what=prose-align`, `testProsePinnedRunsSitOnXtermsCells`), 679166b (1 px).
+
+**Evidence (iPhone simulator, iPhone-Duo, 42 cols, 14 px Monaspace, dpr 3), same fixture as the desktop driver:**
+- xterm's cells vs column × cell width (`grid`, where the layer drew before cf0bfa8): **0.28 px** at most (cw 8.6905;
+  xterm's spans slightly narrower). After the fix, drawn vs xterm (`drawn`): **0.15 px** (a right-anchored end;
+  sub-pixel snapping of the translated span). Runs ppx-align3/4/5 passed.
+- A first reading said 1.17 px (xterm 303 vs grid 304.17 at col 35): an artifact. WebKit returns Range rects of
+  single characters on whole pixels (Linux WebKit too: 263 where Chromium says 263.89); the readout now measures span
+  boxes.
+- Friendly font: canvas measure 236.01 px vs drawn 236.02 px (canvas font `14px system-ui`), so (c) is ruled out;
+  no page zoom (scale 1, viewport meta user-scalable=no), no transform on the terminal (a); layer root is inside
+  `.xterm-screen`, so no offset parent difference (d); DOM renderer, 14 px as measured (e).
+- Anchors per row are the same on iOS as in Linux WebKit except the header row (`NAME`, `CPU %`, `MEM` are wider
+  in SF than their cells there, so they draw monospace — still on their cells).
+- So on this fixture at this width the phone matches the desktop to under 0.3 px; the fix removes even that and keeps
+  it right for any engine whose xterm advances differ from cw (driver `drift`: 0.1 px/cell injected, grid 3.8 px,
+  drawn 0.01 px). **The user's visible case is not reproduced yet.** Both screenshots show runs separated from
+  the column by a SINGLE space (`llmrefine-1648 234.00%`) flowing, on desktop as well (a rule-2 limit, not phone-only).
+
+**Next steps (alignment):** get the user's actual screen (a phone screenshot, or the command whose output misaligns:
+width, font size, pose — landscape/unfolded is ~90 cols); put its text into `prose-align-narrow.txt` or a manifest
+fixture and rerun `ppx-*` (`WEBTMUX_BUILD_REF=<page sha> scripts/ui-tests.sh --only
+ProsePreviewUITests/testProsePinnedRunsSitOnXtermsCells`; the readout's `runs=` lists each row's anchors). Candidates
+still open: a fractional font size from pinch (only 14 px measured), wide characters/emoji before a gap (Apple Color
+Emoji advance vs 2 cells), and the desktop/phone tmux window size differing (the phone may show a window sized for
+another client).
+
+**Follow-on not started (coordinator, same session):** a Tools entry "Prose Text" (with its on/off state) when
+Settings > Diagnostics "Prose text (preview)" is on: the single tools-entries function (item 275, ToolsEntriesTests),
+a named transition flipping the per-device choice the profile's `proseText` follows (Diagnostics switch stays the
+"available" gate: off → entry absent, prose off), ToolsEntriesTests in every pose, a UI step (Tools → off → `prose=off`
+→ on → `prose=on`), HANDOFF-prose-preview.md and DESIGN-prose-font.md Phone preview updated.
+
+Tests: node 2058/0; `verify-prose-align.js` ALL PASS (Chromium + WebKit × desktop, phone, drift); `verify-prose-font.js`
+ALL PASS on rerun (one run failed "rectangle off: … gliding back" with g2 null — a 4 s wait; passed on the rerun).
+
 ## Next steps
 
 Phase 1 steps 1–6 are built. Open questions for the user: MEM % tie (left-anchored), docker's truncated build line
