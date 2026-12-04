@@ -17,10 +17,12 @@ export function withToken(url, token) {
   return token ? `${url}?t=${encodeURIComponent(token)}` : url;
 }
 
-// queryServices(fetch) -> {launcher:boolean, services:[...]}. Never throws.
+// queryServices(fetch) -> {launcher:boolean, services:[...], stale?:true}. Never throws.
 export async function queryServices(fetchFn, url = SERVICES_URL) {
   try {
     const r = await fetchFn(url, { cache: 'no-store' });
+    // 403: a launcher answered but refused the token (missing or stale). Not "no launcher".
+    if (r.status === 403) return { launcher: false, services: [], stale: true };
     if (!r.ok) return { launcher: false, services: [] };
     const list = await r.json();
     return { launcher: true, services: Array.isArray(list) ? list.filter(validInfo) : [] };
@@ -106,7 +108,9 @@ export function liveServiceRefs(refs, services) {
 // TmuxSetServices message, 'n') are given. `launcher` stays false until the launcher
 // answers, so nothing shows in a plain browser.
 export class ServicesModel {
-  constructor({ fetch: fetchFn, token = '', send = () => false } = {}) {
+  constructor({ fetch: fetchFn, token = '', send = () => false, onStale = () => {} } = {}) {
+    this._onStale = onStale;
+    this.stale = false;
     this._fetch = fetchFn;
     this.token = token || '';
     this._send = send;
@@ -129,7 +133,9 @@ export class ServicesModel {
     const seq = (this._seq = (this._seq || 0) + 1);
     const r = await queryServices(this._fetch, withToken(SERVICES_URL, this.token));
     if (seq !== this._seq) return this;
-    const sig = JSON.stringify([r.launcher, r.services]);
+    const sig = JSON.stringify([r.launcher, r.services, !!r.stale]);
+    if (r.stale && !this.stale) { try { this._onStale(); } catch (e) { /* storage */ } }
+    this.stale = !!r.stale;
     this.launcher = r.launcher;
     this.services = r.services;
     if (sig !== this._sig) { this._sig = sig; this._emit(); }

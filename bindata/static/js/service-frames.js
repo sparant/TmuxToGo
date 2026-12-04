@@ -16,6 +16,7 @@
 //
 // Without a launcher (/_launcher/services answers 404) the model stays empty: no Services
 // group, no service items anywhere.
+import { clearStoredLaunchToken } from './launch-fragment.js';
 import { ServicesModel, displayMode, openAddress } from './services.js';
 import { serviceItem, serviceNameOf } from './view-item.js';
 import { AddressHistory } from './service-history.js';
@@ -70,6 +71,7 @@ export class ServiceFrames {
       fetch: typeof win.fetch === 'function' ? win.fetch.bind(win) : null,
       token: win.webtmux_launch_token || '',
       send,
+      onStale: () => clearStoredLaunchToken(win),
     });
     this.model.subscribe(() => this._changed());
     this._timer = null;
@@ -90,6 +92,7 @@ export class ServiceFrames {
   }
 
   get launcher() { return this.model.launcher; }
+  get stale() { return this.model.stale; }
 
   // The items the lists show (empty without a launcher).
   items() {

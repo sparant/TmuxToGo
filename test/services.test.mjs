@@ -119,3 +119,25 @@ test('public flag: stored only when public, kept by edits, items carry it, open 
   assert.equal(S.openAddress({ url: 'http://127.0.0.1:9/' }), 'http://127.0.0.1:9/');
   assert.equal(S.openAddress(null), '');
 });
+
+// Item 287b: a 403 is a launcher refusing the token (stale), not "no launcher".
+test('queryServices: 403 is stale, 404 and network errors stay hidden', async () => {
+  assert.deepEqual(await S.queryServices(resp(403)), { launcher: false, services: [], stale: true });
+  assert.deepEqual(await S.queryServices(resp(404)), { launcher: false, services: [] });
+});
+
+test('ServicesModel: 403 marks stale and clears the stored token once; 404 does neither', async () => {
+  let cleared = 0;
+  const m = new S.ServicesModel({ fetch: resp(403), token: 'old', onStale: () => { cleared++; } });
+  await m.refresh();
+  assert.equal(m.stale, true);
+  assert.equal(m.launcher, false);
+  assert.equal(cleared, 1);
+  await m.refresh();
+  assert.equal(cleared, 1);
+  const h = new S.ServicesModel({ fetch: resp(404), token: '', onStale: () => { cleared++; } });
+  await h.refresh();
+  assert.equal(h.stale, false);
+  assert.equal(h.launcher, false);
+  assert.equal(cleared, 1);
+});

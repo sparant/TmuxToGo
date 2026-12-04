@@ -470,6 +470,58 @@ const ping = (port) => new Promise((resolve) => {
     await waitFor(async () => { const t = await pipTile('service:nb'); return t && t.text.includes('127.0.0.1:18181'); }, 4000) !== null);
   await ev(() => { const m = window.webtmux.manager; for (const id of [...m.pip.allWindowIds()]) m.pip.removeWindow(id); });
 
+  // ---- 9. item 287b: an adopted webtmux's token survives a reload; a stale one says so ---------
+  {
+    const KEY = 'wt-launch-token';
+    const LONG = 'T'.repeat(43);
+    const p2 = await ctx.newPage();
+    p2.on('pageerror', (e) => console.log('pageerror:', e.message));
+    const seen = [];
+    await p2.route('**/config.js', async (route) => {
+      const res = await route.fetch();
+      const body = (await res.text()).replace(/var webtmux_launch_token = '[^']*';/, "var webtmux_launch_token = '';");
+      await route.fulfill({ response: res, body });
+    });
+    await p2.route(/\/_launcher\/services(\?|$)/, async (route) => {
+      const u = new globalThis.URL(route.request().url());
+      seen.push(u.searchParams.get('t'));
+      if (u.searchParams.get('t') !== LONG) return route.fulfill({ status: 403, body: 'token' });
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([
+        { name: 'adopted', port: 18181, path: '', url: 'http://127.0.0.1:18181/', frameable: true, alive: true }]) });
+    });
+    const names = () => p2.evaluate(async () => {
+      const sb = document.querySelector('webtmux-sidebar');
+      if (typeof sb.show === 'function') sb.show(); else if ('open' in sb) sb.open = true;
+      sb.requestUpdate(); await sb.updateComplete;
+      const g = sb.shadowRoot.querySelector('.services-group');
+      return g ? { rows: [...g.querySelectorAll('.svc-row[data-service]')].map((r) => r.dataset.service), stale: g.dataset.stale === '1', text: g.textContent } : null;
+    });
+    const ready = async () => {
+      await p2.waitForFunction(() => window.webtmux?.manager?.units?.[0]?.isConnected?.(), null, { timeout: 20000 });
+      await p2.evaluate(() => window.webtmux.manager.services.model.refresh());
+    };
+    await p2.goto(`${URL}#wlt=${LONG}`);
+    await ready();
+    await waitFor(async () => ((await names())?.rows || []).length === 1, 4000);
+    check('287b: opened with #wlt, the services are listed', JSON.stringify((await names())?.rows) === '["adopted"]', JSON.stringify(await names()));
+    check('287b: the token is kept for this tab (sessionStorage) and not in localStorage',
+      (await p2.evaluate((k) => [sessionStorage.getItem(k), localStorage.getItem(k)], KEY)).join('|') === `${LONG}|`);
+    await p2.reload();
+    await ready();
+    await waitFor(async () => ((await names())?.rows || []).length === 1, 4000);
+    check('287b: after a reload (no fragment) the services are still listed', JSON.stringify((await names())?.rows) === '["adopted"]', JSON.stringify(await names()));
+    // A stored token from a previous launcher run: refused (403), so say so and forget it.
+    await p2.evaluate((k) => sessionStorage.setItem(k, 'S'.repeat(43)), KEY);
+    await p2.goto(URL);
+    await ready();
+    await waitFor(async () => (await names())?.stale === true, 4000);
+    const st = await names();
+    check('287b: a refused token shows the Services header with the reopen line',
+      st && st.stale && /Reopen from the launcher to show services/.test(st.text) && st.text.includes('Services'), JSON.stringify(st));
+    check('287b: …and the stored token is dropped', (await p2.evaluate((k) => sessionStorage.getItem(k), KEY)) === null);
+    await p2.close();
+  }
+
   void mgr; void s1; void s2;
   const failed = results.filter((r) => !r.ok);
   console.log(`\n${results.length - failed.length}/${results.length} checks passed`);

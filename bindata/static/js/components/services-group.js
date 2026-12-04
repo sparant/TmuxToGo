@@ -132,6 +132,14 @@ function pinButton(name, on) {
 
 export function renderServicesGroup(host) {
   const sf = host.services;
+  if (sf && !sf.launcher && sf.stale) {
+    return html`
+    <div class="services-group" data-group="services" data-stale="1">
+      <style>${SERVICES_STYLE}</style>
+      <h3>Services</h3>
+      <div class="svc-empty svc-stale">Reopen from the launcher to show services</div>
+    </div>`;
+  }
   if (!sf || !sf.launcher) return '';
   const m = sf.model;
   const ro = !!host.readOnly;
