@@ -212,9 +212,11 @@ const ping = (port) => new Promise((resolve) => {
   const pub = await waitFor(() => { try { return JSON.parse(option()).some((s) => s.name === 'web' && s.public === true); } catch (e) { return false; } }, 5000);
   check('Public is stored with the service (public: true)', pub !== null, option());
   await fresh(true);
-  const row = await waitFor(() => ev(() => document.querySelector('webtmux-sidebar').shadowRoot
-    .querySelector('.svc-row[data-service="web"] .svc-public')?.textContent.trim() || null), 4000);
-  check('…and the row shows its public port for other apps', row === 'public 127.0.0.1:18182', String(row));
+  const rowText = () => ev(() => document.querySelector('webtmux-sidebar').shadowRoot
+    .querySelector('.svc-row[data-service="web"] .svc-public')?.textContent.trim() || '');
+  await waitFor(async () => (await rowText()) !== '', 4000);
+  const row = await rowText();
+  check('…and the row shows its public port for other apps', row === 'public 127.0.0.1:18182', row);
   await sbClick('.svc-row[data-service="web"] .svc-edit');
   const r1 = await reach();
   check('…the form reads it back as Public', r1[0] === false && r1[1] === true, JSON.stringify(r1));
