@@ -1,0 +1,157 @@
+{
+  "about": [
+    "Prose font (item 278): every user example is a fixture here, with what it must look like as data.",
+    "Standing design: /workspace/webtmux-ios/DESIGN-prose-font.md ('Cases'); a new user example goes into this manifest BEFORE any rule change.",
+    "test/prose-fixtures.test.mjs checks every entry against prose-classify.js and fails on a fixture file without an entry or an entry without a file;",
+    "screenshots/harness/verify-prose-font.js renders every entry in Monospace and Smart, checks it pixel by pixel (±1 px) and writes .scratch-prose/gallery/.",
+    "Fields: file (relative to test/fixtures/), origin (who/when/why), width (the pane's columns as the user had them),",
+    "cursor {row, col} or null (null: the driver parks the cursor on the pane's last row),",
+    "unit (false: a raw terminal recording, checked by the driver only), prose (rows with a friendly-font run), mono (rows without one),",
+    "runs [row, exact run text, pin, kind?] — pin L (by its start), R (right-anchored), ~ (flows); kind T text (default), D drawing, A art;",
+    "columns [edge, col, rows] — edge start: a run starts at col on each row, pinned by its start; end: a run ends at col, right-anchored (drawing/art: pinned either way);",
+    "flows: rows where every run after the first flows; typing [from, to]: the typing block (rule 3) for the cursor;",
+    "marks [row, exact text, role] — Markdown marks (prose-markdown.js) in that row's prose runs: code, tick, bold, star; nomarks: rows with none."
+  ],
+  "fixtures": [
+    {
+      "name": "claude-bottom",
+      "file": "claude-bottom.txt",
+      "origin": "User's paste of fullscreen Claude's bottom, 2026-12-03: 'should not be all monospace'.",
+      "width": 168,
+      "cursor": null,
+      "prose": [0, 1, 2, 3, 5, 7, 8, 9],
+      "mono": [4, 6],
+      "runs": [
+        [1, "✔ Update installed · restart to apply", "R"],
+        [2, "claude-cli-2 - iOS", "R"],
+        [8, "general-purpose", "L"],
+        [8, "Rewriting prose-layer.js span colours", "L"],
+        [9, "11m 30s · ↓ 180.1k tokens", "L"]
+      ],
+      "columns": [["start", 4, [8, 9]], ["start", 21, [8, 9]], ["start", 141, [8, 9]], ["end", 166, [1, 2]]]
+    },
+    {
+      "name": "numbered-list",
+      "file": "numbered-list.txt",
+      "origin": "User, 2026-12-03: 'Why is a table like this all monospace? What rule is forcing it?' (a numbered list quoting ─ and │).",
+      "width": 168,
+      "cursor": null,
+      "prose": [0, 1, 2, 3, 4, 5],
+      "mono": [],
+      "runs": [[1, "─", "~", "D"], [1, "│", "~", "D"]],
+      "columns": [["start", 5, [1, 2, 5]]],
+      "flows": [0, 1, 2, 3, 4, 5]
+    },
+    {
+      "name": "diagrams",
+      "file": "diagrams.txt",
+      "origin": "Coordinator's set of boxes, an ASCII box, a tree and a framed stack, 2026-12-03 (the simplification's cases).",
+      "width": 80,
+      "cursor": null,
+      "prose": [1, 5, 9, 10, 11, 12, 13],
+      "mono": [0, 2, 4, 6, 15, 16, 17, 18],
+      "runs": [
+        [1, "server", "~"], [1, "db", "~"], [1, "───▶", "~", "D"],
+        [5, "| client | ---> |", "L", "A"],
+        [9, "resources", "L"], [10, "js", "~"], [11, "prose-layer.js", "~"], [12, "index.html", "L"], [13, "README.md", "L"]
+      ],
+      "columns": [["start", 0, [0, 1, 2]], ["end", 11, [0, 1, 2]], ["start", 17, [0, 1, 2]], ["end", 25, [0, 1, 2]], ["start", 4, [10, 11, 12]]]
+    },
+    {
+      "name": "docker-usage",
+      "file": "docker-usage.txt",
+      "origin": "User's docker-usage paste, 2026-12-03: right-aligned console columns came out ragged (rule 2 per column).",
+      "width": 103,
+      "cursor": null,
+      "prose": [1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16],
+      "mono": [0, 2],
+      "runs": [[0, "====================================================================================================", "L", "A"], [1, "docker-usage", "L"], [5, "2.20KiB / 0.00B", "R"]],
+      "columns": [
+        ["start", 0, [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]],
+        ["end", 51, [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]],
+        ["end", 64, [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]],
+        ["start", 67, [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]],
+        ["end", 96, [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]],
+        ["end", 103, [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]]
+      ]
+    },
+    {
+      "name": "dua",
+      "file": "dua.txt",
+      "origin": "User's dua-cli screen, 2026-12-03: sizes/percents ragged, names off by a cell, the frame's header shifted.",
+      "width": 131,
+      "cursor": null,
+      "prose": [1, 2, 3, 4, 5, 6, 7, 8],
+      "mono": [0, 9, 10],
+      "runs": [
+        [0, "/home/nathan (41 visible, 5M total, 870.13 GiB)", "L", "A"],
+        [1, "850.97 GiB", "R"], [8, "B", "R"], [1, "|", "L"], [1, "/Projects", "L"], [6, "/snap", "L"],
+        [4, "cuda-repo-wsl-ubuntu-12-8-local_12.8.0-1_amd64.deb", "L"]
+      ],
+      "columns": [
+        ["start", 0, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]], ["end", 131, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]],
+        ["end", 12, [1, 2, 3, 4, 5, 6, 7, 8]], ["start", 13, [1, 2, 3, 4, 5, 6, 7, 8]], ["end", 22, [1, 2, 3, 4, 5, 6, 7, 8]],
+        ["start", 24, [1, 2]], ["start", 35, [1, 2, 3, 4, 5, 6, 7, 8]]
+      ]
+    },
+    {
+      "name": "claude-limits",
+      "file": "claude-limits.txt",
+      "origin": "User's Claude limits table, 2026-12-03: a single space before '[' left one row's bracket off its column.",
+      "width": 131,
+      "cursor": null,
+      "prose": [0, 1, 3, 4],
+      "mono": [2, 5],
+      "runs": [[0, "[0/156124]", "R"], [3, "Weekly (all models)", "L"], [3, "[", "L"], [4, "[", "L"], [3, "86.0%", "L"], [4, "16.0%", "L"]],
+      "columns": [["start", 22, [3, 4]], ["start", 23, [3, 4]], ["start", 57, [3, 4]], ["start", 60, [3, 4]], ["start", 67, [3, 4]]]
+    },
+    {
+      "name": "prose-chance",
+      "file": "prose-chance.txt",
+      "origin": "Coordinator, 2026-12-03 (with the column cut): wrapped prose whose words line up by chance, one under a sentence's double space, must not split at a single space.",
+      "width": 100,
+      "cursor": null,
+      "prose": [0, 1, 2, 3, 4],
+      "mono": [],
+      "runs": [[4, "lines up with nothing on purpose, and so this word keeps flowing as one run in the line below it.", "L"], [2, "exact. When a word happens to start on the same column as a word on the next line, nothing moves", "L"]],
+      "columns": []
+    },
+    {
+      "name": "docker-build",
+      "file": "docker-build.txt",
+      "origin": "User, 2026-12-03: the first typing block ('up to a blank line') swallowed a docker build's output above a shell prompt. Assumes docker left the build line's last cell empty (width 166); at exactly 165 columns the filled row counts as wrapped onto the prompt (known limit).",
+      "width": 166,
+      "cursor": { "row": 1, "col": 32 },
+      "prose": [0],
+      "mono": [1],
+      "runs": [[0, "[stage-1 2/6] RUN apt-get update && apt-get install -y --no-install-recommends", "L"], [0, "libevent-core-2.1-7 libncursesw6 libtinfo6 ca-certificates bash", "L"]],
+      "columns": [],
+      "typing": [1, 1]
+    },
+    {
+      "name": "claude-fullscreen",
+      "file": "../../screenshots/harness/fixtures/claude-fullscreen.raw",
+      "origin": "Trial 1, 2026-12-03: 'Smart text is leaving Claude UI unchanged' — Claude Code 2.1.336's fullscreen output recorded at 110x36 against a local API stub.",
+      "width": 110,
+      "cursor": null,
+      "unit": false,
+      "prose": [],
+      "mono": [],
+      "runs": [],
+      "columns": []
+    },
+    {
+      "name": "readme-raw",
+      "file": "readme-raw.txt",
+      "origin": "Item 278 step 6 (Markdown marks, user 2026-12-03: only `code` and **bold**, markers dimmed, its own switch): a README.md as `cat` shows it — code spans, bold, and the false positives the rule must leave alone (2**8, *.md globs, a spaced backtick pair, a fence).",
+      "width": 110,
+      "cursor": null,
+      "prose": [0, 2, 4, 6, 7, 9, 10, 12, 14, 17],
+      "mono": [13, 16],
+      "runs": [[7, "**Note:** the server reads `~/.tmux.conf` like any other tmux client.", "L"]],
+      "columns": [],
+      "marks": [[2, "tmux", "bold"], [6, "go build ./...", "code"], [6, "./webtmux --port 8090", "code"], [7, "Note:", "bold"], [7, "~/.tmux.conf", "code"], [9, "prefix [", "code"], [9, "q", "code"], [14, "--port", "code"]],
+      "nomarks": [0, 4, 10, 12, 17, 18]
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+The layer redraws only the rows xterm just redrew, once per animation frame, so a busy pane costs
+little. Each row keeps its cells: copy and paste give the terminal's own text, and selection is
+exact. When a word happens to start on the same column as a word on the next line, nothing moves
+because of it: wrapped prose has no columns.  Two spaces after a sentence are a narrow gap that
+lines up with nothing on purpose, and so this word keeps flowing as one run in the line below it.
+

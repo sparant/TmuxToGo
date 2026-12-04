@@ -52,11 +52,14 @@ import { LinkHealth, LIVE, LOST } from './link-health.js';
 import { isDriven, isLauncherOwned, standsDown, notifySocketClosed, createOutbox } from './link-driven.js';
 import { launcherLpUrl } from './launcher-boot.js';
 import { HighlightLayer } from './highlight-layer.js';
+import { ProseLayer } from './prose-layer.js';
+import { screenGate, paneRegions, isProseProgram } from './prose-classify.js';
+import { proseMode } from './prose-mode.js';
 import { applyActivity } from './layout-activity.js';
 import { probeVerdict, decisionApplies } from './wheel-probe.js';
 import { ownsKeyboard } from './keyboard-owner.js';
 import { bindTerminal } from './host-input.js';
-import { tapRaisesKeyboard, tapAfterAside } from './tap-keyboard.js';
+import { tapRaisesKeyboard, tapAfterAside, programWantsMouse } from './tap-keyboard.js';
 import { cursorCell, cursorTarget, inTarget, stillCursorTap, tapGoesTo } from './cursor-tap.js';
 import { acceptsInput } from './stoplight.js';
 import { LandingHold, landingPending } from './landing-hold.js';
@@ -408,6 +411,48 @@ export class TerminalUnit {
   // happen on every entry into copy mode — rearming the keystroke arbiter — can't be
   // forgotten at any of the half-dozen places that set it (wheel, drag-select, touch,
   // the probe, the toolbar pill, the server's mode push).
+  // The prose layer's regions and gates (prose-classify.js screenGate / paneRegions), from
+  // tmux's layout: the PANE's alternate screen, mouse request and program — never xterm's own
+  // modes, which describe tmux's client (always on the alternate screen, and asking for the
+  // mouse whenever tmux's `mouse` option is on). Split tmux panes are regions of their own,
+  // each with its own gate. No layout yet: one region, whose mouse answer falls back to
+  // xterm's mode (under tmux that keeps the screen monospace until the layout arrives).
+  _prosePlan() {
+    const l = this.layout;
+    const t = this.terminal;
+    const w = l && (l.windows || []).find((x) => x.id === l.activeWindowId);
+    const panes = w?.panes || [];
+    const activeId = l?.activePaneId || panes.find((x) => x.active)?.id;
+    const active = panes.find((x) => x.id === activeId) || null;
+    const app = typeof l?.activePaneApp?.key === 'string' ? l.activePaneApp.key : null;
+    const gateOf = (p) => {
+      const isActive = !p || p.id === activeId;
+      return screenGate({
+        rectSelect: isActive ? l?.activePaneRectSelect === true : p.rectSelect === true,
+        // Phone preview: copy mode by touch is monospace (prose-classify.js TOUCH_COPY_REASON).
+        touchCopy: isActive && proseMode.touch?.() === true && (!!this._inCopyMode || !!l?.activePaneInMode),
+        altScreen: isActive ? l?.activePaneAltScreen === true : p.altScreen === true,
+        mouse: isActive ? programWantsMouse(l, t?.modes?.mouseTrackingMode) : p.mouseAny === true,
+        app: isActive ? app : null,
+        command: typeof p?.command === 'string' ? p.command : null,
+        gate: proseMode.gate(),
+      });
+    };
+    const info = {
+      layout: !!l, pane: activeId || null, panes: panes.length, app,
+      appSource: typeof l?.activePaneApp?.source === 'string' ? l.activePaneApp.source : null,
+      command: typeof active?.command === 'string' ? active.command : null,
+      alt: l?.activePaneAltScreen === true, mouse: programWantsMouse(l, t?.modes?.mouseTrackingMode),
+      copy: !!this._inCopyMode || !!l?.activePaneInMode,
+      rect: l?.activePaneRectSelect === true,
+      prose: isProseProgram({ app, command: active?.command ?? null }),
+      gate: proseMode.gate(),
+    };
+    const regions = paneRegions(panes, { cols: t?.cols || 0, rows: t?.rows || 0, gateOf })
+      || [{ left: 0, top: 0, width: t?.cols || 0, height: t?.rows || 0, gate: gateOf(active) }];
+    return { regions, info };
+  }
+
   get inCopyMode() { return this._inCopyMode; }
   set inCopyMode(v) {
     const on = !!v;
@@ -415,6 +460,7 @@ export class TerminalUnit {
     this._inCopyMode = on;
     this._live?.render();
     this._capture?.render();
+    this.prose?.refresh();
     // When this was last decided here. _syncCopyModeFromLayout uses it to tell a
     // layout that hasn't caught up yet from one that is correcting us.
     this._modeSetAt = Date.now();
@@ -583,6 +629,14 @@ export class TerminalUnit {
     const wantsWebgl = rendererPrefs.webgl === undefined
       ? (typeof window !== 'undefined' && window.webtmux_webgl === true)
       : rendererPrefs.webgl === true;
+    this._wantsWebgl = wantsWebgl;
+    // The prose font (item 278, prose-layer.js): prose rows in the system UI font while
+    // Terminal > Text is Smart. DOM renderer only; the gate is the active pane's program.
+    this.prose = new ProseLayer(this.terminal, {
+      mode: proseMode,
+      webgl: () => !!this._wantsWebgl || !!this._webgl,
+      plan: () => this._prosePlan(),
+    });
     if (wantsWebgl) {
       import('@xterm/addon-webgl')
         .then(({ WebglAddon }) => { this._webgl = new WebglAddon(); this.terminal.loadAddon(this._webgl); })
@@ -2634,6 +2688,7 @@ export class TerminalUnit {
 
       case MSG.TmuxLayoutUpdate:
         this.layout = JSON.parse(payload);
+        this.prose?.refresh();
         // A different window is on screen now, so any highlight is over text that is
         // no longer there — see viewLeftItsWindow.
         if (this._noteShownWindow()) this._dropSelection();
@@ -3160,6 +3215,7 @@ export class TerminalUnit {
     this._resizeSettle?.reset();
     if (this.ws) { try { this.ws.onclose = null; this.ws.close(); } catch (e) {} }
     try { this.highlights?.dispose(); } catch (e) {}
+    try { this.prose?.dispose(); } catch (e) {}
     try { this._unbindHostInput?.(); } catch (e) {}
     try { this._pan?.destroy(); } catch (e) {}
     try { clearTimeout(this._sf?.timer); this._sf?.strip?.destroy(); } catch (e) {}

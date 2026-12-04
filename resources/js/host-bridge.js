@@ -132,6 +132,7 @@ import { createFeedReconciler } from './view-feeds.js';
 import { createLadderBridge } from './ladder-bridge.js';
 import { setDriven, isDriven, onSocketClosed } from './link-driven.js';
 import { findKeep, FIND_KEEP_FEATURE } from './find-keep.js';
+import { proseMode } from './prose-mode.js';
 // The focused terminals' resizes seen (xterm's onResize, terminal-unit.js): state.findKeep.resizes.
 let termResizes = 0;
 
@@ -268,6 +269,10 @@ export const HOST_FIND_COMMANDS = Object.freeze(['findOpen', 'findSet', 'findNex
 // Host bridge, "Exposé filter typed by the host"): the commands, state.exposeFilter, the
 // profile field hostExposeFilter and the `exposeFilter` message.
 export const HOST_EXPOSE_FILTER_FEATURE = 'hostExposeFilter';
+// Prose text, the phone preview (feature `proseText`, item 278; prose-mode.js setHost): the
+// profile field proseText (only `true`) turns Smart text on, with Markdown marks; the state
+// field prose ('on' | 'off') says whether the focused terminal's prose layer is drawing.
+export const PROSE_TEXT_FEATURE = 'proseText';
 export const HOST_EXPOSE_FILTER_COMMANDS = Object.freeze(['exposeFilterOpen', 'exposeFilterSet', 'exposeFilterMove', 'exposeFilterAccept', 'exposeFilterClose']);
 // At most this many blocked rectangles are kept (the first ones that are valid).
 export const MAX_BLOCKED = 8;
@@ -339,7 +344,10 @@ function rect(r) {
 //
 // `handles` (the names the registry's tools declare as `hostHandles`, with a registry)
 // adds the field hostHandles: the named ones that are known, each once, in that order.
-export function normalizeProfile(p, settingsGroups = null, { views = false, compose = false, hostFind = false, hostExposeFilter = false, handles = null, twoViews = false } = {}) {
+//
+// `prose` (the page has the proseText feature) adds the field proseText: only `true` turns
+// Smart text on (prose-mode.js setHost); anything else keeps Monospace.
+export function normalizeProfile(p, settingsGroups = null, { views = false, compose = false, hostFind = false, hostExposeFilter = false, handles = null, twoViews = false, prose = false } = {}) {
   const out = normalizeProfileV2(p);
   const strip = barStrip(p);
   if (strip) out.barStrip = strip;
@@ -353,6 +361,7 @@ export function normalizeProfile(p, settingsGroups = null, { views = false, comp
   // `twoViews` (the page has the other terminal) adds the field views: 'two' caps the page
   // at the main terminal and the other terminal; anything else is null (generic views).
   if (twoViews) out.views = isObj(p) && p.views === 'two' ? 'two' : null;
+  if (prose) out.proseText = isObj(p) && p.proseText === true;
   if (Array.isArray(settingsGroups)) {
     const asked = isObj(p) && Array.isArray(p.hostSettings) ? p.hostSettings : [];
     out.hostSettings = settingsGroups.filter((g) => asked.includes(g));
@@ -633,7 +642,7 @@ export function findHandler(win) {
 export function createHostBridge({
   handler, init = null, schedule = (fn) => setTimeout(fn, 16), root = null, panels = null, input = null, flag = hostInput,
   settings = null, theme = null, views = null, compose = false, hostFind = false, hostExposeFilter = false,
-  vp = pageViewProfile, otherTerminal = false,
+  vp = pageViewProfile, otherTerminal = false, prose = null,
 }) {
   let manager = null;
   // The view (feature `view`): the last rev applied (null before the first), the view as
@@ -667,7 +676,10 @@ export function createHostBridge({
   const findOn = hostFind === true;
   const exFilterOn = hostExposeFilter === true;
   const otherOn = otherTerminal === true;
-  const profileOpts = { views: viewsOn, compose: composeOn, hostFind: findOn, hostExposeFilter: exFilterOn, handles, twoViews: otherOn };
+  // Feature proseText: `prose` is { mode (prose-mode.js), state() → 'on' | 'off' }.
+  const proseOn = isObj(prose) && typeof prose.mode?.setHost === 'function';
+  const proseState = () => { try { return prose.state(manager) === 'on' ? 'on' : 'off'; } catch { return 'off'; } };
+  const profileOpts = { views: viewsOn, compose: composeOn, hostFind: findOn, hostExposeFilter: exFilterOn, handles, twoViews: otherOn, prose: proseOn };
   let profile = normalizeProfile(isObj(init) ? init.profile : null, settingsGroups, profileOpts);
   // The state, with the views' counts when there is a views source (state.views).
   const stateNow = () => {
@@ -712,12 +724,15 @@ export function createHostBridge({
       try { f = typeof manager?.expose?.hostFilterState === 'function' ? manager.expose.hostFilterState() : null; } catch { f = null; }
       st.exposeFilter = isObj(f) ? copy(f) : null;
     }
+    // Feature proseText: the focused terminal's prose layer is drawing.
+    if (proseOn) st.prose = proseState();
     if (viewRev !== null) st.viewRev = viewRev;
     return st;
   };
   // The init profile's hostInput holds from the start: the terminals are built (and
   // would take the keyboard as they open) before the page attaches the bridge.
   flag?.set(profile.hostInput);
+  if (proseOn) prose.mode.setHost(profile.proseText === true);
   setHostAppearance(profile.appearance);
   setScrollHosted(true);
   let appliedAppearance = profile.appearance;   // the page's boot already used it
@@ -835,6 +850,8 @@ export function createHostBridge({
       if (manager.swipeEnabled) manager.wireSwipePanel?.();
       manager.cursorTapEnabled = profile.cursorTap === true;
     }
+    // Feature proseText: the app's Prose text preview turns Smart on (and off) by itself.
+    if (proseOn) prose.mode.setHost(profile.proseText === true);
     // The host's light/dark picks the theme group: re-apply the look when that moves the theme.
     setHostAppearance(profile.appearance);
     setScrollHosted(true);
@@ -960,6 +977,7 @@ export function createHostBridge({
     if (findOn && panels) hello.features.push(FIND_KEEP_FEATURE);
     if (exFilterOn) hello.features.push(HOST_EXPOSE_FILTER_FEATURE);
     if (otherOn) hello.features.push(OTHER_TERMINAL_FEATURE, VIEW_OTHER_TERMINAL_FEATURE, VIEW_FOCUS_FEATURE);
+    if (proseOn) hello.features.push(PROSE_TEXT_FEATURE);
     // Only a driven page says so (the app set `driven` in its init); the ladder's asks are there either way.
     if (isDriven()) { hello.features.push(LADDER_FEATURE); hello.driven = true; }
     if (viewsOn) {
@@ -1744,10 +1762,15 @@ export function installHostBridge(win = globalThis) {
     hostExposeFilter: true,
     // The other terminal and the two-views cap (SplitManager otherTerminal, setViewsCap).
     otherTerminal: true,
+    // Prose text, the phone preview: the profile's proseText drives the switch; the state says
+    // whether the focused terminal's layer is drawing (ProseLayer.state.on).
+    prose: { mode: proseMode, state: (m) => (m?.focusedUnit?.prose?.state?.on ? 'on' : 'off') },
   });
   onSocketClosed((u) => bridge.socketClosed(u));
   // The other terminal changed (on, off, its window): the state follows.
   win.addEventListener?.('webtmux-other-terminal', () => bridge.overlayChanged());
+  // A prose layer came or went (prose-layer.js 'webtmux-prose'): state.prose follows.
+  win.addEventListener?.('webtmux-prose', () => bridge.overlayChanged());
   // A look applied (split-manager.js _applyLook: the menu, setSetting, the storage
   // event below, or a look change from another device of this view profile, which
   // split-manager.js _followLook applies) may have changed the theme.

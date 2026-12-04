@@ -245,6 +245,18 @@ export const TOOLS = Object.freeze([
         return previewWrite(deps, 'preview.edge', value);
       }),
     },
+    {
+      // The prose font's one-click switch (item 278): Terminal > Text, Monospace ⇄ Smart.
+      id: 'tools.proseText', kind: 'action', scope: 'device', symbol: 'textformat',
+      label: (deps) => (mOf(deps)?.proseText?.() === 'smart' ? 'Text: Smart (switch to Monospace)' : 'Text: Monospace (switch to Smart)'),
+      help: 'Prose in the system font, monospace where alignment matters; or every line monospace.',
+      on: (deps) => mOf(deps)?.proseText?.() === 'smart',
+      run: call((deps) => {
+        const m = mOf(deps);
+        if (typeof m?.toggleProseText !== 'function') return false;
+        m.toggleProseText();
+      }),
+    },
 ].map((t) => Object.freeze({ kind: 'action', ...t })));
 
 const byId = new Map(TOOLS.map((t) => [t.id, t]));
@@ -276,7 +288,7 @@ export const SURFACES = Object.freeze({
   // The toolbar's "⋯" tray, left to right (components/toolbar.js `_trayItem`).
   tray: Object.freeze([
     'tools.shortcuts', 'tray.recent', 'tools.find', 'tray.findMarks', 'tools.split', 'tools.expose', 'tools.workQueue',
-    'tools.reader', 'tools.saveBuffer', 'tools.transfer', 'tray.mouse', 'tools.togglePreview', 'tools.pinnedBar',
+    'tools.reader', 'tools.saveBuffer', 'tools.transfer', 'tray.mouse', 'tools.proseText', 'tools.togglePreview', 'tools.pinnedBar',
   ]),
   // A native host's tools menu: the registry's `tools` group, top to bottom.
   host: Object.freeze([
@@ -285,14 +297,15 @@ export const SURFACES = Object.freeze({
   ]),
 });
 
-// Tools a surface leaves out ON PURPOSE, each with its reason. Empty today: every tool
-// is on both. (Runtime filters are not exclusions: a tool with `hostControl` is left
+// Tools a surface leaves out ON PURPOSE, each with its reason. (Runtime filters are not exclusions: a tool with `hostControl` is left
 // out of either surface while the host draws that button itself — the tray hides it
 // under the profile's hostControls, the app while its own buttons are on screen — and
 // a tool with `applies: false` is drawn disabled, or not at all in the tray.)
 export const EXCLUDED = Object.freeze({
   tray: Object.freeze({}),
-  host: Object.freeze({}),
+  host: Object.freeze({
+    'tools.proseText': 'The prose font is a desktop prototype (item 278 phase 1); the phone app gets its switch in phase 4.',
+  }),
 });
 
 /** The tool ids a surface shows (the tray's held tools included), in its order. */

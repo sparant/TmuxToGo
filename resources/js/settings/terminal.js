@@ -22,6 +22,7 @@ import {
 } from '../term-theme.js';
 import { CANDIDATE_FACES, loadFontFamily } from '../font-family.js';
 import { lookStorage } from '../look-storage.js';
+import { proseMode, PROSE_MODES, WEBGL_REASON } from '../prose-mode.js';
 import { defaultScrollMode } from '../scroll-default.js';
 import { historyEntries, tmuxWatcher, REASON_RO, REASON_WAIT } from './tmux.js';
 import { scrollbackHint, focusedWindow, windowTag, windowLimit, HISTORY_PRESETS, formatLines } from '../scrollback.js';
@@ -42,6 +43,12 @@ export const SCROLL_OPTIONS = Object.freeze([
   { value: 'buffer', label: 'tmux history' },
   { value: 'adaptive-mode', label: 'Auto' },
   { value: 'adaptive-probe', label: 'Auto+ (tries the program first)' },
+]);
+// Terminal > Text (item 278, prose-mode.js): every row monospace, or prose rows in the
+// system UI font.
+export const TEXT_OPTIONS = Object.freeze([
+  { value: 'mono', label: 'Monospace' },
+  { value: 'smart', label: 'Smart' },
 ]);
 export const FONT_DEFAULT = '';
 export const FONT_SYSTEM = 'system';
@@ -285,6 +292,41 @@ export const terminalGroup = Object.freeze({
           if (renderer(deps).webgl === v) return true;
           return deps?.stateStore?.patchSection?.('renderer', { webgl: v }) === true;
         },
+      },
+      {
+        id: 'terminal.text',
+        label: 'Text',
+        help: 'Monospace draws every line in the terminal font. Smart draws prose (answers, messages, logs) in the system font and keeps monospace where alignment matters: tables, boxes, columns, full-screen programs. Every piece of text still starts on its column; copying is unchanged.',
+        // Phase 1 is the desktop page's: a native host (the iPhone app) does not list it yet.
+        present: () => !globalThis.webtmuxHost,
+        kind: 'choice',
+        scope: 'device',
+        options: TEXT_OPTIONS.map((o) => ({ ...o })),
+        read: () => (env.proseMode ?? proseMode).get(),
+        write: (deps, v) => {
+          const pm = env.proseMode ?? proseMode;
+          if (!PROSE_MODES.includes(v)) return false;
+          if (pm.get() === v && !pm.overridden()) return true;
+          const m = mOf(deps);
+          if (typeof m?.setProseText === 'function') m.setProseText(v);
+          else pm.set(v);
+          return pm.get() === v;
+        },
+        applies: (deps) => (readWebgl(deps, W()) ? { applies: false, reason: WEBGL_REASON } : { applies: true }),
+      },
+      {
+        // Markdown marks (item 278, prose-mode.js md(), prose-markdown.js): its own switch, so
+        // it can go without turning Smart off.
+        id: 'terminal.proseMarks',
+        label: 'Markdown marks',
+        help: 'With Smart text: `code` in raw Markdown is drawn in the terminal font on a faint tint and **bold** in bold. The backticks and asterisks stay, dimmed; copying is unchanged.',
+        present: () => !globalThis.webtmuxHost,
+        kind: 'toggle',
+        scope: 'device',
+        read: () => (env.proseMode ?? proseMode).md(),
+        write: (deps, v) => (env.proseMode ?? proseMode).setMd(!!v) === !!v,
+        applies: (deps) => (readWebgl(deps, W()) ? { applies: false, reason: WEBGL_REASON }
+          : (env.proseMode ?? proseMode).get() !== 'smart' ? { applies: false, reason: 'Only with Text: Smart.' } : { applies: true }),
       },
       // SCROLLBACK, per terminal. tmux fixes a pane's history when the pane is made, so it is a
       // property of the tmux window the focused terminal shows: read live from tmux for that

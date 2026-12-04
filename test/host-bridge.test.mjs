@@ -1697,3 +1697,48 @@ test('fieldKeyboard: a positive finite number is kept, anything else is 0 (webtm
   assert.equal(normalizeProfile({ fieldKeyboard: 291.5 }).fieldKeyboard, 291.5);
   for (const v of [undefined, null, 0, -4, NaN, Infinity, '300', true]) assert.equal(normalizeProfile({ fieldKeyboard: v }).fieldKeyboard, 0);
 });
+
+// ---- prose text, the phone preview (feature proseText, item 278) ---------------
+
+test('proseText: the host flag turns Smart (and marks) on under a native host, off without it', async () => {
+  const { createProseMode } = await import('../resources/js/prose-mode.js');
+  const store = new Map([['webtmux-prose-text', 'smart']]);   // a stored desktop choice: ignored under a host
+  const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) };
+  const mode = createProseMode({ storage, search: '?prose=1', host: () => false });
+  const h = recorder();
+  const f = frames();
+  const { manager } = fakePage();
+  let layerOn = false;
+  manager.focusedUnit = { prose: { get state() { return { on: layerOn }; } } };
+  const b = createHostBridge({ handler: h, init: { v: 1, profile: { proseText: 'yes' } }, schedule: f.schedule, prose: { mode, state: (m) => (m?.focusedUnit?.prose?.state?.on ? 'on' : 'off') } });
+  b.attach(manager);
+  await tick();
+  assert.ok(h.msgs[0].features.includes('proseText'), 'hello lists the feature');
+  assert.equal(b.getProfile().proseText, false, 'only `true` turns it on');
+  assert.equal(mode.get(), 'mono', 'without the flag: Monospace, whatever is stored or in the URL');
+  assert.equal(mode.md(), false);
+  assert.equal(mode.set('smart'), false, "the page's own switches do nothing under a host");
+  assert.equal(h.msgs[0].state.prose, 'off');
+  b.setProfile({ proseText: true });
+  assert.equal(mode.get(), 'smart', 'the flag turns Smart on');
+  assert.equal(mode.md(), true, 'with Markdown marks');
+  assert.equal(mode.touch(), true, 'the touch fallbacks apply');
+  assert.equal(b.getProfile().proseText, true, 'echoed');
+  layerOn = true;
+  b.overlayChanged();
+  f.run();
+  assert.equal(h.msgs.filter((m) => m.type === 'state').at(-1)?.state.prose, 'on', 'state.prose follows the layer');
+  b.setProfile({});
+  assert.equal(mode.get(), 'mono', 'the field gone: Monospace again');
+});
+
+test('proseText: without a prose source there is no feature, field or state', async () => {
+  const h = recorder();
+  const { manager } = fakePage();
+  const b = createHostBridge({ handler: h, schedule: frames().schedule, init: { v: 1, profile: { proseText: true } } });
+  b.attach(manager);
+  await tick();
+  assert.equal(h.msgs[0].features.includes('proseText'), false);
+  assert.equal('proseText' in b.getProfile(), false);
+  assert.equal('prose' in h.msgs[0].state, false);
+});
