@@ -12,9 +12,8 @@
 // runs follow the run before them; drawing and art characters are drawn in the terminal's font
 // (pinned ones one cell at a time at their cells); a chain too wide for its cells is drawn in
 // the terminal's font one cell at a time.
-// The cursor never changes how a row is drawn: on a prose run xterm's own cursor cell is moved
-// to the drawn character (its style, blink and focus look stay xterm's); on a monospace cell it
-// stays xterm's at its cell.
+// The block being typed in (around the cursor's row) is monospace (prose-classify.js rule 3),
+// so xterm draws the cursor and the text being typed as always.
 //
 // Phase 1 rules (the plan's phases): the screen is monospace in copy mode and for a
 // full-screen or mouse-taking program that is not a prose program — judged per tmux pane
@@ -30,11 +29,10 @@
 // per animation frame for anything else (the switch, a selection, a layout push). The
 // whole screen is re-read and re-classified (a block's class depends on its neighbours),
 // but a row's DOM is rebuilt only when what it shows changed.
-import { screenPlan, fitRun, isDrawing, cursorRun } from './prose-classify.js';
+import { screenPlan, fitRun, isDrawing } from './prose-classify.js';
 
 export const PROSE_FONT = 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
 const HIDE = 'wt-prose-hide';
-const CUR = 'wt-prose-cur';
 const STYLE_ID = 'wt-prose-style';
 
 const boldWeight = (w) => { const n = Number(w); return Number.isFinite(n) && n >= 600 ? n : 600; };
@@ -47,15 +45,8 @@ function ensureStyle() {
   // each span (theme, bold-as-bright, dim, inverse, minimumContrastRatio), and the layer
   // reads it from there. The cursor's cell keeps its glyph (xterm draws it in the cursor's
   // colours).
-  // On a row whose cursor sits on a prose run (CUR), xterm's own cursor cell is moved to the
-  // drawn character and given its drawn width, in the friendly font: xterm keeps drawing its
-  // cursor (block / bar / underline, blink, the unfocused outline), only placed where the
-  // character is drawn. The margin keeps the cell's advance, so later cells do not move.
   s.textContent = `.xterm-rows > div.${HIDE}, .xterm-rows > div.${HIDE} span:not(.xterm-cursor) {`
-    + ' -webkit-text-fill-color: transparent !important; text-decoration-color: transparent !important; }'
-    + `.xterm-rows > div.${HIDE}.${CUR} span.xterm-cursor { display: inline-block; position: relative; vertical-align: top;`
-    + ' left: var(--wt-cur-dx, 0px) !important; width: var(--wt-cur-w) !important; margin-right: var(--wt-cur-mr, 0px) !important;'
-    + ` letter-spacing: 0 !important; font-family: ${PROSE_FONT} !important; font-kerning: normal; overflow: visible; }`;
+    + ' -webkit-text-fill-color: transparent !important; text-decoration-color: transparent !important; }';
   document.head.appendChild(s);
 }
 
@@ -122,10 +113,9 @@ export class ProseLayer {
     this._root = null;
     this._rows = [];
     const rowEls = this._rowEls();
-    for (const y of this._hidden) rowEls?.[y]?.classList.remove(HIDE, CUR);
+    for (const y of this._hidden) rowEls?.[y]?.classList.remove(HIDE);
     // Rows xterm re-made since: sweep any class left on them.
-    this._term.element?.querySelectorAll?.(`.${HIDE}, .${CUR}`).forEach((el) => el.classList.remove(HIDE, CUR));
-    this.cursorInfo = null;
+    this._term.element?.querySelectorAll?.(`.${HIDE}`).forEach((el) => el.classList.remove(HIDE));
     this._hidden.clear();
     this.state = { on: false, reason };
   }
@@ -276,7 +266,7 @@ export class ProseLayer {
       const prose = runs.some((r) => r.kind === 'text' && !r.mono);
       const rowEl = rowEls[y];
       if (!prose) {
-        if (this._hidden.has(y)) { rowEl?.classList.remove(HIDE, CUR); this._hidden.delete(y); }
+        if (this._hidden.has(y)) { rowEl?.classList.remove(HIDE); this._hidden.delete(y); }
         if (this._rows[y]) { this._rows[y].el.remove(); this._rows[y] = undefined; }
         continue;
       }
@@ -295,7 +285,6 @@ export class ProseLayer {
       if (!rec) root.appendChild(el);
       this._rows[y] = { key, el, cells: cells[y] };
     }
-    this._placeCursor(cursor, rowEls, screen, cw);
     this.state = { on: true, reason: '', mono: false, proseRows };
     this._debug(screen, ch);
   }
@@ -320,49 +309,6 @@ export class ProseLayer {
       return { left: r.left - sr.left, width: r.width, run };
     }
     return null;
-  }
-
-  // Where the cursor is drawn on a prose row: on a character of a prose run, that character's
-  // drawn box; past the text (trailing spaces, a gap), the run's last drawn character's right
-  // edge plus the remaining cells × the friendly font's space advance. Null when the cursor is
-  // on a monospace cell (xterm's own place).
-  cursorBox(y, col, cw) {
-    const rec = this._rows[y];
-    if (!rec || col < 0) return null;
-    const sr = this._term.element.querySelector('.xterm-screen').getBoundingClientRect();
-    const box = this.cellBox(y, col, sr);
-    if (box) return { left: box.left, width: rec.cells[col] === ' ' ? this._space(box.run) : box.width };
-    if (rec.cells[col] && rec.cells[col] !== ' ') return null;
-    let k = col - 1; while (k >= 0 && rec.cells[k] === ' ') k--;
-    if (k < 0) return null;
-    const last = this.cellBox(y, k, sr);
-    if (!last) return null;
-    const sp = this._space(last.run);
-    const left = last.left + last.width + (col - k - 1) * sp;
-    // Never past the cell monospace would have put it in (a wide gap before an anchored run).
-    return { left: Math.min(left, col * cw), width: sp };
-  }
-
-  // The friendly font's space advance in a run.
-  _space(run) {
-    const o = this._term.options;
-    const sc = Number(run?._wt?.scale) || 1;
-    return this._measure(' ', `${o.fontWeight || 'normal'} ${o.fontSize}px ${PROSE_FONT}`) * sc;
-  }
-
-  // Move xterm's cursor cell to the drawn character (CSS variables on its row; see ensureStyle).
-  _placeCursor(cursor, rowEls, screen, cw) {
-    const y = cursor ? cursor.y : -1;
-    const box = y >= 0 && this._hidden.has(y) ? this.cursorBox(y, cursor.x, cw) : null;
-    for (const el of this._term.element.querySelectorAll(`.xterm-rows > .${CUR}`)) if (el !== rowEls[y] || !box) el.classList.remove(CUR);
-    this.cursorInfo = box ? { y, col: cursor.x, left: box.left, width: box.width } : null;
-    if (!box) return;
-    const el = rowEls[y];
-    if (!el) return;
-    el.style.setProperty('--wt-cur-dx', `${(box.left - cursor.x * cw).toFixed(2)}px`);
-    el.style.setProperty('--wt-cur-w', `${box.width.toFixed(2)}px`);
-    el.style.setProperty('--wt-cur-mr', `${(cw - box.width).toFixed(2)}px`);
-    el.classList.add(CUR);
   }
 
   // What the debug readout shows (and a driver reads): the pane's program and flags, and

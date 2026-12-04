@@ -17,9 +17,11 @@
 //      the start does not; or the line's last run, after a wide gap or indentation, in the right
 //      half and ending near the right edge) it is RIGHT-anchored. Every other run FLOWS: it follows the run before it, its gap drawn
 //      as friendly-font spaces. A run drawn too wide for its cells is drawn monospace instead.
-//   3. EXCEPTION. tmux's rectangle selection makes the pane monospace (until phase 2's copy-mode
-//      step lands, all of copy mode does); and the screen-wide gate switch (off by default) for
-//      full-screen programs.
+//   3. EXCEPTIONS (monospace). The block being typed in (user, 2026-12-03: typing must never make
+//      a line jump): from the cursor's row up and down to a blank line or a rule line (60%+ box
+//      drawing, e.g. Claude's input box borders), exclusive, in the cursor's pane. tmux's
+//      rectangle selection (until phase 2's copy-mode step lands, all of copy mode). And the
+//      screen-wide gate switch (off by default) for full-screen programs.
 
 export const toCells = (s) => Array.from(String(s ?? ''));
 
@@ -100,13 +102,22 @@ export function fitRun(width, cells, cellWidth) {
   return !(width > 0) || width <= cells * cellWidth + 0.5 ? { mode: 'prose' } : { mode: 'mono' };
 }
 
-// The index of the run the cursor belongs to: the last run starting at or before it — the run
-// it is in, or the run it follows (trailing spaces, a gap). -1 before the first run.
-export function cursorRun(runs, x) {
-  if (!Number.isInteger(x) || x < 0) return -1;
-  let k = -1;
-  runs.forEach((r, i) => { if (r.start <= x) k = i; });
-  return k;
+// Rule 3: the rows of the block being typed in, in a region's lines (cells): [from, to] around
+// row `cy` out to a blank line or a rule line (60%+ of its characters box drawing), exclusive
+// (just the cursor row when it is blank itself); null without a cursor row.
+export const isRuleLine = (cells) => {
+  const t = cells.join('').replace(/\s/g, '');
+  const d = (t.match(/[\u2500-\u257F]/g) || []).length;
+  return t.length > 0 && d / t.length >= 0.6;
+};
+export function typingBlock(lines, cy) {
+  if (!Number.isInteger(cy) || cy < 0 || cy >= lines.length) return null;
+  const stop = (i) => !lines[i].join('').trim() || isRuleLine(lines[i]);
+  let from = cy; let to = cy;
+  if (stop(cy)) return [cy, cy];          // a blank cursor row: nothing around it is being typed
+  while (from > 0 && !stop(from - 1)) from--;
+  while (to < lines.length - 1 && !stop(to + 1)) to++;
+  return [from, to];
 }
 
 // Rule 2 for a region's lines: sets `pin` on every run — 'left', 'right' or '' (flows).
@@ -161,8 +172,8 @@ export function screenGate({ copyMode = false, altScreen = false, mouse = false,
 // readout.
 //
 // rows: per row its cells; regions: the panes, [{ left, top, width, height, gate }]
-// (default: the whole screen, smart); cursor: { x, y } or null (noted only: the layer draws the
-// cursor, so it never changes a row); selection: [fromRow, toRow] or null.
+// (default: the whole screen, smart); cursor: { x, y } or null (its block is monospace, rule 3);
+// selection: [fromRow, toRow] or null.
 export function screenPlan(rows, { regions = null, cursor = null, selection = null } = {}) {
   const out = rows.map(() => ({ runs: [], why: [] }));
   const cols = rows.reduce((n, r) => Math.max(n, r.length), 0);
@@ -174,14 +185,17 @@ export function screenPlan(rows, { regions = null, cursor = null, selection = nu
       for (let y = top; y < bottom; y++) out[y].why.push(`gate: ${g.gate.reason}`);
       continue;
     }
-    const lines = [];
-    for (let y = top; y < bottom; y++) lines.push(lineRuns(rows[y].slice(g.left, g.left + g.width)));
+    const sub = [];
+    for (let y = top; y < bottom; y++) sub.push(rows[y].slice(g.left, g.left + g.width));
+    const lines = sub.map((cells) => lineRuns(cells));
     pinRuns(lines, g.width);
+    const inPane = cursor && cursor.y >= top && cursor.y < bottom && cursor.x >= g.left && cursor.x < g.left + g.width;
+    const typing = inPane ? typingBlock(sub, cursor.y - top) : null;
     lines.forEach((runs, i) => {
       const y = top + i;
       if (!runs.length) return;
+      if (typing && i >= typing[0] && i <= typing[1]) { out[y].why.push('typing block'); return; }
       if (selection && y >= selection[0] && y <= selection[1]) { out[y].why.push('selection'); return; }
-      if (cursor && cursor.y === y) out[y].why.push('cursor');
       if (runs.some((r) => r.mono)) out[y].why.push('art');
       if (runs.some((r) => r.kind === 'draw')) out[y].why.push('drawing');
       if (runs.some((r) => r.pin === 'right')) out[y].why.push('right-anchored');

@@ -36,8 +36,11 @@ integ/wave16-page bcf940e, with fix/app-detect-container-279 merged in), worktre
    Every other run **flows** after the run before it (gaps as friendly spaces); a quoted `─` or
    `│ text │` in a sentence lines up with nothing, so it flows inline in the terminal font. A run too
    wide for its cells is monospace (no squeeze).
-3. **Exception**: copy mode makes the pane monospace (until step 5: then only rectangle selection,
-   with a glide); the screen-wide gate switch (off).
+3. **Exceptions (monospace)**: **the block being typed in** — from the cursor's row up and down to a
+   blank line or a rule line (60%+ box drawing, e.g. Claude's input box borders), exclusive, in the
+   cursor's pane (just the cursor row when it is blank) — so typing never makes a line jump (user,
+   2026-12-03, after trying the drawn cursor); copy mode makes the pane monospace (until step 5: then
+   only rectangle selection, with a glide); the screen-wide gate switch (off).
 
 In the layer: a pinned text run and the runs flowing after it are one span (a chain); pinned
 drawing/art runs are drawn cell by cell at their cells. Removed with the simplification: table
@@ -48,15 +51,10 @@ inner `|` flow unless lined up; the rule's last `─` follows its label; `( o.o 
 Before/after screenshots: `.scratch-prose/before-simplify/` and `.scratch-prose/after-simplify/`
 (`prose-fixtures-smart.png`, `prose-compare-*.png`).
 
-- **The cursor is drawn at the drawn character** (step 2 of this round, plan step 5): the cursor
-  never changes how a row is classified (the interim "cursor's run is monospace" rule is gone). On a
-  prose run, xterm's own cursor cell is moved (CSS variables on its row: offset, drawn width, a
-  compensating margin so later cells keep their place) onto the character as the layer drew it
-  (a DOM Range over the drawn text); past the text it sits after the last drawn character + the
-  remaining cells × the friendly font's space advance. Its look stays xterm's: block/bar/underline,
-  blink, the unfocused outline. On a monospace cell it stays at its cell. Typing `word␣␣` then `x`
-  never changes the line's font or run positions (driver). Rows in an active selection are
-  monospace (phase-1 rule, until step 4); copy mode → the pane monospace (until step 5).
+- **The cursor is xterm's**: the block being typed in is monospace (rule 3), so xterm draws the
+  cursor and the typed text as always. (e857e3e's layer-drawn cursor was tried on the host and
+  dropped: "the heuristic … still leaves it jumping".) Rows in an active selection are monospace
+  (phase-1 rule, until step 4); copy mode → the pane monospace (until step 5).
 - **Colours are xterm's own**: the layer reads each cell's colour from the span xterm drew it in
   (theme, bold-as-bright, dim, inverse, minimum contrast); glyphs are hidden with
   `-webkit-text-fill-color`, which leaves `color` readable. A run is cut where the cell background
@@ -81,6 +79,7 @@ Before/after screenshots: `.scratch-prose/before-simplify/` and `.scratch-prose/
 - e8c7f85 quoted drawing characters flow inline (superseded in form by 7afe81e, same result).
 - e857e3e the layer places xterm's cursor at the drawn character; typing never flips the font.
 - 7afe81e the classifier is three rules (above); plan rewritten (webtmux-ios 1e93e86).
+- (next commit) rule 3 gains the block being typed in; the layer-drawn cursor is removed.
 - Next, in order: phase 2 mouse reverse translation (plan "Mouse"), layer-drawn backgrounds and
   selection highlight (then drop "selected rows go monospace"), copy mode stays prose (only rectangle
   selection mono, with a ~150 ms glide; `#{rectangle_toggle}` via the pane subscription, no
@@ -88,8 +87,8 @@ Before/after screenshots: `.scratch-prose/before-simplify/` and `.scratch-prose/
 
 ## Results
 
-- `node --test test/`: 2025 pass, 0 fail (prose-classify: 12 tests on the three rules).
-- `verify-prose-font.js`: ALL PASS (119 checks) at 7afe81e.
+- `node --test test/`: 2026 pass, 0 fail (prose-classify: 13 tests on the three rules).
+- `verify-prose-font.js`: ALL PASS (116 checks) with the typing block.
 - verify-page at e8c7f85: node, go, build, prose-font, term-look, chrome-themes ALL PASS; mousemode
   40/40, find-highlights 16/16, desktop-layout 255/255.
 

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  toCells, lineRuns, splitRuns, fitRun, cursorRun, screenGate, isProseProgram, isDrawing, isArt,
+  toCells, lineRuns, splitRuns, fitRun, typingBlock, isRuleLine, screenGate, isProseProgram, isDrawing, isArt,
   screenPlan, paneRegions,
 } from '../resources/js/prose-classify.js';
 
@@ -102,28 +102,39 @@ test('a run drawn wider than its cells is monospace (no squeeze)', () => {
   assert.deepEqual(fitRun(91, 10, 9), { mode: 'mono' });
 });
 
-// ---- the cursor, the selection, rule 3 and the gate ---------------------------------
-test('screenPlan: the cursor never changes a row (the layer draws it); a selection; a gate', () => {
+// ---- rule 3: the block being typed in, the selection, the gate ----------------------
+test('rule 3: the block being typed in is monospace — the cursor row out to a blank or rule line', () => {
+  const r = rows('A sentence of prose.\n\nfirst typed line\n$ git status\n\nafter');
+  const p = screenPlan(r, { cursor: { x: 12, y: 3 } });
+  for (const y of [2, 3]) assert.deepEqual([p[y].runs.length, p[y].why], [0, ['typing block']], `row ${y}`);
+  assert.ok(prose(p[0].runs).length && prose(p[5].runs).length, 'past the blank lines: prose');
+  assert.ok(prose(screenPlan(r)[3].runs).length, 'no cursor: prose');
+  // Claude's input box: the prompt between its two rules is the block; the lines outside stay prose.
+  const L = fixture('claude-bottom');
+  const P = screenPlan(L, { cursor: { x: 40, y: 3 } });
+  assert.deepEqual(P[3].why, ['typing block']);
+  for (const y of [1, 2, 4, 5]) assert.ok(P[y].runs.length > 0, `row ${y} keeps its runs`);
+  assert.ok(isRuleLine(L[2]) && isRuleLine(L[4]) && !isRuleLine(L[3]));
+  assert.deepEqual(typingBlock(rows('a\nb\n\nc'), 1), [0, 1]);
+  assert.deepEqual(typingBlock(rows('a\nb\n\nc'), 2), [2, 2], 'a blank cursor row: only itself');
+  assert.equal(typingBlock(rows('a'), 5), null);
+});
+
+test('rule 3: typing "word␣␣" then "x" changes nothing — the block is monospace both times', () => {
+  const a = screenPlan([toCells('above'.padEnd(40)), toCells('$ word  '.padEnd(40))], { cursor: { x: 8, y: 1 } });
+  const b = screenPlan([toCells('above'.padEnd(40)), toCells('$ word  x'.padEnd(40))], { cursor: { x: 9, y: 1 } });
+  assert.deepEqual([a[0].runs.length, a[1].runs.length, b[0].runs.length, b[1].runs.length], [0, 0, 0, 0]);
+});
+
+test('rule 3 per pane: the cursor in one pane leaves the other pane prose; a selection; a gate', () => {
   const r = rows('A sentence of prose.\n\n$ git status');
-  const p = screenPlan(r, { cursor: { x: 12, y: 2 } });
-  assert.equal(p[2].runs[0].mono, undefined);
-  assert.ok(p[2].why.includes('cursor'));
   assert.deepEqual(screenPlan(r, { selection: [0, 0] })[0].why, ['selection']);
   const gated = screenPlan(r, { regions: [{ left: 0, top: 0, width: 40, height: 3, gate: { mono: true, reason: 'full-screen program' } }] });
   assert.ok(gated.every((x) => x.runs.length === 0 && x.why[0] === 'gate: full-screen program'));
-});
-
-test('the run the cursor belongs to; typing never changes the typed run', () => {
-  const r = splitRuns(toCells('$ git commit   -m'));
-  assert.deepEqual(r.map((x) => [x.start, x.end]), [[0, 12], [15, 17]]);
-  assert.equal(cursorRun(r, 3), 0);
-  assert.equal(cursorRun(r, 13), 0, 'past the text: that run');
-  assert.equal(cursorRun(r, 17), 1);
-  assert.equal(cursorRun(r, -1), -1);
-  const a = screenPlan([toCells('$ word  '.padEnd(40))], { cursor: { x: 8, y: 0 } })[0].runs;
-  const b = screenPlan([toCells('$ word  x'.padEnd(40))], { cursor: { x: 9, y: 0 } })[0].runs;
-  assert.deepEqual([a[0].start, a[0].pin, a[0].text], [b[0].start, b[0].pin, b[0].text]);
-  assert.ok(prose(a).length && prose(b).length);
+  const two = rows('left prose here      right prose here');
+  const reg = [{ left: 0, top: 0, width: 20, height: 1, gate: { mono: false } }, { left: 21, top: 0, width: 16, height: 1, gate: { mono: false } }];
+  const p = screenPlan(two, { regions: reg, cursor: { x: 30, y: 0 } });
+  assert.ok(p[0].runs.some((x) => x.end <= 20) && !p[0].runs.some((x) => x.start >= 21), JSON.stringify(p[0].runs));
 });
 
 test('the screen-wide gate: alternate screen and mouse, with and without a prose program', () => {

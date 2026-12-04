@@ -447,7 +447,8 @@ async function main() {
   // inverse, minimumContrastRatio). On cream (contrast floor 4.5) the dark-on-black text must
   // be readable.
   const SAMPLES = ['dark text on a black cell', 'an inverse run', 'a bold run', 'a dim run'];
-  fs.writeFileSync('/tmp/prose-colours.txt', `Plain prose with ${E}[40mdark text on a black cell${E}[0m in it, then ${E}[7man inverse run${E}[0m, ${E}[1ma bold run${E}[0m and ${E}[2ma dim run${E}[0m too.\n`);
+  // (A blank line after it: the prompt's block, being typed in, is monospace.)
+  fs.writeFileSync('/tmp/prose-colours.txt', `Plain prose with ${E}[40mdark text on a black cell${E}[0m in it, then ${E}[7man inverse run${E}[0m, ${E}[1ma bold run${E}[0m and ${E}[2ma dim run${E}[0m too.\n\n`);
   const parse = (c) => (c || '').match(/[\d.]+/g)?.slice(0, 3).map(Number) || null;
   const lum = ([r, g, b]) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
   const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
@@ -498,29 +499,18 @@ async function main() {
   });
   paintSample();
 
-  // ---- typing at a prompt never flips the font; the layer draws the cursor (plan step 5) ----
-  // "word␣␣" then "x": the line's font and run positions do not change, and xterm's own cursor
-  // cell is moved to sit right after the drawn text (past the text: + cells × the friendly
-  // font's space advance), keeping xterm's cursor style.
+  // ---- typing never makes a line jump: the block being typed in is monospace (rule 3) ----
+  // (user, 2026-12-03, after trying a drawn cursor: "go back to the line with the cursor always
+  // monospace — except not just the line but the block"). "word␣␣" then "x" at a prompt under
+  // the sample (a blank line between): the prompt row is xterm's own both times; the sample's
+  // prose above stays prose.
   const promptState = async () => {
     const v = await snap();
     const y = v.lines.findIndex((l) => /# echo word {2}x?\s*$/.test(l));
-    const lr = v.layer.find((r) => r.y === y);
-    const cur = await ev((yy) => {
-      const t = window.splitManager.focusedUnit.terminal;
-      const sc = t.element.querySelector('.xterm-screen').getBoundingClientRect();
-      const row = t.element.querySelector('.xterm-rows').children[yy];
-      const c = row?.querySelector('.xterm-cursor');
-      const root = t.element.querySelector('.wt-prose');
-      const ctx = document.createElement('canvas').getContext('2d');
-      ctx.font = `${t.options.fontWeight || 'normal'} ${t.options.fontSize}px ${root ? getComputedStyle(root).fontFamily : 'system-ui'}`;
-      return c && { left: c.getBoundingClientRect().left - sc.left, width: c.getBoundingClientRect().width, cls: c.className, font: getComputedStyle(c).fontFamily,
-        placed: row.classList.contains('wt-prose-cur'), space: ctx.measureText(' ').width, x: t.buffer.active.cursorX, cw: t._core._renderService.dimensions.css.cell.width };
-    }, y);
-    const runs = (lr?.runs || []).map((r) => ({ col: r.col, end: r.end, left: Math.round(r.left * 10) / 10, right: r.right, font: r.font, text: r.text }));
-    return { y, runs, cur };
+    return { y, layer: !!v.layer.find((r) => r.y === y), hidden: v.hidden.includes(y), above: v.hidden.includes(rowOf(v, /^src\/app\.ts/)) };
   };
-  T("send-keys -t dev:editor 'clear' Enter");
+  paintSample();
+  await waitFor(async () => { const v = await snap(); return v && rowOf(v, /^\| Text/) >= 0 ? v : null; });
   await sleep(400);
   T("send-keys -t dev:editor -l 'echo word  '");
   await sleep(700);
@@ -528,25 +518,12 @@ async function main() {
   T("send-keys -t dev:editor -l 'x'");
   await sleep(700);
   const t2 = await promptState();
-  const w1 = t1.runs.find((r) => /word/.test(r.text)); const w2 = t2.runs.find((r) => /word/.test(r.text));
-  check('typing "word␣␣" then "x" at a prompt: the typed line is prose both times, same font and run start',
-    !!w1 && !!w2 && w1.col === w2.col && w1.left === w2.left && w1.font === w2.font && /system-ui/.test(w1.font), JSON.stringify([w1, w2].map((r) => r && [r.col, r.left, r.text])));
-  check('…runs before the typed character do not move', t1.runs.filter((r) => r.col < w1?.col).every((r, i) => t2.runs[i] && r.left === t2.runs[i].left));
-  const c1 = t1.cur; const c2 = t2.cur;
-  check('…after "word␣␣" the cursor is drawn 2 friendly spaces past the drawn text (±1.5 px), not on its cell',
-    !!c1 && c1.placed && !!w1 && Math.abs(c1.left - (w1.right + 2 * c1.space)) <= 1.5 && Math.abs(c1.left - c1.x * c1.cw) > 3,
-    JSON.stringify({ cursor: c1 && c1.left, expect: w1 && w1.right + 2 * (c1?.space || 0), cell: c1 && c1.x * c1.cw }));
-  const xr = t2.runs.find((r) => r.end === c2?.x);
-  check('…after "x" the cursor sits right after the drawn x (±1.5 px)', !!c2 && c2.placed && !!xr && Math.abs(c2.left - xr.right) <= 1.5,
-    JSON.stringify({ cursor: c2 && c2.left, runs: t2.runs.map((r) => [r.col, r.end, Math.round(r.right)]) }));
-  check("…it is xterm's own cursor (its style class), in the friendly font, as wide as a friendly space",
-    !!c2 && /xterm-cursor-(block|bar|underline|outline)/.test(c2.cls) && /system-ui/.test(c2.font) && Math.abs(c2.width - c2.space) <= 1, JSON.stringify(c2));
-  await ev(() => window.splitManager.focusedUnit.terminal.blur());
-  await sleep(500);
-  const t3 = await promptState();
-  check('…unfocused: xterm\'s unfocused cursor look, still at the drawn place', !!t3.cur && t3.cur.placed && !/xterm-cursor-blink/.test(t3.cur.cls) && Math.abs(t3.cur.left - c2.left) <= 0.5, JSON.stringify(t3.cur));
-  await ev(() => window.splitManager.focusedUnit.terminal.focus());
   T('send-keys -t dev:editor C-u');
+  check('typing "word␣␣" then "x": the block being typed in is monospace both times (no layer row, xterm\'s glyphs)',
+    t1.y >= 0 && t2.y === t1.y && !t1.layer && !t1.hidden && !t2.layer && !t2.hidden, JSON.stringify([t1, t2]));
+  check('…the prose above the blank line stays prose', t1.above && t2.above, JSON.stringify([t1.above, t2.above]));
+  const dbgT = await ev((y) => window.splitManager.focusedUnit.prose.debugInfo().rows[y]?.why, t1.y);
+  check("…the readout says 'typing block'", JSON.stringify(dbgT) === '["typing block"]', JSON.stringify(dbgT));
 
   // ---- Off from the Tools tray: nothing left ----
   await page.evaluate(() => { const tb = document.querySelector('webtmux-toolbar'); tb.toolsOpen = true; });
