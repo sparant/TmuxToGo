@@ -521,7 +521,8 @@
        and outside #app, worklist item 216): two terminals on screen, so the frame says
        which one has the focus there too. */
     #app.split-active .region.focused::before,
-    body.wt-two-drawn .region.focused::before {
+    body.wt-two-drawn .region.focused::before,
+    .region.has-keys::before {
       content: '';
       position: absolute;
       inset: 1px;
@@ -530,6 +531,19 @@
       border-radius: 6px;
       box-shadow: 0 0 0 3px rgba(var(--wt-c-4fd6ff-rgb, 79, 214, 255), 0.22), inset 0 0 14px rgba(var(--wt-c-4fd6ff-rgb, 79, 214, 255), 0.16);
       pointer-events: none;
+    }
+    /* The frame now also means "the keys go here" (item 293, terminal-focus.js): drawn on
+       the view holding the keyboard focus, a lone view too. While the keys are elsewhere (the
+       sidebar, a search field, a menu) no view is solid: the focused view of a split keeps the
+       same frame dimmed, so the next keys' destination is still visible; a lone view shows none. */
+    .region.keys-dim:not(.previewing, .holds-hovered)::before { opacity: 0.45; }
+    /* A view the focused control is previewing: the same frame, dashed like a hovered one. */
+    #app .region.previewing.keys-dashed::before,
+    #app.split-active .region.previewing.keys-dashed::before {
+      border-style: dashed;
+      box-shadow: none;
+      animation: none;
+      opacity: 1;
     }
     /* The view under the pointer, while split: the dashed cyan border a hovered
        recents tab or sidebar row wears, so pointing at a view reads like pointing at

@@ -1,0 +1,42 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { ringStates, viewHolding, isControlFocus } from '../resources/js/terminal-focus.js';
+
+const v = (o = {}) => ({ keys: false, previewing: false, focused: false, ...o });
+
+test('single view: focus inside the terminal is the solid ring', () => {
+  assert.deepEqual(ringStates({ views: [v({ keys: true, focused: true })] }), ['solid']);
+});
+test('single view: focus in the sidebar is no ring', () => {
+  assert.deepEqual(ringStates({ views: [v({ focused: true })], controlFocus: true }), ['none']);
+});
+test('single view: focus in a control that is previewing it is the dashed ring', () => {
+  assert.deepEqual(ringStates({ views: [v({ focused: true, previewing: true })], controlFocus: true }), ['dashed']);
+});
+test('a preview with no focused control (mouse only) is not the dashed ring', () => {
+  assert.deepEqual(ringStates({ views: [v({ focused: true, previewing: true })], controlFocus: false }), ['none']);
+});
+test('split: only the view holding the focus is solid; the focused one is not dimmed then', () => {
+  assert.deepEqual(ringStates({ split: true, views: [v({ focused: true }), v({ keys: true })] }), ['none', 'solid']);
+});
+test('split: keys elsewhere dims the focused view and no view is solid', () => {
+  const r = ringStates({ split: true, controlFocus: true, views: [v({ focused: true }), v()] });
+  assert.deepEqual(r, ['dim', 'none']);
+});
+test('split: a focused control previewing the other view dashes it, the focused one stays dim', () => {
+  const r = ringStates({ split: true, controlFocus: true, views: [v({ focused: true }), v({ previewing: true })] });
+  assert.deepEqual(r, ['dim', 'dashed']);
+});
+test('viewHolding finds the region holding the element', () => {
+  const a = { n: 'a' }, b = { n: 'b' };
+  const contains = (r, e) => e.in === r.n;
+  assert.equal(viewHolding({ in: 'b' }, [a, b], contains), 1);
+  assert.equal(viewHolding({ in: 'x' }, [a, b], contains), -1);
+  assert.equal(viewHolding(null, [a, b], contains), -1);
+});
+test('isControlFocus: body and nothing are not controls', () => {
+  const body = { tagName: 'BODY' };
+  assert.equal(isControlFocus(body, body), false);
+  assert.equal(isControlFocus(null, body), false);
+  assert.equal(isControlFocus({ tagName: 'INPUT' }, body), true);
+});

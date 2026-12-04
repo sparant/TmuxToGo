@@ -86,6 +86,7 @@ import { ServiceFrames } from './service-frames.js';
 import { DEFAULT_SAVE_SCOPE, normalizeScope, isScrollback, fetchingText } from './save-scope.js';
 import { FindSession, findMatches, findScopeOf, staleAfterMs, FIND_SCOPE_SCREEN } from './scrollback-find.js';
 import { hostInput, deepActiveElement } from './host-input.js';
+import { ringStates, viewHolding, isControlFocus } from './terminal-focus.js';
 import { ReaderView } from './reader-view.js';
 import { MarkStore, newMark } from './scrollback-marks.js';
 import { captureName, parseCaptureName, isCaptureName } from './capture-names.js';
@@ -368,6 +369,7 @@ export class SplitManager {
     this._installControls();
     this._startRecovery();
     this._watchPageLiveness();
+    this._watchKeyFocus();
 
     // The primary/shared region (session '' => base 'services'). An independent view's
     // primary is on its own grouped session instead (web-v-<id>, the mechanism split
@@ -3147,6 +3149,7 @@ export class SplitManager {
     // The Captures panel's Capture takes the focused window: none while a capture is focused.
     if (this.sidebar) this.sidebar.focusedCapture = f && this.readers.includes(f) ? `cap:${f.id}` : '';
     if (this._pointed) this._paintPointed();
+    this._paintKeys();
   }
 
   // Forward a unit's layout to the shared sidebar ONLY when it is the focused
@@ -6608,6 +6611,40 @@ export class SplitManager {
   // the spinner can be honest about a laptop that has been shut. Coming back to the app
   // is an EVENT; without listening for it the only thing that could notice was the next
   // scheduled beat, which is exactly the delay you saw.
+  // The keys ring (item 293): which view the document's keyboard focus is in, painted from
+  // focusin/focusout (no timers). A focusout is read through its relatedTarget, the element
+  // about to take the focus (null: nothing does). The rule is terminal-focus.js; the look is
+  // the existing view ring (index.html .region.has-keys / .keys-dim / .keys-dashed).
+  _watchKeyFocus() {
+    const read = (el) => { this._keyFocusEl = el || null; this._paintKeys(); };
+    document.addEventListener('focusin', (e) => read(e.composedPath?.()[0] || e.target), true);
+    document.addEventListener('focusout', (e) => read(e.relatedTarget), true);
+    this._keyFocusEl = deepActiveElement(document);
+  }
+
+  _paintKeys() {
+    const views = this._allViews();
+    // The phone app delivers keys itself (hostInput): its own scene decides, no ring here.
+    if (hostInput.on) { for (const v of views) v.region.classList.remove('has-keys', 'keys-dim', 'keys-dashed'); return; }
+    const el = this._keyFocusEl;
+    const at = viewHolding(el, views.map((v) => v.region));
+    const states = ringStates({
+      split: views.length > 1,
+      controlFocus: at < 0 && isControlFocus(el, document.body),
+      views: views.map((v, i) => ({
+        keys: i === at,
+        focused: v === this.focusedView,
+        previewing: v.region.classList.contains('previewing'),
+      })),
+    });
+    views.forEach((v, i) => {
+      const c = v.region.classList;
+      c.toggle('has-keys', states[i] === 'solid');
+      c.toggle('keys-dim', states[i] === 'dim');
+      c.toggle('keys-dashed', states[i] === 'dashed');
+    });
+  }
+
   _watchPageLiveness() {
     const wake = () => { for (const u of this.units) u.noteWake?.(); };
     const rec = () => (standsDown() ? null : this._recovery);
@@ -6722,6 +6759,7 @@ export class SplitManager {
     this.pip?.setPreviewGlow?.(this.hover.windowId, this.hover.source);
     this.lastUsedPanel?.setPreviewGlow?.(this.hover.windowId, this.hover.source);
     this._syncGlowsSoon();
+    this._paintKeys();
   }
 
   // Line every glow up on one beat (syncGlows) once the surfaces have rendered the
