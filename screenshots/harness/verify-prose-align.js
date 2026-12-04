@@ -8,7 +8,7 @@
 // checks it against where xterm really drew each cell (ProseLayer.alignment(): a Range over
 // xterm's hidden row text), so a cell width that is not xterm's real advance shows up.
 //
-// For each engine × size: cat screenshots/harness/fixtures/prose-align-narrow.txt (a 38-column
+// For each engine × size (and `drift`, below): cat screenshots/harness/fixtures/prose-align-narrow.txt (a 38-column
 // table with right-aligned numbers and gap-pinned words), then every left- and right-pinned run
 // and every monospace cell the layer draws is within 1.5 px of xterm's cell edge.
 // Screenshots: screenshots/verify/prose-align-<engine>-<size>.png.
@@ -42,9 +42,15 @@ async function waitFor(fn, ms = 8000) {
 const Z = { top: 0, right: 0, bottom: 0, left: 0 };
 const PHONE_PROFILE = { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'sidebar'], hostInput: true, insets: Z, sidebar: 'floating', proseText: true };
 
+// `drift`: xterm's glyphs drawn 0.1 px per cell wider than dimensions.css.cell.width (a letter
+// spacing on its rows), as WebKit on the iPhone draws them narrower (8.657 against 8.690 px at
+// 14 px): the iPhone's condition, on any engine. Its grid readout must show the drift (> 3 px
+// by column 38, else the check is blind) while the drawn runs still sit on xterm's cells.
+const DRIFT_CSS = '.xterm .xterm-rows { letter-spacing: 0.1px !important; }';
 const SIZES = [
   { name: 'desktop', ctx: { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 }, host: false },
   { name: 'phone', ctx: { viewport: { width: 390, height: 664 }, deviceScaleFactor: 3, hasTouch: true }, host: true },
+  { name: 'drift', ctx: { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 }, host: false, drift: true },
 ];
 
 async function run(engine, size) {
@@ -65,6 +71,7 @@ async function run(engine, size) {
     if (!check(`${tag}: terminal is up`, !!up)) return;
     if (size.host) await page.evaluate(() => window.webtmuxHost?.setProfile?.({ ...window.webtmuxHost.getProfile(), proseText: true }));
     await page.evaluate(() => document.fonts?.ready);
+    if (size.drift) await page.addStyleTag({ content: DRIFT_CSS });
     tmux('send-keys', '-t', 'dev:editor', `clear; cat ${FIXTURE}`, 'Enter');
     const a = await waitFor(async () => {
       const r = await page.evaluate(() => {
@@ -85,6 +92,7 @@ async function run(engine, size) {
     const pins = al.items.filter((i) => i.kind !== 'C');
     const off = al.items.filter((i) => Math.abs(i.drawn - i.xterm) > TOL);
     console.log(`  ${tag}: n=${al.n} pins=${pins.length} drawn=${al.drawn} grid=${al.grid} worst=${al.worst} cw=${al.cw} cols=${al.cols} screenW=${al.screenW} dpr=${al.dpr} font=${al.font}`);
+    if (size.drift) check(`${tag}: the injected drift shows in the grid readout (> 3 px; else this check is blind)`, al.grid > 3, `grid ${al.grid}`);
     check(`${tag}: pinned runs present (left and right)`, pins.some((i) => i.kind === 'L') && pins.some((i) => i.kind === 'R'), `${pins.length}`);
     check(`${tag}: every pinned run and monospace cell within ${TOL} px of xterm's cell edge`, off.length === 0,
       off.slice(0, 6).map((i) => `r${i.y}c${i.col}${i.kind} drawn ${i.drawn.toFixed(2)} xterm ${i.xterm.toFixed(2)}`).join(' · '));

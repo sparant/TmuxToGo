@@ -215,7 +215,8 @@ export class ProseLayer {
       } else if (node.classList?.contains('wt-prose-cell')) {
         const col = Number(node.dataset.col);
         const to = rec.cells[col + 1] === '' ? col + 2 : col + 1;
-        boxes.push({ left: col * cw, right: to * cw, from: col, to });
+        const L = rec.lefts;
+        boxes.push({ left: L ? L[col] : col * cw, right: L ? L[to] : to * cw, from: col, to });
       }
     }
     rec.knots = cellKnots(boxes, { width: sr.width, cw, cols: rec.cells.length });
@@ -303,6 +304,49 @@ export class ProseLayer {
       off += need;
     }
     return out;
+  }
+
+  // Per cell boundary 0…n, its x from the screen's left where xterm really drew it: read from
+  // the row's own elements (one rect per span or text node; inside one, its cells share the
+  // width evenly, a wide character's two cells counted as two), past xterm's last element on
+  // the last one's advance. Not column × cell width: xterm's DOM renderer fits its glyphs to the
+  // cell width with a letter spacing measured from a rounded width (its WidthCache:
+  // offsetWidth / 32), and WebKit on iOS (fractional advances, no hinting) then draws a cell a
+  // little narrower than dimensions.css.cell.width — 8.657 against 8.690 px at 14 px Monaspace
+  // on the iPhone, 1.2 px off by column 35, 3 px by column 90 (item 278's phone report: runs
+  // pinned after a wide gap missed the monospace rows' columns). Where advances are whole pixels
+  // (Linux, most desktops) this is exactly column × cell width.
+  _cellLefts(rowEl, cells, sr, cw) {
+    const n = cells.length;
+    const L = new Float64Array(n + 1);
+    for (let x = 0; x <= n; x++) L[x] = x * cw;
+    if (!rowEl || !sr) return L;
+    const nodes = [...rowEl.childNodes];
+    let ni = 0; let x = 0;
+    let adv = cw;
+    while (x < n && ni < nodes.length) {
+      const node = nodes[ni];
+      const len = (node.textContent || '').length;
+      if (!len) { ni++; continue; }
+      // The cells whose text is in this node.
+      const from = x; let used = 0;
+      while (x < n && used < len) {
+        used += cells[x].length;
+        x++;
+        while (x < n && cells[x] === '') x++;          // a wide character's second cell
+      }
+      let r;
+      if (node.nodeType === 1) r = node.getBoundingClientRect();
+      else { const rg = document.createRange(); rg.selectNodeContents(node); r = rg.getBoundingClientRect(); }
+      const k = x - from;
+      if (k > 0 && r && r.width > 0) {
+        adv = r.width / k;
+        for (let i = 0; i <= k; i++) L[from + i] = r.left - sr.left + i * adv;
+      }
+      ni++;
+    }
+    for (let i = x + 1; i <= n; i++) L[i] = L[i - 1] + adv;
+    return L;
   }
 
   _measure(text, font) {
@@ -418,6 +462,7 @@ export class ProseLayer {
     for (let y = term.rows; y < this._rows.length; y++) this._rows[y]?.el.remove();
     this._rows.length = Math.min(this._rows.length, term.rows);
     let proseRows = 0;
+    const sr = screen.getBoundingClientRect();
     for (let y = 0; y < term.rows; y++) {
       const runs = plan[y].runs;
       const prose = runs.some((r) => r.kind === 'text' && !r.mono);
@@ -430,8 +475,10 @@ export class ProseLayer {
       proseRows++;
       const cx = !copy && cursor && cursor.y === y ? cursor.x : -1;
       const styles = this._xtermStyles(rowEl, cells[y]);
+      // Where xterm really drew each cell (_cellLefts): pinned runs and monospace cells go there.
+      const lefts = this._cellLefts(rowEl, cells[y], sr, cw);
       const key = cells[y].join('') + '\u0001' + attrs[y].join('|') + '\u0001' + styles.map((t) => (t ? `${t.color}/${t.bg}/${t.under ? 1 : 0}` : '')).join('|')
-        + '\u0001' + cx + '\u0001' + runs.map((r) => `${r.start}-${r.end}${r.kind}${r.pin || ''}${r.mono || ''}`).join(',') + geo;
+        + '\u0001' + cx + '\u0001' + runs.map((r) => `${r.start}-${r.end}${r.kind}${r.pin || ''}${r.mono || ''}`).join(',') + geo + '\u0001' + lefts[lefts.length - 1].toFixed(1) + '/' + lefts[1].toFixed(2);
       if (rowEl && !rowEl.classList.contains(HIDE)) rowEl.classList.add(HIDE);
       this._hidden.add(y);
       const rec = this._rows[y];
@@ -440,9 +487,9 @@ export class ProseLayer {
       el.className = 'wt-prose-row';
       el.dataset.row = String(y);
       el.style.cssText = `position:absolute;left:0;right:0;top:${y * ch}px;height:${ch}px;line-height:${ch}px;font-size:${size}px;`;
-      el.replaceChildren(...this._drawRow(cells[y], attrs[y], runs, cx, cw, styles));
+      el.replaceChildren(...this._drawRow(cells[y], attrs[y], runs, cx, cw, styles, lefts));
       if (!rec) root.appendChild(el);
-      this._rows[y] = { key, el, cells: cells[y], styles };
+      this._rows[y] = { key, el, cells: cells[y], styles, lefts };
     }
     this._underlay(screen, buf);
     this._observe(rowEls[0]?.parentNode);
@@ -584,13 +631,15 @@ export class ProseLayer {
           const t = e && e.node.data.slice(e.off, e.off + e.len);
           if (!t || !t.trim()) continue;
           const drawn = drawnXAt(knots, col * cw, 'start');
+          // Its cell where xterm draws it (_cellLefts).
+          const cx = rec.lefts ? rec.lefts[col] : col * cw;
           const sp = document.createElement('span');
           sp.textContent = t;
           sp.style.cssText = e.node.parentNode.style.cssText
-            + `position:absolute;top:${y * ch}px;left:${col * cw}px;height:${ch}px;line-height:${ch}px;font-size:${rec.el.style.fontSize};`;
+            + `position:absolute;top:${y * ch}px;left:${cx}px;height:${ch}px;line-height:${ch}px;font-size:${rec.el.style.fontSize};`;
           layer.appendChild(sp);
-          moves.push([sp, drawn - col * cw]);
-          if (!sample && Math.abs(drawn - col * cw) > cw) sample = { col, y, from: dir === 'toCells' ? drawn : col * cw, to: dir === 'toCells' ? col * cw : drawn };
+          moves.push([sp, drawn - cx]);
+          if (!sample && Math.abs(drawn - cx) > cw) sample = { col, y, from: dir === 'toCells' ? drawn : cx, to: dir === 'toCells' ? cx : drawn };
         }
       }
     });
@@ -686,8 +735,8 @@ export class ProseLayer {
   // Where pinned things are drawn against xterm's own glyphs (a driver and the app's UI test
   // read it: window.webtmux.prose.alignment()). For every pinned run (its left edge, or its right
   // edge when right-anchored) and every monospace cell the layer draws: the drawn x, the x of the
-  // same cell edge in xterm's row (a Range over xterm's hidden text, so xterm's real advances
-  // and letter spacing), and the x the grid assumes (column × cell width), all from the screen's
+  // same cell edge in xterm's row (from xterm's own span boxes, so its real advances and letter
+  // spacing), and the x the grid assumes (column × cell width), all from the screen's
   // left. `drawn` = the largest |drawn − xterm|, `grid` = the largest |column × cw − xterm|.
   alignment() {
     const screen = this._term.element?.querySelector('.xterm-screen');
@@ -695,22 +744,14 @@ export class ProseLayer {
     if (!screen || !rowEls || !this._geo) return null;
     const sr = screen.getBoundingClientRect();
     const { cw } = this._geo;
-    const edge = (rowEl, col, side) => {
-      // The text offset of cell col in xterm's row (one character per cell: the readout is for
-      // rows without wide characters).
-      const need = col; let off = 0;
-      const walker = document.createTreeWalker(rowEl, NodeFilter.SHOW_TEXT);
-      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-        const len = (n.textContent || '').length;
-        if (need - off < len) {
-          const rg = document.createRange();
-          rg.setStart(n, need - off); rg.setEnd(n, need - off + 1);
-          const r = rg.getBoundingClientRect();
-          return (side === 'right' ? r.right : r.left) - sr.left;
-        }
-        off += len;
-      }
-      return null;
+    // xterm's cell edges from its own row elements (_cellLefts, measured now). Not a Range per
+    // character: WebKit returns those on whole pixels (263 where the glyph is at 263.9).
+    const edges = new Map();
+    const edge = (y, col, side) => {
+      let L = edges.get(y);
+      if (!L) { L = this._cellLefts(rowEls[y], this._rows[y].cells, sr, cw); edges.set(y, L); }
+      const v = L[side === 'right' ? col + 1 : col];
+      return Number.isFinite(v) ? v : null;
     };
     const items = [];
     for (let y = 0; y < this._rows.length; y++) {
@@ -728,7 +769,7 @@ export class ProseLayer {
         } else continue;
         const r = node.getBoundingClientRect();
         const drawn = (side === 'right' ? r.right : r.left) - sr.left;
-        const xt = edge(rowEls[y], col, side);
+        const xt = edge(y, col, side);
         if (xt === null) continue;
         const grid = (side === 'right' ? col + 1 : col) * cw;
         items.push({ y, col, kind, drawn, xterm: xt, grid });
@@ -805,7 +846,9 @@ export class ProseLayer {
   // anchored one, which end exactly on their cells), follows that run by its gap in friendly
   // spaces. Inside a chain, gaps are friendly spaces and drawing / art characters are drawn in
   // the terminal's font.
-  _drawRow(cells, attrs, runs, cx, cw, styles) {
+  _drawRow(cells, attrs, runs, cx, cw, styles, lefts = null) {
+    // Cell boundary x as xterm drew it (_cellLefts), else column × cell width.
+    const X = lefts ? (c) => lefts[c] : (c) => c * cw;
     const o = this._term.options;
     const out = [];
     const proseCell = new Uint8Array(cells.length);
@@ -820,14 +863,14 @@ export class ProseLayer {
       if (r.pin) {
         cur = null;
         if (!mono) {
-          const c = { start: r.start, end: r.end, anchor: r.pin, x: r.start * cw };
+          const c = { start: r.start, end: r.end, anchor: r.pin, x: X(r.start) };
           chains.push(c);
           if (r.pin === 'left') cur = c;
         }
       } else if (cur) {
         cur.end = r.end;
       } else {
-        cur = { start: r.start, end: r.end, anchor: 'flow', x: Math.max(0, prevEnd) * cw + (r.start - Math.max(0, prevEnd)) * space };
+        cur = { start: r.start, end: r.end, anchor: 'flow', x: X(Math.max(0, prevEnd)) + (r.start - Math.max(0, prevEnd)) * space };
         chains.push(cur);
       }
       prevEnd = r.end;
@@ -861,7 +904,7 @@ export class ProseLayer {
       let w = 0;
       for (const sg of styled) w += this._measure(sg.t, fontOf(sg.css, sg.d ? o.fontFamily : PROSE_FONT));
       // Too wide for its cells (from where it is drawn to its last cell): monospace instead.
-      const room = r.anchor === 'flow' ? r.end * cw - r.x : (r.end - r.start) * cw;
+      const room = r.anchor === 'flow' ? X(r.end) - r.x : X(r.end) - X(r.start);
       if (fitRun(w, room / cw, cw).mode !== 'prose') continue;
       for (let x = r.start; x < r.end; x++) proseCell[x] = 1;
       const run = document.createElement('span');
@@ -873,7 +916,7 @@ export class ProseLayer {
         // Its right edge on the right edge of its last cell: placed there, moved back by its
         // own drawn width.
         run.dataset.end = String(r.end);
-        run.style.cssText = `position:absolute;top:0;left:${r.end * cw}px;transform:translateX(-100%);`;
+        run.style.cssText = `position:absolute;top:0;left:${X(r.end)}px;transform:translateX(-100%);`;
       } else {
         // Left: on its cell. Flow: after the monospace or right-anchored run before it.
         run.dataset.x = String(r.x);
@@ -904,7 +947,7 @@ export class ProseLayer {
       sp.dataset.col = String(x);
       sp.style.position = 'absolute';
       sp.style.top = '0';
-      sp.style.left = `${x * cw}px`;
+      sp.style.left = `${X(x)}px`;
       out.push(sp);
     }
     return out;
