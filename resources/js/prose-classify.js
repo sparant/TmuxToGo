@@ -31,6 +31,7 @@ export const toCells = (s) => Array.from(String(s ?? ''));
 const DRAWING = /[\u2500-\u25FF\u2800-\u28FF\uE000-\uF8FF\u{F0000}-\u{10FFFD}]/u;
 // Wide (two-cell) characters: CJK, Hangul, full-width forms, emoji.
 const WIDE = /[\u1100-\u115F\u2E80-\u303E\u3041-\u33FF\u3400-\u4DBF\u4E00-\u9FFF\uA000-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFF60\uFFE0-\uFFE6\u{1F300}-\u{1F64F}\u{1F680}-\u{1F6FF}\u{1F900}-\u{1F9FF}\u{20000}-\u{3FFFD}]/u;
+export const isWide = (ch) => WIDE.test(ch);
 // Punctuation that counts towards "this is art, not prose": everything that is not a
 // letter, digit or space, except what ordinary sentences are full of.
 const PROSE_PUNCT = new Set([',', ';', ':', "'", '"', '(', ')', '?', '!', '.', '’', '“', '”', '—', '–', '…', '·']);

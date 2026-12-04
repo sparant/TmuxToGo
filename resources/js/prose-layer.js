@@ -35,7 +35,7 @@
 // per animation frame for anything else (the switch, a selection, a layout push). The
 // whole screen is re-read and re-classified (a block's class depends on its neighbours),
 // but a row's DOM is rebuilt only when what it shows changed.
-import { screenPlan, fitRun, isDrawing, RECT_REASON } from './prose-classify.js';
+import { screenPlan, fitRun, isDrawing, isWide, RECT_REASON } from './prose-classify.js';
 import { cellKnots, cellXAt, drawnXAt, MOUSE_EVENTS } from './prose-mouse.js';
 import { markdownRoles } from './prose-markdown.js';
 
@@ -343,8 +343,16 @@ export class ProseLayer {
       if (node.nodeType === 1) r = node.getBoundingClientRect();
       else { const rg = document.createRange(); rg.selectNodeContents(node); r = rg.getBoundingClientRect(); }
       const count = x - from;
+      // Text past the last column: after the terminal narrows (a bigger text size, a pinch, a
+      // narrower window) xterm keeps an unwrapped line's old length and its DOM renderer still
+      // writes the cells beyond cols into the row's last element (clipped by the screen). The
+      // element's width then covers those too, so they count in its advance (one cell per
+      // character, two for a wide one); else the row's cells came out wider by that share
+      // (11.65 against 11 px at 17 px on a 34-column phone screen, 33 px off by column 26).
+      let beyond = 0;
+      if (x >= n && used < len) for (const ch of (node.textContent || '').slice(used)) beyond += isWide(ch) ? 2 : 1;
       if (count > 0 && r && r.width > 0) {
-        adv = r.width / k / count;
+        adv = r.width / k / (count + beyond);
         for (let i = 0; i <= count; i++) L[from + i] = (r.left - sr.left) / k + i * adv;
       }
       ni++;

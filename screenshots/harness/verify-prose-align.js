@@ -216,7 +216,10 @@ async function runSizes(engine, size) {
     }
     await page.screenshot({ path: `${SHOTS}/prose-align-${engine}-${size.name}-sizes.png` });
   } finally {
+    // Back to the default size, and let it reach the server (the view profile outlives the page:
+    // the next run would start at this run's last size).
     await page.evaluate(() => window.splitManager?.setFontSize?.(null)).catch(() => {});
+    await sleep(2500);
     await browser.close();
   }
 }
