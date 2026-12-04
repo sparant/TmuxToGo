@@ -114,9 +114,20 @@ func (s *supervisor) relisten(ctx context.Context) error {
 	l.Close()
 	select {
 	case <-replaced:
+		s.healServices()
 		return nil
 	case <-ctx.Done():
 		return context.Cause(ctx)
+	}
+}
+
+// healServices listens again on the services' listeners that were taken away
+// with the front's (item 284: iOS reclaims them all while the app is
+// suspended); the addresses stay, so what the page and the service view hold
+// keeps working.
+func (s *supervisor) healServices() {
+	if m := s.services; m != nil {
+		m.Heal()
 	}
 }
 

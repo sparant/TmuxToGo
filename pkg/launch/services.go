@@ -28,6 +28,19 @@ package launch
 //     a plain byte forward on a stable port (the remote's port when it is free
 //     here, else the next free one up to publicPortSpan above it).
 //
+// Listeners taken away (item 284). iOS reclaims a suspended app's listening
+// sockets: a connection to one is refused while its Accept never returns, so
+// the listener looks alive and the service's address is dead (the front's own
+// port has the same fate, front.go relistenFront, rungs.go checkListener).
+// Every sync (List, Recheck, the listener rung's rebuild: Heal) therefore
+// connects to each listener and closes at once; one that refuses is closed and
+// its own address listened on again, so the address, its ticket and its cookie
+// (HMACs of the address under the same secret) stay what the page and the
+// app's service view already hold. Only when the address is taken does the
+// service move. The check's connection sends nothing: the private front end
+// closes it, a public forward opens no channel for it (pipe waits for the
+// first byte).
+//
 // The configuration lives in the tmux option @wt_services (JSON), so the
 // desktop and the phone share it. This file is additive: the rest of the
 // launcher knows only frontHandler (answered by the HTTP front, front_http.go) and the
@@ -263,6 +276,9 @@ type ServiceManager struct {
 	stripCookies []string
 	// proxy carries private services' requests (in-process dials).
 	proxy *http.Transport
+	// listen binds a listener (net.Listen; tests wrap it to take a listener
+	// away as iOS does).
+	listen func(network, addr string) (net.Listener, error)
 
 	mu     sync.Mutex
 	ctx    context.Context
@@ -295,7 +311,7 @@ func NewServiceManager(ctx context.Context,
 	read func(context.Context) ([]Service, error),
 	run func(context.Context, string) (string, error), exclude ...int) *ServiceManager {
 	m := &ServiceManager{ctx: ctx, dial: dial, read: read, run: run, exclude: exclude,
-		fwd: map[string]*serviceForward{}, frames: map[string]frameInfo{}}
+		fwd: map[string]*serviceForward{}, frames: map[string]frameInfo{}, listen: net.Listen}
 	if _, err := rand.Read(m.secret[:]); err != nil {
 		panic("services: no randomness: " + err.Error())
 	}
@@ -316,38 +332,83 @@ func NewServiceManager(ctx context.Context,
 const publicPortSpan = 20
 
 // listenPublic binds a public service's stable port on 127.0.0.1.
-func listenPublic(port int) (net.Listener, error) {
+func (m *ServiceManager) listenPublic(port int) (net.Listener, error) {
 	for p := port; p <= port+publicPortSpan && p <= 65535; p++ {
-		if l, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(p))); err == nil {
+		if l, err := m.listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(p))); err == nil {
 			return l, nil
 		}
 	}
-	return net.Listen("tcp", "127.0.0.1:0")
+	return m.listen("tcp", "127.0.0.1:0")
+}
+
+// listenCheckWait bounds the listener check's connect (loopback: an answer or
+// a refusal is immediate).
+const listenCheckWait = 500 * time.Millisecond
+
+// accepts says whether a listener's address still takes a connection (item
+// 284: a reclaimed listener refuses while its Accept blocks). The connection
+// is closed at once, before it sends anything.
+func (f *serviceForward) accepts() bool {
+	c, err := net.DialTimeout("tcp", f.addr, listenCheckWait)
+	if err != nil {
+		return false
+	}
+	c.Close()
+	return true
 }
 
 // Sync makes the listeners match want: new ones listen on 127.0.0.1:0, changed
 // ones (a different port) are replaced, removed ones are closed. A listener
-// that died is listened on again.
+// that died, or that no longer takes a connection (taken away, item 284), is
+// listened on again at its own address when it is free.
 func (m *ServiceManager) Sync(want []Service) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.syncLocked(want)
+}
+
+// Heal checks the listeners of the services already carried and listens again
+// on any that was taken away, without reading the option (which needs the
+// connection). The listener rung calls it when the front's port was taken
+// away: the services' were taken with it.
+func (m *ServiceManager) Heal() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	want := make([]Service, 0, len(m.fwd))
+	for _, f := range m.fwd {
+		want = append(want, f.svc)
+	}
+	m.syncLocked(want)
+}
+
+func (m *ServiceManager) syncLocked(want []Service) {
 	keep := map[string]bool{}
 	for _, s := range want {
 		keep[s.Name] = true
+		again := ""
 		if f := m.fwd[s.Name]; f != nil {
-			if f.svc.Port == s.Port && f.public == s.Public && f.alive() {
+			same := f.svc.Port == s.Port && f.public == s.Public
+			if same && f.alive() && f.accepts() {
 				f.svc = s // a path change needs no new listener
 				continue
+			}
+			if same {
+				again = f.addr // dead or taken away: the same address if it is free
 			}
 			f.close() // a new port, a public/private flip or a dead listener
 			delete(m.fwd, s.Name)
 		}
 		var l net.Listener
 		var err error
-		if s.Public {
-			l, err = listenPublic(s.Port)
-		} else {
-			l, err = net.Listen("tcp", "127.0.0.1:0")
+		if again != "" {
+			l, err = m.listen("tcp", again)
+		}
+		if l == nil {
+			if s.Public {
+				l, err = m.listenPublic(s.Port)
+			} else {
+				l, err = m.listen("tcp", "127.0.0.1:0")
+			}
 		}
 		if err != nil {
 			continue // reported as not alive: List shows it without a url
@@ -369,8 +430,8 @@ func (m *ServiceManager) Sync(want []Service) {
 	}
 }
 
-// alive says whether the listener still accepts (no connection is made to
-// find out: one would open a channel to the service).
+// alive says whether the listener's accept loop still runs (accepts says
+// whether its address still takes a connection).
 func (f *serviceForward) alive() bool { return !f.dead.Load() }
 
 func (f *serviceForward) close() { f.cancel(); f.l.Close() }
@@ -408,8 +469,16 @@ func (m *ServiceManager) serve(ctx context.Context, f *serviceForward) {
 }
 
 // pipe carries one connection through a direct-tcpip channel to the service.
-func (m *ServiceManager) pipe(ctx context.Context, c net.Conn, port int) {
-	defer c.Close()
+// The channel opens on the connection's first bytes: one that closes before
+// sending any (the listener check, item 284) opens none.
+func (m *ServiceManager) pipe(ctx context.Context, conn net.Conn, port int) {
+	defer conn.Close()
+	first := make([]byte, 4096)
+	n, _ := conn.Read(first)
+	if n == 0 {
+		return
+	}
+	c := &prefixedConn{Conn: conn, pre: first[:n]}
 	dctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	up, err := m.dial(dctx, net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
 	cancel()
@@ -475,7 +544,11 @@ func (m *ServiceManager) Recheck(out io.Writer) {
 	ctx, cancel := context.WithTimeout(m.ctx, 10*time.Second)
 	defer cancel()
 	list, err := m.List(ctx)
-	if err != nil || out == nil {
+	if err != nil {
+		m.Heal() // the option could not be read: the listeners are healed anyway
+		return
+	}
+	if out == nil {
 		return
 	}
 	for _, s := range list {

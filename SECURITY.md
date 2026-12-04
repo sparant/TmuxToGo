@@ -127,6 +127,11 @@ forward would hand them to every app on the phone.
   launcher's own are `webtmux_svc_<port>`. Every other cookie, the service's
   own, passes unchanged.
   The connection log's redaction drops the ticket (a 40+ character token).
+  A listener iOS takes away while the app is suspended (connections refused,
+  Accept silent) is found by a bare connect at each sync and listened on
+  again at the same address, so the same ticket and cookie stay valid; only
+  when that address is taken does the service move to a new one, whose
+  ticket and cookie differ (item 284).
 - **Public services** (`"public": true`, chosen per service in the Services
   form: "Other apps on this device can reach it at 127.0.0.1:<port>"): a
   plain forward on a stable `127.0.0.1` port (the remote port when it is free

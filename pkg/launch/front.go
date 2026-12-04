@@ -109,6 +109,8 @@ func (s *supervisor) serveFront(ctx context.Context, l net.Listener) {
 			l = nl
 			mu.Unlock()
 			s.setFront(nl)
+			// The services' listeners were taken away with it.
+			go s.healServices()
 			if ctx.Err() != nil { // ended between the listen and the swap
 				nl.Close()
 				return
