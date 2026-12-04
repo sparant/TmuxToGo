@@ -779,7 +779,38 @@ export class ProseLayer {
     const wd = worst('drawn'); const wg = worst('grid');
     const f = (v) => (Math.round(v * 100) / 100);
     const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+    // The friendly font as measured (canvas, _measure) against as drawn (a span in the layer):
+    // the canvas's font after setting it, and both widths of one sample sentence.
+    const o = this._term.options;
+    const pfont = `${o.fontWeight || 'normal'} ${o.fontSize}px ${PROSE_FONT}`;
+    const sample = 'Containers on this host, by CPU use:';
+    const measured = this._measure(sample, pfont);
+    let canvasFont = '';
+    try { this._ctx.font = pfont; canvasFont = this._ctx.font; } catch (e) { canvasFont = 'error'; }
+    let dom = 0;
+    if (this._root) {
+      const sp = document.createElement('span');
+      sp.style.cssText = `position:absolute;visibility:hidden;font-size:${o.fontSize}px;font-weight:${o.fontWeight || 'normal'};`;
+      sp.textContent = sample.replace(/[0-9]/g, '0');
+      this._root.appendChild(sp);
+      dom = sp.getBoundingClientRect().width;
+      sp.remove();
+    }
+    // Per drawn row, its runs' anchors (L left, R right, F flow) and how many cells it draws
+    // monospace (c<n>).
+    const runs = [];
+    for (let y = 0; y < this._rows.length; y++) {
+      const rec = this._rows[y];
+      if (!rec?.el) continue;
+      let t = ''; let c = 0;
+      for (const node of rec.el.children) {
+        if (node.classList.contains('wt-prose-run')) t += { left: 'L', right: 'R', flow: 'F' }[node.dataset.anchor] || '?';
+        else if (node.classList.contains('wt-prose-cell')) c++;
+      }
+      runs.push(`${y}:${t}${c ? 'c' + c : ''}`);
+    }
     return {
+      canvasFont, measured: f(measured), dom: f(dom), runs: runs.join(';'),
       n: items.length,
       drawn: wd ? f(Math.abs(wd.drawn - wd.xterm)) : 0,
       grid: wg ? f(Math.abs(wg.grid - wg.xterm)) : 0,
@@ -799,7 +830,7 @@ export class ProseLayer {
   alignmentLine() {
     const a = this.alignment();
     if (!a) return 'none';
-    return `n=${a.n},drawn=${a.drawn},grid=${a.grid},worst=${a.worst},cw=${a.cw},w=${a.screenW},cols=${a.cols},dpr=${a.dpr},scale=${a.scale},font=${a.font.replace(/,.*$/, '').replace(/[\s"']/g, '')}`;
+    return `n=${a.n},drawn=${a.drawn},grid=${a.grid},worst=${a.worst},cw=${a.cw},w=${a.screenW},cols=${a.cols},dpr=${a.dpr},scale=${a.scale},font=${a.font.replace(/,.*$/, '').replace(/[\s"']/g, '')},cf=${String(a.canvasFont).replace(/,.*$/, '').replace(/[\s"']/g, '_')},meas=${a.measured},dom=${a.dom},runs=${a.runs.replace(/;/g, '.')}`;
   }
 
   // The debug readout (prose-mode debug: ?prose=debug or ⌃⌥⇧T): a panel at the top right

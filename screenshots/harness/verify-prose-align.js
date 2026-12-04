@@ -89,6 +89,7 @@ async function run(engine, size) {
     const al = await page.evaluate(() => window.splitManager.focusedUnit.prose.alignment());
     await page.screenshot({ path: `${SHOTS}/prose-align-${engine}-${size.name}.png` });
     if (!check(`${tag}: the layer draws the fixture`, !!a && !!al && al.n > 0, JSON.stringify(a && { n: a.n }))) return;
+    console.log(`  ${tag}: ${await page.evaluate(() => window.splitManager.focusedUnit.prose.alignmentLine())}`);
     const pins = al.items.filter((i) => i.kind !== 'C');
     const off = al.items.filter((i) => Math.abs(i.drawn - i.xterm) > TOL);
     console.log(`  ${tag}: n=${al.n} pins=${pins.length} drawn=${al.drawn} grid=${al.grid} worst=${al.worst} cw=${al.cw} cols=${al.cols} screenW=${al.screenW} dpr=${al.dpr} font=${al.font}`);
