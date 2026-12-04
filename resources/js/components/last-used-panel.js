@@ -81,7 +81,7 @@ class WebtmuxLastUsed extends WebtmuxPip {
     .bar.lastused .ptile.capture .pframe { border-style: dashed; }
     .bar.lastused .ptile .cap-tag {
       position: absolute; top: 4px; right: 4px; z-index: 2; pointer-events: none;
-      padding: 1px 6px; border-radius: 8px; font: 11px/16px system-ui, sans-serif;
+      padding: 1px 6px; border-radius: 8px; font: 11px/16px var(--wt-ui-font);
       color: var(--wt-c-0a0c18, #0a0c18); background: var(--wt-c-4fd6ff, #4fd6ff);
     }
     /* The tile a host's step has highlighted (stepHighlight): the focused view's cyan,

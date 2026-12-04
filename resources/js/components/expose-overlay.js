@@ -17,6 +17,7 @@
 // never exhaust renderer resources.
 import { emptyTapAction, PressKind } from '../empty-tap.js';
 import { LitElement, html, css, unsafeCSS } from 'lit';
+import { UI_FONT_CSS } from '../ui-font.js';
 import { Terminal } from '@xterm/xterm';
 import { writeTracked, writesStuck } from '../term-write.js';
 import { CaptureCache, placementKey } from '../capture-cache.js';
@@ -26,6 +27,9 @@ import { settings } from '../settings-registry.js';
 import { WORK_QUEUE_GROUPS, normalizeQueueShown, groupQueue, queueEntries } from '../work-queue.js';
 import { sessionSections, sectionEntries, isItemEntry, CAPTURES_SECTION } from '../expose-sections.js';
 import { xtermTheme, loadTheme } from '../term-theme.js';
+// The preview tiles are terminals: they draw in the terminal's own stack (an xterm option, so
+// a literal stack, not the --wt-code-font variable a stylesheet can name).
+import { FALLBACK_STACK } from '../font-family.js';
 import { keyboardUp } from '../keyboard-follow.js';
 import { GRID_SIZES, DEFAULT_GRID, normalizeGrid, gridLabel, gridShape, keyboardCover } from '../expose-density.js';
 import { exposeCompact, exposeHeadRow, exposeNonDefault, EXPOSE_DEFAULTS } from '../expose-compact.js';
@@ -115,7 +119,7 @@ class WebtmuxExpose extends LitElement {
 
   // TIP_CSS is appended so a tile's stoplight hint matches the strip's and the
   // sidebar's — same delay, same look, for the very same dot.
-  static styles = [css`
+  static styles = [UI_FONT_CSS, css`
     :host {
       display: none;
     }
@@ -154,7 +158,7 @@ class WebtmuxExpose extends LitElement {
     :host([region]) .head { margin-bottom: 8px; gap: 10px; }
     .head {
       color: var(--wt-c-cfd8ff, #cfd8ff);
-      font: 13px/1.4 Menlo, Monaco, monospace;
+      font: 13px/1.4 var(--wt-ui-font);
       margin-bottom: 14px;
       display: flex;
       gap: 16px;
@@ -179,7 +183,7 @@ class WebtmuxExpose extends LitElement {
       border-radius: 4px;
       padding: 1px 6px;
       color: var(--wt-c-4a9eff, #4a9eff);
-      font-family: monospace;
+      font-family: var(--wt-code-font);
       font-size: 12px;
     }
     .head .spacer {
@@ -226,7 +230,7 @@ class WebtmuxExpose extends LitElement {
       color: var(--wt-c-9fb0d8, #9fb0d8);
       border: none;
       padding: 4px 12px;
-      font: 12px Menlo, Monaco, monospace;
+      font: 12px var(--wt-ui-font);
       cursor: pointer;
     }
     .sort button:not(:last-child) {
@@ -336,7 +340,7 @@ class WebtmuxExpose extends LitElement {
     .tile-pre {
       margin: 0;
       padding: 6px;
-      font: 7px/1.1 Menlo, Monaco, monospace;
+      font: 7px/1.1 var(--wt-code-font);
       color: var(--wt-c-b8c0d8, #b8c0d8);
       white-space: pre;
       overflow: hidden;
@@ -364,7 +368,7 @@ class WebtmuxExpose extends LitElement {
       flex: 0 0 auto;
       padding: 6px 10px;
       color: var(--wt-c-d6ddf5, #d6ddf5);
-      font: 12px/1.3 Menlo, Monaco, monospace;
+      font: 12px/1.3 var(--wt-ui-font);
       display: flex;
       justify-content: space-between;
       gap: 8px;
@@ -391,7 +395,7 @@ class WebtmuxExpose extends LitElement {
        the tile grid, drawn again at the top of every page the section reaches. */
     .tg-head.qhead {
       display: flex; align-items: center; gap: 8px; padding: 0 2px;
-      color: var(--wt-c-cfd8ff, #cfd8ff); font: 600 13px/1.4 Menlo, Monaco, monospace;
+      color: var(--wt-c-cfd8ff, #cfd8ff); font: 600 13px/1.4 var(--wt-ui-font);
     }
     .qhead .qn { font-weight: 400; opacity: 0.7; }
     .qdot { width: 10px; height: 10px; border-radius: 50%; box-sizing: border-box; flex: none; }
@@ -403,7 +407,7 @@ class WebtmuxExpose extends LitElement {
     .qchips { display: flex; flex-wrap: wrap; gap: 6px; }
     .qchip {
       display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
-      font: 12px/1 Menlo, Monaco, monospace; color: var(--wt-c-cfd8ff, #cfd8ff);
+      font: 12px/1 var(--wt-ui-font); color: var(--wt-c-cfd8ff, #cfd8ff);
       background: transparent; border: 1px solid var(--wt-c-0f3460, #0f3460); border-radius: 999px; padding: 6px 10px;
     }
     .qchip b { font-weight: 600; }
@@ -423,7 +427,7 @@ class WebtmuxExpose extends LitElement {
       width: 100%;
       height: 28px;
       box-sizing: border-box;
-      font: 13px/1.3 Menlo, Monaco, monospace;
+      font: 13px/1.3 var(--wt-ui-font);
       color: var(--wt-c-eaf0ff, #eaf0ff);
       background: var(--wt-c-1a1a2e, #1a1a2e);
       border: 1px solid var(--wt-c-0f3460, #0f3460);
@@ -436,7 +440,7 @@ class WebtmuxExpose extends LitElement {
     .head.compact .filter-ask {
       flex: 1 1 auto;
       min-width: 0;
-      font: 13px/1.3 Menlo, Monaco, monospace;
+      font: 13px/1.3 var(--wt-ui-font);
       color: var(--wt-c-eaf0ff, #eaf0ff);
       overflow: hidden;
       text-overflow: ellipsis;
@@ -451,7 +455,7 @@ class WebtmuxExpose extends LitElement {
     .head.compact .page-head {
       flex: 1 1 0; min-width: 0; overflow: hidden;
       display: flex; align-items: center; gap: 8px; padding: 0 2px;
-      color: var(--wt-c-cfd8ff, #cfd8ff); font: 600 13px/1.4 Menlo, Monaco, monospace;
+      color: var(--wt-c-cfd8ff, #cfd8ff); font: 600 13px/1.4 var(--wt-ui-font);
     }
     .head.compact .page-head .qname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .head.compact .page-head .qn { flex: none; }
@@ -525,7 +529,7 @@ class WebtmuxExpose extends LitElement {
       gap: 10px;
       padding: 8px 10px 12px;
       color: var(--wt-c-cfd8ff, #cfd8ff);
-      font: 12px/1.4 Menlo, Monaco, monospace;
+      font: 12px/1.4 var(--wt-ui-font);
       background: var(--wt-c-12131f, #12131f);
       border: 1px solid var(--wt-c-0f3460, #0f3460);
       border-radius: 8px;
@@ -542,7 +546,7 @@ class WebtmuxExpose extends LitElement {
       color: var(--wt-c-eaf0ff, #eaf0ff);
     }
     .sheet-head button {
-      font: 12px Menlo, Monaco, monospace;
+      font: 12px var(--wt-ui-font);
       color: var(--wt-c-9fb0d8, #9fb0d8);
       background: var(--wt-c-1a1a2e, #1a1a2e);
       border: 1px solid var(--wt-c-0f3460, #0f3460);
@@ -578,7 +582,7 @@ class WebtmuxExpose extends LitElement {
     :host([compact-tiles]) .tile-label,
     :host([compact-tiles]) .tile-work { display: none; }
     :host(:not([compact-tiles])) .plabel { display: none; }
-    :host([compact-tiles]) .plabel { font-family: ${unsafeCSS(TILE_FONT)}; }
+    :host([compact-tiles]) .plabel { font-family: ${unsafeCSS(TILE_FONT)}; font-variant-numeric: tabular-nums; }
     .tile.item .plabel .idx { color: var(--wt-c-f0a742, #f0a742); }
     /* The tile under a scrubbing finger (the grid's .tg-over): the Pinned tiles' ring. */
     .tg-over > .tile::after {
@@ -588,7 +592,7 @@ class WebtmuxExpose extends LitElement {
     }
     .empty {
       color: var(--wt-c-7f8bb5, #7f8bb5);
-      font: 14px Menlo, Monaco, monospace;
+      font: 14px var(--wt-ui-font);
       margin: auto;
     }
   `, TILE_LABEL_CSS, STOPLIGHT_CSS, TIP_CSS, TILE_GRID_CSS];
@@ -1819,7 +1823,7 @@ class WebtmuxExpose extends LitElement {
       cols: entry.cols || 80,
       rows: entry.rows || 24,
       fontSize: 14,
-      fontFamily: 'Menlo, Monaco, "Courier New", monospace',
+      fontFamily: FALLBACK_STACK,
       theme: xtermTheme(loadTheme()),   // the terminal theme (term-theme.js)
       scrollback: 0,
       disableStdin: true,

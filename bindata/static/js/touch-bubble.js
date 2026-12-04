@@ -12,7 +12,7 @@
 const STYLE = `
   position: fixed; z-index: 30000; display: flex; gap: 2px; padding: 3px;
   background: var(--wt-c-0f3460, #0f3460); border: 1px solid var(--wt-c-4a9eff, #4a9eff); border-radius: 10px;
-  box-shadow: 0 4px 16px rgba(0,0,0,0.5); font: 15px -apple-system, system-ui, sans-serif;
+  box-shadow: 0 4px 16px rgba(0,0,0,0.5); font: 15px var(--wt-ui-font);
   -webkit-user-select: none; user-select: none; touch-action: manipulation;
 `;
 const BTN = `

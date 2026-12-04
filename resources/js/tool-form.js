@@ -43,7 +43,7 @@ const LAYER_CSS = `
     border: 1px solid var(--wt-c-4a9eff, #4a9eff);
     box-shadow: 0 12px 36px rgba(0, 0, 0, 0.55);
     color: var(--wt-c-e8eefc, #e8eefc);
-    font: 13px/1.35 Menlo, Monaco, "Courier New", monospace;
+    font: 13px/1.35 var(--wt-ui-font);
     text-align: left;
     -webkit-text-size-adjust: 100%;
   }
@@ -57,7 +57,7 @@ const LAYER_CSS = `
   }
   .ftitle {
     flex: 1 1 auto; min-width: 0;
-    font: 600 17px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    font: 600 17px/1.2 var(--wt-ui-font);
     color: var(--wt-c-ffffff, #fff);
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
@@ -74,7 +74,7 @@ const LAYER_CSS = `
     display: inline-flex; align-items: center; justify-content: center;
     background: var(--wt-c-0f3460, #0f3460);
     color: var(--wt-c-cfd8f0, #cfd8f0);
-    font: 20px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    font: 20px/1 var(--wt-ui-font);
   }
   .fclose:active span { background: var(--wt-c-2c5a94, #2c5a94); }
   .fbody {

@@ -40,7 +40,7 @@ export const CONFIRM_CSS = css`
     border: 1px solid var(--wt-c-e94560, #e94560);
     box-shadow: 0 8px 26px rgba(0, 0, 0, 0.55);
     color: var(--wt-c-eaf0ff, #eaf0ff);
-    font: 13px/1.45 Menlo, Monaco, "Courier New", monospace;
+    font: 13px/1.45 var(--wt-ui-font);
     /* The question can be a sentence; let it wrap into a readable column. */
     white-space: pre-line;
     overflow-wrap: anywhere;
@@ -63,7 +63,7 @@ export const CONFIRM_CSS = css`
   .wt-confirm button {
     border-radius: 4px;
     padding: 4px 14px;
-    font: 12px Menlo, Monaco, "Courier New", monospace;
+    font: 12px var(--wt-ui-font);
     cursor: pointer;
     border: 1px solid var(--wt-c-0f3460, #0f3460);
     background: var(--wt-c-1a1a2e, #1a1a2e);

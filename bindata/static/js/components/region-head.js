@@ -21,6 +21,7 @@
 // control (a reader's icon, status, "new output" badge) it puts in as children —
 // slot "lead" before the label, the default slot after it.
 import { LitElement, html, css } from 'lit';
+import { UI_FONT_CSS } from '../ui-font.js';
 import { Tip, TIP_CSS } from '../tooltip.js';
 import { chord } from '../os.js';
 import { workClass, workLabel, workTip, workBadgeTip } from '../stoplight.js';
@@ -59,7 +60,7 @@ class WebtmuxRegionHead extends LitElement {
     actions: { type: Array },
   };
 
-  static styles = [css`
+  static styles = [UI_FONT_CSS, css`
     :host {
       display: flex;
       align-items: center;
@@ -70,7 +71,8 @@ class WebtmuxRegionHead extends LitElement {
       padding: 0 6px 0 10px;
       background: var(--wt-c-0b0f1c, #0b0f1c);
       border-bottom: 1px solid var(--wt-c-16213e, #16213e);
-      font: 11.5px Menlo, Monaco, "Courier New", monospace;
+      font: 11.5px var(--wt-ui-font);
+      font-variant-numeric: tabular-nums;
       color: var(--wt-c-6b7690, #6b7690);
       user-select: none;
       overflow: hidden;

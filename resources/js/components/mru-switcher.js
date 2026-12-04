@@ -9,6 +9,7 @@
 // ends on an explicit choice: Enter (or a click on a box) switches to the selected
 // window, Escape (or a click anywhere else) puts the view back as it was.
 import { LitElement, html, css } from 'lit';
+import { UI_FONT_CSS } from '../ui-font.js';
 
 // How many boxes are on screen at once. The walk can be every window on the server,
 // and the ones you are after are nearly always the first few; the row slides along
@@ -35,7 +36,7 @@ class WebtmuxMruSwitcher extends LitElement {
     pos: { type: Number },   // index of the selected box
   };
 
-  static styles = css`
+  static styles = [UI_FONT_CSS, css`
     :host { display: none; }
     :host([open]) {
       display: flex;
@@ -54,7 +55,7 @@ class WebtmuxMruSwitcher extends LitElement {
       border: 1px solid var(--wt-c-0f3460, #0f3460);
       border-radius: 10px;
       box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6);
-      font-family: Menlo, Monaco, "Courier New", monospace;
+      font-family: var(--wt-ui-font);
     }
     .row {
       display: flex;
@@ -94,7 +95,7 @@ class WebtmuxMruSwitcher extends LitElement {
       color: var(--wt-c-ffffff, #ffffff);
       box-shadow: 0 0 0 3px rgba(var(--wt-c-4fd6ff-rgb, 79, 214, 255), 0.22);
     }
-  `;
+  `];
 
   constructor() {
     super();

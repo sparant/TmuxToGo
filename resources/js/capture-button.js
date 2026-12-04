@@ -87,7 +87,7 @@ export class CaptureButton {
     el.setAttribute('aria-label', `${CAPTURE_LABEL}. ${this.tip}`);
     Object.assign(el.style, {
       position: 'absolute', zIndex: '8', padding: '6px 14px', border: '1px solid rgba(255,255,255,.28)',
-      borderRadius: '18px', font: '600 14px/1.2 system-ui, -apple-system, sans-serif',
+      borderRadius: '18px', font: '600 14px/1.2 var(--wt-ui-font)',
       color: '#fff', background: 'rgba(20,24,32,.62)', boxShadow: '0 2px 8px rgba(0,0,0,.35)',
       pointerEvents: 'auto', touchAction: 'manipulation', whiteSpace: 'nowrap', cursor: 'pointer',
     });

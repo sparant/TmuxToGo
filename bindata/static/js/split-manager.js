@@ -1734,7 +1734,7 @@ export class SplitManager {
     el = document.createElement('div');
     el.className = 'view-empty';
     el.style.cssText = 'position:absolute;inset:0;z-index:5;display:flex;flex-direction:column;align-items:center;'
-      + 'justify-content:center;gap:12px;background:var(--wt-term-bg,#1e1e1e);color:var(--wt-term-fg,#ddd);font:15px system-ui,sans-serif;text-align:center;padding:16px';
+      + 'justify-content:center;gap:12px;background:var(--wt-term-bg,#1e1e1e);color:var(--wt-term-fg,#ddd);font:15px var(--wt-ui-font);text-align:center;padding:16px';
     const text = document.createElement('div');
     text.textContent = 'Every window is shown in another view.';
     const btn = document.createElement('button');

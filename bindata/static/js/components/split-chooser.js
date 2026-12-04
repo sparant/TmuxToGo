@@ -8,6 +8,7 @@
 // a choice comes back as a 'split-pick' event ({dir, span}), a cancel as
 // 'split-cancel'. What is offered, and how the keys move, is split-choices.js.
 import { LitElement, html, css } from 'lit';
+import { UI_FONT_CSS } from '../ui-font.js';
 import { splitChoices, stepChoice } from '../split-choices.js';
 import { chord } from '../os.js';
 
@@ -33,7 +34,7 @@ class WebtmuxSplitChooser extends LitElement {
     split: { type: Boolean },
   };
 
-  static styles = css`
+  static styles = [UI_FONT_CSS, css`
     :host { display: none; }
     :host([open]) {
       display: block;
@@ -58,7 +59,7 @@ class WebtmuxSplitChooser extends LitElement {
       border: 1px solid var(--wt-c-0f3460, #0f3460);
       border-radius: 10px;
       box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6);
-      font-family: Menlo, Monaco, "Courier New", monospace;
+      font-family: var(--wt-ui-font);
       color: var(--wt-c-c9d6ee, #c9d6ee);
     }
     .title { font-size: 12px; color: var(--wt-c-8fa3c8, #8fa3c8); margin: 0 2px 10px; }
@@ -98,7 +99,7 @@ class WebtmuxSplitChooser extends LitElement {
     .pane.lit { border-color: var(--wt-c-4fd6ff, #4fd6ff); background: rgba(var(--wt-c-4fd6ff-rgb, 79, 214, 255), 0.28); }
     .key { display: block; margin-top: 4px; font-size: 10.5px; color: var(--wt-c-6f84a8, #6f84a8); }
     .hint { margin: 10px 2px 0; font-size: 10.5px; color: var(--wt-c-6f84a8, #6f84a8); text-align: center; }
-  `;
+  `];
 
   constructor() {
     super();

@@ -28,6 +28,7 @@
 // HoverPreview to show that window in a real terminal region (see hover-preview.js),
 // which is bigger, in place, and the same behavior every other switcher now has.
 import { LitElement, html, css, svg, render as litRender } from 'lit';
+import { UI_FONT_CSS } from '../ui-font.js';
 import { chord, IS_MAC } from '../os.js';
 import { keyHints } from '../key-hints.js';
 import { stateStore } from '../state-store.js';
@@ -526,7 +527,7 @@ class WebtmuxToolbar extends LitElement {
   };
 
   // TIP_CSS is appended so the hover hint is byte-identical to the sidebar's.
-  static styles = [css`
+  static styles = [UI_FONT_CSS, css`
     :host {
       display: flex;
       align-items: center;
@@ -761,7 +762,8 @@ class WebtmuxToolbar extends LitElement {
       border: 1px solid var(--wt-c-0f3460, #0f3460);
       border-radius: 4px;
       cursor: pointer;
-      font-family: Menlo, Monaco, "Courier New", monospace;
+      font-family: var(--wt-ui-font);
+      font-variant-numeric: tabular-nums;
       font-size: 12px;
       white-space: nowrap;
     }
@@ -783,7 +785,7 @@ class WebtmuxToolbar extends LitElement {
       cursor: pointer;
       white-space: nowrap;
       max-width: 340px;
-      font-family: Menlo, Monaco, "Courier New", monospace;
+      font-family: var(--wt-ui-font);
       transition: all 0.15s;
     }
     .tab:hover { border-color: var(--wt-c-4a9eff, #4a9eff); color: var(--wt-c-ffffff, #fff); }
@@ -792,7 +794,7 @@ class WebtmuxToolbar extends LitElement {
        two views trade windows), so it is NOT dimmed like a dead control — just a
        dotted edge, so you can see it is already showing somewhere. */
     .tab.elsewhere { border-style: dotted; }
-    .tab .sess { color: var(--wt-c-4a9eff, #4a9eff); font-size: 11px; opacity: 0.85; flex: 0 0 auto; }
+    .tab .sess { color: var(--wt-c-4a9eff, #4a9eff); font-size: 11px; opacity: 0.85; flex: 0 0 auto; font-variant-numeric: tabular-nums; }
     .tab.active .sess { color: var(--wt-c-ffd7de, #ffd7de); }
     /* The tab whose window the shared hover preview is currently showing. Dashed,
        not filled: the preview is transient and nothing has been committed yet, so it
@@ -956,7 +958,7 @@ class WebtmuxToolbar extends LitElement {
       font-weight: 600;
       letter-spacing: 0.02em;
       color: var(--wt-c-9fc4ff, #9fc4ff);
-      font-family: Menlo, Monaco, "Courier New", monospace;
+      font-family: var(--wt-ui-font);
     }
     /* A thin divider separating the action group from the recent-tabs strip. */
     /* FIND IN SCROLLBACK. One compact row that sits between the recents strip
@@ -978,7 +980,7 @@ class WebtmuxToolbar extends LitElement {
       background: var(--wt-c-0b1020, #0b1020);
       border: 1px solid var(--wt-c-0f3460, #0f3460);
       border-radius: 6px;
-      font-family: Menlo, Monaco, "Courier New", monospace;
+      font-family: var(--wt-ui-font);
     }
     .find:focus-within { border-color: var(--wt-c-4a9eff, #4a9eff); }
     :host([copymode]) .find { border-color: var(--wt-c-f0a742, #f0a742); }
@@ -991,6 +993,8 @@ class WebtmuxToolbar extends LitElement {
       border: none;
       outline: none;
       font: inherit;
+      /* It searches terminal text, so what is typed reads as the terminal does. */
+      font-family: var(--wt-code-font);
       font-size: 12px;
       padding: 0 4px;
     }
@@ -1017,6 +1021,7 @@ class WebtmuxToolbar extends LitElement {
       flex: 0 0 auto;
       color: var(--wt-c-9fc4ff, #9fc4ff);
       font-size: 11px;
+      font-variant-numeric: tabular-nums;
       padding: 0 4px;
       white-space: nowrap;
     }
@@ -1077,8 +1082,9 @@ class WebtmuxToolbar extends LitElement {
     }
     .find-row:hover { background: var(--wt-c-16213e, #16213e); }
     .find-row.cur { background: var(--wt-c-0f3460, #0f3460); outline: 1px solid var(--wt-c-4a9eff, #4a9eff); }
-    .find-row .where { flex: 0 0 7.5em; text-align: right; color: var(--wt-c-6f7fa8, #6f7fa8); font-size: 11px; }
-    .find-row .text { overflow: hidden; text-overflow: ellipsis; color: var(--wt-c-cfd8f0, #cfd8f0); }
+    .find-row .where { flex: 0 0 7.5em; text-align: right; color: var(--wt-c-6f7fa8, #6f7fa8); font-size: 11px; font-variant-numeric: tabular-nums; }
+    /* A matched line of terminal text: code font, as the terminal draws it. */
+    .find-row .text { overflow: hidden; text-overflow: ellipsis; color: var(--wt-c-cfd8f0, #cfd8f0); font-family: var(--wt-code-font); }
     .find-row mark { background: var(--wt-c-f0a742, #f0a742); color: var(--wt-c-16213e, #16213e); border-radius: 2px; }
     /* Pinned finds. In the field: one dot per pin, in its colour — click to put
        that find back in the field. Outside it (field hidden): the same dots as a
@@ -1162,7 +1168,7 @@ class WebtmuxToolbar extends LitElement {
       border: 1px solid var(--wt-c-4a9eff, #4a9eff);
       border-radius: 8px;
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
-      font-family: Menlo, Monaco, "Courier New", monospace;
+      font-family: var(--wt-ui-font);
     }
     /* Wide enough for the transfer pair to sit in two columns. Applied only when
        those sections are actually rendered — a read-only server shows a sentence
@@ -1219,7 +1225,8 @@ class WebtmuxToolbar extends LitElement {
       border-radius: 6px;
       padding: 7px 9px;
       font-size: 12px;
-      font-family: Menlo, Monaco, "Courier New", monospace;
+      /* A file path: code font. */
+      font-family: var(--wt-code-font);
     }
     .save-path:focus { outline: none; border-color: var(--wt-c-4a9eff, #4a9eff); }
     .save-go {
@@ -1438,12 +1445,15 @@ class WebtmuxToolbar extends LitElement {
       display: flex;
       gap: 8px;
       font-size: 10.5px;
+      font-variant-numeric: tabular-nums;
       color: var(--wt-c-6b7690, #6b7690);
       white-space: nowrap;
     }
     .hist-pane.on { color: var(--wt-c-9fc4ff, #9fc4ff); }
+    /* The pane's running command: code font. */
     .hist-pane .cmd {
       flex: 1;
+      font-family: var(--wt-code-font);
       color: var(--wt-c-9aa4bf, #9aa4bf);
       overflow: hidden;
       text-overflow: ellipsis;
@@ -1568,7 +1578,7 @@ class WebtmuxToolbar extends LitElement {
       font-size: 12px;
       font-weight: 600;
       letter-spacing: 0.04em;
-      font-family: Menlo, Monaco, "Courier New", monospace;
+      font-family: var(--wt-ui-font);
       white-space: nowrap;
       transition: all 0.15s;
     }
@@ -1690,7 +1700,8 @@ class WebtmuxToolbar extends LitElement {
     .build {
       flex: 0 0 auto;
       color: var(--wt-c-55aa77, #5a7);
-      font-family: Menlo, Monaco, "Courier New", monospace;
+      /* A commit id, copied and read out character by character: code font. */
+      font-family: var(--wt-code-font);
       font-size: 12px;
       background: var(--wt-c-1a1a2e, #1a1a2e);
       border: 1px solid var(--wt-c-0f3460, #0f3460);
@@ -1730,7 +1741,7 @@ class WebtmuxToolbar extends LitElement {
       border: 1px solid var(--wt-c-4a9eff, #4a9eff);
       border-radius: 8px;
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
-      font-family: Menlo, Monaco, "Courier New", monospace;
+      font-family: var(--wt-ui-font);
     }
     .label-menu .mtitle { color: var(--wt-c-9fc4ff, #9fc4ff); font-size: 11px; letter-spacing: 0.02em; }
     .label-menu .mitem {
@@ -1884,7 +1895,7 @@ class WebtmuxToolbar extends LitElement {
        ellipsing for the same reason — a path cut off in the middle is the half
        that does not identify it. */
     .link-menu .mcode {
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-family: var(--wt-code-font);
       font-size: 10.5px; line-height: 1.4; color: var(--wt-c-9fb2d6, #9fb2d6);
       background: var(--wt-c-0b1a30, #0b1a30); border: 1px solid var(--wt-c-14315a, #14315a); border-radius: 4px;
       padding: 4px 6px; margin-top: 4px;
