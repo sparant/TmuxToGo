@@ -310,6 +310,7 @@ export class ProseLayer {
     const head = [
       `Text: ${this._mode.get()}${this.state.reason ? ` — ${this.state.reason}` : ''}`,
       `program: ${i.app || '—'} (app key${i.appSource ? ` via ${i.appSource}` : ''}) · command: ${i.command || '—'} → ${i.prose ? 'prose program' : 'not a prose program'}`,
+      `screen gate (alternate screen / mouse): ${i.gate ? 'on' : 'off — only copy mode makes it monospace'} (?prose-gate=1/0)`,
       `pane ${i.pane || '—'}: alternate screen ${yes(i.alt)} · mouse ${yes(i.mouse)} · copy mode ${yes(i.copy)} · panes ${i.panes ?? '—'}${i.layout ? '' : ' · no tmux layout yet'}`,
     ];
     const box = document.createElement('div');

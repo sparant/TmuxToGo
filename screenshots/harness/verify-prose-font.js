@@ -260,14 +260,21 @@ async function main() {
   fs.writeFileSync('/tmp/prose-alt.sh', ALT);
   T('new-window -t dev -n top "bash /tmp/prose-alt.sh"');
   T('select-window -t dev:top');
+  // The screen-wide gate is OFF by default for the trial: the alternate screen does not
+  // make the pane monospace, the per-run rules decide.
+  s = await waitFor(async () => { const v = await snap(); return v && rowOf(v, /Just a sentence/) >= 0 && v.anyLayer > 0 ? v : null; }, 10000);
+  check('gate off (the trial default): the alternate screen is not gated; its prose line is prose', !!s && s.hidden.includes(rowOf(s, /Just a sentence/)),
+    JSON.stringify((await ev(() => window.splitManager.focusedUnit.prose.debugInfo()))?.info));
+  await ev(() => import('/js/prose-mode.js').then((m) => m.proseMode.setGate(true)));
   s = await waitFor(async () => { const v = await snap(); return v && rowOf(v, /Just a sentence/) >= 0 && v.state?.mono ? v : null; }, 10000);
-  check('a full-screen program (alternate screen) is all monospace', !!s && s.anyLayer === 0 && s.anyHide === 0, JSON.stringify(s?.state || (await snap())?.state));
+  check('gate on: a full-screen program (alternate screen) is all monospace', !!s && s.anyLayer === 0 && s.anyHide === 0, JSON.stringify(s?.state || (await snap())?.state));
   const altSmart = await shot('prose-alt-smart');
   await page.keyboard.press('Control+Alt+KeyT');
   await sleep(500);
   const altMono = await shot('prose-alt-mono');
   await page.keyboard.press('Control+Alt+KeyT');
   await sideBySide(ctx, altMono, altSmart, 'prose-compare-alt');
+  await ev(() => import('/js/prose-mode.js').then((m) => m.proseMode.setGate(false)));
   T('select-window -t dev:editor');
   T('kill-window -t dev:top');
   s = await waitFor(async () => { const v = await snap(); return v && v.anyLayer > 0 ? v : null; }, 10000);
@@ -327,12 +334,14 @@ async function main() {
   // The same screen from a program the server does not know as claude (Claude in a docker
   // container, before item 279): gated, and the readout says so. (Made before the claude
   // window goes, so the view moves to it rather than to wherever tmux falls back.)
+  await ev(() => import('/js/prose-mode.js').then((m) => m.proseMode.setGate(true)));
   cl = await claudeShot('docker', 'dock');
   T('kill-window -t dev:claude');
   if (!cl) console.log('panes:', T('list-panes -a -F "#{session_name}:#{window_name} #{pane_active} #{pane_current_command} alt=#{alternate_on} mouse=#{mouse_any_flag}"'));
   const dd = await ev(() => window.splitManager.focusedUnit.prose.debugInfo());
-  check('the same fullscreen screen under an unrecognised program (docker): gated monospace, the readout names it',
+  check('gate on: the same fullscreen screen under an unrecognised program (docker): gated monospace, the readout names it',
     !!cl && dd.state.mono === true && /full-screen program/.test(dd.state.reason) && dd.info.prose === false, JSON.stringify({ state: dd.state, app: dd.info?.app, command: dd.info?.command }));
+  await ev(() => import('/js/prose-mode.js').then((m) => m.proseMode.setGate(false)));
   T('kill-window -t dev:dock');
   T('select-window -t dev:editor');
   await waitFor(async () => { const v = await snap(); return v && v.anyLayer > 0 ? v : null; }, 10000);

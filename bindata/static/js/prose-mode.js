@@ -34,9 +34,21 @@ export function urlDebug(search) {
   try { return new URLSearchParams(search ?? globalThis.location?.search ?? '').get('prose') === 'debug'; } catch (e) { return false; }
 }
 
+// The screen-wide gate (alternate screen / mouse → the pane in monospace unless its program is
+// a prose program) is a switch while the user evaluates without it (2026-12-03): OFF by
+// default; `?prose-gate=1` turns it on for the page, `?prose-gate=0` off; setGate() stores it.
+export const PROSE_GATE_KEY = 'webtmux-prose-gate';
+export function urlGate(search) {
+  try {
+    const v = new URLSearchParams(search ?? globalThis.location?.search ?? '').get('prose-gate');
+    return v === '1' ? true : v === '0' ? false : null;
+  } catch (e) { return null; }
+}
+
 export function createProseMode({ storage = local, search } = {}) {
   let override = urlProse(search);
   let debug = urlDebug(search);
+  let gateOverride = urlGate(search);
   const subs = new Set();
   const store = () => (typeof storage === 'function' ? storage() : storage);
   const stored = () => {
@@ -56,6 +68,16 @@ export function createProseMode({ storage = local, search } = {}) {
       return true;
     },
     toggle() { return api.set(api.get() === 'smart' ? 'mono' : 'smart'); },
+    gate() {
+      if (gateOverride !== null) return gateOverride;
+      try { return store()?.getItem(PROSE_GATE_KEY) === '1'; } catch (e) { return false; }
+    },
+    setGate(on) {
+      gateOverride = null;
+      try { if (on) store()?.setItem(PROSE_GATE_KEY, '1'); else store()?.removeItem(PROSE_GATE_KEY); } catch (e) { gateOverride = !!on; }
+      for (const f of subs) { try { f(api.get()); } catch (e) { /* one listener must not stop the rest */ } }
+      return api.gate();
+    },
     debug() { return debug; },
     setDebug(on) {
       debug = !!on;

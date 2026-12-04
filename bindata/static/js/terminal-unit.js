@@ -433,6 +433,7 @@ export class TerminalUnit {
         mouse: isActive ? programWantsMouse(l, t?.modes?.mouseTrackingMode) : p.mouseAny === true,
         app: isActive ? app : null,
         command: typeof p?.command === 'string' ? p.command : null,
+        gate: proseMode.gate(),
       });
     };
     const info = {
@@ -442,6 +443,7 @@ export class TerminalUnit {
       alt: l?.activePaneAltScreen === true, mouse: programWantsMouse(l, t?.modes?.mouseTrackingMode),
       copy: !!this._inCopyMode || !!l?.activePaneInMode,
       prose: isProseProgram({ app, command: active?.command ?? null }),
+      gate: proseMode.gate(),
     };
     const regions = paneRegions(panes, { cols: t?.cols || 0, rows: t?.rows || 0, gateOf })
       || [{ left: 0, top: 0, width: t?.cols || 0, height: t?.rows || 0, gate: gateOf(active) }];

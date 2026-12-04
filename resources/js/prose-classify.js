@@ -179,10 +179,12 @@ export function isProseProgram({ app = null, command = null } = {}) {
 }
 
 // { mono: true, reason } when the whole screen must be monospace, else { mono: false }.
-export function screenGate({ copyMode = false, altScreen = false, mouse = false, multiPane = false, app = null, command = null } = {}) {
+// `gate: false` (the trial default, prose-mode.js gate()) ignores the alternate screen and
+// the mouse: only copy mode makes the pane monospace.
+export function screenGate({ copyMode = false, altScreen = false, mouse = false, multiPane = false, app = null, command = null, gate = true } = {}) {
   if (copyMode) return { mono: true, reason: 'copy mode' };
   if (multiPane) return { mono: true, reason: 'split tmux panes' };
-  if ((altScreen || mouse) && !isProseProgram({ app, command })) {
+  if (gate && (altScreen || mouse) && !isProseProgram({ app, command })) {
     return { mono: true, reason: altScreen ? 'full-screen program' : 'program takes the mouse' };
   }
   return { mono: false, reason: '' };

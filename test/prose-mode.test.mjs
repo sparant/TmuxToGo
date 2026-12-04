@@ -1,7 +1,7 @@
 // The prose font's switch (item 278): prose-mode.js, the Terminal > Text setting and the Tools entry.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createProseMode, urlProse, urlDebug, PROSE_KEY, WEBGL_REASON } from '../resources/js/prose-mode.js';
+import { createProseMode, urlProse, urlDebug, urlGate, PROSE_KEY, PROSE_GATE_KEY, WEBGL_REASON } from '../resources/js/prose-mode.js';
 import { createSettings } from '../resources/js/settings-registry.js';
 import { terminalGroup } from '../resources/js/settings/terminal.js';
 import { toolDef, SURFACES, EXCLUDED } from '../resources/js/settings/tools.js';
@@ -83,4 +83,16 @@ test('?prose=debug: Smart for the page with the debug readout; setDebug toggles 
   pm.subscribe(() => { heard++; });
   assert.equal(pm.setDebug(false), false);
   assert.equal(heard, 1);
+});
+
+test('the screen-wide gate is off by default; ?prose-gate=1/0 and setGate switch it', () => {
+  const st = fakeStorage();
+  const pm = createProseMode({ storage: st, search: '' });
+  assert.equal(pm.gate(), false);
+  pm.setGate(true);
+  assert.equal(st.m.get(PROSE_GATE_KEY), '1');
+  assert.equal(pm.gate(), true);
+  assert.equal(urlGate('?prose-gate=1'), true);
+  assert.equal(urlGate('?prose-gate=0'), false);
+  assert.equal(createProseMode({ storage: st, search: '?prose-gate=0' }).gate(), false, 'the URL wins for the page');
 });

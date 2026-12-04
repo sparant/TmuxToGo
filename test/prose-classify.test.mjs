@@ -128,6 +128,9 @@ test('the screen-wide gate: alternate screen and mouse, with and without a prose
   assert.equal(screenGate({ altScreen: true, app: 'docker', command: 'docker' }).mono, true, 'Claude in a container, not yet seen through (item 279)');
   assert.equal(screenGate({ copyMode: true, app: 'claude' }).mono, true, 'copy mode: whole screen mono');
   assert.equal(screenGate({ multiPane: true }).mono, true);
+  // The trial default: the gate off ignores the alternate screen and the mouse, not copy mode.
+  assert.equal(screenGate({ altScreen: true, mouse: true, command: 'htop', gate: false }).mono, false);
+  assert.equal(screenGate({ copyMode: true, gate: false }).mono, true);
   assert.ok(isProseProgram({ command: 'codex' }) && isProseProgram({ command: 'gemini' }) && !isProseProgram({ command: 'bash' }));
 });
 
