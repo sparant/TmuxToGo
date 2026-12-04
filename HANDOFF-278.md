@@ -328,7 +328,11 @@ I pinch it back to the smaller size it aligns again".
 - webtmux-ios eddf50e, 65a4813: DESIGN-prose-font.md (rule 2 "stand apart", the handles in the mouse section, case rows, a
   known limit) and the plan's decisions log.
 - Results: node 2071/0; verify-prose-font at 90bfb11 ALL PASS (202 PASS lines); verify-page `v278g-vp1` (clone
-  `.scratch-prose/vp-g1`, 4799368): RESULTS_PENDING
+  `.scratch-prose/vp-g1`, 4799368): all pass except verify-prose-font 1 failure (the markdown check: the 36-column
+  fixtures left the page narrow; fixed in the driver, 4c4dbd7). verify-page `v278g-vp3` (clone `.scratch-prose/vp-g3`,
+  e61e194): node 2072/0, go ok, copypeek 43/43, touch-copy 28/28, copy-tap 22/22, prose-font ALL PASS (209 PASS
+  lines at 4c4dbd7 incl. 9 handle checks and the 3 new fixtures), prose-align ALL PASS, capture-selection 27/27,
+  selection-reflow 24/24, selection-handles 36/36, desktop-layout 255/255; exit 0.
 
 ## Next steps
 
