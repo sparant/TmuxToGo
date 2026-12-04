@@ -84,8 +84,11 @@ Before/after screenshots: `.scratch-prose/before-simplify/` and `.scratch-prose/
 - 4cfc835 prose-classify.js points at the standing design `/workspace/webtmux-ios/DESIGN-prose-font.md`
   (update it in the same commit as any behaviour change; new decisions also go in the plan's log).
 - (next commit) what is being typed = frame interior or input line + wrapped rows.
-- verify-page at 4cfc835: run `v278b-vp4` (snapshot clone `.scratch-prose/vp-s4`, marker
-  `/workspace/.runs/v278b-vp4.exit`, log `/workspace/.runs/v278b-vp4.log`).
+- verify-page at 4cfc835 (`v278b-vp4`, clone `.scratch-prose/vp-s4`): node 2026/0, prose-font,
+  term-look, chrome-themes ALL PASS, mousemode 40/40, desktop-layout 255/255; go and find-highlights
+  (2 list-scroll checks) failed only while other driver runs shared the machine — re-run alone: go
+  rc=0, find-highlights 16/16. e67b4e9 (frame/wrapped typing block): node 2026/0, prose-font ALL PASS
+  (116); its own verify-page not run yet.
 
 ## Exact next steps (the remaining phase 2 steps, then Markdown marks)
 
