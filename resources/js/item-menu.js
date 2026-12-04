@@ -40,7 +40,7 @@ export const ITEM_MENU_CSS = css`
     border: none;
     background: none;
     color: inherit;
-    font: 700 16px/1 Menlo, Monaco, "Courier New", monospace;
+    font: 700 16px/1 var(--wt-ui-font);
     letter-spacing: 0;
     opacity: 0.7;
     cursor: pointer;
@@ -96,7 +96,7 @@ const LAYER_CSS = `
     border: 1px solid var(--wt-c-2c5a94, #2c5a94);
     box-shadow: 0 12px 36px rgba(0, 0, 0, 0.55);
     color: var(--wt-c-eaf0ff, #eaf0ff);
-    font: 15px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    font: 15px/1.3 var(--wt-ui-font);
     text-align: left;
     -webkit-text-size-adjust: 100%;
   }

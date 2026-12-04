@@ -33,6 +33,7 @@
 // reconciled imperatively in _syncTiles(), so a reactive re-render (a bar re-dock, a
 // label update) never orphans a terminal.
 import { LitElement, html, css } from 'lit';
+import { UI_FONT_CSS } from '../ui-font.js';
 import { Terminal } from '@xterm/xterm';
 import { writeTracked, writesStuck } from '../term-write.js';
 import { pinsForced, pinsFloat, pinsOverlay, pinsAutoHides } from '../hosted-pins.js';
@@ -66,6 +67,9 @@ import { pointerOrigin } from '../pointer-origin.js';
 import { bindGrip } from '../touch-drag.js';
 import { visiblePinnedIds } from '../pins-visible.js';
 import { xtermTheme, loadTheme } from '../term-theme.js';
+// The preview tiles are terminals: they draw in the terminal's own stack (an xterm option, so
+// a literal stack, not the --wt-code-font variable a stylesheet can name).
+import { FALLBACK_STACK } from '../font-family.js';
 import { bindDoubleTap } from '../double-tap.js';
 import { emptyTapAction, PressKind } from '../empty-tap.js';
 import {
@@ -119,7 +123,7 @@ export class WebtmuxPip extends LitElement {
     _dropIndex: { state: true },
   };
 
-  static styles = [css`
+  static styles = [UI_FONT_CSS, css`
     /* The host draws nothing itself: it holds the docked bar and up to four corner
        boxes, each of which positions ITSELF against the viewport. display:contents keeps
        the host out of the way entirely rather than making it a fixed full-screen layer —
@@ -141,7 +145,7 @@ export class WebtmuxPip extends LitElement {
       background: var(--wt-c-0e1220, #0e1220);
       border: 1px solid var(--wt-c-0f3460, #0f3460);
       box-sizing: border-box;
-      font-family: Menlo, Monaco, "Courier New", monospace;
+      font-family: var(--wt-ui-font);
     }
     /* FLOATING (float|mount, hosted-pins.js): the same strip drawn OVER the terminals,
        which keep their size (_applySpace reserves nothing). Translucent like the other
@@ -206,7 +210,7 @@ export class WebtmuxPip extends LitElement {
     .full-title {
       flex: 1 1 auto; min-width: 0;
       color: var(--wt-c-eaf0ff, #eaf0ff);
-      font: 600 16px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font: 600 16px/1.2 var(--wt-ui-font);
     }
     .full-close {
       flex: 0 0 auto; width: 44px; height: 44px; padding: 0;
@@ -242,7 +246,7 @@ export class WebtmuxPip extends LitElement {
       border-radius: 8px;
       box-shadow: 0 10px 34px rgba(0, 0, 0, 0.6);
       overflow: hidden;
-      font-family: Menlo, Monaco, "Courier New", monospace;
+      font-family: var(--wt-ui-font);
       /* The box no longer balloons on hover: hovering it previews the window in a real
          terminal region, which is bigger and doesn't cover what the box was over. The
          transition stays for the mini↔normal change below. */
@@ -2147,7 +2151,7 @@ export class WebtmuxPip extends LitElement {
       rows: entry?.rows || 24,
       fontSize: 14,
       // Match the main terminal's broad-coverage stack so preview glyphs render.
-      fontFamily: '"DejaVu Sans Mono", Menlo, Monaco, "Cascadia Mono", "Noto Sans Mono", "Liberation Mono", "Courier New", "Symbols Nerd Font", monospace',
+      fontFamily: FALLBACK_STACK,
       theme: xtermTheme(loadTheme()),   // the terminal theme (term-theme.js)
       scrollback: 0,
       disableStdin: true,

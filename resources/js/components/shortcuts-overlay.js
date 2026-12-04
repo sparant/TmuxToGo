@@ -8,6 +8,7 @@
 // x=kill-pane, &=kill-window, o/;=next/last pane, ]=paste, f=find (Exposé),
 // ?=list-keys, %=split left|right, "=split top/bottom (Enter splits left|right too).
 import { LitElement, html, css } from 'lit';
+import { UI_FONT_CSS } from '../ui-font.js';
 import { MOD_LABEL, MOD_CHIPS, IS_MAC } from '../os.js';
 
 // The two modifier keycaps, labelled for the CONNECTING client's OS (⌃⌥ on a Mac,
@@ -129,7 +130,7 @@ class WebtmuxShortcuts extends LitElement {
     open: { type: Boolean, reflect: true },
   };
 
-  static styles = css`
+  static styles = [UI_FONT_CSS, css`
     :host {
       display: none;
       position: fixed;
@@ -160,7 +161,7 @@ class WebtmuxShortcuts extends LitElement {
       box-shadow: 0 18px 50px rgba(0, 0, 0, 0.6);
       padding: 20px 22px;
       color: var(--wt-c-dfe6f5, #dfe6f5);
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-family: var(--wt-ui-font);
     }
 
     .head {
@@ -220,7 +221,7 @@ class WebtmuxShortcuts extends LitElement {
       border-radius: 4px;
       padding: 1px 7px;
       color: var(--wt-c-9fc4ff, #9fc4ff);
-      font-family: Menlo, Monaco, "Courier New", monospace;
+      font-family: var(--wt-code-font);
       font-size: 12px;
       white-space: nowrap;
     }
@@ -232,7 +233,7 @@ class WebtmuxShortcuts extends LitElement {
       color: var(--wt-c-7f8db0, #7f8db0);
       font-size: 12px;
     }
-  `;
+  `];
 
   constructor() {
     super();

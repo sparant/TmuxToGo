@@ -25,6 +25,7 @@
 // of naming keys and a pointer the device may not have, and an Enter or Escape
 // that closes it still reaches the terminal. Phone width never shows it unasked.
 import { LitElement, html, svg, css } from 'lit';
+import { UI_FONT_CSS } from '../ui-font.js';
 import { HelpHold } from '../help-hold.js';
 import { placeBestOrder, nearestSection, union, facing } from '../help-layout.js';
 import { helpSections } from '../help-spots.js';
@@ -135,14 +136,14 @@ class WebtmuxHelp extends LitElement {
     mode: { type: String, reflect: true },
   };
 
-  static styles = css`
+  static styles = [UI_FONT_CSS, css`
     :host {
       display: none;
       position: fixed;
       inset: 0;
       z-index: 990;
       pointer-events: none;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-family: var(--wt-ui-font);
       --hl: var(--wt-c-ffd479, #ffd479);
     }
     :host([mode]) { display: block; }
@@ -156,7 +157,7 @@ class WebtmuxHelp extends LitElement {
     .arrow.hot { stroke: var(--wt-c-fff3d1, #fff3d1); stroke-width: 2.5; }
     .outline.hotline { stroke: var(--wt-c-fff3d1, #fff3d1); stroke-width: 3; stroke-dasharray: none; }
     .tbadge circle { fill: var(--hl); }
-    .tbadge text { fill: var(--wt-c-1a1a2e, #1a1a2e); font: 700 10px -apple-system, "Segoe UI", sans-serif; }
+    .tbadge text { fill: var(--wt-c-1a1a2e, #1a1a2e); font: 700 10px var(--wt-ui-font); }
     .badge {
       display: inline-block; min-width: 16px; height: 16px; margin-right: 6px; border-radius: 8px;
       background: var(--hl); color: var(--wt-c-1a1a2e, #1a1a2e); font-size: 10px; font-weight: 700;
@@ -174,7 +175,7 @@ class WebtmuxHelp extends LitElement {
     .tip {
       margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--wt-c-2c4f86, #2c4f86);
       color: var(--wt-c-e8eefc, #e8eefc); white-space: pre-line; overflow-wrap: anywhere;
-      font: 11.5px/1.45 Menlo, Monaco, "Courier New", monospace;
+      font: 11.5px/1.45 var(--wt-ui-font);
     }
 
     .note {
@@ -212,7 +213,7 @@ class WebtmuxHelp extends LitElement {
       border-radius: 4px;
       padding: 0 5px;
       color: var(--wt-c-9fc4ff, #9fc4ff);
-      font-family: Menlo, Monaco, "Courier New", monospace;
+      font-family: var(--wt-code-font);
       font-size: 11px;
     }
 
@@ -226,7 +227,7 @@ class WebtmuxHelp extends LitElement {
       background: var(--hl); color: var(--wt-c-1a1a2e, #1a1a2e); border: 0; border-radius: 5px;
       padding: 3px 12px; font-weight: 600; font-size: 12px; cursor: pointer;
     }
-  `;
+  `];
 
   constructor() {
     super();

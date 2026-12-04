@@ -15,12 +15,22 @@
        test/first-paint.test.mjs fails when it does not. Nothing in this block may use
        a backtick or a regex literal (html/template parses it as JS). -->
   <style>
+    /* The page's two fonts (item 280), defined once; every page module names them, never a
+       literal stack (test/ui-font-lint.test.mjs). UI: names, labels, tabs, menus, buttons,
+       headings, tooltips, durations. Code: only what is code-like or must align (shortcut
+       keys, paths and command lines, captured and clipboard text, terminal previews); its
+       value is the terminal's default stack, font-family.js DEFAULT_STACK
+       (test/ui-font-lint.test.mjs holds the two equal). */
+    :root {
+      --wt-ui-font: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+      --wt-code-font: "Monaspace Argon", "DejaVu Sans Mono", Menlo, Monaco, "Cascadia Mono", "Noto Sans Mono", "Liberation Mono", "Courier New", "Symbols Nerd Font", monospace;
+    }
     #wt-loader {
       position: fixed; inset: 0; z-index: 2147483000;
       display: flex; flex-direction: column; align-items: center; justify-content: center;
       gap: 6px; padding: 16px; box-sizing: border-box; text-align: center;
       background: var(--wt-loader-bg, #1f1e1d); color: var(--wt-loader-fg, #e3e0d8);
-      font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+      font: 14px/1.4 var(--wt-ui-font);
       transition: opacity 0.15s ease-out;
     }
     #wt-loader .wt-loader-main { opacity: 0.7; font-variant-numeric: tabular-nums; }
@@ -320,6 +330,8 @@
     .xterm .xterm-viewport::-webkit-scrollbar { display: none; }   /* Chrome, Safari */
     /* Column layout: the toolbar sits at the top, #app (the regions) fills the rest. */
     body {
+      /* The UI font for everything the page draws; the shadow-rooted components inherit it. */
+      font-family: var(--wt-ui-font);
       display: flex;
       flex-direction: column;
       box-sizing: border-box;
@@ -597,7 +609,7 @@
       background: rgba(var(--wt-c-090d1c-rgb, 9, 13, 28), 0.88);
       border: 1px solid var(--wt-c-4fd6ff, #4fd6ff);
       color: var(--wt-c-bdeeff, #bdeeff);
-      font: 11px Menlo, Monaco, "Courier New", monospace;
+      font: 11px var(--wt-ui-font);
       pointer-events: none;
     }
     .region.previewing[data-preview-how="touch"]::after {
@@ -667,7 +679,7 @@
       background: rgba(var(--wt-c-090d1c-rgb, 9, 13, 28), 0.88);
       border: 1px solid var(--wt-c-4fd6ff, #4fd6ff);
       color: var(--wt-c-bdeeff, #bdeeff);
-      font: 11px Menlo, Monaco, "Courier New", monospace;
+      font: 11px var(--wt-ui-font);
       pointer-events: none;
     }
     /* A recents tab is in flight. Every region shows a faint edge from the moment the
@@ -695,7 +707,7 @@
       background: rgba(var(--wt-c-090d1c-rgb, 9, 13, 28), 0.9);
       border: 1px solid var(--wt-c-4a9eff, #4a9eff);
       color: var(--wt-c-cfe0ff, #cfe0ff);
-      font: 11px Menlo, Monaco, "Courier New", monospace;
+      font: 11px var(--wt-ui-font);
       pointer-events: none;
     }
     .xterm {

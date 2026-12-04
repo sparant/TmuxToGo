@@ -134,7 +134,7 @@ export const SIDEBAR_COPY_CSS = css`
        a proportional font makes two similar command lines look alike. */
     .btext {
       display: block;
-      font-family: Menlo, Monaco, "Courier New", monospace;
+      font-family: var(--wt-code-font);
       font-size: 12.5px;
       line-height: 1.35;
       white-space: nowrap;
@@ -222,7 +222,7 @@ export const SIDEBAR_COPY_CSS = css`
     .mempty { color: var(--wt-c-666666, #666); font-size: 12px; line-height: 1.5; margin-bottom: 12px; }
     .mempty kbd, .mkeys kbd {
       background: var(--wt-c-1a1a2e, #1a1a2e); border: 1px solid var(--wt-c-0f3460, #0f3460); border-radius: 4px;
-      padding: 0 5px; color: var(--wt-c-4a9eff, #4a9eff); font-family: monospace; font-size: 11px;
+      padding: 0 5px; color: var(--wt-c-4a9eff, #4a9eff); font-family: var(--wt-code-font); font-size: 11px;
     }
     .mkeys { color: var(--wt-c-666666, #666); font-size: 11px; margin: -4px 0 8px 2px; }
 

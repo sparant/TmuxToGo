@@ -44,7 +44,7 @@ export const TIP_CSS = css`
     color: var(--wt-c-e8eefc, #e8eefc);
     font-size: 12px;
     line-height: 1.45;
-    font-family: Menlo, Monaco, "Courier New", monospace;
+    font-family: var(--wt-ui-font);
     white-space: pre-line;
     overflow-wrap: anywhere;
     pointer-events: none;

@@ -22,7 +22,7 @@ export const TILE_LABEL_CSS = css`
     }
     /* Index + name, drawn the way a recents tab draws them (toolbar.js .tab .sess /
        .wname) and shaped by the same Recent ▾ "Labels" toggles. */
-    .plabel .idx { flex: 0 0 auto; color: var(--wt-c-4a9eff, #4a9eff); font-size: 11px; opacity: 0.85; }
+    .plabel .idx { flex: 0 0 auto; color: var(--wt-c-4a9eff, #4a9eff); font-size: 11px; opacity: 0.85; font-variant-numeric: tabular-nums; }
     .plabel .name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
     /* The working stoplight at the head of the label. Look and colours: .stoplight in
        STOPLIGHT_CSS (stoplight-dot.js). */
@@ -30,7 +30,7 @@ export const TILE_LABEL_CSS = css`
 `;
 
 // The tiles' font, as the Pinned bar sets it on its container.
-export const TILE_FONT = 'Menlo, Monaco, "Courier New", monospace';
+export const TILE_FONT = 'var(--wt-ui-font)';
 
 // The tile grid's own rules (tile-grid-view.js, item 233: pages, dots, header bands, the
 // scrub and cursor marks), beside the label strip's, for a lit surface's `static styles`.

@@ -43,7 +43,7 @@ export const STOPLIGHT_CSS = css`
      .cyclable variant (both readings exist) invites a click to switch readings. */
   .work-age {
     flex: 0 0 auto; font-size: 11px; color: var(--wt-c-9fb4dc, #9fb4dc); line-height: 1;
-    white-space: nowrap; letter-spacing: 0.02em; cursor: default;
+    white-space: nowrap; letter-spacing: 0.02em; cursor: default; font-variant-numeric: tabular-nums;
   }
   .work-age.cyclable { cursor: pointer; }
   .work-age.cyclable:hover { color: var(--wt-c-cfe0ff, #cfe0ff); text-decoration: underline dotted; }

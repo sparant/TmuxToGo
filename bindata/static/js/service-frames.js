@@ -26,7 +26,7 @@ const STYLE = `
 .service-cover { position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column;
   background: var(--term-bg, #111); }
 .service-cover .svc-head { display: flex; align-items: center; gap: 8px; padding: 2px 8px;
-  font: 13px system-ui, sans-serif; color: var(--wt-c-dddddd, #ddd); background: var(--wt-c-222222, #222);
+  font: 13px var(--wt-ui-font); color: var(--wt-c-dddddd, #ddd); background: var(--wt-c-222222, #222);
   border-bottom: 1px solid var(--wt-c-333333, #333); min-height: 24px; }
 .service-cover .svc-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .service-cover .svc-head button { background: none; border: 0; color: inherit; cursor: pointer; font-size: 14px; }

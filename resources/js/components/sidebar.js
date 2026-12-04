@@ -2,6 +2,7 @@
 import { windowRowCurrent } from '../captures-panel.js';
 import { revealInView } from '../reveal-in-view.js';
 import { LitElement, html, css, nothing } from 'lit';
+import { UI_FONT_CSS } from '../ui-font.js';
 import { MOD_KEYS, chord } from '../os.js';
 import { matchesWords, appendChar, backspace, phraseText } from '../search.js';
 import {
@@ -184,7 +185,7 @@ class WebtmuxSidebar extends LitElement {
   // same delay, as the one the recents strip shows for the very same dot.
   // CONFIRM_CSS does the same for the kill confirmations: the question opens at
   // the × you clicked, in the app's own colours — see confirm-popup.js.
-  static styles = [css`
+  static styles = [UI_FONT_CSS, css`
     :host {
       display: block;
       width: 330px;
@@ -271,7 +272,7 @@ class WebtmuxSidebar extends LitElement {
       border-radius: 4px;
       padding: 1px 6px;
       color: var(--wt-c-4a9eff, #4a9eff);
-      font-family: monospace;
+      font-family: var(--wt-code-font);
       font-size: 12px;
     }
 
@@ -837,7 +838,7 @@ class WebtmuxSidebar extends LitElement {
       border-radius: 4px;
       padding: 5px 8px;
       font-size: 13px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-family: var(--wt-code-font);
       box-sizing: border-box;
       outline: none;
     }
@@ -982,7 +983,7 @@ class WebtmuxSidebar extends LitElement {
       font-size: 13px;
     }
     .fc-label { color: var(--wt-c-6f7fa5, #6f7fa5); text-transform: uppercase; letter-spacing: 1px; font-size: 11px; }
-    .fc-text { color: var(--wt-c-ffffff, #fff); font-family: monospace; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    .fc-text { color: var(--wt-c-ffffff, #fff); flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
     .fc-hint { color: var(--wt-c-6f7fa5, #6f7fa5); font-size: 11px; }
     .fc-clear {
       flex: 0 0 auto;
