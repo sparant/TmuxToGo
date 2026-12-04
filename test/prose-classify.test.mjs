@@ -146,3 +146,15 @@ test('paneRegions: split tmux panes are classified apart, each with its own gate
   assert.ok(plan[0].runs.length > 0 && plan[0].runs.every((x) => x.end <= 20), 'only the left pane has prose runs');
   assert.ok(plan[0].why.includes('gate: full-screen program'));
 });
+
+test('which gaps anchor: 2–3 spaces only with a neighbour on the same column; 4+ always', () => {
+  const texts = (txt) => screenPlan(rows(txt).map((l) => l.concat(Array(80 - l.length).fill(' ')))).map((p) => p.runs.filter((r) => r.kind === 'text').map((r) => [r.start, r.text]));
+  assert.deepEqual(texts('Bash(npm test)  PASS'), [[[0, 'Bash(npm test)  PASS']]], 'a lone 2-space gap is spacing');
+  assert.deepEqual(texts('One sentence.  Another one.'), [[[0, 'One sentence.  Another one.']]]);
+  assert.deepEqual(texts('name  value\nother things here'), [[[0, 'name  value']], [[0, 'other things here']]], 'no neighbour on the column');
+  assert.deepEqual(texts('name   value\nother  thing'), [[[0, 'name'], [7, 'value']], [[0, 'other'], [7, 'thing']]], 'matching columns anchor');
+  assert.deepEqual(texts('left    right'), [[[0, 'left'], [8, 'right']]], 'a 4-space gap always anchors');
+  // The agents table keeps every column (wide gaps, matching neighbours).
+  const P = screenPlan(fixture('claude-bottom'));
+  assert.deepEqual(P[8].runs.map((r) => r.start), [2, 4, 21, 141]);
+});

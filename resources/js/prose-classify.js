@@ -13,6 +13,9 @@
 //     (box, blocks, braille, Nerd Font, wide) start or stop. Drawing runs and delimiters are
 //     monospace at their cells; text runs are prose. A lone drawing character inside prose
 //     is a tiny monospace run of its own; the text around it stays prose.
+//   - which gaps anchor (screenPlan, pass 2): a 2–3 space gap anchors only when a run on the
+//     line above or below starts (or ends) on the same column; else the runs join. Gaps of
+//     4+ spaces always anchor.
 //   - a text run is LEFT-anchored (starts on its cell), or RIGHT-anchored (ends on its last
 //     cell) when it is right-aligned in monospace: it ends the line near the right edge and
 //     starts in the right half; or it ends on the same column as a run on an adjacent line
@@ -212,7 +215,30 @@ export function screenPlan(rows, { regions = null, cursor = null, selection = nu
       continue;
     }
     const lines = [];
-    for (let y = top; y < bottom; y++) lines.push(lineRuns(rows[y].slice(g.left, g.left + g.width), { width: g.width }));
+    const sub = [];
+    for (let y = top; y < bottom; y++) {
+      sub.push(rows[y].slice(g.left, g.left + g.width));
+      lines.push(lineRuns(sub[sub.length - 1], { width: g.width }));
+    }
+    // Which gaps anchor (pass 2): a gap of 2–3 spaces between two text runs is kept as an
+    // anchor only when the line above or below has a run starting (or ending, for the right
+    // side) on the same column; otherwise it is ordinary spacing and the runs join. Gaps of 4+
+    // spaces, the indentation, right-edge runs, delimiters, drawing and art always anchor.
+    const starts = lines.map((runs) => new Set(runs.map((r) => r.start)));
+    const ends = lines.map((runs) => new Set(runs.map((r) => r.end)));
+    const near = (sets, i, c) => !!(sets[i - 1]?.has(c) || sets[i + 1]?.has(c));
+    lines.forEach((runs, i) => {
+      for (let k = runs.length - 1; k >= 1; k--) {
+        const r = runs[k]; const prev = runs[k - 1];
+        if (r.kind !== 'text' || prev.kind !== 'text' || r.anchor === 'right') continue;
+        const gap = r.start - prev.end;
+        if (gap < 2 || gap >= 4 || isArt(r.text) || isArt(prev.text)) continue;
+        if (near(starts, i, r.start) || near(ends, i, r.end) || near(ends, i, prev.end)) continue;
+        prev.end = r.end;
+        prev.text = sub[i].slice(prev.start, r.end).join('');
+        runs.splice(k, 1);
+      }
+    });
     // Art: text runs dense with punctuation; the region spans the first to the last such line.
     lines.forEach((runs) => runs.forEach((r) => { if (r.kind === 'text' && isArt(r.text)) r.mono = 'art'; }));
     // Inside an art region — from one art line to the last art line before a blank line —
