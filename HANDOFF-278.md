@@ -25,32 +25,29 @@ integ/wave16-page bcf940e, with fix/app-detect-container-279 merged in), worktre
 5. Things to look at: fullscreen Claude (inline and fullscreen), its agents table at the bottom,
    `git log`, `ls -l`, `tree`, a box diagram, a compiler error, htop/man (alternate screen).
 
-## How a line is drawn (plan steps 3–4, per run)
+## How a line is drawn: three rules (user, 2026-12-03 — "an easy to understand heuristic")
 
-- A line splits into **runs** at gaps of 2+ spaces, after the indentation, after a list marker
-  (`⏺ ⎿ ❯ - * 12.`), at table delimiters, and where drawing characters start or stop.
-- **Which gaps anchor**: a gap of 4+ spaces always; a 2–3 space gap only when the line above or
-  below has a run starting (or ending) on the same column; otherwise it is ordinary spacing and the
-  runs join (`Bash(npm test)  PASS` is one run; a sentence's double space too).
-- **Drawing runs** (box, blocks, geometric shapes ▶●◯, braille, Nerd Font, wide/CJK/emoji) and
-  **table delimiters** (`|` `+` in a framed row, `-=+|` rule lines) are monospace at their cells; the
-  rest of the line stays prose. **Quoted drawing characters flow inline** (step 1 of this round): a
-  drawing run on a prose line is anchored at its cells only when it is structural — 3+ characters
-  (rules, borders), at the start or end of the line's text (box sides, tree branches), or lined up
-  with a drawing character on the line above or below at the same column; wide characters always
-  keep their cells. Otherwise (`the ─ stretches`, `like │ text │,`) it is part of the prose run,
-  drawn in the terminal's font at its place in the flow (`inlineDrawing` in prose-classify.js).
-- **Text runs** are prose, **left-anchored** (start on their cell), **right-anchored** when
-  right-aligned in monospace (after a gap, ending near the right edge in the right half — Claude's
-  "✔ Update installed"; or ending on the same column as a run on an adjacent line with a different
-  start — the agents table's time/tokens column, `ls -l` sizes), or **centred** (a diagram label
-  centred between two drawing characters).
-- **ASCII art**: a run with >30% symbols is monospace; inside an art region (from an art line to
-  the last art line before a blank line) every run with a symbol is too.
-- **Diagram regions** (2+ lines with drawing/delimiter/art runs, no blank line between): labels
-  centred between borders are centred; a run whose symbol sits on the column of a drawing/art
-  symbol above or below stays monospace.
-- Columns across lines are not a reason for monospace any more — anchoring keeps them aligned.
+1. **Which font**: drawing characters (box, blocks, geometric shapes ▶●◯, braille, Nerd Font, wide
+   CJK/emoji) and art-like runs (>30% punctuation) are monospace glyphs; the rest the friendly font.
+2. **Where it sits**: runs are cut at gaps of 2+ spaces and where the font changes (each border is its
+   own run). A run is **pinned** to its cell when it begins the line's text, its start or end lines up
+   with a run start/end on the line above or below, or it follows a 4+ space gap; pinned by its end
+   only it is **right-anchored** (also the line's last run in the right half near the right edge).
+   Every other run **flows** after the run before it (gaps as friendly spaces); a quoted `─` or
+   `│ text │` in a sentence lines up with nothing, so it flows inline in the terminal font. A run too
+   wide for its cells is monospace (no squeeze).
+3. **Exception**: copy mode makes the pane monospace (until step 5: then only rectangle selection,
+   with a glide); the screen-wide gate switch (off).
+
+In the layer: a pinned text run and the runs flowing after it are one span (a chain); pinned
+drawing/art runs are drawn cell by cell at their cells. Removed with the simplification: table
+delimiters, art/diagram regions, centred labels, character alignment, the structural-vs-quoted
+drawing test, the sentence double space, list-marker splits, the squeeze. Visible losses: box labels
+left (after the border) instead of centred; `1. Drawing…` marker-line text flows; a markdown table's
+inner `|` flow unless lined up; the rule's last `─` follows its label; `( o.o )` friendly font.
+Before/after screenshots: `.scratch-prose/before-simplify/` and `.scratch-prose/after-simplify/`
+(`prose-fixtures-smart.png`, `prose-compare-*.png`).
+
 - **The cursor is drawn at the drawn character** (step 2 of this round, plan step 5): the cursor
   never changes how a row is classified (the interim "cursor's run is monospace" rule is gone). On a
   prose run, xterm's own cursor cell is moved (CSS variables on its row: offset, drawn width, a
@@ -79,15 +76,22 @@ integ/wave16-page bcf940e, with fix/app-detect-container-279 merged in), worktre
 - **User decisions** since: per-run classification, which gaps anchor, right/centre anchoring,
   diagram regions, the gate as a switch; the phase-2 mouse plan below.
 
-## Results (this commit)
+## This round (commits, newest last; each can be redeployed on its own)
 
-- `node --test test/`: 2027 pass, 0 fail (prose-classify incl. both user pastes and the diagrams
-  fixture, prose-mode incl. gate and debug flags).
-- `verify-prose-font.js`: ALL PASS (114 checks). Screenshots in `/workspace/webtmux-278/.scratch-prose/`:
-  `prose-compare-inline.png`, `prose-compare-fixtures.png` (Claude bottom, numbered list, diagrams at
-  168 columns), `prose-compare-claude-fullscreen.png`, `prose-claude-debug.png`, `prose-light-smart.png`,
-  `prose-compare-alt.png`.
-- verify-page run: see the report for the latest (`v278-vp3`).
+- e8c7f85 quoted drawing characters flow inline (superseded in form by 7afe81e, same result).
+- e857e3e the layer places xterm's cursor at the drawn character; typing never flips the font.
+- 7afe81e the classifier is three rules (above); plan rewritten (webtmux-ios 1e93e86).
+- Next, in order: phase 2 mouse reverse translation (plan "Mouse"), layer-drawn backgrounds and
+  selection highlight (then drop "selected rows go monospace"), copy mode stays prose (only rectangle
+  selection mono, with a ~150 ms glide; `#{rectangle_toggle}` via the pane subscription, no
+  run-shell), then Markdown marks (plan "Markdown marks", phase 5).
+
+## Results
+
+- `node --test test/`: 2025 pass, 0 fail (prose-classify: 12 tests on the three rules).
+- `verify-prose-font.js`: ALL PASS (119 checks) at 7afe81e.
+- verify-page at e8c7f85: node, go, build, prose-font, term-look, chrome-themes ALL PASS; mousemode
+  40/40, find-highlights 16/16, desktop-layout 255/255.
 
 ## Known limits
 
@@ -99,7 +103,7 @@ integ/wave16-page bcf940e, with fix/app-detect-container-279 merged in), worktre
   are off by one.
 - In the Linux verify container bold prose looks regular (its system font has no bold face); the CSS
   weight is 700.
-- Thresholds (30% art, 12% squeeze, 4-space gaps, 3-cell right edge) are first guesses for tuning.
+- Thresholds (30% art, 4-space wide gap, 3-cell right edge) are first guesses for tuning.
 
 ## Phase 2 (mouse: reverse translation, user 2026-12-03 — plan step 6)
 
