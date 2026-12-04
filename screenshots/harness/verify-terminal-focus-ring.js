@@ -6,8 +6,10 @@
 //
 // Run exactly like run.sh does, with DRIVER=verify-terminal-focus-ring.js.
 const { chromium } = require('playwright');
+const { execFileSync } = require('child_process');
 
 const URL = 'http://localhost:8090/';
+const tmux = (...a) => execFileSync('tmux', ['-S', '/tmp/wt.sock', ...a], { encoding: 'utf8' });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = [];
 function check(name, ok, detail = '') {
@@ -41,13 +43,20 @@ async function main() {
   check('single view: clicking the terminal draws the solid ring', r.length === 1 && solid(r[0]), JSON.stringify(r));
 
   // Focus a control outside the terminal: the sidebar's first focusable element.
+  // The first VISIBLE focusable control in the sidebar, reported only if the focus really landed on it.
   const focusSidebar = () => page.evaluate(() => {
-    const root = window.splitManager.sidebar.shadowRoot;
-    const el = root.querySelector('input') || root.querySelector('button, [tabindex]');
-    el.focus();
-    return el.tagName;
+    const sb = window.splitManager.sidebar;
+    const root = sb.shadowRoot;
+    const els = [...root.querySelectorAll('input:not([disabled]), button:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+      .filter((e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden');
+    for (const el of els) {
+      el.focus();
+      if (root.activeElement === el) return el.tagName + (el.className ? '.' + String(el.className).split(' ')[0] : '');
+    }
+    return 'NOFOCUS';
   });
   const tag = await focusSidebar();
+  check('the sidebar took the focus', tag !== 'NOFOCUS', tag);
   await sleep(300);
   r = await rings(page);
   check(`single view: focus in the sidebar (${tag}) draws no ring`, r[0] === null, JSON.stringify(r));
@@ -61,6 +70,32 @@ async function main() {
   await sleep(300);
   r = await rings(page);
   check('single view: Tab back into the terminal brings the ring back', back && solid(r[0]), JSON.stringify(r));
+
+  // ---- dashed: a focused sidebar row previewing the terminal's window
+  tmux('new-window', '-d', '-t', 'scratch:', '-n', 'ringx');
+  await sleep(2500);
+  await focusSidebar();
+  const rowBox = await page.evaluate(() => {
+    const root = window.splitManager.sidebar.shadowRoot;
+    const cur = window.splitManager.focusedUnit.layout?.activeWindowId;
+    const rows = [...root.querySelectorAll('.window-tab')].filter((e) => e.getClientRects().length && !e.classList.contains('active') && !e.classList.contains('current'));
+    const el = rows.find((e) => /ringx/.test(e.textContent)) || rows[0];
+    if (!el) return null;
+    const b = el.getBoundingClientRect();
+    return { x: b.x + b.width / 2, y: b.y + b.height / 2, cur };
+  });
+  if (rowBox) await page.mouse.move(rowBox.x, rowBox.y);
+  let dashed = null;
+  for (let i = 0; i < 20 && !dashed; i++) {
+    await sleep(300);
+    const rr = await rings(page);
+    if (rr[0] && rr[0].style === 'dashed') dashed = rr;
+  }
+  check('single view: a focused sidebar control previewing the terminal draws the dashed ring', !!dashed, JSON.stringify(dashed || await rings(page)));
+  await page.mouse.move(5, 5);
+  await sleep(600);
+  await page.click('.region .xterm-screen', { position: { x: 60, y: 40 } });
+  await sleep(300);
 
   // ---- split
   await page.evaluate(() => window.splitManager.splitAdd());

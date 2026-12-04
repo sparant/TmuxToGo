@@ -255,6 +255,8 @@ Keep an eye on specific windows while you work in others, and jump to them quick
 
 **tmux panes subdivide a window, so they travel with it. Split views divide the browser, and each view is independent.** Every view shows any window from any session, and changing one never moves the others. Panes still work as usual: a window with panes shows them all inside whichever view displays it.
 
+- **The frame means "the keys go here".** The cyan frame is drawn on the view (a lone one too) while the keyboard focus is inside it, dashed while the focused sidebar row or tab is previewing it, and not at all while the keys are in the sidebar, a field or a menu (in a split the focused view keeps the frame dimmed then). One rule, `resources/js/focus-ring.js`; checked by `test/focus-ring.test.mjs`, `test/focus-ring-guard.test.mjs` and the required driver `verify-terminal-focus-ring.js`.
+
 | | tmux pane (`Prefix %` / `Prefix "`) | webtmux split view (`Ctrl+Alt+%` / `Ctrl+Alt+"`) |
 |---|---|---|
 | What it divides | One tmux window | The browser page |

@@ -4,3 +4,4 @@
 # Never remove a line to make a run pass: fix the page, or the driver, and say why.
 verify-desktop-layout.js  # whole desktop screens with realistic data: sections apart, content in its box, headers hit-testable, scrolling isolated, full sidebar names (item 254: wave 13's sidebar overlap passed every driver)
 verify-ui-font.js  # the chrome renders in the UI font and only code-like text in the code font, computed through shadow roots (item 280: the recents tabs and sidebar drew in Menlo and the browser control font)
+verify-terminal-focus-ring.js  # the view ring means the keys go here: click terminal -> ring, sidebar field -> none, Tab back -> ring, focused row previewing -> dashed (item 293: it was hard to tell the terminal had the keyboard)

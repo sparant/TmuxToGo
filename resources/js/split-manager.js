@@ -86,7 +86,7 @@ import { ServiceFrames } from './service-frames.js';
 import { DEFAULT_SAVE_SCOPE, normalizeScope, isScrollback, fetchingText } from './save-scope.js';
 import { FindSession, findMatches, findScopeOf, staleAfterMs, FIND_SCOPE_SCREEN } from './scrollback-find.js';
 import { hostInput, deepActiveElement } from './host-input.js';
-import { ringStates, viewHolding, isControlFocus } from './terminal-focus.js';
+import { ringStates, viewHolding, isControlFocus, applyRing } from './focus-ring.js';
 import { ReaderView } from './reader-view.js';
 import { MarkStore, newMark } from './scrollback-marks.js';
 import { captureName, parseCaptureName, isCaptureName } from './capture-names.js';
@@ -6613,8 +6613,8 @@ export class SplitManager {
   // scheduled beat, which is exactly the delay you saw.
   // The keys ring (item 293): which view the document's keyboard focus is in, painted from
   // focusin/focusout (no timers). A focusout is read through its relatedTarget, the element
-  // about to take the focus (null: nothing does). The rule is terminal-focus.js; the look is
-  // the existing view ring (index.html .region.has-keys / .keys-dim / .keys-dashed).
+  // about to take the focus (null: nothing does). The rule is focus-ring.js; the look is
+  // the existing view ring (index.html), its classes set only by focus-ring.js.
   _watchKeyFocus() {
     const read = (el) => { this._keyFocusEl = el || null; this._paintKeys(); };
     document.addEventListener('focusin', (e) => read(e.composedPath?.()[0] || e.target), true);
@@ -6625,7 +6625,7 @@ export class SplitManager {
   _paintKeys() {
     const views = this._allViews();
     // The phone app delivers keys itself (hostInput): its own scene decides, no ring here.
-    if (hostInput.on) { for (const v of views) v.region.classList.remove('has-keys', 'keys-dim', 'keys-dashed'); return; }
+    if (hostInput.on) { for (const v of views) applyRing(v.region.classList, 'none'); return; }
     const el = this._keyFocusEl;
     const at = viewHolding(el, views.map((v) => v.region));
     const states = ringStates({
@@ -6637,12 +6637,7 @@ export class SplitManager {
         previewing: v.region.classList.contains('previewing'),
       })),
     });
-    views.forEach((v, i) => {
-      const c = v.region.classList;
-      c.toggle('has-keys', states[i] === 'solid');
-      c.toggle('keys-dim', states[i] === 'dim');
-      c.toggle('keys-dashed', states[i] === 'dashed');
-    });
+    views.forEach((v, i) => applyRing(v.region.classList, states[i]));
   }
 
   _watchPageLiveness() {

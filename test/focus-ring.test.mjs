@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ringStates, viewHolding, isControlFocus } from '../resources/js/terminal-focus.js';
+import { ringStates, viewHolding, isControlFocus, applyRing, RING_CLASSES } from '../resources/js/focus-ring.js';
 
 const v = (o = {}) => ({ keys: false, previewing: false, focused: false, ...o });
 
@@ -39,4 +39,11 @@ test('isControlFocus: body and nothing are not controls', () => {
   assert.equal(isControlFocus(body, body), false);
   assert.equal(isControlFocus(null, body), false);
   assert.equal(isControlFocus({ tagName: 'INPUT' }, body), true);
+});
+test('applyRing sets exactly one ring class', () => {
+  const set = new Set();
+  const cl = { toggle: (c, on) => (on ? set.add(c) : set.delete(c)) };
+  applyRing(cl, 'solid'); assert.deepEqual([...set], [RING_CLASSES.solid]);
+  applyRing(cl, 'dashed'); assert.deepEqual([...set], [RING_CLASSES.dashed]);
+  applyRing(cl, 'none'); assert.deepEqual([...set], []);
 });
