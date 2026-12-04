@@ -116,7 +116,16 @@ forward would hand them to every app on the phone.
   address). Authorised requests, WebSocket upgrades included, are proxied to
   `127.0.0.1:<port>` on the remote over the session's SSH connection by an
   in-process dial: no other listener exists. The launcher's cookies and
-  webtmux's session cookie are removed before a request reaches the service.
+  every webtmux session cookie are removed before a request reaches the
+  service, in every mode. Cookies on `127.0.0.1` are shared across ports, so
+  the web view sends webtmux's session cookie to a service's front end too;
+  in adopt mode the launcher does not know the adopted webtmux's key (a
+  person's host webtmux with its own sign-in), so it cannot compute that
+  cookie's name. It drops cookies by shape instead: webtmux names its session
+  cookie `webtmux_` and 12 lowercase hex digits under any key
+  (`launchauth.IsCookieName`, tested against `Key.CookieName`), and the
+  launcher's own are `webtmux_svc_<port>`. Every other cookie, the service's
+  own, passes unchanged.
   The connection log's redaction drops the ticket (a 40+ character token).
 - **Public services** (`"public": true`, chosen per service in the Services
   form: "Other apps on this device can reach it at 127.0.0.1:<port>"): a

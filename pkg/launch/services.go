@@ -55,6 +55,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"webtmux/pkg/launchauth"
 )
 
 // ServicesOption is the tmux option (global) holding the service list.
@@ -256,7 +258,8 @@ type ServiceManager struct {
 	// they last as long as this launcher.
 	secret [32]byte
 	// stripCookies names cookies never passed to a private service besides
-	// its own (webtmux's session cookie: cookies on 127.0.0.1 span ports).
+	// those stripServiceCookies always drops (webtmux's session cookie in
+	// launch mode; any webtmux session cookie is dropped by its shape anyway).
 	stripCookies []string
 	// proxy carries private services' requests (in-process dials).
 	proxy *http.Transport
@@ -685,9 +688,10 @@ func (m *ServiceManager) signIn(w http.ResponseWriter, r *http.Request, addr, co
 	http.Redirect(w, r, to, http.StatusSeeOther)
 }
 
-// stripServiceCookies drops the launcher's cookies (every private service's
-// and the names given) from a request's Cookie headers; the service never
-// sees them.
+// stripServiceCookies drops the launcher's cookies (every private service's),
+// every webtmux session cookie (launchauth.IsCookieName: any key's, so an
+// adopted webtmux's too, whose key the launcher does not know) and the names
+// given from a request's Cookie headers; the service never sees them.
 func stripServiceCookies(h http.Header, names []string) {
 	vals := h.Values("Cookie")
 	if len(vals) == 0 {
@@ -704,7 +708,7 @@ func stripServiceCookies(h http.Header, names []string) {
 			if i := strings.IndexByte(kv, '='); i >= 0 {
 				name = kv[:i]
 			}
-			drop := strings.HasPrefix(name, serviceCookiePrefix)
+			drop := strings.HasPrefix(name, serviceCookiePrefix) || launchauth.IsCookieName(name)
 			for _, n := range names {
 				drop = drop || name == n
 			}

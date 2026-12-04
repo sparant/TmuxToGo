@@ -88,7 +88,27 @@ func (k Key) sign(purpose, payload string) string {
 // 127.0.0.1, where cookies are shared across ports — do not overwrite each
 // other's sessions.
 func (k Key) CookieName() string {
-	return "webtmux_" + hex.EncodeToString(k.derive("cookie-name")[:6])
+	return cookieNamePrefix + hex.EncodeToString(k.derive("cookie-name")[:6])
+}
+
+const cookieNamePrefix = "webtmux_"
+
+// IsCookieName reports whether name has the shape of a webtmux session
+// cookie under ANY key: "webtmux_" and 12 lowercase hex digits. The launcher
+// uses it to keep every webtmux session cookie away from private services
+// (cookies on 127.0.0.1 span ports), including an adopted webtmux's, whose
+// key the launcher does not know.
+func IsCookieName(name string) bool {
+	h, ok := strings.CutPrefix(name, cookieNamePrefix)
+	if !ok || len(h) != 12 {
+		return false
+	}
+	for _, c := range h {
+		if !('0' <= c && c <= '9' || 'a' <= c && c <= 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 // token is "<expiry unix>.<nonce>.<mac>".

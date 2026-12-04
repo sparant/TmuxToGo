@@ -206,8 +206,9 @@ services_security_suite() {
 use IO::Socket::INET;
 my $s = IO::Socket::INET->new(LocalAddr => '127.0.0.1', LocalPort => 18765, Listen => 16, ReuseAddr => 1) or die "listen: $!";
 while (my $c = $s->accept) {
-  while (defined(my $l = <$c>)) { last if $l =~ /^\r?\n$/ }
-  my $b = "e2e service answering\n";
+  my $ck = "";
+  while (defined(my $l = <$c>)) { last if $l =~ /^\r?\n$/; $ck = $1 if $l =~ /^Cookie:\s*(.*?)\r?$/i }
+  my $b = "e2e service answering\ncookies seen: [$ck]\n";
   print $c "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: " . length($b) . "\r\nConnection: close\r\n\r\n$b";
   close $c;
 }
@@ -229,6 +230,18 @@ PL
   body=$(curl -s -c /tmp/svcjar -b /tmp/svcjar -L "$open")
   case "$body" in *"e2e service answering"*) ok "private service through its open address (ticket → cookie) answers" ;;
     *) no "private service through its open address: $body" ;; esac
+  # Cookies on 127.0.0.1 span ports, so a browser sends webtmux's session
+  # cookie to the service's front end too. Neither this launcher's webtmux's
+  # (from /tmp/jar1) nor another webtmux's (an adopted one's: a key this
+  # launcher never saw, so only its shape names it) reaches the service; the
+  # service's own cookies, webtmux_-like names included, do.
+  local wck svck
+  wck=$(jar_cookie /tmp/jar1); svck=$(jar_cookie /tmp/svcjar)
+  body=$(curl -s -H "Cookie: $svck; $wck; webtmux_0a1b2c3d4e5f=adopted; own=1; webtmux_theme=dark" "$priv_url")
+  case "$wck/$svck" in webtmux_[0-9a-f]*=*/webtmux_svc_*=*) ;; *) no "no session or service cookie to send (jar1: $wck, svcjar: $svck)"; body= ;; esac
+  case "$body" in
+    *"cookies seen: [own=1; webtmux_theme=dark]"*) ok "private service sees only its own cookies (no webtmux session cookie, ours or an adopted one's)" ;;
+    *) no "private service's cookies: $body (want only own=1; webtmux_theme=dark)" ;; esac
   # No open forward: every port listening here, asked with nothing, never gives
   # the service's content, except the public one's.
   for p in $(listening_ports); do

@@ -109,3 +109,19 @@ func TestPageSocketTokenIsPerKeyAndPurpose(t *testing.T) {
 		t.Fatal("the page socket token passes as a session")
 	}
 }
+
+// IsCookieName must match every key's CookieName (the launcher relies on it to
+// strip an adopted webtmux's session cookie it cannot name) and nothing wider.
+func TestIsCookieNameMatchesEveryKeysCookieName(t *testing.T) {
+	for i := 0; i < 200; i++ {
+		if n := mustKey(t).CookieName(); !IsCookieName(n) {
+			t.Fatalf("CookieName %q not matched", n)
+		}
+	}
+	for _, n := range []string{"webtmux_", "webtmux_svc_8888", "webtmux_theme", "webtmux_0123456789ab0",
+		"webtmux_0123456789a", "webtmux_0123456789AB", "xwebtmux_0123456789ab", "_xsrf", ""} {
+		if IsCookieName(n) {
+			t.Fatalf("%q matched", n)
+		}
+	}
+}
