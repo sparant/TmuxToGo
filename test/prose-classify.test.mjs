@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  toCells, lineRuns, splitRuns, fitRun, typingBlock, isRuleLine, screenGate, isProseProgram, isDrawing, isArt,
+  toCells, lineRuns, splitRuns, fitRun, typingBlock, isRuleLine, screenGate, isProseProgram, isDrawing, isArt, isFrameEdge,
   screenPlan, paneRegions,
 } from '../resources/js/prose-classify.js';
 
@@ -185,14 +185,16 @@ test("rule 2's column vote: the docker-usage table (the user's paste) — names 
   for (let y = 4; y <= 16; y++) {
     const pins = P[y].runs.map((r) => r.pin);
     assert.equal(pins[0], 'left', `line ${y + 1}: NAME by its start`);
-    // CPU %, MEM USAGE, NET I/O (rx/tx) — one run "x / y", joined over single spaces — and PIDS by
+    // CPU %, MEM USAGE, NET I/O (rx/tx) — "x / y" joined over single spaces, or cut at its "/"
+    // where the slash repeats in one column down 3+ lines (a column of its own) — and PIDS by
     // their ends, the header labels too; rows of equal-width values (the 0.00% rows) do not flip.
-    assert.deepEqual([1, 2, 4, 5].map((k) => pins[k]), ['right', 'right', 'right', 'right'], `line ${y + 1}: ${JSON.stringify(P[y].runs.map((r) => [r.start, r.pin, r.text]))}`);
+    const at = (end) => P[y].runs.find((r) => r.end === end)?.pin;
+    assert.deepEqual([51, 64, 96, 103].map(at), ['right', 'right', 'right', 'right'], `line ${y + 1}: ${JSON.stringify(P[y].runs.map((r) => [r.start, r.pin, r.text]))}`);
     // MEM %: every value as wide as its header, so starts and ends tie: by its start.
-    assert.equal(pins[3], 'left', `line ${y + 1}: MEM % (a tie) by its start`);
+    assert.equal(P[y].runs.find((r) => r.start === 67)?.pin, 'left', `line ${y + 1}: MEM % (a tie) by its start`);
   }
   assert.equal(P[5].runs[4].text, '2.20KiB / 0.00B');
-  assert.ok(P.slice(4).every((p) => p.runs.filter((r) => r.pin === 'right').every((r) => [51, 64, 96, 103].includes(r.end))), 'every right-anchored run ends on its column');
+  assert.ok(P.slice(4).every((p) => p.runs.filter((r) => r.pin === 'right').every((r) => [51, 64, 96, 103].includes(r.end) || p.runs.some((m) => m.mark && m.start === r.end + 1))), 'every right-anchored run ends on its column (or before a / column)');
 });
 
 test("rule 2's cut at a column's single space: only under a run after a 3+ gap, never inside art", () => {
@@ -200,4 +202,16 @@ test("rule 2's cut at a column's single space: only under a run after a 3+ gap, 
   assert.deepEqual(P('alpha beta [x]\nshort      [y]')[0], [[0, 'left', 'alpha beta'], [11, 'left', '[x]']], 'the [ under a 6-space gap cuts and lines up');
   assert.deepEqual(P('one two three\nfour.  three')[0], [[0, 'left', 'one two three']], "a sentence's double space is no column");
   assert.deepEqual(P('a = b + c | d\nxxxxxxx   | e')[0].length, 1, 'art is not cut (it sits on its cells)');
+});
+
+test('dua sharpenings: the column vote wins over "begins the line"; a repeating mark is a column; a frame edge is monospace', () => {
+  const P = (txt, w = 40) => screenPlan(pad(rows(txt), w)).map((p) => p.runs.map((r) => [r.start, r.pin || '~', r.text]));
+  assert.deepEqual(P('   12  a\n  345  b\n 6789  c').map((l) => l[0][1]), ['right', 'right', 'right'], 'right-aligned first runs: by their ends');
+  const M = P('1.5 GiB | one\n 22 MiB | two\n  3 KiB | three');
+  assert.deepEqual(M.map((l) => l.map((r) => r[2])), [['1.5 GiB', '|', 'one'], ['22 MiB', '|', 'two'], ['3 KiB', '|', 'three']], 'the | down 3 lines cuts its runs');
+  assert.ok(M.every((l) => l[0][1] === 'right' && l[1][1] === 'left'), JSON.stringify(M));
+  assert.deepEqual(P('a | b\nc | d').map((l) => l.length), [1, 1], 'two lines are not a column');
+  assert.ok(isFrameEdge(toCells('┌ title ── keys = q ┐')) && isFrameEdge(toCells('  └── a | b ┘  ')) && !isFrameEdge(toCells('│ text │')));
+  const E = screenPlan(pad(rows('╭ Settings ─────╮\n│ a            │\n╰─── q = quit ─╯'), 20));
+  assert.ok([0, 2].every((y) => E[y].runs.every((r) => r.kind === 'draw' || r.mono === 'edge')), 'top and bottom edges: no friendly-font run');
 });

@@ -291,7 +291,8 @@ async function tableSection(ctx) {
     if (!lr) { bad.push(`row ${y}: no layer row`); continue; }
     for (const r of lr.runs) {
       n++;
-      const want = r.col === 0 ? 'left' : r.col >= 67 && r.end <= 72 ? 'left' : 'right';
+      // (A NET I/O "/" repeating in one column down 3+ rows is a column of its own, on its cell.)
+      const want = r.col === 0 ? 'left' : (r.col >= 67 && r.end <= 72) || r.text === '/' ? 'left' : 'right';
       if (r.anchor !== want || anchorOff(r, s.cw) > 1) bad.push(`${y}:${anchorText(r, s.cw)} ${r.anchor}≠${want} ${JSON.stringify(r.text)}`);
     }
   }

@@ -11,9 +11,11 @@
 // Three rules (user, 2026-12-03: "my goal was an easy to understand heuristic"):
 //   1. WHICH FONT. Drawing characters (box drawing, blocks, geometric shapes, braille, private
 //      use icons, wide characters) and art-like runs (more than ~30% punctuation) are drawn in
-//      the terminal's monospace font; everything else in the friendly font.
+//      the terminal's monospace font, and so is a frame's top or bottom edge as a whole (┌…┐);
+//      everything else in the friendly font.
 //   2. WHERE IT SITS. A line is cut into runs at gaps of 2+ spaces, where the font changes
-//      (rule 1), and at a single space before a word that starts on a real column (cutAtColumns). A run's COLUMN is the run and the runs overlapping it on the lines above and below
+//      (rule 1), at a single space before a word that starts on a real column (cutAtColumns), and
+//      on both sides of a mark repeating in one column down 3+ lines (cutAtMarks). A run's COLUMN is the run and the runs overlapping it on the lines above and below
 //      (pinRuns). When the column's runs share its start or end, it is pinned by whichever edge
 //      more of them share (ends: RIGHT-anchored; otherwise left). Otherwise it is pinned left when
 //      it begins the line's text or follows a wide gap (4+ spaces), right when it is the line's
@@ -127,6 +129,61 @@ const textRun = (cells, start, end, gap) => {
   if (isArt(r.text)) r.mono = 'art';
   return r;
 };
+
+// Rule 1, sharpened (user, 2026-12-03, dua-cli): a frame's top or bottom edge — a line whose text
+// starts with a frame corner and ends with one (┌…┐, └…┘, ╭…╮) — is drawing as a whole: its text
+// runs (a title, key hints) are monospace too (mono 'edge'), so the edge stays on its cells.
+const LEFT_CORNER = /[┌┍┎┏╭╒╓╔└┕┖┗╰╘╙╚]/;
+const RIGHT_CORNER = /[┐┑┒┓╮╕╖╗┘┙┚┛╯╛╜╝]/;
+export const isFrameEdge = (cells) => {
+  let a = 0; while (a < cells.length && cells[a] === ' ') a++;
+  let b = cells.length; while (b > a && cells[b - 1] === ' ') b--;
+  return b - a >= 2 && LEFT_CORNER.test(cells[a]) && RIGHT_CORNER.test(cells[b - 1]);
+};
+const edgeRuns = (cells, runs) => (isFrameEdge(cells) ? runs.map((r) => (r.kind === 'text' ? { ...r, mono: 'edge' } : r)) : runs);
+
+// Rule 2's cut, sharpened (user, 2026-12-03, dua-cli): a lone mark — a character that is not a
+// letter, digit or space, with a space on each side — repeating in the same column on 3+
+// consecutive lines (dua's `|` separators) is a column of its own: its runs are cut on both sides
+// of it and it is pinned at its cell; the text after it is placed by the column rule like any run.
+export const MARK_LINES = 3;
+const isMark = (cells, x) => {
+  const c = cells[x];
+  return !!c && c !== ' ' && c !== '' && !isLetterOrDigit(c) && !isDrawing(c) && (x === 0 || cells[x - 1] === ' ') && (x + 1 >= cells.length || cells[x + 1] === ' ');
+};
+export function cutAtMarks(lines, cells) {
+  const marks = cells.map(() => new Set());
+  const width = cells.reduce((n, r) => Math.max(n, r.length), 0);
+  for (let x = 0; x < width; x++) {
+    let i = 0;
+    while (i < cells.length) {
+      if (!isMark(cells[i], x)) { i++; continue; }
+      let j = i + 1;
+      while (j < cells.length && cells[j][x] === cells[i][x] && isMark(cells[j], x)) j++;
+      if (j - i >= MARK_LINES) for (let k = i; k < j; k++) marks[k].add(x);
+      i = j;
+    }
+  }
+  return lines.map((runs, i) => {
+    if (!marks[i].size) return runs;
+    const out = [];
+    for (const r of runs) {
+      if (r.kind !== 'text' || r.mono === 'edge') { out.push(r); continue; }
+      let from = r.start; let gap = r.gap;
+      for (let x = r.start; x < r.end; x++) {
+        if (!marks[i].has(x)) continue;
+        let e = x; while (e > from && cells[i][e - 1] === ' ') e--;
+        if (e > from) { out.push(textRun(cells[i], from, e, gap)); gap = x - e; }
+        out.push({ ...textRun(cells[i], x, x + 1, gap), mark: true });
+        from = x + 1; while (from < r.end && cells[i][from] === ' ') from++;
+        gap = from - x - 1;
+        x = from - 1;
+      }
+      if (from < r.end) out.push(from === r.start ? r : textRun(cells[i], from, r.end, gap));
+    }
+    return out;
+  });
+}
 
 // A line's text runs (for tests and callers).
 export const splitRuns = (cells) => lineRuns(cells).filter((r) => r.kind === 'text');
@@ -249,7 +306,7 @@ export function screenPlan(rows, { regions = null, cursor = null } = {}) {
     }
     const sub = [];
     for (let y = top; y < bottom; y++) sub.push(rows[y].slice(g.left, g.left + g.width));
-    const lines = cutAtColumns(sub.map((cells) => lineRuns(cells)), sub);
+    const lines = cutAtMarks(cutAtColumns(sub.map((cells) => edgeRuns(cells, lineRuns(cells))), sub), sub);
     pinRuns(lines, g.width);
     const inPane = cursor && cursor.y >= top && cursor.y < bottom && cursor.x >= g.left && cursor.x < g.left + g.width;
     const typing = inPane ? typingBlock(sub, cursor.y - top) : null;
@@ -257,7 +314,8 @@ export function screenPlan(rows, { regions = null, cursor = null } = {}) {
       const y = top + i;
       if (!runs.length) return;
       if (typing && i >= typing[0] && i <= typing[1]) { out[y].why.push('typing block'); return; }
-      if (runs.some((r) => r.mono)) out[y].why.push('art');
+      if (runs.some((r) => r.mono === 'art')) out[y].why.push('art');
+      if (runs.some((r) => r.mono === 'edge')) out[y].why.push('frame edge');
       if (runs.some((r) => r.kind === 'draw')) out[y].why.push('drawing');
       if (runs.some((r) => r.pin === 'right')) out[y].why.push('right-anchored');
       if (runs.some((r) => !r.pin)) out[y].why.push('flows');

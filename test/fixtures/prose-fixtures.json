@@ -80,10 +80,18 @@
       "origin": "User's dua-cli screen, 2026-12-03: sizes/percents ragged, names off by a cell, the frame's header shifted.",
       "width": 131,
       "cursor": null,
-      "prose": [0, 1, 2, 3, 4, 5, 6, 7, 8, 10],
-      "mono": [9],
-      "runs": [],
-      "columns": [["start", 0, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]], ["end", 131, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]], ["end", 22, [1, 2, 3, 4, 5, 6, 7, 8]]]
+      "prose": [1, 2, 3, 4, 5, 6, 7, 8],
+      "mono": [0, 9, 10],
+      "runs": [
+        [0, "/home/nathan (41 visible, 5M total, 870.13 GiB)", "L", "A"],
+        [1, "850.97 GiB", "R"], [8, "B", "R"], [1, "|", "L"], [1, "/Projects", "L"], [6, "/snap", "L"],
+        [4, "cuda-repo-wsl-ubuntu-12-8-local_12.8.0-1_amd64.deb", "L"]
+      ],
+      "columns": [
+        ["start", 0, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]], ["end", 131, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]],
+        ["end", 12, [1, 2, 3, 4, 5, 6, 7, 8]], ["start", 13, [1, 2, 3, 4, 5, 6, 7, 8]], ["end", 22, [1, 2, 3, 4, 5, 6, 7, 8]],
+        ["start", 24, [1, 2]], ["start", 35, [1, 2, 3, 4, 5, 6, 7, 8]]
+      ]
     },
     {
       "name": "claude-limits",
