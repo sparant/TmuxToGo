@@ -79,11 +79,49 @@ Before/after screenshots: `.scratch-prose/before-simplify/` and `.scratch-prose/
 - e8c7f85 quoted drawing characters flow inline (superseded in form by 7afe81e, same result).
 - e857e3e the layer places xterm's cursor at the drawn character; typing never flips the font.
 - 7afe81e the classifier is three rules (above); plan rewritten (webtmux-ios 1e93e86).
-- (next commit) rule 3 gains the block being typed in; the layer-drawn cursor is removed.
-- Next, in order: phase 2 mouse reverse translation (plan "Mouse"), layer-drawn backgrounds and
-  selection highlight (then drop "selected rows go monospace"), copy mode stays prose (only rectangle
-  selection mono, with a ~150 ms glide; `#{rectangle_toggle}` via the pane subscription, no
-  run-shell), then Markdown marks (plan "Markdown marks", phase 5).
+- 6aae03c rule 3 gains the block being typed in; the layer-drawn cursor is removed.
+- 4cfc835 prose-classify.js points at the standing design `/workspace/webtmux-ios/DESIGN-prose-font.md`
+  (update it in the same commit as any behaviour change; new decisions also go in the plan's log).
+- verify-page at 4cfc835: run `v278b-vp4` (snapshot clone `.scratch-prose/vp-s4`, marker
+  `/workspace/.runs/v278b-vp4.exit`, log `/workspace/.runs/v278b-vp4.log`).
+
+## Exact next steps (the remaining phase 2 steps, then Markdown marks)
+
+Helpers: one driver alone = build `webtmux-test` + `docker run -v /workspace/webtmux-278:/src -e
+DRIVER=<d> <verify image> bash /src/screenshots/harness/run.sh` (see verify-page.sh); verify-page on a
+frozen local clone under `.scratch-prose/` (docker cannot see the scratchpad) so work continues
+meanwhile. Mirror `resources/js` → `bindata/static/js` before building.
+
+1. **Mouse reverse translation** (plan "Mouse"): in prose-layer.js intercept pointerdown/move/up,
+   mousedown/move/up, click, dblclick, contextmenu (capture phase on xterm's screen element; wheel
+   passes) when the target row is a prose row (`this._rows[y]`); find the character drawn under
+   clientX with the existing `cellBox(y, col)` (Range over the run's text; runs carry `_wt.map`) — scan
+   the row's runs for the box containing x (gaps: nearest cell), and re-dispatch a cloned event to
+   xterm's element (`.xterm-screen`) with clientX at that cell's centre (mark it to skip
+   re-interception). Driver: a real `page.mouse` drag over a prose line → `terminal.getSelection()` is
+   exactly the characters dragged over; if xterm ignores synthetic events, fall back to
+   `terminal.select(col, row, len)`. Mouse mode: an app enabling `\e[?1000h\e[?1006h` that echoes the
+   reported cell; a click on a prose word reports that character's column.
+2. **Layer backgrounds + selection highlight**: per prose chain, read each cell's background from
+   xterm's row spans (like `_xtermColours`, `backgroundColor`), draw boxes under each drawn character
+   (from the Range boxes), hide xterm's backgrounds on hidden rows (CSS on `div.wt-prose-hide span`),
+   draw the selection from `terminal.getSelectionPosition()` hugging the drawn letters and hide xterm's
+   `.xterm-selection` divs on prose rows; link-hover underline likewise. Then remove the bg-change cut
+   in `_drawRow` and the `selection` rule in `screenPlan` (+ tests, driver "a selected row goes back to
+   monospace" → "stays prose, highlight hugs the letters"). Update DESIGN-prose-font.md (drop the
+   "being built" notes it covers).
+3. **Copy mode stays prose**: `screenGate` drops `copyMode`; add `#{rectangle_toggle}` to the Go pane
+   rows next to `#{alternate_on}` (pkg/tmux, wt-panes subscription; never run-shell — item 242), gate
+   only on it; glide: on the mono switch, set a CSS transform transition (~150 ms) on each
+   `.wt-prose-run` from its drawn x to its cell x, then hand over to xterm's glyphs on transitionend;
+   back the same way; `prefers-reduced-motion` → instant. The decision itself stays immediate.
+   Driver: click-drag into copy mode (glyph rect under the pointer unchanged across the transition),
+   copy-mode cursor/selection backgrounds under the drawn letters, rectangle toggle → mid-glide runs
+   between drawn x and cell x, at the end on cells (±1 px) with xterm's glyphs visible; reduced motion
+   instant. Go tests.
+4. **Markdown marks** (plan "Markdown marks", DESIGN section): code spans monospace + faint tint,
+   `**bold**` bold, markers dimmed not removed; its own setting Terminal > Markdown marks (default On,
+   `?prose-md=0/1`), unit tests and driver as the plan lists.
 
 ## Results
 
