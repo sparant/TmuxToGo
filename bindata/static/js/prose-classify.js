@@ -15,7 +15,8 @@
 //   1. WHICH FONT. Drawing characters, art-like runs (isArt) and a frame's top or bottom edge
 //      (isFrameEdge) are monospace; every other run the friendly font.
 //   2. WHERE IT SITS. A run lines up with its column, the runs overlapping it above and below
-//      (pinRuns): pinned by the edge more of them share (ends: right-anchored). Without one it is
+//      that stand apart (pinRuns): pinned by the edge more of them share (ends: right-anchored).
+//      Without one it is
 //      pinned when it stands apart (right-anchored as the line's last run near the right edge, else
 //      by its start when it begins the line's text or follows a wide gap) and flows otherwise. A
 //      run too wide for its cells is monospace (fitRun).
@@ -112,11 +113,11 @@ export function cutAtColumns(lines, cells) {
       let from = r.start; let gap = r.gap;
       for (let x = r.start + 1; x < r.end; x++) {
         if (cells[i][x - 1] === ' ' && cells[i][x] !== ' ' && near(x)) {
-          out.push(textRun(cells[i], from, x - 1, gap));
+          out.push({ ...textRun(cells[i], from, x - 1, gap), cut: from !== r.start });
           from = x; gap = 1;
         }
       }
-      out.push(from === r.start ? r : textRun(cells[i], from, r.end, gap));
+      out.push(from === r.start ? r : { ...textRun(cells[i], from, r.end, gap), cut: true });
     }
     return out;
   });
@@ -220,7 +221,7 @@ export function typingBlock(lines, cy) {
 // Rule 2 for a region's lines: sets `pin` on every run — 'left', 'right' or '' (flows).
 // A run's COLUMN (user, 2026-12-03): the run, and walking up and down through consecutive lines,
 // the run on each line that overlaps its cells (the one sharing its start, else its end, else the
-// first; a line with none ends the walk, and for a text run so does a separator — a monospace run
+// first; for a friendly-font run it must stand apart, below; a line with none ends the walk, and for a text run so does a separator — a monospace run
 // longer than it, such as a ==== or ──── rule). When some of the column's runs share the run's start or its end, the column decides:
 // more shared ends than starts → anchored by its end (right-aligned columns: numbers, sizes),
 // otherwise by its start. Otherwise a run is pinned left when it begins
@@ -228,21 +229,42 @@ export function typingBlock(lines, cy) {
 // half, after a wide gap or the indentation, ending near the right edge — and flows otherwise.
 export function pinRuns(lines, width) {
   const overlapping = (runs, r) => runs.filter((o) => o.start < r.end && o.end > r.start);
+  const friendly = (r) => r.kind === 'text' && !r.mono;
+  // A friendly-font run's column is made only of runs that stand apart (user, 2026-12-03,
+  // fullscreen Claude on the phone): a run is set off from a neighbour on the line, before or
+  // after it, by a gap of 2+ spaces, a real column's cut or a mark (cutAtColumns, cutAtMarks), or
+  // a change of font (a border, a list's ● or ◯); or it is the line's last run at the right
+  // edge (the edge rule below). Not the run that is a line's whole text (wrapped prose after its
+  // indentation), nor one that flows on from the text before it over a single space: Claude
+  // wraps at a fixed width, so wrapped lines often end on the same column by chance, and such
+  // runs are no column. (Drawing and art runs sit on their cells; a border's column runs through
+  // the box's top and bottom as before.)
+  const atEdge = (runs, r, k) => k === runs.length - 1 && (k === 0 ? r.start : r.gap) >= WIDE_GAP && r.end >= width - RIGHT_EDGE && r.start >= width / 2;
+  const between = (p, r) => r.gap >= 2 || r.cut || r.mark || p.mark || p.kind !== r.kind;
+  const apart = new Set();
+  for (const runs of lines) {
+    runs.forEach((r, k) => {
+      const p = runs[k - 1]; const n = runs[k + 1];
+      if ((p && between(p, r)) || (n && between(r, n)) || atEdge(runs, r, k)) apart.add(r);
+    });
+  }
   lines.forEach((runs, i) => runs.forEach((r, k) => {
     const col = [r];
+    const strict = friendly(r);
     for (const step of [-1, 1]) {
+      if (strict && !apart.has(r)) break;
       for (let j = i + step; j >= 0 && j < lines.length; j += step) {
         const o = overlapping(lines[j], r);
         const m = o.find((x) => x.start === r.start) || o.find((x) => x.end === r.end) || o[0];
         // For text, a separator (a ==== or ──── rule: monospace and longer than the run) ends the
         // column; a border's column runs through the box's top and bottom.
-        if (!m || (r.kind === 'text' && !r.mono && (m.kind === 'draw' || m.mono) && m.end - m.start > r.end - r.start)) break;
+        if (!m || (strict && !apart.has(m)) || (strict && (m.kind === 'draw' || m.mono) && m.end - m.start > r.end - r.start)) break;
         col.push(m);
       }
     }
     const starts = col.filter((m) => m.start === r.start).length;
     const ends = col.filter((m) => m.end === r.end).length;
-    const edge = k === runs.length - 1 && (k === 0 ? r.start : r.gap) >= WIDE_GAP && r.end >= width - RIGHT_EDGE && r.start >= width / 2;
+    const edge = atEdge(runs, r, k);
     if (Math.max(starts, ends) >= 2) r.pin = ends > starts ? 'right' : 'left';
     else if (edge) r.pin = 'right';
     else if (k === 0 || r.gap >= WIDE_GAP) r.pin = 'left';

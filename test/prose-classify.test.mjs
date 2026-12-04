@@ -228,3 +228,14 @@ test('phone preview: copy mode by touch makes the pane monospace (touchCopy)', a
   assert.deepEqual(screenGate({ touchCopy: true, gate: false }), { mono: true, reason: TOUCH_COPY_REASON });
   assert.equal(screenGate({ touchCopy: false, gate: false }).mono, false);
 });
+
+test('columns are made only of runs that stand apart: wrapped prose ending on one column by chance stays left', () => {
+  // Claude wraps at a fixed width, so wrapped lines often end on the same column (user, 2026-12-03,
+  // fullscreen Claude on the phone: a list item drawn far right). A line's whole text is no column.
+  const P = (txt, w = 36) => screenPlan(pad(rows(txt), w)).map((p) => p.runs.map((r) => [r.start, r.pin || '~']));
+  const wrapped = P('    copied is exactly what you see\n  - Monospace lines and Smart off:\n    under your pointer. What\'s see');
+  assert.deepEqual(wrapped, [[[4, 'left']], [[2, 'left']], [[4, 'left']]]);
+  // A run set off by a gap still makes a column with others that are: sizes after names.
+  const table = P('alpha     12 KB\nbeta     345 KB\ngamma   6789 KB');
+  assert.ok(table.every((l) => l[1][1] === 'right'), JSON.stringify(table));
+});

@@ -1,0 +1,33 @@
+          ❯ seperate issue to discu…
+    hugs the drawn letters, the
+    handles sit at the edges of the
+    first and last selected
+    characters, and dragging a
+    handle selects the character
+    under your pointer. What's
+    copied is exactly what you see
+    between the handles.
+  - Monospace lines and Smart off:
+    unchanged.
+
+  It's checked on one of your test
+  cases: drag the end handle onto a
+  word in the nicer font, and the
+  handle and highlight must land
+  within 1 px of the letters, with
+  the copied text matching what's
+  visible. With Smart off, the
+  overlay must behave exactly as
+  before.
+
+  It's logged under item 278. I'll
+  me Jump to bottom (ctrl+End) ↓ t
+   ✔ Update installed · restart t…
+─────────────── claude-cli-2 - iOS ─
+❯ 
+────────────────────────────────────
+  ⏵⏵ bypass permissions on · 3 backg
+
+  ● main
+  ◯ general-purpose 10m 18s · ↓ 157…
+  ◯ general-purpose   1m 13s · ↓ 96…
