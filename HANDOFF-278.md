@@ -34,9 +34,12 @@ integ/wave16-page bcf940e, with fix/app-detect-container-279 merged in), worktre
   runs join (`Bash(npm test)  PASS` is one run; a sentence's double space too).
 - **Drawing runs** (box, blocks, geometric shapes ▶●◯, braille, Nerd Font, wide/CJK/emoji) and
   **table delimiters** (`|` `+` in a framed row, `-=+|` rule lines) are monospace at their cells; the
-  rest of the line stays prose. A lone `─` or `│` inside a sentence is a one-cell monospace run at
-  its cell (so the prose before it ends early and a gap shows before it — visible in the numbered
-  list fixture).
+  rest of the line stays prose. **Quoted drawing characters flow inline** (step 1 of this round): a
+  drawing run on a prose line is anchored at its cells only when it is structural — 3+ characters
+  (rules, borders), at the start or end of the line's text (box sides, tree branches), or lined up
+  with a drawing character on the line above or below at the same column; wide characters always
+  keep their cells. Otherwise (`the ─ stretches`, `like │ text │,`) it is part of the prose run,
+  drawn in the terminal's font at its place in the flow (`inlineDrawing` in prose-classify.js).
 - **Text runs** are prose, **left-anchored** (start on their cell), **right-anchored** when
   right-aligned in monospace (after a gap, ending near the right edge in the right half — Claude's
   "✔ Update installed"; or ending on the same column as a run on an adjacent line with a different

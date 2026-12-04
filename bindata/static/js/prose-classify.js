@@ -11,8 +11,9 @@
 //   - lineRuns splits a line at gaps of 2+ spaces (not a sentence's double space), after the
 //     indentation, after a list marker, at table delimiters, and where drawing characters
 //     (box, blocks, braille, Nerd Font, wide) start or stop. Drawing runs and delimiters are
-//     monospace at their cells; text runs are prose. A lone drawing character inside prose
-//     is a tiny monospace run of its own; the text around it stays prose.
+//     monospace at their cells; text runs are prose. A short drawing run quoted inside a
+//     sentence (not lined up with drawing above/below, under 3 characters, not at the line's
+//     ends) flows inline in its text run (inlineDrawing).
 //   - which gaps anchor (screenPlan, pass 2): a 2–3 space gap anchors only when a run on the
 //     line above or below starts (or ends) on the same column; else the runs join. Gaps of
 //     4+ spaces always anchor.
@@ -84,11 +85,13 @@ export function isArt(text) {
 // the last; kind 'text' (prose), 'draw' (drawing glyphs, monospace) or 'delim' (table
 // delimiters, monospace). `width`: the line's region width (for right anchoring); text runs
 // get `anchor` 'left' or 'right' (the right-edge rule; the adjacent-line rule is screenPlan's).
-export function lineRuns(cells, { width = cells.length } = {}) {
+export function lineRuns(cells, { width = cells.length, flow = null } = {}) {
   const runs = [];
   const table = tableLine(cells);
-  const kindOf = (c) => {
+  // `flow`: columns of drawing characters quoted in the text (inlineDrawing): text, not drawing.
+  const kindOf = (c, x) => {
     if (c === ' ') return 'gap';
+    if (flow?.has(x)) return 'text';
     if (isDrawing(c)) return 'draw';
     if (table === 'rule') return 'delim';
     if (table === 'row' && (c === '|' || c === '+')) return 'delim';
@@ -97,23 +100,23 @@ export function lineRuns(cells, { width = cells.length } = {}) {
   const n = cells.length;
   let i = 0;
   while (i < n) {
-    const k = kindOf(cells[i]);
+    const k = kindOf(cells[i], i);
     if (k === 'gap') { i++; continue; }
     if (k !== 'text') {
       let j = i + 1;
-      while (j < n && kindOf(cells[j]) === k) j++;
+      while (j < n && kindOf(cells[j], j) === k) j++;
       runs.push({ start: i, end: j, text: cells.slice(i, j).join(''), kind: k });
       i = j;
       continue;
     }
     let j = i; let last = i;
     while (j < n) {
-      const kj = kindOf(cells[j]);
+      const kj = kindOf(cells[j], j);
       if (kj === 'text') { last = j; j++; continue; }
       if (kj !== 'gap') break;
       let g = j;
       while (g < n && cells[g] === ' ') g++;
-      if (g >= n || kindOf(cells[g]) !== 'text') break;
+      if (g >= n || kindOf(cells[g], g) !== 'text') break;
       const sentence = g - j === 2 && /[.!?]/.test(cells[j - 1]);
       if (g - j >= 2 && !sentence) break;
       j = g;
@@ -145,6 +148,35 @@ export function lineRuns(cells, { width = cells.length } = {}) {
     }
   }
   return runs;
+}
+
+// Drawing characters quoted inside a sentence flow in the text (user, 2026-12-03: a lone ─
+// and "│ text │" in a numbered list were anchored at their cells and opened holes in the
+// prose). A run of drawing characters on a line is STRUCTURAL — anchored at its cells — when
+// it is 3+ characters (rules, borders), starts or ends the line's text (box sides, tree
+// branches), or one of its cells lines up with a drawing character on the line above or below
+// at the same column. Wide characters (CJK, emoji) always keep their two cells. The others
+// flow inline in their text run (drawn in the terminal's font, at the flow's position).
+// Returns, per line, the Set of columns that flow (null when none).
+export function inlineDrawing(lines) {
+  const draws = lines.map((cells) => cells.map((c) => isDrawing(c)));
+  return lines.map((cells, i) => {
+    let first = -1; let last = -1;
+    cells.forEach((c, x) => { if (c !== ' ' && c !== '') { if (first < 0) first = x; last = x; } });
+    if (first < 0) return null;
+    let out = null;
+    for (let x = first; x <= last;) {
+      if (!draws[i][x]) { x++; continue; }
+      let j = x; while (j <= last && draws[i][j]) j++;
+      const run = cells.slice(x, j);
+      const structural = run.length >= 3 || x === first || j - 1 === last
+        || run.some((c) => c === '' || WIDE.test(c))
+        || run.some((_, k) => draws[i - 1]?.[x + k] || draws[i + 1]?.[x + k]);
+      if (!structural) { out = out || new Set(); for (let k = x; k < j; k++) out.add(k); }
+      x = j;
+    }
+    return out;
+  });
 }
 
 // A line's text runs (the earlier API, kept for tests and callers).
@@ -223,12 +255,10 @@ export function screenPlan(rows, { regions = null, cursor = null, selection = nu
       for (let y = top; y < bottom; y++) out[y].why.push(`gate: ${g.gate.reason}`);
       continue;
     }
-    const lines = [];
     const sub = [];
-    for (let y = top; y < bottom; y++) {
-      sub.push(rows[y].slice(g.left, g.left + g.width));
-      lines.push(lineRuns(sub[sub.length - 1], { width: g.width }));
-    }
+    for (let y = top; y < bottom; y++) sub.push(rows[y].slice(g.left, g.left + g.width));
+    const flows = inlineDrawing(sub);
+    const lines = sub.map((cells, i) => lineRuns(cells, { width: g.width, flow: flows[i] }));
     // Which gaps anchor (pass 2): a gap of 2–3 spaces between two text runs is kept as an
     // anchor only when the line above or below has a run starting (or ending, for the right
     // side) on the same column; otherwise it is ordinary spacing and the runs join. Gaps of 4+

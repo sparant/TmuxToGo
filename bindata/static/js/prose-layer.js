@@ -10,7 +10,8 @@
 //
 // Inside a prose row: each anchored run is placed at its column × the cell width; a run
 // too wide for its cells is squeezed (≤12%) or drawn in the terminal's font one cell at a
-// time; the run holding the cursor is drawn per cell too (the cursor's own cell is left
+// time (a drawing character quoted in a sentence flows in its run, in the terminal's font);
+// the run holding the cursor is drawn per cell too (the cursor's own cell is left
 // to xterm, so the cursor block shows its character as always).
 //
 // Phase 1 rules (the plan's phases): the screen is monospace in copy mode and for a
@@ -28,7 +29,7 @@
 // per animation frame for anything else (the switch, a selection, a layout push). The
 // whole screen is re-read and re-classified (a block's class depends on its neighbours),
 // but a row's DOM is rebuilt only when what it shows changed.
-import { screenPlan, fitRun } from './prose-classify.js';
+import { screenPlan, fitRun, isDrawing } from './prose-classify.js';
 
 export const PROSE_FONT = 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
 const HIDE = 'wt-prose-hide';
@@ -357,18 +358,21 @@ export class ProseLayer {
       pieces.push({ start: from, end: r.end, anchor: r.anchor === 'right' ? 'right' : r.anchor === 'center' && !cut ? 'center' : 'left', center: r.center });
     }
     for (const r of pieces) {
+      // A drawing character quoted in the text (prose-classify.js inlineDrawing) flows with it,
+      // drawn in the terminal's font (the system font may lack it or draw it oddly).
       const segs = [];
       for (let x = r.start; x < r.end; x++) {
         const a = attrs[x];
         const c = colours[x];
         const t = cells[x];
+        const d = t !== ' ' && isDrawing(t);
         const last = segs[segs.length - 1];
-        if (last && last.a === a && last.c === c) last.t += t;
-        else segs.push({ a, c, t });
+        if (last && last.a === a && last.c === c && last.d === d) last.t += t;
+        else segs.push({ a, c, t, d });
       }
       const styled = segs.map((sg) => ({ ...sg, css: this._css(sg.a, sg.c) }));
       let w = 0;
-      for (const sg of styled) w += this._measure(sg.t, fontOf(sg.css, PROSE_FONT));
+      for (const sg of styled) w += this._measure(sg.t, fontOf(sg.css, sg.d ? o.fontFamily : PROSE_FONT));
       const fit = fitRun(w, r.end - r.start, cw);
       if (fit.mode !== 'prose') continue;
       for (let x = r.start; x < r.end; x++) proseCell[x] = 1;
@@ -393,7 +397,7 @@ export class ProseLayer {
         run.style.cssText = `position:absolute;top:0;left:${r.start * cw}px;`
           + (fit.scale < 1 ? `transform:scaleX(${fit.scale.toFixed(4)});transform-origin:0 0;` : '');
       }
-      for (const sg of styled) run.appendChild(this._seg(sg.t, sg.css, null));
+      for (const sg of styled) run.appendChild(this._seg(sg.t, sg.css, sg.d ? o.fontFamily : null));
       out.push(run);
     }
     // Everything else, monospace, one cell at a time at its column.

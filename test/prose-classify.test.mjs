@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  toCells, lineRuns, splitRuns, fitRun, cursorRun, screenGate, isProseProgram, isDrawing, isArt, tableLine,
+  toCells, lineRuns, splitRuns, inlineDrawing, fitRun, cursorRun, screenGate, isProseProgram, isDrawing, isArt, tableLine,
   screenPlan, paneRegions,
 } from '../resources/js/prose-classify.js';
 
@@ -34,16 +34,32 @@ test("the bottom of fullscreen Claude (the user's paste): per run, not per block
   assert.equal(P[6].runs.length, 0, 'the blank line');
 });
 
-test("a numbered list quoting ─ and │ in prose: only those cells are monospace", () => {
+test("a numbered list quoting ─ and │ in prose: they flow inline, no holes", () => {
   const L = fixture('numbered-list');
   const P = screenPlan(L);
   P.forEach((p, i) => assert.ok(prose(p.runs).length > 0, `line ${i + 1} is prose`));
   const draws = P.flatMap((p, y) => p.runs.filter((r) => r.kind === 'draw').map((r) => [y, r.text]));
-  assert.deepEqual(draws, [[1, '─'], [1, '│'], [1, '│']]);
+  assert.deepEqual(draws, [], 'no drawing run: the quoted ─ and │ are part of the sentence');
+  assert.equal(P[1].runs.length, 1, 'line 2 is one run from column 5 (no hole at the quoted characters)');
+  assert.ok(P[1].runs[0].text.includes('the ─ stretches') && P[1].runs[0].text.includes('like │ text │, the'));
   for (const y of [1, 2, 5]) assert.equal(P[y].runs[0].start, 5, `continuation line ${y + 1} is left-anchored at column 5`);
   assert.ok(P.every((p) => p.runs.every((r) => r.anchor !== 'right')), 'no run of the list is right-anchored');
   assert.equal(tableLine(L[3]), null, 'a | and + in a sentence are not a table');
   assert.ok(P.every((p) => !p.why.includes('table') && !p.why.some((w) => /art/.test(w))));
+});
+
+test('inline drawing: quoted characters flow; rules, box sides, lined-up and wide ones stay anchored', () => {
+  const F = inlineDrawing(rows('a lone ─ in text and │ x │ here\n\nrule ──── long, wide 世 too, a─b\n\n│ side │ text\n'));
+  assert.deepEqual([...F[0]].sort((a, b) => a - b), [7, 21, 25]);
+  assert.deepEqual([...(F[2] || [])], [29], 'the ──── rule and the wide 世 are anchored; a─b flows');
+  assert.deepEqual([...(F[4] || [])], [7], 'the │ starting the line is structural, the one in the text flows');
+  // Lined up with a drawing character on the line above or below at the same column.
+  const G = inlineDrawing(rows('top ┐ row\nmid │ row\nend x row'));
+  assert.equal(G[1], null, 'the │ under ┐ is structural');
+  assert.equal(G[0], null);
+  // Tree output and box diagrams keep every drawing run.
+  const D = screenPlan(fixture('diagrams'));
+  assert.ok(D.every((p) => p.runs.every((r) => !(r.kind === 'text' && /[─│├└┌┐┘▶]/.test(r.text)))), 'no diagram glyph flows');
 });
 
 test('a box: borders monospace, the text inside prose; a box-drawn table: text prose, bars monospace', () => {

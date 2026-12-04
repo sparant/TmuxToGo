@@ -384,15 +384,21 @@ async function main() {
     check("…the agents table's columns line up in the friendly font (names, descriptions left; time/tokens right)",
       a1.length >= 3 && JSON.stringify(a1.map((x) => x[0])) === JSON.stringify(a2.map((x) => x[0])) && a1.every((x, i) => Math.abs(x[1] - a2[i][1]) <= 1) && a1[a1.length - 1][0] === 'right',
       `${JSON.stringify(a1)} vs ${JSON.stringify(a2)}`);
-    // The numbered list: every line prose; only ─ and │ monospace at their cells; the
-    // continuation lines left-anchored at column 5.
+    // The numbered list: every line prose; the quoted ─ and │ flow inline (not at their
+    // cells: user, 2026-12-03, they opened holes); continuation lines left-anchored at column 5.
     const n1 = L(/^  1\. Drawing characters/); const n6 = L(/the right test case/);
     let listOk = n1 >= 0 && n6 > n1; const bad = [];
     for (let y = n1; listOk && y <= n6; y++) { if (!allOnAnchor(y)) bad.push(y); }
     check('numbered list: every line is prose, every run on its anchor (±1 px)', listOk && bad.length === 0, `rows ${n1}..${n6} bad ${bad}`);
     const monoCells = [];
     for (let y = n1; y <= n6; y++) for (const c of lr(y)?.cells || []) if (!/^\d$|^\.$/.test(c.text)) monoCells.push(c.text);
-    check('…only the ─ and │ cells are monospace (besides markers that did not fit)', monoCells.filter((t) => !['─', '│'].includes(t)).length === 0 && monoCells.filter((t) => t === '│').length === 2 && monoCells.includes('─'), JSON.stringify(monoCells));
+    check('…no cell of the list is monospace at its cell (besides markers that did not fit): the quoted ─ and │ flow inline', monoCells.length === 0, JSON.stringify(monoCells));
+    const quoted = lr(n1 + 1);
+    const qRun = quoted?.runs[0];
+    const qSpans = await ev(() => [...document.querySelectorAll('.wt-prose-run span')].filter((x) => /^[─│]$/.test(x.textContent)).map((x) => getComputedStyle(x).fontFamily));
+    check('…the line quoting ─ and │ is ONE run from column 5 (no hole), with ─ and │ in its text, drawn in the terminal font',
+      quoted?.runs.length === 1 && qRun.col === 5 && qRun.text.includes('the ─ stretches') && qRun.text.includes('like │ text │,') && qSpans.length === 3 && qSpans.every((f) => !/system-ui/.test(f)),
+      JSON.stringify({ runs: quoted?.runs.map((r) => [r.col, r.text.slice(0, 30)]), qSpans }));
     const cont = [n1 + 1, n1 + 2, n6].map((y) => lr(y)?.runs[0]);
     check('…continuation lines are left-anchored at column 5', cont.every((r) => r && r.col === 5 && r.anchor === 'left' && Math.abs(r.left - 5 * s.cw) <= 1), JSON.stringify(cont.map((r) => r && anchorText(r, s.cw))));
     const dbg = await ev(() => window.splitManager.focusedUnit.prose.debugInfo());
