@@ -12,8 +12,8 @@
 //   1. WHICH FONT. Drawing characters (box drawing, blocks, geometric shapes, braille, private
 //      use icons, wide characters) and art-like runs (more than ~30% punctuation) are drawn in
 //      the terminal's monospace font; everything else in the friendly font.
-//   2. WHERE IT SITS. A line is cut into runs at gaps of 2+ spaces and where the font changes
-//      (rule 1). A run's COLUMN is the run and the runs overlapping it on the lines above and below
+//   2. WHERE IT SITS. A line is cut into runs at gaps of 2+ spaces, where the font changes
+//      (rule 1), and at a single space before a word that starts on a real column (cutAtColumns). A run's COLUMN is the run and the runs overlapping it on the lines above and below
 //      (pinRuns). When the column's runs share its start or end, it is pinned by whichever edge
 //      more of them share (ends: RIGHT-anchored; otherwise left). Otherwise it is pinned left when
 //      it begins the line's text or follows a wide gap (4+ spaces), right when it is the line's
@@ -39,6 +39,9 @@ const PROSE_PUNCT = new Set([',', ';', ':', "'", '"', '(', ')', '?', '!', '.', '
 export const PUNCT_LIMIT = 0.3;
 // A wide gap: this many spaces pin the run after it (rule 2c).
 export const WIDE_GAP = 4;
+// A gap this wide (wider than a sentence's double space) makes a column that cuts the lines above
+// and below at a single space (cutAtColumns).
+export const COLUMN_GAP = 3;
 // How close to the right edge the line's last run must end to be right-anchored (rule 2).
 export const RIGHT_EDGE = 3;
 
@@ -94,6 +97,36 @@ export function lineRuns(cells) {
   }
   return out;
 }
+
+// Rule 2's cut, sharpened (user, 2026-12-03, the Claude limits table): a line is also cut at a
+// single space when the word after it starts on a column that a run after a gap of 3+ spaces uses
+// on the line above or below — a real column, never an ordinary word start or a sentence's double
+// space, so wrapped prose never splits by coincidence (fixture prose-chance). lines: per line its runs (lineRuns); cells: per line its cells. Returns
+// the lines' runs, re-cut.
+export function cutAtColumns(lines, cells) {
+  const colStarts = lines.map((runs) => new Set(runs.filter((r) => r.gap >= COLUMN_GAP).map((r) => r.start)));
+  return lines.map((runs, i) => {
+    const near = (c) => !!(colStarts[i - 1]?.has(c) || colStarts[i + 1]?.has(c));
+    const out = [];
+    for (const r of runs) {
+      if (r.kind !== 'text' || r.mono) { out.push(r); continue; }   // art sits on its cells already
+      let from = r.start; let gap = r.gap;
+      for (let x = r.start + 1; x < r.end; x++) {
+        if (cells[i][x - 1] === ' ' && cells[i][x] !== ' ' && near(x)) {
+          out.push(textRun(cells[i], from, x - 1, gap));
+          from = x; gap = 1;
+        }
+      }
+      out.push(from === r.start ? r : textRun(cells[i], from, r.end, gap));
+    }
+    return out;
+  });
+}
+const textRun = (cells, start, end, gap) => {
+  const r = { start, end, kind: 'text', text: cells.slice(start, end).join(''), gap };
+  if (isArt(r.text)) r.mono = 'art';
+  return r;
+};
 
 // A line's text runs (for tests and callers).
 export const splitRuns = (cells) => lineRuns(cells).filter((r) => r.kind === 'text');
@@ -216,7 +249,7 @@ export function screenPlan(rows, { regions = null, cursor = null } = {}) {
     }
     const sub = [];
     for (let y = top; y < bottom; y++) sub.push(rows[y].slice(g.left, g.left + g.width));
-    const lines = sub.map((cells) => lineRuns(cells));
+    const lines = cutAtColumns(sub.map((cells) => lineRuns(cells)), sub);
     pinRuns(lines, g.width);
     const inPane = cursor && cursor.y >= top && cursor.y < bottom && cursor.x >= g.left && cursor.x < g.left + g.width;
     const typing = inPane ? typingBlock(sub, cursor.y - top) : null;

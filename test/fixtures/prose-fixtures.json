@@ -93,8 +93,19 @@
       "cursor": null,
       "prose": [0, 1, 3, 4],
       "mono": [2, 5],
-      "runs": [[0, "[0/156124]", "R"], [3, "86.0%", "L"], [4, "16.0%", "L"]],
-      "columns": [["start", 23, [3, 4]], ["start", 57, [3, 4]], ["start", 60, [3, 4]], ["start", 67, [3, 4]]]
+      "runs": [[0, "[0/156124]", "R"], [3, "Weekly (all models)", "L"], [3, "[", "L"], [4, "[", "L"], [3, "86.0%", "L"], [4, "16.0%", "L"]],
+      "columns": [["start", 22, [3, 4]], ["start", 23, [3, 4]], ["start", 57, [3, 4]], ["start", 60, [3, 4]], ["start", 67, [3, 4]]]
+    },
+    {
+      "name": "prose-chance",
+      "file": "prose-chance.txt",
+      "origin": "Coordinator, 2026-12-03 (with the column cut): wrapped prose whose words line up by chance, one under a sentence's double space, must not split at a single space.",
+      "width": 100,
+      "cursor": null,
+      "prose": [0, 1, 2, 3, 4],
+      "mono": [],
+      "runs": [[4, "lines up with nothing on purpose, and so this word keeps flowing as one run in the line below it.", "L"], [2, "exact. When a word happens to start on the same column as a word on the next line, nothing moves", "L"]],
+      "columns": []
     },
     {
       "name": "docker-build",
