@@ -10,9 +10,11 @@
 //   1. screenGate — a full-screen program (alternate screen) or one that asked for the
 //      mouse makes the whole screen monospace, unless it is a program known to mix prose
 //      and drawing (Claude first). Copy mode makes it monospace too.
-//   2. classifyRows — per block (a run of non-blank rows) monospace when any row has
-//      box/block/braille/private-use or wide glyphs, an ASCII table shape, columns shared
-//      with another row, or dense punctuation; otherwise prose.
+//   2. classifyRows — drawing glyphs (box, blocks, braille, private use) are drawn
+//      monospace cell by cell and count as spaces; a row of nothing else is a separator.
+//      Per block (a run of rows with text) monospace when any row has wide glyphs, an
+//      ASCII table shape, columns shared with another row (a box-drawn table's cells
+//      included), or dense punctuation; otherwise prose.
 //   3. splitRuns / fitRun — a prose row splits into runs at every gap of 2+ spaces, after
 //      the leading indentation and after a list marker; each run starts at its own column.
 //      A run wider than its cells is squeezed by up to 12%, else drawn monospace.
@@ -35,15 +37,35 @@ const PROSE_PUNCT = new Set([',', ';', ':', "'", '"', '(', ')', '?', '!', '.', '
 export const PUNCT_LIMIT = 0.3;
 export const SQUEEZE_MAX = 0.12;
 
+// Is this one cell a drawing glyph? Drawing cells are drawn monospace, each at its cell,
+// and count as spaces when a row's text is classified (textView): a box's side borders
+// leave the text inside them free, a frame line alone is a separator, and a box-drawn
+// table still shows its columns.
+export const isDrawing = (c) => !!c && DRAWING.test(c);
+export const textView = (cells) => cells.map((c) => (isDrawing(c) ? ' ' : c));
+
+// A drawing glyph between two pieces of text on a row (not a border at either side): a
+// box-drawn table's column bar, a Powerline segment — alignment matters there.
+export function innerDrawing(cells) {
+  let seenText = false; let pending = false;
+  for (const c of cells) {
+    if (c === ' ' || c === '') continue;
+    if (isDrawing(c)) { if (seenText) pending = true; continue; }
+    if (pending) return true;
+    seenText = true;
+  }
+  return false;
+}
+
 const isLetterOrDigit = (c) => /[\p{L}\p{N}]/u.test(c);
 const blank = (cells) => cells.every((c) => c === ' ' || c === '');
 const textOf = (cells) => cells.join('');
 
-// Why a single row forces its block monospace, or null.
+// Why a single row forces its block monospace, or null. `cells` is a text view (drawing
+// glyphs already spaces).
 export function rowMark(cells, { wide = false } = {}) {
   if (wide) return 'wide';
   const t = textOf(cells);
-  if (DRAWING.test(t)) return 'drawing';
   if (WIDE.test(t)) return 'wide';
   const s = t.trim();
   if (!s) return null;
@@ -57,7 +79,7 @@ export function rowMark(cells, { wide = false } = {}) {
     n++;
     if (!isLetterOrDigit(c) && !PROSE_PUNCT.has(c)) p++;
   }
-  if (n >= 6 && p / n > PUNCT_LIMIT) return 'punct';
+  if (n >= 8 && p / n > PUNCT_LIMIT) return 'punct';
   return null;
 }
 
@@ -87,13 +109,17 @@ export function gapColumns(cells) {
 
 // Rows → per-row 'blank' | 'prose' | 'mono', and why ({ kinds, reasons }).
 // opts.wide: per-row booleans (the row holds a two-cell character).
-export function classifyRows(rows, { wide = [] } = {}) {
-  const kinds = rows.map((r) => (blank(r) ? 'blank' : null));
+export function classifyRows(raw, { wide = [] } = {}) {
+  const rows = raw.map(textView);
+  // A row of drawing glyphs only (a frame line, a box's top or bottom, a logo): monospace
+  // itself, and a separator between blocks.
+  const frame = raw.map((r, y) => !blank(r) && blank(rows[y]));
+  const kinds = rows.map((r, y) => (frame[y] ? null : blank(r) ? 'blank' : null));
   const reasons = rows.map(() => '');
   const flush = (from, to) => {
     if (from >= to) return;
     let why = '';
-    for (let y = from; y < to && !why; y++) why = rowMark(rows[y], { wide: !!wide[y] }) || '';
+    for (let y = from; y < to && !why; y++) why = (innerDrawing(raw[y]) ? 'table' : '') || rowMark(rows[y], { wide: !!wide[y] }) || '';
     if (!why && to - from > 1) {
       // Columns: a gap column (word start or word end) shared by two or more rows.
       const seenS = new Map(); const seenE = new Map();
@@ -111,10 +137,10 @@ export function classifyRows(rows, { wide = [] } = {}) {
   };
   let start = 0;
   for (let y = 0; y <= rows.length; y++) {
-    const end = y === rows.length || kinds[y] === 'blank' || isRule(rows[y]);
+    const end = y === rows.length || kinds[y] === 'blank' || frame[y] || isRule(rows[y]);
     if (!end) continue;
     flush(start, y);
-    if (y < rows.length && kinds[y] !== 'blank') { kinds[y] = 'mono'; reasons[y] = 'rule'; }
+    if (y < rows.length && kinds[y] !== 'blank') { kinds[y] = 'mono'; reasons[y] = frame[y] ? 'drawing' : 'rule'; }
     start = y + 1;
   }
   return { kinds, reasons };
@@ -189,11 +215,12 @@ export function cursorRun(runs, x) {
 // recognition names them (pkg/tmux/appkey.go).
 export const PROSE_PROGRAMS = Object.freeze(['claude', 'codex', 'gemini']);
 
-// Is the pane's program one of those? `app` is the recognised app key (layout
-// activePaneApp.key) when there is one; `command` (#{pane_current_command}) is the
-// fallback heuristic: the name itself, or Claude Code's version-named process.
+// Is the pane's program one of those? `app` is the server's recognised app key (layout
+// activePaneApp.key, item 195; item 279 makes it see through containers); `command`
+// (#{pane_current_command}) is a fallback: the name itself, or Claude Code's
+// version-named process.
 export function isProseProgram({ app = null, command = null } = {}) {
-  if (typeof app === 'string' && app) return PROSE_PROGRAMS.includes(app);
+  if (typeof app === 'string' && PROSE_PROGRAMS.includes(app)) return true;
   const c = typeof command === 'string' ? command.trim().toLowerCase() : '';
   if (!c) return false;
   if (PROSE_PROGRAMS.some((p) => c === p || c.startsWith(`${p}-`))) return true;
@@ -208,4 +235,56 @@ export function screenGate({ copyMode = false, altScreen = false, mouse = false,
     return { mono: true, reason: altScreen ? 'full-screen program' : 'program takes the mouse' };
   }
   return { mono: false, reason: '' };
+}
+
+// ---- the whole screen ---------------------------------------------------------------
+// What to draw on each screen row: [{ runs, why }] — `runs` the prose runs (absolute
+// columns; `mono: 'cursor'` on the run holding the cursor), `why` the reasons a row (or
+// part of it) is monospace, for the debug readout. A row with runs is drawn by the layer
+// (every cell outside a prose run in monospace at its cell); a row without is xterm's.
+//
+// rows: per row its cells; wide: per row, holds a two-cell character; regions: the
+// panes, [{ left, top, width, height, gate: { mono, reason } }] (default: the whole
+// screen, smart); cursor: { x, y } or null; selection: [fromRow, toRow] or null.
+export function screenPlan(rows, { wide = [], regions = null, cursor = null, selection = null } = {}) {
+  const out = rows.map(() => ({ runs: [], why: [] }));
+  const cols = rows.reduce((n, r) => Math.max(n, r.length), 0);
+  const list = regions || [{ left: 0, top: 0, width: cols, height: rows.length, gate: { mono: false } }];
+  for (const g of list) {
+    const top = Math.max(0, g.top); const bottom = Math.min(rows.length, g.top + g.height);
+    if (bottom <= top) continue;
+    if (g.gate?.mono) {
+      for (let y = top; y < bottom; y++) out[y].why.push(`gate: ${g.gate.reason}`);
+      continue;
+    }
+    const sub = []; const subWide = [];
+    for (let y = top; y < bottom; y++) { sub.push(rows[y].slice(g.left, g.left + g.width)); subWide.push(!!wide[y]); }
+    const { kinds, reasons } = classifyRows(sub, { wide: regions && regions.length > 1 ? sub.map((r) => r.some((c) => c === '')) : subWide });
+    for (let i = 0; i < sub.length; i++) {
+      const y = top + i;
+      if (kinds[i] !== 'prose') { if (kinds[i] === 'mono') out[y].why.push(`block: ${reasons[i]}`); continue; }
+      if (selection && y >= selection[0] && y <= selection[1]) { out[y].why.push('selection'); continue; }
+      const runs = splitRuns(textView(sub[i])).map((r) => ({ ...r, start: r.start + g.left, end: r.end + g.left }));
+      if (cursor && cursor.y === y) {
+        const k = cursorRun(runs, cursor.x);
+        if (k >= 0) { runs[k].mono = 'cursor'; out[y].why.push('cursor'); }
+      }
+      out[y].runs.push(...runs);
+    }
+  }
+  return out;
+}
+
+// The panes of a tmux window as screen regions, or null for "the whole screen". The
+// window's panes are placed from the screen's top-left (tmux's status line, when shown,
+// is below them); when the window does not fit the screen as it is (a cropped or
+// panned window), the whole screen is one monospace region.
+export function paneRegions(panes, { cols, rows, gateOf }) {
+  if (!Array.isArray(panes) || panes.length < 2) return null;
+  const right = Math.max(...panes.map((p) => (p.left | 0) + (p.width | 0)));
+  const bottom = Math.max(...panes.map((p) => (p.top | 0) + (p.height | 0)));
+  if (right !== cols || bottom > rows) {
+    return [{ left: 0, top: 0, width: cols, height: rows, gate: { mono: true, reason: 'split tmux panes (window not fully shown)' } }];
+  }
+  return panes.map((p) => ({ left: p.left | 0, top: p.top | 0, width: p.width | 0, height: p.height | 0, gate: gateOf(p), pane: p.id }));
 }

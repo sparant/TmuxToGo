@@ -3,17 +3,53 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   toCells, rowMark, classifyRows, splitRuns, fitRun, cursorRun, screenGate, isProseProgram, gapColumns, isRule,
+  isDrawing, textView, screenPlan, paneRegions,
 } from '../resources/js/prose-classify.js';
 
 const rows = (text) => text.split('\n').map(toCells);
 const kinds = (text, opts) => classifyRows(rows(text), opts).kinds;
 
-test('box art is a monospace block', () => {
-  const k = kinds('╭──────────────╮\n│ ✓ 858 passed │\n╰──────────────╯');
-  assert.deepEqual(k, ['mono', 'mono', 'mono']);
-  assert.equal(rowMark(toCells('⠋ building')), 'drawing', 'braille spinner');
-  assert.equal(rowMark(toCells(' main')), 'drawing', 'powerline glyph');
-  assert.equal(rowMark(toCells('▁▂▃▅▇ cpu')), 'drawing', 'block elements');
+test('a box: frame lines are monospace separators, the text inside the side borders is prose', () => {
+  const c = classifyRows(rows('╭──────────────╮\n│ ✓ 858 passed │\n╰──────────────╯'));
+  assert.deepEqual(c.kinds, ['mono', 'prose', 'mono']);
+  assert.deepEqual([c.reasons[0], c.reasons[2]], ['drawing', 'drawing']);
+  // The borders are spaces to the run splitter: the text is one run at its column.
+  assert.deepEqual(splitRuns(textView(toCells('│ ✓ 858 passed │'))).map((r) => [r.start, r.text]), [[2, '✓'], [4, '858 passed']]);
+  assert.ok(isDrawing('⠋') && isDrawing('\uE0B0') && isDrawing('▟') && !isDrawing('a') && !isDrawing('⏺'));
+  // A box-drawn table keeps its columns: monospace.
+  const table = '┌──────┬──────┐\n│ File │ What │\n├──────┼──────┤\n│ a.js │ draw │\n│ b.js │ rule │\n└──────┴──────┘';
+  assert.ok(classifyRows(rows(table)).kinds.every((k) => k === 'mono'));
+});
+
+test("fullscreen Claude's frame: logo, rules and the input box do not pull the prose into monospace", () => {
+  const screen = [
+    ' ▐▛███▜▌   Claude Code v2.1.336',
+    '▝▜█████▛▘  Opus 5.5 · API Usage Billing',
+    '  ▘▘ ▝▝    ~/work',
+    '',
+    '❯ make the prose font a setting',
+    '',
+    '⏺ I read the renderer setup and the font settings. The terminal uses the DOM',
+    '  renderer by default, so each row is its own element.',
+    '',
+    '  ┌───────────────────┬──────────────┐',
+    '  │       File        │     What     │',
+    '  ├───────────────────┼──────────────┤',
+    '  │ prose-layer.js    │ the drawing  │',
+    '  └───────────────────┴──────────────┘',
+    '',
+    '────────────────────────────────────────',
+    '❯ ',
+    '────────────────────────────────────────',
+    '  ⏵⏵ auto mode on (shift+tab to cycle)',
+  ].join('\n');
+  const k = classifyRows(rows(screen)).kinds;
+  assert.equal(k[0], 'prose', 'the logo row: its text is prose, the logo cells monospace');
+  assert.equal(k[4], 'prose');
+  assert.deepEqual([k[6], k[7]], ['prose', 'prose']);
+  assert.deepEqual(k.slice(9, 14), ['mono', 'mono', 'mono', 'mono', 'mono'], 'the box table');
+  assert.deepEqual([k[15], k[17]], ['mono', 'mono']);
+  assert.equal(k[18], 'prose');
 });
 
 test('ls -l columns are monospace', () => {
@@ -53,7 +89,7 @@ test('Claude-style prose is prose, its input box is not, and a rule splits the b
   ].join('\n');
   const c = classifyRows(rows(claude));
   assert.deepEqual(c.kinds, ['prose', 'prose', 'blank', 'prose', 'mono', 'prose', 'mono', 'prose']);
-  assert.equal(c.reasons[4], 'rule');
+  assert.equal(c.reasons[4], 'drawing', 'a box-line rule is a drawing row');
   assert.ok(isRule(toCells('──────────')) && isRule(toCells('  ------  ')) && !isRule(toCells('-- x')));
 });
 
@@ -119,8 +155,34 @@ test('the screen-wide gate: alternate screen and mouse, with and without a prose
   assert.equal(screenGate({ mouse: true, command: 'vim' }).mono, true);
   assert.equal(screenGate({ altScreen: true, mouse: true, app: 'claude' }).mono, false, 'fullscreen Claude keeps prose');
   assert.equal(screenGate({ altScreen: true, command: '2.1.336' }).mono, false, "Claude Code's version-named process");
-  assert.equal(screenGate({ altScreen: true, app: 'shell', command: 'claude' }).mono, true, 'the app key wins over the command');
+  assert.equal(screenGate({ altScreen: true, app: 'docker', command: 'docker' }).mono, true, 'Claude in a container, not yet seen through (item 279)');
   assert.equal(screenGate({ copyMode: true, app: 'claude' }).mono, true, 'copy mode: whole screen mono');
   assert.equal(screenGate({ multiPane: true }).mono, true);
   assert.ok(isProseProgram({ command: 'codex' }) && isProseProgram({ command: 'gemini' }) && !isProseProgram({ command: 'bash' }));
+});
+
+test('screenPlan: per row prose runs, the cursor run, the selection, and why', () => {
+  const r = rows('A sentence of prose.\n\n$ git status\n\n-rw-r--r--  1 a  b\n-rw-r--r--  2 a  b');
+  const p = screenPlan(r, { cursor: { x: 12, y: 2 }, selection: null });
+  assert.equal(p[0].runs.length, 1);
+  assert.equal(p[2].runs[0].mono, 'cursor');
+  assert.deepEqual(p[2].why, ['cursor']);
+  assert.ok(p[4].runs.length === 0 && /^block: /.test(p[4].why[0]), JSON.stringify(p[4]));
+  const sel = screenPlan(r, { selection: [0, 0] });
+  assert.deepEqual([sel[0].runs.length, sel[0].why], [0, ['selection']]);
+  const gated = screenPlan(r, { regions: [{ left: 0, top: 0, width: 40, height: 6, gate: { mono: true, reason: 'full-screen program' } }] });
+  assert.ok(gated.every((x) => x.runs.length === 0 && x.why[0] === 'gate: full-screen program'));
+});
+
+test('paneRegions: split tmux panes are classified apart, each with its own gate', () => {
+  const panes = [{ id: '%1', left: 0, top: 0, width: 20, height: 4 }, { id: '%2', left: 21, top: 0, width: 19, height: 4 }];
+  const reg = paneRegions(panes, { cols: 40, rows: 5, gateOf: (p) => ({ mono: p.id === '%2', reason: 'full-screen program' }) });
+  assert.deepEqual(reg.map((g) => [g.left, g.width, g.gate.mono]), [[0, 20, false], [21, 19, true]]);
+  assert.equal(paneRegions([panes[0]], { cols: 40, rows: 5, gateOf: () => ({}) }), null, 'one pane: the whole screen');
+  const crop = paneRegions(panes, { cols: 30, rows: 5, gateOf: () => ({}) });
+  assert.equal(crop[0].gate.mono, true, 'a window wider than the screen: monospace');
+  const screen = rows('prose on the left   │htop-ish  10  20\nmore prose here     │row       30  40');
+  const plan = screenPlan(screen, { regions: reg });
+  assert.ok(plan[0].runs.length > 0 && plan[0].runs.every((x) => x.end <= 20), 'only the left pane has prose runs');
+  assert.ok(plan[0].why.includes('gate: full-screen program'));
 });

@@ -7655,7 +7655,8 @@ export class SplitManager {
           this.toggleFind();
           break;
         case 'KeyT':                                   // the prose font: Text Monospace ⇄ Smart (t = text)
-          if (!ev.repeat) this.toggleProseText();
+          // …and with Shift, its debug readout: why each row is drawn as it is.
+          if (!ev.repeat) { if (ev.shiftKey) proseMode.setDebug(!proseMode.debug()); else this.toggleProseText(); }
           break;
         case 'KeyR':                                   // a scrollback reader of the focused view (r = read)
           if (!ev.repeat) this.openReader();           // from a reader: a fresh copy of its pane, in its place

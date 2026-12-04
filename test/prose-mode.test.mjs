@@ -1,7 +1,7 @@
 // The prose font's switch (item 278): prose-mode.js, the Terminal > Text setting and the Tools entry.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createProseMode, urlProse, PROSE_KEY, WEBGL_REASON } from '../resources/js/prose-mode.js';
+import { createProseMode, urlProse, urlDebug, PROSE_KEY, WEBGL_REASON } from '../resources/js/prose-mode.js';
 import { createSettings } from '../resources/js/settings-registry.js';
 import { terminalGroup } from '../resources/js/settings/terminal.js';
 import { toolDef, SURFACES, EXCLUDED } from '../resources/js/settings/tools.js';
@@ -70,4 +70,17 @@ test('the Tools entry toggles through the manager; tray only (the phone gets it 
   assert.match(t.label(deps), /Smart/);
   assert.ok(SURFACES.tray.includes('tools.proseText'));
   assert.ok(!SURFACES.host.includes('tools.proseText') && EXCLUDED.host['tools.proseText']);
+});
+
+test('?prose=debug: Smart for the page with the debug readout; setDebug toggles it and is heard', () => {
+  assert.equal(urlProse('?prose=debug'), 'smart');
+  assert.equal(urlDebug('?prose=debug'), true);
+  assert.equal(urlDebug('?prose=1'), false);
+  const pm = createProseMode({ storage: fakeStorage(), search: '?prose=debug' });
+  assert.equal(pm.get(), 'smart');
+  assert.equal(pm.debug(), true);
+  let heard = 0;
+  pm.subscribe(() => { heard++; });
+  assert.equal(pm.setDebug(false), false);
+  assert.equal(heard, 1);
 });

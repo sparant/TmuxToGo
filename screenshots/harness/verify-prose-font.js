@@ -258,6 +258,117 @@ async function main() {
   s = await waitFor(async () => { const v = await snap(); return v && v.anyLayer > 0 ? v : null; }, 10000);
   check('back on the shell: prose again', !!s);
 
+  // ---- fullscreen Claude (alternate screen + mouse), replayed from a real capture ----
+  // fixtures/claude-fullscreen.raw is Claude Code 2.1.336's own output (tui: fullscreen,
+  // against a local API stub, 110x36), recorded with `script`. A copy of sleep named
+  // `claude` holds the pane afterwards, so tmux and the app key see a program called claude
+  // with the alternate screen and mouse on — the prose-program exception must apply.
+  const claudeShot = async (bin, win) => {
+    fs.writeFileSync(`/tmp/prose-${win}.sh`, `mkdir -p /tmp/fakebin-${win} && cp /bin/sleep /tmp/fakebin-${win}/${bin}\ncat /src/screenshots/harness/fixtures/claude-fullscreen.raw\nexec /tmp/fakebin-${win}/${bin} infinity\n`);
+    T(`new-window -t dev -n ${win} "bash /tmp/prose-${win}.sh"`);
+    T(`select-window -t dev:${win}`);
+    return waitFor(async () => {
+      const v = await snap();
+      const d = await ev(() => window.splitManager.focusedUnit.prose.debugInfo());
+      return v && rowOf(v, /I read the renderer setup/) >= 0 && d?.info?.alt && d?.info?.mouse && d.info.command === bin ? { v, d } : null;
+    }, 15000);
+  };
+  let cl = await claudeShot('claude', 'claude');
+  check('fullscreen Claude replayed: the pane is on the alternate screen with the mouse on, its program is claude',
+    !!cl && cl.d.info.prose === true, JSON.stringify(cl?.d?.info || (await ev(() => window.splitManager.focusedUnit.prose.debugInfo()))?.info));
+  if (cl) {
+    await sleep(500);
+    s = await snap();
+    const d = await ev(() => window.splitManager.focusedUnit.prose.debugInfo());
+    check('…the prose-program exception applies: the layer draws (not gated)', d.state.on && !d.state.mono && s.anyLayer > 0, JSON.stringify(d.state));
+    const ans = rowOf(s, /I read the renderer setup/);
+    const lr = layerRow(ans) || s.layer.find((r) => r.y === ans);
+    check("…Claude's answer is drawn in the friendly font, each run on its column (±1 px)", !!lr && lr.runs.length > 0
+      && lr.runs.every((r) => Math.abs(r.left - r.col * s.cw) <= 1 && /system-ui/.test(r.font)), JSON.stringify(lr?.runs?.slice(0, 3)));
+    const tableRow = rowOf(s, /│\s*prose-layer\.js/);
+    check("…its box-drawn table stays monospace (xterm's glyphs)", tableRow >= 0 && !s.hidden.includes(tableRow), `row ${tableRow} why ${JSON.stringify(d.rows?.[tableRow]?.why)}`);
+    const frame = rowOf(s, /^\s*─{20,}/);
+    check('…its rules stay monospace', frame >= 0 && !s.hidden.includes(frame), `row ${frame}`);
+    const logo = rowOf(s, /Claude Code/);
+    const logoRow = s.layer.find((r) => r.y === logo);
+    check('…its logo row: the text is prose, the logo glyphs monospace at their cells', !!logoRow && logoRow.runs.some((r) => /Claude Code/.test(r.text))
+      && logoRow.cells.length > 0 && logoRow.cells.every((c) => Math.abs(c.left - c.col * s.cw) <= 1), JSON.stringify(logoRow && { runs: logoRow.runs.map((r) => r.text), cells: logoRow.cells.length }));
+    const smartC = await shot('prose-claude-smart');
+    await page.keyboard.press('Control+Alt+Shift+KeyT');
+    await sleep(400);
+    const dbgText = await ev(() => document.querySelector('.wt-prose-debug')?.textContent || '');
+    check('⌃⌥⇧T shows the debug readout: the program, the flags and why per row', /program: claude/.test(dbgText) && /alternate screen yes/.test(dbgText) && /block: table|block: drawing/.test(dbgText), dbgText.slice(0, 200));
+    await shot('prose-claude-debug');
+    await page.keyboard.press('Control+Alt+Shift+KeyT');
+    await page.keyboard.press('Control+Alt+KeyT');
+    await sleep(500);
+    const monoC = await shot('prose-claude-mono');
+    await page.keyboard.press('Control+Alt+KeyT');
+    await sideBySide(ctx, monoC, smartC, 'prose-compare-claude-fullscreen');
+  }
+  // The same screen from a program the server does not know as claude (Claude in a docker
+  // container, before item 279): gated, and the readout says so. (Made before the claude
+  // window goes, so the view moves to it rather than to wherever tmux falls back.)
+  cl = await claudeShot('docker', 'dock');
+  T('kill-window -t dev:claude');
+  if (!cl) console.log('panes:', T('list-panes -a -F "#{session_name}:#{window_name} #{pane_active} #{pane_current_command} alt=#{alternate_on} mouse=#{mouse_any_flag}"'));
+  const dd = await ev(() => window.splitManager.focusedUnit.prose.debugInfo());
+  check('the same fullscreen screen under an unrecognised program (docker): gated monospace, the readout names it',
+    !!cl && dd.state.mono === true && /full-screen program/.test(dd.state.reason) && dd.info.prose === false, JSON.stringify({ state: dd.state, app: dd.info?.app, command: dd.info?.command }));
+  T('kill-window -t dev:dock');
+  T('select-window -t dev:editor');
+  await waitFor(async () => { const v = await snap(); return v && v.anyLayer > 0 ? v : null; }, 10000);
+
+  // ---- a light theme: text stays readable on its cell (minimumContrastRatio) ----
+  // The cream theme's dark default text on an ANSI-0 (black) cell, and an inverse run: xterm
+  // draws both pushed to the theme's contrast ratio; the layer must too.
+  await ev(async () => {
+    const { settings } = await import('/js/settings-registry.js');
+    settings.set('terminal.appearance', 'light');
+    settings.set('terminal.lightTheme', 'cream');
+  });
+  fs.writeFileSync('/tmp/prose-light.txt', `Plain prose with ${E}[40mdark text on a black cell${E}[0m in it, and then ${E}[7man inverse run${E}[0m too.\n`);
+  T("send-keys -t dev:editor 'clear; cat /tmp/prose-light.txt' Enter");
+  await waitFor(async () => { const v = await snap(); return v && rowOf(v, /^Plain prose with/) >= 0 ? v : null; });
+  await sleep(500);
+  const spanColour = (sel, text) => ev(([sel, text]) => {
+    const t = window.splitManager.focusedUnit.terminal;
+    const sp = [...t.element.querySelectorAll(sel)].find((x) => x.children.length === 0 && x.textContent.includes(text));
+    if (!sp) return null;
+    let bgEl = sp; let bg = 'rgba(0, 0, 0, 0)';
+    return { color: getComputedStyle(sp).color, bg };
+  }, [sel, text]);
+  const xtermDark = await (async () => { await ev(() => window.splitManager.setProseText('mono')); await sleep(400); return spanColour('.xterm-rows span', 'dark text on a black'); })();
+  const xtermInv = await spanColour('.xterm-rows span', 'an inverse run');
+  await shot('prose-light-mono');
+  await ev(() => window.splitManager.setProseText('smart'));
+  await waitFor(async () => { const v = await snap(); return v && v.anyLayer > 0 ? v : null; });
+  await sleep(300);
+  const layerDark = await spanColour('.wt-prose-run span', 'dark text on a black');
+  const layerInv = await spanColour('.wt-prose-run span', 'an inverse run');
+  const minRatio = await ev(() => window.splitManager.focusedUnit.terminal.options.minimumContrastRatio);
+  const ratioOf = await ev(([a, b]) => import('/js/prose-color.js').then((m) => m.contrast(m.parseColor(a), m.parseColor(b))), [layerDark?.color || '', '#000000']);
+  const near = (a, b, d = 48) => { const p = (c) => (c || '').match(/\d+/g)?.slice(0, 3).map(Number) || []; const x = p(a), y = p(b); return x.length === 3 && y.length === 3 && x.every((v, i) => Math.abs(v - y[i]) <= d); };
+  check(`light theme: dark text on a black cell reaches the theme's contrast (${minRatio}) in the layer`, minRatio > 1 && ratioOf >= minRatio, `layer ${layerDark?.color} ratio ${ratioOf?.toFixed?.(2)}`);
+  check("…and matches xterm's own drawn colour", near(layerDark?.color, xtermDark?.color), `layer ${layerDark?.color} xterm ${xtermDark?.color}`);
+  check("…an inverse run's text matches xterm's too", near(layerInv?.color, xtermInv?.color), `layer ${layerInv?.color} xterm ${xtermInv?.color}`);
+  const starts = await ev(() => {
+    const t = window.splitManager.focusedUnit.terminal;
+    const cw = t._core._renderService.dimensions.css.cell.width;
+    const sc = t.element.querySelector('.xterm-screen').getBoundingClientRect();
+    return [...t.element.querySelectorAll('.wt-prose-run')].filter((r) => /^(dark text|an inverse)/.test(r.textContent))
+      .map((r) => ({ text: r.textContent.slice(0, 12), col: Number(r.dataset.col), off: r.getBoundingClientRect().left - sc.left - Number(r.dataset.col) * cw }));
+  });
+  const lineText = (await snap()).lines.find((l) => l.startsWith('Plain prose with')) || '';
+  check('text on its own background (ANSI-0 cell, inverse) starts on its first cell, with its box',
+    starts.length === 2 && starts.every((x) => Math.abs(x.off) <= 1 && lineText.slice(x.col).startsWith(x.text)), JSON.stringify(starts));
+  await shot('prose-light-smart');
+  await ev(async () => {
+    const { settings } = await import('/js/settings-registry.js');
+    settings.set('terminal.appearance', 'system');
+  });
+  paintSample();
+
   // ---- Off from the Tools tray: nothing left ----
   await page.evaluate(() => { const tb = document.querySelector('webtmux-toolbar'); tb.toolsOpen = true; });
   await sleep(300);
@@ -308,7 +419,7 @@ async function main() {
   await ev(() => window.splitManager.setProseText('mono'));
 
   await browser.close();
-  console.log(`\nscreenshots: ${OUT}/prose-compare-inline.png ${OUT}/prose-compare-alt.png`);
+  console.log(`\nscreenshots: ${OUT}/prose-compare-inline.png ${OUT}/prose-compare-alt.png ${OUT}/prose-compare-claude-fullscreen.png ${OUT}/prose-claude-debug.png`);
   console.log(failed ? `\n${failed} FAILED` : '\nALL PASS');
   process.exit(failed ? 1 : 0);
 }

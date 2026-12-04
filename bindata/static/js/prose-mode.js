@@ -5,7 +5,7 @@
 // Phase 1 (desktop prototype) keeps the choice in this browser's localStorage; the
 // view profile's look section is phase 4's (the phone), with the app's profile.
 //
-// `?prose=1` / `?prose=0` in the page URL overrides the stored choice for the life of
+// `?prose=1` / `?prose=0` (and `?prose=debug`: Smart plus the debug readout) in the page URL overrides the stored choice for the life of
 // the page (a quick trial); choosing in the settings, the Tools tray or the chord ends
 // the override and stores the choice.
 //
@@ -22,14 +22,21 @@ const local = () => { try { return globalThis.localStorage ?? null; } catch (e) 
 export function urlProse(search) {
   try {
     const v = new URLSearchParams(search ?? globalThis.location?.search ?? '').get('prose');
-    if (v === '1' || v === 'smart') return 'smart';
+    if (v === '1' || v === 'smart' || v === 'debug') return 'smart';
     if (v === '0' || v === 'mono') return 'mono';
   } catch (e) { /* no URL: no flag */ }
   return null;
 }
 
+// ?prose=debug: Smart for the page, with the debug readout on (why each row is drawn as
+// it is: the gate, the block reason, the cursor, the selection; the pane's program).
+export function urlDebug(search) {
+  try { return new URLSearchParams(search ?? globalThis.location?.search ?? '').get('prose') === 'debug'; } catch (e) { return false; }
+}
+
 export function createProseMode({ storage = local, search } = {}) {
   let override = urlProse(search);
+  let debug = urlDebug(search);
   const subs = new Set();
   const store = () => (typeof storage === 'function' ? storage() : storage);
   const stored = () => {
@@ -49,6 +56,12 @@ export function createProseMode({ storage = local, search } = {}) {
       return true;
     },
     toggle() { return api.set(api.get() === 'smart' ? 'mono' : 'smart'); },
+    debug() { return debug; },
+    setDebug(on) {
+      debug = !!on;
+      for (const f of subs) { try { f(api.get()); } catch (e) { /* one listener must not stop the rest */ } }
+      return debug;
+    },
     subscribe(f) { subs.add(f); return () => subs.delete(f); },
   };
   return api;

@@ -13,17 +13,23 @@
 // time; the run holding the cursor is drawn per cell too (the cursor's own cell is left
 // to xterm, so the cursor block shows its character as always).
 //
-// Phase 1 rules (the plan's phases): the whole screen is monospace in copy mode, for a
-// full-screen or mouse-taking program that is not a prose program, and with split tmux
-// panes; rows inside an active selection are monospace (word-snapping selection is
-// phase 2). Only with xterm's DOM renderer: the WebGL renderer has no row elements.
+// Phase 1 rules (the plan's phases): the screen is monospace in copy mode and for a
+// full-screen or mouse-taking program that is not a prose program — judged per tmux pane
+// from the server's pane flags, never from xterm's own modes (those are tmux's client's);
+// split tmux panes are classified apart. Drawing glyphs (box, blocks, braille, Nerd Font
+// icons) are always drawn monospace at their cells. Rows inside an active selection are
+// monospace (word-snapping selection is phase 2). Only with xterm's DOM renderer: the
+// WebGL renderer has no row elements. Text keeps xterm's minimum contrast against its cell
+// (prose-color.js). The debug readout (?prose=debug, ⌃⌥⇧T) shows why each row is drawn
+// as it is.
 //
 // Redraws: synchronously in xterm's onRender (xterm batches its own renders into one per
 // frame, so the layer and xterm's transparent rows change in the same frame), and once
 // per animation frame for anything else (the switch, a selection, a layout push). The
 // whole screen is re-read and re-classified (a block's class depends on its neighbours),
 // but a row's DOM is rebuilt only when what it shows changed.
-import { classifyRows, splitRuns, fitRun, cursorRun, screenGate } from './prose-classify.js';
+import { screenPlan, fitRun, isDrawing } from './prose-classify.js';
+import { ensureContrast } from './prose-color.js';
 
 export const PROSE_FONT = 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
 const HIDE = 'wt-prose-hide';
@@ -57,13 +63,14 @@ function ensureStyle() {
 }
 
 export class ProseLayer {
-  // opts.mode: a prose-mode.js object (get/subscribe); opts.gate() → the screen-wide gate
-  // inputs ({ copyMode, altScreen, mouse, multiPane, app, command }); opts.webgl() → true
-  // while the WebGL renderer is (or is about to be) in use.
-  constructor(terminal, { mode, gate = () => ({}), webgl = () => false } = {}) {
+  // opts.mode: a prose-mode.js object (get/subscribe/debug); opts.plan() → { regions, info }:
+  // the screen's regions (one, or one per tmux pane) each with its gate
+  // (prose-classify.js screenGate / paneRegions), and what the debug readout shows;
+  // opts.webgl() → true while the WebGL renderer is (or is about to be) in use.
+  constructor(terminal, { mode, plan = () => ({}), webgl = () => false } = {}) {
     this._term = terminal;
     this._mode = mode;
-    this._gate = gate;
+    this._plan = plan;
     this._webgl = webgl;
     this._rows = [];       // per screen row: { key, el } or undefined
     this._hidden = new Set();
@@ -113,6 +120,8 @@ export class ProseLayer {
 
   // Remove every drawn row and give xterm its glyphs back.
   _clear(reason) {
+    this._dbg?.remove();
+    this._dbg = null;
     this._root?.remove();
     this._root = null;
     this._rows = [];
@@ -173,30 +182,49 @@ export class ProseLayer {
     const inv = c.isInverse();
     const fgMode = inv ? (c.isBgDefault() ? 'd' : c.isBgRGB() ? 'r' : 'p') : (c.isFgDefault() ? 'd' : c.isFgRGB() ? 'r' : 'p');
     const fgVal = inv ? (c.isBgDefault() ? 0 : c.getBgColor()) : (c.isFgDefault() ? 0 : c.getFgColor());
-    return `${inv ? 1 : 0}${fgMode}${fgVal}.${c.isBold() ? 1 : 0}${c.isItalic() ? 1 : 0}${c.isUnderline() ? 1 : 0}${c.isDim() ? 1 : 0}${c.isInvisible() ? 1 : 0}${c.isStrikethrough?.() ? 1 : 0}`;
+    // The cell's background as drawn (inverse swaps), so the text can be kept readable on it.
+    const bgMode = inv ? (c.isFgDefault() ? 'd' : c.isFgRGB() ? 'r' : 'p') : (c.isBgDefault() ? 'd' : c.isBgRGB() ? 'r' : 'p');
+    const bgVal = inv ? (c.isFgDefault() ? 0 : c.getFgColor()) : (c.isBgDefault() ? 0 : c.getBgColor());
+    return `${inv ? 1 : 0}${fgMode}${fgVal}:${bgMode}${bgVal}.${c.isBold() ? 1 : 0}${c.isItalic() ? 1 : 0}${c.isUnderline() ? 1 : 0}${c.isDim() ? 1 : 0}${c.isInvisible() ? 1 : 0}${c.isStrikethrough?.() ? 1 : 0}`;
   }
 
   _css(key, pal) {
-    const m = /^([01])([drp])(\d+)\.([01])([01])([01])([01])([01])([01])$/.exec(key);
+    const m = /^([01])([drp])(\d+):([drp])(\d+)\.([01])([01])([01])([01])([01])([01])$/.exec(key);
     if (!m) return { color: pal.fg };
-    const [, inv, mode, val, bold, italic, under, dim, invis, strike] = m;
+    const [, inv, mode, val, bmode, bval, bold, italic, under, dim, invis, strike] = m;
     let n = Number(val);
     let color;
-    if (mode === 'd') color = inv === '1' ? pal.bg : pal.fg;
+    const minC = this._term.options.minimumContrastRatio || 1;
+    // Inverse on the default colours, as xterm 6's DOM renderer does it: the default
+    // foreground is first tried against the (foreground-coloured) cell; with a contrast floor
+    // that pushes it (a light theme: the text comes out grey), that is the colour; without
+    // one, the text is the background colour.
+    if (mode === 'd' && inv === '1') {
+      const adj = ensureContrast(pal.fg, pal.fg, minC);
+      color = adj !== pal.fg ? adj : pal.bg;
+    } else if (mode === 'd') color = pal.fg;
     else if (mode === 'r') color = `#${n.toString(16).padStart(6, '0')}`;
     else {
       if (bold === '1' && n < 8 && inv !== '1' && this._term.options.drawBoldTextInBrightColors !== false) n += 8;
       color = pal.ansi[n] || pal.fg;
     }
+    const b = Number(bval);
+    const bg = bmode === 'd' ? (inv === '1' ? pal.fg : pal.bg)
+      : bmode === 'r' ? `#${b.toString(16).padStart(6, '0')}` : (pal.ansi[b] || pal.bg);
+    // xterm pushes text to a readable contrast against its cell (minimumContrastRatio, e.g. a
+    // light theme's dark default text on a black cell): the same here, or such text vanishes.
+    color = ensureContrast(color, bg, minC);
     return { color, bold: bold === '1', italic: italic === '1', under: under === '1', dim: dim === '1', invis: invis === '1', strike: strike === '1' };
   }
 
   _paint() {
     const off = this._offReason();
-    if (off) { if (this.state.on || this._hidden.size || this._root) this._clear(off); else this.state = { on: false, reason: off }; return; }
+    if (off) {
+      if (this.state.on || this._hidden.size || this._root) this._clear(off); else this.state = { on: false, reason: off };
+      this._debug(null);
+      return;
+    }
     const term = this._term;
-    const g = screenGate(this._gate() || {});
-    if (g.mono) { this._clear(g.reason); this.state = { on: true, reason: g.reason, mono: true }; return; }
     const screen = term.element?.querySelector('.xterm-screen');
     const rowEls = this._rowEls();
     if (!screen || !rowEls || !term.cols || !term.rows) return;
@@ -204,6 +232,14 @@ export class ProseLayer {
     const cw = dims?.width || screen.offsetWidth / term.cols;
     const ch = dims?.height || screen.offsetHeight / term.rows;
     if (!cw || !ch) return;
+    const { regions = null, info = {} } = this._plan() || {};
+    if (regions && regions.every((g) => g.gate?.mono)) {
+      this._clear(regions[0].gate.reason);
+      this.state = { on: true, reason: regions[0].gate.reason, mono: true };
+      this._lastPlan = { info, regions, rows: [] };
+      this._debug(screen, ch);
+      return;
+    }
     const root = this._ensureRoot(screen);
     const pal = this._colors();
     const o = term.options;
@@ -227,23 +263,23 @@ export class ProseLayer {
       }
       cells.push(rc); attrs.push(ra); wide.push(w);
     }
-    const { kinds } = classifyRows(cells, { wide });
-
     // Rows inside an active selection stay monospace (phase 1).
-    let selFrom = -1; let selTo = -2;
+    let selection = null;
     const sel = term.hasSelection?.() ? term.getSelectionPosition?.() : null;
     if (sel) {
-      selFrom = Math.min(sel.start.y, sel.end.y) - buf.viewportY - 1;
-      selTo = Math.max(sel.start.y, sel.end.y) - buf.viewportY + 1;
+      selection = [Math.min(sel.start.y, sel.end.y) - buf.viewportY - 1, Math.max(sel.start.y, sel.end.y) - buf.viewportY + 1];
     }
     const cursorHidden = !!term._core?.coreService?.isCursorHidden;
-    const curY = cursorHidden ? -1 : buf.cursorY + buf.baseY - buf.viewportY;
+    const cursor = cursorHidden ? null : { x: buf.cursorX, y: buf.cursorY + buf.baseY - buf.viewportY };
+    const plan = screenPlan(cells, { wide, regions, cursor, selection });
+    this._lastPlan = { info, regions, rows: plan.map((p) => ({ runs: p.runs.map((r) => ({ start: r.start, end: r.end, mono: r.mono || '' })), why: p.why })) };
 
     for (let y = term.rows; y < this._rows.length; y++) this._rows[y]?.el.remove();
     this._rows.length = Math.min(this._rows.length, term.rows);
     let proseRows = 0;
     for (let y = 0; y < term.rows; y++) {
-      const prose = kinds[y] === 'prose' && !(y >= selFrom && y <= selTo);
+      const runs = plan[y].runs;
+      const prose = runs.some((r) => !r.mono);
       const rowEl = rowEls[y];
       if (!prose) {
         if (this._hidden.has(y)) { rowEl?.classList.remove(HIDE); this._hidden.delete(y); }
@@ -251,8 +287,8 @@ export class ProseLayer {
         continue;
       }
       proseRows++;
-      const cx = y === curY ? buf.cursorX : -1;
-      const key = cells[y].join('') + '\u0001' + attrs[y].join('|') + '\u0001' + cx + geo;
+      const cx = cursor && cursor.y === y ? cursor.x : -1;
+      const key = cells[y].join('') + '\u0001' + attrs[y].join('|') + '\u0001' + cx + '\u0001' + runs.map((r) => `${r.start}-${r.end}${r.mono || ''}`).join(',') + geo;
       if (rowEl && !rowEl.classList.contains(HIDE)) rowEl.classList.add(HIDE);
       this._hidden.add(y);
       const rec = this._rows[y];
@@ -261,60 +297,114 @@ export class ProseLayer {
       el.className = 'wt-prose-row';
       el.dataset.row = String(y);
       el.style.cssText = `position:absolute;left:0;right:0;top:${y * ch}px;height:${ch}px;line-height:${ch}px;font-size:${size}px;`;
-      el.replaceChildren(...this._drawRow(cells[y], attrs[y], cx, cw, pal));
+      el.replaceChildren(...this._drawRow(cells[y], attrs[y], runs, cx, cw, pal));
       if (!rec) root.appendChild(el);
       this._rows[y] = { key, el };
     }
     this.state = { on: true, reason: '', mono: false, proseRows };
+    this._debug(screen, ch);
   }
 
-  // A prose row's elements: one per anchored run (prose), or one per cell (monospace runs).
-  _drawRow(cells, attrs, cx, cw, pal) {
+  // What the debug readout shows (and a driver reads): the pane's program and flags, and
+  // per row why it is drawn as it is.
+  debugInfo() { return { state: this.state, ...(this._lastPlan || {}) }; }
+
+  // The debug readout (prose-mode debug: ?prose=debug or ⌃⌥⇧T): a panel at the top right
+  // with the gate's inputs, and a label at the right end of every row.
+  _debug(screen, ch) {
+    const on = !!this._mode?.debug?.() && screen;
+    if (!on) { this._dbg?.remove(); this._dbg = null; return; }
+    if (!this._dbg || this._dbg.parentNode !== screen) {
+      this._dbg?.remove();
+      this._dbg = document.createElement('div');
+      this._dbg.className = 'wt-prose-debug';
+      this._dbg.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:7;overflow:hidden;font:11px/1.25 ui-monospace,monospace;';
+      screen.appendChild(this._dbg);
+    }
+    const p = this._lastPlan || {};
+    const i = p.info || {};
+    const yes = (v) => (v ? 'yes' : 'no');
+    const head = [
+      `Text: ${this._mode.get()}${this.state.reason ? ` — ${this.state.reason}` : ''}`,
+      `program: ${i.app || '—'} (app key${i.appSource ? ` via ${i.appSource}` : ''}) · command: ${i.command || '—'} → ${i.prose ? 'prose program' : 'not a prose program'}`,
+      `pane ${i.pane || '—'}: alternate screen ${yes(i.alt)} · mouse ${yes(i.mouse)} · copy mode ${yes(i.copy)} · panes ${i.panes ?? '—'}${i.layout ? '' : ' · no tmux layout yet'}`,
+    ];
+    const box = document.createElement('div');
+    box.style.cssText = 'position:absolute;top:0;right:0;max-width:70%;background:rgba(20,20,40,.88);color:#ffd27a;padding:3px 6px;white-space:pre-wrap;border-bottom-left-radius:4px;';
+    box.textContent = head.join('\n');
+    const labels = (p.rows || []).map((r, y) => {
+      const t = r.runs.some((x) => !x.mono)
+        ? `prose ${r.runs.filter((x) => !x.mono).length}${r.why.length ? ' · ' + r.why.join(', ') : ''}`
+        : (r.why.join(', ') || 'blank');
+      const d = document.createElement('div');
+      d.style.cssText = `position:absolute;right:0;top:${y * ch}px;height:${ch}px;line-height:${ch}px;padding:0 4px;`
+        + `background:rgba(0,0,0,.6);color:${t.startsWith('prose') ? '#8fe08f' : '#ff9a9a'};`;
+      d.textContent = `${y} ${t}`;
+      return d;
+    });
+    this._dbg.replaceChildren(...labels, box);
+  }
+
+  // A prose row's elements: one per prose run that fits, and one per cell for everything
+  // else on the row (drawing glyphs, monospace runs, the cursor run, other panes).
+  _drawRow(cells, attrs, runs, cx, cw, pal) {
     const o = this._term.options;
     const out = [];
-    const runs = splitRuns(cells);
-    const ci = cursorRun(runs, cx);
-    runs.forEach((r, i) => {
-      // Style segments of the run.
+    const proseCell = new Uint8Array(cells.length);
+    const fontOf = (css, family) => `${css.italic ? 'italic ' : ''}${css.bold ? boldWeight(o.fontWeightBold) : (o.fontWeight || 'normal')} ${o.fontSize}px ${family}`;
+    // A run is cut where the cell background changes (a highlighted word, an inverse run):
+    // xterm draws backgrounds on cells, so text on a background starts on its first cell.
+    // (The inverse flag is part of it: an inverse cell on default colours keys 'd' too.)
+    const bgKey = (a) => (a ? a[0] + a.slice(a.indexOf(':') + 1, a.indexOf('.')) : '');
+    const pieces = [];
+    for (const r of runs) {
+      if (r.mono) continue;
+      let from = r.start;
+      for (let x = r.start + 1; x < r.end; x++) {
+        if (bgKey(attrs[x]) !== bgKey(attrs[x - 1])) {
+          let e = x; while (e > from && cells[e - 1] === ' ') e--;
+          if (e > from) pieces.push({ start: from, end: e });
+          from = x;
+        }
+      }
+      pieces.push({ start: from, end: r.end });
+    }
+    for (const r of pieces) {
       const segs = [];
       for (let x = r.start; x < r.end; x++) {
         const a = attrs[x];
+        const t = isDrawing(cells[x]) ? ' ' : cells[x];
         const last = segs[segs.length - 1];
-        if (last && last.a === a) last.t += cells[x];
-        else segs.push({ a, t: cells[x] });
+        if (last && last.a === a) last.t += t;
+        else segs.push({ a, t });
       }
-      const styled = segs.map((s) => ({ ...s, css: this._css(s.a, pal) }));
-      const fontOf = (css, family) => `${css.italic ? 'italic ' : ''}${css.bold ? boldWeight(o.fontWeightBold) : (o.fontWeight || 'normal')} ${o.fontSize}px ${family}`;
-      let fit = { mode: 'mono' };
-      if (i !== ci) {
-        let w = 0;
-        for (const s of styled) w += this._measure(s.t, fontOf(s.css, PROSE_FONT));
-        fit = fitRun(w, r.end - r.start, cw);
-      }
-      if (fit.mode === 'prose') {
-        const run = document.createElement('span');
-        run.className = 'wt-prose-run';
-        run.dataset.col = String(r.start);
-        run.dataset.cells = String(r.end - r.start);
-        run.style.cssText = `position:absolute;top:0;left:${r.start * cw}px;`
-          + (fit.scale < 1 ? `transform:scaleX(${fit.scale.toFixed(4)});transform-origin:0 0;` : '');
-        for (const s of styled) run.appendChild(this._seg(s.t, s.css, null));
-        out.push(run);
-        return;
-      }
-      // Monospace: one span per cell, in the terminal's own font, at its cell.
-      for (let x = r.start; x < r.end; x++) {
-        if (x === cx || cells[x] === ' ') continue;
-        const css = this._css(attrs[x], pal);
-        const sp = this._seg(cells[x], css, o.fontFamily);
-        sp.className = 'wt-prose-cell';
-        sp.dataset.col = String(x);
-        sp.style.position = 'absolute';
-        sp.style.top = '0';
-        sp.style.left = `${x * cw}px`;
-        out.push(sp);
-      }
-    });
+      const styled = segs.map((sg) => ({ ...sg, css: this._css(sg.a, pal) }));
+      let w = 0;
+      for (const sg of styled) w += this._measure(sg.t, fontOf(sg.css, PROSE_FONT));
+      const fit = fitRun(w, r.end - r.start, cw);
+      if (fit.mode !== 'prose') continue;
+      for (let x = r.start; x < r.end; x++) proseCell[x] = 1;
+      const run = document.createElement('span');
+      run.className = 'wt-prose-run';
+      run.dataset.col = String(r.start);
+      run.dataset.cells = String(r.end - r.start);
+      run.style.cssText = `position:absolute;top:0;left:${r.start * cw}px;`
+        + (fit.scale < 1 ? `transform:scaleX(${fit.scale.toFixed(4)});transform-origin:0 0;` : '');
+      for (const sg of styled) run.appendChild(this._seg(sg.t, sg.css, null));
+      out.push(run);
+    }
+    // Everything else, monospace, one cell at a time at its column.
+    for (let x = 0; x < cells.length; x++) {
+      if (proseCell[x] || x === cx || cells[x] === ' ' || cells[x] === '') continue;
+      const css = this._css(attrs[x], pal);
+      const sp = this._seg(cells[x], css, o.fontFamily);
+      sp.className = 'wt-prose-cell';
+      sp.dataset.col = String(x);
+      sp.style.position = 'absolute';
+      sp.style.top = '0';
+      sp.style.left = `${x * cw}px`;
+      out.push(sp);
+    }
     return out;
   }
 

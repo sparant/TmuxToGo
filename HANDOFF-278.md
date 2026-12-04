@@ -3,6 +3,42 @@
 Plan: `/workspace/webtmux-ios/plan-prose-font.md`. Branch `feat/prose-font-278` (from
 integ/wave16-page bcf940e), worktree `/workspace/webtmux-278`. Not merged, not pushed.
 
+## Trial 1 (host, 2026-12-03): "Smart text is leaving Claude UI unchanged" — cause and fix
+
+**Cause: program detection.** The user runs Claude Code's fullscreen renderer (alternate screen +
+mouse) inside docker. The gate correctly read the pane's own flags from the server
+(`activePaneAltScreen`, `activePaneMouse` = tmux's `#{alternate_on}` / `#{mouse_any_flag}`, never
+xterm's client-side modes), found alt+mouse on, and then asked "is this a prose program?" — the
+server's app key for a dockerised Claude is `docker` (or the wrapper's name), and
+`#{pane_current_command}` is `docker`, so the exception never applied and the whole screen was
+gated monospace. Reproduced in the driver: the same real fullscreen-Claude screen under a process
+named `docker` is gated (`gate: full-screen program`, app `docker`), under `claude` it draws prose.
+The user's own trial with the gate removed (trial/prose-no-screen-gate) confirms it. The app key
+itself is fixed in item 279 (pane title / container-aware detection); 278 consumes the app key and
+shows it, with its source when the server sends one, in the debug readout.
+
+Fixed here as well, found on the same real capture:
+- **Frames inside fullscreen Claude.** Drawing glyphs (box, blocks, braille, Nerd Font) are now drawn
+  monospace cell by cell and count as spaces for classification: a frame line alone is a separator,
+  a box's side borders leave the text inside prose, the logo row's text is prose with the logo cells
+  monospace, and a box-drawn table (a bar between pieces of text) stays monospace.
+- **Split tmux panes** are classified per pane (each pane its own region and gate, from the layout's
+  pane rectangles); only a window that does not fit the screen (cropped/panned) is all monospace.
+- **Light themes (trial 2, "nothing over the black background").** The layer now keeps xterm's
+  minimumContrastRatio against each cell's drawn background (`prose-color.js`, ported from trial
+  2ec8947), including xterm 6's rule for inverse on default colours; and a run is cut where the cell
+  background changes, so text on a coloured/inverse background starts on its first cell with its box.
+- **Debug readout**: `?prose=debug` (Smart + readout) or **⌃⌥⇧T**. Top right: `program: <app key>
+  (app key[ via <source>]) · command: <pane_current_command> → prose program / not`, and `pane %N:
+  alternate screen yes/no · mouse yes/no · copy mode yes/no · panes N`. At the end of every row:
+  `prose N` or why not — `gate: full-screen program | program takes the mouse | copy mode`,
+  `block: drawing | table | columns | punct | wide | rule`, `cursor`, `selection`, `blank`.
+  **Please send what it says on the host** for a Claude window that stays monospace.
+
+How the capture was made: Claude Code 2.1.336 with `tui: "fullscreen"` in a temporary
+`CLAUDE_CONFIG_DIR`, `ANTHROPIC_BASE_URL` pointed at a local Messages-API stub with a canned answer,
+recorded with `script` at 110x36 → `screenshots/harness/fixtures/claude-fullscreen.raw`.
+
 ## What works
 
 - **Terminal > Text: Monospace / Smart** (default Monospace). Monospace is exactly the old drawing:
@@ -46,6 +82,7 @@ integ/wave16-page bcf940e), worktree `/workspace/webtmux-278`. Not merged, not p
    - ⋯ tools → **Aa**;
    - 🖱 menu → text: **Smart**;
    - open the page as `http://<host>:8090/?prose=1` (just that page load; `?prose=0` to compare).
+   - `?prose=debug` (or ⌃⌥⇧T) for the readout of why each row is drawn as it is.
 3. Good things to look at: Claude's answers (inline renderer), `git log`, a compiler error, `man ls`
    (alternate screen → stays monospace), `ls -l` (stays monospace), htop (stays monospace).
 
@@ -53,11 +90,11 @@ integ/wave16-page bcf940e), worktree `/workspace/webtmux-278`. Not merged, not p
 
 - Desktop page only; the phone app shows neither the setting nor the tray button (phase 4).
 - The choice is per browser (localStorage), not yet in the view profile.
-- Split tmux panes in one window (tmux's own panes, not webtmux split views) → whole screen
-  monospace, honestly gated (`split tmux panes`): pane borders and per-pane gates are phase-3 work.
+- Split tmux panes: classified per pane, placed from the screen's top-left; with tmux's status line
+  at the TOP the pane rows are off by one (cosmetic). A cropped/panned window is all monospace.
+- Dockerised Claude is gated until item 279's app key lands (the readout shows `program: docker`).
 - Selection is the temporary rule (selected rows monospace); no word snapping, no pointer mapping
   through the layer, no mouse translation for fullscreen Claude (steps 5–6, phase 2).
-- xterm's minimum-contrast adjustment (light themes, 4.5) is not applied to the layer's colours.
 - Inside a prose run, proportional glyphs drift from the cells by design; a click lands on the cell
   under the pointer, not the character drawn there (phase 2).
 - Classification is heuristic; misclassification is cosmetic only (cells and copy unchanged).
@@ -84,6 +121,8 @@ for split tmux panes, the per-program override setting, and moving the choice in
   exclusion with reason), `components/shortcuts-overlay.js`; mirrored to `bindata/static/js`.
 - Go: `pkg/tmux/controller.go`, `types.go`, `events.go` (`#{alternate_on}`), `rows_test.go`.
 - Tests: `test/prose-classify.test.mjs`, `test/prose-mode.test.mjs` (+ updated settings/tools tests).
-- Drivers: `screenshots/harness/verify-prose-font.js` (comparison screenshots in
+- `resources/js/prose-color.js` (contrast), `test/prose-color.test.mjs`.
+- Drivers: `screenshots/harness/verify-prose-font.js` (fullscreen Claude replay, the docker case, the
+  light theme; comparison screenshots in
   `/workspace/webtmux-278/.scratch-prose/`), `verify-desktop-layout.js` (Smart on/off per size;
   `PROSE=1` runs every scenario in Smart).

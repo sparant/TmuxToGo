@@ -51,6 +51,7 @@ const GROUPS = [
       { keys: [...M, '='], desc: 'Bigger text (the =/+ key, no Shift) in every view — fewer columns and rows, so tmux resizes its windows to match. Kept in the view profile, shared by devices on the same profile (also in the 🖱 menu)' },
       { keys: [...M, '−'], desc: 'Smaller text in every view — more columns and rows (the 🖱 menu sets it back to the default)' },
       { keys: [...M, 'T'], desc: 'Text — switch between Monospace and Smart (prose in the system font, monospace where alignment matters: tables, boxes, columns, full-screen programs). Also in the ⋯ tools and the 🖱 menu' },
+      { keys: [...M, '⇧', 'T'], desc: 'Text — show / hide the Smart text debug readout: the pane’s program and flags, and at the end of every row why it is drawn in the system font or in monospace (also ?prose=debug)' },
       { keys: [...M, 'B'], desc: 'Show / hide the build-id chip (top-left)' },
       { keys: [...M, 'K'], desc: 'Show this shortcuts list (k = keys)' },
       { keys: [...M, '?'], desc: 'The help overlay, staying up without holding — arrows and notes on every part of the screen (tap the two keys, Enter or Esc to close it) — tmux ⌃b ?' },
