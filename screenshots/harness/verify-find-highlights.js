@@ -174,6 +174,12 @@ async function main() {
   // A find on a live window searches the screen (item 164): put 30 more on it first.
   tmux('send-keys', '-t', win, 'for i in $(seq 1 30); do echo "more ERR""OR $i wa""rn"; done', 'Enter');
   await waitFor(async () => tmux('capture-pane', '-p', '-t', win).includes('more ERROR 30'));
+  // The find reads the PAGE's screen (xterm's buffer) at the moment the pin is loaded, and a
+  // screen find does not re-read on output. tmux has the lines a few ms before the page has
+  // parsed them, so waiting on tmux alone raced the click: the find read the old screen and
+  // listed its 8 hits (deterministic on some builds, e.g. bf07b5b, by a few ms either way).
+  const onPage = await waitFor(async () => mgr((m) => (m.focusedUnit?.screenText?.() || '').includes('more ERROR 30')), 4000);
+  check('the 30 new lines are on the page\'s screen before the pin is loaded', !!onPage);
   await clickIn('.pin-row .q');   // load "error": 30 on screen
   await sleep(1200);
   const heights = await toolbar((n, rr) => [...rr.querySelectorAll('.find-row')].map((x) => x.getBoundingClientRect().height));
