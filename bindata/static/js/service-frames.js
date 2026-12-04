@@ -194,7 +194,7 @@ export class ServiceFrames {
     close.title = 'Close this tab (the service keeps running)';
     close.setAttribute('aria-label', `Close ${s.name}`);
     close.addEventListener('click', () => this.close(unit));
-    head.append(back, fwd, name, addr, out, close);
+    head.append(back, fwd, name, addr, out, close, msg);
     const frame = doc.createElement('iframe');
     frame.src = openAddress(s);
     frame.title = s.name;
