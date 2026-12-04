@@ -9,7 +9,8 @@
     "unit (false: a raw terminal recording, checked by the driver only), prose (rows with a friendly-font run), mono (rows without one),",
     "runs [row, exact run text, pin, kind?] — pin L (by its start), R (right-anchored), ~ (flows); kind T text (default), D drawing, A art;",
     "columns [edge, col, rows] — edge start: a run starts at col on each row, pinned by its start; end: a run ends at col, right-anchored (drawing/art: pinned either way);",
-    "flows: rows where every run after the first flows; typing [from, to]: the typing block (rule 3) for the cursor."
+    "flows: rows where every run after the first flows; typing [from, to]: the typing block (rule 3) for the cursor;",
+    "marks [row, exact text, role] — Markdown marks (prose-markdown.js) in that row's prose runs: code, tick, bold, star; nomarks: rows with none."
   ],
   "fixtures": [
     {
@@ -138,6 +139,19 @@
       "mono": [],
       "runs": [],
       "columns": []
+    },
+    {
+      "name": "readme-raw",
+      "file": "readme-raw.txt",
+      "origin": "Item 278 step 6 (Markdown marks, user 2026-12-03: only `code` and **bold**, markers dimmed, its own switch): a README.md as `cat` shows it — code spans, bold, and the false positives the rule must leave alone (2**8, *.md globs, a spaced backtick pair, a fence).",
+      "width": 110,
+      "cursor": null,
+      "prose": [0, 2, 4, 6, 7, 9, 10, 12, 14, 17],
+      "mono": [13, 16],
+      "runs": [[7, "**Note:** the server reads `~/.tmux.conf` like any other tmux client.", "L"]],
+      "columns": [],
+      "marks": [[2, "tmux", "bold"], [6, "go build ./...", "code"], [6, "./webtmux --port 8090", "code"], [7, "Note:", "bold"], [7, "~/.tmux.conf", "code"], [9, "prefix [", "code"], [9, "q", "code"], [14, "--port", "code"]],
+      "nomarks": [0, 4, 10, 12, 17, 18]
     }
   ]
 }

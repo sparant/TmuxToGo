@@ -45,10 +45,22 @@ export function urlGate(search) {
   } catch (e) { return null; }
 }
 
+// Markdown marks (Terminal > Markdown marks; prose-markdown.js): code spans monospace with a
+// tint, **bold** bold, inside prose runs. Its own switch, ON by default; no effect in Monospace.
+// `?prose-md=1` / `?prose-md=0` for the page; setMd() stores it. Never touches the Text choice.
+export const PROSE_MD_KEY = 'webtmux-prose-md';
+export function urlMd(search) {
+  try {
+    const v = new URLSearchParams(search ?? globalThis.location?.search ?? '').get('prose-md');
+    return v === '1' ? true : v === '0' ? false : null;
+  } catch (e) { return null; }
+}
+
 export function createProseMode({ storage = local, search } = {}) {
   let override = urlProse(search);
   let debug = urlDebug(search);
   let gateOverride = urlGate(search);
+  let mdOverride = urlMd(search);
   const subs = new Set();
   const store = () => (typeof storage === 'function' ? storage() : storage);
   const stored = () => {
@@ -77,6 +89,16 @@ export function createProseMode({ storage = local, search } = {}) {
       try { if (on) store()?.setItem(PROSE_GATE_KEY, '1'); else store()?.removeItem(PROSE_GATE_KEY); } catch (e) { gateOverride = !!on; }
       for (const f of subs) { try { f(api.get()); } catch (e) { /* one listener must not stop the rest */ } }
       return api.gate();
+    },
+    md() {
+      if (mdOverride !== null) return mdOverride;
+      try { return store()?.getItem(PROSE_MD_KEY) !== '0'; } catch (e) { return true; }
+    },
+    setMd(on) {
+      mdOverride = null;
+      try { if (on) store()?.removeItem(PROSE_MD_KEY); else store()?.setItem(PROSE_MD_KEY, '0'); } catch (e) { mdOverride = !!on; }
+      for (const f of subs) { try { f(api.get()); } catch (e) { /* one listener must not stop the rest */ } }
+      return api.md();
     },
     debug() { return debug; },
     setDebug(on) {

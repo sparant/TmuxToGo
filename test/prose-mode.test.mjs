@@ -1,7 +1,7 @@
 // The prose font's switch (item 278): prose-mode.js, the Terminal > Text setting and the Tools entry.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createProseMode, urlProse, urlDebug, urlGate, PROSE_KEY, PROSE_GATE_KEY, WEBGL_REASON } from '../resources/js/prose-mode.js';
+import { createProseMode, urlProse, urlDebug, urlGate, urlMd, PROSE_KEY, PROSE_GATE_KEY, PROSE_MD_KEY, WEBGL_REASON } from '../resources/js/prose-mode.js';
 import { createSettings } from '../resources/js/settings-registry.js';
 import { terminalGroup } from '../resources/js/settings/terminal.js';
 import { toolDef, SURFACES, EXCLUDED } from '../resources/js/settings/tools.js';
@@ -95,4 +95,42 @@ test('the screen-wide gate is off by default; ?prose-gate=1/0 and setGate switch
   assert.equal(urlGate('?prose-gate=1'), true);
   assert.equal(urlGate('?prose-gate=0'), false);
   assert.equal(createProseMode({ storage: st, search: '?prose-gate=0' }).gate(), false, 'the URL wins for the page');
+});
+
+test('Markdown marks: its own switch, on by default, ?prose-md=0/1; never touches Smart', () => {
+  assert.deepEqual([urlMd('?prose-md=0'), urlMd('?prose-md=1'), urlMd('')], [false, true, null]);
+  const st = fakeStorage({ [PROSE_KEY]: 'smart' });
+  const pm = createProseMode({ storage: st, search: '' });
+  assert.equal(pm.md(), true, 'on by default');
+  let heard = 0;
+  pm.subscribe(() => { heard++; });
+  assert.equal(pm.setMd(false), false);
+  assert.equal(st.m.get(PROSE_MD_KEY), '0');
+  assert.equal(pm.get(), 'smart', 'Smart untouched');
+  assert.equal(st.m.get(PROSE_KEY), 'smart');
+  assert.equal(pm.setMd(true), true);
+  assert.equal(st.m.has(PROSE_MD_KEY), false, 'on stores nothing');
+  assert.equal(heard, 2, 'the layer hears each change');
+  pm.set('mono');
+  assert.equal(pm.md(), true, 'Text does not touch it either');
+  const flag = createProseMode({ storage: fakeStorage(), search: '?prose-md=0' });
+  assert.equal(flag.md(), false);
+  flag.setMd(true);
+  assert.equal(flag.md(), true, 'choosing ends the override');
+});
+
+test('Terminal > Markdown marks: a toggle; applies only with Smart (and not with WebGL)', () => {
+  const pm = createProseMode({ storage: fakeStorage(), search: '' });
+  const group = (win) => ({ ...terminalGroup, entries: () => terminalGroup.entries({ storage: fakeStorage(), win, proseMode: pm }) });
+  const s = createSettings({ groups: [group({})], deps: { stateStore: fakeStore() } });
+  const entry = () => s.snapshot().entries.find((e) => e.id === 'terminal.proseMarks');
+  assert.equal(s.get('terminal.proseMarks'), true);
+  assert.equal(entry().applies, false, 'Monospace: no effect');
+  pm.set('smart');
+  assert.notEqual(entry().applies, false);
+  assert.equal(s.set('terminal.proseMarks', false), true);
+  assert.equal(pm.md(), false);
+  assert.equal(pm.get(), 'smart', 'turning it off leaves Smart on');
+  const gl = createSettings({ groups: [group({ webtmux_webgl: true })], deps: { stateStore: fakeStore() } });
+  assert.equal(gl.snapshot().entries.find((e) => e.id === 'terminal.proseMarks').applies, false);
 });

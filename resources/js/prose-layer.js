@@ -37,6 +37,7 @@
 // but a row's DOM is rebuilt only when what it shows changed.
 import { screenPlan, fitRun, isDrawing, RECT_REASON } from './prose-classify.js';
 import { cellKnots, cellXAt, drawnXAt, MOUSE_EVENTS } from './prose-mouse.js';
+import { markdownRoles } from './prose-markdown.js';
 
 export const PROSE_FONT = 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
 const HIDE = 'wt-prose-hide';
@@ -351,7 +352,8 @@ export class ProseLayer {
     const o = term.options;
     const size = o.fontSize;
     this._geo = { cw, ch };
-    const geo = `@${cw.toFixed(3)}x${ch.toFixed(3)}/${size}/${o.fontFamily}/${o.fontWeight}/${gen}`;
+    this._md = this._mode?.md?.() !== false;
+    const geo = `@${cw.toFixed(3)}x${ch.toFixed(3)}/${size}/${o.fontFamily}/${o.fontWeight}/${gen}/md${this._md ? 1 : 0}`;
 
     // Read the screen.
     const buf = term.buffer.active;
@@ -722,6 +724,9 @@ export class ProseLayer {
     // the cell background changes.)
     for (const r of chains) {
       // Monospace characters in a chain (drawing, art) are drawn in the terminal's font.
+      // Markdown marks (prose-markdown.js, its own switch): a code span's text monospace on a
+      // tint, bold text bold, the markers dimmed.
+      const md = this._md ? markdownRoles(cells.slice(r.start, r.end), r.start > 0 ? cells[r.start - 1] : '') : null;
       const segs = [];
       for (let x = r.start; x < r.end; x++) {
         const a = attrs[x];
@@ -729,11 +734,18 @@ export class ProseLayer {
         const c = styles[x]?.color || null;
         const u = styles[x]?.under || '';
         const t = cells[x];
-        const d = t !== ' ' && (monoCell[x] === 1 || isDrawing(t));
+        const m = md ? md[x - r.start] : '';
+        const d = m === 'code' || (t !== ' ' && (monoCell[x] === 1 || isDrawing(t)));
         const last = segs[segs.length - 1];
-        if (last && last.a === a && last.c === c && last.d === d && last.u === u) { last.t += t; last.cs.push(t); } else segs.push({ a, c, t, d, u, cs: [t] });
+        if (last && last.a === a && last.c === c && last.d === d && last.u === u && last.m === m) { last.t += t; last.cs.push(t); } else segs.push({ a, c, t, d, u, m, cs: [t] });
       }
-      const styled = segs.map((sg) => { const css = this._css(sg.a, sg.c); if (sg.u) { css.under = true; css.underStyle = sg.u; } return { ...sg, css }; });
+      const styled = segs.map((sg) => {
+        const css = this._css(sg.a, sg.c);
+        if (sg.u) { css.under = true; css.underStyle = sg.u; }
+        if (sg.m === 'bold') css.bold = true;
+        if (sg.m) css.mark = sg.m;
+        return { ...sg, css };
+      });
       let w = 0;
       for (const sg of styled) w += this._measure(sg.t, fontOf(sg.css, sg.d ? o.fontFamily : PROSE_FONT));
       // Too wide for its cells (from where it is drawn to its last cell): monospace instead.
@@ -759,6 +771,7 @@ export class ProseLayer {
       const map = [];
       for (const sg of styled) {
         const sp = this._seg(sg.t, sg.css, sg.d ? o.fontFamily : null);
+        if (sg.m) sp.dataset.mark = sg.m;
         run.appendChild(sp);
         let off = 0;
         for (const c of sg.cs) {
@@ -799,6 +812,9 @@ export class ProseLayer {
     if (deco) st += `text-decoration:${deco};`;
     // A link's or a styled underline's look as xterm drew it (an OSC 8 link dashed, hovered solid).
     if (css.under && css.underStyle) st += `text-decoration-style:${css.underStyle};`;
+    // Markdown marks: markers dimmed; a code span on a faint tint of its own colour.
+    if (css.mark === 'tick' || css.mark === 'star') st += 'opacity:0.5;';
+    if (css.mark === 'code') st += 'background-color:color-mix(in srgb, currentColor 14%, transparent);border-radius:2px;';
     s.style.cssText = st;
     return s;
   }

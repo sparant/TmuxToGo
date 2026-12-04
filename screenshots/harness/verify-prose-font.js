@@ -21,6 +21,8 @@
 //  - the alternate screen (a full-screen program) is all monospace;
 //  - the Tools tray button turns it Off at once: no layer rows and no hidden rows left;
 //  - ?prose=1 / ?prose=0 switch it for the page; with WebGL on the setting is off and says why.
+//  - Markdown marks: code spans monospace on a tint, **bold** bold, markers dimmed; Off (its own
+//    setting, ?prose-md=0) removes them and leaves Smart on; copy text identical on and off;
 //  - every fixture in test/fixtures/prose-fixtures.json (each user example) at the user's width:
 //    runs on their anchors, cells on their cells, the manifest's expectations; gallery in
 //    .scratch-prose/gallery/ (index.html).
@@ -381,6 +383,58 @@ async function tableSection(ctx) {
   const rule = rowOf(s, /^={20}/);
   check('…its ==== rules are art: monospace (xterm draws them)', rule >= 0 && !s.layer.find((r) => r.y === rule));
   await shot('prose-table-smart');
+}
+
+// Markdown marks (item 278 step 6; test/fixtures/readme-raw.txt): code spans in the terminal font on
+// a tint, **bold** bold, markers dimmed; Terminal > Markdown marks off removes them and leaves Smart
+// on; the false positives stay plain; copying a line gives the same text with the marks on and off.
+async function markdownSection() {
+  T("send-keys -t dev:editor 'clear; cat /src/test/fixtures/readme-raw.txt' Enter");
+  let s = await waitFor(async () => { const v = await snap(); return v && rowOf(v, /^webtmux --port 8090 --enable/) >= 0 && v.anyLayer > 0 ? v : null; });
+  await sleep(500);
+  s = await snap();
+  const yRun = rowOf(s, /^Run `go build/); const yNote = rowOf(s, /^\*\*Note:\*\*/); const yPow = rowOf(s, /^- Powers of two/);
+  const marks = () => ev(([a, b, c]) => {
+    const t = window.splitManager.focusedUnit.terminal;
+    const of = (y) => [...document.querySelectorAll(`.wt-prose-row[data-row="${y}"] [data-mark]`)].map((m) => {
+      const cs = getComputedStyle(m);
+      return { mark: m.dataset.mark, text: m.textContent, font: cs.fontFamily, weight: Number(cs.fontWeight), opacity: cs.opacity, bg: cs.backgroundColor };
+    });
+    return { run: of(a), note: of(b), pow: of(c), termFont: t.options.fontFamily };
+  }, [yRun, yNote, yPow]);
+  const copyLine = (y) => ev((y) => {
+    const t = window.splitManager.focusedUnit.terminal;
+    t.select(0, t.buffer.active.viewportY + y, t.cols);
+    const got = t.getSelection();
+    t.clearSelection();
+    return got;
+  }, y);
+  const on = await marks();
+  const code = on.run.filter((m) => m.mark === 'code');
+  check('Markdown marks (on by default): `code` spans in the terminal font on a tint, their backticks dimmed',
+    yRun >= 0 && code.map((m) => m.text).join('|') === 'go build ./...|./webtmux --port 8090' && code.every((m) => m.font === on.termFont && m.bg !== 'rgba(0, 0, 0, 0)')
+      && on.run.filter((m) => m.mark === 'tick').length === 4 && on.run.filter((m) => m.mark === 'tick').every((m) => m.opacity === '0.5'), JSON.stringify(on.run));
+  const bold = on.note.find((m) => m.mark === 'bold');
+  check('…**bold** drawn bold, its asterisks dimmed', !!bold && bold.text === 'Note:' && bold.weight >= 600 && on.note.filter((m) => m.mark === 'star').length === 2, JSON.stringify(on.note));
+  check('…2**8, a *.md glob and a spaced backtick pair stay plain', yPow >= 0 && on.pow.length === 0, JSON.stringify(on.pow));
+  s = await snap();
+  const lr = s.layer.find((r) => r.y === yRun);
+  check('…the marked line\'s runs stay on their anchors (±1 px)', !!lr && lr.runs.every((r) => anchorOff(r, s.cw) <= 1), lr && lr.runs.map((r) => anchorText(r, s.cw)).join(' '));
+  const copyOn = [await copyLine(yRun), await copyLine(yNote)];
+  await shot('prose-markdown-on');
+  // Off: through the setting; Smart stays on.
+  const setOff = await ev(async () => { const { settings } = await import('/js/settings-registry.js'); return settings.set('terminal.proseMarks', false); });
+  const off = await waitFor(async () => { const m = await marks(); return m.run.length === 0 && m.note.length === 0 ? m : null; }, 3000);
+  s = await snap();
+  check('Terminal > Markdown marks Off: no marks, Smart still on (the rows still drawn by the layer)',
+    setOff === true && !!off && (await ev(() => window.splitManager.proseText())) === 'smart' && s.hidden.includes(yRun), JSON.stringify({ setOff, off, state: s.state }));
+  const copyOff = [await copyLine(yRun), await copyLine(yNote)];
+  check('…copying gives the same text with the marks on and off (the terminal\'s own)', JSON.stringify(copyOn) === JSON.stringify(copyOff) && copyOn[0].trimEnd() === s.lines[yRun].trimEnd(),
+    JSON.stringify({ copyOn, copyOff }));
+  await shot('prose-markdown-off');
+  await ev(async () => { const { settings } = await import('/js/settings-registry.js'); settings.set('terminal.proseMarks', true); });
+  const back = await waitFor(async () => { const m = await marks(); return m.run.length ? m : null; }, 3000);
+  check('…and On again draws them', !!back);
 }
 
 // Every fixture in test/fixtures/prose-fixtures.json (each user example, with its expectations as
@@ -782,6 +836,7 @@ async function main() {
   }
   await tableSection(ctx);
   await manifestSection(ctx);
+  await markdownSection();
   await page.setViewportSize({ width: 1280, height: 800 });
   await sleep(500);
 
@@ -954,6 +1009,15 @@ async function main() {
   paintSample();
   s = await waitFor(async () => { const v = await snap(); return v && v.anyLayer > 0 ? v : null; });
   check('?prose=1 turns Smart on', !!s);
+  await page.goto(URL + '?prose=1&prose-md=0');
+  await waitUnit();
+  check('?prose-md=0 turns Markdown marks off for the page, Smart untouched', (await ev(async () => {
+    const { proseMode } = await import('/js/prose-mode.js');
+    return proseMode.md() === false && window.splitManager.proseText() === 'smart';
+  })) === true);
+  await page.goto(URL + '?prose=1');
+  await waitUnit();
+  paintSample();
 
   // ---- WebGL: the setting is off and says why ----
   const gl = await page.evaluate(async () => {

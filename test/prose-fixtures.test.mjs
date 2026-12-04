@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { toCells, screenPlan, typingBlock } from '../resources/js/prose-classify.js';
+import { markdownSpans } from '../resources/js/prose-markdown.js';
 
 const DIR = fileURLToPath(new URL('./fixtures/', import.meta.url));
 const MANIFEST = 'prose-fixtures.json';
@@ -82,5 +83,12 @@ for (const f of manifest.fixtures.filter((x) => x.unit !== false)) {
     }
     for (const y of f.flows || []) assert.ok(P[y].runs.slice(1).every((r) => !r.pin), `row ${y}: only its first run is pinned: ${show(y)}`);
     if (f.typing) assert.deepEqual(typingBlock(rows, cursor.y), f.typing, 'the typing block');
+    // Markdown marks inside the row's prose runs (prose-markdown.js).
+    const marksOf = (y) => P[y].runs.filter((r) => r.kind === 'text' && !r.mono)
+      .flatMap((r) => markdownSpans(r.text, r.start > 0 ? rows[y][r.start - 1] : ''));
+    for (const [y, text, role] of f.marks || []) {
+      assert.ok(marksOf(y).some((m) => m.text === text && m.role === role), `row ${y}: mark ${role} ${JSON.stringify(text)}: ${JSON.stringify(marksOf(y))}`);
+    }
+    for (const y of f.nomarks || []) assert.deepEqual(marksOf(y), [], `row ${y}: no marks`);
   });
 }

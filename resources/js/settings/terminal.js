@@ -314,6 +314,20 @@ export const terminalGroup = Object.freeze({
         },
         applies: (deps) => (readWebgl(deps, W()) ? { applies: false, reason: WEBGL_REASON } : { applies: true }),
       },
+      {
+        // Markdown marks (item 278, prose-mode.js md(), prose-markdown.js): its own switch, so
+        // it can go without turning Smart off.
+        id: 'terminal.proseMarks',
+        label: 'Markdown marks',
+        help: 'With Smart text: `code` in raw Markdown is drawn in the terminal font on a faint tint and **bold** in bold. The backticks and asterisks stay, dimmed; copying is unchanged.',
+        present: () => !globalThis.webtmuxHost,
+        kind: 'toggle',
+        scope: 'device',
+        read: () => (env.proseMode ?? proseMode).md(),
+        write: (deps, v) => (env.proseMode ?? proseMode).setMd(!!v) === !!v,
+        applies: (deps) => (readWebgl(deps, W()) ? { applies: false, reason: WEBGL_REASON }
+          : (env.proseMode ?? proseMode).get() !== 'smart' ? { applies: false, reason: 'Only with Text: Smart.' } : { applies: true }),
+      },
       // SCROLLBACK, per terminal. tmux fixes a pane's history when the pane is made, so it is a
       // property of the tmux window the focused terminal shows: read live from tmux for that
       // window each time it is asked (never from a stored setting, a profile or the shared

@@ -57,21 +57,21 @@ test('the twelve entries, then the Scrollback section: ids, kinds, scopes, limit
   const { s } = make();
   const e = s.snapshot().entries;
   // Settings > Terminal > Scrollback: this window's form, the default for new windows, saving it.
-  assert.deepEqual(e.slice(12).map((x) => [x.id, x.kind, x.scope, x.section]), [
+  assert.deepEqual(e.slice(13).map((x) => [x.id, x.kind, x.scope, x.section]), [
     ['terminal.scrollbackLines', 'choice', 'tmux', 'Scrollback \u2014 this terminal'],
     ['terminal.scrollbackWindow', 'action', 'tmux', 'Scrollback \u2014 this terminal'],
     ['terminal.historyLimit', 'range', 'tmux', NEW_WINDOWS],
     ['terminal.persistHistory', 'action', 'tmux', NEW_WINDOWS],
   ]);
-  assert.equal(e.slice(0, 12).some((x) => 'section' in x), false, 'the rest of the group has no heading');
-  assert.equal(e[13].opensForm, true, 'a host closes its settings to let the form show');
-  e.length = 12;
+  assert.equal(e.slice(0, 13).some((x) => 'section' in x), false, 'the rest of the group has no heading');
+  assert.equal(e[14].opensForm, true, 'a host closes its settings to let the form show');
+  e.length = 13;
   assert.deepEqual(e.map((x) => [x.id, x.kind, x.scope]), [
     ['terminal.mouseMode', 'choice', 'shared'], ['terminal.scrollMode', 'choice', 'shared'], ['terminal.appearance', 'choice', 'device'],
     ['terminal.darkTheme', 'choice', 'device'], ['terminal.lightTheme', 'choice', 'device'],
     ['terminal.fontSize', 'range', 'device'], ['terminal.fontWeight', 'choice', 'device'], ['terminal.letterSpacing', 'range', 'device'],
     ['terminal.fontFamily', 'choice', 'device'], ['terminal.fontCustom', 'text', 'device'], ['terminal.webgl', 'toggle', 'shared'],
-    ['terminal.text', 'choice', 'device'],
+    ['terminal.text', 'choice', 'device'], ['terminal.proseMarks', 'toggle', 'device'],
   ]);
   assert.deepEqual(e[0].options.map((o) => o.value), MOUSE_MODES);
   assert.deepEqual(e[1].options.map((o) => o.value), SCROLL_MODES);
@@ -93,7 +93,7 @@ test("the scroll modes are terminal-unit.js's list", () => {
 test('defaults as the page reads them', () => {
   const { s } = make();
   assert.deepEqual(s.snapshot().entries.map((x) => x.value),
-    ['adaptive-probe', 'adaptive-probe', 'system', 'soft', 'cream', FONT_SIZE_DEFAULT, 'regular', 0, '', '', false, 'mono', null, null, null, null]);
+    ['adaptive-probe', 'adaptive-probe', 'system', 'soft', 'cream', FONT_SIZE_DEFAULT, 'regular', 0, '', '', false, 'mono', true, null, null, null, null]);
   assert.equal(make({ win: { webtmux_webgl: true } }).s.get('terminal.webgl'), true, "the server's --enable-webgl seeds it");
   assert.equal(make({ store: { renderer: { webgl: false } }, win: { webtmux_webgl: true } }).s.get('terminal.webgl'), false, 'a stored choice wins');
 });
