@@ -102,7 +102,7 @@ test('a run drawn wider than its cells is monospace (no squeeze)', () => {
   assert.deepEqual(fitRun(91, 10, 9), { mode: 'mono' });
 });
 
-// ---- rule 3: the block being typed in, the selection, the gate ----------------------
+// ---- rule 3: the block being typed in, the gate (a selection is not an exception) ----------------------
 test('rule 3: what is being typed is monospace — the input line and its wrapped rows, or a frame interior', () => {
   // Build output above a prompt stays under the normal rules (user: a docker build's output went
   // all monospace with the earlier "up to a blank line" block).
@@ -136,9 +136,11 @@ test('rule 3: typing "word␣␣" then "x" changes nothing — the block is mono
   assert.ok(a[0].runs.length && b[0].runs.length, 'the line above is not being typed');
 });
 
-test('rule 3 per pane: the cursor in one pane leaves the other pane prose; a selection; a gate', () => {
+test('rule 3 per pane: the cursor in one pane leaves the other pane prose; a selection changes nothing; a gate', () => {
   const r = rows('A sentence of prose.\n\n$ git status');
-  assert.deepEqual(screenPlan(r, { selection: [0, 0] })[0].why, ['selection']);
+  // The layer draws a selection under the drawn letters (phase 2): a selected row stays prose.
+  assert.deepEqual(screenPlan(r, { selection: [0, 0] })[0], screenPlan(r)[0]);
+  assert.ok(screenPlan(r, { selection: [0, 0] })[0].runs.length > 0);
   const gated = screenPlan(r, { regions: [{ left: 0, top: 0, width: 40, height: 3, gate: { mono: true, reason: 'full-screen program' } }] });
   assert.ok(gated.every((x) => x.runs.length === 0 && x.why[0] === 'gate: full-screen program'));
   const two = rows('left prose here      right prose here');

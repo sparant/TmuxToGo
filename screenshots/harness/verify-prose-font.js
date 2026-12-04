@@ -10,8 +10,11 @@
 //  - ⌃⌥T turns Smart on: prose rows hide xterm's glyphs and the layer draws them in the
 //    system UI font, each run's left edge at its monospace column (±1 px);
 //  - table / box / columns rows are untouched (no layer row, xterm's glyphs visible);
-//  - rows in a selection go back to monospace (the phase-1 selection rule), and copying a
-//    prose line gives exactly the terminal's text;
+//  - the mouse is translated back to cells: a real drag selects the drawn letters, a
+//    double-click the drawn word, a program reading the mouse gets the drawn character's cell;
+//  - a selected row stays prose, the layer's highlight hugs the drawn letters, xterm's is
+//    clipped off prose rows; copying a prose line gives exactly the terminal's text;
+//  - cell backgrounds and a hovered link's underline are drawn under the drawn letters;
 //  - the alternate screen (a full-screen program) is all monospace;
 //  - the Tools tray button turns it Off at once: no layer rows and no hidden rows left;
 //  - ?prose=1 / ?prose=0 switch it for the page; with WebGL on the setting is off and says why.
@@ -201,8 +204,8 @@ async function mouseSection(y) {
   await page.mouse.move(ca.x0 + 1, ca.y);
   await page.mouse.down();
   await sleep(30);
-  // One move: until the layer draws the selection itself (phase 2's next step), a selected
-  // row goes back to monospace as soon as the selection shows.
+  // One move: a drag enters tmux copy mode, and until copy mode stays in the friendly font
+  // (phase 2's copy-mode step) the pane goes monospace when it does.
   await page.mouse.move(cb.x1 - 1, cb.y);
   await sleep(60);
   await page.mouse.up();
@@ -362,20 +365,43 @@ async function main() {
   // cell under the pointer would have selected something else.
   await mouseSection(rows.claude1);
 
-  // ---- selection: monospace while selected; copy is the terminal's text ----
-  const sel = await ev((y) => {
-    const t = window.splitManager.focusedUnit.terminal;
-    t.select(0, t.buffer.active.viewportY + y, t.cols);
-    return { text: t.getSelection(), line: t.buffer.active.getLine(t.buffer.active.viewportY + y).translateToString(true) };
-  }, rows.claude1);
-  await sleep(300);
-  const sSel = await snap();
-  check('copying a prose line gives exactly the terminal text', sel.text.trimEnd() === sel.line.trimEnd(), JSON.stringify(sel.text.slice(0, 60)));
-  check('a selected row goes back to monospace (phase-1 rule)', !sSel.hidden.includes(rows.claude1) && !sSel.layer.find((r) => r.y === rows.claude1));
-  check('…rows far from the selection stay prose', sSel.hidden.includes(rows.compiler));
-  await ev(() => window.splitManager.focusedUnit.terminal.clearSelection());
-  s = await waitFor(async () => { const v = await snap(); return v.hidden.includes(rows.claude1) ? v : null; }, 3000);
-  check('clearing the selection draws it in prose again', !!s);
+  // ---- selection: the row stays prose, the highlight hugs the drawn letters ----
+  // (phase 2: the layer draws the selection on prose rows and clips xterm's to the monospace
+  // rows.) Selecting "terminal uses xterm's DOM" on Claude's first line, then the whole line.
+  {
+    s = await snap();
+    const y = rowOf(s, /^⏺ I read the renderer/);
+    const line = s.lines[y];
+    const a = line.indexOf('terminal'); const b = line.indexOf('DOM') + 3;
+    await ev(([y, a, n]) => { const t = window.splitManager.focusedUnit.terminal; t.select(a, t.buffer.active.viewportY + y, n); }, [y, a, b - a]);
+    await sleep(300);
+    const ca = await drawnChar(y, a); const cb = await drawnChar(y, b - 1);
+    const hl = await ev((y) => {
+      const t = window.splitManager.focusedUnit.terminal;
+      const sr = t.element.querySelector('.xterm-screen').getBoundingClientRect();
+      const box = [...document.querySelectorAll(`.wt-prose-row[data-row="${y}"] .wt-prose-sel`)].map((d) => { const r = d.getBoundingClientRect(); return { l: r.left, r: r.right, bg: getComputedStyle(d).backgroundColor }; });
+      const xs = [...t.element.querySelectorAll('.xterm-selection div')].map((d) => getComputedStyle(d).backgroundColor);
+      return { box, clip: t.element.querySelector('.xterm-selection')?.style.clipPath || '', xs, text: t.getSelection(), left: sr.left, pos: t.getSelectionPosition() };
+    }, y);
+    const sSel = await snap();
+    check('a selected row stays prose (the layer draws it)', sSel.hidden.includes(y) && !!sSel.layer.find((r) => r.y === y));
+    check('…its highlight hugs the drawn letters, from "terminal" to "DOM" (±1 px)', hl.box.length === 1 && !!ca && !!cb
+      && Math.abs(hl.box[0].l - ca.x0) <= 1 && Math.abs(hl.box[0].r - cb.x1) <= 1, JSON.stringify({ box: hl.box, ca, cb, y, a, b, sel: hl.pos, line: line.slice(0, 40), now: (await snap()).lines[y].slice(0, 40) }));
+    check("…in xterm's selection colour, and xterm's own highlight is clipped off the prose rows", hl.box[0]?.bg === hl.xs[0] && /^path\(/.test(hl.clip),
+      JSON.stringify({ layer: hl.box[0]?.bg, xterm: hl.xs[0], clip: hl.clip.slice(0, 60) }));
+    check('…and the selection is the terminal\'s text', hl.text === line.slice(a, b), JSON.stringify(hl.text));
+    const sel = await ev((y) => {
+      const t = window.splitManager.focusedUnit.terminal;
+      t.select(0, t.buffer.active.viewportY + y, t.cols);
+      return { text: t.getSelection(), line: t.buffer.active.getLine(t.buffer.active.viewportY + y).translateToString(true) };
+    }, y);
+    await sleep(300);
+    check('copying a prose line gives exactly the terminal text', sel.text.trimEnd() === sel.line.trimEnd(), JSON.stringify(sel.text.slice(0, 60)));
+    await shot('prose-selection-smart');
+    await ev(() => window.splitManager.focusedUnit.terminal.clearSelection());
+    s = await waitFor(async () => { const v = await snap(); const d = await ev((y) => document.querySelectorAll(`.wt-prose-row[data-row="${y}"] .wt-prose-sel`).length, y); return v.hidden.includes(y) && d === 0 ? v : null; }, 3000);
+    check('clearing the selection removes the highlight; the row stays prose', !!s);
+  }
   await sideBySide(ctx, monoShot, smartShot, 'prose-compare-inline');
 
   // ---- the alternate screen: all monospace ----
@@ -590,16 +616,32 @@ async function main() {
       const d = got[0];
       const r = parse(d.layer) && parse(d.bg) ? ratio(parse(d.layer), parse(d.bg)) : 0;
       check('cream: dark default text on a black cell is visible in Smart (contrast ≥ 4.5)', r >= 4.5, `${d.layer} on ${d.bg}: ${r.toFixed(2)}`);
-      const starts = await ev(() => {
-        const t = window.splitManager.focusedUnit.terminal;
-        const cw = t._core._renderService.dimensions.css.cell.width;
-        const sc = t.element.querySelector('.xterm-screen').getBoundingClientRect();
-        return [...t.element.querySelectorAll('.wt-prose-run')].filter((r) => /^(dark text|an inverse)/.test(r.textContent))
-          .map((r) => ({ text: r.textContent.slice(0, 12), col: Number(r.dataset.col), off: r.getBoundingClientRect().left - sc.left - Number(r.dataset.col) * cw }));
-      });
-      const lineText = (await snap()).lines.find((l) => l.startsWith('Plain prose with')) || '';
-      check('text on its own background (ANSI-0 cell, inverse) starts on its first cell, with its box',
-        starts.length === 2 && starts.every((x) => Math.abs(x.off) <= 1 && lineText.slice(x.col).startsWith(x.text)), JSON.stringify(starts));
+      // Backgrounds are the layer's (phase 2): a box under the drawn letters of each, in xterm's
+      // background colour; xterm's own (on cells) is hidden on the row; the text flows on.
+      const sv = await snap();
+      const by = rowOf(sv, /^Plain prose with/);
+      const lineText = sv.lines[by] || '';
+      const boxes = [];
+      for (const text of ['dark text on a black cell', 'an inverse run']) {
+        const c0 = lineText.indexOf(text); const c1 = c0 + text.length - 1;
+        const d0 = await drawnChar(by, c0); const d1 = await drawnChar(by, c1);
+        const bx = await ev(([y, c0, text]) => {
+          const t = window.splitManager.focusedUnit.terminal;
+          // The layer's box covering the text: its own stretch of background, or a wider one when
+          // xterm draws one over the whole row (a mark's band, a decoration).
+          const all = [...document.querySelectorAll(`.wt-prose-row[data-row="${y}"] .wt-prose-bg`)];
+          const n = text.length;
+          const d = all.find((x) => Number(x.dataset.from) <= c0 && Number(x.dataset.to) >= c0 + n);
+          const xs = [...t.element.querySelectorAll('.xterm-rows span')].find((x) => x.children.length === 0 && x.textContent.includes(text));
+          const r = d?.getBoundingClientRect();
+          return { l: r?.left, r: r?.right, own: !!d && Number(d.dataset.from) === c0 && Number(d.dataset.to) === c0 + n, bg: d && getComputedStyle(d).backgroundColor, xbg: xs && getComputedStyle(xs).backgroundColor, xop: xs && getComputedStyle(xs).opacity, all: all.map((x) => x.dataset.from + '-' + x.dataset.to) };
+        }, [by, c0, text]);
+        boxes.push({ text, ...bx, from: d0?.x0, to: d1?.x1 });
+      }
+      check("text on its own background (ANSI-0 cell, inverse): the layer's box hugs the drawn letters (±1 px), in xterm's colour, xterm's hidden",
+        boxes.every((b) => b.l !== undefined && (!b.own || (Math.abs(b.l - b.from) <= 1 && Math.abs(b.r - b.to) <= 1)) && b.l <= b.from + 1 && b.r >= b.to - 1 && b.bg === b.xbg && b.xop === '0'), JSON.stringify(boxes));
+      const runsHere = sv.layer.find((r) => r.y === by)?.runs || [];
+      check('…and the line is one chain (no cut where the background changes)', runsHere.length === 1, JSON.stringify(runsHere.map((r) => [r.col, r.text.slice(0, 20)])));
       await shot('prose-light-smart');
       await ev(() => window.splitManager.setProseText('mono'));
       await sleep(400);
@@ -614,6 +656,40 @@ async function main() {
     settings.set('terminal.appearance', 'system');
   });
   paintSample();
+
+  // ---- a link under the pointer is underlined under the drawn letters ----
+  // A link provider (as an add-on would register) for "every detail"; hovering its drawn
+  // letters (the mouse translated back to cells) makes xterm underline the link's cells, and the
+  // layer draws that underline under its own letters (xterm's is hidden on prose rows).
+  {
+    paintSample();
+    await waitFor(async () => { const v = await snap(); return v && rowOf(v, /^\| Text/) >= 0 ? v : null; });
+    await sleep(400);
+    await ev(() => {
+      const t = window.splitManager.focusedUnit.terminal;
+      window.__proseLinks?.dispose();
+      window.__proseLinks = t.registerLinkProvider({ provideLinks(y, cb) {
+        const line = t.buffer.active.getLine(y - 1)?.translateToString(true) || '';
+        const i = line.indexOf('every detail');
+        cb(i < 0 ? undefined : [{ range: { start: { x: i + 1, y }, end: { x: i + 12, y } }, text: 'every detail', activate() {} }]);
+      } });
+      t.write('\r\nRead the notes for every detail of the prose layer, then try it.\r\n\r\n');
+    });
+    const lv = await waitFor(async () => { const v = await snap(); const y = rowOf(v, /^Read the notes/); return y >= 0 && v.hidden.includes(y) ? v : null; }, 4000);
+    const ly = lv ? rowOf(lv, /^Read the notes/) : -1;
+    const lc = ly >= 0 ? lv.lines[ly].indexOf('every detail') + 3 : -1;
+    const cl = ly >= 0 ? await drawnChar(ly, lc) : null;
+    const under = () => ev((y) => [...document.querySelectorAll(`.wt-prose-row[data-row="${y}"] .wt-prose-run span`)]
+      .filter((x) => /underline/.test(getComputedStyle(x).textDecorationLine)).map((x) => x.textContent).join(''), ly);
+    const before = ly >= 0 ? await under() : null;
+    if (cl) { await page.mouse.move(cl.x0 - 3, cl.y); await page.mouse.move((cl.x0 + cl.x1) / 2, cl.y, { steps: 3 }); }
+    const after = cl ? await waitFor(async () => { const u = await under(); return u.includes('every detail') ? u : null; }, 3000) : null;
+    check('a link: hovering its drawn letters underlines them in the layer (not before)', before === '' && after === 'every detail',
+      JSON.stringify({ ly, before, after, cl: !!cl }));
+    await page.mouse.move(2, 2);
+    await ev(() => { window.__proseLinks?.dispose(); window.__proseLinks = null; });
+    await sleep(300);
+  }
 
   // ---- typing never makes a line jump: what is being typed is monospace (rule 3) ----
   // (user, 2026-12-03, after trying a drawn cursor: "go back to the line with the cursor always

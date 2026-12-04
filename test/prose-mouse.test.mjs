@@ -55,3 +55,20 @@ test('mouse events only (xterm uses no pointer events); the wheel passes', () =>
   assert.ok(MOUSE_EVENTS.includes('mousedown') && MOUSE_EVENTS.includes('dblclick') && MOUSE_EVENTS.includes('contextmenu'));
   assert.ok(!MOUSE_EVENTS.includes('wheel') && !MOUSE_EVENTS.some((t) => t.startsWith('pointer')));
 });
+
+test('cells back to drawn x: a stretch of cells is drawn from its first letter\'s left edge to its last letter\'s right edge', async () => {
+  const { drawnXAt } = await import('../resources/js/prose-mouse.js');
+  // "ab" in cells 0..1 drawn 0..12; "cd" in cells 2..3 pinned at 30..42 (a drawn gap between b and c).
+  const boxes = [
+    { left: 0, right: 6, from: 0, to: 1 }, { left: 6, right: 12, from: 1, to: 2 },
+    { left: 30, right: 36, from: 2, to: 3 }, { left: 36, right: 42, from: 3, to: 4 },
+  ];
+  const k = cellKnots(boxes, { width: 100, cw, cols: 10 });
+  assert.equal(drawnXAt(k, 20, 'start'), 30, 'cell 2 starts where c is drawn');
+  assert.equal(drawnXAt(k, 20, 'end'), 12, 'cell 1 ends where b is drawn');
+  assert.equal(drawnXAt(k, 10), 6);
+  assert.equal(drawnXAt(k, 15), 9, 'inside b: in proportion');
+  // Round trip on drawn letters.
+  for (const x of [3, 9, 33, 40]) assert.ok(near(drawnXAt(k, cellXAt(k, x)), x));
+  assert.equal(drawnXAt(k, 100), 100);
+});

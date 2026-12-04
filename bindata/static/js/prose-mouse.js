@@ -48,6 +48,30 @@ export function cellXAt(knots, x) {
   return cl + (x - xl);
 }
 
+// The other way: x in cell space → drawn x, by the same knots (the layer draws backgrounds,
+// the selection and link underlines on prose rows there). Where several drawn x share one cell
+// x (a drawn gap between neighbouring cells), side 'start' gives the right-most — a cell's left
+// edge is the drawn left edge of its character — and 'end' the left-most — a cell's right edge
+// is the drawn right edge of the character before.
+export function drawnXAt(knots, c, side = 'start') {
+  if (!knots.length) return c;
+  if (c <= knots[0][1]) return knots[0][0] - (knots[0][1] - c);
+  const [xl, cl] = knots[knots.length - 1];
+  if (c >= cl) return xl + (c - cl);
+  const seg = (i) => {
+    const [x0, c0] = knots[i - 1]; const [x1, c1] = knots[i];
+    if (c < c0 || c > c1) return null;
+    if (c1 === c0) return side === 'start' ? x1 : x0;
+    return x0 + ((c - c0) / (c1 - c0)) * (x1 - x0);
+  };
+  if (side === 'start') {
+    for (let i = knots.length - 1; i > 0; i--) { const x = seg(i); if (x !== null) return x; }
+  } else {
+    for (let i = 1; i < knots.length; i++) { const x = seg(i); if (x !== null) return x; }
+  }
+  return c;
+}
+
 // The mouse events the layer translates (xterm uses mouse events, not pointer events; the
 // wheel scrolls by rows, so it passes untouched).
 export const MOUSE_EVENTS = Object.freeze(['mousedown', 'mousemove', 'mouseup', 'click', 'dblclick', 'auxclick', 'contextmenu']);

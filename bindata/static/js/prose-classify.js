@@ -182,9 +182,9 @@ export function screenGate({ copyMode = false, altScreen = false, mouse = false,
 // readout.
 //
 // rows: per row its cells; regions: the panes, [{ left, top, width, height, gate }]
-// (default: the whole screen, smart); cursor: { x, y } or null (its block is monospace, rule 3);
-// selection: [fromRow, toRow] or null.
-export function screenPlan(rows, { regions = null, cursor = null, selection = null } = {}) {
+// (default: the whole screen, smart); cursor: { x, y } or null (its block is monospace, rule 3).
+// A selection changes nothing here: the layer draws it under the drawn letters.
+export function screenPlan(rows, { regions = null, cursor = null } = {}) {
   const out = rows.map(() => ({ runs: [], why: [] }));
   const cols = rows.reduce((n, r) => Math.max(n, r.length), 0);
   const list = regions || [{ left: 0, top: 0, width: cols, height: rows.length, gate: { mono: false } }];
@@ -205,7 +205,6 @@ export function screenPlan(rows, { regions = null, cursor = null, selection = nu
       const y = top + i;
       if (!runs.length) return;
       if (typing && i >= typing[0] && i <= typing[1]) { out[y].why.push('typing block'); return; }
-      if (selection && y >= selection[0] && y <= selection[1]) { out[y].why.push('selection'); return; }
       if (runs.some((r) => r.mono)) out[y].why.push('art');
       if (runs.some((r) => r.kind === 'draw')) out[y].why.push('drawing');
       if (runs.some((r) => r.pin === 'right')) out[y].why.push('right-anchored');

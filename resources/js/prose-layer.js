@@ -21,8 +21,9 @@
 // Phase 1 rules (the plan's phases): the screen is monospace in copy mode and for a
 // full-screen or mouse-taking program that is not a prose program — judged per tmux pane
 // from the server's pane flags, never from xterm's own modes (those are tmux's client's);
-// split tmux panes are classified apart. Rows inside an active selection are
-// monospace (until the layer draws the selection itself). Only with xterm's DOM renderer: the
+// split tmux panes are classified apart. Under prose runs the layer draws, at the drawn letters,
+// the cell backgrounds, xterm's selection and a hovered link's underline (_underlay), read from
+// xterm's spans, which it hides on its rows; xterm's selection is clipped to monospace rows. Only with xterm's DOM renderer: the
 // WebGL renderer has no row elements. Colours are xterm's own: read from the row's spans,
 // which xterm still builds (theme, bold-as-bright, dim, inverse, minimum contrast). The debug readout (?prose=debug, ⌃⌥⇧T) shows why each row is drawn
 // as it is.
@@ -33,7 +34,7 @@
 // whole screen is re-read and re-classified (a block's class depends on its neighbours),
 // but a row's DOM is rebuilt only when what it shows changed.
 import { screenPlan, fitRun, isDrawing } from './prose-classify.js';
-import { cellKnots, cellXAt, MOUSE_EVENTS } from './prose-mouse.js';
+import { cellKnots, cellXAt, drawnXAt, MOUSE_EVENTS } from './prose-mouse.js';
 
 export const PROSE_FONT = 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
 const HIDE = 'wt-prose-hide';
@@ -45,12 +46,14 @@ function ensureStyle() {
   if (typeof document === 'undefined' || document.getElementById(STYLE_ID)) return;
   const s = document.createElement('style');
   s.id = STYLE_ID;
-  // The glyphs are hidden with text-fill-color, not color: `color` stays what xterm chose for
-  // each span (theme, bold-as-bright, dim, inverse, minimumContrastRatio), and the layer
-  // reads it from there. The cursor's cell keeps its glyph (xterm draws it in the cursor's
-  // colours).
+  // The glyphs are hidden with text-fill-color, and xterm's spans (their backgrounds, link
+  // underlines) with opacity, not color or background: `color` and `background-color` stay
+  // what xterm chose for each span (theme, bold-as-bright, dim, inverse, minimumContrastRatio),
+  // and the layer reads them from there and draws them under its own letters. The cursor's
+  // cell keeps its glyph (xterm draws it in the cursor's colours).
   s.textContent = `.xterm-rows > div.${HIDE}, .xterm-rows > div.${HIDE} span:not(.xterm-cursor) {`
-    + ' -webkit-text-fill-color: transparent !important; text-decoration-color: transparent !important; }';
+    + ' -webkit-text-fill-color: transparent !important; text-decoration-color: transparent !important; }'
+    + ` .xterm-rows > div.${HIDE} span:not(.xterm-cursor) { opacity: 0 !important; }`;
   document.head.appendChild(s);
 }
 
@@ -75,7 +78,10 @@ export class ProseLayer {
     this.state = { on: false, reason: 'off' };
     ensureStyle();
     this._subs = [
-      terminal.onRender(() => this._paint()),
+      terminal.onRender(() => {
+        this._inRender = true;
+        try { this._paint(); } finally { queueMicrotask(() => { this._inRender = false; }); }
+      }),
       terminal.onResize(() => this.refresh()),
       terminal.onSelectionChange(() => this.refresh()),
     ];
@@ -84,6 +90,12 @@ export class ProseLayer {
     // replaces the real one before anything on the page (the unit's press handling, xterm's
     // selection and mouse reports, its links) sees either.
     this._onMouse = (e) => this._translate(e);
+    // A link under the pointer: xterm re-makes the row's spans with an underline without a
+    // render event; the layer redraws (its row keys include what xterm's spans show). Mutations
+    // from xterm's own renders are already painted in onRender.
+    if (typeof MutationObserver === 'function') {
+      this._mo = new MutationObserver(() => { if (!this._inRender) this.refresh(); });
+    }
     if (typeof window !== 'undefined') for (const t of MOUSE_EVENTS) window.addEventListener(t, this._onMouse, true);
     this.refresh();
   }
@@ -104,6 +116,7 @@ export class ProseLayer {
     try { this._unsubMode?.(); } catch (e) { /* gone */ }
     if (this._raf) cancelAnimationFrame(this._raf);
     if (typeof window !== 'undefined') for (const t of MOUSE_EVENTS) window.removeEventListener(t, this._onMouse, true);
+    this._mo?.disconnect();
     this._clear('disposed');
   }
 
@@ -191,6 +204,9 @@ export class ProseLayer {
     // Rows xterm re-made since: sweep any class left on them.
     this._term.element?.querySelectorAll?.(`.${HIDE}`).forEach((el) => el.classList.remove(HIDE));
     this._hidden.clear();
+    this._clipSelection(null);
+    this._mo?.disconnect();
+    this._observed = null;
     this.state = { on: false, reason };
   }
 
@@ -217,18 +233,24 @@ export class ProseLayer {
     return `${this._gen}/${this._term.options.minimumContrastRatio}`;
   }
 
-  // Per cell, the element xterm drew it in (its row's spans, walked by each cell's text), and
-  // that element's colour as xterm finally chose it. Read before nothing else: the hiding
-  // rule leaves `color` alone. A row xterm has not drawn as expected gives the row's colour.
-  _xtermColours(rowEl, cells) {
+  // Per cell, what xterm drew it with: { color, bg, under } — the colour, background and
+  // underline (a link under the pointer too) of the element xterm drew it in (its row's spans,
+  // walked by each cell's text), as xterm finally chose them. The hiding rules leave `color` and
+  // `background-color` alone. A row xterm has not drawn as expected gives nulls.
+  _xtermStyles(rowEl, cells) {
     const out = new Array(cells.length).fill(null);
     if (!rowEl) return out;
     const nodes = [...rowEl.childNodes];
     const cache = new Map();
-    const colourOf = (n) => {
+    const styleOf = (n) => {
       const el = n.nodeType === 1 ? n : n.parentElement || rowEl;
       let c = cache.get(el);
-      if (c === undefined) { c = getComputedStyle(el).color; cache.set(el, c); }
+      if (c === undefined) {
+        const cs = getComputedStyle(el);
+        const bg = el === rowEl ? '' : cs.backgroundColor;
+        c = { color: cs.color, bg: !bg || bg === 'transparent' || /^rgba\([^)]*,\s*0\)$/.test(bg) ? '' : bg, under: /underline/.test(cs.textDecorationLine) ? (cs.textDecorationStyle || 'solid') : '' };
+        cache.set(el, c);
+      }
       return c;
     };
     let ni = 0; let off = 0;
@@ -237,7 +259,7 @@ export class ProseLayer {
       if (!need) { out[x] = x ? out[x - 1] : null; continue; }
       while (ni < nodes.length && off >= (nodes[ni].textContent || '').length) { ni++; off = 0; }
       if (ni >= nodes.length) break;
-      out[x] = colourOf(nodes[ni]);
+      out[x] = styleOf(nodes[ni]);
       off += need;
     }
     return out;
@@ -267,7 +289,7 @@ export class ProseLayer {
     return `${inv ? 1 : 0}${fgMode}${fgVal}:${bgMode}${bgVal}.${c.isBold() ? 1 : 0}${c.isItalic() ? 1 : 0}${c.isUnderline() ? 1 : 0}${c.isDim() ? 1 : 0}${c.isInvisible() ? 1 : 0}${c.isStrikethrough?.() ? 1 : 0}`;
   }
 
-  // A cell's style flags from its key (its colour comes from xterm's span: _xtermColours).
+  // A cell's style flags from its key (its colour comes from xterm's span: _xtermStyles).
   _css(key, color) {
     const m = /^[01][drp]\d+:[drp]\d+\.([01])([01])([01])([01])([01])([01])$/.exec(key || '');
     if (!m) return { color };
@@ -322,15 +344,9 @@ export class ProseLayer {
       }
       cells.push(rc); attrs.push(ra); wide.push(w);
     }
-    // Rows inside an active selection stay monospace (phase 1).
-    let selection = null;
-    const sel = term.hasSelection?.() ? term.getSelectionPosition?.() : null;
-    if (sel) {
-      selection = [Math.min(sel.start.y, sel.end.y) - buf.viewportY - 1, Math.max(sel.start.y, sel.end.y) - buf.viewportY + 1];
-    }
     const cursorHidden = !!term._core?.coreService?.isCursorHidden;
     const cursor = cursorHidden ? null : { x: buf.cursorX, y: buf.cursorY + buf.baseY - buf.viewportY };
-    const plan = screenPlan(cells, { regions, cursor, selection });
+    const plan = screenPlan(cells, { regions, cursor });
     this._lastPlan = { info, regions, rows: plan.map((p) => ({ runs: p.runs.map((r) => ({ start: r.start, end: r.end, kind: r.kind, pin: r.pin || '', mono: r.kind === 'text' ? (r.mono || '') : r.kind })), why: p.why })) };
 
     for (let y = term.rows; y < this._rows.length; y++) this._rows[y]?.el.remove();
@@ -347,7 +363,9 @@ export class ProseLayer {
       }
       proseRows++;
       const cx = cursor && cursor.y === y ? cursor.x : -1;
-      const key = cells[y].join('') + '\u0001' + attrs[y].join('|') + '\u0001' + cx + '\u0001' + runs.map((r) => `${r.start}-${r.end}${r.kind}${r.pin || ''}${r.mono || ''}`).join(',') + geo;
+      const styles = this._xtermStyles(rowEl, cells[y]);
+      const key = cells[y].join('') + '\u0001' + attrs[y].join('|') + '\u0001' + styles.map((t) => (t ? `${t.color}/${t.bg}/${t.under ? 1 : 0}` : '')).join('|')
+        + '\u0001' + cx + '\u0001' + runs.map((r) => `${r.start}-${r.end}${r.kind}${r.pin || ''}${r.mono || ''}`).join(',') + geo;
       if (rowEl && !rowEl.classList.contains(HIDE)) rowEl.classList.add(HIDE);
       this._hidden.add(y);
       const rec = this._rows[y];
@@ -356,12 +374,107 @@ export class ProseLayer {
       el.className = 'wt-prose-row';
       el.dataset.row = String(y);
       el.style.cssText = `position:absolute;left:0;right:0;top:${y * ch}px;height:${ch}px;line-height:${ch}px;font-size:${size}px;`;
-      el.replaceChildren(...this._drawRow(cells[y], attrs[y], runs, cx, cw, this._xtermColours(rowEl, cells[y])));
+      el.replaceChildren(...this._drawRow(cells[y], attrs[y], runs, cx, cw, styles));
       if (!rec) root.appendChild(el);
-      this._rows[y] = { key, el, cells: cells[y] };
+      this._rows[y] = { key, el, cells: cells[y], styles };
     }
+    this._underlay(screen, buf);
+    this._observe(rowEls[0]?.parentNode);
     this.state = { on: true, reason: '', mono: false, proseRows };
     this._debug(screen, ch);
+  }
+
+  // What sits under the letters on prose rows, drawn by the layer at the drawn letters (the
+  // knots, prose-mouse.js), not on cells: each cell's background as xterm chose it (coloured and
+  // inverse text, tmux's copy-mode cursor, selection and search matches, less's highlights) and
+  // xterm's selection. xterm's own backgrounds there are hidden (the opacity rule), and its
+  // selection is clipped to the monospace rows. Measured after every row is written (reads
+  // after writes: one layout).
+  _underlay(screen, buf) {
+    const term = this._term;
+    const { cw, ch } = this._geo;
+    const sel = term.hasSelection?.() ? term.getSelectionPosition?.() : null;
+    const span = (y) => {
+      if (!sel) return null;
+      const by = buf.viewportY + y;
+      const [a, b] = sel.start.y < sel.end.y || (sel.start.y === sel.end.y && sel.start.x <= sel.end.x) ? [sel.start, sel.end] : [sel.end, sel.start];
+      if (by < a.y || by > b.y) return null;
+      const from = by === a.y ? a.x : 0; const to = by === b.y ? b.x : term.cols;
+      return to > from ? [from, to] : null;
+    };
+    const work = [];
+    for (let y = 0; y < this._rows.length; y++) {
+      const rec = this._rows[y];
+      if (!rec) continue;
+      const s = span(y);
+      const bgs = [];
+      for (let x = 0; x < rec.cells.length; x++) {
+        const bg = rec.styles[x]?.bg || '';
+        const last = bgs[bgs.length - 1];
+        if (!bg) continue;
+        if (last && last.bg === bg && last.to === x) last.to = x + 1; else bgs.push({ bg, from: x, to: x + 1 });
+      }
+      const dk = JSON.stringify([bgs, s]);
+      if (rec.deco === dk) continue;
+      work.push({ rec, s, bgs, dk });
+    }
+    if (!work.length) { this._clipSelection(screen); return; }
+    const sr = screen.getBoundingClientRect();
+    for (const w of work) if (w.s || w.bgs.length) this._knots(this._rows.indexOf(w.rec), sr);
+    const selColour = this._selectionColour(screen);
+    for (const { rec, s, bgs, dk } of work) {
+      rec.decoEls?.forEach((d) => d.remove());
+      const box = (from, to, colour, cls) => {
+        const k = rec.knots;
+        const l = drawnXAt(k, from * cw, 'start'); const r = drawnXAt(k, to * cw, 'end');
+        const d = document.createElement('div');
+        d.className = cls;
+        d.dataset.from = String(from); d.dataset.to = String(to);
+        d.style.cssText = `position:absolute;top:0;height:${ch}px;left:${l}px;width:${Math.max(0, r - l)}px;background:${colour};`;
+        return d;
+      };
+      const els = bgs.map((b) => box(b.from, b.to, b.bg, 'wt-prose-bg'));
+      if (s) els.push(box(s[0], s[1], selColour, 'wt-prose-sel'));
+      rec.el.prepend(...els);
+      rec.decoEls = els;
+      rec.deco = dk;
+    }
+    this._clipSelection(screen);
+  }
+
+  // xterm's selection colour, as it draws it (focused or not): from one of its selection
+  // rectangles, else the theme's.
+  _selectionColour(screen) {
+    const d = screen.querySelector('.xterm-selection div');
+    const c = d && getComputedStyle(d).backgroundColor;
+    return c && c !== 'rgba(0, 0, 0, 0)' ? c : (this._term.options.theme?.selectionBackground || 'rgba(128,128,128,0.4)');
+  }
+
+  // xterm's selection rectangles show only on rows the layer does not draw: a clip path made of
+  // the monospace rows' bands. null (or no prose rows): unclipped.
+  _clipSelection(screen) {
+    const sc = (screen || this._term.element?.querySelector('.xterm-screen'))?.querySelector('.xterm-selection');
+    if (!sc) return;
+    const ch = this._geo?.ch;
+    const prose = screen && ch ? this._rows.map((r, y) => (r ? y : -1)).filter((y) => y >= 0) : [];
+    if (!prose.length) { sc.style.clipPath = ''; return; }
+    const w = 100000;
+    const bands = [];
+    let top = 0;
+    for (const y of prose) {
+      if (y * ch > top) bands.push(`M0 ${top}H${w}V${y * ch}H0Z`);
+      top = (y + 1) * ch;
+    }
+    bands.push(`M0 ${top}H${w}V${w}H0Z`);
+    sc.style.clipPath = `path('${bands.join(' ')}')`;
+  }
+
+  // Watch xterm's rows for changes outside its renders (a link's underline under the pointer).
+  _observe(rows) {
+    if (!this._mo || !rows || this._observed === rows) return;
+    this._mo.disconnect();
+    this._mo.observe(rows, { childList: true, subtree: true });
+    this._observed = rows;
   }
 
   // The drawn box of the character in column `col` of screen row `y`, relative to the screen:
@@ -434,7 +547,7 @@ export class ProseLayer {
   // anchored one, which end exactly on their cells), follows that run by its gap in friendly
   // spaces. Inside a chain, gaps are friendly spaces and drawing / art characters are drawn in
   // the terminal's font.
-  _drawRow(cells, attrs, runs, cx, cw, colours) {
+  _drawRow(cells, attrs, runs, cx, cw, styles) {
     const o = this._term.options;
     const out = [];
     const proseCell = new Uint8Array(cells.length);
@@ -461,35 +574,22 @@ export class ProseLayer {
       }
       prevEnd = r.end;
     }
-    // A chain is cut where the cell background changes (a highlighted word, an inverse run):
-    // xterm draws backgrounds on cells, so text on a background starts on its first cell.
-    // (The inverse flag is part of it: an inverse cell on default colours keys 'd' too.)
-    const bgKey = (a) => (a ? a[0] + a.slice(a.indexOf(':') + 1, a.indexOf('.')) : '');
-    const pieces = [];
+    // (Backgrounds are drawn under the drawn letters by _underlay, so a chain is not cut where
+    // the cell background changes.)
     for (const r of chains) {
-      let from = r.start; let first = true;
-      for (let x = r.start + 1; x < r.end; x++) {
-        if (bgKey(attrs[x]) !== bgKey(attrs[x - 1])) {
-          let e = x; while (e > from && cells[e - 1] === ' ') e--;
-          if (e > from) pieces.push({ start: from, end: e, anchor: first ? (r.anchor === 'right' ? 'left' : r.anchor) : 'left', x: first ? r.x : from * cw });
-          first = false;
-          from = x;
-        }
-      }
-      pieces.push({ start: from, end: r.end, anchor: first ? r.anchor : (r.anchor === 'right' ? 'right' : 'left'), x: first ? r.x : from * cw });
-    }
-    for (const r of pieces) {
       // Monospace characters in a chain (drawing, art) are drawn in the terminal's font.
       const segs = [];
       for (let x = r.start; x < r.end; x++) {
         const a = attrs[x];
-        const c = colours[x];
+        // Its colour and a link's underline as xterm drew them.
+        const c = styles[x]?.color || null;
+        const u = styles[x]?.under || '';
         const t = cells[x];
         const d = t !== ' ' && (monoCell[x] === 1 || isDrawing(t));
         const last = segs[segs.length - 1];
-        if (last && last.a === a && last.c === c && last.d === d) { last.t += t; last.cs.push(t); } else segs.push({ a, c, t, d, cs: [t] });
+        if (last && last.a === a && last.c === c && last.d === d && last.u === u) { last.t += t; last.cs.push(t); } else segs.push({ a, c, t, d, u, cs: [t] });
       }
-      const styled = segs.map((sg) => ({ ...sg, css: this._css(sg.a, sg.c) }));
+      const styled = segs.map((sg) => { const css = this._css(sg.a, sg.c); if (sg.u) { css.under = true; css.underStyle = sg.u; } return { ...sg, css }; });
       let w = 0;
       for (const sg of styled) w += this._measure(sg.t, fontOf(sg.css, sg.d ? o.fontFamily : PROSE_FONT));
       // Too wide for its cells (from where it is drawn to its last cell): monospace instead.
@@ -528,7 +628,8 @@ export class ProseLayer {
     // Everything else, monospace, one cell at a time at its column.
     for (let x = 0; x < cells.length; x++) {
       if (proseCell[x] || x === cx || cells[x] === ' ' || cells[x] === '') continue;
-      const css = this._css(attrs[x], colours[x]);
+      const css = this._css(attrs[x], styles[x]?.color || null);
+      if (styles[x]?.under) { css.under = true; css.underStyle = styles[x].under; }
       const sp = this._seg(cells[x], css, o.fontFamily);
       sp.className = 'wt-prose-cell';
       sp.dataset.col = String(x);
@@ -552,6 +653,8 @@ export class ProseLayer {
     if (css.italic) st += 'font-style:italic;';
     const deco = [css.under ? 'underline' : '', css.strike ? 'line-through' : ''].filter(Boolean).join(' ');
     if (deco) st += `text-decoration:${deco};`;
+    // A link's or a styled underline's look as xterm drew it (an OSC 8 link dashed, hovered solid).
+    if (css.under && css.underStyle) st += `text-decoration-style:${css.underStyle};`;
     s.style.cssText = st;
     return s;
   }
