@@ -133,6 +133,8 @@ import { createLadderBridge } from './ladder-bridge.js';
 import { setDriven, isDriven, onSocketClosed } from './link-driven.js';
 import { findKeep, FIND_KEEP_FEATURE } from './find-keep.js';
 import { proseMode } from './prose-mode.js';
+import { serviceItem } from './view-item.js';
+import { toRef } from './item-ref.js';
 // The focused terminals' resizes seen (xterm's onResize, terminal-unit.js): state.findKeep.resizes.
 let termResizes = 0;
 
@@ -256,6 +258,15 @@ export const OTHER_TERMINAL_FEATURE = 'otherTerminal';
 export const VIEW_OTHER_TERMINAL_FEATURE = 'viewOtherTerminal';
 export const VIEW_FOCUS_FEATURE = 'viewFocus';
 export const OTHER_TERMINAL_COMMANDS = Object.freeze(['otherTerminal']);
+// With remote services (item 106 phase 4; the manager has `services`, service-frames.js): a
+// service picked anywhere in the page posts { type: 'openService', name, url, frameable } and
+// the page draws nothing for it (the app shows it in its own region); a window picked in the
+// page afterwards posts { type: 'closeService' }. The command openService { name } picks a
+// service as the page's own lists do (a visit: Recents, Exposé, Last used). State:
+// services [{ name, url, frameable, alive }] (empty while no launcher answers), launcher
+// (bool), focusedItem (the item ref the focused terminal shows: 'tmux:@N', a capture...).
+export const SERVICES_FEATURE = 'services';
+export const SERVICES_COMMANDS = Object.freeze(['openService']);
 // With a compose source: the feature and its command (getClips, getClip, getViewText,
 // profile.pasteToHost and the `paste` message come with it).
 export const COMPOSE_FEATURE = 'compose';
@@ -573,6 +584,21 @@ export function appRulesArg(args) {
   return { scope, rules };
 }
 
+// Feature services: the services the launcher carries, whether one answers, and the item
+// the focused terminal shows (an item ref).
+export function servicesState(manager) {
+  const svc = manager?.services;
+  const on = !!svc?.launcher;
+  const list = on && Array.isArray(svc.model?.services) ? svc.model.services : [];
+  let focused = null;
+  try { focused = manager._itemOf?.(manager.focusedView)?.id ?? null; } catch { focused = null; }
+  return {
+    services: list.map((s) => ({ name: String(s.name), url: String(s.url || ''), frameable: !!s.frameable, alive: !!s.alive })),
+    launcher: on,
+    focusedItem: focused ? (toRef(focused) || focused) : null,
+  };
+}
+
 export function readState(manager, panels = null, input = null) {
   const tb = manager?.toolbar || {};
   const link = tb.linkState;
@@ -684,6 +710,7 @@ export function createHostBridge({
   // The state, with the views' counts when there is a views source (state.views).
   const stateNow = () => {
     const st = readState(manager, panels, input);
+    if (manager?.services) Object.assign(st, servicesState(manager));
     if (viewsOn) {
       let v = null;
       try { v = views(manager); } catch { v = null; }
@@ -961,7 +988,7 @@ export function createHostBridge({
       type: 'hello', bridge: BRIDGE_VERSION,
       commands: [...COMMANDS, ...(settings ? SETTINGS_COMMANDS : []), ...(composeOn ? COMPOSE_COMMANDS : []), ...(viewsOn ? VIEW_COMMANDS : []),
         ...(findOn ? HOST_FIND_COMMANDS : []), ...(exFilterOn ? HOST_EXPOSE_FILTER_COMMANDS : []),
-        ...(otherOn ? OTHER_TERMINAL_COMMANDS : [])],
+        ...(otherOn ? OTHER_TERMINAL_COMMANDS : []), ...(manager?.services ? SERVICES_COMMANDS : [])],
     };
     hello.features = FEATURES.filter((f) => panels || !PANEL_FEATURES.includes(f));
     if (settings) hello.features.push(SETTINGS_FEATURE, OPEN_SETTINGS_FEATURE, HOST_HANDLES_FEATURE);
@@ -972,6 +999,7 @@ export function createHostBridge({
       lastTheme = JSON.stringify(t);
     }
     if (composeOn) hello.features.push(COMPOSE_FEATURE);
+    if (manager?.services) hello.features.push(SERVICES_FEATURE);
     if (findOn) hello.features.push(HOST_FIND_FEATURE);
     // Find keeps the terminal's size (find-keep.js): the host's find, and a panel host to keep it.
     if (findOn && panels) hello.features.push(FIND_KEEP_FEATURE);
@@ -1158,6 +1186,19 @@ export function createHostBridge({
     // actually drew and the profile is already applied when the host hears from us.
     attach(m) {
       manager = m;
+      // Feature services: the page's service picks go to the app (service-frames.js host).
+      if (m?.services && !m.services.host) {
+        m.services.host = {
+          open: (sv) => {
+            if (!announced) return false;
+            // A private service's open address signs the app's view in (item 106 security).
+            post({ type: 'openService', name: sv.name, url: sv.open || sv.url, frameable: !!sv.frameable });
+            return true;
+          },
+          close: () => { if (!announced) return false; post({ type: 'closeService' }); return true; },
+        };
+        m.services.model?.subscribe?.(() => scheduleState());
+      }
       panels?.attach(m, () => { otherYields(); scheduleState(); });
       // The view's gate and feeds (feature `view`): inert until the first view is applied.
       installGate(gate, m, panels);
@@ -1539,6 +1580,15 @@ export function createHostBridge({
         // Feature otherTerminal: the other terminal on or off, how the pose arranges it,
         // a window handed back, or away (shown in the host's other window). Only while the
         // profile caps the page at two views. `panel` empties the panel region for it.
+        case 'openService': {
+          const svc = manager?.services;
+          if (!svc || !isObj(args) || typeof args.name !== 'string' || !svc.launcher) return false;
+          const s = svc.model?.byName?.(args.name);
+          if (!s) return false;
+          manager.pickItem(serviceItem(s.name, { url: s.url }));
+          scheduleState();
+          return true;
+        }
         case 'otherTerminal': {
           if (!otherOn || !isObj(args) || typeof manager.otherTerminal !== 'function' || profile.views !== 'two') return false;
           let arrange = args.arrange;

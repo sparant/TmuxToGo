@@ -20,7 +20,7 @@
 // its tiles in set order, so that order is the user's to arrange — see dropInBar, and
 // PREVIEW_DRAG_TYPE for the gesture that drives it.
 
-import { toRef, tmuxIdOf, parse as parseRef } from './item-ref.js';
+import { toRef, tmuxIdOf, parse as parseRef, isService } from './item-ref.js';
 export const BAR = 'bar';
 export const CORNERS = ['tl', 'tr', 'bl', 'br'];
 export const SLOTS = [BAR, ...CORNERS];
@@ -256,10 +256,10 @@ export function carriesPreviewDrag(dt) {
 // Each entry's windowId is stored as an item ref ('tmux:@3', item 106) and read back
 // bare; a legacy bare id reads the same. Entries of another kind (pip-overlay's
 // _persist carries them through: foreignWins) are not this page's to show.
-export function winsFromState(pip) {
+export function winsFromState(pip, { services = false } = {}) {
   const raw = (Array.isArray(pip && pip.wins) ? pip.wins : [])
-    .filter((w) => w && w.windowId && tmuxIdOf(w.windowId))
-    .map((w) => ({ ...w, windowId: tmuxIdOf(w.windowId) }));
+    .filter((w) => w && w.windowId && ownsRef(w.windowId, services))
+    .map((w) => ({ ...w, windowId: tmuxIdOf(w.windowId) || w.windowId }));
   const legacy = raw.length > 0 && raw.every((w) => !w.slot);
   if (legacy && raw.length === 1) {
     const c = CORNERS.includes(pip && pip.corner) ? pip.corner : 'tr';
@@ -268,18 +268,25 @@ export function winsFromState(pip) {
   return normalizeWins(raw);
 }
 
+// Is a stored entry this page's to show? A tmux window always; a service (item 106,
+// `service:<name>`) only while a launcher answers (`services`): without one it cannot
+// be opened, so it is carried through untouched like any other kind.
+function ownsRef(ref, services) {
+  return !!tmuxIdOf(ref) || (services && typeof ref === 'string' && isService(ref));
+}
+
 // The stored form of the preview set (pip-overlay _persist): windowIds as item refs,
 // followed by the stored entries of kinds this page does not show, kept as they were.
-export function storedWins(wins, pip) {
+export function storedWins(wins, pip, { services = false } = {}) {
   const own = (wins || []).map((w) => ({
     windowId: toRef(w.windowId) ?? w.windowId, session: w.session, index: w.index, name: w.name, slot: w.slot,
   }));
-  return own.concat(foreignWins(pip));
+  return own.concat(foreignWins(pip, { services }));
 }
 
-export function foreignWins(pip) {
+export function foreignWins(pip, { services = false } = {}) {
   return (Array.isArray(pip && pip.wins) ? pip.wins : [])
-    .filter((w) => w && typeof w.windowId === 'string' && parseRef(w.windowId) && !tmuxIdOf(w.windowId));
+    .filter((w) => w && typeof w.windowId === 'string' && parseRef(w.windowId) && !ownsRef(w.windowId, services));
 }
 
 // ---- the bar's THICKNESS (drag-resizable) -----------------------------------------

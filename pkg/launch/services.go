@@ -4,12 +4,29 @@ package launch
 // (plan-remote-services, item 106). Launcher-only: without the launcher's SSH
 // connection there is nothing to carry them.
 //
-// Each configured service gets its own local listener on 127.0.0.1:<random>
-// (never 0.0.0.0, never a wildcard) so it is its own origin and runs at "/"
-// unchanged. Every connection accepted there is dialled to 127.0.0.1:<port> on
-// the remote through the SSH connection (PortDialer: one direct-tcpip channel
-// per connection), so nothing new listens on the remote and the forward reaches
-// only what the remote itself serves.
+// Each configured service gets its own local listener on 127.0.0.1 (never
+// 0.0.0.0, never a wildcard) so it is its own origin and runs at "/"
+// unchanged. Its traffic is dialled to 127.0.0.1:<port> on the remote through
+// the SSH connection (PortDialer: one direct-tcpip channel per connection), so
+// nothing new listens on the remote and the forward reaches only what the
+// remote itself serves.
+//
+// Private or public (item 106 security, user 2026-12-03). 127.0.0.1 is not
+// private to the app on a phone: every other app there (the Duo runs two side
+// by side), and any website in a browser, can send requests to it. So:
+//
+//   - private (the default; `public` absent in @wt_services): the listener is
+//     an authenticated HTTP front end, not a byte forward. A request needs the
+//     service's cookie (HttpOnly, SameSite=Strict), set only by the service's
+//     open address `/__webtmux/service-auth?ticket=...` that /_launcher/services
+//     hands to the signed-in page (itself behind the launch token). The ticket
+//     and the cookie are HMACs under a secret made at launcher start, so they
+//     die with the launcher. Everything else is refused (403) before a channel
+//     opens. Authorised requests, WebSocket upgrades included, are proxied to
+//     the remote port through an in-process dial: there is no other listener.
+//   - public (the person's choice to open that service to the whole device):
+//     a plain byte forward on a stable port (the remote's port when it is free
+//     here, else the next free one up to publicPortSpan above it).
 //
 // The configuration lives in the tmux option @wt_services (JSON), so the
 // desktop and the phone share it. This file is additive: the rest of the
@@ -18,12 +35,19 @@ package launch
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
+	"net/http/httputil"
+	"net/url"
 	"regexp"
 	"sort"
 	"strconv"
@@ -56,6 +80,9 @@ type Service struct {
 	Name string `json:"name"`
 	Port int    `json:"port"`
 	Path string `json:"path,omitempty"`
+	// Public opens the service to every app on the device on a plain
+	// 127.0.0.1 forward; absent (false) is private: token-checked.
+	Public bool `json:"public,omitempty"`
 }
 
 // ServiceInfo is what /_launcher/services returns for one service.
@@ -66,6 +93,13 @@ type ServiceInfo struct {
 	URL       string `json:"url"`
 	Frameable bool   `json:"frameable"`
 	Alive     bool   `json:"alive"`
+	Public    bool   `json:"public,omitempty"`
+	// Open is the address that shows the service: for a private one the
+	// one-step sign-in that sets its cookie and goes on to URL; for a public
+	// one URL itself. Never stored by the page (it carries the ticket).
+	Open string `json:"open,omitempty"`
+	// PublicPort is a public service's port on this device, for other apps.
+	PublicPort int `json:"publicPort,omitempty"`
 }
 
 var serviceName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$`)
@@ -218,6 +252,14 @@ type ServiceManager struct {
 	run  func(ctx context.Context, cmd string) (string, error)
 	// exclude lists ports Detect leaves out (webtmux's own).
 	exclude []int
+	// secret signs private services' tickets and cookies; made at start, so
+	// they last as long as this launcher.
+	secret [32]byte
+	// stripCookies names cookies never passed to a private service besides
+	// its own (webtmux's session cookie: cookies on 127.0.0.1 span ports).
+	stripCookies []string
+	// proxy carries private services' requests (in-process dials).
+	proxy *http.Transport
 
 	mu     sync.Mutex
 	ctx    context.Context
@@ -234,6 +276,7 @@ type frameInfo struct {
 type serviceForward struct {
 	svc    Service // guarded by ServiceManager.mu (a path change rewrites it)
 	port   int     // the remote port; a new port is a new forward
+	public bool    // a plain forward; a flip is a new listener
 	l      net.Listener
 	cancel context.CancelFunc
 	addr   string
@@ -248,8 +291,35 @@ func NewServiceManager(ctx context.Context,
 	dial func(context.Context, string) (net.Conn, error),
 	read func(context.Context) ([]Service, error),
 	run func(context.Context, string) (string, error), exclude ...int) *ServiceManager {
-	return &ServiceManager{ctx: ctx, dial: dial, read: read, run: run, exclude: exclude,
+	m := &ServiceManager{ctx: ctx, dial: dial, read: read, run: run, exclude: exclude,
 		fwd: map[string]*serviceForward{}, frames: map[string]frameInfo{}}
+	if _, err := rand.Read(m.secret[:]); err != nil {
+		panic("services: no randomness: " + err.Error())
+	}
+	m.proxy = &http.Transport{
+		DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
+			dctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			defer cancel()
+			return m.dial(dctx, addr)
+		},
+		MaxIdleConnsPerHost: 4,
+		IdleConnTimeout:     30 * time.Second,
+	}
+	return m
+}
+
+// publicPortSpan: a public service takes its remote port here when free,
+// else the first free port up to this many above it, else any free port.
+const publicPortSpan = 20
+
+// listenPublic binds a public service's stable port on 127.0.0.1.
+func listenPublic(port int) (net.Listener, error) {
+	for p := port; p <= port+publicPortSpan && p <= 65535; p++ {
+		if l, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(p))); err == nil {
+			return l, nil
+		}
+	}
+	return net.Listen("tcp", "127.0.0.1:0")
 }
 
 // Sync makes the listeners match want: new ones listen on 127.0.0.1:0, changed
@@ -262,21 +332,31 @@ func (m *ServiceManager) Sync(want []Service) {
 	for _, s := range want {
 		keep[s.Name] = true
 		if f := m.fwd[s.Name]; f != nil {
-			if f.svc.Port == s.Port && f.alive() {
+			if f.svc.Port == s.Port && f.public == s.Public && f.alive() {
 				f.svc = s // a path change needs no new listener
 				continue
 			}
-			f.close()
+			f.close() // a new port, a public/private flip or a dead listener
 			delete(m.fwd, s.Name)
 		}
-		l, err := net.Listen("tcp", "127.0.0.1:0")
+		var l net.Listener
+		var err error
+		if s.Public {
+			l, err = listenPublic(s.Port)
+		} else {
+			l, err = net.Listen("tcp", "127.0.0.1:0")
+		}
 		if err != nil {
 			continue // reported as not alive: List shows it without a url
 		}
 		fctx, cancel := context.WithCancel(m.ctx)
-		f := &serviceForward{svc: s, port: s.Port, l: l, cancel: cancel, addr: l.Addr().String()}
+		f := &serviceForward{svc: s, port: s.Port, public: s.Public, l: l, cancel: cancel, addr: l.Addr().String()}
 		m.fwd[s.Name] = f
-		go m.serve(fctx, f)
+		if s.Public {
+			go m.serve(fctx, f)
+		} else {
+			go m.servePrivate(fctx, f)
+		}
 	}
 	for name, f := range m.fwd {
 		if !keep[name] {
@@ -364,9 +444,18 @@ func (m *ServiceManager) List(ctx context.Context) ([]ServiceInfo, error) {
 	m.Sync(want)
 	out := make([]ServiceInfo, 0, len(want))
 	for _, s := range want {
-		info := ServiceInfo{Name: s.Name, Port: s.Port, Path: s.Path}
+		info := ServiceInfo{Name: s.Name, Port: s.Port, Path: s.Path, Public: s.Public}
 		if addr := m.Addr(s.Name); addr != "" {
 			info.URL = "http://" + addr + pathOrRoot(s.Path)
+			info.Open = info.URL
+			if s.Public {
+				if _, p, err := net.SplitHostPort(addr); err == nil {
+					info.PublicPort, _ = strconv.Atoi(p)
+				}
+			} else {
+				info.Open = "http://" + addr + serviceAuthPath + "?" + url.Values{
+					"ticket": {m.mac("ticket", addr)}, "to": {pathOrRoot(s.Path)}}.Encode()
+			}
 			info.Alive, info.Frameable = m.probe(ctx, s, addr)
 		}
 		out = append(out, info)
@@ -406,12 +495,17 @@ func pathOrRoot(p string) string {
 func (m *ServiceManager) probe(ctx context.Context, s Service, addr string) (alive, frameable bool) {
 	cctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(cctx, http.MethodHead, "http://"+addr+pathOrRoot(s.Path), nil)
+	// Straight to the remote port through the in-process dial (a private
+	// listener would refuse a request without its cookie), with the Host the
+	// browser sends.
+	req, err := http.NewRequestWithContext(cctx, http.MethodHead,
+		"http://"+net.JoinHostPort("127.0.0.1", strconv.Itoa(s.Port))+pathOrRoot(s.Path), nil)
 	if err != nil {
 		return false, false
 	}
+	req.Host = addr
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		Transport: &http.Transport{DisableKeepAlives: true}}
+		Transport: &http.Transport{DisableKeepAlives: true, DialContext: m.proxy.DialContext}}
 	resp, err := client.Do(req)
 	if err != nil {
 		return false, false
@@ -501,7 +595,126 @@ func (s *supervisor) startServices(ctx context.Context) (stop func()) {
 			out, _, err := s.ssh.Run(c, cmd)
 			return out, err
 		}, s.remote)
+	if s.cookieName != "" {
+		m.stripCookies = []string{s.cookieName}
+	}
 	s.services = m
 	s.frontHandler = m.Handler()
 	return m.Close
+}
+
+// serviceAuthPath is a private service's sign-in: ?ticket=<mac>&to=<path>.
+// Reserved on every private service's origin (the service's own path of that
+// name is not reachable through the launcher).
+const serviceAuthPath = "/__webtmux/service-auth"
+
+// serviceCookiePrefix starts every private service's cookie name; the port
+// follows, because cookies on 127.0.0.1 are shared across ports.
+const serviceCookiePrefix = "webtmux_svc_"
+
+// mac is purpose's HMAC for a listener address under the launcher's secret.
+func (m *ServiceManager) mac(purpose, addr string) string {
+	h := hmac.New(sha256.New, m.secret[:])
+	io.WriteString(h, "webtmux-service-v1\x00"+purpose+"\x00"+addr)
+	return base64.RawURLEncoding.EncodeToString(h.Sum(nil))
+}
+
+func cookieNameFor(addr string) string {
+	_, p, _ := net.SplitHostPort(addr)
+	return serviceCookiePrefix + p
+}
+
+// servePrivate serves a private service's listener: the authenticated front
+// end, until ctx ends or the listener dies.
+func (m *ServiceManager) servePrivate(ctx context.Context, f *serviceForward) {
+	srv := &http.Server{Handler: m.privateHandler(f), ReadHeaderTimeout: 30 * time.Second,
+		ErrorLog: log.New(io.Discard, "", 0), BaseContext: func(net.Listener) context.Context { return ctx }}
+	context.AfterFunc(ctx, func() { srv.Close() })
+	defer f.dead.Store(true)
+	_ = srv.Serve(f.l)
+}
+
+// privateHandler checks a private service's cookie and proxies what passes.
+func (m *ServiceManager) privateHandler(f *serviceForward) http.Handler {
+	target := net.JoinHostPort("127.0.0.1", strconv.Itoa(f.port))
+	cookie := cookieNameFor(f.addr)
+	want := m.mac("cookie", f.addr)
+	strip := append([]string{}, m.stripCookies...)
+	rp := &httputil.ReverseProxy{
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			pr.Out.URL.Scheme, pr.Out.URL.Host = "http", target
+			pr.Out.Host = pr.In.Host // as a byte forward would: the service sees its own origin
+			stripServiceCookies(pr.Out.Header, strip)
+		},
+		Transport:     m.proxy,
+		FlushInterval: -1, // event streams pass as they come
+		ErrorLog:      log.New(io.Discard, "", 0),
+		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) {
+			http.Error(w, "The service is not answering through the connection.", http.StatusBadGateway)
+		},
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == serviceAuthPath {
+			m.signIn(w, r, f.addr, cookie, want)
+			return
+		}
+		c, err := r.Cookie(cookie)
+		if err != nil || !tokenEqual(c.Value, want) {
+			w.Header().Set("Cache-Control", "no-store")
+			http.Error(w, "This service is private: open it from the Services list.", http.StatusForbidden)
+			return
+		}
+		rp.ServeHTTP(w, r)
+	})
+}
+
+// signIn checks a ticket, sets the service's cookie and goes on to `to` (a
+// path on this origin only).
+func (m *ServiceManager) signIn(w http.ResponseWriter, r *http.Request, addr, cookie, value string) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	if !tokenEqual(r.URL.Query().Get("ticket"), m.mac("ticket", addr)) {
+		http.Error(w, "This service is private: open it from the Services list.", http.StatusForbidden)
+		return
+	}
+	to := r.URL.Query().Get("to")
+	if !strings.HasPrefix(to, "/") || strings.HasPrefix(to, "//") || strings.HasPrefix(to, "/\\") || to == serviceAuthPath {
+		to = "/"
+	}
+	http.SetCookie(w, &http.Cookie{Name: cookie, Value: value, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
+	http.Redirect(w, r, to, http.StatusSeeOther)
+}
+
+// stripServiceCookies drops the launcher's cookies (every private service's
+// and the names given) from a request's Cookie headers; the service never
+// sees them.
+func stripServiceCookies(h http.Header, names []string) {
+	vals := h.Values("Cookie")
+	if len(vals) == 0 {
+		return
+	}
+	var keep []string
+	for _, v := range vals {
+		for _, part := range strings.Split(v, ";") {
+			kv := strings.TrimSpace(part)
+			if kv == "" {
+				continue
+			}
+			name := kv
+			if i := strings.IndexByte(kv, '='); i >= 0 {
+				name = kv[:i]
+			}
+			drop := strings.HasPrefix(name, serviceCookiePrefix)
+			for _, n := range names {
+				drop = drop || name == n
+			}
+			if !drop {
+				keep = append(keep, kv)
+			}
+		}
+	}
+	h.Del("Cookie")
+	if len(keep) > 0 {
+		h.Set("Cookie", strings.Join(keep, "; "))
+	}
 }

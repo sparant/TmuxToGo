@@ -16,7 +16,7 @@
 //
 // Without a launcher (/_launcher/services answers 404) the model stays empty: no Services
 // group, no service items anywhere.
-import { ServicesModel, displayMode } from './services.js';
+import { ServicesModel, displayMode, openAddress } from './services.js';
 import { serviceItem, serviceNameOf } from './view-item.js';
 
 // How often the list (and each service's liveness) is asked again while the page runs.
@@ -89,15 +89,27 @@ export class ServiceFrames {
     return s ? displayMode(s, { hosted: false }) : 'unavailable';
   }
 
-  // Show a service item: an iframe cover over the focused pane, or a browser tab.
-  // quiet: no visit (the last-used walk's hops).
+  // Item 106 phase 4: set by the host bridge (feature `services`) while an app hosts the
+  // page: { open(s), close() } post `openService` / `closeService`; the app shows the
+  // service natively in its own region, so the page draws no iframe and opens no tab.
+  // hostShown: the page told the app to show a service and has not told it to close since.
+  get hostedDisplay() { return !!(this.host && this.mgr.hosted); }
+
+  // Show a service item: an iframe cover over the focused pane, or a browser tab (the
+  // app's own region when hosted). quiet: no visit (the last-used walk's hops).
   open(item, { quiet = false } = {}) {
     const s = this.info(item);
     if (!s) { this.mgr.showNotice?.(`The service ${serviceNameOf(item)} is not configured any more.`); return false; }
     const it = serviceItem(s.name, { url: s.url });
+    if (this.hostedDisplay) {
+      if (!s.url || this.host.open(s) !== true) return false;
+      this.hostShown = true;
+      if (!quiet) this.mgr.noteItemAccess(it);
+      return true;
+    }
     const mode = displayMode(s, { hosted: false });
     if (mode === 'open') {
-      try { this.win.open(s.url, '_blank', 'noopener'); } catch (e) { /* blocked: the notice says where */ }
+      try { this.win.open(openAddress(s), '_blank', 'noopener'); } catch (e) { /* blocked: the notice says where */ }
       if (!quiet) this.mgr.noteItemAccess(it);
       return true;
     }
@@ -133,7 +145,7 @@ export class ServiceFrames {
     out.textContent = '↗';
     out.title = 'Open in a new browser tab';
     out.setAttribute('aria-label', `Open ${s.name} in a new tab`);
-    out.addEventListener('click', () => { try { this.win.open(s.url, '_blank', 'noopener'); } catch (e) { /* blocked */ } });
+    out.addEventListener('click', () => { try { this.win.open(openAddress(s), '_blank', 'noopener'); } catch (e) { /* blocked */ } });
     const close = doc.createElement('button');
     close.className = 'svc-close';
     close.type = 'button';
@@ -143,12 +155,20 @@ export class ServiceFrames {
     close.addEventListener('click', () => this.close(unit));
     head.append(name, out, close);
     const frame = doc.createElement('iframe');
-    frame.src = s.url;
+    frame.src = openAddress(s);
     frame.title = s.name;
     el.append(head, frame);
     unit.region.appendChild(el);
     unit.serviceCover = { name: s.name, url: s.url, el };
     return unit.serviceCover;
+  }
+
+  // A window picked in the page while hosted: the app's service region (if the page asked
+  // for one since its last close) gives way to the window. The service runs on.
+  closeHosted() {
+    if (!this.hostedDisplay || !this.hostShown) return false;
+    this.hostShown = false;
+    return this.host.close?.() === true;
   }
 
   // Close the service shown over `unit` (× or a window picked there). The service runs on.
@@ -179,6 +199,7 @@ export class ServiceFrames {
     }
     try {
       this.mgr.sidebar?.requestUpdate?.();
+      this.mgr.pip?.servicesChanged?.();
       this.mgr._pruneDeletedItems?.();
       this.mgr._refreshToolbar?.();
       this.mgr.expose?._refresh?.();

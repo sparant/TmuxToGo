@@ -1100,6 +1100,9 @@ func validServices(payload []byte) (string, error) {
 		Name string `json:"name"`
 		Port int    `json:"port"`
 		Path string `json:"path,omitempty"`
+		// Public (item 106 security): a plain forward any app on the device
+		// can use; absent is private (token-checked).
+		Public bool `json:"public,omitempty"`
 	}
 	if err := json.Unmarshal(payload, &list); err != nil {
 		return "", fmt.Errorf("not a services list: %v", err)

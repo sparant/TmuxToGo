@@ -1,3 +1,174 @@
+# HANDOFF-106 (2026-12-03, seventh agent): security (token + private/public services) — READ FIRST
+
+## Threat (user decision 2026-12-03)
+On the phone the app's gomobile launcher answered /_launcher/ on 127.0.0.1 with only a Host check, and each
+service was a bare 127.0.0.1 byte forward. Other apps on the phone (the Duo runs two side by side) and any
+website in a browser can send requests to 127.0.0.1 (the Host check passes), so localhost-trusting services
+(Jupyter, dashboards) were open to every app on the phone. The desktop launcher already required the page
+socket token on /_launcher/, but only when it had a page hub (desktop only).
+
+## Mechanism (6d596f1, not landed)
+- **Token on /_launcher/ everywhere**: `supervisor.launchToken` = `launchauth.Key.PageSocketToken()` from the
+  target's key (flow.go), set on the phone and the desktop alike; `launcherAllowed` requires it (`?t=` or
+  `X-Webtmux-Launch-Token`, `tokenEqual` = constant-time), fails closed without a key. Reused, not new: webtmux
+  already serves it in config.js to signed-in pages (behind the SameSite=Strict session cookie) and the page's
+  ServicesModel already sends `?t=` on every query, so the app's own web view sends it with no app change; a
+  cookie or URL-scheme injection would have needed app work and a second secret. It is per server key, not
+  per launch (the per-launch part is the services' secret below).
+- **Private services (default)**: each service's 127.0.0.1:<random> listener is an http.Server
+  (`servePrivate`/`privateHandler` in services.go) that answers only with cookie `webtmux_svc_<port>`
+  (HttpOnly, SameSite=Strict) = HMAC(secret, cookie|addr); the cookie is set by
+  `/__webtmux/service-auth?ticket=HMAC(secret, ticket|addr)&to=<path>` (303 to a same-origin path only).
+  `secret` is 32 random bytes per ServiceManager (launcher start). `/_launcher/services` returns `open` (that
+  address) besides `url`; the page shows a service by `openAddress(s)` (`open || url`: iframe src, browser
+  tab, the hosted `openService` url) and never stores it (Recents/Pinned keep `url`). Authorised requests and
+  WebSocket upgrades go through httputil.ReverseProxy over `m.proxy` (DialContext = the in-process
+  PortDialer: sshx direct-tcpip on the phone, `ssh -W` on the desktop); no other listener. Host is kept (the
+  service sees its own origin, as with the byte forward); the launcher's cookies and webtmux's session cookie
+  (`supervisor.cookieName`) are stripped. The probe (alive/frameable) dials directly, not via the listener.
+- **Public services (user addition 2026-12-03)**: `public: true` in @wt_services (absent = private, so existing
+  entries stay private; webtty validServices keeps the flag). A plain byte forward (the old `serve`/`pipe`) on a
+  stable port: the remote port when free here, else the first free one within `publicPortSpan` (20) above,
+  else any. Info adds `public`, `publicPort`. Sync replaces a listener on a public/private flip (the public
+  port closes). Page: the Services form has a Private / Public radio pair with "Only webtmux can open it." /
+  "Other apps on this device can reach it at 127.0.0.1:<port>."; the row shows `public 127.0.0.1:<port>`.
+- SECURITY.md: Known limits + new section "The launcher's endpoints and remote services (item 106)" + code table.
+
+## Tests
+- Go (pkg/launch): TestHTTPFrontLauncherNeedsTheTokenWithoutPageHub (no/empty/wrong/off-by-one/longer token
+  refused, header and query accepted, no key refuses all), TestTokenEqual, TestPrivateServiceNeedsItsTicketAndCookie
+  (bare address, wrong ticket, other service's ticket, forged cookie all 403 with no channel opened; cookie flags;
+  `to` cannot leave the origin; launcher/webtmux cookies stripped, service's own kept, Host kept; one service's
+  cookie does not open another; a new launcher's secret differs), TestPrivateServiceWebSocket (upgrade 403 without,
+  101 + echo with), TestPublicServiceAndTheFlip (public on its port, next free port when taken, flip closes it,
+  back again), TestParseServicesPublicFlag, TestStripServiceCookies; updated front/services tests to send the token.
+  webtty: validServices keeps public. node: test/services.test.mjs (flag round trip, openAddress),
+  test/host-services.test.mjs (app and browser tab get the open address, the visit keeps the plain one).
+  verify-services.js: new entries private, form offers Private/Public with the explanation, Public stored, row
+  shows the port, form reads it back, back to Private removes the flag and the row's port.
+- Launcher e2e (webtmux-launch/test/e2e.sh `services_security_suite`, in 3.14): wrong token 403, website-style
+  detect without token 403, a perl HTTP service on the target, private address without cookie 403, open address
+  (ticket -> cookie) answers, port scan of every listening port in the launcher container finds the service
+  only on the public port, public answers, flip to private closes the port.
+- RUNS: see "Runs (security)" below.
+
+## Left
+- The app's gomobile launcher is built from go/third_party/webtmux (exported from b8ad780), so the phone gets the
+  token check and private services only after this branch lands on local-main and the app re-exports
+  (`scripts/export-webtmux.sh` refuses unlanded commits; hand edits are refused). Until then the app's VM test
+  exercises the new page with the old launcher (no `open`: the page falls back to `url`).
+- After landing: re-export + re-pin the app, rerun ServicesUITests on the VM (private service opens: the view
+  follows the 303 and keeps the cookie in its per-service data store), and check typing in a private service.
+
+## Runs (security)
+- s106s-go: `go test ./...` (golang:1.23.12) on 6d596f1: every package ok (pkg/launch 57.7 s).
+- s106s-e2e: launcher e2e (WTL_RIG=s106s) on 6d596f1: 113 passed, 0 failed, 4 skipped (was 105/0/4; +8 security checks, all PASS).
+- s106s-vp (verify-page: services, host-bridge, state-sync, item-ref-migration, pinned-grid + required desktop-layout):
+  node 1999/0, host-bridge 192/192, state-sync 13/13, item-ref-migration ALL PASS, pinned-grid 26/26,
+  desktop-layout 235/235; verify-services failed only in the new checks (driver timing). Fixed in 7020635/next
+  commit; s106s-vp3 (verify-services + desktop-layout): verify-services 52/52, desktop-layout 235/235, node 1999/0, EXIT=0.
+- App VM run s106s-ui1 (pin 926e920, targeted service test): queued behind another lane's lease; see HANDOFF-106-app.md.
+
+---
+
+# HANDOFF-106 (2026-12-03, sixth agent): phase 4 page half done (32d7357) — READ FIRST
+
+## State
+- 32d7357 on feat/remote-services-2 (not landed): host bridge feature `services` (resources/js/host-bridge.js,
+  service-frames.js, split-manager.js; mirrored to bindata). When an app hosts the page (`mgr.hosted` and the
+  bridge set `services.host`), `ServiceFrames.open()` posts `{type:'openService', name, url, frameable}` and
+  draws no iframe / opens no tab (the visit is still recorded, so Recents/Exposé/Last used/Pinned work); a window
+  picked in the page afterwards posts `{type:'closeService'}` (once per open; `closeHosted()` from the window-pick
+  path where the desktop closes its cover). Bridge command `openService {name}` = `pickItem(serviceItem)`
+  (false for an unknown name, bad args, no launcher). hello lists feature `services` and command `openService`
+  only when the manager has services. State: `services [{name,url,frameable,alive}]` (empty without a
+  launcher), `launcher`, `focusedItem` (item ref of the focused view: `tmux:@N`, capture...; hosted, a service is
+  never "shown" in the page, the app knows its own region). SECURITY.md lists `openService` / `closeService`.
+- Not done: `serviceSnapshot` (app snapshots in tiles) — optional, the tiles show name/address.
+- The app side (Swift, Go test, pin 32d7357) is in /workspace/webtmux-ios-106 (feat/services-app-106): see its
+  HANDOFF-106-app.md. The app's Go launcher already answered /_launcher/services and /detect through launch.Run
+  (startServices); new Go test TestServicesThroughTheAppConnection proves it (forward on 127.0.0.1 only).
+- Owed at landing: the app's go/third_party/webtmux export (and its SECURITY.md, read by BridgeMessagesTests)
+  can only be refreshed once this branch is on local-main (`scripts/export-webtmux.sh` refuses otherwise).
+
+## Runs
+- s106-vp1 (`verify-page.sh` with services, host-bridge, state-sync, item-ref-migration, pinned-grid +
+  REQUIRED desktop-layout, VERIFY_NETWORK=none) on 32d7357: EXIT=0. node 1997/0 (7 new in
+  test/host-services.test.mjs), go ./... ok, verify-services 45/45, host-bridge 192/192, state-sync 13/13,
+  item-ref-migration ALL PASS, pinned-grid 26/26, desktop-layout 235/235.
+
+## Next
+- Phase 3.5's full page verify (w16-106-verify-full was never read) before landing; then land page + launcher on
+  local-main, re-export into the app, re-pin the app to the landed commit.
+
+---
+
+# HANDOFF-106 (2026-12-02, fifth agent): on local-main b8ad780, Pinned holds services (3.2 done), page green — READ FIRST
+
+## State
+- feat/remote-services-2 had ALREADY landed: wave 12 merged it into integ/wave12-page (f20d698), now in local-main.
+  So "merge local-main" was a fast-forward f599569 -> b8ad780 (waves 12–15: tile grid 233, sidebar list 251,
+  scroll-free grids 252, desktop layout check 254 ...). No conflicts. Phases 1.2, 1.3, 3.1, 3.3, 3.4 were in
+  that landing. The Services group is in the desktop-layout `sidebar` surface already (services-group.js) and
+  verify-desktop-layout.js fakes the launcher with 2 services.
+- Done now (not landed: this branch is local-main + 2 commits):
+  - 8489e90 **3.2 Pinned for services**: preview-slots `winsFromState/storedWins/foreignWins(pip, {services})`
+    own `service:<name>` entries only while a launcher answers (otherwise carried untouched, as before);
+    pip-overlay draws a service tile from `SplitManager._serviceShot` (name, address, answering, how it opens;
+    class `svc`, no stoplight, no capture polling, no hover preview), a tap = `pickItem` (iframe cover or browser
+    tab), `servicesChanged()` (called from ServiceFrames._changed) re-adopts the stored set when a launcher comes
+    or goes and repaints service tiles; `reconcileFeed` keeps/paints service terminals. split-manager: pin keys
+    (⌃⌥I, ⌃⌥⇧I) and the toolbar's pin state act on the service shown over the focused pane (`_focusedService`);
+    `webtmux-preview-pin` refuses a service without a launcher; `_pruneDeletedPreview` drops a pinned service
+    only when the launcher says it is gone (`_itemLive`). services-group: a pin button per service row
+    (sidebar's pin icon, `aria-pressed` from `previewIds`). Unit tests in test/preview-slots.test.mjs.
+  - b54d59c verify-services.js 32 -> 45 checks (section 7 Pinned, section 8 launcher gone/back with the
+    pinned entry carried through a pin edit); verify-desktop-layout seeds a pinned service.
+- NOTE for anyone running verify-page.sh: it ends with `git checkout -- screenshots`, which WIPES uncommitted
+  driver edits. Commit driver changes before a run.
+
+## Runs (all /workspace/.runs/<name>.{log,exit})
+- w16-106-e2e: launcher e2e (WTL_RIG=w16106) on b8ad780: 105 passed, 0 failed, 4 skipped. EXIT=0.
+- w16-106-go: `go test ./...` (golang:1.23.12) on b8ad780: all ok. node: 1990/1990 after the change.
+- w16-106-verify-svc3 (verify-page-slot, committed b54d59c): node 1990/0, go ok, verify-services 45/45,
+  item-ref-migration ALL PASS, pinned-grid 26/26, pins-reorder 40/40, state-sync 13/13, sidebar-list 19/19,
+  host-bridge 192/192, pinned-expose-scrub 17/17, desktop-layout (required) 235/235. EXIT=0.
+- w16-106-verify-full: full page verify, every driver (launched at the end; hours). Not read yet. Known
+  local-main flakes/failures are in the sections below and in WORKLIST; judge failures against a clean
+  local-main rerun of the same driver before calling them 106's.
+
+## What a desktop user can try (needs the launcher: `webtmux-launch <host>`, page from this branch)
+1. Open the Windows sidebar: a Services group appears under the windows (only through the launcher).
+2. + Add service: name `grafana`, port `3000` (path optional) -> Save. Or Detect -> "+ Add" on a listed port.
+3. Click the row: a frameable service draws over the focused pane (strip: ↗ open in a browser tab, × close);
+   a service that refuses framing opens in a new browser tab. It joins Recents, Exposé, Last used, ⌃⌥L.
+4. Pin icon on the row (or ⌃⌥I while it is shown): a tile in the pinned bar; click the tile to show it.
+5. ✎ edits, × removes (stops forwarding; the remote service keeps running).
+
+## What phase 4 (app) needs from the page
+- Hosted display: `ServiceFrames.open/mode` call `displayMode(s, {hosted:false})` even when hosted. Add a
+  page -> app message `{ type: 'openService', name, url, frameable }` (feature `services`, listed in hello's
+  features) and use it in `open()` when `mgr.hosted` (no iframe cover, no window.open); the app's scene shows a
+  `service(url)` region (WKWebView), Close closes only the view. The page still records the visit
+  (`noteItemAccess(serviceItem(name,{url}))`), so Recents/Exposé/Last used/Pinned work unchanged.
+- App -> page: the bridge has no pick command today; add `openService { name }` -> `mgr.pickItem({kind:'service', id:'service:'+name, session:'', name})`, and
+  optionally `serviceSnapshot { name, png }` so Exposé/Last used/Pinned tiles show the app's snapshot
+  (hook: `SplitManager._serviceShot` returns text lines today; tiles are xterms, so a picture needs an <img> path
+  in pip-overlay `_paintService`, last-used-panel `_captureShot`, expose-overlay).
+- State fields for the app: the hello/state blob has no services yet. Add `state.services = [{name, url,
+  frameable, alive}]` (from ServicesModel.services) and `state.launcher = bool`, and `state.focusedItem`
+  (`service:<name>` when a service is shown) so the app can label the region. Ids are item refs: windows
+  `tmux:@N` (bare `@N` still read), services `service:<name>`; the 'pip' set stores both.
+- Launcher side: the app's launcher (gomobile, webtmux-ios go/mobile) must answer `/_launcher/services` and
+  `/_launcher/services/detect` on its front (pkg/launch Handler; the sshx attempt is a PortDialer), or expose
+  ServiceManager list/detect in the Session API (task 2.3, app half). Without it the page shows no services
+  hosted (the group hides, stored entries are kept).
+- Edits: the Services group's add/edit/remove/Detect work hosted as-is (server action 'n', TmuxSetServices).
+- App-side 1.4: the app's own stores of window ids (Last used steps, Exposé filter, other terminal) must read
+  `tmux:@N` and bare `@N`, and keep `service:<name>` entries.
+
+---
+
 # HANDOFF-106 (2026-11-30, fourth agent): merged local-main e24392d, message letter 'n', verify failures sorted — READ FIRST
 
 - Merged local-main e24392d (item 232 phase 1) into feat/remote-services-2 (merge 14f3a2c). 232 took 'l'

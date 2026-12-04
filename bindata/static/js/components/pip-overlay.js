@@ -66,6 +66,12 @@ import { surfaceSettings, tileAtPoint, panAxis, tileTouchAction } from '../tile-
 import { pointerOrigin } from '../pointer-origin.js';
 import { bindGrip } from '../touch-drag.js';
 import { visiblePinnedIds } from '../pins-visible.js';
+import { isService } from '../item-ref.js';
+
+// A pinned service (item 106, `service:<name>`): a tile drawn from its name and address
+// (SplitManager._serviceShot), never a capture; a tap shows it as anywhere else.
+const isSvc = (id) => typeof id === 'string' && isService(id);
+const tmuxIds = (ids) => ids.filter((id) => !isSvc(id));
 import { xtermTheme, loadTheme } from '../term-theme.js';
 // The preview tiles are terminals: they draw in the terminal's own stack (an xterm option, so
 // a literal stack, not the --wt-code-font variable a stylesheet can name).
@@ -334,6 +340,8 @@ export class WebtmuxPip extends LitElement {
     .bar[edge='left'] .ptile,
     .bar[edge='right'] .ptile { flex: 0 0 auto; height: calc(var(--bar-thick, 200px) * 0.75); width: 100%; }
     .ptile.current { border-color: var(--wt-c-37d17a, #37d17a); }
+    /* A pinned service has no work state: no stoplight, no age. */
+    .ptile.svc .pwork, .ptile.svc .work-age { display: none; }
     /* Shown in another view (view-identity.js): the dotted "elsewhere" look. */
     .ptile.elsewhere { border-style: dotted; }
     .pipbox .ptile.current { border: none; }
@@ -905,7 +913,7 @@ export class WebtmuxPip extends LitElement {
     if (v && !this._wins.length) return false;
     if (this._fullOpen === v) return true;
     this._fullOpen = v;
-    if (v) this.cache?.request(this._wins.map((w) => w.windowId), true);
+    if (v) this.cache?.request(tmuxIds(this._wins.map((w) => w.windowId)), true);
     else { this._tip?.leave?.(); this.manager?.hover?.cancel?.(); }
     this._watchFull(v);
     this._syncPolling();
@@ -935,7 +943,7 @@ export class WebtmuxPip extends LitElement {
     // window pinned (or restored from the shared store) leaves the hidden flag to the view.
     if (!this._viewWriter) this._hidden = false;   // view-gate: adding reveals only without a view writer
     this._ensurePolling();
-    this.cache?.request([id], true);   // prime a capture immediately
+    if (!isSvc(id)) this.cache?.request([id], true);   // prime a capture immediately (a service has none)
     this._changed();
     if (!this._restoring) this._wanted();
   }
@@ -1696,11 +1704,13 @@ export class WebtmuxPip extends LitElement {
   // A finger landed on tile `id`: ask for what its preview will draw, show nothing (item 277).
   // A subclass whose tiles are not all windows answers for those itself.
   _tilePrime(id) {
+    if (isSvc(id)) return;   // a service has no preview: a tap shows it
     if (this._win(id)) this.manager?.hover?.prime?.(id);
   }
 
   // `immediate`: no enter dwell (a scrub's look in preview mode, item 277).
   _tilePreview(id, w, { immediate = false } = {}) {
+    if (isSvc(id)) return;   // a service has no preview: a tap shows it
     this.manager?.hover?.enter(id, w?.session || '', null, SOURCE.TILE, { immediate });
   }
 
@@ -2050,6 +2060,11 @@ export class WebtmuxPip extends LitElement {
   // (_paint keeps `label` current as captures land), so a rename shows up without
   // rebuilding the tile.
   _tileTip(w) {
+    if (isSvc(w.windowId)) {
+      const s = this.manager?.services?.info?.({ kind: 'service', id: w.windowId });
+      const how = this.manager?.services?.mode?.({ kind: 'service', id: w.windowId }) === 'iframe' ? 'click to show it here' : 'click to open it in a new browser tab';
+      return `Service ${w.windowId.slice('service:'.length)}${s?.url ? ' — ' + s.url : ''}\n${how}`;
+    }
     return tileTip(w, w.slot) + alertTip(this._alertFor(w.windowId));
   }
 
@@ -2057,6 +2072,7 @@ export class WebtmuxPip extends LitElement {
 
   _paint(id) {
     if (!this._on) return;
+    if (isSvc(id)) { this._paintService(id); return; }
     const win = this._wins.find((w) => w.windowId === id);
     // Prefer the capture for THIS preview's own session (accurate index/session when
     // the window is linked into several); fall back to any representative — the
@@ -2114,6 +2130,42 @@ export class WebtmuxPip extends LitElement {
     }
     this._touch(id, tile);
   }
+
+  // A pinned service's tile: its name, address and whether it answers, written into the
+  // tile's terminal as the Last used panel does (SplitManager._serviceShot).
+  _paintService(id) {
+    const tile = this._tileEl(id);
+    if (!tile) return;
+    tile.classList.add('svc');
+    const name = id.slice('service:'.length);
+    const shot = this.manager?._serviceShot?.({ kind: 'service', id })
+      || { cols: 40, rows: 8, lines: ['', `  ◍ ${name}`, '', '  not configured on this server'] };
+    const rec = this._ensureTerm(id, tile, shot);
+    if (!rec) return;
+    if (shot.cols !== rec.cols || shot.rows !== rec.rows) {
+      try { rec.term.resize(shot.cols, shot.rows); } catch (e) {}
+      rec.cols = shot.cols; rec.rows = shot.rows;
+    }
+    const sig = shot.lines.join('\n');
+    if (rec.svcSig !== sig) {
+      rec.svcSig = sig;
+      rec.term.write('\x1b[H\x1b[2J' + shot.lines.join('\r\n'));
+    }
+    this._rescale(id);
+    const w = this._win(id);
+    if (w) { w.index = '◍'; w.name = name; w.label = `◍ ${name}`; this._paintLabel(w, tile); }
+    tile.classList.toggle('current', this.manager?.focusedItem?.()?.id === id);
+  }
+
+  // The launcher's service list changed (ServiceFrames._changed): a launcher that came
+  // or went changes which stored entries are this page's (preview-slots winsFromState),
+  // and a pinned service's tile shows whether it answers.
+  servicesChanged() {
+    this._applyPersisted(stateStore.section('pip'));
+    for (const w of this._wins) if (isSvc(w.windowId)) this._paintService(w.windowId);
+  }
+
+  get _services() { return !!this.manager?.services?.launcher; }
 
   // What every arriving capture refreshes, changed or not: which tile is
   // current, its work light, and that it is alive.
@@ -2263,7 +2315,8 @@ export class WebtmuxPip extends LitElement {
     // Commit through the shared preview so the window lands in the region that was
     // showing it while you hovered — clicking a preview means "put THAT where I was
     // just looking at it", not "hijack whichever pane happens to be focused".
-    this.manager?.hover.commit(id, win?.session || '');
+    if (isSvc(id)) this.manager?.pickItem?.({ kind: 'service', id, session: '', name: id.slice('service:'.length) });
+    else this.manager?.hover.commit(id, win?.session || '');
     // Full screen it is a picker: the pick closes it.
     if (this._fullOn) this.setFullOpen(false);
     // Float implies auto-hide (worklist 228, as the Windows sidebar's Float, item 123): a pick
@@ -2383,7 +2436,7 @@ export class WebtmuxPip extends LitElement {
     if (this._pollTimer) return;
     this.cache?.addEventListener('update', this._onCacheUpdate);
     this._pollTimer = setInterval(() => {
-      const ids = this._wins.map((w) => w.windowId);
+      const ids = tmuxIds(this._wins.map((w) => w.windowId));
       if (!ids.length || this.placement === 'parked') return;
       this.cache?.request(ids, true);   // keep every preview live
       this._checkStale();
@@ -2397,8 +2450,15 @@ export class WebtmuxPip extends LitElement {
   // Idempotent: with every listed window bound to its live tile, it changes nothing.
   reconcileFeed(ids) {
     const want = new Set(Array.isArray(ids) ? ids : []);
-    for (const id of [...this._terms.keys()]) if (!want.has(id)) this._teardownTerm(id);
+    for (const id of [...this._terms.keys()]) if (!want.has(id) && !isSvc(id)) this._teardownTerm(id);
     if (!this._on) return;
+    // A pinned service is no feed (no capture): its tile is painted from the list.
+    for (const w of this._wins) {
+      if (!isSvc(w.windowId)) continue;
+      const tile = this._tileEl(w.windowId);
+      const rec = this._terms.get(w.windowId);
+      if (tile && (!rec || !tile.contains(rec.screen))) { if (rec) this._teardownTerm(w.windowId); this._paintService(w.windowId); }
+    }
     for (const id of want) {
       if (!this._has(id)) continue;
       const tile = this._tileEl(id);
@@ -2466,7 +2526,7 @@ export class WebtmuxPip extends LitElement {
     if (this._restoring) return false;
     if (!stateStore.loadedOnce) return false;
     // windowIds as item refs; stored entries of other kinds are carried through.
-    const wins = storedWins(this._wins, stateStore.section('pip'));
+    const wins = storedWins(this._wins, stateStore.section('pip'), { services: this._services });
     return stateStore.patchSection('pip', { wins, hidden: this._hidden });
   }
 
@@ -2503,7 +2563,7 @@ export class WebtmuxPip extends LitElement {
   // edit, and republishing a cache-derived set at a fresh rev is how a stale (or
   // empty) preview overwrote the shared one.
   _applyPersisted(pip) {
-    const want = winsFromState(pip);
+    const want = winsFromState(pip, { services: this._services });
     const wantIds = new Set(want.map((w) => w.windowId));
     // Under a view writer another tab's hidden flag is not the view's: the set and its places
     // are adopted, the flag is left as the view has it.

@@ -184,6 +184,72 @@ else
 fi
 reset_target
 
+# Item 106 security: the launcher's endpoints need the token; a private service
+# (the default) is reachable only through its token-checked front end, never on
+# an open forward port; a public one is a plain forward on its port; flipping
+# public to private closes that port. Needs B, TOK and /tmp/jar1 (section 3.14).
+svc_field() { # <json list> <name> <field>: one field of one entry (Go's compact JSON)
+  printf '%s' "$1" | sed 's/\\u0026/\&/g; s/},{/}\n{/g' | grep "\"name\":\"$2\"" \
+    | grep -oE "\"$3\":(\"[^\"]*\"|[0-9a-z]+)" | head -1 | sed -E "s/^\"$3\"://; s/^\"//; s/\"$//"
+}
+listening_ports() { # every TCP port listening in this container (launcher side)
+  awk 'NR>1 && $4=="0A" {split($2,a,":"); print a[2]}' /proc/net/tcp /proc/net/tcp6 2>/dev/null \
+    | sort -u | while read -r h; do printf '%d\n' "0x$h"; done
+}
+services_security_suite() {
+  local SV code body open pubport priv_url p leaked=""
+  code=$(curl -s -o /dev/null -w '%{http_code}' "$B/_launcher/services?t=x$TOK")
+  [ "$code" = 403 ] && ok "/_launcher/services with a wrong token → 403" || no "wrong token → $code (want 403)"
+  code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Origin: https://evil.example' "$B/_launcher/services/detect")
+  [ "$code" = 403 ] && ok "a website's request to /_launcher/services/detect (no token) → 403" || no "detect without the token → $code"
+  rsh 'cat > /tmp/svc106.pl' <<'PL'
+use IO::Socket::INET;
+my $s = IO::Socket::INET->new(LocalAddr => '127.0.0.1', LocalPort => 18765, Listen => 16, ReuseAddr => 1) or die "listen: $!";
+while (my $c = $s->accept) {
+  while (defined(my $l = <$c>)) { last if $l =~ /^\r?\n$/ }
+  my $b = "e2e service answering\n";
+  print $c "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: " . length($b) . "\r\nConnection: close\r\n\r\n$b";
+  close $c;
+}
+PL
+  rsh 'nohup perl /tmp/svc106.pl >/tmp/svc106.log 2>&1 </dev/null &'
+  rsh "tmux set-option -g @wt_services '[{\"name\":\"priv\",\"port\":18765},{\"name\":\"pub\",\"port\":18765,\"public\":true}]'"
+  sleep 1
+  SV=$(curl -s "$B/_launcher/services?t=$TOK")
+  priv_url=$(svc_field "$SV" priv url); open=$(svc_field "$SV" priv open); pubport=$(svc_field "$SV" pub publicPort)
+  if [ -n "$priv_url" ] && [ "$(svc_field "$SV" priv alive)" = true ] && [ -z "$(svc_field "$SV" priv public)" ] \
+    && [ "$(svc_field "$SV" pub public)" = true ] && [ -n "$pubport" ]; then
+    ok "services listed: priv (private, answering) and pub (public on 127.0.0.1:$pubport)"
+  else
+    no "services list: $SV"
+  fi
+  body=$(curl -s -w ' %{http_code}' "$priv_url")
+  case "$body" in *answering*) no "private service answered without its cookie: $body" ;;
+    *403) ok "private service's address without its cookie → 403" ;; *) no "private service without its cookie: $body (want 403)" ;; esac
+  body=$(curl -s -c /tmp/svcjar -b /tmp/svcjar -L "$open")
+  case "$body" in *"e2e service answering"*) ok "private service through its open address (ticket → cookie) answers" ;;
+    *) no "private service through its open address: $body" ;; esac
+  # No open forward: every port listening here, asked with nothing, never gives
+  # the service's content, except the public one's.
+  for p in $(listening_ports); do
+    [ "$p" = "$pubport" ] && continue
+    case "$(curl -s -m 3 "http://127.0.0.1:$p/" 2>/dev/null)" in *"e2e service answering"*) leaked="$leaked $p" ;; esac
+  done
+  [ -z "$leaked" ] && ok "port scan: no listening port but the public one gives the service without a token ($(listening_ports | tr '\n' ' '))" \
+    || no "the service is reachable without a token on port(s)$leaked"
+  case "$(curl -s -m 3 "http://127.0.0.1:$pubport/")" in *"e2e service answering"*) ok "public service answers any app on 127.0.0.1:$pubport" ;;
+    *) no "public service not answering on $pubport" ;; esac
+  rsh "tmux set-option -g @wt_services '[{\"name\":\"priv\",\"port\":18765},{\"name\":\"pub\",\"port\":18765}]'"
+  SV=$(curl -s "$B/_launcher/services?t=$TOK")
+  code=$(curl -s -m 3 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$pubport/")
+  if [ -z "$(svc_field "$SV" pub public)" ] && [ "$code" = 000 ]; then
+    ok "pub flipped to private: port $pubport closed"
+  else
+    no "after the flip: code $code on $pubport, list $SV"
+  fi
+  rsh 'tmux set-option -gu @wt_services' || true  # the perl service ends with the rig
+}
+
 if [ "${E2E_ONLY:-}" != fixes ]; then  # skipped by E2E_ONLY=fixes
 # ---------------------------------------------------------------------------
 step "3.14 end-to-end: probe → deploy → tunnel → readiness"
@@ -217,6 +283,7 @@ if wait_signin /tmp/run1.log 60; then
   grep -q 'deployed: .*/\.cache/webtmux/webtmux-' /tmp/run1.log \
     && ok "content-addressed install path" || no "install path not content-addressed"
   grep -q 'creating session "main"' /tmp/run1.log && ok "reports creating the session" || no "session report missing"
+  services_security_suite
 else
   no "launcher never became ready"; cat /tmp/run1.log
 fi

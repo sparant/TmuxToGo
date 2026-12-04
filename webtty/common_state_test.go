@@ -85,4 +85,9 @@ func TestSetServicesDropsBadLists(t *testing.T) {
 	if got, _ := validServices([]byte(`[{"name":"nb","port":8888,"path":"lab"}]`)); got != `[{"name":"nb","port":8888,"path":"/lab"}]` {
 		t.Fatalf("canonical form: %q", got)
 	}
+	// Item 106 security: the public flag is kept; false or absent is private
+	// and written without it, so older entries stay private.
+	if got, _ := validServices([]byte(`[{"name":"a","port":1,"public":true},{"name":"b","port":2,"public":false},{"name":"c","port":3}]`)); got != `[{"name":"a","port":1,"public":true},{"name":"b","port":2},{"name":"c","port":3}]` {
+		t.Fatalf("public flag: %q", got)
+	}
 }

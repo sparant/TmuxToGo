@@ -335,3 +335,17 @@ test('a stored preview entry of another kind is not shown but is written back', 
   const out = storedWins([{ windowId: '@2', slot: 'bar' }], pip);
   assert.deepEqual(out.map((w) => w.windowId), ['tmux:@2', 'service:g']);
 });
+
+test('with a launcher, a pinned service is the page\'s own: shown, and stored once', () => {
+  const pip = { wins: [{ windowId: 'service:g', slot: 'bar' }, { windowId: 'tmux:@1', slot: 'tl' }, { windowId: 'other:x', slot: 'bar' }] };
+  assert.deepEqual(winsFromState(pip, { services: true }).map((w) => [w.windowId, w.slot]), [['service:g', 'bar'], ['@1', 'tl']]);
+  const out = storedWins([{ windowId: 'service:g', slot: 'bar' }, { windowId: '@1', slot: 'tl' }], pip, { services: true });
+  assert.deepEqual(out.map((w) => w.windowId), ['service:g', 'tmux:@1', 'other:x']);
+});
+
+test('without a launcher, a pinned service is carried, not shown and not dropped', () => {
+  const pip = { wins: [{ windowId: 'service:g', slot: 'tr' }, { windowId: 'tmux:@1', slot: 'bar' }] };
+  assert.deepEqual(winsFromState(pip, { services: false }).map((w) => w.windowId), ['@1']);
+  const out = storedWins([{ windowId: '@1', slot: 'bar' }], pip, { services: false });
+  assert.deepEqual(out.map((w) => [w.windowId, w.slot]), [['tmux:@1', 'bar'], ['service:g', 'tr']]);
+});

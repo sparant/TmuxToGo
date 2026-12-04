@@ -522,9 +522,13 @@ func launch(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, stat
 		launchauth.LoginTTL, int(launchauth.SessionTTL.Hours()/24)),
 		"         ", adv.say(AdviceSignInAgain, loginTargetArg(o)), "\n"))
 	sup.host = env.ladder
-	if env.pageSockets && env.ladder == nil && !ssh.Local() {
-		if k, err := launchauth.ParseKey(cfg.AuthKey); err == nil {
-			sup.pages = newPageHub(k.PageSocketToken(), cfg.LocalPort, cfg.urlPath(), out)
+	if k, err := launchauth.ParseKey(cfg.AuthKey); err == nil {
+		// The /_launcher/ endpoints need the page socket token on the desktop
+		// and on the phone (item 106 security): webtmux serves it in config.js
+		// to signed-in pages only, so other apps and websites never have it.
+		sup.launchToken, sup.cookieName = k.PageSocketToken(), k.CookieName()
+		if env.pageSockets && env.ladder == nil && !ssh.Local() {
+			sup.pages = newPageHub(sup.launchToken, cfg.LocalPort, cfg.urlPath(), out)
 		}
 	}
 	sup.setTrafficLog(o.trafficLog)

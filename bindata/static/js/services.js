@@ -40,6 +40,11 @@ export async function detectPorts(fetchFn, configured = [], url = DETECT_URL) {
   }
 }
 
+// The address that shows a service (item 106 security): a private service's one-step
+// sign-in (`open`, it carries a ticket that lasts as long as the launcher), else its
+// plain address. Used only to show it, never stored (Recents and Pinned keep `url`).
+export const openAddress = (s) => (s && (s.open || s.url)) || '';
+
 const validInfo = (s) => s && typeof s.name === 'string' && s.name && typeof s.url === 'string';
 
 // The items a service list contributes to Recents, Pinned, Exposé, Last Used and
@@ -49,6 +54,7 @@ export function serviceItems(services) {
     ref: format(SERVICE, s.name), kind: SERVICE, name: s.name,
     alive: s.alive === true, frameable: s.frameable === true, url: s.url,
     port: s.port, path: s.path || '',
+    public: s.public === true, publicPort: Number.isInteger(s.publicPort) ? s.publicPort : 0,
   }));
 }
 
@@ -74,6 +80,8 @@ export function editPayload(list) {
     const e = { name, port };
     const path = String(s.path ?? '').trim();
     if (path) e.path = path.startsWith('/') ? path : `/${path}`;
+    // Public opens the service to every app on the device; absent is private.
+    if (s.public === true) e.public = true;
     return e;
   });
   return JSON.stringify(out);
@@ -131,8 +139,8 @@ export class ServicesModel {
   byName(name) { return this.services.find((s) => s.name === name) || null; }
   items() { return this.launcher ? serviceItems(this.services) : []; }
 
-  // The editable list: what @wt_services holds ({name, port, path}).
-  editable() { return this.services.map((s) => ({ name: s.name, port: s.port, path: s.path || '' })); }
+  // The editable list: what @wt_services holds ({name, port, path, public}).
+  editable() { return this.services.map((s) => ({ name: s.name, port: s.port, path: s.path || '', public: s.public === true })); }
 
   // Write a whole list (TmuxSetServices). Throws on a bad entry (editPayload) before
   // anything is sent; false when no connection could send it.

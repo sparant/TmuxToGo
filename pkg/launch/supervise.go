@@ -97,6 +97,13 @@ type supervisor struct {
 	// (services.go).
 	frontHandler http.Handler
 	services     *ServiceManager
+	// launchToken is the launch key's page socket token (launchauth
+	// Key.PageSocketToken), required on every /_launcher/ request on the
+	// desktop and on the phone alike; "" refuses every one (front_http.go).
+	launchToken string
+	// cookieName is webtmux's session cookie name, never passed to a private
+	// service (cookies on 127.0.0.1 are shared across ports).
+	cookieName string
 	// tmuxPath is the remote tmux for the services option read ("" = tmux).
 	tmuxPath string
 	kick     chan struct{}
