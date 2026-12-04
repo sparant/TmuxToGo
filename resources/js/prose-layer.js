@@ -2,7 +2,10 @@
 // xterm's own rows, keeping every run of text starting on the column monospace put it.
 //
 // xterm keeps the cell grid and everything that works on cells: backgrounds, the cursor,
-// selection, links, mouse, copy (always the terminal's own text). For a row classed as
+// selection, links, mouse, copy (always the terminal's own text). The mouse is translated back
+// to cells: a real mouse event over a prose row is replaced by the same event at the cell of
+// the character drawn under the pointer (prose-mouse.js), so selection and the program's mouse
+// reports land on the letter drawn there. For a row classed as
 // prose (prose-classify.js), xterm's glyphs are made transparent — the DOM renderer draws
 // each row as its own element, so this is one class on that element — and this layer
 // draws the row's characters (bold, italic, underline from xterm's buffer) in the colours
@@ -19,7 +22,7 @@
 // full-screen or mouse-taking program that is not a prose program — judged per tmux pane
 // from the server's pane flags, never from xterm's own modes (those are tmux's client's);
 // split tmux panes are classified apart. Rows inside an active selection are
-// monospace (word-snapping selection is phase 2). Only with xterm's DOM renderer: the
+// monospace (until the layer draws the selection itself). Only with xterm's DOM renderer: the
 // WebGL renderer has no row elements. Colours are xterm's own: read from the row's spans,
 // which xterm still builds (theme, bold-as-bright, dim, inverse, minimum contrast). The debug readout (?prose=debug, ⌃⌥⇧T) shows why each row is drawn
 // as it is.
@@ -30,6 +33,7 @@
 // whole screen is re-read and re-classified (a block's class depends on its neighbours),
 // but a row's DOM is rebuilt only when what it shows changed.
 import { screenPlan, fitRun, isDrawing } from './prose-classify.js';
+import { cellKnots, cellXAt, MOUSE_EVENTS } from './prose-mouse.js';
 
 export const PROSE_FONT = 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
 const HIDE = 'wt-prose-hide';
@@ -76,6 +80,11 @@ export class ProseLayer {
       terminal.onSelectionChange(() => this.refresh()),
     ];
     this._unsubMode = mode?.subscribe?.(() => this.apply()) || null;
+    // The mouse (prose-mouse.js): at the window, in the capture phase, so a translated event
+    // replaces the real one before anything on the page (the unit's press handling, xterm's
+    // selection and mouse reports, its links) sees either.
+    this._onMouse = (e) => this._translate(e);
+    if (typeof window !== 'undefined') for (const t of MOUSE_EVENTS) window.addEventListener(t, this._onMouse, true);
     this.refresh();
   }
 
@@ -94,7 +103,72 @@ export class ProseLayer {
     for (const s of this._subs) { try { s.dispose(); } catch (e) { /* gone */ } }
     try { this._unsubMode?.(); } catch (e) { /* gone */ }
     if (this._raf) cancelAnimationFrame(this._raf);
+    if (typeof window !== 'undefined') for (const t of MOUSE_EVENTS) window.removeEventListener(t, this._onMouse, true);
     this._clear('disposed');
+  }
+
+  // A real mouse event over a prose row is moved to the cell of the character drawn under the
+  // pointer (prose-mouse.js) and re-dispatched in its place; xterm, and the unit's press
+  // handling before it, see only the moved event. Only trusted events: the page's own
+  // re-dispatches (the unit's mouse modes) already carry cell positions. Monospace rows, and
+  // events off this terminal (unless a press that began on it is being dragged), pass
+  // untouched.
+  _translate(e) {
+    if (!e.isTrusted || !this._root || !this._geo) return;
+    const el = this._term.element;
+    if (!el) return;
+    const target = e.composedPath?.()[0] || e.target;
+    const inTerm = el.contains(target);
+    if (e.type === 'mousedown') this._drag = inTerm && e.button === 0;
+    const dragging = this._drag && (e.type === 'mousemove' || e.type === 'mouseup');
+    if (e.type === 'mouseup' || (e.type === 'mousemove' && !(e.buttons & 1))) this._drag = false;
+    if (!inTerm && !dragging) return;
+    const screen = el.querySelector('.xterm-screen');
+    if (!screen) return;
+    const sr = screen.getBoundingClientRect();
+    const y = Math.floor((e.clientY - sr.top) / this._geo.ch);
+    if (y < 0 || y >= this._rows.length || !this._rows[y]) return;
+    const x = sr.left + cellXAt(this._knots(y, sr), e.clientX - sr.left);
+    if (!Number.isFinite(x) || Math.abs(x - e.clientX) < 0.01) return;
+    const moved = new MouseEvent(e.type, {
+      bubbles: e.bubbles, cancelable: e.cancelable, composed: e.composed, view: e.view, detail: e.detail,
+      screenX: e.screenX + (x - e.clientX), screenY: e.screenY, clientX: x, clientY: e.clientY,
+      ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, altKey: e.altKey, metaKey: e.metaKey,
+      button: e.button, buttons: e.buttons, relatedTarget: e.relatedTarget,
+    });
+    e.stopImmediatePropagation();
+    if (!target.dispatchEvent(moved)) e.preventDefault();
+  }
+
+  // Row y's drawn characters as knots for prose-mouse.js (measured once per drawing of the
+  // row): each prose run's characters by a Range over the layer's text, each monospace cell
+  // by its span.
+  _knots(y, sr) {
+    const rec = this._rows[y];
+    if (rec.knots) return rec.knots;
+    const boxes = [];
+    const { cw } = this._geo;
+    for (const node of rec.el.children) {
+      const m = node._wt;
+      if (m) {
+        for (let col = m.start; col < m.end; col++) {
+          const e = m.map[col - m.start];
+          if (!e) continue;
+          const rg = document.createRange();
+          rg.setStart(e.node, e.off);
+          rg.setEnd(e.node, e.off + e.len);
+          const r = rg.getBoundingClientRect();
+          let to = col + 1; while (to < m.end && !m.map[to - m.start]) to++;
+          boxes.push({ left: r.left - sr.left, right: r.right - sr.left, from: col, to });
+        }
+      } else if (node.classList?.contains('wt-prose-cell')) {
+        const col = Number(node.dataset.col);
+        const to = rec.cells[col + 1] === '' ? col + 2 : col + 1;
+        boxes.push({ left: col * cw, right: to * cw, from: col, to });
+      }
+    }
+    rec.knots = cellKnots(boxes, { width: sr.width, cw, cols: rec.cells.length });
+    return rec.knots;
   }
 
   _offReason() {
@@ -228,6 +302,7 @@ export class ProseLayer {
     const gen = this._themeGen();
     const o = term.options;
     const size = o.fontSize;
+    this._geo = { cw, ch };
     const geo = `@${cw.toFixed(3)}x${ch.toFixed(3)}/${size}/${o.fontFamily}/${o.fontWeight}/${gen}`;
 
     // Read the screen.

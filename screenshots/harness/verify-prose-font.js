@@ -160,6 +160,114 @@ async function waitUnit() {
   return waitFor(async () => { const s = await snap(); return s && s.cols > 0 ? s : null; }, 15000);
 }
 
+// Page coordinates of the character in column `col` of screen row `y` as the layer drew it:
+// { x0, x1, y, cellX } — its drawn left and right edges, the row's middle, and where its cell
+// starts (monospace).
+const drawnChar = (y, col) => ev(([y, col]) => {
+  const u = window.splitManager.focusedUnit;
+  const t = u.terminal;
+  const sr = t.element.querySelector('.xterm-screen').getBoundingClientRect();
+  const b = u.prose.cellBox(y, col, sr);
+  const cw = t._core._renderService.dimensions.css.cell.width;
+  const ch = t._core._renderService.dimensions.css.cell.height;
+  return b && { x0: sr.left + b.left, x1: sr.left + b.left + b.width, y: sr.top + (y + 0.5) * ch, cellX: sr.left + col * cw, cw, left: sr.left };
+}, [y, col]);
+
+// Out of copy mode with nothing selected (the unit's selection guard can put a selection back
+// while copy mode is being entered, so this repeats until it holds).
+const leaveCopy = () => waitFor(async () => {
+  const done = await ev(() => {
+    const u = window.splitManager.focusedUnit;
+    if (u.inCopyMode) u.exitCopyMode();
+    u.terminal.clearSelection();
+    return !u.inCopyMode && !u.terminal.hasSelection();
+  });
+  if (!done) return null;
+  await sleep(300);
+  return ev(() => !window.splitManager.focusedUnit.terminal.hasSelection());
+}, 5000);
+
+async function mouseSection(y) {
+  const line = (await snap()).lines[y];
+  const a = line.indexOf('terminal');
+  const dom = line.indexOf('DOM');
+  const b = dom + 2;
+  const ca = await drawnChar(y, a);
+  const cb = await drawnChar(y, b);
+  check('mouse: "terminal" and "DOM" are drawn more than a cell from their cells (else this check is blind)',
+    !!ca && !!cb && Math.abs(ca.x0 - ca.cellX) > ca.cw && Math.abs(cb.x0 - cb.cellX) > cb.cw,
+    JSON.stringify({ a: ca && (ca.x0 - ca.cellX).toFixed(1), b: cb && (cb.x0 - cb.cellX).toFixed(1), cw: ca?.cw }));
+  if (!ca || !cb) return;
+  await page.mouse.move(ca.x0 + 1, ca.y);
+  await page.mouse.down();
+  await sleep(30);
+  // One move: until the layer draws the selection itself (phase 2's next step), a selected
+  // row goes back to monospace as soon as the selection shows.
+  await page.mouse.move(cb.x1 - 1, cb.y);
+  await sleep(60);
+  await page.mouse.up();
+  await sleep(250);
+  const got = await ev(() => window.splitManager.focusedUnit.terminal.getSelection());
+  const want = line.slice(a, b + 1);
+  const naive = line.slice(Math.round((ca.x0 + 1 - ca.left) / ca.cw), Math.round((cb.x1 - 1 - cb.left) / cb.cw));
+  check('mouse: a real drag over the drawn letters selects exactly them (xterm takes the translated events)',
+    got === want, `got ${JSON.stringify(got)} want ${JSON.stringify(want)} (by cells under the pointer: ${JSON.stringify(naive)})`);
+  check('…and copy gives the terminal\'s text for them', got.length > 0 && line.includes(got));
+  await leaveCopy();
+  await waitFor(async () => { const v = await snap(); return v.hidden.includes(y) ? v : null; }, 3000);
+
+  const r = line.indexOf('renderer', dom);
+  const cr = await drawnChar(y, r + 3);
+  if (cr) {
+    await page.mouse.dblclick((cr.x0 + cr.x1) / 2, cr.y);
+    await sleep(250);
+    const w = await ev(() => window.splitManager.focusedUnit.terminal.getSelection());
+    check('mouse: a double-click on the drawn "renderer" selects that word', w === 'renderer', JSON.stringify(w));
+    await leaveCopy();
+    await waitFor(async () => { const v = await snap(); return v.hidden.includes(y) ? v : null; }, 3000);
+  } else check('mouse: "renderer" is drawn by the layer', false, JSON.stringify({ r, line: (await snap()).lines[y], dbg: await ev((y) => window.splitManager.focusedUnit.prose.debugInfo().rows[y], y) }));
+
+  // A program reading the mouse (SGR reports echoed by the tty) gets the cell of the character
+  // drawn under the click.
+  fs.writeFileSync('/tmp/prose-mouse-echo.sh', [
+    "printf '%s\\n\\n' 'The quick brown fox jumps over the lazy dog while the terminal keeps every column in place.'",
+    "printf '\\033[?1000h\\033[?1006h'",
+    'exec cat -v',
+  ].join('\n') + '\n');
+  T("send-keys -t dev:editor 'clear; bash /tmp/prose-mouse-echo.sh' Enter");
+  let s2 = await waitFor(async () => {
+    const v = await snap();
+    const yy = rowOf(v, /^The quick brown fox/);
+    return yy >= 0 && v.hidden.includes(yy) ? v : null;
+  });
+  const fy = s2 ? rowOf(s2, /^The quick brown fox/) : -1;
+  const fl = s2 ? s2.lines[fy] : '';
+  const col = fl.indexOf('column') + 3;
+  const cc = fy >= 0 ? await drawnChar(fy, col) : null;
+  check('mouse reports: the prose line is drawn by the layer, its "column" more than a cell from its cell',
+    !!cc && Math.abs((cc.x0 + cc.x1) / 2 - (cc.cellX + cc.cw / 2)) > cc.cw, JSON.stringify(cc));
+  if (cc) {
+    await sleep(300);
+    await page.mouse.move((cc.x0 + cc.x1) / 2, cc.y);
+    await page.mouse.down();
+    await sleep(60);
+    await page.mouse.up();
+    const rep = await waitFor(async () => {
+      const v = await snap();
+      const m = v.lines.join('\n').match(/\^\[\[<0;(\d+);(\d+)M/);
+      return m ? { x: Number(m[1]), y: Number(m[2]) } : null;
+    }, 3000);
+    check('mouse reports: a click on the drawn character reports its own cell to the program',
+      !!rep && rep.x === col + 1 && rep.y === fy + 1, `${JSON.stringify(rep)} want x ${col + 1} y ${fy + 1}`);
+  }
+  T('send-keys -t dev:editor C-c');
+  T("send-keys -t dev:editor \"printf '\\\\033[?1000l\\\\033[?1006l'; clear\" Enter");
+  await sleep(500);
+  paintSample();
+  await waitFor(async () => { const v = await snap(); return v && rowOf(v, /^\| Text/) >= 0 ? v : null; });
+  await sleep(500);
+}
+
 async function main() {
   fs.mkdirSync(OUT, { recursive: true });
   const browser = await chromium.launch();
@@ -245,6 +353,14 @@ async function main() {
     JSON.stringify(layerRow(rows.tableHead)?.runs.map((r) => [r.anchor, r.col, r.text])));
   check('ls -l: the permission bits are monospace (art), the size column right-anchored',
     !!layerRow(rows.ls)?.cells.some((c) => c.col === 0) && !!layerRow(rows.ls2)?.runs.some((r) => r.anchor === 'right' && /^160/.test(r.text)), JSON.stringify(layerRow(rows.ls2)?.runs.map((r) => [r.col, r.anchor, r.text])));
+
+  // ---- the mouse: translated back to cells (phase 2, prose-mouse.js) ----
+  // A real drag (page.mouse: trusted events) from the drawn "terminal" to the drawn "DOM" on
+  // Claude's first line selects exactly those characters, though the friendly font has drawn
+  // them cells away from where monospace would; a double-click on the drawn "renderer" selects
+  // that word. Proves itself: the drawn letters are more than a cell from their cells, so the
+  // cell under the pointer would have selected something else.
+  await mouseSection(rows.claude1);
 
   // ---- selection: monospace while selected; copy is the terminal's text ----
   const sel = await ev((y) => {
