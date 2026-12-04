@@ -495,6 +495,31 @@ async function desktopSize(browser, vp) {
     await page.evaluate(() => window.splitManager.expose.closeOverlay());
   }
   if (want('split')) {
+    // A service tab's bar (item 289): ◀ ▶, the name, the address field, ↗ and ×, with a long name,
+    // fit inside the bar without touching each other and are hit-testable at every size.
+    const opened = await page.evaluate(async () => {
+      const m = window.splitManager;
+      await m.services?.model?.refresh?.();
+      m.pickItem({ kind: 'service', id: 'service:grafana-dashboards-staging', session: '', name: 'grafana-dashboards-staging' });
+      return !!m.focusedUnit.region.querySelector('.service-cover .svc-addr');
+    });
+    if (await waitOr(page, `${tag}: a service tab opens with its address bar`, () => !!window.splitManager.focusedUnit.region.querySelector('.service-cover .svc-addr'))) {
+      await page.evaluate(() => { const a = window.splitManager.focusedUnit.region.querySelector('.service-cover .svc-addr'); a.title = ''; a.value = '…' + '/very-long-directory-name'.repeat(12) + '/final-page.html'; });
+      await settle(page);
+      const bar = await page.evaluate(() => {
+        const li = window.__li, head = window.splitManager.focusedUnit.region.querySelector('.service-cover .svc-head');
+        const parts = ['.svc-back', '.svc-forward', '.svc-name', '.svc-addr', '.svc-open', '.svc-close'].map((sel) => ({ name: sel, el: head.querySelector(sel) }));
+        const hh = head.getBoundingClientRect();
+        const outside = parts.filter((p) => { const r = p.el.getBoundingClientRect(); return r.left < hh.left - 1 || r.right > hh.right + 1 || r.width < 8; }).map((p) => p.name);
+        return { ov: li.overlaps(parts), outside, hit: parts.filter((p) => !li.hit(p.el).ok).map((p) => p.name) };
+      });
+      check(`${tag} service bar: its controls never intersect`, bar.ov.length === 0, J(bar.ov));
+      check(`${tag} service bar: every control is inside the bar and not squeezed away`, bar.outside.length === 0, J(bar.outside));
+      check(`${tag} service bar: every control is hit-testable`, bar.hit.length === 0, J(bar.hit));
+      await page.screenshot({ path: `${SHOTS}/desktop-layout-${tag}-service-bar.png` });
+    }
+    void opened;
+    await page.evaluate(() => { const u = window.splitManager.focusedUnit; window.splitManager.services.close(u); });
     await page.evaluate(() => window.splitManager.splitAdd());
     await waitOr(page, `${tag}: a split adds a second region`, () => document.querySelectorAll('.split-root .region').length >= 2);
     // The new region is focused and has its own socket: wait for every view's first layout

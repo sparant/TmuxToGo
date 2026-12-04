@@ -59,6 +59,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"mime"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -83,6 +84,10 @@ const ServicesOption = "@wt_services"
 const (
 	servicesPath = "/_launcher/services"
 	detectPath   = "/_launcher/services/detect"
+	// locationPath answers ?name=<service>: {"name","path"}, the path and
+	// query its frame last navigated to ("" before any); 404 for an unknown
+	// service. Token-checked like every /_launcher/ path.
+	locationPath = "/_launcher/services/location"
 	maxServices  = 64
 )
 
@@ -290,6 +295,9 @@ type ServiceManager struct {
 	ctx    context.Context
 	fwd    map[string]*serviceForward
 	frames map[string]frameInfo
+	// loc is each private service's current frame address (path and query
+	// only), by name; see recordLocation.
+	loc map[string]string
 }
 
 type frameInfo struct {
@@ -317,7 +325,7 @@ func NewServiceManager(ctx context.Context,
 	read func(context.Context) ([]Service, error),
 	run func(context.Context, string) (string, error), exclude ...int) *ServiceManager {
 	m := &ServiceManager{ctx: ctx, dial: dial, read: read, run: run, exclude: exclude,
-		fwd: map[string]*serviceForward{}, frames: map[string]frameInfo{}, listen: net.Listen}
+		fwd: map[string]*serviceForward{}, frames: map[string]frameInfo{}, loc: map[string]string{}, listen: net.Listen}
 	if _, err := rand.Read(m.secret[:]); err != nil {
 		panic("services: no randomness: " + err.Error())
 	}
@@ -365,6 +373,7 @@ func (m *ServiceManager) Sync(want []Service) {
 			}
 			f.close() // a new port or a public/private flip
 			delete(m.fwd, s.Name)
+			delete(m.loc, s.Name)
 		}
 		// A listener that cannot be made is reported as not alive: List shows
 		// the service without a url.
@@ -374,6 +383,7 @@ func (m *ServiceManager) Sync(want []Service) {
 		if !keep[name] {
 			f.close()
 			delete(m.fwd, name)
+			delete(m.loc, name)
 		}
 	}
 }
@@ -673,6 +683,18 @@ func (m *ServiceManager) Handler() http.Handler {
 		}
 		writeJSON(w, list)
 	})
+	mux.HandleFunc(locationPath, func(w http.ResponseWriter, r *http.Request) {
+		name := r.URL.Query().Get("name")
+		m.mu.Lock()
+		_, known := m.fwd[name]
+		p := m.loc[name]
+		m.mu.Unlock()
+		if !known {
+			http.Error(w, "no such service", http.StatusNotFound)
+			return
+		}
+		writeJSON(w, map[string]string{"name": name, "path": p})
+	})
 	mux.HandleFunc(detectPath, func(w http.ResponseWriter, r *http.Request) {
 		ports, err := m.Detect(r.Context())
 		if err != nil {
@@ -795,6 +817,12 @@ func (m *ServiceManager) privateHandler(f *serviceForward) http.Handler {
 			pr.Out.Host = pr.In.Host // as a byte forward would: the service sees its own origin
 			stripServiceCookies(pr.Out.Header, strip)
 		},
+		ModifyResponse: func(resp *http.Response) error {
+			if resp.Request != nil && isFrameNavigation(resp.Request, resp) {
+				m.recordLocation(f.svc.Name, resp.Request.URL.RequestURI())
+			}
+			return nil
+		},
 		Transport:     m.proxy,
 		FlushInterval: -1, // event streams pass as they come
 		ErrorLog:      log.New(io.Discard, "", 0),
@@ -815,6 +843,38 @@ func (m *ServiceManager) privateHandler(f *serviceForward) http.Handler {
 		}
 		rp.ServeHTTP(w, r)
 	})
+}
+
+// isFrameNavigation reports whether req (as sent to the service) was a
+// document navigation of a frame or tab that got an HTML page: GET, a
+// navigate-mode fetch whose destination is iframe or document, status 2xx.
+// Subresources, scripts, XHR and non-HTML answers are not.
+func isFrameNavigation(req *http.Request, resp *http.Response) bool {
+	if req.Method != http.MethodGet || resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return false
+	}
+	if d := req.Header.Get("Sec-Fetch-Dest"); d != "iframe" && d != "document" {
+		return false
+	}
+	if mode := req.Header.Get("Sec-Fetch-Mode"); mode != "" && mode != "navigate" {
+		return false
+	}
+	mt, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	return err == nil && mt == "text/html"
+}
+
+// recordLocation keeps name's frame address: the request path and query
+// only, never a cookie, a header or the launcher's ticket. The sign-in path
+// never reaches here (it is answered before the proxy).
+func (m *ServiceManager) recordLocation(name, uri string) {
+	if !strings.HasPrefix(uri, "/") || strings.HasPrefix(uri, "//") || len(uri) > 4096 {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.fwd[name] != nil {
+		m.loc[name] = uri
+	}
 }
 
 // signIn checks a ticket, sets the service's cookie and goes on to `to` (a

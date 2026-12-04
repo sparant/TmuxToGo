@@ -18,6 +18,8 @@
 // group, no service items anywhere.
 import { ServicesModel, displayMode, openAddress } from './services.js';
 import { serviceItem, serviceNameOf } from './view-item.js';
+import { AddressHistory } from './service-history.js';
+import { queryLocation, parseAddress, frameAddress, fitLeft } from './service-address.js';
 
 // How often the list (and each service's liveness) is asked again while the page runs.
 export const SERVICES_POLL_MS = 30000;
@@ -28,9 +30,22 @@ const STYLE = `
 .service-cover .svc-head { display: flex; align-items: center; gap: 8px; padding: 2px 8px;
   font: 13px var(--wt-ui-font); color: var(--wt-c-dddddd, #ddd); background: var(--wt-c-222222, #222);
   border-bottom: 1px solid var(--wt-c-333333, #333); min-height: 24px; }
-.service-cover .svc-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.service-cover .svc-head { position: relative; }
+.service-cover .svc-name { flex: 0 1 auto; max-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.service-cover .svc-addr { flex: 1; min-width: 0; font: inherit; color: inherit; background: transparent;
+  border: 0; border-radius: 3px; padding: 1px 4px; outline: none; text-overflow: clip; }
+.service-cover .svc-addr:hover { background: var(--wt-c-2a2a2a, #2a2a2a); }
+.service-cover .svc-addr:focus { background: var(--wt-c-1a1a1a, #1a1a1a); box-shadow: 0 0 0 1px var(--wt-c-555555, #555); }
+.service-cover .svc-msg { position: absolute; left: 8px; top: 100%; z-index: 1; padding: 2px 8px; font-size: 12px;
+  background: var(--wt-c-222222, #222); color: var(--wt-c-ffb86c, #ffb86c); border: 1px solid var(--wt-c-333333, #333);
+  border-radius: 0 0 4px 4px; }
+.service-cover .svc-head button:disabled { opacity: 0.3; cursor: default; }
 .service-cover .svc-head button { background: none; border: 0; color: inherit; cursor: pointer; font-size: 14px; }
-.service-cover iframe { flex: 1; border: 0; width: 100%; background: #fff; }
+.service-cover iframe { flex: 1; border: 0; width: 100%; background: #fff;
+  /* The root says color-scheme: dark (scrollbars), and a frame's prefers-color-scheme follows the used
+     color-scheme of its element: without this every service drew its dark theme. 'light dark' hands the
+     service the system's own preference, as in a normal tab. */
+  color-scheme: light dark; }
 .region.previewing > .service-cover { visibility: hidden; }
 `;
 
@@ -139,13 +154,39 @@ export class ServiceFrames {
     name.className = 'svc-name';
     name.textContent = `◍ ${s.name}`;
     name.title = s.url;
+    const mkNav = (cls, glyph, title) => {
+      const b = doc.createElement('button');
+      b.className = cls;
+      b.type = 'button';
+      b.textContent = glyph;
+      b.title = title;
+      b.setAttribute('aria-label', title);
+      b.disabled = true;
+      return b;
+    };
+    const back = mkNav('svc-back', '◀', 'Back');
+    const fwd = mkNav('svc-forward', '▶', 'Forward');
+    const addr = doc.createElement('input');
+    addr.className = 'svc-addr';
+    addr.type = 'text';
+    addr.spellcheck = false;
+    addr.autocomplete = 'off';
+    addr.setAttribute('aria-label', `Address in ${s.name}`);
+    const msg = doc.createElement('span');
+    msg.className = 'svc-msg';
+    msg.hidden = true;
+    msg.setAttribute('role', 'alert');
     const out = doc.createElement('button');
     out.className = 'svc-open';
     out.type = 'button';
     out.textContent = '↗';
     out.title = 'Open in a new browser tab';
     out.setAttribute('aria-label', `Open ${s.name} in a new tab`);
-    out.addEventListener('click', () => { try { this.win.open(openAddress(s), '_blank', 'noopener'); } catch (e) { /* blocked */ } });
+    out.addEventListener('click', () => {
+      // The current address, not the service root (the sign-in carries the path to it).
+      const cur = this.model.byName(s.name) || s;
+      try { this.win.open(frameAddress(cur, cover.path), '_blank', 'noopener'); } catch (e) { /* blocked */ }
+    });
     const close = doc.createElement('button');
     close.className = 'svc-close';
     close.type = 'button';
@@ -153,14 +194,93 @@ export class ServiceFrames {
     close.title = 'Close this tab (the service keeps running)';
     close.setAttribute('aria-label', `Close ${s.name}`);
     close.addEventListener('click', () => this.close(unit));
-    head.append(name, out, close);
+    head.append(back, fwd, name, addr, out, close);
     const frame = doc.createElement('iframe');
     frame.src = openAddress(s);
     frame.title = s.name;
     el.append(head, frame);
     unit.region.appendChild(el);
-    unit.serviceCover = { name: s.name, url: s.url, el };
-    return unit.serviceCover;
+    const cover = { name: s.name, url: s.url, el, path: s.path || '/', seq: 0, history: new AddressHistory() };
+    unit.serviceCover = cover;
+    this._wireAddress(cover, { doc, addr, msg, frame, back, fwd });
+    return cover;
+  }
+
+  // The bar's address field (item 289): the frame's current path as the launcher saw it,
+  // updated when the frame loads (no timer); Enter goes to the typed path on the service's
+  // own origin, Escape restores.
+  _wireAddress(cover, { doc, addr, msg, frame, back, fwd }) {
+    const token = this.win.webtmux_launch_token || '';
+    const fetchFn = typeof this.win.fetch === 'function' ? this.win.fetch.bind(this.win) : null;
+    let ctx = null;
+    try { ctx = doc.createElement('canvas').getContext('2d'); } catch (e) { /* no canvas */ }
+    const shown = () => {
+      if (doc.activeElement === addr) return;
+      let text = cover.path;
+      try {
+        if (ctx && addr.clientWidth > 0) {
+          const cs = (doc.defaultView || this.win).getComputedStyle(addr);
+          ctx.font = cs.font;
+          const room = addr.clientWidth - parseFloat(cs.paddingLeft || 0) - parseFloat(cs.paddingRight || 0);
+          text = fitLeft(cover.path, room, (t) => ctx.measureText(t).width);
+        }
+      } catch (e) { /* show it whole */ }
+      addr.value = text;
+      addr.title = cover.path;
+    };
+    cover.refit = shown;
+    const hist = cover.history;
+    const buttons = () => { back.disabled = !hist.canBack; fwd.disabled = !hist.canForward; };
+    // ◀ ▶: the bar's own list (the frame's history is not reachable). Only the service's origin.
+    const step = (path) => {
+      const s = this.model.byName(cover.name);
+      if (path === null || !s) { buttons(); return; }
+      cover.path = path;
+      cover.seq++; // an answer on its way is about the page before this one
+      say('');
+      frame.src = frameAddress(s, path);
+      buttons();
+      shown();
+    };
+    back.addEventListener('click', () => step(hist.back()));
+    fwd.addEventListener('click', () => step(hist.forward()));
+    const say = (text) => { msg.textContent = text; msg.hidden = !text; };
+    shown();
+    try { new (this.win.ResizeObserver || ResizeObserver)(() => shown()).observe(addr); } catch (e) { /* no observer */ }
+    frame.addEventListener('load', async () => {
+      if (!fetchFn) return;
+      const seq = ++cover.seq;
+      const p = await queryLocation(fetchFn, cover.name, token);
+      if (seq !== cover.seq || !cover.el.isConnected) return;
+      hist.loaded(p);
+      buttons();
+      if (p === null) return;
+      cover.path = p;
+      say('');
+      shown();
+    });
+    addr.addEventListener('focus', () => { addr.value = cover.path; addr.select(); });
+    addr.addEventListener('blur', () => { say(''); shown(); });
+    addr.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape') {
+        ev.preventDefault(); ev.stopPropagation();
+        say('');
+        addr.blur();
+      } else if (ev.key === 'Enter') {
+        ev.preventDefault(); ev.stopPropagation();
+        const s = this.model.byName(cover.name);
+        if (!s) return;
+        const r = parseAddress(addr.value, s);
+        if (!r.ok) { say(r.message); return; }
+        say('');
+        hist.go(r.path);
+        step(r.path);
+        addr.blur();
+      } else {
+        ev.stopPropagation(); // typing here is not the terminal's
+      }
+    });
+    addr.addEventListener('input', () => say(''));
   }
 
   // A window picked in the page while hosted: the app's service region (if the page asked

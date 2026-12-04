@@ -28,6 +28,8 @@ const http = require('http');
 const { execFileSync } = require('child_process');
 
 const URL = 'http://localhost:8090/';
+// Item 289: the fake launcher's frame addresses, by service name (what the real one records).
+const locations = {};
 const TOKEN = 'svc-tok';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = [];
@@ -50,6 +52,7 @@ function stub(port, headers) {
   const hits = { n: 0 };
   const srv = http.createServer((req, res) => {
     hits.n++;
+    (hits.paths = hits.paths || []).push(req.url);
     res.writeHead(200, { 'Content-Type': 'text/html', ...headers });
     res.end(`<!doctype html><title>stub ${port}</title><h1 id="stub">stub service ${port}</h1>`);
   });
@@ -63,6 +66,7 @@ const ping = (port) => new Promise((resolve) => {
 (async () => {
   try { tmux('set-option', '-gu', '@wt_services'); } catch (e) { /* unset already */ }
   const s1 = stub(18181, {});
+  s1.srv.on('request', (req) => { if (req.headers['sec-fetch-dest'] === 'iframe') locations.nb = req.url; });
   const s2 = stub(18182, { 'X-Frame-Options': 'DENY' });
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ viewport: { width: 1300, height: 820 }, httpCredentials: { username: 'wt', password: 'wt' } });
@@ -75,11 +79,15 @@ const ping = (port) => new Promise((resolve) => {
   });
   // The fake launcher: off until `launcher.on`.
   const launcher = { on: false, urls: [] };
-  await page.route(/\/_launcher\/services(\/detect)?(\?|$)/, async (route) => {
+  await page.route(/\/_launcher\/services(\/detect|\/location)?(\?|$)/, async (route) => {
     const u = new globalThis.URL(route.request().url());
     launcher.urls.push(u.pathname + u.search);
     if (!launcher.on) return route.fulfill({ status: 404, body: 'no launcher' });
     if (u.searchParams.get('t') !== TOKEN) return route.fulfill({ status: 403, body: 'token' });
+    if (u.pathname.endsWith('/location')) {
+      const name = u.searchParams.get('name');
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ name, path: (name === 'nb' && locations.hold) || locations[name] || '' }) });
+    }
     if (u.pathname.endsWith('/detect')) {
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([{ port: 18181 }, { port: 18182 }, { port: 5432 }]) });
     }
@@ -270,6 +278,100 @@ const ping = (port) => new Promise((resolve) => {
     return f && /stub service 18181/.test(await f.textContent('#stub'));
   }, 6000);
   check('…and the service draws in it', framed !== null);
+  // ---- 4b. the bar's address field (item 289) -------------------------------------------------
+  const bar = () => ev(() => {
+    const c = window.webtmux.manager.focusedUnit.region.querySelector('.service-cover');
+    const a = c?.querySelector('.svc-addr');
+    const m = c?.querySelector('.svc-msg');
+    return c && { name: c.querySelector('.svc-name').textContent, addr: a.value, title: a.title, msg: m.hidden ? '' : m.textContent,
+      fits: a.scrollWidth <= a.clientWidth + 1, room: a.clientWidth };
+  });
+  const framePath = () => { const f = page.frames().find((fr) => fr.url().startsWith('http://127.0.0.1:18181')); return f ? new globalThis.URL(f.url()).pathname + new globalThis.URL(f.url()).search : null; };
+  const b0 = await waitFor(async () => (await bar())?.addr === '/', 4000);
+  const bs = await bar();
+  check('the bar shows the service name and the frame\'s path in an editable field', b0 !== null && /nb/.test(bs.name), JSON.stringify(bs));
+  // Navigate inside the frame: a click on a link, the launcher records it, the bar follows on load.
+  const fr = () => page.frames().find((f) => f.url().startsWith('http://127.0.0.1:18181'));
+  await fr().evaluate(() => { location.href = '/book/chapter-2.html?x=1'; });
+  const upd = await waitFor(async () => (await bar())?.addr === '/book/chapter-2.html?x=1', 5000);
+  check('navigating in the frame updates the bar (on load, no timer)', upd !== null, JSON.stringify(await bar()));
+  const polls = launcher.urls.filter((u) => u.includes('/location')).length;
+  await sleep(1500);
+  check('…and the bar does not poll', launcher.urls.filter((u) => u.includes('/location')).length === polls);
+  check('location queries carry the token and the service name', launcher.urls.some((u) => /\/location\?name=nb&t=svc-tok/.test(u)), launcher.urls.filter((u) => u.includes('/location')).join(' '));
+  // A long path ellipsizes from the left; the name stays.
+  locations.hold = '/' + 'very-long-directory-name/'.repeat(12) + 'final-page.html';
+  await fr().evaluate(() => { location.href = '/x'; });
+  await waitFor(async () => /^…/.test((await bar())?.addr || ''), 5000);
+  const lb = await bar();
+  check('a long path ellipsizes from the left, keeps its tail and the name', /^…/.test(lb.addr) && lb.addr.endsWith('final-page.html') && lb.fits && /nb/.test(lb.name) && lb.title.endsWith('final-page.html'), JSON.stringify(lb));
+  delete locations.hold;
+  // Back / forward: the bar's own list (the frame's history is out of reach).
+  const nav = () => ev(() => { const h = window.webtmux.manager.focusedUnit.region.querySelector('.service-cover .svc-head');
+    return { back: !h.querySelector('.svc-back').disabled, fwd: !h.querySelector('.svc-forward').disabled }; });
+  const click = (cls) => ev((c) => window.webtmux.manager.focusedUnit.region.querySelector(`.service-cover ${c}`).click(), cls);
+  await fr().evaluate(() => { location.href = '/hist/second.html'; });
+  await waitFor(async () => (await bar())?.addr === '/hist/second.html', 5000);
+  let nv = await nav();
+  check('◀ is enabled after the frame moved on, ▶ is not', nv.back && !nv.fwd, JSON.stringify(nv));
+  await click('.svc-back');
+  check('◀ returns the frame to the previous address', await waitFor(async () => (await framePath()) === '/book/chapter-2.html?x=1', 5000) !== null, String(await framePath()));
+  check('…and the bar follows', await waitFor(async () => (await bar())?.addr === '/book/chapter-2.html?x=1', 4000) !== null, JSON.stringify(await bar()));
+  nv = await nav();
+  check('…▶ is now enabled', nv.fwd, JSON.stringify(nv));
+  await click('.svc-forward');
+  check('▶ goes forward again', await waitFor(async () => (await framePath()) === '/hist/second.html', 5000) !== null, String(await framePath()));
+  await waitFor(async () => !(await nav()).fwd, 4000);
+  nv = await nav();
+  check('…▶ is disabled at the end', !nv.fwd && nv.back, JSON.stringify(nv));
+  // A link after going back drops the forward entries.
+  await click('.svc-back');
+  await waitFor(async () => (await framePath()) === '/book/chapter-2.html?x=1', 5000);
+  await waitFor(async () => (await nav()).fwd, 4000);
+  await fr().evaluate(() => { location.href = '/hist/branch.html'; });
+  await waitFor(async () => (await bar())?.addr === '/hist/branch.html', 5000);
+  nv = await nav();
+  check('a new address after ◀ drops the forward entries', !nv.fwd && nv.back, JSON.stringify(nv));
+
+  // Typing a path and Enter navigates the frame.
+  const typeIn = async (text, key = 'Enter') => {
+    await ev(() => window.webtmux.manager.focusedUnit.region.querySelector('.service-cover .svc-addr').focus());
+    await page.keyboard.press('Control+A');
+    await page.keyboard.type(text);
+    if (key) await page.keyboard.press(key);
+  };
+  await typeIn('/typed/page.html?q=2');
+  const went = await waitFor(async () => (await framePath()) === '/typed/page.html?q=2', 5000);
+  check('a typed path and Enter navigate the frame to it', went !== null, String(await framePath()));
+  check('…and the bar shows it', await waitFor(async () => (await bar())?.addr === '/typed/page.html?q=2', 4000) !== null, JSON.stringify(await bar()));
+  await typeIn('http://127.0.0.1:18181/full/addr.html');
+  check('a full address on the service\'s origin navigates too', await waitFor(async () => (await framePath()) === '/full/addr.html', 5000) !== null, String(await framePath()));
+  // Off-origin: refused with a short message, the frame stays.
+  const before = await framePath();
+  await typeIn('https://example.com/elsewhere');
+  const refused = await waitFor(async () => /nb/.test((await bar())?.msg || ''), 3000);
+  check('an address on another origin is refused with a short message', refused !== null && (await framePath()) === before, JSON.stringify(await bar()) + ' ' + (await framePath()));
+  // Escape restores.
+  await page.keyboard.press('Escape');
+  const esc = await waitFor(async () => { const b = await bar(); return b.addr === '/full/addr.html' && b.msg === ''; }, 3000);
+  check('Escape restores the current address and clears the message', esc !== null, JSON.stringify(await bar()));
+  await typeIn('/half-typed', null);
+  await page.keyboard.press('Escape');
+  check('Escape after typing restores', await waitFor(async () => (await bar()).addr === '/full/addr.html', 3000) !== null, JSON.stringify(await bar()));
+  // The open button opens the current address, not the root.
+  await ev(() => { window.__opened.length = 0; window.webtmux.manager.focusedUnit.region.querySelector('.service-cover .svc-open').click(); });
+  const op = await ev(() => window.__opened.slice());
+  check('the open button opens the current address, not the service root', op.length === 1 && /\/full\/addr\.html$/.test(new globalThis.URL(op[0].u).searchParams.get('to') || op[0].u), JSON.stringify(op));
+  // Color scheme (user report): the service sees the system preference, light and dark.
+  for (const scheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await sleep(200);
+    const top = await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches);
+    const inner = await fr().evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches);
+    check(`a service's prefers-color-scheme follows the system (${scheme})`, top === (scheme === 'dark') && inner === top, `top=${top} frame=${inner}`);
+  }
+  await page.emulateMedia({ colorScheme: null });
+
   check('it is a visit: a recents tab', await ev(() => window.webtmux.manager.toolbar.recent.some((t) => t.id === 'service:nb' && t.kind === 'service')));
   check('…the focused item is the service', await ev(() => window.webtmux.manager.focusedItem()?.id === 'service:nb'));
   // Item 290: one active item — with a service focused only its tab is active, not the window under it.

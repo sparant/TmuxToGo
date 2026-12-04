@@ -1326,6 +1326,22 @@ WebTmux extends the gotty protocol with tmux-specific message types:
 - `G` TmuxSettings — the tmux settings
 - `H` TmuxFindData / `I` TmuxReaderData — a buffer read for find / for a reader
 
+### Launcher: service frame address (item 289)
+
+A private service's front end (`pkg/launch/services.go`) records, per service, the address its frame
+last navigated to: a `GET` with `Sec-Fetch-Dest` `iframe` or `document` (and mode `navigate`) that was
+answered 2xx with `text/html`. Only the path and query are kept (no cookie, header or ticket), in
+memory, until the service is removed or moves to another port. Subresources, scripts, fetches,
+non-HTML and error answers are ignored. A frame nested inside the service's own page looks the same
+to the front and is recorded too; public services (a raw forward) and in-page `pushState` changes
+are not seen.
+
+`GET /_launcher/services/location?name=<service>&t=<token>` answers `{"name":"nb","path":"/book/a.html?x=1"}`
+(`path` is `""` before any navigation, always `""` for a public service), `404` for an unknown
+service, and `403` without the token like every `/_launcher/` path. The page asks it when the frame
+loads (no polling) to show the address in the service tab's bar, keep the bar's back/forward list, and
+open the current address.
+
 ### Launcher socket
 
 Through `webtmux-launch` (over SSH), the browser page can join the launcher's connection ladder as

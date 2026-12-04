@@ -601,3 +601,81 @@ func flipLast(s string) string {
 	}
 	return s[:len(s)-1] + "A"
 }
+
+// The private front end records each service's frame address (item 289):
+// a document navigation answered with HTML, path and query only; read over
+// the token-checked location path.
+func TestPrivateServiceRecordsFrameLocation(t *testing.T) {
+	r := newRemoteSvc(t, func(w http.ResponseWriter, q *http.Request) {
+		switch {
+		case strings.HasSuffix(q.URL.Path, ".json"):
+			w.Header().Set("Content-Type", "application/json")
+		case strings.HasSuffix(q.URL.Path, ".missing"):
+			w.Header().Set("Content-Type", "text/html")
+			w.WriteHeader(404)
+		default:
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		}
+		io.WriteString(w, "x")
+	})
+	svcs := []Service{{Name: "nb", Port: 8888}}
+	m := newMgr(t, r, &svcs)
+	s := &supervisor{frontHandler: m.Handler(), launchToken: testPageToken}
+	front, _ := startHTTPFront(t, s)
+	list, err := m.List(context.Background())
+	if err != nil || len(list) != 1 {
+		t.Fatalf("%+v %v", list, err)
+	}
+	jar := newJar(t)
+	base := strings.TrimSuffix(list[0].URL, "/")
+	if code, _ := jarGet(t, jar, list[0].Open, "Sec-Fetch-Dest", "iframe", "Sec-Fetch-Mode", "navigate"); code != 200 {
+		t.Fatalf("sign in: %d", code)
+	}
+	loc := func() string {
+		t.Helper()
+		code, body := httpGet(t, "http://"+front+locationPath+"?name=nb&t="+testPageToken)
+		if code != 200 {
+			t.Fatalf("location: %d %q", code, body)
+		}
+		var v struct{ Name, Path string }
+		if err := json.Unmarshal([]byte(body), &v); err != nil || v.Name != "nb" {
+			t.Fatalf("location body %q %v", body, err)
+		}
+		return v.Path
+	}
+	if got := loc(); got != "/" {
+		t.Fatalf("after sign-in: %q", got)
+	}
+	nav := []string{"Sec-Fetch-Dest", "iframe", "Sec-Fetch-Mode", "navigate"}
+	jarGet(t, jar, base+"/book/a.html?x=1", nav...)
+	if got := loc(); got != "/book/a.html?x=1" {
+		t.Fatalf("navigation not recorded: %q", got)
+	}
+	// Ignored: subresources, scripts, non-HTML, errors, no fetch metadata.
+	jarGet(t, jar, base+"/img.png", "Sec-Fetch-Dest", "image", "Sec-Fetch-Mode", "no-cors")
+	jarGet(t, jar, base+"/app.js", "Sec-Fetch-Dest", "script", "Sec-Fetch-Mode", "no-cors")
+	jarGet(t, jar, base+"/api", "Sec-Fetch-Dest", "empty", "Sec-Fetch-Mode", "cors")
+	jarGet(t, jar, base+"/data.json", nav...)
+	jarGet(t, jar, base+"/gone.missing", nav...)
+	jarGet(t, jar, base+"/plain")
+	if got := loc(); got != "/book/a.html?x=1" {
+		t.Fatalf("something else moved the address: %q", got)
+	}
+	// Nothing of the cookie or ticket is in it.
+	if strings.Contains(loc(), "ticket") || strings.Contains(loc(), serviceCookiePrefix) {
+		t.Fatal("secret in location")
+	}
+	// Token required; unknown service is 404.
+	if code, _ := httpGet(t, "http://"+front+locationPath+"?name=nb"); code != 403 {
+		t.Fatalf("without the token: %d", code)
+	}
+	if code, _ := httpGet(t, "http://"+front+locationPath+"?name=zz&t="+testPageToken); code != 404 {
+		t.Fatalf("unknown service: %d", code)
+	}
+	// A removed service forgets its address.
+	svcs = nil
+	m.Sync(nil)
+	if code, _ := httpGet(t, "http://"+front+locationPath+"?name=nb&t="+testPageToken); code != 404 {
+		t.Fatalf("removed service: %d", code)
+	}
+}
