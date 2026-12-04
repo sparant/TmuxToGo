@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   BRIDGE_VERSION, COMMANDS, DEFAULT_PROFILE, normalizeProfile, readState, findHandler,
-  createHostBridge, installHostBridge, FEATURES, MAX_BLOCKED, activePaneApp, appRulesArg, serverSequencesLayer,
+  createHostBridge, installHostBridge, FEATURES, MAX_BLOCKED, activePaneApp, APP_SOURCES, appRulesArg, serverSequencesLayer,
   appTraceArg, sequenceGroupsArg, sequenceGroupsLayer,
 } from '../resources/js/host-bridge.js';
 import { createPanelHost } from '../resources/js/panel-host.js';
@@ -1659,6 +1659,22 @@ test('appTrace and setSequenceGroups refuse bad arguments', async () => {
   assert.equal(calls, 0);
   assert.equal(b.command('setSequenceGroups', { groups: [], applications: [] }), true);
   assert.equal(calls, 1);
+});
+
+test('activeApp.source: one word from the fixed list, never the title (item 279)', () => {
+  assert.deepEqual(APP_SOURCES, ['proc', 'ps', 'name', 'pane_title']);
+  for (const source of APP_SOURCES) {
+    assert.deepEqual(activePaneApp({ activePaneApp: { key: 'claude', label: 'claude', gen: 3, source } }),
+      { key: 'claude', label: 'claude', gen: 3, source });
+  }
+  // an unknown word, a title or a line in the field: dropped, the app kept
+  for (const source of ['✳ Claude Code', 'docker exec -it box claude', 'tmux', 7, '']) {
+    assert.deepEqual(activePaneApp({ activePaneApp: { key: 'claude', label: 'claude', source } }), { key: 'claude', label: 'claude' });
+  }
+  const layout = { activePaneApp: { key: 'claude', label: 'claude', source: 'pane_title', title: '✳ secret topic' } };
+  const st = readState({ toolbar: {}, focusedUnit: { layout } });
+  assert.deepEqual(st.activeApp, { key: 'claude', label: 'claude', source: 'pane_title' });
+  assert.equal(JSON.stringify(st).includes('secret'), false);
 });
 
 test('sequenceGroups state field and activeApp.gen; no command line in the state', () => {
