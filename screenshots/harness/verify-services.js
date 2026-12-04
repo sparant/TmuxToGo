@@ -191,6 +191,13 @@ const ping = (port) => new Promise((resolve) => {
   check('Edit rewrites the entry (port, path)', edited !== null, option());
   // Item 106 security: Public / Private. New entries are private (no flag stored).
   check('a new service is private: no public flag stored', (() => { try { return JSON.parse(option()).every((s) => !('public' in s)); } catch (e) { return false; } })(), option());
+  // The form edits what the launcher last reported: wait for the edit above to come back.
+  const fresh = (want) => waitFor(async () => {
+    await ev(() => window.webtmux.manager.services.model.refresh());
+    return ev((w) => { const s = window.webtmux.manager.services.model.byName('web');
+      return !!s && s.port === 18182 && !s.path && (s.public === true) === w; }, want);
+  }, 5000);
+  await fresh(false);
   await sbClick('.svc-row[data-service="web"] .svc-edit');
   const reach = () => ev(() => {
     const r = document.querySelector('webtmux-sidebar').shadowRoot;
@@ -204,7 +211,7 @@ const ping = (port) => new Promise((resolve) => {
   await sbClick('.svc-save');
   const pub = await waitFor(() => { try { return JSON.parse(option()).some((s) => s.name === 'web' && s.public === true); } catch (e) { return false; } }, 5000);
   check('Public is stored with the service (public: true)', pub !== null, option());
-  await ev(() => window.webtmux.manager.services.model.refresh());
+  await fresh(true);
   const row = await waitFor(() => ev(() => document.querySelector('webtmux-sidebar').shadowRoot
     .querySelector('.svc-row[data-service="web"] .svc-public')?.textContent.trim() || null), 4000);
   check('…and the row shows its public port for other apps', row === 'public 127.0.0.1:18182', String(row));
@@ -215,7 +222,7 @@ const ping = (port) => new Promise((resolve) => {
   await sbClick('.svc-save');
   const priv = await waitFor(() => { try { return JSON.parse(option()).some((s) => s.name === 'web' && !('public' in s)); } catch (e) { return false; } }, 5000);
   check('back to Private: the flag is gone from @wt_services', priv !== null, option());
-  await ev(() => window.webtmux.manager.services.model.refresh());
+  await fresh(false);
   check('…and the row no longer shows a public port', await waitFor(() => ev(() => !document.querySelector('webtmux-sidebar').shadowRoot
     .querySelector('.svc-row[data-service="web"] .svc-public')), 4000) !== null);
   // A bad entry is refused in the form, nothing written.
