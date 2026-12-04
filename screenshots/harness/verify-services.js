@@ -306,6 +306,8 @@ const ping = (port) => new Promise((resolve) => {
   const lb = await bar();
   check('a long path ellipsizes from the left, keeps its tail and the name', /^…/.test(lb.addr) && lb.addr.endsWith('final-page.html') && lb.fits && /nb/.test(lb.name) && lb.title.endsWith('final-page.html'), JSON.stringify(lb));
   delete locations.hold;
+  await fr().evaluate(() => { location.href = '/book/chapter-2.html?x=1'; });
+  await waitFor(async () => (await bar())?.addr === '/book/chapter-2.html?x=1', 5000);
   // Back / forward: the bar's own list (the frame's history is out of reach).
   const nav = () => ev(() => { const h = window.webtmux.manager.focusedUnit.region.querySelector('.service-cover .svc-head');
     return { back: !h.querySelector('.svc-back').disabled, fwd: !h.querySelector('.svc-forward').disabled }; });
