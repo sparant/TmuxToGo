@@ -483,6 +483,25 @@ async function main() {
   });
   paintSample();
 
+  // ---- typing at a prompt never flips the font (user bug, 2026-12-03) ----
+  // "word␣␣" then "x": the run holding the cursor is the typed run in both states.
+  const promptState = async () => {
+    const v = await snap();
+    const y = v.lines.findIndex((l) => /# echo word {2}x?\s*$/.test(l));
+    const lr = v.layer.find((r) => r.y === y);
+    return { y, prose: (lr?.runs || []).filter((r) => /word/.test(r.text)).length };
+  };
+  T("send-keys -t dev:editor 'clear' Enter");
+  await sleep(400);
+  T("send-keys -t dev:editor -l 'echo word  '");
+  await sleep(700);
+  const t1 = await promptState();
+  T("send-keys -t dev:editor -l 'x'");
+  await sleep(700);
+  const t2 = await promptState();
+  T('send-keys -t dev:editor C-u');
+  check('typing "word␣␣" then "x" at a prompt: the typed text does not change font', t1.y >= 0 && t2.y >= 0 && t1.prose === t2.prose && t1.prose === 0, JSON.stringify([t1, t2]));
+
   // ---- Off from the Tools tray: nothing left ----
   await page.evaluate(() => { const tb = document.querySelector('webtmux-toolbar'); tb.toolsOpen = true; });
   await sleep(300);

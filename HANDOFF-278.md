@@ -48,8 +48,12 @@ integ/wave16-page bcf940e, with fix/app-detect-container-279 merged in), worktre
   centred between borders are centred; a run whose symbol sits on the column of a drawing/art
   symbol above or below stays monospace.
 - Columns across lines are not a reason for monospace any more — anchoring keeps them aligned.
-- The run holding the cursor is monospace (its cell is xterm's); rows in an active selection are
-  monospace (phase-1 rule); copy mode → the pane monospace.
+- The run holding the cursor is monospace (its cell is xterm's). **Interim fix for "double space
+  makes it nice font, another character switches it back"**: the cursor's run is the last run
+  starting at or before the cursor, so trailing spaces or a gap after the typed text never flip the
+  font (driver: "word␣␣" then "x" keep the typed text monospace both times). The proper fix — the
+  layer draws the cursor itself on prose runs and the rule goes — is phase 2. Rows in an active
+  selection are monospace (phase-1 rule); copy mode → the pane monospace.
 - **Colours are xterm's own**: the layer reads each cell's colour from the span xterm drew it in
   (theme, bold-as-bright, dim, inverse, minimum contrast); glyphs are hidden with
   `-webkit-text-fill-color`, which leaves `color` readable. A run is cut where the cell background
@@ -102,6 +106,20 @@ and copy, correct program mouse reports (fullscreen Claude), xterm's double/trip
 draws the selection highlight and link-hover underline on prose rows and hides xterm's there; the
 phase-1 selection rule goes. First prove xterm accepts the re-dispatched events (a real drag in a
 driver); fallback `terminal.select`. Word snapping optional (phone). Not started.
+
+## Phase 2, part 2 (copy mode stays prose, user 2026-12-03 — plan step 5)
+
+"A click-drag automatically goes to copy mode; that auto-go-to-copy-mode isn't compatible if what's
+under the mouse before the transition is different." So: (a) the mouse reverse translation above;
+(b) the layer draws cell backgrounds under prose runs itself, per drawn character advance, hiding
+xterm's cell backgrounds on those runs (tmux's copy-mode cursor, selection and search matches are
+cell backgrounds; also less highlights, coloured status lines, inverse text); (c) the layer draws
+the cursor on prose runs (removing the cursor-run rule); then the copy-mode gate goes, and only
+tmux's rectangle selection keeps the pane monospace (`#{rectangle_toggle}` via the existing
+wt-panes subscription, no run-shell). Driver: enter copy mode by click-drag on a prose line — the
+glyph under the pointer does not move at the transition (its rect before/after), the copy-mode
+cursor and selection backgrounds hug the drawn letters, rectangle selection turns monospace.
+Not started.
 
 ## Files
 

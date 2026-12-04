@@ -160,11 +160,16 @@ export function fitRun(width, cells, cellWidth, maxSqueeze = SQUEEZE_MAX) {
   return scale >= 1 - maxSqueeze ? { mode: 'prose', scale } : { mode: 'mono' };
 }
 
-// The index of the run the cursor is in or just after (typing at its end, or after the
-// space that follows a prompt), or -1.
+// The index of the run holding the cursor: the last run starting at or before it — the run it
+// is in, or any later point of the line after it (trailing spaces, a gap). So typing at a
+// prompt never flips the font: "word␣␣" and "word␣␣x" both keep the typed run monospace
+// (user bug, 2026-12-03; the drawn prose cursor that removes this rule is phase 2). -1 when
+// the cursor is before the first run.
 export function cursorRun(runs, x) {
   if (!Number.isInteger(x) || x < 0) return -1;
-  return runs.findIndex((r) => x >= r.start && x <= r.end + 1);
+  let k = -1;
+  runs.forEach((r, i) => { if (r.start <= x) k = i; });
+  return k;
 }
 
 // ---- step 1: the screen-wide gate ---------------------------------------------------

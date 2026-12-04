@@ -114,7 +114,12 @@ test('the run holding the cursor', () => {
   assert.equal(cursorRun(r, 3), 0);
   assert.equal(cursorRun(r, 12), 0, 'right after the text: still that run');
   assert.equal(cursorRun(r, 13), 0, "after a prompt's space: still that run");
-  assert.equal(cursorRun(r, 14), -1, 'in a gap: none');
+  assert.equal(cursorRun(r, 14), 0, 'in a gap after a run: that run (no font flip while typing)');
+  assert.equal(cursorRun(splitRuns(toCells('  word')), 0), -1, 'before the first run: none');
+  // Typing "word␣␣" then "x": the run holding the cursor covers the typed text both times.
+  const a = screenPlan([toCells('$ word  '.padEnd(40))], { cursor: { x: 8, y: 0 } })[0].runs.filter((q) => q.kind === 'text');
+  const b = screenPlan([toCells('$ word  x'.padEnd(40))], { cursor: { x: 9, y: 0 } })[0].runs.filter((q) => q.kind === 'text');
+  assert.ok(a.every((q) => q.mono === 'cursor' || q.start < 2) && b.every((q) => q.mono === 'cursor' || q.start < 2), JSON.stringify([a, b]));
   assert.equal(cursorRun(r, 17), 1);
   assert.equal(cursorRun(r, -1), -1);
 });
