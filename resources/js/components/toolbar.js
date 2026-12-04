@@ -2119,9 +2119,9 @@ class WebtmuxToolbar extends LitElement {
     const prefs = labelPrefs(t);
     this.showSession = prefs.showSession;
     this.trimName = prefs.trimName;
-    const prefs = recentsPrefs(t, this.stripPans);
-    this.recentMax = prefs.kept;
-    this.recentPerPage = prefs.perPage;
+    const strip = recentsPrefs(t, this.stripPans);
+    this.recentMax = strip.kept;
+    this.recentPerPage = strip.perPage;
   }
 
   // Resize the strip. Only the shared pref is written here — the SplitManager holds
