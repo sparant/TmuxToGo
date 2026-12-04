@@ -121,9 +121,8 @@ type supervisor struct {
 	// of a request line it routes on (front.go); zero means the default.
 	pages         *pageHub
 	frontLineWait time.Duration
-	// frontListen listens on the browser's address again after its listener
-	// was taken away (front.go relistenFront); nil means net.Listen. Tests
-	// replace it.
+	// frontListen listens on the browser's address again in rung 1's rebuild
+	// (front.go listenFrontAgain); nil means net.Listen. Tests replace it.
 	frontListen func(addr string) (net.Listener, error)
 	// start begins each attempt; nil means s.ssh.Start. Tests replace it.
 	start func(ctx context.Context, spec AttemptSpec) (Attempt, error)
@@ -140,11 +139,15 @@ type supervisor struct {
 	curRec   *attemptRec // the current attempt (rungs.go)
 	fatalErr error
 
-	// The front's current listener (serveFront keeps it), and a channel
-	// closed when it is replaced (relisten waits on it).
-	frontMu  sync.Mutex
-	frontL   net.Listener
-	frontGen chan struct{}
+	// The front's current listener (nil while rung 1's rebuild replaces it),
+	// a channel closed when it is replaced (serveFront waits on it), its
+	// fixed address, whether its accept loop ended, and serveFront's context.
+	frontMu   sync.Mutex
+	frontL    net.Listener
+	frontGen  chan struct{}
+	frontAt   string
+	frontDead bool
+	frontCtx  context.Context
 
 	// onState's own (the ladder calls it one state at a time).
 	seenRun, saidRun ladder.RunID
@@ -226,8 +229,7 @@ func (s *supervisor) run(ctx context.Context) error {
 		defer l.Close()
 		s.setFront(l)
 		// Its own context, ended whenever run returns (an error return too):
-		// serveFront listens again on a listener closed under it, so the
-		// close on the way out must not look like one taken away.
+		// the close on the way out must not look like a listener taken away.
 		frontCtx, stopFront := context.WithCancel(ctx)
 		defer stopFront()
 		s.kick = make(chan struct{}, 1)

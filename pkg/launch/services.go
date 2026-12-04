@@ -28,18 +28,20 @@ package launch
 //     a plain byte forward on a stable port (the remote's port when it is free
 //     here, else the next free one up to publicPortSpan above it).
 //
-// Listeners taken away (item 284). iOS reclaims a suspended app's listening
-// sockets: a connection to one is refused while its Accept never returns, so
-// the listener looks alive and the service's address is dead (the front's own
-// port has the same fate, front.go relistenFront, rungs.go checkListener).
-// Every sync (List, Recheck, the listener rung's rebuild: Heal) therefore
-// connects to each listener and closes at once; one that refuses is closed and
-// its own address listened on again, so the address, its ticket and its cookie
-// (HMACs of the address under the same secret) stay what the page and the
-// app's service view already hold. Only when the address is taken does the
-// service move. The check's connection sends nothing: the private front end
-// closes it, a public forward opens no channel for it (pipe waits for the
-// first byte).
+// The listeners belong to the connection ladder (item 284). They are part of
+// rung 1's declared connectivity, with the browser's port (rungs.go
+// checkListener): every ladder run connects to each one, and when one refuses
+// (iOS reclaims a suspended app's listening sockets: a connection is refused
+// while Accept never returns) or its accept loop ended, the rung's rebuild
+// (Relisten) listens again at its own address, so the address, its ticket and
+// its cookie (HMACs of the address under the same secret) stay what the page
+// and the app's service view already hold. Only when the address is taken does
+// the service move, and List then gives the new address. Sync only applies the
+// configuration (a service added, removed, moved to another port, made public
+// or private): it never checks or repairs a listener, and nothing else here
+// does either. listeners_lint_test.go enforces that. The check's connection
+// sends nothing: the private front end closes it, and a public forward opens
+// no channel for it (pipe waits for the first byte, see publicFirstByteWait).
 //
 // The configuration lives in the tmux option @wt_services (JSON), so the
 // desktop and the phone share it. This file is additive: the rest of the
@@ -69,6 +71,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"webtmux/pkg/launch/ladder"
 	"webtmux/pkg/launchauth"
 )
 
@@ -279,6 +282,9 @@ type ServiceManager struct {
 	// listen binds a listener (net.Listen; tests wrap it to take a listener
 	// away as iOS does).
 	listen func(network, addr string) (net.Listener, error)
+	// onEnded hears of a listener whose accept loop ended by itself (the
+	// supervisor raises it to the ladder as Dropped(listener)); nil: nobody.
+	onEnded func(name string)
 
 	mu     sync.Mutex
 	ctx    context.Context
@@ -341,86 +347,28 @@ func (m *ServiceManager) listenPublic(port int) (net.Listener, error) {
 	return m.listen("tcp", "127.0.0.1:0")
 }
 
-// listenCheckWait bounds the listener check's connect (loopback: an answer or
-// a refusal is immediate).
-const listenCheckWait = 500 * time.Millisecond
-
-// accepts says whether a listener's address still takes a connection (item
-// 284: a reclaimed listener refuses while its Accept blocks). The connection
-// is closed at once, before it sends anything.
-func (f *serviceForward) accepts() bool {
-	c, err := net.DialTimeout("tcp", f.addr, listenCheckWait)
-	if err != nil {
-		return false
-	}
-	c.Close()
-	return true
-}
-
-// Sync makes the listeners match want: new ones listen on 127.0.0.1:0, changed
-// ones (a different port) are replaced, removed ones are closed. A listener
-// that died, or that no longer takes a connection (taken away, item 284), is
-// listened on again at its own address when it is free.
+// Sync applies the configuration: a new service gets a listener on
+// 127.0.0.1:0 (a public one on its stable port), a changed one (another port,
+// a public/private flip) a new listener, a removed one is closed. A kept
+// service keeps its listener as it is, alive or not: whether it still takes
+// connections is rung 1's to check and rebuild (Relisten), never a sync's.
 func (m *ServiceManager) Sync(want []Service) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.syncLocked(want)
-}
-
-// Heal checks the listeners of the services already carried and listens again
-// on any that was taken away, without reading the option (which needs the
-// connection). The listener rung calls it when the front's port was taken
-// away: the services' were taken with it.
-func (m *ServiceManager) Heal() {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	want := make([]Service, 0, len(m.fwd))
-	for _, f := range m.fwd {
-		want = append(want, f.svc)
-	}
-	m.syncLocked(want)
-}
-
-func (m *ServiceManager) syncLocked(want []Service) {
 	keep := map[string]bool{}
 	for _, s := range want {
 		keep[s.Name] = true
-		again := ""
 		if f := m.fwd[s.Name]; f != nil {
-			same := f.svc.Port == s.Port && f.public == s.Public
-			if same && f.alive() && f.accepts() {
+			if f.svc.Port == s.Port && f.public == s.Public {
 				f.svc = s // a path change needs no new listener
 				continue
 			}
-			if same {
-				again = f.addr // dead or taken away: the same address if it is free
-			}
-			f.close() // a new port, a public/private flip or a dead listener
+			f.close() // a new port or a public/private flip
 			delete(m.fwd, s.Name)
 		}
-		var l net.Listener
-		var err error
-		if again != "" {
-			l, err = m.listen("tcp", again)
-		}
-		if l == nil {
-			if s.Public {
-				l, err = m.listenPublic(s.Port)
-			} else {
-				l, err = m.listen("tcp", "127.0.0.1:0")
-			}
-		}
-		if err != nil {
-			continue // reported as not alive: List shows it without a url
-		}
-		fctx, cancel := context.WithCancel(m.ctx)
-		f := &serviceForward{svc: s, port: s.Port, public: s.Public, l: l, cancel: cancel, addr: l.Addr().String()}
-		m.fwd[s.Name] = f
-		if s.Public {
-			go m.serve(fctx, f)
-		} else {
-			go m.servePrivate(fctx, f)
-		}
+		// A listener that cannot be made is reported as not alive: List shows
+		// the service without a url.
+		_ = m.listenService(s, "")
 	}
 	for name, f := range m.fwd {
 		if !keep[name] {
@@ -430,8 +378,110 @@ func (m *ServiceManager) syncLocked(want []Service) {
 	}
 }
 
-// alive says whether the listener's accept loop still runs (accepts says
-// whether its address still takes a connection).
+// listenService makes s's listener and starts serving it: at addr when given
+// (the rung's rebuild keeps a service's address), else at a new one (a public
+// service's stable port, a private one's 127.0.0.1:0). The one place a
+// service listener is made; called with m.mu held.
+func (m *ServiceManager) listenService(s Service, addr string) error {
+	var l net.Listener
+	var err error
+	if addr != "" {
+		l, err = m.listen("tcp", addr)
+	}
+	if l == nil {
+		if s.Public {
+			l, err = m.listenPublic(s.Port)
+		} else {
+			l, err = m.listen("tcp", "127.0.0.1:0")
+		}
+	}
+	if err != nil {
+		return err
+	}
+	fctx, cancel := context.WithCancel(m.ctx)
+	f := &serviceForward{svc: s, port: s.Port, public: s.Public, l: l, cancel: cancel, addr: l.Addr().String()}
+	m.fwd[s.Name] = f
+	if s.Public {
+		go m.serve(fctx, f)
+	} else {
+		go m.servePrivate(fctx, f)
+	}
+	return nil
+}
+
+// ServiceListener is one service listener as rung 1 sees it.
+type ServiceListener struct {
+	Name  string
+	Addr  string
+	Ended bool // its accept loop ended
+}
+
+// Listeners lists the services' listeners, by name: the part of rung 1's
+// declaration that the services configuration adds.
+func (m *ServiceManager) Listeners() []ServiceListener {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]ServiceListener, 0, len(m.fwd))
+	for name, f := range m.fwd {
+		out = append(out, ServiceListener{Name: name, Addr: f.addr, Ended: !f.alive()})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+// Relisten is rung 1's rebuild for the services: each listener that refuses a
+// connection or whose accept loop ended is closed and listened on again at its
+// own address, or at a new one when that address is taken. It returns one note
+// per listener it made, and an error naming those it could not make.
+func (m *ServiceManager) Relisten(ctx context.Context) (notes []string, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	names := make([]string, 0, len(m.fwd))
+	for name := range m.fwd {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	var failed []string
+	for _, name := range names {
+		f := m.fwd[name]
+		if f.alive() && dialErr(ctx, f.addr) == nil {
+			continue
+		}
+		if ctx.Err() != nil {
+			return notes, context.Cause(ctx)
+		}
+		f.close()
+		delete(m.fwd, name)
+		if err := m.listenService(f.svc, f.addr); err != nil {
+			failed = append(failed, fmt.Sprintf("%s: %v", name, err))
+			continue
+		}
+		if now := m.fwd[name].addr; now == f.addr {
+			notes = append(notes, fmt.Sprintf("service %s: listening on %s again", name, now))
+		} else {
+			notes = append(notes, fmt.Sprintf("service %s: %s was taken; it moved to %s", name, f.addr, now))
+		}
+	}
+	if len(failed) > 0 {
+		return notes, fmt.Errorf("cannot listen for service %s", strings.Join(failed, ", "))
+	}
+	return notes, nil
+}
+
+// dialErr connects to a local listener and closes at once, before sending
+// anything: rung 1's check of one listener.
+func dialErr(ctx context.Context, addr string) error {
+	var d net.Dialer
+	c, err := d.DialContext(ctx, "tcp", addr)
+	if err != nil {
+		return err
+	}
+	c.Close()
+	return nil
+}
+
+// alive says whether the listener's accept loop still runs (rung 1's check
+// also connects to it: a listener taken away refuses while its loop runs on).
 func (f *serviceForward) alive() bool { return !f.dead.Load() }
 
 func (f *serviceForward) close() { f.cancel(); f.l.Close() }
@@ -462,21 +512,31 @@ func (m *ServiceManager) serve(ctx context.Context, f *serviceForward) {
 				time.Sleep(50 * time.Millisecond)
 				continue
 			}
-			return // Sync re-listens on the next pass (alive() fails)
+			m.ended(f) // rung 1 finds it ended and listens again
+			return
 		}
 		go m.pipe(ctx, c, f.port)
 	}
 }
 
+// publicFirstByteWait is how long a public forward's connection may stay
+// silent before its channel opens anyway: a client of a protocol where the
+// server speaks first (SSH, SMTP, MySQL) waits for the service's greeting.
+const publicFirstByteWait = 250 * time.Millisecond
+
 // pipe carries one connection through a direct-tcpip channel to the service.
-// The channel opens on the connection's first bytes: one that closes before
-// sending any (the listener check, item 284) opens none.
+// The channel opens on the connection's first bytes, or once it stayed silent
+// for publicFirstByteWait: one that closes before sending anything (rung 1's
+// listener check, item 284) opens none.
 func (m *ServiceManager) pipe(ctx context.Context, conn net.Conn, port int) {
 	defer conn.Close()
 	first := make([]byte, 4096)
-	n, _ := conn.Read(first)
-	if n == 0 {
-		return
+	_ = conn.SetReadDeadline(time.Now().Add(publicFirstByteWait))
+	n, err := conn.Read(first)
+	_ = conn.SetReadDeadline(time.Time{})
+	var ne net.Error
+	if n == 0 && !(errors.As(err, &ne) && ne.Timeout()) {
+		return // closed before a byte: rung 1's check
 	}
 	c := &prefixedConn{Conn: conn, pre: first[:n]}
 	dctx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -536,19 +596,15 @@ func (m *ServiceManager) List(ctx context.Context) ([]ServiceInfo, error) {
 }
 
 // Recheck is the SSH rung's hook (item 106 task 5.1): after the connection
-// came back, the option is read again, the listeners are synced (a dead one is
-// listened on again) and every service that does not answer through the new
+// came back, the option is read again (Sync applies a changed configuration)
+// and every service that does not answer through the new
 // connection gets one line on out. The forwards need nothing else: their
 // channels open on the current attempt.
 func (m *ServiceManager) Recheck(out io.Writer) {
 	ctx, cancel := context.WithTimeout(m.ctx, 10*time.Second)
 	defer cancel()
 	list, err := m.List(ctx)
-	if err != nil {
-		m.Heal() // the option could not be read: the listeners are healed anyway
-		return
-	}
-	if out == nil {
+	if err != nil || out == nil {
 		return
 	}
 	for _, s := range list {
@@ -674,6 +730,11 @@ func (s *supervisor) startServices(ctx context.Context) (stop func()) {
 	if s.cookieName != "" {
 		m.stripCookies = []string{s.cookieName}
 	}
+	m.onEnded = func(name string) {
+		if s.runner != nil {
+			s.runner.Event(ladder.Event{Kind: ladder.EventDropped, Rung: 1, Detail: "service " + name + ": accept loop ended"})
+		}
+	}
 	s.services = m
 	s.frontHandler = m.Handler()
 	return m.Close
@@ -708,6 +769,18 @@ func (m *ServiceManager) servePrivate(ctx context.Context, f *serviceForward) {
 	context.AfterFunc(ctx, func() { srv.Close() })
 	defer f.dead.Store(true)
 	_ = srv.Serve(f.l)
+	if ctx.Err() == nil {
+		m.ended(f) // rung 1 finds it ended and listens again
+	}
+}
+
+// ended marks f's accept loop ended by itself and tells the ladder's side
+// (onEnded): an event, never a repair.
+func (m *ServiceManager) ended(f *serviceForward) {
+	f.dead.Store(true)
+	if m.onEnded != nil {
+		m.onEnded(f.svc.Name)
+	}
 }
 
 // privateHandler checks a private service's cookie and proxies what passes.

@@ -7,9 +7,14 @@ package launch
 // used to be the supervisor loop's policy (when to check, when to restart,
 // how long to back off) is the ladder's.
 //
-//  1. listener: the browser's port accepts a connection. Rebuild: listen on
-//     the same address again (relistenFront). Local mode has no front, so
-//     the rung is always alive there.
+//  1. listener: every local listener the session needs accepts a connection:
+//     the browser's port and each configured service's listener (services.go;
+//     item 284, user 2026-12-04: "include needed port connectivity in our
+//     connection ladder"). Rebuild: listen again, at the same address, on each
+//     one that refused or whose accept loop ended (listenFrontAgain,
+//     ServiceManager.Relisten); a service moves only when its address is
+//     taken. Nothing else repairs a listener (listeners_lint_test.go). Local
+//     mode has no front and no services, so the rung is always alive there.
 //  2. ssh: the attempt is alive and its forward opens a connection. Rebuild:
 //     start a new attempt (or adopt one still coming up), and wait until its
 //     forward opens. Local mode: the attempt is the webtmux process.
@@ -78,78 +83,109 @@ func (s *supervisor) current() *attemptRec {
 	return s.curRec
 }
 
-// checkListener is rung 1's check: the browser's port accepts a connection.
-// The connection sends nothing and is closed, which the front ignores (it
-// kicks and pipes only a connection that sends something; see frontConn).
+// localListener is one entry of rung 1's declaration: a local listener the
+// session needs.
+type localListener struct {
+	name  string // for the log: "" for the browser's port, else "service <name>"
+	addr  string // "" when none is listening (a rebuild left none)
+	ended bool   // its accept loop ended
+}
+
+// declaredListeners is rung 1's declaration: the browser's port, then each
+// configured service's listener (the services configuration is what the rung
+// reads; it changes with the services list).
+func (s *supervisor) declaredListeners() []localListener {
+	s.frontMu.Lock()
+	front := localListener{ended: s.frontDead}
+	if s.frontL != nil {
+		front.addr = s.frontL.Addr().String()
+	}
+	s.frontMu.Unlock()
+	out := []localListener{front}
+	if m := s.services; m != nil {
+		for _, l := range m.Listeners() {
+			out = append(out, localListener{name: "service " + l.Name, addr: l.Addr, ended: l.Ended})
+		}
+	}
+	return out
+}
+
+// check connects to the listener and closes at once, sending nothing (the
+// front and the services' listeners ignore such a connection: see frontConn
+// and ServiceManager.pipe).
+func (l localListener) check(ctx context.Context) error {
+	prefix := ""
+	if l.name != "" {
+		prefix = l.name + " "
+	}
+	if l.addr == "" {
+		return fmt.Errorf("%snot listening", prefix)
+	}
+	if err := dialErr(ctx, l.addr); err != nil {
+		return fmt.Errorf("%srefused: %v", prefix, shortErr(err))
+	}
+	if l.ended {
+		return fmt.Errorf("%saccept loop ended", prefix)
+	}
+	return nil
+}
+
+// checkListener is rung 1's check: every declared listener accepts a
+// connection (the first that does not fails the rung).
 func (s *supervisor) checkListener(ctx context.Context) error {
 	if s.ssh.Local() {
 		return nil
 	}
-	addr := s.frontAddr()
-	if addr == "" {
-		return errors.New("not listening")
+	for _, l := range s.declaredListeners() {
+		if err := l.check(ctx); err != nil {
+			return err
+		}
 	}
-	var d net.Dialer
-	c, err := d.DialContext(ctx, "tcp", addr)
-	if err != nil {
-		return fmt.Errorf("refused: %v", shortErr(err))
-	}
-	c.Close()
 	return nil
 }
 
-// relisten is rung 1's rebuild: the front's listener is closed and the same
-// address listened on again (serveFront does that for a listener closed under
-// it); it returns once the new listener is in place.
+// relisten is rung 1's rebuild: each declared listener that refuses or whose
+// accept loop ended is listened on again at its own address (the browser's
+// port always there; a service elsewhere only when its address is taken).
+// Those that accept are left alone.
 func (s *supervisor) relisten(ctx context.Context) error {
 	if s.ssh.Local() {
 		return nil
 	}
-	s.frontMu.Lock()
-	l, replaced := s.frontL, s.frontGen
-	s.frontMu.Unlock()
-	if l == nil {
-		return errors.New("no listener")
+	var errs []error
+	if front := s.declaredListeners()[0]; front.check(ctx) != nil {
+		if err := s.listenFrontAgain(ctx); err != nil {
+			errs = append(errs, err)
+		}
 	}
-	l.Close()
-	select {
-	case <-replaced:
-		s.healServices()
-		return nil
-	case <-ctx.Done():
-		return context.Cause(ctx)
-	}
-}
-
-// healServices listens again on the services' listeners that were taken away
-// with the front's (item 284: iOS reclaims them all while the app is
-// suspended); the addresses stay, so what the page and the service view hold
-// keeps working.
-func (s *supervisor) healServices() {
 	if m := s.services; m != nil {
-		m.Heal()
+		notes, err := m.Relisten(ctx)
+		for _, n := range notes {
+			fmt.Fprintf(s.out, "\r%s\n", n)
+		}
+		if err != nil {
+			errs = append(errs, err)
+		}
 	}
-}
-
-// frontAddr is the address the front listens on ("" before it does).
-func (s *supervisor) frontAddr() string {
-	s.frontMu.Lock()
-	defer s.frontMu.Unlock()
-	if s.frontL == nil {
-		return ""
-	}
-	return s.frontL.Addr().String()
+	return errors.Join(errs...)
 }
 
 // setFront records the front's current listener; whoever waits for a new one
-// (relisten) hears of it.
+// (serveFront, after its accept loop ended) hears of it.
 func (s *supervisor) setFront(l net.Listener) {
 	s.frontMu.Lock()
 	defer s.frontMu.Unlock()
+	s.setFrontLocked(l)
+}
+
+func (s *supervisor) setFrontLocked(l net.Listener) {
 	if s.frontGen != nil {
 		close(s.frontGen)
 	}
-	s.frontL, s.frontGen = l, make(chan struct{})
+	s.frontL, s.frontGen, s.frontDead = l, make(chan struct{}), false
+	if s.frontAt == "" {
+		s.frontAt = l.Addr().String()
+	}
 }
 
 // checkSSH is rung 2's check: the attempt is alive and, over SSH, its forward

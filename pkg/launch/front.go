@@ -48,6 +48,8 @@ import (
 	"os"
 	"sync"
 	"time"
+
+	"webtmux/pkg/launch/ladder"
 )
 
 const (
@@ -79,45 +81,80 @@ func listenFront(port int) (net.Listener, error) {
 // supervisor on each and piping it to the current ssh forward.
 //
 // The listener can be taken away under it: iOS reclaims a suspended app's
-// listening sockets (the iPhone app runs this launcher in-process), and Accept
-// then fails for good — EBADF, EINVAL, "use of closed network connection" —
-// while the session is still alive and its ssh comes back on resume. Retrying
-// Accept on that listener would leave the page dead forever, so a listener
-// that is gone is closed and the same address is listened on again
-// (relistenFront). Any other error (EMFILE and friends) is retried as it is.
+// listening sockets (the iPhone app runs this launcher in-process). Accept
+// then either fails for good (EBADF, EINVAL, "use of closed network
+// connection") or, as the phone shows (item 284), never returns while
+// connections are refused. Neither is repaired here: the browser's port is
+// part of rung 1's declared connectivity (rungs.go), whose check connects to
+// it and whose rebuild listens on the same address again (listenFrontAgain).
+// A listener whose Accept failed for good is marked ended and the ladder hears
+// of it (Dropped(listener)); serveFront then waits for the listener the rung
+// makes. Any other error (EMFILE and friends) is retried as it is.
 func (s *supervisor) serveFront(ctx context.Context, l net.Listener) {
-	var mu sync.Mutex // guards l between this loop and the closer below
-	stop := context.AfterFunc(ctx, func() { mu.Lock(); l.Close(); mu.Unlock() })
+	s.frontMu.Lock()
+	s.frontCtx = ctx
+	s.frontMu.Unlock()
+	first := l
+	stop := context.AfterFunc(ctx, func() {
+		s.frontMu.Lock()
+		defer s.frontMu.Unlock()
+		if s.frontL != nil {
+			s.frontL.Close()
+		}
+		first.Close()
+	})
 	defer stop()
 	s.setFront(l)
-	addr := l.Addr().String()
 	for {
 		c, err := l.Accept()
-		if err != nil {
-			if ctx.Err() != nil {
-				return
-			}
-			if !listenerGone(err) {
-				time.Sleep(50 * time.Millisecond) // EMFILE and friends: do not spin
-				continue
-			}
-			nl := s.relistenFront(ctx, addr, l, err)
-			if nl == nil {
-				return // ctx ended
-			}
-			mu.Lock()
-			l = nl
-			mu.Unlock()
-			s.setFront(nl)
-			// The services' listeners were taken away with it.
-			go s.healServices()
-			if ctx.Err() != nil { // ended between the listen and the swap
-				nl.Close()
-				return
-			}
+		if err == nil {
+			go s.frontConn(ctx, c)
 			continue
 		}
-		go s.frontConn(ctx, c)
+		if ctx.Err() != nil {
+			return
+		}
+		if !listenerGone(err) {
+			time.Sleep(50 * time.Millisecond) // EMFILE and friends: do not spin
+			continue
+		}
+		if l = s.frontEnded(ctx, l, err); l == nil {
+			return // ctx ended
+		}
+	}
+}
+
+// frontEnded handles the front's accept loop ending on listener l: when l is
+// still the current listener (not one the rung closed to replace), it is
+// marked ended and the ladder hears of it. It returns the listener the rung
+// puts in its place, or nil once ctx ends.
+func (s *supervisor) frontEnded(ctx context.Context, l net.Listener, why error) net.Listener {
+	s.frontMu.Lock()
+	mine := s.frontL == l
+	if mine {
+		s.frontDead = true
+	}
+	s.frontMu.Unlock()
+	if mine {
+		if s.out != nil {
+			fmt.Fprintf(s.out, "\rthe browser's port %s was taken away (%v); the listener rung listens on it again\n", l.Addr(), why)
+		}
+		if s.runner != nil {
+			s.runner.Event(ladder.Event{Kind: ladder.EventDropped, Rung: 1, Detail: "the browser's port was taken away"})
+		}
+	}
+	for {
+		s.frontMu.Lock()
+		nl, gen := s.frontL, s.frontGen
+		s.frontMu.Unlock()
+		if nl != nil && nl != l {
+			return nl
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-gen:
+		}
 	}
 }
 
@@ -217,28 +254,49 @@ func listenerGone(err error) bool {
 	return false
 }
 
-// relistenFront closes the dead listener and listens on addr again, backing
-// off from relistenMin to relistenMax between tries, until it binds or ctx
-// ends (then nil). One line goes to the launcher's output.
-func (s *supervisor) relistenFront(ctx context.Context, addr string, dead net.Listener, why error) net.Listener {
-	dead.Close()
+// listenFrontAgain is rung 1's rebuild of the browser's port: the current
+// listener (taken away, ended, or none left by a failed rebuild) is closed and
+// the same address listened on again, backing off from relistenMin to
+// relistenMax between tries, until it binds or ctx (the rebuild's deadline)
+// ends; then the ladder's back-off and its next run try again. One line goes
+// to the launcher's output. serveFront picks the new listener up.
+func (s *supervisor) listenFrontAgain(ctx context.Context) error {
+	s.frontMu.Lock()
+	old, addr, fctx := s.frontL, s.frontAt, s.frontCtx
+	s.frontL = nil // being replaced: its accept loop's end is no news
+	s.frontMu.Unlock()
+	if addr == "" || fctx == nil {
+		return errors.New("no listener")
+	}
+	if old != nil {
+		old.Close()
+	}
 	if s.out != nil {
-		fmt.Fprintf(s.out, "\rthe browser's port %s was taken away (%v); listening on it again\n", addr, why)
+		fmt.Fprintf(s.out, "\rthe browser's port %s: listening on it again\n", addr)
 	}
 	listen := s.frontListen
 	if listen == nil {
 		listen = func(addr string) (net.Listener, error) { return net.Listen("tcp", addr) }
 	}
 	for wait := relistenMin; ; wait = min(2*wait, relistenMax) {
-		if ctx.Err() != nil {
-			return nil
+		if fctx.Err() != nil {
+			return errors.New("the launcher is stopping")
 		}
-		if nl, err := listen(addr); err == nil {
-			return nl
+		nl, err := listen(addr)
+		if err == nil {
+			s.frontMu.Lock()
+			defer s.frontMu.Unlock()
+			if fctx.Err() != nil { // ended between the listen and the swap
+				nl.Close()
+				return errors.New("the launcher is stopping")
+			}
+			s.setFrontLocked(nl)
+			return nil
 		}
 		select {
 		case <-ctx.Done():
-			return nil
+			return fmt.Errorf("cannot listen on %s: %v", addr, shortErr(err))
+		case <-fctx.Done():
 		case <-time.After(wait):
 		}
 	}

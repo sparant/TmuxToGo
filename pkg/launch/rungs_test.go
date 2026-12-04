@@ -158,18 +158,19 @@ func TestLadderCheckFailsAtItsDeadline(t *testing.T) {
 }
 
 // Rung 1 dead (the browser's port was taken away and cannot be listened on
-// yet): the run rebuilds 1, then 2 and 3 above it, without checking them.
+// yet): the accept loop's end is an event (Dropped(listener)); the run rebuilds
+// 1, then 2 and 3 above it, without checking them; a failed rebuild of 1 backs
+// off and the next run listens.
 func TestLadderRebuildsFromTheListenerRung(t *testing.T) {
 	r := newLadderRig(t)
 	r.listenOK.Store(false)
 	r.s.frontMu.Lock()
 	l := r.s.frontL
 	r.s.frontMu.Unlock()
-	l.Close() // serveFront tries to listen again, and fails for now
-	waitUntil(t, r.out, "a failed relisten", 5*time.Second, func() bool { return r.listens.Load() > 0 })
-	r.network()
-	r.waitLog("1 listener FAIL refused", 5*time.Second)
+	l.Close() // the accept loop ends: the ladder hears of it
+	r.waitLog("(dropped) 1 listener FAIL refused", 5*time.Second)
 	r.waitLog("→ rebuild 1–3", 5*time.Second)
+	waitUntil(t, r.out, "a failed relisten", 5*time.Second, func() bool { return r.listens.Load() > 0 })
 	r.listenOK.Store(true)
 	r.waitLog("reconnected: ", 10*time.Second)
 	r.waitLog("rebuilt 1 listener ok", 5*time.Second)

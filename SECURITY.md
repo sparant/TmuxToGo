@@ -128,10 +128,15 @@ forward would hand them to every app on the phone.
   own, passes unchanged.
   The connection log's redaction drops the ticket (a 40+ character token).
   A listener iOS takes away while the app is suspended (connections refused,
-  Accept silent) is found by a bare connect at each sync and listened on
-  again at the same address, so the same ticket and cookie stay valid; only
-  when that address is taken does the service move to a new one, whose
-  ticket and cookie differ (item 284).
+  Accept silent) is found by the connection ladder's rung 1, whose check
+  connects to every local listener (the page's port and each service's)
+  and closes without sending anything, and whose rebuild listens again at the
+  same address, so the same ticket and cookie stay valid; only when that
+  address is taken does the service move to a new one, whose ticket and
+  cookie differ (item 284). Nothing else re-makes a listener
+  (`pkg/launch/listeners_lint_test.go`). A public forward opens its SSH
+  channel on a connection's first byte, or after 250 ms of silence for a
+  protocol where the server speaks first, so the rung's check opens none.
 - **Public services** (`"public": true`, chosen per service in the Services
   form: "Other apps on this device can reach it at 127.0.0.1:<port>"): a
   plain forward on a stable `127.0.0.1` port (the remote port when it is free

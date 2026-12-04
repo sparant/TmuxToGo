@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"webtmux/pkg/launch/ladder"
 )
 
 // takenListener is a real listener whose Accept fails `fails` times with err
@@ -109,7 +111,10 @@ func echoThrough(addr string) error {
 	return nil
 }
 
-func TestServeFrontRelistensOnTheSameAddress(t *testing.T) {
+// The browser's port taken away with an accept error: serveFront does not
+// listen again by itself; the ladder hears of it (Dropped(listener)), rung 1's
+// check fails, and its rebuild listens on the same address, which then serves.
+func TestFrontTakenAwayIsListenedOnAgainByTheRungOnly(t *testing.T) {
 	inner, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -119,12 +124,17 @@ func TestServeFrontRelistensOnTheSameAddress(t *testing.T) {
 	l.fails.Store(1)
 	rec := &recordingListen{}
 	out := &syncBuf{}
-	s := &supervisor{out: out, kick: make(chan struct{}, 1), frontListen: rec.listen}
+	s := &supervisor{ssh: newFakeTarget(t, probeNothingRunning), out: out, kick: make(chan struct{}, 1), frontListen: rec.listen}
 	s.cur.Store(&liveAttempt{dialTo(echoServer(t))})
+	s.runner = ladder.NewRunner(ladder.RunnerConfig{Rungs: []ladder.Rung{listenerRung{s}},
+		OnLog: func(line string) { io.WriteString(out, line+"\n") }})
 	ctx, cancel := context.WithCancel(context.Background())
 	done := serveFrontAsync(s, ctx, l)
 
-	waitFor(t, func() bool { return len(rec.calls()) > 0 })
+	waitUntil(t, out, "the rung's rebuild", 10*time.Second, func() bool { return strings.Contains(out.String(), "rebuilt 1 listener ok") })
+	if !strings.Contains(out.String(), "(dropped) 1 listener FAIL") {
+		t.Errorf("the accept loop's end did not start a run:\n%s", out.String())
+	}
 	if got := rec.calls(); len(got) != 1 || got[0] != addr {
 		t.Fatalf("re-listened on %v, want exactly [%s]", got, addr)
 	}
@@ -135,12 +145,13 @@ func TestServeFrontRelistensOnTheSameAddress(t *testing.T) {
 		t.Fatalf("second connection: %v", err)
 	}
 	if n := strings.Count(out.String(), "taken away"); n != 1 {
-		t.Errorf("want one log line, got %d in %q", n, out.String())
+		t.Errorf("want one taken-away line, got %d in %q", n, out.String())
 	}
 	if !strings.Contains(out.String(), addr) {
 		t.Errorf("log line does not name %s: %q", addr, out.String())
 	}
 
+	s.runner.Stop()
 	cancel()
 	select {
 	case <-done:
@@ -155,34 +166,72 @@ func TestServeFrontRelistensOnTheSameAddress(t *testing.T) {
 	l2.Close()
 }
 
-func TestServeFrontRelistenBacksOffAndStopsWithTheContext(t *testing.T) {
+// Without the ladder nothing listens again: serveFront waits for the
+// listener rung 1 makes.
+func TestServeFrontDoesNotListenAgainByItself(t *testing.T) {
 	inner, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	l := &takenListener{Listener: inner, err: net.ErrClosed, closeInner: true}
+	addr := inner.Addr().String()
+	l := &takenListener{Listener: inner, err: badFD, closeInner: true}
 	l.fails.Store(1)
-	rec := &recordingListen{fail: syscall.EADDRINUSE} // someone else has the port
-	s := &supervisor{out: io.Discard, kick: make(chan struct{}, 1), frontListen: rec.listen}
+	rec := &recordingListen{}
+	s := &supervisor{ssh: newFakeTarget(t, probeNothingRunning), out: io.Discard, kick: make(chan struct{}, 1), frontListen: rec.listen}
+	s.cur.Store(&liveAttempt{dialTo(echoServer(t))})
 	ctx, cancel := context.WithCancel(context.Background())
-	done := serveFrontAsync(s, ctx, l)
+	defer cancel()
+	serveFrontAsync(s, ctx, l)
+	waitFor(t, func() bool { return l.accepts.Load() > 0 })
+	time.Sleep(500 * time.Millisecond)
+	if got := rec.calls(); len(got) != 0 {
+		t.Fatalf("serveFront listened again by itself: %v", got)
+	}
+	if err := s.checkListener(context.Background()); err == nil {
+		t.Fatal("rung 1's check passed with the browser's port gone")
+	}
+	if err := s.relisten(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := echoThrough(addr); err != nil {
+		t.Fatalf("serveFront did not take the rung's listener: %v", err)
+	}
+}
 
-	time.Sleep(1 * time.Second)
+// The rebuild's listen backs off from 100 ms and stops at its deadline (the
+// ladder's back-off and next run try again), and after the launcher stops.
+func TestFrontRelistenBacksOffWithinTheRebuildsDeadline(t *testing.T) {
+	inner, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := &recordingListen{fail: syscall.EADDRINUSE} // someone else has the port
+	s := &supervisor{ssh: newFakeTarget(t, probeNothingRunning), out: io.Discard, kick: make(chan struct{}, 1), frontListen: rec.listen}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := serveFrontAsync(s, ctx, inner)
+	waitFor(t, func() bool { return s.declaredListeners()[0].addr != "" })
+
+	rctx, rcancel := context.WithTimeout(context.Background(), time.Second)
+	defer rcancel()
+	err = s.listenFrontAgain(rctx)
 	// 100+200+400 ms of waits fit in a second: tries at 0, .1, .3, .7 s. A
 	// busy loop would be thousands.
-	if n := len(rec.calls()); n < 2 || n > 5 {
-		t.Errorf("%d listen tries in 1s, want 2..5 (backoff from 100 ms)", n)
+	if n := len(rec.calls()); err == nil || n < 2 || n > 5 {
+		t.Errorf("%d listen tries in 1s (err %v), want 2..5 (backoff from 100 ms) and an error", n, err)
+	}
+	n := len(rec.calls())
+	time.Sleep(300 * time.Millisecond)
+	if m := len(rec.calls()); m != n {
+		t.Errorf("listen tried %d more times after the rebuild returned", m-n)
 	}
 	cancel()
 	select {
 	case <-done:
 	case <-time.After(time.Second):
-		t.Fatal("serveFront kept trying after the context ended")
+		t.Fatal("serveFront did not return after the context ended")
 	}
-	n := len(rec.calls())
-	time.Sleep(300 * time.Millisecond)
-	if m := len(rec.calls()); m != n {
-		t.Errorf("listen tried %d more times after serveFront returned", m-n)
+	if err := s.listenFrontAgain(context.Background()); err == nil || len(rec.calls()) != n {
+		t.Errorf("listened after the launcher stopped: %v", err)
 	}
 }
 
