@@ -258,6 +258,34 @@ a named transition flipping the per-device choice the profile's `proseText` foll
 Tests: node 2058/0; `verify-prose-align.js` ALL PASS (Chromium + WebKit × desktop, phone, drift); `verify-prose-font.js`
 ALL PASS on rerun (one run failed "rectangle off: … gliding back" with g2 null — a 4 s wait; passed on the rerun).
 
+## Alignment after a text size change (2026-12-03): FOUND and fixed
+
+User: gap-pinned columns align on the desktop but not in the app; "the font size may have changed, ya", then "when
+I pinch it back to the smaller size it aligns again".
+- **Cause** (not a stale cache or a second font-size source): a bigger text size narrows the screen (phone 14 → 17 px:
+  41 → 34 columns). xterm keeps an unwrapped line's old length, and its DOM renderer still writes the cells past the
+  new last column into the row's last element (clipped by the screen), e.g. `"   3 …   e:"` 36 characters on a
+  34-column row. `_cellLefts` spread that element's whole width over the visible cells only: 396 px / 34 = 11.65 px a
+  cell instead of 11. Back at the smaller size there is no text past the edge, so it aligned again. The readout was
+  blind to it (`xterm` comes from the same `_cellLefts`); only `grid` showed it (33.65 px on Linux, where it is
+  otherwise 0).
+- Audited the size sources: one, xterm's `options.fontSize` (layer rows' font-size, canvas measures, row geometry
+  key); cell width from xterm's render dimensions; lefts measured live each paint. The page's pinch (terminal-unit
+  `_pinchStep` → `SplitManager.stepFontSize`, 2 px steps, `clampFontSize` whole px) is also the app's: the app has no
+  native pinch and sends no size. Fractional sizes come only from setting xterm's option directly (tested anyway).
+- Fix 15c6929: `_cellLefts` counts the characters past the last column in the last element's advance (wide ones as
+  two); `isWide` exported from prose-classify.js. Readout 853e115: `ref=` / item `ref`, a Range over the cell's own
+  character in xterm's row (independent of `_cellLefts`; WebKit whole px, so 2 px tolerance).
+- Numbers (verify-prose-align, Linux container, phone 390 px): before (853e115) 17 px live ref 33.64 px, 20 px live
+  84 px, 17.75 px raw 33.64 px, Chromium and WebKit, **6 FAILED**; after (15c6929, db60658) every step ref=0 drawn=0,
+  ALL PASS. Desktop 1280 px never had text past the edge on this fixture (cols ≥ 105).
+- Regression: `verify-prose-align.js` size sweep (desktop + phone × Chromium + WebKit: live 12, 10, 13, 17, 20, 15;
+  at load 11, 17; raw 12.5, 15.3, 17.75; 14 → 18.5 → 14; each: xterm at the size, layer rows at the size, drawn within
+  1.5 px, ref within 2 px; `ALIGN_ONLY=base|sizes`); `test/prose-cell-lefts.test.mjs` (3 of 4 fail on the old code).
+  App: `ProsePreviewUITests/testProsePinnedRunsStayOnXtermsCellsAfterAPinch`.
+- Tests: node 2062/0; verify-page `ppf-vp1` (clone `.scratch-prose/vp-ppf`, 15c6929): node 2062/0, prose-align,
+  prose-font, term-look ALL PASS, desktop-layout 255/255; driver at db60658 (with the 14 → 18.5 → 14 steps) ALL PASS.
+
 ## Next steps
 
 Phase 1 steps 1–6 are built. Open questions for the user: MEM % tie (left-anchored), docker's truncated build line
