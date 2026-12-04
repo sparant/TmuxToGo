@@ -17,6 +17,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -254,6 +255,12 @@ type fakeRun struct {
 
 func startFakeRun(t *testing.T, f *fakeTarget, env Env, args ...string) *fakeRun {
 	t.Helper()
+	return startFakeRunWith(t, f, env, nil, args...)
+}
+
+// startFakeRunWith is startFakeRun with more Deps (set by with, when not nil).
+func startFakeRunWith(t *testing.T, f *fakeTarget, env Env, with func(*Deps), args ...string) *fakeRun {
+	t.Helper()
 	o, err := ParseArgs(append([]string{"--traffic-every", "0", "--no-update-check"}, append(args, "fakebox")...), io.Discard)
 	if err != nil {
 		t.Fatal(err)
@@ -265,7 +272,11 @@ func startFakeRun(t *testing.T, f *fakeTarget, env Env, args ...string) *fakeRun
 	r := &fakeRun{ui: &fakeUI{}, states: &states{}, env: env, done: make(chan error, 1)}
 	ctx, cancel := context.WithCancel(context.Background())
 	r.cancel = cancel
-	go func() { r.done <- Run(ctx, o, Deps{Transport: f, UI: r.ui, Env: env, State: r.states.add}) }()
+	d := Deps{Transport: f, UI: r.ui, Env: env, State: r.states.add}
+	if with != nil {
+		with(&d)
+	}
+	go func() { r.done <- Run(ctx, o, d) }()
 	t.Cleanup(func() {
 		cancel()
 		select {
@@ -412,6 +423,49 @@ func TestRunAdoptsARunningWebtmux(t *testing.T) {
 	}
 	if !strings.Contains(r.ui.out.String(), "run: nothing started") {
 		t.Errorf("console:\n%s", r.ui.out.String())
+	}
+}
+
+// Adopt mode has no launch key, so /_launcher/ needs the token the front-end
+// gave (Deps.AdoptToken: the app mints one per Start and hands it to its own
+// web view, user decision 2026-12-04); without one it stays closed (the
+// desktop). Requests with no token or a wrong one are refused either way.
+func TestRunAdoptedLauncherRequiresTheFrontEndsToken(t *testing.T) {
+	const token = "adopt-token-from-the-app"
+	presence := func(t *testing.T, opened, q string) int {
+		t.Helper()
+		u, err := url.Parse(opened)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := (&http.Client{Timeout: 5 * time.Second}).Get("http://" + u.Host + launcherPrefix + q)
+		if err != nil {
+			t.Fatalf("GET %s: %v", q, err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	for _, tc := range []struct {
+		name  string
+		given string
+		want  map[string]int
+	}{
+		{"the app's token", token, map[string]int{"?t=" + token: 200, "": 403, "?t=wrong": 403, "?t=" + token + "x": 403}},
+		{"no token (the desktop)", "", map[string]int{"?t=" + token: 403, "": 403, "?t=": 403}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFakeTarget(t, probeOneRunning)
+			r := startFakeRunWith(t, f, Env{}, func(d *Deps) { d.AdoptToken = tc.given })
+			r.waitFor(t, "the browser", func() bool { return r.ui.shown() == 1 })
+			r.ui.mu.Lock()
+			opened := r.ui.opened[0]
+			r.ui.mu.Unlock()
+			for q, want := range tc.want {
+				if got := presence(t, opened, q); got != want {
+					t.Errorf("GET %s%s: %d, want %d", launcherPrefix, q, got, want)
+				}
+			}
+		})
 	}
 }
 

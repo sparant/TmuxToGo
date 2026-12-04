@@ -34,6 +34,8 @@ type Env struct {
 	ladder *LadderHost
 	// pageSockets is Deps.pageSocketsOn, carried to launch (Run sets it).
 	pageSockets bool
+	// adoptToken is Deps.AdoptToken, carried to adopt (Run sets it).
+	adoptToken string
 }
 
 // getenv is e.Getenv, reading empty when there is none.

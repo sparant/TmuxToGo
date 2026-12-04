@@ -89,6 +89,18 @@ forward would hand them to every app on the phone.
   the app's own web view (or the desktop browser the person signed in) has it.
   It is fixed per server key, not per launch: it lasts as long as that
   server's sign-in key.
+- **An adopted webtmux** (one already running, which the launcher connects to
+  without starting it) was not started with the launcher's key, so it serves
+  no token the launcher knows. The desktop launcher's endpoints then refuse
+  every request. The iPhone app's launcher instead takes a token from the
+  app (`Deps.AdoptToken`): 32 random bytes made at each Start, kept in the
+  app's memory and handed to its own web view directly, as a document-start
+  script that sets `webtmux_launch_token` only on the launcher's own
+  `127.0.0.1:<port>` origin in the main frame. It never goes through webtmux
+  or tmux: a tmux option is shared by every client of that tmux server (two
+  phones adopting one server would overwrite each other's), outlives the
+  launch, and is readable by every process in every pane. Other apps and
+  websites never see it, and it dies with the Start.
 - **Private services** (the default; an entry in `@wt_services` without
   `"public": true`). The service's own `127.0.0.1` port (one per service, so
   it runs at `/` on its own origin) is an HTTP front end, not a byte forward.

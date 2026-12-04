@@ -57,6 +57,15 @@ type Deps struct {
 	// iPhone app's page rungs and scene events (go/mobile); nil for the
 	// desktop, whose browser page has no bridge.
 	Ladder *LadderHost
+	// AdoptToken, if set, is the token the launcher requires on /_launcher/
+	// when it adopts a webtmux that is already running (no launch key of its
+	// own then, so otherwise it refuses every such request). It is for a
+	// front-end that shows the page itself and hands it the same token
+	// directly, never through webtmux or tmux (the iPhone app: a fresh secret
+	// per Start, given to its own web view). "" (the desktop) keeps the
+	// adopted launcher's /_launcher/ closed. Launch mode ignores it: the
+	// launch key's token, which webtmux serves its signed-in page, applies.
+	AdoptToken string
 	// PageSockets turns on the launcher socket and the desktop's rung 4,
 	// "page-sockets" (pages.go, README § Launcher socket): the browser page
 	// opens a WebSocket to the launcher itself and becomes the ladder's rung,
@@ -100,6 +109,7 @@ func Run(ctx context.Context, o *Options, d Deps) error {
 	ui, env, state, adv := d.UI, d.Env, stateFunc(d.State), advisor(d.Advise)
 	env.ladder = d.Ladder // to the supervisor (launch and adopt take env)
 	env.pageSockets = d.pageSocketsOn()
+	env.adoptToken = d.AdoptToken
 	// Validate an explicitly configured source BEFORE any SSH. Full resolution
 	// has to wait for the probe (the "beside the launcher" fallback needs the
 	// target's platform), but a typo'd directory should fail in milliseconds
@@ -759,6 +769,9 @@ func adopt(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, state
 		fmt.Fprintln(out, "not opening a browser: that instance wants a password we cannot recover, and the URL would just 401")
 	}
 	sup.host = env.ladder
+	// No launch key here, so /_launcher/ (presence, services) stays closed
+	// unless the front-end gave a token it hands its own page (Deps.AdoptToken).
+	sup.launchToken = env.adoptToken
 	sup.setTrafficLog(o.trafficLog)
 	state.emit(StateStarting, sup.url)
 	return sup.run(ctx)
