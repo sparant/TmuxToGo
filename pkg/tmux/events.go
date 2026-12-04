@@ -233,9 +233,11 @@ func (c *execConn) Close() {
 // %subscription-changed only when the value differs. They cover what changes
 // without any notification:
 //
-//   - wt-panes: each pane of the session's pid and current command — a program
-//     starting or ending in a pane, the app key's trigger (app recognition runs
-//     only when a pane's command or pid changes; see recogniseActive) — and its
+//   - wt-panes: each pane of the session's pid, current command and the app key
+//     its title names (titleKeyFormat: tmux matches the title rules itself, so a
+//     spinner in the title changes nothing) — a program starting, ending or
+//     setting its title in a pane, the app key's trigger (app recognition runs
+//     only when one of these changes; see recogniseActive) — and its
 //     alternate-screen and mouse flags, which the page's prose font reads (item 278);
 //   - wt-working: every window's @wt_working light, in every session;
 //   - wt-state: the shared options a layout carries (UI state blobs, scrollback
@@ -248,7 +250,7 @@ func (c *Controller) subscriptions() []string {
 		st.WriteString("#{" + o + "}|")
 	}
 	return []string{
-		"wt-panes::#{W:#{P:#{pane_id}.#{pane_pid}.#{pane_current_command}.#{alternate_on}#{mouse_any_flag};}}",
+		"wt-panes::#{W:#{P:#{pane_id}.#{pane_pid}.#{pane_current_command}." + titleKeyFormat() + ".#{alternate_on}#{mouse_any_flag};}}",
 		"wt-working::#{S:#{W:#{window_id}=#{@wt_working}.#{@wt_working_since};}}",
 		"wt-state::" + st.String(),
 	}

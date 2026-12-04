@@ -51,7 +51,7 @@ type TraceLevel struct {
 
 // TraceResult is the answer: the application, how it was reached ("rule": a pattern;
 // "builtin": webtmux's own recognition of a program; "default": the program's name
-// when nothing else applied) and at which level.
+// when nothing else applied; "title": a pane-title rule, item 279) and at which level.
 type TraceResult struct {
 	Key   string   `json:"key"`
 	Label string   `json:"label"`
@@ -69,9 +69,10 @@ type TraceError struct {
 	Message string   `json:"message"`
 }
 
-// AppTrace is the whole trace. Source (where the argv came from: "proc", "ps" or
-// "name", the pane's command name when no process table could be read) is set by the
-// caller that probed it.
+// AppTrace is the whole trace. Source (where the answer came from: "proc", "ps" or
+// "name", the pane's command name when no process table could be read, or "pane_title"
+// when a title rule named the app behind a wrapper; apptitle.go) is set by the caller
+// that probed it (detectApp).
 type AppTrace struct {
 	Source    string       `json:"source,omitempty"`
 	Levels    []TraceLevel `json:"levels"`

@@ -61,7 +61,8 @@
 //     then `sleep 600` with timeout peeled) and the application `sleep`;
 //   • a draft `^sleep 6` matches at level 1, span [0, 7], and the result is the draft's;
 //   • a draft that does not compile comes back as an error and the same result as with none;
-//   • no state message (nor hello) carries the command line; activeApp has a gen.
+//   • no state message (nor hello) carries the command line; activeApp has a gen and (item 279)
+//     a source, "proc" here (webtmux shares tmux's /proc in the harness).
 //
 // BREAK=1 serves a stub host-bridge.js (no bridge): the driver must then fail.
 // BREAK=echo / BREAK=status / BREAK=blocked serve the page with that one addition cut
@@ -1082,6 +1083,11 @@ async function traceRun(browser, errors) {
   check(`${label}: hello lists appTrace and sequenceGroups, and the commands`, !!hello && hello.features.includes('appTrace')
     && hello.features.includes('sequenceGroups') && hello.commands.includes('appTrace') && hello.commands.includes('setSequenceGroups'));
   check(`${label}: the state says sleep runs, with a gen`, st?.activeApp?.key === 'sleep' && Number.isInteger(st?.activeApp?.gen), JSON.stringify(st?.activeApp));
+  // Item 279: the state says which signal named it. Here webtmux shares tmux's /proc, so the
+  // command line ("proc"; "ps" where there is no /proc); only key, label, gen and source cross.
+  check(`${label}: the state says the app came from the command line (source proc/ps), and nothing else`,
+    ['proc', 'ps'].includes(st?.activeApp?.source)
+      && Object.keys(st?.activeApp || {}).every((k) => ['key', 'label', 'gen', 'source'].includes(k)), JSON.stringify(st?.activeApp));
 
   // Asks for a trace and waits for its answer (or 6 s).
   const ask = async (id, mine) => {

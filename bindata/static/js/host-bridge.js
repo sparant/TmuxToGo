@@ -165,6 +165,9 @@ export const LADDER_FEATURE = 'ladder';
 // setServerSequences (feature serverSequences): `{ sequences, groups }` replaces this server's layer
 // of key sequences (saved on the server, a write; every device sees it). State field
 // `serverSequences` is that layer, sent at hello and whenever it changes.
+// activeApp.source (item 279) says which signal named the app: 'proc' or 'ps' (the foreground
+// command line), 'name' (tmux's pane_current_command) or 'pane_title' (a title rule, for a
+// program in another container or behind ssh); a word, never the line or the title.
 // activeApp.gen (feature appTrace) is a counter that rises when the focused terminal's command
 // line changes (never the line, nor its hash): the host's open editor asks for a new trace then.
 // appTrace (feature appTrace, item 232): `{ id, mine: [application], server?: [application] }`,
@@ -450,9 +453,17 @@ export function activePaneApp(layout) {
   const a = layout && layout.activePaneApp;
   if (!a || typeof a.key !== 'string' || !a.key || a.key.length > 40) return null;
   const label = typeof a.label === 'string' && a.label ? a.label.slice(0, 40) : a.key;
+  const out = { key: a.key, label };
   // Feature appTrace: gen, a counter (never the command line).
-  return Number.isSafeInteger(a.gen) && a.gen >= 0 ? { key: a.key, label, gen: a.gen } : { key: a.key, label };
+  if (Number.isSafeInteger(a.gen) && a.gen >= 0) out.gen = a.gen;
+  // Item 279: which signal named the app, one word from a fixed list (never the line or the title).
+  if (APP_SOURCES.includes(a.source)) out.source = a.source;
+  return out;
 }
+
+// activeApp.source: "proc" / "ps" (the foreground command line), "name" (tmux's
+// pane_current_command) or "pane_title" (a title rule: the cross-container signal).
+export const APP_SOURCES = Object.freeze(['proc', 'ps', 'name', 'pane_title']);
 
 const paneAppField = (manager) => {
   const a = activePaneApp(manager?.focusedView?.layout || manager?.focusedUnit?.layout);

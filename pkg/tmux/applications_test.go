@@ -293,7 +293,7 @@ func TestAppTraceSecretOnlyInReply(t *testing.T) {
 		t.Fatal(err)
 	}
 	after, _ := json.Marshal(c.GetLayout())
-	if strings.Contains(string(after), secretMarker) || !strings.Contains(string(after), `"activePaneApp":{"key":"mysql","label":"mysql","gen":1}`) {
+	if strings.Contains(string(after), secretMarker) || !strings.Contains(string(after), `"activePaneApp":{"key":"mysql","label":"mysql","gen":1,"source":"proc"}`) {
 		t.Errorf("layout after a trace: %s", after)
 	}
 	if strings.Contains(logs.String(), secretMarker) {
