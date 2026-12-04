@@ -683,6 +683,84 @@ export class ProseLayer {
   // per row why it is drawn as it is.
   debugInfo() { return { state: this.state, ...(this._lastPlan || {}) }; }
 
+  // Where pinned things are drawn against xterm's own glyphs (a driver and the app's UI test
+  // read it: window.webtmux.prose.alignment()). For every pinned run (its left edge, or its right
+  // edge when right-anchored) and every monospace cell the layer draws: the drawn x, the x of the
+  // same cell edge in xterm's row (a Range over xterm's hidden text, so xterm's real advances
+  // and letter spacing), and the x the grid assumes (column × cell width), all from the screen's
+  // left. `drawn` = the largest |drawn − xterm|, `grid` = the largest |column × cw − xterm|.
+  alignment() {
+    const screen = this._term.element?.querySelector('.xterm-screen');
+    const rowEls = this._rowEls();
+    if (!screen || !rowEls || !this._geo) return null;
+    const sr = screen.getBoundingClientRect();
+    const { cw } = this._geo;
+    const edge = (rowEl, col, side) => {
+      // The text offset of cell col in xterm's row (one character per cell: the readout is for
+      // rows without wide characters).
+      const need = col; let off = 0;
+      const walker = document.createTreeWalker(rowEl, NodeFilter.SHOW_TEXT);
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        const len = (n.textContent || '').length;
+        if (need - off < len) {
+          const rg = document.createRange();
+          rg.setStart(n, need - off); rg.setEnd(n, need - off + 1);
+          const r = rg.getBoundingClientRect();
+          return (side === 'right' ? r.right : r.left) - sr.left;
+        }
+        off += len;
+      }
+      return null;
+    };
+    const items = [];
+    for (let y = 0; y < this._rows.length; y++) {
+      const rec = this._rows[y];
+      if (!rec?.el || !rowEls[y]) continue;
+      for (const node of rec.el.children) {
+        let col; let side; let kind;
+        if (node.classList.contains('wt-prose-run')) {
+          const a = node.dataset.anchor;
+          if (a === 'right') { col = Number(node.dataset.end) - 1; side = 'right'; kind = 'R'; }
+          else if (a === 'left') { col = Number(node.dataset.col); side = 'left'; kind = 'L'; }
+          else continue;
+        } else if (node.classList.contains('wt-prose-cell')) {
+          col = Number(node.dataset.col); side = 'left'; kind = 'C';
+        } else continue;
+        const r = node.getBoundingClientRect();
+        const drawn = (side === 'right' ? r.right : r.left) - sr.left;
+        const xt = edge(rowEls[y], col, side);
+        if (xt === null) continue;
+        const grid = (side === 'right' ? col + 1 : col) * cw;
+        items.push({ y, col, kind, drawn, xterm: xt, grid });
+      }
+    }
+    const worst = (k) => items.reduce((m, it) => (Math.abs(it[k] - it.xterm) > Math.abs((m?.[k] ?? 0) - (m?.xterm ?? 0)) ? it : m), null);
+    const wd = worst('drawn'); const wg = worst('grid');
+    const f = (v) => (Math.round(v * 100) / 100);
+    const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+    return {
+      n: items.length,
+      drawn: wd ? f(Math.abs(wd.drawn - wd.xterm)) : 0,
+      grid: wg ? f(Math.abs(wg.grid - wg.xterm)) : 0,
+      worst: wd ? `r${wd.y}c${wd.col}${wd.kind}:${f(wd.drawn)}/${f(wd.xterm)}/${f(wd.grid)}` : '',
+      cw: f(cw * 1000) / 1000,
+      screenW: f(sr.width),
+      cols: this._term.cols,
+      dpr: typeof window !== 'undefined' ? window.devicePixelRatio : 1,
+      scale: vv ? f(vv.scale) : 1,
+      font: `${this._term.options.fontSize}px/${this._term.options.fontFamily}`,
+      items,
+    };
+  }
+
+  // One line for the app's DEBUG page probe (no spaces): n, drawn, grid, worst, cw, dpr, scale, font
+  // (size and first face).
+  alignmentLine() {
+    const a = this.alignment();
+    if (!a) return 'none';
+    return `n=${a.n},drawn=${a.drawn},grid=${a.grid},worst=${a.worst},cw=${a.cw},w=${a.screenW},cols=${a.cols},dpr=${a.dpr},scale=${a.scale},font=${a.font.replace(/,.*$/, '').replace(/[\s"']/g, '')}`;
+  }
+
   // The debug readout (prose-mode debug: ?prose=debug or ⌃⌥⇧T): a panel at the top right
   // with the gate's inputs, and a label at the right end of every row.
   _debug(screen, ch) {

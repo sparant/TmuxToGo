@@ -1,0 +1,13 @@
+Containers on this host, by CPU use:
+
+NAME             CPU %      MEM   PIDS
+llmrefine-1648 234.00%  317.5Mi      5
+claude-monitor 117.00%   4.61Gi      1
+vllm-1           2.00%  410.2Mi      3
+gitlist          0.00%    3.2Mi     36
+litellm          0.00%  453.9Mi      1
+webtmux-ssh      0.00%    1.7Mi  10350
+
+Build finished with no errors      ok
+Tests passed in all four suites    12
+Uploaded the report          done
