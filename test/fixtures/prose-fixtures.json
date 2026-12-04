@@ -117,6 +117,17 @@
       "columns": []
     },
     {
+      "name": "prose-wrap-gaps2",
+      "file": "prose-wrap-gaps2.txt",
+      "origin": "User's screenshot cfe6d9, 2026-12-04, transcribed from the coordinator (pane 140 columns assumed; the text is exact): a wrapped paragraph in Claude's input box with wide gaps on single lines. Line 1's run was cut at a single space where line 2's 'we need' (after a 5-space gap) started, then right-anchored by its end (the end of line 2's '~/.webtmux?)'), drawn indented ~400px. Now one line's gap makes no column and a run cut off at a single space never anchors by its end: every line's first run is left at its indent, the runs after the gaps flow or sit by their own start. Known limit: rows 2 and 3 still end on one column (126) by chance and are right-anchored (two runs, each set off by a gap).",
+      "width": 140,
+      "cursor": null,
+      "prose": [0, 1, 2, 3, 4, 5, 6, 7],
+      "mono": [],
+      "runs": [[0, "\u276f while those fixes are in flight - lets talk about how service settings are persisted.", "L"], [0, "my expectation is that the machine", "~"], [4, "connecting to the tmux on that machine might want?)", "~"], [4, "every time a user", "L"]],
+      "columns": []
+    },
+    {
       "name": "prose-chance",
       "file": "prose-chance.txt",
       "origin": "Coordinator, 2026-12-03 (with the column cut): wrapped prose whose words line up by chance, one under a sentence's double space, must not split at a single space. Row 3's run after the double space ends on the line below's end by chance: it flows (2026-12-03: columns are made only of runs that stand apart; it was right-anchored before).",

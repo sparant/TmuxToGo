@@ -13,7 +13,7 @@
 // 2+ spaces, where the font changes, and around a real column a single space away (cutAtColumns,
 // cutAtMarks).
 //   (A real column needs two lines with the wide gap at its start, or a neighbour's gap plus a
-//   second shared start, as a table has; one line's gap pins only its own run.)
+//   second shared start, as a table has; one line's gap pins only its own run; a run cut off at a single space is never a right-aligned column's end.)
 //   1. WHICH FONT. Drawing characters, art-like runs (isArt) and a frame's top or bottom edge
 //      (isFrameEdge) are monospace; every other run the friendly font.
 //   2. WHERE IT SITS. A run lines up with its column, the runs overlapping it above and below
@@ -125,7 +125,7 @@ export function cutAtColumns(lines, cells) {
       let from = r.start; let gap = r.gap;
       for (let x = r.start + 1; x < r.end; x++) {
         if (cells[i][x - 1] === ' ' && cells[i][x] !== ' ' && near(i, x)) {
-          out.push({ ...textRun(cells[i], from, x - 1, gap), cut: from !== r.start });
+          out.push({ ...textRun(cells[i], from, x - 1, gap), cut: from !== r.start, cutAfter: true });
           from = x; gap = 1;
         }
       }
@@ -279,7 +279,8 @@ export function pinRuns(lines, width) {
       }
     }
     const starts = col.filter((m) => m.start === r.start).length;
-    const ends = col.filter((m) => m.end === r.end).length;
+    // a run cut off at a single space has no gap after it: it is no right-aligned column's end
+    const ends = col.filter((m) => m.end === r.end && !m.cutAfter).length;
     const edge = atEdge(runs, r, k);
     if (Math.max(starts, ends) >= 2) r.pin = ends > starts ? 'right' : 'left';
     else if (edge) r.pin = 'right';
