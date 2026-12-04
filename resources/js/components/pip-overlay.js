@@ -1195,7 +1195,7 @@ export class WebtmuxPip extends LitElement {
 
   // The id of the terminal whose tile is the current one (the Last used panel overrides
   // it): what revealCurrent looks for.
-  _currentId() { return this.manager?.focusedUnit?.layout?.activeWindowId || ''; }
+  _currentId() { return this.manager?.focusedItem?.()?.id || ''; }
 
   // The terminal in front changed from outside the panel (swipe arrows, a chord): the page
   // of the grid that holds its tile is turned to (item 218).
@@ -2172,8 +2172,8 @@ export class WebtmuxPip extends LitElement {
   _touch(id, tile = this._tileEl(id)) {
     if (!this._on || !tile) return;
     // Mark active (matches the focused pane's current window).
-    const activeId = this.manager?.focusedUnit?.layout?.activeWindowId;
-    tile.classList.toggle('current', id === activeId);
+    // The focused item (item 290): no window tile is current under a service or capture.
+    tile.classList.toggle('current', id === this.manager?.focusedItem?.()?.id);
     tile.classList.toggle('elsewhere', !!this.manager?.inOtherView?.(id));
     this._paintWork(id);
     // A capture just arrived => alive; clear any stale flag.

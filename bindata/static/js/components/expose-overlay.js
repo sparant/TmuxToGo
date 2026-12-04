@@ -1345,6 +1345,7 @@ class WebtmuxExpose extends LitElement {
     // A focused reader shows a capture or a mark: its tile is the current one.
     const shown = this.manager?.focusedItem?.();
     if (shown && kindOfId(shown.id) !== KIND.WINDOW) return placementKey('', shown.id);
+    if (shown) return placementKey(shown.session || '', shown.id);
     const u = this.manager?.focusedUnit;
     const id = u?.layout?.activeWindowId;
     if (!id) return null;

@@ -186,6 +186,16 @@ export function sameItem(a, b) {
   return !!a && !!b && a.id === b.id && (a.session || '') === (b.session || '');
 }
 
+// THE ONE "current" RULE (item 290). A tab (any kind) is the active one when it IS the
+// focused view's item (SplitManager.focusedItem: a reader's capture, a mark, a service
+// cover or the window). `feedHolds`: the focused pane's feed has a window outlined, so
+// the window under it is pending, not current. A window shown through a reader or a
+// service cover is never active: the item the view shows is the cover's.
+export function tabActive(focusedItem, entry, { feedHolds = false } = {}) {
+  if (feedHolds && kindOf(entry) === KIND.WINDOW) return false;
+  return sameItem(focusedItem, entry);
+}
+
 // The key an item's recency is kept under (captureCache.accessed): the id alone, so
 // a linked window's placements share one recency, as they always did.
 export function recencyKey(item) {

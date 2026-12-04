@@ -272,6 +272,12 @@ const ping = (port) => new Promise((resolve) => {
   check('…and the service draws in it', framed !== null);
   check('it is a visit: a recents tab', await ev(() => window.webtmux.manager.toolbar.recent.some((t) => t.id === 'service:nb' && t.kind === 'service')));
   check('…the focused item is the service', await ev(() => window.webtmux.manager.focusedItem()?.id === 'service:nb'));
+  // Item 290: one active item — with a service focused only its tab is active, not the window under it.
+  check('…only the service tab is active (no window tab)', await waitFor(() => ev(() => {
+    const m = window.webtmux.manager; m._refreshToolbar();
+    const act = m.toolbar.recent.filter((t) => t.active).map((t) => t.id);
+    return act.length === 1 && act[0] === 'service:nb';
+  }), 3000) !== null);
   check('…an Exposé tile', await ev(() => window.webtmux.manager.exposeItems().some((e) => e.item.id === 'service:nb' && e.lines.join(' ').includes('127.0.0.1:18181'))));
   check('…a stop on the last-used walk', await ev(() => window.webtmux.manager.mruWalkOrder().order.some((e) => e.id === 'service:nb')));
   check('…and in Last used', await ev(() => window.webtmux.manager.lastUsedWindows().some((e) => e.id === 'service:nb' && e.kind === 'service')));

@@ -175,6 +175,8 @@ class WebtmuxSidebar extends LitElement {
     // The capture that is the focused view ('cap:N'), or '': its row is the current one, and
     // the Captures panel's Capture, which takes the focused window, is not offered (item 183).
     focusedCapture: { type: String },
+    // The service ('service:<name>') covering the focused region, or '': no window row is current (item 290).
+    focusedCover: { type: String },
     // Bumped by the copy-buffer ring's subscription to force a re-render. The ring
     // is a plain object outside lit's reactivity, and it MUTATES its entries in place
     // (a copy into a spent slot changes text without changing identity).
@@ -1191,6 +1193,7 @@ class WebtmuxSidebar extends LitElement {
     this.previewMarkId = '';
     this.paneCapture = '';
     this.focusedCapture = '';
+    this.focusedCover = '';
     this.copyRev = 0;
     this._copy = new SidebarCopy(this);
     this._openTo = '';       // a list to put the keyboard in as the panel opens
@@ -2460,7 +2463,7 @@ class WebtmuxSidebar extends LitElement {
   // renderCapture), not the window of the pane under it: that window was the one last shown
   // there, which read as the selection jumping to another window (item 183, desktop).
   _isActiveRow(win) {
-    if (!windowRowCurrent({ winId: win.id, activeWindow: this.activeWindow, focusedCapture: this.focusedCapture })) return false;
+    if (!windowRowCurrent({ winId: win.id, activeWindow: this.activeWindow, focusedCapture: this.focusedCapture, focusedCover: this.focusedCover })) return false;
     return !this.treeView || (win.session || '') === this._ownSession();
   }
 

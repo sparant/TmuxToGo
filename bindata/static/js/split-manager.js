@@ -80,7 +80,7 @@ import { isTouchOnly } from './phone-width.js';
 import { saveResultBanner } from './save-target.js';
 import {
   KIND, kindOf, kindOfId, kindTraits, remembers, windowItem, captureItem, markItem, clipItem, markIdOf, clipIdOf,
-  sameItem, recencyKey, itemTitle,
+  sameItem, tabActive, recencyKey, itemTitle,
 } from './view-item.js';
 import { ServiceFrames } from './service-frames.js';
 import { DEFAULT_SAVE_SCOPE, normalizeScope, isScrollback, fetchingText } from './save-scope.js';
@@ -5254,7 +5254,6 @@ export class SplitManager {
     this._pruneMarks();
     const focused = this.focusedUnit;
     const activeId = focused?.layout?.activeWindowId;
-    const focusedSession = focused ? this.logicalSession(focused) : '';
     const cache = this.captureCache?.byWindow;
     // Ground-truth window metadata from every region's LIVE layout — the same
     // source the sidebar reads, refreshed by the 500ms layout poll. A tmux rename
@@ -5326,9 +5325,8 @@ export class SplitManager {
     }
     // The tabs themselves: the first `recentsCap()` entries the preview isn't showing.
     // Everything past that is the off-strip queue — no tab, but a kept place in line.
-    // A reader focused over a live view hides its window: that window's tab is not
-    // the active one, the reader's is.
-    const readerFocused = this.readers.includes(this.focusedView);
+    // One rule for every kind: a tab is active when it is the focused item (focusedItem
+    // knows a reader, a mark and a service cover over a region hide its window).
     const fp = this.feedPreview;
     const feedHolds = !!fp && fp.unit === focused;
     const focusedItem = this.focusedItem();
@@ -5345,7 +5343,7 @@ export class SplitManager {
         title: e.title || '',
         windowId: e.windowId || '',
         session: '',
-        active: sameItem(focusedItem, e),
+        active: tabActive(focusedItem, e),
         elsewhere: this._viewsShowing(e, this.focusedView).length > 0,
         working: '', workingSince: '', activity: '', badge: '', alert: null,
       };
@@ -5362,9 +5360,9 @@ export class SplitManager {
         // Keep the entry's OWN logical session — never overwrite it with the capture
         // cache's single label, or the two linked-window tabs would collapse to one.
         session: e.session || c?.sessionName || '',
-        // Active only when the focused pane shows this window IN THIS entry's session.
-        // (not while the focused pane's feed has a window outlined: that one is pending)
-        active: !readerFocused && !feedHolds && e.id === activeId && e.session === focusedSession,
+        // Active only when the focused item is this window IN THIS entry's session
+        // (sameItem). (not while the focused pane's feed has a window outlined: that one is pending)
+        active: tabActive(focusedItem, e, { feedHolds }),
         elsewhere: occupied.has(e.id),
         // Self-reported work status from @wt_working: "1" working (green), "0" stopped
         // (red), "" unset (unfilled dot). Prefer the global map (correct across sessions)
@@ -5468,6 +5466,9 @@ export class SplitManager {
     // that very window shrinks to a hint (it'd only duplicate what's already on
     // screen). Back to full size the instant the focused pane moves to another window.
     this.pip?.setFocusedWindow(activeId);
+    // A service cover is the focused item: the sidebar's window rows are not current (as
+    // under a focused capture), item 290.
+    if (this.sidebar) this.sidebar.focusedCover = focusedItem && kindOf(focusedItem) === KIND.SERVICE ? focusedItem.id : '';
   }
 
   // ---- attention flashes -------------------------------------------------------
