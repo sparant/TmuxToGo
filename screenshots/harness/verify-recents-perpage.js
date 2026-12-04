@@ -152,7 +152,9 @@ async function phoneRun(browser, errors) {
   const y = Math.round((first.box.top + first.box.bottom) / 2);
   for (let i = 0; i < 6; i++) {
     const b = await look(page);
-    await touchDrag(cdp, { x: Math.round(b.box.right - 20), y }, { x: Math.round(b.box.left + 10), y });
+    // A slow, short drag (under half a page, no fling): one page per pan.
+    const half = Math.round((b.box.right - b.box.left) * 0.4);
+    await touchDrag(cdp, { x: Math.round(b.box.right - 20), y }, { x: Math.round(b.box.right - 20 - half), y }, 24);
     await sleep(900);
     const a = await look(page);
     if (a.scrollLeft === b.scrollLeft) break;
@@ -166,12 +168,13 @@ async function phoneRun(browser, errors) {
   await page.screenshot({ path: '/src/screenshots/verify/recents-perpage-end.png' });
 
   // The other values.
+  const home = () => page.evaluate(() => { window.splitManager.toolbar.shadowRoot.querySelector('.tabs-grid .tabs').scrollLeft = 0; });
   await cmd(page, 'setSetting', { id: 'toolbar.recentPerPage', value: 2 });
-  await sleep(800);
+  await sleep(800); await home(); await sleep(400);
   L = await look(page);
   check(`${label}: 2 per page — two tabs on screen, still nine kept`, L.drawn === 9 && L.visibleIdx.length === 2 && L.kept === 9, JSON.stringify({ v: L.visibleIdx, drawn: L.drawn }));
   await cmd(page, 'setSetting', { id: 'toolbar.recentPerPage', value: 5 });
-  await sleep(800);
+  await sleep(800); await home(); await sleep(400);
   L = await look(page);
   check(`${label}: 5 per page — five tabs on screen`, L.visibleIdx.length === 5 && L.drawn === 9, JSON.stringify({ v: L.visibleIdx, drawn: L.drawn }));
   const refused = await cmd(page, 'setSetting', { id: 'toolbar.recentMax', value: 4 });
@@ -195,8 +198,8 @@ async function desktopRun(browser, errors) {
   check('desktop: the strip fits (no pages), no per-page number, the single kept number is the default 5', !L.pans && L.perPage === 0 && L.kept === 5 && L.drawn <= 5 && L.scrollW <= L.client + 1, JSON.stringify({ pans: L.pans, p: L.perPage, k: L.kept, drawn: L.drawn }));
   const has = await page.evaluate(() => {
     const t = window.splitManager.toolbar;
-    t.labelMenuOpen = true;
-    return t.updateComplete.then(() => [...t.shadowRoot.querySelectorAll('.label-menu .mlabel')].map((e) => e.textContent.trim()));
+    t.toolsOpen = true;
+    return new Promise((r) => setTimeout(r, 400)).then(() => { t.shadowRoot.querySelector('.label')?.click(); return new Promise((r) => setTimeout(r, 400)); }).then(() => [...t.shadowRoot.querySelectorAll('.label-menu .mlabel')].map((e) => e.textContent.trim()));
   });
   check('desktop: the Recent menu shows "Tabs kept" and not "Tabs per page"', has.includes('Tabs kept') && !has.includes('Tabs per page'), JSON.stringify(has));
   await ctx.close();
