@@ -8,7 +8,8 @@
 // import-free so `node --test` loads it.
 
 export const TMUX = 'tmux';
-export const SERVICE = 'service';
+export const SERVICE = 'service';      // legacy refs, migrated to instances (item 292)
+export const INSTANCE = 'svcinst';     // a service instance
 const KIND = /^[a-z][a-z0-9_-]*$/;
 
 // parse("tmux:@12") -> {kind:'tmux', id:'@12'}; a bare "@12" is read as tmux;
@@ -30,7 +31,8 @@ export function format(kind, id) {
 export const kindOf = (ref) => parse(ref)?.kind ?? null;
 export const idOf = (ref) => parse(ref)?.id ?? null;
 export const isTmux = (ref) => kindOf(ref) === TMUX;
-export const isService = (ref) => kindOf(ref) === SERVICE;
+export const isService = (ref) => kindOf(ref) === INSTANCE;
+export const isLegacyService = (ref) => kindOf(ref) === SERVICE;
 
 // legacy("@12") -> "tmux:@12"; an already-formed ref is returned as it is;
 // unreadable input -> null.

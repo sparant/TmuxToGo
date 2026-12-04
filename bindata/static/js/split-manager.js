@@ -80,7 +80,7 @@ import { isTouchOnly } from './phone-width.js';
 import { saveResultBanner } from './save-target.js';
 import {
   KIND, kindOf, kindOfId, kindTraits, remembers, windowItem, captureItem, markItem, clipItem, markIdOf, clipIdOf,
-  sameItem, tabActive, recencyKey, itemTitle,
+  sameItem, tabActive, recencyKey, itemTitle, legacyServiceNameOf,
 } from './view-item.js';
 import { ServiceFrames } from './service-frames.js';
 import { DEFAULT_SAVE_SCOPE, normalizeScope, isScrollback, fetchingText } from './save-scope.js';
@@ -242,7 +242,7 @@ export class SplitManager {
       const d = e.detail || {};
       if (!d.windowId) return;
       // A service (item 106) is pinned only where a launcher answers for it.
-      if (kindOfId(d.windowId) === KIND.SERVICE && !this.services?.launcher) return;
+      if (kindOfId(d.windowId) === KIND.INSTANCE && !this.services?.launcher) return;
       this.pip.toggleWindow(d.windowId, { index: d.index, name: d.name, session: d.session });
     });
     this.container.appendChild(this.pip);
@@ -2904,14 +2904,25 @@ export class SplitManager {
         },
         // A service (item 106): no hover preview; a pick shows it (service-frames.js).
         // Until the launcher has answered, an entry is kept (not this page's to forget).
-        [KIND.SERVICE]: {
+        [KIND.INSTANCE]: {
           preview: () => {},
           leave: () => {},
           end: () => {},
           previewing: () => false,
           pick: (it) => this.services.open(it),
           showQuiet: (it) => this.services.open(it, { quiet: true }),
-          live: (it) => !this.services.launcher || this.services.live(it),
+          live: (it) => !this.services.launcher || !commonStore.loadedOnce || this.services.live(it),
+        },
+        // A stored 'service:<name>' entry (before instances): kept until it is migrated to an
+        // instance (service-frames.js _migrateLegacy), or its service is not configured.
+        [KIND.SERVICE]: {
+          preview: () => {},
+          leave: () => {},
+          end: () => {},
+          previewing: () => false,
+          pick: (it) => this.services.open(it),
+          showQuiet: () => {},
+          live: (it) => !this.services.launcher || !!this.services.model.byName(legacyServiceNameOf(it)),
         },
       };
     }
@@ -3672,7 +3683,7 @@ export class SplitManager {
       const kind = kindOf(item);
       let shot = null;
       if (kind === KIND.CAPTURE) shot = this._captureByKey(item.id)?.thumbLines() || null;
-      else if (kind === KIND.SERVICE) shot = this._serviceShot(item);
+      else if (kind === KIND.INSTANCE) shot = this._serviceShot(item);
       else {
         const id = markIdOf(item);
         const m = this.marks.get(id);
@@ -3738,7 +3749,7 @@ export class SplitManager {
     const ids = this.previewedWindowIds();
     if (this.services?.launcher) return ids;
     const out = new Set(ids);
-    for (const e of this.recentItems) if (kindOf(e) === KIND.SERVICE) out.add(e.id);
+    for (const e of this.recentItems) if (kindOf(e) === KIND.INSTANCE || kindOf(e) === KIND.SERVICE) out.add(e.id);
     return out;
   }
 
@@ -3791,6 +3802,22 @@ export class SplitManager {
     this._refreshToolbar();
   }
 
+  // An instance was renamed (here or in another browser): the recents tabs and the pinned tiles
+  // that hold it carry its new name.
+  _refreshInstanceLabels() {
+    const sf = this.services;
+    if (!sf) return;
+    let changed = false;
+    this.recentItems = this.recentItems.map((e) => {
+      if (kindOf(e) !== KIND.INSTANCE) return e;
+      const i = sf.instanceOf(e);
+      if (!i || (i.name === e.name && (i.service === e.name ? '' : i.service) === (e.title || ''))) return e;
+      changed = true;
+      return { ...e, name: i.name, title: i.service === i.name ? '' : i.service };
+    });
+    if (changed) this._refreshToolbar();
+  }
+
   // Rebuild the toolbar's recent strip. Resolve each id to fresh index/name/session
   // from the server-wide capture cache (so windows in OTHER sessions still show),
   // falling back to the snapshot taken at access time. Mark the focused region's
@@ -3818,8 +3845,8 @@ export class SplitManager {
     const gone = this._windowGoneTest();
     // A pinned service (item 106) goes when the launcher has said it is not configured
     // any more (_itemLive), never by the window test.
-    const svcGone = (id) => !this._itemLive({ id, kind: KIND.SERVICE });
-    this.pip.dropWindows((id, session) => (kindOfId(id) === KIND.SERVICE ? svcGone(id) : !!gone && gone(id, session)));
+    const svcGone = (id) => !this._itemLive({ id, kind: KIND.INSTANCE });
+    this.pip.dropWindows((id, session) => (kindOfId(id) === KIND.INSTANCE ? svcGone(id) : !!gone && gone(id, session)));
   }
 
   // THE "has this window closed?" test (window-gone.js), fed from every view that has
@@ -5468,7 +5495,7 @@ export class SplitManager {
     this.pip?.setFocusedWindow(activeId);
     // A service cover is the focused item: the sidebar's window rows are not current (as
     // under a focused capture), item 290.
-    if (this.sidebar) this.sidebar.focusedCover = focusedItem && kindOf(focusedItem) === KIND.SERVICE ? focusedItem.id : '';
+    if (this.sidebar) this.sidebar.focusedCover = focusedItem && kindOf(focusedItem) === KIND.INSTANCE ? focusedItem.id : '';
   }
 
   // ---- attention flashes -------------------------------------------------------
@@ -5938,7 +5965,7 @@ export class SplitManager {
       if (isCaptureStop(e)) return this._lastUsedCapture(e.id);
       if (isServiceStop(e)) {
         const s = this.services?.info(e);
-        return s ? { id: e.id, session: '', kind: KIND.SERVICE, index: kindTraits(KIND.SERVICE).glyph, name: s.name } : null;
+        return s ? { id: e.id, session: '', kind: KIND.INSTANCE, index: kindTraits(KIND.INSTANCE).glyph, name: s.name } : null;
       }
       const live = (this.focusedUnit?.layout?.windows || []).find((w) => w.id === e.id);
       const dir = (this._placements || []).find((p) => p.id === e.id && (!e.session || p.session === e.session))
@@ -5979,7 +6006,7 @@ export class SplitManager {
     if (!id || !unit) return;
     if (isServiceStop({ id })) {
       this.hover.cancel();
-      this.pickItem({ kind: KIND.SERVICE, id, session: '', name: id.slice('service:'.length) });
+      this.pickItem({ kind: KIND.INSTANCE, id, session: '', name: this.services?.instanceOf?.({ kind: KIND.INSTANCE, id })?.name || '' });
       return;
     }
     if (isCaptureStop({ id })) {
@@ -6077,7 +6104,7 @@ export class SplitManager {
   _hostKeeps(e) {
     if (!e) return false;
     if (kindOf(e) === KIND.CAPTURE || (!e.kind && isCaptureStop(e))) return this._itemLive({ kind: KIND.CAPTURE, id: e.id });
-    if (kindOf(e) === KIND.SERVICE) return !!this.services?.launcher && this._itemLive(e);
+    if (kindOf(e) === KIND.INSTANCE) return !!this.services?.launcher && this._itemLive(e);
     return kindOf(e) === KIND.WINDOW && !e.id.includes(':') && !this._otherViews?.has(e.id);
   }
 

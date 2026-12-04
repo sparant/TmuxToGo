@@ -20,7 +20,7 @@ test('legacy bare ids read as tmux; refs stay as they are', () => {
   assert.equal(R.legacy('service:x'), 'service:x');
   assert.equal(R.legacy('junk'), null);
   assert.equal(R.kindOf('@7'), 'tmux');
-  assert.ok(R.isTmux('@7') && R.isService('service:a') && !R.isService('@7'));
+  assert.ok(R.isTmux('@7') && R.isService('svcinst:a') && R.isLegacyService('service:a') && !R.isService('service:a') && !R.isService('@7'));
   assert.equal(R.idOf('service:a'), 'a');
 });
 
@@ -34,7 +34,7 @@ test('migration of persisted lists and keyed objects', () => {
 });
 
 test('registry: tmux and service kinds', () => {
-  assert.deepEqual(registered().sort(), ['service', 'tmux']);
+  assert.deepEqual(registered().sort(), ['service', 'svcinst', 'tmux']);
   assert.equal(kindSpec('@4').close, 'kill-window');
   assert.equal(kindSpec('service:a').close, 'close-tab');
   assert.equal(kindSpec('service:a').title({ name: 'Grafana' }), 'Grafana');

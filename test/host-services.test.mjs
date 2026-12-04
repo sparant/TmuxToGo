@@ -7,7 +7,18 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHostBridge, SERVICES_FEATURE, SERVICES_COMMANDS, servicesState } from '../resources/js/host-bridge.js';
 import { ServiceFrames } from '../resources/js/service-frames.js';
-import { serviceItem } from '../resources/js/view-item.js';
+import { instanceItem } from '../resources/js/view-item.js';
+
+// An in-memory common store: the sections ServiceInstances keeps its instances in.
+function memStore() {
+  const state = {}; const subs = new Set();
+  return {
+    loadedOnce: false,
+    section: (n) => state[n] || {},
+    patchSection(n, p) { state[n] = { ...(state[n] || {}), ...p }; for (const f of subs) f(); return true; },
+    subscribe(fn) { subs.add(fn); return () => subs.delete(fn); },
+  };
+}
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const recorder = () => {
@@ -44,7 +55,7 @@ function fakeManager({ hosted = true, services = [{ name: 'grafana', url: 'http:
     pickItem(it) { m.services.open(it); },
   };
   const win = { open: (u) => opened.push(u) };
-  m.services = new ServiceFrames(m, { win, model: stubModel(services, launcher) });
+  m.services = new ServiceFrames(m, { win, model: stubModel(services, launcher), store: memStore(), strip: {} });
   return m;
 }
 
@@ -85,7 +96,9 @@ test('hosted: a service pick posts openService, draws no cover, opens no tab, an
   const msg = h.msgs.find((x) => x.type === 'openService');
   assert.deepEqual(msg, { type: 'openService', name: 'grafana', url: 'http://127.0.0.1:40123/', frameable: false });
   assert.deepEqual(m.opened, [], 'no browser tab');
-  assert.deepEqual(m.visits, ['service:grafana']);
+  assert.equal(m.visits.length, 1);
+  assert.match(m.visits[0], /^svcinst:[0-9a-f]{16}$/);
+  assert.equal(m.services.instances.all()[0].service, 'grafana', 'the app\'s pick is an instance');
   // A window picked in the page: the app's region closes, once.
   assert.equal(m.services.closeHosted(), true);
   assert.equal(m.services.closeHosted(), false);
@@ -105,7 +118,8 @@ test('openService refuses an unknown name, a bad argument, and no launcher', asy
 
 test('not hosted (desktop): the bridge host is ignored; an unframeable service opens a browser tab', async () => {
   const { h, m } = await hostedPage({ hosted: false });
-  m.services.open({ kind: 'service', id: 'service:grafana' });
+  const inst = m.services.instances.create('grafana');
+  m.services.open(instanceItem(inst.id, { name: 'grafana', service: 'grafana' }));
   assert.deepEqual(m.opened, ['http://127.0.0.1:40123/']);
   assert.equal(h.msgs.filter((x) => x.type === 'openService').length, 0);
   assert.equal(m.services.closeHosted(), false);
@@ -133,8 +147,9 @@ test('private service: the app and a browser tab get the open address; the visit
   const { h, m, b } = await hostedPage({ services });
   assert.equal(b.command('openService', { name: 'nb' }), true);
   assert.equal(h.msgs.find((x) => x.type === 'openService').url, open);
-  assert.deepEqual(m.visits, ['service:nb']);
+  assert.equal(m.visits.length, 1);
+  assert.match(m.visits[0], /^svcinst:/);
   const desk = fakeManager({ hosted: false, services });
-  desk.services.open(serviceItem('nb'));
+  desk.services.open(instanceItem(desk.services.instances.create('nb').id, { name: 'nb', service: 'nb' }));
   assert.deepEqual(desk.opened, [open], 'the browser tab signs in');
 });

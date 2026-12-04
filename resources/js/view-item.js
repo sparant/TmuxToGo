@@ -45,7 +45,8 @@ export const KIND = Object.freeze({
   CAPTURE: 'capture',
   MARK: 'mark',
   CLIP: 'clip',
-  SERVICE: 'service',
+  SERVICE: 'service',     // legacy 'service:<name>' entries, read only to migrate (item 292)
+  INSTANCE: 'svcinst',    // an open view of a registered service (item 292)
 });
 
 // Where each kind may be remembered or shown.
@@ -81,6 +82,12 @@ export const VIEW_KINDS = Object.freeze({
   // browser (the list is the server's @wt_services), so it persists.
   [KIND.SERVICE]: Object.freeze({
     prefix: 'service:', glyph: '◍', noun: 'service',
+    persist: true, recents: true, mru: false, expose: false, copyMode: false,
+  }),
+  // A service instance (item 292): id 'svcinst:<id>', minted once (service-instances.js). Shared by
+  // every browser (the instances live in the common state), so it persists.
+  [KIND.INSTANCE]: Object.freeze({
+    prefix: 'svcinst:', glyph: '◍', noun: 'service',
     persist: true, recents: true, mru: true, expose: true, copyMode: false,
   }),
 });
@@ -151,15 +158,22 @@ export function clipItem(bufferId, { text = '' } = {}) {
   };
 }
 
-// A service, by its name in @wt_services.
-export function serviceItem(name, { url = '' } = {}) {
+// A legacy service entry ('service:<name>'): only what a stored blob may still hold.
+export function legacyServiceNameOf(item) {
+  return kindOf(item) === KIND.SERVICE ? item.id.slice(VIEW_KINDS.service.prefix.length) : '';
+}
+
+// A service instance: `bare` its id, `name` its own label, `service` the registered service.
+export function instanceItem(bare, { name = '', service = '' } = {}) {
   return {
-    kind: KIND.SERVICE, id: `${VIEW_KINDS.service.prefix}${name}`, session: '',
-    index: VIEW_KINDS.service.glyph, name: String(name || 'service'), title: String(url || ''),
+    kind: KIND.INSTANCE, id: `${VIEW_KINDS.svcinst.prefix}${bare}`, session: '',
+    index: VIEW_KINDS.svcinst.glyph, name: String(name || service || 'service'),
+    title: service && service !== name ? String(service) : '',
   };
 }
-export function serviceNameOf(item) {
-  return kindOf(item) === KIND.SERVICE ? item.id.slice(VIEW_KINDS.service.prefix.length) : '';
+export function instanceIdOf(item) {
+  const id = item && typeof item.id === 'string' ? item.id : '';
+  return id.startsWith(VIEW_KINDS.svcinst.prefix) ? id.slice(VIEW_KINDS.svcinst.prefix.length) : '';
 }
 
 // The kind's own id inside an item id: the reader's 'cap:N' key is what the copy

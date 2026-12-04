@@ -24,7 +24,7 @@
 // desktop serves), and a tablet-ish 1180×820 with a host panel region (Last used, Pinned grid,
 // Work Queue, Exposé and the sidebar in a region). Data: 6 sessions, 50+ windows with long
 // names (the attached session 13, "claude-editors" 24 — enough to page), 2 captures, a mark,
-// clipboard entries, 3 pinned windows and a pinned service, 2 services from a faked launcher.
+// clipboard entries, 3 pinned windows and a pinned service instance, 2 registered services and 3 instances from a faked launcher.
 //
 // Every run PROVES ITSELF first (selfProof): in a fresh page it injects a deliberate overlap
 // (one sidebar section pulled up over the previous one, and one section's content let out of
@@ -213,8 +213,13 @@ async function seedPage(page) {
     for (const w of l.windows.slice(2, 5)) if (!m.pip.allWindowIds().includes(w.id)) m.pip.addWindow(w.id, { index: w.index, name: w.name, session: l.sessionName });
     await m.services?.model?.refresh?.();
     // …and a pinned service (item 106): a tile drawn from its name and address, beside the windows'.
-    if (m.services?.launcher && !m.pip.allWindowIds().includes('service:grafana-dashboards-staging')) {
-      m.pip.addWindow('service:grafana-dashboards-staging', { index: '◍', name: 'grafana-dashboards-staging', session: '' });
+    // Item 292: the Services section lists live instances above the registered services (long names
+    // too); one is pinned.
+    if (m.services?.launcher && !m.services.instances.all().length) {
+      const a = m.services.instances.create('grafana-dashboards-staging');
+      m.services.instances.create('notebook');
+      m.services.instances.create('notebook', { name: 'Reading list with a rather long instance name to wrap' });
+      if (a) m.pip.addWindow(`svcinst:${a.id}`, { index: '◍', name: a.name, session: '' });
     }
   });
   await settle(page);
@@ -500,7 +505,7 @@ async function desktopSize(browser, vp) {
     const opened = await page.evaluate(async () => {
       const m = window.splitManager;
       await m.services?.model?.refresh?.();
-      m.pickItem({ kind: 'service', id: 'service:grafana-dashboards-staging', session: '', name: 'grafana-dashboards-staging' });
+      m.pickItem(m.services.items().find((e) => /grafana/.test(e.name)));
       return !!m.focusedUnit.region.querySelector('.service-cover .svc-addr');
     });
     if (await waitOr(page, `${tag}: a service tab opens with its address bar`, () => !!window.splitManager.focusedUnit.region.querySelector('.service-cover .svc-addr'))) {
@@ -519,7 +524,7 @@ async function desktopSize(browser, vp) {
       await page.screenshot({ path: `${SHOTS}/desktop-layout-${tag}-service-bar.png` });
     }
     void opened;
-    await page.evaluate(() => { const u = window.splitManager.focusedUnit; window.splitManager.services.close(u); });
+    await page.evaluate(() => { const u = window.splitManager.focusedUnit; window.splitManager.services.hide(u); });
     await page.evaluate(() => window.splitManager.splitAdd());
     await waitOr(page, `${tag}: a split adds a second region`, () => document.querySelectorAll('.split-root .region').length >= 2);
     // The new region is focused and has its own socket: wait for every view's first layout

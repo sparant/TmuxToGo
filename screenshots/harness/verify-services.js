@@ -118,8 +118,15 @@ const ping = (port) => new Promise((resolve) => {
   const group = () => ev(() => {
     const sb = document.querySelector('webtmux-sidebar');
     const g = sb?.shadowRoot?.querySelector('.services-group');
-    return g ? [...g.querySelectorAll('.svc-row[data-service]')].map((r) => r.dataset.service) : null;
+    return g ? [...g.querySelectorAll('.svc-row[data-service]:not(.svc-inst-row)')].map((r) => r.dataset.service) : null;
   });
+  // Item 292 step 2: the live instances listed above the registered services, in order.
+  const instRows = () => ev(() => {
+    const g = document.querySelector('webtmux-sidebar')?.shadowRoot?.querySelector('.services-group');
+    return g ? [...g.querySelectorAll('.svc-inst-row')].map((r) => ({ id: r.dataset.instance, service: r.dataset.service,
+      name: (r.querySelector('.svc-pick')?.textContent || '').replace(/\s+/g, ' ').trim(), active: r.classList.contains('active') })) : null;
+  });
+  const instIds = (name) => ev((n) => window.webtmux.manager.services.instances.byService(n).map((i) => i.id), name);
   const sbClick = (sel) => ev(async (sel) => {
     const sb = document.querySelector('webtmux-sidebar');
     await sb.updateComplete;
@@ -168,7 +175,7 @@ const ping = (port) => new Promise((resolve) => {
   check('no launcher: no service in the Exposé or on the last-used walk',
     await ev(() => {
       const m = window.webtmux.manager;
-      return !m.exposeItems().some((e) => e.item.kind === 'service') && !m.mruWalkOrder().order.some((e) => e.kind === 'service');
+      return !m.exposeItems().some((e) => /^(service|svcinst)$/.test(e.item.kind)) && !m.mruWalkOrder().order.some((e) => /^(service|svcinst)$/.test(e.kind));
     }));
 
   // ---- 2. a launcher answers -----------------------------------------------------------
@@ -188,6 +195,12 @@ const ping = (port) => new Promise((resolve) => {
   await ev(() => window.webtmux.manager.services.model.refresh());
   await waitFor(async () => JSON.stringify(await group()) === '["nb"]', 4000);
   check('…and the new service is listed', JSON.stringify(await group()) === '["nb"]', JSON.stringify(await group()));
+  // Item 292: the stored service:nb entry (kept while no launcher answered) becomes one instance of nb.
+  const migrated = await waitFor(async () => (await instIds('nb')).length === 1, 5000);
+  check('292: a stored service:nb recents entry became one instance of nb at first start with a launcher', migrated !== null
+    && await ev(() => { const m = window.webtmux.manager; const i = m.services.instances.all()[0];
+      return m.recentItems.some((e) => e.id === `svcinst:${i.id}` && e.kind === 'svcinst') && !m.recentItems.some((e) => e.id === 'service:nb'); }));
+  await ev(() => window.webtmux.manager.services.closeInstancesOf('nb'));
 
   await sbClick('.svc-add');
   await sbFill({ '.svc-in-name': 'web', '.svc-in-port': '18183', '.svc-in-path': 'app' });
@@ -271,7 +284,7 @@ const ping = (port) => new Promise((resolve) => {
   check('the group lists what the launcher reports', JSON.stringify(await group()) === '["nb","web"]', JSON.stringify(await group()));
 
   // ---- 4. a frameable service: iframe over the focused pane, a visit ----------------------
-  await sbClick('.svc-row[data-service="nb"] .svc-pick');
+  await sbClick('.svc-row[data-service="nb"]:not(.svc-inst-row) .svc-pick');
   const cov = await waitFor(() => ev(() => !!window.webtmux.manager.focusedUnit.region.querySelector('.service-cover iframe')), 4000);
   check('a frameable service opens as an iframe over the focused pane', cov !== null);
   const src = await ev(() => window.webtmux.manager.focusedUnit.region.querySelector('.service-cover iframe')?.src);
@@ -382,25 +395,29 @@ const ping = (port) => new Promise((resolve) => {
   }
   await page.emulateMedia({ colorScheme: null });
 
-  check('it is a visit: a recents tab', await ev(() => window.webtmux.manager.toolbar.recent.some((t) => t.id === 'service:nb' && t.kind === 'service')));
-  check('…the focused item is the service', await ev(() => window.webtmux.manager.focusedItem()?.id === 'service:nb'));
+  const NB = `svcinst:${(await instIds('nb'))[0]}`;
+  check('Open made one instance, listed above the registered services', (await instIds('nb')).length === 1 && JSON.stringify((await instRows()).map((r) => r.service)) === '["nb"]'
+    && await ev(() => { const g = document.querySelector('webtmux-sidebar').shadowRoot.querySelector('.services-group');
+      return g.querySelector('.svc-inst-row').compareDocumentPosition(g.querySelector('.svc-row:not(.svc-inst-row)')) & Node.DOCUMENT_POSITION_FOLLOWING; }));
+  check('it is a visit: a recents tab', await ev((id) => window.webtmux.manager.toolbar.recent.some((t) => t.id === id && t.kind === 'svcinst'), NB));
+  check('…the focused item is the instance', await ev((id) => window.webtmux.manager.focusedItem()?.id === id, NB));
   // Item 290: one active item — with a service focused only its tab is active, not the window under it.
-  check('…only the service tab is active (no window tab)', await waitFor(() => ev(() => {
+  check('…only the service tab is active (no window tab)', await waitFor(() => ev((id) => {
     const m = window.webtmux.manager; m._refreshToolbar();
     const act = m.toolbar.recent.filter((t) => t.active).map((t) => t.id);
-    return act.length === 1 && act[0] === 'service:nb';
-  }), 3000) !== null);
-  check('…an Exposé tile', await ev(() => window.webtmux.manager.exposeItems().some((e) => e.item.id === 'service:nb' && e.lines.join(' ').includes('127.0.0.1:18181'))));
-  check('…a stop on the last-used walk', await ev(() => window.webtmux.manager.mruWalkOrder().order.some((e) => e.id === 'service:nb')));
-  check('…and in Last used', await ev(() => window.webtmux.manager.lastUsedWindows().some((e) => e.id === 'service:nb' && e.kind === 'service')));
-  const stored = await waitFor(() => /service:nb/.test(tmux('show-options', '-g')), 5000);
-  check('the recents tab is stored as its item ref (service:nb) in the shared state', stored !== null);
+    return act.length === 1 && act[0] === id;
+  }, NB), 3000) !== null);
+  check('…an Exposé tile', await ev((id) => window.webtmux.manager.exposeItems().some((e) => e.item.id === id && e.lines.join(' ').includes('127.0.0.1:18181')), NB));
+  check('…a stop on the last-used walk', await ev((id) => window.webtmux.manager.mruWalkOrder().order.some((e) => e.id === id), NB));
+  check('…and in Last used', await ev((id) => window.webtmux.manager.lastUsedWindows().some((e) => e.id === id && e.kind === 'svcinst'), NB));
+  const stored = await waitFor(() => tmux('show-options', '-g').includes(NB), 5000);
+  check('the recents tab is stored as its item ref (svcinst:<id>) in the shared state', stored !== null);
 
   // ---- 5. × keeps the service; a window picked there closes the tab ------------------------
   await ev(() => window.webtmux.manager.focusedUnit.region.querySelector('.service-cover .svc-close').click());
   check('× closes the service tab', await ev(() => !window.webtmux.manager.focusedUnit.region.querySelector('.service-cover')));
   check('…and the service keeps running', await ping(18181));
-  await ev(() => window.webtmux.manager.pickItem({ kind: 'service', id: 'service:nb', session: '', name: 'nb' }));
+  await ev(() => window.webtmux.manager.services.openNew('nb'));
   await waitFor(() => ev(() => !!window.webtmux.manager.focusedUnit.region.querySelector('.service-cover')), 3000);
   await ev(() => {
     const m = window.webtmux.manager;
@@ -408,30 +425,30 @@ const ping = (port) => new Promise((resolve) => {
     const other = (u.layout.windows || []).find((w) => w.id !== u.layout.activeWindowId) || u.layout.windows[0];
     m.goToWindowIn(u, other.id, m.logicalSession(u));
   });
-  check('a window picked in that pane hides the service (it stays open, item 292)', await waitFor(() => ev(() => !window.webtmux.manager.focusedUnit.region.querySelector('.service-cover[data-service="nb"]')?.dataset.shown?.startsWith('1') && !!window.webtmux.manager.focusedUnit.region.querySelector('.service-cover[data-service="nb"]')), 3000) !== null);
-  await ev(() => window.webtmux.manager.services.closeService('nb'));
+  check('a window picked in that pane hides the service (it stays open, item 292)', await waitFor(() => ev(() => !window.webtmux.manager.focusedUnit.region.querySelector('.service-cover[data-service-name="nb"]')?.dataset.shown?.startsWith('1') && !!window.webtmux.manager.focusedUnit.region.querySelector('.service-cover[data-service-name="nb"]')), 3000) !== null);
+  await ev(() => window.webtmux.manager.services.closeInstancesOf('nb'));
 
   // ---- 5b. item 292: an opened service stays resident until closed ---------------------------
   tmux('set-option', '-g', '@wt_services', JSON.stringify([...JSON.parse(option() || '[]'), { name: 'nc', port: 18183 }]));
   await ev(() => window.webtmux.manager.services.model.refresh());
   await waitFor(() => ev(() => !!window.webtmux.manager.services.model.byName('nc')), 4000);
-  const pick = (n) => ev((n) => window.webtmux.manager.pickItem({ kind: 'service', id: `service:${n}`, session: '', name: n }), n);
-  const shownCover = (n) => ev((n) => { const c = window.webtmux.manager.focusedUnit.region.querySelector(`.service-cover[data-service="${n}"]`); return !!c && c.dataset.shown !== '0'; }, n);
-  const barOf = (n) => ev((n) => { const c = window.webtmux.manager.focusedUnit.region.querySelector(`.service-cover[data-service="${n}"]`);
+  const pick = (n) => ev((n) => { const m = window.webtmux.manager; m.pickItem(m.services.ensureItem(n)); }, n);
+  const shownCover = (n) => ev((n) => { const c = window.webtmux.manager.focusedUnit.region.querySelector(`.service-cover[data-service-name="${n}"]`); return !!c && c.dataset.shown !== '0'; }, n);
+  const barOf = (n) => ev((n) => { const c = window.webtmux.manager.focusedUnit.region.querySelector(`.service-cover[data-service-name="${n}"]`);
     return c && { addr: c.querySelector('.svc-addr').value, back: !c.querySelector('.svc-back').disabled }; }, n);
   const pathOf = (port) => { const f = page.frames().find((x) => x.url().startsWith(`http://127.0.0.1:${port}`)); return f ? new globalThis.URL(f.url()).pathname : null; };
   await pick('nb');
   await waitFor(async () => (await barOf('nb'))?.addr === '/', 5000);
-  await ev(() => { const f = window.webtmux.manager.focusedUnit.region.querySelector('.service-cover[data-service="nb"] iframe');
+  await ev(() => { const f = window.webtmux.manager.focusedUnit.region.querySelector('.service-cover[data-service-name="nb"] iframe');
     f.__mark = 'first'; f.__loads = 0; f.addEventListener('load', () => { f.__loads++; }); });
   await page.frames().find((f) => f.url().startsWith('http://127.0.0.1:18181')).evaluate(() => { location.href = '/res/two.html'; });
   check('292: navigating inside the service moves the bar', await waitFor(async () => (await barOf('nb'))?.addr === '/res/two.html', 5000) !== null, JSON.stringify(await barOf('nb')));
-  const snap = () => ev(() => { const f = window.webtmux.manager.focusedUnit.region.querySelector('.service-cover[data-service="nb"] iframe'); return { mark: f.__mark, loads: f.__loads, src: f.getAttribute('src') }; });
+  const snap = () => ev(() => { const f = window.webtmux.manager.focusedUnit.region.querySelector('.service-cover[data-service-name="nb"] iframe'); return { mark: f.__mark, loads: f.__loads, src: f.getAttribute('src') }; });
   const before292 = await snap();
   await pick('nc');
   await waitFor(async () => (await barOf('nc'))?.addr === '/', 5000);
   check('292: picking another service shows it', await shownCover('nc'));
-  const hid = await ev(() => { const c = window.webtmux.manager.focusedUnit.region.querySelector('.service-cover[data-service="nb"]');
+  const hid = await ev(() => { const c = window.webtmux.manager.focusedUnit.region.querySelector('.service-cover[data-service-name="nb"]');
     return c && { vis: getComputedStyle(c).visibility, pe: getComputedStyle(c).pointerEvents, inert: c.inert, aria: c.getAttribute('aria-hidden'), shown: c.dataset.shown }; });
   check('292: …and the first stays open, hidden (invisible, no pointer, inert, out of the accessibility tree)', hid && hid.vis === 'hidden' && hid.pe === 'none' && hid.inert === true && hid.aria === 'true', JSON.stringify(hid));
   await ev(() => {
@@ -440,7 +457,7 @@ const ping = (port) => new Promise((resolve) => {
     m.goToWindowIn(u, other.id, m.logicalSession(u));
   });
   await waitFor(async () => !(await shownCover('nc')), 3000);
-  check('292: picking a tmux window hides the second too, both stay open', !(await shownCover('nb')) && !(await shownCover('nc')) && await ev(() => !!document.querySelector('.service-cover[data-service="nb"]') && !!document.querySelector('.service-cover[data-service="nc"]')));
+  check('292: picking a tmux window hides the second too, both stay open', !(await shownCover('nb')) && !(await shownCover('nc')) && await ev(() => !!document.querySelector('.service-cover[data-service-name="nb"]') && !!document.querySelector('.service-cover[data-service-name="nc"]')));
   await pick('nb');
   await waitFor(() => shownCover('nb'), 3000);
   await sleep(1200);
@@ -449,29 +466,142 @@ const ping = (port) => new Promise((resolve) => {
   check('292: …no reload (no new load event, src unchanged)', after292.loads === before292.loads && after292.src === before292.src, JSON.stringify({ before292, after292 }));
   check('292: …at the same address (frame and bar)', (await pathOf(18181)) === '/res/two.html' && (await barOf('nb'))?.addr === '/res/two.html', `${await pathOf(18181)} ${JSON.stringify(await barOf('nb'))}`);
   check('292: …and ◀ is still there', (await barOf('nb'))?.back === true);
-  await ev(() => window.webtmux.manager.focusedUnit.region.querySelector('.service-cover[data-service="nb"] .svc-back').click());
+  await ev(() => window.webtmux.manager.focusedUnit.region.querySelector('.service-cover[data-service-name="nb"] .svc-back').click());
   check('292: ◀ returns to the first page', await waitFor(async () => (await pathOf(18181)) === '/' && (await barOf('nb'))?.addr === '/', 5000) !== null, `${await pathOf(18181)} ${JSON.stringify(await barOf('nb'))}`);
-  await ev(() => window.webtmux.manager.focusedUnit.region.querySelector('.service-cover[data-service="nb"] .svc-close').click());
-  check('292: × removes the frame', await ev(() => !document.querySelector('.service-cover[data-service="nb"]')));
+  await ev(() => window.webtmux.manager.focusedUnit.region.querySelector('.service-cover[data-service-name="nb"] .svc-close').click());
+  check('292: × removes the frame', await ev(() => !document.querySelector('.service-cover[data-service-name="nb"]')));
   await pick('nb');
   await waitFor(() => shownCover('nb'), 3000);
   await waitFor(async () => (await barOf('nb'))?.addr === '/', 5000);
-  const reopened = await ev(() => { const f = window.webtmux.manager.focusedUnit.region.querySelector('.service-cover[data-service="nb"] iframe'); return { mark: f.__mark || null }; });
+  const reopened = await ev(() => { const f = window.webtmux.manager.focusedUnit.region.querySelector('.service-cover[data-service-name="nb"] iframe'); return { mark: f.__mark || null }; });
   check('292: reopening after × starts fresh at the root with no history', reopened.mark === null && (await pathOf(18181)) === '/' && (await barOf('nb'))?.back === false, JSON.stringify({ reopened, back: await barOf('nb') }));
-  await ev(() => { window.webtmux.manager.services.closeService('nb'); });
+  await ev(() => { window.webtmux.manager.services.closeInstancesOf('nb'); });
   tmux('set-option', '-g', '@wt_services', JSON.stringify(JSON.parse(option()).filter((x) => x.name !== 'nc')));
   await ev(() => window.webtmux.manager.services.model.refresh());
-  check('292: a service removed from the configuration closes its frame', await waitFor(() => ev(() => !document.querySelector('.service-cover[data-service="nc"]') && !window.webtmux.manager.services.residents.has('nc')), 4000) !== null);
+  check('292: a service removed from the configuration closes its frame', await waitFor(() => ev(() => !document.querySelector('.service-cover[data-service-name="nc"]') && window.webtmux.manager.services.instances.byService('nc').length === 0), 4000) !== null);
+
+  // ---- 5c. item 292 step 2: instances ------------------------------------------------------------
+  await ev(() => window.webtmux.manager.services.closeInstancesOf('nb'));
+  const regOpen = (n) => sbClick(`.svc-row[data-service="${n}"]:not(.svc-inst-row) .svc-pick`);
+  const coverOf = (id) => `.service-cover[data-service="${id}"]`;
+  const frameOf = async (id) => { const h = await page.$(coverOf(id) + ' iframe'); return h ? h.contentFrame() : null; };
+  const pathIn = async (id) => { const f = await frameOf(id); return f ? new globalThis.URL(f.url()).pathname : null; };
+  const barAddr = (id) => ev((sel) => document.querySelector(sel + ' .svc-addr')?.value ?? null, coverOf(id));
+  await regOpen('nb');
+  await waitFor(async () => (await instIds('nb')).length === 1, 4000);
+  await regOpen('nb');
+  await waitFor(async () => (await instIds('nb')).length === 2, 4000);
+  const [A1, A2] = await instIds('nb');
+  const rows0 = await instRows();
+  check('292b: opening the same service twice lists two instances above the registered services', rows0.length === 2 && rows0.every((r) => r.service === 'nb')
+    && rows0.map((r) => r.name).join('|') === 'nb|nb 2', JSON.stringify(rows0));
+  check('292b: …and the registered row stays (never highlighted, no pin)', await ev(() => {
+    const r = document.querySelector('webtmux-sidebar').shadowRoot.querySelector('.svc-row[data-service="nb"]:not(.svc-inst-row)');
+    return !!r && !r.classList.contains('active') && !r.querySelector('.svc-pin');
+  }));
+  check('292b: the second instance is the one shown and highlighted', (await instRows()).find((r) => r.active)?.id === A2
+    && await ev((id) => window.webtmux.manager.focusedItem()?.id === `svcinst:${id}`, A2));
+  await waitFor(async () => (await pathIn(A2)) === '/' && (await pathIn(A1)) === '/', 5000);
+  // Navigate the second; the first keeps its address.
+  await (await frameOf(A2)).evaluate(() => { location.href = '/inst/two.html'; });
+  check('292b: navigating one instance moves its own address', await waitFor(async () => (await barAddr(A2)) === '/inst/two.html', 5000) !== null, String(await barAddr(A2)));
+  check('292b: …the other keeps its address (frame and bar)', (await pathIn(A1)) === '/' && (await barAddr(A1)) === '/', `${await pathIn(A1)} ${await barAddr(A1)}`);
+  check('292b: …and the instance\'s saved path follows', await ev((id) => window.webtmux.manager.services.instances.get(id).path, A2) === '/inst/two.html');
+  // Rename one (this instance only).
+  await ev(async (id) => { const sb = document.querySelector('webtmux-sidebar'); const b = sb.shadowRoot.querySelector(`.svc-inst-row[data-instance="${id}"] .svc-pick`);
+    b.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); await sb.updateComplete; }, A2);
+  await waitFor(() => ev(() => !!document.querySelector('webtmux-sidebar').shadowRoot.querySelector('.svc-rename')), 3000);
+  await page.locator('webtmux-sidebar .svc-rename').fill('Reading list');
+  await page.keyboard.press('Enter');
+  await waitFor(async () => (await instRows()).some((r) => /Reading list/.test(r.name)), 3000);
+  const rows1 = await instRows();
+  check('292b: rename changes only that instance (double-click, type, Enter)', rows1.find((r) => r.id === A2)?.name.startsWith('◍ Reading list') && rows1.find((r) => r.id === A1)?.name === '◍ nb', JSON.stringify(rows1));
+  check('292b: …its bar and recents tab carry the new name', await waitFor(() => ev((id) => {
+    const m = window.webtmux.manager; const c = document.querySelector(`.service-cover[data-service="${id}"] .svc-name`);
+    return /Reading list/.test(c?.textContent || '') && m.recentItems.some((e) => e.id === `svcinst:${id}` && e.name === 'Reading list'); }, A2), 3000) !== null);
+  // Escape cancels a rename.
+  await ev(async (id) => { const sb = document.querySelector('webtmux-sidebar'); sb.shadowRoot.querySelector(`.svc-inst-row[data-instance="${id}"] .svc-pick`)
+    .dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); await sb.updateComplete; }, A1);
+  await waitFor(() => ev(() => !!document.querySelector('webtmux-sidebar').shadowRoot.querySelector('.svc-rename')), 3000);
+  await page.locator('webtmux-sidebar .svc-rename').fill('zzz');
+  await page.keyboard.press('Escape');
+  await sleep(200);
+  check('292b: Escape cancels a rename', (await instRows()).find((r) => r.id === A1)?.name === '◍ nb');
+  // Reorder: drag the second above the first.
+  const rowSel = (id) => `webtmux-sidebar .svc-inst-row[data-instance="${id}"]`;
+  await page.locator(rowSel(A2)).dragTo(page.locator(rowSel(A1)), { targetPosition: { x: 20, y: 2 } });
+  const reordered = await waitFor(async () => (await instRows()).map((r) => r.id).join() === [A2, A1].join(), 3000);
+  check('292b: dragging a row reorders the instances', reordered !== null, JSON.stringify((await instRows()).map((r) => r.id)));
+  check('292b: …the order is the saved one', await ev(() => window.webtmux.manager.services.instances.all().map((i) => i.id).join()) === [A2, A1].join());
+  // Pick from recents highlights the right instance row.
+  await ev(() => { const m = window.webtmux.manager; const u = m.focusedUnit; const other = (u.layout.windows || []).find((w) => w.id !== u.layout.activeWindowId) || u.layout.windows[0];
+    m.goToWindowIn(u, other.id, m.logicalSession(u)); });
+  await waitFor(async () => !(await instRows()).some((r) => r.active), 3000);
+  await ev((id) => { const m = window.webtmux.manager; m.pickItem(m.recentItems.find((e) => e.id === `svcinst:${id}`)); }, A1);
+  await waitFor(async () => (await instRows()).find((r) => r.active)?.id === A1, 3000);
+  const rows2 = await instRows();
+  check('292b: a pick from recents shows that instance and highlights its row only', rows2.filter((r) => r.active).map((r) => r.id).join() === A1
+    && await ev((id) => { const c = document.querySelector(`.service-cover[data-service="${id}"]`); return !!c && c.dataset.shown === '1'; }, A1)
+    && await ev((id) => document.querySelector(`.service-cover[data-service="${id}"]`).dataset.shown === '0', A2), JSON.stringify(rows2));
+  check('292b: …the tab strip has one active tab, that instance\'s', await ev((id) => { const m = window.webtmux.manager; m._refreshToolbar();
+    const a = m.toolbar.recent.filter((t) => t.active).map((t) => t.id); return a.length === 1 && a[0] === `svcinst:${id}`; }, A1));
+  // Two instances hold the same service but are two items everywhere: Exposé and the walk.
+  check('292b: both instances are Exposé tiles and stops on the walk, the registered service neither', await ev(([a, b]) => {
+    const m = window.webtmux.manager; const ex = m.exposeItems().map((e) => e.item.id); const walk = m.mruWalkOrder().order.map((e) => e.id);
+    return [a, b].every((i) => ex.includes(`svcinst:${i}`) && walk.includes(`svcinst:${i}`)) && !ex.includes('service:nb') && !walk.includes('service:nb'); }, [A1, A2]));
+  // Navigate the first, then reload: both come back at their paths, in order, with their names.
+  await (await frameOf(A1)).evaluate(() => { location.href = '/inst/one.html'; });
+  await waitFor(async () => (await barAddr(A1)) === '/inst/one.html', 5000);
+  await waitFor(() => ev((ids) => { const i = window.webtmux.manager.services.instances; return ids[0] && i.get(ids[0]).path === '/inst/one.html'; }, [A1]), 4000);
+  await waitFor(() => tmux('show-options', '-g').includes('/inst/one.html'), 6000);
+  await sleep(600);
+  await page.reload();
+  await page.waitForFunction(() => window.webtmux?.manager?.units?.[0]?.isConnected?.(), null, { timeout: 20000 });
+  await ev(() => window.webtmux.manager.services.model.refresh());
+  await openSidebar();
+  const back = await waitFor(async () => (await instRows())?.length === 2, 8000);
+  const rows3 = await instRows();
+  check('292b: a reload brings both instances back, in order, with their names', back !== null && rows3.map((r) => r.id).join() === [A2, A1].join()
+    && rows3[0].name.includes('Reading list'), JSON.stringify(rows3));
+  await ev((id) => { const m = window.webtmux.manager; m.pickItem(m.services.items().find((e) => e.id === `svcinst:${id}`)); }, A1);
+  const p1 = await waitFor(async () => (await pathIn(A1)) === '/inst/one.html', 6000);
+  await ev((id) => { const m = window.webtmux.manager; m.pickItem(m.services.items().find((e) => e.id === `svcinst:${id}`)); }, A2);
+  const p2r = await waitFor(async () => (await pathIn(A2)) === '/inst/two.html', 6000);
+  check('292b: …each frame is re-created at its saved path', p1 !== null && p2r !== null, `${await pathIn(A1)} ${await pathIn(A2)}`);
+  // × closes one instance only.
+  await sbClick(`.svc-inst-row[data-instance="${A1}"] .svc-close`);
+  await waitFor(async () => (await instRows()).length === 1, 3000);
+  check('292b: × on an instance row closes that instance only; the other stays, its frame untouched',
+    (await instRows()).map((r) => r.id).join() === A2 && !(await page.$(coverOf(A1))) && !!(await page.$(coverOf(A2))) && (await pathIn(A2)) === '/inst/two.html');
+  check('292b: …the service keeps running and stays registered', await ping(18181) && JSON.stringify(await group()) === '["nb","web"]');
+  check('292b: …its recents tab went with it', await ev((id) => !window.webtmux.manager.recentItems.some((e) => e.id === `svcinst:${id}`), A1));
+  await ev(() => window.webtmux.manager.services.closeInstancesOf('nb'));
+  // Deleting a registered service closes its instances, after a question when any are open.
+  tmux('set-option', '-g', '@wt_services', JSON.stringify([...JSON.parse(option() || '[]'), { name: 'nc', port: 18183 }]));
+  await ev(() => window.webtmux.manager.services.model.refresh());
+  await waitFor(() => ev(() => !!window.webtmux.manager.services.model.byName('nc')), 4000);
+  await waitFor(async () => (await group())?.includes('nc'), 4000);
+  await regOpen('nc');
+  await waitFor(async () => (await instIds('nc')).length === 1, 4000);
+  await sbClick('.svc-row[data-service="nc"]:not(.svc-inst-row) .svc-remove');
+  const asked = await waitFor(() => ev(() => document.querySelector('webtmux-sidebar').shadowRoot.querySelector('.wt-confirm.show')), 3000);
+  check('292b: removing a service with an open instance asks first, nothing removed yet', asked !== null && /open view/.test(await ev(() => document.querySelector('webtmux-sidebar').shadowRoot.querySelector('.wt-confirm').textContent))
+    && /"nc"/.test(option()) && (await instIds('nc')).length === 1);
+  await ev(() => { [...document.querySelector('webtmux-sidebar').shadowRoot.querySelectorAll('.wt-confirm button')].find((b) => /Remove/.test(b.textContent))?.click(); });
+  const gone = await waitFor(() => !/"nc"/.test(option()), 5000);
+  await ev(() => window.webtmux.manager.services.model.refresh());
+  check('292b: confirming removes the service and closes its instance', gone !== null && await waitFor(async () => (await instIds('nc')).length === 0 && (await instRows()).length === 0, 4000) !== null);
+  await ev(() => window.webtmux.manager.services.closeInstancesOf('nb'));
 
   // ---- 6. not frameable: a new browser tab ---------------------------------------------------
   await ev(() => { window.__opened.length = 0; });
-  await sbClick('.svc-row[data-service="web"] .svc-pick');
+  await sbClick('.svc-row[data-service="web"]:not(.svc-inst-row) .svc-pick');
   await sleep(300);
   const opened = await ev(() => window.__opened.slice());
   check('a service that cannot be framed opens in a new browser tab', opened.length === 1 && opened[0].u === 'http://127.0.0.1:18182/' && opened[0].t === '_blank',
     JSON.stringify(opened) + ' ' + JSON.stringify(await ev(() => window.webtmux.manager.services.model.services)) + ' ' + option());
   check('…with no iframe', await ev(() => !document.querySelector('.service-cover')));
-  check('…and it is a visit too (recents tab)', await ev(() => window.webtmux.manager.toolbar.recent.some((t) => t.id === 'service:web')));
+  check('…and it makes no instance (nothing to hold) and no recents tab', await ev(() => window.webtmux.manager.services.instances.byService('web').length === 0 && !window.webtmux.manager.toolbar.recent.some((t) => t.title === 'web' || t.name === 'web')));
 
   // ---- 7. Pinned ---------------------------------------------------------------------------
   const pipTile = (id) => ev((id) => {
@@ -479,26 +609,29 @@ const ping = (port) => new Promise((resolve) => {
     return t ? { name: t.querySelector('.plabel .name')?.textContent || '', svc: t.classList.contains('svc'),
       text: [...t.querySelectorAll('.xterm-rows > div')].map((r) => r.textContent).join('\n') } : null;
   }, id);
-  await sbClick('.svc-row[data-service="nb"] .svc-pin');
-  check('a service row\'s pin pins it', await waitFor(() => ev(() => window.webtmux.manager.pip.hasWindow('service:nb')), 3000) !== null);
+  await ev(() => window.webtmux.manager.services.openNew('nb'));
+  const BARE = (await instIds('nb'))[0];
+  const NB7 = `svcinst:${BARE}`;
+  await sbClick(`.svc-inst-row[data-instance="${BARE}"] .svc-pin`);
+  check('a service row\'s pin pins it', await waitFor(() => ev((id) => window.webtmux.manager.pip.hasWindow(id), NB7), 3000) !== null);
   check('…the row\'s pin shows it is pinned', await waitFor(() => ev(() => document.querySelector('webtmux-sidebar').shadowRoot
-    .querySelector('.svc-row[data-service="nb"] .svc-pin')?.getAttribute('aria-pressed') === 'true'), 3000) !== null);
+    .querySelector(`.svc-inst-row[data-instance="${BARE}"] .svc-pin`)?.getAttribute('aria-pressed') === 'true'), 3000) !== null);
   await ev(() => { const p = window.webtmux.manager.pip; if (p.hidden) p.setHidden(false); });
-  const tileOk = await waitFor(async () => { const t = await pipTile('service:nb'); return t && t.svc && t.name.includes('nb') && t.text.includes('127.0.0.1:18181'); }, 4000);
-  check('…a tile in the pinned bar with its name and address', tileOk !== null, JSON.stringify(await pipTile('service:nb')));
-  check('…stored as its item ref in the shared pinned set', await waitFor(() => pipWins().includes('service:nb'), 4000) !== null, JSON.stringify(pipWins()));
+  const tileOk = await waitFor(async () => { const t = await pipTile(NB7); return t && t.svc && t.name.includes('nb') && t.text.includes('127.0.0.1:18181'); }, 4000);
+  check('…a tile in the pinned bar with its name and address', tileOk !== null, JSON.stringify(await pipTile(NB7)));
+  check('…stored as its item ref in the shared pinned set', await waitFor(() => pipWins().includes(NB7), 4000) !== null, JSON.stringify(pipWins()));
   check('…and not asked of the capture cache (a service has no screen)',
-    await ev(() => !window.webtmux.manager.captureCache.get?.('service:nb')));
-  await ev(() => window.webtmux.manager.pip._activate('service:nb'));
+    await ev((id) => !window.webtmux.manager.captureCache.get?.(id), NB7));
+  await ev((id) => window.webtmux.manager.pip._activate(id), NB7);
   check('a tap on the pinned tile shows the service (iframe over the focused pane)',
-    await waitFor(() => ev(() => window.webtmux.manager.focusedUnit.region.querySelector('.service-cover')?.dataset.service === 'nb'), 3000) !== null);
+    await waitFor(() => ev(() => window.webtmux.manager.focusedUnit.region.querySelector('.service-cover')?.dataset.service === BARE), 3000) !== null);
   check('…and the pin button says the shown service is pinned', await ev(() => window.webtmux.manager.toolbar.previewHasFocused === true));
   await ev(() => window.webtmux.manager.toggleFocusedInPreview());
-  check('⌃⌥I over the shown service unpins it', await waitFor(() => ev(() => !window.webtmux.manager.pip.hasWindow('service:nb')), 3000) !== null);
-  check('…and it leaves the shared pinned set', await waitFor(() => !pipWins().includes('service:nb'), 4000) !== null, JSON.stringify(pipWins()));
+  check('⌃⌥I over the shown service unpins it', await waitFor(() => ev((id) => !window.webtmux.manager.pip.hasWindow(id), NB7), 3000) !== null);
+  check('…and it leaves the shared pinned set', await waitFor(() => !pipWins().includes(NB7), 4000) !== null, JSON.stringify(pipWins()));
   await ev(() => window.webtmux.manager.toggleFocusedInPreview());
-  check('⌃⌥I over the shown service pins it again', await waitFor(() => ev(() => window.webtmux.manager.pip.hasWindow('service:nb')), 3000) !== null);
-  await ev(() => window.webtmux.manager.focusedUnit.region.querySelector('.service-cover .svc-close').click());
+  check('⌃⌥I over the shown service pins it again', await waitFor(() => ev((id) => window.webtmux.manager.pip.hasWindow(id), NB7), 3000) !== null);
+  await ev(() => window.webtmux.manager.services.hide(window.webtmux.manager.focusedUnit));
 
   // ---- 8. the launcher goes away -------------------------------------------------------------
   launcher.on = false;
@@ -507,24 +640,25 @@ const ping = (port) => new Promise((resolve) => {
   await sleep(200);
   check('launcher gone: the Services group hides', (await group()) === null);
   check('launcher gone: service tabs hide, entries kept for its return',
-    await ev(() => {
+    await ev((id) => {
       const m = window.webtmux.manager;
-      return !m.toolbar.recent.some((t) => t.kind === 'service') && m.recentItems.some((e) => e.id === 'service:nb');
-    }));
+      return !m.toolbar.recent.some((t) => t.kind === 'svcinst') && m.recentItems.some((e) => e.id === id);
+    }, NB7));
   check('launcher gone: no service tiles or stops',
-    await ev(() => !window.webtmux.manager.exposeItems().some((e) => e.item.kind === 'service')
-      && !window.webtmux.manager.mruWalkOrder().order.some((e) => e.kind === 'service')));
-  check('launcher gone: the pinned service\'s tile goes', await waitFor(async () => !(await pipTile('service:nb'))
-    && !(await ev(() => window.webtmux.manager.pip.hasWindow('service:nb'))), 3000) !== null);
+    await ev(() => !window.webtmux.manager.exposeItems().some((e) => /^(service|svcinst)$/.test(e.item.kind))
+      && !window.webtmux.manager.mruWalkOrder().order.some((e) => /^(service|svcinst)$/.test(e.kind))));
+  check('launcher gone: the pinned service\'s tile goes', await waitFor(async () => !(await pipTile(NB7))
+    && !(await ev((id) => window.webtmux.manager.pip.hasWindow(id), NB7)), 3000) !== null);
   // Any pin edit now writes the set again: the service entry must ride along untouched.
   await ev(() => { const m = window.webtmux.manager; m.pip.addWindow(m.focusedUnit.layout.activeWindowId, {}); });
   await sleep(1200);
-  check('…its stored entry is kept for the launcher\'s return (carried through a pin edit)', pipWins().includes('service:nb'), JSON.stringify(pipWins()));
+  check('…its stored entry is kept for the launcher\'s return (carried through a pin edit)', pipWins().includes(NB7), JSON.stringify(pipWins()));
   launcher.on = true;
   await ev(() => window.webtmux.manager.services.model.refresh());
+  check('launcher back: the instance is still listed (it was never closed)', (await instIds('nb')).length === 1);
   check('launcher back: the pinned service\'s tile returns',
-    await waitFor(async () => { const t = await pipTile('service:nb'); return t && t.text.includes('127.0.0.1:18181'); }, 4000) !== null);
-  await ev(() => { const m = window.webtmux.manager; for (const id of [...m.pip.allWindowIds()]) m.pip.removeWindow(id); });
+    await waitFor(async () => { const t = await pipTile(NB7); return t && t.text.includes('127.0.0.1:18181'); }, 4000) !== null);
+  await ev(() => { const m = window.webtmux.manager; for (const id of [...m.pip.allWindowIds()]) m.pip.removeWindow(id); m.services.closeInstancesOf('nb'); });
 
   // ---- 9. item 287b: an adopted webtmux's token survives a reload; a stale one says so ---------
   {
@@ -550,7 +684,7 @@ const ping = (port) => new Promise((resolve) => {
       if (typeof sb.show === 'function') sb.show(); else if ('open' in sb) sb.open = true;
       sb.requestUpdate(); await sb.updateComplete;
       const g = sb.shadowRoot.querySelector('.services-group');
-      return g ? { rows: [...g.querySelectorAll('.svc-row[data-service]')].map((r) => r.dataset.service), stale: g.dataset.stale === '1', text: g.textContent } : null;
+      return g ? { rows: [...g.querySelectorAll('.svc-row[data-service]:not(.svc-inst-row)')].map((r) => r.dataset.service), stale: g.dataset.stale === '1', text: g.textContent } : null;
     });
     const ready = async () => {
       await p2.waitForFunction(() => window.webtmux?.manager?.units?.[0]?.isConnected?.(), null, { timeout: 20000 });

@@ -133,7 +133,6 @@ import { createLadderBridge } from './ladder-bridge.js';
 import { setDriven, isDriven, onSocketClosed } from './link-driven.js';
 import { findKeep, FIND_KEEP_FEATURE } from './find-keep.js';
 import { proseMode } from './prose-mode.js';
-import { serviceItem } from './view-item.js';
 import { toRef } from './item-ref.js';
 // The focused terminals' resizes seen (xterm's onResize, terminal-unit.js): state.findKeep.resizes.
 let termResizes = 0;
@@ -1583,9 +1582,9 @@ export function createHostBridge({
         case 'openService': {
           const svc = manager?.services;
           if (!svc || !isObj(args) || typeof args.name !== 'string' || !svc.launcher) return false;
-          const s = svc.model?.byName?.(args.name);
-          if (!s) return false;
-          manager.pickItem(serviceItem(s.name, { url: s.url }));
+          const it = svc.ensureItem?.(args.name);
+          if (!it) return false;
+          manager.pickItem(it);
           scheduleState();
           return true;
         }

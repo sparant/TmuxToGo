@@ -59,10 +59,10 @@ export function lastUsedStops(order) {
       out.push({ id: e.id, session: '', kind: 'capture' });
       continue;
     }
-    if (e.kind === 'service' || (!e.kind && isServiceStop(e))) {
+    if (e.kind === 'svcinst' || (!e.kind && isServiceStop(e))) {
       if (!isServiceStop(e)) continue;
       seen.add(e.id);
-      out.push({ id: e.id, session: '', kind: 'service' });
+      out.push({ id: e.id, session: '', kind: 'svcinst' });
       continue;
     }
     if (lastUsedWindows([e]).length) {
@@ -74,8 +74,8 @@ export function lastUsedStops(order) {
 }
 
 export const isCaptureStop = (e) => !!e && typeof e.id === 'string' && e.id.startsWith('cap:');
-// A service's stop (item 106): 'service:<name>'.
-export const isServiceStop = (e) => !!e && typeof e.id === 'string' && e.id.startsWith('service:');
+// A service instance's stop (items 106, 292): 'svcinst:<id>'.
+export const isServiceStop = (e) => !!e && typeof e.id === 'string' && e.id.startsWith('svcinst:');
 // A stop that is not a live window: drawn from the item's own copy, not a window capture.
 export const isItemStop = (e) => isCaptureStop(e) || isServiceStop(e);
 

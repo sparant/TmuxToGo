@@ -20,7 +20,9 @@
 // group, no service items anywhere.
 import { clearStoredLaunchToken } from './launch-fragment.js';
 import { ServicesModel, displayMode, openAddress } from './services.js';
-import { serviceItem, serviceNameOf } from './view-item.js';
+import { instanceItem, instanceIdOf, legacyServiceNameOf, KIND, kindOf } from './view-item.js';
+import { ServiceInstances } from './service-instances.js';
+import { commonStore, stateStore } from './state-store.js';
 import { AddressHistory } from './service-history.js';
 import { ResidentServices } from './service-residents.js';
 import { queryLocation, parseAddress, frameAddress, fitLeft } from './service-address.js';
@@ -65,7 +67,7 @@ function ensureStyle(doc) {
 }
 
 export class ServiceFrames {
-  constructor(mgr, { win = globalThis, model = null } = {}) {
+  constructor(mgr, { win = globalThis, model = null, store = commonStore, strip = stateStore } = {}) {
     this.mgr = mgr;
     this.win = win;
     const send = (payload) => {
@@ -84,6 +86,14 @@ export class ServiceFrames {
     // Every opened service, shown or not, until closed (item 292). The only owner of the frames.
     this.residents = new ResidentServices();
     this._tracking = false;
+    // The instances (item 292 step 2): shared by every browser on this machine (common state).
+    // A resident (frame) is made for an instance when it is first shown here.
+    this.store = store;
+    this.strip = strip;   // the store that holds the recents and pins (migrated once both are loaded)
+    this.instances = new ServiceInstances(store);
+    this.instances.subscribe?.(() => this._instancesChanged());
+    store.onFirstLoad?.(() => { this._migrateLegacy(); this._instancesChanged(); });
+    strip.onFirstLoad?.(() => this._migrateLegacy());
   }
 
   start() {
@@ -103,12 +113,26 @@ export class ServiceFrames {
   get launcher() { return this.model.launcher; }
   get stale() { return this.model.stale; }
 
-  // The items the lists show (empty without a launcher).
+  // The items the lists show: the instances, in list order (empty without a launcher). Never a
+  // registered service (item 292).
   items() {
-    return this.model.items().map((s) => serviceItem(s.name, { url: s.url }));
+    if (!this.model.launcher) return [];
+    return this.instances.all().filter((i) => this.model.byName(i.service)).map((i) => instanceItem(i.id, { name: i.name, service: i.service }));
   }
 
-  info(item) { return this.model.byName(serviceNameOf(item)); }
+  // The item's instance ({id, service, name, path, order}), or null.
+  instanceOf(item) {
+    const id = instanceIdOf(item);
+    return id ? this.instances.get(id) : null;
+  }
+
+  // The registered service of an instance item, shown under the instance's own name:
+  // { ...service, name: <instance name>, service: <service name>, instanceId }.
+  info(item) {
+    const inst = this.instanceOf(item);
+    const s = inst ? this.model.byName(inst.service) : null;
+    return s ? { ...s, name: inst.name, service: s.name, instanceId: inst.id } : null;
+  }
   live(item) { return this.model.launcher && !!this.info(item); }
 
   mode(item) {
@@ -122,48 +146,79 @@ export class ServiceFrames {
   // hostShown: the page told the app to show a service and has not told it to close since.
   get hostedDisplay() { return !!(this.host && this.mgr.hosted); }
 
-  // Show a service item: an iframe cover over the focused pane, or a browser tab (the
-  // app's own region when hosted). quiet: no visit (the last-used walk's hops).
+  // Show an instance item: an iframe cover over the focused pane, or (the app) its own region.
+  // quiet: no visit (the last-used walk's hops).
   open(item, { quiet = false } = {}) {
-    const s = this.info(item);
-    if (!s) { this.mgr.showNotice?.(`The service ${serviceNameOf(item)} is not configured any more.`); return false; }
-    const it = serviceItem(s.name, { url: s.url });
+    if (kindOf(item) === KIND.SERVICE) return this.openService(legacyServiceNameOf(item), { quiet });
+    const inst = this.instanceOf(item);
+    const s = inst ? this.model.byName(inst.service) : null;
+    if (!inst || !s) { this.mgr.showNotice?.(`${item?.name ? `The service ${item.name}` : 'This service'} is not open or configured any more.`); return false; }
+    const it = instanceItem(inst.id, { name: inst.name, service: s.name });
     if (this.hostedDisplay) {
       if (!s.url || this.host.open(s) !== true) return false;
       this.hostShown = true;
       if (!quiet) this.mgr.noteItemAccess(it);
       return true;
     }
-    const mode = displayMode(s, { hosted: false });
-    if (mode === 'open') {
-      try { this.win.open(openAddress(s), '_blank', 'noopener'); } catch (e) { /* blocked: the notice says where */ }
-      if (!quiet) this.mgr.noteItemAccess(it);
-      return true;
-    }
-    if (mode !== 'iframe') return false;
+    if (displayMode(s, { hosted: false }) !== 'iframe') return this._openTab(s, it, quiet);
     const pane = this.mgr.focusedUnit;
     if (!pane?.region) return false;
-    // A reader over that pane steps aside for the service (both are covers).
+    // A reader over that pane steps aside for the instance (both are covers).
     if (pane.cover) this.mgr._reveal?.(pane);
-    this._cover(pane, s);
+    this._cover(pane, inst, s);
     if (!quiet) this.mgr.noteItemAccess(it);
     this.mgr._refreshToolbar?.();
     return true;
   }
 
-  // Show service `s` over `unit`: its resident frame (made the first time, or again at its own
-  // address when its element was lost with a closed pane), whatever else this pane showed hidden.
-  _cover(unit, s) {
+  // A service that cannot be framed opens in a normal browser tab at its local address.
+  _openTab(s, it, quiet) {
+    try { this.win.open(openAddress(s), '_blank', 'noopener'); } catch (e) { /* blocked: the notice says where */ }
+    if (it && !quiet) this.mgr.noteItemAccess(it);
+    return true;
+  }
+
+  // Open registered service `name` as a NEW instance (the registered row's Open) and show it. A
+  // service that cannot be framed has nothing to hold: it opens in a browser tab, no instance.
+  openNew(name, { quiet = false } = {}) {
+    const s = this.model.byName(name);
+    if (!s) { this.mgr.showNotice?.(`The service ${name} is not configured any more.`); return false; }
+    if (!this.hostedDisplay && displayMode(s, { hosted: false }) !== 'iframe') return this._openTab(s, null, quiet);
+    const inst = this.instances.create(name, { path: s.path || '/' });
+    if (!inst) { this.mgr.showNotice?.('Not connected: try again in a moment.'); return false; }
+    return this.open(instanceItem(inst.id, { name: inst.name, service: name }), { quiet });
+  }
+
+  // The item of the first instance of `name`, made when there is none; null when the service is not
+  // configured or the instance cannot be made (the app's openService picks it).
+  ensureItem(name) {
+    const s = this.model.byName(name);
+    if (!s) return null;
+    const i = this.instances.byService(name)[0] || this.instances.create(name, { path: s.path || '/' });
+    return i ? instanceItem(i.id, { name: i.name, service: name }) : null;
+  }
+
+  // The first instance of `name`, or a new one (the app's openService, a legacy pick).
+  openService(name, { quiet = false } = {}) {
+    const have = this.instances.byService(name)[0];
+    if (have) return this.open(instanceItem(have.id, { name: have.name, service: name }), { quiet });
+    return this.openNew(name, { quiet });
+  }
+
+  // Show instance `inst` of service `s` over `unit`: its resident frame (made the first time it is
+  // shown here, at its saved path, or again when its element was lost with a closed pane), whatever
+  // else this pane showed hidden.
+  _cover(unit, inst, s) {
     const doc = unit.region.ownerDocument;
     ensureStyle(doc);
-    let e = this.residents.get(s.name);
+    let e = this.residents.get(inst.id);
     const lost = e && !e.el.isConnected ? e : null;
-    if (lost) { this.residents.close(s.name); e = null; }
+    if (lost) { this.residents.close(inst.id); e = null; }
     this._home = unit.region;
-    if (!e) e = this.residents.open(s.name, () => this._build(doc, s, lost));
+    if (!e) e = this.residents.open(inst.id, () => this._build(doc, inst, s, lost));
     // Shown in one place at a time: another pane that showed it lets go (its frame stays).
     for (const u of this.mgr.units || []) if (u !== unit && u.serviceCover === e) { u.serviceCover = null; u._seenItem = null; }
-    for (const h of this.residents.show(s.name, unit)) this._apply(h);
+    for (const h of this.residents.show(inst.id, unit)) this._apply(h);
     unit.serviceCover = e;
     this._apply(e);
     return e;
@@ -217,16 +272,17 @@ export class ServiceFrames {
     raf.call(this.win, tick);
   }
 
-  _build(doc, s, lost) {
+  _build(doc, inst, s, lost) {
     const home = this._home;
     const el = doc.createElement('div');
     el.className = 'service-cover';
-    el.dataset.service = s.name;
+    el.dataset.service = inst.id;
+    el.dataset.serviceName = s.name;
     const head = doc.createElement('div');
     head.className = 'svc-head';
     const name = doc.createElement('span');
     name.className = 'svc-name';
-    name.textContent = `◍ ${s.name}`;
+    name.textContent = `◍ ${inst.name}`;
     name.title = s.url;
     const mkNav = (cls, glyph, title) => {
       const b = doc.createElement('button');
@@ -245,7 +301,7 @@ export class ServiceFrames {
     addr.type = 'text';
     addr.spellcheck = false;
     addr.autocomplete = 'off';
-    addr.setAttribute('aria-label', `Address in ${s.name}`);
+    addr.setAttribute('aria-label', `Address in ${inst.name}`);
     const msg = doc.createElement('span');
     msg.className = 'svc-msg';
     msg.hidden = true;
@@ -255,10 +311,10 @@ export class ServiceFrames {
     out.type = 'button';
     out.textContent = '↗';
     out.title = 'Open in a new browser tab';
-    out.setAttribute('aria-label', `Open ${s.name} in a new tab`);
+    out.setAttribute('aria-label', `Open ${inst.name} in a new tab`);
     out.addEventListener('click', () => {
       // The current address, not the service root (the sign-in carries the path to it).
-      const cur = this.model.byName(s.name) || s;
+      const cur = this.model.byName(cover.service) || s;
       try { this.win.open(frameAddress(cur, cover.path), '_blank', 'noopener'); } catch (e) { /* blocked */ }
     });
     const close = doc.createElement('button');
@@ -266,15 +322,15 @@ export class ServiceFrames {
     close.type = 'button';
     close.textContent = '×';
     close.title = 'Close this tab (the service keeps running)';
-    close.setAttribute('aria-label', `Close ${s.name}`);
-    close.addEventListener('click', () => this.closeService(cover.name));
+    close.setAttribute('aria-label', `Close ${inst.name}`);
+    close.addEventListener('click', () => this.closeInstance(cover.id));
     head.append(back, fwd, name, addr, out, close, msg);
     const frame = doc.createElement('iframe');
-    frame.src = openAddress(s);
-    frame.title = s.name;
+    frame.src = frameAddress(s, inst.path);
+    frame.title = inst.name;
     el.append(head, frame);
     home.appendChild(el);
-    const cover = { name: s.name, url: s.url, el, frame, path: s.path || '/', seq: 0, history: new AddressHistory() };
+    const cover = { id: inst.id, service: s.name, url: s.url, el, frame, nameEl: name, path: inst.path, seq: 0, history: new AddressHistory() };
     if (lost) { cover.path = lost.path; cover.history = lost.history; frame.src = frameAddress(s, lost.path); }
     this._wireAddress(cover, { doc, addr, msg, frame, back, fwd });
     return cover;
@@ -307,7 +363,7 @@ export class ServiceFrames {
     const buttons = () => { back.disabled = !hist.canBack; fwd.disabled = !hist.canForward; };
     // ◀ ▶: the bar's own list (the frame's history is not reachable). Only the service's origin.
     const step = (path) => {
-      const s = this.model.byName(cover.name);
+      const s = this.model.byName(cover.service);
       if (path === null || !s) { buttons(); return; }
       cover.path = path;
       cover.seq++; // an answer on its way is about the page before this one
@@ -324,12 +380,13 @@ export class ServiceFrames {
     frame.addEventListener('load', async () => {
       if (!fetchFn) return;
       const seq = ++cover.seq;
-      const p = await queryLocation(fetchFn, cover.name, token);
+      const p = await queryLocation(fetchFn, cover.service, token);
       if (seq !== cover.seq || !cover.el.isConnected) return;
       hist.loaded(p);
       buttons();
       if (p === null) return;
       cover.path = p;
+      this.instances.setPath(cover.id, p);   // a reload brings it back here
       say('');
       shown();
     });
@@ -342,7 +399,7 @@ export class ServiceFrames {
         addr.blur();
       } else if (ev.key === 'Enter') {
         ev.preventDefault(); ev.stopPropagation();
-        const s = this.model.byName(cover.name);
+        const s = this.model.byName(cover.service);
         if (!s) return;
         const r = parseAddress(addr.value, s);
         if (!r.ok) { say(r.message); return; }
@@ -365,14 +422,25 @@ export class ServiceFrames {
     return this.host.close?.() === true;
   }
 
-  // × on a service: it closes for good (frame and history go); the service keeps running.
+  // × on an instance: it closes for good (frame, history and its place in the list go); the
+  // service keeps running and stays registered.
   close(unit) {
     const c = unit?.serviceCover;
-    return c ? this.closeService(c.name) : false;
+    return c ? this.closeInstance(c.id) : false;
   }
 
-  closeService(name) {
-    const e = this.residents.close(name);
+  // Close instance `id` (bare): its frame, its record (every browser), its recents tab and pin.
+  closeInstance(id) {
+    const had = this.instances.has(id);
+    this._dropFrame(id);
+    if (had) this.instances.close(id);
+    this._pruneItems();
+    return had;
+  }
+
+  // Only the resident frame goes (the instance record is untouched).
+  _dropFrame(id) {
+    const e = this.residents.close(id);
     if (!e) return false;
     e.el.remove();
     for (const u of this.mgr.units || []) {
@@ -382,12 +450,30 @@ export class ServiceFrames {
     return true;
   }
 
-  // Something else is shown in `unit` (a window, a capture, a mark): the service there steps
+  // Close every instance of service `name`; returns how many.
+  closeInstancesOf(name) {
+    const ids = this.instances.byService(name).map((i) => i.id);
+    for (const id of ids) this._dropFrame(id);
+    this.instances.closeService(name);
+    if (ids.length) this._pruneItems();
+    return ids.length;
+  }
+
+  _pruneItems() {
+    try {
+      this.mgr._pruneDeletedItems?.();
+      this.mgr._pruneDeletedPreview?.();
+      this.mgr.sidebar?.requestUpdate?.();
+      this.mgr._refreshToolbar?.();
+    } catch (e) { /* not drawn yet */ }
+  }
+
+  // Something else is shown in `unit` (a window, a capture, a mark): the instance there steps
   // aside and stays open. Its frame is not touched.
   hide(unit) {
     const c = unit?.serviceCover;
     if (!c) return false;
-    this.residents.hide(c.name);
+    this.residents.hide(c.id);
     this._apply(c);
     unit.serviceCover = null;
     unit._seenItem = null;
@@ -398,27 +484,92 @@ export class ServiceFrames {
   // A reconnect that rebuilt the view: every resident reloads at its own current address.
   reloadResident() {
     for (const e of this.residents.entries()) {
-      const s = this.model.byName(e.name);
+      const s = this.model.byName(e.service);
       if (!s) continue;
       e.seq++;
       e.frame.src = frameAddress(s, e.path);
     }
   }
 
-  // The service item a view shows over its live view, or null.
+  // The instance item a view shows over its live view, or null.
   itemOf(view) {
     const c = view?.serviceCover;
-    return c ? serviceItem(c.name, { url: c.url }) : null;
+    if (!c) return null;
+    const i = this.instances.get(c.id);
+    return instanceItem(c.id, { name: i?.name || c.service, service: c.service });
   }
 
-  // The list changed: residents of removed services close, URLs follow, lists repaint.
-  _changed() {
+  // The instances changed (here, or in another browser): frames of instances that are gone close,
+  // names follow, lists repaint.
+  _instancesChanged() {
     for (const e of this.residents.entries()) {
-      const s = this.model.launcher ? this.model.byName(e.name) : null;
-      if (!s || displayMode(s) !== 'iframe') this.closeService(e.name);
+      const i = this.instances.get(e.id);
+      if (!i) { this._dropFrame(e.id); continue; }
+      e.nameEl.textContent = `◍ ${i.name}`;
+      e.frame.title = i.name;
+    }
+    try {
+      this.mgr._refreshInstanceLabels?.();
+      this.mgr.sidebar?.requestUpdate?.();
+      this.mgr.pip?.servicesChanged?.();
+      this.mgr._pruneDeletedItems?.();
+      this.mgr._refreshToolbar?.();
+      this.mgr.expose?._refresh?.();
+      this.mgr.lastUsedPanel?.refreshOrder?.(true);
+    } catch (e) { /* not drawn yet */ }
+  }
+
+  // Item 292 migration: a stored 'service:<name>' entry (recents, pinned) becomes one instance of
+  // that service (one per name, however many places named it). Entries of a service that is not
+  // configured stay as they are (they are not this machine's to drop). Idempotent.
+  _migrateLegacy() {
+    if (!this.model.launcher || !this.store.loadedOnce || this.strip.loadedOnce === false) return false;
+    const made = new Map();
+    const convert = (name) => {
+      const s = this.model.byName(name);
+      if (!s) return null;
+      let i = made.get(name);
+      if (!i) {
+        i = this.instances.byService(name)[0] || this.instances.create(name, { path: s.path || '/' });
+        if (i) made.set(name, i);
+      }
+      return i ? instanceItem(i.id, { name: i.name, service: name }) : null;
+    };
+    let changed = false;
+    const m = this.mgr;
+    if (Array.isArray(m.recentItems)) {
+      m.recentItems = m.recentItems.map((e) => {
+        if (kindOf(e) !== KIND.SERVICE) return e;
+        const it = convert(legacyServiceNameOf(e));
+        if (it) changed = true;
+        return it || e;
+      });
+      const seen = new Set();
+      m.recentItems = m.recentItems.filter((e) => { const k = `${e.session}\0${e.id}`; if (seen.has(k)) return false; seen.add(k); return true; });
+    }
+    if (m.pip?.migrateLegacyRefs?.((name) => { const it = convert(name); return it && { id: it.id, name: it.name }; })) changed = true;
+    if (changed) { try { m._refreshToolbar?.(); } catch (e) { /* not drawn yet */ } }
+    return changed;
+  }
+
+  // The list changed: a registered service that is gone closes its instances, URLs follow, lists
+  // repaint. Without a launcher nothing is closed (the instances are the machine's, not this
+  // page's); only the frames go.
+  _changed() {
+    if (this.model.launcher) {
+      for (const i of this.instances.all()) {
+        const s = this.model.byName(i.service);
+        if (!s) { this._dropFrame(i.id); this.instances.close(i.id); }
+      }
+      this._migrateLegacy();
+    }
+    for (const e of this.residents.entries()) {
+      const s = this.model.launcher ? this.model.byName(e.service) : null;
+      if (!s || displayMode(s) !== 'iframe') this._dropFrame(e.id);
       else if (s.url !== e.url) {
         // Another origin now: the old path means nothing there; start at the root.
         e.url = s.url; e.path = s.path || '/'; e.seq++;
+        this.instances.setPath(e.id, e.path);
         e.history.entries.length = 0; e.history.index = -1; e.history.pending = null;
         e.frame.src = openAddress(s);
         e.refit?.();

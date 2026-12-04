@@ -330,22 +330,22 @@ test('the preview set stores windowIds as item refs and reads either form back b
 });
 
 test('a stored preview entry of another kind is not shown but is written back', () => {
-  const pip = { wins: [{ windowId: 'service:g', slot: 'bar' }, { windowId: 'tmux:@1', slot: 'bar' }] };
+  const pip = { wins: [{ windowId: 'svcinst:g', slot: 'bar' }, { windowId: 'tmux:@1', slot: 'bar' }] };
   assert.deepEqual(winsFromState(pip).map((w) => w.windowId), ['@1']);
   const out = storedWins([{ windowId: '@2', slot: 'bar' }], pip);
-  assert.deepEqual(out.map((w) => w.windowId), ['tmux:@2', 'service:g']);
+  assert.deepEqual(out.map((w) => w.windowId), ['tmux:@2', 'svcinst:g']);
 });
 
 test('with a launcher, a pinned service is the page\'s own: shown, and stored once', () => {
-  const pip = { wins: [{ windowId: 'service:g', slot: 'bar' }, { windowId: 'tmux:@1', slot: 'tl' }, { windowId: 'other:x', slot: 'bar' }] };
-  assert.deepEqual(winsFromState(pip, { services: true }).map((w) => [w.windowId, w.slot]), [['service:g', 'bar'], ['@1', 'tl']]);
-  const out = storedWins([{ windowId: 'service:g', slot: 'bar' }, { windowId: '@1', slot: 'tl' }], pip, { services: true });
-  assert.deepEqual(out.map((w) => w.windowId), ['service:g', 'tmux:@1', 'other:x']);
+  const pip = { wins: [{ windowId: 'svcinst:g', slot: 'bar' }, { windowId: 'tmux:@1', slot: 'tl' }, { windowId: 'other:x', slot: 'bar' }] };
+  assert.deepEqual(winsFromState(pip, { services: true }).map((w) => [w.windowId, w.slot]), [['svcinst:g', 'bar'], ['@1', 'tl']]);
+  const out = storedWins([{ windowId: 'svcinst:g', slot: 'bar' }, { windowId: '@1', slot: 'tl' }], pip, { services: true });
+  assert.deepEqual(out.map((w) => w.windowId), ['svcinst:g', 'tmux:@1', 'other:x']);
 });
 
 test('without a launcher, a pinned service is carried, not shown and not dropped', () => {
-  const pip = { wins: [{ windowId: 'service:g', slot: 'tr' }, { windowId: 'tmux:@1', slot: 'bar' }] };
+  const pip = { wins: [{ windowId: 'svcinst:g', slot: 'tr' }, { windowId: 'tmux:@1', slot: 'bar' }] };
   assert.deepEqual(winsFromState(pip, { services: false }).map((w) => w.windowId), ['@1']);
   const out = storedWins([{ windowId: '@1', slot: 'bar' }], pip, { services: false });
-  assert.deepEqual(out.map((w) => [w.windowId, w.slot]), [['tmux:@1', 'bar'], ['service:g', 'tr']]);
+  assert.deepEqual(out.map((w) => [w.windowId, w.slot]), [['tmux:@1', 'bar'], ['svcinst:g', 'tr']]);
 });

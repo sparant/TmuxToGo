@@ -4,14 +4,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { tabActive, windowItem, captureItem, markItem, serviceItem } from '../resources/js/view-item.js';
+import { tabActive, windowItem, captureItem, markItem, instanceItem } from '../resources/js/view-item.js';
 
 const win = (id, session = 's') => windowItem(id, session, { index: 1, name: 'w' });
-const tabs = () => [win('@3'), captureItem(7, { windowId: '@3' }), markItem('m1', { windowId: '@3', text: 'x' }), serviceItem('Mdbook')];
+const tabs = () => [win('@3'), captureItem(7, { windowId: '@3' }), markItem('m1', { windowId: '@3', text: 'x' }), instanceItem('abc', { name: 'Mdbook' })];
 const activeOf = (focused, list = tabs(), o) => list.filter((e) => tabActive(focused, e, o)).map((e) => e.id);
 
 test('a service cover over a region: only its tab is active, not the window under it', () => {
-  assert.deepEqual(activeOf(serviceItem('Mdbook')), ['service:Mdbook']);
+  assert.deepEqual(activeOf(instanceItem('abc', { name: 'Mdbook' })), ['svcinst:abc']);
 });
 test('a capture reader: only its tab', () => {
   assert.deepEqual(activeOf(captureItem(7, { windowId: '@3' })), ['cap:7']);

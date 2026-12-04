@@ -1,7 +1,7 @@
 // The kind registry: what each kind of item provides. Lists and panels deal only
 // with items and ask the registry for the rest (title, icon, liveness, what Close
 // means). Import-free; a kind registers itself with `register`.
-import { TMUX, SERVICE, parse } from './item-ref.js';
+import { TMUX, SERVICE, INSTANCE, parse } from './item-ref.js';
 
 const kinds = new Map();
 
@@ -24,7 +24,7 @@ register(TMUX, {
 });
 
 // A service: title is its name, Close closes the tab and leaves the service running.
-register(SERVICE, {
+for (const k of [SERVICE, INSTANCE]) register(k, {
   icon: 'globe',
   title: (item) => item?.name || '',
   alive: (item) => item?.alive === true,

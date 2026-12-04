@@ -1,6 +1,7 @@
-// The Services group in the Windows sidebar (item 106, phase 3): the remote machine's web
-// services, each a row that shows it (SplitManager.pickItem), plus add, edit, remove and
-// Detect. Edits are written whole to @wt_services through the server action
+// The Services group in the Windows sidebar (item 106, phase 3; instances item 292): at the top the
+// live instances (click shows one, double-click renames it, drag reorders, pin, × closes the
+// instance only), then the registered services of the remote machine (add, edit, remove, Detect;
+// Open makes a new instance). A registered row is never highlighted or pinned. Edits are written whole to @wt_services through the server action
 // (TmuxSetServices, ServicesModel.write); the launcher reads the option on its next list.
 //
 // Drawn only while the launcher answers /_launcher/services (a plain browser has no SSH
@@ -9,7 +10,8 @@
 // State lives on the sidebar element (`host`): host.services (ServiceFrames) and the
 // editor's draft (host._svcDraft). Pure rendering otherwise.
 import { html } from 'lit';
-import { serviceItem } from '../view-item.js';
+import { instanceItem } from '../view-item.js';
+import { instanceItemId } from '../service-instances.js';
 
 export const SERVICES_STYLE = `
   .services-group { margin-top: 10px; }
@@ -18,6 +20,16 @@ export const SERVICES_STYLE = `
   .services-group .svc-pick { flex: 1; text-align: left; background: none; border: 0; color: inherit; cursor: pointer;
     font: inherit; padding: 2px 4px; border-radius: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .services-group .svc-pick:hover { background: var(--wt-c-1d3157, #1d3157); }
+  .services-group .svc-sub { color: var(--wt-c-888888, #888); font-size: 12px; margin: 6px 0 2px; }
+  .services-group .svc-inst-row { position: relative; }
+  .services-group .svc-inst-row[draggable] { cursor: grab; }
+  .services-group .svc-inst-row.dragging { opacity: 0.4; }
+  .services-group .svc-inst-row.drop-before::before, .services-group .svc-inst-row.drop-after::after {
+    content: ''; position: absolute; left: 0; right: 0; height: 2px; background: var(--wt-c-4a9eff, #4a9eff); }
+  .services-group .svc-inst-row.drop-before::before { top: -1px; }
+  .services-group .svc-inst-row.drop-after::after { bottom: -1px; }
+  .services-group .svc-inst-row.active .svc-pick { background: var(--wt-c-1d3157, #1d3157); box-shadow: inset 2px 0 0 var(--wt-c-4a9eff, #4a9eff); }
+  .services-group .svc-rename { flex: 1; min-width: 0; font: inherit; }
   .services-group .svc-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--wt-c-666666, #666); flex: none; }
   .services-group .svc-dot.up { background: var(--wt-c-3fb950, #3fb950); }
   .services-group .svc-port { color: var(--wt-c-888888, #888); font-size: 12px; }
@@ -64,10 +76,64 @@ export function saveService(host) {
   return true;
 }
 
-export function removeServiceRow(host, name) {
-  try { host.services.model.remove(name); } catch (e) { return false; }
-  host.services.refreshSoon();
-  return true;
+// Remove a registered service. Its open instances close with it, so one that has any asks first.
+export function removeServiceRow(host, name, anchor = null) {
+  const doit = () => {
+    try { host.services.model.remove(name); } catch (e) { return false; }
+    host.services.closeInstancesOf?.(name);
+    host.services.refreshSoon();
+    return true;
+  };
+  const open = host.services.instances?.count?.(name) || 0;
+  if (open > 0 && host._confirm?.ask && anchor) {
+    host._confirm.ask(anchor, {
+      message: `Remove ${name}?\nIts ${open} open ${open === 1 ? 'view' : 'views'} will close. The service keeps running.`,
+      yes: 'Remove',
+      onConfirm: () => { doit(); },
+    });
+    return false;
+  }
+  return doit();
+}
+
+// ---- the instance rows ---------------------------------------------------------------
+
+export function startInstanceRename(host, id) {
+  host._svcRename = id;
+  host.requestUpdate();
+  host.updateComplete?.then(() => {
+    const el = host.renderRoot?.querySelector('.svc-rename');
+    if (el) { el.focus(); el.select(); }
+  });
+}
+
+export function commitInstanceRename(host, id, value) {
+  if (host._svcRename !== id) return;
+  host._svcRename = '';
+  host.services.instances.rename(id, value);
+  host.requestUpdate();
+}
+
+const cancelRename = (host) => { host._svcRename = ''; host.requestUpdate(); };
+
+// The insertion gap (0..n) for a pointer over row `index` of n: above its middle, before it.
+export const gapAt = (index, y, rect) => index + (y > rect.top + rect.height / 2 ? 1 : 0);
+
+function dragOver(host, e, index) {
+  if (!host._svcDrag) return;
+  e.preventDefault();
+  try { e.dataTransfer.dropEffect = 'move'; } catch (_) { /* synthetic */ }
+  const gap = gapAt(index, e.clientY, e.currentTarget.getBoundingClientRect());
+  if (host._svcDrop !== gap) { host._svcDrop = gap; host.requestUpdate(); }
+}
+
+function dragDrop(host, e) {
+  e.preventDefault();
+  const id = host._svcDrag;
+  const gap = host._svcDrop;
+  host._svcDrag = ''; host._svcDrop = -1;
+  host.requestUpdate();
+  if (id && gap >= 0) host.services.instances.move(id, gap);
 }
 
 export async function detectServices(host) {
@@ -119,10 +185,10 @@ function publicPortHint(host, d) {
 
 // Pin a service to Pinned (or unpin it), as a window row's pin does: the SplitManager
 // owns Pinned, so this only asks (webtmux-preview-pin); host.previewIds says which are in.
-function pinButton(name, on) {
+function pinButton(id, name, on) {
   const label = on ? `Unpin ${name}` : `Pin ${name} to the pinned bar`;
   const ask = () => window.dispatchEvent(new CustomEvent('webtmux-preview-pin', {
-    detail: { windowId: `service:${name}`, session: '', index: '◍', name },
+    detail: { windowId: id, session: '', index: '◍', name },
   }));
   return html`<button class="svc-act svc-pin ${on ? 'on' : ''}" type="button" aria-pressed=${on ? 'true' : 'false'}
     aria-label=${label} title=${label} @click=${ask}><svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path
@@ -145,23 +211,56 @@ export function renderServicesGroup(host) {
   const ro = !!host.readOnly;
   const d = draftOf(host);
   const mgr = sf.mgr;
-  const pick = (s) => mgr?.pickItem?.(serviceItem(s.name, { url: s.url }));
+  const insts = sf.instances.all().filter((i) => m.byName(i.service));
+  const itemOf = (i) => instanceItem(i.id, { name: i.name, service: i.service });
+  const showInst = (i) => mgr?.pickItem?.(itemOf(i));
+  const dragging = host._svcDrag || '';
+  const drop = host._svcDrop ?? -1;
   return html`
     <div class="services-group" data-group="services">
       <style>${SERVICES_STYLE}</style>
       <h3>Services</h3>
+      ${insts.length ? html`<div class="svc-instances" data-part="instances">
+        ${insts.map((i, k) => {
+          const s = m.byName(i.service);
+          const id = instanceItemId(i.id);
+          const renaming = host._svcRename === i.id;
+          return html`
+        <div class="svc-row svc-inst-row ${host.focusedCover === id ? 'active' : ''} ${dragging === i.id ? 'dragging' : ''} ${dragging && drop === k ? 'drop-before' : ''} ${dragging && drop === k + 1 && k === insts.length - 1 ? 'drop-after' : ''}"
+          data-instance=${i.id} data-service=${i.service} draggable=${renaming ? 'false' : 'true'}
+          @dragstart=${(e) => { host._svcDrag = i.id; try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', id); } catch (_) { /* synthetic */ } }}
+          @dragover=${(e) => dragOver(host, e, k)}
+          @drop=${(e) => dragDrop(host, e)}
+          @dragend=${() => { host._svcDrag = ''; host._svcDrop = -1; host.requestUpdate(); }}>
+          <span class="svc-dot ${s.alive ? 'up' : ''}" title=${s.alive ? 'Answering' : 'Not answering'}></span>
+          ${renaming ? html`<input class="svc-rename" .value=${i.name} aria-label=${`Name of ${i.name}`}
+              @click=${(e) => e.stopPropagation()}
+              @keydown=${(e) => {
+                e.stopPropagation();
+                if (e.key === 'Enter') commitInstanceRename(host, i.id, e.target.value);
+                else if (e.key === 'Escape') cancelRename(host);
+              }}
+              @blur=${(e) => commitInstanceRename(host, i.id, e.target.value)}>`
+            : html`<button class="svc-pick svc-inst" type="button" title=${`${s.url}\nDouble-click to rename · drag to reorder`}
+              @click=${() => showInst(i)} @dblclick=${() => startInstanceRename(host, i.id)}>◍ ${i.name}${i.name === i.service ? '' : html` <span class="svc-port">${i.service}</span>`}</button>`}
+          ${pinButton(id, i.name, (host.previewIds || []).includes(id))}
+          <button class="svc-act svc-close" type="button" aria-label=${`Close ${i.name}`} title="Close this view (the service keeps running)"
+            @click=${() => sf.closeInstance(i.id)}>×</button>
+        </div>`;
+        })}
+      </div>` : ''}
+      <div class="svc-sub" data-part="registered">Registered services</div>
       ${m.services.length ? '' : html`<div class="svc-empty">No services yet. Add one by its port on the remote machine, or Detect.</div>`}
       ${m.services.map((s) => html`
         <div class="svc-row" data-service=${s.name}>
           <span class="svc-dot ${s.alive ? 'up' : ''}" title=${s.alive ? 'Answering' : 'Not answering'}></span>
-          <button class="svc-pick" type="button" title=${`${s.url}\n${s.frameable ? 'Opens in this view' : 'Opens in a new browser tab'}`}
-            @click=${() => pick(s)}>◍ ${s.name} <span class="svc-port">:${s.port}${s.path || ''}</span>${s.public ? html`
+          <button class="svc-pick" type="button" title=${`${s.url}\n${s.frameable ? 'Open it in a new view' : 'Opens in a new browser tab'}`}
+            @click=${() => sf.openNew(s.name)}>◍ ${s.name} <span class="svc-port">:${s.port}${s.path || ''}</span>${s.public ? html`
               <span class="svc-public" title="Public: other apps on this device can reach it at this address">public 127.0.0.1:${s.publicPort || '?'}</span>` : ''}</button>
-          ${pinButton(s.name, (host.previewIds || []).includes(`service:${s.name}`))}
           ${ro ? '' : html`
             <button class="svc-act svc-edit" type="button" aria-label=${`Edit ${s.name}`} title="Edit" @click=${() => editService(host, s.name)}>✎</button>
             <button class="svc-act svc-remove" type="button" aria-label=${`Remove ${s.name}`} title="Remove (stops forwarding it; the service keeps running)"
-              @click=${() => removeServiceRow(host, s.name)}>×</button>`}
+              @click=${(e) => removeServiceRow(host, s.name, e.currentTarget)}>×</button>`}
         </div>
         ${d && d.was === s.name ? form(host, d) : ''}`)}
       ${ro ? '' : html`

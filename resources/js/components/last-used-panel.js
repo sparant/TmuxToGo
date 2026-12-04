@@ -324,7 +324,7 @@ class WebtmuxLastUsed extends WebtmuxPip {
 
   _tileTip(w) {
     if (w?.kind === 'capture') return `${w.name || 'Capture'}\nTap to reopen this capture in the focused view`;
-    if (w?.kind === 'service') return `${w.name || 'Service'}\nTap to open this service`;
+    if (w?.kind === 'svcinst') return `${w.name || 'Service'}\nTap to show this service`;
     const label = w?.label || '…';
     const title = w?.session ? `${w.session} — window ${label}` : `window ${label}`;
     return `${title}\nTap to show it in the focused view`;

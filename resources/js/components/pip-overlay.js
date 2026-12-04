@@ -989,6 +989,24 @@ export class WebtmuxPip extends LitElement {
     this._userTouched = touched;
   }
 
+  // Item 292: stored 'service:<name>' pins become instance pins. convert(name) -> {id, name} | null
+  // (null: leave the entry as it is). True when the stored set changed.
+  migrateLegacyRefs(convert) {
+    if (!stateStore.loadedOnce) return false;
+    let changed = false;
+    const wins = (stateStore.section('pip').wins || []).map((w) => {
+      if (!w || typeof w.windowId !== 'string' || !w.windowId.startsWith('service:')) return w;
+      const c = convert(w.windowId.slice('service:'.length));
+      if (!c) return w;
+      changed = true;
+      return { ...w, windowId: c.id, name: c.name, index: '◍' };
+    });
+    if (!changed) return false;
+    stateStore.patchSection('pip', { wins });
+    this._applyPersisted(stateStore.section('pip'));
+    return true;
+  }
+
   // Add if absent, remove if present — the toolbar button / Ctrl+Alt+I behavior.
   toggleWindow(id, meta = {}, slot = BAR) {
     if (this._has(id)) this.removeWindow(id);
@@ -2061,9 +2079,9 @@ export class WebtmuxPip extends LitElement {
   // rebuilding the tile.
   _tileTip(w) {
     if (isSvc(w.windowId)) {
-      const s = this.manager?.services?.info?.({ kind: 'service', id: w.windowId });
-      const how = this.manager?.services?.mode?.({ kind: 'service', id: w.windowId }) === 'iframe' ? 'click to show it here' : 'click to open it in a new browser tab';
-      return `Service ${w.windowId.slice('service:'.length)}${s?.url ? ' — ' + s.url : ''}\n${how}`;
+      const s = this.manager?.services?.info?.({ kind: 'svcinst', id: w.windowId });
+      const how = this.manager?.services?.mode?.({ kind: 'svcinst', id: w.windowId }) === 'iframe' ? 'click to show it here' : 'click to open it in a new browser tab';
+      return `Service ${s?.name || w.name || ''}${s?.url ? ' — ' + s.url : ''}\n${how}`;
     }
     return tileTip(w, w.slot) + alertTip(this._alertFor(w.windowId));
   }
@@ -2137,8 +2155,8 @@ export class WebtmuxPip extends LitElement {
     const tile = this._tileEl(id);
     if (!tile) return;
     tile.classList.add('svc');
-    const name = id.slice('service:'.length);
-    const shot = this.manager?._serviceShot?.({ kind: 'service', id })
+    const name = this.manager?.services?.instanceOf?.({ id })?.name || this._win(id)?.name || id.slice('svcinst:'.length);
+    const shot = this.manager?._serviceShot?.({ kind: 'svcinst', id })
       || { cols: 40, rows: 8, lines: ['', `  ◍ ${name}`, '', '  not configured on this server'] };
     const rec = this._ensureTerm(id, tile, shot);
     if (!rec) return;
@@ -2315,7 +2333,7 @@ export class WebtmuxPip extends LitElement {
     // Commit through the shared preview so the window lands in the region that was
     // showing it while you hovered — clicking a preview means "put THAT where I was
     // just looking at it", not "hijack whichever pane happens to be focused".
-    if (isSvc(id)) this.manager?.pickItem?.({ kind: 'service', id, session: '', name: id.slice('service:'.length) });
+    if (isSvc(id)) this.manager?.pickItem?.({ kind: 'svcinst', id, session: '', name: this.manager?.services?.instanceOf?.({ id })?.name || win?.name || '' });
     else this.manager?.hover.commit(id, win?.session || '');
     // Full screen it is a picker: the pick closes it.
     if (this._fullOn) this.setFullOpen(false);

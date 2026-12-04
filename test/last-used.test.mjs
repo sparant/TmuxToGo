@@ -296,9 +296,9 @@ test('the transit hold outlasts a slow phone switch; the aim outlasts a flip\'s 
 
 test('a service is a Last used stop (item 106), drawn from its own copy', async () => {
   const { isServiceStop, isItemStop } = await import('../resources/js/last-used.js');
-  const stops = lastUsedStops([{ id: '@1', session: 's' }, { id: 'service:nb', kind: 'service', session: '' }, { id: 'service:nb', kind: 'service' }]);
-  assert.deepEqual(stops.map((e) => e.id), ['@1', 'service:nb']);
-  assert.equal(stops[1].kind, 'service');
-  assert.ok(isServiceStop({ id: 'service:nb' }) && isItemStop({ id: 'service:nb' }) && isItemStop({ id: 'cap:1' }));
+  const stops = lastUsedStops([{ id: '@1', session: 's' }, { id: 'svcinst:nb', kind: 'svcinst', session: '' }, { id: 'svcinst:nb', kind: 'svcinst' }]);
+  assert.deepEqual(stops.map((e) => e.id), ['@1', 'svcinst:nb']);
+  assert.equal(stops[1].kind, 'svcinst');
+  assert.ok(isServiceStop({ id: 'svcinst:nb' }) && isItemStop({ id: 'svcinst:nb' }) && isItemStop({ id: 'cap:1' }));
   assert.ok(!isItemStop({ id: '@1' }));
 });
