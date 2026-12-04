@@ -35,8 +35,8 @@ async function main() {
   await sleep(4000);
 
   // ---- single view
-  await page.evaluate(() => { window.splitManager.sidebar.collapsed = false; });
-  await sleep(300);
+  await page.evaluate(() => { const sb = window.splitManager.sidebar; sb.collapsed = false; sb.overlay = false; sb.treeView = false; });
+  await sleep(1500);
   await page.click('.region .xterm-screen', { position: { x: 60, y: 40 } });
   await sleep(300);
   let r = await rings(page);
@@ -53,10 +53,10 @@ async function main() {
       el.focus();
       if (root.activeElement === el) return el.tagName + (el.className ? '.' + String(el.className).split(' ')[0] : '');
     }
-    return 'NOFOCUS';
+    return 'NOFOCUS(' + els.length + ' candidates, collapsed=' + sb.collapsed + ')';
   });
   const tag = await focusSidebar();
-  check('the sidebar took the focus', tag !== 'NOFOCUS', tag);
+  check('the sidebar took the focus', !tag.startsWith('NOFOCUS'), tag);
   await sleep(300);
   r = await rings(page);
   check(`single view: focus in the sidebar (${tag}) draws no ring`, r[0] === null, JSON.stringify(r));
