@@ -364,6 +364,11 @@ const ping = (port) => new Promise((resolve) => {
   await ev(() => { window.__opened.length = 0; window.webtmux.manager.focusedUnit.region.querySelector('.service-cover .svc-open').click(); });
   const op = await ev(() => window.__opened.slice());
   check('the open button opens the current address, not the service root', op.length === 1 && /\/full\/addr\.html$/.test(new globalThis.URL(op[0].u).searchParams.get('to') || op[0].u), JSON.stringify(op));
+  // The root says color-scheme: dark (scrollbars); WebKit hands that to a frame as its prefers-color-scheme
+  // (a service drew its dark theme under the cream terminal theme). The frame element must say 'light dark'.
+  // Headless Chromium does not show the symptom, so the element's computed value is checked as well.
+  const frameScheme = await ev(() => getComputedStyle(window.webtmux.manager.focusedUnit.region.querySelector('.service-cover iframe')).colorScheme);
+  check('the service frame element has color-scheme: light dark (the root\'s dark must not reach the service)', frameScheme === 'light dark', frameScheme);
   // Color scheme (user report): the service sees the system preference, light and dark.
   for (const scheme of ['light', 'dark']) {
     await page.emulateMedia({ colorScheme: scheme });
