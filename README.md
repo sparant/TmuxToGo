@@ -1451,6 +1451,16 @@ all state; the app's buttons send commands and draw the state they are sent. The
 never learns a device name: the profile describes capabilities. Code:
 `resources/js/host-bridge.js`.
 
+**Service instances** (feature `serviceInstances`, item 292 step 2, still `bridge: 2`). The page's
+service items are instances: ids `svcinst:<id>`, one per open view of a registered service. An app that
+has not declared support only knows `service:<name>`, so the bridge translates, in one place
+(`hostItemRef`, `hostServiceName` in `host-bridge.js`): every item ref sent to it (today
+`state.focusedItem`) reads `service:<service name>` (null once the instance is closed), and the command
+`openService { name }` also takes `service:<name>`, naming that service's first instance (made when there
+is none). An app that takes instances sets the profile field `serviceInstances: true` (or `1`; echoed in
+the profile only when set); the page lists `serviceInstances` in `hello.features` whenever it has
+services. With the flag the app gets `svcinst:<id>` refs unchanged.
+
 **View profile** (feature `viewProfile`, always present, still `bridge: 2`).
 `hello.viewProfile` is `{ platform, name, key }`: which saved view profile the page reads and
 writes (see *View profiles*). A hosted page is always on the `iphone` platform, so the app

@@ -133,7 +133,7 @@ import { createLadderBridge } from './ladder-bridge.js';
 import { setDriven, isDriven, onSocketClosed } from './link-driven.js';
 import { findKeep, FIND_KEEP_FEATURE } from './find-keep.js';
 import { proseMode } from './prose-mode.js';
-import { toRef } from './item-ref.js';
+import { toRef, parse as parseRef, INSTANCE, SERVICE } from './item-ref.js';
 // The focused terminals' resizes seen (xterm's onResize, terminal-unit.js): state.findKeep.resizes.
 let termResizes = 0;
 
@@ -372,6 +372,8 @@ export function normalizeProfile(p, settingsGroups = null, { views = false, comp
   // at the main terminal and the other terminal; anything else is null (generic views).
   if (twoViews) out.views = isObj(p) && p.views === 'two' ? 'two' : null;
   if (prose) out.proseText = isObj(p) && p.proseText === true;
+  // The host takes `svcinst:<id>` refs unchanged (feature serviceInstances); else it is sent `service:<name>`.
+  if (isObj(p) && (p.serviceInstances === true || p.serviceInstances === 1)) out.serviceInstances = true;
   if (Array.isArray(settingsGroups)) {
     const asked = isObj(p) && Array.isArray(p.hostSettings) ? p.hostSettings : [];
     out.hostSettings = settingsGroups.filter((g) => asked.includes(g));
@@ -585,16 +587,44 @@ export function appRulesArg(args) {
 
 // Feature services: the services the launcher carries, whether one answers, and the item
 // the focused terminal shows (an item ref).
-export function servicesState(manager) {
+//
+// Service instances (item 292 step 2): the page's ids for service items are `svcinst:<id>`. A native
+// host that has not declared support (profile `serviceInstances: true`, listed in hello.features as
+// `serviceInstances`) only knows `service:<name>`: every ref sent to it is translated here, in this
+// one place (hostItemRef), and a `service:<name>` it sends names that service's first instance
+// (hostServiceName, the openService command).
+export const SERVICE_INSTANCES_FEATURE = 'serviceInstances';
+
+// The ref as the host should see it: an instance ref becomes `service:<service name>` unless the
+// host takes instances; null when the instance is gone (no service to name). `instances` is the
+// page's ServiceInstances (service-instances.js).
+export function hostItemRef(ref, instancesOn, instances) {
+  const p = parseRef(typeof ref === 'string' ? ref : '');
+  if (!p || p.kind !== INSTANCE || instancesOn) return ref;
+  let name = '';
+  try { name = instances?.get?.(p.id)?.service || ''; } catch { name = ''; }
+  return name ? `${SERVICE}:${name}` : null;
+}
+
+// A service name from what a host sent: `service:<name>` or a bare name; '' when it is neither.
+export function hostServiceName(v) {
+  if (typeof v !== 'string' || !v) return '';
+  const p = parseRef(v);
+  if (p && p.kind === SERVICE) return p.id;
+  return v.includes(':') ? '' : v;
+}
+
+export function servicesState(manager, instancesOn = false) {
   const svc = manager?.services;
   const on = !!svc?.launcher;
   const list = on && Array.isArray(svc.model?.services) ? svc.model.services : [];
   let focused = null;
   try { focused = manager._itemOf?.(manager.focusedView)?.id ?? null; } catch { focused = null; }
+  if (focused) focused = hostItemRef(toRef(focused) || focused, instancesOn, svc?.instances);
   return {
     services: list.map((s) => ({ name: String(s.name), url: String(s.url || ''), frameable: !!s.frameable, alive: !!s.alive })),
     launcher: on,
-    focusedItem: focused ? (toRef(focused) || focused) : null,
+    focusedItem: focused || null,
   };
 }
 
@@ -709,7 +739,7 @@ export function createHostBridge({
   // The state, with the views' counts when there is a views source (state.views).
   const stateNow = () => {
     const st = readState(manager, panels, input);
-    if (manager?.services) Object.assign(st, servicesState(manager));
+    if (manager?.services) Object.assign(st, servicesState(manager, profile.serviceInstances === true));
     if (viewsOn) {
       let v = null;
       try { v = views(manager); } catch { v = null; }
@@ -998,7 +1028,7 @@ export function createHostBridge({
       lastTheme = JSON.stringify(t);
     }
     if (composeOn) hello.features.push(COMPOSE_FEATURE);
-    if (manager?.services) hello.features.push(SERVICES_FEATURE);
+    if (manager?.services) hello.features.push(SERVICES_FEATURE, SERVICE_INSTANCES_FEATURE);
     if (findOn) hello.features.push(HOST_FIND_FEATURE);
     // Find keeps the terminal's size (find-keep.js): the host's find, and a panel host to keep it.
     if (findOn && panels) hello.features.push(FIND_KEEP_FEATURE);
@@ -1582,7 +1612,10 @@ export function createHostBridge({
         case 'openService': {
           const svc = manager?.services;
           if (!svc || !isObj(args) || typeof args.name !== 'string' || !svc.launcher) return false;
-          const it = svc.ensureItem?.(args.name);
+          // `service:<name>` (what a host without instance support knows) names the service's first instance.
+          const name = hostServiceName(args.name);
+          if (!name) return false;
+          const it = svc.ensureItem?.(name);
           if (!it) return false;
           manager.pickItem(it);
           scheduleState();

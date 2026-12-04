@@ -1129,6 +1129,48 @@ async function traceRun(browser, errors) {
   try { tmux('kill-window', '-t', 'dev:trace'); } catch { /* ignore */ }
 }
 
+// Item 292 step 2, for an app that knows only `service:<name>`: the page's service instances
+// (svcinst:<id>) are translated at the bridge. A fake launcher carries one service (hbsvc).
+async function serviceInstancesRun(browser, errors) {
+  const label = 'instances';
+  const { ctx, page } = await newPage(browser, { viewport: { width: 402, height: 874 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
+    { fn: fakeHost, arg: CLOSED }, errors);
+  await page.route(/\/_launcher\/services(\?|$)/, (route) => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify([{ name: 'hbsvc', port: 18191, path: '', url: 'http://127.0.0.1:18191/', frameable: true, alive: true }]),
+  }));
+  await page.goto(URL, { waitUntil: 'domcontentloaded' });
+  const ready = await page.waitForFunction(() => window.splitManager?.services?.launcher === true, null, { timeout: 20000 }).then(() => true, () => false);
+  check(`${label}: the page sees the fake launcher`, ready);
+  await sleep(500);
+  const hello = (await msgs(page)).find((x) => x.m.type === 'hello')?.m;
+  check(`${label}: hello offers the serviceInstances feature`, !!hello && hello.features.includes('serviceInstances'), JSON.stringify(hello?.features?.slice(-4)));
+  // The app's command names service:<name>: that service's first instance (made when there is none).
+  const none = await page.evaluate(() => window.splitManager.services.instances.byService('hbsvc').length);
+  const ok = await cmd(page, 'openService', { name: 'service:hbsvc' });
+  const inst = await page.evaluate(() => window.splitManager.services.instances.byService('hbsvc').map((i) => i.id));
+  check(`${label}: openService service:<name> makes the first instance (none before) and shows it`, none === 0 && ok === true && inst.length === 1, `${none} ${ok} ${inst}`);
+  const opened = (await msgs(page)).filter((x) => x.m.type === 'openService').map((x) => x.m);
+  check(`${label}: …and the app is told to open that service by name`, opened.length === 1 && opened[0].name === 'hbsvc', JSON.stringify(opened));
+  const ok2 = await cmd(page, 'openService', { name: 'service:hbsvc' });
+  check(`${label}: a second command picks the same instance, not a new one`, ok2 === true
+    && await page.evaluate(() => window.splitManager.services.instances.byService('hbsvc').length) === 1);
+  check(`${label}: a name that is not a service ref is refused`, await cmd(page, 'openService', { name: 'tmux:@1' }) === false);
+  // The terminal now shows the instance (as a native view of it would): the app sees service:<name>.
+  await page.evaluate((id) => { window.splitManager._itemOf = () => ({ id: `svcinst:${id}` }); }, inst[0]);
+  const st = await page.evaluate(() => window.webtmuxHost.getState());
+  check(`${label}: focusedItem is service:hbsvc, never svcinst:`, st.focusedItem === 'service:hbsvc', String(st.focusedItem));
+  await cmd(page, 'toggleSidebar');
+  const sent = await stateUntil(page, (x) => x.focusedItem === 'service:hbsvc', 4000);
+  check(`${label}: …in the state message too`, sent?.focusedItem === 'service:hbsvc', String(sent?.focusedItem));
+  check(`${label}: no message to the app names a svcinst ref`, !JSON.stringify((await msgs(page)).map((x) => x.m)).includes('svcinst:'));
+  // An app that declares support gets the instance ref as it is.
+  const echoed = await page.evaluate(() => { window.webtmuxHost.setProfile({ ...JSON.parse(JSON.stringify(window.webtmuxHost.getProfile())), serviceInstances: true }); return window.webtmuxHost.getProfile().serviceInstances; });
+  const st2 = await page.evaluate(() => window.webtmuxHost.getState());
+  check(`${label}: with profile serviceInstances the profile echoes it and focusedItem is svcinst:<id>`, echoed === true && st2.focusedItem === `svcinst:${inst[0]}`, String(st2.focusedItem));
+  await ctx.close();
+}
+
 (async () => {
   require('fs').mkdirSync('/src/screenshots/verify', { recursive: true });
   const browser = await chromium.launch();
@@ -1145,6 +1187,7 @@ async function traceRun(browser, errors) {
   await sidebarModeRun(browser, 'phone', { viewport: { width: 402, height: 874 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }, true, 'floating', errors);
   await sidebarModeRun(browser, 'wide', { viewport: { width: 1400, height: 860 } }, false, 'saved', errors);
   await traceRun(browser, errors);
+  await serviceInstancesRun(browser, errors);
   check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
   await browser.close();
   const bad = results.filter((r) => !r.ok);

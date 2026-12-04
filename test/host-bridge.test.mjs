@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {
   BRIDGE_VERSION, COMMANDS, DEFAULT_PROFILE, normalizeProfile, readState, findHandler,
   createHostBridge, installHostBridge, FEATURES, MAX_BLOCKED, activePaneApp, APP_SOURCES, appRulesArg, serverSequencesLayer,
-  appTraceArg, sequenceGroupsArg, sequenceGroupsLayer,
+  appTraceArg, sequenceGroupsArg, sequenceGroupsLayer, hostItemRef, hostServiceName, servicesState,
 } from '../resources/js/host-bridge.js';
 import { createPanelHost } from '../resources/js/panel-host.js';
 
@@ -1741,4 +1741,65 @@ test('proseText: without a prose source there is no feature, field or state', as
   assert.equal(h.msgs[0].features.includes('proseText'), false);
   assert.equal('proseText' in b.getProfile(), false);
   assert.equal('prose' in h.msgs[0].state, false);
+});
+
+// ---- service instances for a host that does not know them (item 292) ------------------------------
+
+const instOf = () => ({ get: (id) => (id === 'aaaa' ? { id, service: 'grafana', name: 'grafana 2' } : null) });
+const svcManager = (focusedId, picks = []) => {
+  const { manager } = fakePage();
+  manager.focusedView = {};
+  manager._itemOf = () => (focusedId ? { id: focusedId } : null);
+  manager.services = {
+    launcher: true, model: { services: [{ name: 'grafana', url: 'http://x', frameable: true, alive: true }] },
+    instances: instOf(), ensureItem: (n) => ({ id: `svcinst:made-${n}` }),
+  };
+  manager.pickItem = (it) => picks.push(it.id);
+  return manager;
+};
+
+test('hostItemRef: an instance ref reaches a host without instance support as service:<name>', () => {
+  assert.equal(hostItemRef('svcinst:aaaa', false, instOf()), 'service:grafana');
+  assert.equal(hostItemRef('svcinst:gone', false, instOf()), null, 'a closed instance names no service');
+  assert.equal(hostItemRef('svcinst:aaaa', true, instOf()), 'svcinst:aaaa', 'a host that takes instances gets the ref as is');
+  for (const r of ['tmux:@3', 'cap:5', 'service:web']) assert.equal(hostItemRef(r, false, instOf()), r, r);
+});
+
+test('hostServiceName: service:<name> or a bare name; nothing else', () => {
+  assert.equal(hostServiceName('service:grafana'), 'grafana');
+  assert.equal(hostServiceName('grafana'), 'grafana');
+  for (const v of ['tmux:@3', 'svcinst:aaaa', '', 'service:', 7, null]) assert.equal(hostServiceName(v), '', String(v));
+});
+
+test('servicesState: focusedItem is service:<name> for an instance unless the host declared instances', () => {
+  assert.equal(servicesState(svcManager('svcinst:aaaa')).focusedItem, 'service:grafana');
+  assert.equal(servicesState(svcManager('svcinst:aaaa'), true).focusedItem, 'svcinst:aaaa');
+  assert.equal(servicesState(svcManager('svcinst:gone')).focusedItem, null);
+  assert.equal(servicesState(svcManager('@3')).focusedItem, 'tmux:@3');
+});
+
+test('serviceInstances: the profile flag is echoed only when set, hello lists the feature, state follows it', async () => {
+  for (const [profile, want] of [[{}, 'service:grafana'], [{ serviceInstances: true }, 'svcinst:aaaa'], [{ serviceInstances: 1 }, 'svcinst:aaaa'], [{ serviceInstances: 'yes' }, 'service:grafana']]) {
+    const h = recorder();
+    const b = createHostBridge({ handler: h, schedule: frames().schedule, init: { v: 1, profile } });
+    b.attach(svcManager('svcinst:aaaa'));
+    await tick();
+    assert.ok(h.msgs[0].features.includes('serviceInstances'), 'the page offers it');
+    assert.equal(h.msgs[0].state.focusedItem, want, JSON.stringify(profile));
+    assert.equal(b.getProfile().serviceInstances === true, want.startsWith('svcinst'));
+  }
+});
+
+test('openService: service:<name> from a host without instances picks that service\'s first instance', async () => {
+  for (const name of ['grafana', 'service:grafana']) {
+    const h = recorder(); const picks = [];
+    const b = createHostBridge({ handler: h, schedule: frames().schedule });
+    b.attach(svcManager('@3', picks));
+    await tick();
+    assert.equal(b.command('openService', { name }), true, name);
+    assert.deepEqual(picks, ['svcinst:made-grafana'], name);
+  }
+  const b = createHostBridge({ handler: recorder(), schedule: frames().schedule });
+  b.attach(svcManager('@3'));
+  assert.equal(b.command('openService', { name: 'tmux:@3' }), false);
 });
