@@ -757,6 +757,37 @@ export class ProseLayer {
       const v = L[side === 'right' ? col + 1 : col];
       return Number.isFinite(v) ? v : null;
     };
+    // A second reference that does not go through _cellLefts: a Range over the cell's own
+    // character in xterm's row text (WebKit puts these on whole pixels, so it is good to 1 px).
+    // _cellLefts places the layer as well, so a fault in it moves `drawn` and `xterm` together;
+    // `ref` still shows it (item 278: text past the last column after a bigger text size).
+    const refs = new Map();
+    const ref = (y, col, side) => {
+      let m = refs.get(y);
+      if (!m) {
+        m = [];
+        const cells = this._rows[y].cells;
+        const walker = document.createTreeWalker(rowEls[y], 4);
+        let node = walker.nextNode(); let off = 0; let x = 0;
+        while (node && x < cells.length) {
+          const c = cells[x];
+          if (c === '') { x++; continue; }
+          if (off + c.length > (node.textContent || '').length) { node = walker.nextNode(); off = 0; continue; }
+          m[x] = [node, off, off + c.length];
+          off += c.length; x++;
+        }
+        refs.set(y, m);
+      }
+      const at = m[col];
+      if (!at) return null;
+      const rg = document.createRange();
+      rg.setStart(at[0], at[1]); rg.setEnd(at[0], at[2]);
+      const r = rg.getBoundingClientRect();
+      if (!r || !(r.width > 0)) return null;
+      const sw = screen.offsetWidth || 0;
+      const k = sw > 0 && sr.width > 0 ? sr.width / sw : 1;
+      return ((side === 'right' ? r.right : r.left) - sr.left) / k;
+    };
     const items = [];
     for (let y = 0; y < this._rows.length; y++) {
       const rec = this._rows[y];
@@ -776,11 +807,12 @@ export class ProseLayer {
         const xt = edge(y, col, side);
         if (xt === null) continue;
         const grid = (side === 'right' ? col + 1 : col) * cw;
-        items.push({ y, col, kind, drawn, xterm: xt, grid });
+        items.push({ y, col, kind, drawn, xterm: xt, grid, ref: ref(y, col, side) });
       }
     }
     const worst = (k) => items.reduce((m, it) => (Math.abs(it[k] - it.xterm) > Math.abs((m?.[k] ?? 0) - (m?.xterm ?? 0)) ? it : m), null);
     const wd = worst('drawn'); const wg = worst('grid');
+    const wr = items.reduce((m, it) => (it.ref != null && (!m || Math.abs(it.drawn - it.ref) > Math.abs(m.drawn - m.ref)) ? it : m), null);
     const f = (v) => (Math.round(v * 100) / 100);
     const vv = typeof window !== 'undefined' ? window.visualViewport : null;
     // The friendly font as measured (canvas, _measure) against as drawn (a span in the layer):
@@ -818,6 +850,7 @@ export class ProseLayer {
       n: items.length,
       drawn: wd ? f(Math.abs(wd.drawn - wd.xterm)) : 0,
       grid: wg ? f(Math.abs(wg.grid - wg.xterm)) : 0,
+      ref: wr ? f(Math.abs(wr.drawn - wr.ref)) : 0,
       worst: wd ? `r${wd.y}c${wd.col}${wd.kind}:${f(wd.drawn)}/${f(wd.xterm)}/${f(wd.grid)}` : '',
       cw: f(cw * 1000) / 1000,
       screenW: f(sr.width),
@@ -834,7 +867,7 @@ export class ProseLayer {
   alignmentLine() {
     const a = this.alignment();
     if (!a) return 'none';
-    return `n=${a.n},drawn=${a.drawn},grid=${a.grid},worst=${a.worst},cw=${a.cw},w=${a.screenW},cols=${a.cols},dpr=${a.dpr},scale=${a.scale},font=${a.font.replace(/,.*$/, '').replace(/[\s"']/g, '')},cf=${String(a.canvasFont).replace(/,.*$/, '').replace(/[\s"']/g, '_')},meas=${a.measured},dom=${a.dom},runs=${a.runs.replace(/;/g, '.')}`;
+    return `n=${a.n},drawn=${a.drawn},grid=${a.grid},ref=${a.ref},worst=${a.worst},cw=${a.cw},w=${a.screenW},cols=${a.cols},dpr=${a.dpr},scale=${a.scale},font=${a.font.replace(/,.*$/, '').replace(/[\s"']/g, '')},cf=${String(a.canvasFont).replace(/,.*$/, '').replace(/[\s"']/g, '_')},meas=${a.measured},dom=${a.dom},runs=${a.runs.replace(/;/g, '.')}`;
   }
 
   // The debug readout (prose-mode debug: ?prose=debug or ⌃⌥⇧T): a panel at the top right

@@ -46,6 +46,18 @@ const PHONE_PROFILE = { toolbar: 'recents', hostControls: ['status', 'tools', 'm
 // spacing on its rows), as WebKit on the iPhone draws them narrower (8.657 against 8.690 px at
 // 14 px): the iPhone's condition, on any engine. Its grid readout must show the drift (> 3 px
 // by column 38, else the check is blind) while the drawn runs still sit on xterm's cells.
+// The same, against a reference that does not share the layer's cell-edge code (_cellLefts): a
+// Range over the cell's own character in xterm's row. WebKit puts those on whole pixels, hence
+// the wider tolerance; a fault in _cellLefts moves the layer and the `xterm` edges together and
+// shows only here.
+const REF_TOL = 2;
+function checkRef(tag, al) {
+  const withRef = al.items.filter((i) => i.ref != null);
+  const off = withRef.filter((i) => Math.abs(i.drawn - i.ref) > REF_TOL);
+  check(`${tag}: every pinned run and monospace cell within ${REF_TOL} px of its character in xterm's row (Range)`,
+    withRef.length > 0 && off.length === 0,
+    `${withRef.length} measured, ref=${al.ref}; ` + off.slice(0, 6).map((i) => `r${i.y}c${i.col}${i.kind} drawn ${i.drawn.toFixed(2)} range ${i.ref.toFixed(2)}`).join(' · '));
+}
 const DRIFT_CSS = '.xterm .xterm-rows { letter-spacing: 0.1px !important; }';
 const SIZES = [
   { name: 'desktop', ctx: { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 }, host: false },
@@ -97,13 +109,124 @@ async function run(engine, size) {
     check(`${tag}: pinned runs present (left and right)`, pins.some((i) => i.kind === 'L') && pins.some((i) => i.kind === 'R'), `${pins.length}`);
     check(`${tag}: every pinned run and monospace cell within ${TOL} px of xterm's cell edge`, off.length === 0,
       off.slice(0, 6).map((i) => `r${i.y}c${i.col}${i.kind} drawn ${i.drawn.toFixed(2)} xterm ${i.xterm.toFixed(2)}`).join(' · '));
+    checkRef(tag, al);
   } finally {
     await browser.close();
   }
 }
 
+// Text size changes (the user's phone report, 2026-12-03: "the font size may have changed, ya"):
+// the pinch, the toolbar's − / + and ⌃⌥= / ⌃⌥− step the size through SplitManager.setFontSize
+// (whole pixels, pinch steps of 2), Show all sets xterm's fontSize itself; xterm then measures its
+// cell again, re-renders every row and the fit changes cols. After each change: wait for the
+// screen to settle, then every pinned run and monospace cell must be on xterm's cells again, and
+// the layer's rows drawn at the new size. Steps: shrink, then grow (live, the fixture stays on
+// screen and tmux redraws it at the new width), a size picked before the page loads (reload),
+// and fractional sizes set on xterm directly (robustness: nothing in the page rounds them away).
+const STEPS = [
+  { live: 12 }, { live: 10 }, { live: 13 }, { live: 17 }, { live: 20 }, { live: 15 },
+  { load: 11 }, { load: 17 },
+  { raw: 12.5 }, { raw: 15.3 }, { raw: 17.75 },
+];
+const SIZE_RUNS = [
+  { name: 'desktop', ctx: { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 }, host: false },
+  { name: 'phone', ctx: { viewport: { width: 390, height: 664 }, deviceScaleFactor: 3, hasTouch: true }, host: true },
+];
+
+async function runSizes(engine, size) {
+  const tag = `${engine} ${size.name} sizes`;
+  const browser = await pw[engine].launch();
+  const ctx = await browser.newContext({ ...size.ctx, httpCredentials: { username: 'wt', password: 'wt' } });
+  if (size.host) {
+    await ctx.addInitScript((profile) => {
+      window.webkit = { messageHandlers: { webtmuxHost: { postMessage: () => {} } } };
+      window.__webtmuxHostInit = { v: 1, profile };
+    }, PHONE_PROFILE);
+  }
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => console.log(`PAGE ERROR (${tag}):`, e.message));
+  const boot = async () => {
+    await page.goto(URL + (size.host ? '' : '?prose=1'));
+    const up = await waitFor(() => page.evaluate(() => !!window.splitManager?.focusedUnit?.terminal?.cols), 15000);
+    if (size.host) await page.evaluate(() => window.webtmuxHost?.setProfile?.({ ...window.webtmuxHost.getProfile(), proseText: true }));
+    await page.evaluate(() => document.fonts?.ready);
+    return up;
+  };
+  // Settled: xterm's size and cols unchanged for three frames, then 400 ms (tmux's redraw).
+  const settle = async () => {
+    await page.evaluate(() => new Promise((res) => {
+      const t = window.splitManager.focusedUnit.terminal;
+      let last = ''; let same = 0;
+      const tick = () => {
+        const k = `${t.options.fontSize}/${t.cols}x${t.rows}/${t._core?._renderService?.dimensions?.css?.cell?.width}`;
+        same = k === last ? same + 1 : 0; last = k;
+        if (same >= 3) res(); else requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    }));
+    await sleep(400);
+  };
+  const read = () => page.evaluate(() => {
+    const u = window.splitManager.focusedUnit;
+    const al = u.prose?.alignment?.();
+    const rowSizes = [...u.terminal.element.querySelectorAll('.wt-prose-row')].map((e) => parseFloat(e.style.fontSize));
+    return al && { ...al, size: u.terminal.options.fontSize, rowSizes };
+  });
+  try {
+    if (!check(`${tag}: terminal is up`, !!(await boot()))) return;
+    await page.evaluate(() => window.splitManager.setFontSize(14));
+    await settle();
+    tmux('send-keys', '-t', 'dev:editor', `clear; cat ${FIXTURE}`, 'Enter');
+    await waitFor(() => page.evaluate(() => { const al = window.splitManager.focusedUnit.prose?.alignment?.(); return al && al.n > 0; }), 10000);
+    for (const st of STEPS) {
+      const px = st.live ?? st.load ?? st.raw;
+      const how = st.live != null ? 'live' : st.load != null ? 'at load' : 'raw (xterm option)';
+      if (st.live != null) await page.evaluate((v) => window.splitManager.setFontSize(v), px);
+      else if (st.load != null) {
+        // The size is the view profile's (StateStore, saved to the server after a short delay):
+        // let it reach the server before the reload reads it.
+        await page.evaluate((v) => window.splitManager.setFontSize(v), px);
+        await sleep(2500);
+        await boot();
+      }
+      else {
+        await page.evaluate((v) => {
+          const u = window.splitManager.focusedUnit;
+          u.terminal.options.fontSize = v; u.fitAddon?.fit(); u.sendResize?.();
+        }, px);
+      }
+      await settle();
+      // tmux redraws the window at its new width; a fresh cat after a reload (the screen comes
+      // from tmux either way).
+      if (st.load != null) {
+        tmux('send-keys', '-t', 'dev:editor', `clear; cat ${FIXTURE}`, 'Enter');
+        await waitFor(() => page.evaluate(() => { const al = window.splitManager.focusedUnit.prose?.alignment?.(); return al && al.n > 0; }), 10000);
+        await settle();
+      }
+      const al = await read();
+      const name = `${tag}: ${px}px ${how}`;
+      if (!check(`${name}: the layer draws the fixture`, !!al && al.n > 0, JSON.stringify(al && { n: al.n, size: al.size }))) continue;
+      const off = al.items.filter((i) => Math.abs(i.drawn - i.xterm) > TOL);
+      console.log(`  ${name}: n=${al.n} drawn=${al.drawn} ref=${al.ref} grid=${al.grid} worst=${al.worst} cw=${al.cw} cols=${al.cols}`);
+      check(`${name}: xterm is at the size`, al.size === px, `${al.size}`);
+      check(`${name}: the layer's rows are drawn at the size`, al.rowSizes.length > 0 && al.rowSizes.every((v) => Math.abs(v - px) < 0.01), al.rowSizes.slice(0, 4).join(','));
+      check(`${name}: every pinned run and monospace cell within ${TOL} px of xterm's cell edge`, off.length === 0,
+        off.slice(0, 6).map((i) => `r${i.y}c${i.col}${i.kind} drawn ${i.drawn.toFixed(2)} xterm ${i.xterm.toFixed(2)}`).join(' · '));
+      checkRef(name, al);
+    }
+    await page.screenshot({ path: `${SHOTS}/prose-align-${engine}-${size.name}-sizes.png` });
+  } finally {
+    await page.evaluate(() => window.splitManager?.setFontSize?.(null)).catch(() => {});
+    await browser.close();
+  }
+}
+
 (async () => {
-  for (const engine of ['chromium', 'webkit']) for (const size of SIZES) await run(engine, size);
+  const only = process.env.ALIGN_ONLY || '';
+  for (const engine of ['chromium', 'webkit']) {
+    if (only !== 'sizes') for (const size of SIZES) await run(engine, size);
+    if (only !== 'base') for (const size of SIZE_RUNS) await runSizes(engine, size);
+  }
   console.log(failed ? `\n${failed} FAILED` : '\nALL PASS');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.log('FAIL  driver error', e); process.exit(2); });
