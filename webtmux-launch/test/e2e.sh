@@ -594,11 +594,12 @@ if wait_for /tmp/adopt1.log 'ready: http' 45; then
   UA=$(url_from /tmp/adopt1.log)
   code=$(curl -s -o /dev/null -w '%{http_code}' "$UA")
   [ "$code" = 200 ] && ok "reached the adopted UI through the tunnel ($UA)" || no "adopted UI → $code"
-  # Adopt mode has no launch key, and the desktop gives no AdoptToken (only the
-  # app does, to its own web view): the adopted launcher's /_launcher/ stays closed.
+  # Adopt mode has no launch key; the desktop launcher mints a per-launch token and
+  # hands it to the browser in the URL fragment (item 287), so a request without
+  # that token (this one, and the printed url, which has no fragment) is refused.
   UB=$(printf '%s' "$UA" | sed -E 's#^(http://[^/]+).*#\1#')
   code=$(curl -s -o /dev/null -w '%{http_code}' "$UB/_launcher/services?t=anything")
-  [ "$code" = 403 ] && ok "the desktop's adopted launcher refuses /_launcher/services (no token of its own) → 403" \
+  [ "$code" = 403 ] && ok "the desktop's adopted launcher refuses /_launcher/services (a request without its per-launch token) → 403" \
                     || no "desktop adopt /_launcher/services → $code (want 403)"
 else
   no "adopt mode never became ready"; cat /tmp/adopt1.log

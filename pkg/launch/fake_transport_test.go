@@ -9,6 +9,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -426,13 +427,15 @@ func TestRunAdoptsARunningWebtmux(t *testing.T) {
 	}
 }
 
-// Adopt mode has no launch key, so /_launcher/ needs the token the front-end
-// gave (Deps.AdoptToken: the app mints one per Start and hands it to its own
-// web view, user decision 2026-12-04); without one it stays closed (the
-// desktop). Requests with no token or a wrong one are refused either way.
-func TestRunAdoptedLauncherRequiresTheFrontEndsToken(t *testing.T) {
-	const token = "adopt-token-from-the-app"
-	presence := func(t *testing.T, opened, q string) int {
+// Adopt mode has no launch key, so /_launcher/ needs a per-launch token: the
+// front-end's (Deps.AdoptToken: the app mints one per Start and hands it to its
+// own web view, user decision 2026-12-04) or, without one (the desktop), one
+// minted by adoptLaunchToken and added to the opened address as a fragment
+// (item 287). Requests with no token or a wrong one are refused either way,
+// and the token never reaches the console.
+func TestRunAdoptedLauncherRequiresAPerLaunchToken(t *testing.T) {
+	const given = "adopt-token-from-the-app"
+	get := func(t *testing.T, opened, q string) int {
 		t.Helper()
 		u, err := url.Parse(opened)
 		if err != nil {
@@ -448,11 +451,7 @@ func TestRunAdoptedLauncherRequiresTheFrontEndsToken(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		given string
-		want  map[string]int
-	}{
-		{"the app's token", token, map[string]int{"?t=" + token: 200, "": 403, "?t=wrong": 403, "?t=" + token + "x": 403}},
-		{"no token (the desktop)", "", map[string]int{"?t=" + token: 403, "": 403, "?t=": 403}},
-	} {
+	}{{"the app's token", given}, {"no token given (the desktop): one is minted", ""}} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFakeTarget(t, probeOneRunning)
 			r := startFakeRunWith(t, f, Env{}, func(d *Deps) { d.AdoptToken = tc.given })
@@ -460,12 +459,41 @@ func TestRunAdoptedLauncherRequiresTheFrontEndsToken(t *testing.T) {
 			r.ui.mu.Lock()
 			opened := r.ui.opened[0]
 			r.ui.mu.Unlock()
-			for q, want := range tc.want {
-				if got := presence(t, opened, q); got != want {
+			u, _ := url.Parse(opened)
+			token := tc.given
+			if tc.given == "" {
+				key := LaunchTokenFragmentKey + "="
+				if !strings.HasPrefix(u.Fragment, key) || len(u.Fragment) < len(key)+43 {
+					t.Fatalf("the opened address must carry a minted token in its fragment: %q", opened)
+				}
+				token = strings.TrimPrefix(u.Fragment, key)
+				if r.ui.shown() == 1 && strings.Contains(r.ui.out.String(), token) {
+					t.Errorf("the token reached the console:\n%s", r.ui.out.String())
+				}
+			} else if u.Fragment != "" {
+				t.Errorf("a token the front-end gave needs no fragment: %q", opened)
+			}
+			for q, want := range map[string]int{"?t=" + token: 200, "": 403, "?t=wrong": 403, "?t=" + token + "x": 403, "?t=": 403} {
+				if got := get(t, opened, q); got != want {
 					t.Errorf("GET %s%s: %d, want %d", launcherPrefix, q, got, want)
 				}
 			}
 		})
+	}
+}
+
+// One place decides the adopt token: the front-end's, else 32 fresh bytes.
+func TestAdoptLaunchToken(t *testing.T) {
+	if tok, frag := adoptLaunchToken("given"); tok != "given" || frag != "" {
+		t.Errorf("given: %q %q", tok, frag)
+	}
+	a, fa := adoptLaunchToken("")
+	b, _ := adoptLaunchToken("")
+	if len(a) != 43 || a == b || fa != "#"+LaunchTokenFragmentKey+"="+a {
+		t.Errorf("minted: %q %q %q", a, b, fa)
+	}
+	if raw, err := base64.RawURLEncoding.DecodeString(a); err != nil || len(raw) != 32 {
+		t.Errorf("not 32 base64url bytes: %v", err)
 	}
 }
 

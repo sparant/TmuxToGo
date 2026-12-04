@@ -49,7 +49,11 @@ func openChromeApp(url string) bool {
 }
 
 // chromeAppShim is the shim of the Chrome app installed for url, or "".
+//
+// A fragment (an adopted launcher's token, "#wlt=…") is not part of the match:
+// the installed app opens its own saved address, so it cannot carry one.
 func chromeAppShim(url string) string {
+	url, _, _ = strings.Cut(url, "#")
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return ""

@@ -6,6 +6,7 @@ import { SplitManager } from './split-manager.js';
 import { installKeyboardFollow } from './keyboard-follow.js';
 import { installHostBridge } from './host-bridge.js';
 import { installLauncher } from './launcher-boot.js';
+import { readLaunchFragment } from './launch-fragment.js';
 import { settings } from './settings-registry.js';
 import { copyBuffers } from './copy-buffer-store.js';
 import { hostInput } from './host-input.js';
@@ -30,6 +31,9 @@ import './components/region-head.js';
 // Installed now so window.webtmuxHost exists as early as possible; it starts acting
 // (and says hello) once the SplitManager is up.
 const hostBridge = installHostBridge(window);
+
+// An adopted webtmux's launcher token arrives in the address's fragment (launch-fragment.js).
+readLaunchFragment(window);
 
 // The page's colours follow this browser's terminal theme from the first paint.
 applyThemeCss(loadTheme());

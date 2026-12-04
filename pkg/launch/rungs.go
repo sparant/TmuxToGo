@@ -557,7 +557,7 @@ func (s *supervisor) ready(a *attemptRec) {
 				fmt.Fprintf(s.out, "(%v)\n", err)
 			}
 		case !s.noBrowser && s.open != nil:
-			if err := s.open(s.url); err != nil {
+			if err := s.open(s.url + s.openFragment); err != nil {
 				fmt.Fprintf(s.out, "(could not open a browser: %v)\n", err)
 			}
 		}

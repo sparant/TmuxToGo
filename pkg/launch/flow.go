@@ -8,6 +8,7 @@ package launch
 import (
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -62,8 +63,8 @@ type Deps struct {
 	// own then, so otherwise it refuses every such request). It is for a
 	// front-end that shows the page itself and hands it the same token
 	// directly, never through webtmux or tmux (the iPhone app: a fresh secret
-	// per Start, given to its own web view). "" (the desktop) keeps the
-	// adopted launcher's /_launcher/ closed. Launch mode ignores it: the
+	// per Start, given to its own web view). "" (the desktop) has the
+	// launcher mint one and add it, as a URL fragment, to the page it opens. Launch mode ignores it: the
 	// launch key's token, which webtmux serves its signed-in page, applies.
 	AdoptToken string
 	// PageSockets turns on the launcher socket and the desktop's rung 4,
@@ -769,12 +770,36 @@ func adopt(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, state
 		fmt.Fprintln(out, "not opening a browser: that instance wants a password we cannot recover, and the URL would just 401")
 	}
 	sup.host = env.ladder
-	// No launch key here, so /_launcher/ (presence, services) stays closed
-	// unless the front-end gave a token it hands its own page (Deps.AdoptToken).
-	sup.launchToken = env.adoptToken
+	// No launch key here, so /_launcher/ (presence, services) has a token of
+	// its own per launch (adoptLaunchToken): the front-end's, or one minted here.
+	sup.launchToken, sup.openFragment = adoptLaunchToken(env.adoptToken)
 	sup.setTrafficLog(o.trafficLog)
 	state.emit(StateStarting, sup.url)
 	return sup.run(ctx)
+}
+
+// LaunchTokenFragmentKey names the URL-fragment parameter that carries an
+// adopted launcher's token to the page it opens (read by
+// resources/js/launch-fragment.js). A fragment is never sent to a server,
+// never logged here and never put in tmux state.
+const LaunchTokenFragmentKey = "wlt"
+
+// adoptLaunchToken is the one place that decides the token /_launcher/
+// requires when a webtmux is adopted (no launch key): the front-end's own
+// (Deps.AdoptToken, which it hands its page itself, so no fragment) or a fresh
+// 32-byte secret minted here, which comes back as a URL fragment for the
+// front-end to add to the page it opens. A failing random source leaves "":
+// /_launcher/ then refuses everything (fail closed).
+func adoptLaunchToken(given string) (token, fragment string) {
+	if given != "" {
+		return given, ""
+	}
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", ""
+	}
+	token = base64.RawURLEncoding.EncodeToString(b)
+	return token, "#" + LaunchTokenFragmentKey + "=" + token
 }
 
 // compareRunningBuild says nothing when the adopted webtmux is the build this

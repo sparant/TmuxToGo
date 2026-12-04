@@ -101,6 +101,9 @@ type supervisor struct {
 	// Key.PageSocketToken), required on every /_launcher/ request on the
 	// desktop and on the phone alike; "" refuses every one (front_http.go).
 	launchToken string
+	// openFragment is added to the address opened in the browser (never
+	// printed or logged): an adopted launcher's minted token as "#wlt=<token>".
+	openFragment string
 	// cookieName is webtmux's session cookie name, never passed to a private
 	// service (cookies on 127.0.0.1 are shared across ports).
 	cookieName string
