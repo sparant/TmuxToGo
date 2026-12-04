@@ -12,6 +12,8 @@
 // the "how it's detected" details are DESIGN-prose-font.md's). A line is cut into runs at gaps of
 // 2+ spaces, where the font changes, and around a real column a single space away (cutAtColumns,
 // cutAtMarks).
+//   (A real column needs two lines with the wide gap at its start, or a neighbour's gap plus a
+//   second shared start, as a table has; one line's gap pins only its own run.)
 //   1. WHICH FONT. Drawing characters, art-like runs (isArt) and a frame's top or bottom edge
 //      (isFrameEdge) are monospace; every other run the friendly font.
 //   2. WHERE IT SITS. A run lines up with its column, the runs overlapping it above and below
@@ -99,20 +101,30 @@ export function lineRuns(cells) {
 }
 
 // Rule 2's cut, sharpened (user, 2026-12-03, the Claude limits table): a line is also cut at a
-// single space when the word after it starts on a column that a run after a gap of 3+ spaces uses
-// on the line above or below — a real column, never an ordinary word start or a sentence's double
+// single space when the word after it starts on a column that runs after a gap of 3+ spaces use
+// on two of the lines (this, above, below), or on one neighbour that shares a second run start with
+// this line — a real column, never an ordinary word start or a sentence's double
 // space, so wrapped prose never splits by coincidence (fixture prose-chance). lines: per line its runs (lineRuns); cells: per line its cells. Returns
 // the lines' runs, re-cut.
 export function cutAtColumns(lines, cells) {
   const colStarts = lines.map((runs) => new Set(runs.filter((r) => r.gap >= COLUMN_GAP).map((r) => r.start)));
+  // A column needs two witnesses (item 278, 2026-12-04, the wrapped paragraph whose "shraed" began
+  // under a lone "i'm"): two lines with the wide gap at that start, or one neighbour's wide gap
+  // plus a second start (after a gap of 2+) that the neighbour and this line share, as a table's
+  // rows do. One line's gap alone pins only its own run.
+  const starts = lines.map((runs) => new Set(runs.filter((r) => r.gap >= 2).map((r) => r.start)));
+  const near = (i, c) => {
+    const wide = [i - 1, i, i + 1].filter((k) => colStarts[k]?.has(c));
+    if (wide.length >= 2) return true;
+    return [i - 1, i + 1].some((k) => colStarts[k]?.has(c) && [...starts[k]].some((x) => x !== c && starts[i].has(x)));
+  };
   return lines.map((runs, i) => {
-    const near = (c) => !!(colStarts[i - 1]?.has(c) || colStarts[i + 1]?.has(c));
     const out = [];
     for (const r of runs) {
       if (r.kind !== 'text' || r.mono) { out.push(r); continue; }   // art sits on its cells already
       let from = r.start; let gap = r.gap;
       for (let x = r.start + 1; x < r.end; x++) {
-        if (cells[i][x - 1] === ' ' && cells[i][x] !== ' ' && near(x)) {
+        if (cells[i][x - 1] === ' ' && cells[i][x] !== ' ' && near(i, x)) {
           out.push({ ...textRun(cells[i], from, x - 1, gap), cut: from !== r.start });
           from = x; gap = 1;
         }

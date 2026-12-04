@@ -206,7 +206,8 @@ test("rule 2's column vote: the docker-usage table (the user's paste) — names 
 
 test("rule 2's cut at a column's single space: only under a run after a 3+ gap, never inside art", () => {
   const P = (txt) => screenPlan(pad(rows(txt), 60)).map((p) => p.runs.map((r) => [r.start, r.pin || '~', r.text]));
-  assert.deepEqual(P('alpha beta [x]\nshort      [y]')[0], [[0, 'left', 'alpha beta'], [11, 'left', '[x]']], 'the [ under a 6-space gap cuts and lines up');
+  assert.deepEqual(P('short      [y]\nalpha beta [x]\nlast       [z]')[1], [[0, 'left', 'alpha beta'], [11, 'left', '[x]']], 'the [ under two 6-space gaps cuts and lines up');
+  assert.deepEqual(P('alpha beta [x]\nshort      [y]')[0], [[0, 'left', 'alpha beta [x]']], "one line's wide gap alone cuts no neighbour (2026-12-04, fixture prose-wrap-gap)");
   assert.deepEqual(P('one two three\nfour.  three')[0], [[0, 'left', 'one two three']], "a sentence's double space is no column");
   assert.deepEqual(P('a = b + c | d\nxxxxxxx   | e')[0].length, 1, 'art is not cut (it sits on its cells)');
 });
