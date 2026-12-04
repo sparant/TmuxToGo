@@ -1,0 +1,11 @@
+┌ /home/nathan (41 visible, 5M total, 870.13 GiB) ───────────────────────────── . = o|.. = u ── ⇊ = Ctrl+d|↓ = j|⇈ = Ctrl+u|↑ = k ┐
+│ 850.97 GiB |   97.8%  █████████▊ | /Projects                                                                                    █
+│   6.64 GiB |    0.8%  ▏          | /.local                                                                                      █
+│   4.66 GiB |    0.5%             | /.venv                                                                                       █
+│   3.43 GiB |    0.4%             |  cuda-repo-wsl-ubuntu-12-8-local_12.8.0-1_amd64.deb                                          █
+│   2.24 GiB |    0.3%             | /.vscode-server                                                                              █
+│ 571.95 MiB |    0.1%             | /snap                                                                                        █
+│ 116.00 KiB |    0.0%             |  .bash_history                                                                               █
+│      0   B |    0.0%             |  .sudo_as_admin_successful                                                                   █
+│                                                                                                                                 ║
+└─────────────────────────────────────────────────────────────────────────── mark-move = d | mark-toggle = space | toggle-all = a ┘

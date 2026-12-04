@@ -90,43 +90,116 @@ Before/after screenshots: `.scratch-prose/before-simplify/` and `.scratch-prose/
   rc=0, find-highlights 16/16. e67b4e9 (frame/wrapped typing block): node 2026/0, prose-font ALL PASS
   (116); its own verify-page not run yet.
 
-## Exact next steps (the remaining phase 2 steps, then Markdown marks)
+## Round 3 (2026-12-03, this session): commits, newest last
 
-Helpers: one driver alone = build `webtmux-test` + `docker run -v /workspace/webtmux-278:/src -e
-DRIVER=<d> <verify image> bash /src/screenshots/harness/run.sh` (see verify-page.sh); verify-page on a
-frozen local clone under `.scratch-prose/` (docker cannot see the scratchpad) so work continues
-meanwhile. Mirror `resources/js` → `bindata/static/js` before building.
+- 36626a6 **A. mouse reverse translation** (`resources/js/prose-mouse.js` pure + `test/prose-mouse.test.mjs`;
+  `ProseLayer._translate`/`_knots`): real mouse events over prose rows are replaced at the window (capture) by the
+  same event at the drawn character's cell (same fraction across). Only `isTrusted` events (the unit's own
+  re-dispatches already carry cells). xterm accepts the re-dispatched events (no `terminal.select` fallback needed).
+  Driver: real drag selects exactly the drawn letters, dblclick the drawn word, SGR mouse reports give the drawn
+  character's cell. verify-page (`v278c-vpa`, clone `.scratch-prose/vp-a`): node 2031/0, go ok, prose-font,
+  term-look, chrome-themes ALL PASS, mousemode 40/40, find-highlights 16/16, capture-selection 27/27,
+  desktop-layout 255/255.
+- 4a17869 **B. layer-drawn backgrounds / selection / link underline** (`_underlay`, `_selectionColour`,
+  `_clipSelection`, `_observe`, `_xtermStyles` → {color, bg, under(style)}): xterm's spans on hidden rows get
+  `opacity:0` (computed colours stay readable); boxes at the drawn letters via `drawnXAt(knots)`; xterm's
+  `.xterm-selection` clip-pathed to mono rows; a MutationObserver redraws on link-hover row rebuilds (skipped
+  during onRender). The selection rule in `screenPlan` and the bg-change chain cut are gone. Note: the light-theme
+  bg check in the driver meets a row-wide `xterm-decoration-top` band (a reader-view mark?) on row 0, so it only
+  checks coverage there; the strict per-stretch hug is checked by the selection highlight check. OSC 8 hover does
+  not change xterm's underline in this build; the link check uses a registered link provider. verify-page
+  (`v278c-vpb`, `.scratch-prose/vp-b`): all of the above plus selection-reflow 24/24, top-edge-select 6/6 PASS.
+- b539c65 **Rule 2 per column** (coordinator, user-approved): see DESIGN rule 2. Sharpened while building (in the
+  plan's log): the overlapping run sharing start/end is preferred; for text a longer monospace run (==== / ────)
+  ends the walk (else the docker title line went right by coincidence through the rules); ties go by start, so
+  **MEM % is left-anchored — the user's list said right: open question** (tie-break by end would flip
+  `name   value / other  thing` and justified first runs). Driver: docker-usage 78 runs on their cells; markdown
+  table's closing `|` is now pinned left (tie with the next row's) instead of right. prose-font driver ALL PASS
+  (128 checks); verify-page for b539c65 not run yet.
 
-1. **Mouse reverse translation** (plan "Mouse"): in prose-layer.js intercept pointerdown/move/up,
-   mousedown/move/up, click, dblclick, contextmenu (capture phase on xterm's screen element; wheel
-   passes) when the target row is a prose row (`this._rows[y]`); find the character drawn under
-   clientX with the existing `cellBox(y, col)` (Range over the run's text; runs carry `_wt.map`) — scan
-   the row's runs for the box containing x (gaps: nearest cell), and re-dispatch a cloned event to
-   xterm's element (`.xterm-screen`) with clientX at that cell's centre (mark it to skip
-   re-interception). Driver: a real `page.mouse` drag over a prose line → `terminal.getSelection()` is
-   exactly the characters dragged over; if xterm ignores synthetic events, fall back to
-   `terminal.select(col, row, len)`. Mouse mode: an app enabling `\e[?1000h\e[?1006h` that echoes the
-   reported cell; a click on a prose word reports that character's column.
-2. **Layer backgrounds + selection highlight**: per prose chain, read each cell's background from
-   xterm's row spans (like `_xtermColours`, `backgroundColor`), draw boxes under each drawn character
-   (from the Range boxes), hide xterm's backgrounds on hidden rows (CSS on `div.wt-prose-hide span`),
-   draw the selection from `terminal.getSelectionPosition()` hugging the drawn letters and hide xterm's
-   `.xterm-selection` divs on prose rows; link-hover underline likewise. Then remove the bg-change cut
-   in `_drawRow` and the `selection` rule in `screenPlan` (+ tests, driver "a selected row goes back to
-   monospace" → "stays prose, highlight hugs the letters"). Update DESIGN-prose-font.md (drop the
-   "being built" notes it covers).
-3. **Copy mode stays prose**: `screenGate` drops `copyMode`; add `#{rectangle_toggle}` to the Go pane
-   rows next to `#{alternate_on}` (pkg/tmux, wt-panes subscription; never run-shell — item 242), gate
-   only on it; glide: on the mono switch, set a CSS transform transition (~150 ms) on each
-   `.wt-prose-run` from its drawn x to its cell x, then hand over to xterm's glyphs on transitionend;
-   back the same way; `prefers-reduced-motion` → instant. The decision itself stays immediate.
-   Driver: click-drag into copy mode (glyph rect under the pointer unchanged across the transition),
-   copy-mode cursor/selection backgrounds under the drawn letters, rectangle toggle → mid-glide runs
-   between drawn x and cell x, at the end on cells (±1 px) with xterm's glyphs visible; reduced motion
-   instant. Go tests.
-4. **Markdown marks** (plan "Markdown marks", DESIGN section): code spans monospace + faint tint,
-   `**bold**` bold, markers dimmed not removed; its own setting Terminal > Markdown marks (default On,
-   `?prose-md=0/1`), unit tests and driver as the plan lists.
+## Exact next steps (in order; each its own commit, user redeploys between)
+
+1. **Fixtures as permanent regression cases** (coordinator, user 2026-12-03 "are we collecting these examples all as
+   test cases…"): every user example a file under `test/fixtures/` (have: claude-bottom, numbered-list, diagrams,
+   docker-usage, dua.txt (copied, uncommitted until this step); add claude-limits (text in step 2 below), the
+   docker build line `[stage-1 2/6] RUN apt-get update && apt-get install -y --no-install-recommends       libevent-core-2.1-7 libncursesw6 libtinfo6 ca-certificates bash  && rm -rf /var/`
+   with a prompt line below and the cursor on the prompt (typing block must not swallow it), and the fullscreen
+   Claude recording `screenshots/harness/fixtures/claude-fullscreen.raw`); a manifest
+   `test/fixtures/prose-fixtures.json` with per fixture its origin (user's words/date) and expectations as data
+   (per row mono/prose, pinned runs and edge, columns that must start/end together, cursor for typing cases); a
+   test that fails when a fixture has no manifest entry or an entry has no file (prove it fires with a temp
+   fixture); the driver renders every manifest fixture in Monospace and Smart, checks runs on cells ±1 px, and
+   writes a gallery to `.scratch-prose/gallery/`; DESIGN "Cases" table names the fixture per row and says new user
+   examples go into the manifest before any rule change.
+2. **Cut at a column's single space** (coordinator; wording: "A line is cut into runs at gaps of 2+ spaces, wherever
+   the font changes, and at a single space when the word after it starts on a column that a gap-started run uses on
+   the line above or below"; guard: the neighbour's run itself starts after a 2+ gap). Code written and unit-free
+   so far, set aside here; wire it in `screenPlan` as
+   `const lines = cutAtColumns(sub.map((cells) => lineRuns(cells)), sub);` before `pinRuns`:
+   ```js
+// Rule 2's cut, sharpened (user, 2026-12-03): a line is also cut at a single space when the word
+// after it starts on a column that a run after a gap of 2+ spaces uses on the line above or below
+// — a real column, never an ordinary word start, so wrapped prose never splits by coincidence.
+// lines: per line its runs (lineRuns); cells: per line its cells. Returns the lines' runs re-cut.
+export function cutAtColumns(lines, cells) {
+  const colStarts = lines.map((runs) => new Set(runs.filter((r) => r.gap >= 2).map((r) => r.start)));
+  return lines.map((runs, i) => {
+    const near = (c) => !!(colStarts[i - 1]?.has(c) || colStarts[i + 1]?.has(c));
+    const out = [];
+    for (const r of runs) {
+      if (r.kind !== 'text') { out.push(r); continue; }
+      let from = r.start; let gap = r.gap;
+      for (let x = r.start + 1; x < r.end; x++) {
+        if (cells[i][x - 1] === ' ' && cells[i][x] !== ' ' && near(x)) {
+          out.push(makeRun(cells[i], from, x - 1, gap));
+          from = x; gap = 1;
+        }
+      }
+      out.push(from === r.start ? r : makeRun(cells[i], from, r.end, gap));
+    }
+    return out;
+  });
+}
+const makeRun = (cells, start, end, gap) => {
+  const r = { start, end, kind: 'text', text: cells.slice(start, end).join(''), gap };
+  if (isArt(r.text)) r.mono = 'art';
+  return r;
+};
+   ```
+   Fixture claude-limits (exact):
+   ```
+CLAUDE LIMITS — max 20x                                                                                                  [0/156124]
+official · 60s ago · next poll 4m08s
+──────────────────────────────────────────────────────────────────────────────
+◆ Weekly (all models) [█████████████████████████████░░░░░]  86.0%  resets 16:00 in 46h 41m
+  Weekly (Fable)      [█████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░]  16.0%  resets 16:00 in 46h 41m
+──────────────────────────────────────────────────────────────────────────────
+   ```
+   Expect: the all-models line's `[` its own run pinned at its cell (same x as the Fable line's, touching the bar);
+   bars, `]`, percentages, "resets" aligned; `[0/156124]` right-anchored at the edge; plus a 4+ line wrapped-prose
+   fixture where words line up by chance: no single-space splits. Re-read the whole rule list; keep it to a few
+   lines; tell the coordinator what to merge if it passes ~10 lines.
+3. **dua-cli sharpenings** (coordinator, user-approved; fixture `test/fixtures/dua.txt`): (a) column vote wins
+   over "begins the line's text" (sizes after the │ end with dua's `|`); (b) a character repeating in the same
+   column down 3+ consecutive lines (dua's `|`) is a column on its own: cut on both sides, pinned at its cell, text
+   after it judged by the column rule; (c) a frame's top/bottom edge (text starts and ends with a frame corner:
+   ┌…┐, └…┘, ╭…╮) is monospace as a whole (rule 1's "drawing characters"). Expect: borders, bars, both `|` columns,
+   sizes (right), percents (right), names (left), header/bottom edges on cells ±1 px. Update DESIGN rules + plan
+   log in the same commit; the coordinator merges into trial/next when reported.
+4. **C. copy mode stays prose** (brief): drop `copyMode` from `screenGate`; `#{rectangle_toggle}` in the Go pane
+   rows next to `#{alternate_on}` (pkg/tmux, wt-panes subscription; never run-shell, item 242); gate only on it;
+   ~150 ms glide (CSS transform transition on `.wt-prose-run` from drawn x to cell x; reduced motion instant).
+   Also decide: rule 3's typing block in copy mode (the copy cursor moving would flip rows) — record in DESIGN/log.
+   The copy-mode cursor on prose rows: xterm's `.xterm-cursor` span is still visible at its cell; draw it in
+   `_underlay` at the drawn letter and hide xterm's there. Driver: click-drag into copy mode with `steps: 8`
+   (the step-A drag uses one move only because copy mode still gates the pane), glyph under the pointer unmoved.
+5. **D. Markdown marks** as the brief/DESIGN say (`?prose-md=0/1`, Terminal > Markdown marks, tint via
+   `_underlay` boxes).
+
+Helpers: `/tmp/claude-1000/-workspace/11148420-d0e0-4130-b144-a1dbccaaa7b8/scratchpad/one-driver.sh <driver>...`
+(mirrors resources/js → bindata, builds, runs drivers on the worktree; may be gone after a reboot — it is the
+verify-page.sh build + driver lines). verify-page on a frozen clone: `git clone -q /workspace/webtmux-278
+.scratch-prose/vp-X`, then verify-page.sh on it, alone on the machine.
 
 ## Results
 
