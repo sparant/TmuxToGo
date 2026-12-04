@@ -1,3 +1,76 @@
+# HANDOFF-106 (2026-12-03, seventh agent): security (token + private/public services) — READ FIRST
+
+## Threat (user decision 2026-12-03)
+On the phone the app's gomobile launcher answered /_launcher/ on 127.0.0.1 with only a Host check, and each
+service was a bare 127.0.0.1 byte forward. Other apps on the phone (the Duo runs two side by side) and any
+website in a browser can send requests to 127.0.0.1 (the Host check passes), so localhost-trusting services
+(Jupyter, dashboards) were open to every app on the phone. The desktop launcher already required the page
+socket token on /_launcher/, but only when it had a page hub (desktop only).
+
+## Mechanism (6d596f1, not landed)
+- **Token on /_launcher/ everywhere**: `supervisor.launchToken` = `launchauth.Key.PageSocketToken()` from the
+  target's key (flow.go), set on the phone and the desktop alike; `launcherAllowed` requires it (`?t=` or
+  `X-Webtmux-Launch-Token`, `tokenEqual` = constant-time), fails closed without a key. Reused, not new: webtmux
+  already serves it in config.js to signed-in pages (behind the SameSite=Strict session cookie) and the page's
+  ServicesModel already sends `?t=` on every query, so the app's own web view sends it with no app change; a
+  cookie or URL-scheme injection would have needed app work and a second secret. It is per server key, not
+  per launch (the per-launch part is the services' secret below).
+- **Private services (default)**: each service's 127.0.0.1:<random> listener is an http.Server
+  (`servePrivate`/`privateHandler` in services.go) that answers only with cookie `webtmux_svc_<port>`
+  (HttpOnly, SameSite=Strict) = HMAC(secret, cookie|addr); the cookie is set by
+  `/__webtmux/service-auth?ticket=HMAC(secret, ticket|addr)&to=<path>` (303 to a same-origin path only).
+  `secret` is 32 random bytes per ServiceManager (launcher start). `/_launcher/services` returns `open` (that
+  address) besides `url`; the page shows a service by `openAddress(s)` (`open || url`: iframe src, browser
+  tab, the hosted `openService` url) and never stores it (Recents/Pinned keep `url`). Authorised requests and
+  WebSocket upgrades go through httputil.ReverseProxy over `m.proxy` (DialContext = the in-process
+  PortDialer: sshx direct-tcpip on the phone, `ssh -W` on the desktop); no other listener. Host is kept (the
+  service sees its own origin, as with the byte forward); the launcher's cookies and webtmux's session cookie
+  (`supervisor.cookieName`) are stripped. The probe (alive/frameable) dials directly, not via the listener.
+- **Public services (user addition 2026-12-03)**: `public: true` in @wt_services (absent = private, so existing
+  entries stay private; webtty validServices keeps the flag). A plain byte forward (the old `serve`/`pipe`) on a
+  stable port: the remote port when free here, else the first free one within `publicPortSpan` (20) above,
+  else any. Info adds `public`, `publicPort`. Sync replaces a listener on a public/private flip (the public
+  port closes). Page: the Services form has a Private / Public radio pair with "Only webtmux can open it." /
+  "Other apps on this device can reach it at 127.0.0.1:<port>."; the row shows `public 127.0.0.1:<port>`.
+- SECURITY.md: Known limits + new section "The launcher's endpoints and remote services (item 106)" + code table.
+
+## Tests
+- Go (pkg/launch): TestHTTPFrontLauncherNeedsTheTokenWithoutPageHub (no/empty/wrong/off-by-one/longer token
+  refused, header and query accepted, no key refuses all), TestTokenEqual, TestPrivateServiceNeedsItsTicketAndCookie
+  (bare address, wrong ticket, other service's ticket, forged cookie all 403 with no channel opened; cookie flags;
+  `to` cannot leave the origin; launcher/webtmux cookies stripped, service's own kept, Host kept; one service's
+  cookie does not open another; a new launcher's secret differs), TestPrivateServiceWebSocket (upgrade 403 without,
+  101 + echo with), TestPublicServiceAndTheFlip (public on its port, next free port when taken, flip closes it,
+  back again), TestParseServicesPublicFlag, TestStripServiceCookies; updated front/services tests to send the token.
+  webtty: validServices keeps public. node: test/services.test.mjs (flag round trip, openAddress),
+  test/host-services.test.mjs (app and browser tab get the open address, the visit keeps the plain one).
+  verify-services.js: new entries private, form offers Private/Public with the explanation, Public stored, row
+  shows the port, form reads it back, back to Private removes the flag and the row's port.
+- Launcher e2e (webtmux-launch/test/e2e.sh `services_security_suite`, in 3.14): wrong token 403, website-style
+  detect without token 403, a perl HTTP service on the target, private address without cookie 403, open address
+  (ticket -> cookie) answers, port scan of every listening port in the launcher container finds the service
+  only on the public port, public answers, flip to private closes the port.
+- RUNS: see "Runs (security)" below.
+
+## Left
+- The app's gomobile launcher is built from go/third_party/webtmux (exported from b8ad780), so the phone gets the
+  token check and private services only after this branch lands on local-main and the app re-exports
+  (`scripts/export-webtmux.sh` refuses unlanded commits; hand edits are refused). Until then the app's VM test
+  exercises the new page with the old launcher (no `open`: the page falls back to `url`).
+- After landing: re-export + re-pin the app, rerun ServicesUITests on the VM (private service opens: the view
+  follows the 303 and keeps the cookie in its per-service data store), and check typing in a private service.
+
+## Runs (security)
+- s106s-go: `go test ./...` (golang:1.23.12) on 6d596f1: every package ok (pkg/launch 57.7 s).
+- s106s-e2e: launcher e2e (WTL_RIG=s106s) on 6d596f1: 113 passed, 0 failed, 4 skipped (was 105/0/4; +8 security checks, all PASS).
+- s106s-vp (verify-page: services, host-bridge, state-sync, item-ref-migration, pinned-grid + required desktop-layout):
+  node 1999/0, host-bridge 192/192, state-sync 13/13, item-ref-migration ALL PASS, pinned-grid 26/26,
+  desktop-layout 235/235; verify-services failed only in the new checks (driver timing). Fixed in 7020635/next
+  commit; s106s-vp3 (verify-services + desktop-layout): verify-services 52/52, desktop-layout 235/235, node 1999/0, EXIT=0.
+- App VM run s106s-ui1 (pin 926e920, targeted service test): queued behind another lane's lease; see HANDOFF-106-app.md.
+
+---
+
 # HANDOFF-106 (2026-12-03, sixth agent): phase 4 page half done (32d7357) — READ FIRST
 
 ## State
