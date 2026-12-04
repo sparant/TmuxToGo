@@ -8,24 +8,20 @@
 // the second half of a wide character), so a column is an index; strings from a test go
 // through toCells.
 //
-// Three rules (user, 2026-12-03: "my goal was an easy to understand heuristic"):
-//   1. WHICH FONT. Drawing characters (box drawing, blocks, geometric shapes, braille, private
-//      use icons, wide characters) and art-like runs (more than ~30% punctuation) are drawn in
-//      the terminal's monospace font, and so is a frame's top or bottom edge as a whole (┌…┐);
-//      everything else in the friendly font.
-//   2. WHERE IT SITS. A line is cut into runs at gaps of 2+ spaces, where the font changes
-//      (rule 1), at a single space before a word that starts on a real column (cutAtColumns), and
-//      on both sides of a mark repeating in one column down 3+ lines (cutAtMarks). A run's COLUMN is the run and the runs overlapping it on the lines above and below
-//      (pinRuns). When the column's runs share its start or end, it is pinned by whichever edge
-//      more of them share (ends: RIGHT-anchored; otherwise left). Otherwise it is pinned left when
-//      it begins the line's text or follows a wide gap (4+ spaces), right when it is the line's
-//      last run near the right edge; every other run FLOWS after the run before it, its gap drawn
-//      as friendly-font spaces. A run drawn too wide for its cells is drawn monospace instead.
-//   3. EXCEPTIONS (monospace). What is being typed (user, 2026-12-03: typing must never make a
-//      line jump): inside a frame (rule lines above and below the cursor) its interior, else the
-//      cursor's input line and the rows it wraps onto (typingBlock), in the cursor's pane. tmux's
-//      rectangle selection (until phase 2's copy-mode step lands, all of copy mode). And the
-//      screen-wide gate switch (off by default) for full-screen programs.
+// Three rules (user, 2026-12-03: "my goal was an easy to understand heuristic"; the wording and
+// the "how it's detected" details are DESIGN-prose-font.md's). A line is cut into runs at gaps of
+// 2+ spaces, where the font changes, and around a real column a single space away (cutAtColumns,
+// cutAtMarks).
+//   1. WHICH FONT. Drawing characters, art-like runs (isArt) and a frame's top or bottom edge
+//      (isFrameEdge) are monospace; every other run the friendly font.
+//   2. WHERE IT SITS. A run lines up with its column, the runs overlapping it above and below
+//      (pinRuns): pinned by the edge more of them share (ends: right-anchored). Without one it is
+//      pinned when it stands apart (right-anchored as the line's last run near the right edge, else
+//      by its start when it begins the line's text or follows a wide gap) and flows otherwise. A
+//      run too wide for its cells is monospace (fitRun).
+//   3. EXCEPTIONS (monospace). What is being typed (typingBlock), and tmux's rectangle selection
+//      (until phase 2's copy-mode step lands, all of copy mode); and the screen-wide gate switch
+//      (off by default) for full-screen programs.
 
 export const toCells = (s) => Array.from(String(s ?? ''));
 
