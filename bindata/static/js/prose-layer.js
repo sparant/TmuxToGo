@@ -321,6 +321,10 @@ export class ProseLayer {
     const L = new Float64Array(n + 1);
     for (let x = 0; x <= n; x++) L[x] = x * cw;
     if (!rowEl || !sr) return L;
+    // Rects are in the viewport's pixels, the layer's lefts in the screen's own: a transformed
+    // (scaled) terminal divides them back.
+    const sw = this._term.element?.querySelector('.xterm-screen')?.offsetWidth || 0;
+    const k = sw > 0 && sr.width > 0 ? sr.width / sw : 1;
     const nodes = [...rowEl.childNodes];
     let ni = 0; let x = 0;
     let adv = cw;
@@ -338,10 +342,10 @@ export class ProseLayer {
       let r;
       if (node.nodeType === 1) r = node.getBoundingClientRect();
       else { const rg = document.createRange(); rg.selectNodeContents(node); r = rg.getBoundingClientRect(); }
-      const k = x - from;
-      if (k > 0 && r && r.width > 0) {
-        adv = r.width / k;
-        for (let i = 0; i <= k; i++) L[from + i] = r.left - sr.left + i * adv;
+      const cells = x - from;
+      if (cells > 0 && r && r.width > 0) {
+        adv = r.width / k / cells;
+        for (let i = 0; i <= cells; i++) L[from + i] = (r.left - sr.left) / k + i * adv;
       }
       ni++;
     }
