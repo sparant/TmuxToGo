@@ -170,26 +170,30 @@ Before/after screenshots: `.scratch-prose/before-simplify/` and `.scratch-prose/
   selection-reflow 24/24, top-edge-select 6/6, copy-tap 22/22, copypeek 43/43, touch-copy 28/28, desktop-layout
   255/255; **find-highlights 14/16 — a real regression of bf07b5b, open** (below).
 
-## OPEN: find-highlights regression at bf07b5b (fix first)
+## RESOLVED: find-highlights 14/16 at bf07b5b was a driver race, not a regression
 
-`verify-find-highlights.js` fails "a long match list scrolls instead of squeezing its rows — 8 rows" and "the list
-keeps its scroll position — max 0": after clicking the pinned "error" row the find lists only the 8 buffer hits, not
-the 38 with the 30 lines just put on screen (item 164: a find on a live window searches the screen). Deterministic
-(3/3 on vp-e6, and on a fresh build of bf07b5b, `.scratch-prose/bis-none`); 581b535 passes 16/16 on the same machine at
-the same time. Bisect (scratchpad `bis6.sh <clone> <files to revert to 581b535>`, each a fresh clone + build + driver):
-revert settings/terminal.js only → still fails; revert prose-mode.js only → passes; revert prose-layer.js only →
-passes; revert all three → passes. So it needs both the new prose-mode.js (md()/setMd()/urlMd) and the new
-prose-layer.js (markdownRoles import, `this._md`, the mark styling) — puzzling, since Smart is off in that driver and
-`_md` is read only after the off check. Next: run the driver with the page console captured (PAGE ERROR lines; does
-prose-markdown.js load?), and check whether the extra module import changes load order/timing for the find (item
-164's screen read at split-manager.js ~l.4044). Do not mark step 6 done until find-highlights is 16/16.
+Cause: `verify-find-highlights.js` waited for **tmux** to have the 30 new lines, then clicked the pin. A find on a
+live window reads the **page's** screen (xterm's buffer, `screenText`) when the pin is loaded and does not re-read on
+output (item 164), and tmux has the lines a few ms before the page has parsed them. Timed in the page (scratch clones
+`.scratch-prose/dbg-a` = bf07b5b, `dbg-b` = 581b535, an onWriteParsed probe plus a wrapped requestBuffer): send-keys at
+0 ms, tmux has the lines at 3–4 ms, pin loaded and screen read at 7–8 ms (7 hits), last lines parsed at 11–13 ms (33).
+With that probe **581b535 fails the same 14/16**; with a page-state dump before the click (a few ms more), bf07b5b
+passes 16/16. No console errors or page errors on either. bf07b5b just lost the race on every run; the bisect's
+"revert either file passes" was timing too. Nothing in step 6 runs with Smart off (`_md` is read after the off check).
+Fix b5ff2aa: the driver waits until the focused unit's `screenText` has the last line before clicking (a check of its
+own, so 17 checks now); 3/3 at 17/17 on a fresh clone. Guard for "Off does nothing": `test/prose-layer-off.test.mjs`
+(Smart off, renders read nothing past the switch: no screen, plan, marks switch, options or DOM; it fails when the
+marks read is moved ahead of the off check; a Smart-on case proves the probe is not blind).
+verify-page v278f-vp1 (clone `.scratch-prose/vp-f1`, 124066a): node 2054/0, go ok, find-highlights
+17/17, prose-font, term-look, chrome-themes ALL PASS, mousemode 40/40, capture-selection 27/27, selection-reflow 24/24,
+top-edge-select 6/6, copy-tap 22/22, copypeek 43/43, touch-copy 28/28, desktop-layout 255/255. Step 6 is done.
 - Pre-existing flake, not this branch's: `TestLiveSkipNeverServesAStaleScreen` (capture_live_test.go) fails "the skip
   never engaged" when run with real tmux in the verify image, on efbf688 as well (4/4); verify-page's go step has no
   tmux, so it skips there.
 
 ## Next steps
 
-Fix the find-highlights regression above, re-run verify-page. Then: phase 1 steps 1–6 are built. Open questions for the user: MEM % tie (left-anchored), docker's truncated build line
+Phase 1 steps 1–6 are built. Open questions for the user: MEM % tie (left-anchored), docker's truncated build line
 (typing block at exactly the pane width). Then phase 3 (gate decision, tuning) and phase 4 (phone) per the plan.
 
 Helpers: `/tmp/claude-1000/-workspace/11148420-d0e0-4130-b144-a1dbccaaa7b8/scratchpad/one-driver.sh <driver>...`
