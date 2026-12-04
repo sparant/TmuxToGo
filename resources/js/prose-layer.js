@@ -170,10 +170,15 @@ export class ProseLayer {
     if (!el) return;
     const target = e.composedPath?.()[0] || e.target;
     const inTerm = el.contains(target);
-    if (e.type === 'mousedown') this._drag = inTerm && e.button === 0;
+    if (e.type === 'mousedown') { this._drag = inTerm && e.button === 0; this._away = !inTerm; }
+    // A press that began off the terminal (a selection handle's drag, selection-handles.js,
+    // which maps the pointer through cellToX / xToCell itself) is not the terminal's: its moves,
+    // release and click pass untouched even over prose rows, or they would be mapped twice.
+    const away = this._away && (e.type === 'mouseup' || e.type === 'click' || (e.type === 'mousemove' && (e.buttons & 1)));
+    if (e.type === 'mousemove' && !(e.buttons & 1)) this._away = false;
     const dragging = this._drag && (e.type === 'mousemove' || e.type === 'mouseup');
     if (e.type === 'mouseup' || (e.type === 'mousemove' && !(e.buttons & 1))) this._drag = false;
-    if (!inTerm && !dragging) return;
+    if (away || (!inTerm && !dragging)) return;
     const screen = el.querySelector('.xterm-screen');
     if (!screen) return;
     const sr = screen.getBoundingClientRect();
@@ -738,6 +743,39 @@ export class ProseLayer {
       return { left: r.left - sr.left, width: r.width, run };
     }
     return null;
+  }
+
+  // The one mapping between cells and drawn x for anything the page draws over the text (the
+  // selection handles, selection-handles.js). x is px from the screen's (.xterm-screen) left.
+  // cellToX(y, col, side): where cell boundary `col` (0..cols) of screen row y is drawn — on a
+  // prose row from the drawn characters (the knots, prose-mouse.js drawnXAt): side 'start' the
+  // drawn left edge of the character in `col`, 'end' the drawn right edge of the character
+  // before it; on any other row the plain cell edge, col × cell width. xToCell(y, x): the
+  // reverse, a fractional column (the character drawn under x, the same fraction of the way
+  // across its cell as across the drawn letter; prose-mouse.js cellXAt); plain x / cell width on
+  // other rows. Both null while the layer draws nothing (Smart off, a monospace gate, a glide):
+  // the caller's own cell geometry is the terminal's then.
+  _mapping(y) {
+    if (!this._root || !this._geo || !this.state?.on || this.state.mono) return null;
+    const { cw } = this._geo;
+    if (!(y >= 0 && y < this._term.rows)) return { cw, knots: null };
+    const rec = this._rows[y];
+    if (!rec) return { cw, knots: null };
+    const screen = this._term.element?.querySelector('.xterm-screen');
+    if (!screen) return null;
+    return { cw, knots: this._knots(y, screen.getBoundingClientRect()) };
+  }
+
+  cellToX(y, col, side = 'start') {
+    const m = this._mapping(y);
+    if (!m) return null;
+    return m.knots ? drawnXAt(m.knots, col * m.cw, side) : col * m.cw;
+  }
+
+  xToCell(y, x) {
+    const m = this._mapping(y);
+    if (!m) return null;
+    return (m.knots ? cellXAt(m.knots, x) : x) / m.cw;
   }
 
   // What the debug readout shows (and a driver reads): the pane's program and flags, and

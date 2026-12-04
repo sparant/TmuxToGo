@@ -292,6 +292,106 @@ async function mouseSection(y) {
   await sleep(500);
 }
 
+// The page's own selection handles (selection-handles.js) on a prose row (user, 2026-12-03: "the
+// selection we render ourselves — with the draggable end points — is still using the monospace
+// calculation"). On the prose-chance fixture: select "The", drag the end handle (a real mouse)
+// to the drawn end of "redraws": the handle at the drawn right edge of "s", the highlight from
+// the drawn "T" to it, the selection (what Copy gives) exactly "The layer redraws". Proves
+// itself: that edge is drawn more than a cell from its cell. Smart off: the handle on the cell
+// edge (column / cols × screen width, as before) and the same text.
+async function handlesSection() {
+  const file = '/src/test/fixtures/prose-chance.txt';
+  fs.writeFileSync('/tmp/prose-handles.sh', `clear\ncat ${file}\nprintf '\\033[40;1H'\nexec sleep infinity\n`);
+  T("send-keys -t dev:editor 'bash /tmp/prose-handles.sh' Enter");
+  const first = fs.readFileSync(file, 'utf8').split('\n')[0].trimEnd();
+  let s = await waitFor(async () => { const v = await snap(); const y = rowOf(v, /^The layer redraws/); return y >= 0 && v.hidden.includes(y) && !v.lines.some((l) => l.includes('prose-handles.sh')) ? v : null; }, 8000);
+  check('handles: the prose-chance fixture is on screen, its first row drawn by the layer', !!s);
+  if (!s) return;
+  await sleep(400);
+  const y = rowOf(s, /^The layer redraws/);
+  const line = s.lines[y];
+  check('…the row is the fixture\'s text', line.trimEnd() === first, JSON.stringify(line.slice(0, 40)));
+  const endCol = line.indexOf('redraws') + 'redraws'.length;          // boundary after "s"
+  const want = line.slice(0, endCol);
+  const handles = () => ev(() => {
+    const out = {};
+    for (const el of document.querySelectorAll('.wt-sel-handle')) {
+      if (el.style.display === 'none') continue;
+      const r = el.getBoundingClientRect();
+      out[el.dataset.which] = { x: r.left + r.width / 2, top: r.top, bar: parseFloat(el.style.getPropertyValue('--bar-top')), h: parseFloat(el.style.getPropertyValue('--bar-h')) };
+    }
+    return out;
+  });
+  const highlight = (yy) => ev((yy) => [...document.querySelectorAll(`.wt-prose-row[data-row="${yy}"] .wt-prose-sel`)].map((d) => { const r = d.getBoundingClientRect(); return { l: r.left, r: r.right }; }), yy);
+  const selectThe = () => ev((y) => { const t = window.splitManager.focusedUnit.terminal; t.focus(); t.select(0, t.buffer.active.viewportY + y, 3); }, y);
+  const drag = async (from, toX) => {
+    const gy = from.top + from.bar + from.h / 2;                        // on the bar: the row's middle
+    await page.mouse.move(from.x, gy);
+    await page.mouse.down();
+    await page.mouse.move(toX, gy, { steps: 12 });
+    await sleep(60);
+    await page.mouse.up();
+    await sleep(400);                                                   // the unit's copy-mode repair (150 ms)
+  };
+
+  await selectThe();
+  let h = await waitFor(async () => { const v = await handles(); return v.start && v.end ? v : null; }, 3000);
+  const cT = await drawnChar(y, 0); const ce0 = await drawnChar(y, 2);
+  check('handles: on a prose row they sit at the drawn edges of "The" (±1 px)', !!h && !!cT && !!ce0
+    && Math.abs(h.start.x - cT.x0) <= 1 && Math.abs(h.end.x - ce0.x1) <= 1, JSON.stringify({ h, T: cT?.x0, e: ce0?.x1 }));
+  const cs = await drawnChar(y, endCol - 1);
+  check('handles: the drawn end of "redraws" is more than a cell from its cell edge (else this check is blind)',
+    !!cs && Math.abs(cs.x1 - (cs.left + endCol * cs.cw)) > cs.cw, JSON.stringify(cs && { x1: cs.x1, cell: cs.left + endCol * cs.cw, cw: cs.cw }));
+  if (h && cs) {
+    await drag(h.end, cs.x1 - 1);
+    const got = await ev(() => window.splitManager.focusedUnit.terminal.getSelection());
+    check('handles: dragging the end to the drawn "s" of "redraws" selects exactly "The layer redraws" (what Copy gives)', got === want,
+      `got ${JSON.stringify(got)} want ${JSON.stringify(want)}`);
+    h = await handles();
+    const ca = await drawnChar(y, 0); const cb = await drawnChar(y, endCol - 1);
+    check('…the end handle sits at the drawn right edge of "s" (±1 px)', !!h.end && !!cb && Math.abs(h.end.x - cb.x1) <= 1, JSON.stringify({ end: h.end?.x, s: cb?.x1 }));
+    check('…the start handle stays at the drawn left edge of "T" (±1 px)', !!h.start && !!ca && Math.abs(h.start.x - ca.x0) <= 1, JSON.stringify({ start: h.start?.x, T: ca?.x0 }));
+    const hl = await highlight(y);
+    check('…the highlight hugs the drawn letters, "T" to "s" (±1 px)', hl.length === 1 && !!ca && !!cb && Math.abs(hl[0].l - ca.x0) <= 1 && Math.abs(hl[0].r - cb.x1) <= 1,
+      JSON.stringify({ hl, T: ca?.x0, s: cb?.x1 }));
+    // Back to "redr" (the pointer just short of the middle of the drawn "a": the boundary before it).
+    const cA = await drawnChar(y, endCol - 3);
+    await drag(h.end, cA.x0 + (cA.x1 - cA.x0) * 0.3);
+    const got2 = await ev(() => window.splitManager.focusedUnit.terminal.getSelection());
+    const h2 = await handles();
+    const cr = await drawnChar(y, endCol - 4);
+    check('handles: dragging back to the drawn "a" picks the boundary before it: "The layer redr", handle at the drawn "r" (±1 px)',
+      got2 === line.slice(0, endCol - 3) && !!h2.end && Math.abs(h2.end.x - cr.x1) <= 1, JSON.stringify({ got2, end: h2.end?.x, r: cr?.x1 }));
+  }
+  await leaveCopy();
+
+  // Smart off: the cell grid, exactly as before.
+  await ev(() => window.splitManager.setProseText('mono'));
+  s = await waitFor(async () => { const v = await snap(); return v.anyLayer === 0 ? v : null; }, 3000);
+  await sleep(300);
+  await selectThe();
+  h = await waitFor(async () => { const v = await handles(); return v.start && v.end ? v : null; }, 3000);
+  const g = await ev(() => { const t = window.splitManager.focusedUnit.terminal; const r = t.element.querySelector('.xterm-screen').getBoundingClientRect(); return { left: r.left, width: r.width, cols: t.cols }; });
+  const gx = (c) => g.left + (c / g.cols) * g.width;
+  check('Smart off: the handles sit on the cell edges of "The" (column / cols × screen width, ±0.5 px)', !!h && Math.abs(h.start.x - gx(0)) <= 0.5 && Math.abs(h.end.x - gx(3)) <= 0.5,
+    JSON.stringify({ h, want: [gx(0), gx(3)] }));
+  if (h) {
+    await drag(h.end, gx(endCol) - 1);
+    const got = await ev(() => window.splitManager.focusedUnit.terminal.getSelection());
+    const h3 = await handles();
+    check('Smart off: dragging the end to the cell edge after "redraws" selects "The layer redraws", the handle on that edge (±0.5 px)',
+      got === want && !!h3.end && Math.abs(h3.end.x - gx(endCol)) <= 0.5, JSON.stringify({ got, end: h3.end?.x, want: gx(endCol) }));
+  }
+  await leaveCopy();
+  await ev(() => window.splitManager.setProseText('smart'));
+  T('send-keys -t dev:editor C-c');
+  T("send-keys -t dev:editor 'clear' Enter");
+  await sleep(300);
+  paintSample();
+  await waitFor(async () => { const v = await snap(); return v && rowOf(v, /^\| Text/) >= 0 && v.anyLayer > 0 ? v : null; });
+  await sleep(500);
+}
+
 // tmux copy mode on a prose line (item 278 step 5): the copy-mode cursor and selection are
 // drawn under the drawn letters; rectangle selection turns the pane monospace with a glide
 // from the drawn positions to the cells and back (none under prefers-reduced-motion).
@@ -740,6 +840,9 @@ async function main() {
     check('clearing the selection removes the highlight; the row stays prose', !!s);
   }
   await sideBySide(ctx, monoShot, smartShot, 'prose-compare-inline');
+
+  // ---- the page's selection handles on a prose row ----
+  await handlesSection();
 
   // ---- the alternate screen: all monospace ----
   fs.writeFileSync('/tmp/prose-alt.sh', ALT);

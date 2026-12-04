@@ -23,21 +23,29 @@ export function boundaryCell(o, cols, isEnd = false) {
 
 // Boundary cell (client px -> {x: 0..cols, y: buffer row}) for a point. Rounds a
 // column to the nearest line between characters; the row is the one under the point.
-export function pointToBoundary({ x, y, box, cols, rows, viewportY = 0 }) {
+//
+// colAt(screenRow, xFromBoxLeft) → fractional column or null (optional): the prose layer's
+// xToCell (prose-layer.js). With the friendly font the characters are not drawn on their cells,
+// so the column is the one of the character drawn under the point; null keeps the cell grid.
+export function pointToBoundary({ x, y, box, cols, rows, viewportY = 0, colAt = null }) {
   if (!box || !box.width || !box.height || !cols || !rows) return null;
-  const col = Math.round(((x - box.left) / box.width) * cols);
-  const row = Math.floor(((y - box.top) / box.height) * rows);
-  return { x: Math.min(cols, Math.max(0, col)), y: viewportY + Math.min(rows - 1, Math.max(0, row)) };
+  const r = Math.min(rows - 1, Math.max(0, Math.floor(((y - box.top) / box.height) * rows)));
+  const c = colAt ? colAt(r, x - box.left) : null;
+  const col = Math.round(Number.isFinite(c) ? c : ((x - box.left) / box.width) * cols);
+  return { x: Math.min(cols, Math.max(0, col)), y: viewportY + r };
 }
 
 // Where to draw a handle for a boundary cell: the bar's x and the row's top/height in
-// client px, or null while that row is off the screen.
-export function cellToPixel({ cell, box, cols, rows, viewportY = 0 }) {
+// client px, or null while that row is off the screen. xAt(screenRow, col) → px from the box's
+// left or null (optional): the prose layer's cellToX, the drawn edge of the character (`side`:
+// 'start' its left edge, 'end' the right edge of the character before the boundary).
+export function cellToPixel({ cell, box, cols, rows, viewportY = 0, xAt = null, side = 'start' }) {
   if (!box || !box.width || !box.height || !cols || !rows) return null;
   const row = cell.y - viewportY;
   if (row < 0 || row >= rows) return null;
   const h = box.height / rows;
-  return { x: box.left + (cell.x / cols) * box.width, top: box.top + row * h, h };
+  const dx = xAt ? xAt(row, cell.x, side) : null;
+  return { x: box.left + (Number.isFinite(dx) ? dx : (cell.x / cols) * box.width), top: box.top + row * h, h };
 }
 
 // Dragging one handle: the OTHER end stays put (`fixed`, a boundary offset) and the
@@ -179,6 +187,12 @@ export class SelectionHandles {
     return box.width && box.height ? box : null;
   }
 
+  // The prose layer's mapping (prose-layer.js cellToX / xToCell; null while it draws nothing,
+  // and absent in a capture view): the handles and drags go through it, so on a prose row they
+  // follow the drawn letters. The only source of drawn positions; no width is computed here.
+  _xAt() { const p = this.unit.prose; return p?.cellToX ? (row, col, side) => p.cellToX(row, col, side) : null; }
+  _colAt() { const p = this.unit.prose; return p?.xToCell ? (row, x) => p.xToCell(row, x) : null; }
+
   update() {
     const u = this.unit, t = u.terminal;
     const sel = t?.hasSelection?.() ? t.getSelectionPosition?.() : null;
@@ -195,7 +209,7 @@ export class SelectionHandles {
     for (const which of ['start', 'end']) {
       const el = this._ensure(which);
       if (!el) continue;
-      const p = cellToPixel({ cell: ends[which], box, cols, rows, viewportY });
+      const p = cellToPixel({ cell: ends[which], box, cols, rows, viewportY, xAt: this._xAt(), side: which });
       if (!p || p.x < 0 || p.x > globalThis.innerWidth) { el.style.display = 'none'; continue; }
       const b = handleBox({ which, ...p });
       el.style.cssText = `display:block;left:${b.left}px;top:${b.top}px;height:${b.height}px;--bar-top:${b.barTop}px;--bar-h:${b.barHeight}px;`;
@@ -277,7 +291,7 @@ export class SelectionHandles {
     const box = this._visibleBox();
     if (!box) return;
     const point = pointToBoundary({ x: d.lastX - d.dx, y: d.lastY - d.dy, box, cols: t.cols, rows: t.rows,
-      viewportY: t.buffer?.active?.viewportY || 0 });
+      viewportY: t.buffer?.active?.viewportY || 0, colAt: this._colAt() });
     if (!point) return;
     const max = (t.buffer?.active?.length || t.rows) * t.cols;
     const r = dragSelection({ which: d.which, fixed: d.fixed, point: offsetOf(point, t.cols), max });
