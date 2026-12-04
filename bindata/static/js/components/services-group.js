@@ -17,7 +17,7 @@ export const SERVICES_STYLE = `
   .services-group .svc-row { display: flex; align-items: center; gap: 6px; padding: 2px 0; }
   .services-group .svc-pick { flex: 1; text-align: left; background: none; border: 0; color: inherit; cursor: pointer;
     font: inherit; padding: 2px 4px; border-radius: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .services-group .svc-pick:hover { background: var(--wt-c-2a2a2a, #2a2a2a); }
+  .services-group .svc-pick:hover { background: var(--wt-c-1d3157, #1d3157); }
   .services-group .svc-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--wt-c-666666, #666); flex: none; }
   .services-group .svc-dot.up { background: var(--wt-c-3fb950, #3fb950); }
   .services-group .svc-port { color: var(--wt-c-888888, #888); font-size: 12px; }
