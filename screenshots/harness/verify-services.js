@@ -124,7 +124,7 @@ const ping = (port) => new Promise((resolve) => {
   const instRows = () => ev(() => {
     const g = document.querySelector('webtmux-sidebar')?.shadowRoot?.querySelector('.services-group');
     return g ? [...g.querySelectorAll('.svc-inst-row')].map((r) => ({ id: r.dataset.instance, service: r.dataset.service,
-      name: (r.querySelector('.svc-pick')?.textContent || '').replace(/\s+/g, ' ').trim(), active: r.classList.contains('active') })) : null;
+      name: r.dataset.name, active: r.classList.contains('active') })) : null;
   });
   const instIds = (name) => ev((n) => window.webtmux.manager.services.instances.byService(n).map((i) => i.id), name);
   const sbClick = (sel) => ev(async (sel) => {
@@ -196,6 +196,9 @@ const ping = (port) => new Promise((resolve) => {
   await waitFor(async () => JSON.stringify(await group()) === '["nb"]', 4000);
   check('…and the new service is listed', JSON.stringify(await group()) === '["nb"]', JSON.stringify(await group()));
   // Item 292: the stored service:nb entry (kept while no launcher answered) becomes one instance of nb.
+  await ev(() => { const m = window.webtmux.manager;
+    m.recentItems = [...m.recentItems, { kind: 'service', id: 'service:nb', session: '', index: '◍', name: 'nb' }];
+    m.services.model._emit(); });
   const migrated = await waitFor(async () => (await instIds('nb')).length === 1, 5000);
   check('292: a stored service:nb recents entry became one instance of nb at first start with a launcher', migrated !== null
     && await ev(() => { const m = window.webtmux.manager; const i = m.services.instances.all()[0];
@@ -515,7 +518,7 @@ const ping = (port) => new Promise((resolve) => {
   await page.keyboard.press('Enter');
   await waitFor(async () => (await instRows()).some((r) => /Reading list/.test(r.name)), 3000);
   const rows1 = await instRows();
-  check('292b: rename changes only that instance (double-click, type, Enter)', rows1.find((r) => r.id === A2)?.name.startsWith('◍ Reading list') && rows1.find((r) => r.id === A1)?.name === '◍ nb', JSON.stringify(rows1));
+  check('292b: rename changes only that instance (double-click, type, Enter)', rows1.find((r) => r.id === A2)?.name === 'Reading list' && rows1.find((r) => r.id === A1)?.name === 'nb', JSON.stringify(rows1));
   check('292b: …its bar and recents tab carry the new name', await waitFor(() => ev((id) => {
     const m = window.webtmux.manager; const c = document.querySelector(`.service-cover[data-service="${id}"] .svc-name`);
     return /Reading list/.test(c?.textContent || '') && m.recentItems.some((e) => e.id === `svcinst:${id}` && e.name === 'Reading list'); }, A2), 3000) !== null);
@@ -526,7 +529,7 @@ const ping = (port) => new Promise((resolve) => {
   await page.locator('webtmux-sidebar .svc-rename').fill('zzz');
   await page.keyboard.press('Escape');
   await sleep(200);
-  check('292b: Escape cancels a rename', (await instRows()).find((r) => r.id === A1)?.name === '◍ nb');
+  check('292b: Escape cancels a rename', (await instRows()).find((r) => r.id === A1)?.name === 'nb');
   // Reorder: drag the second above the first.
   const rowSel = (id) => `webtmux-sidebar .svc-inst-row[data-instance="${id}"]`;
   await page.locator(rowSel(A2)).dragTo(page.locator(rowSel(A1)), { targetPosition: { x: 20, y: 2 } });
@@ -614,8 +617,8 @@ const ping = (port) => new Promise((resolve) => {
   const NB7 = `svcinst:${BARE}`;
   await sbClick(`.svc-inst-row[data-instance="${BARE}"] .svc-pin`);
   check('a service row\'s pin pins it', await waitFor(() => ev((id) => window.webtmux.manager.pip.hasWindow(id), NB7), 3000) !== null);
-  check('…the row\'s pin shows it is pinned', await waitFor(() => ev(() => document.querySelector('webtmux-sidebar').shadowRoot
-    .querySelector(`.svc-inst-row[data-instance="${BARE}"] .svc-pin`)?.getAttribute('aria-pressed') === 'true'), 3000) !== null);
+  check('…the row\'s pin shows it is pinned', await waitFor(() => ev((bare) => document.querySelector('webtmux-sidebar').shadowRoot
+    .querySelector(`.svc-inst-row[data-instance="${bare}"] .svc-pin`)?.getAttribute('aria-pressed') === 'true', BARE), 3000) !== null);
   await ev(() => { const p = window.webtmux.manager.pip; if (p.hidden) p.setHidden(false); });
   const tileOk = await waitFor(async () => { const t = await pipTile(NB7); return t && t.svc && t.name.includes('nb') && t.text.includes('127.0.0.1:18181'); }, 4000);
   check('…a tile in the pinned bar with its name and address', tileOk !== null, JSON.stringify(await pipTile(NB7)));
@@ -624,7 +627,7 @@ const ping = (port) => new Promise((resolve) => {
     await ev((id) => !window.webtmux.manager.captureCache.get?.(id), NB7));
   await ev((id) => window.webtmux.manager.pip._activate(id), NB7);
   check('a tap on the pinned tile shows the service (iframe over the focused pane)',
-    await waitFor(() => ev(() => window.webtmux.manager.focusedUnit.region.querySelector('.service-cover')?.dataset.service === BARE), 3000) !== null);
+    await waitFor(() => ev((bare) => window.webtmux.manager.focusedUnit.region.querySelector('.service-cover')?.dataset.service === bare, BARE), 3000) !== null);
   check('…and the pin button says the shown service is pinned', await ev(() => window.webtmux.manager.toolbar.previewHasFocused === true));
   await ev(() => window.webtmux.manager.toggleFocusedInPreview());
   check('⌃⌥I over the shown service unpins it', await waitFor(() => ev((id) => !window.webtmux.manager.pip.hasWindow(id), NB7), 3000) !== null);

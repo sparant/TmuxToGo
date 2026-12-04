@@ -227,7 +227,7 @@ export function renderServicesGroup(host) {
           const renaming = host._svcRename === i.id;
           return html`
         <div class="svc-row svc-inst-row ${host.focusedCover === id ? 'active' : ''} ${dragging === i.id ? 'dragging' : ''} ${dragging && drop === k ? 'drop-before' : ''} ${dragging && drop === k + 1 && k === insts.length - 1 ? 'drop-after' : ''}"
-          data-instance=${i.id} data-service=${i.service} draggable=${renaming ? 'false' : 'true'}
+          data-instance=${i.id} data-service=${i.service} data-name=${i.name} draggable=${renaming ? 'false' : 'true'}
           @dragstart=${(e) => { host._svcDrag = i.id; try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', id); } catch (_) { /* synthetic */ } }}
           @dragover=${(e) => dragOver(host, e, k)}
           @drop=${(e) => dragDrop(host, e)}
