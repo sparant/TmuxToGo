@@ -1,0 +1,10 @@
+* Thundering… (23s · ↓ 1.8k tokens)
+                                                                                                                                 ✔ Update installed · restart to apply
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── claude-cli-2 - iOS ─
+❯ do we need more sophisticated "block detection" to determine when a set of rows should be monospace.?
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏵⏵ bypass permissions on (shift+tab to cycle)
+
+  ● main
+  ◯ general-purpose  Rewriting prose-layer.js span colours                                                                                   13m 50s · ↓ 381.1k tokens
+  ◯ general-purpose  Checking log capture in applications_test.go                                                                            11m 30s · ↓ 180.1k tokens

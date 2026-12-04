@@ -1,133 +1,103 @@
-// Prose font (item 278): the pure classification and run splitting (resources/js/prose-classify.js).
+// Prose font (item 278): the pure run classification (resources/js/prose-classify.js).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
-  toCells, rowMark, classifyRows, splitRuns, fitRun, cursorRun, screenGate, isProseProgram, gapColumns, isRule,
-  isDrawing, textView, screenPlan, paneRegions,
+  toCells, lineRuns, splitRuns, fitRun, cursorRun, screenGate, isProseProgram, isDrawing, isArt, tableLine,
+  screenPlan, paneRegions,
 } from '../resources/js/prose-classify.js';
 
 const rows = (text) => text.split('\n').map(toCells);
-const kinds = (text, opts) => classifyRows(rows(text), opts).kinds;
+const pad = (ls) => { const w = Math.max(...ls.map((l) => l.length)); return ls.map((l) => l.concat(Array(w - l.length).fill(' '))); };
+const fixture = (name) => pad(rows(readFileSync(new URL(`./fixtures/${name}.txt`, import.meta.url), 'utf8').replace(/\n$/, '')));
+const shape = (runs) => runs.map((r) => [r.start, r.kind, r.text, r.anchor === 'right' ? 'R' : r.mono || '']);
+const prose = (runs) => runs.filter((r) => r.kind === 'text' && !r.mono);
 
-test('a box: frame lines are monospace separators, the text inside the side borders is prose', () => {
-  const c = classifyRows(rows('╭──────────────╮\n│ ✓ 858 passed │\n╰──────────────╯'));
-  assert.deepEqual(c.kinds, ['mono', 'prose', 'mono']);
-  assert.deepEqual([c.reasons[0], c.reasons[2]], ['drawing', 'drawing']);
-  // The borders are spaces to the run splitter: the text is one run at its column.
-  assert.deepEqual(splitRuns(textView(toCells('│ ✓ 858 passed │'))).map((r) => [r.start, r.text]), [[2, '✓'], [4, '858 passed']]);
-  assert.ok(isDrawing('⠋') && isDrawing('\uE0B0') && isDrawing('▟') && !isDrawing('a') && !isDrawing('⏺'));
-  // A box-drawn table keeps its columns: monospace.
-  const table = '┌──────┬──────┐\n│ File │ What │\n├──────┼──────┤\n│ a.js │ draw │\n│ b.js │ rule │\n└──────┴──────┘';
-  assert.ok(classifyRows(rows(table)).kinds.every((k) => k === 'mono'));
+test("the bottom of fullscreen Claude (the user's paste): per run, not per block", () => {
+  const L = fixture('claude-bottom');
+  const w = L[0].length;
+  assert.equal(w, 168);
+  const P = screenPlan(L);
+  for (const i of [0, 1, 3, 5, 7, 8, 9]) assert.ok(prose(P[i].runs).length > 0, `line ${i + 1} has prose`);
+  // Line 2: right-anchored at the right edge, the ✔ part of it.
+  assert.deepEqual(shape(P[1].runs), [[129, 'text', '✔ Update installed · restart to apply', 'R']]);
+  // The rules: ─ runs monospace, the label prose.
+  assert.deepEqual(shape(P[2].runs).map((r) => r.slice(0, 2)), [[0, 'draw'], [148, 'text'], [167, 'draw']]);
+  assert.equal(P[2].runs[1].text, 'claude-cli-2 - iOS');
+  assert.deepEqual(shape(P[4].runs).map((r) => r.slice(0, 2)), [[0, 'draw']]);
+  // The agents table: names and descriptions left-anchored, time/tokens right-anchored.
+  for (const i of [8, 9]) {
+    const r = P[i].runs;
+    assert.deepEqual(r.map((x) => [x.start, x.anchor]), [[2, 'left'], [4, 'left'], [21, 'left'], [141, 'right']], `line ${i + 1}`);
+    assert.equal(r[3].end, 166);
+  }
+  assert.equal(P[6].runs.length, 0, 'the blank line');
 });
 
-test("fullscreen Claude's frame: logo, rules and the input box do not pull the prose into monospace", () => {
-  const screen = [
-    ' ▐▛███▜▌   Claude Code v2.1.336',
-    '▝▜█████▛▘  Opus 5.5 · API Usage Billing',
-    '  ▘▘ ▝▝    ~/work',
-    '',
-    '❯ make the prose font a setting',
-    '',
-    '⏺ I read the renderer setup and the font settings. The terminal uses the DOM',
-    '  renderer by default, so each row is its own element.',
-    '',
-    '  ┌───────────────────┬──────────────┐',
-    '  │       File        │     What     │',
-    '  ├───────────────────┼──────────────┤',
-    '  │ prose-layer.js    │ the drawing  │',
-    '  └───────────────────┴──────────────┘',
-    '',
-    '────────────────────────────────────────',
-    '❯ ',
-    '────────────────────────────────────────',
-    '  ⏵⏵ auto mode on (shift+tab to cycle)',
-  ].join('\n');
-  const k = classifyRows(rows(screen)).kinds;
-  assert.equal(k[0], 'prose', 'the logo row: its text is prose, the logo cells monospace');
-  assert.equal(k[4], 'prose');
-  assert.deepEqual([k[6], k[7]], ['prose', 'prose']);
-  assert.deepEqual(k.slice(9, 14), ['mono', 'mono', 'mono', 'mono', 'mono'], 'the box table');
-  assert.deepEqual([k[15], k[17]], ['mono', 'mono']);
-  assert.equal(k[18], 'prose');
+test("a numbered list quoting ─ and │ in prose: only those cells are monospace", () => {
+  const L = fixture('numbered-list');
+  const P = screenPlan(L);
+  P.forEach((p, i) => assert.ok(prose(p.runs).length > 0, `line ${i + 1} is prose`));
+  const draws = P.flatMap((p, y) => p.runs.filter((r) => r.kind === 'draw').map((r) => [y, r.text]));
+  assert.deepEqual(draws, [[1, '─'], [1, '│'], [1, '│']]);
+  for (const y of [1, 2, 5]) assert.equal(P[y].runs[0].start, 5, `continuation line ${y + 1} is left-anchored at column 5`);
+  assert.ok(P.every((p) => p.runs.every((r) => r.anchor !== 'right')), 'no run of the list is right-anchored');
+  assert.equal(tableLine(L[3]), null, 'a | and + in a sentence are not a table');
+  assert.ok(P.every((p) => !p.why.includes('table') && !p.why.some((w) => /art/.test(w))));
 });
 
-test('ls -l columns are monospace', () => {
-  const ls = [
-    'total 48',
-    '-rw-r--r--  1 user staff   1234 Dec  3 10:00 README.md',
-    'drwxr-xr-x  5 user staff    160 Dec  3 09:12 resources',
-    '-rwxr-xr-x  1 user staff 120034 Nov 28 17:45 webtmux',
-  ].join('\n');
-  const c = classifyRows(rows(ls));
-  assert.deepEqual(c.kinds, ['mono', 'mono', 'mono', 'mono']);
-  assert.equal(c.reasons[1], 'columns');
+test('a box: borders monospace, the text inside prose; a box-drawn table: text prose, bars monospace', () => {
+  const P = screenPlan(rows('╭──────────────╮\n│ ✓ 858 passed │\n╰──────────────╯'));
+  assert.deepEqual(shape(P[1].runs), [[0, 'draw', '│', ''], [2, 'text', '✓ 858 passed', ''], [15, 'draw', '│', '']]);
+  assert.ok(prose(P[0].runs).length === 0 && prose(P[2].runs).length === 0, 'frame lines have no prose');
+  const T = screenPlan(rows('│ File │ What │\n│ a.js │ draw │'));
+  assert.deepEqual(prose(T[1].runs).map((r) => [r.start, r.text]), [[2, 'a.js'], [9, 'draw']]);
+  assert.ok(isDrawing('⠋') && isDrawing('\uE0B0') && isDrawing('▟') && isDrawing('世') && isDrawing('') && !isDrawing('a') && !isDrawing('⏺'));
 });
 
-test('git status columns are monospace', () => {
-  const k = kinds('\tmodified:   resources/js/a.js\n\tmodified:   resources/js/b.js'.replace(/\t/g, '        '));
-  assert.deepEqual(k, ['mono', 'mono']);
+test('ASCII tables: | and + are delimiters (monospace at their cells), cell text prose', () => {
+  const P = screenPlan(rows('+------+-----+\n| name | age |\n+------+-----+\n| ann  |  31 |'));
+  assert.deepEqual(P[0].runs.map((r) => r.kind), ['delim']);
+  assert.deepEqual(shape(P[1].runs).map((r) => r.slice(0, 3)), [[0, 'delim', '|'], [2, 'text', 'name'], [7, 'delim', '|'], [9, 'text', 'age'], [13, 'delim', '|']]);
+  assert.equal(tableLine(toCells('|---------|:-----:|')), 'rule');
+  assert.equal(tableLine(toCells('Use | to pipe and + to add.')), null);
 });
 
-test('ASCII and markdown tables are monospace', () => {
-  assert.deepEqual(kinds('+------+-----+\n| name | age |\n+------+-----+\n| ann  |  31 |\n+------+-----+'),
-    ['mono', 'mono', 'mono', 'mono', 'mono']);
-  assert.deepEqual(kinds('| Setting | Default |\n|---------|---------|\n| Text    | Mono    |'), ['mono', 'mono', 'mono']);
-  assert.equal(rowMark(toCells('| a | b |')), 'table');
+test('columns across lines no longer force monospace: ls -l runs are anchored, the mode column is art', () => {
+  const P = screenPlan(rows('-rw-r--r--  1 ann staff   1234 Dec  3 10:00 README.md\ndrwxr-xr-x  5 ann staff    160 Dec  3 09:12 resources'));
+  assert.equal(P[0].runs[0].mono, 'art', 'the permission bits are art');
+  assert.ok(prose(P[0].runs).length >= 2);
+  // "1234 Dec" and "160 Dec" end on the same column with different starts: right-anchored.
+  const sz = P[1].runs.find((r) => r.text.startsWith('160'));
+  assert.equal(sz.anchor, 'right');
 });
 
-test('Claude-style prose is prose, its input box is not, and a rule splits the blocks', () => {
-  const claude = [
-    '⏺ I read the renderer setup and the font settings. The terminal uses the DOM',
-    '  renderer by default, so each row is its own element and can be restyled.',
-    '',
-    '  ⎿  Read 412 lines (ctrl+r to expand)',
-    '────────────────────────────────────────────',
-    '> make the prose font a setting',
-    '────────────────────────────────────────────',
-    '  ? for shortcuts',
-  ].join('\n');
-  const c = classifyRows(rows(claude));
-  assert.deepEqual(c.kinds, ['prose', 'prose', 'blank', 'prose', 'mono', 'prose', 'mono', 'prose']);
-  assert.equal(c.reasons[4], 'drawing', 'a box-line rule is a drawing row');
-  assert.ok(isRule(toCells('──────────')) && isRule(toCells('  ------  ')) && !isRule(toCells('-- x')));
-});
-
-test('a compiler error line is prose; a caret block is not', () => {
-  assert.deepEqual(kinds("src/app.ts(12,5): error TS2322: Type 'string' is not assignable to type 'number'."), ['prose']);
-  assert.deepEqual(kinds('./main.go:12:2: undefined: foo'), ['prose']);
-  // gcc's caret block: dense punctuation and shared columns keep it aligned.
-  const caret = "main.c:3:5: error: expected ';' before '}' token\n    3 |   x = 1\n      |        ^\n      |        ;";
-  assert.ok(kinds(caret).every((k) => k === 'mono'));
-});
-
-test('dense punctuation (a progress bar) is monospace', () => {
-  assert.equal(rowMark(toCells('[#########.........] 45%')), 'punct');
-  assert.equal(rowMark(toCells('a plain sentence, with commas; and (parens).')), null);
-});
-
-test('wide characters make the block monospace', () => {
-  assert.deepEqual(kinds('hello 世界 there\nsecond line'), ['mono', 'mono']);
-  assert.deepEqual(kinds('plain text\nmore text', { wide: [false, true] }), ['mono', 'mono']);
-});
-
-test('runs: indentation and multi-space gaps anchor each run at its column', () => {
-  const r = splitRuns(toCells('    Fix the thing  quickly   now'));
-  assert.deepEqual(r.map((x) => [x.start, x.end, x.text]), [[4, 17, 'Fix the thing'], [19, 26, 'quickly'], [29, 32, 'now']]);
-  const m = splitRuns(toCells('  ⎿  Read 412 lines (ctrl+r to expand)'));
-  assert.deepEqual(m.map((x) => [x.start, x.text]), [[2, '⎿'], [5, 'Read 412 lines (ctrl+r to expand)']]);
-  const b = splitRuns(toCells('⏺ I read the renderer setup.'));
-  assert.deepEqual(b.map((x) => [x.start, x.text]), [[0, '⏺'], [2, 'I read the renderer setup.']], 'a list marker is its own run');
-  const n = splitRuns(toCells('12. twelfth item'));
-  assert.deepEqual(n.map((x) => [x.start, x.text]), [[0, '12.'], [4, 'twelfth item']]);
-  assert.deepEqual(splitRuns(toCells('One sentence.  Another one.')).map((x) => x.text), ['One sentence.  Another one.'],
-    "a sentence-end double space does not split the run");
+test('runs: indentation, multi-space gaps, list markers and a sentence double space', () => {
+  assert.deepEqual(splitRuns(toCells('    Fix the thing  quickly   now')).map((x) => [x.start, x.end, x.text]),
+    [[4, 17, 'Fix the thing'], [19, 26, 'quickly'], [29, 32, 'now']]);
+  assert.deepEqual(splitRuns(toCells('  ⎿  Read 412 lines (ctrl+r to expand)')).map((x) => [x.start, x.text]), [[2, '⎿'], [5, 'Read 412 lines (ctrl+r to expand)']]);
+  assert.deepEqual(splitRuns(toCells('⏺ I read the renderer setup.')).map((x) => [x.start, x.text]), [[0, '⏺'], [2, 'I read the renderer setup.']]);
+  assert.deepEqual(splitRuns(toCells('12. twelfth item')).map((x) => [x.start, x.text]), [[0, '12.'], [4, 'twelfth item']]);
+  assert.deepEqual(splitRuns(toCells('One sentence.  Another one.')).map((x) => x.text), ['One sentence.  Another one.']);
   assert.deepEqual(splitRuns(toCells('   ')), []);
-  assert.deepEqual(splitRuns(toCells('trailing   ')).map((x) => [x.start, x.end]), [[0, 8]]);
 });
 
-test('gap columns skip a sentence-end double space', () => {
-  assert.deepEqual(gapColumns(toCells('One.  Two  three')), { starts: [11], ends: [9] });
+test('art: dense punctuation is monospace; prose and a compiler error are not', () => {
+  assert.ok(isArt('[#########.........]'));
+  assert.ok(!isArt("src/app.ts(12,5): error TS2322: Type 'string' is not assignable to type 'number'."));
+  assert.ok(!isArt('a plain sentence, with commas; and (parens).'));
+  const P = screenPlan(rows('  /\\_/\\\n ( o.o )\n  /_|_\\'));
+  assert.ok(P.every((p) => prose(p.runs).length === 0), 'the cat is art: its first and last lines, and the symbols between them');
+  assert.ok(P[1].why.includes('art'));
+});
+
+test('screenPlan: the cursor run, the selection, a gate', () => {
+  const r = rows('A sentence of prose.\n\n$ git status');
+  const p = screenPlan(r, { cursor: { x: 12, y: 2 } });
+  assert.equal(p[2].runs[0].mono, 'cursor');
+  assert.deepEqual(screenPlan(r, { selection: [0, 0] })[0].why, ['selection']);
+  const gated = screenPlan(r, { regions: [{ left: 0, top: 0, width: 40, height: 3, gate: { mono: true, reason: 'full-screen program' } }] });
+  assert.ok(gated.every((x) => x.runs.length === 0 && x.why[0] === 'gate: full-screen program'));
 });
 
 test('squeeze up to 12%, else monospace', () => {
@@ -159,19 +129,6 @@ test('the screen-wide gate: alternate screen and mouse, with and without a prose
   assert.equal(screenGate({ copyMode: true, app: 'claude' }).mono, true, 'copy mode: whole screen mono');
   assert.equal(screenGate({ multiPane: true }).mono, true);
   assert.ok(isProseProgram({ command: 'codex' }) && isProseProgram({ command: 'gemini' }) && !isProseProgram({ command: 'bash' }));
-});
-
-test('screenPlan: per row prose runs, the cursor run, the selection, and why', () => {
-  const r = rows('A sentence of prose.\n\n$ git status\n\n-rw-r--r--  1 a  b\n-rw-r--r--  2 a  b');
-  const p = screenPlan(r, { cursor: { x: 12, y: 2 }, selection: null });
-  assert.equal(p[0].runs.length, 1);
-  assert.equal(p[2].runs[0].mono, 'cursor');
-  assert.deepEqual(p[2].why, ['cursor']);
-  assert.ok(p[4].runs.length === 0 && /^block: /.test(p[4].why[0]), JSON.stringify(p[4]));
-  const sel = screenPlan(r, { selection: [0, 0] });
-  assert.deepEqual([sel[0].runs.length, sel[0].why], [0, ['selection']]);
-  const gated = screenPlan(r, { regions: [{ left: 0, top: 0, width: 40, height: 6, gate: { mono: true, reason: 'full-screen program' } }] });
-  assert.ok(gated.every((x) => x.runs.length === 0 && x.why[0] === 'gate: full-screen program'));
 });
 
 test('paneRegions: split tmux panes are classified apart, each with its own gate', () => {

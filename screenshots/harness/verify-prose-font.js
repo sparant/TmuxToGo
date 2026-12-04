@@ -102,7 +102,8 @@ const snap = () => ev(() => {
   const layer = [...t.element.querySelectorAll('.wt-prose-row')].map((r) => ({
     y: Number(r.dataset.row),
     runs: [...r.querySelectorAll('.wt-prose-run')].map((s) => ({
-      col: Number(s.dataset.col), left: s.getBoundingClientRect().left - screen.left,
+      col: Number(s.dataset.col), end: Number(s.dataset.col) + Number(s.dataset.cells), anchor: s.dataset.anchor || 'left',
+      left: s.getBoundingClientRect().left - screen.left, right: s.getBoundingClientRect().right - screen.left,
       text: s.textContent, font: getComputedStyle(s).fontFamily,
     })),
     cells: [...r.querySelectorAll('.wt-prose-cell')].map((c) => ({ col: Number(c.dataset.col), left: c.getBoundingClientRect().left - screen.left, text: c.textContent })),
@@ -111,6 +112,10 @@ const snap = () => ev(() => {
 });
 
 const rowOf = (s, re) => s.lines.findIndex((l) => re.test(l));
+// How far a run is from its anchor: its left edge from its first cell, or (right-anchored)
+// its right edge from its last cell's right edge.
+const anchorOff = (r, cw) => (r.anchor === 'right' ? Math.abs(r.right - r.end * cw) : Math.abs(r.left - r.col * cw));
+const anchorText = (r, cw) => `${r.anchor === 'right' ? 'R' : ''}${r.col}:${(r.anchor === 'right' ? r.right : r.left).toFixed(1)}/${((r.anchor === 'right' ? r.end : r.col) * cw).toFixed(1)}`;
 
 async function waitFor(fn, ms = 8000) {
   const end = Date.now() + ms;
@@ -201,8 +206,7 @@ async function main() {
     check(`prose row "${k}" hides xterm's glyphs and is drawn by the layer`, s.hidden.includes(y) && !!lr && lr.runs.length > 0,
       `hidden ${s.hidden.includes(y)} runs ${lr?.runs.length}`);
     if (!lr) continue;
-    const off = lr.runs.map((r) => Math.abs(r.left - r.col * s.cw));
-    check(`…each run of "${k}" starts at its monospace column (±1 px)`, off.every((d) => d <= 1), lr.runs.map((r) => `${r.col}:${r.left.toFixed(1)}/${(r.col * s.cw).toFixed(1)}`).join(' '));
+    check(`…each run of "${k}" is on its anchor cell (±1 px)`, lr.runs.every((r) => anchorOff(r, s.cw) <= 1), lr.runs.map((r) => anchorText(r, s.cw)).join(' '));
     check(`…in the friendly font`, lr.runs.every((r) => /system-ui/.test(r.font)), lr.runs[0]?.font);
     const line = s.lines[y];
     check(`…and the run texts are the terminal's text at those columns`, lr.runs.every((r) => line.slice(r.col).startsWith(r.text) || [...line].slice(r.col).join('').startsWith(r.text)),
@@ -221,9 +225,20 @@ async function main() {
   });
   check('bold text (\\e[1m) is drawn bold in the system font', !!boldInfo && Number(boldInfo.weight) >= 600, JSON.stringify(boldInfo));
   check('the git message keeps its 4-column indent', layerRow(rows.gitmsg)?.runs[0]?.col === 4);
-  for (const k of ['rule', 'ls', 'ls2', 'tableHead', 'tableRule', 'tableRow']) {
-    check(`monospace row "${k}" is untouched (xterm draws it, no layer row)`, !s.hidden.includes(rows[k]) && !layerRow(rows[k]));
+  // Per run (user, 2026-12-03): rows of only drawing characters or table rules are xterm's;
+  // ls -l's columns and a table's cells are prose runs on their cells, with the art (the
+  // permission bits) and the delimiters monospace at their cells.
+  for (const k of ['rule', 'tableRule']) {
+    check(`row "${k}" (drawing / table rule only) is untouched (xterm draws it, no layer row)`, !s.hidden.includes(rows[k]) && !layerRow(rows[k]));
   }
+  for (const k of ['ls', 'ls2', 'tableHead', 'tableRow']) {
+    const lr = layerRow(rows[k]);
+    check(`row "${k}": its runs are prose on their anchor cells (±1 px)`, !!lr && lr.runs.length > 0 && lr.runs.every((r) => anchorOff(r, s.cw) <= 1),
+      lr ? lr.runs.map((r) => anchorText(r, s.cw) + JSON.stringify(r.text)).join(' ') : 'no layer row');
+    if (lr && k !== 'ls2') check(`…its monospace cells (art, delimiters) sit on their cells`, lr.cells.length > 0 && lr.cells.every((c) => Math.abs(c.left - c.col * s.cw) <= 1), JSON.stringify(lr.cells.slice(0, 4)));
+  }
+  check('ls -l: the permission bits are monospace (art), the size column right-anchored',
+    !!layerRow(rows.ls)?.cells.some((c) => c.col === 0) && !!layerRow(rows.ls2)?.runs.some((r) => r.anchor === 'right' && /^160/.test(r.text)), JSON.stringify(layerRow(rows.ls2)?.runs.map((r) => [r.col, r.anchor, r.text])));
 
   // ---- selection: monospace while selected; copy is the terminal's text ----
   const sel = await ev((y) => {
@@ -283,10 +298,13 @@ async function main() {
     check('…the prose-program exception applies: the layer draws (not gated)', d.state.on && !d.state.mono && s.anyLayer > 0, JSON.stringify(d.state));
     const ans = rowOf(s, /I read the renderer setup/);
     const lr = layerRow(ans) || s.layer.find((r) => r.y === ans);
-    check("…Claude's answer is drawn in the friendly font, each run on its column (±1 px)", !!lr && lr.runs.length > 0
-      && lr.runs.every((r) => Math.abs(r.left - r.col * s.cw) <= 1 && /system-ui/.test(r.font)), JSON.stringify(lr?.runs?.slice(0, 3)));
+    check("…Claude's answer is drawn in the friendly font, each run on its anchor (±1 px)", !!lr && lr.runs.length > 0
+      && lr.runs.every((r) => anchorOff(r, s.cw) <= 1 && /system-ui/.test(r.font)), JSON.stringify(lr?.runs?.slice(0, 3).map((r) => anchorText(r, s.cw) + r.text.slice(0, 20))));
     const tableRow = rowOf(s, /│\s*prose-layer\.js/);
-    check("…its box-drawn table stays monospace (xterm's glyphs)", tableRow >= 0 && !s.hidden.includes(tableRow), `row ${tableRow} why ${JSON.stringify(d.rows?.[tableRow]?.why)}`);
+    const tr = s.layer.find((r) => r.y === tableRow);
+    check("…its box-drawn table: cell text prose on its cells, the bars monospace at theirs", !!tr && tr.runs.some((r) => r.text === 'prose-layer.js')
+      && tr.runs.every((r) => anchorOff(r, s.cw) <= 1) && tr.cells.filter((c) => c.text === '│').length >= 3 && tr.cells.every((c) => Math.abs(c.left - c.col * s.cw) <= 1),
+      JSON.stringify(tr && { runs: tr.runs.map((r) => r.text), bars: tr.cells.filter((c) => c.text === '│').length }));
     const frame = rowOf(s, /^\s*─{20,}/);
     check('…its rules stay monospace', frame >= 0 && !s.hidden.includes(frame), `row ${frame}`);
     const logo = rowOf(s, /Claude Code/);
@@ -297,7 +315,7 @@ async function main() {
     await page.keyboard.press('Control+Alt+Shift+KeyT');
     await sleep(400);
     const dbgText = await ev(() => document.querySelector('.wt-prose-debug')?.textContent || '');
-    check('⌃⌥⇧T shows the debug readout: the program, the flags and why per row', /program: claude/.test(dbgText) && /alternate screen yes/.test(dbgText) && /block: table|block: drawing/.test(dbgText), dbgText.slice(0, 200));
+    check('⌃⌥⇧T shows the debug readout: the program, the flags and why per row', /program: claude/.test(dbgText) && /alternate screen yes/.test(dbgText) && /drawing/.test(dbgText), dbgText.slice(0, 200));
     await shot('prose-claude-debug');
     await page.keyboard.press('Control+Alt+Shift+KeyT');
     await page.keyboard.press('Control+Alt+KeyT');
@@ -318,6 +336,59 @@ async function main() {
   T('kill-window -t dev:dock');
   T('select-window -t dev:editor');
   await waitFor(async () => { const v = await snap(); return v && v.anyLayer > 0 ? v : null; }, 10000);
+
+  // ---- the user's pastes at 168 columns: fullscreen Claude's bottom, a numbered list ----
+  // (test/fixtures/*.txt, exactly as pasted). The page is made 168 columns wide so the right-
+  // aligned text meets the right edge as it did on the user's screen.
+  await page.setViewportSize({ width: 1280 + Math.ceil((168 - s.cols) * s.cw) + 2, height: 800 });
+  await waitFor(async () => { const v = await snap(); return v && v.cols === 168 && T('display -p -t dev:editor "#{pane_width}"').trim() === '168' ? v : null; }, 10000);
+  s = await snap();
+  check('the page is 168 columns wide, and so is the pane', s.cols === 168, `${s.cols} cols, pane ${T('display -p -t dev:editor "#{pane_width}"').trim()}`);
+  T("send-keys -t dev:editor 'clear; cat /src/test/fixtures/claude-bottom.txt; echo; cat /src/test/fixtures/numbered-list.txt' Enter");
+  s = await waitFor(async () => { const v = await snap(); return v && rowOf(v, /the right test case/) >= 0 && v.anyLayer > 0 ? v : null; });
+  await sleep(500);
+  s = await snap();
+  if (s) {
+    const L = (re) => rowOf(s, re);
+    const lr = (y) => s.layer.find((r) => r.y === y);
+    const allOnAnchor = (y) => !!lr(y) && lr(y).runs.length > 0 && lr(y).runs.every((r) => anchorOff(r, s.cw) <= 1);
+    const rTh = L(/^\* Thundering/); const rUp = L(/✔ Update installed/); const rRule = L(/claude-cli-2 - iOS/); const rAsk = L(/^❯ do we need/);
+    const rPerm = L(/bypass permissions/); const rMain = L(/^  ● main/); const rA1 = L(/Rewriting prose-layer/); const rA2 = L(/Checking log capture/);
+    for (const [n, y] of [['1 spinner', rTh], ['2 update', rUp], ['4 prompt', rAsk], ['6 status', rPerm], ['8 main', rMain], ['9 agent', rA1], ['10 agent', rA2]]) {
+      check(`Claude bottom line ${n}: prose, every run on its anchor (±1 px)`, allOnAnchor(y), lr(y) ? lr(y).runs.map((r) => anchorText(r, s.cw)).join(' ') : `row ${y}: no layer row`);
+    }
+    const up = lr(rUp)?.runs.find((r) => /Update installed/.test(r.text));
+    check('…line 2 is right-anchored at the right edge (its last cell, column 166)', !!up && up.anchor === 'right' && up.end === 166, JSON.stringify(up && anchorText(up, s.cw)));
+    const rule = lr(rRule);
+    check("…the rule's ─ runs are monospace at their cells, its label prose", !!rule && rule.runs.some((r) => r.text === 'claude-cli-2 - iOS')
+      && rule.cells.filter((c) => c.text === '─').length > 100 && rule.cells.every((c) => Math.abs(c.left - c.col * s.cw) <= 1), JSON.stringify(rule && { runs: rule.runs.map((r) => r.text), dashes: rule.cells.length }));
+    const cols = (y) => (lr(y)?.runs || []).map((r) => [r.anchor, r.anchor === 'right' ? Math.round(r.right) : Math.round(r.left)]);
+    const a1 = cols(rA1); const a2 = cols(rA2);
+    check("…the agents table's columns line up in the friendly font (names, descriptions left; time/tokens right)",
+      a1.length >= 3 && JSON.stringify(a1.map((x) => x[0])) === JSON.stringify(a2.map((x) => x[0])) && a1.every((x, i) => Math.abs(x[1] - a2[i][1]) <= 1) && a1[a1.length - 1][0] === 'right',
+      `${JSON.stringify(a1)} vs ${JSON.stringify(a2)}`);
+    // The numbered list: every line prose; only ─ and │ monospace at their cells; the
+    // continuation lines left-anchored at column 5.
+    const n1 = L(/^  1\. Drawing characters/); const n6 = L(/the right test case/);
+    let listOk = n1 >= 0 && n6 > n1; const bad = [];
+    for (let y = n1; listOk && y <= n6; y++) { if (!allOnAnchor(y)) bad.push(y); }
+    check('numbered list: every line is prose, every run on its anchor (±1 px)', listOk && bad.length === 0, `rows ${n1}..${n6} bad ${bad}`);
+    const monoCells = [];
+    for (let y = n1; y <= n6; y++) for (const c of lr(y)?.cells || []) if (!/^\d$|^\.$/.test(c.text)) monoCells.push(c.text);
+    check('…only the ─ and │ cells are monospace (besides markers that did not fit)', monoCells.filter((t) => !['─', '│'].includes(t)).length === 0 && monoCells.filter((t) => t === '│').length === 2 && monoCells.includes('─'), JSON.stringify(monoCells));
+    const cont = [n1 + 1, n1 + 2, n6].map((y) => lr(y)?.runs[0]);
+    check('…continuation lines are left-anchored at column 5', cont.every((r) => r && r.col === 5 && r.anchor === 'left' && Math.abs(r.left - 5 * s.cw) <= 1), JSON.stringify(cont.map((r) => r && anchorText(r, s.cw))));
+    const dbg = await ev(() => window.splitManager.focusedUnit.prose.debugInfo());
+    check('…no line of either paste is gated or classed art/table', dbg.rows.slice(rTh, n6 + 1).every((r) => !r.why.some((w) => /gate|art|table/.test(w))), JSON.stringify(dbg.rows.slice(rTh, n6 + 1).map((r) => r.why)));
+    await shot('prose-fixtures-smart');
+    await ev(() => window.splitManager.setProseText('mono'));
+    await sleep(400);
+    await shot('prose-fixtures-mono');
+    await ev(() => window.splitManager.setProseText('smart'));
+    await sideBySide(ctx, `${OUT}/prose-fixtures-mono.png`, `${OUT}/prose-fixtures-smart.png`, 'prose-compare-fixtures');
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await sleep(500);
 
   // ---- colours are xterm's own: light (cream) and dark (soft) themes ----
   // Default text on an ANSI-black cell, an inverse run, a bold run and a dim run: the layer
@@ -426,7 +497,7 @@ async function main() {
   await ev(() => window.splitManager.setProseText('mono'));
 
   await browser.close();
-  console.log(`\nscreenshots: ${OUT}/prose-compare-inline.png ${OUT}/prose-compare-alt.png ${OUT}/prose-compare-claude-fullscreen.png ${OUT}/prose-claude-debug.png`);
+  console.log(`\nscreenshots: ${OUT}/prose-compare-inline.png ${OUT}/prose-compare-alt.png ${OUT}/prose-compare-claude-fullscreen.png ${OUT}/prose-claude-debug.png ${OUT}/prose-compare-fixtures.png`);
   console.log(failed ? `\n${failed} FAILED` : '\nALL PASS');
   process.exit(failed ? 1 : 0);
 }

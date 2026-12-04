@@ -1,0 +1,6 @@
+  1. Drawing characters are monospace at their own cells only. Box lines, blocks, braille, icons and wide characters are drawn monospace, and the rest of that line
+     stays in the nicer font. In your rule line, the ─ stretches are monospace and "claude-cli-2 - iOS" is in the nicer font. Inside a box like │ text │, the borders
+     are monospace and the text isn't.
+  2. Table separators work the same way. | and + split the line into runs and are drawn monospace at their cells, and the cell text between them is in the nicer font.
+  3. Lined-up columns no longer force monospace. Each column's run is anchored to its starting cell, so your agents table stays aligned in the nicer font. I agree it's
+     the right test case.

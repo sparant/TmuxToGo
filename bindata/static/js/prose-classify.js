@@ -1,196 +1,147 @@
-// Prose font (item 278, plan-prose-font.md in webtmux-ios): which rows of a terminal
-// screen may be drawn in a proportional font, and where each piece of text on such a
-// row starts. Pure: no DOM, no xterm, so test/prose-classify.test.mjs runs it under
-// node. The drawing is prose-layer.js.
+// Prose font (item 278, plan-prose-font.md in webtmux-ios, steps 1–5): which pieces of a
+// terminal screen may be drawn in a proportional font, and on which cell each one is
+// anchored. Pure: no DOM, no xterm, so test/prose-classify.test.mjs runs it under node. The
+// drawing is prose-layer.js.
 //
-// A row is a list of CELLS (one string per terminal column, ' ' for an empty cell), so
-// a column is an index: a string from a test goes through toCells.
+// A row is a list of CELLS (one string per terminal column: ' ' for an empty cell, '' for
+// the second half of a wide character), so a column is an index; strings from a test go
+// through toCells.
 //
-// The algorithm (the plan's steps 1–4):
-//   1. screenGate — a full-screen program (alternate screen) or one that asked for the
-//      mouse makes the whole screen monospace, unless it is a program known to mix prose
-//      and drawing (Claude first). Copy mode makes it monospace too.
-//   2. classifyRows — drawing glyphs (box, blocks, braille, private use) are drawn
-//      monospace cell by cell and count as spaces; a row of nothing else is a separator.
-//      Per block (a run of rows with text) monospace when any row has wide glyphs, an
-//      ASCII table shape, columns shared with another row (a box-drawn table's cells
-//      included), or dense punctuation; otherwise prose.
-//   3. splitRuns / fitRun — a prose row splits into runs at every gap of 2+ spaces, after
-//      the leading indentation and after a list marker; each run starts at its own column.
-//      A run wider than its cells is squeezed by up to 12%, else drawn monospace.
-//   4. cursorRun — the run holding the cursor stays monospace.
+// Decisions are per RUN (user, 2026-12-03), not per line or block:
+//   - lineRuns splits a line at gaps of 2+ spaces (not a sentence's double space), after the
+//     indentation, after a list marker, at table delimiters, and where drawing characters
+//     (box, blocks, braille, Nerd Font, wide) start or stop. Drawing runs and delimiters are
+//     monospace at their cells; text runs are prose. A lone drawing character inside prose
+//     is a tiny monospace run of its own; the text around it stays prose.
+//   - a text run is LEFT-anchored (starts on its cell), or RIGHT-anchored (ends on its last
+//     cell) when it is right-aligned in monospace: it ends the line near the right edge and
+//     starts in the right half; or it ends on the same column as a run on an adjacent line
+//     whose start differs.
+//   - ASCII art: a text run with more than ~30% punctuation is monospace; in an art region
+//     (from an art line to the last art line before a blank line) every run with a symbol
+//     in it is monospace too.
+//   - columns across lines are not a reason for monospace: anchoring keeps them aligned.
+//   - a table needs a row framed by | or + at both ends (or a rule line of -=+|); a | or +
+//     in a sentence is text.
+//   - screenGate: the whole pane is monospace in copy mode, and for a full-screen or
+//     mouse-taking program that is not a prose program (Claude first).
+//   - the run holding the cursor is monospace; rows in a selection are monospace (phase 1).
 
 export const toCells = (s) => Array.from(String(s ?? ''));
 
-// ---- glyph classes ------------------------------------------------------------------
 // Box drawing U+2500–257F, block elements U+2580–259F, braille U+2800–28FF, the BMP
 // private use area U+E000–F8FF (Powerline, Nerd Font icons) and the supplementary ones.
 const DRAWING = /[─-▟⠀-⣿-\u{F0000}-\u{10FFFD}]/u;
 // Wide (two-cell) characters: CJK, Hangul, full-width forms, emoji.
 const WIDE = /[ᄀ-ᅟ⺀-〾ぁ-㏿㐀-䶿一-鿿ꀀ-꓏가-힣豈-﫿︰-﹏＀-｠￠-￦\u{1F300}-\u{1F64F}\u{1F680}-\u{1F6FF}\u{1F900}-\u{1F9FF}\u{20000}-\u{3FFFD}]/u;
-// A rule: only horizontal box lines or ASCII -=_ (3 or more), spaces around them.
-const RULE = /^\s*(?:[─━┄┅┈┉╌╍═╴-╾]{3,}|[-=_]{3,})\s*$/u;
-
-// Punctuation that counts towards "this is drawing, not prose": everything that is not a
+// Punctuation that counts towards "this is art, not prose": everything that is not a
 // letter, digit or space, except what ordinary sentences are full of.
-const PROSE_PUNCT = new Set([',', ';', ':', "'", '"', '(', ')', '?', '!', '.', '’', '“', '”', '—', '–']);
+const PROSE_PUNCT = new Set([',', ';', ':', "'", '"', '(', ')', '?', '!', '.', '’', '“', '”', '—', '–', '…', '·']);
 export const PUNCT_LIMIT = 0.3;
 export const SQUEEZE_MAX = 0.12;
+// How close to the right edge a run must end to be a right-aligned run of its own.
+export const RIGHT_EDGE = 3;
 
-// Is this one cell a drawing glyph? Drawing cells are drawn monospace, each at its cell,
-// and count as spaces when a row's text is classified (textView): a box's side borders
-// leave the text inside them free, a frame line alone is a separator, and a box-drawn
-// table still shows its columns.
-export const isDrawing = (c) => !!c && DRAWING.test(c);
-export const textView = (cells) => cells.map((c) => (isDrawing(c) ? ' ' : c));
-
-// A drawing glyph between two pieces of text on a row (not a border at either side): a
-// box-drawn table's column bar, a Powerline segment — alignment matters there.
-export function innerDrawing(cells) {
-  let seenText = false; let pending = false;
-  for (const c of cells) {
-    if (c === ' ' || c === '') continue;
-    if (isDrawing(c)) { if (seenText) pending = true; continue; }
-    if (pending) return true;
-    seenText = true;
-  }
-  return false;
-}
-
+// One cell that is drawn monospace at its cell whatever the line is: a drawing glyph, or
+// either half of a wide character.
+export const isDrawing = (c) => c === '' || (!!c && (DRAWING.test(c) || WIDE.test(c)));
 const isLetterOrDigit = (c) => /[\p{L}\p{N}]/u.test(c);
-const blank = (cells) => cells.every((c) => c === ' ' || c === '');
 const textOf = (cells) => cells.join('');
 
-// Why a single row forces its block monospace, or null. `cells` is a text view (drawing
-// glyphs already spaces).
-export function rowMark(cells, { wide = false } = {}) {
-  if (wide) return 'wide';
-  const t = textOf(cells);
-  if (WIDE.test(t)) return 'wide';
-  const s = t.trim();
-  if (!s) return null;
-  // ASCII table: a row framed by | or + at both ends, or a rule of -=+| with a | or + in it.
-  if (s.length >= 3 && /^[|+]/.test(s) && /[|+]$/.test(s)) return 'table';
-  if (/^[-=+|: ]+$/.test(s) && /[|+]/.test(s) && /[-=]{2,}/.test(s)) return 'table';
-  // Dense punctuation: ASCII art, progress bars, separators.
+// A list marker at the start of a line's text: a bullet-like symbol or a number, then one
+// space. Text after it is a run of its own, so a wrapped item's continuation lines line up.
+const MARKER = /^(?:[-*+•·◦‣▪●○◯◆◇⏺⎿>❯✓✗✔✘→]|\d{1,3}[.)])$/u;
+
+// Is this line a table row (framed by | or + at both ends) or a table rule (only -=+|:
+// with a | or +)? Its | and + are delimiters: monospace at their cells, and they split runs.
+export function tableLine(cells) {
+  const s = textOf(cells).trim();
+  if (s.length < 3) return null;
+  if (/^[-=+|: ]+$/.test(s) && /[|+]/.test(s) && /[-=]{2,}/.test(s)) return 'rule';
+  if (/^[|+]/.test(s) && /[|+]$/.test(s)) return 'row';
+  return null;
+}
+
+// The punctuation density of a run's text: art when over PUNCT_LIMIT (4+ non-space chars).
+export function isArt(text) {
   let n = 0; let p = 0;
-  for (const c of s) {
+  for (const c of text) {
     if (c === ' ') continue;
     n++;
     if (!isLetterOrDigit(c) && !PROSE_PUNCT.has(c)) p++;
   }
-  if (n >= 8 && p / n > PUNCT_LIMIT) return 'punct';
-  return null;
+  return n >= 4 && p / n > PUNCT_LIMIT;
 }
 
-// Is this row a horizontal rule (a separator line)? Rules are monospace themselves but
-// split blocks, so Claude's input-box rules do not pull the prose above them into mono.
-export const isRule = (cells) => RULE.test(textOf(cells));
-
-// The columns around this row's gaps of 2+ spaces (inner gaps only: after the first text
-// and before more): `starts` — where the word after a gap begins; `ends` — where the word
-// before it ends (exclusive). A gap after a sentence end (. ! ?) is a typist's double
-// space, not alignment, and is skipped.
-export function gapColumns(cells) {
-  const starts = []; const ends = [];
-  const n = cells.length;
-  let i = 0;
-  while (i < n && cells[i] === ' ') i++;          // leading indentation
-  while (i < n) {
-    if (cells[i] !== ' ') { i++; continue; }
-    let j = i;
-    while (j < n && cells[j] === ' ') j++;
-    if (j >= n) break;                            // trailing spaces
-    if (j - i >= 2 && !/[.!?]/.test(cells[i - 1])) { ends.push(i); starts.push(j); }
-    i = j;
-  }
-  return { starts, ends };
-}
-
-// Rows → per-row 'blank' | 'prose' | 'mono', and why ({ kinds, reasons }).
-// opts.wide: per-row booleans (the row holds a two-cell character).
-export function classifyRows(raw, { wide = [] } = {}) {
-  const rows = raw.map(textView);
-  // A row of drawing glyphs only (a frame line, a box's top or bottom, a logo): monospace
-  // itself, and a separator between blocks.
-  const frame = raw.map((r, y) => !blank(r) && blank(rows[y]));
-  const kinds = rows.map((r, y) => (frame[y] ? null : blank(r) ? 'blank' : null));
-  const reasons = rows.map(() => '');
-  const flush = (from, to) => {
-    if (from >= to) return;
-    let why = '';
-    for (let y = from; y < to && !why; y++) why = (innerDrawing(raw[y]) ? 'table' : '') || rowMark(rows[y], { wide: !!wide[y] }) || '';
-    if (!why && to - from > 1) {
-      // Columns: a gap column (word start or word end) shared by two or more rows.
-      const seenS = new Map(); const seenE = new Map();
-      outer: for (let y = from; y < to; y++) {
-        const g = gapColumns(rows[y]);
-        for (const [cols, seen] of [[g.starts, seenS], [g.ends, seenE]]) {
-          for (const c of cols) {
-            if (seen.has(c) && seen.get(c) !== y) { why = 'columns'; break outer; }
-            seen.set(c, y);
-          }
-        }
-      }
-    }
-    for (let y = from; y < to; y++) { kinds[y] = why ? 'mono' : 'prose'; reasons[y] = why; }
-  };
-  let start = 0;
-  for (let y = 0; y <= rows.length; y++) {
-    const end = y === rows.length || kinds[y] === 'blank' || frame[y] || isRule(rows[y]);
-    if (!end) continue;
-    flush(start, y);
-    if (y < rows.length && kinds[y] !== 'blank') { kinds[y] = 'mono'; reasons[y] = frame[y] ? 'drawing' : 'rule'; }
-    start = y + 1;
-  }
-  return { kinds, reasons };
-}
-
-// A list marker at the start of a row's text: a bullet-like symbol or a number, then one
-// space. Text after it is anchored, so a wrapped item's continuation lines (indented to
-// the text) still line up with it.
-const MARKER = /^(?:[-*+•·◦‣▪●○◆◇⏺⎿>✓✗✔✘→]|\d{1,3}[.)])$/u;
-
-// Anchored runs of a prose row: [{ start, end, text }] — `start` its first column, `end`
-// one past its last non-space column. Split at gaps of 2+ spaces (but not a double space
-// after a sentence end), after the indentation, and after a leading list marker.
-export function splitRuns(cells) {
+// A line's runs: [{ start, end, text, kind }] — `start` the first column, `end` one past
+// the last; kind 'text' (prose), 'draw' (drawing glyphs, monospace) or 'delim' (table
+// delimiters, monospace). `width`: the line's region width (for right anchoring); text runs
+// get `anchor` 'left' or 'right' (the right-edge rule; the adjacent-line rule is screenPlan's).
+export function lineRuns(cells, { width = cells.length } = {}) {
   const runs = [];
+  const table = tableLine(cells);
+  const kindOf = (c) => {
+    if (c === ' ') return 'gap';
+    if (isDrawing(c)) return 'draw';
+    if (table === 'rule') return 'delim';
+    if (table === 'row' && (c === '|' || c === '+')) return 'delim';
+    return 'text';
+  };
   const n = cells.length;
   let i = 0;
   while (i < n) {
-    while (i < n && cells[i] === ' ') i++;
-    if (i >= n) break;
-    let j = i; let lastText = i;
-    while (j < n) {
-      if (cells[j] !== ' ') { lastText = j; j++; continue; }
-      let k = j;
-      while (k < n && cells[k] === ' ') k++;
-      if (k >= n) break;
-      // A typist's double space after a sentence end is not alignment: the run goes on.
-      const sentence = k - j === 2 && /[.!?]/.test(cells[j - 1]);
-      if (k - j >= 2 && !sentence) break;
-      j = k;
+    const k = kindOf(cells[i]);
+    if (k === 'gap') { i++; continue; }
+    if (k !== 'text') {
+      let j = i + 1;
+      while (j < n && kindOf(cells[j]) === k) j++;
+      runs.push({ start: i, end: j, text: cells.slice(i, j).join(''), kind: k });
+      i = j;
+      continue;
     }
-    runs.push({ start: i, end: lastText + 1, text: cells.slice(i, lastText + 1).join('') });
-    i = lastText + 1;
+    let j = i; let last = i;
+    while (j < n) {
+      const kj = kindOf(cells[j]);
+      if (kj === 'text') { last = j; j++; continue; }
+      if (kj !== 'gap') break;
+      let g = j;
+      while (g < n && cells[g] === ' ') g++;
+      if (g >= n || kindOf(cells[g]) !== 'text') break;
+      const sentence = g - j === 2 && /[.!?]/.test(cells[j - 1]);
+      if (g - j >= 2 && !sentence) break;
+      j = g;
+    }
+    runs.push({ start: i, end: last + 1, text: cells.slice(i, last + 1).join(''), kind: 'text' });
+    i = last + 1;
   }
-  // A leading marker ("⏺ ", "- ", "12. ") becomes a run of its own.
-  if (runs.length) {
+  // Right-aligned: a text run after a gap (2+ spaces, or the indentation) that ends the line
+  // near the right edge and starts in the right half (Claude's "✔ Update installed").
+  const afterGap = (r) => r.start >= 2 && cells[r.start - 1] === ' ' && cells[r.start - 2] === ' ';
+  const lastRun = runs.length ? runs[runs.length - 1] : null;
+  for (const r of runs) {
+    if (r.kind !== 'text') continue;
+    r.gap = afterGap(r);
+    r.anchor = r === lastRun && r.gap && r.end >= width - RIGHT_EDGE && r.start >= width / 2 ? 'right' : 'left';
+  }
+  // A leading list marker ("⏺ ", "- ", "12. ") is a run of its own — not in a right-aligned run.
+  if (runs.length && runs[0].kind === 'text' && runs[0].anchor === 'left') {
     const r = runs[0];
     const sp = r.text.indexOf(' ');
     if (sp > 0) {
       const head = Array.from(r.text.slice(0, sp));
       if (MARKER.test(head.join('')) && sp + 1 < r.text.length) {
-        const tailStart = r.start + head.length + 1;
+        const tail = r.start + head.length + 1;
         runs.splice(0, 1,
-          { start: r.start, end: r.start + head.length, text: head.join('') },
-          { start: tailStart, end: r.end, text: cells.slice(tailStart, r.end).join('') });
+          { start: r.start, end: r.start + head.length, text: head.join(''), kind: 'text', anchor: 'left', gap: r.gap },
+          { start: tail, end: r.end, text: cells.slice(tail, r.end).join(''), kind: 'text', anchor: 'left', gap: false });
       }
     }
   }
   return runs;
 }
+
+// A line's text runs (the earlier API, kept for tests and callers).
+export const splitRuns = (cells) => lineRuns(cells).filter((r) => r.kind === 'text');
 
 // How to draw a run measured `width` px wide in `cells` cells of `cellWidth` px:
 // { mode: 'prose', scale } (scale ≤ 1 squeezes), or { mode: 'mono' } when even a 12%
@@ -238,15 +189,16 @@ export function screenGate({ copyMode = false, altScreen = false, mouse = false,
 }
 
 // ---- the whole screen ---------------------------------------------------------------
-// What to draw on each screen row: [{ runs, why }] — `runs` the prose runs (absolute
-// columns; `mono: 'cursor'` on the run holding the cursor), `why` the reasons a row (or
-// part of it) is monospace, for the debug readout. A row with runs is drawn by the layer
-// (every cell outside a prose run in monospace at its cell); a row without is xterm's.
+// What to draw on each screen row: [{ runs, why }] — `runs` every run (absolute columns):
+// kind 'text' runs are prose unless `mono` says why not ('art', 'cursor'); 'draw' and
+// 'delim' runs are monospace. `why` lists the reasons for the debug readout. A row with a
+// prose run is drawn by the layer (everything else on it monospace at its cells); a row
+// without is xterm's own.
 //
-// rows: per row its cells; wide: per row, holds a two-cell character; regions: the
-// panes, [{ left, top, width, height, gate: { mono, reason } }] (default: the whole
-// screen, smart); cursor: { x, y } or null; selection: [fromRow, toRow] or null.
-export function screenPlan(rows, { wide = [], regions = null, cursor = null, selection = null } = {}) {
+// rows: per row its cells; regions: the panes, [{ left, top, width, height, gate }]
+// (default: the whole screen, smart); cursor: { x, y } or null; selection: [fromRow,
+// toRow] or null.
+export function screenPlan(rows, { regions = null, cursor = null, selection = null } = {}) {
   const out = rows.map(() => ({ runs: [], why: [] }));
   const cols = rows.reduce((n, r) => Math.max(n, r.length), 0);
   const list = regions || [{ left: 0, top: 0, width: cols, height: rows.length, gate: { mono: false } }];
@@ -257,20 +209,49 @@ export function screenPlan(rows, { wide = [], regions = null, cursor = null, sel
       for (let y = top; y < bottom; y++) out[y].why.push(`gate: ${g.gate.reason}`);
       continue;
     }
-    const sub = []; const subWide = [];
-    for (let y = top; y < bottom; y++) { sub.push(rows[y].slice(g.left, g.left + g.width)); subWide.push(!!wide[y]); }
-    const { kinds, reasons } = classifyRows(sub, { wide: regions && regions.length > 1 ? sub.map((r) => r.some((c) => c === '')) : subWide });
-    for (let i = 0; i < sub.length; i++) {
-      const y = top + i;
-      if (kinds[i] !== 'prose') { if (kinds[i] === 'mono') out[y].why.push(`block: ${reasons[i]}`); continue; }
-      if (selection && y >= selection[0] && y <= selection[1]) { out[y].why.push('selection'); continue; }
-      const runs = splitRuns(textView(sub[i])).map((r) => ({ ...r, start: r.start + g.left, end: r.end + g.left }));
-      if (cursor && cursor.y === y) {
-        const k = cursorRun(runs, cursor.x);
-        if (k >= 0) { runs[k].mono = 'cursor'; out[y].why.push('cursor'); }
-      }
-      out[y].runs.push(...runs);
+    const lines = [];
+    for (let y = top; y < bottom; y++) lines.push(lineRuns(rows[y].slice(g.left, g.left + g.width), { width: g.width }));
+    // Art: text runs dense with punctuation; the region spans the first to the last such line.
+    lines.forEach((runs) => runs.forEach((r) => { if (r.kind === 'text' && isArt(r.text)) r.mono = 'art'; }));
+    // Inside an art region — from one art line to the last art line before a blank line —
+    // any run with a symbol in it belongs to the picture.
+    const artLine = lines.map((runs) => runs.some((r) => r.mono === 'art'));
+    const inRegion = lines.map(() => false);
+    for (let i = 0; i < lines.length; i++) {
+      if (!artLine[i]) continue;
+      let j = i;
+      for (let k = i + 1; k < lines.length && lines[k].length; k++) if (artLine[k]) j = k;
+      for (let k = i; k <= j; k++) inRegion[k] = true;
+      i = j;
     }
+    lines.forEach((runs, i) => {
+      if (!inRegion[i]) return;
+      for (const r of runs) if (r.kind === 'text' && !r.mono && /[^\p{L}\p{N}\s]/u.test(r.text)) r.mono = 'art';
+    });
+    // Right-aligned columns: a text run (after a gap) ending on the same column as one on an
+    // adjacent line whose start differs.
+    lines.forEach((runs, i) => runs.forEach((r) => {
+      if (r.kind !== 'text' || r.anchor === 'right' || !r.gap) return;
+      for (const other of [lines[i - 1], lines[i + 1]]) {
+        if (other?.some((o) => o.kind === 'text' && o.gap && o.end === r.end && o.start !== r.start)) { r.anchor = 'right'; break; }
+      }
+    }));
+    lines.forEach((runs, i) => {
+      const y = top + i;
+      if (!runs.length) return;
+      const abs = runs.map((r) => ({ ...r, start: r.start + g.left, end: r.end + g.left }));
+      if (selection && y >= selection[0] && y <= selection[1]) { out[y].why.push('selection'); return; }
+      if (cursor && cursor.y === y) {
+        const texts = abs.filter((r) => r.kind === 'text');
+        const k = cursorRun(texts, cursor.x);
+        if (k >= 0) { texts[k].mono = 'cursor'; out[y].why.push('cursor'); }
+      }
+      if (inRegion[i]) out[y].why.push(abs.some((r) => r.mono === 'art') ? 'art' : 'in art region');
+      if (abs.some((r) => r.kind === 'draw')) out[y].why.push('drawing');
+      if (abs.some((r) => r.kind === 'delim')) out[y].why.push('table');
+      if (abs.some((r) => r.anchor === 'right' && !r.mono)) out[y].why.push('right-anchored');
+      out[y].runs.push(...abs);
+    });
   }
   return out;
 }

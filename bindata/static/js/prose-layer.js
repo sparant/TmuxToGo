@@ -28,7 +28,7 @@
 // per animation frame for anything else (the switch, a selection, a layout push). The
 // whole screen is re-read and re-classified (a block's class depends on its neighbours),
 // but a row's DOM is rebuilt only when what it shows changed.
-import { screenPlan, fitRun, isDrawing } from './prose-classify.js';
+import { screenPlan, fitRun } from './prose-classify.js';
 
 export const PROSE_FONT = 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
 const HIDE = 'wt-prose-hide';
@@ -254,15 +254,15 @@ export class ProseLayer {
     }
     const cursorHidden = !!term._core?.coreService?.isCursorHidden;
     const cursor = cursorHidden ? null : { x: buf.cursorX, y: buf.cursorY + buf.baseY - buf.viewportY };
-    const plan = screenPlan(cells, { wide, regions, cursor, selection });
-    this._lastPlan = { info, regions, rows: plan.map((p) => ({ runs: p.runs.map((r) => ({ start: r.start, end: r.end, mono: r.mono || '' })), why: p.why })) };
+    const plan = screenPlan(cells, { regions, cursor, selection });
+    this._lastPlan = { info, regions, rows: plan.map((p) => ({ runs: p.runs.map((r) => ({ start: r.start, end: r.end, kind: r.kind, anchor: r.anchor || '', mono: r.kind === 'text' ? (r.mono || '') : r.kind })), why: p.why })) };
 
     for (let y = term.rows; y < this._rows.length; y++) this._rows[y]?.el.remove();
     this._rows.length = Math.min(this._rows.length, term.rows);
     let proseRows = 0;
     for (let y = 0; y < term.rows; y++) {
       const runs = plan[y].runs;
-      const prose = runs.some((r) => !r.mono);
+      const prose = runs.some((r) => r.kind === 'text' && !r.mono);
       const rowEl = rowEls[y];
       if (!prose) {
         if (this._hidden.has(y)) { rowEl?.classList.remove(HIDE); this._hidden.delete(y); }
@@ -271,7 +271,7 @@ export class ProseLayer {
       }
       proseRows++;
       const cx = cursor && cursor.y === y ? cursor.x : -1;
-      const key = cells[y].join('') + '\u0001' + attrs[y].join('|') + '\u0001' + cx + '\u0001' + runs.map((r) => `${r.start}-${r.end}${r.mono || ''}`).join(',') + geo;
+      const key = cells[y].join('') + '\u0001' + attrs[y].join('|') + '\u0001' + cx + '\u0001' + runs.map((r) => `${r.start}-${r.end}${r.kind}${r.anchor || ''}${r.mono || ''}`).join(',') + geo;
       if (rowEl && !rowEl.classList.contains(HIDE)) rowEl.classList.add(HIDE);
       this._hidden.add(y);
       const rec = this._rows[y];
@@ -316,8 +316,8 @@ export class ProseLayer {
     box.style.cssText = 'position:absolute;top:0;right:0;max-width:70%;background:rgba(20,20,40,.88);color:#ffd27a;padding:3px 6px;white-space:pre-wrap;border-bottom-left-radius:4px;';
     box.textContent = head.join('\n');
     const labels = (p.rows || []).map((r, y) => {
-      const t = r.runs.some((x) => !x.mono)
-        ? `prose ${r.runs.filter((x) => !x.mono).length}${r.why.length ? ' · ' + r.why.join(', ') : ''}`
+      const t = r.runs.some((x) => x.kind === 'text' && !x.mono)
+        ? `prose ${r.runs.filter((x) => x.kind === 'text' && !x.mono).length}${r.why.length ? ' · ' + r.why.join(', ') : ''}`
         : (r.why.join(', ') || 'blank');
       const d = document.createElement('div');
       d.style.cssText = `position:absolute;right:0;top:${y * ch}px;height:${ch}px;line-height:${ch}px;padding:0 4px;`
@@ -341,23 +341,24 @@ export class ProseLayer {
     const bgKey = (a) => (a ? a[0] + a.slice(a.indexOf(':') + 1, a.indexOf('.')) : '');
     const pieces = [];
     for (const r of runs) {
-      if (r.mono) continue;
+      if (r.kind !== 'text' || r.mono) continue;
       let from = r.start;
       for (let x = r.start + 1; x < r.end; x++) {
         if (bgKey(attrs[x]) !== bgKey(attrs[x - 1])) {
           let e = x; while (e > from && cells[e - 1] === ' ') e--;
-          if (e > from) pieces.push({ start: from, end: e });
+          if (e > from) pieces.push({ start: from, end: e, anchor: 'left' });
           from = x;
         }
       }
-      pieces.push({ start: from, end: r.end });
+      // A right-anchored run keeps its right edge on its last cell (its last piece does).
+      pieces.push({ start: from, end: r.end, anchor: r.anchor === 'right' ? 'right' : 'left' });
     }
     for (const r of pieces) {
       const segs = [];
       for (let x = r.start; x < r.end; x++) {
         const a = attrs[x];
         const c = colours[x];
-        const t = isDrawing(cells[x]) ? ' ' : cells[x];
+        const t = cells[x];
         const last = segs[segs.length - 1];
         if (last && last.a === a && last.c === c) last.t += t;
         else segs.push({ a, c, t });
@@ -372,8 +373,17 @@ export class ProseLayer {
       run.className = 'wt-prose-run';
       run.dataset.col = String(r.start);
       run.dataset.cells = String(r.end - r.start);
-      run.style.cssText = `position:absolute;top:0;left:${r.start * cw}px;`
-        + (fit.scale < 1 ? `transform:scaleX(${fit.scale.toFixed(4)});transform-origin:0 0;` : '');
+      if (r.anchor === 'right') {
+        // Its right edge on the right edge of its last cell: placed there, moved back by its
+        // own drawn width (and squeezed about that edge).
+        run.dataset.anchor = 'right';
+        run.dataset.end = String(r.end);
+        run.style.cssText = `position:absolute;top:0;left:${r.end * cw}px;transform-origin:100% 0;`
+          + `transform:translateX(-100%)${fit.scale < 1 ? ` scaleX(${fit.scale.toFixed(4)})` : ''};`;
+      } else {
+        run.style.cssText = `position:absolute;top:0;left:${r.start * cw}px;`
+          + (fit.scale < 1 ? `transform:scaleX(${fit.scale.toFixed(4)});transform-origin:0 0;` : '');
+      }
       for (const sg of styled) run.appendChild(this._seg(sg.t, sg.css, null));
       out.push(run);
     }
