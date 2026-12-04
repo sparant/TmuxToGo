@@ -10,7 +10,7 @@
 // landscape viewport (678×382), touch, a fake launcher with services, enough windows that
 // the Services group is below the fold:
 //   Part A — the keyboard's space known (fieldKeyboard 200): the Add form open, the list
-//     scrolled to its end, the Path field (the last) sits below the keyboard's top. Focused,
+//     scrolled so the Path field (the last) sits just above the list's bottom edge, below the keyboard's top. Focused,
 //     it is fully above the keyboard's top and below the list's sticky head; the keyboard
 //     then comes up (insets.bottom 200) and it stays there; focus moves to Name, then Port:
 //     each in view the same way; focus leaving the form takes the added room away.
@@ -116,7 +116,8 @@ const inView = (m, k, kbTop) => !!m[k] && m[k].top >= m.headBottom - 1 && m[k].b
     await page.waitForFunction(() => window.webtmux?.manager?.units?.[0]?.isConnected?.(), null, { timeout: 20000 });
     if (profile) {
       await until(() => page.evaluate(() => (window.__hostMsgs || []).some((m) => m.type === 'hello')), (v) => v, 8000);
-      await page.evaluate(() => window.webtmuxHost.command('showPanel', 'windows'));
+      await page.evaluate(() => window.webtmuxHost.command('toggleSidebar'));
+      await until(() => page.evaluate(() => document.querySelector('webtmux-sidebar').getBoundingClientRect().width), (w) => w > 100);
     } else {
       await page.evaluate(async () => {
         const sb = document.querySelector('webtmux-sidebar');
@@ -127,13 +128,15 @@ const inView = (m, k, kbTop) => !!m[k] && m[k].top >= m.headBottom - 1 && m[k].b
     }
     await page.evaluate(() => window.webtmux.manager.services.model.refresh());
     const n = await until(() => page.evaluate(() => document.querySelector('webtmux-sidebar').shadowRoot.querySelectorAll('.services-group .svc-row[data-service]').length), (v) => v === SERVICES.length);
-    // The Add form, the list scrolled to its end.
+    // The Add form, its Path field low in the list.
     await page.evaluate(async (BOX_FN) => {
       const sb = document.querySelector('webtmux-sidebar');
       sb.shadowRoot.querySelector('.svc-add').click();
       await sb.updateComplete;
       const box = eval(BOX_FN)(sb.shadowRoot.querySelector('.svc-in-path'));
-      box.scrollTop = box.scrollHeight;
+      // Path just above the box's bottom edge: in view as far as the browser can tell.
+      const path = sb.shadowRoot.querySelector('.svc-in-path');
+      box.scrollTop += path.getBoundingClientRect().bottom - (box.getBoundingClientRect().bottom - 6);
     }, BOX_FN);
     await until(() => measure(page), (m) => !!m.path);
     return { ctx, page, n };
