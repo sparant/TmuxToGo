@@ -16,9 +16,11 @@
 // (pinned ones one cell at a time at their cells); a chain too wide for its cells is drawn in
 // the terminal's font one cell at a time.
 // The block being typed in (around the cursor's row) is monospace (prose-classify.js rule 3),
-// so xterm draws the cursor and the text being typed as always.
+// so xterm draws the cursor and the text being typed as always. In tmux copy mode nothing is
+// typed: rows stay prose and the layer draws the copy-mode cursor at the drawn letter.
 //
-// Phase 1 rules (the plan's phases): the screen is monospace in copy mode and for a
+// The screen is monospace in tmux's rectangle selection (the runs glide to their cells first,
+// and back after; instant with reduced motion), and, with the screen-wide gate on, for a
 // full-screen or mouse-taking program that is not a prose program — judged per tmux pane
 // from the server's pane flags, never from xterm's own modes (those are tmux's client's);
 // split tmux panes are classified apart. Under prose runs the layer draws, at the drawn letters,
@@ -33,12 +35,16 @@
 // per animation frame for anything else (the switch, a selection, a layout push). The
 // whole screen is re-read and re-classified (a block's class depends on its neighbours),
 // but a row's DOM is rebuilt only when what it shows changed.
-import { screenPlan, fitRun, isDrawing } from './prose-classify.js';
+import { screenPlan, fitRun, isDrawing, RECT_REASON } from './prose-classify.js';
 import { cellKnots, cellXAt, drawnXAt, MOUSE_EVENTS } from './prose-mouse.js';
 
 export const PROSE_FONT = 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
 const HIDE = 'wt-prose-hide';
 const STYLE_ID = 'wt-prose-style';
+const CURSOR_DRAWN = 'wt-prose-cursor-drawn';  // on the terminal while the layer draws the copy-mode cursor
+const GLIDING = 'wt-prose-gliding';            // on the layer root while runs glide to or from their cells
+export const GLIDE_MS = 150;
+const reducedMotion = () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 const boldWeight = (w) => { const n = Number(w); return Number.isFinite(n) && n >= 600 ? n : 600; };
 
@@ -53,7 +59,12 @@ function ensureStyle() {
   // cell keeps its glyph (xterm draws it in the cursor's colours).
   s.textContent = `.xterm-rows > div.${HIDE}, .xterm-rows > div.${HIDE} span:not(.xterm-cursor) {`
     + ' -webkit-text-fill-color: transparent !important; text-decoration-color: transparent !important; }'
-    + ` .xterm-rows > div.${HIDE} span:not(.xterm-cursor) { opacity: 0 !important; }`;
+    + ` .xterm-rows > div.${HIDE} span:not(.xterm-cursor) { opacity: 0 !important; }`
+    // In copy mode the layer draws the cursor at the drawn letter (_underlay); xterm's stays
+    // readable (opacity) but unseen.
+    + ` .${CURSOR_DRAWN} .xterm-rows > div.${HIDE} span.xterm-cursor { opacity: 0 !important; }`
+    // While the glide's letters move, the runs they stand for are not shown.
+    + ` .${GLIDING} .wt-prose-run { visibility: hidden !important; }`;
   document.head.appendChild(s);
 }
 
@@ -194,6 +205,8 @@ export class ProseLayer {
 
   // Remove every drawn row and give xterm its glyphs back.
   _clear(reason) {
+    this._stopGlide();
+    this._term.element?.classList.remove(CURSOR_DRAWN);
     this._dbg?.remove();
     this._dbg = null;
     this._root?.remove();
@@ -314,12 +327,25 @@ export class ProseLayer {
     if (!cw || !ch) return;
     const { regions = null, info = {} } = this._plan() || {};
     if (regions && regions.every((g) => g.gate?.mono)) {
-      this._clear(regions[0].gate.reason);
-      this.state = { on: true, reason: regions[0].gate.reason, mono: true };
+      const reason = regions[0].gate.reason;
       this._lastPlan = { info, regions, rows: [] };
-      this._debug(screen, ch);
+      // Rectangle selection: the drawn letters glide to their cells, then xterm's take over.
+      const glide = reason === RECT_REASON && this._root && this._rows.some(Boolean) && !reducedMotion();
+      if (this._glide?.dir === 'toCells') {
+        // xterm may have re-made a row meanwhile: its glyphs stay hidden until the glide ends.
+        for (const y of this._hidden) rowEls[y]?.classList.add(HIDE);
+        this._debug(screen, ch);
+        return;
+      }
+      if (glide && this._startGlide('toCells', screen, () => this._monoAfterGlide(reason, screen, ch))) {
+        this.state = { on: true, reason, mono: true, gliding: true };
+        this._debug(screen, ch);
+        return;
+      }
+      this._monoAfterGlide(reason, screen, ch);
       return;
     }
+    if (this._glide?.dir === 'toCells') this._stopGlide();
     const root = this._ensureRoot(screen);
     const gen = this._themeGen();
     const o = term.options;
@@ -346,7 +372,11 @@ export class ProseLayer {
     }
     const cursorHidden = !!term._core?.coreService?.isCursorHidden;
     const cursor = cursorHidden ? null : { x: buf.cursorX, y: buf.cursorY + buf.baseY - buf.viewportY };
-    const plan = screenPlan(cells, { regions, cursor });
+    // Copy mode: no typing block, and the cursor (tmux's copy-mode cursor) is drawn by the layer.
+    const copy = !!info.copy;
+    this._cursor = copy ? cursor : null;
+    term.element.classList.toggle(CURSOR_DRAWN, copy);
+    const plan = screenPlan(cells, { regions, cursor, copyMode: copy });
     this._lastPlan = { info, regions, rows: plan.map((p) => ({ runs: p.runs.map((r) => ({ start: r.start, end: r.end, kind: r.kind, pin: r.pin || '', mono: r.kind === 'text' ? (r.mono || '') : r.kind })), why: p.why })) };
 
     for (let y = term.rows; y < this._rows.length; y++) this._rows[y]?.el.remove();
@@ -362,7 +392,7 @@ export class ProseLayer {
         continue;
       }
       proseRows++;
-      const cx = cursor && cursor.y === y ? cursor.x : -1;
+      const cx = !copy && cursor && cursor.y === y ? cursor.x : -1;
       const styles = this._xtermStyles(rowEl, cells[y]);
       const key = cells[y].join('') + '\u0001' + attrs[y].join('|') + '\u0001' + styles.map((t) => (t ? `${t.color}/${t.bg}/${t.under ? 1 : 0}` : '')).join('|')
         + '\u0001' + cx + '\u0001' + runs.map((r) => `${r.start}-${r.end}${r.kind}${r.pin || ''}${r.mono || ''}`).join(',') + geo;
@@ -381,6 +411,11 @@ export class ProseLayer {
     this._underlay(screen, buf);
     this._observe(rowEls[0]?.parentNode);
     this.state = { on: true, reason: '', mono: false, proseRows };
+    // Back from a rectangle selection: the letters glide from their cells to where they are drawn.
+    if (this._fromCells) {
+      this._fromCells = false;
+      if (!reducedMotion()) this._startGlide('fromCells', screen, () => {});
+    }
     this._debug(screen, ch);
   }
 
@@ -407,6 +442,7 @@ export class ProseLayer {
       const rec = this._rows[y];
       if (!rec) continue;
       const s = span(y);
+      const cur = this._cursor && this._cursor.y === y ? this._cursorLook(y, this._cursor.x) : null;
       const bgs = [];
       for (let x = 0; x < rec.cells.length; x++) {
         const bg = rec.styles[x]?.bg || '';
@@ -414,15 +450,15 @@ export class ProseLayer {
         if (!bg) continue;
         if (last && last.bg === bg && last.to === x) last.to = x + 1; else bgs.push({ bg, from: x, to: x + 1 });
       }
-      const dk = JSON.stringify([bgs, s]);
+      const dk = JSON.stringify([bgs, s, cur]);
       if (rec.deco === dk) continue;
-      work.push({ rec, s, bgs, dk });
+      work.push({ rec, s, bgs, dk, cur });
     }
     if (!work.length) { this._clipSelection(screen); return; }
     const sr = screen.getBoundingClientRect();
-    for (const w of work) if (w.s || w.bgs.length) this._knots(this._rows.indexOf(w.rec), sr);
+    for (const w of work) if (w.s || w.bgs.length || w.cur) this._knots(this._rows.indexOf(w.rec), sr);
     const selColour = this._selectionColour(screen);
-    for (const { rec, s, bgs, dk } of work) {
+    for (const { rec, s, bgs, dk, cur } of work) {
       rec.decoEls?.forEach((d) => d.remove());
       const box = (from, to, colour, cls) => {
         const k = rec.knots;
@@ -436,10 +472,118 @@ export class ProseLayer {
       const els = bgs.map((b) => box(b.from, b.to, b.bg, 'wt-prose-bg'));
       if (s) els.push(box(s[0], s[1], selColour, 'wt-prose-sel'));
       rec.el.prepend(...els);
+      if (cur) {
+        // The copy-mode cursor over the drawn letter, in xterm's cursor look, the letter on top
+        // in the cursor's text colour and the letter's own font.
+        const d = box(cur.x, cur.x + 1, cur.bg, 'wt-prose-cursor');
+        d.style.color = cur.color;
+        if (cur.shadow && cur.shadow !== 'none') d.style.boxShadow = cur.shadow;
+        if (cur.outline) d.style.outline = cur.outline;
+        if (cur.glyph) { d.textContent = cur.glyph.text; d.style.font = 'inherit'; d.style.cssText += cur.glyph.css + `color:${cur.color};`; }
+        rec.el.append(d);
+        els.push(d);
+      }
       rec.decoEls = els;
       rec.deco = dk;
     }
     this._clipSelection(screen);
+  }
+
+  // How xterm draws its cursor at column x of row y (its span's computed look: xterm still
+  // builds it, unseen), and the letter there as the layer drew it: { x, bg, color, shadow,
+  // outline, glyph: { text, css } }. null when xterm shows no cursor on the row.
+  _cursorLook(y, x) {
+    const el = this._rowEls()?.[y]?.querySelector('.xterm-cursor');
+    if (!el) return null;
+    const cs = getComputedStyle(el);
+    const outline = cs.outlineStyle && cs.outlineStyle !== 'none' ? `${cs.outlineWidth} ${cs.outlineStyle} ${cs.outlineColor}` : '';
+    const rec = this._rows[y];
+    let glyph = null;
+    for (const node of rec?.el.children || []) {
+      const m = node._wt;
+      const e = m && x >= m.start && x < m.end ? m.map[x - m.start] : null;
+      if (e) { glyph = { text: e.node.data.slice(e.off, e.off + e.len), css: e.node.parentNode.style.cssText }; break; }
+      if (node.classList?.contains('wt-prose-cell') && Number(node.dataset.col) === x) {
+        glyph = { text: node.textContent, css: node.style.cssText.replace(/position:[^;]*;|top:[^;]*;|left:[^;]*;/g, '') };
+        break;
+      }
+    }
+    if (glyph && !glyph.text.trim()) glyph = null;
+    return { x, bg: cs.backgroundColor, color: cs.color, shadow: cs.boxShadow, outline, glyph };
+  }
+
+  // Monospace for a gate: the layer goes, xterm draws. After a rectangle selection the next
+  // drawing glides the letters back from their cells.
+  _monoAfterGlide(reason, screen, ch) {
+    this._clear(reason);
+    this._fromCells = reason === RECT_REASON;
+    this.state = { on: true, reason, mono: true };
+    this._debug(screen, ch);
+  }
+
+  // The glide (rectangle selection): every letter of every prose run, as a span of its own,
+  // moves between where the layer draws it and its cell over GLIDE_MS (a CSS animation; the
+  // runs it stands for are hidden meanwhile); `done` runs when it ends. 'toCells' ends at the
+  // cells (xterm then takes over), 'fromCells' at the drawn letters. Returns false when there
+  // is nothing to move. this.lastGlide (for drivers): { dir, chars, sample: { col, y, from, to } }.
+  _startGlide(dir, screen, done) {
+    this._stopGlide();
+    const root = this._root;
+    if (!root || typeof root.animate !== 'function') return false;
+    const { cw, ch } = this._geo;
+    const sr = screen.getBoundingClientRect();
+    const layer = document.createElement('div');
+    layer.className = 'wt-prose-glide';
+    layer.style.cssText = 'position:absolute;inset:0;';
+    const moves = [];
+    let sample = null;
+    this._rows.forEach((rec, y) => {
+      if (!rec) return;
+      const knots = this._knots(y, sr);
+      for (const node of rec.el.children) {
+        const m = node._wt;
+        if (!m) continue;
+        for (let col = m.start; col < m.end; col++) {
+          const e = m.map[col - m.start];
+          const t = e && e.node.data.slice(e.off, e.off + e.len);
+          if (!t || !t.trim()) continue;
+          const drawn = drawnXAt(knots, col * cw, 'start');
+          const sp = document.createElement('span');
+          sp.textContent = t;
+          sp.style.cssText = e.node.parentNode.style.cssText
+            + `position:absolute;top:${y * ch}px;left:${col * cw}px;height:${ch}px;line-height:${ch}px;font-size:${rec.el.style.fontSize};`;
+          layer.appendChild(sp);
+          moves.push([sp, drawn - col * cw]);
+          if (!sample && Math.abs(drawn - col * cw) > cw) sample = { col, y, from: dir === 'toCells' ? drawn : col * cw, to: dir === 'toCells' ? col * cw : drawn };
+        }
+      }
+    });
+    if (!moves.length) return false;
+    root.appendChild(layer);
+    root.classList.add(GLIDING);
+    const g = { dir, layer, anims: [] };
+    this._glide = g;
+    for (const [sp, dx] of moves) {
+      const at = `translateX(${dx}px)`;
+      g.anims.push(sp.animate(dir === 'toCells' ? [{ transform: at }, { transform: 'none' }] : [{ transform: 'none' }, { transform: at }],
+        { duration: GLIDE_MS, easing: 'ease-in-out', fill: 'forwards' }));
+    }
+    this.lastGlide = { dir, chars: moves.length, duration: GLIDE_MS, sample };
+    g.anims[0].finished.then(() => {
+      if (this._glide !== g) return;
+      this._stopGlide();
+      done();
+    }, () => {});
+    return true;
+  }
+
+  _stopGlide() {
+    const g = this._glide;
+    if (!g) return;
+    this._glide = null;
+    for (const a of g.anims) { try { a.cancel(); } catch (e) { /* gone */ } }
+    g.layer.remove();
+    this._root?.classList.remove(GLIDING);
   }
 
   // xterm's selection colour, as it draws it (focused or not): from one of its selection
@@ -522,7 +666,7 @@ export class ProseLayer {
       `Text: ${this._mode.get()}${this.state.reason ? ` — ${this.state.reason}` : ''}`,
       `program: ${i.app || '—'} (app key${i.appSource ? ` via ${i.appSource}` : ''}) · command: ${i.command || '—'} → ${i.prose ? 'prose program' : 'not a prose program'}`,
       `screen gate (alternate screen / mouse): ${i.gate ? 'on' : 'off — only copy mode makes it monospace'} (?prose-gate=1/0)`,
-      `pane ${i.pane || '—'}: alternate screen ${yes(i.alt)} · mouse ${yes(i.mouse)} · copy mode ${yes(i.copy)} · panes ${i.panes ?? '—'}${i.layout ? '' : ' · no tmux layout yet'}`,
+      `pane ${i.pane || '—'}: alternate screen ${yes(i.alt)} · mouse ${yes(i.mouse)} · copy mode ${yes(i.copy)}${i.rect ? ' (rectangle)' : ''} · panes ${i.panes ?? '—'}${i.layout ? '' : ' · no tmux layout yet'}`,
     ];
     const box = document.createElement('div');
     box.style.cssText = 'position:absolute;top:0;right:0;max-width:70%;background:rgba(20,20,40,.88);color:#ffd27a;padding:3px 6px;white-space:pre-wrap;border-bottom-left-radius:4px;';

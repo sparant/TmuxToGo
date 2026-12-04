@@ -19,9 +19,9 @@
 //      pinned when it stands apart (right-anchored as the line's last run near the right edge, else
 //      by its start when it begins the line's text or follows a wide gap) and flows otherwise. A
 //      run too wide for its cells is monospace (fitRun).
-//   3. EXCEPTIONS (monospace). What is being typed (typingBlock), and tmux's rectangle selection
-//      (until phase 2's copy-mode step lands, all of copy mode); and the screen-wide gate switch
-//      (off by default) for full-screen programs.
+//   3. EXCEPTIONS (monospace). What is being typed (typingBlock; not while copy mode is on), and
+//      tmux's rectangle selection (screenGate; the layer glides the runs to their cells); and the
+//      screen-wide gate switch (off by default) for full-screen programs.
 
 export const toCells = (s) => Array.from(String(s ?? ''));
 
@@ -270,9 +270,11 @@ export function isProseProgram({ app = null, command = null } = {}) {
 
 // { mono: true, reason } when the whole screen must be monospace, else { mono: false }.
 // `gate: false` (the trial default, prose-mode.js gate()) ignores the alternate screen and
-// the mouse: only copy mode makes the pane monospace.
-export function screenGate({ copyMode = false, altScreen = false, mouse = false, multiPane = false, app = null, command = null, gate = true } = {}) {
-  if (copyMode) return { mono: true, reason: 'copy mode' };
+// the mouse. Copy mode stays prose (a click-drag enters it: the text under the pointer must
+// not move); only its rectangle selection (#{rectangle_toggle}), columns of cells, is monospace.
+export const RECT_REASON = 'rectangle selection';
+export function screenGate({ rectSelect = false, altScreen = false, mouse = false, multiPane = false, app = null, command = null, gate = true } = {}) {
+  if (rectSelect) return { mono: true, reason: RECT_REASON };
   if (multiPane) return { mono: true, reason: 'split tmux panes' };
   if (gate && (altScreen || mouse) && !isProseProgram({ app, command })) {
     return { mono: true, reason: altScreen ? 'full-screen program' : 'program takes the mouse' };
@@ -287,9 +289,10 @@ export function screenGate({ copyMode = false, altScreen = false, mouse = false,
 // readout.
 //
 // rows: per row its cells; regions: the panes, [{ left, top, width, height, gate }]
-// (default: the whole screen, smart); cursor: { x, y } or null (its block is monospace, rule 3).
+// (default: the whole screen, smart); cursor: { x, y } or null (its block is monospace, rule 3);
+// copyMode: the cursor's pane is in tmux copy mode, where nothing is typed (no typing block).
 // A selection changes nothing here: the layer draws it under the drawn letters.
-export function screenPlan(rows, { regions = null, cursor = null } = {}) {
+export function screenPlan(rows, { regions = null, cursor = null, copyMode = false } = {}) {
   const out = rows.map(() => ({ runs: [], why: [] }));
   const cols = rows.reduce((n, r) => Math.max(n, r.length), 0);
   const list = regions || [{ left: 0, top: 0, width: cols, height: rows.length, gate: { mono: false } }];
@@ -305,7 +308,7 @@ export function screenPlan(rows, { regions = null, cursor = null } = {}) {
     const lines = cutAtMarks(cutAtColumns(sub.map((cells) => edgeRuns(cells, lineRuns(cells))), sub), sub);
     pinRuns(lines, g.width);
     const inPane = cursor && cursor.y >= top && cursor.y < bottom && cursor.x >= g.left && cursor.x < g.left + g.width;
-    const typing = inPane ? typingBlock(sub, cursor.y - top) : null;
+    const typing = inPane && !copyMode ? typingBlock(sub, cursor.y - top) : null;
     lines.forEach((runs, i) => {
       const y = top + i;
       if (!runs.length) return;

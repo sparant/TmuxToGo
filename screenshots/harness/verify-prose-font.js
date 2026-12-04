@@ -12,6 +12,9 @@
 //  - table / box / columns rows are untouched (no layer row, xterm's glyphs visible);
 //  - the mouse is translated back to cells: a real drag selects the drawn letters, a
 //    double-click the drawn word, a program reading the mouse gets the drawn character's cell;
+//  - copy mode stays prose: a click-drag into it leaves the letter under the pointer in place, the
+//    copy-mode cursor and selection are drawn under the drawn letters; rectangle selection turns
+//    the pane monospace with a glide to the cells and back (none with reduced motion);
 //  - a selected row stays prose, the layer's highlight hugs the drawn letters, xterm's is
 //    clipped off prose rows; copying a prose line gives exactly the terminal's text;
 //  - cell backgrounds and a hovered link's underline are drawn under the drawn letters;
@@ -208,9 +211,18 @@ async function mouseSection(y) {
   await page.mouse.move(ca.x0 + 1, ca.y);
   await page.mouse.down();
   await sleep(30);
-  // One move: a drag enters tmux copy mode, and until copy mode stays in the friendly font
-  // (phase 2's copy-mode step) the pane goes monospace when it does.
-  await page.mouse.move(cb.x1 - 1, cb.y);
+  // A drag enters tmux copy mode, which stays in the friendly font: the letter the drag
+  // started on does not move at the transition (its drawn box before / after).
+  await page.mouse.move((ca.x0 + cb.x1) / 2, ca.y, { steps: 8 });
+  const inCopy = await waitFor(() => ev(() => { const u = window.splitManager.focusedUnit; return u.inCopyMode && !!u.layout?.activePaneInMode; }), 3000);
+  await sleep(250);
+  const ca2 = await drawnChar(y, a);
+  const sNow = await snap();
+  check('copy mode by click-drag: the pane stays in the friendly font (its row drawn by the layer)',
+    !!inCopy && sNow.hidden.includes(y) && !sNow.state?.mono, JSON.stringify({ inCopy, state: sNow.state }));
+  check('…and the letter under the pointer did not move at the transition (±0.5 px)', !!ca2 && Math.abs(ca2.x0 - ca.x0) <= 0.5 && Math.abs(ca2.x1 - ca.x1) <= 0.5,
+    JSON.stringify({ before: [ca.x0, ca.x1], after: ca2 && [ca2.x0, ca2.x1] }));
+  await page.mouse.move(cb.x1 - 1, cb.y, { steps: 8 });
   await sleep(60);
   await page.mouse.up();
   await sleep(250);
@@ -273,6 +285,74 @@ async function mouseSection(y) {
   paintSample();
   await waitFor(async () => { const v = await snap(); return v && rowOf(v, /^\| Text/) >= 0 ? v : null; });
   await sleep(500);
+}
+
+// tmux copy mode on a prose line (item 278 step 5): the copy-mode cursor and selection are
+// drawn under the drawn letters; rectangle selection turns the pane monospace with a glide
+// from the drawn positions to the cells and back (none under prefers-reduced-motion).
+async function copyModeSection(y) {
+  const line = (await snap()).lines[y];
+  const col = line.indexOf('renderer');
+  const tmux = (args) => T(`send-keys -t dev:editor -X ${args}`);
+  T('copy-mode -t dev:editor');
+  await waitFor(() => ev(() => !!window.splitManager.focusedUnit.layout?.activePaneInMode), 3000);
+  tmux("search-backward 'renderer setup'");
+  // The cursor on the "r" of "renderer" on Claude's first line.
+  const cur = await waitFor(async () => {
+    const box = await ev((y) => { const d = document.querySelector(`.wt-prose-row[data-row="${y}"] .wt-prose-cursor`); if (!d) return null; const r = d.getBoundingClientRect(); return { l: r.left, r: r.right, from: Number(d.dataset.from), text: d.textContent, bg: getComputedStyle(d).backgroundColor }; }, y);
+    return box && box.from === col ? box : null;
+  }, 4000);
+  const cr = await drawnChar(y, col);
+  const s1 = await snap();
+  check('copy mode: the cursor\'s row stays prose (no typing block while copy mode is on)', s1.hidden.includes(y) && !s1.state?.mono, JSON.stringify(s1.state));
+  check('…the copy-mode cursor is drawn over the drawn letter (±1 px), xterm\'s hidden', !!cur && !!cr && Math.abs(cur.l - cr.x0) <= 1 && Math.abs(cur.r - cr.x1) <= 1
+    && await ev(() => { const c = document.querySelector('.wt-prose-hide .xterm-cursor'); return !c || getComputedStyle(c).opacity === '0'; }),
+    JSON.stringify({ cur, cr, col, dbg: await ev(() => { const t = window.splitManager.focusedUnit.terminal; const b = t.buffer.active; const c = document.querySelector('.xterm-cursor'); return { cls: c?.className, row: c && [...c.parentNode.parentNode.children].indexOf(c.parentNode), x: b.cursorX, y: b.cursorY, cur: window.splitManager.focusedUnit.prose._cursor, n: document.querySelectorAll('.wt-prose-cursor').length }; }) }));
+  // A selection from "renderer" over two words: tmux draws it as cell backgrounds, the layer
+  // under the drawn letters.
+  tmux('begin-selection');
+  tmux('next-word-end'); tmux('next-word-end');
+  await sleep(500);
+  const want = line.slice(col).match(/^\S+\s+\S+/)[0];
+  const end = col + want.length;
+  const bg = await waitFor(() => ev(([y, a, b]) => {
+    const ds = [...document.querySelectorAll(`.wt-prose-row[data-row="${y}"] .wt-prose-bg`)].map((d) => ({ from: Number(d.dataset.from), to: Number(d.dataset.to), l: d.getBoundingClientRect().left, r: d.getBoundingClientRect().right }));
+    const d = ds.find((x) => x.from === a && x.to >= b - 1);
+    return d ? { d, ds } : null;
+  }, [y, col, end]), 4000);
+  const ce = bg ? await drawnChar(y, bg.d.to - 1) : null;
+  check('…the copy-mode selection is drawn under the drawn letters (±1 px)', !!bg && !!cr && !!ce && Math.abs(bg.d.l - cr.x0) <= 1 && Math.abs(bg.d.r - ce.x1) <= 1,
+    JSON.stringify({ bg, cr, ce, want }));
+  await shot('prose-copymode-smart');
+
+  // Rectangle selection: monospace, gliding to the cells.
+  await ev(() => { window.splitManager.focusedUnit.prose.lastGlide = null; });
+  tmux('rectangle-toggle');
+  const g1 = await waitFor(() => ev(() => { const p = window.splitManager.focusedUnit.prose; return p.lastGlide ? { g: p.lastGlide, el: !!document.querySelector('.wt-prose-glide'), state: p.state } : null; }), 4000);
+  const s2 = await waitFor(async () => { const v = await snap(); return v.state?.mono && !v.state.gliding && v.anyLayer === 0 && v.anyHide === 0 ? v : null; }, 4000);
+  const cy = g1?.g.sample?.y; const cc = g1?.g.sample?.col;
+  check('rectangle selection: the letters glide from where they are drawn to their cells (sample letter more than a cell apart)',
+    !!g1 && g1.g.dir === 'toCells' && g1.g.chars > 10 && g1.g.duration === 150 && !!g1.g.sample && Math.abs(g1.g.sample.to - cc * s1.cw) <= 0.5 && Math.abs(g1.g.sample.from - g1.g.sample.to) > s1.cw,
+    JSON.stringify(g1));
+  check('…then the pane is monospace (xterm draws it), the readout says why', !!s2 && s2.state.reason === 'rectangle selection', JSON.stringify((await snap()).state));
+  await ev(() => { window.splitManager.focusedUnit.prose.lastGlide = null; });
+  tmux('rectangle-toggle');
+  const g2 = await waitFor(() => ev(() => window.splitManager.focusedUnit.prose.lastGlide), 4000);
+  const s3 = await waitFor(async () => { const v = await snap(); return v.hidden.includes(y) && !v.state?.mono && !(await ev(() => !!document.querySelector('.wt-prose-glide'))) ? v : null; }, 4000);
+  check('rectangle off: prose again, the letters gliding back from their cells', !!g2 && g2.dir === 'fromCells' && !!s3 && Math.abs(g2.sample.from - g2.sample.col * s1.cw) <= 0.5,
+    JSON.stringify({ g2, state: (await snap()).state }));
+  // Reduced motion: instant both ways.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await ev(() => { window.splitManager.focusedUnit.prose.lastGlide = null; });
+  tmux('rectangle-toggle');
+  const s4 = await waitFor(async () => { const v = await snap(); return v.state?.mono && v.anyLayer === 0 ? v : null; }, 4000);
+  tmux('rectangle-toggle');
+  const s5 = await waitFor(async () => { const v = await snap(); return v.hidden.includes(y) && !v.state?.mono ? v : null; }, 4000);
+  check('with prefers-reduced-motion: rectangle selection on and off without a glide', !!s4 && !!s5 && (await ev(() => window.splitManager.focusedUnit.prose.lastGlide)) === null);
+  await page.emulateMedia({ reducedMotion: null });
+  tmux('cancel');
+  await leaveCopy();
+  await waitFor(async () => { const v = await snap(); return v.hidden.includes(y) ? v : null; }, 3000);
 }
 
 // Rule 2's column vote on the user's docker-usage table (test/fixtures/docker-usage.txt): NAME by
@@ -483,6 +563,7 @@ async function main() {
   // that word. Proves itself: the drawn letters are more than a cell from their cells, so the
   // cell under the pointer would have selected something else.
   await mouseSection(rows.claude1);
+  await copyModeSection(rowOf(await snap(), /^⏺ I read the renderer/));
 
   // ---- selection: the row stays prose, the highlight hugs the drawn letters ----
   // (phase 2: the layer draws the selection on prose rows and clips xterm's to the monospace

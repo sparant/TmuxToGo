@@ -346,3 +346,53 @@ func TestLiveControlClientNeverSitsOnAShadowSession(t *testing.T) {
 		t.Fatalf("tmux server died: %v", err)
 	}
 }
+
+// Item 278: tmux's rectangle selection reaches the layout through the wt-panes
+// subscription alone (#{rectangle_toggle}; copy-mode enter/exit has its own
+// notification, a rectangle toggle has none), with no safety poll and nothing run
+// over the control client that a pane could show (item 242).
+func TestLiveRectangleToggleReachesTheLayout(t *testing.T) {
+	r := startLiveRig(t, true, time.Hour)
+	target := r.ctrl.GetLayout().ActivePaneID
+	if target == "" {
+		t.Fatal("no active pane")
+	}
+	// Copy mode renames the window to "[tmux]" (automatic-rename), and that
+	// notification can land after the toggle and refresh the layout by chance: a
+	// fixed name turns automatic-rename off, so only the subscription can carry it.
+	l0 := r.ctrl.GetLayout()
+	r.ext("rename-window", "-t", l0.ActiveWinID, "rect-278")
+	r.await(t, "rename", time.Now(), func(l *Layout) bool { w := windowNamed(l, l0.ActiveWinID); return w != nil && w.Name == "rect-278" })
+	r.ext("copy-mode", "-t", target)
+	r.await(t, "copy mode", time.Now(), func(l *Layout) bool { return l.ActivePaneInMode })
+	time.Sleep(300 * time.Millisecond) // anything else copy mode announces has arrived
+	if r.ctrl.GetLayout().ActivePaneRectSelect {
+		t.Fatal("rectangle selection on before the toggle")
+	}
+	t0 := time.Now()
+	r.ext("send-keys", "-t", target, "-X", "rectangle-toggle")
+	d := r.await(t, "rectangle on", t0, func(l *Layout) bool { return l.ActivePaneRectSelect })
+	t.Logf("rectangle-toggle reached the layout in %v", d)
+	var pane *Pane
+	for _, w := range r.ctrl.GetLayout().Windows {
+		for i := range w.Panes {
+			if w.Panes[i].ID == target {
+				pane = &w.Panes[i]
+			}
+		}
+	}
+	if pane == nil || !pane.RectSelect {
+		t.Fatalf("pane row lacks rectSelect: %+v", pane)
+	}
+	t0 = time.Now()
+	r.ext("send-keys", "-t", target, "-X", "rectangle-toggle")
+	r.await(t, "rectangle off", t0, func(l *Layout) bool { return !l.ActivePaneRectSelect && l.ActivePaneInMode })
+	r.ext("send-keys", "-t", target, "-X", "cancel")
+	r.await(t, "copy mode exit", time.Now(), func(l *Layout) bool { return !l.ActivePaneInMode && !l.ActivePaneRectSelect })
+	if n := r.w.PollRefreshes.Load(); n != 0 {
+		t.Fatalf("polled %d times with a control client attached", n)
+	}
+	if n := r.w.SafetyRefreshes.Load(); n != 0 {
+		t.Fatalf("%d safety refreshes: the toggle did not come from the subscription", n)
+	}
+}

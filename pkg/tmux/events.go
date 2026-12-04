@@ -250,7 +250,7 @@ func (c *Controller) subscriptions() []string {
 		st.WriteString("#{" + o + "}|")
 	}
 	return []string{
-		"wt-panes::#{W:#{P:#{pane_id}.#{pane_pid}.#{pane_current_command}." + titleKeyFormat() + ".#{alternate_on}#{mouse_any_flag};}}",
+		"wt-panes::#{W:#{P:#{pane_id}.#{pane_pid}.#{pane_current_command}." + titleKeyFormat() + ".#{alternate_on}#{mouse_any_flag}#{rectangle_toggle};}}",
 		"wt-working::#{S:#{W:#{window_id}=#{@wt_working}.#{@wt_working_since};}}",
 		"wt-state::" + st.String(),
 	}

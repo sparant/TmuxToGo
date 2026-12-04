@@ -127,6 +127,11 @@ test('rule 3: what is being typed is monospace — the input line and its wrappe
   assert.ok(isRuleLine(L[2]) && isRuleLine(L[4]) && !isRuleLine(L[3]));
   assert.ok(prose(screenPlan(r)[3].runs).length, 'no cursor: prose');
   assert.equal(typingBlock(rows('a'), 5), null);
+  // Copy mode: nothing is typed, so the copy-mode cursor's line keeps its runs.
+  const c = screenPlan(r, { cursor: { x: 9, y: 3 }, copyMode: true });
+  assert.ok(prose(c[3].runs).length && !c[3].why.includes('typing block'), 'copy mode: no typing block');
+  const C = screenPlan(box, { cursor: { x: 13, y: 4 }, copyMode: true });
+  assert.ok([3, 4].every((y) => !C[y].why.includes('typing block')), "copy mode: Claude's input box is not the block");
 });
 
 test('rule 3: typing "word␣␣" then "x" changes nothing — the block is monospace both times', () => {
@@ -156,11 +161,13 @@ test('the screen-wide gate: alternate screen and mouse, with and without a prose
   assert.equal(screenGate({ altScreen: true, mouse: true, app: 'claude' }).mono, false, 'fullscreen Claude keeps prose');
   assert.equal(screenGate({ altScreen: true, command: '2.1.336' }).mono, false, "Claude Code's version-named process");
   assert.equal(screenGate({ altScreen: true, app: 'docker', command: 'docker' }).mono, true, 'Claude in a container, not yet seen through (item 279)');
-  assert.equal(screenGate({ copyMode: true, app: 'claude' }).mono, true, 'copy mode: whole screen mono');
+  assert.equal(screenGate({ rectSelect: true, app: 'claude' }).mono, true, 'rectangle selection: whole pane mono');
+  assert.equal(screenGate({ rectSelect: true }).reason, 'rectangle selection');
+  assert.equal(screenGate({ copyMode: true, app: 'claude' }).mono, false, 'copy mode itself stays prose');
   assert.equal(screenGate({ multiPane: true }).mono, true);
-  // The trial default: the gate off ignores the alternate screen and the mouse, not copy mode.
+  // The trial default: the gate off ignores the alternate screen and the mouse, not rectangle selection.
   assert.equal(screenGate({ altScreen: true, mouse: true, command: 'htop', gate: false }).mono, false);
-  assert.equal(screenGate({ copyMode: true, gate: false }).mono, true);
+  assert.equal(screenGate({ rectSelect: true, gate: false }).mono, true);
   assert.ok(isProseProgram({ command: 'codex' }) && isProseProgram({ command: 'gemini' }) && !isProseProgram({ command: 'bash' }));
 });
 

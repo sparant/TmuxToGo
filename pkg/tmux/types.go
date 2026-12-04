@@ -54,6 +54,10 @@ type Layout struct {
 	// (item 278) draws such a screen in monospace. xterm's own buffer type cannot tell:
 	// it is tmux's client, which is always on the outer terminal's alternate screen.
 	ActivePaneAltScreen bool `json:"activePaneAltScreen"`
+	// ActivePaneRectSelect is true while the active pane's copy mode has rectangle
+	// selection on (#{rectangle_toggle}): the page's prose font draws the pane monospace
+	// then, since a rectangle is columns of cells (item 278).
+	ActivePaneRectSelect bool `json:"activePaneRectSelect"`
 	// ActivePaneApp is the app recognised in the active pane (app.go): only a key and
 	// a label, never an argv. Omitted when nothing is known.
 	ActivePaneApp *AppInfo `json:"activePaneApp,omitempty"`
@@ -209,12 +213,14 @@ type Pane struct {
 	InMode   bool   `json:"inMode"`   // pane is in a tmux mode (copy-mode/view-mode)
 	MouseAny bool   `json:"mouseAny"` // the pane program asked for mouse events (#{mouse_any_flag})
 	// AltScreen: the pane program is on the alternate screen (#{alternate_on}).
-	AltScreen bool   `json:"altScreen"`
-	Width     int    `json:"width"`
-	Height    int    `json:"height"`
-	Top       int    `json:"top"`
-	Left      int    `json:"left"`
-	Command   string `json:"command"`
+	AltScreen bool `json:"altScreen"`
+	// RectSelect: copy mode's rectangle selection is on (#{rectangle_toggle}).
+	RectSelect bool   `json:"rectSelect"`
+	Width      int    `json:"width"`
+	Height     int    `json:"height"`
+	Top        int    `json:"top"`
+	Left       int    `json:"left"`
+	Command    string `json:"command"`
 	// PID and TTY (#{pane_pid}, #{pane_tty}) feed the foreground probe (foreground.go).
 	// Machine fields: never sent to the browser.
 	PID int    `json:"-"`

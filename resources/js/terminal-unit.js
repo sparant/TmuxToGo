@@ -428,7 +428,7 @@ export class TerminalUnit {
     const gateOf = (p) => {
       const isActive = !p || p.id === activeId;
       return screenGate({
-        copyMode: isActive ? (!!this._inCopyMode || !!l?.activePaneInMode) : !!p.inMode,
+        rectSelect: isActive ? l?.activePaneRectSelect === true : p.rectSelect === true,
         altScreen: isActive ? l?.activePaneAltScreen === true : p.altScreen === true,
         mouse: isActive ? programWantsMouse(l, t?.modes?.mouseTrackingMode) : p.mouseAny === true,
         app: isActive ? app : null,
@@ -442,6 +442,7 @@ export class TerminalUnit {
       command: typeof active?.command === 'string' ? active.command : null,
       alt: l?.activePaneAltScreen === true, mouse: programWantsMouse(l, t?.modes?.mouseTrackingMode),
       copy: !!this._inCopyMode || !!l?.activePaneInMode,
+      rect: l?.activePaneRectSelect === true,
       prose: isProseProgram({ app, command: active?.command ?? null }),
       gate: proseMode.gate(),
     };
