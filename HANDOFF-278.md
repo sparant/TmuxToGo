@@ -15,15 +15,21 @@ integ/wave16-page bcf940e, with fix/app-detect-container-279 merged in), worktre
 3. **Debug readout**: `?prose=debug` (Smart + readout) or **⌃⌥⇧T**. Top right: the pane's program
    (`program: claude (app key via pane_title)`), `command:` (tmux's pane_current_command), whether
    it counts as a prose program, the screen gate's state, and the pane's alternate screen / mouse /
-   copy mode. At the end of every row: `prose N` (N prose runs) and the notes for that row —
+   copy mode (and "(rectangle)" during rectangle selection). At the end of every row: `prose N` (N prose runs) and the notes for that row —
    `drawing`, `table`, `art`, `diagram`, `right-anchored`, `cursor` — or why the row is all
    monospace (`gate: …`, `selection`, `blank`). If something looks wrong, send what it says.
 4. **The screen-wide gate is OFF in this build** (the user is evaluating without it): the alternate
-   screen and mouse do not make a pane monospace; only copy mode does. Turn it on for a page with
+   screen and mouse do not make a pane monospace; only tmux's rectangle selection does (copy mode itself stays in the
+   friendly font). Turn it on for a page with
    `?prose-gate=1` (or `proseMode.setGate(true)` in the console, stored per browser); `?prose-gate=0`
    off.
 5. Things to look at: fullscreen Claude (inline and fullscreen), its agents table at the bottom,
    `git log`, `ls -l`, `tree`, a box diagram, a compiler error, htop/man (alternate screen).
+6. Copy mode: click-drag over a prose line (the text stays put as copy mode starts; the highlight hugs the drawn
+   letters); in copy mode press `v` (vi keys) or `R` (emacs keys) for rectangle selection: the letters glide onto the grid,
+   and back when it is toggled off.
+7. Markdown marks: `cat README.md` — `code` in the terminal font on a tint, `**bold**` bold, markers dimmed;
+   Terminal > Markdown marks Off (or `?prose-md=0`) removes them, Smart stays on.
 
 ## How a line is drawn: three rules (user, 2026-12-03 — "an easy to understand heuristic")
 
@@ -40,8 +46,8 @@ integ/wave16-page bcf940e, with fix/app-detect-container-279 merged in), worktre
    drawing, within 30 rows above and below the cursor) the frame's interior (Claude's input box);
    otherwise the cursor's input line and the rows it wraps onto (a filled last cell continues),
    never the output above (user, 2026-12-03: the first "up to a blank line" block swallowed a
-   docker build's output); copy mode makes the pane monospace (until step 5: then only rectangle
-   selection, with a glide); the screen-wide gate switch (off).
+   docker build's output; none in copy mode); tmux's rectangle selection makes the pane monospace, with a
+   150 ms glide; the screen-wide gate switch (off).
 
 In the layer: a pinned text run and the runs flowing after it are one span (a chain); pinned
 drawing/art runs are drawn cell by cell at their cells. Removed with the simplification: table
@@ -140,26 +146,51 @@ Before/after screenshots: `.scratch-prose/before-simplify/` and `.scratch-prose/
   capture-selection 27/27, selection-reflow 24/24, top-edge-select 6/6, copy-tap 22/22, copypeek 43/43,
   touch-copy 28/28, desktop-layout 255/255. v278d-vp3 (b1cb53c): the same, all pass (node 2045/0). ba618a3 is comment-only.
 
-## Exact next steps (in order; each its own commit)
+## Round 5 (2026-12-03): steps 5 and 6, commits newest last (DESIGN/plan in webtmux-ios)
 
-1. **C. copy mode stays prose** (coordinator brief): drop `copyMode` from `screenGate` (prose-classify.js) and from
-   `_prosePlan`'s gateOf (terminal-unit.js ~l.431; keep `copy` in info for the readout); add `#{rectangle_toggle}`
-   to the Go pane rows: `pkg/tmux/controller.go` `panesFormat` (insert after `#{alternate_on}`, `panesFields` 14→15,
-   shift parse indices; title stays last), `Pane.RectSelect bool json:"rectSelect"` in `pkg/tmux/types.go` next to
-   `AltScreen` (l.211), `layout.ActivePaneRectSelect` next to `ActivePaneAltScreen` (controller.go ~l.810, types.go
-   l.52), the `wt-panes` subscription string in `pkg/tmux/events.go` l.253 (append `#{rectangle_toggle}` so a toggle
-   refreshes the layout; never run-shell over the attached client, item 242); fix `pkg/tmux/rows_test.go`
-   TestParsePaneRows (add the field). Gate only on it (`rectSelect` → mono, reason 'rectangle selection'). Glide:
-   CSS transform transition ~150 ms on `.wt-prose-run` from drawn x to cell x when the gate turns on; instant under
-   `prefers-reduced-motion`. The typing block does not apply while copy mode is on (no typing happens in copy mode;
-   pass `cursor: null` to screenPlan when `inCopyMode || activePaneInMode`) — state it in DESIGN rule 3 + log. The
-   copy-mode cursor on prose rows: xterm's `.xterm-cursor` span stays visible at its cell; draw it in `_underlay`
-   at the drawn letter and hide xterm's there. Driver: click-drag into copy mode with `steps: 8` (mouseSection's
-   drag uses one move only because copy mode still gates the pane), glyph under the pointer unmoved (rect before /
-   after), rectangle selection (`send-keys -X rectangle-toggle`) turns the rows monospace. Update the driver's
-   checks that expect copy mode → monospace. DESIGN: drop the "(Phase 2, being built…)" notes; case table rows.
-2. **D. Markdown marks** as DESIGN "Markdown marks" says (`?prose-md=0/1`, Terminal > Markdown marks, tint via
-   `_underlay` boxes); add a markdown fixture to the manifest first.
+- 581b535 **Step 5, copy mode stays prose**: `screenGate` gates on `rectSelect` only (reason `rectangle selection`);
+  Go reads `#{rectangle_toggle}` in the pane rows (`Pane.RectSelect`, `layout.ActivePaneRectSelect`) and the
+  wt-panes subscription. Live tmux test `TestLiveRectangleToggleReachesTheLayout` (events_live_test.go) fails without
+  the subscription change (the window name is pinned: copy mode's automatic rename otherwise refreshed the layout by
+  chance). Run it with tmux: build the test binary in golang:1.23.12 (`go test -c`), run it in the verify image
+  (`.scratch-prose/gt/build.sh <name>`, `run.sh <name> <regex>`). `screenPlan(..., { copyMode })` drops the typing
+  block; the layer draws the copy-mode cursor (`_cursorLook`, `.wt-prose-cursor`, xterm's hidden via
+  `wt-prose-cursor-drawn`). Glide: `_startGlide('toCells'|'fromCells')`, per letter, Web Animations 150 ms, ended by
+  the animation's `finished` (no timer), skipped under reduced motion; `prose.lastGlide` for drivers.
+  (webtmux-ios fb8ba0f.)
+- bf07b5b **Step 6, Markdown marks**: `resources/js/prose-markdown.js` (pure, `test/prose-markdown.test.mjs`),
+  drawn in `_drawRow` (`data-mark` on segments), switch `proseMode.md()/setMd()`, `?prose-md=0/1`, setting
+  `terminal.proseMarks` (toggle, device, applies only with Smart). Fixture `readme-raw` with `marks`/`nomarks` fields.
+  (webtmux-ios 628b2da.)
+- Results: node 2052/0. verify-page v278e-vp5 (581b535, clone `.scratch-prose/vp-e5`): node 2045/0, go ok, prose-font,
+  term-look, chrome-themes ALL PASS, mousemode 40/40, find-highlights 16/16, capture-selection 27/27,
+  selection-reflow 24/24, top-edge-select 6/6, copy-tap 22/22, copypeek 43/43, touch-copy 28/28, desktop-layout
+  255/255. verify-prose-font at bf07b5b: ALL PASS (176 checks). verify-page v278e-vp6 (bf07b5b, `.scratch-prose/vp-e6`):
+  node 2052/0, go ok, prose-font, term-look, chrome-themes ALL PASS, mousemode 40/40, capture-selection 27/27,
+  selection-reflow 24/24, top-edge-select 6/6, copy-tap 22/22, copypeek 43/43, touch-copy 28/28, desktop-layout
+  255/255; **find-highlights 14/16 — a real regression of bf07b5b, open** (below).
+
+## OPEN: find-highlights regression at bf07b5b (fix first)
+
+`verify-find-highlights.js` fails "a long match list scrolls instead of squeezing its rows — 8 rows" and "the list
+keeps its scroll position — max 0": after clicking the pinned "error" row the find lists only the 8 buffer hits, not
+the 38 with the 30 lines just put on screen (item 164: a find on a live window searches the screen). Deterministic
+(3/3 on vp-e6, and on a fresh build of bf07b5b, `.scratch-prose/bis-none`); 581b535 passes 16/16 on the same machine at
+the same time. Bisect (scratchpad `bis6.sh <clone> <files to revert to 581b535>`, each a fresh clone + build + driver):
+revert settings/terminal.js only → still fails; revert prose-mode.js only → passes; revert prose-layer.js only →
+passes; revert all three → passes. So it needs both the new prose-mode.js (md()/setMd()/urlMd) and the new
+prose-layer.js (markdownRoles import, `this._md`, the mark styling) — puzzling, since Smart is off in that driver and
+`_md` is read only after the off check. Next: run the driver with the page console captured (PAGE ERROR lines; does
+prose-markdown.js load?), and check whether the extra module import changes load order/timing for the find (item
+164's screen read at split-manager.js ~l.4044). Do not mark step 6 done until find-highlights is 16/16.
+- Pre-existing flake, not this branch's: `TestLiveSkipNeverServesAStaleScreen` (capture_live_test.go) fails "the skip
+  never engaged" when run with real tmux in the verify image, on efbf688 as well (4/4); verify-page's go step has no
+  tmux, so it skips there.
+
+## Next steps
+
+Fix the find-highlights regression above, re-run verify-page. Then: phase 1 steps 1–6 are built. Open questions for the user: MEM % tie (left-anchored), docker's truncated build line
+(typing block at exactly the pane width). Then phase 3 (gate decision, tuning) and phase 4 (phone) per the plan.
 
 Helpers: `/tmp/claude-1000/-workspace/11148420-d0e0-4130-b144-a1dbccaaa7b8/scratchpad/one-driver.sh <driver>...`
 (mirrors resources/js → bindata, builds, runs drivers on the worktree; may be gone after a reboot — it is the
