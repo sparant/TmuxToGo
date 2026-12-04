@@ -102,7 +102,7 @@ const snap = () => ev(() => {
   const layer = [...t.element.querySelectorAll('.wt-prose-row')].map((r) => ({
     y: Number(r.dataset.row),
     runs: [...r.querySelectorAll('.wt-prose-run')].map((s) => ({
-      col: Number(s.dataset.col), end: Number(s.dataset.col) + Number(s.dataset.cells), anchor: s.dataset.anchor || 'left',
+      col: Number(s.dataset.col), end: Number(s.dataset.col) + Number(s.dataset.cells), anchor: s.dataset.anchor || 'left', center: Number(s.dataset.center),
       left: s.getBoundingClientRect().left - screen.left, right: s.getBoundingClientRect().right - screen.left,
       text: s.textContent, font: getComputedStyle(s).fontFamily,
     })),
@@ -114,8 +114,10 @@ const snap = () => ev(() => {
 const rowOf = (s, re) => s.lines.findIndex((l) => re.test(l));
 // How far a run is from its anchor: its left edge from its first cell, or (right-anchored)
 // its right edge from its last cell's right edge.
-const anchorOff = (r, cw) => (r.anchor === 'right' ? Math.abs(r.right - r.end * cw) : Math.abs(r.left - r.col * cw));
-const anchorText = (r, cw) => `${r.anchor === 'right' ? 'R' : ''}${r.col}:${(r.anchor === 'right' ? r.right : r.left).toFixed(1)}/${((r.anchor === 'right' ? r.end : r.col) * cw).toFixed(1)}`;
+const anchorOff = (r, cw) => (r.anchor === 'right' ? Math.abs(r.right - r.end * cw)
+  : r.anchor === 'center' ? Math.abs((r.left + r.right) / 2 - r.center * cw) : Math.abs(r.left - r.col * cw));
+const anchorText = (r, cw) => (r.anchor === 'center' ? `C${r.center}:${((r.left + r.right) / 2).toFixed(1)}/${(r.center * cw).toFixed(1)}`
+  : `${r.anchor === 'right' ? 'R' : ''}${r.col}:${(r.anchor === 'right' ? r.right : r.left).toFixed(1)}/${((r.anchor === 'right' ? r.end : r.col) * cw).toFixed(1)}`);
 
 async function waitFor(fn, ms = 8000) {
   const end = Date.now() + ms;
@@ -217,8 +219,9 @@ async function main() {
   // ⎿ is a run of its own at column 2: in the system font it is wider than its cell, so
   // it is drawn monospace, one cell, at that column.
   const hook = tool?.cells.find((c) => c.text === '⎿');
-  check('the ⎿ line anchors "PASS" and "10 suites…" at their own columns', JSON.stringify(tool?.runs.map((r) => r.col)) === JSON.stringify([5, 11]), JSON.stringify(tool?.runs.map((r) => [r.col, r.text])));
-  check('…and ⎿ (too wide in the system font) is drawn monospace at column 2', !!hook && hook.col === 2 && Math.abs(hook.left - 2 * s.cw) <= 1, JSON.stringify(hook));
+  // Its 2-space gaps have no neighbour on their columns: ordinary spacing (which gaps
+  // anchor, pass 2), so the line is one prose run from column 2.
+  check('the ⎿ line: 2-space gaps without a neighbour do not anchor — one run from column 2', JSON.stringify(tool?.runs.map((r) => r.col)) === JSON.stringify([2]) && !hook, JSON.stringify(tool?.runs.map((r) => [r.col, r.text])));
   const boldInfo = await ev(() => {
     const sp = [...document.querySelectorAll('.wt-prose-run span')].find((x) => x.textContent === 'Bash');
     return sp && { weight: getComputedStyle(sp).fontWeight, css: sp.style.cssText };
@@ -289,6 +292,11 @@ async function main() {
     fs.writeFileSync(`/tmp/prose-${win}.sh`, `mkdir -p /tmp/fakebin-${win} && cp /bin/sleep /tmp/fakebin-${win}/${bin}\ncat /src/screenshots/harness/fixtures/claude-fullscreen.raw\nexec /tmp/fakebin-${win}/${bin} infinity\n`);
     T(`new-window -t dev -n ${win} "bash /tmp/prose-${win}.sh"`);
     T(`select-window -t dev:${win}`);
+    // And from the page, so a landing rule after a window closed elsewhere cannot keep the
+    // view on another window.
+    const wid = T(`display -p -t dev:${win} "#{window_id}"`).trim();
+    await sleep(300);
+    await ev((id) => window.splitManager.focusedUnit.selectWindow?.(id), wid);
     return waitFor(async () => {
       const v = await snap();
       const d = await ev(() => window.splitManager.focusedUnit.prose.debugInfo());
@@ -353,8 +361,8 @@ async function main() {
   await waitFor(async () => { const v = await snap(); return v && v.cols === 168 && T('display -p -t dev:editor "#{pane_width}"').trim() === '168' ? v : null; }, 10000);
   s = await snap();
   check('the page is 168 columns wide, and so is the pane', s.cols === 168, `${s.cols} cols, pane ${T('display -p -t dev:editor "#{pane_width}"').trim()}`);
-  T("send-keys -t dev:editor 'clear; cat /src/test/fixtures/claude-bottom.txt; echo; cat /src/test/fixtures/numbered-list.txt' Enter");
-  s = await waitFor(async () => { const v = await snap(); return v && rowOf(v, /the right test case/) >= 0 && v.anyLayer > 0 ? v : null; });
+  T("send-keys -t dev:editor 'clear; cat /src/test/fixtures/claude-bottom.txt; echo; cat /src/test/fixtures/numbered-list.txt; echo; cat /src/test/fixtures/diagrams.txt' Enter");
+  s = await waitFor(async () => { const v = await snap(); return v && rowOf(v, /^y = 10 \+ 3/) >= 0 && v.anyLayer > 0 ? v : null; });
   await sleep(500);
   s = await snap();
   if (s) {
@@ -389,6 +397,25 @@ async function main() {
     check('…continuation lines are left-anchored at column 5', cont.every((r) => r && r.col === 5 && r.anchor === 'left' && Math.abs(r.left - 5 * s.cw) <= 1), JSON.stringify(cont.map((r) => r && anchorText(r, s.cw))));
     const dbg = await ev(() => window.splitManager.focusedUnit.prose.debugInfo());
     check('…no line of either paste is gated or classed art/table', dbg.rows.slice(rTh, n6 + 1).every((r) => !r.why.some((w) => /gate|art|table/.test(w))), JSON.stringify(dbg.rows.slice(rTh, n6 + 1).map((r) => r.why)));
+    // Diagrams (test/fixtures/diagrams.txt): labels centred between their borders, borders
+    // and connectors on their cells, tree names prose on their cells, the symbol stack mono.
+    const rSrv = L(/│ server  │/); const rCli = L(/\| client \|/);
+    const lab = (y, t) => lr(y)?.runs.find((r) => r.text === t);
+    for (const [y, t] of [[rSrv, 'server'], [rSrv, 'db'], [rCli, 'client'], [rCli, 'api']]) {
+      const r = lab(y, t);
+      check(`diagram: "${t}" is centred between its borders (±1 px)`, !!r && r.anchor === 'center' && anchorOff(r, s.cw) <= 1, JSON.stringify(r && anchorText(r, s.cw)));
+    }
+    check('diagram: borders and the ───▶ connector are monospace on their cells', !!lr(rSrv) && lr(rSrv).cells.some((c) => c.text === '▶')
+      && lr(rSrv).cells.every((c) => Math.abs(c.left - c.col * s.cw) <= 1), JSON.stringify(lr(rSrv)?.cells.slice(0, 6)));
+    for (const name of ['resources', 'js', 'prose-layer.js', 'index.html', 'README.md']) {
+      const y = s.lines.findIndex((l) => /[├└]── /.test(l) && l.trimEnd().endsWith(name));
+      const r = lr(y)?.runs.find((x) => x.text === name);
+      check(`tree: "${name}" is prose on its cell (±1 px)`, !!r && r.anchor === 'left' && anchorOff(r, s.cw) <= 1, JSON.stringify(r && anchorText(r, s.cw)));
+    }
+    for (const re of [/^x = 1 \+ 2/, /^y = 10 \+ 3/]) {
+      const y = L(re);
+      check(`the stack "${re.source.slice(1, 6)}…" in its box stays monospace (no prose run)`, y >= 0 && !(lr(y)?.runs.length), JSON.stringify(lr(y)?.runs));
+    }
     await shot('prose-fixtures-smart');
     await ev(() => window.splitManager.setProseText('mono'));
     await sleep(400);
