@@ -1,6 +1,6 @@
 package launch
 
-// Fixture for listeners_lint_test.go: the allowed shape. Parsed only.
+// Fixture for connectivity_lint_test.go: the allowed shape. Parsed only.
 
 func (s *supervisor) relisten(ctx context.Context) error {
 	if err := s.listenFrontAgain(ctx); err != nil {
@@ -21,12 +21,18 @@ func (m *ServiceManager) listenService(s Service, addr string) error {
 	return err
 }
 
-func freeLocalPort() (int, error) {
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	defer l.Close()
-	return 0, err
-}
-
 func (s *supervisor) serveFront(ctx context.Context, l net.Listener) {
 	_ = listenerGone(nil)
+}
+
+func dialErr(ctx context.Context, addr string) error {
+	var d net.Dialer
+	_, err := d.DialContext(ctx, "tcp", addr)
+	return err
+}
+
+// Per-request traffic over the ladder's connection: a channel on the attempt.
+func (s *supervisor) health(ctx context.Context) {
+	c, _ := s.current().att.Dial(ctx)
+	_ = c
 }
