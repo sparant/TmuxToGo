@@ -69,6 +69,20 @@ function ensureStyle() {
   document.head.appendChild(s);
 }
 
+// The screen rows (0-based, in the viewport) an xterm selection covers, or [] without one.
+export function selectedRows(term) {
+  let pos = null;
+  try { pos = term?.hasSelection?.() ? term.getSelectionPosition?.() : null; } catch (e) { pos = null; }
+  if (!pos?.start || !pos?.end) return [];
+  const top = term.buffer?.active?.viewportY ?? 0;
+  const out = [];
+  for (let b = Math.min(pos.start.y, pos.end.y); b <= Math.max(pos.start.y, pos.end.y); b++) {
+    const y = b - top;
+    if (y >= 0 && y < (term.rows || 0)) out.push(y);
+  }
+  return out;
+}
+
 export class ProseLayer {
   // opts.mode: a prose-mode.js object (get/subscribe/debug); opts.plan() → { regions, info }:
   // the screen's regions (one, or one per tmux pane) each with its gate
@@ -87,7 +101,7 @@ export class ProseLayer {
     this._ctx = null;
     this._widths = new Map();
     this._theme = null;
-    this.state = { on: false, reason: 'off' };
+    this._state = { on: false, reason: 'off' };
     ensureStyle();
     this._subs = [
       terminal.onRender(() => {
@@ -110,6 +124,18 @@ export class ProseLayer {
     }
     if (typeof window !== 'undefined') for (const t of MOUSE_EVENTS) window.addEventListener(t, this._onMouse, true);
     this.refresh();
+  }
+
+  // What the layer is doing ({ on, reason, mono, proseRows, gliding }). When `on` flips (the layer
+  // came or went), the window hears 'webtmux-prose' { on }: a native host's state (host-bridge.js
+  // state.prose) follows.
+  get state() { return this._state; }
+  set state(v) {
+    const was = !!this._state?.on;
+    this._state = v;
+    if (!!v?.on !== was && typeof window !== 'undefined' && typeof CustomEvent === 'function') {
+      try { window.dispatchEvent(new CustomEvent('webtmux-prose', { detail: { on: !!v?.on } })); } catch (e) { /* no window */ }
+    }
   }
 
   // The switch changed (or the renderer): Off clears at once, On draws next frame.
@@ -379,6 +405,14 @@ export class ProseLayer {
     this._cursor = copy ? cursor : null;
     term.element.classList.toggle(CURSOR_DRAWN, copy);
     const plan = screenPlan(cells, { regions, cursor, copyMode: copy });
+    // Phone preview (touch, prose-mode.js touch()): the mouse's translation does not cover touch,
+    // so rows in a selection (a long press, the touch handles: xterm's selection) are monospace and
+    // the selection and its handles sit on xterm's cells (the phase-1 rule).
+    if (this._mode?.touch?.() === true) {
+      for (const y of selectedRows(term)) {
+        if (plan[y] && plan[y].runs.length) plan[y] = { runs: [], why: ['selection (touch)'] };
+      }
+    }
     this._lastPlan = { info, regions, rows: plan.map((p) => ({ runs: p.runs.map((r) => ({ start: r.start, end: r.end, kind: r.kind, pin: r.pin || '', mono: r.kind === 'text' ? (r.mono || '') : r.kind })), why: p.why })) };
 
     for (let y = term.rows; y < this._rows.length; y++) this._rows[y]?.el.remove();

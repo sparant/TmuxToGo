@@ -1959,6 +1959,16 @@ in another placement. Code: `resources/js/components/last-used-panel.js`.
   stays where it was.
 - *`lastUsedOpen`* (state) follows every opening and closing, by any route.
 
+**Prose text, the phone preview** (feature `proseText`, still `bridge: 2`; item 278). The profile
+field `proseText: true` (the host's "Prose text (preview)" switch; anything else is off, and the
+page echoes the field) turns Smart text on, with Markdown marks; off is Monospace. Under a host
+the page's own Text and Markdown marks settings and the tray's Aa stay hidden, and nothing but
+this field turns Smart on (not the stored choice, `?prose=` or the chord). Touch fallbacks: rows in
+a selection (a long press, the handles) are monospace, and so is the pane in copy mode. The state
+field `prose` (`'on'` | `'off'`) says whether the focused terminal's prose layer is drawing; a
+state message follows when it changes. Code: `resources/js/prose-mode.js` (`setHost`, `touch`),
+`prose-layer.js` (`selectedRows`), `prose-classify.js` (`screenGate` `touchCopy`).
+
 **Two-finger swipes** (feature `twoFingerSwipe`, still `bridge: 2`). Turned on by the profile
 field `twoFingerSwipe: true` (the host's Settings switch; anything else is off, and the page
 echoes the field). One finger is untouched: a vertical drag scrolls, a tap clicks, a hold

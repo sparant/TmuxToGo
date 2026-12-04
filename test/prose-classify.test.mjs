@@ -222,3 +222,9 @@ test('dua sharpenings: the column vote wins over "begins the line"; a repeating 
   const E = screenPlan(pad(rows('╭ Settings ─────╮\n│ a            │\n╰─── q = quit ─╯'), 20));
   assert.ok([0, 2].every((y) => E[y].runs.every((r) => r.kind === 'draw' || r.mono === 'edge')), 'top and bottom edges: no friendly-font run');
 });
+
+test('phone preview: copy mode by touch makes the pane monospace (touchCopy)', async () => {
+  const { screenGate, TOUCH_COPY_REASON } = await import('../resources/js/prose-classify.js');
+  assert.deepEqual(screenGate({ touchCopy: true, gate: false }), { mono: true, reason: TOUCH_COPY_REASON });
+  assert.equal(screenGate({ touchCopy: false, gate: false }).mono, false);
+});

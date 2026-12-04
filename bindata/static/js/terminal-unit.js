@@ -429,6 +429,8 @@ export class TerminalUnit {
       const isActive = !p || p.id === activeId;
       return screenGate({
         rectSelect: isActive ? l?.activePaneRectSelect === true : p.rectSelect === true,
+        // Phone preview: copy mode by touch is monospace (prose-classify.js TOUCH_COPY_REASON).
+        touchCopy: isActive && proseMode.touch?.() === true && (!!this._inCopyMode || !!l?.activePaneInMode),
         altScreen: isActive ? l?.activePaneAltScreen === true : p.altScreen === true,
         mouse: isActive ? programWantsMouse(l, t?.modes?.mouseTrackingMode) : p.mouseAny === true,
         app: isActive ? app : null,

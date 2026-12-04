@@ -134,3 +134,27 @@ test('Terminal > Markdown marks: a toggle; applies only with Smart (and not with
   const gl = createSettings({ groups: [group({ webtmux_webgl: true })], deps: { stateStore: fakeStore() } });
   assert.equal(gl.snapshot().entries.find((e) => e.id === 'terminal.proseMarks').applies, false);
 });
+
+test('phone preview: a native host decides alone (setHost); the desktop is unchanged', () => {
+  const st = fakeStorage({ [PROSE_KEY]: 'smart', [PROSE_MD_KEY]: '0' });
+  const desk = createProseMode({ storage: st, search: '', host: () => null });
+  assert.equal(desk.hosted(), false);
+  assert.equal(desk.touch(), false);
+  assert.equal(desk.get(), 'smart', 'the desktop keeps its stored choice');
+  const pm = createProseMode({ storage: st, search: '?prose=1&prose-md=1', host: () => false });
+  assert.equal(pm.hosted(), true);
+  assert.equal(pm.get(), 'mono', 'hosted without the flag: Monospace');
+  assert.equal(pm.md(), false);
+  const heard = [];
+  pm.subscribe((m) => heard.push(m));
+  assert.equal(pm.set('smart'), false, 'the page cannot turn it on');
+  assert.equal(pm.toggle(), false);
+  assert.equal(pm.setHost(true), true);
+  assert.equal(pm.get(), 'smart');
+  assert.equal(pm.md(), true, 'marks come with it');
+  assert.equal(pm.setHost(true), false, 'the same value again changes nothing');
+  pm.setHost(false);
+  assert.deepEqual(heard, ['smart', 'mono']);
+  const init = createProseMode({ storage: st, search: '', host: () => true });
+  assert.equal(init.get(), 'smart', "the host's init profile holds before the bridge is up");
+});

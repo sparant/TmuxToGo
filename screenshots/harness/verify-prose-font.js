@@ -23,6 +23,9 @@
 //  - ?prose=1 / ?prose=0 switch it for the page; with WebGL on the setting is off and says why.
 //  - Markdown marks: code spans monospace on a tint, **bold** bold, markers dimmed; Off (its own
 //    setting, ?prose-md=0) removes them and leaves Smart on; copy text identical on and off;
+//  - the phone preview: under a native host only the profile's proseText turns Smart (and marks)
+//    on, the page's Text settings stay hidden, state.prose follows; touch: selected rows and copy
+//    mode monospace;
 //  - every fixture in test/fixtures/prose-fixtures.json (each user example) at the user's width:
 //    runs on their anchors, cells on their cells, the manifest's expectations; gallery in
 //    .scratch-prose/gallery/ (index.html).
@@ -521,6 +524,86 @@ async function manifestSection(ctx) {
   fs.writeFileSync(`${OUT}/gallery/index.html`, `<!doctype html><meta charset="utf-8"><title>Prose fixtures</title>
 <body style="background:#111;color:#ddd;font:15px system-ui;margin:16px">${shown.map((f) => `<h2>${esc(f.name)}</h2><p>${esc(f.origin)}</p><img src="${esc(f.name)}.png" style="max-width:100%">`).join('\n')}</body>`);
   check('every manifest fixture is in the gallery', shown.length === M.fixtures.length, `${shown.length}/${M.fixtures.length}`);
+}
+
+// ---- the phone preview (a native host's profile field proseText; prose-mode.js setHost) ----
+// A fake native host (window.webkit.messageHandlers.webtmuxHost, as verify-host-bridge.js), fresh
+// storage: without the flag Monospace and the page's own Text setting hidden; with it Smart and
+// marks, state.prose 'on'; the touch fallbacks (selected rows and copy mode monospace); the field
+// gone, Off again.
+async function phonePreviewSection(browser) {
+  const ctx = await browser.newContext({
+    viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2,
+    httpCredentials: { username: 'wt', password: 'wt' },
+  });
+  await ctx.addInitScript(() => {
+    window.__hostMsgs = [];
+    window.webkit = { messageHandlers: { webtmuxHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
+    window.__webtmuxHostInit = { v: 1, profile: { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'sidebar'] } };
+    try { localStorage.setItem('webtmux-prose-text', 'smart'); } catch (e) { /* a stored desktop choice: ignored under a host */ }
+  });
+  const desk = page;
+  page = await ctx.newPage();
+  page.on('pageerror', (e) => console.log('PAGE ERROR (hosted):', e.message));
+  try {
+    await page.goto(URL + '?prose=1');
+    check('hosted: terminal is up', !!(await waitUnit()));
+    paintSample();
+    await waitFor(async () => { const v = await snap(); return v && rowOf(v, /^\| Text/) >= 0 ? v : null; });
+    await sleep(400);
+    const lastState = () => ev(() => [...window.__hostMsgs].reverse().find((m) => m.type === 'state' || m.type === 'hello')?.state ?? null);
+    const hello = await ev(() => window.__hostMsgs.find((m) => m.type === 'hello') || null);
+    check('hosted: hello lists proseText and state.prose is off', !!hello?.features?.includes('proseText') && hello?.state?.prose === 'off', JSON.stringify(hello?.state?.prose));
+    let s = await snap();
+    check('hosted, no flag: Monospace whatever is stored or in the URL; nothing drawn', (await ev(() => window.splitManager.proseText())) === 'mono' && s.anyLayer === 0 && s.anyHide === 0, `layer ${s.anyLayer}`);
+    const hidden = await ev(async () => {
+      const { settings } = await import('/js/settings-registry.js');
+      const ids = settings.snapshot().entries.map((e) => e.id);
+      return { text: ids.includes('terminal.text'), marks: ids.includes('terminal.proseMarks') };
+    });
+    check("hosted: the page's Text and Markdown marks settings stay hidden", !hidden.text && !hidden.marks, JSON.stringify(hidden));
+    await page.evaluate(() => window.splitManager.focusedUnit.terminal.focus());
+    await page.keyboard.press('Control+Alt+KeyT');
+    await sleep(300);
+    check('hosted: the chord does not turn it on', (await ev(() => window.splitManager.proseText())) === 'mono');
+
+    await ev(() => window.webtmuxHost.setProfile({ ...window.webtmuxHost.getProfile(), proseText: true }));
+    s = await waitFor(async () => { const v = await snap(); return v && v.anyLayer > 0 ? v : null; });
+    check('hosted, proseText: Smart on and the layer draws rows', !!s && (await ev(() => window.splitManager.proseText())) === 'smart', JSON.stringify(s?.state));
+    check('hosted, proseText: Markdown marks on with it', (await ev(async () => (await import('/js/prose-mode.js')).proseMode.md())) === true);
+    const on = await waitFor(async () => ((await lastState())?.prose === 'on' ? true : null), 3000);
+    check("hosted, proseText: state.prose 'on' reaches the host", !!on);
+    check('hosted, proseText: the profile echo says so', (await ev(() => window.webtmuxHost.getProfile().proseText)) === true);
+
+    // Touch fallback 1: a selected row is monospace (the long press / handles select through xterm).
+    s = await snap();
+    const y = s.layer.map((r) => r.y).find((r) => /I read the renderer/.test(s.lines[r]));
+    const other = s.layer.map((r) => r.y).find((r) => /default, so each row/.test(s.lines[r]));
+    await ev((y) => { const t = window.splitManager.focusedUnit.terminal; t.select(2, t.buffer.active.viewportY + y, 10); }, y);
+    s = await waitFor(async () => { const v = await snap(); return v && !v.layer.some((r) => r.y === y) ? v : null; }, 3000);
+    check('hosted, touch: the selected row draws monospace (no layer row, xterm glyphs shown)', !!s && !s.hidden.includes(y) && s.layer.some((r) => r.y === other), `row ${y}`);
+    await ev(() => window.splitManager.focusedUnit.terminal.clearSelection());
+    s = await waitFor(async () => { const v = await snap(); return v && v.layer.some((r) => r.y === y) ? v : null; }, 3000);
+    check('hosted, touch: cleared, the row is prose again', !!s);
+
+    // Touch fallback 2: copy mode by touch is monospace.
+    await ev(() => { const u = window.splitManager.focusedUnit; u.inCopyMode = true; });
+    s = await waitFor(async () => { const v = await snap(); return v && v.anyLayer === 0 && v.anyHide === 0 ? v : null; }, 3000);
+    check('hosted, touch: copy mode draws monospace', !!s && s.state?.reason === 'copy mode (touch)', JSON.stringify(s?.state));
+    await leaveCopy();
+    s = await waitFor(async () => { const v = await snap(); return v && v.anyLayer > 0 ? v : null; }, 5000);
+    check('hosted, touch: out of copy mode, prose again', !!s);
+
+    await ev(() => { const p = window.webtmuxHost.getProfile(); delete p.proseText; window.webtmuxHost.setProfile(p); });
+    s = await waitFor(async () => { const v = await snap(); return v && v.anyLayer === 0 && v.anyHide === 0 ? v : null; }, 3000);
+    check('hosted, the field gone: Monospace again, nothing drawn', !!s && (await ev(() => window.splitManager.proseText())) === 'mono');
+    const off = await waitFor(async () => ((await lastState())?.prose === 'off' ? true : null), 3000);
+    check("hosted: state.prose 'off' reaches the host", !!off);
+  } finally {
+    await page.close();
+    await ctx.close();
+    page = desk;
+  }
 }
 
 async function main() {
@@ -1032,6 +1115,8 @@ async function main() {
   check('with WebGL on, Terminal > Text is off and says why', gl?.applies === false && /WebGL/.test(gl?.reason || ''), JSON.stringify(gl));
   // Leave the stored choice as it was found: Monospace.
   await ev(() => window.splitManager.setProseText('mono'));
+
+  await phonePreviewSection(browser);
 
   await browser.close();
   console.log(`\nscreenshots: ${OUT}/prose-compare-inline.png ${OUT}/prose-compare-alt.png ${OUT}/prose-compare-claude-fullscreen.png ${OUT}/prose-claude-debug.png ${OUT}/prose-compare-fixtures.png`);
