@@ -548,6 +548,10 @@ async function markdownSection() {
 async function manifestSection(ctx) {
   const M = JSON.parse(fs.readFileSync('/src/test/fixtures/prose-fixtures.json', 'utf8'));
   fs.mkdirSync(`${OUT}/gallery`, { recursive: true });
+  // The page's size before (each fixture resizes it to its width): put back at the end, so the
+  // sections after this one see the screen they were written for, whatever the last fixture's width.
+  const vp0 = page.viewportSize();
+  const cols0 = (await snap()).cols;
   const shown = [];
   for (const f of M.fixtures) {
     const tag = `fixture ${f.name}`;
@@ -624,6 +628,9 @@ async function manifestSection(ctx) {
   fs.writeFileSync(`${OUT}/gallery/index.html`, `<!doctype html><meta charset="utf-8"><title>Prose fixtures</title>
 <body style="background:#111;color:#ddd;font:15px system-ui;margin:16px">${shown.map((f) => `<h2>${esc(f.name)}</h2><p>${esc(f.origin)}</p><img src="${esc(f.name)}.png" style="max-width:100%">`).join('\n')}</body>`);
   check('every manifest fixture is in the gallery', shown.length === M.fixtures.length, `${shown.length}/${M.fixtures.length}`);
+  await page.setViewportSize(vp0);
+  const back = await waitFor(async () => { const v = await snap(); return v && v.cols === cols0 && T('display -p -t dev:editor "#{pane_width}"').trim() === String(cols0) ? v : null; }, 5000);
+  check('after the fixtures the page and the pane are back at their width', !!back, `${(await snap()).cols} cols, want ${cols0}`);
 }
 
 // ---- the phone preview (a native host's profile field proseText; prose-mode.js setHost) ----
