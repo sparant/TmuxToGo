@@ -28,7 +28,7 @@ test("the bottom of fullscreen Claude (the user's paste): per run, not per block
   // The agents table: names and descriptions left-anchored, time/tokens right-anchored.
   for (const i of [8, 9]) {
     const r = P[i].runs;
-    assert.deepEqual(r.map((x) => [x.start, x.anchor]), [[2, 'left'], [4, 'left'], [21, 'left'], [141, 'right']], `line ${i + 1}`);
+    assert.deepEqual(r.map((x) => [x.start, x.kind === 'draw' ? 'draw' : x.anchor]), [[2, 'draw'], [4, 'left'], [21, 'left'], [141, 'right']], `line ${i + 1} (◯ is a geometric shape: monospace)`);
     assert.equal(r[3].end, 166);
   }
   assert.equal(P[6].runs.length, 0, 'the blank line');
@@ -157,4 +157,27 @@ test('which gaps anchor: 2–3 spaces only with a neighbour on the same column; 
   // The agents table keeps every column (wide gaps, matching neighbours).
   const P = screenPlan(fixture('claude-bottom'));
   assert.deepEqual(P[8].runs.map((r) => r.start), [2, 4, 21, 141]);
+});
+
+test('diagram regions: centred labels, connectors on their cells, tree names prose, a symbol stack monospace', () => {
+  const L = fixture('diagrams');
+  const P = screenPlan(L);
+  const find = (y, text) => P[y].runs.find((r) => r.text === text);
+  // The box-and-arrow diagram: labels centred between their borders, the arrow monospace.
+  assert.equal(find(1, 'server').anchor, 'center');
+  assert.equal(find(1, 'server').center, 5.5);
+  assert.equal(find(1, 'db').anchor, 'center');
+  assert.ok(P[1].runs.some((r) => r.kind === 'draw' && r.text.includes('▶')), 'the arrow is drawing');
+  assert.ok(P[1].why.includes('diagram'));
+  // The ASCII version: +----+ rules are table rules... the label row is framed by | and the
+  // arrow is art; the labels stay prose.
+  assert.ok(P[5].runs.some((r) => r.text === 'client' && r.kind === 'text' && !r.mono && r.anchor === 'center'));
+  assert.ok(P[5].runs.some((r) => r.text.includes('--->') && (r.mono === 'art' || r.kind === 'delim')), JSON.stringify(P[5].runs));
+  // The tree: ├── └── │ monospace, the names prose and anchored on their cells.
+  for (const [y, name, col] of [[9, 'resources', 4], [10, 'js', 8], [11, 'prose-layer.js', 12], [12, 'index.html', 8], [13, 'README.md', 4]]) {
+    const r = find(y, name);
+    assert.ok(r && r.kind === 'text' && !r.mono && r.start === col && r.anchor === 'left', `${name}: ${JSON.stringify(r)}`);
+  }
+  // The single-space stack inside a box: monospace (art / lined up with the drawing).
+  for (const y of [16, 17]) assert.ok(P[y].runs.every((r) => r.kind !== 'text' || r.mono), JSON.stringify(P[y].runs));
 });

@@ -23,6 +23,9 @@
 //   - ASCII art: a text run with more than ~30% punctuation is monospace; in an art region
 //     (from an art line to the last art line before a blank line) every run with a symbol
 //     in it is monospace too.
+//   - diagram regions (2+ lines with drawing or art runs, no blank line between): a label
+//     centred between two drawing characters is centred; a run whose symbol sits on the
+//     column of a drawing/art symbol above or below is monospace.
 //   - columns across lines are not a reason for monospace: anchoring keeps them aligned.
 //   - a table needs a row framed by | or + at both ends (or a rule line of -=+|); a | or +
 //     in a sentence is text.
@@ -32,9 +35,10 @@
 
 export const toCells = (s) => Array.from(String(s ?? ''));
 
-// Box drawing U+2500–257F, block elements U+2580–259F, braille U+2800–28FF, the BMP
-// private use area U+E000–F8FF (Powerline, Nerd Font icons) and the supplementary ones.
-const DRAWING = /[─-▟⠀-⣿-\u{F0000}-\u{10FFFD}]/u;
+// Box drawing U+2500–257F, block elements U+2580–259F, geometric shapes U+25A0–25FF (a
+// diagram's ▶ ● ◯), braille U+2800–28FF, the BMP private use area U+E000–F8FF (Powerline,
+// Nerd Font icons) and the supplementary ones.
+const DRAWING = /[─-◿⠀-⣿-\u{F0000}-\u{10FFFD}]/u;
 // Wide (two-cell) characters: CJK, Hangul, full-width forms, emoji.
 const WIDE = /[ᄀ-ᅟ⺀-〾ぁ-㏿㐀-䶿一-鿿ꀀ-꓏가-힣豈-﫿︰-﹏＀-｠￠-￦\u{1F300}-\u{1F64F}\u{1F680}-\u{1F6FF}\u{1F900}-\u{1F9FF}\u{20000}-\u{3FFFD}]/u;
 // Punctuation that counts towards "this is art, not prose": everything that is not a
@@ -256,10 +260,51 @@ export function screenPlan(rows, { regions = null, cursor = null, selection = nu
       if (!inRegion[i]) return;
       for (const r of runs) if (r.kind === 'text' && !r.mono && /[^\p{L}\p{N}\s]/u.test(r.text)) r.mono = 'art';
     });
+    // Diagram regions: in a stretch of lines without a blank line, from the first to the last
+    // line with a drawing or art run, when there are 2+ such lines. Inside one:
+    //  (a) a text run between two drawing characters on its line, centred between them in
+    //      monospace (±1 cell), is centred there;
+    //  (b) a text run with a symbol on the same column as a drawing or art symbol on the line
+    //      above or below (not a horizontal line) belongs to the drawing: monospace.
+    const HORIZ = /[\u2500\u2501\u2504\u2505\u2508\u2509\u254C\u254D\u2550\-=_]/u;
+    const marks = lines.map((runs, i) => {
+      const m = new Set();
+      for (const r of runs) {
+        if (!(r.kind === 'draw' || r.kind === 'delim' || r.mono === 'art')) continue;
+        for (let x = r.start; x < r.end; x++) { const c = sub[i][x]; if (c && c !== ' ' && !HORIZ.test(c) && !isLetterOrDigit(c)) m.add(x); }
+      }
+      return m;
+    });
+    const hasMark = lines.map((runs) => runs.some((r) => r.kind === 'draw' || r.kind === 'delim' || r.mono === 'art'));
+    const diagram = lines.map(() => false);
+    for (let i = 0; i < lines.length;) {
+      if (!lines[i].length) { i++; continue; }
+      let j = i; while (j + 1 < lines.length && lines[j + 1].length) j++;
+      const marked = []; for (let k = i; k <= j; k++) if (hasMark[k]) marked.push(k);
+      if (marked.length >= 2) for (let k = marked[0]; k <= marked[marked.length - 1]; k++) diagram[k] = true;
+      i = j + 1;
+    }
+    lines.forEach((runs, i) => {
+      if (!diagram[i]) return;
+      runs.forEach((r, k) => {
+        if (r.kind !== 'text' || r.mono) return;
+        for (let x = r.start; x < r.end; x++) {
+          const c = sub[i][x];
+          if (c === ' ' || isLetterOrDigit(c)) continue;
+          if (marks[i - 1]?.has(x) || marks[i + 1]?.has(x)) { r.mono = 'diagram'; return; }
+        }
+        const left = runs[k - 1]; const right = runs[k + 1];
+        const edge = (x) => x?.kind === 'draw' || x?.kind === 'delim';
+        if (edge(left) && edge(right)) {
+          const a = r.start - left.end; const b = right.start - r.end;
+          if (Math.abs(a - b) <= 1) { r.anchor = 'center'; r.center = (left.end + right.start) / 2; }
+        }
+      });
+    });
     // Right-aligned columns: a text run (after a gap) ending on the same column as one on an
     // adjacent line whose start differs.
     lines.forEach((runs, i) => runs.forEach((r) => {
-      if (r.kind !== 'text' || r.anchor === 'right' || !r.gap) return;
+      if (r.kind !== 'text' || r.anchor !== 'left' || !r.gap) return;
       for (const other of [lines[i - 1], lines[i + 1]]) {
         if (other?.some((o) => o.kind === 'text' && o.gap && o.end === r.end && o.start !== r.start)) { r.anchor = 'right'; break; }
       }
@@ -267,13 +312,14 @@ export function screenPlan(rows, { regions = null, cursor = null, selection = nu
     lines.forEach((runs, i) => {
       const y = top + i;
       if (!runs.length) return;
-      const abs = runs.map((r) => ({ ...r, start: r.start + g.left, end: r.end + g.left }));
+      const abs = runs.map((r) => ({ ...r, start: r.start + g.left, end: r.end + g.left, ...(r.center !== undefined ? { center: r.center + g.left } : {}) }));
       if (selection && y >= selection[0] && y <= selection[1]) { out[y].why.push('selection'); return; }
       if (cursor && cursor.y === y) {
         const texts = abs.filter((r) => r.kind === 'text');
         const k = cursorRun(texts, cursor.x);
         if (k >= 0) { texts[k].mono = 'cursor'; out[y].why.push('cursor'); }
       }
+      if (diagram[i]) out[y].why.push('diagram');
       if (inRegion[i]) out[y].why.push(abs.some((r) => r.mono === 'art') ? 'art' : 'in art region');
       if (abs.some((r) => r.kind === 'draw')) out[y].why.push('drawing');
       if (abs.some((r) => r.kind === 'delim')) out[y].why.push('table');

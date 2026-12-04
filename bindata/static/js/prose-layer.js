@@ -352,7 +352,9 @@ export class ProseLayer {
         }
       }
       // A right-anchored run keeps its right edge on its last cell (its last piece does).
-      pieces.push({ start: from, end: r.end, anchor: r.anchor === 'right' ? 'right' : 'left' });
+      // (A centred run keeps its centre only while it is one piece.)
+      const cut = from > r.start;
+      pieces.push({ start: from, end: r.end, anchor: r.anchor === 'right' ? 'right' : r.anchor === 'center' && !cut ? 'center' : 'left', center: r.center });
     }
     for (const r of pieces) {
       const segs = [];
@@ -374,7 +376,13 @@ export class ProseLayer {
       run.className = 'wt-prose-run';
       run.dataset.col = String(r.start);
       run.dataset.cells = String(r.end - r.start);
-      if (r.anchor === 'right') {
+      if (r.anchor === 'center') {
+        // A diagram label centred between its two drawing characters (prose-classify.js).
+        run.dataset.anchor = 'center';
+        run.dataset.center = String(r.center);
+        run.style.cssText = `position:absolute;top:0;left:${r.center * cw}px;transform-origin:50% 0;`
+          + `transform:translateX(-50%)${fit.scale < 1 ? ` scaleX(${fit.scale.toFixed(4)})` : ''};`;
+      } else if (r.anchor === 'right') {
         // Its right edge on the right edge of its last cell: placed there, moved back by its
         // own drawn width (and squeezed about that edge).
         run.dataset.anchor = 'right';
