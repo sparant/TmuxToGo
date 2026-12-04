@@ -5,8 +5,8 @@
 // selection, links, mouse, copy (always the terminal's own text). For a row classed as
 // prose (prose-classify.js), xterm's glyphs are made transparent — the DOM renderer draws
 // each row as its own element, so this is one class on that element — and this layer
-// draws the row's characters, with their colours, bold, italic, underline, dim and
-// inverse read from xterm's buffer. Monospace rows are left to xterm untouched.
+// draws the row's characters (bold, italic, underline from xterm's buffer) in the colours
+// xterm chose for them, read from its own spans. Monospace rows are left to xterm untouched.
 //
 // Inside a prose row: each anchored run is placed at its column × the cell width; a run
 // too wide for its cells is squeezed (≤12%) or drawn in the terminal's font one cell at a
@@ -19,8 +19,8 @@
 // split tmux panes are classified apart. Drawing glyphs (box, blocks, braille, Nerd Font
 // icons) are always drawn monospace at their cells. Rows inside an active selection are
 // monospace (word-snapping selection is phase 2). Only with xterm's DOM renderer: the
-// WebGL renderer has no row elements. Text keeps xterm's minimum contrast against its cell
-// (prose-color.js). The debug readout (?prose=debug, ⌃⌥⇧T) shows why each row is drawn
+// WebGL renderer has no row elements. Colours are xterm's own: read from the row's spans,
+// which xterm still builds (theme, bold-as-bright, dim, inverse, minimum contrast). The debug readout (?prose=debug, ⌃⌥⇧T) shows why each row is drawn
 // as it is.
 //
 // Redraws: synchronously in xterm's onRender (xterm batches its own renders into one per
@@ -29,26 +29,10 @@
 // whole screen is re-read and re-classified (a block's class depends on its neighbours),
 // but a row's DOM is rebuilt only when what it shows changed.
 import { screenPlan, fitRun, isDrawing } from './prose-classify.js';
-import { ensureContrast } from './prose-color.js';
 
 export const PROSE_FONT = 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
 const HIDE = 'wt-prose-hide';
 const STYLE_ID = 'wt-prose-style';
-
-// xterm's default 16 colours, for when its theme service is not reachable.
-const ANSI16 = ['#2e3436', '#cc0000', '#4e9a06', '#c4a000', '#3465a4', '#75507b', '#06989a', '#d3d7cf',
-  '#555753', '#ef2929', '#8ae234', '#fce94f', '#729fcf', '#ad7fa8', '#34e2e2', '#eeeeec'];
-const ANSI_KEYS = ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white',
-  'brightBlack', 'brightRed', 'brightGreen', 'brightYellow', 'brightBlue', 'brightMagenta', 'brightCyan', 'brightWhite'];
-const hex2 = (n) => n.toString(16).padStart(2, '0');
-function palette256(theme) {
-  const p = ANSI_KEYS.map((k, i) => theme?.[k] || ANSI16[i]);
-  const v = [0, 95, 135, 175, 215, 255];
-  for (let i = 0; i < 216; i++) p.push(`#${hex2(v[Math.floor(i / 36)])}${hex2(v[Math.floor(i / 6) % 6])}${hex2(v[i % 6])}`);
-  for (let i = 0; i < 24; i++) { const g = 8 + i * 10; p.push(`#${hex2(g)}${hex2(g)}${hex2(g)}`); }
-  (theme?.extendedAnsi || []).forEach((c, i) => { if (c) p[16 + i] = c; });
-  return p;
-}
 
 const boldWeight = (w) => { const n = Number(w); return Number.isFinite(n) && n >= 600 ? n : 600; };
 
@@ -56,9 +40,12 @@ function ensureStyle() {
   if (typeof document === 'undefined' || document.getElementById(STYLE_ID)) return;
   const s = document.createElement('style');
   s.id = STYLE_ID;
-  // The cursor's cell keeps its glyph (xterm draws it in the cursor's colours).
+  // The glyphs are hidden with text-fill-color, not color: `color` stays what xterm chose for
+  // each span (theme, bold-as-bright, dim, inverse, minimumContrastRatio), and the layer
+  // reads it from there. The cursor's cell keeps its glyph (xterm draws it in the cursor's
+  // colours).
   s.textContent = `.xterm-rows > div.${HIDE}, .xterm-rows > div.${HIDE} span:not(.xterm-cursor) {`
-    + ' color: transparent !important; text-decoration-color: transparent !important; }';
+    + ' -webkit-text-fill-color: transparent !important; text-decoration-color: transparent !important; }';
   document.head.appendChild(s);
 }
 
@@ -80,7 +67,6 @@ export class ProseLayer {
     this._ctx = null;
     this._widths = new Map();
     this._theme = null;
-    this._pal = null;
     this.state = { on: false, reason: 'off' };
     ensureStyle();
     this._subs = [
@@ -148,20 +134,38 @@ export class ProseLayer {
     return root;
   }
 
-  _colors() {
+  // A counter that changes with the theme: part of every row's key, so a theme change
+  // re-reads every row's colours from xterm's spans.
+  _themeGen() {
     const theme = this._term.options.theme || {};
-    if (theme !== this._theme) {
-      this._theme = theme;
-      const ts = this._term._core?._themeService?.colors;
-      const ansi = ts?.ansi?.length ? ts.ansi.map((c) => c.css) : null;
-      this._pal = {
-        ansi: ansi || palette256(theme),
-        fg: ts?.foreground?.css || theme.foreground || '#ffffff',
-        bg: ts?.background?.css || theme.background || '#000000',
-        gen: (this._pal?.gen || 0) + 1,
-      };
+    if (theme !== this._theme) { this._theme = theme; this._gen = (this._gen || 0) + 1; }
+    return `${this._gen}/${this._term.options.minimumContrastRatio}`;
+  }
+
+  // Per cell, the element xterm drew it in (its row's spans, walked by each cell's text), and
+  // that element's colour as xterm finally chose it. Read before nothing else: the hiding
+  // rule leaves `color` alone. A row xterm has not drawn as expected gives the row's colour.
+  _xtermColours(rowEl, cells) {
+    const out = new Array(cells.length).fill(null);
+    if (!rowEl) return out;
+    const nodes = [...rowEl.childNodes];
+    const cache = new Map();
+    const colourOf = (n) => {
+      const el = n.nodeType === 1 ? n : n.parentElement || rowEl;
+      let c = cache.get(el);
+      if (c === undefined) { c = getComputedStyle(el).color; cache.set(el, c); }
+      return c;
+    };
+    let ni = 0; let off = 0;
+    for (let x = 0; x < cells.length; x++) {
+      const need = cells[x].length;
+      if (!need) { out[x] = x ? out[x - 1] : null; continue; }
+      while (ni < nodes.length && off >= (nodes[ni].textContent || '').length) { ni++; off = 0; }
+      if (ni >= nodes.length) break;
+      out[x] = colourOf(nodes[ni]);
+      off += need;
     }
-    return this._pal;
+    return out;
   }
 
   _measure(text, font) {
@@ -188,33 +192,12 @@ export class ProseLayer {
     return `${inv ? 1 : 0}${fgMode}${fgVal}:${bgMode}${bgVal}.${c.isBold() ? 1 : 0}${c.isItalic() ? 1 : 0}${c.isUnderline() ? 1 : 0}${c.isDim() ? 1 : 0}${c.isInvisible() ? 1 : 0}${c.isStrikethrough?.() ? 1 : 0}`;
   }
 
-  _css(key, pal) {
-    const m = /^([01])([drp])(\d+):([drp])(\d+)\.([01])([01])([01])([01])([01])([01])$/.exec(key);
-    if (!m) return { color: pal.fg };
-    const [, inv, mode, val, bmode, bval, bold, italic, under, dim, invis, strike] = m;
-    let n = Number(val);
-    let color;
-    const minC = this._term.options.minimumContrastRatio || 1;
-    // Inverse on the default colours, as xterm 6's DOM renderer does it: the default
-    // foreground is first tried against the (foreground-coloured) cell; with a contrast floor
-    // that pushes it (a light theme: the text comes out grey), that is the colour; without
-    // one, the text is the background colour.
-    if (mode === 'd' && inv === '1') {
-      const adj = ensureContrast(pal.fg, pal.fg, minC);
-      color = adj !== pal.fg ? adj : pal.bg;
-    } else if (mode === 'd') color = pal.fg;
-    else if (mode === 'r') color = `#${n.toString(16).padStart(6, '0')}`;
-    else {
-      if (bold === '1' && n < 8 && inv !== '1' && this._term.options.drawBoldTextInBrightColors !== false) n += 8;
-      color = pal.ansi[n] || pal.fg;
-    }
-    const b = Number(bval);
-    const bg = bmode === 'd' ? (inv === '1' ? pal.fg : pal.bg)
-      : bmode === 'r' ? `#${b.toString(16).padStart(6, '0')}` : (pal.ansi[b] || pal.bg);
-    // xterm pushes text to a readable contrast against its cell (minimumContrastRatio, e.g. a
-    // light theme's dark default text on a black cell): the same here, or such text vanishes.
-    color = ensureContrast(color, bg, minC);
-    return { color, bold: bold === '1', italic: italic === '1', under: under === '1', dim: dim === '1', invis: invis === '1', strike: strike === '1' };
+  // A cell's style flags from its key (its colour comes from xterm's span: _xtermColours).
+  _css(key, color) {
+    const m = /^[01][drp]\d+:[drp]\d+\.([01])([01])([01])([01])([01])([01])$/.exec(key || '');
+    if (!m) return { color };
+    const [, bold, italic, under, , invis, strike] = m;
+    return { color, bold: bold === '1', italic: italic === '1', under: under === '1', invis: invis === '1', strike: strike === '1' };
   }
 
   _paint() {
@@ -241,10 +224,10 @@ export class ProseLayer {
       return;
     }
     const root = this._ensureRoot(screen);
-    const pal = this._colors();
+    const gen = this._themeGen();
     const o = term.options;
     const size = o.fontSize;
-    const geo = `@${cw.toFixed(3)}x${ch.toFixed(3)}/${size}/${o.fontFamily}/${o.fontWeight}/${pal.gen}`;
+    const geo = `@${cw.toFixed(3)}x${ch.toFixed(3)}/${size}/${o.fontFamily}/${o.fontWeight}/${gen}`;
 
     // Read the screen.
     const buf = term.buffer.active;
@@ -297,7 +280,7 @@ export class ProseLayer {
       el.className = 'wt-prose-row';
       el.dataset.row = String(y);
       el.style.cssText = `position:absolute;left:0;right:0;top:${y * ch}px;height:${ch}px;line-height:${ch}px;font-size:${size}px;`;
-      el.replaceChildren(...this._drawRow(cells[y], attrs[y], runs, cx, cw, pal));
+      el.replaceChildren(...this._drawRow(cells[y], attrs[y], runs, cx, cw, this._xtermColours(rowEl, cells[y])));
       if (!rec) root.appendChild(el);
       this._rows[y] = { key, el };
     }
@@ -347,7 +330,7 @@ export class ProseLayer {
 
   // A prose row's elements: one per prose run that fits, and one per cell for everything
   // else on the row (drawing glyphs, monospace runs, the cursor run, other panes).
-  _drawRow(cells, attrs, runs, cx, cw, pal) {
+  _drawRow(cells, attrs, runs, cx, cw, colours) {
     const o = this._term.options;
     const out = [];
     const proseCell = new Uint8Array(cells.length);
@@ -373,12 +356,13 @@ export class ProseLayer {
       const segs = [];
       for (let x = r.start; x < r.end; x++) {
         const a = attrs[x];
+        const c = colours[x];
         const t = isDrawing(cells[x]) ? ' ' : cells[x];
         const last = segs[segs.length - 1];
-        if (last && last.a === a) last.t += t;
-        else segs.push({ a, t });
+        if (last && last.a === a && last.c === c) last.t += t;
+        else segs.push({ a, c, t });
       }
-      const styled = segs.map((sg) => ({ ...sg, css: this._css(sg.a, pal) }));
+      const styled = segs.map((sg) => ({ ...sg, css: this._css(sg.a, sg.c) }));
       let w = 0;
       for (const sg of styled) w += this._measure(sg.t, fontOf(sg.css, PROSE_FONT));
       const fit = fitRun(w, r.end - r.start, cw);
@@ -396,7 +380,7 @@ export class ProseLayer {
     // Everything else, monospace, one cell at a time at its column.
     for (let x = 0; x < cells.length; x++) {
       if (proseCell[x] || x === cx || cells[x] === ' ' || cells[x] === '') continue;
-      const css = this._css(attrs[x], pal);
+      const css = this._css(attrs[x], colours[x]);
       const sp = this._seg(cells[x], css, o.fontFamily);
       sp.className = 'wt-prose-cell';
       sp.dataset.col = String(x);
@@ -415,10 +399,9 @@ export class ProseLayer {
     // Bold in the system font is at least 600: a terminal's bold weight (often 500 with a
     // light look) is lost on system faces that have only regular and bold.
     const bold = family ? (o.fontWeightBold || 'bold') : boldWeight(o.fontWeightBold);
-    let st = `color:${css.color};font-weight:${css.bold ? bold : (o.fontWeight || 'normal')};`;
+    let st = `${css.color ? `color:${css.color};` : ''}font-weight:${css.bold ? bold : (o.fontWeight || 'normal')};`;
     if (family) st += `font-family:${family};`;
     if (css.italic) st += 'font-style:italic;';
-    if (css.dim) st += 'opacity:0.5;';
     const deco = [css.under ? 'underline' : '', css.strike ? 'line-through' : ''].filter(Boolean).join(' ');
     if (deco) st += `text-decoration:${deco};`;
     s.style.cssText = st;

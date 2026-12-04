@@ -319,50 +319,57 @@ async function main() {
   T('select-window -t dev:editor');
   await waitFor(async () => { const v = await snap(); return v && v.anyLayer > 0 ? v : null; }, 10000);
 
-  // ---- a light theme: text stays readable on its cell (minimumContrastRatio) ----
-  // The cream theme's dark default text on an ANSI-0 (black) cell, and an inverse run: xterm
-  // draws both pushed to the theme's contrast ratio; the layer must too.
-  await ev(async () => {
-    const { settings } = await import('/js/settings-registry.js');
-    settings.set('terminal.appearance', 'light');
-    settings.set('terminal.lightTheme', 'cream');
-  });
-  fs.writeFileSync('/tmp/prose-light.txt', `Plain prose with ${E}[40mdark text on a black cell${E}[0m in it, and then ${E}[7man inverse run${E}[0m too.\n`);
-  T("send-keys -t dev:editor 'clear; cat /tmp/prose-light.txt' Enter");
-  await waitFor(async () => { const v = await snap(); return v && rowOf(v, /^Plain prose with/) >= 0 ? v : null; });
-  await sleep(500);
-  const spanColour = (sel, text) => ev(([sel, text]) => {
-    const t = window.splitManager.focusedUnit.terminal;
-    const sp = [...t.element.querySelectorAll(sel)].find((x) => x.children.length === 0 && x.textContent.includes(text));
-    if (!sp) return null;
-    let bgEl = sp; let bg = 'rgba(0, 0, 0, 0)';
-    return { color: getComputedStyle(sp).color, bg };
-  }, [sel, text]);
-  const xtermDark = await (async () => { await ev(() => window.splitManager.setProseText('mono')); await sleep(400); return spanColour('.xterm-rows span', 'dark text on a black'); })();
-  const xtermInv = await spanColour('.xterm-rows span', 'an inverse run');
-  await shot('prose-light-mono');
-  await ev(() => window.splitManager.setProseText('smart'));
-  await waitFor(async () => { const v = await snap(); return v && v.anyLayer > 0 ? v : null; });
-  await sleep(300);
-  const layerDark = await spanColour('.wt-prose-run span', 'dark text on a black');
-  const layerInv = await spanColour('.wt-prose-run span', 'an inverse run');
-  const minRatio = await ev(() => window.splitManager.focusedUnit.terminal.options.minimumContrastRatio);
-  const ratioOf = await ev(([a, b]) => import('/js/prose-color.js').then((m) => m.contrast(m.parseColor(a), m.parseColor(b))), [layerDark?.color || '', '#000000']);
-  const near = (a, b, d = 48) => { const p = (c) => (c || '').match(/\d+/g)?.slice(0, 3).map(Number) || []; const x = p(a), y = p(b); return x.length === 3 && y.length === 3 && x.every((v, i) => Math.abs(v - y[i]) <= d); };
-  check(`light theme: dark text on a black cell reaches the theme's contrast (${minRatio}) in the layer`, minRatio > 1 && ratioOf >= minRatio, `layer ${layerDark?.color} ratio ${ratioOf?.toFixed?.(2)}`);
-  check("…and matches xterm's own drawn colour", near(layerDark?.color, xtermDark?.color), `layer ${layerDark?.color} xterm ${xtermDark?.color}`);
-  check("…an inverse run's text matches xterm's too", near(layerInv?.color, xtermInv?.color), `layer ${layerInv?.color} xterm ${xtermInv?.color}`);
-  const starts = await ev(() => {
-    const t = window.splitManager.focusedUnit.terminal;
-    const cw = t._core._renderService.dimensions.css.cell.width;
-    const sc = t.element.querySelector('.xterm-screen').getBoundingClientRect();
-    return [...t.element.querySelectorAll('.wt-prose-run')].filter((r) => /^(dark text|an inverse)/.test(r.textContent))
-      .map((r) => ({ text: r.textContent.slice(0, 12), col: Number(r.dataset.col), off: r.getBoundingClientRect().left - sc.left - Number(r.dataset.col) * cw }));
-  });
-  const lineText = (await snap()).lines.find((l) => l.startsWith('Plain prose with')) || '';
-  check('text on its own background (ANSI-0 cell, inverse) starts on its first cell, with its box',
-    starts.length === 2 && starts.every((x) => Math.abs(x.off) <= 1 && lineText.slice(x.col).startsWith(x.text)), JSON.stringify(starts));
-  await shot('prose-light-smart');
+  // ---- colours are xterm's own: light (cream) and dark (soft) themes ----
+  // Default text on an ANSI-black cell, an inverse run, a bold run and a dim run: the layer
+  // draws each in exactly the colour xterm chose for its span (theme, bold-as-bright, dim,
+  // inverse, minimumContrastRatio). On cream (contrast floor 4.5) the dark-on-black text must
+  // be readable.
+  const SAMPLES = ['dark text on a black cell', 'an inverse run', 'a bold run', 'a dim run'];
+  fs.writeFileSync('/tmp/prose-colours.txt', `Plain prose with ${E}[40mdark text on a black cell${E}[0m in it, then ${E}[7man inverse run${E}[0m, ${E}[1ma bold run${E}[0m and ${E}[2ma dim run${E}[0m too.\n`);
+  const parse = (c) => (c || '').match(/[\d.]+/g)?.slice(0, 3).map(Number) || null;
+  const lum = ([r, g, b]) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+  const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  for (const [appearance, theme] of [['light', 'cream'], ['dark', 'soft']]) {
+    await ev(async ([ap, th]) => {
+      const { settings } = await import('/js/settings-registry.js');
+      settings.set('terminal.appearance', ap);
+      settings.set(ap === 'light' ? 'terminal.lightTheme' : 'terminal.darkTheme', th);
+    }, [appearance, theme]);
+    T("send-keys -t dev:editor 'clear; cat /tmp/prose-colours.txt' Enter");
+    await waitFor(async () => { const v = await snap(); return v && rowOf(v, /^Plain prose with/) >= 0 && v.anyLayer > 0 ? v : null; });
+    await sleep(600);
+    const got = await ev((samples) => {
+      const t = window.splitManager.focusedUnit.terminal;
+      const find = (sel, text) => [...t.element.querySelectorAll(sel)].find((x) => x.children.length === 0 && x.textContent.includes(text));
+      return samples.map((text) => {
+        const xs = find('.xterm-rows span', text); const ls = find('.wt-prose-run span', text);
+        return { text, xterm: xs && getComputedStyle(xs).color, bg: xs && getComputedStyle(xs).backgroundColor, layer: ls && getComputedStyle(ls).color };
+      });
+    }, SAMPLES);
+    for (const g of got) check(`${theme}: "${g.text}" — the layer's colour is exactly xterm's span colour`, !!g.layer && g.layer === g.xterm, `layer ${g.layer} xterm ${g.xterm}`);
+    if (appearance === 'light') {
+      const d = got[0];
+      const r = parse(d.layer) && parse(d.bg) ? ratio(parse(d.layer), parse(d.bg)) : 0;
+      check('cream: dark default text on a black cell is visible in Smart (contrast ≥ 4.5)', r >= 4.5, `${d.layer} on ${d.bg}: ${r.toFixed(2)}`);
+      const starts = await ev(() => {
+        const t = window.splitManager.focusedUnit.terminal;
+        const cw = t._core._renderService.dimensions.css.cell.width;
+        const sc = t.element.querySelector('.xterm-screen').getBoundingClientRect();
+        return [...t.element.querySelectorAll('.wt-prose-run')].filter((r) => /^(dark text|an inverse)/.test(r.textContent))
+          .map((r) => ({ text: r.textContent.slice(0, 12), col: Number(r.dataset.col), off: r.getBoundingClientRect().left - sc.left - Number(r.dataset.col) * cw }));
+      });
+      const lineText = (await snap()).lines.find((l) => l.startsWith('Plain prose with')) || '';
+      check('text on its own background (ANSI-0 cell, inverse) starts on its first cell, with its box',
+        starts.length === 2 && starts.every((x) => Math.abs(x.off) <= 1 && lineText.slice(x.col).startsWith(x.text)), JSON.stringify(starts));
+      await shot('prose-light-smart');
+      await ev(() => window.splitManager.setProseText('mono'));
+      await sleep(400);
+      await shot('prose-light-mono');
+      await ev(() => window.splitManager.setProseText('smart'));
+    } else {
+      await shot('prose-dark-colours-smart');
+    }
+  }
   await ev(async () => {
     const { settings } = await import('/js/settings-registry.js');
     settings.set('terminal.appearance', 'system');

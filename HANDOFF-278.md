@@ -24,10 +24,14 @@ Fixed here as well, found on the same real capture:
   monospace, and a box-drawn table (a bar between pieces of text) stays monospace.
 - **Split tmux panes** are classified per pane (each pane its own region and gate, from the layout's
   pane rectangles); only a window that does not fit the screen (cropped/panned) is all monospace.
-- **Light themes (trial 2, "nothing over the black background").** The layer now keeps xterm's
-  minimumContrastRatio against each cell's drawn background (`prose-color.js`, ported from trial
-  2ec8947), including xterm 6's rule for inverse on default colours; and a run is cut where the cell
-  background changes, so text on a coloured/inverse background starts on its first cell with its box.
+- **Colours are xterm's own (user decision, trial 2: "nothing over the black background").** The
+  layer no longer resolves colours: xterm still builds every row's spans, so the layer reads each
+  cell's colour from the span xterm drew it in (theme, bold-as-bright, dim, inverse,
+  minimumContrastRatio). The glyphs are hidden with `-webkit-text-fill-color: transparent`, which
+  leaves the span's `color` readable. The driver compares exactly, on cream and soft: default text on
+  an ANSI-black cell, inverse, bold and dim are identical to xterm's span colours, and cream's
+  dark-on-black text is readable (5.1:1). A run is also cut where the cell background changes, so
+  text on a coloured or inverse background starts on its first cell, inside its box.
 - **Debug readout**: `?prose=debug` (Smart + readout) or **⌃⌥⇧T**. Top right: `program: <app key>
   (app key[ via <source>]) · command: <pane_current_command> → prose program / not`, and `pane %N:
   alternate screen yes/no · mouse yes/no · copy mode yes/no · panes N`. At the end of every row:
@@ -104,12 +108,19 @@ recorded with `script` at 110x36 → `screenshots/harness/fixtures/claude-fullsc
 - Layout pushes are needed for the alt-screen/mouse gate: a program entering the alternate screen
   shows prose for up to ~1 s until the next push.
 
-## Phase 2 needs
+## Phase 2 needs (mouse: reverse translation, user 2026-12-03 — plan step 6)
 
-Pointer → drawn character → cell mapping from the layer's measured runs; word snapping in prose
-runs handed to xterm with `terminal.select`; the layer's own highlight on prose rows (hide xterm's
-there); Alt-drag / long-press for character precision; double/triple click alignment; translating
-mouse reports for fullscreen Claude (step 6); drivers with real drags. Then per-pane classification
+"When the mouse is hovering over some text, figure out what monospace cell that would have been
+and send that translation to the underlying xterm." The layer intercepts every pointer event on
+prose rows (move, down, up, click, double/triple click; wheel unchanged), maps the pointer to the
+character drawn there from its own run measurements (DOM ranges of its run spans), and re-dispatches
+the event to xterm with clientX/Y at that character's cell centre; monospace rows pass through. That
+gives character-exact selection and copy, correct mouse reports for programs that asked for them
+(fullscreen Claude), and xterm's double/triple click. The layer draws the selection highlight and
+link-hover underline on prose rows (hugging the drawn letters) and hides xterm's cell-shaped ones
+there; the phase-1 rule (selected rows monospace) goes. First prove xterm accepts the re-dispatched
+synthetic events with a real drag in a driver; fallback: `terminal.select` with the translated cells.
+Word snapping is optional (phone, phase 4). Not started in this branch. Then per-pane classification
 for split tmux panes, the per-program override setting, and moving the choice into the view profile.
 
 ## Files
@@ -121,7 +132,6 @@ for split tmux panes, the per-program override setting, and moving the choice in
   exclusion with reason), `components/shortcuts-overlay.js`; mirrored to `bindata/static/js`.
 - Go: `pkg/tmux/controller.go`, `types.go`, `events.go` (`#{alternate_on}`), `rows_test.go`.
 - Tests: `test/prose-classify.test.mjs`, `test/prose-mode.test.mjs` (+ updated settings/tools tests).
-- `resources/js/prose-color.js` (contrast), `test/prose-color.test.mjs`.
 - Drivers: `screenshots/harness/verify-prose-font.js` (fullscreen Claude replay, the docker case, the
   light theme; comparison screenshots in
   `/workspace/webtmux-278/.scratch-prose/`), `verify-desktop-layout.js` (Smart on/off per size;
