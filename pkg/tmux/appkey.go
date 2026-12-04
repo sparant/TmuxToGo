@@ -24,6 +24,10 @@ type AppInfo struct {
 	Key   string `json:"key"`
 	Label string `json:"label"`
 	Gen   uint64 `json:"gen,omitempty"`
+	// Source says which signal named the app (item 279): "proc" or "ps" (the foreground
+	// command line), "name" (tmux's #{pane_current_command}) or "pane_title" (a title
+	// rule, apptitle.go). A word, never the line or the title.
+	Source string `json:"source,omitempty"`
 }
 
 // Rule is one recognition rule: a regular expression (RE2) on the argv joined by

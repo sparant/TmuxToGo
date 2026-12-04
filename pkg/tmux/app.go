@@ -3,6 +3,7 @@ package tmux
 import (
 	"encoding/json"
 	"errors"
+	"log"
 	"time"
 )
 
@@ -116,8 +117,10 @@ func (c *Controller) AppTrace(mine, server []Application, hasServer bool) (AppTr
 		rules, _ = ServerRules.Current()
 	}
 	rules = append(append([]Rule(nil), rules...), DraftRules(mine, "mine")...)
-	t := Trace(argv, rules)
-	t.Source = source
+	if source == "name" {
+		argv = nil // detectApp falls back to the name and the title itself
+	}
+	t := detectApp(argv, source, *pane, rules)
 	return t, nil
 }
 
@@ -137,14 +140,15 @@ type recogKey struct {
 	paneID  string
 	pid     int
 	command string
+	title   string // the title rule's key (apptitle.go), never the title
 	rules   uint64
 }
 
 // recogniseActive fills layout.ActivePaneApp for the active pane of the active window.
 //
 // It recognises (AppProbe.Recognise: one /proc read in the normal case, the argv
-// only when that changed) only when the active pane, its pid, its command or the
-// rules in force differ from the last time, or a trace asked for it (AppTrace).
+// only when that changed) only when the active pane, its pid, its command, the key
+// its title names (apptitle.go) or the rules in force differ from the last time, or a trace asked for it (AppTrace).
 // Otherwise the last answer is reused: a refresh is not a reason to look again
 // (item 246), and the layout watcher's wt-panes subscription refreshes as soon as
 // a pane's command or pid changes.
@@ -158,7 +162,7 @@ func (c *Controller) recogniseActive(layout *Layout) {
 				continue
 			}
 			rules, gen := c.appRulesNow()
-			k := recogKey{paneID: p.ID, pid: p.PID, command: p.Command, rules: gen}
+			k := recogKey{paneID: p.ID, pid: p.PID, command: p.Command, title: titleKey(p.Title), rules: gen}
 			force := c.recogForce.Swap(false)
 			c.recogMu.Lock()
 			defer c.recogMu.Unlock()
@@ -169,6 +173,11 @@ func (c *Controller) recogniseActive(layout *Layout) {
 			}
 			info := c.probeNow().Recognise(p, rules, gen)
 			c.recognised.Add(1)
+			if !c.recogValid || c.recogInfo.Key != info.Key || c.recogInfo.Source != info.Source {
+				// The diagnostic (item 279): the key and the signal that named it, never
+				// the command line or the title.
+				log.Printf("app: %s via %s (pane %s)", info.Key, info.Source, p.ID)
+			}
 			c.recogKey, c.recogInfo, c.recogValid = k, info, true
 			layout.ActivePaneApp = &info
 			return

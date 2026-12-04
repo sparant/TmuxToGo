@@ -193,6 +193,7 @@ type fgKey struct {
 	panePID int
 	tpgid   int
 	command string
+	title   string // the title rule's key (apptitle.go), never the title
 	rules   uint64
 }
 
@@ -232,12 +233,32 @@ func NewAppProbe() *AppProbe {
 	return &AppProbe{probe: defaultProbe(), now: time.Now, recheck: 5 * time.Second}
 }
 
-// Recognise returns the app for a pane. A failed probe falls back to the pane's
-// command name. rules and gen are the rules in force and their generation.
+// read is the pane's foreground argv from the process table: "proc" (exact) or "ps"
+// (words joined by ps), or nil when neither could be read or what was read is not the
+// pane's (argvIsPanes: a container's own /proc or pts names other processes). tpgid
+// is the foreground group from /proc, when that answered.
+func (p fgProbe) read(pane Pane) (argv []string, source string, tpgid int, haveTpgid bool) {
+	if pane.PID > 0 {
+		if t, err := p.tpgid(pane.PID); err == nil {
+			tpgid, haveTpgid = t, true
+			if a, _ := p.leaderArgv(t); len(a) > 0 && argvIsPanes(a, pane.Command) {
+				return a, "proc", tpgid, true
+			}
+		}
+	}
+	if a, _, _ := p.psArgv(pane.TTY); len(a) > 0 && argvIsPanes(a, pane.Command) {
+		return a, "ps", tpgid, haveTpgid
+	}
+	return nil, "", tpgid, haveTpgid
+}
+
+// Recognise returns the app for a pane (detectApp: the argv when it can be read,
+// else tmux's command name, else a title rule). rules and gen are the rules in force
+// and their generation.
 func (a *AppProbe) Recognise(p Pane, rules []Rule, gen uint64) AppInfo {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	k := fgKey{paneID: p.ID, panePID: p.PID, command: p.Command, rules: gen}
+	k := fgKey{paneID: p.ID, panePID: p.PID, command: p.Command, title: titleKey(p.Title), rules: gen}
 	haveTpgid := false
 	if p.PID > 0 {
 		if t, err := a.probe.tpgid(p.PID); err == nil {
@@ -251,24 +272,22 @@ func (a *AppProbe) Recognise(p Pane, rules []Rule, gen uint64) AppInfo {
 			return a.info
 		}
 	}
-	var argv []string
-	if haveTpgid {
-		argv, _ = a.probe.leaderArgv(k.tpgid)
-	}
-	if len(argv) == 0 {
-		argv, _, _ = a.probe.psArgv(p.TTY)
-	}
+	argv, source, _, _ := a.probe.read(p)
 	a.probes++
-	if len(argv) == 0 {
-		argv = []string{p.Command}
+	t := detectApp(argv, source, p, rules)
+	line := argv
+	if len(line) == 0 {
+		// No command line: the name and the title's key are what can change.
+		line = []string{p.Command, "title", k.title}
 	}
-	if h := argvHash(argv); !a.hashed || h != a.lineHash {
+	if h := argvHash(line); !a.hashed || h != a.lineHash {
 		a.gen++
 		a.lineHash, a.hashed = h, true
 	}
-	a.info = AppKey(argv, rules)
+	a.info = t.Result.Info()
+	a.info.Source = t.Source
 	a.info.Gen = a.gen
-	argv = nil
+	argv, line = nil, nil
 	a.key, a.last, a.valid = k, now, true
 	return a.info
 }
@@ -276,20 +295,14 @@ func (a *AppProbe) Recognise(p Pane, rules []Rule, gen uint64) AppInfo {
 // Argv reads the pane's foreground argv NOW, for a trace (apptrace.go): never from the
 // cache and never into it. source says where it came from: "proc" (/proc, exact), "ps"
 // (`ps -t`, words joined by ps) or "name" (the pane's command name, when neither could
-// be read). The caller drops the argv once it has answered.
+// be read, or what they read was not the pane's). The caller drops the argv once it
+// has answered.
 func (a *AppProbe) Argv(p Pane) ([]string, string) {
 	a.mu.Lock()
 	probe := a.probe
 	a.mu.Unlock()
-	if p.PID > 0 {
-		if t, err := probe.tpgid(p.PID); err == nil {
-			if argv, _ := probe.leaderArgv(t); len(argv) > 0 {
-				return argv, "proc"
-			}
-		}
-	}
-	if argv, _, _ := probe.psArgv(p.TTY); len(argv) > 0 {
-		return argv, "ps"
+	if argv, src, _, _ := probe.read(p); len(argv) > 0 {
+		return argv, src
 	}
 	if p.Command == "" {
 		return nil, "name"
