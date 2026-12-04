@@ -3,14 +3,18 @@
 // gets every browsing behaviour from one place: fixed pages along the container's long
 // side (snapped, or flowing freely with `snap: false`, item 252; or none at all with
 // `pages: false`, item 251), the dot guide (tap to jump, drag to pan), section headers repeated per page, the
-// hold-and-slide scrub, the mouse's hover preview, tap to select (or arm then confirm),
-// the edge page step, the flick, the wheel and the keyboard cursor.
+// hold-then-slide scrub (item 277: a drag before the hold pans, the hold starts preview mode,
+// then the finger slides the look and turns pages at the edges with no second hold), the
+// mouse's hover preview, tap to select (or arm then confirm), the edge page step, the wheel
+// and the keyboard cursor.
 //
 //   const view = new TileGridView(hostEl, surfaceSettings('expose'), {
 //     sections() { return [{ key, title, items: [{ id, ... }] }]; }  // or items()
 //     render(item, el, { fresh }) { ... }         // fill a cell (fresh: just created)
 //     renderHeader(section, el, { cont }) { ... } // optional; default: the title text
-//     preview: { enter(id, how), leave(), cancel() },   // the surface's preview entry
+//     preview: { enter(id, how), leave(), cancel(), prime(id) },   // the surface's preview entry
+//                                                 // (prime: a touch landed on the tile — ask
+//                                                 // for its capture, show nothing yet)
 //     select(id), arm(id), confirm(id), disarm(), keep(id),
 //     onPage(page, liveIds), onCursor(id), escape(), placement() → 'region' | …,
 //     ignorePress(e) (not the grid's press: a drag grip), controlPress(e) (a cell's own
@@ -466,14 +470,13 @@ export class TileGridView {
   }
 
   // The container's pan axis now ('' when one page holds everything), and the matching
-  // touch-action — read when a touch starts, so it is set before the finger lands.
-  // With the flick on (Q6), the scrub owns every move on the tiles (a slow slide looks,
-  // a fast one turns the page, the dots and the edge zones turn it too) and the browser
-  // pans nothing; with it off, a slide along the flow is the browser's own pan.
+  // touch-action — read when a touch starts, so it is set before the finger lands. A slide
+  // along the flow before the hold is the browser's own pan (item 277: every surface); after
+  // the hold the scrub keeps the finger (its touchmove is cancelled).
   // `outerPan` ('x' | 'y'): a grid inside a scrolling column (the Windows sidebar's list)
   // that fits on one page leaves a slide along that axis to the column's own scroll.
   get panAxis() {
-    if (this.pages.length > 1) return this.settings.flick ? '' : this.axis;
+    if (this.pages.length > 1) return this.axis;
     return this.settings.outerPan || '';
   }
   // The edge zones: along the pages; a grid with no pages in a scrolling column (pages:
@@ -711,9 +714,8 @@ export class TileGridView {
   _gestureSettings(axis) {
     const s = this.settings;
     return {
-      holdMs: s.holdMs, axis, edgeAxis: this.edgeAxis, flowAxis: this.grid?.axis || 'x', tap: s.tap || 'select',
+      holdMs: s.holdMs, axis, edgeAxis: this.edgeAxis, tap: s.tap || 'select',
       selectsOnTap: s.selectsOnTap, holdLift: s.holdLift || 'restore', liftSelects: !!s.liftSelects,
-      flick: !!s.flick && this.pages.length > 1, slideScrubs: s.slideScrubs !== false,
     };
   }
 
@@ -723,7 +725,7 @@ export class TileGridView {
     this._endPress();
     this._touchAt = this.now();
     // On one of the cell's own controls (a button, a badge): a tap is the control's (its
-    // click is left alone), a hold, a slide or a flick still the grid's.
+    // click is left alone), a hold and the held finger's slide still the grid's.
     const ctl = !!this.adapter.controlPress?.(e);
     const id = this.tileAt(e.clientX, e.clientY);
     // A machine for today's axes; the armed item survives between touches.
@@ -743,26 +745,29 @@ export class TileGridView {
     this.win.addEventListener('pointermove', p.move, true);
     this.win.addEventListener('pointerup', p.up, true);
     this.win.addEventListener('pointercancel', p.cancel, true);
-    // Tiles: the press starts the preview's clock, as a mouse's arrival would (the lift
-    // of a tap selects or ends it). Lists: the look starts at the hold.
-    if (id && !ctl && this._pressPreviews()) { p.looked = true; p.lookId = id; p.pressLook = true; this.adapter.preview?.enter?.(id, { touch: true, press: true }); }
+    // Tiles: the press asks for the tile's capture (prime), so the hold's look draws at once;
+    // it shows NOTHING before the hold (item 277: "There should be a pause before beginning to
+    // show previews on a tap hold" — a preview that came up at the enter dwell, before the
+    // hold, then let the lift be a tap that switched). Lists: nothing to fetch.
+    if (id && !ctl && this._pressPrimes()) this.adapter.preview?.prime?.(id);
   }
 
-  _pressPreviews() { return this.settings.pressPreviews ?? (this.settings.holdLift || 'restore') === 'restore'; }
+  _pressPrimes() { return (this.settings.holdLift || 'restore') === 'restore'; }
 
   _onMove(e) {
     const p = this._press;
     if (!p) return;
     p.x = e.clientX; p.y = e.clientY;
-    const started = p.g.move(e.clientX, e.clientY, this.now());
+    p.g.move(e.clientX, e.clientY);
     if (p.g.moved) clearHold(this, p);      // past the slop: no hold for this press
-    if (p.g.state === 'panning') {          // a scroll: the browser has it
+    if (p.g.state === 'panning') {          // before the hold: a scroll, the browser has it (277)
       const looked = p.looked;
       this._endPress();
       if (looked) this.adapter.preview?.leave?.();
       return;
     }
-    if (started) { this._scrubStart(); return; }
+    // Preview mode (after the hold): the tile under the finger is looked at on this very
+    // move, and the edge zones turn pages, with no second hold (item 277).
     if (p.g.scrubbing) {
       if (e.cancelable) e.preventDefault();  // the scrub keeps the finger
       this._over(this._scrubTile(p.x, p.y));
@@ -774,20 +779,22 @@ export class TileGridView {
     const p = this._press;
     if (!p) return;
     this.host.classList.add('tg-scrubbing');
-    this._over(this._scrubTile(p.x, p.y), { immediate: p.g.held });
+    this._over(this._scrubTile(p.x, p.y), { start: true });
     this._edge();
   }
 
-  _over(id, { immediate = false } = {}) {
+  // The scrubbing finger is over `id` ('' none). Preview mode began with the hold, so every
+  // look in it is immediate: no enter dwell for the next tile, nor after a page turn. The
+  // user (2026-12-03): "once showing previews they should be able to scroll and pan the page
+  // to continue to show previews without additional hold" — "Without additional pause time
+  // I mean." `start`: the hold's own look (the first of the touch).
+  _over(id, { start = false } = {}) {
     const p = this._press;
     if (!p || p.over === id) return;
     p.over = id;
-    // Already the one looked at — unless that look was only the press's (the preview's
-    // clock, no hint): the hold or the slide names it now.
-    if (id === p.lookId && !p.pressLook) { this._paintMarks(); return; }
+    if (id === p.lookId) { this._paintMarks(); return; }
     p.lookId = id;
-    p.pressLook = false;
-    if (id) { p.looked = true; this.adapter.preview?.enter?.(id, { touch: true, scrub: true, immediate }); }
+    if (id) { p.looked = true; this.adapter.preview?.enter?.(id, { touch: true, scrub: true, immediate: true, start }); }
     else this.adapter.preview?.leave?.();
     this._paintMarks();
   }
@@ -857,7 +864,7 @@ export class TileGridView {
     if (!p) return;
     const over = this.tileAt(e.clientX, e.clientY);
     const wasTap = p.g.state === 'pressed';
-    const act = p.g.lift(over, this.now(), e.clientX, e.clientY);
+    const act = p.g.lift(over);
     const looked = p.looked;
     this._endPress();
     if (wasTap && p.ctl) return;                 // the control's tap: its own click acts
@@ -892,10 +899,6 @@ export class TileGridView {
         break;
       case 'keep':
         this.adapter.keep?.(act.id);
-        break;
-      case 'page':
-        if (looked) pv.cancel?.();
-        this._step(act.dir);
         break;
       default:                                   // 'restore', or a tap on nothing
         if (looked) pv.cancel?.();
@@ -1223,8 +1226,9 @@ export class TileGridView {
 //
 // With `holdLift: 'restore'` the items are TILES laid out by the surface (the Pinned
 // corner boxes, one tile each): a press starts the tile's preview (the clock, as a
-// mouse's arrival would), a tap selects, a hold or a slide across the pan axis scrubs
-// from tile to tile, and the lift ends the look — the grid's tile rules. Adapter:
+// mouse's arrival would), a tap selects, a move before the hold ends the press (the box's
+// own scroll has it), a hold scrubs and the held finger slides the look from tile to tile,
+// and the lift ends the look — the grid's tile rules (item 277). Adapter:
 //   item(path), control(path) (the tile's own controls: not a press at all), ignore(path),
 //   tileAt(x, y) → key ('' none: the tile under a point, on top), panAxis(key) → 'x'|'y'|'',
 //   preview: { enter(key, how), leave(), cancel() }, select(key),
@@ -1349,7 +1353,7 @@ export class TapItems {
       if (el) { p.scrubbed = true; this.arm(hit.key, el); }
       return;
     }
-    p.g.move(e.clientX, e.clientY, this.now());
+    p.g.move(e.clientX, e.clientY);
     if (p.g.moved) this._end();                    // a scroll or a slide: not a tap, no hold
   }
 
@@ -1371,7 +1375,7 @@ export class TapItems {
       if (this.key || this.adapter.anyArmed?.()) { this.cancelTapTail(); this.disarm(); this.adapter.disarmAll?.(); }
       return;
     }
-    const act = p.g.lift(p.key, this.now(), e.clientX, e.clientY);
+    const act = p.g.lift(p.key);
     const el = this.adapter.elementFor?.(p.key);
     if (!el) { this.disarm(); return; }
     // The act first, then the tap's tail cancelled (a confirm is the item's own click).
@@ -1406,18 +1410,17 @@ export class TapItems {
     this.win.addEventListener('pointermove', p.move, true);
     this.win.addEventListener('pointerup', p.up, true);
     this.win.addEventListener('pointercancel', p.cancel, true);
-    // The press starts the preview's clock, as a mouse's arrival would.
-    this.adapter.preview?.enter?.(hit.key, { touch: true, press: true });
+    // The press asks for the tile's capture; nothing shows before the hold (item 277).
+    this.adapter.preview?.prime?.(hit.key);
   }
 
   _moveTile(e) {
     const p = this._press;
     p.x = e.clientX; p.y = e.clientY;
-    const started = p.g.move(e.clientX, e.clientY, this.now());
+    p.g.move(e.clientX, e.clientY);
     if (p.g.moved) clearHold(this, p);      // past the slop: no hold for this press
     if (p.g.state === 'panning') { this._end(); this.adapter.preview?.leave?.(); return; }
-    if (started) this._scrubTile();
-    else if (p.g.scrubbing) this._overTile(this.adapter.tileAt?.(p.x, p.y) || '');
+    if (p.g.scrubbing) this._overTile(this.adapter.tileAt?.(p.x, p.y) || '');
   }
 
   _scrubTile() {
@@ -1432,7 +1435,7 @@ export class TapItems {
     if (!p || p.over === key) return;
     p.over = key;
     this.adapter.over?.(key);
-    if (key) this.adapter.preview?.enter?.(key, { touch: true, scrub: true });
+    if (key) this.adapter.preview?.enter?.(key, { touch: true, scrub: true, immediate: true });
     else this.adapter.preview?.leave?.();
   }
 

@@ -20,9 +20,10 @@
 //   • pages: the page arithmetic (last-used.js pageCount … dotsPanScroll), paginate()
 //     with a section's header repeated at the top of every page it reaches, pageKeepingIn;
 //   • the dots: dotsModel / dotAt, and the dots-drag pan (dotsPanGain / dotsPanScroll);
-//   • the press: Gesture — tap / hold / scrub / pan, ONE hold time (300 ms, Q3), the
-//     still-hold-then-lift rule per surface kind, tap modes (select, arm then confirm),
-//     the optional flick (Q6) — and EdgeStep, the item-222 edge rule (enter the zone at
+//   • the press: Gesture — tap / hold / scrub / pan, ONE hold time (300 ms, Q3), ONE
+//     move rule (item 277: a move before the hold pans, only the hold starts a look), the
+//     still-hold-then-lift rule per surface kind, tap modes (select, arm then confirm)
+//     — and EdgeStep, the item-222 edge rule (enter the zone at
 //     either end of the flow axis: one page; leave and re-enter for another; no timers)
 //     used by the scrub and by a drag alike (tile-scrub.js, tap-hover.js, hold-scrub.js);
 //   • the keyboard: cursorMove() — arrows through the pages, PageUp/PageDown, Home/End;
@@ -123,17 +124,13 @@ export class EdgeStep {
   reset() { this.zone = ''; }
 }
 
-// ---- flick (Q6: kept, as a setting, on for every paged panel) --------------------------
+// ---- flick intent (pure; no surface turns pages by a flick: item 252 let the browser's own
+// pan move the pages, and item 277 made every move before the hold a pan) ---------------
 //
 // A fast slide along the flow axis turns one page: ≥ FLICK_PX along, at least 1.5× more
 // along than across, within FLICK_MS. (last-used.js slideIntent is the x case.)
 export const FLICK_PX = 40;
 export const FLICK_MS = 300;
-// …or, however long the slide took, a release still moving fast along the flow: at least
-// FLICK_SPEED px/ms over the last FLICK_WINDOW_MS of moves, lifted within FLICK_WINDOW_MS
-// of the last (a look slides slower than this, or stops before it lifts).
-export const FLICK_SPEED = 0.4;
-export const FLICK_WINDOW_MS = 100;
 export const TAP_PX = 10;
 export function flickIntent({ dx = 0, dy = 0, ms = 0, axis = 'x' } = {}) {
   const along = axis === 'y' ? dy : dx;
@@ -154,61 +151,57 @@ export function slideIntent({ dx = 0, dy = 0, ms = 0 }) {
 //
 //   idle       nothing down;
 //   pressed    down, within the slop, for less than the hold time. Lifting is a TAP;
-//   scrubbing  moved past the slop across the pan axis, or held still for holdMs: the
-//              item under the finger is previewed; the edge zones step pages;
-//   panning    moved past the slop ALONG the pan axis before the hold: a scroll, the
-//              browser owns it, the gesture is over;
+//   scrubbing  held still for holdMs (the hold): preview mode. The item under the finger
+//              is previewed, the finger slides the look from item to item at once (no
+//              second hold, no dwell), the edge zones step pages, until the lift;
+//   panning    moved past the slop BEFORE the hold, in any direction: a scroll along the
+//              native pan axis (the browser's), or nothing (across it, or a grid that
+//              fits); the gesture is over, no hold and no look for this press;
 //   armed      (between touches) an arm-confirm item was tapped, or a list's still hold
 //              was lifted with holdLift 'keep': the item stays armed / hovered until the
 //              next tap (on it: confirm or select; elsewhere: disarm).
 //
+// THE MOVE RULE (item 277), one for every surface (the panels: Exposé, the Pinned grid,
+// Last used, the Work Queue; the bars: the recents strip, the docked Pinned bar; the corner
+// tiles). The user (2026-12-03): "There should be a pause before beginning to show previews
+// on a tap hold. But once showing previews they should be able to scroll and pan the page to
+// continue to show previews without additional hold" — "Without additional pause time I
+// mean." 233's slide-to-look (a slide across the pan axis, or any slide on a grid that fits,
+// looked at once) and 274's per-surface `slideScrubs` are gone: before the hold a move past
+// the slop pans; the hold alone starts the look; after it the finger keeps looking.
+//
 // Settings:
 //   holdMs, slop        the one hold time and slop (defaults HOLD_MS, SLOP_PX);
-//   axis                the container's NATIVE pan axis now ('' = the scrub owns every
-//                       move: everything fits, or the flick turns the pages);
-//   edgeAxis            the axis the edge zones step along (defaults to axis; a flick
-//                       surface passes its pages' axis here with axis '');
-//   flowAxis            the pages' axis (for a flick; defaults to edgeAxis, then axis);
+//   axis                the container's NATIVE pan axis now ('' = nothing to pan: it fits);
+//   edgeAxis            the axis the edge zones step along (defaults to axis);
 //   tap                 'select' | 'arm-confirm' | 'select-or-arm' (per item: selectsOnTap);
 //   selectsOnTap(id)    for 'select-or-arm' (default: every item selects);
 //   holdLift            'restore' (tiles: the preview was the look, it ends) | 'keep'
 //                       (lists: no thumbnail to look at, the hover stays up) — Q3;
-//   liftSelects         the lift rule (LIFT_SELECTS);
-//   flick               a fast slide along flowAxis turns a page (Q6);
-//   slideScrubs         true (default: the panels) = a slide across the pan axis, or any
-//                       slide when axis is '', is a scrub at once (233); false (the bars:
-//                       the recents strip and the docked Pinned bar, item 274) = only a
-//                       still hold starts a look: a move past the slop before it is the
-//                       browser's pan (along) or nothing (across, or a bar that fits), and
-//                       ends the press — "a drag pans; a hold after a continued pause".
+//   liftSelects         the lift rule (LIFT_SELECTS).
 //
 // The binding calls down() / move() / hold() (when its one timer fires: the hold, item 259) / lift(), and
 // edge() on every scrubbing move. Nothing here waits.
 export class Gesture {
   constructor({
-    slop = SLOP_PX, holdMs = HOLD_MS, axis = '', edgeAxis, flowAxis = '', tap = 'select',
-    selectsOnTap = null, holdLift = 'restore', liftSelects = LIFT_SELECTS, flick = false,
-    slideScrubs = true,
+    slop = SLOP_PX, holdMs = HOLD_MS, axis = '', edgeAxis, tap = 'select',
+    selectsOnTap = null, holdLift = 'restore', liftSelects = LIFT_SELECTS,
   } = {}) {
     this.slop = slop;
     this.holdMs = holdMs;
     this.axis = axis;
     this.edgeAxis = edgeAxis ?? axis;
-    this.flowAxis = flowAxis || this.edgeAxis || axis || 'x';
     this.tap = tap;
     this.selectsOnTap = typeof selectsOnTap === 'function' ? selectsOnTap : null;
     this.holdLift = holdLift;
     this.liftSelects = liftSelects;
-    this.flick = !!flick;
-    this.slideScrubs = slideScrubs !== false;
     this.state = 'idle';
     this.zone = '';           // kept in step with the EdgeStep
     this.moved = false;       // been past the slop at some point
-    this.held = false;        // became a scrub by the hold (not by moving)
+    this.held = false;        // the hold fired (preview mode: the only way into a scrub)
     this.armedId = '';        // the armed / kept item between touches
     this.x0 = 0; this.y0 = 0; this.t0 = 0;
     this.x = 0; this.y = 0;
-    this._trail = [];         // recent [x, y, t] of the finger (the flick's release speed)
     this._edge = new EdgeStep();
   }
 
@@ -221,33 +214,18 @@ export class Gesture {
     this.held = false;
     this.x0 = x; this.y0 = y; this.t0 = t;
     this.x = x; this.y = y;
-    this._trail = [[x, y, t]];
     this._edge.reset(); this.zone = '';
   }
 
-  // Returns true when THIS move turned the press into a scrub. `t` (optional) feeds the
-  // flick's release speed.
-  move(x, y, t) {
-    if (this.state === 'idle' || this.state === 'panning') return false;
+  // The finger moved to (x, y). Before the hold, past the slop: the press is a pan (the
+  // move rule above) and is over. While scrubbing the binding reads x, y for the look.
+  move(x, y) {
+    if (this.state === 'idle' || this.state === 'panning') return;
     this.x = x; this.y = y;
-    if (Number.isFinite(t)) {
-      this._trail.push([x, y, t]);
-      while (this._trail.length > 2 && t - this._trail[1][2] >= FLICK_WINDOW_MS) this._trail.shift();
-    }
-    const dx = x - this.x0;
-    const dy = y - this.y0;
-    if (Math.hypot(dx, dy) <= this.slop) return false;
+    if (Math.hypot(x - this.x0, y - this.y0) <= this.slop) return;
     this.moved = true;
-    if (this.state !== 'pressed') return false;
-    // A bar (slideScrubs false, item 274): before the hold, a move past the slop is never a
-    // look — along the bar the browser pans it, across it (or on a bar that fits, touch-action
-    // none) nothing; the press is over and no hold can start for it.
-    if (!this.slideScrubs) { this.state = 'panning'; return false; }
-    const along = this.axis === 'x' ? Math.abs(dx) >= Math.abs(dy)
-      : this.axis === 'y' ? Math.abs(dy) >= Math.abs(dx) : false;
-    if (along) { this.state = 'panning'; return false; }
-    this.state = 'scrubbing';
-    return true;
+    if (this.state !== 'pressed') return;
+    this.state = 'panning'; // THE MOVE RULE (item 277): before the hold, a move is a pan
   }
 
   // The binding's hold timer fired for this press: that firing IS the hold, the one signal
@@ -265,7 +243,7 @@ export class Gesture {
     return true;
   }
 
-  // The finger at `pos` along the pan axis while scrubbing; see EdgeStep.
+  // The finger at `pos` along the edge axis while scrubbing; see EdgeStep.
   edge(pos, box) {
     if (this.state !== 'scrubbing' || !this.edgeAxis || !box) return null;
     const act = this._edge.step(pos, box);
@@ -279,7 +257,7 @@ export class Gesture {
     return this.tap === 'arm-confirm' ? 'arm-confirm' : 'select';
   }
 
-  // The finger lifted at (x, y) at time t over item `overId` ('' = none). Ends the touch
+  // The finger lifted over item `overId` ('' = none). Ends the touch
   // and returns what to do:
   //   { kind: 'select', id }     select it (a tap on a select item, a confirm, a kept
   //                              hover tapped again, or liftSelects at a scrub's end);
@@ -287,22 +265,14 @@ export class Gesture {
   //   { kind: 'confirm', id }    the armed item tapped again;
   //   { kind: 'disarm' }         a tap off the armed / kept item (spent);
   //   { kind: 'keep', id }       a still hold lifted on a list: the hover stays (armed);
-  //   { kind: 'page', dir }      a flick turned a page (and the look ends);
   //   { kind: 'restore' }        a scrub ended: the look ends;
   //   { kind: 'none' }           a tap on nothing with nothing armed.
-  lift(overId = '', t = this.t0, x = this.x, y = this.y) {
+  lift(overId = '') {
     const state = this.state;
     const held = this.held;
     this.end();
     if (state === 'idle' || state === 'panning') return { kind: 'none' };
     if (state === 'scrubbing') {
-      if (this.flick && !held) {
-        const f = this.flickAt(x, y, t);
-        if (f === 'page-next' || f === 'page-prev') {
-          this.armedId = '';
-          return { kind: 'page', dir: f === 'page-next' ? 1 : -1 };
-        }
-      }
       if (held && !this.moved && this.holdLift === 'keep' && overId) {
         this.armedId = overId;
         return { kind: 'keep', id: overId };
@@ -327,28 +297,6 @@ export class Gesture {
     }
     this.armedId = overId;
     return { kind: 'arm', id: overId };
-  }
-
-  // Was the slide lifted at (x, y, t) a flick along the flow? Quick overall (flickIntent),
-  // or long but released fast: the last FLICK_WINDOW_MS moved FLICK_SPEED px/ms along the
-  // flow, the same way as the whole slide (which is FLICK_PX along and mostly along).
-  flickAt(x, y, t) {
-    const dx = x - this.x0, dy = y - this.y0;
-    const quick = flickIntent({ dx, dy, ms: t - this.t0, axis: this.flowAxis });
-    if (quick !== 'slide' || t - this.t0 <= FLICK_MS) return quick;
-    const ax = this.flowAxis === 'y';
-    const along = ax ? dy : dx, across = ax ? dx : dy;
-    if (Math.abs(along) < FLICK_PX || Math.abs(along) < 1.5 * Math.abs(across)) return 'slide';
-    // The speed of the last moves before the release (the finger stops moving a moment
-    // before it lifts), and only when it lifted right after them.
-    const last = this._trail[this._trail.length - 1];
-    if (!last || t - last[2] > FLICK_WINDOW_MS) return 'slide';
-    const from = this._trail.find((p) => last[2] - p[2] <= FLICK_WINDOW_MS);
-    if (!from || from === last) return 'slide';
-    const ms = Math.max(1, last[2] - from[2]);
-    const recent = (ax ? last[1] - from[1] : last[0] - from[0]);
-    if (Math.sign(recent) !== Math.sign(along) || Math.abs(recent) / ms < FLICK_SPEED) return 'slide';
-    return along < 0 ? 'page-next' : 'page-prev';
   }
 
   // Forget any armed item (Escape, the surface closed, a preview cancelled elsewhere).
@@ -970,23 +918,22 @@ export function cursorMove(key, cursor, pages, grid = {}) {
 //   tap        'select' | 'arm-confirm' | 'select-or-arm'
 //   holdLift   'restore' (tiles) | 'keep' (lists) — Q3
 //   hover      a mouse's hover previews (Q4: Exposé only in the panel region)
-//   flick      a fast slide turns a page (Q6; off since item 252: the pages flow
-//              freely, the browser's own pan and momentum move them)
-//   slideScrubs  false on the bars (item 274): a drag pans, only a still hold looks
-//              (Gesture slideScrubs); the panels keep the slide-to-look (233)
+//   (no flick and no per-surface slide setting: item 252 took the flick off, and item 277
+//   made one move rule for every surface — a drag before the hold pans, only a still hold
+//   looks, then the finger slides the look; see Gesture)
 //   wheel      the wheel turns pages along the flow (Q2)
 //   keys       the keyboard cursor (arrows, PageUp/PageDown, Enter, Escape)
 //   scrubNearest  a scrub over the room between or under the items looks at the nearest
 //              (lists: fixed rows leave room under the last one, where the edge zone is)
 const TILE = { tap: 'select', holdLift: 'restore', hover: true, holdMs: HOLD_MS, liftSelects: LIFT_SELECTS };
 // Item 252 (user, 2026-12-01): "keep the pages - and small page indicator buttons - but allow
-// them to continuously flow the view. So we can sit on partial pages": no snap, no flick.
-const PANEL = { role: 'panel', flow: 'auto', pages: true, snap: false, dots: true, flick: false, wheel: true, keys: true };
+// them to continuously flow the view. So we can sit on partial pages": no snap (and no flick).
+const PANEL = { role: 'panel', flow: 'auto', pages: true, snap: false, dots: true, wheel: true, keys: true };
 export const SURFACES = Object.freeze({
   // The docked bar pages too ("fixed pages with dots everywhere"; phase 4): one line of
   // tiles along its edge, a thin dot band, the browser's own pan along it (no flick),
   // flowing freely as the panels do (item 252).
-  pinnedBar: Object.freeze({ ...TILE, role: 'bar', flow: 'auto', shape: 'bar', headers: false, pages: true, snap: false, dots: true, dotsBand: 20, flick: false, slideScrubs: false, wheel: true, keys: true }),
+  pinnedBar: Object.freeze({ ...TILE, role: 'bar', flow: 'auto', shape: 'bar', headers: false, pages: true, snap: false, dots: true, dotsBand: 20, wheel: true, keys: true }),
   pinnedGrid: Object.freeze({ ...TILE, ...PANEL, shape: 'adaptive', headers: false }),
   lastUsed: Object.freeze({ ...TILE, ...PANEL, shape: Object.freeze({ size: DEFAULT_PAGE_SIZE }), headers: false }),
   expose: Object.freeze({ ...TILE, ...PANEL, shape: 'adaptive', headers: true, hover: 'region' }),
@@ -1000,7 +947,7 @@ export const SURFACES = Object.freeze({
   // buttons take a mouse's hover and click; the cells stay in reading order in the DOM
   // (the strip's own code and the drop line read the tabs in order); keys on the window
   // while nothing else has them (the adapter's keysOn).
-  recents: Object.freeze({ ...TILE, role: 'bar', flow: 'x', shape: 'tabs', tabMin: 104, tailW: 44, gap: 4, pad: 4, headers: false, pages: true, snap: true, dots: 'moving', tap: 'select-or-arm', holdLift: 'keep', flick: false, slideScrubs: false, wheel: true, keys: true, keyTarget: 'window', hover: false, clicks: false, scrubNearest: true, domOrder: true }),
+  recents: Object.freeze({ ...TILE, role: 'bar', flow: 'x', shape: 'tabs', tabMin: 104, tailW: 44, gap: 4, pad: 4, headers: false, pages: true, snap: true, dots: 'moving', tap: 'select-or-arm', holdLift: 'keep', wheel: true, keys: true, keyTarget: 'window', hover: false, clicks: false, scrubNearest: true, domOrder: true }),
   // The Windows sidebar is NOT on the tile grid (item 251, second pass). The user
   // (2026-12-01): "did something change in the desktop version of the windows sidebar? i used
   // to see the entire window name and now i see fixed width and ... after that ... it was

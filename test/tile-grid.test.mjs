@@ -287,9 +287,8 @@ test('Gesture.hold (item 259): only a press still pressed becomes a scrub', () =
   assert.equal(panned.state, 'panning');
   assert.equal(panned.hold(), false, 'after a pan');
   const slid = new Gesture(); slid.down(0, 0, 0); slid.move(40, 0, 50);
-  assert.equal(slid.scrubbing, true);
-  assert.equal(slid.held, false);
-  assert.equal(slid.hold(), false, 'a slide already scrubs: the hold adds nothing');
+  assert.equal(slid.state, 'panning', 'item 277: a slide before the hold is a pan, on a grid that fits too');
+  assert.equal(slid.hold(), false, 'moved first: no hold for this press');
   assert.equal(slid.held, false);
   const ended = new Gesture(); ended.down(0, 0, 0); ended.end();
   assert.equal(ended.hold(), false, 'after a cancel');
@@ -341,66 +340,76 @@ test('Gesture still hold then lift: tiles end the look (restore), lists keep it 
   assert.deepEqual(list.lift('w\n@3', 2400), { kind: 'restore' });
   // The lift rule switch.
   const sel = new Gesture({ liftSelects: true });
-  sel.down(0, 0, 0); sel.move(0, 50);
+  sel.down(0, 0, 0); sel.hold(); sel.move(0, 50);
   assert.deepEqual(sel.lift('@2', 100), { kind: 'select', id: '@2' });
 });
 
-test('Gesture pan vs scrub by the axis (as TileScrub)', () => {
-  const g = new Gesture({ axis: 'x' });
-  g.down(100, 100, 0);
-  assert.equal(g.move(130, 102), false);
-  assert.equal(g.state, 'panning');
-  assert.deepEqual(g.lift('@1', 50), { kind: 'none' });
-  const y = new Gesture({ axis: 'y' });
-  y.down(100, 100, 0);
-  assert.equal(y.move(140, 102), true, 'across the y axis scrubs at once');
-});
-
-test('Gesture slideScrubs false (the bars, item 274): a move past the slop before the hold is a pan, never a look', () => {
-  // Along, across, and on a bar that fits (axis ''): the press is over, no scrub.
-  for (const [axis, dx, dy] of [['x', 30, 2], ['x', 4, 30], ['', 30, 0], ['', 0, 30]]) {
-    const g = new Gesture({ axis, slideScrubs: false });
-    g.down(100, 100, 0);
-    assert.equal(g.move(100 + dx, 100 + dy, 40), false, `${axis || "''"} ${dx},${dy}: no scrub`);
-    assert.equal(g.state, 'panning');
-    assert.equal(g.hold(), false, 'moved: no hold can start for this press');
-    assert.deepEqual(g.lift('@1', 400), { kind: 'none' }, 'and the lift does nothing');
+// Item 277 (user, 2026-12-03): "There should be a pause before beginning to show previews on a
+// tap hold. But once showing previews they should be able to scroll and pan the page to
+// continue to show previews without additional hold" — "Without additional pause time I mean."
+test('Gesture item 277: before the hold, a move past the slop is a pan on every axis and every surface; never a look', () => {
+  // Along, across, and on a grid that fits (axis ''), each surface's settings: the press is over.
+  for (const kind of ['pinnedBar', 'pinnedGrid', 'lastUsed', 'expose', 'workQueue', 'recents', 'fixture']) {
+    const S = SURFACES[kind];
+    for (const [axis, dx, dy] of [['x', 30, 2], ['x', 4, 30], ['y', 2, 30], ['y', 30, 4], ['', 30, 0], ['', 0, 30], ['', -20, -20]]) {
+      const g = new Gesture({ axis, tap: S.tap, holdLift: S.holdLift, liftSelects: S.liftSelects, selectsOnTap });
+      g.down(100, 100, 0);
+      g.move(100 + dx, 100 + dy);
+      const what = `${kind} axis ${axis || "''"} ${dx},${dy}`;
+      assert.equal(g.state, 'panning', `${what}: a pan`);
+      assert.equal(g.scrubbing, false, `${what}: no look`);
+      assert.equal(g.hold(), false, `${what}: moved, so the hold timer (if it still fired) starts nothing`);
+      assert.equal(g.edge(395, BOX_277), null, `${what}: no edge step without the hold`);
+      assert.deepEqual(g.lift('w\n@1'), { kind: 'none' }, `${what}: the lift does nothing`);
+    }
   }
-  // Within the slop it is still a press: the hold scrubs, and a slide after it follows.
-  const g = new Gesture({ axis: 'x', slideScrubs: false });
-  g.down(100, 100, 0);
-  assert.equal(g.move(106, 104, 100), false);
-  assert.equal(g.state, 'pressed');
-  assert.equal(g.hold(), true);
-  g.move(180, 100, 400);
-  assert.equal(g.state, 'scrubbing', 'after the hold the finger slides the look');
-  // A tap is a tap.
-  const t = new Gesture({ slideScrubs: false, tap: 'select' });
-  t.down(0, 0, 0);
-  assert.deepEqual(t.lift('@2', 80), { kind: 'select', id: '@2' });
-  // The panels keep 233's slide-to-look (default).
-  const p = new Gesture({ axis: '' });
-  p.down(0, 0, 0);
-  assert.equal(p.move(30, 0, 40), true);
 });
 
-test('Gesture flick: a fast slide along the flow axis turns a page (Q6), when on', () => {
-  const g = new Gesture({ axis: '', flowAxis: 'x', flick: true });
-  g.down(200, 100, 0); g.move(140, 102);
-  assert.deepEqual(g.lift('@2', 120, 140, 102), { kind: 'page', dir: 1 });
-  g.down(200, 100, 0); g.move(260, 100);
-  assert.deepEqual(g.lift('@2', 120, 260, 100), { kind: 'page', dir: -1 });
-  g.down(200, 100, 0); g.move(140, 102);
-  assert.deepEqual(g.lift('@2', 600, 140, 102), { kind: 'restore' }, 'slow: a scrub');
-  const v = new Gesture({ axis: '', flowAxis: 'y', flick: true });
-  v.down(100, 300, 0); v.move(102, 200);
-  assert.deepEqual(v.lift('@2', 100, 102, 200), { kind: 'page', dir: 1 });
-  const off = new Gesture({ axis: '', flowAxis: 'x' });
-  off.down(200, 100, 0); off.move(140, 102);
-  assert.deepEqual(off.lift('@2', 100, 140, 102), { kind: 'restore' });
-  assert.equal(flickIntent({ dx: 0, dy: -60, ms: 100, axis: 'y' }), 'page-next');
+test('Gesture item 277: within the slop it is still a press — a tap selects, the hold starts preview mode', () => {
+  const t = new Gesture({ axis: 'y' });
+  t.down(100, 100, 0); t.move(106, 104);
+  assert.equal(t.state, 'pressed', 'inside the slop');
+  assert.deepEqual(t.lift('@2'), { kind: 'select', id: '@2' }, 'a tap selects');
+  const g = new Gesture({ axis: 'y' });
+  g.down(100, 100, 0); g.move(104, 106);
+  assert.equal(g.hold(), true, 'a still press holds when its timer fires');
+  assert.equal(g.scrubbing, true);
+  assert.equal(g.held, true);
+});
+
+test('Gesture item 277: in preview mode every move keeps looking — along, across, far — and the edges step pages, until the lift', () => {
+  for (const axis of ['x', 'y', '']) {
+    const g = new Gesture({ axis, edgeAxis: axis || 'y' });
+    g.down(200, 200, 0); g.hold();
+    for (const [x, y] of [[260, 200], [200, 300], [40, 40], [390, 20]]) {
+      g.move(x, y);
+      assert.equal(g.scrubbing, true, `axis ${axis || "''"}: still scrubbing at ${x},${y}`);
+      assert.deepEqual([g.x, g.y], [x, y], 'the finger is where the look is read');
+    }
+    assert.equal(g.moved, true);
+    g.edge(200, BOX_277);
+    assert.deepEqual(g.edge(395, BOX_277), { kind: 'page', dir: 1, by: 400 }, 'the edge turns a page while previewing');
+    g.edge(200, BOX_277);
+    assert.deepEqual(g.edge(395, BOX_277), { kind: 'page', dir: 1, by: 400 }, 'and again on re-entry: no new hold');
+    assert.deepEqual(g.lift('@3'), { kind: 'restore' }, 'the lift ends the look (LIFT_SELECTS false)');
+    assert.equal(g.state, 'idle');
+    assert.equal(g.edge(395, BOX_277), null, 'lifted: no more steps');
+  }
+});
+
+test('Gesture item 277: the rule has no per-surface switch (slideScrubs and the flick are gone)', () => {
+  const g = new Gesture({ axis: '', slideScrubs: true, flick: true });
+  g.down(0, 0, 0); g.move(40, 0);
+  assert.equal(g.state, 'panning', 'old options are ignored');
+  for (const k of Object.keys(SURFACES)) {
+    assert.equal('slideScrubs' in SURFACES[k], false, `${k}: no slideScrubs`);
+    assert.equal('flick' in SURFACES[k], false, `${k}: no flick`);
+  }
+  assert.equal(flickIntent({ dx: 0, dy: -60, ms: 100, axis: 'y' }), 'page-next', 'the pure intent stays (last-used.js)');
   assert.equal(slideIntent({ dx: -60, dy: 0, ms: 100 }), 'page-next');
 });
+
+const BOX_277 = { lo: 0, hi: 400, scroll: 400, scrollMax: 1200, tileSize: 400, snaps: true };
 
 // The edge step on both axes: a scroller 400 px long, pages of 400, 1600 of content.
 const BOX = { lo: 0, hi: 400, scroll: 400, scrollMax: 1200, tileSize: 400, snaps: true };
@@ -558,7 +567,6 @@ test('SURFACES: the plan\'s table with the user\'s answers', () => {
     assert.equal(SURFACES[k].pages, true, k);
     assert.equal(SURFACES[k].dots, true, `${k} (Q2)`);
     assert.equal(SURFACES[k].snap, false, `${k} (item 252: free pages)`);
-    assert.equal(SURFACES[k].flick, false, `${k} (item 252: the browser's pan, no flick)`);
     assert.equal(SURFACES[k].holdMs, 300, k);
   }
   // Item 251, second pass (user, 2026-12-01: "i used to see the entire window name and now i
@@ -570,7 +578,6 @@ test('SURFACES: the plan\'s table with the user\'s answers', () => {
   assert.equal(SURFACES.recents.dots, 'moving', 'Q2: the strip\'s dots only while it moves');
   assert.equal(SURFACES.recents.pages, true);
   assert.equal(SURFACES.recents.tap, 'select-or-arm');
-  assert.equal(SURFACES.recents.flick, false, 'the strip pans natively');
   assert.equal(SURFACES.recents.holdLift, 'keep');
   assert.equal(SURFACES.pinnedGrid.holdLift, 'restore');
   assert.equal(SURFACES.expose.hover, 'region', 'Q4: hover previews in the panel region only');
@@ -578,11 +585,6 @@ test('SURFACES: the plan\'s table with the user\'s answers', () => {
   assert.equal(SURFACES.pinnedBar.headers, false);
   assert.equal(SURFACES.pinnedBar.pages, true, 'the docked bar pages too (phase 4)');
   assert.equal(SURFACES.pinnedBar.dots, true);
-  assert.equal(SURFACES.pinnedBar.flick, false, 'the bar pans natively');
-  // Item 274 (user, 2026-12-03): on the bars a drag pans; only a still hold looks.
-  assert.equal(SURFACES.recents.slideScrubs, false, 'the strip: a drag never previews');
-  assert.equal(SURFACES.pinnedBar.slideScrubs, false, 'the docked bar: a drag never previews');
-  for (const k of ['pinnedGrid', 'lastUsed', 'expose', 'workQueue']) assert.notEqual(SURFACES[k].slideScrubs, false, `${k} keeps the slide-to-look`);
   assert.equal(SURFACES.recents.flow, 'x');
   assert.deepEqual(SURFACES.lastUsed.shape, { size: 6 });
   const s = surfaceSettings('expose', { grid: 2 });
@@ -591,10 +593,10 @@ test('SURFACES: the plan\'s table with the user\'s answers', () => {
   assert.equal(HEADER_H, 28);
 });
 
-test('Gesture edgeAxis: a flick surface (axis \'\') still steps pages at the edge', () => {
-  const g = new Gesture({ axis: '', edgeAxis: 'y', flick: true });
-  g.down(200, 200, 0);
-  assert.equal(g.move(200, 260), true, 'no native pan: the move scrubs at once');
+test('Gesture edgeAxis: a grid that fits (axis \'\') can still step another axis at the edge, after the hold', () => {
+  const g = new Gesture({ axis: '', edgeAxis: 'y' });
+  g.down(200, 200, 0); g.hold();
+  g.move(200, 260);
   assert.deepEqual(g.edge(395, BOX), { kind: 'page', dir: 1, by: 400 });
   assert.equal(new Gesture({ axis: '' }).edgeAxis, '', 'no edgeAxis: the edge axis is the pan axis');
 });
@@ -602,7 +604,7 @@ test('Gesture edgeAxis: a flick surface (axis \'\') still steps pages at the edg
 // ---- a continuous list of rows (the Windows sidebar's settings under item 233 phase 7,
 // 402151c, until item 251's second pass took the sidebar off the grid; the binding keeps
 // the shape) ----------------------------------------------------------------------------
-const ROWS_LIST = { ...SURFACES.fixture, pages: false, dots: false, flow: 'y', shape: 'rows', cols: 2, colMin: 240, dotsBandY: 22, headerH: 24, headers: true, tap: 'select-or-arm', holdLift: 'keep', flick: false, outerPan: 'y', hover: false, clicks: false, keyTarget: 'window', scrubNearest: true };
+const ROWS_LIST = { ...SURFACES.fixture, pages: false, dots: false, flow: 'y', shape: 'rows', cols: 2, colMin: 240, dotsBandY: 22, headerH: 24, headers: true, tap: 'select-or-arm', holdLift: 'keep', outerPan: 'y', hover: false, clicks: false, keyTarget: 'window', scrubNearest: true };
 
 test('pageGrid rows: colMin gives two columns where they fit, at most cols', () => {
   const s = ROWS_LIST;

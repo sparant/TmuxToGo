@@ -4,9 +4,17 @@
 // panels tall and wide). Free pages (item 252) resting part way step to the boundary ahead (never
 // past a part of a page); the sidebar (no pages, item 251) steps nothing. Real CDP touches. BREAK=noscroll stops the scroller. PENDING:
 // tilegrid-pending.js. Run like run.sh does, DRIVER=verify-tilegrid-edge.js.
+//
+// Item 277: the page turn happens IN preview mode, and the look goes on after it with no new hold
+// and no pause. The user (2026-12-03): "once showing previews they should be able to scroll and pan
+// the page to continue to show previews without additional hold" — "Without additional pause time I
+// mean." after-turn-looks-on-first-move: after the zone entry turned the page, the finger (still
+// down, never held again) slides onto a tile of the new page, and that tile is the preview right
+// after the move that reached it (read with no wait).
 const { runSurfaces, report, sleep, centre, HOLD } = require('./tilegrid-surfaces.js');
 
 runSurfaces('edge', async (h, S, ctx) => {
+  const page = h.page;
   let r = await h.readUntil(S, (x) => x.tiles.length >= 6, 5000);
   if (S.flow === 'continuous') {
     // No pages (item 251): a held slide into the end zone of the column's visible box scrolls the
@@ -57,6 +65,29 @@ runSurfaces('edge', async (h, S, ctx) => {
   report(S.id, 'staying-steps-no-more', x.scroll === keep, `scroll ${keep} → ${x.scroll}`);
   const here = { x: ax === 'x' ? Zend : p0.x, y: ax === 'y' ? Zend : p0.y };
   await h.slide(here, along(here, Zmid), 6, 30);
+  {
+    // A tile of the new page near the middle: slide onto it, read the preview on arrival.
+    const r1 = await h.read(S);
+    const mid = along(here, Zmid);
+    const vis = (r1.tiles || []).filter((t) => t.vis && t.id && t.id !== ctx.home);
+    const tgt = vis.map((t) => ({ t, d: Math.hypot(centre(t).x - mid.x, centre(t).y - mid.y) })).sort((u, v) => u.d - v.d)[0]?.t;
+    if (!tgt) report(S.id, 'after-turn-looks-on-first-move', false, 'no tile on the turned page');
+    else {
+      const c = centre(tgt);
+      let got = '', n = 0;
+      for (let i = 1; i <= 4; i++) {
+        const q = { x: mid.x + ((c.x - mid.x) * i) / 4, y: mid.y + ((c.y - mid.y) * i) / 4 };
+        await h.moveTo(q); n = i;
+        if (q.x >= tgt.x + 1 && q.x <= tgt.x + tgt.w - 1 && q.y >= tgt.y + 1 && q.y <= tgt.y + tgt.h - 1) {
+          got = await page.evaluate(() => window.splitManager.hover?._active?.windowId || '');   // at once
+          break;
+        }
+        await sleep(16);
+      }
+      report(S.id, 'after-turn-looks-on-first-move', got === tgt.id, `page ${r1.page}: move ${n} reached ${tgt.id}, preview then ${got || '(none)'}`);
+      await h.slide(c, along(here, Zmid), 4, 30);
+    }
+  }
   await h.slide(along(here, Zmid), along(here, Zend), 6, 30);
   x = await pg();
   report(S.id, 'reentry-steps-again', x.page === 2 && x.aligned, `page ${x.page}, aligned ${x.aligned}`);

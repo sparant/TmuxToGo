@@ -1416,7 +1416,9 @@ class WebtmuxExpose extends LitElement {
       renderHeader: (sec, el) => this._renderHead(sec, el),
       removed: (id) => { this._disposeRec(this._recs.get(id)); this._recs.delete(id); },
       preview: {
-        enter: (id) => this._scrubLook(id),
+        enter: (id, how = {}) => this._scrubLook(id, how),
+        // A press asks for the tile's window capture; nothing shows before the hold (277).
+        prime: (id) => { const rec = this._recByKey(id); if (rec && !rec.entry?.item) this.manager?.hover?.prime?.(rec.windowId); },
         // With the preview's leave grace, as a mouse gets; a view item's preview ends.
         leave: () => { if (this._scrubItem) this._endScrubPreview(); else this.manager?.hover?.leave?.(); },
         cancel: () => this._endScrubPreview(),
@@ -1933,18 +1935,19 @@ class WebtmuxExpose extends LitElement {
     return this._recs.get(key) || null;
   }
 
-  // Preview the tile `key`'s window (or view item).
-  _scrubLook(key) {
+  // Preview the tile `key`'s window (or view item). `immediate`: a scrub's look in preview
+  // mode (after the hold): no enter dwell (item 277).
+  _scrubLook(key, { immediate = false } = {}) {
     const rec = this._recByKey(key);
     const m = this.manager;
     if (!rec || !m) return;
     const entry = rec.entry || {};
     if (entry.item) {
-      m.previewItem?.(entry.item, { source: SOURCE.EXPOSE });
+      m.previewItem?.(entry.item, { source: SOURCE.EXPOSE, immediate });
       this._scrubItem = entry.item;
     } else {
       if (this._scrubItem) { if (m.previewingItem?.(this._scrubItem)) m.endItemPreview?.(); this._scrubItem = null; }
-      m.hover?.enter(rec.windowId, rec.session || '', null, SOURCE.EXPOSE);
+      m.hover?.enter(rec.windowId, rec.session || '', null, SOURCE.EXPOSE, { immediate });
     }
   }
 

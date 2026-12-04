@@ -12,11 +12,14 @@
 // down than across did so on any strip. Before a72e82a the strip's own TapItems ended the
 // press at any move past the slop.
 //
-// The rule (the bars: the recents strip and the docked Pinned bar, slideScrubs false): before
-// the hold, a move past the slop is never a look — along the bar it is the browser's pan,
-// across it (or on a bar that fits) nothing; a hold starts only
+// The rule (274 for the bars; since item 277 the one move rule of every tile-grid surface, no
+// per-surface `slideScrubs`): before the hold, a move past the slop is never a look — along the
+// bar it is the browser's pan, across it (or on a bar that fits) nothing; a hold starts only
 // while the finger has stayed within the slop for the hold time; once moved, no hold for that
-// press; a tap still selects.
+// press; a tap still selects. After the hold (277, user 2026-12-03: "once showing previews they
+// should be able to scroll and pan the page to continue to show previews without additional
+// hold" — "Without additional pause time I mean."): the held finger slid onto the next tab
+// previews it on the first move over it, and the lift ends the look.
 //
 // Real touches through Chrome's input pipeline (CDP Input.dispatchTouchEvent), hosted
 // closed-portrait profile:
@@ -24,19 +27,20 @@
 //      moves of 20 px within ~100 ms, touchend) previews, marks and switches nothing, and
 //      the grid never scrubbed; a drag held still past the hold time before the lift
 //      previews nothing; a slightly diagonal drag (more down than across) previews nothing;
-//      a still press of the hold time previews that tab; a tap on a tab switches.
+//      a still press of the hold time previews that tab; held, a slide onto the next tab
+//      previews it on the first move over it, and the lift ends it (277); a tap on a tab switches.
 //   A is 700 px wide (the tabs share the strip: one page); B is 390 px wide, cap 3 (two pages);
 //   C. cap 8, eight windows (the strip pans: several pages): the same quick drag scrolls the
 //      strip and previews nothing; a drag then a still wait previews nothing; a still press
 //      of the hold time previews that tab.
 //   D. the docked Pinned bar with two tiles (one page): a slide across them previews nothing,
-//      a still press of the hold time previews the tile.
+//      a still press of the hold time previews the tile, and held, the slide onto the other
+//      tile previews it on the first move over it (277).
 // Bisected (git-archive copies, this driver): passes its drag checks on a72e82a^ (the strip on
 // TapItems: any move ended the press) and fails them from a72e82a (233 phase 8, the strip on
 // the tile grid) on, unchanged by 250 (73916e3) and 259 (b3d6f1c).
-// BREAK=1 serves tile-grid.js with Gesture's pre-274 move rule (a move across the axis, or
-// on a grid whose pan axis is '', becomes a scrub): the A drag checks, every "more down than
-// across" check and D's slide check must FAIL.
+// BREAK=1 serves tile-grid.js with a move before the hold turned into a scrub (the pre-274 /
+// pre-277 slide-to-look): the drag checks and D's slide check must FAIL.
 // Run exactly like run.sh does, with DRIVER=verify-recents-drag.js.
 const { chromium } = require('playwright');
 const { execFileSync } = require('child_process');
@@ -105,6 +109,17 @@ const tabPt = (page, i) => page.evaluate((i) => {
   return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), id: tb.recent[i]?.id || '' };
 }, i);
 
+// Tab `id`'s box (as drawn now; the strip is not scrolled to it).
+const tabRect = (page, id) => page.evaluate((id) => {
+  const tb = window.splitManager.toolbar, rr = tb.shadowRoot;
+  const els = [...rr.querySelectorAll('.tabs .rtab:not(.spare) .tab')];
+  const i = tb.recent.findIndex((w) => w.id === id);
+  const el = els[i];
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  return { l: r.left, r: r.right, cx: Math.round(r.left + r.width / 2), cy: Math.round(r.top + r.height / 2) };
+}, id);
+
 async function until(page, ok, ms = 2000) {
   const t0 = Date.now();
   let s;
@@ -150,9 +165,9 @@ async function part(browser, label, n, viewport, onePage) {
     await ctx.route('**/js/tile-grid.js', async (route) => {
       const res = await route.fetch();
       let body = await res.text();
-      const a = 'if (!this.slideScrubs) { this.state = \'panning\'; return false; }';
+      const a = "this.state = 'panning'; // THE MOVE RULE (item 277)";
       if (!body.includes(a)) console.log('BREAK: replacement did not apply');
-      body = body.replace(a, '');
+      body = body.replace(a, "this.state = 'scrubbing'; // BREAK");
       await route.fulfill({ response: res, body });
     });
   }
@@ -224,6 +239,36 @@ async function part(browser, label, n, viewport, onePage) {
   await reset(page);
   await sleep(300);
 
+  // 4b. Held, then slid onto the neighbouring tab: its preview on the first move over it (277).
+  {
+    const ti = others.indexOf(t);
+    const n2 = others[ti - 1] || others[ti + 1];
+    await reset(page);
+    const r2 = n2 ? await tabRect(page, n2.id) : null;
+    const r1 = await tabRect(page, t.id);
+    if (!n2 || !r1 || !r2) check(`${label}: held, a slide onto the next tab previews it on the first move over it`, false, 'no neighbouring tab');
+    else {
+      const from = { x: r1.cx, y: r1.cy }, to = { x: r2.cx, y: r2.cy };
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] });
+      const h0 = await until(page, (x) => x.hover === t.id && !!x.tapKey, PAST_HOLD_MS + 800);
+      let got = '', moves = 0;
+      for (let i = 1; i <= 12; i++) {
+        const p = { x: Math.round(from.x + ((to.x - from.x) * i) / 12), y: from.y };
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [p] });
+        moves = i;
+        if (p.x > r2.l + 1 && p.x < r2.r - 1) { got = (await look(page)).hover; break; }   // read at once: no wait
+        await sleep(16);
+      }
+      check(`${label}: held, a slide onto the next tab previews it on the first move over it (277)`, h0.ms >= 0 && got === n2.id,
+        `hold ${h0.ms} ms on ${t.id}; move ${moves} reached ${n2.id}: hover then ${got || '(none)'}`);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      const end = await until(page, (x) => idle(x), 1500);
+      check(`${label}: …and the lift ends the look, switching nothing`, end.ms >= 0 && end.s.cur === home, JSON.stringify(end.s));
+    }
+    await reset(page);
+    await sleep(300);
+  }
+
   // 5. A tap switches.
   const t2 = (await tabPt(page, s.n > 1 ? 1 : 0));
   await press(cdp, t2, 60);
@@ -234,7 +279,7 @@ async function part(browser, label, n, viewport, onePage) {
   await ctx.close();
 }
 
-// D. The docked Pinned bar that fits (two tiles, one page; the same Gesture, slideScrubs false):
+// D. The docked Pinned bar that fits (two tiles, one page; the same Gesture and move rule):
 // a quick slide from one tile across the next looks at nothing while the finger is down; a still
 // press of the hold time previews the tile.
 async function pinnedPart(browser) {
@@ -243,7 +288,7 @@ async function pinnedPart(browser) {
   if (BREAK) {
     await ctx.route('**/js/tile-grid.js', async (route) => {
       const res = await route.fetch();
-      const body = (await res.text()).replace('if (!this.slideScrubs) { this.state = \'panning\'; return false; }', '');
+      const body = (await res.text()).replace("this.state = 'panning'; // THE MOVE RULE (item 277)", "this.state = 'scrubbing'; // BREAK");
       await route.fulfill({ response: res, body });
     });
   }
@@ -290,6 +335,23 @@ async function pinnedPart(browser) {
     while (Date.now() - t0 < PAST_HOLD_MS + 800 && (s = await pl()).previewing !== ids[0]) await sleep(15);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     check(`${label}: a still press of the hold time previews the tile`, s.previewing === ids[0], JSON.stringify(s));
+    // Held, then slid onto the other tile: previewed on the first move over it (277).
+    await sleep(800);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [a] });
+    const t1 = Date.now();
+    while (Date.now() - t1 < PAST_HOLD_MS + 800 && (s = await pl()).previewing !== ids[0]) await sleep(15);
+    const rb = await page.evaluate((id) => { const r = window.splitManager.pip.shadowRoot.querySelector(`.ptile[data-window="${id}"]`).getBoundingClientRect(); return { l: r.left, r: r.right }; }, ids[1]);
+    let got = '', moves = 0;
+    for (let i = 1; i <= 12; i++) {
+      const x = Math.round(a.x + ((b.x - a.x) * i) / 12);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: a.y }] });
+      moves = i;
+      if (x > rb.l + 1 && x < rb.r - 1) { got = (await pl()).previewing; break; }
+      await sleep(16);
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    check(`${label}: held, a slide onto the other tile previews it on the first move over it (277)`, s.previewing === ids[0] && got === ids[1],
+      `held ${s.previewing}; move ${moves}: preview then ${got || '(none)'}`);
   }
   check(`${label}: no page errors`, errors.length === 0, errors.slice(0, 2).join(' | '));
   await ctx.close();

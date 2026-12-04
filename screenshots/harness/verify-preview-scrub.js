@@ -11,8 +11,17 @@
 //             sideways, so the scrub there starts with a hold, and a sideways slide
 //             after the hold must scrub, not scroll).
 //
+// ITEM 277: on every one of them the scrub starts with a hold. Until 277 the Pinned grid in the
+// panel region (book, laptop) was REQUIRED to slide-to-look with no hold (233); the user
+// (2026-12-03), asked whether the panels should also wait for a hold: "Yes. They might be just
+// scrolling the panel around. There should be a pause before beginning to show previews on a tap
+// hold. But once showing previews they should be able to scroll and pan the page to continue to
+// show previews without additional hold." — "Without additional pause time I mean."
+//
 // On each:
-//   1. finger down on A, slide to B, then to C: the focused terminal region previews
+//   0. finger down on A and slid straight to B (no hold), then held still past the hold
+//      time: nothing previews, no scrub starts, the lift selects nothing (277);
+//   1. finger down on A, HELD, then slid to B, then to C: the focused terminal region previews
 //      B, then C (held, marked .previewing, the tile under the finger ringed) — and
 //      tmux never switched (a preview is a capture painted in place);
 //   2. lifting over C only ends the look (the user's rule, LIFT_SELECTS false): the
@@ -167,7 +176,7 @@ async function setup(page, inRegion) {
   return r;
 }
 
-async function scenario(page, ctx, label, { hold = false } = {}) {
+async function scenario(page, ctx, label, { hold = true } = {}) {
   const cdp = await ctx.newCDPSession(page);
   await instrument(page);
   const { home, ids } = await setup(page, label !== 'bar');
@@ -182,6 +191,33 @@ async function scenario(page, ctx, label, { hold = false } = {}) {
     const r = window.splitManager.focusedUnit.terminalEl.getBoundingClientRect();
     return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + Math.min(r.height / 2, 120)) };
   });
+
+  // ---- 0. a slide with no hold (277): no look, no scrub, nothing chosen ----
+  // "There should be a pause before beginning to show previews on a tap hold." (user, 2026-12-03)
+  {
+    const pre = await look(page);
+    const seen = [];
+    await down(cdp, pa);
+    await sleep(40);
+    for (let i = 1; i <= 8; i++) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: Math.round(pa.x + (pb.x - pa.x) * i / 8), y: Math.round(pa.y + (pb.y - pa.y) * i / 8) }] });
+      seen.push((await look(page)).previewing);
+      await sleep(16);
+    }
+    await sleep(700);
+    s = await look(page);
+    seen.push(s.previewing);
+    await up(cdp);
+    await sleep(900);
+    const after = await look(page);
+    check(`${label}: a slide from A to B with no hold previews nothing, while moving or held after (277)`, seen.every((v) => !v) && after.ringed.length === 0,
+      JSON.stringify({ seen: seen.filter(Boolean), ringed: after.ringed }));
+    check(`${label}: …no scrub started and nothing chosen`, after.starts === pre.starts && after.commits.length === pre.commits.length && after.win === home,
+      JSON.stringify({ starts: [pre.starts, after.starts], commits: after.commits, win: after.win, home }));
+    // The bar's slide panned it: back to where step 1 expects it.
+    await page.evaluate(() => { const h = window.splitManager.pip.shadowRoot.querySelector('.bar .tg-scroller'); if (h) { h.scrollLeft = 0; h.scrollTop = 0; } });
+    await sleep(600);
+  }
 
   // ---- 1. scrub A → B → C ----
   const tmux0 = tmuxWin();
@@ -288,9 +324,9 @@ async function barPart(browser, errors) {
   // At this width the floating sidebar would cover the bar's right-hand tiles.
   await page.evaluate(() => { window.splitManager.sidebar.collapsed = true; });
   await sleep(500);
-  // Hold first: the bar's tiles overflow sideways (touch-action pan-x), so a sideways
-  // slide is a scroll until a hold has made the touch a scrub.
-  await scenario(page, ctx, 'bar', { hold: true });
+  // Hold first (every surface since 277): a slide is a scroll until a hold has made the
+  // touch a scrub.
+  await scenario(page, ctx, 'bar');
   await ctx.close();
 }
 
