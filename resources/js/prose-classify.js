@@ -1,4 +1,6 @@
-// Prose font (item 278, plan-prose-font.md in webtmux-ios): which characters of a terminal
+// Prose font (item 278). The standing design is DESIGN-prose-font.md in webtmux-ios (the rules
+// below, the cases they cover, the known limits); change it with any behaviour change here.
+// History: plan-prose-font.md there. This file: which characters of a terminal
 // screen are drawn in a proportional font, and where each run of text sits. Pure: no DOM, no
 // xterm, so test/prose-classify.test.mjs runs it under node. The drawing is prose-layer.js.
 //
