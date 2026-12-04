@@ -51,7 +51,7 @@ import { currentLauncher } from './launcher-boot.js';
 import { HoverPreview } from './hover-preview.js';
 import { WorkAlerts, AlertsPersistence, hiddenAlerts, alertOf } from './work-alerts.js';
 import {
-  clampRecentsMax, RECENTS_MIN, RECENTS_MAX, RecentsPersistence,
+  clampRecentsMax, recentsPrefs, RECENTS_MIN, RECENTS_MAX, RecentsPersistence,
   visibleRecents, offStripRecents, admitRecent, stripPans, stripCap, trimRecentsHistory, reorderVisibleRecents,
   RECENT_DRAG_TYPE, parseRecentDrag, carriesRecentDrag, mergePageLocal,
 } from './recents-strip.js';
@@ -266,7 +266,7 @@ export class SplitManager {
     // How many tabs the strip may draw. A shared pref (toolbar.recentMax) rather than
     // a constant — see recents-strip.js. Read BEFORE addUnit(): that path can already
     // reach noteAccess, which places entries against this cap.
-    this.recentsMax = clampRecentsMax(stateStore.section('toolbar').recentMax);
+    this.recentsMax = RECENTS_MAX;   // set from the profile below, once stripPans is known
     // …and how many there is ROOM to draw, measured by the toolbar against its own
     // width (setRecentsFit). Deliberately NOT shared: the pref is a property of the
     // workspace and belongs in the blob every client reads, but this is a property of
@@ -280,6 +280,10 @@ export class SplitManager {
     // screen.
     this.hosted = !!findHandler(globalThis);
     this.stripPans = stripPans({ hosted: this.hosted, touchOnly: isTouchOnly() });
+    // Tabs kept and (panning strip only) tabs per page, from this view profile's blob.
+    const rp = recentsPrefs(stateStore.section('toolbar'), this.stripPans);
+    this.recentsMax = rp.kept;
+    this.recentsPerPage = rp.perPage;
     // Must exist before addUnit() below: that path reaches _refreshToolbar (and so
     // _persistRecents) while the strip is still empty and unrestored. Bounded by the
     // history ceiling, not the tab cap: the queue is stored too, or a reload would
@@ -3768,7 +3772,7 @@ export class SplitManager {
   // A strip that pans (touch) draws the whole cap and lets the row scroll instead
   // (recents-strip.js stripCap).
   recentsCap() {
-    return stripCap({ max: this.recentsMax, fit: this.recentsFit, pans: this.stripPans });
+    return stripCap({ max: this.recentsMax, fit: this.recentsFit, pans: this.stripPans, perPage: this.recentsPerPage });
   }
 
   // Shared argument bundle for the placement helpers: what is suppressed, how many
@@ -3787,10 +3791,11 @@ export class SplitManager {
   // queue, and either is undone by moving the number back. A size control that
   // silently deleted the tabs it no longer had room for would make "let me try 3"
   // an irreversible decision.
-  setRecentsMax(max) {
-    const next = clampRecentsMax(max);
-    if (next === this.recentsMax) return;
-    this.recentsMax = next;
+  setRecentsMax(raw, perPageRaw) {
+    const rp = recentsPrefs({ recentMax: raw, recentPerPage: perPageRaw }, this.stripPans);
+    if (rp.kept === this.recentsMax && rp.perPage === this.recentsPerPage) return;
+    this.recentsMax = rp.kept;
+    this.recentsPerPage = rp.perPage;
     this._refreshToolbar();
   }
 
@@ -3919,7 +3924,7 @@ export class SplitManager {
       // The cap first, and on LOCAL writes too: the "Recent ▾" menu patches the blob
       // and this is what turns that into an actual resize. setRecentsMax is a no-op
       // when the value hasn't moved, which is every other write to the blob.
-      this.setRecentsMax(stateStore.section('toolbar').recentMax);
+      this.setRecentsMax(stateStore.section('toolbar').recentMax, stateStore.section('toolbar').recentPerPage);
       if (!fromRemote) return;
       const next = this._recents.adopt();
       if (!next) return;                // echo of our own write, or another section

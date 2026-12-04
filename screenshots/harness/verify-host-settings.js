@@ -1012,9 +1012,9 @@ async function toolbarDeskPart(browser, errors) {
     await until(async () => !(await lastSettings(page))?.entries?.some((e) => e.id === 'tools.pinnedBar'), 3000);
   }
   const snap = await lastSettings(page);
-  check(`${label}: the toolbar group: recentMax (range), two label toggles, the build chip, the save directory`,
+  check(`${label}: the toolbar group: tabs per page and tabs kept (ranges), two label toggles, the build chip, the save directory`,
     JSON.stringify(snap?.entries?.filter((e) => e.group === 'toolbar').map((e) => [e.id, e.kind, e.scope])) === JSON.stringify([
-      ['toolbar.recentMax', 'range', 'shared'], ['toolbar.recentShowSession', 'toggle', 'shared'], ['toolbar.recentTrimName', 'toggle', 'shared'],
+      ['toolbar.recentPerPage', 'range', 'shared'], ['toolbar.recentMax', 'range', 'shared'], ['toolbar.recentShowSession', 'toggle', 'shared'], ['toolbar.recentTrimName', 'toggle', 'shared'],
       ['toolbar.showBuild', 'toggle', 'shared'], ['toolbar.saveDir', 'text', 'shared']]), JSON.stringify(snap?.entries?.filter((e) => e.group === 'toolbar')));
   const tools = snap?.entries?.filter((e) => e.group === 'tools') || [];
   check(`${label}: the tools group: ten actions in the tray's order, each labelled; split has its options`,
@@ -1027,6 +1027,8 @@ async function toolbarDeskPart(browser, errors) {
   await pushedValue(page, 'toolbar.recentMax', 6);
   await sleep(500);
   const many = await tbView(page);
+  // Item 294: a panning strip keeps no fewer tabs than a page holds, so two kept is two per page first.
+  await cmd(page, 'setSetting', { id: 'toolbar.recentPerPage', value: 2 });
   const okMax = await cmd(page, 'setSetting', { id: 'toolbar.recentMax', value: 2 });
   const pushedMax = await pushedValue(page, 'toolbar.recentMax', 2);
   await sleep(600);
@@ -1034,6 +1036,7 @@ async function toolbarDeskPart(browser, errors) {
   check(`${label}: setSetting('toolbar.recentMax', 2) answers true, is pushed, and the strip keeps two tabs (had ${many.tabs.length})`,
     okMax === true && !!pushedMax && many.tabs.length >= 3 && two.tabs.length === 2 && two.recentMax === 2, JSON.stringify({ many: many.tabs, two: two.tabs }));
   await cmd(page, 'setSetting', { id: 'toolbar.recentMax', value: 6 });
+  await cmd(page, 'setSetting', { id: 'toolbar.recentPerPage', value: 3 });
   await sleep(500);
 
   // The label toggles change the tabs' text.

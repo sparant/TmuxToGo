@@ -558,6 +558,8 @@ export const ROW_H = 44;
 //                        items share the WHOLE width, never a page's worth of empty
 //                        cells (item 250); `tailW`: the last item is a control that
 //                        is that wide (the strip's "⋯"), returned as `lastW`);
+//   perPage              'tabs': exactly this many tabs per page, sharing its width (instead of
+//                        as many of tabMin px as fit; item 294);
 //   grid                 2 | 3 for 'adaptive' (Exposé's density setting);
 //   dots                 true (default) when the surface pages: the strip comes off the
 //                        height (x flow, dots under) or the width (y flow, dots beside);
@@ -605,7 +607,23 @@ export function pageGrid(settings = {}, box = {}) {
     if (axis === 'x') {
       rows = 1;
       tileH = Math.max(0, Math.floor(innerH));
-      if (shape === 'tabs' && settings.tabMin > 0) {
+      if (shape === 'tabs' && settings.perPage > 0) {
+        // `perPage` (item 294): exactly that many tabs on a page, sharing its width. When
+        // every tab fits on the one page the drawn ones share it all (item 250), the tail
+        // keeping its own width.
+        const per = Math.max(1, Math.floor(settings.perPage));
+        const count = Math.max(0, settings.count | 0);
+        const tailW = count > 0 && settings.tailW > 0 ? settings.tailW : 0;
+        const tabs = count - (tailW ? 1 : 0);
+        if (tabs > 0 && tabs <= per) {
+          cols = count;
+          tileW = Math.max(0, Math.floor((innerW - (tailW ? tailW + gap : 0) - (tabs - 1) * gap) / tabs));
+          lastW = tailW;
+        } else {
+          cols = per;
+          tileW = Math.max(0, Math.floor((innerW - (cols - 1) * gap) / cols));
+        }
+      } else if (shape === 'tabs' && settings.tabMin > 0) {
         // `tabMin`: as many tabs of at least tabMin px as fit, sharing the page's width.
         cols = Math.max(1, Math.floor((innerW + gap) / (settings.tabMin + gap)));
         tileW = Math.max(0, Math.floor((innerW - (cols - 1) * gap) / cols));

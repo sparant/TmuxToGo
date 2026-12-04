@@ -104,3 +104,28 @@ test("the toolbar's options write only through the registry (one code path)", ()
   for (const id of ['toolbar.recentMax', 'toolbar.showBuild', 'toolbar.saveDir']) assert.ok(src.includes(`settings.set('${id}'`), id);
   assert.ok(src.includes("'toolbar.recentShowSession' : 'toolbar.recentTrimName'"));
 });
+
+// ---- item 294: tabs per page (a panning strip only) and tabs kept --------------------
+test('tabs per page is there only on a panning strip; tabs kept follows it', () => {
+  const fitted = make();
+  assert.equal(fitted.s.present('toolbar.recentPerPage'), false);
+  assert.equal(fitted.s.set('toolbar.recentPerPage', 4), false);
+  assert.equal(fitted.s.snapshot().entries.find((x) => x.id === 'toolbar.recentMax').value, 5);
+  const stateStore = fakeStore();
+  const commonStore = fakeStore();
+  const s = createSettings({ groups: [toolbarGroup], deps: { stateStore, commonStore, manager: { stripPans: true } } });
+  const ent = (id) => s.snapshot().entries.find((x) => x.id === id);
+  assert.deepEqual([ent('toolbar.recentPerPage').value, ent('toolbar.recentMax').value], [3, 9]);
+  assert.deepEqual([ent('toolbar.recentPerPage').min, ent('toolbar.recentPerPage').max], [1, 8]);
+  assert.deepEqual([ent('toolbar.recentMax').min, ent('toolbar.recentMax').max], [3, 20]);
+  assert.equal(s.set('toolbar.recentMax', 2), false, 'fewer kept than a page is refused');
+  assert.equal(s.set('toolbar.recentPerPage', 8), true);
+  assert.equal(ent('toolbar.recentMax').value, 9);
+  assert.equal(s.set('toolbar.recentMax', 8), true);
+  assert.equal(s.set('toolbar.recentPerPage', 8), true);
+  assert.equal(s.set('toolbar.recentPerPage', 9), false);
+  // Per page above a stored kept lifts kept.
+  stateStore.state.toolbar = { recentMax: 4, recentPerPage: 2 };
+  assert.equal(s.set('toolbar.recentPerPage', 6), true);
+  assert.deepEqual(stateStore.state.toolbar, { recentMax: 6, recentPerPage: 6 });
+});

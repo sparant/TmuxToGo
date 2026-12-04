@@ -672,3 +672,22 @@ test('pageGrid tabs (item 250): fewer items than fit share the whole strip; the 
   assert.equal(solo.cols, 1);
   assert.equal(solo.tileW, 44);
 });
+
+test('pageGrid tabs (item 294): perPage tabs on every page, however wide the strip', () => {
+  const s = { ...surfaceSettings('recents'), perPage: 3 };
+  for (const width of [366, 684]) {
+    const g = pageGrid({ ...s, count: 10 }, { width, height: 40 });   // 9 tabs + "⋯"
+    assert.equal(g.cols, 3, `${width}px: three per page`);
+    assert.equal(g.tileW, Math.floor((width - 8 - 2 * 4) / 3));
+    const pages = paginate(flatSections(['1', '2', '3', '4', '5', '6', '7', '8', '9', 'more']), g);
+    assert.equal(pages.length, 4, 'three pages of tabs, then the "⋯"');
+    assert.deepEqual(pages.map((p) => p.items.length), [3, 3, 3, 1]);
+  }
+  // Not set: the old tabMin rule (as many as fit).
+  assert.equal(pageGrid({ ...surfaceSettings('recents'), count: 10 }, { width: 684, height: 40 }).cols, 6);
+  // Fewer tabs than a page share the strip (item 250).
+  const two = pageGrid({ ...s, count: 3 }, { width: 366, height: 40 });
+  assert.equal(two.cols, 3);
+  assert.equal(two.lastW, 44);
+  assert.equal(two.tileW, Math.floor((366 - 8 - 44 - 4 - 4) / 2));
+});

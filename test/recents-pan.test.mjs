@@ -94,3 +94,50 @@ test('planRestoreLanding with bootVisit: navigating away still passes the boot w
   assert.equal(p.markSeen, '@1');
   assert.deepEqual(p.nav, { id: '@2', session: 's', hop: false });
 });
+
+// ---- item 294: tabs per page and tabs kept -------------------------------------------
+import {
+  clampPerPage, clampKept, recentsPrefs, PER_PAGE_DEFAULT, PER_PAGE_MAX, KEPT_DEFAULT_PANNING, RECENTS_HISTORY_MAX,
+} from '../resources/js/recents-strip.js';
+
+test('a panning strip keeps more tabs than a page holds: per page 3, kept 9', () => {
+  assert.deepEqual(recentsPrefs({}, true), { perPage: 3, kept: 9 });
+  assert.equal(stripCap({ pans: true, max: 9, perPage: 3 }), 9);
+  let list = [];
+  const seq = new Map();
+  const cap = stripCap({ max: 9, perPage: 3, pans: true });
+  for (let i = 1; i <= 12; i++) {
+    seq.set(`@${i}`, i);
+    list = admitRecent(list, { id: `@${i}`, session: 's' }, { max: cap, recency: (e) => seq.get(e.id) ?? 0 });
+  }
+  assert.equal(visibleRecents(list, null, cap).length, 9, 'nine tabs to pan through, not three');
+  assert.ok(list.length <= RECENTS_HISTORY_MAX && cap < RECENTS_HISTORY_MAX, 'never the whole history');
+});
+
+test('clamps: per page 1-8, kept per page-20, never below a page', () => {
+  assert.equal(clampPerPage(0), 1);
+  assert.equal(clampPerPage(99), PER_PAGE_MAX);
+  assert.equal(clampPerPage('junk'), PER_PAGE_DEFAULT);
+  assert.equal(clampPerPage(null), PER_PAGE_DEFAULT);
+  assert.equal(clampKept(2, 5), 5, 'kept is at least a page');
+  assert.equal(clampKept(99, 3), 20);
+  assert.equal(clampKept(undefined, 3), KEPT_DEFAULT_PANNING);
+  assert.equal(clampKept(undefined, 8), KEPT_DEFAULT_PANNING);
+  assert.equal(clampKept('', 3), KEPT_DEFAULT_PANNING);
+  assert.deepEqual(recentsPrefs({ recentPerPage: 8, recentMax: 4 }, true), { perPage: 8, kept: 8 });
+  assert.deepEqual(recentsPrefs({ recentPerPage: 99, recentMax: 99 }, true), { perPage: 8, kept: 20 });
+});
+
+test('a fitted (desktop) strip has the single kept count and ignores per page', () => {
+  assert.deepEqual(recentsPrefs({}, false), { perPage: 0, kept: MAX_RECENTS });
+  assert.deepEqual(recentsPrefs({ recentMax: 7, recentPerPage: 2 }, false), { perPage: 0, kept: 7 });
+  assert.equal(stripCap({ max: 7, fit: 20, perPage: 2 }), 7);
+  assert.equal(stripCap({ max: 7, fit: 4, perPage: 2 }), 4);
+});
+
+test('migration: a stored recentMax is the phone\'s tabs kept; per page defaults to 3 (or the count when fewer)', () => {
+  assert.deepEqual(recentsPrefs({ recentMax: 12 }, true), { perPage: 3, kept: 12 });
+  assert.deepEqual(recentsPrefs({ recentMax: 5 }, true), { perPage: 3, kept: 5 });
+  assert.deepEqual(recentsPrefs({ recentMax: 2 }, true), { perPage: 2, kept: 2 }, 'an old 2 still draws two tabs');
+  assert.deepEqual(recentsPrefs({ recentMax: '6' }, true), { perPage: 3, kept: 6 });
+});

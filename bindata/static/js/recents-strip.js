@@ -155,11 +155,63 @@ export function stripPans({ hosted = false, touchOnly = false } = {}) {
   return !!hosted || !!touchOnly;
 }
 
+// ---- tabs per page and tabs kept (item 294) ----------------------------------------
+//
+// One number did two jobs on a panning strip: how many tabs are on screen at once and
+// how many are kept to pan through. Set to 3 it showed 3 tabs and nothing to pan to.
+// A panning strip now has two settings:
+//   tabs per page  how many tabs are on screen at once (they share the strip's width);
+//   tabs kept      how far the pan goes: per page … RECENTS_MAX, never the whole
+//                  history (RECENTS_HISTORY_MAX).
+// `toolbar.recentMax` stays the stored field of "tabs kept", so a profile that had one
+// keeps it; `toolbar.recentPerPage` is new. Both live in the view profile's blob
+// (@wt_state_<key>), so a phone's values are not the desktop's. A fitted strip (desktop)
+// has the single "tabs kept" (its default is MAX_RECENTS) and ignores per page.
+export const PER_PAGE_DEFAULT = 3;
+export const PER_PAGE_MIN = 1;
+export const PER_PAGE_MAX = 8;
+export const KEPT_DEFAULT_PANNING = 9;
+
+const numberOf = (raw) => (typeof raw === 'number' ? raw
+  : (typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : NaN));
+
+// Tabs per page: a number in PER_PAGE_MIN…PER_PAGE_MAX; anything else is "no preference".
+export function clampPerPage(raw, fallback = PER_PAGE_DEFAULT) {
+  const n = numberOf(raw);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(PER_PAGE_MAX, Math.max(PER_PAGE_MIN, Math.floor(n)));
+}
+
+// Tabs kept on a strip that pans: per page … RECENTS_MAX; unset is KEPT_DEFAULT_PANNING.
+export function clampKept(raw, perPage = PER_PAGE_DEFAULT) {
+  const n = numberOf(raw);
+  const floor = Math.max(RECENTS_MIN, Math.min(RECENTS_MAX, Math.floor(perPage)));
+  if (!Number.isFinite(n)) return Math.max(floor, KEPT_DEFAULT_PANNING);
+  return Math.min(RECENTS_MAX, Math.max(floor, Math.floor(n)));
+}
+
+// The two numbers a strip uses, from the profile's `toolbar` section. `perPage` is 0 on
+// a fitted strip (it has no pages). A profile with a stored recentMax and no per-page
+// value keeps that recentMax as its tabs kept (migration), with a per page of 3 — or of
+// the kept count when that is fewer, so an old "2" still draws two tabs.
+export function recentsPrefs(section, pans = false) {
+  const t = section && typeof section === 'object' ? section : {};
+  if (!pans) return { perPage: 0, kept: clampRecentsMax(t.recentMax) };
+  const storedKept = numberOf(t.recentMax);
+  let perPage = clampPerPage(t.recentPerPage, 0);
+  if (!perPage) {
+    perPage = PER_PAGE_DEFAULT;
+    if (Number.isFinite(storedKept)) perPage = Math.min(perPage, clampRecentsMax(storedKept));
+  }
+  return { perPage, kept: clampKept(t.recentMax, perPage) };
+}
+
 // How many tabs the strip draws: the user's cap, and — only when the strip does not
-// pan — no more than fit. Floored at RECENTS_MIN like both inputs.
-export function stripCap({ max = MAX_RECENTS, fit = RECENTS_MAX, pans = false } = {}) {
+// pan — no more than fit. Floored at RECENTS_MIN like both inputs. On a panning strip
+// the cap is tabs kept (with its per-page floor).
+export function stripCap({ max, fit = RECENTS_MAX, pans = false, perPage = PER_PAGE_DEFAULT } = {}) {
+  if (pans) return clampKept(max, clampPerPage(perPage));
   const m = clampRecentsMax(max);
-  if (pans) return m;
   const f = Number.isFinite(fit) ? Math.floor(fit) : RECENTS_MAX;
   return Math.max(RECENTS_MIN, Math.min(m, f));
 }

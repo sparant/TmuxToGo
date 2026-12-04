@@ -92,7 +92,7 @@ import {
   loadTheme, loadWeight, loadSpacing,
 } from '../term-theme.js';
 import {
-  clampRecentsMax, fitTabCount, stripEdges, RECENTS_MIN, RECENTS_MAX,
+  clampRecentsMax, fitTabCount, stripEdges, RECENTS_MIN, RECENTS_MAX, recentsPrefs, clampKept, clampPerPage, PER_PAGE_MIN, PER_PAGE_MAX,
   RECENT_DRAG_TYPE, recentDragPayload, parseRecentDrag,
   stripTrack,
 } from '../recents-strip.js';
@@ -437,6 +437,8 @@ class WebtmuxToolbar extends LitElement {
     // How many tabs the strip holds. Mirrors the shared toolbar.recentMax pref; the
     // SplitManager is what actually enforces it (see setRecentsMax).
     recentMax: { type: Number },
+    // Tabs on screen at once on a panning strip (0 on a fitted one): toolbar.recentPerPage.
+    recentPerPage: { type: Number },
     // How many recent windows are currently standing down because the preview is
     // showing them (see recents-strip.js). Not tabs — these draw nothing. It is here
     // so the "Recent ▾" menu survives previewing every recent window at once, and so
@@ -2117,7 +2119,9 @@ class WebtmuxToolbar extends LitElement {
     const prefs = labelPrefs(t);
     this.showSession = prefs.showSession;
     this.trimName = prefs.trimName;
-    this.recentMax = clampRecentsMax(t.recentMax);
+    const prefs = recentsPrefs(t, this.stripPans);
+    this.recentMax = prefs.kept;
+    this.recentPerPage = prefs.perPage;
   }
 
   // Resize the strip. Only the shared pref is written here — the SplitManager holds
@@ -2127,9 +2131,15 @@ class WebtmuxToolbar extends LitElement {
   // Through the settings registry (settings/toolbar.js), the one writer a host's
   // setSetting uses too; the store subscription brings the values back here.
   _setRecentsMax(n) {
-    const next = clampRecentsMax(n);
+    const next = this.stripPans ? clampKept(n, this.recentPerPage) : clampRecentsMax(n);
     if (next === this.recentMax) return;
     settings.set('toolbar.recentMax', next);
+  }
+
+  _setRecentsPerPage(n) {
+    const next = clampPerPage(n);
+    if (next === this.recentPerPage) return;
+    settings.set('toolbar.recentPerPage', next);
   }
 
   _setLabelPref(key, value) {
@@ -3137,6 +3147,8 @@ class WebtmuxToolbar extends LitElement {
   }
 
   willUpdate(changed) {
+    // The strip's kind (pans or fits) decides which of the two numbers it reads (item 294).
+    if (changed.has('stripPans')) this._applyLabelPrefs();
     // Dismissing the field lasts until copy mode is LEFT: the next time the
     // pane is scrolled up, there is a scrollback on screen again and the field
     // comes back with it.
@@ -3849,6 +3861,7 @@ class WebtmuxToolbar extends LitElement {
       this._grid = new TileGridView(host, STRIP_GRID, this._stripAdapter());
       this._grid.scroller.addEventListener('scroll', () => { this._stripEdges(); this._retipSoon(); }, { passive: true });
     }
+    if (this._grid) this._grid.settings.perPage = this.recentPerPage > 0 ? this.recentPerPage : 0;
     this._grid?.layout();
     const tabs = this.stripPans ? null : this.renderRoot?.querySelector('.tabs');
     if (tabs) this._taps.attach(tabs);
@@ -4216,12 +4229,28 @@ class WebtmuxToolbar extends LitElement {
       <div class="label-backdrop" @click=${() => { this.labelMenuOpen = false; }}></div>
       <div class="label-menu" @click=${(e) => e.stopPropagation()}>
         <div class="mtitle">Recent tabs</div>
+        ${this._hostsGroup('toolbar') || !this.stripPans ? '' : html`<div class="msize">
+          <span class="mlabel">Tabs per page</span>
+          <button
+            class="mstep"
+            aria-label="Show fewer tabs per page"
+            ?disabled=${this.recentPerPage <= PER_PAGE_MIN}
+            @click=${() => this._setRecentsPerPage(this.recentPerPage - 1)}
+          >−</button>
+          <span class="mnum">${this.recentPerPage}</span>
+          <button
+            class="mstep"
+            aria-label="Show more tabs per page"
+            ?disabled=${this.recentPerPage >= PER_PAGE_MAX}
+            @click=${() => this._setRecentsPerPage(this.recentPerPage + 1)}
+          >+</button>
+        </div>`}
         ${this._hostsGroup('toolbar') ? '' : html`<div class="msize">
           <span class="mlabel">Tabs kept</span>
           <button
             class="mstep"
             aria-label="Keep fewer recent tabs"
-            ?disabled=${this.recentMax <= RECENTS_MIN}
+            ?disabled=${this.recentMax <= (this.stripPans ? this.recentPerPage : RECENTS_MIN)}
             @click=${() => this._setRecentsMax(this.recentMax - 1)}
           >−</button>
           <span class="mnum">${this.recentMax}</span>
