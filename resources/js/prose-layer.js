@@ -8,9 +8,10 @@
 // draws the row's characters (bold, italic, underline from xterm's buffer) in the colours
 // xterm chose for them, read from its own spans. Monospace rows are left to xterm untouched.
 //
-// Inside a prose row: each anchored run is placed at its column × the cell width; a run
-// too wide for its cells is squeezed (≤12%) or drawn in the terminal's font one cell at a
-// time (a drawing character quoted in a sentence flows in its run, in the terminal's font).
+// Inside a prose row (prose-classify.js's three rules): pinned runs sit on their cells, flowing
+// runs follow the run before them; drawing and art characters are drawn in the terminal's font
+// (pinned ones one cell at a time at their cells); a chain too wide for its cells is drawn in
+// the terminal's font one cell at a time.
 // The cursor never changes how a row is drawn: on a prose run xterm's own cursor cell is moved
 // to the drawn character (its style, blink and focus look stay xterm's); on a monospace cell it
 // stays xterm's at its cell.
@@ -18,8 +19,7 @@
 // Phase 1 rules (the plan's phases): the screen is monospace in copy mode and for a
 // full-screen or mouse-taking program that is not a prose program — judged per tmux pane
 // from the server's pane flags, never from xterm's own modes (those are tmux's client's);
-// split tmux panes are classified apart. Drawing glyphs (box, blocks, braille, Nerd Font
-// icons) are always drawn monospace at their cells. Rows inside an active selection are
+// split tmux panes are classified apart. Rows inside an active selection are
 // monospace (word-snapping selection is phase 2). Only with xterm's DOM renderer: the
 // WebGL renderer has no row elements. Colours are xterm's own: read from the row's spans,
 // which xterm still builds (theme, bold-as-bright, dim, inverse, minimum contrast). The debug readout (?prose=debug, ⌃⌥⇧T) shows why each row is drawn
@@ -266,7 +266,7 @@ export class ProseLayer {
     const cursorHidden = !!term._core?.coreService?.isCursorHidden;
     const cursor = cursorHidden ? null : { x: buf.cursorX, y: buf.cursorY + buf.baseY - buf.viewportY };
     const plan = screenPlan(cells, { regions, cursor, selection });
-    this._lastPlan = { info, regions, rows: plan.map((p) => ({ runs: p.runs.map((r) => ({ start: r.start, end: r.end, kind: r.kind, anchor: r.anchor || '', mono: r.kind === 'text' ? (r.mono || '') : r.kind })), why: p.why })) };
+    this._lastPlan = { info, regions, rows: plan.map((p) => ({ runs: p.runs.map((r) => ({ start: r.start, end: r.end, kind: r.kind, pin: r.pin || '', mono: r.kind === 'text' ? (r.mono || '') : r.kind })), why: p.why })) };
 
     for (let y = term.rows; y < this._rows.length; y++) this._rows[y]?.el.remove();
     this._rows.length = Math.min(this._rows.length, term.rows);
@@ -282,7 +282,7 @@ export class ProseLayer {
       }
       proseRows++;
       const cx = cursor && cursor.y === y ? cursor.x : -1;
-      const key = cells[y].join('') + '\u0001' + attrs[y].join('|') + '\u0001' + cx + '\u0001' + runs.map((r) => `${r.start}-${r.end}${r.kind}${r.anchor || ''}${r.mono || ''}`).join(',') + geo;
+      const key = cells[y].join('') + '\u0001' + attrs[y].join('|') + '\u0001' + cx + '\u0001' + runs.map((r) => `${r.start}-${r.end}${r.kind}${r.pin || ''}${r.mono || ''}`).join(',') + geo;
       if (rowEl && !rowEl.classList.contains(HIDE)) rowEl.classList.add(HIDE);
       this._hidden.add(y);
       const rec = this._rows[y];
@@ -301,7 +301,7 @@ export class ProseLayer {
   }
 
   // The drawn box of the character in column `col` of screen row `y`, relative to the screen:
-  // { left, width } from the text the layer drew (a Range over it, so squeeze and anchoring are
+  // { left, width } from the text the layer drew (a Range over it, so anchoring and flow are
   // in it), or null when that cell is not in a prose run.
   cellBox(y, col, screenRect = null) {
     const rec = this._rows[y];
@@ -343,7 +343,7 @@ export class ProseLayer {
     return { left: Math.min(left, col * cw), width: sp };
   }
 
-  // The friendly font's space advance in a run (squeezed with it).
+  // The friendly font's space advance in a run.
   _space(run) {
     const o = this._term.options;
     const sc = Number(run?._wt?.scale) || 1;
@@ -406,71 +406,89 @@ export class ProseLayer {
     this._dbg.replaceChildren(...labels, box);
   }
 
-  // A prose row's elements: one per prose run that fits, and one per cell for everything
-  // else on the row (drawing glyphs, monospace runs, the cursor run, other panes).
+  // A prose row's elements (prose-classify.js rule 2): one span per CHAIN — a pinned text run
+  // and the runs flowing after it — and one per cell for pinned monospace runs (drawing, art)
+  // and anything that does not fit. A chain starts on its run's cell (left), ends on its last
+  // cell (right), or, when it starts with a flowing run (after a monospace run or a right-
+  // anchored one, which end exactly on their cells), follows that run by its gap in friendly
+  // spaces. Inside a chain, gaps are friendly spaces and drawing / art characters are drawn in
+  // the terminal's font.
   _drawRow(cells, attrs, runs, cx, cw, colours) {
     const o = this._term.options;
     const out = [];
     const proseCell = new Uint8Array(cells.length);
+    const monoCell = new Uint8Array(cells.length);
     const fontOf = (css, family) => `${css.italic ? 'italic ' : ''}${css.bold ? boldWeight(o.fontWeightBold) : (o.fontWeight || 'normal')} ${o.fontSize}px ${family}`;
-    // A run is cut where the cell background changes (a highlighted word, an inverse run):
+    const space = this._measure(' ', `${o.fontWeight || 'normal'} ${o.fontSize}px ${PROSE_FONT}`);
+    const chains = [];
+    let cur = null; let prevEnd = -1;
+    for (const r of runs) {
+      const mono = r.kind === 'draw' || !!r.mono;
+      if (mono) for (let x = r.start; x < r.end; x++) monoCell[x] = 1;
+      if (r.pin) {
+        cur = null;
+        if (!mono) {
+          const c = { start: r.start, end: r.end, anchor: r.pin, x: r.start * cw };
+          chains.push(c);
+          if (r.pin === 'left') cur = c;
+        }
+      } else if (cur) {
+        cur.end = r.end;
+      } else {
+        cur = { start: r.start, end: r.end, anchor: 'flow', x: Math.max(0, prevEnd) * cw + (r.start - Math.max(0, prevEnd)) * space };
+        chains.push(cur);
+      }
+      prevEnd = r.end;
+    }
+    // A chain is cut where the cell background changes (a highlighted word, an inverse run):
     // xterm draws backgrounds on cells, so text on a background starts on its first cell.
     // (The inverse flag is part of it: an inverse cell on default colours keys 'd' too.)
     const bgKey = (a) => (a ? a[0] + a.slice(a.indexOf(':') + 1, a.indexOf('.')) : '');
     const pieces = [];
-    for (const r of runs) {
-      if (r.kind !== 'text' || r.mono) continue;
-      let from = r.start;
+    for (const r of chains) {
+      let from = r.start; let first = true;
       for (let x = r.start + 1; x < r.end; x++) {
         if (bgKey(attrs[x]) !== bgKey(attrs[x - 1])) {
           let e = x; while (e > from && cells[e - 1] === ' ') e--;
-          if (e > from) pieces.push({ start: from, end: e, anchor: 'left' });
+          if (e > from) pieces.push({ start: from, end: e, anchor: first ? (r.anchor === 'right' ? 'left' : r.anchor) : 'left', x: first ? r.x : from * cw });
+          first = false;
           from = x;
         }
       }
-      // A right-anchored run keeps its right edge on its last cell (its last piece does).
-      // (A centred run keeps its centre only while it is one piece.)
-      const cut = from > r.start;
-      pieces.push({ start: from, end: r.end, anchor: r.anchor === 'right' ? 'right' : r.anchor === 'center' && !cut ? 'center' : 'left', center: r.center });
+      pieces.push({ start: from, end: r.end, anchor: first ? r.anchor : (r.anchor === 'right' ? 'right' : 'left'), x: first ? r.x : from * cw });
     }
     for (const r of pieces) {
-      // A drawing character quoted in the text (prose-classify.js inlineDrawing) flows with it,
-      // drawn in the terminal's font (the system font may lack it or draw it oddly).
+      // Monospace characters in a chain (drawing, art) are drawn in the terminal's font.
       const segs = [];
       for (let x = r.start; x < r.end; x++) {
         const a = attrs[x];
         const c = colours[x];
         const t = cells[x];
-        const d = t !== ' ' && isDrawing(t);
+        const d = t !== ' ' && (monoCell[x] === 1 || isDrawing(t));
         const last = segs[segs.length - 1];
         if (last && last.a === a && last.c === c && last.d === d) { last.t += t; last.cs.push(t); } else segs.push({ a, c, t, d, cs: [t] });
       }
       const styled = segs.map((sg) => ({ ...sg, css: this._css(sg.a, sg.c) }));
       let w = 0;
       for (const sg of styled) w += this._measure(sg.t, fontOf(sg.css, sg.d ? o.fontFamily : PROSE_FONT));
-      const fit = fitRun(w, r.end - r.start, cw);
-      if (fit.mode !== 'prose') continue;
+      // Too wide for its cells (from where it is drawn to its last cell): monospace instead.
+      const room = r.anchor === 'flow' ? r.end * cw - r.x : (r.end - r.start) * cw;
+      if (fitRun(w, room / cw, cw).mode !== 'prose') continue;
       for (let x = r.start; x < r.end; x++) proseCell[x] = 1;
       const run = document.createElement('span');
       run.className = 'wt-prose-run';
       run.dataset.col = String(r.start);
       run.dataset.cells = String(r.end - r.start);
-      if (r.anchor === 'center') {
-        // A diagram label centred between its two drawing characters (prose-classify.js).
-        run.dataset.anchor = 'center';
-        run.dataset.center = String(r.center);
-        run.style.cssText = `position:absolute;top:0;left:${r.center * cw}px;transform-origin:50% 0;`
-          + `transform:translateX(-50%)${fit.scale < 1 ? ` scaleX(${fit.scale.toFixed(4)})` : ''};`;
-      } else if (r.anchor === 'right') {
+      run.dataset.anchor = r.anchor;
+      if (r.anchor === 'right') {
         // Its right edge on the right edge of its last cell: placed there, moved back by its
-        // own drawn width (and squeezed about that edge).
-        run.dataset.anchor = 'right';
+        // own drawn width.
         run.dataset.end = String(r.end);
-        run.style.cssText = `position:absolute;top:0;left:${r.end * cw}px;transform-origin:100% 0;`
-          + `transform:translateX(-100%)${fit.scale < 1 ? ` scaleX(${fit.scale.toFixed(4)})` : ''};`;
+        run.style.cssText = `position:absolute;top:0;left:${r.end * cw}px;transform:translateX(-100%);`;
       } else {
-        run.style.cssText = `position:absolute;top:0;left:${r.start * cw}px;`
-          + (fit.scale < 1 ? `transform:scaleX(${fit.scale.toFixed(4)});transform-origin:0 0;` : '');
+        // Left: on its cell. Flow: after the monospace or right-anchored run before it.
+        run.dataset.x = String(r.x);
+        run.style.cssText = `position:absolute;top:0;left:${r.x}px;`;
       }
       // Per cell, where its character is in the run's text nodes (cellBox measures it there).
       const map = [];
@@ -483,7 +501,7 @@ export class ProseLayer {
           off += c.length;
         }
       }
-      run._wt = { start: r.start, end: r.end, map, scale: fit.scale };
+      run._wt = { start: r.start, end: r.end, map, scale: 1 };
       out.push(run);
     }
     // Everything else, monospace, one cell at a time at its column.

@@ -102,7 +102,7 @@ const snap = () => ev(() => {
   const layer = [...t.element.querySelectorAll('.wt-prose-row')].map((r) => ({
     y: Number(r.dataset.row),
     runs: [...r.querySelectorAll('.wt-prose-run')].map((s) => ({
-      col: Number(s.dataset.col), end: Number(s.dataset.col) + Number(s.dataset.cells), anchor: s.dataset.anchor || 'left', center: Number(s.dataset.center),
+      col: Number(s.dataset.col), end: Number(s.dataset.col) + Number(s.dataset.cells), anchor: s.dataset.anchor || 'left', x: Number(s.dataset.x),
       left: s.getBoundingClientRect().left - screen.left, right: s.getBoundingClientRect().right - screen.left,
       text: s.textContent, font: getComputedStyle(s).fontFamily,
     })),
@@ -112,11 +112,13 @@ const snap = () => ev(() => {
 });
 
 const rowOf = (s, re) => s.lines.findIndex((l) => re.test(l));
-// How far a run is from its anchor: its left edge from its first cell, or (right-anchored)
-// its right edge from its last cell's right edge.
+// How far a run (a chain, prose-classify.js rule 2) is from its anchor: its left edge from its
+// first cell (pinned left), its right edge from its last cell's right edge (right), or its left
+// edge from where it flows (after the monospace / right-anchored run before it, by its gap in
+// friendly spaces: the layer's data-x, itself checked by the flow checks below).
 const anchorOff = (r, cw) => (r.anchor === 'right' ? Math.abs(r.right - r.end * cw)
-  : r.anchor === 'center' ? Math.abs((r.left + r.right) / 2 - r.center * cw) : Math.abs(r.left - r.col * cw));
-const anchorText = (r, cw) => (r.anchor === 'center' ? `C${r.center}:${((r.left + r.right) / 2).toFixed(1)}/${(r.center * cw).toFixed(1)}`
+  : r.anchor === 'flow' ? Math.abs(r.left - r.x) : Math.abs(r.left - r.col * cw));
+const anchorText = (r, cw) => (r.anchor === 'flow' ? `F${r.col}:${r.left.toFixed(1)}/${r.x.toFixed(1)}`
   : `${r.anchor === 'right' ? 'R' : ''}${r.col}:${(r.anchor === 'right' ? r.right : r.left).toFixed(1)}/${((r.anchor === 'right' ? r.end : r.col) * cw).toFixed(1)}`);
 
 async function waitFor(fn, ms = 8000) {
@@ -216,12 +218,10 @@ async function main() {
   }
   // Anchoring examples: the tool line's runs and the git message's indentation.
   const tool = layerRow(rows.tool);
-  // ⎿ is a run of its own at column 2: in the system font it is wider than its cell, so
-  // it is drawn monospace, one cell, at that column.
   const hook = tool?.cells.find((c) => c.text === '⎿');
-  // Its 2-space gaps have no neighbour on their columns: ordinary spacing (which gaps
-  // anchor, pass 2), so the line is one prose run from column 2.
-  check('the ⎿ line: 2-space gaps without a neighbour do not anchor — one run from column 2', JSON.stringify(tool?.runs.map((r) => r.col)) === JSON.stringify([2]) && !hook, JSON.stringify(tool?.runs.map((r) => [r.col, r.text])));
+  // Its 2-space gaps line up with nothing above or below: the runs after them flow, so the
+  // line is one chain from column 2 (rule 2).
+  check('the ⎿ line: runs after 2-space gaps that line up with nothing flow — one chain from column 2', JSON.stringify(tool?.runs.map((r) => r.col)) === JSON.stringify([2]) && !hook, JSON.stringify(tool?.runs.map((r) => [r.col, r.text])));
   const boldInfo = await ev(() => {
     const sp = [...document.querySelectorAll('.wt-prose-run span')].find((x) => x.textContent === 'Bash');
     return sp && { weight: getComputedStyle(sp).fontWeight, css: sp.style.cssText };
@@ -236,10 +236,13 @@ async function main() {
   }
   for (const k of ['ls', 'ls2', 'tableHead', 'tableRow']) {
     const lr = layerRow(rows[k]);
-    check(`row "${k}": its runs are prose on their anchor cells (±1 px)`, !!lr && lr.runs.length > 0 && lr.runs.every((r) => anchorOff(r, s.cw) <= 1),
+    check(`row "${k}": its runs are prose, each on its anchor (±1 px)`, !!lr && lr.runs.length > 0 && lr.runs.every((r) => anchorOff(r, s.cw) <= 1),
       lr ? lr.runs.map((r) => anchorText(r, s.cw) + JSON.stringify(r.text)).join(' ') : 'no layer row');
-    if (lr && k !== 'ls2') check(`…its monospace cells (art, delimiters) sit on their cells`, lr.cells.length > 0 && lr.cells.every((c) => Math.abs(c.left - c.col * s.cw) <= 1), JSON.stringify(lr.cells.slice(0, 4)));
+    if (lr && k === 'ls') check(`…its monospace cells (the art) sit on their cells`, lr.cells.length > 0 && lr.cells.every((c) => Math.abs(c.left - c.col * s.cw) <= 1), JSON.stringify(lr.cells.slice(0, 4)));
   }
+  // A markdown table's last | ends on the rule's last column: pinned by its end (right).
+  check("a markdown table's closing | is pinned by its end under the rule line", !!layerRow(rows.tableHead)?.runs.some((r) => r.text === '|' && r.anchor === 'right' && anchorOff(r, s.cw) <= 1),
+    JSON.stringify(layerRow(rows.tableHead)?.runs.map((r) => [r.anchor, r.col, r.text])));
   check('ls -l: the permission bits are monospace (art), the size column right-anchored',
     !!layerRow(rows.ls)?.cells.some((c) => c.col === 0) && !!layerRow(rows.ls2)?.runs.some((r) => r.anchor === 'right' && /^160/.test(r.text)), JSON.stringify(layerRow(rows.ls2)?.runs.map((r) => [r.col, r.anchor, r.text])));
 
@@ -381,8 +384,9 @@ async function main() {
       && rule.cells.filter((c) => c.text === '─').length > 100 && rule.cells.every((c) => Math.abs(c.left - c.col * s.cw) <= 1), JSON.stringify(rule && { runs: rule.runs.map((r) => r.text), dashes: rule.cells.length }));
     const cols = (y) => (lr(y)?.runs || []).map((r) => [r.anchor, r.anchor === 'right' ? Math.round(r.right) : Math.round(r.left)]);
     const a1 = cols(rA1); const a2 = cols(rA2);
-    check("…the agents table's columns line up in the friendly font (names, descriptions left; time/tokens right)",
-      a1.length >= 3 && JSON.stringify(a1.map((x) => x[0])) === JSON.stringify(a2.map((x) => x[0])) && a1.every((x, i) => Math.abs(x[1] - a2[i][1]) <= 1) && a1[a1.length - 1][0] === 'right',
+    // (Both time columns start on the same column, so they are pinned by their start.)
+    check("…the agents table's columns line up in the friendly font",
+      a1.length >= 3 && JSON.stringify(a1.map((x) => x[0])) === JSON.stringify(a2.map((x) => x[0])) && a1.every((x, i) => Math.abs(x[1] - a2[i][1]) <= 1),
       `${JSON.stringify(a1)} vs ${JSON.stringify(a2)}`);
     // The numbered list: every line prose; the quoted ─ and │ flow inline (not at their
     // cells: user, 2026-12-03, they opened holes); continuation lines left-anchored at column 5.
@@ -395,7 +399,7 @@ async function main() {
     check('…no cell of the list is monospace at its cell (besides markers that did not fit): the quoted ─ and │ flow inline', monoCells.length === 0, JSON.stringify(monoCells));
     const quoted = lr(n1 + 1);
     const qRun = quoted?.runs[0];
-    const qSpans = await ev(() => [...document.querySelectorAll('.wt-prose-run span')].filter((x) => /^[─│]$/.test(x.textContent)).map((x) => getComputedStyle(x).fontFamily));
+    const qSpans = await ev((y) => [...document.querySelectorAll(`.wt-prose-row[data-row="${y}"] .wt-prose-run span`)].filter((x) => /^[─│]$/.test(x.textContent)).map((x) => getComputedStyle(x).fontFamily), n1 + 1);
     check('…the line quoting ─ and │ is ONE run from column 5 (no hole), with ─ and │ in its text, drawn in the terminal font',
       quoted?.runs.length === 1 && qRun.col === 5 && qRun.text.includes('the ─ stretches') && qRun.text.includes('like │ text │,') && qSpans.length === 3 && qSpans.every((f) => !/system-ui/.test(f)),
       JSON.stringify({ runs: quoted?.runs.map((r) => [r.col, r.text.slice(0, 30)]), qSpans }));
@@ -403,20 +407,25 @@ async function main() {
     check('…continuation lines are left-anchored at column 5', cont.every((r) => r && r.col === 5 && r.anchor === 'left' && Math.abs(r.left - 5 * s.cw) <= 1), JSON.stringify(cont.map((r) => r && anchorText(r, s.cw))));
     const dbg = await ev(() => window.splitManager.focusedUnit.prose.debugInfo());
     check('…no line of either paste is gated or classed art/table', dbg.rows.slice(rTh, n6 + 1).every((r) => !r.why.some((w) => /gate|art|table/.test(w))), JSON.stringify(dbg.rows.slice(rTh, n6 + 1).map((r) => r.why)));
-    // Diagrams (test/fixtures/diagrams.txt): labels centred between their borders, borders
-    // and connectors on their cells, tree names prose on their cells, the symbol stack mono.
-    const rSrv = L(/│ server  │/); const rCli = L(/\| client \|/);
+    // Diagrams (test/fixtures/diagrams.txt): borders line up with the frame above and below,
+    // so they sit on their cells; labels and the arrow flow after the border before them.
+    const rSrv = L(/│ server  │/);
     const lab = (y, t) => lr(y)?.runs.find((r) => r.text === t);
-    for (const [y, t] of [[rSrv, 'server'], [rSrv, 'db'], [rCli, 'client'], [rCli, 'api']]) {
-      const r = lab(y, t);
-      check(`diagram: "${t}" is centred between its borders (±1 px)`, !!r && r.anchor === 'center' && anchorOff(r, s.cw) <= 1, JSON.stringify(r && anchorText(r, s.cw)));
+    for (const t of ['server', 'db']) {
+      const r = lab(rSrv, t);
+      check(`diagram: "${t}" flows after its border (its flow position ±1 px)`, !!r && r.anchor === 'flow' && anchorOff(r, s.cw) <= 1, JSON.stringify(r && anchorText(r, s.cw)));
     }
-    check('diagram: borders and the ───▶ connector are monospace on their cells', !!lr(rSrv) && lr(rSrv).cells.some((c) => c.text === '▶')
-      && lr(rSrv).cells.every((c) => Math.abs(c.left - c.col * s.cw) <= 1), JSON.stringify(lr(rSrv)?.cells.slice(0, 6)));
+    const bars = lr(rSrv)?.cells.filter((c) => c.text === '│') || [];
+    check('diagram: the four │ borders are monospace on their cells; the ───▶ arrow is drawn in the flow in the terminal font',
+      bars.length === 4 && bars.every((c) => Math.abs(c.left - c.col * s.cw) <= 1) && !!lr(rSrv)?.runs.some((r) => r.text.includes('▶')), JSON.stringify({ bars: bars.map((c) => c.col), runs: lr(rSrv)?.runs.map((r) => r.text) }));
+    // A flow position is the end of the run before it (on its cell) plus its gap in friendly spaces.
+    const fsp = await ev(() => { const c = document.createElement('canvas').getContext('2d'); const t = window.splitManager.focusedUnit.terminal; c.font = `${t.options.fontWeight || 'normal'} ${t.options.fontSize}px ${getComputedStyle(t.element.querySelector('.wt-prose')).fontFamily}`; return c.measureText(' ').width; });
+    const srv = lab(rSrv, 'server');
+    check('…"server" starts one friendly space after the │ at column 0', !!srv && Math.abs(srv.left - (1 * s.cw + fsp)) <= 1, JSON.stringify({ left: srv?.left, expect: s.cw + fsp }));
     for (const name of ['resources', 'js', 'prose-layer.js', 'index.html', 'README.md']) {
       const y = s.lines.findIndex((l) => /[├└]── /.test(l) && l.trimEnd().endsWith(name));
       const r = lr(y)?.runs.find((x) => x.text === name);
-      check(`tree: "${name}" is prose on its cell (±1 px)`, !!r && r.anchor === 'left' && anchorOff(r, s.cw) <= 1, JSON.stringify(r && anchorText(r, s.cw)));
+      check(`tree: "${name}" is prose on its anchor (pinned where it lines up, else flowing after its branch; ±1 px)`, !!r && anchorOff(r, s.cw) <= 1, JSON.stringify(r && anchorText(r, s.cw)));
     }
     for (const re of [/^x = 1 \+ 2/, /^y = 10 \+ 3/]) {
       const y = L(re);

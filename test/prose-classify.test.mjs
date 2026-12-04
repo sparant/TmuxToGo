@@ -1,145 +1,129 @@
-// Prose font (item 278): the pure run classification (resources/js/prose-classify.js).
+// Prose font (item 278): the pure classification (resources/js/prose-classify.js), its three
+// rules — 1 which font, 2 where a run sits (pinned or flowing), 3 the exceptions.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  toCells, lineRuns, splitRuns, inlineDrawing, fitRun, cursorRun, screenGate, isProseProgram, isDrawing, isArt, tableLine,
+  toCells, lineRuns, splitRuns, fitRun, cursorRun, screenGate, isProseProgram, isDrawing, isArt,
   screenPlan, paneRegions,
 } from '../resources/js/prose-classify.js';
 
 const rows = (text) => text.split('\n').map(toCells);
-const pad = (ls) => { const w = Math.max(...ls.map((l) => l.length)); return ls.map((l) => l.concat(Array(w - l.length).fill(' '))); };
+const pad = (ls, w = Math.max(...ls.map((l) => l.length))) => ls.map((l) => l.concat(Array(w - l.length).fill(' ')));
 const fixture = (name) => pad(rows(readFileSync(new URL(`./fixtures/${name}.txt`, import.meta.url), 'utf8').replace(/\n$/, '')));
-const shape = (runs) => runs.map((r) => [r.start, r.kind, r.text, r.anchor === 'right' ? 'R' : r.mono || '']);
+// [start, kind+font, pin, text]: D drawing, A art, T text; L left, R right, ~ flows.
+const shape = (runs) => runs.map((r) => [r.start, r.kind === 'draw' ? 'D' : r.mono ? 'A' : 'T', r.pin === 'left' ? 'L' : r.pin === 'right' ? 'R' : '~', r.text]);
 const prose = (runs) => runs.filter((r) => r.kind === 'text' && !r.mono);
 
-test("the bottom of fullscreen Claude (the user's paste): per run, not per block", () => {
-  const L = fixture('claude-bottom');
-  const w = L[0].length;
-  assert.equal(w, 168);
-  const P = screenPlan(L);
-  for (const i of [0, 1, 3, 5, 7, 8, 9]) assert.ok(prose(P[i].runs).length > 0, `line ${i + 1} has prose`);
-  // Line 2: right-anchored at the right edge, the ✔ part of it.
-  assert.deepEqual(shape(P[1].runs), [[129, 'text', '✔ Update installed · restart to apply', 'R']]);
-  // The rules: ─ runs monospace, the label prose.
-  assert.deepEqual(shape(P[2].runs).map((r) => r.slice(0, 2)), [[0, 'draw'], [148, 'text'], [167, 'draw']]);
-  assert.equal(P[2].runs[1].text, 'claude-cli-2 - iOS');
-  assert.deepEqual(shape(P[4].runs).map((r) => r.slice(0, 2)), [[0, 'draw']]);
-  // The agents table: names and descriptions left-anchored, time/tokens right-anchored.
-  for (const i of [8, 9]) {
-    const r = P[i].runs;
-    assert.deepEqual(r.map((x) => [x.start, x.kind === 'draw' ? 'draw' : x.anchor]), [[2, 'draw'], [4, 'left'], [21, 'left'], [141, 'right']], `line ${i + 1} (◯ is a geometric shape: monospace)`);
-    assert.equal(r[3].end, 166);
-  }
-  assert.equal(P[6].runs.length, 0, 'the blank line');
-});
-
-test("a numbered list quoting ─ and │ in prose: they flow inline, no holes", () => {
-  const L = fixture('numbered-list');
-  const P = screenPlan(L);
-  P.forEach((p, i) => assert.ok(prose(p.runs).length > 0, `line ${i + 1} is prose`));
-  const draws = P.flatMap((p, y) => p.runs.filter((r) => r.kind === 'draw').map((r) => [y, r.text]));
-  assert.deepEqual(draws, [], 'no drawing run: the quoted ─ and │ are part of the sentence');
-  assert.equal(P[1].runs.length, 1, 'line 2 is one run from column 5 (no hole at the quoted characters)');
-  assert.ok(P[1].runs[0].text.includes('the ─ stretches') && P[1].runs[0].text.includes('like │ text │, the'));
-  for (const y of [1, 2, 5]) assert.equal(P[y].runs[0].start, 5, `continuation line ${y + 1} is left-anchored at column 5`);
-  assert.ok(P.every((p) => p.runs.every((r) => r.anchor !== 'right')), 'no run of the list is right-anchored');
-  assert.equal(tableLine(L[3]), null, 'a | and + in a sentence are not a table');
-  assert.ok(P.every((p) => !p.why.includes('table') && !p.why.some((w) => /art/.test(w))));
-});
-
-test('inline drawing: quoted characters flow; rules, box sides, lined-up and wide ones stay anchored', () => {
-  const F = inlineDrawing(rows('a lone ─ in text and │ x │ here\n\nrule ──── long, wide 世 too, a─b\n\n│ side │ text\n'));
-  assert.deepEqual([...F[0]].sort((a, b) => a - b), [7, 21, 25]);
-  assert.deepEqual([...(F[2] || [])], [29], 'the ──── rule and the wide 世 are anchored; a─b flows');
-  assert.deepEqual([...(F[4] || [])], [7], 'the │ starting the line is structural, the one in the text flows');
-  // Lined up with a drawing character on the line above or below at the same column.
-  const G = inlineDrawing(rows('top ┐ row\nmid │ row\nend x row'));
-  assert.equal(G[1], null, 'the │ under ┐ is structural');
-  assert.equal(G[0], null);
-  // Tree output and box diagrams keep every drawing run.
-  const D = screenPlan(fixture('diagrams'));
-  assert.ok(D.every((p) => p.runs.every((r) => !(r.kind === 'text' && /[─│├└┌┐┘▶]/.test(r.text)))), 'no diagram glyph flows');
-});
-
-test('a box: borders monospace, the text inside prose; a box-drawn table: text prose, bars monospace', () => {
-  const P = screenPlan(rows('╭──────────────╮\n│ ✓ 858 passed │\n╰──────────────╯'));
-  assert.deepEqual(shape(P[1].runs), [[0, 'draw', '│', ''], [2, 'text', '✓ 858 passed', ''], [15, 'draw', '│', '']]);
-  assert.ok(prose(P[0].runs).length === 0 && prose(P[2].runs).length === 0, 'frame lines have no prose');
-  const T = screenPlan(rows('│ File │ What │\n│ a.js │ draw │'));
-  assert.deepEqual(prose(T[1].runs).map((r) => [r.start, r.text]), [[2, 'a.js'], [9, 'draw']]);
-  assert.ok(isDrawing('⠋') && isDrawing('\uE0B0') && isDrawing('▟') && isDrawing('世') && isDrawing('') && !isDrawing('a') && !isDrawing('⏺'));
-});
-
-test('ASCII tables: | and + are delimiters (monospace at their cells), cell text prose', () => {
-  const P = screenPlan(rows('+------+-----+\n| name | age |\n+------+-----+\n| ann  |  31 |'));
-  assert.deepEqual(P[0].runs.map((r) => r.kind), ['delim']);
-  assert.deepEqual(shape(P[1].runs).map((r) => r.slice(0, 3)), [[0, 'delim', '|'], [2, 'text', 'name'], [7, 'delim', '|'], [9, 'text', 'age'], [13, 'delim', '|']]);
-  assert.equal(tableLine(toCells('|---------|:-----:|')), 'rule');
-  assert.equal(tableLine(toCells('Use | to pipe and + to add.')), null);
-});
-
-test('columns across lines no longer force monospace: ls -l runs are anchored, the mode column is art', () => {
-  const P = screenPlan(rows('-rw-r--r--  1 ann staff   1234 Dec  3 10:00 README.md\ndrwxr-xr-x  5 ann staff    160 Dec  3 09:12 resources'));
-  assert.equal(P[0].runs[0].mono, 'art', 'the permission bits are art');
-  assert.ok(prose(P[0].runs).length >= 2);
-  // "1234 Dec" and "160 Dec" end on the same column with different starts: right-anchored.
-  const sz = P[1].runs.find((r) => r.text.startsWith('160'));
-  assert.equal(sz.anchor, 'right');
-});
-
-test('runs: indentation, multi-space gaps, list markers and a sentence double space', () => {
-  assert.deepEqual(splitRuns(toCells('    Fix the thing  quickly   now')).map((x) => [x.start, x.end, x.text]),
-    [[4, 17, 'Fix the thing'], [19, 26, 'quickly'], [29, 32, 'now']]);
-  assert.deepEqual(splitRuns(toCells('  ⎿  Read 412 lines (ctrl+r to expand)')).map((x) => [x.start, x.text]), [[2, '⎿'], [5, 'Read 412 lines (ctrl+r to expand)']]);
-  assert.deepEqual(splitRuns(toCells('⏺ I read the renderer setup.')).map((x) => [x.start, x.text]), [[0, '⏺'], [2, 'I read the renderer setup.']]);
-  assert.deepEqual(splitRuns(toCells('12. twelfth item')).map((x) => [x.start, x.text]), [[0, '12.'], [4, 'twelfth item']]);
-  assert.deepEqual(splitRuns(toCells('One sentence.  Another one.')).map((x) => x.text), ['One sentence.  Another one.']);
-  assert.deepEqual(splitRuns(toCells('   ')), []);
-});
-
-test('art: dense punctuation is monospace; prose and a compiler error are not', () => {
-  assert.ok(isArt('[#########.........]'));
+// ---- rule 1: which font --------------------------------------------------------------
+test('rule 1: drawing characters and art-like runs are monospace glyphs; the rest the friendly font', () => {
+  assert.ok(isDrawing('─') && isDrawing('⠋') && isDrawing('') && isDrawing('▟') && isDrawing('◯') && isDrawing('世') && isDrawing(''));
+  assert.ok(!isDrawing('a') && !isDrawing('⏺') && !isDrawing('✔') && !isDrawing('|'));
+  assert.ok(isArt('[#########.........]') && isArt('-rw-r--r--') && isArt('x = 1 + 2'));
   assert.ok(!isArt("src/app.ts(12,5): error TS2322: Type 'string' is not assignable to type 'number'."));
   assert.ok(!isArt('a plain sentence, with commas; and (parens).'));
   const P = screenPlan(rows('  /\\_/\\\n ( o.o )\n  /_|_\\'));
-  assert.ok(P.every((p) => prose(p.runs).length === 0), 'the cat is art: its first and last lines, and the symbols between them');
-  assert.ok(P[1].why.includes('art'));
+  assert.ok(prose(P[0].runs).length === 0 && prose(P[2].runs).length === 0, "the cat's ears and feet are art");
+  // Its face "( o.o )" is only sentence punctuation: friendly font, pinned at its cell (art
+  // regions, which made it monospace, are gone with the simplification).
+  assert.deepEqual(shape(P[1].runs), [[1, 'T', 'L', '( o.o )']]);
 });
 
-test('screenPlan: the cursor never makes a run monospace (the layer draws it), the selection, a gate', () => {
+test('runs: cut at gaps of 2+ spaces and where the font changes; text joins over single spaces, drawing does not', () => {
+  assert.deepEqual(splitRuns(toCells('    Fix the thing  quickly   now')).map((x) => [x.start, x.end, x.text]),
+    [[4, 17, 'Fix the thing'], [19, 26, 'quickly'], [29, 32, 'now']]);
+  assert.deepEqual(lineRuns(toCells('a lone ─ in text')).map((r) => [r.start, r.kind, r.text, r.gap]),
+    [[0, 'text', 'a lone', -1], [7, 'draw', '─', 1], [9, 'text', 'in text', 1]]);
+  assert.deepEqual(lineRuns(toCells('│ ───▶ │')).map((r) => r.text), ['│', '───▶', '│'], 'each border is its own run');
+  assert.deepEqual(splitRuns(toCells('12. twelfth item')).map((x) => x.text), ['12. twelfth item'], 'no list-marker split');
+  assert.deepEqual(splitRuns(toCells('   ')), []);
+});
+
+// ---- rule 2: where it sits -----------------------------------------------------------
+test('rule 2: pinned when it begins the line, lines up by start or end, or follows a wide gap; else it flows', () => {
+  const P = (txt, w = 80) => screenPlan(pad(rows(txt), w)).map((p) => shape(p.runs).map((r) => r.slice(0, 3).concat(r[3])));
+  assert.deepEqual(P('Bash(npm test)  PASS'), [[[0, 'T', 'L', 'Bash(npm test)'], [16, 'T', '~', 'PASS']]], 'a lone 2-space gap: flows');
+  assert.deepEqual(P('One sentence.  Another one.')[0].map((r) => r[2]), ['L', '~'], 'a sentence double space: flows (no special case)');
+  assert.deepEqual(P('name   value\nother  thing').map((l) => l.map((r) => [r[0], r[2]])), [[[0, 'L'], [7, 'L']], [[0, 'L'], [7, 'L']]], 'starts line up: pinned');
+  assert.deepEqual(P('left    right')[0].map((r) => r[2]), ['L', 'L'], 'a wide gap pins');
+  assert.deepEqual(P('a   1234 x\nb    160 x')[0].map((r) => [r[0], r[2]]), [[0, 'L'], [4, 'R']], 'the end lines up, the start does not: right-anchored');
+  assert.deepEqual(P('    indented text')[0].map((r) => [r[0], r[2]]), [[4, 'L']], 'the indentation pins');
+  assert.deepEqual(P(`${' '.repeat(60)}✔ Update installed`)[0].map((r) => r[2]), ['R'], "the line's last run, after a wide gap, in the right half near the edge: right");
+});
+
+test("the bottom of fullscreen Claude (the user's paste)", () => {
+  const L = fixture('claude-bottom');
+  assert.equal(L[0].length, 168);
+  const P = screenPlan(L);
+  for (const i of [0, 1, 3, 5, 7, 8, 9]) assert.ok(prose(P[i].runs).length > 0, `line ${i + 1} has prose`);
+  assert.deepEqual(shape(P[1].runs), [[129, 'T', 'R', '✔ Update installed · restart to apply']]);
+  assert.equal(P[1].runs[0].end, 166);
+  // The rule: ─ runs monospace, the label friendly (pinned by its end, under line 2's end).
+  assert.deepEqual(shape(P[2].runs).map((r) => r.slice(0, 3)), [[0, 'D', 'L'], [148, 'T', 'R'], [167, 'D', '~']]);
+  assert.equal(P[2].runs[1].text, 'claude-cli-2 - iOS');
+  // The agents table: every column pinned (wide gaps, starts lining up with the next row).
+  for (const i of [8, 9]) assert.deepEqual(shape(P[i].runs).map((r) => r.slice(0, 3)), [[2, 'D', 'L'], [4, 'T', 'L'], [21, 'T', 'L'], [141, 'T', 'L']], `line ${i + 1}`);
+  assert.equal(P[6].runs.length, 0, 'the blank line');
+});
+
+test('a numbered list quoting ─ and │ in prose: they flow inline, nothing pinned mid-line', () => {
+  const P = screenPlan(fixture('numbered-list'));
+  P.forEach((p, i) => assert.ok(prose(p.runs).length > 0, `line ${i + 1} is prose`));
+  P.forEach((p, i) => assert.ok(p.runs.slice(1).every((r) => !r.pin), `line ${i + 1}: only its first run is pinned`));
+  assert.deepEqual(P[1].runs.filter((r) => r.kind === 'draw').map((r) => r.text), ['─', '│', '│'], 'the quoted characters are monospace glyphs in the flow');
+  for (const y of [1, 2, 5]) assert.equal(P[y].runs[0].start, 5, `continuation line ${y + 1} is pinned at column 5`);
+});
+
+test('boxes, tables and trees: borders line up with the frame, so they are pinned; text beside them flows', () => {
+  const P = screenPlan(fixture('diagrams'));
+  const find = (y, text) => P[y].runs.find((r) => r.text === text);
+  // Box and arrow: each │ lines up with the ┐ / ┌ / ┘ above and below.
+  assert.deepEqual(shape(P[1].runs).map((r) => r.slice(0, 3)), [[0, 'D', 'L'], [2, 'T', '~'], [10, 'D', 'R'], [12, 'D', '~'], [17, 'D', 'L'], [20, 'T', '~'], [24, 'D', 'R']]);
+  // ASCII boxes are art: monospace on their cells.
+  assert.equal(P[5].runs[0].mono, 'art');
+  assert.equal(P[5].runs[0].pin, 'left');
+  // The tree: branches pinned; names pinned where they line up, else flowing after their branch.
+  assert.deepEqual([9, 10, 11, 12, 13].map((y) => P[y].runs.every((r) => r.kind === 'draw' ? r.pin : true)), [true, true, true, true, true]);
+  assert.equal(find(9, 'resources').pin, 'left');
+  assert.equal(find(11, 'prose-layer.js').pin, '');
+  // The single-space stack: art, so monospace on its cells.
+  for (const y of [16, 17]) assert.ok(P[y].runs.every((r) => r.kind !== 'text' || r.mono), JSON.stringify(P[y].runs));
+});
+
+test('ls -l: the mode column is art; columns pinned by start, sizes by end (right)', () => {
+  const P = screenPlan(rows('-rw-r--r--  1 ann staff   1234 Dec  3 10:00 README.md\ndrwxr-xr-x  5 ann staff    160 Dec  3 09:12 resources'));
+  assert.equal(P[0].runs[0].mono, 'art');
+  assert.ok(prose(P[0].runs).length >= 2);
+  assert.equal(P[1].runs.find((r) => r.text.startsWith('160')).pin, 'right');
+});
+
+test('a run drawn wider than its cells is monospace (no squeeze)', () => {
+  assert.deepEqual(fitRun(80, 10, 9), { mode: 'prose' });
+  assert.deepEqual(fitRun(91, 10, 9), { mode: 'mono' });
+});
+
+// ---- the cursor, the selection, rule 3 and the gate ---------------------------------
+test('screenPlan: the cursor never changes a row (the layer draws it); a selection; a gate', () => {
   const r = rows('A sentence of prose.\n\n$ git status');
   const p = screenPlan(r, { cursor: { x: 12, y: 2 } });
   assert.equal(p[2].runs[0].mono, undefined);
-  assert.ok(p[2].why.includes('cursor'), 'the readout still notes the cursor row');
+  assert.ok(p[2].why.includes('cursor'));
   assert.deepEqual(screenPlan(r, { selection: [0, 0] })[0].why, ['selection']);
   const gated = screenPlan(r, { regions: [{ left: 0, top: 0, width: 40, height: 3, gate: { mono: true, reason: 'full-screen program' } }] });
   assert.ok(gated.every((x) => x.runs.length === 0 && x.why[0] === 'gate: full-screen program'));
 });
 
-test('squeeze up to 12%, else monospace', () => {
-  assert.deepEqual(fitRun(80, 10, 9), { mode: 'prose', scale: 1 });
-  const s = fitRun(95, 10, 9);
-  assert.equal(s.mode, 'prose');
-  assert.ok(Math.abs(s.scale - 90 / 95) < 1e-9);
-  assert.deepEqual(fitRun(110, 10, 9), { mode: 'mono' });
-});
-
-test('the run holding the cursor', () => {
+test('the run the cursor belongs to; typing never changes the typed run', () => {
   const r = splitRuns(toCells('$ git commit   -m'));
   assert.deepEqual(r.map((x) => [x.start, x.end]), [[0, 12], [15, 17]]);
   assert.equal(cursorRun(r, 3), 0);
-  assert.equal(cursorRun(r, 12), 0, 'right after the text: still that run');
-  assert.equal(cursorRun(r, 13), 0, "after a prompt's space: still that run");
-  assert.equal(cursorRun(r, 14), 0, 'in a gap after a run: that run (no font flip while typing)');
-  assert.equal(cursorRun(splitRuns(toCells('  word')), 0), -1, 'before the first run: none');
-  // Typing "word␣␣" then "x": the typed text is prose both times, its run starts where it did.
-  const a = screenPlan([toCells('$ word  '.padEnd(40))], { cursor: { x: 8, y: 0 } })[0].runs.filter((q) => q.kind === 'text');
-  const b = screenPlan([toCells('$ word  x'.padEnd(40))], { cursor: { x: 9, y: 0 } })[0].runs.filter((q) => q.kind === 'text');
-  assert.ok(a.every((q) => !q.mono) && b.every((q) => !q.mono), JSON.stringify([a, b]));
-  assert.equal(a.find((q) => q.text.includes('word')).start, b.find((q) => q.text.includes('word')).start);
+  assert.equal(cursorRun(r, 13), 0, 'past the text: that run');
   assert.equal(cursorRun(r, 17), 1);
   assert.equal(cursorRun(r, -1), -1);
+  const a = screenPlan([toCells('$ word  '.padEnd(40))], { cursor: { x: 8, y: 0 } })[0].runs;
+  const b = screenPlan([toCells('$ word  x'.padEnd(40))], { cursor: { x: 9, y: 0 } })[0].runs;
+  assert.deepEqual([a[0].start, a[0].pin, a[0].text], [b[0].start, b[0].pin, b[0].text]);
+  assert.ok(prose(a).length && prose(b).length);
 });
 
 test('the screen-wide gate: alternate screen and mouse, with and without a prose program', () => {
@@ -170,37 +154,3 @@ test('paneRegions: split tmux panes are classified apart, each with its own gate
   assert.ok(plan[0].why.includes('gate: full-screen program'));
 });
 
-test('which gaps anchor: 2–3 spaces only with a neighbour on the same column; 4+ always', () => {
-  const texts = (txt) => screenPlan(rows(txt).map((l) => l.concat(Array(80 - l.length).fill(' ')))).map((p) => p.runs.filter((r) => r.kind === 'text').map((r) => [r.start, r.text]));
-  assert.deepEqual(texts('Bash(npm test)  PASS'), [[[0, 'Bash(npm test)  PASS']]], 'a lone 2-space gap is spacing');
-  assert.deepEqual(texts('One sentence.  Another one.'), [[[0, 'One sentence.  Another one.']]]);
-  assert.deepEqual(texts('name  value\nother things here'), [[[0, 'name  value']], [[0, 'other things here']]], 'no neighbour on the column');
-  assert.deepEqual(texts('name   value\nother  thing'), [[[0, 'name'], [7, 'value']], [[0, 'other'], [7, 'thing']]], 'matching columns anchor');
-  assert.deepEqual(texts('left    right'), [[[0, 'left'], [8, 'right']]], 'a 4-space gap always anchors');
-  // The agents table keeps every column (wide gaps, matching neighbours).
-  const P = screenPlan(fixture('claude-bottom'));
-  assert.deepEqual(P[8].runs.map((r) => r.start), [2, 4, 21, 141]);
-});
-
-test('diagram regions: centred labels, connectors on their cells, tree names prose, a symbol stack monospace', () => {
-  const L = fixture('diagrams');
-  const P = screenPlan(L);
-  const find = (y, text) => P[y].runs.find((r) => r.text === text);
-  // The box-and-arrow diagram: labels centred between their borders, the arrow monospace.
-  assert.equal(find(1, 'server').anchor, 'center');
-  assert.equal(find(1, 'server').center, 5.5);
-  assert.equal(find(1, 'db').anchor, 'center');
-  assert.ok(P[1].runs.some((r) => r.kind === 'draw' && r.text.includes('▶')), 'the arrow is drawing');
-  assert.ok(P[1].why.includes('diagram'));
-  // The ASCII version: +----+ rules are table rules... the label row is framed by | and the
-  // arrow is art; the labels stay prose.
-  assert.ok(P[5].runs.some((r) => r.text === 'client' && r.kind === 'text' && !r.mono && r.anchor === 'center'));
-  assert.ok(P[5].runs.some((r) => r.text.includes('--->') && (r.mono === 'art' || r.kind === 'delim')), JSON.stringify(P[5].runs));
-  // The tree: ├── └── │ monospace, the names prose and anchored on their cells.
-  for (const [y, name, col] of [[9, 'resources', 4], [10, 'js', 8], [11, 'prose-layer.js', 12], [12, 'index.html', 8], [13, 'README.md', 4]]) {
-    const r = find(y, name);
-    assert.ok(r && r.kind === 'text' && !r.mono && r.start === col && r.anchor === 'left', `${name}: ${JSON.stringify(r)}`);
-  }
-  // The single-space stack inside a box: monospace (art / lined up with the drawing).
-  for (const y of [16, 17]) assert.ok(P[y].runs.every((r) => r.kind !== 'text' || r.mono), JSON.stringify(P[y].runs));
-});
