@@ -342,10 +342,10 @@ export class ProseLayer {
       let r;
       if (node.nodeType === 1) r = node.getBoundingClientRect();
       else { const rg = document.createRange(); rg.selectNodeContents(node); r = rg.getBoundingClientRect(); }
-      const cells = x - from;
-      if (cells > 0 && r && r.width > 0) {
-        adv = r.width / k / cells;
-        for (let i = 0; i <= cells; i++) L[from + i] = (r.left - sr.left) / k + i * adv;
+      const count = x - from;
+      if (count > 0 && r && r.width > 0) {
+        adv = r.width / k / count;
+        for (let i = 0; i <= count; i++) L[from + i] = (r.left - sr.left) / k + i * adv;
       }
       ni++;
     }
