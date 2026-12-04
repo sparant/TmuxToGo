@@ -117,89 +117,55 @@ Before/after screenshots: `.scratch-prose/before-simplify/` and `.scratch-prose/
   table's closing `|` is now pinned left (tie with the next row's) instead of right. prose-font driver ALL PASS
   (128 checks); verify-page for b539c65 not run yet.
 
-## Exact next steps (in order; each its own commit, user redeploys between)
+## Round 4 (2026-12-03): commits, newest last (page repo; DESIGN/plan commits in webtmux-ios)
 
-1. **Fixtures as permanent regression cases** (coordinator, user 2026-12-03 "are we collecting these examples all as
-   test cases…"): every user example a file under `test/fixtures/` (have: claude-bottom, numbered-list, diagrams,
-   docker-usage, dua.txt (copied, uncommitted until this step); add claude-limits (text in step 2 below), the
-   docker build line `[stage-1 2/6] RUN apt-get update && apt-get install -y --no-install-recommends       libevent-core-2.1-7 libncursesw6 libtinfo6 ca-certificates bash  && rm -rf /var/`
-   with a prompt line below and the cursor on the prompt (typing block must not swallow it), and the fullscreen
-   Claude recording `screenshots/harness/fixtures/claude-fullscreen.raw`); a manifest
-   `test/fixtures/prose-fixtures.json` with per fixture its origin (user's words/date) and expectations as data
-   (per row mono/prose, pinned runs and edge, columns that must start/end together, cursor for typing cases); a
-   test that fails when a fixture has no manifest entry or an entry has no file (prove it fires with a temp
-   fixture); the driver renders every manifest fixture in Monospace and Smart, checks runs on cells ±1 px, and
-   writes a gallery to `.scratch-prose/gallery/`; DESIGN "Cases" table names the fixture per row and says new user
-   examples go into the manifest before any rule change.
-2. **Cut at a column's single space** (coordinator; wording: "A line is cut into runs at gaps of 2+ spaces, wherever
-   the font changes, and at a single space when the word after it starts on a column that a gap-started run uses on
-   the line above or below"; guard: the neighbour's run itself starts after a 2+ gap). Code written and unit-free
-   so far, set aside here; wire it in `screenPlan` as
-   `const lines = cutAtColumns(sub.map((cells) => lineRuns(cells)), sub);` before `pinRuns`:
-   ```js
-// Rule 2's cut, sharpened (user, 2026-12-03): a line is also cut at a single space when the word
-// after it starts on a column that a run after a gap of 2+ spaces uses on the line above or below
-// — a real column, never an ordinary word start, so wrapped prose never splits by coincidence.
-// lines: per line its runs (lineRuns); cells: per line its cells. Returns the lines' runs re-cut.
-export function cutAtColumns(lines, cells) {
-  const colStarts = lines.map((runs) => new Set(runs.filter((r) => r.gap >= 2).map((r) => r.start)));
-  return lines.map((runs, i) => {
-    const near = (c) => !!(colStarts[i - 1]?.has(c) || colStarts[i + 1]?.has(c));
-    const out = [];
-    for (const r of runs) {
-      if (r.kind !== 'text') { out.push(r); continue; }
-      let from = r.start; let gap = r.gap;
-      for (let x = r.start + 1; x < r.end; x++) {
-        if (cells[i][x - 1] === ' ' && cells[i][x] !== ' ' && near(x)) {
-          out.push(makeRun(cells[i], from, x - 1, gap));
-          from = x; gap = 1;
-        }
-      }
-      out.push(from === r.start ? r : makeRun(cells[i], from, r.end, gap));
-    }
-    return out;
-  });
-}
-const makeRun = (cells, start, end, gap) => {
-  const r = { start, end, kind: 'text', text: cells.slice(start, end).join(''), gap };
-  if (isArt(r.text)) r.mono = 'art';
-  return r;
-};
-   ```
-   Fixture claude-limits (exact):
-   ```
-CLAUDE LIMITS — max 20x                                                                                                  [0/156124]
-official · 60s ago · next poll 4m08s
-──────────────────────────────────────────────────────────────────────────────
-◆ Weekly (all models) [█████████████████████████████░░░░░]  86.0%  resets 16:00 in 46h 41m
-  Weekly (Fable)      [█████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░]  16.0%  resets 16:00 in 46h 41m
-──────────────────────────────────────────────────────────────────────────────
-   ```
-   Expect: the all-models line's `[` its own run pinned at its cell (same x as the Fable line's, touching the bar);
-   bars, `]`, percentages, "resets" aligned; `[0/156124]` right-anchored at the edge; plus a 4+ line wrapped-prose
-   fixture where words line up by chance: no single-space splits. Re-read the whole rule list; keep it to a few
-   lines; tell the coordinator what to merge if it passes ~10 lines.
-3. **dua-cli sharpenings** (coordinator, user-approved; fixture `test/fixtures/dua.txt`): (a) column vote wins
-   over "begins the line's text" (sizes after the │ end with dua's `|`); (b) a character repeating in the same
-   column down 3+ consecutive lines (dua's `|`) is a column on its own: cut on both sides, pinned at its cell, text
-   after it judged by the column rule; (c) a frame's top/bottom edge (text starts and ends with a frame corner:
-   ┌…┐, └…┘, ╭…╮) is monospace as a whole (rule 1's "drawing characters"). Expect: borders, bars, both `|` columns,
-   sizes (right), percents (right), names (left), header/bottom edges on cells ±1 px. Update DESIGN rules + plan
-   log in the same commit; the coordinator merges into trial/next when reported.
-4. **C. copy mode stays prose** (brief): drop `copyMode` from `screenGate`; `#{rectangle_toggle}` in the Go pane
-   rows next to `#{alternate_on}` (pkg/tmux, wt-panes subscription; never run-shell, item 242); gate only on it;
-   ~150 ms glide (CSS transform transition on `.wt-prose-run` from drawn x to cell x; reduced motion instant).
-   Also decide: rule 3's typing block in copy mode (the copy cursor moving would flip rows) — record in DESIGN/log.
-   The copy-mode cursor on prose rows: xterm's `.xterm-cursor` span is still visible at its cell; draw it in
-   `_underlay` at the drawn letter and hide xterm's there. Driver: click-drag into copy mode with `steps: 8`
-   (the step-A drag uses one move only because copy mode still gates the pane), glyph under the pointer unmoved.
-5. **D. Markdown marks** as the brief/DESIGN say (`?prose-md=0/1`, Terminal > Markdown marks, tint via
-   `_underlay` boxes).
+- 9dc2ef3 **Fixture manifest suite**: `test/fixtures/prose-fixtures.json` (9 entries: claude-bottom, numbered-list,
+  diagrams, docker-usage, dua, claude-limits, prose-chance, docker-build, claude-fullscreen.raw) with origin and
+  expectations as data; `test/prose-fixtures.test.mjs` checks them and fails on a fixture without an entry / an entry
+  without a file (proved on a temp copy); the driver renders every fixture at the user's width, checks runs/cells
+  ±1 px, gallery `.scratch-prose/gallery/index.html`. (webtmux-ios 9b5284a: DESIGN case table names each fixture.)
+  Open question for the user: docker's build line ends in `/var/` (truncated); if it filled the pane's last cell it
+  counts as wrapped onto the prompt below (typing block); the fixture assumes width 166; DESIGN known limit.
+- 2743bfd **Cut at a column's single space**: guard sharpened to a **3+** gap (a sentence's double space put a column
+  under a wrapped word in prose-chance); art is not cut (diagrams' ASCII box row). (webtmux-ios 9c01bc9.)
+- b1cb53c **dua sharpenings**: mark columns (`cutAtMarks`: not letter/digit/drawing, spaces both sides, same char
+  in one column 3+ lines; side effect: docker-usage's NET I/O `/` where it repeats 3+ rows), frame edges
+  (`isFrameEdge`: text runs on a corner-to-corner line are mono 'edge', borders stay separate runs), column vote
+  first (already so). (webtmux-ios 7b052ed.)
+- ba618a3 + webtmux-ios 52e3580 **DESIGN rule list consolidated** (comment/doc only; "stands apart" clause; "How it's
+  detected" note).
+- Tie rule kept: ties go by the start (MEM % left-anchored; values are header-wide so it looks the same) — tell the user.
+- Results: node 2045/0; verify-prose-font ALL PASS (156 checks); verify-page v278d-vp1 (9dc2ef3), v278d-vp2
+  (2743bfd): prose-font, term-look, chrome-themes ALL PASS, mousemode 40/40, find-highlights 16/16,
+  capture-selection 27/27, selection-reflow 24/24, top-edge-select 6/6, copy-tap 22/22, copypeek 43/43,
+  touch-copy 28/28, desktop-layout 255/255. v278d-vp3 (b1cb53c): the same, all pass (node 2045/0). ba618a3 is comment-only.
+
+## Exact next steps (in order; each its own commit)
+
+1. **C. copy mode stays prose** (coordinator brief): drop `copyMode` from `screenGate` (prose-classify.js) and from
+   `_prosePlan`'s gateOf (terminal-unit.js ~l.431; keep `copy` in info for the readout); add `#{rectangle_toggle}`
+   to the Go pane rows: `pkg/tmux/controller.go` `panesFormat` (insert after `#{alternate_on}`, `panesFields` 14→15,
+   shift parse indices; title stays last), `Pane.RectSelect bool json:"rectSelect"` in `pkg/tmux/types.go` next to
+   `AltScreen` (l.211), `layout.ActivePaneRectSelect` next to `ActivePaneAltScreen` (controller.go ~l.810, types.go
+   l.52), the `wt-panes` subscription string in `pkg/tmux/events.go` l.253 (append `#{rectangle_toggle}` so a toggle
+   refreshes the layout; never run-shell over the attached client, item 242); fix `pkg/tmux/rows_test.go`
+   TestParsePaneRows (add the field). Gate only on it (`rectSelect` → mono, reason 'rectangle selection'). Glide:
+   CSS transform transition ~150 ms on `.wt-prose-run` from drawn x to cell x when the gate turns on; instant under
+   `prefers-reduced-motion`. The typing block does not apply while copy mode is on (no typing happens in copy mode;
+   pass `cursor: null` to screenPlan when `inCopyMode || activePaneInMode`) — state it in DESIGN rule 3 + log. The
+   copy-mode cursor on prose rows: xterm's `.xterm-cursor` span stays visible at its cell; draw it in `_underlay`
+   at the drawn letter and hide xterm's there. Driver: click-drag into copy mode with `steps: 8` (mouseSection's
+   drag uses one move only because copy mode still gates the pane), glyph under the pointer unmoved (rect before /
+   after), rectangle selection (`send-keys -X rectangle-toggle`) turns the rows monospace. Update the driver's
+   checks that expect copy mode → monospace. DESIGN: drop the "(Phase 2, being built…)" notes; case table rows.
+2. **D. Markdown marks** as DESIGN "Markdown marks" says (`?prose-md=0/1`, Terminal > Markdown marks, tint via
+   `_underlay` boxes); add a markdown fixture to the manifest first.
 
 Helpers: `/tmp/claude-1000/-workspace/11148420-d0e0-4130-b144-a1dbccaaa7b8/scratchpad/one-driver.sh <driver>...`
 (mirrors resources/js → bindata, builds, runs drivers on the worktree; may be gone after a reboot — it is the
 verify-page.sh build + driver lines). verify-page on a frozen clone: `git clone -q /workspace/webtmux-278
-.scratch-prose/vp-X`, then verify-page.sh on it, alone on the machine.
+.scratch-prose/vp-X`, then verify-page.sh on it, alone on the machine (scratchpad `vp278.sh <clone-name>` does both,
+with the copy-mode drivers verify-copy-tap/copypeek/touch-copy).
 
 ## Results
 
@@ -256,8 +222,8 @@ Not started.
   `bindata/static/js`.
 - Go: `#{alternate_on}` in the pane rows and layout (`activePaneAltScreen`), the wt-panes
   subscription (with 279's title key).
-- Tests: `test/prose-classify.test.mjs`, `test/prose-mode.test.mjs`, fixtures in `test/fixtures/`
-  (claude-bottom, numbered-list, diagrams).
+- Tests: `test/prose-classify.test.mjs`, `test/prose-mode.test.mjs`, `test/prose-fixtures.test.mjs`, fixtures and
+  their manifest `test/fixtures/prose-fixtures.json` (new user examples go there before any rule change).
 - Drivers: `screenshots/harness/verify-prose-font.js` (fixture `fixtures/claude-fullscreen.raw`:
   Claude Code 2.1.336 fullscreen output recorded against a local API stub), `verify-desktop-layout.js`
   (Smart on/off per size; `PROSE=1` runs it all in Smart).
