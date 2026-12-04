@@ -18,6 +18,9 @@
 //  - the alternate screen (a full-screen program) is all monospace;
 //  - the Tools tray button turns it Off at once: no layer rows and no hidden rows left;
 //  - ?prose=1 / ?prose=0 switch it for the page; with WebGL on the setting is off and says why.
+//  - every fixture in test/fixtures/prose-fixtures.json (each user example) at the user's width:
+//    runs on their anchors, cells on their cells, the manifest's expectations; gallery in
+//    .scratch-prose/gallery/ (index.html).
 const { chromium } = require('playwright');
 const { execSync } = require('child_process');
 const fs = require('fs');
@@ -31,6 +34,7 @@ let failed = 0;
 function check(name, ok, detail = '') {
   if (!ok) failed++;
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? ' — ' + detail : ''}`);
+  return ok;
 }
 
 // ---- the samples ---------------------------------------------------------------------
@@ -296,6 +300,92 @@ async function tableSection(ctx) {
   const rule = rowOf(s, /^={20}/);
   check('…its ==== rules are art: monospace (xterm draws them)', rule >= 0 && !s.layer.find((r) => r.y === rule));
   await shot('prose-table-smart');
+}
+
+// Every fixture in test/fixtures/prose-fixtures.json (each user example, with its expectations as
+// data; test/prose-fixtures.test.mjs checks the same entries against the classifier), rendered at
+// the user's width in Monospace and Smart: every layer run on its anchor and every monospace cell
+// on its cell (±1 px), the manifest's prose / mono rows, pinned runs, columns and typing block; a
+// side-by-side per fixture in .scratch-prose/gallery/ (index.html lists them).
+async function manifestSection(ctx) {
+  const M = JSON.parse(fs.readFileSync('/src/test/fixtures/prose-fixtures.json', 'utf8'));
+  fs.mkdirSync(`${OUT}/gallery`, { recursive: true });
+  const shown = [];
+  for (const f of M.fixtures) {
+    const tag = `fixture ${f.name}`;
+    // The page at the fixture's width (the pane follows the page).
+    let s = await snap();
+    for (let i = 0; i < 4 && s.cols !== f.width; i++) {
+      const vw = page.viewportSize().width;
+      await page.setViewportSize({ width: Math.round(vw + (f.width - s.cols) * s.cw + (f.width > s.cols ? 1 : -1)), height: 800 });
+      s = await waitFor(async () => { const v = await snap(); return v && T('display -p -t dev:editor "#{pane_width}"').trim() === String(v.cols) ? v : null; }, 5000) || await snap();
+    }
+    if (!check(`${tag}: the page and the pane are ${f.width} columns wide`, s.cols === f.width && T('display -p -t dev:editor "#{pane_width}"').trim() === String(f.width), `${s.cols} cols`)) continue;
+    const ph = Number(T('display -p -t dev:editor "#{pane_height}"').trim());
+    const file = `/src/test/fixtures/${f.file}`;
+    const lines = fs.readFileSync(file, 'utf8').replace(/\n$/, '').split('\n');
+    const park = f.unit === false ? '' : f.cursor ? `printf '\\033[${f.cursor.row + 1};${f.cursor.col + 1}H'` : `printf '\\033[${ph};1H'`;
+    fs.writeFileSync(`/tmp/pfx-${f.name}.sh`, `clear\ncat ${file}\n${park}\nexec sleep infinity\n`);
+    T(`send-keys -t dev:editor 'bash /tmp/pfx-${f.name}.sh' Enter`);
+    const lastText = f.unit === false ? null : lines[lines.length - 1].trim().slice(0, 20);
+    s = await waitFor(async () => {
+      const v = await snap();
+      return v && v.anyLayer > 0 && (lastText === null || v.lines[lines.length - 1]?.includes(lastText)) && !v.lines.some((l) => l.includes(`pfx-${f.name}.sh`)) ? v : null;
+    }, 8000);
+    await sleep(600);
+    s = await snap();
+    const lr = (y) => s.layer.find((r) => r.y === y);
+    const runsOf = (y) => lr(y)?.runs || [];
+    const off = [];
+    const rowsShown = f.unit === false ? s.rows : lines.length;
+    for (let y = 0; y < rowsShown; y++) {
+      for (const r of runsOf(y)) if (anchorOff(r, s.cw) > 1) off.push(`${y}:${anchorText(r, s.cw)} ${JSON.stringify(r.text.slice(0, 20))}`);
+      for (const c of lr(y)?.cells || []) if (Math.abs(c.left - c.col * s.cw) > 1) off.push(`${y}:cell ${c.col} ${c.text} at ${c.left.toFixed(1)}`);
+    }
+    check(`${tag}: Smart draws rows, every run on its anchor and every monospace cell on its cell (±1 px)`, !!s && s.anyLayer > 0 && off.length === 0, off.slice(0, 6).join(' · '));
+    const bad = [];
+    for (const y of f.prose) if (!runsOf(y).length) bad.push(`row ${y} not prose`);
+    for (const y of f.mono) if (runsOf(y).length) bad.push(`row ${y} not mono: ${runsOf(y).map((r) => r.text.slice(0, 12))}`);
+    for (const [y, text, pin, kind = 'T'] of f.runs) {
+      const c = s.lines[y].indexOf(text);
+      if (c < 0) { bad.push(`row ${y}: no ${JSON.stringify(text)} on screen`); continue; }
+      if (!lr(y)) continue;                                        // xterm's own row: on its cells
+      if (kind !== 'T') {
+        const cells = lr(y).cells.filter((x) => x.col >= c && x.col < c + text.length);
+        if (pin === '~' ? cells.length > 0 : cells.length === 0) bad.push(`row ${y} ${JSON.stringify(text)}: ${pin === '~' ? 'drawn at its cells, not in the flow' : 'not drawn at its cells'}`);
+        continue;
+      }
+      const r = pin === 'L' ? runsOf(y).find((x) => x.anchor === 'left' && x.col === c)
+        : pin === 'R' ? runsOf(y).find((x) => x.anchor === 'right' && x.text.includes(text))
+          : runsOf(y).find((x) => x.text.includes(text) && (x.anchor === 'flow' || x.col !== c));
+      if (!r) bad.push(`row ${y} ${JSON.stringify(text)} ${pin}: ${runsOf(y).map((x) => anchorText(x, s.cw)).join(' ')}`);
+    }
+    for (const [edge, col, ys] of f.columns) {
+      for (const y of ys) {
+        if (!lr(y)) continue;
+        const ok = runsOf(y).some((r) => (edge === 'start' ? r.col === col && r.anchor === 'left' : r.end === col && r.anchor === 'right'))
+          || lr(y).cells.some((c) => c.col === (edge === 'start' ? col : col - 1));
+        if (!ok) bad.push(`column ${edge} ${col} row ${y}: ${runsOf(y).map((x) => anchorText(x, s.cw)).join(' ')}`);
+      }
+    }
+    if (f.typing) for (let y = f.typing[0]; y <= f.typing[1]; y++) if (lr(y)) bad.push(`typing row ${y} drawn by the layer`);
+    check(`${tag}: the manifest's rows, runs, columns${f.typing ? ', typing block' : ''}`, bad.length === 0, bad.slice(0, 6).join(' · '));
+    await shot(`gallery/${f.name}-smart`);
+    await ev(() => window.splitManager.setProseText('mono'));
+    await sleep(400);
+    await shot(`gallery/${f.name}-mono`);
+    await ev(() => window.splitManager.setProseText('smart'));
+    await sideBySide(ctx, `${OUT}/gallery/${f.name}-mono.png`, `${OUT}/gallery/${f.name}-smart.png`, `gallery/${f.name}`);
+    shown.push(f);
+    T('send-keys -t dev:editor C-c');
+    // A recording can leave the cursor hidden, the alternate screen or the mouse on: undo them.
+    T(`send-keys -t dev:editor "printf '\\033[?25h\\033[?1049l\\033[?1000l\\033[?1002l\\033[?1003l\\033[?1006l\\033[0m'; clear" Enter`);
+    await sleep(300);
+  }
+  const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  fs.writeFileSync(`${OUT}/gallery/index.html`, `<!doctype html><meta charset="utf-8"><title>Prose fixtures</title>
+<body style="background:#111;color:#ddd;font:15px system-ui;margin:16px">${shown.map((f) => `<h2>${esc(f.name)}</h2><p>${esc(f.origin)}</p><img src="${esc(f.name)}.png" style="max-width:100%">`).join('\n')}</body>`);
+  check('every manifest fixture is in the gallery', shown.length === M.fixtures.length, `${shown.length}/${M.fixtures.length}`);
 }
 
 async function main() {
@@ -609,6 +699,7 @@ async function main() {
     await sideBySide(ctx, `${OUT}/prose-fixtures-mono.png`, `${OUT}/prose-fixtures-smart.png`, 'prose-compare-fixtures');
   }
   await tableSection(ctx);
+  await manifestSection(ctx);
   await page.setViewportSize({ width: 1280, height: 800 });
   await sleep(500);
 
@@ -728,7 +819,8 @@ async function main() {
   const promptState = async () => {
     const v = await snap();
     const y = v.lines.findIndex((l) => /# echo word {2}x?\s*$/.test(l));
-    return { y, layer: !!v.layer.find((r) => r.y === y), hidden: v.hidden.includes(y), above: v.hidden.includes(rowOf(v, /^src\/app\.ts/)) };
+    const d = await ev((y) => { const u = window.splitManager.focusedUnit; const b = u.terminal.buffer.active; return { why: u.prose.debugInfo().rows[y]?.why, cy: b.cursorY, cx: b.cursorX, rows: u.terminal.rows, pane: u.prose.state }; }, y);
+    return { y, layer: !!v.layer.find((r) => r.y === y), hidden: v.hidden.includes(y), above: v.hidden.includes(rowOf(v, /^src\/app\.ts/)), d };
   };
   paintSample();
   await waitFor(async () => { const v = await snap(); return v && rowOf(v, /^\| Text/) >= 0 ? v : null; });
