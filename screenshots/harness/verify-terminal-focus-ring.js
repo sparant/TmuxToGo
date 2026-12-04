@@ -44,8 +44,10 @@ async function main() {
 
   // Focus a control outside the terminal: the sidebar's first focusable element.
   // The first VISIBLE focusable control in the sidebar, reported only if the focus really landed on it.
-  const focusSidebar = () => page.evaluate(() => {
+  const focusSidebar = () => page.evaluate(async () => {
     const sb = window.splitManager.sidebar;
+    // A terminal click closes an unpinned sidebar: open it again, as the person would.
+    if (sb.collapsed) { sb.collapsed = false; sb.overlay = false; sb.treeView = false; await sb.updateComplete; await new Promise((r) => setTimeout(r, 600)); }
     const root = sb.shadowRoot;
     const els = [...root.querySelectorAll('input:not([disabled]), button:not([disabled]), [tabindex]:not([tabindex="-1"])')]
       .filter((e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden');
