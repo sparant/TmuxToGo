@@ -1,0 +1,17 @@
+====================================================================================================
+  docker-usage  pass #45707  01:14:40  backend=proctree (CgroupDriver=none)
+====================================================================================================
+=== Per-container: CPU and process memory (RSS over each container's process tree) ===
+NAME                                          CPU %    MEM USAGE   MEM %         NET I/O (rx/tx)   PIDS
+llmrefine-1648919                           234.00%    317.55MiB   0.25%         2.20KiB / 0.00B      5
+llmrefine-1645007                           118.00%    590.11MiB   0.47%     190.14KiB / 2.82KiB      4
+claude-monitor                              117.00%      4.61GiB   3.74%      10.23MiB / 3.40MiB      1
+claude-docker-run-2                           3.00%    797.05MiB   0.63%       3.49GiB / 2.90GiB   4137
+vllm-1                                        2.00%    410.25MiB   0.32%    164.78MiB / 21.25GiB      3
+stupefied_kare                                0.00%     55.16MiB   0.04%      2.60MiB / 67.01KiB      8
+wtios-ui-429948-plain                         0.00%      9.13MiB   0.01%     12.83MiB / 12.34MiB      1
+pi-docker-pi-run-3                            0.00%    122.65MiB   0.10%    36.30MiB / 433.14KiB      2
+litellm                                       0.00%    453.98MiB   0.36%   364.03KiB / 182.67KiB      1
+claude-docker-run-1                           0.00%    537.21MiB   0.42%   182.75MiB / 789.74MiB  10350
+gitlist                                       0.00%      3.23MiB   0.00%         6.08KiB / 0.00B     36
+webtmux-ssh-test                              0.00%      1.70MiB   0.00%       6.49KiB / 397.00B      1

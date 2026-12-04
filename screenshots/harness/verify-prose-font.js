@@ -271,6 +271,33 @@ async function mouseSection(y) {
   await sleep(500);
 }
 
+// Rule 2's column vote on the user's docker-usage table (test/fixtures/docker-usage.txt): NAME by
+// its start; CPU %, MEM USAGE, NET I/O (rx/tx) and PIDS by their ends, every value and its header
+// label ending on its column's last cell (±1 px); MEM % (values as wide as the header: a tie) by
+// its start, on its first cell.
+async function tableSection(ctx) {
+  T("send-keys -t dev:editor 'clear; cat /src/test/fixtures/docker-usage.txt' Enter");
+  let s = await waitFor(async () => { const v = await snap(); return v && rowOf(v, /^webtmux-ssh-test/) >= 0 && v.anyLayer > 0 ? v : null; });
+  await sleep(500);
+  s = await snap();
+  const h = rowOf(s, /^NAME {10}/); const last = rowOf(s, /^webtmux-ssh-test/);
+  const bad = []; let n = 0;
+  for (let y = h; y >= 0 && y <= last; y++) {
+    const lr = s.layer.find((r) => r.y === y);
+    if (!lr) { bad.push(`row ${y}: no layer row`); continue; }
+    for (const r of lr.runs) {
+      n++;
+      const want = r.col === 0 ? 'left' : r.col >= 67 && r.end <= 72 ? 'left' : 'right';
+      if (r.anchor !== want || anchorOff(r, s.cw) > 1) bad.push(`${y}:${anchorText(r, s.cw)} ${r.anchor}≠${want} ${JSON.stringify(r.text)}`);
+    }
+  }
+  check('docker-usage table: NAME and MEM % by their starts, CPU % / MEM USAGE / NET I/O / PIDS by their ends, each on its cell (±1 px)',
+    h >= 0 && n >= 13 * 6 && bad.length === 0, `${n} runs; ${bad.slice(0, 6).join(' · ')}`);
+  const rule = rowOf(s, /^={20}/);
+  check('…its ==== rules are art: monospace (xterm draws them)', rule >= 0 && !s.layer.find((r) => r.y === rule));
+  await shot('prose-table-smart');
+}
+
 async function main() {
   fs.mkdirSync(OUT, { recursive: true });
   const browser = await chromium.launch();
@@ -352,7 +379,8 @@ async function main() {
     if (lr && k === 'ls') check(`…its monospace cells (the art) sit on their cells`, lr.cells.length > 0 && lr.cells.every((c) => Math.abs(c.left - c.col * s.cw) <= 1), JSON.stringify(lr.cells.slice(0, 4)));
   }
   // A markdown table's last | ends on the rule's last column: pinned by its end (right).
-  check("a markdown table's closing | is pinned by its end under the rule line", !!layerRow(rows.tableHead)?.runs.some((r) => r.text === '|' && r.anchor === 'right' && anchorOff(r, s.cw) <= 1),
+  // (Its column: the next row's closing | — the rule line above is a separator, rule 2.)
+  check("a markdown table's closing | is pinned on its cell, in a column with the next row's", !!layerRow(rows.tableHead)?.runs.some((r) => r.col > 0 && r.text === '|' && r.anchor !== 'flow' && anchorOff(r, s.cw) <= 1),
     JSON.stringify(layerRow(rows.tableHead)?.runs.map((r) => [r.anchor, r.col, r.text])));
   check('ls -l: the permission bits are monospace (art), the size column right-anchored',
     !!layerRow(rows.ls)?.cells.some((c) => c.col === 0) && !!layerRow(rows.ls2)?.runs.some((r) => r.anchor === 'right' && /^160/.test(r.text)), JSON.stringify(layerRow(rows.ls2)?.runs.map((r) => [r.col, r.anchor, r.text])));
@@ -580,6 +608,7 @@ async function main() {
     await ev(() => window.splitManager.setProseText('smart'));
     await sideBySide(ctx, `${OUT}/prose-fixtures-mono.png`, `${OUT}/prose-fixtures-smart.png`, 'prose-compare-fixtures');
   }
+  await tableSection(ctx);
   await page.setViewportSize({ width: 1280, height: 800 });
   await sleep(500);
 

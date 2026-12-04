@@ -13,11 +13,11 @@
 //      use icons, wide characters) and art-like runs (more than ~30% punctuation) are drawn in
 //      the terminal's monospace font; everything else in the friendly font.
 //   2. WHERE IT SITS. A line is cut into runs at gaps of 2+ spaces and where the font changes
-//      (rule 1). A run is PINNED to its monospace cell when (a) it begins the line's text, (b) its
-//      start or its end column lines up with the start or end of a run on the line above or
-//      below, or (c) it follows a wide gap (4+ spaces). Pinned by its end only (the end lines up,
-//      the start does not; or the line's last run, after a wide gap or indentation, in the right
-//      half and ending near the right edge) it is RIGHT-anchored. Every other run FLOWS: it follows the run before it, its gap drawn
+//      (rule 1). A run's COLUMN is the run and the runs overlapping it on the lines above and below
+//      (pinRuns). When the column's runs share its start or end, it is pinned by whichever edge
+//      more of them share (ends: RIGHT-anchored; otherwise left). Otherwise it is pinned left when
+//      it begins the line's text or follows a wide gap (4+ spaces), right when it is the line's
+//      last run near the right edge; every other run FLOWS after the run before it, its gap drawn
 //      as friendly-font spaces. A run drawn too wide for its cells is drawn monospace instead.
 //   3. EXCEPTIONS (monospace). What is being typed (user, 2026-12-03: typing must never make a
 //      line jump): inside a frame (rule lines above and below the cursor) its interior, else the
@@ -131,15 +131,34 @@ export function typingBlock(lines, cy) {
 }
 
 // Rule 2 for a region's lines: sets `pin` on every run — 'left', 'right' or '' (flows).
+// A run's COLUMN (user, 2026-12-03): the run, and walking up and down through consecutive lines,
+// the run on each line that overlaps its cells (the one sharing its start, else its end, else the
+// first; a line with none ends the walk, and for a text run so does a separator — a monospace run
+// longer than it, such as a ==== or ──── rule). When some of the column's runs share the run's start or its end, the column decides:
+// more shared ends than starts → anchored by its end (right-aligned columns: numbers, sizes),
+// otherwise by its start. Otherwise a run is pinned left when it begins
+// the line's text or follows a wide gap — right when it is the line's last run in the right
+// half, after a wide gap or the indentation, ending near the right edge — and flows otherwise.
 export function pinRuns(lines, width) {
-  const starts = lines.map((runs) => new Set(runs.map((r) => r.start)));
-  const ends = lines.map((runs) => new Set(runs.map((r) => r.end)));
-  const near = (sets, i, c) => !!(sets[i - 1]?.has(c) || sets[i + 1]?.has(c));
+  const overlapping = (runs, r) => runs.filter((o) => o.start < r.end && o.end > r.start);
   lines.forEach((runs, i) => runs.forEach((r, k) => {
-    const s = near(starts, i, r.start); const e = near(ends, i, r.end);
+    const col = [r];
+    for (const step of [-1, 1]) {
+      for (let j = i + step; j >= 0 && j < lines.length; j += step) {
+        const o = overlapping(lines[j], r);
+        const m = o.find((x) => x.start === r.start) || o.find((x) => x.end === r.end) || o[0];
+        // For text, a separator (a ==== or ──── rule: monospace and longer than the run) ends the
+        // column; a border's column runs through the box's top and bottom.
+        if (!m || (r.kind === 'text' && !r.mono && (m.kind === 'draw' || m.mono) && m.end - m.start > r.end - r.start)) break;
+        col.push(m);
+      }
+    }
+    const starts = col.filter((m) => m.start === r.start).length;
+    const ends = col.filter((m) => m.end === r.end).length;
     const edge = k === runs.length - 1 && (k === 0 ? r.start : r.gap) >= WIDE_GAP && r.end >= width - RIGHT_EDGE && r.start >= width / 2;
-    if (!s && (edge || (e && k > 0))) r.pin = 'right';
-    else if (k === 0 || s || r.gap >= WIDE_GAP) r.pin = 'left';
+    if (Math.max(starts, ends) >= 2) r.pin = ends > starts ? 'right' : 'left';
+    else if (edge) r.pin = 'right';
+    else if (k === 0 || r.gap >= WIDE_GAP) r.pin = 'left';
     else r.pin = '';
   }));
   return lines;

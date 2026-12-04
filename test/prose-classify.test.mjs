@@ -177,3 +177,20 @@ test('paneRegions: split tmux panes are classified apart, each with its own gate
   assert.ok(plan[0].why.includes('gate: full-screen program'));
 });
 
+
+test("rule 2's column vote: the docker-usage table (the user's paste) — names by start, numbers by end", () => {
+  const P = screenPlan(fixture('docker-usage'));
+  for (const y of [0, 2]) assert.equal(P[y].runs[0].mono, 'art', `the ==== rule on line ${y + 1} is art`);
+  assert.equal(P[1].runs[0].pin, 'left', 'the title line: the ==== rules end its column walk, so no coincidence below pulls it right');
+  for (let y = 4; y <= 16; y++) {
+    const pins = P[y].runs.map((r) => r.pin);
+    assert.equal(pins[0], 'left', `line ${y + 1}: NAME by its start`);
+    // CPU %, MEM USAGE, NET I/O (rx/tx) — one run "x / y", joined over single spaces — and PIDS by
+    // their ends, the header labels too; rows of equal-width values (the 0.00% rows) do not flip.
+    assert.deepEqual([1, 2, 4, 5].map((k) => pins[k]), ['right', 'right', 'right', 'right'], `line ${y + 1}: ${JSON.stringify(P[y].runs.map((r) => [r.start, r.pin, r.text]))}`);
+    // MEM %: every value as wide as its header, so starts and ends tie: by its start.
+    assert.equal(pins[3], 'left', `line ${y + 1}: MEM % (a tie) by its start`);
+  }
+  assert.equal(P[5].runs[4].text, '2.20KiB / 0.00B');
+  assert.ok(P.slice(4).every((p) => p.runs.filter((r) => r.pin === 'right').every((r) => [51, 64, 96, 103].includes(r.end))), 'every right-anchored run ends on its column');
+});
