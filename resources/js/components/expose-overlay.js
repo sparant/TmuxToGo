@@ -904,7 +904,7 @@ class WebtmuxExpose extends LitElement {
     const field = this.hostFilter
       ? html`<span class="filter-ask ${this._query ? '' : 'empty'}" part="expose-filter" role="button"
             aria-label="Filter windows" @click=${() => this._askHostFilter()}>${this._query || 'Filter windows'}</span>`
-      : html`<input class="filter-field" part="expose-filter" type="search" placeholder="Filter windows"
+      : html`<input class="filter-field" part="expose-filter" type="search" placeholder="Filter windows" data-wt-lift="own"
             autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
             enterkeyhint="go" aria-label="Filter windows"
             .value=${this._query} @input=${(e) => this._setSearch(wordsOf(e.target.value))} />`;

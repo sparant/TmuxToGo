@@ -114,6 +114,7 @@
 // profile flag hostInput and the state field inputTarget. Nothing version 1
 // defined changed. The DOM side of key delivery and focus tracking is injected as
 // `input`.
+import { installFieldLift } from './field-lift.js';
 import { createPanelHost } from './panel-host.js';
 import { TOOLBAR_PLACES } from './panel-region.js';
 import { hostInput, keyEventInit, createInputHost } from './host-input.js';
@@ -1817,6 +1818,9 @@ export function installHostBridge(win = globalThis) {
     prose: { mode: proseMode, state: (m) => (m?.focusedUnit?.prose?.state?.on ? 'on' : 'off') },
   });
   onSocketClosed((u) => bridge.socketClosed(u));
+  // A focused text field of a panel stays above the keyboard the profile reports (field-lift.js,
+  // webtmux-ios item 285): the keyboard covers the web view without resizing it.
+  installFieldLift(() => bridge.profile, { win, doc: win.document });
   // The other terminal changed (on, off, its window): the state follows.
   win.addEventListener?.('webtmux-other-terminal', () => bridge.overlayChanged());
   // A prose layer came or went (prose-layer.js 'webtmux-prose'): state.prose follows.

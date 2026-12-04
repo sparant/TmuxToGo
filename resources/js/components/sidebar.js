@@ -492,6 +492,9 @@ class WebtmuxSidebar extends LitElement {
       transform: none;
       box-sizing: border-box;
       padding: 0 12px 12px;
+      /* What is scrolled into view (a focused field: field-lift.js, item 285) stays
+         clear of the sticky head (.full-head: 48 px and its 8 px gap). */
+      scroll-padding-top: 56px;
       border-left: none;
       box-shadow: none;
       transition: none;
@@ -2047,6 +2050,7 @@ class WebtmuxSidebar extends LitElement {
           ? html`
             <input
               class="session-edit"
+              data-wt-lift="own"
               .value=${sess.name}
               @keydown=${(e) => this.onSessionRenameKey(e, sess.name)}
               @paste=${(e) => this.onNamePaste(e)}
@@ -2281,6 +2285,7 @@ class WebtmuxSidebar extends LitElement {
             ? html`
           <input
             class="session-edit tree-edit"
+            data-wt-lift="own"
             .value=${node.name}
             @keydown=${(e) => this.onSessionRenameKey(e, node.name)}
             @paste=${(e) => this.onNamePaste(e)}
@@ -2364,6 +2369,7 @@ class WebtmuxSidebar extends LitElement {
           ? html`
         <input
           class="window-edit"
+          data-wt-lift="own"
           .value=${win.name || ''}
           @keydown=${(e) => this.onRenameKey(e, win.id)}
           @paste=${(e) => this.onNamePaste(e)}
