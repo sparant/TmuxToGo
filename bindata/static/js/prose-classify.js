@@ -15,7 +15,7 @@
 //   1. WHICH FONT. Drawing characters, art-like runs (isArt) and a frame's top or bottom edge
 //      (isFrameEdge) are monospace; every other run the friendly font.
 //   2. WHERE IT SITS. A run lines up with its column, the runs overlapping it above and below
-//      that stand apart (pinRuns): pinned by the edge more of them share (ends: right-anchored).
+//      that stand apart (a line's first run by its start only; pinRuns): pinned by the edge more of them share (ends: right-anchored).
 //      Without one it is
 //      pinned when it stands apart (right-anchored as the line's last run near the right edge, else
 //      by its start when it begins the line's text or follows a wide gap) and flows otherwise. A
@@ -241,13 +241,17 @@ export function pinRuns(lines, width) {
   // the box's top and bottom as before.)
   const atEdge = (runs, r, k) => k === runs.length - 1 && (k === 0 ? r.start : r.gap) >= WIDE_GAP && r.end >= width - RIGHT_EDGE && r.start >= width / 2;
   const between = (p, r) => r.gap >= 2 || r.cut || r.mark || p.mark || p.kind !== r.kind;
-  const apart = new Set();
+  // A line's first run that does not stand apart still joins a column by its start (its
+  // indentation: a bullet's text over its continuation lines), never by its end.
+  const apart = new Set(); const lineFirst = new Set();
   for (const runs of lines) {
     runs.forEach((r, k) => {
       const p = runs[k - 1]; const n = runs[k + 1];
       if ((p && between(p, r)) || (n && between(r, n)) || atEdge(runs, r, k)) apart.add(r);
+      else if (!p) lineFirst.add(r);
     });
   }
+  const joins = (m, r) => apart.has(m) || (lineFirst.has(m) && m.start === r.start);
   lines.forEach((runs, i) => runs.forEach((r, k) => {
     const col = [r];
     const strict = friendly(r);
@@ -258,7 +262,7 @@ export function pinRuns(lines, width) {
         const m = o.find((x) => x.start === r.start) || o.find((x) => x.end === r.end) || o[0];
         // For text, a separator (a ==== or ──── rule: monospace and longer than the run) ends the
         // column; a border's column runs through the box's top and bottom.
-        if (!m || (strict && !apart.has(m)) || (strict && (m.kind === 'draw' || m.mono) && m.end - m.start > r.end - r.start)) break;
+        if (!m || (strict && !joins(m, r)) || (strict && (m.kind === 'draw' || m.mono) && m.end - m.start > r.end - r.start)) break;
         col.push(m);
       }
     }

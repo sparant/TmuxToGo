@@ -176,6 +176,17 @@
       "columns": [["start", 4, [2, 3, 4, 5, 6, 7, 8, 9, 11]], ["start", 2, [13, 14, 15, 16, 17, 18, 19, 20, 21]]],
       "typing": [25, 26],
       "origin": "The same screen one line scrolled (the user: 'after one scroll, right'): the same rows, the Jump-to-bottom overlay now over 'It's logged …'. Same expectations, rows shifted."
+    },
+    {
+      "name": "claude-answer-wrap",
+      "file": "claude-answer-wrap.txt",
+      "origin": "User's phone screenshot 0525db61 (trial c6b85e2 = page db60658), 2026-12-03, transcribed with Claude's wrap (paragraph text exact, pane 78 columns assumed): the continuation line '    a neighbouring line ended. So it was drawn against the right side, far' was drawn from ~45% across to the right edge. Its end (74) is the end of the lines above, so the old column vote right-anchored it (the drawn x was its end cell's, not a cell-edge fault). Every line left at its indent; the bullet's text on its continuation lines' column.",
+      "width": 78,
+      "cursor": null,
+      "prose": [0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14],
+      "mono": [3],
+      "runs": [[10, "a neighbouring line ended. So it was drawn against the right side, far", "L"], [9, "- In your first screenshot, \"Monospace lines and Smart off:\" ended where", "L"], [0, "Your screenshots make the cause fairly clear, and I don't think it's", "L"], [7, "with the line above or below, and decide it's a right-aligned column. So", "L"]],
+      "columns": [["start", 2, [0, 1, 2, 4, 5, 6, 7, 8, 9, 12, 13]], ["start", 4, [10, 11, 14]]]
     }
   ]
 }
