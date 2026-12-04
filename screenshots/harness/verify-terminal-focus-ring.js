@@ -74,19 +74,11 @@ async function main() {
   check('single view: Tab back into the terminal brings the ring back', back && solid(r[0]), JSON.stringify(r));
 
   // ---- dashed: a focused sidebar row previewing the terminal's window
-  tmux('new-window', '-d', '-t', 'scratch:', '-n', 'ringx');
+  const wid = tmux('new-window', '-d', '-P', '-F', '#{window_id}', '-t', 'scratch:', '-n', 'ringx').trim();
   await sleep(2500);
   await focusSidebar();
-  const rowBox = await page.evaluate(() => {
-    const root = window.splitManager.sidebar.shadowRoot;
-    const cur = window.splitManager.focusedUnit.layout?.activeWindowId;
-    const rows = [...root.querySelectorAll('.window-tab')].filter((e) => e.getClientRects().length && !e.classList.contains('active') && !e.classList.contains('current'));
-    const el = rows.find((e) => /ringx/.test(e.textContent)) || rows[0];
-    if (!el) return null;
-    const b = el.getBoundingClientRect();
-    return { x: b.x + b.width / 2, y: b.y + b.height / 2, cur };
-  });
-  if (rowBox) await page.mouse.move(rowBox.x, rowBox.y);
+  // What a keyboard browse in the sidebar does: preview the window under the cursor, keep the focus in the panel.
+  await page.evaluate(([id]) => { const sb = window.splitManager.sidebar; sb.previewWindowRow(id, 'scratch'); sb.focusPanel(); }, [wid]);
   let dashed = null;
   for (let i = 0; i < 20 && !dashed; i++) {
     await sleep(300);
@@ -94,7 +86,7 @@ async function main() {
     if (rr[0] && rr[0].style === 'dashed') dashed = rr;
   }
   check('single view: a focused sidebar control previewing the terminal draws the dashed ring', !!dashed, JSON.stringify(dashed || await rings(page)));
-  await page.mouse.move(5, 5);
+  await page.evaluate(() => window.splitManager.sidebar.endPreview());
   await sleep(600);
   await page.click('.region .xterm-screen', { position: { x: 60, y: 40 } });
   await sleep(300);
