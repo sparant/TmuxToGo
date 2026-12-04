@@ -5583,8 +5583,8 @@ export class SplitManager {
     if (this._isReaderPane(pane)) { this._windowIntoReaderPane(pane, id, session); return; }
     const u = pane;
     if (!u) return;
-    // A window picked into a pane showing a service closes the service's tab there.
-    if (u.serviceCover) this.services.close(u);
+    // A window picked into a pane showing a service hides it there; it stays open (item 292).
+    if (u.serviceCover) this.services.hide(u);
     // Hosted, the service is the app's region: it closes on a window picked in the page.
     else this.services?.closeHosted?.();
     // Any real navigation ends an in-progress browse. Reached from commit() this is

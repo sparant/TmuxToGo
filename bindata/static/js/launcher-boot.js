@@ -30,7 +30,7 @@ export function installLauncher({ manager, win = window, hosted = false } = {}) 
   bridge = createLadderBridge({
     post: (m) => link.post(m),
     units: () => (Array.isArray(manager.units) ? manager.units : []),
-    afterReconnect: () => { manager.reconcileLiveFeeds?.(); },
+    afterReconnect: () => { manager.reconcileLiveFeeds?.(); manager.services?.reloadResident?.(); },
   });
   onSocketClosed((unit, detail) => { if (isLauncherOwned()) bridge.socketClosed(unit, detail); });
   current = link;

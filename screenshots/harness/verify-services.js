@@ -21,6 +21,7 @@
 //   7. Pinned: a service row's pin puts it in the pinned bar as a named tile (stored as its
 //      item ref in the shared 'pip' set); a tap on the tile shows it; ⌃⌥I over a shown
 //      service unpins it
+//   4c. (item 292) an opened service stays resident: hiding keeps its frame, address and history; x closes it
 //   8. the launcher going away hides it all again (a pinned service's tile too, its stored
 //      entry kept); its return brings the tile back
 const { chromium } = require('playwright');
@@ -68,6 +69,8 @@ const ping = (port) => new Promise((resolve) => {
   const s1 = stub(18181, {});
   s1.srv.on('request', (req) => { if (req.headers['sec-fetch-dest'] === 'iframe') locations.nb = req.url; });
   const s2 = stub(18182, { 'X-Frame-Options': 'DENY' });
+  const s3 = stub(18183, {});   // item 292: a second service that may be framed
+  s3.srv.on('request', (req) => { if (req.headers['sec-fetch-dest'] === 'iframe') locations.nc = req.url; });
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ viewport: { width: 1300, height: 820 }, httpCredentials: { username: 'wt', password: 'wt' } });
   const page = await ctx.newPage();
@@ -96,7 +99,7 @@ const ping = (port) => new Promise((resolve) => {
     const out = list.map((s) => ({
       name: s.name, port: s.port, path: s.path || '',
       url: `http://127.0.0.1:${s.port}${s.path || '/'}`,
-      frameable: s.port !== 18182, alive: s.port === 18181 || s.port === 18182,
+      frameable: s.port !== 18182, alive: [18181, 18182, 18183].includes(s.port),
       ...(s.public ? { public: true, publicPort: s.port } : {}),
     }));
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(out) });
@@ -405,7 +408,60 @@ const ping = (port) => new Promise((resolve) => {
     const other = (u.layout.windows || []).find((w) => w.id !== u.layout.activeWindowId) || u.layout.windows[0];
     m.goToWindowIn(u, other.id, m.logicalSession(u));
   });
-  check('a window picked in that pane closes the service tab', await waitFor(() => ev(() => !window.webtmux.manager.focusedUnit.region.querySelector('.service-cover')), 3000) !== null);
+  check('a window picked in that pane hides the service (it stays open, item 292)', await waitFor(() => ev(() => !window.webtmux.manager.focusedUnit.region.querySelector('.service-cover[data-service="nb"]')?.dataset.shown?.startsWith('1') && !!window.webtmux.manager.focusedUnit.region.querySelector('.service-cover[data-service="nb"]')), 3000) !== null);
+  await ev(() => window.webtmux.manager.services.closeService('nb'));
+
+  // ---- 5b. item 292: an opened service stays resident until closed ---------------------------
+  tmux('set-option', '-g', '@wt_services', JSON.stringify([...JSON.parse(option() || '[]'), { name: 'nc', port: 18183 }]));
+  await ev(() => window.webtmux.manager.services.model.refresh());
+  await waitFor(() => ev(() => !!window.webtmux.manager.services.model.byName('nc')), 4000);
+  const pick = (n) => ev((n) => window.webtmux.manager.pickItem({ kind: 'service', id: `service:${n}`, session: '', name: n }), n);
+  const shownCover = (n) => ev((n) => { const c = window.webtmux.manager.focusedUnit.region.querySelector(`.service-cover[data-service="${n}"]`); return !!c && c.dataset.shown !== '0'; }, n);
+  const barOf = (n) => ev((n) => { const c = window.webtmux.manager.focusedUnit.region.querySelector(`.service-cover[data-service="${n}"]`);
+    return c && { addr: c.querySelector('.svc-addr').value, back: !c.querySelector('.svc-back').disabled }; }, n);
+  const pathOf = (port) => { const f = page.frames().find((x) => x.url().startsWith(`http://127.0.0.1:${port}`)); return f ? new globalThis.URL(f.url()).pathname : null; };
+  await pick('nb');
+  await waitFor(async () => (await barOf('nb'))?.addr === '/', 5000);
+  await ev(() => { const f = window.webtmux.manager.focusedUnit.region.querySelector('.service-cover[data-service="nb"] iframe');
+    f.__mark = 'first'; f.__loads = 0; f.addEventListener('load', () => { f.__loads++; }); });
+  await page.frames().find((f) => f.url().startsWith('http://127.0.0.1:18181')).evaluate(() => { location.href = '/res/two.html'; });
+  check('292: navigating inside the service moves the bar', await waitFor(async () => (await barOf('nb'))?.addr === '/res/two.html', 5000) !== null, JSON.stringify(await barOf('nb')));
+  const snap = () => ev(() => { const f = window.webtmux.manager.focusedUnit.region.querySelector('.service-cover[data-service="nb"] iframe'); return { mark: f.__mark, loads: f.__loads, src: f.getAttribute('src') }; });
+  const before292 = await snap();
+  await pick('nc');
+  await waitFor(async () => (await barOf('nc'))?.addr === '/', 5000);
+  check('292: picking another service shows it', await shownCover('nc'));
+  const hid = await ev(() => { const c = window.webtmux.manager.focusedUnit.region.querySelector('.service-cover[data-service="nb"]');
+    return c && { vis: getComputedStyle(c).visibility, pe: getComputedStyle(c).pointerEvents, inert: c.inert, aria: c.getAttribute('aria-hidden'), shown: c.dataset.shown }; });
+  check('292: …and the first stays open, hidden (invisible, no pointer, inert, out of the accessibility tree)', hid && hid.vis === 'hidden' && hid.pe === 'none' && hid.inert === true && hid.aria === 'true', JSON.stringify(hid));
+  await ev(() => {
+    const m = window.webtmux.manager; const u = m.focusedUnit;
+    const other = (u.layout.windows || []).find((w) => w.id !== u.layout.activeWindowId) || u.layout.windows[0];
+    m.goToWindowIn(u, other.id, m.logicalSession(u));
+  });
+  await waitFor(async () => !(await shownCover('nc')), 3000);
+  check('292: picking a tmux window hides the second too, both stay open', !(await shownCover('nb')) && !(await shownCover('nc')) && await ev(() => !!document.querySelector('.service-cover[data-service="nb"]') && !!document.querySelector('.service-cover[data-service="nc"]')));
+  await pick('nb');
+  await waitFor(() => shownCover('nb'), 3000);
+  await sleep(1200);
+  const after292 = await snap();
+  check('292: picking the first again shows the same frame (same element)', after292.mark === 'first', JSON.stringify(after292));
+  check('292: …no reload (no new load event, src unchanged)', after292.loads === before292.loads && after292.src === before292.src, JSON.stringify({ before292, after292 }));
+  check('292: …at the same address (frame and bar)', (await pathOf(18181)) === '/res/two.html' && (await barOf('nb'))?.addr === '/res/two.html', `${await pathOf(18181)} ${JSON.stringify(await barOf('nb'))}`);
+  check('292: …and ◀ is still there', (await barOf('nb'))?.back === true);
+  await ev(() => window.webtmux.manager.focusedUnit.region.querySelector('.service-cover[data-service="nb"] .svc-back').click());
+  check('292: ◀ returns to the first page', await waitFor(async () => (await pathOf(18181)) === '/' && (await barOf('nb'))?.addr === '/', 5000) !== null, `${await pathOf(18181)} ${JSON.stringify(await barOf('nb'))}`);
+  await ev(() => window.webtmux.manager.focusedUnit.region.querySelector('.service-cover[data-service="nb"] .svc-close').click());
+  check('292: × removes the frame', await ev(() => !document.querySelector('.service-cover[data-service="nb"]')));
+  await pick('nb');
+  await waitFor(() => shownCover('nb'), 3000);
+  await waitFor(async () => (await barOf('nb'))?.addr === '/', 5000);
+  const reopened = await ev(() => { const f = window.webtmux.manager.focusedUnit.region.querySelector('.service-cover[data-service="nb"] iframe'); return { mark: f.__mark || null }; });
+  check('292: reopening after × starts fresh at the root with no history', reopened.mark === null && (await pathOf(18181)) === '/' && (await barOf('nb'))?.back === false, JSON.stringify({ reopened, back: await barOf('nb') }));
+  await ev(() => { window.webtmux.manager.services.closeService('nb'); });
+  tmux('set-option', '-g', '@wt_services', JSON.stringify(JSON.parse(option()).filter((x) => x.name !== 'nc')));
+  await ev(() => window.webtmux.manager.services.model.refresh());
+  check('292: a service removed from the configuration closes its frame', await waitFor(() => ev(() => !document.querySelector('.service-cover[data-service="nc"]') && !window.webtmux.manager.services.residents.has('nc')), 4000) !== null);
 
   // ---- 6. not frameable: a new browser tab ---------------------------------------------------
   await ev(() => { window.__opened.length = 0; });
@@ -527,6 +583,6 @@ const ping = (port) => new Promise((resolve) => {
   console.log(`\n${results.length - failed.length}/${results.length} checks passed`);
   try { tmux('set-option', '-gu', '@wt_services'); } catch (e) { /* fine */ }
   await browser.close();
-  s1.srv.close(); s2.srv.close();
+  s1.srv.close(); s2.srv.close(); s3.srv.close();
   process.exit(failed.length ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

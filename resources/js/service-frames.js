@@ -4,8 +4,10 @@
 // A service item is shown the way the launcher says it can be:
 //   iframe  a cover over the focused pane (like a reader over a live view): a strip with
 //           its name, "Open in a new tab" and ×, then the service at its local address.
-//           × closes the cover and leaves the service running; picking a window in that
-//           pane closes it too (SplitManager.goToWindowIn).
+//           × closes the service (its frame and history go) and leaves it running. Anything
+//           else shown in that pane (a window, a capture, another service) only HIDES it: an
+//           opened service stays resident until closed, and comes back with the same frame
+//           (no reload), address, ◀ ▶ history and scroll (item 292; service-residents.js).
 //   open    the service cannot be framed (X-Frame-Options / CSP frame-ancestors): it opens
 //           in a normal browser tab at its local address.
 // Either way the pick is a visit (noteItemAccess), so the service takes a recents tab, a
@@ -20,6 +22,7 @@ import { clearStoredLaunchToken } from './launch-fragment.js';
 import { ServicesModel, displayMode, openAddress } from './services.js';
 import { serviceItem, serviceNameOf } from './view-item.js';
 import { AddressHistory } from './service-history.js';
+import { ResidentServices } from './service-residents.js';
 import { queryLocation, parseAddress, frameAddress, fitLeft } from './service-address.js';
 
 // How often the list (and each service's liveness) is asked again while the page runs.
@@ -48,6 +51,9 @@ const STYLE = `
      service the system's own preference, as in a normal tab. */
   color-scheme: light dark; }
 .region.previewing > .service-cover { visibility: hidden; }
+/* A resident that is not shown keeps its frame (moving or display:none would reload it): it is only
+   invisible, out of reach of the pointer, the tab order and the accessibility tree. */
+.service-cover[data-shown="0"] { visibility: hidden; pointer-events: none; }
 `;
 
 function ensureStyle(doc) {
@@ -75,6 +81,9 @@ export class ServiceFrames {
     });
     this.model.subscribe(() => this._changed());
     this._timer = null;
+    // Every opened service, shown or not, until closed (item 292). The only owner of the frames.
+    this.residents = new ResidentServices();
+    this._tracking = false;
   }
 
   start() {
@@ -142,12 +151,74 @@ export class ServiceFrames {
     return true;
   }
 
+  // Show service `s` over `unit`: its resident frame (made the first time, or again at its own
+  // address when its element was lost with a closed pane), whatever else this pane showed hidden.
   _cover(unit, s) {
     const doc = unit.region.ownerDocument;
     ensureStyle(doc);
-    const was = unit.serviceCover;
-    if (was && was.name === s.name && was.url === s.url) return was;
-    if (was) was.el.remove();
+    let e = this.residents.get(s.name);
+    const lost = e && !e.el.isConnected ? e : null;
+    if (lost) { this.residents.close(s.name); e = null; }
+    this._home = unit.region;
+    if (!e) e = this.residents.open(s.name, () => this._build(doc, s, lost));
+    // Shown in one place at a time: another pane that showed it lets go (its frame stays).
+    for (const u of this.mgr.units || []) if (u !== unit && u.serviceCover === e) { u.serviceCover = null; u._seenItem = null; }
+    for (const h of this.residents.show(s.name, unit)) this._apply(h);
+    unit.serviceCover = e;
+    this._apply(e);
+    return e;
+  }
+
+  // Draw one entry's visible state: shown (placed over its pane) or hidden (kept, unreachable).
+  _apply(e) {
+    const shown = !!e.shown;
+    e.el.dataset.shown = shown ? '1' : '0';
+    e.el.inert = !shown;
+    if (shown) e.el.removeAttribute('aria-hidden'); else e.el.setAttribute('aria-hidden', 'true');
+    if (!shown) {
+      for (const u of this.mgr.units || []) if (u.serviceCover === e) { u.serviceCover = null; u._seenItem = null; }
+      return;
+    }
+    this._place(e);
+  }
+
+  // The frame is never re-parented (that reloads it): in its own pane it fills it, over another
+  // pane it overlays that pane's box and follows it.
+  _place(e) {
+    const region = e.place?.region;
+    const st = e.el.style;
+    if (!region) return;
+    if (e.el.parentNode === region) {
+      st.position = ''; st.left = st.top = st.width = st.height = ''; st.inset = '';
+      return;
+    }
+    this._follow(e);
+    this._track();
+  }
+
+  _follow(e) {
+    const r = e.place?.region?.getBoundingClientRect?.();
+    if (!r) return;
+    const st = e.el.style;
+    st.position = 'fixed'; st.inset = 'auto';
+    st.left = `${r.left}px`; st.top = `${r.top}px`; st.width = `${r.width}px`; st.height = `${r.height}px`;
+  }
+
+  // While a frame overlays a pane that is not its home, keep it on that pane's box.
+  _track() {
+    const raf = this.win.requestAnimationFrame;
+    if (this._tracking || typeof raf !== 'function') return;
+    this._tracking = true;
+    const tick = () => {
+      const live = this.residents.entries().filter((e) => e.shown && e.place?.region && e.el.parentNode !== e.place.region);
+      for (const e of live) this._follow(e);
+      if (live.length) raf.call(this.win, tick); else this._tracking = false;
+    };
+    raf.call(this.win, tick);
+  }
+
+  _build(doc, s, lost) {
+    const home = this._home;
     const el = doc.createElement('div');
     el.className = 'service-cover';
     el.dataset.service = s.name;
@@ -196,15 +267,15 @@ export class ServiceFrames {
     close.textContent = '×';
     close.title = 'Close this tab (the service keeps running)';
     close.setAttribute('aria-label', `Close ${s.name}`);
-    close.addEventListener('click', () => this.close(unit));
+    close.addEventListener('click', () => this.closeService(cover.name));
     head.append(back, fwd, name, addr, out, close, msg);
     const frame = doc.createElement('iframe');
     frame.src = openAddress(s);
     frame.title = s.name;
     el.append(head, frame);
-    unit.region.appendChild(el);
-    const cover = { name: s.name, url: s.url, el, path: s.path || '/', seq: 0, history: new AddressHistory() };
-    unit.serviceCover = cover;
+    home.appendChild(el);
+    const cover = { name: s.name, url: s.url, el, frame, path: s.path || '/', seq: 0, history: new AddressHistory() };
+    if (lost) { cover.path = lost.path; cover.history = lost.history; frame.src = frameAddress(s, lost.path); }
     this._wireAddress(cover, { doc, addr, msg, frame, back, fwd });
     return cover;
   }
@@ -294,15 +365,44 @@ export class ServiceFrames {
     return this.host.close?.() === true;
   }
 
-  // Close the service shown over `unit` (× or a window picked there). The service runs on.
+  // × on a service: it closes for good (frame and history go); the service keeps running.
   close(unit) {
     const c = unit?.serviceCover;
+    return c ? this.closeService(c.name) : false;
+  }
+
+  closeService(name) {
+    const e = this.residents.close(name);
+    if (!e) return false;
+    e.el.remove();
+    for (const u of this.mgr.units || []) {
+      if (u.serviceCover === e) { u.serviceCover = null; u._seenItem = null; }
+    }
+    this.mgr._refreshToolbar?.();
+    return true;
+  }
+
+  // Something else is shown in `unit` (a window, a capture, a mark): the service there steps
+  // aside and stays open. Its frame is not touched.
+  hide(unit) {
+    const c = unit?.serviceCover;
     if (!c) return false;
-    c.el.remove();
+    this.residents.hide(c.name);
+    this._apply(c);
     unit.serviceCover = null;
     unit._seenItem = null;
     this.mgr._refreshToolbar?.();
     return true;
+  }
+
+  // A reconnect that rebuilt the view: every resident reloads at its own current address.
+  reloadResident() {
+    for (const e of this.residents.entries()) {
+      const s = this.model.byName(e.name);
+      if (!s) continue;
+      e.seq++;
+      e.frame.src = frameAddress(s, e.path);
+    }
   }
 
   // The service item a view shows over its live view, or null.
@@ -311,14 +411,18 @@ export class ServiceFrames {
     return c ? serviceItem(c.name, { url: c.url }) : null;
   }
 
-  // The list changed: covers of removed services close, URLs follow, lists repaint.
+  // The list changed: residents of removed services close, URLs follow, lists repaint.
   _changed() {
-    for (const u of this.mgr.units || []) {
-      const c = u.serviceCover;
-      if (!c) continue;
-      const s = this.model.launcher ? this.model.byName(c.name) : null;
-      if (!s || displayMode(s) !== 'iframe') this.close(u);
-      else if (s.url !== c.url) this._cover(u, s);
+    for (const e of this.residents.entries()) {
+      const s = this.model.launcher ? this.model.byName(e.name) : null;
+      if (!s || displayMode(s) !== 'iframe') this.closeService(e.name);
+      else if (s.url !== e.url) {
+        // Another origin now: the old path means nothing there; start at the root.
+        e.url = s.url; e.path = s.path || '/'; e.seq++;
+        e.history.entries.length = 0; e.history.index = -1; e.history.pending = null;
+        e.frame.src = openAddress(s);
+        e.refit?.();
+      }
     }
     try {
       this.mgr.sidebar?.requestUpdate?.();
