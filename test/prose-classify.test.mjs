@@ -107,10 +107,11 @@ test('art: dense punctuation is monospace; prose and a compiler error are not', 
   assert.ok(P[1].why.includes('art'));
 });
 
-test('screenPlan: the cursor run, the selection, a gate', () => {
+test('screenPlan: the cursor never makes a run monospace (the layer draws it), the selection, a gate', () => {
   const r = rows('A sentence of prose.\n\n$ git status');
   const p = screenPlan(r, { cursor: { x: 12, y: 2 } });
-  assert.equal(p[2].runs[0].mono, 'cursor');
+  assert.equal(p[2].runs[0].mono, undefined);
+  assert.ok(p[2].why.includes('cursor'), 'the readout still notes the cursor row');
   assert.deepEqual(screenPlan(r, { selection: [0, 0] })[0].why, ['selection']);
   const gated = screenPlan(r, { regions: [{ left: 0, top: 0, width: 40, height: 3, gate: { mono: true, reason: 'full-screen program' } }] });
   assert.ok(gated.every((x) => x.runs.length === 0 && x.why[0] === 'gate: full-screen program'));
@@ -132,10 +133,11 @@ test('the run holding the cursor', () => {
   assert.equal(cursorRun(r, 13), 0, "after a prompt's space: still that run");
   assert.equal(cursorRun(r, 14), 0, 'in a gap after a run: that run (no font flip while typing)');
   assert.equal(cursorRun(splitRuns(toCells('  word')), 0), -1, 'before the first run: none');
-  // Typing "word␣␣" then "x": the run holding the cursor covers the typed text both times.
+  // Typing "word␣␣" then "x": the typed text is prose both times, its run starts where it did.
   const a = screenPlan([toCells('$ word  '.padEnd(40))], { cursor: { x: 8, y: 0 } })[0].runs.filter((q) => q.kind === 'text');
   const b = screenPlan([toCells('$ word  x'.padEnd(40))], { cursor: { x: 9, y: 0 } })[0].runs.filter((q) => q.kind === 'text');
-  assert.ok(a.every((q) => q.mono === 'cursor' || q.start < 2) && b.every((q) => q.mono === 'cursor' || q.start < 2), JSON.stringify([a, b]));
+  assert.ok(a.every((q) => !q.mono) && b.every((q) => !q.mono), JSON.stringify([a, b]));
+  assert.equal(a.find((q) => q.text.includes('word')).start, b.find((q) => q.text.includes('word')).start);
   assert.equal(cursorRun(r, 17), 1);
   assert.equal(cursorRun(r, -1), -1);
 });

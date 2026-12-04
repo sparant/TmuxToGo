@@ -32,7 +32,7 @@
 //     in a sentence is text.
 //   - screenGate: the whole pane is monospace in copy mode, and for a full-screen or
 //     mouse-taking program that is not a prose program (Claude first).
-//   - the run holding the cursor is monospace; rows in a selection are monospace (phase 1).
+//   - the cursor never changes a row (the layer draws it); rows in a selection are monospace (phase 1).
 
 export const toCells = (s) => Array.from(String(s ?? ''));
 
@@ -192,11 +192,9 @@ export function fitRun(width, cells, cellWidth, maxSqueeze = SQUEEZE_MAX) {
   return scale >= 1 - maxSqueeze ? { mode: 'prose', scale } : { mode: 'mono' };
 }
 
-// The index of the run holding the cursor: the last run starting at or before it — the run it
-// is in, or any later point of the line after it (trailing spaces, a gap). So typing at a
-// prompt never flips the font: "word␣␣" and "word␣␣x" both keep the typed run monospace
-// (user bug, 2026-12-03; the drawn prose cursor that removes this rule is phase 2). -1 when
-// the cursor is before the first run.
+// The index of the run the cursor belongs to: the last run starting at or before it — the run
+// it is in, or the run it follows (trailing spaces, a gap). The layer draws the cursor there
+// (past the text: after the run's last drawn character). -1 before the first run.
 export function cursorRun(runs, x) {
   if (!Number.isInteger(x) || x < 0) return -1;
   let k = -1;
@@ -349,11 +347,9 @@ export function screenPlan(rows, { regions = null, cursor = null, selection = nu
       if (!runs.length) return;
       const abs = runs.map((r) => ({ ...r, start: r.start + g.left, end: r.end + g.left, ...(r.center !== undefined ? { center: r.center + g.left } : {}) }));
       if (selection && y >= selection[0] && y <= selection[1]) { out[y].why.push('selection'); return; }
-      if (cursor && cursor.y === y) {
-        const texts = abs.filter((r) => r.kind === 'text');
-        const k = cursorRun(texts, cursor.x);
-        if (k >= 0) { texts[k].mono = 'cursor'; out[y].why.push('cursor'); }
-      }
+      // The cursor never changes how a row is drawn: on prose runs the layer draws it at the
+      // drawn character (prose-layer.js), so typing never flips a line's font.
+      if (cursor && cursor.y === y) out[y].why.push('cursor');
       if (diagram[i]) out[y].why.push('diagram');
       if (inRegion[i]) out[y].why.push(abs.some((r) => r.mono === 'art') ? 'art' : 'in art region');
       if (abs.some((r) => r.kind === 'draw')) out[y].why.push('drawing');

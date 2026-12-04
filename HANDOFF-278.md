@@ -51,12 +51,15 @@ integ/wave16-page bcf940e, with fix/app-detect-container-279 merged in), worktre
   centred between borders are centred; a run whose symbol sits on the column of a drawing/art
   symbol above or below stays monospace.
 - Columns across lines are not a reason for monospace any more — anchoring keeps them aligned.
-- The run holding the cursor is monospace (its cell is xterm's). **Interim fix for "double space
-  makes it nice font, another character switches it back"**: the cursor's run is the last run
-  starting at or before the cursor, so trailing spaces or a gap after the typed text never flip the
-  font (driver: "word␣␣" then "x" keep the typed text monospace both times). The proper fix — the
-  layer draws the cursor itself on prose runs and the rule goes — is phase 2. Rows in an active
-  selection are monospace (phase-1 rule); copy mode → the pane monospace.
+- **The cursor is drawn at the drawn character** (step 2 of this round, plan step 5): the cursor
+  never changes how a row is classified (the interim "cursor's run is monospace" rule is gone). On a
+  prose run, xterm's own cursor cell is moved (CSS variables on its row: offset, drawn width, a
+  compensating margin so later cells keep their place) onto the character as the layer drew it
+  (a DOM Range over the drawn text); past the text it sits after the last drawn character + the
+  remaining cells × the friendly font's space advance. Its look stays xterm's: block/bar/underline,
+  blink, the unfocused outline. On a monospace cell it stays at its cell. Typing `word␣␣` then `x`
+  never changes the line's font or run positions (driver). Rows in an active selection are
+  monospace (phase-1 rule, until step 4); copy mode → the pane monospace (until step 5).
 - **Colours are xterm's own**: the layer reads each cell's colour from the span xterm drew it in
   (theme, bold-as-bright, dim, inverse, minimum contrast); glyphs are hidden with
   `-webkit-text-fill-color`, which leaves `color` readable. A run is cut where the cell background
