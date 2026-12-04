@@ -1162,7 +1162,8 @@ export function createHostBridge({
         m.services.host = {
           open: (sv) => {
             if (!announced) return false;
-            post({ type: 'openService', name: sv.name, url: sv.url, frameable: !!sv.frameable });
+            // A private service's open address signs the app's view in (item 106 security).
+            post({ type: 'openService', name: sv.name, url: sv.open || sv.url, frameable: !!sv.frameable });
             return true;
           },
           close: () => { if (!announced) return false; post({ type: 'closeService' }); return true; },

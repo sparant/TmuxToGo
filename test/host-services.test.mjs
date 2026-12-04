@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHostBridge, SERVICES_FEATURE, SERVICES_COMMANDS, servicesState } from '../resources/js/host-bridge.js';
 import { ServiceFrames } from '../resources/js/service-frames.js';
+import { serviceItem } from '../resources/js/view-item.js';
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const recorder = () => {
@@ -122,4 +123,18 @@ test('a services change is a new state message', async () => {
 test('servicesState with no launcher lists nothing', () => {
   const m = fakeManager({ launcher: false });
   assert.deepEqual(servicesState(m), { services: [], launcher: false, focusedItem: 'tmux:@3' });
+});
+
+// Item 106 security: a private service is shown by its open address (the one-step sign-in
+// that sets its cookie); what the visit records, and state, keep the plain address.
+test('private service: the app and a browser tab get the open address; the visit keeps the plain one', async () => {
+  const open = 'http://127.0.0.1:40123/__webtmux/service-auth?ticket=T&to=%2F';
+  const services = [{ name: 'nb', url: 'http://127.0.0.1:40123/', open, frameable: false, alive: true }];
+  const { h, m, b } = await hostedPage({ services });
+  assert.equal(b.command('openService', { name: 'nb' }), true);
+  assert.equal(h.msgs.find((x) => x.type === 'openService').url, open);
+  assert.deepEqual(m.visits, ['service:nb']);
+  const desk = fakeManager({ hosted: false, services });
+  desk.services.open(serviceItem('nb'));
+  assert.deepEqual(desk.opened, [open], 'the browser tab signs in');
 });

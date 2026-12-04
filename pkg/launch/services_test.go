@@ -1,12 +1,17 @@
 package launch
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -166,8 +171,18 @@ func TestServicesForwardOpenReopenClose(t *testing.T) {
 	if list[0].URL != "http://"+addr+"/x" {
 		t.Fatalf("url %q", list[0].URL)
 	}
-	if code, body := httpGet(t, list[0].URL); code != 200 || body != "hello" {
-		t.Fatalf("%d %q", code, body)
+	if hp := <-r.asked; hp != "127.0.0.1:3000" { // the probe
+		t.Fatalf("dialled %q, want the remote's loopback port", hp)
+	}
+	// Private (the default): the bare address is refused before any channel.
+	if code, body := httpGet(t, list[0].URL); code != 403 || body == "hello" {
+		t.Fatalf("private without its cookie: %d %q", code, body)
+	}
+	if len(r.asked) != 0 {
+		t.Fatalf("a refused request opened a channel to %q", <-r.asked)
+	}
+	if code, body := jarGet(t, newJar(t), list[0].Open); code != 200 || body != "hello" {
+		t.Fatalf("open address: %d %q", code, body)
 	}
 	if hp := <-r.asked; hp != "127.0.0.1:3000" {
 		t.Fatalf("dialled %q, want the remote's loopback port", hp)
@@ -221,13 +236,16 @@ func TestServicesEndpointsThroughFront(t *testing.T) {
 	r := newRemoteSvc(t, func(w http.ResponseWriter, _ *http.Request) {})
 	svcs := []Service{{Name: "a", Port: 1}}
 	m := newMgr(t, r, &svcs)
-	s := &supervisor{frontHandler: m.Handler()}
+	s := &supervisor{frontHandler: m.Handler(), launchToken: testPageToken}
 	addr, _ := startHTTPFront(t, s)
 	for _, tc := range []struct{ path, want string }{
 		{servicesPath, `"name":"a"`}, {detectPath, `"port":3000`}, {"/_launcher/", `"launcher":true`},
 	} {
-		if code, body := httpGet(t, "http://"+addr+tc.path); code != 200 || !strings.Contains(body, tc.want) {
+		if code, body := httpGet(t, "http://"+addr+tc.path+"?t="+testPageToken); code != 200 || !strings.Contains(body, tc.want) {
 			t.Fatalf("%s: %d %q", tc.path, code, body)
+		}
+		if code, _ := httpGet(t, "http://"+addr+tc.path); code != 403 {
+			t.Fatalf("%s without the token: %d, want 403", tc.path, code)
 		}
 	}
 }
@@ -253,4 +271,278 @@ func TestServicesRecheckAfterReconnect(t *testing.T) {
 		!strings.Contains(got, "service: down (port 3001) not answering") {
 		t.Fatalf("lines %q", got)
 	}
+}
+
+func newJar(t *testing.T) http.CookieJar {
+	j, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return j
+}
+
+// jarGet follows redirects with a cookie jar, as the service's view does.
+func jarGet(t *testing.T, jar http.CookieJar, url string, hdr ...string) (int, string) {
+	t.Helper()
+	c := &http.Client{Timeout: 3 * time.Second, Jar: jar, Transport: &http.Transport{DisableKeepAlives: true}}
+	req, _ := http.NewRequest(http.MethodGet, url, nil)
+	for i := 0; i+1 < len(hdr); i += 2 {
+		req.Header.Set(hdr[i], hdr[i+1])
+	}
+	resp, err := c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(b)
+}
+
+func TestParseServicesPublicFlag(t *testing.T) {
+	l, err := ParseServices(`[{"name":"old","port":1},{"name":"pub","port":2,"public":true},{"name":"priv","port":3,"public":false}]`)
+	if err != nil || len(l) != 3 {
+		t.Fatalf("%+v %v", l, err)
+	}
+	if l[0].Public || !l[1].Public || l[2].Public {
+		t.Fatalf("an entry without the flag is private, public:true is public: %+v", l)
+	}
+	b, _ := json.Marshal(l)
+	if got := string(b); got != `[{"name":"old","port":1},{"name":"pub","port":2,"public":true},{"name":"priv","port":3}]` {
+		t.Fatalf("round trip %s", got)
+	}
+}
+
+// A private service: only the ticket from /_launcher/services signs a view in;
+// a missing or wrong ticket, a forged or other service's cookie, are refused
+// before a channel opens; the cookie is HttpOnly and SameSite=Strict; `to`
+// never leaves the origin; the launcher's cookies never reach the service.
+func TestPrivateServiceNeedsItsTicketAndCookie(t *testing.T) {
+	seen := make(chan string, 16)
+	r := newRemoteSvc(t, func(w http.ResponseWriter, q *http.Request) {
+		seen <- q.Header.Get("Cookie") + "|" + q.Host
+		io.WriteString(w, "secret page")
+	})
+	svcs := []Service{{Name: "nb", Port: 8888}, {Name: "other", Port: 9999}}
+	m := newMgr(t, r, &svcs)
+	m.stripCookies = []string{"webtmux_abc"}
+	list, err := m.List(context.Background())
+	if err != nil || len(list) != 2 {
+		t.Fatalf("%+v %v", list, err)
+	}
+	drain := func() {
+		for len(r.asked) > 0 {
+			<-r.asked
+		}
+		for len(seen) > 0 {
+			<-seen
+		}
+	}
+	drain()
+	nb, other := list[0], list[1]
+	if nb.Public || nb.PublicPort != 0 || !strings.Contains(nb.Open, serviceAuthPath+"?") {
+		t.Fatalf("private info %+v", nb)
+	}
+	base := strings.TrimSuffix(nb.URL, "/")
+	u, _ := url.Parse(nb.Open)
+	ticket := u.Query().Get("ticket")
+	for _, bad := range []string{
+		base + "/", base + "/api/kernels", base + serviceAuthPath, base + serviceAuthPath + "?ticket=",
+		base + serviceAuthPath + "?ticket=" + flipLast(ticket),
+		strings.Replace(other.Open, strings.TrimPrefix(strings.TrimSuffix(other.URL, "/"), "http://"), strings.TrimPrefix(base, "http://"), 1),
+	} {
+		if code, body := jarGet(t, newJar(t), bad); code != 403 || strings.Contains(body, "secret") {
+			t.Fatalf("%s: %d %q", bad, code, body)
+		}
+	}
+	forged := []string{"Cookie", cookieNameFor(strings.TrimPrefix(base, "http://")) + "=forged"}
+	if code, _ := jarGet(t, newJar(t), base+"/", forged...); code != 403 {
+		t.Fatalf("forged cookie: %d", code)
+	}
+	if len(r.asked) != 0 {
+		t.Fatal("a refused request opened a channel")
+	}
+
+	// The sign-in: cookie flags and the hop to the path.
+	c := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := c.Get(nb.Open)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	sc := resp.Header.Get("Set-Cookie")
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/" ||
+		!strings.Contains(sc, "HttpOnly") || !strings.Contains(sc, "SameSite=Strict") || !strings.Contains(sc, "Path=/") {
+		t.Fatalf("sign-in %d %q %q", resp.StatusCode, resp.Header.Get("Location"), sc)
+	}
+	for _, to := range []string{"//evil.example/", "/\\evil.example", "https://evil.example/", serviceAuthPath} {
+		resp, err := c.Get(base + serviceAuthPath + "?ticket=" + ticket + "&to=" + url.QueryEscape(to))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.Header.Get("Location") != "/" {
+			t.Fatalf("to=%q went to %q", to, resp.Header.Get("Location"))
+		}
+	}
+
+	// Signed in: the service sees neither the launcher's nor webtmux's cookie,
+	// keeps its own, and gets its own origin as Host.
+	jar := newJar(t)
+	if code, body := jarGet(t, jar, nb.Open); code != 200 || body != "secret page" {
+		t.Fatalf("signed in: %d %q", code, body)
+	}
+	drain()
+	hu, _ := url.Parse(base)
+	jar.SetCookies(hu, []*http.Cookie{{Name: "webtmux_abc", Value: "sess"}, {Name: "_xsrf", Value: "mine"}, {Name: serviceCookiePrefix + "1", Value: "x"}})
+	if code, _ := jarGet(t, jar, base+"/tree"); code != 200 {
+		t.Fatalf("signed in again: %d", code)
+	}
+	got := <-seen
+	if strings.Contains(got, "webtmux") || !strings.Contains(got, "_xsrf=mine") || !strings.HasSuffix(got, "|"+hu.Host) {
+		t.Fatalf("the service saw %q", got)
+	}
+	// One service's cookie does not open another.
+	if code, _ := jarGet(t, jar, strings.TrimSuffix(other.URL, "/")+"/"); code != 403 {
+		t.Fatalf("nb's cookie opened other: %d", code)
+	}
+	// A new launcher (new secret): the old cookie and ticket are worthless.
+	m2 := newMgr(t, r, &svcs)
+	if m2.mac("cookie", hu.Host) == m.mac("cookie", hu.Host) || m2.mac("ticket", hu.Host) == ticket {
+		t.Fatal("tickets and cookies outlive the launcher")
+	}
+}
+
+// WebSockets (notebooks and dashboards use them) pass a private service's
+// front end once signed in, and are refused without the cookie.
+func TestPrivateServiceWebSocket(t *testing.T) {
+	r := newRemoteSvc(t, func(w http.ResponseWriter, q *http.Request) {
+		if q.Header.Get("Upgrade") != "websocket" {
+			io.WriteString(w, "page")
+			return
+		}
+		hj, _ := w.(http.Hijacker)
+		c, brw, err := hj.Hijack()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		io.WriteString(c, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n")
+		line, _ := brw.ReadString('\n')
+		io.WriteString(c, "echo:"+line)
+	})
+	svcs := []Service{{Name: "nb", Port: 8888}}
+	m := newMgr(t, r, &svcs)
+	list, _ := m.List(context.Background())
+	jar := newJar(t)
+	if code, _ := jarGet(t, jar, list[0].Open); code != 200 {
+		t.Fatalf("sign-in %d", code)
+	}
+	hu, _ := url.Parse(list[0].URL)
+	upgrade := func(cookie string) (string, string) {
+		c, err := net.Dial("tcp", hu.Host)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+		io.WriteString(c, "GET /api/kernels/1/channels HTTP/1.1\r\nHost: "+hu.Host+"\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"+
+			"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n"+cookie+"\r\n")
+		br := bufio.NewReader(c)
+		resp, err := http.ReadResponse(br, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.StatusCode != 101 {
+			return resp.Status, ""
+		}
+		io.WriteString(c, "ping\n")
+		echo, _ := br.ReadString('\n')
+		return resp.Status, echo
+	}
+	if st, _ := upgrade(""); !strings.HasPrefix(st, "403") {
+		t.Fatalf("upgrade without the cookie: %s", st)
+	}
+	var ck string
+	for _, c := range jar.Cookies(hu) {
+		ck += c.Name + "=" + c.Value
+	}
+	if st, echo := upgrade("Cookie: " + ck + "\r\n"); !strings.HasPrefix(st, "101") || echo != "echo:ping\n" {
+		t.Fatalf("upgrade signed in: %s %q", st, echo)
+	}
+}
+
+// A public service is a plain forward any app can use, on its remote port when
+// free here; flipping it to private closes that port (and back opens one).
+func TestPublicServiceAndTheFlip(t *testing.T) {
+	r := newRemoteSvc(t, func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "pub") })
+	// A free port to ask for: listen, note it, let it go.
+	l, _ := net.Listen("tcp", "127.0.0.1:0")
+	want := l.Addr().(*net.TCPAddr).Port
+	l.Close()
+	svcs := []Service{{Name: "dash", Port: want, Public: true}}
+	m := newMgr(t, r, &svcs)
+	list, _ := m.List(context.Background())
+	d := list[0]
+	if !d.Public || d.PublicPort != want || d.URL != fmt.Sprintf("http://127.0.0.1:%d/", want) || d.Open != d.URL {
+		t.Fatalf("public info %+v (want port %d)", d, want)
+	}
+	if code, body := httpGet(t, d.URL); code != 200 || body != "pub" {
+		t.Fatalf("public without anything: %d %q", code, body)
+	}
+	// Taken here: the next free port above it.
+	svcs = nil
+	m.List(context.Background())
+	hold, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", want))
+	if err != nil {
+		t.Skipf("port %d taken meanwhile: %v", want, err)
+	}
+	svcs = []Service{{Name: "dash", Port: want, Public: true}}
+	list, _ = m.List(context.Background())
+	if p := list[0].PublicPort; p <= want || p > want+publicPortSpan {
+		t.Fatalf("taken port: got %d", p)
+	}
+	hold.Close()
+	pubAddr := m.Addr("dash")
+
+	// Flip to private: the public port closes, a new private listener answers 403.
+	svcs = []Service{{Name: "dash", Port: want}}
+	list, _ = m.List(context.Background())
+	if list[0].Public || list[0].PublicPort != 0 || m.Addr("dash") == pubAddr {
+		t.Fatalf("after the flip %+v", list[0])
+	}
+	if c, err := net.DialTimeout("tcp", pubAddr, 500*time.Millisecond); err == nil {
+		c.Close()
+		t.Fatalf("public port %s still open after the flip", pubAddr)
+	}
+	if code, _ := httpGet(t, list[0].URL); code != 403 {
+		t.Fatalf("private after the flip: %d", code)
+	}
+	// And back: public again.
+	svcs = []Service{{Name: "dash", Port: want, Public: true}}
+	list, _ = m.List(context.Background())
+	if code, body := httpGet(t, list[0].URL); code != 200 || body != "pub" || !list[0].Public {
+		t.Fatalf("public again: %d %q %+v", code, body, list[0])
+	}
+}
+
+func TestStripServiceCookies(t *testing.T) {
+	h := http.Header{}
+	h.Add("Cookie", "a=1; webtmux_svc_123=x; webtmux_ab=s")
+	h.Add("Cookie", "b=2")
+	stripServiceCookies(h, []string{"webtmux_ab"})
+	if got := h.Values("Cookie"); len(got) != 1 || got[0] != "a=1; b=2" {
+		t.Fatalf("%q", got)
+	}
+	h = http.Header{"Cookie": {"webtmux_svc_1=x"}}
+	stripServiceCookies(h, nil)
+	if _, ok := h["Cookie"]; ok {
+		t.Fatal("empty Cookie header left")
+	}
+}
+
+func flipLast(s string) string {
+	if strings.HasSuffix(s, "A") {
+		return s[:len(s)-1] + "B"
+	}
+	return s[:len(s)-1] + "A"
 }

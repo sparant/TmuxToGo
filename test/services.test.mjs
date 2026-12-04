@@ -95,3 +95,27 @@ test('ServicesModel: an older answer arriving after a newer one is dropped', asy
   await a;
   assert.deepEqual(m.services.map((s) => s.name), ['new']);
 });
+
+// Item 106 security: Public / Private per service; absent is private.
+test('public flag: stored only when public, kept by edits, items carry it, open address', async () => {
+  assert.equal(S.editPayload([{ name: 'a', port: 1, public: true }, { name: 'b', port: 2, public: false }, { name: 'c', port: 3 }]),
+    '[{"name":"a","port":1,"public":true},{"name":"b","port":2},{"name":"c","port":3}]');
+  const list = [
+    { name: 'pub', port: 3000, url: 'http://127.0.0.1:3000/', open: 'http://127.0.0.1:3000/', public: true, publicPort: 3000 },
+    { name: 'old', port: 8888, url: 'http://127.0.0.1:5/', open: 'http://127.0.0.1:5/__webtmux/service-auth?ticket=x&to=%2F' },
+  ];
+  const sent = [];
+  const m = new S.ServicesModel({ fetch: async () => ({ ok: true, json: async () => list }), send: (p) => { sent.push(p); return true; } });
+  await m.refresh();
+  assert.deepEqual(m.editable(), [{ name: 'pub', port: 3000, path: '', public: true }, { name: 'old', port: 8888, path: '', public: false }]);
+  const it = m.items();
+  assert.equal(it[0].public, true); assert.equal(it[0].publicPort, 3000);
+  assert.equal(it[1].public, false); assert.equal(it[1].publicPort, 0);
+  m.edit('old', { name: 'old', port: 8888, path: '', public: true });
+  assert.deepEqual(JSON.parse(sent[0]), [{ name: 'pub', port: 3000, public: true }, { name: 'old', port: 8888, public: true }]);
+  m.edit('pub', { name: 'pub', port: 3000, path: '', public: false });
+  assert.deepEqual(JSON.parse(sent[1]), [{ name: 'pub', port: 3000 }, { name: 'old', port: 8888 }]);
+  assert.equal(S.openAddress(list[1]), list[1].open);
+  assert.equal(S.openAddress({ url: 'http://127.0.0.1:9/' }), 'http://127.0.0.1:9/');
+  assert.equal(S.openAddress(null), '');
+});

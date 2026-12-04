@@ -89,6 +89,7 @@ const ping = (port) => new Promise((resolve) => {
       name: s.name, port: s.port, path: s.path || '',
       url: `http://127.0.0.1:${s.port}${s.path || '/'}`,
       frameable: s.port !== 18182, alive: s.port === 18181 || s.port === 18182,
+      ...(s.public ? { public: true, publicPort: s.port } : {}),
     }));
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(out) });
   });
@@ -188,6 +189,35 @@ const ping = (port) => new Promise((resolve) => {
   await sbClick('.svc-save');
   const edited = await waitFor(() => { try { return JSON.parse(option()).some((s) => s.name === 'web' && s.port === 18182 && !s.path); } catch (e) { return false; } }, 5000);
   check('Edit rewrites the entry (port, path)', edited !== null, option());
+  // Item 106 security: Public / Private. New entries are private (no flag stored).
+  check('a new service is private: no public flag stored', (() => { try { return JSON.parse(option()).every((s) => !('public' in s)); } catch (e) { return false; } })(), option());
+  await sbClick('.svc-row[data-service="web"] .svc-edit');
+  const reach = () => ev(() => {
+    const r = document.querySelector('webtmux-sidebar').shadowRoot;
+    return [r.querySelector('.svc-in-private')?.checked, r.querySelector('.svc-in-public')?.checked,
+      r.querySelector('.svc-reach')?.textContent.replace(/\s+/g, ' ').trim()];
+  });
+  const r0 = await reach();
+  check('the form offers Private (chosen) and Public, with what Public means', r0[0] === true && r0[1] === false
+    && /Other apps on this device can reach it at 127\.0\.0\.1:18182/.test(r0[2] || ''), JSON.stringify(r0));
+  await sbClick('.svc-in-public');
+  await sbClick('.svc-save');
+  const pub = await waitFor(() => { try { return JSON.parse(option()).some((s) => s.name === 'web' && s.public === true); } catch (e) { return false; } }, 5000);
+  check('Public is stored with the service (public: true)', pub !== null, option());
+  await ev(() => window.webtmux.manager.services.model.refresh());
+  const row = await waitFor(() => ev(() => document.querySelector('webtmux-sidebar').shadowRoot
+    .querySelector('.svc-row[data-service="web"] .svc-public')?.textContent.trim() || null), 4000);
+  check('…and the row shows its public port for other apps', row === 'public 127.0.0.1:18182', String(row));
+  await sbClick('.svc-row[data-service="web"] .svc-edit');
+  const r1 = await reach();
+  check('…the form reads it back as Public', r1[0] === false && r1[1] === true, JSON.stringify(r1));
+  await sbClick('.svc-in-private');
+  await sbClick('.svc-save');
+  const priv = await waitFor(() => { try { return JSON.parse(option()).some((s) => s.name === 'web' && !('public' in s)); } catch (e) { return false; } }, 5000);
+  check('back to Private: the flag is gone from @wt_services', priv !== null, option());
+  await ev(() => window.webtmux.manager.services.model.refresh());
+  check('…and the row no longer shows a public port', await waitFor(() => ev(() => !document.querySelector('webtmux-sidebar').shadowRoot
+    .querySelector('.svc-row[data-service="web"] .svc-public')), 4000) !== null);
   // A bad entry is refused in the form, nothing written.
   await sbClick('.svc-add');
   await sbFill({ '.svc-in-name': 'bad name', '.svc-in-port': '1' });

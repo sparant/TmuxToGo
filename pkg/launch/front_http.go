@@ -131,13 +131,17 @@ func judgeHead(b []byte) headVerdict {
 // frontHandler (services.go), else 404. port is the front port the browser
 // reached. The same checks as the launcher socket's (pages.go allowed), minus
 // Origin (a same-origin GET carries none): Host must name 127.0.0.1 or
-// localhost on that port (DNS rebinding), and when the launcher has a page
-// socket token, it must come as ?t= or the X-Webtmux-Launch-Token header
-// (webtmux serves it to its own page in config.js).
+// localhost on that port (DNS rebinding), and the launch key's page socket
+// token must come as ?t= or the X-Webtmux-Launch-Token header (webtmux serves
+// it to its own signed-in page in config.js). The token is required on the
+// desktop and on the phone (item 106 security): another app on the phone, or a
+// website in a browser, can send requests to 127.0.0.1 and passes the Host
+// check, but cannot read the token. A launcher without one refuses every
+// request (fail closed).
 func (s *supervisor) launcherHandler(port int) http.Handler {
 	next := s.frontHandler
-	token := ""
-	if s.pages != nil {
+	token := s.launchToken
+	if token == "" && s.pages != nil {
 		token = s.pages.token
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -157,7 +161,8 @@ func (s *supervisor) launcherHandler(port int) http.Handler {
 	})
 }
 
-// launcherAllowed says why a /_launcher/ request is refused ("" when it is not).
+// launcherAllowed says why a /_launcher/ request is refused ("" when it is
+// not). The token compare is constant-time; an empty expected token refuses.
 func launcherAllowed(r *http.Request, port int, token string) string {
 	okHost := false
 	for _, a := range []string{fmt.Sprintf("127.0.0.1:%d", port), fmt.Sprintf("localhost:%d", port)} {
@@ -166,16 +171,24 @@ func launcherAllowed(r *http.Request, port int, token string) string {
 	if !okHost {
 		return "host"
 	}
-	if token != "" {
-		got := r.URL.Query().Get("t")
-		if got == "" {
-			got = r.Header.Get("X-Webtmux-Launch-Token")
-		}
-		if subtle.ConstantTimeCompare([]byte(got), []byte(token)) != 1 {
-			return "sign-in"
-		}
+	if token == "" {
+		return "no sign-in key"
+	}
+	got := r.URL.Query().Get("t")
+	if got == "" {
+		got = r.Header.Get("X-Webtmux-Launch-Token")
+	}
+	if !tokenEqual(got, token) {
+		return "sign-in"
 	}
 	return ""
+}
+
+// tokenEqual compares a presented secret with the expected one in constant
+// time (for equal lengths; a length difference is not secret). Empty never
+// matches.
+func tokenEqual(got, want string) bool {
+	return want != "" && subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
 }
 
 // frontPort is the port c reached (the front's), 0 when unknown.

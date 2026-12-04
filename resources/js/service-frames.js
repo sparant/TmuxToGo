@@ -16,7 +16,7 @@
 //
 // Without a launcher (/_launcher/services answers 404) the model stays empty: no Services
 // group, no service items anywhere.
-import { ServicesModel, displayMode } from './services.js';
+import { ServicesModel, displayMode, openAddress } from './services.js';
 import { serviceItem, serviceNameOf } from './view-item.js';
 
 // How often the list (and each service's liveness) is asked again while the page runs.
@@ -109,7 +109,7 @@ export class ServiceFrames {
     }
     const mode = displayMode(s, { hosted: false });
     if (mode === 'open') {
-      try { this.win.open(s.url, '_blank', 'noopener'); } catch (e) { /* blocked: the notice says where */ }
+      try { this.win.open(openAddress(s), '_blank', 'noopener'); } catch (e) { /* blocked: the notice says where */ }
       if (!quiet) this.mgr.noteItemAccess(it);
       return true;
     }
@@ -145,7 +145,7 @@ export class ServiceFrames {
     out.textContent = '↗';
     out.title = 'Open in a new browser tab';
     out.setAttribute('aria-label', `Open ${s.name} in a new tab`);
-    out.addEventListener('click', () => { try { this.win.open(s.url, '_blank', 'noopener'); } catch (e) { /* blocked */ } });
+    out.addEventListener('click', () => { try { this.win.open(openAddress(s), '_blank', 'noopener'); } catch (e) { /* blocked */ } });
     const close = doc.createElement('button');
     close.className = 'svc-close';
     close.type = 'button';
@@ -155,7 +155,7 @@ export class ServiceFrames {
     close.addEventListener('click', () => this.close(unit));
     head.append(name, out, close);
     const frame = doc.createElement('iframe');
-    frame.src = s.url;
+    frame.src = openAddress(s);
     frame.title = s.name;
     el.append(head, frame);
     unit.region.appendChild(el);

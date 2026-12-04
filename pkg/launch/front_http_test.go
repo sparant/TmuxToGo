@@ -87,7 +87,7 @@ func startHTTPFront(t *testing.T, s *supervisor) (string, *atomic.Int32) {
 }
 
 func frontFor(t *testing.T, u *upstream) (*supervisor, string, *atomic.Int32) {
-	s := &supervisor{kick: make(chan struct{}, 8)}
+	s := &supervisor{kick: make(chan struct{}, 8), launchToken: testPageToken}
 	s.cur.Store(&liveAttempt{dialTo(u.port())})
 	mux := http.NewServeMux()
 	mux.HandleFunc(servicesPath, func(w http.ResponseWriter, r *http.Request) {
@@ -131,7 +131,7 @@ func TestHTTPFrontKeepAliveMixesLauncherAndWebtmux(t *testing.T) {
 	}
 	defer c.Close()
 	br := bufio.NewReader(c)
-	host := "Host: " + addr + "\r\n"
+	host := "Host: " + addr + "\r\nX-Webtmux-Launch-Token: " + testPageToken + "\r\n"
 
 	steps := []struct{ raw, want string }{
 		{"GET /index.html HTTP/1.1\r\n" + host + "\r\n", "webtmux GET /index.html 0"},
@@ -184,7 +184,7 @@ func TestHTTPFrontKnocksOnlyForWebtmux(t *testing.T) {
 	c, _ = net.Dial("tcp", addr)
 	defer c.Close()
 	br := bufio.NewReader(c)
-	roundTrip(t, c, br, "GET /_launcher/services HTTP/1.1\r\nHost: "+addr+"\r\n\r\n")
+	roundTrip(t, c, br, "GET /_launcher/services?t="+testPageToken+" HTTP/1.1\r\nHost: "+addr+"\r\n\r\n")
 	if len(s.kick) != 0 || u.conns.Load() != 0 {
 		t.Fatalf("knocks %d, webtmux connections %d before any webtmux request", len(s.kick), u.conns.Load())
 	}
@@ -503,6 +503,7 @@ func TestHTTPFrontPassesWebtmuxBytesUnchanged(t *testing.T) {
 func TestHTTPFrontLauncherChecksHostAndSignIn(t *testing.T) {
 	u := newUpstream(t, func(w http.ResponseWriter, r *http.Request) {})
 	s, addr, _ := frontFor(t, u)
+	s.launchToken = ""
 	s.pages = &pageHub{token: testPageToken}
 	_, port, _ := net.SplitHostPort(addr)
 	cases := []struct {
@@ -529,6 +530,61 @@ func TestHTTPFrontLauncherChecksHostAndSignIn(t *testing.T) {
 	}
 	if n := u.conns.Load(); n != 0 {
 		t.Fatalf("webtmux saw %d connections", n)
+	}
+}
+
+// The phone's launcher has no page hub, and still needs the token (item 106
+// security): what another app or a website sends to 127.0.0.1 — right Host,
+// no token, a wrong one, one off by a byte, a longer one — is refused; a
+// launcher without a token refuses everything (fail closed).
+func TestHTTPFrontLauncherNeedsTheTokenWithoutPageHub(t *testing.T) {
+	u := newUpstream(t, func(w http.ResponseWriter, r *http.Request) {})
+	s, addr, _ := frontFor(t, u)
+	if s.pages != nil {
+		t.Fatal("this test is about a launcher without a page hub")
+	}
+	off := testPageToken[:len(testPageToken)-1] + "x"
+	for i, tc := range []struct {
+		target, header string
+		want           int
+	}{
+		{"/_launcher/services", "", 403},
+		{"/_launcher/", "", 403},
+		{"/_launcher/services/detect", "", 403},
+		{"/_launcher/services?t=", "", 403},
+		{"/_launcher/services?t=" + off, "", 403},
+		{"/_launcher/services?t=" + testPageToken + "x", "", 403},
+		{"/_launcher/services", "X-Webtmux-Launch-Token: " + off + "\r\n", 403},
+		{"/_launcher/services?t=" + testPageToken, "", 200},
+		{"/_launcher/", "X-Webtmux-Launch-Token: " + testPageToken + "\r\n", 200},
+	} {
+		c, err := net.Dial("tcp", addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, body := roundTrip(t, c, bufio.NewReader(c), "GET "+tc.target+" HTTP/1.1\r\nHost: "+addr+"\r\n"+tc.header+"\r\n")
+		c.Close()
+		if resp.StatusCode != tc.want {
+			t.Fatalf("case %d %s: %d %q, want %d", i, tc.target, resp.StatusCode, body, tc.want)
+		}
+	}
+	s.launchToken = ""
+	addr2, _ := startHTTPFront(t, s)
+	c, _ := net.Dial("tcp", addr2)
+	defer c.Close()
+	if resp, _ := roundTrip(t, c, bufio.NewReader(c), "GET /_launcher/services?t= HTTP/1.1\r\nHost: "+addr2+"\r\n\r\n"); resp.StatusCode != 403 {
+		t.Fatalf("no token configured: %d, want 403", resp.StatusCode)
+	}
+}
+
+func TestTokenEqual(t *testing.T) {
+	for _, tc := range []struct {
+		got, want string
+		ok        bool
+	}{{"a", "a", true}, {"", "", false}, {"a", "", false}, {"", "a", false}, {"ab", "a", false}, {"b", "a", false}} {
+		if tokenEqual(tc.got, tc.want) != tc.ok {
+			t.Errorf("tokenEqual(%q, %q) != %v", tc.got, tc.want, tc.ok)
+		}
 	}
 }
 
