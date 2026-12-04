@@ -17,6 +17,8 @@ security advisory on this repository) rather than in a public issue.
 | In-process SSH server the transport is tested against | `pkg/launch/sshx/sshtest/` |
 | The launcher: probe, install of webtmux on the host, start or adopt, tunnel, supervision, reconnect ladder | `pkg/launch/` |
 | One-time browser login and session cookie | `pkg/launchauth/` |
+| The launcher's own endpoints (`/_launcher/`) and their token check | `pkg/launch/front_http.go` |
+| Remote services: private (token-checked front end) and public forwards | `pkg/launch/services.go` |
 | Connection diagnostics log, with the redaction applied to every line | `pkg/launch/connlog/` |
 | Shell integrations (bash, Claude Code hooks) installed on request, and the JSON the app gets back | `pkg/integrations/`, `integrations/` |
 | The desktop launcher, over the system `ssh` binary instead | `webtmux-launch/`, `pkg/launch/transport.go` |
@@ -56,12 +58,60 @@ Known limits:
 - Another app on the same phone can connect to the `127.0.0.1` port while a
   connection is up. What it reaches is webtmux's own sign-in: without the
   one-time login token or the session cookie (both held only by the app's web
-  view) it gets no terminal.
+  view) it gets no terminal. The same holds for the launcher's endpoints and
+  for private services (below).
+- A service the person marks **Public** is reachable by every app on the
+  phone, and by any website open in a browser there, for as long as the
+  connection is up. That is the person's choice for that service.
 - Trust on first use: a first connect over a network an attacker controls is
   only as safe as the person's check of the fingerprint.
 - A compromised host controls the page the app shows. The page-to-app bridge
   below is built so that such a page still cannot reach the phone's secrets or
   steer the SSH connection anywhere.
+
+## The launcher's endpoints and remote services (item 106)
+
+127.0.0.1 is not private to one app. On a phone every other app (the iPhone
+Duo shows two side by side) can open connections to it, and so can any
+website in a browser: a page can send requests to `http://127.0.0.1:<port>/`,
+and a Host check does not stop that (the Host is right). Services on the
+remote machine often trust localhost (Jupyter, dashboards), so a bare
+forward would hand them to every app on the phone.
+
+- **The launcher's endpoints** (`/_launcher/`, `/_launcher/services`,
+  `/_launcher/services/detect`) need the launch key's page socket token on
+  every request, on the phone and on the desktop alike: `?t=<token>` or the
+  `X-Webtmux-Launch-Token` header, compared in constant time; without it, or
+  with a wrong one, the answer is 403 and nothing else happens. A launcher
+  with no key refuses every request. The token is
+  `launchauth.Key.PageSocketToken()`; webtmux serves it in `config.js` to
+  signed-in pages only (behind the `SameSite=Strict` session cookie), so only
+  the app's own web view (or the desktop browser the person signed in) has it.
+  It is fixed per server key, not per launch: it lasts as long as that
+  server's sign-in key.
+- **Private services** (the default; an entry in `@wt_services` without
+  `"public": true`). The service's own `127.0.0.1` port (one per service, so
+  it runs at `/` on its own origin) is an HTTP front end, not a byte forward.
+  It answers only requests that carry the service's cookie
+  (`webtmux_svc_<port>`, HttpOnly, `SameSite=Strict`, compared in constant
+  time); anything else gets 403 before any SSH channel opens. The cookie is
+  set by one address, `/__webtmux/service-auth?ticket=<ticket>&to=<path>`,
+  which `/_launcher/services` hands the signed-in page (as `open`); the page
+  passes it to the app's service view (or a browser tab), which then goes on
+  to the path on the same origin only. Ticket and cookie are HMAC-SHA256
+  values under a secret made at each launcher start, so they die with the
+  launcher; the page never stores them (Recents and Pinned keep the plain
+  address). Authorised requests, WebSocket upgrades included, are proxied to
+  `127.0.0.1:<port>` on the remote over the session's SSH connection by an
+  in-process dial: no other listener exists. The launcher's cookies and
+  webtmux's session cookie are removed before a request reaches the service.
+  The connection log's redaction drops the ticket (a 40+ character token).
+- **Public services** (`"public": true`, chosen per service in the Services
+  form: "Other apps on this device can reach it at 127.0.0.1:<port>"): a
+  plain forward on a stable `127.0.0.1` port (the remote port when it is free
+  here, else the next free one within 20 above it), shown in the service's
+  row so the person can use it from another app. Turning a service back to
+  Private closes that port.
 
 ## What the app stores, and where
 
