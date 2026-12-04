@@ -191,6 +191,30 @@ top-edge-select 6/6, copy-tap 22/22, copypeek 43/43, touch-copy 28/28, desktop-l
   never engaged" when run with real tmux in the verify image, on efbf688 as well (4/4); verify-page's go step has no
   tmux, so it skips there.
 
+## Phone preview (2026-12-03, user: "let's have a small test setting as the rough preview")
+
+Page commits on this branch: 286cdf2 (feature), 64ac86a (verify-host-bridge expectation). App side:
+`/workspace/webtmux-ios-prose`, branch `feat/prose-preview-278` (`HANDOFF-prose-preview.md` there).
+- **Feature `proseText`** (host bridge, still bridge 2; README § Host bridge "Prose text, the phone preview"):
+  profile field `proseText` (only `true`) → Smart text + Markdown marks (`proseMode.setHost`); under a native host
+  nothing else turns Smart on (stored choice, `?prose=`, ⌃⌥T: `set()` refuses), and the page's Text / Markdown marks /
+  Aa stay hidden as before. State field `prose: 'on'|'off'` (the focused unit's `ProseLayer.state.on`; the layer
+  fires `webtmux-prose` when it flips, the bridge sends a state message). Before the bridge is installed,
+  `createProseMode` reads `__webtmuxHostInit.profile.proseText` when the native handler exists, so no frame uses
+  the WebView's stored choice.
+- **Touch fallbacks** (`proseMode.touch()`, true under a native host): rows in an xterm selection (long press,
+  handles) are monospace (`prose-layer.js selectedRows`; the phase-1 rule); copy mode → the pane monospace
+  (`screenGate({ touchCopy })`, reason `copy mode (touch)`, no glide). The mouse translation is unchanged (pointer
+  events only). Everything else as on the desktop (typing block, rectangle selection, gate off).
+- Tests: node 2058/0 (host-bridge: flag on/off under a native-host profile, no feature without a source;
+  prose-mode: host decides alone; prose-classify: touchCopy). verify-prose-font ALL PASS (192 PASS lines, 15 new
+  `hosted` checks with a fake native host: hello lists proseText, Monospace without the flag whatever is stored or
+  in the URL, Text/marks hidden, chord refused, flag → Smart + marks + `state.prose: on` + echo, selected row mono,
+  copy mode mono, field gone → Monospace + `state.prose: off`). verify-page `pp-vp1` (clone `.scratch-prose/vp-pp1`,
+  286cdf2): node 2058/0, go ok, prose-font ALL PASS, term-look ALL PASS, desktop-layout 255/255, host-bridge 191/193
+  (its fold-466 expected profile lacked the new `proseText: false`; fixed 64ac86a, re-run 193/193).
+- **Host:** the user updates `trial/next` by merging this branch; the phone's trial build bundles this commit too.
+
 ## Next steps
 
 Phase 1 steps 1–6 are built. Open questions for the user: MEM % tie (left-anchored), docker's truncated build line
@@ -211,7 +235,8 @@ with the copy-mode drivers verify-copy-tap/copypeek/touch-copy).
 
 ## Known limits
 
-- Desktop page only; the phone app shows neither the setting nor the tray button (phase 4).
+- The phone has only the rough preview (the app's Settings > Diagnostics > Prose text (preview), feature
+  `proseText`); the page's own setting and tray button stay hidden there (phase 4 proper).
 - The choice is per browser (localStorage), not yet in the view profile.
 - Selection is the phase-1 rule (selected rows monospace); clicks land on the cell under the pointer,
   not the character drawn there (phase 2).
