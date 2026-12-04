@@ -42,8 +42,9 @@ const ALLOW = [
 // A family name a declaration must not spell out: generic families, the faces the page used,
 // any quoted name.
 const FAMILY = /(^|[\s,(])(monospace|sans-serif|serif|system-ui|ui-monospace|ui-sans-serif|-apple-system|BlinkMacSystemFont|Menlo|Monaco|Consolas|Arial|Helvetica|Roboto|SFMono-Regular)\b|["'][A-Z][\w ]*["']\s*(,|;|$)|Courier|Segoe|DejaVu/;
-// A stack in any string: a name, then a comma, then a generic family.
-const STACK = /,\s*(monospace|sans-serif|serif)\b/;
+// A stack in any string: a font name (quoted, or a known family), then a comma, then a generic
+// family. A sentence that merely says "…, monospace where alignment matters" is not a stack.
+const STACK = /(["'][A-Z][\w ]*["']|\b(?:Menlo|Monaco|Consolas|Courier(?: New)?|Arial|Helvetica|Roboto|SFMono-Regular|system-ui|ui-monospace|BlinkMacSystemFont)|-apple-system)\s*,\s*(monospace|sans-serif|serif)\b/;
 
 const stripComments = (src) => src
   .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '))
@@ -115,6 +116,11 @@ test('fixture: the font shorthand, a style object, an assigned style and a stack
   assert.equal(fontFindings("pre.style.fontFamily = 'Menlo';").length, 1);
   assert.equal(fontFindings("export const TILE_FONT = 'Menlo, Monaco, \"Courier New\", monospace';").length, 1);
   assert.equal(fontFindings('  font: 15px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;').length, 1);
+});
+
+test('fixture: a sentence that mentions a generic family is not a stack (item 278 help text)', () => {
+  assert.equal(fontFindings("help: 'Prose in the system font, monospace where alignment matters; or every line monospace.',").length, 0);
+  assert.equal(fontFindings("desc: 'Text — switch between Monospace and Smart (prose in the system font, monospace where alignment matters)'").length, 0);
 });
 
 test('fixture: the two variables, inherit, an interpolated constant and comments are not reported', () => {
