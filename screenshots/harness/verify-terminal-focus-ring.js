@@ -108,7 +108,7 @@ async function main() {
     const e = [...sb.shadowRoot.querySelectorAll('.window-tab[data-win]')].find((x) => !x.classList.contains('active') && x.getBoundingClientRect().width > 0);
     return e ? e.dataset.win : '';
   });
-  console.log('FAIL? picked row', target);
+  console.log('info: picked row', target);
   await row(target).first().click({ timeout: 8000 });
   await sleep(1200);
   let k = await keysIn(page);
