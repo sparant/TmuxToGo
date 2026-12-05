@@ -29,7 +29,7 @@
 //      previews nothing; a slightly diagonal drag (more down than across) previews nothing;
 //      a still press of the hold time previews that tab; held, a slide onto the next tab
 //      previews it on the first move over it, and the lift ends it (277); a tap on a tab switches.
-//   A is 700 px wide (the tabs share the strip: one page); B is 390 px wide, cap 3 (two pages);
+//   A is 700 px wide (the tabs share the strip: one page); B is 390 px wide, cap 3 kept, 2 per page (two pages);
 //   C. cap 8, eight windows (the strip pans: several pages): the same quick drag scrolls the
 //      strip and previews nothing; a drag then a still wait previews nothing; a still press
 //      of the hold time previews that tab.
@@ -159,7 +159,7 @@ async function press(cdp, p, ms) {
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 }
 
-async function part(browser, label, n, viewport, onePage) {
+async function part(browser, label, n, viewport, onePage, perPage) {
   const ctx = await browser.newContext({ httpCredentials: { username: 'wt', password: 'wt' }, viewport, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   if (BREAK) {
     await ctx.route('**/js/tile-grid.js', async (route) => {
@@ -183,6 +183,9 @@ async function part(browser, label, n, viewport, onePage) {
   let wins = tmux('list-windows', '-t', 'dev', '-F', '#{window_id}').trim().split('\n');
   while (wins.length < n + 1) { tmux('new-window', '-d', '-t', 'dev', '-n', `w${wins.length}`); wins = tmux('list-windows', '-t', 'dev', '-F', '#{window_id}').trim().split('\n'); }
   await page.evaluate((n) => { const m = window.splitManager; m.clearRecents?.(); m.setRecentsMax(n); }, n);
+  // Item 294: tabs per page (default 3) and tabs kept are two numbers; a strip that is to have
+  // more than one page must keep more tabs than it shows at once.
+  if (perPage) await page.evaluate((v) => window.webtmuxHost?.command('setSetting', { id: 'toolbar.recentPerPage', value: v }), perPage);
   await page.evaluate((n) => window.webtmuxHost?.command('setSetting', { id: 'toolbar.recentMax', value: n }), n);
   await sleep(600);
   // Visit n + 1 windows so the strip holds n others (the current window is drawn too).
@@ -361,7 +364,7 @@ async function pinnedPart(browser) {
   const browser = await chromium.launch();
   try {
     await part(browser, 'A hosted 700×400 cap 3', 3, { width: 700, height: 400 }, true);
-    await part(browser, 'B hosted 390×700 cap 3', 3, { width: 390, height: 700 }, false);
+    await part(browser, 'B hosted 390×700 cap 3', 3, { width: 390, height: 700 }, false, 2);
     await part(browser, 'C hosted 390×700 cap 8', 8, { width: 390, height: 700 }, false);
     await pinnedPart(browser);
   } catch (e) {
