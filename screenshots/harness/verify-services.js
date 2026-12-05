@@ -658,6 +658,9 @@ const ping = (port) => new Promise((resolve) => {
   // ---- 8. the launcher goes away -------------------------------------------------------------
   launcher.on = false;
   await ev(() => window.webtmux.manager.services.model.refresh());
+  // One failed ask keeps the list (item: a poll that fails once is not "no launcher"); the second in a row is.
+  check('launcher gone: one failed ask keeps the group', (await group()) !== null);
+  await ev(() => window.webtmux.manager.services.model.refresh());
   await ev(() => window.webtmux.manager._refreshToolbar());
   await sleep(200);
   check('launcher gone: the Services group hides', (await group()) === null);
@@ -749,7 +752,7 @@ const ping = (port) => new Promise((resolve) => {
       return route.fulfill({ status: Number(answer), body: 'x' });
     });
     const st = () => p3.evaluate(() => { const m = window.webtmux.manager.services.model; return { launcher: m.launcher, n: m.services.length, poll: m.lastPoll, stale: m.stale,
-      bridge: window.webtmux.manager.services.items().length }; });
+      bridge: window.webtmux.manager.services.launcher ? 1 : 0 }; });
     const ask = async (a) => { answer = a; await p3.evaluate(() => window.webtmux.manager.services.model.refresh()); return st(); };
     await p3.goto(URL);
     await p3.waitForFunction(() => window.webtmux?.manager?.units?.[0]?.isConnected?.(), null, { timeout: 20000 });
