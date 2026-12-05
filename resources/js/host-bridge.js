@@ -134,6 +134,7 @@ import { setDriven, isDriven, onSocketClosed } from './link-driven.js';
 import { findKeep, FIND_KEEP_FEATURE } from './find-keep.js';
 import { proseMode } from './prose-mode.js';
 import { toRef, parse as parseRef, INSTANCE, SERVICE } from './item-ref.js';
+import { instanceItem } from './view-item.js';
 // The focused terminals' resizes seen (xterm's onResize, terminal-unit.js): state.findKeep.resizes.
 let termResizes = 0;
 
@@ -265,7 +266,11 @@ export const OTHER_TERMINAL_COMMANDS = Object.freeze(['otherTerminal']);
 // services [{ name, url, frameable, alive }] (empty while no launcher answers), launcher
 // (bool), focusedItem (the item ref the focused terminal shows: 'tmux:@N', a capture...).
 export const SERVICES_FEATURE = 'services';
-export const SERVICES_COMMANDS = Object.freeze(['openService']);
+// With the profile field serviceInstances (item 292): state.serviceInstances is the live instances
+// [{ id: 'svcinst:<id>', service, name, order }] in list order, and the commands
+// openServiceInstance { id } (open and show that one) and closeServiceInstance { id } (close
+// that one for good; the service stays registered) take the id from the list.
+export const SERVICES_COMMANDS = Object.freeze(['openService', 'openServiceInstance', 'closeServiceInstance']);
 // With a compose source: the feature and its command (getClips, getClip, getViewText,
 // profile.pasteToHost and the `paste` message come with it).
 export const COMPOSE_FEATURE = 'compose';
@@ -625,7 +630,25 @@ export function servicesState(manager, instancesOn = false) {
     services: list.map((s) => ({ name: String(s.name), url: String(s.url || ''), frameable: !!s.frameable, alive: !!s.alive })),
     launcher: on,
     focusedItem: focused || null,
+    // Only for a host that declared serviceInstances: the instances it can open and close by id.
+    ...(instancesOn ? { serviceInstances: serviceInstanceList(svc, on) } : {}),
   };
+}
+
+// The live service instances as the host sees them, in list order; empty while no launcher answers.
+export function serviceInstanceList(svc, on = true) {
+  let all = [];
+  try { all = on ? svc?.instances?.all?.() || [] : []; } catch { all = []; }
+  return all.filter((i) => !svc.model?.byName || svc.model.byName(i.service))
+    .map((i, k) => ({ id: `${INSTANCE}:${i.id}`, service: String(i.service), name: String(i.name), order: k }));
+}
+
+// A bare instance id from what a host sent (`svcinst:<id>` or the bare id); '' otherwise.
+export function hostInstanceId(v) {
+  if (typeof v !== 'string' || !v) return '';
+  const p = parseRef(v);
+  if (p) return p.kind === INSTANCE ? p.id : '';
+  return v.includes(':') ? '' : v;
 }
 
 export function readState(manager, panels = null, input = null) {
@@ -1227,6 +1250,7 @@ export function createHostBridge({
           close: () => { if (!announced) return false; post({ type: 'closeService' }); return true; },
         };
         m.services.model?.subscribe?.(() => scheduleState());
+        m.services.instances?.subscribe?.(() => scheduleState());
       }
       panels?.attach(m, () => { otherYields(); scheduleState(); });
       // The view's gate and feeds (feature `view`): inert until the first view is applied.
@@ -1616,6 +1640,24 @@ export function createHostBridge({
           const name = hostServiceName(args.name);
           if (!name) return false;
           const it = svc.ensureItem?.(name);
+          if (!it) return false;
+          manager.pickItem(it);
+          scheduleState();
+          return true;
+        }
+        case 'openServiceInstance':
+        case 'closeServiceInstance': {
+          const svc = manager?.services;
+          if (profile.serviceInstances !== true || !svc?.launcher || !isObj(args)) return false;
+          const bare = hostInstanceId(args.id);
+          const inst = bare ? svc.instances?.get?.(bare) : null;
+          if (!inst) return false;
+          if (name === 'closeServiceInstance') {
+            const ok = svc.closeInstance?.(bare) === true;
+            if (ok) scheduleState();
+            return ok;
+          }
+          const it = instanceItem(inst.id, { name: inst.name, service: inst.service });
           if (!it) return false;
           manager.pickItem(it);
           scheduleState();

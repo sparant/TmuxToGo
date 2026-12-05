@@ -1473,6 +1473,13 @@ has not declared support only knows `service:<name>`, so the bridge translates, 
 is none). An app that takes instances sets the profile field `serviceInstances: true` (or `1`; echoed in
 the profile only when set); the page lists `serviceInstances` in `hello.features` whenever it has
 services. With the flag the app gets `svcinst:<id>` refs unchanged.
+With the flag the state also carries `serviceInstances`: the live instances
+`[{ id: 'svcinst:<id>', service, name, order }]` in list order (empty while no launcher answers; absent
+without the flag), sent again whenever one opens, closes, is renamed or moves. Two commands take an
+`id` from that list: `openServiceInstance { id }` opens and shows that instance (its frame, address and
+history are kept while anything else is shown) and `closeServiceInstance { id }` closes it for good (the
+service stays registered). Both answer `false` for an unknown id, a ref of another kind, or without the
+flag. `openService { name }` with `service:<name>` stays as it was.
 
 **View profile** (feature `viewProfile`, always present, still `bridge: 2`).
 `hello.viewProfile` is `{ platform, name, key }`: which saved view profile the page reads and

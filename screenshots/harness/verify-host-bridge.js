@@ -1168,6 +1168,22 @@ async function serviceInstancesRun(browser, errors) {
   const echoed = await page.evaluate(() => { window.webtmuxHost.setProfile({ ...JSON.parse(JSON.stringify(window.webtmuxHost.getProfile())), serviceInstances: true }); return window.webtmuxHost.getProfile().serviceInstances; });
   const st2 = await page.evaluate(() => window.webtmuxHost.getState());
   check(`${label}: with profile serviceInstances the profile echoes it and focusedItem is svcinst:<id>`, echoed === true && st2.focusedItem === `svcinst:${inst[0]}`, String(st2.focusedItem));
+  // Open and close by id (item 292): the state lists the live instances, the commands take their ids.
+  const second = await page.evaluate(() => window.splitManager.services.instances.create('hbsvc')?.id);
+  const listed = await page.evaluate(() => window.webtmuxHost.getState().serviceInstances);
+  check(`${label}: state.serviceInstances lists both instances as { id: svcinst:<id>, service, name, order }`,
+    Array.isArray(listed) && listed.length === 2 && listed[0].id === `svcinst:${inst[0]}` && listed[1].id === `svcinst:${second}`
+    && listed.every((i, k) => i.service === 'hbsvc' && typeof i.name === 'string' && i.name && i.order === k), JSON.stringify(listed));
+  const nOpen = (await msgs(page)).filter((x) => x.m.type === 'openService').length;
+  const okOpen = await cmd(page, 'openServiceInstance', { id: `svcinst:${second}` });
+  check(`${label}: openServiceInstance shows that instance (the app is told) and an unknown id is refused`,
+    okOpen === true && (await msgs(page)).filter((x) => x.m.type === 'openService').length > nOpen
+    && await cmd(page, 'openServiceInstance', { id: 'svcinst:nope' }) === false);
+  const okClose = await cmd(page, 'closeServiceInstance', { id: `svcinst:${inst[0]}` });
+  const after = await stateUntil(page, (x) => Array.isArray(x.serviceInstances) && x.serviceInstances.length === 1, 4000);
+  check(`${label}: closeServiceInstance closes only that one, and the state message follows`,
+    okClose === true && after?.serviceInstances?.[0]?.id === `svcinst:${second}` && await cmd(page, 'closeServiceInstance', { id: `svcinst:${inst[0]}` }) === false,
+    JSON.stringify(after?.serviceInstances));
   await ctx.close();
 }
 

@@ -1803,3 +1803,48 @@ test('openService: service:<name> from a host without instances picks that servi
   b.attach(svcManager('@3'));
   assert.equal(b.command('openService', { name: 'tmux:@3' }), false);
 });
+
+// ---- the live instance list and open/close by id (item 292, for an app that takes instances) -------
+
+const liveManager = (picks, closed) => {
+  const m = svcManager('@3', picks);
+  const list = [{ id: 'aaaa', service: 'grafana', name: 'grafana', path: '/', order: 0 }, { id: 'bbbb', service: 'grafana', name: 'grafana 2', path: '/d', order: 1 }];
+  m.services.model.byName = (n) => (n === 'grafana' ? { name: n } : null);
+  m.services.instances = { all: () => list, get: (id) => list.find((i) => i.id === id) || null, subscribe: () => {} };
+  m.services.closeInstance = (id) => { closed.push(id); return true; };
+  return m;
+};
+
+test('serviceInstances: state lists the live instances only for a host that declared them', async () => {
+  for (const [profile, want] of [[{}, false], [{ serviceInstances: true }, true]]) {
+    const h = recorder();
+    const b = createHostBridge({ handler: h, schedule: frames().schedule, init: { v: 1, profile } });
+    b.attach(liveManager([], []));
+    await tick();
+    assert.equal('serviceInstances' in h.msgs[0].state, want, JSON.stringify(profile));
+    if (want) assert.deepEqual(h.msgs[0].state.serviceInstances, [
+      { id: 'svcinst:aaaa', service: 'grafana', name: 'grafana', order: 0 },
+      { id: 'svcinst:bbbb', service: 'grafana', name: 'grafana 2', order: 1 }]);
+  }
+});
+
+test('openServiceInstance / closeServiceInstance act on the named instance, for a host that declared instances', async () => {
+  const picks = []; const closed = [];
+  const b = createHostBridge({ handler: recorder(), schedule: frames().schedule, init: { v: 1, profile: { serviceInstances: true } } });
+  b.attach(liveManager(picks, closed));
+  await tick();
+  assert.equal(b.command('openServiceInstance', { id: 'svcinst:bbbb' }), true);
+  assert.deepEqual(picks, ['svcinst:bbbb']);
+  assert.equal(b.command('closeServiceInstance', { id: 'svcinst:aaaa' }), true);
+  assert.deepEqual(closed, ['aaaa']);
+  for (const id of ['svcinst:gone', 'tmux:@3', 'service:grafana', '', 7]) {
+    assert.equal(b.command('openServiceInstance', { id }), false, String(id));
+    assert.equal(b.command('closeServiceInstance', { id }), false, String(id));
+  }
+  assert.equal(picks.length, 1);
+  // A host that did not declare instances cannot use them.
+  const old = createHostBridge({ handler: recorder(), schedule: frames().schedule });
+  old.attach(liveManager([], closed));
+  assert.equal(old.command('openServiceInstance', { id: 'svcinst:aaaa' }), false);
+  assert.equal(old.command('closeServiceInstance', { id: 'svcinst:aaaa' }), false);
+});
