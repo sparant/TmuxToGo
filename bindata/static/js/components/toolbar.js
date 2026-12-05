@@ -97,7 +97,7 @@ import {
   stripTrack,
 } from '../recents-strip.js';
 import { labelPrefs, windowLabel, windowTitle } from '../window-label.js';
-import { KIND, kindOf, kindTraits, itemTitle } from '../view-item.js';
+import { KIND, kindOf, kindTraits, itemTitle, holdStands } from '../view-item.js';
 import { ConfirmPopup, CONFIRM_CSS } from '../confirm-popup.js';
 import { ItemMenu, ITEM_MENU_CSS } from '../item-menu.js';
 import { FormSheet } from '../tool-form.js';
@@ -3978,7 +3978,7 @@ class WebtmuxToolbar extends LitElement {
   _checkTapHover() {
     if (!this._tapKey || this._gripDragging) return;
     const w = this.recent.find((x) => this._key(x) === this._tapKey);
-    if (w && this.manager?.previewingItem?.(w)) return;
+    if (w && holdStands(w, this.manager?.previewingItem?.(w))) return;
     this._tapEnd();
     this._tipLeave();
   }

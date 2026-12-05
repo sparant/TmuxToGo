@@ -61,41 +61,50 @@ export const KIND = Object.freeze({
 //   mru       is a stop on the ⌃⌥L last-viewed walk
 //   expose    has a tile in the Exposé
 //   copyMode  tmux copy mode applies (a reader is read-only already: it has none)
+//   previews  pointing at it (a hover, a recents tab's hold) can show it without picking it; a service
+//             frame cannot, so a hold on its tab arms the tab with no preview to stand on (item 299)
 export const VIEW_KINDS = Object.freeze({
   [KIND.WINDOW]: Object.freeze({
     prefix: '', glyph: '', noun: 'window',
-    persist: true, recents: true, mru: true, expose: true, copyMode: true,
+    persist: true, recents: true, mru: true, expose: true, copyMode: true, previews: true,
   }),
   [KIND.CAPTURE]: Object.freeze({
     prefix: 'cap:', glyph: '≣', noun: 'capture',
-    persist: false, recents: true, mru: true, expose: true, copyMode: false,
+    persist: false, recents: true, mru: true, expose: true, copyMode: false, previews: true,
   }),
   [KIND.MARK]: Object.freeze({
     prefix: 'mark:', glyph: '⚑', noun: 'mark',
-    persist: true, recents: true, mru: true, expose: true, copyMode: false,
+    persist: true, recents: true, mru: true, expose: true, copyMode: false, previews: true,
   }),
   [KIND.CLIP]: Object.freeze({
     prefix: 'clip:', glyph: '⎘', noun: 'copy buffer',
-    persist: false, recents: false, mru: false, expose: false, copyMode: false,
+    persist: false, recents: false, mru: false, expose: false, copyMode: false, previews: true,
   }),
   // A service (item 106): its id is its item ref, 'service:<name>'; shared by every
   // browser (the list is the server's @wt_services), so it persists.
   [KIND.SERVICE]: Object.freeze({
     prefix: 'service:', glyph: '◍', noun: 'service',
-    persist: true, recents: true, mru: false, expose: false, copyMode: false,
+    persist: true, recents: true, mru: false, expose: false, copyMode: false, previews: false,
   }),
   // A service instance (item 292): id 'svcinst:<id>', minted once (service-instances.js). Shared by
   // every browser (the instances live in the common state), so it persists.
   [KIND.INSTANCE]: Object.freeze({
     prefix: 'svcinst:', glyph: '◍', noun: 'service',
-    persist: true, recents: true, mru: true, expose: true, copyMode: false,
+    persist: true, recents: true, mru: true, expose: true, copyMode: false, previews: false,
   }),
 });
 
 // A kind's traits; an unknown kind gets none of them (remembered nowhere).
-const NONE = Object.freeze({ prefix: '?', glyph: '?', noun: 'item', persist: false, recents: false, mru: false, expose: false, copyMode: false });
+const NONE = Object.freeze({ prefix: '?', glyph: '?', noun: 'item', persist: false, recents: false, mru: false, expose: false, copyMode: false, previews: false });
 export function kindTraits(kind) {
   return VIEW_KINDS[kind] || NONE;
+}
+
+// Does a hold on a recents tab still stand? It stands while its preview is up; a kind with no
+// preview (a service) has nothing that could end it, so it stands while the tab is drawn
+// (item 299: the hold used to end at once for every service tab, for want of a preview).
+export function holdStands(item, previewing) {
+  return !kindTraits(kindOf(item)).previews || !!previewing;
 }
 
 // An item's kind. A missing kind is a window: that is every entry an older blob holds.
