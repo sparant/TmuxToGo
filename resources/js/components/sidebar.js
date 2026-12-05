@@ -47,6 +47,7 @@ import { panelFull, placeFull, FullPlacer } from '../full-panels.js';
 import { showsPart, sectionTitle, normalizeSection } from '../sidebar-sections.js';
 import { renderServicesGroup } from './services-group.js';
 import { hostInput } from '../host-input.js';
+import { PICK_SOURCE } from '../pick-focus.js';
 import { emptyTapAction, PressKind } from '../empty-tap.js';
 
 // How many renders revealWindow's "scroll this row into view" waits for its row to
@@ -2937,7 +2938,7 @@ class WebtmuxSidebar extends LitElement {
     // browse already switched for real, and focusing the unit records it as before.
     const mgr = this.unit?.manager;
     if (this.pinned || this.region) {
-      this._acceptInPlace(mgr?.hover.windowId, mgr?.hover.session);
+      this._acceptInPlace(mgr?.hover.windowId, mgr?.hover.session, PICK_SOURCE.ENTER);
       return;
     }
     this._baseline = null;
@@ -2955,18 +2956,19 @@ class WebtmuxSidebar extends LitElement {
   //   the way here — which reads as Escape closing the panel AND navigating you
   //   somewhere unrelated.
   //
-  //   KEYBOARD FOCUS COMES BACK TO THE PANEL. The commit routes through
-  //   goToWindowIn, which ends in terminal.focus() — correct when the accept is a
-  //   dismissal, and the reason ↑/↓ went dead after the first click: the panel was
-  //   still open and still looked focused, but the arrows were going to the shell.
-  _acceptInPlace(windowId = '', session = '') {
+  //   THE KEYS GO TO WHAT WAS PICKED (item 296). A click or Enter moves them to the view's
+  //   terminal (pick-focus.js); only arrow browsing keeps them in the panel. Under a host's
+  //   keyboard they stay on the panel.
+  _acceptInPlace(windowId = '', session = '', source = PICK_SOURCE.POINTER) {
     const mgr = this.unit?.manager;
     const target = windowId || this.activeWindow;
     const sess = session || this._ownSession();
     if (windowId && mgr) mgr.hover.commit(windowId, sess);
     else if (windowId) this.unit?.selectWindow(windowId);
     this._baseline = target ? { windowId: target, session: sess } : null;
-    if (!this.collapsed) this.focusPanel();
+    // The keys go to what the pick shows (item 296: a click or Enter moves them to the terminal;
+    // SplitManager.focusAfterPick); under a host they stay on the panel as before.
+    if (!this.collapsed && !(mgr && mgr.focusAfterPick?.(null, { source }))) this.focusPanel();
   }
 
   // DISCARD the browse: restore the window/session that was active when the panel
@@ -3189,8 +3191,7 @@ class WebtmuxSidebar extends LitElement {
   // through the shared HoverPreview so it lands in the region the preview was shown
   // in — the same path the toolbar recents and the Preview tiles take. The panel
   // stays open (that has always been the rule for a row click), so the accept is the
-  // in-place one: keyboard focus comes back here and ↑/↓ keep working from the row
-  // you just picked, rather than dying at the first click.
+  // in-place one: the keys move to the terminal (item 296).
   //
   // Committing a row in ANOTHER session hops the pane there on the way (goToWindowIn
   // handles it) — which is exactly what clicking a window listed under a different

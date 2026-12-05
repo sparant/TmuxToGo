@@ -91,6 +91,54 @@ async function main() {
   await page.click('.region .xterm-screen', { position: { x: 60, y: 40 } });
   await sleep(300);
 
+  // ---- item 296: a pointer pick puts the keys on what it shows; arrow browsing keeps them in the sidebar
+  const keysIn = (page) => page.evaluate(() => {
+    const sm = window.splitManager;
+    const a = (function deep(d) { let e = d.activeElement; while (e && e.shadowRoot && e.shadowRoot.activeElement) e = e.shadowRoot.activeElement; return e; })(document);
+    return { inTerm: sm._allViews().some((v) => v.region.contains(a)), inSidebar: !!(a && (sm.sidebar === a || sm.sidebar.contains(a) || sm.sidebar.shadowRoot.contains(a))), tag: a ? a.tagName : '' };
+  });
+  const row = (id) => page.locator(`.window-tab[data-win="${id}"]`);
+  const winOf = () => page.evaluate(() => window.splitManager.focusedUnit?.activeWindow || '');
+  await focusSidebar();
+  await sleep(300);
+  const cur = await winOf();
+  await row(wid).first().click();
+  await sleep(1200);
+  let k = await keysIn(page);
+  r = await rings(page);
+  check('296: clicking a sidebar window row moves the keys to the terminal', k.inTerm && !k.inSidebar, JSON.stringify(k));
+  check('296: ... and the terminal shows the solid ring', solid(r[0]), JSON.stringify(r));
+  await page.keyboard.type('echo pk296typed', { delay: 20 });
+  await sleep(600);
+  check('296: ... and typing goes to the picked window', tmux('capture-pane', '-p', '-t', wid).includes('pk296typed'));
+  await page.keyboard.press('Control+u');
+
+  // arrow browsing keeps the sidebar focus; Enter picks and moves it
+  await focusSidebar();
+  await page.evaluate(() => window.splitManager.sidebar.focusPanel());
+  await sleep(400);
+  await page.keyboard.press('ArrowUp');
+  await sleep(600);
+  k = await keysIn(page);
+  check('296: arrow browsing keeps the focus in the sidebar', k.inSidebar && !k.inTerm, JSON.stringify(k));
+  await page.keyboard.press('Enter');
+  await sleep(1200);
+  k = await keysIn(page);
+  check('296: Enter moves the focus to the terminal like a click', k.inTerm && !k.inSidebar, JSON.stringify(k));
+
+  // a recents tab click
+  await focusSidebar();
+  await sleep(300);
+  const tab = page.locator('.rtab button.tab:not(.active)').first();
+  if (await tab.count()) {
+    await tab.click();
+    await sleep(1200);
+    k = await keysIn(page);
+    check('296: clicking a recents tab moves the keys to the terminal', k.inTerm && !k.inSidebar, JSON.stringify(k));
+  } else check('296: a recents tab exists to click', false);
+  await page.click('.region .xterm-screen', { position: { x: 60, y: 40 } });
+  await sleep(300);
+
   // ---- split
   await page.evaluate(() => window.splitManager.splitAdd());
   await sleep(2500);

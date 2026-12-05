@@ -86,6 +86,7 @@ import { ServiceFrames } from './service-frames.js';
 import { DEFAULT_SAVE_SCOPE, normalizeScope, isScrollback, fetchingText } from './save-scope.js';
 import { FindSession, findMatches, findScopeOf, staleAfterMs, FIND_SCOPE_SCREEN } from './scrollback-find.js';
 import { hostInput, deepActiveElement } from './host-input.js';
+import { pickFocus, pickTarget, PICK_SOURCE } from './pick-focus.js';
 import { ringStates, viewHolding, isControlFocus, applyRing } from './focus-ring.js';
 import { ReaderView } from './reader-view.js';
 import { MarkStore, newMark } from './scrollback-marks.js';
@@ -2965,12 +2966,28 @@ export class SplitManager {
 
   // Pick an item: show it in the focused view (or `unit`, for a window dropped on
   // one) and count it as a visit. A preview of it up already is what is kept.
-  pickItem(item, { focus = true, unit = null } = {}) {
+  pickItem(item, { focus = true, unit = null, source = PICK_SOURCE.POINTER } = {}) {
     const ops = item?.id && this._kindOps(item);
     if (!ops) return;
     if (this._itemPreview && kindOf(this._itemPreview) !== kindOf(item)) this.endItemPreview();
     this._itemPreview = null;
     ops.pick(item, { focus, unit });
+    if (focus) this.focusAfterPick(item, { source });
+  }
+
+  // THE place a pick puts the keys (item 296, pick-focus.js): on what the pick shows. Returns
+  // true when it moved them (false: the caller's own surface keeps them, as under a host).
+  focusAfterPick(item = null, { source = PICK_SOURCE.POINTER } = {}) {
+    if (pickFocus({ source, hosted: hostInput.on }) !== 'move') return false;
+    const k = item ? kindOf(item) : KIND.WINDOW;
+    try {
+      if (pickTarget(k) === 'frame') return !!this.services?.focusFrame?.(item);
+      if (k === KIND.CAPTURE || k === KIND.MARK) return true;   // chooseMark's own focus
+      const u = this.focusedUnit;
+      if (!u?.terminal) return false;
+      u.terminal.focus();
+      return true;
+    } catch (e) { return false; }
   }
 
   // Show an item in `unit`'s view (the focused one for a reader or a mark) without

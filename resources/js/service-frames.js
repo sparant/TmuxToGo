@@ -171,6 +171,14 @@ export class ServiceFrames {
     return true;
   }
 
+  // The keys to the frame of instance `item`, when it is shown (a pick's focus, item 296).
+  focusFrame(item) {
+    const e = this.residents.get(item?.id);
+    if (!e?.frame || !e.shown) return false;
+    try { e.frame.focus(); } catch (_) { return false; }
+    return true;
+  }
+
   // A service that cannot be framed opens in a normal browser tab at its local address.
   _openTab(s, it, quiet) {
     try { this.win.open(openAddress(s), '_blank', 'noopener'); } catch (e) { /* blocked: the notice says where */ }
