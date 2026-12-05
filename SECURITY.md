@@ -12,6 +12,7 @@ security advisory on this repository) rather than in a public issue.
 
 | What | Path in this repository |
 | --- | --- |
+| Permission to listen or dial (the connection ladder's grant) | `pkg/launch/grant.go` |
 | SSH transport for the iPhone app (golang.org/x/crypto/ssh): host-key pinning and trust on first use, keepalives, sessions, port and Unix-socket forwarding | `pkg/launch/sshx/sshx.go` |
 | Client key generation (ed25519 from `crypto/rand`) and key parsing | `pkg/launch/sshx/keys.go` |
 | In-process SSH server the transport is tested against | `pkg/launch/sshx/sshtest/` |
@@ -39,6 +40,12 @@ What is protected:
   pin fails (`sshx.HostKeyMismatchError`) and is never re-pinned silently. The
   pin is forgotten only when the person forgets it or edits the server's host
   or port.
+- When connections are made. Only the connection ladder (and the setup before
+  it, or a one-shot command with no session) can listen or dial: those take a
+  grant that only `pkg/launch` can make (`pkg/launch/grant.go`, checked by
+  `connectivity_lint_test.go`). A command that finds no connection fails and
+  tells the ladder; it never dials. This covers the in-process SSH transport;
+  the desktop launcher runs the system `ssh`, which connects as it sees fit.
 - The web sign-in password (for a webtmux that uses HTTP basic or digest
   auth) and the launcher's per-server login key (see below).
 - The terminal. Its content and what the person types are never written to

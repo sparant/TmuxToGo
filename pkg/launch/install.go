@@ -118,6 +118,9 @@ func tailLines(s string, n int) string {
 // needs none; InstallNeedsPassword asks the caller to call again with one.
 // The password is sent on stdin and appears in no command, result or error.
 func InstallTmux(ctx context.Context, t Transport, password string) InstallResult {
+	// Its own connection when the caller has none up: a front-end installs
+	// before any session (grant.go).
+	t = ConnectOnce(t, "install tmux")
 	out, _, err := t.Run(ctx, installDetectScript)
 	if err != nil && out == "" {
 		return InstallResult{Status: InstallCannot, Reason: "could not inspect the target: " + err.Error()}

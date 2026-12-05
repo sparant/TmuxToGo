@@ -69,7 +69,7 @@ type recordingListen struct {
 	fail  error
 }
 
-func (r *recordingListen) listen(addr string) (net.Listener, error) {
+func (r *recordingListen) listen(_ Grant, addr string) (net.Listener, error) {
 	r.mu.Lock()
 	r.addrs = append(r.addrs, addr)
 	r.mu.Unlock()
@@ -190,7 +190,7 @@ func TestServeFrontDoesNotListenAgainByItself(t *testing.T) {
 	if err := s.checkListener(context.Background()); err == nil {
 		t.Fatal("rung 1's check passed with the browser's port gone")
 	}
-	if err := s.relisten(context.Background()); err != nil {
+	if err := s.relisten(context.Background(), TestingGrant(t)); err != nil {
 		t.Fatal(err)
 	}
 	if err := echoThrough(addr); err != nil {
@@ -213,7 +213,7 @@ func TestFrontRelistenBacksOffWithinTheRebuildsDeadline(t *testing.T) {
 
 	rctx, rcancel := context.WithTimeout(context.Background(), time.Second)
 	defer rcancel()
-	err = s.listenFrontAgain(rctx)
+	err = s.listenFrontAgain(rctx, TestingGrant(t))
 	// 100+200+400 ms of waits fit in a second: tries at 0, .1, .3, .7 s. A
 	// busy loop would be thousands.
 	if n := len(rec.calls()); err == nil || n < 2 || n > 5 {
@@ -230,7 +230,7 @@ func TestFrontRelistenBacksOffWithinTheRebuildsDeadline(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("serveFront did not return after the context ended")
 	}
-	if err := s.listenFrontAgain(context.Background()); err == nil || len(rec.calls()) != n {
+	if err := s.listenFrontAgain(context.Background(), TestingGrant(t)); err == nil || len(rec.calls()) != n {
 		t.Errorf("listened after the launcher stopped: %v", err)
 	}
 }

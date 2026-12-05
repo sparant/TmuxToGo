@@ -69,8 +69,8 @@ const (
 )
 
 // listenFront binds the browser's port.
-func listenFront(port int) (net.Listener, error) {
-	l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+func listenFront(g Grant, port int) (net.Listener, error) {
+	l, err := g.listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
 	if err != nil {
 		return nil, fmt.Errorf("cannot listen on 127.0.0.1:%d for the browser: %v", port, err)
 	}
@@ -260,7 +260,7 @@ func listenerGone(err error) bool {
 // relistenMax between tries, until it binds or ctx (the rebuild's deadline)
 // ends; then the ladder's back-off and its next run try again. One line goes
 // to the launcher's output. serveFront picks the new listener up.
-func (s *supervisor) listenFrontAgain(ctx context.Context) error {
+func (s *supervisor) listenFrontAgain(ctx context.Context, g Grant) error {
 	s.frontMu.Lock()
 	old, addr, fctx := s.frontL, s.frontAt, s.frontCtx
 	s.frontL = nil // being replaced: its accept loop's end is no news
@@ -276,13 +276,13 @@ func (s *supervisor) listenFrontAgain(ctx context.Context) error {
 	}
 	listen := s.frontListen
 	if listen == nil {
-		listen = func(addr string) (net.Listener, error) { return net.Listen("tcp", addr) }
+		listen = func(g Grant, addr string) (net.Listener, error) { return g.listen("tcp", addr) }
 	}
 	for wait := relistenMin; ; wait = min(2*wait, relistenMax) {
 		if fctx.Err() != nil {
 			return errors.New("the launcher is stopping")
 		}
-		nl, err := listen(addr)
+		nl, err := listen(g, addr)
 		if err == nil {
 			s.frontMu.Lock()
 			defer s.frontMu.Unlock()

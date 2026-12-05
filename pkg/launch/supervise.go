@@ -126,7 +126,7 @@ type supervisor struct {
 	frontLineWait time.Duration
 	// frontListen listens on the browser's address again in rung 1's rebuild
 	// (front.go listenFrontAgain); nil means net.Listen. Tests replace it.
-	frontListen func(addr string) (net.Listener, error)
+	frontListen func(g Grant, addr string) (net.Listener, error)
 	// start begins each attempt; nil means s.ssh.Start. Tests replace it.
 	start func(ctx context.Context, spec AttemptSpec) (Attempt, error)
 
@@ -225,7 +225,7 @@ func (s *supervisor) run(ctx context.Context) error {
 		defer pw.Close() // held open until run returns — that IS the liveness signal
 	}
 	if !s.ssh.Local() {
-		l, err := listenFront(s.local)
+		l, err := listenFront(newGrant("rung 1 setup: the browser's port at start"), s.local)
 		if err != nil {
 			return err
 		}
@@ -328,7 +328,7 @@ func (s *supervisor) run(ctx context.Context) error {
 				// A spare connection dialled while the ladder checks the current
 				// one, so a check that fails costs no dial of its own.
 				if prewarm != nil {
-					prewarm.Prewarm(ctx)
+					prewarm.Prewarm(WithGrant(ctx, newGrant("rung 2: a spare for the next rebuild, on a foreground event")))
 				}
 			}
 			s.hostEvent(ev)
@@ -376,6 +376,17 @@ func (s *supervisor) absorbPageEvent(ev ladder.Event) bool {
 	}
 	fmt.Fprintf(s.out, "\rladder: back-off absorbs %s %d (%s)\n", ev.Kind, ev.Rung, ev.Detail)
 	return true
+}
+
+// noConnection hears that a command found no connection up
+// (AttemptSpec.Lost). While the ladder is running that is news: a run from
+// rung 1. Otherwise the ladder is already on it, and a command asked meanwhile
+// (a services poll) must not cut its back-off short.
+func (s *supervisor) noConnection(detail string) {
+	if s.runner == nil || s.runner.State().Phase != ladder.PhaseRunning {
+		return
+	}
+	s.runner.Event(ladder.Event{Kind: ladder.EventDropped, Rung: 2, Detail: detail})
 }
 
 // event starts a ladder run for kind; one that cuts a back-off short says so.

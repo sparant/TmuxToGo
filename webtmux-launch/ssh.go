@@ -190,6 +190,10 @@ func (r *sshRunner) logArgs(args []string) {
 	}
 }
 
+// Connect does nothing: this transport keeps no connection of its own — each
+// command is an ssh process, riding the setup mux when one is up.
+func (r *sshRunner) Connect(context.Context, launch.Grant) error { return nil }
+
 // Run executes a remote shell command and returns its stdout. ssh's own stderr
 // is returned rather than swallowed — its messages are better than anything we
 // would invent.

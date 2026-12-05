@@ -75,6 +75,12 @@
 //		},
 //	})
 //
+// Connectivity belongs to the connection ladder (grant.go): only Connect, Start
+// and a Prewarm may dial, each under a Grant this package makes. Run and
+// RunWithStdin use the connection that is up; with none they return
+// ErrNoConnection and tell AttemptSpec.Lost. Commands with no session behind
+// them use ConnectOnce.
+//
 // Over golang.org/x/crypto/ssh, a Transport's Run and RunWithStdin are one
 // session each. Start opens a session, sets spec.Stdin, spec.Stdout and
 // spec.Stderr on it and starts spec.Remote ("" means start nothing: an adopted
