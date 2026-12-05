@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { attachProse, capturePlan, drawnCell, drawnClientX } from '../resources/js/prose-wiring.js';
 import { createProseMode } from '../resources/js/prose-mode.js';
 import { screenPlan, toCells } from '../resources/js/prose-classify.js';
-import { captureAppOf, captureAppStored, noteApp } from '../resources/js/capture-apps.js';
+import { appToKeep, captureAppOf, captureAppStored, noteApp } from '../resources/js/capture-apps.js';
 
 const layer = { applications: [{ key: 'claude', match: [], prose: 'mono' }, { key: 'htop', match: [] }] };
 
@@ -104,4 +104,15 @@ test('a preview of the window on screen keeps its typing block', () => {
   const rows = ['some words of output', '> typed words here now'].map((s) => toCells(s.padEnd(40)));
   const p = capturePlan({ cols: 40, rows: 2, cursor: { x: 5, y: 1 } });
   assert.ok(screenPlan(rows, { regions: p.regions, cursor: p.info.cursor })[1].why.includes('typing block'));
+});
+
+test('a capture writes to the common state only once its application matters', () => {
+  assert.equal(appToKeep({ app: 'shell', read: true }), undefined);
+  assert.equal(appToKeep({ app: 'shell' }), undefined);
+  assert.equal(appToKeep({ app: 'claude', monoApp: true, read: true }), 'claude');
+  assert.equal(appToKeep({ app: 'claude', monoApp: true }), 'claude');
+  assert.equal(appToKeep({ app: 'claude', monoApp: true, stored: 'claude', read: true }), undefined);
+  assert.equal(appToKeep({ app: 'shell', stored: 'claude', read: true }), 'shell');
+  assert.equal(appToKeep({ app: null, stored: 'claude', read: true }), null);
+  assert.equal(appToKeep({ app: 'shell', stored: 'claude' }), undefined);
 });

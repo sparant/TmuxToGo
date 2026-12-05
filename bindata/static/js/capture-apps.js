@@ -1,9 +1,10 @@
 // The application each capture was taken from (item 306): its "Always monospace" decides how
-// the capture is drawn (prose-wiring.js capturePlan). Recorded at each read from tmux's
-// layout, and kept beside the capture's name in the common state (captures-panel.js
-// CAPTURE_NAMES), keyed by the capture's tmux buffer, so it survives a reload and holds in
-// every browser; a capture with no buffer keeps it in the page. Pure
-// (test/prose-wiring.test.mjs).
+// the capture is drawn (prose-wiring.js capturePlan). The page that reads a capture knows it
+// from tmux's layout. It is also kept in the common state, keyed by the capture's tmux
+// buffer, so it survives a reload and holds in every browser, but ONLY once it matters
+// (appToKeep): the common state has no per-key writes, and a write made as another view
+// writes replaces what that view wrote (a service it had just opened closed), so a capture
+// writes nothing while its application follows the switch. Pure (test/prose-wiring.test.mjs).
 import { paneAppKey } from './applications.js';
 
 export const CAPTURE_APPS = 'captureApps';
@@ -38,6 +39,15 @@ export function noteApp(seen, layout) {
   if (!p) return;
   if (typeof key === 'string' && key) seen.set(w.id, { paneId: p.id, command: p.command, key });
   else seen.delete(w.id);
+}
+
+// What to write for a capture whose application is `app` and whose kept entry is `stored`:
+// undefined for nothing, else the new value (null clears it). `monoApp`: that application
+// is set to Always monospace. `read`: the capture was just read, so `app` replaces an
+// earlier read's entry; otherwise (the applications changed) only a missing one is added.
+export function appToKeep({ app = null, stored = null, monoApp = false, read = false } = {}) {
+  if (stored) return read && stored !== app ? app : undefined;
+  return app && monoApp ? app : undefined;
 }
 
 export function captureAppStored(section, bufferName) {

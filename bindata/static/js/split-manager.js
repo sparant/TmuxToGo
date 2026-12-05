@@ -38,9 +38,7 @@
 // same spot, bound to whichever region is FOCUSED. Clicking a region's terminal
 // focuses it and the shared sidebar re-points to reflect/control that region.
 import { mayMove, ClosedHere, swapWhy } from './window-move.js';
-import { mergeKeyed } from './section-merge.js';
-import { INSTANCES_SECTION } from './service-instances.js';
-import { CAPTURE_APPS, captureAppOf, captureAppStored, noteApp } from './capture-apps.js';
+import { CAPTURE_APPS, appToKeep, captureAppOf, captureAppStored, noteApp } from './capture-apps.js';
 import { clearAllCaptures, CAPTURE_NAMES, captureNameOf, captureNamePatch, cleanCaptureName, compactCaptureNames } from './captures-panel.js';
 import { toPage } from './cursor-tap.js';
 import { panelsAside, tapMovesFocus } from './tap-keyboard.js';
@@ -116,7 +114,7 @@ import { FONT_SIZE_KEY } from './font-size.js';
 import { FONT_FAMILY_KEY } from './font-family.js';
 import { settings } from './settings-registry.js';
 import { proseMode, WEBGL_REASON } from './prose-mode.js';
-import { setProse } from './applications.js';
+import { setProse, monoOverride } from './applications.js';
 import './components/applications-panel.js';
 import { windowGoneTest } from './window-gone.js';
 import { clientStore } from './client-store.js';
@@ -1397,8 +1395,6 @@ export class SplitManager {
     });
     this._viewTimer = setInterval(() => this._viewTick(), VIEW_TICK_MS);
     // A capture named in another browser (item 187): relabel it here, out of the subscriber.
-    // Keyed sections several browsers write at once keep both sides' keys (section-merge.js).
-    for (const s of [INSTANCES_SECTION, CAPTURE_NAMES, CAPTURE_APPS]) commonStore.registerMerge(s, mergeKeyed);
     this._capNamesSig = '';
     commonStore.subscribe(() => {
       // A capture's application recorded in another browser (item 306).
@@ -2263,12 +2259,13 @@ export class SplitManager {
     return true;
   }
 
-  // The application capture `r` was just read from (item 306, capture-apps.js), kept under its
-  // tmux buffer's name. Unknown (no layout shows the pane) clears an earlier read's.
-  _keepCaptureApp(r) {
+  // Keep the application of capture `r` under its tmux buffer's name once it matters (item
+  // 306, capture-apps.js appToKeep). `read`: it was just read.
+  _keepCaptureApp(r, read = true) {
     if (!r.bufferName || !writeAuthority.permitWrite) return;
-    if (captureAppStored(commonStore.section(CAPTURE_APPS), r.bufferName) === r.app) return;
-    commonStore.patchSection(CAPTURE_APPS, { [r.bufferName]: r.app });
+    const value = appToKeep({ app: r.app, read, stored: captureAppStored(commonStore.section(CAPTURE_APPS), r.bufferName),
+      monoApp: !!monoOverride(this.applicationsLayer(), { app: r.app }) });
+    if (value !== undefined) commonStore.patchSection(CAPTURE_APPS, { [r.bufferName]: value });
   }
 
   // The application key of a window (its active pane, or `paneId`), or null (capture-apps.js).
@@ -2278,7 +2275,7 @@ export class SplitManager {
 
   // The applications, or a capture's recorded one, may have changed.
   _capturesProseCheck() {
-    for (const r of this.captures || []) r.proseCheck?.();
+    for (const r of this.captures || []) { r.proseCheck?.(); this._keepCaptureApp(r, false); }
   }
 
   // The names changed (here, or in another browser): every place a capture is labelled.

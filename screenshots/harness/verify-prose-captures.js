@@ -263,7 +263,12 @@ async function desktop() {
   if (!check('capture: its prose rows are drawn by the layer (the friendly font)', !!s, JSON.stringify((await snap()).state))) return ctx;
   check('…only the rows on screen are drawn, however long the copy', s.rows.length <= s.nrows && s.rows.every((y) => y >= 0 && y < s.nrows) && s.length > HISTORY,
     `${s.rows.length} layer rows, ${s.nrows} on screen, ${s.length} in the copy`);
-  check('…and the copy records the application it was taken from', !!s.app, `${s.app}`);
+  check('…and the copy knows the application it was taken from', !!s.app, `${s.app}`);
+  await sleep(900);
+  check('…writing nothing to the common state while that application follows the switch', await ev(async () => {
+    const { commonStore } = await import('/js/state-store.js');
+    return Object.values(commonStore.section('captureApps')).filter(Boolean).length === 0;
+  }));
   const y = s.lines.indexOf(text);
   const a = text.indexOf('target'); const b = a + 'target'.length;
   const first = await drawnChar(y, a); const last = await drawnChar(y, b - 1);

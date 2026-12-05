@@ -56,23 +56,6 @@ export function mergeRecency(base, mine, remote) {
   return out;
 }
 
-// ---- sections keyed by id: { <key>: value, … } ---------------------------------
-//
-// Common-state sections where each browser writes only its own keys: a service's open
-// instances, captures' names and applications. Our changed keys go on top of theirs (a
-// key we removed or nulled stays so); keys we did not touch take their value. Without
-// this, a capture taken in one view just as another opened a service replaced the
-// section holding that service, and it closed (item 306, found by verify-shared-window).
-export function mergeKeyed(base, mine, remote) {
-  const b = base || {}; const m = mine || {};
-  const out = { ...(remote || {}) };
-  for (const k of new Set([...Object.keys(b), ...Object.keys(m)])) {
-    if (JSON.stringify(b[k]) === JSON.stringify(m[k])) continue;
-    if (m[k] === undefined) delete out[k]; else out[k] = m[k];
-  }
-  return out;
-}
-
 // ---- the recents strip: { windows: [ {id, session, index, name, kind?}, … ] } ----
 //
 // One entry per (kind, id, session). If only one side changed the list, that side
