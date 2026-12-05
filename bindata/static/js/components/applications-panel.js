@@ -141,11 +141,17 @@ class WebtmuxApplications extends LitElement {
     return JSON.stringify([m?.applicationsLayer?.(), m?.runningApp?.(), !!m?.readOnly, proseMode.get()]);
   }
 
-  // Every box and radio shows what is stored (data-on) after each draw: the same element is
-  // reused for another group or application, and a click leaves it ticked when the value the
-  // template last wrote has not changed.
+  // Every box and radio is set to what is stored (data-on) when what it stands for changes:
+  // the same element is reused for another group or application, and a click leaves it ticked
+  // when the value the template last wrote has not changed. While neither changes, a click
+  // stands (the save comes back on the layout push; setting it at once would flick it back).
   updated() {
-    for (const el of this.renderRoot.querySelectorAll('input[data-on]')) el.checked = el.dataset.on === 'true';
+    for (const el of this.renderRoot.querySelectorAll('input[data-on]')) {
+      const of = JSON.stringify([this.sel, el.closest('[data-group]')?.dataset.group ?? el.value, el.className, el.dataset.on]);
+      if (el._stands === of) continue;
+      el._stands = of;
+      el.checked = el.dataset.on === 'true';
+    }
   }
 
   _onKey(e) {
@@ -171,6 +177,8 @@ class WebtmuxApplications extends LitElement {
   _save(layer) {
     if (!layer) { this.message = 'Not saved: that is not allowed.'; return false; }
     const ok = this.manager?.saveApplications?.(layer) === true;
+    // Not sent: nothing will come back, so every box goes back to what is stored.
+    if (!ok) for (const el of this.renderRoot.querySelectorAll('input[data-on]')) el._stands = null;
     this.message = ok ? '' : (this.manager?.readOnly ? READ_ONLY : 'Not saved: the terminal is not connected.');
     this.requestUpdate();
     return ok;
