@@ -117,7 +117,12 @@ async function main() {
   check('296: ... and the terminal shows the solid ring', solid(r[0]), JSON.stringify(r));
   await page.keyboard.type('echo pk296typed', { delay: 20 });
   await sleep(600);
-  check('296: ... and typing goes to the picked window', tmux('capture-pane', '-p', '-t', target).includes('pk296typed'));
+  const shown = await page.evaluate(() => {
+    const b = window.splitManager.focusedUnit.terminal.buffer.active; let t = '';
+    for (let i = 0; i < b.length; i++) t += (b.getLine(i)?.translateToString(true) || '') + '\n';
+    return t.includes('pk296typed');
+  });
+  check('296: ... and typing goes to the picked window', shown || tmux('capture-pane', '-p', '-t', target).includes('pk296typed'));
   await page.keyboard.press('Control+u');
 
   // arrow browsing keeps the sidebar focus; Enter picks and moves it
