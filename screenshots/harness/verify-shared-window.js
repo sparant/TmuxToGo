@@ -11,6 +11,9 @@
 // must send no select-window and no switch that did not come from the person, and `dev` must stay
 // on the window the actor left it on.
 //
+// Item 305 adds the other side: an outside `tmux select-window` drives every view showing that
+// session; a view showing a service or a capture is not left by it and shows tmux's current window
+// once closed; a hover preview and a swipe not yet released change nothing in tmux.
 // BASE sends on a split region's own grouped session are not this driver's subject.
 // Run exactly like run.sh does, with DRIVER=verify-shared-window.js (WT_RECONNECT_TIME=1).
 const { chromium } = require('playwright');
@@ -132,6 +135,121 @@ async function scenario(title, { before, act, idle, want, path, settle = 5000 })
     check(`${title}: dev ends on ${nameOf(w)} and never leaves it`, at >= 0 && at === trail.length - 1,
       trail.map(nameOf).join(' -> '));
   }
+}
+
+// Item 305: tmux owns which window is current. A view showing a tmux window shows that session's
+// current window; it changes tmux only when the person acts on it. Here someone else acts, with the
+// tmux command line.
+async function tmuxOwns() {
+  console.log('\n=== item 305: tmux owns the current window');
+  // Two stub services behind a faked launcher (the real one answers /_launcher/services).
+  const stub = require('http').createServer((q, r) => { r.writeHead(200, { 'Content-Type': 'text/html' }); r.end('<h1>stub</h1>'); });
+  stub.listen(18181, '127.0.0.1');
+  tmux('set-option', '-g', '@wt_services', JSON.stringify([{ name: 'nb', port: 18181 }]));
+  for (const n of ['D1', 'D2', 'P']) {
+    await pages[n].ctx.route(/\/_launcher\/services(\?|$)/, (route) => route.fulfill({ status: 200, contentType: 'application/json',
+      body: JSON.stringify([{ name: 'nb', port: 18181, url: 'http://127.0.0.1:18181/', frameable: true, alive: true }]) }));
+  }
+  await pages.P.page.goto(URL); await ready('P');
+  await pages.P.page.evaluate(() => window.webtmuxHost.setProfile({ serviceInstances: true }));
+  for (const n of ['D1', 'D2', 'P']) await mgr(n, (m) => m.services.model.refresh().then(() => true));
+  await pick('P', 'w1', 'dev'); await sleep(2500);
+
+  // Nobody's page may send a move for anything below; `dev` shows what the command line chose.
+  const sends = async () => {
+    const out = [];
+    for (const n of Object.keys(pages)) for (const mv of await movesOf(n)) if (mv.shared) out.push(`${n} ${mv.type} ${nameOf(mv.arg)} via ${mv.path}`);
+    for (const l of out) console.log('   sent: ' + l);
+    return out;
+  };
+  const outside = async (win, session = 'dev') => { tmux('select-window', '-t', `=${session}:${win}`); await sleep(2500); };
+  const shows = async (names) => (await Promise.all(names.map(async (n) => `${n} ${nameOf(await shownBy(n))}`))).join(', ');
+  const all = async (names, win) => { for (const n of names) if ((await shownBy(n)) !== ids[win]) return false; return true; };
+  const focused = (n) => mgr(n, (m) => { const i = m.focusedItem(); return i ? { kind: i.kind || 'window', id: i.id } : null; });
+
+  await clearMoves();
+  await outside('build');
+  check('305: an outside select-window drives every view of that session (phone and desktops)', await all(['D1', 'D2', 'P'], 'build'), await shows(['D1', 'D2', 'P']));
+  check('...and no page answers it with a move', (await sends()).length === 0 && current() === ids.build, nameOf(current()));
+
+  // A service and a capture are not tmux windows: first desktop service + phone capture, then
+  // the other way round.
+  const openService = (n) => mgr(n, (m) => m.services.openNew('nb'));
+  const serviceUp = (n) => pages[n].page.evaluate(() => {
+    const m = window.splitManager;
+    if (!m.hosted) { const c = m.units[0].serviceCover; return !!c && c.el.isConnected && c.el.dataset.shown === '1' && m.focusedItem()?.kind === 'svcinst'; }
+    // Hosted: the app's region shows it; the page must not have told the app to close it.
+    const t = window.__hostMsgs.map((x) => x.type).filter((x) => x === 'openService' || x === 'closeService');
+    return !!m.services.hostShownInstance() && t[t.length - 1] === 'openService';
+  });
+  const closeService = (n) => pages[n].page.evaluate(() => {
+    const m = window.splitManager;
+    if (!m.hosted) return m.services.close(m.units[0]);
+    return window.webtmuxHost.command('closeServiceInstance', { id: `svcinst:${m.services.hostShownInstance()}` });
+  });
+  const openCapture = async (n) => {
+    await mgr(n, (m) => { m.clearCaptures(); m.captureHere(); return true; });
+    await pages[n].page.waitForFunction(() => window.splitManager.captures[0]?.capturedAt, null, { timeout: 10000 });
+    await mgr(n, (m) => { m.chooseMark(`cap:${m.captures[0].id}`, { focus: true }); return true; });
+    await sleep(800);
+  };
+  const captureUp = (n) => mgr(n, (m) => !!m.units[0].cover && m.units[0].cover === m.focusedView && m.focusedItem()?.kind === 'capture' && m.units[0].cover.region.isConnected);
+  const closeCapture = (n) => mgr(n, (m) => { m.closeView(m.focusedView); return true; });
+
+  for (const [svc, cap, first, second] of [['D1', 'P', 'w2', 'server'], ['P', 'D1', 'w3', 'tests']]) {
+    await openService(svc); await openCapture(cap); await sleep(1000);
+    const upBefore = (await serviceUp(svc)) && (await captureUp(cap));
+    await clearMoves();
+    await outside(first); await outside(second);
+    check(`305: ${svc}'s service is not left by an outside switch`, upBefore && await serviceUp(svc), JSON.stringify(await focused(svc)));
+    check(`305: ${cap}'s capture is not left by an outside switch`, upBefore && await captureUp(cap), JSON.stringify(await focused(cap)));
+    check('...the window views of dev follow it meanwhile, and nobody sends a move',
+      await all(['D2'], second) && (await sends()).length === 0 && current() === ids[second], `${await shows(['D2'])}, dev ${nameOf(current())}`);
+    await closeService(svc); await closeCapture(cap); await sleep(2000);
+    const fs = await focused(svc), fc = await focused(cap);
+    check(`305: closing the service (${svc}) shows tmux's current window`, await all([svc], second) && (svc === 'P' || fs?.id === ids[second]), `${await shows([svc])} ${JSON.stringify(fs)}`);
+    check(`305: closing the capture (${cap}) shows tmux's current window`, await all([cap], second) && fc?.id === ids[second], `${await shows([cap])} ${JSON.stringify(fc)}`);
+    check('...and closing them moved nothing in tmux', (await sends()).length === 0 && current() === ids[second], nameOf(current()));
+  }
+
+  // Another session: that device shows that session's current, the others dev's.
+  await pick('P', 'logs', 'ops'); await sleep(2500);
+  await clearMoves();
+  await outside('htop', 'ops');
+  check('305: a device on another session shows that session\'s current after an outside switch there',
+    await all(['P'], 'htop') && await all(['D1', 'D2'], 'tests'), await shows(['P', 'D1', 'D2']));
+  await outside('build');
+  check('...and a switch on dev moves only the devices on dev', await all(['P'], 'htop') && await all(['D1', 'D2'], 'build'), await shows(['P', 'D1', 'D2']));
+  check('...with no move sent by any page', (await sends()).length === 0 && current('ops') === ids.htop, nameOf(current('ops')));
+
+  // Previews never change tmux: a hover preview, and the phone's two-finger feed before release.
+  await pick('P', 'w1', 'dev'); await sleep(2500);
+  for (const n of ['D2', 'P']) {
+    await clearMoves(); trail.length = 0; sample();
+    await mgr(n, (m, id) => { m.previewItem({ kind: 'window', id, session: 'dev' }, { source: 'toolbar', immediate: true }); return true; }, ids.build);
+    await sleep(1500);
+    const up = await mgr(n, (m) => m.hover.windowId);
+    await mgr(n, (m) => { m.endItemPreview(); return true; }); await sleep(1000);
+    check(`305: a hover preview on ${n} never changes tmux`, up === ids.build && (await sends()).length === 0 && trail.length === 1 && current() === ids.w1,
+      `preview ${nameOf(up)}, dev ${trail.map(nameOf).join(' -> ')}`);
+  }
+  const drag = () => mgr('P', (m) => { const u = m.units[0]; u._swipeFeedMove({ travel: 0 }); u._swipeFeedMove({ travel: -u.terminalEl.clientHeight }); return u._sf.strip.windows[u._sf.strip.nearest()].id; });
+  for (const [how, end] of [['held', (m) => { m.units[0].dropFeed(); return true; }], ['cancelled', (m) => { m.units[0].cancelTouchGesture(); return true; }]]) {
+    await clearMoves(); trail.length = 0; sample();
+    const over = await drag(); await sleep(1000);
+    const heldOk = trail.length === 1;
+    await mgr('P', end); await sleep(1500);
+    check(`305: a swipe ${how} before release never changes tmux`, over !== ids.w1 && heldOk && (await sends()).length === 0 && trail.length === 1 && current() === ids.w1,
+      `over ${nameOf(over)}, dev ${trail.map(nameOf).join(' -> ')}`);
+  }
+  // The other side: a released swipe is the person's act, and a second touch that is cancelled
+  // while the strip still settles does not take that release back.
+  await clearMoves(); trail.length = 0; sample();
+  await mgr('P', (m) => { const u = m.units[0]; u._swipeFeedMove({ travel: 0 }); u._swipeFeedMove({ travel: -u.terminalEl.clientHeight });
+    u._swipeFeedEnd({ velocity: 0 }); u._swipeFeedMove({ travel: -40 }); u.cancelTouchGesture(); return true; });
+  await sleep(2000);
+  check('305: a released swipe still selects, a cancelled touch after it notwithstanding', current() === ids.w2 && trail.length === 2, trail.map(nameOf).join(' -> '));
+  stub.close();
 }
 
 async function main() {
@@ -340,6 +458,8 @@ async function main() {
   check('the phone returns to its session', await mgr('P', (m) => (m.units[0].layout.sessionBase || m.units[0].layout.sessionName) === 'ops'));
   check('...without selecting a window there', !pm.some((m) => m.type === 'select-window') && current('ops') === opsWin.htop,
     `ops on ${nameOf(current('ops'))}`);
+
+  await tmuxOwns();
 
   clearInterval(sampler);
   await browser.close();

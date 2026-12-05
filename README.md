@@ -2062,8 +2062,9 @@ bigger than the screen still pans (its crop), so the swipe does not take those. 
 
 - *Vertical* is the page's own feed of the current session's windows, in tmux's next/previous
   order (up is next): each window passed shows its capture over the held terminal, the real
-  window is selected when the fingers rest or lift, and at the first or last window the
-  terminal is pulled a little and springs back, selecting nothing.
+  window is selected once the fingers have lifted and the strip rests (a cancelled gesture
+  selects nothing), and at the first or last window the terminal is pulled a little and
+  springs back, selecting nothing.
 - *Horizontal* is reported, because the host owns the options around the terminal and the
   pose they sit in: `{ type: 'swipe', dir: 'left' | 'right', where: 'terminal' | 'panel' }`
   (`dir` is the way the fingers moved; one message per swipe, one step). `where` is the
@@ -2737,6 +2738,23 @@ the same matching as the field. Code: `resources/js/host-bridge.js`, `components
   it (lower case); `count` the windows the filter shows (the status filter counts too);
   `index` the highlighted tile (`-1` none) and `window` its tmux window id (`""` none).
   Sent with the state, at most one per frame, whenever any of it changes.
+
+#### Which window a view shows
+
+tmux owns which window is current. A view showing a tmux window shows that session's current
+window. It changes tmux only when you act on it.
+
+| View or surface | Behaviour |
+|---|---|
+| Main view | its session's current window; devices on one session match |
+| Device on another session | that session's current window |
+| Split regions, the app's second window | their own linked sessions |
+| Service, capture | not a tmux window: an outside tmux switch does not leave it; closing it shows tmux's current window |
+| Previews (hover, swipe before release) | never change tmux |
+| Recents, last used, pins | picks only |
+
+Checks: `resources/js/window-move.js` is the only gate for `select-window` and `switch-session`;
+`screenshots/harness/verify-shared-window.js` (required driver).
 
 #### Views
 

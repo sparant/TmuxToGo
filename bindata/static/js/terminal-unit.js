@@ -1471,7 +1471,7 @@ export class TerminalUnit {
       // The windows in the order the host named (item 191, SplitManager.swipeFeed), else tmux's.
       const { windows, start } = this._feedList();
       if (start < 0) { this._sf = { none: true }; return; }
-      f = this._sf = { none: false, strip: new SwipeStrip({ host: this.terminalEl, windows, cache: this.captureCache, live: this.terminal, start }), began: false, timer: null };
+      f = this._sf = { none: false, strip: new SwipeStrip({ host: this.terminalEl, windows, cache: this.captureCache, live: this.terminal, start }), began: false, timer: null, released: null, outlined: this._feedShown || null };
     }
     if (f.none) return;
     clearTimeout(f.timer); f.timer = null;
@@ -1487,6 +1487,7 @@ export class TerminalUnit {
     const idx = f.strip.release(r.velocity || 0, (i) => {
       f.timer = setTimeout(() => this._swipeCommit(f, i), REST_MS);
     });
+    f.released = idx;
     this._feedViewing(f.strip.windows[idx]?.id);
   }
 
@@ -1528,11 +1529,22 @@ export class TerminalUnit {
     f.strip.destroy();
   }
 
-  // The gesture was cancelled or never committed: settle where the strip is.
+  // The gesture was cancelled: it was never released, so it selects nothing (item 305: a
+  // preview never changes tmux). A swipe released before it, still settling when this one
+  // took hold of the strip, keeps the window it was released on.
   _swipeAbort() {
     const f = this._sf;
     if (!f || f.none || !f.began) return;
-    this._swipeFeedEnd({ velocity: 0 });
+    f.began = false;
+    if (f.released != null) {
+      this._feedViewing(f.strip.windows[f.released]?.id);
+      this._swipeCommit(f, f.released);
+      return;
+    }
+    this.dropFeed();
+    this._feedShown = null;
+    if (f.outlined) this._feedViewing(f.outlined);
+    else this.manager?.setFeedPreview?.(this, null);
   }
 
   // A window step asked by the host (or a swipe on the terminal half of a split):
