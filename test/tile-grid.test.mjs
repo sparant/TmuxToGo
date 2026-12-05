@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  flowAxis, pageGrid, paginate, flatSections, pageTiles, pageOf, pageKeepingIn, liveIds,
+  flowAxis, pageGrid, PER_PAGE_TAB_MIN, paginate, flatSections, pageTiles, pageOf, pageKeepingIn, liveIds,
   Gesture, EdgeStep, HOLD_MS, SLOP_PX, flickIntent, cursorMove, dotsModel, dotAt, wheelPan,
   SURFACES, surfaceSettings, DOTS_BAND, DOTS_COMPACT_BAND, DOTS_REACH, dotsCompact, HEADER_H, MIN_TILE_H, tileBox, pageAt, tileGrid,
   gridShape, listExtent, selectsOnTap, slideIntent, pageStep,
@@ -690,4 +690,14 @@ test('pageGrid tabs (item 294): perPage tabs on every page, however wide the str
   assert.equal(two.cols, 3);
   assert.equal(two.lastW, 44);
   assert.equal(two.tileW, Math.floor((366 - 8 - 44 - 4 - 4) / 2));
+});
+
+test('pageGrid tabs (item 300): perPage never draws tabs narrower than PER_PAGE_TAB_MIN', () => {
+  const s = { ...surfaceSettings('recents'), perPage: 3 };
+  // A strip beside a camera housing: 3 tabs would be 18 px wide; fewer are drawn instead.
+  const g = pageGrid({ ...s, count: 10 }, { width: 120, height: 40 });
+  assert.ok(g.tileW >= PER_PAGE_TAB_MIN, `tab ${g.tileW}px`);
+  assert.ok(g.cols < 3);
+  // Five per page still fit a 382 px strip.
+  assert.equal(pageGrid({ ...s, perPage: 5, count: 10 }, { width: 366, height: 40 }).cols, 5);
 });

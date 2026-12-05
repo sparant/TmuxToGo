@@ -673,7 +673,7 @@ async function additionsRun(browser, errors) {
   g = await geo(page, [CAMERA]);
   tc = await toolbarControls(page);
   check(`${label}, camera, full toolbar: every control clear of it and takes a tap; nothing under it`,
-    g.hits.length === 0 && tc.length >= 4 && tc.every((c) => c.hits && !overlaps(c.rect, CAMERA)), JSON.stringify({ hits: g.hits, tc: tc.filter((c) => !c.hits || overlaps(c.rect, CAMERA)).map((c) => c.name) }));
+    g.hits.length === 0 && tc.length >= 4 && tc.every((c) => c.hits && !overlaps(c.rect, CAMERA)), JSON.stringify({ hits: g.hits, tc: tc.filter((c) => !c.hits || overlaps(c.rect, CAMERA)).map((c) => [c.name, c.hits, c.x, c.y, JSON.stringify(c.rect)]) }));
   await page.screenshot({ path: `/src/screenshots/verify/host-${label}-blocked-full.png` });
   const ctl = await controls(page);
   await tap(page, cdp, ctl.mode);

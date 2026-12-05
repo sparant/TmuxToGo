@@ -539,6 +539,8 @@ export function dotsCompact(settings = {}, box = {}) {
 export const HEADER_H = 28;
 // A list row's height (the Windows sidebar's rows).
 export const ROW_H = 44;
+// The narrowest a tab may be drawn when the user asks for N tabs per page (item 294, 300).
+export const PER_PAGE_TAB_MIN = 56;
 
 // THE PAGE GRID: one rule set for every surface. `box` = { width, height, viewWidth,
 // viewHeight, covered } — the surface's container (CSS px), the window, and how much of
@@ -559,7 +561,7 @@ export const ROW_H = 44;
 //                        cells (item 250); `tailW`: the last item is a control that
 //                        is that wide (the strip's "⋯"), returned as `lastW`);
 //   perPage              'tabs': exactly this many tabs per page, sharing its width (instead of
-//                        as many of tabMin px as fit; item 294);
+//                        as many of tabMin px as fit; item 294), but never narrower than PER_PAGE_TAB_MIN;
 //   grid                 2 | 3 for 'adaptive' (Exposé's density setting);
 //   dots                 true (default) when the surface pages: the strip comes off the
 //                        height (x flow, dots under) or the width (y flow, dots beside);
@@ -611,7 +613,11 @@ export function pageGrid(settings = {}, box = {}) {
         // `perPage` (item 294): exactly that many tabs on a page, sharing its width. When
         // every tab fits on the one page the drawn ones share it all (item 250), the tail
         // keeping its own width.
-        const per = Math.max(1, Math.floor(settings.perPage));
+        // A narrow strip (a toolbar beside a camera housing) shows fewer than asked rather than
+        // tabs too narrow to read or tap: never below PER_PAGE_TAB_MIN px each (5 tabs still
+        // fit a 382 px phone strip).
+        let per = Math.max(1, Math.floor(settings.perPage));
+        per = Math.min(per, Math.max(1, Math.floor((innerW + gap) / (PER_PAGE_TAB_MIN + gap))));
         const count = Math.max(0, settings.count | 0);
         const tailW = count > 0 && settings.tailW > 0 ? settings.tailW : 0;
         const tabs = count - (tailW ? 1 : 0);
