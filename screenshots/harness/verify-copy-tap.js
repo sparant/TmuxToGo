@@ -58,13 +58,13 @@ async function part(engine) {
   // of the tap: Smart text is on by default (item 302), so on a prose row the letter is not where
   // the cell grid has it (prose-layer.js cellBox measures the drawn letter).
   const where = T('capture-pane', '-p', '-t', WIN).split('\n').findIndex((l) => l.includes('alpha bravo'));
-  const point = () => page.evaluate((row) => {
+  const point = (col = 8) => page.evaluate(([row, col]) => {
     const u = window.splitManager.focusedUnit, t = u.terminal;
     const screen = u._xtermScreen(), b = screen.getBoundingClientRect();
     const prose = !!t.element.querySelector('.xterm-rows')?.children[row]?.classList.contains('wt-prose-hide');
-    const d = prose ? u.prose.cellBox(row, 8, b) : null;
-    return { x: d ? b.left + d.left + d.width / 2 : b.left + ((8 + 0.5) / t.cols) * b.width, y: b.top + ((row + 0.5) / t.rows) * b.height, prose };
-  }, where);
+    const d = prose ? u.prose.cellBox(row, col, b) : null;
+    return { x: d ? b.left + d.left + d.width / 2 : b.left + ((col + 0.5) / t.cols) * b.width, y: b.top + ((row + 0.5) / t.rows) * b.height, prose };
+  }, [where, col]);
   const tapWord = async () => tap(await point());
   const inCopyPage = () => page.evaluate(() => window.splitManager.focusedUnit.inCopyMode);
 
@@ -97,7 +97,11 @@ async function part(engine) {
   await page.evaluate((row) => window.splitManager.focusedUnit.terminal.select(0, row, 5), where);
   await sleep(300);
   check(`${L}: page selection made`, await page.evaluate(() => window.splitManager.focusedUnit.terminal.hasSelection()));
-  await tapWord(); await sleep(1200);
+  // Well clear of the selection's drag handles (44 px targets): drawn letters are narrower than
+  // cells, so "bravo" is within a finger of the handle at the end of "alpha". Tap "charlie".
+  const far = await point(15);
+  check(`${L}: the tap is not on a selection handle`, await page.evaluate((p) => !document.elementFromPoint(p.x, p.y)?.closest('.wt-sel-handle'), far), JSON.stringify(far));
+  await tap(far); await sleep(1200);
   s = state();
   check(`${L}: tap with a page selection only clears it`,
     !(await page.evaluate(() => window.splitManager.focusedUnit.terminal.hasSelection())) && s[0] === '1' && s[1] === '0', s.join('|'));
