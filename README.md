@@ -1501,7 +1501,7 @@ sends the page only `activePaneApp: { key, label }` (never an argv). The page's 
 built-in recognition: **this server's rules** in `~/.config/webtmux/settings.json` (or
 `$WEBTMUX_SETTINGS_FILE`; `$WEBTMUX_SEQUENCES_FILE` still works; a `sequences.json` beside an absent
 `settings.json` is read and migrated at the next write; the same file holds `services`, whose live copy is
-`@wt_services`, and a per-application `prose` kept as written), key `appRules`: `{"appRules":[{"match":"^ssh .*prod","key":"ssh-prod","label":"prod"}]}`
+`@wt_services`, and per application the `prose` override, below), key `appRules`: `{"appRules":[{"match":"^ssh .*prod","key":"ssh-prod","label":"prod"}]}`
 (`match` is a Go/RE2 regular expression on the argv joined by spaces, tried at every unwrapping level; the
 tmux option `@wt_app_rules` is only the live copy), then **the app's layer**, passed with the command
 `setAppRules({ scope: 'app', rules })` (kept per connection, re-sent on reconnect). `setAppRules(rules)` or
@@ -1538,6 +1538,23 @@ in rule order) and written in the new shape at the next write. `setAppRules` wri
 applications (their groups kept). The page's state carries `sequenceGroups: { applications, groups }`
 (`groups` absent until written), and `setSequenceGroups({ groups, applications })` replaces both (needs
 `-w`; 64 KB, 200 groups, 200 applications, 500 patterns in all; a bad pattern is refused with the reason).
+
+**Applications** (item 302). Settings > Applications on the desktop (the 🖱 menu's *Applications…*) is one
+place to manage them: the built-in recognised applications (Claude, Codex, Gemini, Vim, Neovim, Shell, SSH:
+marked, not deletable) and your own (add, rename, delete), the running one marked. For each: how it is
+recognised (patterns, one per line, with a test against the current command line; needs `-w`), its sequence
+groups (on/off and order, over this machine's `seqGroups`), suggestions in Compose, and **Always
+monospace**. All of it is this server's layer above, saved with the same write as `setSequenceGroups`. A
+built-in given a setting is stored as an entry with its key and no patterns.
+
+*Smart text* (the prose font) has **one switch**: on by default (🖱 menu, ⋯ tools *Aa*, ⌃⌥T, `?prose=0/1`);
+off is monospace everywhere, whatever any application says. With it on, the focused pane's application
+decides: one with `"prose": "mono"` (or `false`) in the file is always monospace, over the prose-program
+exception of the screen gate; absent, it follows the switch. (A pane without recognition goes by tmux's
+command name.) There is no per-application "on". Stored choices: an explicit stored `mono` stays off, a
+stored `smart` stays on; the old default stored nothing, so nothing stored now reads as on. In a
+`setSequenceGroups` write an application's `prose` left out keeps what the file holds, `null` or `"follow"`
+removes it; a write without `groups` leaves `seqGroups` as it is (never written stays never written).
 
 **The match trace** (feature `appTrace`, item 232). The command `appTrace({ id, mine, server? })` asks the
 server for the focused terminal's command line and how recognition read it: one level per line tried (the
@@ -2014,15 +2031,25 @@ in another placement. Code: `resources/js/components/last-used-panel.js`.
   stays where it was.
 - *`lastUsedOpen`* (state) follows every opening and closing, by any route.
 
-**Prose text, the phone preview** (feature `proseText`, still `bridge: 2`; item 278). The profile
-field `proseText: true` (the host's "Prose text (preview)" switch; anything else is off, and the
-page echoes the field) turns Smart text on, with Markdown marks; off is Monospace. Under a host
-the page's own Text and Markdown marks settings and the tray's Aa stay hidden, and nothing but
-this field turns Smart on (not the stored choice, `?prose=` or the chord). Touch fallbacks: rows in
-a selection (a long press, the handles) are monospace, and so is the pane in copy mode. The state
-field `prose` (`'on'` | `'off'`) says whether the focused terminal's prose layer is drawing; a
-state message follows when it changes. Code: `resources/js/prose-mode.js` (`setHost`, `touch`),
-`prose-layer.js` (`selectedRows`), `prose-classify.js` (`screenGate` `touchCopy`).
+**Prose text** (feature `proseText`, still `bridge: 2`; items 278, 302). The profile
+field `proseText: true` is the host's one prose switch (anything else is off, and the
+page echoes the field): it turns Smart text on, with Markdown marks; off is monospace everywhere. Under
+a host nothing but this field turns Smart on (not the stored choice, `?prose=` or the chord), and the
+page's own settings for it stay hidden. An application set to Always monospace stays monospace under a
+host too. Selected rows and copy mode stay prose (item 301). The state field `prose` (`'on'` | `'off'`)
+says whether the focused terminal's prose layer is drawing; a state message follows when it changes.
+Code: `resources/js/prose-mode.js` (`setHost`), `prose-layer.js`, `applications.js` (`monoOverride`).
+
+**Applications for the host** (feature `applicationsSettings`, still `bridge: 2`; item 302). With the
+profile field `applicationsSettings: true` the state carries `applications`, the list the desktop shows,
+in its order (built-ins, then the file's own, then the running one if it is neither):
+`[{ key, name, builtin, inFile, match: [string], groups: [id], suggestions, prose: 'follow' | 'mono',
+running }]`. It describes **this server's** layer (an app's own layer is not in it). The command
+`setApplicationProse({ key, prose: 'follow' | 'mono' })` sets one application's override (a write; true
+when sent; the change comes back in the state); a built-in or running application without an entry gets
+one. Without the field there is no `applications` and the command is refused. Add, rename, delete,
+patterns, groups and suggestions go through `setSequenceGroups` as before (`prose` in it:
+`'mono'`/`false` sets, `null`/`'follow'` removes, left out keeps).
 
 **Two-finger swipes** (feature `twoFingerSwipe`, still `bridge: 2`). Turned on by the profile
 field `twoFingerSwipe: true` (the host's Settings switch; anything else is off, and the page

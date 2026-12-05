@@ -42,6 +42,13 @@ test('a link to the remote port opens the local one, on this origin\'s host', ()
   assert.deepEqual(f.click('http://localhost:57933/own'), { href: 'http://127.0.0.1:57933/own', prevented: false });
 });
 
+test('a localhost link on a port that is the same here still moves to this origin\'s host', () => {
+  // The sign-in cookie belongs to 127.0.0.1, the host the service is opened at.
+  const f = frame();
+  assert.equal(f.click('http://localhost:3000/g').prevented, true);
+  assert.deepEqual(frame({ framed: false }).click('http://localhost:3000/g'), { href: 'http://127.0.0.1:3000/g', prevented: false });
+});
+
 test('own relative links, unknown loopback ports, other schemes and downloads are left alone', () => {
   const f = frame();
   for (const h of ['/x', 'y.html', 'http://localhost:9999/z', 'mailto:a@b.c']) {

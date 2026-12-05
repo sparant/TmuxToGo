@@ -105,7 +105,7 @@ func TestRelistenKeepsTheServiceAddress(t *testing.T) {
 	m.mu.Lock()
 	m.fwd["nb"].l.Close() // the listener dies
 	m.mu.Unlock()
-	if _, err := m.Relisten(context.Background()); err != nil {
+	if _, err := m.Relisten(context.Background(), TestingGrant(t)); err != nil {
 		t.Fatal(err)
 	}
 	if got := m.Addr("nb"); got != before {
@@ -120,13 +120,14 @@ func TestMapLocation(t *testing.T) {
 	m.List(context.Background())
 	local := portOf(t, m.Addr("nb"))
 	for _, c := range []struct{ in, want string }{
-		{fmt.Sprintf("http://localhost:%d/a/b?x=1#f", p), fmt.Sprintf("http://localhost:%d/a/b?x=1#f", local)},
+		{fmt.Sprintf("http://localhost:%d/a/b?x=1#f", p), fmt.Sprintf("http://127.0.0.1:%d/a/b?x=1#f", local)},
+		{fmt.Sprintf("http://LocalHost:%d/", local), ""}, // not a remote port
 		{fmt.Sprintf("http://127.0.0.1:%d/", p), fmt.Sprintf("http://127.0.0.1:%d/", local)},
 		{fmt.Sprintf("http://localhost:%d/", p+1), ""}, // not a configured service
 		{fmt.Sprintf("http://example.com:%d/", p), ""}, // another host
 		{fmt.Sprintf("http://localhost/"), ""},         // no port
 		{"/relative/path", ""},                         // relative
-		{fmt.Sprintf("https://localhost:%d/x", p), fmt.Sprintf("https://localhost:%d/x", local)},
+		{fmt.Sprintf("https://localhost:%d/x", p), fmt.Sprintf("https://127.0.0.1:%d/x", local)},
 	} {
 		got, ok := m.mapLocation(c.in)
 		if c.want == "" && ok || c.want != "" && (!ok || got != c.want) {
@@ -171,7 +172,7 @@ func TestPrivateFrontRewritesRedirectLocation(t *testing.T) {
 		return resp.Header.Get("Location"), string(b[:n])
 	}
 	loc, body := get("/to-self")
-	if want := fmt.Sprintf("http://localhost:%d/next?a=1", local); loc != want {
+	if want := fmt.Sprintf("http://127.0.0.1:%d/next?a=1", local); loc != want {
 		t.Errorf("Location %q, want %q", loc, want)
 	}
 	if want := fmt.Sprintf("see localhost:%d", p); body != want {
@@ -179,5 +180,40 @@ func TestPrivateFrontRewritesRedirectLocation(t *testing.T) {
 	}
 	if loc, _ := get("/elsewhere"); loc != "http://localhost:1/zz" {
 		t.Errorf("unmapped Location changed: %q", loc)
+	}
+}
+
+// A redirect naming localhost is followed through the front end with the
+// sign-in cookie, which belongs to 127.0.0.1: on another local port, and on the
+// same one (the host alone is rewritten).
+func TestPrivateFrontRedirectToLocalhostKeepsTheSignIn(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		port func(*testing.T) int
+		same bool
+	}{{"another port here", held, false}, {"same port here", freePort, true}} {
+		t.Run(c.name, func(t *testing.T) {
+			p := c.port(t)
+			r := newRemoteSvc(t, func(w http.ResponseWriter, q *http.Request) {
+				if q.URL.Path == "/go" {
+					http.Redirect(w, q, fmt.Sprintf("http://localhost:%d/next", p), http.StatusFound)
+					return
+				}
+				w.Write([]byte("at " + q.URL.Path))
+			})
+			svcs := []Service{{Name: "nb", Port: p}}
+			m := newMgr(t, r, &svcs)
+			list, err := m.List(context.Background())
+			if err != nil || len(list) != 1 || list[0].Mismatch == c.same {
+				t.Fatalf("%+v %v", list, err)
+			}
+			jar := newJar(t)
+			if code, body := jarGet(t, jar, list[0].Open); code != 200 {
+				t.Fatalf("sign in: %d %q", code, body)
+			}
+			if code, body := jarGet(t, jar, "http://"+m.Addr("nb")+"/go"); code != 200 || body != "at /next" {
+				t.Fatalf("followed redirect: %d %q", code, body)
+			}
+		})
 	}
 }

@@ -17,11 +17,17 @@ import (
 
 // Transport reaches one target.
 type Transport interface {
-	// Run runs a shell command on the target and returns its output.
+	// Connect makes the connection commands run on, when none is up. It takes
+	// a Grant: only the ladder and the setup before it connect (grant.go). A
+	// transport that keeps no connection of its own does nothing.
+	Connect(ctx context.Context, g Grant) error
+	// Run runs a shell command on the target and returns its output, on the
+	// connection that is up: it never makes one. With none it fails with
+	// ErrNoConnection and tells AttemptSpec.Lost.
 	Run(ctx context.Context, remote string) (stdout, stderr string, err error)
 	// RunWithStdin runs one with stdin attached, returning its stderr.
 	RunWithStdin(ctx context.Context, remote string, stdin io.Reader) (stderr string, err error)
-	// Start begins one attempt (see Attempt).
+	// Start begins one attempt (see Attempt). It needs spec.Grant.
 	Start(ctx context.Context, spec AttemptSpec) (Attempt, error)
 	// Local reports that webtmux runs on this machine: the browser reaches it
 	// directly, and attempts have nothing to dial.
@@ -36,6 +42,13 @@ type Transport interface {
 
 // AttemptSpec is what one attempt runs and where its forward leads.
 type AttemptSpec struct {
+	// Grant permits the attempt to connect and forward; the ladder's rung code
+	// (or the adopt discovery before it) makes it. Start refuses the zero value.
+	Grant Grant
+	// Lost, when set, is told that a command found no connection up
+	// (ErrNoConnection): the supervisor makes it a ladder event. The transport
+	// keeps the latest one. It must not block.
+	Lost func(detail string)
 	// Remote is the command to run on the target; "" means only the forward
 	// (an adopted webtmux, which must outlive the connection).
 	Remote string
@@ -74,7 +87,8 @@ var ErrNoForward = errors.New("webtmux runs on this machine; there is no forward
 // Prewarmer is a Transport that can dial a spare connection ahead of need. On a
 // foreground event (LadderHost.Events) the supervisor asks for one while it checks the current
 // connection, so a check that fails costs no dial of its own: the next attempt
-// takes the spare. A spare not needed is closed by the transport.
+// takes the spare. A spare not needed is closed by the transport. The Grant it
+// dials under is in the context (GrantFrom); without one nothing is dialled.
 type Prewarmer interface {
 	Prewarm(ctx context.Context)
 }

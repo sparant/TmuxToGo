@@ -225,7 +225,7 @@ func TestApplicationsCapsAndRefusals(t *testing.T) {
 		}
 	}
 	apps, groups, err := ParseSequenceGroups([]byte(`{"applications":[{"key":"a"}]}`))
-	if err != nil || string(groups) != "[]" || apps[0].Match == nil {
+	if err != nil || groups != nil || apps[0].Match == nil { // no "groups": the held ones stay (item 302)
 		t.Errorf("defaults: %+v %s %v", apps, groups, err)
 	}
 	// A refused set leaves the file alone.

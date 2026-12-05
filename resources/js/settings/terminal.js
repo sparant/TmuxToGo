@@ -23,7 +23,7 @@ import {
 } from '../term-theme.js';
 import { CANDIDATE_FACES, loadFontFamily } from '../font-family.js';
 import { lookStorage } from '../look-storage.js';
-import { proseMode, PROSE_MODES, WEBGL_REASON } from '../prose-mode.js';
+import { proseMode, WEBGL_REASON } from '../prose-mode.js';
 import { defaultScrollMode } from '../scroll-default.js';
 import { historyEntries, tmuxWatcher, REASON_RO, REASON_WAIT } from './tmux.js';
 import { scrollbackHint, focusedWindow, windowTag, windowLimit, HISTORY_PRESETS, formatLines } from '../scrollback.js';
@@ -45,12 +45,6 @@ export const SCROLL_OPTIONS = Object.freeze([
   { value: 'buffer', label: 'tmux history' },
   { value: 'adaptive-mode', label: 'Auto' },
   { value: 'adaptive-probe', label: 'Auto+ (tries the program first)' },
-]);
-// Terminal > Text (item 278, prose-mode.js): every row monospace, or prose rows in the
-// system UI font.
-export const TEXT_OPTIONS = Object.freeze([
-  { value: 'mono', label: 'Monospace' },
-  { value: 'smart', label: 'Smart' },
 ]);
 export const FONT_DEFAULT = '';
 export const FONT_SYSTEM = 'system';
@@ -301,39 +295,51 @@ export const terminalGroup = Object.freeze({
         },
       },
       {
+        // The one prose switch (items 278, 302; prose-mode.js): on by default.
         id: 'terminal.text',
-        label: 'Text',
-        help: 'Monospace draws every line in the terminal font. Smart draws prose (answers, messages, logs) in the system font and keeps monospace where alignment matters: tables, boxes, columns, full-screen programs. Every piece of text still starts on its column; copying is unchanged.',
-        // Phase 1 is the desktop page's: a native host (the iPhone app) does not list it yet.
+        label: 'Smart text',
+        help: 'On: prose (answers, messages, logs) is drawn in the system font, and monospace is kept where alignment matters: tables, boxes, columns, and applications set to Always monospace (Applications). Off: monospace everywhere. Every piece of text still starts on its column; copying is unchanged.',
+        // The desktop's: the iPhone app has its own switch (the profile's proseText).
         present: () => !globalThis.webtmuxHost,
-        kind: 'choice',
+        kind: 'toggle',
         scope: 'device',
-        options: TEXT_OPTIONS.map((o) => ({ ...o })),
-        read: () => (env.proseMode ?? proseMode).get(),
+        read: () => (env.proseMode ?? proseMode).get() === 'smart',
         write: (deps, v) => {
           const pm = env.proseMode ?? proseMode;
-          if (!PROSE_MODES.includes(v)) return false;
-          if (pm.get() === v && !pm.overridden()) return true;
+          const want = v ? 'smart' : 'mono';
+          if (pm.get() === want && !pm.overridden()) return true;
           const m = mOf(deps);
-          if (typeof m?.setProseText === 'function') m.setProseText(v);
-          else pm.set(v);
-          return pm.get() === v;
+          if (typeof m?.setProseText === 'function') m.setProseText(want);
+          else pm.set(want);
+          return pm.get() === want;
         },
         applies: (deps) => (readWebgl(deps, W()) ? { applies: false, reason: WEBGL_REASON } : { applies: true }),
+      },
+      {
+        // Settings > Applications (item 302, components/applications-panel.js): the desktop's
+        // screen; the iPhone app draws its own from state.applications.
+        id: 'terminal.applications',
+        label: 'Applications…',
+        help: 'The applications webtmux recognises and your own: how each is recognised, its sequence groups, suggestions, and whether it is always monospace.',
+        present: () => !globalThis.webtmuxHost,
+        kind: 'action',
+        scope: 'shared',
+        opensForm: true,
+        run: (deps) => mOf(deps)?.openApplications?.() === true,
       },
       {
         // Markdown marks (item 278, prose-mode.js md(), prose-markdown.js): its own switch, so
         // it can go without turning Smart off.
         id: 'terminal.proseMarks',
         label: 'Markdown marks',
-        help: 'With Smart text: `code` in raw Markdown is drawn in the terminal font on a faint tint and **bold** in bold. The backticks and asterisks stay, dimmed; copying is unchanged.',
+        help: 'With Smart text on: `code` in raw Markdown is drawn in the terminal font on a faint tint and **bold** in bold. The backticks and asterisks stay, dimmed; copying is unchanged.',
         present: () => !globalThis.webtmuxHost,
         kind: 'toggle',
         scope: 'device',
         read: () => (env.proseMode ?? proseMode).md(),
         write: (deps, v) => (env.proseMode ?? proseMode).setMd(!!v) === !!v,
         applies: (deps) => (readWebgl(deps, W()) ? { applies: false, reason: WEBGL_REASON }
-          : (env.proseMode ?? proseMode).get() !== 'smart' ? { applies: false, reason: 'Only with Text: Smart.' } : { applies: true }),
+          : (env.proseMode ?? proseMode).get() !== 'smart' ? { applies: false, reason: 'Only with Smart text on.' } : { applies: true }),
       },
       {
         // option-alt.js: on a Mac the left Option sends Alt (ESC + key), the right one keeps

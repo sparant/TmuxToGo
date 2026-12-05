@@ -246,10 +246,10 @@ export const TOOLS = Object.freeze([
       }),
     },
     {
-      // The prose font's one-click switch (item 278): Terminal > Text, Monospace ⇄ Smart.
+      // The one prose switch (items 278, 302) in one click: Terminal > Smart text on ⇄ off.
       id: 'tools.proseText', kind: 'action', scope: 'device', symbol: 'textformat',
-      label: (deps) => (mOf(deps)?.proseText?.() === 'smart' ? 'Text: Smart (switch to Monospace)' : 'Text: Monospace (switch to Smart)'),
-      help: 'Prose in the system font, monospace where alignment matters; or every line monospace.',
+      label: (deps) => (mOf(deps)?.proseText?.() === 'smart' ? 'Smart text: On (turn off)' : 'Smart text: Off (turn on)'),
+      help: 'On: prose in the system font, monospace where alignment matters. Off: monospace everywhere.',
       on: (deps) => mOf(deps)?.proseText?.() === 'smart',
       run: call((deps) => {
         const m = mOf(deps);
@@ -304,7 +304,7 @@ export const SURFACES = Object.freeze({
 export const EXCLUDED = Object.freeze({
   tray: Object.freeze({}),
   host: Object.freeze({
-    'tools.proseText': 'The prose font is a desktop prototype (item 278 phase 1); the phone app gets its switch in phase 4.',
+    'tools.proseText': 'The phone app has the prose switch of its own (the profile field proseText).',
   }),
 });
 

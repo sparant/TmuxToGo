@@ -39,7 +39,7 @@ package launch
 // the service move, and List then gives the new address. Sync only applies the
 // configuration (a service added, removed, moved to another port, made public
 // or private): it never checks or repairs a listener, and nothing else here
-// does either. listeners_lint_test.go enforces that. The check's connection
+// does either. Listening takes a Grant (grant.go; connectivity_lint_test.go). The check's connection
 // sends nothing: the private front end closes it, and a public forward opens
 // no channel for it (pipe waits for the first byte, see publicFirstByteWait).
 //
@@ -319,9 +319,9 @@ type ServiceManager struct {
 	stripCookies []string
 	// proxy carries private services' requests (in-process dials).
 	proxy *http.Transport
-	// listen binds a listener (net.Listen; tests wrap it to take a listener
+	// listen binds a listener (Grant.listen; tests wrap it to take a listener
 	// away as iOS does).
-	listen func(network, addr string) (net.Listener, error)
+	listen func(g Grant, network, addr string) (net.Listener, error)
 	// onEnded hears of a listener whose accept loop ended by itself (the
 	// supervisor raises it to the ladder as Dropped(listener)); nil: nobody.
 	onEnded func(name string)
@@ -369,7 +369,7 @@ func NewServiceManager(ctx context.Context,
 	read func(context.Context) ([]Service, error),
 	run func(context.Context, string) (string, error), exclude ...int) *ServiceManager {
 	m := &ServiceManager{ctx: ctx, dial: dial, read: read, run: run, exclude: exclude,
-		fwd: map[string]*serviceForward{}, frames: map[string]frameInfo{}, loc: map[string]string{}, listen: net.Listen,
+		fwd: map[string]*serviceForward{}, frames: map[string]frameInfo{}, loc: map[string]string{}, listen: Grant.listen,
 		loads: map[string]int{}, workers: map[string]bool{}}
 	if _, err := rand.Read(m.secret[:]); err != nil {
 		panic("services: no randomness: " + err.Error())
@@ -391,13 +391,13 @@ func NewServiceManager(ctx context.Context,
 const publicPortSpan = 20
 
 // listenPublic binds a public service's stable port on 127.0.0.1.
-func (m *ServiceManager) listenPublic(port int) (net.Listener, error) {
+func (m *ServiceManager) listenPublic(g Grant, port int) (net.Listener, error) {
 	for p := port; p <= port+publicPortSpan && p <= 65535; p++ {
-		if l, err := m.listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(p))); err == nil {
+		if l, err := m.listen(g, "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(p))); err == nil {
 			return l, nil
 		}
 	}
-	return m.listen("tcp", "127.0.0.1:0")
+	return m.listen(g, "tcp", "127.0.0.1:0")
 }
 
 // Sync applies the configuration: a new service gets a listener on
@@ -422,7 +422,7 @@ func (m *ServiceManager) Sync(want []Service) {
 		}
 		// A listener that cannot be made is reported as not alive: List shows
 		// the service without a url.
-		_ = m.listenService(s, "")
+		_ = m.listenService(newGrant("services configuration: a service added, moved or flipped"), s, "")
 	}
 	for name, f := range m.fwd {
 		if !keep[name] {
@@ -444,21 +444,21 @@ func (m *ServiceManager) forget(name string) {
 // (the rung's rebuild keeps a service's address), else at a new one (a public
 // service's stable port, a private one's 127.0.0.1:0). The one place a
 // service listener is made; called with m.mu held.
-func (m *ServiceManager) listenService(s Service, addr string) error {
+func (m *ServiceManager) listenService(g Grant, s Service, addr string) error {
 	var l net.Listener
 	var err error
 	if addr != "" {
-		l, err = m.listen("tcp", addr)
+		l, err = m.listen(g, "tcp", addr)
 	}
 	if l == nil {
 		if s.Public {
-			l, err = m.listenPublic(s.Port)
+			l, err = m.listenPublic(g, s.Port)
 		} else {
 			// The remote port number when free, so the service's own links
 			// naming it open here; else any free port.
-			l, err = m.listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(s.Port)))
+			l, err = m.listen(g, "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(s.Port)))
 			if err != nil {
-				l, err = m.listen("tcp", "127.0.0.1:0")
+				l, err = m.listen(g, "tcp", "127.0.0.1:0")
 			}
 		}
 	}
@@ -500,7 +500,7 @@ func (m *ServiceManager) Listeners() []ServiceListener {
 // connection or whose accept loop ended is closed and listened on again at its
 // own address, or at a new one when that address is taken. It returns one note
 // per listener it made, and an error naming those it could not make.
-func (m *ServiceManager) Relisten(ctx context.Context) (notes []string, err error) {
+func (m *ServiceManager) Relisten(ctx context.Context, g Grant) (notes []string, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	names := make([]string, 0, len(m.fwd))
@@ -519,7 +519,7 @@ func (m *ServiceManager) Relisten(ctx context.Context) (notes []string, err erro
 		}
 		f.close()
 		delete(m.fwd, name)
-		if err := m.listenService(f.svc, f.addr); err != nil {
+		if err := m.listenService(g, f.svc, f.addr); err != nil {
 			failed = append(failed, fmt.Sprintf("%s: %v", name, err))
 			continue
 		}
@@ -944,7 +944,9 @@ func (m *ServiceManager) privateHandler(f *serviceForward) http.Handler {
 }
 
 // mapLocation rewrites a redirect target naming localhost or 127.0.0.1 on a
-// configured service's remote port to that service's local port. Only the
+// configured service's remote port to the address that service is opened at
+// here: its listener's host (127.0.0.1, where a private service's sign-in cookie
+// belongs; under localhost the cookie is not sent) and local port. Only the
 // authority changes; ok is false when nothing applies.
 func (m *ServiceManager) mapLocation(loc string) (string, bool) {
 	u, err := url.Parse(loc)
@@ -959,7 +961,7 @@ func (m *ServiceManager) mapLocation(loc string) (string, bool) {
 		return "", false
 	}
 	m.mu.Lock()
-	local := 0
+	local := ""
 	names := make([]string, 0, len(m.fwd))
 	for n := range m.fwd {
 		names = append(names, n)
@@ -967,17 +969,15 @@ func (m *ServiceManager) mapLocation(loc string) (string, bool) {
 	sort.Strings(names)
 	for _, n := range names {
 		if f := m.fwd[n]; f.port == rp {
-			if _, p, err := net.SplitHostPort(f.addr); err == nil {
-				local, _ = strconv.Atoi(p)
-				break
-			}
+			local = f.addr
+			break
 		}
 	}
 	m.mu.Unlock()
-	if local == 0 || local == rp {
+	if local == "" || local == u.Host {
 		return "", false
 	}
-	u.Host = net.JoinHostPort(u.Hostname(), strconv.Itoa(local))
+	u.Host = local
 	return u.String(), true
 }
 

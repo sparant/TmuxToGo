@@ -245,7 +245,16 @@ export class TileGridView {
     if (this.settings.keys && this.settings.keyTarget !== 'adapter') on(this.settings.keyTarget === 'window' ? this.win : this.host, 'keydown', (e) => this._onKey(e));
     const RO = this.win?.ResizeObserver || globalThis.ResizeObserver;
     if (RO && !this.settings.noResizeObserver) {
-      this._ro = new RO(() => this.layout());
+      // Laid out in the next frame, never inside the observer's delivery: a re-grid resizes
+      // the observed box itself (a strip's host is as wide as its tabs) and its scroller,
+      // and WebKit reports a change it cannot deliver in the same frame as a page error,
+      // "ResizeObserver loop completed with undelivered notifications". Frames coalesce.
+      let waiting = false;
+      this._ro = new RO(() => {
+        if (waiting) return;
+        waiting = true;
+        this.raf(() => { waiting = false; if (!this._dead) this.layout(); });
+      });
       this._ro.observe(this.host);
     }
   }

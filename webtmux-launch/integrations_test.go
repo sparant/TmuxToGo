@@ -43,10 +43,11 @@ func (s *shTransport) RunWithStdin(ctx context.Context, remote string, in io.Rea
 func (s *shTransport) Start(context.Context, launch.AttemptSpec) (launch.Attempt, error) {
 	return nil, errors.New("unused")
 }
-func (s *shTransport) Local() bool              { return true }
-func (s *shTransport) Where() string            { return "test" }
-func (s *shTransport) Target() string           { return "test" }
-func (s *shTransport) Shutdown(context.Context) {}
+func (s *shTransport) Local() bool                               { return true }
+func (s *shTransport) Where() string                             { return "test" }
+func (s *shTransport) Target() string                            { return "test" }
+func (*shTransport) Connect(context.Context, launch.Grant) error { return nil }
+func (s *shTransport) Shutdown(context.Context)                  {}
 
 // toySet is the repo's example integration under the visible id "ex1".
 func toySet(t *testing.T) *integrations.Set {

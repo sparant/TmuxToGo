@@ -113,6 +113,8 @@ import { FONT_SIZE_KEY } from './font-size.js';
 import { FONT_FAMILY_KEY } from './font-family.js';
 import { settings } from './settings-registry.js';
 import { proseMode, WEBGL_REASON } from './prose-mode.js';
+import { setProse } from './applications.js';
+import './components/applications-panel.js';
 import { windowGoneTest } from './window-gone.js';
 import { clientStore } from './client-store.js';
 import { READ_ONLY_NOTICE, writeAuthority } from './write-guard.js';
@@ -430,8 +432,8 @@ export class SplitManager {
   get readOnly() { return !!this._readOnly; }
 
   // ---- the prose font (item 278) ------------------------------------------------
-  // Terminal > Text: 'mono' | 'smart' (prose-mode.js). Every terminal's ProseLayer hears
-  // the change from proseMode itself; Off clears their layers at once.
+  // Smart text, the one prose switch: 'smart' (on) | 'mono' (off) (prose-mode.js). Every
+  // terminal's ProseLayer hears the change from proseMode itself; off clears their layers at once.
   proseText() { return proseMode.get(); }
 
   setProseText(mode) {
@@ -439,8 +441,8 @@ export class SplitManager {
     try { settings.notify(); } catch { /* the registry is optional */ }
     const webgl = this.units.some((u) => u._wantsWebgl || u._webgl);
     this.showNotice(mode === 'smart'
-      ? (webgl ? `Text: Smart — ${WEBGL_REASON}` : 'Text: Smart — prose in the system font, monospace where alignment matters')
-      : 'Text: Monospace');
+      ? (webgl ? `Smart text on — ${WEBGL_REASON}` : 'Smart text on — prose in the system font, monospace where alignment matters')
+      : 'Smart text off — monospace everywhere');
     return true;
   }
 
@@ -3229,6 +3231,7 @@ export class SplitManager {
 
     if (unit === this.focusedUnit) this._pushLayout(unit);
     else this._pushElsewhere();   // another view moved -> refresh what's on screen elsewhere
+    if (unit === this.focusedUnit) this.applications?.refresh();   // Settings > Applications
     if (this._pointed === unit) this._paintPointed();
     this._paintHead(unit);
 
@@ -4510,6 +4513,43 @@ export class SplitManager {
   hostSetServerSequences(layer) {
     const unit = this.focusedUnit && this.focusedUnit.isConnected() ? this.focusedUnit : this.units.find((u) => u.isConnected());
     return !!unit && unit.sendMessage(MSG.TmuxSetServerSequences, JSON.stringify(layer)) !== false;
+  }
+
+  // ---- applications (item 302, applications.js) -----------------------------------
+  // This server's layer as the focused terminal's layout carries it ({ applications,
+  // groups? }), and the application running in it ({ key, label } or null).
+  applicationsLayer() {
+    const l = this.focusedUnit?.layout?.sequenceGroups;
+    return l && Array.isArray(l.applications) ? l : { applications: [] };
+  }
+
+  runningApp() {
+    const a = this.focusedUnit?.layout?.activePaneApp;
+    return typeof a?.key === 'string' && a.key ? { key: a.key, label: a.label || a.key } : null;
+  }
+
+  // Save the layer (a write; every device gets it back on the layout push). True when sent.
+  saveApplications(layer) {
+    if (!layer || this.readOnly) return false;
+    return this.hostSetSequenceGroups(layer);
+  }
+
+  // The bridge command setApplicationProse: one application's override ('follow' | 'mono').
+  setApplicationProse(key, choice) {
+    if (!this.focusedUnit?.layout) return false;
+    return this.saveApplications(setProse(this.applicationsLayer(), key, choice));
+  }
+
+  // Settings > Applications (desktop). True when the screen is up.
+  openApplications(key = null) {
+    if (!this.applications) {
+      this.applications = document.createElement('webtmux-applications');
+      this.applications.manager = this;
+      this.container.appendChild(this.applications);
+    }
+    if (this.toolbar) this.toolbar.mouseMenuOpen = false;
+    this.applications.openOverlay(key);
+    return true;
   }
 
   // The host's applications and groups for this server (bridge command setSequenceGroups,
@@ -7655,6 +7695,7 @@ export class SplitManager {
       // chord that still acts is the one that toggles that layer itself.
       if (this.sidebar?._confirm?.open) return;
       if (this.shortcuts?.open && ev.code !== 'KeyK') return;
+      if (this.applications?.open) return;          // Settings > Applications has the keys
       // (Exposé in a native host's panel region is beside the views, not over them.)
       if (this.expose?.open && !this.expose.region && ev.code !== 'KeyF') return;
       // A hover preview on screen answers Escape (put the region back) and Enter (switch
@@ -7820,7 +7861,7 @@ export class SplitManager {
         case 'KeyS':                                   // find in the scrollback (s = search)
           this.toggleFind();
           break;
-        case 'KeyT':                                   // the prose font: Text Monospace ⇄ Smart (t = text)
+        case 'KeyT':                                   // the prose switch: Smart text on ⇄ off (t = text)
           // …and with Shift, its debug readout: why each row is drawn as it is.
           if (!ev.repeat) { if (ev.shiftKey) proseMode.setDebug(!proseMode.debug()); else this.toggleProseText(); }
           break;

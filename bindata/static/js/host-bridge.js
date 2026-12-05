@@ -134,6 +134,7 @@ import { createLadderBridge } from './ladder-bridge.js';
 import { setDriven, isDriven, onSocketClosed } from './link-driven.js';
 import { findKeep, FIND_KEEP_FEATURE } from './find-keep.js';
 import { proseMode } from './prose-mode.js';
+import { appList, isMonoProse, PROSE_CHOICES } from './applications.js';
 import { toRef, parse as parseRef, INSTANCE, SERVICE } from './item-ref.js';
 import { instanceItem } from './view-item.js';
 // The focused terminals' resizes seen (xterm's onResize, terminal-unit.js): state.findKeep.resizes.
@@ -378,6 +379,8 @@ export function normalizeProfile(p, settingsGroups = null, { views = false, comp
   // at the main terminal and the other terminal; anything else is null (generic views).
   if (twoViews) out.views = isObj(p) && p.views === 'two' ? 'two' : null;
   if (prose) out.proseText = isObj(p) && p.proseText === true;
+  // The host draws Settings > Applications (feature applicationsSettings, item 302).
+  if (isObj(p) && p.applicationsSettings === true) out.applicationsSettings = true;
   // The host takes `svcinst:<id>` refs unchanged (feature serviceInstances); else it is sent `service:<name>`.
   if (isObj(p) && (p.serviceInstances === true || p.serviceInstances === 1)) out.serviceInstances = true;
   if (Array.isArray(settingsGroups)) {
@@ -523,7 +526,11 @@ function applicationArg(a) {
   if (!Array.isArray(match) || !match.every((m) => typeof m === 'string' && m.length <= 500)) return null;
   if (a.groups !== undefined && !Array.isArray(a.groups)) return null;
   if (a.suggestions !== undefined && typeof a.suggestions !== 'boolean') return null;
+  // The prose override (item 302): "mono" (or false) is Always monospace; null or "follow"
+  // removes it; anything else is left out, and the server keeps what it holds.
+  const prose = isMonoProse(a.prose) ? 'mono' : a.prose === null || a.prose === 'follow' ? null : undefined;
   return {
+    ...(prose !== undefined ? { prose } : {}),
     key: a.key,
     ...(a.name ? { name: a.name } : {}),
     match,
@@ -575,6 +582,24 @@ const sequenceGroupsField = (manager) => {
   const l = sequenceGroupsLayer(manager?.focusedView?.layout?.sequenceGroups || manager?.focusedUnit?.layout?.sequenceGroups);
   return l === null ? {} : { sequenceGroups: l };
 };
+
+// Feature applicationsSettings (item 302): with the profile field applicationsSettings,
+// state.applications is the one list of applications (applications.js appList: built-ins
+// first, the person's own, the running one marked) and setApplicationProse sets one's override.
+export const APPLICATIONS_FEATURE = 'applicationsSettings';
+export const APPLICATIONS_COMMANDS = Object.freeze(['setApplicationProse']);
+const applicationsField = (manager) => {
+  const l = manager?.focusedUnit?.layout;
+  if (!l) return {};
+  const running = typeof l.activePaneApp?.key === 'string' ? { key: l.activePaneApp.key, label: l.activePaneApp.label || l.activePaneApp.key } : null;
+  return { applications: appList(l.sequenceGroups, running) };
+};
+
+// setApplicationProse's argument: { key, prose: 'follow' | 'mono' }; null when malformed.
+export function applicationProseArg(args) {
+  if (!isObj(args) || typeof args.key !== 'string' || !/^[A-Za-z0-9._+@-]{1,40}$/.test(args.key)) return null;
+  return PROSE_CHOICES.includes(args.prose) ? { key: args.key, prose: args.prose } : null;
+}
 
 // setAppRules' argument: [{ match, key, label }], at most 200, strings only. Null when
 // malformed (the server checks the expressions themselves).
@@ -778,6 +803,7 @@ export function createHostBridge({
   const stateNow = () => {
     const st = readState(manager, panels, input);
     if (manager?.services) Object.assign(st, servicesState(manager, profile.serviceInstances === true));
+    if (profile.applicationsSettings === true) Object.assign(st, applicationsField(manager));
     if (viewsOn) {
       let v = null;
       try { v = views(manager); } catch { v = null; }
@@ -1053,7 +1079,7 @@ export function createHostBridge({
     // blocked need the panel host (always there on the real page).
     const hello = {
       type: 'hello', bridge: BRIDGE_VERSION,
-      commands: [...COMMANDS, ...(settings ? SETTINGS_COMMANDS : []), ...(composeOn ? COMPOSE_COMMANDS : []), ...(viewsOn ? VIEW_COMMANDS : []),
+      commands: [...COMMANDS, ...(typeof manager?.setApplicationProse === 'function' ? APPLICATIONS_COMMANDS : []), ...(settings ? SETTINGS_COMMANDS : []), ...(composeOn ? COMPOSE_COMMANDS : []), ...(viewsOn ? VIEW_COMMANDS : []),
         ...(findOn ? HOST_FIND_COMMANDS : []), ...(exFilterOn ? HOST_EXPOSE_FILTER_COMMANDS : []),
         ...(otherOn ? OTHER_TERMINAL_COMMANDS : []), ...(manager?.services ? SERVICES_COMMANDS : [])],
     };
@@ -1067,6 +1093,7 @@ export function createHostBridge({
     }
     if (composeOn) hello.features.push(COMPOSE_FEATURE);
     if (manager?.services) hello.features.push(SERVICES_FEATURE, SERVICE_INSTANCES_FEATURE);
+    if (typeof manager?.setApplicationProse === 'function') hello.features.push(APPLICATIONS_FEATURE);
     if (findOn) hello.features.push(HOST_FIND_FEATURE);
     // Find keeps the terminal's size (find-keep.js): the host's find, and a panel host to keep it.
     if (findOn && panels) hello.features.push(FIND_KEEP_FEATURE);
@@ -1585,6 +1612,12 @@ export function createHostBridge({
           const sent = manager.hostAppTrace(a, traceReply) === true;
           if (!sent) tracePending.delete(k);
           return sent;
+        }
+        case 'setApplicationProse': {
+          // Feature applicationsSettings: one application's override on this server (a write).
+          const a = applicationProseArg(args);
+          if (profile.applicationsSettings !== true || !a || typeof manager.setApplicationProse !== 'function') return false;
+          return manager.setApplicationProse(a.key, a.prose) === true;
         }
         case 'setSequenceGroups': {
           // Feature sequenceGroups: replace this server's applications and groups (a write).

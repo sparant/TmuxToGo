@@ -48,9 +48,23 @@ func ctxT(t *testing.T) context.Context {
 	return ctx
 }
 
-func TestRunSharesOneClientAndRedials(t *testing.T) {
+// connect is the ladder connecting: Run never does.
+func connect(t *testing.T, tr *Transport) {
+	t.Helper()
+	if err := tr.Connect(ctxT(t), launch.TestingGrant(t)); err != nil {
+		t.Fatalf("Connect: %v", err)
+	}
+}
+
+// prewarmCtx carries the grant a spare is dialled under.
+func prewarmCtx(t *testing.T, ctx context.Context) context.Context {
+	return launch.WithGrant(ctx, launch.TestingGrant(t))
+}
+
+func TestRunSharesOneClient(t *testing.T) {
 	srv, tr := fixture(t, nil)
 	ctx := ctxT(t)
+	connect(t, tr)
 	out, errOut, err := tr.Run(ctx, "echo out; echo err >&2")
 	if err != nil || out != "out\n" || errOut != "err\n" {
 		t.Fatalf("Run = %q, %q, %v", out, errOut, err)
@@ -65,24 +79,88 @@ func TestRunSharesOneClientAndRedials(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(srv.Dir, "f.txt")); string(b) != "hello\n" {
 		t.Fatalf("stdin arrived as %q", b)
 	}
+	connect(t, tr) // up already: nothing to do
 	if n := srv.Accepts(); n != 1 {
 		t.Fatalf("%d connections for three commands, want 1 shared", n)
-	}
-	srv.Drop()
-	time.Sleep(100 * time.Millisecond)
-	if out, _, err := tr.Run(ctx, "echo again"); err != nil || out != "again\n" {
-		t.Fatalf("after the server dropped us: %q, %v", out, err)
-	}
-	if n := srv.Accepts(); n != 2 {
-		t.Fatalf("%d connections, want a redial (2)", n)
 	}
 	if tr.Local() || tr.Where() != "the target" || !strings.HasPrefix(tr.Target(), "ssh://dev@127.0.0.1:") {
 		t.Fatalf("Local/Where/Target = %v %q %q", tr.Local(), tr.Where(), tr.Target())
 	}
 }
 
+// lostLog collects AttemptSpec.Lost.
+type lostLog struct{ n atomic.Int32 }
+
+func (l *lostLog) lost(string) { l.n.Add(1) }
+
+// A command with no connection up, or one dropped under it, fails and tells the
+// attempt's Lost; it never dials (item 286).
+func TestRunNeverDialsAndTellsLost(t *testing.T) {
+	srv, tr := fixture(t, nil)
+	ctx := ctxT(t)
+	if _, _, err := tr.Run(ctx, "true"); !errors.Is(err, launch.ErrNoConnection) {
+		t.Fatalf("Run before any connection: %v", err)
+	}
+	var l lostLog
+	a, err := tr.Start(ctx, launch.AttemptSpec{Grant: launch.TestingGrant(t), Lost: l.lost, ForwardTo: "127.0.0.1:1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Kill()
+	waitAccepts(t, srv, 1)
+	deadline := time.Now().Add(5 * time.Second)
+	for tr.current() == nil && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if _, _, err := tr.Run(ctx, "true"); err != nil || l.n.Load() != 0 {
+		t.Fatalf("Run on the attempt's connection: %v (lost told %d times)", err, l.n.Load())
+	}
+	srv.Drop()
+	select {
+	case <-waitChan(a):
+	case <-time.After(5 * time.Second):
+		t.Fatal("the attempt outlived its connection")
+	}
+	if _, _, err := tr.Run(ctx, "true"); !errors.Is(err, launch.ErrNoConnection) {
+		t.Fatalf("Run after the drop: %v", err)
+	}
+	stdin := strings.NewReader("kept\n")
+	if _, err := tr.RunWithStdin(ctx, "cat", stdin); !errors.Is(err, launch.ErrNoConnection) || stdin.Len() != 5 {
+		t.Fatalf("RunWithStdin after the drop: %v, %d bytes left", err, stdin.Len())
+	}
+	if n := l.n.Load(); n != 2 {
+		t.Fatalf("Lost told %d times, want 2", n)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if n := srv.Accepts(); n != 1 {
+		t.Fatalf("%d connections: a command redialled", n)
+	}
+	// A one-shot command outside a session connects itself.
+	if out, _, err := launch.ConnectOnce(tr, "test").Run(ctx, "echo once"); err != nil || out != "once\n" || srv.Accepts() != 2 {
+		t.Fatalf("ConnectOnce: %q, %v, %d connections", out, err, srv.Accepts())
+	}
+}
+
+// The zero Grant connects nothing.
+func TestNoGrantNoConnection(t *testing.T) {
+	srv, tr := fixture(t, nil)
+	ctx := ctxT(t)
+	if err := tr.Connect(ctx, launch.Grant{}); !errors.Is(err, launch.ErrNoGrant) {
+		t.Fatalf("Connect: %v", err)
+	}
+	if _, err := tr.Start(ctx, launch.AttemptSpec{ForwardTo: "127.0.0.1:1"}); !errors.Is(err, launch.ErrNoGrant) {
+		t.Fatalf("Start: %v", err)
+	}
+	tr.Prewarm(ctx)
+	time.Sleep(300 * time.Millisecond)
+	if n := srv.Accepts(); n != 0 {
+		t.Fatalf("%d connections without a grant", n)
+	}
+}
+
 func TestRunCancelled(t *testing.T) {
 	_, tr := fixture(t, nil)
+	connect(t, tr)
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() { time.Sleep(300 * time.Millisecond); cancel() }()
 	start := time.Now()
@@ -95,7 +173,7 @@ func TestRunCancelled(t *testing.T) {
 func TestHostKeys(t *testing.T) {
 	t.Run("pinned mismatch", func(t *testing.T) {
 		_, tr := fixture(t, func(c *Config) { c.HostKey = sshtest.NewKey(t).PublicKey() })
-		_, _, err := tr.Run(ctxT(t), "true")
+		err := tr.Connect(ctxT(t), launch.TestingGrant(t))
 		var mm *HostKeyMismatchError
 		if !errors.As(err, &mm) || mm.Want == mm.Got || !strings.HasPrefix(mm.Got, "SHA256:") {
 			t.Fatalf("err = %v, want a HostKeyMismatchError", err)
@@ -103,7 +181,7 @@ func TestHostKeys(t *testing.T) {
 	})
 	t.Run("unknown, nobody to ask", func(t *testing.T) {
 		_, tr := fixture(t, func(c *Config) { c.HostKey = nil })
-		if _, _, err := tr.Run(ctxT(t), "true"); !errors.Is(err, ErrHostKeyRejected) {
+		if err := tr.Connect(ctxT(t), launch.TestingGrant(t)); !errors.Is(err, ErrHostKeyRejected) {
 			t.Fatalf("err = %v, want ErrHostKeyRejected", err)
 		}
 	})
@@ -112,7 +190,7 @@ func TestHostKeys(t *testing.T) {
 			c.HostKey = nil
 			c.ConfirmHostKey = func(context.Context, ssh.PublicKey) bool { return false }
 		})
-		if _, _, err := tr.Run(ctxT(t), "true"); !errors.Is(err, ErrHostKeyRejected) {
+		if err := tr.Connect(ctxT(t), launch.TestingGrant(t)); !errors.Is(err, ErrHostKeyRejected) {
 			t.Fatalf("err = %v, want ErrHostKeyRejected", err)
 		}
 		if tr.HostKey() != nil {
@@ -126,11 +204,13 @@ func TestHostKeys(t *testing.T) {
 			c.ConfirmHostKey = func(_ context.Context, k ssh.PublicKey) bool { asked.Add(1); return true }
 		})
 		ctx := ctxT(t)
+		connect(t, tr)
 		if _, _, err := tr.Run(ctx, "true"); err != nil {
 			t.Fatal(err)
 		}
 		srv.Drop()
 		time.Sleep(100 * time.Millisecond)
+		connect(t, tr)
 		if _, _, err := tr.Run(ctx, "true"); err != nil {
 			t.Fatal(err)
 		}
@@ -147,7 +227,7 @@ func TestHostKeys(t *testing.T) {
 func TestKeepaliveDropsDeadConnection(t *testing.T) {
 	srv, tr := fixture(t, func(c *Config) { c.KeepaliveEvery = 100 * time.Millisecond })
 	ctx := ctxT(t)
-	a, err := tr.Start(ctx, launch.AttemptSpec{ForwardTo: "127.0.0.1:1"})
+	a, err := tr.Start(ctx, launch.AttemptSpec{Grant: launch.TestingGrant(t), ForwardTo: "127.0.0.1:1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +309,7 @@ func TestAttemptStdin(t *testing.T) {
 	remote := `IFS= read -r k || exit 1; echo "got:$k"; cat >/dev/null; echo "eof:$k"`
 
 	io.WriteString(pw, "first\n")
-	a1, err := tr.Start(ctx, launch.AttemptSpec{Remote: remote, ForwardTo: "127.0.0.1:1", Stdin: pr, Stdout: &out, Stderr: &out})
+	a1, err := tr.Start(ctx, launch.AttemptSpec{Grant: launch.TestingGrant(t), Remote: remote, ForwardTo: "127.0.0.1:1", Stdin: pr, Stdout: &out, Stderr: &out})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +321,7 @@ func TestAttemptStdin(t *testing.T) {
 	}
 
 	io.WriteString(pw, "second\n")
-	a2, err := tr.Start(ctx, launch.AttemptSpec{Remote: remote, ForwardTo: "127.0.0.1:1", Stdin: pr, Stdout: &out, Stderr: &out})
+	a2, err := tr.Start(ctx, launch.AttemptSpec{Grant: launch.TestingGrant(t), Remote: remote, ForwardTo: "127.0.0.1:1", Stdin: pr, Stdout: &out, Stderr: &out})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -296,7 +376,7 @@ func TestAttemptDial(t *testing.T) {
 		t.Run(to, func(t *testing.T) {
 			_, tr := fixture(t, nil)
 			ctx := ctxT(t)
-			a, err := tr.Start(ctx, launch.AttemptSpec{ForwardTo: to})
+			a, err := tr.Start(ctx, launch.AttemptSpec{Grant: launch.TestingGrant(t), ForwardTo: to})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -331,7 +411,7 @@ func TestAttemptDialRemote(t *testing.T) {
 	svc := echoServer(t, "tcp", "127.0.0.1:0")
 	_, tr := fixture(t, nil)
 	ctx := ctxT(t)
-	a, err := tr.Start(ctx, launch.AttemptSpec{ForwardTo: "127.0.0.1:1"})
+	a, err := tr.Start(ctx, launch.AttemptSpec{Grant: launch.TestingGrant(t), ForwardTo: "127.0.0.1:1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -361,7 +441,7 @@ func TestAttemptDialRemote(t *testing.T) {
 // With no remote command, the attempt ends with the connection.
 func TestAttemptNoRemoteEndsWithConnection(t *testing.T) {
 	srv, tr := fixture(t, nil)
-	a, err := tr.Start(ctxT(t), launch.AttemptSpec{ForwardTo: "127.0.0.1:1"})
+	a, err := tr.Start(ctxT(t), launch.AttemptSpec{Grant: launch.TestingGrant(t), ForwardTo: "127.0.0.1:1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -382,7 +462,7 @@ func TestAttemptNoRemoteEndsWithConnection(t *testing.T) {
 func TestAttemptUnreachable(t *testing.T) {
 	srv, tr := fixture(t, nil)
 	srv.SetRefuse(true)
-	a, err := tr.Start(ctxT(t), launch.AttemptSpec{Remote: "true", ForwardTo: "127.0.0.1:1"})
+	a, err := tr.Start(ctxT(t), launch.AttemptSpec{Grant: launch.TestingGrant(t), Remote: "true", ForwardTo: "127.0.0.1:1"})
 	if err != nil {
 		t.Fatalf("Start = %v, want nil", err)
 	}
@@ -394,7 +474,7 @@ func TestAttemptUnreachable(t *testing.T) {
 func TestKillConcurrentAndCtx(t *testing.T) {
 	_, tr := fixture(t, nil)
 	ctx, cancel := context.WithCancel(context.Background())
-	a, _ := tr.Start(ctx, launch.AttemptSpec{Remote: "sleep 30", ForwardTo: "127.0.0.1:1"})
+	a, _ := tr.Start(ctx, launch.AttemptSpec{Grant: launch.TestingGrant(t), Remote: "sleep 30", ForwardTo: "127.0.0.1:1"})
 	var wg sync.WaitGroup
 	for i := 0; i < 20; i++ {
 		wg.Add(1)
@@ -406,7 +486,7 @@ func TestKillConcurrentAndCtx(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("Kill did not end the attempt")
 	}
-	b, _ := tr.Start(ctx, launch.AttemptSpec{Remote: "sleep 30", ForwardTo: "127.0.0.1:1"})
+	b, _ := tr.Start(ctx, launch.AttemptSpec{Grant: launch.TestingGrant(t), Remote: "sleep 30", ForwardTo: "127.0.0.1:1"})
 	time.Sleep(200 * time.Millisecond)
 	cancel()
 	select {
@@ -421,10 +501,11 @@ func TestShutdownLeavesNoGoroutines(t *testing.T) {
 	before := runtime.NumGoroutine()
 	srv, tr := fixture(t, nil)
 	ctx, cancel := context.WithCancel(context.Background())
+	tr.Connect(ctx, launch.TestingGrant(t))
 	tr.Run(ctx, "true")
 	pr, pw, _ := os.Pipe()
 	io.WriteString(pw, "k\n")
-	a, _ := tr.Start(ctx, launch.AttemptSpec{Remote: "read k; cat", ForwardTo: "127.0.0.1:1", Stdin: pr})
+	a, _ := tr.Start(ctx, launch.AttemptSpec{Grant: launch.TestingGrant(t), Remote: "read k; cat", ForwardTo: "127.0.0.1:1", Stdin: pr})
 	time.Sleep(200 * time.Millisecond)
 	cancel()
 	a.Wait()
@@ -447,11 +528,12 @@ func TestShutdownLeavesNoGoroutines(t *testing.T) {
 func TestPrewarmedSpareIsTakenByTheNextDial(t *testing.T) {
 	srv, tr := fixture(t, nil)
 	ctx := ctxT(t)
+	connect(t, tr)
 	if _, _, err := tr.Run(ctx, "true"); err != nil {
 		t.Fatal(err)
 	}
-	tr.Prewarm(ctx)
-	tr.Prewarm(ctx) // one at a time
+	tr.Prewarm(prewarmCtx(t, ctx))
+	tr.Prewarm(prewarmCtx(t, ctx)) // one at a time
 	deadline := time.Now().Add(5 * time.Second)
 	for srv.Accepts() < 2 && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
@@ -466,6 +548,7 @@ func TestPrewarmedSpareIsTakenByTheNextDial(t *testing.T) {
 	tr.mu.Unlock()
 	cur.close()
 	<-cur.done
+	connect(t, tr)
 	if out, _, err := tr.Run(ctx, "echo spare"); err != nil || out != "spare\n" {
 		t.Fatalf("Run after the current connection died: %q, %v", out, err)
 	}
@@ -474,12 +557,13 @@ func TestPrewarmedSpareIsTakenByTheNextDial(t *testing.T) {
 	}
 }
 
-// A Run that needs a connection while a Prewarm is still dialling waits for it
+// A connect while a Prewarm is still dialling waits for it
 // rather than dialling a second one.
 func TestDialWaitsForAPrewarmUnderWay(t *testing.T) {
 	srv, tr := fixture(t, nil)
 	ctx := ctxT(t)
-	tr.Prewarm(ctx)
+	tr.Prewarm(prewarmCtx(t, ctx))
+	connect(t, tr)
 	if out, _, err := tr.Run(ctx, "echo one"); err != nil || out != "one\n" {
 		t.Fatalf("Run: %q, %v", out, err)
 	}
@@ -491,7 +575,7 @@ func TestDialWaitsForAPrewarmUnderWay(t *testing.T) {
 // No pinned host key: no Prewarm (a dial could ask the person a question).
 func TestPrewarmNeedsAPinnedKey(t *testing.T) {
 	srv, tr := fixture(t, func(c *Config) { c.HostKey = nil })
-	tr.Prewarm(ctxT(t))
+	tr.Prewarm(prewarmCtx(t, ctxT(t)))
 	time.Sleep(300 * time.Millisecond)
 	if n := srv.Accepts(); n != 0 {
 		t.Fatalf("%d connections without a pinned key", n)
@@ -503,10 +587,11 @@ func TestPrewarmNeedsAPinnedKey(t *testing.T) {
 func TestAbandonDiscardsConnectionAndSpare(t *testing.T) {
 	srv, tr := fixture(t, nil)
 	ctx := ctxT(t)
+	connect(t, tr)
 	if _, _, err := tr.Run(ctx, "true"); err != nil {
 		t.Fatal(err)
 	}
-	tr.Prewarm(ctx)
+	tr.Prewarm(prewarmCtx(t, ctx))
 	waitAccepts(t, srv, 2)
 	tr.mu.Lock()
 	cur, sp := tr.cur, tr.spare
@@ -518,6 +603,7 @@ func TestAbandonDiscardsConnectionAndSpare(t *testing.T) {
 	if !cur.dead() || !sp.dead() {
 		t.Fatal("the old connection or the spare is still alive after Abandon")
 	}
+	connect(t, tr)
 	if out, _, err := tr.Run(ctx, "echo fresh"); err != nil || out != "fresh\n" {
 		t.Fatalf("Run after Abandon: %q, %v", out, err)
 	}
@@ -530,7 +616,7 @@ func TestAbandonDiscardsConnectionAndSpare(t *testing.T) {
 func TestAbandonDuringPrewarmDropsTheLandedSpare(t *testing.T) {
 	srv, tr := fixture(t, nil)
 	ctx := ctxT(t)
-	tr.Prewarm(ctx)
+	tr.Prewarm(prewarmCtx(t, ctx))
 	tr.Abandon() // before the dial can have finished
 	waitAccepts(t, srv, 1)
 	deadline := time.Now().Add(5 * time.Second)
@@ -556,7 +642,7 @@ func TestAbandonDuringPrewarmDropsTheLandedSpare(t *testing.T) {
 func TestStaleSpareIsNotTaken(t *testing.T) {
 	srv, tr := fixture(t, nil)
 	ctx := ctxT(t)
-	tr.Prewarm(ctx)
+	tr.Prewarm(prewarmCtx(t, ctx))
 	waitAccepts(t, srv, 1)
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 		tr.mu.Lock()
@@ -570,6 +656,7 @@ func TestStaleSpareIsNotTaken(t *testing.T) {
 	old := tr.spare
 	old.born = time.Now().Add(-2 * spareKeep)
 	tr.mu.Unlock()
+	connect(t, tr)
 	if _, _, err := tr.Run(ctx, "true"); err != nil {
 		t.Fatal(err)
 	}
@@ -613,7 +700,7 @@ func TestTraceTellsDialAttemptAndAbandon(t *testing.T) {
 	var tl traceLog
 	_, tr := fixture(t, func(c *Config) { c.Trace = tl.add })
 	ctx := ctxT(t)
-	a, err := tr.Start(ctx, launch.AttemptSpec{Remote: "sleep 30", ForwardTo: "127.0.0.1:1"})
+	a, err := tr.Start(ctx, launch.AttemptSpec{Grant: launch.TestingGrant(t), Remote: "sleep 30", ForwardTo: "127.0.0.1:1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -633,7 +720,7 @@ func TestTraceDialFailureSaysWhere(t *testing.T) {
 	var tl traceLog
 	srv, tr := fixture(t, func(c *Config) { c.Trace = tl.add; c.DialTimeout = time.Second })
 	srv.SetRefuse(true)
-	_, _, _ = tr.Run(ctxT(t), "true")
+	_ = tr.Connect(ctxT(t), launch.TestingGrant(t))
 	if got := tl.text(); !strings.Contains(got, "failed") {
 		t.Fatalf("no failure traced:\n%s", got)
 	}
@@ -648,6 +735,7 @@ func TestRunQuietUsesTheConnectionThatIsUpAndNeverDials(t *testing.T) {
 	if srv.Accepts() != 0 {
 		t.Fatalf("%d connections made", srv.Accepts())
 	}
+	connect(t, tr)
 	if _, _, err := tr.Run(ctx, "true"); err != nil {
 		t.Fatal(err)
 	}
@@ -668,6 +756,7 @@ func TestRunQuietUsesTheConnectionThatIsUpAndNeverDials(t *testing.T) {
 func TestRunQuietTimeoutLeavesTheConnectionAlone(t *testing.T) {
 	srv, tr := fixture(t, nil)
 	ctx := ctxT(t)
+	connect(t, tr)
 	if _, _, err := tr.Run(ctx, "true"); err != nil {
 		t.Fatal(err)
 	}

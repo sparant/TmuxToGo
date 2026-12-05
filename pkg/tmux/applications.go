@@ -41,8 +41,10 @@ type Application struct {
 	// server only keeps it: nil when the record never had it (the app reads that as off, except
 	// for claude).
 	Suggestions *bool `json:"suggestions,omitempty"`
-	// Prose is the application's auto-prose-font choice (item 288). Only stored and round-tripped
-	// as written; nothing reads it yet.
+	// Prose is the application's prose override (items 288, 302): "mono" (or false) is "Always
+	// monospace"; absent, the application follows the one Smart text switch. The page reads it;
+	// the server keeps it. In a save (TmuxSetSequenceGroups) a field left out keeps what the
+	// file holds (a client that does not know it never erases it); null or "follow" removes it.
 	Prose json.RawMessage `json:"prose,omitempty"`
 }
 
@@ -177,6 +179,7 @@ func mergeRules(old []Application, rules []Rule) []Application {
 		if o, ok := byKey[fresh[i].Key]; ok {
 			fresh[i].Groups = o.Groups
 			fresh[i].Suggestions = o.Suggestions
+			fresh[i].Prose = o.Prose
 			if fresh[i].Name == "" {
 				fresh[i].Name = o.Name
 			}
@@ -186,7 +189,7 @@ func mergeRules(old []Application, rules []Rule) []Application {
 		if named[o.Key] {
 			continue
 		}
-		if len(o.Match) == 0 || hasItems(o.Groups) {
+		if len(o.Match) == 0 || hasItems(o.Groups) || len(o.Prose) > 0 {
 			o.Match = []string{}
 			fresh = append(fresh, o)
 		}
@@ -199,8 +202,28 @@ func hasItems(raw json.RawMessage) bool {
 	return json.Unmarshal(raw, &arr) == nil && len(arr) > 0
 }
 
+// keepProse applies a save's prose fields over the applications held: left out keeps the held
+// value of the same key; null or "follow" removes it; anything else is stored as written.
+func keepProse(held, in []Application) []Application {
+	old := map[string]json.RawMessage{}
+	for _, a := range held {
+		old[a.Key] = a.Prose
+	}
+	out := append([]Application(nil), in...)
+	for i := range out {
+		switch v := string(bytes.TrimSpace(out[i].Prose)); v {
+		case "":
+			out[i].Prose = old[out[i].Key]
+		case "null", `"follow"`:
+			out[i].Prose = nil
+		}
+	}
+	return out
+}
+
 // ParseSequenceGroups checks a TmuxSetSequenceGroups payload ({"groups":[…],
-// "applications":[…]}, 64 KB) and returns the applications and the groups (normalised).
+// "applications":[…]}, 64 KB) and returns the applications and the groups (normalised; nil
+// when the payload has no "groups": the ones held, written or not, stay as they are).
 func ParseSequenceGroups(payload []byte) ([]Application, json.RawMessage, error) {
 	if len(payload) > MaxServerSequencesBytes {
 		return nil, nil, fmt.Errorf("groups and applications are too big (%d bytes, at most %d KB)", len(payload), MaxServerSequencesBytes/1024)
@@ -212,9 +235,13 @@ func ParseSequenceGroups(payload []byte) ([]Application, json.RawMessage, error)
 	if err := json.Unmarshal(payload, &in); err != nil {
 		return nil, nil, fmt.Errorf("not a JSON object {groups, applications}")
 	}
-	groups, err := objectArray(in.Groups, maxSeqGroups, "groups")
-	if err != nil {
-		return nil, nil, err
+	var groups json.RawMessage
+	if len(in.Groups) > 0 {
+		v, err := objectArray(in.Groups, maxSeqGroups, "groups")
+		if err != nil {
+			return nil, nil, err
+		}
+		groups = v
 	}
 	for i := range in.Applications {
 		if in.Applications[i].Match == nil {

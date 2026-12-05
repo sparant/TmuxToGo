@@ -12,19 +12,28 @@ function fakeStorage(init = {}) {
 }
 const fakeStore = (state = {}) => ({ section: (n) => state[n] || {}, patchSection: () => true });
 
-test('Monospace by default; a choice is stored, Monospace stores nothing', () => {
+test('on by default; off is stored, on stores nothing', () => {
   const st = fakeStorage();
   const pm = createProseMode({ storage: st, search: '' });
-  assert.equal(pm.get(), 'mono');
+  assert.equal(pm.get(), 'smart');
   const heard = [];
   pm.subscribe((m) => heard.push(m));
-  assert.equal(pm.set('smart'), true);
-  assert.equal(st.m.get(PROSE_KEY), 'smart');
+  assert.equal(pm.set('mono'), true);
+  assert.equal(st.m.get(PROSE_KEY), 'mono');
+  assert.equal(createProseMode({ storage: st, search: '' }).get(), 'mono', 'off stays off at the next load');
   assert.equal(pm.toggle(), true);
-  assert.equal(pm.get(), 'mono');
+  assert.equal(pm.get(), 'smart');
   assert.equal(st.m.has(PROSE_KEY), false);
-  assert.deepEqual(heard, ['smart', 'mono']);
+  assert.deepEqual(heard, ['mono', 'smart']);
   assert.equal(pm.set('serif'), false, 'an unknown mode is refused');
+});
+
+test('migration (item 302): a stored "off" stays off, a stored "on" stays on, nothing or junk is the new default', () => {
+  const of = (init) => createProseMode({ storage: fakeStorage(init), search: '' }).get();
+  assert.equal(of({ [PROSE_KEY]: 'mono' }), 'mono');
+  assert.equal(of({ [PROSE_KEY]: 'smart' }), 'smart');
+  assert.equal(of({}), 'smart', 'the old default stored nothing');
+  assert.equal(of({ [PROSE_KEY]: 'serif' }), 'smart');
 });
 
 test('?prose=1 / ?prose=0 override for the page; choosing ends the override', () => {
@@ -41,17 +50,19 @@ test('?prose=1 / ?prose=0 override for the page; choosing ends the override', ()
   assert.equal(pm.get(), 'smart');
 });
 
-test('Terminal > Text: a choice through the manager, and off with WebGL with the reason', () => {
+test('Terminal > Smart text: one switch through the manager, off with WebGL with the reason', () => {
   const pm = createProseMode({ storage: fakeStorage(), search: '' });
   const calls = [];
   const manager = { setProseText(v) { calls.push(v); pm.set(v); } };
   const group = (win) => ({ ...terminalGroup, entries: () => terminalGroup.entries({ storage: fakeStorage(), win, proseMode: pm }) });
   const s = createSettings({ groups: [group({})], deps: { stateStore: fakeStore(), manager } });
-  assert.equal(s.get('terminal.text'), 'mono');
-  assert.equal(s.set('terminal.text', 'smart'), true);
-  assert.deepEqual(calls, ['smart']);
-  assert.equal(s.get('terminal.text'), 'smart');
+  assert.equal(s.get('terminal.text'), true);
+  assert.equal(s.set('terminal.text', false), true);
+  assert.deepEqual(calls, ['mono']);
+  assert.equal(s.get('terminal.text'), false);
+  assert.equal(s.snapshot().entries.filter((e) => /Smart text|^Text$/.test(e.label)).length, 1, 'one prose switch');
   const entry = s.snapshot().entries.find((e) => e.id === 'terminal.text');
+  assert.equal(entry.kind, 'toggle');
   assert.notEqual(entry.applies, false);
   const gl = createSettings({ groups: [group({ webtmux_webgl: true })], deps: { stateStore: fakeStore(), manager } });
   const glEntry = gl.snapshot().entries.find((e) => e.id === 'terminal.text');
@@ -120,7 +131,7 @@ test('Markdown marks: its own switch, on by default, ?prose-md=0/1; never touche
 });
 
 test('Terminal > Markdown marks: a toggle; applies only with Smart (and not with WebGL)', () => {
-  const pm = createProseMode({ storage: fakeStorage(), search: '' });
+  const pm = createProseMode({ storage: fakeStorage({ [PROSE_KEY]: 'mono' }), search: '' });
   const group = (win) => ({ ...terminalGroup, entries: () => terminalGroup.entries({ storage: fakeStorage(), win, proseMode: pm }) });
   const s = createSettings({ groups: [group({})], deps: { stateStore: fakeStore() } });
   const entry = () => s.snapshot().entries.find((e) => e.id === 'terminal.proseMarks');

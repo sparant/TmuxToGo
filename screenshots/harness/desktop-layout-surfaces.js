@@ -20,6 +20,7 @@ const SURFACES = [
   { id: 'split', components: ['region-head.js'], what: 'a split view: two regions and their heads' },
   { id: 'shortcuts', components: ['shortcuts-overlay.js'], what: 'the keyboard shortcuts overlay' },
   { id: 'help', components: ['help-overlay.js'], what: 'the help overlay (its callouts)' },
+  { id: 'applications', components: ['applications-panel.js'], what: 'Settings > Applications: the list and an application\'s detail, over the page' },
 ];
 
 const EXEMPT = [

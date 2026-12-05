@@ -58,6 +58,7 @@ import { HighlightLayer } from './highlight-layer.js';
 import { ProseLayer } from './prose-layer.js';
 import { screenGate, paneRegions, isProseProgram } from './prose-classify.js';
 import { proseMode } from './prose-mode.js';
+import { monoOverride } from './applications.js';
 import { applyActivity } from './layout-activity.js';
 import { probeVerdict, decisionApplies } from './wheel-probe.js';
 import { ownsKeyboard } from './keyboard-owner.js';
@@ -450,6 +451,7 @@ export class TerminalUnit {
         mouse: isActive ? programWantsMouse(l, t?.modes?.mouseTrackingMode) : p.mouseAny === true,
         app: isActive ? app : null,
         command: typeof p?.command === 'string' ? p.command : null,
+        override: monoOverride(l?.sequenceGroups, { app: isActive ? app : null, command: p?.command }),
         gate: proseMode.gate(),
       });
     };

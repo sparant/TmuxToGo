@@ -545,6 +545,19 @@ async function desktopSize(browser, vp) {
     await panelChecks(page, `${tag} shortcuts overlay`, "window.splitManager.shortcuts.shadowRoot.querySelector('.card')", { headSel: 'h2, h3', min: 1 });
     await page.keyboard.press('Escape');
   }
+  if (want('applications')) {
+    await page.evaluate(() => window.splitManager.openApplications('claude'));
+    await waitOr(page, `${tag}: Settings > Applications draws its detail`, () => !!window.splitManager.applications?.renderRoot?.querySelector('[data-detail="claude"]'));
+    await panelChecks(page, `${tag} applications`, "window.splitManager.applications.renderRoot.querySelector('.card')", { headSel: 'h2', sectionSel: '', min: 1 });
+    const parts = await page.evaluate(() => {
+      const li = window.__li, r = window.splitManager.applications.renderRoot;
+      const els = ['.list', '.detail'].map((sel) => ({ name: sel, el: r.querySelector(sel) }));
+      return { ov: li.overlaps(els), hit: ['.close-x', '.new-name', '.app-name', '[data-app="claude"]'].filter((s) => !li.hit(r.querySelector(s)).ok) };
+    });
+    check(`${tag} applications: list and detail apart, its controls hit-testable`, parts.ov.length === 0 && parts.hit.length === 0, J(parts));
+    await page.screenshot({ path: `${SHOTS}/desktop-layout-${tag}-applications.png` });
+    await page.keyboard.press('Escape');
+  }
   if (want('help')) {
     await page.evaluate(() => window.splitManager.help.toggleSticky());
     await settle(page);
@@ -560,9 +573,9 @@ async function desktopSize(browser, vp) {
   await ctx.close();
 }
 
-// The prose font (item 278): with Terminal > Text Smart, the layer's rows paint inside the
+// The prose font (items 278, 302): with Smart text on, the layer's rows paint inside the
 // terminal that owns them and the page's boxes stay apart with the ⋯ tray (its Aa switch)
-// out; Monospace again leaves no layer row and no hidden xterm row.
+// out; turned off it leaves no layer row and no hidden xterm row.
 async function proseChecks(page, tag) {
   const pane = await page.evaluate(() => window.splitManager.focusedUnit?.layout?.activePaneId);
   if (pane) tmux('send-keys', '-t', pane, "clear; printf 'A sentence of prose for the layer, drawn in the system font.\\n\\n  Indented prose  with an anchored run.\\n'", 'Enter');
@@ -644,7 +657,7 @@ async function regionPose(browser) {
 }
 
 const SCENARIOS = { sidebar: 'desktop sizes + region', toolbar: 'desktop sizes', pinned: 'desktop bar + region grid', expose: 'desktop + region',
-  'last-used': 'region', split: 'desktop sizes', shortcuts: 'desktop sizes', help: 'desktop sizes' };
+  'last-used': 'region', split: 'desktop sizes', shortcuts: 'desktop sizes', help: 'desktop sizes', applications: 'desktop sizes' };
 
 (async () => {
   execFileSync('mkdir', ['-p', SHOTS]);

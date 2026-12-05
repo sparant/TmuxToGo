@@ -48,7 +48,7 @@ type ladderRig struct {
 }
 
 // listen is the front's relisten: it fails until listenOK.
-func (r *ladderRig) listen(addr string) (net.Listener, error) {
+func (r *ladderRig) listen(_ Grant, addr string) (net.Listener, error) {
 	r.listens.Add(1)
 	if !r.listenOK.Load() {
 		return nil, errors.New("address in use")

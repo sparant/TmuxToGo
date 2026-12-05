@@ -225,7 +225,7 @@ func verifyListener(ctx context.Context, tr Transport, port int, members []insta
 		var d net.Dialer
 		dial = func(ctx context.Context) (net.Conn, error) { return d.DialContext(ctx, "tcp", addr) }
 	} else {
-		att, err := tr.Start(vctx, AttemptSpec{ForwardTo: addr})
+		att, err := tr.Start(vctx, AttemptSpec{Grant: newGrant("setup before the ladder: adopt discovery's one forward"), ForwardTo: addr})
 		if err != nil {
 			return nil
 		}

@@ -1885,3 +1885,26 @@ test('state.services carries remotePort and localPort when the launcher says the
   assert.equal(a.localPort, 18191);
   assert.equal('remotePort' in c || 'localPort' in c, false);
 });
+
+test('applicationsSettings (item 302): state.applications and setApplicationProse only with the profile field', async () => {
+  const run = async (profile) => {
+    const h = recorder();
+    const { manager } = fakePage();
+    const sets = [];
+    manager.setApplicationProse = (k, v) => { sets.push([k, v]); return true; };
+    manager.focusedUnit = { layout: { activePaneApp: { key: 'claude', label: 'claude' }, sequenceGroups: { applications: [{ key: 'logs', name: 'Logs', match: ['^tail'], prose: 'mono' }] } } };
+    const b = createHostBridge({ handler: h, schedule: frames().schedule, init: { v: 1, profile } });
+    b.attach(manager);
+    await tick();
+    return { hello: h.msgs[0], ok: b.command('setApplicationProse', { key: 'claude', prose: 'mono' }), bad: b.command('setApplicationProse', { key: 'claude', prose: 'prose' }), sets };
+  };
+  const on = await run({ applicationsSettings: true });
+  assert.ok(on.hello.features.includes('applicationsSettings') && on.hello.commands.includes('setApplicationProse'));
+  const rows = on.hello.state.applications;
+  assert.deepEqual(rows.find((r) => r.key === 'claude'), { key: 'claude', name: 'Claude', builtin: true, inFile: false, match: [], groups: [], suggestions: true, prose: 'follow', running: true });
+  assert.deepEqual([rows.at(-1).key, rows.at(-1).prose, rows.at(-1).builtin], ['logs', 'mono', false]);
+  assert.deepEqual([on.ok, on.bad, on.sets], [true, false, [['claude', 'mono']]]);
+  const off = await run({});
+  assert.equal('applications' in off.hello.state, false);
+  assert.deepEqual([off.ok, off.sets], [false, []]);
+});

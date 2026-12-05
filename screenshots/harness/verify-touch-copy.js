@@ -43,9 +43,20 @@ async function geom() {
   const { rows, cols } = await unit((u) => ({ rows: u.terminal.rows, cols: u.terminal.cols }));
   return { box, cellW: box.width / cols, cellH: box.height / rows };
 }
-async function cellPoint(row, col) {
+// The point on the character of cell (row, col) as it is drawn: Smart text is on by default
+// (item 302), so on a prose row the letter is not where the cell grid has it (prose-layer.js
+// cellBox measures the drawn letter); elsewhere, the cell. `at`: how far across it.
+async function cellPoint(row, col, at = 0.5) {
   const { box, cellW, cellH } = await geom();
-  return { x: box.x + (col + 0.5) * cellW, y: box.y + (row + 0.5) * cellH };
+  const d = await unit((u, [y, x]) => {
+    const t = u.terminal, screen = t.element.querySelector('.xterm-screen');
+    const rows = t.element.querySelector('.xterm-rows');
+    if (!rows?.children[y]?.classList.contains('wt-prose-hide')) return null;
+    return u.prose.cellBox(y, x, screen.getBoundingClientRect()) || { missing: true };
+  }, [row, col]);
+  if (d?.missing) throw new Error(`prose row ${row}: no drawn character at col ${col}`);
+  const x = d ? box.x + d.left + at * d.width : box.x + (col + at) * cellW;
+  return { x, y: box.y + (row + 0.5) * cellH, prose: !!d, gridCol: Math.floor((x - box.x) / cellW) };
 }
 const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts });
 async function tapAt(x, y) {
@@ -155,8 +166,10 @@ async function main() {
   // touchmove/touchend — iOS has no such behaviour). A person drags about then.
   await touch('touchStart', [await cellPoint(row, col + 1)].map((p) => ({ x: p.x, y: p.y })));
   await sleep(480);
-  const to = await cellPoint(row, end);
+  const to = await cellPoint(row, end, 0.75);   // the right half takes the character
   const from = await cellPoint(row, col + 1);
+  check('the dragged row is drawn as prose and its letters are off the grid (else the drag checks are blind)',
+    from.prose && to.prose && (from.gridCol !== col + 1 || to.gridCol !== end), JSON.stringify({ col, end, from, to }));
   for (let i = 1; i <= 10; i++) { await touch('touchMove', [{ x: from.x + (to.x - from.x) * i / 10, y: from.y }]); await sleep(40); }
   await sleep(200);
   const midCopy = await inCopy();

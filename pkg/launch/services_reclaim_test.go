@@ -69,7 +69,7 @@ type reclaimListen struct {
 	addrs []string
 }
 
-func (r *reclaimListen) listen(network, addr string) (net.Listener, error) {
+func (r *reclaimListen) listen(_ Grant, network, addr string) (net.Listener, error) {
 	l, err := net.Listen(network, addr)
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -83,7 +83,9 @@ func (r *reclaimListen) listen(network, addr string) (net.Listener, error) {
 }
 
 // frontListen is the supervisor's frontListen over the same.
-func (r *reclaimListen) frontListen(addr string) (net.Listener, error) { return r.listen("tcp", addr) }
+func (r *reclaimListen) frontListen(g Grant, addr string) (net.Listener, error) {
+	return r.listen(g, "tcp", addr)
+}
 
 func (r *reclaimListen) calls() []string {
 	r.mu.Lock()
@@ -146,7 +148,7 @@ func newRung1Rig(t *testing.T, svcs []Service, h http.HandlerFunc) *rung1Rig {
 	g := &rung1Rig{t: t, r: newRemoteSvc(t, h), svcs: &svcs, fl: &reclaimListen{}, sl: &reclaimListen{}, out: &syncBuf{}}
 	g.m = newMgr(t, g.r, g.svcs)
 	g.m.listen = g.sl.listen
-	l, err := g.fl.listen("tcp", "127.0.0.1:0")
+	l, err := g.fl.listen(TestingGrant(t), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}

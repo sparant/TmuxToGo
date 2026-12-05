@@ -54,17 +54,22 @@ async function part(engine) {
   await page.evaluate(() => { const m = window.splitManager; const w = m.focusedUnit.layout.windows.find((x) => x.name === 'tap'); m.goToWindow(w.id, 'dev'); });
   await sleep(2000);
 
-  // Pixel centre of "bravo" (cols 6..10) on the row that holds it.
+  // The centre of the "a" of "bravo" (col 8) on the row that holds it, as it is drawn at the time
+  // of the tap: Smart text is on by default (item 302), so on a prose row the letter is not where
+  // the cell grid has it (prose-layer.js cellBox measures the drawn letter).
   const where = T('capture-pane', '-p', '-t', WIN).split('\n').findIndex((l) => l.includes('alpha bravo'));
-  const pt = await page.evaluate((row) => {
+  const point = (col = 8) => page.evaluate(([row, col]) => {
     const u = window.splitManager.focusedUnit, t = u.terminal;
-    const b = u._xtermScreen().getBoundingClientRect();
-    return { x: b.left + ((8 + 0.5) / t.cols) * b.width, y: b.top + ((row + 0.5) / t.rows) * b.height };
-  }, where);
+    const screen = u._xtermScreen(), b = screen.getBoundingClientRect();
+    const prose = !!t.element.querySelector('.xterm-rows')?.children[row]?.classList.contains('wt-prose-hide');
+    const d = prose ? u.prose.cellBox(row, col, b) : null;
+    return { x: d ? b.left + d.left + d.width / 2 : b.left + ((col + 0.5) / t.cols) * b.width, y: b.top + ((row + 0.5) / t.rows) * b.height, prose };
+  }, [where, col]);
+  const tapWord = async () => tap(await point());
   const inCopyPage = () => page.evaluate(() => window.splitManager.focusedUnit.inCopyMode);
 
   // ---- 4 first: normal mode, nothing changes -------------------------------------------
-  await tap(pt); await sleep(900);
+  await tapWord(); await sleep(900);
   let s = state();
   check(`${L}: normal mode tap enters no mode, selects nothing`, s[0] === '0' && s[1] === '', s.join('|'));
 
@@ -72,7 +77,7 @@ async function part(engine) {
   T('copy-mode', '-t', WIN);
   await sleep(1500);
   check(`${L}: page knows copy mode`, await inCopyPage());
-  await tap(pt); await sleep(1200);
+  await tapWord(); await sleep(1200);
   s = state();
   check(`${L}: copy-mode tap keeps copy mode and makes a tmux selection`, s[0] === '1' && s[1] === '1', s.join('|'));
   T('send-keys', '-X', '-t', WIN, 'copy-selection');
@@ -80,10 +85,10 @@ async function part(engine) {
   check(`${L}: the selection is exactly the word`, buf === 'bravo', JSON.stringify(buf));
 
   // ---- 2. selection up: tap only dismisses ---------------------------------------------
-  await tap(pt); await sleep(1200);
+  await tapWord(); await sleep(1200);
   s = state();
   check(`${L}: tap selected again`, s[0] === '1' && s[1] === '1', s.join('|'));
-  await tap(pt); await sleep(1200);
+  await tapWord(); await sleep(1200);
   s = state();
   check(`${L}: tap with a selection clears it, copy mode stays`, s[0] === '1' && s[1] === '0', s.join('|'));
   check(`${L}: page still in copy mode`, await inCopyPage());
@@ -92,7 +97,11 @@ async function part(engine) {
   await page.evaluate((row) => window.splitManager.focusedUnit.terminal.select(0, row, 5), where);
   await sleep(300);
   check(`${L}: page selection made`, await page.evaluate(() => window.splitManager.focusedUnit.terminal.hasSelection()));
-  await tap(pt); await sleep(1200);
+  // Well clear of the selection's drag handles (44 px targets): drawn letters are narrower than
+  // cells, so "bravo" is within a finger of the handle at the end of "alpha". Tap "charlie".
+  const far = await point(15);
+  check(`${L}: the tap is not on a selection handle`, await page.evaluate((p) => !document.elementFromPoint(p.x, p.y)?.closest('.wt-sel-handle'), far), JSON.stringify(far));
+  await tap(far); await sleep(1200);
   s = state();
   check(`${L}: tap with a page selection only clears it`,
     !(await page.evaluate(() => window.splitManager.focusedUnit.terminal.hasSelection())) && s[0] === '1' && s[1] === '0', s.join('|'));

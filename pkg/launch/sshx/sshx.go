@@ -5,8 +5,10 @@
 // One SSH client is shared by everything the launcher does on the target — the
 // phone's equivalent of the command-line launcher's ControlMaster:
 //
-//   - Run and RunWithStdin are one session each on it, redialling first when
-//     the client has died;
+//   - Run and RunWithStdin are one session each on it. They never dial: with
+//     no connection up they fail (launch.ErrNoConnection) and tell the
+//     attempt's Lost. Only Connect, Start and Prewarm dial, each under a
+//     launch.Grant (the connection ladder's);
 //   - an Attempt (Start) is the supervised remote command on a session of it,
 //     and its Dial opens a direct-tcpip (or, for a Unix-socket path,
 //     direct-streamlocal) channel on the same client. Killing an attempt
@@ -106,6 +108,7 @@ type Transport struct {
 	dialMu sync.Mutex // serialises dials, so concurrent callers share one
 
 	mu       sync.Mutex
+	lost     func(detail string) // the latest AttemptSpec.Lost
 	pinned   ssh.PublicKey
 	cur      *conn
 	stdin    *stdinMux
@@ -273,7 +276,7 @@ func (t *Transport) Abandon() {
 }
 
 // Shutdown closes the shared client. The Transport stays usable: the next
-// command dials again.
+// Connect or Start dials again.
 func (t *Transport) Shutdown(ctx context.Context) {
 	t.mu.Lock()
 	c := t.cur
@@ -330,9 +333,42 @@ func (c *conn) dead() bool {
 	}
 }
 
-// client returns the shared client, dialling it when there is none or it has
+// Connect dials the shared client when there is none or it has died
+// (launch.Transport).
+func (t *Transport) Connect(ctx context.Context, g launch.Grant) error {
+	_, err := t.connect(ctx, g)
+	return err
+}
+
+// current is the shared client that is up now, nil when none is.
+func (t *Transport) current() *conn {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.cur == nil || t.cur.dead() {
+		return nil
+	}
+	return t.cur
+}
+
+// noConnection is a command finding no connection up: the ladder is told, and
+// the command fails.
+func (t *Transport) noConnection(why string) error {
+	t.mu.Lock()
+	lost := t.lost
+	t.mu.Unlock()
+	t.trace("exec", "no connection: %s", why)
+	if lost != nil {
+		lost("ssh: " + why)
+	}
+	return fmt.Errorf("%w (%s)", launch.ErrNoConnection, why)
+}
+
+// connect returns the shared client, dialling it when there is none or it has
 // died.
-func (t *Transport) client(ctx context.Context) (*conn, error) {
+func (t *Transport) connect(ctx context.Context, g launch.Grant) (*conn, error) {
+	if !g.Valid() {
+		return nil, launch.ErrNoGrant
+	}
 	t.dialMu.Lock()
 	defer t.dialMu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -370,8 +406,8 @@ func (t *Transport) client(ctx context.Context) (*conn, error) {
 	c = sp
 	if c == nil {
 		var err error
-		t.trace("ssh", "no spare: dialling")
-		if c, err = t.dial(ctx); err != nil {
+		t.trace("ssh", "no spare: dialling (%s)", g.Why())
+		if c, err = t.dial(ctx, g); err != nil {
 			return nil, err
 		}
 	} else {
@@ -394,6 +430,11 @@ func (t *Transport) client(ctx context.Context) (*conn, error) {
 // with the host key pinned (no question can come up), one at a time, and a
 // spare not taken within spareKeep is closed.
 func (t *Transport) Prewarm(ctx context.Context) {
+	g := launch.GrantFrom(ctx)
+	if !g.Valid() {
+		t.trace("spare", "prewarm skipped: no grant")
+		return
+	}
 	t.mu.Lock()
 	if t.pinned == nil || t.prewarm != nil || (t.spare != nil && !t.spare.dead() && !t.spare.stale()) {
 		why := "a spare is kept already"
@@ -414,7 +455,7 @@ func (t *Transport) Prewarm(ctx context.Context) {
 	t.trace("spare", "prewarm: dialling a spare")
 	go func() {
 		dctx, cancel := context.WithTimeout(ctx, t.cfg.DialTimeout+handshakeTimeout)
-		c, err := t.dial(dctx)
+		c, err := t.dial(dctx, g)
 		cancel()
 		t.mu.Lock()
 		t.prewarm = nil
@@ -482,7 +523,10 @@ func hostKeyAlgorithms(pinned ssh.PublicKey) []string {
 	return []string{pinned.Type()}
 }
 
-func (t *Transport) dial(ctx context.Context) (*conn, error) {
+func (t *Transport) dial(ctx context.Context, g launch.Grant) (*conn, error) {
+	if !g.Valid() {
+		return nil, launch.ErrNoGrant
+	}
 	addr := t.addr()
 	began := time.Now()
 	// The dialer's Control hook runs once per socket it connects, with the address
@@ -652,44 +696,78 @@ func (t *Transport) keepalive(c *conn) {
 	}
 }
 
-// session opens a session on the shared client, redialling once if the client
-// turns out to have died. A session open that hangs (a dead connection the
-// keepalives have not noticed yet) is abandoned when ctx ends, by closing the
-// client.
+// openSession opens a session on c. A session open that hangs (a dead
+// connection the keepalives have not noticed yet) is abandoned when ctx ends,
+// by closing the client.
+func openSession(ctx context.Context, c *conn) (*ssh.Session, error) {
+	type res struct {
+		s   *ssh.Session
+		err error
+	}
+	ch := make(chan res, 1)
+	go func() {
+		s, err := c.c.NewSession()
+		ch <- res{s, err}
+	}()
+	select {
+	case r := <-ch:
+		return r.s, r.err
+	case <-ctx.Done():
+		c.close()
+		if r := <-ch; r.s != nil {
+			_ = r.s.Close()
+		}
+		return nil, ctx.Err()
+	}
+}
+
+// diedUnder says a session open failed because the connection had died; it is
+// closed then, so nothing reuses it.
+func diedUnder(c *conn, err error) bool {
+	if !c.dead() && !errors.Is(err, io.EOF) {
+		return false
+	}
+	c.close()
+	<-c.done
+	return true
+}
+
+// session opens a command's session on the connection that is up. It never
+// dials: with none up, or one that turns out to have died, the command fails
+// and the ladder is told.
 func (t *Transport) session(ctx context.Context) (*conn, *ssh.Session, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	c := t.current()
+	if c == nil {
+		return nil, nil, t.noConnection("none is up")
+	}
+	s, err := openSession(ctx, c)
+	if err == nil {
+		return c, s, nil
+	}
+	if ctx.Err() == nil && diedUnder(c, err) {
+		return nil, nil, t.noConnection("it died: " + err.Error())
+	}
+	return nil, nil, err
+}
+
+// attemptSession is an attempt's session: it connects under the attempt's
+// grant, once more if a kept connection turns out to have died.
+func (t *Transport) attemptSession(ctx context.Context, g launch.Grant) (*conn, *ssh.Session, error) {
 	for try := 0; ; try++ {
-		c, err := t.client(ctx)
+		c, err := t.connect(ctx, g)
 		if err != nil {
 			return nil, nil, err
 		}
-		type res struct {
-			s   *ssh.Session
-			err error
+		s, err := openSession(ctx, c)
+		if err == nil {
+			return c, s, nil
 		}
-		ch := make(chan res, 1)
-		go func() {
-			s, err := c.c.NewSession()
-			ch <- res{s, err}
-		}()
-		var r res
-		select {
-		case r = <-ch:
-		case <-ctx.Done():
-			c.close()
-			if r := <-ch; r.s != nil {
-				_ = r.s.Close()
-			}
-			return nil, nil, ctx.Err()
+		if ctx.Err() != nil || try > 0 || !diedUnder(c, err) {
+			return nil, nil, err
 		}
-		if r.err == nil {
-			return c, r.s, nil
-		}
-		if try == 0 && (c.dead() || errors.Is(r.err, io.EOF)) {
-			c.close()
-			<-c.done
-			continue
-		}
-		return nil, nil, r.err
 	}
 }
 
@@ -810,6 +888,14 @@ type attempt struct {
 // Start begins one attempt: connect (in the background), start spec.Remote on
 // a session with spec.Stdin fed to it, and let Dial reach spec.ForwardTo.
 func (t *Transport) Start(ctx context.Context, spec launch.AttemptSpec) (launch.Attempt, error) {
+	if !spec.Grant.Valid() {
+		return nil, launch.ErrNoGrant
+	}
+	if spec.Lost != nil {
+		t.mu.Lock()
+		t.lost = spec.Lost
+		t.mu.Unlock()
+	}
 	a := &attempt{forwardTo: spec.ForwardTo, ready: make(chan struct{}), ended: make(chan struct{}), t: t,
 		n: t.attempts.Add(1), began: time.Now()}
 	a.ctx, a.cancel = context.WithCancel(ctx)
@@ -834,7 +920,7 @@ func (a *attempt) run(t *Transport, spec launch.AttemptSpec) {
 		}
 	}()
 	if spec.Remote == "" {
-		c, err := t.client(a.ctx)
+		c, err := t.connect(a.ctx, spec.Grant)
 		if err != nil {
 			close(a.ready)
 			a.finish(a.why(err))
@@ -852,7 +938,7 @@ func (a *attempt) run(t *Transport, spec launch.AttemptSpec) {
 		}
 		return
 	}
-	c, s, err := t.session(a.ctx)
+	c, s, err := t.attemptSession(a.ctx, spec.Grant)
 	if err != nil {
 		close(a.ready)
 		a.finish(a.why(err))
