@@ -1110,6 +1110,9 @@ func validServices(payload []byte) (string, error) {
 		// Public (item 106 security): a plain forward any app on the device
 		// can use; absent is private (token-checked).
 		Public bool `json:"public,omitempty"`
+		// FixLinks (item 298): the answer to "Fix links for this service?";
+		// true or false is kept as given, absent is not asked.
+		FixLinks *bool `json:"fixLinks,omitempty"`
 	}
 	if err := json.Unmarshal(payload, &list); err != nil {
 		return "", fmt.Errorf("not a services list: %v", err)

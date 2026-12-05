@@ -107,6 +107,10 @@ type Service struct {
 	// Public opens the service to every app on the device on a plain
 	// 127.0.0.1 forward; absent (false) is private: token-checked.
 	Public bool `json:"public,omitempty"`
+	// FixLinks is the person's answer to "Fix links for this service?" (item
+	// 298, fixlinks.go): true adds the script to a private service's screens;
+	// false is "Not now"; absent, not asked yet. Off unless true.
+	FixLinks *bool `json:"fixLinks,omitempty"`
 }
 
 // ServiceInfo is what /_launcher/services returns for one service.
@@ -129,6 +133,10 @@ type ServiceInfo struct {
 	LocalPort  int  `json:"localPort,omitempty"`
 	RemotePort int  `json:"remotePort"`
 	Mismatch   bool `json:"mismatch,omitempty"`
+	// FixLinks is the stored answer (Service.FixLinks); CanFixLinks says this
+	// launcher can add the script to this service (a private one).
+	FixLinks    *bool `json:"fixLinks,omitempty"`
+	CanFixLinks bool  `json:"canFixLinks,omitempty"`
 }
 
 var serviceName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$`)
@@ -325,6 +333,15 @@ type ServiceManager struct {
 	// loc is each private service's current frame address (path and query
 	// only), by name; see recordLocation.
 	loc map[string]string
+	// loads counts the answers each private service's front gave a frame
+	// navigation, of any kind: a frame that loads while the count stays went
+	// somewhere the launcher never saw. workers names services that registered
+	// a service worker (it may load screens by itself: never counted on).
+	loads   map[string]int
+	workers map[string]bool
+	// pageOrigins are webtmux's page's own origins, which the fix-links script
+	// reports to.
+	pageOrigins []string
 }
 
 type frameInfo struct {
@@ -352,7 +369,8 @@ func NewServiceManager(ctx context.Context,
 	read func(context.Context) ([]Service, error),
 	run func(context.Context, string) (string, error), exclude ...int) *ServiceManager {
 	m := &ServiceManager{ctx: ctx, dial: dial, read: read, run: run, exclude: exclude,
-		fwd: map[string]*serviceForward{}, frames: map[string]frameInfo{}, loc: map[string]string{}, listen: net.Listen}
+		fwd: map[string]*serviceForward{}, frames: map[string]frameInfo{}, loc: map[string]string{}, listen: net.Listen,
+		loads: map[string]int{}, workers: map[string]bool{}}
 	if _, err := rand.Read(m.secret[:]); err != nil {
 		panic("services: no randomness: " + err.Error())
 	}
@@ -400,7 +418,7 @@ func (m *ServiceManager) Sync(want []Service) {
 			}
 			f.close() // a new port or a public/private flip
 			delete(m.fwd, s.Name)
-			delete(m.loc, s.Name)
+			m.forget(s.Name)
 		}
 		// A listener that cannot be made is reported as not alive: List shows
 		// the service without a url.
@@ -410,9 +428,16 @@ func (m *ServiceManager) Sync(want []Service) {
 		if !keep[name] {
 			f.close()
 			delete(m.fwd, name)
-			delete(m.loc, name)
+			m.forget(name)
 		}
 	}
+}
+
+// forget drops what was recorded of name's screens; called with m.mu held.
+func (m *ServiceManager) forget(name string) {
+	delete(m.loc, name)
+	delete(m.loads, name)
+	delete(m.workers, name)
 }
 
 // listenService makes s's listener and starts serving it: at addr when given
@@ -618,7 +643,8 @@ func (m *ServiceManager) List(ctx context.Context) ([]ServiceInfo, error) {
 	m.Sync(want)
 	out := make([]ServiceInfo, 0, len(want))
 	for _, s := range want {
-		info := ServiceInfo{Name: s.Name, Port: s.Port, Path: s.Path, Public: s.Public, RemotePort: s.Port}
+		info := ServiceInfo{Name: s.Name, Port: s.Port, Path: s.Path, Public: s.Public, RemotePort: s.Port,
+			FixLinks: s.FixLinks, CanFixLinks: !s.Public}
 		if addr := m.Addr(s.Name); addr != "" {
 			if _, p, err := net.SplitHostPort(addr); err == nil {
 				info.LocalPort, _ = strconv.Atoi(p)
@@ -724,12 +750,16 @@ func (m *ServiceManager) Handler() http.Handler {
 		m.mu.Lock()
 		_, known := m.fwd[name]
 		p := m.loc[name]
+		n := m.loads[name]
+		if m.workers[name] {
+			n = 0
+		}
 		m.mu.Unlock()
 		if !known {
 			http.Error(w, "no such service", http.StatusNotFound)
 			return
 		}
-		writeJSON(w, map[string]string{"name": name, "path": p})
+		writeJSON(w, map[string]any{"name": name, "path": p, "loads": n})
 	})
 	mux.HandleFunc(detectPath, func(w http.ResponseWriter, r *http.Request) {
 		ports, err := m.Detect(r.Context())
@@ -793,6 +823,7 @@ func (s *supervisor) startServices(ctx context.Context) (stop func()) {
 			s.runner.Event(ladder.Event{Kind: ladder.EventDropped, Rung: 1, Detail: "service " + name + ": accept loop ended"})
 		}
 	}
+	m.pageOrigins = []string{fmt.Sprintf("http://127.0.0.1:%d", s.local), fmt.Sprintf("http://localhost:%d", s.local)}
 	s.services = m
 	s.frontHandler = m.Handler()
 	return m.Close
@@ -852,6 +883,9 @@ func (m *ServiceManager) privateHandler(f *serviceForward) http.Handler {
 			pr.Out.URL.Scheme, pr.Out.URL.Host = "http", target
 			pr.Out.Host = pr.In.Host // as a byte forward would: the service sees its own origin
 			stripServiceCookies(pr.Out.Header, strip)
+			if m.fixOn(f) && isScreenRequest(pr.In) {
+				askPlain(pr.Out.Header)
+			}
 		},
 		ModifyResponse: func(resp *http.Response) error {
 			if resp.Request != nil && isFrameNavigation(resp.Request, resp) {
@@ -862,12 +896,26 @@ func (m *ServiceManager) privateHandler(f *serviceForward) http.Handler {
 					resp.Header.Set("Location", nl)
 				}
 			}
+			if resp.Request != nil && resp.Request.Header.Get("Sec-Fetch-Dest") == "iframe" {
+				m.countLoad(f.svc.Name)
+				// Back and forward inside the frame ask again, so the launcher
+				// sees them.
+				if isFrameNavigation(resp.Request, resp) {
+					resp.Header.Set("Cache-Control", "no-store")
+				}
+			}
+			if m.fixOn(f) {
+				return addFixScript(resp)
+			}
 			return nil
 		},
 		Transport:     m.proxy,
 		FlushInterval: -1, // event streams pass as they come
 		ErrorLog:      log.New(io.Discard, "", 0),
-		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) {
+		ErrorHandler: func(w http.ResponseWriter, r *http.Request, _ error) {
+			if r.Header.Get("Sec-Fetch-Dest") == "iframe" {
+				m.countLoad(f.svc.Name)
+			}
 			http.Error(w, "The service is not answering through the connection.", http.StatusBadGateway)
 		},
 	}
@@ -881,6 +929,15 @@ func (m *ServiceManager) privateHandler(f *serviceForward) http.Handler {
 			w.Header().Set("Cache-Control", "no-store")
 			http.Error(w, "This service is private: open it from the Services list.", http.StatusForbidden)
 			return
+		}
+		if r.URL.Path == fixLinksPath {
+			m.serveFixScript(w, f)
+			return
+		}
+		if r.Header.Get("Service-Worker") == "script" {
+			m.mu.Lock()
+			m.workers[f.svc.Name] = true
+			m.mu.Unlock()
 		}
 		rp.ServeHTTP(w, r)
 	})
@@ -922,6 +979,14 @@ func (m *ServiceManager) mapLocation(loc string) (string, bool) {
 	}
 	u.Host = net.JoinHostPort(u.Hostname(), strconv.Itoa(local))
 	return u.String(), true
+}
+
+func (m *ServiceManager) countLoad(name string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.fwd[name] != nil {
+		m.loads[name]++
+	}
 }
 
 // isFrameNavigation reports whether req (as sent to the service) was a
