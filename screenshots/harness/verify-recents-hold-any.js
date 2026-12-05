@@ -105,7 +105,17 @@ async function until(fn, ms = 2500) {
     await sleep(800);
     let s = await state(page, SVC);
     check('setup: the service tab is in the strip', s.idx >= 0 && s.ids.length >= 4, JSON.stringify(s));
-    const center = async (id) => { const t = (await state(page, id)).tab; return t ? { x: t.x, y: t.y } : null; };
+    const center = async (id) => {
+      await page.evaluate((id) => {
+        const tb = window.splitManager.toolbar, rr = tb.shadowRoot, sc = rr.querySelector('.tabs');
+        const i = tb.recent.findIndex((w) => w.id === id);
+        const el = i >= 0 ? rr.querySelectorAll('.tabs .rtab:not(.spare) .tab')[i] : null;
+        if (!el || !sc) return;
+        const box = sc.getBoundingClientRect(), r = el.getBoundingClientRect();
+        if (r.left < box.left + 70 || r.right > box.right - 70) sc.scrollLeft += (r.left - box.left) - 80;
+      }, id);
+      await sleep(150);
+       const t = (await state(page, id)).tab; return t ? { x: t.x, y: t.y } : null; };
     const hold = async (id, ms = 700) => { const p = await center(id); if (!p) return; await touch(cdp, 'touchStart', p); await sleep(ms); await touch(cdp, 'touchEnd'); };
 
     // 1. hold arms it and keeps it armed
@@ -121,7 +131,7 @@ async function until(fn, ms = 2500) {
       const from = { x: s.grip.x, y: s.grip.y };
       const first = (await state(page, s.ids[0])).tab;
       await touch(cdp, 'touchStart', from);
-      const to = { x: first ? first.x - 10 : 20, y: from.y };
+      const to = { x: Math.max(30, first ? first.x - 10 : 30), y: from.y };
       for (let i = 1; i <= 16; i++) { await touch(cdp, 'touchMove', { x: from.x + ((to.x - from.x) * i) / 16, y: from.y }); await sleep(20); }
       await sleep(200);
       await touch(cdp, 'touchEnd');
