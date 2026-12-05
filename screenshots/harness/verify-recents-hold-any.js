@@ -112,7 +112,7 @@ async function until(fn, ms = 2500) {
         const el = i >= 0 ? rr.querySelectorAll('.tabs .rtab:not(.spare) .tab')[i] : null;
         if (!el || !sc) return;
         const box = sc.getBoundingClientRect(), r = el.getBoundingClientRect();
-        if (r.left < box.left + 70 || r.right > box.right - 70) sc.scrollLeft += r.right - box.right + 20;
+        if (r.left < box.left + 70 || r.right > box.right - 70) sc.scrollLeft += (r.left + r.width / 2) - (box.left + box.width / 2);
       }, id);
       await sleep(150);
        const t = (await state(page, id)).tab; return t ? { x: t.x, y: t.y } : null; };
