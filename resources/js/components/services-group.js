@@ -12,7 +12,8 @@
 import { html } from 'lit';
 import { instanceItem } from '../view-item.js';
 import { instanceItemId } from '../service-instances.js';
-import { portsDiffer, portDiffersNote } from '../services.js';
+import { portsDiffer, portDiffersNote, canFixLinks, linksFixed, asksToFixLinks, linksFixedNote,
+  fixLinksDialogue } from '../services.js';
 
 export const SERVICES_STYLE = `
   .services-group { margin-top: 10px; }
@@ -22,6 +23,14 @@ export const SERVICES_STYLE = `
     font: inherit; padding: 2px 4px; border-radius: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .services-group .svc-pick:hover { background: var(--wt-c-1d3157, #1d3157); }
   .services-group .svc-mismatch { color: var(--wt-c-888888, #888); font-size: 11px; margin: 0 0 4px 22px; }
+  .services-group .svc-mismatch button, .services-group .svc-fix-set button { font: inherit; font-size: 11px; cursor: pointer; margin-left: 6px; }
+  .services-group .svc-fix { margin: 2px 0 8px; padding: 8px 10px; border: 1px solid var(--wt-c-4a9eff, #4a9eff); border-radius: 6px;
+    font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+  .services-group .svc-fix p { margin: 0 0 6px; }
+  .services-group .svc-fix .svc-fix-title { font-weight: 600; }
+  .services-group .svc-fix .svc-fix-buttons { display: flex; gap: 8px; margin: 0 0 6px; }
+  .services-group .svc-fix .svc-fix-after { color: var(--wt-c-888888, #888); margin: 0; }
+  .services-group .svc-fix-set { grid-column: 1 / -1; font-size: 12px; }
   .services-group .svc-sub { color: var(--wt-c-888888, #888); font-size: 12px; margin: 6px 0 2px; }
   .services-group .svc-inst-row { position: relative; }
   .services-group .svc-inst-row[draggable] { cursor: grab; }
@@ -57,14 +66,15 @@ const setDraft = (host, d) => { host._svcDraft = d; host.requestUpdate(); };
 export function editService(host, name = '', seed = {}) {
   const s = name ? host.services.model.editable().find((x) => x.name === name) : null;
   setDraft(host, { was: name, name: s?.name ?? seed.name ?? '', port: String(s?.port ?? seed.port ?? ''), path: s?.path ?? seed.path ?? '',
-    public: s?.public === true, err: '' });
+    public: s?.public === true, fixLinks: s?.fixLinks, err: '' });
 }
 
 // Save the draft. False (with the reason in the form) when the entry is bad.
 export function saveService(host) {
   const d = draftOf(host);
   if (!d) return false;
-  const svc = { name: d.name.trim(), port: Number(d.port), path: d.path.trim(), public: d.public === true };
+  const svc = { name: d.name.trim(), port: Number(d.port), path: d.path.trim(), public: d.public === true,
+    ...(typeof d.fixLinks === 'boolean' ? { fixLinks: d.fixLinks } : {}) };
   const m = host.services.model;
   try {
     const ok = d.was ? m.edit(d.was, svc) : m.add(svc);
@@ -96,6 +106,59 @@ export function removeServiceRow(host, name, anchor = null) {
     return false;
   }
   return doit();
+}
+
+// ---- Fix links (item 298) -------------------------------------------------------------
+
+// Show the dialogue for service `name` (the row's or the settings' "Fix links").
+export function askFixLinks(host, name) {
+  host._svcFix = name;
+  setDraft(host, null);
+}
+
+// The person's answer, stored with the service. False when it could not be sent.
+export function answerFixLinks(host, name, on) {
+  let ok = false;
+  try { ok = host.services.model.setFixLinks(name, on); } catch (e) { ok = false; }
+  if (!ok) return false;
+  host._svcFix = '';
+  setDraft(host, null);
+  host.services.refreshSoon();
+  return true;
+}
+
+// Under a service's row: its port status, and the dialogue while it is asking.
+function fixRows(host, s, ro) {
+  const fixed = linksFixed(s);
+  const asking = !ro && canFixLinks(s) && !fixed && (asksToFixLinks(s) || host._svcFix === s.name) && portsDiffer(s);
+  const note = portsDiffer(s) ? (linksFixedNote(s) || portDiffersNote(s)) : '';
+  const offer = !ro && !asking && !fixed && portsDiffer(s) && canFixLinks(s);
+  const dlg = asking ? fixLinksDialogue(s.name, s.remotePort || s.port, s.localPort) : null;
+  return html`
+    ${note ? html`<div class="svc-mismatch" data-service=${s.name}>${note}${offer ? html`<button class="svc-fix-on" type="button"
+      @click=${() => askFixLinks(host, s.name)}>Fix links</button>` : ''}</div>` : ''}
+    ${dlg ? html`<div class="svc-fix" role="group" aria-label=${dlg.title} data-service=${s.name}>
+      <p class="svc-fix-title">${dlg.title}</p>
+      ${dlg.body.map((t) => html`<p>${t}</p>`)}
+      <div class="svc-fix-buttons">
+        <button class="svc-fix-yes session-tab" type="button" @click=${() => answerFixLinks(host, s.name, true)}>${dlg.yes}</button>
+        <button class="svc-fix-no session-tab" type="button" @click=${() => answerFixLinks(host, s.name, false)}>${dlg.no}</button>
+      </div>
+      <p class="svc-fix-after">${dlg.after}</p>
+    </div>` : ''}`;
+}
+
+// In a service's settings: the stored answer, changeable any time.
+function fixSetting(host, d) {
+  const s = d.was ? host.services.model.byName(d.was) : null;
+  if (!s || d.public || !canFixLinks(s)) return '';
+  if (linksFixed(s)) {
+    return html`<div class="svc-fix-set">${linksFixedNote(s) || 'Links fixed'}<button class="svc-fix-off" type="button"
+      @click=${() => answerFixLinks(host, s.name, false)}>Turn off</button></div>`;
+  }
+  if (!portsDiffer(s)) return '';
+  return html`<div class="svc-fix-set">${portDiffersNote(s)}<button class="svc-fix-on" type="button"
+    @click=${() => askFixLinks(host, s.name)}>Fix links</button></div>`;
 }
 
 // ---- the instance rows ---------------------------------------------------------------
@@ -169,6 +232,7 @@ function form(host, d) {
           @change=${() => { d.public = true; host.requestUpdate(); }}> Public
           <span class="svc-why">Other apps on this device can reach it at 127.0.0.1:${publicPortHint(host, d)}.</span></label>
       </fieldset>
+      ${fixSetting(host, d)}
       ${d.err ? html`<span class="svc-err">${d.err}</span>` : ''}
       <div class="svc-buttons">
         <button class="svc-save" type="button" @click=${() => saveService(host)}>Save</button>
@@ -264,7 +328,7 @@ export function renderServicesGroup(host) {
             <button class="svc-act svc-remove" type="button" aria-label=${`Remove ${s.name}`} title="Remove (stops forwarding it; the service keeps running)"
               @click=${(e) => removeServiceRow(host, s.name, e.currentTarget)}>×</button>`}
         </div>
-        ${portsDiffer(s) ? html`<div class="svc-mismatch" data-service=${s.name}>${portDiffersNote(s)}</div>` : ''}
+        ${fixRows(host, s, ro)}
         ${d && d.was === s.name ? form(host, d) : ''}`)}
       ${ro ? '' : html`
         ${d && !d.was ? form(host, d) : ''}

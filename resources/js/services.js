@@ -69,6 +69,30 @@ export const openAddress = (s) => (s && (s.open || s.url)) || '';
 export const portsDiffer = (s) => !!s && s.mismatch === true && Number.isInteger(s.remotePort || s.port);
 export const portDiffersNote = (s) => (portsDiffer(s) ? `Port differs: links to ${s.remotePort || s.port} won't open` : '');
 
+// Item 298 step 2: Fix links. A private service on another port here may get the launcher's
+// script (pkg/launch/fixlinks.js); the person's answer is stored with the service
+// (`fixLinks`: true on, false "Not now", absent not asked). canFixLinks: the launcher can.
+export const canFixLinks = (s) => !!s && s.canFixLinks === true && s.public !== true;
+export const linksFixed = (s) => canFixLinks(s) && s.fixLinks === true;
+// Asked on its own: a mismatch not answered yet.
+export const asksToFixLinks = (s) => canFixLinks(s) && portsDiffer(s) && typeof s.fixLinks !== 'boolean';
+export const linksFixedNote = (s) => (linksFixed(s) && portsDiffer(s) ? `Links fixed (${s.remotePort || s.port} → ${s.localPort})` : '');
+
+// The agreed dialogue, word for word (item 298).
+export function fixLinksDialogue(name, remote, local) {
+  return {
+    title: `${name} is on a different port here.`,
+    body: [
+      `On the remote machine ${name} uses port ${remote}. Here it's on ${local}, because ${remote} is already in use on this computer. Links inside ${name} that name port ${remote} won't open.`,
+      'Fix links for this service?',
+      `Each time a ${name} screen loads, webtmux adds a small script to it. It runs only inside ${name}. It does three things: turns links to port ${remote} into links to ${local}, so they open here; opens links to other websites in your normal browser instead of here; keeps the address bar and back/forward up to date when ${name} changes screens without reloading. It doesn't read what you type or the content you're viewing, and it doesn't send anything anywhere except to this webtmux. ${name} itself isn't changed: the script is added on the way to this screen and removed when you turn this off. Some services refuse added scripts; if ${name} does, it simply works as it does now.`,
+    ],
+    yes: 'Fix links',
+    no: 'Not now',
+    after: `You can change this anytime in ${name}'s settings.`,
+  };
+}
+
 const validInfo = (s) => s && typeof s.name === 'string' && s.name && typeof s.url === 'string';
 
 // The items a service list contributes to Recents, Pinned, Exposé, Last Used and
@@ -81,6 +105,7 @@ export function serviceItems(services) {
     mismatch: s.mismatch === true, localPort: Number.isInteger(s.localPort) ? s.localPort : 0,
     remotePort: Number.isInteger(s.remotePort) ? s.remotePort : s.port,
     public: s.public === true, publicPort: Number.isInteger(s.publicPort) ? s.publicPort : 0,
+    canFixLinks: s.canFixLinks === true, ...(typeof s.fixLinks === 'boolean' ? { fixLinks: s.fixLinks } : {}),
   }));
 }
 
@@ -108,6 +133,7 @@ export function editPayload(list) {
     if (path) e.path = path.startsWith('/') ? path : `/${path}`;
     // Public opens the service to every app on the device; absent is private.
     if (s.public === true) e.public = true;
+    if (typeof s.fixLinks === 'boolean') e.fixLinks = s.fixLinks;
     return e;
   });
   return JSON.stringify(out);
@@ -175,8 +201,11 @@ export class ServicesModel {
   byName(name) { return this.services.find((s) => s.name === name) || null; }
   items() { return this.launcher ? serviceItems(this.services) : []; }
 
-  // The editable list: what @wt_services holds ({name, port, path, public}).
-  editable() { return this.services.map((s) => ({ name: s.name, port: s.port, path: s.path || '', public: s.public === true })); }
+  // The editable list: what @wt_services holds ({name, port, path, public, fixLinks}).
+  editable() {
+    return this.services.map((s) => ({ name: s.name, port: s.port, path: s.path || '', public: s.public === true,
+      ...(typeof s.fixLinks === 'boolean' ? { fixLinks: s.fixLinks } : {}) }));
+  }
 
   // Write a whole list (TmuxSetServices). Throws on a bad entry (editPayload) before
   // anything is sent; false when no connection could send it.
@@ -187,6 +216,8 @@ export class ServicesModel {
   }
   add(svc) { return this.write(addService(this.editable(), svc)); }
   edit(name, svc) { return this.write(editService(this.editable(), name, svc)); }
+  // The answer to "Fix links for this service?", stored with the service.
+  setFixLinks(name, on) { return this.write(this.editable().map((s) => (s.name === name ? { ...s, fixLinks: on === true } : s))); }
   remove(name) { return this.write(removeService(this.editable(), name)); }
 
   async detect() {

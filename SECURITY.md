@@ -144,6 +144,38 @@ forward would hand them to every app on the phone.
   (`pkg/launch/listeners_lint_test.go`). A public forward opens its SSH
   channel on a connection's first byte, or after 250 ms of silence for a
   protocol where the server speaks first, so the rung's check opens none.
+- **Fix links** (`"fixLinks": true`, per service; off by default, offered
+  only when the service's port here differs from its port on the remote). Only
+  then, a private service's front end adds one tag,
+  `<script src="/__webtmux/fix-links.js">`, to the service's HTML screens
+  (document requests, not a script's own fetches) and serves that script
+  (`pkg/launch/fixlinks.js`) from the service's own origin, behind the same
+  cookie. To add it, the front asks the service for those screens
+  uncompressed and unconditionally (it decompresses gzip or deflate if sent
+  anyway; another encoding passes untouched), and marks a changed copy
+  `no-store`. The service's Content-Security-Policy is never changed: when a
+  header or a head `<meta>` policy would refuse the script, nothing is added.
+  The script runs with the service page's own rights, so it could read what
+  that page can; it reads no input or content and makes no request. It
+  rewrites a clicked link naming a configured service's remote port to the
+  local one, opens links to other hosts in a new tab (`noopener`), and posts
+  the screen's path to the webtmux page that frames it. Its configuration is
+  the configured services' port numbers and webtmux's own two origins: no
+  launch token, ticket or cookie. So a service with Fix links on learns the
+  other services' port numbers. The script posts only to webtmux's origins;
+  the page accepts a message only from that frame's window, from the
+  service's origin, with Fix links on, and only with a plain path. One message
+  asks webtmux to show another configured service at a path (a link between
+  services, which needs that service's sign-in, kept by webtmux): the page
+  acts on it only for the shown frame and, where the browser reports it, only
+  during a user's click. A service could use it to make a signed-in `GET` on
+  another of your services, which its page can already do on `127.0.0.1` once
+  that service has been opened.
+- **Frame navigations** are counted per private service (a number, in the
+  location answer), so the page can say "This link left the service" when a
+  frame loaded something the launcher never saw. HTML screens loaded in the
+  frame are marked `no-store`, with or without Fix links, so going back asks
+  again.
 - **Public services** (`"public": true`, chosen per service in the Services
   form: "Other apps on this device can reach it at 127.0.0.1:<port>"): a
   plain forward on a stable `127.0.0.1` port (the remote port when it is free
