@@ -30,6 +30,7 @@
 import { clientStore } from './client-store.js';
 import { copyText } from './clipboard.js';
 import { CopyBuffers, isSlotName, isPinName, pinName, slotName } from './copy-buffers.js';
+import { copyNotices } from './copy-notice.js';
 import { writeAuthority } from './write-guard.js';
 
 // Mirrors pkg/tmux/buffers.go: the biggest clip written into tmux (one argv
@@ -282,6 +283,9 @@ class CopyBufferStore {
     const before = this.ring.focused;
     const entry = this.ring.copy(text);
     if (!entry) return null;
+    // Remembered so the same copy arriving again from the terminal (tmux echoing
+    // it, a second split region) is not announced as news: see copy-notice.js.
+    copyNotices.copied(entry.text);
     this._toClipboard(entry.text, 'copy');
     // A re-copy of what is already focused made no new entry: nothing to store.
     if (entry !== before) this._shareSlot(entry);

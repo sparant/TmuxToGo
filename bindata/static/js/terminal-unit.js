@@ -20,6 +20,7 @@ import { CopyModeArbiter, layoutModeWins } from './copy-mode.js';
 // whole point of it (see copy-buffers.js).
 import { copyBuffers } from './copy-buffer-store.js';
 import { Osc52Stream } from './osc52.js';
+import { copyNotices } from './copy-notice.js';
 import { stateStore } from './state-store.js';
 import { viewProfile } from './view-profile.js';
 import { lookOptions } from './term-theme.js';
@@ -3760,9 +3761,17 @@ export class TerminalUnit {
   // When the same copy reaches the ring twice (⌘C over an xterm selection, then
   // tmux's own OSC 52 moments later), the ring's duplicate guard collapses it to
   // one entry.
+  //
+  // Either way nothing on screen says a copy happened, so the toolbar says
+  // "Clipboard copy: …" for a few seconds — unless it is a copy this page made
+  // itself a moment ago coming back (copy-notice.js has the one rule).
   handleOSC52(data) {
     const { text, copies } = this._osc52.feed(data);
-    for (const copied of copies) copyBuffers.copy(copied);
+    for (const copied of copies) {
+      const notice = copyNotices.forTerminal(copied);
+      copyBuffers.copy(copied);
+      if (notice && this.onNotice) this.onNotice(notice);
+    }
     return text;
   }
 }

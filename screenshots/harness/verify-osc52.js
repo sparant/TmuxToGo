@@ -10,7 +10,8 @@
 // and nothing on screen says why.
 //
 //   1. attaching turns forwarding on, and remembers what it found.
-//   2. a program's OSC 52 reaches the copy ring AND the browser's system clipboard.
+//   2. a program's OSC 52 reaches the copy ring AND the browser's system clipboard,
+//      and the toolbar says "Clipboard copy: …" for a few seconds, then clears.
 //   3. a sequence split across websocket frames still copies exactly once — and
 //      does not leave its own bytes painted in the terminal.
 //   4. the link menu's row reports the state and switches it off, which really does
@@ -47,6 +48,8 @@ const toolbar = el('webtmux-toolbar');
 const rows = () => copyPanel((n, rr) => [...rr.querySelectorAll('.clipboard .ring-list .btext:not(.bempty)')].map((e) => e.textContent.slice(e.querySelector('.bnum')?.textContent.length || 0).trim()));
 const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
 const setClipboardOption = () => tmux('show-options', '-g', '-q', '-v', 'set-clipboard');
+// The toolbar's transient notice line, as drawn ('' when none is showing).
+const noticeShown = () => toolbar((n, rr) => rr.querySelector('.notice')?.textContent.trim() || '');
 
 // What the BROWSER's terminal is showing. tmux's own screen is the wrong place to
 // look: tmux consumes the OSC 52 and forwards it, so it was never in tmux's buffer
@@ -143,6 +146,15 @@ async function main() {
     JSON.stringify(got));
   check('…and on the system clipboard of the machine running the browser',
     (await clipboard()) === url);
+  const said = await noticeShown();
+  check('…and the toolbar says a copy happened, quoting it',
+    said.startsWith('Clipboard copy: https://claude.ai/oauth/authorize?code=kkk'), said.slice(0, 80));
+  check('…cut short rather than quoting all of it', said.endsWith('…') && said.length < 120,
+    `${said.length} chars`);
+  // SplitManager.showNotice clears the line 6 s after it was set.
+  await sleep(6500);
+  check('…and the notice goes away by itself', (await noticeShown()) === '',
+    JSON.stringify(await noticeShown()));
 
   // ---- 3. a sequence torn across frames ---------------------------------------
   const split = 'SPLIT-' + 'q'.repeat(400) + '-END';
@@ -162,6 +174,8 @@ async function main() {
     !screen.includes(b64(split).slice(0, 40)),
     JSON.stringify(screen.split('\n').filter(Boolean).slice(-2)));
   check('…and it is what the clipboard holds', (await clipboard()) === split);
+  check('…and it is announced', (await noticeShown()).startsWith('Clipboard copy: SPLIT-qqq'),
+    (await noticeShown()).slice(0, 60));
 
   // ---- 4. the link menu row ---------------------------------------------------
   await toolbar((n, rr) => rr.querySelector('.spin').click());
@@ -195,6 +209,8 @@ async function main() {
   await sleep(1800);
   check('with it off, a program\'s copy no longer reaches the browser',
     !(await rows()).includes(dropped) && (await clipboard()) !== dropped);
+  check('…and nothing announces a copy that never arrived',
+    !(await noticeShown()).includes('SHOULD-NOT-ARRIVE'), JSON.stringify(await noticeShown()));
 
   // ---- 5. the choice survives the next attach ---------------------------------
   await page.reload({ waitUntil: 'domcontentloaded' });
