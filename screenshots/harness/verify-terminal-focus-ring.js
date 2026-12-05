@@ -102,7 +102,12 @@ async function main() {
   await focusSidebar();
   await sleep(300);
   const cur = await winOf();
-  await row(wid).first().click();
+  const diag = await page.evaluate((id) => {
+    const sb = window.splitManager.sidebar; const els = [...sb.shadowRoot.querySelectorAll(`.window-tab[data-win="${id}"]`)];
+    return { n: els.length, collapsed: sb.collapsed, rects: els.map((e) => { const r = e.getBoundingClientRect(); return [r.x | 0, r.y | 0, r.width | 0, r.height | 0]; }), all: sb.shadowRoot.querySelectorAll('.window-tab[data-win]').length };
+  }, wid);
+  console.log('FAIL? row diag', JSON.stringify(diag));
+  await row(wid).first().click({ timeout: 8000 });
   await sleep(1200);
   let k = await keysIn(page);
   r = await rings(page);
