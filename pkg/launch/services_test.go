@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"webtmux/pkg/launchauth"
 )
@@ -34,6 +35,20 @@ func TestParseServices(t *testing.T) {
 		if _, err := ParseServices(bad); err == nil {
 			t.Errorf("%s: want an error", bad)
 		}
+	}
+}
+
+// A value that does not parse says what it started with (a launcher log and the page's state.servicesPoll
+// carry the message), cut to 48 bytes at a character boundary.
+func TestParseServicesErrorNamesTheValue(t *testing.T) {
+	_, err := ParseServices("_wt_junk [1]")
+	if err == nil || !strings.Contains(err.Error(), `starts "_wt_junk [1]"`) {
+		t.Fatalf("got %v", err)
+	}
+	long := strings.Repeat("é", 100)
+	_, err = ParseServices("x" + long)
+	if err == nil || !strings.Contains(err.Error(), `...`) || !utf8.ValidString(err.Error()) || len(err.Error()) > 200 {
+		t.Fatalf("got %q", err)
 	}
 }
 

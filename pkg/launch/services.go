@@ -71,6 +71,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"webtmux/pkg/launch/ladder"
 	"webtmux/pkg/launchauth"
@@ -134,6 +135,17 @@ var serviceName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$`)
 
 // ParseServices reads the option's value. Empty is no services. An invalid
 // entry is an error, so a bad write is noticed rather than half applied.
+// firstChars is s cut to at most n bytes at a rune boundary, with "..." when it was cut.
+func firstChars(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n] + "..."
+}
+
 func ParseServices(v string) ([]Service, error) {
 	v = strings.TrimSpace(v)
 	if v == "" {
@@ -141,7 +153,9 @@ func ParseServices(v string) ([]Service, error) {
 	}
 	var list []Service
 	if err := json.Unmarshal([]byte(v), &list); err != nil {
-		return nil, fmt.Errorf("services: %v", err)
+		// The value's own first characters, quoted, so a log (and the page's state.servicesPoll) says what
+		// was there instead of only where the parse stopped.
+		return nil, fmt.Errorf("services: %v (the option starts %q)", err, firstChars(v, 48))
 	}
 	if len(list) > maxServices {
 		return nil, fmt.Errorf("services: %d entries (at most %d)", len(list), maxServices)
