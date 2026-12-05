@@ -759,13 +759,13 @@ const ping = (port) => new Promise((resolve) => {
     let r = await ask('ok');
     check('poll: the list arrives', r.launcher && r.n === 1 && r.poll === 'ok', JSON.stringify(r));
     r = await ask('502');
-    check('poll: one failed poll keeps the list and the items', r.launcher && r.n === 1 && r.bridge === 1 && r.poll === '502', JSON.stringify(r));
+    check('poll: one failed poll keeps the list and the items', r.launcher && r.n === 1 && r.bridge === 1 && /^502/.test(r.poll), JSON.stringify(r));
     r = await ask('net');
     check('poll: a network error after a failure is a second in a row and drops it', !r.launcher && r.n === 0, JSON.stringify(r));
     r = await ask('ok');
     check('poll: it comes back with the next answer', r.launcher && r.n === 1, JSON.stringify(r));
     for (const a of ['403', '403', '403']) r = await ask(a);
-    check('poll: a 403 under the host\'s own token never drops it (stale is said, the token stays)', r.launcher && r.n === 1 && r.stale && r.poll === '403', JSON.stringify(r));
+    check('poll: a 403 under the host\'s own token never drops it (stale is said, the token stays)', r.launcher && r.n === 1 && r.stale && /^403/.test(r.poll), JSON.stringify(r));
     r = await ask('ok');
     check('poll: …and an answer clears stale', r.launcher && !r.stale, JSON.stringify(r));
     await ask('404'); r = await ask('404');

@@ -17,14 +17,23 @@ export function withToken(url, token) {
   return token ? `${url}?t=${encodeURIComponent(token)}` : url;
 }
 
+// The first words of a refusal's body ("launcher request refused (sign-in)", the launcher's own error), one
+// token for a log line; '' when there is none to read.
+async function bodyNote(r) {
+  try {
+    const t = typeof r.text === 'function' ? String(await r.text()).trim().replace(/\s+/g, '_').slice(0, 120) : '';
+    return t ? `:${t}` : '';
+  } catch { return ''; }
+}
+
 // queryServices(fetch) -> {launcher:boolean, services:[...], stale?:true, why?:string}. Never throws.
 // `why` names a failed ask for the log and the host bridge: the HTTP status, or `net` for a network error.
 export async function queryServices(fetchFn, url = SERVICES_URL) {
   try {
     const r = await fetchFn(url, { cache: 'no-store' });
     // 403: a launcher answered but refused the token (missing or stale). Not "no launcher".
-    if (r.status === 403) return { launcher: false, services: [], stale: true, why: '403' };
-    if (!r.ok) return { launcher: false, services: [], why: String(r.status) };
+    if (r.status === 403) return { launcher: false, services: [], stale: true, why: `403${await bodyNote(r)}` };
+    if (!r.ok) return { launcher: false, services: [], why: `${r.status}${await bodyNote(r)}` };
     const list = await r.json();
     return { launcher: true, services: Array.isArray(list) ? list.filter(validInfo) : [] };
   } catch {

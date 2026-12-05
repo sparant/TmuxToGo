@@ -204,3 +204,11 @@ test('ServicesModel: a 403 under the host\'s own token never clears the list; un
   assert.equal(page.launcher, false);
   assert.equal(page.stale, true);
 });
+
+test('a refused ask carries the first words of the launcher\'s answer, for the log', async () => {
+  const withText = (status, text) => async () => ({ ok: false, status, text: async () => text });
+  assert.equal((await S.queryServices(withText(502, 'ssh: no session\nafter 12ms'))).why, '502:ssh:_no_session_after_12ms');
+  assert.equal((await S.queryServices(withText(403, 'launcher request refused (sign-in)'))).why, '403:launcher_request_refused_(sign-in)');
+  assert.equal((await S.queryServices(withText(500, ''))).why, '500');
+  assert.equal((await S.queryServices(async () => ({ ok: false, status: 500, text: async () => { throw new Error('x'); } }))).why, '500');
+});
