@@ -537,6 +537,13 @@
        sidebar, a search field, a menu) no view is solid: the focused view of a split keeps the
        same frame dimmed, so the next keys' destination is still visible; a lone view shows none. */
     .region.keys-dim:not(.previewing, .holds-hovered)::before { opacity: 0.45; }
+    /* A keyboard panel holding the keys (the Windows sidebar, Last used; item 296) wears the same
+       frame, drawn by focus-ring.js: an inset outline, so it stays inside the section's own box. */
+    webtmux-sidebar.has-keys,
+    webtmux-last-used.has-keys {
+      outline: 2px solid var(--wt-c-4fd6ff, #4fd6ff);
+      outline-offset: -2px;
+    }
     /* A view the focused control is previewing: the same frame, dashed like a hovered one. */
     #app .region.previewing.keys-dashed::before,
     #app.split-active .region.previewing.keys-dashed::before {

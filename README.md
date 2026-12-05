@@ -100,6 +100,7 @@ A UI replacement for tmux Prefix+W: create, delete, reorder and move windows and
 <img src="screenshots/sidebar-tree.jpg" alt="The sidebar's all-windows view: every session with its windows beneath it, each row carrying its stoplight and how long it has been that way, and each session's own &quot;+&quot; new-window buttons" width="21%">
 
 - Arrow keys or hovering preview a window live in the real terminal; Enter or click commits, Esc puts everything back.
+- The frame (solid cyan) always marks whatever holds the keyboard: the terminal, or the sidebar while you arrow through it (a text field keeps its caret instead). Clicking a row, a recents tab or a service moves the keys, and the frame, to what it shows; Enter after arrowing does the same.
 - Type-ahead search; drag to reorder; drag a window onto a session tab to link it there.
 - Hover × kills a window, or unlinks it if it lives in other sessions too. A slow kill shows a "killing…" progress bar.
 - Double-click renames windows and sessions inline. Pasting a path keeps just the file name (`docs/plan-portable-deps.md` → `plan-portable-deps`).

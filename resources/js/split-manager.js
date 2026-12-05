@@ -87,7 +87,7 @@ import { DEFAULT_SAVE_SCOPE, normalizeScope, isScrollback, fetchingText } from '
 import { FindSession, findMatches, findScopeOf, staleAfterMs, FIND_SCOPE_SCREEN } from './scrollback-find.js';
 import { hostInput, deepActiveElement } from './host-input.js';
 import { pickFocus, pickTarget, PICK_SOURCE } from './pick-focus.js';
-import { ringStates, viewHolding, isControlFocus, applyRing } from './focus-ring.js';
+import { ringStates, viewHolding, isControlFocus, applyRing, panelHolding, panelRings } from './focus-ring.js';
 import { ReaderView } from './reader-view.js';
 import { MarkStore, newMark } from './scrollback-marks.js';
 import { captureName, parseCaptureName, isCaptureName } from './capture-names.js';
@@ -6647,8 +6647,18 @@ export class SplitManager {
   _paintKeys() {
     const views = this._allViews();
     // The phone app delivers keys itself (hostInput): its own scene decides, no ring here.
-    if (hostInput.on) { for (const v of views) applyRing(v.region.classList, 'none'); return; }
+    // Keyboard panels (the Windows sidebar, Last used): same ring while they hold the keys (item 296).
+    const panels = [this.sidebar, this.lastUsedPanel].filter(Boolean);
+    if (hostInput.on) {
+      for (const v of views) applyRing(v.region.classList, 'none');
+      for (const p of panels) applyRing(p.classList, 'none');
+      return;
+    }
     const el = this._keyFocusEl;
+    // A panel's focus is inside its shadow root: the host contains the event target through the composed tree.
+    const inPanel = (p, e) => p.contains(e) || p.shadowRoot?.contains(e);
+    const held = panelHolding(el, panels, inPanel);
+    panelRings({ panels, holding: held }).forEach((st, i) => applyRing(panels[i].classList, st));
     const at = viewHolding(el, views.map((v) => v.region));
     const states = ringStates({
       split: views.length > 1,

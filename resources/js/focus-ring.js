@@ -1,5 +1,7 @@
 // THE view-ring rule (worklist item 293). Every ring decision on a view goes through here:
-//   solid  = the keys go here (document focus is inside the view; a lone view too);
+//   solid  = the keys go here: a terminal (document focus inside the view; a lone view too) or a
+//            keyboard panel (the Windows sidebar, the Last used panel; item 296) -- always in exactly one
+//            place, and never on a text field (it keeps its caret);
 //   dashed = the focused control (sidebar row, recents tab, switcher) is previewing this view;
 //   none otherwise (split only: the focused view keeps a dimmed solid ring while the keys are
 //   elsewhere, so the next keys' destination stays visible). One styling, shared with views:
@@ -38,4 +40,26 @@ export const RING_CLASSES = Object.freeze({ solid: 'has-keys', dim: 'keys-dim', 
 // Put a ringStates() result on a classList: exactly the class for `state`, none of the others.
 export function applyRing(classList, state) {
   for (const [k, c] of Object.entries(RING_CLASSES)) classList.toggle(c, k === state);
+}
+
+// ---- keyboard panels (item 296) ------------------------------------------------------------
+// A panel that takes arrow-key browsing wears the same solid ring while the focus is inside it,
+// except while the focus is a text field (a caret already says where the keys go).
+export function isTextField(el) {
+  if (!el) return false;
+  const t = el.tagName;
+  if (t === 'TEXTAREA') return true;
+  if (t === 'INPUT') return !/^(button|checkbox|radio|submit|reset|range|color|file|image)$/i.test(el.type || 'text');
+  return el.isContentEditable === true;
+}
+
+// The index of the panel holding `el` (-1: none), or -1 for a text field. `contains` injected as above.
+export function panelHolding(el, panels, contains = (p, e) => p.contains(e)) {
+  if (!el || isTextField(el)) return -1;
+  return panels.findIndex((p) => p && contains(p, el));
+}
+
+// 'solid' | 'none' for each panel.
+export function panelRings({ panels, holding }) {
+  return panels.map((_, i) => (i === holding ? 'solid' : 'none'));
 }
