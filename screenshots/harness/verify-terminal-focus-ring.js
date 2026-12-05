@@ -120,9 +120,9 @@ async function main() {
   const shown = await page.evaluate(() => {
     const b = window.splitManager.focusedUnit.terminal.buffer.active; let t = '';
     for (let i = 0; i < b.length; i++) t += (b.getLine(i)?.translateToString(true) || '') + '\n';
-    return t.includes('pk296typed');
+    return t.includes('pk296typed') ? true : JSON.stringify({ ae: (document.activeElement || {}).tagName, tail: t.trim().split('\\n').slice(-3), win: window.splitManager.focusedUnit.activeWindow });
   });
-  check('296: ... and typing goes to the picked window', shown || tmux('capture-pane', '-p', '-t', target).includes('pk296typed'));
+  check('296: ... and typing goes to the picked window' + (shown === true ? '' : ' ' + shown), shown === true || tmux('capture-pane', '-p', '-t', target).includes('pk296typed'));
   await page.keyboard.press('Control+u');
 
   // arrow browsing keeps the sidebar focus; Enter picks and moves it
