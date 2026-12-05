@@ -120,7 +120,8 @@ const J = (v) => String(JSON.stringify(v)).slice(0, 300);
   check('a built-in given the override is stored as an entry', !!(await until(() => entry('claude')?.prose === 'mono' && entry('claude').match.length === 0)), J(doc().applications));
   check('…which does not change another application\'s pane', !!(await drawn()));
 
-  // groups
+  // groups (this save carries the whole layer, so the page must have the built-in's entry first)
+  await until(() => ev(() => window.splitManager.applicationsLayer().applications.some((a) => a.key === 'claude' && a.prose === 'mono')));
   await ev(() => window.splitManager.saveApplications({ applications: window.splitManager.applicationsLayer().applications, groups: [{ id: 'g1', name: 'First' }, { id: 'g2', name: 'Second' }] }));
   await panel().locator('[data-app="naps"]').click();
   await until(() => ev(() => window.splitManager.applications.renderRoot.querySelectorAll('.group[data-group]').length === 2));
