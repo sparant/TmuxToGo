@@ -1722,7 +1722,6 @@ test('proseText: the host flag turns Smart (and marks) on under a native host, o
   b.setProfile({ proseText: true });
   assert.equal(mode.get(), 'smart', 'the flag turns Smart on');
   assert.equal(mode.md(), true, 'with Markdown marks');
-  assert.equal(mode.touch(), true, 'the touch fallbacks apply');
   assert.equal(b.getProfile().proseText, true, 'echoed');
   layerOn = true;
   b.overlayChanged();

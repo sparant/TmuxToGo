@@ -312,14 +312,9 @@ export function isProseProgram({ app = null, command = null } = {}) {
 // `gate: false` (the trial default, prose-mode.js gate()) ignores the alternate screen and
 // the mouse. Copy mode stays prose (a click-drag enters it: the text under the pointer must
 // not move); only its rectangle selection (#{rectangle_toggle}), columns of cells, is monospace.
-// Phone preview (touch, prose-mode.js touch()): the mouse's translation does not cover touch, so
-// copy mode by touch (`touchCopy`: the pane in copy mode on a touch host) is monospace too, and
-// the copy-mode cursor, its selection and the touch handles sit on xterm's cells.
 export const RECT_REASON = 'rectangle selection';
-export const TOUCH_COPY_REASON = 'copy mode (touch)';
-export function screenGate({ rectSelect = false, touchCopy = false, altScreen = false, mouse = false, multiPane = false, app = null, command = null, gate = true } = {}) {
+export function screenGate({ rectSelect = false, altScreen = false, mouse = false, multiPane = false, app = null, command = null, gate = true } = {}) {
   if (rectSelect) return { mono: true, reason: RECT_REASON };
-  if (touchCopy) return { mono: true, reason: TOUCH_COPY_REASON };
   if (multiPane) return { mono: true, reason: 'split tmux panes' };
   if (gate && (altScreen || mouse) && !isProseProgram({ app, command })) {
     return { mono: true, reason: altScreen ? 'full-screen program' : 'program takes the mouse' };

@@ -38,14 +38,18 @@ const finite = (v) => typeof v === 'number' && Number.isFinite(v);
 //   box: the xterm screen's client rect { left, top, width, height }
 //   cols, rows: the terminal's size; cursorX, cursorY: the cursor (cursorY from baseY)
 //   baseY, viewportY: the buffer's live top and the shown top (scrolled back: differ)
-export function cursorCell({ box, cols, rows, cursorX, cursorY, baseY = 0, viewportY = 0, hidden = false } = {}) {
+//   xAt(screenRow, col, side) → px from the box's left or null (optional): the prose layer's
+//   cellToX, where the cell's edges are drawn
+export function cursorCell({ box, cols, rows, cursorX, cursorY, baseY = 0, viewportY = 0, hidden = false, xAt = null } = {}) {
   if (hidden || !box || !(cols > 0) || !(rows > 0) || !finite(cursorX) || !finite(cursorY)) return null;
   if (!(box.width > 0) || !(box.height > 0)) return null;
   const row = (baseY || 0) + cursorY - (viewportY || 0);
   if (row < 0 || row >= rows) return null;
   const col = Math.max(0, Math.min(cols - 1, cursorX));
   const w = box.width / cols, h = box.height / rows;
-  return { x: box.left + col * w, y: box.top + row * h, width: w, height: h };
+  const l = xAt ? xAt(row, col, 'start') : null, r = xAt ? xAt(row, col + 1, 'end') : null;
+  const drawn = finite(l) && finite(r) && r > l;
+  return { x: box.left + (drawn ? l : col * w), y: box.top + row * h, width: drawn ? r - l : w, height: h };
 }
 
 // The target for a cell: { cell, rects, accepting }. rects[0] is the enlarged cell; with

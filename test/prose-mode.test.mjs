@@ -139,7 +139,6 @@ test('phone preview: a native host decides alone (setHost); the desktop is uncha
   const st = fakeStorage({ [PROSE_KEY]: 'smart', [PROSE_MD_KEY]: '0' });
   const desk = createProseMode({ storage: st, search: '', host: () => null });
   assert.equal(desk.hosted(), false);
-  assert.equal(desk.touch(), false);
   assert.equal(desk.get(), 'smart', 'the desktop keeps its stored choice');
   const pm = createProseMode({ storage: st, search: '?prose=1&prose-md=1', host: () => false });
   assert.equal(pm.hosted(), true);

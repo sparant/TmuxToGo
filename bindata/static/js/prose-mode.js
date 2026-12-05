@@ -60,10 +60,9 @@ export function urlMd(search) {
 // native host the app is the single writer. Its profile field `proseText` (host-bridge.js, feature
 // proseText; the app's Settings > Diagnostics > "Prose text (preview)") turns Smart on, with
 // Markdown marks, while it is true; false (or absent) keeps Monospace. Under a host nothing else
-// decides: not the stored choice, not ?prose=, not the chord; set() refuses. `touch()` is true
-// there too: the touch fallbacks apply (prose-layer.js: selected rows monospace, prose-classify.js
-// screenGate touchCopy: copy mode monospace). Before the bridge is installed the page reads the
-// host's init profile, so a hosted page never draws a frame from this browser's stored choice.
+// decides: not the stored choice, not ?prose=, not the chord; set() refuses. Before the bridge is
+// installed the page reads the host's init profile, so a hosted page never draws a frame from this
+// browser's stored choice.
 const hostInit = () => {
   try {
     if (!globalThis.webkit?.messageHandlers?.webtmuxHost) return null;
@@ -91,7 +90,6 @@ export function createProseMode({ storage = local, search, host = hostInit } = {
     overridden() { return override !== null; },
     // Under a native host: the host's flag decides (setHost); the page's own switches do nothing.
     hosted() { return hostProse !== null; },
-    touch() { return hostProse !== null; },
     setHost(on) {
       const next = !!on;
       if (hostProse === next) return false;

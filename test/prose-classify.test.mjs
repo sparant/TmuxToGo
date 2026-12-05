@@ -224,12 +224,6 @@ test('dua sharpenings: the column vote wins over "begins the line"; a repeating 
   assert.ok([0, 2].every((y) => E[y].runs.every((r) => r.kind === 'draw' || r.mono === 'edge')), 'top and bottom edges: no friendly-font run');
 });
 
-test('phone preview: copy mode by touch makes the pane monospace (touchCopy)', async () => {
-  const { screenGate, TOUCH_COPY_REASON } = await import('../resources/js/prose-classify.js');
-  assert.deepEqual(screenGate({ touchCopy: true, gate: false }), { mono: true, reason: TOUCH_COPY_REASON });
-  assert.equal(screenGate({ touchCopy: false, gate: false }).mono, false);
-});
-
 test('columns are made only of runs that stand apart: wrapped prose ending on one column by chance stays left', () => {
   // Claude wraps at a fixed width, so wrapped lines often end on the same column (user, 2026-12-03,
   // fullscreen Claude on the phone: a list item drawn far right). A line's whole text is no column.

@@ -5,7 +5,8 @@
 // selection, links, mouse, copy (always the terminal's own text). The mouse is translated back
 // to cells: a real mouse event over a prose row is replaced by the same event at the cell of
 // the character drawn under the pointer (prose-mouse.js), so selection and the program's mouse
-// reports land on the letter drawn there. For a row classed as
+// reports land on the letter drawn there; the terminal unit maps a finger's points itself, through
+// xToCell / cellToX (terminal-unit.js _cellAtPoint). For a row classed as
 // prose (prose-classify.js), xterm's glyphs are made transparent — the DOM renderer draws
 // each row as its own element, so this is one class on that element — and this layer
 // draws the row's characters (bold, italic, underline from xterm's buffer) in the colours
@@ -67,20 +68,6 @@ function ensureStyle() {
     // While the glide's letters move, the runs they stand for are not shown.
     + ` .${GLIDING} .wt-prose-run { visibility: hidden !important; }`;
   document.head.appendChild(s);
-}
-
-// The screen rows (0-based, in the viewport) an xterm selection covers, or [] without one.
-export function selectedRows(term) {
-  let pos = null;
-  try { pos = term?.hasSelection?.() ? term.getSelectionPosition?.() : null; } catch (e) { pos = null; }
-  if (!pos?.start || !pos?.end) return [];
-  const top = term.buffer?.active?.viewportY ?? 0;
-  const out = [];
-  for (let b = Math.min(pos.start.y, pos.end.y); b <= Math.max(pos.start.y, pos.end.y); b++) {
-    const y = b - top;
-    if (y >= 0 && y < (term.rows || 0)) out.push(y);
-  }
-  return out;
 }
 
 export class ProseLayer {
@@ -466,14 +453,6 @@ export class ProseLayer {
     this._cursor = copy ? cursor : null;
     term.element.classList.toggle(CURSOR_DRAWN, copy);
     const plan = screenPlan(cells, { regions, cursor, copyMode: copy });
-    // Phone preview (touch, prose-mode.js touch()): the mouse's translation does not cover touch,
-    // so rows in a selection (a long press, the touch handles: xterm's selection) are monospace and
-    // the selection and its handles sit on xterm's cells (the phase-1 rule).
-    if (this._mode?.touch?.() === true) {
-      for (const y of selectedRows(term)) {
-        if (plan[y] && plan[y].runs.length) plan[y] = { runs: [], why: ['selection (touch)'] };
-      }
-    }
     this._lastPlan = { info, regions, rows: plan.map((p) => ({ runs: p.runs.map((r) => ({ start: r.start, end: r.end, kind: r.kind, pin: r.pin || '', mono: r.kind === 'text' ? (r.mono || '') : r.kind })), why: p.why })) };
 
     for (let y = term.rows; y < this._rows.length; y++) this._rows[y]?.el.remove();
@@ -745,8 +724,8 @@ export class ProseLayer {
     return null;
   }
 
-  // The one mapping between cells and drawn x for anything the page draws over the text (the
-  // selection handles, selection-handles.js). x is px from the screen's (.xterm-screen) left.
+  // The one mapping between cells and drawn x for anything the page draws over the text or reads
+  // from a finger (the selection handles, selection-handles.js; the unit's touch points). x is px from the screen's (.xterm-screen) left.
   // cellToX(y, col, side): where cell boundary `col` (0..cols) of screen row y is drawn — on a
   // prose row from the drawn characters (the knots, prose-mouse.js drawnXAt): side 'start' the
   // drawn left edge of the character in `col`, 'end' the drawn right edge of the character

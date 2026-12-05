@@ -21,19 +21,24 @@ export function boundaryCell(o, cols, isEnd = false) {
   return { x, y };
 }
 
-// Boundary cell (client px -> {x: 0..cols, y: buffer row}) for a point. Rounds a
-// column to the nearest line between characters; the row is the one under the point.
+// A client point -> a cell {x, y: buffer row}; the row is the one under the point. By default
+// x is a BOUNDARY (0..cols), rounded to the nearest line between characters, as a selection's
+// edge lives there; with `floor`, the column (0..cols-1) of the character under the point.
 //
 // colAt(screenRow, xFromBoxLeft) → fractional column or null (optional): the prose layer's
 // xToCell (prose-layer.js). With the friendly font the characters are not drawn on their cells,
 // so the column is the one of the character drawn under the point; null keeps the cell grid.
-export function pointToBoundary({ x, y, box, cols, rows, viewportY = 0, colAt = null }) {
+export function pointToCell({ x, y, box, cols, rows, viewportY = 0, colAt = null, floor = false }) {
   if (!box || !box.width || !box.height || !cols || !rows) return null;
   const r = Math.min(rows - 1, Math.max(0, Math.floor(((y - box.top) / box.height) * rows)));
   const c = colAt ? colAt(r, x - box.left) : null;
-  const col = Math.round(Number.isFinite(c) ? c : ((x - box.left) / box.width) * cols);
-  return { x: Math.min(cols, Math.max(0, col)), y: viewportY + r };
+  const at = Number.isFinite(c) ? c : ((x - box.left) / box.width) * cols;
+  const col = floor ? Math.min(cols - 1, Math.floor(at)) : Math.min(cols, Math.round(at));
+  return { x: Math.max(0, col), y: viewportY + r };
 }
+
+// Boundary cell (x: 0..cols) for a point: pointToCell's default.
+export const pointToBoundary = (o) => pointToCell({ ...o, floor: false });
 
 // Where to draw a handle for a boundary cell: the bar's x and the row's top/height in
 // client px, or null while that row is off the screen. xAt(screenRow, col) → px from the box's

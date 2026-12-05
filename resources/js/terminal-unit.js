@@ -48,7 +48,7 @@ import { SwipeStrip } from './swipe-strip.js';
 import { PanView } from './pan-chip.js';
 import { HOLD_MS, movedPastSlop, wordAt, touchFlushBand } from './touch-select.js';
 import { touchBubble, isCoarsePointer } from './touch-bubble.js';
-import { SelectionHandles, boundaryCell } from './selection-handles.js';
+import { SelectionHandles, boundaryCell, pointToCell } from './selection-handles.js';
 import { markLinesAt, screenRowOf } from './scrollback-marks.js';
 import { LinkHealth, LIVE, LOST } from './link-health.js';
 import { isDriven, isLauncherOwned, standsDown, notifySocketClosed, createOutbox } from './link-driven.js';
@@ -445,8 +445,6 @@ export class TerminalUnit {
       const isActive = !p || p.id === activeId;
       return screenGate({
         rectSelect: isActive ? l?.activePaneRectSelect === true : p.rectSelect === true,
-        // Phone preview: copy mode by touch is monospace (prose-classify.js TOUCH_COPY_REASON).
-        touchCopy: isActive && proseMode.touch?.() === true && (!!this._inCopyMode || !!l?.activePaneInMode),
         altScreen: isActive ? l?.activePaneAltScreen === true : p.altScreen === true,
         mouse: isActive ? programWantsMouse(l, t?.modes?.mouseTrackingMode) : p.mouseAny === true,
         app: isActive ? app : null,
@@ -1233,10 +1231,9 @@ export class TerminalUnit {
       return true;
     }
     if (!this.inCopyMode || !touch) return false;
-    const cell = this._cellAtPoint(touch.clientX, touch.clientY);
+    const cell = this._cellAtPoint(touch.clientX, touch.clientY, { drawn: true, floor: true });
     if (!cell) return false;
-    const box = this._xtermScreen().getBoundingClientRect();
-    const col = Math.max(0, Math.min(t.cols - 1, Math.floor(((touch.clientX - box.left) / box.width) * t.cols)));
+    const col = cell.x;
     const row = cell.y - (t.buffer?.active?.viewportY || 0);
     // The cell is the window's; tmux wants the pane's.
     const l = this.layout;
@@ -1264,7 +1261,8 @@ export class TerminalUnit {
     let hidden = false;
     try { hidden = t._core?.coreService?.isCursorHidden === true; } catch (e) { /* no core */ }
     const cell = cursorCell({ box, cols: t.cols, rows: t.rows, cursorX: b?.cursorX, cursorY: b?.cursorY,
-      baseY: b?.baseY, viewportY: b?.viewportY, hidden });
+      baseY: b?.baseY, viewportY: b?.viewportY, hidden,
+      xAt: (row, col, side) => this.prose?.cellToX?.(row, col, side) });
     if (!cell) return null;
     const l = this.layout;
     const id = l?.activeWindowId;
@@ -1285,14 +1283,11 @@ export class TerminalUnit {
   // terminal to select in.
   _touchSelectStart(x, y) {
     const t = this.terminal;
-    const cell = this._cellAtPoint(x, y);
+    // The character drawn under the finger (floor), not the nearest column boundary.
+    const cell = this._cellAtPoint(x, y, { drawn: true, floor: true });
     if (!t || !cell) return false;
     const row = cell.y - (t.buffer?.active?.viewportY || 0);
-    // _cellAtPoint rounds to a column BOUNDARY; the character under the finger is
-    // the one the finger is on, so floor it instead.
-    const box = this._xtermScreen().getBoundingClientRect();
-    const col = Math.max(0, Math.min(t.cols - 1, Math.floor(((x - box.left) / box.width) * t.cols)));
-    const w = wordAt(this._lineText(row), col);
+    const w = wordAt(this._lineText(row), cell.x);
     this._dropSelection();
     this._restoringSelection = true;
     try { t.select(w.start, cell.y, w.end - w.start); } finally { this._restoringSelection = false; }
@@ -1314,7 +1309,7 @@ export class TerminalUnit {
       try { t.select(this._touchAnchor.x, this._touchAnchor.y, 1); } finally { this._restoringSelection = false; }
       this._selAnchor = { ...this._touchAnchor };
     }
-    if (this._extendSelectionTo(x, y) && this._selAnchor) this._touchAnchor = { ...this._selAnchor };
+    if (this._extendSelectionTo(x, y, { drawn: true }) && this._selAnchor) this._touchAnchor = { ...this._selAnchor };
   }
 
   // The finger lifted. Offer to copy what is selected (to copy and paste it), or to paste when nothing is.
@@ -1420,7 +1415,8 @@ export class TerminalUnit {
     if (r < 0) return null;
     const box = this._xtermScreen()?.getBoundingClientRect();
     if (!box) return null;
-    return { row: buf.viewportY + r, x: box.left + ((match.col + 0.5) / t.cols) * box.width, y: this._yForRow(r) };
+    const x = (this._xForCell(r, match.col, 'start', box) + this._xForCell(r, match.col + 1, 'end', box)) / 2;
+    return { row: buf.viewportY + r, x, y: this._yForRow(r) };
   }
 
   // What the terminal shows, one line per row (a host's find on screen searches it,
@@ -2221,27 +2217,31 @@ export class TerminalUnit {
     this._dispatchPress(press, {});
   }
 
-  // The buffer cell a screen point names. Rows floor into the row they land on;
-  // columns round to the nearest column BOUNDARY instead, because a selection's
-  // edge lives between characters — clicking the right half of a character takes
-  // it, the left half doesn't. (xterm decides its own drags the same way: half a
-  // cell added before rounding, in getCoords(..., isSelection).)
-  _cellAtPoint(clientX, clientY) {
+  // The buffer cell a screen point names: THE point→cell conversion of the terminal
+  // (selection-handles.js pointToCell). Rows floor into the row they land on; columns round to
+  // the nearest column BOUNDARY, because a selection's edge lives between characters —
+  // clicking the right half of a character takes it, the left half doesn't (xterm decides its
+  // own drags the same way: half a cell added before rounding, in getCoords(..., isSelection))
+  // — or, with `floor`, the column of the character under the point.
+  // `drawn`: the point is a finger's, on the screen as drawn, so on a prose row the column is
+  // the one of the character drawn there (prose-layer.js xToCell). A mouse event's point is
+  // already in cells: the layer moved the event there (prose-mouse.js), so never `drawn`.
+  _cellAtPoint(clientX, clientY, { drawn = false, floor = false } = {}) {
     const el = this._xtermScreen();
     const t = this.terminal;
-    const rows = t?.rows || 0, cols = t?.cols || 0;
-    if (!el || !rows || !cols) return null;
-    const box = el.getBoundingClientRect();
-    if (!box.width || !box.height) return null;
-    const row = Math.floor(((clientY - box.top) / box.height) * rows);
-    const col = Math.round(((clientX - box.left) / box.width) * cols);
-    return {
-      x: Math.min(cols, Math.max(0, col)),
-      // Absolute buffer row: terminal.select() and getSelectionPosition() both
-      // speak buffer coordinates, and the viewport is only at 0 while nothing has
-      // scrolled.
-      y: (t.buffer?.active?.viewportY || 0) + Math.min(rows - 1, Math.max(0, row)),
-    };
+    if (!el || !t) return null;
+    // Absolute buffer row: terminal.select() and getSelectionPosition() both speak buffer
+    // coordinates, and the viewport is only at 0 while nothing has scrolled.
+    return pointToCell({ x: clientX, y: clientY, box: el.getBoundingClientRect(), cols: t.cols, rows: t.rows,
+      viewportY: t.buffer?.active?.viewportY || 0, floor,
+      colAt: drawn ? (row, x) => this.prose?.xToCell?.(row, x) : null });
+  }
+
+  // The reverse, for what is placed by a cell: the client x of boundary `col` of screen row
+  // `row`, where it is drawn (prose-layer.js cellToX; `side` as there), else on the cell grid.
+  _xForCell(row, col, side, box) {
+    const d = this.prose?.cellToX?.(row, col, side);
+    return box.left + (Number.isFinite(d) ? d : (col / this.terminal.cols) * box.width);
   }
 
   // Re-select from the anchor to this point. The selection is written straight into
@@ -2249,11 +2249,11 @@ export class TerminalUnit {
   // is grabbing the mouse (where xterm's own shift-click does nothing at all — see
   // mouse-mode.js). Returns false when there is nothing to extend, which is the
   // caller's cue to let the press be an ordinary one.
-  _extendSelectionTo(clientX, clientY) {
+  _extendSelectionTo(clientX, clientY, { drawn = false } = {}) {
     const t = this.terminal;
     const sel = t?.getSelectionPosition?.();
     if (!sel) return false;
-    const point = this._cellAtPoint(clientX, clientY);
+    const point = this._cellAtPoint(clientX, clientY, { drawn });
     if (!point) return false;
     const anchor = extendAnchor(this._selAnchor, sel, point, t.cols);
     const span = selectionSpan(anchor, point, t.cols);

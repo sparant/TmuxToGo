@@ -24,8 +24,8 @@
 //  - Markdown marks: code spans monospace on a tint, **bold** bold, markers dimmed; Off (its own
 //    setting, ?prose-md=0) removes them and leaves Smart on; copy text identical on and off;
 //  - the phone preview: under a native host only the profile's proseText turns Smart (and marks)
-//    on, the page's Text settings stay hidden, state.prose follows; touch: selected rows and copy
-//    mode monospace;
+//    on, the page's Text settings stay hidden, state.prose follows; selection and copy mode stay prose;
+//  - the phone by finger (item 301): long press, handles, drag and copy-mode tap on the drawn letters;
 //  - every fixture in test/fixtures/prose-fixtures.json (each user example) at the user's width:
 //    runs on their anchors, cells on their cells, the manifest's expectations; gallery in
 //    .scratch-prose/gallery/ (index.html).
@@ -682,24 +682,19 @@ async function phonePreviewSection(browser) {
     check("hosted, proseText: state.prose 'on' reaches the host", !!on);
     check('hosted, proseText: the profile echo says so', (await ev(() => window.webtmuxHost.getProfile().proseText)) === true);
 
-    // Touch fallback 1: a selected row is monospace (the long press / handles select through xterm).
+    // A native host's selection and copy mode stay prose, as on the desktop (item 301: the touch
+    // paths map the finger through the layer; phoneTouchSection drives them with real touches).
     s = await snap();
     const y = s.layer.map((r) => r.y).find((r) => /I read the renderer/.test(s.lines[r]));
-    const other = s.layer.map((r) => r.y).find((r) => /default, so each row/.test(s.lines[r]));
     await ev((y) => { const t = window.splitManager.focusedUnit.terminal; t.select(2, t.buffer.active.viewportY + y, 10); }, y);
-    s = await waitFor(async () => { const v = await snap(); return v && !v.layer.some((r) => r.y === y) ? v : null; }, 3000);
-    check('hosted, touch: the selected row draws monospace (no layer row, xterm glyphs shown)', !!s && !s.hidden.includes(y) && s.layer.some((r) => r.y === other), `row ${y}`);
+    s = await waitFor(async () => { const v = await snap(); const n = await ev((y) => document.querySelectorAll(`.wt-prose-row[data-row="${y}"] .wt-prose-sel`).length, y); return v && n === 1 ? v : null; }, 3000);
+    check('hosted: a selected row stays prose, the highlight drawn by the layer', !!s && s.hidden.includes(y), `row ${y}`);
     await ev(() => window.splitManager.focusedUnit.terminal.clearSelection());
-    s = await waitFor(async () => { const v = await snap(); return v && v.layer.some((r) => r.y === y) ? v : null; }, 3000);
-    check('hosted, touch: cleared, the row is prose again', !!s);
-
-    // Touch fallback 2: copy mode by touch is monospace.
     await ev(() => { const u = window.splitManager.focusedUnit; u.inCopyMode = true; });
-    s = await waitFor(async () => { const v = await snap(); return v && v.anyLayer === 0 && v.anyHide === 0 ? v : null; }, 3000);
-    check('hosted, touch: copy mode draws monospace', !!s && s.state?.reason === 'copy mode (touch)', JSON.stringify(s?.state));
+    await sleep(500);
+    s = await snap();
+    check('hosted: copy mode stays prose', s.anyLayer > 0 && s.hidden.includes(y) && !s.state?.mono, JSON.stringify(s.state));
     await leaveCopy();
-    s = await waitFor(async () => { const v = await snap(); return v && v.anyLayer > 0 ? v : null; }, 5000);
-    check('hosted, touch: out of copy mode, prose again', !!s);
 
     await ev(() => { const p = window.webtmuxHost.getProfile(); delete p.proseText; window.webtmuxHost.setProfile(p); });
     s = await waitFor(async () => { const v = await snap(); return v && v.anyLayer === 0 && v.anyHide === 0 ? v : null; }, 3000);
@@ -713,9 +708,129 @@ async function phonePreviewSection(browser) {
   }
 }
 
+// ---- the phone, by finger (item 301) ----
+// A phone-size touch context under a fake native host with proseText, real touches (CDP). On a
+// long prose line a word near its end is drawn cells away from where the grid has it: a long
+// press on the drawn word selects exactly that word and the row stays prose, the handles sit at
+// its drawn edges, a drag extends to the word under the finger, and a tap in tmux copy mode
+// selects the word that was tapped.
+async function phoneTouchSection(browser) {
+  const ctx = await browser.newContext({
+    viewport: { width: 390, height: 664 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true,
+    httpCredentials: { username: 'wt', password: 'wt' },
+  });
+  await ctx.addInitScript(() => {
+    window.__hostMsgs = [];
+    window.webkit = { messageHandlers: { webtmuxHost: { postMessage: (m) => window.__hostMsgs.push(JSON.parse(JSON.stringify(m))) } } };
+    window.__webtmuxHostInit = { v: 1, profile: { toolbar: 'recents', hostControls: ['status', 'tools', 'mode', 'sidebar'], proseText: true } };
+  });
+  const desk = page;
+  page = await ctx.newPage();
+  page.on('pageerror', (e) => console.log('PAGE ERROR (phone):', e.message));
+  try {
+    const cdp = await ctx.newCDPSession(page);
+    const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts });
+    await page.goto(URL);
+    check('phone: terminal is up', !!(await waitUnit()));
+    await sleep(1500);
+    await ev(() => { const sb = window.splitManager.sidebar; if (sb) sb.collapsed = true; });
+    let s = await waitFor(async () => { const v = await snap(); return v && T('display -p -t dev:editor "#{pane_width}"').trim() === String(v.cols) ? v : null; }, 8000);
+    check('phone: the pane follows the screen', !!s, `${(await snap()).cols} cols`);
+    s = await snap();
+    // Narrow letters, so the friendly font draws the end of the line well left of its cells.
+    const tail = ' target omega';
+    const head = 'First, it is still little, if I list it, still, until it will fit'.slice(0, s.cols - tail.length - 2).replace(/[ ,]+$/, '');
+    const text = head + tail;
+    fs.writeFileSync('/tmp/prose-touch.txt', `\n\n\n${text}\n\n`);
+    T("send-keys -t dev:editor C-c");
+    T("send-keys -t dev:editor 'clear; cat /tmp/prose-touch.txt' Enter");
+    s = await waitFor(async () => { const v = await snap(); const y = v ? v.lines.indexOf(text) : -1; return y >= 0 && v.hidden.includes(y) ? v : null; }, 10000);
+    if (!check('phone: the long line is on screen and drawn in the friendly font', !!s, JSON.stringify((await snap()).lines.slice(0, 8)))) return;
+    await sleep(600);
+    s = await snap();
+    const y = s.lines.indexOf(text);
+    const a = text.indexOf('target'); const b = a + 'target'.length; const w2 = text.indexOf('omega');
+    const first = await drawnChar(y, a); const last = await drawnChar(y, b - 1); const mid = await drawnChar(y, a + 2);
+    const omegaEnd = await drawnChar(y, w2 + 4);
+    const gridCol = mid ? Math.floor(((mid.x0 + mid.x1) / 2 - mid.left) / mid.cw) : -1;
+    if (!check('phone: the finger on the drawn "target" is on another word by the cell grid (else this section is blind)',
+      !!first && !!last && !!mid && !!omegaEnd && (gridCol < a || gridCol >= b), JSON.stringify({ a, gridCol, grid: text.slice(gridCol, gridCol + 6), x: mid?.x0, cellX: mid?.cellX }))) return;
+    const sel = () => ev(() => window.splitManager.focusedUnit.terminal.getSelection());
+    const handles = () => ev(() => {
+      const out = {};
+      for (const el of document.querySelectorAll('.wt-sel-handle')) {
+        if (el.style.display === 'none') continue;
+        const r = el.getBoundingClientRect();
+        out[el.dataset.which] = r.left + r.width / 2;
+      }
+      return out;
+    });
+    const mx = (mid.x0 + mid.x1) / 2;
+    await touch('touchStart', [{ x: mx, y: mid.y }]);
+    await sleep(650);
+    await touch('touchEnd', []);
+    await sleep(700);
+    check('phone: a long press on the drawn "target" selects exactly that word', (await sel()) === 'target', JSON.stringify(await sel()));
+    s = await snap();
+    check('phone: the selected row stays prose and the word has not moved', s.hidden.includes(y) && Math.abs(((await drawnChar(y, a))?.x0 ?? -99) - first.x0) <= 0.5, JSON.stringify(s.state));
+    const h = await waitFor(async () => { const v = await handles(); return v.start !== undefined && v.end !== undefined ? v : null; }, 3000);
+    check('phone: the handles sit at the drawn edges of "target" (±1 px)', !!h && Math.abs(h.start - first.x0) <= 1 && Math.abs(h.end - last.x1) <= 1,
+      JSON.stringify({ h, want: [first.x0, last.x1] }));
+    await shot('prose-phone-touch-select');
+    await leaveCopy();
+    await ev(() => document.querySelector('.wt-touch-bubble')?.remove());
+    await sleep(900);
+
+    // Hold on "target", then drag to just inside the right edge of the drawn "omega". Moving
+    // starts after the page's hold (450 ms) and before Chromium's own (~500 ms).
+    const to = omegaEnd.x1 - 1;
+    await touch('touchStart', [{ x: mx, y: mid.y }]);
+    await sleep(480);
+    for (let i = 1; i <= 10; i++) { await touch('touchMove', [{ x: mx + (to - mx) * i / 10, y: mid.y }]); await sleep(40); }
+    await sleep(500);
+    const inCopy = await ev(() => window.splitManager.focusedUnit.inCopyMode);
+    s = await snap();
+    check('phone: dragging (copy mode while dragging) keeps the row prose', inCopy === true && s.hidden.includes(y) && !s.state?.mono, JSON.stringify({ inCopy, state: s.state }));
+    await touch('touchEnd', []);
+    await sleep(700);
+    check('phone: the drag extends to the word under the finger: "target omega"', (await sel()) === 'target omega', JSON.stringify(await sel()));
+    await leaveCopy();
+    await ev(() => document.querySelector('.wt-touch-bubble')?.remove());
+    await sleep(900);
+
+    // A tap in tmux copy mode selects (tmux's own selection) the word at the tapped character.
+    T('copy-mode -t dev:editor');
+    await waitFor(() => ev(() => !!window.splitManager.focusedUnit.inCopyMode && !!window.splitManager.focusedUnit.layout?.activePaneInMode), 5000);
+    await sleep(800);
+    s = await snap();
+    check('phone: copy mode stays prose', s.hidden.includes(y) && !s.state?.mono, JSON.stringify(s.state));
+    const at = await drawnChar(y, a + 2);
+    const tx = at ? (at.x0 + at.x1) / 2 : mx;
+    await touch('touchStart', [{ x: tx, y: mid.y }]); await sleep(60); await touch('touchEnd', []);
+    await sleep(1200);
+    const inSel = T('display -p -t dev:editor "#{pane_in_mode}|#{selection_present}"').trim();
+    let got = '';
+    if (inSel === '1|1') { T('send-keys -t dev:editor -X copy-selection'); got = T('show-buffer').replace(/\n$/, ''); }
+    check('phone: a copy-mode tap on the drawn "target" selects that word in tmux', got === 'target', JSON.stringify({ inSel, got }));
+    T('send-keys -t dev:editor -X cancel');
+    await leaveCopy();
+  } finally {
+    await page.close();
+    await ctx.close();
+    page = desk;
+  }
+}
+
 async function main() {
   fs.mkdirSync(OUT, { recursive: true });
   const browser = await chromium.launch();
+  // PROSE_ONLY=phone-touch: that section alone (to show it failing on an older page).
+  if (process.env.PROSE_ONLY === 'phone-touch') {
+    await phoneTouchSection(browser);
+    await browser.close();
+    console.log(failed ? `\n${failed} FAILED` : '\nALL PASS');
+    process.exit(failed ? 1 : 0);
+  }
   const ctx = await browser.newContext({
     viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2,
     httpCredentials: { username: 'wt', password: 'wt' },
@@ -1227,6 +1342,8 @@ async function main() {
   await ev(() => window.splitManager.setProseText('mono'));
 
   await phonePreviewSection(browser);
+  await ctx.close();
+  await phoneTouchSection(browser);
 
   await browser.close();
   console.log(`\nscreenshots: ${OUT}/prose-compare-inline.png ${OUT}/prose-compare-alt.png ${OUT}/prose-compare-claude-fullscreen.png ${OUT}/prose-claude-debug.png ${OUT}/prose-compare-fixtures.png`);
