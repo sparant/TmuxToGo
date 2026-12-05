@@ -1,19 +1,22 @@
-// Prose font switch (item 278): Terminal > Text — 'mono' (every row in the terminal's
-// monospace font, exactly as before) or 'smart' (prose rows in the system UI font,
-// prose-layer.js). Default 'mono'.
+// Smart text, the one prose switch (items 278, 302): on ('smart', prose rows in the system UI
+// font, prose-layer.js) or off ('mono', every row in the terminal's monospace font). ON by
+// default; off means monospace everywhere, whatever any application says. When on, an
+// application set to "Always monospace" keeps its panes monospace (applications.js).
 //
-// Phase 1 (desktop prototype) keeps the choice in this browser's localStorage; the
-// view profile's look section is phase 4's (the phone), with the app's profile.
+// The desktop keeps the choice in this browser's local storage: only "off" is stored ('mono').
+// A stored 'smart' (an older choice) reads as on, and nothing stored is on, the default. (Before
+// item 302 the default was off and choosing Monospace stored nothing, so such a choice cannot
+// be told from never choosing: it now reads as on.)
 //
-// `?prose=1` / `?prose=0` (and `?prose=debug`: Smart plus the debug readout) in the page URL overrides the stored choice for the life of
-// the page (a quick trial); choosing in the settings, the Tools tray or the chord ends
-// the override and stores the choice.
+// `?prose=1` / `?prose=0` (and `?prose=debug`: on plus the debug readout) in the page URL
+// overrides the stored choice for the life of the page; flipping the switch (settings, the
+// Tools tray or the chord) ends the override and stores the choice.
 //
 // Pure apart from the default storage/location, so test/prose-mode.test.mjs injects both.
 
 export const PROSE_KEY = 'webtmux-prose-text';
 export const PROSE_MODES = Object.freeze(['mono', 'smart']);
-export const PROSE_DEFAULT = 'mono';
+export const PROSE_DEFAULT = 'smart';
 export const WEBGL_REASON = 'Needs the standard renderer: the WebGL renderer is on (Terminal > WebGL renderer), so text stays monospace.';
 
 const local = () => { try { return globalThis.localStorage ?? null; } catch (e) { return null; } };
@@ -59,7 +62,8 @@ export function urlMd(search) {
 // Phone preview (item 278, user 2026-12-03: "a small test setting as the rough preview"): under a
 // native host the app is the single writer. Its profile field `proseText` (host-bridge.js, feature
 // proseText; the app's Settings > Diagnostics > "Prose text (preview)") turns Smart on, with
-// Markdown marks, while it is true; false (or absent) keeps Monospace. Under a host nothing else
+// Markdown marks, while it is true; false (or absent) keeps Monospace. The app's own switch is the
+// one prose switch there (item 302); an application's Always monospace applies under it too. Under a host nothing else
 // decides: not the stored choice, not ?prose=, not the chord; set() refuses. Before the bridge is
 // installed the page reads the host's init profile, so a hosted page never draws a frame from this
 // browser's stored choice.

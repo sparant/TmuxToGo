@@ -309,12 +309,15 @@ export function isProseProgram({ app = null, command = null } = {}) {
 }
 
 // { mono: true, reason } when the whole screen must be monospace, else { mono: false }.
+// `override` names the pane's application when it is set to Always monospace (item 302,
+// applications.js monoOverride): it beats the prose-program exception below.
 // `gate: false` (the trial default, prose-mode.js gate()) ignores the alternate screen and
 // the mouse. Copy mode stays prose (a click-drag enters it: the text under the pointer must
 // not move); only its rectangle selection (#{rectangle_toggle}), columns of cells, is monospace.
 export const RECT_REASON = 'rectangle selection';
-export function screenGate({ rectSelect = false, altScreen = false, mouse = false, multiPane = false, app = null, command = null, gate = true } = {}) {
+export function screenGate({ rectSelect = false, override = '', altScreen = false, mouse = false, multiPane = false, app = null, command = null, gate = true } = {}) {
   if (rectSelect) return { mono: true, reason: RECT_REASON };
+  if (override) return { mono: true, reason: `${override} is set to Always monospace` };
   if (multiPane) return { mono: true, reason: 'split tmux panes' };
   if (gate && (altScreen || mouse) && !isProseProgram({ app, command })) {
     return { mono: true, reason: altScreen ? 'full-screen program' : 'program takes the mouse' };

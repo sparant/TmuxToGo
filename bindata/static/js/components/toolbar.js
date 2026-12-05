@@ -2396,20 +2396,21 @@ class WebtmuxToolbar extends LitElement {
         <span class="mtext"><b>${title}</b><span class="mhint">${hint}</span></span>
       </button>
     `;
-    // Terminal > Text (item 278): Smart is off with the WebGL renderer, and says why.
+    // The one prose switch (items 278, 302): unusable with the WebGL renderer, and says why.
     const webgl = !!this.manager?.units?.some((u) => u._wantsWebgl || u._webgl);
-    const text = this.proseText === 'smart' ? 'smart' : 'mono';
-    const textRow = (key, title, hint) => html`
-      <button class="mitem" data-text=${key} ?disabled=${key === 'smart' && webgl} @click=${() => settings.set('terminal.text', key)}>
-        <span class="mark">${text === key ? '✓' : ''}</span>
-        <span class="mtext"><b>${title}</b><span class="mhint">${hint}</span></span>
-      </button>
-    `;
+    const smart = this.proseText === 'smart';
     return html`
       <div class="mtitle">text (${chord('T')}):</div>
-      ${textRow('mono', 'Monospace', 'every line in the terminal font')}
-      ${textRow('smart', 'Smart', 'prose in the system font; tables, boxes and full-screen programs stay monospace')}
+      <button class="mitem" data-smart-text aria-pressed=${smart ? 'true' : 'false'} ?disabled=${webgl && !smart}
+        @click=${() => settings.set('terminal.text', !smart)}>
+        <span class="mark">${smart ? '✓' : ''}</span>
+        <span class="mtext"><b>Smart text</b><span class="mhint">prose in the system font; tables and boxes stay monospace. Off: monospace everywhere</span></span>
+      </button>
       ${webgl ? html`<div class="mprev">${WEBGL_REASON}</div>` : ''}
+      <button class="mitem" data-applications @click=${() => { this.mouseMenuOpen = false; settings.run('terminal.applications'); }}>
+        <span class="mark"></span>
+        <span class="mtext"><b>Applications…</b><span class="mhint">how each is recognised, its sequence groups, Always monospace</span></span>
+      </button>
       <div class="mtitle">text weight:</div>
       ${weightRow('regular', 'Regular', 'the usual weight')}
       ${weightRow('light', 'Light', 'thinner strokes; best on a high-resolution screen')}
@@ -4846,9 +4847,9 @@ class WebtmuxToolbar extends LitElement {
           <button
             data-tool="tools.proseText"
             class="tbtn ${smart ? 'on' : ''}"
-            aria-label=${smart ? 'Text: Smart — switch to Monospace' : 'Text: Monospace — switch to Smart'}
+            aria-label=${smart ? 'Smart text on — turn off' : 'Smart text off — turn on'}
             aria-pressed=${smart ? 'true' : 'false'}
-            @mouseenter=${(e) => this._tipEnter(e, `Text: ${smart ? 'Smart' : 'Monospace'}.\n\nSmart draws prose (answers, messages, logs) in the system font and keeps monospace where alignment matters: tables, boxes, columns, full-screen programs. Every piece of text still starts on its column; copying is unchanged.\n\nClick for ${smart ? 'Monospace' : 'Smart'}.\n\nShortcut: ${chord('T')}`)}
+            @mouseenter=${(e) => this._tipEnter(e, `Smart text: ${smart ? 'on' : 'off'}.\n\nOn: prose (answers, messages, logs) in the system font, monospace where alignment matters: tables, boxes, columns, applications set to Always monospace. Off: monospace everywhere. Copying is unchanged.\n\nClick to turn it ${smart ? 'off' : 'on'}.\n\nShortcut: ${chord('T')}`)}
             @mouseleave=${() => this._tipLeave()}
             @click=${() => { this._tipLeave(); toolDef('tools.proseText').run({ manager: this.manager }); }}
           >Aa</button>`;

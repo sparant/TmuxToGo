@@ -230,17 +230,20 @@ func (s *RulesStore) Set(in []Rule) (string, error) {
 
 // SetApplications validates and stores the applications and the app's groups (one
 // TmuxSetSequenceGroups): "applications", "seqGroups" and the "appRules" mirror in one
-// atomic write, other keys kept. It returns the JSON for the option's live copy.
+// atomic write, other keys kept. nil seqGroups leaves "seqGroups" as it is; each
+// application's prose is merged by keepProse. It returns the JSON for the option's live copy.
 func (s *RulesStore) SetApplications(apps []Application, seqGroups json.RawMessage) (string, error) {
 	if err := ValidateApplications(apps); err != nil {
 		return "", err
 	}
-	if seqGroups == nil {
-		seqGroups = json.RawMessage("[]")
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.write(apps, seqGroups, true)
+	s.refresh()
+	withGroups := seqGroups != nil
+	if !withGroups {
+		seqGroups = s.seqGroups
+	}
+	return s.write(keepProse(s.apps, apps), seqGroups, withGroups)
 }
 
 // write stores apps (and seqGroups when withGroups) in the file and in memory. s.mu held.

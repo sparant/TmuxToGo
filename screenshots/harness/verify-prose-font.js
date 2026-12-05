@@ -6,7 +6,7 @@
 // by side in /src/.scratch-prose/ (outside screenshots/, which verify-page.sh resets).
 //
 // Checks:
-//  - Monospace (the default) draws nothing of its own: no layer rows, no hidden xterm row;
+//  - Smart text is on by default; off (monospace) draws nothing of its own: no layer rows, no hidden xterm row;
 //  - ⌃⌥T turns Smart on: prose rows hide xterm's glyphs and the layer draws them in the
 //    system UI font, each run's left edge at its monospace column (±1 px);
 //  - table / box / columns rows are untouched (no layer row, xterm's glyphs visible);
@@ -847,9 +847,11 @@ async function main() {
   check('the samples are on screen', !!s);
   await sleep(400);
 
-  // ---- Monospace (default) ----
+  // ---- on by default (item 302); then off ----
+  check('Smart text is on by default', (await ev(() => window.splitManager.proseText())) === 'smart');
+  await ev(() => window.splitManager.setProseText('mono'));
+  await waitFor(async () => { const v = await snap(); return v && v.anyLayer === 0 && v.anyHide === 0 ? v : null; });
   s = await snap();
-  check('Monospace is the default', (await ev(() => window.splitManager.proseText())) === 'mono');
   check('Monospace: the layer draws nothing and hides nothing', s.anyLayer === 0 && s.anyHide === 0, `layer ${s.anyLayer} hidden ${s.anyHide}`);
   const monoShot = await shot('prose-mono');
 
@@ -1301,9 +1303,9 @@ async function main() {
   // ---- the 🖱 menu rows ----
   await page.evaluate(() => { const tb = document.querySelector('webtmux-toolbar'); tb.toolsOpen = true; tb.mouseMenuOpen = true; });
   await sleep(300);
-  const menuRows = await page.evaluate(() => [...document.querySelector('webtmux-toolbar').renderRoot.querySelectorAll('.mouse-menu [data-text]')].map((b) => b.dataset.text + (b.querySelector('.mark').textContent ? '*' : '')));
-  check('the 🖱 menu offers Text: Monospace (ticked) / Smart', JSON.stringify(menuRows) === '["mono*","smart"]', JSON.stringify(menuRows));
-  await page.evaluate(() => document.querySelector('webtmux-toolbar').renderRoot.querySelector('.mouse-menu [data-text="smart"]').click());
+  const menuRows = await page.evaluate(() => [...document.querySelector('webtmux-toolbar').renderRoot.querySelectorAll('.mouse-menu [data-smart-text]')].map((b) => b.getAttribute('aria-pressed')));
+  check('the 🖱 menu offers the one Smart text switch (off)', JSON.stringify(menuRows) === '["false"]', JSON.stringify(menuRows));
+  await page.evaluate(() => document.querySelector('webtmux-toolbar').renderRoot.querySelector('.mouse-menu [data-smart-text]').click());
   await sleep(300);
   check('…and picking Smart there turns it on', (await ev(() => window.splitManager.proseText())) === 'smart');
   await page.evaluate(() => { const tb = document.querySelector('webtmux-toolbar'); tb.mouseMenuOpen = false; tb.toolsOpen = false; });
@@ -1338,7 +1340,7 @@ async function main() {
     return e && { applies: e.applies, reason: e.reason };
   });
   check('with WebGL on, Terminal > Text is off and says why', gl?.applies === false && /WebGL/.test(gl?.reason || ''), JSON.stringify(gl));
-  // Leave the stored choice as it was found: Monospace.
+  // Leave the switch off for what follows.
   await ev(() => window.splitManager.setProseText('mono'));
 
   await phonePreviewSection(browser);

@@ -18,9 +18,9 @@ import (
 //	sequences, groups                           seqstore.go
 //	services                                    this file (the remote ports the launcher forwards)
 //
-// plus, per application, "prose": the application's auto-prose-font choice. It is only stored
-// and round-tripped for now (kept as written); nothing reads it yet. Any other key is kept as
-// written whenever webtmux rewrites the file.
+// plus, per application, "prose": the application's prose override ("mono": Always monospace;
+// absent: it follows the Smart text switch; items 288, 302, applications.go). Any other key is
+// kept as written whenever webtmux rewrites the file.
 //
 // When settings.json is absent and a sequences.json sits beside it, that file is read in its
 // place and settings.json is written (with its keys, unknown ones included) at the next write;
