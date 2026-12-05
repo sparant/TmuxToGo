@@ -156,12 +156,16 @@ func Run(ctx context.Context, o *Options, d Deps) error {
 		ssh.Shutdown(ctx)
 	}
 
+	// Setup, before the ladder starts: its commands connect when none is up.
+	// The supervisor gets ssh itself, whose commands never do (grant.go).
+	setup := ConnectOnce(ssh, "setup before the ladder: probe, deploy, session")
+
 	state.emit(StateProbing, ssh.Target())
-	p, err := runProbe(ctx, ssh, o.arch, o.tmuxPath, adv)
+	p, err := runProbe(ctx, setup, o.arch, o.tmuxPath, adv)
 	var noTmux *NoTmuxError
 	if errors.As(err, &noTmux) {
-		if ti, ok := ui.(TmuxInstaller); ok && ti.OfferTmuxInstall(ctx, ssh) {
-			p, err = runProbe(ctx, ssh, o.arch, o.tmuxPath, adv)
+		if ti, ok := ui.(TmuxInstaller); ok && ti.OfferTmuxInstall(ctx, setup) {
+			p, err = runProbe(ctx, setup, o.arch, o.tmuxPath, adv)
 		}
 	}
 	if err != nil {
@@ -169,7 +173,7 @@ func Run(ctx context.Context, o *Options, d Deps) error {
 	}
 	o.platformHint = p.Platform
 	if d.AfterProbe != nil {
-		d.AfterProbe(ctx, ssh)
+		d.AfterProbe(ctx, setup)
 	}
 	for _, line := range updates() {
 		fmt.Fprintln(out, line)
@@ -195,7 +199,7 @@ func Run(ctx context.Context, o *Options, d Deps) error {
 	if !o.fresh {
 		adopted, err := chooseInstance(adoptable(p.Instances, o.verbose, out), o.remotePort, ui, adv, instancePick{
 			selfNetNS:  p.SelfNetNS,
-			verify:     func(port int, members []instance) *instance { return verifyListener(ctx, ssh, port, members) },
+			verify:     func(port int, members []instance) *instance { return verifyListener(ctx, setup, port, members) },
 			remembered: cfg.Instance,
 			remember: func(r rememberedInstance) {
 				cfg.Instance = &r
@@ -248,7 +252,7 @@ func Run(ctx context.Context, o *Options, d Deps) error {
 		fmt.Fprintln(out, portNote)
 	}
 	cfg.setSession(session)
-	return launch(ctx, o, ssh, ui, env, state, adv, p, cfg, session)
+	return launch(ctx, o, ssh, setup, ui, env, state, adv, p, cfg, session)
 }
 
 // check reports what Run and Login cannot do without.
@@ -426,10 +430,10 @@ func resolveBinary(ctx context.Context, o *Options, ssh Transport, ui UI, env En
 
 // launch is the primary path: the launcher works on a machine that has never
 // seen webtmux — no config, no pre-deployed binary, no systemd unit.
-func launch(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, state stateFunc, adv advisor, p *probe, cfg *targetConfig, session string) error {
+func launch(ctx context.Context, o *Options, ssh, setup Transport, ui UI, env Env, state stateFunc, adv advisor, p *probe, cfg *targetConfig, session string) error {
 	out := ui.Out()
 	own := ownInstances(p.Instances, cfg.AuthKey)
-	dep, err := resolveBinary(ctx, o, ssh, ui, env, state, adv, p, own)
+	dep, err := resolveBinary(ctx, o, setup, ui, env, state, adv, p, own)
 	if err != nil {
 		return err
 	}
@@ -442,7 +446,7 @@ func launch(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, stat
 			pids[n] = fmt.Sprint(in.PID)
 		}
 		fmt.Fprintf(out, "stopping the webtmux this app started earlier (pid %s)\n", strings.Join(pids, ", "))
-		if _, errOut, err := ssh.Run(ctx, stopOwnCommand(own, cfg.AuthKey)); err != nil {
+		if _, errOut, err := setup.Run(ctx, stopOwnCommand(own, cfg.AuthKey)); err != nil {
 			return fmt.Errorf("stopping the webtmux this app started earlier: %v\n%s", err, strings.TrimSpace(errOut))
 		}
 	}
@@ -450,7 +454,7 @@ func launch(ctx context.Context, o *Options, ssh Transport, ui UI, env Env, stat
 	// Base session creation is its own one-shot command, run BEFORE webtmux
 	// starts, so the session's durability never depends on anything the
 	// supervised process does.
-	if _, errOut, err := ssh.Run(ctx, dep.setupCommand(p.TmuxPath, session)); err != nil {
+	if _, errOut, err := setup.Run(ctx, dep.setupCommand(p.TmuxPath, session)); err != nil {
 		return fmt.Errorf("creating tmux session %q: %v\n%s", session, err, strings.TrimSpace(errOut))
 	}
 

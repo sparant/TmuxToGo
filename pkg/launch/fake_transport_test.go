@@ -137,10 +137,11 @@ func (f *fakeTarget) Start(ctx context.Context, spec AttemptSpec) (Attempt, erro
 	return a, nil
 }
 
-func (f *fakeTarget) Local() bool                  { return false }
-func (f *fakeTarget) Where() string                { return "the target" }
-func (f *fakeTarget) Target() string               { return "fakebox" }
-func (f *fakeTarget) Shutdown(ctx context.Context) { f.mu.Lock(); f.shutdowns++; f.mu.Unlock() }
+func (f *fakeTarget) Local() bool                        { return false }
+func (f *fakeTarget) Where() string                      { return "the target" }
+func (f *fakeTarget) Target() string                     { return "fakebox" }
+func (*fakeTarget) Connect(context.Context, Grant) error { return nil }
+func (f *fakeTarget) Shutdown(ctx context.Context)       { f.mu.Lock(); f.shutdowns++; f.mu.Unlock() }
 
 func (f *fakeTarget) attempts() int {
 	f.mu.Lock()

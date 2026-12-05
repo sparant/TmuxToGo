@@ -2086,8 +2086,11 @@ class WebtmuxExpose extends LitElement {
     return ev.defaultPrevented;
   }
 
+  // Always announced: state.exposeFilter is in the host's state whether or not the profile
+  // draws the field there (hostFilter), so a change not announced stayed stale until some
+  // unrelated poke flushed it — the tile count arriving with the captures went out only on
+  // the next view the app sent, "the same view" included (item 271).
   _hostFilterChanged() {
-    if (!this.hostFilter) return;
     try { window.dispatchEvent(new Event('webtmux-host-expose-filter')); } catch { /* no DOM */ }
   }
 

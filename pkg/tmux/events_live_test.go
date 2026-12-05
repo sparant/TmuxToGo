@@ -347,6 +347,23 @@ func TestLiveControlClientNeverSitsOnAShadowSession(t *testing.T) {
 	}
 }
 
+// Item 281: in a POSIX locale (a remote login that forwards no LANG) tmux flags a client
+// attached without -u utf8=0. The control client is a client too.
+func TestLiveControlClientIsUTF8InAPosixLocale(t *testing.T) {
+	t.Setenv("LANG", "C")
+	t.Setenv("LC_ALL", "C")
+	t.Setenv("LC_CTYPE", "C")
+	r := startLiveRig(t, true, time.Hour)
+	r.waitControl(t, 1)
+	out, err := r.ext("list-clients", "-F", "#{client_control_mode} #{client_utf8}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(out); got != "1 1" {
+		t.Fatalf("clients (control mode, utf8) = %q, want the control client flagged utf8: \"1 1\"", got)
+	}
+}
+
 // Item 278: tmux's rectangle selection reaches the layout through the wt-panes
 // subscription alone (#{rectangle_toggle}; copy-mode enter/exit has its own
 // notification, a rectangle toggle has none), with no safety poll and nothing run

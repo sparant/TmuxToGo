@@ -61,11 +61,12 @@ func (s *shellTransport) RunWithStdin(ctx context.Context, remote string, in io.
 func (s *shellTransport) Start(context.Context, launch.AttemptSpec) (launch.Attempt, error) {
 	return nil, errors.New("not used")
 }
-func (s *shellTransport) Local() bool              { return true }
-func (s *shellTransport) Where() string            { return "test" }
-func (s *shellTransport) Target() string           { return "test" }
-func (s *shellTransport) Shutdown(context.Context) {}
-func (s *shellTransport) file(rel string) string   { return filepath.Join(s.home, rel) }
+func (s *shellTransport) Local() bool                               { return true }
+func (s *shellTransport) Where() string                             { return "test" }
+func (s *shellTransport) Target() string                            { return "test" }
+func (*shellTransport) Connect(context.Context, launch.Grant) error { return nil }
+func (s *shellTransport) Shutdown(context.Context)                  {}
+func (s *shellTransport) file(rel string) string                    { return filepath.Join(s.home, rel) }
 func (s *shellTransport) read(t *testing.T, rel string) string {
 	t.Helper()
 	b, err := os.ReadFile(s.file(rel))
@@ -108,10 +109,11 @@ func (f *fakeTransport) RunWithStdin(ctx context.Context, remote string, in io.R
 func (f *fakeTransport) Start(context.Context, launch.AttemptSpec) (launch.Attempt, error) {
 	return nil, errors.New("not used")
 }
-func (f *fakeTransport) Local() bool              { return false }
-func (f *fakeTransport) Where() string            { return "fake" }
-func (f *fakeTransport) Target() string           { return "fake" }
-func (f *fakeTransport) Shutdown(context.Context) {}
+func (f *fakeTransport) Local() bool                               { return false }
+func (f *fakeTransport) Where() string                             { return "fake" }
+func (f *fakeTransport) Target() string                            { return "fake" }
+func (*fakeTransport) Connect(context.Context, launch.Grant) error { return nil }
+func (f *fakeTransport) Shutdown(context.Context)                  {}
 
 func toy(files map[string]string) fstest.MapFS {
 	m := fstest.MapFS{"gate.sh": {Data: mustRead("../../integrations/gate.sh")}}

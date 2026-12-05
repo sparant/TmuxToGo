@@ -175,7 +175,7 @@ func TestBrowserKnockCutsTheBackoff(t *testing.T) {
 
 // The browser's port is reachable from this machine only.
 func TestFrontListensOnLoopbackOnly(t *testing.T) {
-	l, err := listenFront(0)
+	l, err := listenFront(TestingGrant(t), 0)
 	if err != nil {
 		t.Fatal(err)
 	}

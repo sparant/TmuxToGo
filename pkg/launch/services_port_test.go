@@ -105,7 +105,7 @@ func TestRelistenKeepsTheServiceAddress(t *testing.T) {
 	m.mu.Lock()
 	m.fwd["nb"].l.Close() // the listener dies
 	m.mu.Unlock()
-	if _, err := m.Relisten(context.Background()); err != nil {
+	if _, err := m.Relisten(context.Background(), TestingGrant(t)); err != nil {
 		t.Fatal(err)
 	}
 	if got := m.Addr("nb"); got != before {

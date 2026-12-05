@@ -13,7 +13,8 @@ package launch
 //     connection ladder"). Rebuild: listen again, at the same address, on each
 //     one that refused or whose accept loop ended (listenFrontAgain,
 //     ServiceManager.Relisten); a service moves only when its address is
-//     taken. Nothing else repairs a listener (listeners_lint_test.go). Local
+//     taken. Nothing else repairs a listener: listening takes a Grant
+//     (grant.go, connectivity_lint_test.go). Local
 //     mode has no front and no services, so the rung is always alive there.
 //  2. ssh: the attempt is alive and its forward opens a connection. Rebuild:
 //     start a new attempt (or adopt one still coming up), and wait until its
@@ -148,18 +149,18 @@ func (s *supervisor) checkListener(ctx context.Context) error {
 // accept loop ended is listened on again at its own address (the browser's
 // port always there; a service elsewhere only when its address is taken).
 // Those that accept are left alone.
-func (s *supervisor) relisten(ctx context.Context) error {
+func (s *supervisor) relisten(ctx context.Context, g Grant) error {
 	if s.ssh.Local() {
 		return nil
 	}
 	var errs []error
 	if front := s.declaredListeners()[0]; front.check(ctx) != nil {
-		if err := s.listenFrontAgain(ctx); err != nil {
+		if err := s.listenFrontAgain(ctx, g); err != nil {
 			errs = append(errs, err)
 		}
 	}
 	if m := s.services; m != nil {
-		notes, err := m.Relisten(ctx)
+		notes, err := m.Relisten(ctx, g)
 		for _, n := range notes {
 			fmt.Fprintf(s.out, "\r%s\n", n)
 		}
@@ -228,14 +229,14 @@ func (s *supervisor) checkRemote(ctx context.Context) error {
 // rebuildSSH is rung 2's rebuild: a new attempt, or the current one if it is
 // still coming up and young enough to adopt; over SSH it is done once the
 // forward opens.
-func (s *supervisor) rebuildSSH(ctx context.Context, run ladder.RunID) error {
+func (s *supervisor) rebuildSSH(ctx context.Context, g Grant, run ladder.RunID) error {
 	for try := 0; ; try++ {
 		a, err := s.ended()
 		if err != nil {
 			return err
 		}
 		if !s.adoptable(a, run, 2) {
-			if a, err = s.startAttempt(ctx, run); err != nil {
+			if a, err = s.startAttempt(ctx, g, run); err != nil {
 				return err
 			}
 		}
@@ -252,14 +253,14 @@ func (s *supervisor) rebuildSSH(ctx context.Context, run ladder.RunID) error {
 // rebuildRemote is rung 3's rebuild: wait for the attempt's webtmux to answer.
 // The attempt this run's rung 2 started, or one still coming up and young
 // enough, is waited for; any other is replaced first.
-func (s *supervisor) rebuildRemote(ctx context.Context, run ladder.RunID) error {
+func (s *supervisor) rebuildRemote(ctx context.Context, g Grant, run ladder.RunID) error {
 	for try := 0; ; try++ {
 		a, err := s.ended()
 		if err != nil {
 			return err
 		}
 		if !s.adoptable(a, run, 3) {
-			if a, err = s.startAttempt(ctx, run); err != nil {
+			if a, err = s.startAttempt(ctx, g, run); err != nil {
 				return err
 			}
 		}
@@ -336,7 +337,7 @@ func (s *supervisor) sayRestart(reason ladder.EventKind) {
 }
 
 // startAttempt retires the current attempt and starts a new one for run.
-func (s *supervisor) startAttempt(ctx context.Context, run ladder.RunID) (*attemptRec, error) {
+func (s *supervisor) startAttempt(ctx context.Context, g Grant, run ladder.RunID) (*attemptRec, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, context.Cause(ctx) // superseded: the newer run decides
 	}
@@ -349,7 +350,7 @@ func (s *supervisor) startAttempt(ctx context.Context, run ladder.RunID) (*attem
 	if s.forwardTo != nil {
 		dest = s.forwardTo()
 	}
-	spec := AttemptSpec{Remote: remote, ForwardTo: dest}
+	spec := AttemptSpec{Grant: g, Lost: s.noConnection, Remote: remote, ForwardTo: dest}
 	if s.livePipe != nil {
 		spec.Stdin = s.livePipe
 		if s.stdinLine != "" {
@@ -612,12 +613,14 @@ func (r listenerRung) Check(ctx context.Context, _ ladder.RunID) error { return 
 func (r sshRung) Check(ctx context.Context, _ ladder.RunID) error      { return r.s.checkSSH(ctx) }
 func (r remoteRung) Check(ctx context.Context, _ ladder.RunID) error   { return r.s.checkRemote(ctx) }
 
-func (r listenerRung) Rebuild(ctx context.Context, _ ladder.RunID) error { return r.s.relisten(ctx) }
+func (r listenerRung) Rebuild(ctx context.Context, _ ladder.RunID) error {
+	return r.s.relisten(ctx, newGrant("rung 1 rebuild"))
+}
 func (r sshRung) Rebuild(ctx context.Context, run ladder.RunID) error {
-	return r.s.rebuildSSH(ctx, run)
+	return r.s.rebuildSSH(ctx, newGrant("rung 2 rebuild"), run)
 }
 func (r remoteRung) Rebuild(ctx context.Context, run ladder.RunID) error {
-	return r.s.rebuildRemote(ctx, run)
+	return r.s.rebuildRemote(ctx, newGrant("rung 3 rebuild"), run)
 }
 
 // tailWriter keeps the last few KB of a stream for post-mortem matching.

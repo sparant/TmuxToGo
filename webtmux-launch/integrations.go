@@ -16,8 +16,8 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"syscall"
 	"strings"
+	"syscall"
 	"text/tabwriter"
 
 	"webtmux/pkg/integrations"
@@ -174,7 +174,9 @@ func integrationsCommand(argv []string) int {
 	defer d.Transport.Shutdown(context.Background())
 	ui := integrationsUI{Out: os.Stdout, Err: os.Stderr, In: bufio.NewReader(os.Stdin),
 		Interactive: stdinIsTerminal(), Answered: answeredPrompt}
-	if err := runIntegrations(ctx, integrations.Default, d.Transport, ui, a); err != nil {
+	// A one-shot subcommand: no session and no ladder, so its commands connect.
+	t := launch.ConnectOnce(d.Transport, "webtmux-launch integrations")
+	if err := runIntegrations(ctx, integrations.Default, t, ui, a); err != nil {
 		fmt.Fprintln(os.Stderr, "webtmux-launch: "+err.Error())
 		return 1
 	}

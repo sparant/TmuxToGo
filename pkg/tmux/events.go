@@ -126,7 +126,7 @@ type controlStarter func(sessionID string) (controlConn, error)
 // sessionIDPattern is the only shape interpolated into a control command.
 var sessionIDPattern = regexp.MustCompile(`^\$[0-9]+$`)
 
-// execControl is the real controlStarter: `tmux [-S sock] -C attach-session -f
+// execControl is the real controlStarter: `tmux [-S sock] -u -C attach-session -f
 // no-output,ignore-size -t <id>`.
 func execControl(socket string) controlStarter {
 	return func(sessionID string) (controlConn, error) {
@@ -137,7 +137,11 @@ func execControl(socket string) controlStarter {
 		if socket != "" {
 			args = append(args, "-S", socket)
 		}
-		args = append(args, "-C", "attach-session", "-f", "no-output,ignore-size", "-t", sessionID)
+		// -u: tmux flags each client UTF-8 or not at attach from the locale, and the server
+		// of a remote login often runs in the POSIX one; a control client flagged utf8=0 gets
+		// command replies with every wide character replaced (item 281; pkg/launch/attach.go
+		// does the same for the terminal clients).
+		args = append(args, "-u", "-C", "attach-session", "-f", "no-output,ignore-size", "-t", sessionID)
 		cmd := exec.Command("tmux", args...)
 		stdin, err := cmd.StdinPipe()
 		if err != nil {

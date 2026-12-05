@@ -65,8 +65,9 @@ func (r *testTransport) Where() string {
 	return "the target"
 }
 
-func (r *testTransport) Target() string               { return r.target }
-func (r *testTransport) Shutdown(ctx context.Context) {}
+func (r *testTransport) Target() string                     { return r.target }
+func (*testTransport) Connect(context.Context, Grant) error { return nil }
+func (r *testTransport) Shutdown(ctx context.Context)       {}
 
 // testTunnel builds the process for one attempt; port is its private forward
 // port (0 for none).

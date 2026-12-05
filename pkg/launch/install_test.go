@@ -22,6 +22,8 @@ type installFake struct {
 	gotStdin   string
 }
 
+func (*installFake) Connect(context.Context, Grant) error { return nil }
+
 func (f *installFake) Where() string { return "fake" }
 func (f *installFake) Run(ctx context.Context, remote string) (string, string, error) {
 	f.runs = append(f.runs, remote)
