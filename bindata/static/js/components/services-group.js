@@ -12,6 +12,7 @@
 import { html } from 'lit';
 import { instanceItem } from '../view-item.js';
 import { instanceItemId } from '../service-instances.js';
+import { portsDiffer, portDiffersNote } from '../services.js';
 
 export const SERVICES_STYLE = `
   .services-group { margin-top: 10px; }
@@ -20,6 +21,7 @@ export const SERVICES_STYLE = `
   .services-group .svc-pick { flex: 1; text-align: left; background: none; border: 0; color: inherit; cursor: pointer;
     font: inherit; padding: 2px 4px; border-radius: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .services-group .svc-pick:hover { background: var(--wt-c-1d3157, #1d3157); }
+  .services-group .svc-mismatch { color: var(--wt-c-888888, #888); font-size: 11px; margin: 0 0 4px 22px; }
   .services-group .svc-sub { color: var(--wt-c-888888, #888); font-size: 12px; margin: 6px 0 2px; }
   .services-group .svc-inst-row { position: relative; }
   .services-group .svc-inst-row[draggable] { cursor: grab; }
@@ -262,6 +264,7 @@ export function renderServicesGroup(host) {
             <button class="svc-act svc-remove" type="button" aria-label=${`Remove ${s.name}`} title="Remove (stops forwarding it; the service keeps running)"
               @click=${(e) => removeServiceRow(host, s.name, e.currentTarget)}>×</button>`}
         </div>
+        ${portsDiffer(s) ? html`<div class="svc-mismatch" data-service=${s.name}>${portDiffersNote(s)}</div>` : ''}
         ${d && d.was === s.name ? form(host, d) : ''}`)}
       ${ro ? '' : html`
         ${d && !d.was ? form(host, d) : ''}

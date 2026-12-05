@@ -47,6 +47,12 @@ export async function detectPorts(fetchFn, configured = [], url = DETECT_URL) {
 // plain address. Used only to show it, never stored (Recents and Pinned keep `url`).
 export const openAddress = (s) => (s && (s.open || s.url)) || '';
 
+// Item 298: the launcher reports each service's local and remote port. The note a row shows
+// when they differ (nothing when they match or the launcher does not say): links inside the
+// service that name the remote port won't open here.
+export const portsDiffer = (s) => !!s && s.mismatch === true && Number.isInteger(s.remotePort || s.port);
+export const portDiffersNote = (s) => (portsDiffer(s) ? `Port differs: links to ${s.remotePort || s.port} won't open` : '');
+
 const validInfo = (s) => s && typeof s.name === 'string' && s.name && typeof s.url === 'string';
 
 // The items a service list contributes to Recents, Pinned, Exposé, Last Used and
@@ -56,6 +62,8 @@ export function serviceItems(services) {
     ref: format(SERVICE, s.name), kind: SERVICE, name: s.name,
     alive: s.alive === true, frameable: s.frameable === true, url: s.url,
     port: s.port, path: s.path || '',
+    mismatch: s.mismatch === true, localPort: Number.isInteger(s.localPort) ? s.localPort : 0,
+    remotePort: Number.isInteger(s.remotePort) ? s.remotePort : s.port,
     public: s.public === true, publicPort: Number.isInteger(s.publicPort) ? s.publicPort : 0,
   }));
 }
