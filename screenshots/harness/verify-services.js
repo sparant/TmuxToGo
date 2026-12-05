@@ -31,6 +31,7 @@ const { execFileSync } = require('child_process');
 const URL = 'http://localhost:8090/';
 // Item 289: the fake launcher's frame addresses, by service name (what the real one records).
 const locations = {};
+const taken = new Set();   // item 298: remote ports the fake launcher reports as occupied locally
 const TOKEN = 'svc-tok';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = [];
@@ -101,6 +102,9 @@ const ping = (port) => new Promise((resolve) => {
       url: `http://127.0.0.1:${s.port}${s.path || '/'}`,
       frameable: s.port !== 18182, alive: [18181, 18182, 18183].includes(s.port),
       ...(s.public ? { public: true, publicPort: s.port } : {}),
+      // Item 298: the real launcher listens on the remote port when free; ports in `taken` are
+      // occupied here, so that service sits on another local port and reports the mismatch.
+      remotePort: s.port, localPort: taken.has(s.port) ? s.port + 40000 : s.port, ...(taken.has(s.port) ? { mismatch: true } : {}),
     }));
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(out) });
   });
@@ -595,6 +599,21 @@ const ping = (port) => new Promise((resolve) => {
   await ev(() => window.webtmux.manager.services.model.refresh());
   check('292b: confirming removes the service and closes its instance', gone !== null && await waitFor(async () => (await instIds('nc')).length === 0 && (await instRows()).length === 0, 4000) !== null);
   await ev(() => window.webtmux.manager.services.closeInstancesOf('nb'));
+
+  // ---- 5b. (item 298) ports: same port shows nothing, a taken one shows the mismatch line ----
+  const notes = () => ev(() => [...document.querySelector('webtmux-sidebar').shadowRoot.querySelectorAll('.services-group .svc-mismatch')]
+    .map((n) => ({ s: n.dataset.service, t: n.textContent.trim() })));
+  await ev(() => window.webtmux.manager.services.model.refresh());
+  check('298: services on their remote port show no port line', (await notes()).length === 0, JSON.stringify(await notes()));
+  taken.add(18182);   // the fake launcher: 18182 is occupied here, so "web" sits elsewhere
+  await ev(() => window.webtmux.manager.services.model.refresh());
+  const n1 = await waitFor(async () => (await notes()).length === 1, 4000);
+  const nn = await notes();
+  check('298: a taken port shows "Port differs: links to <R> won\'t open" on that row only',
+    n1 !== null && nn[0].s === 'web' && nn[0].t === "Port differs: links to 18182 won't open", JSON.stringify(nn));
+  taken.delete(18182);
+  await ev(() => window.webtmux.manager.services.model.refresh());
+  check('298: the line goes when the ports match again', await waitFor(async () => (await notes()).length === 0, 4000) !== null);
 
   // ---- 6. not frameable: a new browser tab ---------------------------------------------------
   await ev(() => { window.__opened.length = 0; });

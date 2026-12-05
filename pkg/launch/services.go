@@ -123,6 +123,11 @@ type ServiceInfo struct {
 	Open string `json:"open,omitempty"`
 	// PublicPort is a public service's port on this device, for other apps.
 	PublicPort int `json:"publicPort,omitempty"`
+	// LocalPort is the port the service listens on here, RemotePort the one
+	// it uses on the remote machine (Port); Mismatch is LocalPort != RemotePort.
+	LocalPort  int  `json:"localPort,omitempty"`
+	RemotePort int  `json:"remotePort"`
+	Mismatch   bool `json:"mismatch,omitempty"`
 }
 
 var serviceName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$`)
@@ -402,7 +407,12 @@ func (m *ServiceManager) listenService(s Service, addr string) error {
 		if s.Public {
 			l, err = m.listenPublic(s.Port)
 		} else {
-			l, err = m.listen("tcp", "127.0.0.1:0")
+			// The remote port number when free, so the service's own links
+			// naming it open here; else any free port.
+			l, err = m.listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(s.Port)))
+			if err != nil {
+				l, err = m.listen("tcp", "127.0.0.1:0")
+			}
 		}
 	}
 	if err != nil {
@@ -586,8 +596,12 @@ func (m *ServiceManager) List(ctx context.Context) ([]ServiceInfo, error) {
 	m.Sync(want)
 	out := make([]ServiceInfo, 0, len(want))
 	for _, s := range want {
-		info := ServiceInfo{Name: s.Name, Port: s.Port, Path: s.Path, Public: s.Public}
+		info := ServiceInfo{Name: s.Name, Port: s.Port, Path: s.Path, Public: s.Public, RemotePort: s.Port}
 		if addr := m.Addr(s.Name); addr != "" {
+			if _, p, err := net.SplitHostPort(addr); err == nil {
+				info.LocalPort, _ = strconv.Atoi(p)
+				info.Mismatch = info.LocalPort != s.Port
+			}
 			info.URL = "http://" + addr + pathOrRoot(s.Path)
 			info.Open = info.URL
 			if s.Public {
@@ -821,6 +835,11 @@ func (m *ServiceManager) privateHandler(f *serviceForward) http.Handler {
 			if resp.Request != nil && isFrameNavigation(resp.Request, resp) {
 				m.recordLocation(f.svc.Name, resp.Request.URL.RequestURI())
 			}
+			if loc := resp.Header.Get("Location"); loc != "" {
+				if nl, ok := m.mapLocation(loc); ok {
+					resp.Header.Set("Location", nl)
+				}
+			}
 			return nil
 		},
 		Transport:     m.proxy,
@@ -843,6 +862,44 @@ func (m *ServiceManager) privateHandler(f *serviceForward) http.Handler {
 		}
 		rp.ServeHTTP(w, r)
 	})
+}
+
+// mapLocation rewrites a redirect target naming localhost or 127.0.0.1 on a
+// configured service's remote port to that service's local port. Only the
+// authority changes; ok is false when nothing applies.
+func (m *ServiceManager) mapLocation(loc string) (string, bool) {
+	u, err := url.Parse(loc)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return "", false
+	}
+	if h := strings.ToLower(u.Hostname()); h != "localhost" && h != "127.0.0.1" {
+		return "", false
+	}
+	rp, err := strconv.Atoi(u.Port())
+	if err != nil {
+		return "", false
+	}
+	m.mu.Lock()
+	local := 0
+	names := make([]string, 0, len(m.fwd))
+	for n := range m.fwd {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		if f := m.fwd[n]; f.port == rp {
+			if _, p, err := net.SplitHostPort(f.addr); err == nil {
+				local, _ = strconv.Atoi(p)
+				break
+			}
+		}
+	}
+	m.mu.Unlock()
+	if local == 0 || local == rp {
+		return "", false
+	}
+	u.Host = net.JoinHostPort(u.Hostname(), strconv.Itoa(local))
+	return u.String(), true
 }
 
 // isFrameNavigation reports whether req (as sent to the service) was a

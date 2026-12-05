@@ -141,3 +141,15 @@ test('ServicesModel: 403 marks stale and clears the stored token once; 404 does 
   assert.equal(h.launcher, false);
   assert.equal(cleared, 1);
 });
+
+test('item 298: the port-differs note shows only on a mismatch', () => {
+  const same = { name: 'a', port: 8080, localPort: 8080, remotePort: 8080, url: 'http://127.0.0.1:8080/' };
+  const diff = { name: 'b', port: 8080, localPort: 57933, remotePort: 8080, mismatch: true, url: 'http://127.0.0.1:57933/' };
+  assert.equal(S.portsDiffer(same), false);
+  assert.equal(S.portDiffersNote(same), '');
+  assert.equal(S.portDiffersNote({ name: 'old', port: 1, url: 'x' }), '');
+  assert.equal(S.portsDiffer(diff), true);
+  assert.equal(S.portDiffersNote(diff), "Port differs: links to 8080 won't open");
+  const [it] = S.serviceItems([diff]);
+  assert.equal(it.mismatch, true); assert.equal(it.localPort, 57933); assert.equal(it.remotePort, 8080);
+});

@@ -1345,6 +1345,18 @@ service, and `403` without the token like every `/_launcher/` path. The page ask
 loads (no polling) to show the address in the service tab's bar, keep the bar's back/forward list, and
 open the current address.
 
+### Launcher: service ports (item 298)
+
+A private service listens here on the port number it has on the remote machine when that port is
+free, else on any free port (a public service keeps its search for a stable port). The re-listen of
+the connection ladder keeps a service's address. Each entry of `GET /_launcher/services` carries
+`localPort`, `remotePort` (the configured port) and `mismatch` (`true` when they differ; absent
+otherwise), so the Services list can say "Port differs: links to <remotePort> won't open" on the row.
+
+The private service's front end rewrites a redirect's `Location` header whose host is `localhost` or
+`127.0.0.1` and whose port is a configured service's remote port to that service's local port (path
+and query kept; only when that service exists; response bodies are never touched).
+
 ### Launcher socket
 
 Through `webtmux-launch` (over SSH), the browser page can join the launcher's connection ladder as
