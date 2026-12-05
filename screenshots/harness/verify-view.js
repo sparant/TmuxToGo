@@ -121,6 +121,10 @@ async function run(name, type, errors) {
   let s = await stateUntil(page, (st) => st.exposeOpen === true && st.viewRev === 1);
   check(tag('state says exposeOpen and viewRev 1'), s?.exposeOpen === true && s?.viewRev === 1, JSON.stringify(s));
   await sleep(1200);
+  // The tiles arrive with the captures, after the view: the page says so by itself (item 271;
+  // unannounced, the next view flushed it and "the same view twice" sent a message).
+  s = await lastState(page);
+  check(tag('state says the Exposé tile count once the captures arrive, with no further view'), s?.exposeFilter?.count > 0, JSON.stringify(s?.exposeFilter));
 
   // Apply twice.
   const d1 = await digest(page);
