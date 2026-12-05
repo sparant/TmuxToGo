@@ -133,7 +133,7 @@ async function until(fn, ms = 2500) {
       await touch(cdp, 'touchStart', from);
       const to = { x: Math.max(30, first ? first.x - 10 : 30), y: from.y };
       for (let i = 1; i <= 16; i++) { await touch(cdp, 'touchMove', { x: from.x + ((to.x - from.x) * i) / 16, y: from.y }); await sleep(20); }
-      await sleep(200);
+      await sleep(1200);   // still over the drop place, as verify-touch-drag.js does
       await touch(cdp, 'touchEnd');
       await sleep(600);
     }
