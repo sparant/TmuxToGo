@@ -5,6 +5,11 @@
 // line between two columns, so a selection of one character at column 3 runs from
 // boundary 3 to boundary 4). The DOM part is SelectionHandles, one per terminal unit.
 
+// The prose layer's mapping (prose-layer.js cellToX / xToCell) as pointToCell and cellToPixel
+// take it, or null without a layer.
+export const proseXAt = (prose) => (prose?.cellToX ? (row, col, side) => prose.cellToX(row, col, side) : null);
+export const proseColAt = (prose) => (prose?.xToCell ? (row, x) => prose.xToCell(row, x) : null);
+
 export const HANDLE_TARGET = 44;   // px: the touch target's width and minimum height
 export const KNOB = 12;            // px: the round knob's diameter
 export const BAR = 2;              // px: the bar's width
@@ -192,11 +197,11 @@ export class SelectionHandles {
     return box.width && box.height ? box : null;
   }
 
-  // The prose layer's mapping (prose-layer.js cellToX / xToCell; null while it draws nothing,
-  // and absent in a capture view): the handles and drags go through it, so on a prose row they
+  // The prose layer's mapping (prose-layer.js cellToX / xToCell; null while it draws
+  // nothing), a live view's or a capture's: the handles and drags go through it, so on a prose row they
   // follow the drawn letters. The only source of drawn positions; no width is computed here.
-  _xAt() { const p = this.unit.prose; return p?.cellToX ? (row, col, side) => p.cellToX(row, col, side) : null; }
-  _colAt() { const p = this.unit.prose; return p?.xToCell ? (row, x) => p.xToCell(row, x) : null; }
+  _xAt() { return proseXAt(this.unit.prose); }
+  _colAt() { return proseColAt(this.unit.prose); }
 
   update() {
     const u = this.unit, t = u.terminal;

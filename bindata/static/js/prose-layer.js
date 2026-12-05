@@ -89,6 +89,7 @@ export class ProseLayer {
     this._widths = new Map();
     this._theme = null;
     this._state = { on: false, reason: 'off' };
+    this._painted = new Set();   // onPaint's listeners
     ensureStyle();
     this._subs = [
       terminal.onRender(() => {
@@ -111,6 +112,14 @@ export class ProseLayer {
     }
     if (typeof window !== 'undefined') for (const t of MOUSE_EVENTS) window.addEventListener(t, this._onMouse, true);
     this.refresh();
+  }
+
+  // f(rows) after the drawn letters changed: the screen rows redrawn, or null when the layer
+  // went. For what is drawn over the text (highlight-layer.js). Returns the unsubscribe.
+  onPaint(f) { this._painted.add(f); return () => this._painted.delete(f); }
+
+  _notify(rows) {
+    for (const f of this._painted) { try { f(rows); } catch (e) { /* one listener must not stop the rest */ } }
   }
 
   // What the layer is doing ({ on, reason, mono, proseRows, gliding }). When `on` flips (the layer
@@ -227,6 +236,7 @@ export class ProseLayer {
   _clear(reason) {
     this._stopGlide();
     this._term.element?.classList.remove(CURSOR_DRAWN);
+    const drew = !!this._root;
     this._dbg?.remove();
     this._dbg = null;
     this._root?.remove();
@@ -241,6 +251,7 @@ export class ProseLayer {
     this._mo?.disconnect();
     this._observed = null;
     this.state = { on: false, reason };
+    if (drew) this._notify(null);
   }
 
   _rowEls() { return this._term.element?.querySelector('.xterm-rows')?.children || null; }
@@ -395,7 +406,8 @@ export class ProseLayer {
     const term = this._term;
     const screen = term.element?.querySelector('.xterm-screen');
     const rowEls = this._rowEls();
-    if (!screen || !rowEls || !term.cols || !term.rows) return;
+    // Out of the page (a parked capture) nothing can be measured: it is drawn when shown.
+    if (!screen || screen.isConnected === false || !rowEls || !term.cols || !term.rows) return;
     const dims = term._core?._renderService?.dimensions?.css?.cell;
     const cw = dims?.width || screen.offsetWidth / term.cols;
     const ch = dims?.height || screen.offsetHeight / term.rows;
@@ -446,8 +458,11 @@ export class ProseLayer {
       }
       cells.push(rc); attrs.push(ra); wide.push(w);
     }
+    // A picture of a pane (info.snapshot: a capture, a preview) has no cursor of its own:
+    // nothing is typed into it, unless the plan names one (info.cursor).
     const cursorHidden = !!term._core?.coreService?.isCursorHidden;
-    const cursor = cursorHidden ? null : { x: buf.cursorX, y: buf.cursorY + buf.baseY - buf.viewportY };
+    const cursor = info.snapshot ? info.cursor || null
+      : cursorHidden ? null : { x: buf.cursorX, y: buf.cursorY + buf.baseY - buf.viewportY };
     // Copy mode: no typing block, and the cursor (tmux's copy-mode cursor) is drawn by the layer.
     const copy = !!info.copy;
     this._cursor = copy ? cursor : null;
@@ -458,6 +473,7 @@ export class ProseLayer {
     for (let y = term.rows; y < this._rows.length; y++) this._rows[y]?.el.remove();
     this._rows.length = Math.min(this._rows.length, term.rows);
     let proseRows = 0;
+    const redrawn = [];
     const sr = screen.getBoundingClientRect();
     for (let y = 0; y < term.rows; y++) {
       const runs = plan[y].runs;
@@ -465,7 +481,7 @@ export class ProseLayer {
       const rowEl = rowEls[y];
       if (!prose) {
         if (this._hidden.has(y)) { rowEl?.classList.remove(HIDE); this._hidden.delete(y); }
-        if (this._rows[y]) { this._rows[y].el.remove(); this._rows[y] = undefined; }
+        if (this._rows[y]) { this._rows[y].el.remove(); this._rows[y] = undefined; redrawn.push(y); }
         continue;
       }
       proseRows++;
@@ -486,6 +502,7 @@ export class ProseLayer {
       el.replaceChildren(...this._drawRow(cells[y], attrs[y], runs, cx, cw, styles, lefts));
       if (!rec) root.appendChild(el);
       this._rows[y] = { key, el, cells: cells[y], styles, lefts };
+      redrawn.push(y);
     }
     this._underlay(screen, buf);
     this._observe(rowEls[0]?.parentNode);
@@ -495,6 +512,7 @@ export class ProseLayer {
       this._fromCells = false;
       if (!reducedMotion()) this._startGlide('fromCells', screen, () => {});
     }
+    if (redrawn.length) this._notify(redrawn);
     this._debug(screen, ch);
   }
 

@@ -49,13 +49,14 @@ import { SwipeStrip } from './swipe-strip.js';
 import { PanView } from './pan-chip.js';
 import { HOLD_MS, movedPastSlop, wordAt, touchFlushBand } from './touch-select.js';
 import { touchBubble, isCoarsePointer } from './touch-bubble.js';
-import { SelectionHandles, boundaryCell, pointToCell } from './selection-handles.js';
+import { SelectionHandles, boundaryCell, proseXAt } from './selection-handles.js';
 import { markLinesAt, screenRowOf } from './scrollback-marks.js';
 import { LinkHealth, LIVE, LOST } from './link-health.js';
 import { isDriven, isLauncherOwned, standsDown, notifySocketClosed, createOutbox } from './link-driven.js';
 import { launcherLpUrl } from './launcher-boot.js';
 import { HighlightLayer } from './highlight-layer.js';
-import { ProseLayer } from './prose-layer.js';
+import { attachProse, drawnCell, drawnClientX, capturePlan } from './prose-wiring.js';
+import { captureAppOf } from './capture-apps.js';
 import { screenGate, paneRegions, isProseProgram } from './prose-classify.js';
 import { proseMode } from './prose-mode.js';
 import { monoOverride } from './applications.js';
@@ -281,6 +282,9 @@ const TMUX_MSG_TYPES = new Set([
 // is emphatically not "assume everything is fine".
 const CLOCK_GAP_MS = 7500;
 
+// How long after a picture of another window was painted the terminal's output ends it.
+const PICTURE_MS = 1500;
+
 // Map any stored/legacy value onto a valid mode. The old two-state setting used
 // 'passthrough' for what is now 'app'.
 import { defaultScrollMode, onScrollDefaultChange } from './scroll-default.js';
@@ -438,6 +442,11 @@ export class TerminalUnit {
   _prosePlan() {
     const l = this.layout;
     const t = this.terminal;
+    // Another window's picture in this terminal (a hover preview, the optimistic paint of a
+    // switch): planned as that window's, until the real screen is back.
+    if (this._pictureOf) {
+      return capturePlan({ cols: t?.cols || 0, rows: t?.rows || 0, layer: this._proseLayerData(), app: this._appOfWindow(this._pictureOf.windowId) });
+    }
     const w = l && (l.windows || []).find((x) => x.id === l.activeWindowId);
     const panes = w?.panes || [];
     const activeId = l?.activePaneId || panes.find((x) => x.active)?.id;
@@ -468,6 +477,18 @@ export class TerminalUnit {
     const regions = paneRegions(panes, { cols: t?.cols || 0, rows: t?.rows || 0, gateOf })
       || [{ left: 0, top: 0, width: t?.cols || 0, height: t?.rows || 0, gate: gateOf(active) }];
     return { regions, info };
+  }
+
+  _appOfWindow(windowId) {
+    return this.manager?.appOfWindow?.(windowId) ?? captureAppOf([this.layout], { windowId });
+  }
+
+  _proseLayerData() { return this.manager?.applicationsLayer?.() || this.layout?.sequenceGroups || null; }
+
+  // This terminal now holds a picture of window `windowId` (null: its own screen again).
+  showPicture(windowId) {
+    this._pictureOf = windowId ? { windowId, at: Date.now() } : null;
+    this.prose?.refresh();
   }
 
   get inCopyMode() { return this._inCopyMode; }
@@ -613,7 +634,7 @@ export class TerminalUnit {
       const pins = this.pinSet?.matchers() || [];
       const active = this.activeFindMatchers?.() || [];
       return active.length ? pins.concat(active) : pins;
-    });
+    }, { prose: () => this.prose });
 
     // Renderer choice — the crux of the glyph-rendering bug. xterm's WebGL renderer
     // rasterizes glyphs into its own texture atlas and does NOT fall back to the
@@ -651,8 +672,7 @@ export class TerminalUnit {
     this._wantsWebgl = wantsWebgl;
     // The prose font (item 278, prose-layer.js): prose rows in the system UI font while
     // Terminal > Text is Smart. DOM renderer only; the gate is the active pane's program.
-    this.prose = new ProseLayer(this.terminal, {
-      mode: proseMode,
+    this.prose = attachProse(this.terminal, {
       webgl: () => !!this._wantsWebgl || !!this._webgl,
       plan: () => this._prosePlan(),
     });
@@ -1265,7 +1285,7 @@ export class TerminalUnit {
     try { hidden = t._core?.coreService?.isCursorHidden === true; } catch (e) { /* no core */ }
     const cell = cursorCell({ box, cols: t.cols, rows: t.rows, cursorX: b?.cursorX, cursorY: b?.cursorY,
       baseY: b?.baseY, viewportY: b?.viewportY, hidden,
-      xAt: (row, col, side) => this.prose?.cellToX?.(row, col, side) });
+      xAt: proseXAt(this.prose) });
     if (!cell) return null;
     const l = this.layout;
     const id = l?.activeWindowId;
@@ -1471,7 +1491,8 @@ export class TerminalUnit {
       // The windows in the order the host named (item 191, SplitManager.swipeFeed), else tmux's.
       const { windows, start } = this._feedList();
       if (start < 0) { this._sf = { none: true }; return; }
-      f = this._sf = { none: false, strip: new SwipeStrip({ host: this.terminalEl, windows, cache: this.captureCache, live: this.terminal, start }), began: false, timer: null, released: null, outlined: this._feedShown || null };
+      f = this._sf = { none: false, strip: new SwipeStrip({ host: this.terminalEl, windows, cache: this.captureCache, live: this.terminal, start,
+        appOf: (id) => this._appOfWindow(id), layer: () => this._proseLayerData() }), began: false, timer: null, released: null, outlined: this._feedShown || null };
     }
     if (f.none) return;
     clearTimeout(f.timer); f.timer = null;
@@ -2233,7 +2254,7 @@ export class TerminalUnit {
   }
 
   // The buffer cell a screen point names: THE point→cell conversion of the terminal
-  // (selection-handles.js pointToCell). Rows floor into the row they land on; columns round to
+  // (prose-wiring.js drawnCell, over selection-handles.js pointToCell). Rows floor into the row they land on; columns round to
   // the nearest column BOUNDARY, because a selection's edge lives between characters —
   // clicking the right half of a character takes it, the left half doesn't (xterm decides its
   // own drags the same way: half a cell added before rounding, in getCoords(..., isSelection))
@@ -2242,21 +2263,16 @@ export class TerminalUnit {
   // the one of the character drawn there (prose-layer.js xToCell). A mouse event's point is
   // already in cells: the layer moved the event there (prose-mouse.js), so never `drawn`.
   _cellAtPoint(clientX, clientY, { drawn = false, floor = false } = {}) {
-    const el = this._xtermScreen();
-    const t = this.terminal;
-    if (!el || !t) return null;
     // Absolute buffer row: terminal.select() and getSelectionPosition() both speak buffer
     // coordinates, and the viewport is only at 0 while nothing has scrolled.
-    return pointToCell({ x: clientX, y: clientY, box: el.getBoundingClientRect(), cols: t.cols, rows: t.rows,
-      viewportY: t.buffer?.active?.viewportY || 0, floor,
-      colAt: drawn ? (row, x) => this.prose?.xToCell?.(row, x) : null });
+    return drawnCell({ terminal: this.terminal, screen: this._xtermScreen(), prose: this.prose,
+      x: clientX, y: clientY, drawn, floor });
   }
 
   // The reverse, for what is placed by a cell: the client x of boundary `col` of screen row
-  // `row`, where it is drawn (prose-layer.js cellToX; `side` as there), else on the cell grid.
+  // `row`, where it is drawn (prose-wiring.js drawnClientX), else on the cell grid.
   _xForCell(row, col, side, box) {
-    const d = this.prose?.cellToX?.(row, col, side);
-    return box.left + (Number.isFinite(d) ? d : (col / this.terminal.cols) * box.width);
+    return drawnClientX({ prose: this.prose, cols: this.terminal.cols, row, col, side, box });
   }
 
   // Re-select from the anchor to this point. The selection is written straight into
@@ -2687,6 +2703,9 @@ export class TerminalUnit {
         // until the landing ends (_landingChanged).
         this._land.output();
         const landing = this._land.hidden;
+        // The real screen arriving long after a picture was painted ends it (the layout
+        // that names its window ends it sooner).
+        if (!this._previewHold && this._pictureOf && Date.now() - this._pictureOf.at > PICTURE_MS) this._pictureOf = null;
         if (this._previewHold) this._holdOutput(bytes);
         else this.terminal.write(bytes, this.primary && firstPaint() && !landing ? finishFirstPaint : undefined);
         // (Held: the preview is what is drawn, so that counts as the first frame.)
@@ -2739,6 +2758,7 @@ export class TerminalUnit {
 
       case MSG.TmuxLayoutUpdate:
         this.layout = JSON.parse(payload);
+        if (this._pictureOf && !this._previewHold && this.layout.activeWindowId === this._pictureOf.windowId) this._pictureOf = null;
         this.prose?.refresh();
         // A different window is on screen now, so any highlight is over text that is
         // no longer there — see viewLeftItsWindow.
@@ -2991,6 +3011,7 @@ export class TerminalUnit {
     this._previewHold = false;
     const buf = this._previewBuf;
     this._previewBuf = [];
+    this.showPicture(null);
     if (!restore) return;
     this.refreshClient();
     for (const bytes of buf) { try { this.terminal?.write(bytes); } catch (e) {} }
@@ -3324,6 +3345,7 @@ export class TerminalUnit {
     if (!cache || !this.terminal) return false;
     const entry = cache.fresh(windowId);
     if (!entry) return false;
+    this.showPicture(this.layout?.activeWindowId === windowId ? null : windowId);
     // Home + clear, then write the color-preserving snapshot.
     this.terminal.write('\x1b[H\x1b[2J');
     this.terminal.write(CaptureCache.decodeAnsi(entry));

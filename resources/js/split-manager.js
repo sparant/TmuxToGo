@@ -38,6 +38,7 @@
 // same spot, bound to whichever region is FOCUSED. Clicking a region's terminal
 // focuses it and the shared sidebar re-points to reflect/control that region.
 import { mayMove, ClosedHere, swapWhy } from './window-move.js';
+import { CAPTURE_APPS, captureAppOf, captureAppStored, noteApp } from './capture-apps.js';
 import { clearAllCaptures, CAPTURE_NAMES, captureNameOf, captureNamePatch, cleanCaptureName, compactCaptureNames } from './captures-panel.js';
 import { toPage } from './cursor-tap.js';
 import { panelsAside, tapMovesFocus } from './tap-keyboard.js';
@@ -1396,6 +1397,8 @@ export class SplitManager {
     // A capture named in another browser (item 187): relabel it here, out of the subscriber.
     this._capNamesSig = '';
     commonStore.subscribe(() => {
+      // A capture's application recorded in another browser (item 306).
+      this._capturesProseCheck();
       const sig = JSON.stringify(commonStore.section(CAPTURE_NAMES));
       if (sig === this._capNamesSig) return;
       this._capNamesSig = sig;
@@ -2023,6 +2026,10 @@ export class SplitManager {
       restore: !!restore,
       restoreAt,
       onUnstored: (r, was) => this._captureUnstored(r, was),
+      applications: () => this.applicationsLayer(),
+      appOf: (windowId, paneId) => this.appOfWindow(windowId, paneId),
+      storedApp: (name) => captureAppStored(commonStore.section(CAPTURE_APPS), name),
+      onApp: (r) => this._keepCaptureApp(r),
     });
     // A restored capture is in tmux's list already (see _syncCaptures).
     reader._listed = !!restore;
@@ -2208,6 +2215,9 @@ export class SplitManager {
       if (reader.bufferName && captureNameOf(commonStore.section(CAPTURE_NAMES), reader.bufferName)) {
         commonStore.patchSection(CAPTURE_NAMES, captureNamePatch(reader.bufferName, ''));
       }
+      if (captureAppStored(commonStore.section(CAPTURE_APPS), reader.bufferName)) {
+        commonStore.patchSection(CAPTURE_APPS, { [reader.bufferName]: null });
+      }
     }
     if (reader.host) this._reveal(reader.host, remote ? 'repick' : 'close');
     else if (this.readers.includes(reader)) { this._closeReaderPane(reader, { discard: true }); return; }
@@ -2249,6 +2259,24 @@ export class SplitManager {
     return true;
   }
 
+  // The application capture `r` was just read from (item 306, capture-apps.js), kept under its
+  // tmux buffer's name. Unknown (no layout shows the pane) clears an earlier read's.
+  _keepCaptureApp(r) {
+    if (!r.bufferName || !writeAuthority.permitWrite) return;
+    if (captureAppStored(commonStore.section(CAPTURE_APPS), r.bufferName) === r.app) return;
+    commonStore.patchSection(CAPTURE_APPS, { [r.bufferName]: r.app });
+  }
+
+  // The application key of a window (its active pane, or `paneId`), or null (capture-apps.js).
+  appOfWindow(windowId, paneId = '') {
+    return captureAppOf(this.units.map((u) => u.layout), { windowId, paneId }, this._seenApps);
+  }
+
+  // The applications, or a capture's recorded one, may have changed.
+  _capturesProseCheck() {
+    for (const r of this.captures || []) r.proseCheck?.();
+  }
+
   // The names changed (here, or in another browser): every place a capture is labelled.
   _captureNamesChanged() {
     this._capturesChanged();
@@ -2273,8 +2301,10 @@ export class SplitManager {
   _compactCaptureNames(refs) {
     if (!writeAuthority.permitWrite || !commonStore.loadedOnce) return;
     const keep = new Set([...refs.keys(), ...this.captures.map((r) => r.bufferName).filter(Boolean)]);
-    const next = compactCaptureNames(commonStore.section(CAPTURE_NAMES), keep);
-    if (next) commonStore.patch({ [CAPTURE_NAMES]: next });
+    for (const section of [CAPTURE_NAMES, CAPTURE_APPS]) {
+      const next = compactCaptureNames(commonStore.section(section), keep);
+      if (next) commonStore.patch({ [section]: next });
+    }
   }
 
   _dropCapture(reader) {
@@ -3231,7 +3261,11 @@ export class SplitManager {
 
     if (unit === this.focusedUnit) this._pushLayout(unit);
     else this._pushElsewhere();   // another view moved -> refresh what's on screen elsewhere
-    if (unit === this.focusedUnit) this.applications?.refresh();   // Settings > Applications
+    if (unit.layout) noteApp(this._seenApps || (this._seenApps = new Map()), unit.layout);
+    if (unit === this.focusedUnit) {
+      this.applications?.refresh();   // Settings > Applications
+      this._capturesProseCheck();     // …and the captures' Always monospace (item 306)
+    }
     if (this._pointed === unit) this._paintPointed();
     this._paintHead(unit);
 

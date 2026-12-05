@@ -340,6 +340,7 @@ export class HoverPreview {
     const term = a.unit.terminal;
     if (!term) return;
     this._hold(a.unit);
+    a.unit.showPicture?.(a.windowId);   // Smart text as that window's (item 306)
     this._fit(a.unit, entry);
     term.write('\x1b[H\x1b[2J');
     // Crop from the write CALLBACK: xterm parses off a queue, so the ink is only

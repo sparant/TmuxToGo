@@ -24,7 +24,8 @@
 // the DOM glue, one per ReaderView.
 import { HOLD_MS, movedPastSlop, wordAt, touchFlushBand } from './touch-select.js';
 import { touchBubble } from './touch-bubble.js';
-import { SelectionHandles, pointToBoundary, boundaryCell } from './selection-handles.js';
+import { SelectionHandles, boundaryCell } from './selection-handles.js';
+import { drawnCell } from './prose-wiring.js';
 import { extendAnchor, selectionSpan, edgeScrollDir } from './mouse-mode.js';
 import { copyBuffers } from './copy-buffer-store.js';
 
@@ -90,6 +91,7 @@ export class CaptureSelect {
 
   // ---- what SelectionHandles reads of its "unit" ----
   get terminal() { return this.reader.terminal; }
+  get prose() { return this.reader.prose; }
   get terminalEl() { return this.reader._termEl; }
   get destroyed() { return !!this.reader._closed || !!this.reader.parked; }
   get _touchHolding() { return this.hold.active; }
@@ -111,11 +113,11 @@ export class CaptureSelect {
 
   get holding() { return this.hold.active; }
 
-  _cell(x, y) {
-    const t = this.terminal, screen = this._xtermScreen();
-    if (!t || !screen) return null;
-    return pointToBoundary({ x, y, box: screen.getBoundingClientRect(), cols: t.cols, rows: t.rows,
-      viewportY: t.buffer.active.viewportY });
+  // The buffer cell a finger names, on the text as drawn (prose-wiring.js drawnCell): the
+  // boundary nearest it, or with `floor` the character under it.
+  _cell(x, y, floor = false) {
+    return drawnCell({ terminal: this.terminal, screen: this._xtermScreen(), prose: this.prose,
+      x, y, drawn: true, floor });
   }
 
   _edgeDir(y) {
@@ -131,10 +133,8 @@ export class CaptureSelect {
     if (!t || !screen || this.reader._writing) return false;
     const box = screen.getBoundingClientRect();
     if (!box.width || !box.height) return false;
-    const vy = t.buffer.active.viewportY;
-    const row = vy + Math.max(0, Math.min(t.rows - 1, Math.floor(((y - box.top) / box.height) * t.rows)));
-    // The character under the finger: floor the column (a boundary rounds).
-    const col = Math.max(0, Math.min(t.cols - 1, Math.floor(((x - box.left) / box.width) * t.cols)));
+    // The character under the finger: floored (a boundary rounds).
+    const { x: col, y: row } = this._cell(x, y, true);
     const text = t.buffer.active.getLine(row)?.translateToString(true) || '';
     const s = holdSelection(text, col, row);
     t.select(s.x, s.y, s.length);

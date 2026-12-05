@@ -51,6 +51,8 @@ import { MARK_CONTEXT, newMark, resolveMarks, logicalLines, capKey, seesMark, in
 import { bindTerminal } from './host-input.js';
 import { TouchScroll, TOUCH_STEP_PX } from './touch-scroll.js';
 import { CaptureSelect } from './capture-select.js';
+import { attachProse, capturePlan, drawnClientX } from './prose-wiring.js';
+import { monoOverride } from './applications.js';
 
 // Room left beside the columns: the .xterm padding (8px a side, index.html) and
 // the vertical scrollbar, which the reader shows — unlike a live region, it has
@@ -75,7 +77,8 @@ export class ReaderView {
   // buffer, not the pane; restoreAt is when tmux made it. onUnstored(reader, name)
   // says the server did not keep a read (a read-only connection).
   constructor({ region, head, windowId, title, send, onLoaded, marks, onMarkMissing, paneId = '',
-    bufferName = '', restore = false, restoreAt = 0, onUnstored }) {
+    bufferName = '', restore = false, restoreAt = 0, onUnstored,
+    applications = () => null, appOf = () => null, storedApp = () => null, onApp = () => {} }) {
     this.id = ++nextId;
     this.windowId = windowId;
     this.paneId = paneId;
@@ -89,6 +92,15 @@ export class ReaderView {
     this._restored = false;           // the copy on screen came from the buffer: no news to poll for
     this._restoreAt = restoreAt;
     this._onUnstored = onUnstored;
+    // Smart text (item 306): applications() is the server's layer; the application this copy
+    // was taken from is appOf(windowId, paneId) at each read, kept by onApp and read back
+    // with storedApp(bufferName) for a copy another page took (capture-apps.js).
+    this._applications = applications;
+    this._appOf = appOf;
+    this._storedApp = storedApp;
+    this._onApp = onApp;
+    this.app = null;
+    this._override = '';
     this._marks = [];          // the markers and decorations drawn for the marks
     this._markRows = new Map(); // mark id -> the buffer row its line starts on
     this._lines = null;        // the buffer's logical lines, while they hold
@@ -177,6 +189,9 @@ export class ReaderView {
       this.terminal.unicode.activeVersion = '11';
     } catch (e) { /* default widths */ }
     this.terminal.open(this._termEl);
+    // Smart text, as on a live view (prose-wiring.js): prose rows in the system font; the
+    // mouse, the selection, its handles and the find highlights follow the drawn letters.
+    this.prose = attachProse(this.terminal, { plan: () => this._prosePlan() });
     this._bindTouchScroll();
     // Hold to select, the handles and the Copy / Mark bubble, as in a live view (item 204).
     this._select = new CaptureSelect(this, { onHold: () => this._swipe?.end() });
@@ -187,7 +202,7 @@ export class ReaderView {
       const pins = this.pinSet?.matchers() || [];
       const active = this.activeFindMatchers?.() || [];
       return active.length ? pins.concat(active) : pins;
-    });
+    }, { prose: () => this.prose });
 
     // Keys: the reader takes none as input; these move the view, copy, and mark.
     // It keeps the keyboard, as any view does, until another view is focused
@@ -223,6 +238,25 @@ export class ReaderView {
     this._resizeObs.observe(this._body);
     this._poll = setInterval(() => this._tick(), READER_POLL_MS);
     this.reload('bottom');
+  }
+
+  // The application this copy was taken from (its key), or null.
+  get appKey() {
+    return this.app || this._storedApp(this.bufferName) || null;
+  }
+
+  _prosePlan() {
+    const t = this.terminal;
+    const layer = this._applications();
+    const app = this.appKey;
+    this._override = monoOverride(layer, { app });
+    return capturePlan({ cols: t.cols, rows: t.rows, layer, app });
+  }
+
+  // The applications (or the capture's recorded one) may have changed: redraw when that
+  // changes how this copy is drawn.
+  proseCheck() {
+    if (this.prose && monoOverride(this._applications(), { app: this.appKey }) !== this._override) this.prose.refresh();
   }
 
   // A one-finger drag scrolls the copy, content following the finger. xterm 6
@@ -318,9 +352,12 @@ export class ReaderView {
     const info = msg.info || {};
     if (msg.text) {
       const restoring = this._restoring;
+      // The application the pane runs as it is read (a copy read back keeps its stored one).
+      msg.app = restoring ? null : this._appOf(this.windowId, info.paneId || this.paneId);
       this._applySnapshot(msg, info, atob(msg.data || ''));
       this._restoring = false;
       this._restored = restoring;
+      if (!restoring) this._onApp(this);
       // Asked to keep it in tmux and not told it was: the capture is this page's.
       if (!restoring && this.bufferName && msg.buffer !== this.bufferName) {
         const was = this.bufferName;
@@ -348,6 +385,7 @@ export class ReaderView {
   _applySnapshot(msg, info, binary) {
     const t = this.terminal;
     this._shot = { msg, info, binary };
+    this.app = msg.app || null;
     // A re-read landed: what it replaced can be put back.
     if (!this._undoing) {
       this._undo = this._undoNext || null;
@@ -667,7 +705,9 @@ export class ReaderView {
     if (r < 0 || r >= t.rows) return null;
     const box = screen.getBoundingClientRect();
     if (!box.height) return null;
-    return { x: box.left + ((match.col + 0.5) / t.cols) * box.width, y: box.top + ((r + 0.5) / t.rows) * box.height };
+    // The middle of the match's first character, where it is drawn.
+    const at = (col, side) => drawnClientX({ prose: this.prose, cols: t.cols, row: r, col, side, box });
+    return { x: (at(match.col, 'start') + at(match.col + 1, 'end')) / 2, y: box.top + ((r + 0.5) / t.rows) * box.height };
   }
 
   // Mark the current line — or unmark it, when it is marked. Says which ('marked',
@@ -753,6 +793,7 @@ export class ReaderView {
     if (!this.parked) return;
     this.parked = false;
     this.fit();
+    this.prose?.refresh();
     this.paintMarks();
     this._tick();
   }
@@ -788,7 +829,13 @@ export class ReaderView {
     terminal.loadAddon(fitAddon);
     terminal.open(termEl);
     const reader = this;
+    // Smart text, as the previewed window's (item 306); the thumbnails stay monospace.
+    let picture = null;
+    const prose = attachProse(terminal, { plan: () => capturePlan({ cols: terminal.cols, rows: terminal.rows,
+      layer: reader._applications(), app: picture ? reader._appOf(picture, '') : null }) });
     this._preview = {
+      prose,
+      showPicture(windowId) { picture = windowId; prose.refresh(); },
       previewOf: this,
       region: this.region,
       terminal,
@@ -811,11 +858,13 @@ export class ReaderView {
   }
 
   destroy() {
+    this._preview?.prose.dispose();
     this._preview?.terminal.dispose();
     this._closed = true;
     clearInterval(this._poll);
     clearTimeout(this._sayTimer);
     this._resizeObs?.disconnect();
+    this.prose?.dispose();
     this.highlights?.dispose();
     for (const d of this._marks) d.dispose();
     this._select?.destroy();

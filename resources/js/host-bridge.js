@@ -1940,7 +1940,7 @@ export function installHostBridge(win = globalThis) {
     otherTerminal: true,
     // Prose text, the phone preview: the profile's proseText drives the switch; the state says
     // whether the focused terminal's layer is drawing (ProseLayer.state.on).
-    prose: { mode: proseMode, state: (m) => (m?.focusedUnit?.prose?.state?.on ? 'on' : 'off') },
+    prose: { mode: proseMode, state: (m) => ((m?.findReader || m?.focusedUnit)?.prose?.state?.on ? 'on' : 'off') },
   });
   onSocketClosed((u) => bridge.socketClosed(u));
   // A focused text field of a panel stays above the keyboard the profile reports (field-lift.js,

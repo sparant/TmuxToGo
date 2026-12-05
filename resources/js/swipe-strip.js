@@ -1,17 +1,29 @@
 // The vertical swipe's strip: the session's windows stacked on one tall page, drawn over the
 // terminal while the fingers (and a flick's momentum) move it. Each page is a read-only
 // xterm of the live terminal's size showing that window's capture (capture-cache.js), so a
-// page looks as the terminal does. The live terminal is not touched until the strip has
+// page looks as the terminal does, Smart text included (prose-wiring.js, item 306: the same
+// switch and each window's application override), so a page slides in as it will settle. A
+// page's prose is drawn within xterm's own render of it: never a frame of waiting, and the
+// swipe never waits for a page. The live terminal is not touched until the strip has
 // settled (terminal-unit.js commits it); the maths is two-finger-swipe.js.
 import { Terminal } from '@xterm/xterm';
+import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { CaptureCache } from './capture-cache.js';
+import { attachProse, capturePlan } from './prose-wiring.js';
 import { chooseEntry, entryKey, needsDraw } from './strip-entry.js';
 import { rubber, settleIndex, settleMs } from './two-finger-swipe.js';
 
 export class SwipeStrip {
   // host: the element the strip covers (the terminal's container); windows: [{id, name}];
   // live: the live xterm (size, font, theme are copied); start: index of the window on screen.
-  constructor({ host, windows, cache, live, start }) {
+  // appOf(windowId) -> its application key or null; layer() -> the server's applications.
+  constructor({ host, windows, cache, live, start, appOf = () => null, layer = () => null }) {
+    this._appOf = appOf;
+    this._layer = layer;
+    // The cursor on screen as the swipe began: the start window's page keeps its typing block.
+    const b = live.buffer?.active;
+    this._cursor = b && !live._core?.coreService?.isCursorHidden
+      ? { x: b.cursorX, y: b.cursorY + b.baseY - b.viewportY } : null;
     this.host = host;
     this.windows = windows;
     this.cache = cache;
@@ -70,13 +82,19 @@ export class SwipeStrip {
     if (!needsDraw(p.key, entry)) return;
     if (p.labelEl) { p.labelEl.remove(); p.labelEl = null; }
     if (!p.xterm) {
+      const o = this.live.options;
       p.xterm = new Terminal({
         cols: this.live.cols, rows: this.live.rows,
-        fontSize: this.live.options.fontSize, fontFamily: this.live.options.fontFamily,
-        theme: this.live.options.theme, scrollback: 0, disableStdin: true,
+        fontSize: o.fontSize, fontFamily: o.fontFamily, fontWeight: o.fontWeight, fontWeightBold: o.fontWeightBold,
+        letterSpacing: o.letterSpacing, lineHeight: o.lineHeight, minimumContrastRatio: o.minimumContrastRatio,
+        theme: o.theme, scrollback: 0, disableStdin: true,
         cursorStyle: 'bar', cursorInactiveStyle: 'none', allowProposedApi: true,
       });
+      try { p.xterm.loadAddon(new Unicode11Addon()); p.xterm.unicode.activeVersion = '11'; } catch (e) { /* default widths */ }
       p.xterm.open(p.el);
+      const term = p.xterm;
+      p.prose = attachProse(term, { plan: () => capturePlan({ cols: term.cols, rows: term.rows, layer: this._layer(),
+        app: this._appOf(w.id), cursor: i === this.start ? this._cursor : null }) });
       p.tag = this._tag(p.el, w.name);
     }
     p.xterm.write('\x1b[H\x1b[2J');
@@ -182,7 +200,7 @@ export class SwipeStrip {
   destroy() {
     this._clearEnd();
     if (this._capListener) this.cache.removeEventListener('update', this._capListener);
-    for (const p of this.pages.values()) { try { p.xterm?.dispose?.(); } catch (e) {} }
+    for (const p of this.pages.values()) { try { p.prose?.dispose(); p.xterm?.dispose?.(); } catch (e) {} }
     this.el.remove();
   }
 }
