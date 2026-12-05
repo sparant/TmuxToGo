@@ -849,6 +849,7 @@ export class SidebarCopy {
       return html`
         <input
           class="window-edit cap-edit"
+          data-wt-lift="own"
           aria-label="Name this capture"
           placeholder="Name this capture"
           .value=${c.name || ''}
