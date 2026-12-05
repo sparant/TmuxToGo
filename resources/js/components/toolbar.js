@@ -94,7 +94,7 @@ import {
 import {
   clampRecentsMax, fitTabCount, stripEdges, RECENTS_MIN, RECENTS_MAX, recentsPrefs, clampKept, clampPerPage, PER_PAGE_MIN, PER_PAGE_MAX,
   RECENT_DRAG_TYPE, recentDragPayload, parseRecentDrag,
-  stripTrack,
+  stripTrack, coverTrack,
 } from '../recents-strip.js';
 import { labelPrefs, windowLabel, windowTitle } from '../window-label.js';
 import { KIND, kindOf, kindTraits, itemTitle, holdStands } from '../view-item.js';
@@ -608,6 +608,14 @@ class WebtmuxToolbar extends LitElement {
        set only while the row meets the strip. */
     :host([strip-right]) .tabs-grid { margin-right: calc(-1 * var(--wt-strip-x, 0px) - 8px); }
     :host([strip-left]) .tabs-grid { margin-left: calc(-1 * var(--wt-strip-x, 0px) - 8px); }
+    /* THE ROW UNDER THE HOST'S STATUS CORNER (recents-strip.js coverTrack, profile
+       cornerCover): the track runs on to the row's end under the system's clock and icons,
+       and the grid keeps --wt-cover-x of it out of its pages (_stripInset), so the last
+       tab and the "⋯" scroll clear. A fitted (unpanned) strip just ends before it. */
+    :host([cover-right][pans]) .tabs-grid { margin-right: -8px; }
+    :host([cover-left][pans]) .tabs-grid { margin-left: -8px; }
+    :host([cover-right]:not([pans])) { padding-right: calc(var(--wt-cover-x, 0px) + 8px); }
+    :host([cover-left]:not([pans])) { padding-left: calc(var(--wt-cover-x, 0px) + 8px); }
     /* A phone-width panned strip: tighter tabs, so three or more are on screen at once
        on a ~370px strip (the closed foldable's) rather than two. Long names ellipsize;
        the full name is in the tab's hint and the sidebar. */
@@ -3934,6 +3942,9 @@ class WebtmuxToolbar extends LitElement {
   // The track under the host's side strip (_applyStrip): the part of the strip that
   // runs on under it is hidden, so the pages are the width before it.
   _stripInset() {
+    const keep = parseFloat(this.style.getPropertyValue('--wt-cover-x')) || 0;
+    if (keep && this.hasAttribute('cover-left')) return { lead: keep + 8 };
+    if (keep && this.hasAttribute('cover-right')) return { trail: keep + 8 };
     const x = parseFloat(this.style.getPropertyValue('--wt-strip-x')) || 0;
     if (!x) return {};
     if (this.hasAttribute('strip-left')) return { lead: x + 8 };
@@ -4610,6 +4621,7 @@ class WebtmuxToolbar extends LitElement {
   // strip-left/strip-right attributes and --wt-strip-x only when they change, so the track's
   // own resize (it grows by the extension) does not come back here as a new answer.
   _applyStrip() {
+    this._applyCover();
     const p = this.hostProfile;
     let t = null;
     if (p?.barStrip && p.toolbar === 'recents') {
@@ -4627,6 +4639,29 @@ class WebtmuxToolbar extends LitElement {
     if ((this.style.getPropertyValue('--wt-strip-x') || '') !== x) {
       if (x) this.style.setProperty('--wt-strip-x', x); else this.style.removeProperty('--wt-strip-x');
     }
+  }
+
+  // The row's end under the host's status corner (profile cornerCover, recents-only):
+  // cover-left/cover-right and --wt-cover-x, set only when they change, and the panned
+  // strip laid out again then (its box need not change for its kept end to).
+  _applyCover() {
+    const p = this.hostProfile;
+    let t = null;
+    if (p?.cornerCover && p.toolbar === 'recents') {
+      const r = this.getBoundingClientRect();
+      t = coverTrack({ cover: p.cornerCover, bar: { x: r.left, y: r.top, width: r.width, height: r.height } });
+    }
+    const side = t?.side || '';
+    const x = t ? `${t.keep}px` : '';
+    let changed = false;
+    for (const s of ['left', 'right']) {
+      if (this.hasAttribute(`cover-${s}`) !== (side === s)) { this.toggleAttribute(`cover-${s}`, side === s); changed = true; }
+    }
+    if ((this.style.getPropertyValue('--wt-cover-x') || '') !== x) {
+      if (x) this.style.setProperty('--wt-cover-x', x); else this.style.removeProperty('--wt-cover-x');
+      changed = true;
+    }
+    if (changed) this._grid?.layout();
   }
 
   _observeStrip() {

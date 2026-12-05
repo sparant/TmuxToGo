@@ -216,9 +216,11 @@ export const TOOLBARS = Object.freeze(['full', 'recents']);
 // name, key }: which saved view profile this page reads and writes, view-profile.js;
 // always present), recentsStrip (the profile's `barStrip` { side, width }: the system's
 // side strip the recents track runs on under, to the screen edge; the --wt-host-strip-*
-// variables; recents-strip.js stripTrack). Not the host's layout `profile` above: that is
-// hello.profile.
-export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue', 'view', 'recentsStrip', 'paneCommand', 'viewWithProfile', 'cursorTap', 'swipeOrder', 'paneApp', 'serverSequences', 'appTrace', 'sequenceGroups', 'viewToolsTray']);
+// variables; recents-strip.js stripTrack), cornerCover (the profile's `cornerCover` { x, y,
+// width, height }: the system's status cluster over an end of the toolbar row; the recents
+// track runs on under it and scrolls clear, Exposé keeps below it; recents-strip.js
+// coverTrack). Not the host's layout `profile` above: that is hello.profile.
+export const FEATURES = Object.freeze(['panelRegion', 'profileEcho', 'statusOpen', 'blocked', 'sidebarMode', 'toolbarPlace', 'panelLastUsed', 'toolbarSpan', 'toolbarHidden', 'overlayState', 'lastUsedOverlay', 'panelOverlay', 'viewControls', 'reconnect', 'lastUsedStep', 'panelFull', 'sidebarSections', 'pinsMode', 'ready', 'viewProfile', 'twoFingerSwipe', 'tapKeyboard', 'workQueue', 'view', 'recentsStrip', 'paneCommand', 'viewWithProfile', 'cursorTap', 'swipeOrder', 'paneApp', 'serverSequences', 'appTrace', 'sequenceGroups', 'viewToolsTray', 'cornerCover']);
 // Where the toolbar row goes while a panel region is shown: TOOLBAR_PLACES (panel-region.js).
 export { TOOLBAR_PLACES };
 // Features that need the panel host.
@@ -368,6 +370,10 @@ export function normalizeProfile(p, settingsGroups = null, { views = false, comp
   const out = normalizeProfileV2(p);
   const strip = barStrip(p);
   if (strip) out.barStrip = strip;
+  // The host's status cluster over an end of the toolbar row (recents-strip.js coverTrack):
+  // kept when it is a rectangle with a size, else absent.
+  const cover = isObj(p) ? rect(p.cornerCover) : null;
+  if (cover && cover.width > 0 && cover.height > 0) out.cornerCover = cover;
   if (views) out.focusView = isObj(p) && p.focusView === true;
   // The host's instance id (scope of the one-window-one-view rule; view-identity.js
   // pageScope): kept when well formed, else null (the page then uses one scope per host).

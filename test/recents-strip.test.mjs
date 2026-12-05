@@ -598,6 +598,20 @@ test('regions accept only our own drags, and can tell from `types` alone', () =>
 // ---- the window that replaces a closed one -------------------------------------------
 
 
+// ---- coverTrack: the row under the host's status corner ----------------------------
+import { coverTrack } from '../resources/js/recents-strip.js';
+
+test('coverTrack: the kept end of a row under a corner rectangle', () => {
+  const cover = { x: 525, y: 0, width: 144, height: 82 };
+  const bar = { x: 0, y: 44, width: 669, height: 44 };
+  assert.deepEqual(coverTrack({ cover, bar }), { side: 'right', keep: 144 });
+  assert.deepEqual(coverTrack({ cover: { ...cover, x: 0 }, bar }), { side: 'left', keep: 144 });
+  assert.equal(coverTrack({ bar }), null);
+  assert.equal(coverTrack({ cover, bar: { ...bar, y: 82 } }), null, 'the row under the corner meets nothing');
+  assert.equal(coverTrack({ cover, bar: { ...bar, width: 400 } }), null, 'a row that ends short of it');
+  assert.equal(coverTrack({ cover: { ...cover, x: 300, width: 100 }, bar }), null, 'not at an end');
+});
+
 // ---- stripTrack: the track under the system's side strip ---------------------------
 import { stripTrack } from '../resources/js/recents-strip.js';
 

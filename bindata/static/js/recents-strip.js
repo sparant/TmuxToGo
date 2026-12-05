@@ -668,3 +668,26 @@ export function stripTrack({ strip, bar, viewportWidth, blocked = [], row = null
   if (!(extend > 0)) return null;
   return { side, extend, spacer: extend };
 }
+
+// ---- the row under the host's status corner ---------------------------------------
+//
+// The native host may move the toolbar row up beside the system's status cluster at a top
+// corner (profile `cornerCover`: { x, y, width, height }, feature `cornerCover`). The row
+// keeps its box; the track runs on under the cluster, and its pages end `keep` px short of
+// that end, so the last tab and the "⋯" scroll fully into the clear.
+//
+//   cover  the host's rectangle in the viewport, or null
+//   bar    the toolbar row's box { x, y, width, height } in the viewport
+//
+// { side: 'left'|'right', keep } when the rectangle lies over one end of the row, else null.
+export function coverTrack({ cover, bar } = {}) {
+  const ok = (r) => !!r && [r.x, r.y, r.width, r.height].every(Number.isFinite) && r.width > 0 && r.height > 0;
+  if (!ok(cover) || !ok(bar)) return null;
+  if (cover.y >= bar.y + bar.height || cover.y + cover.height <= bar.y) return null;
+  const barEnd = bar.x + bar.width, end = cover.x + cover.width;
+  let side, keep;
+  if (end >= barEnd - 1 && cover.x > bar.x) { side = 'right'; keep = barEnd - cover.x; }
+  else if (cover.x <= bar.x + 1 && end < barEnd) { side = 'left'; keep = end - bar.x; }
+  else return null;
+  return keep > 0 && keep < bar.width ? { side, keep } : null;
+}

@@ -1142,7 +1142,8 @@ class WebtmuxExpose extends LitElement {
   _placeClear() {
     const st = this.style;
     const p = this.hostProfile;
-    const blocked = Array.isArray(p?.blocked) ? p.blocked : [];
+    // …and of the host's status corner (cornerCover), which only the toolbar row runs under.
+    const blocked = [...(Array.isArray(p?.blocked) ? p.blocked : []), ...(p?.cornerCover ? [p.cornerCover] : [])];
     const root = document.documentElement;
     const W = root?.clientWidth || 0, H = root?.clientHeight || 0;
     if (this.region || !p || !W || !H) {
