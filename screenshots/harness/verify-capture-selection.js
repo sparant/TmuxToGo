@@ -71,9 +71,18 @@ async function geom() {
     return { x: b.left, y: b.top, cw: b.width / r.terminal.cols, ch: b.height / r.terminal.rows, rows: r.terminal.rows };
   });
 }
+// The drawn box of the character in column `col` of screen row `row`, in page x: where Smart
+// text draws it on a prose row (item 306), else its cell.
+async function drawnBox(row, col) {
+  const g = await geom();
+  const d = await rd((r, [row, col]) => { const b = r.prose?.cellBox(row, col); return b ? { left: b.left, width: b.width } : null; }, [row, col]);
+  return d ? { l: g.x + d.left, r: g.x + d.left + d.width } : { l: g.x + col * g.cw, r: g.x + (col + 1) * g.cw };
+}
+// The middle of that character.
 async function cellPoint(row, col) {
   const g = await geom();
-  return { x: g.x + (col + 0.5) * g.cw, y: g.y + (row + 0.5) * g.ch };
+  const b = await drawnBox(row, col);
+  return { x: (b.l + b.r) / 2, y: g.y + (row + 0.5) * g.ch };
 }
 const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts });
 async function tapAt(x, y) { await touch('touchStart', [{ x, y }]); await sleep(40); await touch('touchEnd', []); }
@@ -165,15 +174,18 @@ async function phone(browser) {
   check('…the selection stays after the lift', (await selection()) === 'CAPSEL-ALPHA bravo-word charlie', JSON.stringify(await selection()));
   let h = await waitFor(async () => { const x = await handles(); return x.start && x.end ? x : null; }, 1500);
   const g = await geom();
-  check('two handles show at the ends of the selection', !!h && Math.abs(h.start.x - (g.x + ls[row].indexOf('CAPSEL') * g.cw)) < 3
-    && Math.abs(h.end.x - (g.x + (ls[row].indexOf('charlie') + 7) * g.cw)) < 3, JSON.stringify({ h, g }));
+  const startBox = await drawnBox(row, ls[row].indexOf('CAPSEL'));
+  const endBox = await drawnBox(row, ls[row].indexOf('charlie') + 6);
+  const wordBox = await drawnBox(row, ls[row].indexOf('bravo-word') + 'bravo-word'.length - 1);
+  check('two handles show at the ends of the selection', !!h && Math.abs(h.start.x - startBox.l) < 3
+    && Math.abs(h.end.x - endBox.r) < 3, JSON.stringify({ h, g, startBox, endBox }));
   await page.screenshot({ path: '/src/screenshots/verify/capture-selection-phone.png' });
 
-  // 2. Drag the end handle 8 cells left ("charlie" and its space).
+  // 2. Drag the end handle left over "charlie" and its space, to the end of "bravo-word".
   if (h?.end) {
     const from = { x: h.end.x, y: h.end.y };
     await touch('touchStart', [from]);
-    await moveFinger(from, { x: from.x - 8 * g.cw, y: from.y });
+    await moveFinger(from, { x: from.x - (endBox.r - wordBox.r), y: from.y });
     await touch('touchEnd', []);
   }
   check('dragging the end handle shrinks the selection', (await waitFor(async () => (await selection()) === 'CAPSEL-ALPHA bravo-word' && 1, 1500)) === 1,
@@ -249,9 +261,10 @@ async function desktop(browser) {
   const ls = await rlines();
   const row = rowOf(ls, 'CAPSEL-ALPHA');
   const a = await cellPoint(row, 0), z = await cellPoint(row, 'CAPSEL-ALPHA bravo-word'.length - 1);
-  await page.mouse.move(a.x - 2, a.y);
+  const first = await drawnBox(row, 0), last = await drawnBox(row, 'CAPSEL-ALPHA bravo-word'.length - 1);
+  await page.mouse.move(first.l + 1, a.y);
   await page.mouse.down();
-  await page.mouse.move(z.x + 4, z.y, { steps: 8 });
+  await page.mouse.move(last.r - 1, z.y, { steps: 8 });
   await page.mouse.up();
   const sel = await waitFor(selection, 1500);
   check('desktop: a mouse drag selects in the capture', sel === 'CAPSEL-ALPHA bravo-word', JSON.stringify(sel));

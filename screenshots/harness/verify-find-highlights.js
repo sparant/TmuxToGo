@@ -58,10 +58,14 @@ async function drawnVsScreen(src, flags, edge) {
       for (const mm of t.matchAll(re)) want.push({ y, x: mm.index });
     }
     const first = boxes[0];
-    const firstCol = first ? Math.round(parseFloat(first.style.left) / cw) : -1;
+    let firstCol = first ? Math.round(parseFloat(first.style.left) / cw) : -1;
     const firstRow = first ? Math.round(parseFloat(first.parentElement.style.top)
       / (screen.offsetHeight / term.rows)) : -1;
     const firstWant = want.find((w) => w.y === firstRow);
+    // On a prose row (Smart text, item 306) the box belongs at the drawn character, not on its
+    // cell: the wanted column when it starts where that character is drawn (±1 px), else -3.
+    const drawn = firstWant ? u.prose?.cellBox?.(firstRow, firstWant.x) : null;
+    if (drawn) firstCol = Math.abs(parseFloat(first.style.left) - drawn.left) <= 1 ? firstWant.x : -3;
     return { drawn: boxes.length, want: want.length, firstCol, firstRow, wantCol: firstWant ? firstWant.x : -2 };
   }, [src, flags, edge]);
 }
