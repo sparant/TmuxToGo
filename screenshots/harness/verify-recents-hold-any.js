@@ -81,7 +81,8 @@ async function until(fn, ms = 2500) {
     let wins = tmux('list-windows', '-t', 'dev', '-F', '#{window_id}').trim().split('\n');
     while (wins.length < 3) { tmux('new-window', '-d', '-t', 'dev', '-n', `w${wins.length}`); wins = tmux('list-windows', '-t', 'dev', '-F', '#{window_id}').trim().split('\n'); }
     await page.evaluate(() => { const m = window.splitManager; m.clearRecents?.(); m.setRecentsMax(8); });
-    await sleep(500);
+    await page.evaluate(() => window.webtmuxHost?.command('setSetting', { id: 'toolbar.recentMax', value: 8 }));
+    await sleep(600);
     for (const id of wins.slice(0, 3).reverse()) { await page.evaluate((id) => window.splitManager.goToWindow(id, 'dev'), id); await sleep(350); }
     // A service instance: a real record when the store takes one, a recents entry either way.
     const SVC = await page.evaluate(() => {
@@ -94,10 +95,12 @@ async function until(fn, ms = 2500) {
       return id;
     });
     await sleep(800);
+    await page.evaluate(() => window.splitManager.setRecentsMax(8));
+    await sleep(800);
     let s = await state(page, SVC);
     check('setup: the service tab is in the strip', s.idx >= 0 && s.ids.length >= 4, JSON.stringify(s));
     const center = async (id) => { const t = (await state(page, id)).tab; return t ? { x: t.x, y: t.y } : null; };
-    const hold = async (id, ms = 700) => { const p = await center(id); await touch(cdp, 'touchStart', p); await sleep(ms); await touch(cdp, 'touchEnd'); };
+    const hold = async (id, ms = 700) => { const p = await center(id); if (!p) return; await touch(cdp, 'touchStart', p); await sleep(ms); await touch(cdp, 'touchEnd'); };
 
     // 1. hold arms it and keeps it armed
     await hold(SVC);
