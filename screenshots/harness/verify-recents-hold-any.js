@@ -112,7 +112,7 @@ async function until(fn, ms = 2500) {
         const el = i >= 0 ? rr.querySelectorAll('.tabs .rtab:not(.spare) .tab')[i] : null;
         if (!el || !sc) return;
         const box = sc.getBoundingClientRect(), r = el.getBoundingClientRect();
-        if (r.left < box.left + 70 || r.right > box.right - 70) sc.scrollLeft += (r.left - box.left) - 80;
+        if (r.left < box.left + 70 || r.right > box.right - 70) sc.scrollLeft += r.right - box.right + 20;
       }, id);
       await sleep(150);
        const t = (await state(page, id)).tab; return t ? { x: t.x, y: t.y } : null; };
@@ -137,7 +137,7 @@ async function until(fn, ms = 2500) {
       const first = (await state(page, s.ids[0])).tab;
       await touch(cdp, 'touchStart', from);
       await sleep(60);
-      const to = { x: Math.max(30, first ? first.x - 10 : 30), y: from.y };
+      const to = { x: Math.max(30, Math.min(from.x - 150, first ? first.x : 30)), y: from.y };
       for (let i = 1; i <= 16; i++) { await touch(cdp, 'touchMove', { x: from.x + ((to.x - from.x) * i) / 16, y: from.y }); await sleep(20); }
       await sleep(1200);   // still over the drop place, as verify-touch-drag.js does
       await touch(cdp, 'touchEnd');
