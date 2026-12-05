@@ -132,6 +132,7 @@ async function until(fn, ms = 2500) {
       await sleep(400);
       const g2 = (await state(page, SVC)).grip || s.grip;
       const from = { x: g2.x, y: g2.y };
+      console.log('INFO  grip at', JSON.stringify(g2), 'top element:', await page.evaluate((p) => { const e = window.splitManager.toolbar.shadowRoot.elementFromPoint(p.x, p.y); return e ? `${e.tagName}.${e.className}` : 'none'; }, from));
       const first = (await state(page, s.ids[0])).tab;
       await touch(cdp, 'touchStart', from);
       await sleep(60);
