@@ -135,15 +135,23 @@ var serviceName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$`)
 
 // ParseServices reads the option's value. Empty is no services. An invalid
 // entry is an error, so a bad write is noticed rather than half applied.
-// firstChars is s cut to at most n bytes at a rune boundary, with "..." when it was cut.
-func firstChars(s string, n int) string {
-	if len(s) <= n {
-		return s
+// errContext quotes up to 24 bytes either side of where the JSON parse stopped (the start of v when the
+// error has no offset), cut at character boundaries.
+func errContext(v string, err error) string {
+	at := 0
+	var se *json.SyntaxError
+	if errors.As(err, &se) {
+		at = int(se.Offset) - 1
 	}
-	for n > 0 && !utf8.RuneStart(s[n]) {
-		n--
+	at = min(max(at, 0), len(v))
+	lo, hi := max(at-24, 0), min(at+24, len(v))
+	for lo > 0 && !utf8.RuneStart(v[lo]) {
+		lo--
 	}
-	return s[:n] + "..."
+	for hi < len(v) && !utf8.RuneStart(v[hi]) {
+		hi++
+	}
+	return fmt.Sprintf("%d: %q", at, v[lo:hi])
 }
 
 func ParseServices(v string) ([]Service, error) {
@@ -153,9 +161,9 @@ func ParseServices(v string) ([]Service, error) {
 	}
 	var list []Service
 	if err := json.Unmarshal([]byte(v), &list); err != nil {
-		// The value's own first characters, quoted, so a log (and the page's state.servicesPoll) says what
-		// was there instead of only where the parse stopped.
-		return nil, fmt.Errorf("services: %v (the option starts %q)", err, firstChars(v, 48))
+		// What the parse stopped at, quoted, so a log (and the page's state.servicesPoll) says what was
+		// there instead of only that it stopped.
+		return nil, fmt.Errorf("services: %v (%d bytes, at %s)", err, len(v), errContext(v, err))
 	}
 	if len(list) > maxServices {
 		return nil, fmt.Errorf("services: %d entries (at most %d)", len(list), maxServices)

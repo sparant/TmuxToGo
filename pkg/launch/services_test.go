@@ -38,17 +38,20 @@ func TestParseServices(t *testing.T) {
 	}
 }
 
-// A value that does not parse says what it started with (a launcher log and the page's state.servicesPoll
-// carry the message), cut to 48 bytes at a character boundary.
+// A value that does not parse says where it stopped and what was there (a launcher log and the page's
+// state.servicesPoll carry the message), a window of bytes cut at character boundaries.
 func TestParseServicesErrorNamesTheValue(t *testing.T) {
-	_, err := ParseServices("_wt_junk [1]")
-	if err == nil || !strings.Contains(err.Error(), `starts "_wt_junk [1]"`) {
+	_, err := ParseServices("[\n  {\"name\": \"web\", \"port\": 1,\n  _\n}]")
+	if err == nil || !strings.Contains(err.Error(), `_`) || !strings.Contains(err.Error(), "bytes, at ") {
 		t.Fatalf("got %v", err)
 	}
-	long := strings.Repeat("é", 100)
-	_, err = ParseServices("x" + long)
-	if err == nil || !strings.Contains(err.Error(), `...`) || !utf8.ValidString(err.Error()) || len(err.Error()) > 200 {
+	long := "[" + strings.Repeat("é", 100) + "]"
+	_, err = ParseServices(long)
+	if err == nil || !utf8.ValidString(err.Error()) || len(err.Error()) > 250 {
 		t.Fatalf("got %q", err)
+	}
+	if _, err = ParseServices("nope"); err == nil || !strings.Contains(err.Error(), `4 bytes, at 1: "nope"`) {
+		t.Fatalf("got %v", err)
 	}
 }
 
