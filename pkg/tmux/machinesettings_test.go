@@ -137,6 +137,13 @@ func TestServicesOptionIsOneLine(t *testing.T) {
 	if got := globalOpt(f, ServicesOption); got != `[{"name":"a","port":1}]` {
 		t.Errorf("written option %q", got)
 	}
+	// Item 298: the Fix links answer goes to the file and the one-line copy.
+	if err := c.SetServices(`[{"name":"a","port":1,"fixLinks":true}]`); err != nil {
+		t.Fatal(err)
+	}
+	if l, has, _ := NewServicesStore(path).Current(); !has || compactList(l) != `[{"name":"a","port":1,"fixLinks":true}]` || globalOpt(f, ServicesOption) != compactList(l) {
+		t.Errorf("fixLinks: file %q option %q", l, globalOpt(f, ServicesOption))
+	}
 	if got := compactList("not json\n"); got != "not json\n" {
 		t.Errorf("non-JSON changed: %q", got)
 	}

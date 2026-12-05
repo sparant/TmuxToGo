@@ -90,4 +90,8 @@ func TestSetServicesDropsBadLists(t *testing.T) {
 	if got, _ := validServices([]byte(`[{"name":"a","port":1,"public":true},{"name":"b","port":2,"public":false},{"name":"c","port":3}]`)); got != `[{"name":"a","port":1,"public":true},{"name":"b","port":2},{"name":"c","port":3}]` {
 		t.Fatalf("public flag: %q", got)
 	}
+	// Item 298: the Fix links answer is kept, yes or no; unasked stays absent.
+	if got, _ := validServices([]byte(`[{"name":"a","port":1,"fixLinks":true},{"name":"b","port":2,"fixLinks":false},{"name":"c","port":3}]`)); got != `[{"name":"a","port":1,"fixLinks":true},{"name":"b","port":2,"fixLinks":false},{"name":"c","port":3}]` {
+		t.Fatalf("fixLinks: %q", got)
+	}
 }
