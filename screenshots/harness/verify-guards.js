@@ -178,7 +178,7 @@ async function readWrite() {
     const w = (l?.windows || []).find((x) => x.id !== l.activeWindowId);
     return w ? w.id : '';
   });
-  await mgr((m, id) => m.focusedUnit?.selectWindow(id), other);
+  await mgr((m, id) => m.focusedUnit?.selectWindowAs('pick', id), other);
   await sleep(2000);
   check('select-window works with -w', other && activeWindow('dev') === other,
     `${before} -> ${activeWindow('dev')} (wanted ${other})`);

@@ -37,6 +37,7 @@
 // One-sidebar illusion: there is a SINGLE <webtmux-sidebar> element, always in the
 // same spot, bound to whichever region is FOCUSED. Clicking a region's terminal
 // focuses it and the shared sidebar re-points to reflect/control that region.
+import { mayMove, ClosedHere, swapWhy } from './window-move.js';
 import { clearAllCaptures, CAPTURE_NAMES, captureNameOf, captureNamePatch, cleanCaptureName, compactCaptureNames } from './captures-panel.js';
 import { toPage } from './cursor-tap.js';
 import { panelsAside, tapMovesFocus } from './tap-keyboard.js';
@@ -959,10 +960,10 @@ export class SplitManager {
   // last pane, a capture deleted). Under the reader it may have been sitting on a
   // window another pane has since taken — a window is on screen once, so it picks
   // one of its own, as a new pane does.
-  _reveal(unit) {
+  _reveal(unit, why = 'repick') {
     this._showIn(unit, null);
     const id = unit?.layout?.activeWindowId;
-    if (id && this._unitShowing(id, unit)) this._autoPick(unit);
+    if (id && this._unitShowing(id, unit)) { unit._autoPickWhy = why; this._autoPick(unit); }
   }
 
   // A pane shows its own live view again, as a switcher acting on it asks.
@@ -983,7 +984,7 @@ export class SplitManager {
       unit._targetWindowId = id;
       unit._targetSession = session || null;
       unit._pickOnLayout = { id, session };
-    } else unit._autoPickPending = true;
+    } else { unit._autoPickPending = true; unit._autoPickWhy = 'pick'; }
     return unit;
   }
 
@@ -1015,7 +1016,7 @@ export class SplitManager {
   // instead and moves the primary into that slot, showing that pane's window (and
   // reader) — on screen, exactly what closing the primary's pane should look like.
   // quiet: put the focus back without recording an access.
-  closeView(view, { quiet = false, discard = false } = {}) {
+  closeView(view, { quiet = false, discard = false, why = 'close' } = {}) {
     const reader = this.readers.includes(view) ? view : null;
     if (reader) {
       if (this._markPreview?.reader === reader) { this._markPreview = null; this._paintMarkPreview(); }
@@ -1023,7 +1024,7 @@ export class SplitManager {
       view = reader.host;
       if (this.units.length < 2) {
         const had = this.focusedView === reader;
-        this._reveal(view);
+        this._reveal(view, why);
         if (discard) this._dropCapture(reader);
         this._capturesChanged();
         if (had) this.focus(view, { quiet });
@@ -1064,7 +1065,7 @@ export class SplitManager {
     // that replaced it first (that view may not be the one taking the focus).
     if (this.focusedUnit !== liveBefore) this.focus(this.focusedUnit, { quiet: true });
     this.focus(keep, { quiet });
-    if (moveTo?.windowId) this._placeWindowIn(view, moveTo.windowId, moveTo.session || '');
+    if (moveTo?.windowId) this._placeWindowIn(view, moveTo.windowId, moveTo.session || '', why);
     this._syncSplitClass();
     this._refitSoon();
 
@@ -1158,7 +1159,8 @@ export class SplitManager {
   // elsewhere, and a tab dropped on a region names that region outright. The exchange
   // lives in region-move.js — including why the other region takes this one's view
   // rather than being sent somewhere of its own.
-  moveWindowTo(unit, id, session = '') {
+  // `why`: a person's reason (window-move.js): a drop, a pick, a promote.
+  moveWindowTo(unit, id, session = '', why = 'pick') {
     const u = unit || this.focusedUnit;
     if (!u || !id) return;
     const target = this.units.indexOf(u);
@@ -1175,7 +1177,7 @@ export class SplitManager {
         this.hover.cancel();
         this._swapPanes(u, holder);
         this.focus(holder);
-        this._placeWindowIn(holder, id, session);
+        this._placeWindowIn(holder, id, session, why);
         holder.terminal?.focus();
         return;
       }
@@ -1197,7 +1199,7 @@ export class SplitManager {
     if (landing !== this.focusedUnit) this.focus(landing);
     for (const m of plan.moves) {
       const mu = this.units[m.index];
-      this._placeWindowIn(mu, m.windowId, m.session);
+      this._placeWindowIn(mu, m.windowId, m.session, why);
       // The hidden other terminal takes the window that was showing: kept now (its pairing
       // for a reopen), and not counted as a visit.
       if (mu && this._isParked(mu)) {
@@ -1209,6 +1211,7 @@ export class SplitManager {
     // most-recently-used auto-pick a freshly split region gets, on its next layout.
     if (plan.vacate != null && this.units[plan.vacate]) {
       this.units[plan.vacate]._autoPickPending = true;
+      this.units[plan.vacate]._autoPickWhy = why;
     }
     landing.terminal?.focus();
   }
@@ -1540,11 +1543,11 @@ export class SplitManager {
         // A restore still on its way must not land after us on the taken window.
         u._restoreWindowId = null;
         u._restoreSession = null;
-        this._placeWindowIn(u, step.id, step.session || '');
+        this._placeWindowIn(u, step.id, step.session || '', 'repick');
       } else if (step.action === 'empty') {
         this._setViewEmpty(true);
       } else if (step.action === 'close') {
-        this.closeView(u, { quiet: true });
+        this.closeView(u, { quiet: true, why: 'repick' });
       }
     }
     // Claim what the page shows now (the window it moved to, or the one it kept).
@@ -1598,7 +1601,7 @@ export class SplitManager {
     });
     if (!plan || !stateStore.patchSection(plan.section, plan.patch)) return false;
     this._noteSwap(plan, id, give.windowId, give.session);
-    this._putWindowIn(u, id, plan.takeSession || '', { focus: true });
+    this._putWindowIn(u, id, plan.takeSession || '', { focus: true, why: 'pick' });
     this._persistSplitState();
     this._refreshViews();
     u.terminal?.focus();
@@ -1744,7 +1747,7 @@ export class SplitManager {
     this._setViewEmpty(false);
     // The window the attach parked it on was passed through, not visited.
     if (cur && cur !== pick.id) unit._accessSeenId = cur;
-    this._placeWindowIn(unit, pick.id, pick.session || '');
+    this._placeWindowIn(unit, pick.id, pick.session || '', 'land');
   }
 
   // The empty state of a view whose every window is shown in another view: over its
@@ -1834,14 +1837,21 @@ export class SplitManager {
   _mirrorSplitState() {
     const view = this._split.mirror();
     if (!view) return;
-    if (this._viewsCap) { this._applyMainView(view); return; }
+    // Another page's layout moves no shared session (window-move.js). The one exception is
+    // a trade the person has just made in this app's other window.
+    let mark = null;
+    if (!this.viewId) {
+      mark = incomingSwap(stateStore.section(this._split.sectionName), { last: this._lastSwapN, self: null });
+      if (mark) this._lastSwapN = mark.n;
+    }
+    if (this._viewsCap) { this._applyMainView(view, { mark }); return; }
     const list = view.regions || [];
     const want = list.length + 1;
     let reshaped = false;
     this._restoringSplit = true;
     try {
       while (this.units.length > want) {
-        this.closeView(this.units[this.units.length - 1], { quiet: true });
+        this.closeView(this.units[this.units.length - 1], { quiet: true, why: 'mirror' });
         reshaped = true;
       }
       while (this.units.length < want) {
@@ -1860,7 +1870,7 @@ export class SplitManager {
         if (!u.layout) { u._restoreWindowId = t.windowId; u._restoreSession = t.session; return; }
         // Mirrored, not visited: the browser that moved there recorded the visit.
         u._suppressAccessIds.add(t.windowId);
-        if (!this._placeWindowIn(u, t.windowId, t.session || '')) u._suppressAccessIds.delete(t.windowId);
+        if (!this._placeWindowIn(u, t.windowId, t.session || '', swapWhy(mark, t.windowId))) u._suppressAccessIds.delete(t.windowId);
       });
       // The arrangement, only if it differs — rebuilding it resets the sizes.
       const regions = this.units.map((u) => u.region);
@@ -1904,7 +1914,7 @@ export class SplitManager {
         // live views.
         for (const r of this.readers.filter((x) => !x.host)) this._closeReaderPane(r, { quiet: true });
         for (const u of this.units) this._showIn(u, null);
-        for (const v of this.units.slice(1)) this.closeView(v);
+        for (const v of this.units.slice(1)) this.closeView(v, { why: 'mirror' });
       }
       if (view && view.primaryWindowId && this.units[0]) {
         this.units[0]._restoreWindowId = view.primaryWindowId;
@@ -2197,7 +2207,7 @@ export class SplitManager {
         commonStore.patchSection(CAPTURE_NAMES, captureNamePatch(reader.bufferName, ''));
       }
     }
-    if (reader.host) this._reveal(reader.host);
+    if (reader.host) this._reveal(reader.host, remote ? 'repick' : 'close');
     else if (this.readers.includes(reader)) { this._closeReaderPane(reader, { discard: true }); return; }
     this._dropCapture(reader);
     this._capturesChanged();
@@ -3239,7 +3249,7 @@ export class SplitManager {
       const { id, session } = unit._pickOnLayout;
       unit._pickOnLayout = null;
       if (unit.layout.activeWindowId !== id) unit._accessSeenId = unit.layout.activeWindowId;
-      this._placeWindowIn(unit, id, session);
+      this._placeWindowIn(unit, id, session, 'pick');
     }
 
     this._applyRestoreTarget(unit);
@@ -3380,10 +3390,14 @@ export class SplitManager {
     if (prev.session !== session && !vanished) return;
     if (unit._targetWindowId && unit._targetWindowId === cur) return;
     if ((lay.windows || []).some((w) => w.id === prev.id)) return;
+    // A shared session whose window went by itself (or by another device) stays on tmux's
+    // own choice: every device attached would otherwise pick one, over each other.
+    const why = this._closeWhy(prev.id);
+    if (!mayMove({ move: 'select', why, shared: !!unit.sharedSession })) return;
     const next = this._pickWindowFor(unit, prev);
     // Where tmux parked the view is not somewhere the user went.
     unit._accessSeenId = cur;
-    if (next && next.id !== cur) this._placeWindowIn(unit, next.id, next.session);
+    if (next && next.id !== cur) this._placeWindowIn(unit, next.id, next.session, why);
   }
 
   // Case two: the view's socket closed because its session died with the window. Once
@@ -3410,8 +3424,10 @@ export class SplitManager {
       if (next) {
         u._restoreWindowId = next.id;
         u._restoreSession = next.session;
+        u._restoreWhy = this._closeWhy(gone.id);
       } else {
         u._autoPickPending = true;
+        u._autoPickWhy = this._closeWhy(gone.id);
       }
       u.reconnectNow();
     }
@@ -3449,8 +3465,10 @@ export class SplitManager {
       return;
     }
     const saved = { windowId: unit._restoreWindowId, session: unit._restoreSession };
+    const why = unit._restoreWhy || 'restore';
     unit._restoreWindowId = null;
     unit._restoreSession = null;
+    unit._restoreWhy = null;
 
     const cur = this.logicalSession(unit);
     const view = resolveRestoreView({
@@ -3470,20 +3488,25 @@ export class SplitManager {
     // other session: marking would swallow the landing's real access) lives there
     // too; its intermediate layout is covered by _navSuppress below instead.
     const bootId = unit.layout.activeWindowId;
-    const plan = planRestoreLanding({ view, bootId, session: cur, bootVisit: bootIsVisit({ hosted: this.hosted }) });
+    // On a shared session a restore selects nothing (window-move.js): with nowhere else to
+    // switch to, it stays where tmux is, as with nothing saved.
+    const follow = !mayMove({ move: 'select', why, shared: !!unit.sharedSession });
+    const hop = !!view && !!view.session && view.session !== cur;
+    const plan = planRestoreLanding({ view: follow && !hop ? null : view, bootId, session: cur, bootVisit: bootIsVisit({ hosted: this.hosted }) });
     if (plan.markSeen) unit._accessSeenId = plan.markSeen;
     // An independent view's primary staying put must not stay on a window another view
     // shows (its saved one was taken meanwhile): it lands as a new view would.
     if (!plan.nav && this.viewId && unit === this.units[0]) { this._landView(unit); return; }
     if (!plan.nav) return;   // nothing restorable, or already there
+    if (follow) { this._followIntoSession(unit, plan.nav.session, why); return; }
     unit._targetWindowId = plan.nav.id;
     unit._targetSession = plan.nav.session;
     if (plan.nav.hop) {
       // Same transient guard the live switcher uses (see _onUnitLayout's _navSuppress).
       unit._navSuppress = hopGuard(plan.nav.id, plan.nav.session);
-      unit.switchSession(plan.nav.session);
+      unit.switchSessionAs(why, plan.nav.session);
     }
-    unit.selectWindow(plan.nav.id);
+    unit.selectWindowAs(why, plan.nav.id);
   }
 
   // A new split's first layout (splitAdd). It shows the window picked, as a rule:
@@ -3504,7 +3527,7 @@ export class SplitManager {
     }
     if (shown === start.id) return;
     unit._accessSeenId = shown;
-    this._placeWindowIn(unit, start.id, start.session || '');
+    this._placeWindowIn(unit, start.id, start.session || '', 'land');
   }
 
   // Land a new pane (or one whose window was taken) on the most recently used
@@ -3512,6 +3535,9 @@ export class SplitManager {
   _autoPick(unit) {
     unit._autoPickPending = false;
     if (!unit.layout) { unit._autoPickPending = true; return; }
+    const why = unit._autoPickWhy || 'repick';
+    unit._autoPickWhy = null;
+    if (!mayMove({ move: 'select', why, shared: !!unit.sharedSession })) return;
     const activeId = unit.layout.activeWindowId;
     const target = this._pickWindowFor(unit);
     if (target && target.id !== activeId) {
@@ -3520,7 +3546,7 @@ export class SplitManager {
       // strip (_onUnitLayout). _placeWindowIn claims the target at once, so a rapid
       // second split can't grab it; the landing is recorded when its layout arrives.
       unit._accessSeenId = activeId;
-      this._placeWindowIn(unit, target.id, target.session);
+      this._placeWindowIn(unit, target.id, target.session, why);
     }
   }
 
@@ -3993,7 +4019,7 @@ export class SplitManager {
     for (const v of this._viewsShowing({ id, session })) {
       const pane = this._paneOf(v);
       const next = this._pickWindowFor(pane, { id, session: session ?? (this._itemOf(v)?.session || '') });
-      if (next) this._putWindowIn(pane, next.id, next.session);
+      if (next) this._putWindowIn(pane, next.id, next.session, { why: 'close' });
     }
     const before = this.recentItems.length;
     this.recentItems = this.recentItems.filter(e => !matches(e));
@@ -4438,11 +4464,11 @@ export class SplitManager {
     if (!unit || !stop?.id) return;
     const session = this.logicalSession(unit);
     if (!stop.session || stop.session === session) {
-      unit.selectWindow(stop.id, { feed: true });
+      unit.selectWindowAs('step', stop.id, { feed: true });
       return;
     }
     unit._suppressAccessIds?.add(stop.id);
-    this._placeWindowIn(unit, stop.id, stop.session);
+    this._placeWindowIn(unit, stop.id, stop.session, 'step');
   }
 
   // The host's Go back (bridge command windowSwipeBack, item 191): the focused terminal returns to
@@ -5656,7 +5682,7 @@ export class SplitManager {
     if (pickPlan({ holder: !!holder }) === 'focus') { this.focus(holder); holder.terminal?.focus(); return; }
     // Shown in another view (another app window): never twice (_pickInOtherView).
     if (this._shownWindowId(u) !== id && this._pickInOtherView(id, u)) return;
-    this._putWindowIn(u, id, session, { focus: true });
+    this._putWindowIn(u, id, session, { focus: true, why: 'pick' });
     u.terminal?.focus();
   }
 
@@ -5664,14 +5690,14 @@ export class SplitManager {
   // live view gives way to it (the reader stays listed), a reader pane gets a live
   // view of it (_liveIn). focus: the pane takes the focus before it switches, as a
   // pick does; without it, the focus is left where it is (a tab's × moving a view on).
-  _putWindowIn(pane, id, session = '', { focus = false } = {}) {
+  _putWindowIn(pane, id, session = '', { focus = false, why = 'pick' } = {}) {
     if (!pane || !id) return null;
     if (this._isReaderPane(pane)) return this._liveIn(pane, id, session);
     // The window under a reader is only passed through on the way to `id`.
     this._passingThrough = pane.cover && this._shownWindowId(pane) !== id ? pane : null;
     try { this._showIn(pane, null); } finally { this._passingThrough = null; }
     if (focus && pane !== this.focusedUnit) this.focus(pane);
-    this._placeWindowIn(pane, id, session);
+    this._placeWindowIn(pane, id, session, why);
     return pane;
   }
 
@@ -5713,7 +5739,7 @@ export class SplitManager {
     const { free, any } = this.sessionWindow(session, unit);
     if (!free) return any ? 'busy' : 'unknown';
     unit._suppressAccessIds.add(free.id);
-    this._placeWindowIn(unit, free.id, session);
+    this._placeWindowIn(unit, free.id, session, 'step');
     return 'moved';
   }
 
@@ -5726,10 +5752,10 @@ export class SplitManager {
     const holder = this._unitShowing(id, null);
     if (!holder && this._pickInOtherView(id, pane)) return;
     const plan = pickPlan({ holder: !!holder, named });
-    if (plan === 'place') { this._putWindowIn(pane, id, session); return; }
+    if (plan === 'place') { this._putWindowIn(pane, id, session, { why: 'pick' }); return; }
     if (plan === 'trade') this._swapPanes(pane, holder);
     this.focus(holder);
-    if (plan === 'trade') this._placeWindowIn(holder, id, session);
+    if (plan === 'trade') this._placeWindowIn(holder, id, session, 'pick');
     holder.terminal?.focus();
   }
 
@@ -5741,7 +5767,9 @@ export class SplitManager {
   // second region is the one giving a window up, so it must not steal focus, and the
   // window it is being handed is by definition one another region was just showing.
   // Returns false when the region is already on that view and nothing was sent.
-  _placeWindowIn(u, id, session = '') {
+  // `why`: a reason of window-move.js. On a shared session a move the page makes by itself
+  // sends no select (a restore may still switch back to its session), and claims nothing.
+  _placeWindowIn(u, id, session, why) {
     if (!u || !id) return false;
     // The session the pane is GOING to when a hop is in flight (its layout not back yet):
     // the server reads what follows against that session, so a window of the session the
@@ -5762,16 +5790,22 @@ export class SplitManager {
     // are selected as they are (the server has the hop already).
     const listStale = !!u._targetSession && u._targetSession !== this.logicalSession(u);
     const inList = listStale || (u.layout?.windows || []).some(w => w.id === id);
+    const select = mayMove({ move: 'select', why, shared: !!u.sharedSession });
+    if (!select) {
+      if (!needHop || !mayMove({ move: 'switch', why, shared: !!u.sharedSession })) return false;
+      this._followIntoSession(u, session, why);
+      return true;
+    }
     if (needHop) {
       // Guard the hop's intermediate layouts: on the way it shows this window in the
       // session we're LEAVING, then the new session's current window, and neither
       // is a visit — see _onUnitLayout's _navSuppress handling.
       u._navSuppress = hopGuard(id, session);
-      u.switchSession(session);
+      u.switchSessionAs(why, session);
     } else if (!inList) {
       if (!session || !u.layout || session === curSession) return false; // unreachable
       u._navSuppress = hopGuard(id, session);
-      u.switchSession(session);
+      u.switchSessionAs(why, session);
     }
     // A deliberate navigation: the first-load adopt must not undo it (see _touchSplit).
     this._touchSplit();
@@ -5780,8 +5814,29 @@ export class SplitManager {
     // going — see _viewOf).
     u._targetSession = session || curSession;
     u._targetWindowId = id;
-    u.selectWindow(id);
+    u.selectWindowAs(why, id);
     return true;
+  }
+
+  // Back into a shared session, on whatever window it shows now: no window is claimed. The
+  // one it lands on counts as the restore's landing does (a visit).
+  _followIntoSession(u, session, why) {
+    u._targetSession = session;
+    u._targetWindowId = null;
+    u._navSuppress = null;
+    u.switchSessionAs(why, session);
+  }
+
+  // The person closed a window or a session on this device (window-move.js ClosedHere).
+  noteClosedHere({ window: id = '', session = '' } = {}) {
+    this._closedHere ||= new ClosedHere();
+    this._closedHere.note(session
+      ? (this._placements || []).filter((p) => p.session === session).map((p) => p.id)
+      : [id]);
+  }
+
+  _closeWhy(id) {
+    return this._closedHere?.has(id) ? 'close' : 'repick';
   }
 
   // Keyboard nav across the recents strip: move to the VISUALLY adjacent entry
@@ -6912,7 +6967,7 @@ export class SplitManager {
     if (cap === !!this._viewsCap) return;
     this._viewsCap = cap;
     if (cap) {
-      for (const u of this.units.slice(1)) if (u !== this._other.unit) this.closeView(u, { quiet: true });
+      for (const u of this.units.slice(1)) if (u !== this._other.unit) this.closeView(u, { quiet: true, why: 'repick' });
     } else {
       this._otherDrop();
       this._other = { ...INITIAL_OTHER, unit: null };
@@ -7028,7 +7083,7 @@ export class SplitManager {
       this._otherHanded = { id: a.window, session: a.session || '' };
       this._otherRemember(a.window, a.session || '');
       const holder = this._unitShowing(a.window, null);
-      if (unit && !holder) this._placeWindowIn(unit, a.window, a.session || '');
+      if (unit && !holder) this._placeWindowIn(unit, a.window, a.session || '', 'repick');
     }
     // Shown in the host's other window: nothing of it here, its window free for that one.
     if (a.away === true) this._otherDrop();
@@ -7200,7 +7255,7 @@ export class SplitManager {
 
   // Two views at most: a saved or mirrored split restores only the main terminal's window.
   // navigate: move it there now (a mirror); else it is set as a restore its layout applies.
-  _applyMainView(view, { boot = false } = {}) {
+  _applyMainView(view, { boot = false, mark = null } = {}) {
     const main = this.units[0];
     if (!main || !view?.primaryWindowId) return;
     const id = view.primaryWindowId;
@@ -7210,7 +7265,7 @@ export class SplitManager {
     this._restoringSplit = true;
     try {
       main._suppressAccessIds.add(id);
-      if (!this._placeWindowIn(main, id, session)) main._suppressAccessIds.delete(id);
+      if (!this._placeWindowIn(main, id, session, swapWhy(mark, id))) main._suppressAccessIds.delete(id);
     } finally {
       this._restoringSplit = false;
     }

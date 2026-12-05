@@ -6,6 +6,7 @@
 // of these side by side, each driving its OWN grouped session + sidebar. A unit
 // is keyed to a `sessionName` (empty = the shared base / primary region) and a
 // pair of DOM elements: the div xterm opens into, and its sidebar component.
+import { mayMove } from './window-move.js';
 import { readClipboardForPaste, imagesFromDataTransfer, dragHasFiles } from './image-paste.js';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
@@ -1503,7 +1504,7 @@ export class TerminalUnit {
     // A stop of the host's order may be in another session (item 191): the manager hops there.
     if (id && idx !== f.strip.start) {
       if (typeof this.manager?.feedSelect === 'function') this.manager.feedSelect(this, w);
-      else this.selectWindow(id, { feed: true });   // paints its capture at once
+      else this.selectWindowAs('step', id, { feed: true });   // paints its capture at once
     }
     f.strip.destroy();
   }
@@ -1540,7 +1541,7 @@ export class TerminalUnit {
     if (from < 0) return false;
     const t = feedTarget(ids.length, from, delta);
     if (t.bounced) { this._swipeBounceOnce(delta); return false; }
-    this.selectWindow(ids[t.index]);
+    this.selectWindowAs('step', ids[t.index]);
     return true;
   }
 
@@ -3067,7 +3068,7 @@ export class TerminalUnit {
         // The console-sharing rule is the BASE session's: an independent view's primary
         // (its own grouped session, web-v-<id>) restores its window freely, as a split
         // region does.
-        primary: this.primary && !this.sessionName,
+        primary: this.sharedSession,
         base,
         activeWindowId: active,
         desiredSession: this.desiredSession,
@@ -3108,8 +3109,11 @@ export class TerminalUnit {
         if (plan.select) this._targetWindowId = plan.select;
         if (plan.hop) this._targetSession = plan.hop;
         // Both sends ride the same serialized ws (see goToWindow).
-        if (plan.hop) this.switchSession(plan.hop);
-        if (plan.select) this.selectWindow(plan.select);
+        // A shared session's window is left as tmux has it: the landing there is no
+        // visit this device chose.
+        if (plan.hop && !plan.select && this.sharedSession) this._suppressAccessNext = true;
+        if (plan.hop) this.switchSessionAs('restore', plan.hop);
+        if (plan.select) this.selectWindowAs('restore', plan.select);
         return;   // the resulting layout re-remembers the restored view
       }
     }
@@ -3267,7 +3271,16 @@ export class TerminalUnit {
     this.sendMessage(MSG.TmuxSelectPane, paneId);
   }
 
-  selectWindow(windowId, { feed = false } = {}) {
+  // Is this terminal on a session others show too? The primary view's main terminal is
+  // (window-move.js); a split region and a named view's terminals have their own.
+  get sharedSession() {
+    return !!this.primary && !this.sessionName;
+  }
+
+  // Make `windowId` this terminal's session's current window. `why` is a reason of
+  // window-move.js; on a shared session only the person's own action sends anything.
+  selectWindowAs(why, windowId, { feed = false } = {}) {
+    if (!mayMove({ move: 'select', why, shared: this.sharedSession })) return false;
     // Any other way of moving the pane ends the feed's pending preview; the feed's own
     // select is no visit either (it is recorded when the pane is tapped into).
     // Moving on from a window the feed settled on records it first (it was being seen).
@@ -3286,6 +3299,7 @@ export class TerminalUnit {
     // so arrow-browse suppression applies uniformly — see noteAccess.)
     this.sendMessage(MSG.TmuxSelectWindow, windowId);
     this._armLanding();
+    return true;
   }
 
   // Blit the target window's cached capture into this unit's xterm immediately,
@@ -3353,12 +3367,14 @@ export class TerminalUnit {
   // Kill a window by id (sidebar hover ×). Grouped sessions share the list, so the
   // server's kill-window by @id removes it from every pane.
   killWindow(windowId) {
+    this.manager?.noteClosedHere?.({ window: windowId });
     this._pageNavAt = Date.now();   // the page moved this pane (SplitManager._swapOnTmuxSwitch)
     this.sendMessage(MSG.TmuxKillWindow, windowId);
   }
 
   // Kill a session by logical name (sidebar hover ×).
   killSession(sessionName) {
+    this.manager?.noteClosedHere?.({ session: sessionName });
     this.sendMessage(MSG.TmuxKillSession, sessionName);
   }
 
@@ -3374,10 +3390,13 @@ export class TerminalUnit {
   // elsewhere too). The sidebar's tree view names the session, because the row whose
   // × was clicked can belong to any of them.
   unlinkWindow(windowId, session = '') {
+    this.manager?.noteClosedHere?.({ window: windowId });
     this.sendMessage(MSG.TmuxUnlinkWindow, windowId + (session ? ' ' + session : ''));
   }
 
-  switchSession(sessionName) {
+  // Show `sessionName` in this terminal (its own client only), for a reason of window-move.js.
+  switchSessionAs(why, sessionName) {
+    if (!mayMove({ move: 'switch', why, shared: this.sharedSession })) return false;
     this._pageNavAt = Date.now();   // the page moved this pane (SplitManager._swapOnTmuxSwitch)
     // Any region may switch sessions. The backend switches only THIS pane's own
     // tmux client (-c <its tty>) and RE-GROUPS a split onto the target session
@@ -3385,6 +3404,7 @@ export class TerminalUnit {
     // another pane — cross-session navigation is safe for every pane.
     this.sendMessage(MSG.TmuxSwitchSession, sessionName);
     this._armLanding();
+    return true;
   }
 
   // Is this unit's ws currently usable for sending a request?

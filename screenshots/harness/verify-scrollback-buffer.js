@@ -311,7 +311,7 @@ async function main() {
     'sh -c "echo LAUNCHED-ONCE; sleep 600"');
   await sleep(1500);
   const jobWin = field('dev:job', '#{window_id}');
-  await mgr((m, id) => m.focusedUnit?.selectWindow?.(id) ?? m.pickRecentWindow?.({ id }), jobWin);
+  await mgr((m, id) => m.focusedUnit?.selectWindowAs?.('pick', id) ?? m.pickRecentWindow?.({ id }), jobWin);
   await sleep(1500);
   const focused = await mgr((m) => m.focusedUnit?.layout?.activeWindowId);
   if (focused !== jobWin) {

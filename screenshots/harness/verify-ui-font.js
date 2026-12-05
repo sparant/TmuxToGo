@@ -131,7 +131,7 @@ const settle = (page) => page.evaluate(async () => {
     m.sidebar.collapsed = false;
     for (const w of l.windows.slice(2, 5)) if (!m.pip.allWindowIds().includes(w.id)) m.pip.addWindow(w.id, { index: w.index, name: w.name, session: l.sessionName });
     if (m.pip.looksHidden) m.togglePreviewHidden();
-    for (const w of l.windows.slice(5, 11)) m.focusedUnit.selectWindow(w.id);
+    for (const w of l.windows.slice(5, 11)) m.focusedUnit.selectWindowAs('pick', w.id);
   });
   await page.waitForFunction(() => window.splitManager.sidebar.shadowRoot.querySelector('.window-tab[data-win]') && window.splitManager.toolbar.shadowRoot.querySelectorAll('.tab').length >= 3
     && window.splitManager.pip.shadowRoot?.querySelector('.plabel'), null, { timeout: 15000 }).catch(() => {});

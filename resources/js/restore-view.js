@@ -90,19 +90,12 @@ export function resolveRestoreView({
 // was left parked, on the reasoning that forcing its window would drag the ssh console
 // that shares the base session's attach.
 //
-// That reasoning is right about `select-window` and wrong about `switch-client`:
-//   • select-window in the BASE session moves the session itself, console and all. So
-//     within the base session the primary still follows tmux rather than yanking it —
-//     if the base session's current window changed while we were away, somebody else
-//     moved it, and their view is the shared one (this is the behavior verified when
-//     the reconnect restore was first written).
-//   • switch-client moves only THIS connection's own tmux client (the backend targets
-//     it by tty, and re-groups a split region onto the target). A pane that hops back
-//     to the session it was in leaves the base session — and the console on it —
-//     exactly where they are. There is no reason for the primary to sit this out, and
-//     the reload path (resolveRestoreView above) already hops the primary this way.
-// Hence: the cross-session restore is for every region; the same-session window
-// restore stays an extra-regions-only affair.
+// switch-client moves only THIS connection's own tmux client (the backend targets it by
+// tty, and re-groups a split region onto the target), so every region may hop back to the
+// session it was in. select-window moves the session's current window for everyone who
+// shows it, so the primary (a shared session: the base, or the one it hopped to) never
+// selects on a reconnect: it follows tmux (window-move.js, item 303). Extra regions have
+// their own grouped session and restore their window freely.
 //
 // input:
 //   primary        bool                    is this the console-sharing primary region?
@@ -145,7 +138,9 @@ export function planReconnectLanding({
       // a select-window at an id tmux no longer has there.
       const placed = !placements.length
         || placements.some((p) => p.id === desiredWindowId && (p.session || '') === desiredSession);
-      const select = desiredWindowId && placed ? desiredWindowId : null;
+      // The primary's session is shared once we are back in it too: it follows tmux
+      // there (window-move.js).
+      const select = !primary && desiredWindowId && placed ? desiredWindowId : null;
       return { markSeen: activeWindowId, park: activeWindowId, hop: desiredSession, select };
     }
   }

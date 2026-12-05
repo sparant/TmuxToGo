@@ -185,7 +185,7 @@ async function firstFrame(page) {
       const m = window.splitManager;
       const cur = m?.focusedUnit?.layout?.activeWindowId;
       const u = m?.focusedUnit;
-      if (cur && m.toolbar?.hasUpdated && !u._restoreWindowId && !u._targetWindowId) {
+      if (cur && m.toolbar?.hasUpdated && !u._restoreWindowId && !u._targetWindowId && !u._targetSession) {
         m.toolbar.updateComplete.then(() => requestAnimationFrame(() => {
           const ids = [...m.toolbar.shadowRoot.querySelectorAll('.rtab:not(.spare) .tab')].map((b) => b.getAttribute('aria-label'));
           resolve({ cur, first: m.toolbar.recent[0]?.id || null, n: m.toolbar.recent.length, labels: ids, ms: Math.round(performance.now() - t0) });

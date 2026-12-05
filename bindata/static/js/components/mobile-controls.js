@@ -438,7 +438,7 @@ class WebtmuxMobileControls extends LitElement {
   }
 
   selectWindow(windowId) {
-    window.webtmux?.selectWindow(windowId);
+    window.webtmux?.selectWindowAs('pick', windowId);
   }
 
   newWindow() {
@@ -454,7 +454,7 @@ class WebtmuxMobileControls extends LitElement {
   }
 
   switchSession(sessionName) {
-    window.webtmux?.switchSession(sessionName);
+    window.webtmux?.switchSessionAs('pick', sessionName);
     this.showSessionSelector = false;
   }
 }

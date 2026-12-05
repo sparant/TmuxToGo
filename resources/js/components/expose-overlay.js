@@ -6,7 +6,7 @@
 // to that window; Esc / backdrop click dismisses.
 //
 // The overlay is a browser/window NAVIGATOR, not a new tmux client: a tile click
-// calls manager.focusedUnit.selectWindow(id), which the per-connection controller
+// calls manager.focusedUnit.selectWindowAs('pick', id), which the per-connection controller
 // qualifies to that unit's own session. Tiles come straight from the shared
 // CaptureCache (one entry per window_id), so "one tile per window regardless of
 // how many split sessions" is intrinsic.

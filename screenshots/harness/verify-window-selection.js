@@ -112,7 +112,7 @@ async function main() {
   const first = await selectSomething();
   check('a drag selects to begin with', !!first, JSON.stringify(first));
 
-  await unit((u, id) => u.selectWindow(id), target);
+  await unit((u, id) => u.selectWindowAs('pick', id), target);
   await waitForWindow(target);
   await sleep(800);
   const afterSwitch = await selection();
@@ -163,7 +163,7 @@ async function main() {
   if (grabbed !== 'none') {
     const inTui = await selectSomething();
     check('a drag selects over the grabbing program', !!inTui, JSON.stringify(inTui));
-    await unit((u, id) => u.selectWindow(id), target);
+    await unit((u, id) => u.selectWindowAs('pick', id), target);
     await waitForWindow(target);
     await sleep(800);
     const afterTuiSwitch = await selection();

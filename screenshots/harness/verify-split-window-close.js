@@ -6,7 +6,8 @@
 //   1. A window killed under a view (its session survives): the view stays and shows the
 //      most recently used free window — not whatever tmux fell back to, and never a
 //      window the other view already has.
-//   2. The same for the first (primary) view.
+//   2. The same for the first (primary) view, closed here; closed elsewhere, it follows
+//      tmux (its session is shared: item 303).
 //   3. The LAST window of a session killed under a view: the session dies and takes the
 //      view's tmux client with it. The view re-attaches straight away and lands on the
 //      most recently used free window.
@@ -72,7 +73,7 @@ async function visitFresh(session) {
 
 async function main() {
   // Extra windows in dev, so there is plenty to kill and plenty to step to.
-  for (const n of ['k1', 'k2', 'k3', 'k4']) tmux(`new-window -d -t dev: -n ${n} 'sleep 99999'`);
+  for (const n of ['k1', 'k2', 'k3', 'k4', 'k5']) tmux(`new-window -d -t dev: -n ${n} 'sleep 99999'`);
 
   const browser = await chromium.launch();
   const ctx = await browser.newContext({
@@ -112,12 +113,24 @@ async function main() {
   // ---- 2. the same for the primary ----------------------------------------------------
   p = await panes();
   want = await expectedNext(p[0], [p[1]]);
-  tmux(`kill-window -t ${p[0]}`);
+  // The first view is on the shared base session: it moves on by its own pick only when the
+  // person closed the window here (item 303).
+  await mgr((m, id) => m.units[0].killWindow(id), p[0]);
   await sleep(2500);
   await settle(0);
   q = await panes();
   check('the first view keeps its place too', (await count()) === 2);
   check('…showing the most recently used free window', q[0] === want, `killed ${p[0]}, want ${want}, got ${q[0]}`);
+
+  // …and one closed elsewhere leaves it where tmux put the shared session.
+  p = await panes();
+  tmux(`kill-window -t ${p[0]}`);
+  await sleep(2500);
+  await settle(0);
+  q = await panes();
+  const tmuxChoice = tmux(`display-message -p -t =dev: '#{window_id}'`).trim();
+  check('a window closed elsewhere under the first view: it follows tmux', q[0] === tmuxChoice && q[0] !== p[0],
+    `killed ${p[0]}, tmux ${tmuxChoice}, got ${q[0]}`);
 
   // ---- 3. the last window of its session --------------------------------------------
   tmux(`new-session -d -s solo -n lonely 'sleep 99999'`);

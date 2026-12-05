@@ -116,7 +116,7 @@ async function main() {
   // ---- 5. the pane's own identity ------------------------------------------
   // display-message is a target-PANE command: with a bare `=name` tmux expands the
   // whole format to "" and exits 0, so this is the check that would catch it.
-  await mgr((m, want) => m.focusedUnit?.switchSession(want), NASTY_SESS);
+  await mgr((m, want) => m.focusedUnit?.switchSessionAs('pick', want), NASTY_SESS);
   await sleep(2500);
   const ident = await mgr((m) => {
     const l = m.focusedUnit?.layout;
@@ -125,7 +125,7 @@ async function main() {
   check('after switching, the pane reports its own session id and full name',
     /^\$/.test(ident.id || '') && ident.base === NASTY_SESS, JSON.stringify(ident));
 
-  await mgr((m) => m.focusedUnit?.switchSession('dev'));
+  await mgr((m) => m.focusedUnit?.switchSessionAs('pick', 'dev'));
   await sleep(2500);
 
   // ---- 6. the sidebar row: label, stoplight, navigation ---------------------

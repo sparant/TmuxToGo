@@ -9,6 +9,8 @@ if [ "${DRIVER:-}" = "verify-transfer-ui.js" ]; then
   exec bash /src/screenshots/harness/run-transfer.sh
 fi
 export DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8
+# verify-shared-window.js drops sockets and restarts the server on purpose: a short reconnect.
+if [ "${DRIVER:-}" = "verify-shared-window.js" ]; then export WT_RECONNECT_TIME="${WT_RECONNECT_TIME:-1}"; fi
 
 # verify-page.sh runs this in the prebuilt webtmux-verify image (worklist-tools/verify-image.sh in webtmux-ios),
 # which already has tmux/htop/pygments and /tmp/pw: these guards then skip every install (no network).

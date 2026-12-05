@@ -201,7 +201,7 @@ async function seedPage(page) {
   await page.waitForFunction(() => (window.splitManager.captures?.length || 0) >= 1 && window.splitManager.captures.every((c) => c.capturedAt), null, { timeout: 15000 });
   await page.evaluate(() => {
     const m = window.splitManager, l = m.focusedUnit.layout;
-    if ((m.captures?.length || 0) < 2) m.focusedUnit.selectWindow(l.windows[1].id);
+    if ((m.captures?.length || 0) < 2) m.focusedUnit.selectWindowAs('pick', l.windows[1].id);
   });
   await page.waitForFunction(() => window.splitManager.focusedUnit.layout.activeWindowId === window.splitManager.focusedUnit.layout.windows[1].id || (window.splitManager.captures?.length || 0) >= 2, null, { timeout: 10000 });
   await page.evaluate(() => { const m = window.splitManager; if ((m.captures?.length || 0) < 2) m.captureHere(); if (!(m.marks?.marks?.length)) m.markHere(); });
@@ -473,7 +473,7 @@ async function desktopSize(browser, vp) {
   }
   if (want('toolbar')) {
     // The recents row filled by visits, then the find row.
-    await page.evaluate(() => { const m = window.splitManager, l = m.focusedUnit.layout; for (const w of l.windows.slice(5, 11)) m.focusedUnit.selectWindow(w.id); });
+    await page.evaluate(() => { const m = window.splitManager, l = m.focusedUnit.layout; for (const w of l.windows.slice(5, 11)) m.focusedUnit.selectWindowAs('pick', w.id); });
     await settle(page);
     await panelChecks(page, `${tag} toolbar`, 'window.splitManager.toolbar', { headSel: '.tab, .rtab', min: 1, what: 'tabs' });
     await page.evaluate(() => window.splitManager.toggleFind());

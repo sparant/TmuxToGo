@@ -869,7 +869,7 @@ export function createHostBridge({
   // again when the narrow layout comes back.
   const endFull = () => {
     const sb = manager?.sidebar;
-    if (sb && !sb.collapsed && sb.full) sb.dismissDiscard?.();
+    if (sb && !sb.collapsed && sb.full) sb.dismissDiscard?.({ revert: false });
     manager?.pip?.setFullOpen?.(false);
   };
   const applyFull = () => {

@@ -267,7 +267,7 @@ async function touchPart(browser, label, opts, profile, full = false) {
   await tap(cdp, p);
   r = await until(page, sSel, (x) => !x.arming && x.sess === other, 3000);
   check(`${label}: a tap on the held tab switches to that session`, r.ms >= 0, S(r.s));
-  await page.evaluate(() => window.splitManager.focusedUnit.switchSession?.('dev'));
+  await page.evaluate(() => window.splitManager.focusedUnit.switchSessionAs('pick', 'dev'));
   await sleep(1200);
   await openSidebar(page);
   // 10.

@@ -12,8 +12,9 @@
 //
 // What this checks, against a real tmux server, recording from page load every frame:
 //   1. Reload with another current window (another client switched the shared session while
-//      the page was gone): after the loading screen, the main terminal shows only the
-//      remembered window, never the one the attach parked on; the page did send the landing.
+//      the page was gone): the main terminal shows that window only and moves nothing
+//      (item 303). With the remembered view in another session, it switches back to it,
+//      selects nothing, and after the loading screen shows only that session's window.
 //   2. A split region's socket drops and reconnects (a fresh grouped session, parked on another
 //      window of the group): the region shows only its own window.
 // The link is made slower than a frame for each socket's landing (see recorder()).
@@ -159,25 +160,44 @@ const savedPrimary = () => {
   check('its view is saved on the server', saved, JSON.stringify(savedPrimary()));
   await page.close();
 
-  // Another client moves the shared session while the page is gone.
+  // Another client moves the shared session while the page is gone. The reload follows it
+  // (item 303: a reload never moves the shared session), and shows that window only.
   tmux('select-window', '-t', `=dev:${parkId}`);
   check('the shared session now shows another window', cur('dev') === parkId, cur('dev'));
 
-  page = await ctx.newPage();
-  page.on('dialog', (d) => d.dismiss());
-  await page.goto(URL);
-  const settled = await waitFor(() => page.evaluate((id) => {
-    const u = window.splitManager?.units?.[0];
-    return !!u && u.layout?.activeWindowId === id && window.__wtLoader?.done
-      && window.__seen.some((s) => s.unit === 0 && s.mark === 'WANT');
-  }, wantId), 20000);
-  check('the reload settles on the remembered window', settled);
-  const r1 = await page.evaluate(() => ({ seen: window.__seen, sent: window.__sent }));
-  const marks1 = r1.seen.filter((s) => s.unit === 0 && s.mark).map((s) => s.mark);
-  check('the page sent the landing (the attach parked elsewhere)', r1.sent.some((s) => s.m === '6' + wantId), JSON.stringify(r1.sent.map((s) => s.m)));
+  const reload = async (want, mark) => {
+    page = await ctx.newPage();
+    page.on('dialog', (d) => d.dismiss());
+    await page.goto(URL);
+    const settled = await waitFor(() => page.evaluate(([id, m]) => {
+      const u = window.splitManager?.units?.[0];
+      return !!u && u.layout?.activeWindowId === id && window.__wtLoader?.done
+        && window.__seen.some((s) => s.unit === 0 && s.mark === m);
+    }, [want, mark]), 20000);
+    await sleep(1500);
+    const r = await page.evaluate(() => ({ seen: window.__seen, sent: window.__sent }));
+    return { settled, sent: r.sent.map((s) => s.m), marks: r.seen.filter((s) => s.unit === 0 && s.mark).map((s) => s.mark) };
+  };
+  const r0 = await reload(parkId, 'PARK');
+  check('the reload shows what the shared session shows, only that', r0.settled && r0.marks.every((m) => m === 'PARK'), JSON.stringify(r0.marks));
+  check('...and moves nothing', !r0.sent.some((m) => m[0] === '6' || m[0] === 'E') && cur('dev') === parkId, JSON.stringify(r0.sent));
+
+  // The remembered view in another session: the reload switches back to it (its own client
+  // only), and shows nothing of the window the attach parked on.
+  tmux('new-session', '-d', '-s', 'side', '-n', 'nd-side',
+    `stty -echo 2>/dev/null; printf '\\033[2J\\033[H== MARK-SIDE ==\\n'; exec sleep 100000`);
+  const sideId = tmux('display-message', '-p', '-t', '=side:', '#{window_id}');
+  await sleep(1200);
+  await page.evaluate((id) => { const sm = window.splitManager; sm.goToWindowIn(sm.units[0], id, 'side'); }, sideId);
+  await waitFor(() => page.evaluate((id) => window.splitManager.units[0].layout?.activeWindowId === id, sideId));
+  check('the side window is saved as the view', await waitFor(() => savedPrimary().includes(sideId)), JSON.stringify(savedPrimary()));
+  await page.close();
+  const r1 = await reload(sideId, 'SIDE');
+  check('the reload settles on the remembered session', r1.settled, JSON.stringify(r1.marks));
+  check('the page sent the switch, and no select', r1.sent.includes('Eside') && !r1.sent.some((m) => m[0] === '6'), JSON.stringify(r1.sent));
   check('after the loading screen the main terminal shows only the remembered window',
-    marks1.length > 0 && marks1.every((m) => m === 'WANT'), JSON.stringify(marks1));
-  check('the parked window was never on screen', !marks1.includes('PARK'), JSON.stringify(marks1));
+    r1.marks.length > 0 && r1.marks.every((m) => m === 'SIDE'), JSON.stringify(r1.marks));
+  check('the shared session was not moved', cur('dev') === parkId, cur('dev'));
   check('nothing is left hidden', await page.evaluate(() => !window.splitManager.units.some((u) => u.terminalEl?.dataset.landing)));
 
   // ---- 2. a split region reconnects --------------------------------------------------

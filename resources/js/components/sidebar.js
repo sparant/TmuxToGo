@@ -1178,6 +1178,7 @@ class WebtmuxSidebar extends LitElement {
     // click into the terminal) ACCEPTS it, Escape reverts to this. Null = no browse
     // in progress. Captured in updated() on the collapsed→open transition.
     this._baseline = null;
+    this._browsed = false;   // this panel has moved the view since (a session browse)
     // Windows on screen in other split views. SplitManager updates it.
     this.elsewhereWindows = [];
     this.previewIds = [];
@@ -1338,6 +1339,7 @@ class WebtmuxSidebar extends LitElement {
         // The panel is going away; any browse it was driving goes with it. A no-op
         // when the collapse came from dismissAccept/dismissDiscard (already settled).
         this.unit?.manager?.hover.cancel();
+        this._browsed = false;
         // …and so does any unanswered kill question. The popup lives INSIDE this
         // panel, so a collapse would hide it mid-question while it still held the
         // keyboard and swallowed the next click somewhere off screen.
@@ -2947,6 +2949,7 @@ class WebtmuxSidebar extends LitElement {
       this._acceptInPlace(mgr?.hover.windowId, mgr?.hover.session, PICK_SOURCE.ENTER);
       return;
     }
+    this._browsed = false;
     this._baseline = null;
     this.dismissPanel();
     if (mgr?.hover.windowId) mgr.hover.commit();
@@ -2970,7 +2973,8 @@ class WebtmuxSidebar extends LitElement {
     const target = windowId || this.activeWindow;
     const sess = session || this._ownSession();
     if (windowId && mgr) mgr.hover.commit(windowId, sess);
-    else if (windowId) this.unit?.selectWindow(windowId);
+    else if (windowId) this.unit?.selectWindowAs('pick', windowId);
+    this._browsed = false;
     this._baseline = target ? { windowId: target, session: sess } : null;
     // The keys go to what the pick shows (item 296: a click or Enter moves them to the terminal;
     // SplitManager.focusAfterPick); under a host they stay on the panel as before.
@@ -2981,8 +2985,12 @@ class WebtmuxSidebar extends LitElement {
   // took focus (the baseline), then collapse and return focus to the terminal. If
   // nothing was previewed (no baseline or already on it) this is just a plain
   // dismiss.
-  dismissDiscard() {
-    const b = this._baseline;
+  // `revert: false`: the panel is closed by the layout, not by the person: nothing is
+  // undone. Escape undoes only a browse this panel made (window-move.js 'undo'): with none,
+  // a window that differs from the one it opened on was moved from elsewhere, and stays.
+  dismissDiscard({ revert = true } = {}) {
+    const b = revert && this._browsed ? this._baseline : null;
+    this._browsed = false;
     this._baseline = null;
     if (!this.region) this.dismissPanel();   // in the panel region it stays
     // Drop the window preview outright — it never touched tmux, so "undo" is just
@@ -3008,9 +3016,9 @@ class WebtmuxSidebar extends LitElement {
     if (b.windowId) u._suppressAccessIds?.add(b.windowId);
     if (needSess) {
       u._suppressAccessNext = true;
-      u.switchSession(b.session);
+      u.switchSessionAs('undo', b.session);
     }
-    if (b.windowId) u.selectWindow(b.windowId);
+    if (b.windowId) u.selectWindowAs('undo', b.windowId);
     try { u.terminal?.focus(); } catch (e) {}
   }
 
@@ -3171,6 +3179,7 @@ class WebtmuxSidebar extends LitElement {
       if (!target || target.active) return;
       const how = this.unit?.manager?.browseSession(this.unit, target.name) || 'unknown';
       if (how === 'busy') continue;
+      this._browsed = true;
       if (how === 'unknown') {
         // Arrow-key session browsing only PREVIEWS in the pane — like ↑/↓ window
         // nav, it must not populate the recents strip. The landing window id isn't
@@ -3213,10 +3222,11 @@ class WebtmuxSidebar extends LitElement {
   _pickAndClose(windowId, session) {
     const mgr = this.unit?.manager;
     this._resetSearch();
+    this._browsed = false;
     this._baseline = null;
     this.dismissPanel();
     if (windowId && mgr) mgr.hover.commit(windowId, session);
-    else if (windowId) this.unit?.selectWindow(windowId);
+    else if (windowId) this.unit?.selectWindowAs('pick', windowId);
     try { this.unit?.focus(); } catch (e) { try { this.unit?.terminal?.focus(); } catch (_) {} }
   }
 
@@ -3488,6 +3498,7 @@ class WebtmuxSidebar extends LitElement {
   pickSession(sessionName) {
     const cur = this.layout?.sessionBase || this.layout?.sessionName;
     const mgr = this.unit?.manager;
+    if (sessionName !== cur) this._browsed = true;
     if (sessionName !== cur && mgr?.goToSession(this.unit, sessionName)) return;
     mgr?.showLiveView(this.unit);
     this.switchSession(sessionName);
@@ -3497,7 +3508,8 @@ class WebtmuxSidebar extends LitElement {
     // Already viewing this session (possibly through a grouped shadow) — no-op.
     const cur = this.layout?.sessionBase || this.layout?.sessionName;
     if (sessionName === cur) return;
-    this.unit?.switchSession(sessionName);
+    this._browsed = true;
+    this.unit?.switchSessionAs('pick', sessionName);
   }
 
   // --- Session rename (double-click a session tab; parity with window rename) ---

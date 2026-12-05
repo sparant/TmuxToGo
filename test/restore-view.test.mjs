@@ -250,8 +250,8 @@ test('the PRIMARY hops back to the session it was in', () => {
   const plan = planReconnectLanding({
     ...RECON, primary: true, desiredSession: 'editors', desiredWindowId: '@7',
   });
-  assert.deepEqual(plan, { markSeen: '@9', park: '@9', hop: 'editors', select: '@7' },
-    'switch-client moves only this connection\'s client — the console never follows');
+  assert.deepEqual(plan, { markSeen: '@9', park: '@9', hop: 'editors', select: null },
+    'switch-client moves only this connection\'s client; selecting there would move the session for everyone');
 });
 
 test('an extra region hops back the same way', () => {
@@ -317,7 +317,7 @@ test('no server directory: a cross-session hop is still honored', () => {
   // window in another session, so refusing on "unverified" would disable the restore
   // outright — the pre-directory behavior (hop and select blind) is the right degrade.
   const plan = planReconnectLanding({
-    ...RECON, placements: [], primary: true, desiredSession: 'editors', desiredWindowId: '@7',
+    ...RECON, placements: [], primary: false, desiredSession: 'editors', desiredWindowId: '@7',
   });
   assert.deepEqual(plan, { markSeen: '@9', park: '@9', hop: 'editors', select: '@7' });
 });

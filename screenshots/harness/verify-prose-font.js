@@ -1003,7 +1003,7 @@ async function main() {
     // view on another window.
     const wid = T(`display -p -t dev:${win} "#{window_id}"`).trim();
     await sleep(300);
-    await ev((id) => window.splitManager.focusedUnit.selectWindow?.(id), wid);
+    await ev((id) => window.splitManager.focusedUnit.selectWindowAs('pick', id), wid);
     return waitFor(async () => {
       const v = await snap();
       const d = await ev(() => window.splitManager.focusedUnit.prose.debugInfo());
