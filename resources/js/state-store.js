@@ -21,6 +21,18 @@
 // blob arrives ~500ms later; tmux remains the shared source of truth and wins on
 // first receipt.
 //
+// THE SERVER OWNS THE SEQUENCE NUMBER (item 308; a server that says so with
+// layout.stateSeq, webtty/statewrite.go). A write names the rev it was built on
+// (casBase) and is stored only if that is still the stored rev, as the next one; the
+// server answers every such write (result()). Refused: the answer carries the stored
+// blob, our un-acknowledged changes are merged onto it item by item (section-merge.js
+// mergeState: three rules) and sent again, at once at first, then backing off, until
+// they are in. Nothing the user did is dropped for losing a race. One write is out at
+// a time (flushNow may chain a second: casAfter), and blobs pushed meanwhile wait for
+// the answer.
+//
+// With an older server (no stateSeq) the protocol below is what runs, unchanged:
+//
 // Sync protocol:
 //   • Read on connect: the server includes `state` in every layout push. The first
 //     valid blob is adopted (appliedRev = blob.rev); later pushes apply when they
@@ -77,6 +89,7 @@
 // not let a stale rev from the old server suppress the new one's blob.
 
 import { viewProfile } from './view-profile.js';
+import { mergeState } from './section-merge.js';
 
 const CACHE_KEY = 'webtmux-state';        // single offline-cache localStorage key
 // Which tmux server the cache above was written under, so the next boot reads the
@@ -84,6 +97,12 @@ const CACHE_KEY = 'webtmux-state';        // single offline-cache localStorage k
 // servers too old to report an identity — both fall back to the bare CACHE_KEY.
 const SERVER_KEY = 'webtmux-state-server';
 const WRITE_DEBOUNCE_MS = 400;
+const ANSWER_TIMEOUT_MS = 8000;   // a write never answered counts as unsent
+const RETRY_NOW = 5;              // refusals in a row retried almost at once…
+const RETRY_STEP_MS = 20;
+const RETRY_MAX_MS = 5000;        // …then 250 ms doubling up to this
+// The fields a write carries beside the blob; an older server stores them with it.
+const WIRE_FIELDS = ['casBase', 'casId', 'casAfter'];
 
 function clone(o) {
   try { return JSON.parse(JSON.stringify(o)); } catch (e) { return null; }
@@ -146,7 +165,7 @@ function stableRender(v) {
 export function contentHash(state) {
   const rest = {};
   for (const k of Object.keys(state || {})) {
-    if (k === 'rev' || k === 'v') continue;
+    if (k === 'rev' || k === 'v' || WIRE_FIELDS.includes(k)) continue;
     rest[k] = state[k];
   }
   // FNV-1a, 32-bit. Not a security hash — a collision costs one skipped re-apply,
@@ -201,6 +220,14 @@ export class StateStore {
     this._sentRev = 0;          // rev of the flush waiting to be acked (0 = none)
     this._sentCount = 0;        // how many _pending entries that flush covered
     this._dirty = false;        // local change not yet on the wire
+    // The server-owned sequence (item 308), while the server says it keeps it.
+    this._seq = false;
+    this._own = null;           // the stored rev of OUR option as the server last said (null: not yet)
+    this._flights = [];         // writes sent and not answered: { wid, payload, count, timer }
+    this._held = null;          // the last push that arrived while one was out
+    this._refusals = 0;         // refusals in a row
+    this._writes = 0;           // numbers casId
+    this._writer = Math.random().toString(36).slice(2, 8);
 
     // Which tmux server this browser's cache belongs to. Read back from its own
     // key so a boot picks up the cache it last wrote for THIS server.
@@ -258,6 +285,7 @@ export class StateStore {
       this._pending = [];
       this._sentRev = 0;
       this._sentCount = 0;
+      this._dropFlights();
       this._pendingSend = false;
       this._dirty = false;
       this._writeCache();
@@ -288,6 +316,10 @@ export class StateStore {
   resync() {
     this._sentRev = 0;
     this._sentCount = 0;
+    // The old socket's answers and pushes are gone: whether a write out on it landed,
+    // the next push or answer shows.
+    if (this._flights.length) this._dirty = true;
+    this._dropFlights();
     if (this._readOnly) return;
     if (this._dirty || this._pendingSend || this._pending.length) {
       this._pendingSend = false;
@@ -367,10 +399,10 @@ export class StateStore {
 
   // Apply one recorded patch to the current state. Replayed verbatim after an adopt,
   // which is what makes an un-flushed local edit survive another client's blob.
-  _applyEntry(e) {
-    if (e.drop) delete this.state[e.drop];
-    else if (e.section) this.state[e.section] = { ...this.section(e.section), ...e.partial };
-    else Object.assign(this.state, e.partial);
+  _applyEntry(e, state = this.state) {
+    if (e.drop) delete state[e.drop];
+    else if (e.section) state[e.section] = { ...sectionOf(state, e.section), ...e.partial };
+    else Object.assign(state, e.partial);
   }
 
   // --- subscription ----------------------------------------------------------
@@ -400,9 +432,11 @@ export class StateStore {
   // option (or @wt_state) because this profile's own option is still unset. The store
   // then claims it once per boot: marks it dirty so it is written to the profile's own
   // option and the profile stops depending on the seed. Never in read-only mode.
-  load(incoming, serverId, { from } = {}) {
+  // `seq` (layout.stateSeq): this server owns the sequence number. Omitted: as it was.
+  load(incoming, serverId, { from, seq } = {}) {
     try {
-      this._loadInner(incoming, serverId);
+      if (seq !== undefined) this._setSeq(!!seq);
+      this._loadInner(incoming, serverId, typeof from === 'string' && !!from);
     } finally {
       // Even a push that carried nothing is an answer: the server holds no blob.
       // Sections waiting on rule 1 must be released either way, or a fresh tmux
@@ -416,7 +450,7 @@ export class StateStore {
     }
   }
 
-  _loadInner(incoming, serverId) {
+  _loadInner(incoming, serverId, seeded = false) {
     const firstCall = !this._everReceived;
     this._everReceived = true;
     this._bindServer(serverId);
@@ -425,6 +459,13 @@ export class StateStore {
     if (incoming) {
       try { blob = typeof incoming === 'string' ? JSON.parse(incoming) : incoming; }
       catch (e) { blob = null; }
+    }
+    if (blob && typeof blob === 'object') for (const k of WIRE_FIELDS) delete blob[k];
+
+    if (this._seq) {
+      if (this._flights.length) this._held = { blob, seeded, firstCall };
+      else this._push(blob, seeded, firstCall);
+      return;
     }
 
     // Server has no @wt_state yet. On the very first push, seed it from our cache /
@@ -567,6 +608,8 @@ export class StateStore {
     this._base = null;
     this._sentRev = 0;
     this._sentCount = 0;
+    this._own = null;
+    this._dropFlights();
   }
 
   _markLoaded() {
@@ -589,13 +632,63 @@ export class StateStore {
     if (!this._dirty) return false;
     clearTimeout(this._writeTimer);
     this._writeTimer = null;
-    return this._flush();
+    return this._flush({ now: true });
+  }
+
+  // The server's answer to one of our based writes (TmuxStateResult):
+  // { id, ok, rev, state?, error? }.
+  result(msg) {
+    const i = this._flights.findIndex((f) => f.wid === msg?.id);
+    if (i < 0) return;
+    if (msg.ok) {
+      const f = this._flights[i];
+      for (const x of this._flights.splice(0, i + 1)) clearTimeout(x.timer);
+      // What it covered is stored: it is the base for what is left.
+      this._pending = this._pending.slice(f.count);
+      for (const x of this._flights) x.count = Math.max(0, x.count - f.count);
+      const rev = Number(msg.rev) || Number(f.payload.rev) || 0;
+      this._base = { ...f.payload, rev };
+      this._own = rev;
+      Object.assign(this.state, { v: 1, rev });
+      this.appliedRev = rev;
+      this.lastWrittenRev = rev;
+      this._seededFromRemote = true;
+      this._dirtySeed = false;
+      this._refusals = 0;
+      if (this._pending.length && !this._flights.length) this._dirty = true;
+      this._writeCache();
+      this._takeHeld();
+      if (this._dirty) this._scheduleWrite();
+      return;
+    }
+    this._dropFlights({ keepHeld: true });
+    this._refusals++;
+    if (msg.error) {
+      console.warn('StateStore write refused', msg.error);
+      this._dirty = true;
+      this._refusals = Math.max(this._refusals, RETRY_NOW + 1);   // not at once: it would fail again
+    } else {
+      let theirs = null;
+      try { theirs = typeof msg.state === 'string' ? JSON.parse(msg.state) : (msg.state || null); } catch (e) { theirs = null; }
+      if (theirs && typeof theirs === 'object') {
+        for (const k of WIRE_FIELDS) delete theirs[k];
+        // The server's word on what it holds, whatever revs we had seen.
+        this._adopt(theirs, Number(theirs.rev) || 0);
+      } else {
+        // It holds nothing: all of ours goes.
+        this._own = 0;
+        this._base = {};
+        this._dirty = true;
+      }
+    }
+    this._takeHeld();
+    if (this._dirty) this._scheduleWrite(this._retryDelay());
   }
 
   // --- internals -------------------------------------------------------------
-  _scheduleWrite() {
+  _scheduleWrite(delay = WRITE_DEBOUNCE_MS) {
     clearTimeout(this._writeTimer);
-    this._writeTimer = setTimeout(() => this._flush(), WRITE_DEBOUNCE_MS);
+    this._writeTimer = setTimeout(() => this._flush(), delay);
   }
 
   // Push the current blob to tmux. Returns whether it actually went out.
@@ -605,7 +698,7 @@ export class StateStore {
   // failed send therefore leaves the store exactly as it was — dirty, at the old
   // rev — so resync() can retry it rather than the change disappearing with a rev
   // burned on a write nobody received.
-  _flush() {
+  _flush({ now = false } = {}) {
     this._writeTimer = null;
     // Read-only: the change lives on locally (state + offline cache) but never
     // goes out, and no rev is claimed for a write nobody will ever see.
@@ -618,6 +711,7 @@ export class StateStore {
     if (!this._send) { this._pendingSend = true; return false; }
     // Rule 1: never write over a blob we have not read.
     if (!this.loadedOnce) { this._pendingSend = true; return false; }
+    if (this._seq) return this._flushSeq(now);
 
     const rev = Math.max(this.appliedRev, this.lastWrittenRev) + 1;
     const payload = { ...this.state, v: 1, rev };
@@ -642,6 +736,116 @@ export class StateStore {
     this._dirty = false;
     this._writeCache();
     return true;
+  }
+
+  // --- the server-owned sequence (item 308) ------------------------------------
+  _setSeq(on) {
+    if (on === this._seq) return;
+    this._seq = on;
+    this._dropFlights();
+    this._sentRev = 0;
+    this._sentCount = 0;
+    this._own = on && this._base ? Number(this._base.rev) || 0 : null;
+    if (this._pending.length) this._dirty = true;
+  }
+
+  // A blob the layout carries. `seeded`: it came from another option and ours is unset.
+  _push(blob, seeded, firstCall) {
+    if (!blob || typeof blob !== 'object') {
+      if (!this._base) { this._base = {}; this._own = 0; }
+      if (firstCall && this._dirtySeed) {
+        this._dirty = true;
+        if (this._send) this._scheduleWrite();
+        else this._pendingSend = true;
+      }
+      return;
+    }
+    const rev = Number(blob.rev) || 0;
+    const own = seeded ? 0 : rev;
+    if (this._own !== null && this._base) {
+      if (seeded && (this._own > 0 || rev < (Number(this._base.rev) || 0))) return;   // read before our option was set
+      if (!seeded && rev < this._own) return;                                         // an older read
+      if (own === this._own && contentHash(blob) === contentHash(this._base)) return; // what we have
+    }
+    this._adopt(blob, own);
+  }
+
+  // `theirs` is what the server holds (own: our option's rev there). Our changes not
+  // yet stored are merged onto it.
+  _adopt(theirs, own) {
+    const base = this._base;
+    const next = clone(theirs);
+    if (base && this._pending.length) {
+      const mine = clone(base);
+      for (const e of this._pending) this._applyEntry(e, mine);
+      const merged = mergeState(base, mine, theirs, this._merges);
+      this._pending = [];
+      for (const k of new Set([...Object.keys(theirs), ...Object.keys(merged)])) {
+        if (k === 'rev' || k === 'v' || JSON.stringify(merged[k]) === JSON.stringify(theirs[k])) continue;
+        this._pending.push(k in merged ? { partial: { [k]: merged[k] } } : { drop: k });
+      }
+    }
+    this._base = clone(theirs);
+    this._own = own;
+    this.state = next;
+    for (const e of this._pending) this._applyEntry(e);
+    this.appliedRev = Number(theirs.rev) || 0;
+    this.lastWrittenRev = Math.max(this.lastWrittenRev, this.appliedRev);
+    this._seededFromRemote = true;
+    this._dirtySeed = false;
+    this._dirty = this._pending.length > 0;
+    if (this._dirty) this._scheduleWrite();
+    this._writeCache();
+    this._emit(true);
+  }
+
+  // Send the blob, built on the stored rev (or, `now`, on the write still out).
+  _flushSeq(now) {
+    if (!this._dirty) return false;
+    const prev = this._flights[this._flights.length - 1];
+    if (prev && !now) return false;               // its answer sends the rest
+    const base = prev ? Number(prev.payload.rev) || 0 : this._own || 0;
+    const rev = base > 0 ? base + 1 : Math.max(this.appliedRev, this.lastWrittenRev) + 1;
+    const payload = clone({ ...this.state, v: 1, rev });
+    const wid = `${this._writer}-${++this._writes}`;
+    const wire = { ...payload, casBase: base, casId: wid };
+    if (prev) wire.casAfter = prev.wid;
+    let ok = false;
+    try { ok = this._send(JSON.stringify(wire)) !== false; }
+    catch (e) { ok = false; console.warn('StateStore send failed', e); }
+    if (!ok) { this._pendingSend = true; return false; }
+    const timer = setTimeout(() => {
+      this._dropFlights({ keepHeld: true });
+      this._dirty = true;
+      this._takeHeld();
+      this._scheduleWrite();
+    }, ANSWER_TIMEOUT_MS);
+    timer?.unref?.();                              // node tests
+    this._flights.push({ wid, payload, count: this._pending.length, timer });
+    this._dirty = false;
+    return true;
+  }
+
+  _dropFlights({ keepHeld = false } = {}) {
+    for (const f of this._flights) clearTimeout(f.timer);
+    this._flights = [];
+    if (!keepHeld) this._held = null;
+  }
+
+  _takeHeld() {
+    if (this._flights.length || !this._held) return;
+    const h = this._held;
+    this._held = null;
+    const dirty = this._dirty;
+    this._push(h.blob, h.seeded, h.firstCall);
+    // A push never settles what was still to go.
+    if (dirty && this._pending.length) this._dirty = true;
+  }
+
+  _retryDelay() {
+    const n = this._refusals;
+    if (n <= RETRY_NOW) return n * RETRY_STEP_MS + Math.floor(Math.random() * RETRY_STEP_MS);
+    return Math.min(RETRY_MAX_MS, 250 * 2 ** Math.min(n - RETRY_NOW - 1, 8));
   }
 
   _readCache(key = this._cacheKey) {

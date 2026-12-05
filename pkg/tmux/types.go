@@ -110,6 +110,9 @@ type Layout struct {
 	// client that attaches — even after a webtmux server/client restart — converges
 	// on the same shared visual state. Unset / empty / non-JSON => omitted.
 	State json.RawMessage `json:"state,omitempty"`
+	// StateSeq says this server owns the state blobs' sequence numbers: it answers a
+	// write that names the rev it was built on (webtty/statewrite.go).
+	StateSeq bool `json:"stateSeq,omitempty"`
 	// StateFrom names the option State was read from when it is not this
 	// connection's own (a view profile's first use falls back to the seed
 	// profile's option, then @wt_state). The page adopts the blob and writes it to

@@ -77,6 +77,10 @@ type WebTTY struct {
 	ptySizeMu sync.Mutex
 	ptyCols   int
 	ptyRows   int
+	// stateWrites is this connection's last based write of each state blob
+	// ("state", "common"), for a write chained after it (statewrite.go). Touched
+	// only by the goroutine that reads the connection.
+	stateWrites map[string]stateWritten
 }
 
 // DefaultBufferSize bounds a SINGLE client->server message (wsWrapper.Read

@@ -6,3 +6,4 @@ verify-desktop-layout.js  # whole desktop screens with realistic data: sections 
 verify-ui-font.js  # the chrome renders in the UI font and only code-like text in the code font, computed through shadow roots (item 280: the recents tabs and sidebar drew in Menlo and the browser control font)
 verify-terminal-focus-ring.js  # the view ring means the keys go here: click terminal -> ring, sidebar field -> none, Tab back -> ring, focused row previewing -> dashed (item 293: it was hard to tell the terminal had the keyboard)
 verify-shared-window.js  # an idle, reloading, reconnecting or re-laying-out page never changes the shared session's current window (item 303: it switched under a person typing on another device)
+verify-state-seq.js  # two clients writing the shared state at the same instant both keep their changes: pins, service instances, a removal against an addition (item 308: a save closed a service just opened on another device)

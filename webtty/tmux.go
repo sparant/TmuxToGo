@@ -440,65 +440,19 @@ func (wt *WebTTY) handleTmuxMessage(msgType byte, payload []byte) error {
 		return wt.afterCmd("set session menu", wt.tmuxCtrl.SetSessionNewCmds(session, cmds))
 
 	case TmuxSetState:
-		// Persist the shared UI visual-state blob into the tmux global option
-		// @wt_state. The payload is the raw JSON blob; it round-trips back to every
-		// client on the next layout push (argv, so no shell escaping). No layout
-		// resend here: SetGlobalOption nudges every connection's layout watcher,
-		// which refreshes and pushes it (pkg/tmux/events.go).
-		//
-		// Validate BEFORE writing: the read side silently drops a non-JSON value
-		// (controller RefreshLayout json.Valid check), so accepting one here would
-		// quietly void shared state for every client while each keeps its own
-		// cache — a fork with no error anywhere. The size cap keeps the blob
-		// exec-able (Linux MAX_ARG_STRLEN) and below the ws frame ceiling. Log and
-		// DROP rather than error: a returned error tears the whole connection down
-		// (handleMasterReadEvent), turning one oversized flush into a reconnect loop.
-		if len(payload) > 64*1024 {
-			log.Printf("dropping @wt_state write: %d bytes (cap 64K)", len(payload))
-			return nil
-		}
-		if !json.Valid(payload) {
-			log.Printf("dropping @wt_state write: payload is not valid JSON")
-			return nil
-		}
-		opt := "@wt_state"
+		// The UI state blob of this connection's view profile (statewrite.go). No layout
+		// resend here: the write nudges every connection's layout watcher, which refreshes
+		// and pushes it (pkg/tmux/events.go). The cap is below the ws frame ceiling.
+		opt := tmux.StateOptionDefault
 		if so, ok := wt.tmuxCtrl.(interface{ StateOption() string }); ok {
 			opt = so.StateOption() // a view profile's own option (tmux.Controller.SetStateProfile)
 		}
-		// A write is a whole blob that carries the writer's copy of EVERY section, so
-		// one built on a blob older than the stored one (two pages writing within a
-		// push of each other, both at the same next rev) would put back the sections
-		// the other page just changed. The stored blob wins instead: a write whose rev
-		// is not past the stored rev is dropped, the writer adopts the stored blob with
-		// its next push and merges its own edits onto it.
-		stateWriteMu.Lock()
-		defer stateWriteMu.Unlock()
-		if rd, ok := wt.tmuxCtrl.(interface{ GlobalOption(string) (string, error) }); ok {
-			if cur, err := rd.GlobalOption(opt); err == nil && stateRev(cur) > 0 && stateRev(cur) >= stateRev(string(payload)) {
-				return nil
-			}
-		}
-		if err := wt.tmuxCtrl.SetGlobalOption(opt, string(payload)); err != nil {
-			log.Printf("%s write failed (ignored, pane kept): %v", opt, err)
-		}
-		return nil
+		return wt.handleStateWrite("state", opt, 64*1024, payload)
 
 	case TmuxSetCommonState:
-		// The blob every view profile shares (@wt_common_state). Same checks as
-		// TmuxSetState, smaller cap; log and drop, never error (an error would
-		// tear the connection down).
-		if len(payload) > 16*1024 {
-			log.Printf("dropping @wt_common_state write: %d bytes (cap 16K)", len(payload))
-			return nil
-		}
-		if !json.Valid(payload) {
-			log.Printf("dropping @wt_common_state write: payload is not valid JSON")
-			return nil
-		}
-		if err := wt.tmuxCtrl.SetGlobalOption(tmux.CommonStateOption, string(payload)); err != nil {
-			log.Printf("%s write failed (ignored, pane kept): %v", tmux.CommonStateOption, err)
-		}
-		return nil
+		// The blob every view profile shares (@wt_common_state): the same rules, a
+		// smaller cap.
+		return wt.handleStateWrite("common", tmux.CommonStateOption, 16*1024, payload)
 
 	case TmuxSetAppRules, TmuxSetAppLayerRules:
 		return wt.handleAppRules(msgType, payload)
@@ -1030,21 +984,6 @@ func isTmuxMessage(msgType byte) bool {
 	default:
 		return false
 	}
-}
-
-// stateWriteMu orders the read-compare-write of a state blob across this process's
-// connections (each has its own controller).
-var stateWriteMu sync.Mutex
-
-// stateRev is the "rev" of a state blob (0 when absent or not a blob).
-func stateRev(raw string) int64 {
-	var b struct {
-		Rev float64 `json:"rev"`
-	}
-	if json.Unmarshal([]byte(strings.TrimSpace(raw)), &b) != nil {
-		return 0
-	}
-	return int64(b.Rev)
 }
 
 // handleAppRules takes a rules array for the server (TmuxSetAppRules) or for this

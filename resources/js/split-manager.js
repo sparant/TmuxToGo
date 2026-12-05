@@ -3229,10 +3229,11 @@ export class SplitManager {
     // server's real blob. Absent from older servers => the legacy single key.
     // layout.stateFrom is set while this profile's own option is unset (the blob is the seed
     // profile's or @wt_state): the store claims it by writing it to the own option once.
-    if (unit.primary) stateStore.load(unit.layout && unit.layout.state, unit.layout && unit.layout.serverStart, { from: unit.layout && unit.layout.stateFrom });
+    const seq = unit.layout ? !!unit.layout.stateSeq : undefined;
+    if (unit.primary) stateStore.load(unit.layout && unit.layout.state, unit.layout && unit.layout.serverStart, { from: unit.layout && unit.layout.stateFrom, seq });
     // …and what other views show, at once: the landings below (a view's first window,
     // a restore) must not wait for the deferred re-read the store's subscriber queues.
-    if (unit.primary) commonStore.load(unit.layout && unit.layout.common, unit.layout && unit.layout.serverStart);
+    if (unit.primary) commonStore.load(unit.layout && unit.layout.common, unit.layout && unit.layout.serverStart, { seq });
     if (unit.primary) this._refreshViews();
     // tmux moved this pane onto a window another view shows: trade after the fact.
     this._swapOnTmuxSwitch(unit);

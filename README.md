@@ -342,6 +342,31 @@ stop fighting over one set of pins and one recents bar.
 - **Older builds:** a webtmux of an older build on the same tmux server keeps using `@wt_state`. Nothing is
   corrupted; that page just does not see profile changes.
 
+#### Saving at the same time
+
+Each of these blobs has a sequence number, its `rev`, and the server owns it. A page's write
+names the rev it was built on; it is stored only if that is still the stored rev, as the next
+one, and the server answers. A refused page merges its own changes onto the stored blob and
+sends again until they are in, by three rules (`resources/js/section-merge.js`):
+
+1. Keys merge one by one, nested ones too. A removal by either side wins over a change of the
+   same thing.
+2. Lists of items (recents, last used, pins, session order, folded sessions) merge item by
+   item: both sides' additions and removals hold; the order is the side's that reordered.
+3. Anything else both sides changed (a setting, a view's split arrangement) takes the later
+   write, whole.
+
+The compare and the set are one `if-shell -F` in tmux (`pkg/tmux/stateswap.go`), so this
+holds with several webtmux processes on one tmux server.
+
+- **An older page** (no rev named in its writes) is stored only when its own rev is past the
+  stored one, otherwise dropped; it then adopts the stored blob and merges as it used to.
+- **An older server** (no `stateSeq` in its layout) gets the writes it always got.
+- **An older webtmux process beside a newer one** on the same tmux server still writes
+  without the compare-and-swap, so it can replace a write made in the same instant.
+- A blob over about 16 KB does not fit tmux's command limit and is refused (as before); the
+  page keeps the change and tries again later.
+
 ### Copy Buffers
 
 Copy several things, then paste them one at a time — instead of each copy silently destroying the last.
@@ -1310,7 +1335,7 @@ WebTmux extends the gotty protocol with tmux-specific message types:
 - `M` / `N` TmuxLinkWindow / TmuxUnlinkWindow
 - `G` TmuxCaptureRequest — a window's screen, for previews and Exposé
 - `O` TmuxSavePaneFile; `R` TmuxSaveInfoRequest — save a buffer, and where a save would land
-- `P` TmuxSetState — the shared UI state (`@wt_state`); `Q` TmuxRefresh
+- `P` TmuxSetState — the view profile's UI state (`casBase`: the rev it was built on, see *Saving at the same time*); `Q` TmuxRefresh
 - `S` TmuxScrollbackRequest — a window's entire pane buffer, for a download
 - `T` / `U` TmuxHistoryInfoRequest / TmuxHistoryAction — scrollback size; set the default, resize, clear
 - `V` / `W` TmuxSettingsRequest / TmuxSettingsAction — the tmux settings the link menu shows
@@ -1320,6 +1345,7 @@ WebTmux extends the gotty protocol with tmux-specific message types:
 
 **Server -> Client:**
 
+- `N` TmuxStateResult — a state write accepted (new rev) or refused (the stored blob)
 - `7` TmuxLayoutUpdate — the full layout JSON; `J` TmuxActivityUpdate — only the activity clocks that moved
 - `9` TmuxModeUpdate — copy mode state
 - `A` TmuxCaptureData — a window's screen; `B` TmuxError

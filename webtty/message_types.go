@@ -106,6 +106,10 @@ const (
 	// argv, read fresh, traced level by level. Sent only to the connection that asked,
 	// only as this answer; never in the layout, never logged.
 	TmuxAppTrace = 'M'
+	// Answer to a TmuxSetState or TmuxSetCommonState write that named the rev it was
+	// built on (JSON: {"option":"state"|"common","id":…,"ok":bool,"rev":N,"state":{…},
+	// "error":"…"}; statewrite.go). Sent only to the writer.
+	TmuxStateResult = 'N'
 )
 
 // Tmux input message types (client -> server)
@@ -165,7 +169,8 @@ const (
 	// resolve against the pane's own working directory.
 	TmuxSavePaneFile = 'O'
 	// Persist the shared UI visual-state blob into the tmux SERVER-global option
-	// @wt_state (payload: the raw JSON blob). It round-trips back to every client on
+	// @wt_state (payload: the raw JSON blob; with "casBase" it is applied only to that
+	// rev and answered, statewrite.go). It round-trips back to every client on
 	// the next TmuxLayoutUpdate (Layout.State), so the visual state is shared across
 	// clients and survives reconnect / webtmux restart. See StateStore on the client.
 	TmuxSetState = 'P'

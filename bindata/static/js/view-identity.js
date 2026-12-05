@@ -21,6 +21,7 @@
 // cannot); split-manager.js does the wiring.
 import { pickSplitWindow } from './mru-order.js';
 import { toRef, tmuxIdOf } from './item-ref.js';
+import { ARRANGEMENT, mergeArrangement } from './section-merge.js';
 
 // The page address parameter a native host sets when it opens a secondary view:
 // `/?view=<id>`.
@@ -484,6 +485,10 @@ export function mergeOwnView(base, mine, theirs) {
   const m = mine && mine[SWAP_FIELD];
   if (t && t.n && (!m || m.n !== t.n)) return theirs;
   if (unseenAway(base, mine, theirs)) return theirs;
+  // A write that did not touch the arrangement (a heartbeat) keeps the one another page
+  // of this view made meanwhile (the primary view is shared by every plain browser).
+  const group = (s) => JSON.stringify(ARRANGEMENT.map((k) => s?.[k] ?? null));
+  if (group(mine) === group(base) && group(theirs) !== group(base)) return mergeArrangement(base, mine, theirs);
   return mine;
 }
 

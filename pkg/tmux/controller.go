@@ -910,6 +910,7 @@ func (c *Controller) RefreshLayout() error {
 		}
 	}
 	layout.ServerStart = serverID
+	layout.StateSeq = true
 
 	c.layoutMu.Lock()
 	c.serverID = serverID

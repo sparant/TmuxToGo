@@ -22,7 +22,7 @@ import { CopyModeArbiter, layoutModeWins } from './copy-mode.js';
 import { copyBuffers } from './copy-buffer-store.js';
 import { Osc52Stream } from './osc52.js';
 import { copyNotices } from './copy-notice.js';
-import { stateStore } from './state-store.js';
+import { stateStore, commonStore } from './state-store.js';
 import { viewProfile } from './view-profile.js';
 import { lookOptions } from './term-theme.js';
 import { arrowSequence } from './arrow-keys.js';
@@ -216,6 +216,8 @@ export const MSG = {
   // The answer to a TmuxAppTraceRequest: {id, trace} or {id, error}. It carries a command
   // line, so it goes straight to the host and is kept nowhere (SplitManager.onAppTrace).
   TmuxAppTrace: 'M',
+  // The answer to a state write that named its rev (state-store.js result).
+  TmuxStateResult: 'N',
 };
 
 // Scroll-wheel behavior. Cycled by the sidebar button through all four:
@@ -2888,6 +2890,17 @@ export class TerminalUnit {
           this.onTmuxSettings?.(JSON.parse(payload));
         } catch (e) {
           console.warn('Bad tmux settings:', e);
+        }
+        break;
+
+      case MSG.TmuxStateResult:
+        // The server's answer to a state write (only the primary sends them).
+        if (!this.primary) break;
+        try {
+          const r = JSON.parse(payload);
+          (r.option === 'common' ? commonStore : stateStore).result(r);
+        } catch (e) {
+          console.warn('Bad state answer:', e);
         }
         break;
 
