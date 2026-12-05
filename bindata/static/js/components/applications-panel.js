@@ -141,6 +141,13 @@ class WebtmuxApplications extends LitElement {
     return JSON.stringify([m?.applicationsLayer?.(), m?.runningApp?.(), !!m?.readOnly, proseMode.get()]);
   }
 
+  // Every box and radio shows what is stored (data-on) after each draw: the same element is
+  // reused for another group or application, and a click leaves it ticked when the value the
+  // template last wrote has not changed.
+  updated() {
+    for (const el of this.renderRoot.querySelectorAll('input[data-on]')) el.checked = el.dataset.on === 'true';
+  }
+
   _onKey(e) {
     if (e.key !== 'Escape') return;
     e.preventDefault();
@@ -246,7 +253,7 @@ class WebtmuxApplications extends LitElement {
     const all = groups.filter((g) => g.allApps);
     const line = (g, i) => html`
       <div class="group" data-group=${g.id}>
-        <label><input type="checkbox" .checked=${i >= 0} ?disabled=${ro}
+        <label><input type="checkbox" data-on=${String(i >= 0)} ?disabled=${ro}
           @change=${(e) => this._save(enableGroup(this._layer(), r.key, g.id, e.target.checked))}><span>${g.name || 'Unnamed group'}</span></label>
         ${i >= 0 ? html`
           <button class="btn up" title="Move up" aria-label=${`Move ${g.name} up`} ?disabled=${ro || i === 0}
@@ -313,7 +320,7 @@ class WebtmuxApplications extends LitElement {
 
         <h3>Text</h3>
         ${[['follow', 'Follow the Smart text switch'], ['mono', 'Always monospace']].map(([v, label]) => html`
-          <label class="opt"><input type="radio" name="prose" value=${v} .checked=${r.prose === v} ?disabled=${ro}
+          <label class="opt"><input type="radio" name="prose" value=${v} data-on=${String(r.prose === v)} ?disabled=${ro}
             @change=${() => this._save(setProse(this._layer(), r.key, v))}><span>${label}</span></label>`)}
         ${off ? html`<div class="note prose-off">Smart text is off, so everything is monospace now.</div>` : nothing}
 
@@ -331,7 +338,7 @@ class WebtmuxApplications extends LitElement {
         ${this._renderGroups(r, ro)}
 
         <h3>Suggestions</h3>
-        <label class="opt"><input type="checkbox" class="suggestions" .checked=${r.suggestions} ?disabled=${ro}
+        <label class="opt"><input type="checkbox" class="suggestions" data-on=${String(r.suggestions)} ?disabled=${ro}
           @change=${(e) => this._save(setSuggestions(this._layer(), r.key, e.target.checked))}><span>Suggestions in Compose while it runs (iPhone app)</span></label>
       </div>`;
   }
