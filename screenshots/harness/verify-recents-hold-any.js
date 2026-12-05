@@ -127,6 +127,7 @@ async function until(fn, ms = 2500) {
 
     // 2. the grip drags it along the strip
     const before = s.idx;
+    await page.evaluate(() => { const tb = window.splitManager.toolbar; window.__dd = { starts: 0, drops: 0, last: -9 }; const a = tb._onTabDragStart.bind(tb), d = tb._onStripDrop.bind(tb); tb._onTabDragStart = (e, w) => { window.__dd.starts++; return a(e, w); }; tb._onStripDrop = (e) => { window.__dd.drops++; window.__dd.last = tb.dropIndex; return d(e); }; });
     if (s.grip) {
       const from = { x: s.grip.x, y: s.grip.y };
       const first = (await state(page, s.ids[0])).tab;
@@ -138,7 +139,7 @@ async function until(fn, ms = 2500) {
       await sleep(600);
     }
     s = await state(page, SVC);
-    check('2. dragging the grip moves the service tab along the strip', s.idx >= 0 && s.idx < before, `index ${before} -> ${s.idx}`);
+    check('2. dragging the grip moves the service tab along the strip', s.idx >= 0 && s.idx < before, `index ${before} -> ${s.idx} ${JSON.stringify(await page.evaluate(() => window.__dd))} ids ${s.ids}`);
 
     // 3. hold again (if the drag let it go), then × removes the tab only
     if (!s.armed.endsWith(SVC)) { await hold(SVC); await sleep(500); s = await state(page, SVC); }
