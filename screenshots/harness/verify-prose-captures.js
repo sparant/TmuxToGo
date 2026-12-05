@@ -453,7 +453,13 @@ async function phone() {
   check('phone: state.prose is on with the capture focused', (await ev(() => [...window.__hostMsgs].reverse().find((m) => m.type === 'state' || m.type === 'hello')?.state?.prose)) === 'on');
   await ev(() => { const sm = window.splitManager; sm.pins.clear(); for (const r of [...sm.captures]) sm.deleteCapture(`cap:${r.id}`); });
   await sleep(500);
-  await swipeSection(cdp);
+  return ctx;
+}
+
+// The swipe, on a phone page of its own (in the app, prose on).
+async function swipe() {
+  const ctx = await open({ viewport: { width: 390, height: 664 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }, true);
+  await swipeSection(await ctx.newCDPSession(page));
   return ctx;
 }
 
@@ -462,6 +468,7 @@ async function phone() {
   try {
     await (await desktop()).close();
     await (await phone()).close();
+    await (await swipe()).close();
   } catch (e) {
     failed++;
     console.log('FAIL  driver error:', e.stack);
