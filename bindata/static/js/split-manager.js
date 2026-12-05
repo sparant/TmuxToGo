@@ -38,6 +38,8 @@
 // same spot, bound to whichever region is FOCUSED. Clicking a region's terminal
 // focuses it and the shared sidebar re-points to reflect/control that region.
 import { mayMove, ClosedHere, swapWhy } from './window-move.js';
+import { mergeKeyed } from './section-merge.js';
+import { INSTANCES_SECTION } from './service-instances.js';
 import { CAPTURE_APPS, captureAppOf, captureAppStored, noteApp } from './capture-apps.js';
 import { clearAllCaptures, CAPTURE_NAMES, captureNameOf, captureNamePatch, cleanCaptureName, compactCaptureNames } from './captures-panel.js';
 import { toPage } from './cursor-tap.js';
@@ -1395,6 +1397,8 @@ export class SplitManager {
     });
     this._viewTimer = setInterval(() => this._viewTick(), VIEW_TICK_MS);
     // A capture named in another browser (item 187): relabel it here, out of the subscriber.
+    // Keyed sections several browsers write at once keep both sides' keys (section-merge.js).
+    for (const s of [INSTANCES_SECTION, CAPTURE_NAMES, CAPTURE_APPS]) commonStore.registerMerge(s, mergeKeyed);
     this._capNamesSig = '';
     commonStore.subscribe(() => {
       // A capture's application recorded in another browser (item 306).
