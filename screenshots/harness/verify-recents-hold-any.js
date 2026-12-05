@@ -75,7 +75,13 @@ async function until(fn, ms = 2500) {
     const page = await ctx.newPage();
     const cdp = await ctx.newCDPSession(page);
     page.on('pageerror', (e) => console.log('PAGE ERROR:', e.message));
+    // A fake launcher with one service: without a launcher the strip hides every service tab.
+    await page.route(/\/_launcher\/services(\?|$)/, (route) => route.fulfill({
+      status: 200, contentType: 'application/json',
+      body: JSON.stringify([{ name: 'hbsvc', port: 18191, path: '', url: 'http://127.0.0.1:18191/', frameable: true, alive: true }]),
+    }));
     await page.goto(URL, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => window.splitManager?.services?.launcher === true, null, { timeout: 20000 });
     await page.waitForFunction(() => window.splitManager?.focusedUnit?.layout?.activeWindowId, null, { timeout: 30000 });
     await sleep(1500);
     let wins = tmux('list-windows', '-t', 'dev', '-F', '#{window_id}').trim().split('\n');
@@ -88,7 +94,7 @@ async function until(fn, ms = 2500) {
     const SVC = await page.evaluate(() => {
       const m = window.splitManager;
       let inst = null;
-      try { inst = m.services?.instances?.create('nb'); } catch (e) { inst = null; }
+      try { inst = m.services?.instances?.create('hbsvc'); } catch (e) { inst = null; }
       const id = `svcinst:${inst ? inst.id : 't299'}`;
       m.recentItems = [...m.recentItems, { kind: 'svcinst', id, session: '', index: '◍', name: inst ? inst.name : 'Notes' }];
       m._refreshToolbar();
@@ -105,8 +111,8 @@ async function until(fn, ms = 2500) {
     // 1. hold arms it and keeps it armed
     await hold(SVC);
     await sleep(500);
-    s = await until(async () => { const v = await state(page, SVC); v.ok = v.armed === SVC && !!v.grip && !!v.x; return v; });
-    check('1. a hold on a service tab arms it and keeps it armed after the lift', s.armed === SVC, JSON.stringify(s));
+    s = await until(async () => { const v = await state(page, SVC); v.ok = v.armed.endsWith(SVC) && !!v.grip && !!v.x; return v; });
+    check('1. a hold on a service tab arms it and keeps it armed after the lift', s.armed.endsWith(SVC), JSON.stringify(s));
     check('1. …its grip and × are drawn', !!s.grip && !!s.x, JSON.stringify({ grip: s.grip, x: s.x }));
 
     // 2. the grip drags it along the strip
@@ -125,7 +131,7 @@ async function until(fn, ms = 2500) {
     check('2. dragging the grip moves the service tab along the strip', s.idx >= 0 && s.idx < before, `index ${before} -> ${s.idx}`);
 
     // 3. hold again (if the drag let it go), then × removes the tab only
-    if (s.armed !== SVC) { await hold(SVC); await sleep(500); s = await state(page, SVC); }
+    if (!s.armed.endsWith(SVC)) { await hold(SVC); await sleep(500); s = await state(page, SVC); }
     if (s.x) await (async () => { await touch(cdp, 'touchStart', s.x); await sleep(60); await touch(cdp, 'touchEnd'); })();
     await sleep(600);
     const after = await state(page, SVC);
@@ -136,8 +142,8 @@ async function until(fn, ms = 2500) {
     const win = (await page.evaluate(() => window.splitManager.toolbar.recent.filter((t) => t.id !== window.splitManager.focusedUnit?.layout?.activeWindowId).map((t) => t.id)))[0];
     if (win) {
       await hold(win); await sleep(500);
-      const ws = await until(async () => { const v = await state(page, win); v.ok = v.armed === win && !!v.grip && !!v.x; return v; });
-      check('4. a hold on a window tab arms it with grip and × (the same base)', ws.armed === win && !!ws.grip && !!ws.x, JSON.stringify(ws));
+      const ws = await until(async () => { const v = await state(page, win); v.ok = v.armed.endsWith(win) && !!v.grip && !!v.x; return v; });
+      check('4. a hold on a window tab arms it with grip and × (the same base)', ws.armed.endsWith(win) && !!ws.grip && !!ws.x, JSON.stringify(ws));
     } else check('4. a hold on a window tab arms it', false, 'no other window tab ');
     await ctx.close();
   } catch (e) {
