@@ -129,9 +129,12 @@ async function until(fn, ms = 2500) {
     const before = s.idx;
     await page.evaluate(() => { const tb = window.splitManager.toolbar; window.__dd = { starts: 0, drops: 0, last: -9 }; const a = tb._onTabDragStart.bind(tb), d = tb._onStripDrop.bind(tb); tb._onTabDragStart = (e, w) => { window.__dd.starts++; return a(e, w); }; tb._onStripDrop = (e) => { window.__dd.drops++; window.__dd.last = tb.dropIndex; return d(e); }; });
     if (s.grip) {
-      const from = { x: s.grip.x, y: s.grip.y };
+      await sleep(400);
+      const g2 = (await state(page, SVC)).grip || s.grip;
+      const from = { x: g2.x, y: g2.y };
       const first = (await state(page, s.ids[0])).tab;
       await touch(cdp, 'touchStart', from);
+      await sleep(60);
       const to = { x: Math.max(30, first ? first.x - 10 : 30), y: from.y };
       for (let i = 1; i <= 16; i++) { await touch(cdp, 'touchMove', { x: from.x + ((to.x - from.x) * i) / 16, y: from.y }); await sleep(20); }
       await sleep(1200);   // still over the drop place, as verify-touch-drag.js does
