@@ -138,7 +138,9 @@ async function newPage(browser, vp, profile = null) {
     let list = [];
     try { list = JSON.parse(tmux('show-options', '-gqv', '@wt_services') || '[]'); } catch (e) { list = []; }
     return route.fulfill({ status: 200, contentType: 'application/json',
-      body: JSON.stringify(list.map((s) => ({ name: s.name, port: s.port, path: '', url: `http://127.0.0.1:${s.port}/`, frameable: true, alive: true }))) });
+      // The second sits on another port here and has not been answered: its Fix links dialogue (item 298) is drawn.
+      body: JSON.stringify(list.map((s, i) => ({ name: s.name, port: s.port, path: '', url: `http://127.0.0.1:${s.port}/`, frameable: true, alive: true,
+        ...(i === 1 ? { remotePort: s.port, localPort: s.port + 40000, mismatch: true, canFixLinks: true } : {}) }))) });
   });
   // PROSE=1: the whole run with Terminal > Text Smart (item 278), through the page's URL flag.
   await page.goto(process.env.PROSE === '1' ? `${URL}?prose=1` : URL, { waitUntil: 'domcontentloaded' });

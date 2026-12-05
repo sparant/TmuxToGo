@@ -19,13 +19,13 @@
 // Without a launcher (/_launcher/services answers 404) the model stays empty: no Services
 // group, no service items anywhere.
 import { clearStoredLaunchToken } from './launch-fragment.js';
-import { ServicesModel, displayMode, openAddress } from './services.js';
+import { ServicesModel, displayMode, openAddress, linksFixed } from './services.js';
 import { instanceItem, instanceIdOf, legacyServiceNameOf, KIND, kindOf } from './view-item.js';
 import { ServiceInstances } from './service-instances.js';
 import { commonStore, stateStore } from './state-store.js';
 import { AddressHistory } from './service-history.js';
 import { ResidentServices } from './service-residents.js';
-import { queryLocation, parseAddress, frameAddress, fitLeft } from './service-address.js';
+import { queryFrame, parseAddress, frameAddress, fitLeft, leftService, scriptMessage } from './service-address.js';
 
 // How often the list (and each service's liveness) is asked again while the page runs.
 export const SERVICES_POLL_MS = 30000;
@@ -55,6 +55,11 @@ const STYLE = `
 .service-cover .svc-msg { position: absolute; left: 8px; top: 100%; z-index: 1; padding: 2px 8px; font-size: 12px;
   background: var(--wt-c-16213e, #16213e); color: var(--wt-c-ffc9a3, #ffc9a3); border: 1px solid var(--wt-c-2a2f3f, #2a2f3f);
   border-radius: 0 0 4px 4px; }
+.service-cover .svc-left { position: absolute; left: 8px; right: 8px; top: 100%; z-index: 1; display: flex; flex-wrap: wrap;
+  align-items: center; gap: 10px; padding: 3px 8px; font-size: 12px; background: var(--wt-c-16213e, #16213e);
+  color: var(--wt-c-ffc9a3, #ffc9a3); border: 1px solid var(--wt-c-2a2f3f, #2a2f3f); border-radius: 0 0 4px 4px; }
+.service-cover .svc-left[hidden] { display: none; }
+.service-cover .svc-head .svc-left button { font: inherit; text-decoration: underline; }
 .service-cover .svc-head button:disabled { opacity: 0.3; cursor: default; }
 .service-cover .svc-head button { background: none; border: 0; color: inherit; cursor: pointer; font-size: 14px; }
 .service-cover iframe { flex: 1; border: 0; width: 100%; background: #fff;
@@ -103,6 +108,8 @@ export class ServiceFrames {
     this.strip = strip;   // the store that holds the recents and pins (migrated once both are loaded)
     this.instances = new ServiceInstances(store);
     this.instances.subscribe?.(() => this._instancesChanged());
+    // Item 298: what the fix-links script in a service's frame says (checked per frame).
+    win.addEventListener?.('message', (ev) => this._onFrameMessage(ev));
     store.onFirstLoad?.(() => { this._migrateLegacy(); this._instancesChanged(); });
     strip.onFirstLoad?.(() => this._migrateLegacy());
   }
@@ -356,22 +363,35 @@ export class ServiceFrames {
     close.title = 'Close this tab (the service keeps running)';
     close.setAttribute('aria-label', `Close ${inst.name}`);
     close.addEventListener('click', () => this.closeInstance(cover.id));
-    head.append(back, fwd, name, addr, out, close, msg);
+    // Item 298: the frame loaded something the launcher never saw.
+    const left = doc.createElement('span');
+    left.className = 'svc-left';
+    left.hidden = true;
+    left.setAttribute('role', 'status');
+    const leftText = doc.createElement('span');
+    leftText.textContent = 'This link left the service';
+    const leftOut = mkNav('svc-left-open', 'Open in browser', 'Open in browser');
+    const leftBack = mkNav('svc-left-back', 'Back', `Back to ${inst.name}`);
+    leftOut.disabled = leftBack.disabled = false;
+    leftOut.addEventListener('click', () => out.click());
+    left.append(leftText, leftOut, leftBack);
+    head.append(back, fwd, name, addr, out, close, msg, left);
     const frame = doc.createElement('iframe');
     frame.src = frameAddress(s, inst.path);
     frame.title = inst.name;
     el.append(head, frame);
     home.appendChild(el);
-    const cover = { id: inst.id, service: s.name, url: s.url, el, frame, nameEl: name, path: inst.path, seq: 0, history: new AddressHistory() };
+    const cover = { id: inst.id, service: s.name, url: s.url, el, frame, nameEl: name, path: inst.path, seq: 0, history: new AddressHistory(),
+      fix: linksFixed(s), loads: 0, spoke: false };
     if (lost) { cover.path = lost.path; cover.history = lost.history; frame.src = frameAddress(s, lost.path); }
-    this._wireAddress(cover, { doc, addr, msg, frame, back, fwd });
+    this._wireAddress(cover, { doc, addr, msg, frame, back, fwd, left, leftBack });
     return cover;
   }
 
   // The bar's address field (item 289): the frame's current path as the launcher saw it,
   // updated when the frame loads (no timer); Enter goes to the typed path on the service's
   // own origin, Escape restores.
-  _wireAddress(cover, { doc, addr, msg, frame, back, fwd }) {
+  _wireAddress(cover, { doc, addr, msg, frame, back, fwd, left, leftBack }) {
     const token = this.win.webtmux_launch_token || '';
     const fetchFn = typeof this.win.fetch === 'function' ? this.win.fetch.bind(this.win) : null;
     let ctx = null;
@@ -400,6 +420,7 @@ export class ServiceFrames {
       cover.path = path;
       cover.seq++; // an answer on its way is about the page before this one
       say('');
+      left.hidden = true;
       frame.src = frameAddress(s, path);
       buttons();
       shown();
@@ -409,18 +430,40 @@ export class ServiceFrames {
     const say = (text) => { msg.textContent = text; msg.hidden = !text; };
     shown();
     try { new (this.win.ResizeObserver || ResizeObserver)(() => shown()).observe(addr); } catch (e) { /* no observer */ }
-    frame.addEventListener('load', async () => {
-      if (!fetchFn) return;
-      const seq = ++cover.seq;
-      const p = await queryLocation(fetchFn, cover.service, token);
-      if (seq !== cover.seq || !cover.el.isConnected) return;
-      hist.loaded(p);
+    // The frame is at `p`: the bar, the saved address.
+    const at = (p) => {
       buttons();
       if (p === null) return;
       cover.path = p;
       this.instances.setPath(cover.id, p);   // a reload brings it back here
       say('');
       shown();
+    };
+    // From the fix-links script: a new document's address, or an in-page change.
+    cover.moved = (path, how) => {
+      cover.seq++;
+      if (how === 'load') cover.spoke = true;
+      left.hidden = true;
+      hist.moved(path, how);
+      at(path);
+    };
+    cover.goTo = (path) => { hist.go(path); step(path); };
+    leftBack.addEventListener('click', () => { hist.pending = hist.index; step(cover.path); });
+    frame.addEventListener('load', async () => {
+      if (!fetchFn) return;
+      const spoke = cover.spoke;   // the script already gave this document's address
+      cover.spoke = false;
+      const seq = ++cover.seq;
+      const r = await queryFrame(fetchFn, cover.service, token);
+      if (seq !== cover.seq || !cover.el.isConnected) return;
+      const gone = !spoke && leftService(cover.loads, r, this.model.byName(cover.service));
+      if (r) cover.loads = r.loads;
+      left.hidden = !gone;
+      if (gone) { hist.pending = null; return; }
+      if (spoke) return;
+      const p = r ? r.path : null;
+      hist.loaded(p);
+      at(p);
     });
     addr.addEventListener('focus', () => { addr.value = cover.path; addr.select(); });
     addr.addEventListener('blur', () => { say(''); shown(); });
@@ -444,6 +487,38 @@ export class ServiceFrames {
       }
     });
     addr.addEventListener('input', () => say(''));
+  }
+
+  _onFrameMessage(ev) {
+    for (const e of this.residents.entries()) {
+      const s = this.model.byName(e.service);
+      const m = scriptMessage(ev, { frameWindow: e.frame?.contentWindow, service: s });
+      if (!m) continue;
+      if (m.kind === 'location') e.moved(m.path, m.how);
+      else if (e.shown) {
+        // Another service, asked for by a click: only while the click is the person's.
+        if (this.win.navigator?.userActivation?.isActive === false) return;
+        const other = this.model.services.find((x) => (x.remotePort || x.port) === m.port && x.name !== e.service);
+        if (other) this.openAt(other.name, m.path);
+      }
+      return;
+    }
+  }
+
+  // Show service `name` at `path`: its first instance (made when there is none).
+  openAt(name, path) {
+    const s = this.model.byName(name);
+    if (!s) return false;
+    if (!this.hostedDisplay && displayMode(s, { hosted: false }) !== 'iframe') {
+      try { this.win.open(frameAddress(s, path), '_blank', 'noopener'); } catch (e) { /* blocked */ }
+      return true;
+    }
+    let i = this.instances.byService(name)[0];
+    if (!i) i = this.instances.create(name, { path });
+    if (!i) return false;
+    const resident = this.residents.get(i.id);
+    if (resident) resident.goTo(path); else this.instances.setPath(i.id, path);
+    return this.open(instanceItem(i.id, { name: i.name, service: name }));
   }
 
   // A window picked in the page while hosted: the app's service region (if the page asked
@@ -598,14 +673,22 @@ export class ServiceFrames {
     }
     for (const e of this.residents.entries()) {
       const s = this.model.launcher ? this.model.byName(e.service) : null;
-      if (!s || displayMode(s) !== 'iframe') this._dropFrame(e.id);
-      else if (s.url !== e.url) {
+      if (!s || displayMode(s) !== 'iframe') { this._dropFrame(e.id); continue; }
+      // Fix links turned on or off: the screen loads again, with or without the script.
+      const reload = e.fix !== linksFixed(s);
+      e.fix = linksFixed(s);
+      if (s.url !== e.url) {
         // Another origin now: the old path means nothing there; start at the root.
         e.url = s.url; e.path = s.path || '/'; e.seq++;
         this.instances.setPath(e.id, e.path);
         e.history.entries.length = 0; e.history.index = -1; e.history.pending = null;
+        e.loads = 0;
         e.frame.src = openAddress(s);
         e.refit?.();
+      } else if (reload) {
+        e.seq++;
+        e.history.pending = e.history.index >= 0 ? e.history.index : null;
+        e.frame.src = frameAddress(s, e.path);
       }
     }
     try {

@@ -34,6 +34,18 @@ export class AddressHistory {
     this._push(path);
   }
 
+  // The frame said where it is (item 298, the fix-links script): 'load' a new document,
+  // 'push' / 'replace' an in-page change, 'pop' the frame moved in its own history.
+  moved(path, how) {
+    if (typeof path !== 'string') return;
+    if (how === 'load' || this.pending !== null) { this.loaded(path); return; }
+    if (path === this.current) return;
+    if (how === 'replace' && this.index >= 0) this.entries[this.index] = path;
+    else if (how === 'pop' && this.entries[this.index - 1] === path) this.index -= 1;
+    else if (how === 'pop' && this.entries[this.index + 1] === path) this.index += 1;
+    else this._push(path);
+  }
+
   // A typed address (or any navigation we start to a new place): appended now, and the next
   // load lands on it.
   go(path) {

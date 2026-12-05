@@ -773,6 +773,119 @@ const ping = (port) => new Promise((resolve) => {
     await p3.close();
   }
 
+  // ---- 11. item 298 step 2: a port mismatch, the dialogue, Fix links, and "left the service" ------
+  {
+    // 'fx' uses port 18190 on the "remote machine"; it is on 18191 here. The stub stands in for the
+    // launcher's private front: with fixLinks on it adds the one tag and serves the real script
+    // (pkg/launch/fixlinks.js) with its configuration, and it counts frame navigations.
+    const R = 18190; const L = 18191;
+    const SCRIPT = require('fs').readFileSync('/src/pkg/launch/fixlinks.js', 'utf8');
+    const answer = () => { try { return JSON.parse(option() || '[]').find((s) => s.name === 'fx')?.fixLinks; } catch (e) { return undefined; } };
+    let loads = 0; let path = ''; let scriptAsked = 0;
+    const front = http.createServer((req, res) => {
+      if (req.url === '/__webtmux/fix-links.js') {
+        scriptAsked++;
+        res.writeHead(200, { 'Content-Type': 'text/javascript' });
+        return res.end(SCRIPT.replace('})(__WEBTMUX_FIX_CONFIG__);', `})(${JSON.stringify({ parents: ['http://localhost:8090'], services: [{ r: R, l: L, self: true }] })});`));
+      }
+      if (req.headers['sec-fetch-dest'] === 'iframe') { loads++; path = req.url; }
+      res.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' });
+      res.end(`<!doctype html><head>${answer() === true ? '<script src="/__webtmux/fix-links.js"></script>' : ''}<title>fx</title></head><body>
+        <h1 id="at">${req.url}</h1><a id="remote" href="http://localhost:${R}/next">remote port link</a> <a id="off" href="https://example.invalid/doc">elsewhere</a>
+        <button id="push" onclick="history.pushState(null,'','/spa/two')">push</button></body>`);
+    });
+    front.listen(L, '0.0.0.0');
+    const away = stub(18192, {});
+    tmux('set-option', '-g', '@wt_services', JSON.stringify([{ name: 'fx', port: R }]));
+    const p4 = await ctx.newPage();
+    p4.on('pageerror', (e) => console.log('pageerror:', e.message));
+    await p4.addInitScript(() => { window.__opened = []; window.open = (u, t, f) => { window.__opened.push({ u, t, f }); return null; }; });
+    await p4.route('**/config.js', async (route) => {
+      const res = await route.fetch();
+      await route.fulfill({ response: res, body: (await res.text()).replace(/var webtmux_launch_token = '[^']*';/, `var webtmux_launch_token = '${TOKEN}';`) });
+    });
+    await p4.route(/\/_launcher\/services(\/location)?(\?|$)/, (route) => {
+      const u = new globalThis.URL(route.request().url());
+      const json = (v) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(v) });
+      if (u.pathname.endsWith('/location')) return json({ name: 'fx', path, loads });
+      let list = [];
+      try { list = JSON.parse(option() || '[]'); } catch (e) { list = []; }
+      return json(list.map((s) => ({ name: s.name, port: s.port, path: '', url: `http://127.0.0.1:${L}/`, frameable: true, alive: true,
+        remotePort: R, localPort: L, mismatch: true, canFixLinks: true, ...(typeof s.fixLinks === 'boolean' ? { fixLinks: s.fixLinks } : {}) })));
+    });
+    await p4.goto(URL);
+    await p4.waitForFunction(() => window.webtmux?.manager?.units?.[0]?.isConnected?.(), null, { timeout: 20000 });
+    const side = (sel, click = false) => p4.evaluate(async ([sel, click]) => {
+      const sb = document.querySelector('webtmux-sidebar');
+      if (typeof sb.show === 'function') sb.show(); else if ('open' in sb) sb.open = true;
+      sb.requestUpdate(); await sb.updateComplete;
+      const el = sb.shadowRoot.querySelector(`.services-group ${sel}`);
+      if (el && click) { el.click(); await sb.updateComplete; }
+      return el ? el.textContent.replace(/\s+/g, ' ').trim() : null;
+    }, [sel, click]);
+    await p4.evaluate(() => window.webtmux.manager.services.model.refresh());
+    await waitFor(async () => (await side('.svc-fix')) !== null, 5000);
+    const dlg = await side('.svc-fix');
+    check('298: a mismatch shows the dialogue under the service, with its name and ports',
+      !!dlg && dlg.startsWith('fx is on a different port here. On the remote machine fx uses port 18190. Here it\'s on 18191')
+      && /Each time a fx screen loads, webtmux adds a small script to it\./.test(dlg) && /Fix links Not now You can change this anytime in fx's settings\.$/.test(dlg), String(dlg));
+    await p4.evaluate(() => window.webtmux.manager.services.openNew('fx'));
+    const frameOf = () => p4.frames().find((f) => /^http:\/\/127\.0\.0\.1:1819[12]/.test(f.url()));
+    const at = () => { const f = frameOf(); return f ? f.url() : ''; };
+    const fx = () => p4.evaluate(() => { const c = window.webtmux.manager.focusedUnit.region.querySelector('.service-cover');
+      return c && { addr: c.querySelector('.svc-addr').title, left: c.querySelector('.svc-left').hidden ? '' : c.querySelector('.svc-left').textContent.replace(/\s+/g, ' ').trim(),
+        back: !c.querySelector('.svc-back').disabled }; });
+    const cover = (sel) => p4.evaluate((s) => window.webtmux.manager.focusedUnit.region.querySelector(`.service-cover ${s}`).click(), sel);
+    const drawn = () => waitFor(async () => !!(await frameOf()?.$('#remote')), 6000);
+    await drawn();
+    const tags = () => frameOf().evaluate(() => document.querySelectorAll('script[src="/__webtmux/fix-links.js"]').length);
+    check('298: off by default: the screen has no script and none is asked for', (await tags()) === 0 && scriptAsked === 0 && answer() === undefined, `${await tags()} ${scriptAsked}`);
+    await side('.svc-fix-no', true);
+    check('298: Not now is stored with the service', await waitFor(() => answer() === false, 5000) !== null, option());
+    await p4.evaluate(() => window.webtmux.manager.services.model.refresh());
+    check('298: …the dialogue goes, the row keeps its note and a Fix links button',
+      await waitFor(async () => (await side('.svc-fix')) === null && /Port differs: links to 18190 won't open ?Fix links/.test(await side('.svc-mismatch') || ''), 5000) !== null, String(await side('.svc-mismatch')));
+    await side('.svc-fix-on', true);
+    check('298: …which shows the dialogue again', (await side('.svc-fix')) !== null);
+    await side('.svc-fix-yes', true);
+    check('298: Fix links is stored with the service', await waitFor(() => answer() === true, 5000) !== null, option());
+    check('298: …the row says the links are fixed', await waitFor(async () => (await side('.svc-mismatch')) === 'Links fixed (18190 → 18191)' && (await side('.svc-fix')) === null, 6000) !== null, String(await side('.svc-mismatch')));
+    check('298: …and the open screen loads again with the one script', await waitFor(async () => (await drawn()) !== null && (await tags()) === 1 && scriptAsked > 0, 8000) !== null, `${scriptAsked}`);
+    await sleep(400);
+    await frameOf().click('#remote');
+    check('298: a link to the remote port opens the local one', await waitFor(() => at() === `http://127.0.0.1:${L}/next`, 5000) !== null, at());
+    check('298: …in the bar, with Back, and no "left" notice', await waitFor(async () => { const s = await fx(); return s.addr === '/next' && s.back && !s.left; }, 5000) !== null, JSON.stringify(await fx()));
+    await drawn();
+    await frameOf().click('#off');
+    await sleep(500);
+    const opened = await frameOf().evaluate(() => window.__opened);
+    check('298: a link to another website opens outside (new tab, noopener); the screen stays',
+      opened.length === 1 && opened[0].u === 'https://example.invalid/doc' && opened[0].t === '_blank' && /noopener/.test(opened[0].f) && at() === `http://127.0.0.1:${L}/next`, JSON.stringify(opened) + at());
+    const n = loads;
+    await frameOf().click('#push');
+    check('298: a screen change without a reload updates the bar', await waitFor(async () => (await fx()).addr === '/spa/two', 4000) !== null && loads === n, JSON.stringify(await fx()));
+    await cover('.svc-back');
+    check('298: …and ◀ goes back from it', await waitFor(() => at() === `http://127.0.0.1:${L}/next`, 5000) !== null, at());
+    await sleep(600);
+    await frameOf().evaluate(() => { location.href = 'http://127.0.0.1:18192/away'; });
+    check('298: a screen the launcher never saw: "This link left the service" in the bar, with Open in browser and Back',
+      await waitFor(async () => /This link left the service ?Open in browser ?Back/.test((await fx()).left), 6000) !== null, JSON.stringify(await fx()));
+    await p4.evaluate(() => { window.__opened.length = 0; });
+    await cover('.svc-left-open');
+    const lo = await p4.evaluate(() => window.__opened.slice());
+    check('298: …Open in browser opens the service\'s last screen outside', lo.length === 1 && /\/next$/.test(lo[0].u), JSON.stringify(lo));
+    await cover('.svc-left-back');
+    check('298: …Back returns to it and the notice goes', await waitFor(async () => at() === `http://127.0.0.1:${L}/next` && !(await fx()).left, 6000) !== null, at() + JSON.stringify(await fx()));
+    await side('.svc-edit', true);
+    check('298: the service\'s settings say the links are fixed', /Links fixed \(18190 → 18191\) ?Turn off/.test(await side('.svc-fix-set') || ''), String(await side('.svc-fix-set')));
+    await side('.svc-fix-off', true);
+    check('298: Turn off is stored', await waitFor(() => answer() === false, 5000) !== null, option());
+    check('298: …and the screen loads again without the script', await waitFor(async () => (await drawn()) !== null && (await tags()) === 0, 8000) !== null);
+    await p4.evaluate(() => window.webtmux.manager.services.closeInstancesOf('fx'));
+    await p4.close();
+    front.close(); away.srv.close();
+  }
+
   void mgr; void s1; void s2;
   const failed = results.filter((r) => !r.ok);
   console.log(`\n${results.length - failed.length}/${results.length} checks passed`);

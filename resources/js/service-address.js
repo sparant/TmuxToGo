@@ -17,14 +17,46 @@ export function locationUrl(name, token) {
 // queryLocation(fetch, name, token) -> the path string, or null when the launcher has none
 // to give (404, an error, a malformed answer). Never throws.
 export async function queryLocation(fetchFn, name, token = '') {
+  return (await queryFrame(fetchFn, name, token))?.path ?? null;
+}
+
+const recordedPath = (p) => (typeof p === 'string' && p.startsWith('/') && !p.startsWith('//') ? p : null);
+
+// queryFrame -> {path: string|null, loads: number}, or null when the launcher gave no answer.
+// `loads` counts the frame navigations the launcher saw (0: it does not count them).
+export async function queryFrame(fetchFn, name, token = '') {
   try {
     const r = await fetchFn(locationUrl(name, token), { cache: 'no-store' });
     if (!r.ok) return null;
     const v = await r.json();
-    return typeof v?.path === 'string' && v.path.startsWith('/') && !v.path.startsWith('//') ? v.path : null;
+    return { path: recordedPath(v?.path), loads: Number.isInteger(v?.loads) ? v.loads : 0 };
   } catch {
     return null;
   }
+}
+
+// Item 298: the frame loaded and the launcher saw no navigation since the load before it, so
+// what it shows is not this service. Never claimed for a public service (no front sees it),
+// before a first counted load, or without an answer.
+export const leftService = (before, answer, service) => !!answer && !!service && service.public !== true
+  && before > 0 && answer.loads === before;
+
+// A message from the fix-links script in a service's frame (pkg/launch/fixlinks.js), checked:
+// it must come from this frame's window, from the service's own origin, and the service must
+// have Fix links on. -> {kind:'location', how, path} | {kind:'open', port, path} | null.
+export function scriptMessage(event, { frameWindow, service }) {
+  if (!service || service.fixLinks !== true || service.public === true) return null;
+  if (!frameWindow || event?.source !== frameWindow) return null;
+  let origin;
+  try { origin = new URL(service.url).origin; } catch { return null; }
+  if (event.origin !== origin) return null;
+  const d = event.data;
+  if (!d || typeof d !== 'object' || typeof d.path !== 'string' || d.path.length > 4096) return null;
+  if (!d.path.startsWith('/') || d.path.startsWith('//') || d.path.startsWith('/\\') || /[\u0000-\u0020\u007f]/.test(d.path)) return null;
+  if (d.path.split(/[?#]/)[0] === AUTH_PATH) return null;
+  if (d.webtmux === 'location' && ['load', 'push', 'replace', 'pop'].includes(d.how)) return { kind: 'location', how: d.how, path: d.path };
+  if (d.webtmux === 'open' && Number.isInteger(d.port) && d.port > 0 && d.port <= 65535) return { kind: 'open', port: d.port, path: d.path };
+  return null;
 }
 
 // parseAddress(typed, service) -> {ok:true, path} | {ok:false, message}.
