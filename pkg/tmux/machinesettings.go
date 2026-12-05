@@ -176,13 +176,24 @@ func (s *ServicesStore) write(list json.RawMessage) error {
 	return nil
 }
 
+// compactList is the list as one line. The option is read by `tmux show-options -gqv` over SSH (the
+// launcher), and tmux prints a newline in a value as "_", which no longer parses; a list read back
+// from the settings file carries the file's indentation. Text that is not JSON is returned as it is.
+func compactList(list string) string {
+	var b bytes.Buffer
+	if err := json.Compact(&b, []byte(list)); err != nil {
+		return list
+	}
+	return b.String()
+}
+
 // SetServices writes the services list to the settings file first, then rewrites the live
 // copy @wt_services from it. list is the validated JSON array text.
 func (c *Controller) SetServices(list string) error {
 	if err := ServerServices.Set(list); err != nil {
 		return err
 	}
-	return c.SetGlobalOption(ServicesOption, list)
+	return c.SetGlobalOption(ServicesOption, compactList(list))
 }
 
 // mirrorServices keeps @wt_services equal to the file's list: it writes the option whenever
@@ -193,7 +204,7 @@ func (c *Controller) mirrorServices() {
 	if has {
 		if c.svcGen != gen || !c.svcSeen {
 			c.svcSeen, c.svcGen = true, gen
-			_ = c.SetGlobalOption(ServicesOption, list)
+			_ = c.SetGlobalOption(ServicesOption, compactList(list))
 		}
 		return
 	}

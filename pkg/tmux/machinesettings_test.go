@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -114,6 +115,30 @@ func TestServicesWriteThroughAndRestart(t *testing.T) {
 	}
 	if got := globalOpt(f2, ServicesOption); got != "[]" {
 		t.Errorf("option %q", got)
+	}
+}
+
+// The live copy is one line: the file holds the list indented, and tmux prints a newline in an option's
+// value as "_" (show-options -gqv, as the launcher reads it over SSH), which does not parse (UI run w18c).
+func TestServicesOptionIsOneLine(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	os.WriteFile(path, []byte("{\n  \"services\": [\n    {\n      \"name\": \"web\",\n      \"port\": 18765\n    }\n  ]\n}\n"), 0o600)
+	ServerServices = NewServicesStore(path)
+	f := &fakeServer{}
+	c := svcController(f)
+	c.mirrorServices()
+	got := globalOpt(f, ServicesOption)
+	if got == "" || strings.ContainsAny(got, "\n\r\t") || got != `[{"name":"web","port":18765}]` {
+		t.Errorf("mirrored option %q", got)
+	}
+	if err := c.SetServices("[\n  {\"name\": \"a\", \"port\": 1}\n]"); err != nil {
+		t.Fatal(err)
+	}
+	if got := globalOpt(f, ServicesOption); got != `[{"name":"a","port":1}]` {
+		t.Errorf("written option %q", got)
+	}
+	if got := compactList("not json\n"); got != "not json\n" {
+		t.Errorf("non-JSON changed: %q", got)
 	}
 }
 
