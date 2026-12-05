@@ -102,12 +102,14 @@ async function main() {
   await focusSidebar();
   await sleep(300);
   const cur = await winOf();
-  const diag = await page.evaluate((id) => {
-    const sb = window.splitManager.sidebar; const els = [...sb.shadowRoot.querySelectorAll(`.window-tab[data-win="${id}"]`)];
-    return { n: els.length, collapsed: sb.collapsed, rects: els.map((e) => { const r = e.getBoundingClientRect(); return [r.x | 0, r.y | 0, r.width | 0, r.height | 0]; }), all: sb.shadowRoot.querySelectorAll('.window-tab[data-win]').length };
-  }, wid);
-  console.log('FAIL? row diag', JSON.stringify(diag));
-  await row(wid).first().click({ timeout: 8000 });
+  // Any row that is not the shown window (the new window may belong to a session the list does not show).
+  const target = await page.evaluate(() => {
+    const sb = window.splitManager.sidebar;
+    const e = [...sb.shadowRoot.querySelectorAll('.window-tab[data-win]')].find((x) => !x.classList.contains('active') && x.getBoundingClientRect().width > 0);
+    return e ? e.dataset.win : '';
+  });
+  console.log('FAIL? picked row', target);
+  await row(target).first().click({ timeout: 8000 });
   await sleep(1200);
   let k = await keysIn(page);
   r = await rings(page);
@@ -115,7 +117,7 @@ async function main() {
   check('296: ... and the terminal shows the solid ring', solid(r[0]), JSON.stringify(r));
   await page.keyboard.type('echo pk296typed', { delay: 20 });
   await sleep(600);
-  check('296: ... and typing goes to the picked window', tmux('capture-pane', '-p', '-t', wid).includes('pk296typed'));
+  check('296: ... and typing goes to the picked window', tmux('capture-pane', '-p', '-t', target).includes('pk296typed'));
   await page.keyboard.press('Control+u');
 
   // arrow browsing keeps the sidebar focus; Enter picks and moves it
