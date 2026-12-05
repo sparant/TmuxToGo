@@ -1272,3 +1272,32 @@ test('view (item 276): a scroll clamped by a grown box before the re-grid keeps 
   assert.equal(v.pages[v.page].items.some((it) => it.id === chosen), true, `the chosen tile ${chosen} is on the shown page ${v.page}`);
   assert.equal(v.chosen, chosen, 'still chosen by the same tile');
 });
+
+test('view: a resize observation lays out in the next frame, never inside the delivery', () => {
+  // WebKit: a re-grid inside the delivery resizes the observed box and its scroller, and
+  // the undelivered change is a page error ("ResizeObserver loop completed with…").
+  const seen = [];
+  const had = globalThis.ResizeObserver;
+  globalThis.ResizeObserver = class { constructor(cb) { seen.push(cb); } observe() {} disconnect() {} };
+  try {
+    const h = harness({ over: { noResizeObserver: false } });
+    h.flush();
+    assert.equal(seen.length, 1);
+    const before = h.v.grid;
+    h.setBox({ width: 1400, height: 900 });
+    seen[0]();
+    seen[0]();
+    assert.equal(h.v.grid, before, 'nothing is laid out inside the observer callback');
+    assert.equal(h.frames.length, 1, 'two observations before the frame are one re-grid');
+    h.flush();
+    assert.notEqual(h.v.grid, before);
+    assert.notEqual(h.v.grid.cols, before.cols);
+    // A view destroyed before its frame lays nothing out.
+    seen[0]();
+    h.v.destroy();
+    const last = h.v.grid;
+    h.setBox({ width: 382, height: 678 });
+    h.flush();
+    assert.equal(h.v.grid, last);
+  } finally { globalThis.ResizeObserver = had; }
+});
