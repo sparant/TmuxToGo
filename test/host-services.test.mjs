@@ -153,3 +153,17 @@ test('private service: the app and a browser tab get the open address; the visit
   desk.services.open(instanceItem(desk.services.instances.create('nb').id, { name: 'nb', service: 'nb' }));
   assert.deepEqual(desk.opened, [open], 'the browser tab signs in');
 });
+
+test('hosted, host takes instances: openService names the instance, focusedItem is it until a window closes the region', async () => {
+  const h = recorder();
+  const m = fakeManager();
+  const b = createHostBridge({ handler: h, schedule: (fn) => setTimeout(fn, 0), init: { v: 1, profile: { serviceInstances: true } } });
+  b.attach(m);
+  await tick();
+  assert.equal(b.command('openService', { name: 'grafana' }), true);
+  const inst = m.services.instances.all()[0];
+  assert.equal(h.msgs.find((x) => x.type === 'openService').instance, `svcinst:${inst.id}`);
+  assert.equal(b.getState().focusedItem, `svcinst:${inst.id}`);
+  m.services.closeHosted();
+  assert.notEqual(b.getState().focusedItem, `svcinst:${inst.id}`);
+});

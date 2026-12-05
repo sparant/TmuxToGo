@@ -1480,6 +1480,11 @@ without the flag), sent again whenever one opens, closes, is renamed or moves. T
 history are kept while anything else is shown) and `closeServiceInstance { id }` closes it for good (the
 service stays registered). Both answer `false` for an unknown id, a ref of another kind, or without the
 flag. `openService { name }` with `service:<name>` stays as it was.
+With the flag, the `openService` message the page posts also carries `instance: 'svcinst:<id>'`, the
+instance being shown (absent for an older host), and while a service is shown in the app's region
+`state.focusedItem` is that `svcinst:<id>` (the page draws no cover then, so the focused terminal is still
+the window; an older host keeps `service:<name>` / the window as before). Each `state.services` entry
+also carries `remotePort` and `localPort` when the launcher reports them (item 298), for the app's port map.
 
 **View profile** (feature `viewProfile`, always present, still `bridge: 2`).
 `hello.viewProfile` is `{ platform, name, key }`: which saved view profile the page reads and

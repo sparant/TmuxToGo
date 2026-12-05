@@ -263,7 +263,7 @@ export const OTHER_TERMINAL_COMMANDS = Object.freeze(['otherTerminal']);
 // the page draws nothing for it (the app shows it in its own region); a window picked in the
 // page afterwards posts { type: 'closeService' }. The command openService { name } picks a
 // service as the page's own lists do (a visit: Recents, Exposé, Last used). State:
-// services [{ name, url, frameable, alive }] (empty while no launcher answers), launcher
+// services [{ name, url, frameable, alive, remotePort?, localPort? }] (empty while no launcher answers), launcher
 // (bool), focusedItem (the item ref the focused terminal shows: 'tmux:@N', a capture...).
 export const SERVICES_FEATURE = 'services';
 // With the profile field serviceInstances (item 292): state.serviceInstances is the live instances
@@ -619,6 +619,13 @@ export function hostServiceName(v) {
   return v.includes(':') ? '' : v;
 }
 
+// The launcher's ports for a service (item 298): remotePort where it runs, localPort where it is
+// reached here. Each only when the launcher said it.
+const servicePorts = (s) => ({
+  ...(Number.isInteger(s.remotePort) ? { remotePort: s.remotePort } : {}),
+  ...(Number.isInteger(s.localPort) ? { localPort: s.localPort } : {}),
+});
+
 export function servicesState(manager, instancesOn = false) {
   const svc = manager?.services;
   const on = !!svc?.launcher;
@@ -626,8 +633,13 @@ export function servicesState(manager, instancesOn = false) {
   let focused = null;
   try { focused = manager._itemOf?.(manager.focusedView)?.id ?? null; } catch { focused = null; }
   if (focused) focused = hostItemRef(toRef(focused) || focused, instancesOn, svc?.instances);
+  // A service shown in the app's own region draws no cover, so the focused view is still the window:
+  // a host that takes instances is told the shown instance instead.
+  let shown = null;
+  if (instancesOn && on) { try { shown = svc.hostShownInstance?.() || null; } catch { shown = null; } }
+  if (shown) focused = `svcinst:${shown}`;
   return {
-    services: list.map((s) => ({ name: String(s.name), url: String(s.url || ''), frameable: !!s.frameable, alive: !!s.alive })),
+    services: list.map((s) => ({ name: String(s.name), url: String(s.url || ''), frameable: !!s.frameable, alive: !!s.alive, ...servicePorts(s) })),
     launcher: on,
     focusedItem: focused || null,
     // Only for a host that declared serviceInstances: the instances it can open and close by id.
@@ -1241,10 +1253,14 @@ export function createHostBridge({
       // Feature services: the page's service picks go to the app (service-frames.js host).
       if (m?.services && !m.services.host) {
         m.services.host = {
-          open: (sv) => {
+          open: (sv, instanceId) => {
             if (!announced) return false;
-            // A private service's open address signs the app's view in (item 106 security).
-            post({ type: 'openService', name: sv.name, url: sv.open || sv.url, frameable: !!sv.frameable });
+            // A private service's open address signs the app's view in (item 106 security). A host
+            // that takes instances is also told which instance is shown.
+            post({
+              type: 'openService', name: sv.name, url: sv.open || sv.url, frameable: !!sv.frameable,
+              ...(profile.serviceInstances === true && instanceId ? { instance: `svcinst:${instanceId}` } : {}),
+            });
             return true;
           },
           close: () => { if (!announced) return false; post({ type: 'closeService' }); return true; },

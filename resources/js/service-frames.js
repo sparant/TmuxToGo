@@ -155,8 +155,9 @@ export class ServiceFrames {
     if (!inst || !s) { this.mgr.showNotice?.(`${item?.name ? `The service ${item.name}` : 'This service'} is not open or configured any more.`); return false; }
     const it = instanceItem(inst.id, { name: inst.name, service: s.name });
     if (this.hostedDisplay) {
-      if (!s.url || this.host.open(s) !== true) return false;
+      if (!s.url || this.host.open(s, inst.id) !== true) return false;
       this.hostShown = true;
+      this.hostShownId = inst.id;
       if (!quiet) this.mgr.noteItemAccess(it);
       return true;
     }
@@ -169,6 +170,11 @@ export class ServiceFrames {
     if (!quiet) this.mgr.noteItemAccess(it);
     this.mgr._refreshToolbar?.();
     return true;
+  }
+
+  // The instance the app's region shows now (its id), or null: none shown, or it was closed since.
+  hostShownInstance() {
+    return this.hostedDisplay && this.hostShown && this.hostShownId && this.instances.get(this.hostShownId) ? this.hostShownId : null;
   }
 
   // The keys to the frame of instance `item`, when it is shown (a pick's focus, item 296).
@@ -427,6 +433,7 @@ export class ServiceFrames {
   closeHosted() {
     if (!this.hostedDisplay || !this.hostShown) return false;
     this.hostShown = false;
+    this.hostShownId = null;
     return this.host.close?.() === true;
   }
 

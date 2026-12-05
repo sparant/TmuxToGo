@@ -1137,7 +1137,7 @@ async function serviceInstancesRun(browser, errors) {
     { fn: fakeHost, arg: CLOSED }, errors);
   await page.route(/\/_launcher\/services(\?|$)/, (route) => route.fulfill({
     status: 200, contentType: 'application/json',
-    body: JSON.stringify([{ name: 'hbsvc', port: 18191, path: '', url: 'http://127.0.0.1:18191/', frameable: true, alive: true }]),
+    body: JSON.stringify([{ name: 'hbsvc', port: 18191, path: '', url: 'http://127.0.0.1:18191/', frameable: true, alive: true, remotePort: 3000, localPort: 18191 }]),
   }));
   await page.goto(URL, { waitUntil: 'domcontentloaded' });
   const ready = await page.waitForFunction(() => window.splitManager?.services?.launcher === true, null, { timeout: 20000 }).then(() => true, () => false);
@@ -1179,6 +1179,12 @@ async function serviceInstancesRun(browser, errors) {
   check(`${label}: openServiceInstance shows that instance (the app is told) and an unknown id is refused`,
     okOpen === true && (await msgs(page)).filter((x) => x.m.type === 'openService').length > nOpen
     && await cmd(page, 'openServiceInstance', { id: 'svcinst:nope' }) === false);
+  const lastOpen = (await msgs(page)).filter((x) => x.m.type === 'openService').pop()?.m;
+  check(`${label}: with the flag the openService post names the shown instance`, lastOpen?.instance === `svcinst:${second}`, JSON.stringify(lastOpen));
+  const stShown = await page.evaluate(() => window.webtmuxHost.getState());
+  check(`${label}: focusedItem is the shown instance while the app's region shows it`, stShown.focusedItem === `svcinst:${second}`, String(stShown.focusedItem));
+  const svcRow = stShown.services.find((x) => x.name === 'hbsvc');
+  check(`${label}: state.services carries remotePort and localPort`, svcRow?.remotePort === 3000 && svcRow?.localPort === 18191, JSON.stringify(svcRow));
   const okClose = await cmd(page, 'closeServiceInstance', { id: `svcinst:${inst[0]}` });
   const after = await stateUntil(page, (x) => Array.isArray(x.serviceInstances) && x.serviceInstances.length === 1, 4000);
   check(`${label}: closeServiceInstance closes only that one, and the state message follows`,

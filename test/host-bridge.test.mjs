@@ -1848,3 +1848,41 @@ test('openServiceInstance / closeServiceInstance act on the named instance, for 
   assert.equal(old.command('openServiceInstance', { id: 'svcinst:aaaa' }), false);
   assert.equal(old.command('closeServiceInstance', { id: 'svcinst:aaaa' }), false);
 });
+
+// ---- the shown instance and the launcher's ports (item 298 step 2) --------------------------------
+
+test('openService names the shown instance for a host that takes instances; focusedItem follows it', async () => {
+  for (const [profile, withInst] of [[{}, false], [{ serviceInstances: true }, true]]) {
+    const h = recorder();
+    const b = createHostBridge({ handler: h, schedule: frames().schedule, init: { v: 1, profile } });
+    const m = liveManager([], []);
+    let shown = null;
+    m.services.hostShownInstance = () => shown;
+    m.services.host = null;
+    b.attach(m);
+    await tick();
+    assert.equal(m.services.host.open({ name: 'grafana', url: 'http://x', frameable: true }, 'bbbb'), true);
+    const post = h.msgs.find((x) => x.type === 'openService');
+    assert.equal(post.instance, withInst ? 'svcinst:bbbb' : undefined, JSON.stringify(profile));
+    assert.equal('instance' in post, withInst);
+    shown = 'bbbb';
+    const f = b.getState().focusedItem;
+    if (withInst) assert.equal(f, 'svcinst:bbbb');
+    if (!withInst) assert.notEqual(f, 'svcinst:bbbb');
+  }
+});
+
+test('state.services carries remotePort and localPort when the launcher says them', async () => {
+  const h = recorder();
+  const b = createHostBridge({ handler: h, schedule: frames().schedule });
+  const m = svcManager('@3');
+  m.services.model.services = [
+    { name: 'a', url: 'http://x', frameable: true, alive: true, remotePort: 3000, localPort: 18191 },
+    { name: 'b', url: 'http://y', frameable: false, alive: false }];
+  b.attach(m);
+  await tick();
+  const [a, c] = b.getState().services;
+  assert.equal(a.remotePort, 3000);
+  assert.equal(a.localPort, 18191);
+  assert.equal('remotePort' in c || 'localPort' in c, false);
+});
