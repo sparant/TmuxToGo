@@ -29,6 +29,16 @@ import { queryLocation, parseAddress, frameAddress, fitLeft } from './service-ad
 
 // How often the list (and each service's liveness) is asked again while the page runs.
 export const SERVICES_POLL_MS = 30000;
+export const SERVICES_RETRY_MS = 3000;
+
+// The host injected the launch token (the iPhone app defines it before config.js runs, not replaceable).
+function isHostToken(win) {
+  try {
+    const d = Object.getOwnPropertyDescriptor(win, 'webtmux_launch_token');
+    // An accessor (the app's) or a read-only value; a `var` declared by config.js is a writable value.
+    return !!d && !!win.webtmux_launch_token && d.configurable === false && (typeof d.get === 'function' || d.writable === false);
+  } catch { return false; }
+}
 
 const STYLE = `
 .service-cover { position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column;
@@ -80,6 +90,7 @@ export class ServiceFrames {
       token: win.webtmux_launch_token || '',
       send,
       onStale: () => clearStoredLaunchToken(win),
+      hostToken: isHostToken(win),
     });
     this.model.subscribe(() => this._changed());
     this._timer = null;
@@ -97,10 +108,17 @@ export class ServiceFrames {
   }
 
   start() {
-    this.model.refresh();
+    this._refreshAndRetry();
     if (!this._timer && typeof this.win.setInterval === 'function') {
-      this._timer = this.win.setInterval(() => this.model.refresh(), SERVICES_POLL_MS);
+      this._timer = this.win.setInterval(() => this._refreshAndRetry(), SERVICES_POLL_MS);
     }
+  }
+
+  // One ask; when it failed while a list is shown, ask again soon so a transient failure is not left
+  // standing for a whole poll period (the list is kept meanwhile, ServicesModel).
+  async _refreshAndRetry() {
+    await this.model.refresh();
+    if (this.model.failures > 0 && this.model.launcher) this.win.setTimeout?.(() => this.model.refresh(), SERVICES_RETRY_MS);
   }
 
   // After an edit: the server writes @wt_services, the launcher reads it on its next list.

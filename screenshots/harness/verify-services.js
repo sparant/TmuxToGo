@@ -734,6 +734,42 @@ const ping = (port) => new Promise((resolve) => {
     await p2.close();
   }
 
+  // ---- 10. a failed poll keeps the list (the app's service region blanked on one failed poll) -------
+  {
+    const TOK = 'H'.repeat(43);
+    const p3 = await ctx.newPage();
+    p3.on('pageerror', (e) => console.log('pageerror:', e.message));
+    // The host's own token, injected before config.js and not replaceable (the iPhone app's way).
+    await p3.addInitScript((t) => { Object.defineProperty(window, 'webtmux_launch_token', { get: () => t, set: () => {}, enumerable: true, configurable: false }); }, TOK);
+    let answer = 'ok';
+    await p3.route(/\/_launcher\/services(\?|$)/, async (route) => {
+      if (answer === 'ok') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([
+        { name: 'adopted', port: 18181, path: '', url: 'http://127.0.0.1:18181/', frameable: true, alive: true }]) });
+      if (answer === 'net') return route.abort();
+      return route.fulfill({ status: Number(answer), body: 'x' });
+    });
+    const st = () => p3.evaluate(() => { const m = window.webtmux.manager.services.model; return { launcher: m.launcher, n: m.services.length, poll: m.lastPoll, stale: m.stale,
+      bridge: window.webtmux.manager.services.items().length }; });
+    const ask = async (a) => { answer = a; await p3.evaluate(() => window.webtmux.manager.services.model.refresh()); return st(); };
+    await p3.goto(URL);
+    await p3.waitForFunction(() => window.webtmux?.manager?.units?.[0]?.isConnected?.(), null, { timeout: 20000 });
+    let r = await ask('ok');
+    check('poll: the list arrives', r.launcher && r.n === 1 && r.poll === 'ok', JSON.stringify(r));
+    r = await ask('502');
+    check('poll: one failed poll keeps the list and the items', r.launcher && r.n === 1 && r.bridge === 1 && r.poll === '502', JSON.stringify(r));
+    r = await ask('net');
+    check('poll: a network error after a failure is a second in a row and drops it', !r.launcher && r.n === 0, JSON.stringify(r));
+    r = await ask('ok');
+    check('poll: it comes back with the next answer', r.launcher && r.n === 1, JSON.stringify(r));
+    for (const a of ['403', '403', '403']) r = await ask(a);
+    check('poll: a 403 under the host\'s own token never drops it (stale is said, the token stays)', r.launcher && r.n === 1 && r.stale && r.poll === '403', JSON.stringify(r));
+    r = await ask('ok');
+    check('poll: …and an answer clears stale', r.launcher && !r.stale, JSON.stringify(r));
+    await ask('404'); r = await ask('404');
+    check('poll: 404 twice is "no launcher"', !r.launcher && r.n === 0 && r.bridge === 0, JSON.stringify(r));
+    await p3.close();
+  }
+
   void mgr; void s1; void s2;
   const failed = results.filter((r) => !r.ok);
   console.log(`\n${results.length - failed.length}/${results.length} checks passed`);

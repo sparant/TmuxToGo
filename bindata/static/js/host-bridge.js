@@ -641,6 +641,8 @@ export function servicesState(manager, instancesOn = false) {
   return {
     services: list.map((s) => ({ name: String(s.name), url: String(s.url || ''), frameable: !!s.frameable, alive: !!s.alive, ...servicePorts(s) })),
     launcher: on,
+    // Why the launcher's last list ask failed ('ok' when it did not): a host's log reads it.
+    ...(svc?.model?.lastPoll ? { servicesPoll: String(svc.model.lastPoll) } : {}),
     focusedItem: focused || null,
     // Only for a host that declared serviceInstances: the instances it can open and close by id.
     ...(instancesOn ? { serviceInstances: serviceInstanceList(svc, on) } : {}),

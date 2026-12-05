@@ -167,3 +167,12 @@ test('hosted, host takes instances: openService names the instance, focusedItem 
   m.services.closeHosted();
   assert.notEqual(b.getState().focusedItem, `svcinst:${inst.id}`);
 });
+
+test('servicesState tells the host why the last list ask failed (the list itself is kept by the model)', () => {
+  const m = fakeManager();
+  m.services.model = { launcher: true, services: [{ name: 'grafana', url: 'http://127.0.0.1:40123/', alive: true }], lastPoll: '502' };
+  const st = servicesState(m);
+  assert.equal(st.servicesPoll, '502');
+  assert.equal(st.launcher, true);
+  assert.equal(st.services.length, 1);
+});

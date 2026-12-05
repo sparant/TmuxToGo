@@ -6,8 +6,8 @@ import * as S from '../resources/js/services.js';
 const resp = (status, body) => async () => ({ ok: status < 400, status, json: async () => body });
 
 test('no launcher: a 404 or a network error hides the feature', async () => {
-  assert.deepEqual(await S.queryServices(resp(404)), { launcher: false, services: [] });
-  assert.deepEqual(await S.queryServices(async () => { throw new Error('x'); }), { launcher: false, services: [] });
+  assert.deepEqual(await S.queryServices(resp(404)), { launcher: false, services: [], why: '404' });
+  assert.deepEqual(await S.queryServices(async () => { throw new Error('x'); }), { launcher: false, services: [], why: 'net' });
   assert.deepEqual(await S.detectPorts(resp(404)), []);
 });
 
@@ -122,8 +122,8 @@ test('public flag: stored only when public, kept by edits, items carry it, open 
 
 // Item 287b: a 403 is a launcher refusing the token (stale), not "no launcher".
 test('queryServices: 403 is stale, 404 and network errors stay hidden', async () => {
-  assert.deepEqual(await S.queryServices(resp(403)), { launcher: false, services: [], stale: true });
-  assert.deepEqual(await S.queryServices(resp(404)), { launcher: false, services: [] });
+  assert.deepEqual(await S.queryServices(resp(403)), { launcher: false, services: [], stale: true, why: '403' });
+  assert.deepEqual(await S.queryServices(resp(404)), { launcher: false, services: [], why: '404' });
 });
 
 test('ServicesModel: 403 marks stale and clears the stored token once; 404 does neither', async () => {
@@ -152,4 +152,55 @@ test('item 298: the port-differs note shows only on a mismatch', () => {
   assert.equal(S.portDiffersNote(diff), "Port differs: links to 8080 won't open");
   const [it] = S.serviceItems([diff]);
   assert.equal(it.mismatch, true); assert.equal(it.localPort, 57933); assert.equal(it.remotePort, 8080);
+});
+
+// A failed poll keeps the last good list (the app's service region blanked when a single poll failed).
+const flaky = (...answers) => { const q = [...answers]; return async () => { const a = q.length > 1 ? q.shift() : q[0]; if (a === 'net') throw new Error('x'); return { ok: a.status < 400, status: a.status, json: async () => a.body }; }; };
+const good = { status: 200, body: [{ name: 'web', url: 'http://127.0.0.1:5/', port: 80, alive: true }] };
+
+test('ServicesModel: one failed poll keeps the list; the second in a row is "no launcher"; an answer resets', async () => {
+  for (const bad of [{ status: 404 }, { status: 502 }, 'net']) {
+    const m = new S.ServicesModel({ fetch: flaky(good, bad, bad, good, bad) });
+    await m.refresh();
+    assert.equal(m.launcher, true);
+    await m.refresh();
+    assert.equal(m.launcher, true, 'one failure keeps the list');
+    assert.equal(m.services.length, 1);
+    assert.equal(m.items().length, 1);
+    assert.notEqual(m.lastPoll, 'ok');
+    await m.refresh();
+    assert.equal(m.launcher, false, 'two in a row is gone');
+    assert.deepEqual(m.services, []);
+    await m.refresh();
+    assert.equal(m.launcher, true);
+    assert.equal(m.lastPoll, 'ok');
+    await m.refresh();
+    assert.equal(m.launcher, true, 'the count restarted after an answer');
+  }
+});
+
+test('ServicesModel: a failed poll before any list stays "no launcher"; a repeat emits nothing', async () => {
+  const m = new S.ServicesModel({ fetch: flaky({ status: 404 }) });
+  let n = 0; m.subscribe(() => n++);
+  await m.refresh(); await m.refresh();
+  assert.equal(m.launcher, false);
+  assert.equal(n, 1, "the first answer emits, the repeat does not");
+});
+
+test('ServicesModel: a 403 under the host\'s own token never clears the list; under a page token it goes after two', async () => {
+  const denied = { status: 403 };
+  let cleared = 0;
+  const host = new S.ServicesModel({ fetch: flaky(good, denied), token: 'app', hostToken: true, onStale: () => cleared++ });
+  await host.refresh();
+  for (let i = 0; i < 4; i++) await host.refresh();
+  assert.equal(host.launcher, true);
+  assert.equal(host.services.length, 1);
+  assert.equal(host.stale, true);
+  assert.equal(host.lastPoll, '403');
+  const page = new S.ServicesModel({ fetch: flaky(good, denied), token: 'old' });
+  await page.refresh(); await page.refresh();
+  assert.equal(page.launcher, true);
+  await page.refresh();
+  assert.equal(page.launcher, false);
+  assert.equal(page.stale, true);
 });
