@@ -944,7 +944,9 @@ func (m *ServiceManager) privateHandler(f *serviceForward) http.Handler {
 }
 
 // mapLocation rewrites a redirect target naming localhost or 127.0.0.1 on a
-// configured service's remote port to that service's local port. Only the
+// configured service's remote port to the address that service is opened at
+// here: its listener's host (127.0.0.1, where a private service's sign-in cookie
+// belongs; under localhost the cookie is not sent) and local port. Only the
 // authority changes; ok is false when nothing applies.
 func (m *ServiceManager) mapLocation(loc string) (string, bool) {
 	u, err := url.Parse(loc)
@@ -959,7 +961,7 @@ func (m *ServiceManager) mapLocation(loc string) (string, bool) {
 		return "", false
 	}
 	m.mu.Lock()
-	local := 0
+	local := ""
 	names := make([]string, 0, len(m.fwd))
 	for n := range m.fwd {
 		names = append(names, n)
@@ -967,17 +969,15 @@ func (m *ServiceManager) mapLocation(loc string) (string, bool) {
 	sort.Strings(names)
 	for _, n := range names {
 		if f := m.fwd[n]; f.port == rp {
-			if _, p, err := net.SplitHostPort(f.addr); err == nil {
-				local, _ = strconv.Atoi(p)
-				break
-			}
+			local = f.addr
+			break
 		}
 	}
 	m.mu.Unlock()
-	if local == 0 || local == rp {
+	if local == "" || local == u.Host {
 		return "", false
 	}
-	u.Host = net.JoinHostPort(u.Hostname(), strconv.Itoa(local))
+	u.Host = local
 	return u.String(), true
 }
 
