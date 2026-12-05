@@ -286,6 +286,54 @@ I pinch it back to the smaller size it aligns again".
 - Tests: node 2062/0; verify-page `ppf-vp1` (clone `.scratch-prose/vp-ppf`, 15c6929): node 2062/0, prose-align,
   prose-font, term-look ALL PASS, desktop-layout 255/255; driver at db60658 (with the 14 → 18.5 → 14 steps) ALL PASS.
 
+## Selection handles + columns from runs that stand apart (2026-12-04)
+
+- 90bfb11 **The page's selection handles follow the drawn letters** (user: "the selection we render ourselves — with the
+  draggable end points — is still using the monospace calculation"). The overlay is `resources/js/selection-handles.js`
+  (`SelectionHandles`, one per terminal unit and per capture view; the highlight under it is xterm's selection, which
+  the layer already draws at the drawn letters). It placed the handles by `cellToPixel` (column / cols × screen width)
+  and mapped drags by `pointToBoundary` the same way. Now `ProseLayer.cellToX(row, col, side)` / `xToCell(row, x)`
+  (the knots the mouse and the backgrounds use; plain cell edges on other rows; null with the layer off, a gate or a
+  glide) are passed in as `xAt` / `colAt`; a capture view has no layer and keeps the grid. Also: a press that began off
+  the terminal (a handle) is no longer translated by `_translate` — a handle drag over a prose row was mapped twice
+  when the pointer's target was a terminal row. Tests: `test/prose-cell-map.test.mjs` (6: mapping, round trip, off/
+  gate null, handle placement and drag on prose / mono / off); driver `verify-prose-font.js` `handlesSection` on the
+  prose-chance fixture (9 checks: handles at the drawn edges of "The", blind check, a real end-handle drag to the
+  drawn "s" of "redraws" selects exactly "The layer redraws", end handle within 1 px of the drawn edge, start handle
+  stays, highlight hugs "T"…"s", drag back to before the drawn "a", Smart off: handles on the cell edges and the same
+  text).
+- 4799368 **Columns only from runs that stand apart** (user's phone screens 887a39b6 / 80e2c62c via the coordinator:
+  fullscreen Claude's "  - Monospace lines and Smart off:" drawn far right, "It's logged under item 278. I'll"
+  right-aligned; right after one scroll). Cause confirmed: Claude wraps at 34 of 36 columns, so wrapped lines end on one
+  column and the vote right-anchored them (old rules reproduce it on the new fixture: rows 9, 22, 23, 24 right).
+  `pinRuns`: a friendly-font run's column takes only runs set off from a neighbour (before OR after) by a 2+ gap, a
+  column cut (`cut` flag from `cutAtColumns`), a mark, or a change of font, or at the right edge. Needed beyond the
+  coordinator's wording to keep every old fixture: "or after" (right-aligned first runs `   12  a`, dua sizes), the
+  font change (`● main`, `◆ Weekly`), drawing/art runs unrestricted (box borders through the box edges). Fixtures
+  `claude-scroll-a/-b` (36 columns, transcribed; cursor at the prompt) in the manifest; prose-chance gains row 3
+  (it flowed by chance-right before). Unit test in prose-classify.test.mjs (fails on the old rules).
+  **Open for the user:** at 36 columns the update notice starts at column 3 (left half), so the edge rule does not
+  apply and it is drawn left on its cells; in the screenshots it was right only by the same coincidence.
+- ee4f335 **A line's first run joins a column by its start only** (else `● Your …` flowed off its continuation
+  lines' column once wrapped lines stopped counting). **Phone screenshot 0525db61** (a continuation line drawn from ~45%
+  across to the right edge; the coordinator suspected `_cellLefts`): transcribed with Claude's wrap the line
+  `    a neighbouring line ended. So it was drawn against the right side, far` ends on column 74 like the two lines
+  above, and the OLD rules right-anchor it (row 10 `right` at widths 76/78/80); its drawn width matches its natural
+  width and its right edge sits at its end cell, so it is the same rules bug, not a cell-edge fault. Fixture
+  `claude-answer-wrap` (fails on the old rules; all four new/changed fixture entries fail on the old classifier and
+  pass now). `_cellLefts` was not changed: it maps xterm's own row text to the buffer cells xterm rendered it from, and
+  verify-prose-align (ref= readout independent of `_cellLefts`) passes; no case was found where they differ.
+- 4c4dbd7 driver: verify-prose-font restores the page width after the fixtures (the 36-column fixtures had left the
+  markdown section's line wrapped; it failed 1 check until this).
+- webtmux-ios eddf50e, 65a4813: DESIGN-prose-font.md (rule 2 "stand apart", the handles in the mouse section, case rows, a
+  known limit) and the plan's decisions log.
+- Results: node 2071/0; verify-prose-font at 90bfb11 ALL PASS (202 PASS lines); verify-page `v278g-vp1` (clone
+  `.scratch-prose/vp-g1`, 4799368): all pass except verify-prose-font 1 failure (the markdown check: the 36-column
+  fixtures left the page narrow; fixed in the driver, 4c4dbd7). verify-page `v278g-vp3` (clone `.scratch-prose/vp-g3`,
+  e61e194): node 2072/0, go ok, copypeek 43/43, touch-copy 28/28, copy-tap 22/22, prose-font ALL PASS (209 PASS
+  lines at 4c4dbd7 incl. 9 handle checks and the 3 new fixtures), prose-align ALL PASS, capture-selection 27/27,
+  selection-reflow 24/24, selection-handles 36/36, desktop-layout 255/255; exit 0.
+
 ## Next steps
 
 Phase 1 steps 1–6 are built. Open questions for the user: MEM % tie (left-anchored), docker's truncated build line

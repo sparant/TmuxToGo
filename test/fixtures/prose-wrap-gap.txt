@@ -1,0 +1,6 @@
+❯ `build it now so i can tests services on the desktop properly.  same fix as iphone launcher.   i'm surprised they are not using
+  shared code for this ... so that one would have fixed the other ... since they should be using shraed ladder connection code as
+  well.  why are we code duplicating functionality that seems like needs fixing in both places.   this token sending to services -
+  and services in general - do not seem phone or desktop specific ....
+
+

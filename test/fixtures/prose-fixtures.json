@@ -106,14 +106,36 @@
       "columns": [["start", 22, [3, 4]], ["start", 23, [3, 4]], ["start", 57, [3, 4]], ["start", 60, [3, 4]], ["start", 67, [3, 4]]]
     },
     {
+      "name": "prose-wrap-gap",
+      "file": "prose-wrap-gap.txt",
+      "origin": "User's screenshot 3190a4, 2026-12-04, transcribed (pane 140 columns assumed, words as typed): a wrapped paragraph in Claude's input box; line 1 has a 3-space gap before \"i'm\", line 2's \"shraed\" starts on the same column by chance. One line's wide gap pins only its own run, so \"shraed\" no longer cuts and pins (it was pinned left, leaving a hole after the narrower proportional text before it); row 1 flows as one run. The input box frame is not in the transcription, so the cursor is parked on the blank last row.",
+      "width": 140,
+      "cursor": null,
+      "prose": [0, 1, 2, 3],
+      "mono": [],
+      "runs": [[1, "shared code for this ... so that one would have fixed the other ... since they should be using shraed ladder connection code as", "L"], [0, "i'm surprised they are not using", "~"]],
+      "columns": []
+    },
+    {
+      "name": "prose-wrap-gaps2",
+      "file": "prose-wrap-gaps2.txt",
+      "origin": "User's screenshot cfe6d9, 2026-12-04, transcribed from the coordinator (pane 140 columns assumed; the text is exact): a wrapped paragraph in Claude's input box with wide gaps on single lines. Line 1's run was cut at a single space where line 2's 'we need' (after a 5-space gap) started, then right-anchored by its end (the end of line 2's '~/.webtmux?)'), drawn indented ~400px. Now one line's gap makes no column and a run cut off at a single space never anchors by its end: every line's first run is left at its indent, the runs after the gaps flow or sit by their own start. Known limit: rows 2 and 3 still end on one column (126) by chance and are right-anchored (two runs, each set off by a gap).",
+      "width": 140,
+      "cursor": null,
+      "prose": [0, 1, 2, 3, 4, 5, 6, 7],
+      "mono": [],
+      "runs": [[0, "\u276f while those fixes are in flight - lets talk about how service settings are persisted.", "L"], [0, "my expectation is that the machine", "~"], [4, "connecting to the tmux on that machine might want?)", "~"], [4, "every time a user", "L"]],
+      "columns": []
+    },
+    {
       "name": "prose-chance",
       "file": "prose-chance.txt",
-      "origin": "Coordinator, 2026-12-03 (with the column cut): wrapped prose whose words line up by chance, one under a sentence's double space, must not split at a single space.",
+      "origin": "Coordinator, 2026-12-03 (with the column cut): wrapped prose whose words line up by chance, one under a sentence's double space, must not split at a single space. Row 3's run after the double space ends on the line below's end by chance: it flows (2026-12-03: columns are made only of runs that stand apart; it was right-anchored before).",
       "width": 100,
       "cursor": null,
       "prose": [0, 1, 2, 3, 4],
       "mono": [],
-      "runs": [[4, "lines up with nothing on purpose, and so this word keeps flowing as one run in the line below it.", "L"], [2, "exact. When a word happens to start on the same column as a word on the next line, nothing moves", "L"]],
+      "runs": [[4, "lines up with nothing on purpose, and so this word keeps flowing as one run in the line below it.", "L"], [2, "exact. When a word happens to start on the same column as a word on the next line, nothing moves", "L"], [3, "Two spaces after a sentence are a narrow gap that", "~"]],
       "columns": []
     },
     {
@@ -152,6 +174,41 @@
       "columns": [],
       "marks": [[2, "tmux", "bold"], [6, "go build ./...", "code"], [6, "./webtmux --port 8090", "code"], [7, "Note:", "bold"], [7, "~/.tmux.conf", "code"], [9, "prefix [", "code"], [9, "q", "code"], [14, "--port", "code"]],
       "nomarks": [0, 4, 10, 12, 17, 18]
+    },
+    {
+      "name": "claude-scroll-a",
+      "file": "claude-scroll-a.txt",
+      "width": 36,
+      "cursor": {"row": 26, "col": 2},
+      "prose": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18, 19, 20, 22, 23, 24, 28, 30, 31, 32],
+      "mono": [25, 26, 27],
+      "runs": [[9, "- Monospace lines and Smart off:", "L"], [2, "handles sit at the edges of the", "L"], [7, "copied is exactly what you see", "L"], [24, "✔ Update installed · restart t…", "L"], [31, "general-purpose 10m 18s · ↓ 157…", "L"], [32, "general-purpose", "L"], [32, "1m 13s · ↓ 96…", "R"], [22, "It's logged under item 278. I'll", "L"], [23, "me Jump to bottom (ctrl+End) ↓ t", "L"]],
+      "columns": [["start", 4, [1, 2, 3, 4, 5, 6, 7, 8, 10]], ["start", 2, [12, 13, 14, 15, 16, 17, 18, 19, 20]]],
+      "typing": [25, 26],
+      "origin": "User's phone screenshot of fullscreen Claude, 2026-12-03 (36 columns, transcribed): the list item '  - Monospace lines and Smart off:' was drawn far right and 'It's logged under item 278. I'll' right-aligned — wrapped prose ends on the same column by chance (Claude wraps at a fixed width) and the column vote right-anchored it. Prose lines stay left at their indent; the agent row's time right-anchored. The update notice starts at column 3 here (left half), so the edge rule does not apply: left at its cells (in the screenshot it was right only by the same coincidence)."
+    },
+    {
+      "name": "claude-scroll-b",
+      "file": "claude-scroll-b.txt",
+      "width": 36,
+      "cursor": {"row": 26, "col": 2},
+      "prose": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17, 18, 19, 20, 21, 23, 24, 28, 30, 31, 32],
+      "mono": [25, 26, 27],
+      "runs": [[10, "- Monospace lines and Smart off:", "L"], [3, "handles sit at the edges of the", "L"], [8, "copied is exactly what you see", "L"], [24, "✔ Update installed · restart t…", "L"], [31, "general-purpose 10m 18s · ↓ 157…", "L"], [32, "general-purpose", "L"], [32, "1m 13s · ↓ 96…", "R"], [1, "- On prose lines: the highlight", "L"], [23, "It Jump to bottom (ctrl+End) ↓ l", "L"]],
+      "columns": [["start", 4, [2, 3, 4, 5, 6, 7, 8, 9, 11]], ["start", 2, [13, 14, 15, 16, 17, 18, 19, 20, 21]]],
+      "typing": [25, 26],
+      "origin": "The same screen one line scrolled (the user: 'after one scroll, right'): the same rows, the Jump-to-bottom overlay now over 'It's logged …'. Same expectations, rows shifted."
+    },
+    {
+      "name": "claude-answer-wrap",
+      "file": "claude-answer-wrap.txt",
+      "origin": "User's phone screenshot 0525db61 (trial c6b85e2 = page db60658), 2026-12-03, transcribed with Claude's wrap (paragraph text exact, pane 78 columns assumed): the continuation line '    a neighbouring line ended. So it was drawn against the right side, far' was drawn from ~45% across to the right edge. Its end (74) is the end of the lines above, so the old column vote right-anchored it (the drawn x was its end cell's, not a cell-edge fault). Every line left at its indent; the bullet's text on its continuation lines' column.",
+      "width": 78,
+      "cursor": null,
+      "prose": [0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14],
+      "mono": [3],
+      "runs": [[10, "a neighbouring line ended. So it was drawn against the right side, far", "L"], [9, "- In your first screenshot, \"Monospace lines and Smart off:\" ended where", "L"], [0, "Your screenshots make the cause fairly clear, and I don't think it's", "L"], [7, "with the line above or below, and decide it's a right-aligned column. So", "L"]],
+      "columns": [["start", 2, [0, 1, 2, 4, 5, 6, 7, 8, 9, 12, 13]], ["start", 4, [10, 11, 14]]]
     }
   ]
 }

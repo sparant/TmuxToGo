@@ -1,0 +1,15 @@
+● Your screenshots make the cause fairly clear, and I don't think it's
+  actually phone-specific. It depends on which lines happen to sit next to
+  each other, which is why scrolling one line fixed it.
+
+  What I think is happening: Claude wraps its answers at a fixed width, so
+  wrapped prose lines often end on the same column purely by chance. The
+  column vote and "pinned by its end" rules see a run whose end lines up
+  with the line above or below, and decide it's a right-aligned column. So
+  they right-anchor it, and the narrower text gets pushed right:
+  - In your first screenshot, "Monospace lines and Smart off:" ended where
+    a neighbouring line ended. So it was drawn against the right side, far
+    from its "- ".
+  - "It's logged under item 278. I'll" was right-aligned the same way.
+  - After one scroll, different lines were neighbours, the chance match was
+    gone, and both went back to normal.

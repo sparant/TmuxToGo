@@ -206,7 +206,8 @@ test("rule 2's column vote: the docker-usage table (the user's paste) — names 
 
 test("rule 2's cut at a column's single space: only under a run after a 3+ gap, never inside art", () => {
   const P = (txt) => screenPlan(pad(rows(txt), 60)).map((p) => p.runs.map((r) => [r.start, r.pin || '~', r.text]));
-  assert.deepEqual(P('alpha beta [x]\nshort      [y]')[0], [[0, 'left', 'alpha beta'], [11, 'left', '[x]']], 'the [ under a 6-space gap cuts and lines up');
+  assert.deepEqual(P('short      [y]\nalpha beta [x]\nlast       [z]')[1], [[0, 'left', 'alpha beta'], [11, 'left', '[x]']], 'the [ under two 6-space gaps cuts and lines up');
+  assert.deepEqual(P('alpha beta [x]\nshort      [y]')[0], [[0, 'left', 'alpha beta [x]']], "one line's wide gap alone cuts no neighbour (2026-12-04, fixture prose-wrap-gap)");
   assert.deepEqual(P('one two three\nfour.  three')[0], [[0, 'left', 'one two three']], "a sentence's double space is no column");
   assert.deepEqual(P('a = b + c | d\nxxxxxxx   | e')[0].length, 1, 'art is not cut (it sits on its cells)');
 });
@@ -227,4 +228,15 @@ test('phone preview: copy mode by touch makes the pane monospace (touchCopy)', a
   const { screenGate, TOUCH_COPY_REASON } = await import('../resources/js/prose-classify.js');
   assert.deepEqual(screenGate({ touchCopy: true, gate: false }), { mono: true, reason: TOUCH_COPY_REASON });
   assert.equal(screenGate({ touchCopy: false, gate: false }).mono, false);
+});
+
+test('columns are made only of runs that stand apart: wrapped prose ending on one column by chance stays left', () => {
+  // Claude wraps at a fixed width, so wrapped lines often end on the same column (user, 2026-12-03,
+  // fullscreen Claude on the phone: a list item drawn far right). A line's whole text is no column.
+  const P = (txt, w = 36) => screenPlan(pad(rows(txt), w)).map((p) => p.runs.map((r) => [r.start, r.pin || '~']));
+  const wrapped = P('    copied is exactly what you see\n  - Monospace lines and Smart off:\n    under your pointer. What\'s see');
+  assert.deepEqual(wrapped, [[[4, 'left']], [[2, 'left']], [[4, 'left']]]);
+  // A run set off by a gap still makes a column with others that are: sizes after names.
+  const table = P('alpha     12 KB\nbeta     345 KB\ngamma   6789 KB');
+  assert.ok(table.every((l) => l[1][1] === 'right'), JSON.stringify(table));
 });
