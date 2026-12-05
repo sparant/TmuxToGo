@@ -88,6 +88,7 @@ async function until(fn, ms = 2500) {
     while (wins.length < 3) { tmux('new-window', '-d', '-t', 'dev', '-n', `w${wins.length}`); wins = tmux('list-windows', '-t', 'dev', '-F', '#{window_id}').trim().split('\n'); }
     await page.evaluate(() => { const m = window.splitManager; m.clearRecents?.(); m.setRecentsMax(8); });
     await page.evaluate(() => window.webtmuxHost?.command('setSetting', { id: 'toolbar.recentMax', value: 8 }));
+    await page.evaluate(() => window.webtmuxHost?.command('setSetting', { id: 'toolbar.recentPerPage', value: 4 }));
     await sleep(600);
     for (const id of wins.slice(0, 3).reverse()) { await page.evaluate((id) => window.splitManager.goToWindow(id, 'dev'), id); await sleep(350); }
     // A service instance: a real record when the store takes one, a recents entry either way.
@@ -101,7 +102,7 @@ async function until(fn, ms = 2500) {
       return id;
     });
     await sleep(800);
-    await page.evaluate(() => window.splitManager.setRecentsMax(8));
+    await page.evaluate(() => window.splitManager.setRecentsMax(8, 4));
     await sleep(800);
     let s = await state(page, SVC);
     check('setup: the service tab is in the strip', s.idx >= 0 && s.ids.length >= 4, JSON.stringify(s));
