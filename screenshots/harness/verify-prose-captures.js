@@ -375,6 +375,12 @@ async function desktop() {
   await ev((app) => window.splitManager.setApplicationProse(app, 'mono'), app);
   s = await waitFor(async () => { const v = await snap(); return v.rows.length === 0 && v.hidden === 0 ? v : null; }, 6000);
   check(`override: "${app}" set to Always monospace: its capture is monospace`, !!s && /Always monospace/.test(s.state?.reason || ''), JSON.stringify((await snap()).state));
+  // Now that it matters, the capture's application is kept: wait for the write to land.
+  const t0 = Date.now();
+  const kept = await waitFor(() => ev(async (app) => { const { commonStore: c } = await import('/js/state-store.js'); return Object.values(c.section('captureApps')).includes(app) && !c._pending.length && !c._dirty; }, app), 8000);
+  check('override: the capture\'s application is now kept for a reload', !!kept, `${Date.now() - t0} ms`);
+  console.log(`INFO  capture application kept after ${Date.now() - t0} ms more`);
+  await sleep(500);
   await page.reload();
   await waitFor(() => ev(() => window.splitManager?.captures?.some((r) => r._loaded)), 20000);
   await ev(() => { const sm = window.splitManager; const sb = sm.sidebar; if (sb) sb.collapsed = true; const r = sm.captures.find((x) => x._loaded); if (!sm.readers.includes(r)) sm._showCapture(r); });
