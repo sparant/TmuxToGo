@@ -21,6 +21,7 @@
 //
 // Texts are short on purpose — the tooltips and the ⌃⌥/ list carry the long form.
 import { MOD_CHIPS, IS_MAC, chord } from './os.js';
+import { optionComposes } from './option-alt.js';
 
 const C = (key, d) => ({ chips: [...MOD_CHIPS, ...[].concat(key)], d });
 const R = (chips, d) => ({ chips: [].concat(chips), d });
@@ -86,7 +87,7 @@ const TOOLBAR = [
       { id: 'tools.expose', title: 'Exposé', text: 'Every window of every session as live tiles; type to filter.', keys: [C('F', 'open / close')].concat(IS_MAC ? [R('spread', 'trackpad: open')] : []), find: tb('.tbtn[aria-label^="Exposé"]') },
       { id: 'tools.saveBuffer', title: 'Save Buffer', text: 'Download the pane’s scrollback or screen, copy it, or write it to a file on the machine tmux runs on.', find: tb('.tbtn[aria-label^="Save pane"]') },
       { id: 'tools.transfer', title: 'Transfer Files', text: 'Copy files and folders between this machine and the machine tmux runs on.', find: tb('.tbtn[aria-label^="Transfer files"]') },
-      { id: 'tools.mouse', title: 'Mouse capture', text: 'Who gets a click+drag (the program, or a selection) and the scroll wheel; the text; and the scrollback settings.', find: tb('.mouse-wrap .tbtn') },
+      { id: 'tools.mouse', title: 'Mouse capture', text: `Who gets a click+drag (the program, or a selection) and the scroll wheel; the text; ${optionComposes(globalThis.navigator?.platform) ? 'whether the left Option sends Alt; ' : ''}and the scrollback settings.`, find: tb('.mouse-wrap .tbtn') },
       { id: 'tools.find', title: 'Find in capture', text: 'One of the ⋯ tools: there in copy mode or a capture. Searches what is on screen (a capture: all of it; Capture takes the whole history into one); ↑ ↓ step through matches, ▾ lists them all. ✎ keeps a find highlighted in its own colour, several at once.', keys: [C('S', 'open / close')], find: tb('.find') },
       { id: 'tools.copy', title: 'Copy', text: 'NORMAL / COPY mode of the focused pane; click flips it. The count is how many copy buffers the clipboard holds.', keys: [C('[', 'flip mode'), C(['⇧', '='], 'clipboard'), C(']', 'paste buffer')], find: tb('.mode') },
       { id: 'tools.pip', title: 'Pinned', text: 'Pin the focused window to keep an eye on it: in the pinned bar, or floating in a corner.', keys: [C('I', 'pin / unpin'), C(['⇧', 'I'], 'float in a corner')], find: tb('.pip-toggle[aria-label^="Pin or unpin"]') },

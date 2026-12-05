@@ -25,6 +25,7 @@ import { stateStore } from './state-store.js';
 import { viewProfile } from './view-profile.js';
 import { lookOptions } from './term-theme.js';
 import { arrowSequence } from './arrow-keys.js';
+import { createAltTracker, leftOptionBytes, leftOptionApplies, loadLeftOptionAlt } from './option-alt.js';
 import { WheelArrows, WHEEL_REPORTED, arrowRun } from './wheel-arrows.js';
 import { IS_MAC, chord } from './os.js';
 import { FONT_SIZE_DEFAULT, loadFontSize } from './font-size.js';
@@ -64,6 +65,20 @@ import { tapRaisesKeyboard, tapAfterAside, programWantsMouse } from './tap-keybo
 import { cursorCell, cursorTarget, inTarget, stillCursorTap, tapGoesTo } from './cursor-tap.js';
 import { acceptsInput } from './stoplight.js';
 import { LandingHold, landingPending } from './landing-hold.js';
+
+// Which Option key is down (option-alt.js): one tracker for the page, fed by window
+// listeners in the capture phase (so a key pressed while the sidebar or a field had focus
+// still counts) and cleared when the window loses focus (a keyup it will never see).
+let optionTracker = null;
+function optionHeld() {
+  if (optionTracker) return optionTracker;
+  optionTracker = createAltTracker();
+  const w = globalThis.window;
+  w?.addEventListener?.('keydown', (ev) => optionTracker.key(ev), true);
+  w?.addEventListener?.('keyup', (ev) => optionTracker.key(ev), true);
+  w?.addEventListener?.('blur', () => optionTracker.reset());
+  return optionTracker;
+}
 
 // The loading screen (index.html's first-paint block, window.__wtLoader), while it is
 // up: null once the first frame has been drawn, and always outside a browser page.
@@ -543,6 +558,8 @@ export class TerminalUnit {
       // selection on a Mac at all. It also restores the ⌥-drag-to-select that
       // every native terminal offers over a mouse-grabbing program.
       macOptionClickForcesSelection: true,
+      // macOptionIsMeta stays off: it would turn BOTH Option keys into Meta and take
+      // away é, ü … The left Option sends Alt in the key handler instead (option-alt.js).
     });
 
     // Unicode 11 width tables — must load BEFORE the first write so wide glyphs
@@ -664,6 +681,9 @@ export class TerminalUnit {
     // Setup input handling
     this.encoder = new TextEncoder();
 
+    // Start watching which Option key is down now, before the first press needs it.
+    optionHeld();
+
     // Intercept arrow keys and control chars to ensure correct sequences
     this.terminal.attachCustomKeyEventHandler((ev) => {
       // Only handle keydown events
@@ -733,6 +753,21 @@ export class TerminalUnit {
           console.warn('Failed to paste:', err);
         });
         return false; // Handled
+      }
+
+      // Left Option sends Alt on a Mac (option-alt.js; Settings > Terminal): ESC + the key's
+      // base character, worked out from ev.code, never from ev.key (that is the composed `ƒ`
+      // or `Dead`). preventDefault stops the composed character and a dead key (Option+E)
+      // from starting. Sent through xterm's own input path, as typing, so copy mode, a
+      // borrowed preview and a panned view treat it like any other key.
+      // (The setting and the platform are read only for a key with Alt down.)
+      const altBytes = ev.altKey
+        ? leftOptionBytes(ev, optionHeld(), { enabled: loadLeftOptionAlt(), mac: leftOptionApplies() })
+        : null;
+      if (altBytes) {
+        ev.preventDefault();
+        this.terminal.input(altBytes, true);
+        return false;
       }
 
       // Map arrow keys to CSI sequences (ESC [ A/B/C/D)

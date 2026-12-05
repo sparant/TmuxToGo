@@ -2255,8 +2255,25 @@ class WebtmuxToolbar extends LitElement {
         ${this._textStyleRows()}
         ${this._fontFamilyRows()}
         ${this._profileRows()}
+        ${this._keyboardRows()}
         ${this._scrollbackRows()}
       </div>
+    `;
+  }
+
+  // Settings > Terminal > Left Option sends Alt (option-alt.js): one row, only where the
+  // registry has the entry (a Mac, not under a native host), drawn from and written through it.
+  _keyboardRows() {
+    const e = settings.entry('terminal.leftOptionAlt');
+    if (!e) return '';
+    const on = e.value === true;
+    return html`
+      <div class="mtitle">keyboard:</div>
+      <button class="mitem" data-left-option-alt aria-pressed=${on ? 'true' : 'false'}
+        @click=${() => { settings.set('terminal.leftOptionAlt', !on); this.requestUpdate(); }}>
+        <span class="mark">${on ? '✓' : ''}</span>
+        <span class="mtext"><b>${e.label}</b><span class="mhint">⌥F reaches the program as Alt+F (Esc f); the right Option still types é, ü …</span></span>
+      </button>
     `;
   }
 

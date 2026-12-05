@@ -10,6 +10,7 @@ import { MOUSE_MODES } from '../resources/js/mouse-mode.js';
 import { FONT_SIZE_KEY, FONT_SIZE_MIN, FONT_SIZE_MAX, FONT_SIZE_DEFAULT, saveFontSize } from '../resources/js/font-size.js';
 import { DARK_THEMES, LIGHT_THEMES, APPEARANCES, APPEARANCE_KEY, DARK_THEME_KEY, LIGHT_THEME_KEY, saveTheme, saveAppearance, saveWeight, saveSpacing, SPACING_MAX, SPACING_STEP } from '../resources/js/term-theme.js';
 import { FONT_FAMILY_KEY, saveFontFamily } from '../resources/js/font-family.js';
+import { LEFT_OPTION_KEY } from '../resources/js/option-alt.js';
 
 function fakeStore(init = {}) {
   const state = JSON.parse(JSON.stringify(init));
@@ -263,4 +264,31 @@ test('the scrollback entries are not part of any stored or exported settings', (
     try { src = readFileSync(new URL(`../resources/js/${f}`, import.meta.url), 'utf8'); } catch { continue; }
     assert.equal(/scrollback(Lines|Window)|historyLimit|history-limit/.test(src), false, `${f} holds no scrollback size`);
   }
+});
+
+test('Left Option sends Alt: only where Option composes and no host has the keyboard; on by default, this browser\'s', () => {
+  const stateStore = fakeStore();
+  const local = fakeStorage();
+  const look = fakeStorage();
+  let applies = true;
+  const group = { ...terminalGroup, entries: () => terminalGroup.entries({ storage: look, local, optionApplies: () => applies }) };
+  const s = createSettings({ groups: [group], deps: { stateStore, manager: fakeManager(stateStore, look) } });
+  const ids = s.snapshot().entries.map((x) => x.id);
+  assert.equal(ids.indexOf('terminal.leftOptionAlt'), ids.indexOf('terminal.proseMarks') + 1, 'after the text settings, before the Scrollback section');
+  const e = s.entry('terminal.leftOptionAlt');
+  assert.deepEqual([e.label, e.kind, e.scope, e.value], ['Left Option sends Alt', 'toggle', 'device', true]);
+  assert.match(e.help, /right Option/);
+  assert.equal(s.set('terminal.leftOptionAlt', false), true);
+  assert.equal(local.m.get(LEFT_OPTION_KEY), '0', 'in this browser\'s local storage');
+  assert.equal(look.m.size, 0, 'not in the view profile\'s look');
+  assert.deepEqual(stateStore.writes, [], 'not in the shared store');
+  assert.equal(s.get('terminal.leftOptionAlt'), false);
+  assert.equal(s.set('terminal.leftOptionAlt', 'yes'), false, 'a toggle takes a boolean');
+  assert.equal(s.set('terminal.leftOptionAlt', true), true);
+  assert.equal(local.m.get(LEFT_OPTION_KEY), '1');
+  // Not a Mac, or a native host: not there at all.
+  applies = false;
+  assert.equal(s.entry('terminal.leftOptionAlt'), null);
+  assert.equal(s.snapshot().entries.some((x) => x.id === 'terminal.leftOptionAlt'), false);
+  assert.equal(s.set('terminal.leftOptionAlt', false), false);
 });

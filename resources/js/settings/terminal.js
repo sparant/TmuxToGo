@@ -2,7 +2,8 @@
 // store's `renderer` section, every browser on this tmux server), and how this
 // view profile draws the text — theme, size, weight, letter spacing, font (the
 // profile's `look` section through look-storage.js: font-size.js for why) — plus the WebGL renderer (shared; read once
-// when a terminal starts, so it takes effect on reload; it had no control before).
+// when a terminal starts, so it takes effect on reload; it had no control before), and on a
+// Mac whether the left Option sends Alt (option-alt.js; this browser's local storage).
 //
 // The toolbar's "Mouse capture & text" menu changes them only through settings.set.
 // The writers use the existing setters (the focused view's setMouseMode and
@@ -26,6 +27,7 @@ import { proseMode, PROSE_MODES, WEBGL_REASON } from '../prose-mode.js';
 import { defaultScrollMode } from '../scroll-default.js';
 import { historyEntries, tmuxWatcher, REASON_RO, REASON_WAIT } from './tmux.js';
 import { scrollbackHint, focusedWindow, windowTag, windowLimit, HISTORY_PRESETS, formatLines } from '../scrollback.js';
+import { leftOptionApplies, loadLeftOptionAlt, saveLeftOptionAlt } from '../option-alt.js';
 
 // terminal-unit.js SCROLL_MODES (not importable here: it loads xterm); a test checks
 // the two lists agree.
@@ -93,6 +95,11 @@ export const terminalGroup = Object.freeze({
       } else if (w && info(deps)?.windowId === w.id) askedFor = null;
     };
     const W = () => env.win ?? globalThis.window;
+    // This browser's local storage (not the profile's look section): the keyboard is the device's.
+    const localStore = () => {
+      if (env.local !== undefined) return env.local;
+      try { return globalThis.localStorage ?? null; } catch { return null; }
+    };
     const faces = (deps) => {
       const tb = tbOf(deps);
       try { tb?._probeFonts?.(); } catch { /* a probe must not break a read */ }
@@ -327,6 +334,22 @@ export const terminalGroup = Object.freeze({
         write: (deps, v) => (env.proseMode ?? proseMode).setMd(!!v) === !!v,
         applies: (deps) => (readWebgl(deps, W()) ? { applies: false, reason: WEBGL_REASON }
           : (env.proseMode ?? proseMode).get() !== 'smart' ? { applies: false, reason: 'Only with Text: Smart.' } : { applies: true }),
+      },
+      {
+        // option-alt.js: on a Mac the left Option sends Alt (ESC + key), the right one keeps
+        // composing. Only where Option composes and no native host supplies the keyboard; this
+        // browser's choice (local storage), read by the key handler at each press.
+        id: 'terminal.leftOptionAlt',
+        label: 'Left Option sends Alt',
+        help: 'Left Option + a key reaches the program as Alt + that key (Option+F is Esc f), for editors like micro and Emacs and the shell’s word keys. The right Option still types é, ü and the other accented characters.',
+        present: () => (env.optionApplies ?? leftOptionApplies)(),
+        kind: 'toggle',
+        scope: 'device',
+        read: () => loadLeftOptionAlt(localStore()),
+        write: (deps, v) => {
+          if (loadLeftOptionAlt(localStore()) === v) return true;
+          return saveLeftOptionAlt(v, localStore()) && loadLeftOptionAlt(localStore()) === v;
+        },
       },
       // SCROLLBACK, per terminal. tmux fixes a pane's history when the pane is made, so it is a
       // property of the tmux window the focused terminal shows: read live from tmux for that
