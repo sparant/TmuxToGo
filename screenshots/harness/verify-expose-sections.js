@@ -111,9 +111,15 @@ const capsReady = (n) => until(() => mgr((m) => m.exposeItems().filter((e) => e.
   const style = await mgr((m) => {
     const h = m.expose.renderRoot.querySelector('.qhead.session');
     const cs = h ? getComputedStyle(h) : null;
-    return cs ? { w: cs.fontWeight, c: cs.color, f: cs.fontFamily } : null;
+    if (!cs) return null;
+    // The page's UI font as this browser computes it (item 280: chrome is not monospace).
+    const probe = document.body.appendChild(document.createElement('span'));
+    probe.style.fontFamily = 'var(--wt-ui-font)';
+    const ui = getComputedStyle(probe).fontFamily;
+    probe.remove();
+    return { w: cs.fontWeight, c: cs.color, f: cs.fontFamily, ui };
   });
-  check('the headings are styled like the Work Queue\'s (600 weight, monospace)', style?.w === '600' && /Menlo|Monaco|monospace/.test(style.f), JSON.stringify(style));
+  check('the headings are styled like the Work Queue\'s (600 weight, the UI font)', style?.w === '600' && style.f === style.ui && !/Menlo|Monaco|monospace/.test(style.f), JSON.stringify(style));
   await page.screenshot({ path: '/src/screenshots/verify/expose-sections.png' }).catch(() => {});
 
   // The type-ahead: "htop" keeps only ops; the other sections are not drawn.
