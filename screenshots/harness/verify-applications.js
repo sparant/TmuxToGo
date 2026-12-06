@@ -66,14 +66,14 @@ const J = (v) => String(JSON.stringify(v)).slice(0, 300);
   const plain = () => until(async () => { const p = await prose(); return p.rows === 0 && p.hidden === 0 ? p : null; });
   await until(() => ev(() => window.splitManager.runningApp()?.key === 'sleep'), 10000);
 
-  check('Smart text is on by default and draws the prose', (await prose()).mode === 'smart' && !!(await drawn()), J(await prose()));
+  check('Prose text is on by default and draws the prose', (await prose()).mode === 'smart' && !!(await drawn()), J(await prose()));
 
   const menu = async () => ev(() => { const tb = window.splitManager.toolbar; tb.toolsOpen = true; tb.mouseMenuOpen = true; return tb.updateComplete.then(() => {
     const r = tb.renderRoot.querySelector('.mouse-menu');
     return { switches: r.querySelectorAll('[data-smart-text]').length, old: r.querySelectorAll('[data-text]').length, on: r.querySelector('[data-smart-text]')?.getAttribute('aria-pressed'), apps: !!r.querySelector('[data-applications]') };
   }); });
   const m = await menu();
-  check('the 🖱 menu has one Smart text switch (on), no Monospace / Smart choice, and Applications…', m.switches === 1 && m.old === 0 && m.on === 'true' && m.apps, J(m));
+  check('the 🖱 menu has one Prose text switch (on), no Monospace / Smart choice, and Applications…', m.switches === 1 && m.old === 0 && m.on === 'true' && m.apps, J(m));
   await ev(() => window.splitManager.toolbar.renderRoot.querySelector('[data-applications]').click());
 
   const panel = () => page.locator('webtmux-applications');
@@ -103,7 +103,7 @@ const J = (v) => String(JSON.stringify(v)).slice(0, 300);
   // the override
   await panel().locator('input[value="mono"]').check();
   check('Always monospace is stored for the application', !!(await until(() => entry('naps')?.prose === 'mono')), J(entry('naps')));
-  check('…and its pane turns monospace with Smart text on', !!(await plain()) && (await prose()).mode === 'smart', J(await prose()));
+  check('…and its pane turns monospace with Prose text on', !!(await plain()) && (await prose()).mode === 'smart', J(await prose()));
   await panel().locator('input[value="follow"]').check();
   check('Follow removes the field', !!(await until(() => entry('naps') && !('prose' in entry('naps')))), J(entry('naps')));
   check('…and the prose is back', !!(await drawn()), J(await prose()));

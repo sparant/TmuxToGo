@@ -1591,7 +1591,7 @@ one only with `create: true` (a built-in or the running one), so a delete wins. 
 are ordered between webtmux processes by lock files beside it. `setSequenceGroups` (a host's sequence
 editor) still replaces the whole layer.
 
-*Smart text* (the prose font) has **one switch**: on by default (🖱 menu, ⋯ tools *Aa*, ⌃⌥T, `?prose=0/1`);
+*Prose text* (the prose font) has **one switch**: on by default (🖱 menu, ⋯ tools *Aa*, ⌃⌥T, `?prose=0/1`);
 off is monospace everywhere, whatever any application says. With it on, the focused pane's application
 decides: one with `"prose": "mono"` (or `false`) in the file is always monospace, over the prose-program
 exception of the screen gate; absent, it follows the switch. (A pane without recognition goes by tmux's
@@ -2081,7 +2081,7 @@ in another placement. Code: `resources/js/components/last-used-panel.js`.
 
 **Prose text** (feature `proseText`, still `bridge: 2`; items 278, 302). The profile
 field `proseText: true` is the host's one prose switch (anything else is off, and the
-page echoes the field): it turns Smart text on, with Markdown marks; off is monospace everywhere. Under
+page echoes the field): it turns Prose text on, with Markdown marks; off is monospace everywhere. Under
 a host nothing but this field turns Smart on (not the stored choice, `?prose=` or the chord), and the
 page's own settings for it stay hidden. An application set to Always monospace stays monospace under a
 host too. Selected rows and copy mode stay prose (item 301). The state field `prose` (`'on'` | `'off'`)

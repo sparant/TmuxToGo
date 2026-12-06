@@ -201,7 +201,7 @@ async function macPart(browser) {
   await page.keyboard.up('Control');
   const text1 = await until(async () => { const v = await page.evaluate(async () => (await import('/js/settings-registry.js')).settings.get('terminal.text')); return v !== text0 ? { v } : null; }, 3000);
   l = await endLine(page, '.5.');
-  check('⌃⌥T still does its webtmux action (Smart text flips)', !!text1 && text1.v !== text0, `${text0} -> ${text1?.v}`);
+  check('⌃⌥T still does its webtmux action (Prose text flips)', !!text1 && text1.v !== text0, `${text0} -> ${text1?.v}`);
   check('…and sends nothing to the pane', l.some((x) => x === '.5.') && !l.some((x) => x.includes('^[') || x.includes('^T')), JSON.stringify(l));
   await page.keyboard.down('Control');
   await page.keyboard.down('AltLeft');

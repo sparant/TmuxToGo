@@ -667,7 +667,7 @@ async function proseChecks(page, tag) {
   });
   check(`${tag} Smart: the prose layer paints inside its terminal (${r.rows} rows)`, r.out.length === 0, J(r.out));
   check(`${tag} Smart: the tray's Aa switch is on screen and hit-testable`, r.btn && r.hit, J(r));
-  await pageChecks(page, `${tag} Smart text, tools tray out`);
+  await pageChecks(page, `${tag} Prose text, tools tray out`);
   await page.screenshot({ path: `${SHOTS}/desktop-layout-${tag}-prose.png` });
   await page.evaluate(() => { window.splitManager.setProseText('mono'); window.splitManager.toolbar.toolsOpen = false; });
   const left = await page.evaluate(() => document.querySelectorAll('.wt-prose-row, .wt-prose-hide').length);

@@ -442,8 +442,8 @@ export class SplitManager {
     try { settings.notify(); } catch { /* the registry is optional */ }
     const webgl = this.units.some((u) => u._wantsWebgl || u._webgl);
     this.showNotice(mode === 'smart'
-      ? (webgl ? `Smart text on — ${WEBGL_REASON}` : 'Smart text on — prose in the system font, monospace where alignment matters')
-      : 'Smart text off — monospace everywhere');
+      ? (webgl ? `Prose text on — ${WEBGL_REASON}` : 'Prose text on — prose in the system font, monospace where alignment matters')
+      : 'Prose text off — monospace everywhere');
     return true;
   }
 
@@ -7935,7 +7935,7 @@ export class SplitManager {
         case 'KeyS':                                   // find in the scrollback (s = search)
           this.toggleFind();
           break;
-        case 'KeyT':                                   // the prose switch: Smart text on ⇄ off (t = text)
+        case 'KeyT':                                   // the prose switch: Prose text on ⇄ off (t = text)
           // …and with Shift, its debug readout: why each row is drawn as it is.
           if (!ev.repeat) { if (ev.shiftKey) proseMode.setDebug(!proseMode.debug()); else this.toggleProseText(); }
           break;
