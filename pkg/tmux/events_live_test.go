@@ -245,6 +245,7 @@ func TestLiveWatcherIsSilentWhenIdle(t *testing.T) {
 	r := startLiveRig(t, true, safety)
 	time.Sleep(1500 * time.Millisecond) // the attach catch-up and the subscriptions' first values
 	ev0, sf0, calls0 := r.w.EventRefreshes.Load(), r.w.SafetyRefreshes.Load(), r.calls.Load()
+	bc0 := r.w.BufferChecks.Load()
 	time.Sleep(2500 * time.Millisecond)
 	ev, sf, calls := r.w.EventRefreshes.Load()-ev0, r.w.SafetyRefreshes.Load()-sf0, r.calls.Load()-calls0
 	// Commands one refresh costs, measured.
@@ -258,7 +259,12 @@ func TestLiveWatcherIsSilentWhenIdle(t *testing.T) {
 	if sf < 2 || sf > 5 {
 		t.Fatalf("%d safety refreshes in 2.5s at %v", sf, safety)
 	}
-	if calls > sf*(per+1) {
+	// Beside the refreshes: one list-buffers a second at most (checkBuffers).
+	bc := r.w.BufferChecks.Load() - bc0
+	if bc > 3 {
+		t.Fatalf("%d paste buffer listings in 2.5s", bc)
+	}
+	if calls > sf*(per+1)+bc {
 		t.Fatalf("%d tmux commands while idle, more than %d safety refreshes account for", calls, sf)
 	}
 	out, _ := r.ext("list-panes", "-a", "-F", "#{pane_in_mode}")
@@ -412,4 +418,32 @@ func TestLiveRectangleToggleReachesTheLayout(t *testing.T) {
 	if n := r.w.SafetyRefreshes.Load(); n != 0 {
 		t.Fatalf("%d safety refreshes: the toggle did not come from the subscription", n)
 	}
+}
+
+// Item 304: a paste buffer set or deleted outside webtmux reaches the layout without
+// the safety refresh, also on tmux older than 3.4, which sends no
+// %paste-buffer-changed (checkBuffers). A server with no buffer at all must survive
+// the watcher.
+func TestLiveOutsidePasteBufferReachesTheLayout(t *testing.T) {
+	r := startLiveRig(t, true, time.Hour)
+	time.Sleep(1500 * time.Millisecond) // the subscriptions' first values, with no buffer yet
+	has := func(l *Layout, name string) bool {
+		for _, b := range l.Buffers {
+			if b.Name == name {
+				return true
+			}
+		}
+		return false
+	}
+	t0 := time.Now()
+	if _, err := r.ext("set-buffer", "-b", "wt-304", "--", "from-elsewhere"); err != nil {
+		t.Fatal(err)
+	}
+	d := r.await(t, "new paste buffer", t0, func(l *Layout) bool { return has(l, "wt-304") })
+	t.Logf("an outside set-buffer reached the layout in %v", d)
+	t0 = time.Now()
+	if _, err := r.ext("delete-buffer", "-b", "wt-304"); err != nil {
+		t.Fatal(err)
+	}
+	r.await(t, "deleted paste buffer", t0, func(l *Layout) bool { return !has(l, "wt-304") })
 }

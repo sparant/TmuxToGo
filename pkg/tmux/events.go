@@ -8,6 +8,7 @@ import (
 	"log"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -246,6 +247,9 @@ func (c *execConn) Close() {
 //   - wt-working: every window's @wt_working light, in every session;
 //   - wt-state: the shared options a layout carries (UI state blobs, scrollback
 //     marks, the clipboard ring, the application rules).
+//
+// Paste buffers are NOT subscribed (see checkBuffers): tmux 3.2a's server exits
+// when a subscription reads #{buffer_created} while it holds no buffer.
 func (c *Controller) subscriptions() []string {
 	opts := append([]string{}, c.stateReadOrder()...)
 	opts = append(opts, CommonStateOption, MarksOption, clipSizeOption, clipNextOption, pinOrderOption, AppRulesOption)
@@ -278,6 +282,9 @@ type LayoutWatcher struct {
 	Safety time.Duration
 	// Poll is the fixed refresh used while no control client is attached.
 	Poll time.Duration
+	// BufferCheck is how often the paste buffers are listed while tmux has not
+	// announced one (checkBuffers).
+	BufferCheck time.Duration
 	// Debounce gathers the burst of notifications one action produces (a split is
 	// a %layout-change and a %window-pane-changed) into one refresh.
 	Debounce time.Duration
@@ -293,6 +300,7 @@ type LayoutWatcher struct {
 	EventRefreshes  atomic.Int64
 	SafetyRefreshes atomic.Int64
 	PollRefreshes   atomic.Int64
+	BufferChecks    atomic.Int64
 	Attaches        atomic.Int64
 	onRefresh       func(reason string)
 }
@@ -339,16 +347,32 @@ func removeWatcher(ch chan struct{}) {
 // DefaultSafety is the safety refresh period.
 const DefaultSafety = 5 * time.Second
 
+// DefaultBufferCheck is the paste buffer listing period.
+const DefaultBufferCheck = time.Second
+
+// checkBuffers reports whether tmux's paste buffer list differs from the one the
+// layout carries. tmux older than 3.4 sends no %paste-buffer-changed or -deleted,
+// so there a buffer set outside webtmux would wait for the safety refresh (item
+// 304). The rule: until the control client has announced a paste buffer once, the
+// watcher lists them itself.
+func (w *LayoutWatcher) checkBuffers() bool {
+	w.BufferChecks.Add(1)
+	refs, err := w.ctrl.ListBuffers()
+	l := w.ctrl.GetLayout()
+	return err == nil && l != nil && !slices.Equal(refs, l.Buffers)
+}
+
 // NewLayoutWatcher watches ctrl's server through its own socket. send pushes the
 // refreshed layout (and view) to the client; it must send only what changed.
 func NewLayoutWatcher(ctrl *Controller, send func()) *LayoutWatcher {
 	return &LayoutWatcher{
-		ctrl:     ctrl,
-		send:     send,
-		Safety:   DefaultSafety,
-		Poll:     500 * time.Millisecond,
-		Debounce: 10 * time.Millisecond,
-		start:    execControl(ctrl.socket),
+		ctrl:        ctrl,
+		send:        send,
+		Safety:      DefaultSafety,
+		Poll:        500 * time.Millisecond,
+		BufferCheck: DefaultBufferCheck,
+		Debounce:    10 * time.Millisecond,
+		start:       execControl(ctrl.socket),
 	}
 }
 
@@ -418,6 +442,7 @@ func (w *LayoutWatcher) Run(ctx context.Context) {
 		parser   NoteParser
 		attached string // session id the control client sits on
 		heard    bool   // the current client has said anything at all
+		told     bool   // the current client has announced a paste buffer
 		failures int    // consecutive attaches that died silent
 		retryAt  time.Time
 		backoff  = time.Second
@@ -436,6 +461,8 @@ func (w *LayoutWatcher) Run(ctx context.Context) {
 	poll := time.NewTicker(w.Poll)
 	defer poll.Stop()
 	var debounce <-chan time.Time
+	buffers := time.NewTicker(w.BufferCheck)
+	defer buffers.Stop()
 
 	drop := func() {
 		conn.Close()
@@ -487,7 +514,7 @@ func (w *LayoutWatcher) Run(ctx context.Context) {
 		if conn == nil && w.start != nil && failures < 5 && !time.Now().Before(retryAt) {
 			if id, ok := w.target(); ok {
 				if c, err := w.start(id); err == nil {
-					conn, lines, attached, heard = c, c.Lines(), id, false
+					conn, lines, attached, heard, told = c, c.Lines(), id, false, false
 					parser = NoteParser{}
 					w.Attaches.Add(1)
 					for _, s := range w.ctrl.subscriptions() {
@@ -509,6 +536,10 @@ func (w *LayoutWatcher) Run(ctx context.Context) {
 		if conn == nil {
 			pollC = poll.C
 		}
+		var buffersC <-chan time.Time
+		if conn != nil && !told {
+			buffersC = buffers.C
+		}
 		var retryC <-chan time.Time
 		if conn == nil && w.start != nil && failures < 5 {
 			retryC = time.After(time.Until(retryAt) + time.Millisecond)
@@ -526,6 +557,7 @@ func (w *LayoutWatcher) Run(ctx context.Context) {
 			heard = true
 			switch parser.Feed(line) {
 			case NoteRefresh:
+				told = told || strings.HasPrefix(line, "%paste-buffer-")
 				if debounce == nil {
 					debounce = time.After(w.Debounce)
 				}
@@ -547,6 +579,10 @@ func (w *LayoutWatcher) Run(ctx context.Context) {
 		case <-pollC:
 			w.PollRefreshes.Add(1)
 			doRefresh("poll")
+		case <-buffersC:
+			if debounce == nil && w.checkBuffers() {
+				debounce = time.After(w.Debounce)
+			}
 		case <-retryC:
 		}
 	}

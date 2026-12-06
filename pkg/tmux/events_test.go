@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -388,4 +389,50 @@ func TestAnOptionWriteRefreshesEveryWatcherAtOnce(t *testing.T) {
 	}
 	a.waitSend(t) // the writer's own client
 	b.waitSend(t) // and another connection in this process
+}
+
+// Item 304: until tmux has announced a paste buffer, the watcher lists them and
+// refreshes when the list differs from the layout's; once announced it stops.
+func TestWatcherListsBuffersUntilTmuxAnnouncesThem(t *testing.T) {
+	var list atomic.Value
+	list.Store("")
+	srv := oneSessionServer()
+	ctrl := newControllerWithRunner("services", false, "", func(args ...string) (string, error) {
+		if len(args) > 0 && args[0] == "list-buffers" {
+			return list.Load().(string), nil
+		}
+		return srv.run(args...)
+	})
+	if err := ctrl.Start(); err != nil {
+		t.Fatal(err)
+	}
+	conns := make(chan *fakeConn, 1)
+	sends := make(chan struct{}, 64)
+	w := NewLayoutWatcher(ctrl, func() { sends <- struct{}{} })
+	w.Safety, w.BufferCheck, w.Debounce = time.Hour, 20*time.Millisecond, 5*time.Millisecond
+	w.start = func(string) (controlConn, error) { c := newFakeConn(); conns <- c; return c, nil }
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { w.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+	c := <-conns
+	<-sends // the attach catch-up
+	time.Sleep(80 * time.Millisecond)
+	if n := len(sends); n != 0 {
+		t.Fatalf("an unchanged buffer list caused %d refreshes", n)
+	}
+	list.Store("1700000000\t5\tbuffer0\n")
+	select {
+	case <-sends:
+	case <-time.After(2 * time.Second):
+		t.Fatal("a new paste buffer never reached the layout")
+	}
+	c.lines <- "%paste-buffer-changed buffer0"
+	<-sends
+	time.Sleep(40 * time.Millisecond)
+	before := w.BufferChecks.Load()
+	time.Sleep(100 * time.Millisecond)
+	if n := w.BufferChecks.Load() - before; n != 0 {
+		t.Fatalf("%d listings after tmux announced a paste buffer", n)
+	}
 }
